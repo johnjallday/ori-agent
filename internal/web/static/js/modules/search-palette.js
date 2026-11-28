@@ -3,7 +3,8 @@ import { mountFileSearch } from './search-desk.js';
 import { notePath } from './note-routes.js';
 import { STAGE_LABELS } from './field-labels.js';
 import { ReadEpoch } from './project-library-browser.js';
-import { findPage, readContexts, resultTypes, typeNames } from './find-sources.js';
+import { showOnMap, verifyMember } from './find-map.js';
+import { findJSON, findPage, readContexts, resultTypes, typeNames } from './find-sources.js';
 import { currentLibrarySheet } from './map-library-sheet.js';
 
 function element(tag, text, className) {
@@ -229,9 +230,31 @@ function mount(dialog) {
       close();
       if (row.heading) openHeading(row.item);
       else openNote(row.item.id);
+      return;
+    }
+    const turn = read.begin();
+    status.textContent = 'Checking selection…';
+    preview.hidden = true;
+    try {
+      if (type === 'notes') {
+        const note = await findJSON(`/api/notes/${encodeURIComponent(row.item.id)}`, turn.signal);
+        if (!turn.current()) return;
+        if (note?.id !== row.item.id || note.workspace_id !== workspace.id)
+          throw new Error('This note was moved or removed. Search again.');
+        close();
+        openNote(note.id);
+      } else if (type === 'members') {
+        await verifyMember(workspace.id, row.item.id, turn.signal);
+        if (!turn.current()) return;
+        const focus = showOnMap(workspace, row.item);
+        close(false);
+        focus?.();
+      }
+    } catch (err) {
+      if (turn.current()) status.textContent = err.message || 'Selection unavailable. Try again.';
     }
   }
-  async function open(id = '', trigger = document.activeElement) {
+  async function open(id = '', trigger = document.activeElement, arrivalNotice = '') {
     if (currentLibrarySheet()) {
       currentLibrarySheet().focus();
       return;
@@ -247,7 +270,8 @@ function mount(dialog) {
     contexts = [];
     picker.replaceChildren(new Option('Everywhere', ''));
     if (id) picker.add(new Option(window.workspaceDetail?.workspace?.name || 'This workspace', id));
-    contextStatus.hidden = true;
+    contextStatus.textContent = arrivalNotice;
+    contextStatus.hidden = !arrivalNotice;
     dialog.showModal();
     context(id);
     input.focus();

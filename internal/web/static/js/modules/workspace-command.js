@@ -76,6 +76,7 @@ import { workspacePageURL, workspaceRootURL } from './workspace-routes.js';
 import { fetchWorkspaceProtection, protectionFactView } from './workspace-protection.js';
 import { currentLibrarySheet, openLibrarySheet } from './map-library-sheet.js';
 import { resumeMapSong, restoreMapSong } from './music-map-resume.js';
+import { deliverFindArrival } from './find-map.js';
 import { openMusicMapFinder } from './music-map-finder.js';
 import { folderMapTree, drawFolderMap } from './music-folder-map.js';
 import { readWorkspaceSourceFolders } from './workspace-source-folders.js';
@@ -12731,6 +12732,7 @@ export class WorkspaceCommandView {
     // rather than re-rendered (group-map-build FR-5).
     this.syncDetachmentMap();
     if (this.isMusicHomeMap()) void restoreMapSong(this);
+    void deliverFindArrival(this);
     // Flow has no positions to drag (PRD 767 FR16).
     const flow = Boolean(root.classList && root.classList.contains('is-flow'));
     if (!flow) this.bindStationDrag(root);
@@ -14361,6 +14363,22 @@ export class WorkspaceCommandView {
     });
   }
 
+  revealFindMember(id) {
+    const map = window.OriWorkspaceMap;
+    if (map?.getScopeGroupId() !== this.workspaceId()) return null;
+    const grouped = this.musicFolders;
+    const tile = Array.from(
+      (grouped || this.detachmentMapEl)?.querySelectorAll(
+        grouped
+          ? '[data-folder-workspace]'
+          : '.ws-map-tile[data-ws-id], .ws-map-district-tag[data-ws-id]'
+      ) || []
+    ).find(el => (el.dataset.folderWorkspace || el.dataset.wsId) === id);
+    if (!tile || !map.reveal(id, { frameFolder: true })) return null;
+    if (grouped && tile.closest('details')) tile.closest('details').open = true;
+    return () => tile.focus({ preventScroll: !grouped });
+  }
+
   revealMusicProject(row, view) {
     const map = window.OriWorkspaceMap,
       id = row.workspace_id;
@@ -14793,6 +14811,7 @@ export class WorkspaceCommandView {
       this.memberCommanders?.syncMarks();
       this.mapTeamDeck?.update();
       if (this.isMusicHomeMap()) void restoreMapSong(this);
+      void deliverFindArrival(this);
     });
     this.detachmentMapEl = host;
     return host;
