@@ -8,15 +8,16 @@ test('only the selected Music Home offers Projects; Files is conditional and glo
     program_id: 'music-producer-assistant',
     plugin_id: 'music-project-management'
   };
-  assert.deepEqual(resultTypes(null, false), ['global']);
-  assert.deepEqual(resultTypes(null, true), ['global', 'files']);
+  assert.deepEqual(resultTypes(null, false), ['names', 'global']);
+  assert.deepEqual(resultTypes(null, true), ['names', 'global', 'files']);
   assert.deepEqual(resultTypes({ kind: 'group', group_template }, true), [
     'projects',
     'members',
-    'notes'
+    'notes',
+    'contents'
   ]);
-  assert.deepEqual(resultTypes({ kind: 'group' }, true), ['members', 'notes']);
-  assert.deepEqual(resultTypes({ kind: 'workspace' }, true), ['notes']);
+  assert.deepEqual(resultTypes({ kind: 'group' }, true), ['members', 'notes', 'contents']);
+  assert.deepEqual(resultTypes({ kind: 'workspace' }, true), ['notes', 'contents']);
 });
 test('local title reads never widen, including malformed or failed responses', async t => {
   const query = { workspace: { id: 'ws/1' }, type: 'notes', text: 'Night Drive' };

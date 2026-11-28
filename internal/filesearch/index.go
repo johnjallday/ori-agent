@@ -86,6 +86,18 @@ func (s *Service) Query(ctx context.Context, owner, term, cursor string, limit i
 // QueryLocation narrows the authorized generation set before keyset pagination.
 // Sources still describes the owner's grants, including those with no coverage.
 func (s *Service) QueryLocation(ctx context.Context, owner, term, location, cursor string, limit int) (Page, error) {
+	return s.query(ctx, owner, term, location, cursor, limit, nil)
+}
+
+// QueryWorkspaces restricts both coverage and pagination to currently linked grants.
+func (s *Service) QueryWorkspaces(ctx context.Context, owner, term, cursor string, limit int, ids map[string]bool) (Page, error) {
+	if len(ids) == 0 {
+		return Page{}, ErrMissing
+	}
+	return s.query(ctx, owner, term, "", cursor, limit, ids)
+}
+
+func (s *Service) query(ctx context.Context, owner, term, location, cursor string, limit int, workspaces map[string]bool) (Page, error) {
 	var page Page
 	if len(location) > 64 || !utf8.ValidString(term) || len(term) > 512 || utf8.RuneCountInString(term) > 128 || len(cursor) > 128 || limit < 0 || limit > 50 {
 		return page, ErrRequest
@@ -99,6 +111,15 @@ func (s *Service) QueryLocation(ctx context.Context, owner, term, location, curs
 	ss, err := s.visibleSourcesLocked(ctx, owner)
 	if err != nil {
 		return page, err
+	}
+	if workspaces != nil {
+		matched := make([]Source, 0, len(ss))
+		for _, source := range ss {
+			if source.Workspace != nil && workspaces[source.Workspace.ID] {
+				matched = append(matched, source)
+			}
+		}
+		ss = matched
 	}
 	page.Sources = ss
 	page.Hits = []Hit{}

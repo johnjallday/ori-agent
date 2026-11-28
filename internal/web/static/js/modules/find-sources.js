@@ -4,6 +4,8 @@ import { createLibraryClient } from './library-setup.js';
 import { resultLabel } from './music-map-finder.js';
 
 export const typeNames = {
+  names: 'All',
+  contents: 'Files and notes',
   global: 'Notes and headings',
   files: 'Files',
   notes: 'Notes',
@@ -11,14 +13,14 @@ export const typeNames = {
   projects: 'Projects'
 };
 export function resultTypes(workspace, files) {
-  if (!workspace) return files ? ['global', 'files'] : ['global'];
-  if (workspace.kind !== 'group') return ['notes'];
+  if (!workspace) return files ? ['names', 'global', 'files'] : ['names', 'global'];
+  if (workspace.kind !== 'group') return ['notes', 'contents'];
   const home = workspace.group_template;
   return home?.kind === 'managed_home' &&
     home.program_id === 'music-producer-assistant' &&
     home.plugin_id === 'music-project-management'
-    ? ['projects', 'members', 'notes']
-    : ['members', 'notes'];
+    ? ['projects', 'members', 'notes', 'contents']
+    : ['members', 'notes', 'contents'];
 }
 export async function findJSON(url, signal) {
   const res = await fetch(url, {

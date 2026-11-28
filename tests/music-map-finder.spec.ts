@@ -71,7 +71,7 @@ test.beforeAll(async ({ request }) => {
     })
   );
 });
-const find = (page: Page) => page.getByRole('button', { name: 'Find', exact: true });
+const find = (page: Page) => page.getByRole('button', { name: 'Find on map', exact: true });
 const finder = (page: Page) => page.getByRole('dialog', { name: 'Find', exact: true });
 async function search(page: Page) {
   await find(page).click();
@@ -302,7 +302,10 @@ test('group and individual defaults use exact local identities; global headings 
     ).note;
   const before = await makeNote();
   await page.goto('/workspaces/ep-workspace');
-  await find(page).press('Enter');
+  await page.getByRole('button', { name: 'Find', exact: true }).press('Enter');
+  await expect(d.getByLabel('Search in')).toHaveValue('');
+  await d.getByLabel('Search in').selectOption('finder-child');
+  await d.getByRole('button', { name: 'Notes', exact: true }).click();
   await expect(d.getByRole('button', { name: 'Notes', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true'
@@ -316,12 +319,14 @@ test('group and individual defaults use exact local identities; global headings 
   await expect(d.getByRole('status')).toContainText('no longer available');
   await page.goto('/settings');
   await page.keyboard.press('Control+k');
+  await d.getByRole('button', { name: 'Notes and headings' }).click();
   await d.getByRole('searchbox').fill('Recap marker');
   await d.getByRole('button', { name: /^Recap marker.*Return sheet/ }).press('Enter');
   await expect(page).toHaveURL(new RegExp(`/notes/${after.id}#Recap%20marker$`));
   await page.goto('/settings');
   await page.keyboard.press('Control+k');
   await d.getByLabel('Search in').selectOption('finder-child');
+  await d.getByRole('button', { name: 'Notes', exact: true }).click();
   await d.getByRole('searchbox').fill('Return sheet');
   await note.press('Enter');
   await expect(page).toHaveURL(new RegExp(`/notes/${after.id}$`));
@@ -352,7 +357,8 @@ test('changing context cancels an in-flight Music read; only explicit choices wi
   );
   const widened: string[] = [];
   page.on('request', req => {
-    if (req.url().includes('/api/notes/search')) widened.push(req.url());
+    if (req.url().endsWith('/api/name-search') && !req.postDataJSON()?.scope)
+      widened.push(req.url());
   });
   await dialog.getByRole('button', { name: 'Search', exact: true }).press('Enter');
   await pending;
@@ -370,7 +376,7 @@ test('changing context cancels an in-flight Music read; only explicit choices wi
   expect(widened).toEqual([]);
   expect(new URL(page.url()).pathname).toBe('/workspaces/music-production-home');
   await widen.press('Enter');
-  await expect.poll(() => widened.length).toBe(2);
+  await expect.poll(() => widened.length).toBe(1);
   await expect(dialog.getByLabel('Search in')).toHaveValue('');
   await page.keyboard.press('Escape');
   await expect(find(page)).toBeFocused();
@@ -379,6 +385,7 @@ test('changing context cancels an in-flight Music read; only explicit choices wi
   await expect(dialog.getByLabel('Search in')).toHaveValue('');
   await dialog.getByRole('searchbox').fill('Night Drive');
   await dialog.getByLabel('Search in').selectOption('finder-home');
+  await dialog.getByRole('button', { name: 'Projects', exact: true }).click();
   await expect(dialog.getByLabel('Recorded stage')).toHaveValue('');
   expect(new URL(page.url()).pathname).toBe('/settings');
   await dialog.getByRole('button', { name: /Night Drive.*EP.*Show on map/ }).press('Enter');
@@ -390,6 +397,53 @@ test('changing context cancels an in-flight Music read; only explicit choices wi
   await page.screenshot({ path: join(evidence, 'cross-home.png') });
   await page.goBack();
   await expect(page).toHaveURL(/\/settings$/);
+});
+
+test('global and scoped Find carry the query to the matching Files view', async ({
+  page,
+  request
+}) => {
+  await installLocalCdn(page);
+  const term = 'Slate cue';
+  await libraryJSON(
+    await request.post('/api/workspaces/finder-child/notes', {
+      data: { name: term, content: 'A quiet bridge' }
+    })
+  );
+  await page.goto(home);
+  await page.getByRole('button', { name: 'Find', exact: true }).click();
+  const d = finder(page);
+  await expect(d.getByLabel('Search in')).toHaveValue('');
+  await d.getByRole('searchbox').fill(term);
+  await expect(d.getByRole('button', { name: /Slate cue.*View in Files/ })).toBeVisible();
+  await d.getByRole('button', { name: 'See all results' }).click();
+  await expect(page).toHaveURL(/\/\?view=tree$/);
+  await expect(page.locator('#cockpitFilesSearchInput')).toHaveValue(term);
+  await expect(page.locator('#cockpitTreePane [data-results-group="notes"]')).toContainText(term);
+  await page.keyboard.press('Control+k');
+  await expect(d.getByLabel('Search in')).toHaveValue('');
+  await d.getByLabel('Search in').selectOption('finder-home');
+  await expect(d.getByRole('button', { name: 'Files and notes' })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  await d.getByRole('searchbox').fill(term);
+  await expect(d.getByRole('button', { name: /Slate cue.*View in Files/ })).toBeVisible();
+  await d.getByRole('button', { name: 'See all results' }).click();
+  await expect(page).toHaveURL(/music-production-home\?mode=files$/);
+  const input = page.getByRole('searchbox', { name: 'Search this workspace' });
+  await expect(input).toHaveValue(term);
+  const results = page.getByRole('region', { name: 'Search results', exact: true });
+  await results.getByRole('button', { name: /Slate cue/ }).click();
+  await expect(page.getByRole('region', { name: 'Search result preview' })).toContainText(
+    'A quiet bridge'
+  );
+  await input.press('Escape');
+  await expect(page.getByRole('tree', { name: /contents/i })).toBeVisible();
+  await input.fill('Missing slate cue');
+  await results.getByRole('button', { name: 'Search Everywhere' }).click();
+  await expect(d.getByLabel('Search in')).toHaveValue('');
+  await expect(d.getByRole('searchbox')).toHaveValue('Missing slate cue');
 });
 
 test('search unavailable is not no matches; a reviewed disconnect invalidates both search and return', async ({
@@ -422,6 +476,7 @@ test('search unavailable is not no matches; a reviewed disconnect invalidates bo
   await second.keyboard.press('Control+k');
   const waiting = finder(second);
   await waiting.getByLabel('Search in').selectOption('finder-home');
+  await waiting.getByRole('button', { name: 'Projects', exact: true }).click();
   await waiting.getByRole('searchbox').fill('Old mix');
   const stale = waiting.getByRole('button', { name: /Old mix.*On map/ });
   await expect(stale).toBeVisible();

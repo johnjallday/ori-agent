@@ -29,6 +29,7 @@ import {
 import { openRowMenu, closeRowMenu } from './home-tree-menu.js';
 import { escapeHtml as esc, renderMarkdown } from './note-editor.js';
 
+import { mountWorkspaceFilesSearch } from './workspace-files-search.js';
 import { workspacePageURL } from './workspace-routes.js';
 import { diskLayout, placedEntries } from './workspace-files-layout.js';
 
@@ -150,6 +151,7 @@ export class WorkspaceFilesView {
     this.tree = this.host.querySelector('[role="tree"]');
     this.article = this.host.querySelector('article');
     const options = { signal: this.controller.signal };
+    mountWorkspaceFilesSearch(this.host, root, { readPreview, previewHTML, ...options });
     this.host.addEventListener('click', e => this.click(e), options);
     this.tree.addEventListener('keydown', e => this.keydown(e), options);
     this.tree.addEventListener('contextmenu', e => this.contextMenu(e), options);

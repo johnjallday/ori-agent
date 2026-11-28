@@ -1,0 +1,195 @@
+import {
+  contentsGroups,
+  contentsSearch,
+  contentsStatus,
+  takeFindArrival
+} from './find-contents.js';
+import { tabFromResult } from './home-files-search.js';
+import { findWorkspaceNode, readWorkspaceTree } from './workspace-detail-members.js';
+import { loadOutputPreview } from './home-tree-sources.js';
+import { ReadEpoch } from './project-library-browser.js';
+
+// The browsing tree and its selection stay mounted, untouched, behind search.
+export function mountWorkspaceFilesSearch(host, workspace, { readPreview, previewHTML, signal }) {
+  const tools = document.createElement('section');
+  tools.className = 'wf-search-tools';
+  tools.innerHTML = `<label>Search this workspace <input type="search" maxlength="128" autocomplete="off" spellcheck="false" placeholder="Find a file or note…"></label><button type="button" class="wf-action" hidden>Clear</button>`;
+  const results = document.createElement('section');
+  results.className = 'wf-search-results';
+  results.setAttribute('aria-label', 'Search results');
+  results.innerHTML = '<p role="status"></p><div></div>';
+  const preview = document.createElement('section');
+  preview.className = 'wf-search-preview';
+  preview.setAttribute('aria-label', 'Search result preview');
+  preview.innerHTML =
+    '<button type="button" class="wf-back">Back to results</button><p class="wf-crumb"></p><h2 tabindex="-1"></h2><div class="wf-body"></div>';
+  host.prepend(tools, results, preview);
+  const input = tools.querySelector('input'),
+    clear = tools.querySelector('button');
+  const status = results.querySelector('p'),
+    list = results.querySelector('div');
+  const crumb = preview.querySelector('p'),
+    title = preview.querySelector('h2'),
+    body = preview.querySelector('.wf-body');
+  const selection = new ReadEpoch();
+  let selected = '',
+    pendingRow = '',
+    selectedButton;
+  function resetPreview() {
+    selection.cancel();
+    selected = '';
+    selectedButton = null;
+    crumb.textContent = '';
+    title.textContent = 'Select a result';
+    body.replaceChildren();
+    host.classList.remove('wf-search-reading');
+  }
+  async function select(item, button) {
+    const turn = selection.begin();
+    selected = item.rowKey;
+    selectedButton = button;
+    for (const b of list.querySelectorAll('[aria-pressed]'))
+      b.setAttribute('aria-pressed', String(b === button));
+    host.classList.add('wf-search-reading');
+    crumb.textContent = item.location.join(' / ');
+    title.textContent = item.label;
+    if (window.matchMedia('(max-width: 700px)').matches) title.focus();
+    body.textContent = 'Loading preview…';
+    try {
+      if (item.workspaceId !== workspace.id) {
+        const root = findWorkspaceNode(
+          await readWorkspaceTree({ signal: turn.signal }),
+          workspace.id
+        );
+        if (!turn.current()) return;
+        if (!root || !findWorkspaceNode(root.children, item.workspaceId))
+          throw new Error('Membership changed');
+      }
+      if (item.kind === 'indexed') {
+        body.textContent = `Filename in a searchable folder${item.modified ? ` · Modified ${new Date(item.modified).toLocaleDateString()}` : ''}. Contents are not indexed.`;
+        return;
+      }
+      const options = { fetchImpl: (url, init) => fetch(url, { ...init, signal: turn.signal }) };
+      const value =
+        item.kind === 'output'
+          ? await loadOutputPreview(item.workspaceId, item.path, { ...options, size: item.size })
+          : await readPreview(tabFromResult(item), options);
+      if (turn.current()) body.innerHTML = previewHTML(value, item.label);
+    } catch {
+      if (turn.current()) body.textContent = 'Preview unavailable. Select the result to retry.';
+    }
+  }
+  function button(text, action) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = text;
+    b.onclick = action;
+    return b;
+  }
+  const search = contentsSearch(
+    workspace,
+    !!document.querySelector('#searchPaletteFiles'),
+    (snapshot, reason) => {
+      host.classList.toggle('wf-searching', !!snapshot);
+      clear.hidden = !snapshot;
+      if (!snapshot || reason === 'typed') resetPreview();
+      const focused = list.contains(document.activeElement)
+        ? document.activeElement.dataset.key
+        : '';
+      list.replaceChildren();
+      if (!snapshot) {
+        status.textContent = '';
+        return;
+      }
+      const groups = contentsGroups(snapshot, workspace),
+        summary = contentsStatus(snapshot, groups);
+      status.textContent = summary.text;
+      for (const g of groups) {
+        if (g.items.length) {
+          const heading = document.createElement('h3');
+          heading.textContent = g.label;
+          list.append(heading);
+        }
+        for (const item of g.items) {
+          const b = button(item.label, () => void select(item, b));
+          b.dataset.key = item.rowKey;
+          b.setAttribute('aria-pressed', String(item.rowKey === selected));
+          const location = document.createElement('small');
+          location.textContent = item.location.join(' / ');
+          b.append(location);
+          list.append(b);
+          if (item.rowKey === focused) b.focus({ preventScroll: true });
+          if (item.rowKey === selected) selectedButton = b;
+          if (item.rowKey === pendingRow) {
+            pendingRow = '';
+            void select(item, b);
+          }
+        }
+        if (g.more)
+          list.append(
+            button(`${g.failed ? 'Retry' : 'More'} ${g.label.toLowerCase()}`, () =>
+              search.loadMore(g.kind)
+            )
+          );
+      }
+      if (selected && !groups.some(g => g.items.some(item => item.rowKey === selected)))
+        resetPreview();
+      if (pendingRow && summary.text !== 'Searching…') {
+        status.textContent += ' The selected result is no longer available.';
+        pendingRow = '';
+      }
+      if (summary.miss) {
+        const widen = button('Search Everywhere', () =>
+          window.SearchPalette?.open('', widen, '', input.value)
+        );
+        list.append(widen);
+      } else if (summary.incomplete) list.append(button('Retry search', () => search.rescope()));
+    }
+  );
+  function clearSearch() {
+    input.value = '';
+    pendingRow = '';
+    search.clear();
+    input.focus();
+  }
+  clear.onclick = clearSearch;
+  input.oninput = event => {
+    if (!event.isComposing) {
+      pendingRow = '';
+      search.input(input.value);
+    }
+  };
+  input.oncompositionend = () => search.input(input.value);
+  tools.onkeydown = event => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape' && input.value) {
+      event.preventDefault();
+      event.stopPropagation();
+      clearSearch();
+    }
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      list.querySelector('button')?.focus();
+    }
+  };
+  preview.querySelector('button').onclick = () => {
+    host.classList.remove('wf-search-reading');
+    (selectedButton || input).focus();
+  };
+  signal.addEventListener(
+    'abort',
+    () => {
+      search.dispose();
+      selection.cancel();
+      host.classList.remove('wf-search-reading', 'wf-searching');
+    },
+    { once: true }
+  );
+  const arrival = takeFindArrival();
+  if (arrival) {
+    input.value = arrival.term;
+    pendingRow = arrival.row;
+    input.focus();
+    search.input(arrival.term);
+  }
+}

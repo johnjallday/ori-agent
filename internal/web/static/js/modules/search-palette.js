@@ -1,4 +1,10 @@
 // One dialog owns context, input, result selection and all pending reads.
+import {
+  contentsSearch,
+  contentsGroups,
+  contentsStatus,
+  openFilesResults
+} from './find-contents.js';
 import { mountFileSearch } from './search-desk.js';
 import { notePath } from './note-routes.js';
 import { STAGE_LABELS } from './field-labels.js';
@@ -87,12 +93,16 @@ function mount(dialog) {
     timer,
     opener,
     fileSearch,
+    names,
     lastGlobal = '';
   for (const [key, label] of Object.entries({ ...STAGE_LABELS, unknown: 'Unknown' }))
     stage.add(new Option(label, key));
   function reset() {
     clearTimeout(timer);
     read.cancel();
+    names?.dispose();
+    names = null;
+    $('[data-find-all]').hidden = true;
     rows = [];
     cursor = '';
     selected = 0;
@@ -107,8 +117,12 @@ function mount(dialog) {
     if (files) files.hidden = true;
     fileSearch?.hide();
     if (dialog.open) dialog.close();
-    if (restore)
-      (opener?.isConnected ? opener : document.querySelector('[data-workspace-find]'))?.focus();
+    if (restore) {
+      const fallback = opener?.hasAttribute('data-find-on-map')
+        ? '[data-find-on-map]'
+        : '[data-workspace-find]';
+      (opener?.isConnected ? opener : document.querySelector(fallback))?.focus();
+    }
   }
   function context(id, preferred, initialStage = '') {
     workspace = contexts.find(w => w.id === id) || (id ? { id, unavailable: true } : null);
@@ -139,10 +153,18 @@ function mount(dialog) {
     if (t === 'files') {
       fileSearch ??= mountFileSearch(files, true);
       fileSearch.show();
+      const field = files.querySelector('input');
+      field.oninput = () => {
+        $('[data-find-all]').hidden = !field.value.trim();
+      };
+      $('[data-find-all]').hidden = !field.value.trim();
       return;
     }
     fileSearch?.hide();
-    input.placeholder = `Search ${t ? typeNames[t].toLowerCase() : 'workspace'}…`;
+    input.placeholder =
+      t === 'names'
+        ? 'Search Ori and filenames…'
+        : `Search ${t ? typeNames[t].toLowerCase() : 'workspace'}…`;
     search();
   }
   function paintSelection(scroll = false) {
@@ -178,6 +200,52 @@ function mount(dialog) {
       return;
     }
     if (type === 'files') return;
+    if (type === 'names' || type === 'contents') {
+      if (!workspace) lastGlobal = input.value;
+      if (!text) {
+        status.textContent = workspace
+          ? 'Find note titles and filenames in this workspace.'
+          : 'Find Ori items by name and filenames in searchable folders.';
+        return;
+      }
+      const turn = read.begin();
+      $('[data-find-all]').hidden = false;
+      names = contentsSearch(workspace, files ? true : null, snapshot => {
+        if (!turn.current() || !snapshot) return;
+        const groups = contentsGroups(snapshot, workspace);
+        const summary = contentsStatus(snapshot, groups);
+        const selectedKey = rows[selected]?.item.rowKey;
+        const focused =
+          results.contains(document.activeElement) && document.activeElement.dataset.index;
+        const focusedKey = rows[focused]?.item.rowKey;
+        rows = groups.flatMap(g =>
+          g.items.slice(0, 5).map(item => ({
+            item,
+            section: g.label,
+            label: item.label,
+            meta: item.location.join(' / '),
+            action: 'View in Files'
+          }))
+        );
+        selected = Math.max(
+          0,
+          rows.findIndex(r => r.item.rowKey === selectedKey)
+        );
+        results.replaceChildren();
+        render(0);
+        if (focusedKey) {
+          const index = rows.findIndex(r => r.item.rowKey === focusedKey);
+          (results.querySelector(`[data-index="${index}"]`) || input).focus({
+            preventScroll: true
+          });
+        }
+        status.textContent = summary.text;
+        widen.hidden = !workspace || !summary.miss;
+        if (!widen.hidden) widen.textContent = `Search Everywhere for “${text}”`;
+      });
+      await names.restore({ term: text });
+      return;
+    }
     if (type === 'global') {
       lastGlobal = input.value;
       if (text.length < 2) {
@@ -211,6 +279,7 @@ function mount(dialog) {
       render(start);
       cursor = page.cursor || '';
       more.hidden = !cursor;
+      $('[data-find-all]').hidden = type !== 'notes' || !text;
       status.textContent =
         page.warning ||
         (rows.length
@@ -230,6 +299,10 @@ function mount(dialog) {
   async function activate(i) {
     const row = rows[i];
     if (!row) return;
+    if (type === 'names' || type === 'contents') {
+      openFilesResults(workspace, input.value.trim(), row.item.rowKey);
+      return;
+    }
     if (type === 'global') {
       remember(input.value.trim());
       close();
@@ -294,7 +367,7 @@ function mount(dialog) {
       if (turn.current()) status.textContent = err.message || 'Selection unavailable. Try again.';
     }
   }
-  async function open(id = '', trigger = document.activeElement, arrivalNotice = '') {
+  async function open(id = '', trigger = document.activeElement, arrivalNotice = '', initialTerm) {
     if (currentLibrarySheet()) {
       currentLibrarySheet().focus();
       return;
@@ -307,7 +380,7 @@ function mount(dialog) {
       id && window.workspaceCommand?.workspaceId() === id
         ? window.workspaceCommand.musicQuery
         : null;
-    input.value = id ? saved?.text || '' : lastGlobal;
+    input.value = initialTerm ?? (id ? saved?.text || '' : lastGlobal);
     contexts = [];
     picker.replaceChildren(new Option('Everywhere', ''));
     if (id) picker.add(new Option(window.workspaceDetail?.workspace?.name || 'This workspace', id));
@@ -338,12 +411,20 @@ function mount(dialog) {
       }
     }
   }
-  picker.onchange = () => context(picker.value);
+  picker.onchange = () => {
+    const narrowingNames = picker.value && ['names', 'contents', 'files'].includes(type);
+    context(picker.value, narrowingNames ? 'contents' : undefined);
+  };
   stage.onchange = () => search();
   widen.onclick = () => {
     context('');
     input.focus();
   };
+  $('[data-find-all]').onclick = () =>
+    openFilesResults(
+      workspace,
+      (type === 'files' ? files.querySelector('input') : input).value.trim()
+    );
   more.onclick = () => search(true);
   $('form').onsubmit = e => {
     e.preventDefault();
@@ -387,7 +468,10 @@ function mount(dialog) {
   $('[data-find-close]').onclick = () => close();
   document.addEventListener('click', e => {
     const b = e.target.closest('[data-workspace-find]');
-    if (b) void open(b.dataset.workspaceFind, b);
+    if (b) void open('', b);
+    const map = e.target.closest('[data-find-on-map]');
+    const id = map && window.workspaceCommand?.workspaceId();
+    if (id) void open(id, map);
   });
   function toggle() {
     if (dialog.open && workspace) {

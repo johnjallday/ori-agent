@@ -2,6 +2,7 @@
 package filesearchhttp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -21,6 +22,7 @@ type Handler struct {
 	Users   userprofile.UserProvider
 	// Accepted records first-open landing only, never on cancel or a failed grant.
 	Accepted       func() error
+	WorkspaceIDs   func(context.Context, string) (map[string]bool, error)
 	WorkspaceReady func() bool // established profile only; independent of the starting-page preference
 }
 
@@ -175,10 +177,11 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	case "query":
 		var in struct {
-			Term   string          `json:"term"`
-			Source json.RawMessage `json:"source"`
-			Cursor string          `json:"cursor"`
-			Limit  int             `json:"limit"`
+			Term      string          `json:"term"`
+			Source    json.RawMessage `json:"source"`
+			Workspace json.RawMessage `json:"workspace_id"`
+			Cursor    string          `json:"cursor"`
+			Limit     int             `json:"limit"`
 		}
 		if !decode(&in) {
 			return
@@ -189,7 +192,25 @@ func (h Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid source.", http.StatusBadRequest)
 			return
 		}
-		out, e = h.Service.QueryLocation(r.Context(), owner, in.Term, source, in.Cursor, in.Limit)
+		if in.Workspace == nil {
+			out, e = h.Service.QueryLocation(r.Context(), owner, in.Term, source, in.Cursor, in.Limit)
+			break
+		}
+		var root string
+		if source != "" || json.Unmarshal(in.Workspace, &root) != nil || root == "" || len(root) > 256 {
+			e = filesearch.ErrRequest
+			break
+		}
+		if h.WorkspaceIDs == nil {
+			e = filesearch.ErrUnavailable
+			break
+		}
+		ids, err := h.WorkspaceIDs(r.Context(), root)
+		if err != nil || !ids[root] {
+			e = filesearch.ErrMissing
+			break
+		}
+		out, e = h.Service.QueryWorkspaces(r.Context(), owner, in.Term, in.Cursor, in.Limit, ids)
 	case "remove":
 		var in struct {
 			ID string `json:"id"`

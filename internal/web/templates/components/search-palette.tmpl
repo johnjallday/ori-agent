@@ -1,3 +1,4 @@
+{{if .Extra.FindArrivalTerm}}<template id="findFilesArrival" data-term="{{.Extra.FindArrivalTerm}}" data-row="{{.Extra.FindArrivalKey}}"></template>{{end}}
 <!-- One Find surface for the shortcut and workspace launchers. -->
 <dialog id="searchPalette" class="search-palette-dialog" aria-labelledby="searchPaletteTitle">
   <header class="find-header"><h2 id="searchPaletteTitle">Find</h2><button type="button" data-find-close aria-label="Close Find">Close</button></header>
@@ -11,7 +12,7 @@
     <a href="/search">Manage search folders</a>
   </section>{{end}}
   <section id="searchPaletteNotes">
-    <form class="search-palette-input-wrap" role="search"><input type="search" id="searchPaletteInput" class="search-palette-input" placeholder="Search notes and headings…" autocomplete="off" spellcheck="false" aria-label="Search query" autofocus><button type="submit">Search</button></form>
+    <form class="search-palette-input-wrap" role="search"><input type="search" id="searchPaletteInput" class="search-palette-input" maxlength="128" placeholder="Search Ori and filenames…" autocomplete="off" spellcheck="false" aria-label="Search query" autofocus><button type="submit">Search</button></form>
     <label class="find-stage" hidden>Recorded stage <select><option value="">Any stage</option></select></label>
     <p class="search-palette-status" role="status" data-find-status></p>
     <div class="search-palette-results" id="searchPaletteResults"></div>
@@ -19,5 +20,6 @@
     <button type="button" data-find-widen hidden></button>
     <section data-find-preview hidden tabindex="-1" aria-label="Project preview"></section>
   </section>
+  <button type="button" data-find-all hidden>See all results</button>
 </dialog>
 <script type="module" src="/js/modules/search-palette.js"></script>

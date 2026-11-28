@@ -453,6 +453,9 @@ func (s *Server) serveIndex(w http.ResponseWriter, r *http.Request) {
 	// forced detour. Starting the mission opens the workspace Map with the
 	// unbuilt Personal HQ landmark selected.
 	data := s.prepareBasePageData("index")
+	if !findArrival(w, r, &data, "") {
+		return
+	}
 
 	// Inject home-dashboard context: the workspace count still drives the
 	// adaptive Home copy (first-visit-feeling placeholder text) for a user
@@ -962,6 +965,10 @@ func (s *Server) serveWorkspaceDetail(w http.ResponseWriter, r *http.Request, wo
 	data.BrandText = "Ori Agent"
 	data.Extra["WorkspaceID"] = workspaceID
 	data.Extra["WorkspaceSlug"] = workspaceSlug
+	if !findArrival(w, r, &data, workspaceID) {
+		return
+	}
+	data.Extra["FileSearchAvailable"] = s.fileSearch != nil && localSearchPage(r)
 	data.Extra["FolderSearchReady"] = s.fileSearch != nil && localSearchPage(r) && s.folderSearchReady()
 	isHQ := s.currentPersonalHQForPage(workspaceID, "")
 	data.Extra["IsPersonalHQ"] = isHQ

@@ -13957,6 +13957,7 @@ export class WorkspaceCommandView {
       (count === 0 ? ' is-empty' : '') +
       '" data-map-zone="detachment" role="toolbar" aria-label="Group map controls">' +
       '<button type="button" class="ws-cmd-nav-btn" data-cmd-map-resources aria-haspopup="dialog">Resources</button>' +
+      '<button type="button" class="ws-cmd-nav-btn" data-find-on-map aria-haspopup="dialog">Find on map</button>' +
       '<span class="ws-map-folder-names" data-cmd-folder-names>' +
       this.mapFolderNamesHTML() +
       '</span>' +

@@ -67,4 +67,18 @@ test('Files and Notes keep separate inputs, requests and history on established 
     .toBeGreaterThan(0);
   await input.press('Escape');
   await expect(palette).toBeHidden();
+  await page.getByRole('button', { name: 'Find', exact: true }).click();
+  await input.fill('Harbor');
+  const hits = palette.locator('[data-index]').filter({ hasText: /Harbor.*(?:pdf|txt|md)/i });
+  await expect(hits.first()).toBeVisible();
+  await palette.getByLabel('Search in').selectOption({ label: 'Documents' });
+  await expect(input).toHaveValue('Harbor');
+  await expect(hits.first()).toBeVisible();
+  await hits.first().click();
+  await expect(page.getByRole('searchbox', { name: 'Search this workspace' })).toHaveValue(
+    'Harbor'
+  );
+  await expect(page.getByRole('region', { name: 'Search result preview' })).toContainText(
+    'Contents are not indexed'
+  );
 });
