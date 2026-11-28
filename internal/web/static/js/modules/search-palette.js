@@ -3,9 +3,11 @@ import { mountFileSearch } from './search-desk.js';
 import { notePath } from './note-routes.js';
 import { STAGE_LABELS } from './field-labels.js';
 import { ReadEpoch } from './project-library-browser.js';
-import { showOnMap, verifyMember } from './find-map.js';
+import { createLibraryClient } from './library-setup.js';
+import { readFinderSelection, renderProjectPreview } from './music-map-finder.js';
+import { mountedMap, showOnMap, verifyMember } from './find-map.js';
 import { findJSON, findPage, readContexts, resultTypes, typeNames } from './find-sources.js';
-import { currentLibrarySheet } from './map-library-sheet.js';
+import { currentLibrarySheet, openLibrarySheet } from './map-library-sheet.js';
 
 function element(tag, text, className) {
   const el = document.createElement(tag);
@@ -102,6 +104,7 @@ function mount(dialog) {
   function close(restore = true) {
     directory.cancel();
     reset();
+    if (files) files.hidden = true;
     fileSearch?.hide();
     if (dialog.open) dialog.close();
     if (restore)
@@ -192,6 +195,8 @@ function mount(dialog) {
         return;
       }
     }
+    const cmd = workspace && mountedMap(workspace.id);
+    if (type === 'projects' && cmd) cmd.musicQuery = { text, stage: stage.value };
     const turn = read.begin();
     more.hidden = preview.hidden = widen.hidden = true;
     status.textContent = 'Searching…';
@@ -249,6 +254,41 @@ function mount(dialog) {
         const focus = showOnMap(workspace, row.item);
         close(false);
         focus?.();
+      } else if (type === 'projects') {
+        const { detail, view } = await readFinderSelection(
+          workspace.id,
+          row.item,
+          createLibraryClient(workspace.id),
+          turn.signal
+        );
+        if (!turn.current()) return;
+        if (view) {
+          const focus = showOnMap(workspace, row.item, view, {
+            text: input.value,
+            stage: stage.value
+          });
+          close(false);
+          focus?.();
+        } else {
+          status.textContent = 'Project preview';
+          renderProjectPreview(preview, detail, () => {
+            if (!turn.current()) return;
+            if (currentLibrarySheet()) {
+              status.textContent = 'Finish the open setup review first.';
+              return;
+            }
+            const cmd = mountedMap(workspace.id);
+            close(false);
+            if (cmd) cmd.openLibrarySetupSheet(opener, null, '', row.item.id);
+            else
+              openLibrarySheet({
+                homeID: workspace.id,
+                homeName: workspace.name,
+                entryID: row.item.id,
+                anchor: opener
+              });
+          });
+        }
       }
     } catch (err) {
       if (turn.current()) status.textContent = err.message || 'Selection unavailable. Try again.';
@@ -261,6 +301,7 @@ function mount(dialog) {
     }
     if (dialog.open) return;
     opener = trigger;
+    if (window.workspaceCommand) window.workspaceCommand.musicResumeTurn = Symbol();
     type = undefined;
     const saved =
       id && window.workspaceCommand?.workspaceId() === id
@@ -349,7 +390,10 @@ function mount(dialog) {
     if (b) void open(b.dataset.workspaceFind, b);
   });
   function toggle() {
-    if (dialog.open) close();
+    if (dialog.open && workspace) {
+      context('');
+      input.focus();
+    } else if (dialog.open) close();
     else void open();
   }
   document.addEventListener('keydown', e => {

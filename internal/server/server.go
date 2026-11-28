@@ -411,7 +411,6 @@ func (s *Server) prepareBasePageData(pageName string) web.TemplateData {
 	data.Theme = s.Storage.OnboardingMgr.GetTheme()
 
 	caps := s.privateCapabilitiesSnapshot()
-	data.Extra["FileSearchAvailable"] = s.fileSearch != nil
 	data.Extra["Web3Enabled"] = caps.Web3Wallet
 	data.Extra["MarketplacePaymentsEnabled"] = caps.MarketplacePayments
 	data.Extra["TokenPayoutsEnabled"] = caps.TokenPayouts
@@ -487,8 +486,9 @@ func (s *Server) serveIndex(w http.ResponseWriter, r *http.Request) {
 	s.renderAndWritePage(w, "index", data)
 }
 
-func (s *Server) serveMyNotes(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) serveMyNotes(w http.ResponseWriter, r *http.Request) {
 	data := s.prepareBasePageData("my-notes")
+	data.Extra["FileSearchAvailable"] = s.fileSearch != nil && localSearchPage(r)
 	data.Title = "My Notes - Ori Agent"
 	s.renderAndWritePage(w, "index", data)
 }

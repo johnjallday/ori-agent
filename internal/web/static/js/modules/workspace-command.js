@@ -74,10 +74,9 @@ import {
 } from './group-template-status.js';
 import { workspacePageURL, workspaceRootURL } from './workspace-routes.js';
 import { fetchWorkspaceProtection, protectionFactView } from './workspace-protection.js';
-import { currentLibrarySheet, openLibrarySheet } from './map-library-sheet.js';
+import { openLibrarySheet } from './map-library-sheet.js';
 import { resumeMapSong, restoreMapSong } from './music-map-resume.js';
 import { deliverFindArrival } from './find-map.js';
-import { openMusicMapFinder } from './music-map-finder.js';
 import { folderMapTree, drawFolderMap } from './music-folder-map.js';
 import { readWorkspaceSourceFolders } from './workspace-source-folders.js';
 import {
@@ -12771,10 +12770,6 @@ export class WorkspaceCommandView {
           ?.focus?.({ preventScroll: true });
         return;
       }
-      if (event.target.closest('[data-music-find]')) {
-        this.findMusicProject();
-        return;
-      }
       const folderRoot = event.target.closest('[data-cmd-folder-root]');
       if (folderRoot) {
         const menu = folderRoot.closest('details');
@@ -13965,9 +13960,6 @@ export class WorkspaceCommandView {
       '<span class="ws-map-folder-names" data-cmd-folder-names>' +
       this.mapFolderNamesHTML() +
       '</span>' +
-      (this.isMusicHomeMap()
-        ? '<button type="button" class="ws-cmd-nav-btn" data-music-find aria-haspopup="dialog">Find a project</button>'
-        : '') +
       '<span data-cmd-folder-toggle-slot' +
       (this.canBrowseMusicFolders() ? '' : ' hidden') +
       '>' +
@@ -14330,39 +14322,6 @@ export class WorkspaceCommandView {
     );
   }
 
-  findMusicProject() {
-    const home = this.workspaceId();
-    if (!this.isMusicHomeMap() || this.musicFinder) return;
-    // Don't replace a review in progress, or hand a search result to a sheet
-    // already showing some other entry. Finish or cancel that sheet first.
-    const sheet = currentLibrarySheet();
-    if (sheet) {
-      sheet.focus();
-      return;
-    }
-    this.musicResumeTurn = Symbol();
-    this.musicFinder = openMusicMapFinder({
-      home,
-      query: this.musicQuery,
-      current: () => this.active && this.viewMode === 'map' && this.workspaceId() === home,
-      remember: query => {
-        this.musicQuery = query;
-      },
-      reveal: (row, view) => this.revealMusicProject(row, view),
-      setup: entry =>
-        this.openLibrarySetupSheet(
-          this.container.querySelector('[data-music-find]'),
-          null,
-          '',
-          entry
-        ),
-      restoreFocus: () => this.container?.querySelector('[data-music-find]')?.focus(),
-      onClose: () => {
-        this.musicFinder = null;
-      }
-    });
-  }
-
   revealFindMember(id) {
     const map = window.OriWorkspaceMap;
     if (map?.getScopeGroupId() !== this.workspaceId()) return null;
@@ -14380,27 +14339,11 @@ export class WorkspaceCommandView {
   }
 
   revealMusicProject(row, view) {
-    const map = window.OriWorkspaceMap,
-      id = row.workspace_id;
-    if (
-      !this.isMusicHomeMap() ||
-      view.homeID !== this.workspaceId() ||
-      map?.getScopeGroupId() !== this.workspaceId()
-    )
+    if (!this.isMusicHomeMap() || view.homeID !== this.workspaceId() || view.entryID !== row.id)
       return null;
-    const grouped = this.musicFolders;
-    const tile = grouped
-      ? Array.from(grouped.querySelectorAll('[data-folder-workspace]')).find(
-          el => el.dataset.folderWorkspace === id
-        )
-      : Array.from(this.detachmentMapEl.querySelectorAll('.ws-map-tile[data-ws-id]')).find(
-          el => el.dataset.wsId === id
-        );
-    if (!tile || !map.reveal(id, { frameFolder: true })) return null;
-    if (grouped) {
-      const section = tile.closest('details');
-      if (section) section.open = true;
-    }
+    const id = row.workspace_id;
+    const focus = this.revealFindMember(id);
+    if (!focus) return null;
     this.detachmentFolderRow = null;
     void this.memberFolderSelection().select('');
     this.detachmentSongRead = Symbol();
@@ -14411,9 +14354,7 @@ export class WorkspaceCommandView {
     if (notice) notice.textContent = '';
     (this.detachmentSongCards ??= new Map()).set(id, view);
     this.paintDetachmentSongCard();
-    return () => {
-      tile.focus({ preventScroll: !grouped });
-    };
+    return focus;
   }
 
   /**
@@ -15230,7 +15171,6 @@ export class WorkspaceCommandView {
     this.mapTeamDeck?.destroy();
     this.mapTeamDeck = null;
     this.homeFeedDialog?.close();
-    this.musicFinder?.close(false);
     this.closeMusicFolders();
     const map = typeof window === 'undefined' ? null : window.OriWorkspaceMap;
     if (this.detachmentMapEl && map && typeof map.unmount === 'function') {

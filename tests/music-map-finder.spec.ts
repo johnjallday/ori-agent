@@ -7,7 +7,7 @@ import { libraryJSON, sourceHashes } from './helpers/project-library-browser-fix
 import { installLocalCdn } from './helpers/offline-cdn';
 
 const sandbox = process.env.ORI_MUSIC_FINDER_SANDBOX || '';
-const evidence = 'tasks/evidence-music-map-find-and-resume';
+const evidence = 'tasks/evidence-workspace-context-find';
 const base = '/api/workspaces/finder-home/assistant-program/library';
 const home = '/workspaces/music-production-home?mode=map';
 test.skip(!sandbox, 'Requires a disposable, worktree-owned Music + REAPER sandbox');
@@ -71,10 +71,11 @@ test.beforeAll(async ({ request }) => {
     })
   );
 });
-const find = (page: Page) => page.getByRole('button', { name: 'Find a project', exact: true });
+const find = (page: Page) => page.getByRole('button', { name: 'Find', exact: true });
+const finder = (page: Page) => page.getByRole('dialog', { name: 'Find', exact: true });
 async function search(page: Page) {
   await find(page).click();
-  const dialog = page.getByRole('dialog', { name: 'Find a project' });
+  const dialog = finder(page);
   await dialog.getByRole('searchbox').fill('Night Drive');
   await expect(dialog.getByRole('button', { name: /Night Drive/ })).toHaveCount(2);
   return dialog;
@@ -89,16 +90,16 @@ test('find a late-page song, distinguish duplicate names and reveal the existing
   expect(first.rows.map((r: any) => r.name)).not.toContain('Night Drive');
   await page.goto(home);
   await find(page).click();
-  const dialog = page.getByRole('dialog', { name: 'Find a project' });
-  await expect(dialog.locator('li')).toHaveCount(25);
+  const dialog = finder(page);
+  await expect(dialog.locator('[data-index]')).toHaveCount(25);
   await dialog.getByRole('button', { name: 'More projects' }).press('Enter');
   await expect(dialog.getByRole('button', { name: /^Night Drive/ })).toHaveCount(2);
   await dialog.getByRole('searchbox').fill('Night Drive');
-  await expect(dialog.locator('li')).toHaveCount(2);
+  await expect(dialog.locator('[data-index]')).toHaveCount(2);
   await dialog.screenshot({ path: join(evidence, 'finder.png') });
   await dialog.getByLabel('Recorded stage').selectOption('mixing');
   const ep = dialog.getByRole('button', { name: /Night Drive.*On map.*EP/ });
-  await expect(dialog.locator('li')).toHaveCount(1);
+  await expect(dialog.locator('[data-index]')).toHaveCount(1);
   await ep.press('Enter');
   const card = page.locator('[data-cmd-song-card-slot]');
   await expect(card.getByRole('heading', { name: 'Night Drive' })).toBeVisible();
@@ -220,7 +221,7 @@ test('a narrow keyboard round trip and file-choice cancellation leave no work or
   await page.goto(home);
   await page.getByRole('button', { name: 'Group projects by folder' }).click();
   await find(page).press('Enter');
-  const dialog = page.getByRole('dialog', { name: 'Find a project' });
+  const dialog = finder(page);
   await expect(dialog.getByRole('searchbox')).toBeFocused();
   await dialog.getByRole('searchbox').fill('Night Drive');
   const ep = dialog.getByRole('button', { name: /Night Drive.*On map/ });
@@ -245,6 +246,71 @@ test('a narrow keyboard round trip and file-choice cancellation leave no work or
   await expect(sheet).toHaveCount(0);
   expect(await capture()).toEqual(before);
   expect(writes).toEqual([]);
+});
+
+test('changing context cancels an in-flight Music read; only explicit choices widen or navigate', async ({
+  page
+}) => {
+  await installLocalCdn(page);
+  await page.goto(home);
+  const dialog = await search(page);
+  await dialog.getByLabel('Recorded stage').selectOption('mixing');
+  await expect(dialog.getByRole('button', { name: /Night Drive.*Show on map/ })).toBeVisible();
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  const pending = page.waitForRequest('**/library/projects?*');
+  await page.route(
+    '**/library/projects?*',
+    async route => {
+      await hold;
+      await route
+        .fulfill({ json: { rows: [{ id: 'late', name: 'Late Music result' }], total: 1 } })
+        .catch(() => {});
+    },
+    { times: 1 }
+  );
+  const widened: string[] = [];
+  page.on('request', req => {
+    if (req.url().includes('/api/notes/search')) widened.push(req.url());
+  });
+  await dialog.getByRole('button', { name: 'Search', exact: true }).press('Enter');
+  await pending;
+  await dialog.getByLabel('Search in').selectOption('finder-child');
+  release();
+  await expect(dialog.getByRole('button', { name: 'Notes', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  await expect(dialog.getByRole('searchbox')).toHaveValue('Night Drive');
+  await expect(dialog.getByLabel('Recorded stage')).toBeHidden();
+  const widen = dialog.getByRole('button', { name: 'Search Everywhere for “Night Drive”' });
+  await expect(widen).toBeVisible();
+  await expect(dialog.getByText('Late Music result')).toHaveCount(0);
+  expect(widened).toEqual([]);
+  expect(new URL(page.url()).pathname).toBe('/workspaces/music-production-home');
+  await widen.press('Enter');
+  await expect.poll(() => widened.length).toBe(2);
+  await expect(dialog.getByLabel('Search in')).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expect(find(page)).toBeFocused();
+  await page.goto('/settings');
+  await page.keyboard.press('Control+k');
+  await expect(dialog.getByLabel('Search in')).toHaveValue('');
+  await dialog.getByRole('searchbox').fill('Night Drive');
+  await dialog.getByLabel('Search in').selectOption('finder-home');
+  await expect(dialog.getByLabel('Recorded stage')).toHaveValue('');
+  expect(new URL(page.url()).pathname).toBe('/settings');
+  await dialog.getByRole('button', { name: /Night Drive.*EP.*Show on map/ }).press('Enter');
+  await expect(page.locator('.ws-map-tile[data-ws-id="finder-child"]')).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  await expect(page.locator('.music-map-resume')).toContainText('Kept take 3');
+  await page.screenshot({ path: join(evidence, 'cross-home.png') });
+  await page.goBack();
+  await expect(page).toHaveURL(/\/settings$/);
 });
 
 test('search unavailable is not no matches; a reviewed disconnect invalidates both search and return', async ({
@@ -273,9 +339,10 @@ test('search unavailable is not no matches; a reviewed disconnect invalidates bo
   await expect(page).toHaveURL(/old-workspace/);
   const second = await page.context().newPage();
   await installLocalCdn(second);
-  await second.goto(home);
-  await find(second).click();
-  const waiting = second.getByRole('dialog', { name: 'Find a project' });
+  await second.goto('/settings');
+  await second.keyboard.press('Control+k');
+  const waiting = finder(second);
+  await waiting.getByLabel('Search in').selectOption('finder-home');
   await waiting.getByRole('searchbox').fill('Old mix');
   const stale = waiting.getByRole('button', { name: /Old mix.*On map/ });
   await expect(stale).toBeVisible();
@@ -295,6 +362,7 @@ test('search unavailable is not no matches; a reviewed disconnect invalidates bo
   );
   await stale.press('Enter');
   await expect(waiting.getByRole('status')).toContainText('link changed');
+  await expect(second).toHaveURL(/\/settings$/);
   await expect(second.locator('.music-map-resume')).toHaveCount(0);
   await expect(waiting.getByRole('button', { name: 'Set up on map' })).toHaveCount(0);
   await waiting.screenshot({ path: join(evidence, 'stale-link.png') });
