@@ -248,6 +248,85 @@ test('a narrow keyboard round trip and file-choice cancellation leave no work or
   expect(writes).toEqual([]);
 });
 
+test('group and individual defaults use exact local identities; global headings still navigate', async ({
+  page,
+  request
+}) => {
+  await installLocalCdn(page);
+  const tree = await libraryJSON(await request.get('/api/workspaces?tree=true'));
+  const group = tree.workspaces
+    .find((w: any) => w.id === 'finder-home')
+    .children.find((w: any) => w.name === 'Records');
+  const d = finder(page);
+  await page.goto(`/workspaces/${group.folder_slug}?mode=map`);
+  await find(page).press('Enter');
+  await expect(d.getByRole('button', { name: 'Workspaces', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  await d.getByRole('searchbox').fill('EP workspace');
+  await d.getByRole('button', { name: /EP workspace.*Show on map/ }).press('Enter');
+  await expect(page.locator('.ws-map-tile[data-ws-id="finder-child"]')).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  // This group result belongs to Records; moving the selected member away
+  // invalidates it even when a new member has the old display name.
+  const makeMember = async (slug: string) =>
+    (
+      await libraryJSON(
+        await request.post('/api/workspaces', {
+          data: { name: 'Spare building', folder_slug: slug, parent_id: group.id }
+        })
+      )
+    ).folder;
+  const member = await makeMember('original-building');
+  await find(page).click();
+  await d.getByRole('searchbox').fill('Spare building');
+  const spare = d.getByRole('button', { name: /Spare building.*Show on map/ });
+  await expect(spare).toBeVisible();
+  await libraryJSON(
+    await request.patch(`/api/workspaces/${member.id}`, { data: { parent_id: '' } })
+  );
+  await makeMember('replacement-building');
+  await spare.press('Enter');
+  await expect(d.getByRole('status')).toContainText('changed');
+  await page.keyboard.press('Escape');
+  const makeNote = async () =>
+    (
+      await libraryJSON(
+        await request.post('/api/workspaces/finder-child/notes', {
+          data: { name: 'Return sheet', content: '# Recap marker' }
+        })
+      )
+    ).note;
+  const before = await makeNote();
+  await page.goto('/workspaces/ep-workspace');
+  await find(page).press('Enter');
+  await expect(d.getByRole('button', { name: 'Notes', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  await d.getByRole('searchbox').fill('Return sheet');
+  const note = d.getByRole('button', { name: /Return sheet.*Open note/ });
+  await expect(note).toBeVisible();
+  expect((await request.delete(`/api/notes/${before.id}`)).ok()).toBe(true);
+  const after = await makeNote();
+  await note.press('Enter');
+  await expect(d.getByRole('status')).toContainText('no longer available');
+  await page.goto('/settings');
+  await page.keyboard.press('Control+k');
+  await d.getByRole('searchbox').fill('Recap marker');
+  await d.getByRole('button', { name: /^Recap marker.*Return sheet/ }).press('Enter');
+  await expect(page).toHaveURL(new RegExp(`/notes/${after.id}#Recap%20marker$`));
+  await page.goto('/settings');
+  await page.keyboard.press('Control+k');
+  await d.getByLabel('Search in').selectOption('finder-child');
+  await d.getByRole('searchbox').fill('Return sheet');
+  await note.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`/notes/${after.id}$`));
+});
+
 test('changing context cancels an in-flight Music read; only explicit choices widen or navigate', async ({
   page
 }) => {

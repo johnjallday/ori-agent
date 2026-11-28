@@ -281,6 +281,8 @@ export default defineConfig([
       'internal/web/static/js/modules/learning-missions.js',
       'internal/web/static/js/modules/learning-mission-review.js',
       'internal/web/static/js/modules/search-palette.js',
+      'internal/web/static/js/modules/find-sources.js',
+      'internal/web/static/js/modules/find-map.js',
       'internal/web/static/js/modules/search-desk.js',
       'internal/web/static/js/modules/folder-search-review.js',
       'internal/web/static/js/modules/assistant-explore-folder.js',
