@@ -24,7 +24,6 @@
   </div>
 
   {{template "session-modals.tmpl" .}}
-  {{template "search-palette.tmpl" .}}
   {{template "chat-area.tmpl" .}}
 
   <!-- Edit Agent Modal -->
@@ -214,7 +213,6 @@
   <script type="module" src="/js/modules/note-presence.js"></script>
   <script type="module" src="/js/modules/note-rail-notes.js"></script>
   <script type="module" src="/js/modules/note-ai-assist.js"></script>
-  <script type="module" src="/js/modules/search-palette.js"></script>
   <!-- Must precede sessions.js: it reads window.CreateWorkspaceTeamDraft while
        binding the Create Workspace wizard. Deferred scripts run in document
        order, so this tag's position is the dependency contract. -->

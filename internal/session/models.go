@@ -535,6 +535,7 @@ type Workspace struct {
 // provider for list and Map displays. It is derived, never persisted, and
 // never an identity or lookup authority.
 type WorkspaceGroupTemplateSummary struct {
+	ProgramID    string `json:"program_id,omitempty"`
 	Kind         string `json:"kind"`
 	Name         string `json:"name"`
 	ProviderKind string `json:"provider_kind,omitempty"`

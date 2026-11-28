@@ -73,6 +73,7 @@ func groupTemplateSummary(current *workspace.Workspace) *session.WorkspaceGroupT
 		Name: state.Declaration.StationName,
 	}
 	key := state.Key.Normalize()
+	summary.ProgramID = key.ProgramID
 	switch {
 	case key.PluginID != "":
 		summary.ProviderKind, summary.PluginID = string(projecttemplates.GroupTemplateSourcePlugin), key.PluginID

@@ -364,6 +364,32 @@ func (h *Handler) deleteNote(w http.ResponseWriter, r *http.Request, id string) 
 
 // listNotesByWorkspace handles GET /api/workspaces/{id}/notes.
 func (h *Handler) listNotesByWorkspace(w http.ResponseWriter, r *http.Request, workspaceID string) {
+	// Find searches recorded titles only. Opening it must not hydrate files or
+	// silently fall back to the capped global search.
+	if r.URL.Query().Has("title") {
+		if _, err := h.store.GetWorkspace(r.Context(), workspaceID); err != nil {
+			if errors.Is(err, session.ErrWorkspaceNotFound) {
+				_ = orihttp.RespondNotFound(w, "Workspace not found")
+			} else {
+				_ = orihttp.RespondInternalError(w, "Workspace unavailable")
+			}
+			return
+		}
+		notes, err := h.store.ListNotesByWorkspace(r.Context(), workspaceID)
+		if err != nil {
+			_ = orihttp.RespondInternalError(w, "Workspace notes unavailable")
+			return
+		}
+		term := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("title")))
+		matches := make([]map[string]string, 0)
+		for _, n := range notes {
+			if strings.Contains(strings.ToLower(n.Name), term) {
+				matches = append(matches, map[string]string{"id": n.ID, "name": n.Name})
+			}
+		}
+		orihttp.WriteJSON(w, map[string]any{"notes": matches})
+		return
+	}
 	if imported, err := h.importWorkspaceNoteFilesForWorkspace(r.Context(), workspaceID); err != nil {
 		logger.Warn("Failed to hydrate workspace note files", logger.Fields{
 			"workspace_id": workspaceID,
