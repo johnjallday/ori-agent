@@ -7304,6 +7304,13 @@
         const token = !review.operation_id ? setupSelection : '';
         setupSelection = null;
         preparation = intent;
+        const stationChanged = () => {
+          if (intent.station)
+            document.dispatchEvent(
+              new CustomEvent('ori:station-action-changed', { detail: { workspaceId: intent.id } })
+            );
+        };
+        stationChanged();
         if (review.build_station && mode === 'map' && !ctx) close();
         void buildObserver?.watch(intent.id, !review.operation_id, () =>
           preparationCurrent(intent)
@@ -7381,6 +7388,7 @@
           } else if (preparation === intent) {
             preparation = null;
           }
+          stationChanged();
         }
       }
     );
@@ -8751,6 +8759,7 @@
     open,
     openLatestReview,
     buildProgress: () => (buildProgress?.id === wsId() ? buildProgress : null),
+    preparingStation: id => Boolean(id && preparation?.station && preparation.id === id),
     openStationBuild(id, trigger) {
       if (!id || id !== wsId() || disposed) return false;
       // Take report and welcome entries to the same plot as the manager's

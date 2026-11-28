@@ -549,6 +549,7 @@ const withFolder = (folderAgent, extra = {}) =>
 test('a fresh hired pile opens the reviewed station card in Map and Overview, never an install', () => {
   const folder = folderView({
     station_hire: true,
+    station_offer: true,
     filing_pile: { count: 2, names: ['a.png', 'b.pdf'] },
     state: 'set_up',
     setup: { status: 'done', lines: [] }
@@ -556,6 +557,10 @@ test('a fresh hired pile opens the reviewed station card in Map and Overview, ne
   for (const onMap of [true, false]) {
     const offer = withFolder(folder, { onMap });
     assert.equal(offer.kind, 'station_offer');
+    assert.notEqual(
+      withFolder({ ...folder, stationOffer: false }, { onMap }).kind,
+      'station_offer'
+    );
     assert.deepEqual(offer.action, {
       owner: 'console',
       kind: 'station_build',

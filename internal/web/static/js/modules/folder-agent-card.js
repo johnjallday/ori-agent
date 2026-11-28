@@ -4,7 +4,7 @@
 // sends a path. Words come from the server's view (facts line, stage line,
 // tools); this module only lays them out.
 
-import { filingStationOffer, stationPile } from './filing-station-offer.js';
+import { filingStationOffer, hasStationContext, stationPile } from './filing-station-offer.js';
 import { documentsOrganizationOffer } from './documents-organization.js';
 
 import { renderHireDraftEditor } from './folder-agent-hire-editor.js';
@@ -187,7 +187,7 @@ export function folderAgentReportView(view) {
     rootPolicy: String(view.root_policy || ''),
     organizationReview: view.organization_review === true,
     filingReviewHint: String(view.filing_review_hint || ''),
-    stationOffer: view.station_offer === true || Boolean(filingPile),
+    stationOffer: view.station_offer === true,
     filingPile,
     stationHire: view.station_hire === true,
     policyNote: String(view.policy_note || ''),
@@ -2710,8 +2710,8 @@ export function renderFolderAgentReport(
       )
     );
   }
-  if (view.stationOffer) card.append(filingStationOffer(doc, view));
-  else if (view.organizationReview && fetchImpl)
+  if (hasStationContext(view)) card.append(filingStationOffer(doc, view));
+  if (!view.stationOffer && view.organizationReview && fetchImpl)
     card.append(
       documentsOrganizationOffer(
         doc,
@@ -2725,7 +2725,7 @@ export function renderFolderAgentReport(
             : undefined
       )
     );
-  else {
+  else if (!view.stationOffer) {
     const note = {
       empty: 'This look found no loose documents supported for filing review.',
       partial:
@@ -4069,6 +4069,7 @@ export async function mountFolderAgentChoice(
     isActive = () => true,
     onStarted,
     onStarting,
+    chooseLocation,
     initialCard = null,
     pollMs,
     openPlace,
@@ -4088,6 +4089,11 @@ export async function mountFolderAgentChoice(
     return chosen.error ? { error: chosen.error } : { cancelled: true };
   }
   const card = folderAgentCardView(chosen.card);
+  if (chooseLocation) {
+    card.action = card.actionExisting = 'Choose map location';
+    card.note =
+      'Preview the building on the map. Confirm an open spot to hire or assign your agent and build there.';
+  }
   let busy = false;
   const draw = (error = '', duplicate = null) => {
     host.hidden = false;
@@ -4098,8 +4104,13 @@ export async function mountFolderAgentChoice(
       host.append(open);
     }
   };
-  const onStart = async (brief, button, hire) => {
-    if (busy) return;
+  const onStart = (brief, button, hire) => {
+    const confirm = () => start(brief, button, hire);
+    if (chooseLocation) return chooseLocation(card.folder, hire, confirm);
+    return confirm();
+  };
+  const start = async (brief, button, hire) => {
+    if (busy || !isActive() || button?.isConnected === false) return;
     busy = true;
     onStarting?.(true);
     if (button) button.disabled = true;
@@ -4109,15 +4120,18 @@ export async function mountFolderAgentChoice(
     } catch (_) {
       result = { error: 'The agent could not be started right now.' };
     }
-    busy = false;
     onStarting?.(false);
     if (!isActive()) return;
     if (result.error || !result.view?.workspace_id) {
+      busy = false;
       card.brief = brief;
       const error = result.error || 'The agent could not be started right now.';
       draw(error, result.duplicate);
       return;
     }
+    // Placement owns the receipt and announcement after it saves the position.
+    // Keep this successful choice latched even if layout persistence fails.
+    if (chooseLocation) return result.view;
     onStarted?.(result.view);
     const options = { doc, fetchImpl, isActive, navigate };
     if (pollMs) options.pollMs = pollMs;

@@ -8,6 +8,23 @@ URL. Use only synthetic files under that demo's `home/Documents` and
 first-lines read requires a configured direct Claude API model and sends excerpts
 only after the separate read approval. Do not use personal files to test it.
 
+## Home map: place a hire, then open its station
+
+Use the split demo above, with a hired assistant, a built HQ and an available model. Put a synthetic loose file in each of the demo's Documents and Downloads folders.
+
+1. On **Home → Map**, press **New Workspace → Add folder → Documents**. Edit the goal and agent choices. Press **Choose map location** and move the building preview. **Back to folder** or Esc returns to the same edited card. No agent, workspace or first ticket should exist yet.
+2. Enter placement again. Click an occupied building: the preview stays active. Click open ground: exactly one Documents building appears. Reload and check its position. Repeat with Downloads using arrow keys and Enter. If layout saving fails after a hire, **Retry position** acts on the already created building, not the hire.
+3. On the Documents workspace's **Map**, open the Commander's Filing offer. **Not now** grants nothing. **Build a Filing station** opens the scope review; **Build the station** confirms. During construction expect progress, not another offer. Close Filing. Without reloading, the Commander offers **Open Filing station**. Open it: the existing console appears without a build or scan.
+4. From Documents **Details → Open in chat**, revisit the original look. Check its findings and use **Open Filing station**. On the Downloads workspace Map, still without a station, expect **Build a Filing station** and **Not now** instead.
+
+The Home tree and chat hire flows keep their immediate hire buttons. This check does not grant file-content access or exercise moving files. For a repeatable check with a real server, a loopback model fixture and a forced layout-only retry:
+
+```sh
+LM_STUDIO_BASE_URL=http://127.0.0.1:8940/v1 LM_STUDIO_MODEL=ori-synthetic-model \
+  ORI_DEMO_SPLIT_PROFILE=1 ./scripts/e2e-fresh.sh --port 8957 \
+  --sandbox-env ORI_FOLDER_PLACEMENT_SANDBOX tests/folder-hire-placement.spec.ts -- --workers=1
+```
+
 ## Documents: from the pile to Undo
 
 1. In the demo Documents folder, make `Orders`, `Photos`, `Trips` and `Work`.

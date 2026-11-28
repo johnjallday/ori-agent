@@ -1220,7 +1220,11 @@ test('a folder pick keeps the existing hire review and no ordinary draft preview
   await abandonOpenBuild(page.request);
   const before = await domainResources(page);
   const calls = catalogModel.calls();
-  await openFromHome(page);
+  // The tree entry keeps the immediate hire card; the Home map has a separate placement journey.
+  await openFromHome(page, async () => {
+    await page.goto('/?view=tree');
+    await page.locator('#cockpitCreateWorkspaceBtn').click();
+  });
   const add = pane(page).getByRole('button', { name: 'Add folder', exact: true });
   await add.click();
   const chooser = page.locator('#workspaceBuildFolderChooser');

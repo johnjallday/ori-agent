@@ -301,6 +301,7 @@ export default defineConfig([
       'internal/web/static/js/modules/file-janitor-protection.js',
       'internal/web/static/js/modules/file-janitor-picture.js',
       'internal/web/static/js/modules/filing-station-offer.js',
+      'internal/web/static/js/modules/folder-station-action.js',
       'internal/web/static/js/modules/file-janitor-receipt.js',
       'internal/web/static/js/modules/filing-folder-choice.js',
       'internal/web/static/js/modules/downloads-destination-review.js',
