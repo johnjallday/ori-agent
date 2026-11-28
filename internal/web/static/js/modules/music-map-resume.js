@@ -41,7 +41,7 @@ function unavailable(cmd, text) {
   window.OriWorkspaceMap?.setSelectedId(cmd.detachmentMapEl, [], '');
   cmd.selectDetachmentMember('', null);
   notice(cmd, text);
-  cmd.container?.querySelector('[data-music-find]')?.focus();
+  document.querySelector('[data-workspace-find]')?.focus();
 }
 
 // Capture only presentation and the two opaque IDs in *this history entry*.

@@ -478,6 +478,25 @@ func (s *Service) readable(ctx context.Context, scope *Scope) ([]node, error) {
 	return inScope, nil
 }
 
+// WorkspaceIDs resolves the same readable subtree for scoped filename-index queries.
+func (s *Service) WorkspaceIDs(ctx context.Context, root string) (map[string]bool, error) {
+	if root == "" || len(root) > maxIDBytes {
+		return nil, ErrInvalid
+	}
+	nodes, err := s.readable(ctx, &Scope{WorkspaceID: root})
+	if err != nil {
+		return nil, err
+	}
+	ids := make(map[string]bool, len(nodes))
+	for _, n := range nodes {
+		ids[n.id] = true
+	}
+	if !ids[root] {
+		return nil, ErrInvalid
+	}
+	return ids, nil
+}
+
 // ownedBy reports whether a record belongs to the user. An empty owner is the
 // local user, as for every record that predates multi-user ownership.
 func ownedBy(owner, user string) bool {

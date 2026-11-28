@@ -411,7 +411,6 @@ func (s *Server) prepareBasePageData(pageName string) web.TemplateData {
 	data.Theme = s.Storage.OnboardingMgr.GetTheme()
 
 	caps := s.privateCapabilitiesSnapshot()
-	data.Extra["FileSearchAvailable"] = s.fileSearch != nil
 	data.Extra["Web3Enabled"] = caps.Web3Wallet
 	data.Extra["MarketplacePaymentsEnabled"] = caps.MarketplacePayments
 	data.Extra["TokenPayoutsEnabled"] = caps.TokenPayouts
@@ -454,6 +453,9 @@ func (s *Server) serveIndex(w http.ResponseWriter, r *http.Request) {
 	// forced detour. Starting the mission opens the workspace Map with the
 	// unbuilt Personal HQ landmark selected.
 	data := s.prepareBasePageData("index")
+	if !findArrival(w, r, &data, "") {
+		return
+	}
 
 	// Inject home-dashboard context: the workspace count still drives the
 	// adaptive Home copy (first-visit-feeling placeholder text) for a user
@@ -487,8 +489,9 @@ func (s *Server) serveIndex(w http.ResponseWriter, r *http.Request) {
 	s.renderAndWritePage(w, "index", data)
 }
 
-func (s *Server) serveMyNotes(w http.ResponseWriter, _ *http.Request) {
+func (s *Server) serveMyNotes(w http.ResponseWriter, r *http.Request) {
 	data := s.prepareBasePageData("my-notes")
+	data.Extra["FileSearchAvailable"] = s.fileSearch != nil && localSearchPage(r)
 	data.Title = "My Notes - Ori Agent"
 	s.renderAndWritePage(w, "index", data)
 }
@@ -962,6 +965,10 @@ func (s *Server) serveWorkspaceDetail(w http.ResponseWriter, r *http.Request, wo
 	data.BrandText = "Ori Agent"
 	data.Extra["WorkspaceID"] = workspaceID
 	data.Extra["WorkspaceSlug"] = workspaceSlug
+	if !findArrival(w, r, &data, workspaceID) {
+		return
+	}
+	data.Extra["FileSearchAvailable"] = s.fileSearch != nil && localSearchPage(r)
 	data.Extra["FolderSearchReady"] = s.fileSearch != nil && localSearchPage(r) && s.folderSearchReady()
 	isHQ := s.currentPersonalHQForPage(workspaceID, "")
 	data.Extra["IsPersonalHQ"] = isHQ

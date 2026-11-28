@@ -31,12 +31,12 @@ test('Files and Notes keep separate inputs, requests and history on established 
   await expect(page.getByRole('link', { name: 'Manage search locations' })).toHaveCount(0);
   await page.locator('[data-tree-add-folder]').click();
   await page
-    .getByRole('dialog', { name: 'Add a folder' })
+    .getByRole('dialog', { name: 'Choose a folder' })
     .getByRole('button', { name: 'Documents', exact: true })
     .click();
   // The card's title changes to "Workspace created" once it has made one.
   const review = page.locator('dialog.explore-card');
-  await expect(review.getByRole('heading')).toHaveText('Explore Documents');
+  await expect(review.getByRole('heading')).toHaveText('Create a workspace from Documents?');
   await review.getByRole('checkbox').check();
   await review.getByRole('button', { name: 'Create workspace' }).click();
   await review.getByRole('button', { name: 'Search this folder in Files' }).click();
@@ -67,4 +67,18 @@ test('Files and Notes keep separate inputs, requests and history on established 
     .toBeGreaterThan(0);
   await input.press('Escape');
   await expect(palette).toBeHidden();
+  await page.getByRole('button', { name: 'Find', exact: true }).click();
+  await input.fill('Harbor');
+  const hits = palette.locator('[data-index]').filter({ hasText: /Harbor.*(?:pdf|txt|md)/i });
+  await expect(hits.first()).toBeVisible();
+  await palette.getByLabel('Search in').selectOption({ label: 'Documents' });
+  await expect(input).toHaveValue('Harbor');
+  await expect(hits.first()).toBeVisible();
+  await hits.first().click();
+  await expect(page.getByRole('searchbox', { name: 'Search this workspace' })).toHaveValue(
+    'Harbor'
+  );
+  await expect(page.getByRole('region', { name: 'Search result preview' })).toContainText(
+    'Contents are not indexed'
+  );
 });

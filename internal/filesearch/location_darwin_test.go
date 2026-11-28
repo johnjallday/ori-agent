@@ -9,6 +9,38 @@ import (
 	"time"
 )
 
+func TestWorkspaceQueriesOnlySearchExplicitlyConnectedGrants(t *testing.T) {
+	f := setup(t)
+	ctx := t.Context()
+	f.ValidLink = func(string, string, WorkspaceMatch) bool { return true }
+	must(t, os.WriteFile(filepath.Join(f.docs, "cue.txt"), nil, 0600))
+	legacyLink(t, f, "local", "member", f.docs)
+	source, err := f.choose(t, "documents")
+	must(t, err)
+	f.wg.Wait()
+	query := func(id string) Page {
+		p, err := f.QueryWorkspaces(ctx, "local", "cue", "", 1, map[string]bool{id: true})
+		must(t, err)
+		return p
+	}
+	if p := query("member"); len(p.Sources) != 0 || len(p.Hits) != 0 {
+		t.Fatal("unpaired grant in workspace search")
+	}
+	review, err := f.ReviewSource(ctx, "local", source.ID)
+	must(t, err)
+	_, err = f.Connect(ctx, "local", review.ID, "member", "ref-member", true)
+	must(t, err)
+	if p := query("member"); len(p.Sources) != 1 || len(p.Hits) != 1 {
+		t.Fatal("connected filename missing")
+	}
+	if p := query("another"); len(p.Sources) != 0 || len(p.Hits) != 0 {
+		t.Fatal("unrelated source in workspace search")
+	}
+	if _, err := f.QueryWorkspaces(ctx, "local", "cue", "", 1, nil); err == nil {
+		t.Fatal("missing scope widened")
+	}
+}
+
 func TestLocationQueryScopesBeforePaging(t *testing.T) {
 	f := setup(t)
 	ctx := t.Context()

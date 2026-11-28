@@ -6884,40 +6884,80 @@ html:has(.note-page) {
    Search Palette (⌘K)
    ============================================================================= */
 
-.search-palette {
-  position: fixed;
-  inset: 0;
-  z-index: 1090; /* above bootstrap modal (1055) and our action bar (1080) */
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: 12vh;
-}
-
-.search-palette[hidden] {
-  display: none;
-}
-
-.search-palette-overlay {
-  position: absolute;
-  inset: 0;
+.search-palette-dialog::backdrop {
   background: rgba(0, 0, 0, 0.45);
   backdrop-filter: blur(2px);
 }
 
 .search-palette-dialog {
-  position: relative;
-  width: min(620px, 92vw);
-  max-height: 60vh;
-  display: flex;
-  flex-direction: column;
+  position: fixed;
+  inset: 0 0 auto;
+  margin: min(10dvh, 5rem) auto 0;
+  width: min(620px, 94vw);
+  max-height: 82dvh;
+  padding: 0;
+  color: var(--text-primary);
   background: var(--bg-primary);
   border: 1px solid var(--border-color);
   border-radius: 8px;
   box-shadow: 0 16px 60px rgba(0, 0, 0, 0.35);
-  overflow: hidden;
+  overflow: auto;
 }
-
+.search-palette-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+#searchPalette [hidden] {
+  display: none;
+}
+.find-header,
+.find-context,
+.find-stage {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0.65rem 1rem;
+}
+.find-header h2 {
+  font-size: 1.25rem;
+  margin: 0;
+}
+.find-context {
+  border-block: 1px solid var(--border-color);
+  background: var(--bg-secondary);
+}
+.find-context select {
+  min-width: 0;
+  max-width: 72%;
+}
+#searchPalette :is(select, button:not(.search-palette-row, .search-palette-recent-row)) {
+  border: 1px solid var(--border-color);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border-radius: 0.35rem;
+  padding: 0.25rem 0.55rem;
+}
+#searchPalette :focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
+}
+#searchPalette nav {
+  flex-wrap: wrap;
+}
+#searchPalette [data-find-preview] {
+  overflow-y: auto;
+  padding: 1rem;
+  border-block-start: 1px solid var(--border-color);
+}
+#searchPalette [data-find-preview] h3 {
+  font-size: 1rem;
+}
+.find-row-action {
+  white-space: nowrap;
+  color: var(--accent-text);
+}
 #searchPaletteNotes:not([hidden]) {
   display: flex;
   flex-direction: column;
@@ -6965,6 +7005,7 @@ html:has(.note-page) {
 
 .search-palette-input {
   flex: 1 1 auto;
+  min-width: 0;
   background: transparent;
   border: none;
   color: var(--text-primary);
@@ -6987,9 +7028,9 @@ html:has(.note-page) {
 
 .search-palette-status {
   padding: 6px 14px;
+  margin: 0;
   font-size: 12px;
-  color: #dc2626;
-  background: rgba(220, 38, 38, 0.06);
+  color: var(--text-secondary);
   border-bottom: 1px solid var(--border-color);
 }
 

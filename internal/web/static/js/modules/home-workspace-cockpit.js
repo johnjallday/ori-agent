@@ -2,6 +2,7 @@
 // a plain script, not a module — reaches the same harvest client.
 import { HomeNoteForm } from './home-note-form.js';
 import { destinationPlace } from './destination-place.js';
+import { contentsGroups, takeFindArrival } from './find-contents.js';
 import { arrivalSaved, arrivalSource } from './files-arrival.js';
 import { request as filenameIndex } from './search-desk.js';
 import { showWorkspaceGuide } from './hq-workspace-guide.js';
@@ -2389,7 +2390,9 @@ import {
     window.performance?.getEntriesByType?.('navigation')[0]?.type === 'back_forward';
   // A fresh visit to Files reads the place too, for "Search <folder> in Files"
   // (files-arrival.js): that, and nothing else, is applied outside a Back.
-  let returnFiles = backForward || query === '?view=tree' ? filesPlace?.read() : null;
+  let findArrival = query === '?view=tree' ? takeFindArrival() : null;
+  let returnFiles =
+    !findArrival && (backForward || query === '?view=tree') ? filesPlace?.read() : null;
   // The Map's place goes first. Both saves are requests sent as the page is
   // left, and the page that opens next reads the Map's straight away: the older,
   // more timing-sensitive save must not wait behind the newer one.
@@ -3854,6 +3857,22 @@ import {
    * folder is gone brings back nothing: the same term elsewhere finds other things.
    */
   async function restoreFilesSearch() {
+    if (findArrival) {
+      const { term, row } = findArrival;
+      findArrival = null;
+      if (filesSearch.snapshot() || state.treeSearchScope) return;
+      els.filesSearchInput.value = term;
+      await filesSearch.restore({ term });
+      const snapshot = filesSearch.snapshot();
+      if (!row || snapshot?.term !== term.trim()) return;
+      const item = contentsGroups(snapshot, null)
+        .flatMap(g => g.items)
+        .find(i => i.rowKey === row);
+      if (!item) announce('That result is no longer in this search.');
+      else if (item.kind === 'indexed') filesSearch.select(row);
+      else await openResult(item, { keyboard: true });
+      return;
+    }
     const pending = returnFiles;
     returnFiles = null;
     const saved = pending && (await pending);
@@ -4649,7 +4668,8 @@ import {
     mountTreeView();
     mountPaneView();
     // Files entered after a Back that landed on the Map: its search comes now.
-    if (state.view === VIEW_TREE && returnFiles && !state.loading) void restoreFilesSearch();
+    if (state.view === VIEW_TREE && (returnFiles || findArrival) && !state.loading)
+      void restoreFilesSearch();
     // Group layout controls are Map-only. Re-render the stable context body in
     // place on view changes without changing modal visibility.
     if (state.railState === RAIL_GROUP) renderRail({ announceChange: false });

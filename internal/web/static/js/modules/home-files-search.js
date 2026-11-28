@@ -569,6 +569,7 @@ export function serverSkipped(snapshot) {
 export function createFilesSearch({
   onChange,
   getScope = () => null,
+  getKinds = scopeKinds,
   // The local filename index, on the Mac that runs Ori. Without these there is
   // no index to ask, and the page says linked-folder filenames are searched
   // only there. `indexSearch({ term, cursor })` answers `{ hits, next, sources }`;
@@ -753,7 +754,7 @@ export function createFilesSearch({
         return;
       }
       const result = await post(
-        requestBody({ term: sent, scope: requestScope(scope), kinds: scopeKinds(scope) }),
+        requestBody({ term: sent, scope: requestScope(scope), kinds: getKinds(scope) }),
         gen
       );
       if (result.stale) return;

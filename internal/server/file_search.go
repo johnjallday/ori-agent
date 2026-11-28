@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/filesearch"
 	"github.com/johnjallday/ori-agent/internal/filesearchhttp"
 	"github.com/johnjallday/ori-agent/internal/learningmissionshttp"
+	"github.com/johnjallday/ori-agent/internal/namesearch"
 	"github.com/johnjallday/ori-agent/internal/onboarding"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -75,6 +77,11 @@ func (s *Server) chatFolderOwner(r *http.Request) (string, bool) {
 }
 
 func (s *Server) registerFileSearch(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/find-capabilities", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]bool{"indexed_filenames": s.fileSearch != nil && localSearchPage(r)})
+	})
 	if runtime.GOOS == "darwin" && s.Storage != nil {
 		mux.HandleFunc("GET /search", func(w http.ResponseWriter, r *http.Request) {
 			// Once a workspace exists, searchable folders are managed in Files
@@ -90,6 +97,7 @@ func (s *Server) registerFileSearch(mux *http.ServeMux) {
 			s.searchPage(w, r, onboarding.SearchLanding(config.DefaultDataDir()), false)
 		})
 		mux.HandleFunc("POST /api/file-search/preference", s.searchPreference)
-		mux.Handle(filesearchhttp.Prefix, filesearchhttp.Handler{Service: s.fileSearch, Users: s.Storage.UserProvider, WorkspaceReady: s.folderSearchReady, Accepted: func() error { return onboarding.AcceptSearchFolder(config.DefaultDataDir()) }})
+		names := namesearch.New(namesearch.Sources{Tree: s.Storage.SessionStore, Users: s.Storage.UserProvider})
+		mux.Handle(filesearchhttp.Prefix, filesearchhttp.Handler{WorkspaceIDs: names.WorkspaceIDs, Service: s.fileSearch, Users: s.Storage.UserProvider, WorkspaceReady: s.folderSearchReady, Accepted: func() error { return onboarding.AcceptSearchFolder(config.DefaultDataDir()) }})
 	}
 }

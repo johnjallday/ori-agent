@@ -74,6 +74,7 @@
         <!-- Right: Help, Settings, Location, Actions, Theme. The system model
              is shown and changed at /settings#system-model (FR4). -->
         <div class="ori-navbar-actions">
+          <button class="modern-btn modern-btn-secondary" data-workspace-find type="button" aria-haspopup="dialog" aria-controls="searchPalette">Find</button>
           <button id="oriGuideLauncher" class="modern-btn modern-btn-secondary ori-help-trigger"
                   type="button" aria-label="Help" aria-expanded="false" aria-controls="oriGuidePanel">
             <span class="ori-help-trigger__icon" aria-hidden="true">?</span>
@@ -157,6 +158,7 @@
     </div>
   </div>
 </nav>
+{{template "search-palette.tmpl" .}}
 
 {{template "vault-modal.tmpl" .}}
 

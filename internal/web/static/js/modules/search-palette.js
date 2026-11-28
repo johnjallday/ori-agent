@@ -1,472 +1,493 @@
-// search-palette.js — global ⌘K / Ctrl+K palette for jumping to notes and headings.
-//
-// Mounts itself once on DOMContentLoaded against the markup in
-// templates/components/search-palette.tmpl. Hits two endpoints in parallel:
-//
-//   GET /api/notes/search?q=…         — full-text over note bodies
-//   GET /api/notes/search/headings?q=…— FTS over the heading index added in 1.0
-//
-// Selection of a Note result routes through sessionManager.openNote(id) when
-// available so the user's note-opening preference applies.
-
+// One dialog owns context, input, result selection and all pending reads.
+import {
+  contentsSearch,
+  contentsGroups,
+  contentsStatus,
+  openFilesResults
+} from './find-contents.js';
 import { mountFileSearch } from './search-desk.js';
 import { notePath } from './note-routes.js';
+import { STAGE_LABELS } from './field-labels.js';
+import { ReadEpoch } from './project-library-browser.js';
+import { createLibraryClient } from './library-setup.js';
+import { readFinderSelection, renderProjectPreview } from './music-map-finder.js';
+import { mountedMap, showOnMap, verifyMember } from './find-map.js';
+import { findJSON, findPage, readContexts, resultTypes, typeNames } from './find-sources.js';
+import { currentLibrarySheet, openLibrarySheet } from './map-library-sheet.js';
 
-let fileController;
-function setScope(files) {
-  const panel = $('searchPaletteFiles');
-  if (!panel) return;
-  panel.hidden = !files;
-  $('searchPaletteNotes').hidden = files;
-  $('searchPalette')
-    .querySelectorAll('[data-scope]')
-    .forEach(b => b.setAttribute('aria-pressed', String((b.dataset.scope === 'files') === files)));
-  if (files) {
-    clearTimeout(state.debounceTimer);
-    state.inFlightAbort?.abort();
-    fileController ??= mountFileSearch(panel, true);
-    fileController.show();
-  } else {
-    fileController?.hide();
-    $('searchPaletteInput')?.focus();
-  }
+function element(tag, text, className) {
+  const el = document.createElement(tag);
+  if (text) el.textContent = text;
+  if (className) el.className = className;
+  return el;
 }
-
-const RECENT_KEY = 'note.search.recent';
-const RECENT_MAX = 5;
-const QUERY_MIN = 2;
-const QUERY_DEBOUNCE_MS = 150;
-
-const state = {
-  open: false,
-  query: '',
-  loading: false,
-  notes: [],
-  headings: [],
-  selectedIndex: 0,
-  debounceTimer: null,
-  inFlightAbort: null,
-  previousFocus: null
-};
-
-function $(id) {
-  return document.getElementById(id);
-}
-
-function escapeHtml(s) {
-  return String(s ?? '').replace(
-    /[&<>"']/g,
-    c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
-  );
-}
-
-// Heading-search snippets come back already wrapped with <mark>. Note-search
-// snippets do too. We trust the server's snippet escaping.
-function snippetHTML(s) {
-  return s || '';
-}
-
-// =============================================================================
-// Open / close
-// =============================================================================
-
-function open() {
-  const palette = $('searchPalette');
-  if (!palette || state.open) return;
-  state.previousFocus = document.activeElement;
-  state.open = true;
-  palette.hidden = false;
-  const input = $('searchPaletteInput');
-  if (input) {
-    input.value = state.query;
-    input.focus();
-    input.select();
-  }
-  if (!state.query) renderRecent();
-  else renderResults();
-}
-
-function close() {
-  const palette = $('searchPalette');
-  if (!palette || !state.open) return;
-  state.open = false;
-  setScope(false);
-  palette.hidden = true;
-  if (state.inFlightAbort) {
-    state.inFlightAbort.abort();
-    state.inFlightAbort = null;
-  }
-  if (state.previousFocus && typeof state.previousFocus.focus === 'function') {
-    state.previousFocus.focus();
-  }
-  state.previousFocus = null;
-}
-
-function toggle() {
-  if (state.open) close();
-  else open();
-}
-
-// =============================================================================
-// Query + fetch
-// =============================================================================
-
-function onInput(value) {
-  state.query = (value || '').trim();
-  state.selectedIndex = 0;
-  if (state.debounceTimer) clearTimeout(state.debounceTimer);
-
-  if (state.query.length < QUERY_MIN) {
-    state.notes = [];
-    state.headings = [];
-    state.loading = false;
-    if (!state.query) renderRecent();
-    else renderResults();
-    return;
-  }
-
-  state.debounceTimer = setTimeout(() => runQuery(state.query), QUERY_DEBOUNCE_MS);
-}
-
-async function runQuery(q) {
-  if (state.inFlightAbort) state.inFlightAbort.abort();
-  const ac = new AbortController();
-  state.inFlightAbort = ac;
-  state.loading = true;
-  renderResults();
-
+const recentKey = 'note.search.recent';
+function recent() {
   try {
-    const [notesResp, headingsResp] = await Promise.allSettled([
-      fetch(`/api/notes/search?q=${encodeURIComponent(q)}`, { signal: ac.signal }),
-      fetch(`/api/notes/search/headings?q=${encodeURIComponent(q)}`, { signal: ac.signal })
-    ]);
-
-    let notes = [];
-    let headings = [];
-    if (notesResp.status === 'fulfilled' && notesResp.value.ok) {
-      const j = await notesResp.value.json();
-      notes = j.notes || [];
-    }
-    if (headingsResp.status === 'fulfilled' && headingsResp.value.ok) {
-      const j = await headingsResp.value.json();
-      headings = j.headings || [];
-    }
-    if (ac.signal.aborted) return;
-    state.notes = notes;
-    state.headings = headings;
-    state.loading = false;
-    state.selectedIndex = 0;
-    renderResults();
-  } catch (err) {
-    if (err?.name === 'AbortError') return;
-    state.loading = false;
-    state.notes = [];
-    state.headings = [];
-    renderStatus(`Search failed: ${err?.message || err}`);
-  } finally {
-    if (state.inFlightAbort === ac) state.inFlightAbort = null;
-  }
-}
-
-// =============================================================================
-// Render
-// =============================================================================
-
-function renderStatus(text) {
-  const status = document.querySelector('[data-role="status"]');
-  if (!status) return;
-  status.textContent = text;
-  status.hidden = !text;
-}
-
-function totalRows() {
-  return state.notes.length + state.headings.length;
-}
-
-function rowAt(index) {
-  if (index < state.notes.length) return { kind: 'note', item: state.notes[index] };
-  return { kind: 'heading', item: state.headings[index - state.notes.length] };
-}
-
-function renderRecent() {
-  const results = $('searchPaletteResults');
-  if (!results) return;
-  renderStatus('');
-  const recent = readRecent();
-  if (recent.length === 0) {
-    results.innerHTML =
-      '<div class="search-palette-empty">Type to search notes and headings…</div>';
-    return;
-  }
-  results.innerHTML = `
-    <div class="search-palette-section">
-      <div class="search-palette-section-label">Recent</div>
-      ${recent
-        .map(
-          (q, i) => `
-        <button type="button" class="search-palette-recent-row" data-index="${i}" data-query="${escapeHtml(q)}">
-          <span class="search-palette-recent-icon">↺</span>
-          <span class="search-palette-recent-text">${escapeHtml(q)}</span>
-        </button>
-      `
-        )
-        .join('')}
-    </div>
-  `;
-  results.querySelectorAll('.search-palette-recent-row').forEach(el => {
-    el.addEventListener('click', () => {
-      const q = el.dataset.query;
-      const input = $('searchPaletteInput');
-      if (input) input.value = q;
-      onInput(q);
-    });
-  });
-}
-
-function renderResults() {
-  const results = $('searchPaletteResults');
-  if (!results) return;
-
-  if (state.loading) {
-    results.innerHTML =
-      '<div class="search-palette-empty"><span class="spinner-border spinner-border-sm me-2"></span>Searching…</div>';
-    renderStatus('');
-    return;
-  }
-
-  if (state.query.length < QUERY_MIN) {
-    renderRecent();
-    return;
-  }
-
-  if (totalRows() === 0) {
-    results.innerHTML = '<div class="search-palette-empty">No matching notes or headings.</div>';
-    renderStatus('');
-    return;
-  }
-  renderStatus('');
-
-  const html = [];
-  if (state.notes.length > 0) {
-    html.push(
-      '<div class="search-palette-section"><div class="search-palette-section-label">Notes</div>'
-    );
-    state.notes.forEach((n, i) => {
-      const idx = i;
-      const sel = idx === state.selectedIndex ? ' is-selected' : '';
-      const wsName = n.workspace_name
-        ? `<span class="search-palette-row-ws">${escapeHtml(n.workspace_name)}</span>`
-        : '';
-      const snippet = (n.snippets && n.snippets[0]) || '';
-      html.push(`
-        <button type="button" class="search-palette-row${sel}" data-index="${idx}" role="option" aria-selected="${idx === state.selectedIndex}">
-          <span class="search-palette-row-icon">📄</span>
-          <span class="search-palette-row-body">
-            <span class="search-palette-row-title">${escapeHtml(n.name || 'Untitled')}</span>
-            <span class="search-palette-row-meta">${wsName}${snippet ? '<span class="search-palette-row-snippet">' + snippetHTML(snippet) + '</span>' : ''}</span>
-          </span>
-        </button>
-      `);
-    });
-    html.push('</div>');
-  }
-  if (state.headings.length > 0) {
-    html.push(
-      '<div class="search-palette-section"><div class="search-palette-section-label">Headings</div>'
-    );
-    state.headings.forEach((h, i) => {
-      const idx = state.notes.length + i;
-      const sel = idx === state.selectedIndex ? ' is-selected' : '';
-      const wsName = h.workspace_name
-        ? `<span class="search-palette-row-ws">${escapeHtml(h.workspace_name)}</span>`
-        : '';
-      const noteName = h.note_name ? escapeHtml(h.note_name) : 'Untitled';
-      html.push(`
-        <button type="button" class="search-palette-row${sel}" data-index="${idx}" role="option" aria-selected="${idx === state.selectedIndex}">
-          <span class="search-palette-row-icon">${'#'.repeat(Math.min(h.level || 1, 6))}</span>
-          <span class="search-palette-row-body">
-            <span class="search-palette-row-title">${snippetHTML(h.snippet || escapeHtml(h.text || ''))}</span>
-            <span class="search-palette-row-meta">${escapeHtml(noteName)} ${wsName}</span>
-          </span>
-        </button>
-      `);
-    });
-    html.push('</div>');
-  }
-  results.innerHTML = html.join('');
-
-  results.querySelectorAll('.search-palette-row').forEach(el => {
-    const idx = Number(el.dataset.index);
-    el.addEventListener('mousemove', () => {
-      if (state.selectedIndex !== idx) {
-        state.selectedIndex = idx;
-        renderResults();
-      }
-    });
-    el.addEventListener('click', () => activateIndex(idx));
-  });
-
-  const activeRow = results.querySelector('.search-palette-row.is-selected');
-  activeRow?.scrollIntoView({ block: 'nearest' });
-}
-
-// =============================================================================
-// Keyboard
-// =============================================================================
-
-function onInputKeyDown(e) {
-  if (e.key === 'Escape') {
-    e.preventDefault();
-    close();
-    return;
-  }
-  if (e.key === 'ArrowDown') {
-    e.preventDefault();
-    if (totalRows() > 0) {
-      state.selectedIndex = Math.min(totalRows() - 1, state.selectedIndex + 1);
-      renderResults();
-    }
-    return;
-  }
-  if (e.key === 'ArrowUp') {
-    e.preventDefault();
-    if (totalRows() > 0) {
-      state.selectedIndex = Math.max(0, state.selectedIndex - 1);
-      renderResults();
-    }
-    return;
-  }
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    if (totalRows() > 0) activateIndex(state.selectedIndex);
-    return;
-  }
-}
-
-function activateIndex(idx) {
-  if (idx < 0 || idx >= totalRows()) return;
-  const row = rowAt(idx);
-  pushRecent(state.query);
-  close();
-  if (row.kind === 'note') {
-    // On note pages, use the page API. The workspace app opens a tab; the
-    // focused page navigates. Other pages route via the user preference.
-    if (typeof window.NotePage?.openNoteInTab === 'function') {
-      window.NotePage.openNoteInTab(row.item.id);
-    } else if (window.sessionManager?.openNote) {
-      window.sessionManager.openNote(row.item.id);
-    } else if (row.item.id) {
-      window.location.href = notePath(row.item.id);
-    } else {
-      window.location.href = `/workspaces`;
-    }
-  } else {
-    const noteId = row.item.note_id;
-    const headingText = row.item.text;
-    if (typeof window.NotePage?.openNoteInTab === 'function') {
-      // Opening as a tab loses the heading anchor — set the hash before
-      // openNoteInTab triggers the editor swap so the hash-scroll path
-      // (if implemented for tab swaps) can pick it up. For now the page
-      // just opens the note.
-      window.location.hash = encodeURIComponent(headingText);
-      window.NotePage.openNoteInTab(noteId);
-      return;
-    }
-    // Off-page contexts: respect notes_open_behavior.
-    const behavior = window.sessionManager?._readNotesOpenBehavior?.() || 'modal';
-    if (behavior === 'modal' && window.sessionManager?.openNoteEditorWithHeading) {
-      window.sessionManager.openNoteEditorWithHeading(noteId, headingText);
-    } else if (behavior === 'page') {
-      window.location.href = notePath(noteId, headingText);
-    } else if (behavior === 'page-new-tab') {
-      window.open(notePath(noteId, headingText), '_blank', 'noopener');
-    } else if (window.sessionManager?.openNote) {
-      window.sessionManager.openNote(noteId);
-    }
-  }
-}
-
-// =============================================================================
-// Recent queries (localStorage)
-// =============================================================================
-
-function readRecent() {
-  try {
-    const raw = localStorage.getItem(RECENT_KEY);
-    return raw ? JSON.parse(raw) : [];
-  } catch (_) {
+    return JSON.parse(localStorage.getItem(recentKey))
+      .filter(v => typeof v === 'string')
+      .slice(0, 5);
+  } catch {
     return [];
   }
 }
-
-function pushRecent(q) {
-  q = (q || '').trim();
-  if (!q) return;
-  let list = readRecent();
-  list = [q, ...list.filter(x => x !== q)].slice(0, RECENT_MAX);
+function remember(text) {
   try {
-    localStorage.setItem(RECENT_KEY, JSON.stringify(list));
-  } catch (_) {
-    /* ignore */
+    localStorage.setItem(
+      recentKey,
+      JSON.stringify([text, ...recent().filter(q => q !== text)].slice(0, 5))
+    );
+  } catch {
+    /* storage is optional */
   }
 }
-
-// =============================================================================
-// Mount
-// =============================================================================
-
-function mount() {
-  const palette = $('searchPalette');
-  if (!palette) return;
-
-  const input = $('searchPaletteInput');
-  input?.addEventListener('input', () => onInput(input.value));
-  input?.addEventListener('keydown', onInputKeyDown);
-
-  palette.querySelector('[data-role="overlay"]')?.addEventListener('click', () => close());
-
-  // Focus trap — keep tab within the palette while it's open.
-  palette
-    .querySelectorAll('[data-scope]')
-    .forEach(b => b.addEventListener('click', () => setScope(b.dataset.scope === 'files')));
-  palette.addEventListener('keydown', e => {
-    if (!state.open) return;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      close();
+function openNote(id) {
+  if (window.NotePage?.openNoteInTab) window.NotePage.openNoteInTab(id);
+  else if (window.sessionManager?.openNote) window.sessionManager.openNote(id);
+  else window.location.assign(notePath(id));
+}
+function openHeading({ note_id: id, text }) {
+  if (window.NotePage?.openNoteInTab) {
+    window.location.hash = encodeURIComponent(text);
+    window.NotePage.openNoteInTab(id);
+    return;
+  }
+  const manager = window.sessionManager;
+  const behavior = manager?._readNotesOpenBehavior?.() || 'modal';
+  if (behavior === 'modal' && manager?.openNoteEditorWithHeading)
+    manager.openNoteEditorWithHeading(id, text);
+  else if (behavior === 'page-new-tab') window.open(notePath(id, text), '_blank', 'noopener');
+  else window.location.assign(notePath(id, text));
+}
+// The FTS snippets contain user text with <mark> delimiters, not trusted HTML.
+function highlight(snippet) {
+  const span = element('span', '', 'search-palette-row-snippet');
+  for (const part of snippet.split(/(<mark>[^]*?<\/mark>)/g)) {
+    if (part.startsWith('<mark>') && part.endsWith('</mark>'))
+      span.append(element('mark', part.slice(6, -7)));
+    else span.append(document.createTextNode(part));
+  }
+  return span;
+}
+function mount(dialog) {
+  const $ = selector => dialog.querySelector(selector);
+  const input = $('#searchPaletteInput'),
+    picker = $('#searchPaletteContext'),
+    results = $('#searchPaletteResults'),
+    types = $('[data-find-types]'),
+    status = $('[data-find-status]'),
+    contextStatus = $('[data-context-status]'),
+    stage = $('.find-stage select'),
+    more = $('[data-find-more]'),
+    widen = $('[data-find-widen]'),
+    preview = $('[data-find-preview]'),
+    files = $('#searchPaletteFiles');
+  const directory = new ReadEpoch(),
+    read = new ReadEpoch();
+  let contexts = [],
+    workspace = null,
+    type = 'global',
+    rows = [],
+    cursor = '',
+    selected = 0,
+    timer,
+    opener,
+    fileSearch,
+    names,
+    lastGlobal = '';
+  for (const [key, label] of Object.entries({ ...STAGE_LABELS, unknown: 'Unknown' }))
+    stage.add(new Option(label, key));
+  function reset() {
+    clearTimeout(timer);
+    read.cancel();
+    names?.dispose();
+    names = null;
+    $('[data-find-all]').hidden = true;
+    rows = [];
+    cursor = '';
+    selected = 0;
+    results.replaceChildren();
+    preview.replaceChildren();
+    more.hidden = widen.hidden = preview.hidden = true;
+    status.textContent = '';
+  }
+  function close(restore = true) {
+    directory.cancel();
+    reset();
+    if (files) files.hidden = true;
+    fileSearch?.hide();
+    if (dialog.open) dialog.close();
+    if (restore) {
+      const fallback = opener?.hasAttribute('data-find-on-map')
+        ? '[data-find-on-map]'
+        : '[data-workspace-find]';
+      (opener?.isConnected ? opener : document.querySelector(fallback))?.focus();
+    }
+  }
+  function context(id, preferred, initialStage = '') {
+    workspace = contexts.find(w => w.id === id) || (id ? { id, unavailable: true } : null);
+    picker.value = id;
+    stage.value = initialStage;
+    if (type === 'files') input.value = files.querySelector('input').value;
+    const supported = workspace?.unavailable ? [] : resultTypes(workspace, !!files);
+    type = supported.includes(preferred) ? preferred : supported[0];
+    types.replaceChildren(
+      ...supported.map(t => {
+        const b = element('button', typeNames[t]);
+        b.type = 'button';
+        b.dataset.scope = t;
+        b.onclick = () => setType(t);
+        return b;
+      })
+    );
+    setType(type);
+  }
+  function setType(t) {
+    reset();
+    type = t;
+    for (const b of types.children) b.setAttribute('aria-pressed', String(b.dataset.scope === t));
+    stage.parentElement.hidden = t !== 'projects';
+    if (t !== 'projects') stage.value = '';
+    if (files) files.hidden = t !== 'files';
+    $('#searchPaletteNotes').hidden = t === 'files';
+    if (t === 'files') {
+      fileSearch ??= mountFileSearch(files, true);
+      fileSearch.show();
+      const field = files.querySelector('input');
+      field.oninput = () => {
+        $('[data-find-all]').hidden = !field.value.trim();
+      };
+      $('[data-find-all]').hidden = !field.value.trim();
       return;
     }
-    if (e.key !== 'Tab') return;
-    const controls = [...palette.querySelectorAll('button,input,a[href]')].filter(
-      n => !n.disabled && !n.closest('[hidden]')
+    fileSearch?.hide();
+    input.placeholder =
+      t === 'names'
+        ? 'Search Ori and filenames…'
+        : `Search ${t ? typeNames[t].toLowerCase() : 'workspace'}…`;
+    search();
+  }
+  function paintSelection(scroll = false) {
+    results.querySelectorAll('[data-index]').forEach((b, i) => {
+      b.classList.toggle('is-selected', i === selected);
+      if (scroll && i === selected) b.scrollIntoView({ block: 'nearest' });
+    });
+  }
+  function render(start) {
+    for (let i = start; i < rows.length; i++) {
+      const r = rows[i];
+      if (r.section && rows[i - 1]?.section !== r.section)
+        results.append(element('div', r.section, 'search-palette-section-label'));
+      const b = element('button', '', 'search-palette-row');
+      b.type = 'button';
+      b.dataset.index = i;
+      const body = element('span', '', 'search-palette-row-body');
+      body.append(element('strong', r.label, 'search-palette-row-title'));
+      if (r.meta) body.append(element('span', r.meta, 'search-palette-row-meta'));
+      if (r.snippet) body.append(highlight(r.snippet));
+      b.append(body);
+      if (r.action) b.append(element('span', r.action, 'find-row-action'));
+      b.onclick = () => void activate(i);
+      results.append(b);
+    }
+    paintSelection();
+  }
+  async function search(append = false) {
+    if (!append) reset();
+    const text = input.value.trim();
+    if (!type) {
+      status.textContent = 'Workspace search unavailable.';
+      return;
+    }
+    if (type === 'files') return;
+    if (type === 'names' || type === 'contents') {
+      if (!workspace) lastGlobal = input.value;
+      if (!text) {
+        status.textContent = workspace
+          ? 'Find note titles and filenames in this workspace.'
+          : 'Find Ori items by name and filenames in searchable folders.';
+        return;
+      }
+      const turn = read.begin();
+      $('[data-find-all]').hidden = false;
+      names = contentsSearch(workspace, files ? true : null, snapshot => {
+        if (!turn.current() || !snapshot) return;
+        const groups = contentsGroups(snapshot, workspace);
+        const summary = contentsStatus(snapshot, groups);
+        const selectedKey = rows[selected]?.item.rowKey;
+        const focused =
+          results.contains(document.activeElement) && document.activeElement.dataset.index;
+        const focusedKey = rows[focused]?.item.rowKey;
+        rows = groups.flatMap(g =>
+          g.items.slice(0, 5).map(item => ({
+            item,
+            section: g.label,
+            label: item.label,
+            meta: item.location.join(' / '),
+            action: 'View in Files'
+          }))
+        );
+        selected = Math.max(
+          0,
+          rows.findIndex(r => r.item.rowKey === selectedKey)
+        );
+        results.replaceChildren();
+        render(0);
+        if (focusedKey) {
+          const index = rows.findIndex(r => r.item.rowKey === focusedKey);
+          (results.querySelector(`[data-index="${index}"]`) || input).focus({
+            preventScroll: true
+          });
+        }
+        status.textContent = summary.text;
+        widen.hidden = !workspace || !summary.miss;
+        if (!widen.hidden) widen.textContent = `Search Everywhere for “${text}”`;
+      });
+      await names.restore({ term: text });
+      return;
+    }
+    if (type === 'global') {
+      lastGlobal = input.value;
+      if (text.length < 2) {
+        status.textContent = 'Type at least two characters to search notes and headings.';
+        for (const q of recent()) {
+          const b = element('button', q, 'search-palette-recent-row');
+          b.type = 'button';
+          b.onclick = () => {
+            input.value = q;
+            input.focus();
+            search();
+          };
+          results.append(b);
+        }
+        return;
+      }
+    }
+    const cmd = workspace && mountedMap(workspace.id);
+    if (type === 'projects' && cmd) cmd.musicQuery = { text, stage: stage.value };
+    const turn = read.begin();
+    more.hidden = preview.hidden = widen.hidden = true;
+    status.textContent = 'Searching…';
+    try {
+      const page = await findPage(
+        { workspace, type, text, stage: stage.value, cursor: append ? cursor : '' },
+        turn.signal
+      );
+      if (!turn.current()) return;
+      const start = rows.length;
+      rows.push(...page.rows);
+      render(start);
+      cursor = page.cursor || '';
+      more.hidden = !cursor;
+      $('[data-find-all]').hidden = type !== 'notes' || !text;
+      status.textContent =
+        page.warning ||
+        (rows.length
+          ? type === 'projects'
+            ? `Showing ${rows.length} of ${page.total} projects`
+            : `${rows.length} found`
+          : `No matching ${typeNames[type].toLowerCase()}.`);
+      if (workspace && text && !rows.length && !cursor && !page.warning) {
+        widen.textContent = `Search Everywhere for “${text}”`;
+        widen.hidden = false;
+      }
+      if (append) results.querySelector(`[data-index="${start}"]`)?.focus();
+    } catch {
+      if (turn.current()) status.textContent = 'Search unavailable. Choose Search to try again.';
+    }
+  }
+  async function activate(i) {
+    const row = rows[i];
+    if (!row) return;
+    if (type === 'names' || type === 'contents') {
+      openFilesResults(workspace, input.value.trim(), row.item.rowKey);
+      return;
+    }
+    if (type === 'global') {
+      remember(input.value.trim());
+      close();
+      if (row.heading) openHeading(row.item);
+      else openNote(row.item.id);
+      return;
+    }
+    const turn = read.begin();
+    status.textContent = 'Checking selection…';
+    preview.hidden = true;
+    try {
+      if (type === 'notes') {
+        const note = await findJSON(`/api/notes/${encodeURIComponent(row.item.id)}`, turn.signal);
+        if (!turn.current()) return;
+        if (note?.id !== row.item.id || note.workspace_id !== workspace.id)
+          throw new Error('This note was moved or removed. Search again.');
+        close();
+        openNote(note.id);
+      } else if (type === 'members') {
+        await verifyMember(workspace.id, row.item.id, turn.signal);
+        if (!turn.current()) return;
+        const focus = showOnMap(workspace, row.item);
+        close(false);
+        focus?.();
+      } else if (type === 'projects') {
+        const { detail, view } = await readFinderSelection(
+          workspace.id,
+          row.item,
+          createLibraryClient(workspace.id),
+          turn.signal
+        );
+        if (!turn.current()) return;
+        if (view) {
+          const focus = showOnMap(workspace, row.item, view, {
+            text: input.value,
+            stage: stage.value
+          });
+          close(false);
+          focus?.();
+        } else {
+          status.textContent = 'Project preview';
+          renderProjectPreview(preview, detail, () => {
+            if (!turn.current()) return;
+            if (currentLibrarySheet()) {
+              status.textContent = 'Finish the open setup review first.';
+              return;
+            }
+            const cmd = mountedMap(workspace.id);
+            close(false);
+            if (cmd) cmd.openLibrarySetupSheet(opener, null, '', row.item.id);
+            else
+              openLibrarySheet({
+                homeID: workspace.id,
+                homeName: workspace.name,
+                entryID: row.item.id,
+                anchor: opener
+              });
+          });
+        }
+      }
+    } catch (err) {
+      if (turn.current()) status.textContent = err.message || 'Selection unavailable. Try again.';
+    }
+  }
+  async function open(id = '', trigger = document.activeElement, arrivalNotice = '', initialTerm) {
+    if (currentLibrarySheet()) {
+      currentLibrarySheet().focus();
+      return;
+    }
+    if (dialog.open) return;
+    opener = trigger;
+    if (window.workspaceCommand) window.workspaceCommand.musicResumeTurn = Symbol();
+    type = undefined;
+    const saved =
+      id && window.workspaceCommand?.workspaceId() === id
+        ? window.workspaceCommand.musicQuery
+        : null;
+    input.value = initialTerm ?? (id ? saved?.text || '' : lastGlobal);
+    contexts = [];
+    picker.replaceChildren(new Option('Everywhere', ''));
+    if (id) picker.add(new Option(window.workspaceDetail?.workspace?.name || 'This workspace', id));
+    contextStatus.textContent = arrivalNotice;
+    contextStatus.hidden = !arrivalNotice;
+    dialog.showModal();
+    context(id);
+    input.focus();
+    input.select();
+    const turn = directory.begin();
+    try {
+      const choices = await readContexts(turn.signal);
+      if (!turn.current()) return;
+      const active = picker.value;
+      contexts = choices;
+      picker.replaceChildren(
+        new Option('Everywhere', ''),
+        ...choices.map(w => new Option(w.name, w.id))
+      );
+      if (active && !choices.some(w => w.id === active))
+        picker.add(new Option('Unavailable workspace', active));
+      picker.value = active;
+      if (active) context(active, undefined, saved?.stage);
+    } catch {
+      if (turn.current()) {
+        contextStatus.textContent = 'Workspace list unavailable. Close Find and try again.';
+        contextStatus.hidden = false;
+      }
+    }
+  }
+  picker.onchange = () => {
+    const narrowingNames = picker.value && ['names', 'contents', 'files'].includes(type);
+    context(picker.value, narrowingNames ? 'contents' : undefined);
+  };
+  stage.onchange = () => search();
+  widen.onclick = () => {
+    context('');
+    input.focus();
+  };
+  $('[data-find-all]').onclick = () =>
+    openFilesResults(
+      workspace,
+      (type === 'files' ? files.querySelector('input') : input).value.trim()
     );
-    const boundary = e.shiftKey ? controls[0] : controls.at(-1);
-    if (document.activeElement === boundary) {
+  more.onclick = () => search(true);
+  $('form').onsubmit = e => {
+    e.preventDefault();
+    search();
+  };
+  input.oninput = () => {
+    reset();
+    status.textContent = 'Searching…';
+    timer = setTimeout(search, 150);
+  };
+  input.onkeydown = e => {
+    if (!rows.length) return;
+    if (e.key === 'Enter') {
       e.preventDefault();
-      (e.shiftKey ? controls.at(-1) : controls[0])?.focus();
+      void activate(selected);
+    }
+    if (['ArrowUp', 'ArrowDown'].includes(e.key)) {
+      e.preventDefault();
+      selected = Math.max(0, Math.min(rows.length - 1, selected + (e.key === 'ArrowUp' ? -1 : 1)));
+      paintSelection(true);
+    }
+  };
+  dialog.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      close();
     }
   });
-
-  // Global shortcut.
+  dialog.oncancel = e => {
+    e.preventDefault();
+    close();
+  };
+  dialog.onclick = e => {
+    if (e.target === dialog) {
+      const r = dialog.getBoundingClientRect();
+      if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
+        close();
+    }
+  };
+  $('[data-find-close]').onclick = () => close();
+  document.addEventListener('click', e => {
+    const b = e.target.closest('[data-workspace-find]');
+    if (b) void open('', b);
+    const map = e.target.closest('[data-find-on-map]');
+    const id = map && window.workspaceCommand?.workspaceId();
+    if (id) void open(id, map);
+  });
+  function toggle() {
+    if (dialog.open && workspace) {
+      context('');
+      input.focus();
+    } else if (dialog.open) close();
+    else void open();
+  }
   document.addEventListener('keydown', e => {
-    const isToggle =
-      (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k';
-    if (isToggle) {
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+      if (!dialog.open && document.querySelector('dialog[open]')) return;
       e.preventDefault();
       toggle();
     }
   });
+  return { open, close, toggle };
 }
-
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', mount);
-} else {
-  mount();
-}
-
-const api = { open, close, toggle };
-if (typeof window !== 'undefined') {
-  window.SearchPalette = api;
-}
-export default api;
-export { open, close, toggle };
+const dialog = document.getElementById('searchPalette');
+if (dialog) window.SearchPalette = mount(dialog);
