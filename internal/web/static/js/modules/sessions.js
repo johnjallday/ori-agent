@@ -6311,6 +6311,7 @@ const sessionManager = {
       options.candidate || existing?.candidate || null
     );
     state.payload = payload;
+    state.folderHire = options.folderHire || null;
     state.setupOwner = options.setupOwner || null;
     state.groupHomeOwner = options.groupHomeOwner || null;
     state.actionCopy = this.cloneWorkspaceMapPlacementValue(options.actionCopy || null);
@@ -6322,11 +6323,13 @@ const sessionManager = {
     // comes back exactly as it was on every return below.
     state.transition =
       window.OriCreationTransition?.enter?.({
-        owner: state.setupOwner
-          ? 'build-setup'
-          : state.groupHomeOwner
-            ? 'managed-home'
-            : 'ordinary',
+        owner: state.folderHire
+          ? 'folder-hire'
+          : state.setupOwner
+            ? 'build-setup'
+            : state.groupHomeOwner
+              ? 'managed-home'
+              : 'ordinary',
         generation: state.creatorGeneration,
         token: state.token,
         onExplicitReopen: () => this.returnFromWorkspaceMapPlacement(state.token, 'back')
@@ -6371,7 +6374,10 @@ const sessionManager = {
           state.previewParentID
         ),
         mode:
-          state.creatorContext?.ordinaryReview || state.setupOwner || state.groupHomeOwner
+          state.creatorContext?.ordinaryReview ||
+          state.setupOwner ||
+          state.groupHomeOwner ||
+          state.folderHire
             ? 'reviewed-setup'
             : 'create',
         actionCopy:
@@ -6485,6 +6491,16 @@ const sessionManager = {
         () => {
           if (this.workspaceMapPlacement !== state || state.phase !== 'resuming') return;
           state.phase = 'review';
+          if (state.folderHire) {
+            const host = document.getElementById('workspaceBuildFolderAgent');
+            if (mapUnavailable)
+              this.showToast(
+                'The map isn’t ready. Your folder and agent choices are unchanged.',
+                'warning'
+              );
+            host?.querySelector('[data-folder-agent-action="start"]')?.focus();
+            return;
+          }
           if (state.setupOwner) this.syncWorkspaceBuildPresentation();
           this.wizardStep = this.wizardStepCount;
           this.refreshWizardChrome();
@@ -6567,13 +6583,14 @@ const sessionManager = {
       actions.push({ label: openLabel || 'Open', primary: true, run: run({ action: 'open' }) });
     if (canRetry) actions.push({ label: 'Retry position', run: run({ action: 'retry-position' }) });
     if (canRead) actions.push({ label: 'Read saved status', run: run({ action: 'read-status' }) });
-    actions.push({
-      label: 'Details',
-      run: () => {
-        transition.clearStatus(handle);
-        showDetails?.();
-      }
-    });
+    if (showDetails)
+      actions.push({
+        label: 'Details',
+        run: () => {
+          transition.clearStatus(handle);
+          showDetails?.();
+        }
+      });
     actions.push({ label: 'Dismiss', run: end });
     transition.showStatus(handle, { tone, title, detail, actions });
     return true;
@@ -6625,6 +6642,7 @@ const sessionManager = {
     state.phase = 'committing';
     window.OriCreationTransition?.dispatch?.(state.transition);
     try {
+      if (state.folderHire) return await this.confirmFolderHirePlacement(state);
       await this.createFolder({ placement: state });
       return true;
     } finally {
@@ -18553,22 +18571,46 @@ const sessionManager = {
     if (mode === 'picker') pane.folderChooserStatus('Choose a folder in the dialog…');
     const active = () =>
       this.workspaceBuild === build && !build.closing && host.isConnected !== false;
+    const onStarted = view => {
+      build.folderAgentStarted = true;
+      const Ctor = typeof window.CustomEvent === 'function' ? window.CustomEvent : null;
+      if (Ctor)
+        window.dispatchEvent?.(
+          new Ctor('ori:folder-agent-started', {
+            detail: { workspaceID: view?.workspace_id, built: true }
+          })
+        );
+      // Entrance intent precedes any listing refresh started by this event.
+      this.notifyWorkspacesChanged({ workspaceId: view?.workspace_id, source: 'folder_agent' });
+    };
+    const mapHire =
+      this.workspaceMapOrigin && this.workspaceCreatorContext?.entryPoint === 'home_cockpit_create';
     let result;
     try {
       result = await mount(host, body, {
         isActive: active,
-        onStarted: view => {
-          build.folderAgentStarted = true;
-          const Ctor = typeof window.CustomEvent === 'function' ? window.CustomEvent : null;
-          if (Ctor)
-            window.dispatchEvent?.(
-              new Ctor('ori:folder-agent-started', {
-                detail: { workspaceID: view?.workspace_id, built: true }
-              })
-            );
-          // Entrance intent precedes any listing refresh started by this event.
-          this.notifyWorkspacesChanged({ workspaceId: view?.workspace_id, source: 'folder_agent' });
-        }
+        onStarted,
+        chooseLocation: mapHire
+          ? (folder, hire, confirm) => {
+              if (!active()) return;
+              const action = hire?.existing
+                ? `assign ${hire.existing}`
+                : `hire ${hire?.name || 'your agent'}`;
+              const instruction = `Click open ground or press Enter to ${action} and build ${folder} here. Escape returns to the folder card.`;
+              this.beginWorkspaceMapPlacement({
+                payload: { name: folder },
+                folderHire: { confirm, onStarted },
+                actionCopy: {
+                  instruction,
+                  announcement: instruction,
+                  confirmLabel: hire?.existing ? 'Assign & build here' : 'Hire & build here',
+                  pendingLabel: 'Building workspace…',
+                  pendingInstruction: 'Creating your folder workspace at the chosen spot.',
+                  backLabel: 'Back to folder'
+                }
+              });
+            }
+          : null
       });
     } finally {
       if (this.workspaceBuild === build) build.folderAgentPending = false;
@@ -18589,6 +18631,66 @@ const sessionManager = {
       modal.classList.add('workspace-create-modal--folder-agent');
     host.scrollIntoView?.({ block: 'nearest' });
     host.querySelector?.('textarea')?.focus?.();
+  },
+
+  async confirmFolderHirePlacement(state) {
+    const view = await state.folderHire.confirm();
+    if (this.workspaceMapPlacement !== state) return false;
+    if (!view?.workspace_id) {
+      state.phase = 'placing';
+      this.returnFromWorkspaceMapPlacement(state.token, 'hire-refused');
+      return false;
+    }
+    const id = view.workspace_id;
+    this.completeWorkspaceMapPlacement(state.token, id);
+    const map = window.OriWorkspaceMap;
+    let saved = false;
+    try {
+      saved =
+        (
+          await map.commitPlacement(id, {
+            token: state.token,
+            revision: state.revision,
+            candidate: state.candidate
+          })
+        )?.saved === true;
+    } catch {
+      // The workspace exists. A geometry-only recovery still owns this exact ID.
+    }
+    map.endPlacement?.(state.token);
+    state.folderHire.onStarted(view);
+    const name = view.workspace_name || view.folder_name || state.payload.name;
+    let retrying = false;
+    const show = () =>
+      this.presentMapOutcome(state, {
+        tone: saved ? 'success' : 'warning',
+        title: `Workspace created · ${name}`,
+        detail: saved
+          ? 'Your building is at the chosen spot.'
+          : 'Your workspace was created, but its position was not saved. Retry this spot, or use Move on the map to choose another.',
+        canOpen: true,
+        canRetry: !saved,
+        act: async ({ action }) => {
+          if (action === 'open') window.location.assign(`/workspaces/${encodeURIComponent(id)}`);
+          if (
+            action !== 'retry-position' ||
+            retrying ||
+            saved ||
+            this.workspaceMapPlacement !== state
+          )
+            return;
+          retrying = true;
+          try {
+            saved = await map.retryPlacement(id, state.candidate);
+          } finally {
+            retrying = false;
+            show();
+          }
+        },
+        dismiss: () => this.closeHiddenWorkspaceCreator(state.creatorContext)
+      });
+    show();
+    return true;
   },
 
   // A typed path goes to the one endpoint every surface sends a path to; the
