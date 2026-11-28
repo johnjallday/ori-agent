@@ -1,5 +1,7 @@
 // The pile is a picture of a completed look, not an inventory to fetch or a
 // list of approved moves. Only the console's reviewed Build control can act.
+import { watchStationAction } from './folder-station-action.js';
+
 const key = id => `ori:filing-station:deferred:${id}`;
 const deferred = new Set();
 export function stationDeferred(id) {
@@ -37,17 +39,66 @@ export function stationPileLine(view) {
   const n = view.filingPile.count;
   return `${n} loose ${n === 1 ? 'file' : 'files'} in ${view.folder}`;
 }
-function openBuild(view, button) {
-  if (globalThis.window?.FileJanitorConsole?.openStationBuild?.(view.workspaceID, button)) return;
-  if (view.route?.startsWith('/workspaces/')) {
-    const url = new URL(view.route, window.location.origin);
-    url.searchParams.set('mode', 'map');
-    url.searchParams.set('panel', 'file-janitor');
-    url.searchParams.set('station', 'build');
-    window.location.assign(url.pathname + url.search);
-  }
+export function hasStationContext(view) {
+  return Boolean(
+    view?.stationOffer ||
+    view?.stationHire ||
+    view?.filingPile ||
+    view?.filingRecommendationDone ||
+    view?.rootPolicy === 'documents_inbox'
+  );
 }
-export function filingStationOffer(doc, view) {
+function pileNames(pile) {
+  return pile.names.join(' · ') + (pile.count > 6 ? ` · and ${pile.count - 6} more` : '');
+}
+function openStation(view, button, build) {
+  const id = view.workspaceID;
+  const controller = globalThis.window?.FileJanitorConsole;
+  if (build && controller?.openStationBuild?.(id, button)) return;
+  if (
+    !build &&
+    controller?.getActionState?.().workspaceId === id &&
+    controller.open({ source: 'folder-report', tab: 'review', trigger: button })
+  )
+    return;
+  if (!/^\/workspaces\/[^/?#\\]+$/.test(view.route)) return;
+  const url = new URL(view.route, window.location.origin);
+  url.searchParams.set('mode', 'map');
+  url.searchParams.set('panel', 'file-janitor');
+  if (build) url.searchParams.set('station', 'build');
+  window.location.assign(url.pathname + url.search);
+}
+
+// The same report can be mounted in chat, Today or the map. Follow only its
+// controls for exactly their DOM lifetime, including reopening a saved report.
+export function filingStationOffer(doc, view, action) {
+  if (!action) {
+    const win = doc.defaultView;
+    const tag = 'ori-report-filing-action';
+    if (win?.customElements && !win.customElements.get(tag)) {
+      win.customElements.define(
+        tag,
+        class extends win.HTMLElement {
+          connectedCallback() {
+            this.stop = watchStationAction(
+              this.view.workspaceID,
+              state => {
+                this.replaceChildren(filingStationOffer(this.ownerDocument, this.view, state));
+              },
+              this.ownerDocument
+            );
+          }
+          disconnectedCallback() {
+            this.stop?.();
+            this.replaceChildren();
+          }
+        }
+      );
+    }
+    const host = doc.createElement(tag);
+    host.view = view;
+    return host;
+  }
   const box = doc.createElement('section');
   box.className = 'filing-station-offer';
   box.setAttribute('aria-label', 'Filing station offer');
@@ -62,6 +113,27 @@ export function filingStationOffer(doc, view) {
   };
   const draw = () => {
     box.replaceChildren();
+    // Keep the look's original names and count; never replace them with a newer scan.
+    if (view.filingPile) {
+      const title = doc.createElement('strong');
+      title.textContent = stationPileLine(view);
+      const list = doc.createElement('p');
+      list.textContent = pileNames(view.filingPile);
+      box.append(title, list);
+    }
+    if (action === 'open')
+      return control('Open Filing station', 'btn btn-sm btn-primary', b =>
+        openStation(view, b, false)
+      );
+    if (action !== 'build') {
+      if (action === 'building') {
+        const status = doc.createElement('p');
+        status.setAttribute('role', 'status');
+        status.textContent = 'Building Filing station…';
+        box.append(status);
+      } else box.hidden = !view.filingPile;
+      return;
+    }
     if (stationDeferred(view.workspaceID)) {
       control('Show Filing station offer', 'btn btn-sm btn-outline-secondary', () => {
         defer(view.workspaceID, false);
@@ -69,17 +141,16 @@ export function filingStationOffer(doc, view) {
       });
       return;
     }
-    const title = doc.createElement('strong');
-    title.textContent = stationPileLine(view);
-    box.appendChild(title);
-    const list = doc.createElement('p');
-    list.textContent = view.filingPile
-      ? view.filingPile.names.join(' · ') +
-        (view.filingPile.count > 6 ? ` · and ${view.filingPile.count - 6} more` : '')
-      : 'Build the station to scan loose files directly in this folder. No need to explore its subfolders. Nothing moves until you press File.';
-    box.appendChild(list);
+    if (!view.filingPile) {
+      const title = doc.createElement('strong');
+      title.textContent = stationPileLine(view);
+      const list = doc.createElement('p');
+      list.textContent =
+        'Build the station to scan loose files directly in this folder. No need to explore its subfolders. Nothing moves until you press File.';
+      box.append(title, list);
+    }
     const primary = control('Build a Filing station', 'btn btn-sm btn-primary', b =>
-      openBuild(view, b)
+      openStation(view, b, true)
     );
     control('Not now', 'btn btn-sm btn-outline-secondary', () => {
       defer(view.workspaceID, true);
@@ -97,7 +168,7 @@ export function drawFilingPlot(anchor, view) {
   const host = anchor?.parentElement;
   if (!host?.querySelector) return;
   let plot = host.querySelector('.filing-station-plot');
-  if (!view?.stationOffer || stationDeferred(view.workspaceID)) {
+  if (!view || stationDeferred(view.workspaceID)) {
     plot?.remove();
     return;
   }

@@ -10,9 +10,11 @@
 import {
   drawFilingPlot,
   filingStationOffer,
+  hasStationContext,
   stationDeferred,
   stationPileLine
 } from './filing-station-offer.js';
+import { watchStationAction } from './folder-station-action.js';
 import { BALLOON_NARROW_PX, commanderBalloon } from './commander-balloon.js';
 import {
   commanderAutoOpen,
@@ -697,13 +699,20 @@ export function commanderPresenter(
   const filingWait = () =>
     map.filingStation && map.showing?.() && commanderWaitingForFiling(last?.view);
 
+  let stationID = '';
+  let stationAction = '';
+  let stopStation;
+  const publishView = () =>
+    onView?.(
+      last
+        ? {
+            view: stationID ? { ...last.view, stationOffer: stationAction === 'build' } : last.view,
+            raw: last.raw
+          }
+        : null
+    );
   const pileView = () =>
-    map.filingStation &&
-    map.showing?.() &&
-    last?.view?.stationOffer &&
-    !globalThis.window?.WorkspaceCapabilities?.isInstalled?.('file-janitor')
-      ? last.view
-      : null;
+    map.showing?.() && stationID && stationAction === 'build' ? last?.view : null;
   const queue = () => {
     // The report goes first among equals: a look or a setup run in progress
     // outranks the ticket line the same work produces ("Thinking it through…").
@@ -713,7 +722,10 @@ export function commanderPresenter(
       map.filingStation &&
       map.showing?.() &&
       globalThis.window?.FileJanitorConsole?.buildProgress?.();
-    const buildVisible = build?.operation_id && (build.running || build.revealing || build.repair);
+    const buildVisible =
+      build?.id === last?.view?.workspaceID &&
+      build?.operation_id &&
+      (build.running || build.revealing || build.repair);
     if (buildVisible)
       items.push({
         kind: 'live',
@@ -761,16 +773,31 @@ export function commanderPresenter(
         }
       });
     }
-    const pile = pileView();
-    if (!buildVisible && pile && !stationDeferred(pile.workspaceID))
+    const folder = last?.view;
+    if (
+      !buildVisible &&
+      map.showing?.() &&
+      stationID &&
+      (stationAction === 'building' ||
+        stationAction === 'open' ||
+        (pileView() && !stationDeferred(stationID)))
+    ) {
+      const action = stationAction;
+      const line =
+        action === 'build'
+          ? stationPileLine(folder)
+          : action === 'open'
+            ? 'Filing station is ready'
+            : 'Building Filing station…';
       items.push({
-        kind: 'report',
-        agent: pile.agent,
-        line: stationPileLine(pile),
-        headline: stationPileLine(pile),
-        signature: `pile|${JSON.stringify(pile.filingPile)}`,
-        body: doc => filingStationOffer(doc, pile)
+        kind: action === 'building' ? 'live' : 'report',
+        agent: folder.agent,
+        line,
+        headline: line,
+        signature: `station|${stationID}|${action}|${JSON.stringify(folder.filingPile)}`,
+        body: doc => filingStationOffer(doc, folder, action)
       });
+    }
     if (speech) items.push({ kind: REPORT_KIND[speech.phase] || 'working', report: true, speech });
     // The folder agent's own look ticket is the report's work, narrated by
     // the report itself; its ticket line (often stuck at "On it.") stays out.
@@ -973,6 +1000,7 @@ export function commanderPresenter(
   const stop = () => {
     stopMap?.();
     stopActivity?.();
+    stopStation?.();
   };
   return {
     present(args) {
@@ -982,10 +1010,30 @@ export function commanderPresenter(
       const phase = args ? commanderSpeech(args.view)?.phase || '' : '';
       if (phase !== lastPhase) shift = 0;
       lastPhase = phase;
+      const prior = last?.view;
       last = args;
+      const id = map.filingStation && hasStationContext(args?.view) ? args.view.workspaceID : '';
+      if (
+        stationID !== id ||
+        (id && (prior?.state !== args.view.state || prior.stationOffer !== args.view.stationOffer))
+      ) {
+        stopStation?.();
+        stationID = id;
+        stationAction = '';
+        if (id)
+          stopStation = watchStationAction(
+            id,
+            action => {
+              stationAction = action;
+              publishView();
+              draw({ refresh: true });
+            },
+            args.doc
+          );
+      }
       // The page's Next action strip speaks for the same folder agent: it is
       // handed the view the page already fetched, here, not a second request.
-      onView?.(args ? { view: args.view, raw: args.raw } : null);
+      publishView();
       const drawn = draw({ report: true });
       // While the report has something to say, its own look ticket is told by
       // the report: a host that lists tickets leaves that one to the Commander.

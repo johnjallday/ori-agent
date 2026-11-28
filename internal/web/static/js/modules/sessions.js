@@ -18668,10 +18668,10 @@ const sessionManager = {
         detail: saved
           ? 'Your building is at the chosen spot.'
           : 'Your workspace was created, but its position was not saved. Retry this spot, or use Move on the map to choose another.',
-        canOpen: true,
+        canOpen: /^\/workspaces\/[^/?#\\]+$/.test(view.route),
         canRetry: !saved,
         act: async ({ action }) => {
-          if (action === 'open') window.location.assign(`/workspaces/${encodeURIComponent(id)}`);
+          if (action === 'open') window.location.assign(view.route);
           if (
             action !== 'retry-position' ||
             retrying ||

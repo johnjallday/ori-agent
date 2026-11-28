@@ -4,7 +4,7 @@
 // sends a path. Words come from the server's view (facts line, stage line,
 // tools); this module only lays them out.
 
-import { filingStationOffer, stationPile } from './filing-station-offer.js';
+import { filingStationOffer, hasStationContext, stationPile } from './filing-station-offer.js';
 import { documentsOrganizationOffer } from './documents-organization.js';
 
 import { renderHireDraftEditor } from './folder-agent-hire-editor.js';
@@ -187,7 +187,7 @@ export function folderAgentReportView(view) {
     rootPolicy: String(view.root_policy || ''),
     organizationReview: view.organization_review === true,
     filingReviewHint: String(view.filing_review_hint || ''),
-    stationOffer: view.station_offer === true || Boolean(filingPile),
+    stationOffer: view.station_offer === true,
     filingPile,
     stationHire: view.station_hire === true,
     policyNote: String(view.policy_note || ''),
@@ -2710,8 +2710,8 @@ export function renderFolderAgentReport(
       )
     );
   }
-  if (view.stationOffer) card.append(filingStationOffer(doc, view));
-  else if (view.organizationReview && fetchImpl)
+  if (hasStationContext(view)) card.append(filingStationOffer(doc, view));
+  if (!view.stationOffer && view.organizationReview && fetchImpl)
     card.append(
       documentsOrganizationOffer(
         doc,
@@ -2725,7 +2725,7 @@ export function renderFolderAgentReport(
             : undefined
       )
     );
-  else {
+  else if (!view.stationOffer) {
     const note = {
       empty: 'This look found no loose documents supported for filing review.',
       partial:
