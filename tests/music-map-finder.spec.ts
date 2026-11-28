@@ -71,6 +71,34 @@ test.beforeAll(async ({ request }) => {
     })
   );
 });
+test('music Dashboard resumes the saved note before Map without changing the library', async ({
+  page
+}) => {
+  await installLocalCdn(page);
+  await page.addInitScript(() => localStorage.setItem('oriWorkspaceCommandViewMode', 'map'));
+  await page.goto(home.split('?')[0]);
+  const dashboard = page.getByRole('button', { name: 'Dashboard', exact: true });
+  await expect(dashboard).toHaveAttribute('aria-pressed', 'true');
+  const desk = page.getByRole('region', { name: 'Project dashboard' });
+  const session = desk.getByRole('article').filter({ hasText: 'Kept take 3' });
+  await expect(session).toContainText('Next step: Comp the bridge.');
+  await expect(desk.getByRole('heading', { name: 'Recently saved' })).toBeVisible();
+  await expect(
+    desk.locator('.ws-music-save').getByRole('button', { name: 'Open workspace' })
+  ).toBeVisible();
+  await desk.screenshot({ path: 'tasks/evidence-music-project-resume/dashboard.png' });
+  await session.getByRole('button', { name: 'Open workspace' }).press('Enter');
+  await expect(page).toHaveURL(/\/workspaces\/ep-workspace$/);
+  await page.goto(home);
+  const menu = page.locator('[data-cmd-add-workspace] > summary');
+  await menu.press('Enter');
+  await expect(page.getByRole('button', { name: 'From a folder…' })).toBeVisible();
+  await menu
+    .locator('..')
+    .locator('.ws-cmd-disclosure-body')
+    .screenshot({ path: 'tasks/evidence-music-project-resume/folder-menu.png' });
+});
+
 const find = (page: Page) => page.getByRole('button', { name: 'Find on map', exact: true });
 const finder = (page: Page) => page.getByRole('dialog', { name: 'Find', exact: true });
 async function search(page: Page) {

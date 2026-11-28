@@ -121,6 +121,9 @@ export function addWorkspaceMenuHTML(c) {
     '><summary class="ws-cmd-nav-btn">Add workspace</summary>' +
     '<div class="ws-cmd-disclosure-body"><button type="button" class="ws-cmd-view-btn" data-cmd-group-create>Create new</button>' +
     '<button type="button" class="ws-cmd-view-btn" data-cmd-group-link>Add existing</button>' +
+    '<span data-cmd-home-feed-slot>' +
+    c.homeFeedControlsHTML() +
+    '</span>' +
     fromShelf +
     '</div></details>'
   );
@@ -205,6 +208,7 @@ export function capabilityAccessHTML(c) {
 export function overviewHTML(c) {
   return (
     '<div class="ws-cmd-layout ws-cmd-overview"><main class="ws-cmd-main">' +
+    (c.musicHome ? '<div data-music-dashboard-slot></div>' : '') +
     c.renderWorkFirst() +
     c.renderUnstaffedBanner() +
     c.renderMissionPanel() +
@@ -235,7 +239,9 @@ export function captureOverview(c) {
     'data-cmd-hq-station',
     'data-cmd-group-create',
     'data-cmd-group-link',
-    'data-cmd-member-inventory'
+    'data-cmd-member-inventory',
+    'data-cmd-home-feed',
+    'data-cmd-setup-projects'
   ]) {
     if (active.hasAttribute?.(attribute))
       c.overviewFocus = { attribute, value: active.getAttribute(attribute) };
@@ -263,6 +269,15 @@ export function bindOverview(c) {
       menu.open = false;
       if (create) c.openGroupCreator({ entryPoint: 'group_overview', invoker: opener });
       else c.page?.membersPanel?.openAddPicker?.();
+      return;
+    }
+    const folder = event.target.closest('[data-cmd-home-feed]');
+    const setup = event.target.closest('[data-cmd-setup-projects]');
+    if (folder || setup) {
+      const menu = (folder || setup).closest('details');
+      menu.open = false;
+      if (folder) c.openHomeMapFeed('');
+      else c.openLibrarySetupSheet(menu.querySelector('summary'));
       return;
     }
     if (event.target.closest('[data-cmd-member-inventory]')) {

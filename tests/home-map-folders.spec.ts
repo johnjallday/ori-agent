@@ -22,7 +22,9 @@ test('Add folder requests a native choice for the page and Cancel returns focus 
     if (r.url().endsWith('/folder-agent/start')) starts++;
   });
   await page.goto(route);
-  const add = page.getByRole('button', { name: '+ Add folder', exact: true });
+  const menu = page.locator('[data-cmd-add-workspace] > summary');
+  await menu.press('Enter');
+  const add = page.getByRole('button', { name: 'From a folder…', exact: true });
   const read = page.waitForRequest(chooser);
   await add.click();
   const body = (await read).postDataJSON();
@@ -34,7 +36,7 @@ test('Add folder requests a native choice for the page and Cancel returns focus 
   );
   expect((await homeRead.json()).can_add_folder).toBe(true);
   await expect(page.getByRole('dialog', { name: 'Add folder' })).toHaveCount(0);
-  await expect(add).toBeFocused();
+  await expect(menu).toBeFocused();
   expect(starts).toBe(0);
 });
 
@@ -125,7 +127,10 @@ for (const width of [1440, 390]) {
       const bar = page.getByRole('toolbar', { name: 'Group map controls' });
       const chips = bar.locator('[data-cmd-frame-folder]');
       await expect(chips).toHaveCount(listedFolders);
-      await expect(bar.getByRole('button', { name: '+ Add folder' })).toBeVisible();
+      const menu = bar.locator('[data-cmd-add-workspace] > summary');
+      await menu.press('Enter');
+      await expect(bar.getByRole('button', { name: 'From a folder…' })).toBeVisible();
+      await menu.press('Escape');
       await expect(page.locator('html')).toHaveAttribute('data-bs-theme', theme);
       const chip = chips.first();
       const id = await chip.getAttribute('data-cmd-frame-folder');

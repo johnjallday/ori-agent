@@ -680,8 +680,8 @@ func (s *Server) serveWorkspaces(w http.ResponseWriter, r *http.Request) {
 }
 
 type workspacePageIdentity struct {
-	ID   string
-	Slug string
+	ID, Slug       string
+	MusicDashboard bool
 }
 
 // resolveWorkspacePageIdentity resolves only the canonical browser slug. It
@@ -699,7 +699,14 @@ func (s *Server) resolveWorkspacePageIdentity(slug string) (workspacePageIdentit
 	if err != nil || ws == nil || ws.ID == "" || ws.FolderSlug == "" {
 		return workspacePageIdentity{}, workspace.ErrWorkspaceSlugNotFound
 	}
-	return workspacePageIdentity{ID: ws.ID, Slug: ws.FolderSlug}, nil
+	identity := workspacePageIdentity{ID: ws.ID, Slug: ws.FolderSlug}
+	if ws.Kind == "group" {
+		if state := ws.GetAssistantProgramState(); state != nil && state.Declaration != nil {
+			key := state.Key.Normalize()
+			identity.MusicDashboard = key.PluginID == "music-project-management" && key.ProgramID == "music-producer-assistant"
+		}
+	}
+	return identity, nil
 }
 
 func redirectWorkspacePage(w http.ResponseWriter, r *http.Request, workspaceSlug string, segments ...string) {
@@ -857,7 +864,7 @@ func (s *Server) handleWorkspacesRoutes(w http.ResponseWriter, r *http.Request) 
 			http.Redirect(w, r, "/my-notes", http.StatusFound)
 			return
 		}
-		s.serveWorkspaceDetail(w, r, workspaceID, workspaceSlug)
+		s.serveWorkspaceDetail(w, r, identity)
 		return
 	}
 
@@ -959,12 +966,14 @@ func (s *Server) serveWorkspacePlan(w http.ResponseWriter, workspaceID, workspac
 // kind. Groups render the same page as concrete workspaces; the page itself
 // shows group-specific UI (header badge, Members panel) based on the loaded
 // workspace's kind.
-func (s *Server) serveWorkspaceDetail(w http.ResponseWriter, r *http.Request, workspaceID, workspaceSlug string) {
+func (s *Server) serveWorkspaceDetail(w http.ResponseWriter, r *http.Request, identity workspacePageIdentity) {
+	workspaceID, workspaceSlug := identity.ID, identity.Slug
 	data := s.prepareBasePageData("workspaces")
 	data.Title = "Workspace - Ori Agent"
 	data.BrandText = "Ori Agent"
 	data.Extra["WorkspaceID"] = workspaceID
 	data.Extra["WorkspaceSlug"] = workspaceSlug
+	data.Extra["MusicDashboard"] = identity.MusicDashboard
 	if !findArrival(w, r, &data, workspaceID) {
 		return
 	}

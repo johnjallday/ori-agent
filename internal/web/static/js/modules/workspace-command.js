@@ -75,6 +75,7 @@ import {
 import { workspacePageURL, workspaceRootURL } from './workspace-routes.js';
 import { fetchWorkspaceProtection, protectionFactView } from './workspace-protection.js';
 import { openLibrarySheet } from './map-library-sheet.js';
+import { createMusicDashboard } from './music-dashboard.js';
 import { resumeMapSong, restoreMapSong } from './music-map-resume.js';
 import { deliverFindArrival } from './find-map.js';
 import { folderMapTree, drawFolderMap } from './music-folder-map.js';
@@ -415,9 +416,10 @@ export class WorkspaceCommandView {
         /* the dialog still opens once; only the address keeps the parameter */
       }
     }
+    this.musicHome = document.body?.dataset?.musicDashboard === '1';
     this.viewMode = resolveEffectiveMode(
       this._urlBootState && this._urlBootState.mode,
-      this.readCommandViewModePreference()
+      this.musicHome ? 'details' : this.readCommandViewModePreference()
     );
     // The HQ Map's arrangement, Flow or Free (PRD 767 FR3). Remembered per
     // workspace, so it is read once the workspace is known
@@ -1833,6 +1835,7 @@ export class WorkspaceCommandView {
     return workspaceNavigationHTML({
       mode: this.viewMode,
       dashboard: this.hasCustomDashboard(),
+      musicHome: this.musicHome,
       ticketCount: TicketCounts.isKnown(this.currentTicketCounts())
         ? TicketCounts.openCount(this.currentTicketCounts())
         : '—',
@@ -3231,6 +3234,15 @@ export class WorkspaceCommandView {
       this.commandBarHTML(ws, name, mode, stats) +
       body +
       this.loadoutAddModalHTML(this.loadoutAddAgent);
+
+    const desk = this.container.querySelector('[data-music-dashboard-slot]');
+    if (desk) {
+      this.musicDesk ??= createMusicDashboard(this);
+      desk.append(this.musicDesk);
+      if (this.musicDesk.contains(memberActive)) memberActive.focus({ preventScroll: true });
+    } else {
+      this.musicDesk = null;
+    }
 
     this.bindIdentityControls();
     this.bindChromeDisclosures();
@@ -12800,6 +12812,8 @@ export class WorkspaceCommandView {
       }
       const feed = event.target.closest('[data-cmd-home-feed]');
       if (feed) {
+        const menu = feed.closest('[data-cmd-add-workspace]');
+        if (menu) menu.open = false;
         this.openHomeMapFeed(feed.dataset.cmdHomeFeed);
         return;
       }
@@ -13070,7 +13084,12 @@ export class WorkspaceCommandView {
     if (this.overviewFocus?.menu)
       root.querySelector('[data-cmd-add-workspace] summary')?.focus?.({ preventScroll: true });
     else if (
-      ['data-cmd-group-create', 'data-cmd-group-link'].includes(this.overviewFocus?.attribute)
+      [
+        'data-cmd-group-create',
+        'data-cmd-group-link',
+        'data-cmd-home-feed',
+        'data-cmd-setup-projects'
+      ].includes(this.overviewFocus?.attribute)
     )
       root
         .querySelector('[' + this.overviewFocus.attribute + ']')
@@ -13848,7 +13867,7 @@ export class WorkspaceCommandView {
 
   homeFeedControlsHTML() {
     if (!this.canFeedHome()) return '';
-    return '<button type="button" class="ws-cmd-nav-btn" data-cmd-home-feed="">+ Add folder</button>';
+    return '<button type="button" class="ws-cmd-view-btn" data-cmd-home-feed="">From a folder…</button>';
   }
 
   syncHomeFeedControls() {
@@ -13895,9 +13914,10 @@ export class WorkspaceCommandView {
   openHomeMapFeed(runID) {
     if (!this.canFeedHome() || this.homeFeedDialog?.open) return;
     const homeID = this.workspaceId();
+    const mode = this.viewMode;
     const current = () =>
       this.active &&
-      this.viewMode === 'map' &&
+      this.viewMode === mode &&
       !this.page?._destroyed &&
       this.workspaceId() === homeID;
     this.homeFeedDialog = openHomeFeed({
@@ -13912,7 +13932,8 @@ export class WorkspaceCommandView {
         this.homeFeedDialog = null;
         if (current()) this.handleFolderAgentChanged();
       },
-      restoreFocus: () => this.container?.querySelector?.('[data-cmd-home-feed=""]')?.focus()
+      restoreFocus: () =>
+        this.container?.querySelector?.('[data-cmd-add-workspace] > summary')?.focus()
     });
   }
 
@@ -13970,9 +13991,6 @@ export class WorkspaceCommandView {
       // Its own slot, refreshed in place when the count arrives.
       '<span class="ws-cmd-map-setup-slot" data-cmd-setup-projects-slot>' +
       setupProjectsChipHTML(this.homeWideSetupState(), count) +
-      '</span>' +
-      '<span data-cmd-home-feed-slot>' +
-      this.homeFeedControlsHTML() +
       '</span>' +
       addWorkspaceMenuHTML(this) +
       (count === null
