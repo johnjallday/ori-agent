@@ -39,6 +39,29 @@ test('folder hires place the selected building once, including a layout-only ret
     }
     await request.post('/api/onboarding/skip');
     await prepareFolderCreationRuntime(request);
+    const json = async (url: string) => {
+      const response = await request.get(url);
+      expect(response.ok(), url).toBe(true);
+      return response.json();
+    };
+    const resources = async () => {
+      const workspaces: string[] = (await json('/api/workspaces')).folders
+        .map((w: { id: string }) => w.id)
+        .sort();
+      const agents = (await json('/api/agents')).agents.map((a: { name: string }) => a.name).sort();
+      const tickets = (
+        await Promise.all(
+          workspaces.map(async id =>
+            (await json(`/api/orchestration/tasks?workspace_id=${id}`)).tasks.map(
+              (t: { id: string }) => t.id
+            )
+          )
+        )
+      )
+        .flat()
+        .sort();
+      return { workspaces, agents, tickets };
+    };
     const starts: object[] = [];
     const routes: Record<string, string> = {};
     page.on('request', req => {
@@ -69,6 +92,7 @@ test('folder hires place the selected building once, including a layout-only ret
       const choose = card.getByRole('button', { name: 'Choose map location' });
       const preview = page.locator('[data-ws-map-placement-preview]');
       const before = starts.length;
+      const original = await resources();
       await choose.click();
       await expect(preview).toContainText(folder);
       await vp.focus();
@@ -79,6 +103,10 @@ test('folder hires place the selected building once, including a layout-only ret
         await expect(brief).toHaveValue(goal);
         await expect(name).toHaveValue(`${folder} lead`);
         await expect(model).toHaveValue(selected);
+        expect(await resources()).toEqual(original);
+        await choose.click();
+        await page.getByRole('button', { name: 'Back to folder' }).click();
+        await expect(choose).toBeFocused();
         await page.screenshot({ path: join(evidence, 'edited-card.png') });
         await choose.click();
         await expect(preview).toBeVisible();
@@ -133,6 +161,16 @@ test('folder hires place the selected building once, including a layout-only ret
       }
       await expect(receipt).toContainText('chosen spot');
       expect(starts).toHaveLength(before + 1);
+      const after = await resources();
+      expect(after.workspaces.filter(id => !original.workspaces.includes(id))).toEqual([
+        view.workspace_id
+      ]);
+      expect(after.agents.filter((n: string) => !original.agents.includes(n))).toEqual([
+        `${folder} lead`
+      ]);
+      expect(after.tickets.filter((id: string) => !original.tickets.includes(id))).toEqual([
+        view.ticket_id
+      ]);
       expect(starts.at(-1)).toMatchObject({ brief: goal, hire: { name: `${folder} lead` } });
       expect(
         (await (await request.get('/api/workspace-map/layout')).json()).layout.positions[
@@ -212,11 +250,21 @@ test('folder hires place the selected building once, including a layout-only ret
       await report.locator('.folder-agent-card__facts, .folder-agent-card__what').allTextContents()
     ).toEqual(findings);
     await page.screenshot({ path: join(evidence, 'report-open.png') });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => {
+      for (const key of ['data-theme', 'data-bs-theme'])
+        document.documentElement.setAttribute(key, 'dark');
+    });
+    const reportOpen = report.getByRole('button', { name: openLabel });
+    await reportOpen.scrollIntoViewIfNeeded();
+    await expect(reportOpen).toBeInViewport();
+    await page.screenshot({ path: join(evidence, 'report-open-narrow-dark.png') });
     await report.getByRole('button', { name: openLabel }).click();
     await expect(panel).toBeVisible();
     expect(writes.filter(path => /\/(prepare-review|scan|setup|apply)$/.test(path))).toHaveLength(
       1
     );
+    await page.setViewportSize({ width: 1440, height: 1100 });
     await page.goto(`${routes.Downloads}?mode=map`);
     await dismissChat();
     await commanderOffer(page, buildLabel);
