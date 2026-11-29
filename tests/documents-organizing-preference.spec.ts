@@ -64,9 +64,13 @@ test('ask about the saved Documents report without starting another look', async
     .getByRole('button', { name: /Documents Manager: Want me to look around/ })
     .press('Enter');
   await dialog.getByRole('button', { name: 'Start first look' }).click();
-  await page
-    .getByRole('button', { name: /Documents Manager: Your first look is ready/ })
-    .press('Enter', { timeout: 60000 });
+  const ready = page.getByRole('button', { name: /Documents Manager: Your first look is ready/ });
+  await expect(ready).toBeVisible({ timeout: 60000 });
+  // A narrow folded cue opens its report directly, even when the desktop
+  // balloon has other items. Exercise the durable report after a reload.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await ready.press('Enter');
   await expect(page.locator('.folder-agent-card--report:visible')).toBeVisible();
   const chatClose = page.getByRole('button', { name: 'Close personal assistant' });
   if (await chatClose.isVisible()) await chatClose.click();
@@ -74,6 +78,7 @@ test('ask about the saved Documents report without starting another look', async
   await cue.press('Enter');
   const question = dialog.getByLabel(/The report showed a folder called “Clients”/);
   await expect(question).toBeFocused();
+  await page.setViewportSize({ width: 1280, height: 900 });
   await dialog.screenshot({ path: join(evidence, 'question-desktop.png') });
   await dialog.getByRole('button', { name: 'I don’t have a system yet' }).click();
   await expect(dialog.getByLabel(/how do you look for it/)).toBeFocused();
