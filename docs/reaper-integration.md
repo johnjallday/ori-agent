@@ -138,6 +138,16 @@ Projects can search the active Home catalog without receiving the source-folder 
 
 Revoking a sample folder stops future catalog use and removes its active entries without deleting source files or confirmed project copies. Removing the add-on follows the same preservation rule.
 
+## Resume from REAPER Recent Projects
+
+On the Music Home’s built-in **Dashboard**, **Allow for this Home** lets Ori compare exact library file locations with REAPER’s last-written Recent Projects on this computer. The Dashboard checks on return; **Refresh from REAPER** checks on demand. A grouped Song assistant can point to this control, not run it. Neither action starts REAPER, scans a folder, creates workspaces, or needs a staffed Home. The profile’s template detection grants none of this access.
+
+A match is a position in that list, not proof a song was opened, saved, edited, or worked on. **Last checked** dates Ori’s successful comparison. A complete comparison with no matches replaces the old list; an incomplete check retains the dated result and filters out projects no longer available. Ori’s own session notes and **Recently saved** remain separate. **Open workspace** stays in Ori; **Open in REAPER** is a separate local action for a verified attached file.
+
+Sharing is optional and separate. Only the bound Portfolio Manager in the owner’s foreground Home chat can request up to five ordered catalog titles and IDs with their check time, then look up the song’s saved next step. This sends them to that chat’s model provider; the raw tool result isn’t saved as a review trace or memory. **Forget** removes the local snapshot and withdraws both grants, even with REAPER disabled. It doesn’t clear REAPER or erase previous chat replies.
+
+This capability needs compatible installed Music (0.6.0+) and REAPER (0.13.0+) packages with the private `project.recents.read` declaration. These are runtime requirements, **not** published pins or changes to the reviewed floors below. To check local candidates without reading a real profile, use `scripts/reaper-demo.sh test --suite resume --music-source <music-worktree> --reaper-source <reaper-worktree> --install-order music-first` (repeat with `reaper-first`). The suite uses synthetic songs, a disposable Home, no desktop launches, and only a scripted loopback model for its chat case. It refuses a system-wide portable `reaper.ini`, including a dangling link.
+
 ## Templates on the Home profile
 
 Music Production Home can remember which REAPER project and track templates

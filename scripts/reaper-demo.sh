@@ -71,6 +71,7 @@ Environment:
                                     spec's scripted OpenAI-compatible model
                                     (default 18965). Refused if already listening;
                                     the server gets LM_STUDIO_BASE_URL for it.
+  ORI_RESUME_MODEL_PORT=PORT         Resume suite's scripted chat port (default 18968).
   ORI_STUDIO_CLOSED_REAPER_PORT=PORT Studio suite only: the Web Remote port the
                                     sandbox's reaper.ini names (default 18967).
                                     Refused if anything listens there, so the
@@ -215,16 +216,17 @@ if [[ "$test_suite" == "studio" ]]; then
 elif [[ "$test_suite" != "legacy" && ( "$mode" != "test" || -z "$music_source" || "$install_order" == "reaper-only" ) ]]; then
 	fail "$test_suite suite requires test with --music-source and a paired installation order"
 fi
-# The arrangement suite's spec serves a scripted OpenAI-compatible model on a
-# loopback port. Never contact or stop whatever already listens there.
+# These specs can serve their own scripted model on loopback. Never
+# contact or stop whatever already listens there, or use a live API key.
 model_port=""
-if [[ "$test_suite" == "arrangement" ]]; then
+if [[ "$test_suite" == "arrangement" || "$test_suite" == "resume" ]]; then
 	model_port="${ORI_ARRANGEMENT_MODEL_PORT:-18965}"
-	[[ "$model_port" =~ ^[0-9]+$ ]] || fail "ORI_ARRANGEMENT_MODEL_PORT must be numeric"
-	((model_port >= 1 && model_port <= 65535)) || fail "ORI_ARRANGEMENT_MODEL_PORT must be between 1 and 65535"
+	if [[ "$test_suite" == "resume" ]]; then model_port="${ORI_RESUME_MODEL_PORT:-18968}"; fi
+	[[ "$model_port" =~ ^[0-9]+$ ]] || fail "the scripted model port must be numeric"
+	((model_port >= 1 && model_port <= 65535)) || fail "the scripted model port must be between 1 and 65535"
 	[[ "$model_port" != "$port" ]] || fail "the model fixture port must differ from the Ori port"
 	if lsof -nP -t -iTCP:"$model_port" -sTCP:LISTEN >/dev/null 2>&1; then
-		fail "model fixture port $model_port is occupied; refusing to contact it (set ORI_ARRANGEMENT_MODEL_PORT)"
+		fail "model fixture port $model_port is occupied; refusing to contact it"
 	fi
 fi
 # The Studio suite's sandbox reaper.ini names a Web Remote port that must stay
@@ -479,8 +481,7 @@ start_server() {
 
 : >"$server_log"
 if [[ -n "$model_port" ]]; then
-	# Inherited by the server only for the arrangement suite: its lmstudio
-	# provider reaches the spec's scripted loopback model and nothing else.
+	# The spec opts into this loopback fixture only for an explicit model turn.
 	export LM_STUDIO_BASE_URL="http://127.0.0.1:$model_port/v1"
 fi
 start_server
@@ -601,7 +602,7 @@ if [[ "$mode" == "test" ]]; then
 		suite_env=()
 		if [[ "$test_suite" == "resume" ]]; then
 			playwright_file="tests/music-project-resume.spec.ts"
-			suite_env=(ORI_MUSIC_RESUME_ACCEPTANCE=1)
+			suite_env=(ORI_MUSIC_RESUME_ACCEPTANCE=1 ORI_RESUME_MODEL_PORT="$model_port")
 		elif [[ "$test_suite" == "finder" ]]; then
 			playwright_file="tests/music-map-finder.spec.ts"
 			suite_env=(ORI_MUSIC_FINDER_SANDBOX="$sandbox")

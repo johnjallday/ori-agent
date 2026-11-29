@@ -29,6 +29,16 @@ type ToolCallResult struct {
 	// Host-created attribution from the actual native reader, never from a
 	// model message or a same-named plugin. Included in the persisted reply.
 	sourceNote string
+	// A separately consented Home projection is input to this model reply,
+	// not a tool-call receipt, durable review trace, fallback reply or memory.
+	forThisReply string
+}
+
+func (r ToolCallResult) modelResult() string {
+	if r.forThisReply != "" {
+		return r.forThisReply
+	}
+	return r.Result
 }
 
 // ExecuteToolCallsResult holds the results of executing multiple tool calls
@@ -112,9 +122,10 @@ func (h *Handler) runBoundedToolLoop(
 			}
 		}
 
-		if repeated, fingerprint, count := detectRepeatedToolFingerprint(currentToolCalls, fingerprintCounts, maxRepeatedFingerprints); repeated {
+		if repeated, _, count := detectRepeatedToolFingerprint(currentToolCalls, fingerprintCounts, maxRepeatedFingerprints); repeated {
+			// A fingerprint contains the tool arguments. They can include an
+			// owner's private catalog IDs or notes; keep them out of the log.
 			logger.Warn("Stopping tool loop due to repeated tool call fingerprint", logger.Fields{
-				"fingerprint": fingerprint,
 				"count":       count,
 				"max_allowed": maxRepeatedFingerprints,
 			})
@@ -259,7 +270,7 @@ func (h *Handler) runProviderToolLoop(w http.ResponseWriter, ctx, baseCtx contex
 					if i >= len(execResult.Results) {
 						break
 					}
-					messages = append(messages, llm.NewToolMessage(tc.ID, execResult.Results[i].Result))
+					messages = append(messages, llm.NewToolMessage(tc.ID, execResult.Results[i].modelResult()))
 				}
 			},
 			RequestNextResponse: func() (string, []llm.ToolCall, error) {
@@ -469,6 +480,13 @@ func (h *Handler) executeToolCallsCommonWithSession(
 		}
 
 		durationMs := int(duration.Milliseconds())
+		if ag != nil && ag.WorkspaceTools.usedRecentChatView() {
+			// Also keep follow-up queries for a matched song out of generic
+			// review/learning traces, including a rejected write's arguments.
+			results = append(results, ToolCallResult{Function: name, Success: err == nil, DurationMs: duration.Milliseconds(),
+				Result: "This Home lookup was limited to the current reply.", forThisReply: result})
+			continue
+		}
 
 		// Store tool call for review analysis
 		var errorMsg string

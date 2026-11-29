@@ -983,8 +983,11 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 		b.sessionHandler.SetTrustedPathSelectionResolver(b.pathSelectionStore)
 		b.sessionHandler.ConfigureAssistantLibraryRoots(nativeFolderPicker{}, b.pathSelectionStore, guards)
 		if b.sessionStore != nil {
-			b.sessionHandler.ConfigureRecentProjects(b.sessionStore.DB(), b.recentProjectsRead, b.resetWork,
+			recents := b.sessionHandler.ConfigureRecentProjects(b.sessionStore.DB(), b.recentProjectsRead, b.resetWork,
 				os.Getenv("ORI_REVIEWED_HOME_PROVIDER_DEV_SOURCE"), os.Getenv("ORI_REVIEWED_INTEGRATION_DEV_SOURCE"))
+			if b.chatHandler != nil {
+				b.chatHandler.SetRecentProjects(recents)
+			}
 		}
 		b.wireFactsRead()
 	}

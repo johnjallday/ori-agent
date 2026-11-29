@@ -430,3 +430,41 @@ test('Home project shelf initializes by review without a scan or a model', async
   await page.locator('#projectLibraryPanel').scrollIntoViewIfNeeded();
   await evidence(page, '11-project-library-reinstall-still-read-only');
 });
+
+test('Music-only Home refuses Recent Projects without asking for a reader', async ({ request }) => {
+  const installed = await json(await request.get('/api/plugins'));
+  expect(installed.plugins.some((p: { name: string }) => p.name === 'reaper-plugin')).toBe(false);
+  let id = createdHomeID;
+  if (!id) {
+    const t = await musicTemplate(request);
+    const base = '/api/workspaces/group-templates';
+    const input = { group_template_id: t.id, revision: t.revision, name: t.proposed_group_name };
+    const { group_template_review: review } = await json(
+      await request.post(`${base}/review`, { data: input })
+    );
+    const { group_template: home } = await json(
+      await request.post(`${base}/commit`, {
+        data: {
+          ...input,
+          group_review_token: review.review_token,
+          idempotency_key: `music-only-${RUN}`
+        }
+      })
+    );
+    id = home.home_workspace_id;
+  }
+  const endpoint = `/api/workspaces/${id}/assistant-program/library/recent-projects`;
+  const headers = { Origin: new URL(process.env.PLAYWRIGHT_BASE_URL!).origin };
+  const v = await json(await request.post(endpoint, { headers, data: { action: 'view' } }));
+  expect(v).toMatchObject({
+    available: false,
+    enabled: false,
+    shared: false,
+    state: 'unknown',
+    reason: 'provider_unavailable',
+    rows: []
+  });
+  expect(
+    (await request.post(endpoint, { headers, data: { action: 'allow', epoch: v.epoch } })).ok()
+  ).toBe(false);
+});

@@ -94,7 +94,7 @@ export function mountRecentProjects(panel, client, renderRow) {
         controls.append(
           node(
             'p',
-            'Optional: share up to five catalog titles, their order and the check time with the Portfolio Manager and its model provider in this Home’s chat.'
+            'Optional: share up to five catalog titles, their order and the check time with the Portfolio Manager and its model provider in this Home’s chat. Forget stops future access; it doesn’t erase chat replies.'
           )
         );
         add('Share with Manager', 'share');

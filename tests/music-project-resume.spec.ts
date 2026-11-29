@@ -3,9 +3,11 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { seedRecentLibrary } from './helpers/music-recent-fixture';
+import { recentManagerChat } from './helpers/music-recent-chat';
 import { installLocalCdn } from './helpers/offline-cdn';
 
-// Installed-candidate API checkpoint, not a DAW open or a Dashboard browser test.
+// Installed-candidate acceptance. Request, scripted chat and browser cases
+// are independent evidence; none actually opens a DAW.
 //   scripts/reaper-demo.sh test --suite resume --reaper-source ... --music-source ...
 const enabled = process.env.ORI_MUSIC_RESUME_ACCEPTANCE === '1';
 const order = process.env.ORI_MUSIC_REAPER_INSTALL_ORDER;
@@ -249,4 +251,36 @@ test('Dashboard returns to B’s note while A still leads saved dates', async ({
   await page.reload();
   await expect(panel.getByRole('button', { name: 'Allow for this Home' })).toBeVisible();
   expect(refreshes).toBe(forgotten);
+});
+
+test('the bound Portfolio Manager answers from the shared snapshot, not the live reader', async ({
+  request
+}) => {
+  await recentManagerChat(request);
+});
+
+test('the reviewed pair retains its session notes and save dates without recents', async ({
+  request
+}) => {
+  test.skip(process.env.ORI_RESUME_REVIEWED_PAIR !== '1', 'separate reviewed-pair regression');
+  const { api, check, post } = await seedRecentLibrary(request);
+  const { plugins } = await json(await request.get('/api/plugins'));
+  expect(plugins.map((p: { version: string }) => p.version).sort()).toEqual(['0.12.1', '0.5.0']);
+  const v = await check('view');
+  expect(v).toMatchObject({
+    available: false,
+    enabled: false,
+    shared: false,
+    state: 'unknown',
+    rows: []
+  });
+  expect((await post('allow', v.epoch)).ok()).toBe(false);
+  const resume = await json(await request.get(`${api}/resume`));
+  expect(resume.cards[0].session.recap).toBe('Compare the two vocal takes');
+  const saved = await json(
+    await request.get(
+      `${api}/projects?sort=last_saved&direction=desc&page_size=25&folder_sections=1`
+    )
+  );
+  expect(saved.rows[0]).toMatchObject({ name: 'First Light', last_saved_at: expect.any(String) });
 });

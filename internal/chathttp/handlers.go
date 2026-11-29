@@ -81,6 +81,7 @@ type Handler struct {
 	runtimeResolver          chatRuntimeResolver
 	projectLibraryEvidence   func(projectlibrary.Scope, *workspace.Workspace) bool
 	resourceCatalogs         func() *resourcecatalog.Service
+	recentProjects           recentManagerProjection
 	toolCallStore            session.ToolCallStore
 	calendarOpsPreference    chatCalendarOpsPreference
 	backupAdvisorReader      backupAdvisorReader
@@ -624,6 +625,18 @@ func (h *Handler) findTool(ag *resolvedChatAgent, toolName string) (toolapi.Tool
 		return nil, false
 	}
 
+	if p := ag.WorkspaceTools; p.usedRecentChatView() {
+		// A model can join a matching song's saved next step, not turn a
+		// shared observation into a note, proposal, Ticket, or external call.
+		switch toolName {
+		case "home_library_detail":
+			return p.recentChat.forMatchedEntry(p.libraryDetailTool()), true
+		case "home_library_sessions":
+			return p.recentChat.forMatchedEntry(p.librarySessionsTool()), true
+		default:
+			return nil, false
+		}
+	}
 	if shouldPreferMCPToolOverUtility(toolName) {
 		if mcpTool, ok := h.findMCPToolByName(ag, toolName); ok {
 			return mcpTool, true
@@ -1202,6 +1215,9 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Only a foreground owner conversation gets the optional read, never
+	// the shared workspace-tool factory, planner, task runner or direct tool.
+	h.attachRecentChatView(r, req.RouteContext, normalizedRouteContext, executionAgent, ag)
 	tools := h.buildChatToolList(ag, current, invokedSkill)
 
 	if invokedSkill == nil {
@@ -1254,6 +1270,9 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	// and they are rebuilt every turn, never stored in the conversation.
 	if songFacts := h.songFactsPromptSection(ctx, normalizedRouteContext.WorkspaceID, current); songFacts != "" {
 		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + songFacts)
+	}
+	if route := h.recentProjectsOwnerRoute(r, ag); route != "" {
+		toolRuntimeSystemPrompt += "\nFor questions about REAPER Recent Projects, offer the owner [Refresh from REAPER](" + route + ") in their Music Home. This is navigation, not a command. You cannot refresh, read sibling projects, or say what was opened from this Song."
 	}
 	providerName, providerErr := resolveChatProviderName(current, ag, h.llmFactory)
 	if providerErr != nil {

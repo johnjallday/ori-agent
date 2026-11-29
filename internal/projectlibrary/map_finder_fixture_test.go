@@ -14,6 +14,38 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
+// Bind the synthetic Song's empty team to the installed declaration. Filling
+// the role later goes through the ordinary owner API, not fixture metadata.
+func pinResumeSongTeam(t *testing.T, ws *workspace.Workspace, installed []plugin.InstalledPlugin, home *workspace.AssistantProgramHomeOwner) {
+	t.Helper()
+	for _, p := range installed {
+		if p.Name != "reaper-plugin" {
+			continue
+		}
+		for _, b := range p.ResolvedBlueprints {
+			team := b.Template.AssistantProject
+			if b.ID != "reaper-song" || team == nil {
+				continue
+			}
+			owner := &workspace.AssistantProjectProviderOwner{
+				PluginID: p.Name, PluginVersion: p.Version, BlueprintID: b.ID, BlueprintVersion: b.Version,
+				ProjectTeamID: team.ID, ProjectTeamSchema: team.SchemaVersion, ProjectTeamVersion: team.Version,
+				ProjectTeamDigest: projecttemplates.AssistantProjectDigest(team),
+				PluginGeneration:  p.EvidenceGeneration(), ComponentFingerprint: p.ComponentFingerprint,
+			}
+			roles, ok := plugin.ExactIndependentProjectRoles(installed, home, owner)
+			if !ok {
+				t.Fatal("Song team pin is unavailable")
+			}
+			link := ws.GetAssistantProjectLink()
+			link.HomeProvider, link.ProjectProvider, link.ProjectRoles = home, owner, roles
+			ws.SetAssistantProjectLink(link)
+			return
+		}
+	}
+	t.Fatal("missing installed Song blueprint")
+}
+
 // Export ordinary portable workspaces for the real import API. No running
 // database is edited. The provider pin comes from the sandbox's actual install.
 func TestExportMapFinderFixture(t *testing.T) {
@@ -119,6 +151,11 @@ func TestExportMapFinderFixture(t *testing.T) {
 	resume := os.Getenv("ORI_MUSIC_RESUME_ACCEPTANCE") == "1"
 	if resume {
 		places = append(places, "First Light", "Coda")
+		// Real synthetic file outside the library with the same basename.
+		mkdir(filepath.Join(root, "Unlisted"))
+		if err := os.WriteFile(filepath.Join(root, "Unlisted", "Take.rpp"), []byte("unlisted fixture"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, v := range places {
 		rel := v + "/Night Drive"
@@ -151,6 +188,9 @@ func TestExportMapFinderFixture(t *testing.T) {
 			e.Fields.NextAction = "Comp the bridge."
 			e.Link = ep
 			if err := folders.Update(ep.WorkspaceID, func(ws *workspace.Workspace) error {
+				if resume {
+					pinResumeSongTeam(t, ws, plugins, pin)
+				}
 				return attachFixtureProject(ws, "Project folder", dir, "Take.rpp", "project-source")
 			}); err != nil {
 				t.Fatal(err)

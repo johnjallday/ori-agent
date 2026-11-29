@@ -29,6 +29,12 @@ function isolated() {
 }
 export async function seedRecentLibrary(request: APIRequestContext) {
   const sandbox = isolated();
+  const { plugins } = await libraryJSON(await request.get('/api/plugins'));
+  for (const id of ['music-project-management', 'reaper-plugin']) {
+    const p = plugins.find((item: { name: string }) => item.name === id);
+    expect(p?.enabled).toBe(true);
+    expect(realpathSync(p.install_dir)).toBe(join(sandbox, 'plugin-source', id));
+  }
   const root = join(sandbox, 'finder-fixture');
   if (!existsSync(root))
     execFileSync(
