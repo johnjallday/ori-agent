@@ -1,0 +1,18 @@
+# Try the Documents Manager’s organizing preference
+
+Use a fresh **split-profile** macOS demo. Do not point a smoke server at your own Documents folder. The automated journey builds this branch, creates `home/Documents/Clients/Acme` and a loose synthetic `Acme proposal.pdf` inside the sandbox, and exercises the real Manager dialog:
+
+```sh
+ORI_DEMO_SPLIT_PROFILE=1 ./scripts/e2e-fresh.sh --port 19464 \
+  --sandbox-env ORI_INTERVIEW_SANDBOX tests/documents-organizing-preference.spec.ts -- --workers=1
+```
+
+For the optional model-backed interview and fresh-chat reply, wrap the same command with `with-keys` and set `ORI_INTERVIEW_MODEL=claude-haiku-4-5`. This selects the Claude API in the disposable workspace before creating the Manager. Never put a key in a fixture. The default run exercises the no-model path.
+
+1. To try the journey by hand, run `ORI_DEMO_SPLIT_PROFILE=1 ./scripts/demo-server.sh` and create the two fixtures above in the printed sandbox’s `home/Documents`. From Personal HQ, choose **Create a workspace from Documents → Go to Home**, finish guided creation, then **Open workspace**.
+2. Accept **Start first look** and open its report. The Manager’s map cue now offers **Tell me how you organize**; the same action is available from the Manager header. Expect a question about `Clients`, not a proposed move. **I don’t have a system yet** asks how you find documents instead.
+3. Choose **Not now**, reload, and check that there is no repeat invitation or new preference. Reopen from the Manager. Answer “Finished work only; active proposals stay loose.” **Reply to Manager** sends the indicated folder name and answers, not files. Without a supported model, **Review wording** uses your own words. Edit the draft, then **Save**. Closing before Save must leave Memory unchanged.
+4. In a new workspace Manager chat, ask “Where does Acme proposal.pdf belong?” Expect the Manager to ask whether it is finished, not to decide from the filename. Check that the PDF is still loose.
+5. Open the editor again, then correct its feedback entry in **workspace Memory** in another tab. The stale editor must not overwrite the correction. Reopen to see the corrected wording. Remove the entry in Memory and start a fresh chat: no standing rule remains. A different workspace should never acquire the rule.
+
+The first look itself needs separate approval. The interview does not scan again, read document contents, change Filing destinations, start monitoring, or move any files. No Filing station is needed.
