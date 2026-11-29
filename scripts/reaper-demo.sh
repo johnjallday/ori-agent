@@ -49,6 +49,7 @@ Options:
                         review, one queued activation; only the model is a
                         scripted loopback fixture, so this is not live judgment),
                         finder (find and resume from a model-free Music map),
+                        resume (check the installed pair and its Music Home defaults),
                         or studio (REAPER Studio: the candidate's own readers
                         inspect disposable REAPER folders seeded in the sandbox
                         HOME, then a linked song looks entries up; no model).
@@ -136,7 +137,7 @@ while [[ $# -gt 0 ]]; do
 		shift 2
 		;;
 	--suite)
-		[[ $# -ge 2 ]] || fail "--suite needs legacy, guidance, awareness, arrangement or studio"
+		[[ $# -ge 2 ]] || fail "--suite needs a suite name (see --help)"
 		test_suite="$2"
 		shift 2
 		;;
@@ -198,7 +199,11 @@ fi
 if [[ "$mode" != "test" && ${#playwright_args[@]} -gt 0 ]]; then
 	fail "Playwright arguments are only valid with the test command"
 fi
-[[ "$test_suite" == "legacy" || "$test_suite" == "guidance" || "$test_suite" == "awareness" || "$test_suite" == "arrangement" || "$test_suite" == "studio" || "$test_suite" == "finder" ]] || fail "--suite needs legacy, guidance, awareness, arrangement, finder or studio"
+[[ "$test_suite" == "legacy" || "$test_suite" == "guidance" || "$test_suite" == "awareness" || "$test_suite" == "arrangement" || "$test_suite" == "studio" || "$test_suite" == "finder" || "$test_suite" == "resume" ]] || fail "--suite needs legacy, guidance, awareness, arrangement, finder, resume or studio"
+if [[ "$test_suite" == "resume" ]]; then
+	[[ -z "$sandbox" ]] || fail "the resume suite needs a fresh generated sandbox"
+	[[ ! -e /Applications/reaper.ini && ! -L /Applications/reaper.ini ]] || fail "a system portable REAPER configuration cannot be isolated by HOME"
+fi
 # Studio also serves a manual demo over the same seeded folders.
 if [[ "$test_suite" == "studio" ]]; then
 	if [[ "$mode" == "artifact" || -z "$music_source" || "$install_order" == "reaper-only" ]]; then
@@ -445,7 +450,7 @@ start_server() {
 		cd "$sandbox"
 		# This process-local path authorizes only the exact staged demo copy to
 		# satisfy the journey prerequisite. It does not publish or release-verify it.
-		exec env HOME="$sandbox" ORI_DATA_DIR="$sandbox" PORT="$port" ORI_NO_DESKTOP_OPEN=1 \
+		exec env HOME="$sandbox" REAPER_PLUGIN_HOME="$sandbox" ORI_DATA_DIR="$sandbox" PORT="$port" ORI_NO_DESKTOP_OPEN=1 \
 			ORI_REVIEWED_INTEGRATION_DEV_SOURCE="$bundled_plugin" \
 			ORI_REVIEWED_HOME_PROVIDER_DEV_SOURCE="${bundled_music:-}" \
 			"$repo_root/bin/ori-agent"
@@ -594,7 +599,10 @@ if [[ "$mode" == "test" ]]; then
 			playwright_file="tests/reaper-studio-candidate.spec.ts"
 		fi
 		suite_env=()
-		if [[ "$test_suite" == "finder" ]]; then
+		if [[ "$test_suite" == "resume" ]]; then
+			playwright_file="tests/music-project-resume.spec.ts"
+			suite_env=(ORI_MUSIC_RESUME_ACCEPTANCE=1)
+		elif [[ "$test_suite" == "finder" ]]; then
 			playwright_file="tests/music-map-finder.spec.ts"
 			suite_env=(ORI_MUSIC_FINDER_SANDBOX="$sandbox")
 		elif [[ -n "$model_port" ]]; then
@@ -718,9 +726,7 @@ if [[ "$mode" == "test" ]]; then
 			--project=chromium --workers=1 --grep 'restart keeps' ${playwright_args[@]+"${playwright_args[@]}"}
 		test_status=$?
 	fi
-	# The drawer baseline, the arrangement and the Studio suites own different
-	# fixtures and do not substitute for legacy/paired-guidance completed-project
-	# and restart acceptance, so none re-runs that restart check.
+	# Only legacy/paired-guidance owns this completed-project restart fixture.
 	if ((test_status == 0)) && [[ -n "$install_order" && ( "$test_suite" == "legacy" || "$test_suite" == "guidance" ) ]]; then
 		printf 'Restarting Ori against the same isolated candidate state...\n'
 		kill "$server_pid"
