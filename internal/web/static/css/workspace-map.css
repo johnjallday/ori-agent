@@ -5191,6 +5191,39 @@
   background: transparent;
 }
 
+.commander-filing-review {
+  margin: 10px 12px;
+}
+
+.commander-balloon__follow-up {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 0;
+  border-top: 1px solid var(--cozy-line);
+  background: transparent;
+  color: var(--cozy-ink);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+}
+
+.commander-balloon__follow-up::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.commander-balloon__follow-up:hover {
+  background: var(--cozy-paper);
+  text-decoration: underline;
+}
+
 .commander-balloon__more {
   margin: 0 12px 10px;
   padding: 0;
@@ -5202,6 +5235,7 @@
   cursor: pointer;
 }
 
+.commander-balloon__follow-up[hidden],
 .commander-balloon__more[hidden],
 .commander-balloon__dock[hidden],
 .commander-balloon__tail[hidden] {

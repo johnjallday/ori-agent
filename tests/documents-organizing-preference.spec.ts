@@ -82,10 +82,10 @@ test('ask about the saved Documents report without starting another look', async
   await dialog.screenshot({ path: join(evidence, 'question-desktop.png') });
   await dialog.getByRole('button', { name: 'I don’t have a system yet' }).click();
   await expect(dialog.getByLabel(/how do you look for it/)).toBeFocused();
-  await dialog.getByRole('button', { name: 'Not now', exact: true }).click();
-  await page.reload();
-  await expect(manager).toBeVisible();
-  await expect(cue).toBeHidden();
+  // Closing leaves the invitation available. Save must quiet it on its own,
+  // without relying on a previous Not now (covered in the Filing journey).
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(cue).toBeVisible();
   await manager.click();
   await dialog.getByRole('button', { name: 'Tell me how you organize' }).click();
   await expect(question).toBeFocused();
@@ -120,6 +120,11 @@ test('ask about the saved Documents report without starting another look', async
   await dialog.screenshot({ path: join(evidence, 'review-narrow.png') });
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog).toContainText('Saved in workspace Memory');
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.reload();
+  await expect(manager).toBeVisible();
+  await expect(cue).toBeHidden();
+  await manager.click();
   const [entry] = await preferences();
   expect(entry.text).toBe(rule);
   // Even in the same installation, the HQ is not this Documents Manager.

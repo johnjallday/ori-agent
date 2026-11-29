@@ -69,6 +69,16 @@ function openStation(view, button, build) {
   window.location.assign(url.pathname + url.search);
 }
 
+// Open the live review, without rendering the saved first look as today's pile.
+export function filingReviewButton(doc, view) {
+  const b = doc.createElement('button');
+  b.type = 'button';
+  b.className = 'btn btn-sm btn-primary commander-filing-review';
+  b.textContent = 'Review files';
+  b.addEventListener('click', () => openStation(view, b, false));
+  return b;
+}
+
 // The same report can be mounted in chat, Today or the map. Follow only its
 // controls for exactly their DOM lifetime, including reopening a saved report.
 export function filingStationOffer(doc, view, action) {
