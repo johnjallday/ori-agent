@@ -32,6 +32,8 @@ import {
   moreLabel,
   pictureAccounting,
   renderPicture,
+  destinationPreview,
+  reviewOutcome,
   rowMenuOptions,
   rowMenuValue,
   rowNote,
@@ -230,6 +232,44 @@ test('map review leads with undecided files and saves folder choices through the
   assert.match(root.textContent, /brief\.pdf PDF document → Documents · Change/);
   const onlyLoose = renderPicture(doc, { ...picture, folders: [] }, ctx({ mapReview: true }));
   assert.equal(find(onlyLoose, node => node.id === 'fileJanitorFiledTitle').length, 0);
+});
+
+test('preview uses checked final names, separates sends and Trash, and counts the whole review', () => {
+  const picture = pictureFixture({
+    waiting: 19,
+    leaving: [{ connection_id: 'c', files: [file('sent'), file('collision')] }]
+  });
+  const plan = {
+    move_count: 6,
+    send_count: 2,
+    trash_count: 1,
+    total: 9,
+    destinations: [
+      { destination: 'Filed/Papers', count: 6, first: [{ final_name: 'brief (2).pdf' }] }
+    ],
+    sends: [{ connection_id: 'c', receiver_name: 'Studio', count: 2, name_used: 1 }],
+    items: {
+      'id-sent': { connection_id: 'c' },
+      'id-collision': { connection_id: 'c', name_used: true }
+    },
+    trash: { first: [{ name: 'discard' }] },
+    changed: { total: 0 }
+  };
+  const preview = destinationPreview(doc, picture, plan, 'Downloads');
+  assert.equal(
+    reviewOutcome(picture, plan).summary,
+    '6 will move · 1 will send · 1 to Trash · 11 will stay'
+  );
+  assert.match(preview.textContent, /Filed\/Papers 6 brief \(2\)\.pdf and 5 more/);
+  assert.match(preview.textContent, /Send to Studio 1 sent Trash 1 discard/);
+  assert.equal(find(preview, el => ['BUTTON', 'SELECT', 'INPUT'].includes(el.tagName)).length, 0);
+  for (const unavailable of [null, { ...plan, over_limit: true }]) {
+    assert.equal(reviewOutcome(picture, unavailable), null);
+    assert.doesNotMatch(
+      destinationPreview(doc, picture, unavailable, 'Downloads').textContent,
+      /brief|will move/
+    );
+  }
 });
 
 test('folders keep the order the server sends: the category registry', () => {

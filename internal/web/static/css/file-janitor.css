@@ -2708,7 +2708,7 @@ html:has(.fj-console-host[data-fj-map-review]:not([hidden])) {
   font-size: 1.45rem;
 }
 
-.fj-file-detail {
+.fj-review-file-meta {
   display: grid;
   min-width: 0;
 }
@@ -2717,8 +2717,73 @@ html:has(.fj-console-host[data-fj-map-review]:not([hidden])) {
   overflow-wrap: anywhere;
 }
 
-.fj-file-detail small {
+.fj-review-file-meta small {
   color: var(--text-secondary);
+}
+
+.fj-depot-bar .fj-console-title {
+  margin-inline-end: auto;
+}
+
+.fj-destination-preview {
+  min-width: 0;
+  padding: 1rem;
+  margin-block: 0.75rem;
+  align-self: start;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--fj-line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.fj-review-layout > .fj-picture {
+  min-width: 0;
+}
+
+@container filing-review (min-width: 54rem) {
+  .fj-review-layout:has(.fj-destination-preview:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+    gap: 1.5rem;
+  }
+
+  .fj-destination-preview {
+    position: sticky;
+    top: 0.5rem;
+    margin: 0;
+  }
+}
+
+.fj-preview-group + .fj-preview-group {
+  margin-top: 1rem;
+}
+
+.fj-preview-label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.fj-preview-count {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.fj-preview-names {
+  margin: 0.35rem 0 0 0.4rem;
+  padding-inline-start: 1rem;
+  border-inline-start: 1px solid var(--fj-line-strong);
+  list-style: none;
+  font-size: 0.85rem;
+}
+
+.fj-footer-outcome {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .fj-group-tools {

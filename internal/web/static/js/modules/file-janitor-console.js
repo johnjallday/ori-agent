@@ -1177,6 +1177,9 @@
     const ids = [];
     if (reviewView === 'groups' && picture?.batch_id === lastBatch?.id) {
       for (const folder of picture.folders) for (const file of folder.files) ids.push(file.id);
+      if (fromMapDepot())
+        for (const card of picture.leaving || [])
+          for (const file of card.files || []) ids.push(file.id);
       if (pictureMore?.section === 'filed' && pictureMore.state === 'loaded')
         for (const file of pictureMore.files) ids.push(file.id);
     }
@@ -3283,6 +3286,19 @@
         }
       })
     );
+    const expand = document.getElementById('fileJanitorExpand');
+    if (expand) {
+      section.className += ' fj-review-layout';
+      const preview = drawing.destinationPreview(
+        document,
+        picture,
+        currentPlan ? { ...currentPlan, items: planItems } : null,
+        compactFolderName(lastStatus?.settings?.root_path)
+      );
+      preview.hidden = !previewExpanded;
+      section.appendChild(preview);
+      expand.hidden = false;
+    }
     if (picture.counts.unknown > 0) {
       const unknown = el(
         'p',
@@ -3431,6 +3447,8 @@
     const scroller = consoleScroller();
     const scrollTop = scroller?.scrollTop;
     clear(container);
+    const expand = document.getElementById('fileJanitorExpand');
+    if (expand) expand.hidden = true;
     // In the picture, #fileJanitorView-all is the header's button; in All files it
     // is the view switch (the two are never on screen together).
     const headerAllFiles = document.getElementById('fileJanitorView-all');
@@ -3615,7 +3633,10 @@
 
   function appendReviewFooter(container, focusedReviewControlID) {
     const footer = el('div', 'fj-footer');
-    if (reviewView === 'groups' && picture?.loose.some(row => row.loose_count > 0))
+    if (fromMapDepot() && reviewView === 'groups') {
+      const outcome = window.FileJanitorPicture?.reviewOutcome(picture, currentReviewPlan());
+      if (outcome) footer.appendChild(el('p', 'fj-footer-outcome', outcome.summary));
+    } else if (reviewView === 'groups' && picture?.loose.some(row => row.loose_count > 0))
       footer.appendChild(
         el('p', 'fj-footer-note', 'Files without a decision stay where they are.')
       );
@@ -6086,6 +6107,8 @@
   // close time the Map may have repainted and the original button is the only
   // thing that knows where the user was (FR-120).
   let consoleTrigger = null;
+  let previewExpanded = false;
+  let compactScrollTop = 0;
   let consoleOverlayId = '';
   // The console's own close control, kept so focus can be placed on it without
   // searching the tree for something focusable.
@@ -6178,6 +6201,8 @@
     const host = consoleHost();
     if (!host) return false;
 
+    previewExpanded = false;
+    compactScrollTop = 0;
     consoleTrigger = options.trigger || consoleTrigger || activeElement();
     if (options.source === 'map-depot') host.setAttribute('data-fj-map-review', 'true');
     else host.removeAttribute('data-fj-map-review');
@@ -6612,6 +6637,28 @@
     closeButton.setAttribute('data-fj-console-close', '');
     closeButton.setAttribute('aria-label', backToMap ? 'Back to map' : 'Close Filing');
     consoleCloseButton = closeButton;
+    if (depotBar && consoleTab === 'review') {
+      const expand = button(
+        previewExpanded ? 'Restore' : 'Expand',
+        'fj-btn fj-btn-secondary',
+        () => {
+          const preview = document.getElementById('fileJanitorDestinationPreview');
+          const scroller = consoleScroller();
+          if (!preview || !scroller) return;
+          if (!previewExpanded) compactScrollTop = scroller.scrollTop;
+          previewExpanded = !previewExpanded;
+          preview.hidden = !previewExpanded;
+          expand.textContent = previewExpanded ? 'Restore' : 'Expand';
+          expand.setAttribute('aria-expanded', String(previewExpanded));
+          if (!previewExpanded) scroller.scrollTop = compactScrollTop;
+        }
+      );
+      expand.hidden = true;
+      expand.id = 'fileJanitorExpand';
+      expand.setAttribute('aria-expanded', String(previewExpanded));
+      expand.setAttribute('aria-controls', 'fileJanitorDestinationPreview');
+      depotBar.appendChild(expand);
+    }
     (depotBar || actions).appendChild(closeButton);
     header.appendChild(actions);
 

@@ -223,6 +223,101 @@ export function fileButtonModel({
   return { label, note, disabled, moves, trash, needsTrashTick: trash > 0 && !plan?.over_limit };
 }
 
+// Use whole-plan counts, never the length of a bounded sample. Files whose
+// names are in use at a receiver stay here; a changed/missing source isn't a
+// promise about what will be in the folder after filing.
+export function reviewOutcome(picture, plan) {
+  if (!plan || plan.over_limit || !Number.isSafeInteger(picture?.waiting)) return null;
+  const used = (plan.sends || []).reduce((sum, send) => sum + (send.name_used || 0), 0);
+  const changed = plan.changed?.total || 0;
+  const stay = picture.waiting - plan.total + used - changed;
+  if (!Number.isSafeInteger(stay) || stay < 0) return null;
+  const parts = [plan.move_count + ' will move'];
+  if (plan.send_count) parts.push(plan.send_count - used + ' will send');
+  if (plan.trash_count) parts.push(plan.trash_count + ' to Trash');
+  parts.push(stay + ' will stay');
+  if (changed) parts.push(changed + ' changed or missing');
+  return { stay, summary: parts.join(' · ') };
+}
+
+// A read-only directory listing beside the editor. The checked destinations
+// carry final names (including renames); the picture supplies bounded samples
+// of the files not selected. A sibling may also appear on a copy/bundle card.
+export function destinationPreview(doc, picture, plan, folderName) {
+  const h = builder(doc);
+  const pane = h('aside', 'fj-destination-preview');
+  pane.id = 'fileJanitorDestinationPreview';
+  const title = h('h3', 'fj-frame-title', folderName + ' after filing');
+  title.id = 'fileJanitorPreviewTitle';
+  pane.setAttribute('aria-labelledby', title.id);
+  pane.appendChild(title);
+  const outcome = reviewOutcome(picture, plan);
+  if (!outcome) {
+    pane.appendChild(h('p', 'fj-sub', 'No current preview. Check the filing plan first.'));
+    return pane;
+  }
+  const add = (label, count, names, icon) => {
+    const section = h('section', 'fj-preview-group');
+    const heading = h('h4', 'fj-preview-label');
+    const mark = h('i', 'bi bi-' + icon);
+    mark.setAttribute('aria-hidden', 'true');
+    heading.appendChild(mark);
+    heading.appendChild(h('span', '', label));
+    heading.appendChild(h('span', 'fj-preview-count', String(count)));
+    section.appendChild(heading);
+    const list = h('ul', 'fj-preview-names');
+    for (const name of names.slice(0, count)) list.appendChild(h('li', '', name));
+    if (count > names.length) list.appendChild(h('li', 'fj-sub', moreLabel(names.length, count)));
+    section.appendChild(list);
+    pane.appendChild(section);
+  };
+  for (const dest of plan.destinations || [])
+    add(
+      dest.destination,
+      dest.count,
+      (dest.first || []).map(f => f.final_name || f.name),
+      'folder2'
+    );
+  const staying = new Map();
+  const stay = files => {
+    for (const f of files || []) staying.set(f.id, f.name);
+  };
+  for (const folder of picture.folders) stay(folder.unfiled_files);
+  stay(picture.left_out.files);
+  for (const row of picture.loose) {
+    stay(row.singles);
+    for (const group of [...(row.pairs || []), ...(row.bundles || [])])
+      stay(group.files.filter(f => f.placement === LOOSE));
+  }
+  for (const card of picture.leaving || []) {
+    stay(card.not_sent_files);
+    // A send's checked item, not just its saved tick, knows about collisions.
+    const send = plan.sends?.find(s => s.connection_id === card.connection_id);
+    if (!send) continue;
+    const checked = (card.files || []).filter(
+      f => plan.items?.[f.id]?.connection_id === card.connection_id
+    );
+    stay(checked.filter(f => plan.items[f.id].name_used));
+    const sending = send.count - (send.name_used || 0);
+    if (sending)
+      add(
+        'Send to ' + send.receiver_name,
+        sending,
+        checked.filter(f => !plan.items[f.id].name_used).map(f => f.name),
+        'box-arrow-up-right'
+      );
+  }
+  if (plan.trash_count)
+    add(
+      'Trash',
+      plan.trash_count,
+      (plan.trash?.first || []).map(f => f.name),
+      'trash'
+    );
+  add('Staying in ' + folderName, outcome.stay, [...staying.values()], 'pin');
+  return pane;
+}
+
 // Still loose: exactly the files its rows list: the question rows and the files
 // taken out of a ticked folder. The files of a folder that is not ticked also stay
 // loose (R13), but they are drawn in that folder's own dashed card with their own
@@ -765,7 +860,7 @@ function fileIdentity(h, file, name) {
   const icon = h('i', 'bi bi-file-earmark' + (kind ? '-' + kind : ''));
   icon.setAttribute('aria-hidden', 'true');
   identity.appendChild(icon);
-  const detail = h('span', 'fj-file-detail');
+  const detail = h('span', 'fj-review-file-meta');
   detail.appendChild(setName(h, h('strong', 'fj-review-name'), name));
   detail.appendChild(h('small', '', label));
   identity.appendChild(detail);
@@ -1509,6 +1604,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     rowNote,
     fileMenuOptions,
     fileButtonModel,
+    reviewOutcome,
+    destinationPreview,
     trashTickLabel,
     OVER_LIMIT_NOTE
   };

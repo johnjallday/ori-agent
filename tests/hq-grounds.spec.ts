@@ -269,7 +269,7 @@ test('HQ grounds: center the review, remember the map, file only on request', as
   await expect(page.locator('[data-station-visual="depot"], .ws-cmd-grounds')).toHaveCount(0);
 });
 
-test('decide on two files in Downloads and leave without filing', async ({
+test('preview two Downloads moves, restore the list, leave, then file only those two', async ({
   page,
   request
 }, info) => {
@@ -296,6 +296,7 @@ test('decide on two files in Downloads and leave without filing', async ({
     review.getByRole('combobox', { name: `Filing choice for ${name}`, exact: true });
   await expect(choice(names[0])).toBeInViewport();
   await expect(review.locator('#fileJanitorFiledTitle')).toHaveCount(0);
+  await expect(review.locator('.fj-footer-outcome')).toHaveText('0 will move · 12 will stay');
   await page.screenshot({ path: info.outputPath('decisions.png') });
   for (const [index, category] of ['documents', 'images'].entries()) {
     await expect(choice(names[index])).toBeEnabled();
@@ -304,10 +305,38 @@ test('decide on two files in Downloads and leave without filing', async ({
       review.getByRole('button', { name: `File ${index + 1} file${index ? 's' : ''}`, exact: true })
     ).toBeEnabled();
   }
+  const scroller = review.locator('.fj-depot-content');
+  const start = await scroller.evaluate(el => (el.scrollTop = 180));
+  await review.getByRole('button', { name: 'Expand', exact: true }).press('Enter');
+  const preview = review.getByRole('complementary', { name: 'Downloads after filing' });
+  const groups = preview.locator('.fj-preview-group');
+  await expect(groups.filter({ hasText: 'Filed/Documents' })).toContainText(names[0]);
+  await expect(groups.filter({ hasText: 'Filed/Images' })).toContainText(names[1]);
+  await expect(groups.filter({ hasText: 'Staying in Downloads' }).locator('li')).toHaveText(
+    names.slice(2)
+  );
+  await expect(review.locator('.fj-footer-outcome')).toHaveText('2 will move · 10 will stay');
+  const listBox = (await review.locator('.fj-picture').boundingBox())!;
+  const previewBox = (await preview.boundingBox())!;
+  expect(previewBox.x).toBeGreaterThan(listBox.x + listBox.width);
+  await page.screenshot({ path: info.outputPath('expanded.png') });
+  await review.getByRole('button', { name: 'Restore', exact: true }).press('Enter');
+  await expect(preview).toBeHidden();
+  expect(await scroller.evaluate(el => el.scrollTop)).toBe(start);
   await expect(choice(names[0]).locator('option:checked')).toHaveText('→ Documents · Change');
   await page.keyboard.press('Escape');
   await expect(depot).toBeFocused();
   expect((await readdir(root)).filter(name => name.endsWith('.qqq')).sort()).toEqual(names);
+  await depot.press('Enter');
+  const file = review.getByRole('button', { name: 'File 2 files', exact: true });
+  await expect(file).toBeEnabled();
+  await file.press('Enter');
+  await expect(review.locator('#fileJanitorReceipt')).toContainText('2 files filed.');
+  expect((await readdir(root)).sort()).toEqual(['Filed', ...names.slice(2)]);
+  for (const [i, folder] of ['Documents', 'Images'].entries()) {
+    expect(await readdir(join(root, 'Filed', folder))).toEqual([names[i]]);
+    expect(await readFile(join(root, 'Filed', folder, names[i]), 'utf8')).toBe(names[i]);
+  }
 });
 
 test('a long depot review keeps the last page and way out reachable at high zoom', async ({
