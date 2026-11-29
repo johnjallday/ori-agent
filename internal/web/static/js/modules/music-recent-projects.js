@@ -30,6 +30,7 @@ export function mountRecentProjects(panel, client, renderRow) {
   panel.setAttribute('aria-label', 'REAPER Recent Projects');
   const status = node('p', 'Checking local permissions…');
   status.setAttribute('role', 'status');
+  status.tabIndex = -1; // After offline Forget there may be no remaining button.
   const rows = node('ol', '');
   const controls = node('div', '');
   panel.append(node('h3', 'REAPER Recent Projects'), status, rows, controls);
@@ -94,7 +95,7 @@ export function mountRecentProjects(panel, client, renderRow) {
         controls.append(
           node(
             'p',
-            'Optional: share up to five catalog titles, their order and the check time with the Portfolio Manager and its model provider in this Home’s chat. Forget stops future access; it doesn’t erase chat replies.'
+            'Optional: share up to five catalog titles and IDs in list order, the result and the check time with the Portfolio Manager and its model provider in this Home’s chat. Forget stops future access; it doesn’t erase chat replies.'
           )
         );
         add('Share with Manager', 'share');
@@ -146,7 +147,9 @@ export function mountRecentProjects(panel, client, renderRow) {
   listen(window, 'pagehide', leave);
   listen(window, 'pageshow', back);
   listen(document, 'visibilitychange', () => (document.hidden ? leave() : back()));
-  void run('view', undefined, false, true);
+  // A Song assistant's link points to this panel, which mounts after the
+  // initial page load. Focus its owner control; the usual visit policy applies.
+  void run('view', undefined, window.location?.hash === `#${panel.id}`, true);
   return () => {
     disposed = true;
     lifecycle.abort();

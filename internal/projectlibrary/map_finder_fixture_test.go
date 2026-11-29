@@ -151,6 +151,16 @@ func TestExportMapFinderFixture(t *testing.T) {
 	resume := os.Getenv("ORI_MUSIC_RESUME_ACCEPTANCE") == "1"
 	if resume {
 		places = append(places, "First Light", "Coda")
+		// A real inert user-authored dashboard, not a stubbed surface response.
+		homeFolder, err := folders.GetFolderPath(home.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dashboard := filepath.Join(homeFolder, workspace.SidecarDirName, workspace.CustomDashboardDirName)
+		mkdir(dashboard)
+		if err := os.WriteFile(filepath.Join(dashboard, workspace.CustomDashboardEntryAsset), []byte("<!doctype html><title>My mix notes</title><h1>My mix notes</h1>"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		// Real synthetic file outside the library with the same basename.
 		mkdir(filepath.Join(root, "Unlisted"))
 		if err := os.WriteFile(filepath.Join(root, "Unlisted", "Take.rpp"), []byte("unlisted fixture"), 0o600); err != nil {

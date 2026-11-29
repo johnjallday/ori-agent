@@ -214,6 +214,41 @@ test('local owner refresh compares only exact library locations and Forget works
   expect((await json(await request.get(`${api}/projects`))).revision).toBe(before.revision);
 });
 
+test('an explicit owner request targets the attached synthetic song without launching REAPER', async ({
+  request
+}) => {
+  test.skip(
+    process.env.ORI_TEST_VERIFIED_REAPER !== '1',
+    'needs the signed application; the resume server suppresses all desktop opens'
+  );
+  const { api } = await seedRecentLibrary(request);
+  const res = await request.post(`${api}/projects/EP/open-in-reaper`, {
+    headers: { Origin: new URL(process.env.PLAYWRIGHT_BASE_URL!).origin },
+    data: { workspace_id: 'finder-child' }
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  expect(await res.json()).toEqual({ suppressed: true });
+});
+
+test('the Home still serves its own HTML dashboard separately from the local snapshot', async ({
+  request
+}) => {
+  const { check } = await seedRecentLibrary(request);
+  const before = await check('view');
+  const base = '/api/workspaces/finder-home/surfaces';
+  const { surfaces } = await json(await request.get(base));
+  const key = 'user:ori.dashboard:dashboard:main';
+  expect(surfaces).toContainEqual(expect.objectContaining({ key, available: true }));
+  const { frame_url } = await json(
+    await request.post(`${base}/${encodeURIComponent(key)}/sessions`)
+  );
+  expect(frame_url).toMatch(/^\/api\/workspace-surfaces\/frames\//);
+  const frame = await request.get(frame_url);
+  expect(frame.ok()).toBe(true);
+  expect(await frame.text()).toContain('<h1>My mix notes</h1>');
+  expect(await check('view')).toEqual(before);
+});
+
 test('Dashboard returns to B’s note while A still leads saved dates', async ({ page, request }) => {
   const { check, list } = await seedRecentLibrary(request);
   let v = await check('view');
@@ -225,6 +260,13 @@ test('Dashboard returns to B’s note while A still leads saved dates', async ({
   page.on('request', r => {
     if (r.url().endsWith('/recent-projects') && r.postDataJSON()?.action === 'refresh') refreshes++;
   });
+  await page.goto('/workspaces/music-production-home?mode=dashboard');
+  await expect(
+    page
+      .frameLocator('[data-cmd-dashboard-host] iframe')
+      .getByRole('heading', { name: 'My mix notes' })
+  ).toBeVisible();
+  expect(refreshes).toBe(0);
   await page.goto('/workspaces/music-production-home');
   const panel = page.getByRole('region', { name: 'REAPER Recent Projects' });
   await expect(panel.getByRole('button', { name: 'Allow for this Home' })).toBeVisible();
@@ -235,6 +277,22 @@ test('Dashboard returns to B’s note while A still leads saved dates', async ({
   await expect(first).toContainText('Compare the two vocal takes');
   await expect(first).toContainText('Next step: Comp the bridge.');
   await expect(page.locator('.ws-music-save').first()).toContainText('First Light');
+  const setup = panel
+    .getByRole('listitem')
+    .filter({ hasText: 'Coda' })
+    .getByRole('button', { name: 'Set up workspace…' });
+  const ids = async () =>
+    (await json(await request.get('/api/workspaces'))).folders
+      .map((w: { id: string }) => w.id)
+      .sort();
+  const before = await ids();
+  await setup.press('Enter');
+  await page
+    .locator('[data-library-sheet="finder-home"]')
+    .getByRole('button', { name: 'Cancel' })
+    .press('Enter');
+  await expect(setup).toBeFocused();
+  expect(await ids()).toEqual(before);
   const initial = refreshes;
   await first.getByRole('button', { name: 'Open workspace' }).press('Enter');
   await expect(page).toHaveURL(/\/workspaces\/ep-workspace$/);
@@ -244,9 +302,17 @@ test('Dashboard returns to B’s note while A still leads saved dates', async ({
   await panel.screenshot({
     path: 'tasks/evidence-music-project-resume/recent-projects-narrow.png'
   });
-  await panel.getByRole('button', { name: 'Forget', exact: true }).press('Enter');
-  await expect(panel.getByRole('listitem')).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: 'Allow for this Home' })).toBeVisible();
+  await json(await request.post('/api/plugins/reaper-plugin/disable'));
+  try {
+    await page.reload();
+    await expect(panel).toContainText('Showing the previous check');
+    await expect(panel).toContainText('Last checked');
+    await panel.getByRole('button', { name: 'Forget', exact: true }).press('Enter');
+    await expect(panel.getByRole('listitem')).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Forget', exact: true })).toHaveCount(0);
+  } finally {
+    await json(await request.post('/api/plugins/reaper-plugin/enable'));
+  }
   const forgotten = refreshes;
   await page.reload();
   await expect(panel.getByRole('button', { name: 'Allow for this Home' })).toBeVisible();

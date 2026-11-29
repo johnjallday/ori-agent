@@ -1,5 +1,6 @@
 import { expect, type APIRequestContext } from '@playwright/test';
 import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
 import { seedRecentLibrary } from './music-recent-fixture';
 import { libraryJSON as json } from './project-library-browser-fixture';
 
@@ -174,37 +175,101 @@ export async function recentManagerChat(request: APIRequestContext) {
     const childAgent = child.agent_instances.find(
       (i: { role_id: string }) => i.role_id === 'reaper-assistant'
     ).name;
-    const { session: songSession } = await json(
-      await request.post('/api/sessions', {
-        data: { agent_name: childAgent, folder_id: child.id, title: 'Synthetic Song question' }
-      })
-    );
-    const childStart = calls.length;
-    const childAnswer = await json(
-      await request.post('/api/chat', {
-        headers: {
-          'X-Session-ID': songSession.id,
-          Origin: new URL(process.env.PLAYWRIGHT_BASE_URL!).origin
-        },
+    const askSong = async (song: { id: string; folder_slug: string }, agent: string) => {
+      const { session } = await json(
+        await request.post('/api/sessions', {
+          data: { agent_name: agent, folder_id: song.id, title: 'Synthetic Song question' }
+        })
+      );
+      const start = calls.length;
+      const { response } = await json(
+        await request.post('/api/chat', {
+          headers: {
+            'X-Session-ID': session.id,
+            Origin: new URL(process.env.PLAYWRIGHT_BASE_URL!).origin
+          },
+          data: {
+            agent_name: agent,
+            question: 'Where can I refresh recent projects?',
+            route_context: {
+              surface: 'workspace_detail',
+              workspace_id: song.id,
+              page_path: `/workspaces/${song.folder_slug}`
+            }
+          }
+        })
+      );
+      expect(calls.length).toBeGreaterThan(start);
+      expect(calls.slice(start).some(c => c.offered || c.record)).toBe(false);
+      return response;
+    };
+    expect(await askSong(child, childAgent)).toContain(ownerRoute);
+
+    // Create a Home-free Song by explicit variant, review and commit. The
+    // same question must not borrow a neighboring Home's navigation hint.
+    const { template } = await json(
+      await request.post('/api/project-templates/plugin%3Areaper-plugin%3Areaper-song/variants', {
         data: {
-          agent_name: childAgent,
-          question: 'Where can I refresh recent projects?',
-          route_context: {
-            surface: 'workspace_detail',
-            workspace_id: child.id,
-            page_path: `/workspaces/${child.folder_slug}`
+          name: 'Fixture standalone Song',
+          group_requirement: {
+            schema_version: 2,
+            policy: 'none',
+            assistant_project_id: 'reaper-song-team'
           }
         }
       })
     );
-    expect(childAnswer.response).toContain(ownerRoute);
-    expect(calls.slice(childStart).some(c => c.offered || c.record)).toBe(false);
+    const soloAgent = 'Fixture Solo REAPER Assistant';
+    const soloInput = {
+      name: 'Fixture Solo Song',
+      template_id: template.id,
+      group_composition: 'standalone',
+      role_staffing: [
+        {
+          role_id: 'reaper-assistant',
+          mode: 'create',
+          name: soloAgent,
+          provider: 'lmstudio',
+          model
+        }
+      ]
+    };
+    const { group_requirement_review: review } = await json(
+      await request.post('/api/workspaces', {
+        data: { ...soloInput, group_requirement_review: true }
+      })
+    );
+    expect(review.state).toBe('ready_standalone');
+    const { folder: solo } = await json(
+      await request.post('/api/workspaces', {
+        data: {
+          ...soloInput,
+          group_review_token: review.review_token,
+          idempotency_key: randomUUID()
+        }
+      })
+    );
+    expect(
+      (await json(await request.get(`/api/workspaces/${solo.id}/assistant-program`))).available
+    ).toBe(false);
+    expect(await askSong(solo, soloAgent)).toBe('No shared Recent Projects view.');
     const after = await check('view');
     expect(after.last_checked).toBe(v.last_checked);
     expect(after.rows).toEqual(v.rows);
     await json(await request.post('/api/plugins/reaper-plugin/disable'));
     expect((await json(await ask())).response).toContain(`Last checked: ${v.last_checked} (stale)`);
-    await check('forget', v.epoch);
+    // Offline Forget must also work after the Home package itself is lost;
+    // no still-authorized titles may be returned with both packages disabled.
+    await json(await request.post('/api/plugins/music-project-management/disable'));
+    expect(await check('view')).toMatchObject({
+      available: false,
+      state: 'stale',
+      rows: [],
+      last_checked: v.last_checked
+    });
+    const forgotten = await check('forget', v.epoch);
+    expect(forgotten).toMatchObject({ enabled: false, shared: false, state: 'unknown', rows: [] });
+    await json(await request.post('/api/plugins/music-project-management/enable'));
     const count = calls.length;
     expect((await json(await ask())).response).toContain('No shared');
     expect(calls.slice(count).some(c => c.offered)).toBe(false);

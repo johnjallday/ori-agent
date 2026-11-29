@@ -59,7 +59,7 @@ test('only the opted-in desk refreshes on a distinct return; Forget wins over a 
     createElement: tag => new Element(tag),
     hidden: false
   });
-  const win = new EventTarget();
+  const win = Object.assign(new EventTarget(), { location: { hash: '#reaper-recent-projects' } });
   const origDoc = globalThis.document,
     origWin = globalThis.window;
   globalThis.document = doc;
@@ -105,6 +105,7 @@ test('only the opted-in desk refreshes on a distinct return; Forget wins over a 
   const flush = () => new Promise(resolve => setImmediate(resolve));
   await flush();
   assert.deepEqual(calls, ['view']);
+  assert.equal(doc.activeElement, panel.action('Allow for this Home'));
   win.dispatchEvent(new Event('focus'));
   assert.deepEqual(calls, ['view']);
   panel.action('Allow for this Home').onclick();
@@ -131,9 +132,18 @@ test('only the opted-in desk refreshes on a distinct return; Forget wins over a 
   await flush();
   assert.equal(calls.at(-1), 'view');
   assert.equal(calls.filter(x => x === 'refresh').length, 2);
+  view = { ...view, enabled: true, available: false, state: 'stale' };
+  win.dispatchEvent(new Event('blur'));
+  win.dispatchEvent(new Event('focus'));
+  await flush();
+  panel.action('Forget').onclick();
+  await flush();
+  assert.equal(doc.activeElement.tag, 'p');
+  assert.equal(doc.activeElement.tabIndex, -1);
+  assert.equal(calls.at(-1), 'forget');
   stop();
   win.dispatchEvent(new Event('blur'));
   win.dispatchEvent(new Event('focus'));
   await flush();
-  assert.equal(calls.at(-1), 'view');
+  assert.equal(calls.at(-1), 'forget');
 });
