@@ -34,7 +34,8 @@
           "home_profile_v1",
           "resource_workspaces_v1",
           "project_card_words_v1",
-          "project_facts_v1"
+          "project_facts_v1",
+          "home_creation_name_v1"
         ]
       }
     },
@@ -454,6 +455,10 @@
         "version": { "type": "integer", "minimum": 1 },
         "id": { "$ref": "#/$defs/id" },
         "station_name": { "$ref": "#/$defs/text120" },
+        "default_home_name": {
+          "$ref": "#/$defs/text120",
+          "description": "Suggested name only when creating a Home. Requires home_creation_name_v1. Never renames an existing group."
+        },
         "station_description": { "type": "string", "maxLength": 1000 },
         "default_primary_name": { "$ref": "#/$defs/text120" },
         "hire_title": { "type": "string", "minLength": 1, "maxLength": 160 },

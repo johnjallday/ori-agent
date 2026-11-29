@@ -36,6 +36,9 @@ type AssistantProgramHome struct {
 	Stages                         []workspace.AssistantProgramStageSpec      `json:"stages"`
 	Reflection                     workspace.AssistantReflectionConfig        `json:"reflection"`
 	AllowedProjectAttachments      []AssistantProgramAllowedProjectAttachment `json:"allowed_project_attachments,omitempty"`
+	// DefaultHomeName is a creation suggestion, not the label or identity of an
+	// existing Home. Omission preserves older declarations' digests and defaults.
+	DefaultHomeName string `json:"default_home_name,omitempty"`
 	// HomeProfile is the Home's optional profile card. A manifest that declares
 	// it must require the home_profile_v1 host feature. It stays out of the
 	// durable declaration: readers take it from the installed package.
@@ -171,6 +174,12 @@ func CloneAssistantProgramHome(source AssistantProgramHome) AssistantProgramHome
 func NormalizeAssistantProgramHome(home *AssistantProgramHome) error {
 	if home == nil || home.SchemaVersion != AssistantProgramHomeSchemaVersion || home.Version < 1 {
 		return fmt.Errorf("%w: independent Home schema/version is invalid", ErrInvalidAssistantProgram)
+	}
+	if name := home.DefaultHomeName; name != "" {
+		if err := validateHomeDisplayName(name); err != nil || name != strings.TrimSpace(name) ||
+			name == "." || name == ".." || strings.ContainsFunc(name, func(r rune) bool { return unicode.Is(unicode.Bidi_Control, r) }) {
+			return fmt.Errorf("%w: invalid new Home display name", ErrInvalidAssistantProgram)
+		}
 	}
 	if len(home.AllowedProjectAttachments) > AssistantProgramHomeMaxEntries {
 		return fmt.Errorf("%w: too many allowed project attachments", ErrInvalidAssistantProgram)
@@ -320,6 +329,10 @@ func AssistantProgramHomeDigest(home AssistantProgramHome) string {
 // capabilities, runtime, or project connection.
 func AssistantProgramHomeTemplate(home AssistantProgramHome, owner workspace.AssistantProgramHomeOwner) Template {
 	revision := AssistantProgramHomeDigest(home)
+	proposed := home.DefaultHomeName
+	if proposed == "" {
+		proposed = home.StationName
+	}
 	return Template{
 		ID:   "plugin-home:" + strings.ToLower(strings.TrimSpace(owner.PluginID)) + ":" + home.ID,
 		Name: home.StationName, Description: home.StationDescription, Revision: revision,
@@ -327,7 +340,7 @@ func AssistantProgramHomeTemplate(home AssistantProgramHome, owner workspace.Ass
 		ProgramHomeWords: home.ProjectCard.Snapshot(owner.PluginID, owner.PluginVersion),
 		GroupRequirement: &GroupRequirement{
 			SchemaVersion: GroupRequirementSchemaVersion, Policy: GroupPolicyRequired,
-			AssistantProgramID: home.ID, MissingHome: MissingHomeOfferCreate, DefaultHomeName: home.StationName,
+			AssistantProgramID: home.ID, MissingHome: MissingHomeOfferCreate, DefaultHomeName: proposed,
 		},
 		HasSkeleton: false,
 	}

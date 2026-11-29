@@ -651,6 +651,16 @@ step writes the Home's `project_card_words` snapshot together with the new
 Cards and the roster read the new words on their next load; the existing
 `assistant-program:provider-upgraded` event makes the open Home page read again.
 
+**Additive creation default (`home_creation_name_v1`).** An independent Home
+may add an optional `default_home_name`, a display name suggested by the reviewed
+group creator for a *new* Home. If omitted, the suggestion is `station_name`, as
+before. The field participates in the provider digest, not the durable program
+declaration or lookup key. An upgrade may add it and its required host feature,
+not replace/remove an existing default or change `station_name`. The review
+names the suggestion; neither the review nor the rebind renames a workspace or
+moves its children. Older hosts reject the new required feature before install;
+the reviewed resolver stays on its newest compatible release.
+
 **Review** (installs and rebinds nothing; it records the review, and like every
 upgrade read it may first settle an operation a crash interrupted). It resolves
 the same target the

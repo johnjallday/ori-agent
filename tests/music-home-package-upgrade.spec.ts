@@ -80,7 +80,10 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
     ? null
     : homeDeclaration(UPGRADE_PATH).project_card || null;
   const addsWords = projectCard !== null;
-  const adds = addsProfile || addsWords;
+  const newHomeName = homeDeclaration(PLUGIN_PATH).default_home_name
+    ? ''
+    : homeDeclaration(UPGRADE_PATH).default_home_name || '';
+  const adds = addsProfile || addsWords || Boolean(newHomeName);
   expect(promptChanged || adds).toBeTruthy();
   await json(await request.post('/api/onboarding/skip'));
 
@@ -89,9 +92,12 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   await goToFiles(page);
   await page.locator('[data-tree-new-group]').click();
   const creator = page.locator('#addFolderModal');
-  const music = creator.locator('.workspace-group-template-option', {
-    hasText: 'Music Production Home'
-  });
+  const catalog = await json(await request.get('/api/workspaces/group-templates'));
+  const templates = catalog.group_templates.filter(
+    (row: { provider?: { plugin_id: string } }) => row.provider?.plugin_id === PLUGIN
+  );
+  expect(templates).toHaveLength(1);
+  const music = creator.locator(`[data-group-template-id="${templates[0].id}"]`);
   await expect(music).toContainText(`Plugin: ${PLUGIN} ${VERSION}`);
   await music.locator('input').check();
   await creator.getByRole('button', { name: 'Continue →' }).click();
@@ -181,6 +187,11 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
     // The review names what the release adds, and does not call the upgrade
     // guidance-only.
     await expect(dialog).toContainText('What this release adds');
+    if (newHomeName) {
+      await expect(dialog).toContainText(
+        `Suggests “${newHomeName}” for new Homes. Existing names stay the same.`
+      );
+    }
     if (addsProfile) {
       await expect(dialog).toContainText(
         `Adds a ${profileTitle} card to this Home. Nothing is detected or read until you open it.`
@@ -248,6 +259,11 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   }
 
   expect(await installedVersion(request)).toBe(UPGRADE_VERSION);
+  const foldersAfter = (await json(await request.get('/api/workspaces'))).folders;
+  expect(foldersAfter.find((row: { id: string }) => row.id === home.id)).toMatchObject({
+    name: HOME_NAME,
+    folder_slug: home.folder_slug
+  });
   const program = await json(await request.get(programURL));
   expect(program).toMatchObject({
     home_provider_available: true,
