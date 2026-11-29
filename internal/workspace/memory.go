@@ -282,6 +282,10 @@ func IsHQManagedProvenance(provenance string) bool {
 	return strings.HasPrefix(strings.TrimSpace(provenance), "ori-hq:")
 }
 
+// DocumentsConventionPrefix identifies the feedback line shared by Documents
+// review and its Manager. A correction in Memory must keep its identity.
+const DocumentsConventionPrefix = "documents-organizing-"
+
 // GlobalCopyProvenancePrefix marks an ordinary workspace entry the user
 // copied from global memory: "global:<item-id>". The copy is ordinary data
 // that diverges on purpose; the prefix only records where it came from.
@@ -554,6 +558,9 @@ func (s *MemoryStore) EditAt(workspaceID string, index int, entry MemoryEntry) e
 	entry, err = validateGenericMemoryEntry(entry)
 	if err != nil {
 		return err
+	}
+	if entry.Type == MemoryTypeFeedback && strings.HasPrefix(line.entry.Provenance, DocumentsConventionPrefix) {
+		entry.Provenance = line.entry.Provenance
 	}
 	result := make([]byte, 0, len(raw)+len(entry.Render()))
 	result = append(result, raw[:line.start]...)

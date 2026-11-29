@@ -173,9 +173,13 @@
           </div>
           <section data-documents-interview class="border-top pt-3" aria-label="How I use Documents" hidden>
             <h3 class="h6">How I use Documents</h3>
+            <p class="text-body-secondary mb-2" data-interview-current hidden></p>
             <label for="documentsInterviewAnswer" class="form-label" data-interview-question></label>
             <textarea id="documentsInterviewAnswer" class="form-control mb-2" rows="3" maxlength="320" data-interview-answer></textarea>
+            <p class="form-text mb-2" role="status" data-interview-note></p>
             <div class="documents-look__actions">
+              <button type="button" class="btn btn-primary btn-sm" data-interview-next>Review wording</button>
+              <button type="button" class="btn btn-outline-secondary btn-sm" data-interview-edit hidden>Edit current preference</button>
               <button type="button" class="btn btn-outline-secondary btn-sm" data-interview-unsure>I don’t have a system yet</button>
               <button type="button" class="btn btn-link btn-sm" data-interview-later>Not now</button>
             </div>

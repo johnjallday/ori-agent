@@ -1,20 +1,36 @@
-// The dialog survives map refreshes. Keep an open answer in the DOM only;
-// remember just the decision not to show this ticket's invitation again.
+// Map repaint must not replace the revision behind an open editor. Only
+// opening a new conversation reads a new version. Drafts never use storage.
+const bindings = new WeakMap();
 export function bindDocumentsInterview(panel, trigger, draft, key, page, dismiss) {
   const report = draft.organizing_interview;
   trigger.hidden = !report;
+  const previous = bindings.get(panel);
+  if (report && previous?.key === key) return previous;
+  previous?.close();
+  bindings.delete(panel);
   if (!report) {
     panel.hidden = true;
     trigger.onclick = null;
     return null;
   }
   const el = name => panel.querySelector(`[data-interview-${name}]`);
+  const answer = el('answer'),
+    question = el('question'),
+    note = el('note'),
+    next = el('next');
+  const endpoint = `/api/workspaces/${encodeURIComponent(draft.workspace_id)}/documents-preference`;
+  let generation = 0,
+    snapshot,
+    prior,
+    reviewing;
   const close = () => {
+    generation++;
     panel.hidden = true;
-    el('answer').value = '';
+    answer.value = '';
+    el('current').textContent = '';
+    snapshot = null;
+    prior = '';
   };
-  if (panel.dataset.ticket !== key) close();
-  panel.dataset.ticket = key;
   const quiet = () => {
     page.quietDocumentsInterview = key;
     try {
@@ -23,28 +39,134 @@ export function bindDocumentsInterview(panel, trigger, draft, key, page, dismiss
       /* still quiet this visit */
     }
   };
-  const open = () => {
-    el('question').textContent = report.folder
-      ? `The report showed a folder called “${report.folder}”. How do you use it?`
-      : 'How do you usually find a document you need?';
-    el('unsure').hidden = !report.folder;
-    panel.hidden = false;
-    el('answer').focus();
+  const busy = value => {
+    next.disabled = answer.disabled = el('unsure').disabled = el('edit').disabled = value;
   };
-  trigger.onclick = open;
+  const review = text => {
+    reviewing = true;
+    question.textContent = 'What should I remember?';
+    answer.value = text;
+    el('unsure').hidden = el('edit').hidden = true;
+    next.textContent = 'Save';
+    note.textContent =
+      'Edit this wording before saving it in workspace Memory. Closing keeps your previous preference.';
+    busy(false);
+    answer.focus();
+  };
+  const open = async () => {
+    close();
+    const turn = generation;
+    panel.hidden = false;
+    reviewing = false;
+    busy(true);
+    next.textContent = 'Review wording';
+    el('unsure').hidden = el('edit').hidden = el('current').hidden = true;
+    note.textContent = 'Checking the saved report and workspace Memory…';
+    question.textContent = 'Your answer';
+    try {
+      const r = await fetch(endpoint, { cache: 'no-store' });
+      if (!r.ok) throw Error();
+      const p = await r.json();
+      if (turn !== generation) return;
+      snapshot = p;
+      question.textContent = p.folder
+        ? `The report showed a folder called “${p.folder}”. How do you use it?`
+        : 'How do you usually find a document you need?';
+      el('unsure').hidden = !p.folder;
+      el('edit').hidden = el('current').hidden = !p.text;
+      el('current').textContent = p.text ? `You told me: ${p.text}` : '';
+      next.textContent = p.processor ? 'Reply to Manager' : 'Review wording';
+      note.textContent = p.processor
+        ? `Reply sends the folder name and your answer to ${p.processor}. Nothing is saved yet.`
+        : 'In your own words. No document contents are needed.';
+      busy(false);
+      answer.focus();
+    } catch {
+      if (turn === generation)
+        note.textContent = 'Current preference unavailable. Close and reopen to check Memory.';
+    }
+  };
+  el('edit').onclick = () => review(snapshot.text);
   el('unsure').onclick = () => {
-    el('question').textContent = 'When you need a document again, how do you look for it?';
+    prior = 'I don’t have a system yet.';
+    question.textContent = 'When you need a document again, how do you look for it?';
     el('unsure').hidden = true;
-    el('answer').focus();
+    answer.value = '';
+    answer.focus();
+  };
+  next.onclick = async () => {
+    if (!snapshot || next.disabled) return;
+    const text = answer.value.trim();
+    if (!text || new TextEncoder().encode(text).length > 320 || /[\r\n]/.test(text)) {
+      note.textContent = 'Use one short line (up to 320 bytes).';
+      answer.focus();
+      return;
+    }
+    if (!reviewing && !snapshot.processor) {
+      review(text);
+      return;
+    }
+    const turn = generation;
+    const saving = reviewing;
+    busy(true);
+    note.textContent = saving ? 'Saving in Memory…' : 'Reading your reply…';
+    try {
+      const r = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: saving ? 'save' : 'answer',
+          revision: snapshot.revision,
+          text,
+          ...(!saving && prior ? { prior } : {})
+        })
+      });
+      if (!r.ok) throw Error();
+      if (turn !== generation) return;
+      if (saving) {
+        quiet();
+        next.textContent = 'Saved';
+        note.textContent =
+          'Saved in workspace Memory. You can edit or remove it there. Nothing was moved.';
+        el('later').hidden = true;
+        page.commanderPresenter?.retick();
+      } else {
+        const reply = await r.json();
+        if (turn !== generation) return;
+        if (reply.draft) {
+          review(reply.draft);
+          return;
+        }
+        prior = text;
+        question.textContent = reply.question;
+        answer.value = '';
+        el('unsure').hidden = true;
+        note.textContent = `Reply sends your answers to ${snapshot.processor}. Nothing is saved yet.`;
+        busy(false);
+        answer.focus();
+      }
+    } catch {
+      if (turn !== generation) return;
+      if (!saving) {
+        review(text);
+        note.textContent =
+          'The Manager could not draft wording. Review your own words instead; nothing is saved.';
+      } else
+        note.textContent =
+          'Save could not be confirmed. Close and reopen to check Memory before editing again.';
+    }
   };
   el('later').onclick = () => {
     quiet();
     dismiss();
   };
-  return {
-    open,
+  const binding = {
+    key,
+    open: () => {
+      el('later').hidden = false;
+      return open();
+    },
     close,
-    quiet,
     inviting() {
       if (page.quietDocumentsInterview === key) return false;
       try {
@@ -54,4 +176,8 @@ export function bindDocumentsInterview(panel, trigger, draft, key, page, dismiss
       }
     }
   };
+  trigger.onclick = binding.open;
+  bindings.set(panel, binding);
+  close();
+  return binding;
 }

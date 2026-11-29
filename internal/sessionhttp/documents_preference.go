@@ -1,0 +1,57 @@
+package sessionhttp
+
+import (
+	"net/http"
+
+	orihttp "github.com/johnjallday/ori-agent/internal/http"
+)
+
+func (h *Handler) handleDocumentsPreference(w http.ResponseWriter, r *http.Request, id string) {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		_ = orihttp.RespondMethodNotAllowed(w)
+		return
+	}
+	if h.folderManager == nil || h.workspaceStore == nil || h.guidedLookAllowed == nil {
+		_ = orihttp.RespondForbidden(w, "The Documents Manager is unavailable here.")
+		return
+	}
+	ws, err := h.workspaceStore.Get(id)
+	if err != nil || ws == nil || ws.ID != id || !h.guidedLookAllowed(r, ws.OwnerUserID) {
+		_ = orihttp.RespondForbidden(w, "The Documents Manager is unavailable here.")
+		return
+	}
+	owner, manager, ctx := ws.OwnerUserID, ws.EntryAgentName(), r.Context()
+	if r.Method == http.MethodGet {
+		if view, err := h.folderManager.InterviewPreference(ctx, owner, id, manager); err == nil {
+			orihttp.WriteJSON(w, view)
+			return
+		}
+	} else {
+		var q struct {
+			Action   string `json:"action"`
+			Revision string `json:"revision"`
+			Text     string `json:"text"`
+			Prior    string `json:"prior,omitempty"`
+		}
+		if !decodeBuildBody(w, r, &q) {
+			return
+		}
+		switch q.Action {
+		case "answer":
+			if reply, err := h.folderManager.AnswerInterview(ctx, owner, id, manager, q.Revision, q.Text, q.Prior); err == nil {
+				orihttp.WriteJSON(w, reply)
+				return
+			}
+		case "save":
+			if h.folderManager.SaveInterviewPreference(ctx, owner, id, manager, q.Revision, q.Text) == nil {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		default:
+			_ = orihttp.RespondBadRequest(w, "Choose a conversation action.")
+			return
+		}
+	}
+	_ = orihttp.RespondError(w, http.StatusConflict, "The conversation could not be verified. Reopen it to check the current preference.")
+}

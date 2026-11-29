@@ -36,7 +36,16 @@ test('ask about the saved Documents report without starting another look', async
   await expect(page.locator('#workspaceAnchorPath')).toHaveValue(root);
   await page.locator('#wizardNextBtn').click();
   await page.locator('#wizardNextBtn').click();
+  const confirmed = page.waitForResponse(
+    r => r.request().method() === 'POST' && /create-operations\/[^/]+\/confirm$/.test(r.url())
+  );
   await confirmReviewedCreation(page);
+  const { folder } = await (await confirmed).json();
+  const api = `/api/workspaces/${folder.id}`;
+  const preferences = async () =>
+    ((await (await request.get(api + '/memory')).json()).entries || []).filter(
+      (e: { provenance: string }) => e.provenance.startsWith('documents-organizing-')
+    );
   await page.locator('#toastContainer').getByRole('button', { name: 'Open workspace' }).click();
   const dialog = page.locator('#workspaceDocumentsLook');
   const manager = page.locator('[data-cmd-documents-manager]');
@@ -68,6 +77,47 @@ test('ask about the saved Documents report without starting another look', async
   await manager.click();
   await dialog.getByRole('button', { name: 'Tell me how you organize' }).click();
   await expect(question).toBeFocused();
+  expect(await preferences()).toEqual([]);
+  const reopen = async () => {
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await manager.click();
+    await dialog.getByRole('button', { name: 'Tell me how you organize' }).click();
+    await expect(question).toBeFocused();
+  };
+  await question.fill('Finished work only; active proposals stay loose.');
+  await dialog.getByRole('button', { name: 'Review wording' }).click();
+  const wording = dialog.getByLabel('What should I remember?');
+  await expect(wording).toHaveValue('Finished work only; active proposals stay loose.');
+  const rule = 'I keep finished work in Clients. Active proposals stay loose.';
+  await wording.fill(rule);
+  expect(await preferences()).toEqual([]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+  await dialog.screenshot({ path: join(evidence, 'review-narrow.png') });
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toContainText('Saved in workspace Memory');
+  const [entry] = await preferences();
+  expect(entry.text).toBe(rule);
+  await reopen();
+  await dialog.getByRole('button', { name: 'Edit current preference' }).click();
+  await wording.fill('An abandoned correction.');
+  await reopen();
+  await expect(dialog).toContainText(rule);
+  await dialog.getByRole('button', { name: 'Edit current preference' }).click();
+  const corrected = 'Clients is for signed work only.';
+  const editURL = api + '/memory/entries/' + entry.index;
+  expect((await request.put(editURL, { data: { type: 'feedback', text: corrected } })).ok()).toBe(
+    true
+  );
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog).toContainText('Save could not be confirmed');
+  await reopen();
+  await expect(dialog).toContainText(corrected);
+  expect((await preferences()).length).toBe(1);
+  expect((await request.delete(editURL)).ok()).toBe(true);
+  await reopen();
+  await expect(dialog.getByRole('button', { name: 'Edit current preference' })).toBeHidden();
+  expect(await preferences()).toEqual([]);
   expect(starts).toHaveLength(1);
   expect(await readFile(proposal, 'utf8')).toBe('Synthetic fixture; do not read.');
 });

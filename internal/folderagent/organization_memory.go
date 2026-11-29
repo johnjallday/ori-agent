@@ -1,8 +1,9 @@
 package folderagent
 
 import (
-	"github.com/google/uuid"
 	"strings"
+
+	"github.com/google/uuid"
 
 	"github.com/johnjallday/ori-agent/internal/sensitive"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -23,7 +24,7 @@ type DocumentsConvention struct {
 }
 
 func conventionMarker(owner, id, rootWitness string) string {
-	return "documents-organizing-" + documentsRef(owner, id, rootWitness)[:24]
+	return workspace.DocumentsConventionPrefix + documentsRef(owner, id, rootWitness)[:24]
 }
 func (s *Service) convention(id, marker string) (DocumentsConvention, workspace.MemoryExactTarget, error) {
 	var c DocumentsConvention
@@ -61,13 +62,25 @@ func (s *Service) SaveConvention(owner, id, revision, text string) (DocumentsCon
 	}
 	root, _ := rec.Map.Folder("")
 	marker := conventionMarker(owner, id, root.BranchWitness)
+	if err := s.writeConvention(id, marker, revision, text); err != nil {
+		return DocumentsConvention{}, err
+	}
+	if _, _, err = s.latestReview(owner, id); err != nil {
+		return DocumentsConvention{}, err
+	}
+	c, _, err := s.convention(id, marker)
+	return c, err
+}
+
+// Callers establish authority separately; only the exact-line mutation is shared.
+func (s *Service) writeConvention(id, marker, revision, text string) error {
 	c, target, err := s.convention(id, marker)
 	if err != nil || revision == "" || c.Revision != revision || c.Conflict {
-		return DocumentsConvention{}, ErrWrongState
+		return ErrWrongState
 	}
 	text = strings.TrimSpace(text)
 	if text != "" && !conventionTextOK(text) {
-		return DocumentsConvention{}, ErrWrongState
+		return ErrWrongState
 	}
 	entry := workspace.MemoryEntry{Type: workspace.MemoryTypeFeedback, Date: s.deps.Now().UTC().Format("2006-01-02"), Text: text, Provenance: marker}
 	switch {
@@ -80,14 +93,10 @@ func (s *Service) SaveConvention(owner, id, revision, text string) (DocumentsCon
 		entry.Provenance = marker + "/" + uuid.NewString()
 		_, err = s.deps.OrganizationMemory.AppendExact(id, c.Revision, entry)
 	default:
-		return DocumentsConvention{}, ErrWrongState
+		return ErrWrongState
 	}
 	if err != nil {
-		return DocumentsConvention{}, ErrWrongState
+		return ErrWrongState
 	}
-	if _, _, err = s.latestReview(owner, id); err != nil {
-		return DocumentsConvention{}, err
-	}
-	c, _, err = s.convention(id, marker)
-	return c, err
+	return nil
 }
