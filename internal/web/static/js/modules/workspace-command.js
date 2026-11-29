@@ -2688,7 +2688,10 @@ export class WorkspaceCommandView {
         '',
       updates: this.updatesView(),
       filingDeferred: stationDeferred(this.workspaceId()),
-      folderAgent: this.folderAgentView()
+      folderAgent:
+        this.viewMode === 'map' && page.documentsManager?.ownsReport(this.folderAgentView())
+          ? null
+          : this.folderAgentView()
     });
     view.narratedElsewhere = Array.isArray(page.tasks) && items.length !== page.tasks.length;
     return view;

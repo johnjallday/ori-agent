@@ -82,6 +82,27 @@ test('dismissal is scoped by owner and workspace, never hides a saved look, and 
   assert.equal(f.get('manager').textContent, 'Renamed manager');
   assert.equal(f.calls.length, 0);
 });
+test('a premature Review keeps this ticket’s cue; a failed look navigates only to its saved ticket', t => {
+  const f = fixture(t);
+  const ready = f.paint({ look_state: 'reported', look_ticket: 'ticket' });
+  ready.cue().activate();
+  assert.match(f.get('status').textContent, /loading/);
+  assert.match(ready.cue().line, /is ready/);
+  assert.equal(
+    ready.ownsReport({ workspaceID: 'ws', ticketID: 'other', state: 'reported' }),
+    false
+  );
+  assert.equal(ready.ownsReport({ workspaceID: 'ws', ticketID: 'ticket', state: 'set_up' }), false);
+  const opened = [];
+  globalThis.workspaceCommand = { openTicketsView: id => opened.push(id) };
+  t.after(() => delete globalThis.workspaceCommand);
+  const failed = f.paint({ look_state: 'failed', look_ticket: 'ticket' });
+  assert.doesNotMatch(failed.cue().line, /ready/i);
+  failed.cue().activate();
+  assert.deepEqual(opened, ['ticket']);
+  assert.equal(f.calls.length, 0);
+});
+
 test('legacy verification sends only the reviewed token and recovers a lost reply by reading', async t => {
   const f = fixture(t, { verify_folder: 'token', look_link: undefined });
   f.paint().cue().activate();

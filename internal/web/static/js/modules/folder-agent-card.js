@@ -164,6 +164,7 @@ export function folderAgentReportView(view) {
   const filingPile = stationPile(view.filing_pile);
   const out = {
     workspaceID: String(view.workspace_id),
+    ticketID: String(view.ticket_id || ''),
     workspace: String(view.workspace_name || folder),
     folder,
     route: String(view.route || ''),
@@ -2341,6 +2342,7 @@ export function renderFolderAgentReport(
   );
   card.dataset.folderAgentCard = view.state;
   card.dataset.workspaceId = view.workspaceID;
+  if (view.ticketID) card.dataset.lookTicket = view.ticketID;
   if (view.state === 'status_unavailable') {
     card.setAttribute('role', 'status');
     card.append(

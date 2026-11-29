@@ -1,3 +1,5 @@
+import { watchDocumentsReport } from './documents-report-exposure.js';
+import { chatRefOf, folderAgentChat } from './folder-agent-chat.js';
 import { bindProjectDiscovery } from './documents-project-discovery.js';
 
 // A review of the saved Files anchor, never a path or a filename-search grant.
@@ -54,6 +56,28 @@ export function renderDocumentsLook(host, page, draft, current) {
   }
   const saved = draft.look_state;
   const verify = draft.verify_folder;
+  const ticket = draft.look_ticket || '';
+  const seenKey = `ori.documentsLook.seen.${scope}.${encodeURIComponent(ticket)}`;
+  let seen = page.seenDocumentsReport === seenKey;
+  try {
+    seen ||= localStorage.getItem(seenKey) === '1';
+  } catch {
+    /* optional preference */
+  }
+  const stopExposure =
+    !seen &&
+    saved === 'reported' &&
+    watchDocumentsReport(host.ownerDocument, id, ticket, () => {
+      if (!current()) return;
+      seen = true;
+      page.seenDocumentsReport = seenKey;
+      try {
+        localStorage.setItem(seenKey, '1');
+      } catch {
+        /* usable this visit */
+      }
+      page.commanderPresenter?.retick();
+    });
   bindProjectDiscovery(el('projects'), el('project-panel'), id, Boolean(draft.project_discovery));
   const build = el('build');
   if (build) {
@@ -75,7 +99,9 @@ export function renderDocumentsLook(host, page, draft, current) {
     action.textContent = saved
       ? saved === 'looking'
         ? 'View progress'
-        : 'First-look report'
+        : saved === 'failed'
+          ? 'Open saved ticket'
+          : 'First-look report'
       : offer
         ? verify
           ? 'Verify Documents folder'
@@ -104,15 +130,7 @@ export function renderDocumentsLook(host, page, draft, current) {
   };
   action.onclick = async () => {
     if (!current() || action.disabled) return;
-    if (saved) {
-      close();
-      if (
-        !globalThis.workspaceCommand?.openFolderAgent?.(action) &&
-        !page.commanderPresenter?.review?.()
-      )
-        status.textContent = 'The saved look is loading. Try again in a moment.';
-      return;
-    }
+    if (saved) return review();
     if (el('look-copy').hidden) {
       open(true);
       return;
@@ -156,27 +174,72 @@ export function renderDocumentsLook(host, page, draft, current) {
     }
   };
   dismiss.disabled = false;
+  const review = () => {
+    if (!current()) return;
+    const command = globalThis.workspaceCommand;
+    if (saved === 'failed' && ticket && command) {
+      close(false);
+      command.openTicketsView(ticket);
+      return;
+    }
+    const entry = folderAgentChat(id);
+    if (!entry || !ticket || entry.raw?.ticket_id !== ticket || entry.raw?.state !== saved) {
+      open();
+      status.textContent = 'The saved look is loading. Try again in a moment.';
+      return;
+    }
+    close(false);
+    // Prefer the recorded message; without one the existing Details host
+    // holds the full, live report. Neither route acknowledges its decisions.
+    const ref = chatRefOf(entry.raw);
+    if (ref && globalThis.PersonalAssistantPanel?.openFolderReport)
+      void globalThis.PersonalAssistantPanel.openFolderReport(id, ref, returnControl());
+    else {
+      command?.setCommandViewMode('details', { focus: false });
+      page.commanderPresenter?.review();
+    }
+  };
+  const ownsReport = view =>
+    Boolean(
+      ticket &&
+      view?.workspaceID === id &&
+      view.ticketID === ticket &&
+      ['looking', 'reported', 'failed', 'kept'].includes(view.state)
+    );
   return {
     name: draft.manager.name,
     open,
-    cue: () =>
-      saved || collapsed
-        ? null
-        : {
-            kind: 'report',
-            line: invite,
-            agent: draft.manager.name,
-            activate: () => open(true),
-            signature: `documents-invite|${scope}`,
-            body(doc) {
-              const b = doc.createElement('button');
-              b.type = 'button';
-              b.className = 'btn btn-primary btn-sm';
-              b.textContent = 'About the first look';
-              b.onclick = () => open(true);
-              return b;
-            }
-          }
+    ownsReport,
+    ticket,
+    dispose: () => stopExposure && stopExposure(),
+    cue() {
+      const line = !saved
+        ? !collapsed && invite
+        : saved === 'reported' && !seen
+          ? 'Your first look is ready · Review'
+          : saved === 'looking'
+            ? 'Looking around Documents…'
+            : saved === 'failed'
+              ? 'First look did not finish · Open saved ticket'
+              : '';
+      if (!line) return null;
+      const activate = saved ? review : () => open(true);
+      return {
+        kind: saved === 'looking' ? 'live' : 'report',
+        line,
+        agent: draft.manager.name,
+        activate,
+        signature: `documents|${scope}|${ticket}|${line}`,
+        body(doc) {
+          const b = doc.createElement('button');
+          b.type = 'button';
+          b.className = 'btn btn-sm btn-primary';
+          b.textContent = saved ? action.textContent : 'About the first look';
+          b.onclick = activate;
+          return b;
+        }
+      };
+    }
   };
 }
 
@@ -206,7 +269,9 @@ export async function showAssignedFolderLook(page) {
   }
   setManager(null);
   function setManager(next) {
-    const changed = page.documentsManager?.name !== next?.name;
+    const changed =
+      page.documentsManager?.name !== next?.name || page.documentsManager?.ticket !== next?.ticket;
+    page.documentsManager?.dispose();
     page.documentsManager = next;
     if (!next && guided?.open) guided.close();
     if (changed) globalThis.workspaceCommand?.refreshNextAction?.(id);

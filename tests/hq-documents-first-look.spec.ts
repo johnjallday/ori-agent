@@ -241,14 +241,19 @@ test('the manager offers a first look on Open; dismissal and return do not start
     return;
   }
   await action.press('Enter');
-  const report = card.getByRole('button', { name: 'View report' });
-  await expect(report).toBeVisible({ timeout: 60000 });
+  const ready = page.getByRole('button', {
+    name: /Documents Manager: Your first look is ready · Review/
+  });
+  const report = card.getByRole('button', { name: 'First-look report' });
+  await expect(ready).toBeVisible({ timeout: 60000 });
   expect(starts).toHaveLength(1);
   await page.reload();
-  await expect(report).toBeVisible();
-  await card.screenshot({ path: info.outputPath('narrow-return.png') });
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await card.screenshot({ path: info.outputPath('desktop-return.png') });
+  await expect(ready).toBeVisible();
+  await expect(page.locator('#workspaceNextActionRegion')).not.toContainText(
+    /has a plan|first look is ready/i
+  );
+  await ready.evaluate(el => el.closest('.ws-cmd-opmap')?.scrollIntoView({ block: 'center' }));
+  await page.screenshot({ path: info.outputPath('narrow-ready.png') });
   const records = async () =>
     (await (await request.get('/api/personal-assistant/folder-agent')).json()).folder_agents.filter(
       (r: { workspace_id: string }) => r.workspace_id === id
@@ -262,9 +267,26 @@ test('the manager offers a first look on Open; dismissal and return do not start
   expect(observed).toHaveLength(1);
   const ticket = observed[0].ticket_id;
   expect(ticket).toBeTruthy();
-  await report.click();
+  await ready.press('Enter');
   const savedReport = page.locator('.folder-agent-card--report:visible');
-  await expect(savedReport).toBeVisible();
+  await expect(savedReport).toHaveAttribute('data-look-ticket', ticket);
+  await expect(ready).toBeHidden();
+  const closeChat = page.getByRole('button', { name: 'Close personal assistant' });
+  if (await closeChat.isVisible()) await closeChat.click();
+  const returnURL = page.url();
+  await page.goto('/');
+  await page.goto(returnURL);
+  await expect(manager).toBeVisible();
+  await expect(ready).toBeHidden();
+  await expect(card).toBeHidden();
+  await page.screenshot({ path: info.outputPath('narrow-return.png') });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.screenshot({ path: info.outputPath('desktop-return.png') });
+  await manager.press('Enter');
+  await report.press('Enter');
+  await expect(savedReport).toHaveAttribute('data-look-ticket', ticket);
+  expect((await records())[0].state).toBe('reported');
+  expect(starts).toHaveLength(1);
   if (advice) {
     const recordURL = `/api/personal-assistant/folder-agent/${id}`;
     const workspaceFile = join(home, 'Ori Workspaces', folder.folder_slug, 'workspace.json');
@@ -349,15 +371,9 @@ test('the manager offers a first look on Open; dismissal and return do not start
     const closeReport = page.getByRole('button', { name: 'Close personal assistant' });
     if (await closeReport.isVisible()) await closeReport.click();
     await expect(page.locator('.filing-station-plot')).toHaveText('13');
-    const pileLine = page
-      .locator('.commander-balloon-line:visible')
-      .filter({ hasText: '13 loose files in Documents' });
-    if (!(await page.locator('.commander-balloon:visible .filing-station-offer').count()))
-      await pileLine.click();
-    const bubble = page.locator('.commander-balloon:visible .filing-station-offer');
-    await expect(bubble).toContainText('and 7 more');
+    await manager.press('Enter');
     await page.screenshot({ path: info.outputPath('map-offer.png') });
-    await bubble.getByRole('button', { name: 'Build a Filing station' }).click();
+    await card.getByRole('button', { name: 'Build a Filing station' }).click();
     const station = page.getByRole('dialog', { name: 'Filing', exact: true });
     await expect(
       station.getByRole('heading', { name: 'Build a Filing station for Documents' })
@@ -760,6 +776,7 @@ test('the manager offers a first look on Open; dismissal and return do not start
     await expect(scope).toContainText('Put back 1 file.');
     await scope.screenshot({ path: info.outputPath('filing-undo.png') });
     await page.reload();
+    await manager.click();
     await report.click();
     await savedReport.getByRole('button', { name: 'Open saved filing reviews' }).click();
     await expect(scope).toContainText('New reads are unavailable.');

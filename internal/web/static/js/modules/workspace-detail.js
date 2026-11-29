@@ -484,6 +484,7 @@ export class WorkspaceDetailPage {
   destroy() {
     if (this._destroyed) return;
     this._destroyed = true;
+    this.documentsManager?.dispose();
     this.commanderPresenter?.dispose();
     this.commanderPresenter = null;
     clearTimeout(this.songWorkTimer);

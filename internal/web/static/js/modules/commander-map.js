@@ -714,13 +714,15 @@ export function commanderPresenter(
     );
   const pileView = () =>
     map.showing?.() && stationID && stationAction === 'build' ? last?.view : null;
+  const managerOwnsReport = () => map.showing?.() && documentsManager()?.ownsReport(last?.view);
   const queue = () => {
     // The report goes first among equals: a look or a setup run in progress
     // outranks the ticket line the same work produces ("Thinking it through…").
     const items = [];
     const cue = map.showing?.() && documentsManager()?.cue();
     if (cue) items.push(cue);
-    const speech = last && !filingWait() ? commanderSpeech(last.view) : null;
+    const speech =
+      last && !filingWait() && !managerOwnsReport() ? commanderSpeech(last.view) : null;
     const build =
       map.filingStation &&
       map.showing?.() &&
@@ -783,7 +785,7 @@ export function commanderPresenter(
       stationID &&
       (stationAction === 'building' ||
         stationAction === 'open' ||
-        (pileView() && !stationDeferred(stationID)))
+        (pileView() && !managerOwnsReport() && !stationDeferred(stationID)))
     ) {
       const action = stationAction;
       const line =
@@ -929,7 +931,7 @@ export function commanderPresenter(
     }
     // The command node supplies the quiet permission status even on a narrow
     // map; don't fall back to a second setup prompt in the report host.
-    if (filingWait()) {
+    if (filingWait() || managerOwnsReport()) {
       pendingOpen = '';
       return quiet();
     }
