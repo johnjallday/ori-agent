@@ -1,5 +1,6 @@
 import { watchDocumentsReport } from './documents-report-exposure.js';
 import { chatRefOf, folderAgentChat } from './folder-agent-chat.js';
+import { bindDocumentsInterview } from './documents-interview.js';
 import { bindProjectDiscovery } from './documents-project-discovery.js';
 
 // A review of the saved Files anchor, never a path or a filename-search grant.
@@ -36,6 +37,7 @@ export function renderDocumentsLook(host, page, draft, current) {
   host.onclose = () => {
     if (host.open) return;
     closeDiscovery?.();
+    interview?.close();
     if (restoreFocus) returnControl()?.focus({ preventScroll: true });
   };
   el('close').onclick = () => close();
@@ -66,6 +68,17 @@ export function renderDocumentsLook(host, page, draft, current) {
   } catch {
     /* optional preference */
   }
+  const interview = bindDocumentsInterview(
+    el('interview'),
+    el('organize'),
+    draft,
+    `${seenKey}.organize`,
+    page,
+    () => {
+      close();
+      page.commanderPresenter?.retick();
+    }
+  );
   const stopExposure =
     !seen &&
     saved === 'reported' &&
@@ -235,17 +248,27 @@ export function renderDocumentsLook(host, page, draft, current) {
     ticket,
     dispose: () => stopExposure && stopExposure(),
     cue() {
-      const line = !saved
-        ? !collapsed && invite
-        : saved === 'reported' && !seen
-          ? 'Your first look is ready · Review'
-          : saved === 'looking'
-            ? 'Looking around Documents…'
-            : saved === 'failed'
-              ? 'First look did not finish · Open saved ticket'
-              : '';
+      const organizing = seen && saved === 'reported' && interview?.inviting();
+      const line = organizing
+        ? 'Tell me how you organize'
+        : !saved
+          ? !collapsed && invite
+          : saved === 'reported' && !seen
+            ? 'Your first look is ready · Review'
+            : saved === 'looking'
+              ? 'Looking around Documents…'
+              : saved === 'failed'
+                ? 'First look did not finish · Open saved ticket'
+                : '';
       if (!line) return null;
-      const activate = saved ? () => review() : () => open(true);
+      const activate = organizing
+        ? () => {
+            open();
+            interview.open();
+          }
+        : saved
+          ? () => review()
+          : () => open(true);
       return {
         kind: saved === 'looking' ? 'live' : 'report',
         line,
@@ -256,7 +279,7 @@ export function renderDocumentsLook(host, page, draft, current) {
           const b = doc.createElement('button');
           b.type = 'button';
           b.className = 'btn btn-sm btn-primary';
-          b.textContent = saved ? action.textContent : 'About the first look';
+          b.textContent = organizing ? line : saved ? action.textContent : 'About the first look';
           b.onclick = activate;
           return b;
         }
