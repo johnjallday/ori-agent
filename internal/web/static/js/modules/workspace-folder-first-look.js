@@ -25,7 +25,9 @@ export function renderDocumentsLook(host, page, draft, current) {
     dismiss = el('dismiss'),
     status = el('status');
   const heading = host.querySelector('h2');
-  const returnControl = () => document.querySelector('[data-cmd-documents-manager]');
+  const returnControl = () =>
+    (host.dataset?.fromInspector && document.querySelector('[data-map-documents-manager]')) ||
+    document.querySelector('[data-cmd-documents-manager]');
   let restoreFocus = true;
   const close = (restore = true) => {
     restoreFocus = restore;
@@ -33,7 +35,7 @@ export function renderDocumentsLook(host, page, draft, current) {
   };
   host.onclose = () => {
     if (host.open) return;
-    el('project-panel').hidden = true;
+    closeDiscovery?.();
     if (restoreFocus) returnControl()?.focus({ preventScroll: true });
   };
   el('close').onclick = () => close();
@@ -78,17 +80,34 @@ export function renderDocumentsLook(host, page, draft, current) {
       }
       page.commanderPresenter?.retick();
     });
-  bindProjectDiscovery(el('projects'), el('project-panel'), id, Boolean(draft.project_discovery));
+  const closeDiscovery = bindProjectDiscovery(
+    el('projects'),
+    el('project-panel'),
+    id,
+    Boolean(draft.project_discovery)
+  );
   const build = el('build');
+  const canBuild = () =>
+    Boolean(
+      draft.station_offer ||
+      (saved && globalThis.workspaceCommand?.folderAgentView?.()?.stationOffer)
+    );
   if (build) {
-    build.hidden = !draft.station_offer;
+    build.hidden = !canBuild();
     build.onclick = () => {
-      if (!current() || !draft.station_offer) return;
+      if (!current() || !canBuild()) return;
       close(false);
       window.FileJanitorConsole?.openStationBuild(id, returnControl());
     };
   }
   const invite = 'Want me to look around Documents?';
+  const savedAction = !saved
+    ? ''
+    : saved === 'looking'
+      ? 'View progress'
+      : saved === 'failed'
+        ? 'Open saved ticket'
+        : 'First-look report';
   const paint = offer => {
     el('look-copy').hidden = !offer;
     dismiss.hidden = !offer;
@@ -96,17 +115,9 @@ export function renderDocumentsLook(host, page, draft, current) {
     el('description').textContent = verify
       ? 'Confirm that the linked folder is your current Documents folder. Verification saves its identity; it does not list files, enable search, or start a look.'
       : 'I’ll check names and folder structure. If a model is configured, it may receive those names and metadata, not document contents. Nothing moves.';
-    action.textContent = saved
-      ? saved === 'looking'
-        ? 'View progress'
-        : saved === 'failed'
-          ? 'Open saved ticket'
-          : 'First-look report'
-      : offer
-        ? verify
-          ? 'Verify Documents folder'
-          : 'Start first look'
-        : 'Documents first look…';
+    action.textContent =
+      savedAction ||
+      (offer ? (verify ? 'Verify Documents folder' : 'Start first look') : 'Documents first look…');
   };
   action.disabled = false;
   paint(host.open && !saved && !el('look-copy').hidden);
@@ -114,7 +125,16 @@ export function renderDocumentsLook(host, page, draft, current) {
     if (!current()) return;
     paint(offer && !saved);
     restoreFocus = true;
-    if (!host.open) host.showModal();
+    if (!host.open) {
+      if (host.dataset)
+        host.dataset.fromInspector = host.ownerDocument.activeElement?.matches(
+          '[data-map-documents-manager]'
+        )
+          ? '1'
+          : '';
+      if (build) build.hidden = !canBuild();
+      host.showModal();
+    }
     action.focus();
   };
   dismiss.onclick = () => {
@@ -174,7 +194,7 @@ export function renderDocumentsLook(host, page, draft, current) {
     }
   };
   dismiss.disabled = false;
-  const review = () => {
+  const review = trigger => {
     if (!current()) return;
     const command = globalThis.workspaceCommand;
     if (saved === 'failed' && ticket && command) {
@@ -193,7 +213,7 @@ export function renderDocumentsLook(host, page, draft, current) {
     // holds the full, live report. Neither route acknowledges its decisions.
     const ref = chatRefOf(entry.raw);
     if (ref && globalThis.PersonalAssistantPanel?.openFolderReport)
-      void globalThis.PersonalAssistantPanel.openFolderReport(id, ref, returnControl());
+      void globalThis.PersonalAssistantPanel.openFolderReport(id, ref, trigger || returnControl());
     else {
       command?.setCommandViewMode('details', { focus: false });
       page.commanderPresenter?.review();
@@ -210,6 +230,8 @@ export function renderDocumentsLook(host, page, draft, current) {
     name: draft.manager.name,
     open,
     ownsReport,
+    savedAction,
+    review,
     ticket,
     dispose: () => stopExposure && stopExposure(),
     cue() {
@@ -223,7 +245,7 @@ export function renderDocumentsLook(host, page, draft, current) {
               ? 'First look did not finish · Open saved ticket'
               : '';
       if (!line) return null;
-      const activate = saved ? review : () => open(true);
+      const activate = saved ? () => review() : () => open(true);
       return {
         kind: saved === 'looking' ? 'live' : 'report',
         line,
@@ -270,7 +292,9 @@ export async function showAssignedFolderLook(page) {
   setManager(null);
   function setManager(next) {
     const changed =
-      page.documentsManager?.name !== next?.name || page.documentsManager?.ticket !== next?.ticket;
+      page.documentsManager?.name !== next?.name ||
+      page.documentsManager?.ticket !== next?.ticket ||
+      page.documentsManager?.savedAction !== next?.savedAction;
     page.documentsManager?.dispose();
     page.documentsManager = next;
     if (!next && guided?.open) guided.close();

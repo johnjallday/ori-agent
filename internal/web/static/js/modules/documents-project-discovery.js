@@ -1,11 +1,18 @@
-// A manual, names-only look. No listing request is made when the workspace opens.
+// Closing (including while a response is in flight) invalidates the picker.
+// Repainting the same eligible manager preserves an already open picker.
+const bindings = new WeakMap();
 export function bindProjectDiscovery(trigger, panel, id, available) {
   if (!trigger || !panel) return;
   trigger.hidden = !available;
-  if (!available || panel.dataset?.workspace !== id) panel.hidden = true;
-  if (!available) return;
-  if (panel.dataset.workspace === id && trigger.onclick) return;
-  panel.dataset.workspace = id;
+  const previous = bindings.get(panel);
+  if (available && previous?.id === id) return previous.close;
+  previous?.close();
+  panel.hidden = true;
+  if (!available) {
+    trigger.onclick = null;
+    bindings.delete(panel);
+    return;
+  }
   function element(tag, text, css) {
     const node = document.createElement(tag);
     node.textContent = text;
@@ -23,6 +30,12 @@ export function bindProjectDiscovery(trigger, panel, id, available) {
     panel.replaceChildren(...nodes);
   };
   let sequence = 0;
+  const close = () => {
+    sequence++;
+    panel.hidden = true;
+    panel.replaceChildren();
+  };
+  bindings.set(panel, { id, close });
   async function request(action, params, onSuccess) {
     const current = ++sequence;
     present(
@@ -36,10 +49,9 @@ export function bindProjectDiscovery(trigger, panel, id, available) {
       });
       if (!r.ok) throw Error();
       const data = await r.json();
-      if (current === sequence && !trigger.hidden && panel.dataset.workspace === id)
-        onSuccess(data);
+      if (current === sequence && !panel.hidden) onSuccess(data);
     } catch {
-      if (current !== sequence || trigger.hidden || panel.dataset.workspace !== id) return;
+      if (current !== sequence || panel.hidden) return;
       present(
         element(
           'p',
@@ -48,7 +60,8 @@ export function bindProjectDiscovery(trigger, panel, id, available) {
             : 'The folder could not be verified. Choose it again for a fresh look.'
         )
       );
-      trigger.focus();
+      panel.tabIndex = -1;
+      panel.focus();
     }
   }
   function find(parent) {
@@ -136,4 +149,5 @@ export function bindProjectDiscovery(trigger, panel, id, available) {
       if (data.partial) panel.append(element('p', 'Only part of Documents could be listed.'));
       select.focus();
     });
+  return close;
 }

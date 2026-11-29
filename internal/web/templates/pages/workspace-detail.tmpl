@@ -147,6 +147,8 @@
           .documents-look[open] { display: grid; gap: 1rem; }
           .documents-look__byline .btn { margin-inline-start: auto; }
           .documents-look [data-documents-project-panel] { min-width: 0; overflow-wrap: anywhere; }
+          .documents-look:has([data-documents-project-panel]:not([hidden])) > .documents-look__actions,
+          .documents-look:has([data-documents-look-copy]:not([hidden])) :is([data-documents-projects], [data-documents-build]) { display: none; }
           .documents-look [data-documents-project-panel] .btn-outline-primary { color: var(--bs-body-color); background: var(--bs-tertiary-bg); border-color: var(--bs-secondary-color); }
           .documents-look [data-documents-project-panel] .btn-outline-primary:hover { background: var(--bs-secondary-bg); }
           .documents-look__byline, .documents-look__actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
@@ -163,8 +165,8 @@
             <p data-documents-description></p>
           </div>
           <div class="documents-look__actions">
-            <button class="btn btn-primary" type="button" data-documents-action>Look around Documents</button>
-            <button class="btn btn-outline-primary" type="button" data-documents-projects hidden>Find projects in this folder</button>
+            <button class="btn btn-primary" type="button" data-documents-action>Documents first look…</button>
+            <button class="btn btn-outline-primary" type="button" data-documents-projects hidden>Find projects…</button>
             <button class="btn btn-outline-primary" type="button" data-documents-build hidden>Build a Filing station</button>
             <button class="btn btn-outline-secondary" type="button" data-documents-dismiss>Not now</button>
           </div>

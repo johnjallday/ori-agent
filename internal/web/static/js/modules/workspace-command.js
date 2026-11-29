@@ -11818,7 +11818,17 @@ export class WorkspaceCommandView {
       );
     };
     const actions = [];
-    if (agent.name === this.page?.documentsManager?.name) {
+    const manager = this.page?.documentsManager;
+    if (manager && agent.name === manager.name) {
+      if (manager.savedAction)
+        actions.push(
+          action({
+            label: manager.savedAction,
+            detail: 'Saved first look',
+            icon: 'bi-journal-text',
+            attrs: 'data-map-documents-review'
+          })
+        );
       actions.push(
         action({
           label: agent.name,
@@ -12937,6 +12947,11 @@ export class WorkspaceCommandView {
       const blockedBubble = event.target.closest('[data-cmd-activity-open-task]');
       if (blockedBubble && page && typeof page.openTaskAssistModal === 'function') {
         page.openTaskAssistModal(blockedBubble.getAttribute('data-cmd-activity-open-task'));
+        return;
+      }
+      const documentsReview = event.target.closest('[data-map-documents-review]');
+      if (documentsReview) {
+        this.page?.documentsManager?.review(documentsReview);
         return;
       }
       if (event.target.closest('[data-map-documents-manager]')) {

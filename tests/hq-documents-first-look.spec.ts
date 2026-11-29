@@ -138,11 +138,13 @@ test('the manager offers a first look on Open; dismissal and return do not start
   }
   const before = await choiceInventory(request, data);
   const starts: string[] = [];
+  const discoveries: string[] = [];
   const effects: string[] = [];
   page.on('request', r => {
     if (r.method() === 'GET') return;
     const path = new URL(r.url()).pathname;
     if (path.endsWith('/folder-manager-look')) starts.push(path);
+    if (path.endsWith('/documents-projects')) discoveries.push(r.postDataJSON().action);
     if (
       /organization-reviews|organization-file|\/file-search\/(sources|scan)|\/api\/chat$/.test(path)
     )
@@ -231,6 +233,8 @@ test('the manager offers a first look on Open; dismissal and return do not start
   expect(effects).toEqual([]);
   await verifyBytes();
   if (advice === 'before-look') {
+    await card.getByRole('button', { name: 'Close', exact: true }).click();
+    await manager.click();
     await buildWithoutCount(
       card.getByRole('button', { name: 'Build a Filing station' }),
       id,
@@ -280,6 +284,22 @@ test('the manager offers a first look on Open; dismissal and return do not start
   await expect(ready).toBeHidden();
   await expect(card).toBeHidden();
   await page.screenshot({ path: info.outputPath('narrow-return.png') });
+  await page.setViewportSize({ width: 390, height: 560 });
+  await expect(page.locator('.ws-cmd-map-agent.is-command-node')).not.toBeInViewport();
+  await manager.press('Enter');
+  await expect(report).toBeFocused();
+  expect(discoveries).toEqual([]);
+  const marker = page.locator('.ws-cmd-map-agent.is-command-node');
+  const position = await marker.boundingBox();
+  await card.getByRole('button', { name: 'Find projects…' }).press('Enter');
+  await expect(card.getByLabel('Choose a folder in Documents')).toBeFocused();
+  await expect(card).toContainText('No file contents are read or sent to a model.');
+  await card.screenshot({ path: info.outputPath('folder-picker.png') });
+  await page.keyboard.press('Escape');
+  await expect(manager).toBeFocused();
+  await expect(card).toBeHidden();
+  expect(await marker.boundingBox()).toEqual(position);
+  expect(discoveries).toEqual(['folders']);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.screenshot({ path: info.outputPath('desktop-return.png') });
   await manager.press('Enter');
