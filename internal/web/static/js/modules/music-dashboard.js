@@ -57,6 +57,21 @@ export function createMusicDashboard(cmd) {
         if (!view.workspaceRoute) throw new Error('The linked workspace is unavailable.');
         if (root.isConnected) cmd.navigateTo(view.workspaceRoute);
       });
+      if (readOnly) status.textContent = 'The Home is read-only; desktop opening is unavailable.';
+      else if (!row.format || row.format === 'reaper') {
+        button('Open in REAPER', async () => {
+          status.textContent = 'Checking the project and REAPER on this computer…';
+          const result = await client.post(
+            `/projects/${encodeURIComponent(row.id)}/open-in-reaper`,
+            {
+              workspace_id: row.workspace_id
+            }
+          );
+          status.textContent = result.suppressed
+            ? 'Request verified. Desktop launches are disabled in this sandbox.'
+            : 'Open requested in REAPER.';
+        });
+      }
     } else {
       const reason = previewBlocker({ row, provider_read_only: readOnly });
       if (reason) status.textContent = reason;
@@ -89,18 +104,26 @@ export function createMusicDashboard(cmd) {
         if (next) notes.before(element('p', `Next step: ${next}`));
         sessions.append(item);
         if (card.workspace_id) {
-          actions(item, {
-            id: card.entry_id,
-            workspace_id: card.workspace_id,
-            connection: 'connected'
-          });
+          actions(
+            item,
+            {
+              id: card.entry_id,
+              workspace_id: card.workspace_id,
+              connection: 'connected'
+            },
+            view.provider_read_only !== false
+          );
         } else {
           // Session history intentionally carries no setup authority. Only the
           // shelf detail can say whether this record is eligible for review.
           void client
             .request(`/projects/${encodeURIComponent(card.entry_id)}`, { cache: 'no-store' })
             .then(detail => {
-              actions(item, detail.row, detail.provider_read_only !== false);
+              actions(
+                item,
+                { ...detail.row, workspace_id: detail.workspace_id },
+                detail.provider_read_only !== false
+              );
             })
             .catch(() => item.append(element('small', 'Project setup status is unavailable.')));
         }

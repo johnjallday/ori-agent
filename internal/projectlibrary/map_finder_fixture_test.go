@@ -145,6 +145,11 @@ func TestExportMapFinderFixture(t *testing.T) {
 			e.Fields.Stage = "mixing"
 			e.Fields.NextAction = "Comp the bridge."
 			e.Link = ep
+			if err := folders.Update(ep.WorkspaceID, func(ws *workspace.Workspace) error {
+				return attachFixtureProject(ws, "Project folder", dir, "Take.rpp", "project-source")
+			}); err != nil {
+				t.Fatal(err)
+			}
 		}
 		doc.Entries = append(doc.Entries, e)
 	}

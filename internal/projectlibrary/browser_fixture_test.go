@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/johnjallday/ori-agent/internal/projectconnection"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -184,7 +183,7 @@ func createBrowserFixture(t *testing.T, root string) (*Store, Scope, browserFixt
 			linkID := workspace.AssistantProjectLinkID(scope.HomeID, child.ID)
 			child.SetAssistantProjectLink(&workspace.AssistantProjectLink{SchemaVersion: workspace.AssistantProjectLinkSchemaVersion,
 				ID: linkID, StationWorkspaceID: scope.HomeID, Key: key, StateRevision: 1})
-			if err := projectconnection.RecordAttachedProject(child, "Original project folder", folder, "Project.rpp", "project-source"); err != nil {
+			if err := attachFixtureProject(child, "Original project folder", folder, "Project.rpp", "project-source"); err != nil {
 				t.Fatal(err)
 			}
 			if err := folders.Save(child); err != nil {

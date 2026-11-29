@@ -47,7 +47,9 @@ func linkedOpenLocal(r *http.Request) bool {
 	return projectOpenRequestIsLoopback(r) && connectionshttp.NewOriginGuard().Check(r) == nil
 }
 
-func exactLocalOrigin(r *http.Request) bool {
+// ExactLocalOrigin checks both the forwarding chain and the browser origin
+// for explicit desktop actions. A loopback peer alone is not sufficient.
+func ExactLocalOrigin(r *http.Request) bool {
 	scheme := "http://"
 	if r.TLS != nil {
 		scheme = "https://"
@@ -189,7 +191,7 @@ func (h *HTTPHandler) MoveLinkedItem(w http.ResponseWriter, r *http.Request) {
 
 func (h *HTTPHandler) linkedAction(w http.ResponseWriter, r *http.Request, action string) {
 	w.Header().Set("Cache-Control", "no-store")
-	if !exactLocalOrigin(r) {
+	if !ExactLocalOrigin(r) {
 		orihttp.Forbidden(w, "Use Files on the local Mac for this action")
 		return
 	}

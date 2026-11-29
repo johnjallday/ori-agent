@@ -293,7 +293,7 @@ func (h *Handler) recordCreateWorkspaceAttachedProject(ctx context.Context, ws *
 	case owner != nil:
 		return attachDuplicate(owner)
 	}
-	if err := projectconnection.RecordAttachedProject(folderWS, ws.Name, scan.Root, plan.entry, uuid.NewString()); err != nil {
+	if err := scan.RecordAttachment(folderWS, ws.Name, plan.entry, uuid.NewString()); err != nil {
 		logger.Warn("Existing project could not be recorded", logger.Fields{"id": ws.ID, "error": err})
 		return errAttachFolderChanged
 	}

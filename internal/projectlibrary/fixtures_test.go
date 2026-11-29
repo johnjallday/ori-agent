@@ -100,6 +100,14 @@ func TestLibraryFixtures_EmptySingleMixedDAWAndAlternates(t *testing.T) {
 	}
 }
 
+func attachFixtureProject(ws *workspace.Workspace, name, root, entry, ref string) error {
+	scan, err := projectconnection.ScanExistingProject(root, &projecttemplates.AttachExistingDeclaration{EntryExtensions: []string{filepath.Ext(entry)}})
+	if err != nil {
+		return err
+	}
+	return scan.RecordAttachment(ws, name, entry, ref)
+}
+
 type fixtureOwnerStore struct{ workspace.Store }
 
 func (fixtureOwnerStore) GetFolderPath(string) (string, error) { return "", os.ErrNotExist }
@@ -117,10 +125,10 @@ func TestLibraryFixtures_ExactLinkAndForeignSameNameCannotClaimFolder(t *testing
 	linked.SetAssistantProjectLink(&workspace.AssistantProjectLink{
 		ID: workspace.AssistantProjectLinkID(home.ID, linked.ID), StationWorkspaceID: home.ID, Key: key,
 	})
-	if err := projectconnection.RecordAttachedProject(linked, "Linked", tree.single, "Song.rpp", "existing-project"); err != nil {
+	if err := attachFixtureProject(linked, "Linked", tree.single, "Song.rpp", "existing-project"); err != nil {
 		t.Fatal(err)
 	}
-	if err := projectconnection.RecordAttachedProject(foreign, "Other owner", tree.alternate, "Take A.rpp", "foreign-project"); err != nil {
+	if err := attachFixtureProject(foreign, "Other owner", tree.alternate, "Take A.rpp", "foreign-project"); err != nil {
 		t.Fatal(err)
 	}
 	for _, ws := range []*workspace.Workspace{home, linked, foreign} {

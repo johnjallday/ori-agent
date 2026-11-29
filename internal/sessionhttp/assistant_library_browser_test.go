@@ -18,6 +18,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/projectconnection"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
+	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -33,8 +34,12 @@ func TestAssistantLibraryBrowserHTTP_ExactScopeStrictQueriesAndInertPreview(t *t
 			t.Fatal(err)
 		}
 	}
+	scan, err := projectconnection.ScanExistingProject(root, &projecttemplates.AttachExistingDeclaration{EntryExtensions: []string{".rpp"}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := store.Update(child.ID, func(ws *workspace.Workspace) error {
-		return projectconnection.RecordAttachedProject(ws, "Project folder", root, "Project.rpp", "reference")
+		return scan.RecordAttachment(ws, "Project folder", "Project.rpp", "reference")
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -96,6 +96,34 @@ func (s *Store) browserSource(scope Scope, entryID string) (browserSource, error
 		return fail, ErrBrowserDenied
 	}
 	entry := sessionEntry(doc, entryID)
+	source, err := s.linkedReference(scope, state, entry)
+	if err != nil {
+		return fail, err
+	}
+	identity := ""
+	for _, observed := range entry.Observations {
+		for _, root := range doc.Roots {
+			if root.ID != observed.RootID || filepath.Join(root.Path, observed.RelativeFolder) != source.Reference.Path {
+				continue
+			}
+			if identity != "" && identity != observed.FileIdentity {
+				return fail, ErrBrowserChanged
+			}
+			identity = observed.FileIdentity
+		}
+	}
+	// Legacy link-only references have no durable directory witness for browsing.
+	if identity == "" {
+		return fail, ErrBrowserUnsupported
+	}
+	source.Root = Root{Path: source.Reference.Path, FileIdentity: identity}
+	return source, nil
+}
+
+// linkedReference checks the primary and portable child records. No reference,
+// name or discovery observation is a substitute for a reciprocal link.
+func (s *Store) linkedReference(scope Scope, state *workspace.AssistantProgramState, entry *Entry) (browserSource, error) {
+	fail := browserSource{}
 	if entry == nil || entry.Link == nil {
 		return fail, ErrBrowserDenied
 	}
@@ -114,24 +142,7 @@ func (s *Store) browserSource(scope Scope, entryID string) (browserSource, error
 		(primaryLocator != nil && *primaryLocator != *locator) {
 		return fail, ErrBrowserDenied
 	}
-	identity := ""
-	for _, observed := range entry.Observations {
-		for _, root := range doc.Roots {
-			if root.ID != observed.RootID || filepath.Join(root.Path, observed.RelativeFolder) != ref.Path {
-				continue
-			}
-			if identity != "" && identity != observed.FileIdentity {
-				return fail, ErrBrowserChanged
-			}
-			identity = observed.FileIdentity
-		}
-	}
-	// Legacy link-only references have no durable inode witness. Never silently
-	// enroll the currently found path, nor require/revive discovery consent.
-	if identity == "" {
-		return fail, ErrBrowserUnsupported
-	}
-	return browserSource{Root: Root{Path: ref.Path, FileIdentity: identity}, Locator: *locator, Reference: *ref, Link: link}, nil
+	return browserSource{Locator: *locator, Reference: *ref, Link: link}, nil
 }
 
 func (s *Store) browserStillAuthorized(ctx context.Context, scope Scope, entryID string, before browserSource) error {

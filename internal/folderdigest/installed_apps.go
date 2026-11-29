@@ -29,6 +29,12 @@ const applicationsDirEnv = "ORI_APPLICATIONS_DIR"
 // is read. The table decides what is looked for; nothing here names an
 // application.
 func DetectInstalledApps(homeDir string) []InstalledApp {
+	return detectInstalledApps(ApplicationDirectories(homeDir))
+}
+
+// ApplicationDirectories returns only the host's configured system directory
+// and the user's Applications directory. Names from requests are never joined.
+func ApplicationDirectories(homeDir string) []string {
 	system := systemApplicationsDir
 	if override := strings.TrimSpace(os.Getenv(applicationsDirEnv)); override != "" && filepath.IsAbs(override) {
 		system = override
@@ -37,7 +43,7 @@ func DetectInstalledApps(homeDir string) []InstalledApp {
 	if homeDir = strings.TrimSpace(homeDir); homeDir != "" && filepath.IsAbs(homeDir) {
 		dirs = append(dirs, filepath.Join(homeDir, "Applications"))
 	}
-	return detectInstalledApps(dirs)
+	return dirs
 }
 
 func detectInstalledApps(dirs []string) []InstalledApp {
