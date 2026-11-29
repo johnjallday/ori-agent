@@ -291,6 +291,8 @@ export async function showAssignedFolderLook(page) {
   }
   setManager(null);
   function setManager(next) {
+    // An ordinary workspace has no Documents UI to retire or repaint.
+    if (!next && !page.documentsManager) return;
     const changed =
       page.documentsManager?.name !== next?.name ||
       page.documentsManager?.ticket !== next?.ticket ||
