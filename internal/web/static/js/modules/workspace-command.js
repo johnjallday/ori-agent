@@ -12949,13 +12949,19 @@ export class WorkspaceCommandView {
         page.openTaskAssistModal(blockedBubble.getAttribute('data-cmd-activity-open-task'));
         return;
       }
-      const documentsReview = event.target.closest('[data-map-documents-review]');
-      if (documentsReview) {
-        this.page?.documentsManager?.review(documentsReview);
-        return;
-      }
-      if (event.target.closest('[data-map-documents-manager]')) {
-        this.page?.documentsManager?.open();
+      const managerAction = event.target.closest(
+        '[data-map-documents-review], [data-map-documents-manager]'
+      );
+      if (managerAction && this.page?.documentsManager) {
+        // Hand off the unit sheet before opening a dialog or the conversation:
+        // its backdrop otherwise covers the report the manager just opened.
+        this.activeMapWindow = '';
+        this.render();
+        const marker = this.container.querySelector('.ws-cmd-map-agent.is-command-node');
+        marker?.focus({ preventScroll: true });
+        if (managerAction.hasAttribute('data-map-documents-review'))
+          this.page.documentsManager.review(marker);
+        else this.page.documentsManager.open();
         return;
       }
       const selectBtn = event.target.closest('[data-cmd-map-select-agent]');

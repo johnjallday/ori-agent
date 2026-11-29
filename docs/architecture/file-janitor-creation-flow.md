@@ -24,7 +24,7 @@ model. Do not describe that conversation as necessarily on-device.
 
 A verified workspace can offer Filing beside the manager without a file count.
 A complete current look can add the loose count and up to six sample names.
-Opening Build from a report or the Documents welcome card goes to the Map's
+Opening Build from a report or the Documents Manager menu goes to the Map's
 read-only review, not a recursive look. Missing or partial evidence is not zero.
 Dismissing or restoring the offer cannot start work. **Build the station** reviews
 the existing folder, install and manager, metadata grant, first scan and optional

@@ -260,9 +260,12 @@ receipt without a directory witness requires a separate **Verify Documents
 folder** action. Verification saves identity only; it does not enable search.
 
 - **Not now** dismisses the invitation for this owner and workspace in this
-  browser. **Show Documents first look** brings it back without starting it.
-- **Look around Documents** claims one assigned ticket. Only names and structure
+  browser. **Documents Manager → Documents first look…** reopens it without starting it.
+- **Start first look** claims one assigned ticket. Only names and structure
   are examined; a configured model may receive metadata, not document contents.
+- **Your first look is ready · Review** opens the report. After it has been shown,
+  the ready cue stays quiet in this browser; **Documents Manager → First-look report**
+  reopens it. Viewing is not plan approval. A failed look offers its saved ticket instead.
 - A current, counted loose pile offers **Build a Filing station**. Opening the
   card installs nothing. Only **Build the station** accepts the disclosed install,
   manager association, metadata grant and first scan. Optional monitoring starts

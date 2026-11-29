@@ -26,7 +26,7 @@ export function renderDocumentsLook(host, page, draft, current) {
     status = el('status');
   const heading = host.querySelector('h2');
   const returnControl = () =>
-    (host.dataset?.fromInspector && document.querySelector('[data-map-documents-manager]')) ||
+    (host.dataset?.fromMarker && document.querySelector('.ws-cmd-map-agent.is-command-node')) ||
     document.querySelector('[data-cmd-documents-manager]');
   let restoreFocus = true;
   const close = (restore = true) => {
@@ -127,8 +127,8 @@ export function renderDocumentsLook(host, page, draft, current) {
     restoreFocus = true;
     if (!host.open) {
       if (host.dataset)
-        host.dataset.fromInspector = host.ownerDocument.activeElement?.matches(
-          '[data-map-documents-manager]'
+        host.dataset.fromMarker = host.ownerDocument.activeElement?.matches(
+          '.ws-cmd-map-agent.is-command-node'
         )
           ? '1'
           : '';

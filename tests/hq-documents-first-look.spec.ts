@@ -152,6 +152,8 @@ test('the manager offers a first look on Open; dismissal and return do not start
   });
   await installLocalCdn(page);
   await page.goto(hq + '?mode=details');
+  await expect(page.locator('[data-cmd-documents-manager]')).toHaveCount(0);
+  await expect(page.locator('#workspaceDocumentsLook')).toBeHidden();
   const suggestion = page.locator('[data-hq-firstvisit]');
   await suggestion.getByRole('button', { name: /Create a workspace from Documents/ }).click();
   await suggestion.getByRole('link', { name: 'Go to Home' }).click();
@@ -302,8 +304,14 @@ test('the manager offers a first look on Open; dismissal and return do not start
   expect(discoveries).toEqual(['folders']);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.screenshot({ path: info.outputPath('desktop-return.png') });
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
+  await expect(card).toBeHidden();
   await manager.press('Enter');
-  await report.press('Enter');
+  await expect(report).toBeFocused();
+  await card.getByRole('button', { name: 'Close', exact: true }).press('Enter');
+  await page.getByRole('button', { name: 'Map', exact: true }).click();
+  await marker.click();
+  await page.locator('[data-map-documents-review]').press('Enter');
   await expect(savedReport).toHaveAttribute('data-look-ticket', ticket);
   expect((await records())[0].state).toBe('reported');
   expect(starts).toHaveLength(1);
