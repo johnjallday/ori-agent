@@ -30,8 +30,11 @@ export function openingReviewedWorkspace(reference, id) {
     saved?.reference?.id === reference.id &&
     saved.reference.digest === reference.digest &&
     current(saved.hint)
-  )
+  ) {
     write({ ...saved, id });
+    return true;
+  }
+  return false;
 }
 export function openingExistingWorkspace(hint, id, path) {
   if (id && path && current(hint)) write({ hint, id, path });

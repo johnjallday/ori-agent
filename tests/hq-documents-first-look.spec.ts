@@ -138,11 +138,13 @@ test('the manager offers a first look on Open; dismissal and return do not start
   }
   const before = await choiceInventory(request, data);
   const starts: string[] = [];
+  const discoveries: string[] = [];
   const effects: string[] = [];
   page.on('request', r => {
     if (r.method() === 'GET') return;
     const path = new URL(r.url()).pathname;
     if (path.endsWith('/folder-manager-look')) starts.push(path);
+    if (path.endsWith('/documents-projects')) discoveries.push(r.postDataJSON().action);
     if (
       /organization-reviews|organization-file|\/file-search\/(sources|scan)|\/api\/chat$/.test(path)
     )
@@ -150,6 +152,8 @@ test('the manager offers a first look on Open; dismissal and return do not start
   });
   await installLocalCdn(page);
   await page.goto(hq + '?mode=details');
+  await expect(page.locator('[data-cmd-documents-manager]')).toHaveCount(0);
+  await expect(page.locator('#workspaceDocumentsLook')).toBeHidden();
   const suggestion = page.locator('[data-hq-firstvisit]');
   await suggestion.getByRole('button', { name: /Create a workspace from Documents/ }).click();
   await suggestion.getByRole('link', { name: 'Go to Home' }).click();
@@ -187,14 +191,23 @@ test('the manager offers a first look on Open; dismissal and return do not start
   }
   await page.locator('#toastContainer').getByRole('button', { name: 'Open workspace' }).click();
   const card = page.locator('#workspaceDocumentsLook');
+  const manager = page.locator('[data-cmd-documents-manager]');
+  const invitation = page.getByRole('button', {
+    name: /Documents Manager: Want me to look around Documents/
+  });
+  await expect(page.locator('body')).toHaveAttribute('data-workspace-view-mode', 'map');
+  await invitation.press('Enter');
   if (legacy) {
     await expect(card.getByRole('heading')).toHaveText('Verify the Documents folder');
     await card.getByRole('button', { name: 'Verify Documents folder' }).click();
+    await expect(invitation).toBeVisible();
     expect(starts).toEqual([]);
+    await invitation.press('Enter');
   }
   await expect(
-    card.getByRole('heading', { name: 'Want help organizing Documents?' })
+    card.getByRole('heading', { name: 'Want me to look around Documents?' })
   ).toBeVisible();
+  await expect(card).toContainText('not document contents');
   await expect(card).toContainText('Documents Manager');
   await expect(card.locator('img[src*="/research-archivist/"]')).toBeVisible();
   await expect(page.locator('#personalAssistantPanel')).toBeHidden();
@@ -208,17 +221,22 @@ test('the manager offers a first look on Open; dismissal and return do not start
   }, theme);
   await card.screenshot({ path: info.outputPath('narrow-invite.png') });
   await card.getByRole('button', { name: 'Not now' }).press('Enter');
-  const manual = card.getByRole('button', { name: 'Show Documents first look' });
-  await expect(manual).toBeFocused();
+  await expect(manager).toBeFocused();
   await page.reload();
-  await expect(manual).toBeVisible();
-  await manual.press('Enter');
-  const action = card.getByRole('button', { name: 'Look around Documents' });
+  await expect(manager).toBeVisible();
+  await expect(invitation).toBeHidden();
+  await expect(card).toBeHidden();
+  await page.screenshot({ path: info.outputPath('declined-return.png') });
+  await manager.press('Enter');
+  await card.getByRole('button', { name: 'Documents first look…' }).press('Enter');
+  const action = card.getByRole('button', { name: 'Start first look' });
   await expect(action).toBeFocused();
   expect(starts).toEqual([]);
   expect(effects).toEqual([]);
   await verifyBytes();
   if (advice === 'before-look') {
+    await card.getByRole('button', { name: 'Close', exact: true }).click();
+    await manager.click();
     await buildWithoutCount(
       card.getByRole('button', { name: 'Build a Filing station' }),
       id,
@@ -229,14 +247,19 @@ test('the manager offers a first look on Open; dismissal and return do not start
     return;
   }
   await action.press('Enter');
-  const report = card.getByRole('button', { name: 'View report' });
-  await expect(report).toBeVisible({ timeout: 60000 });
+  const ready = page.getByRole('button', {
+    name: /Documents Manager: Your first look is ready · Review/
+  });
+  const report = card.getByRole('button', { name: 'First-look report' });
+  await expect(ready).toBeVisible({ timeout: 60000 });
   expect(starts).toHaveLength(1);
   await page.reload();
-  await expect(report).toBeVisible();
-  await card.screenshot({ path: info.outputPath('narrow-return.png') });
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await card.screenshot({ path: info.outputPath('desktop-return.png') });
+  await expect(ready).toBeVisible();
+  await expect(page.locator('#workspaceNextActionRegion')).not.toContainText(
+    /has a plan|first look is ready/i
+  );
+  await ready.evaluate(el => el.closest('.ws-cmd-opmap')?.scrollIntoView({ block: 'center' }));
+  await page.screenshot({ path: info.outputPath('narrow-ready.png') });
   const records = async () =>
     (await (await request.get('/api/personal-assistant/folder-agent')).json()).folder_agents.filter(
       (r: { workspace_id: string }) => r.workspace_id === id
@@ -250,9 +273,48 @@ test('the manager offers a first look on Open; dismissal and return do not start
   expect(observed).toHaveLength(1);
   const ticket = observed[0].ticket_id;
   expect(ticket).toBeTruthy();
-  await report.click();
+  await ready.press('Enter');
   const savedReport = page.locator('.folder-agent-card--report:visible');
-  await expect(savedReport).toBeVisible();
+  await expect(savedReport).toHaveAttribute('data-look-ticket', ticket);
+  await expect(ready).toBeHidden();
+  const closeChat = page.getByRole('button', { name: 'Close personal assistant' });
+  if (await closeChat.isVisible()) await closeChat.click();
+  const returnURL = page.url();
+  await page.goto('/');
+  await page.goto(returnURL);
+  await expect(manager).toBeVisible();
+  await expect(ready).toBeHidden();
+  await expect(card).toBeHidden();
+  await page.screenshot({ path: info.outputPath('narrow-return.png') });
+  await page.setViewportSize({ width: 390, height: 560 });
+  await expect(page.locator('.ws-cmd-map-agent.is-command-node')).not.toBeInViewport();
+  await manager.press('Enter');
+  await expect(report).toBeFocused();
+  expect(discoveries).toEqual([]);
+  const marker = page.locator('.ws-cmd-map-agent.is-command-node');
+  const position = await marker.boundingBox();
+  await card.getByRole('button', { name: 'Find projects…' }).press('Enter');
+  await expect(card.getByLabel('Choose a folder in Documents')).toBeFocused();
+  await expect(card).toContainText('No file contents are read or sent to a model.');
+  await card.screenshot({ path: info.outputPath('folder-picker.png') });
+  await page.keyboard.press('Escape');
+  await expect(manager).toBeFocused();
+  await expect(card).toBeHidden();
+  expect(await marker.boundingBox()).toEqual(position);
+  expect(discoveries).toEqual(['folders']);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.screenshot({ path: info.outputPath('desktop-return.png') });
+  await page.getByRole('button', { name: 'Overview', exact: true }).click();
+  await expect(card).toBeHidden();
+  await manager.press('Enter');
+  await expect(report).toBeFocused();
+  await card.getByRole('button', { name: 'Close', exact: true }).press('Enter');
+  await page.getByRole('button', { name: 'Map', exact: true }).click();
+  await marker.click();
+  await page.locator('[data-map-documents-review]').press('Enter');
+  await expect(savedReport).toHaveAttribute('data-look-ticket', ticket);
+  expect((await records())[0].state).toBe('reported');
+  expect(starts).toHaveLength(1);
   if (advice) {
     const recordURL = `/api/personal-assistant/folder-agent/${id}`;
     const workspaceFile = join(home, 'Ori Workspaces', folder.folder_slug, 'workspace.json');
@@ -337,15 +399,9 @@ test('the manager offers a first look on Open; dismissal and return do not start
     const closeReport = page.getByRole('button', { name: 'Close personal assistant' });
     if (await closeReport.isVisible()) await closeReport.click();
     await expect(page.locator('.filing-station-plot')).toHaveText('13');
-    const pileLine = page
-      .locator('.commander-balloon-line:visible')
-      .filter({ hasText: '13 loose files in Documents' });
-    if (!(await page.locator('.commander-balloon:visible .filing-station-offer').count()))
-      await pileLine.click();
-    const bubble = page.locator('.commander-balloon:visible .filing-station-offer');
-    await expect(bubble).toContainText('and 7 more');
+    await manager.press('Enter');
     await page.screenshot({ path: info.outputPath('map-offer.png') });
-    await bubble.getByRole('button', { name: 'Build a Filing station' }).click();
+    await card.getByRole('button', { name: 'Build a Filing station' }).click();
     const station = page.getByRole('dialog', { name: 'Filing', exact: true });
     await expect(
       station.getByRole('heading', { name: 'Build a Filing station for Documents' })
@@ -748,6 +804,7 @@ test('the manager offers a first look on Open; dismissal and return do not start
     await expect(scope).toContainText('Put back 1 file.');
     await scope.screenshot({ path: info.outputPath('filing-undo.png') });
     await page.reload();
+    await manager.click();
     await report.click();
     await savedReport.getByRole('button', { name: 'Open saved filing reviews' }).click();
     await expect(scope).toContainText('New reads are unavailable.');

@@ -125,6 +125,32 @@ function args(map, host, { view, previous = null, followed = false } = {}) {
   };
 }
 
+test('a seen Documents report leaves a different waiting ticket in the balloon', () => {
+  const map = fakeMap({ narrow: true });
+  map.showing = () => true;
+  map.onActivity = fn => {
+    fn({});
+    return () => {};
+  };
+  const presenter = commanderPresenter(map, {
+    documentsManager: () => ({ cue: () => null, ownsReport: view => view?.state === 'reported' }),
+    ticketItems: () =>
+      ['look-ticket', 'other-ticket'].map(taskId => ({
+        kind: 'ticket_waiting',
+        taskId,
+        line: taskId
+      })),
+    hostLine: false
+  });
+  const host = fakeHost();
+  const report = args(map, host);
+  report.raw.ticket_id = 'look-ticket';
+  presenter.present(report);
+  assert.equal(host.hidden, true);
+  assert.equal(map.balloon.content.line, 'other-ticket');
+  assert.equal(map.balloon.content.more, null);
+});
+
 test('only the workspace Filing map suppresses its completed receipt while waiting for access', () => {
   const map = fakeMap({ narrow: true });
   map.filingStation = true;

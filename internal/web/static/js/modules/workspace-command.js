@@ -2050,6 +2050,9 @@ export class WorkspaceCommandView {
       (tags.length ? '<div class="ws-cmd-tags">' + this.commandTagsHTML(tags) + '</div>' : '') +
       '</div><div class="ws-cmd-header-actions">' +
       (hqDetails || (mapTab && this.isPersonalHQ()) ? this.firstVisit?.headerHTML?.() || '' : '') +
+      (this.page?.documentsManager
+        ? `<button type="button" class="ws-cmd-nav-btn" data-cmd-documents-manager aria-haspopup="dialog">${escapeHtml(this.page.documentsManager.name)}</button>`
+        : '') +
       (this.roleRoster?.workspace_id === ws.id &&
       this.roleRoster?.total_count === 1 &&
       (this.roleRoster.roles?.[0]?.role_id === 'ask-ori' ||
@@ -2685,7 +2688,10 @@ export class WorkspaceCommandView {
         '',
       updates: this.updatesView(),
       filingDeferred: stationDeferred(this.workspaceId()),
-      folderAgent: this.folderAgentView()
+      folderAgent:
+        this.viewMode === 'map' && page.documentsManager?.ownsReport(this.folderAgentView())
+          ? null
+          : this.folderAgentView()
     });
     view.narratedElsewhere = Array.isArray(page.tasks) && items.length !== page.tasks.length;
     return view;
@@ -3373,6 +3379,7 @@ export class WorkspaceCommandView {
         'data-cmd-view-mode',
         'data-cmd-give-work',
         'data-cmd-staff-workspace',
+        'data-cmd-documents-manager',
         'data-cmd-settings'
       ]) {
         if (active.hasAttribute?.(attribute))
@@ -3445,6 +3452,10 @@ export class WorkspaceCommandView {
     if (!root) return;
 
     root.addEventListener('click', event => {
+      if (event.target.closest('[data-cmd-documents-manager]')) {
+        this.page?.documentsManager?.open();
+        return;
+      }
       if (event.target.closest('[data-cmd-staff-workspace]')) {
         void this.page?.openAddAgentModal?.();
         return;
@@ -11807,6 +11818,26 @@ export class WorkspaceCommandView {
       );
     };
     const actions = [];
+    const manager = this.page?.documentsManager;
+    if (manager && agent.name === manager.name) {
+      if (manager.savedAction)
+        actions.push(
+          action({
+            label: manager.savedAction,
+            detail: 'Saved first look',
+            icon: 'bi-journal-text',
+            attrs: 'data-map-documents-review'
+          })
+        );
+      actions.push(
+        action({
+          label: agent.name,
+          detail: 'Folder actions',
+          icon: 'bi-folder2-open',
+          attrs: 'data-map-documents-manager aria-haspopup="dialog"'
+        })
+      );
+    }
     if (taskId) {
       const urgent = this.isBlockedTask(task) || this.isNeedsInputTask(task);
       const startable = this.isQueuedTask(task);
@@ -12916,6 +12947,21 @@ export class WorkspaceCommandView {
       const blockedBubble = event.target.closest('[data-cmd-activity-open-task]');
       if (blockedBubble && page && typeof page.openTaskAssistModal === 'function') {
         page.openTaskAssistModal(blockedBubble.getAttribute('data-cmd-activity-open-task'));
+        return;
+      }
+      const managerAction = event.target.closest(
+        '[data-map-documents-review], [data-map-documents-manager]'
+      );
+      if (managerAction && this.page?.documentsManager) {
+        // Hand off the unit sheet before opening a dialog or the conversation:
+        // its backdrop otherwise covers the report the manager just opened.
+        this.activeMapWindow = '';
+        this.render();
+        const marker = this.container.querySelector('.ws-cmd-map-agent.is-command-node');
+        marker?.focus({ preventScroll: true });
+        if (managerAction.hasAttribute('data-map-documents-review'))
+          this.page.documentsManager.review(marker);
+        else this.page.documentsManager.open();
         return;
       }
       const selectBtn = event.target.closest('[data-cmd-map-select-agent]');

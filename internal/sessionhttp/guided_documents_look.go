@@ -235,6 +235,7 @@ func (h *Handler) guidedLookDraft(w http.ResponseWriter, r *http.Request, ws *wo
 		d["verify_folder"] = look.verification
 	} else if rec, e := h.folderManager.Record(ws.OwnerUserID, ws.ID); e == nil {
 		d["look_state"] = rec.State
+		d["look_ticket"] = rec.TicketID
 	} else if errors.Is(e, folderagent.ErrNoRecord) {
 		d["look_link"] = look.link
 		d["station_offer"] = h.folderManager.CanOfferGuidedStation(ws.OwnerUserID, ws.ID)

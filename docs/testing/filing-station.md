@@ -30,8 +30,8 @@ LM_STUDIO_BASE_URL=http://127.0.0.1:8940/v1 LM_STUDIO_MODEL=ori-synthetic-model 
 1. In the demo Documents folder, make `Orders`, `Photos`, `Trips` and `Work`.
    Add eight `order-N.txt` files, four `note-N.txt` files, and `estimate.txt`.
    Let new files settle before the scan. In a personal HQ choose **Create a
-   workspace from Documents**, confirm the reviewed draft, open it and press
-   **Look around Documents**.
+   workspace from Documents**, confirm the reviewed draft, open the manager’s
+   invitation on the map and press **Start first look**.
 2. Open the workspace **Map**, not Home. The manager can show 13 loose files.
    **Not now** and bringing the offer back do not install or scan. Open **Build
    a Filing station**, review its folder and scope, leave watching unchecked,
@@ -84,7 +84,7 @@ changing its toolbox, installing Filing or leaving a clock running. Both can
 proceed to **Build**: the partial case offers no count and the station scans 13
 top-level files, not the 2,001 nested files. The complete case also tests File
 and Undo. `ORI_STATION_ADVICE=before-look ORI_GUIDED_LOOK_EMPTY=1` builds from
-the welcome card and scans an empty folder without starting the manager look.
+the manager menu and scans an empty folder without starting the manager look.
 To check an already
 affected workspace, use `ORI_STATION_ADVICE=legacy-seed` with `--rev f7c2c5d15`,
 then `ORI_STATION_ADVICE=legacy-check` with `--sandbox <printed sandbox>` on

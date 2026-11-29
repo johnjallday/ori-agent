@@ -68,7 +68,9 @@ test('find a BIO 101 lab deadline from Documents', async ({ page, request }) => 
   await confirmReviewedCreation(page);
   await page.locator('#toastContainer').getByRole('button', { name: 'Open workspace' }).click();
   const manager = page.locator('#workspaceDocumentsLook');
-  await expect(manager).toContainText('Documents Manager');
+  const managerButton = page.locator('[data-cmd-documents-manager]');
+  await expect(managerButton).toBeVisible();
+  await expect(manager).toBeHidden();
   const live = process.env.ORI_DISCOVERY_MODEL;
   if (live)
     expect(
@@ -80,7 +82,10 @@ test('find a BIO 101 lab deadline from Documents', async ({ page, request }) => 
     ).toBeTruthy();
   if (process.env.ORI_DISCOVERY_SEED_ONLY === '1') return;
   const discover = async () => {
-    await manager.getByRole('button', { name: 'Find projects in this folder' }).click();
+    if (await manager.isVisible())
+      await manager.getByRole('button', { name: 'Close', exact: true }).press('Enter');
+    await managerButton.press('Enter');
+    await manager.getByRole('button', { name: 'Find projects…' }).press('Enter');
     await manager
       .getByLabel('Choose a folder in Documents')
       .selectOption({ label: 'Documents/School' });

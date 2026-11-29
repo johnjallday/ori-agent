@@ -350,7 +350,9 @@ class CommanderBalloon {
     lineFace.setAttribute('aria-hidden', 'true');
     const lineText = make('span', 'commander-balloon-line-text');
     line.append(lineFace, lineText);
-    line.addEventListener('click', () => this.expand());
+    line.addEventListener('click', () =>
+      this.content?.activate ? this.content.activate() : this.expand()
+    );
     // The folded line closes on Escape only for a host that dismisses (see
     // onDismiss); every other balloon's line ignores the key, as it always did.
     line.addEventListener('keydown', event => {
@@ -456,7 +458,7 @@ class CommanderBalloon {
   // view. The workspace page asks for it, because there the line is the only
   // place the Commander's status shows.
   attach(root, { anchor, visibleArea, narrow, onShow, onNarrow, onDismiss, pinLine } = {}) {
-    if (!root || this.removed) return this;
+    if (!root) return this;
     const nodes = this.build();
     if (!nodes) return this;
     if (anchor) this.anchorOf = typeof anchor === 'function' ? anchor : () => anchor;
