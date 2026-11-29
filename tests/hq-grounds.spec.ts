@@ -4,6 +4,7 @@ import { basename, join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { filingWorkspace } from './helpers/filing-workspace';
 import { installLocalCdn } from './helpers/offline-cdn';
+import { withOwnedBrowserZoom } from './helpers/owned-browser-zoom';
 
 // scripts/e2e-fresh.sh --sandbox-env GROUNDS_SANDBOX tests/hq-grounds.spec.ts -- --workers=1
 const sandbox = process.env.GROUNDS_SANDBOX;
@@ -276,6 +277,7 @@ test('preview two Downloads moves, restore the list, leave, then file only those
   const root = join(await mkdtemp(join(await ownedSandbox(), 'decisions-')), 'Downloads');
   await mkdir(root);
   const names = Array.from({ length: 12 }, (_, i) => `note-${String.fromCharCode(97 + i)}.qqq`);
+  names[11] = 'note-l-' + 'field-observations-'.repeat(6) + 'end.qqq';
   const old = new Date(Date.now() - 3600000);
   for (const name of names) {
     await writeFile(join(root, name), name);
@@ -327,16 +329,96 @@ test('preview two Downloads moves, restore the list, leave, then file only those
   await page.keyboard.press('Escape');
   await expect(depot).toBeFocused();
   expect((await readdir(root)).filter(name => name.endsWith('.qqq')).sort()).toEqual(names);
-  await depot.press('Enter');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await depot.tap();
   const file = review.getByRole('button', { name: 'File 2 files', exact: true });
   await expect(file).toBeEnabled();
-  await file.press('Enter');
+  await review.getByRole('button', { name: 'Expand', exact: true }).tap();
+  await expect(preview.getByRole('heading', { name: 'Downloads after filing' })).toBeInViewport();
+  await expect(review.locator('.fj-review-layout')).not.toHaveCSS('display', 'grid');
+  expect(await scroller.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await expect(review.getByRole('button', { name: 'Back to map' })).toBeInViewport();
+  await page.screenshot({ path: info.outputPath('phone-preview.png') });
+  await review.getByRole('button', { name: 'Restore', exact: true }).tap();
+  await file.tap();
   await expect(review.locator('#fileJanitorReceipt')).toContainText('2 files filed.');
   expect((await readdir(root)).sort()).toEqual(['Filed', ...names.slice(2)]);
   for (const [i, folder] of ['Documents', 'Images'].entries()) {
     expect(await readdir(join(root, 'Filed', folder))).toEqual([names[i]]);
     expect(await readFile(join(root, 'Filed', folder, names[i]), 'utf8')).toBe(names[i]);
   }
+});
+
+test('keyboard review at native 200% zoom keeps the last choice and return control reachable', async ({
+  request,
+  baseURL
+}, info) => {
+  test.setTimeout(90_000);
+  const root = await mkdtemp(join(await ownedSandbox(), 'zoom-review-'));
+  const old = new Date(Date.now() - 3600000);
+  for (const name of ['score.pdf', 'score copy.pdf']) {
+    await writeFile(join(root, name), name);
+    await utimes(join(root, name), old, old);
+  }
+  expect((await request.post('/api/onboarding/skip', { data: {} })).ok()).toBeTruthy();
+  const ws = await filingWorkspace(request, 'Zoom', root);
+  await withOwnedBrowserZoom(baseURL!, 2, async page => {
+    await installLocalCdn(page);
+    // This fixture has no Commander. Start after the unrelated hire offer so
+    // its Bootstrap modal doesn't own focus during the Filing keyboard test.
+    await page.addInitScript(
+      id => sessionStorage.setItem('workspace-detail-entry-agent-prompt-dismissed:' + id, '1'),
+      ws.id
+    );
+    await page.goto(`/workspaces/${ws.slug}?mode=map`);
+    const depot = page.locator('.ws-cmd-map-hq-station[data-cmd-hq-station="file-janitor"]');
+    await depot.press('Enter');
+    const review = page.getByRole('dialog', { name: 'Filing', exact: true });
+    const byKind = review.getByRole('button', { name: 'By kind', exact: true });
+    const pair = review.getByRole('article', { name: 'Possible copies of score.pdf' });
+    await Promise.race([byKind.waitFor(), pair.waitFor()]);
+    if (await byKind.isVisible()) await byKind.press('Enter');
+    await expect(pair.locator('.fj-pair-facts')).toHaveCount(2);
+    await expect(pair).toContainText('Different size');
+    const toggle = review.getByRole('button', { name: 'Expand', exact: true });
+    await toggle.press('Enter');
+    await expect(review.locator('.fj-review-layout')).not.toHaveCSS('display', 'grid');
+    await review.getByRole('button', { name: 'Restore', exact: true }).press('Enter');
+    // From the first enabled control, traverse the real tab ring, including
+    // both comparison rows. Never let a footer-covered control count as usable.
+    const pick = pair.getByRole('combobox', { name: 'Filing choice for score copy.pdf' });
+    for (let n = 0; n < 80 && !(await pick.evaluate(el => document.activeElement === el)); n++) {
+      await page.keyboard.press('Tab');
+      expect(await review.evaluate(el => el.contains(document.activeElement))).toBe(true);
+    }
+    await expect(pick).toBeFocused();
+    expect(
+      await pick.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      })
+    ).toBe(true);
+    await expect(review.getByRole('button', { name: 'Back to map' })).toBeInViewport();
+    // Capture the actual zoomed viewport; Playwright's screenshot clip is in
+    // CSS pixels and can miss the visible area of a zoomed, scrolled tab.
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      const image = await cdp.send('Page.captureScreenshot', {
+        format: 'png',
+        captureBeyondViewport: false
+      });
+      await writeFile(info.outputPath('keyboard-200.png'), Buffer.from(image.data, 'base64'));
+    } finally {
+      await cdp.detach();
+    }
+    await page.keyboard.press('Escape');
+    await expect(review).toBeHidden();
+    await expect(depot).toBeFocused();
+  });
+  expect((await readdir(root)).filter(n => n.endsWith('.pdf')).sort()).toEqual([
+    'score copy.pdf',
+    'score.pdf'
+  ]);
 });
 
 test('a long depot review keeps the last page and way out reachable at high zoom', async ({

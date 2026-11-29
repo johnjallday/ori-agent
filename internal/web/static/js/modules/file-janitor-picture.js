@@ -697,7 +697,13 @@ export function renderPicture(doc, picture, ctx) {
   // that became a note), focus lands on the picture, never on the page top.
   root.setAttribute('tabindex', '-1');
 
-  const lead = h('p', 'fj-lead', leadSentences(folderName, picture.content_read).join(' '));
+  const lead = h(
+    'p',
+    'fj-lead',
+    ctx.mapReview
+      ? 'Choose where files belong. Nothing moves until you press File.'
+      : leadSentences(folderName, picture.content_read).join(' ')
+  );
   lead.id = 'fileJanitorLead';
   root.appendChild(lead);
 

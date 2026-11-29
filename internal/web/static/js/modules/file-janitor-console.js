@@ -3200,15 +3200,17 @@
     }
     const binding = reviewEditBinding();
     const currentPlan = currentReviewPlan();
+    const checked = currentPlan ? { ...currentPlan, items: planItems } : undefined;
+    const folderName = compactFolderName(lastStatus?.settings?.root_path);
     section.appendChild(
       drawing.renderPicture(document, picture, {
         mapReview: fromMapDepot(),
-        folderName: compactFolderName(lastStatus?.settings?.root_path),
+        folderName,
         editsAvailable: reviewEditsAvailable(),
         more: pictureMore,
         // The plan check names the final file names (R7) and, after a refused
         // press, the files that changed since the person looked (R36).
-        plan: currentPlan ? { ...currentPlan, items: planItems } : undefined,
+        plan: checked,
         changedIds: changedMarks,
         // Answers on the loose rows and for one file (R19 to R25). Every one is an
         // existing saved-choice edit; nothing here moves a file.
@@ -3289,12 +3291,7 @@
     const expand = document.getElementById('fileJanitorExpand');
     if (expand) {
       section.className += ' fj-review-layout';
-      const preview = drawing.destinationPreview(
-        document,
-        picture,
-        currentPlan ? { ...currentPlan, items: planItems } : null,
-        compactFolderName(lastStatus?.settings?.root_path)
-      );
+      const preview = drawing.destinationPreview(document, picture, checked, folderName);
       preview.hidden = !previewExpanded;
       section.appendChild(preview);
       expand.hidden = false;
@@ -6651,6 +6648,12 @@
           expand.textContent = previewExpanded ? 'Restore' : 'Expand';
           expand.setAttribute('aria-expanded', String(previewExpanded));
           if (!previewExpanded) scroller.scrollTop = compactScrollTop;
+          else if (window.getComputedStyle(preview.parentElement).display !== 'grid') {
+            // Move only the review list. scrollIntoView can also scroll the
+            // clipped dialog itself and carry its pinned Back button offscreen.
+            scroller.scrollTop +=
+              preview.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+          }
         }
       );
       expand.hidden = true;
