@@ -157,6 +157,18 @@ func (d MemoryDocument) Render() string {
 	return strings.Join(raws, "\n") + "\n"
 }
 
+// WithoutDocumentsConvention removes folder-bound preferences from a generic
+// chat snapshot. The Documents Manager receives its verified one separately.
+func (d MemoryDocument) WithoutDocumentsConvention() MemoryDocument {
+	var out MemoryDocument
+	for _, line := range d.lines {
+		if line.entry == nil || !strings.HasPrefix(line.entry.Provenance, DocumentsConventionPrefix) {
+			out.lines = append(out.lines, line)
+		}
+	}
+	return out
+}
+
 // Entries returns the structured entries in file order.
 func (d MemoryDocument) Entries() []MemoryEntry {
 	entries := make([]MemoryEntry, 0, len(d.lines))

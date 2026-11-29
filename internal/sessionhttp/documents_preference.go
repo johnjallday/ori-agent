@@ -1,7 +1,11 @@
 package sessionhttp
 
 import (
+	"errors"
 	"net/http"
+
+	"github.com/johnjallday/ori-agent/internal/folderagent"
+	"github.com/johnjallday/ori-agent/internal/llm"
 
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 )
@@ -41,6 +45,12 @@ func (h *Handler) handleDocumentsPreference(w http.ResponseWriter, r *http.Reque
 		case "answer":
 			if reply, err := h.folderManager.AnswerInterview(ctx, owner, id, manager, q.Revision, q.Text, q.Prior); err == nil {
 				orihttp.WriteJSON(w, reply)
+				return
+			} else if pe, ok := llm.AsProviderError(err); ok {
+				_ = orihttp.RespondError(w, http.StatusServiceUnavailable, pe.Message)
+				return
+			} else if !errors.Is(err, folderagent.ErrWrongState) {
+				_ = orihttp.RespondError(w, http.StatusServiceUnavailable, "The Manager could not draft wording. You can still review your own words.")
 				return
 			}
 		case "save":

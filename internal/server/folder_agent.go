@@ -151,6 +151,9 @@ func (b *ServerBuilder) wireFolderAgent() {
 		},
 	})
 	b.folderAgentService = service
+	if b.chatHandler != nil {
+		b.chatHandler.SetDocumentsContext(service.DocumentsChatContext)
+	}
 	if b.sessionHandler != nil {
 		b.sessionHandler.SetFolderManagerService(service)
 		if b.fileJanitorService != nil {

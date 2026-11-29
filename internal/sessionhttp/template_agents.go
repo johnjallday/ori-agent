@@ -258,7 +258,7 @@ func blankWorkspaceDeclaration(managerName, purpose string) projecttemplates.Tem
 			appearance.SetCharacter(id, version)
 		}
 		label = "Documents Manager"
-		prompt = "You are this workspace's Documents Manager. Help the person find, understand, and organize documents in this workspace when asked. Work only with this workspace's files, notes, and tickets. Do not scan, index, edit, move, or share files without explicit permission."
+		prompt = "You are this workspace's Documents Manager. Help the person find, understand, and organize documents in this workspace when asked. Work only with this workspace's files, notes, and tickets. Do not scan, index, edit, move, or share files without explicit permission. When discussing organization, distinguish what the first-look report showed from what the person told you. Ask one question at a time. A preference is advice, not permission. Use the Manager’s How I use Documents editor to confirm or correct it, not a second memory entry."
 	}
 	return projecttemplates.Template{
 		ID: blankWorkspaceTemplateID, Name: "Blank workspace", Builtin: true,

@@ -67,6 +67,7 @@ type Handler struct {
 	orchestrator     *orchestration.Orchestrator
 	costTracker      *llm.CostTracker
 	sessionStore     session.HybridStore
+	documentsContext func(context.Context, string, string, string) string
 	// songFacts gives a Home's app assistant, inside one song's workspace, that
 	// song's saved facts for each turn. The reader decides who may have them.
 	songFacts                workspace.SongFactsReader
@@ -1197,14 +1198,21 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	logger.Debug("Agent MCP servers loaded", logger.Fields{"agent": current, "server_count": len(ag.MCPServers), "servers": ag.MCPServers})
-	plannerDecision, handled := h.maybeRunPlannerOrchestration(ctx, w, q, current, req.MultiAgentMode, req.MultiAgentThreshold)
-	if handled {
-		return
+	normalizedRouteContext.AgentName = current
+	documents := h.documentsChatSection(ctx, normalizedRouteContext)
+	adviceOnly := documents != "" && invokedSkill == nil && len(req.Files) == 0 && documentsPlacementQuestion(originalQuery)
+	var plannerDecision *types.PlannerDecision
+	var tools []llm.Tool
+	if !adviceOnly {
+		var handled bool
+		plannerDecision, handled = h.maybeRunPlannerOrchestration(ctx, w, q, current, req.MultiAgentMode, req.MultiAgentThreshold)
+		if handled {
+			return
+		}
+		tools = h.buildChatToolList(ag, current, invokedSkill)
 	}
 
-	tools := h.buildChatToolList(ag, current, invokedSkill)
-
-	if invokedSkill == nil {
+	if !adviceOnly && invokedSkill == nil {
 		if h.maybeHandleCapabilityRecovery(w, base, ag, current, originalQuery, sessionID, tools, plannerDecision) {
 			return
 		}
@@ -1233,9 +1241,6 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	// Carry the resolved agent so the runtime prompt can layer this agent's
-	// per-workspace refinement (PRD FR15/FR16/FR19).
-	normalizedRouteContext.AgentName = current
 	// Resolve any closed-vocabulary variables in the agent's base prompt. When it
 	// used variables, the author placed context explicitly, so the generic
 	// workspace-context layer is suppressed (PRD FR24).
@@ -1254,6 +1259,9 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	// and they are rebuilt every turn, never stored in the conversation.
 	if songFacts := h.songFactsPromptSection(ctx, normalizedRouteContext.WorkspaceID, current); songFacts != "" {
 		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + songFacts)
+	}
+	if documents != "" {
+		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + documents)
 	}
 	providerName, providerErr := resolveChatProviderName(current, ag, h.llmFactory)
 	if providerErr != nil {

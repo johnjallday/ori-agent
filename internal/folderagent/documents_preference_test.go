@@ -62,6 +62,10 @@ func TestInterviewUsesOneConventionWithoutReviewAccess(t *testing.T) {
 	if err := save("one", p.Revision, "Only finished work"); err != nil {
 		t.Fatal(err)
 	}
+	chat := func(id string) string { return s.DocumentsChatContext(ctx, "owner", id, "Manager") }
+	if !strings.Contains(chat("one"), `report showed a folder named "Clients"`) || !strings.Contains(chat("one"), `You told me (current user-confirmed preference): "Only finished work"`) || strings.Contains(chat("two"), "Only finished work") {
+		t.Fatal("chat confused report and preference")
+	}
 	if state("two").Text != "" {
 		t.Fatal("cross-workspace preference")
 	}
@@ -78,6 +82,9 @@ func TestInterviewUsesOneConventionWithoutReviewAccess(t *testing.T) {
 	}
 	if err := mem.DeleteAt("one", 0); err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(chat("one"), "no current organizing preference") || strings.Contains(chat("one"), "Signed work only") {
+		t.Fatal("forgotten preference in fresh chat")
 	}
 	if state("one").Text != "" || save("one", stale.Revision, "resurrect") == nil {
 		t.Fatal("lost deletion")

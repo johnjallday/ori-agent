@@ -22,6 +22,13 @@ test('ask about the saved Documents report without starting another look', async
     (await (await request.get('/api/settings/workspace-root')).json()).default_workspace_root
   ).toBe(join(home, 'Ori Workspaces'));
   const hq = await freshGuidedHQ(request);
+  const model = process.env.ORI_INTERVIEW_MODEL;
+  if (model)
+    expect(
+      (
+        await request.post('/api/settings/system-model', { data: { provider: 'claude', model } })
+      ).ok()
+    ).toBe(true);
   const root = join(home, 'Documents');
   await mkdir(join(root, 'Clients', 'Acme'), { recursive: true });
   const proposal = join(root, 'Acme proposal.pdf');
@@ -85,9 +92,21 @@ test('ask about the saved Documents report without starting another look', async
     await expect(question).toBeFocused();
   };
   await question.fill('Finished work only; active proposals stay loose.');
-  await dialog.getByRole('button', { name: 'Review wording' }).click();
+  if (model) {
+    const turn = page.waitForResponse(
+      r => r.url().endsWith('/documents-preference') && r.request().method() === 'POST'
+    );
+    await dialog.getByRole('button', { name: 'Reply to Manager' }).click();
+    const result = await turn;
+    expect(result.status(), result.ok() ? '' : await result.text()).toBe(200);
+    const turnReply = await result.json();
+    if (turnReply.question) {
+      await dialog.getByLabel(turnReply.question).fill('I look at the loose files in Documents.');
+      await dialog.getByRole('button', { name: 'Reply to Manager' }).click();
+    }
+  } else await dialog.getByRole('button', { name: 'Review wording' }).click();
   const wording = dialog.getByLabel('What should I remember?');
-  await expect(wording).toHaveValue('Finished work only; active proposals stay loose.');
+  await expect(wording).toHaveValue(/active|finished/i);
   const rule = 'I keep finished work in Clients. Active proposals stay loose.';
   await wording.fill(rule);
   expect(await preferences()).toEqual([]);
@@ -98,6 +117,30 @@ test('ask about the saved Documents report without starting another look', async
   await expect(dialog).toContainText('Saved in workspace Memory');
   const [entry] = await preferences();
   expect(entry.text).toBe(rule);
+  // Even in the same installation, the HQ is not this Documents Manager.
+  const { status } = await (await request.get('/api/personal-hq/status')).json();
+  const other = `/api/workspaces/${status.workspace.id}`;
+  expect((await request.get(other + '/documents-preference')).status()).toBe(409);
+  expect(await (await request.get(other + '/memory')).text()).not.toContain(rule);
+  if (model) {
+    // A normal Manager chat, with no prior messages or interview text supplied.
+    const response = await request.post('/api/chat', {
+      data: {
+        agent_name: folder.entry_agent_name || 'Documents Manager',
+        question: 'Where does Acme proposal.pdf belong?',
+        route_context: {
+          surface: 'workspace_detail',
+          workspace_id: folder.id,
+          page_path: '/workspaces/' + folder.folder_slug
+        }
+      }
+    });
+    expect(response.ok()).toBe(true);
+    const { response: reply } = await response.json();
+    expect(reply).toMatch(/finish|complete|finaliz/i);
+    expect(reply).toMatch(/\?/);
+    await writeFile(join(evidence, 'fresh-manager-reply.txt'), reply);
+  }
   await reopen();
   await dialog.getByRole('button', { name: 'Edit current preference' }).click();
   await wording.fill('An abandoned correction.');
