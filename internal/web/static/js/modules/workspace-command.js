@@ -3241,6 +3241,7 @@ export class WorkspaceCommandView {
       desk.append(this.musicDesk);
       if (this.musicDesk.contains(memberActive)) memberActive.focus({ preventScroll: true });
     } else {
+      this.musicDesk?.dispose();
       this.musicDesk = null;
     }
 

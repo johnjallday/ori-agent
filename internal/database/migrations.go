@@ -12,7 +12,7 @@ import (
 
 // schemaVersion is the current database schema version.
 // Increment this when adding new migrations.
-const schemaVersion = 98
+const schemaVersion = 99
 
 // migrate runs all pending migrations to bring the database up to the current schema.
 func (db *DB) migrate(ctx context.Context) error {
@@ -277,6 +277,16 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 		_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS ignored_documents_projects (
 			manager_id TEXT NOT NULL REFERENCES workspace_creation_operations(workspace_id) ON DELETE CASCADE,
 			folder_ref TEXT NOT NULL, PRIMARY KEY (manager_id,folder_ref))`)
+		return err
+	case 99:
+		// One installation-local record per owned Home. Neither the read grant
+		// nor its observation travels in a workspace export or continuity file.
+		_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS music_recent_projects (
+			home_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE, owner_id TEXT NOT NULL,
+			epoch TEXT NOT NULL DEFAULT '', provider TEXT NOT NULL DEFAULT '',
+			shared INTEGER NOT NULL DEFAULT 0 CHECK(shared IN (0,1)),
+			refresh_id TEXT NOT NULL DEFAULT '', attempt TEXT NOT NULL DEFAULT '', snapshot TEXT NOT NULL DEFAULT '',
+			PRIMARY KEY (home_id, owner_id))`)
 		return err
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)

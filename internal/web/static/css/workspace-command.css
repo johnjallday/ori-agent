@@ -2897,6 +2897,27 @@ button.ws-cmd-rpg-class-card:focus-visible {
 .ws-music-desk > h3 {
   margin-top: 24px;
 }
+.ws-music-recent {
+  border-inline-start: 3px solid var(--ws-faction);
+  margin-block: 18px;
+  padding-inline-start: clamp(12px, 2vw, 22px);
+}
+.ws-music-recent ol {
+  padding-inline-start: 1.6rem;
+}
+.ws-music-recent li {
+  padding: 6px 0 10px 4px;
+}
+.ws-music-recent li::marker {
+  color: var(--ws-ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+.ws-music-recent li strong {
+  font-size: 1.1rem;
+}
+.ws-music-recent small + p {
+  margin-top: 8px;
+}
 .ws-music-desk article {
   border-top: 1px solid var(--ws-line);
   padding: 12px 0;

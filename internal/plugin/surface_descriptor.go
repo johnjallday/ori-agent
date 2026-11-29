@@ -536,6 +536,9 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 	if err := validateSetupQuests(c); err != nil {
 		return contributionError(CodeContributionInvalid, "manifest", "setup_quests", "setup quest declarations are invalid", err)
 	}
+	if _, valid := recentDeclaration(c); !valid {
+		return contributionError(CodeContributionInvalid, recentService, recentOperation, "the REAPER recent-project reader must be private and match its v1 contract", nil)
+	}
 	return validateContributionComponents(c)
 }
 

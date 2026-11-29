@@ -115,7 +115,12 @@ func TestExportMapFinderFixture(t *testing.T) {
 	doc.Entries[0].Link = stale
 	doc.Entries[0].Fields.DisplayName = "Old mix"
 	doc.Entries[1].Fields.DisplayName = "Old mix"
-	for _, v := range []string{"EP", "Demo", "Unsupported", "Offline"} {
+	places := []string{"EP", "Demo", "Unsupported", "Offline"}
+	resume := os.Getenv("ORI_MUSIC_RESUME_ACCEPTANCE") == "1"
+	if resume {
+		places = append(places, "First Light", "Coda")
+	}
+	for _, v := range places {
 		rel := v + "/Night Drive"
 		dir := filepath.Join(source, rel)
 		mkdir(dir)
@@ -151,9 +156,36 @@ func TestExportMapFinderFixture(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
+		if resume && (v == "First Light" || v == "Coda") {
+			e.Fields.DisplayName = v
+			if v == "First Light" {
+				e.Link = linkedChild("resume-child-a", "First Light workspace")
+				if err := folders.Update(e.Link.WorkspaceID, func(ws *workspace.Workspace) error {
+					return attachFixtureProject(ws, "Project folder", dir, "Take.rpp", "project-source")
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if resume {
+			// A leads saved dates; B/EP leads the synthetic REAPER list. No save or open is inferred.
+			saved := now.Add(-24 * time.Hour)
+			if v == "First Light" {
+				saved = now
+			}
+			for _, name := range files {
+				if err := os.Chtimes(filepath.Join(dir, name), saved, saved); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e.Observations[0].FileModifiedAt = saved
+		}
 		doc.Entries = append(doc.Entries, e)
 	}
 	doc.Sessions = []StudioSession{{ID: "session", EntryID: "EP", Revision: 1, Goal: "Pick a take", Recap: "Kept take 3", State: "accepted", Author: "local", UpdatedAt: now, AcceptedAt: &now}}
+	if resume {
+		doc.Sessions[0].Recap = "Compare the two vocal takes"
+	}
 	doc.Revision++
 	if !doc.valid(scope) {
 		t.Fatal("invalid fixture")
@@ -166,6 +198,9 @@ func TestExportMapFinderFixture(t *testing.T) {
 		s := ws.GetAssistantProgramState()
 		s.ProjectLibrary = data
 		s.LinkedProjectIDs = []string{ep.WorkspaceID, stale.WorkspaceID}
+		if resume {
+			s.LinkedProjectIDs = append(s.LinkedProjectIDs, "resume-child-a")
+		}
 		ws.SetAssistantProgramState(s)
 		return nil
 	}); err != nil {

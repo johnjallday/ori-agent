@@ -59,6 +59,7 @@ type Handler struct {
 	arrangementContext            func(context.Context, string, string) (projectlibrary.ArrangementPlanningContext, error)
 	workspaceTaskStore            workspace.Store
 	assistantLibraryRoots         *projectlibrary.Roots // host native chooser; never accepts a browser path
+	recentProjects                *projectlibrary.RecentProjects
 	assistantLibraryOfferResolver projectlibrary.PortfolioRootResolver
 	workspaceRootResolver         func() string
 	templatesRootResolver         func() string // resolves the project templates library directory

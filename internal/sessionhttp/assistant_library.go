@@ -50,7 +50,11 @@ func (h *Handler) assistantLibraryProviderEvidence(scope projectlibrary.Scope, h
 		return false
 	}
 	installed, err := h.installedPluginLister.List()
-	if err != nil || !plugin.IndependentHomeProviderEvidenceAvailable(installed, owner) {
+	return err == nil && libraryInstallationMatches(home, state, owner, installed)
+}
+
+func libraryInstallationMatches(home *workspace.Workspace, state *workspace.AssistantProgramState, owner *workspace.AssistantProgramHomeOwner, installed []plugin.InstalledPlugin) bool {
+	if !plugin.IndependentHomeProviderEvidenceAvailable(installed, owner) {
 		return false
 	}
 	created := home.CreatedAt

@@ -49,7 +49,7 @@ Options:
                         review, one queued activation; only the model is a
                         scripted loopback fixture, so this is not live judgment),
                         finder (find and resume from a model-free Music map),
-                        resume (check the installed pair and its Music Home defaults),
+                        resume (Home naming and local Recent Projects with a synthetic profile),
                         or studio (REAPER Studio: the candidate's own readers
                         inspect disposable REAPER folders seeded in the sandbox
                         HOME, then a linked song looks entries up; no model).
@@ -330,8 +330,8 @@ if curl -fsS -o /dev/null --max-time 1 "$base_url/health" 2>/dev/null; then
 	fail "port $port already has an Ori server; choose another with --port"
 fi
 
-if [[ "$test_suite" == "finder" ]]; then
-	[[ -z "$sandbox" ]] || fail "the finder suite needs a fresh generated sandbox"
+if [[ "$test_suite" == "finder" || "$test_suite" == "resume" ]]; then
+	[[ -z "$sandbox" ]] || fail "the $test_suite suite needs a fresh generated sandbox"
 	sandbox="$(mktemp -d "${TMPDIR:-/tmp}/ori-demo.XXXXXX")"
 	printf 'worktree=%s\n' "$repo_root" >"$sandbox/.ori-demo-owner"
 elif [[ -n "$sandbox" ]]; then

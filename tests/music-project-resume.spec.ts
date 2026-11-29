@@ -2,6 +2,8 @@ import { expect, test, type APIResponse } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
+import { seedRecentLibrary } from './helpers/music-recent-fixture';
+import { installLocalCdn } from './helpers/offline-cdn';
 
 // Installed-candidate API checkpoint, not a DAW open or a Dashboard browser test.
 //   scripts/reaper-demo.sh test --suite resume --reaper-source ... --music-source ...
@@ -155,4 +157,96 @@ test('the installed pair proposes the new name and reuses the same renamed Home'
     home_name: renamed
   });
   expect(await list()).toHaveLength(1);
+});
+
+test('local owner refresh compares only exact library locations and Forget works offline', async ({
+  request
+}) => {
+  const { check, post, ini, list, api } = await seedRecentLibrary(request);
+  let v = await check('view');
+  expect(v).toMatchObject({
+    enabled: false,
+    available: true,
+    shared: false,
+    state: 'unknown',
+    rows: []
+  });
+  expect((await post('refresh', v.epoch)).status()).toBe(409);
+  const before = await json(await request.get(`${api}/projects`));
+  list();
+  v = await check('allow', v.epoch);
+  const granted = v.epoch;
+  expect(v).toMatchObject({ enabled: true, shared: false, state: 'unknown', rows: [] });
+  v = await check('refresh', granted);
+  expect(v.state).toBe('matches');
+  expect(v.rows.map((r: { id: string }) => r.id)).toEqual(['EP', 'First Light', 'Coda']);
+  expect(v.rows[0]).toMatchObject({
+    name: 'Night Drive',
+    recap: 'Compare the two vocal takes',
+    next_action: 'Comp the bridge.',
+    workspace_id: 'finder-child'
+  });
+  const checked = v.last_checked;
+  ini('[reaper]\n[Recent]\n');
+  v = await check('refresh', granted);
+  expect(v).toMatchObject({ state: 'stale', reason: 'incomplete', last_checked: checked });
+  expect(v.rows).toHaveLength(3);
+  ini('[reaper]\nnumrecent=0\n[Recent]\nrecent01=/Unlisted/stale.rpp\n');
+  v = await check('refresh', granted);
+  expect(v).toMatchObject({ state: 'no_match', rows: [] });
+  list();
+  v = await check('refresh', granted);
+  v = await check('share', v.epoch);
+  expect(v.shared).toBe(true);
+  await json(await request.post('/api/plugins/reaper-plugin/disable'));
+  v = await check('view');
+  expect(v).toMatchObject({ available: false, state: 'stale', reason: 'provider_unavailable' });
+  expect(v.rows).toHaveLength(3);
+  v = await check('forget', v.epoch);
+  expect(v).toMatchObject({ enabled: false, shared: false, state: 'unknown', rows: [] });
+  expect(v.last_checked).toBeUndefined();
+  await json(await request.post('/api/plugins/reaper-plugin/enable'));
+  v = await check('view');
+  expect(v).toMatchObject({ available: true, enabled: false, state: 'unknown', rows: [] });
+  expect((await post('refresh', granted)).status()).toBe(409);
+  expect((await json(await request.get(`${api}/projects`))).revision).toBe(before.revision);
+});
+
+test('Dashboard returns to B’s note while A still leads saved dates', async ({ page, request }) => {
+  const { check, list } = await seedRecentLibrary(request);
+  let v = await check('view');
+  if (v.enabled) await check('forget', v.epoch);
+  list();
+  await installLocalCdn(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  let refreshes = 0;
+  page.on('request', r => {
+    if (r.url().endsWith('/recent-projects') && r.postDataJSON()?.action === 'refresh') refreshes++;
+  });
+  await page.goto('/workspaces/music-production-home');
+  const panel = page.getByRole('region', { name: 'REAPER Recent Projects' });
+  await expect(panel.getByRole('button', { name: 'Allow for this Home' })).toBeVisible();
+  expect(refreshes).toBe(0);
+  await panel.getByRole('button', { name: 'Allow for this Home' }).press('Enter');
+  const first = panel.getByRole('listitem').first();
+  await expect(first).toContainText('Night Drive');
+  await expect(first).toContainText('Compare the two vocal takes');
+  await expect(first).toContainText('Next step: Comp the bridge.');
+  await expect(page.locator('.ws-music-save').first()).toContainText('First Light');
+  const initial = refreshes;
+  await first.getByRole('button', { name: 'Open workspace' }).press('Enter');
+  await expect(page).toHaveURL(/\/workspaces\/ep-workspace$/);
+  await page.goBack();
+  await expect(panel.getByRole('listitem')).toHaveCount(3);
+  await expect.poll(() => refreshes).toBeGreaterThan(initial);
+  await panel.screenshot({
+    path: 'tasks/evidence-music-project-resume/recent-projects-narrow.png'
+  });
+  await panel.getByRole('button', { name: 'Forget', exact: true }).press('Enter');
+  await expect(panel.getByRole('listitem')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Allow for this Home' })).toBeVisible();
+  const forgotten = refreshes;
+  await page.reload();
+  await expect(panel.getByRole('button', { name: 'Allow for this Home' })).toBeVisible();
+  expect(refreshes).toBe(forgotten);
 });

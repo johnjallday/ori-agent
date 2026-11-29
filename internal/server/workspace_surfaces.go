@@ -131,6 +131,7 @@ func (b *ServerBuilder) wireWorkspaceSurfaces() {
 		// The Home assistant's read calls an app plugin's project reader
 		// (assistant-reads-projects); the runner looks this up per call.
 		b.projectFactsCall = lifecycle.ProjectFacts
+		b.recentProjectsRead = lifecycle.REAPERRecents
 		// A Home profile reads facts about a project plugin's own application
 		// through that plugin's one declared read-only operation.
 		if b.sessionHandler != nil {

@@ -1,0 +1,21 @@
+{
+  "id": "project.recents.read",
+  "policy": "read_only",
+  "timeout_class": "fast",
+  "max_output_bytes": 4096,
+  "scopes": [],
+  "input_schema": {
+    "type": "object", "additionalProperties": false, "required": ["nonce", "candidate_keys"],
+    "properties": {
+      "nonce": {"type": "string", "minLength": 32, "maxLength": 32},
+      "candidate_keys": {"type": "array", "minItems": 1, "maxItems": 256, "items": {"type": "string", "minLength": 64, "maxLength": 64}}
+    }
+  },
+  "output_schema": {
+    "type": "object", "additionalProperties": false, "required": ["complete", "indices"],
+    "properties": {
+      "complete": {"type": "boolean"},
+      "indices": {"type": "array", "maxItems": 256, "items": {"type": "integer", "minimum": 0, "maximum": 255}}
+    }
+  }
+}

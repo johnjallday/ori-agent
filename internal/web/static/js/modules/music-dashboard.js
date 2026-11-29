@@ -2,6 +2,7 @@ import { RECENT_SONGS_QUERY, lastSavedLabel } from './library-open.js';
 import { createLibraryClient } from './library-setup.js';
 import { previewBlocker, readFinderSelection } from './music-map-finder.js';
 import { workspacePageURL } from './workspace-routes.js';
+import { mountRecentProjects } from './music-recent-projects.js';
 
 function element(tag, text, cls) {
   const node = document.createElement(tag);
@@ -29,7 +30,22 @@ export function createMusicDashboard(cmd) {
   header.append(element('h2', 'Pick up where you left off'), library);
   const sessions = element('div', 'Loading session notes…');
   const saved = element('div', 'Loading save dates…');
-  root.append(header, sessions, element('h3', 'Recently saved'), saved);
+  const recent = element('section');
+  root.append(header, sessions, recent, element('h3', 'Recently saved'), saved);
+  root.dispose = mountRecentProjects(recent, client, (item, row) => {
+    item.append(element('strong', row.name));
+    if (row.recap) item.append(element('p', `Ori session note: ${row.recap}`));
+    if (row.next_action) item.append(element('p', `Next step: ${row.next_action}`));
+    if (row.workspace_id)
+      actions(item, { ...row, connection: 'connected', format: 'reaper' }, false);
+    else
+      void client
+        .request(`/projects/${encodeURIComponent(row.id)}`, { cache: 'no-store' })
+        .then(detail => {
+          if (item.isConnected) actions(item, detail.row, detail.provider_read_only !== false);
+        })
+        .catch(() => item.append(element('small', 'Project setup status is unavailable.')));
+  });
 
   function actions(item, row, readOnly) {
     if (!root.isConnected) return;
