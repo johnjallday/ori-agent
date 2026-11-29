@@ -2876,7 +2876,7 @@ test('the station keeps product identity, managed folder, depot art, and state d
   assert.equal(station.state().value, '2 files ready for review');
 });
 
-test('only the map depot opens a side panel, on Review rather than a remembered tab', () => {
+test('only the map depot opens the map review panel, on Review rather than a remembered tab', () => {
   const doc = setup();
   panel.render(statusFixture());
   globalThis.window.WorkspaceCapabilities = { find: () => ({ installed: true }) };
@@ -2886,15 +2886,15 @@ test('only the map depot opens a side panel, on Review rather than a remembered 
   const trigger = doc.register('depot');
   const host = () => doc.getElementById('fileJanitorConsole');
   station.action(trigger);
-  assert.equal(host().getAttribute('data-fj-map-side'), undefined);
+  assert.equal(host().getAttribute('data-fj-map-review'), undefined);
   panel._selectTab('history');
   panel.close();
   station.mapAction(trigger);
-  assert.equal(host().getAttribute('data-fj-map-side'), 'right');
+  assert.equal(host().getAttribute('data-fj-map-review'), 'true');
   assert.equal(panel.activeTab(), 'review');
   panel.close();
   station.action(trigger);
-  assert.equal(host().getAttribute('data-fj-map-side'), undefined);
+  assert.equal(host().getAttribute('data-fj-map-review'), undefined);
   assert.equal(panel.activeTab(), 'history');
 });
 

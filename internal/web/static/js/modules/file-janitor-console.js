@@ -5109,7 +5109,7 @@
     const model = fromJournal || drawing.receiptModelFromResult(result);
     // Identify the files on the depot receipt from actual applied outcomes,
     // never from the proposed names, the selection, or the current batch.
-    if (document.getElementById(CONSOLE_HOST_ID)?.getAttribute('data-fj-map-side')) {
+    if (fromMapDepot()) {
       model.filedNames = (result.outcomes || [])
         .filter(
           item =>
@@ -6102,15 +6102,8 @@
   const MAP_DEPOT =
     ':is(.ws-cmd-map-hq-station, .ws-cmd-flow-node)[data-cmd-hq-station="file-janitor"]';
 
-  // Measure the free space, never move the building or pan the map to fit the panel.
-  function placeDepotPanel() {
-    const host = document.getElementById(CONSOLE_HOST_ID);
-    const depot = isInDocument(consoleTrigger) ? consoleTrigger : firstVisible(MAP_DEPOT);
-    const bounds = depot?.getBoundingClientRect?.();
-    if (!host || !bounds) return;
-    const right = document.documentElement.clientWidth - bounds.right;
-    host.setAttribute('data-fj-map-side', bounds.left > right ? 'left' : 'right');
-    host.style.setProperty('--fj-depot-space', `${Math.max(bounds.left, right)}px`);
+  function fromMapDepot() {
+    return Boolean(document.getElementById(CONSOLE_HOST_ID)?.getAttribute('data-fj-map-review'));
   }
 
   function consoleHost() {
@@ -6185,14 +6178,8 @@
     if (!host) return false;
 
     consoleTrigger = options.trigger || consoleTrigger || activeElement();
-    if (options.source === 'map-depot') {
-      host.setAttribute('data-fj-map-side', 'right');
-      placeDepotPanel();
-      window.addEventListener?.('resize', placeDepotPanel);
-    } else {
-      host.removeAttribute('data-fj-map-side');
-      window.removeEventListener?.('resize', placeDepotPanel);
-    }
+    if (options.source === 'map-depot') host.setAttribute('data-fj-map-review', 'true');
+    else host.removeAttribute('data-fj-map-review');
     consoleTab = chooseTab(options.tab);
     consoleItem = String(options.item || '');
     if (consoleItem && consoleTab === 'review') {
@@ -6322,7 +6309,6 @@
     resetConnections();
     resetArrivals();
     consoleCloseButton = null;
-    window.removeEventListener?.('resize', placeDepotPanel);
     const host = document.getElementById(CONSOLE_HOST_ID);
     if (host) {
       host.hidden = true;
@@ -6364,8 +6350,7 @@
       return;
     }
 
-    const fromDepot = document.getElementById(CONSOLE_HOST_ID)?.getAttribute('data-fj-map-side');
-    const replacement = (fromDepot && firstVisible(MAP_DEPOT)) || liveTrigger(trigger);
+    const replacement = (fromMapDepot() && firstVisible(MAP_DEPOT)) || liveTrigger(trigger);
     if (isVisibleFocusTarget(replacement)) replacement.focus({ preventScroll: true });
   }
 
@@ -6480,7 +6465,7 @@
     // Keep the folder, tabs and choices in one scroll area, even at high zoom.
     let content = dialog;
     let depotBar = null;
-    if (host.getAttribute('data-fj-map-side')) {
+    if (fromMapDepot()) {
       depotBar = el('div', 'fj-depot-bar');
       dialog.appendChild(depotBar);
       content = el('div', 'fj-depot-content');
@@ -6771,7 +6756,7 @@
       fileJanitor: consoleOpen,
       fileJanitorDepot:
         consoleOpen &&
-        Boolean(document.getElementById(CONSOLE_HOST_ID)?.getAttribute('data-fj-map-side'))
+        fromMapDepot()
     };
   }
 

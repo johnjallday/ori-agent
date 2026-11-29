@@ -2615,20 +2615,20 @@
   }
 }
 
-/* The depot opens this same dialog at the edge of the grounds. The marker
-   belongs to the host, so a status repaint cannot unselect a rebuilt depot. */
-body:has(.fj-console-host[data-fj-map-side]:not([hidden]))
+/* The host remembers which station opened this dialog across status repaints. */
+body:has(.fj-console-host[data-fj-map-review]:not([hidden]))
   :is(.ws-cmd-map-hq-station, .ws-cmd-flow-node)[data-cmd-hq-station="file-janitor"] {
   outline: 3px solid var(--ws-keeper, currentColor);
   outline-offset: 3px;
 }
 
-html:has(.fj-console-host[data-fj-map-side]:not([hidden])) {
+html:has(.fj-console-host[data-fj-map-review]:not([hidden])) {
   overflow: hidden;
 }
 
-.fj-console-host[data-fj-map-side] .fj-console-backdrop {
-  background: rgb(0 0 0 / 24%);
+.fj-console-host[data-fj-map-review] .fj-console {
+  width: min(1100px, 100%);
+  height: 100%;
 }
 
 .fj-depot-bar {
@@ -2663,15 +2663,9 @@ html:has(.fj-console-host[data-fj-map-side]:not([hidden])) {
 }
 
 @media (max-width: 720px) {
-  .fj-console-host[data-fj-map-side] {
-    align-items: flex-end;
-  }
-
-  .fj-console-host[data-fj-map-side] .fj-console {
+  .fj-console-host[data-fj-map-review] .fj-console {
     display: flex;
-    height: 88%;
     overflow: hidden;
-    border-radius: 1rem 1rem 0 0;
     padding-bottom: env(safe-area-inset-bottom);
   }
 
@@ -2688,22 +2682,6 @@ html:has(.fj-console-host[data-fj-map-side]:not([hidden])) {
 @media (max-height: 32rem) {
   .fj-depot-content .fj-footer {
     position: static;
-  }
-}
-
-@media (min-width: 721px) {
-  .fj-console-host[data-fj-map-side] {
-    justify-content: flex-end;
-    padding: 0.75rem;
-  }
-
-  .fj-console-host[data-fj-map-side="left"] {
-    justify-content: flex-start;
-  }
-
-  .fj-console-host[data-fj-map-side] .fj-console {
-    width: min(40rem, 49vw, calc(var(--fj-depot-space, 50vw) - 1.5rem));
-    height: 100%;
   }
 }
 

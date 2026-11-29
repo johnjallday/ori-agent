@@ -19,7 +19,7 @@ async function ownedSandbox() {
   return home;
 }
 
-test('HQ grounds: review beside the depot, remember the map, file only on request', async ({
+test('HQ grounds: center the review, remember the map, file only on request', async ({
   page,
   request
 }, info) => {
@@ -86,9 +86,9 @@ test('HQ grounds: review beside the depot, remember the map, file only on reques
   );
   const panelBox = (await review.boundingBox())!;
   const depotBox = (await depot.boundingBox())!;
-  expect(
-    panelBox.x + panelBox.width <= depotBox.x || depotBox.x + depotBox.width <= panelBox.x
-  ).toBe(true);
+  expect(panelBox.width).toBeCloseTo(1100, 0);
+  expect(panelBox.x + panelBox.width / 2).toBeCloseTo(640, 0);
+  expect(panelBox.y + panelBox.height / 2).toBeCloseTo(450, 0);
   await expect(depot).toHaveCSS('outline-style', 'solid');
   expect(await depot.evaluate(el => !!el.closest('[inert]'))).toBe(true);
   await expect(page.getByRole('dialog')).toHaveCount(1);
@@ -171,7 +171,8 @@ test('HQ grounds: review beside the depot, remember the map, file only on reques
   await expect(review).toBeVisible();
   await expect(fileTwo).toBeEnabled();
   const sheet = (await review.boundingBox())!;
-  expect(sheet.y).toBeGreaterThan(0);
+  expect(sheet.y).toBe(0);
+  expect(sheet.width).toBe(390);
   expect(sheet.y + sheet.height).toBeCloseTo(844, 0);
   if (await review.getByRole('button', { name: 'All files', exact: true }).isVisible())
     await review.getByRole('button', { name: 'All files', exact: true }).tap();
