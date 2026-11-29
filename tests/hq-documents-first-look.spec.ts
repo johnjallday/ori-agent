@@ -187,14 +187,23 @@ test('the manager offers a first look on Open; dismissal and return do not start
   }
   await page.locator('#toastContainer').getByRole('button', { name: 'Open workspace' }).click();
   const card = page.locator('#workspaceDocumentsLook');
+  const manager = page.locator('[data-cmd-documents-manager]');
+  const invitation = page.getByRole('button', {
+    name: /Documents Manager: Want me to look around Documents/
+  });
+  await expect(page.locator('body')).toHaveAttribute('data-workspace-view-mode', 'map');
+  await invitation.press('Enter');
   if (legacy) {
     await expect(card.getByRole('heading')).toHaveText('Verify the Documents folder');
     await card.getByRole('button', { name: 'Verify Documents folder' }).click();
+    await expect(invitation).toBeVisible();
     expect(starts).toEqual([]);
+    await invitation.press('Enter');
   }
   await expect(
-    card.getByRole('heading', { name: 'Want help organizing Documents?' })
+    card.getByRole('heading', { name: 'Want me to look around Documents?' })
   ).toBeVisible();
+  await expect(card).toContainText('not document contents');
   await expect(card).toContainText('Documents Manager');
   await expect(card.locator('img[src*="/research-archivist/"]')).toBeVisible();
   await expect(page.locator('#personalAssistantPanel')).toBeHidden();
@@ -208,12 +217,15 @@ test('the manager offers a first look on Open; dismissal and return do not start
   }, theme);
   await card.screenshot({ path: info.outputPath('narrow-invite.png') });
   await card.getByRole('button', { name: 'Not now' }).press('Enter');
-  const manual = card.getByRole('button', { name: 'Show Documents first look' });
-  await expect(manual).toBeFocused();
+  await expect(manager).toBeFocused();
   await page.reload();
-  await expect(manual).toBeVisible();
-  await manual.press('Enter');
-  const action = card.getByRole('button', { name: 'Look around Documents' });
+  await expect(manager).toBeVisible();
+  await expect(invitation).toBeHidden();
+  await expect(card).toBeHidden();
+  await page.screenshot({ path: info.outputPath('declined-return.png') });
+  await manager.press('Enter');
+  await card.getByRole('button', { name: 'Documents first look…' }).press('Enter');
+  const action = card.getByRole('button', { name: 'Start first look' });
   await expect(action).toBeFocused();
   expect(starts).toEqual([]);
   expect(effects).toEqual([]);

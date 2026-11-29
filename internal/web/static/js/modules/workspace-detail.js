@@ -643,6 +643,7 @@ export class WorkspaceDetailPage {
     this.folderAgentPhase = undefined;
     this.commanderPresenter = commanderPresenter(workspaceCommanderMap(this.workspaceId), {
       ticketItems: activity => this.commanderTicketItems(activity),
+      documentsManager: () => this.documentsManager,
       // The same view the Commander speaks from reaches the Next action strip and
       // the Commander card, and tells the page when its tickets are out of date.
       onView: entry => this.noteFolderAgentView(entry),

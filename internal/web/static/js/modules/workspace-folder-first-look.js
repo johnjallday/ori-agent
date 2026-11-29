@@ -12,16 +12,29 @@ export async function folderStaffingDraft(id) {
   }
 }
 
-// Dismissal is a local presentation preference, never folder authority. A
-// saved look always takes precedence, even when a different tab started it.
+// One dialog serves the marker, the folded balloon, and the header (even
+// off the map). Its controls survive background map redraws.
 export function renderDocumentsLook(host, page, draft, current) {
   const id = draft.workspace_id;
-  const key = `ori.documentsLook.dismissed.${encodeURIComponent(draft.owner)}.${encodeURIComponent(id)}`;
+  const scope = `${encodeURIComponent(draft.owner)}.${encodeURIComponent(id)}`;
+  const key = `ori.documentsLook.dismissed.${scope}`;
   const el = name => host.querySelector(`[data-documents-${name}]`);
   const action = el('action'),
     dismiss = el('dismiss'),
     status = el('status');
   const heading = host.querySelector('h2');
+  const returnControl = () => document.querySelector('[data-cmd-documents-manager]');
+  let restoreFocus = true;
+  const close = (restore = true) => {
+    restoreFocus = restore;
+    host.close();
+  };
+  host.onclose = () => {
+    if (host.open) return;
+    el('project-panel').hidden = true;
+    if (restoreFocus) returnControl()?.focus({ preventScroll: true });
+  };
+  el('close').onclick = () => close();
   const face = () => {
     if (current())
       el('face').innerHTML = globalThis.WorkspaceRoleRoster?.avatarMarkup?.(draft.manager) || '';
@@ -46,57 +59,53 @@ export function renderDocumentsLook(host, page, draft, current) {
   if (build) {
     build.hidden = !draft.station_offer;
     build.onclick = () => {
-      if (current() && draft.station_offer) window.FileJanitorConsole?.openStationBuild(id, build);
+      if (!current() || !draft.station_offer) return;
+      close(false);
+      window.FileJanitorConsole?.openStationBuild(id, returnControl());
     };
   }
-  const paint = () => {
-    const quiet = collapsed && !saved;
-    el('look-copy').hidden = quiet;
-    dismiss.hidden = Boolean(saved || quiet);
-    action.disabled = false;
-    heading.textContent = saved
-      ? 'Your Documents first look'
-      : verify
-        ? 'Verify the Documents folder'
-        : 'Want help organizing Documents?';
-    el('description').textContent = saved
-      ? saved === 'looking'
-        ? 'Your manager is checking names and folder structure.'
-        : saved === 'failed'
-          ? 'The first look did not finish. Review the saved ticket before trying again.'
-          : 'Your manager has a saved first look. No new look is needed.'
-      : verify
-        ? 'This workspace predates folder verification. Confirm that its linked folder is your current Documents folder. This saves its identity; it does not list files, enable search or start a look.'
-        : 'I can check names and folder structure. If a model is configured, it may receive those names and metadata, not document contents. Nothing moves.';
+  const invite = 'Want me to look around Documents?';
+  const paint = offer => {
+    el('look-copy').hidden = !offer;
+    dismiss.hidden = !offer;
+    heading.textContent = verify ? 'Verify the Documents folder' : invite;
+    el('description').textContent = verify
+      ? 'Confirm that the linked folder is your current Documents folder. Verification saves its identity; it does not list files, enable search, or start a look.'
+      : 'I’ll check names and folder structure. If a model is configured, it may receive those names and metadata, not document contents. Nothing moves.';
     action.textContent = saved
       ? saved === 'looking'
         ? 'View progress'
-        : 'View report'
-      : quiet
-        ? 'Show Documents first look'
-        : verify
+        : 'First-look report'
+      : offer
+        ? verify
           ? 'Verify Documents folder'
-          : 'Look around Documents';
+          : 'Start first look'
+        : 'Documents first look…';
   };
-  paint();
-  const collapse = value => {
-    collapsed = value;
-    try {
-      if (value) localStorage.setItem(key, '1');
-      else localStorage.removeItem(key);
-    } catch {
-      /* keep this visit usable */
-    }
-    paint();
-    status.textContent = value ? 'First look dismissed. Nothing was started.' : '';
+  action.disabled = false;
+  paint(host.open && !saved && !el('look-copy').hidden);
+  const open = (offer = false) => {
+    if (!current()) return;
+    paint(offer && !saved);
+    restoreFocus = true;
+    if (!host.open) host.showModal();
     action.focus();
   };
   dismiss.onclick = () => {
-    if (current()) collapse(true);
+    if (!current()) return;
+    collapsed = true;
+    try {
+      localStorage.setItem(key, '1');
+    } catch {
+      /* keep this visit usable */
+    }
+    close();
+    page.commanderPresenter?.retick();
   };
   action.onclick = async () => {
     if (!current() || action.disabled) return;
     if (saved) {
+      close();
       if (
         !globalThis.workspaceCommand?.openFolderAgent?.(action) &&
         !page.commanderPresenter?.review?.()
@@ -104,8 +113,8 @@ export function renderDocumentsLook(host, page, draft, current) {
         status.textContent = 'The saved look is loading. Try again in a moment.';
       return;
     }
-    if (collapsed) {
-      collapse(false);
+    if (el('look-copy').hidden) {
+      open(true);
       return;
     }
     action.disabled = true;
@@ -147,6 +156,28 @@ export function renderDocumentsLook(host, page, draft, current) {
     }
   };
   dismiss.disabled = false;
+  return {
+    name: draft.manager.name,
+    open,
+    cue: () =>
+      saved || collapsed
+        ? null
+        : {
+            kind: 'report',
+            line: invite,
+            agent: draft.manager.name,
+            activate: () => open(true),
+            signature: `documents-invite|${scope}`,
+            body(doc) {
+              const b = doc.createElement('button');
+              b.type = 'button';
+              b.className = 'btn btn-primary btn-sm';
+              b.textContent = 'About the first look';
+              b.onclick = () => open(true);
+              return b;
+            }
+          }
+  };
 }
 
 export async function showAssignedFolderLook(page) {
@@ -162,17 +193,24 @@ export async function showAssignedFolderLook(page) {
     : [];
   if (!page.workspace?.shared_data?.anchor_directory_reference_id || !names.length) {
     host.hidden = true;
-    if (guided) guided.hidden = true;
+    setManager(null);
     return;
   }
   const draft = await folderStaffingDraft(id);
   if (!current()) return;
   const managerOffer = guided && draft?.workspace_id === id && draft?.manager?.name;
-  if (guided) guided.hidden = !managerOffer;
   if (managerOffer) {
     host.hidden = true;
-    renderDocumentsLook(guided, page, draft, current);
+    setManager(renderDocumentsLook(guided, page, draft, current));
     return;
+  }
+  setManager(null);
+  function setManager(next) {
+    const changed = page.documentsManager?.name !== next?.name;
+    page.documentsManager = next;
+    if (!next && guided?.open) guided.close();
+    if (changed) globalThis.workspaceCommand?.refreshNextAction?.(id);
+    page.commanderPresenter?.retick();
   }
   host.hidden = draft?.workspace_id !== id || !(draft.look_link || draft.look_state);
   if (host.hidden) return;

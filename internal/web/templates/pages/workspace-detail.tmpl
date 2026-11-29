@@ -142,7 +142,10 @@
           /* Children, not the wrapper: the setup wizard's <dialog> lives in here
              and must still open (from the attention strip) on the HQ. */
           body[data-hq-details="1"] #workspaceTopMounts > :not(dialog) { display: none !important; }
-          .documents-look:not([hidden]) { display: grid; gap: .7rem; padding: 1rem 1.25rem; margin: 0 auto 1rem; max-width: 64rem; border: 1px solid var(--bs-border-color); border-inline-start: .25rem solid var(--bs-primary); border-radius: .65rem; background: var(--bs-body-bg); color: var(--bs-body-color); }
+          .documents-look { width: min(29rem, 92vw); max-height: 85dvh; padding: 1.25rem; border: 1px solid var(--bs-border-color); border-radius: .8rem; background: var(--bs-body-bg); color: var(--bs-body-color); }
+          .documents-look::backdrop { background: rgb(18 24 31 / .45); }
+          .documents-look[open] { display: grid; gap: 1rem; }
+          .documents-look__byline .btn { margin-inline-start: auto; }
           .documents-look [data-documents-project-panel] { min-width: 0; overflow-wrap: anywhere; }
           .documents-look [data-documents-project-panel] .btn-outline-primary { color: var(--bs-body-color); background: var(--bs-tertiary-bg); border-color: var(--bs-secondary-color); }
           .documents-look [data-documents-project-panel] .btn-outline-primary:hover { background: var(--bs-secondary-bg); }
@@ -153,10 +156,10 @@
         </style>
         <!-- Stable across Command rerenders: announce changed recommendations, not every poll. -->
         <div id="workspaceNextActionStatus" class="visually-hidden" role="status" aria-live="polite" aria-atomic="true"></div>
-        <section id="workspaceDocumentsLook" class="documents-look" aria-labelledby="documentsLookHeading" hidden>
-          <div data-documents-look-copy>
-            <div class="documents-look__byline"><span aria-hidden="true" data-documents-face></span><strong data-documents-manager></strong></div>
-            <h2 id="documentsLookHeading">Want help organizing Documents?</h2>
+        <dialog id="workspaceDocumentsLook" class="documents-look" aria-labelledby="documentsManagerName">
+          <header class="documents-look__byline"><span aria-hidden="true" data-documents-face></span><strong id="documentsManagerName" data-documents-manager></strong><button type="button" class="btn btn-sm btn-outline-secondary" data-documents-close>Close</button></header>
+          <div data-documents-look-copy hidden>
+            <h2>Want me to look around Documents?</h2>
             <p data-documents-description></p>
           </div>
           <div class="documents-look__actions">
@@ -167,7 +170,7 @@
           </div>
           <section data-documents-project-panel aria-label="Project discovery" class="border-top pt-3" hidden></section>
           <p class="form-text mb-0" role="status" tabindex="-1" data-documents-status></p>
-        </section>
+        </dialog>
         <!-- Command view mount point — populated by workspace-command.js when the Command view is active. -->
         <div id="workspaceCommandView" class="ws-cmd" role="region" aria-label="Workspace command view" hidden></div>
         <!--

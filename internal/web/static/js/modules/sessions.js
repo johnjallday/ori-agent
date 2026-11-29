@@ -5612,10 +5612,11 @@ const sessionManager = {
   },
 
   async openVerifiedWorkspace(workspace, reference, hqOutcome) {
-    hqOutcome?.openingReviewedWorkspace?.(reference, workspace.id);
+    const guidedDocuments = hqOutcome?.openingReviewedWorkspace?.(reference, workspace.id);
     // Workspace pages are routed by slug; resolve it rather than use the ID.
     const slug = String(workspace.folder_slug || '').trim();
-    if (slug) window.location.href = `/workspaces/${encodeURIComponent(slug)}`;
+    if (slug)
+      window.location.href = `/workspaces/${encodeURIComponent(slug)}${guidedDocuments ? '?mode=map' : ''}`;
     else await this.openExistingResourceWorkspace(workspace.id);
   },
 

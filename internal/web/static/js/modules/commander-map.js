@@ -659,6 +659,7 @@ export function commanderPresenter(
     action,
     watched = true,
     ticketItems = null,
+    documentsManager = () => null,
     hostLine = true,
     onNarrated = null,
     chatHolds = null,
@@ -717,6 +718,8 @@ export function commanderPresenter(
     // The report goes first among equals: a look or a setup run in progress
     // outranks the ticket line the same work produces ("Thinking it through…").
     const items = [];
+    const cue = map.showing?.() && documentsManager()?.cue();
+    if (cue) items.push(cue);
     const speech = last && !filingWait() ? commanderSpeech(last.view) : null;
     const build =
       map.filingStation &&
@@ -850,6 +853,8 @@ export function commanderPresenter(
         face: faceOf(item.agent || last?.view.agent)
       },
       line: item.line,
+      activate: more ? null : item.activate,
+      onNarrow: item.activate,
       headline: item.headline,
       announce: item.announce,
       signature: `${item.signature}|${index}`,
@@ -909,7 +914,9 @@ export function commanderPresenter(
 
   // draw: report says the folder agent's view is new (auto-open may apply).
   const draw = ({ report = false, refresh = false } = {}) => {
-    const attached = map.attach({ onNarrow: revealHost });
+    const attached = map.attach({
+      onNarrow: () => (map.balloon.content?.onNarrow || revealHost)()
+    });
     map.plot?.(pileView());
     const held = chatHeld();
     // The plan moving between the chat box and the balloon redraws the balloon.
