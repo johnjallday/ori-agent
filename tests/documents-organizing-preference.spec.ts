@@ -175,7 +175,7 @@ test('ask about the saved Documents report without starting another look', async
       'What organizing preference have I explicitly saved for Documents?'
     );
     expect(reply).toMatch(/no |not |haven.t|none|don.t|isn.t/i);
-    expect(reply).not.toMatch(/signed work|active proposals stay loose/i);
+    expect(reply).not.toMatch(/signed work|active proposals stay loose|<function_calls>|<invoke /i);
     await writeFile(join(evidence, 'after-forget.txt'), reply);
   }
   expect(starts).toHaveLength(1);

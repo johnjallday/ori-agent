@@ -148,7 +148,7 @@ export function bindDocumentsInterview(panel, trigger, draft, key, page, dismiss
     } catch {
       if (turn !== generation) return;
       if (!saving) {
-        review(text);
+        review([prior, text].filter(Boolean).join(' '));
         note.textContent =
           'The Manager could not draft wording. Review your own words instead; nothing is saved.';
       } else

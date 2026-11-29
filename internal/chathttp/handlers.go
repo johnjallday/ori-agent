@@ -1246,7 +1246,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	// workspace-context layer is suppressed (PRD FR24).
 	basePromptHasVars := h.resolveAgentBasePromptVars(ctx, normalizedRouteContext, ag)
 	toolRuntimeSystemPrompt := ""
-	if !basePromptHasVars {
+	if !basePromptHasVars && !adviceOnly {
 		toolRuntimeSystemPrompt = h.buildRuntimeSystemPrompt(ctx, normalizedRouteContext)
 	}
 	// Assessment discussion is a lead-agent capability, not a generic
@@ -1259,6 +1259,11 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	// and they are rebuilt every turn, never stored in the conversation.
 	if songFacts := h.songFactsPromptSection(ctx, normalizedRouteContext.WorkspaceID, current); songFacts != "" {
 		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + songFacts)
+	}
+	if adviceOnly {
+		// Generic workspace context advertises tools for looking things up. A
+		// placement question is advice from saved evidence, never a request to look.
+		toolRuntimeSystemPrompt = "Answer in plain conversation from the saved context below. No tools are available. Do not simulate a lookup or claim to have checked files, notes, or chats."
 	}
 	if documents != "" {
 		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + documents)

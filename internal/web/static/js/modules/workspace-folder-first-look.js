@@ -270,7 +270,8 @@ export function renderDocumentsLook(host, page, draft, current) {
           ? () => review()
           : () => open(true);
       return {
-        kind: saved === 'looking' ? 'live' : 'report',
+        // A follow-up invitation must not displace Filing's actionable report.
+        kind: organizing ? 'invitation' : saved === 'looking' ? 'live' : 'report',
         line,
         agent: draft.manager.name,
         activate,
