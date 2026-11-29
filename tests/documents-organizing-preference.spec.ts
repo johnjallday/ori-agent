@@ -122,12 +122,18 @@ test('ask about the saved Documents report without starting another look', async
   const other = `/api/workspaces/${status.workspace.id}`;
   expect((await request.get(other + '/documents-preference')).status()).toBe(409);
   expect(await (await request.get(other + '/memory')).text()).not.toContain(rule);
-  if (model) {
-    // A normal Manager chat, with no prior messages or interview text supplied.
+  const freshManagerChat = async (question: string) => {
+    const agentName = folder.entry_agent_name || 'Documents Manager';
+    const created = await request.post('/api/sessions', {
+      data: { title: 'Organizing advice', agent_name: agentName, folder_id: folder.id }
+    });
+    expect(created.status()).toBe(201);
+    const { session } = await created.json();
     const response = await request.post('/api/chat', {
+      headers: { 'X-Session-ID': session.id },
       data: {
-        agent_name: folder.entry_agent_name || 'Documents Manager',
-        question: 'Where does Acme proposal.pdf belong?',
+        agent_name: agentName,
+        question,
         route_context: {
           surface: 'workspace_detail',
           workspace_id: folder.id,
@@ -136,7 +142,10 @@ test('ask about the saved Documents report without starting another look', async
       }
     });
     expect(response.ok()).toBe(true);
-    const { response: reply } = await response.json();
+    return (await response.json()).response;
+  };
+  if (model) {
+    const reply = await freshManagerChat('Where does Acme proposal.pdf belong?');
     expect(reply).toMatch(/finish|complete|finaliz/i);
     expect(reply).toMatch(/\?/);
     await writeFile(join(evidence, 'fresh-manager-reply.txt'), reply);
@@ -161,6 +170,14 @@ test('ask about the saved Documents report without starting another look', async
   await reopen();
   await expect(dialog.getByRole('button', { name: 'Edit current preference' })).toBeHidden();
   expect(await preferences()).toEqual([]);
+  if (model) {
+    const reply = await freshManagerChat(
+      'What organizing preference have I explicitly saved for Documents?'
+    );
+    expect(reply).toMatch(/no |not |haven.t|none|don.t|isn.t/i);
+    expect(reply).not.toMatch(/signed work|active proposals stay loose/i);
+    await writeFile(join(evidence, 'after-forget.txt'), reply);
+  }
   expect(starts).toHaveLength(1);
   expect(await readFile(proposal, 'utf8')).toBe('Synthetic fixture; do not read.');
 });

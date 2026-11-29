@@ -234,9 +234,9 @@ func (h *Handler) reviewedHQMemorySection(ctx context.Context, routeCtx normaliz
 
 // This routing hint can only *remove* tools from an already authorized chat.
 // Location lookups (where is X?) and explicit actions keep their normal path.
-func documentsPlacementQuestion(question string) bool {
+func documentsAdviceQuestion(question string) bool {
 	q := strings.ToLower(strings.TrimSpace(question))
-	for _, phrase := range []string{"where should", "where would you put", "which folder should", "how should i file", "should i file", "should i move"} {
+	for _, phrase := range []string{"where should", "where would you put", "which folder should", "how should i file", "should i file", "should i move", "what organizing preference", "how i use documents"} {
 		if strings.Contains(q, phrase) {
 			return true
 		}

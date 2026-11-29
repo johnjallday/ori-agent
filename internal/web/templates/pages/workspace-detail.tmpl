@@ -145,7 +145,7 @@
           .documents-look { width: min(29rem, 92vw); max-height: 85dvh; padding: 1.25rem; border: 1px solid var(--bs-border-color); border-radius: .8rem; background: var(--bs-body-bg); color: var(--bs-body-color); }
           .documents-look::backdrop { background: rgb(18 24 31 / .45); }
           .documents-look[open] { display: grid; gap: 1rem; }
-          .documents-look__byline .btn { margin-inline-start: auto; }
+          .documents-look__byline .btn { margin-inline-start: auto; background: var(--bs-tertiary-bg); color: var(--bs-body-color); }
           .documents-look :is([data-documents-project-panel], [data-documents-interview]) { min-width: 0; overflow-wrap: anywhere; }
           .documents-look:has(:is([data-documents-project-panel], [data-documents-interview]):not([hidden])) > .documents-look__actions,
           .documents-look:has([data-documents-look-copy]:not([hidden])) :is([data-documents-projects], [data-documents-build]) { display: none; }

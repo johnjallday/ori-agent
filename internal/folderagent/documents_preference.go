@@ -118,7 +118,12 @@ func (s *Service) AnswerInterview(ctx context.Context, owner, id, manager, revis
 	if reply == nil || len(reply.ToolCalls) != 0 || (reply.FinishReason != "end_turn" && reply.FinishReason != llm.FinishReasonStop) {
 		return InterviewReply{}, ErrUnavailable
 	}
-	if json.Unmarshal([]byte(reviewJSON(reply.Content)), &out) != nil || !((out.Question == "" && conventionTextOK(out.Draft)) || (prior == "" && out.Draft == "" && conventionTextOK(out.Question))) {
+	if json.Unmarshal([]byte(reviewJSON(reply.Content)), &out) != nil {
+		return InterviewReply{}, ErrUnavailable
+	}
+	isDraft := out.Question == "" && conventionTextOK(out.Draft)
+	isFollowUp := prior == "" && out.Draft == "" && conventionTextOK(out.Question)
+	if !isDraft && !isFollowUp {
 		return InterviewReply{}, ErrUnavailable
 	}
 	current, err := s.InterviewPreference(ctx, owner, id, manager)

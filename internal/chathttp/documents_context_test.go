@@ -13,7 +13,7 @@ import (
 
 func TestDocumentsPlacementQuestionsDoNotRouteLocationLookupsToAdvice(t *testing.T) {
 	for q, advice := range map[string]bool{"Where does Acme proposal.pdf belong?": true, "Which folder should I choose?": true, "Where is my file?": false, "Move this PDF to Acme": false} {
-		if documentsPlacementQuestion(q) != advice {
+		if documentsAdviceQuestion(q) != advice {
 			t.Fatal(q)
 		}
 	}

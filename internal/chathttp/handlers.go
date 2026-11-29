@@ -1200,7 +1200,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	logger.Debug("Agent MCP servers loaded", logger.Fields{"agent": current, "server_count": len(ag.MCPServers), "servers": ag.MCPServers})
 	normalizedRouteContext.AgentName = current
 	documents := h.documentsChatSection(ctx, normalizedRouteContext)
-	adviceOnly := documents != "" && invokedSkill == nil && len(req.Files) == 0 && documentsPlacementQuestion(originalQuery)
+	adviceOnly := documents != "" && invokedSkill == nil && len(req.Files) == 0 && documentsAdviceQuestion(originalQuery)
 	var plannerDecision *types.PlannerDecision
 	var tools []llm.Tool
 	if !adviceOnly {
