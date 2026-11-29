@@ -2657,6 +2657,74 @@ html:has(.fj-console-host[data-fj-map-review]:not([hidden])) {
   overflow: visible;
 }
 
+.fj-depot-content .fj-frame {
+  padding: 0;
+  border: 0;
+}
+
+.fj-depot-content .fj-box {
+  padding: 0;
+  border: 0;
+}
+
+.fj-depot-content .fj-box-title {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.fj-depot-content .fj-folder-cards {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.fj-depot-content .fj-folder-name::before {
+  content: "↳ ";
+}
+
+.fj-depot-content :is(.fj-folder-files, .fj-loose-files) {
+  padding: 0;
+  list-style: none;
+}
+
+.fj-depot-content :is(.fj-file, .fj-pair-line) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  padding-block: 0.45rem;
+  border-bottom: 1px solid var(--fj-line);
+}
+
+.fj-file-identity {
+  flex: 1 1 12rem;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  color: var(--text-primary);
+}
+
+.fj-file-identity i {
+  font-size: 1.45rem;
+}
+
+.fj-file-detail {
+  display: grid;
+  min-width: 0;
+}
+
+.fj-review-name {
+  overflow-wrap: anywhere;
+}
+
+.fj-file-detail small {
+  color: var(--text-secondary);
+}
+
+.fj-group-tools {
+  margin-block: 0.5rem;
+}
+
 .fj-depot-content .fj-console-folder {
   color: var(--text-primary);
   font-weight: 600;

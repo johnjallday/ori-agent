@@ -3199,6 +3199,7 @@
     const currentPlan = currentReviewPlan();
     section.appendChild(
       drawing.renderPicture(document, picture, {
+        mapReview: fromMapDepot(),
         folderName: compactFolderName(lastStatus?.settings?.root_path),
         editsAvailable: reviewEditsAvailable(),
         more: pictureMore,
@@ -6754,9 +6755,7 @@
     return {
       ...window.history.state,
       fileJanitor: consoleOpen,
-      fileJanitorDepot:
-        consoleOpen &&
-        fromMapDepot()
+      fileJanitorDepot: consoleOpen && fromMapDepot()
     };
   }
 

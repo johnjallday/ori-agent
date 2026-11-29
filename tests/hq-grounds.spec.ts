@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { mkdtemp, readFile, readdir, realpath, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, utimes, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { filingWorkspace } from './helpers/filing-workspace';
@@ -267,6 +267,47 @@ test('HQ grounds: center the review, remember the map, file only on request', as
   await page.goto(`/workspaces/${ordinary.folder_slug}?mode=map`);
   await expect(page.locator('[data-cmd-hq-station="memory"]')).toBeVisible();
   await expect(page.locator('[data-station-visual="depot"], .ws-cmd-grounds')).toHaveCount(0);
+});
+
+test('decide on two files in Downloads and leave without filing', async ({
+  page,
+  request
+}, info) => {
+  const root = join(await mkdtemp(join(await ownedSandbox(), 'decisions-')), 'Downloads');
+  await mkdir(root);
+  const names = Array.from({ length: 12 }, (_, i) => `note-${String.fromCharCode(97 + i)}.qqq`);
+  const old = new Date(Date.now() - 3600000);
+  for (const name of names) {
+    await writeFile(join(root, name), name);
+    await utimes(join(root, name), old, old);
+  }
+  expect((await request.post('/api/onboarding/skip', { data: {} })).ok()).toBeTruthy();
+  const ws = await filingWorkspace(request, 'Decisions', root);
+  await installLocalCdn(page);
+  await page.goto(`/workspaces/${ws.slug}?mode=map`);
+  await page.getByRole('button', { name: 'Not now', exact: true }).click();
+  const depot = page.locator('.ws-cmd-map-hq-station[data-cmd-hq-station="file-janitor"]');
+  await depot.press('Enter');
+  const review = page.getByRole('dialog', { name: 'Filing', exact: true });
+  const byKind = review.getByRole('button', { name: 'By kind', exact: true });
+  await Promise.race([byKind.waitFor(), review.locator('.fj-file-identity').first().waitFor()]);
+  if (await byKind.isVisible()) await byKind.press('Enter');
+  const choice = (name: string) =>
+    review.getByRole('combobox', { name: `Filing choice for ${name}`, exact: true });
+  await expect(choice(names[0])).toBeInViewport();
+  await expect(review.locator('#fileJanitorFiledTitle')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('decisions.png') });
+  for (const [index, category] of ['documents', 'images'].entries()) {
+    await expect(choice(names[index])).toBeEnabled();
+    await choice(names[index]).selectOption(`move:${category}`);
+    await expect(
+      review.getByRole('button', { name: `File ${index + 1} file${index ? 's' : ''}`, exact: true })
+    ).toBeEnabled();
+  }
+  await expect(choice(names[0]).locator('option:checked')).toHaveText('→ Documents · Change');
+  await page.keyboard.press('Escape');
+  await expect(depot).toBeFocused();
+  expect((await readdir(root)).filter(name => name.endsWith('.qqq')).sort()).toEqual(names);
 });
 
 test('a long depot review keeps the last page and way out reachable at high zoom', async ({

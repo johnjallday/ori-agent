@@ -203,6 +203,35 @@ test('opening draws the lead line, the frame title and ticked folders, and nothi
   assert.equal(boxes[0].getAttribute('aria-label'), 'Documents, 28 files, will be filed');
 });
 
+test('map review leads with undecided files and saves folder choices through the existing edit', () => {
+  const single = file('map.odd', { placement: 'loose' });
+  const placed = file('brief.pdf', { category: 'documents' });
+  const picture = pictureFixture();
+  picture.loose[0].singles = [single];
+  picture.folders[0].files = [placed];
+  const answers = [];
+  const root = renderPicture(
+    doc,
+    picture,
+    ctx({
+      mapReview: true,
+      destinations: [{ id: 'documents', label: 'Documents' }],
+      onFileChoice: (...args) => answers.push(args)
+    })
+  );
+  const [first] = find(root, node => node.className === 'fj-file-identity');
+  assert.match(first.textContent, /map\.odd Unknown type/);
+  assert.equal(first.children[0].className, 'bi bi-file-earmark');
+  const menus = find(root, node => node.className.includes('fj-file-choice'));
+  assert.equal(menus[0].children[0].textContent, 'Choose folder');
+  menus[0].value = 'move:documents';
+  menus[0].fire('change');
+  assert.deepEqual(answers, [[single, { kind: 'move', category: 'documents' }]]);
+  assert.match(root.textContent, /brief\.pdf PDF document → Documents · Change/);
+  const onlyLoose = renderPicture(doc, { ...picture, folders: [] }, ctx({ mapReview: true }));
+  assert.equal(find(onlyLoose, node => node.id === 'fileJanitorFiledTitle').length, 0);
+});
+
 test('folders keep the order the server sends: the category registry', () => {
   const root = renderPicture(doc, pictureFixture(), ctx());
   const order = find(root, node => node.getAttribute('data-fj-folder') !== undefined).map(card =>

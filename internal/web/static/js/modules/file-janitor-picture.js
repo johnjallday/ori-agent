@@ -594,7 +594,10 @@ export function renderPicture(doc, picture, ctx) {
   const folderName = ctx.folderName || 'This folder';
   const root = h('section', 'fj-picture');
   root.id = 'fileJanitorPicture';
-  root.setAttribute('aria-label', 'Your folder as it will look after filing');
+  root.setAttribute(
+    'aria-label',
+    ctx.mapReview ? 'File decisions' : 'Your folder as it will look after filing'
+  );
   // Focusable by script only: when the control a person was on goes away (a row
   // that became a note), focus lands on the picture, never on the page top.
   root.setAttribute('tabindex', '-1');
@@ -603,6 +606,9 @@ export function renderPicture(doc, picture, ctx) {
   lead.id = 'fileJanitorLead';
   root.appendChild(lead);
 
+  // Keep optional suggestions and outgoing connections, but don't push the
+  // first file decision below them in the map review.
+  const extras = ctx.mapReview ? h('div', 'fj-review-extras') : root;
   if (picture.folder_suggestions?.length && ctx.onChooseFolder) {
     const section = h('section', 'fj-frame');
     section.appendChild(h('h3', 'fj-frame-title', 'Suggested destinations'));
@@ -632,23 +638,23 @@ export function renderPicture(doc, picture, ctx) {
       }
       section.appendChild(row);
     }
-    root.appendChild(section);
+    extras.appendChild(section);
   }
   const leaving = Array.isArray(picture.leaving) && picture.leaving.length > 0;
   // The agent's suggestion, above Leaving (FR 43, 47, 48). With no model the
   // console passes no agent and the server sends no suggestion: nothing is drawn.
   if (leaving && (ctx.askAgent || picture.suggestion))
-    root.appendChild(suggestionSection(h, picture, ctx));
-  if (leaving) root.appendChild(leavingFrame(h, picture, ctx, folderName));
+    extras.appendChild(suggestionSection(h, picture, ctx));
+  if (leaving) extras.appendChild(leavingFrame(h, picture, ctx, folderName));
 
   const frame = h('section', 'fj-frame');
   frame.setAttribute('aria-labelledby', 'fileJanitorFrameTitle');
-  const title = h('h3', 'fj-frame-title', frameTitle(folderName));
+  const title = h('h3', 'fj-frame-title', ctx.mapReview ? 'Review files' : frameTitle(folderName));
   title.id = 'fileJanitorFrameTitle';
   frame.appendChild(title);
 
   const filed = h('div', 'fj-box fj-filed');
-  const filedTitle = sectionTitle(h, 'Filed');
+  const filedTitle = sectionTitle(h, ctx.mapReview ? 'Folder choices' : 'Filed');
   filedTitle.id = 'fileJanitorFiledTitle';
   filed.appendChild(filedTitle);
   if (!picture.folders.length) {
@@ -666,7 +672,7 @@ export function renderPicture(doc, picture, ctx) {
     for (const folder of picture.folders) cards.appendChild(folderCard(h, folder, ctx));
     filed.appendChild(cards);
   }
-  frame.appendChild(filed);
+  if (!ctx.mapReview) frame.appendChild(filed);
 
   const loose = looseTotal(picture);
   // A row whose files were all placed is not loose any more, but it stays drawn so
@@ -679,10 +685,16 @@ export function renderPicture(doc, picture, ctx) {
   );
   looseTitle.id = 'fileJanitorLooseTitle';
   if (loose > 0 || rows) frame.appendChild(looseSection(h, picture, looseTitle, ctx));
+  if (ctx.mapReview && picture.folders.length) frame.appendChild(filed);
   const trashTitle = sectionTitle(h, 'Trash · ' + picture.trash.count);
   trashTitle.id = 'fileJanitorTrashTitle';
   if (picture.trash.count > 0) frame.appendChild(trashBox(h, picture, trashTitle, ctx));
-  if (ctx.plan && !ctx.plan.over_limit && Number.isSafeInteger(ctx.plan.move_count))
+  if (
+    !ctx.mapReview &&
+    ctx.plan &&
+    !ctx.plan.over_limit &&
+    Number.isSafeInteger(ctx.plan.move_count)
+  )
     root.appendChild(
       decisionSummary(
         h,
@@ -700,6 +712,7 @@ export function renderPicture(doc, picture, ctx) {
   if (picture.could_not_file.count > 0) frame.appendChild(couldNotFile(h, picture, ctx));
   if (ctx.more) frame.appendChild(morePanel(h, picture, ctx));
   root.appendChild(frame);
+  if (ctx.mapReview && extras.children.length) root.appendChild(extras);
 
   const earlier = earlierLine(picture.counts);
   if (earlier) {
@@ -731,12 +744,46 @@ function folderChoiceButton(h, ctx, selection) {
   return b;
 }
 
+// Display metadata only: a chosen destination is not evidence of the file's type.
+const fileKinds = [
+  [/\.(?:png|jpe?g|gif|heic|webp|svg|tiff?)$/i, 'image', 'Image'],
+  [/\.(?:wav|mp3|flac|m4a|aiff?|ogg)$/i, 'music', 'Audio'],
+  [/\.(?:mp4|mov|mkv|webm)$/i, 'play', 'Video'],
+  [/\.(?:csv|tsv|xlsx?|numbers)$/i, 'spreadsheet', 'Spreadsheet'],
+  [/\.pdf$/i, 'pdf', 'PDF document'],
+  [/\.(?:docx?|md|txt|rtf|pages)$/i, 'text', 'Document'],
+  [/\.(?:zip|gz|tar|7z)$/i, 'zip', 'Archive']
+];
+
+function fileIdentity(h, file, name) {
+  const [, kind, label] = fileKinds.find(([ext]) => ext.test(file.name)) || [
+    null,
+    '',
+    'Unknown type'
+  ];
+  const identity = h('span', 'fj-file-identity');
+  const icon = h('i', 'bi bi-file-earmark' + (kind ? '-' + kind : ''));
+  icon.setAttribute('aria-hidden', 'true');
+  identity.appendChild(icon);
+  const detail = h('span', 'fj-file-detail');
+  detail.appendChild(setName(h, h('strong', 'fj-review-name'), name));
+  detail.appendChild(h('small', '', label));
+  identity.appendChild(detail);
+  return identity;
+}
+
 function fileChoice(h, row, file, ctx) {
   const select = h('select', 'fj-row-menu fj-file-choice');
   select.id = row.id + '-choice';
   select.setAttribute('aria-label', 'Filing choice for ' + file.name);
   select.disabled = !ctx.editsAvailable;
-  const prompt = h('option', '', 'Filing choice');
+  const folder = ctx.destinations?.find(item => item.id === file.category);
+  let action = 'Choose folder';
+  if (file.placement === FILED && folder)
+    action = '→ ' + (folder.folder_name || folder.label) + ' · Change';
+  if (file.placement === TRASH) action = 'Marked for Trash · Change';
+  if (file.placement === LEAVING) action = 'Sending to workspace · Change';
+  const prompt = h('option', '', ctx.mapReview ? action : 'Filing choice');
   prompt.value = '';
   prompt.selected = true;
   prompt.disabled = true;
@@ -746,7 +793,17 @@ function fileChoice(h, row, file, ctx) {
     node.value = option.value;
     select.appendChild(node);
   }
+  if (ctx.mapReview && ctx.onChooseFolder) {
+    const other = h('option', '', 'Review another folder…');
+    other.value = 'folder-review';
+    select.appendChild(other);
+  }
   select.addEventListener('change', () => {
+    if (select.value === 'folder-review') {
+      select.value = '';
+      ctx.onChooseFolder({ candidate_id: file.id });
+      return;
+    }
     const choice = parseFileChoice(select.value);
     if (choice) ctx.onFileChoice?.(file, choice);
   });
@@ -772,8 +829,11 @@ function nameList(h, files, className, ctx, { location, fallback, planned: usePl
     const shown = renamed ? planned.final_name : file.name;
     const selectable = Boolean(ctx?.onSelectFile);
     const item = fileRow(h, 'fj-file', file, location, fallback);
-    if (!selectable) setName(h, item, shown);
-    if (selectable) {
+    if (ctx?.mapReview) {
+      item.appendChild(fileIdentity(h, file, shown));
+      item.appendChild(fileChoice(h, item, file, ctx));
+    } else if (!selectable) setName(h, item, shown);
+    else {
       const control = setName(h, h('button', 'fj-file-name'), shown);
       control.type = 'button';
       control.id = item.id + '-name';
@@ -1137,7 +1197,9 @@ function inspectionControls(h, file, onInspect, idPrefix) {
 
 function pairLine(h, file, files, ctx, location, fallback) {
   const line = fileRow(h, 'fj-pair-line', file, location, fallback);
-  line.appendChild(h('span', 'fj-pair-name', file.name));
+  line.appendChild(
+    ctx.mapReview ? fileIdentity(h, file, file.name) : h('span', 'fj-pair-name', file.name)
+  );
   const rounded = formatSize(file.size);
   const hidesDifference = files.some(
     other => other.size !== file.size && formatSize(other.size) === rounded
@@ -1254,15 +1316,17 @@ function looseSection(h, picture, title, ctx) {
         looseLabel(row) + ' · ' + (row.loose_count > 0 ? row.loose_count : row.count)
       )
     );
-    box.appendChild(rowMenu(h, row, ctx));
+    const tools = ctx.mapReview ? h('details', 'fj-group-tools') : box;
+    if (ctx.mapReview) tools.appendChild(h('summary', '', 'Group choices'));
+    tools.appendChild(rowMenu(h, row, ctx));
     if (ctx.onChooseFolder && row.loose_count)
-      box.appendChild(folderChoiceButton(h, ctx, { section: LOOSE, key: row.group_id }));
+      tools.appendChild(folderChoiceButton(h, ctx, { section: LOOSE, key: row.group_id }));
     const note = rowNote(row, ctx);
     if (note) box.appendChild(h('p', 'fj-row-note', note));
     const why = h('details', 'fj-why');
     why.appendChild(h('summary', 'fj-why-toggle', 'Why?'));
     why.appendChild(h('p', 'fj-why-text', LOOSE_WHY[row.key] || LOOSE_WHY.unmatched));
-    box.appendChild(why);
+    tools.appendChild(why);
     for (const pair of row.pairs || []) box.appendChild(pairCard(h, pair, ctx));
     for (const bundle of row.bundles || []) box.appendChild(bundleCard(h, bundle, ctx));
     if (row.singles?.length)
@@ -1274,6 +1338,7 @@ function looseSection(h, picture, title, ctx) {
       );
     if (row.more > 0)
       box.appendChild(moreButton(h, ctx, LOOSE, row.group_id, row.singles.length, row.loose_count));
+    if (ctx.mapReview) box.appendChild(tools);
     section.appendChild(box);
   }
   // R22: a row the person asked Ori to stop asking about is no longer waiting, so
