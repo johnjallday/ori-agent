@@ -223,6 +223,101 @@ export function fileButtonModel({
   return { label, note, disabled, moves, trash, needsTrashTick: trash > 0 && !plan?.over_limit };
 }
 
+// Use whole-plan counts, never the length of a bounded sample. Files whose
+// names are in use at a receiver stay here; a changed/missing source isn't a
+// promise about what will be in the folder after filing.
+export function reviewOutcome(picture, plan) {
+  if (!plan || plan.over_limit || !Number.isSafeInteger(picture?.waiting)) return null;
+  const used = (plan.sends || []).reduce((sum, send) => sum + (send.name_used || 0), 0);
+  const changed = plan.changed?.total || 0;
+  const stay = picture.waiting - plan.total + used - changed;
+  if (!Number.isSafeInteger(stay) || stay < 0) return null;
+  const parts = [plan.move_count + ' will move'];
+  if (plan.send_count) parts.push(plan.send_count - used + ' will send');
+  if (plan.trash_count) parts.push(plan.trash_count + ' to Trash');
+  parts.push(stay + ' will stay');
+  if (changed) parts.push(changed + ' changed or missing');
+  return { stay, summary: parts.join(' · ') };
+}
+
+// A read-only directory listing beside the editor. The checked destinations
+// carry final names (including renames); the picture supplies bounded samples
+// of the files not selected. A sibling may also appear on a copy/bundle card.
+export function destinationPreview(doc, picture, plan, folderName) {
+  const h = builder(doc);
+  const pane = h('aside', 'fj-destination-preview');
+  pane.id = 'fileJanitorDestinationPreview';
+  const title = h('h3', 'fj-frame-title', folderName + ' after filing');
+  title.id = 'fileJanitorPreviewTitle';
+  pane.setAttribute('aria-labelledby', title.id);
+  pane.appendChild(title);
+  const outcome = reviewOutcome(picture, plan);
+  if (!outcome) {
+    pane.appendChild(h('p', 'fj-sub', 'No current preview. Check the filing plan first.'));
+    return pane;
+  }
+  const add = (label, count, names, icon) => {
+    const section = h('section', 'fj-preview-group');
+    const heading = h('h4', 'fj-preview-label');
+    const mark = h('i', 'bi bi-' + icon);
+    mark.setAttribute('aria-hidden', 'true');
+    heading.appendChild(mark);
+    heading.appendChild(h('span', '', label));
+    heading.appendChild(h('span', 'fj-preview-count', String(count)));
+    section.appendChild(heading);
+    const list = h('ul', 'fj-preview-names');
+    for (const name of names.slice(0, count)) list.appendChild(h('li', '', name));
+    if (count > names.length) list.appendChild(h('li', 'fj-sub', moreLabel(names.length, count)));
+    section.appendChild(list);
+    pane.appendChild(section);
+  };
+  for (const dest of plan.destinations || [])
+    add(
+      dest.destination,
+      dest.count,
+      (dest.first || []).map(f => f.final_name || f.name),
+      'folder2'
+    );
+  const staying = new Map();
+  const stay = files => {
+    for (const f of files || []) staying.set(f.id, f.name);
+  };
+  for (const folder of picture.folders) stay(folder.unfiled_files);
+  stay(picture.left_out.files);
+  for (const row of picture.loose) {
+    stay(row.singles);
+    for (const group of [...(row.pairs || []), ...(row.bundles || [])])
+      stay(group.files.filter(f => f.placement === LOOSE));
+  }
+  for (const card of picture.leaving || []) {
+    stay(card.not_sent_files);
+    // A send's checked item, not just its saved tick, knows about collisions.
+    const send = plan.sends?.find(s => s.connection_id === card.connection_id);
+    if (!send) continue;
+    const checked = (card.files || []).filter(
+      f => plan.items?.[f.id]?.connection_id === card.connection_id
+    );
+    stay(checked.filter(f => plan.items[f.id].name_used));
+    const sending = send.count - (send.name_used || 0);
+    if (sending)
+      add(
+        'Send to ' + send.receiver_name,
+        sending,
+        checked.filter(f => !plan.items[f.id].name_used).map(f => f.name),
+        'box-arrow-up-right'
+      );
+  }
+  if (plan.trash_count)
+    add(
+      'Trash',
+      plan.trash_count,
+      (plan.trash?.first || []).map(f => f.name),
+      'trash'
+    );
+  add('Staying in ' + folderName, outcome.stay, [...staying.values()], 'pin');
+  return pane;
+}
+
 // Still loose: exactly the files its rows list: the question rows and the files
 // taken out of a ticked folder. The files of a folder that is not ticked also stay
 // loose (R13), but they are drawn in that folder's own dashed card with their own
@@ -594,15 +689,27 @@ export function renderPicture(doc, picture, ctx) {
   const folderName = ctx.folderName || 'This folder';
   const root = h('section', 'fj-picture');
   root.id = 'fileJanitorPicture';
-  root.setAttribute('aria-label', 'Your folder as it will look after filing');
+  root.setAttribute(
+    'aria-label',
+    ctx.mapReview ? 'File decisions' : 'Your folder as it will look after filing'
+  );
   // Focusable by script only: when the control a person was on goes away (a row
   // that became a note), focus lands on the picture, never on the page top.
   root.setAttribute('tabindex', '-1');
 
-  const lead = h('p', 'fj-lead', leadSentences(folderName, picture.content_read).join(' '));
+  const lead = h(
+    'p',
+    'fj-lead',
+    ctx.mapReview
+      ? 'Choose where files belong. Nothing moves until you press File.'
+      : leadSentences(folderName, picture.content_read).join(' ')
+  );
   lead.id = 'fileJanitorLead';
   root.appendChild(lead);
 
+  // Keep optional suggestions and outgoing connections, but don't push the
+  // first file decision below them in the map review.
+  const extras = ctx.mapReview ? h('div', 'fj-review-extras') : root;
   if (picture.folder_suggestions?.length && ctx.onChooseFolder) {
     const section = h('section', 'fj-frame');
     section.appendChild(h('h3', 'fj-frame-title', 'Suggested destinations'));
@@ -632,23 +739,23 @@ export function renderPicture(doc, picture, ctx) {
       }
       section.appendChild(row);
     }
-    root.appendChild(section);
+    extras.appendChild(section);
   }
   const leaving = Array.isArray(picture.leaving) && picture.leaving.length > 0;
   // The agent's suggestion, above Leaving (FR 43, 47, 48). With no model the
   // console passes no agent and the server sends no suggestion: nothing is drawn.
   if (leaving && (ctx.askAgent || picture.suggestion))
-    root.appendChild(suggestionSection(h, picture, ctx));
-  if (leaving) root.appendChild(leavingFrame(h, picture, ctx, folderName));
+    extras.appendChild(suggestionSection(h, picture, ctx));
+  if (leaving) extras.appendChild(leavingFrame(h, picture, ctx, folderName));
 
   const frame = h('section', 'fj-frame');
   frame.setAttribute('aria-labelledby', 'fileJanitorFrameTitle');
-  const title = h('h3', 'fj-frame-title', frameTitle(folderName));
+  const title = h('h3', 'fj-frame-title', ctx.mapReview ? 'Review files' : frameTitle(folderName));
   title.id = 'fileJanitorFrameTitle';
   frame.appendChild(title);
 
   const filed = h('div', 'fj-box fj-filed');
-  const filedTitle = sectionTitle(h, 'Filed');
+  const filedTitle = sectionTitle(h, ctx.mapReview ? 'Folder choices' : 'Filed');
   filedTitle.id = 'fileJanitorFiledTitle';
   filed.appendChild(filedTitle);
   if (!picture.folders.length) {
@@ -666,7 +773,7 @@ export function renderPicture(doc, picture, ctx) {
     for (const folder of picture.folders) cards.appendChild(folderCard(h, folder, ctx));
     filed.appendChild(cards);
   }
-  frame.appendChild(filed);
+  if (!ctx.mapReview) frame.appendChild(filed);
 
   const loose = looseTotal(picture);
   // A row whose files were all placed is not loose any more, but it stays drawn so
@@ -679,10 +786,16 @@ export function renderPicture(doc, picture, ctx) {
   );
   looseTitle.id = 'fileJanitorLooseTitle';
   if (loose > 0 || rows) frame.appendChild(looseSection(h, picture, looseTitle, ctx));
+  if (ctx.mapReview && picture.folders.length) frame.appendChild(filed);
   const trashTitle = sectionTitle(h, 'Trash · ' + picture.trash.count);
   trashTitle.id = 'fileJanitorTrashTitle';
   if (picture.trash.count > 0) frame.appendChild(trashBox(h, picture, trashTitle, ctx));
-  if (ctx.plan && !ctx.plan.over_limit && Number.isSafeInteger(ctx.plan.move_count))
+  if (
+    !ctx.mapReview &&
+    ctx.plan &&
+    !ctx.plan.over_limit &&
+    Number.isSafeInteger(ctx.plan.move_count)
+  )
     root.appendChild(
       decisionSummary(
         h,
@@ -700,6 +813,7 @@ export function renderPicture(doc, picture, ctx) {
   if (picture.could_not_file.count > 0) frame.appendChild(couldNotFile(h, picture, ctx));
   if (ctx.more) frame.appendChild(morePanel(h, picture, ctx));
   root.appendChild(frame);
+  if (ctx.mapReview && extras.children.length) root.appendChild(extras);
 
   const earlier = earlierLine(picture.counts);
   if (earlier) {
@@ -731,12 +845,46 @@ function folderChoiceButton(h, ctx, selection) {
   return b;
 }
 
+// Display metadata only: a chosen destination is not evidence of the file's type.
+const fileKinds = [
+  [/\.(?:png|jpe?g|gif|heic|webp|svg|tiff?)$/i, 'image', 'Image'],
+  [/\.(?:wav|mp3|flac|m4a|aiff?|ogg)$/i, 'music', 'Audio'],
+  [/\.(?:mp4|mov|mkv|webm)$/i, 'play', 'Video'],
+  [/\.(?:csv|tsv|xlsx?|numbers)$/i, 'spreadsheet', 'Spreadsheet'],
+  [/\.pdf$/i, 'pdf', 'PDF document'],
+  [/\.(?:docx?|md|txt|rtf|pages)$/i, 'text', 'Document'],
+  [/\.(?:zip|gz|tar|7z)$/i, 'zip', 'Archive']
+];
+
+function fileIdentity(h, file, name) {
+  const [, kind, label] = fileKinds.find(([ext]) => ext.test(file.name)) || [
+    null,
+    '',
+    'Unknown type'
+  ];
+  const identity = h('span', 'fj-file-identity');
+  const icon = h('i', 'bi bi-file-earmark' + (kind ? '-' + kind : ''));
+  icon.setAttribute('aria-hidden', 'true');
+  identity.appendChild(icon);
+  const detail = h('span', 'fj-review-file-meta');
+  detail.appendChild(setName(h, h('strong', 'fj-review-name'), name));
+  detail.appendChild(h('small', '', label));
+  identity.appendChild(detail);
+  return identity;
+}
+
 function fileChoice(h, row, file, ctx) {
   const select = h('select', 'fj-row-menu fj-file-choice');
   select.id = row.id + '-choice';
   select.setAttribute('aria-label', 'Filing choice for ' + file.name);
   select.disabled = !ctx.editsAvailable;
-  const prompt = h('option', '', 'Filing choice');
+  const folder = ctx.destinations?.find(item => item.id === file.category);
+  let action = 'Choose folder';
+  if (file.placement === FILED && folder)
+    action = '→ ' + (folder.folder_name || folder.label) + ' · Change';
+  if (file.placement === TRASH) action = 'Marked for Trash · Change';
+  if (file.placement === LEAVING) action = 'Sending to workspace · Change';
+  const prompt = h('option', '', ctx.mapReview ? action : 'Filing choice');
   prompt.value = '';
   prompt.selected = true;
   prompt.disabled = true;
@@ -746,7 +894,17 @@ function fileChoice(h, row, file, ctx) {
     node.value = option.value;
     select.appendChild(node);
   }
+  if (ctx.mapReview && ctx.onChooseFolder) {
+    const other = h('option', '', 'Review another folder…');
+    other.value = 'folder-review';
+    select.appendChild(other);
+  }
   select.addEventListener('change', () => {
+    if (select.value === 'folder-review') {
+      select.value = '';
+      ctx.onChooseFolder({ candidate_id: file.id });
+      return;
+    }
     const choice = parseFileChoice(select.value);
     if (choice) ctx.onFileChoice?.(file, choice);
   });
@@ -772,8 +930,11 @@ function nameList(h, files, className, ctx, { location, fallback, planned: usePl
     const shown = renamed ? planned.final_name : file.name;
     const selectable = Boolean(ctx?.onSelectFile);
     const item = fileRow(h, 'fj-file', file, location, fallback);
-    if (!selectable) setName(h, item, shown);
-    if (selectable) {
+    if (ctx?.mapReview) {
+      item.appendChild(fileIdentity(h, file, shown));
+      item.appendChild(fileChoice(h, item, file, ctx));
+    } else if (!selectable) setName(h, item, shown);
+    else {
       const control = setName(h, h('button', 'fj-file-name'), shown);
       control.type = 'button';
       control.id = item.id + '-name';
@@ -1137,7 +1298,9 @@ function inspectionControls(h, file, onInspect, idPrefix) {
 
 function pairLine(h, file, files, ctx, location, fallback) {
   const line = fileRow(h, 'fj-pair-line', file, location, fallback);
-  line.appendChild(h('span', 'fj-pair-name', file.name));
+  line.appendChild(
+    ctx.mapReview ? fileIdentity(h, file, file.name) : h('span', 'fj-pair-name', file.name)
+  );
   const rounded = formatSize(file.size);
   const hidesDifference = files.some(
     other => other.size !== file.size && formatSize(other.size) === rounded
@@ -1254,15 +1417,17 @@ function looseSection(h, picture, title, ctx) {
         looseLabel(row) + ' · ' + (row.loose_count > 0 ? row.loose_count : row.count)
       )
     );
-    box.appendChild(rowMenu(h, row, ctx));
+    const tools = ctx.mapReview ? h('details', 'fj-group-tools') : box;
+    if (ctx.mapReview) tools.appendChild(h('summary', '', 'Group choices'));
+    tools.appendChild(rowMenu(h, row, ctx));
     if (ctx.onChooseFolder && row.loose_count)
-      box.appendChild(folderChoiceButton(h, ctx, { section: LOOSE, key: row.group_id }));
+      tools.appendChild(folderChoiceButton(h, ctx, { section: LOOSE, key: row.group_id }));
     const note = rowNote(row, ctx);
     if (note) box.appendChild(h('p', 'fj-row-note', note));
     const why = h('details', 'fj-why');
     why.appendChild(h('summary', 'fj-why-toggle', 'Why?'));
     why.appendChild(h('p', 'fj-why-text', LOOSE_WHY[row.key] || LOOSE_WHY.unmatched));
-    box.appendChild(why);
+    tools.appendChild(why);
     for (const pair of row.pairs || []) box.appendChild(pairCard(h, pair, ctx));
     for (const bundle of row.bundles || []) box.appendChild(bundleCard(h, bundle, ctx));
     if (row.singles?.length)
@@ -1274,6 +1439,7 @@ function looseSection(h, picture, title, ctx) {
       );
     if (row.more > 0)
       box.appendChild(moreButton(h, ctx, LOOSE, row.group_id, row.singles.length, row.loose_count));
+    if (ctx.mapReview) box.appendChild(tools);
     section.appendChild(box);
   }
   // R22: a row the person asked Ori to stop asking about is no longer waiting, so
@@ -1444,6 +1610,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     rowNote,
     fileMenuOptions,
     fileButtonModel,
+    reviewOutcome,
+    destinationPreview,
     trashTickLabel,
     OVER_LIMIT_NOTE
   };

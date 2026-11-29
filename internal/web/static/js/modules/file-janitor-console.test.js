@@ -2876,7 +2876,7 @@ test('the station keeps product identity, managed folder, depot art, and state d
   assert.equal(station.state().value, '2 files ready for review');
 });
 
-test('only the map depot opens a side panel, on Review rather than a remembered tab', () => {
+test('only the map depot opens the map review panel, on Review rather than a remembered tab', () => {
   const doc = setup();
   panel.render(statusFixture());
   globalThis.window.WorkspaceCapabilities = { find: () => ({ installed: true }) };
@@ -2886,15 +2886,15 @@ test('only the map depot opens a side panel, on Review rather than a remembered 
   const trigger = doc.register('depot');
   const host = () => doc.getElementById('fileJanitorConsole');
   station.action(trigger);
-  assert.equal(host().getAttribute('data-fj-map-side'), undefined);
+  assert.equal(host().getAttribute('data-fj-map-review'), undefined);
   panel._selectTab('history');
   panel.close();
   station.mapAction(trigger);
-  assert.equal(host().getAttribute('data-fj-map-side'), 'right');
+  assert.equal(host().getAttribute('data-fj-map-review'), 'true');
   assert.equal(panel.activeTab(), 'review');
   panel.close();
   station.action(trigger);
-  assert.equal(host().getAttribute('data-fj-map-side'), undefined);
+  assert.equal(host().getAttribute('data-fj-map-review'), undefined);
   assert.equal(panel.activeTab(), 'history');
 });
 
@@ -4342,7 +4342,7 @@ test('scan completion publishes its new batch and end state without hiding pendi
   );
 });
 
-async function groupedReviewFixture(count = 206) {
+async function groupedReviewFixture(count = 206, source = 'folder-preparation') {
   const doc = setup();
   const status = statusFixture();
   status.settings.root_id = 'root-one';
@@ -4986,7 +4986,8 @@ async function groupedReviewFixture(count = 206) {
     return reply({ status, categories: CATEGORIES });
   };
   panel.render(status);
-  panel.open({ source: 'folder-preparation', tab: 'review' });
+  panel.open({ source, tab: 'review' });
+  if (source === 'map-depot') await settle(); // Map entry also starts a status refresh.
   await panel._reloadBatch();
   // The plan check follows the picture; ask for it now rather than after its debounce.
   await panel._planNow();
@@ -5311,7 +5312,7 @@ for (const count of [1, 5, 6, 50, 51, 200, 206, 1000]) {
 }
 
 test('a folder with nothing in it is tidy and offers a scan, not an empty frame (matrix, 0 files)', async () => {
-  const { doc, state } = await groupedReviewFixture(3);
+  const { doc, state } = await groupedReviewFixture(3, 'map-depot');
   const filed = state.fileReply;
   state.fileReply = request => {
     const answer = filed(request);
@@ -5323,6 +5324,9 @@ test('a folder with nothing in it is tidy and offers a scan, not an empty frame 
   await settle();
   await planSettled();
   assert.match(doc.getElementById('fileJanitorPicture').textContent, /Nothing to file\./);
+  assert.equal(doc.getElementById('fileJanitorExpand').hidden, true);
+  assert.equal(doc.getElementById('fileJanitorDestinationPreview'), null);
+  assert.equal(pressButton(doc).disabled, true);
   assert.equal(pressButton(doc).textContent, 'No changes selected');
 });
 
@@ -6475,6 +6479,37 @@ test('more than one press can file: the button is off and says what to do', asyn
     'Ori files up to 1,000 files at a time. Untick a folder to continue.'
   );
   assert.equal(pressButton(doc).disabled, true);
+});
+
+test('map preview and footer withdraw their forecast when a plan is stale or an edit fails', async () => {
+  const { doc, state } = await groupedReviewFixture(3, 'map-depot');
+  const summary = () => surface(doc).all(el => el.className === 'fj-footer-outcome');
+  const preview = () => doc.getElementById('fileJanitorDestinationPreview').textContent;
+  assert.equal(summary()[0]?.textContent, '3 will move · 0 will stay', surface(doc).textContent);
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    const response = await original(url, options);
+    if (!url.includes('/plan?')) return response;
+    const body = await response.json();
+    body.plan.revision = 'f'.repeat(64);
+    return { ok: true, json: async () => body };
+  };
+  await panel._planNow();
+  const unavailable = () => {
+    assert.equal(pressButton(doc).disabled, true);
+    assert.equal(summary().length, 0);
+    assert.match(preview(), /No current preview/);
+  };
+  unavailable();
+  globalThis.fetch = original;
+  await panel._planNow();
+  assert.equal(pressButton(doc).disabled, false);
+  state.failNextEdit = true;
+  changeCheckbox(folderCheckbox(doc), false);
+  await settle();
+  unavailable();
+  assert.match(doc.getElementById('fileJanitorSelection').textContent, /Not saved/);
+  assert.equal(state.fileRequests.length, 0);
 });
 
 test('a failed save turns the button off and says it is not saved', async () => {

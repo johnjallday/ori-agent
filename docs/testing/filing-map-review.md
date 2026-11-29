@@ -1,20 +1,26 @@
-# Review files from the depot
+# Review files from the map
 
-Run the two Chromium journeys against a fresh build and disposable HOME/data directory:
+Run the Chromium journeys against a freshly built server with disposable HOME and data:
 
 ```sh
 ./scripts/e2e-fresh.sh --port 8974 --sandbox-env GROUNDS_SANDBOX tests/hq-grounds.spec.ts -- --workers=1
 ```
 
-Use a free port, installed Go/npm dependencies and Playwright Chromium. No API key, model or real Downloads folder is needed. Screenshots are under `test-results/hq-grounds-*/` after the run.
+Use a free port, installed Go/npm dependencies and Playwright Chromium. No API key or real Downloads folder is needed. Native 200% zoom uses a disposable browser profile. Screenshots land in `test-results/hq-grounds-*/`.
+
+Reference views: [expanded desktop review](filing-map-review/expanded.webp) · [single-column phone preview](filing-map-review/phone-preview.webp).
 
 ## Try it by hand
 
-1. Start `./scripts/demo-server.sh --open 8974`. Use a disposable HQ and install Filing. Approve **only a synthetic folder**, use manual scans and Filing by kind. Give the folder three settled files (`brief.pdf`, `index.csv`, `map.png`); choose **Scan now**.
-2. Open **Map → Grounds**. Tab to **Filing · 3 to review** and press Enter. The dialog shows the approved folder, beside the outlined building. Tab stays in Filing; scrolling over the map does not move it.
-3. In **All files**, untick `index.csv`. Wait for **File 2 files**. Press Esc instead: all three files are still loose, the depot has focus and its position is unchanged. Reopen and use browser Back and Forward: the return visit is still beside the depot.
-4. With the review open, resize to phone width, then zoom to 200%. Choices reflow into rows with labels. Scroll to the last file and the File control; **Back to map** stays available without swiping. Return to the map and reopen: the exclusion is still saved.
-5. Tap **File 2 files** exactly once. Expand **Filed files** on the receipt: `brief.pdf` and `map.png` moved to `Filed/Documents` and `Filed/Images`; `index.csv` is still loose. A pending File request must finish before dismissal.
-6. **Overview → Stations → Filing** and a fresh `?mode=map&panel=file-janitor&tab=review` link open the ordinary console, not a depot panel. Other stations keep their usual actions.
+1. Start `./scripts/demo-server.sh --open 8974`. In a disposable workspace, install Filing and approve **only a synthetic Downloads folder**. Give it 12 settled files with unrecognized extensions, `note-a.qqq` through `note-l.qqq`. Use manual scans, **Scan now** and **By kind** if asked for a filing method.
+2. Open **Map → Filing** (choose **Grounds** in HQ). On a desktop the panel is centered over the dimmed map; on a phone it fills the screen. The first filename, its **Unknown type** label and **Choose folder** appear before any destination box.
+3. Use the per-file menus to choose **Move to Documents** for `note-a.qqq` and **Move to Images** for `note-b.qqq`. Neither file moves yet. Scroll partway down the review and press **Expand**. **Downloads after filing** lists the two names under their respective folders and the other ten under **Staying in Downloads**. The footer reads **2 will move · 10 will stay**.
+4. **Restore** brings back the same place and choices. Press Esc: focus returns to the station, the map hasn't panned, and all 12 files are still loose. Reopen and press **File 2 files** once. Check the receipt and the folder: only those two files moved, to the previewed folders. A pending File request must finish before dismissal.
+5. Repeat at phone width and at browser zoom 200%: the preview is below the list, not squeezed beside it. Tab through a long filename and the last choice; neither the footer nor the edge of the panel should hide the focused control. **Back to map** stays available.
 
-This changes the review surface, not folder authorization, scan policy, destinations or saved station positions.
+## Negative checks
+
+- Scan `score.pdf` and `score copy.pdf` with different lengths. **Possible copies** compares names, sizes and dates, not contents. An empty review offers no files to choose.
+- While a changed choice is saving or a plan recheck is stale, File must wait. If a save fails, there must be no current move forecast or enabled File button. See the stale-plan and failed-save cases in `internal/web/static/js/modules/file-janitor-console.test.js`.
+- Sending to a workspace and moving to Trash are not local folder moves. Trash still needs its count-specific acknowledgement.
+- **Overview → Stations → Filing** and a fresh `?mode=map&panel=file-janitor&tab=review` link open the ordinary console. The method chooser, scan rules, folder permissions, file operations and station positions are unchanged.
