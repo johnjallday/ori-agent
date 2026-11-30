@@ -2983,6 +2983,41 @@
   // next read, never from this module's own arithmetic.
   let shelfVisit = null,
     methodVisit = null;
+  let returnVisit = null;
+  function showReturnReview(container) {
+    if (
+      !consoleOpen ||
+      consoleTab !== 'review' ||
+      !lastStatus?.documents_review ||
+      !window.FilingReturnReview
+    )
+      return;
+    const scope = requestScope(),
+      root = lastStatus.settings.root_id,
+      visit = consoleVisit;
+    if (!returnVisit?.current()) {
+      const panel = {
+        current: () =>
+          returnVisit === panel &&
+          scopeCurrent(scope) &&
+          consoleOpen &&
+          !consoleSuspended &&
+          consoleTab === 'review' &&
+          consoleVisit === visit &&
+          lastStatus?.documents_review &&
+          lastStatus.settings.root_id === root
+      };
+      returnVisit = panel;
+      panel.surface = window.FilingReturnReview.create({
+        base: apiBase(scope.id),
+        current: panel.current,
+        el,
+        button
+      });
+      container.appendChild(panel.surface.host);
+      void panel.surface.load();
+    } else container.appendChild(returnVisit.surface.host);
+  }
   function filingMethod() {
     const s = lastStatus?.settings;
     return s?.filing_method || (s?.deferred_destination ? '' : 'by_kind');
@@ -3466,6 +3501,7 @@
       container.appendChild(retry);
     }
 
+    showReturnReview(container);
     const loadNotice = batchLoadNotice(Boolean(lastBatch));
     if (loadNotice) container.appendChild(loadNotice);
     const preview = currentPreview();
@@ -3527,7 +3563,9 @@
           copy: 'Files may still be settling. Scan again when you choose; nothing moves without your approval.'
         },
         scan_empty: {
-          title: 'Nothing to file. ' + folder + ' is tidy.',
+          title: lastStatus?.documents_review
+            ? 'No new filing candidates'
+            : 'Nothing to file. ' + folder + ' is tidy.',
           copy: 'Ori found no new eligible files. No changes were made.'
         },
         completed: {
@@ -7669,6 +7707,7 @@
         throw new Error((apiError && apiError.message) || 'The scan could not run.');
       }
       if (!scopeCurrent(scope)) return;
+      returnVisit = null;
       linkedBatchID = pinnedReview;
       setPreparationRoute('');
       await loadBatch();

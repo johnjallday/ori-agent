@@ -148,10 +148,10 @@ func (s *Scanner) ResolveRoot(settings JanitorSettings) (string, error) {
 // result becomes a batch (a manual or automatic scan) or is only reported (a
 // test scan).
 func (s *Scanner) Scan(settings JanitorSettings, state ScanState, source ScanSource) (ScanResult, error) {
-	return s.scan(settings, state, source, nil)
+	return s.scan(settings, state, source, nil, nil)
 }
 
-func (s *Scanner) scan(settings JanitorSettings, state ScanState, source ScanSource, progress func(int, int) error) (ScanResult, error) {
+func (s *Scanner) scan(settings JanitorSettings, state ScanState, source ScanSource, progress func(int, int) error, snapshot *returnScan) (ScanResult, error) {
 	root, err := s.ResolveRoot(settings)
 	if err != nil {
 		return ScanResult{}, err
@@ -175,6 +175,9 @@ func (s *Scanner) scan(settings JanitorSettings, state ScanState, source ScanSou
 		filingRoot = DefaultFilingRootName
 	}
 	active := state.ActiveFingerprints()
+	if snapshot != nil {
+		snapshot.At, snapshot.Entries = now, len(entries)
+	}
 	// Count only loose regular entries from this listing, not shelves. The
 	// eligibility decision still happens exactly once per entry below.
 	loose := func(e os.DirEntry) bool {
@@ -193,7 +196,10 @@ func (s *Scanner) scan(settings JanitorSettings, state ScanState, source ScanSou
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		candidate, reason, ok := s.evaluate(root, filingRoot, name, state, active, source, now)
+		candidate, reason, ok := s.evaluate(root, filingRoot, name, state, active, source, now, snapshot)
+		if snapshot != nil && reason == IneligibleUnreadable {
+			snapshot.Partial = true
+		}
 		if progress != nil {
 			if loose(entry) {
 				checked++
@@ -225,6 +231,7 @@ func (s *Scanner) evaluate(
 	active map[string]struct{},
 	source ScanSource,
 	now time.Time,
+	snapshot *returnScan,
 ) (JanitorCandidate, IneligibleReason, bool) {
 	// The filing destination and everything under it is Ori's own output, never
 	// input (FR-31). Because the scan is non-recursive, excluding the directory
@@ -271,6 +278,13 @@ func (s *Scanner) evaluate(
 	}
 
 	fingerprint := fingerprintFor(name, info)
+	if snapshot != nil {
+		if len(snapshot.Files) < maxReturnFiles {
+			snapshot.Files = append(snapshot.Files, returnFile{Fingerprint: fingerprint, Identity: returnIdentity(path, info)})
+		} else {
+			snapshot.Partial = true
+		}
+	}
 
 	// A file state the user already dismissed stays dismissed (FR-41).
 	if state.IsSkipped(fingerprint) {

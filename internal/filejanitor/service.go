@@ -268,6 +268,7 @@ type Status struct {
 	// resolved path and never implies access.
 	Suggestion      *SetupSuggestion `json:"suggestion,omitempty"`
 	DownloadsReview string           `json:"downloads_review,omitempty"`
+	DocumentsReview bool             `json:"documents_review,omitempty"`
 }
 
 // SetupSuggestion is the unresolved folder request recorded on the workspace at
@@ -434,11 +435,12 @@ func (s *Service) Status(workspaceID string) (Status, error) {
 
 func (s *Service) statusWithSettings(workspaceID string, settings JanitorSettings) Status {
 	status := Status{
-		Guidance:  s.CuratorGuidance(workspaceID),
-		Settings:  settings,
-		Readiness: s.evaluateReadiness(settings),
-		Applies:   s.AppliesTo(workspaceID),
-		Privacy:   s.Privacy(settings),
+		Guidance:        s.CuratorGuidance(workspaceID),
+		Settings:        settings,
+		Readiness:       s.evaluateReadiness(settings),
+		DocumentsReview: settings.IsSetUp() && documentsFolder(settings.RootPath),
+		Applies:         s.AppliesTo(workspaceID),
+		Privacy:         s.Privacy(settings),
 	}
 	if !settings.IsSetUp() {
 		status.Suggestion = s.suggestion(workspaceID, settings)

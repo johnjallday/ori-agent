@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/johnjallday/ori-agent/internal/userprofile"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -287,7 +288,20 @@ func (s *Service) scanNow(workspaceID string, source ScanSource, operation *Scan
 				return preparationContextError(operation.Context)
 			}
 		}
-		result, scanErr := scanner.scan(settings, *state, source, progress)
+		var snapshot *returnScan
+		var scope string
+		owner := ws.OwnerUserID
+		if owner == "" {
+			owner = userprofile.LocalUserID
+		}
+		if documentsFolder(settings.RootPath) && installedAt != nil {
+			root, digest, e := s.returnScope(owner, workspaceID)
+			if e != nil || root.Generation != settings.RootID {
+				return ErrReviewUnavailable
+			}
+			snapshot, scope = &returnScan{}, digest
+		}
+		result, scanErr := scanner.scan(settings, *state, source, progress, snapshot)
 		if scanErr != nil {
 			return scanErr
 		}
@@ -303,6 +317,12 @@ func (s *Service) scanNow(workspaceID string, source ScanSource, operation *Scan
 			if err := s.validatePreparationBoundary(settings, operation.PreparationID); err != nil {
 				return err
 			}
+		}
+		if snapshot != nil {
+			if _, again, e := s.returnScope(owner, workspaceID); e != nil || again != scope {
+				return ErrReviewConflict
+			}
+			state.saveReturnScan(scope, *snapshot)
 		}
 		if len(result.Eligible) == 0 {
 			if operation != nil {
