@@ -41,6 +41,7 @@ import {
   syncFolderReport
 } from './folder-agent-chat.js';
 import { briefModeView, briefSend } from './personal-assistant-brief-mode.js';
+import { requestsFilingHere, showFilingOffer } from './personal-assistant-filing.js';
 
 // Capture before Command consumes its one-shot update intent. Drawer restoration
 // must not race that consumption and open chat on a Review-only arrival.
@@ -2389,6 +2390,35 @@ function clearConversation(who) {
   return true;
 }
 
+let filingVisit = null;
+
+function filingPageMatches(context) {
+  const page = routeContext();
+  return (
+    page.workspace_id === context.workspace_id &&
+    page.workspace_slug === context.workspace_slug &&
+    page.surface === context.surface
+  );
+}
+
+function offerFilingHere(typed) {
+  const context = routeContext();
+  filingVisit = context;
+  window.PersonalAssistantTranscript?.send?.();
+  window.OriAskRouting.appendMessage('user', typed);
+  const row = window.OriAskRouting.appendMessage('assistant', 'Filing');
+  clearComposer();
+  const host = row?.firstElementChild;
+  if (host)
+    void showFilingOffer({
+      host,
+      context,
+      isCurrent: () => filingVisit === context && identity().personal && filingPageMatches(context),
+      dismiss: () => state.els.input.focus()
+    });
+  return true;
+}
+
 async function submit(event) {
   event?.preventDefault();
   moveSharedWorkActivity();
@@ -2442,6 +2472,8 @@ async function submit(event) {
     setStatus('The work controller is unavailable on this page. Nothing was submitted.');
     return false;
   }
+  filingVisit = null;
+  if (who.personal && requestsFilingHere(typed)) return offerFilingHere(typed);
   // Inspect the next-message choice before routing, without changing the
   // draft or allowing a second Send/recipient switch during this bounded read.
   state.pending = true;
@@ -2691,8 +2723,15 @@ function init() {
     saveTabValue(PANEL_DRAFT_KEY, state.draft);
     syncComposerHeight();
   });
-  document.addEventListener('ori:workspace-context', () => void refreshWorkspaceContext());
-  window.addEventListener('popstate', () => void refreshWorkspaceContext());
+  const pageChanged = () => {
+    if (filingVisit && !filingPageMatches(filingVisit)) filingVisit = null;
+    void refreshWorkspaceContext();
+  };
+  document.addEventListener('ori:workspace-context', pageChanged);
+  window.addEventListener('popstate', pageChanged);
+  window.addEventListener('pagehide', () => {
+    filingVisit = null;
+  });
   // The recipient follows the page: the workspace's entry agent on a workspace
   // page, the hired assistant elsewhere.
   state.leadWelcome = createLeadWelcome({

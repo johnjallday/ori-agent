@@ -1,0 +1,140 @@
+// A local, one-visit action in the Personal Assistant drawer. Never turn model
+// text, a folder attachment or an earlier conversation into an install target.
+const HERE = '(?:here|in (?:this|the current) (?:workspace|project))';
+const REQUEST = new RegExp(
+  `^(?:(?:please|can you|could you) )?(?:help me )?(?:(?:organize|organise|sort|file) (?:the |my )?(?:(?:incoming|loose|new) )?files|(?:add|open|set up|install) filing) ${HERE}[.!?]?$`,
+  'i'
+);
+
+export function requestsFilingHere(text) {
+  return REQUEST.test(
+    String(text || '')
+      .trim()
+      .replace(/\s+/g, ' ')
+  );
+}
+
+const SETUP = new Set([
+  'no_candidate',
+  'choose_folder',
+  'review',
+  'preparation_incomplete',
+  'preparation_changed',
+  'folder_unavailable',
+  'folder_conflict',
+  'revoked',
+  'repair_required'
+]);
+const COPY = {
+  add: [
+    'Add Filing',
+    'Add Filing to this workspace only. Folder access, scans, monitoring and file moves are separate choices. No agent is hired.'
+  ],
+  setup: [
+    'Continue Filing setup',
+    'Filing is already here. Pick up at the current setup without reinstalling.'
+  ],
+  review: ['Open Filing review', 'See the saved review. Opening it does not run a scan.']
+};
+
+async function json(url, options) {
+  const response = await fetch(url, { cache: 'no-store', ...options });
+  if (!response.ok) throw new Error('Unavailable');
+  return response.json();
+}
+
+export async function readFilingOffer(context, read = json) {
+  if (
+    !['workspace_detail', 'workspace_task'].includes(context.surface) ||
+    !context.workspace_id ||
+    !context.workspace_slug
+  )
+    return null;
+  const turn = await read('/api/home-assistant/context', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ context })
+  });
+  const ws = turn.location;
+  if (
+    turn.version !== 1 ||
+    turn.status !== 'available' ||
+    ws?.kind !== 'project' ||
+    ws.id !== context.workspace_id ||
+    ws.slug !== context.workspace_slug ||
+    turn.subject?.id !== ws.id ||
+    !ws.name
+  )
+    return null;
+  const base = `/api/workspaces/${encodeURIComponent(ws.id)}`;
+  const catalog = await read(`${base}/capabilities`);
+  const filing = catalog.capabilities?.find(item => item.definition?.id === 'file-janitor');
+  if (filing?.available !== true || filing.needs_migration) return null;
+  const offer = { id: ws.id, slug: ws.slug, name: ws.name, action: 'add', install: '' };
+  if (filing.installed === false) return offer;
+  if (
+    filing.installed !== true ||
+    !filing.record?.installed_at ||
+    !filing.status?.state ||
+    filing.status.state === 'unavailable'
+  )
+    return null;
+  // Configured folder access alone is not proof a reviewed preparation finished.
+  const { review } = await read(`${base}/file-janitor/setup-review`);
+  if (review?.workspace_id !== ws.id) return null;
+  if (SETUP.has(review.state)) offer.action = 'setup';
+  else if (['configured', 'prepared'].includes(review.state) && filing.status.configured === true)
+    offer.action = 'review';
+  else return null;
+  offer.install = filing.record.installed_at;
+  return offer;
+}
+
+const UNAVAILABLE =
+  'I couldn’t verify Filing for this workspace. Open the project you mean and ask again.';
+
+export async function showFilingOffer({ host, context, isCurrent, dismiss, confirm }) {
+  const current = () => host.isConnected && isCurrent();
+  const message = document.createElement('p');
+  message.setAttribute('role', 'status');
+  host.append(message);
+  const offer = await readFilingOffer(context).catch(() => null);
+  if (!current() || !offer) {
+    message.textContent = UNAVAILABLE;
+    return;
+  }
+  const [label, detail] = COPY[offer.action];
+  const heading = document.createElement('strong');
+  heading.textContent = offer.name;
+  const actions = document.createElement('div');
+  actions.className = 'd-flex flex-wrap gap-2';
+  const button = (text, style) => {
+    const node = document.createElement('button');
+    node.type = 'button';
+    node.className = `modern-btn modern-btn-${style} modern-btn-sm`;
+    node.textContent = text;
+    actions.append(node);
+    return node;
+  };
+  const primary = button(label, 'primary');
+  const later = button('Not now', 'secondary');
+  const finish = text => {
+    actions.remove();
+    message.textContent = text;
+    dismiss();
+  };
+  later.onclick = () => finish('Not now. Nothing changed.');
+  primary.disabled = !confirm;
+  primary.onclick = async () => {
+    if (primary.disabled) return;
+    primary.disabled = later.disabled = true;
+    try {
+      await confirm(offer, current);
+    } catch {
+      finish('This offer is no longer verified. Ask again to check Filing.');
+    }
+  };
+  message.textContent = detail;
+  host.insertBefore(heading, message);
+  host.append(actions);
+}
