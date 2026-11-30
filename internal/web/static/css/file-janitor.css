@@ -3314,6 +3314,59 @@ html:has(.fj-console-host[data-fj-map-review]:not([hidden])) {
   color: var(--text-primary);
 }
 
+/* A map tile previews the finished depot without borrowing any live station state. */
+.fj-build-preview {
+  --ws-keeper: #e8b54b;
+  --plot-line: rgb(201 218 184 / 8%);
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.75rem;
+  padding: 0.85rem;
+  border: 1px solid #485044;
+  border-radius: 8px;
+  background:
+    repeating-linear-gradient(20deg, transparent 0 21px, var(--plot-line) 21px 22px),
+    repeating-linear-gradient(-20deg, transparent 0 21px, var(--plot-line) 21px 22px),
+    radial-gradient(ellipse at center, #384338, #192321 78%);
+}
+
+.fj-build-preview svg {
+  display: block;
+  width: 8rem;
+  max-width: 100%;
+  height: auto;
+}
+
+.fj-build-preview-label {
+  padding: 0.2em 0.75em;
+  border: 1px solid #687260;
+  border-radius: 3px;
+  background: #202b25;
+  color: #e2e8d8;
+  font: 600 0.68rem/1.5 var(--font-mono, monospace);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.fj-build-permissions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.65rem;
+  overflow-wrap: anywhere;
+}
+
+@container filing-review (min-width: 48rem) {
+  .fj-build-review {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: clamp(1rem, 2.5cqi, 2rem);
+  }
+
+  .fj-build-preview svg {
+    width: 16rem;
+  }
+}
+
 .fj-setup-review .fj-input {
   width: 100%;
   max-width: 100%;

@@ -7173,6 +7173,21 @@
     });
     if (!r.ok) throw Error();
   }
+  function stationBuildPreview() {
+    // The same inert depot as the map, not a live station or a build action.
+    const svg = window.OriWorkspaceBuildingArt?.svgForVariant('depot', { context: 'station' });
+    if (!svg) return null;
+    const preview = el('div', 'fj-build-preview');
+    preview.setAttribute('role', 'img');
+    preview.setAttribute(
+      'aria-label',
+      'Filing station preview: a depot with a folder sign and sorting conveyor.'
+    );
+    preview.innerHTML = svg;
+    preview.appendChild(el('span', 'fj-build-preview-label', 'Map preview'));
+    return preview;
+  }
+
   function renderLinkedSetupReview(host, ctx) {
     const review = setupReview;
     if (
@@ -7190,12 +7205,22 @@
     const selectedFolder = (review.candidates || []).find(
       item => item.reference_id === review.reference_id
     );
-    const card = el('section', 'fj-setup-review');
-    card.setAttribute('aria-label', 'Review Filing permissions');
+    const region = el('section', 'fj-setup-review');
+    region.setAttribute('aria-label', 'Review Filing permissions');
     if (ctx && preparation) {
-      card.appendChild(el('p', 'fj-sub', 'Preparing your preview…'));
-      host.appendChild(card);
+      region.appendChild(el('p', 'fj-sub', 'Preparing your preview…'));
+      host.appendChild(region);
       return true;
+    }
+    let card = region;
+    if (review.build_station && review.state === 'review' && !review.operation_id) {
+      const preview = stationBuildPreview();
+      if (preview) {
+        region.classList.add('fj-build-review');
+        region.appendChild(preview);
+        card = el('div', 'fj-build-permissions');
+        region.appendChild(card);
+      }
     }
     card.appendChild(
       el(
@@ -7540,7 +7565,7 @@
       );
     }
     card.appendChild(actions);
-    host.appendChild(card);
+    host.appendChild(region);
     return true;
   }
 
