@@ -93,7 +93,7 @@ func (h *Handler) designatedHQWorkspaceID(ctx context.Context, userID string, w 
 		return "", false
 	}
 	if status == nil || !status.Valid {
-		orihttp.Conflict(w, "No valid Personal HQ is designated to upgrade")
+		orihttp.Conflict(w, "No valid Personal HQ is designated")
 		return "", false
 	}
 	return status.WorkspaceID, true

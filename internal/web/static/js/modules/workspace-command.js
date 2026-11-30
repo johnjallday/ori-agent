@@ -76,6 +76,7 @@ import { workspacePageURL, workspaceRootURL } from './workspace-routes.js';
 import { fetchWorkspaceProtection, protectionFactView } from './workspace-protection.js';
 import { openLibrarySheet } from './map-library-sheet.js';
 import { createMusicDashboard } from './music-dashboard.js';
+import { createHeadingOut } from './hq-heading-out.js';
 import { resumeMapSong, restoreMapSong } from './music-map-resume.js';
 import { deliverFindArrival } from './find-map.js';
 import { folderMapTree, drawFolderMap } from './music-folder-map.js';
@@ -2097,6 +2098,7 @@ export class WorkspaceCommandView {
           escapeHtml(mode ? 'Workflow · ' + mode : '') +
           '</span>') +
       '</div>' +
+      (hqDetails || (mapTab && this.isPersonalHQ()) ? '<div data-heading-out-slot></div>' : '') +
       this.buildSummaryHTML(ws) +
       '</header>'
     );
@@ -3245,6 +3247,12 @@ export class WorkspaceCommandView {
       body +
       this.loadoutAddModalHTML(this.loadoutAddAgent);
 
+    const departure = this.container.querySelector('[data-heading-out-slot]');
+    if (departure) {
+      this.headingOut ??= createHeadingOut(this.workspaceId());
+      departure.append(this.headingOut);
+      if (this.headingOut.contains(memberActive)) memberActive.focus({ preventScroll: true });
+    }
     const desk = this.container.querySelector('[data-music-dashboard-slot]');
     if (desk) {
       this.musicDesk ??= createMusicDashboard(this);

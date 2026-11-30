@@ -249,6 +249,13 @@ func (b *ServerBuilder) initializeHandlers() {
 		})
 		// The workspace stores are constructed in a later phase. Passing the
 		// method value keeps Watchtower reads live once those stores are ready.
+		b.personalHQHandler.SetHeadingOutWeather(func() personalhqhttp.HeadingOutWeather {
+			settings := b.configManager.Get().Utility
+			if !settings.Enabled {
+				return nil
+			}
+			return configuredWeatherAdapter(settings, 8*time.Second)
+		})
 		b.personalHQHandler.SetWatchtowerSources(b.watchtowerSnapshotSources)
 		// Email Ops resolution needs template provenance, a folder-store field
 		// the SQLite-primary store drops — so it reads through the FileStore.
