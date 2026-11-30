@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
@@ -8,6 +9,10 @@ import { installLocalCdn } from './helpers/offline-cdn';
 const sandbox = process.env.NOTES_TODO_SANDBOX;
 const evidence = process.env.NOTES_TODO_EVIDENCE;
 const brain = '/api/personal-assistant/second-brain';
+const receipt = 'Saved to My Notes → Inbox.';
+const tip =
+  'This is a note. When Ori reviews it, you can choose which items to track as follow-ups.';
+const editorHint = 'Add this in your notes editor: - [ ] Call the dentist.';
 const items = ['Renew library books', 'Pick up paint samples'];
 const markdown = items.map(item => '- [ ] ' + item).join('\n');
 test.skip(!sandbox, 'Requires a fresh isolated demo server');
@@ -21,6 +26,10 @@ test.beforeAll(async ({ request, baseURL }) => {
     `worktree=${realpathSync(process.cwd())}`
   );
   hq = await freshGuidedHQ(request, { includeNotes: true });
+  // These journeys begin on the map, after its unrelated first-visit sheet.
+  expect(
+    (await request.post('/api/personal-hq/first-visit-state', { data: { state: 'done' } })).ok()
+  ).toBeTruthy();
   const view = (await (await request.get(`${brain}?view=connection`)).json()).second_brain;
   expect(view.source.origin).toBe('created_by_ori');
   inbox = realpathSync(join(view.source.path, 'Inbox'));
@@ -33,8 +42,6 @@ test('both Quick notes save the same two keyboard-added items in one Markdown no
   await installLocalCdn(page);
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(hq + '?mode=map');
-  const dismiss = page.getByRole('button', { name: 'Maybe later' });
-  if (await dismiss.isVisible()) await dismiss.click();
   await page
     .getByRole('region', { name: 'HQ grounds' })
     .locator('[data-cmd-hq-station="second-brain"]')
@@ -49,6 +56,7 @@ test('both Quick notes save the same two keyboard-added items in one Markdown no
     if (source === 'my-notes') {
       await inventory.getByRole('link', { name: 'Open My Notes' }).press('Enter');
       await page.setViewportSize({ width: 390, height: 844 });
+      await page.locator('#darkModeToggle').click();
       await page.getByRole('button', { name: 'Quick note', exact: true }).press('Enter');
     }
     const dialog = source === 'hq' ? inventory : page.getByRole('dialog', { name: 'Quick note' });
@@ -77,11 +85,71 @@ test('both Quick notes save the same two keyboard-added items in one Markdown no
     expect(writes).toHaveLength(writeCount);
     if (evidence) await page.screenshot({ path: join(evidence, source + '-checklist.png') });
     await dialog.getByRole('button', { name: 'Save to Inbox' }).press('Enter');
-    await expect(page.getByText('Saved to My Notes → Inbox.', { exact: false })).toBeVisible();
+    const message = page.getByRole('status').filter({ hasText: receipt });
+    await expect(message).toHaveText(source === 'hq' ? `${receipt} ${tip}` : receipt);
+    if (evidence) await page.screenshot({ path: join(evidence, source + '-saved.png') });
     expect(writes.slice(writeCount)).toEqual([brain + '/capture']);
     const added = readdirSync(inbox).filter(name => !before.has(name));
     expect(added).toHaveLength(1);
     const note = readFileSync(join(inbox, added[0]), 'utf8');
     expect(note).toContain(`\n---\n${markdown}\n\nCaptured by Ori on `);
   }
+});
+
+test('a fresh tab learns from a confirmed typed checklist, not a plain note or a failed save', async ({
+  page
+}) => {
+  await installLocalCdn(page);
+  await page.goto('/my-notes');
+  const open = page.getByRole('button', { name: 'Quick note', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Quick note' });
+  const field = dialog.getByRole('textbox');
+  await open.press('Enter');
+  await field.fill('A note about the week.');
+  await dialog.getByRole('button', { name: 'Save to Inbox' }).press('Enter');
+  const message = page.locator('[data-my-notes-notice]');
+  await expect(message).toHaveText(receipt);
+  await open.press('Enter');
+  await field.fill(markdown);
+  await page.route(
+    `**${brain}/capture`,
+    route => route.fulfill({ status: 503, json: { error: 'Please try again.' } }),
+    { times: 1 }
+  );
+  const before = readdirSync(inbox);
+  const save = dialog.getByRole('button', { name: 'Save to Inbox' });
+  await save.press('Enter');
+  await expect(dialog.getByRole('alert')).toHaveText('Please try again.');
+  await expect(field).toHaveValue(markdown);
+  await expect(page.getByText(tip, { exact: false })).toHaveCount(0);
+  expect(readdirSync(inbox)).toEqual(before);
+  if (evidence) await page.screenshot({ path: join(evidence, 'my-notes-failed.png') });
+  await save.press('Enter');
+  await expect(message).toHaveText(`${receipt} ${tip}`);
+});
+
+test('a read-only notebook offers the example in both places, never a write action', async ({
+  page,
+  baseURL
+}) => {
+  await installLocalCdn(page);
+  execFileSync('./scripts/my-notes-demo-source.sh', [new URL(baseURL!).port, 'external', sandbox!]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(hq + '?mode=map');
+  await page
+    .getByRole('region', { name: 'HQ grounds' })
+    .locator('[data-cmd-hq-station="second-brain"]')
+    .press('Enter');
+  const inventory = page.getByRole('dialog', { name: 'Note inventory' });
+  await expect(inventory.getByText(editorHint, { exact: false })).toBeVisible();
+  await expect(
+    inventory.getByRole('button', { name: /Quick note|Add to-do|Save to Inbox/ })
+  ).toHaveCount(0);
+  if (evidence) await page.screenshot({ path: join(evidence, 'hq-read-only.png') });
+  await inventory.getByRole('link', { name: 'Open My Notes' }).press('Enter');
+  await expect(page.getByText(editorHint, { exact: false })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: /Quick note|first note|Add to-do|Save to Inbox/ })
+  ).toHaveCount(0);
+  if (evidence) await page.screenshot({ path: join(evidence, 'my-notes-read-only.png') });
 });

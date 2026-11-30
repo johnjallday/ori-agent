@@ -1,4 +1,4 @@
-import { checklistControls } from './quick-note-checklist.js';
+import { checklistControls, checklistReceipt } from './quick-note-checklist.js';
 import { HQCaptureDraft, hqCaptureReference } from './hq-quick-capture.js';
 
 // The Quick note contract, shared with HQ's capture: every note goes to the
@@ -118,6 +118,10 @@ export class MyNotesQuickNote {
     this.firstNote = firstNote;
     // A refresh of the same connection leaves the field (and its caret) alone.
     if (!this.dialog.open || this.shape() === before) return;
+    if (!this.stranded && !hqCaptureReference(view)) {
+      this.dialog.close();
+      return;
+    }
     const inside = this.dialog.contains(document.activeElement);
     this.render();
     if (inside) this.focusField();
@@ -157,13 +161,14 @@ export class MyNotesQuickNote {
 
   async submit() {
     if (this.draft.busy || this.stranded) return;
+    const submittedText = this.draft.text;
     const pending = this.draft.save(hqCaptureReference(this.view));
     this.render();
     const ok = await pending;
     if (ok) {
       this.firstNote = false;
       if (this.dialog.open) this.dialog.close();
-      this.saved(QUICK_NOTE_RECEIPT);
+      this.saved(checklistReceipt(QUICK_NOTE_RECEIPT, submittedText));
       return;
     }
     if (this.dialog.open) {

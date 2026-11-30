@@ -19,6 +19,7 @@
  * lands after it was closed, reopened or the connection changed.
  */
 
+import { checklistReceipt, EDITOR_LIST_HINT } from './quick-note-checklist.js';
 import { notesPost, notesRequest } from './notes-api.js';
 import { HQCaptureDraft, MY_NOTES_URL, hqCaptureReference } from './hq-quick-capture.js';
 import { myNotesNoteURL } from './my-notes-arrival.js';
@@ -115,7 +116,7 @@ export function connectionCopy(state) {
         ? null
         : {
             title: state.name || 'Your notebook',
-            body: 'Open My Notes to browse it.',
+            body: state.owned ? 'Open My Notes to browse it.' : EDITOR_LIST_HINT,
             tone: 'quiet',
             action: 'Open My Notes'
           };
@@ -538,7 +539,7 @@ export class HQNoteInventory {
     return {
       heading: 'In this folder',
       countText: count.text,
-      scope: name + ' is a connected folder: Ori lists its names here and never changes it.',
+      scope: `${name} is a connected folder: Ori lists its names here and never changes it. ${EDITOR_LIST_HINT}`,
       crumbs: [{ label: name }, ...this.path.map(part => ({ label: part }))],
       selectedId: this.selected?.id || '',
       groups: [
@@ -756,6 +757,7 @@ export class HQNoteInventory {
     const ref = this.captureRef();
     if (!ref) return;
     const session = this.session;
+    const submittedText = draft.text;
     const pending = draft.save(ref, this.post);
     this.render();
     const saved = await pending;
@@ -770,7 +772,7 @@ export class HQNoteInventory {
     }
     this.capturing = false;
     this.pane = this.paneBeforeCapture || (this.selected ? 'inspector' : 'slots');
-    this.announce(draft.receipt || 'Saved to My Notes → Inbox.');
+    this.announce(checklistReceipt(draft.receipt, submittedText));
     // The real Inbox, listed again; never a count made up here.
     if (this.state.owned) void this.listings.loadSection('inbox');
     this.render();
@@ -1001,7 +1003,16 @@ export class HQNoteInventory {
       plus.setAttribute('aria-hidden', 'true');
       quick.append(
         plus,
-        el(doc, 'span', '', this.draft.text ? 'Quick note (draft)' : 'Quick note')
+        el(
+          doc,
+          'span',
+          '',
+          this.draftStranded()
+            ? 'Unsent note'
+            : this.draft.text
+              ? 'Quick note (draft)'
+              : 'Quick note'
+        )
       );
       nodes.push(quick);
     }
