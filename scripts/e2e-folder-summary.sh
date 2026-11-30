@@ -23,6 +23,9 @@ for port in "$model_port" "$app_port"; do
 done
 unset CODEX_HOME OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY
 export ORI_DEMO_NO_CODEX=1
+# Upgrade from the historical release to the compiled, published fallback, not
+# an arbitrary newer release that appears after this fixture was reviewed.
+if (( upgrade )); then export ORI_INTEGRATION_RELEASES_API=http://127.0.0.1:9; fi
 export LM_STUDIO_BASE_URL="http://127.0.0.1:$model_port/v1"
 exec ./scripts/e2e-fresh.sh --port "$app_port" --sandbox-env ORI_FOLDER_SUMMARY_SANDBOX \
   --env "ORI_FOLDER_SUMMARY_MODEL_PORT=$model_port" --env "ORI_FOLDER_SUMMARY_EVIDENCE=$evidence" \

@@ -21,8 +21,8 @@ import { installLocalCdn } from './helpers/offline-cdn';
  * needs a separate explicit manager Open & hire. Both keep automatic placement and Move.
  *
  * Only model replies are scripted; use a disposable real-candidate sandbox.
- * Candidates must satisfy Ori's current reviewed floors (REAPER >=0.12.0,
- * Music >=0.5.0); --music-ref can select an existing release without switching
+ * Candidates must satisfy Ori's current reviewed floors (REAPER >=0.13.0,
+ * Music >=0.6.0); --music-ref can select an existing release without switching
  * its checkout. An older installed candidate is correctly refused, not a pass.
  *
  *   LM_STUDIO_BASE_URL=http://127.0.0.1:8940/v1 LM_STUDIO_MODEL=ori-synthetic-model \
@@ -39,7 +39,7 @@ import { installLocalCdn } from './helpers/offline-cdn';
 const SONG = process.env.NARRATED_SONG || '';
 const SECOND_SONG = process.env.NARRATED_SECOND_SONG || '';
 const MODE = process.env.NARRATED_MODE || 'installed';
-const HOME = 'Music Production Home';
+const HOME = 'Music Production';
 
 test.describe.configure({ mode: 'serial' });
 test.use({ viewport: { width: 1280, height: 1000 }, actionTimeout: 15_000 });

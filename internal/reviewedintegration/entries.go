@@ -4,18 +4,18 @@ package reviewedintegration
 // Ori installs the latest stable release at or above MinimumVersion and falls
 // back to FallbackCommit when that release cannot be resolved. A fallback commit
 // is recorded only after verifying the published asset against that commit's
-// manifest. See docs/reaper-integration.md for the v0.12.1 verification evidence.
+// manifest. See docs/reaper-integration.md for the release verification evidence.
 var builtInEntries = mustRegistry([]Entry{
 	{
-		Key: "ori_reaper", PluginID: "reaper-plugin", MinimumVersion: "0.12.1",
+		Key: "ori_reaper", PluginID: "reaper-plugin", MinimumVersion: "0.13.0",
 		DisplayName:  "REAPER",
 		InstallTitle: "Install Ori REAPER Plugin",
 		InstallDescription: "Ori's REAPER integration is a local integration for Ori, not an audio plug-in, VST, " +
 			"effect, or instrument. It will not appear in REAPER's FX browser.",
 		SourceRepository: "https://github.com/johnjallday/reaper-plugin",
-		FallbackCommit:   "2c4044171f349d74cf2ab0ee6142bbb23a7c571c", SourceFormat: reviewedClaudeFormat,
+		FallbackCommit:   "e4b3898ca63c697fd98b371c640b932698dfea0c", SourceFormat: reviewedClaudeFormat,
 		PublisherLabel: "Ori", SourceLabel: "johnjallday/reaper-plugin",
-		ExpectedBlueprintID: "reaper-song", MinimumBlueprintVersion: 10,
+		ExpectedBlueprintID: "reaper-song", MinimumBlueprintVersion: 11,
 		ExpectedProgramID: "music-producer-assistant", ExpectedProgramSchema: 1,
 		RequiredHostFeatures: []string{
 			"independent_program_homes_v1",
@@ -35,17 +35,13 @@ var builtInEntries = mustRegistry([]Entry{
 // builtInHomeProviders are reviewed plugins that contribute only an independent
 // Assistant Program Home. Same floor rule as above; a content-only release has
 // no platform asset, so its fallback commit is verified against the published
-// tag alone. See docs/architecture/independent-program-homes.md for the v0.1.0,
-// v0.3.0 and v0.5.0 evidence.
+// tag. See docs/architecture/independent-program-homes.md for release evidence.
 var builtInHomeProviders = mustHomeProviders([]HomeProvider{
 	{
-		Key: "music_project_management", PluginID: "music-project-management", MinimumVersion: "0.5.0",
+		Key: "music_project_management", PluginID: "music-project-management", MinimumVersion: "0.6.0",
 		DisplayName:      "Music Project Management",
 		SourceRepository: "https://github.com/johnjallday/music-project-management",
-		// v0.5.0: the Home's project_card words (Song, Songs and assistants,
-		// tracks/BPM/length) and the Key, Reference tracks and Mix notes card
-		// fields; requires 0.4.0's three host features plus project_card_words_v1.
-		FallbackCommit: "c420507da24c1fc007d794f3e8974231dd2c5d4a", SourceFormat: reviewedClaudeFormat,
+		FallbackCommit:   "2e98d840fe9c13debb55398b52703dcb543872de", SourceFormat: reviewedClaudeFormat,
 		PublisherLabel: "Ori", SourceLabel: "johnjallday/music-project-management",
 		ProgramID: "music-producer-assistant", HomeSchemaVersion: 1,
 		RequiredHostFeatures: []string{
@@ -53,6 +49,7 @@ var builtInHomeProviders = mustHomeProviders([]HomeProvider{
 			"home_profile_v1",
 			"resource_workspaces_v1",
 			"project_card_words_v1",
+			"home_creation_name_v1",
 		},
 		ExpectedProtocol: 1,
 		ReleaseReady:     true,

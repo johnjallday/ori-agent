@@ -215,9 +215,9 @@ test(`music wizard ${responseCase || 'automatic'}: explicit review, preserved cr
     .locator('[data-source-setup-summary]')
     .getByRole('button', { name: 'View setup status', exact: true })
     .click();
-  await expect(dialog).toContainText('Music Production Home');
+  await expect(dialog).toContainText(homes[0].name);
   await expect(
-    dialog.getByRole('button', { name: 'Go to Music Production Home', exact: true })
+    dialog.getByRole('button', { name: `Go to ${homes[0].name}`, exact: true })
   ).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Set up Home', exact: true })).toHaveCount(0);
   expect(await musicHomeResourceCounts(request, homes[0].id)).toEqual(counts);

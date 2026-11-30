@@ -124,12 +124,15 @@ func installPublishedRelease(t *testing.T, entry reviewedintegration.Entry, rele
 		installed[0].Version != target.Version || !installed[0].Enabled {
 		t.Fatalf("published install identity/enablement: %#v err=%v (want %s)", installed, err, target.Source)
 	}
+	if fallback && !plugin.DeclaresProjectRecents(installed[0]) {
+		t.Fatal("reviewed fallback does not provide the installed private Recent Projects reader")
+	}
 	artifacts := installed[0].ResolvedArtifacts
 	if len(artifacts) != 1 || !artifacts[0].Available {
 		t.Fatalf("unexpected verified release artifact: %#v", artifacts)
 	}
-	if fallback && (artifacts[0].Size != 9459650 ||
-		artifacts[0].SHA256 != "5be4328ab818f4dfeba9cc8187d147dfaa0628c37bbf48221f39555b0dbd6877") {
+	if fallback && (artifacts[0].Size != 9476562 ||
+		artifacts[0].SHA256 != "082c52ab953dac9dea77afa0e70911b35b6918dcc1e850e12c9733973ba723f6") {
 		t.Fatalf("fallback release artifact changed: %#v", artifacts)
 	}
 	// Whatever the release, the managed bytes must hash to the digest its own

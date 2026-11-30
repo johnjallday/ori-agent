@@ -212,10 +212,10 @@ automatically.
 
 ## Limitations
 
-- The reviewed REAPER floor is 0.12.1 at
-  `2c4044171f349d74cf2ab0ee6142bbb23a7c571c`, with blueprint v10 and the split
-  project declaration (one REAPER Assistant). It needs a Music Production Home
-  (Home schema/version 1) from Music Project Management 0.1.0 or later.
+- The reviewed REAPER floor is 0.13.0 at
+  `e4b3898ca63c697fd98b371c640b932698dfea0c`, with Song blueprint v11 and one
+  REAPER Assistant. The referenced Home schema/version remains 1; Ori’s reviewed
+  Music Project Management floor is 0.6.0.
 - Disposable Chromium acceptance covers music-only, Music-first, REAPER-first,
   REAPER-only standalone, two linked projects, one reviewed inert handoff,
   provider removal/reinstall, and a controlled restart. It does not configure a
@@ -224,6 +224,5 @@ automatically.
   recorded keys and are not adopted by name, rewritten, relinked, or converted.
 - The destination card uses the declared name; its receipt has no name input.
   Rename the Home afterwards, or create it from Group Templates.
-- Delivery order was the compatible Ori RC, Music Project Management, then the
-  compatible REAPER release. Stable rollout still requires validation and
-  promotion of the Ori release candidate containing this reviewed floor.
+- Changing the reviewed floors does not install either plugin. Stable distribution
+  of these floors follows the normal Ori release process.
