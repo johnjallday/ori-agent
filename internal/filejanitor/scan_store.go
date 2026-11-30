@@ -151,6 +151,8 @@ type ScanState struct {
 	// review (see send_suggestion.go). Display only: a suggestion never becomes a
 	// choice by itself. An older build drops them, which loses the suggestion.
 	Suggestions []SendSuggestion `json:"suggestions,omitempty"`
+	// ReturnHistory compares two bounded Documents scans independently of pending batches.
+	ReturnHistory *returnHistory `json:"return_review,omitempty"`
 	// ScanOperations are bounded operation-specific acknowledgments written in
 	// the same atomic record as their batch/candidates/settling observations.
 	ScanOperations []ScanOperationReceipt `json:"scan_operations,omitempty"`

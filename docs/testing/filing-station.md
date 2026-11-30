@@ -64,6 +64,37 @@ for an earlier kept Documents review; its own File and Put back still check the
 current folder. No automatic filing, folder moves, cleanup by path, or change
 to the Home map is in scope.
 
+## Documents: return to a review
+
+Use the split-profile demo above. Put `Acme-proposal.pdf` in the demo's
+`home/Documents`, let it settle, and scan it with monitoring off. Open the
+Documents workspace **Map → Filing station → Review**.
+
+1. Under **Since last review**, the first scan establishes a baseline. Choose
+   **Review files → Waiting for…** beside the proposal. Enter `client signature`
+   and press **Save reason**. Reopen Review: the note is visible without
+   expanding the list. An unchanged rescan produces no new filing candidate.
+2. Add a settled receipt, edit the proposal **in place**, and scan again.
+   **Review just changes** shows the receipt as **New**, the proposal as
+   **Changed**, and asks **Still waiting for client signature?**. Reopening the
+   same scan keeps the comparison. Check both source files are still in place.
+3. **Still waiting** confirms the current version, **Edit reason** changes the
+   note, and **Bring back to review** removes it. Scan again for a fresh filing
+   choice; none of these actions is permission to move the file.
+4. Set a note, then replace the proposal with a *different* file at that name.
+   Its next scan must not inherit the note. Change the approved folder; the
+   previous comparison must not appear. Relinking back starts a new baseline.
+
+This is a comparison of observed loose files, not a backup, deletion report,
+content check or watcher. If stable file identity is unavailable, a same-name
+file is **Not compared** and can't inherit a waiting note. The reproducible
+browser check runs against a real server and needs no provider key:
+
+```sh
+ORI_DEMO_SPLIT_PROFILE=1 ./scripts/e2e-fresh.sh --port 8984 \
+  --sandbox-env ORI_RETURN_REVIEW_SANDBOX tests/documents-filing-return.spec.ts -- --workers=1
+```
+
 ## Repeatable isolated checks
 
 ```sh

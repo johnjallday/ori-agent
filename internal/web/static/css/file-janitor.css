@@ -18,6 +18,33 @@
   }
 }
 
+.fj-return-review {
+  padding: 1rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.5rem;
+  margin-bottom: 1rem;
+  overflow-wrap: anywhere;
+}
+.fj-return-review .fj-link + .fj-link {
+  margin-inline-start: 1rem;
+}
+.fj-return-files {
+  max-height: 16rem;
+  overflow-y: auto;
+}
+.fj-return-row {
+  padding-block: 0.35rem;
+}
+.fj-return-row > span,
+.fj-waiting-reason {
+  display: block;
+}
+.fj-waiting-editor {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: end;
+}
 .fj-shelves-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
