@@ -289,10 +289,6 @@ test.describe.serial('work folder markers', () => {
     }
     await page.goto(`/workspaces/${f.b.folder_slug}?mode=details`);
     await page
-      .getByRole('dialog', { name: 'Hire a Commander for this workspace?' })
-      .getByRole('button', { name: 'Not now' })
-      .click();
-    await page
       .locator('.ws-cmd-anchor-details')
       .getByRole('button', { name: 'Relink', exact: true })
       .click();

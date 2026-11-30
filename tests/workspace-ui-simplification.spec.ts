@@ -622,15 +622,11 @@ test('overview: an explicitly agentless workspace retains its real hire and team
     )
       writes.push(request.url());
   });
-  // Preserve and decline the existing setup confirmation normally; never
-  // remove its backdrop or manufacture a staffed workspace to bypass it.
-  const setup = page.getByRole('dialog', {
-    name: 'Hire a Commander for this workspace?',
-    exact: true
-  });
-  await expect(setup).toBeVisible();
-  await setup.getByRole('button', { name: 'Not now', exact: true }).click();
-  await expect(setup).toBeHidden();
+  // Staffing stays voluntary: an empty project is ready to write in.
+  await expect(page.getByRole('button', { name: 'Write a note', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('dialog', { name: 'Hire a Commander for this workspace?' })
+  ).toBeHidden();
   await page.locator('[data-cmd-team-toggle]').click();
   await expect(page.locator('.ws-cmd-garrison [data-cmd-add-agent]')).toBeVisible();
   expect(writes).toEqual([]);

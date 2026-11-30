@@ -519,10 +519,6 @@ test('a linked alternate opens only by explicit sandbox dispatch; disconnect ref
     'native open is Mac-only'
   );
   await page.goto(`/workspaces/${slug}?mode=files`);
-  await page
-    .getByRole('dialog', { name: 'Hire a Commander for this workspace?' })
-    .getByRole('button', { name: 'Not now' })
-    .click();
   const sent: string[] = [];
   page.on('request', r => {
     if (r.url().endsWith(`${api}/open`)) sent.push(r.postDataJSON().path);
