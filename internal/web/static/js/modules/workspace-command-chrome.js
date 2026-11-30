@@ -13,16 +13,17 @@ export function chromeText(value) {
 export function workspaceNavigationHTML({
   mode,
   dashboard = false,
+  musicHome = false,
   ticketCount = '—',
   ticketDescription = '',
   ticketAlert = false
 }) {
   const modes = [
-    ['details', 'Overview'],
+    ['details', musicHome ? 'Dashboard' : 'Overview'],
     ['map', 'Map'],
     ['files', 'Files'],
     ['tickets', 'Tickets'],
-    ...(dashboard ? [['dashboard', 'Dashboard']] : [])
+    ...(dashboard ? [['dashboard', musicHome ? 'Custom dashboard' : 'Dashboard']] : [])
   ];
   return (
     '<nav class="ws-cmd-view-switch" aria-label="Workspace views">' +

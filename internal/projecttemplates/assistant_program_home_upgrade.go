@@ -23,6 +23,8 @@ type HomeRolePromptChange struct {
 // HomeUpgradeChange is what an accepted newer release of one Home declaration
 // changes for a Home that already exists.
 type HomeUpgradeChange struct {
+	// AddedDefaultHomeName is shown in the review, never written to a workspace.
+	AddedDefaultHomeName string
 	// RolePrompts are the roles whose system prompt changed, in declaration order.
 	RolePrompts []HomeRolePromptChange
 	// AddsHomeProfile is true when the newer release adds a profile card the
@@ -41,9 +43,11 @@ type HomeUpgradeChange struct {
 }
 
 // AcceptedHomeChange compares two releases of one Home declaration and accepts
-// exactly four classes of difference, alone or together:
+// the following differences, alone or together:
 //
 //   - guidance only: role prompts changed (GuidanceOnlyHomeChange);
+//   - additive creation default: a suggestion for future groups, not a change
+//     to the station name or the name of any workspace;
 //   - additive profile: the newer release adds a `home_profile` section and
 //     the installed one has none;
 //   - additive project-card words: the newer release adds a `project_card`
@@ -61,6 +65,10 @@ type HomeUpgradeChange struct {
 // workspace up.
 func AcceptedHomeChange(current, next AssistantProgramHome) (HomeUpgradeChange, error) {
 	change := HomeUpgradeChange{}
+	if current.DefaultHomeName == "" && next.DefaultHomeName != "" {
+		change.AddedDefaultHomeName = next.DefaultHomeName
+		next.DefaultHomeName = ""
+	}
 	if current.HomeProfile == nil && next.HomeProfile != nil {
 		change.AddsHomeProfile, change.HomeProfileTitle = true, next.HomeProfile.Title
 		// Set the added section aside; everything else must still be

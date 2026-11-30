@@ -14,6 +14,38 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
+// Bind the synthetic Song's empty team to the installed declaration. Filling
+// the role later goes through the ordinary owner API, not fixture metadata.
+func pinResumeSongTeam(t *testing.T, ws *workspace.Workspace, installed []plugin.InstalledPlugin, home *workspace.AssistantProgramHomeOwner) {
+	t.Helper()
+	for _, p := range installed {
+		if p.Name != "reaper-plugin" {
+			continue
+		}
+		for _, b := range p.ResolvedBlueprints {
+			team := b.Template.AssistantProject
+			if b.ID != "reaper-song" || team == nil {
+				continue
+			}
+			owner := &workspace.AssistantProjectProviderOwner{
+				PluginID: p.Name, PluginVersion: p.Version, BlueprintID: b.ID, BlueprintVersion: b.Version,
+				ProjectTeamID: team.ID, ProjectTeamSchema: team.SchemaVersion, ProjectTeamVersion: team.Version,
+				ProjectTeamDigest: projecttemplates.AssistantProjectDigest(team),
+				PluginGeneration:  p.EvidenceGeneration(), ComponentFingerprint: p.ComponentFingerprint,
+			}
+			roles, ok := plugin.ExactIndependentProjectRoles(installed, home, owner)
+			if !ok {
+				t.Fatal("Song team pin is unavailable")
+			}
+			link := ws.GetAssistantProjectLink()
+			link.HomeProvider, link.ProjectProvider, link.ProjectRoles = home, owner, roles
+			ws.SetAssistantProjectLink(link)
+			return
+		}
+	}
+	t.Fatal("missing installed Song blueprint")
+}
+
 // Export ordinary portable workspaces for the real import API. No running
 // database is edited. The provider pin comes from the sandbox's actual install.
 func TestExportMapFinderFixture(t *testing.T) {
@@ -115,7 +147,27 @@ func TestExportMapFinderFixture(t *testing.T) {
 	doc.Entries[0].Link = stale
 	doc.Entries[0].Fields.DisplayName = "Old mix"
 	doc.Entries[1].Fields.DisplayName = "Old mix"
-	for _, v := range []string{"EP", "Demo", "Unsupported", "Offline"} {
+	places := []string{"EP", "Demo", "Unsupported", "Offline"}
+	resume := os.Getenv("ORI_MUSIC_RESUME_ACCEPTANCE") == "1"
+	if resume {
+		places = append(places, "First Light", "Coda")
+		// A real inert user-authored dashboard, not a stubbed surface response.
+		homeFolder, err := folders.GetFolderPath(home.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dashboard := filepath.Join(homeFolder, workspace.SidecarDirName, workspace.CustomDashboardDirName)
+		mkdir(dashboard)
+		if err := os.WriteFile(filepath.Join(dashboard, workspace.CustomDashboardEntryAsset), []byte("<!doctype html><title>My mix notes</title><h1>My mix notes</h1>"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// Real synthetic file outside the library with the same basename.
+		mkdir(filepath.Join(root, "Unlisted"))
+		if err := os.WriteFile(filepath.Join(root, "Unlisted", "Take.rpp"), []byte("unlisted fixture"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, v := range places {
 		rel := v + "/Night Drive"
 		dir := filepath.Join(source, rel)
 		mkdir(dir)
@@ -145,10 +197,45 @@ func TestExportMapFinderFixture(t *testing.T) {
 			e.Fields.Stage = "mixing"
 			e.Fields.NextAction = "Comp the bridge."
 			e.Link = ep
+			if err := folders.Update(ep.WorkspaceID, func(ws *workspace.Workspace) error {
+				if resume {
+					pinResumeSongTeam(t, ws, plugins, pin)
+				}
+				return attachFixtureProject(ws, "Project folder", dir, "Take.rpp", "project-source")
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if resume && (v == "First Light" || v == "Coda") {
+			e.Fields.DisplayName = v
+			if v == "First Light" {
+				e.Link = linkedChild("resume-child-a", "First Light workspace")
+				if err := folders.Update(e.Link.WorkspaceID, func(ws *workspace.Workspace) error {
+					return attachFixtureProject(ws, "Project folder", dir, "Take.rpp", "project-source")
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if resume {
+			// A leads saved dates; B/EP leads the synthetic REAPER list. No save or open is inferred.
+			saved := now.Add(-24 * time.Hour)
+			if v == "First Light" {
+				saved = now
+			}
+			for _, name := range files {
+				if err := os.Chtimes(filepath.Join(dir, name), saved, saved); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e.Observations[0].FileModifiedAt = saved
 		}
 		doc.Entries = append(doc.Entries, e)
 	}
 	doc.Sessions = []StudioSession{{ID: "session", EntryID: "EP", Revision: 1, Goal: "Pick a take", Recap: "Kept take 3", State: "accepted", Author: "local", UpdatedAt: now, AcceptedAt: &now}}
+	if resume {
+		doc.Sessions[0].Recap = "Compare the two vocal takes"
+	}
 	doc.Revision++
 	if !doc.valid(scope) {
 		t.Fatal("invalid fixture")
@@ -161,6 +248,9 @@ func TestExportMapFinderFixture(t *testing.T) {
 		s := ws.GetAssistantProgramState()
 		s.ProjectLibrary = data
 		s.LinkedProjectIDs = []string{ep.WorkspaceID, stale.WorkspaceID}
+		if resume {
+			s.LinkedProjectIDs = append(s.LinkedProjectIDs, "resume-child-a")
+		}
 		ws.SetAssistantProgramState(s)
 		return nil
 	}); err != nil {

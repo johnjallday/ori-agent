@@ -83,6 +83,9 @@ const (
 	// each song's facts. An older host decodes the key strictly and rejects the
 	// whole package, so a release that declares it requires this feature.
 	HostFeatureProjectFactsV1 = "project_facts_v1"
+	// HostFeatureHomeCreationNameV1 gates a new-group default without changing
+	// the pinned station_name of any existing independent Home.
+	HostFeatureHomeCreationNameV1 = "home_creation_name_v1"
 )
 
 // hostFeatures is what this build advertises. It is the one list: a second copy
@@ -102,6 +105,7 @@ var hostFeatures = []string{
 	HostFeatureResourceWorkspacesV1,
 	HostFeatureProjectCardWordsV1,
 	HostFeatureProjectFactsV1,
+	HostFeatureHomeCreationNameV1,
 }
 
 // HostFeatures returns the features this build advertises, newest last.
@@ -493,6 +497,11 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "assistant_program_homes requires independent_program_homes_v1", nil)
 		}
 	}
+	for _, home := range c.AssistantProgramHomes {
+		if _, declared := seenHostFeatures[HostFeatureHomeCreationNameV1]; home.DefaultHomeName != "" && !declared {
+			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "default_home_name on a Home requires home_creation_name_v1", nil)
+		}
+	}
 	for index := range c.AssistantProgramHomes {
 		if c.AssistantProgramHomes[index].HomeProfile == nil {
 			continue
@@ -526,6 +535,9 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 	}
 	if err := validateSetupQuests(c); err != nil {
 		return contributionError(CodeContributionInvalid, "manifest", "setup_quests", "setup quest declarations are invalid", err)
+	}
+	if _, valid := recentDeclaration(c); !valid {
+		return contributionError(CodeContributionInvalid, "services", recentOperation, "the recent-project reader must be private and match its v1 contract", nil)
 	}
 	return validateContributionComponents(c)
 }

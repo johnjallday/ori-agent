@@ -117,10 +117,12 @@ type Plan struct {
 
 // PlanProgram is one Home declaration the package contributes.
 type PlanProgram struct {
-	ProgramID           string                                  `json:"program_id"`
-	From                workspace.AssistantProgramHomeOwner     `json:"from"`
-	ToDeclarationDigest string                                  `json:"to_declaration_digest"`
-	RolePrompts         []projecttemplates.HomeRolePromptChange `json:"role_prompts"`
+	// AddedDefaultHomeName is disclosed in the review but is not a rebind operation.
+	AddedDefaultHomeName string                                  `json:"added_default_home_name,omitempty"`
+	ProgramID            string                                  `json:"program_id"`
+	From                 workspace.AssistantProgramHomeOwner     `json:"from"`
+	ToDeclarationDigest  string                                  `json:"to_declaration_digest"`
+	RolePrompts          []projecttemplates.HomeRolePromptChange `json:"role_prompts"`
 	// AddsHomeProfile says the newer release adds a profile card to this Home
 	// declaration; HomeProfileTitle is the card's declared title. The card is
 	// empty after the upgrade: nothing is detected or read until the owner

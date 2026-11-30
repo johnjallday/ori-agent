@@ -82,6 +82,7 @@ type Handler struct {
 	runtimeResolver          chatRuntimeResolver
 	projectLibraryEvidence   func(projectlibrary.Scope, *workspace.Workspace) bool
 	resourceCatalogs         func() *resourcecatalog.Service
+	recentProjects           recentManagerProjection
 	toolCallStore            session.ToolCallStore
 	calendarOpsPreference    chatCalendarOpsPreference
 	backupAdvisorReader      backupAdvisorReader
@@ -625,6 +626,18 @@ func (h *Handler) findTool(ag *resolvedChatAgent, toolName string) (toolapi.Tool
 		return nil, false
 	}
 
+	if p := ag.WorkspaceTools; p.usedRecentChatView() {
+		// A model can join a matching song's saved next step, not turn a
+		// shared observation into a note, proposal, Ticket, or external call.
+		switch toolName {
+		case "home_library_detail":
+			return p.recentChat.forMatchedEntry(p.libraryDetailTool()), true
+		case "home_library_sessions":
+			return p.recentChat.forMatchedEntry(p.librarySessionsTool()), true
+		default:
+			return nil, false
+		}
+	}
 	if shouldPreferMCPToolOverUtility(toolName) {
 		if mcpTool, ok := h.findMCPToolByName(ag, toolName); ok {
 			return mcpTool, true
@@ -1209,6 +1222,9 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		if handled {
 			return
 		}
+		// Only a foreground owner conversation gets the optional read, never
+		// the shared workspace-tool factory, planner, task runner or direct tool.
+		h.attachRecentChatView(r, req.RouteContext, normalizedRouteContext, executionAgent, ag)
 		tools = h.buildChatToolList(ag, current, invokedSkill)
 	}
 
@@ -1264,6 +1280,8 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		// Generic workspace context advertises tools for looking things up. A
 		// placement question is advice from saved evidence, never a request to look.
 		toolRuntimeSystemPrompt = "Answer in plain conversation from the saved context below. No tools are available. Do not simulate a lookup or claim to have checked files, notes, or chats."
+	} else if guidance := h.recentProjectsOwnerGuidance(r, ag); guidance != "" {
+		toolRuntimeSystemPrompt += "\n" + guidance
 	}
 	if documents != "" {
 		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + documents)

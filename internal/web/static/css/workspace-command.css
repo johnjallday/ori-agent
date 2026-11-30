@@ -2867,6 +2867,80 @@ button.ws-cmd-rpg-class-card:focus-visible {
   flex-direction: column;
   gap: 18px;
 }
+/* The music desk leads with the producer's note, then the file-save ledger. */
+.ws-music-desk {
+  background: var(--ws-panel);
+  border: 1px solid var(--ws-line-bright);
+  border-top: 3px solid var(--ws-faction);
+  color: var(--ws-ink);
+  padding: clamp(14px, 2vw, 28px);
+  overflow-wrap: anywhere;
+}
+.ws-music-desk header,
+.ws-music-save,
+.ws-music-actions {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+.ws-music-desk header {
+  justify-content: space-between;
+}
+.ws-music-desk h2 {
+  font-size: 1.35rem;
+}
+.ws-music-desk h3 {
+  font-size: 1.1rem;
+  margin: 12px 0 6px;
+}
+.ws-music-desk > h3 {
+  margin-top: 24px;
+}
+.ws-music-recent {
+  border-inline-start: 3px solid var(--ws-faction);
+  margin-block: 18px;
+  padding-inline-start: clamp(12px, 2vw, 22px);
+}
+.ws-music-recent ol {
+  padding-inline-start: 1.6rem;
+}
+.ws-music-recent li {
+  padding: 6px 0 10px 4px;
+}
+.ws-music-recent li::marker {
+  color: var(--ws-ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+.ws-music-recent li strong {
+  font-size: 1.1rem;
+}
+.ws-music-recent small + p {
+  margin-top: 8px;
+}
+.ws-music-desk article {
+  border-top: 1px solid var(--ws-line);
+  padding: 12px 0;
+}
+.ws-music-desk small {
+  color: var(--ws-ink-dim);
+}
+.ws-music-desk p {
+  white-space: pre-line;
+  margin: 4px 0 8px;
+}
+.ws-music-actions:not(:empty) {
+  margin-top: 6px;
+}
+.ws-music-save .ws-music-actions {
+  margin-inline-start: auto;
+}
+.ws-music-save small[role="status"]:not(:empty) {
+  flex-basis: 100%;
+}
+.ws-music-desk small:empty {
+  display: none;
+}
 /* Work first: keep Ori's tactical palette, with one clear verb before setup. */
 .ws-cmd-work-first {
   border: 1px solid var(--ws-line-bright);

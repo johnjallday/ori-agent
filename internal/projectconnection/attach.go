@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/directoryid"
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -38,9 +40,11 @@ type ExistingProjectScan struct {
 	// Candidates are the direct-child regular files whose extension the
 	// blueprint declares, sorted by name.
 	Candidates []string
-	// Digest fingerprints the root and every candidate's name, mode, size, and
-	// modification time, so a later re-scan can tell whether anything changed.
+	// Digest binds the review to the folder and each file's identity and metadata.
 	Digest string
+
+	rootIdentity   string
+	fileIdentities map[string]string // from the same stats as Digest, not a later name lookup
 }
 
 // ScanExistingProject lists the project files a blueprint could attach from
@@ -67,7 +71,9 @@ func ScanExistingProject(selected string, declaration *projecttemplates.AttachEx
 		allowed[strings.ToLower(extension)] = struct{}{}
 	}
 	candidates := make([]string, 0)
-	facts := []string{root, info.ModTime().UTC().Format(time.RFC3339Nano)}
+	rootIdentity := directoryid.Witness(info)
+	fileIdentities := make(map[string]string)
+	facts := []string{root, rootIdentity, info.ModTime().UTC().Format(time.RFC3339Nano)}
 	for _, entry := range entries {
 		if len(candidates) >= maxEntryCandidates {
 			return ExistingProjectScan{}, ErrFolderUnavailable
@@ -80,13 +86,14 @@ func ScanExistingProject(selected string, declaration *projecttemplates.AttachEx
 			continue
 		}
 		candidates = append(candidates, entry.Name())
-		facts = append(facts, entry.Name(), entryInfo.Mode().String(), entryInfo.ModTime().UTC().Format(time.RFC3339Nano), strconv.FormatInt(entryInfo.Size(), 10))
+		fileIdentities[entry.Name()] = directoryid.Witness(entryInfo)
+		facts = append(facts, entry.Name(), fileIdentities[entry.Name()], entryInfo.Mode().String(), entryInfo.ModTime().UTC().Format(time.RFC3339Nano), strconv.FormatInt(entryInfo.Size(), 10))
 	}
 	sort.Strings(candidates)
 	if len(candidates) == 0 {
 		return ExistingProjectScan{}, ErrNoProjectEntry
 	}
-	return ExistingProjectScan{Root: root, Candidates: candidates, Digest: digestStrings(facts...)}, nil
+	return ExistingProjectScan{Root: root, Candidates: candidates, Digest: digestStrings(facts...), rootIdentity: rootIdentity, fileIdentities: fileIdentities}, nil
 }
 
 // SelectProjectEntry chooses the project file to attach. An empty request
@@ -245,18 +252,30 @@ func LockAttachCommit() (unlock func()) {
 	return connectionCommitMu.Unlock
 }
 
-// RecordAttachedProject references root in place on ws and points the typed
-// project-entry locator at entry inside it. Nothing in root is created,
-// copied, moved, or modified. ws.ID must already be final: the reference is
-// owned by that workspace and the resolver rejects a mismatch.
-func RecordAttachedProject(ws *workspace.Workspace, name, root, entry, referenceID string) error {
+// RecordAttachment binds the chosen entry to the scan whose digest the caller
+// verified. Never enroll a file first seen *after* that check. The directory
+// stays where it is and receives no writes. ws.ID must already be final.
+func (scan ExistingProjectScan) RecordAttachment(ws *workspace.Workspace, name, entry, referenceID string) error {
 	if ws == nil || strings.TrimSpace(ws.ID) == "" {
 		return ErrInvalid
+	}
+	fileIdentity, selected := scan.fileIdentities[entry]
+	if !selected {
+		return ErrEntryNotFound
+	}
+	ref := workspace.DirectoryReference{ID: referenceID, Name: name, Path: scan.Root, WorkspaceID: ws.ID}
+	if folderdigest.IsTargetedProjectFile(entry) {
+		// Filesystems without a witness can still attach, but cannot later
+		// launch a file solely because its name matches.
+		ref.AttachedFileStamp = AttachedFileStamp(ref, entry, scan.rootIdentity, fileIdentity)
+		if ref.AttachedFileStamp != "" && CurrentAttachedFileStamp(ref, entry) != ref.AttachedFileStamp {
+			return ErrChanged
+		}
 	}
 	if ws.SharedData == nil {
 		ws.SharedData = map[string]any{}
 	}
-	if err := ws.AddDirectoryReference(workspace.DirectoryReference{ID: referenceID, Name: name, Path: root}); err != nil {
+	if err := ws.AddDirectoryReference(ref); err != nil {
 		return ErrUnavailable
 	}
 	if err := workspace.SetProjectEntryLocator(ws.SharedData, workspace.ProjectEntryLocator{

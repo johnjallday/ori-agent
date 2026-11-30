@@ -149,12 +149,13 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		return nil, ErrNotGuidanceOnly
 	}
 	programs := make([]PlanProgram, 0, len(currentHomes))
-	addsProfile, addsResource, addsProjectCard := false, false, false
+	var addsProfile, addsResource, addsProjectCard, addsDefaultName bool
 	for index := range currentHomes {
 		change, err := projecttemplates.AcceptedHomeChange(currentHomes[index], nextHomes[index])
 		if err != nil {
 			return nil, ErrNotGuidanceOnly
 		}
+		addsDefaultName = addsDefaultName || change.AddedDefaultHomeName != ""
 		addsProfile = addsProfile || change.AddsHomeProfile
 		addsProjectCard = addsProjectCard || change.AddsProjectCard
 		addsResource = addsResource || len(change.AddedResourceAttachments) > 0
@@ -171,7 +172,8 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 			words = nextHomes[index].ProjectCard.Snapshot(next.Name, next.Version)
 		}
 		programs = append(programs, PlanProgram{
-			AddsProjectCard: change.AddsProjectCard, ProjectCardNoun: change.ProjectCardNoun,
+			AddedDefaultHomeName: change.AddedDefaultHomeName,
+			AddsProjectCard:      change.AddsProjectCard, ProjectCardNoun: change.ProjectCardNoun,
 			ProjectCardNounPlural: change.ProjectCardNounPlural, ProjectCardWords: words,
 			ProgramID: home.ID,
 			From: workspace.AssistantProgramHomeOwner{
@@ -202,6 +204,9 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		return nil, ErrNotGuidanceOnly
 	}
 	var setAside []string
+	if addsDefaultName && !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureHomeCreationNameV1) {
+		setAside = append(setAside, plugin.HostFeatureHomeCreationNameV1)
+	}
 	if addsProfile && !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureHomeProfileV1) {
 		setAside = append(setAside, plugin.HostFeatureHomeProfileV1)
 	}

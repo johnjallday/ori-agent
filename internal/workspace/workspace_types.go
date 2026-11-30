@@ -1109,6 +1109,9 @@ type DirectoryReference struct {
 	// Purpose is empty for user-visible references. sample_library references are
 	// owned by the compiled capability and are never exposed as generic file roots.
 	Purpose string `json:"purpose,omitempty"`
+	// AttachedFileStamp compares the exact file selected during project setup.
+	// It grants no access and is never supplied by the desktop-open action.
+	AttachedFileStamp string `json:"attached_file_stamp,omitempty"`
 }
 
 // FileInfo represents information about a file in a directory

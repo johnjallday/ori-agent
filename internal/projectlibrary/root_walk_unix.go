@@ -63,6 +63,24 @@ func openPinnedDirectory(root Root, relative, expectedIdentity string) (int, err
 	return fd, nil
 }
 
+// recentFileIdentity stats exactly one catalogued basename relative to its
+// pinned folder. It neither enumerates the folder nor opens the project.
+func recentFileIdentity(root Root, relative, folderID, name string) string {
+	if folderID == "" || !browserRelative(name, true) || filepath.Base(name) != name {
+		return ""
+	}
+	fd, err := openPinnedDirectory(root, relative, folderID)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = unix.Close(fd) }()
+	var st unix.Stat_t
+	if unix.Fstatat(fd, name, &st, unix.AT_SYMLINK_NOFOLLOW) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG {
+		return ""
+	}
+	return unixIdentity(&st)
+}
+
 // openPinnedProjectFile opens one file of a listed folder for the fact pass:
 // the folder through the pinned no-follow walk, the file itself with
 // O_NOFOLLOW (a symlink fails to open) and O_NONBLOCK (a FIFO cannot stall the

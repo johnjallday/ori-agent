@@ -125,6 +125,12 @@ func TestAssistantProviderUpgradeHTTP(t *testing.T) {
 		t.Fatalf("additive review = %d %s", rr.Code, rr.Body.String())
 	}
 	fake.review.Plan.Programs[0].AddsHomeProfile, fake.review.Plan.Programs[0].HomeProfileTitle = false, ""
+	fake.review.Plan.Programs[0].AddedDefaultHomeName = "New studio"
+	rr = providerUpgradeRequest(t, handler.ReviewAssistantProviderUpgrade, http.MethodPost, station.ID, "/review", "{}")
+	if rr.Code != http.StatusOK || json.Unmarshal(rr.Body.Bytes(), &review) != nil || len(review.Additions) != 1 ||
+		review.Additions[0] != "Suggests “New studio” for new Homes. Existing names stay the same." {
+		t.Fatalf("creation default review = %d %s", rr.Code, rr.Body.String())
+	}
 	for title, want := range map[string]string{
 		"":         "Adds a profile card to this Home. Nothing is detected or read until you open it.",
 		"Our room": "Adds an Our room card to this Home. Nothing is detected or read until you open it.",

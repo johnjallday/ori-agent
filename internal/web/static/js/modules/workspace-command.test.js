@@ -8979,7 +8979,10 @@ test('a populated map keeps its mount key on a count-only change and shows only 
 
 test('Add folder requires the writable owner read for this managed Home', () => {
   const c = detachmentCommandView('group');
-  const hasButton = () => c.renderDetachmentToolbar().includes('+ Add folder');
+  const hasButton = () =>
+    /Add workspace<\/summary>(?:(?!<\/details>).)*data-cmd-home-feed="">From a folder…/.test(
+      c.renderDetachmentToolbar()
+    );
   c.groupTemplateStatus = { kind: 'managed_home' };
   assert.equal(hasButton(), false);
   c.homeMapFolders = { can_add_folder: true, homeID: 'other' };

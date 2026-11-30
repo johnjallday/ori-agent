@@ -419,6 +419,7 @@ type ServerBuilder struct {
 	// projectFactsCall calls an app plugin's project reader (set with the
 	// plugins' surface lifecycle; nil until then).
 	projectFactsCall     projectlibrary.ProjectFactsCaller
+	recentProjectsRead   projectlibrary.RecentReader
 	sampleLibraryService *samplelibrary.Service
 	sampleLibraryHandler *samplelibraryhttp.Handler
 

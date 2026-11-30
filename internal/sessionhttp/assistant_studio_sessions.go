@@ -13,7 +13,7 @@ import (
 // All session operations derive the exact Home and author from the authenticated
 // user. No project filesystem, child agent, task, or DAW access is involved.
 func (h *Handler) GetAssistantStudioResume(w http.ResponseWriter, r *http.Request) {
-	scope, _, ok := h.assistantLibraryScope(w, r)
+	scope, station, ok := h.assistantLibraryScope(w, r)
 	if !ok {
 		return
 	}
@@ -26,7 +26,11 @@ func (h *Handler) GetAssistantStudioResume(w http.ResponseWriter, r *http.Reques
 		respondLibraryReadError(w, err)
 		return
 	}
-	_ = orihttp.RespondSuccess(w, view)
+	_ = orihttp.RespondSuccess(w, struct {
+		projectlibrary.ResumeView
+		ProviderReadOnly bool               `json:"provider_read_only"`
+		ProjectApp       *projectAppDisplay `json:"project_app,omitempty"`
+	}{view, !h.assistantLibraryProviderEvidence(scope, station), libraryProjectApp(scope)})
 }
 
 func (h *Handler) ListAssistantStudioSessions(w http.ResponseWriter, r *http.Request) {

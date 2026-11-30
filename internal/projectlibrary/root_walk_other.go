@@ -18,7 +18,8 @@ type DirectoryRow struct {
 	Unreadable bool
 }
 
-func directoryMatches(Root, string, string) bool { return false }
+func directoryMatches(Root, string, string) bool             { return false }
+func recentFileIdentity(Root, string, string, string) string { return "" }
 
 // Without a descriptor-anchored no-follow open, the fact pass opens nothing.
 func openPinnedProjectFile(Root, string, string, FactsSource) (*os.File, error) {

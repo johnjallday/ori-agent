@@ -212,7 +212,7 @@ func (h *Handler) handleOpenAIToolCalls(
 					if i >= len(execResult.Results) {
 						break
 					}
-					conversation = append(conversation, openai.ToolMessage(execResult.Results[i].Result, tc.ID))
+					conversation = append(conversation, openai.ToolMessage(execResult.Results[i].modelResult(), tc.ID))
 				}
 			},
 			RequestNextResponse: func() (string, []llm.ToolCall, error) {

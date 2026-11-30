@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/johnjallday/ori-agent/internal/plugin"
-	"github.com/johnjallday/ori-agent/internal/projectconnection"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -202,7 +201,7 @@ func TestActivationEligibility_RefusesUnverifiedProvidersOwnersAndRoots(t *testi
 		t.Fatalf("stale blueprint owner: %+v %v", result, err)
 	}
 	owned := &workspace.Workspace{ID: "another-project", Name: "Same song", OwnerUserID: "foreign"}
-	if err := projectconnection.RecordAttachedProject(owned, "Taken", tree.single, "Song.rpp", "foreign-reference"); err != nil {
+	if err := attachFixtureProject(owned, "Taken", tree.single, "Song.rpp", "foreign-reference"); err != nil {
 		t.Fatal(err)
 	}
 	if err := file.Save(owned); err != nil {

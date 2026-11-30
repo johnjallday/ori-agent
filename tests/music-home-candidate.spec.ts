@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { confirmCreatorFinalAction } from './helpers/confirm-reviewed-creation';
 import { goToFiles } from './helpers/home-destination';
 
@@ -31,6 +32,7 @@ interface GroupTemplate {
   revision: string;
   name: string;
   kind: string;
+  proposed_group_name: string;
   availability: { state: string };
   provider: { kind: string; plugin_id: string; plugin_version: string };
   home_roles: Array<{
@@ -96,10 +98,17 @@ test('the exact candidate installs as one content-only Home provider', async ({ 
   expect(music.source).toBe(PLUGIN_PATH);
   expect(plugins.some((plugin: { name: string }) => plugin.name === 'reaper-plugin')).toBe(false);
 
+  const manifest = JSON.parse(readFileSync(join(PLUGIN_PATH, '.ori-plugin/plugin.json'), 'utf8'));
+  const home = manifest.assistant_program_homes.find(
+    (decl: { id: string }) => decl.id === 'music-producer-assistant'
+  );
+  expect(home).toBeTruthy();
+  if (VERSION === '0.6.0') expect(home.default_home_name).toBe('Music Production');
   const entry = await musicTemplate(request);
   expect(entry).toMatchObject({
     kind: 'managed_home',
-    name: 'Music Production Home',
+    name: home.station_name,
+    proposed_group_name: home.default_home_name || home.station_name,
     provider: {
       kind: 'plugin',
       plugin_id: 'music-project-management',
@@ -155,9 +164,8 @@ test('Create Group reviews, staffs, replays, renames, and reuses one empty Home'
   await expect(creator).toBeVisible();
   await expect(creator.locator('#wizardStep1Title')).toHaveText('Choose a group blueprint');
 
-  const music = creator.locator('.workspace-group-template-option', {
-    hasText: 'Music Production Home'
-  });
+  const template = await musicTemplate(request);
+  const music = creator.locator(`[data-group-template-id="${template.id}"]`);
   await expect(music).toContainText(`Plugin: music-project-management ${VERSION}`);
   await expect(music).toContainText('Group roles: Music Portfolio Manager (required)');
   await expect(music).toContainText('Optional: Sample Library Manager');
@@ -171,6 +179,7 @@ test('Create Group reviews, staffs, replays, renames, and reuses one empty Home'
   await expect(creator.locator('#workspaceGroupBlueprintRecap')).toContainText(
     'Music Production Home'
   );
+  await expect(creator.locator('#folderNameInput')).toHaveValue(template.proposed_group_name);
   await creator.locator('#folderNameInput').fill(GROUP_NAME);
   await evidence(page, '02-music-home-details');
   await creator.getByRole('button', { name: 'Continue →' }).click();
@@ -265,9 +274,7 @@ test('Create Group reviews, staffs, replays, renames, and reuses one empty Home'
     })
   );
   const reuseCreator = page.locator('#addFolderModal');
-  const reusable = reuseCreator.locator('.workspace-group-template-option', {
-    hasText: 'Music Production Home'
-  });
+  const reusable = reuseCreator.locator(`[data-group-template-id="${template.id}"]`);
   await expect(reusable).toContainText('Group exists');
   await expect(reusable).toContainText(`Reuses the existing group “${RENAMED_GROUP}”`);
   await reusable.locator('input').check();
@@ -422,4 +429,42 @@ test('Home project shelf initializes by review without a scan or a model', async
   await expect(page.locator('#projectLibraryAdd')).toBeHidden();
   await page.locator('#projectLibraryPanel').scrollIntoViewIfNeeded();
   await evidence(page, '11-project-library-reinstall-still-read-only');
+});
+
+test('Music-only Home refuses Recent Projects without asking for a reader', async ({ request }) => {
+  const installed = await json(await request.get('/api/plugins'));
+  expect(installed.plugins.some((p: { name: string }) => p.name === 'reaper-plugin')).toBe(false);
+  let id = createdHomeID;
+  if (!id) {
+    const t = await musicTemplate(request);
+    const base = '/api/workspaces/group-templates';
+    const input = { group_template_id: t.id, revision: t.revision, name: t.proposed_group_name };
+    const { group_template_review: review } = await json(
+      await request.post(`${base}/review`, { data: input })
+    );
+    const { group_template: home } = await json(
+      await request.post(`${base}/commit`, {
+        data: {
+          ...input,
+          group_review_token: review.review_token,
+          idempotency_key: `music-only-${RUN}`
+        }
+      })
+    );
+    id = home.home_workspace_id;
+  }
+  const endpoint = `/api/workspaces/${id}/assistant-program/library/recent-projects`;
+  const headers = { Origin: new URL(process.env.PLAYWRIGHT_BASE_URL!).origin };
+  const v = await json(await request.post(endpoint, { headers, data: { action: 'view' } }));
+  expect(v).toMatchObject({
+    available: false,
+    enabled: false,
+    shared: false,
+    state: 'unknown',
+    reason: 'provider_unavailable',
+    rows: []
+  });
+  expect(
+    (await request.post(endpoint, { headers, data: { action: 'allow', epoch: v.epoch } })).ok()
+  ).toBe(false);
 });

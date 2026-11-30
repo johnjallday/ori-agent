@@ -440,7 +440,11 @@ test('Set up REAPER builds the split Home through its own routes, once', async (
   ).setup_journey;
   const ready = questGroupStep(journey);
   expect(ready.home_provider).toBeUndefined();
-  expect(ready.preparation).toMatchObject({ exists: false, name: 'Music Production Home' });
+  expect(SONG_TEMPLATE.group_requirement?.default_home_name).toBeTruthy();
+  expect(ready.preparation).toMatchObject({
+    exists: false,
+    name: SONG_TEMPLATE.group_requirement.default_home_name
+  });
   expect(ready.actions.map((action: { id: string }) => action.id)).toEqual(['review_create_group']);
 
   const run = `${QUEST_ROOT}/runs/${encodeURIComponent(journey.run_id)}`;

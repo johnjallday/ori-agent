@@ -88,7 +88,12 @@ var capabilityRows = []CapabilityRow{
 		},
 		Tools: []Tool{
 			{Match: ToolByExtension, Value: ".rpp", ToolID: "reaper", ToolName: "REAPER", HypothesisText: "REAPER may be one of the tools you use.",
-				AppBundles: []string{"REAPER.app", "REAPER64.app"}, TemplateFolders: []string{"ProjectTemplates", "TrackTemplates"}},
+				AppBundles: []string{"REAPER.app", "REAPER64.app"}, TemplateFolders: []string{"ProjectTemplates", "TrackTemplates"},
+				resume: resumePolicy{
+					HomePluginID: "music-project-management", ProgramID: "music-producer-assistant", ManagerRole: "portfolio_manager", HomeSince: "0.6.0",
+					ReaderPluginID: "reaper-plugin", ServiceID: "reaper-service", ReaderSince: "0.13.0", ProjectRole: "reaper-assistant", BlueprintSince: 11,
+					BundleID: "com.cockos.reaper", TeamID: "Y3T58622SG",
+				}},
 			{Match: ToolByExtension, Value: ".logicx", ToolID: "logic-pro", ToolName: "Logic Pro", HypothesisText: "Logic Pro may be one of the tools you use.",
 				AppBundles: []string{"Logic Pro.app", "Logic Pro X.app"}},
 			{Match: ToolByExtension, Value: ".als", ToolID: "ableton-live", ToolName: "Ableton Live", HypothesisText: "Ableton Live may be one of the tools you use.",
@@ -210,14 +215,19 @@ func AllCapabilities() []CapabilityRow {
 	return out
 }
 
+func cloneTools(tools []Tool) []Tool {
+	out := append([]Tool(nil), tools...)
+	for i := range out {
+		out[i].AppNames = append([]string(nil), tools[i].AppNames...)
+		out[i].AppBundles = append([]string(nil), tools[i].AppBundles...)
+		out[i].TemplateFolders = append([]string(nil), tools[i].TemplateFolders...)
+	}
+	return out
+}
+
 func cloneCapability(row CapabilityRow) CapabilityRow {
 	row.Markers = append([]Marker(nil), row.Markers...)
-	row.Tools = append([]Tool(nil), row.Tools...)
-	for i := range row.Tools {
-		row.Tools[i].AppNames = append([]string(nil), row.Tools[i].AppNames...)
-		row.Tools[i].AppBundles = append([]string(nil), row.Tools[i].AppBundles...)
-		row.Tools[i].TemplateFolders = append([]string(nil), row.Tools[i].TemplateFolders...)
-	}
+	row.Tools = cloneTools(row.Tools)
 	if row.Offer != nil {
 		offer := *row.Offer
 		offer.AppPatterns = make([][]string, len(row.Offer.AppPatterns))
@@ -260,7 +270,8 @@ func deriveTables() ([]Marker, []Tool, []ShapeBlueprint) {
 	var blueprints []ShapeBlueprint
 	for _, row := range capabilityRows {
 		markers = append(markers, row.Markers...)
-		tools = append(tools, row.Tools...)
+		// Legacy tool lookups must not alias the reviewed bundle names.
+		tools = append(tools, cloneTools(row.Tools)...)
 		if row.Blueprint.BlueprintID != "" {
 			blueprints = append(blueprints, row.Blueprint)
 		}

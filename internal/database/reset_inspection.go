@@ -57,6 +57,7 @@ func ResetRecordTables() []string {
 		"workspace_folder_reports",      // where a folder agent's report was posted in the Commander's thread, and whether it was seen
 		"workspace_creation_operations", // local reviewed-create delivery receipts; never inferred from portable workspaces
 		"ignored_documents_projects",    // metadata-only suppression, removed before its manager's receipt
+		"music_recent_projects",         // per-Home, installation-local consent and last successful comparison
 		"agent_map_layouts", "agent_map_positions",
 		// The City Economy ledger is an app record: resetting app records
 		// clears the city (both balances and every pending Harvest) and the

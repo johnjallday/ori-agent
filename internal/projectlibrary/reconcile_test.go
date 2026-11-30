@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/johnjallday/ori-agent/internal/projectconnection"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -213,7 +212,7 @@ func TestReconcile_ExactLinkedProjectDirectoryReferenceKeepsPortfolioFields(t *t
 	link := &workspace.AssistantProjectLink{ID: workspace.AssistantProjectLinkID(scope.HomeID, child.ID),
 		StationWorkspaceID: scope.HomeID, Key: key, StateRevision: 1}
 	child.SetAssistantProjectLink(link)
-	if err := projectconnection.RecordAttachedProject(child, "Song", tree.single, "Song.rpp", "approved-directory"); err != nil {
+	if err := attachFixtureProject(child, "Song", tree.single, "Song.rpp", "approved-directory"); err != nil {
 		t.Fatal(err)
 	}
 	if err := file.Save(child); err != nil {

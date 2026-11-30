@@ -278,6 +278,9 @@ func (h *Handler) respondProviderUpgradeReview(w http.ResponseWriter, r *http.Re
 		for _, change := range program.RolePrompts {
 			view.Roles = append(view.Roles, providerUpgradeRoleView{RoleID: change.RoleID, Label: change.Label, Old: change.Old, New: change.New})
 		}
+		if program.AddedDefaultHomeName != "" {
+			view.Additions = append(view.Additions, "Suggests “"+program.AddedDefaultHomeName+"” for new Homes. Existing names stay the same.")
+		}
 		if program.AddsHomeProfile {
 			view.Additions = append(view.Additions, providerUpgradeProfileAddition(program.HomeProfileTitle))
 		}

@@ -123,7 +123,7 @@ type Preview struct {
 	Projection    Projection
 	InputDigest   string
 	OwnerDigest   string
-	selectedRoot  string
+	selectedScan  ExistingProjectScan
 	selectedEntry string
 	// coveringParentID is the folder workspace inside the Home whose anchored
 	// folder contains the selected song folder, chosen from server state.
@@ -257,7 +257,7 @@ func (s *Service) Preview(_ context.Context, scope Scope, request Request) (Prev
 		if chooseErr != nil {
 			return Preview{}, ErrInvalid
 		}
-		preview.selectedRoot = scan.Root
+		preview.selectedScan = scan
 		preview.selectedEntry = entry
 		preview.Projection.SelectedFolder = scan.Root
 		preview.Projection.EntryName = entry
@@ -619,7 +619,7 @@ func (s *Service) ensureChild(scope Scope, request Request, preview Preview, hom
 		child.Mission, child.GoalFirstRunPending = request.Goal, true
 	}
 	if request.ModeID == projecttemplates.ProjectConnectionExistingProject {
-		if err := RecordAttachedProject(child, request.WorkspaceName, preview.selectedRoot, preview.selectedEntry, connectionReferenceID(scope.RunID)); err != nil {
+		if err := preview.selectedScan.RecordAttachment(child, request.WorkspaceName, preview.selectedEntry, connectionReferenceID(scope.RunID)); err != nil {
 			return nil, err
 		}
 	}

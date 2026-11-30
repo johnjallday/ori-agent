@@ -71,6 +71,77 @@ test.beforeAll(async ({ request }) => {
     })
   );
 });
+test('music Dashboard resumes the saved note before Map without changing the library', async ({
+  page
+}) => {
+  await installLocalCdn(page);
+  await page.addInitScript(() => localStorage.setItem('oriWorkspaceCommandViewMode', 'map'));
+  await page.goto(home.split('?')[0]);
+  const dashboard = page.getByRole('button', { name: 'Dashboard', exact: true });
+  await expect(dashboard).toHaveAttribute('aria-pressed', 'true');
+  const desk = page.getByRole('region', { name: 'Project dashboard' });
+  const session = desk.getByRole('article').filter({ hasText: 'Kept take 3' });
+  await expect(session).toContainText('Next step: Comp the bridge.');
+  await expect(desk.getByRole('heading', { name: 'Recently saved' })).toBeVisible();
+  await expect(
+    desk.locator('.ws-music-save').getByRole('button', { name: 'Open workspace' })
+  ).toBeVisible();
+  await desk.screenshot({ path: 'tasks/evidence-music-project-resume/dashboard.png' });
+  await session.getByRole('button', { name: 'Open workspace' }).press('Enter');
+  await expect(page).toHaveURL(/\/workspaces\/ep-workspace$/);
+  await page.goto(home);
+  const menu = page.locator('[data-cmd-add-workspace] > summary');
+  await menu.press('Enter');
+  await expect(page.getByRole('button', { name: 'From a folder…' })).toBeVisible();
+  await menu
+    .locator('..')
+    .locator('.ws-cmd-disclosure-body')
+    .screenshot({ path: 'tasks/evidence-music-project-resume/folder-menu.png' });
+});
+
+test('music Dashboard cancels library-only setup without adopting a song', async ({
+  page,
+  request
+}) => {
+  await installLocalCdn(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const snapshot = async () =>
+    libraryJSON(await request.get(`${base}/projects?folder_sections=1&text=Night`));
+  const before = await snapshot();
+  await page.goto(home.split('?')[0]);
+  const desk = page.getByRole('region', { name: 'Project dashboard' });
+  const song = desk.locator('.ws-music-save').filter({ hasText: '/ Demo' });
+  await song.getByRole('button', { name: 'Set up workspace…' }).press('Enter');
+  const sheet = page.locator('[data-library-sheet="finder-home"]');
+  await expect(sheet.getByRole('radio')).toHaveCount(2);
+  await expect(sheet.locator('input[type="radio"]:checked')).toHaveCount(0);
+  await sheet.screenshot({ path: 'tasks/evidence-music-project-resume/setup-review-narrow.png' });
+  await sheet.getByRole('button', { name: 'Cancel' }).press('Enter');
+  await expect(sheet).toHaveCount(0);
+  await expect(song.getByRole('button', { name: 'Set up workspace…' })).toBeFocused();
+  expect(await snapshot()).toEqual(before);
+  await song.evaluate(row => row.scrollIntoView({ block: 'center' }));
+  await song.screenshot({ path: 'tasks/evidence-music-project-resume/dashboard-narrow.png' });
+});
+
+test('music Dashboard dispatches only a sandboxed targeted request to REAPER', async ({ page }) => {
+  test.skip(
+    process.env.ORI_TEST_VERIFIED_REAPER !== '1',
+    'requires a signed REAPER installation and the no-desktop finder sandbox'
+  );
+  await installLocalCdn(page);
+  await page.goto(home.split('?')[0]);
+  const session = page.getByRole('article').filter({ hasText: 'Kept take 3' });
+  const posted = page.waitForRequest(r => r.url().endsWith('/projects/EP/open-in-app'));
+  await session.getByRole('button', { name: 'Open in REAPER' }).press('Enter');
+  expect((await posted).postDataJSON()).toEqual({ workspace_id: 'finder-child' });
+  await expect(session.getByRole('status')).toContainText(
+    'Request verified. Desktop launches are disabled'
+  );
+  await expect(page).toHaveURL(/\/workspaces\/music-production-home$/);
+  await session.screenshot({ path: 'tasks/evidence-music-project-resume/suppressed-open.png' });
+});
+
 const find = (page: Page) => page.getByRole('button', { name: 'Find on map', exact: true });
 const finder = (page: Page) => page.getByRole('dialog', { name: 'Find', exact: true });
 async function search(page: Page) {
