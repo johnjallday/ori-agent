@@ -241,7 +241,10 @@ test(`a fed ${folderName} folder asks permission once (${entryPoint}, ${theme})`
   expect((await status()).settings.root_path || '').toBe('');
   expect(mutations).toEqual([]);
   await permissions.getByRole('button', { name: 'Build the station', exact: true }).click();
-  await expect(console).toContainText('36 files ready for review. Nothing moved.');
+  // Building now hands back to the ready station on the Map. The console
+  // isn't kept open over it; opening the station is a separate visit.
+  const station = page.locator('[data-cmd-hq-station="file-janitor"]:visible');
+  await expect(station).toContainText('36 to review');
   expect((await status()).settings.root_path).toBe(root);
   expect(mutations.filter(url => /\/(apply|preview|scan|setup)$/.test(url))).toEqual([]);
   expect(mutations.filter(url => new URL(url).pathname.endsWith('/prepare-review'))).toHaveLength(
@@ -249,9 +252,11 @@ test(`a fed ${folderName} folder asks permission once (${entryPoint}, ${theme})`
   );
   expect(await readdir(root)).not.toContain('Filed');
   await page.screenshot({ path: join(evidence, '06-first-review.png'), fullPage: true });
-  await console.getByRole('button', { name: 'Close Filing', exact: true }).click();
+  await page.goto(`${view.route}?view=details`);
+  // The manager's saved recommendation is separate from the installed
+  // station. Assert the actual setup and review counts on Filing itself.
   await expect(page.locator('#workspaceFolderAgentReport')).toContainText(
-    `${folderName} is set up`
+    'Filing recommendation saved'
   );
   await expect(summary).toBeVisible();
   await expect(summary).toContainText(folderName);
