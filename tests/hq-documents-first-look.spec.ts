@@ -414,7 +414,15 @@ test('the manager offers a first look on Open; dismissal and return do not start
     await expect(
       station.getByRole('checkbox', { name: 'Also watch for new files and look once a day' })
     ).not.toBeChecked();
+    const preview = station.getByRole('img', { name: /Filing station preview/ });
+    const depotArt = preview.locator('svg[data-building-variant="depot"]');
+    await expect(depotArt).toBeInViewport({ ratio: 1 });
     await station.screenshot({ path: info.outputPath('build-card.png') });
+    const originalViewport = page.viewportSize()!;
+    await page.setViewportSize({ width: 360, height: 740 });
+    await expect(depotArt).toBeInViewport({ ratio: 1 });
+    await station.screenshot({ path: info.outputPath('build-card-mobile.png') });
+    await page.setViewportSize(originalViewport);
     const reduced = historical || process.env.ORI_STATION_REDUCED === '1';
     await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' });
     const building = page.locator('[data-cmd-hq-station="file-janitor"]:visible');
