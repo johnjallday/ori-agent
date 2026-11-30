@@ -75,4 +75,37 @@ test('build a useful HQ without granting access', async ({ request, page }) => {
   await page.locator('[data-cmd-view-mode="details"]').click();
   await expect(page.locator('[data-cmd-hq-card="calendar-ops"]')).toContainText('Connect calendar');
   await expect(page.locator('[data-cmd-hq-card="email"]')).toHaveCount(0);
+
+  // The voluntary Email path never treats a build as consent to mailbox access.
+  const writes: string[] = [];
+  page.on('request', r => {
+    if (
+      r.method() === 'POST' &&
+      /\/api\/(personal-hq\/stations|email-setup\/|workspaces$)/.test(new URL(r.url()).pathname)
+    )
+      writes.push(new URL(r.url()).pathname);
+  });
+  const door = page.getByRole('button', { name: 'Things to try' });
+  const guide = page.locator('[data-hq-firstvisit]');
+  const emailIntent = async () => {
+    await door.press('Enter');
+    await guide.getByRole('button', { name: /Connect email/ }).press('Enter');
+  };
+  await emailIntent();
+  await expect(guide).toContainText('Connecting a mailbox is a separate step');
+  await page.screenshot({ path: `${evidence}/email-intent.png` });
+  await guide.getByRole('button', { name: 'Not now' }).press('Enter');
+  await add.press('Enter');
+  await expect(catalog.getByRole('radio', { name: 'Email' })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  expect(writes).toEqual([]);
+  await emailIntent();
+  await guide.getByRole('button', { name: 'Build station' }).press('Enter');
+  await expect(guide.getByRole('button', { name: 'Review mailbox setup' })).toBeVisible();
+  await guide.getByRole('button', { name: 'Maybe later' }).press('Enter');
+  await expect(page.locator('[data-cmd-hq-card="email"]')).toHaveCount(1);
+  await emailIntent();
+  await expect(guide.getByRole('button', { name: 'Review mailbox setup' })).toBeVisible();
+  await expect(guide.getByRole('button', { name: 'Build station' })).toHaveCount(0);
+  expect(writes).toEqual(['/api/personal-hq/stations']);
 });
