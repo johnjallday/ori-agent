@@ -4,9 +4,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/johnjallday/ori-agent/internal/followup"
 	"github.com/johnjallday/ori-agent/internal/secondbrain"
 )
 
@@ -26,6 +28,9 @@ func TestUpdateCaptureUsesWholeSelectedRevisionAndOriginalDate(t *testing.T) {
 	}
 	name := filepath.Base(created.Note)
 	file := filepath.Join(vault, created.Note)
+	if err := os.Chmod(file, 0600); err != nil {
+		t.Fatal(err)
+	}
 	read := func() SecondBrainPreviewView {
 		p, err := s.Preview(ctx, "local", "inbox", name, ref)
 		if err != nil {
@@ -34,6 +39,12 @@ func TestUpdateCaptureUsesWholeSelectedRevisionAndOriginalDate(t *testing.T) {
 		return p
 	}
 	p := read()
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		if p.Capture != nil {
+			t.Fatal("offered edit without guarded publication")
+		}
+		return
+	}
 	if !p.Truncated || p.Capture == nil || p.Capture.Text != text {
 		t.Fatal("expected full editable capture alongside clipped preview")
 	}
@@ -45,6 +56,9 @@ func TestUpdateCaptureUsesWholeSelectedRevisionAndOriginalDate(t *testing.T) {
 	}
 	if err := s.UpdateCapture(ctx, "local", in); err != nil {
 		t.Fatal(err)
+	}
+	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatal("edit widened note permissions")
 	}
 	got := read()
 	if got.Capture.Text != in.Text || got.Capture.Date != p.Capture.Date || got.Capture.Revision == in.Revision {
@@ -71,6 +85,9 @@ func TestUpdateCaptureUsesWholeSelectedRevisionAndOriginalDate(t *testing.T) {
 	}
 	if _, err := os.Lstat(file); !os.IsNotExist(err) {
 		t.Fatal("note recreated")
+	}
+	if all, err := h.followUps.List(ctx, followup.Filter{UserID: "local"}); err != nil || len(all) != 0 {
+		t.Fatal("unexpected follow-ups after editing", err)
 	}
 	if len(h.tickets.made) != 0 {
 		t.Fatal("edit made a ticket")

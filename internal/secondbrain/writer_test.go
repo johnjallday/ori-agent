@@ -428,7 +428,7 @@ func TestPublish_NeverClobbersANoteSavedDuringTheWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = dir.Close() }()
-	temp, err := writeTemp(dir, RenderNote(NoteKindCapture, []byte("Ori's\n")))
+	temp, err := writeTemp(dir, RenderNote(NoteKindCapture, []byte("Ori's\n")), noteFileMode)
 	if err != nil {
 		t.Fatal(err)
 	}

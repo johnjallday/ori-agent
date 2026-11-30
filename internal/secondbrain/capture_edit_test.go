@@ -9,6 +9,9 @@ import (
 )
 
 func TestCapturePublicationRefusesALateReplacementOrRemoval(t *testing.T) {
+	if !canExchangeCapture {
+		t.Skip("platform does not offer atomic exchange")
+	}
 	for _, remove := range []bool{false, true} {
 		tree := newWriterTree(t)
 		writer := newWriterFor(t, tree.vault)
@@ -30,7 +33,7 @@ func TestCapturePublicationRefusesALateReplacementOrRemoval(t *testing.T) {
 			t.Fatal(err)
 		}
 		next := RenderNote(NoteKindCapture, []byte("replacement"))
-		temp, err := writeTemp(dir, next)
+		temp, err := writeTemp(dir, next, noteFileMode)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -53,5 +56,34 @@ func TestCapturePublicationRefusesALateReplacementOrRemoval(t *testing.T) {
 			t.Fatal("unexpected stage left over", err)
 		}
 		_ = dir.Close()
+	}
+}
+
+func TestUpdateCaptureRefusesOtherInboxKindsAndUnmarkedNotes(t *testing.T) {
+	tree := newWriterTree(t)
+	writer := newWriterFor(t, tree.vault)
+	c, err := NewCapture("- [ ] Item", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{NoteKindFollowUp, NoteKindSeed, "user"} {
+		name := kind + ".md"
+		rel := FolderInbox + "/" + name
+		if kind == "user" {
+			writeNote(t, tree.vault, rel, string(c.Body))
+		} else if _, err := writer.Create(rel, kind, c.Body); err != nil {
+			t.Fatal(err)
+		}
+		p, err := ReadPreview(tree.vault, PreviewInbox, name)
+		if kind != "user" && err != nil || p.Capture != nil {
+			t.Fatalf("%s should not be editable", kind)
+		}
+		before := readTestFile(t, tree.vault, rel)
+		if err := writer.UpdateCapture(name, bodyHash(c.Body), "new"); !errors.Is(err, ErrCaptureChanged) {
+			t.Fatalf("%s: %v", kind, err)
+		}
+		if readTestFile(t, tree.vault, rel) != before {
+			t.Fatal("note was overwritten")
+		}
 	}
 }

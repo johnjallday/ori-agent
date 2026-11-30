@@ -35,6 +35,7 @@ func (s *SecondBrainService) UpdateCapture(ctx context.Context, user string, in 
 		return saved
 	})
 	if errors.Is(err, saved) {
+		s.dropInboxCache()
 		return nil
 	}
 	return err

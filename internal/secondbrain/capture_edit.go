@@ -23,12 +23,12 @@ type CaptureSnapshot struct {
 var ErrCaptureChanged = errors.New("secondbrain: the opened capture changed or is no longer available")
 
 func captureRevision(name string, content []byte, info os.FileInfo) string {
-	return bodyHash(fmt.Appendf(nil, "%s\x00%s\x00%d\x00%s", name, directoryid.Witness(info), info.ModTime().UnixNano(), content))
+	return bodyHash(fmt.Appendf(nil, "%s\x00%s\x00%d\x00%d\x00%s", name, directoryid.Witness(info), info.ModTime().UnixNano(), info.Mode().Perm(), content))
 }
 
 // Called only after the whole capture marker and body have been verified.
 func captureSnapshot(name string, content, body []byte, info os.FileInfo) *CaptureSnapshot {
-	if !canExchangeCapture || directoryid.Witness(info) == "" {
+	if !canExchangeCapture || directoryid.Witness(info) == "" || info.Mode().Perm()&0200 == 0 {
 		return nil
 	}
 	const footer = "\n\nCaptured by Ori on "
@@ -79,7 +79,8 @@ func (w *Writer) UpdateCapture(name, revision, text string) error {
 		return err
 	}
 	next := RenderNote(NoteKindCapture, capture.Body)
-	temp, err := writeTemp(dir, next)
+	// A capture made private in the user's editor stays private, including its stage.
+	temp, err := writeTemp(dir, next, info.Mode().Perm()&noteFileMode)
 	if err != nil {
 		return err
 	}
@@ -102,7 +103,10 @@ func replaceCapture(dir *os.Root, temp, name, revision string, next []byte) erro
 	}
 	if err := exchangeCapture(parent, temp, name); err != nil {
 		_ = dir.Remove(temp)
-		return ErrCaptureChanged
+		if errors.Is(err, os.ErrNotExist) {
+			return ErrCaptureChanged
+		}
+		return err
 	}
 	displaced, info, err := readProvableFile(dir, temp)
 	if err != nil || captureRevision(name, displaced, info) != revision {

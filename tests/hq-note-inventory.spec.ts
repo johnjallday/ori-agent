@@ -148,11 +148,14 @@ test('golden path: House, a Quick note 0 → 1, close to the same place, Read fu
   const building = freeNotes(page).first();
   await expect(building).toHaveAttribute('aria-label', /0 in Inbox/);
   // The page scrolls smoothly; jump instead, so "before" is the settled place.
+  await building.focus();
   await page.evaluate(() => scrollTo({ top: 80, behavior: 'instant' }));
   const before = { url: page.url(), scrollY: await page.evaluate(() => scrollY) };
   const reads = recordNotesRequests(page);
 
-  await building.click();
+  // Activate the focused button without Playwright scrolling it into view
+  // again between measuring the initial position and opening the panel.
+  await building.press('Enter');
   const inventory = inventoryOf(page);
   await expect(inventory).toBeVisible();
   await expect(tabOf(inventory, 'inbox')).toHaveAttribute('aria-label', 'Inbox, 0');
@@ -237,6 +240,9 @@ test('a failed save keeps the draft; a double submit saves once', async ({ page,
   const inboxDir = join(source.source.path, 'Inbox');
   const filesBefore = readdirSync(inboxDir).length;
   await hqMap(page);
+  // Each test has its own browser storage; select Flow rather than assuming
+  // this page inherited the arrangement from the previous test.
+  await page.locator('[data-cmd-map-arrangement="flow"]').click();
   await flowNotes(page).click();
   const inventory = inventoryOf(page);
   await inventory.getByRole('button', { name: /Quick note/ }).click();
@@ -312,6 +318,7 @@ test('a connected folder: its own names, no Quick note, no note text, its own do
 }) => {
   expect(fixture(baseURL!, 'external')).toContain('connected · Field Notebook');
   await hqMap(page);
+  await page.locator('[data-cmd-map-arrangement="flow"]').click();
   const reads = recordNotesRequests(page);
   await flowNotes(page).click();
   const inventory = inventoryOf(page);

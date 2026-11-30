@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { basename, join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -18,8 +19,8 @@ async function inventory(page: Page) {
   await page.goto(hq + '?mode=map');
   await page
     .getByRole('region', { name: 'HQ grounds' })
-    .locator('[data-cmd-hq-station="second-brain"]')
-    .press('Enter');
+    .locator('[data-cmd-hq-station="second-brain"]:not(.is-loading)')
+    .click();
   return page.getByRole('dialog', { name: 'Note inventory' });
 }
 async function openHQ(page: Page) {
@@ -103,4 +104,63 @@ test('toggle just one item across readers and reopen it with Space', async ({ pa
   await expect(second).not.toBeChecked();
   expect(file()).toContain('- [ ] Buy mac mini\n- [ ] Compare memory options' + footer);
   expect(readdirSync(inbox)).toEqual(originalNames);
+});
+
+test('an external change wins over both a pending draft and a checkbox toggle', async ({
+  page,
+  context
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/my-notes');
+  await page.locator('#darkModeToggle').click();
+  await page.getByRole('button', { name, exact: true }).press('Enter');
+  const edit = page.getByRole('button', { name: 'Edit', exact: true });
+  await edit.press('Enter');
+  const field = page.getByRole('textbox', { name: 'Quick note text' });
+  const edited = 'Compare configurations:\n' + (await field.inputValue());
+  await field.fill(edited);
+  await page.getByRole('button', { name: 'Save', exact: true }).press('Enter');
+  await expect(edit).toBeVisible();
+  expect(file()).toContain(edited + footer);
+  await edit.press('Enter');
+  await field.fill('Draft to keep');
+  const map = await context.newPage();
+  await installLocalCdn(map);
+  const panel = await openHQ(map);
+  const box = panel.getByRole('checkbox', { name: 'Buy mac mini' });
+  await expect(box).not.toBeChecked();
+  // This deliberately uses only this test's verified disposable Inbox.
+  const external = file().replace('Compare configurations:', 'Changed in my editor:');
+  writeFileSync(join(inbox, name), external);
+  await box.press('Space');
+  await expect(panel.getByRole('alert')).toContainText('This note changed');
+  await expect(box).not.toBeChecked();
+  await shot(map, 'hq-toggle-refused');
+  await page.getByRole('button', { name: 'Save', exact: true }).press('Enter');
+  await expect(page.getByRole('alert')).toContainText('Your draft is here to copy');
+  await expect(field).toHaveValue('Draft to keep');
+  await expect(field).toBeEditable();
+  expect(file()).toBe(external);
+  await shot(page, 'my-notes-conflict-mobile');
+  await map.close();
+});
+
+test('neither reader offers write controls on a selected connected note', async ({
+  page,
+  baseURL
+}) => {
+  execFileSync('./scripts/my-notes-demo-source.sh', [new URL(baseURL!).port, 'external', sandbox!]);
+  await page.goto('/my-notes');
+  await page.getByRole('button', { name: 'Welcome.md', exact: true }).press('Enter');
+  const reader = page.locator('.my-notes-reader');
+  await expect(reader).toContainText('connected folder');
+  const writeButtons = /^(Edit|Save|Add to-do|Turn line into to-do|Quick note)$/;
+  await expect(reader.getByRole('button', { name: writeButtons })).toHaveCount(0);
+  await expect(reader.getByRole('checkbox')).toHaveCount(0);
+  const panel = await inventory(page);
+  await panel.locator('[data-note-inventory-value="file:Welcome.md"]').press('Enter');
+  await expect(panel.locator('.hq-note-inventory__inspector')).toContainText('connected folder');
+  await expect(panel.getByRole('button', { name: writeButtons })).toHaveCount(0);
+  await expect(panel.getByRole('checkbox')).toHaveCount(0);
+  await shot(page, 'hq-read-only');
 });
