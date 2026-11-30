@@ -2414,7 +2414,11 @@ function offerFilingHere(typed) {
       host,
       context,
       isCurrent: () => filingVisit === context && identity().personal && filingPageMatches(context),
-      dismiss: () => state.els.input.focus()
+      dismiss: () => state.els.input.focus(),
+      navigate: url => {
+        close({ restoreFocus: false });
+        window.location.assign(url);
+      }
     });
   return true;
 }
@@ -2700,6 +2704,7 @@ function init() {
   // or moves it (FR23). The event is dispatched by every real close, including
   // closing while the drawer is stepped aside.
   document.addEventListener('personal-assistant:closed', () => {
+    filingVisit = null;
     state.hireNarrow = hireNarrowNext(state.hireNarrow, { type: 'closed' }).next;
   });
   state.els.form?.addEventListener('submit', submit);
@@ -2774,6 +2779,7 @@ function init() {
     if (event.persisted) void state.leadWelcome.refresh();
   });
   document.addEventListener('personal-assistant:recipient', event => {
+    if (event.detail?.recipient?.kind !== RECIPIENT_PERSONAL) filingVisit = null;
     const recipient = event.detail?.recipient;
     window.OriAskRouting?.setRecipient?.(recipient);
     renderIdentity();

@@ -72,4 +72,42 @@ test('Album release: ask for Filing in place', async ({ page, request }) => {
       (c: any) => c.definition.id === 'file-janitor'
     );
   expect((await catalog()).installed).toBe(false);
+
+  // In-page navigation can leave the old drawer mounted. Its button must not
+  // install into its original project or retarget itself to the next one.
+  const other = await seedWorkspace(request, 'Second project');
+  const writes: string[] = [];
+  page.on('request', req => {
+    const path = new URL(req.url()).pathname;
+    if (req.method() !== 'GET' && /\/(capabilities\/file-janitor|file-janitor)\//.test(path))
+      writes.push(path);
+  });
+  await ask();
+  await page.evaluate(slug => {
+    history.pushState({}, '', `/workspaces/${slug}`);
+    dispatchEvent(new PopStateEvent('popstate'));
+  }, other.folder_slug);
+  await offer.getByRole('button', { name: 'Add Filing' }).click();
+  await expect(offer).toContainText('no longer verified');
+  expect(writes).toEqual([]);
+  await page.goto(url);
+  await clearBlockingModals(page);
+  await ask();
+  await offer.getByRole('button', { name: 'Add Filing' }).dblclick();
+  const filing = page.getByRole('dialog', { name: 'Filing', exact: true });
+  await expect(filing.locator('#fileJanitorPath')).toHaveValue('');
+  expect(writes).toEqual([base + '/capabilities/file-janitor/install']);
+  const record = (await catalog()).record;
+  expect(record.owned_resources || []).toEqual([]);
+  await filing.screenshot({ path: join(evidence, '02-added-no-folder.png') });
+  await page.goto(url);
+  await clearBlockingModals(page);
+  await ask();
+  const resume = offer.getByRole('button', { name: 'Continue Filing setup' });
+  await expect(resume).toBeEnabled();
+  await offer.screenshot({ path: join(evidence, '03-continue-setup.png') });
+  await resume.press('Enter');
+  await expect(filing.locator('#fileJanitorPath')).toHaveValue('');
+  expect((await catalog()).record.installed_at).toBe(record.installed_at);
+  expect(writes).toHaveLength(1);
 });

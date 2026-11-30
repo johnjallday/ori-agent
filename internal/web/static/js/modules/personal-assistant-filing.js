@@ -86,6 +86,20 @@ export async function readFilingOffer(context, read = json) {
   else if (['configured', 'prepared'].includes(review.state) && filing.status.configured === true)
     offer.action = 'review';
   else return null;
+  // A Filing blueprint may have granted the folder but still be waiting at
+  // its automation step. Never route an unrelated blueprint's wizard here.
+  if (filing.record.source === 'blueprint' && review.state !== 'prepared') {
+    const { setup } = await read(`${base}/setup-wizard`);
+    if (setup?.workspace_id !== ws.id) return null;
+    if (
+      setup.applicable &&
+      setup.state !== 'ready' &&
+      setup.steps?.some(step => ['file_janitor', 'downloads_janitor'].includes(step.adapter))
+    ) {
+      offer.action = 'setup';
+      offer.wizard = true;
+    }
+  }
   offer.install = filing.record.installed_at;
   return offer;
 }
@@ -93,11 +107,37 @@ export async function readFilingOffer(context, read = json) {
 const UNAVAILABLE =
   'I couldn’t verify Filing for this workspace. Open the project you mean and ask again.';
 
-export async function showFilingOffer({ host, context, isCurrent, dismiss, confirm }) {
+export async function confirmFilingOffer(offer, context, current, navigate, read = json) {
+  if (!current()) throw new Error('Workspace changed');
+  const fresh = await readFilingOffer(context, read);
+  if (
+    !current() ||
+    !fresh ||
+    ['id', 'slug', 'name', 'install', 'action', 'wizard'].some(key => fresh[key] !== offer[key])
+  )
+    throw new Error('Offer changed');
+  if (fresh.action === 'add') {
+    // Only the idempotent in-place install is authorized by this press. Do
+    // not send a path, grant, prepare-review, scan, companion or station build.
+    const result = await read(
+      `/api/workspaces/${encodeURIComponent(fresh.id)}/capabilities/file-janitor/install`,
+      { method: 'POST' }
+    );
+    if (result.success !== true || result.record?.id !== 'file-janitor')
+      throw new Error('Install not verified');
+  }
+  if (current())
+    navigate(
+      `/workspaces/${encodeURIComponent(fresh.slug)}?${fresh.wizard ? 'setup=1' : 'view=details&panel=file-janitor&tab=review'}`
+    );
+}
+
+export async function showFilingOffer({ host, context, isCurrent, dismiss, navigate }) {
   const current = () => host.isConnected && isCurrent();
   const message = document.createElement('p');
   message.setAttribute('role', 'status');
-  host.append(message);
+  message.textContent = 'Checking Filing in this workspace…';
+  host.replaceChildren(message);
   const offer = await readFilingOffer(context).catch(() => null);
   if (!current() || !offer) {
     message.textContent = UNAVAILABLE;
@@ -105,7 +145,7 @@ export async function showFilingOffer({ host, context, isCurrent, dismiss, confi
   }
   const [label, detail] = COPY[offer.action];
   const heading = document.createElement('strong');
-  heading.textContent = offer.name;
+  heading.textContent = `Filing in ${offer.name}`;
   const actions = document.createElement('div');
   actions.className = 'd-flex flex-wrap gap-2';
   const button = (text, style) => {
@@ -124,12 +164,11 @@ export async function showFilingOffer({ host, context, isCurrent, dismiss, confi
     dismiss();
   };
   later.onclick = () => finish('Not now. Nothing changed.');
-  primary.disabled = !confirm;
   primary.onclick = async () => {
     if (primary.disabled) return;
     primary.disabled = later.disabled = true;
     try {
-      await confirm(offer, current);
+      await confirmFilingOffer(offer, context, current, navigate);
     } catch {
       finish('This offer is no longer verified. Ask again to check Filing.');
     }
