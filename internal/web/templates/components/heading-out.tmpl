@@ -1,0 +1,27 @@
+<section id="homeHeadingOut" aria-label="Heading out" hidden>
+  <button type="button" class="modern-btn modern-btn-quiet modern-btn-sm" data-start aria-label="Heading out" title="Heading out" aria-expanded="false" aria-controls="headingOutPanel">
+    <img src="/icons/heading-out.svg" width="22" height="22" alt="">
+  </button>
+  <div id="headingOutPanel" class="heading-out-panel" data-panel hidden>
+    <div class="heading-out-panel__header">
+      <small class="atlas-kicker">Departure check · Next hour</small>
+      <button type="button" class="modern-btn modern-btn-quiet modern-btn-sm" data-close aria-label="Close departure check">Close</button>
+    </div>
+    <p role="status" aria-atomic="true" data-status></p>
+    <p data-place hidden></p>
+    <div data-choices hidden>
+      <p>For a local forecast, Ori sends your approximate location to its weather provider (Open-Meteo by default). This device remembers your choice, not your location history.</p>
+      <button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-device>Use current location</button>
+      <button type="button" class="modern-btn modern-btn-quiet modern-btn-sm" data-enter>Enter a town instead</button>
+    </div>
+    <form data-town hidden>
+      <label>Town or city <input required maxlength="100" autocomplete="off" class="form-control form-control-sm"></label>
+      <button class="modern-btn modern-btn-secondary modern-btn-sm" type="submit">Find town</button>
+    </form>
+    <div>
+      <button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-confirm hidden>Use this town</button>
+      <button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-retry hidden>Retry</button>
+      <button type="button" class="modern-btn modern-btn-quiet modern-btn-sm" data-change hidden>Change</button>
+    </div>
+  </div>
+</section>

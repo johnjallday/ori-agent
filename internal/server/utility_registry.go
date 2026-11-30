@@ -31,13 +31,7 @@ func buildUtilityToolRegistry(settings config.UtilitySettings) *chathttp.Utility
 		clientTimeout = policy.Timeout + (2 * time.Second)
 	}
 
-	weatherAdapter := chathttp.NewOpenMeteoWeatherAdapter(&http.Client{Timeout: clientTimeout})
-	if strings.TrimSpace(settings.WeatherGeocodingURL) != "" {
-		weatherAdapter.GeocodingURL = strings.TrimSpace(settings.WeatherGeocodingURL)
-	}
-	if strings.TrimSpace(settings.WeatherForecastURL) != "" {
-		weatherAdapter.ForecastURL = strings.TrimSpace(settings.WeatherForecastURL)
-	}
+	weatherAdapter := configuredWeatherAdapter(settings, clientTimeout)
 
 	searchAdapter := buildWebSearchAdapter(settings, clientTimeout)
 
@@ -70,6 +64,17 @@ func buildUtilityToolRegistry(settings config.UtilitySettings) *chathttp.Utility
 		WebFetch:   webFetchAdapter,
 		Browser:    browserAdapter,
 	}, policy)
+}
+
+func configuredWeatherAdapter(settings config.UtilitySettings, timeout time.Duration) *chathttp.OpenMeteoWeatherAdapter {
+	adapter := chathttp.NewOpenMeteoWeatherAdapter(&http.Client{Timeout: timeout})
+	if endpoint := strings.TrimSpace(settings.WeatherGeocodingURL); endpoint != "" {
+		adapter.GeocodingURL = endpoint
+	}
+	if endpoint := strings.TrimSpace(settings.WeatherForecastURL); endpoint != "" {
+		adapter.ForecastURL = endpoint
+	}
+	return adapter
 }
 
 func buildWebSearchAdapter(settings config.UtilitySettings, timeout time.Duration) chathttp.WebSearchAdapter {

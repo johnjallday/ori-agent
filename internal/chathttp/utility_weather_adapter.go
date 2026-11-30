@@ -40,11 +40,11 @@ func NewOpenMeteoWeatherAdapter(client *http.Client) *OpenMeteoWeatherAdapter {
 
 type openMeteoGeocodeResponse struct {
 	Results []struct {
-		Name      string  `json:"name"`
-		Latitude  float64 `json:"latitude"`
-		Longitude float64 `json:"longitude"`
-		Admin1    string  `json:"admin1"`
-		Country   string  `json:"country"`
+		Name      string   `json:"name"`
+		Latitude  *float64 `json:"latitude"`
+		Longitude *float64 `json:"longitude"`
+		Admin1    string   `json:"admin1"`
+		Country   string   `json:"country"`
 	} `json:"results"`
 }
 
@@ -87,7 +87,7 @@ func (a *OpenMeteoWeatherAdapter) GetWeather(ctx context.Context, req WeatherReq
 	}
 	target := geocodeData.Results[0]
 
-	forecast, err := a.fetchForecast(ctx, target.Latitude, target.Longitude, units)
+	forecast, err := a.fetchForecast(ctx, *target.Latitude, *target.Longitude, units)
 	if err != nil {
 		return WeatherResponse{}, err
 	}
@@ -123,7 +123,7 @@ func (a *OpenMeteoWeatherAdapter) GetAirQuality(ctx context.Context, req AirQual
 	}
 	target := geocodeData.Results[0]
 
-	airQuality, err := a.fetchAirQuality(ctx, target.Latitude, target.Longitude, standard)
+	airQuality, err := a.fetchAirQuality(ctx, *target.Latitude, *target.Longitude, standard)
 	if err != nil {
 		return AirQualityResponse{}, err
 	}
@@ -177,6 +177,13 @@ func (a *OpenMeteoWeatherAdapter) geocodeLocation(ctx context.Context, location 
 	var payload openMeteoGeocodeResponse
 	if err := json.Unmarshal(body, &payload); err != nil {
 		return nil, fmt.Errorf("failed to parse geocoding response: %w", err)
+	}
+	if len(payload.Results) > 0 {
+		place := payload.Results[0]
+		if strings.TrimSpace(place.Name) == "" || place.Latitude == nil || place.Longitude == nil ||
+			*place.Latitude < -90 || *place.Latitude > 90 || *place.Longitude < -180 || *place.Longitude > 180 {
+			return nil, fmt.Errorf("geocoding provider returned incomplete location")
+		}
 	}
 	return &payload, nil
 }

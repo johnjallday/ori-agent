@@ -39,6 +39,7 @@ func registerRoutes(mux *http.ServeMux, s *Server) {
 	registerUsageRoutes(mux, s)
 	registerModelCategoryRoutes(mux, s)
 	registerLocationRoutes(mux, s)
+	mux.Handle("POST /api/heading-out", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.headingOut)))
 	registerMCPRoutes(mux, s)
 	registerOrchestrationRoutes(mux, s)
 	registerSessionRoutes(mux, s)
