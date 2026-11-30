@@ -31,6 +31,7 @@ import {
   renderMapFolderDetails
 } from './workspace-map-folder-details.js';
 import { workspaceNavigationHTML, workspaceSettingsHTML } from './workspace-command-chrome.js';
+import { isOrdinaryWorkspace } from './ordinary-workspace.js';
 import { WorkspacePanels } from './workspace-panels.js';
 import { libraryToSetUp } from './home-library-badges.js';
 import {
@@ -2053,6 +2054,10 @@ export class WorkspaceCommandView {
         : '') +
       (tags.length ? '<div class="ws-cmd-tags">' + this.commandTagsHTML(tags) + '</div>' : '') +
       '</div><div class="ws-cmd-header-actions">' +
+      (isOrdinaryWorkspace(ws)
+        ? '<button type="button" class="ws-cmd-nav-btn" data-cmd-write-note aria-haspopup="dialog">Write a note</button>' +
+          '<button type="button" class="ws-cmd-nav-btn" data-cmd-ask-assistant>Ask your assistant</button>'
+        : '') +
       (hqDetails || (mapTab && this.isPersonalHQ())
         ? '<button type="button" class="ws-cmd-nav-btn" data-hq-add-station aria-haspopup="dialog"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add a station</button>' +
           (this.firstVisit?.headerHTML?.() || '')
@@ -3401,6 +3406,8 @@ export class WorkspaceCommandView {
         'data-cmd-view-mode',
         'data-cmd-give-work',
         'data-cmd-staff-workspace',
+        'data-cmd-write-note',
+        'data-cmd-ask-assistant',
         'data-cmd-documents-manager',
         'data-cmd-settings'
       ]) {
@@ -3474,6 +3481,16 @@ export class WorkspaceCommandView {
     if (!root) return;
 
     root.addEventListener('click', event => {
+      if (event.target.closest('[data-cmd-write-note]')) {
+        this.page?.showNoteModal();
+        return;
+      }
+      const ask = event.target.closest('[data-cmd-ask-assistant]');
+      if (ask) {
+        const panel = window.PersonalAssistantPanel;
+        if (panel?.open(ask)) panel.choosePersonal();
+        return;
+      }
       if (event.target.closest('[data-cmd-documents-manager]')) {
         this.page?.documentsManager?.open();
         return;

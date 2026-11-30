@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -52,7 +53,7 @@ test('real builder returns inert renamed-profile advice and unavailable recovery
       .sort();
     await installLocalCdn(page);
     await page.goto('/');
-    await page.locator('#cockpitCreateWorkspaceBtn').click();
+    await openWorkspaceAction(page, 'Build with assistant');
     const pane = page.locator('#workspaceBuildPane');
     await expect(pane).toBeVisible();
     const composer = page.locator('#workspaceBuildComposerInput');
@@ -272,7 +273,7 @@ for (const choiceMode of [
       });
       await installLocalCdn(page);
       await page.goto('/');
-      await page.locator('#cockpitCreateWorkspaceBtn').click();
+      await openWorkspaceAction(page, 'Build with assistant');
       const pane = page.locator('#workspaceBuildPane');
       await expect(pane).toBeVisible();
       // Each acceptance starts a fresh draft, not the preceding read-only

@@ -877,7 +877,10 @@ func TestRenderHomeCockpitShell(t *testing.T) {
 		`id="homeAssistantCard"`,
 		// The one composer, from the universal panel.
 		`id="oriGuideInput"`,
-		// Creation reuses the existing modal contract (FR105).
+		// Create by name and explicit Workspace setup have distinct owners.
+		`id="cockpitNewWorkspaceBtn"`,
+		`data-bs-target="#nameWorkspaceModal"`,
+		`id="nameWorkspaceModal"`,
 		`id="cockpitCreateWorkspaceBtn"`,
 		`data-bs-target="#addFolderModal"`,
 		// The Personal Assistant drawer shows Today at the top of its one view.

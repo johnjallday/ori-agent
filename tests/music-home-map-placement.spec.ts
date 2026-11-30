@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect as baseExpect } from '@playwright/test';
 import {
   musicHomeSnapshot as snapshot,
@@ -233,9 +234,7 @@ test('single-song reviewed empty Home is positioned before any project Open', as
     await other.goto('/');
     const close = other.getByRole('button', { name: 'Close personal assistant', exact: true });
     if (await close.isVisible()) await close.click();
-    await other.locator('#cockpitCreateWorkspaceBtn').click();
-    await other.getByRole('button', { name: 'Set up manually', exact: true }).click();
-    await other.locator('#workspaceCreatorKindGroup').check();
+    await openWorkspaceAction(other, 'Create Group');
     const creator = other.locator('#addFolderModal');
     await creator
       .locator('.workspace-group-template-option', { hasText: 'Music Production Home' })

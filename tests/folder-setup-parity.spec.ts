@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect } from '@playwright/test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { arrivalState, choiceInventory } from './helpers/workspace-choice-state';
@@ -51,7 +52,8 @@ test(`${scenario}: both routes converge on one link and one index`, async ({
         .locator(`[data-folder-choice="${kind}"]`)
         .click();
     } else {
-      await page.goto('/?create=1');
+      await page.goto('/?view=map');
+      await openWorkspaceAction(page);
       await blank();
       await page.locator('#workspaceFolderModeAnchored').check();
       await page.locator(`[data-search-folder="${kind}"]`).click();

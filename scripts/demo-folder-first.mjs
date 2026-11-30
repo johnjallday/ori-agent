@@ -158,11 +158,12 @@ try {
   if (new URL(page.url()).searchParams.has('folder'))
     throw new Error('folder deep link was not consumed');
   await page.locator('#personalAssistantClose').click();
-  await page.locator('#cockpitCreateWorkspaceBtn').click();
-  await page.locator('#addFolderModal').waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: 'New Workspace', exact: true }).click();
+  const create = page.locator('#nameWorkspaceModal');
+  await create.waitFor({ state: 'visible' });
   await shot('04c-new-workspace-remains');
-  await page.locator('#addFolderModal [aria-label="Close create workspace"]').click();
-  await page.locator('#addFolderModal').waitFor({ state: 'hidden' });
+  await create.getByRole('button', { name: 'Cancel' }).click();
+  await create.waitFor({ state: 'hidden' });
   await page.locator('#cockpitQuestsToggle').click();
   await page.locator('#questLog [data-role="quests"] li').first().waitFor();
   if (

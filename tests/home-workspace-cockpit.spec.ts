@@ -215,10 +215,8 @@ function routeAssistant(page: Page, state: string, name = 'Atlas') {
 // The ids of the creation group's buttons a person can see, in DOM order.
 function visibleCreationButtons(page: Page) {
   return page
-    .locator('.cockpit-area-actions__create > button')
-    .evaluateAll(buttons =>
-      buttons.filter(button => !(button as HTMLElement).hidden).map(button => button.id)
-    );
+    .locator('.cockpit-area-actions__create button:visible')
+    .evaluateAll(buttons => buttons.map(button => button.id));
 }
 
 async function dismissCreator(page: Page) {
@@ -326,11 +324,12 @@ test.describe('Home onboarding workspace gate', () => {
     const primary = page.locator('#cockpitPrimaryActionBtn');
     await expect(primary).toHaveText('Meet your assistant');
     await expect(primary).toHaveClass(/modern-btn-primary/);
-    const create = page.locator('#cockpitCreateWorkspaceBtn');
+    const create = page.locator('#cockpitNewWorkspaceBtn');
     await expect(create).toHaveClass(/modern-btn-secondary/);
     expect(await visibleCreationButtons(page)).toEqual([
       'cockpitPrimaryActionBtn',
-      'cockpitCreateWorkspaceBtn'
+      'cockpitNewWorkspaceBtn',
+      'cockpitMoreWorkspaceBtn'
     ]);
     await expect(page.locator('#cockpitMap')).toBeVisible();
     await expect(page.locator('.ws-map-canvas[data-ws-map-viewport]')).toHaveCount(1);
@@ -345,13 +344,9 @@ test.describe('Home onboarding workspace gate', () => {
     await expect(mapCreate).toHaveCount(0);
 
     await create.click();
-    await expect(page.locator('#addFolderModal')).toBeVisible();
-    await expect(page.locator('#addFolderModal')).toHaveAttribute('data-import-mode', 'false');
-    expect(await page.evaluate(() => (window as any).sessionManager?.importEntryPoint)).toBe(
-      'home_cockpit_create'
-    );
-    await page.locator('#addFolderModal [data-bs-dismiss="modal"]').first().click();
-    await expect(page.locator('#addFolderModal')).toBeHidden();
+    await expect(page.locator('#newWorkspaceName')).toBeFocused();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.locator('#nameWorkspaceModal')).toBeHidden();
 
     await goToFiles(page);
     await expect(page.locator('#cockpitTree')).toContainText('No workspaces yet');
@@ -479,13 +474,13 @@ test.describe('Home workspace cockpit', () => {
     );
     await dismissCreator(page);
 
-    // The header now offers only the adaptive creator. Group remains a choice
-    // inside it, while explicit empty/selected grouping stays in the Tree.
+    // The optional group action goes straight to Group; Files has its own shortcut.
     await expect(page.getByRole('button', { name: 'Create Group', exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'New Workspace', exact: true }).click();
+    await page.getByRole('button', { name: 'More workspace actions' }).click();
+    await page.getByRole('button', { name: 'Create Group', exact: true }).click();
     await expect(page.locator('#addFolderModal')).toBeVisible();
-    await expect(page.locator('#workspaceCreatorKindWorkspace')).toBeChecked();
-    await expect(page.locator('#workspaceCreatorKindGroup')).toBeEnabled();
+    await expect(page.locator('#workspaceCreatorKindGroup')).toBeChecked();
+    await expect(page.locator('#workspaceCreatorKindChoice')).toBeHidden();
     await dismissCreator(page);
 
     await goToFiles(page);
@@ -963,7 +958,7 @@ test.describe('Home workspace cockpit', () => {
 
   test('?create=1 opens Create Workspace and scrubs the one-shot query', async ({ page }) => {
     await page.goto('/?create=1');
-    await expect(page.locator('#addFolderModal')).toBeVisible();
+    await expect(page.locator('#nameWorkspaceModal')).toBeVisible();
     // FR106: the one-shot parameter is consumed so a refresh does not re-open.
     expect(page.url()).not.toContain('create=1');
   });
@@ -1418,6 +1413,7 @@ test.describe('Responsive and regression hardening', () => {
     // Help moved to the navbar in #630.
     const ids = [
       'cockpitPrimaryActionBtn',
+      'cockpitNewWorkspaceBtn',
       'cockpitCreateWorkspaceBtn',
       'cockpitCaptureBtn',
       'cockpitSummaryBtn',
@@ -1514,9 +1510,9 @@ test.describe('Header hierarchy', () => {
     const primary = main.locator('#cockpitPrimaryActionBtn');
     await expect(primary).toBeHidden();
     await goToFiles(page);
-    await expect(primary).toHaveText('Hire an agent');
+    await expect(primary).toHaveText('Set up a folder');
     await expect(primary).toHaveClass(/modern-btn-primary/);
-    const create = main.locator('#cockpitCreateWorkspaceBtn');
+    const create = main.locator('#cockpitNewWorkspaceBtn');
     await expect(create).toHaveClass(/modern-btn-secondary/);
     const [primaryBox, createBox] = await Promise.all([
       primary.boundingBox(),
@@ -1533,8 +1529,8 @@ test.describe('Header hierarchy', () => {
     ['repair_needed', 'Repair personal assistant', '/agents?quest=meet-assistant'],
     ['needs_hq', 'Build My HQ', '#personalAssistantHQCard'],
     ['provisioning_hq', 'Resume HQ setup', '#personalAssistantHQCard'],
-    ['active', 'Hire an agent', '#personalAssistantFolderChooser'],
-    ['paused', 'Hire an agent', '#personalAssistantFolderChooser']
+    ['active', 'Set up a folder', '#personalAssistantFolderChooser'],
+    ['paused', 'Set up a folder', '#personalAssistantFolderChooser']
   ] as const) {
     test(`a "${state}" assistant makes "${label}" the primary, and it opens that step`, async ({
       page
@@ -1573,10 +1569,11 @@ test.describe('Header hierarchy', () => {
         await goToFiles(page);
       }
       await expect(primary).toHaveText(label);
-      await expect(page.locator('#cockpitCreateWorkspaceBtn')).toHaveClass(/modern-btn-secondary/);
+      await expect(page.locator('#cockpitNewWorkspaceBtn')).toHaveClass(/modern-btn-secondary/);
       expect(await visibleCreationButtons(page)).toEqual([
         'cockpitPrimaryActionBtn',
-        'cockpitCreateWorkspaceBtn'
+        'cockpitNewWorkspaceBtn',
+        'cockpitMoreWorkspaceBtn'
       ]);
       if (opens.startsWith('/')) {
         await primary.click();
@@ -1615,7 +1612,7 @@ test.describe('Header hierarchy', () => {
     await expect(page.getByRole('button', { name: 'New Workspace', exact: true })).toBeVisible();
     await goToFiles(page);
     await expect(primary).toBeVisible();
-    await expect(primary).toHaveText('Hire an agent');
+    await expect(primary).toHaveText('Set up a folder');
   });
 
   test('direct folder entry on post-HQ Map returns to the assistant launcher', async ({ page }) => {
@@ -1640,12 +1637,12 @@ test.describe('Header hierarchy', () => {
         (window as any).PersonalAssistantPanel?._state?.personalAssistant?.state === 'unavailable'
     );
     await expect(page.locator('#cockpitPrimaryActionBtn')).toBeHidden();
-    expect(await visibleCreationButtons(page)).toEqual(['cockpitCreateWorkspaceBtn']);
-    await page.locator('#cockpitCreateWorkspaceBtn').click();
-    await expect(page.locator('#addFolderModal')).toBeVisible();
-    expect(await page.evaluate(() => (window as any).sessionManager?.importEntryPoint)).toBe(
-      'home_cockpit_create'
-    );
+    expect(await visibleCreationButtons(page)).toEqual([
+      'cockpitNewWorkspaceBtn',
+      'cockpitMoreWorkspaceBtn'
+    ]);
+    await page.locator('#cockpitNewWorkspaceBtn').click();
+    await expect(page.locator('#newWorkspaceName')).toBeFocused();
   });
 
   test('at 390px the longest primary and New Workspace both fit without overflow', async ({
@@ -1658,7 +1655,7 @@ test.describe('Header hierarchy', () => {
     await expect(page.locator('#cockpitPrimaryActionBtn')).toHaveText(
       'Resume meeting your assistant'
     );
-    await expect(page.locator('#cockpitCreateWorkspaceBtn')).toBeVisible();
+    await expect(page.locator('#cockpitNewWorkspaceBtn')).toBeVisible();
     const geometry = await headerGeometry(page);
     expect(geometry.overflow).toBeLessThanOrEqual(1);
     expect(geometry.clipped).toEqual([]);
@@ -1668,7 +1665,7 @@ test.describe('Header hierarchy', () => {
     await ensureWorkspace(page);
     await page.goto('/');
     await page.locator('.ws-map-tile[data-ws-id]').first().waitFor();
-    const always = ['#cockpitCaptureBtn', '#cockpitCreateWorkspaceBtn', '#cockpitRailToggle'];
+    const always = ['#cockpitCaptureBtn', '#cockpitNewWorkspaceBtn', '#cockpitRailToggle'];
     for (const selector of always) await expect(page.locator(selector)).toBeVisible();
     await expect(page.locator('#cockpitSignalFilters')).toBeVisible();
 
@@ -1689,8 +1686,8 @@ test.describe('Header hierarchy', () => {
     await routeAssistant(page, 'active');
     const assertActions = async (files: boolean) => {
       await expectDestination(page, files ? 'files' : 'map');
-      await expect(page.locator('#cockpitPrimaryActionBtn')).toHaveText('Hire an agent');
-      await expect(page.getByRole('button', { name: 'Hire an agent', exact: true })).toHaveCount(
+      await expect(page.locator('#cockpitPrimaryActionBtn')).toHaveText('Set up a folder');
+      await expect(page.getByRole('button', { name: 'Set up a folder', exact: true })).toHaveCount(
         files ? 1 : 0
       );
       await page.locator('#cockpitRailToggle').click();

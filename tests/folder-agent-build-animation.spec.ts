@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import fs from 'node:fs';
@@ -102,7 +103,7 @@ for (const mode of [
     if (mode === 'create-sheet') {
       const close = page.getByRole('button', { name: 'Close personal assistant', exact: true });
       if (await close.isVisible()) await close.click();
-      await page.locator('#cockpitCreateWorkspaceBtn').click();
+      await openWorkspaceAction(page, 'Build with assistant');
       await page.locator('[data-build-control="add-folder"]').click();
       await page.locator('#workspaceBuildFolderPath').fill(folder);
       await page.locator('[data-build-control="folder-path"]').click();
@@ -228,7 +229,7 @@ for (const mode of [
       await writeFile(join(secondFolder, 'Song.rpp'), '<REAPER_PROJECT\\n>\\n', { mode: 0o600 });
       await page.getByRole('button', { name: 'Close personal assistant', exact: true }).click();
       await goToFiles(page);
-      await page.getByRole('button', { name: 'Hire an agent', exact: true }).click();
+      await page.getByRole('button', { name: 'Set up a folder', exact: true }).click();
       await goToMap(page);
       await expect(entry).toBeVisible();
       await entry.locator('input').fill(secondFolder);

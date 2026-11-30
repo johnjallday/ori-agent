@@ -5085,7 +5085,7 @@
   function triggerCreateWorkspace() {
     if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
     var create =
-      document.getElementById('cockpitCreateWorkspaceBtn') ||
+      document.getElementById('cockpitNewWorkspaceBtn') ||
       document.getElementById('launcherCreateWorkspaceBtn');
     if (create && typeof create.click === 'function') create.click();
   }

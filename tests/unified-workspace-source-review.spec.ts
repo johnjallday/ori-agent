@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import {
   mkdtempSync,
@@ -706,7 +707,7 @@ test.describe('ordinary attached-source review on a real isolated host', () => {
       calls = model.calls();
     await request.post('/api/onboarding/skip');
     await page.goto('/');
-    await page.locator('#cockpitCreateWorkspaceBtn').click();
+    await openWorkspaceAction(page, 'Build with assistant');
     const pane = page.locator('#workspaceBuildPane');
     await pane.getByRole('button', { name: 'Add link', exact: true }).click();
     await page.locator('#workspaceBuildLinkInput').fill('https://example.org/');

@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { expect, test, type Page } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -177,7 +178,7 @@ test('Create Workspace keeps the face picker above the sheet with independent fo
   await page.goto('/');
   const close = page.locator('#personalAssistantClose');
   if (await close.isVisible()) await close.click();
-  await page.locator('#cockpitCreateWorkspaceBtn').click();
+  await openWorkspaceAction(page, 'Build with assistant');
   const sheet = page.locator('#addFolderModal');
   await expect(sheet).toBeVisible();
   await sheet.getByRole('button', { name: 'Add folder', exact: true }).click();

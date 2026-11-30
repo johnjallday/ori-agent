@@ -149,7 +149,8 @@ body.home-command-page .home-command-main:has(> .map-desk-shell) {
     scale: 1;
     box-shadow: 0 0 0 0 transparent;
   }
-  40% {
+  40%,
+  55% {
     scale: 1.12;
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--hc-signal) 40%, transparent);
   }

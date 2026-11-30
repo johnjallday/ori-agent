@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import {
   expect,
   test,
@@ -157,7 +158,7 @@ function cardByLabel(page: Page, label: string) {
 }
 
 async function openWorkspaceCreator(page: Page) {
-  await page.getByRole('button', { name: 'New Workspace', exact: true }).click();
+  await openWorkspaceAction(page);
   const manual = page.getByRole('button', { name: 'Set up manually', exact: true });
   if (await manual.isVisible()) await manual.click();
 }

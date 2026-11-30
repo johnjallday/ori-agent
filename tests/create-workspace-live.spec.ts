@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect } from '@playwright/test';
 import { installLocalCdn } from './helpers/offline-cdn';
 
@@ -59,7 +60,7 @@ test('live guided creation preserves the draft, resumes, and creates the reviewe
     (await json(await request.get('/api/workspaces/build-sessions/availability'))).available
   ).toBe(true);
   await page.goto('/');
-  await page.locator('#cockpitCreateWorkspaceBtn').click();
+  await openWorkspaceAction(page, 'Build with assistant');
   const pane = page.locator('#workspaceBuildPane');
   const input = page.locator('#workspaceBuildComposerInput');
   await expect(pane).toBeVisible();
@@ -112,7 +113,7 @@ test('live guided creation preserves the draft, resumes, and creates the reviewe
     .getByRole('button', { name: 'Cancel', exact: true })
     .click();
   await expect(page.locator('#addFolderModal')).toBeHidden();
-  await page.locator('#cockpitCreateWorkspaceBtn').click();
+  await openWorkspaceAction(page, 'Build with assistant');
   await expect(pane).toContainText(`Continue the draft for “${name}”?`);
   await pane.getByRole('button', { name: 'Continue draft', exact: true }).click();
   await expect(page.locator('#folderNameInput')).toHaveValue(name);

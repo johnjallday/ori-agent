@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect, type APIRequestContext } from '@playwright/test';
 import { mkdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -679,7 +680,7 @@ test('the build pane reopens its own folder and name after restart', async ({ pa
       response.url().endsWith('/api/workspaces/build-sessions') &&
       response.request().method() === 'POST'
   );
-  await page.locator('#cockpitCreateWorkspaceBtn').click();
+  await openWorkspaceAction(page, 'Build with assistant');
   const opened = await opening;
   expect(opened.ok(), await opened.text()).toBe(true);
   const initial = await opened.json();

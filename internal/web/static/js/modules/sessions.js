@@ -851,6 +851,17 @@ const sessionManager = {
       const entryPoint = String(
         trigger?.dataset?.workspaceEntryPoint || addFolderModal.dataset.pendingEntryPoint || ''
       ).trim();
+      const menuToggle = trigger
+        ?.closest?.('.dropdown-menu')
+        ?.parentElement?.querySelector('[data-bs-toggle="dropdown"]');
+      if (menuToggle)
+        addFolderModal.addEventListener(
+          'hidden.bs.modal',
+          () => {
+            if (document.activeElement === document.body) menuToggle.focus();
+          },
+          { once: true }
+        );
       const postCreateAction = String(
         trigger?.dataset?.workspacePostCreateAction ||
           addFolderModal.dataset.pendingPostCreateAction ||
@@ -868,6 +879,7 @@ const sessionManager = {
           ...pendingOptions,
           importMode,
           entryPoint: entryPoint || pendingOptions.entryPoint,
+          ...(entryPoint === 'home_group' ? { kind: 'group' } : {}),
           postCreateAction: postCreateAction || pendingOptions.postCreateAction,
           mapOrigin:
             String(addFolderModal.dataset.pendingMapOrigin || '') === 'true' ||
@@ -886,7 +898,7 @@ const sessionManager = {
       this.workspacePostCreateAction = postCreateAction;
       const mapHeaderEligible =
         trigger?.dataset?.workspaceMapEligible === 'true' &&
-        ((entryPoint === 'home_cockpit_create' &&
+        ((['home_cockpit_create', 'home_blueprint', 'home_group'].includes(entryPoint) &&
           document.getElementById('homeCockpit')?.dataset?.view === 'map') ||
           (entryPoint === 'workspace_hub_create' &&
             document.getElementById('workspaceHub')?.dataset?.launcherView === 'map'));
@@ -5612,6 +5624,10 @@ const sessionManager = {
       if (review.observedState === 'reviewed' && review.owner !== 'grouped')
         await review.api.abandonCreationOperation(fetch, review.reference);
       this.releaseCreationReviewReference(review);
+      if (context.entryPoint === 'home_creation_status') {
+        this.hideWorkspaceCreatorModal();
+        return;
+      }
       review.accepted = false;
       review.reference = null;
       review.operationKey = '';
@@ -11735,7 +11751,13 @@ const sessionManager = {
       groupChoice.checked = kind === 'group';
       groupChoice.disabled = kindLocked;
     }
-    if (kindChoice) kindChoice.setAttribute('aria-disabled', String(kindLocked));
+    if (kindChoice) {
+      kindChoice.hidden =
+        ['home_blueprint', 'home_group', 'home_cockpit_create', 'home_creation_status'].includes(
+          context?.entryPoint
+        ) || Boolean(context?.blueprint);
+      kindChoice.setAttribute('aria-disabled', String(kindLocked));
+    }
     if (fixedNotice) {
       const copy = importMode
         ? 'Import creates a Workspace. Group import is not available.'
@@ -14575,6 +14597,19 @@ const sessionManager = {
   async openWorkspaceCreatorBuild(context, hqAttempt, chatFolderResume) {
     const sequence = this.anchorCheckSequence;
     const revision = this.workspaceBuildRevision();
+    // Recovery is observation of the retained owner, not a new draft. The final
+    // panel restores either ordinary or grouped receipts (including placement).
+    if (context?.entryPoint === 'home_creation_status') {
+      context.ordinaryReview = {
+        generation: context.generation,
+        accepted: true,
+        message: 'No previous request is available. Close this review to return to Home.'
+      };
+      this.wizardStep = this.wizardStepCount;
+      this.refreshWizardChrome();
+      await this.syncOrdinaryCreationReview();
+      return;
+    }
     const chatHandoff =
       context?.entryPoint === 'home_cockpit_create' && typeof chatFolderResume === 'function';
     const folderCheck = document.getElementById('workspaceChatFolderCheck');
@@ -14659,6 +14694,7 @@ const sessionManager = {
         this.applySearchFolderReview(review, false);
         const name = document.getElementById('folderNameInput');
         if (name && !name.value) name.value = review.label;
+        this.goToWizardStep(2);
         this.updateWorkspaceNameHint();
         this.scheduleTemplateAgentPlanRefresh();
         if (folderCheck) folderCheck.hidden = true;
@@ -26733,6 +26769,11 @@ document.addEventListener('DOMContentLoaded', () => {
         requestAnimationFrame(
           () => void sessionManager.openSecondBrainProjectWorkspace(secondBrainProject)
         );
+        return;
+      }
+      const nameOnly = document.getElementById('cockpitNewWorkspaceBtn');
+      if (openCreate && !openImport && !blueprint && !parent && nameOnly) {
+        requestAnimationFrame(() => nameOnly.click());
         return;
       }
       requestAnimationFrame(() =>

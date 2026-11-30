@@ -7,6 +7,7 @@
 /* global escapeHtml */
 
 import { anchorFolder } from './workspace-folder-shape.js';
+import { isOrdinaryWorkspace } from './ordinary-workspace.js';
 import { createWorkspaceDetailDataLoader } from './workspace-detail-data-loader.js';
 import { WorkspaceDirectoryExplorer } from './workspace-detail-directory-explorer.js';
 import { folderDialogOffNote, openFolderPathDialog } from './folder-path-entry.js';
@@ -6376,7 +6377,7 @@ export class WorkspaceDetailPage {
     // of them filled — that is a supported end state, and its roster (with its
     // own hire offer) is the place to staff it. Offering a generic Commander
     // on top would second-guess the user's choice to create it empty.
-    if (this.declaresBlueprintRoles()) {
+    if (isOrdinaryWorkspace(this.workspace) || this.declaresBlueprintRoles()) {
       return false;
     }
 

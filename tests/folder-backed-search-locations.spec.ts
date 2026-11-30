@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect, type Page, type Request } from '@playwright/test';
 import { readFileSync, existsSync, renameSync, mkdtempSync, realpathSync } from 'node:fs';
 import { arrivalState, choiceInventory } from './helpers/workspace-choice-state';
@@ -29,7 +30,8 @@ test('Files uses the workspace review; selection alone makes nothing', async ({
       .map((w: { id: string }) => w.id)
       .sort();
   const initial = await inventory();
-  await page.goto('/?create=1');
+  await page.goto('/?view=map');
+  await openWorkspaceAction(page);
   await page.locator('.workspace-template-card', { hasText: 'Blank' }).first().click();
   await page.locator('#wizardNextBtn').click();
   await page.locator('#workspaceFolderModeAnchored').check();
@@ -114,7 +116,7 @@ test('Files uses the workspace review; selection alone makes nothing', async ({
   await expect(page.getByText('Research archive', { exact: true }).first()).toBeVisible();
 });
 
-test('Home chat inspects an attachment or hands it to the real New Workspace button', async ({
+test('Home chat inspects an attachment or hands it to folder setup', async ({
   page,
   request,
   baseURL,
@@ -200,8 +202,7 @@ test('Home chat inspects an attachment or hands it to the real New Workspace but
     await expect(modal).toBeHidden();
   };
   const showPrefill = async () => {
-    await modal.locator('.workspace-template-card', { hasText: 'Blank' }).first().click();
-    await page.locator('#wizardNextBtn').click();
+    await expect(modal.locator('#wizardStep1')).toBeHidden();
     await expect(page.locator('#workspaceAnchorPath')).toHaveValue('Albums');
     await expect(page.locator('#workspaceSearchConsent')).toBeVisible();
     await expect(page.locator('#workspaceSearchConsent')).not.toBeChecked();
@@ -217,7 +218,7 @@ test('Home chat inspects an attachment or hands it to the real New Workspace but
   await guide();
   await page.keyboard.press('Escape');
   await expect(hint).toBeHidden();
-  await homeButton.press('Enter');
+  await openWorkspaceAction(page);
   await expect(modal).toBeVisible();
   await expect(page.locator('#workspaceAnchorPath')).toHaveValue('');
   await cancelWizard();
@@ -228,7 +229,7 @@ test('Home chat inspects an attachment or hands it to the real New Workspace but
   await page.locator('#cockpitCaptureBtn').click();
   await expect(hint).toBeHidden();
   await page.locator('#cockpitCaptureCancel').click();
-  await homeButton.click();
+  await openWorkspaceAction(page);
   await expect(modal).toBeVisible();
   await expect(page.locator('#workspaceAnchorPath')).toHaveValue('');
   await cancelWizard();
@@ -260,7 +261,7 @@ test('Home chat inspects an attachment or hands it to the real New Workspace but
   try {
     await installLocalCdn(other);
     await other.goto('/?home=1');
-    await other.locator('#cockpitCreateWorkspaceBtn').click();
+    await openWorkspaceAction(other);
     await expect(other.locator('#addFolderModal')).toBeVisible();
     await expect(other.locator('#workspaceFolderModeManaged')).toBeChecked();
     await expect(other.locator('#workspaceAnchorPath')).toHaveValue('');
@@ -279,7 +280,7 @@ test('Home chat inspects an attachment or hands it to the real New Workspace but
     path: `tasks/evidence-assistant-folder-handoff/${browserName}/prefill.png`
   });
   await cancelWizard();
-  await homeButton.click();
+  await openWorkspaceAction(page);
   await expect(page.locator('#workspaceAnchorPath')).toHaveValue('');
   await cancelWizard();
   await page.locator('#personalAssistantLauncher').click();
@@ -529,7 +530,8 @@ test('Restart keeps workspace identity and does not adopt an independent grant',
   expect(project.workspace.name).toBe('Research archive');
   expect(legacy.label).toBe('Downloads');
   expect(legacy.workspace).toBeUndefined();
-  await page.goto('/?create=1');
+  await page.goto('/?view=map');
+  await openWorkspaceAction(page);
   await page.locator('.workspace-template-card', { hasText: 'Blank' }).first().click();
   await page.locator('#wizardNextBtn').click();
   await page.locator('#workspaceFolderModeAnchored').check();

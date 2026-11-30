@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect, type Page, type Locator } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -176,8 +177,7 @@ for (const theme of ['light', 'dark']) {
       });
       try {
         await page.goto('/');
-        await tabTo(page, page.locator('#cockpitCreateWorkspaceBtn'));
-        await page.keyboard.press('Enter');
+        await openWorkspaceAction(page, 'Build with assistant');
         await expect(page.locator('#workspaceBuildComposerInput')).toBeEnabled();
         await tabTo(page, page.getByRole('button', { name: 'Add folder', exact: true }));
         await page.keyboard.press('Enter');
@@ -383,7 +383,7 @@ for (const stage of ['attachment', 'permissions']) {
       await expect(page.locator('#addFolderModal')).toBeHidden();
       release.release();
       await returned.promise;
-      await page.locator('#cockpitCreateWorkspaceBtn').click();
+      await openWorkspaceAction(page, 'Build with assistant');
       await page.getByRole('button', { name: 'Continue draft', exact: true }).click();
       await expect(page.locator('#workspaceBuildFolderReview')).toBeVisible();
       if (stage === 'permissions') {

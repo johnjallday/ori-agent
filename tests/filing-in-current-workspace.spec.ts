@@ -62,10 +62,7 @@ test('Album release: ask for Filing in place', async ({ page, request }) => {
     await expect(offer).toContainText('Album release');
   };
   await page.goto(url);
-  await expect(
-    page.getByRole('dialog', { name: 'Hire a Commander for this workspace?' })
-  ).toBeVisible();
-  await clearBlockingModals(page);
+  await expect(page.getByRole('button', { name: 'Write a note', exact: true })).toBeVisible();
   await ask();
   await expect(offer.getByRole('button', { name: 'Add Filing', exact: true })).toBeVisible();
   await offer.screenshot({ path: join(evidence, '01-add-filing.png') });

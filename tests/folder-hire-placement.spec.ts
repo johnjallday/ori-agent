@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { expect, test, type Page } from '@playwright/test';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -72,7 +73,7 @@ test('folder hires place the selected building once, including a layout-only ret
       await page.goto('/?view=map');
       const vp = page.locator('[data-ws-map-viewport]:visible');
       await expect(vp).toBeVisible();
-      await page.locator('#cockpitCreateWorkspaceBtn').click();
+      await openWorkspaceAction(page, 'Build with assistant');
       await page
         .locator('#workspaceBuildPane')
         .getByRole('button', { name: 'Add folder', exact: true })

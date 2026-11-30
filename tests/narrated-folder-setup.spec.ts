@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import {
   test,
   expect,
@@ -112,7 +113,7 @@ async function attach(page: Page, entry: 'sheet' | 'home', path: string) {
   if (entry === 'sheet') {
     await abandonOpenBuild(page.request);
     await page.goto('/');
-    await page.locator('#cockpitCreateWorkspaceBtn').click();
+    await openWorkspaceAction(page, 'Build with assistant');
     await page
       .locator('#workspaceBuildPane')
       .getByRole('button', { name: 'Add folder', exact: true })

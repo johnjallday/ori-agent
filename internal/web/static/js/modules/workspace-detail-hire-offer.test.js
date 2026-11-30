@@ -79,7 +79,7 @@ function sessionStore() {
 // A workspace page with no entry agent whose dialog answers `answer`.
 function commanderOfferPage(answer, { workspace = {} } = {}) {
   const page = new WorkspaceDetailPage('workspace-1');
-  page.workspace = { id: 'workspace-1', name: 'Launch Plan', ...workspace };
+  page.workspace = { id: 'workspace-1', name: 'Launch Plan', kind: 'group', ...workspace };
   const seen = { offers: [], createFlows: 0 };
   page.showTaskConfirmDialog = async options => {
     seen.offers.push(options);
@@ -100,7 +100,18 @@ function withSession(fn) {
   });
 }
 
-test('a role-less workspace without a Commander is offered one, dismissibly', () =>
+test('ordinary projects can write without a first-open staffing prompt', () =>
+  withSession(async () => {
+    for (const template_provenance of [undefined, { template_id: 'blank' }]) {
+      const { page, seen } = commanderOfferPage(true, {
+        workspace: { kind: 'workspace', template_provenance }
+      });
+      await page.maybePromptForMissingEntryAgent();
+      assert.equal(seen.offers.length, 0);
+    }
+  }));
+
+test('a role-less group without a Commander is offered one, dismissibly', () =>
   withSession(async () => {
     const { page, seen } = commanderOfferPage(false);
     await page.maybePromptForMissingEntryAgent();

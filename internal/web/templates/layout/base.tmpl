@@ -24,6 +24,7 @@
   </div>
 
   {{template "session-modals.tmpl" .}}
+  {{template "name-workspace-modal" .}}
   {{template "chat-area.tmpl" .}}
 
   <!-- Edit Agent Modal -->
@@ -278,6 +279,7 @@
   <script defer src="/js/modules/workspace-hub-tickets.js"></script>
   <script type="module" src="/js/modules/give-work.js"></script>
   <script type="module" src="/js/modules/home-workspace-cockpit.js"></script>
+  <script type="module" src="/js/modules/name-workspace.js"></script>
   <script type="module" src="/js/modules/home-heading-out.js"></script>
   <script type="module" src="/js/modules/home-plugin-updates.js"></script>
   <!-- Also keeps today's Daily Brief prepared; it imports home-daily-brief.js,

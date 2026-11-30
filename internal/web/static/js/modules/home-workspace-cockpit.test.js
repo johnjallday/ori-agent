@@ -132,8 +132,8 @@ test('Home primary action follows each step of the assistant relationship', () =
     ['repair_needed', 'Repair personal assistant', 'navigate', '/agents?quest=meet-assistant'],
     ['needs_hq', 'Build My HQ', 'hq', ''],
     ['provisioning_hq', 'Resume HQ setup', 'hq', ''],
-    ['active', 'Hire an agent', 'folder', ''],
-    ['paused', 'Hire an agent', 'folder', '']
+    ['active', 'Set up a folder', 'folder', ''],
+    ['paused', 'Set up a folder', 'folder', '']
   ];
   for (const [state, label, kind, href] of ladder) {
     assert.deepEqual(
@@ -143,7 +143,7 @@ test('Home primary action follows each step of the assistant relationship', () =
     );
   }
   // Surrounding whitespace in a server state is not a different state.
-  assert.equal(cockpitPrimaryActionView({ state: ' active ' }).label, 'Hire an agent');
+  assert.equal(cockpitPrimaryActionView({ state: ' active ' }).label, 'Set up a folder');
 });
 
 test('Home primary action stays hidden until a known relationship state arrives', () => {

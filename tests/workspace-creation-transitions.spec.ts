@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { placementJSON } from './helpers/assisted-workspace-placement';
@@ -32,9 +33,7 @@ async function openExpandedChat(page: Page) {
 
 async function reachOrdinaryReview(page: Page, name: string) {
   // The expanded drawer legitimately covers this button; keyboard reaches it.
-  const create = page.locator('#cockpitCreateWorkspaceBtn');
-  await create.focus();
-  await create.press('Enter');
+  await openWorkspaceAction(page);
   await page.locator('.workspace-template-card', { hasText: 'Blank' }).first().click();
   await page.locator('#wizardNextBtn').click();
   await page.locator('#folderNameInput').fill(name);

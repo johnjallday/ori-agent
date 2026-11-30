@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -427,10 +428,7 @@ test('live server: reviewed one-advisor creation and missing-tool setup work wit
   await installLocalCdn(page);
   expect((await request.post('/api/onboarding/skip')).ok()).toBeTruthy();
   await page.goto('/workspaces');
-  await page
-    .locator('#launcherCreateWorkspaceBtn:visible, #cockpitCreateWorkspaceBtn:visible')
-    .first()
-    .click();
+  await openWorkspaceAction(page);
   const creator = page.locator('#addFolderModal');
   await expect(creator).toBeVisible();
   await creator.locator('[data-template-id="backup-and-recovery"]').first().click();

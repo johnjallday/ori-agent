@@ -1049,6 +1049,12 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// A known name conflict is a refusal, not an accepted operation needing
+	// reconciliation. The store still enforces uniqueness for racing writes.
+	if creationOperationFrom(r.Context()) != nil && h.workspaceSlugOccupied(r.Context(), ws.FolderSlug, "") {
+		writeWorkspaceCreateSlugConflict(w, req.Name, h.globalWorkspaceSlugConflict(r.Context(), ws.FolderSlug, "", h.createWorkspaceLocation(req.Location)))
+		return
+	}
 	if !h.acceptWorkspaceCreationOperation(w, r, ws, resolvedTemplate, templateResolved) {
 		return
 	}

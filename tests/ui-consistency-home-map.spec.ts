@@ -47,7 +47,7 @@ for (const theme of ['light', 'dark'] as const) {
       for (const control of destinations) await reachable(control, width < 769 ? 44 : 32);
       for (const selector of [
         '#cockpitCaptureBtn',
-        '#cockpitCreateWorkspaceBtn',
+        '#cockpitNewWorkspaceBtn',
         '#cockpitRailToggle',
         '#cockpitQuestsToggle',
         '#cockpitEconomy summary'
@@ -112,7 +112,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(context).toBeHidden();
       await expect(tile).toHaveClass(/is-selected/);
       await goToFiles(page);
-      const hire = page.getByRole('button', { name: 'Hire an agent', exact: true });
+      const hire = page.getByRole('button', { name: 'Set up a folder', exact: true });
       await reachable(hire, width < 769 ? 44 : 32);
       expect((await contrast(hire)).ratio).toBeGreaterThanOrEqual(4.5);
       await reachable(page.locator('#cockpitSummaryBtn'), width < 769 ? 44 : 32);

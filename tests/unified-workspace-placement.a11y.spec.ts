@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { chromium, expect, test, type Locator, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -72,9 +73,7 @@ async function noHorizontalOverflow(page: Page) {
 
 async function openBlankReview(page: Page, name: string) {
   await page.goto('/');
-  const create = page.locator('#cockpitCreateWorkspaceBtn');
-  await create.focus();
-  await create.press('Enter');
+  await openWorkspaceAction(page);
   await page.locator('.workspace-template-card', { hasText: 'Blank' }).first().click();
   await page.locator('#wizardNextBtn').click();
   await page.locator('#folderNameInput').fill(name);
@@ -210,8 +209,7 @@ test('a General Group review is labelled and accessible before any creation', as
   await page.setViewportSize({ width: 1280, height: 900 });
   const before = await workspaceCount(page);
   await page.goto('/');
-  await page.locator('#cockpitCreateWorkspaceBtn').click();
-  await page.locator('#workspaceCreatorKindGroup').check();
+  await openWorkspaceAction(page, 'Create Group');
   await page.locator('#wizardNextBtn').click();
   await page.locator('#folderNameInput').fill(`A11y group ${randomUUID().slice(0, 6)}`);
   await page.locator('#folderDescriptionInput').fill('Accessible group purpose');
@@ -246,7 +244,7 @@ test.describe('multi-role review with the loopback model catalog', () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const before = await workspaceCount(page);
     await page.goto('/');
-    await page.locator('#cockpitCreateWorkspaceBtn').click();
+    await openWorkspaceAction(page);
     await page.locator('.workspace-template-card', { hasText: 'Research' }).first().click();
     await page.locator('#wizardNextBtn').click();
     await page.locator('#folderNameInput').fill(`A11y research ${randomUUID().slice(0, 6)}`);

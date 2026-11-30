@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './workspace-action';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { mkdtempSync, mkdirSync, realpathSync, writeFileSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -69,7 +70,7 @@ export async function attachFirst(
   await abandonOpenBuild(request);
   await request.post('/api/onboarding/skip');
   await page.goto('/');
-  await page.locator('#cockpitCreateWorkspaceBtn').click();
+  await openWorkspaceAction(page, 'Build with assistant');
   const composer = page.locator('#workspaceBuildComposerInput');
   await expect(composer).toBeEnabled();
   if (unsent) await composer.fill(unsent);

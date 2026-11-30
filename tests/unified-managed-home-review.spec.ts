@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { openMapReceiptDetails } from './helpers/confirm-reviewed-creation';
@@ -55,8 +56,7 @@ async function openReview(page: Page, name?: string, resume = false) {
   await page.goto('/');
   if (map) {
     await goToMap(page);
-    await page.locator('#cockpitCreateWorkspaceBtn').click();
-    await page.locator('#workspaceCreatorKindGroup').check();
+    await openWorkspaceAction(page, 'Create Group');
   } else {
     await goToFiles(page);
     await page.locator('[data-tree-new-group]').click();

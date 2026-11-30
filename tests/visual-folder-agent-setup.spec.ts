@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect, chromium, type Page, type Locator } from '@playwright/test';
 import { chooseAttach, openFolderAttach } from './helpers/assistant-menus';
 import { mockHiredAssistant } from './helpers/hired-assistant';
@@ -704,7 +705,7 @@ test('fixture New Workspace uses identical facts without another confirmation or
     }
     return route.fulfill({ json: { session } });
   });
-  await page.locator('#cockpitCreateWorkspaceBtn').click();
+  await openWorkspaceAction(page, 'Build with assistant');
   const review = page.locator('#workspaceBuildPlanReview');
   await expect(review).toBeVisible();
   await expect(review.locator('.folder-visual figcaption')).toHaveText(summary!);
@@ -789,7 +790,7 @@ test('fixture New Workspace rechecks only its own requirements and preserves bot
     if (new URL(request.url()).searchParams.get('recheck') === '1') rechecks++;
     return route.fulfill({ json: { session } });
   });
-  await page.locator('#cockpitCreateWorkspaceBtn').click();
+  await openWorkspaceAction(page, 'Build with assistant');
   const review = page.locator('#workspaceBuildPlanReview');
   const requirements = page.locator('#workspaceBuildPlanReviewRequirements');
   await expect(review).toBeVisible();

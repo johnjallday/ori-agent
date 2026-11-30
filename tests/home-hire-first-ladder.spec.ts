@@ -5,7 +5,7 @@ import { goToFiles, goToMap } from './helpers/home-destination';
 // Home's one primary action follows the assistant relationship, end to end in a
 // real browser against the real server and store (home-hire-first-actions
 // FR26): "Meet your assistant" before the hire, "Build My HQ" after it, and
-// "Hire an agent" in Files once the HQ exists. New Workspace stays beside it as the
+// "Set up a folder" in Files once the HQ exists. New Workspace stays beside it as the
 // secondary and opens the Create Workspace modal in every state.
 //
 // On an empty map before the HQ exists, the first-run welcome card carries the
@@ -37,17 +37,19 @@ async function expectFilesHire(page: Page) {
   await goToFiles(page);
   const primary = page.locator('#cockpitPrimaryActionBtn');
   await expect(primary).toBeVisible();
-  await expect(primary).toHaveText('Hire an agent');
+  await expect(primary).toHaveText('Set up a folder');
   await expect(primary).toHaveClass(/modern-btn-primary/);
-  const create = page.locator('#cockpitCreateWorkspaceBtn');
+  const create = page.locator('#cockpitNewWorkspaceBtn');
   await expect(create).toBeVisible();
   await expect(create).toHaveClass(/modern-btn-secondary/);
   const order = await page
-    .locator('.cockpit-area-actions__create > button')
-    .evaluateAll(buttons =>
-      buttons.filter(button => !(button as HTMLElement).hidden).map(button => button.id)
-    );
-  expect(order).toEqual(['cockpitPrimaryActionBtn', 'cockpitCreateWorkspaceBtn']);
+    .locator('.cockpit-area-actions__create button:visible')
+    .evaluateAll(buttons => buttons.map(button => button.id));
+  expect(order).toEqual([
+    'cockpitPrimaryActionBtn',
+    'cockpitNewWorkspaceBtn',
+    'cockpitMoreWorkspaceBtn'
+  ]);
   await expect(page.locator('#cockpitTree')).toBeVisible();
   return primary;
 }
@@ -64,7 +66,7 @@ async function expectWelcome(page: Page, title: string, action: string) {
   await expect(page.getByRole('button', { name: action, exact: false })).toHaveCount(1);
   await expect(card.locator('[data-home-welcome-action="primary"]')).toContainText(action);
   await expect(page.locator('#cockpitPrimaryActionBtn')).toBeHidden();
-  await expect(page.locator('#cockpitCreateWorkspaceBtn')).toBeVisible();
+  await expect(page.locator('#cockpitNewWorkspaceBtn')).toBeVisible();
   await expect(page.locator('#cockpitMap')).toBeVisible();
   await expect(page.locator('[data-hq-site]')).toBeVisible();
   await expect(page.locator('#homeCockpit')).toHaveAttribute('data-first-run', 'welcome');
@@ -101,13 +103,9 @@ function recordWrites(page: Page) {
 
 // New Workspace opens the same Create Workspace modal in every state.
 async function expectNewWorkspaceOpens(page: Page) {
-  await page.locator('#cockpitCreateWorkspaceBtn').click();
-  const modal = page.locator('#addFolderModal');
-  await expect(modal).toBeVisible();
-  await expect(modal).toHaveAttribute('data-import-mode', 'false');
-  expect(await page.evaluate(() => (window as any).sessionManager?.importEntryPoint)).toBe(
-    'home_cockpit_create'
-  );
+  await page.locator('#cockpitNewWorkspaceBtn').click();
+  const modal = page.locator('#nameWorkspaceModal');
+  await expect(modal.getByRole('textbox', { name: 'Name' })).toBeVisible();
   await modal.locator('[data-bs-dismiss="modal"]').first().click();
   await expect(modal).toBeHidden();
 }
@@ -215,7 +213,7 @@ test.describe('Home leads with the next hire-first step', () => {
     await expect(page.locator('[data-hq-site]')).toBeVisible();
     await expect(page.locator('#cockpitWelcome')).toBeHidden();
     await expect(page.locator('#cockpitPrimaryActionBtn')).toBeHidden();
-    await expect(page.locator('#cockpitCreateWorkspaceBtn')).toBeVisible();
+    await expect(page.locator('#cockpitNewWorkspaceBtn')).toBeVisible();
     await page.unroute(/\/api\/personal-assistant(\?.*)?$/);
 
     // A slow read: nothing until it answers, then the card.
@@ -314,7 +312,7 @@ test.describe('Home leads with the next hire-first step', () => {
     await expect(page.locator('#cockpitPrimaryActionBtn')).toBeVisible();
   });
 
-  test('after the HQ: "Hire an agent" opens the folder chooser', async ({ page, request }) => {
+  test('after the HQ: "Set up a folder" opens the folder chooser', async ({ page, request }) => {
     const hired = await relationship(request);
     await ok(
       await request.post('/api/personal-assistant/hq', {

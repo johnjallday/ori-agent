@@ -47,7 +47,7 @@
     },
     new_workspace: {
       routes: ['/', '/workspaces'],
-      selector: '#cockpitCreateWorkspaceBtn',
+      selector: '#cockpitNewWorkspaceBtn',
       label: 'New Workspace'
     },
     // The key keeps its name: the server allowlist knows it. What it points at

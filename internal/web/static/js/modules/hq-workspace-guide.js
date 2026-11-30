@@ -14,7 +14,8 @@ export function showWorkspaceGuide(win, doc) {
   if (!attempt) return;
   win.history.replaceState(win.history.state, '', url.pathname);
   // This Home visit uses the guide's pulse instead of Atlas's entry ring.
-  button.dataset.hqGuidedArrival = 'true';
+  const ordinary = doc.getElementById('cockpitNewWorkspaceBtn');
+  if (ordinary) ordinary.dataset.hqGuidedArrival = 'true';
   focusWorkspaceGuide(win, doc, button, hint, modal, 'hqWorkspaceInstruction', event => {
     if (currentHQAttempt(attempt.hq, 'workspace', attempt.attempt))
       event.hqWorkspaceAttempt = attempt;
@@ -40,9 +41,12 @@ function focusWorkspaceGuide(win, doc, button, hint, modal, description, onActiv
   doc.dispatchEvent(new Event('ori:workspace-guide-starting'));
   const controller = new AbortController();
   const options = { signal: controller.signal };
+  const ordinary = doc.getElementById('cockpitNewWorkspaceBtn');
+  button.hidden = false;
   const close = () => {
     controller.abort();
     hint.hidden = true;
+    button.hidden = true;
     button.removeAttribute('aria-describedby');
   };
   doc.addEventListener('ori:workspace-guide-starting', close, options);
@@ -59,7 +63,7 @@ function focusWorkspaceGuide(win, doc, button, hint, modal, description, onActiv
     'click',
     () => {
       close();
-      button.focus();
+      ordinary?.focus();
     },
     options
   );
@@ -67,8 +71,9 @@ function focusWorkspaceGuide(win, doc, button, hint, modal, description, onActiv
     'keydown',
     e => {
       if (e.key === 'Escape') {
-        if (hint.contains(doc.activeElement)) button.focus();
+        const restore = hint.contains(doc.activeElement) || doc.activeElement === button;
         close();
+        if (restore) ordinary?.focus();
       }
     },
     options
@@ -77,7 +82,16 @@ function focusWorkspaceGuide(win, doc, button, hint, modal, description, onActiv
   doc.addEventListener(
     'show.bs.modal',
     event => {
-      if (event.target === modal && event.relatedTarget === button) onActivate(event);
+      if (event.target === modal && event.relatedTarget === button) {
+        onActivate(event);
+        modal.addEventListener(
+          'hidden.bs.modal',
+          () => {
+            if (doc.activeElement === doc.body) ordinary?.focus();
+          },
+          { once: true }
+        );
+      }
       close();
     },
     { ...options, capture: true }

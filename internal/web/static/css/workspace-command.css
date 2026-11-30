@@ -11036,6 +11036,19 @@ button.ws-cmd-rpg-class-card:focus-visible {
 .ws-cmd-compact .ws-cmd-title-row {
   flex-wrap: wrap;
 }
+/* Follow the drawer's own relationship state, including late status reads. */
+body:not(
+    :has(
+      #personalAssistantPanel:is(
+        [data-relationship-state="active"],
+        [data-relationship-state="paused"]
+      )
+    )
+  )
+  [data-cmd-ask-assistant] {
+  display: none;
+}
+
 .ws-cmd-header-actions {
   display: flex;
   flex-wrap: wrap;

@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect } from '@playwright/test';
 import {
   mkdirSync,
@@ -46,7 +47,7 @@ test('existing-folder creation, scoped rows, duplicate recovery, relink and side
   page.on('pageerror', error => errors.push(error.message));
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/');
-  await page.locator('#cockpitCreateWorkspaceBtn').click();
+  await openWorkspaceAction(page);
   await page.locator('.workspace-template-card', { hasText: 'Blank' }).first().click();
   await page.locator('#wizardNextBtn').click();
   await page.locator('#folderNameInput').fill('Anchored client');
@@ -114,7 +115,7 @@ test('existing-folder creation, scoped rows, duplicate recovery, relink and side
   expect(managed.mcp_bindings[0].alias).toBe('workspace-files');
 
   await page.goto('/');
-  await page.locator('#cockpitCreateWorkspaceBtn').click();
+  await openWorkspaceAction(page);
   await page.locator('.workspace-template-card', { hasText: 'Blank' }).first().click();
   await page.locator('#wizardNextBtn').click();
   await page.locator('#folderNameInput').fill('Duplicate');
