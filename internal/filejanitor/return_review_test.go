@@ -95,7 +95,7 @@ func TestReturnReviewEmptyPartialAndFailedScans(t *testing.T) {
 		t.Fatal("failed scan replaced snapshot")
 	}
 	h := returnHistory{Baseline: &returnScan{Partial: true}, Latest: returnScan{Files: []returnFile{{Fingerprint: Fingerprint{Name: "maybe.pdf"}}}}}
-	if h.view().Files[0].Change != "unknown" {
+	if h.view(ScanState{}).Files[0].Change != "unknown" {
 		t.Fatal("partial baseline claimed new")
 	}
 }

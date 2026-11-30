@@ -1,12 +1,15 @@
 // A visit to the latest saved Documents scan, independent of the (possibly
 // pinned, older) batch below it. Reading for a card must not advance a review.
 (() => {
-  function create({ base, current, el, button }) {
+  function create({ base, current, canEdit, changed, el, button }) {
     const host = el('section', 'fj-return-review');
     host.setAttribute('aria-label', 'Since last review');
     let review,
       changesOnly = false,
-      expanded = false;
+      expanded = false,
+      editing = '',
+      saving = false,
+      message = '';
     const labels = {
       new: 'New',
       changed: 'Changed',
@@ -14,11 +17,107 @@
       unknown: 'Not compared',
       baseline: 'First review'
     };
+    async function save(f, action, reason = '') {
+      if (saving || !current() || !canEdit()) return;
+      saving = true;
+      message = 'Saving your choice…';
+      render();
+      try {
+        const r = await fetch(base + '/return-review/waiting', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            scan: review.scan,
+            file: f.key,
+            version: f.version,
+            action,
+            reason
+          })
+        });
+        if (!r.ok) throw Error();
+        if (!current()) return;
+        editing = '';
+        message =
+          action === 'return'
+            ? 'Back in review. Scan again to get a fresh filing choice.'
+            : 'Waiting note saved. This file is excluded from filing.';
+        await changed();
+      } catch {
+        editing = '';
+        message =
+          'Could not confirm that choice. Check the latest scan and reason before trying again.';
+      } finally {
+        saving = false;
+        if (current()) {
+          await load();
+          host.querySelector('.fj-return-message')?.focus();
+        }
+      }
+    }
+    function fileRow(f) {
+      const row = el('li', 'fj-return-row');
+      row.append(el('span', '', `${f.name} · ${labels[f.change]}`));
+      if (f.waiting_for)
+        row.append(
+          el(
+            'strong',
+            'fj-waiting-reason',
+            f.ask_again ? `Still waiting for ${f.waiting_for}?` : `Waiting for ${f.waiting_for}`
+          )
+        );
+      if (editing === f.key && !saving) {
+        const label = el('label', '', 'Waiting for…');
+        const input = el('input', 'form-control');
+        input.maxLength = 120;
+        input.value = f.waiting_for || '';
+        input.placeholder = 'e.g. client signature';
+        label.append(input);
+        const form = el('form', 'fj-waiting-editor');
+        const submit = el('button', 'fj-btn fj-btn-secondary', 'Save reason');
+        submit.type = 'submit';
+        input.required = true;
+        form.append(
+          label,
+          submit,
+          button('Cancel', 'fj-link', () => {
+            editing = '';
+            render();
+            host.querySelector(`[data-wait-key="${f.key}"]`)?.focus();
+          })
+        );
+        form.addEventListener('submit', e => {
+          e.preventDefault();
+          if (input.value.trim()) void save(f, 'wait', input.value.trim());
+        });
+        row.append(form);
+      } else if (f.can_wait) {
+        const edit = button(f.waiting_for ? 'Edit reason' : 'Waiting for…', 'fj-link', () => {
+          if (!current() || saving || !canEdit()) return;
+          editing = f.key;
+          render();
+          host.querySelector('input')?.focus();
+        });
+        edit.dataset.waitKey = f.key;
+        edit.disabled = saving;
+        row.append(edit);
+        if (f.ask_again)
+          row.append(button('Still waiting', 'fj-link', () => void save(f, 'wait', f.waiting_for)));
+        if (f.waiting_for)
+          row.append(button('Bring back to review', 'fj-link', () => void save(f, 'return')));
+      }
+      return row;
+    }
     function render() {
       host.replaceChildren(el('h4', 'fj-box-title', 'Since last review'));
       if (!review?.scan) {
         host.append(el('p', 'fj-sub', 'Scan Documents to start comparing visits.'));
         return;
+      }
+      if (message) {
+        const line = el('p', 'fj-return-message', message);
+        line.setAttribute('role', 'status');
+        line.tabIndex = -1;
+        host.append(line);
       }
       const files = review.files || [];
       host.append(
@@ -68,7 +167,7 @@
         expanded = !expanded;
         changesOnly = false;
         render();
-        host.querySelector('button').focus();
+        host.querySelector('[aria-expanded]').focus();
       });
       toggle.setAttribute('aria-expanded', String(expanded));
       host.append(toggle);
@@ -81,11 +180,19 @@
             host.querySelectorAll('button')[1].focus();
           })
         );
+      const visible = files.filter(f => !changesOnly || ['new', 'changed'].includes(f.change));
+      const waiting = visible.filter(f => f.waiting_for);
+      if (waiting.length) {
+        host.append(el('h5', 'fj-box-title', `Waiting for… · ${waiting.length}`));
+        const notes = el('ul', 'fj-return-files');
+        for (const f of waiting) notes.append(fileRow(f));
+        host.append(notes);
+      }
       if (!expanded) return;
-      const shown = files.filter(f => !changesOnly || ['new', 'changed'].includes(f.change));
-      if (!shown.length) host.append(el('p', 'fj-sub', 'No verified changes in this scan.'));
+      const shown = visible.filter(f => !f.waiting_for);
+      if (!visible.length) host.append(el('p', 'fj-sub', 'No verified changes in this scan.'));
       const list = el('ul', 'fj-return-files');
-      for (const f of shown) list.append(el('li', '', `${f.name} · ${labels[f.change]}`));
+      for (const f of shown) list.append(fileRow(f));
       host.append(list);
     }
     async function load() {

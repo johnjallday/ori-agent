@@ -279,8 +279,14 @@ func (s *Scanner) evaluate(
 
 	fingerprint := fingerprintFor(name, info)
 	if snapshot != nil {
-		if len(snapshot.Files) < maxReturnFiles {
-			snapshot.Files = append(snapshot.Files, returnFile{Fingerprint: fingerprint, Identity: returnIdentity(path, info)})
+		note, hasNote := snapshot.waiting[name]
+		// Keep previously set-aside names visible even beyond the sample limit.
+		if len(snapshot.Files) < maxReturnFiles || hasNote {
+			identity := returnIdentity(path, info)
+			snapshot.Files = append(snapshot.Files, returnFile{Fingerprint: fingerprint, Identity: identity})
+			if hasNote && identity != "" && note.Identity == identity {
+				return JanitorCandidate{}, IneligibleWaiting, false
+			}
 		} else {
 			snapshot.Partial = true
 		}

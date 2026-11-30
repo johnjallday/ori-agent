@@ -14,6 +14,8 @@ import (
 const maxReturnFiles = 500
 
 type returnScan struct {
+	// waiting is scan-local and never copied to the disk snapshot.
+	waiting map[string]waitingNote
 	ID      string       `json:"id"`
 	At      time.Time    `json:"at"`
 	Entries int          `json:"entries"`
@@ -25,10 +27,11 @@ type returnFile struct {
 	Identity    string      `json:"identity,omitempty"`
 }
 type returnHistory struct {
-	Scope    string      `json:"scope"`
-	Latest   returnScan  `json:"latest"`
-	Baseline *returnScan `json:"baseline,omitempty"`
-	Reviewed bool        `json:"reviewed,omitempty"`
+	Scope    string                 `json:"scope"`
+	Latest   returnScan             `json:"latest"`
+	Baseline *returnScan            `json:"baseline,omitempty"`
+	Reviewed bool                   `json:"reviewed,omitempty"`
+	Waiting  map[string]waitingNote `json:"waiting,omitempty"`
 }
 
 type ReturnReview struct {
@@ -41,9 +44,13 @@ type ReturnReview struct {
 	Files       []ReturnReviewFile `json:"files,omitempty"`
 }
 type ReturnReviewFile struct {
-	Key    string `json:"key"`
-	Name   string `json:"name"`
-	Change string `json:"change"`
+	Key      string `json:"key"`
+	Name     string `json:"name"`
+	Change   string `json:"change"`
+	CanWait  bool   `json:"can_wait,omitempty"`
+	Reason   string `json:"waiting_for,omitempty"`
+	Version  string `json:"version,omitempty"`
+	AskAgain bool   `json:"ask_again,omitempty"`
 }
 
 func documentsFolder(path string) bool {
@@ -74,6 +81,12 @@ func (s *Service) returnScope(owner, id string) (ManagedRoot, string, error) {
 	if path, err := s.scannerFor().ResolveRoot(settings); err != nil || path != root.Path || root.Generation != settings.RootID {
 		return ManagedRoot{}, "", ErrReviewUnavailable
 	}
+	if proof := settings.ApprovedReference; proof != nil && proof.Witness != "" {
+		info, err := os.Lstat(root.Path) // #nosec G304 G703 -- identity check of approved canonical root
+		if err != nil || !info.IsDir() || proof.Witness != shelfWitness(root.Generation, platformFileID(info)) {
+			return ManagedRoot{}, "", ErrReviewUnavailable
+		}
+	}
 	return root, reviewScopeDigest(root, install), nil
 }
 
@@ -87,11 +100,29 @@ func (state *ScanState) saveReturnScan(scope string, scan returnScan) {
 		last := h.Latest
 		h.Baseline = &last
 	}
+	// Drop only notes contradicted by a positive identity observation or a
+	// complete listing. A partial scan cannot retire an unseen note.
+	seen := map[string]bool{}
+	for _, f := range scan.Files {
+		name := f.Fingerprint.Name
+		seen[name] = true
+		if n, ok := h.Waiting[name]; ok && f.Identity != "" && f.Identity != n.Identity {
+			delete(h.Waiting, name)
+		}
+	}
+	if !scan.Partial {
+		for name := range h.Waiting {
+			if !seen[name] {
+				delete(h.Waiting, name)
+			}
+		}
+	}
+	scan.waiting = nil
 	scan.ID = uuid.NewString()
 	h.Latest, h.Reviewed = scan, false
 }
 
-func (h *returnHistory) view() ReturnReview {
+func (h *returnHistory) view(state ScanState) ReturnReview {
 	s := h.Latest
 	out := ReturnReview{Scan: s.ID, At: s.At, Baseline: h.Baseline != nil, Reviewed: h.Reviewed, Partial: s.Partial, EmptyFolder: s.Entries == 0 && !s.Partial}
 	before := map[string]returnFile{}
@@ -120,7 +151,11 @@ func (h *returnHistory) view() ReturnReview {
 				status = "changed"
 			}
 		}
-		out.Files = append(out.Files, ReturnReviewFile{Key: fp.Key(), Name: DisplayFileName(fp.Name), Change: status})
+		row := ReturnReviewFile{Key: fp.Key(), Name: DisplayFileName(fp.Name), Change: status, CanWait: f.Identity != "" && !state.IsSkipped(fp)}
+		if note, ok := h.Waiting[fp.Name]; ok && f.Identity != "" && note.Identity == f.Identity {
+			row.Reason, row.Version, row.AskAgain = note.Reason, note.Version, note.FingerprintKey != row.Key
+		}
+		out.Files = append(out.Files, row)
 	}
 	return out
 }
@@ -142,7 +177,7 @@ func (s *Service) ReadReturnReview(ctx context.Context, owner, id string) (Retur
 	if state.ReturnHistory == nil || state.ReturnHistory.Scope != scope {
 		return ReturnReview{}, nil
 	}
-	return state.ReturnHistory.view(), nil
+	return state.ReturnHistory.view(state), nil
 }
 
 func (s *Service) MarkReturnReviewed(ctx context.Context, owner, id, scan string) error {

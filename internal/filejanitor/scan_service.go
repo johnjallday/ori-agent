@@ -300,6 +300,9 @@ func (s *Service) scanNow(workspaceID string, source ScanSource, operation *Scan
 				return ErrReviewUnavailable
 			}
 			snapshot, scope = &returnScan{}, digest
+			if h := state.ReturnHistory; h != nil && h.Scope == scope {
+				snapshot.waiting = h.Waiting
+			}
 		}
 		result, scanErr := scanner.scan(settings, *state, source, progress, snapshot)
 		if scanErr != nil {

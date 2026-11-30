@@ -150,6 +150,7 @@ const (
 	IneligibleUnsettled      IneligibleReason = "still_changing"
 	IneligibleAlreadyKnown   IneligibleReason = "already_proposed"
 	IneligibleSkippedByUser  IneligibleReason = "skipped_by_user"
+	IneligibleWaiting        IneligibleReason = "waiting_for"
 	IneligibleUnreadable     IneligibleReason = "unreadable"
 )
 

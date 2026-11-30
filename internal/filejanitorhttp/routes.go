@@ -62,6 +62,7 @@ func (h *Handler) registerUnder(mux *http.ServeMux, prefix string) {
 	mux.HandleFunc("POST "+base+"/revoke", h.RevokeAccess)
 	mux.HandleFunc("GET "+base+"/return-review", h.ReturnReview)
 	mux.HandleFunc("POST "+base+"/return-review", h.ReturnReview)
+	mux.HandleFunc("POST "+base+"/return-review/waiting", h.EditWaiting)
 	mux.HandleFunc("GET "+base+"/method", h.StationMethod)
 	mux.HandleFunc("POST "+base+"/method", h.StationMethod)
 	mux.HandleFunc("GET "+base+"/connections", h.ListConnections)

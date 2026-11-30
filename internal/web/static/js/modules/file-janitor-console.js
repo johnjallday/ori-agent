@@ -3011,6 +3011,13 @@
       panel.surface = window.FilingReturnReview.create({
         base: apiBase(scope.id),
         current: panel.current,
+        canEdit: () => !busy && !pressing && !shelfVisit?.surface?.pending(),
+        changed: async () => {
+          if (!panel.current()) return;
+          shelfVisit = null;
+          discardProtectionApproval();
+          await loadBatch();
+        },
         el,
         button
       });
@@ -3502,6 +3509,7 @@
     }
 
     showReturnReview(container);
+    restoreSurfaceFocus(returnVisit?.surface?.host);
     const loadNotice = batchLoadNotice(Boolean(lastBatch));
     if (loadNotice) container.appendChild(loadNotice);
     const preview = currentPreview();
