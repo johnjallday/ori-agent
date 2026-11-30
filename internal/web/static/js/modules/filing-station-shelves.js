@@ -544,7 +544,7 @@
         }
       }
     }
-    async function load(parentKey = '') {
+    async function load(parentKey = '', keepPlacements = false) {
       if (busy || !current()) return;
       const turn = ++serial;
       busy = true;
@@ -577,14 +577,22 @@
           throw Error('The folder changed. Reload before filing.');
         if (!parentKey) {
           picture = p;
-          folders.clear();
-          shown.clear();
-          places.clear();
+          // A Waiting edit removes its source from this picture. Preserve
+          // other chips' local placements (including explicitly loose) by
+          // candidate ID, never by filename. File rechecks destination keys.
+          if (keepPlacements) {
+            const remaining = new Set(p.files.map(f => f.id));
+            for (const id of places.keys()) if (!remaining.has(id)) places.delete(id);
+          } else {
+            folders.clear();
+            shown.clear();
+            places.clear();
+          }
           naming = null;
           selected = '';
           waiting = null;
           for (const f of p.files) {
-            if (f.suggested) {
+            if (f.suggested && !places.has(f.id)) {
               shown.add(f.suggested);
               places.set(f.id, f.suggested);
             }
@@ -663,6 +671,7 @@
     return {
       host,
       load,
+      refreshChoices: () => load('', true),
       pending: () => busy || Boolean(waiting),
       filing: () => busy && Boolean(waiting)
     };

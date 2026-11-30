@@ -40,6 +40,10 @@ func TestWaitingRetiresSelectionAndApprovalUntilExplicitReturnAndScan(t *testing
 	if _, err := s.ConsumeApproval("ws-1", "local", preview.Token, planFrom(preview, candidates), batch.ID); !errors.Is(err, ErrApprovalInvalid) {
 		t.Fatal("waiting retained preview", err)
 	}
+	report, err := s.TestScan("ws-1")
+	if err != nil || report.EligibleCount != 0 || returnView(t, s).Scan != v.Scan {
+		t.Fatal("test scan proposed a waiting file or changed the review", report, err)
+	}
 	if scanDocuments(t, s) {
 		t.Fatal("unchanged waiting candidate created")
 	}

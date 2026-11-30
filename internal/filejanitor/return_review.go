@@ -81,13 +81,18 @@ func (s *Service) returnScope(owner, id string) (ManagedRoot, string, error) {
 	if path, err := s.scannerFor().ResolveRoot(settings); err != nil || path != root.Path || root.Generation != settings.RootID {
 		return ManagedRoot{}, "", ErrReviewUnavailable
 	}
-	if proof := settings.ApprovedReference; proof != nil && proof.Witness != "" {
-		info, err := os.Lstat(root.Path) // #nosec G304 G703 -- identity check of approved canonical root
-		if err != nil || !info.IsDir() || proof.Witness != shelfWitness(root.Generation, platformFileID(info)) {
-			return ManagedRoot{}, "", ErrReviewUnavailable
-		}
+	info, err := os.Lstat(root.Path) // #nosec G304 G703 -- identity check of approved canonical root
+	if err != nil || !info.IsDir() {
+		return ManagedRoot{}, "", ErrReviewUnavailable
 	}
-	return root, reviewScopeDigest(root, install), nil
+	witness := shelfWitness(root.Generation, platformFileID(info))
+	if proof := settings.ApprovedReference; proof != nil && proof.Witness != "" && (proof.Witness != witness || proof.RootID != root.Generation || proof.ReferenceID != root.DirectoryReferenceID) {
+		return ManagedRoot{}, "", ErrReviewUnavailable
+	}
+	// Reapproving a physically replaced folder at the same path must also
+	// start over, even on a setup path that retained its generation.
+	digest, err := setupDigest([]string{"documents-return-review-v1", reviewScopeDigest(root, install), witness})
+	return root, digest, err
 }
 
 func (state *ScanState) saveReturnScan(scope string, scan returnScan) {

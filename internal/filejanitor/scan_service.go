@@ -96,7 +96,23 @@ func (s *Service) TestScan(workspaceID string) (ScanReport, error) {
 	if err != nil {
 		return ScanReport{}, err
 	}
-	result, err := s.scannerFor().Scan(settings, state, ScanSourceTest)
+	// Match the real scan's exclusions without persisting a snapshot or
+	// advancing a review. Older or unrelated scopes have no waiting notes.
+	var snapshot *returnScan
+	if h := state.ReturnHistory; h != nil && len(h.Waiting) > 0 && documentsFolder(settings.RootPath) {
+		ws, err := s.readWorkspace(workspaceID)
+		if err != nil {
+			return ScanReport{}, err
+		}
+		owner := ws.OwnerUserID
+		if owner == "" {
+			owner = userprofile.LocalUserID
+		}
+		if _, scope, err := s.returnScope(owner, workspaceID); err == nil && scope == h.Scope {
+			snapshot = &returnScan{waiting: h.Waiting}
+		}
+	}
+	result, err := s.scannerFor().scan(settings, state, ScanSourceTest, nil, snapshot)
 	if err != nil {
 		return ScanReport{}, err
 	}
@@ -130,7 +146,7 @@ func (s *Service) TestScan(workspaceID string) (ScanReport, error) {
 
 // ScanNow runs a real scan and persists its result as one reviewable batch.
 //
-// A scan that finds nothing new still records nothing: an empty batch would be
+// A scan that finds nothing new creates no batch: an empty batch would be
 // noise in history and, later, a notification about nothing (FR-105). The
 // returned bool reports whether a batch was created.
 func (s *Service) ScanNow(workspaceID string, source ScanSource) (JanitorBatch, bool, error) {

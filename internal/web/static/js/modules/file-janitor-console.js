@@ -3014,9 +3014,11 @@
         canEdit: () => !busy && !pressing && !shelfVisit?.surface?.pending(),
         changed: async () => {
           if (!panel.current()) return;
-          shelfVisit = null;
+          const shelves = shelfVisit;
           discardProtectionApproval();
           await loadBatch();
+          if (panel.current() && shelves && shelfVisit === shelves)
+            await shelves.surface.refreshChoices();
         },
         el,
         button
