@@ -73,6 +73,19 @@ test('compact choices use real handoffs, with no duplicate editor, quota, avatar
   assert.deepEqual(readNoteDraft(), before, 'presentation never consumes a Home draft');
 });
 
+test('a missing Email building offers a choice before any setup or readiness request', async () => {
+  const { owner, card } = fixture();
+  owner.page.workspace.shared_data = { hq_built_stations: [] };
+  owner.stationJSON = () => assert.fail('must not check a mailbox before deciding');
+  await card.act('email');
+  assert.equal(card.path, 'offer-email');
+  assert.match(card.html(), /Add Email to HQ\?/);
+  assert.match(card.html(), /Not now/);
+  assert.equal(card.attempt, undefined);
+  await card.act('close');
+  assert.deepEqual(owner.page.workspace.shared_data.hq_built_stations, []);
+});
+
 test('an existing dialog retains focus; closing it later does not spring a delayed invitation', () => {
   const { card } = fixture();
   const oldWindow = globalThis.window;

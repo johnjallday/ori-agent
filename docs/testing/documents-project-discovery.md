@@ -16,7 +16,7 @@ Open `http://localhost:19367/workspaces/documents?mode=details`. The isolated pr
 
 ## Checks after the uncoached attempt
 
-1. **Find projects in this folder → Documents/School → Look for projects** shows up to two suggestions with actual filenames. The archive is a question, not an assertion that the student is enrolled. Shopping.txt should not be suggested.
+1. **Documents Manager → Find projects… → Documents/School → Look for projects** shows up to two suggestions with actual filenames. The archive is a question, not an assertion that the student is enrolled. Shopping.txt should not be suggested.
 2. **Not now** removes a suggestion for this look. **Ignore this folder** on Archived History suppresses it on the next look. **Review setup** names the course folder and first action; **Cancel** creates nothing.
 3. Confirm BIO 101. A new managed workspace opens directly at Course setup without importing a blueprint or granting access to the course folder. Repeating the journey opens the same workspace.
 4. Select `School/BIO 101/Syllabus.pdf`. **Not now** must leave the source list empty. Select it again, review the provider statement, consent and choose **Read selected syllabus**. Review the parsed file, continue, inspect the skill, then **Trust and enable → Run intake**.

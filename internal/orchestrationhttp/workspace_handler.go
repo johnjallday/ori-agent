@@ -625,28 +625,23 @@ func (wh *WorkspaceHandler) SaveStationLayoutHandler(w http.ResponseWriter, r *h
 		return
 	}
 
-	ws, err := wh.workspaceStore.Get(req.WorkspaceID)
-	if err != nil {
-		orihttp.NotFound(w, fmt.Sprintf("Failed to get workspace: %v", err))
-		return
-	}
-
-	// Re-hydrate the folder-store-only Designation before Save so persisting a
-	// station drag never un-designates the Personal HQ: workspaceStore.Get is
-	// SQLite-primary and never carries Designation (no SQLite column), so saving
-	// the workspace back would write an empty one. This matters most here:
-	// stations only render on the designated HQ, so a clobber would make them
-	// vanish on the next reload — exactly the surface this handler exists to
-	// persist.
-	wh.hydrateDesignation(ws)
-
-	if ws.Layout == nil {
-		ws.Layout = &workspace.CanvasLayout{}
-	}
-	ws.Layout.StationPositions = req.StationPositions
-
-	if err := wh.workspaceStore.Save(ws); err != nil {
-		orihttp.InternalError(w, fmt.Sprintf("Failed to save workspace: %v", err))
+	// Serialize with station builds: a drag must not write back an earlier
+	// membership list. SyncStore.Update also preserves folder-only fields.
+	loaded := false
+	if err := wh.workspaceStore.Update(req.WorkspaceID, func(ws *workspace.Workspace) error {
+		loaded = true
+		wh.hydrateDesignation(ws)
+		if ws.Layout == nil {
+			ws.Layout = &workspace.CanvasLayout{}
+		}
+		ws.Layout.StationPositions = req.StationPositions
+		return nil
+	}); err != nil {
+		if !loaded {
+			orihttp.NotFound(w, fmt.Sprintf("Failed to get workspace: %v", err))
+		} else {
+			orihttp.InternalError(w, fmt.Sprintf("Failed to save workspace: %v", err))
+		}
 		return
 	}
 

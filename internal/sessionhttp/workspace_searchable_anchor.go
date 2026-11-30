@@ -47,6 +47,18 @@ func (h *Handler) handleFolderManagerDraft(w http.ResponseWriter, r *http.Reques
 		if err == nil && ws != nil && ws.ID == id && ws.SharedData[guidedPurposeKey] == documentsPurpose && h.guidedLookDraft(w, r, ws) {
 			return
 		}
+		// An existing folder hire keeps its ordinary report and decisions. Offer
+		// only the interview, not guided creation, a scan or a new grant.
+		if err == nil && ws != nil && ws.ID == id && ws.SharedData[guidedPurposeKey] != documentsPurpose && h.folderManager != nil && h.guidedLookAllowed != nil && h.guidedLookAllowed(r, ws.OwnerUserID) {
+			lead := ws.EntryAgentName()
+			if question, state, ticket, ok := h.folderManager.HiredInterviewOffer(ws.OwnerUserID, id, lead); ok {
+				orihttp.WriteJSON(w, map[string]any{
+					"workspace_id": id, "owner": ws.OwnerUserID, "manager": map[string]string{"name": lead},
+					"look_state": state, "look_ticket": ticket, "existing_report": true, "organizing_interview": question,
+				})
+				return
+			}
+		}
 		if err == nil && ws != nil && ws.ID == id && h.folderSearch != nil && h.folderSearchAllowed != nil && h.folderSearchAllowed(r, ws.OwnerUserID) {
 			if ref, err := ws.GetDirectoryReference(ws.AnchorDirectoryReferenceID()); err == nil && ref != nil && ref.WorkspaceID == id {
 				if kind, ok := h.folderSearch.StaffingFolderKind(r.Context(), ws.OwnerUserID, ref.Path, filesearch.WorkspaceMatch{ID: id, Link: ref.ID}); ok {

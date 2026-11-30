@@ -173,6 +173,7 @@ import {
 import { clearTipsLooked, readTipsLooked, writeTipLooked } from './hq-tip-looked.js';
 import { WORK_LABELS, startFromBacklogLabel } from './work-labels.js';
 import { hqNeedsYouRows } from './hq-attention.js';
+import { builtHQStations, openStationCatalog, visibleHQStations } from './hq-station-catalog.js';
 import { hqStationCards, hqStationGroups, stationsNeedingYou } from './hq-stations-grid.js';
 import {
   briefScopeHasOthers,
@@ -2052,7 +2053,13 @@ export class WorkspaceCommandView {
         : '') +
       (tags.length ? '<div class="ws-cmd-tags">' + this.commandTagsHTML(tags) + '</div>' : '') +
       '</div><div class="ws-cmd-header-actions">' +
-      (hqDetails || (mapTab && this.isPersonalHQ()) ? this.firstVisit?.headerHTML?.() || '' : '') +
+      (hqDetails || (mapTab && this.isPersonalHQ())
+        ? '<button type="button" class="ws-cmd-nav-btn" data-hq-add-station aria-haspopup="dialog"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add a station</button>' +
+          (this.firstVisit?.headerHTML?.() || '')
+        : '') +
+      (this.page?.documentsManager
+        ? `<button type="button" class="ws-cmd-nav-btn" data-cmd-documents-manager aria-haspopup="dialog">${escapeHtml(this.page.documentsManager.name)}</button>`
+        : '') +
       (this.roleRoster?.workspace_id === ws.id &&
       this.roleRoster?.total_count === 1 &&
       (this.roleRoster.roles?.[0]?.role_id === 'ask-ori' ||
@@ -2688,7 +2695,10 @@ export class WorkspaceCommandView {
         '',
       updates: this.updatesView(),
       filingDeferred: stationDeferred(this.workspaceId()),
-      folderAgent: this.folderAgentView()
+      folderAgent:
+        this.viewMode === 'map' && page.documentsManager?.ownsReport(this.folderAgentView())
+          ? null
+          : this.folderAgentView()
     });
     view.narratedElsewhere = Array.isArray(page.tasks) && items.length !== page.tasks.length;
     return view;
@@ -3269,7 +3279,12 @@ export class WorkspaceCommandView {
     this.bindReadout();
     this.bindMissionPanel();
     if (hqDetails) this.bindHQDetails();
-    if (hqDetails || (this.viewMode === 'map' && this.isPersonalHQ())) this.firstVisit?.bind();
+    if (hqDetails || (this.viewMode === 'map' && this.isPersonalHQ())) {
+      this.firstVisit?.bind();
+      this.container
+        .querySelector('[data-hq-add-station]')
+        ?.addEventListener('click', () => openStationCatalog(this));
+    }
     if (this.viewMode === 'map') {
       this.bindOperationsMap();
       this.paintMapActivity();
@@ -3386,6 +3401,7 @@ export class WorkspaceCommandView {
         'data-cmd-view-mode',
         'data-cmd-give-work',
         'data-cmd-staff-workspace',
+        'data-cmd-documents-manager',
         'data-cmd-settings'
       ]) {
         if (active.hasAttribute?.(attribute))
@@ -3458,6 +3474,10 @@ export class WorkspaceCommandView {
     if (!root) return;
 
     root.addEventListener('click', event => {
+      if (event.target.closest('[data-cmd-documents-manager]')) {
+        this.page?.documentsManager?.open();
+        return;
+      }
       if (event.target.closest('[data-cmd-staff-workspace]')) {
         void this.page?.openAddAgentModal?.();
         return;
@@ -4971,7 +4991,7 @@ export class WorkspaceCommandView {
       { key: 'files', count: this.fileRowData().length },
       { key: 'systems', count: this.systemTabs().length }
     );
-    const stations = this.mapStationRegistry().length;
+    const stations = this.visibleStationRegistry().length;
     if (stations) sections.push({ key: 'stations', count: stations });
     return sections;
   }
@@ -8937,7 +8957,11 @@ export class WorkspaceCommandView {
 
   calendarOpsStationReadyState(state) {
     if (!state.hasWorkspace) {
-      return { value: 'Set up', description: 'Calendar Ops is not set up yet', tone: 'attention' };
+      return {
+        value: 'Connect calendar',
+        description: 'Calendar Ops is not set up yet',
+        tone: 'attention'
+      };
     }
     if (state.state !== 'ready') {
       return {
@@ -9329,7 +9353,7 @@ export class WorkspaceCommandView {
         '<div class="ws-cmd-watchtower-degraded" role="status"><i class="bi bi-exclamation-diamond" aria-hidden="true"></i><p>Calendar Ops summary could not refresh.</p><button type="button" data-cmd-modal-action="refresh-calendar-ops">Retry</button></div>';
     } else if (!state.hasWorkspace) {
       content =
-        '<div class="ws-cmd-watchtower-all-clear"><i class="bi bi-calendar-plus" aria-hidden="true"></i><strong>Set up Calendar Ops</strong><span>Connect a calendar to see your day at a glance.</span><button type="button" data-cmd-modal-action="calendar-ops-setup">Set up Calendar Ops</button></div>';
+        '<div class="ws-cmd-watchtower-all-clear"><i class="bi bi-calendar-plus" aria-hidden="true"></i><strong>Set up Calendar Ops</strong><span>Connect a calendar to see your day at a glance.</span><button type="button" data-cmd-modal-action="calendar-ops-setup">Connect calendar</button></div>';
     } else if (state.state !== 'ready') {
       content =
         '<div class="ws-cmd-watchtower-degraded" role="status"><i class="bi bi-exclamation-diamond" aria-hidden="true"></i><p>Calendar Ops setup needs attention.</p><button type="button" data-cmd-modal-action="calendar-ops-open">Finish setup</button></div>';
@@ -9520,7 +9544,7 @@ export class WorkspaceCommandView {
   // --station-x/--station-y custom props. HQ stations render only in the
   // designated HQ (FR16); every workspace has its Memory station, plus any
   // capability station it earned.
-  renderMapHQStations(registry = this.mapStationRegistry(), positions) {
+  renderMapHQStations(registry = this.visibleStationRegistry(), positions) {
     return registry
       .map(station => {
         const state = station.state() || {};
@@ -9641,6 +9665,13 @@ export class WorkspaceCommandView {
       // its own default position.
       ...(this.isPersonalHQ() ? [this.notesStation()] : [])
     ];
+  }
+
+  visibleStationRegistry() {
+    const registry = this.mapStationRegistry();
+    return this.isPersonalHQ()
+      ? visibleHQStations(registry, builtHQStations(this.page?.workspace))
+      : registry;
   }
 
   // Dispatches a click on a station button to its registry action. A station
@@ -9805,7 +9836,10 @@ export class WorkspaceCommandView {
       )
       .catch(error =>
         settle(latest => {
-          latest.status = error && error.status === 404 ? 'absent' : 'error';
+          // A managed HQ keeps a building the user placed even if its resource
+          // is missing. Ordinary and legacy workspaces retain their 404 policy.
+          const managed = this.isPersonalHQ() && builtHQStations(this.page?.workspace) !== null;
+          latest.status = !managed && error?.status === 404 ? 'absent' : 'error';
         })
       );
   }
@@ -9890,7 +9924,7 @@ export class WorkspaceCommandView {
   // surface. Every loaded workspace has at least its Memory station; one with
   // no station at all renders nothing.
   renderStationsRailPanel() {
-    const registry = this.mapStationRegistry();
+    const registry = this.visibleStationRegistry();
     if (!registry.length) return '';
     return this.railPanelHTML({
       key: 'stations',
@@ -10229,10 +10263,11 @@ export class WorkspaceCommandView {
   }
 
   renderMapGrounds(agents) {
-    const stations = this.mapStationRegistry();
+    const stations = this.visibleStationRegistry();
     const { rows, positions } = groundsLayout(
       stations,
-      this.page?.workspace?.layout?.station_positions
+      this.page?.workspace?.layout?.station_positions,
+      builtHQStations(this.page?.workspace)
     );
     const hq =
       typeof window === 'undefined'
@@ -11820,6 +11855,26 @@ export class WorkspaceCommandView {
       );
     };
     const actions = [];
+    const manager = this.page?.documentsManager;
+    if (manager && agent.name === manager.name) {
+      if (manager.savedAction)
+        actions.push(
+          action({
+            label: manager.savedAction,
+            detail: 'Saved first look',
+            icon: 'bi-journal-text',
+            attrs: 'data-map-documents-review'
+          })
+        );
+      actions.push(
+        action({
+          label: agent.name,
+          detail: 'Folder actions',
+          icon: 'bi-folder2-open',
+          attrs: 'data-map-documents-manager aria-haspopup="dialog"'
+        })
+      );
+    }
     if (taskId) {
       const urgent = this.isBlockedTask(task) || this.isNeedsInputTask(task);
       const startable = this.isQueuedTask(task);
@@ -12359,7 +12414,7 @@ export class WorkspaceCommandView {
   // What the Flow lanes read: every station's own state, the counts the
   // Details header shows, the team and what the lead waits on.
   hqFlowModel(agents) {
-    const stations = this.mapStationRegistry().map(entry => {
+    const stations = this.visibleStationRegistry().map(entry => {
       let state = {};
       try {
         state = (typeof entry.state === 'function' && entry.state()) || {};
@@ -12389,7 +12444,9 @@ export class WorkspaceCommandView {
         status: agent.status?.label || ''
       })),
       waiting: leadWaiting ? leadWaiting.title || 'a ticket needs your answer' : '',
-      briefScopeHasOthers: briefScopeHasOthers(brief && brief.config, this.workspaceId())
+      briefScopeHasOthers:
+        builtHQStations(this.page?.workspace)?.includes('watchtower') ||
+        briefScopeHasOthers(brief && brief.config, this.workspaceId())
     });
   }
 
@@ -12931,6 +12988,21 @@ export class WorkspaceCommandView {
       const blockedBubble = event.target.closest('[data-cmd-activity-open-task]');
       if (blockedBubble && page && typeof page.openTaskAssistModal === 'function') {
         page.openTaskAssistModal(blockedBubble.getAttribute('data-cmd-activity-open-task'));
+        return;
+      }
+      const managerAction = event.target.closest(
+        '[data-map-documents-review], [data-map-documents-manager]'
+      );
+      if (managerAction && this.page?.documentsManager) {
+        // Hand off the unit sheet before opening a dialog or the conversation:
+        // its backdrop otherwise covers the report the manager just opened.
+        this.activeMapWindow = '';
+        this.render();
+        const marker = this.container.querySelector('.ws-cmd-map-agent.is-command-node');
+        marker?.focus({ preventScroll: true });
+        if (managerAction.hasAttribute('data-map-documents-review'))
+          this.page.documentsManager.review(marker);
+        else this.page.documentsManager.open();
         return;
       }
       const selectBtn = event.target.closest('[data-cmd-map-select-agent]');
@@ -16088,7 +16160,7 @@ export class WorkspaceCommandView {
   // state() decides its words; Notes is its own panel and is left out.
   hqCards() {
     return hqStationCards(
-      this.mapStationRegistry().map(entry => {
+      this.visibleStationRegistry().map(entry => {
         let state = {};
         try {
           state = (typeof entry.state === 'function' && entry.state()) || {};
@@ -16255,6 +16327,8 @@ export class WorkspaceCommandView {
   // The cards and folded setup buttons the grid draws. One place, so the
   // first-visit tips explain exactly what is on the page.
   hqStationLayout() {
+    if (builtHQStations(this.page?.workspace) !== null)
+      return { cards: this.hqCards(), folded: [] };
     const layout = this.firstVisit?.view().layout;
     const revealed = layout?.stationKeys;
     const all = this.hqCards().filter(card => !revealed || revealed.includes(card.key));

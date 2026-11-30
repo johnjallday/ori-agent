@@ -31,6 +31,7 @@ import {
 } from './personal-hq-notes-review.js';
 import { readNoteDraft, writeNoteDraft, saveFirstNote } from './hq-first-note.js';
 
+import { hqExploreRoute } from './hq-station-catalog.js';
 import { hqPresentation } from './personal-hq-reveal.js';
 
 const NOTES_ENDPOINT = '/api/personal-assistant/second-brain';
@@ -76,13 +77,12 @@ export function hqHeadline(name) {
 export function hqReceiptRows(status, plan, directory) {
   const workspace = status?.workspace;
   if (!status?.valid || !workspace) return [];
-  const slug = String(workspace.folder_slug || '').trim();
   return [
     {
       kind: 'workspace',
       name: String(workspace.name || plan.name || 'My HQ'),
       detail: '',
-      route: slug ? `/workspaces/${encodeURIComponent(slug)}?mode=details` : ''
+      route: hqExploreRoute(workspace)
     },
     ...(plan.time
       ? [

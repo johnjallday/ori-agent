@@ -1177,6 +1177,9 @@
     const ids = [];
     if (reviewView === 'groups' && picture?.batch_id === lastBatch?.id) {
       for (const folder of picture.folders) for (const file of folder.files) ids.push(file.id);
+      if (fromMapDepot())
+        for (const card of picture.leaving || [])
+          for (const file of card.files || []) ids.push(file.id);
       if (pictureMore?.section === 'filed' && pictureMore.state === 'loaded')
         for (const file of pictureMore.files) ids.push(file.id);
     }
@@ -3197,14 +3200,17 @@
     }
     const binding = reviewEditBinding();
     const currentPlan = currentReviewPlan();
+    const checked = currentPlan ? { ...currentPlan, items: planItems } : undefined;
+    const folderName = compactFolderName(lastStatus?.settings?.root_path);
     section.appendChild(
       drawing.renderPicture(document, picture, {
-        folderName: compactFolderName(lastStatus?.settings?.root_path),
+        mapReview: fromMapDepot(),
+        folderName,
         editsAvailable: reviewEditsAvailable(),
         more: pictureMore,
         // The plan check names the final file names (R7) and, after a refused
         // press, the files that changed since the person looked (R36).
-        plan: currentPlan ? { ...currentPlan, items: planItems } : undefined,
+        plan: checked,
         changedIds: changedMarks,
         // Answers on the loose rows and for one file (R19 to R25). Every one is an
         // existing saved-choice edit; nothing here moves a file.
@@ -3282,6 +3288,14 @@
         }
       })
     );
+    const expand = document.getElementById('fileJanitorExpand');
+    if (expand) {
+      section.className += ' fj-review-layout';
+      const preview = drawing.destinationPreview(document, picture, checked, folderName);
+      preview.hidden = !previewExpanded;
+      section.appendChild(preview);
+      expand.hidden = false;
+    }
     if (picture.counts.unknown > 0) {
       const unknown = el(
         'p',
@@ -3430,6 +3444,8 @@
     const scroller = consoleScroller();
     const scrollTop = scroller?.scrollTop;
     clear(container);
+    const expand = document.getElementById('fileJanitorExpand');
+    if (expand) expand.hidden = true;
     // In the picture, #fileJanitorView-all is the header's button; in All files it
     // is the view switch (the two are never on screen together).
     const headerAllFiles = document.getElementById('fileJanitorView-all');
@@ -3614,7 +3630,10 @@
 
   function appendReviewFooter(container, focusedReviewControlID) {
     const footer = el('div', 'fj-footer');
-    if (reviewView === 'groups' && picture?.loose.some(row => row.loose_count > 0))
+    if (fromMapDepot() && reviewView === 'groups') {
+      const outcome = window.FileJanitorPicture?.reviewOutcome(picture, currentReviewPlan());
+      if (outcome) footer.appendChild(el('p', 'fj-footer-outcome', outcome.summary));
+    } else if (reviewView === 'groups' && picture?.loose.some(row => row.loose_count > 0))
       footer.appendChild(
         el('p', 'fj-footer-note', 'Files without a decision stay where they are.')
       );
@@ -5109,7 +5128,7 @@
     const model = fromJournal || drawing.receiptModelFromResult(result);
     // Identify the files on the depot receipt from actual applied outcomes,
     // never from the proposed names, the selection, or the current batch.
-    if (document.getElementById(CONSOLE_HOST_ID)?.getAttribute('data-fj-map-side')) {
+    if (fromMapDepot()) {
       model.filedNames = (result.outcomes || [])
         .filter(
           item =>
@@ -6085,6 +6104,8 @@
   // close time the Map may have repainted and the original button is the only
   // thing that knows where the user was (FR-120).
   let consoleTrigger = null;
+  let previewExpanded = false;
+  let compactScrollTop = 0;
   let consoleOverlayId = '';
   // The console's own close control, kept so focus can be placed on it without
   // searching the tree for something focusable.
@@ -6102,15 +6123,8 @@
   const MAP_DEPOT =
     ':is(.ws-cmd-map-hq-station, .ws-cmd-flow-node)[data-cmd-hq-station="file-janitor"]';
 
-  // Measure the free space, never move the building or pan the map to fit the panel.
-  function placeDepotPanel() {
-    const host = document.getElementById(CONSOLE_HOST_ID);
-    const depot = isInDocument(consoleTrigger) ? consoleTrigger : firstVisible(MAP_DEPOT);
-    const bounds = depot?.getBoundingClientRect?.();
-    if (!host || !bounds) return;
-    const right = document.documentElement.clientWidth - bounds.right;
-    host.setAttribute('data-fj-map-side', bounds.left > right ? 'left' : 'right');
-    host.style.setProperty('--fj-depot-space', `${Math.max(bounds.left, right)}px`);
+  function fromMapDepot() {
+    return Boolean(document.getElementById(CONSOLE_HOST_ID)?.getAttribute('data-fj-map-review'));
   }
 
   function consoleHost() {
@@ -6184,15 +6198,11 @@
     const host = consoleHost();
     if (!host) return false;
 
+    previewExpanded = false;
+    compactScrollTop = 0;
     consoleTrigger = options.trigger || consoleTrigger || activeElement();
-    if (options.source === 'map-depot') {
-      host.setAttribute('data-fj-map-side', 'right');
-      placeDepotPanel();
-      window.addEventListener?.('resize', placeDepotPanel);
-    } else {
-      host.removeAttribute('data-fj-map-side');
-      window.removeEventListener?.('resize', placeDepotPanel);
-    }
+    if (options.source === 'map-depot') host.setAttribute('data-fj-map-review', 'true');
+    else host.removeAttribute('data-fj-map-review');
     consoleTab = chooseTab(options.tab);
     consoleItem = String(options.item || '');
     if (consoleItem && consoleTab === 'review') {
@@ -6322,7 +6332,6 @@
     resetConnections();
     resetArrivals();
     consoleCloseButton = null;
-    window.removeEventListener?.('resize', placeDepotPanel);
     const host = document.getElementById(CONSOLE_HOST_ID);
     if (host) {
       host.hidden = true;
@@ -6364,8 +6373,7 @@
       return;
     }
 
-    const fromDepot = document.getElementById(CONSOLE_HOST_ID)?.getAttribute('data-fj-map-side');
-    const replacement = (fromDepot && firstVisible(MAP_DEPOT)) || liveTrigger(trigger);
+    const replacement = (fromMapDepot() && firstVisible(MAP_DEPOT)) || liveTrigger(trigger);
     if (isVisibleFocusTarget(replacement)) replacement.focus({ preventScroll: true });
   }
 
@@ -6480,7 +6488,7 @@
     // Keep the folder, tabs and choices in one scroll area, even at high zoom.
     let content = dialog;
     let depotBar = null;
-    if (host.getAttribute('data-fj-map-side')) {
+    if (fromMapDepot()) {
       depotBar = el('div', 'fj-depot-bar');
       dialog.appendChild(depotBar);
       content = el('div', 'fj-depot-content');
@@ -6626,6 +6634,34 @@
     closeButton.setAttribute('data-fj-console-close', '');
     closeButton.setAttribute('aria-label', backToMap ? 'Back to map' : 'Close Filing');
     consoleCloseButton = closeButton;
+    if (depotBar && consoleTab === 'review') {
+      const expand = button(
+        previewExpanded ? 'Restore' : 'Expand',
+        'fj-btn fj-btn-secondary',
+        () => {
+          const preview = document.getElementById('fileJanitorDestinationPreview');
+          const scroller = consoleScroller();
+          if (!preview || !scroller) return;
+          if (!previewExpanded) compactScrollTop = scroller.scrollTop;
+          previewExpanded = !previewExpanded;
+          preview.hidden = !previewExpanded;
+          expand.textContent = previewExpanded ? 'Restore' : 'Expand';
+          expand.setAttribute('aria-expanded', String(previewExpanded));
+          if (!previewExpanded) scroller.scrollTop = compactScrollTop;
+          else if (window.getComputedStyle(preview.parentElement).display !== 'grid') {
+            // Move only the review list. scrollIntoView can also scroll the
+            // clipped dialog itself and carry its pinned Back button offscreen.
+            scroller.scrollTop +=
+              preview.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+          }
+        }
+      );
+      expand.hidden = true;
+      expand.id = 'fileJanitorExpand';
+      expand.setAttribute('aria-expanded', String(previewExpanded));
+      expand.setAttribute('aria-controls', 'fileJanitorDestinationPreview');
+      depotBar.appendChild(expand);
+    }
     (depotBar || actions).appendChild(closeButton);
     header.appendChild(actions);
 
@@ -6769,9 +6805,7 @@
     return {
       ...window.history.state,
       fileJanitor: consoleOpen,
-      fileJanitorDepot:
-        consoleOpen &&
-        Boolean(document.getElementById(CONSOLE_HOST_ID)?.getAttribute('data-fj-map-side'))
+      fileJanitorDepot: consoleOpen && fromMapDepot()
     };
   }
 

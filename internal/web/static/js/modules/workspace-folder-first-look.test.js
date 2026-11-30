@@ -49,8 +49,16 @@ function fixture(t, draft = {}) {
     look_link: 'verified',
     ...draft
   };
-  const paint = (changes = {}) =>
-    renderDocumentsLook({ querySelector: get }, {}, { ...d, ...changes }, () => true);
+  const host = {
+    querySelector: get,
+    close() {
+      this.open = false;
+    },
+    showModal() {
+      this.open = true;
+    }
+  };
+  const paint = (changes = {}) => renderDocumentsLook(host, {}, { ...d, ...changes }, () => true);
   paint();
   return {
     get: k => get(`[data-documents-${k}]`),
@@ -63,18 +71,41 @@ function fixture(t, draft = {}) {
 
 test('dismissal is scoped by owner and workspace, never hides a saved look, and does not send a request', t => {
   const f = fixture(t);
+  f.paint().cue().activate();
+  assert.equal(f.get('action').textContent, 'Start first look');
   f.get('dismiss').onclick();
-  f.paint();
-  assert.equal(f.get('action').textContent, 'Show Documents first look');
-  f.paint({ owner: 'other' });
-  assert.equal(f.get('action').textContent, 'Look around Documents');
+  assert.equal(f.paint().cue(), null);
+  assert.equal(f.get('action').textContent, 'Documents first look…');
+  assert.equal(f.paint({ owner: 'other' }).cue().line, 'Want me to look around Documents?');
   f.paint({ look_state: 'looking' });
   assert.equal(f.get('action').textContent, 'View progress');
   assert.equal(f.get('manager').textContent, 'Renamed manager');
   assert.equal(f.calls.length, 0);
 });
+test('a premature Review keeps this ticket’s cue; a failed look navigates only to its saved ticket', t => {
+  const f = fixture(t);
+  const ready = f.paint({ look_state: 'reported', look_ticket: 'ticket' });
+  ready.cue().activate();
+  assert.match(f.get('status').textContent, /loading/);
+  assert.match(ready.cue().line, /is ready/);
+  assert.equal(
+    ready.ownsReport({ workspaceID: 'ws', ticketID: 'other', state: 'reported' }),
+    false
+  );
+  assert.equal(ready.ownsReport({ workspaceID: 'ws', ticketID: 'ticket', state: 'set_up' }), false);
+  const opened = [];
+  globalThis.workspaceCommand = { openTicketsView: id => opened.push(id) };
+  t.after(() => delete globalThis.workspaceCommand);
+  const failed = f.paint({ look_state: 'failed', look_ticket: 'ticket' });
+  assert.doesNotMatch(failed.cue().line, /ready/i);
+  failed.cue().activate();
+  assert.deepEqual(opened, ['ticket']);
+  assert.equal(f.calls.length, 0);
+});
+
 test('legacy verification sends only the reviewed token and recovers a lost reply by reading', async t => {
   const f = fixture(t, { verify_folder: 'token', look_link: undefined });
+  f.paint().cue().activate();
   assert.equal(f.get('action').textContent, 'Verify Documents folder');
   f.setReply({ workspace_id: 'ws', look_link: 'verified' });
   await f.get('action').onclick();
@@ -87,6 +118,7 @@ test('legacy verification sends only the reviewed token and recovers a lost repl
 });
 test('an uncertain start never resubmits and leaves a status action', async t => {
   const f = fixture(t);
+  f.paint().cue().activate();
   await f.get('action').onclick();
   assert.equal(f.get('action').textContent, 'Reload status');
   await f.get('action').onclick();

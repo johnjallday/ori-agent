@@ -1,9 +1,11 @@
 import { test, expect } from '@playwright/test';
-import { mkdtemp, readFile, readdir, realpath, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, realpath, utimes, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { buildHQStations } from './helpers/build-hq-stations';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { filingWorkspace } from './helpers/filing-workspace';
 import { installLocalCdn } from './helpers/offline-cdn';
+import { withOwnedBrowserZoom } from './helpers/owned-browser-zoom';
 
 // scripts/e2e-fresh.sh --sandbox-env GROUNDS_SANDBOX tests/hq-grounds.spec.ts -- --workers=1
 const sandbox = process.env.GROUNDS_SANDBOX;
@@ -19,7 +21,7 @@ async function ownedSandbox() {
   return home;
 }
 
-test('HQ grounds: review beside the depot, remember the map, file only on request', async ({
+test('HQ grounds: center the review, remember the map, file only on request', async ({
   page,
   request
 }, info) => {
@@ -34,6 +36,7 @@ test('HQ grounds: review beside the depot, remember the map, file only on reques
   };
   await post('/api/personal-hq/first-visit-state', { state: 'done' });
   const { status } = await (await request.get('/api/personal-hq/status')).json();
+  await buildHQStations(request, status.workspace_id, 'memory', 'watchtower', 'daily-brief');
   const workspace = `/api/workspaces/${status.workspace_id}`;
   const root = await mkdtemp(join(home, 'grounds-inbox-'));
   const loose = 'atlas-' + 'quarterly-inventory-'.repeat(6) + 'index.csv';
@@ -86,9 +89,9 @@ test('HQ grounds: review beside the depot, remember the map, file only on reques
   );
   const panelBox = (await review.boundingBox())!;
   const depotBox = (await depot.boundingBox())!;
-  expect(
-    panelBox.x + panelBox.width <= depotBox.x || depotBox.x + depotBox.width <= panelBox.x
-  ).toBe(true);
+  expect(panelBox.width).toBeCloseTo(1100, 0);
+  expect(panelBox.x + panelBox.width / 2).toBeCloseTo(640, 0);
+  expect(panelBox.y + panelBox.height / 2).toBeCloseTo(450, 0);
   await expect(depot).toHaveCSS('outline-style', 'solid');
   expect(await depot.evaluate(el => !!el.closest('[inert]'))).toBe(true);
   await expect(page.getByRole('dialog')).toHaveCount(1);
@@ -171,7 +174,8 @@ test('HQ grounds: review beside the depot, remember the map, file only on reques
   await expect(review).toBeVisible();
   await expect(fileTwo).toBeEnabled();
   const sheet = (await review.boundingBox())!;
-  expect(sheet.y).toBeGreaterThan(0);
+  expect(sheet.y).toBe(0);
+  expect(sheet.width).toBe(390);
   expect(sheet.y + sheet.height).toBeCloseTo(844, 0);
   if (await review.getByRole('button', { name: 'All files', exact: true }).isVisible())
     await review.getByRole('button', { name: 'All files', exact: true }).tap();
@@ -266,6 +270,157 @@ test('HQ grounds: review beside the depot, remember the map, file only on reques
   await page.goto(`/workspaces/${ordinary.folder_slug}?mode=map`);
   await expect(page.locator('[data-cmd-hq-station="memory"]')).toBeVisible();
   await expect(page.locator('[data-station-visual="depot"], .ws-cmd-grounds')).toHaveCount(0);
+});
+
+test('preview two Downloads moves, restore the list, leave, then file only those two', async ({
+  page,
+  request
+}, info) => {
+  const root = join(await mkdtemp(join(await ownedSandbox(), 'decisions-')), 'Downloads');
+  await mkdir(root);
+  const names = Array.from({ length: 12 }, (_, i) => `note-${String.fromCharCode(97 + i)}.qqq`);
+  names[11] = 'note-l-' + 'field-observations-'.repeat(6) + 'end.qqq';
+  const old = new Date(Date.now() - 3600000);
+  for (const name of names) {
+    await writeFile(join(root, name), name);
+    await utimes(join(root, name), old, old);
+  }
+  expect((await request.post('/api/onboarding/skip', { data: {} })).ok()).toBeTruthy();
+  const ws = await filingWorkspace(request, 'Decisions', root);
+  await installLocalCdn(page);
+  await page.goto(`/workspaces/${ws.slug}?mode=map`);
+  await page.getByRole('button', { name: 'Not now', exact: true }).click();
+  const depot = page.locator('.ws-cmd-map-hq-station[data-cmd-hq-station="file-janitor"]');
+  await depot.press('Enter');
+  const review = page.getByRole('dialog', { name: 'Filing', exact: true });
+  const byKind = review.getByRole('button', { name: 'By kind', exact: true });
+  await Promise.race([byKind.waitFor(), review.locator('.fj-file-identity').first().waitFor()]);
+  if (await byKind.isVisible()) await byKind.press('Enter');
+  const choice = (name: string) =>
+    review.getByRole('combobox', { name: `Filing choice for ${name}`, exact: true });
+  await expect(choice(names[0])).toBeInViewport();
+  await expect(review.locator('#fileJanitorFiledTitle')).toHaveCount(0);
+  await expect(review.locator('.fj-footer-outcome')).toHaveText('0 will move · 12 will stay');
+  await page.screenshot({ path: info.outputPath('decisions.png') });
+  for (const [index, category] of ['documents', 'images'].entries()) {
+    await expect(choice(names[index])).toBeEnabled();
+    await choice(names[index]).selectOption(`move:${category}`);
+    await expect(
+      review.getByRole('button', { name: `File ${index + 1} file${index ? 's' : ''}`, exact: true })
+    ).toBeEnabled();
+  }
+  const scroller = review.locator('.fj-depot-content');
+  const start = await scroller.evaluate(el => (el.scrollTop = 180));
+  await review.getByRole('button', { name: 'Expand', exact: true }).press('Enter');
+  const preview = review.getByRole('complementary', { name: 'Downloads after filing' });
+  const groups = preview.locator('.fj-preview-group');
+  await expect(groups.filter({ hasText: 'Filed/Documents' })).toContainText(names[0]);
+  await expect(groups.filter({ hasText: 'Filed/Images' })).toContainText(names[1]);
+  await expect(groups.filter({ hasText: 'Staying in Downloads' }).locator('li')).toHaveText(
+    names.slice(2)
+  );
+  await expect(review.locator('.fj-footer-outcome')).toHaveText('2 will move · 10 will stay');
+  const listBox = (await review.locator('.fj-picture').boundingBox())!;
+  const previewBox = (await preview.boundingBox())!;
+  expect(previewBox.x).toBeGreaterThan(listBox.x + listBox.width);
+  await page.screenshot({ path: info.outputPath('expanded.png') });
+  await review.getByRole('button', { name: 'Restore', exact: true }).press('Enter');
+  await expect(preview).toBeHidden();
+  expect(await scroller.evaluate(el => el.scrollTop)).toBe(start);
+  await expect(choice(names[0]).locator('option:checked')).toHaveText('→ Documents · Change');
+  await page.keyboard.press('Escape');
+  await expect(depot).toBeFocused();
+  expect((await readdir(root)).filter(name => name.endsWith('.qqq')).sort()).toEqual(names);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await depot.tap();
+  const file = review.getByRole('button', { name: 'File 2 files', exact: true });
+  await expect(file).toBeEnabled();
+  await review.getByRole('button', { name: 'Expand', exact: true }).tap();
+  await expect(preview.getByRole('heading', { name: 'Downloads after filing' })).toBeInViewport();
+  await expect(review.locator('.fj-review-layout')).not.toHaveCSS('display', 'grid');
+  expect(await scroller.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await expect(review.getByRole('button', { name: 'Back to map' })).toBeInViewport();
+  await page.screenshot({ path: info.outputPath('phone-preview.png') });
+  await review.getByRole('button', { name: 'Restore', exact: true }).tap();
+  await file.tap();
+  await expect(review.locator('#fileJanitorReceipt')).toContainText('2 files filed.');
+  expect((await readdir(root)).sort()).toEqual(['Filed', ...names.slice(2)]);
+  for (const [i, folder] of ['Documents', 'Images'].entries()) {
+    expect(await readdir(join(root, 'Filed', folder))).toEqual([names[i]]);
+    expect(await readFile(join(root, 'Filed', folder, names[i]), 'utf8')).toBe(names[i]);
+  }
+});
+
+test('keyboard review at native 200% zoom keeps the last choice and return control reachable', async ({
+  request,
+  baseURL
+}, info) => {
+  test.setTimeout(90_000);
+  const root = await mkdtemp(join(await ownedSandbox(), 'zoom-review-'));
+  const old = new Date(Date.now() - 3600000);
+  for (const name of ['score.pdf', 'score copy.pdf']) {
+    await writeFile(join(root, name), name);
+    await utimes(join(root, name), old, old);
+  }
+  expect((await request.post('/api/onboarding/skip', { data: {} })).ok()).toBeTruthy();
+  const ws = await filingWorkspace(request, 'Zoom', root);
+  await withOwnedBrowserZoom(baseURL!, 2, async page => {
+    await installLocalCdn(page);
+    // This fixture has no Commander. Start after the unrelated hire offer so
+    // its Bootstrap modal doesn't own focus during the Filing keyboard test.
+    await page.addInitScript(
+      id => sessionStorage.setItem('workspace-detail-entry-agent-prompt-dismissed:' + id, '1'),
+      ws.id
+    );
+    await page.goto(`/workspaces/${ws.slug}?mode=map`);
+    const depot = page.locator('.ws-cmd-map-hq-station[data-cmd-hq-station="file-janitor"]');
+    await depot.press('Enter');
+    const review = page.getByRole('dialog', { name: 'Filing', exact: true });
+    const byKind = review.getByRole('button', { name: 'By kind', exact: true });
+    const pair = review.getByRole('article', { name: 'Possible copies of score.pdf' });
+    await Promise.race([byKind.waitFor(), pair.waitFor()]);
+    if (await byKind.isVisible()) await byKind.press('Enter');
+    await expect(pair.locator('.fj-pair-facts')).toHaveCount(2);
+    await expect(pair).toContainText('Different size');
+    const toggle = review.getByRole('button', { name: 'Expand', exact: true });
+    await toggle.press('Enter');
+    await expect(review.locator('.fj-review-layout')).not.toHaveCSS('display', 'grid');
+    await review.getByRole('button', { name: 'Restore', exact: true }).press('Enter');
+    // From the first enabled control, traverse the real tab ring, including
+    // both comparison rows. Never let a footer-covered control count as usable.
+    const pick = pair.getByRole('combobox', { name: 'Filing choice for score copy.pdf' });
+    for (let n = 0; n < 80 && !(await pick.evaluate(el => document.activeElement === el)); n++) {
+      await page.keyboard.press('Tab');
+      expect(await review.evaluate(el => el.contains(document.activeElement))).toBe(true);
+    }
+    await expect(pick).toBeFocused();
+    expect(
+      await pick.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      })
+    ).toBe(true);
+    await expect(review.getByRole('button', { name: 'Back to map' })).toBeInViewport();
+    // Capture the actual zoomed viewport; Playwright's screenshot clip is in
+    // CSS pixels and can miss the visible area of a zoomed, scrolled tab.
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      const image = await cdp.send('Page.captureScreenshot', {
+        format: 'png',
+        captureBeyondViewport: false
+      });
+      await writeFile(info.outputPath('keyboard-200.png'), Buffer.from(image.data, 'base64'));
+    } finally {
+      await cdp.detach();
+    }
+    await page.keyboard.press('Escape');
+    await expect(review).toBeHidden();
+    await expect(depot).toBeFocused();
+  });
+  expect((await readdir(root)).filter(n => n.endsWith('.pdf')).sort()).toEqual([
+    'score copy.pdf',
+    'score.pdf'
+  ]);
 });
 
 test('a long depot review keeps the last page and way out reachable at high zoom', async ({

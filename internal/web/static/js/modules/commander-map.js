@@ -10,6 +10,7 @@
 import {
   drawFilingPlot,
   filingStationOffer,
+  filingReviewButton,
   hasStationContext,
   stationDeferred,
   stationPileLine
@@ -659,6 +660,7 @@ export function commanderPresenter(
     action,
     watched = true,
     ticketItems = null,
+    documentsManager = () => null,
     hostLine = true,
     onNarrated = null,
     chatHolds = null,
@@ -713,11 +715,17 @@ export function commanderPresenter(
     );
   const pileView = () =>
     map.showing?.() && stationID && stationAction === 'build' ? last?.view : null;
+  const managerOwnsReport = () => map.showing?.() && documentsManager()?.ownsReport(last?.view);
   const queue = () => {
     // The report goes first among equals: a look or a setup run in progress
     // outranks the ticket line the same work produces ("Thinking it through…").
     const items = [];
-    const speech = last && !filingWait() ? commanderSpeech(last.view) : null;
+    const manager = map.showing?.() ? documentsManager() : null;
+    const cue = manager?.cue();
+    const invitation = cue?.kind === 'invitation' ? cue : null;
+    if (cue && !invitation) items.push(cue);
+    const speech =
+      last && !filingWait() && !managerOwnsReport() ? commanderSpeech(last.view) : null;
     const build =
       map.filingStation &&
       map.showing?.() &&
@@ -752,50 +760,58 @@ export function commanderPresenter(
       map.filingStation &&
       map.showing?.() &&
       globalThis.window?.FileJanitorConsole?.stationState?.();
-    const remembered = station?.rememberedPile;
-    if (
-      !buildVisible &&
-      remembered?.waiting > 0 &&
-      last?.view?.workspaceID ===
-        globalThis.window?.FileJanitorConsole?.getActionState?.().workspaceId
-    ) {
+    const folder = last?.view;
+    const currentStation =
+      station &&
+      folder?.workspaceID &&
+      folder.workspaceID === globalThis.window?.FileJanitorConsole?.getActionState?.().workspaceId
+        ? station
+        : null;
+    const remembered = currentStation?.rememberedPile;
+    const guidedReview = manager?.ownsReport(folder) && stationAction === 'open';
+    if (!buildVisible && remembered?.waiting > 0) {
       const line = `${remembered.waiting} ${remembered.waiting === 1 ? 'file is' : 'files are'} waiting in ${remembered.folder}. ${remembered.placed} ${remembered.placed === 1 ? 'already has' : 'already have'} a place from last time.`;
       items.push({
         kind: 'report',
         agent: last.view.agent,
         line,
         headline: line,
-        signature: `remembered|${remembered.batch}|${line}`,
+        signature: `remembered|${remembered.batch}|${line}|${Boolean(guidedReview)}`,
         body: doc => {
+          if (guidedReview) return filingReviewButton(doc, folder);
           const p = doc.createElement('p');
           p.textContent = 'Open Filing to arrange the picture. Nothing moves until you press File.';
           return p;
         }
       });
     }
-    const folder = last?.view;
     if (
       !buildVisible &&
       map.showing?.() &&
       stationID &&
       (stationAction === 'building' ||
-        stationAction === 'open' ||
-        (pileView() && !stationDeferred(stationID)))
+        (stationAction === 'open' && !(guidedReview && remembered?.waiting > 0)) ||
+        (pileView() && !managerOwnsReport() && !stationDeferred(stationID)))
     ) {
       const action = stationAction;
+      // Count only the current station's review, never the first-look sample.
+      const pending = guidedReview ? currentStation?.reviewCount : 0;
       const line =
-        action === 'build'
-          ? stationPileLine(folder)
-          : action === 'open'
-            ? 'Filing station is ready'
-            : 'Building Filing station…';
+        pending > 0
+          ? `${pending} ${pending === 1 ? 'file' : 'files'} to review`
+          : action === 'build'
+            ? stationPileLine(folder)
+            : action === 'open'
+              ? 'Filing station is ready'
+              : 'Building Filing station…';
       items.push({
         kind: action === 'building' ? 'live' : 'report',
         agent: folder.agent,
         line,
         headline: line,
-        signature: `station|${stationID}|${action}|${JSON.stringify(folder.filingPile)}`,
-        body: doc => filingStationOffer(doc, folder, action)
+        signature: `station|${stationID}|${line}|${JSON.stringify(folder.filingPile)}`,
+        body: doc =>
+          pending > 0 ? filingReviewButton(doc, folder) : filingStationOffer(doc, folder, action)
       });
     }
     if (speech) items.push({ kind: REPORT_KIND[speech.phase] || 'working', report: true, speech });
@@ -803,14 +819,17 @@ export function commanderPresenter(
     // the report itself; its ticket line (often stuck at "On it.") stays out.
     const lookTicket = String(last?.raw?.ticket_id || '');
     items.push(...tickets.filter(item => !lookTicket || item.taskId !== lookTicket));
+    // When there's other work, expose the optional conversation as a named
+    // action, not another page of the queue. Alone it keeps its folded cue.
+    const followUp =
+      items.length && invitation ? { label: invitation.line, activate: invitation.activate } : null;
+    if (!items.length && invitation) items.push(invitation);
     const { first, rest } = commanderQueue(items);
-    return first ? [first, ...rest] : [];
+    return { items: first ? [first, ...rest] : [], followUp };
   };
 
-  // content is what the balloon says now: one item, "and N more" stepping
-  // to the next. null when the Commander has nothing to say (FR30).
   const content = () => {
-    const items = queue();
+    const { items, followUp } = queue();
     if (!items.length) return null;
     const index = shift % items.length;
     const item = items[index];
@@ -839,6 +858,7 @@ export function commanderPresenter(
         // starts at its top, not at the old scroll position.
         scrollKey: `report|${item.speech.phase}`,
         body: held || entrance ? null : () => card(true),
+        followUp,
         more,
         onMore
       };
@@ -850,11 +870,14 @@ export function commanderPresenter(
         face: faceOf(item.agent || last?.view.agent)
       },
       line: item.line,
+      activate: more || followUp ? null : item.activate,
+      onNarrow: item.activate,
       headline: item.headline,
       announce: item.announce,
       signature: `${item.signature}|${index}`,
       scrollKey: `${item.kind}|${index}`,
       body: doc => item.body(doc),
+      followUp,
       more,
       onMore
     };
@@ -909,7 +932,9 @@ export function commanderPresenter(
 
   // draw: report says the folder agent's view is new (auto-open may apply).
   const draw = ({ report = false, refresh = false } = {}) => {
-    const attached = map.attach({ onNarrow: revealHost });
+    const attached = map.attach({
+      onNarrow: () => (map.balloon.content?.onNarrow || revealHost)()
+    });
     map.plot?.(pileView());
     const held = chatHeld();
     // The plan moving between the chat box and the balloon redraws the balloon.
@@ -922,7 +947,7 @@ export function commanderPresenter(
     }
     // The command node supplies the quiet permission status even on a narrow
     // map; don't fall back to a second setup prompt in the report host.
-    if (filingWait()) {
+    if (filingWait() || managerOwnsReport()) {
       pendingOpen = '';
       return quiet();
     }

@@ -5686,7 +5686,7 @@ test('Calendar Ops station exposes not-set-up, needs-setup, clear, attention, an
     error: ''
   };
   state = hq.hqCalendarOpsStationState();
-  assert.equal(state.value, 'Set up');
+  assert.equal(state.value, 'Connect calendar');
   assert.equal(state.tone, 'attention');
 
   hq._calendarOpsPortal.hasWorkspace = true;
@@ -5912,6 +5912,31 @@ test('the Daily Brief station is last, so the other HQ stations keep their defau
   } finally {
     globalThis.window = originalWindow;
   }
+});
+
+test('new HQ membership filters both grounds and Overview, not dispatch or workspace contributions', () => {
+  const hq = makeHQCommandView({
+    id: 'new',
+    shared_data: { hq_built_stations: [] },
+    layout: { station_positions: { email: { x: 0.2, y: 0.1 } } }
+  });
+  hq.workspaceStationRegistry = () => [{ key: 'file-janitor', label: 'Filing', state: () => ({}) }];
+  assert.deepEqual(
+    hq.visibleStationRegistry().map(s => s.key),
+    ['file-janitor', 'second-brain']
+  );
+  assert.deepEqual(
+    hq.hqCards().map(s => s.key),
+    ['file-janitor']
+  );
+  let opened = false;
+  hq.openDailyBriefPanel = () => {
+    opened = true;
+  };
+  hq.runHQStationAction('daily-brief');
+  assert.ok(opened, 'a valid deep link still dispatches');
+  hq.page.workspace.shared_data.hq_built_stations.push('calendar-ops');
+  assert.ok(hq.hqCards().some(s => s.key === 'calendar-ops'));
 });
 
 test('only the designated Personal HQ has a Daily Brief station', () => {
@@ -7132,6 +7157,18 @@ test('a 404 removes the Memory station and a failed read degrades it', async () 
     assert.equal(folderless.memoryStationData().status, 'absent');
     assert.deepEqual(folderless.mapStationRegistry(), []);
     assert.equal(folderless.renderMapHQStations(), '');
+
+    const hq = makeMemoryCommandView({
+      designation: 'personal_hq',
+      shared_data: { hq_built_stations: ['memory'] }
+    });
+    hq.requestMemoryStationData();
+    await flush();
+    assert.equal(hq.memoryStationData().status, 'error');
+    assert.ok(
+      hq.visibleStationRegistry().some(s => s.key === 'memory'),
+      'a 404 cannot erase a placed building'
+    );
 
     globalThis.fetch = async () => ({ ok: false, status: 500 });
     const failed = makeMemoryCommandView();

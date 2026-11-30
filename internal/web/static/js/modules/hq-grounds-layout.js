@@ -13,7 +13,24 @@ const LOTS = [
 ];
 const avenues = [0.17, 0.5, 0.83];
 
-export function groundsLayout(stations, saved = {}) {
+export function groundsLayout(stations, saved = {}, buildOrder = null) {
+  if (buildOrder?.length) {
+    // Place each addition against the field as it stood before that build.
+    // Otherwise a new station's named lot can evict a displaced older one.
+    const base = stations.filter(
+      ({ key }) =>
+        !buildOrder.includes(key) ||
+        (Number.isFinite(saved?.[key]?.x) && Number.isFinite(saved?.[key]?.y))
+    );
+    let field = groundsLayout(base, saved);
+    for (const key of new Set(buildOrder)) {
+      const station = stations.find(s => s.key === key);
+      if (!station || field.positions.has(key)) continue;
+      base.push(station);
+      field = groundsLayout(base, { ...Object.fromEntries(field.positions), ...saved });
+    }
+    return field;
+  }
   const keys = [...new Set(stations.map(station => station.key))];
   const clamp = n => Math.min(1, Math.max(0, n));
   const arranged = new Map();

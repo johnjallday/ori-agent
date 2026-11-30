@@ -131,6 +131,9 @@ func (h *Handler) HandleWorkspaces(w http.ResponseWriter, r *http.Request) {
 		subPath := parts[1]
 
 		switch subPath {
+		case "documents-preference":
+			h.handleDocumentsPreference(w, r, id)
+			return
 		case "documents-projects":
 			h.handleDocumentsProjects(w, r, id)
 			return
@@ -1408,6 +1411,10 @@ func buildCreateWorkspace(req createWorkspaceRequest, kind session.WorkspaceKind
 			preset = tmpl.BehaviorProfile
 		}
 		ws.SharedData = workspacesettings.Store(ws.SharedData, workspacesettings.ProfileDefaults(preset))
+		if templateResolved && tmpl.ID == personalhq.PersonalHQTemplateID {
+			// Creation only. Designation, upgrades and imports must not reset an existing HQ.
+			ws.SharedData[personalhq.BuiltStationsKey] = []string{}
+		}
 		if req.GuidedPurpose != "" {
 			ws.SharedData[guidedPurposeKey] = req.GuidedPurpose
 		}

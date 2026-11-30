@@ -2615,23 +2615,25 @@
   }
 }
 
-/* The depot opens this same dialog at the edge of the grounds. The marker
-   belongs to the host, so a status repaint cannot unselect a rebuilt depot. */
-body:has(.fj-console-host[data-fj-map-side]:not([hidden]))
+/* The host remembers which station opened this dialog across status repaints. */
+body:has(.fj-console-host[data-fj-map-review]:not([hidden]))
   :is(.ws-cmd-map-hq-station, .ws-cmd-flow-node)[data-cmd-hq-station="file-janitor"] {
   outline: 3px solid var(--ws-keeper, currentColor);
   outline-offset: 3px;
 }
 
-html:has(.fj-console-host[data-fj-map-side]:not([hidden])) {
+html:has(.fj-console-host[data-fj-map-review]:not([hidden])) {
   overflow: hidden;
 }
 
-.fj-console-host[data-fj-map-side] .fj-console-backdrop {
-  background: rgb(0 0 0 / 24%);
+.fj-console-host[data-fj-map-review] .fj-console {
+  overflow: clip;
+  width: min(1100px, 100%);
+  height: 100%;
 }
 
 .fj-depot-bar {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -2657,21 +2659,148 @@ html:has(.fj-console-host[data-fj-map-side]:not([hidden])) {
   overflow: visible;
 }
 
+.fj-depot-content .fj-frame {
+  padding: 0;
+  border: 0;
+}
+
+.fj-depot-content .fj-box {
+  padding: 0;
+  border: 0;
+}
+
+.fj-depot-content .fj-box-title {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.fj-depot-content .fj-folder-cards {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.fj-depot-content .fj-folder-name::before {
+  content: "↳ ";
+}
+
+.fj-depot-content :is(.fj-folder-files, .fj-loose-files) {
+  padding: 0;
+  list-style: none;
+}
+
+.fj-depot-content :is(.fj-file, .fj-pair-line) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  padding-block: 0.45rem;
+  border-bottom: 1px solid var(--fj-line);
+}
+
+.fj-file-identity {
+  flex: 1 1 12rem;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  color: var(--text-primary);
+}
+
+.fj-file-identity i {
+  font-size: 1.45rem;
+}
+
+.fj-review-file-meta {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.fj-review-name {
+  overflow-wrap: anywhere;
+}
+
+.fj-review-file-meta small {
+  color: var(--text-secondary);
+}
+
+.fj-depot-bar .fj-console-title {
+  margin-inline-end: auto;
+}
+
+.fj-destination-preview {
+  min-width: 0;
+  padding: 1rem;
+  margin-block: 0.75rem;
+  align-self: start;
+  background: var(--bg-tertiary);
+  border: 1px solid var(--fj-line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+
+.fj-review-layout > .fj-picture {
+  min-width: 0;
+}
+
+@container filing-review (min-width: 54rem) {
+  .fj-review-layout:has(.fj-destination-preview:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: start;
+    gap: 1.5rem;
+  }
+
+  .fj-destination-preview {
+    position: sticky;
+    top: 0.5rem;
+    margin: 0;
+  }
+}
+
+.fj-preview-group + .fj-preview-group {
+  margin-top: 1rem;
+}
+
+.fj-preview-label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.fj-preview-count {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.fj-preview-names {
+  margin: 0.35rem 0 0 0.4rem;
+  padding-inline-start: 1rem;
+  border-inline-start: 1px solid var(--fj-line-strong);
+  list-style: none;
+  font-size: 0.85rem;
+}
+
+.fj-footer-outcome {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.fj-group-tools {
+  margin-block: 0.5rem;
+}
+
 .fj-depot-content .fj-console-folder {
   color: var(--text-primary);
   font-weight: 600;
 }
 
 @media (max-width: 720px) {
-  .fj-console-host[data-fj-map-side] {
-    align-items: flex-end;
-  }
-
-  .fj-console-host[data-fj-map-side] .fj-console {
+  .fj-console-host[data-fj-map-review] .fj-console {
     display: flex;
-    height: 88%;
-    overflow: hidden;
-    border-radius: 1rem 1rem 0 0;
     padding-bottom: env(safe-area-inset-bottom);
   }
 
@@ -2684,26 +2813,16 @@ html:has(.fj-console-host[data-fj-map-side]:not([hidden])) {
   }
 }
 
+/* This scroller has no bottom padding of its own. Keep the entire File
+   control inside the panel, not offset below its clipped bottom edge. */
+.fj-depot-content .fj-footer {
+  bottom: 0;
+}
+
 /* A large sticky footer can otherwise cover all choices at 200% zoom. */
 @media (max-height: 32rem) {
   .fj-depot-content .fj-footer {
     position: static;
-  }
-}
-
-@media (min-width: 721px) {
-  .fj-console-host[data-fj-map-side] {
-    justify-content: flex-end;
-    padding: 0.75rem;
-  }
-
-  .fj-console-host[data-fj-map-side="left"] {
-    justify-content: flex-start;
-  }
-
-  .fj-console-host[data-fj-map-side] .fj-console {
-    width: min(40rem, 49vw, calc(var(--fj-depot-space, 50vw) - 1.5rem));
-    height: 100%;
   }
 }
 
