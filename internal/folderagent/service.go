@@ -272,9 +272,10 @@ type Service struct {
 }
 
 type choice struct {
-	userID  string
-	path    string
-	expires time.Time
+	ordinaryPick bool // a standalone chooser, not a derived project or a Home feed
+	userID       string
+	path         string
+	expires      time.Time
 	// fedFromHome is the Home provider key of the Home the folder was chosen
 	// from inside, resolved on the server; empty otherwise.
 	fedFromHome  string
@@ -328,6 +329,19 @@ func (s *Service) Choose(ctx context.Context, userID string, c personalassistant
 	return s.ChooseFrom(ctx, userID, c, "")
 }
 
+// WorkspaceCopySource returns the ordinary, unstarted chooser's folder to
+// the host for an explicit copy preview. A Home or guided hire stays bound to
+// its original flow. No hire, grant or filesystem access occurs here.
+func (s *Service) WorkspaceCopySource(owner, token string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	held, ok := s.choices[token]
+	if !ok || owner == "" || held.userID != owner || !s.deps.Now().Before(held.expires) || !held.ordinaryPick {
+		return "", ErrUnavailable
+	}
+	return held.path, nil
+}
+
 // ChooseFrom is Choose from a workspace page: when that workspace is one of
 // the owner's Homes, the folder is recorded as fed from inside it, and the
 // premise is not asked for the kind that Home holds (PRD FR8). The page names
@@ -352,7 +366,7 @@ func (s *Service) ChooseForReturn(ctx context.Context, userID string, c personal
 			originHomeID = from
 		}
 	}
-	return s.choosePath(ctx, userID, path, choice{fedFromHome: fedFromHome, originHomeID: originHomeID, guidedReturn: s.returnBinding(ctx, userID, hq, attempt)}), nil
+	return s.choosePath(ctx, userID, path, choice{ordinaryPick: fromWorkspaceID == "" && hq == "" && attempt == "", fedFromHome: fedFromHome, originHomeID: originHomeID, guidedReturn: s.returnBinding(ctx, userID, hq, attempt)}), nil
 }
 
 // ChooseInHome is the map's Add folder. Unlike a drawer origin hint, this

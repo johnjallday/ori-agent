@@ -4072,6 +4072,7 @@ export async function mountFolderAgentChoice(
     onStarted,
     onStarting,
     chooseLocation,
+    chooseCopy,
     initialCard = null,
     pollMs,
     openPlace,
@@ -4100,6 +4101,23 @@ export async function mountFolderAgentChoice(
   const draw = (error = '', duplicate = null) => {
     host.hidden = false;
     host.replaceChildren(renderFolderAgentCard(card, doc, { error, onStart }));
+    if (chooseCopy) {
+      const choices = el(doc, 'div', 'workspace-project-choice-options');
+      const keep = el(doc, 'button', 'modern-btn modern-btn-secondary', 'Use folder where it is');
+      const copy = el(
+        doc,
+        'button',
+        'modern-btn modern-btn-secondary',
+        'Create workspace and copy folder'
+      );
+      keep.type = copy.type = 'button';
+      keep.onclick = () => host.querySelector('textarea')?.focus();
+      copy.onclick = () => {
+        if (!busy && isActive()) chooseCopy(card);
+      };
+      choices.append(keep, copy);
+      host.prepend(choices);
+    }
     if (duplicate?.route?.startsWith('/workspaces/') && !duplicate.route.includes('\\')) {
       const open = el(doc, 'a', 'folder-agent-card__open', 'Open it');
       open.href = duplicate.route;

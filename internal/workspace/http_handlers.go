@@ -43,6 +43,8 @@ type HTTPHandler struct {
 	linkedSelectionKey      []byte
 	linkedDesktop           bool // native launch policy is macOS only
 	revealFile              func(string) error
+	creatorCopySource       func(*http.Request, string, string, string) (string, error)
+	folderCopyReviews       folderCopyReviews
 	pathSelectionIssuer     trustedPathSelectionIssuer
 	typedFolderPaths        TypedFolderPathChecker
 	// scheduler is the TaskScheduler that owns the MissionTrigger reference.

@@ -972,6 +972,7 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 		b.pathSelectionStore = pathselection.NewStore()
 	}
 	b.workspaceHandler.SetTrustedPathSelectionIssuer(b.pathSelectionStore)
+	b.workspaceHandler.SetCreatorCopySource(b.creatorCopySource)
 	guards := filejanitor.DefaultRootGuards()
 	guards.WorkspaceRoot = resolveWorkspaceRoot(b.configManager)
 	// A path typed beside "Choose folder" gets the picker's selection only

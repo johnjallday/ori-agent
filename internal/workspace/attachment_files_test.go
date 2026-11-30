@@ -167,7 +167,7 @@ func TestHTTPHandlerServeFileSupportsNestedPaths(t *testing.T) {
 		t.Fatalf("Save workspace: %v", err)
 	}
 
-	relativePath := filepath.Join("research", "notes", "report.txt")
+	relativePath := filepath.Join("research", "notes", "report%20draft.txt")
 	absolutePath := filepath.Join(store.GetFilesPath(ws.ID), relativePath)
 	if err := os.MkdirAll(filepath.Dir(absolutePath), 0755); err != nil {
 		t.Fatalf("MkdirAll: %v", err)

@@ -1,5 +1,6 @@
 import { chromeText as text } from './workspace-command-chrome.js';
 import { workspaceOverlayCoordinator } from './workspace-overlay-coordinator.js';
+import { supportsFolderCopy, copyFolderLabel, openCopyFolder } from './workspace-folder-copy.js';
 import { HQ_LABELS } from './hq-labels.js';
 import { memoryOneLiner } from './memory-station.js';
 import { writeRailSection } from './workspace-command-rail.js';
@@ -273,6 +274,7 @@ export class WorkspacePanels {
         '<h3>Files</h3>' +
         button('files', 'Browse workspace files') +
         button('upload', 'Upload files') +
+        (supportsFolderCopy(ws) ? button('copy-folder', copyFolderLabel) : '') +
         '<h3>Linked folders</h3>' +
         button('folder-add', 'Link folder') +
         (!unavailable('directories')
@@ -491,6 +493,14 @@ export class WorkspacePanels {
       case 'upload':
         p.showFileModal?.();
         break;
+      case 'copy-folder': {
+        const picker = openCopyFolder(this.id, () => {
+          void p.loadFiles();
+          this.status('Folder copied to Files.');
+        });
+        if (picker?.dialog) this.adoptNative(picker.dialog);
+        break;
+      }
       case 'folder-add': {
         const entry = p.showAddDirectoryModal?.(trigger);
         if (entry?.dialog) this.adoptNative(entry.dialog);
