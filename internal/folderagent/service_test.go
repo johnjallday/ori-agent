@@ -452,6 +452,29 @@ func TestStart_RefusalsPassThroughAndNothingIsRecorded(t *testing.T) {
 	h.svc.Wait()
 }
 
+func TestWorkspaceCopySourceReusesOnlyOwnersOrdinaryPick(t *testing.T) {
+	path := demo(t)
+	h := newHarness(t, path)
+	pick := personalassistant.FolderChoice{Picker: true}
+	card, err := h.svc.Choose(t.Context(), "u1", pick)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := h.svc.WorkspaceCopySource("u1", card.Token); err != nil || got != path {
+		t.Fatalf("source %q: %v", got, err)
+	}
+	if _, err = h.svc.WorkspaceCopySource("u2", card.Token); err == nil {
+		t.Fatal("wrong owner")
+	}
+	guided, err := h.svc.ChooseForReturn(t.Context(), "u1", pick, "home", "hq", "attempt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = h.svc.WorkspaceCopySource("u1", guided.Token); err == nil {
+		t.Fatal("guided choice became a copy source")
+	}
+}
+
 func TestStart_ChoiceTokenIsOneUseAndPerUser(t *testing.T) {
 	h := newHarness(t, demo(t))
 	chosen, _ := h.svc.Choose(context.Background(), "u1", personalassistant.FolderChoice{Picker: true})

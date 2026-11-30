@@ -362,6 +362,11 @@
                     <input type="text" id="workspaceAnchorPath" class="modern-input w-100" placeholder="~/Documents/Clients/Acme" autocomplete="off" aria-describedby="workspaceFolderChoiceHelp workspaceAnchorStatus">
                     <button type="button" id="workspaceAnchorChoose" class="modern-btn modern-btn-secondary text-nowrap flex-shrink-0">Choose folder…</button>
                   </div>
+                  <fieldset id="workspaceFolderUse" class="workspace-project-choice-options mb-2" hidden>
+                    <legend class="workspace-setup-title">How should this workspace use the selected folder?</legend>
+                    <label><input type="radio" name="workspace-folder-use" value="link" checked> Use folder where it is</label>
+                    <label><input type="radio" name="workspace-folder-use" value="copy"> Create workspace and copy folder</label>
+                  </fieldset>
                   <p id="workspaceFolderChoiceHelp" class="workspace-setup-help">Ori reads this folder as the workspace. Its own notes and settings stay in ~/Ori Workspaces/&lt;name&gt;, so nothing is written into your folder.</p>
                   {{if .Extra.FolderSearchReady}}
                   <div id="workspaceSearchChoices" class="workspace-project-choice-options mb-2" aria-label="Choose a folder for Files">

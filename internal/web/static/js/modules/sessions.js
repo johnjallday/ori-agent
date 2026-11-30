@@ -675,6 +675,8 @@ const sessionManager = {
     document.getElementById('workspaceFolderChoice')?.addEventListener('change', event => {
       if (event.target.name === 'workspace-folder-mode') {
         this.setAnchorMode(event.target.value === 'anchored');
+      } else if (event.target.name === 'workspace-folder-use') {
+        void this.setFolderCopyMode(event.target.value === 'copy');
       }
     });
     document.getElementById('workspaceSearchChoices')?.addEventListener('click', async event => {
@@ -711,6 +713,8 @@ const sessionManager = {
       if (!this.anchorChoice?.enabled) return;
       Object.assign(this.anchorChoice, {
         path: event.target.value.trim(),
+        copy: false,
+        selectionToken: '',
         checkedPath: '',
         message: '',
         duplicate: null,
@@ -3936,9 +3940,54 @@ const sessionManager = {
     this.refreshWizardChrome();
   },
 
+  folderCopySelection() {
+    const choice = this.anchorChoice;
+    if (!choice?.enabled || !choice.copy || this.importModeEnabled || this.isGroupCreator())
+      return null;
+    if (choice.agentChoice)
+      return { creator_source: 'agent', creator_selection: choice.agentChoice };
+    if (choice.review) return { creator_source: 'search', creator_selection: choice.review.id };
+    return choice.selectionToken ? { setup_selection: choice.selectionToken } : null;
+  },
+
+  async setFolderCopyMode(copy) {
+    const choice = this.anchorChoice;
+    if (
+      !choice?.enabled ||
+      choice.pending ||
+      this.isCreatingFolder ||
+      this.workspaceCreatorContext?.ordinaryReview?.accepted
+    )
+      return;
+    if (copy && !choice.review && !choice.selectionToken) {
+      const path = choice.checkedPath;
+      if (!path) return;
+      choice.pending = true;
+      this.refreshWizardChrome();
+      try {
+        const { selectTypedFolder } = await import('./folder-path-entry.js');
+        const selection = await selectTypedFolder(path);
+        if (this.anchorChoice !== choice || choice.path !== path) return;
+        choice.selectionToken = selection.selectionToken;
+      } catch (error) {
+        if (this.anchorChoice === choice) this.showToast(error.message, 'warning');
+        return;
+      } finally {
+        if (this.anchorChoice === choice) {
+          choice.pending = false;
+          this.refreshWizardChrome();
+        }
+      }
+    }
+    choice.copy = copy;
+    if (copy) choice.search = false;
+    this.refreshWizardChrome();
+  },
+
   anchorFolderProblem() {
     if (!this.anchorChoice?.enabled || this.importModeEnabled || this.isGroupCreator()) return '';
     const choice = this.anchorChoice;
+    if (choice.copy && this.folderCopySelection()) return '';
     if (choice.review) return choice.pending ? 'Checking folder…' : '';
     if (choice.pending) return 'Checking folder ownership…';
     if (choice.message) return choice.message;
@@ -3963,15 +4012,31 @@ const sessionManager = {
     if (anchored) anchored.checked = enabled;
     const importToggle = document.getElementById('folderImportToggle');
     if (importToggle) importToggle.disabled = enabled;
+    const folderUse = document.getElementById('workspaceFolderUse');
+    if (folderUse) {
+      folderUse.hidden =
+        !enabled ||
+        choice?.agentChoice ||
+        this.workspaceCreatorContext?.workspaceOnly ||
+        this.workspaceCreatorContext?.hqWorkspaceAttempt ||
+        this.workspaceCreatorContext?.folderOfferId ||
+        this.workspaceBuild?.session?.folder ||
+        !(choice?.review || choice?.selectionToken || choice?.checkedPath);
+      folderUse.disabled = Boolean(choice?.pending || this.isCreatingFolder);
+      for (const radio of folderUse.querySelectorAll('input'))
+        radio.checked = (radio.value === 'copy') === Boolean(choice?.copy);
+    }
     const help = document.getElementById('workspaceFolderChoiceHelp');
     if (help) {
       const name =
         this.slugifyWorkspaceName(document.getElementById('folderNameInput')?.value || '') ||
         '<name>';
-      help.textContent = `Ori reads this folder as the workspace. Its own notes and settings stay in ~/Ori Workspaces/${name}, so nothing is written into your folder.`;
+      help.textContent = choice?.copy
+        ? 'Ori will create a workspace in Ori Workspaces, then show you the exact destination before copying. No link or search permission is added.'
+        : `Ori reads this folder as the workspace. Its own notes and settings stay in ~/Ori Workspaces/${name}, so nothing is written into your folder.`;
     }
     const consentRow = document.getElementById('workspaceSearchConsentRow');
-    if (consentRow) consentRow.hidden = !enabled || !choice?.review;
+    if (consentRow) consentRow.hidden = !enabled || !choice?.review || choice.copy;
     const consent = document.getElementById('workspaceSearchConsent');
     if (consent) consent.checked = Boolean(choice?.search);
     const consentLabel = document.getElementById('workspaceSearchConsentLabel');
@@ -3980,7 +4045,7 @@ const sessionManager = {
         ? 'Connect this workspace to the existing filename index. Leaving this off does not remove the folder from Files.'
         : 'Index this folder’s filenames, locations and dates in Files on this Mac.';
     const pathInput = document.getElementById('workspaceAnchorPath');
-    if (pathInput) pathInput.readOnly = Boolean(choice?.review);
+    if (pathInput) pathInput.readOnly = Boolean(choice?.review || choice?.agentChoice);
     const status = document.getElementById('workspaceAnchorStatus');
     if (status) {
       status.textContent = enabled
@@ -4014,7 +4079,7 @@ const sessionManager = {
   async checkAnchorPath(knownDocuments = false) {
     const choice = this.anchorChoice;
     const input = document.getElementById('workspaceAnchorPath');
-    if (!choice?.enabled || choice.review || !input) return;
+    if (!choice?.enabled || choice.review || choice.agentChoice || !input) return;
     const path = input.value.trim();
     const sequence = ++this.anchorCheckSequence;
     Object.assign(choice, {
@@ -4077,6 +4142,9 @@ const sessionManager = {
         const input = document.getElementById('workspaceAnchorPath');
         choice.review = null;
         choice.search = false;
+        choice.agentChoice = '';
+        choice.copy = false;
+        choice.selectionToken = result.selection_token || '';
         if (input) input.value = result.path;
         await this.checkAnchorPath();
       } else if (result.reason === 'dialog_off' || !response.ok) {
@@ -5265,7 +5333,15 @@ const sessionManager = {
       });
     }
     const session = this.workspaceBuild?.session;
-    if (this.anchorChoice?.enabled && this.anchorChoice.review) {
+    if (this.folderCopySelection()) {
+      rows.push({
+        label: 'Folder to copy',
+        value: this.anchorChoice.review?.label || this.anchorChoice.path,
+        detail: 'Review the destination after creation. The original stays unlinked.',
+        action: 'details',
+        actionLabel: 'Edit folder'
+      });
+    } else if (this.anchorChoice?.enabled && this.anchorChoice.review) {
       rows.push({
         label: 'Work folder',
         value: this.anchorChoice.review.label,
@@ -5287,7 +5363,12 @@ const sessionManager = {
               : 'No file contents are indexed. Refresh manually.'
       });
     }
-    if (this.anchorChoice?.enabled && !this.anchorChoice.review && this.anchorChoice.checkedPath) {
+    if (
+      this.anchorChoice?.enabled &&
+      !this.anchorChoice.copy &&
+      !this.anchorChoice.review &&
+      this.anchorChoice.checkedPath
+    ) {
       rows.push({
         label: 'Work folder',
         value: this.anchorChoice.checkedPath,
@@ -5479,6 +5560,7 @@ const sessionManager = {
     return JSON.stringify({
       payload,
       openProject,
+      copySelection: this.folderCopySelection() || undefined,
       folderSource: this.currentTemplateFolderPath()
         ? this.currentFolderTemplateReview()?.source_digest || ''
         : undefined,
@@ -6029,6 +6111,7 @@ const sessionManager = {
             (review.searchSource ? 'Folder added to local filename search.' : ''),
           this.ordinaryCreationSeededTickets(result),
           review.buildDraft && placementResult?.saved ? 'Map position saved.' : '',
+          result.copy_message || '',
           typeof result.project_warning === 'string' ? result.project_warning : '',
           review.resourceObservationWarning,
           ...(Array.isArray(result.agent_warnings)
@@ -6062,6 +6145,7 @@ const sessionManager = {
       !review.searchSource &&
       !review.resourceObservationWarning &&
       !result.search_warning &&
+      !result.copy_message &&
       !result.project_warning &&
       !result.agent_warnings?.length &&
       !(result.team_completion && result.team_completion.state !== 'complete') &&
@@ -18591,6 +18675,28 @@ const sessionManager = {
       result = await mount(host, body, {
         isActive: active,
         onStarted,
+        chooseCopy: card => {
+          if (!active()) return;
+          host.hidden = true;
+          host.replaceChildren();
+          document
+            .getElementById('addFolderModal')
+            ?.classList.remove('workspace-create-modal--folder-agent');
+          this.collapseWorkspaceBuild({ focus: false });
+          this.setAnchorMode(true);
+          Object.assign(this.anchorChoice, {
+            path: card.folder,
+            agentChoice: card.token,
+            copy: true
+          });
+          const path = document.getElementById('workspaceAnchorPath');
+          if (path) path.value = card.folder;
+          const name = document.getElementById('folderNameInput');
+          if (name && !name.value) name.value = card.folder;
+          this.goToWizardStep(2);
+          this.refreshWizardChrome();
+          name?.focus();
+        },
         chooseLocation: mapHire
           ? (folder, hire, confirm) => {
               if (!active()) return;
@@ -20213,7 +20319,7 @@ const sessionManager = {
       payload.entry_point = this.importEntryPoint || 'workspace_hub_create';
       if (this.importLegacyAdopt) payload.adopt_assistant = true;
     } else if (requiresReviewedRoster || !ordinaryGroup) {
-      if (this.anchorChoice?.enabled && !ordinaryGroup) {
+      if (this.anchorChoice?.enabled && !this.anchorChoice.copy && !ordinaryGroup) {
         if (this.anchorChoice.review) {
           payload.folder_selection = this.anchorChoice.review.id;
           payload.allow_filename_search = Boolean(this.anchorChoice.search);
@@ -20657,6 +20763,7 @@ const sessionManager = {
         return;
       }
 
+      const copySelection = this.folderCopySelection();
       const requestPayload = { ...payload };
       let response;
       let result = {};
@@ -21054,6 +21161,20 @@ const sessionManager = {
         } else {
           placementResult = { saved: false, reason: 'map_unavailable' };
         }
+      }
+      if (copySelection && createdWorkspaceId) {
+        try {
+          const { copySelectedFolder } = await import('./workspace-folder-copy.js');
+          const copied = await copySelectedFolder(createdWorkspaceId, copySelection, {
+            active: () => this.workspaceCreatorContext === creatorContext
+          });
+          result.copy_message = copied
+            ? 'Folder copied into workspace Files.'
+            : 'No copy requested. You can copy the folder later from Files.';
+        } catch (error) {
+          result.copy_message = `Workspace created. Check Files before retrying the folder copy: ${error.message}`;
+        }
+        if (!ordinaryReview) this.showToast(result.copy_message, 'info');
       }
       // A creator without a shared review reports through its own flow below.
       if (placement && !ordinaryReview)

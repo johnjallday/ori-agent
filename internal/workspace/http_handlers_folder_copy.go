@@ -74,13 +74,22 @@ func writeCopyError(w http.ResponseWriter, err error) {
 	}
 	orihttp.BadRequest(w, err.Error())
 }
+
+// SetCreatorCopySource resolves a volatile choice through the creation flow that
+// owns it. A display name, chat attachment or linked directory is not a receipt.
+func (h *HTTPHandler) SetCreatorCopySource(resolve func(*http.Request, string, string, string) (string, error)) {
+	h.creatorCopySource = resolve
+}
+
 func (h *HTTPHandler) previewFolderCopy(w http.ResponseWriter, r *http.Request) {
 	if !h.folderCopyAllowed(w, r) {
 		return
 	}
 	var req struct {
-		Selection string `json:"selection_token"`
-		Setup     string `json:"setup_selection"`
+		Selection        string `json:"selection_token"`
+		Setup            string `json:"setup_selection"`
+		CreatorSource    string `json:"creator_source"`
+		CreatorSelection string `json:"creator_selection"`
 	}
 	if !orihttp.ParseJSONBody(w, r, &req) {
 		return
@@ -97,9 +106,11 @@ func (h *HTTPHandler) previewFolderCopy(w http.ResponseWriter, r *http.Request) 
 	var src string
 	var err error
 	switch {
-	case req.Selection != "" && req.Setup == "":
+	case req.CreatorSelection != "" && req.Selection == "" && req.Setup == "" && h.creatorCopySource != nil:
+		src, err = h.creatorCopySource(r, id, req.CreatorSource, req.CreatorSelection)
+	case req.Selection != "" && req.Setup == "" && req.CreatorSelection == "":
 		src, err = resolver.ResolveFor(req.Selection, id)
-	case req.Setup != "" && req.Selection == "":
+	case req.Setup != "" && req.Selection == "" && req.CreatorSelection == "":
 		src, err = resolver.Resolve(req.Setup)
 	default:
 		orihttp.BadRequest(w, "Choose one folder before previewing")
@@ -140,7 +151,12 @@ func (h *HTTPHandler) previewFolderCopy(w http.ResponseWriter, r *http.Request) 
 		orihttp.ServiceUnavailable(w, "Too many pending previews. Try again in five minutes.")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"source": src, "destination": path, "files": m.Files, "bytes": m.Bytes, "review_token": token})
+	// Folder-search and agent cards disclose only their reviewed folder label.
+	sourceLabel := src
+	if req.CreatorSelection != "" {
+		sourceLabel = filepath.Base(src)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"source": sourceLabel, "destination": path, "files": m.Files, "bytes": m.Bytes, "review_token": token})
 }
 func (h *HTTPHandler) confirmFolderCopy(w http.ResponseWriter, r *http.Request) {
 	if !h.folderCopyAllowed(w, r) {

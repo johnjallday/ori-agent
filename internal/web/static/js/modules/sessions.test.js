@@ -8894,6 +8894,31 @@ test('a delayed known Documents check never replaces a typed path or the next fo
   }
 });
 
+test('a reviewed folder stays in place unless copy is chosen, and copy never requests a link or search', async () => {
+  const manager = loadPayloadFixtureManager([]);
+  manager.refreshWizardChrome = () => {};
+  manager.anchorChoice = {
+    enabled: true,
+    review: { id: 'picked', label: 'Brand Assets' },
+    search: true
+  };
+  assert.equal(manager.folderCopySelection(), null);
+  assert.equal(manager.collectCreatePayload().payload.folder_selection, 'picked');
+  await manager.setFolderCopyMode(true);
+  assert.equal(manager.folderCopySelection().creator_selection, 'picked');
+  const payload = manager.collectCreatePayload().payload;
+  for (const key of [
+    'folder_selection',
+    'anchor_path',
+    'allow_filename_search',
+    'creator_selection'
+  ])
+    assert.equal(payload[key], undefined);
+  await manager.setFolderCopyMode(false);
+  assert.equal(manager.collectCreatePayload().payload.folder_selection, 'picked');
+  assert.equal(manager.collectCreatePayload().payload.allow_filename_search, false);
+});
+
 test('anchor chooser defaults managed and excludes Import Folder and groups', () => {
   const { manager, elements } = anchorChoiceFixture();
   assert.equal(manager.anchorChoice.enabled, false);
