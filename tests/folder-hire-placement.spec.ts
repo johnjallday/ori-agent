@@ -192,8 +192,36 @@ test('folder hires place the selected building once, including a layout-only ret
       if (req.method() !== 'GET' && req.url().includes('/file-janitor/'))
         writes.push(new URL(req.url()).pathname);
     });
+    // A folder hire has no guided-creation receipt. Read its original report
+    // on the map: the interview belongs beside it, not in the overflow queue.
+    await page.goto(`${routes.Documents}?mode=map`);
+    await dismissChat();
+    const balloon = page.locator('.commander-balloon:visible');
+    if (!(await balloon.isVisible()))
+      await page.locator('.commander-balloon-line:visible').first().click();
+    const mapReport = balloon.locator('.folder-agent-card--report');
+    if (!(await mapReport.isVisible()))
+      await balloon.getByRole('button', { name: /and \d+ more/ }).click();
+    await expect(mapReport).toBeVisible();
+    const invite = balloon.getByRole('button', { name: 'Tell me how you organize' });
+    await expect(invite).toBeVisible();
+    await balloon.screenshot({ path: join(evidence, 'existing-documents-interview.png') });
+    await invite.click();
+    const dialog = page.locator('#workspaceDocumentsLook');
+    await expect(dialog.getByRole('textbox')).toBeFocused();
+    await dialog.getByRole('textbox').fill('I keep loose notes until I finish them.');
+    await dialog.getByRole('button', { name: 'Review wording' }).click();
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(dialog).toContainText('Saved in workspace Memory');
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(invite).toBeHidden();
     await page.goto(`${routes.Documents}?mode=details`);
     await dismissChat();
+    await page.locator('[data-cmd-documents-manager]').click();
+    await dialog.getByRole('button', { name: 'Tell me how you organize' }).click();
+    await expect(dialog).toContainText('I keep loose notes until I finish them.');
+    await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+    expect(starts).toHaveLength(2);
     await page.getByRole('button', { name: 'Open in chat', exact: true }).click();
     const report = page.locator('.folder-agent-card--report:visible');
     await expect(report.getByRole('button', { name: 'Build a Filing station' })).toBeVisible();
@@ -267,6 +295,7 @@ test('folder hires place the selected building once, including a layout-only ret
     await page.setViewportSize({ width: 1440, height: 1100 });
     await page.goto(`${routes.Downloads}?mode=map`);
     await dismissChat();
+    await expect(page.locator('[data-cmd-documents-manager]')).toHaveCount(0);
     await commanderOffer(page, buildLabel);
     await expect(bubble.getByRole('button', { name: 'Not now', exact: true })).toBeVisible();
     await page.screenshot({ path: join(evidence, 'downloads-eligible.png') });

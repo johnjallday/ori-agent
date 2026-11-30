@@ -98,6 +98,60 @@ func TestInterviewUsesOneConventionWithoutReviewAccess(t *testing.T) {
 		}
 	}
 }
+func TestExistingHireInterviewUsesTheSavedLeadAndPhysicalDocumentsRoot(t *testing.T) {
+	s, _ := preferenceFixture(t)
+	ctx := t.Context()
+	root, _, _ := s.deps.AssignedRoot(ctx, "owner", "one", "Manager", GuidedDocumentsLinkPrefix+"ref")
+	s.deps.AssignedRoot = nil
+	anchor := StationAnchor{Root: root, Reference: "ref", LeadID: "lead"}
+	s.deps.StationAnchor = func(owner, id, manager string) (StationAnchor, bool) {
+		return anchor, owner == "owner" && id == "one" && manager == "Manager"
+	}
+	s.deps.KnownFolderRoot = knownOnly("documents", root)
+	_, err := s.deps.Store.Update("one", func(r *Record) error {
+		r.AssignedLink = ""
+		r.LooseDocuments = &LooseDocumentObservation{StationBinding: scopeHash(anchor)}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, state, ticket, ok := s.HiredInterviewOffer("owner", "one", "Manager")
+	if !ok || q.Folder != "Clients" || state != StateReported || ticket != "ticket" {
+		t.Fatal("missing offer for saved hire", q, state)
+	}
+	p, err := s.InterviewPreference(ctx, "owner", "one", "Manager")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveInterviewPreference(ctx, "owner", "one", "Manager", p.Revision, "Finished work only"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(s.DocumentsChatContext(ctx, "owner", "one", "Manager"), "Finished work only") {
+		t.Fatal("missing saved preference in hired manager chat")
+	}
+	p, err = s.InterviewPreference(ctx, "owner", "one", "Manager")
+	if err != nil {
+		t.Fatal(err)
+	}
+	denied := func() {
+		t.Helper()
+		if _, _, _, ok := s.HiredInterviewOffer("owner", "one", "Manager"); ok || s.DocumentsChatContext(ctx, "owner", "one", "Manager") != "" || s.SaveInterviewPreference(ctx, "owner", "one", "Manager", p.Revision, "stale") == nil {
+			t.Fatal("unverified hire accepted")
+		}
+	}
+	anchor.LeadID = "replacement"
+	denied()
+	anchor.LeadID = "lead"
+	s.deps.KnownFolderRoot = knownOnly("documents", t.TempDir())
+	denied()
+	s.deps.KnownFolderRoot = knownOnly("documents", root)
+	if _, err = s.deps.Store.Update("one", func(r *Record) error { r.Map.Folders[0].BranchWitness = "old-root"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	denied()
+}
+
 func TestInterviewModelReplyIsNotMemory(t *testing.T) {
 	s, _ := preferenceFixture(t)
 	ctx := t.Context()

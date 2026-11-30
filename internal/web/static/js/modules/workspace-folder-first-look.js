@@ -59,6 +59,7 @@ export function renderDocumentsLook(host, page, draft, current) {
     /* storage unavailable */
   }
   const saved = draft.look_state;
+  const existing = draft.existing_report === true;
   const verify = draft.verify_folder;
   const ticket = draft.look_ticket || '';
   const seenKey = `ori.documentsLook.seen.${scope}.${encodeURIComponent(ticket)}`;
@@ -82,17 +83,23 @@ export function renderDocumentsLook(host, page, draft, current) {
   const stopExposure =
     !seen &&
     saved === 'reported' &&
-    watchDocumentsReport(host.ownerDocument, id, ticket, () => {
-      if (!current()) return;
-      seen = true;
-      page.seenDocumentsReport = seenKey;
-      try {
-        localStorage.setItem(seenKey, '1');
-      } catch {
-        /* usable this visit */
-      }
-      page.commanderPresenter?.retick();
-    });
+    watchDocumentsReport(
+      host.ownerDocument,
+      id,
+      ticket,
+      () => {
+        if (!current()) return;
+        seen = true;
+        page.seenDocumentsReport = seenKey;
+        try {
+          localStorage.setItem(seenKey, '1');
+        } catch {
+          /* usable this visit */
+        }
+        page.commanderPresenter?.retick();
+      },
+      { mapReport: existing }
+    );
   const closeDiscovery = bindProjectDiscovery(
     el('projects'),
     el('project-panel'),
@@ -234,6 +241,7 @@ export function renderDocumentsLook(host, page, draft, current) {
   };
   const ownsReport = view =>
     Boolean(
+      !existing &&
       ticket &&
       view?.workspaceID === id &&
       view.ticketID === ticket &&
@@ -249,6 +257,9 @@ export function renderDocumentsLook(host, page, draft, current) {
     dispose: () => stopExposure && stopExposure(),
     cue() {
       const organizing = seen && saved === 'reported' && interview?.inviting();
+      // Never replace a folder hire's original report or its setup controls
+      // with a guided "first look is ready" cue.
+      if (existing && !organizing) return null;
       const line = organizing
         ? 'Tell me how you organize'
         : !saved

@@ -93,7 +93,7 @@ func (h *Handler) resolveAgentBasePromptVars(ctx context.Context, routeCtx norma
 	if h.fileStore != nil && ws != nil {
 		if raw, err := workspace.NewMemoryStore(h.fileStore).ReadPromptRaw(routeCtx.WorkspaceID); err == nil {
 			memory = raw
-			if ws.SharedData["guided_purpose"] == "documents" {
+			if strings.Contains(raw, workspace.DocumentsConventionPrefix) {
 				memory = workspace.ParseMemoryDocument(raw).WithoutDocumentsConvention().Render()
 			}
 		}
@@ -248,14 +248,14 @@ func (h *Handler) SetDocumentsContext(reader func(context.Context, string, strin
 	h.documentsContext = reader
 }
 
-// The portable purpose flag selects a prompt surface; it is never authority.
-// The reader independently checks the local receipt, owner, Manager and root.
+// The workspace selects a candidate prompt surface, never authority. The
+// reader checks the guided or folder-hire receipt, owner, Manager and root.
 func (h *Handler) documentsWorkspace(id string) *workspace.Workspace {
 	if h.workspaceStore == nil || id == "" {
 		return nil
 	}
 	ws, err := h.workspaceStore.Get(id)
-	if err != nil || ws == nil || ws.ID != id || ws.SharedData["guided_purpose"] != "documents" {
+	if err != nil || ws == nil || ws.ID != id || (!ws.IsAnchored() && ws.SharedData["guided_purpose"] != "documents") {
 		return nil
 	}
 	return ws
@@ -288,9 +288,8 @@ func (h *Handler) buildWorkspaceMemoryPrompt(ctx context.Context, routeCtx norma
 		})
 		return ""
 	}
-	if h.documentsWorkspace(routeCtx.WorkspaceID) != nil {
-		doc = doc.WithoutDocumentsConvention()
-	}
+	// A previous root's rule must stay out even after an anchor is removed.
+	doc = doc.WithoutDocumentsConvention()
 	section := workspace.RenderMemoryPromptSection(doc, toolCallable)
 	// Global memory, then what other agents remember: both for the personal
 	// assistant's own turns only.

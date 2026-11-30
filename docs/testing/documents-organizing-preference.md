@@ -1,6 +1,10 @@
 # Try the Documents Manager’s organizing preference
 
-Use a fresh **split-profile** macOS demo. Do not point a smoke server at your own Documents folder. The automated journey builds this branch, creates `home/Documents/Clients/Acme` and a loose synthetic `Acme proposal.pdf` inside the sandbox, and exercises the real Manager dialog:
+If you already hired a Manager for your Documents folder through **Add folder**, keep that workspace. Open its saved first-look report on the workspace map. **Tell me how you organize** appears below the report, above any **and N more** control. You can also open the Manager button beside **Settings** to start or revisit the interview. Ori checks that the original Manager and folder are still the same; a folder just named Documents does not qualify.
+
+![Existing folder-hire report with Tell me how you organize above the overflow control](documents-organizing-preference/existing-hire-report.png)
+
+To test with synthetic files, use a fresh **split-profile** macOS demo. Do not point a smoke server at your own Documents folder. The automated journey builds this branch, creates `home/Documents/Clients/Acme` and a loose synthetic `Acme proposal.pdf` inside the sandbox, and exercises the real Manager dialog:
 
 ```sh
 ORI_DEMO_SPLIT_PROFILE=1 ./scripts/e2e-fresh.sh --port 19464 \

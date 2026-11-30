@@ -22,18 +22,27 @@ type InterviewPreference struct {
 
 func (s *Service) interviewPreference(ctx context.Context, owner, id, manager string) (InterviewPreference, error) {
 	var out InterviewPreference
-	if s == nil || s.deps.Store == nil || s.deps.AssignedRoot == nil || s.deps.OrganizationMemory == nil {
+	if s == nil || s.deps.Store == nil || s.deps.OrganizationMemory == nil {
 		return out, ErrUnavailable
 	}
 	rec, err := s.deps.Store.Read(id)
-	if err != nil || owner == "" || rec.OwnerUserID != owner || manager == "" || rec.AgentName != manager || !strings.HasPrefix(rec.AssignedLink, GuidedDocumentsLinkPrefix) {
+	if err != nil || owner == "" || rec.OwnerUserID != owner || manager == "" || rec.AgentName != manager || rec.WorkspaceID != id {
 		return out, ErrWrongState
 	}
-	root, _, ok := s.deps.AssignedRoot(ctx, owner, id, manager, rec.AssignedLink)
-	if !ok {
-		return out, ErrWrongState
+	var report DocumentsInterview
+	var ok bool
+	binding := rec.AssignedLink
+	switch {
+	case binding == "":
+		report, ok = s.hiredDocumentsInterview(rec)
+		if ok {
+			binding = rec.LooseDocuments.StationBinding
+		}
+	case strings.HasPrefix(binding, GuidedDocumentsLinkPrefix) && s.deps.AssignedRoot != nil:
+		if root, _, current := s.deps.AssignedRoot(ctx, owner, id, manager, binding); current {
+			report, ok = InterviewFromReport(rec, manager, binding, root)
+		}
 	}
-	report, ok := InterviewFromReport(rec, manager, rec.AssignedLink, root)
 	if !ok {
 		return out, ErrWrongState
 	}
@@ -43,7 +52,7 @@ func (s *Service) interviewPreference(ctx context.Context, owner, id, manager st
 	if err != nil || c.Conflict || c.Revision == "" {
 		return out, ErrWrongState
 	}
-	return InterviewPreference{DocumentsInterview: report, Text: c.Text, Revision: documentsRef(marker, manager, rec.AssignedLink, rec.TicketID, c.Revision), marker: marker, memoryRevision: c.Revision}, nil
+	return InterviewPreference{DocumentsInterview: report, Text: c.Text, Revision: documentsRef(marker, manager, binding, rec.TicketID, c.Revision), marker: marker, memoryRevision: c.Revision}, nil
 }
 
 // DocumentsChatContext is rebuilt each turn, including for existing Managers.

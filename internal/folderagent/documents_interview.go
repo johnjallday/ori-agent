@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/diridentity"
+	"github.com/johnjallday/ori-agent/internal/folderlook"
 	"github.com/johnjallday/ori-agent/internal/secondbrain"
 	"github.com/johnjallday/ori-agent/internal/sensitive"
 )
@@ -27,11 +28,46 @@ func InterviewFromReport(rec *Record, agent, link, root string) (DocumentsInterv
 	if err != nil || !info.IsDir() || !ok || walked.BranchWitness == "" || walked.BranchWitness != diridentity.Of(info) {
 		return out, false
 	}
+	return interviewObservation(rec), true
+}
+
+// HiredInterviewOffer reads only the saved report. Do not load the setup plan
+// or a model catalog just to decide whether to draw the action.
+func (s *Service) HiredInterviewOffer(owner, id, manager string) (DocumentsInterview, State, string, bool) {
+	if s == nil || s.deps.Store == nil || owner == "" || manager == "" {
+		return DocumentsInterview{}, "", "", false
+	}
+	r, err := s.deps.Store.Read(id)
+	if err == nil && r.WorkspaceID == id && r.OwnerUserID == owner && r.AgentName == manager {
+		if q, ok := s.hiredDocumentsInterview(r); ok {
+			return q, r.State, r.TicketID, true
+		}
+	}
+	return DocumentsInterview{}, "", "", false
+}
+
+// hiredDocumentsInterview uses the original folder hire's saved lead/reference
+// binding, current lead and physical root. It checks metadata only: no station,
+// content grant, listing or new look is required. Never use it as a fallback
+// for an assigned look whose own authority no longer verifies.
+func (s *Service) hiredDocumentsInterview(rec *Record) (DocumentsInterview, bool) {
+	if rec == nil || rec.TicketID == "" {
+		return DocumentsInterview{}, false
+	}
+	_, root, ok := s.hiredStation(rec)
+	if !ok || ResolveRootIdentity(root, s.deps.KnownFolderRoot).Policy != folderlook.RootDocuments {
+		return DocumentsInterview{}, false
+	}
+	return interviewObservation(rec), true
+}
+
+func interviewObservation(rec *Record) DocumentsInterview {
+	var out DocumentsInterview
 	for _, folder := range rec.Map.Folders {
 		if folder.Depth() == 1 && secondbrain.ValidFolderName(folder.Path) && !sensitive.ContainsSecretLikeText(folder.Path) {
 			out.Folder = folder.Path
 			break
 		}
 	}
-	return out, true
+	return out
 }
