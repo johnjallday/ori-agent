@@ -93,7 +93,7 @@ func (w *Writer) PublishDocumentsProject(name, witness, operation string, body [
 	if err != nil {
 		return err
 	}
-	err = writeAndSync(file, content)
+	err = writeAndSync(file, content, noteFileMode)
 	closeErr := file.Close()
 	if err == nil {
 		err = closeErr

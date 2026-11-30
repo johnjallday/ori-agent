@@ -576,6 +576,49 @@
   overflow-wrap: anywhere;
 }
 
+/* The same capture sheet is mounted on the inspector paper and in My Notes. */
+.quick-note-reader textarea {
+  display: block;
+  width: 100%;
+  padding: 0.65rem;
+  font: inherit;
+  resize: vertical;
+}
+
+.quick-note-reader__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.quick-note-reader__prose {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.quick-note-reader__item {
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+  padding: 0.25rem 0;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.quick-note-reader__item input:checked + span {
+  text-decoration: line-through;
+}
+
+.quick-note-reader__hint,
+.quick-note-reader [role="alert"] {
+  margin: 0.5rem 0;
+  font-size: 0.9em;
+}
+
+.quick-note-reader [role="alert"]:empty {
+  display: none;
+}
+
 .hq-note-inventory__paper-text.is-quiet {
   color: var(--paper-dim);
 }

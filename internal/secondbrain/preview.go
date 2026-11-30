@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 )
 
 // The kinds of note a preview may show (Issue 776 FR16): an Inbox note, a
@@ -46,6 +48,7 @@ type Preview struct {
 	Title     string
 	Body      string
 	Truncated bool
+	Capture   *CaptureSnapshot
 	// Rel is the note's path inside the folder, for the caller's Obsidian link.
 	Rel string
 }
@@ -108,7 +111,7 @@ func ReadPreview(root, kind, name string) (Preview, error) {
 		return Preview{}, err
 	}
 	defer func() { _ = dir.Close() }()
-	content, err := readProvable(dir, target.file)
+	content, info, err := readProvableFile(dir, target.file)
 	if err != nil {
 		return Preview{}, err
 	}
@@ -119,8 +122,12 @@ func ReadPreview(root, kind, name string) (Preview, error) {
 	_, body, _ := cutFrontmatter(content[len(markerOpen):])
 	shown, truncated := clipUTF8(body, PreviewBodyBytes)
 	rel, _ := PreviewRel(kind, name)
+	var capture *CaptureSnapshot
+	if kind == PreviewInbox && mark.Kind == NoteKindCapture {
+		capture = captureSnapshot(name, content, body, info)
+	}
 	return Preview{
-		Name: name, Kind: kind, Title: previewTitle(shown, target, name),
+		Capture: capture, Name: name, Kind: kind, Title: previewTitle(shown, target, name),
 		Body: string(shown), Truncated: truncated, Rel: rel,
 	}, nil
 }
@@ -181,25 +188,35 @@ func openRealFolders(root *os.Root, folders []string) (*os.Root, error) {
 // readProvable reads one plain file, no-follow, up to the proof bound. A file
 // over the bound cannot be proven Ori's.
 func readProvable(dir *os.Root, name string) ([]byte, error) {
-	if info, err := dir.Lstat(name); err != nil || !info.Mode().IsRegular() {
-		return nil, ErrPreviewNotFound
+	content, _, err := readProvableFile(dir, name)
+	return content, err
+}
+
+func readProvableFile(dir *os.Root, name string) ([]byte, os.FileInfo, error) {
+	listed, err := dir.Lstat(name)
+	if err != nil || !listed.Mode().IsRegular() || folderdigest.IsDataless(listed) {
+		return nil, nil, ErrPreviewNotFound
+	}
+	if listed.Size() > maxPreviewProofBytes {
+		return nil, nil, ErrPreviewNotOri
 	}
 	file, err := openNote(dir, name)
 	if err != nil {
-		return nil, ErrPreviewNotFound
+		return nil, nil, ErrPreviewNotFound
 	}
 	defer func() { _ = file.Close() }()
-	if info, err := file.Stat(); err != nil || !info.Mode().IsRegular() {
-		return nil, ErrPreviewNotFound
+	info, err := file.Stat()
+	if err != nil || !os.SameFile(info, listed) {
+		return nil, nil, ErrPreviewNotFound
 	}
 	content, err := io.ReadAll(io.LimitReader(file, maxPreviewProofBytes+1))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(content) > maxPreviewProofBytes || !bytes.HasPrefix(content, []byte(markerOpen)) {
-		return nil, ErrPreviewNotOri
+		return nil, nil, ErrPreviewNotOri
 	}
-	return content, nil
+	return content, info, nil
 }
 
 // clipUTF8 keeps at most limit bytes, never cutting a character in two.

@@ -249,6 +249,10 @@ function paperNode(doc, model) {
     if (title && title !== model.item.title) {
       paper.append(el(doc, 'p', 'hq-note-inventory__paper-title', title));
     }
+    if (model.captureReader) {
+      paper.append(model.captureReader);
+      return paper;
+    }
     let paragraphs = previewParagraphs(state.preview?.body);
     // The note's own first heading is already the title above; it is not
     // repeated as a raw "# …" line. Everything else stays exactly as written.

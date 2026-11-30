@@ -25,6 +25,7 @@ type SecondBrainService interface {
 	DecideAsk(ctx context.Context, userID, decision, requestID string) (personalassistant.SecondBrainView, error)
 	Connect(ctx context.Context, userID string, input personalassistant.SecondBrainConnectInput) (personalassistant.SecondBrainView, error)
 	Create(ctx context.Context, userID string, input personalassistant.SecondBrainCreateInput) (personalassistant.SecondBrainView, error)
+	UpdateCapture(context.Context, string, personalassistant.CaptureEdit) error
 	DecideInbox(context.Context, string, personalassistant.InboxDecision) (secondbrain.InboxAction, error)
 	CaptureForSource(ctx context.Context, userID, text, requestID, sourceRef string) (personalassistant.SecondBrainCaptureView, error)
 	Look(ctx context.Context, userID string) (personalassistant.SecondBrainLookView, error)
@@ -447,6 +448,26 @@ func (h *Handler) CaptureSecondBrain(w http.ResponseWriter, r *http.Request) {
 	orihttp.Success(w, map[string]any{"capture": view})
 }
 
+// UpdateCapture edits a selected Inbox capture, never creating a note.
+func (h *Handler) UpdateCapture(w http.ResponseWriter, r *http.Request) {
+	if !orihttp.RequireMethod(w, r, http.MethodPut) {
+		return
+	}
+	user, ok := h.secondBrainReady(w, r)
+	if !ok {
+		return
+	}
+	var in personalassistant.CaptureEdit
+	if !decodeClosedBody(w, r, maxSecondBrainCaptureBodyBytes, &in, "name", "source_ref", "revision", "text") {
+		return
+	}
+	if err := h.secondBrain.UpdateCapture(r.Context(), user, in); err != nil {
+		writeSecondBrainError(w, err)
+		return
+	}
+	orihttp.Success(w, map[string]any{"saved": true})
+}
+
 // DecideInbox accepts only reviewed identifiers, never client-chosen prose,
 // title, state or execution parameters. As with capture the origin is guarded.
 func (h *Handler) DecideInbox(w http.ResponseWriter, r *http.Request) {
@@ -775,6 +796,8 @@ func writeSecondBrainError(w http.ResponseWriter, err error) {
 		orihttp.NotFound(w, "That vault is no longer in Obsidian's list. Choose it again")
 	case errors.Is(err, personalassistant.ErrSecondBrainSelection):
 		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{"error": "Ori no longer has that folder open. Pick it again", "needs_pick": true, "needs_pick_reason": personalassistant.FolderPickReason(err)})
+	case errors.Is(err, secondbrain.ErrCaptureChanged):
+		orihttp.Conflict(w, "This note changed or is no longer available. Reopen it to see the current version.")
 	case errors.Is(err, secondbrain.ErrReviewConflict):
 		orihttp.Conflict(w, "Could not confirm this decision. Reopen the note to check its current suggestion and workspace.")
 	case errors.Is(err, personalassistant.ErrSecondBrainBrowseStale):

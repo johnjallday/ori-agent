@@ -19,6 +19,7 @@
  * lands after it was closed, reopened or the connection changed.
  */
 
+import { captureReader } from './quick-note-reader.js';
 import { checklistReceipt, EDITOR_LIST_HINT } from './quick-note-checklist.js';
 import { notesPost, notesRequest } from './notes-api.js';
 import { HQCaptureDraft, MY_NOTES_URL, hqCaptureReference } from './hq-quick-capture.js';
@@ -616,6 +617,19 @@ export class HQNoteInventory {
       checking: checking || state?.status === 'loading',
       message,
       retry,
+      captureReader:
+        this.doc && state?.preview?.capture && this.state.owned
+          ? captureReader(this.doc, state.preview, {
+              ref: view.browse_ref,
+              request: this.request,
+              refresh: async focusKey => {
+                if (!this.opened || this.preview.state !== state) return;
+                await this.preview.select(view, item);
+                if (this.preview.state?.key === key && this.opened)
+                  this.root?.querySelector(`[data-capture-focus="${focusKey}"]`)?.focus();
+              }
+            })
+          : null,
       paperEyebrow: this.paperEyebrow(item),
       external: showDoor ? target.external : '',
       openFolder: showDoor && !target.external,
@@ -895,7 +909,7 @@ export class HQNoteInventory {
     // A repaint while writing keeps the caret where it was.
     const active = this.doc?.activeElement;
     const caret =
-      focused === 'draft' && typeof active?.selectionStart === 'number'
+      ['draft', 'edit-draft'].includes(focused) && typeof active?.selectionStart === 'number'
         ? [active.selectionStart, active.selectionEnd]
         : null;
     const scrolled = this.scrollers().map(node => [node.className.split(' ')[0], node.scrollTop]);
@@ -984,7 +998,8 @@ export class HQNoteInventory {
     const state = this.preview.state;
     const ready =
       state?.key === this.state.ref + '|' + item.id && state.status === 'ready' ? state : null;
-    if (ready && ready.preview?.truncated !== true) return { href, label: 'Read full note' };
+    if (ready && (ready.preview?.capture || ready.preview?.truncated !== true))
+      return { href, label: 'Read full note' };
     return { href, label: 'Open in My Notes' };
   }
 

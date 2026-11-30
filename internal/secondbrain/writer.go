@@ -120,7 +120,7 @@ func (w *Writer) write(rel, kind string, body []byte, create bool) (WriteResult,
 	} else if exists, err = checkReplaceable(dir, name); err != nil {
 		return WriteResult{}, err
 	}
-	temp, err := writeTemp(dir, content)
+	temp, err := writeTemp(dir, content, noteFileMode)
 	if err != nil {
 		return WriteResult{}, err
 	}
@@ -390,18 +390,18 @@ func checkReplaceable(dir *os.Root, name string) (exists bool, err error) {
 }
 
 // writeTemp writes content to a new hidden file beside the note and syncs it.
-func writeTemp(dir *os.Root, content []byte) (string, error) {
+func writeTemp(dir *os.Root, content []byte, mode fs.FileMode) (string, error) {
 	suffix := make([]byte, 8)
 	if _, err := rand.Read(suffix); err != nil {
 		return "", err
 	}
 	name := writeTempPrefix + hex.EncodeToString(suffix) + ".tmp"
 	// O_EXCL never follows a link. The note is the user's to read in any editor.
-	file, err := dir.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, noteFileMode) // #nosec G302 -- plain notes the user owns and reads in any editor (FR13)
+	file, err := dir.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode) // #nosec G302 -- user-readable notes; never broader than noteFileMode
 	if err != nil {
 		return "", err
 	}
-	err = writeAndSync(file, content)
+	err = writeAndSync(file, content, mode)
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
 	}
@@ -412,9 +412,9 @@ func writeTemp(dir *os.Root, content []byte) (string, error) {
 	return name, nil
 }
 
-func writeAndSync(file *os.File, content []byte) error {
+func writeAndSync(file *os.File, content []byte, mode fs.FileMode) error {
 	// Chmod so the umask cannot narrow the promised mode.
-	if err := file.Chmod(noteFileMode); err != nil { // #nosec G302 -- plain notes the user owns and reads in any editor (FR13)
+	if err := file.Chmod(mode); err != nil { // #nosec G302 -- plain notes the user owns and reads in any editor (FR13)
 		return err
 	}
 	if _, err := file.Write(content); err != nil {
