@@ -1559,6 +1559,7 @@ select:is(.modern-input, .form-input, .form-select):is([multiple], [size]:not([s
   display: grid;
   gap: 0.5rem;
   justify-items: start;
+  overflow-wrap: anywhere;
 }
 
 .folder-path-dialog__body .folder-path-entry {
