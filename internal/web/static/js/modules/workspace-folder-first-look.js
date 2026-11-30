@@ -1,5 +1,6 @@
 import { watchDocumentsReport } from './documents-report-exposure.js';
 import { chatRefOf, folderAgentChat } from './folder-agent-chat.js';
+import { bindDocumentsInterview } from './documents-interview.js';
 import { bindProjectDiscovery } from './documents-project-discovery.js';
 
 // A review of the saved Files anchor, never a path or a filename-search grant.
@@ -36,6 +37,7 @@ export function renderDocumentsLook(host, page, draft, current) {
   host.onclose = () => {
     if (host.open) return;
     closeDiscovery?.();
+    interview?.close();
     if (restoreFocus) returnControl()?.focus({ preventScroll: true });
   };
   el('close').onclick = () => close();
@@ -57,6 +59,7 @@ export function renderDocumentsLook(host, page, draft, current) {
     /* storage unavailable */
   }
   const saved = draft.look_state;
+  const existing = draft.existing_report === true;
   const verify = draft.verify_folder;
   const ticket = draft.look_ticket || '';
   const seenKey = `ori.documentsLook.seen.${scope}.${encodeURIComponent(ticket)}`;
@@ -66,20 +69,37 @@ export function renderDocumentsLook(host, page, draft, current) {
   } catch {
     /* optional preference */
   }
+  const interview = bindDocumentsInterview(
+    el('interview'),
+    el('organize'),
+    draft,
+    `${seenKey}.organize`,
+    page,
+    () => {
+      close();
+      page.commanderPresenter?.retick();
+    }
+  );
   const stopExposure =
     !seen &&
     saved === 'reported' &&
-    watchDocumentsReport(host.ownerDocument, id, ticket, () => {
-      if (!current()) return;
-      seen = true;
-      page.seenDocumentsReport = seenKey;
-      try {
-        localStorage.setItem(seenKey, '1');
-      } catch {
-        /* usable this visit */
-      }
-      page.commanderPresenter?.retick();
-    });
+    watchDocumentsReport(
+      host.ownerDocument,
+      id,
+      ticket,
+      () => {
+        if (!current()) return;
+        seen = true;
+        page.seenDocumentsReport = seenKey;
+        try {
+          localStorage.setItem(seenKey, '1');
+        } catch {
+          /* usable this visit */
+        }
+        page.commanderPresenter?.retick();
+      },
+      { mapReport: existing }
+    );
   const closeDiscovery = bindProjectDiscovery(
     el('projects'),
     el('project-panel'),
@@ -221,6 +241,7 @@ export function renderDocumentsLook(host, page, draft, current) {
   };
   const ownsReport = view =>
     Boolean(
+      !existing &&
       ticket &&
       view?.workspaceID === id &&
       view.ticketID === ticket &&
@@ -235,19 +256,33 @@ export function renderDocumentsLook(host, page, draft, current) {
     ticket,
     dispose: () => stopExposure && stopExposure(),
     cue() {
-      const line = !saved
-        ? !collapsed && invite
-        : saved === 'reported' && !seen
-          ? 'Your first look is ready · Review'
-          : saved === 'looking'
-            ? 'Looking around Documents…'
-            : saved === 'failed'
-              ? 'First look did not finish · Open saved ticket'
-              : '';
+      const organizing = seen && saved === 'reported' && interview?.inviting();
+      // Never replace a folder hire's original report or its setup controls
+      // with a guided "first look is ready" cue.
+      if (existing && !organizing) return null;
+      const line = organizing
+        ? 'Tell me how you organize'
+        : !saved
+          ? !collapsed && invite
+          : saved === 'reported' && !seen
+            ? 'Your first look is ready · Review'
+            : saved === 'looking'
+              ? 'Looking around Documents…'
+              : saved === 'failed'
+                ? 'First look did not finish · Open saved ticket'
+                : '';
       if (!line) return null;
-      const activate = saved ? () => review() : () => open(true);
+      const activate = organizing
+        ? () => {
+            open();
+            interview.open();
+          }
+        : saved
+          ? () => review()
+          : () => open(true);
       return {
-        kind: saved === 'looking' ? 'live' : 'report',
+        // A follow-up invitation must not displace Filing's actionable report.
+        kind: organizing ? 'invitation' : saved === 'looking' ? 'live' : 'report',
         line,
         agent: draft.manager.name,
         activate,
@@ -256,7 +291,7 @@ export function renderDocumentsLook(host, page, draft, current) {
           const b = doc.createElement('button');
           b.type = 'button';
           b.className = 'btn btn-sm btn-primary';
-          b.textContent = saved ? action.textContent : 'About the first look';
+          b.textContent = organizing ? line : saved ? action.textContent : 'About the first look';
           b.onclick = activate;
           return b;
         }

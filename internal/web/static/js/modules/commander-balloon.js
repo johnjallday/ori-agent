@@ -405,13 +405,17 @@ class CommanderBalloon {
     body.addEventListener('scroll', () => {
       this.scrollTop = body.scrollTop;
     });
+    const followUp = make('button', 'commander-balloon__follow-up');
+    followUp.type = 'button';
+    followUp.hidden = true;
+    followUp.addEventListener('click', () => this.content?.followUp?.activate());
     const more = make('button', 'commander-balloon__more');
     more.type = 'button';
     more.hidden = true;
     more.addEventListener('click', () => this.content?.onMore?.());
     const tail = make('span', 'commander-balloon__tail');
     tail.setAttribute('aria-hidden', 'true');
-    box.append(header, dock, body, more, tail);
+    box.append(header, dock, body, followUp, more, tail);
     box.addEventListener('keydown', event => {
       if (event.key === 'Escape') {
         event.preventDefault?.();
@@ -443,6 +447,7 @@ class CommanderBalloon {
       dock,
       show,
       body,
+      followUp,
       more,
       tail
     };
@@ -551,7 +556,7 @@ class CommanderBalloon {
 
   // update sets what the Commander says. content: {speaker: {name, role,
   // initials, face}, line, announce, headline, signature, body(doc) → Element,
-  // more: {label}, onMore}. A null content removes the balloon (FR30).
+  // followUp: {label, activate}, more: {label}, onMore}. A null content removes the balloon (FR30).
   update(content) {
     if (!content) {
       this.remove();
@@ -575,6 +580,8 @@ class CommanderBalloon {
     nodes.role.textContent = speaker.role ? ` · ${speaker.role}` : '';
     nodes.headline.textContent = content.headline || '';
     nodes.headline.hidden = !content.headline;
+    nodes.followUp.textContent = content.followUp?.label || '';
+    nodes.followUp.hidden = !content.followUp;
     nodes.more.textContent = content.more?.label || '';
     nodes.more.hidden = !content.more?.label;
     const signature = String(content.signature ?? content.line ?? '');
@@ -668,7 +675,11 @@ class CommanderBalloon {
     const nodes = this.nodes;
     if (!nodes) return;
     const first =
-      (!nodes.dock.hidden && nodes.show) || firstFocusable(nodes.body) || nodes.close || null;
+      (!nodes.dock.hidden && nodes.show) ||
+      firstFocusable(nodes.body) ||
+      (!nodes.followUp.hidden && nodes.followUp) ||
+      nodes.close ||
+      null;
     const target = first && this.outOfView(first) ? nodes.body : first;
     target?.focus?.({ preventScroll: true });
   }

@@ -157,6 +157,18 @@ func (d MemoryDocument) Render() string {
 	return strings.Join(raws, "\n") + "\n"
 }
 
+// WithoutDocumentsConvention removes folder-bound preferences from a generic
+// chat snapshot. The Documents Manager receives its verified one separately.
+func (d MemoryDocument) WithoutDocumentsConvention() MemoryDocument {
+	var out MemoryDocument
+	for _, line := range d.lines {
+		if line.entry == nil || !strings.HasPrefix(line.entry.Provenance, DocumentsConventionPrefix) {
+			out.lines = append(out.lines, line)
+		}
+	}
+	return out
+}
+
 // Entries returns the structured entries in file order.
 func (d MemoryDocument) Entries() []MemoryEntry {
 	entries := make([]MemoryEntry, 0, len(d.lines))
@@ -281,6 +293,10 @@ func selectMemoryPrompt(all []MemoryEntry) memoryPromptPick {
 func IsHQManagedProvenance(provenance string) bool {
 	return strings.HasPrefix(strings.TrimSpace(provenance), "ori-hq:")
 }
+
+// DocumentsConventionPrefix identifies the feedback line shared by Documents
+// review and its Manager. A correction in Memory must keep its identity.
+const DocumentsConventionPrefix = "documents-organizing-"
 
 // GlobalCopyProvenancePrefix marks an ordinary workspace entry the user
 // copied from global memory: "global:<item-id>". The copy is ordinary data
@@ -554,6 +570,9 @@ func (s *MemoryStore) EditAt(workspaceID string, index int, entry MemoryEntry) e
 	entry, err = validateGenericMemoryEntry(entry)
 	if err != nil {
 		return err
+	}
+	if entry.Type == MemoryTypeFeedback && strings.HasPrefix(line.entry.Provenance, DocumentsConventionPrefix) {
+		entry.Provenance = line.entry.Provenance
 	}
 	result := make([]byte, 0, len(raw)+len(entry.Render()))
 	result = append(result, raw[:line.start]...)

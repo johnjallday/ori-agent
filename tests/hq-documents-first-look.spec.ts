@@ -447,7 +447,27 @@ test('the manager offers a first look on Open; dismissal and return do not start
     const collapse = page.locator('.commander-balloon:visible .commander-balloon__close');
     if (await collapse.isVisible()) await collapse.click();
     await building.screenshot({ path: info.outputPath('depot-open.png') });
-    await building.click();
+    if (!advice && !historical) {
+      const folded = page.getByRole('button', { name: /Documents Manager: 13 files to review/ });
+      await folded.press('Enter');
+      const balloon = page.locator('.commander-balloon:visible');
+      const primary = balloon.getByRole('button', { name: 'Review files' });
+      const organize = balloon.getByRole('button', { name: 'Tell me how you organize' });
+      await expect(balloon.getByRole('button', { name: /and \d+ more/ })).toBeHidden();
+      await expect(primary).toBeFocused();
+      await page.keyboard.press('Tab');
+      await expect(organize).toBeFocused();
+      await balloon.screenshot({ path: info.outputPath('organize-beside-filing.png') });
+      await organize.press('Enter');
+      await expect(card.getByRole('textbox')).toBeFocused();
+      await card.getByRole('button', { name: 'Not now', exact: true }).click();
+      await expect(organize).toBeHidden();
+      await page.reload();
+      await folded.press('Enter');
+      await expect(primary).toBeFocused();
+      await expect(organize).toBeHidden();
+      await primary.click();
+    } else await building.click();
     await expect(station.getByRole('tab', { name: 'History' })).toBeVisible();
     await page.screenshot({ path: info.outputPath('station-built.png') });
     await page.reload();

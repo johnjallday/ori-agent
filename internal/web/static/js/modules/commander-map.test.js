@@ -151,6 +151,53 @@ test('a seen Documents report leaves a different waiting ticket in the balloon',
   assert.equal(map.balloon.content.more, null);
 });
 
+test('the organizing invitation sits beside the primary action and is not counted as queued work', () => {
+  const map = fakeMap();
+  map.showing = () => true;
+  map.onActivity = fn => {
+    fn({});
+    return () => {};
+  };
+  let opened = 0,
+    showInvite = true;
+  const invitation = {
+    kind: 'invitation',
+    line: 'Tell me how you organize',
+    activate: () => opened++
+  };
+  const tickets = ['First ticket', 'Second ticket'];
+  const presenter = commanderPresenter(map, {
+    documentsManager: () => ({
+      cue: () => (showInvite ? invitation : null),
+      ownsReport: () => true
+    }),
+    ticketItems: () => tickets.map(line => ({ kind: 'ticket_waiting', line }))
+  });
+  presenter.present(args(map, fakeHost()));
+  const content = () => map.balloon.content;
+  assert.equal(content().line, 'First ticket');
+  assert.equal(content().more.label, 'and 1 more');
+  content().onMore();
+  assert.equal(content().line, 'Second ticket');
+  assert.equal(content().followUp.label, invitation.line);
+  content().followUp.activate();
+  assert.equal(opened, 1);
+  tickets.pop();
+  presenter.retick();
+  assert.equal(content().more, null);
+  assert.equal(content().followUp.label, invitation.line);
+  showInvite = false;
+  presenter.retick();
+  assert.equal(content().line, 'First ticket');
+  assert.equal(content().followUp, null);
+  tickets.pop();
+  showInvite = true;
+  presenter.retick();
+  assert.equal(content().line, invitation.line);
+  assert.equal(content().activate, invitation.activate);
+  assert.equal(content().followUp, null);
+});
+
 test('only the workspace Filing map suppresses its completed receipt while waiting for access', () => {
   const map = fakeMap({ narrow: true });
   map.filingStation = true;

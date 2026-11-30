@@ -93,6 +93,9 @@ func (h *Handler) resolveAgentBasePromptVars(ctx context.Context, routeCtx norma
 	if h.fileStore != nil && ws != nil {
 		if raw, err := workspace.NewMemoryStore(h.fileStore).ReadPromptRaw(routeCtx.WorkspaceID); err == nil {
 			memory = raw
+			if strings.Contains(raw, workspace.DocumentsConventionPrefix) {
+				memory = workspace.ParseMemoryDocument(raw).WithoutDocumentsConvention().Render()
+			}
 		}
 		if strings.Contains(prompt, "workspace.memory") {
 			parts := []string{}
@@ -229,6 +232,50 @@ func (h *Handler) reviewedHQMemorySection(ctx context.Context, routeCtx normaliz
 	return section
 }
 
+// This routing hint can only *remove* tools from an already authorized chat.
+// Location lookups (where is X?) and explicit actions keep their normal path.
+func documentsAdviceQuestion(question string) bool {
+	q := strings.ToLower(strings.TrimSpace(question))
+	for _, phrase := range []string{"where should", "where would you put", "which folder should", "how should i file", "should i file", "should i move", "what organizing preference", "how i use documents"} {
+		if strings.Contains(q, phrase) {
+			return true
+		}
+	}
+	return strings.Contains(q, "where") && (strings.Contains(q, " belong") || strings.Contains(q, " go?"))
+}
+
+func (h *Handler) SetDocumentsContext(reader func(context.Context, string, string, string) string) {
+	h.documentsContext = reader
+}
+
+// The workspace selects a candidate prompt surface, never authority. The
+// reader checks the guided or folder-hire receipt, owner, Manager and root.
+func (h *Handler) documentsWorkspace(id string) *workspace.Workspace {
+	if h.workspaceStore == nil || id == "" {
+		return nil
+	}
+	ws, err := h.workspaceStore.Get(id)
+	if err != nil || ws == nil || ws.ID != id || (!ws.IsAnchored() && ws.SharedData["guided_purpose"] != "documents") {
+		return nil
+	}
+	return ws
+}
+
+func (h *Handler) documentsChatSection(ctx context.Context, route normalizedChatRouteContext) string {
+	if h.documentsContext == nil || h.userProvider == nil || !shouldAttachWorkspaceSnapshot(route) {
+		return ""
+	}
+	ws := h.documentsWorkspace(route.WorkspaceID)
+	if ws == nil || route.AgentName == "" || ws.EntryAgentName() != route.AgentName {
+		return ""
+	}
+	owner, err := h.userProvider.CurrentUserID(ctx)
+	if err != nil || owner == "" || ws.OwnerUserID != owner {
+		return ""
+	}
+	return h.documentsContext(ctx, owner, ws.ID, route.AgentName)
+}
+
 func (h *Handler) buildWorkspaceMemoryPrompt(ctx context.Context, routeCtx normalizedChatRouteContext, toolCallable bool) string {
 	if !shouldAttachWorkspaceSnapshot(routeCtx) || h.fileStore == nil {
 		return ""
@@ -241,6 +288,8 @@ func (h *Handler) buildWorkspaceMemoryPrompt(ctx context.Context, routeCtx norma
 		})
 		return ""
 	}
+	// A previous root's rule must stay out even after an anchor is removed.
+	doc = doc.WithoutDocumentsConvention()
 	section := workspace.RenderMemoryPromptSection(doc, toolCallable)
 	// Global memory, then what other agents remember: both for the personal
 	// assistant's own turns only.

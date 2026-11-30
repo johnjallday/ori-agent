@@ -1,9 +1,15 @@
 // The same report can be read in the conversation or in the page host when
 // there is no saved message. Do not receipt a click, a hidden card, the
 // preceding progress receipt, or another workspace's ticket.
-export function watchDocumentsReport(doc, workspace, ticket, shown) {
+export function watchDocumentsReport(doc, workspace, ticket, shown, { mapReport = false } = {}) {
   if (!doc || !ticket || !globalThis.IntersectionObserver) return;
-  const roots = ['homeAssistantConversation', 'workspaceFolderAgentReport']
+  // Existing folder hires also render the complete report inside the map
+  // balloon. Count the visible report card, never its folded summary.
+  const roots = [
+    'homeAssistantConversation',
+    'workspaceFolderAgentReport',
+    ...(mapReport ? ['workspaceCommandView'] : [])
+  ]
     .map(id => doc.getElementById(id))
     .filter(Boolean);
   const cards = new Set();
