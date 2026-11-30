@@ -472,6 +472,46 @@ async function resumeRetainedFolderReview(page: Page, fake: FakeBuild) {
   if (!(await review.isVisible())) await returned.click();
 }
 
+test('the Things to try Documents guide opens Add folder without choosing a folder', async ({
+  page,
+  request
+}) => {
+  const fake = await fakeBuildServer(page, []);
+  const { status } = await (await request.get('/api/personal-hq/status')).json();
+  const picks: string[] = [];
+  page.on('request', req => {
+    if (/\/anchor\/check\?known=|\/folder-agent\/(choose|start)$/.test(req.url()))
+      picks.push(req.url());
+  });
+  // A returning visitor uses the Things to try button, not the automatic invitation.
+  await page.addInitScript(
+    id => localStorage.setItem(`ori.hq.guidedOffered.${id}`, '1'),
+    status.workspace_id
+  );
+  await page.goto(`/workspaces/${encodeURIComponent(status.workspace.folder_slug)}?mode=details`);
+  const suggestions = page.locator('[data-hq-firstvisit]');
+  await page.getByRole('button', { name: 'Things to try' }).click();
+  await suggestions.getByRole('button', { name: /Create a workspace from Documents/ }).click();
+  await suggestions.getByRole('link', { name: 'Go to Home' }).click();
+  const button = page.locator('#cockpitCreateWorkspaceBtn');
+  await expect(button).toBeFocused();
+  expect(fake.creates).toHaveLength(0);
+  await button.press('Enter');
+  const chooser = page.locator('#workspaceBuildFolderChooser');
+  await expect(chooser.getByRole('button', { name: 'Documents', exact: true })).toBeVisible();
+  await expect(pane(page).getByRole('button', { name: 'Set up manually' })).toBeVisible();
+  expect(fake.creates).toHaveLength(1);
+  expect(picks).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(chooser).toBeHidden();
+  await expect(pane(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#addFolderModal')).toBeHidden();
+  await button.click();
+  await expect(pane(page).getByRole('button', { name: 'Continue draft' })).toBeVisible();
+  await expect(chooser).toBeHidden();
+});
+
 test('retained folder review is one shared editable surface with optional conversation', async ({
   page
 }, testInfo) => {

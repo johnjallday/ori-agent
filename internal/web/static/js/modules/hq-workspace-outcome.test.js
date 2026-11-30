@@ -6,6 +6,7 @@ import {
   openingExistingWorkspace,
   openingReviewedWorkspace,
   rememberWorkspaceReview,
+  rememberFolderAgentWorkspace,
   verifyWorkspaceVisit
 } from './hq-workspace-outcome.js';
 
@@ -33,6 +34,8 @@ test('only the chosen, available anchor on the actual detail page completes this
   });
   for (const scenario of [
     'duplicate',
+    'assistant-hire',
+    'changed-after-hire',
     'review',
     'wrong-operation',
     'wrong-result',
@@ -59,6 +62,11 @@ test('only the chosen, available anchor on the actual detail page completes this
         { ...reference, digest: scenario === 'review' ? 'exact' : 'other' },
         'owner'
       );
+    } else if (scenario === 'assistant-hire' || scenario === 'changed-after-hire') {
+      globalThis.fetch = async () => ({ ok: true, json: async () => ws });
+      await rememberFolderAgentWorkspace(hint, 'owner');
+      assert.equal(hasWorkspaceVisit('hq'), false, 'a hire alone is not a visit');
+      if (scenario === 'changed-after-hire') ws.anchor.path = '/different';
     } else if (scenario !== 'cancel') openingExistingWorkspace(hint, 'owner', '/chosen');
     if (scenario === 'stale') beginHQAttempt('hq', 'workspace');
     if (scenario === 'managed') ws.shape = 'managed';
@@ -68,7 +76,7 @@ test('only the chosen, available anchor on the actual detail page completes this
       assert.equal(url, '/api/workspaces/owner');
       return { ok: true, json: async () => ws };
     };
-    const expected = ['duplicate', 'review'].includes(scenario);
+    const expected = ['duplicate', 'assistant-hire', 'review'].includes(scenario);
     assert.equal(await verifyWorkspaceVisit(ws.id, ws), expected, scenario);
     assert.equal(hasWorkspaceVisit('hq'), expected);
     assert.equal(hasWorkspaceVisit('other-hq'), false);
