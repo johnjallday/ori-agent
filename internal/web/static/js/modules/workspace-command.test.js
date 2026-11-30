@@ -5686,7 +5686,7 @@ test('Calendar Ops station exposes not-set-up, needs-setup, clear, attention, an
     error: ''
   };
   state = hq.hqCalendarOpsStationState();
-  assert.equal(state.value, 'Set up');
+  assert.equal(state.value, 'Connect calendar');
   assert.equal(state.tone, 'attention');
 
   hq._calendarOpsPortal.hasWorkspace = true;

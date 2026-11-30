@@ -22,8 +22,31 @@ export function visibleHQStations(registry, built) {
     : registry.filter(({ key }) => !optional.has(key) || built.includes(key));
 }
 
+export async function buildHQStation(owner, id, station) {
+  const current = () => owner.isPersonalHQ() && owner.workspaceId() === id;
+  if (!current() || !optional.has(station)) throw Error('Personal HQ changed. Reopen the catalog.');
+  const response = await fetch('/api/personal-hq/stations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ workspace_id: id, station })
+  });
+  if (!response.ok)
+    throw Error(
+      response.status === 409
+        ? 'Personal HQ changed. Reload before building.'
+        : 'Could not confirm the build. Try again.'
+    );
+  const { built_stations: built } = await response.json();
+  if (!current()) return;
+  if (!Array.isArray(built) || !built.includes(station))
+    throw Error('The station list changed. Reload to check your HQ.');
+  owner.page.workspace.shared_data.hq_built_stations = built;
+  owner.render();
+}
+
 export function openStationCatalog(owner) {
   if (!owner.isPersonalHQ()) return;
+  const id = owner.workspaceId();
   const built = builtHQStations(owner.page.workspace);
   const dialog = document.createElement('dialog');
   dialog.className = 'ws-hq-catalog';
@@ -32,7 +55,46 @@ export function openStationCatalog(owner) {
     const present = built === null || built.includes(key);
     return `<label class="ws-hq-catalog-row"><i class="bi bi-${icon}" aria-hidden="true"></i><span><strong>${name}</strong><small>${purpose}</small></span>${present ? '<small>Built</small>' : `<input type="radio" name="station" value="${key}" aria-label="${name}">`}</label>`;
   });
-  dialog.innerHTML = `<form method="dialog"><small>Personal HQ</small><h2 id="hq-catalog-title">Add a station</h2><p>Choose what you want to do here. Building a station doesn’t connect an account.</p><div class="ws-hq-catalog-list">${rows.join('')}</div><footer><button class="modern-btn modern-btn-secondary">Cancel</button></footer></form>`;
+  dialog.innerHTML = `<form method="dialog"><small>Personal HQ</small><h2 id="hq-catalog-title">Add a station</h2><p>Choose what you want to do here. Building a station doesn’t connect an account.</p><div class="ws-hq-catalog-list">${rows.join('')}</div><p role="status"></p><footer><button type="button" data-cancel class="modern-btn modern-btn-secondary">Cancel</button><button type="submit" disabled class="modern-btn modern-btn-primary">Build station</button></footer></form>`;
+  const form = dialog.querySelector('form');
+  const cancel = form.querySelector('[data-cancel]');
+  const submit = form.querySelector('[type="submit"]');
+  let pending = false;
+  cancel.onclick = () => dialog.close();
+  dialog.addEventListener('cancel', event => {
+    if (pending) event.preventDefault();
+  });
+  dialog.addEventListener('keydown', event => {
+    if (event.key === 'Escape') event.stopPropagation();
+  });
+  const selected = () => form.querySelector('input:checked')?.value;
+  form.onchange = () => {
+    submit.disabled = pending || !selected();
+  };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const key = selected();
+    if (pending || !optional.has(key)) return;
+    pending = true;
+    const controls = form.querySelectorAll('input, button');
+    controls.forEach(control => {
+      control.disabled = true;
+    });
+    const status = form.querySelector('[role="status"]');
+    status.textContent = 'Building station…';
+    try {
+      await buildHQStation(owner, id, key);
+      dialog.close();
+    } catch (error) {
+      status.textContent = error.message;
+      controls.forEach(control => {
+        control.disabled = false;
+      });
+      submit.focus();
+    } finally {
+      pending = false;
+    }
+  };
   dialog.addEventListener('close', () => {
     dialog.remove();
     owner.container?.querySelector('[data-hq-add-station]')?.focus({ preventScroll: true });

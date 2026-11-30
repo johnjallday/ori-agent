@@ -504,6 +504,9 @@ func (b *ServerBuilder) initializeWorkspaceStore() error {
 	}
 
 	b.workspaceStore = ws
+	if b.personalHQHandler != nil {
+		b.personalHQHandler.SetStationStore(ws)
+	}
 
 	// Evolve persisted Tasks into canonical Tickets, once, before anything
 	// reads them (tasks/prd-workspace-ticket-management.md FR-105, FR-106).

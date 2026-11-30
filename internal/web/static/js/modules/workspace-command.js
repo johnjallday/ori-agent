@@ -8944,7 +8944,11 @@ export class WorkspaceCommandView {
 
   calendarOpsStationReadyState(state) {
     if (!state.hasWorkspace) {
-      return { value: 'Set up', description: 'Calendar Ops is not set up yet', tone: 'attention' };
+      return {
+        value: 'Connect calendar',
+        description: 'Calendar Ops is not set up yet',
+        tone: 'attention'
+      };
     }
     if (state.state !== 'ready') {
       return {
@@ -9336,7 +9340,7 @@ export class WorkspaceCommandView {
         '<div class="ws-cmd-watchtower-degraded" role="status"><i class="bi bi-exclamation-diamond" aria-hidden="true"></i><p>Calendar Ops summary could not refresh.</p><button type="button" data-cmd-modal-action="refresh-calendar-ops">Retry</button></div>';
     } else if (!state.hasWorkspace) {
       content =
-        '<div class="ws-cmd-watchtower-all-clear"><i class="bi bi-calendar-plus" aria-hidden="true"></i><strong>Set up Calendar Ops</strong><span>Connect a calendar to see your day at a glance.</span><button type="button" data-cmd-modal-action="calendar-ops-setup">Set up Calendar Ops</button></div>';
+        '<div class="ws-cmd-watchtower-all-clear"><i class="bi bi-calendar-plus" aria-hidden="true"></i><strong>Set up Calendar Ops</strong><span>Connect a calendar to see your day at a glance.</span><button type="button" data-cmd-modal-action="calendar-ops-setup">Connect calendar</button></div>';
     } else if (state.state !== 'ready') {
       content =
         '<div class="ws-cmd-watchtower-degraded" role="status"><i class="bi bi-exclamation-diamond" aria-hidden="true"></i><p>Calendar Ops setup needs attention.</p><button type="button" data-cmd-modal-action="calendar-ops-open">Finish setup</button></div>';
@@ -10246,7 +10250,8 @@ export class WorkspaceCommandView {
     const stations = this.visibleStationRegistry();
     const { rows, positions } = groundsLayout(
       stations,
-      this.page?.workspace?.layout?.station_positions
+      this.page?.workspace?.layout?.station_positions,
+      builtHQStations(this.page?.workspace)
     );
     const hq =
       typeof window === 'undefined'

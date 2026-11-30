@@ -41,4 +41,38 @@ test('build a useful HQ without granting access', async ({ request, page }) => {
   await catalog.getByRole('button', { name: 'Cancel' }).press('Enter');
   await expect(add).toBeFocused();
   await expect(grounds.locator('[data-cmd-hq-station]')).toHaveCount(1);
+  const notesSpot = await notes.getAttribute('style');
+  await add.press('Enter');
+  await catalog.getByRole('radio', { name: 'Calendar' }).press('Space');
+  await page.screenshot({ path: `${evidence}/catalog.png` });
+  await catalog.getByRole('button', { name: 'Build station' }).press('Enter');
+  const calendar = station('calendar-ops');
+  await expect(calendar).toHaveText(/Connect calendar/);
+  await page.reload();
+  await expect(notes).toHaveAccessibleName(/1 in Inbox/);
+  await expect(notes).toHaveAttribute('style', notesSpot!);
+  await expect(calendar).toHaveCount(1);
+  await expect(calendar).toHaveText(/Connect calendar/);
+  await calendar.press('Enter');
+  await expect(page.getByRole('button', { name: 'Connect calendar', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await calendar.scrollIntoViewIfNeeded();
+  const box = (await calendar.boundingBox())!;
+  const field = (await grounds.boundingBox())!;
+  const saved = page.waitForResponse(
+    r => r.url().endsWith('/station-layout') && r.request().method() === 'PUT'
+  );
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(field.x + field.width * 0.28, field.y + field.height * 0.6, { steps: 10 });
+  await page.mouse.up();
+  expect((await saved).ok()).toBeTruthy();
+  const moved = await calendar.getAttribute('style');
+  await page.reload();
+  await expect(calendar).toHaveAttribute('style', moved!);
+  await expect(calendar).toHaveText(/Connect calendar/);
+  await page.screenshot({ path: `${evidence}/calendar-moved.png` });
+  await page.locator('[data-cmd-view-mode="details"]').click();
+  await expect(page.locator('[data-cmd-hq-card="calendar-ops"]')).toContainText('Connect calendar');
+  await expect(page.locator('[data-cmd-hq-card="email"]')).toHaveCount(0);
 });
