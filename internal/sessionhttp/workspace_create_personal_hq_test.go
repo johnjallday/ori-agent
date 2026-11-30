@@ -63,6 +63,12 @@ func TestCreateWorkspaceFromPersonalHQTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatalf("workspaceStore.Get: %v", err)
 	}
+	for _, shared := range []map[string]any{sessWS.SharedData, diskWS.SharedData} {
+		built, err := json.Marshal(shared["hq_built_stations"])
+		if err != nil || string(built) != "[]" {
+			t.Fatalf("fresh HQ built stations = %s, want explicit empty list", built)
+		}
+	}
 	prov := diskWS.GetTemplateProvenance()
 	if prov == nil {
 		t.Fatal("expected template provenance to be recorded")

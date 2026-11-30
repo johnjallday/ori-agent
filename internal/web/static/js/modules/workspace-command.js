@@ -172,6 +172,7 @@ import {
 import { clearTipsLooked, readTipsLooked, writeTipLooked } from './hq-tip-looked.js';
 import { WORK_LABELS, startFromBacklogLabel } from './work-labels.js';
 import { hqNeedsYouRows } from './hq-attention.js';
+import { builtHQStations, openStationCatalog, visibleHQStations } from './hq-station-catalog.js';
 import { hqStationCards, hqStationGroups, stationsNeedingYou } from './hq-stations-grid.js';
 import {
   briefScopeHasOthers,
@@ -2049,7 +2050,10 @@ export class WorkspaceCommandView {
         : '') +
       (tags.length ? '<div class="ws-cmd-tags">' + this.commandTagsHTML(tags) + '</div>' : '') +
       '</div><div class="ws-cmd-header-actions">' +
-      (hqDetails || (mapTab && this.isPersonalHQ()) ? this.firstVisit?.headerHTML?.() || '' : '') +
+      (hqDetails || (mapTab && this.isPersonalHQ())
+        ? '<button type="button" class="ws-cmd-nav-btn" data-hq-add-station aria-haspopup="dialog"><i class="bi bi-plus-lg" aria-hidden="true"></i> Add a station</button>' +
+          (this.firstVisit?.headerHTML?.() || '')
+        : '') +
       (this.page?.documentsManager
         ? `<button type="button" class="ws-cmd-nav-btn" data-cmd-documents-manager aria-haspopup="dialog">${escapeHtml(this.page.documentsManager.name)}</button>`
         : '') +
@@ -3262,7 +3266,12 @@ export class WorkspaceCommandView {
     this.bindReadout();
     this.bindMissionPanel();
     if (hqDetails) this.bindHQDetails();
-    if (hqDetails || (this.viewMode === 'map' && this.isPersonalHQ())) this.firstVisit?.bind();
+    if (hqDetails || (this.viewMode === 'map' && this.isPersonalHQ())) {
+      this.firstVisit?.bind();
+      this.container
+        .querySelector('[data-hq-add-station]')
+        ?.addEventListener('click', () => openStationCatalog(this));
+    }
     if (this.viewMode === 'map') {
       this.bindOperationsMap();
       this.paintMapActivity();
@@ -4969,7 +4978,7 @@ export class WorkspaceCommandView {
       { key: 'files', count: this.fileRowData().length },
       { key: 'systems', count: this.systemTabs().length }
     );
-    const stations = this.mapStationRegistry().length;
+    const stations = this.visibleStationRegistry().length;
     if (stations) sections.push({ key: 'stations', count: stations });
     return sections;
   }
@@ -9518,7 +9527,7 @@ export class WorkspaceCommandView {
   // --station-x/--station-y custom props. HQ stations render only in the
   // designated HQ (FR16); every workspace has its Memory station, plus any
   // capability station it earned.
-  renderMapHQStations(registry = this.mapStationRegistry(), positions) {
+  renderMapHQStations(registry = this.visibleStationRegistry(), positions) {
     return registry
       .map(station => {
         const state = station.state() || {};
@@ -9639,6 +9648,13 @@ export class WorkspaceCommandView {
       // its own default position.
       ...(this.isPersonalHQ() ? [this.notesStation()] : [])
     ];
+  }
+
+  visibleStationRegistry() {
+    const registry = this.mapStationRegistry();
+    return this.isPersonalHQ()
+      ? visibleHQStations(registry, builtHQStations(this.page?.workspace))
+      : registry;
   }
 
   // Dispatches a click on a station button to its registry action. A station
@@ -9888,7 +9904,7 @@ export class WorkspaceCommandView {
   // surface. Every loaded workspace has at least its Memory station; one with
   // no station at all renders nothing.
   renderStationsRailPanel() {
-    const registry = this.mapStationRegistry();
+    const registry = this.visibleStationRegistry();
     if (!registry.length) return '';
     return this.railPanelHTML({
       key: 'stations',
@@ -10227,7 +10243,7 @@ export class WorkspaceCommandView {
   }
 
   renderMapGrounds(agents) {
-    const stations = this.mapStationRegistry();
+    const stations = this.visibleStationRegistry();
     const { rows, positions } = groundsLayout(
       stations,
       this.page?.workspace?.layout?.station_positions
@@ -12377,7 +12393,7 @@ export class WorkspaceCommandView {
   // What the Flow lanes read: every station's own state, the counts the
   // Details header shows, the team and what the lead waits on.
   hqFlowModel(agents) {
-    const stations = this.mapStationRegistry().map(entry => {
+    const stations = this.visibleStationRegistry().map(entry => {
       let state = {};
       try {
         state = (typeof entry.state === 'function' && entry.state()) || {};
@@ -16115,7 +16131,7 @@ export class WorkspaceCommandView {
   // state() decides its words; Notes is its own panel and is left out.
   hqCards() {
     return hqStationCards(
-      this.mapStationRegistry().map(entry => {
+      this.visibleStationRegistry().map(entry => {
         let state = {};
         try {
           state = (typeof entry.state === 'function' && entry.state()) || {};
@@ -16282,6 +16298,8 @@ export class WorkspaceCommandView {
   // The cards and folded setup buttons the grid draws. One place, so the
   // first-visit tips explain exactly what is on the page.
   hqStationLayout() {
+    if (builtHQStations(this.page?.workspace) !== null)
+      return { cards: this.hqCards(), folded: [] };
     const layout = this.firstVisit?.view().layout;
     const revealed = layout?.stationKeys;
     const all = this.hqCards().filter(card => !revealed || revealed.includes(card.key));

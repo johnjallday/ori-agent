@@ -201,13 +201,7 @@ function needsNodes(stations, counts) {
           subtitle: briefCard.summary,
           dashed: !briefCard.configured
         })
-      : node({
-          key: 'brief',
-          label: HQ_LABELS.todaysBrief,
-          stateWord: STATE_WORDS.notSetUp,
-          subtitle: 'No Daily Brief yet',
-          dashed: true
-        }),
+      : null,
     node({
       key: 'tasks',
       label: HQ_LABELS.tasks,
@@ -218,7 +212,7 @@ function needsNodes(stations, counts) {
           : clean(counts.ticketLine) || (open ? '' : 'No open tickets'),
       tone: open === null ? 'muted' : 'ready'
     })
-  ];
+  ].filter(Boolean);
 }
 
 function leadCard(agents, waiting) {

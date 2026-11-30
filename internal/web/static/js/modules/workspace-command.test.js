@@ -5914,6 +5914,31 @@ test('the Daily Brief station is last, so the other HQ stations keep their defau
   }
 });
 
+test('new HQ membership filters both grounds and Overview, not dispatch or workspace contributions', () => {
+  const hq = makeHQCommandView({
+    id: 'new',
+    shared_data: { hq_built_stations: [] },
+    layout: { station_positions: { email: { x: 0.2, y: 0.1 } } }
+  });
+  hq.workspaceStationRegistry = () => [{ key: 'file-janitor', label: 'Filing', state: () => ({}) }];
+  assert.deepEqual(
+    hq.visibleStationRegistry().map(s => s.key),
+    ['file-janitor', 'second-brain']
+  );
+  assert.deepEqual(
+    hq.hqCards().map(s => s.key),
+    ['file-janitor']
+  );
+  let opened = false;
+  hq.openDailyBriefPanel = () => {
+    opened = true;
+  };
+  hq.runHQStationAction('daily-brief');
+  assert.ok(opened, 'a valid deep link still dispatches');
+  hq.page.workspace.shared_data.hq_built_stations.push('calendar-ops');
+  assert.ok(hq.hqCards().some(s => s.key === 'calendar-ops'));
+});
+
 test('only the designated Personal HQ has a Daily Brief station', () => {
   const originalWindow = globalThis.window;
   globalThis.window = {};

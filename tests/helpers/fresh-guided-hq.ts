@@ -1,6 +1,6 @@
 import { expect, type APIRequestContext } from '@playwright/test';
 
-export async function freshGuidedHQ(request: APIRequestContext) {
+export async function freshGuidedHQ(request: APIRequestContext, { includeNotes = false } = {}) {
   async function post(url: string, data: unknown) {
     expect((await request.post(url, { data })).ok(), url).toBeTruthy();
   }
@@ -27,7 +27,13 @@ export async function freshGuidedHQ(request: APIRequestContext) {
     timezone: 'UTC',
     scope: 'all',
     include_future_workspaces: true,
-    notes: { include: false }
+    notes: includeNotes
+      ? {
+          include: true,
+          witness: (await (await request.get('/api/personal-assistant/second-brain')).json())
+            .second_brain.setup_default.path
+        }
+      : { include: false }
   });
   const { status } = await (await request.get('/api/personal-hq/status')).json();
   expect(status.first_visit_state).toBe('pending');

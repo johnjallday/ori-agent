@@ -182,12 +182,10 @@ test('right-lane nodes read clear when nothing waits and checking when unknown',
   assert.equal(unknown[3].stateWord, 'Checking');
 });
 
-test('without a Daily Brief station the brief node is dashed and not set up', () => {
+test('without a Daily Brief building Flow shows no placeholder lot', () => {
   const { needs } = flowModel({ stations: stations().filter(s => s.key !== 'daily-brief') });
   const brief = needs.find(node => node.key === 'brief');
-  assert.equal(brief.dashed, true);
-  assert.equal(brief.stateWord, 'Not set up');
-  assert.equal(brief.station, '');
+  assert.equal(brief, undefined);
 });
 
 test('the lead card names the lead, its status and its specialists', () => {
