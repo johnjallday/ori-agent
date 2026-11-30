@@ -29,6 +29,16 @@ class PRScope(unittest.TestCase):
         self.assertEqual(scope.path_mode(['README.md', 'internal/a/prod.go']), 'candidate')
         self.assertEqual(scope.path_mode(['internal/web/static/site.css']), 'candidate')
 
+    def test_macos_adapter_scope(self):
+        product = ['README.md', 'docs/guide.md', 'internal/web/static/page.js', 'cmd/server/main.go']
+        self.assertFalse(scope.needs_macos_adapter(product))
+        self.assertTrue(scope.needs_macos_adapter([]))
+        for path in ['scripts/lib/devtools-project.zsh', 'scripts/branch-server.test.sh',
+                     '.github/workflows/ci.yml', '.agents/skills/setup-herdr/SKILL.md',
+                     'internal/workspaceplan/testdata/devtools-approved-tasks.md', 'cmd/folder-picker/main.go',
+                     'Makefile', 'go.mod', 'package-lock.json', 'new-adapter/input']:
+            self.assertTrue(scope.needs_macos_adapter(product + [path]), path)
+
     def test_reverse_imports(self):
         packages = [pkg('c', XTestImports=['b']), pkg('b', Imports=['a']), pkg('a'), pkg('other')]
         self.assertEqual(scope.affected(['internal/a/prod.go'], packages, ROOT), ['a', 'b', 'c'])
@@ -73,11 +83,19 @@ class PRScope(unittest.TestCase):
                 result = run(sys.executable, script, stage, base, check=False)
                 self.assertEqual(result.returncode, 0, result.stdout)
                 self.assertEqual(output.read_text().splitlines()[-1], 'mode=' + mode)
+                if stage == 'paths':
+                    self.assertIn('macos_adapter=false', output.read_text().splitlines())
             test.write_text(test.read_text().replace('{}', '{ t.Fatal("must fail") }'))
             commit()
             output.unlink()
             self.assertNotEqual(run(sys.executable, script, 'test', base, check=False).returncode, 0)
             self.assertFalse(output.exists(), 'failed unit tests cannot publish a successful mode')
+
+            # Moving a script out of scope still changes an adapter input.
+            run('git', 'mv', 'scripts/list-unit-packages.sh', 'internal/old-script.sh')
+            commit()
+            run(sys.executable, script, 'paths', 'HEAD^1')
+            self.assertIn('macos_adapter=true', output.read_text().splitlines())
 
     def test_embedded_asset(self):
         packages = [pkg('web'), pkg('app', Imports=['web'])]

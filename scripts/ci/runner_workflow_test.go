@@ -74,7 +74,7 @@ func TestWorkflowsPinUbuntuRunners(t *testing.T) {
 	}
 }
 
-func TestCIMatrixRunnerPinsPreserveCheckNames(t *testing.T) {
+func TestCIRunnerPinsPreserveCheckNames(t *testing.T) {
 	data, err := os.ReadFile("../../.github/workflows/ci.yml")
 	if err != nil {
 		t.Fatal(err)
@@ -85,15 +85,18 @@ func TestCIMatrixRunnerPinsPreserveCheckNames(t *testing.T) {
 	if err := yaml.Unmarshal(data, &workflow); err != nil {
 		t.Fatal(err)
 	}
+	linux, mac := workflow.Jobs["devtools-contract"], workflow.Jobs["devtools-contract-macos"]
+	if linux.If != "" || linux.Needs != nil || mac.Needs != "unit-scope" || mac.If != "${{ !cancelled() && (needs.unit-scope.result != 'success' || needs.unit-scope.outputs.macos_adapter != 'false') }}" {
+		t.Fatal("only an explicit unrelated PR classification may omit native adapter coverage; Linux always runs")
+	}
 	for _, test := range []struct {
 		id     string
 		name   string
 		matrix unitMatrix
 		runner string
 	}{
-		{"devtools-contract", "Ori workflow adapter contract (${{ matrix.os }})", unitMatrix{
-			OS: []string{"ubuntu-latest", "macos-latest"},
-		}, pinnedUbuntuMatrixRunner},
+		{"devtools-contract", "Ori workflow adapter contract (ubuntu-latest)", unitMatrix{}, "ubuntu-24.04"},
+		{"devtools-contract-macos", "Ori workflow adapter contract (macos-latest)", unitMatrix{}, "macos-latest"},
 		// The unit gates only read the executions' result, so both run on pinned
 		// Linux; their check labels still come from the unchanged matrix.
 		{"test-unit", "Unit Tests", unitMatrix{
