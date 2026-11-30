@@ -1299,7 +1299,7 @@ function renderToolbarHTML(state) {
     toolbarButtonHTML(
       'Create Workspace',
       'newWorkspace',
-      'data-bs-toggle="modal" data-bs-target="#addFolderModal" data-workspace-import-mode="false" data-workspace-entry-point="home_cockpit_tree_create"'
+      'data-bs-toggle="modal" data-bs-target="#nameWorkspaceModal"'
     ) +
     toolbarButtonHTML(
       'Create Group',

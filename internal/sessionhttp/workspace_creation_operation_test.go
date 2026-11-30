@@ -180,6 +180,22 @@ func TestWorkspaceCreationOperation_ForeignStaleAndStrictEnvelopeRefuseBeforeEff
 	}
 }
 
+func TestWorkspaceCreationOperation_ExistingSlugRefusedBeforeAcceptance(t *testing.T) {
+	h, cleanup := createTestHandler(t)
+	defer cleanup()
+	existing := createTestWorkspace(t, h, "Album release")
+	id, digest := reviewCreationOperation(t, h, map[string]any{"name": "Album release"})
+	w, _ := creationOperationRequest(t, h, http.MethodPost, "/"+id+"/confirm", map[string]any{"review_digest": digest})
+	if w.Code != http.StatusConflict {
+		t.Fatalf("expected a name conflict: %d %s", w.Code, w.Body)
+	}
+	assertCreationOperationState(t, h, id, "refused")
+	all, err := h.store.ListWorkspaces(t.Context())
+	if err != nil || len(all) != 1 || all[0].ID != existing {
+		t.Fatalf("name conflict changed the workspace list: %v, %v", all, err)
+	}
+}
+
 func TestWorkspaceCreationOperation_DefiniteRefusalRequiresNewReview(t *testing.T) {
 	h, cleanup := createTestHandler(t)
 	defer cleanup()

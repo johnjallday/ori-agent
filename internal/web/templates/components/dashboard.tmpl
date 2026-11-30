@@ -9,6 +9,22 @@
   fall back on, so it starts disabled and the cockpit enables it the moment its
   change handler exists; a choice made before that would be lost.
 -->
+{{define "name-workspace-modal"}}<div class="modal" id="nameWorkspaceModal" tabindex="-1" aria-labelledby="nameWorkspaceTitle" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-sm"><form class="modal-content">
+    <div class="modal-header"><h2 class="modal-title h5" id="nameWorkspaceTitle">New Workspace</h2></div>
+    <div class="modal-body">
+      <label class="form-label" for="newWorkspaceName">Name</label>
+      <input class="form-control" id="newWorkspaceName" maxlength="120" autocomplete="off" required>
+      <p class="form-text mb-0" role="status"></p>
+      <a data-previous-workspace hidden>Open previous workspace</a>
+    </div>
+    <div class="modal-footer">
+      <button class="modern-btn modern-btn-secondary" type="button" data-bs-dismiss="modal">Cancel</button>
+      <button class="modern-btn modern-btn-primary" type="submit" disabled>Create</button>
+    </div>
+  </form></div>
+</div>
+{{end}}
 <div class="map-desk-shell">
 <div class="home-command-bridge" data-first-run="{{if .Extra.IsFirstRun}}true{{else}}false{{end}}">
   <!-- Only the HQ-owned result moves here; conversation and Today stay in the drawer. -->
@@ -53,9 +69,7 @@
             <div class="cockpit-area-actions__create">
               <button id="cockpitPrimaryActionBtn" class="modern-btn modern-btn-primary modern-btn-sm" type="button" hidden></button>
               <button id="cockpitCreateWorkspaceBtn" class="modern-btn modern-btn-secondary modern-btn-sm" type="button"
-                      data-bs-toggle="modal" data-bs-target="#addFolderModal"
-                      data-workspace-import-mode="false" data-workspace-entry-point="home_cockpit_create"
-                      data-workspace-map-eligible="true">
+                      data-bs-toggle="modal" data-bs-target="#nameWorkspaceModal">
                 New Workspace
               </button>
             </div>
