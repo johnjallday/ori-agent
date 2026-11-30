@@ -717,6 +717,10 @@
   gap: 12px;
 }
 
+.hq-note-inventory__capture > .hq-note-inventory__link-button {
+  justify-self: start;
+}
+
 .hq-note-inventory__capture-label {
   display: grid;
   gap: 8px;

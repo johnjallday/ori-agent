@@ -1,3 +1,4 @@
+import { EDITOR_LIST_HINT } from './quick-note-checklist.js';
 import { notesPost, notesRequest } from './notes-api.js';
 import { initialNotesFolder, MyNotesBrowser } from './my-notes-browser.js';
 import { ARRIVAL_MISSING_LINE, myNotesArrivalNote } from './my-notes-arrival.js';
@@ -60,7 +61,7 @@ export function myNotesConnection(view) {
       title: view.source.name,
       detail: isCreatedByOri(view)
         ? 'Set up by Ori · capture to Inbox'
-        : 'Connected folder · read-only for Ori',
+        : `Connected folder · read-only for Ori. ${EDITOR_LIST_HINT}`,
       manage: 'Connection settings…'
     };
   }
