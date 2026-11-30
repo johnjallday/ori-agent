@@ -188,6 +188,7 @@ func (wh *WorkspaceHandler) handleGetWorkspace(w http.ResponseWriter, r *http.Re
 				groupContractWorkspace = canonical
 			}
 		}
+		response["shape"] = groupContractWorkspace.Shape()
 		if status := workspace.EvaluateGroupRequirementLifecycle(groupContractWorkspace, wh.workspaceStore.Get); status != nil {
 			response["group_requirement_status"] = status
 		}

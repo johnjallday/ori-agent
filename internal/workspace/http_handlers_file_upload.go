@@ -211,7 +211,9 @@ func (h *HTTPHandler) ServeFile(w http.ResponseWriter, r *http.Request) {
 	contentType := detectMimeType(cleanRelativePath)
 	w.Header().Set("Content-Type", contentType)
 
-	// Serve the file
+	// Copied project assets, like outputs, may contain active HTML or SVG.
+	w.Header().Set("Content-Security-Policy", workspaceOutputPolicy)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	http.ServeFile(w, r, filePath)
 }
 

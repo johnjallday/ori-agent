@@ -5,6 +5,7 @@ import {
   loadLinkedPage,
   loadNote,
   loadWorkspaceContents,
+  openWorkspaceFile,
   responseError,
   sectionKey
 } from './home-tree-sources.js';
@@ -30,6 +31,7 @@ import { openRowMenu, closeRowMenu } from './home-tree-menu.js';
 import { escapeHtml as esc, renderMarkdown } from './note-editor.js';
 
 import { mountWorkspaceFilesSearch } from './workspace-files-search.js';
+import { supportsFolderCopy, copyFolderLabel, openCopyFolder } from './workspace-folder-copy.js';
 import { workspacePageURL } from './workspace-routes.js';
 import { diskLayout, placedEntries } from './workspace-files-layout.js';
 
@@ -147,7 +149,7 @@ export class WorkspaceFilesView {
       return;
     }
     this.controller = new AbortController();
-    this.host.innerHTML = `<aside class="wf-index"><h2 class="wf-kicker">Contents</h2><p class="wf-select-hint" hidden>Drag items to a folder, ⌘/Ctrl-click to select, or Shift-click a range.</p><button class="wf-action" type="button" data-color-picked hidden>Folder color…</button><button class="wf-action" type="button" data-move-picked hidden>Move to…</button><button class="wf-action" type="button" data-trash-picked hidden></button><div class="wf-trash-status" role="status"></div><button class="wf-action" type="button" data-refresh-trash-folder hidden>Refresh folder</button><div class="wf-tree" role="tree" aria-multiselectable="true" aria-label="${esc(root.name)} contents"></div></aside><article class="wf-preview" aria-label="Item preview"><button type="button" class="wf-back" data-files-back>${iconHTML('back')}Back to files</button><span class="wf-kicker">Preview</span><p class="wf-crumb"></p><h2 tabindex="-1" aria-live="polite" aria-atomic="true"></h2><div class="wf-body"></div></article>`;
+    this.host.innerHTML = `<aside class="wf-index"><h2 class="wf-kicker">Contents</h2>${supportsFolderCopy(root) ? `<button type="button" class="wf-action" data-copy-folder>${copyFolderLabel}</button>` : ''}<p class="wf-select-hint" hidden>Drag items to a folder, ⌘/Ctrl-click to select, or Shift-click a range.</p><button class="wf-action" type="button" data-color-picked hidden>Folder color…</button><button class="wf-action" type="button" data-move-picked hidden>Move to…</button><button class="wf-action" type="button" data-trash-picked hidden></button><div class="wf-trash-status" role="status"></div><button class="wf-action" type="button" data-refresh-trash-folder hidden>Refresh folder</button><div class="wf-tree" role="tree" aria-multiselectable="true" aria-label="${esc(root.name)} contents"></div></aside><article class="wf-preview" aria-label="Item preview"><button type="button" class="wf-back" data-files-back>${iconHTML('back')}Back to files</button><span class="wf-kicker">Preview</span><p class="wf-crumb"></p><h2 tabindex="-1" aria-live="polite" aria-atomic="true"></h2><div class="wf-body"></div></article>`;
     this.tree = this.host.querySelector('[role="tree"]');
     this.article = this.host.querySelector('article');
     const options = { signal: this.controller.signal };
@@ -540,6 +542,30 @@ export class WorkspaceFilesView {
   }
 
   click(event) {
+    if (event.target.closest('[data-copy-folder]')) {
+      openCopyFolder(this.root.id, () => {
+        if (!this.controller) return;
+        this.expanded.add(sectionKey(this.root.id, 'files'));
+        this.refreshLinks(this.root.id);
+        this.host.querySelector('.wf-trash-status').textContent = 'Folder copied to Files.';
+      });
+      return;
+    }
+    if (
+      event.target.closest('[data-reveal-owned]') &&
+      this.selected?.kind === 'file' &&
+      this.layout?.local
+    ) {
+      const row = this.selected;
+      void openWorkspaceFile(row.workspaceId, row.meta.path, {
+        reveal: true,
+        fetchImpl: this.scopedFetch()
+      }).catch(error => {
+        if (this.selected === row)
+          this.host.querySelector('.wf-trash-status').textContent = error.message;
+      });
+      return;
+    }
     if (event.target.closest('[data-files-back]')) {
       this.showPreview = false;
       this.host.classList.remove('wf-reading');
@@ -1111,6 +1137,13 @@ export class WorkspaceFilesView {
         : this.value
           ? previewHTML(this.value, row.label)
           : '<p role="status">Loading preview…</p>';
+    if (row?.kind === 'file' && this.layout?.local)
+      this.article
+        .querySelector('.wf-body')
+        .insertAdjacentHTML(
+          'beforeend',
+          '<button type="button" class="wf-action" data-reveal-owned>Reveal in Finder</button>'
+        );
     if (row?.song || row?.project) {
       const body = this.article.querySelector('.wf-body');
       if (row.song) {
