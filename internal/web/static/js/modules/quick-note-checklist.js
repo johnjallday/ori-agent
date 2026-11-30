@@ -8,16 +8,39 @@ const TIP =
 const SESSION_KEY = 'ori.quick-note.checklist-tip-seen';
 let seenOnPage = false;
 
+// Keep offsets in the original text. A toggle replaces exactly one marker
+// character, even with duplicate labels, CRLF, indentation or ordered lists.
+export function checklistItems(text) {
+  const items = [];
+  let fence = '';
+  let start = 0;
+  for (const line of text.split('\n')) {
+    const end = start + line.length;
+    const delimiter = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (delimiter) {
+      if (!fence) fence = delimiter[1];
+      else if (delimiter[1].startsWith(fence) && !delimiter[2].trim()) fence = '';
+    } else if (!fence) {
+      const match = /^([ \t]*(?:[-*+]|\d+[.)])[ \t]+\[)([ xX])\][ \t]+(\S[^\r\n]*)\r?$/.exec(line);
+      if (match)
+        items.push({
+          start,
+          end,
+          marker: start + match[1].length,
+          checked: match[2] !== ' ',
+          label: match[3].trimEnd()
+        });
+    }
+    start = end + 1;
+  }
+  return items;
+}
+
 // Only called when a confirmed receipt will be shown. Store a flag, never
 // draft text or a notebook identifier. Blocked storage still allows the save.
 export function checklistReceipt(receipt, submittedText) {
   if (seenOnPage) return receipt;
-  let inFence = false;
-  const hasItem = submittedText.split('\n').some(line => {
-    if (/^\s*(?:```|~~~)/.test(line)) inFence = !inFence;
-    return !inFence && /^\s*(?:[-*+]|\d+[.)])[ \t]+\[[ xX]\][ \t]+\S/.test(line);
-  });
-  if (!hasItem) return receipt;
+  if (!checklistItems(submittedText).length) return receipt;
   seenOnPage = true;
   try {
     if (sessionStorage.getItem(SESSION_KEY)) return receipt;

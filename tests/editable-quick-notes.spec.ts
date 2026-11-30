@@ -80,3 +80,27 @@ test('edit from HQ, then open the same file and cancel a draft in My Notes', asy
   expect(file()).toBe(before);
   await shot(page, 'my-notes-cancel');
 });
+
+test('toggle just one item across readers and reopen it with Space', async ({ page }) => {
+  await page.goto('/my-notes');
+  await page.getByRole('button', { name, exact: true }).press('Enter');
+  const first = page.getByRole('checkbox', { name: 'Buy mac mini', exact: true });
+  const second = page.getByRole('checkbox', { name: 'Compare memory options' });
+  await first.click();
+  await expect(first).toBeChecked();
+  await expect(second).not.toBeChecked();
+  await shot(page, 'my-notes-checked');
+  expect(file()).toContain('- [x] Buy mac mini\n- [ ] Compare memory options' + footer);
+  const panel = await openHQ(page);
+  await expect(first).toBeChecked();
+  await expect(second).not.toBeChecked();
+  await shot(page, 'hq-checked');
+  await first.press('Space');
+  await expect(first).not.toBeChecked();
+  await expect(first).toBeFocused();
+  await panel.getByRole('link', { name: 'Read full note' }).press('Enter');
+  await expect(first).not.toBeChecked();
+  await expect(second).not.toBeChecked();
+  expect(file()).toContain('- [ ] Buy mac mini\n- [ ] Compare memory options' + footer);
+  expect(readdirSync(inbox)).toEqual(originalNames);
+});

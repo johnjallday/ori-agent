@@ -1,5 +1,5 @@
 import { notesRequest } from './notes-api.js';
-import { checklistControls } from './quick-note-checklist.js';
+import { checklistControls, checklistItems } from './quick-note-checklist.js';
 
 // A repaint of the same preview keeps its live textarea and its save state.
 // A new selection gets a different object, even for the same filename.
@@ -35,7 +35,7 @@ export function captureReader(doc, preview, { ref, refresh, request = notesReque
     b.addEventListener('click', action);
     return b;
   };
-  const field = node('textarea');
+  let field = node('textarea');
   field.rows = 6;
   field.maxLength = 4000;
   field.setAttribute('aria-label', 'Quick note text');
@@ -71,11 +71,43 @@ export function captureReader(doc, preview, { ref, refresh, request = notesReque
   edit.dataset.captureFocus = 'edit';
   function reader() {
     message.textContent = '';
-    const body = node('p', capture.text);
-    body.className = 'quick-note-reader__prose';
-    root.replaceChildren(body, node('p', `Captured by Ori on ${capture.date}.`), edit, message);
+    root.replaceChildren();
+    const prose = text => {
+      if (!text) return;
+      const p = node('p', text);
+      p.className = 'quick-note-reader__prose';
+      root.append(p);
+    };
+    let start = 0;
+    for (const item of checklistItems(capture.text)) {
+      prose(capture.text.slice(start, item.start).replace(/\r?\n$/, ''));
+      const label = node('label');
+      label.className = 'quick-note-reader__item';
+      const box = node('input');
+      box.type = 'checkbox';
+      box.checked = item.checked;
+      box.dataset.captureFocus = `item-${item.marker}`;
+      box.setAttribute('data-note-inventory-control', box.dataset.captureFocus);
+      box.addEventListener('change', () => {
+        // Keep the confirmed state until the server proves the write. A
+        // failed request must not leave a seemingly checked-off item.
+        box.checked = item.checked;
+        const text =
+          capture.text.slice(0, item.marker) +
+          (item.checked ? ' ' : 'x') +
+          capture.text.slice(item.marker + 1);
+        void save(text, box.dataset.captureFocus);
+      });
+      label.append(box, node('span', item.label));
+      root.append(label);
+      start = item.end + 1;
+    }
+    prose(capture.text.slice(start));
+    root.append(node('p', `Captured by Ori on ${capture.date}.`), edit, message);
   }
   function editor() {
+    // Drop input listeners and controls from any cancelled editing session.
+    field = field.cloneNode(false);
     field.value = capture.text;
     const [hint, add] = checklistControls(doc, field, {
       hintID: 'quick-note-edit-hint',
