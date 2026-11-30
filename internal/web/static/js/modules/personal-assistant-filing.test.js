@@ -9,36 +9,29 @@ import {
 const context = { surface: 'workspace_detail', workspace_id: 'a', workspace_slug: 'album' };
 const project = { id: 'a', slug: 'album', name: 'Album release', kind: 'project' };
 const turn = { version: 1, status: 'available', location: project, subject: project };
-const filing = { definition: { id: 'file-janitor' }, available: true, installed: false };
-const installed = {
-  ...filing,
-  installed: true,
-  record: { installed_at: 'now' },
-  status: { state: 'ready', configured: true }
-};
-function fixture({ location = turn, item = filing, state = 'no_candidate' } = {}) {
+const add = { workspace_id: 'a', action: 'add' };
+const setup = { workspace_id: 'a', action: 'setup', installed_at: 'now' };
+function fixture({ location = turn, offer = add } = {}) {
   const calls = [];
   const read = async (url, opts) => {
     calls.push([url, opts?.method || 'GET']);
     if (url === '/api/home-assistant/context') return location;
-    if (url === '/api/workspaces/a/capabilities') return { capabilities: [item] };
-    if (url === '/api/workspaces/a/file-janitor/setup-review')
-      return { review: { workspace_id: 'a', state } };
+    if (url === '/api/workspaces/a/file-janitor/workspace-offer') return { offer };
     assert.fail(url);
   };
   return { read, calls };
 }
 
 test('explicit requests about files here, not advice or quoted or negative requests', () => {
+  assert.ok(requestsFilingHere('Help me organize incoming files here.'));
+  assert.ok(requestsFilingHere('Can you sort new files in this workspace?'));
   for (const text of [
-    'Help me organize incoming files here.',
     'Please add Filing to another workspace',
     'How should I name my files?',
     'Don’t organize files here',
     'Explain “open Filing here”'
   ])
-    assert.equal(requestsFilingHere(text), text.startsWith('Help me'), text);
-  assert.ok(requestsFilingHere('Can you sort new files in this workspace?'));
+    assert.equal(requestsFilingHere(text), false, text);
 });
 
 test('only a live project matching both page identifiers can get a named offer', async () => {
@@ -48,11 +41,12 @@ test('only a live project matching both page identifiers can get a named offer',
     slug: 'album',
     name: 'Album release',
     action: 'add',
-    install: ''
+    install: '',
+    wizard: false
   });
   assert.deepEqual(calls, [
     ['/api/home-assistant/context', 'POST'],
-    ['/api/workspaces/a/capabilities', 'GET']
+    ['/api/workspaces/a/file-janitor/workspace-offer', 'GET']
   ]);
   for (const location of [
     { ...turn, status: 'historical' },
@@ -71,36 +65,21 @@ test('only a live project matching both page identifiers can get a named offer',
     assert.equal(await readFilingOffer({ ...context, ...change }, f.read), null);
     assert.deepEqual(f.calls, []);
   }
-});
-
-test('incomplete preparation wins over configured access; ambiguous data is not an install offer', async () => {
-  for (const [state, action] of [
-    ['preparation_incomplete', 'setup'],
-    ['no_candidate', 'setup'],
-    ['review', 'setup'],
-    ['prepared', 'review'],
-    ['configured', 'review'],
-    ['result_unavailable', null]
-  ]) {
-    const offer = await readFilingOffer(context, fixture({ item: installed, state }).read);
-    assert.equal(offer?.action || null, action);
-  }
-  for (const item of [
+  for (const offer of [
     {},
-    { ...filing, available: false },
-    { ...filing, installed: undefined },
-    { ...installed, status: { state: 'unavailable' } }
-  ]) {
-    assert.equal(await readFilingOffer(context, fixture({ item }).read), null);
-  }
+    { ...setup, installed_at: '' },
+    { ...add, workspace_id: 'other' },
+    { ...add, action: 'scan' }
+  ])
+    assert.equal(await readFilingOffer(context, fixture({ offer }).read), null);
 });
 
 test('a changed page, install generation or action refuses before a write or navigation', async () => {
   const original = await readFilingOffer(context, fixture().read);
   for (const [current, f, offer] of [
     [() => false, fixture(), original],
-    [() => true, fixture({ item: installed }), original],
-    [() => true, fixture({ item: installed }), { ...original, action: 'setup', install: 'older' }]
+    [() => true, fixture({ offer: setup }), original],
+    [() => true, fixture({ offer: setup }), { ...original, action: 'setup', install: 'older' }]
   ]) {
     await assert.rejects(
       confirmFilingOffer(offer, context, current, assert.fail, f.read),
@@ -118,7 +97,7 @@ test('a changed page, install generation or action refuses before a write or nav
       assert.fail,
       async (...args) => {
         const result = await f.read(...args);
-        if (args[0].endsWith('/capabilities')) live = false;
+        if (args[0].endsWith('/workspace-offer')) live = false;
         return result;
       }
     ),
@@ -126,25 +105,10 @@ test('a changed page, install generation or action refuses before a write or nav
   );
 });
 
-test('the existing Filing wizard resumes an unfinished blueprint step, not a different wizard', async () => {
-  for (const adapter of ['downloads_janitor', 'unrelated']) {
-    const f = fixture({
-      item: { ...installed, record: { ...installed.record, source: 'blueprint' } },
-      state: 'configured'
-    });
-    const read = (url, opts) =>
-      url.endsWith('/setup-wizard')
-        ? {
-            setup: {
-              workspace_id: 'a',
-              applicable: true,
-              state: 'in_progress',
-              steps: [{ adapter }]
-            }
-          }
-        : f.read(url, opts);
-    const offer = await readFilingOffer(context, read);
-    assert.equal(offer.action, adapter === 'unrelated' ? 'review' : 'setup');
+test('both installed actions navigate without a write, including an unfinished Filing wizard', async () => {
+  for (const state of [setup, { ...setup, wizard: true }, { ...setup, action: 'review' }]) {
+    const f = fixture({ offer: state });
+    const offer = await readFilingOffer(context, f.read);
     await confirmFilingOffer(
       offer,
       context,
@@ -153,9 +117,9 @@ test('the existing Filing wizard resumes an unfinished blueprint step, not a dif
         assert.equal(
           url,
           '/workspaces/album?' +
-            (adapter === 'unrelated' ? 'view=details&panel=file-janitor&tab=review' : 'setup=1')
+            (state.wizard ? 'setup=1' : 'view=details&panel=file-janitor&tab=review')
         ),
-      read
+      f.read
     );
   }
 });

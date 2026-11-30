@@ -1,6 +1,6 @@
 // A local, one-visit action in the Personal Assistant drawer. Never turn model
 // text, a folder attachment or an earlier conversation into an install target.
-const HERE = '(?:here|in (?:this|the current) (?:workspace|project))';
+const HERE = '(?:here|(?:in|to) (?:this|the current) (?:workspace|project))';
 const REQUEST = new RegExp(
   `^(?:(?:please|can you|could you) )?(?:help me )?(?:(?:organize|organise|sort|file) (?:the |my )?(?:(?:incoming|loose|new) )?files|(?:add|open|set up|install) filing) ${HERE}[.!?]?$`,
   'i'
@@ -14,17 +14,6 @@ export function requestsFilingHere(text) {
   );
 }
 
-const SETUP = new Set([
-  'no_candidate',
-  'choose_folder',
-  'review',
-  'preparation_incomplete',
-  'preparation_changed',
-  'folder_unavailable',
-  'folder_conflict',
-  'revoked',
-  'repair_required'
-]);
 const COPY = {
   add: [
     'Add Filing',
@@ -67,41 +56,21 @@ export async function readFilingOffer(context, read = json) {
   )
     return null;
   const base = `/api/workspaces/${encodeURIComponent(ws.id)}`;
-  const catalog = await read(`${base}/capabilities`);
-  const filing = catalog.capabilities?.find(item => item.definition?.id === 'file-janitor');
-  if (filing?.available !== true || filing.needs_migration) return null;
-  const offer = { id: ws.id, slug: ws.slug, name: ws.name, action: 'add', install: '' };
-  if (filing.installed === false) return offer;
+  const { offer } = await read(`${base}/file-janitor/workspace-offer`);
   if (
-    filing.installed !== true ||
-    !filing.record?.installed_at ||
-    !filing.status?.state ||
-    filing.status.state === 'unavailable'
+    offer?.workspace_id !== ws.id ||
+    !Object.hasOwn(COPY, offer.action) ||
+    (offer.action !== 'add' && !offer.installed_at)
   )
     return null;
-  // Configured folder access alone is not proof a reviewed preparation finished.
-  const { review } = await read(`${base}/file-janitor/setup-review`);
-  if (review?.workspace_id !== ws.id) return null;
-  if (SETUP.has(review.state)) offer.action = 'setup';
-  else if (['configured', 'prepared'].includes(review.state) && filing.status.configured === true)
-    offer.action = 'review';
-  else return null;
-  // A Filing blueprint may have granted the folder but still be waiting at
-  // its automation step. Never route an unrelated blueprint's wizard here.
-  if (filing.record.source === 'blueprint' && review.state !== 'prepared') {
-    const { setup } = await read(`${base}/setup-wizard`);
-    if (setup?.workspace_id !== ws.id) return null;
-    if (
-      setup.applicable &&
-      setup.state !== 'ready' &&
-      setup.steps?.some(step => ['file_janitor', 'downloads_janitor'].includes(step.adapter))
-    ) {
-      offer.action = 'setup';
-      offer.wizard = true;
-    }
-  }
-  offer.install = filing.record.installed_at;
-  return offer;
+  return {
+    id: ws.id,
+    slug: ws.slug,
+    name: ws.name,
+    action: offer.action,
+    install: offer.installed_at || '',
+    wizard: offer.action === 'setup' && offer.wizard === true
+  };
 }
 
 const UNAVAILABLE =

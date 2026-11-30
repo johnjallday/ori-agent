@@ -10,6 +10,26 @@ import (
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 )
 
+// WorkspaceOffer reads the path-free Filing action for an existing project.
+func (h *Handler) WorkspaceOffer(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	id, ok := h.resolveWorkspace(w, r)
+	if !ok {
+		return
+	}
+	owner, err := h.currentOwner(r.Context())
+	if err != nil {
+		_ = orihttp.RespondNotFound(w, "workspace not found")
+		return
+	}
+	offer, err := h.service.FilingOffer(id, owner)
+	if err != nil {
+		respondReviewedSetupError(w, err, "setup_unavailable", "The current Filing state could not be verified.")
+		return
+	}
+	_ = orihttp.RespondSuccess(w, map[string]any{"offer": offer})
+}
+
 // SetupReview reads an owner-scoped proposal. POST selects which existing
 // reference/monitoring terms to review; neither method grants or prepares work.
 func (h *Handler) SetupReview(w http.ResponseWriter, r *http.Request) {
