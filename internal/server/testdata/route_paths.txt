@@ -442,6 +442,8 @@
 /api/sessions/x/files/x/relink
 /api/sessions/x/files/x
 # --- files + folders (G2d) ---
+/api/workspaces/x/folder-copy/preview
+/api/workspaces/x/folder-copy/confirm
 /api/workspaces/x/files/tree
 /api/workspaces/x/folders
 /api/workspaces/x/folders/x

@@ -21,8 +21,8 @@ const copyEntryLimit = 1000
 const copyDepthLimit = 32
 const copyByteLimit = 100 << 20
 
-var errCopyConflict = errors.New("An item with this folder name already exists in workspace Files. Nothing was overwritten or merged.")
-var errCopyChanged = errors.New("The folder or destination changed. Preview the copy again.")
+var errCopyConflict = errors.New("an item with this folder name already exists in Files; nothing was overwritten or merged")
+var errCopyChanged = errors.New("the folder or destination changed; preview the copy again")
 
 type copyItem struct {
 	Path      string
@@ -43,7 +43,7 @@ func validCopyName(name string) bool {
 // could traverse a replacement link. Bound the directory read itself.
 func (m *copyInventory) scan(ctx context.Context, dir *os.Root, rel string, depth int) error {
 	if depth > copyDepthLimit {
-		return fmt.Errorf("The folder exceeds %d levels", copyDepthLimit)
+		return fmt.Errorf("the folder exceeds %d levels", copyDepthLimit)
 	}
 	f, err := dir.Open(".")
 	if err != nil {
@@ -68,11 +68,11 @@ func (m *copyInventory) scan(ctx context.Context, dir *os.Root, rel string, dept
 		}
 		for _, name := range names {
 			if len(m.Entries) >= copyEntryLimit {
-				return fmt.Errorf("The folder exceeds %d entries", copyEntryLimit)
+				return fmt.Errorf("the folder exceeds %d entries", copyEntryLimit)
 			}
 			p := filepath.Join(rel, name)
 			if !validCopyName(name) {
-				return fmt.Errorf("Cannot copy %q: hidden, reserved, or unsupported name. Nothing was skipped", p)
+				return fmt.Errorf("cannot copy %q: hidden, reserved, or unsupported name; nothing was skipped", p)
 			}
 			info, err := dir.Lstat(name)
 			if err != nil {
@@ -80,12 +80,12 @@ func (m *copyInventory) scan(ctx context.Context, dir *os.Root, rel string, dept
 			}
 			v := sourceVersion(info)
 			if v.Placeholder || v.Identity == "" {
-				return fmt.Errorf("Cannot read %q locally", p)
+				return fmt.Errorf("cannot read %q locally", p)
 			}
 			if info.IsDir() {
 				child, err := openContainedDir(dir, name)
 				if err != nil {
-					return fmt.Errorf("Cannot copy %q: %w", p, err)
+					return fmt.Errorf("cannot copy %q: %w", p, err)
 				}
 				err = m.scan(ctx, child, p, depth+1)
 				_ = child.Close()
@@ -95,10 +95,10 @@ func (m *copyInventory) scan(ctx context.Context, dir *os.Root, rel string, dept
 				continue
 			}
 			if !info.Mode().IsRegular() || v.Links != 1 {
-				return fmt.Errorf("Cannot copy %q: linked and special files are not copied", p)
+				return fmt.Errorf("cannot copy %q: linked and special files are not copied", p)
 			}
 			if v.Bytes > copyByteLimit-m.Bytes {
-				return errors.New("The folder exceeds the 100 MiB copy limit")
+				return errors.New("the folder exceeds the 100 MiB copy limit")
 			}
 			m.Bytes += v.Bytes
 			m.Files++
@@ -117,7 +117,7 @@ func inspectCopy(ctx context.Context, src string) (copyInventory, [32]byte, erro
 	var digest [32]byte
 	info, err := os.Lstat(src) // #nosec G304 G703 -- server-resolved folder selection, never a client path
 	if err != nil || !info.IsDir() || !validCopyName(filepath.Base(src)) {
-		return m, digest, errors.New("Select a non-hidden local folder, not a link or filesystem root")
+		return m, digest, errors.New("select a non-hidden local folder, not a link or filesystem root")
 	}
 	root, err := os.OpenRoot(src)
 	if err != nil {
@@ -140,11 +140,11 @@ func inspectCopy(ctx context.Context, src string) (copyInventory, [32]byte, erro
 func (h *HTTPHandler) copyDestination(id, src string) (*os.Root, error) {
 	store, ok := h.folderResolver.(*FileStore)
 	if !ok {
-		return nil, errors.New("Managed workspace storage is unavailable")
+		return nil, errors.New("managed workspace storage is unavailable")
 	}
 	ws, err := store.GetFolderWorkspace(id)
 	if err != nil || ws.ID != id || ws.Shape() != ShapeManaged || ws.Status != StatusActive {
-		return nil, errors.New("Copy is only available for active workspaces stored in Ori Workspaces")
+		return nil, errors.New("copy is only available for active workspaces stored in Ori Workspaces")
 	}
 	path, err := store.GetFolderPath(id)
 	if err != nil {
@@ -153,7 +153,7 @@ func (h *HTTPHandler) copyDestination(id, src string) (*os.Root, error) {
 	base := store.BasePath()
 	rel, err := filepath.Rel(base, filepath.Join(path, FilesDir))
 	if err != nil || !filepath.IsLocal(rel) {
-		return nil, errors.New("The destination is outside Ori Workspaces")
+		return nil, errors.New("the destination is outside Ori Workspaces")
 	}
 	base, err = filepath.EvalSymlinks(base)
 	if err != nil {
@@ -165,7 +165,7 @@ func (h *HTTPHandler) copyDestination(id, src string) (*os.Root, error) {
 		return nil, err
 	}
 	if isPathWithin(dest, source) || isPathWithin(source, dest) {
-		return nil, errors.New("Choose a folder outside the destination Files tree")
+		return nil, errors.New("choose a folder outside the destination Files tree")
 	}
 	root, err := os.OpenRoot(base)
 	if err != nil {
@@ -221,7 +221,12 @@ func stageCopy(ctx context.Context, root *os.Root, src string, m copyInventory, 
 	if err := root.Mkdir(stage, 0700); err != nil {
 		return err
 	}
-	defer func() { _ = root.RemoveAll(stage) }()
+	published := false
+	defer func() {
+		if !published {
+			_ = root.RemoveAll(stage)
+		}
+	}()
 	temp, err := root.OpenRoot(stage)
 	if err != nil {
 		return err
@@ -239,7 +244,7 @@ func stageCopy(ctx context.Context, root *os.Root, src string, m copyInventory, 
 		}
 		data, err := ReadVersionedFile(src, filepath.ToSlash(item.Path), max(1, item.Version.Bytes), m.Entries[0].Version.Identity, item.Version)
 		if err != nil {
-			return fmt.Errorf("Could not copy %q: %w", item.Path, err)
+			return fmt.Errorf("could not copy %q: %w", item.Path, err)
 		}
 		f, err := temp.OpenFile(item.Path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if err != nil {
@@ -263,6 +268,7 @@ func stageCopy(ctx context.Context, root *os.Root, src string, m copyInventory, 
 	}
 	defer func() { _ = parent.Close() }()
 	err = publishFolderCopy(parent, stage, filepath.Base(src))
+	published = err == nil
 	if errors.Is(err, os.ErrExist) {
 		return errCopyConflict
 	}

@@ -133,6 +133,69 @@ func TestFolderCopyRefusesWholeTree(t *testing.T) {
 	}
 }
 
+func TestFolderCopyOnlyTargetsActiveManagedStorage(t *testing.T) {
+	for _, kind := range []string{"anchored", "imported", "trashed", "linked files root"} {
+		t.Run(kind, func(t *testing.T) {
+			store, ws, h := newFolderHandlerTest(t, "target", "Target")
+			switch kind {
+			case "anchored":
+				ws.SharedData[AnchorDirectoryReferenceIDKey] = "anchor"
+			case "imported":
+				ws.SharedData["folder_import"] = map[string]any{"enabled": true}
+			case "trashed":
+				ws.Status = StatusTrashed
+			case "linked files root":
+				files := store.GetFilesPath(ws.ID)
+				if err := os.Remove(files); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(t.TempDir(), files); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if kind != "linked files root" {
+				if err := store.Save(ws); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if root, err := h.copyDestination(ws.ID, t.TempDir()); err == nil {
+				_ = root.Close()
+				t.Fatal("accepted unavailable destination")
+			}
+		})
+	}
+}
+
+func TestFolderCopyPublishNeverReplacesAnEmptyFolder(t *testing.T) {
+	src := t.TempDir()
+	m, _, err := inspectCopy(t.Context(), src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	name := filepath.Base(src)
+	var original os.FileInfo
+	err = stageCopy(t.Context(), root, src, m, func() error {
+		if err := root.Mkdir(name, 0700); err != nil {
+			return err
+		}
+		var statErr error
+		original, statErr = root.Stat(name)
+		return statErr
+	})
+	if !errors.Is(err, errCopyConflict) {
+		t.Fatal(err)
+	}
+	current, err := root.Stat(name)
+	if err != nil || !os.SameFile(original, current) {
+		t.Fatal("original folder was replaced")
+	}
+}
+
 func TestFolderCopyDiscardsFailedStage(t *testing.T) {
 	src := t.TempDir()
 	if err := os.WriteFile(filepath.Join(src, "logo"), []byte("ok"), 0600); err != nil {

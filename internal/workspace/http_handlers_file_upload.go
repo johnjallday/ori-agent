@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"mime"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -181,10 +180,9 @@ func workspaceFolderFormValue(r *http.Request) (string, bool) {
 // Serves uploaded files from the workspace files directory.
 func (h *HTTPHandler) ServeFile(w http.ResponseWriter, r *http.Request) {
 	workspaceID := r.PathValue("workspaceID")
+	// ServeMux has already unescaped the wildcard once. Literal percent escapes
+	// in a copied filename are part of its name, not a second URL encoding.
 	relativePath := r.PathValue("relativePath")
-	if unescaped, err := url.PathUnescape(relativePath); err == nil {
-		relativePath = unescaped
-	}
 
 	// Validate the workspace exists
 	_, err := h.store.Get(workspaceID)

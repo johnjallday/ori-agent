@@ -8,5 +8,5 @@ import (
 )
 
 func publishFolderCopy(*os.File, string, string) error {
-	return errors.New("This platform cannot safely publish a folder copy without replacing existing files")
+	return errors.New("this platform cannot safely publish a folder copy without replacing existing files")
 }
