@@ -23,19 +23,19 @@ func TestBuiltInRegistryMatchesSpecialistConstraintsAndPublishedRelease(t *testi
 	}
 	// The floor moves only when a release needs a new host feature, blueprint
 	// minimum, program schema or protocol. A change here is a review decision.
-	if entry.MinimumVersion != "0.12.1" || entry.MinimumBlueprintVersion != 10 ||
+	if entry.MinimumVersion != "0.13.0" || entry.MinimumBlueprintVersion != 11 ||
 		entry.ExpectedProgramSchema != 1 || entry.ExpectedProtocol != plugin.SurfaceProtocolVersion {
 		t.Fatalf("reviewed floor versions drifted: %#v", entry)
 	}
-	// The tag's own commit (the squash merge of the plugin PR), never the PR's
-	// last commit: the published asset was verified against this one's manifest.
-	if entry.FallbackCommit != "2c4044171f349d74cf2ab0ee6142bbb23a7c571c" {
+	// Use the commit named by the tag, not the tag object or the candidate:
+	// the published asset was verified against this commit's manifest.
+	if entry.FallbackCommit != "e4b3898ca63c697fd98b371c640b932698dfea0c" {
 		t.Fatalf("reviewed fallback commit drifted: %q", entry.FallbackCommit)
 	}
 	if !entry.ReleaseReady || entry.FallbackSource() != entry.SourceRepository+"#sha="+entry.FallbackCommit {
 		t.Fatalf("published release missing immutable fallback source: ready=%v source=%q", entry.ReleaseReady, entry.FallbackSource())
 	}
-	// The floor must require exactly what the v0.12.0 manifest declares: a
+	// The floor must require exactly what the v0.13.0 manifest declares: a
 	// narrower list would accept a plugin this host cannot honor, a wider one
 	// would refuse the published release. (Sorted, as the registry keeps it.)
 	expectedFeatures := []string{

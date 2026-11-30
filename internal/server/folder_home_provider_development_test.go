@@ -17,8 +17,7 @@ func TestHomeDevelopmentPreview_ExactProcessSourceOnlyAndNoReleaseClaim(t *testi
 		t.Fatal(err)
 	}
 	source := t.TempDir()
-	// A development candidate must sit at or above the reviewed floor (0.5.0).
-	entry := plugin.InstalledPlugin{Name: provider.PluginID, Version: "0.5.0", Format: provider.SourceFormat, Source: source, Enabled: true, Generation: 2, ComponentFingerprint: strings.Repeat("a", 64), WorkspaceSurfaces: &plugin.SurfaceContribution{AssistantProgramHomes: []projecttemplates.AssistantProgramHome{home}}}
+	entry := plugin.InstalledPlugin{Name: provider.PluginID, Version: provider.MinimumVersion, Format: provider.SourceFormat, Source: source, Enabled: true, Generation: 2, ComponentFingerprint: strings.Repeat("a", 64), WorkspaceSurfaces: &plugin.SurfaceContribution{AssistantProgramHomes: []projecttemplates.AssistantProgramHome{home}}}
 	if !folderHomeDevelopmentReady(entry, provider, source) {
 		t.Fatal("exact canonical candidate refused")
 	}
@@ -35,7 +34,7 @@ func TestHomeDevelopmentPreview_ExactProcessSourceOnlyAndNoReleaseClaim(t *testi
 		{"another source", source + "-other", func(*plugin.InstalledPlugin) {}},
 		{"relative path", "candidate", func(*plugin.InstalledPlugin) {}},
 		{"disabled", source, func(e *plugin.InstalledPlugin) { e.Enabled = false }},
-		{"wrong version", source, func(e *plugin.InstalledPlugin) { e.Version = "0.0.1" }},
+		{"previous reviewed floor", source, func(e *plugin.InstalledPlugin) { e.Version = "0.5.0" }},
 		{"wrong identity", source, func(e *plugin.InstalledPlugin) { e.Name = "other" }},
 		{"missing declaration", source, func(e *plugin.InstalledPlugin) { e.WorkspaceSurfaces = nil }},
 		{"unverified generation", source, func(e *plugin.InstalledPlugin) { e.Generation = 0 }},

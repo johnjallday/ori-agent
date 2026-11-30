@@ -557,9 +557,9 @@ that exact commit. It then moved to `0.6.1`, which kept blueprint v7, and the en
 reviewed floor. The floor moved to `0.8.0` (blueprint v9, independent
 Home/project declarations), then to `0.9.0` (blueprint v10, one REAPER
 Assistant project role), then to `0.12.0` (the first with the project reader),
-and is now the published `0.12.1` release at
-`2c4044171f349d74cf2ab0ee6142bbb23a7c571c` (Ask Ori entry removed; same
-blueprint and role). Ori installs the latest compatible stable release at
+then to `0.12.1` (Ask Ori entry removed). It is now `0.13.0` at
+`e4b3898ca63c697fd98b371c640b932698dfea0c` (private Recent Projects reader;
+Song blueprint v11 proposes **Music Production** for new Homes, same role). Ori installs the latest compatible stable release at
 or above that floor, recorded against its exact commit. See
 [REAPER integration](../reaper-integration.md) for the floor.
 

@@ -21,15 +21,13 @@ func TestBuiltInHomeProviderMatchesTheProjectIntegrationThatReferencesIt(t *test
 		t.Fatalf("Home provider %s/%d does not match the integration's Home %s/%d",
 			provider.ProgramID, provider.HomeSchemaVersion, integration.ExpectedProgramID, integration.ExpectedProgramSchema)
 	}
-	// v0.5.0 (2026-11-08): project card words and card fields; 0.4.0's three
-	// host features plus project_card_words_v1. The pin is the squash-merge
-	// commit the tag peels to.
-	if provider.MinimumVersion != "0.5.0" || provider.FallbackCommit != "c420507da24c1fc007d794f3e8974231dd2c5d4a" ||
+	// The fallback is the commit the published tag peels to, not the candidate.
+	if provider.MinimumVersion != "0.6.0" || provider.FallbackCommit != "2e98d840fe9c13debb55398b52703dcb543872de" ||
 		provider.ExpectedProtocol != plugin.SurfaceProtocolVersion {
 		t.Fatalf("reviewed Home provider floor drifted: %#v", provider)
 	}
 	if strings.Join(provider.RequiredHostFeatures, ",") != strings.Join([]string{
-		plugin.HostFeatureHomeProfileV1, plugin.HostFeatureIndependentProgramHomesV1,
+		plugin.HostFeatureHomeCreationNameV1, plugin.HostFeatureHomeProfileV1, plugin.HostFeatureIndependentProgramHomesV1,
 		plugin.HostFeatureProjectCardWordsV1, plugin.HostFeatureResourceWorkspacesV1,
 	}, ",") {
 		t.Fatalf("required host features = %v", provider.RequiredHostFeatures)
@@ -107,7 +105,7 @@ func TestHomeProviderNormalizationRejectsInvalidEntries(t *testing.T) {
 
 func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 	provider := HomeProviders()[0]
-	const version = "0.5.0"
+	version := provider.MinimumVersion
 	source := provider.ReleaseEntry().PinnedSource(strings.Repeat("a", 40))
 	loadable := func() (plugin.PluginDescriptor, plugin.TrustReport) {
 		descriptor := plugin.PluginDescriptor{
@@ -118,7 +116,7 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 				Protocol: plugin.ProtocolRange{Min: 1, Max: 1},
 				RequiresHostFeatures: []string{
 					plugin.HostFeatureIndependentProgramHomesV1, plugin.HostFeatureHomeProfileV1,
-					plugin.HostFeatureResourceWorkspacesV1, plugin.HostFeatureProjectCardWordsV1,
+					plugin.HostFeatureResourceWorkspacesV1, plugin.HostFeatureProjectCardWordsV1, plugin.HostFeatureHomeCreationNameV1,
 				},
 				AssistantProgramHomes: []projecttemplates.AssistantProgramHome{{ID: provider.ProgramID, SchemaVersion: provider.HomeSchemaVersion, Version: 1}},
 			},
@@ -135,7 +133,7 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 		want   ReleaseCheck
 	}{
 		"another plugin":       {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) { d.Name = "other" }, ReleaseRejected},
-		"another version":      {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) { d.Version = "0.6.0" }, ReleaseRejected},
+		"another version":      {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) { d.Version = "0.5.0" }, ReleaseRejected},
 		"another source":       {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) { d.SourceLocation = "elsewhere" }, ReleaseRejected},
 		"trust report differs": {func(_ *plugin.PluginDescriptor, r *plugin.TrustReport) { r.Name = "other" }, ReleaseRejected},
 		"no contribution":      {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) { d.WorkspaceSurfaces = nil }, ReleaseRejected},
@@ -150,6 +148,10 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 		}, ReleaseRejected},
 		"a 0.3.0-shaped release without the card words feature": {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) {
 			d.WorkspaceSurfaces.RequiresHostFeatures = []string{plugin.HostFeatureIndependentProgramHomesV1, plugin.HostFeatureHomeProfileV1}
+		}, ReleaseRejected},
+		"previous four-feature manifest at the new version": {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) {
+			d.WorkspaceSurfaces.RequiresHostFeatures = []string{plugin.HostFeatureIndependentProgramHomesV1,
+				plugin.HostFeatureHomeProfileV1, plugin.HostFeatureResourceWorkspacesV1, plugin.HostFeatureProjectCardWordsV1}
 		}, ReleaseRejected},
 		"another Home": {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) {
 			d.WorkspaceSurfaces.AssistantProgramHomes[0].ID = "another-home"

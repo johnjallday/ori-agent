@@ -417,7 +417,7 @@ test('single-song reviewed empty Home is positioned before any project Open', as
     await expect(
       page
         .locator('#addFolderModal')
-        .getByRole('button', { name: 'Go to Music Production Home', exact: true })
+        .getByRole('button', { name: `Go to ${staffedHome.name}`, exact: true })
     ).toBeVisible();
     await page.screenshot({ path: `${evidence}/partial-continued.png` });
     return;
@@ -620,7 +620,7 @@ test('single-song chat hand-off: the manager offers the song and it stands where
   const offer = offers.locator('.pa-home-offer').first();
   await expect(offer).toBeVisible();
   await expect(offer).toContainText(
-    'I listed Ori Music Demo in Music Production Home. Want me to open it and hire the REAPER Assistant?'
+    `I listed Ori Music Demo in ${home.name}. Want me to open it and hire the REAPER Assistant?`
   );
   await expect(offer.locator('.personal-assistant-message__author')).toContainText(
     'Portfolio Manager'
@@ -655,7 +655,7 @@ test('single-song chat hand-off: the manager offers the song and it stands where
   await press();
   await expect(preview).toBeVisible();
   await expect(instruction).toContainText(
-    'Open Ori Music Demo here with a click on open ground inside Music Production Home'
+    `Open Ori Music Demo here with a click on open ground inside ${home.name}`
   );
   // The banner's copy keeps a readable width beside its three actions.
   const copy = page.locator('.ws-map-placement-copy');
@@ -673,7 +673,7 @@ test('single-song chat hand-off: the manager offers the song and it stands where
   const box = await canvas.boundingBox();
   if (!box) throw new Error('the Home map is not drawn');
   await page.mouse.move(box.x + 12, box.y + box.height - 12);
-  await expect(instruction).toContainText('That point is outside Music Production Home.');
+  await expect(instruction).toContainText(`That point is outside ${home.name}.`);
   await page.keyboard.press('Enter');
   expect(setupPosts).toBe(0);
   await page.screenshot({ path: `${chatEvidence}/outside-refused.png` });
@@ -741,21 +741,17 @@ test('existing Home Show and Move preserve later project anchors and canonical m
   expect((await snapshot(request)).positions).toEqual(before.positions);
   await expect(
     page.locator(`.ws-map-district[data-group-id="${home.id}"] .ws-map-district-name`)
-  ).toContainText('Music Production Home');
+  ).toContainText(home.name);
   await page.screenshot({
     path: 'tasks/evidence-music-home-map-placement/group-3/show-empty-home.png'
   });
   await page.goto(`/?view=map&move=${home.id}`);
-  await expect(page.locator('[data-map-live]')).toContainText(
-    'Move is on for Music Production Home'
-  );
+  await expect(page.locator('[data-map-live]')).toContainText(`Move is on for ${home.name}`);
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Escape');
   expect((await snapshot(request)).positions).toEqual(before.positions);
   await page.goto(`/?view=map&move=${home.id}`);
-  await expect(page.locator('[data-map-live]')).toContainText(
-    'Move is on for Music Production Home'
-  );
+  await expect(page.locator('[data-map-live]')).toContainText(`Move is on for ${home.name}`);
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Enter');
   await expect
@@ -823,7 +819,7 @@ test('existing Home Show and Move preserve later project anchors and canonical m
   expect((await snapshot(request)).positions).toEqual(first.positions);
   await page.screenshot({ path: `${evidence}/ready-home-link.png` });
   await page
-    .getByRole('button', { name: /Go to Music Production Home/ })
+    .getByRole('button', { name: `Go to ${home.name}`, exact: true })
     .first()
     .click();
   // Go to lands on the Home's map with its manager offering the song in the
@@ -999,7 +995,7 @@ test(`collection ${collectionOnMap ? 'map' : 'automatic'} setup finishes a Home 
   expect(before.workspaces.filter((w: any) => w.kind === 'group')).toHaveLength(0);
   const review = await openMusicHomeReview(page, collection, false, true);
   await expect(review.getByRole('textbox', { name: 'Group name', exact: true })).toHaveValue(
-    'Music Production Home'
+    'Music Production'
   );
   await expect(review.getByRole('textbox', { name: 'Purpose', exact: true })).toHaveCount(0);
   const place = review.getByRole('button', { name: 'Place & set up on map', exact: true });

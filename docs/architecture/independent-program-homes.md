@@ -23,10 +23,11 @@ The contract was revalidated on 2026-09-22 against these exact published sources
 From 2026-09-30 the reviewed REAPER floor was `v0.9.0` at
 `0a597684f3b181735c961bfb44ed5c2b80994814` (blueprint v10, one REAPER Assistant
 project role, same project team schema/version 1); it moved to `v0.12.0`, the
-first release with the project reader, and is now `v0.12.1` at
-`2c4044171f349d74cf2ab0ee6142bbb23a7c571c` (Ask Ori entry removed), with the
-same blueprint and team. Music Project Management
-`v0.1.1` is a guidance-only update that existing Homes take through §6.1.
+first release with the project reader, then to `v0.12.1` (Ask Ori entry removed).
+It is now `v0.13.0` at `e4b3898ca63c697fd98b371c640b932698dfea0c`, with a
+private Recent Projects reader and Song blueprint 11; the team is unchanged.
+Music Project Management `v0.1.1` was a guidance-only update that existing
+Homes could take through §6.1.
 
 The design baseline, REAPER 0.7.0, used Reaper Song blueprint version 8 and one
 combined Assistant Program schema-2 declaration. That block owns both the Music
@@ -555,25 +556,28 @@ just as a reviewed project integration does. A provider that is not on the list
 keeps the manual guidance: install it from the Plugins page, then return.
 
 The reviewed Home provider is Music Project Management with a floor of
-`0.5.0` and fallback commit `c420507da24c1fc007d794f3e8974231dd2c5d4a`, the
-resolved commit of the `v0.5.0` tag, published 2026-11-08. That release adds
-the Home's `project_card` words ("Song", "Songs and assistants", and
-tracks/BPM/length) and the Key, Reference tracks and Mix notes card fields.
-Its required host features are `independent_program_homes_v1`,
+`0.6.0` and fallback commit `2e98d840fe9c13debb55398b52703dcb543872de`.
+[Music v0.6.0](https://github.com/johnjallday/music-project-management/releases/tag/v0.6.0)
+adds Recent Projects guidance and proposes **Music Production** for a new Home;
+existing names, IDs and placements are unchanged. It requires Ori `v0.0.137`
+or later: `home_creation_name_v1` joins `independent_program_homes_v1`,
 `home_profile_v1`, `resource_workspaces_v1` and `project_card_words_v1`.
 
 Earlier floors:
 
+- `0.5.0` at `c420507da24c1fc007d794f3e8974231dd2c5d4a` (`v0.5.0`, 2026-11-08): project card words and fields.
 - `0.3.0` at `2d5f01e6daa24c77327a84376d8feb75b965d575` (`v0.3.0`, 2026-10-18)
 - `0.1.0` at `5f748d2de4457ac9dd02ea1ec31e34e1493744cf` (`v0.1.0`, 2026-09-22)
 
 `0.4.0` was never a floor.
 
-The release is content-only and has no platform artifact. Its `git archive`
-tarball passed its checksum and was diffed against the tested candidate tree
-(`396c3fa7…`, commit `76d59a7`): they are identical. The fallback commit was
-checked by loading that exact commit and passing it through the same release
-check:
+The content-only release has no platform binary. Its annotated tag
+`3ba6573aaa7a9c8f2ff0252f3fe82640d68085eb` points to the fallback commit.
+The published archive (23,446 bytes) hashes to
+`79844ebe6b1445883189621b0c0b65cd38ea9495f123a18150122c27ae3a5571`;
+its files match the tagged tree. Both manifests, the skill and validator match
+the tested candidate `52d1eba`. Only the README and release notes changed to
+name the minimum host version. To load the fallback through Ori’s release check:
 
 ```bash
 ORI_REVIEWED_HOME_PROVIDER_CANDIDATE=1 go test ./internal/reviewedintegration \

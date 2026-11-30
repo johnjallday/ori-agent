@@ -338,10 +338,13 @@ test('the bound Portfolio Manager answers from the shared snapshot, not the live
   await recentManagerChat(request);
 });
 
-test('the reviewed pair retains its session notes and save dates without recents', async ({
+test('the previous reviewed pair retains its session notes and save dates without recents', async ({
   request
 }) => {
-  test.skip(process.env.ORI_RESUME_REVIEWED_PAIR !== '1', 'separate reviewed-pair regression');
+  test.skip(
+    process.env.ORI_RESUME_REVIEWED_PAIR !== '1',
+    'requires the previous reviewed releases (Music 0.5.0 and REAPER 0.12.1)'
+  );
   const { api, check, post } = await seedRecentLibrary(request);
   const { plugins } = await json(await request.get('/api/plugins'));
   expect(plugins.map((p: { version: string }) => p.version).sort()).toEqual(['0.12.1', '0.5.0']);

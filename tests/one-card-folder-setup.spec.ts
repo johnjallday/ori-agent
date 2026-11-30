@@ -305,7 +305,10 @@ test('a retained source reviews its Home half and requires an explicit team befo
   const lines = card.locator('#personalAssistantFolderPlan li');
   await expect(lines.first()).toBeVisible();
   const text = (await lines.allInnerTexts()).join('\n');
-  expect(text).toContain('Creates your Music Production Home');
+  expect(ready.plan.lines.find((line: any) => line.kind === 'home').name).toBe(
+    'Creates your Music Production'
+  );
+  expect(text).toContain('Creates your Music Production');
   expect(text).toContain('Staff the Home with your reviewed team');
   expect(text).toContain("Lists Desktop in the Home's library");
   expect(text).toContain('then suggests opening Desktop');

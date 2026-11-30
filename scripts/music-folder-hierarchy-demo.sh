@@ -12,13 +12,13 @@ if curl -fsS --max-time 1 "$base/health" >/dev/null 2>&1; then echo 'port in use
 sandbox=$(mktemp -d "${TMPDIR:-/tmp}/ori-music-hierarchy.XXXXXX")
 echo "SANDBOX=$sandbox"
 export OPENAI_API_KEY=disposable-no-inference OPENAI_BASE_URL=http://127.0.0.1:1/v1
-export ORI_REAPER_PLUGIN_REF="${ORI_REAPER_PLUGIN_REF:-v0.12.0}"
+export ORI_REAPER_PLUGIN_REF="${ORI_REAPER_PLUGIN_REF:-v0.13.0}"
 server=''
 stop() { if [[ -n "$server" ]]; then kill -TERM "$server" 2>/dev/null || true; wait "$server" || true; server=''; fi; }
 trap stop EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-scripts/reaper-demo.sh serve --port "$port" --reaper-source "$reaper" --music-source "$music" --music-ref "${ORI_MUSIC_PLUGIN_REF:-v0.5.0}" --keep --sandbox "$sandbox" >"$sandbox/staging.log" 2>&1 & server=$!
+scripts/reaper-demo.sh serve --port "$port" --reaper-source "$reaper" --music-source "$music" --music-ref "${ORI_MUSIC_PLUGIN_REF:-v0.6.0}" --keep --sandbox "$sandbox" >"$sandbox/staging.log" 2>&1 & server=$!
 wait_ready(){
  for _ in $(seq 1 600); do
   if grep -Fq "$1" "$2" && curl -fsS --max-time 1 "$base/health" >/dev/null 2>&1; then return; fi

@@ -326,7 +326,7 @@ test('a real shared music agent retains its configured model after the Default c
     model: 'readiness-control-b'
   });
   expect(await json(request, '/api/agents/REAPER%20Assistant/detail')).toEqual(profile);
-  await expect(card.getByRole('button', { name: /Go to Music Production Home/ })).toBeVisible();
+  await expect(card.getByRole('button', { name: `Go to ${home.name}`, exact: true })).toBeVisible();
   expect(effects).toEqual([]);
   expect(await json(request, '/api/workspaces')).toEqual(workspaces);
   if (evidence)

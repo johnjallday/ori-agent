@@ -2,7 +2,10 @@ import { test, expect } from '@playwright/test';
 import { createServer } from 'node:http';
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { stageReviewedFolderPackages } from './helpers/reviewed-folder-packages';
+import {
+  reviewedFolderSources,
+  stageReviewedFolderPackages
+} from './helpers/reviewed-folder-packages';
 import { installLocalCdn } from './helpers/offline-cdn';
 import {
   chooseRetainedHomeTeam,
@@ -147,8 +150,7 @@ test('setup ends ready; a separately disclosed summary reads once, refuses tools
     // from the historical package in --upgrade mode. It is not source-review
     // consent or an edited manifest/floor.
     if (upgrade) {
-      const music =
-        'https://github.com/johnjallday/music-project-management#sha=c420507da24c1fc007d794f3e8974231dd2c5d4a';
+      const music = reviewedFolderSources.music;
       await json('/api/plugins/install', { source: music });
       await json('/api/plugins/install', { source: music, confirm: true });
       await json('/api/plugins/music-project-management/enable', {});
@@ -157,7 +159,10 @@ test('setup ends ready; a separately disclosed summary reads once, refuses tools
       expect((await json('/api/plugins/reaper-plugin/update', {})).updated).toBe(false);
       const updated = await json('/api/plugins/reaper-plugin/update', { confirm: true });
       expect(updated.updated).toBe(true);
-      expect(updated.plugin.version).toBe('0.12.0');
+      expect(updated.plugin).toMatchObject({
+        version: '0.13.0',
+        source: reviewedFolderSources.reaper
+      });
       await json('/api/plugins/reaper-plugin/enable', {});
     } else await stageReviewedFolderPackages(request);
     const reviewed = await seedRetainedMusicReview(request, folder);

@@ -100,15 +100,15 @@ func (releases *homeReleases) updates() *reviewedIntegrationUpdates {
 }
 
 func TestReviewedHomeProviderUpdatesFollowItsPublishedReleases(t *testing.T) {
-	// Versions sit at and above the reviewed floor (0.5.0): releases below it
-	// are never candidates.
+	// The old install stays eligible for a reviewed update; only releases at
+	// or above the new floor may be offered as replacements.
 	releases := newHomeReleases(t, "0.7.0", "0.6.0", "0.5.0")
 	releases.newerHost[releases.candidates[0].Source] = true
 	updates := releases.updates()
 	provider := releases.provider
 	pinned := plugin.InstalledPlugin{
 		Name: provider.PluginID, Version: "0.5.0", Format: provider.SourceFormat,
-		Source: provider.ReleaseEntry().PinnedSource(provider.FallbackCommit),
+		Source: releases.candidates[2].Source,
 	}
 
 	// 0.7.0 needs a newer host, so the newest release this build can load is
@@ -230,7 +230,8 @@ func TestHomeProviderRecoveryRefusesAConfirmationForAnotherRelease(t *testing.T)
 }
 
 func TestHomeProviderRecoveryWithoutAVerifiableReleaseInstallsNothing(t *testing.T) {
-	releases := newHomeReleases(t, "0.5.0")
+	// Reach inspection: the release is at the floor but its contents are wrong.
+	releases := newHomeReleases(t, "0.6.0")
 	releases.impostor[releases.candidates[0].Source] = true
 	s, blueprintID := homeRecoveryServer(t, releases)
 	unwired, unwiredID := homeRecoveryServer(t, nil)

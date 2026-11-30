@@ -29,4 +29,10 @@ func TestReviewedCandidateMeetsTheFloor(t *testing.T) {
 	if descriptor.WorkspaceSurfaces == nil || descriptor.WorkspaceSurfaces.Version != descriptor.Version {
 		t.Fatalf("candidate surface contribution version does not match the manifest: %#v", descriptor.WorkspaceSurfaces)
 	}
+	for _, blueprint := range descriptor.WorkspaceSurfaces.Blueprints {
+		if blueprint.ID == entry.ExpectedBlueprintID && blueprint.Version >= entry.MinimumBlueprintVersion {
+			return
+		}
+	}
+	t.Fatalf("candidate does not declare %s at or above version %d", entry.ExpectedBlueprintID, entry.MinimumBlueprintVersion)
 }

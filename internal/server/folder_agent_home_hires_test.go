@@ -162,7 +162,7 @@ func TestFolderAgentHomeFacts_RolesBeforeTheHome(t *testing.T) {
 	// Installed at an older reviewed release: the run updates first, so the
 	// roles are the release's, and the provider is not ready yet.
 	if err := store.Put(plugin.InstalledPlugin{Name: provider.PluginID, Version: "0.5.0", Enabled: true,
-		Format: provider.SourceFormat, Source: provider.ReleaseEntry().PinnedSource(provider.FallbackCommit)}); err != nil {
+		Format: provider.SourceFormat, Source: releases.candidates[1].Source}); err != nil {
 		t.Fatal(err)
 	}
 	older, ok := folderAgentHomeFacts(t.Context(), b, "local", provider.Key)
