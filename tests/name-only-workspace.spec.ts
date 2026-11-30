@@ -25,6 +25,11 @@ test('Map and Files: cancel, create once after a lost reply, and edit a conflict
   await installLocalCdn(page);
   await request.post('/api/onboarding/skip');
   await request.post('/api/settings/workspace-root', { data: { workspace_root: '' } });
+  const claude = process.env.ORI_NAME_WORKSPACE_CLAUDE === '1';
+  const modelAvailable = async () =>
+    (await (await request.get('/api/personal-assistant')).json()).personal_assistant.availability
+      .model.available;
+  if (!claude) expect(await modelAvailable()).toBe(false);
   const before = await listWorkspaces(request);
   const dialog = page.getByRole('dialog', { name: 'New Workspace', exact: true });
   const input = dialog.getByRole('textbox', { name: 'Name' });
@@ -34,6 +39,18 @@ test('Map and Files: cancel, create once after a lost reply, and edit a conflict
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   expect(await listWorkspaces(request)).toEqual(before);
   await page.goto('/?view=tree');
+  const setup = page.locator('#addFolderModal');
+  for (const action of ['Import Folder', 'Create Group']) {
+    await page.getByRole('button', { name: action, exact: true }).click();
+    await expect(setup).toBeVisible();
+    await expect(dialog).toBeHidden();
+    if (action === 'Create Group')
+      await expect(setup.locator('#workspaceCreatorKindGroup')).toBeChecked();
+    else await expect(setup).toHaveAttribute('data-import-mode', 'true');
+    await page.keyboard.press('Escape');
+    await expect(setup).toBeHidden();
+  }
+  expect(await listWorkspaces(request)).toEqual(before);
   await page.getByRole('button', { name: 'Create Workspace', exact: true }).click();
   await expect(input).toBeFocused();
   await input.fill('Album release');
@@ -61,11 +78,15 @@ test('Map and Files: cancel, create once after a lost reply, and edit a conflict
   expect((await (await request.get(base + '/tickets')).json()).tickets || []).toEqual([]);
   const directories = (await (await request.get(base + '/directories')).json()).directories;
   expect(directories.map((dir: { path: string }) => dir.path)).toEqual([
-    join(process.env.ORI_NAME_WORKSPACE_DEMO!, 'home', 'Ori Workspaces', 'album-release')
+    join(root, 'album-release')
   ]);
   const write = page.getByRole('button', { name: 'Write a note', exact: true });
   const ask = page.getByRole('button', { name: 'Ask your assistant', exact: true });
   await expect(ask).toBeHidden();
+  await expect(write).toBeVisible();
+  await page
+    .locator('.ws-cmd-topbar')
+    .screenshot({ path: join(evidence, '03a-workspace-actions.png') });
   await write.click();
   const editor = page.locator('#noteEditorModal');
   await editor.locator('#noteNameInput').fill('Track list');
@@ -84,7 +105,11 @@ test('Map and Files: cancel, create once after a lost reply, and edit a conflict
   const resources = page.getByRole('dialog', { name: 'Resources' });
   await resources.locator('[data-panel-section="notes"]').click();
   await expect(resources).toContainText('Track list');
-  await resources.screenshot({ path: join(evidence, '03-notes-reloaded.png') });
+  await resources.getByRole('button', { name: 'Track list', exact: true }).click();
+  await expect(editor.locator('#noteContentInput')).toHaveValue('Track list: Northbound, Side B');
+  await editor
+    .locator('.modal-content')
+    .screenshot({ path: join(evidence, '03-notes-reloaded.png') });
   expect((await (await request.get(base)).json()).agent_count).toBe(0);
   await page.unroute('**/create-operations/*/confirm');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -103,7 +128,14 @@ test('Map and Files: cancel, create once after a lost reply, and edit a conflict
 
   // The Filing offer is a deterministic host action. Configure the Personal
   // Assistant relationship in the same demo; don't mock chat or send model calls.
+  if (claude) {
+    const configured = await request.post('/api/settings/system-model', {
+      data: { provider: 'claude', model: 'claude-sonnet-4-6' }
+    });
+    expect(configured.ok()).toBe(true);
+  }
   const hq = await freshGuidedHQ(request);
+  if (claude) expect(await modelAvailable()).toBe(true);
   const installed = await listWorkspaces(request);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto(`/workspaces/${ws.folder_slug}`);
@@ -120,6 +152,8 @@ test('Map and Files: cancel, create once after a lost reply, and edit a conflict
     installed.map(w => w.id).sort()
   );
 
+  const documents = join(sandbox, 'home', 'Documents');
+  await mkdir(documents, { mode: 0o750, recursive: true });
   await page.goto(hq + '?mode=details');
   const card = page.locator('[data-hq-firstvisit]');
   await card.getByRole('button', { name: /Create a workspace from Documents/ }).click();
@@ -132,6 +166,11 @@ test('Map and Files: cancel, create once after a lost reply, and edit a conflict
   const chooser = page.locator('#workspaceBuildFolderChooser');
   const fallback = page.locator('#workspaceFolderModeAnchored:checked');
   await expect(chooser.filter({ visible: true }).or(fallback)).toBeVisible();
+  if (await chooser.isVisible()) {
+    await expect(chooser.getByRole('button', { name: 'Documents', exact: true })).toBeVisible();
+  } else {
+    await expect(setup.locator('#workspaceAnchorPath')).toHaveValue(documents);
+  }
   await page
     .locator('#addFolderModal')
     .screenshot({ path: join(evidence, '05-documents-setup.png') });
