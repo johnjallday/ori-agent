@@ -11,20 +11,20 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
-func TestResolveLinkedRPPChecksCurrentLinkAndAttachedFile(t *testing.T) {
-	s, scope, fixture := createBrowserFixture(t, t.TempDir())
+func TestResolveLinkedAppFileChecksCurrentLinkAndAttachedFile(t *testing.T) {
+	s, scope, fixture := createScopedBrowserFixture(t, t.TempDir(), Scope{OwnerUserID: "local", HomeID: "browser-home", ProviderID: "music-project-management", ProgramID: "music-producer-assistant"})
 	file := filepath.Join(fixture.SourceRoot, "active", "browser-000", "Project.rpp")
-	open := func() (string, error) { return s.ResolveLinkedRPP(scope, "browser-000", "browser-child-0") }
+	open := func() (string, error) { return s.ResolveLinkedAppFile(scope, "browser-000", "browser-child-0") }
 	if path, err := open(); err != nil || path != file {
 		t.Fatalf("expected only the attached file: %q %v", path, err)
 	}
-	if path, err := s.ResolveLinkedRPP(scope, "browser-000", "browser-child-1"); err == nil || path != "" {
+	if path, err := s.ResolveLinkedAppFile(scope, "browser-000", "browser-child-1"); err == nil || path != "" {
 		t.Fatal("different expected child accepted")
 	}
-	if path, err := s.ResolveLinkedRPP(scope, "browser-003", "browser-child-3"); err == nil || path != "" {
+	if path, err := s.ResolveLinkedAppFile(scope, "browser-003", "browser-child-3"); err == nil || path != "" {
 		t.Fatal("broken reciprocal link accepted")
 	}
-	if path, err := s.ResolveLinkedRPP(scope, "browser-005", ""); err == nil || path != "" {
+	if path, err := s.ResolveLinkedAppFile(scope, "browser-005", ""); err == nil || path != "" {
 		t.Fatal("library-only file selected")
 	}
 	if err := os.Rename(file, file+".moved"); err != nil {
@@ -32,7 +32,7 @@ func TestResolveLinkedRPPChecksCurrentLinkAndAttachedFile(t *testing.T) {
 	}
 	refuses := func() {
 		t.Helper()
-		if path, err := open(); !errors.Is(err, ErrRPPChanged) || path != "" {
+		if path, err := open(); !errors.Is(err, ErrAttachmentChanged) || path != "" {
 			t.Fatalf("expected missing/replaced refusal: %q %v", path, err)
 		}
 	}
@@ -48,6 +48,13 @@ func TestResolveLinkedRPPChecksCurrentLinkAndAttachedFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	refuses()
+}
+
+func TestResolveLinkedAppFileRefusesUnreviewedHomeWithValidAttachment(t *testing.T) {
+	s, scope, _ := createBrowserFixture(t, t.TempDir())
+	if path, err := s.ResolveLinkedAppFile(scope, "browser-000", "browser-child-0"); !errors.Is(err, ErrNoVerifiedFile) || path != "" {
+		t.Fatal("a matching extension and valid link in another Home were accepted")
+	}
 }
 
 func TestLegacyRPPOpenNeedsCommittedWitnessForSameAttachment(t *testing.T) {

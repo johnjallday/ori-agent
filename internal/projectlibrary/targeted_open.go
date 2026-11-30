@@ -4,8 +4,8 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
-	"strings"
 
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/projectconnection"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -13,15 +13,19 @@ import (
 // Action errors are safe owner-facing explanations, never filesystem errors.
 var (
 	ErrProjectLinkChanged = errors.New("the saved workspace link has changed; review the connection on the project shelf")
-	ErrNoVerifiedRPP      = errors.New("there is no verified REAPER file for this workspace; review its project attachment")
-	ErrRPPChanged         = errors.New("the attached REAPER file or its folder is missing or has been replaced; nothing was opened")
+	ErrNoVerifiedFile     = errors.New("there is no verified project file for this application; review the workspace attachment")
+	ErrAttachmentChanged  = errors.New("the attached project file or its folder is missing or has been replaced; nothing was opened")
 )
 
-// ResolveLinkedRPP is called on an explicit owner action, immediately before
+// ResolveLinkedAppFile is called on an explicit owner action, immediately before
 // targeted open. The discovery library is not an open-file grant: only the
 // independently attached child reference and its selected regular file qualify.
 // The path is process-local; never serialize or log it.
-func (s *Store) ResolveLinkedRPP(scope Scope, entryID, expectedWorkspace string) (string, error) {
+func (s *Store) ResolveLinkedAppFile(scope Scope, entryID, expectedWorkspace string) (string, error) {
+	app, ok := folderdigest.ProjectAppForHome(scope.ProviderID, scope.ProgramID)
+	if !ok {
+		return "", ErrNoVerifiedFile
+	}
 	doc, state, err := s.readSnapshot(scope)
 	if err != nil {
 		return "", ErrProjectLinkChanged
@@ -35,8 +39,8 @@ func (s *Store) ResolveLinkedRPP(scope Scope, entryID, expectedWorkspace string)
 		return "", ErrProjectLinkChanged
 	}
 	source, err := s.linkedReference(scope, state, entry)
-	if err != nil || !strings.EqualFold(filepath.Ext(source.Locator.RelativePath), ".rpp") {
-		return "", ErrNoVerifiedRPP
+	if err != nil || !app.AcceptsFile(source.Locator.RelativePath) {
+		return "", ErrNoVerifiedFile
 	}
 	ref, file := source.Reference, source.Locator.RelativePath
 	stamp := ref.AttachedFileStamp
@@ -47,10 +51,10 @@ func (s *Store) ResolveLinkedRPP(scope Scope, entryID, expectedWorkspace string)
 		stamp = committedAttachmentStamp(doc, state, entryID, ref, file)
 	}
 	if stamp == "" {
-		return "", ErrNoVerifiedRPP
+		return "", ErrNoVerifiedFile
 	}
 	if projectconnection.CurrentAttachedFileStamp(ref, file) != stamp {
-		return "", ErrRPPChanged
+		return "", ErrAttachmentChanged
 	}
 	return filepath.Join(ref.Path, file), nil
 }

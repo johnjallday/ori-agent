@@ -20,7 +20,7 @@ func TestRecentProjectsRequiresExactLocalOwnerAndClosedAction(t *testing.T) {
 		r.RemoteAddr = "127.0.0.1:1200"
 		r.Header.Set("Origin", tc.origin)
 		w := httptest.NewRecorder()
-		(&Handler{}).MusicRecentProjects(w, r)
+		(&Handler{}).HomeRecentProjects(w, r)
 		if w.Code != tc.code {
 			t.Errorf("got %d want %d", w.Code, tc.code)
 		}

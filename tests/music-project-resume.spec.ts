@@ -166,6 +166,19 @@ test('local owner refresh compares only exact library locations and Forget works
 }) => {
   const { check, post, ini, list, api } = await seedRecentLibrary(request);
   let v = await check('view');
+  const display = { name: 'REAPER', format: 'reaper', recent_panel_id: 'reaper-recent-projects' };
+  expect(v.project_app).toEqual(display);
+  expect(v.source).toBe('REAPER’s last-written Recent Projects list');
+  for (const route of ['/resume', '/projects?folder_sections=1']) {
+    expect((await json(await request.get(api + route))).project_app).toEqual(display);
+  }
+  // Presentation is not a selector. The live generic route rejects even the
+  // right application's name when submitted by a client; no desktop request.
+  const chooser = await request.post(`${api}/projects/EP/open-in-app`, {
+    headers: { Origin: new URL(process.env.PLAYWRIGHT_BASE_URL!).origin },
+    data: { workspace_id: 'finder-child', app: display.name }
+  });
+  expect(chooser.status()).toBe(400);
   expect(v).toMatchObject({
     enabled: false,
     available: true,
@@ -222,7 +235,7 @@ test('an explicit owner request targets the attached synthetic song without laun
     'needs the signed application; the resume server suppresses all desktop opens'
   );
   const { api } = await seedRecentLibrary(request);
-  const res = await request.post(`${api}/projects/EP/open-in-reaper`, {
+  const res = await request.post(`${api}/projects/EP/open-in-app`, {
     headers: { Origin: new URL(process.env.PLAYWRIGHT_BASE_URL!).origin },
     data: { workspace_id: 'finder-child' }
   });

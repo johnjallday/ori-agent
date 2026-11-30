@@ -61,6 +61,7 @@ type SessionPage struct {
 }
 
 type ResumeCard struct {
+	Format            string         `json:"format,omitempty"` // Catalog hint only, not open-file authority.
 	EntryID           string         `json:"entry_id"`
 	Name              string         `json:"name"`
 	ProjectNextAction string         `json:"project_next_action,omitempty"`
@@ -140,7 +141,7 @@ func (s *Store) Resume(scope Scope) (ResumeView, error) {
 		if name == "" {
 			name = "Untitled project"
 		}
-		card := ResumeCard{EntryID: id, Name: name,
+		card := ResumeCard{EntryID: id, Name: name, Format: row.Format,
 			ProjectNextAction: entry.Fields.NextAction, Session: sessionSummary(latest[id])}
 		if row.Connection == "connected" {
 			card.WorkspaceID = entry.Link.WorkspaceID

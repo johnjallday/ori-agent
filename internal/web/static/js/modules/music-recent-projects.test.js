@@ -23,6 +23,13 @@ test('an unavailable check is not an empty list or a fresh observation', () => {
   }
 });
 
+test('list matches name the reviewed app instead of assuming a particular provider', () => {
+  assert.equal(
+    recentSummary({ enabled: true, state: 'matches', project_app: { name: 'Sketch Fixture' } }),
+    'Library matches, in the order Sketch Fixture last wrote them.'
+  );
+});
+
 // Request/state regression using lightweight DOM stand-ins, not a Chromium pass.
 test('only the opted-in desk refreshes on a distinct return; Forget wins over a late answer', async t => {
   class Element {
@@ -74,6 +81,7 @@ test('only the opted-in desk refreshes on a distinct return; Forget wins over a 
   const calls = [];
   let view = {
     epoch: '',
+    project_app: { name: 'REAPER', format: 'reaper', recent_panel_id: 'reaper-recent-projects' },
     enabled: false,
     available: true,
     shared: false,
@@ -105,6 +113,8 @@ test('only the opted-in desk refreshes on a distinct return; Forget wins over a 
   const flush = () => new Promise(resolve => setImmediate(resolve));
   await flush();
   assert.deepEqual(calls, ['view']);
+  assert.equal(panel.id, 'reaper-recent-projects');
+  assert.equal(panel.children[0].textContent, 'REAPER Recent Projects');
   assert.equal(doc.activeElement, panel.action('Allow for this Home'));
   win.dispatchEvent(new Event('focus'));
   assert.deepEqual(calls, ['view']);

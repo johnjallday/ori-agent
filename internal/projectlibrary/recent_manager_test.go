@@ -68,7 +68,7 @@ func TestRecentProjectsManagerOnlyGetsSeparatelySharedOrderedProjection(t *testi
 		}
 	}
 	data, _ := json.Marshal(v)
-	for _, no := range []string{f.root, "Mix.rpp", "song-000", "owner note", "epoch", "workspace_id", "digest", "next_action"} {
+	for _, no := range []string{f.root, "Mix.rpp", "song-000", "owner note", "epoch", "workspace_id", "digest", "next_action", "project_app", "recent_panel_id", "reaper-service", "Y3T58622SG"} {
 		if strings.Contains(string(data), no) {
 			t.Fatal("projected private field", no)
 		}
@@ -79,10 +79,10 @@ func TestRecentProjectsManagerOnlyGetsSeparatelySharedOrderedProjection(t *testi
 		t.Fatal(v, err)
 	}
 	for _, m := range []string{"", "other-install"} {
-		f.p.Music = m
+		f.p.Home = m
 		denied(f.k.OwnerUserID, who)
 	}
-	f.p.Music = "music1"
+	f.p.Home = "music1"
 	f.permission(t, "unshare")
 	denied(f.k.OwnerUserID, who)
 	f.p.Reader = "reader1"

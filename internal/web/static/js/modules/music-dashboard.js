@@ -32,22 +32,21 @@ export function createMusicDashboard(cmd) {
   const saved = element('div', 'Loading save dates…');
   const recent = element('section');
   root.append(header, sessions, recent, element('h3', 'Recently saved'), saved);
-  root.dispose = mountRecentProjects(recent, client, (item, row) => {
+  root.dispose = mountRecentProjects(recent, client, (item, row, app) => {
     item.append(element('strong', row.name));
     if (row.recap) item.append(element('p', `Ori session note: ${row.recap}`));
     if (row.next_action) item.append(element('p', `Next step: ${row.next_action}`));
-    if (row.workspace_id)
-      actions(item, { ...row, connection: 'connected', format: 'reaper' }, false);
+    if (row.workspace_id) actions(item, { ...row, connection: 'connected' }, false, app);
     else
       void client
         .request(`/projects/${encodeURIComponent(row.id)}`, { cache: 'no-store' })
         .then(detail => {
-          if (item.isConnected) actions(item, detail.row, detail.provider_read_only !== false);
+          if (item.isConnected) actions(item, detail.row, detail.provider_read_only !== false, app);
         })
         .catch(() => item.append(element('small', 'Project setup status is unavailable.')));
   });
 
-  function actions(item, row, readOnly) {
+  function actions(item, row, readOnly, app) {
     if (!root.isConnected) return;
     const buttons = element('div', '', 'ws-music-actions');
     const status = element('small');
@@ -74,18 +73,15 @@ export function createMusicDashboard(cmd) {
         if (root.isConnected) cmd.navigateTo(view.workspaceRoute);
       });
       if (readOnly) status.textContent = 'The Home is read-only; desktop opening is unavailable.';
-      else if (!row.format || row.format === 'reaper') {
-        button('Open in REAPER', async () => {
-          status.textContent = 'Checking the project and REAPER on this computer…';
-          const result = await client.post(
-            `/projects/${encodeURIComponent(row.id)}/open-in-reaper`,
-            {
-              workspace_id: row.workspace_id
-            }
-          );
+      else if (app?.name && (!row.format || row.format === app.format)) {
+        button(`Open in ${app.name}`, async () => {
+          status.textContent = `Checking the project and ${app.name} on this computer…`;
+          const result = await client.post(`/projects/${encodeURIComponent(row.id)}/open-in-app`, {
+            workspace_id: row.workspace_id
+          });
           status.textContent = result.suppressed
             ? 'Request verified. Desktop launches are disabled in this sandbox.'
-            : 'Open requested in REAPER.';
+            : `Open requested in ${app.name}.`;
         });
       }
     } else {
@@ -125,9 +121,11 @@ export function createMusicDashboard(cmd) {
             {
               id: card.entry_id,
               workspace_id: card.workspace_id,
-              connection: 'connected'
+              connection: 'connected',
+              format: card.format
             },
-            view.provider_read_only !== false
+            view.provider_read_only !== false,
+            view.project_app
           );
         } else {
           // Session history intentionally carries no setup authority. Only the
@@ -138,7 +136,8 @@ export function createMusicDashboard(cmd) {
               actions(
                 item,
                 { ...detail.row, workspace_id: detail.workspace_id },
-                detail.provider_read_only !== false
+                detail.provider_read_only !== false,
+                view.project_app
               );
             })
             .catch(() => item.append(element('small', 'Project setup status is unavailable.')));
@@ -161,7 +160,7 @@ export function createMusicDashboard(cmd) {
           element('small', lastSavedLabel(row.last_saved_at))
         );
         if (row.folder_label) item.append(element('small', row.folder_label));
-        actions(item, row, page.provider_read_only !== false);
+        actions(item, row, page.provider_read_only !== false, page.project_app);
         saved.append(item);
       }
     })

@@ -146,6 +146,8 @@ A match is a position in that list, not proof a song was opened, saved, edited, 
 
 Sharing is optional and separate. Only the bound Portfolio Manager in the owner’s foreground Home chat can request up to five ordered catalog titles and IDs with their check time, then look up the song’s saved next step. This sends them to that chat’s model provider; the raw tool result isn’t saved as a review trace or memory. **Forget** removes the local snapshot and withdraws both grants, even with REAPER disabled. It doesn’t clear REAPER or erase previous chat replies.
 
+Ori’s reviewed project-tool row binds the Home and reader identities, eligible file format, assistant role and signed application. Only the app name, format and Dashboard anchor go to the owner UI. The **Open in REAPER** button uses the same `open-in-app` owner route as any reviewed project application: the request names the expected linked workspace, never a file, bundle or signing requirement. A reader match is not permission to open a file.
+
 This capability needs compatible installed Music (0.6.0+) and REAPER (0.13.0+) packages with the private `project.recents.read` declaration. These are runtime requirements, **not** published pins or changes to the reviewed floors below. To check local candidates without reading a real profile, use `scripts/reaper-demo.sh test --suite resume --music-source <music-worktree> --reaper-source <reaper-worktree> --install-order music-first` (repeat with `reaper-first`). The suite uses synthetic songs, a disposable Home, no desktop launches, and only a scripted loopback model for its chat case. It refuses a system-wide portable `reaper.ini`, including a dangling link.
 
 ## Templates on the Home profile

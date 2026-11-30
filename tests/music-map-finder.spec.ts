@@ -132,7 +132,7 @@ test('music Dashboard dispatches only a sandboxed targeted request to REAPER', a
   await installLocalCdn(page);
   await page.goto(home.split('?')[0]);
   const session = page.getByRole('article').filter({ hasText: 'Kept take 3' });
-  const posted = page.waitForRequest(r => r.url().endsWith('/projects/EP/open-in-reaper'));
+  const posted = page.waitForRequest(r => r.url().endsWith('/projects/EP/open-in-app'));
   await session.getByRole('button', { name: 'Open in REAPER' }).press('Enter');
   expect((await posted).postDataJSON()).toEqual({ workspace_id: 'finder-child' });
   await expect(session.getByRole('status')).toContainText(

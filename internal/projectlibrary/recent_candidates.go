@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
-	"strings"
 
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/projectconnection"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 	"golang.org/x/text/unicode/norm"
@@ -79,7 +79,7 @@ func (l recentLocation) spellings() ([]string, bool) {
 // withRecentSet holds the shared root-revocation fence through use of this
 // snapshot (including the final CAS), but NEVER across a plugin call. It
 // visits only distinct already-granted roots and exact observed names.
-func (r *Roots) withRecentSet(ctx context.Context, scope Scope, use func(recentSet) error) error {
+func (r *Roots) withRecentSet(ctx context.Context, scope Scope, app folderdigest.ProjectApp, use func(recentSet) error) error {
 	gate := rootAccessGate(scope)
 	gate.RLock()
 	defer gate.RUnlock()
@@ -122,7 +122,7 @@ func (r *Roots) withRecentSet(ctx context.Context, scope Scope, use func(recentS
 		if !validText(e.ID, 160) {
 			return fail("incomplete")
 		}
-		locs, wsID := r.recentLocations(scope, doc, state, e, roots)
+		locs, wsID := r.recentLocations(scope, app, doc, state, e, roots)
 		for _, l := range locs {
 			spellings, ok := l.spellings()
 			if !ok || (byEntry[e.ID] != "" && byEntry[e.ID] != l.file) {
@@ -191,13 +191,13 @@ func (r *Roots) withRecentSet(ctx context.Context, scope Scope, use func(recentS
 	return use(set)
 }
 
-func (r *Roots) recentLocations(scope Scope, doc Document, state *workspace.AssistantProgramState, e *Entry, roots map[string]Root) ([]recentLocation, string) {
+func (r *Roots) recentLocations(scope Scope, app folderdigest.ProjectApp, doc Document, state *workspace.AssistantProgramState, e *Entry, roots map[string]Root) ([]recentLocation, string) {
 	var source browserSource
 	var stamp, linkWitness, wsID string
 	if e.Link != nil {
 		var err error
 		source, err = r.library.linkedReference(scope, state, e)
-		if err != nil || !strings.EqualFold(filepath.Ext(source.Locator.RelativePath), ".rpp") {
+		if err != nil || !app.AcceptsFile(source.Locator.RelativePath) {
 			return nil, ""
 		}
 		ref := source.Reference
@@ -235,7 +235,7 @@ func (r *Roots) recentLocations(scope Scope, doc Document, state *workspace.Assi
 	var locs []recentLocation
 	for _, o := range e.Observations {
 		root, ok := roots[o.RootID]
-		if !ok || o.Format != "reaper" || (o.Availability != "available" && o.Availability != "ambiguous") {
+		if !ok || o.Format != app.Format || (o.Availability != "available" && o.Availability != "ambiguous") {
 			continue
 		}
 		var name string
@@ -250,7 +250,7 @@ func (r *Roots) recentLocations(scope Scope, doc Document, state *workspace.Assi
 			}
 			name = o.Alternates[0]
 		}
-		if !strings.EqualFold(filepath.Ext(name), ".rpp") {
+		if !app.AcceptsFile(name) {
 			continue
 		}
 		file := recentFileIdentity(root, o.RelativeFolder, o.FileIdentity, name)

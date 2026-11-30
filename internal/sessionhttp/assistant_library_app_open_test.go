@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestOpenLibraryRPPRejectsBeforeDesktopDispatch(t *testing.T) {
+func TestOpenLibraryAppRejectsBeforeDesktopDispatch(t *testing.T) {
 	for _, tc := range []struct {
 		name, origin, forwarded, url, body string
 		status                             int
@@ -29,7 +29,7 @@ func TestOpenLibraryRPPRejectsBeforeDesktopDispatch(t *testing.T) {
 				r.Header.Set("X-Forwarded-For", tc.forwarded)
 			}
 			w := httptest.NewRecorder()
-			(&Handler{}).OpenAssistantLibraryRPP(w, r)
+			(&Handler{}).OpenAssistantLibraryApp(w, r)
 			if w.Code != tc.status {
 				t.Fatalf("got %d; want %d: %s", w.Code, tc.status, w.Body)
 			}

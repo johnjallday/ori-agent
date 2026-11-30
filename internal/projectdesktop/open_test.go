@@ -1,4 +1,4 @@
-package reaperdesktop
+package projectdesktop
 
 import (
 	"context"
@@ -7,24 +7,36 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 )
+
+func reviewedApp(t *testing.T) folderdigest.ProjectApp {
+	t.Helper()
+	a, ok := folderdigest.ProjectAppForHome("music-project-management", "music-producer-assistant")
+	if !ok {
+		t.Fatal("missing reviewed project application")
+	}
+	return a
+}
 
 func TestBundleSelectionRejectsAmbiguityAndLinks(t *testing.T) {
 	a, b := t.TempDir(), t.TempDir()
 	selected := filepath.Join(a, "REAPER.app")
-	if _, _, err := findApplication([]string{a, b}); !errors.Is(err, ErrApplication) {
+	app := reviewedApp(t)
+	if _, _, err := findApplication([]string{a, b}, app); !errors.Is(err, ErrApplication) {
 		t.Fatal("missing app accepted")
 	}
 	if err := os.Mkdir(selected, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if path, _, err := findApplication([]string{a, b}); path != selected || err != nil {
+	if path, _, err := findApplication([]string{a, b}, app); path != selected || err != nil {
 		t.Fatalf("%q %v", path, err)
 	}
 	if err := os.Mkdir(filepath.Join(b, "REAPER64.app"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := findApplication([]string{a, b}); !errors.Is(err, ErrAmbiguous) {
+	if _, _, err := findApplication([]string{a, b}, app); !errors.Is(err, ErrAmbiguous) {
 		t.Fatal("guessed between two bundles")
 	}
 	if err := os.Remove(selected); err != nil {
@@ -33,7 +45,7 @@ func TestBundleSelectionRejectsAmbiguityAndLinks(t *testing.T) {
 	if err := os.Symlink(filepath.Join(b, "REAPER64.app"), selected); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := findApplication([]string{a}); !errors.Is(err, ErrApplication) {
+	if _, _, err := findApplication([]string{a}, app); !errors.Is(err, ErrApplication) {
 		t.Fatal("accepted bundle symlink")
 	}
 }
@@ -55,7 +67,7 @@ func TestOpenUsesOnlyTheVerifiedBundleAndResolvedFile(t *testing.T) {
 				calls = append(calls, program)
 				switch program {
 				case "/usr/bin/codesign":
-					if !slices.Equal(args, []string{"--verify", "--strict", "-R=" + signature, app}) {
+					if !slices.Equal(args, []string{"--verify", "--strict", `-R=anchor apple generic and identifier "com.cockos.reaper" and certificate leaf[subject.OU] = "Y3T58622SG"`, app}) {
 						t.Fatalf("verify args: %v", args)
 					}
 				case "/usr/bin/open":
@@ -70,7 +82,7 @@ func TestOpenUsesOnlyTheVerifiedBundleAndResolvedFile(t *testing.T) {
 				}
 				return nil
 			}
-			suppressed, err := requestOpen(t.Context(), []string{dir}, resolve, tc.disabled, run)
+			suppressed, err := requestOpen(t.Context(), reviewedApp(t), []string{dir}, resolve, tc.disabled, run)
 			want := []string{"/usr/bin/codesign", "resolve"}
 			if !tc.disabled {
 				want = append(want, "/usr/bin/open")
@@ -82,6 +94,26 @@ func TestOpenUsesOnlyTheVerifiedBundleAndResolvedFile(t *testing.T) {
 	}
 }
 
+func TestOpenUsesOnlyTheReviewedFileType(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "REAPER.app"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	verified := false
+	_, err := requestOpen(t.Context(), reviewedApp(t), []string{dir}, func() (string, error) {
+		return filepath.Join(dir, "not-a-song.als"), nil
+	}, false, func(_ context.Context, program string, _ ...string) error {
+		if program != "/usr/bin/codesign" {
+			t.Fatal("requested a desktop launch for the wrong format")
+		}
+		verified = true
+		return nil
+	})
+	if !verified || !errors.Is(err, ErrLaunch) {
+		t.Fatalf("wrong-format result: %v", err)
+	}
+}
+
 func TestUnsignedBundleNeverRequestsProject(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", t.TempDir())
@@ -90,7 +122,7 @@ func TestUnsignedBundleNeverRequestsProject(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "REAPER.app"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	_, err := RequestOpen(t.Context(), func() (string, error) { t.Fatal("unsigned application accepted"); return "", nil })
+	_, err := RequestOpen(t.Context(), "music-project-management", "music-producer-assistant", func() (string, error) { t.Fatal("unsigned application accepted"); return "", nil })
 	if !errors.Is(err, ErrApplication) && !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("unexpected error %v", err)
 	}

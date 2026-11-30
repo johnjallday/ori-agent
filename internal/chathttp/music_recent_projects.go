@@ -2,10 +2,12 @@ package chathttp
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
 
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/toolapi"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -25,7 +27,7 @@ func (h *Handler) SetRecentProjects(service *projectlibrary.RecentProjects) {
 
 // A grouped Song assistant gets only a canonical navigation destination. No
 // catalog rows, reader, or Home grant are consulted to construct this link.
-func (h *Handler) recentProjectsOwnerRoute(r *http.Request, ag *resolvedChatAgent) string {
+func (h *Handler) recentProjectsOwnerGuidance(r *http.Request, ag *resolvedChatAgent) string {
 	if ag == nil || !ag.WorkspaceCopy || ag.WorkspaceTools == nil || h.userProvider == nil || h.workspaceStore == nil || !workspace.ExactLocalOrigin(r) {
 		return ""
 	}
@@ -38,14 +40,19 @@ func (h *Handler) recentProjectsOwnerRoute(r *http.Request, ag *resolvedChatAgen
 		return ""
 	}
 	link := child.GetAssistantProjectLink()
-	if link == nil || link.ProjectProvider == nil || link.ProjectProvider.PluginID != "reaper-plugin" ||
-		link.ProjectProvider.BlueprintID != "reaper-song" || link.ProjectProvider.BlueprintVersion < 11 ||
+	if link == nil || link.ProjectProvider == nil {
+		return ""
+	}
+	key := link.Key.Normalize()
+	app, reviewed := folderdigest.ProjectAppForHome(key.PluginID, key.ProgramID)
+	if !reviewed || link.ProjectProvider.PluginID != app.ReaderPluginID ||
+		link.ProjectProvider.BlueprintID != app.BlueprintID || link.ProjectProvider.BlueprintVersion < app.BlueprintSince ||
 		link.ID != workspace.AssistantProjectLinkID(link.StationWorkspaceID, child.ID) || !workspace.AssistantProjectLinkMirrorsAgree(h.workspaceStore, child) {
 		return ""
 	}
 	bound := false
 	for _, b := range link.ProjectBindings.Bindings {
-		if b.RoleID == "reaper-assistant" && b.AgentInstanceID == p.executingInstanceID && b.AgentName == p.executingAgent {
+		if b.RoleID == app.ProjectRole && b.AgentInstanceID == p.executingInstanceID && b.AgentName == p.executingAgent {
 			bound = true
 			break
 		}
@@ -62,10 +69,11 @@ func (h *Handler) recentProjectsOwnerRoute(r *http.Request, ag *resolvedChatAgen
 		return ""
 	}
 	state := home.GetAssistantProgramState()
-	if state == nil || state.Key.Normalize() != (workspace.AssistantProgramKey{PluginID: "music-project-management", ProgramID: "music-producer-assistant", OwnerUserID: owner}) || state.Key.Normalize() != link.Key.Normalize() || !slices.Contains(state.LinkedProjectIDs, child.ID) {
+	if state == nil || key.OwnerUserID != owner || state.Key.Normalize() != key || !slices.Contains(state.LinkedProjectIDs, child.ID) {
 		return ""
 	}
-	return "/workspaces/" + url.PathEscape(home.FolderSlug) + "?mode=details#reaper-recent-projects"
+	route := "/workspaces/" + url.PathEscape(home.FolderSlug) + "?mode=details#" + app.RecentPanelID()
+	return fmt.Sprintf("For questions about %[1]s Recent Projects, offer the owner [Refresh from %[1]s](%[2]s) in their Home. This is navigation, not a command. You cannot refresh, read sibling projects, or say what was opened from this project.", app.Name, route)
 }
 
 // A nil disclosed set means this turn has not received even an empty view.

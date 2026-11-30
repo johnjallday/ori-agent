@@ -1,11 +1,11 @@
 // This panel asks Ori about one local grant. It never knows a configuration
 // path or sends a project selection, and never polls in the background.
 const reasons = {
-  incomplete: 'REAPER’s list could not be checked completely.',
+  incomplete: 'The application’s list could not be checked completely.',
   ambiguous_candidates: 'Two library locations could not be told apart.',
   over_limit: 'This library has more than 256 exact path spellings. No partial check was made.',
-  no_candidates: 'No eligible REAPER files are available in this library.',
-  provider_unavailable: 'A compatible Music Home and REAPER reader are needed on this computer.',
+  no_candidates: 'No eligible project files are available in this library.',
+  provider_unavailable: 'Compatible Home and project reader plugins are needed on this computer.',
   library_changed: 'The compared library locations have changed.'
 };
 
@@ -15,7 +15,8 @@ export function recentSummary(view) {
   if (view.state === 'no_match') return 'No compared library project matched the list.';
   if (view.state === 'stale')
     return `Showing the previous check. ${reason || 'Refresh to check again.'}`;
-  if (view.state === 'matches') return 'Library matches, in the order REAPER last wrote them.';
+  if (view.state === 'matches')
+    return `Library matches, in the order ${view.project_app?.name || 'the application'} last wrote them.`;
   return `No successful check yet.${reason ? ` ${reason}` : ''}`;
 }
 
@@ -26,16 +27,17 @@ export function mountRecentProjects(panel, client, renderRow) {
     return el;
   };
   panel.className = 'ws-music-recent';
-  panel.id = 'reaper-recent-projects';
-  panel.setAttribute('aria-label', 'REAPER Recent Projects');
+  const heading = node('h3', 'Recent Projects');
+  panel.setAttribute('aria-label', heading.textContent);
   const status = node('p', 'Checking local permissions…');
   status.setAttribute('role', 'status');
   status.tabIndex = -1; // After offline Forget there may be no remaining button.
   const rows = node('ol', '');
   const controls = node('div', '');
-  panel.append(node('h3', 'REAPER Recent Projects'), status, rows, controls);
+  panel.append(heading, status, rows, controls);
   const post = (action, epoch) => client.post('/recent-projects', { action, epoch });
   let turn = 0,
+    initialView = true,
     left = false,
     disposed = false;
   function button(label, action) {
@@ -46,6 +48,11 @@ export function mountRecentProjects(panel, client, renderRow) {
     return b;
   }
   function show(view, focus) {
+    const app = view.project_app;
+    const name = app?.name || 'the application';
+    panel.id = app?.recent_panel_id || 'recent-projects';
+    heading.textContent = app?.name ? `${name} Recent Projects` : 'Recent Projects';
+    panel.setAttribute('aria-label', heading.textContent);
     const date = view.last_checked
       ? ` Last checked: ${new Date(view.last_checked).toLocaleString()}.`
       : '';
@@ -57,7 +64,7 @@ export function mountRecentProjects(panel, client, renderRow) {
       for (const row of view.rows.slice(start, start + 5)) {
         const item = node('li', '');
         rows.append(item);
-        renderRow(item, row);
+        renderRow(item, row, app);
         if (moveFocus && rows.children.length === start + 1) {
           item.tabIndex = -1;
           item.focus();
@@ -76,7 +83,7 @@ export function mountRecentProjects(panel, client, renderRow) {
         controls.append(
           node(
             'p',
-            'Allow Ori to compare this Home’s library with REAPER’s last-written Recent Projects on this computer, now and when you return. Ori keeps one list of matches, not paths or an activity log. Nothing is shared with chat.'
+            `Allow Ori to compare this Home’s library with ${name}’s last-written Recent Projects on this computer, now and when you return. Ori keeps one list of matches, not paths or an activity log. Nothing is shared with chat.`
           )
         );
         add('Allow for this Home', 'allow');
@@ -85,10 +92,10 @@ export function mountRecentProjects(panel, client, renderRow) {
       controls.append(
         node(
           'small',
-          'A list position is not an open, save or edit time. Forget removes Ori’s list and both permissions, not REAPER’s history.'
+          `A list position is not an open, save or edit time. Forget removes Ori’s list and both permissions, not ${name}’s history.`
         )
       );
-      if (view.available) add('Refresh from REAPER', 'refresh');
+      if (view.available) add(`Refresh from ${name}`, 'refresh');
       add('Forget', 'forget');
       if (view.shared) add('Stop sharing with Manager', 'unshare');
       else if (view.available) {
@@ -112,9 +119,13 @@ export function mountRecentProjects(panel, client, renderRow) {
     try {
       let view = await post(action, epoch);
       if (!current()) return;
+      if (initialView && view.project_app?.recent_panel_id) {
+        focus ||= window.location?.hash === `#${view.project_app.recent_panel_id}`;
+      }
+      initialView = false;
       show(view, focus);
       if ((visit || action === 'allow') && view.enabled && view.available && !document.hidden) {
-        status.textContent += ' Checking REAPER’s list…';
+        status.textContent += ' Checking the last-written list…';
         view = await post('refresh', view.epoch);
         if (current()) show(view, focus && panel.contains(document.activeElement));
       }
@@ -149,7 +160,7 @@ export function mountRecentProjects(panel, client, renderRow) {
   listen(document, 'visibilitychange', () => (document.hidden ? leave() : back()));
   // A Song assistant's link points to this panel, which mounts after the
   // initial page load. Focus its owner control; the usual visit policy applies.
-  void run('view', undefined, window.location?.hash === `#${panel.id}`, true);
+  void run('view', undefined, false, true);
   return () => {
     disposed = true;
     lifecycle.abort();

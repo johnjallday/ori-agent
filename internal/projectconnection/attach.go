@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/directoryid"
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -263,7 +264,7 @@ func (scan ExistingProjectScan) RecordAttachment(ws *workspace.Workspace, name, 
 		return ErrEntryNotFound
 	}
 	ref := workspace.DirectoryReference{ID: referenceID, Name: name, Path: scan.Root, WorkspaceID: ws.ID}
-	if strings.EqualFold(filepath.Ext(entry), ".rpp") {
+	if folderdigest.IsTargetedProjectFile(entry) {
 		// Filesystems without a witness can still attach, but cannot later
 		// launch a file solely because its name matches.
 		ref.AttachedFileStamp = AttachedFileStamp(ref, entry, scan.rootIdentity, fileIdentity)

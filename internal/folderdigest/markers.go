@@ -250,6 +250,9 @@ type Tool struct {
 	// folder, that hold its templates. It is display data for a consent
 	// review: host code never opens them, the application's plugin lists them.
 	TemplateFolders []string
+	// resume is host-reviewed metadata, never populated from plugin manifests
+	// or exposed as part of a saved-app observation.
+	resume resumePolicy
 }
 
 // ProjectCapabilityFor returns an offer only when the project's marker (or

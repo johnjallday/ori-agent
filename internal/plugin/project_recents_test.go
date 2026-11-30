@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+const recentService = "reaper-service" // the companion's wire contract, not a host default
+
 func recentPlugin(t *testing.T) InstalledPlugin {
 	t.Helper()
 	var op ContributedOperation
@@ -20,10 +22,13 @@ func recentPlugin(t *testing.T) InstalledPlugin {
 	return InstalledPlugin{Name: "reaper-plugin", Version: "0.13.0", Generation: 1, ComponentFingerprint: "receipt", Enabled: true, WorkspaceSurfaces: &SurfaceContribution{Name: "reaper-plugin", Version: "0.13.0", Protocol: ProtocolRange{Min: 1, Max: 1}, SchemaVersion: 1, Services: []ContributedService{service}}, ResolvedArtifacts: []ResolvedArtifact{{ServiceID: recentService, ArtifactID: "reader", OS: artifact.OS, Arch: artifact.Arch, SHA256: hash, Size: 42, ManagedPath: t.TempDir(), Available: true}}}
 }
 func TestRecentReaderRequiresPrivateClosedContract(t *testing.T) {
-	if !DeclaresREAPERRecents(recentPlugin(t)) {
+	if !DeclaresProjectRecents(recentPlugin(t)) {
 		t.Fatal("canonical reader unavailable")
 	}
-	for name, change := range map[string]func(*InstalledPlugin){"disabled": func(p *InstalledPlugin) { p.Enabled = false }, "old operation": func(p *InstalledPlugin) { p.WorkspaceSurfaces.Services[0].Operations[0].ID = "profile.read" }, "scope": func(p *InstalledPlugin) {
+	for name, change := range map[string]func(*InstalledPlugin){"unreviewed plugin, exact operation": func(p *InstalledPlugin) { p.Name = "other-plugin"; p.WorkspaceSurfaces.Name = p.Name }, "wrong service": func(p *InstalledPlugin) {
+		p.WorkspaceSurfaces.Services[0].ID = "other-service"
+		p.ResolvedArtifacts[0].ServiceID = "other-service"
+	}, "disabled": func(p *InstalledPlugin) { p.Enabled = false }, "old operation": func(p *InstalledPlugin) { p.WorkspaceSurfaces.Services[0].Operations[0].ID = "profile.read" }, "scope": func(p *InstalledPlugin) {
 		p.WorkspaceSurfaces.Services[0].Operations[0].Scopes = []string{"project_read"}
 	}, "loose schema": func(p *InstalledPlugin) { p.WorkspaceSurfaces.Services[0].Operations[0].InputSchema = []byte(`{}`) }, "agent": func(p *InstalledPlugin) {
 		p.WorkspaceSurfaces.Capabilities = []ContributedCapability{{AgentOperations: []string{recentOperation}}}
@@ -35,7 +40,7 @@ func TestRecentReaderRequiresPrivateClosedContract(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p := recentPlugin(t)
 			change(&p)
-			if DeclaresREAPERRecents(p) {
+			if DeclaresProjectRecents(p) {
 				t.Fatal("accepted mismatched reader")
 			}
 		})

@@ -95,7 +95,7 @@ func newRecentFixture(t *testing.T, count int) *recentFixture {
 	if _, err = db.Exec(`INSERT INTO workspaces(id,name,owner_user_id,created_at,updated_at) VALUES(?, 'Synthetic Home', ?,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`, k.HomeID, k.OwnerUserID); err != nil {
 		t.Fatal(err)
 	}
-	f := &recentFixture{k: k, root: p, p: RecentProviders{Music: "music1", Reader: "reader1"}, result: []int{}}
+	f := &recentFixture{k: k, root: p, p: RecentProviders{Home: "music1", Reader: "reader1"}, result: []int{}}
 	f.s = NewRecentProjects(db, NewRoots(s, nil, nil, filejanitor.RootGuards{HomeDir: filepath.Dir(p)}), func(Scope, *workspace.Workspace) RecentProviders { return f.p }, func(_ context.Context, _ plugin.InstalledPlugin, _ string, _ []string) ([]int, error) {
 		f.calls++
 		return f.result, f.err
@@ -146,7 +146,7 @@ func TestRecentProjectsOwnerLifecycle(t *testing.T) {
 		t.Fatal(v)
 	}
 	record, err := f.s.record(t.Context(), f.k)
-	if err != nil || strings.Contains(record.snapshot, f.root) || strings.Contains(record.snapshot, "Mix.rpp") || strings.Contains(record.snapshot, "owner note") || !strings.Contains(record.snapshot, RecentSource) {
+	if err != nil || strings.Contains(record.snapshot, f.root) || strings.Contains(record.snapshot, "Mix.rpp") || strings.Contains(record.snapshot, "owner note") || !strings.Contains(record.snapshot, "REAPER’s last-written Recent Projects list") {
 		t.Fatal("snapshot persisted non-record data or lost its source")
 	}
 	success := *v.CheckedAt
@@ -174,12 +174,12 @@ func TestRecentProjectsOwnerLifecycle(t *testing.T) {
 	if v.State != "stale" || v.Reason != "provider_unavailable" || f.calls != calls {
 		t.Fatal(v)
 	}
-	f.p.Music = ""
+	f.p.Home = ""
 	v = f.permission(t, "forget")
 	if v.Enabled || v.Shared || v.CheckedAt != nil || len(v.Rows) != 0 || v.Epoch == shared.Epoch {
 		t.Fatal(v)
 	}
-	f.p.Reader, f.p.Music = "reader1", "music1"
+	f.p.Reader, f.p.Home = "reader1", "music1"
 	if f.s.Permission(t.Context(), f.k, "allow", "") == nil || f.s.Refresh(t.Context(), f.k, shared.Epoch) == nil {
 		t.Fatal("stale grant resurrected")
 	}

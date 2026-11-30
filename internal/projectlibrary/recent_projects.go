@@ -8,13 +8,12 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/database"
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/resetstate"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 	"golang.org/x/sync/singleflight"
 )
-
-const RecentSource = "REAPER’s last-written Recent Projects list"
 
 type RecentRow struct {
 	ID          string `json:"id"`
@@ -35,12 +34,11 @@ type RecentView struct {
 	Available bool        `json:"available"`
 }
 
-// The resolver returns separate evidence for the pinned Music Home and the
-// installed private reader. Losing REAPER need not hide a dated record from
-// the authorized Manager; losing Music always prevents sharing it.
+// Losing the private reader need not hide a dated record from the authorized
+// Manager; losing the pinned Home installation always prevents sharing it.
 type RecentProviders struct {
-	Music, Reader string
-	Plugin        plugin.InstalledPlugin
+	Home, Reader string
+	Plugin       plugin.InstalledPlugin
 }
 type RecentProviderCheck func(Scope, *workspace.Workspace) RecentProviders
 type RecentReader func(context.Context, plugin.InstalledPlugin, string, []string) ([]int, error)
@@ -77,39 +75,40 @@ func (s *RecentProjects) record(ctx context.Context, k Scope) (recentRecord, err
 	}
 	return r, err
 }
-func (s *RecentProjects) home(k Scope) (*workspace.Workspace, error) {
-	if s == nil || s.db == nil || s.roots == nil || s.roots.library == nil || !k.valid() || k.ProviderID != "music-project-management" || k.ProgramID != "music-producer-assistant" {
-		return nil, ErrUnavailable
+func (s *RecentProjects) home(k Scope) (*workspace.Workspace, folderdigest.ProjectApp, error) {
+	app, reviewed := folderdigest.ProjectAppForHome(k.ProviderID, k.ProgramID)
+	if s == nil || s.db == nil || s.roots == nil || s.roots.library == nil || !k.valid() || !reviewed {
+		return nil, app, ErrUnavailable
 	}
 	h, err := s.roots.library.workspaces.Get(k.HomeID)
 	if err != nil || !ownedVisibleWorkspace(h, k.HomeID, k.OwnerUserID) || h.Kind != "group" || h.GetAssistantProjectLink() != nil {
-		return nil, ErrUnavailable
+		return nil, app, ErrUnavailable
 	}
 	st := h.GetAssistantProgramState()
 	if st == nil || st.Key.Normalize() != (workspace.AssistantProgramKey{OwnerUserID: k.OwnerUserID, PluginID: k.ProviderID, ProgramID: k.ProgramID}) {
-		return nil, ErrUnavailable
+		return nil, app, ErrUnavailable
 	}
-	return h, nil
+	return h, app, nil
 }
 func (s *RecentProjects) evidence(k Scope) RecentProviders {
-	h, err := s.home(k)
+	h, _, err := s.home(k)
 	if err != nil || s.providers == nil {
 		return RecentProviders{}
 	}
 	return s.providers(k, h)
 }
 func (p RecentProviders) stamp() string {
-	if p.Music == "" || p.Reader == "" {
+	if p.Home == "" || p.Reader == "" {
 		return ""
 	}
-	return p.Music + ":" + p.Reader // both are fixed installation digests; sharing is bound separately to Music
+	return p.Home + ":" + p.Reader // sharing is bound separately to the Home installation
 }
 
 // Consent changes compare the displayed epoch. Forget leaves only a new
 // epoch/tombstone: even a delayed first opt-in cannot revive a removed grant.
 // The local Home row is not present in exported/imported workspace state.
 func (s *RecentProjects) Permission(ctx context.Context, k Scope, action, expected string) error {
-	if _, err := s.home(k); err != nil {
+	if _, _, err := s.home(k); err != nil {
 		return err
 	}
 	release, err := s.gate.Enter()
@@ -163,7 +162,8 @@ func changedRecent(result sql.Result, err error) error {
 // comparison set. A failed attempt or changed input never updates CheckedAt.
 func (s *RecentProjects) View(ctx context.Context, k Scope) (RecentView, error) {
 	var v RecentView
-	if _, err := s.home(k); err != nil {
+	_, app, err := s.home(k)
+	if err != nil {
 		return v, err
 	}
 	r, err := s.record(ctx, k)
@@ -171,7 +171,7 @@ func (s *RecentProjects) View(ctx context.Context, k Scope) (RecentView, error) 
 		return v, err
 	}
 	p := s.evidence(k).stamp()
-	v = RecentView{Rows: []RecentRow{}, State: "unknown", Source: RecentSource, Epoch: r.epoch, Enabled: r.provider != "", Shared: r.shared, Available: p != "" && s.read != nil && (r.provider == "" || r.provider == p)}
+	v = RecentView{Rows: []RecentRow{}, State: "unknown", Source: app.RecentSource(), Epoch: r.epoch, Enabled: r.provider != "", Shared: r.shared, Available: p != "" && s.read != nil && (r.provider == "" || r.provider == p)}
 	if !v.Enabled || r.snapshot == "" {
 		v.Reason = r.attempt
 		if !v.Available {
@@ -180,11 +180,11 @@ func (s *RecentProjects) View(ctx context.Context, k Scope) (RecentView, error) 
 		return v, nil
 	}
 	var snap recentSnapshot
-	if json.Unmarshal([]byte(r.snapshot), &snap) != nil || snap.Source != RecentSource || snap.Checked.IsZero() || !validDigest(snap.Digest) || snap.Count < 1 || snap.Count > 256 || snap.IDs == nil || len(snap.IDs) > 99 {
+	if json.Unmarshal([]byte(r.snapshot), &snap) != nil || snap.Source != v.Source || snap.Checked.IsZero() || !validDigest(snap.Digest) || snap.Count < 1 || snap.Count > 256 || snap.IDs == nil || len(snap.IDs) > 99 {
 		return RecentView{}, ErrCorrupt
 	}
 	v.CheckedAt = &snap.Checked
-	err = s.roots.withRecentSet(ctx, k, func(set recentSet) error {
+	err = s.roots.withRecentSet(ctx, k, app, func(set recentSet) error {
 		for _, id := range snap.IDs {
 			if row, ok := set.rows[id]; ok {
 				v.Rows = append(v.Rows, row)
@@ -220,13 +220,14 @@ func (s *RecentProjects) View(ctx context.Context, k Scope) (RecentView, error) 
 // Coalesce overlapping visits with the same grant, not different grants.
 // A second process claiming this Home supersedes the older refresh by ID.
 func (s *RecentProjects) Refresh(ctx context.Context, k Scope, epoch string) error {
-	if _, err := s.home(k); err != nil {
+	_, app, err := s.home(k)
+	if err != nil {
 		return err
 	}
-	_, err, _ := s.checks.Do(recentHash(selectionScope(k), epoch), func() (any, error) { return nil, s.refresh(ctx, k, epoch) })
+	_, err, _ = s.checks.Do(recentHash(selectionScope(k), epoch), func() (any, error) { return nil, s.refresh(ctx, k, epoch, app) })
 	return err
 }
-func (s *RecentProjects) refresh(ctx context.Context, k Scope, epoch string) error {
+func (s *RecentProjects) refresh(ctx context.Context, k Scope, epoch string, app folderdigest.ProjectApp) error {
 	release, err := s.gate.Enter()
 	if err != nil {
 		return err
@@ -259,7 +260,7 @@ func (s *RecentProjects) refresh(ctx context.Context, k Scope, epoch string) err
 		return finish("provider_unavailable", nil)
 	}
 	var before recentSet
-	if err = s.roots.withRecentSet(ctx, k, func(set recentSet) error { before = set; return nil }); err != nil {
+	if err = s.roots.withRecentSet(ctx, k, app, func(set recentSet) error { before = set; return nil }); err != nil {
 		return err
 	}
 	if before.reason != "" {
@@ -295,7 +296,7 @@ func (s *RecentProjects) refresh(ctx context.Context, k Scope, epoch string) err
 			ids = append(ids, entry)
 		}
 	}
-	return s.roots.withRecentSet(ctx, k, func(now recentSet) error {
+	return s.roots.withRecentSet(ctx, k, app, func(now recentSet) error {
 		if s.evidence(k).stamp() != r.provider {
 			return finish("provider_unavailable", nil)
 		}
@@ -305,6 +306,6 @@ func (s *RecentProjects) refresh(ctx context.Context, k Scope, epoch string) err
 		if now.digest != before.digest {
 			return finish("incomplete", nil)
 		}
-		return finish("ok", &recentSnapshot{Source: RecentSource, IDs: ids, Checked: s.roots.library.now().UTC(), Digest: now.digest, Count: len(now.files)})
+		return finish("ok", &recentSnapshot{Source: app.RecentSource(), IDs: ids, Checked: s.roots.library.now().UTC(), Digest: now.digest, Count: len(now.files)})
 	})
 }

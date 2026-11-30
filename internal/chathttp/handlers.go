@@ -1271,8 +1271,8 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	if songFacts := h.songFactsPromptSection(ctx, normalizedRouteContext.WorkspaceID, current); songFacts != "" {
 		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + songFacts)
 	}
-	if route := h.recentProjectsOwnerRoute(r, ag); route != "" {
-		toolRuntimeSystemPrompt += "\nFor questions about REAPER Recent Projects, offer the owner [Refresh from REAPER](" + route + ") in their Music Home. This is navigation, not a command. You cannot refresh, read sibling projects, or say what was opened from this Song."
+	if guidance := h.recentProjectsOwnerGuidance(r, ag); guidance != "" {
+		toolRuntimeSystemPrompt += "\n" + guidance
 	}
 	providerName, providerErr := resolveChatProviderName(current, ag, h.llmFactory)
 	if providerErr != nil {

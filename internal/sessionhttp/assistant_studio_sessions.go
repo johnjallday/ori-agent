@@ -28,8 +28,9 @@ func (h *Handler) GetAssistantStudioResume(w http.ResponseWriter, r *http.Reques
 	}
 	_ = orihttp.RespondSuccess(w, struct {
 		projectlibrary.ResumeView
-		ProviderReadOnly bool `json:"provider_read_only"`
-	}{view, !h.assistantLibraryProviderEvidence(scope, station)})
+		ProviderReadOnly bool               `json:"provider_read_only"`
+		ProjectApp       *projectAppDisplay `json:"project_app,omitempty"`
+	}{view, !h.assistantLibraryProviderEvidence(scope, station), libraryProjectApp(scope)})
 }
 
 func (h *Handler) ListAssistantStudioSessions(w http.ResponseWriter, r *http.Request) {

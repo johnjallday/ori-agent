@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/database"
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
@@ -30,7 +31,7 @@ func recentPackageStamp(p plugin.InstalledPlugin) string {
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:])
 }
-func (h *Handler) ConfigureRecentProjects(db *database.DB, read projectlibrary.RecentReader, gate *resetstate.WorkGate, musicDev, reaperDev string) *projectlibrary.RecentProjects {
+func (h *Handler) ConfigureRecentProjects(db *database.DB, read projectlibrary.RecentReader, gate *resetstate.WorkGate, homeDev, readerDev string) *projectlibrary.RecentProjects {
 	resolve := func(scope projectlibrary.Scope, home *workspace.Workspace) projectlibrary.RecentProviders {
 		var providers projectlibrary.RecentProviders
 		if h.installedPluginLister == nil || home == nil {
@@ -51,16 +52,23 @@ func (h *Handler) ConfigureRecentProjects(db *database.DB, read projectlibrary.R
 		if err != nil || !libraryInstallationMatches(home, state, owner, installed) {
 			return providers
 		}
-		music, _ := reviewedintegration.HomeProviderFor(scope.ProviderID)
-		reaper, _ := reviewedintegration.ForPlugin("reaper-plugin")
+		app, ok := folderdigest.ProjectAppForHome(scope.ProviderID, scope.ProgramID)
+		if !ok {
+			return providers
+		}
+		homeProvider, homeOK := reviewedintegration.HomeProviderFor(app.HomePluginID)
+		reader, readerOK := reviewedintegration.ForPlugin(app.ReaderPluginID)
+		if !homeOK || homeProvider.ProgramID != scope.ProgramID || !readerOK || reader.ExpectedBlueprintID != app.BlueprintID {
+			return providers
+		}
 		for _, p := range installed {
 			switch p.Name {
 			case scope.ProviderID:
-				if recentPackageOK(p, music.ReleaseEntry(), "0.6.0", musicDev) {
-					providers.Music = recentPackageStamp(p)
+				if recentPackageOK(p, homeProvider.ReleaseEntry(), app.HomeSince, homeDev) {
+					providers.Home = recentPackageStamp(p)
 				}
-			case reaper.PluginID:
-				if recentPackageOK(p, reaper, "0.13.0", reaperDev) && plugin.DeclaresREAPERRecents(p) {
+			case reader.PluginID:
+				if recentPackageOK(p, reader, app.ReaderSince, readerDev) && plugin.DeclaresProjectRecents(p) {
 					providers.Reader = recentPackageStamp(p)
 					providers.Plugin = p
 				}
@@ -75,7 +83,7 @@ func (h *Handler) ConfigureRecentProjects(db *database.DB, read projectlibrary.R
 // Use POST even for the inert view so the browser supplies its Origin. All
 // actions operate on the authenticated owner's Home, never an ID or file
 // named in the body. Forget does not depend on either plugin being present.
-func (h *Handler) MusicRecentProjects(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) HomeRecentProjects(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !workspace.ExactLocalOrigin(r) {
 		_ = orihttp.RespondForbidden(w, "Recent Projects is available only in this local Home")
@@ -131,5 +139,8 @@ func (h *Handler) MusicRecentProjects(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	_ = orihttp.RespondSuccess(w, view)
+	_ = orihttp.RespondSuccess(w, struct {
+		projectlibrary.RecentView
+		ProjectApp *projectAppDisplay `json:"project_app,omitempty"`
+	}{view, libraryProjectApp(scope)})
 }

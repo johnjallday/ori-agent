@@ -52,6 +52,11 @@ func browserFixtureSandbox(raw, owner string) (string, error) {
 
 func createBrowserFixture(t *testing.T, root string) (*Store, Scope, browserFixture) {
 	t.Helper()
+	return createScopedBrowserFixture(t, root, Scope{OwnerUserID: "local", HomeID: "browser-home", ProviderID: "browser-fixture", ProgramID: "browser-guide"})
+}
+
+func createScopedBrowserFixture(t *testing.T, root string, scope Scope) (*Store, Scope, browserFixture) {
+	t.Helper()
 	// root is a new t.TempDir or a newly created directory in the checked sandbox.
 	// Grants pin physical directories and reject symlink traversal. macOS may
 	// supply t.TempDir through /var -> /private/var; authorize the canonical
@@ -66,7 +71,6 @@ func createBrowserFixture(t *testing.T, root string) (*Store, Scope, browserFixt
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = folders.Close() })
-	scope := Scope{OwnerUserID: "local", HomeID: "browser-home", ProviderID: "browser-fixture", ProgramID: "browser-guide"}
 	now := time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC)
 	key := workspace.AssistantProgramKey{OwnerUserID: scope.OwnerUserID, PluginID: scope.ProviderID, ProgramID: scope.ProgramID}
 	home := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Project Browser Fixture"})

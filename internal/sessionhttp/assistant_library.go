@@ -495,6 +495,22 @@ func (h *Handler) ListAssistantLibraryScanScopes(w http.ResponseWriter, r *http.
 	_ = orihttp.RespondSuccess(w, page)
 }
 
+// The owner's UI gets presentation only, not signing or service metadata.
+// The click handler derives its own app from the authenticated Home.
+type projectAppDisplay struct {
+	Name          string `json:"name"`
+	Format        string `json:"format"`
+	RecentPanelID string `json:"recent_panel_id"`
+}
+
+func libraryProjectApp(scope projectlibrary.Scope) *projectAppDisplay {
+	app, ok := folderdigest.ProjectAppForHome(scope.ProviderID, scope.ProgramID)
+	if !ok {
+		return nil
+	}
+	return &projectAppDisplay{Name: app.Name, Format: app.Format, RecentPanelID: app.RecentPanelID()}
+}
+
 func (h *Handler) SearchAssistantLibrary(w http.ResponseWriter, r *http.Request) {
 	scope, station, ok := h.assistantLibraryScope(w, r)
 	if !ok {
@@ -549,12 +565,14 @@ func (h *Handler) SearchAssistantLibrary(w http.ResponseWriter, r *http.Request)
 		query.PageSize = value
 	}
 	readPage := h.assistantLibraryStore().Query
+	var app *projectAppDisplay
 	if values.Has("folder_sections") {
 		if values.Get("folder_sections") != "1" {
 			_ = orihttp.RespondBadRequest(w, "Invalid folder sections option")
 			return
 		}
 		readPage = h.assistantLibraryStore().QueryFolderSections
+		app = libraryProjectApp(scope)
 	}
 	page, err := readPage(scope, query)
 	if err != nil {
@@ -565,7 +583,10 @@ func (h *Handler) SearchAssistantLibrary(w http.ResponseWriter, r *http.Request)
 	if !page.ProviderReadOnly {
 		h.markOpenableRows(scope, station, page.Rows)
 	}
-	_ = orihttp.RespondSuccess(w, page)
+	_ = orihttp.RespondSuccess(w, struct {
+		projectlibrary.SearchPage
+		ProjectApp *projectAppDisplay `json:"project_app,omitempty"`
+	}{page, app})
 }
 
 // markOpenableRows sets CanOpen from one read of the installed project
