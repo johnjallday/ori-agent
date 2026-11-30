@@ -72,12 +72,14 @@ test('both Quick notes save the same two keyboard-added items in one Markdown no
     await field.fill('x'.repeat(3998));
     await expect(add).toBeDisabled();
     await field.fill('');
-    for (const item of items) {
+    for (const [index, item] of items.entries()) {
+      // A trailing newline is already a fresh line; don't introduce a blank one.
+      if (source === 'my-notes' && index > 0) await field.press('Enter');
       // Even with existing text selected, starting a to-do preserves it.
       await field.press('ControlOrMeta+a');
       await field.press('Tab');
       await expect(add).toBeFocused();
-      await page.keyboard.press('Enter');
+      await page.keyboard.press(index === 0 ? 'Enter' : 'Space');
       await expect(field).toBeFocused();
       await page.keyboard.type(item);
     }
@@ -133,7 +135,16 @@ test('a read-only notebook offers the example in both places, never a write acti
   baseURL
 }) => {
   await installLocalCdn(page);
+  await page.goto('/my-notes');
+  await page.getByRole('button', { name: 'Quick note', exact: true }).press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Quick note' });
+  await expect(dialog.getByRole('button', { name: 'Add to-do' })).toBeVisible();
   execFileSync('./scripts/my-notes-demo-source.sh', [new URL(baseURL!).port, 'external', sandbox!]);
+  // The same connection refresh the settings drawer dispatches: an empty
+  // writable composer must not survive a switch to an external notebook.
+  await page.evaluate(() => document.dispatchEvent(new Event('personal-assistant:second-brain')));
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText(editorHint, { exact: false })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(hq + '?mode=map');
   await page
