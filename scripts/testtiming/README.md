@@ -80,15 +80,20 @@ on a green full-suite result. Hosted cold/warm cache and timing trials remain
 
 The wrapper builds the reporter, uses `run-test-command.sh` for sandbox
 ownership/cleanup, and creates a **separate, new, private** `ori-unit.*` evidence
-directory (mode 0700) under `ORI_UNIT_ARTIFACT_PARENT`, `RUNNER_TEMP`, or
-`TMPDIR` (in that order). It does not change the caller's umask or test
+directory (mode 0700). `ORI_UNIT_ARTIFACT_PARENT` and then `RUNNER_TEMP` take
+precedence. Without either, local linked worktrees on `<type>/<name>` branches
+use the gitignored `.tmp/unit-reports/` at the worktree root. Reports stay
+available after failed tests and disappear when `wt done` removes that tree.
+CI and other checkouts keep using `TMPDIR` (or `/tmp`) as the fallback.
+This does not move or delete reports left by earlier runs in system temp.
+The wrapper does not change the caller's umask or test
 filesystem permissions. It prints that path and sets the `artifact-dir` action
 output. It never overwrites/removes a caller's directory. Raw JSON, stderr, coverage, package
 selection, metadata and summaries are retained; the reporter executable is not
 uploaded. CI attempts diagnostic timing-artifact upload with seven-day
 retention; its failure is non-gating, while the inline step summary remains.
 The separate successful-shard result upload is mandatory for aggregation. Local evidence
-remains at the printed path for inspection and explicit owner cleanup; this is
+remains at the printed path until you remove it or its worktree; this is
 not an OS sandbox, and existing tests remain responsible for fixture isolation.
 
 Successful migration chatter stays in JSON instead of flooding the job log.

@@ -40,7 +40,24 @@ if [[ "${ORI_UNIT_RACE:-1}" == 0 && "${RUNNER_OS:-}" != macOS ]]; then
 fi
 script_dir="$(cd "$(dirname "$0")" && pwd -P)"
 cd "$script_dir/.."
+# wt creates linked checkouts on <type>/<name> branches. A gitfile alone
+# could also be a submodule or a checkout with a separate Git directory.
+is_feature_worktree() {
+  [[ -f .git && -f "$(git rev-parse --git-path commondir)" &&
+     "$(git symbolic-ref --quiet HEAD)" == refs/heads/*/* ]]
+}
+
 parent="${ORI_UNIT_ARTIFACT_PARENT:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}}"
+if [[ -z "${ORI_UNIT_ARTIFACT_PARENT:-}${RUNNER_TEMP:-}" &&
+      "${CI:-false}" == false && "${GITHUB_ACTIONS:-false}" == false ]] && is_feature_worktree; then
+  # Keep reports until this worktree is removed, never in a sibling's tree.
+  parent="$PWD/.tmp/unit-reports"
+  if [[ -L .tmp || -L "$parent" ]]; then
+    printf 'Refusing symlink in worktree unit report path: %s\n' "$parent" >&2
+    exit 2
+  fi
+  (umask 077; mkdir -p "$parent")
+fi
 parent="$(cd "$parent" && pwd -P)"
 case "$parent" in
   /|*$'\n'*|*$'\r'*) printf 'Unsafe unit artifact parent\n' >&2; exit 2 ;;

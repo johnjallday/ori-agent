@@ -2,6 +2,7 @@
 set -euo pipefail
 script_dir="$(cd "$(dirname "$0")" && pwd -P)"
 root="$(mktemp -d "${TMPDIR:-/tmp}/ori-unit-wrapper-test.XXXXXX")"
+root="$(cd "$root" && pwd -P)"
 trap 'rm -rf -- "$root"' EXIT
 mkdir -p "$root/repo/scripts" "$root/bin" "$root/artifacts" "$root/tmp"
 cp "$script_dir/run-unit-tests.sh" "$script_dir/run-test-command.sh" "$script_dir/prune-test-cache.sh" "$script_dir/list-unit-packages.sh" "$script_dir/unit-shards.py" "$script_dir/unit-shard-weights.json" "$root/repo/scripts/"
@@ -56,11 +57,13 @@ case "$1" in
   *) exit 99 ;;
 esac
 STUB
-cat > "$root/bin/git" <<'STUB'
-#!/usr/bin/env bash
-printf 'fixture-revision\n'
-STUB
-chmod +x "$root/reporter" "$root/bin/go" "$root/bin/git" "$root/repo/scripts/"*.sh
+chmod +x "$root/reporter" "$root/bin/go" "$root/repo/scripts/"*.sh
+# Keep fixture commits and worktrees isolated even when run from a Git hook.
+while IFS= read -r var; do unset "$var"; done < <(git rev-parse --local-env-vars)
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+git -C "$root/repo" init -q -b feature/primary
+git -C "$root/repo" add scripts
+git -C "$root/repo" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm fixture
 export PATH="$root/bin:$PATH" TEST_REPORTER="$root/reporter"
 export TMPDIR="$root/tmp" ORI_SKIP_CACHE_PRUNE=1 ORI_UNIT_ARTIFACT_PARENT="$root/artifacts"
 export TEST_ARGUMENTS="$root/arguments" TEST_SANDBOX="$root/sandbox" TEST_CHILD_PID="$root/child-pid" TEST_UMASK="$root/umask"
@@ -70,7 +73,7 @@ runner="$root/repo/scripts/run-unit-tests.sh"
 check_case() {
   local name="$1" test_status="$2" report_status="$3" expected="$4" status=0
   TEST_STATUS="$test_status" REPORT_STATUS="$report_status" "$runner" > "$root/$name.log" 2>&1 || status=$?
-  [[ "$status" -eq "$expected" ]] || { printf '%s: status %s, expected %s\n' "$name" "$status" "$expected" >&2; exit 1; }
+  [[ "$status" -eq "$expected" ]] || { printf '%s: status %s, expected %s\n' "$name" "$status" "$expected" >&2; cat "$root/$name.log" >&2; exit 1; }
   grep -q 'Fixture timing summary' "$root/$name.log"
   grep -q 'Wall clocks: reporter build .* test command .* (includes compilation)' "$root/$name.log"
   local sandbox
@@ -242,4 +245,43 @@ grep -q 'Test command exit status: 143' "$root/cancel.log"
 for file in "$root/artifacts"/ori-unit.*/events.json; do
   if grep -q 'Cache pruning\|Test sandbox' "$file"; then exit 1; fi
 done
-printf 'unit wrapper: scope, run order, flags, cache and race switches, owned artifacts, failures and cancellation passed\n'
+# Verify routing from outside the checkout, using the path actually reported
+# by the runner. A failed run still leaves a summary in the chosen parent.
+(
+  unset ORI_UNIT_ARTIFACT_PARENT RUNNER_TEMP CI GITHUB_ACTIONS
+  check_parent() {
+    local checkout="$1" expected="$2" status=0 report
+    : > "$GITHUB_OUTPUT"
+    BUILD_STATUS=23 "$checkout/scripts/run-unit-tests.sh" > "$root/location.log" 2>&1 || status=$?
+    if [[ "$status" != 23 ]] || ! IFS= read -r report < "$GITHUB_OUTPUT"; then
+      printf 'Missing unit report for %s (runner status %s)\n' "$checkout" "$status" >&2
+      exit 1
+    fi
+    report="${report#artifact-dir=}"
+    if [[ "${report%/*}" != "$expected" || ! -s "$report/summary.md" ]]; then
+      printf 'Unexpected report: %s (expected under %s)\n' "$report" "$expected" >&2
+      exit 1
+    fi
+  }
+  feature="$root/linked feature"
+  git -C "$root/repo" worktree add -q -b fix/example "$feature"
+  check_parent "$root/repo" "$TMPDIR"
+  RUNNER_TEMP="$root/tmp" ORI_UNIT_ARTIFACT_PARENT="$root/artifacts" check_parent "$feature" "$root/artifacts"
+  RUNNER_TEMP="$root/artifacts" check_parent "$feature" "$root/artifacts"
+  CI=true check_parent "$feature" "$TMPDIR"
+  GITHUB_ACTIONS=true check_parent "$feature" "$TMPDIR"
+  git -C "$feature" switch -qc dev
+  check_parent "$feature" "$TMPDIR"
+  git -C "$feature" switch -q fix/example
+  [[ ! -e "$feature/.tmp" ]]
+  mkdir "$root/external-reports"
+  ln -s "$root/external-reports" "$feature/.tmp"
+  status=0
+  "$feature/scripts/run-unit-tests.sh" > "$root/symlink.log" 2>&1 || status=$?
+  [[ "$status" == 2 && ! -e "$root/external-reports/unit-reports" ]]
+  rm "$feature/.tmp"
+  check_parent "$feature" "$feature/.tmp/unit-reports"
+  git -C "$root/repo" worktree remove --force "$feature"
+  [[ ! -e "$feature" && -d "$root/artifacts" ]]
+)
+printf 'unit wrapper: scope, run order, flags, cache and race switches, worktree report lifecycle, failures and cancellation passed\n'
