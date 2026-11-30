@@ -7,7 +7,7 @@ ORI_DEMO_SPLIT_PROFILE=1 ./scripts/e2e-fresh.sh \
   --sandbox-env ORI_HQ_FIRST_VISIT_SANDBOX tests/hq-documents-first-look.spec.ts
 ```
 
-For a manual first visit, run `ORI_DEMO_SPLIT_PROFILE=1 ORI_DEMO_NO_CODEX=1 wt demo`, create a `Documents` folder inside the **printed sandbox HOME**, then follow these steps:
+This checks the manual fallback. With an available assistant and folder support, the same guide opens **Add folder** instead. To test the fallback, use a profile without an available assistant model: run `ORI_DEMO_SPLIT_PROFILE=1 ORI_DEMO_NO_CODEX=1 wt demo`, create a `Documents` folder inside the **printed sandbox HOME**, then follow these steps:
 
 1. In a fresh Personal HQ, choose **Create a workspace from Documents → Go to Home → New Workspace**. Confirm the reviewed Documents Manager, then **Open workspace**. The map shows the manager’s invitation, not a banner.
 2. Open the invitation. Check the disclosure (names and structure; a configured model may receive metadata, not contents). Choose **Not now**, reload, and confirm nothing ran. **Documents Manager → Documents first look…** still opens the offer. Older links may need **Verify Documents folder** first; verification is not a start.

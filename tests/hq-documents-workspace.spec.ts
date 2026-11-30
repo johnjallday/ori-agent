@@ -20,6 +20,13 @@ test.beforeAll(async ({ request }) => {
   base = await freshGuidedHQ(request);
 });
 
+// These cases cover the reviewed manual fallback regardless of local model availability.
+test.beforeEach(async ({ page }) => {
+  await page.route('**/build-sessions/availability', route =>
+    route.fulfill({ json: { available: false } })
+  );
+});
+
 test('Documents workspace wizard reviews only on activation and resets on cancel', async ({
   page,
   request

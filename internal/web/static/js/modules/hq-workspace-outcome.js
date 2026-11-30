@@ -40,6 +40,23 @@ export function openingExistingWorkspace(hint, id, path) {
   if (id && path && current(hint)) write({ hint, id, path });
 }
 
+// A successful assistant hire names the workspace, not its private folder path.
+// Bind its server-reported anchor now; the detail page must still verify it on arrival.
+export async function rememberFolderAgentWorkspace(hint, id) {
+  if (!id || !current(hint)) return;
+  try {
+    const response = await fetch(`/api/workspaces/${encodeURIComponent(id)}`, {
+      cache: 'no-store'
+    });
+    if (!response.ok) return;
+    const workspace = await response.json();
+    if (workspace.id === id && workspace.shape === 'anchored' && !workspace.anchor?.missing)
+      openingExistingWorkspace(hint, id, workspace.anchor?.path);
+  } catch {
+    /* An unverifiable hire is never recorded as a visit. */
+  }
+}
+
 // Called only with the live detail page's server snapshot. A route, a create
 // response, and even the right display name are not evidence of arrival.
 export async function verifyWorkspaceVisit(pageID, workspace) {

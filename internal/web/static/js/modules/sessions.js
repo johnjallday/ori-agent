@@ -14490,6 +14490,7 @@ const sessionManager = {
 
   async openWorkspaceCreatorBuild(context, hqAttempt, chatFolderResume) {
     const sequence = this.anchorCheckSequence;
+    const revision = this.workspaceBuildRevision();
     const chatHandoff =
       context?.entryPoint === 'home_cockpit_create' && typeof chatFolderResume === 'function';
     const folderCheck = document.getElementById('workspaceChatFolderCheck');
@@ -14590,9 +14591,17 @@ const sessionManager = {
       // whether this is a fresh wizard, so leave the ordinary form untouched.
       if (sequence !== this.anchorCheckSequence || !checkedForRecovery) return;
       const outcome = await import('./hq-workspace-outcome.js').catch(() => null);
-      if (this.workspaceCreatorContext !== context || sequence !== this.anchorCheckSequence) return;
+      const guideCurrent = () =>
+        this.workspaceCreatorContext === context &&
+        sequence === this.anchorCheckSequence &&
+        revision === this.workspaceBuildRevision();
+      if (!guideCurrent()) return;
       context.hqWorkspaceOutcome = outcome;
       context.hqWorkspaceAttempt = hqAttempt;
+      if (await this.maybeStartWorkspaceBuild(context)) return;
+      // No assistant folder chooser on this installation. Keep the reviewed
+      // Documents wizard as the fallback, but never replace edits made meanwhile.
+      if (!guideCurrent()) return;
       this.ensureWorkspaceTeamDraft().guidedPurpose = 'documents';
       this.workspaceMapOrigin = false;
       this.wizardStep = 2;
@@ -14643,6 +14652,7 @@ const sessionManager = {
     }
     // The dialog may have closed, or reopened for another opener, meanwhile.
     if (this.workspaceCreatorContext !== context) return false;
+    if (context.hqWorkspaceAttempt && !availability?.folders) return false;
     if (!api.buildModeEligible({ ...facts, assistantState: assistant?.state, availability })) {
       return false;
     }
@@ -15444,6 +15454,10 @@ const sessionManager = {
     this.scheduleWorkspaceBuildDraft({
       user: Boolean(build.editedFields?.size || (!fresh && this.workspaceBuildRevision()))
     });
+    // A fresh HQ-guided draft opens Add folder, not a preselected Documents
+    // folder. An existing draft keeps its Continue / Start over decision above.
+    if (build.context.hqWorkspaceAttempt && this.workspaceBuildCanApply(build, revision))
+      await this.openWorkspaceBuildFolderChooser();
   },
 
   rememberWorkspaceBuildSession(session) {
@@ -18574,6 +18588,10 @@ const sessionManager = {
       this.workspaceBuild === build && !build.closing && host.isConnected !== false;
     const onStarted = view => {
       build.folderAgentStarted = true;
+      void build.context?.hqWorkspaceOutcome?.rememberFolderAgentWorkspace(
+        build.context.hqWorkspaceAttempt,
+        view?.workspace_id
+      );
       const Ctor = typeof window.CustomEvent === 'function' ? window.CustomEvent : null;
       if (Ctor)
         window.dispatchEvent?.(

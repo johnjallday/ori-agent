@@ -151,6 +151,11 @@ test('the manager offers a first look on Open; dismissal and return do not start
       effects.push(path);
   });
   await installLocalCdn(page);
+  // Exercise the manual Documents Manager fallback, independent of the model
+  // configured for the manager's first look.
+  await page.route('**/build-sessions/availability', route =>
+    route.fulfill({ json: { available: false } })
+  );
   await page.goto(hq + '?mode=details');
   await expect(page.locator('[data-cmd-documents-manager]')).toHaveCount(0);
   await expect(page.locator('#workspaceDocumentsLook')).toBeHidden();

@@ -91,7 +91,7 @@ export const HQ_LABELS = Object.freeze({
   firstBriefHint: 'A little perspective on your day.',
   firstBriefDone: 'Your first brief is ready.',
   firstFolderTitle: 'Explore a folder with Ori',
-  firstFolderHint: 'On Home, choose New Workspace to review Documents before creating anything.',
+  firstFolderHint: 'On Home, choose New Workspace. In Add folder, choose Documents to review it.',
   firstFolderChoose: 'Choose another folder',
   firstFolderDocuments: 'Create a workspace from Documents',
   firstFolderDone: 'Your folder is on the map.',

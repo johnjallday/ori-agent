@@ -82,7 +82,7 @@ for (const mode of ['details', 'map'])
     await home.press('Enter');
     const button = page.getByRole('button', { name: 'New Workspace', exact: true });
     await expect(button).toBeFocused();
-    await expect(button).toHaveAccessibleDescription(/review your Documents/);
+    await expect(button).toHaveAccessibleDescription(/Documents under Add folder/);
     await expect(button).toHaveCSS('animation-name', reducedMotion ? 'none' : 'hq-workspace-pulse');
     // An incidental click on the dashboard isn't a decision about the guide.
     await page.locator('#homeCockpit').dispatchEvent('click');
