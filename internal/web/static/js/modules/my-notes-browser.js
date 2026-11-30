@@ -1,3 +1,4 @@
+import { captureReader } from './quick-note-reader.js';
 import { suggestionSection } from './inbox-review.js';
 import { notesRequest } from './notes-api.js';
 import { isCreatedByOri } from './notes-station.js';
@@ -400,6 +401,7 @@ export function notebookReaderView(state) {
         ...base,
         title,
         paragraphs,
+        ...(reader.preview.capture ? { capture: reader.preview.capture } : {}),
         ...(reader.preview.suggestions?.length
           ? {
               suggestions: reader.preview.suggestions.filter(item => item.state !== 'dismissed'),
@@ -782,13 +784,28 @@ export class MyNotesBrowser {
     }
     out.push(el('p', { className: 'my-notes-reader-place', text: model.place }));
     if (model.status === 'ready') {
-      out.push(
-        el(
-          'div',
-          { className: 'my-notes-reader-body' },
-          ...model.paragraphs.map(text => el('p', { text }))
-        )
-      );
+      if (model.capture) {
+        const reader = this.state.reader;
+        out.push(
+          captureReader(document, reader.preview, {
+            ref: this.view.browse_ref,
+            refresh: async focusKey => {
+              if (this.state.reader !== reader) return;
+              await this.state.openNote(reader.name);
+              if (this.state.reader?.name === reader.name)
+                this.panes?.reader.querySelector(`[data-capture-focus="${focusKey}"]`)?.focus();
+            }
+          })
+        );
+      } else {
+        out.push(
+          el(
+            'div',
+            { className: 'my-notes-reader-body' },
+            ...model.paragraphs.map(text => el('p', { text }))
+          )
+        );
+      }
       if (model.reviewUnavailable)
         out.push(
           el('p', { text: 'Ticket suggestions could not be checked. Reopen this note to retry.' })
@@ -804,7 +821,7 @@ export class MyNotesBrowser {
           })
         );
       }
-      if (model.truncated)
+      if (model.truncated && !model.capture)
         out.push(
           el('p', { className: 'my-notes-pane-line', text: 'Only the beginning is shown.' })
         );
