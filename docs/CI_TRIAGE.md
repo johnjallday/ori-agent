@@ -38,8 +38,12 @@ that; `./scripts/release.sh status` shows where they stand.
    test imports; the job log lists the packages. `full` runs the existing matrix
    when the change is broad or uncertain (for example module files, workflows,
    or more than 12 affected packages). Both required Unit Tests checks still
-   report the result; only full runs publish unit coverage. Lint, security,
-   build, README, and frontend checks are unchanged.
+   report the result; only full runs publish unit coverage. The same PR diff
+   also scopes the macOS workflow adapter check, independently of unit scope:
+   product/docs-only changes can skip it without requesting a hosted Mac.
+   Linux still runs `make test-devtools` on every CI run; pushes and release
+   PRs keep both adapter checks. Lint, security, build, README, and frontend
+   checks are unchanged.
 5. All pushes and release PRs keep the full gate. For reproduction the full Linux suite runs
    `go test -short -race -covermode=atomic -count=1` on a 2-core Ubuntu 24.04
    runner with the Go version from the `go` line of `go.mod`, exactly that patch

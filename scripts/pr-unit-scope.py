@@ -27,6 +27,20 @@ def path_mode(paths):
     return ('candidate' if candidate else 'docs') if paths else 'full'
 
 
+def needs_macos_adapter(paths):
+    # Linux still runs the whole contract, including its repository-wide prose
+    # check. Only omit duplicate native coverage for known product/docs paths;
+    # new top-level inputs, workflow changes and build manifests default to Mac.
+    product_dirs = ('assets/', 'cmd/', 'docs/', 'examples/', 'internal/', 'test/',
+                    'tests/', 'workspace_templates/')
+    for path in paths:
+        if path.startswith(('cmd/folder-picker/', 'internal/workspaceplan/')):
+            return True  # Worktree provisioning and the approved-task fixture.
+        if path != 'README.md' and not path.startswith(product_dirs):
+            return True
+    return not paths  # An empty diff is not evidence for narrowing the gate.
+
+
 def affected(paths, packages, root):
     by_dir = {Path(p['Dir']).relative_to(root).as_posix(): p for p in packages}
     selected, production = set(), set()
@@ -100,6 +114,10 @@ def main():
             mode = 'full'
     print('Unit scope:', mode)
     with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
+        if stage == 'paths':
+            native = needs_macos_adapter(paths)
+            print('macOS adapter contract:', 'required' if native else 'unrelated PR')
+            print('macos_adapter=' + str(native).lower(), file=out)
         print('mode=' + mode, file=out)
 
 
