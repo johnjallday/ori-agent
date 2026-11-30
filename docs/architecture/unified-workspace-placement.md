@@ -14,7 +14,9 @@ There is no editor/backdrop or second confirmation panel while positioning.
 Hover, pan, nudge, Back and Escape are inert. Selection-only map mode (`draft`)
 is not final consent and must remain distinct from reviewed creation.
 
-`sessions.js` remains the shared creator controller. Existing form setters,
+Home’s **New Workspace** (Map, Files, and the plain `?create=1` link) now asks only for a name. This path selects Blank with an empty team, uses automatic layout, and opens the verified workspace. It uses the same ordinary creation journal described below; Create is its only confirmation. **Workspace setup** remains the explicit entry to reviewed placement, teams, and blueprints.
+
+`sessions.js` remains the shared setup controller. Existing form setters,
 CreateWorkspaceTeamDraft, role rosters and destination policy own material
 choices; WorkspaceBuildSession remains the durable owner when applicable. A
 renderer projects these owners and emits intentions. It never retains another
@@ -374,7 +376,7 @@ compatibility.
 
 | Declaration family | Ordinary coverage / real acceptance boundary |
 | --- | --- |
-| Blank | No-HQ/no-model real map and automatic creation; agentless requires the existing explicit choice |
+| Blank | Name-only Create requests the agentless team explicitly; in Workspace setup the user chooses the team |
 | `research-project` | Real saved/new multi-role mix, unchanged saved definition, two new profiles, no first-work execution |
 | `content-production` | Real final creation after scripted build turns; the scripted build service itself is UI-route coverage, not build-store acceptance |
 | `code-project`, `writing-project` | Real edited-goal creation without running first work; server goal contracts retain pending/read-consent semantics |
@@ -387,7 +389,8 @@ compatibility.
 
 | Ordinary entry | Reachability / final action coverage |
 | --- | --- |
-| Home New Workspace | Real manual multi-role and source-free assistant success/failure-to-manual completion |
+| Home New Workspace | Name-only, no-HQ/no-model creation and verified navigation; recovery observes the original operation |
+| Home Workspace setup | Manual multi-role and source-free assistant success/failure-to-manual completion |
 | Workspaces hub URL | `/workspaces` currently redirects to Home; no claim that its dormant page is reachable |
 | Home Tree / non-map surface | Real Calendar automatic completion; hidden map cannot capture the draft |
 | Canvas Build | Real exact-coordinate final Enter with pre-consent resource/layout invariance and reload assertions |

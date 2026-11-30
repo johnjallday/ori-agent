@@ -29,7 +29,8 @@ test('Files uses the workspace review; selection alone makes nothing', async ({
       .map((w: { id: string }) => w.id)
       .sort();
   const initial = await inventory();
-  await page.goto('/?create=1');
+  await page.goto('/?view=map');
+  await page.getByRole('button', { name: 'Workspace setup', exact: true }).click();
   await page.locator('.workspace-template-card', { hasText: 'Blank' }).first().click();
   await page.locator('#wizardNextBtn').click();
   await page.locator('#workspaceFolderModeAnchored').check();
@@ -114,7 +115,7 @@ test('Files uses the workspace review; selection alone makes nothing', async ({
   await expect(page.getByText('Research archive', { exact: true }).first()).toBeVisible();
 });
 
-test('Home chat inspects an attachment or hands it to the real New Workspace button', async ({
+test('Home chat inspects an attachment or hands it to folder setup', async ({
   page,
   request,
   baseURL,
@@ -529,7 +530,8 @@ test('Restart keeps workspace identity and does not adopt an independent grant',
   expect(project.workspace.name).toBe('Research archive');
   expect(legacy.label).toBe('Downloads');
   expect(legacy.workspace).toBeUndefined();
-  await page.goto('/?create=1');
+  await page.goto('/?view=map');
+  await page.getByRole('button', { name: 'Workspace setup', exact: true }).click();
   await page.locator('.workspace-template-card', { hasText: 'Blank' }).first().click();
   await page.locator('#wizardNextBtn').click();
   await page.locator('#workspaceFolderModeAnchored').check();

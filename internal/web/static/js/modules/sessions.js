@@ -26735,6 +26735,11 @@ document.addEventListener('DOMContentLoaded', () => {
         );
         return;
       }
+      const nameOnly = document.getElementById('cockpitNewWorkspaceBtn');
+      if (openCreate && !openImport && !blueprint && !parent && nameOnly) {
+        requestAnimationFrame(() => nameOnly.click());
+        return;
+      }
       requestAnimationFrame(() =>
         sessionManager.showAddWorkspaceModal({
           entryPoint: openImport

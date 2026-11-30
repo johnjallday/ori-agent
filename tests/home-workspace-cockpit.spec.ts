@@ -326,11 +326,11 @@ test.describe('Home onboarding workspace gate', () => {
     const primary = page.locator('#cockpitPrimaryActionBtn');
     await expect(primary).toHaveText('Meet your assistant');
     await expect(primary).toHaveClass(/modern-btn-primary/);
-    const create = page.locator('#cockpitCreateWorkspaceBtn');
+    const create = page.locator('#cockpitNewWorkspaceBtn');
     await expect(create).toHaveClass(/modern-btn-secondary/);
     expect(await visibleCreationButtons(page)).toEqual([
       'cockpitPrimaryActionBtn',
-      'cockpitCreateWorkspaceBtn'
+      'cockpitNewWorkspaceBtn'
     ]);
     await expect(page.locator('#cockpitMap')).toBeVisible();
     await expect(page.locator('.ws-map-canvas[data-ws-map-viewport]')).toHaveCount(1);
@@ -345,13 +345,9 @@ test.describe('Home onboarding workspace gate', () => {
     await expect(mapCreate).toHaveCount(0);
 
     await create.click();
-    await expect(page.locator('#addFolderModal')).toBeVisible();
-    await expect(page.locator('#addFolderModal')).toHaveAttribute('data-import-mode', 'false');
-    expect(await page.evaluate(() => (window as any).sessionManager?.importEntryPoint)).toBe(
-      'home_cockpit_create'
-    );
-    await page.locator('#addFolderModal [data-bs-dismiss="modal"]').first().click();
-    await expect(page.locator('#addFolderModal')).toBeHidden();
+    await expect(page.locator('#newWorkspaceName')).toBeFocused();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page.locator('#nameWorkspaceModal')).toBeHidden();
 
     await goToFiles(page);
     await expect(page.locator('#cockpitTree')).toContainText('No workspaces yet');
@@ -479,10 +475,9 @@ test.describe('Home workspace cockpit', () => {
     );
     await dismissCreator(page);
 
-    // The header now offers only the adaptive creator. Group remains a choice
-    // inside it, while explicit empty/selected grouping stays in the Tree.
+    // Group remains available in Workspace setup and from the Files toolbar.
     await expect(page.getByRole('button', { name: 'Create Group', exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'New Workspace', exact: true }).click();
+    await page.getByRole('button', { name: 'Workspace setup', exact: true }).click();
     await expect(page.locator('#addFolderModal')).toBeVisible();
     await expect(page.locator('#workspaceCreatorKindWorkspace')).toBeChecked();
     await expect(page.locator('#workspaceCreatorKindGroup')).toBeEnabled();
@@ -963,7 +958,7 @@ test.describe('Home workspace cockpit', () => {
 
   test('?create=1 opens Create Workspace and scrubs the one-shot query', async ({ page }) => {
     await page.goto('/?create=1');
-    await expect(page.locator('#addFolderModal')).toBeVisible();
+    await expect(page.locator('#nameWorkspaceModal')).toBeVisible();
     // FR106: the one-shot parameter is consumed so a refresh does not re-open.
     expect(page.url()).not.toContain('create=1');
   });
@@ -1418,6 +1413,7 @@ test.describe('Responsive and regression hardening', () => {
     // Help moved to the navbar in #630.
     const ids = [
       'cockpitPrimaryActionBtn',
+      'cockpitNewWorkspaceBtn',
       'cockpitCreateWorkspaceBtn',
       'cockpitCaptureBtn',
       'cockpitSummaryBtn',
@@ -1516,7 +1512,7 @@ test.describe('Header hierarchy', () => {
     await goToFiles(page);
     await expect(primary).toHaveText('Hire an agent');
     await expect(primary).toHaveClass(/modern-btn-primary/);
-    const create = main.locator('#cockpitCreateWorkspaceBtn');
+    const create = main.locator('#cockpitNewWorkspaceBtn');
     await expect(create).toHaveClass(/modern-btn-secondary/);
     const [primaryBox, createBox] = await Promise.all([
       primary.boundingBox(),
@@ -1573,10 +1569,10 @@ test.describe('Header hierarchy', () => {
         await goToFiles(page);
       }
       await expect(primary).toHaveText(label);
-      await expect(page.locator('#cockpitCreateWorkspaceBtn')).toHaveClass(/modern-btn-secondary/);
+      await expect(page.locator('#cockpitNewWorkspaceBtn')).toHaveClass(/modern-btn-secondary/);
       expect(await visibleCreationButtons(page)).toEqual([
         'cockpitPrimaryActionBtn',
-        'cockpitCreateWorkspaceBtn'
+        'cockpitNewWorkspaceBtn'
       ]);
       if (opens.startsWith('/')) {
         await primary.click();
@@ -1640,12 +1636,9 @@ test.describe('Header hierarchy', () => {
         (window as any).PersonalAssistantPanel?._state?.personalAssistant?.state === 'unavailable'
     );
     await expect(page.locator('#cockpitPrimaryActionBtn')).toBeHidden();
-    expect(await visibleCreationButtons(page)).toEqual(['cockpitCreateWorkspaceBtn']);
-    await page.locator('#cockpitCreateWorkspaceBtn').click();
-    await expect(page.locator('#addFolderModal')).toBeVisible();
-    expect(await page.evaluate(() => (window as any).sessionManager?.importEntryPoint)).toBe(
-      'home_cockpit_create'
-    );
+    expect(await visibleCreationButtons(page)).toEqual(['cockpitNewWorkspaceBtn']);
+    await page.locator('#cockpitNewWorkspaceBtn').click();
+    await expect(page.locator('#newWorkspaceName')).toBeFocused();
   });
 
   test('at 390px the longest primary and New Workspace both fit without overflow', async ({
@@ -1658,7 +1651,7 @@ test.describe('Header hierarchy', () => {
     await expect(page.locator('#cockpitPrimaryActionBtn')).toHaveText(
       'Resume meeting your assistant'
     );
-    await expect(page.locator('#cockpitCreateWorkspaceBtn')).toBeVisible();
+    await expect(page.locator('#cockpitNewWorkspaceBtn')).toBeVisible();
     const geometry = await headerGeometry(page);
     expect(geometry.overflow).toBeLessThanOrEqual(1);
     expect(geometry.clipped).toEqual([]);
@@ -1668,7 +1661,7 @@ test.describe('Header hierarchy', () => {
     await ensureWorkspace(page);
     await page.goto('/');
     await page.locator('.ws-map-tile[data-ws-id]').first().waitFor();
-    const always = ['#cockpitCaptureBtn', '#cockpitCreateWorkspaceBtn', '#cockpitRailToggle'];
+    const always = ['#cockpitCaptureBtn', '#cockpitNewWorkspaceBtn', '#cockpitRailToggle'];
     for (const selector of always) await expect(page.locator(selector)).toBeVisible();
     await expect(page.locator('#cockpitSignalFilters')).toBeVisible();
 

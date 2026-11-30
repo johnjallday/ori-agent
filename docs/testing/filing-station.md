@@ -12,7 +12,7 @@ only after the separate read approval. Do not use personal files to test it.
 
 Use the split demo above, with a hired assistant, a built HQ and an available model. Put a synthetic loose file in each of the demo's Documents and Downloads folders.
 
-1. On **Home → Map**, press **New Workspace → Add folder → Documents**. Edit the goal and agent choices. Press **Choose map location** and move the building preview. **Back to folder** or Esc returns to the same edited card. No agent, workspace or first ticket should exist yet.
+1. On **Home → Map**, press **Workspace setup → Add folder → Documents**. Edit the goal and agent choices. Press **Choose map location** and move the building preview. **Back to folder** or Esc returns to the same edited card. No agent, workspace or first ticket should exist yet.
 2. Enter placement again. Click an occupied building: the preview stays active. Click open ground: exactly one Documents building appears. Reload and check its position. Repeat with Downloads using arrow keys and Enter. If layout saving fails after a hire, **Retry position** acts on the already created building, not the hire.
 3. On the Documents workspace's **Map**, open the Commander's Filing offer. **Not now** grants nothing. **Build a Filing station** opens the scope review; **Build the station** confirms. During construction expect progress, not another offer. Close Filing. Without reloading, the Commander offers **Open Filing station**. Open it: the existing console appears without a build or scan.
 4. From Documents **Details → Open in chat**, revisit the original look. Check its findings and use **Open Filing station**. On the Downloads workspace Map, still without a station, expect **Build a Filing station** and **Not now** instead.

@@ -47,7 +47,7 @@ for (const theme of ['light', 'dark'] as const) {
       for (const control of destinations) await reachable(control, width < 769 ? 44 : 32);
       for (const selector of [
         '#cockpitCaptureBtn',
-        '#cockpitCreateWorkspaceBtn',
+        '#cockpitNewWorkspaceBtn',
         '#cockpitRailToggle',
         '#cockpitQuestsToggle',
         '#cockpitEconomy summary'

@@ -68,7 +68,7 @@
                  is the secondary in every state. -->
             <div class="cockpit-area-actions__create">
               <button id="cockpitPrimaryActionBtn" class="modern-btn modern-btn-primary modern-btn-sm" type="button" hidden></button>
-              <button id="cockpitCreateWorkspaceBtn" class="modern-btn modern-btn-secondary modern-btn-sm" type="button"
+              <button id="cockpitNewWorkspaceBtn" class="modern-btn modern-btn-secondary modern-btn-sm" type="button"
                       data-bs-toggle="modal" data-bs-target="#nameWorkspaceModal">
                 New Workspace
               </button>
@@ -80,7 +80,7 @@
             </aside>
             {{end}}
             <aside id="hqWorkspaceHint" class="small" aria-label="Workspace guide" hidden>
-              <span id="hqWorkspaceInstruction">Choose New Workspace, then Documents under Add folder.</span>
+              <span id="hqWorkspaceInstruction">Choose Add folder to review Documents. Nothing is added yet.</span>
               <button type="button" class="modern-btn modern-btn-secondary modern-btn-sm">Dismiss hint</button>
             </aside>
           </div>
@@ -92,6 +92,9 @@
           </nav>
           <nav class="desk-mobile" aria-label="Destination"><select aria-label="Destination" data-map-picker disabled><option value="map"{{if not (index .Extra "HomeViewTree")}} selected{{end}}>Map</option><option value="tree"{{if index .Extra "HomeViewTree"}} selected{{end}}>Files</option></select></nav>
           <div class="cockpit-area-actions__secondary">
+            <button id="cockpitCreateWorkspaceBtn" type="button" class="modern-btn modern-btn-quiet modern-btn-sm"
+                    data-bs-toggle="modal" data-bs-target="#addFolderModal" data-workspace-entry-point="home_cockpit_create"
+                    data-workspace-map-eligible="true" aria-haspopup="dialog">Workspace setup</button>
             <a href="/my-notes" class="modern-btn modern-btn-quiet modern-btn-sm">My Notes</a>
             <button type="button" id="cockpitCaptureBtn" class="modern-btn modern-btn-quiet modern-btn-sm" aria-haspopup="dialog" aria-expanded="false" aria-controls="cockpitCaptureModal">Quick note</button>
             {{template "heading-out.tmpl" .}}

@@ -59,7 +59,7 @@ body.home-command-page .home-command-main {
   border: 0;
   padding: 0;
 }
-#cockpitPrimaryActionBtn[hidden] + #cockpitCreateWorkspaceBtn {
+#cockpitPrimaryActionBtn[hidden] + #cockpitNewWorkspaceBtn {
   background: var(--atlas-accent);
   color: var(--atlas-on-accent);
   border-color: transparent;
@@ -68,7 +68,7 @@ body.home-command-page .home-command-main {
    Keep the button and its keyboard focus outline stationary. */
 @media (prefers-reduced-motion: no-preference) {
   #cockpitPrimaryActionBtn[hidden]
-    + #cockpitCreateWorkspaceBtn:not(.is-ori-coachmark, [data-hq-guided-arrival]) {
+    + #cockpitNewWorkspaceBtn:not(.is-ori-coachmark, [data-hq-guided-arrival]) {
     animation: atlas-create-ring 1.1s ease-out 2;
   }
   @keyframes atlas-create-ring {

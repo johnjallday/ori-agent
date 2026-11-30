@@ -177,7 +177,7 @@ test.describe('Blueprint Setup Wizard', () => {
     await page.goto('/workspaces');
     // The create launcher lives in a toolbar the Map view can collapse; click it
     // through the DOM so this test is about the preview, not about chrome.
-    await page.getByRole('button', { name: 'New Workspace', exact: true }).click();
+    await page.getByRole('button', { name: 'Workspace setup', exact: true }).click();
     await expect(page.locator('#addFolderModal')).toBeVisible({ timeout: 15000 });
     const card = page.locator(`[data-template-id="${TEMPLATE_ID}"]`).first();
     await expect(card).toBeVisible({ timeout: 15000 });

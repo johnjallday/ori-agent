@@ -51,7 +51,8 @@ test(`${scenario}: both routes converge on one link and one index`, async ({
         .locator(`[data-folder-choice="${kind}"]`)
         .click();
     } else {
-      await page.goto('/?create=1');
+      await page.goto('/?view=map');
+      await page.getByRole('button', { name: 'Workspace setup', exact: true }).click();
       await blank();
       await page.locator('#workspaceFolderModeAnchored').check();
       await page.locator(`[data-search-folder="${kind}"]`).click();

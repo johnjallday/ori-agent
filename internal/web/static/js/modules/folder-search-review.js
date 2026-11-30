@@ -341,7 +341,7 @@ export function exploreFolder(
         }
         if (savedCreationReference(localStorage) || savedGroupedCreationReference(localStorage))
           throw new Error(
-            'Open New Workspace on Map to check the previous creation receipt first.'
+            'Open Workspace setup on Home to check the previous creation receipt first.'
           );
         const planResponse = await fetch('/api/workspaces/template-agent-plan', {
           method: 'POST',

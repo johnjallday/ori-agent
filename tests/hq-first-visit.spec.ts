@@ -80,9 +80,10 @@ for (const mode of ['details', 'map'])
     const home = card.getByRole('link', { name: 'Go to Home' });
     const url = await home.getAttribute('href');
     await home.press('Enter');
-    const button = page.getByRole('button', { name: 'New Workspace', exact: true });
+    const button = page.locator('#cockpitCreateWorkspaceBtn');
+    await expect(button).toHaveAccessibleName('Add folder');
     await expect(button).toBeFocused();
-    await expect(button).toHaveAccessibleDescription(/Documents under Add folder/);
+    await expect(button).toHaveAccessibleDescription(/review Documents/);
     await expect(button).toHaveCSS('animation-name', reducedMotion ? 'none' : 'hq-workspace-pulse');
     // An incidental click on the dashboard isn't a decision about the guide.
     await page.locator('#homeCockpit').dispatchEvent('click');

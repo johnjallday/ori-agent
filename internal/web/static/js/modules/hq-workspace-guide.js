@@ -40,9 +40,12 @@ function focusWorkspaceGuide(win, doc, button, hint, modal, description, onActiv
   doc.dispatchEvent(new Event('ori:workspace-guide-starting'));
   const controller = new AbortController();
   const options = { signal: controller.signal };
+  const setupLabel = button.textContent;
+  button.textContent = 'Add folder';
   const close = () => {
     controller.abort();
     hint.hidden = true;
+    button.textContent = setupLabel;
     button.removeAttribute('aria-describedby');
   };
   doc.addEventListener('ori:workspace-guide-starting', close, options);
