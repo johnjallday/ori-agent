@@ -13,6 +13,27 @@ function validTown(p) {
   return validPoint(p) && typeof p.label === 'string' && p.label.trim().length > 0;
 }
 
+// Keep the precise fix inside the browser callback. Only the grid point sent
+// to the weather provider leaves this function (roughly 1 km resolution).
+export function deviceForecastPoint(position, now = Date.now()) {
+  const c = position?.coords;
+  if (
+    !validPoint(c) ||
+    !Number.isFinite(c.accuracy) ||
+    c.accuracy < 0 ||
+    c.accuracy > 10000 ||
+    !Number.isFinite(position.timestamp) ||
+    position.timestamp > now ||
+    now - position.timestamp > 120000
+  )
+    return null;
+  return { latitude: Number(c.latitude.toFixed(2)), longitude: Number(c.longitude.toFixed(2)) };
+}
+
+function checkedArea({ latitude, longitude }) {
+  return `Device area · ${Math.abs(latitude).toFixed(2)}°${latitude < 0 ? 'S' : 'N'}, ${Math.abs(longitude).toFixed(2)}°${longitude < 0 ? 'W' : 'E'}`;
+}
+
 async function lookup(body) {
   const res = await fetch('/api/personal-hq/heading-out', {
     method: 'POST',
@@ -30,6 +51,7 @@ export function createHeadingOut(workspaceID) {
   try {
     const saved = JSON.parse(localStorage.getItem(key));
     if (saved?.mode === 'town' && validTown(saved)) preference = saved;
+    if (saved?.mode === 'device') preference = { mode: 'device' };
   } catch {
     /* In private browsing the choice still lasts for this visit. */
   }
@@ -52,7 +74,8 @@ export function createHeadingOut(workspaceID) {
       <p role="status" aria-atomic="true" data-status></p>
       <p data-place hidden></p>
       <div data-choices hidden>
-        <p>Check a place with Ori’s weather provider, Open-Meteo.</p>
+        <p>For a local forecast, Ori sends your approximate location to its weather provider (Open-Meteo by default). This device remembers your choice, not your location history.</p>
+        <button type="button" class="ws-cmd-nav-btn" data-device>Use current location</button>
         <button type="button" class="ws-cmd-nav-btn" data-enter>Enter a town instead</button>
       </div>
       <form data-town hidden>
@@ -81,7 +104,7 @@ export function createHeadingOut(workspaceID) {
   function choose() {
     generation++;
     show('Where are you leaving from?', ['choices']);
-    el('enter').focus();
+    el('device').focus();
   }
   function enterTown() {
     generation++;
@@ -99,10 +122,47 @@ export function createHeadingOut(workspaceID) {
       if (run === generation) show('Couldn’t check the forecast', ['retry', 'change'], label);
     }
   }
+  function checkDevice(run) {
+    const fallback = message => {
+      if (run !== generation) return;
+      show(message, ['town', 'change']);
+      input.focus();
+    };
+    if (!window.isSecureContext || !navigator.geolocation) {
+      fallback('Device location isn’t available here. Enter a town instead.');
+      return;
+    }
+    show('Checking this device’s location…', ['change']);
+    try {
+      navigator.geolocation.getCurrentPosition(
+        position => {
+          if (run !== generation) return;
+          const point = deviceForecastPoint(position);
+          if (point) forecast(point, checkedArea(point), run);
+          else fallback('Couldn’t get a reliable location. Enter a town instead.');
+        },
+        error =>
+          fallback(
+            error.code === 1
+              ? 'Location permission wasn’t granted. Enter a town instead.'
+              : 'Couldn’t get a location. Enter a town instead.'
+          ),
+        { maximumAge: 0, timeout: 10000, enableHighAccuracy: false }
+      );
+    } catch {
+      fallback('Device location isn’t available here. Enter a town instead.');
+    }
+  }
   function check() {
     if (!preference) return choose();
-    return forecast(preference, preference.label, ++generation);
+    const run = ++generation;
+    if (preference.mode === 'device') return checkDevice(run);
+    return forecast(preference, preference.label, run);
   }
+  el('device').onclick = () => {
+    remember({ mode: 'device' });
+    check();
+  };
   el('start').onclick = check;
   el('retry').onclick = check;
   el('change').onclick = choose;
