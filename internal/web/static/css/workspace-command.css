@@ -100,42 +100,6 @@
   color: var(--ws-ink-faint);
 }
 
-.ws-cmd [data-heading-out-slot] {
-  min-width: 0;
-  grid-column: 1 / -1;
-}
-.ws-cmd .ws-heading-out__panel:not([hidden]) {
-  display: grid;
-  gap: 0.45rem;
-  max-width: 35rem;
-  margin-top: 0.55rem;
-  padding: 0.75rem 1rem;
-  border-inline-start: 3px solid var(--ws-idle);
-  background: var(--ws-panel-2);
-  overflow-wrap: anywhere;
-}
-.ws-cmd .ws-heading-out__panel small {
-  font: 0.7rem var(--ws-font-mono);
-  letter-spacing: 0.09em;
-  color: var(--ws-ink-dim);
-}
-.ws-cmd .ws-heading-out__panel p {
-  margin: 0;
-}
-.ws-cmd .ws-heading-out__panel [role="status"] {
-  font-weight: 650;
-}
-.ws-cmd .ws-heading-out form:not([hidden]),
-.ws-cmd .ws-heading-out__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: end;
-}
-.ws-cmd .ws-heading-out [hidden] {
-  display: none;
-}
-
 /* ---------- command bar ---------- */
 .ws-cmd-topbar {
   display: flex;

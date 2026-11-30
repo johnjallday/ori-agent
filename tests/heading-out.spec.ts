@@ -2,32 +2,26 @@ import { expect, test, type Page } from '@playwright/test';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
 
-// Change only an e2e-fresh sandbox's provider URLs. The real adapter, HQ API,
+// Change only an e2e-fresh sandbox's provider URLs. The real adapter, Home API,
 // browser Geolocation API and local preference remain in the path under test.
 const sandbox = process.env.HEADING_OUT_SANDBOX;
 const evidence = 'tasks/evidence-heading-out';
-const route = '/api/personal-hq/heading-out';
 test.skip(
   !sandbox,
   'run scripts/e2e-fresh.sh --sandbox-env HEADING_OUT_SANDBOX tests/heading-out.spec.ts'
 );
 test.describe.configure({ mode: 'serial' });
 let provider: Server;
-let hq: string;
 let weather: 'wet' | 'dry' | 'offline' = 'wet';
 let queries: URL[] = [];
 
 test.beforeAll(async ({ request }) => {
   const root = await (await request.get('/api/settings/workspace-root')).json();
   expect(root.default_workspace_root).toBe(join(sandbox!, 'Ori Workspaces'));
-  expect((await request.post(route, { data: { latitude: 0, longitude: 0 } })).status()).toBe(409);
-  hq = await freshGuidedHQ(request);
-  expect(
-    (await request.post('/api/personal-hq/first-visit-state', { data: { state: 'done' } })).ok()
-  ).toBe(true);
+  expect((await (await request.get('/api/personal-hq/status')).json()).status.valid).toBe(false);
+  expect((await request.post('/api/onboarding/skip')).ok()).toBe(true);
   provider = createServer((req, res) => {
     const q = new URL(req.url!, 'http://localhost');
     queries.push(q);
@@ -111,7 +105,13 @@ test('next-hour rain, moved device, no work on reload, and recoverable forecast 
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await context.setGeolocation({ latitude: 51.509112, longitude: -0.126789 });
-  await page.goto(hq);
+  await page.goto('/?view=map');
+  await expect(page.locator('#cockpitCaptureBtn + #homeHeadingOut')).toBeVisible();
+  await expect(button(page, 'Heading out')).toHaveText('');
+  await expect(button(page, 'Heading out').locator('img')).toHaveAttribute(
+    'src',
+    '/icons/heading-out.svg'
+  );
   await button(page, 'Heading out').click();
   await expect(panel(page)).toContainText('weather provider');
   expect(await geoCalls(page)).toBe(0);
@@ -124,11 +124,9 @@ test('next-hour rain, moved device, no work on reload, and recoverable forecast 
   expect(queries[0].searchParams.get('latitude')).toBe('51.51');
   expect(queries[0].searchParams.get('longitude')).toBe('-0.13');
   expect(queries[0].searchParams.get('minutely_15')).toBe('rain,showers');
-  expect(
-    await page.evaluate(() =>
-      JSON.parse(Object.entries(localStorage).find(([k]) => k.startsWith('ori.heading-out.'))![1])
-    )
-  ).toEqual({ mode: 'device' });
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('ori.heading-out')!))).toEqual({
+    mode: 'device'
+  });
   await capture(page, 'desktop-next-hour-rain');
   await page.reload();
   await expect(button(page, 'Heading out')).toBeVisible();
@@ -157,7 +155,7 @@ test('denied on a fresh phone-width setup, correct a town and check it again wit
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem('ori-theme', 'dark'));
-  await page.goto(hq);
+  await page.goto('/?view=tree');
   const cdp = await context.newCDPSession(page);
   await cdp.send('Browser.setPermission', {
     permission: { name: 'geolocation' },
@@ -189,7 +187,10 @@ test('denied on a fresh phone-width setup, correct a town and check it again wit
   expect(queries.map(q => q.pathname)).toEqual(['/search', '/search', '/forecast', '/forecast']);
   expect(await geoCalls(page)).toBe(1);
   await capture(page, 'phone-town-one-tap');
-  const box = (await panel(page).boundingBox())!;
+  const box = (await panel(page).locator('[data-panel]').boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(390);
+  await button(page, 'Close departure check').click();
+  await expect(status(page)).toBeHidden();
+  await expect(button(page, 'Heading out')).toBeFocused();
 });

@@ -80,6 +80,7 @@
           <div class="cockpit-area-actions__secondary">
             <a href="/my-notes" class="modern-btn modern-btn-quiet modern-btn-sm">My Notes</a>
             <button type="button" id="cockpitCaptureBtn" class="modern-btn modern-btn-quiet modern-btn-sm" aria-haspopup="dialog" aria-expanded="false" aria-controls="cockpitCaptureModal">Quick note</button>
+            {{template "heading-out.tmpl" .}}
             <button type="button" id="cockpitSummaryBtn" class="modern-btn modern-btn-quiet modern-btn-sm" aria-pressed="false" aria-expanded="false" aria-controls="cockpitContextModal"{{if not (index .Extra "HomeViewTree")}} hidden{{end}}>Summary</button>
           </div>
         </div>

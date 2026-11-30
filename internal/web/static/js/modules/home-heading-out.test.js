@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deviceForecastPoint } from './hq-heading-out.js';
+import { deviceForecastPoint } from './home-heading-out.js';
 
 const now = 1_800_000_000_000;
 const fix = {

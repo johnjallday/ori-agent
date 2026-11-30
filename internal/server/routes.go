@@ -39,6 +39,7 @@ func registerRoutes(mux *http.ServeMux, s *Server) {
 	registerUsageRoutes(mux, s)
 	registerModelCategoryRoutes(mux, s)
 	registerLocationRoutes(mux, s)
+	mux.Handle("POST /api/heading-out", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.headingOut)))
 	registerMCPRoutes(mux, s)
 	registerOrchestrationRoutes(mux, s)
 	registerSessionRoutes(mux, s)
@@ -1559,7 +1560,6 @@ func registerPersonalHQRoutes(mux *http.ServeMux, s *Server) {
 	// Personal HQ Endpoints
 	// =============================================================================
 	if s.Handlers.PersonalHQ != nil {
-		mux.Handle("POST /api/personal-hq/heading-out", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.Handlers.PersonalHQ.HeadingOut)))
 		mux.HandleFunc("GET /api/personal-hq/status", s.Handlers.PersonalHQ.Status)
 		mux.HandleFunc("POST /api/personal-hq/onboarding-state", s.Handlers.PersonalHQ.SetOnboardingState)
 		mux.HandleFunc("POST /api/personal-hq/stations", s.Handlers.PersonalHQ.BuildStation)

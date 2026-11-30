@@ -1,4 +1,4 @@
-package personalhqhttp
+package server
 
 import (
 	"context"
@@ -7,8 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-
-	"github.com/johnjallday/ori-agent/internal/session"
 )
 
 type failedDepartureWeather struct{ calls int }
@@ -22,24 +20,18 @@ func (s *failedDepartureWeather) RainNextHour(context.Context, float64, float64)
 	return false, errors.New("URL with private coordinates")
 }
 
-func TestHeadingOutRequiresHQAndACompleteRequest(t *testing.T) {
-	h, store := newTestHandler(t)
+func TestHeadingOutRequiresACompleteRequest(t *testing.T) {
 	s := &failedDepartureWeather{}
-	h.SetHeadingOutWeather(func() HeadingOutWeather { return s })
+	var source headingOutWeather = s
 	post := func(body string, want int) {
 		t.Helper()
 		w := httptest.NewRecorder()
-		h.HeadingOut(w, httptest.NewRequest(http.MethodPost, "/api/personal-hq/heading-out", strings.NewReader(body)))
+		serveHeadingOut(w, httptest.NewRequest(http.MethodPost, "/api/heading-out", strings.NewReader(body)), source)
 		if w.Code != want || w.Header().Get("Cache-Control") != "no-store" || strings.Contains(w.Body.String(), "private coordinates") || strings.Contains(w.Body.String(), `"rain":false`) {
 			t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 		}
 	}
 	const point = `{"latitude":0,"longitude":0}`
-	post(point, http.StatusConflict)
-	createWorkspace(t, store, "hq", session.WorkspaceKindWorkspace, session.WorkspaceStatusActive)
-	if _, err := h.service.Designate(t.Context(), "local", "hq"); err != nil {
-		t.Fatal(err)
-	}
 	for _, body := range []string{`{}`, `{"latitude":0}`, `{"latitude":91,"longitude":0}`, `{"latitude":0,"longitude":-181}`, `{"town":"York","latitude":0,"longitude":0}`, strings.Repeat("x", 2049)} {
 		post(body, http.StatusBadRequest)
 	}
@@ -51,6 +43,6 @@ func TestHeadingOutRequiresHQAndACompleteRequest(t *testing.T) {
 	if s.calls != 2 {
 		t.Fatal("expected separate town and point lookups")
 	}
-	h.SetHeadingOutWeather(func() HeadingOutWeather { return nil })
+	source = nil
 	post(point, http.StatusServiceUnavailable)
 }

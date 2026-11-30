@@ -1,37 +1,35 @@
-package personalhqhttp
+package server
 
 import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 )
 
-type HeadingOutWeather interface {
+type headingOutWeather interface {
 	LookupTown(context.Context, string) (label string, latitude, longitude float64, err error)
 	RainNextHour(context.Context, float64, float64) (bool, error)
 }
 
-func (h *Handler) SetHeadingOutWeather(source func() HeadingOutWeather) { h.headingOutWeather = source }
+func (s *Server) headingOut(w http.ResponseWriter, r *http.Request) {
+	var source headingOutWeather
+	if s.Core != nil && s.Core.ConfigManager != nil {
+		settings := s.Core.ConfigManager.Get().Utility
+		if settings.Enabled {
+			source = configuredWeatherAdapter(settings, 8*time.Second)
+		}
+	}
+	serveHeadingOut(w, r, source)
+}
 
-// HeadingOut resolves a town OR checks a confirmed point. Neither operation
+// A Home utility, independent of any workspace or assistant. Neither operation
 // reads the server's location, records a utility invocation or saves a result.
-func (h *Handler) HeadingOut(w http.ResponseWriter, r *http.Request) {
+func serveHeadingOut(w http.ResponseWriter, r *http.Request, source headingOutWeather) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !orihttp.RequireMethod(w, r, http.MethodPost) {
-		return
-	}
-	if h.service == nil || h.headingOutWeather == nil {
-		orihttp.ServiceUnavailable(w, "Weather unavailable")
-		return
-	}
-	userID, err := h.currentUserID(r.Context())
-	if err != nil {
-		orihttp.InternalError(w, "Failed to resolve current user")
-		return
-	}
-	if _, ok := h.designatedHQWorkspaceID(r.Context(), userID, w); !ok {
 		return
 	}
 	var req struct {
@@ -43,7 +41,6 @@ func (h *Handler) HeadingOut(w http.ResponseWriter, r *http.Request) {
 	if !orihttp.ParseJSONBody(w, r, &req) {
 		return
 	}
-	source := h.headingOutWeather()
 	if source == nil {
 		orihttp.ServiceUnavailable(w, "Weather unavailable")
 		return

@@ -1,4 +1,4 @@
-// One user gesture starts each check. Mounting (including a Command repaint)
+// One user gesture starts each check. Opening Home
 // only creates controls; it never looks up a place or refreshes a forecast.
 function validPoint(p) {
   return (
@@ -35,7 +35,7 @@ function checkedArea({ latitude, longitude }) {
 }
 
 async function lookup(body) {
-  const res = await fetch('/api/personal-hq/heading-out', {
+  const res = await fetch('/api/heading-out', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     cache: 'no-store',
@@ -45,8 +45,8 @@ async function lookup(body) {
   return res.json();
 }
 
-export function createHeadingOut(workspaceID) {
-  const key = 'ori.heading-out.' + workspaceID;
+function bindHeadingOut(root) {
+  const key = 'ori.heading-out';
   let preference = null;
   try {
     const saved = JSON.parse(localStorage.getItem(key));
@@ -64,35 +64,12 @@ export function createHeadingOut(workspaceID) {
     }
   }
 
-  const root = document.createElement('section');
-  root.className = 'ws-heading-out';
-  root.setAttribute('aria-label', 'Heading out');
-  root.innerHTML = `
-    <button type="button" class="ws-cmd-nav-btn" data-start><i class="bi bi-umbrella" aria-hidden="true"></i> Heading out</button>
-    <div class="ws-heading-out__panel" data-panel hidden>
-      <small>DEPARTURE CHECK · NEXT HOUR</small>
-      <p role="status" aria-atomic="true" data-status></p>
-      <p data-place hidden></p>
-      <div data-choices hidden>
-        <p>For a local forecast, Ori sends your approximate location to its weather provider (Open-Meteo by default). This device remembers your choice, not your location history.</p>
-        <button type="button" class="ws-cmd-nav-btn" data-device>Use current location</button>
-        <button type="button" class="ws-cmd-nav-btn" data-enter>Enter a town instead</button>
-      </div>
-      <form data-town hidden>
-        <label>Town or city <input required maxlength="100" autocomplete="off" class="form-control form-control-sm"></label>
-        <button class="ws-cmd-nav-btn" type="submit">Find town</button>
-      </form>
-      <div class="ws-heading-out__actions">
-        <button type="button" class="ws-cmd-nav-btn" data-confirm hidden>Use this town</button>
-        <button type="button" class="ws-cmd-nav-btn" data-retry hidden>Retry</button>
-        <button type="button" class="ws-cmd-nav-btn" data-change hidden>Change</button>
-      </div>
-    </div>`;
   const el = name => root.querySelector(`[data-${name}]`);
   const input = root.querySelector('input');
   let match;
   let generation = 0;
   function show(status, controls = [], place = '') {
+    el('start').setAttribute('aria-expanded', 'true');
     el('panel').hidden = false;
     el('status').textContent = status;
     el('place').textContent = place;
@@ -195,5 +172,21 @@ export function createHeadingOut(workspaceID) {
     remember(match);
     check();
   };
-  return root;
+  function close() {
+    generation++;
+    el('panel').hidden = true;
+    el('start').setAttribute('aria-expanded', 'false');
+    el('start').focus();
+  }
+  el('close').onclick = close;
+  root.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !el('panel').hidden) {
+      event.stopPropagation();
+      close();
+    }
+  });
+  root.hidden = false;
 }
+
+const home = typeof document !== 'undefined' && document.getElementById('homeHeadingOut');
+if (home) bindHeadingOut(home);
