@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import { startJanitorBuildModel } from './helpers/janitor-build-model';
 import {
@@ -348,7 +349,7 @@ test.describe('attached creation with a scripted local model', () => {
       await page.getByRole('button', { name: 'Close create workspace', exact: true }).click();
       await expect(page.locator('#addFolderModal')).toBeHidden();
       held.release();
-      await page.locator('#cockpitCreateWorkspaceBtn').click();
+      await openWorkspaceAction(page, 'Build with assistant');
       await page
         .locator('#workspaceBuildPane')
         .getByRole('button', { name: 'Continue draft', exact: true })
@@ -756,7 +757,7 @@ test.describe('attached creation with a scripted local model', () => {
     await expect(page.locator('#setupWizardDialog')).not.toHaveAttribute('open', '');
     await page.screenshot({ path: testInfo.outputPath('deferred-saved-review.png') });
     await page.goto('/');
-    await page.locator('#cockpitCreateWorkspaceBtn').click();
+    await openWorkspaceAction(page, 'Build with assistant');
     await expect(page.locator('#workspaceBuildComposerInput')).toBeEnabled();
     await expect(page.locator('#workspaceBuildCreationReview')).not.toBeVisible();
   });

@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect, Page } from '@playwright/test';
 import { mockHiredAssistant } from './helpers/hired-assistant';
 import { abandonOpenBuild } from './helpers/folder-first-runtime';
@@ -628,7 +629,7 @@ test.describe('Coordinate Workspace Map', () => {
   test('Home Map header uses the reviewed placement flow', async ({ page }) => {
     await ensureWorkspace(page);
     await openMap(page);
-    await page.locator('#cockpitCreateWorkspaceBtn').click();
+    await openWorkspaceAction(page);
     await expect(page.locator('#addFolderModal')).toBeVisible();
     await reviewCreateWizard(page, `Header Map ${Date.now()}`);
     // A visible Map offers the reviewed map action alongside automatic.
@@ -649,7 +650,7 @@ test.describe('Coordinate Workspace Map', () => {
     await openMap(page);
     await goToFiles(page);
     await expect(page.locator('#homeCockpit')).toHaveAttribute('data-view', 'tree');
-    await page.locator('#cockpitCreateWorkspaceBtn').click();
+    await openWorkspaceAction(page);
     await reviewCreateWizard(page, `Header Tree ${Date.now()}`);
     // No mounted Map: the complete automatic route, never a hidden-map capture.
     const review = page.locator('#workspaceCreationReviewPanel');
@@ -1949,7 +1950,7 @@ test.describe('Coordinate Workspace Map', () => {
       // Removing it must not leave the page with no way to make a workspace:
       // Home's workspace-area header owns that action in cockpit mode.
       await expect(
-        page.locator('#cockpitCreateWorkspaceBtn'),
+        page.locator('#cockpitNewWorkspaceBtn'),
         'the Home header create action survives'
       ).toBeVisible();
     });

@@ -98,7 +98,11 @@ try {
     const value = rest.join(':');
     console.log(`step ${step}`);
     if (kind === 'open') {
-      await page.click(value || '#cockpitCreateWorkspaceBtn');
+      if (value) await page.click(value);
+      else {
+        await page.getByRole('button', { name: 'More workspace actions' }).click();
+        await page.getByRole('button', { name: 'Build with assistant' }).click();
+      }
       await page.waitForSelector('#addFolderModal.show', { timeout: 10000 });
       await page
         .waitForSelector('#workspaceBuildPane:not([hidden])', { timeout: 10000 })

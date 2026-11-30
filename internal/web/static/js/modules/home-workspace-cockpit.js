@@ -220,8 +220,8 @@ const PRIMARY_ACTIONS = {
   },
   needs_hq: { label: 'Build My HQ', kind: 'hq', href: '' },
   provisioning_hq: { label: 'Resume HQ setup', kind: 'hq', href: '' },
-  active: { label: 'Hire an agent', kind: 'folder', href: '' },
-  paused: { label: 'Hire an agent', kind: 'folder', href: '' }
+  active: { label: 'Set up a folder', kind: 'folder', href: '' },
+  paused: { label: 'Set up a folder', kind: 'folder', href: '' }
 };
 
 export function cockpitPrimaryActionView(personalAssistant) {
@@ -6784,6 +6784,8 @@ import {
   // owns the same action.
   function applyAssistantState(personalAssistant) {
     primaryAction = cockpitPrimaryActionView(personalAssistant);
+    const assistedBuild = document.getElementById('cockpitAssistedBuild');
+    if (assistedBuild) assistedBuild.hidden = primaryAction.kind !== 'folder';
     folderAction = cockpitFolderActionView(personalAssistant);
     state.personalAssistant = personalAssistant || null;
     rescopeExplored(welcomeStorage, state.personalAssistant?.state);

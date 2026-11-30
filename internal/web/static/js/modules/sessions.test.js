@@ -8784,6 +8784,8 @@ test('a chat handoff waits for its reviewed folder and drops a result after the 
   );
   const applied = [];
   manager.applySearchFolderReview = (...args) => applied.push(args);
+  const visited = [];
+  manager.goToWizardStep = step => visited.push(step);
   manager.updateWorkspaceNameHint = manager.scheduleTemplateAgentPlanRefresh = () => {};
   const context = { mode: 'ordinary', entryPoint: 'home_cockpit_create' };
   manager.workspaceCreatorContext = context;
@@ -8806,6 +8808,7 @@ test('a chat handoff waits for its reviewed folder and drops a result after the 
   assert.equal(status.hidden, true);
   assert.equal(name.value, 'Albums');
   assert.deepEqual(applied, [[review, false]]);
+  assert.deepEqual(visited, [2], 'only the verified handoff opens folder details');
 });
 
 test('New Workspace retires only a verified previous creation and continues its original entry', async () => {

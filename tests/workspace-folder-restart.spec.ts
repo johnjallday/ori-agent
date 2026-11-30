@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect } from '@playwright/test';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -68,7 +69,7 @@ test('server restart retains the draft but loses selection authority without rep
     expect(Date.parse(resumed.folder_expires_at)).toBe(0);
     expect(resumed.folder_path).toBeUndefined();
     await page.goto('/');
-    await page.locator('#cockpitCreateWorkspaceBtn').click();
+    await openWorkspaceAction(page, 'Build with assistant');
     await page.getByRole('button', { name: 'Continue draft', exact: true }).click();
     await expect(page.locator('#workspaceBuildPlanName')).toHaveValue(saved.name);
     await expect(page.locator('#workspaceBuildFolderProblem')).toContainText(

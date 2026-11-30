@@ -25,7 +25,7 @@
 #      Documents   a mixed folder: one Go module ("widget") beside 22 loose files
 #      Desktop     an empty folder: nothing to file
 # 3. The personal assistant and its HQ, through the same host routes the
-#    Playwright suites use, so Home's Hire an agent and the composer's Add folder
+#    Playwright suites use, so Home's Set up a folder and the composer's Add folder
 #    are both available at once.
 #
 # The server keeps running in the foreground until interrupted; it is stopped on
@@ -207,5 +207,5 @@ if [[ "$state" != "active" && "$state" != "paused" ]]; then
 	api POST /api/personal-assistant/hq "{\"request_id\":\"inbox-demo-hq\",\"if_version\":$version,\"name\":\"My HQ\",\"timezone\":\"UTC\",\"scope\":\"all\",\"include_future_workspaces\":true}" >/dev/null
 fi
 echo "URL=$base"
-echo "READY: Home's Hire an agent and the composer's Add folder can attach Downloads, Documents or Desktop."
+echo "READY: Home's Set up a folder and the composer's Add folder can attach Downloads, Documents or Desktop."
 wait

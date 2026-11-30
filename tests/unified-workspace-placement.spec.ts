@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { openMapReceiptDetails } from './helpers/confirm-reviewed-creation';
@@ -108,7 +109,7 @@ test.describe('ordinary blueprint review with a local catalog-only model fixture
     const before = await resources(request);
     await request.post('/api/onboarding/skip');
     await page.goto('/');
-    await page.locator('#cockpitCreateWorkspaceBtn').click();
+    await openWorkspaceAction(page);
     await page.locator('.workspace-template-card', { hasText: 'Research Project' }).first().click();
     await page.locator('#wizardNextBtn').click();
     await page.locator('#folderNameInput').fill(`Research review ${suffix}`);
@@ -180,7 +181,7 @@ test.describe('ordinary blueprint review with a local catalog-only model fixture
     await request.post('/api/onboarding/skip');
     await page.goto('/');
     await goToFiles(page);
-    await page.locator('#cockpitCreateWorkspaceBtn').click();
+    await openWorkspaceAction(page);
     await page.locator('.workspace-template-card', { hasText: 'Calendar Ops' }).first().click();
     await page.locator('#wizardNextBtn').click();
     await page.locator('#folderNameInput').fill(`Calendar review ${suffix}`);
@@ -250,7 +251,7 @@ test.describe('ordinary blueprint review with a local catalog-only model fixture
       const goal = `Keep this first-work brief exact. 日本語 ${suffix}`;
       await request.post('/api/onboarding/skip');
       await page.goto('/');
-      await page.locator('#cockpitCreateWorkspaceBtn').click();
+      await openWorkspaceAction(page);
       await page.locator('.workspace-template-card', { hasText: blueprint }).first().click();
       await page.locator('#wizardNextBtn').click();
       await page.locator('#folderNameInput').fill(`${blueprint} review ${suffix}`);
@@ -400,7 +401,7 @@ test.describe('ordinary blueprint review with a local catalog-only model fixture
         await expect(page).not.toHaveURL(/[?&](create|blueprint)=/);
       } else {
         await page.goto('/');
-        await page.locator('#cockpitCreateWorkspaceBtn').click();
+        await openWorkspaceAction(page);
         if (entry === 'catalog')
           await page.getByRole('radio', { name: title, exact: true }).click();
       }
@@ -476,7 +477,7 @@ test.describe('ordinary blueprint review with a local catalog-only model fixture
       expect(canonical.scheduled_tasks || []).toHaveLength(0);
       expect(openRequests).toBe(entry === 'catalog' ? 1 : 0);
       await page.reload();
-      await expect(page.locator('#cockpitCreateWorkspaceBtn')).toBeVisible();
+      await expect(page.locator('#cockpitNewWorkspaceBtn')).toBeVisible();
       expect(openRequests).toBe(entry === 'catalog' ? 1 : 0);
       expect(await resources(request)).toEqual({
         workspaces: [...before.workspaces, id].sort(),
@@ -512,7 +513,7 @@ test.describe('ordinary assistant draft review with a real host and local model'
       const calls = model!.calls();
       await request.post('/api/onboarding/skip');
       await page.goto('/');
-      await page.locator('#cockpitCreateWorkspaceBtn').click();
+      await openWorkspaceAction(page, 'Build with assistant');
       const composer = page.locator('#workspaceBuildComposerInput');
       await expect(composer).toBeVisible();
       await composer.fill('Propose an agentless notebook. Do not start any work.');
@@ -598,7 +599,7 @@ async function openBlankReview(page: Page, name: string) {
   await installLocalCdn(page);
   await page.request.post('/api/onboarding/skip');
   await page.goto('/');
-  await page.locator('#cockpitCreateWorkspaceBtn').click();
+  await openWorkspaceAction(page);
   await page.locator('.workspace-template-card', { hasText: 'Blank' }).first().click();
   await page.locator('#wizardNextBtn').click();
   await page.locator('#folderNameInput').fill(name);
@@ -693,7 +694,7 @@ test('Blank automatic confirmation works without a mounted map and cancellation 
   await expect(page.locator('#addFolderModal')).toBeHidden();
   expect(await resources(request)).toEqual(before);
   await goToFiles(page);
-  await page.locator('#cockpitCreateWorkspaceBtn').click();
+  await openWorkspaceAction(page);
   await page.locator('.workspace-template-card', { hasText: 'Blank' }).first().click();
   await page.locator('#wizardNextBtn').click();
   await page.locator('#folderNameInput').fill(`Tree notebook ${randomUUID().slice(0, 8)}`);
@@ -717,7 +718,7 @@ test('Blank automatic confirmation works without a mounted map and cancellation 
   const after = await resources(request);
   expect(after.workspaces).toHaveLength(before.workspaces.length + 1);
   expect(after.agents).toEqual(before.agents);
-  await page.locator('#cockpitCreateWorkspaceBtn').click();
+  await openWorkspaceAction(page);
   await expect(page.locator('#wizardStep1')).toBeVisible();
   await expect(review).toBeHidden();
   expect(await resources(request)).toEqual(after);
@@ -785,12 +786,12 @@ test('New Workspace checks an interrupted confirmation after reload and starts f
   await review.getByRole('button', { name: 'Create workspace', exact: true }).click();
   await expect(review.getByRole('button', { name: 'Check status' })).toBeVisible();
   await page.reload();
-  await page.locator('#cockpitCreateWorkspaceBtn').click();
+  await openWorkspaceAction(page);
   await expect(review.getByRole('button', { name: 'Check status' })).toBeEnabled();
   await page.keyboard.press('Escape');
   await expect(page.locator('#addFolderModal')).toBeHidden();
   await page.unroute(statusRoute);
-  await page.locator('#cockpitCreateWorkspaceBtn').click();
+  await openWorkspaceAction(page);
   await expect(page.locator('#wizardStep1')).toBeVisible();
   await expect(review).toBeHidden();
   await expect

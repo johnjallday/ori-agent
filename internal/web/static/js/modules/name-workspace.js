@@ -49,19 +49,23 @@ function mount(dialog) {
   const status = form.querySelector('[role="status"]');
   const submit = form.querySelector('[type="submit"]');
   const cancel = form.querySelector('[data-bs-dismiss]');
-  const previous = form.querySelector('a');
+  const previous = form.querySelector('[data-previous-workspace]');
+  const review = form.querySelector('[data-review-request]');
   let busy, reference, blocked, fromThisPress;
 
   function paint() {
     name.disabled = busy || blocked || !!reference;
-    cancel.disabled = busy;
+    cancel.disabled = review.disabled = busy;
+    review.hidden = !blocked && !reference;
     cancel.textContent = reference || blocked ? 'Close' : 'Cancel';
     submit.textContent = reference ? 'Check status' : 'Create';
     submit.disabled = busy || blocked || (!reference && !name.value.trim());
   }
   function checkOtherOwner() {
-    if (savedGroupedCreationReference(localStorage))
-      throw new Error('Check the previous group request in Workspace setup first.');
+    if (savedGroupedCreationReference(localStorage)) {
+      blocked = true;
+      throw new Error('Review the previous group request before creating a workspace.');
+    }
   }
   function readReference() {
     try {
@@ -87,6 +91,19 @@ function mount(dialog) {
   );
   dialog.addEventListener('hide.bs.modal', e => {
     if (busy) e.preventDefault();
+  });
+  review.addEventListener('click', () => {
+    dialog.addEventListener(
+      'hidden.bs.modal',
+      () => {
+        window.sessionManager.showAddWorkspaceModal({
+          entryPoint: 'home_creation_status',
+          invoker: document.getElementById('cockpitNewWorkspaceBtn')
+        });
+      },
+      { once: true }
+    );
+    window.bootstrap.Modal.getInstance(dialog).hide();
   });
   name.addEventListener('input', paint);
   form.addEventListener('submit', async event => {
@@ -124,6 +141,13 @@ function mount(dialog) {
         previous.href = route;
         previous.hidden = false;
         status.textContent = 'The previous workspace was created.';
+      } else if (outcome.state === 'missing') {
+        // Only a separate status read can return the journal's scoped 404;
+        // confirm normalizes a missing reply to uncertain. Never retry here.
+        releaseCreationReference(localStorage, reference);
+        reference = null;
+        fromThisPress = false;
+        status.textContent = outcome.message;
       } else if (['refused', 'abandoned'].includes(outcome.state)) {
         releaseCreationReference(localStorage, reference);
         reference = null;
@@ -133,7 +157,7 @@ function mount(dialog) {
             ? 'That workspace name is already in use. Choose another name.'
             : outcome.message || 'Nothing was created. Check the name and try again.';
       } else {
-        status.textContent = `${creationRecoveryTitle(outcome.state)}. ${outcome.message || 'Check status again or review the original request in Workspace setup.'}`;
+        status.textContent = `${creationRecoveryTitle(outcome.state)}. ${outcome.message || 'Check status again or review the original request.'}`;
       }
     } catch (error) {
       status.textContent = error.message || 'Could not verify workspace creation.';

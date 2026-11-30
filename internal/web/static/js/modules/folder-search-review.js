@@ -340,9 +340,7 @@ export function exploreFolder(
           return openVerified();
         }
         if (savedCreationReference(localStorage) || savedGroupedCreationReference(localStorage))
-          throw new Error(
-            'Open Workspace setup on Home to check the previous creation receipt first.'
-          );
+          throw new Error('Choose New Workspace on Home to review the previous request first.');
         const planResponse = await fetch('/api/workspaces/template-agent-plan', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

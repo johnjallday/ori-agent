@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -14,7 +15,7 @@ async function workspaceIDs(request: APIRequestContext) {
 async function openBlankReview(page: Page, name: string) {
   await installLocalCdn(page);
   await page.goto('/');
-  await page.locator('#cockpitCreateWorkspaceBtn').click();
+  await openWorkspaceAction(page);
   await page.locator('.workspace-template-card', { hasText: 'Blank' }).first().click();
   await page.locator('#wizardNextBtn').click();
   await page.locator('#folderNameInput').fill(name);
@@ -114,13 +115,13 @@ test('New Workspace keeps an unreadable reference but skips one missing from thi
     )
       writes.push(r.url());
   });
-  const create = page.locator('#cockpitCreateWorkspaceBtn');
-  const modal = page.locator('#addFolderModal');
+  const create = page.getByRole('button', { name: 'New Workspace', exact: true });
+  const modal = page.locator('#nameWorkspaceModal');
   // A proxy/route 404 must not be mistaken for the journal's scoped answer.
   await page.route(endpoint, route => route.fulfill({ status: 404, json: { code: 'not_found' } }));
   await create.click();
-  await expect(modal.getByRole('heading', { name: 'Workspace status unavailable' })).toBeVisible();
   await modal.getByRole('button', { name: 'Check status' }).click();
+  await expect(modal.getByRole('status')).toContainText('Workspace status unavailable');
   await modal.getByRole('button', { name: 'Close', exact: true }).last().click();
   await expect(modal).toBeHidden();
   expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(
@@ -129,11 +130,60 @@ test('New Workspace keeps an unreadable reference but skips one missing from thi
 
   await page.unroute(endpoint);
   await create.click();
+  await modal.getByRole('button', { name: 'Check status' }).click();
   await expect.poll(() => page.evaluate(key => localStorage.getItem(key), key)).toBeNull();
-  await expect(page.locator('#wizardStep1')).toBeVisible();
+  await expect(modal.getByRole('textbox', { name: 'Name' })).toBeEditable();
   await expect(modal.getByRole('button', { name: 'Check status' })).toBeHidden();
   expect(writes).toEqual([]);
   expect(await workspaceIDs(request)).toEqual(before);
+});
+
+test('a retained group request goes directly to its status without opening a fresh wizard', async ({
+  page
+}) => {
+  await installLocalCdn(page);
+  await page.goto('/');
+  const key = 'ori:grouped-workspace-operation:v1';
+  const reference = {
+    group_review_token: 'group-review',
+    idempotency_key: 'pending',
+    input_digest: 'a'.repeat(64)
+  };
+  await page.evaluate(
+    ({ key, reference }) => localStorage.setItem(key, JSON.stringify({ reference })),
+    { key, reference }
+  );
+  const writes: string[] = [];
+  page.on('request', r => {
+    if (r.method() === 'POST' && new URL(r.url()).pathname.startsWith('/api/workspaces/'))
+      writes.push(new URL(r.url()).pathname);
+  });
+  await page.route('**/api/workspaces/group-requirements/observe', route =>
+    route.fulfill({
+      status: 200,
+      json: {
+        group_requirement_operation: {
+          state: 'pending',
+          summary: 'Original group request is pending.'
+        }
+      }
+    })
+  );
+  await page.getByRole('button', { name: 'New Workspace', exact: true }).click();
+  const name = page.locator('#nameWorkspaceModal');
+  await expect(name.getByRole('button', { name: 'Create', exact: true })).toBeDisabled();
+  await name.getByRole('button', { name: 'Review previous request' }).click();
+  const review = page.locator('#workspaceCreationReviewPanel');
+  await expect(review).toContainText('Original group request is pending.');
+  await expect(page.locator('#wizardStep1')).toBeHidden();
+  expect(writes).toContain('/api/workspaces/group-requirements/observe');
+  expect(writes.filter(path => /create-operations|build-sessions|\/commit$/.test(path))).toEqual(
+    []
+  );
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(
+    JSON.stringify({ reference })
+  );
 });
 
 test('a double-clicked final confirmation creates exactly once', async ({ page, request }) => {

@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect, type Locator, type Page, type Route } from '@playwright/test';
 import { mockHiredAssistant, mockUnhiredAssistant } from './helpers/hired-assistant';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -347,7 +348,7 @@ function cardByLabel(page: Page, label: string) {
 
 async function openFromHome(
   page: Page,
-  open = () => page.locator('#cockpitCreateWorkspaceBtn').click()
+  open = () => openWorkspaceAction(page, 'Build with assistant')
 ) {
   await page.request.post('/api/onboarding/skip').catch(() => {});
   await page.goto('/');
@@ -462,7 +463,7 @@ async function resumeRetainedFolderReview(page: Page, fake: FakeBuild) {
   await page.getByRole('button', { name: 'Close create workspace' }).click();
   await expect(page.locator('#addFolderModal')).toBeHidden();
   fake.session!.folder = { observation: { ...FAKE_OBSERVATION } };
-  await page.locator('#cockpitCreateWorkspaceBtn').click();
+  await openWorkspaceAction(page, 'Build with assistant');
   await pane(page).getByRole('button', { name: 'Continue draft', exact: true }).click();
   const returned = page.locator('#workspaceBuildReturnToReview');
   const review = page.locator('#workspaceBuildFolderReview');
@@ -507,7 +508,7 @@ test('the Things to try Documents guide opens Add folder without choosing a fold
   await expect(pane(page)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('#addFolderModal')).toBeHidden();
-  await button.click();
+  await openWorkspaceAction(page, 'Build with assistant');
   await expect(pane(page).getByRole('button', { name: 'Continue draft' })).toBeVisible();
   await expect(chooser).toBeHidden();
 });
@@ -766,7 +767,7 @@ async function openRealNewsletterBuild(page: Page, name: string, keyboard = fals
   });
   await openFromHome(
     page,
-    keyboard ? () => activateByTab(page, page.locator('#cockpitCreateWorkspaceBtn')) : undefined
+    keyboard ? () => openWorkspaceAction(page, 'Build with assistant') : undefined
   );
 }
 
@@ -1051,7 +1052,7 @@ for (const interrupted of [false, true]) {
     await expect(summary).toContainText('Draft saved.');
     await activateByTab(page, page.getByRole('button', { name: 'Close create workspace' }));
     await expect(pane(page)).toBeHidden();
-    await activateByTab(page, page.locator('#cockpitCreateWorkspaceBtn'));
+    await openWorkspaceAction(page, 'Build with assistant');
     await activateByTab(
       page,
       pane(page).getByRole('button', { name: 'Continue draft', exact: true })
@@ -1138,7 +1139,7 @@ for (const interrupted of [false, true]) {
 
     const calls = catalogModel.calls();
     await page.reload();
-    await activateByTab(page, page.locator('#cockpitCreateWorkspaceBtn'));
+    await openWorkspaceAction(page, 'Build with assistant');
     await expect(review.getByRole('button', { name: 'Check status' })).toBeVisible();
     await expect(pane(page)).toBeHidden();
     await expect(page.locator('#createFolderBtn')).toBeHidden();
@@ -1263,7 +1264,7 @@ test('a folder pick keeps the existing hire review and no ordinary draft preview
   // The tree entry keeps the immediate hire card; the Home map has a separate placement journey.
   await openFromHome(page, async () => {
     await page.goto('/?view=tree');
-    await page.locator('#cockpitCreateWorkspaceBtn').click();
+    await openWorkspaceAction(page, 'Build with assistant');
   });
   const add = pane(page).getByRole('button', { name: 'Add folder', exact: true });
   await add.click();
@@ -1475,7 +1476,7 @@ test('clearing a proposed role updates the draft and survives Resume', async ({ 
   expect(fake.session?.draft.role_staffing).toEqual([]);
   await page.getByRole('button', { name: 'Close create workspace' }).click();
   await expect(pane(page)).toBeHidden();
-  await page.locator('#cockpitCreateWorkspaceBtn').click();
+  await openWorkspaceAction(page, 'Build with assistant');
   await pane(page).getByRole('button', { name: 'Continue draft', exact: true }).click();
   await expect(team).toContainText('Content Lead: Required · choose an agent');
   await expect(team).not.toContainText('Proposed Lead');
@@ -1500,7 +1501,7 @@ test('reopening an untouched assistant build skips the draft prompt', async ({ p
   await page.getByRole('button', { name: 'Close create workspace' }).click();
   await expect(page.locator('#addFolderModal')).toBeHidden();
   const again = openBuild();
-  await page.locator('#cockpitCreateWorkspaceBtn').click();
+  await openWorkspaceAction(page, 'Build with assistant');
   const reopened = await (await again).json();
   expect(reopened.session.id).toBe(session.id);
   expect(reopened.resumed).not.toBe(true);
@@ -1531,7 +1532,7 @@ test('closing mid-build and reopening offers Continue draft, which restores the 
   await expect(page.locator('#addFolderModal')).toBeHidden();
   expect(fake.abandons, 'closing keeps the build').toHaveLength(0);
 
-  await page.locator('#cockpitCreateWorkspaceBtn').click();
+  await openWorkspaceAction(page, 'Build with assistant');
   await expect(page.locator('#addFolderModal')).toBeVisible();
   await expect(pane(page)).toContainText(`Continue the draft for “${name}”?`);
   expect(fake.creates.at(-1)).toMatchObject({ entry_point: 'home_cockpit_create' });
@@ -1558,7 +1559,7 @@ test('without a hired assistant the dialog is the manual wizard and nothing is b
     }
   });
 
-  await openFromHome(page);
+  await openFromHome(page, () => openWorkspaceAction(page));
   await expect(cardByLabel(page, 'Blank')).toBeVisible();
   await expect(pane(page)).toBeHidden();
   await expect(page.locator('#workspaceBuildWithBtn')).toBeHidden();

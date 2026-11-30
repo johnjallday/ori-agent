@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { startJanitorBuildModel } from './helpers/janitor-build-model';
@@ -38,8 +39,7 @@ test.describe('ordinary Group shared review', () => {
       await page.goto('/');
       const before = await snapshot(request),
         calls = model.calls();
-      await page.locator('#cockpitCreateWorkspaceBtn').click();
-      await page.locator('#workspaceCreatorKindGroup').check();
+      await openWorkspaceAction(page, 'Create Group');
       await page.locator('#wizardNextBtn').click();
       const name = `Reviewed Group ${randomUUID().slice(0, 8)}`;
       await page.locator('#folderNameInput').fill(name);

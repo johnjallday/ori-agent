@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect, type Page, type TestInfo } from '@playwright/test';
 import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
@@ -104,7 +105,7 @@ test('Documents workspace wizard reviews only on activation and resets on cancel
   await page.screenshot({ path: info.outputPath('documents-opt-out.png') });
   await page.keyboard.press('Escape');
   await expect(modal).toBeHidden();
-  await button.click();
+  await openWorkspaceAction(page);
   await expect(modal.locator('#workspaceFolderModeManaged')).toBeChecked();
   await expect(path).toHaveValue('');
   await page.locator('#wizardNextBtn').click();
@@ -284,7 +285,7 @@ for (const staffed of [false, true]) {
       )
     ).toBe(false);
     // A second creation starts at Blueprint, not at the Documents receipt.
-    await button.click();
+    await openWorkspaceAction(page);
     await expect(page.locator('#wizardStep1')).toBeVisible();
     await expect(review).toBeHidden();
     await page.keyboard.press('Escape');

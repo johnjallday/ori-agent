@@ -34,6 +34,17 @@ test('Map and Files: cancel, create once after a lost reply, and edit a conflict
   const dialog = page.getByRole('dialog', { name: 'New Workspace', exact: true });
   const input = dialog.getByRole('textbox', { name: 'Name' });
   await page.goto('/?view=map');
+  const more = page.getByRole('button', { name: 'More workspace actions' });
+  await expect(page.getByRole('button', { name: 'Workspace setup', exact: true })).toHaveCount(0);
+  await expect(page.locator('#cockpitCreateWorkspaceBtn')).toBeHidden();
+  await more.click();
+  const blueprint = page.getByRole('button', { name: 'Use a blueprint' });
+  await blueprint.click();
+  await expect(page.getByRole('heading', { name: 'Choose a blueprint' })).toBeVisible();
+  await expect(page.locator('#workspaceCreatorKindChoice')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#addFolderModal')).toBeHidden();
+  await expect(more).toBeFocused();
   await page.getByRole('button', { name: 'New Workspace', exact: true }).click();
   await input.fill('Discard me');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -161,6 +172,7 @@ test('Map and Files: cancel, create once after a lost reply, and edit a conflict
   const folder = page.getByRole('button', { name: 'Add folder', exact: true });
   await expect(folder).toBeFocused();
   await folder.press('Enter');
+  await expect(folder).toBeHidden();
   await expect(page.locator('#addFolderModal')).toBeVisible();
   await expect(dialog).toBeHidden();
   const chooser = page.locator('#workspaceBuildFolderChooser');

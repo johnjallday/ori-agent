@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect } from '@playwright/test';
 import { mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -163,7 +164,7 @@ test('Create Workspace builds and staffs the required Home before two project te
     if (mapOrigin) {
       await page.goto('/');
       await page.locator('#cockpitMap .ws-map-world').waitFor();
-      await page.locator('#cockpitCreateWorkspaceBtn').click();
+      await openWorkspaceAction(page);
     } else {
       await page.goto('/workspaces');
       await page.evaluate(() => {

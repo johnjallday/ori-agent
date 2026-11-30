@@ -1,3 +1,4 @@
+import { openWorkspaceAction } from './helpers/workspace-action';
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -177,7 +178,7 @@ test.describe('Blueprint Setup Wizard', () => {
     await page.goto('/workspaces');
     // The create launcher lives in a toolbar the Map view can collapse; click it
     // through the DOM so this test is about the preview, not about chrome.
-    await page.getByRole('button', { name: 'Workspace setup', exact: true }).click();
+    await openWorkspaceAction(page);
     await expect(page.locator('#addFolderModal')).toBeVisible({ timeout: 15000 });
     const card = page.locator(`[data-template-id="${TEMPLATE_ID}"]`).first();
     await expect(card).toBeVisible({ timeout: 15000 });
