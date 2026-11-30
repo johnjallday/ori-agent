@@ -9,6 +9,7 @@
  *   - data-note-inventory-control: a stable name so focus survives a repaint.
  */
 
+import { checklistControls } from './quick-note-checklist.js';
 import { inventoryPicture } from './hq-note-inventory-art.js';
 import { itemArt, kindLabel } from './hq-note-inventory-items.js';
 import { previewParagraphs } from './personal-assistant-second-brain.js';
@@ -311,8 +312,7 @@ export function inspectorNode(doc, model) {
 // ---- Quick note --------------------------------------------------------------------
 
 // The Quick note form, in the inspector's place. It says where the note goes
-// before anything is sent; it has no id, so it never collides with the HQ
-// Overview's own capture field.
+// before anything is sent. Its controls are separate from HQ Overview.
 export function captureNode(doc, model) {
   const pane = el(doc, 'section', 'hq-note-inventory__inspector is-capture');
   pane.setAttribute('aria-label', 'Quick note');
@@ -336,6 +336,15 @@ export function captureNode(doc, model) {
   field.readOnly = model.busy || model.stranded;
   label.append(field);
   form.append(label);
+  if (!model.stranded) {
+    form.append(
+      ...checklistControls(doc, field, {
+        hintID: 'hq-note-inventory-list-hint',
+        hintClass: 'hq-note-inventory__notice',
+        buttonClass: 'hq-note-inventory__link-button'
+      })
+    );
+  }
   const row = el(doc, 'div', 'hq-note-inventory__capture-actions');
   if (model.stranded) {
     row.append(

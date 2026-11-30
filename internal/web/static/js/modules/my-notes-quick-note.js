@@ -1,3 +1,4 @@
+import { checklistControls } from './quick-note-checklist.js';
 import { HQCaptureDraft, hqCaptureReference } from './hq-quick-capture.js';
 
 // The Quick note contract, shared with HQ's capture: every note goes to the
@@ -214,6 +215,15 @@ export class MyNotesQuickNote {
       actions.append(save, control('Cancel', 'cancel'));
     }
     const form = node('form', { className: 'my-notes-quick-form' }, label, field);
+    if (writable && !stranded) {
+      form.append(
+        ...checklistControls(document, field, {
+          hintID: 'my-notes-quick-list-hint',
+          hintClass: 'my-notes-quick-line',
+          buttonClass: 'modern-btn modern-btn-secondary modern-btn-sm'
+        })
+      );
+    }
     if (stranded) {
       form.append(
         node('p', {

@@ -821,7 +821,10 @@ test('Quick note appears only where Ori may write, and says where the note goes 
   assert.equal(doc.activeElement, draftField(view.root));
   assert.equal(srv.log.length, before, 'opening Quick note sends nothing');
   assert.deepEqual(srv.posts, []);
-  assert.equal(view.root.querySelector('[id]'), null, 'no ids to collide with HQ Overview');
+  const form = captureForm(view.root);
+  const hint = form.querySelector('.hq-note-inventory__notice');
+  assert.match(hint.textContent, /Making a list\? Add a to-do, or type - \[ \] Call the dentist/);
+  assert.equal(draftField(view.root).getAttribute('aria-describedby'), hint.id);
 });
 
 test('saving: one capture for a double submit, 0 → 1 in the real Inbox, House stays selected', async () => {
