@@ -177,4 +177,12 @@ test('HQ receipt uses only canonical workspace facts, schedule and selected dire
     'reloaded receipts must not misidentify the current workspace root as the setup directory'
   );
   assert.deepEqual(hqReceiptRows({ valid: false }, {}, ''), []);
+  assert.equal(
+    hqReceiptRows(
+      { valid: true, workspace: { folder_slug: 'my hq', shared_data: { hq_built_stations: [] } } },
+      {},
+      ''
+    )[0].route,
+    '/workspaces/my%20hq?mode=map'
+  );
 });

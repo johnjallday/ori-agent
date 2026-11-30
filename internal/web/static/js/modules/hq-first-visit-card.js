@@ -4,6 +4,7 @@ import { offerOnEntry, offerKey } from './hq-guided-entry.js';
 import { HQ_LABELS as L } from './hq-labels.js';
 import { firstVisitView, firstVisitResolved } from './hq-first-visit.js';
 import { reviewNames, saveReviewedTools, toolsReceipt } from './hq-guided-apps.js';
+import { buildHQStation, builtHQStations } from './hq-station-catalog.js';
 import { emailNextStep } from './hq-guided-email.js';
 import {
   beginHQAttempt,
@@ -220,14 +221,22 @@ export class HQFirstVisitCard {
   }
 
   html() {
-    const choice = choices[this.path];
+    const offer = this.path === 'offer-email';
+    const choice = offer
+      ? [
+          'Add Email to HQ?',
+          '',
+          'The station gives you a place to review mail. Connecting a mailbox is a separate step: Email Ops can then read and search it. Nothing is sent.'
+        ]
+      : choices[this.path];
     const visited = hasWorkspaceVisit(this.owner.workspaceId());
     const row = (key, [label, hint]) =>
       `<li><button type="button" class="ws-hq-suggestion" data-hq-firstvisit-action="${key}"><span class="ws-hq-suggestion-icon" aria-hidden="true"><i class="bi bi-${{ workspace: 'folder2', email: 'envelope', apps: 'grid' }[key]}"></i></span><span><strong>${label}</strong><small>${key === 'workspace' && visited ? 'Completed · You opened your chosen workspace.' : hint}</small></span><span aria-hidden="true">→</span></button></li>`;
     const link = (url, label) =>
       `<li><a class="ws-hq-suggestion" data-hq-firstvisit-action="continue" href="${escape(handoffURL(url, this.attempt))}">${label}</a></li>`;
-    const steps =
-      this.path === 'workspace'
+    const steps = offer
+      ? `<li><button type="button" class="ws-hq-suggestion" data-hq-firstvisit-action="build-email"${this.buildingEmail ? ' disabled' : ''}>${this.buildingEmail ? 'Building…' : 'Build station'}</button></li>`
+      : this.path === 'workspace'
         ? link('/', 'Go to Home')
         : this.path === 'email'
           ? this.email?.setup
@@ -242,8 +251,8 @@ export class HQFirstVisitCard {
                 .join('');
     return `<section id="${OVERLAY}" class="ws-hq-suggestions" data-hq-firstvisit role="dialog"${this.sheet ? ' aria-modal="true"' : ''} aria-labelledby="hq-suggestions-title" aria-describedby="hq-suggestions-hint" tabindex="-1">
       <header><div><small class="ws-hq-guide-label">${guideMark}Your assistant · ${escape(L.firstVisitTitle)}</small><h2 id="hq-suggestions-title">${choice ? choice[0] : 'What would you like to do next?'}</h2><p id="hq-suggestions-hint">${choice ? choice[2] : 'Pick one to see how it works. Nothing starts here.'}</p></div><button type="button" data-hq-firstvisit-action="close" aria-label="${escape(L.firstVisitClose)}">×</button></header>
-      ${this.path === 'email' ? `<p role="status">${escape(this.email?.text || 'Checking Email Ops…')}</p>` : ''}<ul>${steps}</ul>
-      <footer><p id="hq-suggestions-reopen">Come back anytime: open <strong>${escape(L.firstVisitTitle)}</strong> at the top of Personal HQ.</p><button type="button" data-hq-firstvisit-action="close" aria-describedby="hq-suggestions-reopen">Maybe later</button></footer>
+      ${this.path === 'email' || (offer && this.email?.text) ? `<p role="status">${escape(this.email?.text || 'Checking Email Ops…')}</p>` : ''}<ul>${steps}</ul>
+      <footer><p id="hq-suggestions-reopen">Come back anytime: open <strong>${escape(L.firstVisitTitle)}</strong> at the top of Personal HQ.</p><button type="button" data-hq-firstvisit-action="close" aria-describedby="hq-suggestions-reopen"${offer && this.buildingEmail ? ' disabled' : ''}>${offer ? 'Not now' : 'Maybe later'}</button></footer>
     </section>`;
   }
 
@@ -632,6 +641,40 @@ export class HQFirstVisitCard {
   }
 
   async act(action) {
+    if (
+      action === 'email' &&
+      builtHQStations(this.owner.page?.workspace)?.includes('email') === false
+    ) {
+      this.path = 'offer-email';
+      this.email = null;
+      this.paint();
+      this.node?.querySelector('[role="dialog"]')?.focus({ preventScroll: true });
+      return;
+    }
+    if (action === 'build-email' && this.path === 'offer-email') {
+      if (this.buildingEmail) return;
+      const node = this.node;
+      this.buildingEmail = true;
+      this.paint();
+      try {
+        await buildHQStation(this.owner, this.id, 'email');
+        if (this.node === node && this.id === this.owner.workspaceId()) await this.act('email');
+      } catch (_) {
+        if (this.node === node)
+          this.email = {
+            text: 'The build could not be confirmed. Try again or reopen the catalog.'
+          };
+      } finally {
+        this.buildingEmail = false;
+        this.paint();
+      }
+      return;
+    }
+    if (action === 'email' && this.owner.hqHasInPlaceEmail()) {
+      this.close(false);
+      this.owner.runHQStationAction('email');
+      return;
+    }
     if (Object.hasOwn(choices, action)) {
       this.path = action;
       this.email = null;

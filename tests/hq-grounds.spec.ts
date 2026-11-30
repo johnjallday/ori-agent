@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { mkdir, mkdtemp, readFile, readdir, realpath, utimes, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { buildHQStations } from './helpers/build-hq-stations';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { filingWorkspace } from './helpers/filing-workspace';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -35,6 +36,7 @@ test('HQ grounds: center the review, remember the map, file only on request', as
   };
   await post('/api/personal-hq/first-visit-state', { state: 'done' });
   const { status } = await (await request.get('/api/personal-hq/status')).json();
+  await buildHQStations(request, status.workspace_id, 'memory', 'watchtower', 'daily-brief');
   const workspace = `/api/workspaces/${status.workspace_id}`;
   const root = await mkdtemp(join(home, 'grounds-inbox-'));
   const loose = 'atlas-' + 'quarterly-inventory-'.repeat(6) + 'index.csv';

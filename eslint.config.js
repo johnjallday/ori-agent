@@ -167,6 +167,7 @@ export default defineConfig([
       'internal/web/static/js/modules/hq-stations-grid.js',
       'internal/web/static/js/modules/hq-map-flow.js',
       'internal/web/static/js/modules/hq-grounds-layout.js',
+      'internal/web/static/js/modules/hq-station-catalog.js',
       'internal/web/static/js/modules/quick-task.js',
       'internal/web/static/js/modules/note-ai-assist.js',
       'internal/web/static/js/modules/note-backlinks.js',

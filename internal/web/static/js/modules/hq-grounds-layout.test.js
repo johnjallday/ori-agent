@@ -26,6 +26,20 @@ test('named lots surround HQ and do not depend on registry order or Filing being
   for (const [key, point] of without.positions) assert.deepEqual(point, positions.get(key));
 });
 
+test('adding a building does not reclaim an older building’s open lot', () => {
+  const saved = { 'second-brain': { x: 0.5, y: 1 / 6 } };
+  const field = keys =>
+    groundsLayout(
+      keys.map(key => ({ key })),
+      saved,
+      keys.filter(key => key !== 'second-brain')
+    ).positions;
+  const before = field(['second-brain', 'watchtower']);
+  const after = field(['second-brain', 'watchtower', 'memory']);
+  for (const [key, point] of before) assert.deepEqual(after.get(key), point);
+  assert.notDeepEqual(after.get('memory'), after.get('watchtower'));
+});
+
 test('a saved station wins its chosen lot; other buildings claim clear lots, not the lead court', () => {
   const additional = Array.from({ length: 10 }, (_, i) => ({ key: `plugin-${i}` }));
   const { rows, positions } = groundsLayout([...stations, ...additional], {

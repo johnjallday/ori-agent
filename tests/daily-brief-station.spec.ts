@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { buildHQStations } from './helpers/build-hq-stations';
 import { installLocalCdn } from './helpers/offline-cdn';
 
 // These building-geometry assertions exercise Free, not the newer default
@@ -68,6 +69,7 @@ async function buildHQ(request: APIRequestContext): Promise<string> {
   }
   const status = (await (await request.get('/api/personal-hq/status')).json()).status;
   expect(status.valid).toBe(true);
+  await buildHQStations(request, status.workspace_id, 'daily-brief');
   return String(status.workspace.folder_slug);
 }
 
@@ -111,11 +113,7 @@ test.describe.serial('Daily Brief station in My HQ', () => {
         ])
       );
     expect(slots).toEqual([
-      ['watchtower', '16.67%'],
-      ['email', '83.33%'],
-      ['calendar-ops', '83.33%'],
       ['daily-brief', '50.00%'],
-      ['memory', '16.67%'],
       ['second-brain', '16.67%']
     ]);
 
@@ -146,11 +144,10 @@ test.describe.serial('Daily Brief station in My HQ', () => {
     await expect(page.locator('[data-brief="meta"]')).toContainText(
       /Next brief .+\.|No brief scheduled\./
     );
-    // The station's own status follows the brief the panel is showing.
-    await expect(page.locator(STATION)).toHaveAccessibleName(/Ready/i);
-
     await page.getByRole('button', { name: 'Close Daily Brief' }).click();
     await expect(page.locator(PANEL)).toBeHidden();
+    // The map is inert while the modal is open; check its accessible name after closing.
+    await expect(page.locator(STATION)).toHaveAccessibleName(/Ready/i);
     await expect(page.locator(STATION)).toBeFocused();
   });
 

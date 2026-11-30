@@ -280,6 +280,8 @@ test('mailbox cancel, explicit setup and Settings return recheck only the bound 
   };
   const setup = async () => {
     await enter();
+    if (state === 'new' && (await card.getByRole('button', { name: 'Build station' }).isVisible()))
+      await card.getByRole('button', { name: 'Build station' }).click();
     await card.getByRole('button', { name: 'Review mailbox setup' }).click();
     await expect(modal).toBeVisible();
   };

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { buildHQStations } from './helpers/build-hq-stations';
 import { mkdtempSync, writeFileSync, utimesSync, existsSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -72,6 +73,7 @@ test.describe.serial('Personal HQ reviewed-memory entry', () => {
     expect(hqStatusResponse.status()).toBe(200);
     const hqStatus = (await hqStatusResponse.json()).status;
     expect(hqStatus.valid).toBe(true);
+    await buildHQStations(page.request, hqStatus.workspace_id, 'memory');
     const hqPath = `/workspaces/${hqStatus.workspace.folder_slug}`;
     await page.goto(hqPath);
     await expect(page.locator('#onboardingModal')).toBeVisible();

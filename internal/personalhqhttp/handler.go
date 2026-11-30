@@ -26,6 +26,7 @@ func (h *Handler) SetEmailOpsSource(factory func() workspace.EmailOpsWorkspaceSo
 
 // Handler serves the Personal HQ API.
 type Handler struct {
+	stationStore           workspace.Store
 	service                *personalhq.Service
 	setup                  *personalhq.SetupCoordinator
 	upgrade                *personalhq.UpgradeCoordinator
