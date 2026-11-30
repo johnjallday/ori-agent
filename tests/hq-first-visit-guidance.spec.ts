@@ -1,4 +1,5 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
+import { buildHQStations } from './helpers/build-hq-stations';
 import { installLocalCdn } from './helpers/offline-cdn';
 
 // HQ first-visit guidance: while the server's first_visit_state is pending, each
@@ -103,6 +104,7 @@ test.beforeAll(async ({ request }) => {
   const status = (await json(request, 'get', '/api/personal-hq/status')).status;
   expect(status.first_visit_state).toBe('pending');
   hqID = status.workspace_id;
+  await buildHQStations(request, hqID, 'daily-brief', 'memory', 'watchtower');
   const base = `/workspaces/${encodeURIComponent(status.workspace.folder_slug)}`;
   overviewPath = `${base}?mode=details`;
   mapPath = `${base}?mode=map`;
@@ -194,9 +196,12 @@ test.describe('Overview, desktop', () => {
     // The ? sits beside the host (the live panel is moved into the host), top right,
     // clear of the panel's own header buttons.
     await expect(notes.locator('[data-hq-tip-mark]')).toHaveCount(0);
-    const ring = await mark(page, 'notes').boundingBox();
-    const connection = await page.getByRole('link', { name: 'Open My Notes' }).boundingBox();
-    expect(ring!.x).toBeGreaterThanOrEqual(connection!.x + connection!.width);
+    await expect(async () => {
+      // The live HQ can repaint between locating the two controls.
+      const ring = await mark(page, 'notes').boundingBox();
+      const connection = await page.getByRole('link', { name: 'Open My Notes' }).boundingBox();
+      expect(ring && connection && ring.x >= connection.x + connection.width).toBe(true);
+    }).toPass({ timeout: 5000 });
     await notes.hover({ position: { x: 40, y: 30 } });
     await page.waitForTimeout(600);
     await expect(tip(page)).toBeHidden();
@@ -296,8 +301,6 @@ test.describe('Map (Flow), desktop', () => {
     // itself has no such node, and so no tip for it here).
     for (const key of [
       'notes',
-      'email',
-      'calendar-ops',
       'memory',
       'watchtower',
       'needs-you',
@@ -306,7 +309,7 @@ test.describe('Map (Flow), desktop', () => {
       'tickets'
     ])
       await expect(mark(page, key), key).toBeVisible();
-    await expect(page.locator('.ws-hq-tip-mark')).toHaveCount(9);
+    await expect(page.locator('.ws-hq-tip-mark')).toHaveCount(7);
     await expect(hint(page)).toBeVisible();
     await expect(hint(page)).toContainText('Point at any part of the map');
     await expect(hint(page).getByRole('button', { name: 'Close the hint' })).toHaveText('Close');
@@ -469,7 +472,7 @@ test.describe('Map (Flow), narrow', () => {
           expect(hintBox!.y + hintBox!.height).toBeLessThanOrEqual(leadBox!.y + 1);
         }).toPass({ timeout: 5000 });
         expect(await sideways(page)).toBeLessThanOrEqual(0);
-        await mark(page, 'follow-ups').scrollIntoViewIfNeeded();
+        // tap resolves a live locator and scrolls it into view itself.
         await mark(page, 'follow-ups').tap();
         await expect(tip(page)).toBeVisible();
         const box = (await tip(page).boundingBox())!;

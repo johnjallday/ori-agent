@@ -48,15 +48,14 @@ func (h *Handler) BuildStation(w http.ResponseWriter, r *http.Request) {
 
 	var built []string
 	unchanged := errors.New("already built")
-	invalid := errors.New("HQ station record unavailable")
 	err = h.stationStore.Update(req.WorkspaceID, func(ws *workspace.Workspace) error {
 		raw, ok := ws.SharedData[personalhq.BuiltStationsKey]
 		if !ok {
-			return unchanged
-		} // Legacy grounds already have every building.
+			return unchanged // Legacy grounds already have every building.
+		}
 		data, err := json.Marshal(raw)
 		if err != nil || json.Unmarshal(data, &built) != nil || built == nil {
-			return invalid
+			return errors.New("HQ station record unavailable")
 		}
 		if slices.Contains(built, req.Station) {
 			return unchanged

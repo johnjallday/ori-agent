@@ -16,6 +16,14 @@ export function builtHQStations(workspace) {
   return Array.isArray(list) ? list : null;
 }
 
+// The build receipt's Explore link opens the grounds. Keep old receipts and
+// named destinations (such as the guided Overview return) on their own paths.
+export function hqExploreRoute(workspace) {
+  const slug = String(workspace?.folder_slug || '').trim();
+  if (!slug) return '';
+  return `/workspaces/${encodeURIComponent(slug)}?mode=${builtHQStations(workspace) === null ? 'details' : 'map'}`;
+}
+
 export function visibleHQStations(registry, built) {
   return built === null
     ? registry
@@ -53,9 +61,12 @@ export function openStationCatalog(owner) {
   dialog.setAttribute('aria-labelledby', 'hq-catalog-title');
   const rows = catalog.map(([key, name, purpose, icon]) => {
     const present = built === null || built.includes(key);
-    return `<label class="ws-hq-catalog-row"><i class="bi bi-${icon}" aria-hidden="true"></i><span><strong>${name}</strong><small>${purpose}</small></span>${present ? '<small>Built</small>' : `<input type="radio" name="station" value="${key}" aria-label="${name}">`}</label>`;
+    return `<label class="ws-hq-catalog-row"><i class="bi bi-${icon}" aria-hidden="true"></i><span><strong>${name}</strong><small id="station-purpose-${key}">${purpose}</small></span>${present ? '<small>Built</small>' : `<input type="radio" name="station" value="${key}" aria-label="${name}" aria-describedby="station-purpose-${key}">`}</label>`;
   });
-  dialog.innerHTML = `<form method="dialog"><small>Personal HQ</small><h2 id="hq-catalog-title">Add a station</h2><p>Choose what you want to do here. Building a station doesn’t connect an account.</p><div class="ws-hq-catalog-list">${rows.join('')}</div><p role="status"></p><footer><button type="button" data-cancel class="modern-btn modern-btn-secondary">Cancel</button><button type="submit" disabled class="modern-btn modern-btn-primary">Build station</button></footer></form>`;
+  const hint = catalog.every(([key]) => built === null || built.includes(key))
+    ? 'Your HQ has every station. Open a building on the map to use it or set up a connection.'
+    : 'Choose what you want to do here. Building a station doesn’t connect an account.';
+  dialog.innerHTML = `<form method="dialog"><small>Personal HQ</small><h2 id="hq-catalog-title">Add a station</h2><p>${hint}</p><div class="ws-hq-catalog-list">${rows.join('')}</div><p role="status"></p><footer><button type="button" data-cancel class="modern-btn modern-btn-secondary">Cancel</button><button type="submit" disabled class="modern-btn modern-btn-primary">Build station</button></footer></form>`;
   const form = dialog.querySelector('form');
   const cancel = form.querySelector('[data-cancel]');
   const submit = form.querySelector('[type="submit"]');

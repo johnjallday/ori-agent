@@ -9823,7 +9823,10 @@ export class WorkspaceCommandView {
       )
       .catch(error =>
         settle(latest => {
-          latest.status = error && error.status === 404 ? 'absent' : 'error';
+          // A managed HQ keeps a building the user placed even if its resource
+          // is missing. Ordinary and legacy workspaces retain their 404 policy.
+          const managed = this.isPersonalHQ() && builtHQStations(this.page?.workspace) !== null;
+          latest.status = !managed && error?.status === 404 ? 'absent' : 'error';
         })
       );
   }
@@ -12428,7 +12431,9 @@ export class WorkspaceCommandView {
         status: agent.status?.label || ''
       })),
       waiting: leadWaiting ? leadWaiting.title || 'a ticket needs your answer' : '',
-      briefScopeHasOthers: briefScopeHasOthers(brief && brief.config, this.workspaceId())
+      briefScopeHasOthers:
+        builtHQStations(this.page?.workspace)?.includes('watchtower') ||
+        briefScopeHasOthers(brief && brief.config, this.workspaceId())
     });
   }
 

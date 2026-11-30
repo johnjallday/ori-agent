@@ -7158,6 +7158,18 @@ test('a 404 removes the Memory station and a failed read degrades it', async () 
     assert.deepEqual(folderless.mapStationRegistry(), []);
     assert.equal(folderless.renderMapHQStations(), '');
 
+    const hq = makeMemoryCommandView({
+      designation: 'personal_hq',
+      shared_data: { hq_built_stations: ['memory'] }
+    });
+    hq.requestMemoryStationData();
+    await flush();
+    assert.equal(hq.memoryStationData().status, 'error');
+    assert.ok(
+      hq.visibleStationRegistry().some(s => s.key === 'memory'),
+      'a 404 cannot erase a placed building'
+    );
+
     globalThis.fetch = async () => ({ ok: false, status: 500 });
     const failed = makeMemoryCommandView();
     failed.active = true;

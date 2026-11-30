@@ -8,6 +8,7 @@
 
 import { loadOnboardingStatus, onboardingGateDecision } from './onboarding-gate.js';
 import { renderRelatedTicket, startMakeTicket } from './follow-up-ticket.js';
+import { hqExploreRoute } from './hq-station-catalog.js';
 import { hqPresentation } from './personal-hq-reveal.js';
 import { rememberFirstAction } from './personal-hq-notes-review.js';
 
@@ -568,16 +569,15 @@ async function projectHQResult(result = {}, code = '', checkFolder = false) {
       window.OriHomeCockpit?.refresh?.(),
       window.PersonalAssistantPanel?.refresh?.()
     ]);
+    const route = hqExploreRoute(status?.workspace);
     flow?.ready(intent, {
       workspaceId: status?.workspace?.id,
       assistant: relationship,
       stale: outcome === 'stale',
-      route: status?.workspace?.folder_slug
-        ? `/workspaces/${encodeURIComponent(status.workspace.folder_slug)}?mode=details`
-        : '',
+      route,
       refresh: () => checkHQSetup(),
       explore: () => {
-        window.location.href = `/workspaces/${encodeURIComponent(status.workspace.folder_slug)}?mode=details`;
+        if (route) window.location.href = route;
       }
     });
     return {

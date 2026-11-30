@@ -11,6 +11,7 @@ test('build a useful HQ without granting access', async ({ request, page }) => {
   test.setTimeout(90_000);
   mkdirSync(evidence, { recursive: true });
   await installLocalCdn(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const path = await freshGuidedHQ(request, { includeNotes: true });
   await page.goto(path + '?mode=map');
   const dismiss = page.getByRole('button', { name: 'Maybe later' });
@@ -51,12 +52,21 @@ test('build a useful HQ without granting access', async ({ request, page }) => {
   await page.reload();
   await expect(notes).toHaveAccessibleName(/1 in Inbox/);
   await expect(notes).toHaveAttribute('style', notesSpot!);
+  await notes.press('Enter');
+  await inventory.getByRole('button', { name: /Check the kitchen window/i }).press('Enter');
+  await expect(inventory.locator('.hq-note-inventory__inspector')).toContainText(
+    'Check the kitchen window.'
+  );
+  await page.keyboard.press('Escape');
   await expect(calendar).toHaveCount(1);
   await expect(calendar).toHaveText(/Connect calendar/);
   await calendar.press('Enter');
-  await expect(page.getByRole('button', { name: 'Connect calendar', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Connect calendar', exact: true }).press('Enter');
+  const setup = page.locator('#addFolderModal');
+  await expect(setup).toBeVisible();
   await page.keyboard.press('Escape');
-  await calendar.scrollIntoViewIfNeeded();
+  await expect(setup).toBeHidden();
+  await calendar.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
   const box = (await calendar.boundingBox())!;
   const field = (await grounds.boundingBox())!;
   const saved = page.waitForResponse(
@@ -108,4 +118,24 @@ test('build a useful HQ without granting access', async ({ request, page }) => {
   await expect(guide.getByRole('button', { name: 'Review mailbox setup' })).toBeVisible();
   await expect(guide.getByRole('button', { name: 'Build station' })).toHaveCount(0);
   expect(writes).toEqual(['/api/personal-hq/stations']);
+  await guide.getByRole('button', { name: 'Maybe later' }).press('Enter');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('#darkModeToggle').click();
+  await add.press('Enter');
+  await expect(catalog.getByRole('radio', { name: 'Daily Brief' })).toHaveAccessibleDescription(
+    'Catch up on your day.'
+  );
+  await expect(catalog.getByRole('button', { name: 'Cancel' })).toBeInViewport();
+  await page.screenshot({ path: `${evidence}/phone-catalog.png` });
+  await catalog.getByRole('radio', { name: 'Daily Brief' }).press('Space');
+  // A lost write response is retryable and never an optimistic building.
+  await page.route(
+    '**/api/personal-hq/stations',
+    route => route.fulfill({ status: 503, body: '{}' }),
+    { times: 1 }
+  );
+  await catalog.getByRole('button', { name: 'Build station' }).press('Enter');
+  await expect(catalog.getByRole('status')).toContainText('Could not confirm the build');
+  await catalog.getByRole('button', { name: 'Cancel' }).press('Enter');
+  await expect(page.locator('[data-cmd-hq-card="daily-brief"]')).toHaveCount(0);
 });
