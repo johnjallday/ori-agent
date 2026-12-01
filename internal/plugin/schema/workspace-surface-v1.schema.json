@@ -35,12 +35,14 @@
           "resource_workspaces_v1",
           "project_card_words_v1",
           "project_facts_v1",
-          "home_creation_name_v1"
+          "home_creation_name_v1",
+          "home_sheet_v1"
         ]
       }
     },
     "home_profile_facts": { "$ref": "#/$defs/homeProfileFacts" },
     "project_facts": { "$ref": "#/$defs/projectFacts" },
+    "sheet_fill": { "$ref": "#/$defs/sheetFill" },
     "resource_catalog": { "$ref": "#/$defs/resourceCatalog" },
     "setup_quests": {
       "type": "array",
@@ -489,7 +491,43 @@
           "items": { "$ref": "#/$defs/allowedProjectAttachment" }
         },
         "home_profile": { "$ref": "#/$defs/homeProfile" },
-        "project_card": { "$ref": "#/$defs/projectCard" }
+        "project_card": { "$ref": "#/$defs/projectCard" },
+        "project_sheet": { "$ref": "#/$defs/projectSheet" }
+      }
+    },
+    "projectSheet": {
+      "description": "The Home's sheet: the columns an app plugin's filler may fill for each project. Requires the home_sheet_v1 host feature. Column IDs are unique; at most two columns are lists; number and integer need min and max, flag takes no limits, text_list needs max_items and max_chars, timed_text_list also max_seconds.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "columns"],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "type", "consent_group"],
+            "properties": {
+              "id": { "$ref": "#/$defs/id" },
+              "type": { "enum": ["number", "integer", "flag", "text_list", "timed_text_list"] },
+              "consent_group": { "enum": ["details", "names"] },
+              "limits": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "min": { "type": "number", "minimum": -1000000000, "maximum": 1000000000 },
+                  "max": { "type": "number", "minimum": -1000000000, "maximum": 1000000000 },
+                  "max_items": { "type": "integer", "minimum": 1, "maximum": 128 },
+                  "max_chars": { "type": "integer", "minimum": 1, "maximum": 80 },
+                  "max_seconds": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000000000 }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "projectCard": {
@@ -581,6 +619,42 @@
           "type": "array",
           "minItems": 1,
           "maxItems": 8,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/id" }
+        }
+      }
+    },
+    "sheetFill": {
+      "description": "The one read_only service operation (timeout class long, at least 32768 output bytes, no scopes) that fills a Home's sheet from the project files the host names, the host's project format IDs it covers, the one Home whose sheet it fills, the column IDs it can fill there and the role skill a fill run is given. Requires the home_sheet_v1 host feature.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "service_id", "operation", "formats", "skill", "home", "columns"],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "service_id": { "$ref": "#/$defs/id" },
+        "operation": { "$ref": "#/$defs/id" },
+        "formats": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/id" }
+        },
+        "skill": { "$ref": "#/$defs/id" },
+        "home": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["provider_plugin_id", "program_id", "sheet_schema_version"],
+          "properties": {
+            "provider_plugin_id": { "$ref": "#/$defs/id" },
+            "program_id": { "$ref": "#/$defs/id" },
+            "sheet_schema_version": { "const": 1 }
+          }
+        },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
           "uniqueItems": true,
           "items": { "$ref": "#/$defs/id" }
         }

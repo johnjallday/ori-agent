@@ -1245,6 +1245,74 @@ html:has(.assistant-program-body) {
   margin: 0 0 var(--space-4);
   font-family: var(--font-display);
 }
+/* What counts as one of the Home's projects: one list to tick, and what is left
+   out. Without anything waiting it is a quiet line, not an amber card. */
+.project-library-reading:not([data-reading-waiting="0"]) h3 {
+  margin-bottom: var(--space-2);
+}
+.project-library-reading[data-reading-waiting="0"] {
+  padding: 0.6rem 1.2rem;
+  border-left-color: var(--assistant-line);
+}
+.project-library-reading[data-reading-waiting="0"] h3 {
+  font-size: 1rem;
+  margin-bottom: 0.4rem;
+}
+.project-library-reading-from {
+  color: var(--assistant-muted);
+}
+.project-library-reading-list,
+.project-library-reading-folders,
+.project-library-reading-kept {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+.project-library-reading-item label {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border-color);
+}
+.project-library-reading-item input {
+  flex: none;
+  margin-top: 0.3rem;
+}
+.project-library-reading-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.project-library-reading-words span,
+.project-library-reading-words small,
+.project-library-reading-kept li {
+  color: var(--assistant-muted);
+}
+.project-library-reading-review + .project-library-reading-details {
+  margin-top: 1rem;
+}
+.project-library-reading-branch {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border-color);
+}
+.project-library-reading-branch-head,
+.project-library-reading-folders li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+.project-library-reading-folders {
+  margin: 0.4rem 0 0 1rem;
+}
+.project-library-reading-folders li {
+  padding: 0.25rem 0;
+  overflow-wrap: anywhere;
+}
 /* How old the library picture is, with the one-click Rescan. Past a day it
    takes the shelf's amber attention edge; no new colour. */
 .project-library-freshness {

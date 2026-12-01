@@ -146,7 +146,7 @@ func (s *Store) CommitBulkFields(scope Scope, entries []BulkFieldsEntry, patch F
 			for _, requested := range entries {
 				index := -1
 				for i := range current.Entries {
-					if current.Entries[i].ID == requested.EntryID {
+					if current.Entries[i].ID == requested.EntryID && !current.LeftOut(current.Entries[i]) {
 						index = i
 						break
 					}

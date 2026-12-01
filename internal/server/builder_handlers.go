@@ -212,9 +212,7 @@ func (b *ServerBuilder) initializeHandlers() {
 		// does not matter which of the two is wired first.
 		b.sessionHandler.SetSongDetailsOffHook(func(homeID string) {
 			// A read in progress stops; nothing from its batch in flight is kept.
-			if runner := b.sessionHandler.FactsReadRunner(); runner != nil {
-				runner.Stop(homeID)
-			}
+			b.sessionHandler.FillRunner().Stop(homeID)
 			if b.folderAgentService != nil {
 				b.folderAgentService.ForgetLearned(homeID)
 			}
@@ -698,6 +696,8 @@ func (b *ServerBuilder) initializeHandlers() {
 			b.sessionHandler.SetInstalledPluginLister(b.pluginHandler.Manager())
 			if b.chatHandler != nil {
 				b.chatHandler.SetProjectLibraryEvidence(b.sessionHandler.AssistantLibraryProviderEvidence)
+				b.chatHandler.SetHomeSheet(b.sessionHandler.HomeDeclaresSheet)
+				b.chatHandler.SetHomeFiller(b.homeFiller)
 				// Catalog lookups from a linked song or the Studio itself.
 				b.chatHandler.SetResourceCatalogs(b.sessionHandler.ResourceCatalogs)
 			}

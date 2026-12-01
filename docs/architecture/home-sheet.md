@@ -1,0 +1,412 @@
+# Home sheet: contract
+
+**Status: contract frozen 2026-11-30 on `feature/home-sheet`.** Each section
+says whether it is built. Only the Ori integration owner
+changes this file, and a change here is mirrored in each plugin's own checklist.
+
+A Home owns a **sheet**: one row per song, with columns. Ori lists what is on
+disk. The Home's manager agent says which listed folders are songs and how they
+group, and the owner confirms. The manager asks the app plugin's assistant to
+fill in what is inside the files. Ori resolves the files, checks every value
+and saves it.
+
+Ori's parts are generic. They name no application, file extension, column or
+noun for a project. The sections "The Music package" and "The REAPER plugin"
+are the two packages' halves of the contract and the only place their names
+appear.
+
+Decisions and the code each rests on are in the feature's findings log (D1 to
+D28).
+
+## Host feature
+
+`home_sheet_v1`, declared in `internal/plugin/surface_descriptor.go`. It covers
+both declarations below. A manifest that uses `project_sheet` or `sheet_fill`
+without requiring it is refused at install. Ori keeps advertising
+`project_facts_v1`, so older app plugin releases still install.
+
+## The reading (schema 1)
+
+**Built in group 2** (`internal/projectlibrary/reading*.go`,
+`internal/sessionhttp/assistant_library_reading.go`,
+`library-reading.js`).
+
+Stored in the Home's library document as `readings`, at most one record per fed
+folder, written only by a fenced, operation-keyed write.
+
+```json
+{"schema_version": 1, "root_id": "…", "revision": 3,
+ "rulings": [
+   {"branch": "Albums", "verdict": "kept", "group_level": 1,
+    "suggested_by": "…", "confirmed_at": "…"},
+   {"branch": "Templates", "verdict": "left_out", "reason": "template",
+    "suggested_by": "…", "confirmed_at": "…"}],
+ "pins": [{"branch": "Backups", "kind": "kept", "at": "…"}],
+ "suggestion": {"id": "…", "agent_instance_id": "…", "agent_name": "…",
+   "scan_id": "…", "created_at": "…", "rulings": [{"branch": "…",
+   "verdict": "…", "fingerprint": "…"}]},
+ "last_confirm": {"key": "…", "suggestion_id": "…", "applied": 2,
+   "declined": 1, "out_of_date": 0, "at": "…"}}
+```
+
+- `branch` is a folder relative to the fed folder, `""` for the fed folder
+  itself. It never leaves the server.
+- `verdict` is `kept` or `left_out`. `group_level` (1 to 3, `kept` only) is
+  the folder level below the branch whose name is each candidate's group.
+  `reason` (`left_out` only) is one of `template`, `backup_or_older_version`,
+  `duplicate`, `not_for_this_home`, `other`. `note` is at most 120 characters.
+- Limits: 256 rulings, 512 pins, 16 rulings in one suggestion.
+- `pins` are the owner's choices. A branch put back, and a branch whose
+  suggested `left_out` the owner unticked, are `kept`: their candidates stay
+  whatever a ruling above says. A suggested `kept` the owner unticked is
+  `declined`. A later suggestion for a pinned branch is dropped. A branch the owner
+  ticks in a suggestion that was already waiting loses its pin: the tick is their
+  newest word on it.
+- A suggested ruling whose branch changed since is neither applied nor taken as
+  a choice; a retried confirm returns `last_confirm`.
+- Clearing removes the rulings, keeps the pins and sets `cleared_at`. While it
+  is set, the count given to the manager's turn after a scan is zero for that
+  fed folder; a later confirm that applies a ruling removes it.
+
+How it is applied: an entry's verdict is the deepest ruling or `kept` pin at or
+above its folder, worked out each time the document is read (`readingIndex`).
+Nothing is written to an entry, so a new candidate under a ruled branch follows
+the ruling as soon as it is listed, with no model. An entry with its own
+workspace is never left out. An entry seen under two connected fed folders is
+kept if either keeps it; a disconnected one counts only when no connected one
+lists it. With no ruling, every candidate is kept. Its group is the folder the
+nearest `kept` ruling at or above it marks; a candidate at or above that level
+has none, and one under a `kept` ruling with no level keeps the folder section
+it has today.
+
+`Document.KeptEntries` is what a reader, counter or Manager tool uses;
+`TestEveryRawEntryReadIsAccountedFor` fails on a new raw read of the entries.
+A disconnected and reconnected folder is a new fed folder, so it starts with no
+reading.
+
+A suggested ruling carries a fingerprint: sha256 of the fed folder's ID and
+revision, the branch, and the sorted (relative folder, folder identity) of the
+usable candidates under it. Confirm recomputes it and refuses only the rulings
+that differ. Save times are not part of it.
+
+The owner's routes are under "Readings of the fed folders" in
+[the API reference](../api/API_REFERENCE.md). The library summary carries
+`reading: {waiting, left_out}` only when there is one, so a Home with none asks
+for nothing more.
+
+## The outline (schema 1)
+
+Built from stored observations only. Given to the manager by one read tool,
+`home_library_outline`, as data that is never an instruction.
+
+```json
+{"schema_version": 1, "truncated": true, "nodes": [
+  {"id": "o_9be2…", "parent": "o_1f0c…", "name": "Albums", "candidates": 187,
+   "subfolders": 14, "newest_saved": "2026-11-21", "unruled": 187,
+   "levels": [{"level": 1, "folders": 14, "candidates": 187}],
+   "shown": 12, "sample": ["Live", "Demos"]}]}
+```
+
+- `id` is `o_` plus the first 12 hex characters of a sha256 over the fed folder
+  ID and the relative folder. It is the same on every scan and valid only when
+  it names a folder of the current tree. No path is given or accepted.
+- At most 40 nodes and 6 KiB a result: with no ID, the top of every connected
+  fed folder, three levels down, 12 children a node. A node with more gives
+  `shown` of its `subfolders` and a sample of 5 names. With an ID, that folder
+  and 25 of the folders directly inside it, by page. What does not fit says
+  `truncated` and can be opened by ID.
+- `levels` is what a ruling's `group_level` may choose from: a level counts the
+  folders there that have a candidate strictly below them.
+- `candidate` says the folder itself is one; `ruling` is its confirmed ruling,
+  `owner_decided` the owner's choice, `unruled` the candidates nothing reaches.
+- Names are cleaned (`foldercontext.DisplayName`). Project file names are not
+  given, and a folder no longer found is not in the outline.
+
+The manager saves a suggestion with one tool, `home_library_suggest_reading`,
+taking `{"rulings": [{"id", "verdict", "group_level", "reason", "note"}],
+"request_key"}`, all in one fed folder. Both tools are offered only to the
+Home's bound manager, in the owner's Home chat and in its turn after a scan,
+and authority is checked at every call.
+
+After a scan the reading is the first phase of the manager's turn, in a
+conversation of its own with only these two tools, then today's brief or
+suggestions follow in a fresh one; both phases share the turn's unchanged caps
+(60 s, 6 model calls, 12 tool calls, 20,000 tokens), and the reading may use
+half of the calls. A saved reading replaces the suggestions of that turn; a
+brief is still written. It is offered only when:
+
+- the scanned fed folder has candidates with no ruling, and no suggestion that
+  still matches the listing waits for the owner;
+- no other scan of the same batch started or finished in the two seconds after
+  it (a listing can be one scan a folder; only the last sees the whole picture);
+- the manager holds its declared skill: by the Home's own binding when there is
+  one (the arrangement planner's strict rule), otherwise by the explicit choice
+  on its own profile, as a manager hired from a fed folder does. The text is the
+  pinned package's. The judgement is the package's, so without it there is no
+  reading.
+
+## `project_sheet`: the sheet's columns (schema 1)
+
+**Built in group 3.** A Home whose package declares no sheet gets none of the
+manager's sheet tools, in its chat or its turn, and no reading is offered there.
+The owner can still see, put back or clear a reading it already has.
+
+An optional section of a Home declaration, beside `project_card`. It is kept
+out of the Home's durable declaration and read from the installed package.
+
+```json
+"project_sheet": {"schema_version": 1, "columns": [
+  {"id": "…", "type": "number", "limits": {"min": 1, "max": 960},
+   "consent_group": "details"}]}
+```
+
+| Type | Declared limits | The type's own maximum | Cell |
+| --- | --- | --- | --- |
+| `number` | `min`, `max` | finite, `min` ≤ `max`, within ±1e9 | JSON number |
+| `integer` | `min`, `max` | whole numbers, same range | JSON integer |
+| `flag` | none; a `limits` key is refused | | JSON boolean |
+| `text_list` | `max_items`, `max_chars` | 1 to 128 items, 1 to 80 characters | `{"items": [text], "left_out": n}` |
+| `timed_text_list` | `max_items`, `max_chars`, `max_seconds` | as above, `max_seconds` ≤ 1e9 | `{"items": [{"text", "at", "end"?}], "left_out": n}` |
+
+- A sheet has 1 to 16 columns and at most two list columns. A column ID matches
+  the plugin ID pattern and is at most 64 characters.
+- `consent_group` is `details` or `names`, the two scopes of the Home's
+  existing song-details consent.
+- Refused at install: an unknown type, a duplicate column ID, limits beyond the
+  type's maximum, an unknown consent group, or the section without
+  `home_sheet_v1`.
+
+**Upgrade.** Adding the section to a Home declaration that has none is a new
+accepted class (`AddsProjectSheet`), alone or with guidance and the other
+additive classes. `home_sheet_v1` is set aside only when a Home added the
+section. A changed, reduced or removed section is refused. The review says, in
+the package's own plural noun, that the release adds the details the Home's
+manager can ask an app's plugin to fill in and that the update reads nothing.
+
+## `sheet_fill`: the filler (schema 1)
+
+**Built in group 3** (`internal/plugin/sheet_fill.go`). A top-level manifest key
+that replaces `project_facts`.
+
+```json
+"sheet_fill": {"schema_version": 1, "service_id": "…", "operation": "…",
+  "formats": ["…"], "skill": "…",
+  "home": {"provider_plugin_id": "…", "program_id": "…", "sheet_schema_version": 1},
+  "columns": ["…"]}
+```
+
+- The operation is on a declared service, `read_only`, timeout class `long`,
+  at least 32,768 output bytes, no scopes. 1 to 8 formats; 1 to 16 unique
+  column IDs. Types and limits come from the Home, not from here.
+- `skill` is the skill the fill run is given. Ori loads it from the installed
+  plugin and requires it to be listed on the role of the Home's recorded
+  assistant; otherwise the request is `needs_owner` with the plugin update.
+- A column is **fillable** for a row when the Home's installed package declares
+  it and an installed, enabled plugin on Ori's reviewed list declares
+  `sheet_fill` for that Home, format and column. The first plugin by name wins
+  for a format. No other filler is called.
+- A plugin that declares `sheet_fill` is never used as a `project_facts`
+  reader.
+
+## The fill operation (schema 1)
+
+```json
+in:  {"schema_version": 1, "columns": ["…"], "max_file_bytes": 33554432,
+      "files": [{"id": 0, "format": "…", "path": "/abs/…", "size": 123456}]}
+out: {"schema_version": 1, "files": [
+      {"id": 0, "result": "read", "cells": {"<column>": …}},
+      {"id": 1, "result": "unreadable"}]}
+```
+
+- `result` is `read`, `too_large`, `unreadable` or `failed`. `cells` is a
+  closed object keyed by column ID, present with `read`. An absent cell means
+  no value. A `read` result includes every requested list column, even empty;
+  one that does not is a failed row.
+- A file is named by its absolute path, built only from the fed folder, the
+  row's folder and its dated file, with its listed size and format. Ori holds
+  the file open through the call and afterwards checks the held file and a
+  fresh open. The plugin opens it without following links, read-only, and
+  requires the listed size.
+- Bounds a call: at most 8 files, 64 MiB of listed size, 32 MiB a file, 60
+  seconds, 262,144 output bytes, and no more files than the output limit
+  divided by 32,768. Bounds a fill: 10 minutes and 4 GiB.
+
+## The fill request and its receipt (schema 1)
+
+**Built in group 3**, with the owner's two controls. Stored in the library
+document as `fill_requests`, at most 8, never pruning one that is working.
+
+```json
+{"schema_version": 1, "id": "…", "request_key": "…", "boot_id": "…",
+ "started_by": "manager", "starter_name": "…", "filler_name": "…",
+ "columns": ["…"], "rows": 200, "state": "completed", "reason": "",
+ "counts": {"filled": 198, "too_large": 0, "unreadable": 1, "changed": 0,
+            "failed": 1, "left": 0},
+ "failed_rows": [{"row": "…", "reason": "unreadable"}],
+ "created_at": "…", "started_at": "…", "ended_at": "…"}
+```
+
+- `state` is `submitted`, `working`, `needs_owner`, `completed`, `stopped` or
+  `canceled`, named so that an A2A adapter can map them one to one. There is no
+  A2A code.
+- `needs_owner` reasons: `no_model`, `no_assistant`, `assistant_missing`,
+  `plugin_update`, `package_update`. `stopped` reasons: `plugin_failed` (no
+  call succeeded, or the plugin was turned off, updated or removed during the
+  fill: nothing more is asked of it, what was read stays and the rest is left),
+  `time_limit` (a fill limit was reached), `restarted`, `no_call`, `model_error`. `canceled` carries `details_off`, for a consent
+  switched off during the fill. A request made without the consent is refused
+  and leaves no receipt.
+- `completed` includes a fill where some rows failed. `failed_rows` is at most
+  20, each a row ID and a reason: those a retry may help (`failed`) first, then
+  `too_large`, `unreadable` and `changed`. A row is `changed` when its file is not
+  the one the listing saw before the call, after it, or when its result is saved.
+- `filled` is every row whose file was read. `empty` (left out when 0) is how many of
+  those held nothing for any requested column. A surface never calls an empty row
+  filled in, or learned: "4 of 7 songs filled in · 3 had nothing to fill in".
+- A fill that had nothing to fill is `completed` and leaves no receipt.
+- A Home that was never asked (no consent, given or switched off) has no status. Where
+  a fill could run, it has a `fill_offer` instead: the number of rows, counted under the
+  grant its owner would be giving. The Home's "Learn them" asks in the words of the
+  switch; Allow records the consent the folder agent's offer records (names scope,
+  source `learn_songs`, offer `home`) and then makes an owner's request. Not now records
+  nothing. A Home whose switch is off is never offered it.
+- What the Home shows is looked at when it is read: the newest request, how many
+  rows a request made now would fill, and why one would need the owner first. So
+  a `needs_owner` reason goes away when the owner has acted on it.
+- `package_update`: a filler names this Home and its package declares no sheet,
+  or an older one. `plugin_update`: the Home has a sheet and no reviewed, enabled
+  plugin fills it, or the assistant's role does not list the fill skill. A Home
+  neither applies to has no status, control or tool.
+- A row needs filling when it is a song, a filler covers its format, and for a
+  requested column's consent group nothing is saved for the current dated file
+  and that file is not recorded as too large or unreadable.
+- Storage records a consent group as read, not a column, so a request for one
+  column fills every fillable column of that column's group.
+- One fill a Home. A request while one is working returns the working one; a
+  repeated key returns the request it first created, and the same key with
+  different content is a conflict.
+
+**Built in group 4.** The manager asks with one tool, `home_library_fill_sheet`, which takes column
+IDs, row IDs or "all that need it", and a request key, and returns the ID,
+state and row count. It returns no row, path or value.
+
+## The fill run
+
+**Built in group 3.** One bounded run of the Home's recorded app assistant, with
+one tool, `fill_rows`, built for that run and offered to no other agent or run.
+
+- The prompt holds the skill, the column IDs and types, and the row count. It
+  holds no name, path or value.
+- `fill_rows` with no argument fills every pending row in batches and returns
+  counts and at most 20 failed rows. With one row ID it retries that row alone
+  and returns its result and the counts, at most twice a request, and accepts
+  only rows the request issued.
+- Ceilings: 42 tool calls, 8 model calls, each 60 seconds and 256 output
+  tokens. Ori ends the run without another model call when the first result
+  lists no failed row, so a clean fill is one model call at any size.
+- The assistant cannot write a cell. Consent is checked when the request
+  starts, when the tool starts, before and after every call, and at every save.
+- A call that fails, or answers outside the contract, fails its rows and keeps
+  nothing of them; the other calls go on. A details column a filler does not fill
+  keeps what was saved for the same file.
+- The Home's "Learn them" and "Try again" and the folder card's "Learn them" start one
+  for every row that needs it, and list nothing.
+
+## After a scan
+
+**Built in group 4** (`internal/projectlibrary/sheet_turn.go`). The manager's turn
+after a scan is told two counts: candidates with no ruling, and rows that need
+filling. The second is a part of its own, with only `home_library_fill_sheet` and
+at most two model calls; an accepted request ends that turn (`reason: "filling"`).
+A second bounded turn, today's brief with its own caps, runs when a fill ends,
+whoever asked for it, while that scan is still the latest, has no brief and had no
+second turn (`after_fill` on the scan's receipt). A scan with nothing to fill, or
+nothing that can be filled now, writes its brief in the first turn. A manager that
+does not ask leaves no brief (`reason: "not_filled"`) until someone does. Only the
+last scan of a batch is told; the others end `superseded`. A scan gets at most one
+brief. Ori never starts a fill by itself. A fill that ends while the first turn is
+still running is looked for when that turn is over, however it ends; a first turn
+that a restart cut off is over.
+
+A scan reads nothing inside a file and is announced at once. A caller that must
+finish a reviewed step of its own on the same library revision holds its scans'
+announcements until it is done (`HoldScanEvents`).
+
+## Where the code lives
+
+| Part | Place |
+| --- | --- |
+| Column types, limits, declaration check, cell check, text cleaning | `internal/homesheet` |
+| `sheet_fill` declaration and call | `internal/plugin/sheet_fill.go` |
+| `project_sheet` declaration | `internal/projecttemplates/assistant_program_home.go` |
+| Reading, outline | `internal/projectlibrary/reading*.go`, `outline.go` |
+| Request and receipt, run and tool, call and check, what a Home shows | `internal/projectlibrary/sheet_{request,run,call,status}.go` |
+| The one map from a column ID to a saved field | `internal/projectlibrary/sheet_columns.go` |
+| Wiring: team, assistant, model, skill, call | `internal/server/sheet_fill_host.go` |
+| The owner's route and page | `internal/sessionhttp/assistant_library_fill.go`, `library-fill.js` |
+
+An audit test refuses an application name, a file extension, a column name or a
+noun for a project in all of them except the last.
+
+## Retiring the old path
+
+**Done in group 4.** The `project_facts` call path, `read_listed_songs`, the read
+turn and the rule that only a scan starts a read are gone. The manifest key
+`project_facts` and the document's `facts_reads` stay decode-only, because both
+decode strictly and installed releases and saved Homes hold them. An installed
+release that declares only `project_facts` loads, is never called, and counts as
+one to update. Saved facts stay, and a file that was read and has not changed is
+not read again.
+
+## The Music package (`music-project-management`)
+
+- Plugin 0.6.0 → 0.7.0. Home declaration schema 1 and version 1 do not change.
+- `requires_host_features` gains `home_sheet_v1` at the end, five entries to
+  six.
+- The Home declaration gains `project_sheet` with exactly these columns:
+
+  | Column ID | Type | Limits | Consent group |
+  | --- | --- | --- | --- |
+  | `tempo_bpm` | `number` | 1 to 960 | `details` |
+  | `tempo_varies` | `flag` | | `details` |
+  | `length_seconds` | `number` | 0 to 360000 | `details` |
+  | `track_count` | `integer` | 0 to 10000 | `details` |
+  | `track_names` | `text_list` | 128 items, 80 characters | `names` |
+  | `markers` | `timed_text_list` | 128 items, 80 characters, 360000 seconds | `names` |
+
+- Every other field of the declaration stays byte-identical.
+  `allowed_project_attachments` does not change.
+- The reading's judgement goes into the existing skill
+  `music-project-management`. A new skill name would stop existing Homes taking
+  the update.
+
+## The REAPER plugin (`reaper-plugin`)
+
+- Plugin 0.13.0 → 0.14.0. Blueprint `reaper-song` 11 → 12. Project team
+  `reaper-song-team` stays schema 1, **version 1**: the Music package
+  allowlists exactly version 1. Workspace Surface protocol stays 1.
+- `requires_host_features` stays at eight: `home_sheet_v1` replaces
+  `project_facts_v1` as the eighth.
+- `project_facts` and the operation `project.facts.read` are replaced by
+  `sheet_fill` and the operation `sheet.fill` on `reaper-service`, format
+  `reaper`, Home provider `music-project-management`, program
+  `music-producer-assistant`, sheet schema 1, all six column IDs, skill
+  `reaper-sheet-fill`.
+- `reaper-sheet-fill` is a new skill listed on the role `reaper-assistant` in
+  `reaper-song`. It changes the team's digest, so each existing Home is asked
+  once to review the updated assistant.
+
+## Releases and floors
+
+Both releases were published and verified on 2026-12-01, and Ori's reviewed
+floors moved with the owner's approval: REAPER 0.13.0 → 0.14.0
+(`827c472ffa1c12df9c6389247cd39dab888350f7`, blueprint minimum 12) and Music
+0.6.0 → 0.7.0 (`d1f1fafd090d9e3ae53c5c10fb63a996eb35ca2a`). Both entries
+require `home_sheet_v1`, and REAPER's no longer lists `project_facts_v1`.
+`validateContribution` and `CheckRelease` require a release to declare every
+feature its entry lists, so a release from before the sheet cannot pass as
+reviewed. A floor changes nothing that is installed: a Home on the older pair
+keeps every saved value, and says which plugin to update.
+
+An older Ori that does not know `home_sheet_v1` steps down to the previous
+release of each plugin.

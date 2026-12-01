@@ -13,47 +13,55 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/johnjallday/ori-agent/internal/homesheet"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
-// The host reads no project file: an installed app plugin's reader does. These
-// tests are about what the library does with the facts a read returns (store,
+// The host reads no project file: an installed app plugin's filler does. These
+// tests are about what the library does with the facts a fill saves (store,
 // reconcile, query, clear, bound), so they need facts to arrive. fileReader
 // stands in for the plugin: it parses the fixture projects the builders in
-// song_names_clean_test.go write, and answers in the reader's own output shape.
-//
-// It is not a general parser, and it is not the reader's specification. That the
-// real plugin build stores what Ori's own reader stored was proved against the
-// plugin itself (assistant-reads-projects 4.6, recorded in the findings log).
+// song_names_clean_test.go write, and answers in the filler's own output shape.
+// It is not a general parser, and it is not the plugin's specification.
 
 // seedMusicTreeFacts saves the facts factsMusicTree's projects hold, through the
-// same fenced write the read turn uses, for a fixture whose scan was made without
-// a read turn and that needs the facts present: Single is 92 BPM, 2 tracks, 3:41;
-// Alternates is dated by Take B (96 BPM with tempo changes, 3 tracks, 1:15).
+// fenced write a fill uses, for a fixture that needs the facts present: Single is
+// 92 BPM, 2 tracks, 3:41; Alternates is dated by Take B (96 BPM with tempo changes,
+// 3 tracks, 1:15).
 func seedMusicTreeFacts(t *testing.T, r *Roots, scope Scope, scan Scan, root Root) {
 	t.Helper()
-	observed, err := r.Discover(context.Background(), scope, root.ID)
+	rows := fixtureRows(t, r, scope, root, []string{homesheet.GroupDetails})
+	cells := map[string]map[string]homesheet.Cell{
+		"Single":     {columnTempo: {Number: 92}, columnLength: {Number: 221}, columnTracks: {Number: 2}},
+		"Alternates": {columnTempo: {Number: 96}, columnVaries: {Flag: true}, columnLength: {Number: 75}, columnTracks: {Number: 3}},
+	}
+	var reads []rowRead
+	for _, row := range rows {
+		if want, ok := cells[row.Relative]; ok {
+			reads = append(reads, rowRead{fillRow: row, Asked: fixtureSheet().IDs(), Cells: want})
+		}
+	}
+	if moved, err := r.saveRows(scope, "seed-"+scan.ID, reads, fillGrant{}); err != nil || len(moved) != 0 || len(reads) != 2 {
+		t.Fatalf("seeding the fixture's facts: %d reads, moved %v, %v", len(reads), moved, err)
+	}
+}
+
+// fixtureRows are the rows a fill of the fixture's one format would resolve.
+func fixtureRows(t *testing.T, r *Roots, scope Scope, root Root, groups []string) []fillRow {
+	t.Helper()
+	doc, err := r.library.Read(scope)
 	if err != nil {
 		t.Fatal(err)
 	}
-	targets, grant, ok := r.songFactsTargets(scope, scan, observed)
-	if !ok {
-		t.Fatal("the Home gives no grant to read under")
-	}
-	facts := map[string]SongFacts{
-		"Single":     {TempoBPM: 92, LengthSeconds: 221, TrackCount: 2},
-		"Alternates": {TempoBPM: 96, TempoVaries: true, LengthSeconds: 75, TrackCount: 3},
-	}
-	var reads []songFactsRead
-	for _, target := range targets {
-		if want, ok := facts[target.Relative]; ok && target.Format == "reaper" {
-			reads = append(reads, songFactsRead{songFactsTarget: target, Facts: want})
+	sheet := fixtureSheet()
+	rows := rowsToFill(doc, nil, fillersFrom(installedList{fillerPlugin(reviewedPluginID(t), scope, sheet.IDs(), "reaper")}, scope, sheet), sheet, groups)
+	for i := range rows {
+		if !resolveRowNoGate(context.Background(), root, &rows[i]) {
+			t.Fatalf("the fixture's row %q could not be resolved", rows[i].Relative)
 		}
 	}
-	if saved, _, err := r.saveSongFacts(scope, scan, reads, grant); err != nil || saved != 2 {
-		t.Fatalf("seeding the fixture's facts: saved %d, %v", saved, err)
-	}
+	return rows
 }
 
 // fileReader is a plugin reader over real fixture files that remembers which
@@ -76,11 +84,20 @@ func (p *fileReader) take() []string {
 }
 
 func (p *fileReader) call(_ context.Context, _ plugin.InstalledPlugin, input json.RawMessage) (json.RawMessage, error) {
-	var in projectFactsInput
+	var in fillInput
 	if err := json.Unmarshal(input, &in); err != nil {
 		return nil, err
 	}
-	out := projectFactsOutput{SchemaVersion: 1}
+	type entry struct {
+		ID     int            `json:"id"`
+		Result string         `json:"result"`
+		Cells  map[string]any `json:"cells,omitempty"`
+	}
+	out := struct {
+		SchemaVersion int     `json:"schema_version"`
+		Files         []entry `json:"files"`
+	}{SchemaVersion: 1}
+	names := slices.Contains(in.Columns, columnNames)
 	for _, file := range in.Files {
 		p.mu.Lock()
 		before := p.before
@@ -89,12 +106,15 @@ func (p *fileReader) call(_ context.Context, _ plugin.InstalledPlugin, input jso
 		if before != nil {
 			before(file.Path)
 		}
-		result := projectFactsResult{ID: file.ID, Result: projectFactsFailed}
+		answer := entry{ID: file.ID, Result: "failed"}
 		if content, err := os.ReadFile(file.Path); err == nil && int64(len(content)) == file.Size {
-			result = parseFixtureProject(content, in.Names, in.MaxFileBytes)
-			result.ID = file.ID
+			parsed := parseFixtureProject(content, names, in.MaxFileBytes)
+			answer.Result = parsed.Result
+			if parsed.Result == fillResultRead {
+				answer.Cells = parsed.cells(names)
+			}
 		}
-		out.Files = append(out.Files, result)
+		out.Files = append(out.Files, answer)
 	}
 	return json.Marshal(out)
 }
@@ -104,8 +124,7 @@ func (p *fileReader) call(_ context.Context, _ plugin.InstalledPlugin, input jso
 func newFileReadFixture(t *testing.T) (*readFixture, *fileReader) {
 	t.Helper()
 	reader := &fileReader{}
-	f := newReadFixtureWith(t, fixtureOptions{reader: reader.call})
-	f.chat.alwaysCalls = true
+	f := newReadFixtureWith(t, fixtureOptions{filler: reader.call})
 	return f, reader
 }
 
@@ -114,8 +133,7 @@ func newFileReadFixture(t *testing.T) (*readFixture, *fileReader) {
 func newFileReadFixtureAt(t *testing.T, r *Roots, scope Scope, file workspace.Store, root Root) (*readFixture, *fileReader) {
 	t.Helper()
 	reader := &fileReader{}
-	f := wireReadFixture(t, r, scope, file, root, fixtureOptions{reader: reader.call, noConsent: true})
-	f.chat.alwaysCalls = true
+	f := wireReadFixture(t, r, scope, file, root, fixtureOptions{filler: reader.call, noConsent: true})
 	return f, reader
 }
 
@@ -124,8 +142,7 @@ func newFileReadFixtureAt(t *testing.T, r *Roots, scope Scope, file workspace.St
 func newFileReadFixtureWithoutConsent(t *testing.T) (*readFixture, *fileReader) {
 	t.Helper()
 	reader := &fileReader{}
-	f := newReadFixtureWith(t, fixtureOptions{reader: reader.call, noConsent: true})
-	f.chat.alwaysCalls = true
+	f := newReadFixtureWith(t, fixtureOptions{filler: reader.call, noConsent: true})
 	return f, reader
 }
 
@@ -136,20 +153,55 @@ const fixtureMaxLine = 256 << 10
 
 // parseFixtureProject reads the numbers, and when names is set the track names,
 // markers and regions, of a fixture project.
-func parseFixtureProject(content []byte, names bool, maxBytes int64) projectFactsResult {
-	unreadable := projectFactsResult{Result: projectFactsUnreadable}
+// fixtureProject is what one fixture file holds.
+type fixtureProject struct {
+	Result        string
+	TempoBPM      float64
+	TempoVaries   bool
+	LengthSeconds float64
+	TrackCount    int
+	Tracks        []string
+	Markers       []fixtureMarker
+}
+
+type fixtureMarker struct {
+	Name    string
+	At, End float64
+}
+
+// cells are its values by column, as a filler answers them.
+func (p fixtureProject) cells(names bool) map[string]any {
+	cells := map[string]any{columnTempo: p.TempoBPM, columnVaries: p.TempoVaries, columnLength: p.LengthSeconds, columnTracks: p.TrackCount}
+	if !names {
+		return cells
+	}
+	markers := []map[string]any{}
+	for _, m := range p.Markers {
+		item := map[string]any{"text": m.Name, "at": m.At}
+		if m.End > 0 {
+			item["end"] = m.End
+		}
+		markers = append(markers, item)
+	}
+	cells[columnNames] = map[string]any{"items": p.Tracks, "left_out": 0}
+	cells[columnMarkers] = map[string]any{"items": markers, "left_out": 0}
+	return cells
+}
+
+func parseFixtureProject(content []byte, names bool, maxBytes int64) fixtureProject {
+	unreadable := fixtureProject{Result: fillResultUnreadable}
 	if int64(len(content)) > maxBytes {
-		return projectFactsResult{Result: projectFactsTooLarge}
+		return fixtureProject{Result: fillResultTooLarge}
 	}
 	if bytes.IndexByte(content, 0) >= 0 {
 		return unreadable
 	}
 	for _, raw := range bytes.Split(content, []byte("\n")) {
 		if len(raw) > fixtureMaxLine {
-			return projectFactsResult{Result: projectFactsTooLarge}
+			return fixtureProject{Result: fillResultTooLarge}
 		}
 	}
-	res := projectFactsResult{Result: projectFactsRead}
+	res := fixtureProject{Result: fillResultRead}
 	var (
 		stack                                       []string
 		points                                      []float64
@@ -244,7 +296,7 @@ func parseFixtureProject(content []byte, names bool, maxBytes int64) projectFact
 					regionNumbers[len(res.Markers)] = index
 					openRegions = append(openRegions, len(res.Markers))
 				}
-				res.Markers = append(res.Markers, projectFactsMarker{Name: values[3], At: at})
+				res.Markers = append(res.Markers, fixtureMarker{Name: values[3], At: at})
 			case depth == 2 && top == "TEMPOENVEX" && fields[0] == "PT" && len(fields) > 2:
 				if v, ok := number(fields[2]); ok && v >= 1 && v <= 960 {
 					points = append(points, v)
@@ -286,7 +338,7 @@ func parseFixtureProject(content []byte, names bool, maxBytes int64) projectFact
 			res.Tracks = []string{}
 		}
 		if res.Markers == nil {
-			res.Markers = []projectFactsMarker{}
+			res.Markers = []fixtureMarker{}
 		}
 	}
 	return res

@@ -49,12 +49,17 @@ type WorkspaceToolProvider struct {
 	// a global agent fallback with the same name cannot substitute for it.
 	executingInstanceID    string
 	projectLibraryEvidence func(projectlibrary.Scope, *workspace.Workspace) bool
+	homeSheet              func(projectlibrary.Scope) bool
+	homeFiller             func() HomeFiller
 	recentChat             *recentChatAccess // request-local; never wired by a background tool factory
 	// resourceCatalogs reaches the resource catalog service for the two
 	// lookup tools; authority comes only from this provider's bound context.
 	resourceCatalogs func() *resourcecatalog.Service
 	// managerRun is set only by the host's scan-review runner.
 	managerRun projectlibrary.ManagerRunContext
+	// ownerHomeChat is set only for an interactive chat on the workspace's own
+	// surface, with no ticket; never by a background tool factory.
+	ownerHomeChat bool
 
 	// Optional dependencies for management tools (Phase 2)
 	agentStore    store.Store
@@ -302,6 +307,12 @@ func (p *WorkspaceToolProvider) Tools() []toolapi.Tool {
 		// reads song details; a Manager chat never gets it.
 		if p.managerRun.ScanID != "" && p.managerRun.Brief {
 			tools = append(tools, p.librarySaveBriefTool())
+		}
+		if p.libraryReadingEnabled() {
+			tools = append(tools, p.libraryOutlineTool(), p.librarySuggestReadingTool())
+		}
+		if p.libraryFillEnabled() {
+			tools = append(tools, p.libraryFillSheetTool())
 		}
 	}
 

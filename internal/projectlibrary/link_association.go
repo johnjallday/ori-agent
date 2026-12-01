@@ -289,7 +289,11 @@ func (s *Store) CommitLinkedProject(scope Scope, projectID, token, key string) (
 					at := s.now().UTC()
 					r.ConsumedAt = &at
 					if entryID != "" {
-						entry := sessionEntry(*current, entryID)
+						// Any entry, a left-out one too: with its own workspace it stays.
+						entry := catalogEntry(*current, entryID)
+						if entry == nil {
+							return "", ErrConflict
+						}
 						entry.Link = &link
 						entry.Revision++
 						return entryID, nil

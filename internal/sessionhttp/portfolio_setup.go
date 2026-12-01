@@ -240,7 +240,7 @@ func (h *Handler) FindPortfolioSong(ownerUserID, homeID, folder string) (string,
 		return "", ErrLibrarySongNotListed
 	}
 	found := ""
-	for _, entry := range doc.Entries {
+	for _, entry := range doc.KeptEntries() {
 		for _, observed := range entry.Observations {
 			if observed.RootID == root.ID && observed.RelativeFolder == relative {
 				if found != "" && found != entry.ID {
@@ -341,7 +341,7 @@ func listingPartial(scan projectlibrary.Scan) bool {
 // listedUnder counts the catalog rows observed under one root.
 func listedUnder(doc projectlibrary.Document, rootID string) int {
 	count := 0
-	for _, entry := range doc.Entries {
+	for _, entry := range doc.KeptEntries() {
 		for _, observation := range entry.Observations {
 			if observation.RootID == rootID {
 				count++

@@ -121,6 +121,17 @@ func providerUpgradeProjectCardAddition(plural string) string {
 	return "Adds the package's words for the " + plural + " card and roster. Nothing else changes."
 }
 
+// providerUpgradeProjectSheetAddition is the review's line for a release that
+// adds the Home's sheet. It names the package's own plural for its projects and
+// no column, and that the upgrade itself reads nothing.
+func providerUpgradeProjectSheetAddition(plural string) string {
+	plural = strings.ToLower(strings.TrimSpace(plural))
+	if plural == "" {
+		plural = "projects"
+	}
+	return "Adds the details of your " + plural + " that this Home's manager can ask an app's plugin to fill in. This update reads nothing."
+}
+
 // providerUpgradeResourceAddition is the review's line for a release that lets
 // the Home have a resource workspace: the Home package's own label for it,
 // that the upgrade creates and reads nothing, and what will be shared once
@@ -286,6 +297,9 @@ func (h *Handler) respondProviderUpgradeReview(w http.ResponseWriter, r *http.Re
 		}
 		if program.AddsProjectCard {
 			view.Additions = append(view.Additions, providerUpgradeProjectCardAddition(program.ProjectCardNounPlural))
+		}
+		if program.AddsProjectSheet {
+			view.Additions = append(view.Additions, providerUpgradeProjectSheetAddition(program.ProjectSheetNounPlural))
 		}
 		for _, attachment := range program.AddsResourceAttachments {
 			view.Additions = append(view.Additions, providerUpgradeResourceAddition(attachment.Label))

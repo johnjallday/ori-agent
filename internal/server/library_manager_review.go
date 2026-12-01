@@ -24,10 +24,12 @@ func (b *ServerBuilder) wireLibraryManagerReview() {
 		return
 	}
 	library := projectlibrary.NewStore(b.workspaceStore).
-		WithProviderEvidence(b.sessionHandler.AssistantLibraryProviderEvidence)
+		WithProviderEvidence(b.sessionHandler.AssistantLibraryProviderEvidence).WithSheet(b.sessionHandler.HomeDeclaresSheet)
 	runner := projectlibrary.NewManagerRunner(library, projectlibrary.ManagerRunHost{
-		Tools: b.libraryManagerReviewTools,
-		Model: b.libraryManagerModel,
+		Tools:    b.libraryManagerReviewTools,
+		Model:    b.libraryManagerModel,
+		Guidance: b.libraryManagerGuidance,
+		Fills:    managerFills{b},
 		TokenBudget: func() int {
 			if b.configManager == nil {
 				return 0
@@ -35,6 +37,7 @@ func (b *ServerBuilder) wireLibraryManagerReview() {
 			return b.configManager.GetLibraryManagerTokenBudget()
 		},
 	})
+	b.libraryManagerRunner = runner
 	b.eventBus.Subscribe(runner.HandleScanCompleted, func(event workspace.Event) bool {
 		return event.Type == workspace.EventLibraryScanCompleted
 	})
@@ -54,8 +57,21 @@ func (b *ServerBuilder) libraryManagerReviewTools(authority projectlibrary.Manag
 	provider.SetExecutingAgent(authority.AgentName)
 	provider.SetExecutingInstanceID(authority.AgentInstanceID)
 	provider.SetProjectLibraryEvidence(b.sessionHandler.AssistantLibraryProviderEvidence)
+	provider.SetHomeSheet(b.sessionHandler.HomeDeclaresSheet)
+	provider.SetHomeFiller(b.homeFiller)
 	provider.SetManagerRun(authority.Run)
 	return provider.Tools()
+}
+
+// libraryManagerGuidance is the bound Manager's declared skill text, read by
+// the same strict rule as arrangement planning: the Home's pinned package, the
+// Manager's own trusted binding, the installed bytes. Anything else is "".
+func (b *ServerBuilder) libraryManagerGuidance(_ context.Context, authority projectlibrary.ManagerAuthority) string {
+	guidance, err := b.homeRoleGuidance(authority)
+	if err != nil {
+		return ""
+	}
+	return guidance
 }
 
 // libraryManagerModel resolves the bound Manager's own model from its

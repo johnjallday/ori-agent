@@ -59,7 +59,7 @@ func (s *Store) ReadFilesMarks(scope Scope, home *workspace.Workspace) (FilesMar
 			if root.Path != feed.anchor || root.RevokedAt != nil || slices.Contains(state.ProjectLibraryInactiveRoots, root.ID) {
 				continue
 			}
-			addFilesProjects(view.Projects, feed.WorkspaceID, members[feed.WorkspaceID].AnchorDirectoryReferenceID(), root, doc.Entries)
+			addFilesProjects(view.Projects, feed.WorkspaceID, members[feed.WorkspaceID].AnchorDirectoryReferenceID(), root, doc.KeptEntries())
 		}
 	}
 	return view, nil

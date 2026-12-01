@@ -116,10 +116,9 @@ func TestSongName_CleansWhatIsKeptAndDropsWhatIsNot(t *testing.T) {
 		{"a path after a word", "Bounce /Users/me/out.wav", "", false},
 		{"a path after a bracket", "Kick (/Users/me/kick.wav)", "", false},
 	}
-	var scratch songNameScratch
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, ok := songName([]byte(tc.raw), &scratch)
+			got, ok := songName([]byte(tc.raw))
 			if ok != tc.ok || got != tc.want {
 				t.Fatalf("songName(%q) = %q, %v; want %q, %v", tc.raw, got, ok, tc.want, tc.ok)
 			}
@@ -138,9 +137,8 @@ func TestSongName_EveryKeptNameIsOneTheLoaderAccepts(t *testing.T) {
 		strings.Repeat("🥁", 80), strings.Repeat("🥁", 200), strings.Repeat("a", 80) + " ", " " + strings.Repeat("b", 79),
 		"a\u202eb", "mixed \x00 \xff 🥁 end", `quote " and \ backslash`, "\u00a0nbsp\u00a0", "\u3000wide space\u3000",
 	}
-	var scratch songNameScratch
 	for _, raw := range inputs {
-		name, ok := songName([]byte(raw), &scratch)
+		name, ok := songName([]byte(raw))
 		if !ok {
 			continue
 		}

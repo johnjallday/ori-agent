@@ -165,7 +165,7 @@ func (o reviewedLibraryOpener) Exists(scope projectlibrary.Scope, entryID string
 	if err != nil {
 		return false, err
 	}
-	for _, entry := range doc.Entries {
+	for _, entry := range doc.KeptEntries() {
 		if entry.ID == entryID {
 			return true, nil
 		}

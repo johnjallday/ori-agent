@@ -46,8 +46,24 @@ type CollectionCatalogMembers struct {
 	NextOffset *int                      `json:"next_offset,omitempty"`
 }
 
-func collectionCard(c LogicalCollection) CollectionCard {
-	return CollectionCard{ID: c.ID, Name: c.Name, Revision: c.Revision, Members: len(c.EntryIDs), ArrangementID: c.ArrangementID}
+func (d Document) collectionCard(c LogicalCollection) CollectionCard {
+	return CollectionCard{ID: c.ID, Name: c.Name, Revision: c.Revision, Members: len(d.keptMembers(c)), ArrangementID: c.ArrangementID}
+}
+
+// keptMembers are a collection's members without those the Home's readings
+// leave out. Membership itself is the owner's and never changes here.
+func (d Document) keptMembers(c LogicalCollection) []string {
+	index := d.readingIndex()
+	if index.roots == nil {
+		return slices.Clone(c.EntryIDs)
+	}
+	left := map[string]bool{}
+	for _, entry := range d.Entries {
+		if index.leftOut(entry) {
+			left[entry.ID] = true
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(c.EntryIDs), func(id string) bool { return left[id] })
 }
 
 // A comparison pin, not a credential, cursor capability or review token. Scope
@@ -112,7 +128,7 @@ func (s *Store) CollectionCatalog(ctx context.Context, scope Scope, pin string, 
 	end := min(offset+20, len(collections))
 	page := CollectionCatalogPage{Collections: []CollectionCard{}, ContextPin: current, Revision: doc.Revision, Offset: offset, Total: len(collections)}
 	for _, c := range collections[offset:end] {
-		page.Collections = append(page.Collections, collectionCard(c))
+		page.Collections = append(page.Collections, doc.collectionCard(c))
 	}
 	if end < len(collections) {
 		page.NextOffset = &end
@@ -146,7 +162,7 @@ func (s *Store) CollectionMembers(ctx context.Context, scope Scope, id, pin stri
 		return fail, ErrUnavailable
 	}
 	collection := doc.Collections[index]
-	ids := slices.Clone(collection.EntryIDs)
+	ids := doc.keptMembers(collection)
 	slices.Sort(ids)
 	if offset > len(ids) || (offset == len(ids) && offset != 0) {
 		return fail, ErrConflict
@@ -163,7 +179,7 @@ func (s *Store) CollectionMembers(ctx context.Context, scope Scope, id, pin stri
 		entries[entry.ID] = entry
 	}
 	end := min(offset+50, len(ids))
-	page := CollectionCatalogMembers{Collection: collectionCard(collection), ContextPin: pin, Revision: doc.Revision, Offset: offset, Total: len(ids), Members: []CollectionCatalogMember{}}
+	page := CollectionCatalogMembers{Collection: doc.collectionCard(collection), ContextPin: pin, Revision: doc.Revision, Offset: offset, Total: len(ids), Members: []CollectionCatalogMember{}}
 	for _, id := range ids[offset:end] {
 		entry, ok := entries[id]
 		if !ok {

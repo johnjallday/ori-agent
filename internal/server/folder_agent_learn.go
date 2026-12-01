@@ -24,14 +24,19 @@ type folderAgentLearnLibrary interface {
 	FolderAgentSongs(ownerUserID, homeID, rootID string) ([]projectlibrary.LearnedSong, error)
 }
 
+// folderAgentFiller is the part of the library's fill runner "Learn them" uses.
+type folderAgentFiller interface {
+	Offered(scope projectlibrary.Scope) bool
+	RequestAndWait(ctx context.Context, scope projectlibrary.Scope, ask projectlibrary.FillAsk) (projectlibrary.FillRequest, error)
+}
+
 // folderAgentSongs is the folder agent's side of the Home's song-details
 // consent and of reading the songs under it (folderagent.Songs).
 //
-// The consent is the Home's, and the library's fact pass is the only thing that
-// opens a project file: it opens none without an active consent, at the start,
-// between batches and when it saves. This type grants the consent for the
-// owner's "Learn them" and lists the folder's songs again so that pass reads
-// them; it never reads a file itself.
+// The consent is the Home's, and a fill is the only thing that has a project file
+// opened: none without an active consent, at the start, around every call and when
+// it saves. This type grants the consent for the owner's "Learn them" and asks for
+// the fill; it never reads a file itself.
 type folderAgentSongs struct {
 	consents *workspace.SongDetailsConsents
 	store    interface {
@@ -41,8 +46,8 @@ type folderAgentSongs struct {
 	// library is resolved when used: the session handler may not exist yet when
 	// the folder agent is wired.
 	library func() folderAgentLearnLibrary
-	// runner is the Home assistant's read turn, resolved when used.
-	runner func() *projectlibrary.FactsReadRunner
+	// fills is the Home's fill runner, resolved when used; nil when there is none.
+	fills func() folderAgentFiller
 	// installed lists the installed plugins, for naming the one that reads.
 	installed func() ([]plugin.InstalledPlugin, error)
 	token     func() string
@@ -59,11 +64,11 @@ func newFolderAgentSongs(b *ServerBuilder) folderAgentSongs {
 			}
 			return b.sessionHandler
 		},
-		runner: func() *projectlibrary.FactsReadRunner {
-			if b.sessionHandler == nil {
-				return nil
+		fills: func() folderAgentFiller {
+			if runner := b.sessionHandler.FillRunner(); runner != nil {
+				return runner
 			}
-			return b.sessionHandler.FactsReadRunner()
+			return nil
 		},
 		installed: func() ([]plugin.InstalledPlugin, error) {
 			if b.pluginHandler == nil {
@@ -130,54 +135,76 @@ func (f folderAgentSongs) Grant(_ context.Context, _, workspaceID, homeID string
 	return err
 }
 
-// Learn lists the folder's songs again under a fresh key, so each scan's fact
-// pass reads the songs the Home now has a consent for, and adds up the passes'
-// progress. Done is clamped to total: a song that is in two listings is counted
-// once. A listing that cannot be made, or a pass that ended early, leaves the
-// reading "stopped"; what was read stays read.
+// Learn is "Learn them" and "Try again" (docs/architecture/home-sheet.md): one fill
+// request for every row of the Home that needs it, with nothing listed again. Done
+// and Read are this folder's. Without an active consent, or in a Home nothing
+// installed fills, it ends stopped; what was read stays read.
 func (f folderAgentSongs) Learn(ctx context.Context, rec folderagent.Record, homeID string, total int, report func(folderagent.Learning)) folderagent.Learning {
 	progress := &learnProgress{total: total, report: report}
 	library := f.library()
-	if library == nil || f.anchor == nil {
-		return progress.final(false)
+	if library == nil || f.anchor == nil || f.fills == nil || f.store == nil {
+		return progress.stop("")
 	}
-	// The pass would open nothing without a consent anyway; not listing at all
-	// keeps this from looking like a reading that happened.
 	if state, _, err := f.consents.ReadScope(homeID); err != nil || state != workspace.SongDetailsOn {
-		return progress.final(false)
+		return progress.stop("")
 	}
 	folder, err := f.anchor(rec.WorkspaceID)
 	if err != nil {
-		return progress.final(false)
+		return progress.stop("")
 	}
 	state, err := library.PortfolioLibraryState(rec.OwnerUserID, homeID, folder)
 	if err != nil || state.RootID == "" {
-		return progress.final(false)
+		return progress.stop("")
 	}
-	key := "folder-agent-" + rec.WorkspaceID + "-learn-" + f.token()
-	ctx = projectlibrary.WithSongFactsProgress(ctx, progress.note)
-	// The songs an app plugin reads are gathered across the listing's scans and
-	// read in one turn by the Home's assistant, so one press makes one turn. The
-	// scans' events are held until that read ends.
-	ctx, collector := projectlibrary.WithDeferredFactsRead(ctx)
-	listing, err := listFolderAgentSongs(ctx, library, rec, rec.OwnerUserID, homeID, state.RootID, key, "", "", nil, func(string, string, string) {})
+	runner := f.fills()
+	home, err := f.store.Get(homeID)
+	if runner == nil || err != nil || home == nil {
+		return progress.stop("")
+	}
+	scope, ok := projectlibrary.HomeScope(home)
+	if !ok {
+		return progress.stop("")
+	}
+	if !runner.Offered(scope) {
+		return progress.stop(f.notOffered())
+	}
+	request, err := runner.RequestAndWait(ctx, scope, projectlibrary.FillAsk{StartedBy: projectlibrary.FillByOwner,
+		RequestKey: "folder-agent-" + rec.WorkspaceID + "-learn-" + f.token(), Progress: func(p projectlibrary.FillProgress) {
+			if p.RootID == state.RootID {
+				progress.note(p)
+			}
+		}})
 	if err != nil {
-		logger.Warn("Folder agent could not list the songs to read them", logger.Fields{"workspace_id": rec.WorkspaceID, "error": err.Error()})
+		logger.Warn("Folder agent could not ask for the songs to be filled in", logger.Fields{"workspace_id": rec.WorkspaceID, "error": err.Error()})
+		return progress.stop("")
 	}
-	// Whatever was gathered is read (or stopped with its reason) and its held
-	// events published, even when the listing ended early.
-	if slices := collector.Slices(); len(slices) > 0 && f.runner != nil {
-		if runner := f.runner(); runner != nil {
-			progress.readEnded(runner.Read(ctx, slices, projectlibrary.FactsReadByLearn))
+	// What this folder now holds, whoever filled it: some of its songs may have
+	// been filled before, or by a request already working.
+	if songs, err := library.FolderAgentSongs(rec.OwnerUserID, homeID, state.RootID); err == nil {
+		read, empty := 0, 0
+		for _, song := range songs {
+			if song.Names != nil && song.NotRead == "" {
+				read++
+			}
+			if song.Empty() {
+				empty++
+			}
 		}
+		progress.hold(read, empty)
 	}
-	// A folder of songs the listing never reached is a reading that did not
-	// happen, not one that found nothing to read: it ends "stopped", and what was
-	// read stays read.
-	if err == nil && listing.unreached > 0 {
-		logger.Warn("Folder agent could not reach every folder of songs to read them", logger.Fields{"workspace_id": rec.WorkspaceID, "folders": listing.unreached})
+	return progress.end(request)
+}
+
+// notOffered is why nothing installed can fill this Home: the app plugin that is
+// installed needs its update, or there is none ("").
+func (f folderAgentSongs) notOffered() string {
+	if f.installed == nil {
+		return ""
 	}
-	return progress.final(err == nil && listing.unreached == 0 && !listing.partial)
+	if installed, err := f.installed(); err == nil && projectlibrary.ReaderUpdateName(installed) != "" {
+		return folderagent.LearningReasonPluginUpdate
+	}
+	return ""
 }
 
 // Facts is this folder's songs with what was learned from each, for the folder's
@@ -231,51 +258,29 @@ func learnedSongs(in []projectlibrary.LearnedSong) []folderlook.Song {
 	return out
 }
 
-// learnProgress adds up the fact passes of one reading. Each scan runs its own
-// pass and reports within it; this keeps the running totals across them. It is
-// called from inside the library's pass, so it only notes and reports (the
-// report itself never blocks).
+// learnProgress is how far a fill has got in one folder, in the card's words. It is
+// called from inside the fill, so it only notes and reports (the report itself
+// never blocks).
 type learnProgress struct {
-	mu     sync.Mutex
-	total  int
-	report func(folderagent.Learning)
-	// doneBefore and readBefore are the finished passes' totals.
-	doneBefore, readBefore int
-	current                projectlibrary.SongFactsProgress
-	song                   string
-	stopped                bool
-	// reader is the app assistant reading the songs; reason why its read
-	// stopped (a folderagent.LearningReason* code), "" when it did not.
-	reader, reason string
+	mu         sync.Mutex
+	total      int
+	report     func(folderagent.Learning)
+	done, read int
+	// empty is how many of the read songs held nothing, known once it has ended.
+	empty int
+	song  string
+	// reader is the app assistant that fills.
+	reader string
 }
 
-// readEnded takes the outcome of the Home assistant's read turn. Its reason
-// codes are the library's, which the folder agent names the same way.
-func (p *learnProgress) readEnded(run projectlibrary.FactsReadRun) {
+// note takes a running fill's progress in this folder. The songs the fill does
+// not need to read count as already done.
+func (p *learnProgress) note(fp projectlibrary.FillProgress) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	if run.AgentName != "" {
-		p.reader = run.AgentName
-	}
-	if run.Status == "stopped" {
-		p.stopped = true
-		p.reason = run.Reason
-	}
-}
-
-func (p *learnProgress) note(sp projectlibrary.SongFactsProgress) {
-	p.mu.Lock()
-	if sp.Reader != "" {
-		p.reader = sp.Reader
-	}
-	if sp.Finished {
-		p.doneBefore += sp.Targets
-		p.readBefore += sp.Read
-		p.current = projectlibrary.SongFactsProgress{}
-		p.stopped = p.stopped || sp.Stopped != ""
-	} else {
-		p.current = sp
-		p.song = sp.Song
+	before := max(p.total-fp.Total, 0)
+	p.done, p.read, p.song = before+fp.Done, before+fp.Filled, fp.Row
+	if fp.Filler != "" {
+		p.reader = fp.Filler
 	}
 	snapshot := p.snapshotLocked(folderagent.LearningRunning)
 	p.mu.Unlock()
@@ -284,30 +289,43 @@ func (p *learnProgress) note(sp projectlibrary.SongFactsProgress) {
 	}
 }
 
-func (p *learnProgress) snapshotLocked(status string) folderagent.Learning {
-	return folderagent.Learning{
-		Status: status, Total: p.total,
-		Done: min(p.total, p.doneBefore+p.current.Done),
-		Read: min(p.total, p.readBefore+p.current.Read),
-		Song: p.song, Reader: p.reader,
-	}
-}
-
-// final is how the reading ended: done when every listing was made and no pass
-// stopped early, stopped otherwise.
-func (p *learnProgress) final(listed bool) folderagent.Learning {
+// hold records how many of the folder's songs are read now, and how many of those
+// held nothing.
+func (p *learnProgress) hold(read, empty int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	status := folderagent.LearningDone
-	if !listed || p.stopped {
-		status = folderagent.LearningStopped
+	p.read, p.empty = read, empty
+}
+
+func (p *learnProgress) snapshotLocked(status string) folderagent.Learning {
+	return folderagent.Learning{Status: status, Total: p.total, Done: min(p.total, p.done), Read: min(p.total, p.read),
+		Empty: min(p.total, p.empty), Song: p.song, Reader: p.reader}
+}
+
+// end is how a fill ended: one some rows of which failed is done, as any reading
+// that could not read a song is.
+func (p *learnProgress) end(request projectlibrary.FillRequest) folderagent.Learning {
+	p.mu.Lock()
+	if request.FillerName != "" {
+		p.reader = request.FillerName
 	}
-	l := p.snapshotLocked(status)
-	l.Song = ""
-	if status == folderagent.LearningDone {
-		l.Done = p.total
-	} else {
-		l.Reason = p.reason
+	p.mu.Unlock()
+	if request.State != projectlibrary.FillCompleted {
+		return p.stop(request.Reason)
 	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	l := p.snapshotLocked(folderagent.LearningDone)
+	l.Song, l.Done = "", p.total
+	return l
+}
+
+// stop ends the reading with its reason (a folderagent.LearningReason* code, which
+// are the library's fill reasons), or none.
+func (p *learnProgress) stop(reason string) folderagent.Learning {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	l := p.snapshotLocked(folderagent.LearningStopped)
+	l.Song, l.Reason = "", reason
 	return l
 }

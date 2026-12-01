@@ -113,7 +113,7 @@ func (h *Handler) libraryEntryExists(w http.ResponseWriter, scope projectlibrary
 		respondLibraryActionError(w, err)
 		return false
 	}
-	for _, entry := range doc.Entries {
+	for _, entry := range doc.KeptEntries() {
 		if entry.ID == entryID {
 			return true
 		}

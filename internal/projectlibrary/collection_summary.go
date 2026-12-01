@@ -77,7 +77,7 @@ func summarizeCollection(doc Document, inactive map[string]bool, factsOn bool, n
 	length := make([]int, len(summaryLengthBands))
 	tracks := make([]int, len(summaryTrackBands))
 	summary := CollectionSummary{Recent: []SummarySong{}}
-	for _, entry := range doc.Entries {
+	for _, entry := range doc.KeptEntries() {
 		var dated *Observation
 		for i := range entry.Observations {
 			observed := &entry.Observations[i]

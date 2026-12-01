@@ -1,5 +1,7 @@
 import { clearLibraryReturn, readLibraryReturn, writeLibraryReturn } from './library-return.js';
 import {
+  FACT_COLUMNS,
+  factCell,
   lastSavedLabel,
   libraryOpenAction,
   libraryOpenChoices,
@@ -24,6 +26,8 @@ import { mountHomeArrangementPlanner } from './home-arrangement.js';
 import { mountCollectionReview } from './home-collection-review.js';
 import { mountHomeCollections } from './home-collections.js';
 import { libraryFreshness } from './library-freshness.js';
+import { confirmMessage, renderReadings } from './library-reading.js';
+import { fillRunning, libraryFillOfferView, libraryFillView } from './library-fill.js';
 import {
   LibraryBrowserState,
   ReadEpoch,
@@ -49,6 +53,9 @@ export {
   libraryOpenedMessage,
   songFactsLabel
 } from './library-open.js';
+
+// How often the page looks again while a fill runs.
+const FILL_POLL_MS = 3000;
 
 function label(value) {
   return String(value == null || value === '' ? 'Unknown' : value).replaceAll('_', ' ');
@@ -484,6 +491,13 @@ const SHORT_MONTHS = [
 // Why a Home that reads song details has no brief for its latest scan.
 // `manager` is "your Portfolio Manager" (or "your Manager").
 function briefMissingText(run, manager) {
+  // The brief waits for a fill: its own turn, when there was one, says the rest.
+  if (run?.after_fill && typeof run.after_fill === 'object')
+    return briefMissingText({ ...run.after_fill, after_fill: null }, manager);
+  if (run?.status === 'finished' && run.reason === 'filling')
+    return `${manager[0].toUpperCase()}${manager.slice(1)} describes your collection once the details are filled in.`;
+  if (run?.status === 'finished' && run.reason === 'not_filled')
+    return `No brief yet: ${manager} did not ask for the details to be filled in.`;
   if (run?.status === 'started')
     return `${manager[0].toUpperCase()}${manager.slice(1)} is describing your collection…`;
   if (run?.status === 'skipped') {
@@ -520,7 +534,7 @@ export function libraryBriefView(page, run, songDetails = { state: 'on' }) {
       text,
       provenance: `Written by ${by} after the scan${when}${model ? ` · ${model}` : ''}`
     };
-  } else if (run?.mode === 'brief' && songDetails?.state === 'on') {
+  } else if ((run?.mode === 'brief' || run?.after_fill) && songDetails?.state === 'on') {
     view.note = briefMissingText(run, manager);
   }
   return view;
@@ -615,71 +629,6 @@ export function librarySharingView(sharing, readOnly = false, songDetails = null
     view.action = { id: 'readd', label: 'Add the assistant again' };
   }
   return view;
-}
-
-// libraryFactsReadView words the Home assistant's newest song-reading turn
-// (assistant-reads-projects FR33, FR35): who is reading while it runs, and for
-// a stopped one why, with the one thing to do about it. Nothing when the read
-// finished or there is none. Try again on the Home is the root's own Scan; there
-// is no fallback reader behind any reason.
-export function libraryFactsReadView(run, role = 'assistant') {
-  if (!run || typeof run !== 'object') return null;
-  const who = String(run.agent_name || '').trim() || `Your ${role}`;
-  const targets = Number(run.targets) || 0;
-  const done = Math.max(0, targets - (Number(run.left) || 0));
-  if (run.status === 'started') {
-    return {
-      status: 'running',
-      text: `${who} is reading ${targets} ${targets === 1 ? 'song' : 'songs'}…`,
-      action: null
-    };
-  }
-  if (run.status !== 'stopped') return null;
-  const retry = { id: 'rescan', label: 'Try again' };
-  switch (run.reason) {
-    case 'no_model':
-      return {
-        status: 'stopped',
-        text: `${who} has no model, so the songs were not read.`,
-        action: { id: 'link', label: 'Choose a model', href: '/settings' },
-        retry
-      };
-    case 'assistant_missing':
-      return {
-        status: 'stopped',
-        text: `Your ${role} is gone, so the songs were not read.`,
-        action: null,
-        retry
-      };
-    case 'no_assistant':
-      return {
-        status: 'stopped',
-        text: `This Home has no ${role} to read the songs yet.`,
-        action: null
-      };
-    case 'plugin_update':
-      return {
-        status: 'stopped',
-        text: 'The plugin cannot read songs yet. Update it to read them.',
-        action: { id: 'link', label: 'Update', href: '/plugins' }
-      };
-    case 'plugin_failed':
-    case 'time_limit':
-      return {
-        status: 'stopped',
-        text: `Reading stopped after ${done} of ${targets} songs.`,
-        action: retry
-      };
-    case 'restarted':
-      return { status: 'stopped', text: 'Reading stopped when Ori restarted.', action: retry };
-    case 'details_off':
-      return { status: 'stopped', text: 'Song details are off for this Home.', action: null };
-    case 'no_call':
-    case 'model_error':
-      return { status: 'stopped', text: `${who} did not start the reading.`, action: retry };
-    default:
-      return null;
-  }
 }
 
 // The library's intro: what reading this Home's folders does. A Home whose
@@ -1194,7 +1143,13 @@ export class ProjectLibraryPanel {
       ?.addEventListener('click', event => void this.runSharingAction(event.currentTarget));
     document
       .getElementById('projectLibraryFactsReadRetry')
-      ?.addEventListener('click', event => void this.rescanAll(event.currentTarget));
+      ?.addEventListener('click', event => void this.runFactsReadAction(event.currentTarget));
+    document
+      .getElementById('projectLibraryLearnAllow')
+      ?.addEventListener('click', event => void this.answerLearn(true, event.currentTarget));
+    document
+      .getElementById('projectLibraryLearnDecline')
+      ?.addEventListener('click', event => void this.answerLearn(false, event.currentTarget));
     document
       .getElementById('projectLibrarySongDetailsSwitch')
       ?.addEventListener('change', event => void this.setSongDetails(event.currentTarget));
@@ -1589,6 +1544,7 @@ export class ProjectLibraryPanel {
       await this.restoreQueue();
       this.renderQueueControls();
       await this.loadSummary();
+      await this.renderReading();
       await this.renderRecent();
       await this.renderPendingLinks();
       await this.renderProposals({ loaded: true });
@@ -1933,14 +1889,238 @@ export class ProjectLibraryPanel {
     return projectWords(this.summary?.words);
   }
 
-  // The Home assistant's song-reading turn: who is reading while it runs, and
-  // why a stopped one stopped with its one action. It rides the summary read:
-  // no extra request. Try again is this Home's own Scan.
+  // What counts as one of the Home's projects: the Manager's suggestion to
+  // review and what is left out. The summary says whether there is anything to
+  // show, so a Home with no reading asks for nothing more.
+  async renderReading() {
+    const section = document.getElementById('projectLibraryReading');
+    const title = document.getElementById('projectLibraryReadingTitle');
+    const body = document.getElementById('projectLibraryReadingBody');
+    if (!section || !title || !body) return;
+    if (!this.summary?.reading) {
+      section.hidden = true;
+      body.replaceChildren();
+      return;
+    }
+    let view = null;
+    try {
+      view = await this.request('/readings');
+    } catch (_) {
+      view = null; // Nothing to act on; the shelf itself is unaffected.
+    }
+    renderReadings(section, title, body, view, {
+      words: this.summary?.words,
+      readOnly: this.readOnly,
+      onConfirm: (...args) => void this.confirmReading(...args),
+      onPutBack: (...args) => void this.putBackReading(...args),
+      onClear: (...args) => void this.clearReading(...args)
+    });
+  }
+
+  // The idempotency key survives a lost reply, so pressing again replays.
+  async postReading(name, path, body) {
+    this.readingKeys ||= new Map();
+    const key = this.readingKeys.get(name) || operationKey('reading');
+    this.readingKeys.set(name, key);
+    const result = await this.post(path, { ...body, idempotency_key: key });
+    this.readingKeys.delete(name);
+    return result;
+  }
+
+  async confirmReading(rootID, suggestionID, rulingIDs, trigger) {
+    await this.run(trigger, 'Saving what you confirmed…', async () => {
+      const result = await this.postReading(
+        `confirm:${suggestionID}:${rulingIDs.join(',')}`,
+        `/roots/${encodeURIComponent(rootID)}/reading/confirm`,
+        { suggestion_id: suggestionID, ruling_ids: rulingIDs, confirm: true }
+      );
+      await this.refresh();
+      this.status(confirmMessage(result));
+    });
+  }
+
+  async putBackReading(rootID, id, name, trigger) {
+    await this.run(trigger, 'Putting it back…', async () => {
+      await this.postReading(
+        `put-back:${rootID}:${id}`,
+        `/roots/${encodeURIComponent(rootID)}/reading/put-back`,
+        { id }
+      );
+      await this.refresh();
+      this.status(`Put back ${name}.`);
+    });
+  }
+
+  async clearReading(rootID, folder, trigger) {
+    await this.run(trigger, 'Checking this reading…', async () => {
+      const many = lowerNoun(this.summary?.words, { plural: true });
+      const confirmed = await this.confirm(
+        `Clear the reading of ${folder}?`,
+        [
+          `Every folder with a project in it is listed with your ${many} again, and they lose the groups this reading gave them.`,
+          'What you put back or kept stays as you left it. Nothing on disk changes.'
+        ],
+        'Clear this reading',
+        trigger
+      );
+      if (!confirmed) {
+        this.status('Nothing was cleared.');
+        return;
+      }
+      await this.postReading(
+        `clear:${rootID}`,
+        `/roots/${encodeURIComponent(rootID)}/reading/clear`,
+        { confirm: true }
+      );
+      await this.refresh();
+      this.status('Cleared the reading.');
+    });
+  }
+
+  // startFill asks the Home's app assistant to fill in every song that needs it.
+  // Nothing is scanned. The key survives a lost reply, so pressing again replays.
+  async startFill(trigger) {
+    if (this.busy || this.readOnly || !this.summary?.fill) return;
+    this.fillKey ||= globalThis.crypto.randomUUID();
+    await this.run(trigger, 'Asking your assistant…', async () => {
+      const result = await this.post('/fill', { request_id: this.fillKey });
+      this.fillKey = '';
+      if (this.summary) this.summary.fill = result?.fill || null;
+      this.status('');
+    });
+    this.renderFactsRead();
+  }
+
+  // A Home that was never asked: "Learn them" shows the question in words, and
+  // nothing is recorded or read until the owner allows it.
+  askLearn(open) {
+    this.learnAsking = Boolean(open);
+    this.renderFactsRead();
+    document
+      .getElementById(open ? 'projectLibraryLearnAllow' : 'projectLibraryFactsReadRetry')
+      ?.focus();
+  }
+
+  // Allow records the same consent as the folder agent's offer and asks for one
+  // fill; Not now records nothing, and the line stays.
+  async answerLearn(allowed, trigger) {
+    if (this.busy || this.readOnly || !this.summary?.fill_offer) return;
+    if (!allowed) {
+      this.askLearn(false);
+      return;
+    }
+    let granted = false;
+    await this.run(trigger, 'Asking your assistant…', async () => {
+      try {
+        const result = await this.post('/song-details', {
+          request_id: `learn-${globalThis.crypto.randomUUID()}`,
+          enabled: true,
+          names: true,
+          learn: true
+        });
+        if (result?.song_details) this.state.song_details = result.song_details;
+        granted = true;
+      } catch (error) {
+        if (error.payload?.song_details) this.state.song_details = error.payload.song_details;
+        throw error;
+      }
+    });
+    this.learnAsking = false;
+    if (!granted) {
+      // The message stays; the Home is read again in case it was answered elsewhere.
+      await this.loadSummary();
+      this.renderFactsRead();
+      return;
+    }
+    await this.loadSummary();
+    await this.startFill(document.getElementById('projectLibraryFactsReadRetry'));
+    await this.refresh();
+    // The question that held the focus is gone: leave it on what is happening now.
+    const line = document.getElementById('projectLibraryFactsReadText');
+    if (line) {
+      line.tabIndex = -1;
+      line.focus({ preventScroll: true });
+    }
+  }
+
+  async runFactsReadAction(trigger) {
+    switch (trigger?.dataset?.fillAction) {
+      case 'ask':
+        this.askLearn(true);
+        return;
+      case 'fill':
+        await this.startFill(trigger);
+        return;
+      case 'assistant': {
+        // The Home's own assistant section answers it.
+        const management = document.getElementById('projectLibraryManagement');
+        if (management) management.open = true;
+        const action = document.getElementById('projectLibrarySharingAction');
+        if (action && !action.hidden) action.click();
+        else document.getElementById('projectLibrarySharingSwitch')?.focus();
+        return;
+      }
+      default:
+        await this.rescanAll(trigger);
+    }
+  }
+
+  // The Manager's brief follows a fill in a turn of its own, which starts a moment
+  // after the fill has ended; the page looks for it for about a minute.
+  briefComing() {
+    const run = this.summary?.proposal_run;
+    if (run?.after_fill) return run.after_fill.status === 'started';
+    if (run?.reason !== 'filling' || fillRunning(this.summary?.fill)) return false;
+    this.briefLooks = (this.briefLooks || 0) + 1;
+    return this.briefLooks <= 20;
+  }
+
+  // While a fill runs the page looks again every few seconds, and reads the
+  // shelf once when it has ended so the new values show.
+  watchFill() {
+    const waiting = () => fillRunning(this.summary?.fill) || this.briefComing();
+    if (this.fillTimer || !waiting()) {
+      if (!this.fillTimer) this.briefLooks = 0;
+      return;
+    }
+    this.fillTimer = setTimeout(async () => {
+      this.fillTimer = 0;
+      if (!document.getElementById('projectLibraryFactsRead')) return;
+      if (!this.busy) {
+        const filling = fillRunning(this.summary?.fill);
+        await this.loadSummary();
+        if (!waiting() || (filling && !fillRunning(this.summary?.fill))) {
+          await this.refresh();
+          return;
+        }
+      }
+      this.renderFactsRead();
+    }, FILL_POLL_MS);
+  }
+
+  // The Home's fills (docs/architecture/home-sheet.md): who is working, or why it
+  // stopped with its one action. It rides the summary read: no extra request.
   renderFactsRead() {
     const box = document.getElementById('projectLibraryFactsRead');
     if (!box) return;
     const role = String(this.state?.sharing?.role_label || 'assistant');
-    const view = this.readOnly ? null : libraryFactsReadView(this.summary?.facts_read, role);
+    const words = this.summary?.words;
+    const view = this.readOnly
+      ? null
+      : libraryFillView(this.summary?.fill, { words, role }) ||
+        libraryFillOfferView(this.summary?.fill_offer, { words });
+    const asking = view?.status === 'offer' && Boolean(this.learnAsking);
+    const ask = document.getElementById('projectLibraryLearnAsk');
+    if (ask) {
+      ask.hidden = !asking;
+      const question = document.getElementById('projectLibraryLearnAskText');
+      if (question) question.textContent = songDetailsQuestion(this.state?.song_details);
+      for (const id of ['projectLibraryLearnAllow', 'projectLibraryLearnDecline']) {
+        const button = document.getElementById(id);
+        if (button) button.disabled = this.busy;
+      }
+    }
+    this.watchFill();
     box.hidden = !view;
     if (!view) return;
     box.dataset.factsReadStatus = view.status;
@@ -1953,11 +2133,15 @@ export class ProjectLibraryPanel {
       link.textContent = linkAction?.label || '';
       link.href = linkAction?.href || '#';
     }
-    const retryAction = view.action?.id === 'rescan' ? view.action : view.retry || null;
+    const pressed =
+      !asking && ['rescan', 'fill', 'assistant', 'ask'].includes(view.action?.id)
+        ? view.action
+        : null;
     const retry = document.getElementById('projectLibraryFactsReadRetry');
     if (retry) {
-      retry.hidden = !retryAction;
-      retry.textContent = retryAction?.label || '';
+      retry.dataset.fillAction = pressed?.id || '';
+      retry.hidden = !pressed;
+      retry.textContent = pressed?.label || '';
       retry.disabled = this.busy;
     }
   }
@@ -2717,8 +2901,21 @@ export class ProjectLibraryPanel {
     }
   }
 
+  // The columns read from each project's own file, while the Home's details are
+  // on. A Home without them keeps the list as it is.
+  factColumns() {
+    const on = this.state?.song_details?.state === 'on';
+    for (const { column } of FACT_COLUMNS) {
+      const heading = document.getElementById(column);
+      if (heading) heading.hidden = !on;
+    }
+    document.getElementById('projectLibraryBrowser')?.classList.toggle('has-facts', on);
+    return on ? FACT_COLUMNS : [];
+  }
+
   renderRows() {
     const tbody = document.getElementById('projectLibraryRows');
+    const facts = this.factColumns();
     tbody.replaceChildren();
     for (const row of this.rows) {
       const tr = node('tr');
@@ -2779,8 +2976,16 @@ export class ProjectLibraryPanel {
         document.getElementById('projectLibraryStageColumn')?.textContent || '';
       saved.dataset.columnLabel =
         document.getElementById('projectLibrarySavedColumn')?.textContent || '';
-      for (const cell of [pick, name, stage, saved]) cell.setAttribute('role', 'cell');
-      tr.append(pick, name, stage, saved);
+      const read = facts.map(({ kind, column, unknown }) => {
+        const value = factCell(row.facts, kind);
+        const cell = node('td', 'project-library-fact', value || '—');
+        if (!value) cell.setAttribute('aria-label', unknown);
+        cell.dataset.columnLabel = document.getElementById(column)?.textContent || '';
+        return cell;
+      });
+      const cells = [pick, name, stage, saved, ...read];
+      for (const cell of cells) cell.setAttribute('role', 'cell');
+      tr.append(...cells);
       tbody.append(tr);
     }
   }

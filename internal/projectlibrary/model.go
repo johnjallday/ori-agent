@@ -106,7 +106,7 @@ type Document struct {
 	Scans         []Scan         `json:"scans,omitempty"`
 	Digest        *LibraryDigest `json:"library_digest,omitempty"`
 	ProposalRuns  []ProposalRun  `json:"proposal_runs,omitempty"`
-	// FactsReads are the app assistant's read turns (assistant-reads-projects).
+	// FactsReads are an earlier Ori's read turns: decoded, never written or shown.
 	FactsReads   []FactsReadRun           `json:"facts_reads,omitempty"`
 	Dismissals   []ProposalDismissal      `json:"proposal_dismissals,omitempty"`
 	Sessions     []StudioSession          `json:"sessions,omitempty"`
@@ -124,6 +124,11 @@ type Document struct {
 	// edits, kept so a retried request returns its first result. Bounded;
 	// older documents have none.
 	BulkFieldReceipts []BulkFieldReceipt `json:"bulk_field_receipts,omitempty"`
+	// Readings are the Home's readings of its fed folders, at most one each.
+	// None: every listed candidate is kept.
+	Readings []FolderReading `json:"readings,omitempty"`
+	// FillRequests are the newest fill requests and their receipts.
+	FillRequests []FillRequest `json:"fill_requests,omitempty"`
 }
 
 type Root struct {
@@ -736,7 +741,7 @@ func (d Document) valid(scope Scope) bool {
 		}
 		used[op.Key] = true
 	}
-	if !validBulkFieldReceipts(d.BulkFieldReceipts) {
+	if !validBulkFieldReceipts(d.BulkFieldReceipts) || !readingsValid(d.Readings, roots) || !fillRequestsValid(d.FillRequests) {
 		return false
 	}
 	return d.validArrangements()

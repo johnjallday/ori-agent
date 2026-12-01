@@ -10,7 +10,6 @@ import {
   projectTeamURL,
   libraryDigestText,
   movedNoteText,
-  libraryFactsReadView,
   libraryOpenAction,
   libraryOpenChoices,
   libraryOpenRoute,
@@ -4059,56 +4058,6 @@ test('the Home lists its hired assistant, and each note follows its own switch',
   );
 });
 
-// assistant-reads-projects FR33, FR35: the Home says who is reading while it
-// runs, and each way a read stopped has its sentence and its one action. Try
-// again on the Home is the root's own Scan.
-test('the Home words the assistant read, and every way it stopped', () => {
-  const run = (overrides = {}) => ({
-    status: 'stopped',
-    agent_name: 'REAPER Assistant',
-    targets: 500,
-    left: 288,
-    ...overrides
-  });
-  assert.equal(libraryFactsReadView(null), null);
-  assert.equal(libraryFactsReadView(run({ status: 'finished', left: 0 })), null);
-  assert.deepEqual(libraryFactsReadView(run({ status: 'started', left: 0 }), 'REAPER Assistant'), {
-    status: 'running',
-    text: 'REAPER Assistant is reading 500 songs…',
-    action: null
-  });
-  const retry = { id: 'rescan', label: 'Try again' };
-  const cases = [
-    ['plugin_failed', 'Reading stopped after 212 of 500 songs.', retry],
-    ['time_limit', 'Reading stopped after 212 of 500 songs.', retry],
-    ['restarted', 'Reading stopped when Ori restarted.', retry],
-    ['no_call', 'REAPER Assistant did not start the reading.', retry],
-    ['model_error', 'REAPER Assistant did not start the reading.', retry],
-    [
-      'no_model',
-      'REAPER Assistant has no model, so the songs were not read.',
-      { id: 'link', label: 'Choose a model', href: '/settings' }
-    ],
-    [
-      'plugin_update',
-      'The plugin cannot read songs yet. Update it to read them.',
-      { id: 'link', label: 'Update', href: '/plugins' }
-    ],
-    ['details_off', 'Song details are off for this Home.', null],
-    ['no_assistant', 'This Home has no assistant to read the songs yet.', null]
-  ];
-  for (const [reason, text, action] of cases) {
-    const view = libraryFactsReadView(run({ reason }));
-    assert.equal(view.text, text, reason);
-    assert.deepEqual(view.action, action, reason);
-  }
-  // A missing assistant and a missing model also offer Try again beside their fix.
-  assert.deepEqual(libraryFactsReadView(run({ reason: 'no_model' })).retry, retry);
-  assert.deepEqual(libraryFactsReadView(run({ reason: 'assistant_missing' })).retry, retry);
-  // A reason this page has no words for says nothing rather than something wrong.
-  assert.equal(libraryFactsReadView(run({ reason: 'something_new' })), null);
-});
-
 test('the switch sends the team it showed, and a stale review asks before renewing', async () => {
   const panel = new ProjectLibraryPanel({ workspaceId: 'home' });
   panel.run = async (_trigger, _message, work) => work();
@@ -4302,6 +4251,109 @@ test('compact library rows separate last saved from inspection and omit routine 
   }
 });
 
+test('the list shows tempo, length and tracks only while the details are on', () => {
+  const previousDocument = globalThis.document;
+  const makeElement = tag => ({
+    tag,
+    children: [],
+    textContent: '',
+    className: '',
+    dataset: {},
+    attributes: {},
+    append(...items) {
+      this.children.push(...items);
+    },
+    replaceChildren() {
+      this.children = [];
+    },
+    addEventListener() {},
+    setAttribute(name, value) {
+      this.attributes[name] = value;
+    }
+  });
+  const classes = new Set();
+  const heading = textContent => ({ textContent, hidden: true });
+  const elements = {
+    projectLibraryRows: makeElement('tbody'),
+    projectLibraryTempoColumn: heading('Tempo'),
+    projectLibraryLengthColumn: heading('Length'),
+    projectLibraryTracksColumn: heading('Tracks'),
+    projectLibraryBrowser: {
+      classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) }
+    }
+  };
+  const headings = [
+    elements.projectLibraryTempoColumn,
+    elements.projectLibraryLengthColumn,
+    elements.projectLibraryTracksColumn
+  ];
+  globalThis.document = {
+    createElement: makeElement,
+    getElementById: id => elements[id] || null
+  };
+  try {
+    const panel = new ProjectLibraryPanel({ workspaceId: 'home' });
+    panel.rows = [
+      {
+        id: 'read',
+        name: 'Night Drive',
+        facts: { track_count: 14, tempo_bpm: 92, tempo_varies: true, length_seconds: 221 }
+      },
+      { id: 'part', name: 'No tempo', facts: { track_count: 3 } },
+      { id: 'unread', name: 'Broken' }
+    ];
+    panel.state = { song_details: { state: 'on' } };
+    panel.renderRows();
+    const shown = elements.projectLibraryRows.children.map(tr => tr.children.slice(4));
+    assert.deepEqual(
+      shown.map(cells => cells.map(cell => cell.textContent)),
+      [
+        ['92, varies', '3:41', '14'],
+        ['—', '—', '3'],
+        ['—', '—', '—']
+      ]
+    );
+    assert.deepEqual(
+      shown[2].map(cell => cell.attributes['aria-label']),
+      ['Tempo not known', 'Length not known', 'Track count not known']
+    );
+    assert.deepEqual(
+      shown[0].map(cell => [
+        cell.attributes.role,
+        cell.dataset.columnLabel,
+        cell.attributes['aria-label']
+      ]),
+      [
+        ['cell', 'Tempo', undefined],
+        ['cell', 'Length', undefined],
+        ['cell', 'Tracks', undefined]
+      ]
+    );
+    assert.deepEqual(
+      headings.map(item => item.hidden),
+      [false, false, false]
+    );
+    assert.equal(classes.has('has-facts'), true);
+
+    for (const state of ['off', 'none']) {
+      panel.state = { song_details: { state } };
+      panel.renderRows();
+      assert.ok(
+        elements.projectLibraryRows.children.every(tr => tr.children.length === 4),
+        state
+      );
+      assert.deepEqual(
+        headings.map(item => item.hidden),
+        [true, true, true],
+        state
+      );
+      assert.equal(classes.has('has-facts'), false, state);
+    }
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
 test('a relinked row shows where it was found, under its title', () => {
   const previousDocument = globalThis.document;
   const makeElement = tag => ({
@@ -4456,6 +4508,33 @@ test('a Home that reads song details says why it has no brief', () => {
   assert.equal(
     note({ status: 'finished', reason: 'step_limit' }),
     'No brief for this scan: your Portfolio Manager did not write one. It stopped at the step limit.'
+  );
+  // The brief waits for a fill, then for its own turn.
+  assert.equal(
+    note({ status: 'finished', reason: 'filling' }),
+    'Your Portfolio Manager describes your collection once the details are filled in.'
+  );
+  assert.equal(
+    note({ status: 'finished', reason: 'not_filled' }),
+    'No brief yet: your Portfolio Manager did not ask for the details to be filled in.'
+  );
+  assert.equal(
+    note({ status: 'finished', reason: 'filling', after_fill: { status: 'started' } }),
+    'Your Portfolio Manager is describing your collection…'
+  );
+  assert.equal(
+    note({
+      status: 'finished',
+      reason: 'filling',
+      after_fill: { status: 'skipped', reason: 'model_error' }
+    }),
+    'No brief for this scan: the model call failed.'
+  );
+  // A scan from before the details were on still says how its second turn went.
+  assert.equal(
+    libraryBriefView(page, { mode: '', status: 'finished', after_fill: { status: 'started' } })
+      .note,
+    'Your Portfolio Manager is describing your collection…'
   );
   assert.equal(
     libraryBriefView({}, { mode: 'brief', status: 'skipped', reason: 'no_model' }).note,
@@ -4907,6 +4986,141 @@ test('switching song details off clears the facts lines and says so', async () =
     assert.equal(toggle.checked, false);
     assert.match(elements.projectLibraryStatus.textContent, /read-only right now/);
     assert.equal(refreshed, 1, 'a refusal re-reads nothing');
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
+test('a Home that was never asked is asked on its own shelf, and nothing is read before Allow', async () => {
+  const previousDocument = globalThis.document;
+  const elements = {};
+  let focused = '';
+  const makeElement = id => ({
+    textContent: '',
+    hidden: true,
+    disabled: false,
+    dataset: {},
+    addEventListener() {},
+    setAttribute() {},
+    focus() {
+      focused = id;
+    }
+  });
+  for (const id of [
+    'projectLibraryFactsRead',
+    'projectLibraryFactsReadText',
+    'projectLibraryFactsReadLink',
+    'projectLibraryFactsReadRetry',
+    'projectLibraryLearnAsk',
+    'projectLibraryLearnAskText',
+    'projectLibraryLearnAllow',
+    'projectLibraryLearnDecline',
+    'projectLibraryStatus'
+  ])
+    elements[id] = makeElement(id);
+  globalThis.document = { createElement: makeElement, getElementById: id => elements[id] || null };
+  try {
+    const panel = new ProjectLibraryPanel({ workspaceId: 'home' });
+    const never = { state: 'none', names: false, app_name: 'REAPER', reader_name: 'REAPER' };
+    panel.state = { initialized: true, provider_read_only: false, song_details: never };
+    const words = { noun: 'Song', noun_plural: 'Songs', roster_title: 'Songs' };
+    panel.summary = { words, fill_offer: { rows: 7 } };
+    const posts = [];
+    let refreshed = 0;
+    let summaries = 0;
+    panel.renderQueueControls = () => {};
+    panel.watchFill = () => {};
+    panel.refresh = async () => refreshed++;
+    panel.loadSummary = async () => {
+      summaries++;
+      panel.summary =
+        panel.state.song_details.state === 'on'
+          ? { words, fill: { unfilled: 7 } }
+          : { words, fill_offer: { rows: 7 } };
+      return panel.summary;
+    };
+    panel.post = async (path, body) => {
+      posts.push({ path, body });
+      return path === '/fill'
+        ? { fill: { unfilled: 7, request: { state: 'submitted', rows: 7, filler_name: 'REAPER' } } }
+        : { song_details: { ...never, state: 'on', names: true } };
+    };
+    const line = elements.projectLibraryFactsReadText;
+    const button = elements.projectLibraryFactsReadRetry;
+    const ask = elements.projectLibraryLearnAsk;
+
+    panel.renderFactsRead();
+    assert.equal(elements.projectLibraryFactsRead.hidden, false);
+    assert.equal(line.textContent, '7 songs are not filled in yet.');
+    assert.equal(button.textContent, 'Learn them');
+    assert.equal(ask.hidden, true);
+
+    // The button only asks, in the words of the switch and of the folder's agent.
+    await panel.runFactsReadAction(button);
+    assert.equal(posts.length, 0);
+    assert.equal(ask.hidden, false);
+    assert.equal(button.hidden, true, 'one thing to answer');
+    assert.equal(
+      elements.projectLibraryLearnAskText.textContent,
+      songDetailsQuestion({ reader_name: 'REAPER' })
+    );
+    assert.equal(focused, 'projectLibraryLearnAllow');
+
+    // Not now records nothing and leaves the way back.
+    await panel.answerLearn(false, elements.projectLibraryLearnDecline);
+    assert.equal(posts.length, 0);
+    assert.equal(ask.hidden, true);
+    assert.equal(button.hidden, false);
+    assert.equal(focused, 'projectLibraryFactsReadRetry');
+
+    // A refusal says why, grants nothing and asks for no fill.
+    const grant = panel.post;
+    panel.post = async (path, body) => {
+      posts.push({ path, body });
+      const error = new Error('This Home is read-only right now.');
+      error.payload = { song_details: never };
+      throw error;
+    };
+    await panel.runFactsReadAction(button);
+    await panel.answerLearn(true, elements.projectLibraryLearnAllow);
+    assert.deepEqual(
+      posts.map(post => post.path),
+      ['/song-details']
+    );
+    assert.match(elements.projectLibraryStatus.textContent, /read-only right now/);
+    assert.equal(refreshed, 0);
+    assert.equal(ask.hidden, true);
+    assert.equal(line.textContent, '7 songs are not filled in yet.');
+
+    // Allow: the whole answer, then one fill, then the list is read again.
+    posts.length = 0;
+    panel.post = grant;
+    await panel.runFactsReadAction(button);
+    await panel.answerLearn(true, elements.projectLibraryLearnAllow);
+    assert.deepEqual(
+      posts.map(post => post.path),
+      ['/song-details', '/fill']
+    );
+    const { request_id: id, ...answer } = posts[0].body;
+    assert.match(id, /^learn-/);
+    assert.deepEqual(answer, { enabled: true, names: true, learn: true });
+    assert.equal(panel.state.song_details.state, 'on');
+    assert.equal(line.textContent, 'REAPER is filling in 7 songs…');
+    assert.equal(ask.hidden, true);
+    assert.equal(refreshed, 1);
+    assert.equal(summaries, 2);
+    assert.equal(focused, 'projectLibraryFactsReadText');
+
+    // Answered: there is nothing left to answer.
+    posts.length = 0;
+    await panel.answerLearn(true, elements.projectLibraryLearnAllow);
+    assert.equal(posts.length, 0);
+
+    // A read-only Home shows no offer.
+    panel.summary = { words, fill_offer: { rows: 7 } };
+    panel.state.provider_read_only = true;
+    panel.renderFactsRead();
+    assert.equal(elements.projectLibraryFactsRead.hidden, true);
   } finally {
     globalThis.document = previousDocument;
   }

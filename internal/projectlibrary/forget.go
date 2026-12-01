@@ -26,7 +26,7 @@ type ForgetReview struct {
 }
 
 func forgetImpact(doc Document, state *workspace.AssistantProgramState, entryID string) (ForgetReview, string, error) {
-	entry := sessionEntry(doc, entryID)
+	entry := catalogEntry(doc, entryID)
 	if entry == nil || entry.Link != nil || len(entry.Observations) == 0 || state == nil {
 		return ForgetReview{}, "", ErrConflict
 	}
@@ -154,7 +154,7 @@ func (s *Store) CommitForget(scope Scope, entryID, token, key string) (bool, err
 	}
 	for _, prior := range doc.Operations {
 		if prior.Key == key && prior.Action == "forget_entry" && prior.Digest == review.Digest && prior.ConsequenceID == entryID {
-			if sessionEntry(doc, entryID) == nil {
+			if catalogEntry(doc, entryID) == nil {
 				return true, nil
 			}
 			return false, ErrConflict

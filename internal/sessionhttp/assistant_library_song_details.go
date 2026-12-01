@@ -14,9 +14,9 @@ import (
 // The Home's song-details switch (D6): whether each scan reads every project's
 // tempo, length and track count and, when the owner agreed to it, the track
 // names, markers and regions typed into each project. Only a Home that consented
-// (on a setup card, or to the folder agent's offer to learn the songs) has the
-// switch; each change is the owner's, on this Home only, and none is an agent
-// tool.
+// (on a setup card, or to the offer to learn the songs, the folder agent's or this
+// Home's own) has the switch; each change is the owner's, on this Home only, and
+// none is an agent tool.
 
 type librarySongDetailsView struct {
 	// State is none (no consent: no switch), on or off.
@@ -119,6 +119,11 @@ func (h *Handler) SetSongDetailsOffHook(hook func(homeID string)) {
 // agreed to when turning on: true is the full one, track names, markers and
 // regions included; false resumes the numbers only. Setting the state the Home
 // already has is a no-op, so a retried request_id is too.
+//
+// {learn: true, enabled: true, names: true} is the owner's first answer, to the
+// offer the summary's fill_offer makes a Home that was never asked: it records the
+// same consent as the folder agent's offer and reads nothing. It is taken only
+// while that offer stands; a Home whose switch is off is not turned on by it.
 func (h *Handler) SetAssistantLibrarySongDetails(w http.ResponseWriter, r *http.Request) {
 	scope, home, ok := h.assistantLibraryScope(w, r)
 	if !ok {
@@ -128,19 +133,28 @@ func (h *Handler) SetAssistantLibrarySongDetails(w http.ResponseWriter, r *http.
 		RequestID string `json:"request_id"`
 		Enabled   bool   `json:"enabled"`
 		Names     bool   `json:"names"`
+		Learn     bool   `json:"learn"`
 	}
 	if !decodeLibraryAction(w, r, &request) {
 		return
 	}
-	if strings.TrimSpace(request.RequestID) == "" || len(request.RequestID) > 120 {
+	if strings.TrimSpace(request.RequestID) == "" || len(request.RequestID) > 120 ||
+		(request.Learn && (!request.Enabled || !request.Names)) {
 		_ = orihttp.RespondBadRequest(w, "Invalid library request")
 		return
 	}
-	if librarySongDetails(home).State == workspace.SongDetailsNone {
+	set := func() (string, error) {
+		return h.assistantLibraryStore().SetSongDetails(scope, request.Enabled, request.Names)
+	}
+	never := librarySongDetails(home).State == workspace.SongDetailsNone
+	switch {
+	case never && (!request.Learn || h.FillRunner().Offer(scope) == nil):
 		h.respondSongDetailsError(w, home, projectlibrary.ErrSongDetailsNotGranted)
 		return
+	case request.Learn:
+		set = func() (string, error) { return h.assistantLibraryStore().GrantSongDetails(scope) }
 	}
-	state, err := h.assistantLibraryStore().SetSongDetails(scope, request.Enabled, request.Names)
+	state, err := set()
 	if err != nil {
 		current, _ := h.workspaceTaskStore.Get(home.ID)
 		h.respondSongDetailsError(w, current, err)
@@ -164,6 +178,8 @@ func (h *Handler) respondSongDetailsError(w http.ResponseWriter, home *workspace
 	switch {
 	case errors.Is(err, projectlibrary.ErrSongDetailsNotGranted):
 		body["error"], body["reason"] = "This Home was not set up to read song details.", "song_details_not_granted"
+	case errors.Is(err, projectlibrary.ErrSongDetailsSwitchedOff):
+		body["error"], body["reason"] = "Song details are switched off for this Home. Its switch turns them on again.", "song_details_off"
 	case errors.Is(err, projectlibrary.ErrUnavailable):
 		body["error"], body["reason"] = "This Home is read-only right now, so song details cannot be turned on.", "provider_unavailable"
 	default:

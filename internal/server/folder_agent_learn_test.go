@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -10,7 +11,6 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/folderlook"
-	"github.com/johnjallday/ori-agent/internal/foldermap"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/sessionhttp"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -208,15 +208,12 @@ func TestFolderAgentSongs_GrantNeverTurnsASwitchBackOn(t *testing.T) {
 	}
 }
 
-func TestFolderAgentSongs_LearnListsAgainUnderAFreshKeyForTheAnchoredFolder(t *testing.T) {
-	f := newLearnFixture(t)
-	ctx := context.Background()
-	if err := f.songs.Grant(ctx, "local", "ws-1", f.homeID); err != nil {
-		t.Fatal(err)
-	}
+func TestFolderAgentSongs_LearnAsksUnderAFreshKeyForTheAnchoredFolder(t *testing.T) {
+	filler := &fakeFiller{offered: true, end: projectlibrary.FillRequest{State: projectlibrary.FillCompleted}}
+	f := newFillLearnFixture(t, filler)
 	rec := folderagent.Record{WorkspaceID: "ws-1", OwnerUserID: "local"}
-	first := f.songs.Learn(ctx, rec, f.homeID, 7, nil)
-	second := f.songs.Learn(ctx, rec, f.homeID, 7, nil)
+	first := f.songs.Learn(context.Background(), rec, f.homeID, 7, nil)
+	second := f.songs.Learn(context.Background(), rec, f.homeID, 7, nil)
 
 	if first.Status != folderagent.LearningDone || first.Total != 7 || first.Done != 7 || first.Song != "" {
 		t.Fatalf("first reading = %+v", first)
@@ -224,119 +221,61 @@ func TestFolderAgentSongs_LearnListsAgainUnderAFreshKeyForTheAnchoredFolder(t *t
 	if second.Status != folderagent.LearningDone {
 		t.Fatalf("second reading = %+v", second)
 	}
-	if len(f.library.rootKeys) != 2 || f.library.rootKeys[0] == f.library.rootKeys[1] {
-		t.Fatalf("listing keys %v: each reading needs its own, or a replay reads nothing", f.library.rootKeys)
-	}
-	for _, key := range f.library.rootKeys {
-		// Set it up's own key is "folder-agent-<workspace>-scan-<n>": never reused.
-		if !strings.HasPrefix(key, "folder-agent-ws-1-learn-") || key == "folder-agent-ws-1-scan" {
-			t.Fatalf("listing key %q", key)
-		}
+	if len(filler.asks) != 2 || filler.asks[0].RequestKey == filler.asks[1].RequestKey {
+		t.Fatalf("asked %+v: each press needs its own key, or a replay fills nothing", filler.asks)
 	}
 	if len(f.library.folders) != 2 || f.library.folders[0] != "/anchored/folder" {
 		t.Fatalf("the root was looked up for %v", f.library.folders)
 	}
 }
 
-func TestFolderAgentSongs_LearnListsNothingWithoutAnActiveConsent(t *testing.T) {
-	rec := folderagent.Record{WorkspaceID: "ws-1", OwnerUserID: "local"}
-	t.Run("no consent", func(t *testing.T) {
-		f := newLearnFixture(t)
-		got := f.songs.Learn(context.Background(), rec, f.homeID, 7, nil)
-		if got.Status != folderagent.LearningStopped || len(f.library.rootKeys) != 0 {
-			t.Fatalf("reading = %+v after %d listings", got, len(f.library.rootKeys))
-		}
-	})
-	t.Run("switched off", func(t *testing.T) {
-		f := newLearnFixture(t)
-		if err := f.songs.Grant(context.Background(), "local", "ws-1", f.homeID); err != nil {
-			t.Fatal(err)
-		}
-		f.switchOff(t)
-		got := f.songs.Learn(context.Background(), rec, f.homeID, 7, nil)
-		if got.Status != folderagent.LearningStopped || len(f.library.rootKeys) != 0 {
-			t.Fatalf("reading = %+v after %d listings", got, len(f.library.rootKeys))
-		}
-	})
-	t.Run("a Home that does not exist", func(t *testing.T) {
-		f := newLearnFixture(t)
-		got := f.songs.Learn(context.Background(), rec, "no-such-home", 7, nil)
-		if got.Status != folderagent.LearningStopped || len(f.library.rootKeys) != 0 {
-			t.Fatalf("reading = %+v after %d listings", got, len(f.library.rootKeys))
-		}
-	})
+func TestFolderAgentSongs_LearnAsksForNothingWithoutAnActiveConsent(t *testing.T) {
+	for name, set := range map[string]func(*learnFixture) string{
+		"no consent": func(f *learnFixture) string {
+			if err := f.store.Update(f.homeID, func(home *workspace.Workspace) error {
+				state := home.GetAssistantProgramState()
+				state.SongDetailsConsent = nil
+				home.SetAssistantProgramState(state)
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			return f.homeID
+		},
+		"switched off":               func(f *learnFixture) string { f.switchOff(t); return f.homeID },
+		"a Home that does not exist": func(*learnFixture) string { return "no-such-home" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			filler := &fakeFiller{offered: true}
+			f := newFillLearnFixture(t, filler)
+			home := set(f)
+			got := f.songs.Learn(context.Background(), folderagent.Record{WorkspaceID: "ws-1", OwnerUserID: "local"}, home, 7, nil)
+			if got.Status != folderagent.LearningStopped || len(filler.asks) != 0 {
+				t.Fatalf("reading = %+v after %d requests", got, len(filler.asks))
+			}
+		})
+	}
 }
 
-func TestFolderAgentSongs_LearnStopsWhenItCannotList(t *testing.T) {
-	rec := folderagent.Record{WorkspaceID: "ws-1", OwnerUserID: "local"}
-	cases := map[string]func(*learnFixture){
-		"the root listing failed": func(f *learnFixture) { f.library.rootErr = errors.New("busy") },
+func TestFolderAgentSongs_LearnStopsWhenItCannotAsk(t *testing.T) {
+	for name, set := range map[string]func(*learnFixture){
 		"the library has no root": func(f *learnFixture) { f.library.rootID = "" },
 		"the library state failed": func(f *learnFixture) {
 			f.library.stateErr = errors.New("unavailable")
 		},
 		"the folder is gone": func(f *learnFixture) { f.songs.anchor = func(string) (string, error) { return "", errors.New("gone") } },
 		"no library yet":     func(f *learnFixture) { f.songs.library = func() folderAgentLearnLibrary { return nil } },
-	}
-	for name, set := range cases {
+		"no runner yet":      func(f *learnFixture) { f.songs.fills = func() folderAgentFiller { return nil } },
+	} {
 		t.Run(name, func(t *testing.T) {
-			f := newLearnFixture(t)
-			if err := f.songs.Grant(context.Background(), "local", "ws-1", f.homeID); err != nil {
-				t.Fatal(err)
-			}
+			filler := &fakeFiller{offered: true}
+			f := newFillLearnFixture(t, filler)
 			set(f)
-			if got := f.songs.Learn(context.Background(), rec, f.homeID, 7, nil); got.Status != folderagent.LearningStopped {
-				t.Fatalf("reading = %+v, want stopped", got)
+			got := f.songs.Learn(context.Background(), folderagent.Record{WorkspaceID: "ws-1", OwnerUserID: "local"}, f.homeID, 7, nil)
+			if got.Status != folderagent.LearningStopped || len(filler.asks) != 0 {
+				t.Fatalf("reading = %+v, want stopped with nothing asked", got)
 			}
 		})
-	}
-}
-
-// songsRecord is a folder whose songs sit one folder down ("REAPER Projects/<song>"),
-// so listing them takes a scoped scan after the root's.
-func songsRecord() folderagent.Record {
-	return folderagent.Record{WorkspaceID: "ws-1", OwnerUserID: "local", Facts: foldermap.Facts{
-		Members: []foldermap.Project{
-			{Path: "REAPER Projects/Night Drive", Name: "Night Drive", Depth: 2},
-			{Path: "REAPER Projects/Glass Hour", Name: "Glass Hour", Depth: 2},
-		},
-	}}
-}
-
-// The demo's "Learn them" read 0 of 6 songs and said "No song could be read": the
-// library's scopes could not be read for a moment (the Library Manager writes to
-// the Home right after every scan), the listing stopped at the root without a word,
-// and the reading ended "done". A folder the listing never reached is a reading
-// that did not happen.
-func TestFolderAgentSongs_LearnEndsStoppedWhenTheFoldersOfSongsWereNeverReached(t *testing.T) {
-	rec := songsRecord()
-	f := newLearnFixture(t)
-	if err := f.songs.Grant(context.Background(), "local", "ws-1", f.homeID); err != nil {
-		t.Fatal(err)
-	}
-	f.library.scopesErr = errors.New("the library's revision moved")
-	got := f.songs.Learn(context.Background(), rec, f.homeID, 6, nil)
-	if got.Status != folderagent.LearningStopped {
-		t.Fatalf("reading = %+v, want stopped: the songs' folder was never listed", got)
-	}
-	if len(f.library.scopeKeys) != 0 {
-		t.Fatalf("scoped scans ran without scopes: %v", f.library.scopeKeys)
-	}
-}
-
-func TestFolderAgentSongs_LearnListsTheFoldersOfSongsAndEndsDone(t *testing.T) {
-	rec := songsRecord()
-	f := newLearnFixture(t)
-	if err := f.songs.Grant(context.Background(), "local", "ws-1", f.homeID); err != nil {
-		t.Fatal(err)
-	}
-	f.library.scopes = []projectlibrary.ScanScopeChoice{{ID: "scope-1", RelativeFolder: "REAPER Projects"}}
-	got := f.songs.Learn(context.Background(), rec, f.homeID, 6, nil)
-	if got.Status != folderagent.LearningDone {
-		t.Fatalf("reading = %+v, want done", got)
-	}
-	if len(f.library.scopeKeys) != 1 || !strings.HasPrefix(f.library.scopeKeys[0], "folder-agent-ws-1-learn-") {
-		t.Fatalf("scoped scan keys = %v, want one fresh key", f.library.scopeKeys)
 	}
 }
 
@@ -431,73 +370,31 @@ func TestLearnedSongs_MapsEverythingAndNothingElse(t *testing.T) {
 	}
 }
 
-func TestLearnProgress_AddsUpPassesAndNeverPassesTheTotal(t *testing.T) {
+func TestLearnProgress_CountsThisFolderAndNeverPassesTheTotal(t *testing.T) {
 	var snapshots []folderagent.Learning
 	p := &learnProgress{total: 7, report: func(l folderagent.Learning) { snapshots = append(snapshots, l) }}
-
-	// Pass one: the root listing reaches three songs.
-	p.note(projectlibrary.SongFactsProgress{Song: "Night Drive", Done: 0, Targets: 3})
-	p.note(projectlibrary.SongFactsProgress{Song: "Closer", Done: 1, Targets: 3, Read: 1})
-	p.note(projectlibrary.SongFactsProgress{Done: 3, Targets: 3, Read: 3, Finished: true})
-	// Pass two: a scoped listing reaches the other four.
-	p.note(projectlibrary.SongFactsProgress{Song: "Bridge", Done: 0, Targets: 4})
-	p.note(projectlibrary.SongFactsProgress{Done: 4, Targets: 4, Read: 4, Finished: true})
-	// A third listing that meets songs again cannot count past the total.
-	p.note(projectlibrary.SongFactsProgress{Song: "Night Drive", Done: 2, Targets: 5, Read: 2})
-
-	want := []struct {
-		song       string
-		done, read int
-	}{
-		{"Night Drive", 0, 0},
-		{"Closer", 1, 1},
-		{"Closer", 3, 3}, // the finished pass keeps the last song's name
-		{"Bridge", 3, 3},
-		{"Bridge", 7, 7},
-		{"Night Drive", 7, 7}, // 7 + 2 clamps to 7
+	// Five of the seven need reading; the other two count as done.
+	p.note(projectlibrary.FillProgress{Row: "Night Drive", Done: 1, Total: 5, Filled: 1, Filler: "App Assistant"})
+	p.note(projectlibrary.FillProgress{Row: "Closer", Done: 5, Total: 5, Filled: 4})
+	// A folder that gained songs since the card counted them never passes it.
+	p.note(projectlibrary.FillProgress{Row: "Bridge", Done: 9, Total: 9, Filled: 9})
+	want := []folderagent.Learning{
+		{Status: folderagent.LearningRunning, Total: 7, Done: 3, Read: 3, Song: "Night Drive", Reader: "App Assistant"},
+		{Status: folderagent.LearningRunning, Total: 7, Done: 7, Read: 6, Song: "Closer", Reader: "App Assistant"},
+		{Status: folderagent.LearningRunning, Total: 7, Done: 7, Read: 7, Song: "Bridge", Reader: "App Assistant"},
 	}
-	if len(snapshots) != len(want) {
+	if !reflect.DeepEqual(snapshots, want) {
 		t.Fatalf("snapshots = %+v", snapshots)
-	}
-	for i, w := range want {
-		s := snapshots[i]
-		if s.Status != folderagent.LearningRunning || s.Total != 7 || s.Song != w.song || s.Done != w.done || s.Read != w.read {
-			t.Errorf("snapshot %d = %+v, want song %q done %d read %d", i, s, w.song, w.done, w.read)
-		}
-	}
-	final := p.final(true)
-	if final.Status != folderagent.LearningDone || final.Done != 7 || final.Read != 7 || final.Song != "" {
-		t.Fatalf("final = %+v", final)
 	}
 }
 
-func TestLearnProgress_AStoppedPassOrAMissedListingEndsStopped(t *testing.T) {
-	for name, stop := range map[string]func(*learnProgress) folderagent.Learning{
-		"a pass stopped early": func(p *learnProgress) folderagent.Learning {
-			p.note(projectlibrary.SongFactsProgress{Song: "A", Targets: 5})
-			p.note(projectlibrary.SongFactsProgress{Done: 5, Targets: 5, Read: 2, Finished: true, Stopped: "time"})
-			return p.final(true)
-		},
-		"the consent was switched off mid-pass": func(p *learnProgress) folderagent.Learning {
-			p.note(projectlibrary.SongFactsProgress{Done: 5, Targets: 5, Finished: true, Stopped: "authority"})
-			return p.final(true)
-		},
-		"the listing failed": func(p *learnProgress) folderagent.Learning { return p.final(false) },
-	} {
-		t.Run(name, func(t *testing.T) {
-			final := stop(&learnProgress{total: 7})
-			if final.Status != folderagent.LearningStopped {
-				t.Fatalf("final = %+v, want stopped", final)
-			}
-			if final.Done == 7 {
-				t.Fatalf("a stopped reading claims it went through every song: %+v", final)
-			}
-		})
-	}
-	// Read keeps what was read.
+func TestLearnProgress_AStoppedFillKeepsWhatWasRead(t *testing.T) {
 	p := &learnProgress{total: 7}
-	p.note(projectlibrary.SongFactsProgress{Done: 5, Targets: 5, Read: 2, Finished: true, Stopped: "time"})
-	if final := p.final(true); final.Read != 2 {
-		t.Fatalf("a stopped reading dropped what it read: %+v", final)
+	p.note(projectlibrary.FillProgress{Row: "A", Done: 5, Total: 7, Filled: 2})
+	p.hold(2, 1)
+	got := p.end(projectlibrary.FillRequest{State: projectlibrary.FillStopped, Reason: projectlibrary.FillTimeLimit, FillerName: "App Assistant"})
+	if got.Status != folderagent.LearningStopped || got.Reason != folderagent.LearningReasonTimeLimit || got.Read != 2 || got.Empty != 1 || got.Done != 5 ||
+		got.Song != "" || got.Reader != "App Assistant" {
+		t.Fatalf("stopped = %+v", got)
 	}
 }

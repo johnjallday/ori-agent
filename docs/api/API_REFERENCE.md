@@ -3279,8 +3279,6 @@ No query string (any is `400`).
 
 An uninitialized library returns `{"initialized": false, "digest": null, "ready_proposals": 0, …}`. `digest` is the latest `complete` or `partial` scan's counts, or `null` when there is none or its folder was disconnected; it never carries a path or file name. When no single compatible installed integration can be checked, `activatable` and `unsupported_format` are `0` and `setup_note` names why (`setup_check_unavailable`, `home_provider_unavailable`, `project_provider_unavailable`, `provider_ambiguous`). `activatable` is guidance from saved state; a setup review repeats every check. `ready_proposals` counts ready suggestions among the shelf's newest 20. `proposal_run` is the Manager review receipt for the digest's scan: `started`, `finished` (reason empty or `proposal_limit`, `time_limit`, `token_limit`, `step_limit`, `model_error`) or `skipped` (`no_manager`, `no_model`, `provider_unavailable`, `unavailable`, `superseded`, `model_error`, `time_limit`, `interrupted`). `feedback` counts the owner's answers per suggestion kind; it is shown only and never reaches a prompt.
 
-`facts_read` (assistant-reads-projects; omitted until a song read has been recorded) is the Home assistant's newest song-reading turn: `{ id, boot, trigger: scan | learn, scan_ids?, status: started | finished | stopped, reason?, agent_name?, model?, targets, read, too_large, unreadable, changed, left, tokens?, started_at, finished_at? }`. `reason` is set on a stopped read and is one of `no_model`, `assistant_missing`, `no_assistant`, `plugin_update`, `plugin_failed`, `time_limit`, `restarted`, `details_off`, `no_call`, `model_error`; there is no fallback reader, so a stopped read is never shown as "no facts". A turn a previous process left `started` is returned as `stopped` with `restarted`. It names no song, path or file. The library keeps the newest 8.
-
 Library upkeep (PRD `library-upkeep`): `last_complete_scan_at` is when the newest **complete** scan of a connected root finished (omitted when there is none; a partial or failed scan never moves it). The digest may also carry `moved` (songs this scan found at a new folder and relinked to their record) and `relink_conflicts` (folders left alone because more than one record matched); both are omitted when zero. Search rows (`GET …/library/projects`) and the detail row carry `moved: { root_id, relative_folder, from_root_id, from_relative_folder }` while the root's newest complete scan is the one that found the move.
 
 ### Set Stage, Status or Priority for Several Songs
@@ -3306,6 +3304,31 @@ Owner only, strict JSON. `entries`: 1–100 unique songs, each with the fields r
 ```
 
 `reason` is `revision_changed` (edited since the shelf loaded) or `not_found`. The same `idempotency_key` with the same request returns the first outcome with `"replay": true`; with a different request, or once its outcome has aged out (the last 16 are kept), it is `409`.
+
+### Readings of the Fed Folders
+
+A reading says which of a fed folder's listed candidates the Home keeps and how they group (contract in [docs/architecture/home-sheet.md](../architecture/home-sheet.md)). The summary above carries `reading: { waiting, left_out }` only when the Home has one; read the rest only then. Owner only, strict JSON, and every branch is named by an ID the server issued: no path is accepted or returned. Search and detail rows carry `group`, the name of the folder a confirmed reading marks as the row's group; a left-out candidate is in no list, count or by-ID read.
+
+**Endpoints:**
+
+- `GET /api/workspaces/{workspaceID}/assistant-program/library/readings` → `{ revision, left_out_total, folders: [{ root_id, folder, rulings, left_out: [{ …ruling, folders: [{ id, name }], total }], suggestion?: { id, suggested_by, created_at, rulings }, cleared?, can_clear? }] }`. A ruling is `{ id, name, inside?, verdict: kept | left_out, reason?, note?, candidates, groups?, stays?, out_of_date?, suggested_by? }`. No query string (any is `400`).
+- `POST …/library/roots/{rootID}/reading/confirm` with `{ suggestion_id, ruling_ids, idempotency_key, confirm: true }` applies the ticked rulings of the waiting suggestion and records the others as the owner's choice. → `{ applied, declined, out_of_date, replay }`.
+- `POST …/library/roots/{rootID}/reading/put-back` with `{ id, idempotency_key }` keeps a left-out branch, or one left-out folder, again. → `{ replay }`.
+- `POST …/library/roots/{rootID}/reading/clear` with `{ idempotency_key, confirm: true }` removes the folder's confirmed rulings. → `{ replay }`.
+
+A suggestion that was replaced or already confirmed, an ID that is not left out, and a reused key with another request are `409` (`reason: "stale_review"`); an unknown root is `404`.
+
+### Fill the Home's Sheet
+
+**Endpoint:** `POST /api/workspaces/{workspaceID}/assistant-program/library/fill` with `{ request_id }`
+
+`proposal_run` carries `reason: "filling"` when the Manager's turn asked for a fill and `"not_filled"` when it did not, and `after_fill: { fill_id, status, reason?, model?, tokens?, started_at, finished_at? }` for the second turn that writes the brief when a fill has ended.
+
+The owner asks the Home's app assistant to fill in every row that needs it (contract in [docs/architecture/home-sheet.md](../architecture/home-sheet.md)). Nothing is scanned and no model of the manager's is called. Owner only, strict JSON; a retried `request_id` (1–100 characters) returns the request it first made, and while one works that one is returned. Answers `{ fill }`, the same projection the summary carries. With the Home's details off, or a Home nothing installed can fill, it is `409` (`reason: "fill_refused"`).
+
+`fill` in the summary is present only for a Home the hand-off reaches while its details are on: `{ request?, unfilled, reason?, update? }`. `unfilled` is how many rows a request made now would fill. `reason` is why one would need the owner first, looked at now (`no_model`, `no_assistant`, `assistant_missing`, `plugin_update`, `package_update`), and `update` names what to update. `request` is the newest request: `{ id, request_key, boot_id, started_by: manager | owner, starter_name?, filler_name?, model?, columns, rows, state, reason?, counts: { filled, empty?, too_large, unreadable, changed, failed, left }, failed_rows?: [{ row, reason }], tokens?, created_at, started_at?, ended_at? }`, with `state` one of `submitted`, `working`, `needs_owner`, `completed`, `stopped` (`plugin_failed`, `time_limit`, `restarted`, `no_call`, `model_error`) or `canceled` (`details_off`). `empty` is how many of the `filled` rows were read and held nothing. It names no row by name, no path and no value.
+
+`fill_offer: { rows }` is there instead on a writable Home that was never asked about its details, when a fill could run and `rows` songs need one. It reads nothing; answering it is `song-details` with `learn: true` below.
 
 ### Dismiss a Suggestion
 
@@ -3420,9 +3443,10 @@ The same status and finish from a project's own workspace. The server resolves t
 ```json
 { "request_id": "song-details-1", "enabled": false }
 { "request_id": "song-details-2", "enabled": true, "names": true }
+{ "request_id": "learn-1", "enabled": true, "names": true, "learn": true }
 ```
 
-`enabled: false` stops later scans from reading project files and clears every stored fact (numbers, track names, markers and regions) and the collection brief in the same Home write; the folder agent then also drops the summary and goal it wrote from them. `enabled: true` turns it back on and is the owner's new answer: `names: true` is the full wording (the numbers, track names, markers and regions) and makes the consent cover names, a new and broader grant; `names: false` (or no `names`) resumes the numbers only; an answer no wider than the consent changes nothing. No scan starts; facts return with the next one. Answers `200` with `{ song_details: { state, names, app_name, reader_name?, reader_notice? } }`; setting the current state is a no-op. Turning it on with `names: true` is the answer to the question that names the reader, so it also records that the owner was told. `409 song_details_not_granted` when the Home has no consent record; `409 provider_unavailable` for `enabled: true` on a read-only Home (off still works). A scan review on a Home whose switch is on discloses the read: `reads_song_facts: true` and a `scope` that names what is read (the three numbers, or the three numbers and the track names, markers and regions).
+`enabled: false` stops later scans from reading project files and clears every stored fact (numbers, track names, markers and regions) and the collection brief in the same Home write; the folder agent then also drops the summary and goal it wrote from them. `enabled: true` turns it back on and is the owner's new answer: `names: true` is the full wording (the numbers, track names, markers and regions) and makes the consent cover names, a new and broader grant; `names: false` (or no `names`) resumes the numbers only; an answer no wider than the consent changes nothing. No scan starts; facts return with the next one. Answers `200` with `{ song_details: { state, names, app_name, reader_name?, reader_notice? } }`; setting the current state is a no-op. Turning it on with `names: true` is the answer to the question that names the reader, so it also records that the owner was told. `learn: true` is the owner's first answer on a Home with no consent record, taken only while the summary's `fill_offer: { rows }` stands (there is something to fill, and something installed to fill it): it records the consent of the folder agent's offer and reads nothing, and the page then asks for the fill. It needs `enabled` and `names` (`400` otherwise), changes nothing on a Home whose details are on, and is refused with `409 song_details_off` on one whose switch is off. `409 song_details_not_granted` when the Home has no consent record and no such answer may be given; `409 provider_unavailable` for `enabled: true` on a read-only Home (off still works). A scan review on a Home whose switch is on discloses the read: `reads_song_facts: true` and a `scope` that names what is read (the three numbers, or the three numbers and the track names, markers and regions).
 
 **Endpoint:** `POST /api/workspaces/{homeID}/assistant-program/library/song-details/notice`
 

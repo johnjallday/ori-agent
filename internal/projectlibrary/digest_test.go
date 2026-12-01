@@ -351,7 +351,7 @@ func TestDigest_BucketsAreDisjointAndFileChoiceIsASubsetOfSetup(t *testing.T) {
 		{ID: "gone", Observations: observed("unavailable", "Song.rpp")},
 	}
 	evidence := setupEvidence{extensions: []string{".rpp"}}
-	digest := buildLibraryDigest(nil, entries, Scan{ID: scanID, RootID: "root"}, time.Now(), "complete", evidence)
+	digest := buildLibraryDigest(nil, entries, Scan{ID: scanID, RootID: "root"}, time.Now(), "complete", evidence, readingIndex{})
 	if digest.Projects != 5 || digest.Connected != 1 || digest.Activatable != 2 ||
 		digest.NeedsFileChoice != 1 || digest.UnsupportedFormat != 1 {
 		t.Fatalf("buckets: %+v", digest)
@@ -361,7 +361,7 @@ func TestDigest_BucketsAreDisjointAndFileChoiceIsASubsetOfSetup(t *testing.T) {
 	}
 	// Without host evidence nothing is claimed about setup, but a linked song is
 	// still a fact the library holds.
-	unchecked := buildLibraryDigest(nil, entries, Scan{ID: scanID, RootID: "root"}, time.Now(), "complete", setupEvidence{note: setupNoteUnchecked})
+	unchecked := buildLibraryDigest(nil, entries, Scan{ID: scanID, RootID: "root"}, time.Now(), "complete", setupEvidence{note: setupNoteUnchecked}, readingIndex{})
 	if unchecked.Activatable != 0 || unchecked.UnsupportedFormat != 0 || unchecked.NeedsFileChoice != 0 || unchecked.Connected != 1 {
 		t.Fatalf("no evidence: %+v", unchecked)
 	}

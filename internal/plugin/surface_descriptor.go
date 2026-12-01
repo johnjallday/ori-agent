@@ -86,6 +86,11 @@ const (
 	// HostFeatureHomeCreationNameV1 gates a new-group default without changing
 	// the pinned station_name of any existing independent Home.
 	HostFeatureHomeCreationNameV1 = "home_creation_name_v1"
+	// HostFeatureHomeSheetV1 gates a Home declaration's `project_sheet` section
+	// and an app plugin's `sheet_fill` operation, which replaces `project_facts`.
+	// An older host decodes either key strictly and rejects the whole package, so
+	// a release that uses one declares this feature and its resolver steps down.
+	HostFeatureHomeSheetV1 = "home_sheet_v1"
 )
 
 // hostFeatures is what this build advertises. It is the one list: a second copy
@@ -106,6 +111,7 @@ var hostFeatures = []string{
 	HostFeatureProjectCardWordsV1,
 	HostFeatureProjectFactsV1,
 	HostFeatureHomeCreationNameV1,
+	HostFeatureHomeSheetV1,
 }
 
 // HostFeatures returns the features this build advertises, newest last.
@@ -203,6 +209,10 @@ type SurfaceContribution struct {
 	// files the host names, for the formats it lists. A manifest that declares it
 	// must require the project_facts_v1 host feature.
 	ProjectFacts *ProjectFactsRef `json:"project_facts,omitempty"`
+	// SheetFill names the one read-only operation that fills a Home's sheet from
+	// the project files the host names. A manifest that declares it must require
+	// the home_sheet_v1 host feature.
+	SheetFill *SheetFillRef `json:"sheet_fill,omitempty"`
 	// ResourceCatalog is a resource workspace's catalog declaration, held raw
 	// so it is decoded by its own strict reader (duplicate keys included). A
 	// manifest that declares it must require resource_workspaces_v1.
@@ -528,6 +538,19 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "project_facts requires project_facts_v1", nil)
 		}
 	}
+	for index := range c.AssistantProgramHomes {
+		if c.AssistantProgramHomes[index].ProjectSheet == nil {
+			continue
+		}
+		if _, declared := seenHostFeatures[HostFeatureHomeSheetV1]; !declared {
+			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "project_sheet requires home_sheet_v1", nil)
+		}
+	}
+	if c.SheetFill != nil {
+		if _, declared := seenHostFeatures[HostFeatureHomeSheetV1]; !declared {
+			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "sheet_fill requires home_sheet_v1", nil)
+		}
+	}
 	if c.declaresResourceWorkspaceFields() {
 		if _, declared := seenHostFeatures[HostFeatureResourceWorkspacesV1]; !declared {
 			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "resource workspace declarations require resource_workspaces_v1", nil)
@@ -583,6 +606,9 @@ func validateContributionComponents(c *SurfaceContribution) error {
 		return err
 	}
 	if err := validateProjectFacts(c.ProjectFacts, services); err != nil {
+		return err
+	}
+	if err := validateSheetFill(c.SheetFill, services); err != nil {
 		return err
 	}
 	if err := validateResourceCatalog(c, services); err != nil {

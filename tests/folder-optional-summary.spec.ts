@@ -160,7 +160,7 @@ test('setup ends ready; a separately disclosed summary reads once, refuses tools
       const updated = await json('/api/plugins/reaper-plugin/update', { confirm: true });
       expect(updated.updated).toBe(true);
       expect(updated.plugin).toMatchObject({
-        version: '0.13.0',
+        version: '0.14.0',
         source: reviewedFolderSources.reaper
       });
       await json('/api/plugins/reaper-plugin/enable', {});

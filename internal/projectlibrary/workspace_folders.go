@@ -101,6 +101,7 @@ func (s *Store) ReadWorkspaceFolders(owner, groupID string) (WorkspaceFolders, e
 		}
 	}
 	view := WorkspaceFolders{Revision: doc.Revision, Rows: []WorkspaceFolderRow{}}
+	index := doc.readingIndex()
 	for _, entry := range doc.Entries {
 		exact := entry.Link
 		if exact == nil || counts[exact.WorkspaceID] != 1 || exact.WorkspaceID == groupID ||
@@ -109,7 +110,7 @@ func (s *Store) ReadWorkspaceFolders(owner, groupID string) (WorkspaceFolders, e
 		}
 		// Multiple takes in one observed directory aren't ambiguous ancestry.
 		// observedSection still refuses competing roots or unusable evidence.
-		section := observedSection(entry, roots, inactive, "")
+		section := observedSection(entry, roots, inactive, "", index)
 		if section == nil {
 			continue
 		}

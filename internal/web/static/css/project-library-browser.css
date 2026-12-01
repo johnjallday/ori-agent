@@ -96,6 +96,24 @@ html:has(#projectLibraryPanel) {
   padding: var(--space-2);
   overflow-wrap: anywhere;
 }
+/* The list takes more of the row when it also shows what was read from each
+   project's file, and scrolls inside its own region where that is not enough. */
+.project-library-browser.has-facts {
+  grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+}
+.project-library-browser.has-facts .project-library-table {
+  min-width: 36rem;
+}
+.project-library-browser .project-library-table th:nth-child(n + 5) {
+  width: 4.25rem;
+}
+/* Room for a length over an hour on one line. */
+.project-library-browser .project-library-table th:nth-child(6) {
+  width: 5rem;
+}
+.project-library-browser .project-library-fact {
+  font-variant-numeric: tabular-nums;
+}
 .project-library-browser tr.is-selected {
   background: var(--bg-secondary);
 }
@@ -233,7 +251,8 @@ html:has(#projectLibraryPanel) {
   object-fit: contain;
 }
 @media (max-width: 900px) {
-  .project-library-browser {
+  .project-library-browser,
+  .project-library-browser.has-facts {
     grid-template-columns: minmax(0, 1fr);
   }
   .project-library-pane {
@@ -289,6 +308,26 @@ html:has(#projectLibraryPanel) {
     content: attr(data-column-label) ": ";
     color: var(--text-secondary);
     font-weight: 400;
+  }
+  /* What was read from the file shares one line under the rest. */
+  .project-library-browser.has-facts .project-library-table {
+    min-width: 0;
+  }
+  .project-library-browser.has-facts .project-library-table tbody tr {
+    grid-template-columns: 44px repeat(3, minmax(0, 1fr));
+  }
+  .project-library-browser.has-facts .project-library-table td:first-child {
+    grid-row: 1 / 5;
+  }
+  .project-library-browser.has-facts .project-library-table td:nth-child(n + 2) {
+    grid-column: 2 / -1;
+  }
+  .project-library-browser.has-facts .project-library-table td.project-library-fact {
+    grid-column: auto;
+  }
+  .project-library-browser.has-facts .project-library-table td.project-library-fact::before {
+    content: attr(data-column-label);
+    display: block;
   }
   .project-library-results {
     padding-inline: 0;

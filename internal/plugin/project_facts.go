@@ -1,12 +1,6 @@
 package plugin
 
-import (
-	"context"
-	"encoding/json"
-	"errors"
-
-	"github.com/johnjallday/ori-agent/internal/workspacesurface"
-)
+import "github.com/johnjallday/ori-agent/internal/workspacesurface"
 
 // ProjectFactsRef is the manifest's `project_facts`: the one read-only service
 // operation that reads project files the host names and returns the facts the
@@ -19,11 +13,6 @@ type ProjectFactsRef struct {
 	Operation string   `json:"operation"`
 	Formats   []string `json:"formats"`
 }
-
-// ErrProjectFactsUnavailable means the installed plugin has no usable project
-// reader right now: it declares none, it is disabled, or its service artifact is
-// not available on this computer.
-var ErrProjectFactsUnavailable = errors.New("plugin has no project facts operation")
 
 // Bounds of a project_facts declaration and of one call.
 const (
@@ -81,59 +70,4 @@ func validateProjectFacts(ref *ProjectFactsRef, services map[string]*Contributed
 		return nil
 	}
 	return contributionError(CodeComponentUnknown, component, "operation", "project reader is not declared by that service", nil)
-}
-
-// DeclaresProjectFacts reports whether an installed, enabled plugin names a
-// project reader. It runs nothing, and says nothing about whether the host may
-// call it: that is the reviewed list's decision, made by the caller.
-func DeclaresProjectFacts(installed InstalledPlugin) bool {
-	return installed.Enabled && installed.WorkspaceSurfaces != nil && installed.WorkspaceSurfaces.ProjectFacts != nil
-}
-
-// ProjectFactsFormats are the formats an installed plugin's reader covers, or
-// nil when it declares none.
-func ProjectFactsFormats(installed InstalledPlugin) []string {
-	if !DeclaresProjectFacts(installed) {
-		return nil
-	}
-	return append([]string(nil), installed.WorkspaceSurfaces.ProjectFacts.Formats...)
-}
-
-// ProjectFactsBatchFiles is how many files one call to the plugin's reader may
-// carry: what its declared output limit leaves room for, at most 8; 0 when it
-// declares no usable reader.
-func ProjectFactsBatchFiles(installed InstalledPlugin) int {
-	if !DeclaresProjectFacts(installed) {
-		return 0
-	}
-	ref := installed.WorkspaceSurfaces.ProjectFacts
-	for _, service := range installed.WorkspaceSurfaces.Services {
-		if service.ID != ref.ServiceID {
-			continue
-		}
-		for _, operation := range service.Operations {
-			if operation.ID == ref.Operation {
-				return min(ProjectFactsMaxFilesPerCall, operation.MaxOutputBytes/ProjectFactsBytesPerFile)
-			}
-		}
-	}
-	return 0
-}
-
-// ProjectFacts calls the installed plugin's declared project reader once and
-// returns its output after the host's checks: the declared input schema,
-// timeout class, output byte limit and output schema. The call is
-// machine-level: no workspace, project, grant or scope. Which files to read,
-// whether the plugin may be called at all, and what to keep of the output are
-// the caller's.
-func (l *SurfaceLifecycle) ProjectFacts(ctx context.Context, installed InstalledPlugin, input json.RawMessage) (json.RawMessage, error) {
-	if l == nil || l.services == nil || !DeclaresProjectFacts(installed) {
-		return nil, ErrProjectFactsUnavailable
-	}
-	ref := installed.WorkspaceSurfaces.ProjectFacts
-	output, err := l.machineReadOnlyCall(ctx, installed, ref.ServiceID, ref.Operation, input)
-	if errors.Is(err, errMachineOperationUnavailable) {
-		return nil, ErrProjectFactsUnavailable
-	}
-	return output, err
 }

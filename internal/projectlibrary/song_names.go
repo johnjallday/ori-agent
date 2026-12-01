@@ -1,15 +1,13 @@
 package projectlibrary
 
 import (
-	"bytes"
 	"math"
 	"slices"
 	"sort"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
+	"github.com/johnjallday/ori-agent/internal/homesheet"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -25,6 +23,11 @@ type SongNames struct {
 	TracksLeftOut  int          `json:"tracks_left_out,omitempty"`
 	Markers        []SongMarker `json:"markers,omitempty"`
 	MarkersLeftOut int          `json:"markers_left_out,omitempty"`
+}
+
+// empty says no name was read, or none could be kept.
+func (n *SongNames) empty() bool {
+	return n == nil || (len(n.Tracks)+len(n.Markers) == 0 && n.TracksLeftOut+n.MarkersLeftOut == 0)
 }
 
 // SongMarker is one marker or region, in project order. A region has an End
@@ -104,6 +107,12 @@ type LearnedSong struct {
 	NotRead string
 }
 
+// Empty says the song's file was read under a names consent and held nothing
+// that is kept.
+func (s LearnedSong) Empty() bool {
+	return s.NotRead == "" && s.Names != nil && s.Names.empty() && (s.Facts == nil || s.Facts.empty())
+}
+
 // maxLearnedSongs bounds how many songs one folder's reading returns.
 const maxLearnedSongs = 500
 
@@ -123,7 +132,7 @@ func (s *Store) LearnedSongsInRoot(scope Scope, rootID string) ([]LearnedSong, e
 	}
 	views := newProjectionMaps(doc, state)
 	var songs []LearnedSong
-	for _, entry := range doc.Entries {
+	for _, entry := range doc.KeptEntries() {
 		inRoot := entry
 		inRoot.Observations = nil
 		for _, observed := range entry.Observations {
@@ -270,102 +279,14 @@ const (
 	maxSongLeftOut = 1 << 20
 )
 
-// songNameScratch holds one cleaned name: at most 80 runes of at most 4 bytes.
-type songNameScratch [maxSongNameRunes * utf8.UTFMax]byte
+// songName cleans one name a project file holds, as every kept text is cleaned
+// (homesheet.CleanText), to at most 80 runes. It returns false for a name that
+// is empty afterwards or shaped like a path, which is dropped.
+func songName(raw []byte) (string, bool) { return homesheet.CleanText(raw, maxSongNameRunes) }
 
-// songName cleans one name a project file holds: invalid UTF-8 and every
-// control, line-separator and bidirectional-control rune is dropped, leading and
-// trailing space is trimmed, and at most 80 runes are kept. It returns false for
-// a name that is empty afterwards or shaped like a path, which is dropped.
-func songName(raw []byte, scratch *songNameScratch) (string, bool) {
-	out := scratch[:0]
-	runes := 0
-	for len(raw) > 0 && runes < maxSongNameRunes {
-		r, size := utf8.DecodeRune(raw)
-		raw = raw[size:]
-		if r == utf8.RuneError && size <= 1 {
-			continue
-		}
-		if droppedNameRune(r) {
-			continue
-		}
-		if runes == 0 && unicode.IsSpace(r) {
-			continue
-		}
-		out = utf8.AppendRune(out, r)
-		runes++
-	}
-	out = bytes.TrimRightFunc(out, unicode.IsSpace)
-	if len(out) == 0 || pathShapedName(string(out)) {
-		return "", false
-	}
-	return string(out), true
-}
-
-// droppedNameRune is a rune no stored name keeps: controls, the line and
-// paragraph separators, and the bidirectional controls that can reorder the text
-// around a name.
-func droppedNameRune(r rune) bool {
-	switch {
-	case unicode.IsControl(r):
-		return true
-	case r == 0x2028 || r == 0x2029:
-		return true
-	case r >= 0x202A && r <= 0x202E, r >= 0x2066 && r <= 0x2069:
-		return true
-	}
-	return false
-}
-
-// validSongName says a stored name is one songName could have produced: not
-// empty, valid UTF-8, at most 80 runes, nothing dropped, already trimmed, and
-// not shaped like a path. The reader and the loader share it, so a name the
-// reader keeps is a name the document accepts.
-func validSongName(name string) bool {
-	if name == "" || !utf8.ValidString(name) || utf8.RuneCountInString(name) > maxSongNameRunes {
-		return false
-	}
-	for _, r := range name {
-		if droppedNameRune(r) {
-			return false
-		}
-	}
-	first, _ := utf8.DecodeRuneInString(name)
-	last, _ := utf8.DecodeLastRuneInString(name)
-	return !unicode.IsSpace(first) && !unicode.IsSpace(last) && !pathShapedName(name)
-}
-
-// pathShapedName says a name reads as a location on a disk, which a project's
-// own name for something is not: ".", "..", a name starting with a separator, a
-// home shorthand, "./", "../" or a drive letter, or one holding a backslash or a
-// separator that follows a space or an opening bracket. A separator in the middle
-// of a word is allowed: "Vox L/R" and "AC/DC" are names.
-func pathShapedName(s string) bool {
-	switch {
-	case s == "." || s == ".." || s == "~":
-		return true
-	case len(s) > 0 && s[0] == '/', startsWith(s, "~/"), startsWith(s, "./"), startsWith(s, "../"):
-		return true
-	case containsAny(s, `\`, " /", " ~/", "(/"):
-		return true
-	case len(s) >= 3 && isASCIILetter(s[0]) && s[1] == ':' && (s[2] == '/' || s[2] == '\\'):
-		return true
-	}
-	return false
-}
-
-func startsWith(s, prefix string) bool { return len(s) >= len(prefix) && s[:len(prefix)] == prefix }
-
-func containsAny(s string, parts ...string) bool {
-	for _, part := range parts {
-		if bytes.Contains([]byte(s), []byte(part)) {
-			return true
-		}
-	}
-	return false
-}
-
-func isASCIILetter(b byte) bool { return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+// validSongName says a stored name is one songName could have produced, so a
+// name that was kept is a name the document accepts.
+func validSongName(name string) bool { return homesheet.ValidText(name, maxSongNameRunes) }
 
 // maxLibraryNamesBytes bounds the stored names of every song in one library
 // together, so a library full of long projects cannot crowd out its own listing
@@ -450,15 +371,11 @@ func cutSongNames(names *SongNames, room int) *SongNames {
 	return cut
 }
 
-// readsHoldNames says some read brought track names or markers.
-func readsHoldNames(reads []songFactsRead) bool {
-	for _, read := range reads {
-		if read.Names != nil && (len(read.Names.Tracks) > 0 || len(read.Names.Markers) > 0) {
-			return true
-		}
-	}
-	return false
-}
+// songNameCost is what a name costs against the stored-size budget: its bytes
+// as they will be written in JSON.
+func songNameCost(name string) int { return homesheet.TextCost(name) }
+
+func addLeftOut(n int) int { return min(n+1, maxSongLeftOut) }
 
 // namesAsCounts is the reads with each song's names reduced to how many there
 // were: the song is still marked as read under names, and the card can say how
@@ -475,55 +392,4 @@ func namesAsCounts(reads []songFactsRead) []songFactsRead {
 		}
 	}
 	return out
-}
-
-// songNameCost is what a name costs against the stored-size budget: its bytes
-// as they will be written in JSON, where a quote or backslash takes two and the
-// characters the encoder escapes for HTML take six.
-func songNameCost(name string) int {
-	cost := 0
-	for i := 0; i < len(name); i++ {
-		switch name[i] {
-		case '"', '\\':
-			cost += 2
-		case '<', '>', '&':
-			cost += 6
-		default:
-			cost++
-		}
-	}
-	return cost
-}
-
-// nameCollector bounds the track names a reader returned: each cleaned with
-// songName, at most 128 within the byte budget, the rest counted as left out.
-// Markers and regions are bounded the same way by projectFactsNames. Everything
-// in it is bounded and it never grows with the input.
-type nameCollector struct {
-	tracks        []string
-	trackBytes    int
-	tracksLeftOut int
-
-	scratch songNameScratch
-}
-
-func newNameCollector() *nameCollector {
-	return &nameCollector{tracks: make([]string, 0, maxSongTracks)}
-}
-
-func addLeftOut(n int) int { return min(n+1, maxSongLeftOut) }
-
-// noteTrack takes the name of one track.
-func (c *nameCollector) noteTrack(raw []byte) {
-	name, ok := songName(raw, &c.scratch)
-	if !ok {
-		return
-	}
-	cost := songNameCost(name)
-	if len(c.tracks) >= maxSongTracks || c.trackBytes+cost > maxSongNameBytes {
-		c.tracksLeftOut = addLeftOut(c.tracksLeftOut)
-		return
-	}
-	c.tracks = append(c.tracks, name)
-	c.trackBytes += cost
 }

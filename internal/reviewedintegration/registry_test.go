@@ -23,26 +23,26 @@ func TestBuiltInRegistryMatchesSpecialistConstraintsAndPublishedRelease(t *testi
 	}
 	// The floor moves only when a release needs a new host feature, blueprint
 	// minimum, program schema or protocol. A change here is a review decision.
-	if entry.MinimumVersion != "0.13.0" || entry.MinimumBlueprintVersion != 11 ||
+	if entry.MinimumVersion != "0.14.0" || entry.MinimumBlueprintVersion != 12 ||
 		entry.ExpectedProgramSchema != 1 || entry.ExpectedProtocol != plugin.SurfaceProtocolVersion {
 		t.Fatalf("reviewed floor versions drifted: %#v", entry)
 	}
 	// Use the commit named by the tag, not the tag object or the candidate:
 	// the published asset was verified against this commit's manifest.
-	if entry.FallbackCommit != "e4b3898ca63c697fd98b371c640b932698dfea0c" {
+	if entry.FallbackCommit != "827c472ffa1c12df9c6389247cd39dab888350f7" {
 		t.Fatalf("reviewed fallback commit drifted: %q", entry.FallbackCommit)
 	}
 	if !entry.ReleaseReady || entry.FallbackSource() != entry.SourceRepository+"#sha="+entry.FallbackCommit {
 		t.Fatalf("published release missing immutable fallback source: ready=%v source=%q", entry.ReleaseReady, entry.FallbackSource())
 	}
-	// The floor must require exactly what the v0.13.0 manifest declares: a
-	// narrower list would accept a plugin this host cannot honor, a wider one
-	// would refuse the published release. (Sorted, as the registry keeps it.)
+	// What every accepted release must declare: all the v0.14.0 manifest declares.
+	// home_sheet_v1 replaced project_facts_v1 there, so a release from before the
+	// sheet cannot pass as reviewed. (Sorted, as the registry keeps it.)
 	expectedFeatures := []string{
 		plugin.HostFeatureBlueprintInputsV1,
 		plugin.HostFeatureHomeProfileV1,
+		plugin.HostFeatureHomeSheetV1,
 		plugin.HostFeatureIndependentProgramHomesV1,
-		plugin.HostFeatureProjectFactsV1,
 		plugin.HostFeatureResourceWorkspacesV1,
 		plugin.HostFeatureSetupQuestsV2,
 		plugin.HostFeatureSpecialistSetupJourneyV1,

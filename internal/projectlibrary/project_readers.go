@@ -8,59 +8,39 @@ import (
 	"github.com/johnjallday/ori-agent/internal/reviewedintegration"
 )
 
-// App-plugin readers (assistant-reads-projects). An app plugin may declare one
-// read-only operation that reads project files for the formats it lists
-// (plugin.ProjectFactsRef). The host calls only readers of reviewed plugins:
-// there is no operating-system sandbox on the plugin process, so the reviewed
-// list is the gate (FR21). projectReader's fields are unexported and the only
-// way to one is projectReadersFrom, so no other path reaches a call.
+// What the installed app plugins can do for a project format. Only a reviewed
+// plugin counts: there is no operating-system sandbox on the plugin process, so
+// the reviewed list is the gate. A plugin that declares only the reader an earlier
+// Ori called (`project_facts`) still loads, and reads nothing.
 
-// projectReader is one reviewed, enabled plugin's reader.
-type projectReader struct {
-	plugin plugin.InstalledPlugin
-	// batch is how many files one call may carry.
-	batch int
-}
-
-// projectReadersFrom are the readers the host may call, by format: installed
-// plugins that are enabled, declare a reader, and are on the reviewed list.
-// When two declare one format the first by plugin name reads it, so a song is
-// read by one reader (FR39).
-func projectReadersFrom(installed []plugin.InstalledPlugin) map[string]projectReader {
-	sorted := append([]plugin.InstalledPlugin(nil), installed...)
-	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
-	readers := map[string]projectReader{}
-	for _, candidate := range sorted {
-		if !plugin.DeclaresProjectFacts(candidate) {
+// readableFormats are the formats an installed, reviewed app plugin fills a sheet
+// for, for any Home, each with the plugin's name. Whether one Home's own sheet can
+// be filled is its fill request's answer.
+func readableFormats(installed []plugin.InstalledPlugin) map[string]string {
+	formats := map[string]string{}
+	for _, candidate := range installed {
+		if _, reviewed := reviewedintegration.ForPlugin(candidate.Name); !reviewed || plugin.SheetFillBatchFiles(candidate) < 1 {
 			continue
 		}
-		if _, reviewed := reviewedintegration.ForPlugin(candidate.Name); !reviewed {
-			continue
-		}
-		batch := plugin.ProjectFactsBatchFiles(candidate)
-		if batch < 1 {
-			continue
-		}
-		for _, format := range plugin.ProjectFactsFormats(candidate) {
-			if _, taken := readers[format]; !taken {
-				readers[format] = projectReader{plugin: candidate, batch: batch}
+		for _, format := range candidate.WorkspaceSurfaces.SheetFill.Formats {
+			if name, taken := formats[format]; !taken || candidate.Name < name {
+				formats[format] = candidate.Name
 			}
 		}
 	}
-	return readers
+	return formats
 }
 
 // ReaderDisplayName is the name, as the reviewed list gives it, of the app
 // plugin that would read songs for the installed plugins: the first reviewed
-// plugin by name that declares a reader. Empty when none does. The approval's
+// plugin by name that declares a reader or a filler. Empty when none does. The approval's
 // words use it, so a person is told which plugin reads their project files
 // (assistant-reads-projects FR44, FR45).
 func ReaderDisplayName(installed []plugin.InstalledPlugin) string {
-	readers := projectReadersFrom(installed)
 	best := ""
-	for _, reader := range readers {
-		if best == "" || reader.plugin.Name < best {
-			best = reader.plugin.Name
+	for _, name := range readableFormats(installed) {
+		if best == "" || name < best {
+			best = name
 		}
 	}
 	if best == "" {
@@ -109,7 +89,7 @@ func ReaderFor(installed []plugin.InstalledPlugin, format string) (status, name 
 // no reviewed app plugin is installed. When several lack a reader, the first by
 // plugin name.
 func ReaderUpdateName(installed []plugin.InstalledPlugin) string {
-	if len(projectReadersFrom(installed)) > 0 {
+	if len(readableFormats(installed)) > 0 {
 		return ""
 	}
 	sorted := append([]plugin.InstalledPlugin(nil), installed...)
@@ -128,7 +108,7 @@ func ReaderUpdateName(installed []plugin.InstalledPlugin) string {
 // ReaderStatus says whether the songs of format can be read through an
 // installed app plugin.
 func ReaderStatus(installed []plugin.InstalledPlugin, format string) string {
-	if _, ok := projectReadersFrom(installed)[format]; ok {
+	if _, ok := readableFormats(installed)[format]; ok {
 		return ReaderReady
 	}
 	key, ok := folderdigest.IntegrationKeyForProjectFormat(format)

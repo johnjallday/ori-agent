@@ -50,9 +50,6 @@ type Roots struct {
 	guards     filejanitor.RootGuards
 	mu         sync.Mutex
 	pending    map[string]string // review token -> native picker reference (never a path)
-	// factsRead, when set, reads the songs an installed app plugin can read
-	// through the Home's shared assistant (assistant-reads-projects).
-	factsRead *FactsReadRunner
 }
 
 func NewRoots(library *Store, picker FolderPicker, selections *pathselection.Store, guards filejanitor.RootGuards) *Roots {
@@ -449,7 +446,7 @@ func (r *Roots) ReviewRevoke(scope Scope, rootID string, expected int64) (Revoke
 		return RevokeReview{}, ErrConflict
 	}
 	count := 0
-	for _, entry := range doc.Entries {
+	for _, entry := range doc.KeptEntries() {
 		for _, observed := range entry.Observations {
 			if observed.RootID == rootID {
 				count++

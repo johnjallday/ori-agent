@@ -157,6 +157,8 @@ func (h *Handler) attachWorkspaceTools(ag *resolvedChatAgent, agentName string, 
 	wtp.SetHQVisibilityDeps(h.hqVisibility)
 	wtp.SetExecutingInstanceID(instanceID)
 	wtp.SetProjectLibraryEvidence(h.projectLibraryEvidence)
+	wtp.SetHomeSheet(h.homeSheet)
+	wtp.SetHomeFiller(h.homeFiller)
 	wtp.SetResourceCatalogs(h.resourceCatalogs)
 	if name := strings.TrimSpace(agentName); name != "" {
 		wtp.SetExecutingAgent(name)
@@ -174,6 +176,10 @@ func (h *Handler) attachWorkspaceTools(ag *resolvedChatAgent, agentName string, 
 	wtp.SetProjectTemplateCatalog(h.projectTemplateResolver, h.projectTemplateCatalog)
 	if taskID := strings.TrimSpace(routeCtx.TaskID); taskID != "" {
 		wtp.SetTaskID(taskID)
+	} else {
+		// A workspace agent's own interactive chat; the Home Manager's reading
+		// tools are offered only there.
+		wtp.ownerHomeChat = instanceID != "" && (routeCtx.Surface == "workspace_detail" || routeCtx.Surface == "workspace_chat")
 	}
 	if h.mailboxAccess != nil {
 		wtp.SetMailboxAccess(h.mailboxAccess)

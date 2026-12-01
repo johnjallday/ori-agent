@@ -17,15 +17,15 @@ func TestReaderDisplayName_IsTheReviewedListsNameForTheReadingPlugin(t *testing.
 	if !ok || entry.DisplayName == "" {
 		t.Fatalf("no reviewed display name: %+v", entry)
 	}
-	if got := ReaderDisplayName([]plugin.InstalledPlugin{readerPlugin(reviewed, true, 262144, "zzfmt")}); got != entry.DisplayName {
+	if got := ReaderDisplayName([]plugin.InstalledPlugin{anyHomeFiller(reviewed, true, 262144, "zzfmt")}); got != entry.DisplayName {
 		t.Fatalf("name = %q, want %q", got, entry.DisplayName)
 	}
 	for name, installed := range map[string][]plugin.InstalledPlugin{
 		"nothing installed":       nil,
 		"a plugin with no reader": {{Name: reviewed, Enabled: true}},
-		"a disabled reader":       {readerPlugin(reviewed, false, 262144, "zzfmt")},
-		"an unreviewed plugin":    {readerPlugin("someone-elses-plugin", true, 262144, "zzfmt")},
-		"no room for the reply":   {readerPlugin(reviewed, true, 1024, "zzfmt")},
+		"a disabled reader":       {anyHomeFiller(reviewed, false, 262144, "zzfmt")},
+		"an unreviewed plugin":    {anyHomeFiller("someone-elses-plugin", true, 262144, "zzfmt")},
+		"no room for the reply":   {anyHomeFiller(reviewed, true, 1024, "zzfmt")},
 	} {
 		if got := ReaderDisplayName(installed); got != "" {
 			t.Errorf("%s: name = %q, want none", name, got)

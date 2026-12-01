@@ -103,7 +103,7 @@ test('the exact candidate installs as one content-only Home provider', async ({ 
     (decl: { id: string }) => decl.id === 'music-producer-assistant'
   );
   expect(home).toBeTruthy();
-  if (VERSION === '0.6.0') expect(home.default_home_name).toBe('Music Production');
+  if (['0.6.0', '0.7.0'].includes(VERSION)) expect(home.default_home_name).toBe('Music Production');
   const entry = await musicTemplate(request);
   expect(entry).toMatchObject({
     kind: 'managed_home',

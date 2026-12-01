@@ -21,8 +21,8 @@ import { installLocalCdn } from './helpers/offline-cdn';
  * needs a separate explicit manager Open & hire. Both keep automatic placement and Move.
  *
  * Only model replies are scripted; use a disposable real-candidate sandbox.
- * Candidates must satisfy Ori's current reviewed floors (REAPER >=0.13.0,
- * Music >=0.6.0); --music-ref can select an existing release without switching
+ * Candidates must satisfy Ori's current reviewed floors (REAPER >=0.14.0,
+ * Music >=0.7.0); --music-ref can select an existing release without switching
  * its checkout. An older installed candidate is correctly refused, not a pass.
  *
  *   LM_STUDIO_BASE_URL=http://127.0.0.1:8940/v1 LM_STUDIO_MODEL=ori-synthetic-model \

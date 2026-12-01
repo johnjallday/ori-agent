@@ -277,6 +277,24 @@ export function songFactsLabel(facts, words) {
   return parts.join(' · ');
 }
 
+// The same three facts as columns of the Home's list: each column's heading is
+// the element `column` names, and `unknown` says what an empty cell means.
+export const FACT_COLUMNS = Object.freeze(
+  [
+    { kind: 'tempo', column: 'projectLibraryTempoColumn', unknown: 'Tempo not known' },
+    { kind: 'length', column: 'projectLibraryLengthColumn', unknown: 'Length not known' },
+    { kind: 'track_count', column: 'projectLibraryTracksColumn', unknown: 'Track count not known' }
+  ].map(Object.freeze)
+);
+
+// factCell is one fact without its unit, which the column's heading carries:
+// "92", "92, varies", "3:41", "14"; '' when it is not known.
+export function factCell(facts, kind) {
+  if (!facts || typeof facts !== 'object') return '';
+  const value = factValue(facts, kind);
+  return value && `${value}${variesNote(facts, kind)}`;
+}
+
 // songLineText is a project's one muted line, "Saved … · 14 tracks · 92 BPM ·
 // 3:41" (facts already worded by songFactsLabel with the Home's words), with
 // each fact kept on one line (non-breaking spaces inside a fact),

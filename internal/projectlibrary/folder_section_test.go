@@ -11,20 +11,21 @@ func TestObservedSectionUsesOneActiveSourceAndNeverMergesRoots(t *testing.T) {
 	roots := map[string]Root{"one": {ID: "one", Path: "/private/music"}, "two": {ID: "two", Path: "/else/music"}}
 	o := Observation{RootID: "one", RelativeFolder: "2025/Artist/Disc 1/Song", Availability: "ambiguous"}
 	entry := Entry{Observations: []Observation{o}}
-	a := observedSection(entry, roots, nil, "")
+	a := observedSection(entry, roots, nil, "", readingIndex{})
 	if a == nil || a.RootLabel != "music" || a.Label != "2025" || a.Breadcrumb != "Artist / Disc 1" {
 		t.Fatal(a)
 	}
 	o.RootID = "two"
 	entry.Observations = append(entry.Observations, o)
-	if observedSection(entry, roots, nil, "") != nil {
+	if observedSection(entry, roots, nil, "", readingIndex{}) != nil {
 		t.Fatal("overlap grouped")
 	}
-	b := observedSection(entry, roots, nil, "two")
+	b := observedSection(entry, roots, nil, "two", readingIndex{})
 	if b == nil || b.ID == a.ID {
 		t.Fatal("same labels merged", b)
 	}
-	if observedSection(entry, roots, map[string]bool{"one": true}, "one") != nil || observedSection(Entry{}, roots, nil, "") != nil {
+	if observedSection(entry, roots, map[string]bool{"one": true}, "one", readingIndex{}) != nil ||
+		observedSection(Entry{}, roots, nil, "", readingIndex{}) != nil {
 		t.Fatal("inactive or link-only entry grouped")
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/johnjallday/ori-agent/internal/homesheet"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -48,6 +49,11 @@ type AssistantProgramHome struct {
 	// project_card_words_v1 host feature. Like HomeProfile it stays out of the
 	// durable declaration; it is part of the digest.
 	ProjectCard *ProjectCardDeclaration `json:"project_card,omitempty"`
+	// ProjectSheet is the Home's sheet: the columns an app plugin's filler may
+	// fill for each of its projects. A manifest that declares it must require
+	// the home_sheet_v1 host feature. Like ProjectCard it stays out of the
+	// durable declaration and is part of the digest.
+	ProjectSheet *homesheet.Declaration `json:"project_sheet,omitempty"`
 }
 
 // AssistantProgramHomeRole deliberately has no scope field: its component
@@ -165,6 +171,7 @@ func CloneAssistantProgramHome(source AssistantProgramHome) AssistantProgramHome
 	clone.AllowedProjectAttachments = append([]AssistantProgramAllowedProjectAttachment(nil), source.AllowedProjectAttachments...)
 	clone.HomeProfile = source.HomeProfile.Clone()
 	clone.ProjectCard = source.ProjectCard.Clone()
+	clone.ProjectSheet = source.ProjectSheet.Clone()
 	return clone
 }
 
@@ -273,7 +280,13 @@ func NormalizeAssistantProgramHome(home *AssistantProgramHome) error {
 	if err := normalizeHomeProfileDeclaration(home.HomeProfile); err != nil {
 		return err
 	}
-	return normalizeProjectCardDeclaration(home.ProjectCard)
+	if err := normalizeProjectCardDeclaration(home.ProjectCard); err != nil {
+		return err
+	}
+	if err := home.ProjectSheet.Validate(); err != nil {
+		return fmt.Errorf("%w: project_sheet: %w", ErrInvalidAssistantProgram, err)
+	}
+	return nil
 }
 
 func strictAssistantIDs(values []string, maximum int) bool {

@@ -83,6 +83,8 @@ type Handler struct {
 	managerGuard             workspacemanager.WorkGuard
 	runtimeResolver          chatRuntimeResolver
 	projectLibraryEvidence   func(projectlibrary.Scope, *workspace.Workspace) bool
+	homeSheet                func(projectlibrary.Scope) bool
+	homeFiller               func() HomeFiller
 	resourceCatalogs         func() *resourcecatalog.Service
 	recentProjects           recentManagerProjection
 	toolCallStore            session.ToolCallStore

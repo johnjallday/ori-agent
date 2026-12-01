@@ -45,10 +45,12 @@ const learningFlushEvery = 300 * time.Millisecond
 // through, Read how many it got numbers from, Song the one it is on (its name,
 // never a path). It lives on the record; nothing here is a path or file text.
 type Learning struct {
-	Status     string    `json:"status"`
-	Total      int       `json:"total"`
-	Done       int       `json:"done"`
-	Read       int       `json:"read"`
+	Status string `json:"status"`
+	Total  int    `json:"total"`
+	Done   int    `json:"done"`
+	Read   int    `json:"read"`
+	// Empty is how many of the read songs held nothing to learn.
+	Empty      int       `json:"empty,omitempty"`
 	Song       string    `json:"song,omitempty"`
 	StartedAt  time.Time `json:"started_at,omitzero"`
 	FinishedAt time.Time `json:"finished_at,omitzero"`
@@ -83,6 +85,7 @@ const (
 	LearningReasonDetailsOff       = "details_off"
 	LearningReasonNoCall           = "no_call"
 	LearningReasonModelError       = "model_error"
+	LearningReasonPackageUpdate    = "package_update"
 )
 
 // Actions a stopped reading offers (LearningView.Action).
@@ -92,6 +95,7 @@ const (
 	LearningActionAddAssistant = "add_assistant"
 	LearningActionUpdatePlugin = "update_plugin"
 	LearningActionOpenSwitch   = "open_switch"
+	LearningActionUpdateHome   = "update_home"
 )
 
 // learningReasonWords is the one sentence and the one action for a stopped
@@ -111,6 +115,8 @@ func learningReasonWords(reason, reader string, done, total int) (sentence, acti
 		return "This Home has no assistant to read the songs yet.", LearningActionAddAssistant
 	case LearningReasonPluginUpdate:
 		return "The plugin cannot read songs yet. Update it to read them.", LearningActionUpdatePlugin
+	case LearningReasonPackageUpdate:
+		return "This Home needs its update to read the songs.", LearningActionUpdateHome
 	case LearningReasonPluginFailed, LearningReasonTimeLimit:
 		return fmt.Sprintf("Reading stopped after %d of %d songs.", min(done, total), total), LearningActionRetry
 	case LearningReasonRestarted:
@@ -529,11 +535,12 @@ func (s *Service) runLearning(ctx context.Context, rec Record, homeID string, to
 	}
 	final.Total, final.StartedAt = total, rec.Learning.StartedAt
 	final.Done, final.Read = min(max(final.Done, 0), total), min(max(final.Read, 0), total)
-	if final.Status == LearningDone && final.Read > 0 {
+	final.Empty = min(max(final.Empty, 0), final.Read)
+	if final.Status == LearningDone && final.Read > final.Empty {
 		// The reading is over and the facts are stored. The agent now writes what
 		// it learned and a goal from it; the goal offer waits for that, so the
-		// card says so while it does. A reading that stopped, or read nothing,
-		// has nothing to summarise.
+		// card says so while it does. A reading that stopped, or read nothing (or
+		// only songs with nothing in them), has nothing to summarise.
 		pending := final
 		pending.Status, pending.Song = LearningSummarizing, ""
 		if s.updateLearning(rec.WorkspaceID, pending) {
@@ -678,7 +685,8 @@ type LearningView struct {
 //
 //	running      "Learning <song>… (2 of 7)"
 //	summarizing  "Putting together what I learned…"
-//	done         "Learned 7 songs"  /  "Learned 5 of 7 songs"  /  "No song could be read",
+//	done         "Learned 7 songs"  /  "Learned 5 of 7 songs"  /  "No song could be read"  /
+//	             "Read 7 songs and found nothing in them to learn",
 //	             and, when the host wrote the summary, "Learned 7 songs: 6–24 tracks, 84–128 BPM"
 //	stopped      "Stopped before it finished. Learned 3 of 7 songs"
 func learningView(rec *Record) *LearningView { return learningViewWith(rec, nil) }
@@ -711,16 +719,24 @@ func learningViewWith(rec *Record, readers SongsReaders) *LearningView {
 	case LearningSummarizing:
 		view.Line = "Putting together what I learned…"
 	case LearningDone, LearningStopped:
-		learned := ""
+		learned, got := "", max(l.Read-l.Empty, 0)
 		switch {
 		case l.Read == 0 && l.Status == LearningDone:
 			learned = "No song could be read"
 		case l.Read == 0:
 			learned = ""
-		case l.Read == l.Total:
-			learned = fmt.Sprintf("Learned %d %s", l.Read, noun(l.Read))
+		case got == 0:
+			learned = fmt.Sprintf("Read %d %s and found nothing in them to learn", l.Read, noun(l.Read))
+			if l.Read == 1 {
+				learned = fmt.Sprintf("Read 1 %s and found nothing in it to learn", noun(1))
+			}
+		case got == l.Total:
+			learned = fmt.Sprintf("Learned %d %s", got, noun(got))
 		default:
-			learned = fmt.Sprintf("Learned %d of %d %s", l.Read, l.Total, noun(l.Total))
+			learned = fmt.Sprintf("Learned %d of %d %s", got, l.Total, noun(l.Total))
+			if l.Empty > 0 {
+				learned += fmt.Sprintf(" (%d had nothing to learn)", l.Empty)
+			}
 		}
 		sentence, action := learningReasonWords(l.Reason, l.Reader, l.Done, l.Total)
 		switch {

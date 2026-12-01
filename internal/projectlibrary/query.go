@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/foldercontext"
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -36,23 +37,26 @@ type Search struct {
 }
 
 type SearchRow struct {
-	FolderSection  *FolderSection `json:"folder_section,omitempty"`
-	FolderLabel    string         `json:"folder_label,omitempty"` // Owner map display only, never a resolver input.
-	WorkspaceID    string         `json:"workspace_id,omitempty"`
-	ID             string         `json:"id"`
-	Name           string         `json:"name"`
-	Stage          string         `json:"stage"`
-	Status         string         `json:"status"`
-	NextAction     string         `json:"next_action,omitempty"`
-	Priority       *int           `json:"priority,omitempty"`
-	Format         string         `json:"format,omitempty"`
-	Connection     string         `json:"connection"`
-	Availability   string         `json:"last_observed_availability"`
-	Alternatives   int            `json:"alternatives"`
-	FieldsRevision int64          `json:"fields_revision"`
-	ActivityAt     time.Time      `json:"sourced_activity_at,omitempty"`
-	ActivitySource string         `json:"activity_source,omitempty"`
-	LastScannedAt  time.Time      `json:"last_scanned_at,omitempty"`
+	FolderSection *FolderSection `json:"folder_section,omitempty"`
+	// Group is the name of the folder a confirmed reading marks as the row's
+	// group: the owner's own folder name, as data. Empty without one.
+	Group          string    `json:"group,omitempty"`
+	FolderLabel    string    `json:"folder_label,omitempty"` // Owner map display only, never a resolver input.
+	WorkspaceID    string    `json:"workspace_id,omitempty"`
+	ID             string    `json:"id"`
+	Name           string    `json:"name"`
+	Stage          string    `json:"stage"`
+	Status         string    `json:"status"`
+	NextAction     string    `json:"next_action,omitempty"`
+	Priority       *int      `json:"priority,omitempty"`
+	Format         string    `json:"format,omitempty"`
+	Connection     string    `json:"connection"`
+	Availability   string    `json:"last_observed_availability"`
+	Alternatives   int       `json:"alternatives"`
+	FieldsRevision int64     `json:"fields_revision"`
+	ActivityAt     time.Time `json:"sourced_activity_at,omitempty"`
+	ActivitySource string    `json:"activity_source,omitempty"`
+	LastScannedAt  time.Time `json:"last_scanned_at,omitempty"`
 	// LastSavedAt is the newest project-file save time among the sources
 	// that are usable now (available or ambiguous, on an active root). A save
 	// time is not evidence that anyone worked on the song. Nil: no date.
@@ -198,8 +202,9 @@ func (s *Store) detail(scope Scope, entryID string, words Words, withLearned boo
 	if err != nil {
 		return Detail{}, err
 	}
+	index := doc.readingIndex()
 	for _, entry := range doc.Entries {
-		if entry.ID != entryID {
+		if entry.ID != entryID || index.leftOut(entry) {
 			continue
 		}
 		linked := map[string]bool{}
@@ -216,6 +221,7 @@ func (s *Store) detail(scope Scope, entryID string, words Words, withLearned boo
 		}
 		factsOn := state.GetSongDetailsConsent().Active()
 		row := s.projectSearchRow(scope, entry, roots, linked, inactive, factsOn)
+		row.setGroup(uniqueFolderSource(entry, roots, inactive, ""), index)
 		row.applySessionActivity(latestSessionActivity(doc.Sessions)[entry.ID])
 		row.Moved = moveNote(entry, newestCompleteScans(doc), roots, inactive, "")
 		result := Detail{Row: row,
@@ -455,7 +461,7 @@ func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage,
 			if saved.ID != query.CollectionID {
 				continue
 			}
-			card := collectionCard(saved)
+			card := doc.collectionCard(saved)
 			collection = &card
 			for _, id := range saved.EntryIDs {
 				members[id] = true
@@ -479,17 +485,20 @@ func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage,
 	factsOn := state.GetSongDetailsConsent().Active()
 	newest := newestCompleteScans(doc)
 	rows := make([]SearchRow, 0, len(doc.Entries))
+	index := doc.readingIndex()
 	for _, entry := range doc.Entries {
-		if members != nil && !members[entry.ID] {
+		if (members != nil && !members[entry.ID]) || index.leftOut(entry) {
 			continue
 		}
 		// A root filter scopes the displayed source, format, availability and
 		// scan time together. Otherwise a record observed under two roots could
 		// match one root while showing another root's unrelated format.
 		row := s.projectSearchRowInRoot(scope, entry, roots, linked, inactive, query.RootID, factsOn)
+		source := uniqueFolderSource(entry, roots, inactive, query.RootID)
+		row.setGroup(source, index)
 		if withSections {
-			if source := uniqueFolderSource(entry, roots, inactive, query.RootID); source != nil {
-				row.FolderSection = sourceSection(source, roots)
+			if source != nil {
+				row.FolderSection = sourceSection(source, roots, index)
 				row.FolderLabel = folderRootLabel(roots[source.RootID])
 				if source.RelativeFolder != "" {
 					row.FolderLabel += " / " + strings.ReplaceAll(filepath.ToSlash(source.RelativeFolder), "/", " / ")
@@ -535,6 +544,18 @@ func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage,
 		page.NextCursor = base64.RawURLEncoding.EncodeToString(encoded)
 	}
 	return page, nil
+}
+
+// setGroup names the row's group from the reading of its one usable source.
+// A folder name that is not plain text on one line gives none.
+func (row *SearchRow) setGroup(source *Observation, index readingIndex) {
+	group, _ := readingGroup(source, index)
+	if cut := strings.LastIndexByte(group, '/'); cut >= 0 {
+		group = group[cut+1:]
+	}
+	if group != "" {
+		row.Group = foldercontext.DisplayName(group)
+	}
 }
 
 func latestSessionActivity(records []StudioSession) map[string]time.Time {

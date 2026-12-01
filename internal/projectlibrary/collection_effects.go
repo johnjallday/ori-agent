@@ -155,7 +155,16 @@ func compileCollectionChanges(doc Document, arrangementID string, at time.Time) 
 				if op.Kind == workspacearrangement.RenameCollection {
 					collection.Name = op.Name
 				} else {
-					collection.EntryIDs = slices.Clone(op.Members.IDs)
+					// Evidence never showed the members a reading leaves out, so
+					// replacing the visible ones must not drop them.
+					visible := doc.keptMembers(collection)
+					members := slices.Clone(op.Members.IDs)
+					for _, id := range collection.EntryIDs {
+						if !slices.Contains(visible, id) && !slices.Contains(members, id) {
+							members = append(members, id)
+						}
+					}
+					collection.EntryIDs = members
 				}
 				collection.Revision++
 				collection.UpdatedAt = at.UTC()

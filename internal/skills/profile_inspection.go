@@ -34,6 +34,12 @@ func (s ProfileSkillSnapshot) Enabled(name string) bool {
 	return s.States["*"]
 }
 
+// ExplicitlyEnabled is the profile's own choice for exactly this skill; the
+// wildcard does not count.
+func (s ProfileSkillSnapshot) ExplicitlyEnabled(name string) bool {
+	return s.States[normalizeSkillKey(name)]
+}
+
 // ProfileSkillInspection captures a directory before a canonical profile source
 // fence is taken. Neither method resolves a profile or calls its store. Callers
 // must verify that this path still belongs to the exact selected source; this

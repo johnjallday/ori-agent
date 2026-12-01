@@ -104,7 +104,7 @@ func (s *Store) SaveCollectionBrief(authority ManagerAuthority, text string) (Co
 				current.GetSongDetailsConsent().Active()
 		}, func(current *Document) (string, error) {
 			receipt, ok := findProposalRun(*current, run.ScanID)
-			if !ok || receipt.Status != runStarted {
+			if !ok || (receipt.Status != runStarted && !receipt.AfterFill.live()) {
 				return "", ErrConflict // The turn ended; nothing more is filed under it.
 			}
 			if current.CollectionBrief != nil && current.CollectionBrief.ScanID == run.ScanID {

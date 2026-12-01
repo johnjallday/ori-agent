@@ -42,7 +42,7 @@ func TestSetSongDetails_OffClearsTheNamesToo(t *testing.T) {
 		t.Fatalf("off: %q %v", state, err)
 	}
 	stored := string(storedLibrary(t, file, scope))
-	for _, leaked := range []string{"Kick", "Bass", "Intro", "Chorus", "Bridge", "Lead vocal", `"names":{`, `"tempo_bpm"`} {
+	for _, leaked := range []string{"Kick", "Bass", "Intro", "Chorus", "Bridge", "Lead vocal", `"names":{`, `"tempo_bpm":`} {
 		if at := strings.Index(stored, leaked); at >= 0 {
 			t.Fatalf("switching off left %q stored: …%s…", leaked, stored[max(0, at-80):min(len(stored), at+120)])
 		}

@@ -137,6 +137,11 @@ type PlanProgram struct {
 	ProjectCardNoun       string                      `json:"project_card_noun,omitempty"`
 	ProjectCardNounPlural string                      `json:"project_card_noun_plural,omitempty"`
 	ProjectCardWords      *workspace.ProjectCardWords `json:"project_card_words,omitempty"`
+	// AddsProjectSheet says the newer release adds the Home's sheet, the columns
+	// its Manager can ask an app's plugin to fill in. The upgrade reads nothing;
+	// ProjectSheetNounPlural is the release's own word for its projects.
+	AddsProjectSheet       bool   `json:"adds_project_sheet,omitempty"`
+	ProjectSheetNounPlural string `json:"project_sheet_noun_plural,omitempty"`
 	// AddsResourceAttachments are resource workspaces the newer release lets
 	// this Home have. Nothing is created, staffed or read by the upgrade; the
 	// owner sets one up afterwards.

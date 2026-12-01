@@ -139,6 +139,8 @@ This directory contains detailed documentation for Ori Agent.
   Assistant Program Home from the project integration that attaches teams to it
 - [Project Library](./architecture/project-library.md) - Implementation evidence and contract for
   a Home's project library: roots, scans and portfolio authority
+- [Home Sheet](./architecture/home-sheet.md) - Contract for a Home's sheet: the manager's reading of
+  a fed folder, and the fill it asks an app plugin's assistant for
 
 #### Setup & onboarding
 

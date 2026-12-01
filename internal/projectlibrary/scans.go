@@ -379,13 +379,9 @@ func (r *Roots) commitScan(ctx context.Context, scope Scope, rootID, scopeID, to
 		return Scan{}, false, finishErr
 	}
 	if completed != nil {
-		// The listing is saved. A consenting Home now reads song facts, so the
-		// Manager turn the event starts sees this scan's facts: songs an app
-		// plugin reads go to the Home assistant's read, and the event waits for
-		// it; songs no installed plugin reads are not read (Ori has no reader of
-		// its own). The read never changes the listing, and the event is
-		// published whatever it did.
-		r.afterScanFacts(ctx, scope, finished, observed, root, *completed)
+		// The listing is saved, and nothing inside a file was read: that is a
+		// fill's, which the Home's Manager or its owner asks for.
+		r.announceScan(ctx, scope, *completed)
 	}
 	return finished, false, nil
 }
@@ -529,7 +525,7 @@ func (r *Roots) recordScanFinish(scope Scope, started Scan, observed Discovery, 
 			if status == "complete" || status == "partial" {
 				// Written in this same fenced update, so the digest can never
 				// describe results the Home did not also record.
-				digest := buildLibraryDigest(before, current.Entries, *scan, now, status, evidence)
+				digest := buildLibraryDigest(before, current.Entries, *scan, now, status, evidence, current.readingIndex())
 				digest.RelinkConflicts = min(outcome.RelinkConflicts, maxEntries)
 				current.Digest = &digest
 				completed = &digest

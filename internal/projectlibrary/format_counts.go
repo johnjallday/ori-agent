@@ -5,7 +5,7 @@ package projectlibrary
 // It reads the document only: no folder, no file.
 func (d Document) FormatCounts() map[string]int {
 	counts := make(map[string]int)
-	for _, entry := range d.Entries {
+	for _, entry := range d.KeptEntries() {
 		seen := make(map[string]bool, len(entry.Observations))
 		for _, observation := range entry.Observations {
 			if observation.Format == "" || seen[observation.Format] {

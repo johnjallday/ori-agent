@@ -148,7 +148,7 @@ Sharing is optional and separate. Only the bound Portfolio Manager in the owner�
 
 Ori’s reviewed project-tool row binds the Home and reader identities, eligible file format, assistant role and signed application. Only the app name, format and Dashboard anchor go to the owner UI. The **Open in REAPER** button uses the same `open-in-app` owner route as any reviewed project application: the request names the expected linked workspace, never a file, bundle or signing requirement. A reader match is not permission to open a file.
 
-The reviewed floors now supply Music 0.6.0 and REAPER 0.13.0. At runtime Ori still checks the installed packages and REAPER’s private `project.recents.read` declaration. Installing the pair does not grant access to Recent Projects. To check local candidates without reading a real profile, use `scripts/reaper-demo.sh test --suite resume --music-source <music-worktree> --reaper-source <reaper-worktree> --install-order music-first` (repeat with `reaper-first`). The suite uses synthetic songs, a disposable Home, no desktop launches, and only a scripted loopback model for its chat case. It refuses a system-wide portable `reaper.ini`, including a dangling link.
+The reviewed floors now supply Music 0.7.0 and REAPER 0.14.0. At runtime Ori still checks the installed packages and REAPER’s private `project.recents.read` declaration. Installing the pair does not grant access to Recent Projects. To check local candidates without reading a real profile, use `scripts/reaper-demo.sh test --suite resume --music-source <music-worktree> --reaper-source <reaper-worktree> --install-order music-first` (repeat with `reaper-first`). The suite uses synthetic songs, a disposable Home, no desktop launches, and only a scripted loopback model for its chat case. It refuses a system-wide portable `reaper.ini`, including a dangling link.
 
 ## Templates on the Home profile
 
@@ -195,7 +195,7 @@ read-only operation, only after the owner agreed.
   clears the list and withdraws the consent in one write. **Detect again** asks
   the operation for the version only.
 - **Reviewed floor.** The floor stayed at 0.9.0 while this read was added,
-  moved to 0.12.0 with the project reader, and is now 0.13.0 (see "Reviewed
+  moved to 0.12.0 with the project reader, and is now 0.14.0 (see "Reviewed
   floor and latest release"). A Home whose installed REAPER plugin has no such operation works
   otherwise unchanged and shows "Update the REAPER plugin to read templates." in
   the templates row.
@@ -227,11 +227,11 @@ Linked projects must be explicitly disconnected before organizational reparentin
 
 Ori’s reviewed registry entry for this integration is a **floor**, not a pin. A person reviewed the `johnjallday/reaper-plugin` repository and its minimum release; every later stable release from that repository is accepted once Ori’s automatic identity, host-feature, blueprint, program, platform and artifact checks pass. The entry in `internal/reviewedintegration/entries.go` holds:
 
-- Minimum reviewed version `0.13.0`, the first with the private Recent Projects reader.
-- Fallback commit `e4b3898ca63c697fd98b371c640b932698dfea0c` (the `v0.13.0` tag’s commit), installed when the latest release cannot be checked.
-- Blueprint `reaper-song` at version 11 **or later**.
+- Minimum reviewed version `0.14.0`, the first that fills a Home's sheet (`sheet_fill`).
+- Fallback commit `827c472ffa1c12df9c6389247cd39dab888350f7` (the `v0.14.0` tag’s commit), installed when the latest release cannot be checked.
+- Blueprint `reaper-song` at version 12 **or later**.
 - Referenced Home program `music-producer-assistant` schema 1 and surface protocol 1, both **exact**.
-- Required host features `blueprint_inputs_v1`, `home_profile_v1`, `independent_program_homes_v1`, `project_facts_v1`, `resource_workspaces_v1`, `setup_quests_v2`, `specialist_setup_journey_v1` and `template_group_requirements_v1`: exactly what the 0.13.0 manifest requires. The private reader adds no host feature. A release may require more, as long as this Ori build has them.
+- Required host features `blueprint_inputs_v1`, `home_profile_v1`, `home_sheet_v1`, `independent_program_homes_v1`, `resource_workspaces_v1`, `setup_quests_v2`, `specialist_setup_journey_v1` and `template_group_requirements_v1`: all eight the 0.14.0 manifest requires. `home_sheet_v1` replaced `project_facts_v1` there. The private reader adds no host feature. A release may require more, as long as this Ori build has them.
 - Platform `darwin/arm64`.
 
 ### How the latest release is chosen
@@ -290,9 +290,9 @@ A locally built candidate is not release evidence. A squash merge upstream chang
 
 ### Verification evidence for the fallback release
 
-- [REAPER v0.13.0](https://github.com/johnjallday/reaper-plugin/releases/tag/v0.13.0) was published November 30, 2026. Annotated tag `b23a7cf591087e91d26f5fb5be8bc839b9554a7d` points to `e4b3898ca63c697fd98b371c640b932698dfea0c` ([plugin PR #22](https://github.com/johnjallday/reaper-plugin/pull/22)). The release tree matches the tested candidate `4a92fb0`.
-- Downloaded asset `reaper-plugin_v0.13.0_darwin_arm64`: **9,476,562 bytes**, SHA-256 `082c52ab953dac9dea77afa0e70911b35b6918dcc1e850e12c9733973ba723f6`. The bytes, published checksum, release metadata and tagged manifest agree. The downloaded plugin CLI reported `0.13.0` with `version`; this did not open REAPER.
-- The manifest declares `project.recents.read` on `reaper-service`. Song blueprint 11 proposes **Music Production** for a new Home; Studio blueprint 1, the Song team, setup quest, protocol and eight required host features are unchanged. The [independent Music floor](architecture/independent-program-homes.md) supplies the Home.
+- [REAPER v0.14.0](https://github.com/johnjallday/reaper-plugin/releases/tag/v0.14.0) was published December 1, 2026. Annotated tag `75601b0e95e8d3c67ac15ed3eb89f8cff14568da` points to `827c472ffa1c12df9c6389247cd39dab888350f7` ([plugin PR #24](https://github.com/johnjallday/reaper-plugin/pull/24)). The release tree matches the tested candidate `1778934`.
+- Downloaded asset `reaper-plugin_v0.14.0_darwin_arm64`: **9,476,786 bytes**, SHA-256 `145f13282667d2aac2c16221c3c3f51dc367e5a91f99b54c2827fee84e9f84b2`. The bytes, published checksum, release metadata and tagged manifest agree. The downloaded plugin CLI reported `0.14.0` with `version`; this did not open REAPER.
+- The manifest declares `sheet.fill` beside `project.recents.read` on `reaper-service`, and no longer `project.facts.read`. Song blueprint 12 gives the REAPER Assistant the `reaper-sheet-fill` skill; Studio blueprint 1, the Song team's schema and version, setup quest and protocol are unchanged. The [independent Music floor](architecture/independent-program-homes.md) supplies the Home.
 
 ### Rerun the checks
 
@@ -303,7 +303,7 @@ ORI_TEST_REVIEWED_INTEGRATION_RELEASE=1 go test ./internal/setupjourney \
   -run '^TestReviewedIntegrationPublishedRelease$' -count=1 -v
 
 # The published exact-commit source meets the host contract and the floor.
-ORI_REVIEWED_PLUGIN_CANDIDATE='https://github.com/johnjallday/reaper-plugin#sha=e4b3898ca63c697fd98b371c640b932698dfea0c' \
+ORI_REVIEWED_PLUGIN_CANDIDATE='https://github.com/johnjallday/reaper-plugin#sha=827c472ffa1c12df9c6389247cd39dab888350f7' \
   go test ./internal/plugin ./internal/reviewedintegration \
   -run 'TestReviewedCandidateHostContract|TestReviewedCandidateMeetsTheFloor' -count=1 -v
 ```
@@ -320,5 +320,7 @@ The fallback run points the resolver at an unreachable loopback API and checks t
 - **0.10.0** and **0.11.0** added the template-list read (`home_profile_facts`, host feature `home_profile_v1`) and the REAPER Studio (the `reaper-studio` blueprint and `resource_catalog`, host feature `resource_workspaces_v1`). Neither moved the floor: an Ori that has the features accepts them, and one that lacks them refuses the manifest.
 - **0.12.0** (commit `ea85c6692e49ddaaf83ae3f9e17ede17fe6385e3`, SHA-256 `29d2f5320f890a3067f674421d3239ce1debf4a0a46bd3baa379de1587c4c478`) adds the project reader (`project_facts`, host feature `project_facts_v1`): one read-only operation, `project.facts.read`, that reads the tempo, length and track count of project files Ori names (and, only when the person agreed, their track names, markers and regions) with no running REAPER. It was the reviewed floor until 0.12.1. Ori no longer reads project files itself, so this is the first release a Home can learn its songs from. An Ori build without `project_facts_v1` cannot verify it.
 - **0.12.1** (commit `2c4044171f349d74cf2ab0ee6142bbb23a7c571c`, SHA-256 `5be4328ab818f4dfeba9cc8187d147dfaa0628c37bbf48221f39555b0dbd6877`) removes Live Control’s Ask Ori box and its suggested-question chips, drops `askOri` from both vendored surface SDKs, and stops declaring `host_intents.ask_ori`, because Ori retired its Ask Ori persona and refuses that intent. No protocol, blueprint, quest or host-feature version changed. It was the reviewed floor until 0.13.0. An installed 0.12.0 still mounts on this Ori; its Ask Ori box is refused without reaching a chat or model.
+- **0.13.0** (commit `e4b3898ca63c697fd98b371c640b932698dfea0c`, SHA-256 `082c52ab953dac9dea77afa0e70911b35b6918dcc1e850e12c9733973ba723f6`) adds the private Recent Projects reader (`project.recents.read`, no host feature) and Song blueprint 11, which proposes **Music Production** for a new Home. It was the reviewed floor until 0.14.0. It still loads on this Ori; its `project_facts` operation is never called, and the Home says “Update REAPER to read songs.”
+- **0.14.0** (commit `827c472ffa1c12df9c6389247cd39dab888350f7`, SHA-256 `145f13282667d2aac2c16221c3c3f51dc367e5a91f99b54c2827fee84e9f84b2`) replaces the project reader with `sheet_fill` (host feature `home_sheet_v1`): the REAPER Assistant fills a Home's sheet when the Home's manager or owner asks ([home-sheet.md](architecture/home-sheet.md)). Song blueprint 12 adds its skill. An Ori build without `home_sheet_v1` keeps 0.13.0.
 
 Local plugin development remains separate. `scripts/reaper-demo.sh` stages an isolated copy and uses an explicit process-local source override; it labels the copy **not release-verified**. Installing a local directory or setting an arbitrary override is not a production recovery path.
