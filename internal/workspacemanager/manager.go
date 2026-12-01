@@ -12,6 +12,7 @@
 package workspacemanager
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
@@ -33,6 +34,19 @@ const (
 	fallbackName = "Manager"
 	maxTries     = 50
 )
+
+var ErrManagerRequired = errors.New("set up a Manager in this workspace before starting work")
+
+// WorkGuard checks current staffing at admission, including for background
+// runs. Unscoped work and standalone services without a roster are unaffected.
+type WorkGuard func(workspaceID string) error
+
+func (g WorkGuard) Check(workspaceID string) error {
+	if g == nil || workspaceID == "" {
+		return nil
+	}
+	return g(workspaceID)
+}
 
 // Prompt is a manager's starting instructions. It names no workspace: the
 // runtime already supplies the current workspace's context, and a baked-in

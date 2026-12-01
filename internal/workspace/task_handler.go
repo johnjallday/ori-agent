@@ -21,6 +21,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/store"
 	"github.com/johnjallday/ori-agent/internal/toolapi"
 	"github.com/johnjallday/ori-agent/internal/userprofile"
+	"github.com/johnjallday/ori-agent/internal/workspacemanager"
 )
 
 // classifyContextError returns a user-friendly error message based on the context error type
@@ -63,6 +64,7 @@ type LLMTaskHandler struct {
 	// nativeMCPExecTimeout bounds a native-MCP CLI task run (which runs its own
 	// multi-tool agent loop). Zero falls back to defaultNativeMCPExecTimeout.
 	nativeMCPExecTimeout   time.Duration
+	managerGuard           workspacemanager.WorkGuard
 	runtimeResolver        *AgentRuntimeResolver
 	executionScopeResolver TaskExecutionScopeResolver
 	workspaceToolsFn       WorkspaceToolFactory
@@ -286,10 +288,15 @@ func (h *LLMTaskHandler) SetUtilityToolProvider(provider UtilityToolProvider) {
 	h.utilityTools = provider
 }
 
+func (h *LLMTaskHandler) SetManagerGuard(check workspacemanager.WorkGuard) { h.managerGuard = check }
+
 // ExecuteTask executes a task by sending it to the agent's LLM
 func (h *LLMTaskHandler) ExecuteTask(ctx context.Context, agentName string, task Task) (string, error) {
 	logger.Debug("🤖 Executing task for agent", logger.Fields{"task_id": task.ID, "agentName": agentName})
 
+	if err := h.managerGuard.Check(task.WorkspaceID); err != nil {
+		return "", err
+	}
 	// Restrictions are canonical, not supplied by a run payload or retry.
 	canonical, policyErr := h.canonicalRecipeTask(task)
 	if policyErr != nil {

@@ -2170,7 +2170,7 @@ test('Blank agentless is explicit, advisory, and suppresses all team seeding', (
   assert.deepEqual(view.recommendations, []);
   const notice = view.issues.find(issue => issue.id === 'agentless-workspace');
   assert.equal(notice.severity, 'advisory');
-  assert.match(notice.message, /Chat and agent work require adding one later/);
+  assert.match(notice.message, /set up a Manager when you open it/);
   assert.equal(view.canContinueFromTeam, true);
   assert.deepEqual(view.payload, {
     team_intent: { version: 1, mode: 'agentless', plan_revision: 'test-plan-revision' },

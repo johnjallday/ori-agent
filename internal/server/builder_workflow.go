@@ -659,6 +659,16 @@ func (b *ServerBuilder) initializeTaskExecution() {
 	b.installScriptedTaskHandler()
 	b.taskHandler = workspace.NewLLMTaskHandler(b.st, b.llmFactory, b.workspaceStore)
 	b.taskHandler.SetEventBus(b.eventBus)
+	if b.sessionHandler != nil {
+		if b.workspaceFileStore != nil {
+			b.workspaceFileStore.SetManagerGuard(b.sessionHandler.RequireManager)
+		}
+		b.taskHandler.SetManagerGuard(b.sessionHandler.RequireManager)
+		b.chatHandler.SetManagerGuard(b.sessionHandler.RequireManager)
+		if b.workspaceRunService != nil {
+			b.workspaceRunService.SetManagerGuard(b.sessionHandler.RequireManager)
+		}
+	}
 	// The folder's own agent is told what the Home learned about the folder's
 	// songs, and the Home's app assistant in a song what it learned about that
 	// one song (assistant-reads-projects). Chat gets the same reader.

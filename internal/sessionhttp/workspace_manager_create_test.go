@@ -143,6 +143,38 @@ func TestBlankCreate_OpeningAnExistingRosterChangesNothing(t *testing.T) {
 	}
 }
 
+func TestManagerSetupUsesLiveRoleNotAgentCount(t *testing.T) {
+	h, _, _, cleanup := templateTestEnv(t)
+	defer cleanup()
+	if err := h.agentStore.CreateAgent("Specialist", nil); err != nil {
+		t.Fatal(err)
+	}
+	ws := &agentworkspace.Workspace{ID: "brooklyn", Name: "Brooklyn", AgentInstances: []agentworkspace.AgentInstance{
+		{Name: "Specialist", RoleID: "writer", EntryPoint: true},
+		{Name: "Former lead", RoleID: blankManagerRoleID},
+	}}
+	ws.SetTemplateProvenance(&agentworkspace.TemplateProvenance{TemplateID: blankWorkspaceTemplateID})
+	r := h.buildWorkspaceRoster(ws)
+	if !h.NeedsManagerSetup(ws) || !r.ManagerSetupRequired || !r.Roles[0].NeedsClear || len(r.Unassigned) != 1 {
+		t.Fatalf("a missing Manager must gate work despite a live specialist: %+v", r)
+	}
+	ws.AgentInstances[1].Name = "Renamed lead"
+	if err := h.agentStore.CreateAgent("Renamed lead", nil); err != nil {
+		t.Fatal(err)
+	}
+	if h.NeedsManagerSetup(ws) || h.buildWorkspaceRoster(ws).ManagerSetupRequired {
+		t.Fatal("the Manager is identified by role, not by display name")
+	}
+	for _, excluded := range []*agentworkspace.Workspace{
+		{ID: "group", Kind: "group"}, {ID: "hq", Designation: "personal_hq"},
+		{ID: "specialized", TemplateProvenance: &agentworkspace.TemplateProvenance{TemplateID: "demo-template"}},
+	} {
+		if h.NeedsManagerSetup(excluded) {
+			t.Errorf("%s should retain its own staffing flow", excluded.ID)
+		}
+	}
+}
+
 func TestBlankRoster_LegacyLeadStaysInTheManagerSlot(t *testing.T) {
 	h, _, _, cleanup := templateTestEnv(t)
 	defer cleanup()

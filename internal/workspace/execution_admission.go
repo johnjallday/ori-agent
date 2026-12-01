@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/johnjallday/ori-agent/internal/workspacecontinuity"
+	"github.com/johnjallday/ori-agent/internal/workspacemanager"
 )
 
 var ErrWorkspaceExecutionInactive = errors.New("workspace execution requires local admission")
@@ -47,7 +48,14 @@ func HasContinuityCheckpoint(folder string) bool {
 	return err == nil && info.Mode()&os.ModeSymlink == 0
 }
 
+func (s *FileStore) SetManagerGuard(check workspacemanager.WorkGuard) { s.managerGuard = check }
+
 func (s *FileStore) CheckWorkspaceExecution(ctx context.Context, workspaceID string, automatic bool) error {
+	if s != nil {
+		if err := s.managerGuard.Check(workspaceID); err != nil {
+			return err
+		}
+	}
 	if !s.hasLocalConfig() {
 		if s == nil || s.continuity == nil {
 			return nil

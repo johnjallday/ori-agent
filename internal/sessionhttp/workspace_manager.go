@@ -1,6 +1,7 @@
 package sessionhttp
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
@@ -8,6 +9,22 @@ import (
 	agentworkspace "github.com/johnjallday/ori-agent/internal/workspace"
 	"github.com/johnjallday/ori-agent/internal/workspacemanager"
 )
+
+// RequireManager admits workspace agent work only after the same roster check
+// that admits a browser visit. A failed workspace read is not permission.
+func (h *Handler) RequireManager(id string) error {
+	if h.workspaceTaskStore == nil {
+		return fmt.Errorf("workspace storage is unavailable")
+	}
+	ws, err := h.workspaceTaskStore.Get(id)
+	if err != nil || ws == nil {
+		return fmt.Errorf("workspace staffing could not be verified")
+	}
+	if h.NeedsManagerSetup(ws) {
+		return workspacemanager.ErrManagerRequired
+	}
+	return nil
+}
 
 // A Blank workspace's manager is an ordinary agent profile that the workspace's
 // own create operation makes for it (see internal/workspacemanager). Three

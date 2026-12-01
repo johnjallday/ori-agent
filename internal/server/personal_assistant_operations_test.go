@@ -21,8 +21,8 @@ type operationHostFixture struct {
 func newOperationHostFixture(t *testing.T) *operationHostFixture {
 	t.Helper()
 	f := &operationHostFixture{workspaceReaderFixture: newWorkspaceReaderFixture(t)}
-	if err := f.builder.workspaceStore.Update(f.project.ID, func(ws *workspace.Workspace) error { return ws.AddAgent("Mixer") }); err != nil {
-		t.Fatal(err)
+	if status, body := f.call(t, http.MethodPut, "/api/workspaces/"+f.project.ID+"/roles/manager", map[string]string{"mode": "create", "name": "Mixer"}); status != http.StatusOK {
+		t.Fatalf("staff the workspace before testing operations: %d %v", status, body)
 	}
 	return f
 }
