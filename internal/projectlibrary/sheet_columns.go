@@ -51,6 +51,12 @@ func fillGrantOf(state *workspace.AssistantProgramState) (fillGrant, bool) {
 	return songFactsGrantOf(state)
 }
 
+// detailsOn says the Home's consent is active.
+func detailsOn(state *workspace.AssistantProgramState) bool {
+	_, on := fillGrantOf(state)
+	return on
+}
+
 func (g songFactsGrant) allows(group string) bool {
 	return group == homesheet.GroupDetails || (group == homesheet.GroupNames && g.names)
 }

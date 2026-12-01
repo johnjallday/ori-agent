@@ -489,6 +489,13 @@ const SHORT_MONTHS = [
 // Why a Home that reads song details has no brief for its latest scan.
 // `manager` is "your Portfolio Manager" (or "your Manager").
 function briefMissingText(run, manager) {
+  // The brief waits for a fill: its own turn, when there was one, says the rest.
+  if (run?.after_fill && typeof run.after_fill === 'object')
+    return briefMissingText({ ...run.after_fill, after_fill: null }, manager);
+  if (run?.status === 'finished' && run.reason === 'filling')
+    return `${manager[0].toUpperCase()}${manager.slice(1)} describes your collection once the details are filled in.`;
+  if (run?.status === 'finished' && run.reason === 'not_filled')
+    return `No brief yet: ${manager} did not ask for the details to be filled in.`;
   if (run?.status === 'started')
     return `${manager[0].toUpperCase()}${manager.slice(1)} is describing your collection…`;
   if (run?.status === 'skipped') {
@@ -525,7 +532,7 @@ export function libraryBriefView(page, run, songDetails = { state: 'on' }) {
       text,
       provenance: `Written by ${by} after the scan${when}${model ? ` · ${model}` : ''}`
     };
-  } else if (run?.mode === 'brief' && songDetails?.state === 'on') {
+  } else if ((run?.mode === 'brief' || run?.after_fill) && songDetails?.state === 'on') {
     view.note = briefMissingText(run, manager);
   }
   return view;
@@ -2058,16 +2065,31 @@ export class ProjectLibraryPanel {
     }
   }
 
+  // The Manager's brief follows a fill in a turn of its own, which starts a moment
+  // after the fill has ended; the page looks for it for about a minute.
+  briefComing() {
+    const run = this.summary?.proposal_run;
+    if (run?.after_fill) return run.after_fill.status === 'started';
+    if (run?.reason !== 'filling' || fillRunning(this.summary?.fill)) return false;
+    this.briefLooks = (this.briefLooks || 0) + 1;
+    return this.briefLooks <= 20;
+  }
+
   // While a fill runs the page looks again every few seconds, and reads the
   // shelf once when it has ended so the new values show.
   watchFill() {
-    if (this.fillTimer || !fillRunning(this.summary?.fill)) return;
+    const waiting = () => fillRunning(this.summary?.fill) || this.briefComing();
+    if (this.fillTimer || !waiting()) {
+      if (!this.fillTimer) this.briefLooks = 0;
+      return;
+    }
     this.fillTimer = setTimeout(async () => {
       this.fillTimer = 0;
       if (!document.getElementById('projectLibraryFactsRead')) return;
       if (!this.busy) {
+        const filling = fillRunning(this.summary?.fill);
         await this.loadSummary();
-        if (!fillRunning(this.summary?.fill)) {
+        if (!waiting() || (filling && !fillRunning(this.summary?.fill))) {
           await this.refresh();
           return;
         }

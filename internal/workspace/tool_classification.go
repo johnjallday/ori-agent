@@ -174,6 +174,7 @@ var nativeToolSideEffects = map[string]SideEffect{
 	"mail_draft_reply":                    SideEffectExternal,
 	"home_library_save_brief":             SideEffectExternal,
 	"home_library_suggest_reading":        SideEffectExternal,
+	"home_library_fill_sheet":             SideEffectExternal,
 	"home_library_propose_next_action":    SideEffectExternal,
 	"home_library_propose_session_recap":  SideEffectExternal,
 	"home_library_propose_root_review":    SideEffectExternal,

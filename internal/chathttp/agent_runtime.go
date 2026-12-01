@@ -158,6 +158,7 @@ func (h *Handler) attachWorkspaceTools(ag *resolvedChatAgent, agentName string, 
 	wtp.SetExecutingInstanceID(instanceID)
 	wtp.SetProjectLibraryEvidence(h.projectLibraryEvidence)
 	wtp.SetHomeSheet(h.homeSheet)
+	wtp.SetHomeFiller(h.homeFiller)
 	wtp.SetResourceCatalogs(h.resourceCatalogs)
 	if name := strings.TrimSpace(agentName); name != "" {
 		wtp.SetExecutingAgent(name)

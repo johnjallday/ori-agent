@@ -29,6 +29,7 @@ func (b *ServerBuilder) wireLibraryManagerReview() {
 		Tools:    b.libraryManagerReviewTools,
 		Model:    b.libraryManagerModel,
 		Guidance: b.libraryManagerGuidance,
+		Fills:    managerFills{b},
 		TokenBudget: func() int {
 			if b.configManager == nil {
 				return 0
@@ -36,6 +37,7 @@ func (b *ServerBuilder) wireLibraryManagerReview() {
 			return b.configManager.GetLibraryManagerTokenBudget()
 		},
 	})
+	b.libraryManagerRunner = runner
 	b.eventBus.Subscribe(runner.HandleScanCompleted, func(event workspace.Event) bool {
 		return event.Type == workspace.EventLibraryScanCompleted
 	})
@@ -56,6 +58,7 @@ func (b *ServerBuilder) libraryManagerReviewTools(authority projectlibrary.Manag
 	provider.SetExecutingInstanceID(authority.AgentInstanceID)
 	provider.SetProjectLibraryEvidence(b.sessionHandler.AssistantLibraryProviderEvidence)
 	provider.SetHomeSheet(b.sessionHandler.HomeDeclaresSheet)
+	provider.SetHomeFiller(b.homeFiller)
 	provider.SetManagerRun(authority.Run)
 	return provider.Tools()
 }

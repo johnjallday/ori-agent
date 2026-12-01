@@ -53,7 +53,7 @@ var (
 )
 
 var finishedRunReasons = map[string]bool{"": true, "proposal_limit": true, "time_limit": true,
-	"token_limit": true, "step_limit": true, "model_error": true}
+	"token_limit": true, "step_limit": true, "model_error": true, runFilling: true, runNotFilled: true}
 
 var skippedRunReasons = map[string]bool{"no_manager": true, "no_model": true, "provider_unavailable": true,
 	"unavailable": true, "superseded": true, "model_error": true, "time_limit": true, "interrupted": true}
@@ -93,6 +93,8 @@ type ProposalRun struct {
 	Tokens     int        `json:"tokens,omitempty"`
 	StartedAt  time.Time  `json:"started_at"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
+	// AfterFill is the second turn, which writes the brief when a fill has ended.
+	AfterFill *BriefAfterFill `json:"after_fill,omitempty"`
 }
 
 func (p ManagerProposal) provenanceValid() bool {
@@ -115,7 +117,7 @@ func proposalRunsValid(runs []ProposalRun, scans map[string]bool) bool {
 		if run.ScanID == "" || !validText(run.ScanID, 160) || seen[run.ScanID] || !scans[run.ScanID] ||
 			!validText(run.AgentName, 160) || !validText(run.Model, 160) || run.Proposals < 0 ||
 			run.Proposals > maxRunProposals || run.Tokens < 0 || run.StartedAt.IsZero() ||
-			(run.Mode != "" && run.Mode != RunModeBrief) ||
+			(run.Mode != "" && run.Mode != RunModeBrief) || !run.AfterFill.valid() ||
 			(run.FinishedAt != nil && run.FinishedAt.Before(run.StartedAt)) {
 			return false
 		}
@@ -210,6 +212,7 @@ func (s *Store) presentRun(run ProposalRun) ProposalRun {
 	if run.Status == runStarted && s.now().UTC().Sub(run.StartedAt) > managerRunInterruptAfter {
 		run.Status, run.Reason = runSkipped, "interrupted"
 	}
+	run.AfterFill = run.AfterFill.presented(s.now().UTC())
 	return run
 }
 
@@ -370,7 +373,7 @@ func (s *Store) CloseInterruptedProposalRuns(scope Scope) (int, error) {
 	cutoff := s.now().UTC().Add(-managerRunInterruptAfter)
 	var stale []string
 	for _, run := range doc.ProposalRuns {
-		if run.Status == runStarted && run.StartedAt.Before(cutoff) {
+		if (run.Status == runStarted && run.StartedAt.Before(cutoff)) || (run.AfterFill.live() && run.AfterFill.StartedAt.Before(cutoff)) {
 			stale = append(stale, run.ScanID)
 		}
 	}
@@ -386,6 +389,10 @@ func (s *Store) CloseInterruptedProposalRuns(scope Scope) (int, error) {
 			at := s.now().UTC()
 			for i := range current.ProposalRuns {
 				run := &current.ProposalRuns[i]
+				if run.AfterFill.live() && run.AfterFill.StartedAt.Before(cutoff) {
+					run.AfterFill.Status, run.AfterFill.Reason, run.AfterFill.FinishedAt = runSkipped, "interrupted", &at
+					closed++
+				}
 				if run.Status != runStarted || !run.StartedAt.Before(cutoff) {
 					continue
 				}
@@ -419,6 +426,8 @@ type ManagerRunHost struct {
 	// "" when it cannot be resolved exactly. The judgement of a reading is the
 	// package's: without it the turn gets no reading tools.
 	Guidance func(ctx context.Context, authority ManagerAuthority) string
+	// Fills, when set, says how many rows the Home's app assistant could fill.
+	Fills ManagerFills
 	// Model resolves the bound Manager's tool-capable chat, or ErrNoManagerModel.
 	Model func(ctx context.Context, homeID, agentName string) (ManagerChat, string, error)
 	// TokenBudget reads the current setting; zero or more than the default
@@ -532,16 +541,25 @@ func (r *ManagerRunner) Run(ctx context.Context, homeID, scanID string) (Proposa
 	if mode == RunModeBrief {
 		// The summary always covers the whole library, whichever folder the
 		// scan read (D7), and lists at most six songs at any size (D10).
-		inactive := make(map[string]bool, len(current.ProjectLibraryInactiveRoots))
-		for _, id := range current.ProjectLibraryInactiveRoots {
-			inactive[id] = true
-		}
-		now := r.library.now().UTC()
-		summary := summarizeCollection(doc, inactive, current.GetSongDetailsConsent().Active(), now)
-		prompt = managerTurnPrompt{system: managerBriefSystemPrompt, user: managerBriefUserPrompt(*doc.Digest, summary, now),
-			tools: managerBriefTools, brief: true}
+		prompt = r.briefPrompt(doc, current)
 	}
-	uncovered, guidance := r.readingToOffer(ctx, scope, doc, authority)
+	unfilled := 0
+	if mode == RunModeBrief {
+		unfilled = r.fillToOffer(scope)
+	}
+	offerReading := r.readingOffered(scope, doc)
+	// A listing may be many scans in a row: only the last one of a batch, which
+	// sees the whole picture, suggests a reading or asks for a fill.
+	if (offerReading || unfilled > 0) && !r.settled(ctx, scope, doc) {
+		if unfilled > 0 {
+			return r.library.finishProposalRun(scope, scanID, runSkipped, "superseded", 0)
+		}
+		offerReading = false
+	}
+	uncovered, guidance := 0, ""
+	if offerReading {
+		uncovered, guidance = r.readingToOffer(ctx, scope, doc, authority)
+	}
 	// One deadline, one set of caps and one receipt for the whole turn: the
 	// reading, when there is one, and then today's brief or suggestions.
 	turnCtx, cancel := context.WithTimeout(ctx, r.timeout)
@@ -557,8 +575,42 @@ func (r *ManagerRunner) Run(ctx context.Context, homeID, scanID string) (Proposa
 			return r.library.finishProposalRun(scope, scanID, status, reason, spent.tokens)
 		}
 	}
+	// With rows to fill, the brief waits for the fill: asking for it, or not, is
+	// the rest of this turn.
+	if unfilled > 0 {
+		var fillID, state string
+		fill := managerFillPrompt(unfilled)
+		fill.answered = func(out string) { fillID, state = fillReply(out) }
+		status, reason, saved := r.turn(turnCtx, authority, chat, model, fill, spent)
+		switch {
+		case saved > 0:
+			run, err := r.library.finishProposalRun(scope, scanID, runFinished, runFilling, spent.tokens)
+			if fills := r.host.Fills.Status(scope); err == nil && fills != nil && fills.Request != nil && fills.Request.ID == fillID && fills.Request.Ended() {
+				r.briefAfterFill(ctx, scope, fillID) // It ended before this turn did.
+			}
+			return run, err
+		case reason == "model_error" || reason == "time_limit" || reason == "token_limit":
+			return r.library.finishProposalRun(scope, scanID, status, reason, spent.tokens)
+		case state == "":
+			return r.library.finishProposalRun(scope, scanID, runFinished, runNotFilled, spent.tokens)
+		}
+		// Nothing could be filled after all, so there is nothing to wait for.
+	}
 	status, reason, _ := r.turn(turnCtx, authority, chat, model, prompt, spent)
 	return r.library.finishProposalRun(scope, scanID, status, reason, spent.tokens)
+}
+
+// briefPrompt is a brief turn's instructions: the summary of the whole library
+// as it is now, whichever folder the scan read.
+func (r *ManagerRunner) briefPrompt(doc Document, state *workspace.AssistantProgramState) managerTurnPrompt {
+	inactive := make(map[string]bool, len(state.ProjectLibraryInactiveRoots))
+	for _, id := range state.ProjectLibraryInactiveRoots {
+		inactive[id] = true
+	}
+	now := r.library.now().UTC()
+	summary := summarizeCollection(doc, inactive, state.GetSongDetailsConsent().Active(), now)
+	return managerTurnPrompt{system: managerBriefSystemPrompt, user: managerBriefUserPrompt(*doc.Digest, summary, now),
+		tools: managerBriefTools, brief: true}
 }
 
 // turnSpend is what one scan's turn has used of its caps, over its phases.
@@ -615,8 +667,11 @@ type managerTurnPrompt struct {
 	system, user string
 	tools        map[string]bool
 	brief        bool
-	// reading is the turn's first phase: its own tools and no others.
-	reading bool
+	// reading and fill are phases with their own tools and no others, and at most
+	// steps model calls. answered, when set, is given each answer of their tools.
+	reading, fill bool
+	steps         int
+	answered      func(result string)
 }
 
 // The only write tool of a brief turn. It exists only inside that turn.
@@ -675,7 +730,7 @@ func (r *ManagerRunner) turn(ctx context.Context, authority ManagerAuthority, ch
 			continue
 		}
 		definition := tool.Definition()
-		if !prompt.tools[definition.Name] && (prompt.reading || !managerRunReadTools[definition.Name]) {
+		if !prompt.tools[definition.Name] && (prompt.reading || prompt.fill || !managerRunReadTools[definition.Name]) {
 			continue
 		}
 		if _, dup := available[definition.Name]; dup {
@@ -697,8 +752,8 @@ func (r *ManagerRunner) turn(ctx context.Context, authority ManagerAuthority, ch
 	budget := r.tokenBudget()
 	messages := []llm.Message{{Role: llm.RoleUser, Content: prompt.user}}
 	limit := managerRunMaxSteps
-	if prompt.reading {
-		limit = managerReadingMaxSteps // The rest of the turn keeps steps of its own.
+	if prompt.steps > 0 {
+		limit = min(limit, spent.steps+prompt.steps) // The rest of the turn keeps steps of its own.
 	}
 	for ; spent.steps < limit; spent.steps++ {
 		if ctx.Err() != nil {
@@ -740,7 +795,14 @@ func (r *ManagerRunner) turn(ctx context.Context, authority ManagerAuthority, ch
 					result = string(encoded)
 				default:
 					result = out
+					if prompt.answered != nil {
+						prompt.answered(out)
+					}
 					switch {
+					case prompt.fill:
+						if call.Name == fillRequestTool && fillAccepted(out) {
+							saved++
+						}
 					case prompt.reading:
 						if call.Name == readingSuggestTool && readingSavedNow(out) {
 							saved++
@@ -757,9 +819,9 @@ func (r *ManagerRunner) turn(ctx context.Context, authority ManagerAuthority, ch
 			}
 			messages = append(messages, llm.Message{Role: llm.RoleTool, ToolCallID: call.ID, Name: call.Name,
 				Content: result})
-			if (prompt.brief || prompt.reading) && saved > 0 {
+			if (prompt.brief || prompt.reading || prompt.fill) && saved > 0 {
 				spent.steps++
-				return runFinished, "", saved // One brief, and one reading, per scan.
+				return runFinished, "", saved // One brief, one reading and one request per scan.
 			}
 			if saved >= maxRunProposals {
 				return runFinished, "proposal_limit", saved

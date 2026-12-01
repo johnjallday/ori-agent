@@ -50,6 +50,7 @@ type WorkspaceToolProvider struct {
 	executingInstanceID    string
 	projectLibraryEvidence func(projectlibrary.Scope, *workspace.Workspace) bool
 	homeSheet              func(projectlibrary.Scope) bool
+	homeFiller             func() HomeFiller
 	recentChat             *recentChatAccess // request-local; never wired by a background tool factory
 	// resourceCatalogs reaches the resource catalog service for the two
 	// lookup tools; authority comes only from this provider's bound context.
@@ -309,6 +310,9 @@ func (p *WorkspaceToolProvider) Tools() []toolapi.Tool {
 		}
 		if p.libraryReadingEnabled() {
 			tools = append(tools, p.libraryOutlineTool(), p.librarySuggestReadingTool())
+		}
+		if p.libraryFillEnabled() {
+			tools = append(tools, p.libraryFillSheetTool())
 		}
 	}
 

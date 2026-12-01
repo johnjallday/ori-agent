@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/johnjallday/ori-agent/internal/chathttp"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
@@ -41,9 +42,29 @@ func (b *ServerBuilder) wireSheetFill() {
 	if runner == nil {
 		return
 	}
+	// A fill that ended may leave the latest scan its brief to write.
+	runner.Ended = func(scope projectlibrary.Scope, request projectlibrary.FillRequest) {
+		b.libraryManagerRunner.HandleFillEnded(scope, request)
+	}
 	if closed := runner.Sweep(); closed > 0 {
 		logger.Info("Closed fills a previous process left working", logger.Fields{"count": closed})
 	}
+}
+
+// homeFiller is the Home's fill runner for the manager's tool, or nil.
+func (b *ServerBuilder) homeFiller() chathttp.HomeFiller {
+	if runner := b.sessionHandler.FillRunner(); runner != nil {
+		return runner
+	}
+	return nil
+}
+
+// managerFills is the runner for the manager's turn after a scan, looked up when
+// it is used.
+type managerFills struct{ builder *ServerBuilder }
+
+func (m managerFills) Status(scope projectlibrary.Scope) *projectlibrary.FillStatus {
+	return m.builder.sessionHandler.FillRunner().Status(scope)
 }
 
 // sheetFillTeam is the Home's project team, read from the installed app plugin

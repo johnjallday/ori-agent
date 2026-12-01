@@ -43,33 +43,41 @@ func (d Document) readingWanted(rootID string) int {
 	return d.uncoveredCandidates(rootID)
 }
 
-// readingToOffer is how many unruled candidates this turn is told about, with
-// the package's guidance: none without guidance, or when another scan of the
-// batch has started or finished since, whose own turn then decides.
-func (r *ManagerRunner) readingToOffer(ctx context.Context, scope Scope, doc Document, authority ManagerAuthority) (int, string) {
-	if r.host.Guidance == nil || !r.library.HasSheet(scope) || doc.readingWanted(doc.Digest.RootID) == 0 {
-		return 0, ""
-	}
+// readingOffered says a reading could be wanted in this turn.
+func (r *ManagerRunner) readingOffered(scope Scope, doc Document) bool {
+	return r.host.Guidance != nil && r.library.HasSheet(scope) && doc.readingWanted(doc.Digest.RootID) > 0
+}
+
+// settled waits a moment and says this scan is still the last of its batch; when
+// another has started or finished since, that one's own turn decides.
+func (r *ManagerRunner) settled(ctx context.Context, scope Scope, doc Document) bool {
 	if r.settle > 0 {
 		timer := time.NewTimer(r.settle)
 		defer timer.Stop()
 		select {
 		case <-ctx.Done():
-			return 0, ""
+			return false
 		case <-timer.C:
 		}
 	}
 	latest, err := r.library.Read(scope)
 	if err != nil || latest.Digest == nil || latest.Digest.ScanID != doc.Digest.ScanID {
-		return 0, ""
+		return false
 	}
 	for _, scan := range latest.Scans {
 		if scan.RootID == latest.Digest.RootID && scan.Status == "running" {
-			return 0, ""
+			return false
 		}
 	}
+	return true
+}
+
+// readingToOffer is how many unruled candidates this turn is told about, with
+// the package's guidance: none without guidance.
+func (r *ManagerRunner) readingToOffer(ctx context.Context, scope Scope, doc Document, authority ManagerAuthority) (int, string) {
 	guidance := strings.TrimSpace(r.host.Guidance(ctx, authority))
-	if guidance == "" {
+	latest, err := r.library.Read(scope)
+	if err != nil || guidance == "" || latest.Digest == nil || latest.Digest.ScanID != doc.Digest.ScanID {
 		return 0, ""
 	}
 	return latest.readingWanted(latest.Digest.RootID), guidance
@@ -87,7 +95,7 @@ Your guidance:
 // managerReadingPrompt is the reading's phase: a count, the two tools and the
 // package's guidance. No folder name is in it.
 func managerReadingPrompt(uncovered int, guidance string) managerTurnPrompt {
-	return managerTurnPrompt{system: managerReadingSystemPrompt + guidance, reading: true, tools: managerReadingTools,
+	return managerTurnPrompt{system: managerReadingSystemPrompt + guidance, reading: true, tools: managerReadingTools, steps: managerReadingMaxSteps,
 		user: fmt.Sprintf("%d listed candidates in the fed folder that was just scanned have no ruling yet.", uncovered)}
 }
 

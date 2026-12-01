@@ -420,7 +420,9 @@ type ServerBuilder struct {
 	// plugins' surface lifecycle; nil until then).
 	projectFactsCall projectlibrary.ProjectFactsCaller
 	// sheetFillCall calls an app plugin's filler, set with it.
-	sheetFillCall        projectlibrary.FillCaller
+	sheetFillCall projectlibrary.FillCaller
+	// libraryManagerRunner is the Home Manager's bounded turns after a scan.
+	libraryManagerRunner *projectlibrary.ManagerRunner
 	recentProjectsRead   projectlibrary.RecentReader
 	sampleLibraryService *samplelibrary.Service
 	sampleLibraryHandler *samplelibraryhttp.Handler

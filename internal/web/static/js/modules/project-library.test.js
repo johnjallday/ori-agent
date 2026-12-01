@@ -4457,6 +4457,33 @@ test('a Home that reads song details says why it has no brief', () => {
     note({ status: 'finished', reason: 'step_limit' }),
     'No brief for this scan: your Portfolio Manager did not write one. It stopped at the step limit.'
   );
+  // The brief waits for a fill, then for its own turn.
+  assert.equal(
+    note({ status: 'finished', reason: 'filling' }),
+    'Your Portfolio Manager describes your collection once the details are filled in.'
+  );
+  assert.equal(
+    note({ status: 'finished', reason: 'not_filled' }),
+    'No brief yet: your Portfolio Manager did not ask for the details to be filled in.'
+  );
+  assert.equal(
+    note({ status: 'finished', reason: 'filling', after_fill: { status: 'started' } }),
+    'Your Portfolio Manager is describing your collection…'
+  );
+  assert.equal(
+    note({
+      status: 'finished',
+      reason: 'filling',
+      after_fill: { status: 'skipped', reason: 'model_error' }
+    }),
+    'No brief for this scan: the model call failed.'
+  );
+  // A scan from before the details were on still says how its second turn went.
+  assert.equal(
+    libraryBriefView(page, { mode: '', status: 'finished', after_fill: { status: 'started' } })
+      .note,
+    'Your Portfolio Manager is describing your collection…'
+  );
   assert.equal(
     libraryBriefView({}, { mode: 'brief', status: 'skipped', reason: 'no_model' }).note,
     'No brief: set up a model so your Manager can describe your collection.'
