@@ -423,6 +423,9 @@ func TestLearningView_Words(t *testing.T) {
 		{"one read", &Learning{Status: LearningDone, Total: 1, Done: 1, Read: 1}, "Learned 1 song", "1 Logic Pro song can't be read this way."},
 		{"some read", &Learning{Status: LearningDone, Total: 7, Done: 7, Read: 5}, "Learned 5 of 7 songs", "1 Logic Pro song can't be read this way."},
 		{"none read", &Learning{Status: LearningDone, Total: 7, Done: 7}, "No song could be read", "1 Logic Pro song can't be read this way."},
+		{"all empty", &Learning{Status: LearningDone, Total: 7, Done: 7, Read: 7, Empty: 7}, "Read 7 songs and found nothing in them to learn", "1 Logic Pro song can't be read this way."},
+		{"one empty", &Learning{Status: LearningDone, Total: 1, Done: 1, Read: 1, Empty: 1}, "Read 1 song and found nothing in it to learn", "1 Logic Pro song can't be read this way."},
+		{"some empty", &Learning{Status: LearningDone, Total: 7, Done: 7, Read: 7, Empty: 3}, "Learned 4 of 7 songs (3 had nothing to learn)", "1 Logic Pro song can't be read this way."},
 		{"stopped with some", &Learning{Status: LearningStopped, Total: 7, Done: 3, Read: 3}, "Stopped before it finished. Learned 3 of 7 songs", "1 Logic Pro song can't be read this way."},
 		{"stopped with none", &Learning{Status: LearningStopped, Total: 7}, "Stopped before it finished", "1 Logic Pro song can't be read this way."},
 	}

@@ -55,6 +55,39 @@ async function openHome(page: Page, request: APIRequestContext, home: string) {
   await expect(page.locator('#projectLibraryContent')).toBeVisible();
 }
 
+// One listed folder is scanned again, as "Review smaller folder" does it.
+async function rescan(request: APIRequestContext, home: string, folder: string) {
+  const view = await json(request, libraryURL(home, '/readings'));
+  const root = view.folders[0].root_id;
+  const post = async (path: string, data: object) => {
+    const response = await request.post(libraryURL(home, `/roots/${root}/scans/${path}`), { data });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return response.json();
+  };
+  const revision = async () => (await json(request, libraryURL(home, '/summary'))).revision;
+  const listed = await revision();
+  let offset = 0;
+  let scope = '';
+  for (let page = 0; page < 20 && !scope; page++) {
+    const scopes = await json(
+      request,
+      libraryURL(home, `/roots/${root}/scopes?if_revision=${listed}&offset=${offset}`)
+    );
+    scope =
+      scopes.rows.find((r: { relative_folder: string }) => r.relative_folder === folder)?.id || '';
+    if (scopes.next_offset == null) break;
+    offset = scopes.next_offset;
+  }
+  expect(scope).not.toBe('');
+  const review = await post('review', { if_revision: await revision(), scope_id: scope });
+  await post('commit', {
+    review_token: review.token,
+    idempotency_key: `home-sheet-rescan-${Date.now()}`,
+    confirm: true,
+    scope_id: scope
+  });
+}
+
 test('feed the fixture library and set it up', async ({ page, request }) => {
   test.skip(!['all', 'setup'].includes(stage));
   test.setTimeout(300000);
@@ -236,6 +269,134 @@ test('Learn them starts one fill, and the shelf, the card and the brief follow i
   await briefSection.screenshot({ path: join(evidence, '08-brief.png') });
 });
 
+// Run with ORI_HOME_SHEET_STAGE=offer after setup, suggest and review, in place of
+// fill: the Home's own page asks, and two songs have nothing in them.
+test('a Home that was never asked is asked on its shelf, and empty songs are not called filled', async ({
+  page,
+  request
+}) => {
+  test.skip(stage !== 'offer');
+  test.setTimeout(420000);
+  const { home, library, folderAgent } = readState();
+  expect(library.startsWith(realpathSync(sandbox!))).toBeTruthy();
+  const summary = async () => json(request, libraryURL(home, '/summary'));
+  const details = async () => (await json(request, libraryURL(home, '/roots'))).song_details;
+  const agent = async () =>
+    (await json(request, `/api/personal-assistant/folder-agent/${folderAgent}`)).folder_agent;
+  for (const name of ['Blank 1', 'Blank 2']) {
+    const dir = join(library, 'Albums', 'Red Line', name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, 'Song.rpp'),
+      `<REAPER_PROJECT 0.1 "7.0" 1727000001\n  DEMO placeholder for manual testing: ${name}\n>\n`
+    );
+  }
+  await rescan(request, home, 'Albums/Red Line');
+  expect((await details()).state).toBe('none');
+  const before = await summary();
+  const rows = before.fill_offer.rows;
+  expect(before.fill).toBeUndefined();
+  expect((await agent()).songs_offer?.ask, "the folder's agent asks too").toBeTruthy();
+
+  await installLocalCdn(page);
+  const line = page.locator('#projectLibraryFactsRead');
+  const button = line.locator('#projectLibraryFactsReadRetry');
+  const ask = line.locator('#projectLibraryLearnAsk');
+  for (const theme of ['light', 'dark'] as const)
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme: theme });
+      await openHome(page, request, home);
+      await expect(line).toContainText(`${rows} songs are not filled in yet.`);
+      await expect(line.locator('a:visible, button:visible')).toHaveText(['Learn them']);
+      await expect(page.locator('.project-library-fact')).toHaveCount(0);
+      await line.screenshot({ path: join(evidence, `14-offer-${theme}-${width}.png`) });
+      await button.click();
+      await expect(ask).toContainText(
+        'REAPER reads tempo, length, track count, track names, markers and regions from each project file'
+      );
+      await expect(line.locator('a:visible, button:visible')).toHaveText(['Allow', 'Not now']);
+      await expect(ask.locator('#projectLibraryLearnAllow')).toBeFocused();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width
+      );
+      await line.screenshot({ path: join(evidence, `14-asked-${theme}-${width}.png`) });
+      await ask.getByRole('button', { name: 'Not now' }).click();
+      await expect(ask).toBeHidden();
+      await expect(button).toBeFocused();
+    }
+  expect((await details()).state, 'asking and Not now record nothing').toBe('none');
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openHome(page, request, home);
+  await button.click();
+  await ask.getByRole('button', { name: 'Allow' }).click();
+  await expect
+    .poll(async () => (await summary()).fill?.request?.state, { timeout: 200000, intervals: [500] })
+    .toBe('completed');
+  const { request: done } = (await summary()).fill;
+  writeFileSync(join(evidence, 'offer-receipt.json'), JSON.stringify(done, null, 2));
+  expect(done.started_by).toBe('owner');
+  expect(done.rows).toBe(rows);
+  expect(done.counts.empty).toBe(2);
+  expect(done.counts.filled + done.counts.unreadable).toBe(rows);
+  expect(await details()).toMatchObject({ state: 'on', names: true });
+  expect((await summary()).fill_offer).toBeUndefined();
+  expect((await agent()).songs_offer, 'it is not asked twice').toBeUndefined();
+  // The page followed it without a reload.
+  const said = `${done.counts.filled - 2} of ${rows} songs filled in · 2 had nothing to fill in`;
+  await expect(line).toContainText(said, { timeout: 30000 });
+  await expect(page.locator('#projectLibraryBrowser')).toHaveClass(/has-facts/);
+  await line.screenshot({ path: join(evidence, '14-filled.png') });
+  for (const name of ['Blank 1', 'Blank 2']) {
+    await page.locator('#projectLibrarySearch').fill(name);
+    await page.locator('#projectLibrarySearchForm').getByRole('button', { name: 'Find' }).click();
+    const shown = page.locator('#projectLibraryRows tr');
+    await expect(shown).toHaveCount(1);
+    await expect(shown.locator('.project-library-fact')).toHaveText(['—', '—', '—']);
+  }
+});
+
+// Run with ORI_HOME_SHEET_STAGE=blank after setup on a fed folder whose every song is
+// a placeholder: learning them from the folder's chat claims nothing, in either place.
+test('a folder of songs with nothing in them is not called learned or filled in', async ({
+  page,
+  request
+}) => {
+  test.skip(stage !== 'blank');
+  test.setTimeout(240000);
+  const { home, folderAgent } = readState();
+  const agent = async () =>
+    (await json(request, `/api/personal-assistant/folder-agent/${folderAgent}`)).folder_agent;
+  const { songs_offer: offer, route } = await agent();
+  await installLocalCdn(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(route);
+  const close = page.getByRole('button', { name: 'Close personal assistant', exact: true });
+  if (await close.isVisible()) await close.click();
+  await page.getByRole('button', { name: 'Open in chat', exact: true }).click();
+  await page.locator('[data-folder-agent-action="learn_songs"]:visible').last().click();
+  await expect.poll(async () => (await agent()).learning?.status, { timeout: 120000 }).toBe('done');
+  const said = `Read ${offer.count} ${offer.noun} and found nothing in them to learn`;
+  const { learning } = await agent();
+  expect(learning).toMatchObject({ line: said, done: offer.count, total: offer.count });
+  expect(learning.summary, 'there is nothing to summarise').toBeUndefined();
+  const card = page.locator('.folder-agent-card__learning:visible').last();
+  await expect(card).toContainText(said);
+  await expect(card).not.toContainText('Learned');
+  await card.screenshot({ path: join(evidence, '15-blank-card.png') });
+
+  const { fill } = await json(request, libraryURL(home, '/summary'));
+  expect(fill.request.counts).toMatchObject({ filled: offer.count, empty: offer.count });
+  await openHome(page, request, home);
+  const line = page.locator('#projectLibraryFactsRead');
+  await expect(line).toContainText(
+    `Nothing to fill in was found in ${offer.count} ${offer.noun} · read by REAPER Assistant.`
+  );
+  await expect(line).not.toContainText('filled in');
+  await line.screenshot({ path: join(evidence, '15-blank-shelf.png') });
+});
+
 test('the list shows what was read from each song in its own columns', async ({
   page,
   request
@@ -387,37 +548,8 @@ test('a song added to an album later joins it on a rescan, with no model for the
     cpSync(join(album, 'Orchard 18'), added, { recursive: true });
     renameSync(join(added, 'Orchard 18.rpp'), join(added, 'New Song.rpp'));
   }
-  const view = await json(request, libraryURL(home, '/readings'));
-  const root = view.folders[0].root_id;
-  const post = async (path: string, data: object) => {
-    const response = await request.post(libraryURL(home, `/roots/${root}/scans/${path}`), { data });
-    expect(response.ok(), await response.text()).toBeTruthy();
-    return response.json();
-  };
   const summary = async () => json(request, libraryURL(home, '/summary'));
-  let revision = (await summary()).revision;
-  let offset = 0;
-  let scope = '';
-  for (let page = 0; page < 20 && !scope; page++) {
-    const scopes = await json(
-      request,
-      libraryURL(home, `/roots/${root}/scopes?if_revision=${revision}&offset=${offset}`)
-    );
-    scope =
-      scopes.rows.find((r: { relative_folder: string }) => r.relative_folder === 'Albums/Red Line')
-        ?.id || '';
-    if (scopes.next_offset == null) break;
-    offset = scopes.next_offset;
-  }
-  expect(scope).not.toBe('');
-  revision = (await summary()).revision;
-  const review = await post('review', { if_revision: revision, scope_id: scope });
-  await post('commit', {
-    review_token: review.token,
-    idempotency_key: `home-sheet-rescan-${Date.now()}`,
-    confirm: true,
-    scope_id: scope
-  });
+  await rescan(request, home, 'Albums/Red Line');
   const rows = (await json(request, libraryURL(home, '/projects?page_size=50'))).rows;
   expect(rows.find((r: { name: string }) => r.name === 'New Song')?.group).toBe('Red Line');
   // The turn after this scan is not offered a reading: nothing is unruled.

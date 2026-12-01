@@ -262,8 +262,9 @@ func TestSummary_NotNowAndAReadingThatGaveNothingNeverAskTheModel(t *testing.T) 
 		}
 	})
 	for name, ending := range map[string]Learning{
-		"a reading that read no song": {Status: LearningDone},
-		"a reading that stopped":      {Status: LearningStopped, Done: 3, Read: 3},
+		"a reading that read no song":        {Status: LearningDone},
+		"a reading whose songs held nothing": {Status: LearningDone, Done: 7, Read: 7, Empty: 7},
+		"a reading that stopped":             {Status: LearningStopped, Done: 3, Read: 3},
 	} {
 		t.Run(name, func(t *testing.T) {
 			songs := &fakeSongs{state: workspace.SongDetailsNone, facts: sampleFacts()}

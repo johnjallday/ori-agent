@@ -14,6 +14,13 @@ export function fillRunning(status) {
   return state === 'submitted' || state === 'working';
 }
 
+// The rows a request got something from, and the ones it read with nothing in them.
+function fillSplit(request) {
+  const read = count(request?.counts?.filled);
+  const empty = Math.min(read, count(request?.counts?.empty));
+  return { filled: read - empty, empty };
+}
+
 /** Who asked and who fills, as one short clause; '' when nothing is known. */
 export function fillCredit(request) {
   const filler = text(request?.filler_name);
@@ -21,18 +28,30 @@ export function fillCredit(request) {
     request?.started_by === 'manager' && text(request?.starter_name)
       ? `Asked by ${text(request.starter_name)}`
       : '';
-  return [asked, filler ? `filled in by ${filler}` : ''].filter(Boolean).join(' · ');
+  const { filled, empty } = fillSplit(request);
+  const did = empty && !filled ? 'read by' : 'filled in by';
+  return [asked, filler ? `${did} ${filler}` : ''].filter(Boolean).join(' · ');
 }
 
-/** What a finished request did: "198 of 200 songs filled in · 2 could not be read". */
+/**
+ * What a finished request did: "198 of 200 songs filled in · 2 could not be read".
+ * A file that was read and held nothing is never called filled in.
+ */
 export function fillResult(request, words) {
   const rows = count(request?.rows);
   const counts = request?.counts || {};
-  const filled = count(counts.filled);
+  const { filled, empty } = fillSplit(request);
   const noun = lowerNoun(words, { plural: rows !== 1 });
-  const parts = [
-    filled === rows ? `${rows} ${noun} filled in` : `${filled} of ${rows} ${noun} filled in`
-  ];
+  const parts = [];
+  if (empty && !filled) {
+    const read = empty === rows ? `${rows}` : `${empty} of ${rows}`;
+    parts.push(`Nothing to fill in was found in ${read} ${noun}`);
+  } else {
+    parts.push(
+      filled === rows ? `${rows} ${noun} filled in` : `${filled} of ${rows} ${noun} filled in`
+    );
+    if (empty) parts.push(`${empty} had nothing to fill in`);
+  }
   const large = count(counts.too_large);
   const unreadable = count(counts.unreadable) + count(counts.failed);
   const changed = count(counts.changed);
@@ -102,6 +121,21 @@ function completedAction(unfilled, failed, changed) {
   if (!unfilled) return null;
   if (changed && unfilled === changed) return { id: 'rescan', label: 'Rescan' };
   return unfilled === failed ? FILL : { id: 'fill', label: 'Learn them' };
+}
+
+/**
+ * libraryFillOfferView is the same line for a Home that was never asked: how many
+ * rows are not filled in, and the button that asks. Pressing it reads nothing.
+ */
+export function libraryFillOfferView(offer, { words = null } = {}) {
+  const rows = count(offer?.rows);
+  if (!rows) return null;
+  const noun = lowerNoun(words, { plural: rows !== 1 });
+  return {
+    status: 'offer',
+    text: `${rows} ${noun} ${rows === 1 ? 'is' : 'are'} not filled in yet.`,
+    action: { id: 'ask', label: 'Learn them' }
+  };
 }
 
 /**

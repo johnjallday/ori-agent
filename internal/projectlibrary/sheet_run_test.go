@@ -89,6 +89,11 @@ func (f *fixtureFiller) call(ctx context.Context, installed plugin.InstalledPlug
 	var parts []string
 	for _, file := range input.Files {
 		result := f.result(filepath.Base(filepath.Dir(file.Path)))
+		if result == "nothing" { // A real project with nothing in it yet.
+			parts = append(parts, fmt.Sprintf(`{"id":%d,"result":"read","cells":{"tempo_varies":false,"track_count":0,`+
+				`"track_names":{"items":[],"left_out":0},"markers":{"items":[],"left_out":0}}}`, file.ID))
+			continue
+		}
 		if result != "read" {
 			parts = append(parts, fmt.Sprintf(`{"id":%d,"result":%q}`, file.ID, result))
 			continue
@@ -303,6 +308,44 @@ func TestFill_OneModelCallFillsEveryRowAndTheRunNeverSeesANameAPathOrAValue(t *t
 }
 
 // A clean run is one model call of one size, however many rows there are.
+func TestFill_AFileWithNothingInItIsReadAndCountedAsEmpty(t *testing.T) {
+	f := newFillFixture(t, 3)
+	f.filler.results = map[string][]string{"Row 001": {"nothing"}, "Row 002": {"nothing"}}
+	request := f.runs(t)
+	if request.State != FillCompleted || request.Counts != (FillCounts{Filled: 3, Empty: 2}) || len(request.FailedRows) != 0 {
+		t.Fatalf("receipt = %+v", request)
+	}
+	if stored := f.doc(t).FillRequests; len(stored) != 1 || stored[0].Counts != request.Counts {
+		t.Fatalf("stored receipt = %+v", stored)
+	}
+	// It is read, so it is not wanted again, and nothing of it is retried.
+	if facts := f.facts(t, "Row 001"); facts == nil || !facts.empty() || facts.Names == nil || !facts.Names.empty() || facts.NotRead != "" {
+		t.Fatalf("saved facts = %+v", facts)
+	}
+	if status := f.runner.Status(f.scope); status.Unfilled != 0 || len(f.chat.requests) != 1 {
+		t.Fatalf("status = %+v after %d model calls", status, len(f.chat.requests))
+	}
+	songs, err := f.r.library.LearnedSongsInRoot(f.scope, f.root.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty := 0
+	for _, song := range songs {
+		if song.Empty() {
+			empty++
+		}
+	}
+	// The fixture folder's other songs are of formats nothing reads: never empty.
+	if len(songs) <= 3 || empty != 2 {
+		t.Fatalf("%d of %d songs are empty", empty, len(songs))
+	}
+	bad := request
+	bad.Counts = FillCounts{Filled: 1, Empty: 2}
+	if bad.valid() {
+		t.Fatal("more empty rows than rows read")
+	}
+}
+
 func TestFill_CostsTheSameModelWorkAtSixAndFiveHundredRows(t *testing.T) {
 	requests := func(n int) []llm.ChatRequest {
 		f := newFillFixture(t, n)

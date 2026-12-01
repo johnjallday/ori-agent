@@ -27,7 +27,7 @@ import { mountCollectionReview } from './home-collection-review.js';
 import { mountHomeCollections } from './home-collections.js';
 import { libraryFreshness } from './library-freshness.js';
 import { confirmMessage, renderReadings } from './library-reading.js';
-import { fillRunning, libraryFillView } from './library-fill.js';
+import { fillRunning, libraryFillOfferView, libraryFillView } from './library-fill.js';
 import {
   LibraryBrowserState,
   ReadEpoch,
@@ -1145,6 +1145,12 @@ export class ProjectLibraryPanel {
       .getElementById('projectLibraryFactsReadRetry')
       ?.addEventListener('click', event => void this.runFactsReadAction(event.currentTarget));
     document
+      .getElementById('projectLibraryLearnAllow')
+      ?.addEventListener('click', event => void this.answerLearn(true, event.currentTarget));
+    document
+      .getElementById('projectLibraryLearnDecline')
+      ?.addEventListener('click', event => void this.answerLearn(false, event.currentTarget));
+    document
       .getElementById('projectLibrarySongDetailsSwitch')
       ?.addEventListener('change', event => void this.setSongDetails(event.currentTarget));
     document
@@ -1985,8 +1991,63 @@ export class ProjectLibraryPanel {
     this.renderFactsRead();
   }
 
+  // A Home that was never asked: "Learn them" shows the question in words, and
+  // nothing is recorded or read until the owner allows it.
+  askLearn(open) {
+    this.learnAsking = Boolean(open);
+    this.renderFactsRead();
+    document
+      .getElementById(open ? 'projectLibraryLearnAllow' : 'projectLibraryFactsReadRetry')
+      ?.focus();
+  }
+
+  // Allow records the same consent as the folder agent's offer and asks for one
+  // fill; Not now records nothing, and the line stays.
+  async answerLearn(allowed, trigger) {
+    if (this.busy || this.readOnly || !this.summary?.fill_offer) return;
+    if (!allowed) {
+      this.askLearn(false);
+      return;
+    }
+    let granted = false;
+    await this.run(trigger, 'Asking your assistant…', async () => {
+      try {
+        const result = await this.post('/song-details', {
+          request_id: `learn-${globalThis.crypto.randomUUID()}`,
+          enabled: true,
+          names: true,
+          learn: true
+        });
+        if (result?.song_details) this.state.song_details = result.song_details;
+        granted = true;
+      } catch (error) {
+        if (error.payload?.song_details) this.state.song_details = error.payload.song_details;
+        throw error;
+      }
+    });
+    this.learnAsking = false;
+    if (!granted) {
+      // The message stays; the Home is read again in case it was answered elsewhere.
+      await this.loadSummary();
+      this.renderFactsRead();
+      return;
+    }
+    await this.loadSummary();
+    await this.startFill(document.getElementById('projectLibraryFactsReadRetry'));
+    await this.refresh();
+    // The question that held the focus is gone: leave it on what is happening now.
+    const line = document.getElementById('projectLibraryFactsReadText');
+    if (line) {
+      line.tabIndex = -1;
+      line.focus({ preventScroll: true });
+    }
+  }
+
   async runFactsReadAction(trigger) {
     switch (trigger?.dataset?.fillAction) {
+      case 'ask':
+        this.askLearn(true);
+        return;
       case 'fill':
         await this.startFill(trigger);
         return;
@@ -2043,9 +2104,22 @@ export class ProjectLibraryPanel {
     const box = document.getElementById('projectLibraryFactsRead');
     if (!box) return;
     const role = String(this.state?.sharing?.role_label || 'assistant');
+    const words = this.summary?.words;
     const view = this.readOnly
       ? null
-      : libraryFillView(this.summary?.fill, { words: this.summary?.words, role });
+      : libraryFillView(this.summary?.fill, { words, role }) ||
+        libraryFillOfferView(this.summary?.fill_offer, { words });
+    const asking = view?.status === 'offer' && Boolean(this.learnAsking);
+    const ask = document.getElementById('projectLibraryLearnAsk');
+    if (ask) {
+      ask.hidden = !asking;
+      const question = document.getElementById('projectLibraryLearnAskText');
+      if (question) question.textContent = songDetailsQuestion(this.state?.song_details);
+      for (const id of ['projectLibraryLearnAllow', 'projectLibraryLearnDecline']) {
+        const button = document.getElementById(id);
+        if (button) button.disabled = this.busy;
+      }
+    }
     this.watchFill();
     box.hidden = !view;
     if (!view) return;
@@ -2059,7 +2133,10 @@ export class ProjectLibraryPanel {
       link.textContent = linkAction?.label || '';
       link.href = linkAction?.href || '#';
     }
-    const pressed = ['rescan', 'fill', 'assistant'].includes(view.action?.id) ? view.action : null;
+    const pressed =
+      !asking && ['rescan', 'fill', 'assistant', 'ask'].includes(view.action?.id)
+        ? view.action
+        : null;
     const retry = document.getElementById('projectLibraryFactsReadRetry');
     if (retry) {
       retry.dataset.fillAction = pressed?.id || '';

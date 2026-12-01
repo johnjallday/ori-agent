@@ -260,7 +260,16 @@ document as `fill_requests`, at most 8, never pruning one that is working.
   20, each a row ID and a reason: those a retry may help (`failed`) first, then
   `too_large`, `unreadable` and `changed`. A row is `changed` when its file is not
   the one the listing saw before the call, after it, or when its result is saved.
+- `filled` is every row whose file was read. `empty` (left out when 0) is how many of
+  those held nothing for any requested column. A surface never calls an empty row
+  filled in, or learned: "4 of 7 songs filled in · 3 had nothing to fill in".
 - A fill that had nothing to fill is `completed` and leaves no receipt.
+- A Home that was never asked (no consent, given or switched off) has no status. Where
+  a fill could run, it has a `fill_offer` instead: the number of rows, counted under the
+  grant its owner would be giving. The Home's "Learn them" asks in the words of the
+  switch; Allow records the consent the folder agent's offer records (names scope,
+  source `learn_songs`, offer `home`) and then makes an owner's request. Not now records
+  nothing. A Home whose switch is off is never offered it.
 - What the Home shows is looked at when it is read: the newest request, how many
   rows a request made now would fill, and why one would need the owner first. So
   a `needs_owner` reason goes away when the owner has acted on it.
@@ -300,8 +309,8 @@ one tool, `fill_rows`, built for that run and offered to no other agent or run.
 - A call that fails, or answers outside the contract, fails its rows and keeps
   nothing of them; the other calls go on. A details column a filler does not fill
   keeps what was saved for the same file.
-- The Home's "Try again" and the folder card's "Learn them" start one for every
-  row that needs it, and list nothing.
+- The Home's "Learn them" and "Try again" and the folder card's "Learn them" start one
+  for every row that needs it, and list nothing.
 
 ## After a scan
 

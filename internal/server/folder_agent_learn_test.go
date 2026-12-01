@@ -391,9 +391,9 @@ func TestLearnProgress_CountsThisFolderAndNeverPassesTheTotal(t *testing.T) {
 func TestLearnProgress_AStoppedFillKeepsWhatWasRead(t *testing.T) {
 	p := &learnProgress{total: 7}
 	p.note(projectlibrary.FillProgress{Row: "A", Done: 5, Total: 7, Filled: 2})
-	p.hold(2)
+	p.hold(2, 1)
 	got := p.end(projectlibrary.FillRequest{State: projectlibrary.FillStopped, Reason: projectlibrary.FillTimeLimit, FillerName: "App Assistant"})
-	if got.Status != folderagent.LearningStopped || got.Reason != folderagent.LearningReasonTimeLimit || got.Read != 2 || got.Done != 5 ||
+	if got.Status != folderagent.LearningStopped || got.Reason != folderagent.LearningReasonTimeLimit || got.Read != 2 || got.Empty != 1 || got.Done != 5 ||
 		got.Song != "" || got.Reader != "App Assistant" {
 		t.Fatalf("stopped = %+v", got)
 	}

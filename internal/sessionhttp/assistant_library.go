@@ -121,8 +121,11 @@ func (h *Handler) GetAssistantLibrarySummary(w http.ResponseWriter, r *http.Requ
 	var feedback []workspace.AssistantProposalFeedback
 	var offer *sharedAssistantOffer
 	var fill *projectlibrary.FillStatus
+	var fillOffer *projectlibrary.FillOffer
 	if summary.Initialized {
-		fill = h.FillRunner().Status(scope)
+		if fill = h.FillRunner().Status(scope); fill == nil {
+			fillOffer = h.FillRunner().Offer(scope)
+		}
 		feedback = h.libraryProposalFeedback(station.ID)
 		offer = h.sharedAssistantOffer(scope, station)
 	}
@@ -132,8 +135,9 @@ func (h *Handler) GetAssistantLibrarySummary(w http.ResponseWriter, r *http.Requ
 		Feedback             []workspace.AssistantProposalFeedback `json:"feedback,omitempty"`
 		Words                projectlibrary.Words                  `json:"words"`
 		Fill                 *projectlibrary.FillStatus            `json:"fill,omitempty"`
+		FillOffer            *projectlibrary.FillOffer             `json:"fill_offer,omitempty"`
 		SharedAssistantOffer *sharedAssistantOffer                 `json:"shared_assistant_offer,omitempty"`
-	}{summary, librarySuggestionsRoute(station), feedback, h.projectCardWords(station), fill, offer})
+	}{summary, librarySuggestionsRoute(station), feedback, h.projectCardWords(station), fill, fillOffer, offer})
 }
 
 // librarySuggestionsRoute is the Home's suggestions shelf, or "" when the

@@ -4,7 +4,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fillCredit, fillResult, fillRunning, libraryFillView } from './library-fill.js';
+import {
+  fillCredit,
+  fillResult,
+  fillRunning,
+  libraryFillOfferView,
+  libraryFillView
+} from './library-fill.js';
 import { ProjectLibraryPanel } from './project-library.js';
 
 const words = { noun: 'Song', noun_plural: 'Songs', roster_title: 'Songs and assistants' };
@@ -87,6 +93,47 @@ test('a finished fill says what it did, who asked and who filled', () => {
   );
   assert.equal(fillCredit({ started_by: 'manager', starter_name: 'Manager' }), 'Asked by Manager');
   assert.equal(fillCredit(null), '');
+});
+
+test('a file that held nothing is never called filled in', () => {
+  const read = (counts, rows = 7) => view({ unfilled: 0, request: request({ rows, counts }) }).text;
+  assert.equal(
+    read({ filled: 7, empty: 7 }),
+    'Nothing to fill in was found in 7 songs · read by App Assistant.'
+  );
+  assert.equal(
+    read({ filled: 1, empty: 1 }, 1),
+    'Nothing to fill in was found in 1 song · read by App Assistant.'
+  );
+  assert.equal(
+    read({ filled: 6, empty: 6, unreadable: 1 }),
+    'Nothing to fill in was found in 6 of 7 songs · 1 could not be read · read by App Assistant.'
+  );
+  assert.equal(
+    read({ filled: 7, empty: 3 }),
+    '4 of 7 songs filled in · 3 had nothing to fill in · filled in by App Assistant.'
+  );
+  assert.equal(
+    read({ filled: 6, empty: 2, unreadable: 1 }),
+    '4 of 7 songs filled in · 2 had nothing to fill in · 1 could not be read · filled in by App Assistant.'
+  );
+  // Never more empty than read, whatever is sent.
+  assert.equal(
+    read({ filled: 2, empty: 9, failed: 5 }),
+    'Nothing to fill in was found in 2 of 7 songs · 5 could not be read · read by App Assistant.'
+  );
+});
+
+test('a Home that was never asked says how many, and its button asks', () => {
+  assert.deepEqual(libraryFillOfferView({ rows: 7 }, { words }), {
+    status: 'offer',
+    text: '7 songs are not filled in yet.',
+    action: { id: 'ask', label: 'Learn them' }
+  });
+  assert.equal(libraryFillOfferView({ rows: 1 }, { words }).text, '1 song is not filled in yet.');
+  assert.equal(libraryFillOfferView({ rows: 2 }).text, '2 projects are not filled in yet.');
+  for (const none of [null, undefined, {}, { rows: 0 }, { rows: -1 }, { rows: '7' }])
+    assert.equal(libraryFillOfferView(none, { words }), null);
 });
 
 test('when nobody asked, the Home says how many and offers the control', () => {

@@ -56,10 +56,15 @@ func fillHTTPHome(t *testing.T) (*Handler, *workspace.InMemoryStore, *workspace.
 		t.Fatal("no reviewed app plugin")
 	}
 	key := station.GetAssistantProgramState().Key.Normalize()
-	installed := fillPluginLister{{Name: entry.PluginID, Enabled: true, WorkspaceSurfaces: &plugin.SurfaceContribution{
+	home, err := handler.installedPluginLister.List() // The Home's own package stays installed.
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed := append(fillPluginLister{}, home...)
+	installed = append(installed, plugin.InstalledPlugin{Name: entry.PluginID, Enabled: true, WorkspaceSurfaces: &plugin.SurfaceContribution{
 		Services: []plugin.ContributedService{{ID: "svc", Operations: []plugin.ContributedOperation{{ID: "sheet.fill", Policy: "read_only", MaxOutputBytes: 262144}}}},
 		SheetFill: &plugin.SheetFillRef{SchemaVersion: 1, ServiceID: "svc", Operation: "sheet.fill", Formats: []string{"reaper"}, Skill: "fill-skill",
-			Home: plugin.SheetFillHome{ProviderPluginID: key.PluginID, ProgramID: key.ProgramID, SheetSchemaVersion: 1}, Columns: []string{"track_count"}}}}}
+			Home: plugin.SheetFillHome{ProviderPluginID: key.PluginID, ProgramID: key.ProgramID, SheetSchemaVersion: 1}, Columns: []string{"track_count"}}}})
 	handler.installedPluginLister = installed
 	library := projectlibrary.NewStore(store).WithInstalledPlugins(installed).
 		WithProviderEvidence(func(projectlibrary.Scope, *workspace.Workspace) bool { return true })
@@ -142,6 +147,108 @@ func TestFillAssistantLibrarySheet_TheOwnerAsksAndSeesOneState(t *testing.T) {
 	handler.fillRunner = nil
 	if none := postFill(handler, station.ID, `{"request_id":"a"}`); none.Code != http.StatusNotFound {
 		t.Fatalf("no runner = %d", none.Code)
+	}
+}
+
+// A Home that was never asked says how many songs a fill would be for, and its
+// owner's answer there is the consent the folder agent's offer records.
+func TestLibrarySongDetails_AHomeThatWasNeverAskedIsOfferedIt(t *testing.T) {
+	handler, store, station := fillHTTPHome(t)
+	consent := func() *workspace.SongDetailsConsent {
+		return mustHome(t, handler, station.ID).GetAssistantProgramState().GetSongDetailsConsent()
+	}
+	change := func(apply func(*workspace.AssistantProgramState)) {
+		t.Helper()
+		if err := store.Update(station.ID, func(ws *workspace.Workspace) error {
+			state := ws.GetAssistantProgramState()
+			apply(state)
+			ws.SetAssistantProgramState(state)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	summaryBody := func() string {
+		response := httptest.NewRecorder()
+		handler.GetAssistantLibrarySummary(response, assistantProgramRequest(http.MethodGet, "/library/summary", station.ID, ""))
+		return response.Body.String()
+	}
+	const learn = `{"request_id":"learn","enabled":true,"names":true,"learn":true}`
+
+	// Details on already: no offer, and the answer changes nothing.
+	before := consent()
+	if body := summaryBody(); strings.Contains(body, "fill_offer") {
+		t.Fatalf("details on = %s", body)
+	}
+	if code, result := postSongDetails(t, handler, station.ID, learn); code != http.StatusOK || songDetailsState(result) != workspace.SongDetailsOn ||
+		!consent().GrantedAt.Equal(before.GrantedAt) || consent().Scope != before.Scope {
+		t.Fatalf("details on: %d %v %+v", code, result, consent())
+	}
+	// Switched off by its owner: no offer, and only the switch turns it on.
+	change(func(state *workspace.AssistantProgramState) {
+		now := time.Now().UTC()
+		state.SongDetailsConsent.RevokedAt = &now
+	})
+	if body := summaryBody(); strings.Contains(body, "fill_offer") {
+		t.Fatalf("switched off = %s", body)
+	}
+	if code, result := postSongDetails(t, handler, station.ID, learn); code != http.StatusConflict || result["reason"] != "song_details_off" ||
+		songDetailsState(result) != workspace.SongDetailsOff || consent().RevokedAt == nil {
+		t.Fatalf("switched off: %d %v", code, result)
+	}
+
+	// Never asked: offered, with a count and nothing else.
+	change(func(state *workspace.AssistantProgramState) { state.SongDetailsConsent = nil })
+	if body := summaryBody(); !strings.Contains(body, `"fill_offer":{"rows":3}`) || strings.Contains(body, `"fill":`) {
+		t.Fatalf("never asked = %s", body)
+	}
+	// Anything but the whole answer grants nothing.
+	for _, body := range []string{`{"request_id":"a","enabled":true,"learn":true}`, `{"request_id":"a","names":true,"learn":true}`, `{"request_id":"a","learn":true}`} {
+		if code, result := postSongDetails(t, handler, station.ID, body); code != http.StatusBadRequest {
+			t.Fatalf("%s: %d %v", body, code, result)
+		}
+	}
+	for _, body := range []string{`{"request_id":"a","enabled":true,"names":true}`, `{"request_id":"a","enabled":true}`, `{"request_id":"a"}`} {
+		if code, result := postSongDetails(t, handler, station.ID, body); code != http.StatusConflict || result["reason"] != "song_details_not_granted" {
+			t.Fatalf("%s: %d %v", body, code, result)
+		}
+	}
+	// A fill is refused until it is answered.
+	if refused := postFill(handler, station.ID, `{"request_id":"early"}`); refused.Code != http.StatusConflict {
+		t.Fatalf("a fill with no answer = %d", refused.Code)
+	}
+	runner := handler.fillRunner
+	handler.fillRunner = nil
+	if code, _ := postSongDetails(t, handler, station.ID, learn); code != http.StatusConflict {
+		t.Fatalf("nothing can fill this Home: %d", code)
+	}
+	handler.fillRunner = runner
+	change(func(state *workspace.AssistantProgramState) { state.PluginAvailable = false })
+	if body := summaryBody(); strings.Contains(body, "fill_offer") {
+		t.Fatalf("read-only = %s", body)
+	}
+	if code, _ := postSongDetails(t, handler, station.ID, learn); code != http.StatusConflict {
+		t.Fatalf("read-only: %d", code)
+	}
+	change(func(state *workspace.AssistantProgramState) { state.PluginAvailable = true })
+	if consent() != nil {
+		t.Fatalf("a refused answer wrote %+v", consent())
+	}
+
+	// The answer, and the same answer again.
+	for range 2 {
+		if code, result := postSongDetails(t, handler, station.ID, learn); code != http.StatusOK || songDetailsState(result) != workspace.SongDetailsOn || !songDetailsNames(result) {
+			t.Fatalf("learn: %d %v", code, result)
+		}
+	}
+	if given := consent(); !given.CoversNames() || given.Source != workspace.SongDetailsConsentLearnSongs || given.OfferID != "home" || given.NeedsReaderNotice() {
+		t.Fatalf("consent = %+v", given)
+	}
+	if body := summaryBody(); strings.Contains(body, "fill_offer") || !strings.Contains(body, `"fill":{"unfilled":3`) {
+		t.Fatalf("answered = %s", body)
+	}
+	if postFill(handler, station.ID, `{"request_id":"after"}`).Code != http.StatusOK {
+		t.Fatal("a fill after the answer was refused")
 	}
 }
 

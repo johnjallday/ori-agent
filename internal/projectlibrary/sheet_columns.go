@@ -51,6 +51,20 @@ func fillGrantOf(state *workspace.AssistantProgramState) (fillGrant, bool) {
 	return songFactsGrantOf(state)
 }
 
+// offeredGrant is the grant the offer to a Home that was never asked would give.
+var offeredGrant = fillGrant{names: true}
+
+// neverAsked says the Home holds no consent, given or switched off.
+func neverAsked(state *workspace.AssistantProgramState) bool {
+	return state.GetSongDetailsConsent().State() == workspace.SongDetailsNone
+}
+
+// writable says the Home takes a new answer from its owner.
+func (s *Store) writable(scope Scope) bool {
+	home, err := s.workspaces.Get(scope.HomeID)
+	return err == nil && home != nil && s.providerWritable(scope, home)
+}
+
 // detailsOn says the Home's consent is active.
 func detailsOn(state *workspace.AssistantProgramState) bool {
 	_, on := fillGrantOf(state)
@@ -101,6 +115,12 @@ type rowRead struct {
 	Cells   map[string]homesheet.Cell
 	Names   bool
 	NotRead string
+}
+
+// empty says the file was read and nothing in it is kept for any column.
+func (read rowRead) empty() bool {
+	saved := read.savedRead()
+	return saved.NotRead == "" && saved.Facts.empty() && saved.Names.empty()
 }
 
 // over keeps what was saved from the same file for a details column this read

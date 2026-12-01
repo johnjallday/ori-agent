@@ -25,6 +25,11 @@ type SongNames struct {
 	MarkersLeftOut int          `json:"markers_left_out,omitempty"`
 }
 
+// empty says no name was read, or none could be kept.
+func (n *SongNames) empty() bool {
+	return n == nil || (len(n.Tracks)+len(n.Markers) == 0 && n.TracksLeftOut+n.MarkersLeftOut == 0)
+}
+
 // SongMarker is one marker or region, in project order. A region has an End
 // after its At (both in seconds); a marker has none.
 type SongMarker struct {
@@ -100,6 +105,12 @@ type LearnedSong struct {
 	Facts   *SongFacts
 	Names   *SongNames
 	NotRead string
+}
+
+// Empty says the song's file was read under a names consent and held nothing
+// that is kept.
+func (s LearnedSong) Empty() bool {
+	return s.NotRead == "" && s.Names != nil && s.Names.empty() && (s.Facts == nil || s.Facts.empty())
 }
 
 // maxLearnedSongs bounds how many songs one folder's reading returns.

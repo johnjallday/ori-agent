@@ -97,6 +97,31 @@ func (r *FillRunner) Status(scope Scope) *FillStatus {
 	return status
 }
 
+// FillOffer is what a Home that was never asked about its details is offered: how
+// many rows a fill would be for once its owner has answered. Nothing is read for
+// it, and it grants nothing.
+type FillOffer struct {
+	Rows int `json:"rows"`
+}
+
+// Offer is that offer, or nil: the Home was asked (its details are on, or were
+// switched off), it is read-only, nothing installed fills it now, or no row needs
+// it.
+func (r *FillRunner) Offer(scope Scope) *FillOffer {
+	if !r.ready() {
+		return nil
+	}
+	doc, state, err := r.roots.library.readSnapshot(scope)
+	if err != nil || !neverAsked(state) || !r.roots.library.writable(scope) {
+		return nil
+	}
+	plan, err := r.surveyUnder(scope, doc, state, offeredGrant, nil)
+	if err != nil || plan.reason != "" || len(plan.rows) == 0 {
+		return nil
+	}
+	return &FillOffer{Rows: len(plan.rows)}
+}
+
 // updateName is what a FillPluginUpdate or a FillPackageUpdate asks to update.
 func (r *FillRunner) updateName(scope Scope, reason string) string {
 	name := ""

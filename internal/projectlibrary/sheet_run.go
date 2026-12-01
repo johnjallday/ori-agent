@@ -163,21 +163,27 @@ func (r *FillRunner) survey(scope Scope, columns []string) (fillPlan, Document, 
 	if !active {
 		return plan, doc, fillRefusal{"this Home's details are off"}
 	}
-	plan.grant = grant
+	plan, err = r.surveyUnder(scope, doc, state, grant, columns)
+	return plan, doc, err
+}
+
+// surveyUnder is survey under a grant. It reads no folder and starts nothing.
+func (r *FillRunner) surveyUnder(scope Scope, doc Document, state *workspace.AssistantProgramState, grant fillGrant, columns []string) (fillPlan, error) {
+	plan := fillPlan{grant: grant}
 	offered := false
 	if plan.sheet, plan.fillers, plan.reason, offered = r.standing(scope); !offered {
-		return plan, doc, fillRefusal{"nothing here can be filled in"}
+		return plan, fillRefusal{"nothing here can be filled in"}
 	}
 	if plan.sheet == nil {
-		return plan, doc, nil
+		return plan, nil
 	}
 	for _, id := range columns {
 		column, declared := plan.sheet.Column(id)
 		if !declared {
-			return plan, doc, fillRefusal{"the sheet has no such column"}
+			return plan, fillRefusal{"the sheet has no such column"}
 		}
 		if !grant.allows(column.ConsentGroup) {
-			return plan, doc, fillRefusal{"the owner's consent does not cover that column"}
+			return plan, fillRefusal{"the owner's consent does not cover that column"}
 		}
 		if !slices.Contains(plan.groups, column.ConsentGroup) {
 			plan.groups = append(plan.groups, column.ConsentGroup)
@@ -192,7 +198,7 @@ func (r *FillRunner) survey(scope Scope, columns []string) (fillPlan, Document, 
 	}
 	plan.groups = widenGroups(plan.groups)
 	if plan.reason != "" {
-		return plan, doc, nil
+		return plan, nil
 	}
 	inactive := make(map[string]bool, len(state.ProjectLibraryInactiveRoots))
 	for _, id := range state.ProjectLibraryInactiveRoots {
@@ -200,7 +206,7 @@ func (r *FillRunner) survey(scope Scope, columns []string) (fillPlan, Document, 
 	}
 	plan.rows = rowsToFill(doc, inactive, plan.fillers, plan.sheet, plan.groups)
 	plan.settleColumns()
-	return plan, doc, nil
+	return plan, nil
 }
 
 // settleColumns are the columns the plan's fillers will be asked for. A saved
@@ -405,8 +411,8 @@ func (r *FillRunner) preflight(ctx context.Context, scope Scope, plan *fillPlan)
 	return ""
 }
 
-// fillJob is one run. status holds each row's outcome: "" pending, "filled", or
-// a row reason.
+// fillJob is one run. status holds each row's outcome: "" pending, "filled",
+// "empty" (read, with nothing in it to keep), or a row reason.
 type fillJob struct {
 	runner *FillRunner
 	id     string
@@ -434,7 +440,10 @@ type fillJob struct {
 	stopState, stopReason string
 }
 
-const rowFilled = "filled"
+const (
+	rowFilled = "filled"
+	rowEmpty  = "empty"
+)
 
 // run carries the request out and returns it as it ended.
 func (j *fillJob) run(parent context.Context) FillRequest {
@@ -468,7 +477,7 @@ func (j *fillJob) run(parent context.Context) FillRequest {
 		saved.close(state, reason, r.roots.library.now().UTC())
 	}
 	logger.Info("Fill ended", logger.Fields{"home_id": j.scope.HomeID, "fill_id": saved.ID, "state": saved.State, "reason": saved.Reason,
-		"rows": saved.Rows, "filled": saved.Counts.Filled, "tokens": saved.Tokens})
+		"rows": saved.Rows, "filled": saved.Counts.Filled, "empty": saved.Counts.Empty, "tokens": saved.Tokens})
 	r.mu.Lock()
 	if err != nil {
 		r.unwritten[j.scope.HomeID] = saved
@@ -690,6 +699,9 @@ func (j *fillJob) counts() FillCounts {
 		switch j.status[row.EntryID] {
 		case rowFilled:
 			counts.Filled++
+		case rowEmpty:
+			counts.Filled++
+			counts.Empty++
 		case RowTooLarge:
 			counts.TooLarge++
 		case RowUnreadable:
@@ -799,8 +811,11 @@ func (j *fillJob) fill(ctx context.Context, rows []fillRow) {
 		}
 		for _, outcome := range outcomes {
 			j.status[outcome.row.EntryID] = rowFilled
-			if outcome.reason != "" {
+			switch {
+			case outcome.reason != "":
 				j.status[outcome.row.EntryID] = outcome.reason
+			case outcome.read != nil && outcome.read.empty():
+				j.status[outcome.row.EntryID] = rowEmpty
 			}
 			if outcome.read != nil {
 				unsaved = append(unsaved, *outcome.read)
@@ -833,7 +848,7 @@ func (j *fillJob) report(attempted []fillRow) {
 		progress.Total++
 		switch j.status[row.EntryID] {
 		case "":
-		case rowFilled:
+		case rowFilled, rowEmpty:
 			progress.Filled++
 			fallthrough
 		default:

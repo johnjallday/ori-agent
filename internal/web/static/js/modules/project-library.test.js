@@ -4991,6 +4991,141 @@ test('switching song details off clears the facts lines and says so', async () =
   }
 });
 
+test('a Home that was never asked is asked on its own shelf, and nothing is read before Allow', async () => {
+  const previousDocument = globalThis.document;
+  const elements = {};
+  let focused = '';
+  const makeElement = id => ({
+    textContent: '',
+    hidden: true,
+    disabled: false,
+    dataset: {},
+    addEventListener() {},
+    setAttribute() {},
+    focus() {
+      focused = id;
+    }
+  });
+  for (const id of [
+    'projectLibraryFactsRead',
+    'projectLibraryFactsReadText',
+    'projectLibraryFactsReadLink',
+    'projectLibraryFactsReadRetry',
+    'projectLibraryLearnAsk',
+    'projectLibraryLearnAskText',
+    'projectLibraryLearnAllow',
+    'projectLibraryLearnDecline',
+    'projectLibraryStatus'
+  ])
+    elements[id] = makeElement(id);
+  globalThis.document = { createElement: makeElement, getElementById: id => elements[id] || null };
+  try {
+    const panel = new ProjectLibraryPanel({ workspaceId: 'home' });
+    const never = { state: 'none', names: false, app_name: 'REAPER', reader_name: 'REAPER' };
+    panel.state = { initialized: true, provider_read_only: false, song_details: never };
+    const words = { noun: 'Song', noun_plural: 'Songs', roster_title: 'Songs' };
+    panel.summary = { words, fill_offer: { rows: 7 } };
+    const posts = [];
+    let refreshed = 0;
+    let summaries = 0;
+    panel.renderQueueControls = () => {};
+    panel.watchFill = () => {};
+    panel.refresh = async () => refreshed++;
+    panel.loadSummary = async () => {
+      summaries++;
+      panel.summary =
+        panel.state.song_details.state === 'on'
+          ? { words, fill: { unfilled: 7 } }
+          : { words, fill_offer: { rows: 7 } };
+      return panel.summary;
+    };
+    panel.post = async (path, body) => {
+      posts.push({ path, body });
+      return path === '/fill'
+        ? { fill: { unfilled: 7, request: { state: 'submitted', rows: 7, filler_name: 'REAPER' } } }
+        : { song_details: { ...never, state: 'on', names: true } };
+    };
+    const line = elements.projectLibraryFactsReadText;
+    const button = elements.projectLibraryFactsReadRetry;
+    const ask = elements.projectLibraryLearnAsk;
+
+    panel.renderFactsRead();
+    assert.equal(elements.projectLibraryFactsRead.hidden, false);
+    assert.equal(line.textContent, '7 songs are not filled in yet.');
+    assert.equal(button.textContent, 'Learn them');
+    assert.equal(ask.hidden, true);
+
+    // The button only asks, in the words of the switch and of the folder's agent.
+    await panel.runFactsReadAction(button);
+    assert.equal(posts.length, 0);
+    assert.equal(ask.hidden, false);
+    assert.equal(button.hidden, true, 'one thing to answer');
+    assert.equal(
+      elements.projectLibraryLearnAskText.textContent,
+      songDetailsQuestion({ reader_name: 'REAPER' })
+    );
+    assert.equal(focused, 'projectLibraryLearnAllow');
+
+    // Not now records nothing and leaves the way back.
+    await panel.answerLearn(false, elements.projectLibraryLearnDecline);
+    assert.equal(posts.length, 0);
+    assert.equal(ask.hidden, true);
+    assert.equal(button.hidden, false);
+    assert.equal(focused, 'projectLibraryFactsReadRetry');
+
+    // A refusal says why, grants nothing and asks for no fill.
+    const grant = panel.post;
+    panel.post = async (path, body) => {
+      posts.push({ path, body });
+      const error = new Error('This Home is read-only right now.');
+      error.payload = { song_details: never };
+      throw error;
+    };
+    await panel.runFactsReadAction(button);
+    await panel.answerLearn(true, elements.projectLibraryLearnAllow);
+    assert.deepEqual(
+      posts.map(post => post.path),
+      ['/song-details']
+    );
+    assert.match(elements.projectLibraryStatus.textContent, /read-only right now/);
+    assert.equal(refreshed, 0);
+    assert.equal(ask.hidden, true);
+    assert.equal(line.textContent, '7 songs are not filled in yet.');
+
+    // Allow: the whole answer, then one fill, then the list is read again.
+    posts.length = 0;
+    panel.post = grant;
+    await panel.runFactsReadAction(button);
+    await panel.answerLearn(true, elements.projectLibraryLearnAllow);
+    assert.deepEqual(
+      posts.map(post => post.path),
+      ['/song-details', '/fill']
+    );
+    const { request_id: id, ...answer } = posts[0].body;
+    assert.match(id, /^learn-/);
+    assert.deepEqual(answer, { enabled: true, names: true, learn: true });
+    assert.equal(panel.state.song_details.state, 'on');
+    assert.equal(line.textContent, 'REAPER is filling in 7 songs…');
+    assert.equal(ask.hidden, true);
+    assert.equal(refreshed, 1);
+    assert.equal(summaries, 2);
+    assert.equal(focused, 'projectLibraryFactsReadText');
+
+    // Answered: there is nothing left to answer.
+    posts.length = 0;
+    await panel.answerLearn(true, elements.projectLibraryLearnAllow);
+    assert.equal(posts.length, 0);
+
+    // A read-only Home shows no offer.
+    panel.summary = { words, fill_offer: { rows: 7 } };
+    panel.state.provider_read_only = true;
+    panel.renderFactsRead();
+    assert.equal(elements.projectLibraryFactsRead.hidden, true);
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
 test('an older numbers-only Home is widened from the switch with the same question', async () => {
   const previousDocument = globalThis.document;
   const elements = {};

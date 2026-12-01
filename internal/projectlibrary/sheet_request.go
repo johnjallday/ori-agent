@@ -90,7 +90,10 @@ func (e fillRefusal) Is(target error) bool { return target == ErrFillRefused }
 
 // FillCounts is what a fill did, counts only.
 type FillCounts struct {
+	// Filled is every row whose file was read. Empty is how many of those held
+	// nothing for any requested column, so no one is told that they were filled.
 	Filled     int `json:"filled"`
+	Empty      int `json:"empty,omitempty"`
 	TooLarge   int `json:"too_large"`
 	Unreadable int `json:"unreadable"`
 	Changed    int `json:"changed"`
@@ -145,10 +148,13 @@ func (f FillRequest) valid() bool {
 		}
 	}
 	c := f.Counts
-	for _, count := range []int{c.Filled, c.TooLarge, c.Unreadable, c.Changed, c.Failed, c.Left} {
+	for _, count := range []int{c.Filled, c.Empty, c.TooLarge, c.Unreadable, c.Changed, c.Failed, c.Left} {
 		if count < 0 || count > maxEntries {
 			return false
 		}
+	}
+	if c.Empty > c.Filled {
+		return false
 	}
 	for _, failure := range f.FailedRows {
 		if failure.Row == "" || !validText(failure.Row, 160) || !slices.Contains(rowReasons, failure.Reason) {

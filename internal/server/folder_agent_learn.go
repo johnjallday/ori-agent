@@ -181,13 +181,16 @@ func (f folderAgentSongs) Learn(ctx context.Context, rec folderagent.Record, hom
 	// What this folder now holds, whoever filled it: some of its songs may have
 	// been filled before, or by a request already working.
 	if songs, err := library.FolderAgentSongs(rec.OwnerUserID, homeID, state.RootID); err == nil {
-		read := 0
+		read, empty := 0, 0
 		for _, song := range songs {
 			if song.Names != nil && song.NotRead == "" {
 				read++
 			}
+			if song.Empty() {
+				empty++
+			}
 		}
-		progress.hold(read)
+		progress.hold(read, empty)
 	}
 	return progress.end(request)
 }
@@ -263,7 +266,9 @@ type learnProgress struct {
 	total      int
 	report     func(folderagent.Learning)
 	done, read int
-	song       string
+	// empty is how many of the read songs held nothing, known once it has ended.
+	empty int
+	song  string
 	// reader is the app assistant that fills.
 	reader string
 }
@@ -284,16 +289,17 @@ func (p *learnProgress) note(fp projectlibrary.FillProgress) {
 	}
 }
 
-// hold records how many of the folder's songs are read now.
-func (p *learnProgress) hold(read int) {
+// hold records how many of the folder's songs are read now, and how many of those
+// held nothing.
+func (p *learnProgress) hold(read, empty int) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.read = read
+	p.read, p.empty = read, empty
 }
 
 func (p *learnProgress) snapshotLocked(status string) folderagent.Learning {
 	return folderagent.Learning{Status: status, Total: p.total, Done: min(p.total, p.done), Read: min(p.total, p.read),
-		Song: p.song, Reader: p.reader}
+		Empty: min(p.total, p.empty), Song: p.song, Reader: p.reader}
 }
 
 // end is how a fill ended: one some rows of which failed is done, as any reading

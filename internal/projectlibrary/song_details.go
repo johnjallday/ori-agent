@@ -9,10 +9,72 @@ import (
 )
 
 // ErrSongDetailsNotGranted means the Home never agreed to song details (it was
-// set up before them, or step by step): its switch cannot be turned on.
+// set up before them, or step by step): it has no switch to turn on.
 var ErrSongDetailsNotGranted = errors.New("this Home never agreed to read song details")
 
+// ErrSongDetailsSwitchedOff means the owner turned the Home's switch off: only
+// that switch turns it on again, never the offer.
+var ErrSongDetailsSwitchedOff = errors.New("this Home's song details are switched off")
+
 var errSongDetailsUnchanged = errors.New("song details unchanged")
+
+// songDetailsHomeOffer is the offer a consent given on the Home's own page
+// records, beside "switch" and a folder agent's.
+const songDetailsHomeOffer = "home"
+
+// GrantSongDetails records the owner's first answer to the Home's own offer to
+// learn its songs, in one fenced Home write. It is the folder agent's offer asked
+// in another place: the same words, the same source and the same scope (numbers,
+// track names, markers and regions), and it reads nothing itself. Only a Home that
+// was never asked takes it: one whose details are on is left as it is, so a repeat
+// is a no-op, and one that was switched off is refused.
+func (s *Store) GrantSongDetails(scope Scope) (string, error) {
+	if s == nil || s.workspaces == nil || !scope.valid() {
+		return "", ErrUnavailable
+	}
+	err := s.workspaces.Update(scope.HomeID, func(home *workspace.Workspace) error {
+		state, err := s.home(scope, home)
+		if err != nil {
+			return err
+		}
+		switch state.GetSongDetailsConsent().State() {
+		case workspace.SongDetailsOn:
+			return errSongDetailsUnchanged
+		case workspace.SongDetailsOff:
+			return ErrSongDetailsSwitchedOff
+		}
+		if len(state.ProjectLibrary) == 0 || !s.providerWritable(scope, home) {
+			return ErrUnavailable
+		}
+		now := s.now().UTC()
+		consent := &workspace.SongDetailsConsent{GrantedAt: now, Source: workspace.SongDetailsConsentLearnSongs,
+			Scope: workspace.SongDetailsScopeNames, OfferID: songDetailsHomeOffer, ReaderNoticeAt: &now}
+		if err := consent.Validate(); err != nil {
+			return err
+		}
+		state.SongDetailsConsent = consent
+		home.SetAssistantProgramState(state)
+		return nil
+	})
+	if err == nil || errors.Is(err, errSongDetailsUnchanged) {
+		return workspace.SongDetailsOn, nil
+	}
+	return "", songDetailsError(err)
+}
+
+// songDetailsError is a refusal as it is, or that the Home write did not land.
+func songDetailsError(err error) error {
+	for _, known := range []error{ErrSongDetailsNotGranted, ErrSongDetailsSwitchedOff, ErrUnavailable, ErrCorrupt, ErrLimit, ErrMirrorDiverged,
+		workspace.ErrSongDetailsConsentInvalid} {
+		if errors.Is(err, known) {
+			return err
+		}
+	}
+	if errors.Is(err, workspace.ErrStaleWorkspaceVersion) {
+		return fmt.Errorf("%w: %w", ErrConflict, err)
+	}
+	return fmt.Errorf("persist song details: %w", err)
+}
 
 // SongDetailsState is the Home's switch: workspace.SongDetailsNone, On or Off.
 // It reads the Home only; the library need not be initialized.
@@ -112,19 +174,10 @@ func (s *Store) SetSongDetails(scope Scope, enabled, names bool) (string, error)
 		result = consent.State()
 		return nil
 	})
-	switch {
-	case errors.Is(err, errSongDetailsUnchanged):
+	if err == nil || errors.Is(err, errSongDetailsUnchanged) {
 		return result, nil
-	case err == nil:
-		return result, nil
-	case errors.Is(err, ErrSongDetailsNotGranted), errors.Is(err, ErrUnavailable), errors.Is(err, ErrCorrupt),
-		errors.Is(err, ErrLimit), errors.Is(err, ErrMirrorDiverged), errors.Is(err, workspace.ErrSongDetailsConsentInvalid):
-		return "", err
-	case errors.Is(err, workspace.ErrStaleWorkspaceVersion):
-		return "", fmt.Errorf("%w: %w", ErrConflict, err)
-	default:
-		return "", fmt.Errorf("persist song details: %w", err)
 	}
+	return "", songDetailsError(err)
 }
 
 // clearedFacts is the Home's library document with every observation's facts

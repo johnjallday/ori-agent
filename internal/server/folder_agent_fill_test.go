@@ -63,7 +63,7 @@ func (f *learnFixture) learnAll(t *testing.T, total int) (folderagent.Learning, 
 }
 
 func TestFolderAgentLearn_AsksForAFillAndListsNothing(t *testing.T) {
-	names := &projectlibrary.SongNames{}
+	names := &projectlibrary.SongNames{Tracks: []string{"Kick"}}
 	filler := &fakeFiller{offered: true, end: projectlibrary.FillRequest{State: projectlibrary.FillCompleted, FillerName: "App Assistant"},
 		notes: []projectlibrary.FillProgress{
 			{RootID: "another-folder", Row: "Elsewhere", Done: 90, Total: 90, Filled: 90, Filler: "App Assistant"},
@@ -86,8 +86,13 @@ func TestFolderAgentLearn_AsksForAFillAndListsNothing(t *testing.T) {
 		t.Fatalf("progress = %+v", seen)
 	}
 	// Two songs gave nothing: the reading is done, with what the folder holds now.
-	if final.Status != folderagent.LearningDone || final.Read != 5 || final.Total != 7 || final.Reason != "" || final.Reader != "App Assistant" {
+	if final.Status != folderagent.LearningDone || final.Read != 5 || final.Empty != 0 || final.Total != 7 || final.Reason != "" || final.Reader != "App Assistant" {
 		t.Fatalf("final = %+v", final)
+	}
+	// Two of the five read songs turn out to hold nothing.
+	f.library.songs[0].Names, f.library.songs[1].Names = &projectlibrary.SongNames{}, &projectlibrary.SongNames{}
+	if final, _ := f.learnAll(t, 7); final.Read != 5 || final.Empty != 2 {
+		t.Fatalf("with two empty songs = %+v", final)
 	}
 }
 
