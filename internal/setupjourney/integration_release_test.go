@@ -127,12 +127,15 @@ func installPublishedRelease(t *testing.T, entry reviewedintegration.Entry, rele
 	if fallback && !plugin.DeclaresProjectRecents(installed[0]) {
 		t.Fatal("reviewed fallback does not provide the installed private Recent Projects reader")
 	}
+	if surfaces := installed[0].WorkspaceSurfaces; fallback && (surfaces == nil || surfaces.SheetFill == nil) {
+		t.Fatal("reviewed fallback does not fill a Home's sheet")
+	}
 	artifacts := installed[0].ResolvedArtifacts
 	if len(artifacts) != 1 || !artifacts[0].Available {
 		t.Fatalf("unexpected verified release artifact: %#v", artifacts)
 	}
-	if fallback && (artifacts[0].Size != 9476562 ||
-		artifacts[0].SHA256 != "082c52ab953dac9dea77afa0e70911b35b6918dcc1e850e12c9733973ba723f6") {
+	if fallback && (artifacts[0].Size != 9476786 ||
+		artifacts[0].SHA256 != "145f13282667d2aac2c16221c3c3f51dc367e5a91f99b54c2827fee84e9f84b2") {
 		t.Fatalf("fallback release artifact changed: %#v", artifacts)
 	}
 	// Whatever the release, the managed bytes must hash to the digest its own

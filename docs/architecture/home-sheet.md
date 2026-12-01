@@ -389,12 +389,15 @@ not read again.
 
 ## Releases and floors
 
-Ori's reviewed floors today are REAPER 0.13.0 (blueprint minimum 11) and Music
-0.6.0. After both releases are published and verified they move to 0.14.0
-(blueprint minimum 12) and 0.7.0, with the owner's approval, as the last Ori
-product commit. `validateContribution` requires a release to declare every
-feature its reviewed entry lists. The entry no longer lists `project_facts_v1`,
-which 0.14.0 replaces; the owner approved dropping that one line on 2026-11-30.
+Both releases were published and verified on 2026-12-01, and Ori's reviewed
+floors moved with the owner's approval: REAPER 0.13.0 → 0.14.0
+(`827c472ffa1c12df9c6389247cd39dab888350f7`, blueprint minimum 12) and Music
+0.6.0 → 0.7.0 (`d1f1fafd090d9e3ae53c5c10fb63a996eb35ca2a`). Both entries
+require `home_sheet_v1`, and REAPER's no longer lists `project_facts_v1`.
+`validateContribution` and `CheckRelease` require a release to declare every
+feature its entry lists, so a release from before the sheet cannot pass as
+reviewed. A floor changes nothing that is installed: a Home on the older pair
+keeps every saved value, and says which plugin to update.
 
 An older Ori that does not know `home_sheet_v1` steps down to the previous
 release of each plugin.

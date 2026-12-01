@@ -34,7 +34,7 @@ func TestHomeDevelopmentPreview_ExactProcessSourceOnlyAndNoReleaseClaim(t *testi
 		{"another source", source + "-other", func(*plugin.InstalledPlugin) {}},
 		{"relative path", "candidate", func(*plugin.InstalledPlugin) {}},
 		{"disabled", source, func(e *plugin.InstalledPlugin) { e.Enabled = false }},
-		{"previous reviewed floor", source, func(e *plugin.InstalledPlugin) { e.Version = "0.5.0" }},
+		{"previous reviewed floor", source, func(e *plugin.InstalledPlugin) { e.Version = "0.6.0" }},
 		{"wrong identity", source, func(e *plugin.InstalledPlugin) { e.Name = "other" }},
 		{"missing declaration", source, func(e *plugin.InstalledPlugin) { e.WorkspaceSurfaces = nil }},
 		{"unverified generation", source, func(e *plugin.InstalledPlugin) { e.Generation = 0 }},

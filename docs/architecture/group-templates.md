@@ -212,10 +212,10 @@ automatically.
 
 ## Limitations
 
-- The reviewed REAPER floor is 0.13.0 at
-  `e4b3898ca63c697fd98b371c640b932698dfea0c`, with Song blueprint v11 and one
+- The reviewed REAPER floor is 0.14.0 at
+  `827c472ffa1c12df9c6389247cd39dab888350f7`, with Song blueprint v12 and one
   REAPER Assistant. The referenced Home schema/version remains 1; Ori’s reviewed
-  Music Project Management floor is 0.6.0.
+  Music Project Management floor is 0.7.0.
 - Disposable Chromium acceptance covers music-only, Music-first, REAPER-first,
   REAPER-only standalone, two linked projects, one reviewed inert handoff,
   provider removal/reinstall, and a controlled restart. It does not configure a

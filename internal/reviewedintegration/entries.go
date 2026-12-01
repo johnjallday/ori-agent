@@ -7,15 +7,15 @@ package reviewedintegration
 // manifest. See docs/reaper-integration.md for the release verification evidence.
 var builtInEntries = mustRegistry([]Entry{
 	{
-		Key: "ori_reaper", PluginID: "reaper-plugin", MinimumVersion: "0.13.0",
+		Key: "ori_reaper", PluginID: "reaper-plugin", MinimumVersion: "0.14.0",
 		DisplayName:  "REAPER",
 		InstallTitle: "Install Ori REAPER Plugin",
 		InstallDescription: "Ori's REAPER integration is a local integration for Ori, not an audio plug-in, VST, " +
 			"effect, or instrument. It will not appear in REAPER's FX browser.",
 		SourceRepository: "https://github.com/johnjallday/reaper-plugin",
-		FallbackCommit:   "e4b3898ca63c697fd98b371c640b932698dfea0c", SourceFormat: reviewedClaudeFormat,
+		FallbackCommit:   "827c472ffa1c12df9c6389247cd39dab888350f7", SourceFormat: reviewedClaudeFormat,
 		PublisherLabel: "Ori", SourceLabel: "johnjallday/reaper-plugin",
-		ExpectedBlueprintID: "reaper-song", MinimumBlueprintVersion: 11,
+		ExpectedBlueprintID: "reaper-song", MinimumBlueprintVersion: 12,
 		ExpectedProgramID: "music-producer-assistant", ExpectedProgramSchema: 1,
 		RequiredHostFeatures: []string{
 			"independent_program_homes_v1",
@@ -25,6 +25,7 @@ var builtInEntries = mustRegistry([]Entry{
 			"blueprint_inputs_v1",
 			"home_profile_v1",
 			"resource_workspaces_v1",
+			"home_sheet_v1",
 		},
 		ExpectedProtocol: 1, SupportedPlatforms: []string{"darwin/arm64"},
 		ReleaseReady: true,
@@ -37,10 +38,10 @@ var builtInEntries = mustRegistry([]Entry{
 // tag. See docs/architecture/independent-program-homes.md for release evidence.
 var builtInHomeProviders = mustHomeProviders([]HomeProvider{
 	{
-		Key: "music_project_management", PluginID: "music-project-management", MinimumVersion: "0.6.0",
+		Key: "music_project_management", PluginID: "music-project-management", MinimumVersion: "0.7.0",
 		DisplayName:      "Music Project Management",
 		SourceRepository: "https://github.com/johnjallday/music-project-management",
-		FallbackCommit:   "2e98d840fe9c13debb55398b52703dcb543872de", SourceFormat: reviewedClaudeFormat,
+		FallbackCommit:   "d1f1fafd090d9e3ae53c5c10fb63a996eb35ca2a", SourceFormat: reviewedClaudeFormat,
 		PublisherLabel: "Ori", SourceLabel: "johnjallday/music-project-management",
 		ProgramID: "music-producer-assistant", HomeSchemaVersion: 1,
 		RequiredHostFeatures: []string{
@@ -49,6 +50,7 @@ var builtInHomeProviders = mustHomeProviders([]HomeProvider{
 			"resource_workspaces_v1",
 			"project_card_words_v1",
 			"home_creation_name_v1",
+			"home_sheet_v1",
 		},
 		ExpectedProtocol: 1,
 		ReleaseReady:     true,
