@@ -24,6 +24,7 @@ import { mountHomeArrangementPlanner } from './home-arrangement.js';
 import { mountCollectionReview } from './home-collection-review.js';
 import { mountHomeCollections } from './home-collections.js';
 import { libraryFreshness } from './library-freshness.js';
+import { confirmMessage, renderReadings } from './library-reading.js';
 import {
   LibraryBrowserState,
   ReadEpoch,
@@ -1589,6 +1590,7 @@ export class ProjectLibraryPanel {
       await this.restoreQueue();
       this.renderQueueControls();
       await this.loadSummary();
+      await this.renderReading();
       await this.renderRecent();
       await this.renderPendingLinks();
       await this.renderProposals({ loaded: true });
@@ -1931,6 +1933,94 @@ export class ProjectLibraryPanel {
   /** The Home's project words from the summary; neutral until it is read. */
   projectWords() {
     return projectWords(this.summary?.words);
+  }
+
+  // What counts as one of the Home's projects: the Manager's suggestion to
+  // review and what is left out. The summary says whether there is anything to
+  // show, so a Home with no reading asks for nothing more.
+  async renderReading() {
+    const section = document.getElementById('projectLibraryReading');
+    const title = document.getElementById('projectLibraryReadingTitle');
+    const body = document.getElementById('projectLibraryReadingBody');
+    if (!section || !title || !body) return;
+    if (!this.summary?.reading) {
+      section.hidden = true;
+      body.replaceChildren();
+      return;
+    }
+    let view = null;
+    try {
+      view = await this.request('/readings');
+    } catch (_) {
+      view = null; // Nothing to act on; the shelf itself is unaffected.
+    }
+    renderReadings(section, title, body, view, {
+      words: this.summary?.words,
+      readOnly: this.readOnly,
+      onConfirm: (...args) => void this.confirmReading(...args),
+      onPutBack: (...args) => void this.putBackReading(...args),
+      onClear: (...args) => void this.clearReading(...args)
+    });
+  }
+
+  // The idempotency key survives a lost reply, so pressing again replays.
+  async postReading(name, path, body) {
+    this.readingKeys ||= new Map();
+    const key = this.readingKeys.get(name) || operationKey('reading');
+    this.readingKeys.set(name, key);
+    const result = await this.post(path, { ...body, idempotency_key: key });
+    this.readingKeys.delete(name);
+    return result;
+  }
+
+  async confirmReading(rootID, suggestionID, rulingIDs, trigger) {
+    await this.run(trigger, 'Saving what you confirmed…', async () => {
+      const result = await this.postReading(
+        `confirm:${suggestionID}:${rulingIDs.join(',')}`,
+        `/roots/${encodeURIComponent(rootID)}/reading/confirm`,
+        { suggestion_id: suggestionID, ruling_ids: rulingIDs, confirm: true }
+      );
+      await this.refresh();
+      this.status(confirmMessage(result));
+    });
+  }
+
+  async putBackReading(rootID, id, name, trigger) {
+    await this.run(trigger, 'Putting it back…', async () => {
+      await this.postReading(
+        `put-back:${rootID}:${id}`,
+        `/roots/${encodeURIComponent(rootID)}/reading/put-back`,
+        { id }
+      );
+      await this.refresh();
+      this.status(`Put back ${name}.`);
+    });
+  }
+
+  async clearReading(rootID, folder, trigger) {
+    await this.run(trigger, 'Checking this reading…', async () => {
+      const many = lowerNoun(this.summary?.words, { plural: true });
+      const confirmed = await this.confirm(
+        `Clear the reading of ${folder}?`,
+        [
+          `Every folder with a project in it is listed with your ${many} again, and they lose the groups this reading gave them.`,
+          'What you put back or kept stays as you left it. Nothing on disk changes.'
+        ],
+        'Clear this reading',
+        trigger
+      );
+      if (!confirmed) {
+        this.status('Nothing was cleared.');
+        return;
+      }
+      await this.postReading(
+        `clear:${rootID}`,
+        `/roots/${encodeURIComponent(rootID)}/reading/clear`,
+        { confirm: true }
+      );
+      await this.refresh();
+      this.status('Cleared the reading.');
+    });
   }
 
   // The Home assistant's song-reading turn: who is reading while it runs, and

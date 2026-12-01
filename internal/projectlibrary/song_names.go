@@ -123,7 +123,7 @@ func (s *Store) LearnedSongsInRoot(scope Scope, rootID string) ([]LearnedSong, e
 	}
 	views := newProjectionMaps(doc, state)
 	var songs []LearnedSong
-	for _, entry := range doc.Entries {
+	for _, entry := range doc.KeptEntries() {
 		inRoot := entry
 		inRoot.Observations = nil
 		for _, observed := range entry.Observations {

@@ -60,13 +60,7 @@ func (a *ActivationInspector) Eligibility(ctx context.Context, scope Scope, entr
 	if err != nil {
 		return ActivationEligibility{}, err
 	}
-	var entry *Entry
-	for i := range doc.Entries {
-		if doc.Entries[i].ID == entryID {
-			entry = &doc.Entries[i]
-			break
-		}
-	}
+	entry := sessionEntry(doc, entryID)
 	if entry == nil {
 		return ActivationEligibility{}, ErrConflict
 	}

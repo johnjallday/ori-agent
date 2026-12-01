@@ -34,13 +34,46 @@ func uniqueFolderSource(entry Entry, roots map[string]Root, inactive map[string]
 	return source
 }
 
-func observedSection(entry Entry, roots map[string]Root, inactive map[string]bool, inRoot string) *FolderSection {
-	return sourceSection(uniqueFolderSource(entry, roots, inactive, inRoot), roots)
+func observedSection(entry Entry, roots map[string]Root, inactive map[string]bool, inRoot string, index readingIndex) *FolderSection {
+	return sourceSection(uniqueFolderSource(entry, roots, inactive, inRoot), roots, index)
 }
 
-func sourceSection(source *Observation, roots map[string]Root) *FolderSection {
+// readingGroup is the folder a confirmed reading marks as the source's group.
+// ruled says a reading names groups here; group is then "" for a source that is
+// itself at or above the group level.
+func readingGroup(source *Observation, index readingIndex) (group string, ruled bool) {
+	if source == nil || index.roots == nil {
+		return "", false
+	}
+	reading, ok := index.roots[source.RootID]
+	if !ok {
+		return "", false
+	}
+	return reading.group(filepath.ToSlash(source.RelativeFolder))
+}
+
+// sourceSection is the reading's group where a confirmed reading names one, and
+// otherwise the first folder above the source below the fed folder.
+func sourceSection(source *Observation, roots map[string]Root, index readingIndex) *FolderSection {
 	if source == nil {
 		return nil
+	}
+	if group, ruled := readingGroup(source, index); ruled {
+		if group == "" {
+			return nil
+		}
+		relative := filepath.ToSlash(source.RelativeFolder)
+		name, crumb := group, ""
+		if cut := strings.LastIndexByte(group, '/'); cut >= 0 {
+			name = group[cut+1:]
+		}
+		if below := strings.TrimPrefix(relative, group+"/"); below != relative {
+			if cut := strings.LastIndexByte(below, '/'); cut >= 0 {
+				crumb = below[:cut]
+			}
+		}
+		id := sha256.Sum256([]byte(source.RootID + "\x00" + group))
+		return &FolderSection{ID: hex.EncodeToString(id[:]), RootLabel: folderRootLabel(roots[source.RootID]), Label: name, Breadcrumb: strings.ReplaceAll(crumb, "/", " / ")}
 	}
 	label, crumb := foldermap.ProjectSection(filepath.ToSlash(source.RelativeFolder))
 	if label == "" {

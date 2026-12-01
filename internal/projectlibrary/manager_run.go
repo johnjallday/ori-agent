@@ -415,6 +415,10 @@ type ManagerRunHost struct {
 	// Tools builds the instance-bearing tools for exactly this authority
 	// (including its Run context); the turn filters them to the allowlist.
 	Tools func(authority ManagerAuthority) []toolapi.Tool
+	// Guidance is the Manager's own skill text from its installed package, or
+	// "" when it cannot be resolved exactly. The judgement of a reading is the
+	// package's: without it the turn gets no reading tools.
+	Guidance func(ctx context.Context, authority ManagerAuthority) string
 	// Model resolves the bound Manager's tool-capable chat, or ErrNoManagerModel.
 	Model func(ctx context.Context, homeID, agentName string) (ManagerChat, string, error)
 	// TokenBudget reads the current setting; zero or more than the default
@@ -427,10 +431,12 @@ type ManagerRunner struct {
 	library *Store
 	host    ManagerRunHost
 	timeout time.Duration
+	// settle is how long a reading waits for another scan of the same batch.
+	settle time.Duration
 }
 
 func NewManagerRunner(library *Store, host ManagerRunHost) *ManagerRunner {
-	return &ManagerRunner{library: library, host: host, timeout: managerRunTimeout}
+	return &ManagerRunner{library: library, host: host, timeout: managerRunTimeout, settle: readingSettle}
 }
 
 // HandleScanCompleted is the event-bus subscriber. The event only names the
@@ -535,9 +541,28 @@ func (r *ManagerRunner) Run(ctx context.Context, homeID, scanID string) (Proposa
 		prompt = managerTurnPrompt{system: managerBriefSystemPrompt, user: managerBriefUserPrompt(*doc.Digest, summary, now),
 			tools: managerBriefTools, brief: true}
 	}
-	status, reason, tokens := r.turn(ctx, authority, chat, model, prompt)
-	return r.library.finishProposalRun(scope, scanID, status, reason, tokens)
+	uncovered, guidance := r.readingToOffer(ctx, scope, doc, authority)
+	// One deadline, one set of caps and one receipt for the whole turn: the
+	// reading, when there is one, and then today's brief or suggestions.
+	turnCtx, cancel := context.WithTimeout(ctx, r.timeout)
+	defer cancel()
+	spent := &turnSpend{}
+	if uncovered > 0 {
+		logger.Info("Library Manager is offered a reading", logger.Fields{"home_id": homeID, "scan_id": scanID, "candidates": uncovered})
+		status, reason, saved := r.turn(turnCtx, authority, chat, model, managerReadingPrompt(uncovered, guidance), spent)
+		ended := reason == "model_error" || reason == "time_limit" || reason == "token_limit"
+		// A saved reading is this scan's one suggestion where the turn would
+		// otherwise make suggestions; a brief is still written.
+		if ended || (saved > 0 && mode != RunModeBrief) {
+			return r.library.finishProposalRun(scope, scanID, status, reason, spent.tokens)
+		}
+	}
+	status, reason, _ := r.turn(turnCtx, authority, chat, model, prompt, spent)
+	return r.library.finishProposalRun(scope, scanID, status, reason, spent.tokens)
 }
+
+// turnSpend is what one scan's turn has used of its caps, over its phases.
+type turnSpend struct{ steps, calls, tokens int }
 
 // boundHomeManager finds the one instance bound to the Home's required,
 // primary Home-scope role. An optional role (such as a Sample Manager) never
@@ -590,6 +615,8 @@ type managerTurnPrompt struct {
 	system, user string
 	tools        map[string]bool
 	brief        bool
+	// reading is the turn's first phase: its own tools and no others.
+	reading bool
 }
 
 // The only write tool of a brief turn. It exists only inside that turn.
@@ -635,12 +662,12 @@ func (r *ManagerRunner) tokenBudget() int {
 	return budget
 }
 
-// turn is the bounded model loop. It returns the receipt outcome; the
-// proposals (or the brief) were already saved, and capped, by their own writes.
-func (r *ManagerRunner) turn(parent context.Context, authority ManagerAuthority, chat ManagerChat, model string,
-	prompt managerTurnPrompt) (status, reason string, tokens int) {
-	ctx, cancel := context.WithTimeout(parent, r.timeout)
-	defer cancel()
+// turn is the bounded model loop of one phase, in its own conversation, under
+// the caps the whole turn shares. It returns the receipt outcome; the proposals
+// (or the brief, or the reading) were already saved, and capped, by their own
+// writes.
+func (r *ManagerRunner) turn(ctx context.Context, authority ManagerAuthority, chat ManagerChat, model string,
+	prompt managerTurnPrompt, spent *turnSpend) (status, reason string, saved int) {
 	available := make(map[string]toolapi.Tool)
 	var specs []llm.Tool
 	for _, tool := range r.host.Tools(authority) {
@@ -648,7 +675,7 @@ func (r *ManagerRunner) turn(parent context.Context, authority ManagerAuthority,
 			continue
 		}
 		definition := tool.Definition()
-		if !managerRunReadTools[definition.Name] && !prompt.tools[definition.Name] {
+		if !prompt.tools[definition.Name] && (prompt.reading || !managerRunReadTools[definition.Name]) {
 			continue
 		}
 		if _, dup := available[definition.Name]; dup {
@@ -663,14 +690,17 @@ func (r *ManagerRunner) turn(parent context.Context, authority ManagerAuthority,
 	}
 	outcome := func(saved int, why string) (string, string, int) {
 		if saved == 0 && (why == "model_error" || why == "time_limit") {
-			return runSkipped, why, tokens
+			return runSkipped, why, saved
 		}
-		return runFinished, why, tokens
+		return runFinished, why, saved
 	}
 	budget := r.tokenBudget()
 	messages := []llm.Message{{Role: llm.RoleUser, Content: prompt.user}}
-	saved, calls := 0, 0
-	for step := 0; step < managerRunMaxSteps; step++ {
+	limit := managerRunMaxSteps
+	if prompt.reading {
+		limit = managerReadingMaxSteps // The rest of the turn keeps steps of its own.
+	}
+	for ; spent.steps < limit; spent.steps++ {
 		if ctx.Err() != nil {
 			return outcome(saved, "time_limit")
 		}
@@ -686,20 +716,21 @@ func (r *ManagerRunner) turn(parent context.Context, authority ManagerAuthority,
 		if parts := response.Usage.PromptTokens + response.Usage.CompletionTokens; parts > used {
 			used = parts
 		}
-		tokens += max(used, 0)
+		spent.tokens += max(used, 0)
 		if len(response.ToolCalls) == 0 {
-			return runFinished, "", tokens
+			spent.steps++
+			return runFinished, "", saved
 		}
-		if tokens > budget {
+		if spent.tokens > budget {
 			return outcome(saved, "token_limit")
 		}
 		messages = append(messages, llm.Message{Role: llm.RoleAssistant, Content: response.Content,
 			ToolCalls: response.ToolCalls})
 		for _, call := range response.ToolCalls {
-			if calls >= managerRunMaxToolCalls {
+			if spent.calls >= managerRunMaxToolCalls {
 				return outcome(saved, "step_limit")
 			}
-			calls++
+			spent.calls++
 			result := `{"error":"this tool is not available in a scan review"}`
 			if tool, ok := available[call.Name]; ok {
 				out, callErr := tool.Call(ctx, call.Arguments)
@@ -710,6 +741,10 @@ func (r *ManagerRunner) turn(parent context.Context, authority ManagerAuthority,
 				default:
 					result = out
 					switch {
+					case prompt.reading:
+						if call.Name == readingSuggestTool && readingSavedNow(out) {
+							saved++
+						}
 					case prompt.brief && managerBriefTools[call.Name] && briefSavedNow(out):
 						saved++
 					case !prompt.brief && managerRunProposalTools[call.Name] && proposalSavedNow(out):
@@ -722,11 +757,12 @@ func (r *ManagerRunner) turn(parent context.Context, authority ManagerAuthority,
 			}
 			messages = append(messages, llm.Message{Role: llm.RoleTool, ToolCallID: call.ID, Name: call.Name,
 				Content: result})
-			if prompt.brief && saved > 0 {
-				return runFinished, "", tokens // One brief per scan: the turn is done.
+			if (prompt.brief || prompt.reading) && saved > 0 {
+				spent.steps++
+				return runFinished, "", saved // One brief, and one reading, per scan.
 			}
 			if saved >= maxRunProposals {
-				return runFinished, "proposal_limit", tokens
+				return runFinished, "proposal_limit", saved
 			}
 			if ctx.Err() != nil {
 				return outcome(saved, "time_limit")

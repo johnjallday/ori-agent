@@ -114,11 +114,12 @@ func (r *Roots) withRecentSet(ctx context.Context, scope Scope, app folderdigest
 	byEntry := map[string]string{}
 	ambiguous := map[string]bool{}
 	var witnesses []string
-	for i := range doc.Entries {
+	entries := doc.KeptEntries()
+	for i := range entries {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		e := &doc.Entries[i]
+		e := &entries[i]
 		if !validText(e.ID, 160) {
 			return fail("incomplete")
 		}

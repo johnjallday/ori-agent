@@ -128,11 +128,8 @@ func (s *Store) ReviewFields(scope Scope, entryID string, expectedFieldsRevision
 	}
 	var before Fields
 	found := false
-	for _, entry := range doc.Entries {
-		if entry.ID == entryID {
-			before, found = entry.Fields, true
-			break
-		}
+	if entry := sessionEntry(doc, entryID); entry != nil {
+		before, found = entry.Fields, true
 	}
 	if !found || before.Revision != expectedFieldsRevision {
 		return FieldReview{}, ErrConflict
@@ -241,7 +238,7 @@ func (s *Store) commitFields(scope Scope, entryID, token, key string,
 				}
 				for j := range current.Entries {
 					entry := &current.Entries[j]
-					if entry.ID != entryID || entry.Fields.Revision != expectedFieldsRevision {
+					if entry.ID != entryID || entry.Fields.Revision != expectedFieldsRevision || current.LeftOut(*entry) {
 						continue
 					}
 					now := s.now().UTC()

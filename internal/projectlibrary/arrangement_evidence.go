@@ -83,11 +83,11 @@ func (s *Store) ArrangementEvidence(ctx context.Context, owner string, authority
 		out.Coverage.Partial = out.Coverage.Partial || scan.Status != "complete"
 	}
 	project := s.arrangementItems(scope, doc, state)
-	for _, entry := range doc.Entries {
+	for _, entry := range doc.KeptEntries() {
 		out.Items = append(out.Items, project(entry))
 	}
 	for _, collection := range doc.Collections {
-		out.Collections = append(out.Collections, workspacearrangement.CollectionEvidence{ID: collection.ID, Name: collection.Name, Revision: collection.Revision, MemberIDs: append([]string(nil), collection.EntryIDs...)})
+		out.Collections = append(out.Collections, workspacearrangement.CollectionEvidence{ID: collection.ID, Name: collection.Name, Revision: collection.Revision, MemberIDs: doc.keptMembers(collection)})
 	}
 	// Authorize again after store/linked-owner reads. A binding replacement or
 	// provider removal during an asynchronous read cannot publish old evidence.

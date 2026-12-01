@@ -124,6 +124,9 @@ type Document struct {
 	// edits, kept so a retried request returns its first result. Bounded;
 	// older documents have none.
 	BulkFieldReceipts []BulkFieldReceipt `json:"bulk_field_receipts,omitempty"`
+	// Readings are the Home's readings of its fed folders, at most one each.
+	// None: every listed candidate is kept.
+	Readings []FolderReading `json:"readings,omitempty"`
 }
 
 type Root struct {
@@ -736,7 +739,7 @@ func (d Document) valid(scope Scope) bool {
 		}
 		used[op.Key] = true
 	}
-	if !validBulkFieldReceipts(d.BulkFieldReceipts) {
+	if !validBulkFieldReceipts(d.BulkFieldReceipts) || !readingsValid(d.Readings, roots) {
 		return false
 	}
 	return d.validArrangements()

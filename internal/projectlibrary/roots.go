@@ -449,7 +449,7 @@ func (r *Roots) ReviewRevoke(scope Scope, rootID string, expected int64) (Revoke
 		return RevokeReview{}, ErrConflict
 	}
 	count := 0
-	for _, entry := range doc.Entries {
+	for _, entry := range doc.KeptEntries() {
 		for _, observed := range entry.Observations {
 			if observed.RootID == rootID {
 				count++

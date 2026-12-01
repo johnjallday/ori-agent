@@ -26,8 +26,9 @@ func (b *ServerBuilder) wireLibraryManagerReview() {
 	library := projectlibrary.NewStore(b.workspaceStore).
 		WithProviderEvidence(b.sessionHandler.AssistantLibraryProviderEvidence)
 	runner := projectlibrary.NewManagerRunner(library, projectlibrary.ManagerRunHost{
-		Tools: b.libraryManagerReviewTools,
-		Model: b.libraryManagerModel,
+		Tools:    b.libraryManagerReviewTools,
+		Model:    b.libraryManagerModel,
+		Guidance: b.libraryManagerGuidance,
 		TokenBudget: func() int {
 			if b.configManager == nil {
 				return 0
@@ -56,6 +57,17 @@ func (b *ServerBuilder) libraryManagerReviewTools(authority projectlibrary.Manag
 	provider.SetProjectLibraryEvidence(b.sessionHandler.AssistantLibraryProviderEvidence)
 	provider.SetManagerRun(authority.Run)
 	return provider.Tools()
+}
+
+// libraryManagerGuidance is the bound Manager's declared skill text, read by
+// the same strict rule as arrangement planning: the Home's pinned package, the
+// Manager's own trusted binding, the installed bytes. Anything else is "".
+func (b *ServerBuilder) libraryManagerGuidance(_ context.Context, authority projectlibrary.ManagerAuthority) string {
+	guidance, err := b.homeRoleGuidance(authority)
+	if err != nil {
+		return ""
+	}
+	return guidance
 }
 
 // libraryManagerModel resolves the bound Manager's own model from its

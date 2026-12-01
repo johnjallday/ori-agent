@@ -1,7 +1,7 @@
 # Home sheet: contract
 
-**Status: contract frozen 2026-11-30 on `feature/home-sheet`; nothing below is
-built yet.** Each section says when it is. Only the Ori integration owner
+**Status: contract frozen 2026-11-30 on `feature/home-sheet`.** Each section
+says whether it is built. Only the Ori integration owner
 changes this file, and a change here is mirrored in each plugin's own checklist.
 
 A Home owns a **sheet**: one row per song, with columns. Ori lists what is on
@@ -27,47 +27,70 @@ without requiring it is refused at install. Ori keeps advertising
 
 ## The reading (schema 1)
 
+**Built in group 2** (`internal/projectlibrary/reading*.go`,
+`internal/sessionhttp/assistant_library_reading.go`,
+`library-reading.js`).
+
 Stored in the Home's library document as `readings`, at most one record per fed
 folder, written only by a fenced, operation-keyed write.
 
 ```json
 {"schema_version": 1, "root_id": "…", "revision": 3,
  "rulings": [
-   {"branch": "Albums", "verdict": "songs", "group_level": 1,
+   {"branch": "Albums", "verdict": "kept", "group_level": 1,
     "suggested_by": "…", "confirmed_at": "…"},
    {"branch": "Templates", "verdict": "left_out", "reason": "template",
-    "note": "", "suggested_by": "…", "confirmed_at": "…"}],
- "pins": [{"branch": "Backups", "kind": "declined", "at": "…"}],
+    "suggested_by": "…", "confirmed_at": "…"}],
+ "pins": [{"branch": "Backups", "kind": "kept", "at": "…"}],
  "suggestion": {"id": "…", "agent_instance_id": "…", "agent_name": "…",
-   "created_at": "…", "rulings": [{"branch": "…", "verdict": "…",
-   "fingerprint": "…"}]},
- "cleared_at": null}
+   "scan_id": "…", "created_at": "…", "rulings": [{"branch": "…",
+   "verdict": "…", "fingerprint": "…"}]},
+ "last_confirm": {"key": "…", "suggestion_id": "…", "applied": 2,
+   "declined": 1, "out_of_date": 0, "at": "…"}}
 ```
 
 - `branch` is a folder relative to the fed folder, `""` for the fed folder
   itself. It never leaves the server.
-- `verdict` is `songs` or `left_out`. `group_level` (1 to 3, `songs` only) is
-  the folder level below the branch whose name is each song's group. `reason`
-  (`left_out` only) is one of `template`, `backup_or_older_version`,
+- `verdict` is `kept` or `left_out`. `group_level` (1 to 3, `kept` only) is
+  the folder level below the branch whose name is each candidate's group.
+  `reason` (`left_out` only) is one of `template`, `backup_or_older_version`,
   `duplicate`, `not_for_this_home`, `other`. `note` is at most 120 characters.
 - Limits: 256 rulings, 512 pins, 16 rulings in one suggestion.
-- `pins` are the owner's choices: `declined` (an unticked ruling) and `kept` (a
-  branch or song put back). A later suggestion for a pinned branch is dropped.
+- `pins` are the owner's choices. A branch put back, and a branch whose
+  suggested `left_out` the owner unticked, are `kept`: their candidates stay
+  whatever a ruling above says. A suggested `kept` the owner unticked is
+  `declined`. A later suggestion for a pinned branch is dropped.
+- A suggested ruling whose branch changed since is neither applied nor taken as
+  a choice; a retried confirm returns `last_confirm`.
 - Clearing removes the rulings, keeps the pins and sets `cleared_at`. While it
   is set, the count given to the manager's turn after a scan is zero for that
-  fed folder; a later confirm removes it.
+  fed folder; a later confirm that applies a ruling removes it.
 
-How it is applied: an entry's verdict is the deepest ruling or pin at or above
-its folder, worked out each time the document is read. Nothing is written to an
-entry, so a new candidate under a ruled branch follows the ruling as soon as it
-is listed, with no model. An entry with its own workspace is never left out. An
-entry seen under two fed folders is a song if either keeps it. With no ruling,
-every candidate is a song.
+How it is applied: an entry's verdict is the deepest ruling or `kept` pin at or
+above its folder, worked out each time the document is read (`readingIndex`).
+Nothing is written to an entry, so a new candidate under a ruled branch follows
+the ruling as soon as it is listed, with no model. An entry with its own
+workspace is never left out. An entry seen under two connected fed folders is
+kept if either keeps it; a disconnected one counts only when no connected one
+lists it. With no ruling, every candidate is kept. Its group is the folder the
+nearest `kept` ruling at or above it marks; a candidate at or above that level
+has none, and one under a `kept` ruling with no level keeps the folder section
+it has today.
+
+`Document.KeptEntries` is what a reader, counter or Manager tool uses;
+`TestEveryRawEntryReadIsAccountedFor` fails on a new raw read of the entries.
+A disconnected and reconnected folder is a new fed folder, so it starts with no
+reading.
 
 A suggested ruling carries a fingerprint: sha256 of the fed folder's ID and
 revision, the branch, and the sorted (relative folder, folder identity) of the
 usable candidates under it. Confirm recomputes it and refuses only the rulings
-that differ.
+that differ. Save times are not part of it.
+
+The owner's routes are under "Readings of the fed folders" in
+[the API reference](../api/API_REFERENCE.md). The library summary carries
+`reading: {waiting, left_out}` only when there is one, so a Home with none asks
+for nothing more.
 
 ## The outline (schema 1)
 
@@ -75,26 +98,50 @@ Built from stored observations only. Given to the manager by one read tool,
 `home_library_outline`, as data that is never an instruction.
 
 ```json
-{"schema_version": 1, "folder": "o_1f0c9a77d2b4", "truncated": false,
- "nodes": [{"id": "o_9be2…", "parent": "o_1f0c…", "name": "Albums", "depth": 1,
-   "candidate": false, "candidates": 187, "subfolders": 5,
-   "newest_saved": "2026-11-21", "ruling": "", "levels": [{"level": 1,
-   "folders": 5, "candidates": 187}], "children_shown": 5, "children_total": 5}]}
+{"schema_version": 1, "truncated": true, "nodes": [
+  {"id": "o_9be2…", "parent": "o_1f0c…", "name": "Albums", "candidates": 187,
+   "subfolders": 14, "newest_saved": "2026-11-21", "unruled": 187,
+   "levels": [{"level": 1, "folders": 14, "candidates": 187}],
+   "shown": 12, "sample": ["Live", "Demos"]}]}
 ```
 
-- `id` is `o_` plus the first 12 hex characters of sha256(fed folder ID, NUL,
-  relative folder). It is the same on every scan and valid only when it names a
-  node of the current tree. No path is given or accepted.
-- At most 40 nodes and 6 KiB a result, three levels below the opened node, 12
-  children a node. A node with more children gives the total and a sample of 5
-  names. The tool opens one branch by ID, 25 children a page.
-- `levels` is what a ruling's `group_level` may choose from.
-- Names are cleaned and cut to 80 characters. Project file names are not given.
+- `id` is `o_` plus the first 12 hex characters of a sha256 over the fed folder
+  ID and the relative folder. It is the same on every scan and valid only when
+  it names a folder of the current tree. No path is given or accepted.
+- At most 40 nodes and 6 KiB a result: with no ID, the top of every connected
+  fed folder, three levels down, 12 children a node. A node with more gives
+  `shown` of its `subfolders` and a sample of 5 names. With an ID, that folder
+  and 25 of the folders directly inside it, by page. What does not fit says
+  `truncated` and can be opened by ID.
+- `levels` is what a ruling's `group_level` may choose from: a level counts the
+  folders there that have a candidate strictly below them.
+- `candidate` says the folder itself is one; `ruling` is its confirmed ruling,
+  `owner_decided` the owner's choice, `unruled` the candidates nothing reaches.
+- Names are cleaned (`foldercontext.DisplayName`). Project file names are not
+  given, and a folder no longer found is not in the outline.
 
 The manager saves a suggestion with one tool, `home_library_suggest_reading`,
-taking `{"rulings": [{"id", "verdict", "group_level", "reason", "note"}]}`.
-Both tools are offered only to the Home's bound manager, in the owner's Home
-chat and in its turn after a scan, and authority is checked at every call.
+taking `{"rulings": [{"id", "verdict", "group_level", "reason", "note"}],
+"request_key"}`, all in one fed folder. Both tools are offered only to the
+Home's bound manager, in the owner's Home chat and in its turn after a scan,
+and authority is checked at every call.
+
+After a scan the reading is the first phase of the manager's turn, in a
+conversation of its own with only these two tools, then today's brief or
+suggestions follow in a fresh one; both phases share the turn's unchanged caps
+(60 s, 6 model calls, 12 tool calls, 20,000 tokens), and the reading may use
+half of the calls. A saved reading replaces the suggestions of that turn; a
+brief is still written. It is offered only when:
+
+- the scanned fed folder has candidates with no ruling, and no suggestion that
+  still matches the listing waits for the owner;
+- no other scan of the same batch started or finished in the two seconds after
+  it (a listing can be one scan a folder; only the last sees the whole picture);
+- the manager holds its declared skill: by the Home's own binding when there is
+  one (the arrangement planner's strict rule), otherwise by the explicit choice
+  on its own profile, as a manager hired from a fed folder does. The text is the
+  pinned package's. The judgement is the package's, so without it there is no
+  reading.
 
 ## `project_sheet`: the sheet's columns (schema 1)
 

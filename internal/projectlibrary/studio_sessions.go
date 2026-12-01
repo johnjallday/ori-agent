@@ -218,7 +218,17 @@ func sessionDigest(scope Scope, action, entryID, sessionID string, entryRevision
 	return hex.EncodeToString(sum[:]), nil
 }
 
+// sessionEntry is the kept entry with this ID: an entry a reading leaves out is
+// as absent as an unknown one. catalogEntry finds either.
 func sessionEntry(doc Document, id string) *Entry {
+	entry := catalogEntry(doc, id)
+	if entry == nil || doc.LeftOut(*entry) {
+		return nil
+	}
+	return entry
+}
+
+func catalogEntry(doc Document, id string) *Entry {
 	for i := range doc.Entries {
 		if doc.Entries[i].ID == id {
 			return &doc.Entries[i]

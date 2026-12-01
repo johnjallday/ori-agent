@@ -3307,6 +3307,19 @@ Owner only, strict JSON. `entries`: 1–100 unique songs, each with the fields r
 
 `reason` is `revision_changed` (edited since the shelf loaded) or `not_found`. The same `idempotency_key` with the same request returns the first outcome with `"replay": true`; with a different request, or once its outcome has aged out (the last 16 are kept), it is `409`.
 
+### Readings of the Fed Folders
+
+A reading says which of a fed folder's listed candidates the Home keeps and how they group (contract in [docs/architecture/home-sheet.md](../architecture/home-sheet.md)). The summary above carries `reading: { waiting, left_out }` only when the Home has one; read the rest only then. Owner only, strict JSON, and every branch is named by an ID the server issued: no path is accepted or returned. Search and detail rows carry `group`, the name of the folder a confirmed reading marks as the row's group; a left-out candidate is in no list, count or by-ID read.
+
+**Endpoints:**
+
+- `GET /api/workspaces/{workspaceID}/assistant-program/library/readings` → `{ revision, left_out_total, folders: [{ root_id, folder, rulings, left_out: [{ …ruling, folders: [{ id, name }], total }], suggestion?: { id, suggested_by, created_at, rulings }, cleared?, can_clear? }] }`. A ruling is `{ id, name, inside?, verdict: kept | left_out, reason?, note?, candidates, groups?, stays?, out_of_date?, suggested_by? }`. No query string (any is `400`).
+- `POST …/library/roots/{rootID}/reading/confirm` with `{ suggestion_id, ruling_ids, idempotency_key, confirm: true }` applies the ticked rulings of the waiting suggestion and records the others as the owner's choice. → `{ applied, declined, out_of_date, replay }`.
+- `POST …/library/roots/{rootID}/reading/put-back` with `{ id, idempotency_key }` keeps a left-out branch, or one left-out folder, again. → `{ replay }`.
+- `POST …/library/roots/{rootID}/reading/clear` with `{ idempotency_key, confirm: true }` removes the folder's confirmed rulings. → `{ replay }`.
+
+A suggestion that was replaced or already confirmed, an ID that is not left out, and a reused key with another request are `409` (`reason: "stale_review"`); an unknown root is `404`.
+
 ### Dismiss a Suggestion
 
 **Endpoint:** `POST /api/workspaces/{workspaceID}/assistant-program/library/proposals/{proposalID}/dismiss`

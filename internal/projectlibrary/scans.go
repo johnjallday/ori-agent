@@ -529,7 +529,7 @@ func (r *Roots) recordScanFinish(scope Scope, started Scan, observed Discovery, 
 			if status == "complete" || status == "partial" {
 				// Written in this same fenced update, so the digest can never
 				// describe results the Home did not also record.
-				digest := buildLibraryDigest(before, current.Entries, *scan, now, status, evidence)
+				digest := buildLibraryDigest(before, current.Entries, *scan, now, status, evidence, current.readingIndex())
 				digest.RelinkConflicts = min(outcome.RelinkConflicts, maxEntries)
 				current.Digest = &digest
 				completed = &digest

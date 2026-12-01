@@ -137,6 +137,8 @@ func (r *Roots) songFactsTargets(scope Scope, scan Scan, observed Discovery) ([]
 	if !ok {
 		return nil, songFactsGrant{}, false
 	}
+	// A candidate a reading leaves out is not read.
+	doc.Entries = doc.KeptEntries()
 	var targets []songFactsTarget
 	for _, candidate := range observed.Candidates {
 		if candidate.DatedFile == nil || !factsFile(candidate.Format, candidate.DatedFile.File) {

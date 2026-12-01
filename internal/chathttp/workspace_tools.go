@@ -55,6 +55,9 @@ type WorkspaceToolProvider struct {
 	resourceCatalogs func() *resourcecatalog.Service
 	// managerRun is set only by the host's scan-review runner.
 	managerRun projectlibrary.ManagerRunContext
+	// ownerHomeChat is set only for an interactive chat on the workspace's own
+	// surface, with no ticket; never by a background tool factory.
+	ownerHomeChat bool
 
 	// Optional dependencies for management tools (Phase 2)
 	agentStore    store.Store
@@ -302,6 +305,9 @@ func (p *WorkspaceToolProvider) Tools() []toolapi.Tool {
 		// reads song details; a Manager chat never gets it.
 		if p.managerRun.ScanID != "" && p.managerRun.Brief {
 			tools = append(tools, p.librarySaveBriefTool())
+		}
+		if p.libraryReadingEnabled() {
+			tools = append(tools, p.libraryOutlineTool(), p.librarySuggestReadingTool())
 		}
 	}
 

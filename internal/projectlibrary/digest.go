@@ -45,6 +45,9 @@ type LibraryDigest struct {
 	// nothing was relinked for them. Older digests read both as zero.
 	Moved           int `json:"moved,omitempty"`
 	RelinkConflicts int `json:"relink_conflicts,omitempty"`
+	// LeftOut counts the candidates this scan found that the Home's readings
+	// left out then. They are in none of the other counts.
+	LeftOut int `json:"left_out,omitempty"`
 }
 
 // Setup notes. They name a missing piece of host evidence, never a remedy
@@ -62,7 +65,7 @@ func (d LibraryDigest) valid(scans []Scan) bool {
 		return false
 	}
 	for _, count := range []int{d.Projects, d.New, d.Updated, d.Unavailable, d.UnsupportedFormat, d.Activatable,
-		d.Connected, d.NeedsFileChoice, d.Moved, d.RelinkConflicts} {
+		d.Connected, d.NeedsFileChoice, d.Moved, d.RelinkConflicts, d.LeftOut} {
 		if count < 0 || count > maxEntries {
 			return false
 		}
@@ -135,7 +138,7 @@ func (e setupEvidence) supports(alternates []string) bool {
 // buildLibraryDigest compares the catalog before and after one scan's
 // reconciliation. Every input is already persisted or about to be, in the
 // same Home update; nothing here touches the filesystem.
-func buildLibraryDigest(before, after []Entry, scan Scan, finishedAt time.Time, coverage string, evidence setupEvidence) LibraryDigest {
+func buildLibraryDigest(before, after []Entry, scan Scan, finishedAt time.Time, coverage string, evidence setupEvidence, readings readingIndex) LibraryDigest {
 	digest := LibraryDigest{ScanID: scan.ID, RootID: scan.RootID, ScannedAt: finishedAt,
 		Coverage: coverage, SetupNote: evidence.note}
 	prior := make(map[string]Entry, len(before))
@@ -145,6 +148,12 @@ func buildLibraryDigest(before, after []Entry, scan Scan, finishedAt time.Time, 
 	for _, entry := range after {
 		current := observationFor(entry, scan.RootID)
 		if current == nil {
+			continue
+		}
+		if readings.leftOut(entry) {
+			if current.ScanID == scan.ID {
+				digest.LeftOut++
+			}
 			continue
 		}
 		previousEntry, existed := prior[entry.ID]
@@ -245,6 +254,16 @@ type LibrarySummary struct {
 	// when the installed tools could not be checked.
 	ToSetUp         *int `json:"to_set_up,omitempty"`
 	NeedsFileChoice *int `json:"needs_file_choice,omitempty"`
+	// Reading says whether the Home has anything to show in its readings; the
+	// page reads them only then. Nil: none.
+	Reading *ReadingSummary `json:"reading,omitempty"`
+}
+
+// ReadingSummary is the Home's readings as counts.
+type ReadingSummary struct {
+	// Waiting is how many suggestions wait for the owner.
+	Waiting int `json:"waiting"`
+	LeftOut int `json:"left_out"`
 }
 
 // lastCompleteScanAt is the finish time of the newest complete scan whose root
@@ -275,12 +294,13 @@ func (s *Store) Summary(scope Scope) (LibrarySummary, error) {
 	}
 	summary := LibrarySummary{Initialized: true, Revision: doc.Revision,
 		LastCompleteScanAt: lastCompleteScanAt(doc, state)}
+	summary.Reading = doc.readingSummary()
 	if run, ok := latestFactsRead(doc); ok {
 		presented := presentFactsRead(run, currentFactsReadBoot)
 		summary.FactsRead = &presented
 	}
 	if doc.Digest != nil && digestRootActive(doc, state, doc.Digest.RootID) {
-		current := digestWithLinks(doc, *doc.Digest)
+		current := digestWithLinks(doc, digestWithReadings(doc, *doc.Digest))
 		summary.Digest = &current
 		if run, ok := findProposalRun(doc, current.ScanID); ok {
 			presented := s.presentRun(run)
@@ -316,7 +336,7 @@ func countShelfSetup(doc Document, state *workspace.AssistantProgramState, evide
 	if evidence.note != "" {
 		return tally
 	}
-	for _, entry := range doc.Entries {
+	for _, entry := range doc.KeptEntries() {
 		if entry.Link != nil {
 			continue
 		}
@@ -348,6 +368,35 @@ func countShelfSetup(doc Document, state *workspace.AssistantProgramState, evide
 		}
 	}
 	return tally
+}
+
+// digestWithReadings presents a stored digest against the Home's readings as
+// they are now: what was left out or put back since the scan leaves or rejoins
+// its counts. The stored digest is never changed. What kind of find each such
+// candidate was is not stored, so the parts are only kept within the new total.
+func digestWithReadings(doc Document, digest LibraryDigest) LibraryDigest {
+	index := doc.readingIndex()
+	leftOut := 0
+	if index.roots != nil {
+		for _, entry := range doc.Entries {
+			if current := observationFor(entry, digest.RootID); current != nil && current.ScanID == digest.ScanID && index.leftOut(entry) {
+				leftOut++
+			}
+		}
+	}
+	if leftOut == digest.LeftOut {
+		return digest
+	}
+	digest.Projects = min(max(0, digest.Projects-(leftOut-digest.LeftOut)), maxEntries)
+	digest.LeftOut = leftOut
+	digest.New = min(digest.New, digest.Projects)
+	digest.Moved = min(digest.Moved, digest.Projects-digest.New)
+	digest.Updated = min(digest.Updated, digest.Projects-digest.New-digest.Moved)
+	digest.Connected = min(digest.Connected, digest.Projects)
+	digest.Activatable = min(digest.Activatable, digest.Projects-digest.Connected)
+	digest.UnsupportedFormat = min(digest.UnsupportedFormat, digest.Projects-digest.Connected-digest.Activatable)
+	digest.NeedsFileChoice = min(digest.NeedsFileChoice, digest.Activatable)
+	return digest
 }
 
 // digestWithLinks presents a stored digest against the Home's current links. A

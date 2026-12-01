@@ -89,6 +89,144 @@ func arrangementSkillBinding(home *workspace.Workspace, instanceID, name string)
 	return binding, nil
 }
 
+const maxHomeRoleGuidance = 16 << 10
+
+// homeSkillPin is one declared skill of a Home role exactly as it is installed
+// and bound.
+type homeSkillPin struct {
+	Binding                            workspace.SkillBinding
+	Name, Plugin, Path, Digest, Prompt string
+}
+
+// homeRoleSkills resolves every skill a Home role declares: the access rule
+// the caller gives for it and the plugin's installed skill, unchanged between
+// two reads. Any other answer is an error; there is no fallback.
+func (b *ServerBuilder) homeRoleSkills(pluginName string, role *workspace.AssistantProgramRoleSpec,
+	access func(name string) (workspace.SkillBinding, error)) ([]homeSkillPin, error) {
+	var pins []homeSkillPin
+	seen := map[string]bool{}
+	for _, name := range role.Skills {
+		key := workspace.NormalizeToolboxCapabilityID(name)
+		if seen[key] {
+			return nil, projectlibrary.ErrUnavailable
+		}
+		seen[key] = true
+		binding, err := access(name)
+		if err != nil {
+			return nil, err
+		}
+		skill, found, err := b.skillsManager.ResolvePluginSkillByName(name)
+		if err != nil || !found || skill == nil || skill.Source != skills.SourcePlugin || skill.Plugin != pluginName || len(skill.ValidationErrors) != 0 {
+			return nil, projectlibrary.ErrUnavailable
+		}
+		digest, err := plugin.SkillTreeDigest(filepath.Dir(skill.Path))
+		if err != nil {
+			return nil, projectlibrary.ErrUnavailable
+		}
+		again, found, err := b.skillsManager.ResolvePluginSkillByName(name)
+		if err != nil || !found || !reflect.DeepEqual(skill, again) {
+			return nil, workspacearrangement.ErrStale
+		}
+		pins = append(pins, homeSkillPin{Binding: binding, Name: skill.Name, Plugin: skill.Plugin, Path: skill.Path, Digest: digest, Prompt: skill.Prompt})
+	}
+	return pins, nil
+}
+
+// homeManagerRole is the Home's pinned package and the declared primary role of
+// its bound Manager instance, read without resolving or materializing the
+// ordinary agent runtime.
+func (b *ServerBuilder) homeManagerRole(authority projectlibrary.ManagerAuthority) (*workspace.Workspace, *workspace.AgentInstance, plugin.InstalledPlugin, *workspace.AssistantProgramRoleSpec, error) {
+	fail := func() (*workspace.Workspace, *workspace.AgentInstance, plugin.InstalledPlugin, *workspace.AssistantProgramRoleSpec, error) {
+		return nil, nil, plugin.InstalledPlugin{}, nil, projectlibrary.ErrUnavailable
+	}
+	if b == nil || b.workspaceStore == nil || b.sessionHandler == nil || b.pluginHandler == nil || b.skillsManager == nil {
+		return fail()
+	}
+	home, err := b.workspaceStore.Get(authority.HomeID)
+	if err != nil || home == nil {
+		return fail()
+	}
+	state := home.GetAssistantProgramState()
+	if state == nil {
+		return fail()
+	}
+	owner := state.HomeProvider
+	if owner == nil && state.GroupTemplate != nil {
+		owner = state.GroupTemplate.ProgramHomeOwner
+	}
+	installed, err := b.pluginHandler.Manager().List()
+	if err != nil || !plugin.IndependentHomeProviderEvidenceAvailable(installed, owner) {
+		return fail()
+	}
+	packaged, declaration, ok := plugin.PinnedHomeDeclaration(installed, owner)
+	if !ok || !packaged.Enabled {
+		return fail()
+	}
+	var instance *workspace.AgentInstance
+	for _, candidate := range home.GetAgentInstances() {
+		if candidate.ID == authority.AgentInstanceID {
+			copied := candidate
+			instance = &copied
+		}
+	}
+	if instance == nil || instance.Name != authority.AgentName {
+		return fail()
+	}
+	for _, candidate := range declaration.AssistantProgram().Roles {
+		if candidate.ID == instance.RoleID && candidate.Primary && candidate.Required && candidate.Scope == workspace.AssistantRoleScopeHome {
+			role := candidate
+			return home, instance, packaged, &role, nil
+		}
+	}
+	return fail()
+}
+
+// managerSkillAccess reports whether the Home's Manager holds a declared skill.
+// A Home that binds it at all decides by that binding, strictly. A Home that
+// does not (a Manager hired from a fed folder holds its skills on its own
+// profile) decides by the profile's explicit choice, the one the owner's hire
+// made; a wildcard is not a choice for this skill.
+func (b *ServerBuilder) managerSkillAccess(home *workspace.Workspace, instance *workspace.AgentInstance, name string) (workspace.SkillBinding, error) {
+	key := workspace.NormalizeToolboxCapabilityID(name)
+	for _, binding := range home.GetSkillBindings() {
+		if workspace.NormalizeToolboxCapabilityID(binding.SkillName) == key {
+			return arrangementSkillBinding(home, instance.ID, name)
+		}
+	}
+	inspection, err := b.skillsManager.PrepareProfileSkillInspection(instance.Name)
+	if err != nil {
+		return workspace.SkillBinding{}, projectlibrary.ErrUnavailable
+	}
+	snapshot, err := inspection.Read()
+	if err != nil || !snapshot.ExplicitlyEnabled(name) {
+		return workspace.SkillBinding{}, projectlibrary.ErrUnavailable
+	}
+	return workspace.SkillBinding{}, nil
+}
+
+// homeRoleGuidance is the declared skill text of the Home's bound Manager.
+func (b *ServerBuilder) homeRoleGuidance(authority projectlibrary.ManagerAuthority) (string, error) {
+	home, instance, packaged, role, err := b.homeManagerRole(authority)
+	if err != nil {
+		return "", err
+	}
+	pins, err := b.homeRoleSkills(packaged.Name, role, func(name string) (workspace.SkillBinding, error) {
+		return b.managerSkillAccess(home, instance, name)
+	})
+	if err != nil {
+		return "", err
+	}
+	prompts := make([]string, 0, len(pins))
+	for _, pin := range pins {
+		prompts = append(prompts, pin.Prompt)
+	}
+	guidance := strings.Join(prompts, "\n\n")
+	if len(guidance) > maxHomeRoleGuidance {
+		return "", workspacearrangement.ErrLimit
+	}
+	return guidance, nil
+}
+
 // resolveArrangementRuntime is deliberately NOT ResolveAgentForWorkspace: that
 // resolver can fall back to global agents and materialize native MCP bindings.
 // This resolver only reads the exact local Manager and pinned installed package.
@@ -166,45 +304,23 @@ func (b *ServerBuilder) resolveArrangementRuntime(ctx context.Context, authority
 		if pointer.Kind() != reflect.Pointer || pointer.IsNil() {
 			return fail, projectlibrary.ErrNoManagerModel
 		}
+		pins, err := b.homeRoleSkills(packaged.Name, role, func(name string) (workspace.SkillBinding, error) {
+			return arrangementSkillBinding(home, instance.ID, name)
+		})
+		if err != nil {
+			return fail, err
+		}
 		guidance := role.SystemPrompt
-		type skillPin struct {
-			Binding                            workspace.SkillBinding
-			Name, Plugin, Path, Digest, Prompt string
+		for _, pin := range pins {
+			guidance += "\n\n" + pin.Prompt
 		}
-		var pins []skillPin
-		seen := map[string]bool{}
-		for _, name := range role.Skills {
-			key := workspace.NormalizeToolboxCapabilityID(name)
-			if seen[key] {
-				return fail, projectlibrary.ErrUnavailable
-			}
-			seen[key] = true
-			binding, err := arrangementSkillBinding(home, instance.ID, name)
-			if err != nil {
-				return fail, err
-			}
-			skill, found, err := b.skillsManager.ResolvePluginSkillByName(name)
-			if err != nil || !found || skill == nil || skill.Source != skills.SourcePlugin || skill.Plugin != packaged.Name || len(skill.ValidationErrors) != 0 {
-				return fail, projectlibrary.ErrUnavailable
-			}
-			digest, err := plugin.SkillTreeDigest(filepath.Dir(skill.Path))
-			if err != nil {
-				return fail, projectlibrary.ErrUnavailable
-			}
-			again, found, err := b.skillsManager.ResolvePluginSkillByName(name)
-			if err != nil || !found || !reflect.DeepEqual(skill, again) {
-				return fail, workspacearrangement.ErrStale
-			}
-			pins = append(pins, skillPin{Binding: binding, Name: skill.Name, Plugin: skill.Plugin, Path: skill.Path, Digest: digest, Prompt: skill.Prompt})
-			guidance += "\n\n" + skill.Prompt
-		}
-		if len(guidance) > 16<<10 {
+		if len(guidance) > maxHomeRoleGuidance {
 			return fail, workspacearrangement.ErrLimit
 		}
 		guidanceRaw, err := json.Marshal(struct {
 			Owner       *workspace.AssistantProgramHomeOwner
 			Role        *workspace.AssistantProgramRoleSpec
-			Skills      []skillPin
+			Skills      []homeSkillPin
 			Generation  uint64
 			InstalledAt time.Time
 		}{owner, role, pins, packaged.Generation, packaged.InstalledAt})
