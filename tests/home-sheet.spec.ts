@@ -236,6 +236,143 @@ test('Learn them starts one fill, and the shelf, the card and the brief follow i
   await briefSection.screenshot({ path: join(evidence, '08-brief.png') });
 });
 
+test('the list shows what was read from each song in its own columns', async ({
+  page,
+  request
+}) => {
+  test.skip(!['all', 'columns'].includes(stage));
+  test.setTimeout(120000);
+  const { home } = readState();
+  await installLocalCdn(page);
+  const list = page.locator('#projectLibraryBrowser');
+  const headings = ['Tempo', 'Length', 'Tracks'];
+  type Row = {
+    name: string;
+    facts?: { tempo_bpm?: number; length_seconds?: number; track_count?: number };
+  };
+  const { rows } = (await json(
+    request,
+    libraryURL(home, '/projects?page_size=25&sort=name&direction=asc')
+  )) as { rows: Row[] };
+  expect(rows.filter(row => row.facts?.tempo_bpm).length).toBeGreaterThan(1);
+  expect(
+    rows.filter(row => !row.facts?.tempo_bpm).length,
+    'the damaged project has no values'
+  ).toBeGreaterThan(0);
+  for (const theme of ['light', 'dark'] as const)
+    for (const width of [1440, 1280, 1024, 768, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme: theme });
+      await openHome(page, request, home);
+      const shown = page.locator('#projectLibraryRows tr');
+      await expect(shown).toHaveCount(rows.length);
+      for (const [index, name] of headings.entries())
+        await expect(list.locator('thead th').nth(4 + index)).toHaveText(name);
+      const cells = await shown.evaluateAll(trs =>
+        trs.map(tr => [...tr.querySelectorAll('.project-library-fact')].map(td => td.textContent))
+      );
+      for (const [index, row] of rows.entries()) {
+        const [tempo, length, tracks] = cells[index];
+        const bpm = row.facts?.tempo_bpm;
+        const count = row.facts?.track_count;
+        if (bpm) expect(tempo, row.name).toContain(String(Math.round(bpm * 10) / 10));
+        else expect(tempo, row.name).toBe('—');
+        if (row.facts?.length_seconds) expect(length, row.name).toMatch(/^\d+:\d\d/);
+        else expect(length, row.name).toBe('—');
+        expect(tracks, row.name).toBe(count ? String(count) : '—');
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width
+      );
+      // A name stays readable, and no cell is wider than its column.
+      const name = await shown.first().locator('.project-library-name').boundingBox();
+      expect(name!.width, `${width}`).toBeGreaterThan(90);
+      expect(
+        await shown
+          .locator('.project-library-fact')
+          .evaluateAll(tds => tds.filter(td => td.scrollWidth > td.clientWidth + 1).length)
+      ).toBe(0);
+      // On a phone the three share one line under the rest of the row.
+      const tops = await shown
+        .first()
+        .locator('.project-library-fact')
+        .evaluateAll(tds => tds.map(td => Math.round(td.getBoundingClientRect().top)));
+      expect(new Set(tops).size, `${width}`).toBe(1);
+      await list.screenshot({ path: join(evidence, `13-columns-${theme}-${width}.png`) });
+    }
+
+  // Beside an open song the detail pane still has room for its facts.
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await openHome(page, request, home);
+  await page.locator('#projectLibraryRows .project-library-name').nth(1).click();
+  const facts = list.locator('.project-library-overview-facts').first();
+  await expect(facts).toBeVisible();
+  expect(await facts.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  await list.screenshot({ path: join(evidence, '13-columns-open-song-1024.png') });
+
+  // The longest values: only the response is changed, for this page alone.
+  await page.route('**/assistant-program/library/projects?*', async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const row of body.rows || [])
+      row.facts = {
+        tempo_bpm: 128.5,
+        tempo_varies: true,
+        length_seconds: 36125,
+        track_count: 1234
+      };
+    await route.fulfill({ response, json: body });
+  });
+  for (const width of [1440, 1024, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await openHome(page, request, home);
+    const cells = page.locator('#projectLibraryRows tr').first().locator('.project-library-fact');
+    await expect(cells).toHaveText(['128.5, varies', '10:02:05', '1234']);
+    const lines = await cells.evaluateAll(tds =>
+      tds.map(td => {
+        const range = document.createRange();
+        range.selectNodeContents(td);
+        return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size;
+      })
+    );
+    if (width > 600) expect(lines.slice(1), `${width}`).toEqual([1, 1]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width
+    );
+    await list.screenshot({ path: join(evidence, `13-columns-longest-${width}.png`) });
+  }
+});
+
+test('with the details off the list is the one a Home without them has', async ({
+  page,
+  request
+}) => {
+  test.skip(stage !== 'columns-off');
+  const { home } = readState();
+  await installLocalCdn(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openHome(page, request, home);
+  const list = page.locator('#projectLibraryBrowser');
+  await expect(list).toHaveClass(/has-facts/);
+  const details = async (enabled: boolean) => {
+    const switched = await request.post(libraryURL(home, '/song-details'), {
+      data: { request_id: crypto.randomUUID(), enabled, names: enabled }
+    });
+    expect(switched.ok(), await switched.text()).toBeTruthy();
+    await openHome(page, request, home);
+    await expect(page.locator('#projectLibraryRows tr').first()).toBeVisible();
+  };
+  await details(false);
+  await expect(list).not.toHaveClass(/has-facts/);
+  await expect(list.locator('thead th:visible')).toHaveCount(4);
+  await expect(page.locator('.project-library-fact')).toHaveCount(0);
+  await list.screenshot({ path: join(evidence, '13-columns-off.png') });
+  await details(true);
+  await expect(list.locator('thead th:visible')).toHaveCount(7);
+  await expect(page.locator('.project-library-fact').first()).toHaveText('—');
+  await list.screenshot({ path: join(evidence, '13-columns-waiting.png') });
+});
+
 test('a song added to an album later joins it on a rescan, with no model for the reading', async ({
   request
 }) => {

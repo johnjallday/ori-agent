@@ -1,5 +1,7 @@
 import { clearLibraryReturn, readLibraryReturn, writeLibraryReturn } from './library-return.js';
 import {
+  FACT_COLUMNS,
+  factCell,
   lastSavedLabel,
   libraryOpenAction,
   libraryOpenChoices,
@@ -2822,8 +2824,21 @@ export class ProjectLibraryPanel {
     }
   }
 
+  // The columns read from each project's own file, while the Home's details are
+  // on. A Home without them keeps the list as it is.
+  factColumns() {
+    const on = this.state?.song_details?.state === 'on';
+    for (const { column } of FACT_COLUMNS) {
+      const heading = document.getElementById(column);
+      if (heading) heading.hidden = !on;
+    }
+    document.getElementById('projectLibraryBrowser')?.classList.toggle('has-facts', on);
+    return on ? FACT_COLUMNS : [];
+  }
+
   renderRows() {
     const tbody = document.getElementById('projectLibraryRows');
+    const facts = this.factColumns();
     tbody.replaceChildren();
     for (const row of this.rows) {
       const tr = node('tr');
@@ -2884,8 +2899,16 @@ export class ProjectLibraryPanel {
         document.getElementById('projectLibraryStageColumn')?.textContent || '';
       saved.dataset.columnLabel =
         document.getElementById('projectLibrarySavedColumn')?.textContent || '';
-      for (const cell of [pick, name, stage, saved]) cell.setAttribute('role', 'cell');
-      tr.append(pick, name, stage, saved);
+      const read = facts.map(({ kind, column, unknown }) => {
+        const value = factCell(row.facts, kind);
+        const cell = node('td', 'project-library-fact', value || '—');
+        if (!value) cell.setAttribute('aria-label', unknown);
+        cell.dataset.columnLabel = document.getElementById(column)?.textContent || '';
+        return cell;
+      });
+      const cells = [pick, name, stage, saved, ...read];
+      for (const cell of cells) cell.setAttribute('role', 'cell');
+      tr.append(...cells);
       tbody.append(tr);
     }
   }

@@ -4251,6 +4251,109 @@ test('compact library rows separate last saved from inspection and omit routine 
   }
 });
 
+test('the list shows tempo, length and tracks only while the details are on', () => {
+  const previousDocument = globalThis.document;
+  const makeElement = tag => ({
+    tag,
+    children: [],
+    textContent: '',
+    className: '',
+    dataset: {},
+    attributes: {},
+    append(...items) {
+      this.children.push(...items);
+    },
+    replaceChildren() {
+      this.children = [];
+    },
+    addEventListener() {},
+    setAttribute(name, value) {
+      this.attributes[name] = value;
+    }
+  });
+  const classes = new Set();
+  const heading = textContent => ({ textContent, hidden: true });
+  const elements = {
+    projectLibraryRows: makeElement('tbody'),
+    projectLibraryTempoColumn: heading('Tempo'),
+    projectLibraryLengthColumn: heading('Length'),
+    projectLibraryTracksColumn: heading('Tracks'),
+    projectLibraryBrowser: {
+      classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) }
+    }
+  };
+  const headings = [
+    elements.projectLibraryTempoColumn,
+    elements.projectLibraryLengthColumn,
+    elements.projectLibraryTracksColumn
+  ];
+  globalThis.document = {
+    createElement: makeElement,
+    getElementById: id => elements[id] || null
+  };
+  try {
+    const panel = new ProjectLibraryPanel({ workspaceId: 'home' });
+    panel.rows = [
+      {
+        id: 'read',
+        name: 'Night Drive',
+        facts: { track_count: 14, tempo_bpm: 92, tempo_varies: true, length_seconds: 221 }
+      },
+      { id: 'part', name: 'No tempo', facts: { track_count: 3 } },
+      { id: 'unread', name: 'Broken' }
+    ];
+    panel.state = { song_details: { state: 'on' } };
+    panel.renderRows();
+    const shown = elements.projectLibraryRows.children.map(tr => tr.children.slice(4));
+    assert.deepEqual(
+      shown.map(cells => cells.map(cell => cell.textContent)),
+      [
+        ['92, varies', '3:41', '14'],
+        ['—', '—', '3'],
+        ['—', '—', '—']
+      ]
+    );
+    assert.deepEqual(
+      shown[2].map(cell => cell.attributes['aria-label']),
+      ['Tempo not known', 'Length not known', 'Track count not known']
+    );
+    assert.deepEqual(
+      shown[0].map(cell => [
+        cell.attributes.role,
+        cell.dataset.columnLabel,
+        cell.attributes['aria-label']
+      ]),
+      [
+        ['cell', 'Tempo', undefined],
+        ['cell', 'Length', undefined],
+        ['cell', 'Tracks', undefined]
+      ]
+    );
+    assert.deepEqual(
+      headings.map(item => item.hidden),
+      [false, false, false]
+    );
+    assert.equal(classes.has('has-facts'), true);
+
+    for (const state of ['off', 'none']) {
+      panel.state = { song_details: { state } };
+      panel.renderRows();
+      assert.ok(
+        elements.projectLibraryRows.children.every(tr => tr.children.length === 4),
+        state
+      );
+      assert.deepEqual(
+        headings.map(item => item.hidden),
+        [true, true, true],
+        state
+      );
+      assert.equal(classes.has('has-facts'), false, state);
+    }
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
+
 test('a relinked row shows where it was found, under its title', () => {
   const previousDocument = globalThis.document;
   const makeElement = tag => ({
