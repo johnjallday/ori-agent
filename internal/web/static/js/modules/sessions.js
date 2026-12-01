@@ -8955,55 +8955,23 @@ const sessionManager = {
   // applied by the server when it creates the agent.
   mountDraftAppearanceEditor(form, options = {}) {
     this.destroyDraftAppearanceEditor();
-    const section = document.getElementById('agentCreateAppearanceSection');
-    const host = document.getElementById('agentCreateAppearanceHost');
-    if (!section || !host || !window.AgentAppearanceEditor) return null;
-    const nameInput = form?.get?.('name') || null;
-    const appearance = options.appearance || null;
-    const editor = window.AgentAppearanceEditor.create({
-      host,
-      idPrefix: 'agentCreateAppearance',
-      mode: 'create',
-      agent: {
-        name: String(nameInput?.value || ''),
-        source: 'user',
-        role: String(options.role || '')
-      },
-      appearance,
-      allowedModes: ['generated', 'character'],
+    this.draftAppearance = window.AgentCreateForm.mountStagedAppearance(form, {
+      ...options,
       takenCharacterIds: () => this.draftTakenCharacterIds(),
-      // A face the blueprint declares, or one already staged, is kept as it
-      // is; otherwise the role's suggested character, as on every other
-      // create form.
-      suggestCharacter: !appearance
+      suggestCharacter: !options.appearance
     });
-    if (!editor) return null;
-    // The generated portrait is seeded from the name, so the preview follows
-    // the field as it is typed. Only the preview repaints, never the editor.
-    const onName = () => editor.setAgentName(nameInput.value);
-    nameInput?.addEventListener('input', onName);
-    this.draftAppearance = { editor, nameInput, onName };
-    section.hidden = false;
-    return editor;
+    return this.draftAppearance;
   },
 
   destroyDraftAppearanceEditor() {
-    const current = this.draftAppearance;
-    if (current) {
-      current.nameInput?.removeEventListener('input', current.onName);
-      current.editor?.destroy?.();
-    }
+    this.draftAppearance?.destroy();
     this.draftAppearance = null;
-    const host = document.getElementById('agentCreateAppearanceHost');
-    if (host) host.replaceChildren();
-    const section = document.getElementById('agentCreateAppearanceSection');
-    if (section) section.hidden = true;
   },
 
   // The staged choice as a create request sends it, or null when no editor is
   // mounted — the caller then sends nothing and the server default applies.
   draftAppearanceRequest() {
-    return this.draftAppearance?.editor?.createRequest?.() || null;
+    return this.draftAppearance?.createRequest() || null;
   },
 
   // Characters the user's saved agents already wear, so the picker suggests an

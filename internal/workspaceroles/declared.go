@@ -76,6 +76,8 @@ func FromTemplateAgents(specs []projecttemplates.AgentSpec) []Role {
 			// an empty box that hides a 250-character prompt.
 			Proposed: &ProposedSetup{
 				Name:         proposedName,
+				Role:         strings.TrimSpace(spec.Role),
+				Appearance:   spec.Appearance.Clone(),
 				Model:        strings.TrimSpace(spec.Model),
 				Provider:     strings.TrimSpace(spec.Provider),
 				SystemPrompt: strings.TrimSpace(spec.SystemPrompt),

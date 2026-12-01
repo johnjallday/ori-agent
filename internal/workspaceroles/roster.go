@@ -75,10 +75,12 @@ type ProposedSetup struct {
 	// Name is the agent name proposed for a host-owned role whose label is not
 	// a usable agent name (Blank's "Manager" proposes "<Workspace> Manager").
 	// Empty for an authorable blueprint, where the label is the proposal.
-	Name         string `json:"name,omitempty"`
-	Model        string `json:"model,omitempty"`
-	Provider     string `json:"provider,omitempty"`
-	SystemPrompt string `json:"system_prompt,omitempty"`
+	Name         string                 `json:"name,omitempty"`
+	Role         string                 `json:"role,omitempty"`
+	Appearance   *types.AgentAppearance `json:"appearance,omitempty"`
+	Model        string                 `json:"model,omitempty"`
+	Provider     string                 `json:"provider,omitempty"`
+	SystemPrompt string                 `json:"system_prompt,omitempty"`
 }
 
 // Attachment is one agent currently in the workspace. RoleID is empty for an

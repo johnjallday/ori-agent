@@ -415,11 +415,43 @@
     return controller;
   }
 
+  // Workspace role creation (both in the wizard and on a live workspace)
+  // stages a face in the shared modal. Uploads need an existing agent.
+  function mountStagedAppearance(form, { role, appearance, takenCharacterIds, suggestCharacter }) {
+    const section = document.getElementById('agentCreateAppearanceSection');
+    const host = document.getElementById('agentCreateAppearanceHost');
+    if (!section || !host || !window.AgentAppearanceEditor) return null;
+    const name = form.get('name');
+    const editor = window.AgentAppearanceEditor.create({
+      host,
+      idPrefix: 'agentCreateAppearance',
+      mode: 'create',
+      agent: { name: name?.value || '', source: 'user', role },
+      allowedModes: ['generated', 'character'],
+      appearance,
+      takenCharacterIds,
+      suggestCharacter
+    });
+    const updateName = () => editor.setAgentName(name.value);
+    name?.addEventListener('input', updateName);
+    section.hidden = false;
+    return {
+      createRequest: editor.createRequest,
+      destroy() {
+        name?.removeEventListener('input', updateName);
+        editor.destroy();
+        host.replaceChildren();
+        section.hidden = true;
+      }
+    };
+  }
+
   window.AgentCreateForm = {
     PROFILE_STANDALONE,
     PROFILE_TEMPLATE,
     NAME_HELP,
     mount,
+    mountStagedAppearance,
     extract,
     validateName,
     normalizeProviders,
