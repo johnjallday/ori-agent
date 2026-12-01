@@ -18,6 +18,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/homesheet"
 	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/plugin"
+	"github.com/johnjallday/ori-agent/internal/reviewedintegration"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -497,13 +498,35 @@ func TestFill_NeedsTheOwnerSaysWhyOnce(t *testing.T) {
 			// The Home shows it, and what to update when that is the action.
 			status := f.runner.Status(f.scope)
 			if status == nil || status.Request == nil || status.Request.Reason != reason ||
-				(status.Update != "") != (reason == FillPluginUpdate) {
+				(status.Update != "") != (reason == FillPluginUpdate || reason == FillPackageUpdate) {
 				t.Fatalf("status = %+v", status)
 			}
 			if len(f.filler.calls) != 0 || len(f.chat.requests) != 0 || f.stored(t) != 0 || len(f.doc(t).FillRequests) != 1 {
 				t.Fatal("something was read, or the model was called")
 			}
 		})
+	}
+}
+
+// A Home whose package is behind is told which one, by its reviewed name; a
+// package that is not on the list has none to show.
+func TestFill_APackageToUpdateIsNamedAsItsOwnListNamesIt(t *testing.T) {
+	f := newFillFixture(t, 1)
+	providers := reviewedintegration.HomeProviders()
+	if len(providers) == 0 {
+		t.Fatal("no reviewed Home package")
+	}
+	for _, provider := range providers {
+		scope := f.scope
+		scope.ProviderID = provider.PluginID
+		if got := f.runner.updateName(scope, FillPackageUpdate); got == "" || got != provider.DisplayName {
+			t.Errorf("%s is named %q", provider.PluginID, got)
+		}
+	}
+	unlisted := f.scope
+	unlisted.ProviderID = "someone-elses-package"
+	if got := f.runner.updateName(unlisted, FillPackageUpdate); got != "" {
+		t.Errorf("an unlisted package is named %q", got)
 	}
 }
 

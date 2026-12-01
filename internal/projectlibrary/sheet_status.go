@@ -102,7 +102,8 @@ func (r *FillRunner) updateName(scope Scope, reason string) string {
 	name := ""
 	switch reason {
 	case FillPackageUpdate:
-		name = scope.ProviderID
+		provider, _ := reviewedintegration.HomeProviderFor(scope.ProviderID)
+		return provider.DisplayName
 	case FillPluginUpdate:
 		if r.host.Team != nil {
 			if team, ok := r.host.Team(scope); ok {

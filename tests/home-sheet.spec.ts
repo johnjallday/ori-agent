@@ -37,6 +37,17 @@ async function json(request: APIRequestContext, url: string) {
   return response.json();
 }
 
+// The values show where they showed before: a selected song's detail pane.
+async function seeAFilledSong(page: Page, request: APIRequestContext, home: string, shot: string) {
+  const { rows } = await json(request, libraryURL(home, '/projects?page_size=25&sort=name'));
+  const filled = rows.find((r: { facts?: { tempo_bpm?: number } }) => r.facts?.tempo_bpm);
+  expect(filled, 'a song with values').toBeTruthy();
+  await page.locator(`[data-library-entry="${filled.id}"]`).first().click();
+  const details = page.locator('#projectLibraryPanel .project-library-overview-facts').first();
+  await expect(details).toContainText(`${filled.facts.tempo_bpm} BPM`);
+  await details.screenshot({ path: join(evidence, shot) });
+}
+
 async function openHome(page: Page, request: APIRequestContext, home: string) {
   const { route } = await json(request, libraryURL(home, '/summary'));
   await page.goto(String(route).split('#')[0]);
@@ -207,6 +218,7 @@ test('Learn them starts one fill, and the shelf, the card and the brief follow i
     shelf.filter((r: { facts?: { tempo_bpm?: number } }) => r.facts?.tempo_bpm).length
   ).toBeGreaterThan(0);
   await page.locator('#projectLibraryPanel').screenshot({ path: join(evidence, '07-filled.png') });
+  await seeAFilledSong(page, request, home, '07-filled-song.png');
 
   // The Manager's brief is a turn of its own when the fill has ended.
   await expect
@@ -384,44 +396,35 @@ test('after that rescan the Manager asks for the fill, and its brief follows the
   await status.screenshot({ path: join(evidence, '09-manager-asked.png') });
 });
 
-// Run only with ORI_HOME_SHEET_STAGE=old, on a sandbox whose app plugin is a
-// release from before the sheet (--reaper-source at the released tag).
-test('an app plugin from before the sheet still works and says it needs its update', async ({
+// Run only with ORI_HOME_SHEET_STAGE=existing: what a Home set up by an earlier Ori
+// shows at one point of its plugins' updates. ORI_HOME_SHEET_NAME names the point and
+// ORI_HOME_SHEET_EXPECT is the sentence it must show.
+test('a Home from before the sheet says what it needs at each point of its update', async ({
   page,
   request
 }) => {
-  test.skip(stage !== 'old');
-  test.setTimeout(240000);
+  test.skip(stage !== 'existing');
+  test.setTimeout(120000);
   const { home } = readState();
-  const roots = await json(request, libraryURL(home, '/roots'));
-  const name = roots.song_details.reader_update;
-  expect(name).toBeTruthy();
-  const switched = await request.post(libraryURL(home, '/song-details'), {
-    data: { request_id: crypto.randomUUID(), enabled: true, names: true }
-  });
-  expect(switched.ok(), await switched.text()).toBeTruthy();
-  const { fill } = await json(request, libraryURL(home, '/summary'));
-  expect([fill.reason, fill.update, fill.request ?? null]).toEqual(['plugin_update', name, null]);
-  // Asking anyway says so once, calls nothing and reads nothing.
-  const asked = await request.post(libraryURL(home, '/fill'), {
-    data: { request_id: crypto.randomUUID() }
-  });
-  const answer = await asked.json();
-  expect(answer.fill?.request?.state ?? answer.fill?.state ?? answer.state).toBe('needs_owner');
+  const point = process.env.ORI_HOME_SHEET_NAME || 'existing';
+  const expected = process.env.ORI_HOME_SHEET_EXPECT || '';
+  expect(expected).not.toBe('');
   await installLocalCdn(page);
   for (const theme of ['light', 'dark'] as const)
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ colorScheme: theme });
       await openHome(page, request, home);
-      const status = page.locator('#projectLibraryFactsRead');
-      await expect(status).toContainText(`Update ${name}`);
+      const panel = page.locator('#projectLibraryPanel');
+      await expect(panel).toContainText(expected);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
         width
       );
-      await status.scrollIntoViewIfNeeded();
-      await status.screenshot({ path: join(evidence, `12-old-plugin-${theme}-${width}.png`) });
+      await panel.screenshot({ path: join(evidence, `12-${point}-${theme}-${width}.png`) });
     }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openHome(page, request, home);
+  await seeAFilledSong(page, request, home, `12-${point}-song.png`);
 });
 
 test("the owner asks the Manager in the Home's chat, and it starts one fill with no scan", async ({
