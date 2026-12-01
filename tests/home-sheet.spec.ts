@@ -383,3 +383,106 @@ test('after that rescan the Manager asks for the fill, and its brief follows the
   );
   await status.screenshot({ path: join(evidence, '09-manager-asked.png') });
 });
+
+// Run only with ORI_HOME_SHEET_STAGE=old, on a sandbox whose app plugin is a
+// release from before the sheet (--reaper-source at the released tag).
+test('an app plugin from before the sheet still works and says it needs its update', async ({
+  page,
+  request
+}) => {
+  test.skip(stage !== 'old');
+  test.setTimeout(240000);
+  const { home } = readState();
+  const roots = await json(request, libraryURL(home, '/roots'));
+  const name = roots.song_details.reader_update;
+  expect(name).toBeTruthy();
+  const switched = await request.post(libraryURL(home, '/song-details'), {
+    data: { request_id: crypto.randomUUID(), enabled: true, names: true }
+  });
+  expect(switched.ok(), await switched.text()).toBeTruthy();
+  const { fill } = await json(request, libraryURL(home, '/summary'));
+  expect([fill.reason, fill.update, fill.request ?? null]).toEqual(['plugin_update', name, null]);
+  // Asking anyway says so once, calls nothing and reads nothing.
+  const asked = await request.post(libraryURL(home, '/fill'), {
+    data: { request_id: crypto.randomUUID() }
+  });
+  const answer = await asked.json();
+  expect(answer.fill?.request?.state ?? answer.fill?.state ?? answer.state).toBe('needs_owner');
+  await installLocalCdn(page);
+  for (const theme of ['light', 'dark'] as const)
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ colorScheme: theme });
+      await openHome(page, request, home);
+      const status = page.locator('#projectLibraryFactsRead');
+      await expect(status).toContainText(`Update ${name}`);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+        width
+      );
+      await status.scrollIntoViewIfNeeded();
+      await status.screenshot({ path: join(evidence, `12-old-plugin-${theme}-${width}.png`) });
+    }
+});
+
+test("the owner asks the Manager in the Home's chat, and it starts one fill with no scan", async ({
+  page,
+  request
+}) => {
+  test.skip(!['all', 'chat'].includes(stage));
+  test.setTimeout(240000);
+  const { home } = readState();
+  const summary = async () => json(request, libraryURL(home, '/summary'));
+  const before = await summary();
+  // Details off and on again leaves songs to fill in and starts nothing.
+  for (const enabled of [false, true]) {
+    const switched = await request.post(libraryURL(home, '/song-details'), {
+      data: { request_id: crypto.randomUUID(), enabled, names: enabled }
+    });
+    expect(switched.ok(), await switched.text()).toBeTruthy();
+  }
+  const waiting = await summary();
+  expect(waiting.fill.unfilled).toBeGreaterThan(1);
+  expect(waiting.fill.request.id).toBe(before.fill.request.id);
+
+  const workspace = await json(request, `/api/workspaces/${home}`);
+  const manager = (workspace.workspace || workspace).agents[0];
+  const ask = async (question: string) => {
+    const created = await request.post('/api/sessions', {
+      data: { title: 'Song details', agent_name: manager, folder_id: home }
+    });
+    expect(created.status(), await created.text()).toBe(201);
+    const { session } = await created.json();
+    const answer = await request.post('/api/chat', {
+      headers: { 'X-Session-ID': session.id },
+      data: {
+        agent_name: manager,
+        question,
+        route_context: { surface: 'workspace_detail', workspace_id: home }
+      },
+      timeout: 120000
+    });
+    expect(answer.ok(), await answer.text()).toBeTruthy();
+    return answer.json();
+  };
+  // A question about the songs starts no fill.
+  const told = await ask('In one sentence, what is a song in this library?');
+  expect((await summary()).fill.request.id).toBe(before.fill.request.id);
+
+  const reply = await ask('Please have the song details filled in for my songs.');
+  writeFileSync(join(evidence, 'manager-chat.json'), JSON.stringify({ told, reply }, null, 2));
+  await expect
+    .poll(async () => (await summary()).fill.request.state, { timeout: 120000 })
+    .toBe('completed');
+  const { fill, digest } = await summary();
+  expect(fill.request.id).not.toBe(before.fill.request.id);
+  expect([fill.request.started_by, fill.request.starter_name]).toEqual(['manager', manager]);
+  expect(fill.unfilled).toBe(0);
+  expect(digest.scan_id).toBe(before.digest.scan_id);
+  // Neither answer carries a path or a name the manager was not given.
+  expect(JSON.stringify(reply)).not.toContain(realpathSync(sandbox!));
+  await installLocalCdn(page);
+  await openHome(page, request, home);
+  const status = page.locator('#projectLibraryFactsRead');
+  await expect(status).toContainText(`Asked by ${manager}`);
+  await status.screenshot({ path: join(evidence, '11-manager-chat.png') });
+});
