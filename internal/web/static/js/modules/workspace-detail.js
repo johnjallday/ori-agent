@@ -552,6 +552,13 @@ export class WorkspaceDetailPage {
     await this.loadWorkspace();
     if (this._destroyed) return;
     this.consumeProjectOpenFailureNotice();
+    if (!this.suppressSetupPrompts && isOrdinaryWorkspace(this.workspace)) {
+      // The Manager may have been removed in another tab. A fresh roster
+      // sends this page back to setup rather than trusting the old role.
+      this.listenToPage(document, 'visibilitychange', () => {
+        if (!document.hidden) void window.workspaceCommand?.loadRoleRoster(true);
+      });
+    }
     this.watchCharacterCatalog();
     await this.loadAgentCatalog();
     if (this._destroyed) return;

@@ -1899,7 +1899,7 @@
         id: 'agentless-workspace',
         severity: 'advisory',
         message:
-          'This Blank workspace will be created without agents. Chat and agent work require adding one later.',
+          'This workspace will be created without agents. You’ll need to set up a Manager when you open it.',
         recovery: [],
         anchor: 'workspaceBlankAgentlessToggle'
       });

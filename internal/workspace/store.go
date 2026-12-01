@@ -17,6 +17,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/platform"
 	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/workspacecontinuity"
+	"github.com/johnjallday/ori-agent/internal/workspacemanager"
 )
 
 // Store manages workspace persistence and retrieval
@@ -84,15 +85,16 @@ type SlugResolver interface {
 // FileStore implements Store using folder-based persistence.
 // Each workspace is a folder: workspaces/{slug}/workspace.json
 type FileStore struct {
-	basePath    string
-	cache       map[string]*Workspace
-	idToPath    map[string]string // maps workspace ID → relative folder path from basePath
-	slugToID    map[string]string // maps the current globally unique folder slug → workspace ID
-	index       *Index            // optional global index (nil if not configured)
-	mu          sync.RWMutex
-	locks       LockTable         // serializes Update calls per workspace
-	localConfig *LocalConfigStore // immutable after construction; never inferred from folder markers
-	continuity  ContinuityGuard   // immutable after construction; nil keeps legacy discovery
+	managerGuard workspacemanager.WorkGuard // set at startup, before execution is admitted
+	basePath     string
+	cache        map[string]*Workspace
+	idToPath     map[string]string // maps workspace ID → relative folder path from basePath
+	slugToID     map[string]string // maps the current globally unique folder slug → workspace ID
+	index        *Index            // optional global index (nil if not configured)
+	mu           sync.RWMutex
+	locks        LockTable         // serializes Update calls per workspace
+	localConfig  *LocalConfigStore // immutable after construction; never inferred from folder markers
+	continuity   ContinuityGuard   // immutable after construction; nil keeps legacy discovery
 	// mirrored is set once a SyncStore writes through this FileStore. The
 	// primary's version is then the sequence authority for protected records
 	// and the folder's own version is informational, because legacy handlers

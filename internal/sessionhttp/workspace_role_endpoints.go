@@ -12,6 +12,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/store"
 	agentworkspace "github.com/johnjallday/ori-agent/internal/workspace"
+	"github.com/johnjallday/ori-agent/internal/workspaceroles"
 )
 
 // assistantRoleUnstaffer clears one role on an assistant-program workspace.
@@ -123,7 +124,7 @@ func (h *Handler) DeleteWorkspaceRole(w http.ResponseWriter, r *http.Request) {
 		h.respondWorkspaceRoster(w, workspaceID)
 		return
 	}
-	if err := h.clearOrdinaryWorkspaceRole(workspaceID, roleID); err != nil {
+	if err := h.clearOrdinaryWorkspaceRole(current, roleID, r.URL.Query().Get("missing_manager") == "1"); err != nil {
 		_ = orihttp.RespondConflict(w, err.Error())
 		return
 	}
@@ -134,17 +135,23 @@ func (h *Handler) DeleteWorkspaceRole(w http.ResponseWriter, r *http.Request) {
 // The agent definition is created (or, for an assign, left exactly as it is)
 // and the attachment records which role it fills.
 func (h *Handler) fillOrdinaryWorkspaceRole(current *agentworkspace.Workspace, requested roleStaffingInput) error {
-	provenance := h.workspaceTemplateProvenance(current)
-	if provenance == nil || strings.TrimSpace(provenance.TemplateID) == "" {
-		return fmt.Errorf("this workspace declares no blueprint roles")
-	}
-	// Blank has a host-owned declaration, not a template on the shelf.
-	tpl := h.storedBlankWorkspaceTeam(current)
+	managerSlot, legacy := h.managerSlot(current)
+	var tpl projecttemplates.Template
 	var err error
-	if provenance.TemplateID != blankWorkspaceTemplateID {
-		tpl, err = h.resolveProjectTemplate(provenance.TemplateID, "")
-		if err != nil {
-			return fmt.Errorf("this workspace's blueprint could not be read")
+	if managerSlot {
+		tpl = h.storedBlankWorkspaceTeam(current)
+	} else {
+		provenance := h.workspaceTemplateProvenance(current)
+		switch {
+		case provenance == nil || strings.TrimSpace(provenance.TemplateID) == "":
+			return fmt.Errorf("this workspace declares no blueprint roles")
+		case provenance.TemplateID == blankWorkspaceTemplateID:
+			tpl = h.storedBlankWorkspaceTeam(current)
+		default:
+			tpl, err = h.resolveProjectTemplate(provenance.TemplateID, "")
+			if err != nil {
+				return fmt.Errorf("this workspace's blueprint could not be read")
+			}
 		}
 	}
 	roleIDs := projecttemplates.AgentRoleIDs(tpl.Agents)
@@ -199,7 +206,7 @@ func (h *Handler) fillOrdinaryWorkspaceRole(current *agentworkspace.Workspace, r
 		if ws.OwnerUserID != current.OwnerUserID || currentRoleHolder(ws, requested.RoleID) != "" || ws.Status == agentworkspace.StatusTrashed || ws.Status == agentworkspace.StatusMissing {
 			return fmt.Errorf("this role changed; reload its current team")
 		}
-		if provenance.TemplateID == blankWorkspaceTemplateID && !blankLeadVacant(ws) {
+		if isBlankManagerSpec(tpl, index) && workspaceroles.Build(managerRosterInput(ws, legacy)).FilledCount != 0 {
 			return fmt.Errorf("this workspace already has a project lead")
 		}
 		instances := ws.GetAgentInstances()
@@ -243,16 +250,33 @@ func (h *Handler) fillOrdinaryWorkspaceRole(current *agentworkspace.Workspace, r
 
 // clearOrdinaryWorkspaceRole unbinds a role and detaches its agent. The
 // definition is untouched.
-func (h *Handler) clearOrdinaryWorkspaceRole(workspaceID, roleID string) error {
+func (h *Handler) clearOrdinaryWorkspaceRole(current *agentworkspace.Workspace, roleID string, missingOnly bool) error {
+	managerSlot, legacy := h.managerSlot(current)
+	var expectedMissing string
+	if missingOnly {
+		if !managerSlot || roleID != blankManagerRoleID || !h.NeedsManagerSetup(current) {
+			return fmt.Errorf("the manager role changed; reload its current team")
+		}
+		expectedMissing = workspaceroles.Build(managerRosterInput(current, legacy)).EntryAgentName
+	}
 	cleared := false
-	err := h.workspaceTaskStore.Update(workspaceID, func(ws *agentworkspace.Workspace) error {
+	err := h.workspaceTaskStore.Update(current.ID, func(ws *agentworkspace.Workspace) error {
+		// Older attachments can hold the primary slot without recording its ID.
+		var managerHolder string
+		if managerSlot && roleID == blankManagerRoleID {
+			managerHolder = workspaceroles.Build(managerRosterInput(ws, legacy)).EntryAgentName
+		}
+		if missingOnly && (managerHolder == "" || managerHolder != expectedMissing) {
+			return fmt.Errorf("the missing manager changed")
+		}
 		kept := make([]agentworkspace.AgentInstance, 0, len(ws.GetAgentInstances()))
 		removedName := ""
 		for _, instance := range ws.GetAgentInstances() {
 			// A Blank workspace's lead recorded under an earlier derived role
 			// id is shown in the manager slot, so clearing that slot clears it.
-			legacyLead := roleID == blankManagerRoleID && isLegacyBlankRoleID(instance.RoleID)
-			if strings.EqualFold(strings.TrimSpace(instance.RoleID), roleID) || legacyLead {
+			isManager := managerHolder != "" && strings.EqualFold(instance.Name, managerHolder) &&
+				(instance.RoleID == "" || isLegacyBlankRoleID(instance.RoleID))
+			if strings.EqualFold(strings.TrimSpace(instance.RoleID), roleID) || isManager {
 				removedName = instance.Name
 				cleared = true
 				continue
@@ -262,10 +286,11 @@ func (h *Handler) clearOrdinaryWorkspaceRole(workspaceID, roleID string) error {
 		if !cleared {
 			return nil
 		}
+		removedEntry := strings.EqualFold(ws.EntryAgentName(), removedName)
 		ws.AgentInstances = kept
-		if strings.EqualFold(ws.EntryAgentName(), removedName) {
+		if removedEntry {
 			next := ""
-			if len(kept) > 0 {
+			if len(kept) > 0 && managerHolder == "" {
 				next = kept[0].Name
 			}
 			return ws.SetEntryAgentName(next)

@@ -324,6 +324,11 @@ func (s *Store) Update(wsID, triggerID string, fn func(*Trigger) error) (Trigger
 		return Trigger{}, err
 	}
 	defer release()
+	// A missing trigger is still not found when its workspace is unstaffed
+	// or no longer exists. Check before admission, then again under the lock.
+	if _, err := s.Get(wsID, triggerID); err != nil {
+		return Trigger{}, err
+	}
 	if err := s.requireExecution(wsID, false); err != nil {
 		return Trigger{}, err
 	}

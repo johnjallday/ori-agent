@@ -9,6 +9,7 @@ import (
 
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/resetstate"
+	"github.com/johnjallday/ori-agent/internal/workspacemanager"
 )
 
 type Handler struct {
@@ -273,6 +274,8 @@ func requireWorkspaceAndRunID(w http.ResponseWriter, r *http.Request) (string, s
 
 func writeRunError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, workspacemanager.ErrManagerRequired):
+		orihttp.Conflict(w, err.Error())
 	case errors.Is(err, ErrRunNotFound):
 		orihttp.NotFound(w, "Workspace run not found")
 	case errors.Is(err, ErrRunExists):

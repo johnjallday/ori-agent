@@ -10879,7 +10879,7 @@ const sessionManager = {
           <div class="workspace-review-card-main">
             <span class="workspace-review-card-label">Team</span>
             <strong>Create without agents</strong>
-            <span class="workspace-review-card-note">No agents will be created or attached. Chat and agent work require adding one later.</span>
+            <span class="workspace-review-card-note">No agents will be created or attached. You’ll set up a Manager when you open this workspace.</span>
           </div>
           <div class="workspace-review-card-actions">
             <button type="button" class="workspace-wizard-inline-action" data-wizard-edit-step="3">Edit team</button>

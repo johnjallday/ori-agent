@@ -10,6 +10,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/resetstate"
 	"github.com/johnjallday/ori-agent/internal/trigger"
 	"github.com/johnjallday/ori-agent/internal/workspace"
+	"github.com/johnjallday/ori-agent/internal/workspacemanager"
 )
 
 // Handler serves the trigger management API and the webhook ingestion
@@ -318,6 +319,8 @@ func writeTriggerError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, trigger.ErrNotFound):
 		orihttp.NotFound(w, "trigger not found")
+	case errors.Is(err, workspacemanager.ErrManagerRequired):
+		orihttp.Conflict(w, err.Error())
 	case errors.Is(err, workspace.ErrWorkspaceExecutionInactive):
 		orihttp.Conflict(w, "Workspace local activation is required for this trigger operation")
 	case errors.Is(err, resetstate.ErrWorkFenced), errors.Is(err, resetstate.ErrWorkUntracked):

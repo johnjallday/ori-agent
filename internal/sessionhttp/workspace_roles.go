@@ -40,6 +40,14 @@ func (h *Handler) GetWorkspaceRoles(w http.ResponseWriter, r *http.Request) {
 // declared roles come from, who currently holds them, and how to resolve an
 // agent's identity.
 func (h *Handler) buildWorkspaceRoster(current *workspace.Workspace) workspaceroles.Roster {
+	if uses, legacy := h.managerSlot(current); uses {
+		in := managerRosterInput(current, legacy)
+		in.Roles = workspaceroles.FromTemplateAgents(h.storedBlankWorkspaceTeam(current).Agents)
+		in.Lookup = h.managerLookup(current, legacy)
+		r := workspaceroles.Build(in)
+		r.ManagerSetupRequired = r.FilledCount == 0
+		return r
+	}
 	roles, bindings, groupID := h.declaredWorkspaceRoles(current)
 	return workspaceroles.Build(workspaceroles.Input{
 		WorkspaceID:       current.ID,
@@ -113,9 +121,9 @@ func (h *Handler) declaredWorkspaceRoles(current *workspace.Workspace) ([]worksp
 	if provenance == nil || strings.TrimSpace(provenance.TemplateID) == "" {
 		return nil, nil, ""
 	}
-	// Strict Blank workspaces retain their host-owned synthetic declaration so
-	// an intentionally empty manager role remains visible and fillable later.
-	if strings.TrimSpace(provenance.TemplateID) == blankWorkspaceTemplateID {
+	// A Blank workspace designated as an HQ keeps its original roster even
+	// though it does not use the ordinary project's setup gate.
+	if provenance.TemplateID == blankWorkspaceTemplateID {
 		return workspaceroles.FromTemplateAgents(h.storedBlankWorkspaceTeam(current).Agents), blankLegacyRoleBindings(current), ""
 	}
 	// The ordinary roster is not snapshotted on the workspace, so it is read
@@ -170,11 +178,65 @@ func workspaceRosterViewScope(current *workspace.Workspace) workspaceroles.Scope
 	return workspaceroles.ScopeProject
 }
 
+// managerSlot is host policy for ordinary projects. HQ, groups and linked or
+// specialized projects have their own staffing and recovery flows.
+func (h *Handler) managerSlot(ws *workspace.Workspace) (uses, legacy bool) {
+	if ws == nil || ws.Kind == "group" || ws.Designation == "personal_hq" || workspaceEntryIsPersonalAssistant(ws) || h.workspaceIsAssistantProgram(ws) {
+		return false, false
+	}
+	p := h.workspaceTemplateProvenance(ws)
+	if p == nil || p.TemplateID == "" {
+		return true, true
+	}
+	return p.TemplateID == blankWorkspaceTemplateID, false
+}
+
+func managerRosterInput(ws *workspace.Workspace, legacy bool) workspaceroles.Input {
+	return workspaceroles.Input{
+		WorkspaceID: ws.ID, Roles: blankWorkspaceRoles(), Attachments: workspaceRosterAttachments(ws),
+		Bindings: blankLegacyRoleBindings(ws), EntryFillsPrimary: legacy,
+	}
+}
+
+func (h *Handler) managerLookup(ws *workspace.Workspace, legacy bool) func(string) (workspaceroles.AgentIdentity, bool) {
+	if legacy && h.workspaceTaskStore != nil {
+		// Older projects can have an entry agent saved only in the workspace.
+		return func(name string) (workspaceroles.AgentIdentity, bool) {
+			if identity, ok := h.lookupRoleAgentIdentity(name); ok {
+				return identity, true
+			}
+			a, ok, err := h.workspaceTaskStore.GetWorkspaceAgent(ws.ID, name)
+			if err != nil || !ok || a == nil {
+				return workspaceroles.AgentIdentity{}, false
+			}
+			return workspaceroles.AgentIdentity{Name: name, Role: string(a.Role), Appearance: a.Appearance.Clone()}, true
+		}
+	}
+	return h.lookupRoleAgentIdentity
+}
+
+// NeedsManagerSetup is shared by the browser route and agent work admission.
+// A specialist or a stale role binding cannot substitute for the manager.
+func (h *Handler) NeedsManagerSetup(ws *workspace.Workspace) bool {
+	uses, legacy := h.managerSlot(ws)
+	if !uses {
+		return false
+	}
+	// The scheduler needs only the holder, not the proposed name or the
+	// appearance of every other agent attached to the project.
+	holder := workspaceroles.Build(managerRosterInput(ws, legacy)).EntryAgentName
+	if holder == "" {
+		return true
+	}
+	_, found := h.managerLookup(ws, legacy)(holder)
+	return !found
+}
+
 func blankLeadVacant(current *workspace.Workspace) bool {
 	// Use the same legacy-holder inference as the visible roster, but do not
 	// look up profiles under the staffing write guard. Even a stale holder
 	// must be cleared before this slot can be filled.
-	roster := workspaceroles.Build(workspaceroles.Input{Roles: blankWorkspaceRoles(), Attachments: workspaceRosterAttachments(current), Bindings: blankLegacyRoleBindings(current)})
+	roster := workspaceroles.Build(managerRosterInput(current, false))
 	return roster.FilledCount == 0
 }
 

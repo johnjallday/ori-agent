@@ -127,7 +127,8 @@ type RoleProjection struct {
 
 // Roster is the whole projection for one workspace.
 type Roster struct {
-	WorkspaceID string `json:"workspace_id"`
+	ManagerSetupRequired bool   `json:"manager_setup_required,omitempty"`
+	WorkspaceID          string `json:"workspace_id"`
 	// GroupWorkspaceID names where group-scoped roles are managed, when this
 	// workspace has any it cannot change itself.
 	GroupWorkspaceID string           `json:"group_workspace_id,omitempty"`

@@ -874,11 +874,14 @@ export class WorkspaceCommandView {
       // opens once the group's template status has been read (or failed).
       void Promise.resolve(this.groupTemplateStatusPending).then(() => this.applyBootRole());
     });
+    void this.loadRoleProviders();
+  }
+
+  loadRoleProviders() {
     // Providers seed the Create modal's model choices. Loaded once, and a
     // failure just leaves the picker on "Use Ori default" rather than blocking.
-    if (!this.roleRosterProvidersRequested) {
-      this.roleRosterProvidersRequested = true;
-      void fetch('/api/providers')
+    if (!this.roleProvidersPending) {
+      this.roleProvidersPending = fetch('/api/providers')
         .then(response => (response.ok ? response.json() : null))
         .then(data => {
           const providers = Array.isArray(data) ? data : data?.providers;
@@ -886,6 +889,7 @@ export class WorkspaceCommandView {
         })
         .catch(() => {});
     }
+    return this.roleProvidersPending;
   }
 
   // The group creator lands here after creating or reusing a group from its
@@ -6130,6 +6134,7 @@ export class WorkspaceCommandView {
         const data = await response.json();
         this.roleRoster = data?.roles || null;
         this.roleRosterFor = workspaceId;
+        if (this.active && this.roleRoster?.manager_setup_required) window.location.reload();
         // Remembered so a workspace that HAD someone and now has nobody gets
         // the banner back even after it was dismissed (FR45).
         if (this.roleRoster?.filled_count > 0) this.unstaffedWasStaffed = true;
@@ -6177,7 +6182,9 @@ export class WorkspaceCommandView {
     if (!formApi || !modalElement || !host || typeof bootstrap === 'undefined') return;
 
     this.roleCreateRoleId = roleId;
-    this.roleCreateOpener = document.activeElement;
+    this.roleCreateOpener = this.page?.managerSetupOnly
+      ? document.getElementById('managerSetupAction')
+      : document.activeElement;
     modalElement.dataset.agentCreateMode = 'workspace-role-live';
     modalElement.classList.add('is-workspace-agent-draft');
 
@@ -6248,6 +6255,7 @@ export class WorkspaceCommandView {
       once: true
     });
     bootstrap.Modal.getOrCreateInstance(modalElement).show();
+    return true;
   }
 
   // Bound once per view. The capture phase matters: it has to run before the
@@ -6295,7 +6303,14 @@ export class WorkspaceCommandView {
     }
     // Present only for a model that takes a level (Codex, Claude Code).
     if (values.reasoningEffort) body.reasoning_effort = values.reasoningEffort;
-    const outcome = await this.fillRole(roleId, body);
+    if (this.roleCreateSubmitting) return;
+    this.roleCreateSubmitting = true;
+    let outcome;
+    try {
+      outcome = await this.fillRole(roleId, body);
+    } finally {
+      this.roleCreateSubmitting = false;
+    }
     if (outcome && outcome.error) {
       // The server owns name collisions; surface its message on the form
       // rather than closing on a failure.
@@ -6362,6 +6377,14 @@ export class WorkspaceCommandView {
         void this.refreshCanonicalRoleState();
         return { error: message };
       }
+      if (this.page?.managerSetupOnly) {
+        const filled = data?.roles?.roles?.find(role => role.role_id === roleId);
+        if (data?.roles?.workspace_id !== workspaceId || filled?.state !== 'filled') {
+          return { error: 'Manager setup could not be confirmed. Reload to check the workspace.' };
+        }
+        window.location.reload();
+        return { ok: true };
+      }
       this.roleRoster = data?.roles || this.roleRoster;
       this.mountRoleRoster();
       this.announceRoleChange(roleId, body.name + ' now fills');
@@ -6399,7 +6422,10 @@ export class WorkspaceCommandView {
     const holdsEntry = row?.agent?.name && this.page?.isWorkspaceEntryAgent?.(row.agent.name);
     if (holdsEntry) {
       const proceed = window.confirm(
-        'Chat in this workspace will have no agent until you fill this role.\n\n' +
+        (roleId === 'manager'
+          ? 'You will need to set up a Manager before using this workspace again.'
+          : 'Chat in this workspace will have no agent until you fill this role.') +
+          '\n\n' +
           'Clear ' +
           row.label +
           '? ' +
@@ -6413,7 +6439,8 @@ export class WorkspaceCommandView {
         '/api/workspaces/' +
           encodeURIComponent(workspaceId) +
           '/roles/' +
-          encodeURIComponent(roleId),
+          encodeURIComponent(roleId) +
+          (this.page?.managerSetupOnly ? '?missing_manager=1' : ''),
         { method: 'DELETE' }
       );
       const data = await response.json().catch(() => ({}));
@@ -6424,6 +6451,10 @@ export class WorkspaceCommandView {
       }
       this.roleRoster = data?.roles || this.roleRoster;
       this.mountRoleRoster();
+      if (this.roleRoster?.manager_setup_required && !this.page?.managerSetupOnly) {
+        window.location.reload();
+        return;
+      }
       this.announceRoleChange(roleId, 'Nobody fills');
       void this.ensureGroupTemplateStatus();
       await this.page?.loadWorkspace?.();
