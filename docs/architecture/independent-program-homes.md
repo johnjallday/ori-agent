@@ -655,6 +655,18 @@ step writes the Home's `project_card_words` snapshot together with the new
 Cards and the roster read the new words on their next load; the existing
 `assistant-program:provider-upgraded` event makes the open Home page read again.
 
+**Fifth accepted class: additive sheet.** The newer release may add a
+`project_sheet` section ([home-sheet.md](home-sheet.md)) to a Home declaration
+that has none, alone or together with guidance changes and the other additive
+classes, and may start requiring `home_sheet_v1` only when it does. A section
+that is changed, reduced or removed is refused
+(`home_upgrade_not_guidance_only`). The section is not part of the Home's durable
+declaration: it is read from the pinned installed package, so the rebind writes
+nothing for it and a song saved before keeps every fact. The plan records
+`adds_project_sheet` and the package's plural noun; the review says "Adds the
+details of your <plural, lower case> that this Home's manager can ask an app's
+plugin to fill in. This update reads nothing."
+
 **Additive creation default (`home_creation_name_v1`).** An independent Home
 may add an optional `default_home_name`, a display name suggested by the reviewed
 group creator for a *new* Home. If omitted, the suggestion is `station_name`, as

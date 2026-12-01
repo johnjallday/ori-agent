@@ -326,6 +326,11 @@ func TestWithoutGuidanceUncoveredCandidatesOrAModelThereIsNoReadingInTheTurn(t *
 		t.Fatalf("offered without the package's guidance: %v", err)
 	}
 	f = readingRunFixture(t)
+	f.noSheet = true
+	if _, err := f.runner.Run(context.Background(), f.scope.HomeID, f.scanID); err != nil || offered(f) {
+		t.Fatalf("offered in a Home with no sheet: %v", err)
+	}
+	f = readingRunFixture(t)
 	doc := f.doc(t)
 	saved, _, err := f.library.saveReadingSuggestion(f.scope, doc.Digest.RootID, suggestionAuthor{instanceID: "i", name: "Manager"},
 		[]SuggestedRuling{{Branch: "", Verdict: VerdictKept}}, "all", nil)
@@ -409,6 +414,15 @@ func TestOnlyTheBoundManagerReadsTheOutlineOrSuggests(t *testing.T) {
 	if again, err := f.library.SuggestReading(bound, input, "k"); err != nil || !again.Replay || again.ID != first.ID {
 		t.Fatalf("replay = %+v %v", again, err)
 	}
+	// A Home whose package declares no sheet has neither, and no sheet manager.
+	f.noSheet = true
+	if _, err := f.library.OutlineForManager(bound, "", 0); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("outline with no sheet: %v", err)
+	}
+	if _, err := f.library.SuggestReading(bound, input, "k3"); !errors.Is(err, ErrUnavailable) || f.library.SheetManager(bound) {
+		t.Fatalf("suggestion with no sheet: %v", err)
+	}
+	f.noSheet = false
 	// After the Manager is unbound, neither works, and a finished turn files nothing.
 	late := bound
 	late.Run = ManagerRunContext{ScanID: f.scanID, Model: "m"}

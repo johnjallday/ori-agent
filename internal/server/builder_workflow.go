@@ -994,6 +994,7 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 			}
 		}
 		b.wireFactsRead()
+		b.wireSheetFill()
 	}
 	if b.workspaceFileStore != nil {
 		b.workspaceHandler.SetFolderStore(b.workspaceFileStore)

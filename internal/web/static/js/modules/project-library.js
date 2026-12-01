@@ -25,6 +25,7 @@ import { mountCollectionReview } from './home-collection-review.js';
 import { mountHomeCollections } from './home-collections.js';
 import { libraryFreshness } from './library-freshness.js';
 import { confirmMessage, renderReadings } from './library-reading.js';
+import { fillRunning, libraryFillView } from './library-fill.js';
 import {
   LibraryBrowserState,
   ReadEpoch,
@@ -50,6 +51,9 @@ export {
   libraryOpenedMessage,
   songFactsLabel
 } from './library-open.js';
+
+// How often the page looks again while a fill runs.
+const FILL_POLL_MS = 3000;
 
 function label(value) {
   return String(value == null || value === '' ? 'Unknown' : value).replaceAll('_', ' ');
@@ -1195,7 +1199,7 @@ export class ProjectLibraryPanel {
       ?.addEventListener('click', event => void this.runSharingAction(event.currentTarget));
     document
       .getElementById('projectLibraryFactsReadRetry')
-      ?.addEventListener('click', event => void this.rescanAll(event.currentTarget));
+      ?.addEventListener('click', event => void this.runFactsReadAction(event.currentTarget));
     document
       .getElementById('projectLibrarySongDetailsSwitch')
       ?.addEventListener('change', event => void this.setSongDetails(event.currentTarget));
@@ -2023,14 +2027,70 @@ export class ProjectLibraryPanel {
     });
   }
 
-  // The Home assistant's song-reading turn: who is reading while it runs, and
-  // why a stopped one stopped with its one action. It rides the summary read:
-  // no extra request. Try again is this Home's own Scan.
+  // startFill asks the Home's app assistant to fill in every song that needs it.
+  // Nothing is scanned. The key survives a lost reply, so pressing again replays.
+  async startFill(trigger) {
+    if (this.busy || this.readOnly || !this.summary?.fill) return;
+    this.fillKey ||= globalThis.crypto.randomUUID();
+    await this.run(trigger, 'Asking your assistant…', async () => {
+      const result = await this.post('/fill', { request_id: this.fillKey });
+      this.fillKey = '';
+      if (this.summary) this.summary.fill = result?.fill || null;
+      this.status('');
+    });
+    this.renderFactsRead();
+  }
+
+  async runFactsReadAction(trigger) {
+    switch (trigger?.dataset?.fillAction) {
+      case 'fill':
+        await this.startFill(trigger);
+        return;
+      case 'assistant': {
+        // The Home's own assistant section answers it.
+        const action = document.getElementById('projectLibrarySharingAction');
+        if (action && !action.hidden) action.click();
+        else document.getElementById('projectLibrarySharingSwitch')?.focus();
+        return;
+      }
+      default:
+        await this.rescanAll(trigger);
+    }
+  }
+
+  // While a fill runs the page looks again every few seconds, and reads the
+  // shelf once when it has ended so the new values show.
+  watchFill() {
+    if (this.fillTimer || !fillRunning(this.summary?.fill)) return;
+    this.fillTimer = setTimeout(async () => {
+      this.fillTimer = 0;
+      if (!document.getElementById('projectLibraryFactsRead')) return;
+      if (!this.busy) {
+        await this.loadSummary();
+        if (!fillRunning(this.summary?.fill)) {
+          await this.refresh();
+          return;
+        }
+      }
+      this.renderFactsRead();
+    }, FILL_POLL_MS);
+  }
+
+  // The Home's fills (docs/architecture/home-sheet.md), or with an older plugin
+  // the assistant's song-reading turn: who is working, or why it stopped with its
+  // one action. It rides the summary read: no extra request. An older plugin's
+  // Try again is this Home's own Scan.
   renderFactsRead() {
     const box = document.getElementById('projectLibraryFactsRead');
     if (!box) return;
     const role = String(this.state?.sharing?.role_label || 'assistant');
-    const view = this.readOnly ? null : libraryFactsReadView(this.summary?.facts_read, role);
+    const fill = this.summary?.fill;
+    let view = null;
+    if (!this.readOnly)
+      view = fill
+        ? libraryFillView(fill, { words: this.summary?.words, role })
+        : libraryFactsReadView(this.summary?.facts_read, role);
+    this.watchFill();
     box.hidden = !view;
     if (!view) return;
     box.dataset.factsReadStatus = view.status;
@@ -2043,9 +2103,11 @@ export class ProjectLibraryPanel {
       link.textContent = linkAction?.label || '';
       link.href = linkAction?.href || '#';
     }
-    const retryAction = view.action?.id === 'rescan' ? view.action : view.retry || null;
+    const pressed = ['rescan', 'fill', 'assistant'].includes(view.action?.id) ? view.action : null;
+    const retryAction = pressed || view.retry || null;
     const retry = document.getElementById('projectLibraryFactsReadRetry');
     if (retry) {
+      retry.dataset.fillAction = retryAction?.id || '';
       retry.hidden = !retryAction;
       retry.textContent = retryAction?.label || '';
       retry.disabled = this.busy;

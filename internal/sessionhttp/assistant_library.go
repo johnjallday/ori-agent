@@ -14,6 +14,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/actioncenterhttp"
 	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
+	"github.com/johnjallday/ori-agent/internal/homesheet"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/pathselection"
 	"github.com/johnjallday/ori-agent/internal/plugin"
@@ -119,7 +120,9 @@ func (h *Handler) GetAssistantLibrarySummary(w http.ResponseWriter, r *http.Requ
 	}
 	var feedback []workspace.AssistantProposalFeedback
 	var offer *sharedAssistantOffer
+	var fill *projectlibrary.FillStatus
 	if summary.Initialized {
+		fill = h.FillRunner().Status(scope)
 		feedback = h.libraryProposalFeedback(station.ID)
 		offer = h.sharedAssistantOffer(scope, station)
 	}
@@ -128,8 +131,9 @@ func (h *Handler) GetAssistantLibrarySummary(w http.ResponseWriter, r *http.Requ
 		Route                string                                `json:"route"`
 		Feedback             []workspace.AssistantProposalFeedback `json:"feedback,omitempty"`
 		Words                projectlibrary.Words                  `json:"words"`
+		Fill                 *projectlibrary.FillStatus            `json:"fill,omitempty"`
 		SharedAssistantOffer *sharedAssistantOffer                 `json:"shared_assistant_offer,omitempty"`
-	}{summary, librarySuggestionsRoute(station), feedback, h.projectCardWords(station), offer})
+	}{summary, librarySuggestionsRoute(station), feedback, h.projectCardWords(station), fill, offer})
 }
 
 // librarySuggestionsRoute is the Home's suggestions shelf, or "" when the
@@ -240,6 +244,57 @@ func (h *Handler) SetFactsReadHost(host projectlibrary.FactsReadHost) *projectli
 	h.assistantLibraryRoots.SetFactsReadRunner(runner)
 	h.factsReadRunner = runner
 	return runner
+}
+
+// HomeSheet is the sheet the Home's pinned installed package declares, or nil.
+func (h *Handler) HomeSheet(scope projectlibrary.Scope) *homesheet.Declaration {
+	if h == nil || h.workspaceTaskStore == nil {
+		return nil
+	}
+	home, err := h.workspaceTaskStore.Get(scope.HomeID)
+	if err != nil || home == nil || home.ID != scope.HomeID {
+		return nil
+	}
+	state := home.GetAssistantProgramState()
+	if state == nil {
+		return nil
+	}
+	if key := state.Key.Normalize(); key.PluginID != scope.ProviderID || key.ProgramID != scope.ProgramID {
+		return nil
+	}
+	installed, declaration, ok := h.homeProfilePinned(home)
+	if !ok || !installed.Enabled {
+		return nil
+	}
+	return declaration.ProjectSheet
+}
+
+// HomeDeclaresSheet reports whether there is one.
+func (h *Handler) HomeDeclaresSheet(scope projectlibrary.Scope) bool {
+	return h.HomeSheet(scope) != nil
+}
+
+// SetFillHost lets the Home's manager and owner ask for its sheet to be filled
+// (docs/architecture/home-sheet.md), and returns the runner (nil when the
+// library is not configured). The caller sweeps requests a previous process left
+// working.
+func (h *Handler) SetFillHost(host projectlibrary.FillHost) *projectlibrary.FillRunner {
+	if h == nil || h.assistantLibraryRoots == nil {
+		return nil
+	}
+	if host.Sheet == nil {
+		host.Sheet = h.HomeSheet
+	}
+	h.fillRunner = projectlibrary.NewFillRunner(h.assistantLibraryRoots, host)
+	return h.fillRunner
+}
+
+// FillRunner is the runner SetFillHost made, or nil.
+func (h *Handler) FillRunner() *projectlibrary.FillRunner {
+	if h == nil {
+		return nil
+	}
+	return h.fillRunner
 }
 
 // FactsReadRunner is the runner SetFactsReadHost made, or nil.

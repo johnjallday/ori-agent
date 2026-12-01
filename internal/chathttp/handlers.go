@@ -81,6 +81,7 @@ type Handler struct {
 	personalAssistantProfile PersonalAssistantProfileReader // names the hired Personal Assistant for chat outside a workspace
 	runtimeResolver          chatRuntimeResolver
 	projectLibraryEvidence   func(projectlibrary.Scope, *workspace.Workspace) bool
+	homeSheet                func(projectlibrary.Scope) bool
 	resourceCatalogs         func() *resourcecatalog.Service
 	recentProjects           recentManagerProjection
 	toolCallStore            session.ToolCallStore

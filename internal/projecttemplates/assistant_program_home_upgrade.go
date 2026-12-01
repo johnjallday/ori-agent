@@ -37,6 +37,11 @@ type HomeUpgradeChange struct {
 	AddsProjectCard       bool
 	ProjectCardNoun       string
 	ProjectCardNounPlural string
+	// AddsProjectSheet is true when the newer release adds a `project_sheet`
+	// section the installed one does not have; ProjectSheetNounPlural is the
+	// release's own word for its projects, from its project_card.
+	AddsProjectSheet       bool
+	ProjectSheetNounPlural string
 	// AddedResourceAttachments are resource attachments the newer release
 	// appends after every existing attachment, in declaration order.
 	AddedResourceAttachments []AssistantProgramAllowedProjectAttachment
@@ -52,12 +57,14 @@ type HomeUpgradeChange struct {
 //     the installed one has none;
 //   - additive project-card words: the newer release adds a `project_card`
 //     section and the installed one has none (PRD #792 FR10);
+//   - additive sheet: the newer release adds a `project_sheet` section and the
+//     installed one has none;
 //   - additive resource attachment: the newer release appends resource
 //     attachments after the installed ones, which stay byte-identical and in
 //     the same order.
 //
-// Anything else is ErrHomeUpgradeNotGuidanceOnly: a profile or project-card
-// section that was changed or removed, an existing attachment that was
+// Anything else is ErrHomeUpgradeNotGuidanceOnly: a profile, project-card or
+// sheet section that was changed or removed, an existing attachment that was
 // widened, reordered or removed, an appended project attachment, or any other
 // difference. Every addition is inert for the Homes it reaches: a card that
 // reads nothing until it is opened, words that only rename what is shown, and
@@ -79,6 +86,17 @@ func AcceptedHomeChange(current, next AssistantProgramHome) (HomeUpgradeChange, 
 		change.AddsProjectCard = true
 		change.ProjectCardNoun, change.ProjectCardNounPlural = next.ProjectCard.Noun, next.ProjectCard.NounPlural
 		next.ProjectCard = nil
+	}
+	if current.ProjectSheet == nil && next.ProjectSheet != nil {
+		change.AddsProjectSheet = true
+		if next.ProjectCard != nil {
+			change.ProjectSheetNounPlural = next.ProjectCard.NounPlural
+		} else if current.ProjectCard != nil {
+			change.ProjectSheetNounPlural = current.ProjectCard.NounPlural
+		} else if change.AddsProjectCard {
+			change.ProjectSheetNounPlural = change.ProjectCardNounPlural
+		}
+		next.ProjectSheet = nil
 	}
 	if added := len(next.AllowedProjectAttachments) - len(current.AllowedProjectAttachments); added > 0 {
 		appended := next.AllowedProjectAttachments[len(current.AllowedProjectAttachments):]

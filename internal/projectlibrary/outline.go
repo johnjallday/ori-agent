@@ -319,12 +319,22 @@ func (o Outline) fit() Outline {
 	}
 }
 
+// SheetManager says this is the bound Manager of a Home whose installed package
+// declares a sheet: the one agent the sheet tools are offered to.
+func (s *Store) SheetManager(authority ManagerAuthority) bool {
+	scope, err := s.authorizeManager(authority)
+	return err == nil && s.HasSheet(scope)
+}
+
 // OutlineForManager is the outline for the Home's bound Manager: with no ID the
 // top of every connected fed folder, with one a page of that branch.
 func (s *Store) OutlineForManager(authority ManagerAuthority, id string, page int) (Outline, error) {
 	scope, err := s.authorizeManager(authority)
 	if err != nil {
 		return Outline{}, err
+	}
+	if !s.HasSheet(scope) {
+		return Outline{}, ErrUnavailable
 	}
 	doc, state, err := s.readSnapshot(scope)
 	if err != nil {
@@ -425,6 +435,9 @@ func (s *Store) SuggestReading(authority ManagerAuthority, inputs []RulingInput,
 	scope, err := s.authorizeManager(authority)
 	if err != nil {
 		return SuggestedReading{}, err
+	}
+	if !s.HasSheet(scope) {
+		return SuggestedReading{}, ErrUnavailable
 	}
 	key := "reading:" + requestKey
 	if run := authority.Run.ScanID; run != "" {

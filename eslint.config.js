@@ -106,6 +106,7 @@ export default defineConfig([
       'internal/web/static/js/modules/member-folder-agents.js',
       'internal/web/static/js/modules/member-commanders.js',
       'internal/web/static/js/modules/library-freshness.js',
+      'internal/web/static/js/modules/library-fill.js',
       'internal/web/static/js/modules/library-reading.js',
       'internal/web/static/js/modules/library-setup.js',
       'internal/web/static/js/modules/map-library-sheet.js',

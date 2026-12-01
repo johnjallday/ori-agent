@@ -20,7 +20,8 @@ func (p *WorkspaceToolProvider) libraryReadingEnabled() bool {
 	if p == nil || p.taskID != "" || p.runTaskID != "" {
 		return false
 	}
-	return p.managerRun.ScanID != "" || p.ownerHomeChat
+	return (p.managerRun.ScanID != "" || p.ownerHomeChat) && p.workspaceStore != nil &&
+		p.libraryStore().SheetManager(p.managerAuthority())
 }
 
 func (p *WorkspaceToolProvider) libraryOutlineTool() toolapi.Tool {

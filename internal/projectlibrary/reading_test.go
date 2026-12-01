@@ -453,7 +453,7 @@ func TestEveryRawEntryReadIsAccountedFor(t *testing.T) {
 		"projectlibrary/fields.go": 3, "projectlibrary/fields_bulk.go": 6, "projectlibrary/song_details.go": 4,
 		"projectlibrary/studio_sessions.go": 3, "projectlibrary/collection_browse.go": 2,
 		// Write or size one entry's own facts.
-		"projectlibrary/song_facts_pass.go": 7,
+		"projectlibrary/song_facts_pass.go": 7, "projectlibrary/sheet_columns.go": 3,
 		// Only entries with their own workspace, which are never left out.
 		"projectlibrary/song_card.go": 2, "projectlibrary/song_names.go": 4, "projectlibrary/keeper_policy.go": 1,
 		"projectlibrary/portfolio_bridge.go": 5, "projectlibrary/workspace_folders.go": 2,

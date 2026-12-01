@@ -3320,6 +3320,14 @@ A reading says which of a fed folder's listed candidates the Home keeps and how 
 
 A suggestion that was replaced or already confirmed, an ID that is not left out, and a reused key with another request are `409` (`reason: "stale_review"`); an unknown root is `404`.
 
+### Fill the Home's Sheet
+
+**Endpoint:** `POST /api/workspaces/{workspaceID}/assistant-program/library/fill` with `{ request_id }`
+
+The owner asks the Home's app assistant to fill in every row that needs it (contract in [docs/architecture/home-sheet.md](../architecture/home-sheet.md)). Nothing is scanned and no model of the manager's is called. Owner only, strict JSON; a retried `request_id` (1–100 characters) returns the request it first made, and while one works that one is returned. Answers `{ fill }`, the same projection the summary carries. With the Home's details off, or a Home nothing installed can fill, it is `409` (`reason: "fill_refused"`).
+
+`fill` in the summary is present only for a Home the hand-off reaches while its details are on: `{ request?, unfilled, reason?, update? }`. `unfilled` is how many rows a request made now would fill. `reason` is why one would need the owner first, looked at now (`no_model`, `no_assistant`, `assistant_missing`, `plugin_update`, `package_update`), and `update` names what to update. `request` is the newest request: `{ id, request_key, boot_id, started_by: manager | owner, starter_name?, filler_name?, model?, columns, rows, state, reason?, counts: { filled, too_large, unreadable, changed, failed, left }, failed_rows?: [{ row, reason }], tokens?, created_at, started_at?, ended_at? }`, with `state` one of `submitted`, `working`, `needs_owner`, `completed`, `stopped` (`plugin_failed`, `time_limit`, `restarted`, `no_call`, `model_error`) or `canceled` (`details_off`). It names no row by name, no path and no value. While `fill` is present the page shows it instead of `facts_read`.
+
 ### Dismiss a Suggestion
 
 **Endpoint:** `POST /api/workspaces/{workspaceID}/assistant-program/library/proposals/{proposalID}/dismiss`

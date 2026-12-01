@@ -148,6 +148,7 @@ type runFixture struct {
 	forbidden *atomic.Bool
 	installed activationPlugins
 	roots     *Roots
+	noSheet   bool // the Home's package declares no sheet
 }
 
 func bindTestManager(t *testing.T, file *workspace.FileStore, homeID string, roles []workspace.AssistantProgramRoleSpec,
@@ -192,7 +193,7 @@ func newRunFixture(t *testing.T) *runFixture {
 	f.available.Store(true)
 	f.library = NewStore(file).WithProviderEvidence(func(Scope, *workspace.Workspace) bool {
 		return f.available.Load()
-	}).WithInstalledPlugins(installed)
+	}).WithInstalledPlugins(installed).WithSheet(func(Scope) bool { return !f.noSheet })
 	roots.library = f.library
 	doc, err := f.library.Read(scope)
 	if err != nil {

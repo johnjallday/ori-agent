@@ -286,6 +286,9 @@ The Ori manifest's top-level fields are:
   length, track count and, when the person allowed it, track names, markers and
   regions from the project files of the formats it lists, requiring
   `project_facts_v1` (see [Reading project files](#reading-project-files-project_facts));
+- `sheet_fill`: optional; names one `read_only` operation that fills the columns
+  of a Home's sheet from the project files of the formats it lists, requiring
+  `home_sheet_v1` (see [Filling a Home's sheet](#filling-a-homes-sheet-sheet_fill));
   and
 - `setup_quests`: optional bounded pre-workspace setup declarations, requiring `setup_quests_v2`. Each is a four-step `project_setup` quest; `setup_quests_v1` and its five-step layout are retired, so a manifest requiring v1 is refused.
 
@@ -356,6 +359,36 @@ read songs" where the facts would be: on the folder card in place of the offer
 to learn the songs, and in the Home's song-details note. Ori has no reader of
 its own to fall back on. The field-level contract is in
 [plugin-workspace-surfaces-v1.md](architecture/plugin-workspace-surfaces-v1.md#project-facts-reader).
+
+### Filling a Home's sheet (`sheet_fill`)
+
+A Home package may declare a sheet: a closed list of columns, each with an ID, a
+type, limits and the consent group it belongs to (`project_sheet`). An app plugin
+declares that it fills some of them for its formats. This replaces
+`project_facts`; a plugin that declares `sheet_fill` is never called the old way.
+
+```json
+"requires_host_features": ["home_sheet_v1"],
+"sheet_fill": {
+  "schema_version": 1, "service_id": "my-service", "operation": "sheet.fill",
+  "formats": ["my-format"], "skill": "my-fill-skill",
+  "home": { "provider_plugin_id": "home-package", "program_id": "home-program", "sheet_schema_version": 1 },
+  "columns": ["column-id"]
+}
+```
+
+The operation is `read_only`, has no scopes, uses the `long` timeout class and
+allows at least 32768 bytes of output. `skill` is packaged with the plugin and
+listed on the role the Home's recorded assistant holds; it is what the assistant
+is told when it works. Ori sends up to 8 files a call (64 MiB of listed size),
+each by absolute path with its listed size, and the column IDs the owner's
+consent covers. The plugin answers per file with `read` and its cells, or
+`too_large`, `unreadable` or `failed`. It opens only the given files, without
+following links, as regular files of the given size, and writes nothing. Ori
+re-checks each file around the call and each cell against its declared type and
+limits, and keeps only that. A fill starts only when the Home's manager or its
+owner asks for one. Only a plugin on Ori's reviewed list is called. The contract
+is in [home-sheet.md](architecture/home-sheet.md).
 
 ### Browser SDK and frame lifecycle
 

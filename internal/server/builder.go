@@ -418,7 +418,9 @@ type ServerBuilder struct {
 	projectStaffing   *projectstaffing.Service
 	// projectFactsCall calls an app plugin's project reader (set with the
 	// plugins' surface lifecycle; nil until then).
-	projectFactsCall     projectlibrary.ProjectFactsCaller
+	projectFactsCall projectlibrary.ProjectFactsCaller
+	// sheetFillCall calls an app plugin's filler, set with it.
+	sheetFillCall        projectlibrary.FillCaller
 	recentProjectsRead   projectlibrary.RecentReader
 	sampleLibraryService *samplelibrary.Service
 	sampleLibraryHandler *samplelibraryhttp.Handler

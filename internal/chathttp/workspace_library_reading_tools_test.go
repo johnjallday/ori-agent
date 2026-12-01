@@ -50,11 +50,13 @@ func TestReadingTools_OnlyTheBoundManagersHomeChatAndScanTurn(t *testing.T) {
 	if _, _, err := library.CommitInitialize(scope, review.Token, "reading-init"); err != nil {
 		t.Fatal(err)
 	}
+	sheet := true
 	provider := func(instance, name string) *WorkspaceToolProvider {
 		p := NewWorkspaceToolProvider(nil, file, home.ID)
 		p.SetExecutingAgent(name)
 		p.SetExecutingInstanceID(instance)
 		p.SetProjectLibraryEvidence(func(projectlibrary.Scope, *workspace.Workspace) bool { return true })
+		p.SetHomeSheet(func(projectlibrary.Scope) bool { return sheet })
 		return p
 	}
 	has := func(p *WorkspaceToolProvider) bool {
@@ -94,6 +96,17 @@ func TestReadingTools_OnlyTheBoundManagersHomeChatAndScanTurn(t *testing.T) {
 	if !has(turn) {
 		t.Fatal("the scan turn has no reading tools")
 	}
+	// A Home whose package declares no sheet gets neither, and a tool already
+	// built stops working when the package no longer declares one.
+	early := findLibraryTool(chat.Tools(), "home_library_outline")
+	sheet = false
+	if has(chat) || has(turn) {
+		t.Fatal("a Home with no sheet was offered the reading tools")
+	}
+	if out, err := early.Call(context.Background(), `{}`); err == nil {
+		t.Fatalf("a tool built before answered %s", out)
+	}
+	sheet = true
 
 	outline := findLibraryTool(chat.Tools(), "home_library_outline")
 	suggest := findLibraryTool(chat.Tools(), "home_library_suggest_reading")

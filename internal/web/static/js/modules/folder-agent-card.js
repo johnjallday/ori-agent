@@ -2061,6 +2061,10 @@ function learningStopActions(doc, learning, onAction, homeRoute) {
     case 'update_plugin':
       link('Update', '/plugins');
       break;
+    case 'update_home':
+      if (/^\/workspaces\/[^/?#]+$/.test(homeRoute))
+        link('Review the update', `${homeRoute}/assistant?upgrade=review`);
+      break;
     case 'open_switch':
       if (homeRoute) link("Open the Home's switch", homeRoute);
       break;

@@ -24,6 +24,12 @@ type folderAgentLearnLibrary interface {
 	FolderAgentSongs(ownerUserID, homeID, rootID string) ([]projectlibrary.LearnedSong, error)
 }
 
+// folderAgentFiller is the part of the library's fill runner "Learn them" uses.
+type folderAgentFiller interface {
+	Offered(scope projectlibrary.Scope) bool
+	RequestAndWait(ctx context.Context, scope projectlibrary.Scope, ask projectlibrary.FillAsk) (projectlibrary.FillRequest, error)
+}
+
 // folderAgentSongs is the folder agent's side of the Home's song-details
 // consent and of reading the songs under it (folderagent.Songs).
 //
@@ -43,6 +49,8 @@ type folderAgentSongs struct {
 	library func() folderAgentLearnLibrary
 	// runner is the Home assistant's read turn, resolved when used.
 	runner func() *projectlibrary.FactsReadRunner
+	// fills is the Home's fill runner, resolved when used; nil when there is none.
+	fills func() folderAgentFiller
 	// installed lists the installed plugins, for naming the one that reads.
 	installed func() ([]plugin.InstalledPlugin, error)
 	token     func() string
@@ -64,6 +72,12 @@ func newFolderAgentSongs(b *ServerBuilder) folderAgentSongs {
 				return nil
 			}
 			return b.sessionHandler.FactsReadRunner()
+		},
+		fills: func() folderAgentFiller {
+			if runner := b.sessionHandler.FillRunner(); runner != nil {
+				return runner
+			}
+			return nil
 		},
 		installed: func() ([]plugin.InstalledPlugin, error) {
 			if b.pluginHandler == nil {
@@ -155,6 +169,9 @@ func (f folderAgentSongs) Learn(ctx context.Context, rec folderagent.Record, hom
 		return progress.final(false)
 	}
 	key := "folder-agent-" + rec.WorkspaceID + "-learn-" + f.token()
+	if filled, ok := f.learnByFill(ctx, rec, homeID, state.RootID, key, progress); ok {
+		return filled
+	}
 	ctx = projectlibrary.WithSongFactsProgress(ctx, progress.note)
 	// The songs an app plugin reads are gathered across the listing's scans and
 	// read in one turn by the Home's assistant, so one press makes one turn. The
@@ -178,6 +195,47 @@ func (f folderAgentSongs) Learn(ctx context.Context, rec folderagent.Record, hom
 		logger.Warn("Folder agent could not reach every folder of songs to read them", logger.Fields{"workspace_id": rec.WorkspaceID, "folders": listing.unreached})
 	}
 	return progress.final(err == nil && listing.unreached == 0 && !listing.partial)
+}
+
+// learnByFill is "Learn them" and "Try again" for a Home whose sheet an installed
+// plugin fills (docs/architecture/home-sheet.md): one fill request for every row
+// of the Home that needs it, with nothing listed again. ok is false when the
+// hand-off does not reach this Home; the old read is then used.
+func (f folderAgentSongs) learnByFill(ctx context.Context, rec folderagent.Record, homeID, rootID, key string, progress *learnProgress) (folderagent.Learning, bool) {
+	if f.fills == nil || f.store == nil {
+		return folderagent.Learning{}, false
+	}
+	runner := f.fills()
+	home, err := f.store.Get(homeID)
+	if runner == nil || err != nil || home == nil {
+		return folderagent.Learning{}, false
+	}
+	scope, ok := projectlibrary.HomeScope(home)
+	if !ok || !runner.Offered(scope) {
+		return folderagent.Learning{}, false
+	}
+	request, err := runner.RequestAndWait(ctx, scope, projectlibrary.FillAsk{StartedBy: projectlibrary.FillByOwner,
+		RequestKey: key, Progress: func(p projectlibrary.FillProgress) {
+			if p.RootID == rootID {
+				progress.fillNote(p)
+			}
+		}})
+	if err != nil {
+		logger.Warn("Folder agent could not ask for the songs to be filled in", logger.Fields{"workspace_id": rec.WorkspaceID, "error": err.Error()})
+		return progress.final(false), true
+	}
+	// What this folder now holds, whoever filled it: some of its songs may have
+	// been filled before, or by a request already working.
+	if songs, err := f.library().FolderAgentSongs(rec.OwnerUserID, homeID, rootID); err == nil {
+		read := 0
+		for _, song := range songs {
+			if song.Names != nil && song.NotRead == "" {
+				read++
+			}
+		}
+		progress.fillRead(read)
+	}
+	return progress.fillEnded(request), true
 }
 
 // Facts is this folder's songs with what was learned from each, for the folder's
@@ -261,6 +319,34 @@ func (p *learnProgress) readEnded(run projectlibrary.FactsReadRun) {
 		p.stopped = true
 		p.reason = run.Reason
 	}
+}
+
+// fillNote takes a running fill's progress in this folder. The songs the fill
+// does not need to read count as already done.
+func (p *learnProgress) fillNote(fp projectlibrary.FillProgress) {
+	before := max(p.total-fp.Total, 0)
+	p.note(projectlibrary.SongFactsProgress{Song: fp.Row, Done: before + fp.Done, Targets: p.total, Read: before + fp.Filled, Reader: fp.Filler})
+}
+
+// fillRead records how many of the folder's songs are read now.
+func (p *learnProgress) fillRead(read int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.doneBefore, p.readBefore, p.current = 0, read, projectlibrary.SongFactsProgress{Done: p.current.Done}
+}
+
+// fillEnded is how a fill ended, in the folder card's words: a fill some rows of
+// which failed is done, as any reading that could not read a song is.
+func (p *learnProgress) fillEnded(request projectlibrary.FillRequest) folderagent.Learning {
+	p.mu.Lock()
+	if request.FillerName != "" {
+		p.reader = request.FillerName
+	}
+	if request.State != projectlibrary.FillCompleted {
+		p.stopped, p.reason = true, request.Reason
+	}
+	p.mu.Unlock()
+	return p.final(true)
 }
 
 func (p *learnProgress) note(sp projectlibrary.SongFactsProgress) {

@@ -239,14 +239,13 @@ func projectFactsNames(result projectFactsResult) *SongNames {
 	if len(collector.tracks) > 0 {
 		names.Tracks = collector.tracks
 	}
-	var scratch songNameScratch
 	bytes := 0
 	for _, marker := range result.Markers {
 		at := math.Round(marker.At*1000) / 1000
 		if math.IsNaN(at) || at < 0 || at > maxSongLength {
 			continue
 		}
-		name, _ := songName([]byte(marker.Name), &scratch)
+		name, _ := songName([]byte(marker.Name))
 		cost := songNameCost(name)
 		if len(names.Markers) >= maxSongMarkers || bytes+cost > maxSongNameBytes {
 			names.MarkersLeftOut = addLeftOut(names.MarkersLeftOut)

@@ -127,6 +127,8 @@ type Document struct {
 	// Readings are the Home's readings of its fed folders, at most one each.
 	// None: every listed candidate is kept.
 	Readings []FolderReading `json:"readings,omitempty"`
+	// FillRequests are the newest fill requests and their receipts.
+	FillRequests []FillRequest `json:"fill_requests,omitempty"`
 }
 
 type Root struct {
@@ -739,7 +741,7 @@ func (d Document) valid(scope Scope) bool {
 		}
 		used[op.Key] = true
 	}
-	if !validBulkFieldReceipts(d.BulkFieldReceipts) || !readingsValid(d.Readings, roots) {
+	if !validBulkFieldReceipts(d.BulkFieldReceipts) || !readingsValid(d.Readings, roots) || !fillRequestsValid(d.FillRequests) {
 		return false
 	}
 	return d.validArrangements()

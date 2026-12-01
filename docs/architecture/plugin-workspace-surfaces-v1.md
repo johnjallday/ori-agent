@@ -304,6 +304,16 @@ component, inventories regular non-symlink skeleton files, and fingerprints
 all bytes. Blueprint data cannot name a service command, artifact, operation
 implementation, route, module, or raw scope/path.
 
+### Sheet filler
+
+An app plugin MAY declare `sheet_fill`, which replaces the project facts reader
+below and needs the host feature `home_sheet_v1`; a manifest that uses the key
+without requiring the feature is refused at install
+(`host_feature_unsupported`). The field-level contract, the operation and its
+bounds are in [home-sheet.md](home-sheet.md). The declaration check and the call
+live in `internal/plugin/sheet_fill.go`; who may ask, which files and what is
+kept in `internal/projectlibrary/sheet_*.go`.
+
 ### Project facts reader
 
 An app plugin MAY declare that it reads what is inside the project files of its

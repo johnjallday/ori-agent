@@ -313,6 +313,10 @@ test('a stopped reading says why and offers the one action that fits', () => {
   assert.deepEqual(controls(draw(stopped('details_off', 'open_switch', 'Song details are off.'))), [
     ['A', "Open the Home's switch", '/workspaces/home-1']
   ]);
+  assert.deepEqual(
+    controls(draw(stopped('package_update', 'update_home', 'This Home needs it.'))),
+    [['A', 'Review the update', '/workspaces/home-1/assistant?upgrade=review']]
+  );
   // A stop with no named reason keeps its line and offers nothing to press.
   const plainStop = draw(
     folderAgentReportView(

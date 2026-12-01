@@ -29,6 +29,19 @@ func (p *WorkspaceToolProvider) SetProjectLibraryEvidence(check func(projectlibr
 	p.projectLibraryEvidence = check
 }
 
+// SetHomeSheet supplies whether a Home's installed package declares a sheet; a
+// Home without one gets none of the Manager's sheet tools.
+func (h *Handler) SetHomeSheet(check func(projectlibrary.Scope) bool) {
+	if h != nil {
+		h.homeSheet = check
+	}
+}
+
+// SetHomeSheet is the same check for this provider.
+func (p *WorkspaceToolProvider) SetHomeSheet(check func(projectlibrary.Scope) bool) {
+	p.homeSheet = check
+}
+
 func (p *WorkspaceToolProvider) SetExecutingInstanceID(id string) {
 	p.executingInstanceID = id
 }
@@ -40,7 +53,7 @@ func (p *WorkspaceToolProvider) SetManagerRun(run projectlibrary.ManagerRunConte
 }
 
 func (p *WorkspaceToolProvider) libraryStore() *projectlibrary.Store {
-	return projectlibrary.NewStore(p.workspaceStore).WithProviderEvidence(p.projectLibraryEvidence)
+	return projectlibrary.NewStore(p.workspaceStore).WithProviderEvidence(p.projectLibraryEvidence).WithSheet(p.homeSheet)
 }
 
 func (p *WorkspaceToolProvider) managerAuthority() projectlibrary.ManagerAuthority {

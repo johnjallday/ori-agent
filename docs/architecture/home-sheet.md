@@ -145,6 +145,10 @@ brief is still written. It is offered only when:
 
 ## `project_sheet`: the sheet's columns (schema 1)
 
+**Built in group 3.** A Home whose package declares no sheet gets none of the
+manager's sheet tools, in its chat or its turn, and no reading is offered there.
+The owner can still see, put back or clear a reading it already has.
+
 An optional section of a Home declaration, beside `project_card`. It is kept
 out of the Home's durable declaration and read from the installed package.
 
@@ -179,7 +183,8 @@ manager can ask an app's plugin to fill in and that the update reads nothing.
 
 ## `sheet_fill`: the filler (schema 1)
 
-A top-level manifest key that replaces `project_facts`.
+**Built in group 3** (`internal/plugin/sheet_fill.go`). A top-level manifest key
+that replaces `project_facts`.
 
 ```json
 "sheet_fill": {"schema_version": 1, "service_id": "…", "operation": "…",
@@ -225,8 +230,8 @@ out: {"schema_version": 1, "files": [
 
 ## The fill request and its receipt (schema 1)
 
-Stored in the library document as `fill_requests`, at most 8, never pruning one
-that is working.
+**Built in group 3**, with the owner's two controls. Stored in the library
+document as `fill_requests`, at most 8, never pruning one that is working.
 
 ```json
 {"schema_version": 1, "id": "…", "request_key": "…", "boot_id": "…",
@@ -248,7 +253,17 @@ that is working.
   switched off during the fill. A request made without the consent is refused
   and leaves no receipt.
 - `completed` includes a fill where some rows failed. `failed_rows` is at most
-  20, each a row ID and a reason.
+  20, each a row ID and a reason: those a retry may help (`failed`) first, then
+  `too_large`, `unreadable` and `changed`. A row is `changed` when its file is not
+  the one the listing saw before the call, after it, or when its result is saved.
+- A fill that had nothing to fill is `completed` and leaves no receipt.
+- What the Home shows is looked at when it is read: the newest request, how many
+  rows a request made now would fill, and why one would need the owner first. So
+  a `needs_owner` reason goes away when the owner has acted on it.
+- `package_update`: a filler names this Home and its package declares no sheet,
+  or an older one. `plugin_update`: the Home has a sheet and no reviewed, enabled
+  plugin fills it, or the assistant's role does not list the fill skill. A Home
+  neither applies to has no status, control or tool.
 - A row needs filling when it is a song, a filler covers its format, and for a
   requested column's consent group nothing is saved for the current dated file
   and that file is not recorded as too large or unreadable.
@@ -264,8 +279,8 @@ state and row count. It returns no row, path or value.
 
 ## The fill run
 
-One bounded run of the Home's recorded app assistant, with one tool,
-`fill_rows`, built for that run and offered to no other agent or run.
+**Built in group 3.** One bounded run of the Home's recorded app assistant, with
+one tool, `fill_rows`, built for that run and offered to no other agent or run.
 
 - The prompt holds the skill, the column IDs and types, and the row count. It
   holds no name, path or value.
@@ -277,6 +292,12 @@ One bounded run of the Home's recorded app assistant, with one tool,
   lists no failed row, so a clean fill is one model call at any size.
 - The assistant cannot write a cell. Consent is checked when the request
   starts, when the tool starts, before and after every call, and at every save.
+- A call that fails, or answers outside the contract, fails its rows and keeps
+  nothing of them; the other calls go on. A details column a filler does not fill
+  keeps what was saved for the same file.
+- The Home's "Try again" and the folder card's "Learn them" start one for every
+  row that needs it, and list nothing. While the released app plugin still
+  declares `project_facts`, those two controls keep the old read.
 
 ## After a scan
 
@@ -292,9 +313,12 @@ fill by itself.
 | --- | --- |
 | Column types, limits, declaration check, cell check, text cleaning | `internal/homesheet` |
 | `sheet_fill` declaration and call | `internal/plugin/sheet_fill.go` |
-| `project_sheet` declaration | `internal/projecttemplates/project_sheet.go` |
-| Reading, outline, requests, receipts | `internal/projectlibrary` |
+| `project_sheet` declaration | `internal/projecttemplates/assistant_program_home.go` |
+| Reading, outline | `internal/projectlibrary/reading*.go`, `outline.go` |
+| Request and receipt, run and tool, call and check, what a Home shows | `internal/projectlibrary/sheet_{request,run,call,status}.go` |
 | The one map from a column ID to a saved field | `internal/projectlibrary/sheet_columns.go` |
+| Wiring: team, assistant, model, skill, call | `internal/server/sheet_fill_host.go` |
+| The owner's route and page | `internal/sessionhttp/assistant_library_fill.go`, `library-fill.js` |
 
 An audit test refuses an application name, a file extension, a column name or a
 noun for a project in all of them except the last.

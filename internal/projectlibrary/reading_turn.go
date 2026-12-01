@@ -47,7 +47,7 @@ func (d Document) readingWanted(rootID string) int {
 // the package's guidance: none without guidance, or when another scan of the
 // batch has started or finished since, whose own turn then decides.
 func (r *ManagerRunner) readingToOffer(ctx context.Context, scope Scope, doc Document, authority ManagerAuthority) (int, string) {
-	if r.host.Guidance == nil || doc.readingWanted(doc.Digest.RootID) == 0 {
+	if r.host.Guidance == nil || !r.library.HasSheet(scope) || doc.readingWanted(doc.Digest.RootID) == 0 {
 		return 0, ""
 	}
 	if r.settle > 0 {

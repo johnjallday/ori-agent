@@ -83,6 +83,7 @@ const (
 	LearningReasonDetailsOff       = "details_off"
 	LearningReasonNoCall           = "no_call"
 	LearningReasonModelError       = "model_error"
+	LearningReasonPackageUpdate    = "package_update"
 )
 
 // Actions a stopped reading offers (LearningView.Action).
@@ -92,6 +93,7 @@ const (
 	LearningActionAddAssistant = "add_assistant"
 	LearningActionUpdatePlugin = "update_plugin"
 	LearningActionOpenSwitch   = "open_switch"
+	LearningActionUpdateHome   = "update_home"
 )
 
 // learningReasonWords is the one sentence and the one action for a stopped
@@ -111,6 +113,8 @@ func learningReasonWords(reason, reader string, done, total int) (sentence, acti
 		return "This Home has no assistant to read the songs yet.", LearningActionAddAssistant
 	case LearningReasonPluginUpdate:
 		return "The plugin cannot read songs yet. Update it to read them.", LearningActionUpdatePlugin
+	case LearningReasonPackageUpdate:
+		return "This Home needs its update to read the songs.", LearningActionUpdateHome
 	case LearningReasonPluginFailed, LearningReasonTimeLimit:
 		return fmt.Sprintf("Reading stopped after %d of %d songs.", min(done, total), total), LearningActionRetry
 	case LearningReasonRestarted:

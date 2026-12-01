@@ -31,7 +31,8 @@ func projectReadersFrom(installed []plugin.InstalledPlugin) map[string]projectRe
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
 	readers := map[string]projectReader{}
 	for _, candidate := range sorted {
-		if !plugin.DeclaresProjectFacts(candidate) {
+		// A plugin with a filler is never called the old way, whatever it declares.
+		if !plugin.DeclaresProjectFacts(candidate) || plugin.DeclaresSheetFill(candidate) {
 			continue
 		}
 		if _, reviewed := reviewedintegration.ForPlugin(candidate.Name); !reviewed {
@@ -50,17 +51,37 @@ func projectReadersFrom(installed []plugin.InstalledPlugin) map[string]projectRe
 	return readers
 }
 
+// readableFormats are the formats an installed app plugin reads or fills, each
+// with the plugin's name: a reader's, or a reviewed filler's for any Home.
+// Whether one Home's own sheet can be filled is its fill request's answer.
+func readableFormats(installed []plugin.InstalledPlugin) map[string]string {
+	formats := map[string]string{}
+	for format, reader := range projectReadersFrom(installed) {
+		formats[format] = reader.plugin.Name
+	}
+	for _, candidate := range installed {
+		if _, reviewed := reviewedintegration.ForPlugin(candidate.Name); !reviewed || plugin.SheetFillBatchFiles(candidate) < 1 {
+			continue
+		}
+		for _, format := range candidate.WorkspaceSurfaces.SheetFill.Formats {
+			if name, taken := formats[format]; !taken || candidate.Name < name {
+				formats[format] = candidate.Name
+			}
+		}
+	}
+	return formats
+}
+
 // ReaderDisplayName is the name, as the reviewed list gives it, of the app
 // plugin that would read songs for the installed plugins: the first reviewed
-// plugin by name that declares a reader. Empty when none does. The approval's
+// plugin by name that declares a reader or a filler. Empty when none does. The approval's
 // words use it, so a person is told which plugin reads their project files
 // (assistant-reads-projects FR44, FR45).
 func ReaderDisplayName(installed []plugin.InstalledPlugin) string {
-	readers := projectReadersFrom(installed)
 	best := ""
-	for _, reader := range readers {
-		if best == "" || reader.plugin.Name < best {
-			best = reader.plugin.Name
+	for _, name := range readableFormats(installed) {
+		if best == "" || name < best {
+			best = name
 		}
 	}
 	if best == "" {
@@ -109,7 +130,7 @@ func ReaderFor(installed []plugin.InstalledPlugin, format string) (status, name 
 // no reviewed app plugin is installed. When several lack a reader, the first by
 // plugin name.
 func ReaderUpdateName(installed []plugin.InstalledPlugin) string {
-	if len(projectReadersFrom(installed)) > 0 {
+	if len(readableFormats(installed)) > 0 {
 		return ""
 	}
 	sorted := append([]plugin.InstalledPlugin(nil), installed...)
@@ -128,7 +149,7 @@ func ReaderUpdateName(installed []plugin.InstalledPlugin) string {
 // ReaderStatus says whether the songs of format can be read through an
 // installed app plugin.
 func ReaderStatus(installed []plugin.InstalledPlugin, format string) string {
-	if _, ok := projectReadersFrom(installed)[format]; ok {
+	if _, ok := readableFormats(installed)[format]; ok {
 		return ReaderReady
 	}
 	key, ok := folderdigest.IntegrationKeyForProjectFormat(format)

@@ -149,7 +149,7 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		return nil, ErrNotGuidanceOnly
 	}
 	programs := make([]PlanProgram, 0, len(currentHomes))
-	var addsProfile, addsResource, addsProjectCard, addsDefaultName bool
+	var addsProfile, addsResource, addsProjectCard, addsProjectSheet, addsDefaultName bool
 	for index := range currentHomes {
 		change, err := projecttemplates.AcceptedHomeChange(currentHomes[index], nextHomes[index])
 		if err != nil {
@@ -158,6 +158,7 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		addsDefaultName = addsDefaultName || change.AddedDefaultHomeName != ""
 		addsProfile = addsProfile || change.AddsHomeProfile
 		addsProjectCard = addsProjectCard || change.AddsProjectCard
+		addsProjectSheet = addsProjectSheet || change.AddsProjectSheet
 		addsResource = addsResource || len(change.AddedResourceAttachments) > 0
 		added := make([]PlanResourceAttachment, 0, len(change.AddedResourceAttachments))
 		for _, attachment := range change.AddedResourceAttachments {
@@ -175,6 +176,7 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 			AddedDefaultHomeName: change.AddedDefaultHomeName,
 			AddsProjectCard:      change.AddsProjectCard, ProjectCardNoun: change.ProjectCardNoun,
 			ProjectCardNounPlural: change.ProjectCardNounPlural, ProjectCardWords: words,
+			AddsProjectSheet: change.AddsProjectSheet, ProjectSheetNounPlural: change.ProjectSheetNounPlural,
 			ProgramID: home.ID,
 			From: workspace.AssistantProgramHomeOwner{
 				PluginID: installed.Name, PluginVersion: installed.Version, ProgramID: home.ID,
@@ -217,6 +219,10 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 	// actually adds the section (FR10).
 	if addsProjectCard && !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureProjectCardWordsV1) {
 		setAside = append(setAside, plugin.HostFeatureProjectCardWordsV1)
+	}
+	// home_sheet_v1 likewise only with a release that adds the section.
+	if addsProjectSheet && !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureHomeSheetV1) {
+		setAside = append(setAside, plugin.HostFeatureHomeSheetV1)
 	}
 	candidate, err := withoutHomes(*next.WorkspaceSurfaces, setAside)
 	if err != nil || !bytes.Equal(current, candidate) {

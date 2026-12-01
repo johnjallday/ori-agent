@@ -49,6 +49,7 @@ type WorkspaceToolProvider struct {
 	// a global agent fallback with the same name cannot substitute for it.
 	executingInstanceID    string
 	projectLibraryEvidence func(projectlibrary.Scope, *workspace.Workspace) bool
+	homeSheet              func(projectlibrary.Scope) bool
 	recentChat             *recentChatAccess // request-local; never wired by a background tool factory
 	// resourceCatalogs reaches the resource catalog service for the two
 	// lookup tools; authority comes only from this provider's bound context.

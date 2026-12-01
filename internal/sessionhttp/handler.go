@@ -112,6 +112,7 @@ type Handler struct {
 	sharedAgentCreator projectstaffing.SharedCreate
 	// factsReadRunner runs the Home assistant's read turns.
 	factsReadRunner *projectlibrary.FactsReadRunner
+	fillRunner      *projectlibrary.FillRunner
 	// staffingReceipts refuses a finish request_id reused for another song or
 	// approval; staffingProviderOverride replaces the finish's installed
 	// provider check in tests.

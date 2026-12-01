@@ -24,7 +24,7 @@ func (b *ServerBuilder) wireLibraryManagerReview() {
 		return
 	}
 	library := projectlibrary.NewStore(b.workspaceStore).
-		WithProviderEvidence(b.sessionHandler.AssistantLibraryProviderEvidence)
+		WithProviderEvidence(b.sessionHandler.AssistantLibraryProviderEvidence).WithSheet(b.sessionHandler.HomeDeclaresSheet)
 	runner := projectlibrary.NewManagerRunner(library, projectlibrary.ManagerRunHost{
 		Tools:    b.libraryManagerReviewTools,
 		Model:    b.libraryManagerModel,
@@ -55,6 +55,7 @@ func (b *ServerBuilder) libraryManagerReviewTools(authority projectlibrary.Manag
 	provider.SetExecutingAgent(authority.AgentName)
 	provider.SetExecutingInstanceID(authority.AgentInstanceID)
 	provider.SetProjectLibraryEvidence(b.sessionHandler.AssistantLibraryProviderEvidence)
+	provider.SetHomeSheet(b.sessionHandler.HomeDeclaresSheet)
 	provider.SetManagerRun(authority.Run)
 	return provider.Tools()
 }
