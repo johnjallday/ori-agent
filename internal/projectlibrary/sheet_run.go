@@ -97,15 +97,20 @@ type FillRunner struct {
 	// Ended, when set, is told of every request that ran to an end.
 	Ended func(scope Scope, request FillRequest)
 
-	mu      sync.Mutex
-	running map[string]*fillJob // by Home
+	// claiming makes recording a request and running it one step for the others.
+	claiming sync.Mutex
+	mu       sync.Mutex
+	running  map[string]*fillJob // by Home
+	// unwritten is how a Home's newest request ended when its receipt could not be
+	// written. It is written before the next request, and shown until then.
+	unwritten map[string]FillRequest
 }
 
 // errFillOff is why Stop cancels a fill.
 var errFillOff = errors.New("the Home's details were switched off")
 
 func NewFillRunner(roots *Roots, host FillHost) *FillRunner {
-	return &FillRunner{roots: roots, host: host, boot: currentFillBoot, running: map[string]*fillJob{}}
+	return &FillRunner{roots: roots, host: host, boot: currentFillBoot, running: map[string]*fillJob{}, unwritten: map[string]FillRequest{}}
 }
 
 // Stop cancels the fill running for a Home whose consent was switched off.
@@ -270,9 +275,9 @@ func (r *FillRunner) begin(ctx context.Context, scope Scope, ask FillAsk) (FillR
 	if plan.reason == "" && len(plan.rows) == 0 {
 		// A key that already made a request still answers with it.
 		if existing, found := fillByKey(doc, ask.RequestKey, digest); found {
-			return existing.presented(r.boot, r.roots.library.now().UTC()), nil, nil
+			return r.presented(scope, existing), nil, nil
 		}
-		if latest, found := latestFill(doc); found && !latest.presented(r.boot, r.roots.library.now().UTC()).Ended() {
+		if latest, found := latestFill(doc); found && !r.presented(scope, latest).Ended() {
 			return latest, nil, nil
 		}
 		return FillRequest{SchemaVersion: fillSchemaVersion, State: FillCompleted, StartedBy: ask.StartedBy}, nil, nil
@@ -288,6 +293,11 @@ func (r *FillRunner) begin(ctx context.Context, scope Scope, ask FillAsk) (FillR
 		request.Counts.Left = request.Rows
 		request.close(FillNeedsOwner, plan.reason, at)
 	}
+	r.claiming.Lock()
+	defer r.claiming.Unlock()
+	if err := r.writeUnwritten(scope); err != nil {
+		return FillRequest{}, nil, err
+	}
 	saved, created, err := r.roots.library.claimFill(scope, request, digest)
 	if err != nil || !created || saved.Ended() {
 		return saved, nil, err
@@ -299,6 +309,36 @@ func (r *FillRunner) begin(ctx context.Context, scope Scope, ask FillAsk) (FillR
 	r.running[scope.HomeID] = job
 	r.mu.Unlock()
 	return saved, job, nil
+}
+
+// presented is a request as it is now, with the end it had when that could not be
+// written.
+func (r *FillRunner) presented(scope Scope, request FillRequest) FillRequest {
+	r.mu.Lock()
+	ended, found := r.unwritten[scope.HomeID]
+	r.mu.Unlock()
+	if found && ended.ID == request.ID {
+		return ended
+	}
+	return request.presented(r.boot, r.roots.library.now().UTC())
+}
+
+// writeUnwritten closes the Home's last request when that failed at its end. The
+// caller holds claiming.
+func (r *FillRunner) writeUnwritten(scope Scope) error {
+	r.mu.Lock()
+	ended, found := r.unwritten[scope.HomeID]
+	r.mu.Unlock()
+	if !found {
+		return nil
+	}
+	if _, err := r.roots.library.finishFill(scope, ended); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	delete(r.unwritten, scope.HomeID)
+	r.mu.Unlock()
+	return nil
 }
 
 // fillByKey is the request a key first made, while its receipt is kept.
@@ -430,6 +470,9 @@ func (j *fillJob) run(parent context.Context) FillRequest {
 	logger.Info("Fill ended", logger.Fields{"home_id": j.scope.HomeID, "fill_id": saved.ID, "state": saved.State, "reason": saved.Reason,
 		"rows": saved.Rows, "filled": saved.Counts.Filled, "tokens": saved.Tokens})
 	r.mu.Lock()
+	if err != nil {
+		r.unwritten[j.scope.HomeID] = saved
+	}
 	if r.running[j.scope.HomeID] == j {
 		delete(r.running, j.scope.HomeID)
 	}
@@ -738,6 +781,11 @@ func (j *fillJob) fill(ctx context.Context, rows []fillRow) {
 		case err != nil && ctx.Err() != nil:
 			j.noteContext(ctx)
 			continue
+		case err != nil && !j.fillerStands(attempted[0].Format):
+			// Turned off, updated or removed since the request: nothing more is
+			// asked of it, and its rows are left.
+			j.halt(FillStopped, FillPluginFailed)
+			continue
 		case err != nil:
 			j.callsFailed++
 			for _, row := range attempted {
@@ -802,6 +850,23 @@ func (j *fillJob) consented() bool {
 	}
 	live, ok := fillGrantOf(home.GetAssistantProgramState())
 	return ok && live.covers(j.plan.grant)
+}
+
+// fillerStands says the plugin that fills a format is still the one this run
+// started with. A plugin operation that is under way is waited for, so no gate may
+// be held.
+func (j *fillJob) fillerStands(format string) bool {
+	with := j.plan.fillers[format].plugin
+	if j.runner.roots.library.installed == nil {
+		return false
+	}
+	list, err := j.runner.roots.library.installed.List()
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(list, func(installed plugin.InstalledPlugin) bool {
+		return installed.Name == with.Name && installed.Generation == with.Generation && plugin.DeclaresSheetFill(installed)
+	})
 }
 
 // batch fills the next rows of one fed folder and one format under its gate,

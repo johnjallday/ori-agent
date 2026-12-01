@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/llm"
@@ -442,10 +443,13 @@ type ManagerRunner struct {
 	timeout time.Duration
 	// settle is how long a reading waits for another scan of the same batch.
 	settle time.Duration
+	// live counts the first turns this process is running, by Home and scan.
+	liveMu sync.Mutex
+	live   map[string]int
 }
 
 func NewManagerRunner(library *Store, host ManagerRunHost) *ManagerRunner {
-	return &ManagerRunner{library: library, host: host, timeout: managerRunTimeout, settle: readingSettle}
+	return &ManagerRunner{library: library, host: host, timeout: managerRunTimeout, settle: readingSettle, live: map[string]int{}}
 }
 
 // HandleScanCompleted is the event-bus subscriber. The event only names the
@@ -523,6 +527,8 @@ func (r *ManagerRunner) Run(ctx context.Context, homeID, scanID string) (Proposa
 	if modelErr != nil || chat == nil || !validText(model, 160) || strings.TrimSpace(model) == "" {
 		return skip("no_model")
 	}
+	// Live before it is recorded as started, so it is never taken for cut off.
+	defer r.liveTurn(scope, scanID)()
 	run, claimed, err := r.library.claimProposalRun(scope, ProposalRun{ScanID: scanID, Status: runStarted,
 		Mode: mode, AgentName: authority.AgentName, Model: model, StartedAt: started})
 	if errors.Is(err, ErrUnavailable) {
@@ -565,6 +571,15 @@ func (r *ManagerRunner) Run(ctx context.Context, homeID, scanID string) (Proposa
 	turnCtx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 	spent := &turnSpend{}
+	// A fill that ended while this turn ran found it running, so the turn looks
+	// for it when it is over.
+	finish := func(status, reason string) (ProposalRun, error) {
+		run, err := r.library.finishProposalRun(scope, scanID, status, reason, spent.tokens)
+		if err == nil && unfilled > 0 {
+			r.briefIfFillEnded(ctx, scope, started)
+		}
+		return run, err
+	}
 	if uncovered > 0 {
 		logger.Info("Library Manager is offered a reading", logger.Fields{"home_id": homeID, "scan_id": scanID, "candidates": uncovered})
 		status, reason, saved := r.turn(turnCtx, authority, chat, model, managerReadingPrompt(uncovered, guidance), spent)
@@ -572,32 +587,56 @@ func (r *ManagerRunner) Run(ctx context.Context, homeID, scanID string) (Proposa
 		// A saved reading is this scan's one suggestion where the turn would
 		// otherwise make suggestions; a brief is still written.
 		if ended || (saved > 0 && mode != RunModeBrief) {
-			return r.library.finishProposalRun(scope, scanID, status, reason, spent.tokens)
+			return finish(status, reason)
 		}
 	}
 	// With rows to fill, the brief waits for the fill: asking for it, or not, is
 	// the rest of this turn.
 	if unfilled > 0 {
-		var fillID, state string
+		var state string
 		fill := managerFillPrompt(unfilled)
-		fill.answered = func(out string) { fillID, state = fillReply(out) }
+		fill.answered = func(out string) { _, state = fillReply(out) }
 		status, reason, saved := r.turn(turnCtx, authority, chat, model, fill, spent)
 		switch {
 		case saved > 0:
-			run, err := r.library.finishProposalRun(scope, scanID, runFinished, runFilling, spent.tokens)
-			if fills := r.host.Fills.Status(scope); err == nil && fills != nil && fills.Request != nil && fills.Request.ID == fillID && fills.Request.Ended() {
-				r.briefAfterFill(ctx, scope, fillID) // It ended before this turn did.
-			}
-			return run, err
+			return finish(runFinished, runFilling)
 		case reason == "model_error" || reason == "time_limit" || reason == "token_limit":
-			return r.library.finishProposalRun(scope, scanID, status, reason, spent.tokens)
+			return finish(status, reason)
 		case state == "":
-			return r.library.finishProposalRun(scope, scanID, runFinished, runNotFilled, spent.tokens)
+			return finish(runFinished, runNotFilled)
 		}
-		// Nothing could be filled after all, so there is nothing to wait for.
+		// Nothing could be filled after all, so there is nothing to wait for. The
+		// brief is of the library as it is now: a fill may have just ended.
+		doc, current, err = r.library.readSnapshot(scope)
+		if err != nil || doc.Digest == nil || doc.Digest.ScanID != scanID {
+			return finish(runSkipped, "superseded")
+		}
+		prompt = r.briefPrompt(doc, current)
 	}
 	status, reason, _ := r.turn(turnCtx, authority, chat, model, prompt, spent)
-	return r.library.finishProposalRun(scope, scanID, status, reason, spent.tokens)
+	return finish(status, reason)
+}
+
+// liveTurn marks a first turn as running in this process until the returned
+// function is called.
+func (r *ManagerRunner) liveTurn(scope Scope, scanID string) func() {
+	key := scope.HomeID + "\x00" + scanID
+	r.liveMu.Lock()
+	defer r.liveMu.Unlock()
+	r.live[key]++
+	return func() {
+		r.liveMu.Lock()
+		defer r.liveMu.Unlock()
+		if r.live[key]--; r.live[key] <= 0 {
+			delete(r.live, key)
+		}
+	}
+}
+
+func (r *ManagerRunner) turnIsLive(scope Scope, scanID string) bool {
+	r.liveMu.Lock()
+	defer r.liveMu.Unlock()
+	return r.live[scope.HomeID+"\x00"+scanID] > 0
 }
 
 // briefPrompt is a brief turn's instructions: the summary of the whole library

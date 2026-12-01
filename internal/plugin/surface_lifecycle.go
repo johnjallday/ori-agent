@@ -127,6 +127,7 @@ func (l *SurfaceLifecycle) RegisterInstalled(installed InstalledPlugin) error {
 		}
 		return err
 	}
+	l.services.Admit(installed.Name, installed.Generation)
 	return nil
 }
 

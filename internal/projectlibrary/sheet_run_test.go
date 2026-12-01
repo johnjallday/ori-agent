@@ -918,12 +918,23 @@ func TestFill_AReplyOutsideTheContractFailsItsRowsAndKeepsNothing(t *testing.T) 
 	f := newFillFixture(t, 1)
 	f.filler.raw = func(fillInput) string {
 		return `{"schema_version":1,"files":[{"id":0,"result":"read","cells":{"tempo_bpm":4000,"length_seconds":"long","track_count":3,"extra":1,` +
-			`"track_names":{"items":["/Users/me/secret.wav","Pad"],"left_out":0}}}]}`
+			`"track_names":{"items":["/Users/me/secret.wav","Pad"],"left_out":0},"markers":{"items":[],"left_out":0}}}]}`
 	}
 	request := f.runs(t)
 	facts := f.facts(t, "Row 000")
 	if request.Counts.Filled != 1 || facts.SongFacts != (SongFacts{TrackCount: 3}) || !reflect.DeepEqual(facts.Names.Tracks, []string{"Pad"}) {
 		t.Fatalf("saved = %+v names %+v", facts.SongFacts, facts.Names)
+	}
+	// A read that leaves out, or breaks, a list column it was asked for is not a
+	// read: "no names" and "not read" would be the same.
+	for name, markers := range map[string]string{"left out": ``, "not a list": `,"markers":"none"`} {
+		f := newFillFixture(t, 1)
+		f.filler.raw = func(fillInput) string {
+			return `{"schema_version":1,"files":[{"id":0,"result":"read","cells":{"track_count":3,"track_names":{"items":[],"left_out":0}` + markers + `}}]}`
+		}
+		if request := f.runs(t); request.Counts != (FillCounts{Failed: 1}) || f.stored(t) != 0 {
+			t.Errorf("a list column %s: %+v", name, request)
+		}
 	}
 }
 
@@ -1078,5 +1089,206 @@ func TestFillCodeNamesNoApplicationFormatColumnOrProjectNoun(t *testing.T) {
 				t.Errorf("%s names %q", file, word)
 			}
 		}
+	}
+}
+
+// The plugin of a run is the one it started with: turned off, updated or removed
+// during the fill, it is asked for nothing more, and what it read before stays.
+func TestFill_APluginChangedDuringTheFillEndsIt(t *testing.T) {
+	for name, change := range map[string]func(f *fillFixture, filler plugin.InstalledPlugin){
+		"turned off": func(f *fillFixture, filler plugin.InstalledPlugin) { filler.Enabled = false; f.install(filler) },
+		"updated":    func(f *fillFixture, filler plugin.InstalledPlugin) { filler.Generation++; f.install(filler) },
+		"removed":    func(f *fillFixture, _ plugin.InstalledPlugin) { f.install() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFillFixture(t, 20)
+			f.filler.during = func(call int, _ fillInput) {
+				if call == 2 {
+					change(f, fillerPlugin(reviewedPluginID(t), f.scope, f.sheet.IDs(), "reaper"))
+				}
+			}
+			f.filler.fail = func(call int) error {
+				if call == 2 {
+					return errors.New("its service was stopped")
+				}
+				return nil
+			}
+			request := f.runs(t)
+			if request.State != FillStopped || request.Reason != FillPluginFailed || request.Counts != (FillCounts{Filled: 8, Left: 12}) {
+				t.Fatalf("receipt = %+v", request)
+			}
+			if len(f.filler.calls) != 2 || f.stored(t) != 8 {
+				t.Fatalf("%d calls, %d stored", len(f.filler.calls), f.stored(t))
+			}
+		})
+	}
+	// A call that only failed does not end it.
+	f := newFillFixture(t, 20)
+	f.filler.fail = func(call int) error {
+		if call == 2 {
+			return errors.New("it crashed")
+		}
+		return nil
+	}
+	if request := f.runs(t); request.State != FillCompleted || request.Counts != (FillCounts{Filled: 12, Failed: 8}) {
+		t.Fatalf("a failed call: %+v", request)
+	}
+}
+
+// A receipt that could not be closed is shown as it ended, not as working, and the
+// next request closes it and runs.
+func TestFill_AReceiptThatCouldNotBeClosedDoesNotBlockTheHome(t *testing.T) {
+	f := newFillFixture(t, 2)
+	owner := func(id string) {
+		if err := f.file.Update(f.scope.HomeID, func(home *workspace.Workspace) error {
+			home.OwnerUserID = id
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The Home is away from the call on, so neither the rows nor the end is written.
+	f.filler.during = func(call int, _ fillInput) {
+		if call == 1 {
+			owner("someone-else")
+		}
+	}
+	first := f.runs(t)
+	if !first.Ended() {
+		t.Fatalf("the run reported %+v", first)
+	}
+	owner(f.scope.OwnerUserID)
+	if stored, _ := latestFill(f.doc(t)); stored.Ended() {
+		t.Fatalf("setup: the receipt was written: %+v", stored)
+	}
+	status := f.runner.Status(f.scope)
+	if status == nil || status.Request == nil || status.Request.ID != first.ID || !status.Request.Ended() || status.Unfilled != 2 {
+		t.Fatalf("status = %+v", status)
+	}
+	f.filler.during = nil
+	f.chat.responses = []*llm.ChatResponse{fills("")}
+	second := f.ask(t, FillAsk{RequestKey: "again"})
+	if second.ID == first.ID || second.State != FillCompleted || second.Counts.Filled != 2 {
+		t.Fatalf("the next request = %+v", second)
+	}
+	for _, request := range f.doc(t).FillRequests {
+		if !request.Ended() {
+			t.Fatalf("a receipt was left working: %+v", request)
+		}
+	}
+}
+
+// A request is recorded a moment before its run is: in between, nobody makes
+// another or takes it for one that is not running.
+func TestFill_ARequestBeingMadeIsWaitedFor(t *testing.T) {
+	f := newFillFixture(t, 1)
+	at := f.r.library.now().UTC()
+	f.runner.claiming.Lock() // Another caller's request is being made.
+	made, created, err := f.r.library.claimFill(f.scope, FillRequest{SchemaVersion: fillSchemaVersion, ID: newID(), RequestKey: "theirs",
+		Boot: f.runner.boot, StartedBy: FillByOwner, Rows: 1, State: FillSubmitted, CreatedAt: at}, "digest")
+	if err != nil || !created {
+		t.Fatalf("claim: %v %v", created, err)
+	}
+	waited, asked, answered := make(chan FillRequest, 1), make(chan FillRequest, 1), make(chan FillRequest, 1)
+	go func() { waited <- f.runner.wait(context.Background(), f.scope, made) }()
+	go func() {
+		request, err := f.runner.RequestAndWait(context.Background(), f.scope, FillAsk{RequestKey: "ours", StartedBy: FillByOwner})
+		if err != nil {
+			t.Error(err)
+		}
+		asked <- request
+	}()
+	go func() {
+		request, err := f.runner.Request(context.Background(), f.scope, FillAsk{RequestKey: "also-ours", StartedBy: FillByOwner})
+		if err != nil {
+			t.Error(err)
+		}
+		answered <- request
+	}()
+	select {
+	case request := <-waited:
+		t.Fatalf("a waiter was given %+v", request)
+	case request := <-asked:
+		t.Fatalf("a caller was given %+v", request)
+	case request := <-answered:
+		t.Fatalf("a request was answered with %+v", request)
+	case <-time.After(300 * time.Millisecond):
+	}
+	ended := made
+	ended.close(FillCompleted, "", at)
+	job := &fillJob{id: made.ID, done: make(chan struct{}), final: ended}
+	close(job.done)
+	f.runner.mu.Lock()
+	f.runner.running[f.scope.HomeID] = job
+	f.runner.mu.Unlock()
+	f.runner.claiming.Unlock()
+	for name, result := range map[string]chan FillRequest{"waiter": waited, "caller": asked} {
+		if request := <-result; request.ID != made.ID || !request.Ended() {
+			t.Fatalf("the %s was given %+v", name, request)
+		}
+	}
+	if request := <-answered; request.ID != made.ID {
+		t.Fatalf("the request was answered with %+v", request)
+	}
+}
+
+// Whoever asks while another caller's request is being made sees that one's end.
+func TestFill_TwoCallersAtOnceBothSeeTheEnd(t *testing.T) {
+	for range 12 {
+		f := newFillFixture(t, 3)
+		f.chat.responses = []*llm.ChatResponse{fills("")}
+		results := make(chan FillRequest, 2)
+		for caller := range 2 {
+			go func() {
+				request, err := f.runner.RequestAndWait(context.Background(), f.scope,
+					FillAsk{RequestKey: fmt.Sprintf("caller-%d", caller), StartedBy: FillByOwner})
+				if err != nil {
+					t.Error(err)
+				}
+				results <- request
+			}()
+		}
+		for range 2 {
+			if request := <-results; !request.Ended() || request.State != FillCompleted {
+				t.Fatalf("a caller was given %+v", request)
+			}
+		}
+		if len(f.doc(t).FillRequests) != 1 {
+			t.Fatalf("receipts = %+v", f.doc(t).FillRequests)
+		}
+	}
+}
+
+// A song whose numbers were kept, and that gives no names, is not asked for again;
+// its numbers stay.
+func TestFill_ARefusalUnderNamesKeepsTheNumbersAndIsNotAskedAgain(t *testing.T) {
+	f := newFillFixture(t, 1)
+	if err := f.file.Update(f.scope.HomeID, func(home *workspace.Workspace) error {
+		state := home.GetAssistantProgramState()
+		state.SongDetailsConsent = nil
+		home.SetAssistantProgramState(state)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	grantNumbers(t, f.file, f.scope)
+	if request := f.runs(t); request.Counts.Filled != 1 {
+		t.Fatalf("numbers: %+v", request)
+	}
+	grantNames(t, f.file, f.scope)
+	if status := f.runner.Status(f.scope); status.Unfilled != 1 {
+		t.Fatalf("setup: %+v", status)
+	}
+	f.filler.results["Row 000"] = []string{"unreadable"}
+	f.chat.responses = []*llm.ChatResponse{fills("")}
+	if request := f.ask(t, FillAsk{RequestKey: "names"}); request.Counts != (FillCounts{Unreadable: 1}) {
+		t.Fatalf("names: %+v", request)
+	}
+	facts := f.facts(t, "Row 000")
+	if facts == nil || facts.TempoBPM != 120 || facts.NotRead != "" || facts.Names == nil || len(facts.Names.Tracks) != 0 {
+		t.Fatalf("facts = %+v", facts)
+	}
+	if status := f.runner.Status(f.scope); status.Unfilled != 0 {
+		t.Fatalf("asked for again: %+v", status)
 	}
 }

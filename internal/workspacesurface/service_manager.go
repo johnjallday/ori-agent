@@ -81,7 +81,10 @@ type ServiceManager struct {
 	admissionGate *resetstate.WorkGate
 	mu            sync.Mutex
 	instances     map[string]*serviceInstance
-	factory       ServiceProcessFactory
+	// retired is the newest generation of a plugin that was stopped, so a caller
+	// still holding the plugin as it was cannot start it again.
+	retired map[string]uint64
+	factory ServiceProcessFactory
 }
 
 type serviceInstance struct {
@@ -105,7 +108,7 @@ func NewServiceManager(factory ServiceProcessFactory) *ServiceManager {
 	if factory == nil {
 		factory = newMCPServiceProcess
 	}
-	return &ServiceManager{instances: make(map[string]*serviceInstance), factory: factory}
+	return &ServiceManager{instances: make(map[string]*serviceInstance), retired: make(map[string]uint64), factory: factory}
 }
 
 // SetAdmissionGate configures reset admission before process construction.
@@ -162,6 +165,9 @@ func (m *ServiceManager) instance(spec ServiceSpec) (*serviceInstance, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	key := spec.key()
+	if stopped, found := m.retired[spec.PluginID]; found && spec.PluginGeneration <= stopped {
+		return nil, ErrServiceStopping
+	}
 	if existing := m.instances[key]; existing != nil {
 		if existing.spec.PluginGeneration != spec.PluginGeneration {
 			return nil, ErrServiceStopping
@@ -347,14 +353,34 @@ func processHealthy(instance *serviceInstance) bool {
 	return instance.process != nil && instance.process.Healthy()
 }
 
+// Admit lets a generation of a plugin be started, also one that was stopped: a
+// failed update puts the generation it replaced back.
+func (m *ServiceManager) Admit(pluginID string, generation uint64) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if stopped, found := m.retired[pluginID]; found && generation <= stopped {
+		if generation <= 1 {
+			delete(m.retired, pluginID)
+			return
+		}
+		m.retired[pluginID] = generation - 1
+	}
+}
+
 // StopPlugin invalidates/cancels calls first, waits within the stop budget,
 // stops every matching process, and removes the instances before component
-// files may change.
+// files may change. The generation is not started again until it is admitted.
 func (m *ServiceManager) StopPlugin(pluginID string, generation uint64) error {
 	if m == nil {
 		return nil
 	}
 	m.mu.Lock()
+	if generation > m.retired[pluginID] {
+		m.retired[pluginID] = generation
+	}
 	var targets []*serviceInstance
 	for key, instance := range m.instances {
 		if instance.spec.PluginID == pluginID && (generation == 0 || instance.spec.PluginGeneration == generation) {

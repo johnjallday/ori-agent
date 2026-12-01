@@ -86,7 +86,7 @@ func (r *FillRunner) Status(scope Scope) *FillStatus {
 	}
 	status := &FillStatus{Unfilled: len(plan.rows)}
 	if latest, found := latestFill(doc); found {
-		presented := latest.presented(r.boot, r.roots.library.now().UTC())
+		presented := r.presented(scope, latest)
 		status.Request = &presented
 	}
 	if plan.reason == "" && len(plan.rows) > 0 && (status.Request == nil || status.Request.Ended()) {
@@ -128,14 +128,16 @@ func (r *FillRunner) wait(ctx context.Context, scope Scope, request FillRequest)
 	if request.ID == "" || request.Ended() {
 		return request
 	}
+	r.claiming.Lock() // The request is recorded a moment before its run is.
 	r.mu.Lock()
 	job := r.running[scope.HomeID]
 	r.mu.Unlock()
+	r.claiming.Unlock()
 	if job == nil || job.id != request.ID {
 		if doc, err := r.roots.library.Read(scope); err == nil {
 			for _, stored := range doc.FillRequests {
 				if stored.ID == request.ID {
-					return stored.presented(r.boot, r.roots.library.now().UTC())
+					return r.presented(scope, stored)
 				}
 			}
 		}

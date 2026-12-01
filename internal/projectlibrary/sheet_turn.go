@@ -150,10 +150,26 @@ func (r *ManagerRunner) HandleFillEnded(scope Scope, request FillRequest) {
 	go r.briefAfterFill(context.Background(), scope, request.ID)
 }
 
+// briefIfFillEnded writes the brief when a fill ended since a moment.
+func (r *ManagerRunner) briefIfFillEnded(ctx context.Context, scope Scope, since time.Time) {
+	if r.host.Fills == nil {
+		return
+	}
+	status := r.host.Fills.Status(scope)
+	if status == nil || status.Request == nil {
+		return
+	}
+	// Only a request that ran: one that needed its owner filled nothing.
+	if request := status.Request; request.EndedAt != nil && request.StartedAt != nil && !request.EndedAt.Before(since) {
+		r.briefAfterFill(ctx, scope, request.ID)
+	}
+}
+
 // briefAfterFill is the second bounded turn: today's brief, with its own caps, at
 // most once a scan. It does nothing while the first turn is still running (which
 // then looks itself), when the scan is no longer the latest, when it already has
-// a brief, or when the Home's details are off.
+// a brief, or when the Home's details are off. A first turn cut off by a restart
+// is over.
 func (r *ManagerRunner) briefAfterFill(ctx context.Context, scope Scope, fillID string) {
 	if err := r.writeBriefAfterFill(ctx, scope, fillID); err != nil {
 		logger.Warn("Library Manager could not write the brief after a fill", logger.Fields{"home_id": scope.HomeID, "error": err.Error()})
@@ -168,7 +184,7 @@ func (r *ManagerRunner) writeBriefAfterFill(ctx context.Context, scope Scope, fi
 	if err != nil {
 		return err
 	}
-	if !briefAfterFillWanted(doc, state) {
+	if !r.briefAfterFillWanted(scope, doc, state) {
 		return nil
 	}
 	scanID := doc.Digest.ScanID
@@ -207,7 +223,7 @@ func (r *ManagerRunner) writeBriefAfterFill(ctx context.Context, scope Scope, fi
 
 // briefAfterFillWanted says the latest scan's turn is over, it has no brief, and
 // no second turn was ever started for it.
-func briefAfterFillWanted(doc Document, state *workspace.AssistantProgramState) bool {
+func (r *ManagerRunner) briefAfterFillWanted(scope Scope, doc Document, state *workspace.AssistantProgramState) bool {
 	if doc.Digest == nil || !digestRootActive(doc, state, doc.Digest.RootID) || !detailsOn(state) {
 		return false
 	}
@@ -215,10 +231,12 @@ func briefAfterFillWanted(doc Document, state *workspace.AssistantProgramState) 
 		return false
 	}
 	run, found := findProposalRun(doc, doc.Digest.ScanID)
-	return found && run.Status != runStarted && run.AfterFill == nil
+	return found && run.AfterFill == nil && (run.Status != runStarted || !r.turnIsLive(scope, run.ScanID))
 }
 
-// claimBriefAfterFill records the second turn as started, once a scan.
+// claimBriefAfterFill records the second turn as started, once a scan. The caller
+// knows the first turn is not running here, so one still recorded as started was
+// cut off by a restart, and is closed.
 func (s *Store) claimBriefAfterFill(scope Scope, scanID, fillID, model string) (bool, error) {
 	key, digest := "proposal-run-brief:"+scanID, proposalRunOpDigest(scope, scanID, "brief-after-fill")
 	for attempt := 0; ; attempt++ {
@@ -239,10 +257,15 @@ func (s *Store) claimBriefAfterFill(scope Scope, scanID, fillID, model string) (
 					if run.ScanID != scanID {
 						continue
 					}
-					if run.Status == runStarted || run.AfterFill != nil {
+					if run.AfterFill != nil {
 						return "", errNoRunChange
 					}
-					run.AfterFill = &BriefAfterFill{FillID: fillID, Status: runStarted, Model: model, StartedAt: s.now().UTC()}
+					at := s.now().UTC()
+					if run.Status == runStarted {
+						run.Status, run.Reason, run.FinishedAt = runSkipped, "interrupted", &at
+						run.Proposals = min(runProposalCount(*current, run.ScanID), maxRunProposals)
+					}
+					run.AfterFill = &BriefAfterFill{FillID: fillID, Status: runStarted, Model: model, StartedAt: at}
 					return scanID, nil
 				}
 				return "", errNoRunChange

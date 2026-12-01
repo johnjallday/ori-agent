@@ -222,6 +222,9 @@ func (s *Store) ConfirmReading(scope Scope, rootID, suggestionID string, ticked 
 					result.Declined++
 					continue
 				}
+				// A tick is the owner's newest word on this branch, over a choice made
+				// while the suggestion waited.
+				reading.Pins = slices.DeleteFunc(reading.Pins, func(pin ReadingPin) bool { return pin.Branch == ruling.Branch })
 				confirmed := Ruling{Branch: ruling.Branch, Verdict: ruling.Verdict, GroupLevel: ruling.GroupLevel,
 					Reason: ruling.Reason, Note: ruling.Note, SuggestedBy: suggestion.AgentName, ConfirmedAt: at}
 				index := slices.IndexFunc(reading.Rulings, func(r Ruling) bool { return r.Branch == ruling.Branch })

@@ -295,9 +295,10 @@ func fillBatch(ctx context.Context, root Root, rows []fillRow, with filler, shee
 		switch result.Result {
 		case fillResultTooLarge, fillResultUnreadable:
 			outcomes = append(outcomes, rowOutcome{row: h.row, reason: result.Result,
-				read: &rowRead{fillRow: h.row, NotRead: result.Result}})
+				read: &rowRead{fillRow: h.row, NotRead: result.Result, Names: names && grant.allows(homesheet.GroupNames)}})
 		case fillResultRead:
 			read := &rowRead{fillRow: h.row, Asked: columns, Names: names && grant.allows(homesheet.GroupNames), Cells: map[string]homesheet.Cell{}}
+			whole := true
 			for _, id := range columns {
 				column, _ := sheet.Column(id)
 				// A cell of a group the consent does not cover is dropped,
@@ -305,9 +306,17 @@ func fillBatch(ctx context.Context, root Root, rows []fillRow, with filler, shee
 				if !grant.allows(column.ConsentGroup) {
 					continue
 				}
-				if cell, ok := column.Check(result.Cells[id]); ok {
+				cell, ok := column.Check(result.Cells[id])
+				if ok {
 					read.Cells[id] = cell
 				}
+				// A list is answered even when it is empty: without it, "no names"
+				// and "not read" would be the same.
+				whole = whole && (ok || !column.IsList())
+			}
+			if !whole {
+				outcomes = append(outcomes, rowOutcome{row: h.row, reason: RowFailed})
+				continue
 			}
 			outcomes = append(outcomes, rowOutcome{row: h.row, read: read})
 		default: // failed, or anything else

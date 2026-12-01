@@ -30,6 +30,12 @@ func (f *turnFills) Status(Scope) *FillStatus {
 	return f.status
 }
 
+// ended is a fill that ran and has just ended.
+func (f *turnFills) ended(fixture *runFixture, id string) {
+	at := fixture.library.now().UTC()
+	f.status = &FillStatus{Request: &FillRequest{ID: id, State: FillCompleted, CreatedAt: at, StartedAt: &at, EndedAt: &at}}
+}
+
 type modelStep = func(context.Context, llm.ChatRequest) (*llm.ChatResponse, error)
 
 // newFillTurnFixture is a Home whose latest scan left seven unfilled rows; the fill
@@ -126,7 +132,7 @@ func TestFillTurn_AFillThatEndedFirstStillGetsItsBriefOnce(t *testing.T) {
 	f, fills, _ := newFillTurnFixture(t, acceptedFill)
 	f.chat.steps = []modelStep{func(ctx context.Context, request llm.ChatRequest) (*llm.ChatResponse, error) {
 		// It ends while the first turn is still running: nothing starts yet.
-		fills.status.Request = &FillRequest{ID: "fill-1", State: FillCompleted}
+		fills.ended(f, "fill-1")
 		f.fillEnds("fill-1")
 		return askForFill()(ctx, request)
 	}, saveBrief(goodBrief)}
@@ -315,5 +321,95 @@ func TestFillTurn_ReplyIsReadForItsStateOnly(t *testing.T) {
 	encoded, _ := json.Marshal(FillStatus{Unfilled: 3})
 	if string(encoded) != `{"unfilled":3}` {
 		t.Fatal(string(encoded))
+	}
+}
+
+// A fill that ends while the first turn runs finds it running. However that turn
+// ends, the scan still gets its brief.
+func TestFillTurn_AFillThatEndsDuringATurnThatDoesNotAskStillGetsItsBrief(t *testing.T) {
+	for name, end := range map[string]modelStep{
+		"does not ask": func(context.Context, llm.ChatRequest) (*llm.ChatResponse, error) {
+			return &llm.ChatResponse{Content: "Not now.", Usage: llm.Usage{TotalTokens: 50}}, nil
+		},
+		"model error": func(context.Context, llm.ChatRequest) (*llm.ChatResponse, error) { return nil, errors.New("busy") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, fills, _ := newFillTurnFixture(t, acceptedFill)
+			f.chat.steps = []modelStep{func(ctx context.Context, request llm.ChatRequest) (*llm.ChatResponse, error) {
+				fills.ended(f, "owners-fill")
+				f.fillEnds("owners-fill")
+				return end(ctx, request)
+			}, saveBrief(goodBrief)}
+			f.run(t)
+			if f.doc(t).CollectionBrief == nil || f.receipt(t).AfterFill == nil || f.receipt(t).AfterFill.FillID != "owners-fill" {
+				t.Fatalf("receipt = %+v", f.receipt(t))
+			}
+		})
+	}
+	// A request that never ran, or a fill from before this scan, is not one.
+	f, fills, _ := newFillTurnFixture(t, acceptedFill)
+	old := f.library.now().UTC().Add(-time.Hour)
+	fills.status.Request = &FillRequest{ID: "old", State: FillCompleted, CreatedAt: old, StartedAt: &old, EndedAt: &old}
+	f.chat.steps = []modelStep{func(context.Context, llm.ChatRequest) (*llm.ChatResponse, error) {
+		return &llm.ChatResponse{Content: "Not now.", Usage: llm.Usage{TotalTokens: 50}}, nil
+	}}
+	if f.run(t); f.doc(t).CollectionBrief != nil || f.receipt(t).AfterFill != nil {
+		t.Fatalf("an old fill was taken for a new one: %+v", f.receipt(t))
+	}
+}
+
+// A brief written in the first turn is of the library as it is then, not as it was
+// before the fill that made the request unnecessary.
+func TestFillTurn_ABriefInTheFirstTurnReadsTheLibraryAgain(t *testing.T) {
+	f, _, asked := newFillTurnFixture(t, `{"fill_id":"","state":"completed","reason":"","rows":0}`)
+	f.chat.steps = []modelStep{func(ctx context.Context, request llm.ChatRequest) (*llm.ChatResponse, error) {
+		// A fill saves its values while the manager is being asked.
+		doc := f.doc(t)
+		if _, _, err := f.library.mutate(f.scope, doc.Revision, operation{key: "a-fill", action: "seed", digest: "fixture"},
+			func(current *Document) (string, error) {
+				for i := range current.Entries {
+					for j := range current.Entries[i].Observations {
+						if facts := current.Entries[i].Observations[j].Facts; facts != nil && facts.TempoBPM > 0 {
+							facts.TempoBPM = 177
+						}
+					}
+				}
+				return "a-fill", nil
+			}); err != nil {
+			t.Error(err)
+		}
+		return askForFill()(ctx, request)
+	}, func(context.Context, llm.ChatRequest) (*llm.ChatResponse, error) {
+		return &llm.ChatResponse{Content: "Nothing to fill in.", Usage: llm.Usage{TotalTokens: 10}}, nil
+	}, saveBrief(goodBrief)}
+	run := f.run(t)
+	if run.Reason != "" || f.doc(t).CollectionBrief == nil || *asked != 1 || f.chat.calls() != 3 {
+		t.Fatalf("run = %+v, asked %d, calls %d", run, *asked, f.chat.calls())
+	}
+	if prompt := f.chat.requests[2]; prompt.SystemPrompt != managerBriefSystemPrompt || !strings.Contains(prompt.Messages[0].Content, "177") {
+		t.Fatalf("the brief was asked for with %s", prompt.Messages[0].Content)
+	}
+}
+
+// A first turn a restart cut off is over, also before the sweep would say so.
+func TestFillTurn_AFirstTurnCutOffByARestartDoesNotLoseTheBrief(t *testing.T) {
+	f, _, _ := newFillTurnFixture(t, acceptedFill)
+	if _, claimed, err := f.library.claimProposalRun(f.scope, ProposalRun{ScanID: f.scanID, Status: runStarted, Mode: RunModeBrief,
+		AgentName: "Manager", Model: "test-model", StartedAt: f.library.now().UTC()}); err != nil || !claimed {
+		t.Fatalf("claim: %v %v", claimed, err)
+	}
+	// While it runs here, it is left alone.
+	over := f.runner.liveTurn(f.scope, f.scanID)
+	f.fillEnds("early")
+	if f.receipt(t).AfterFill != nil || f.chat.calls() != 0 {
+		t.Fatalf("a running turn was taken for cut off: %+v", f.receipt(t))
+	}
+	over()
+	f.chat.steps = []modelStep{saveBrief(goodBrief)}
+	f.fillEnds("owners-fill")
+	run := f.receipt(t)
+	if f.doc(t).CollectionBrief == nil || run.Status != runSkipped || run.Reason != "interrupted" || run.FinishedAt == nil ||
+		run.AfterFill == nil || run.AfterFill.Status != runFinished {
+		t.Fatalf("receipt = %+v after %+v", run, run.AfterFill)
 	}
 }

@@ -59,7 +59,9 @@ folder, written only by a fenced, operation-keyed write.
 - `pins` are the owner's choices. A branch put back, and a branch whose
   suggested `left_out` the owner unticked, are `kept`: their candidates stay
   whatever a ruling above says. A suggested `kept` the owner unticked is
-  `declined`. A later suggestion for a pinned branch is dropped.
+  `declined`. A later suggestion for a pinned branch is dropped. A branch the owner
+  ticks in a suggestion that was already waiting loses its pin: the tick is their
+  newest word on it.
 - A suggested ruling whose branch changed since is neither applied nor taken as
   a choice; a retried confirm returns `last_confirm`.
 - Clearing removes the rulings, keeps the pins and sets `cleared_at`. While it
@@ -218,7 +220,8 @@ out: {"schema_version": 1, "files": [
 
 - `result` is `read`, `too_large`, `unreadable` or `failed`. `cells` is a
   closed object keyed by column ID, present with `read`. An absent cell means
-  no value. A `read` result includes every requested list column, even empty.
+  no value. A `read` result includes every requested list column, even empty;
+  one that does not is a failed row.
 - A file is named by its absolute path, built only from the fed folder, the
   row's folder and its dated file, with its listed size and format. Ori holds
   the file open through the call and afterwards checks the held file and a
@@ -248,8 +251,9 @@ document as `fill_requests`, at most 8, never pruning one that is working.
   A2A code.
 - `needs_owner` reasons: `no_model`, `no_assistant`, `assistant_missing`,
   `plugin_update`, `package_update`. `stopped` reasons: `plugin_failed` (no
-  call succeeded), `time_limit` (a fill limit was reached), `restarted`,
-  `no_call`, `model_error`. `canceled` carries `details_off`, for a consent
+  call succeeded, or the plugin was turned off, updated or removed during the
+  fill: nothing more is asked of it, what was read stays and the rest is left),
+  `time_limit` (a fill limit was reached), `restarted`, `no_call`, `model_error`. `canceled` carries `details_off`, for a consent
   switched off during the fill. A request made without the consent is refused
   and leaves no receipt.
 - `completed` includes a fill where some rows failed. `failed_rows` is at most
@@ -311,7 +315,9 @@ second turn (`after_fill` on the scan's receipt). A scan with nothing to fill, o
 nothing that can be filled now, writes its brief in the first turn. A manager that
 does not ask leaves no brief (`reason: "not_filled"`) until someone does. Only the
 last scan of a batch is told; the others end `superseded`. A scan gets at most one
-brief. Ori never starts a fill by itself.
+brief. Ori never starts a fill by itself. A fill that ends while the first turn is
+still running is looked for when that turn is over, however it ends; a first turn
+that a restart cut off is over.
 
 A scan reads nothing inside a file and is announced at once. A caller that must
 finish a reviewed step of its own on the same library revision holds its scans'

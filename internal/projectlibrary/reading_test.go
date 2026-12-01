@@ -236,6 +236,27 @@ func TestOwnersUntickPutBackAndClearWinOverLaterSuggestions(t *testing.T) {
 	}
 }
 
+// A tick is the owner's newest word on a branch, also over a put back made while
+// the suggestion waited; what it reports as applied is in force.
+func TestATickAfterAPutBackIsInForce(t *testing.T) {
+	r, scope, root := readingLibrary(t)
+	top := suggestReading(t, r, scope, root, "s1", leaveOut("", ReasonOther))
+	confirmAll(t, r, scope, root, top, "c1")
+	const branch = "Backups/One old"
+	waiting := suggestReading(t, r, scope, root, "s2", leaveOut(branch, ReasonBackup))
+	if _, err := r.library.PutBack(scope, root.ID, branchID(root.ID, branch), "p1"); err != nil {
+		t.Fatal(err)
+	}
+	wantNames(t, r, scope, "One old")
+	confirmAll(t, r, scope, root, waiting, "c2")
+	wantNames(t, r, scope)
+	// Putting it back afterwards still wins.
+	if _, err := r.library.PutBack(scope, root.ID, branchID(root.ID, branch), "p2"); err != nil {
+		t.Fatal(err)
+	}
+	wantNames(t, r, scope, "One old")
+}
+
 func TestConfirmRefusesAChangedBranchOnlyAndReplaysItsFirstResult(t *testing.T) {
 	r, scope, root := readingLibrary(t)
 	saved := suggestReading(t, r, scope, root, "s1", leaveOut("Templates", ReasonTemplate), leaveOut("Backups", ReasonBackup))

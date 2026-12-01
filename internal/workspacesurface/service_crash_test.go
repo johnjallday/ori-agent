@@ -91,3 +91,45 @@ func TestStopOutcomeTreatsOnlyAnExitStatusAsStopped(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A generation that was stopped is not started again for a caller that still holds
+// it, and does not stand in the way of the one that replaced it.
+func TestServiceManagerNeverStartsAStoppedGenerationAgain(t *testing.T) {
+	started, stats := 0, &fakeProcessStats{}
+	manager := NewServiceManager(func(spec ServiceSpec) ServiceProcess {
+		started++
+		return stats.factory(spec)
+	})
+	call := func(generation uint64) error {
+		_, err := manager.Call(context.Background(), ServiceSpec{PluginID: "a-plugin", PluginGeneration: generation, ServiceID: "a-service",
+			Command: "/bin/true", MaxConcurrency: 1, StartupTimeout: time.Second, ShutdownTimeout: time.Second},
+			ServiceCall{Operation: "status.read", Timeout: time.Second})
+		return err
+	}
+	_ = call(2)
+	if started != 1 {
+		t.Fatalf("setup: started %d", started)
+	}
+	if err := manager.StopPlugin("a-plugin", 2); err != nil {
+		t.Fatal(err)
+	}
+	for _, generation := range []uint64{1, 2} {
+		if err := call(generation); !errors.Is(err, ErrServiceStopping) || started != 1 {
+			t.Fatalf("generation %d: %v, started %d", generation, err, started)
+		}
+	}
+	if _ = call(3); started != 2 {
+		t.Fatal("the generation that replaced it was not started")
+	}
+	if err := manager.StopPlugin("a-plugin", 3); err != nil {
+		t.Fatal(err)
+	}
+	// A failed update puts the old generation back.
+	manager.Admit("a-plugin", 2)
+	if _ = call(2); started != 3 {
+		t.Fatal("a generation that was admitted again was not started")
+	}
+	if err := call(1); !errors.Is(err, ErrServiceStopping) {
+		t.Fatalf("an older one was started too: %v", err)
+	}
+}

@@ -226,6 +226,12 @@ func (r *Roots) saveRowsWith(scope Scope, key string, reads []rowRead, grant fil
 						continue
 					}
 					if !attachWanted(observed.Facts, read) {
+						// The numbers of the same file stay; names were asked for and
+						// the file gave none, so it is not asked for again.
+						if read.NotRead != "" && reads[i].Names && observed.Facts.NotRead == "" && observed.Facts.Names == nil {
+							observed.Facts.Names = &SongNames{}
+							wrote = true
+						}
 						continue // Saved since, by another read of the same file.
 					}
 					if read.Names != nil {
