@@ -134,6 +134,7 @@
     var adapter = opts.adapter || {};
     var agent = opts.agent || {};
     var idPrefix = opts.idPrefix || 'appearance';
+    var unsubscribeCatalog;
 
     function id(suffix) {
       return idPrefix + '-' + suffix;
@@ -342,16 +343,6 @@
         // A radiogroup rather than three loose radios, so the group has one
         // programmatic label and arrow keys move within it (FR-96).
         '<div class="appearance-editor__sources" role="radiogroup" aria-label="Appearance source">' +
-        (modeAllowed(MODES.GENERATED)
-          ? sourceCard(
-              MODES.GENERATED,
-              'Generated',
-              "Ori's generated portrait, derived from the agent's name.",
-              true,
-              '',
-              generatedControls()
-            )
-          : '') +
         (modeAllowed(MODES.CHARACTER)
           ? sourceCard(
               MODES.CHARACTER,
@@ -360,6 +351,16 @@
               characterAvailable,
               'Choose a character to use this source.',
               characterControls()
+            )
+          : '') +
+        (modeAllowed(MODES.GENERATED)
+          ? sourceCard(
+              MODES.GENERATED,
+              'Generated',
+              "Ori's generated portrait, derived from the agent's name.",
+              true,
+              '',
+              generatedControls()
             )
           : '') +
         (modeAllowed(MODES.UPLOADED)
@@ -687,7 +688,11 @@
       render: render,
       // The staged appearance as a create request would send it: no uploaded
       // image (the server owns that) and no catalog version (server-assigned).
-      createRequest: function () {
+      createRequest: function ({ onlyIfChanged = false } = {}) {
+        // Submit a visible suggestion even if the user never opens the picker.
+        // Otherwise an untouched live role inherits its blueprint's appearance.
+        var hasSuggestion = opts.suggestCharacter && hasCharacter(state.staged);
+        if (onlyIfChanged && !state.touched && !hasSuggestion) return null;
         var request = { mode: state.staged.mode, generated: {} };
         if (state.staged.generated && state.staged.generated.color) {
           request.generated.color = state.staged.generated.color;
@@ -747,7 +752,10 @@
       status: function () {
         return state.status;
       },
-      destroy: releasePendingURL
+      destroy: function () {
+        if (unsubscribeCatalog) unsubscribeCatalog();
+        releasePendingURL();
+      }
     };
 
     // The catalog does not fetch on its own — each surface asks for it, so a
@@ -757,7 +765,7 @@
     // agent that had a character saved (FR-103).
     if (window.CharacterCatalog) {
       if (typeof window.CharacterCatalog.onChange === 'function') {
-        window.CharacterCatalog.onChange(function () {
+        unsubscribeCatalog = window.CharacterCatalog.onChange(function () {
           // A suggestion can only be made once the catalog is here. It changes
           // which source is active, so it needs the full render; by
           // construction it only happens before the user has touched anything,

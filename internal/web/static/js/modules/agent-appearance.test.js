@@ -182,6 +182,7 @@ test('a staged character confirmation restores the replacement invoker, not a de
   const win = load();
   win.CharacterPicker = { open: () => Promise.resolve({ action: 'choose', catalogId: 'sable' }) };
   const { host, editor } = mount(win, { mode: 'create' });
+  assert.equal(editor.createRequest({ onlyIfChanged: true }), null);
   const before = host.get('appearance-character-choose');
   before.focus();
   before.fire('click');
@@ -189,7 +190,7 @@ test('a staged character confirmation restores the replacement invoker, not a de
   const after = host.get('appearance-character-choose');
   assert.notEqual(after, before);
   assert.equal(win.document.activeElement, after);
-  assert.equal(editor.createRequest().character.catalog_id, 'sable');
+  assert.equal(editor.createRequest({ onlyIfChanged: true }).character.catalog_id, 'sable');
 });
 
 /* ---- the three-way choice (FR-27, FR-96) ---------------------------------- */
@@ -491,7 +492,7 @@ test('a create form that opts in starts on the recommended character', () => {
     takenCharacterIds: () => ['moss']
   });
 
-  const request = editor.createRequest();
+  const request = editor.createRequest({ onlyIfChanged: true });
   assert.equal(request.mode, 'character');
   assert.equal(request.character.catalog_id, 'sable');
   // The recommendation saw which faces are already worn.

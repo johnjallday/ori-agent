@@ -6238,6 +6238,12 @@ export class WorkspaceCommandView {
         systemPrompt: proposed.system_prompt || ''
       }
     });
+    this.roleCreateAppearance?.destroy();
+    this.roleCreateAppearance = formApi.mountStagedAppearance(this.roleCreateForm, {
+      role: proposed.role || (row.primary ? 'orchestrator' : 'specialist'),
+      appearance: proposed.appearance,
+      suggestCharacter: roleId === 'manager' && !proposed.appearance
+    });
     // A landing can open this form before the group's template status has
     // loaded; ensureGroupTemplateStatus names the provider once it arrives.
     this.roleCreateTemplateNote = templateInstructions;
@@ -6295,6 +6301,8 @@ export class WorkspaceCommandView {
       provider: values.provider || '',
       model: values.model || ''
     };
+    const appearance = this.roleCreateAppearance?.createRequest({ onlyIfChanged: true });
+    if (appearance) body.appearance = appearance;
     // Sent so an edit actually reaches the created agent. It used to be
     // collected by the form and dropped on the way out. A form mounted
     // without a prompt (a program Home role) sends none at all.
@@ -6339,6 +6347,8 @@ export class WorkspaceCommandView {
       delete createButton.dataset.workspaceDraftOriginalHtml;
       createButton.disabled = false;
     }
+    this.roleCreateAppearance?.destroy();
+    this.roleCreateAppearance = null;
     window.resetStandaloneAgentCreateForm?.();
     const roleId = this.roleCreateRoleId;
     this.roleCreateRoleId = '';

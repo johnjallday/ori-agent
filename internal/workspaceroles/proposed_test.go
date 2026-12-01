@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
+	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -11,8 +12,12 @@ import (
 // needs to stop hiding: every ordinary blueprint role declares a real system
 // prompt, and the form has to show it rather than an empty box.
 func TestFromTemplateAgentsProposesTheBlueprintSetup(t *testing.T) {
+	appearance := types.NewAgentAppearance()
+	appearance.SetCharacter("team-caretaker", 1)
 	roles := FromTemplateAgents([]projecttemplates.AgentSpec{{
 		Name:         "Content Lead",
+		Role:         "orchestrator",
+		Appearance:   appearance,
 		Type:         "general",
 		Model:        "gpt-5",
 		Provider:     "openai",
@@ -24,6 +29,9 @@ func TestFromTemplateAgentsProposesTheBlueprintSetup(t *testing.T) {
 	proposed := *roles[0].Proposed
 	if proposed.SystemPrompt != "You are the content lead. Hold the brand voice." {
 		t.Fatalf("proposed prompt = %q", proposed.SystemPrompt)
+	}
+	if proposed.Role != "orchestrator" || proposed.Appearance.CharacterCatalogID() != "team-caretaker" {
+		t.Fatalf("proposed identity = %#v", proposed)
 	}
 	if proposed.Model != "gpt-5" || proposed.Provider != "openai" {
 		t.Fatalf("proposed setup = %#v", proposed)
