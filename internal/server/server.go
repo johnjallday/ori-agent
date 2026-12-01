@@ -680,8 +680,9 @@ func (s *Server) serveWorkspaces(w http.ResponseWriter, r *http.Request) {
 }
 
 type workspacePageIdentity struct {
-	ID, Slug       string
-	MusicDashboard bool
+	ID, Slug             string
+	MusicDashboard       bool
+	ManagerSetupRequired bool
 }
 
 // resolveWorkspacePageIdentity resolves only the canonical browser slug. It
@@ -700,6 +701,9 @@ func (s *Server) resolveWorkspacePageIdentity(slug string) (workspacePageIdentit
 		return workspacePageIdentity{}, workspace.ErrWorkspaceSlugNotFound
 	}
 	identity := workspacePageIdentity{ID: ws.ID, Slug: ws.FolderSlug}
+	if s.Handlers != nil && s.Handlers.Session != nil {
+		identity.ManagerSetupRequired = s.Handlers.Session.NeedsManagerSetup(ws)
+	}
 	if ws.Kind == "group" {
 		if state := ws.GetAssistantProgramState(); state != nil && state.Declaration != nil {
 			key := state.Key.Normalize()
@@ -769,6 +773,19 @@ func (s *Server) handleWorkspacesRoutes(w http.ResponseWriter, r *http.Request) 
 	// an old bookmark to the canvas into a silent landing on the Overview.
 	if len(parts) == 2 && parts[1] == "canvas" {
 		http.NotFound(w, r)
+		return
+	}
+
+	// Serve only setup, including at bookmarked descendant URLs. Reloading
+	// after staffing resumes the originally requested destination.
+	if identity.ManagerSetupRequired {
+		w.Header().Set("Cache-Control", "no-store")
+		data := s.prepareBasePageData("workspaces")
+		data.Title = "Set up a workspace Manager - Ori Agent"
+		data.Extra["WorkspaceID"] = workspaceID
+		data.Extra["WorkspaceSlug"] = workspaceSlug
+		data.Extra["ManagerSetupRequired"] = true
+		s.renderAndWritePage(w, "workspace-detail", data)
 		return
 	}
 

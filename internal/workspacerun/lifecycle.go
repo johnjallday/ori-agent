@@ -10,12 +10,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/johnjallday/ori-agent/internal/resetstate"
 	"github.com/johnjallday/ori-agent/internal/workspace"
+	"github.com/johnjallday/ori-agent/internal/workspacemanager"
 )
 
 type WorkspaceRootResolver func(workspaceID string) []string
 type TaskReferenceURLResolver func(ctx context.Context, workspaceID, taskID string) (string, error)
 
 type Service struct {
+	managerGuard            workspacemanager.WorkGuard
 	admissionGate           *resetstate.WorkGate
 	store                   Store
 	profiles                *ProfileRegistry
@@ -80,6 +82,8 @@ func NewService(store Store, profiles *ProfileRegistry, executors *ExecutorRegis
 // SetAdmissionGate is initialization-only, before run operations.
 func (s *Service) SetAdmissionGate(gate *resetstate.WorkGate) { s.admissionGate = gate }
 
+func (s *Service) SetManagerGuard(check workspacemanager.WorkGuard) { s.managerGuard = check }
+
 func (s *Service) enterMutation() (func(), error) { return s.admissionGate.Enter() }
 
 func (s *Service) SetTaskReferenceURLResolver(fn TaskReferenceURLResolver) {
@@ -113,6 +117,9 @@ func (s *Service) CreateRun(ctx context.Context, workspaceID string, req CreateR
 	}
 	profile, err := s.profiles.Snapshot(req.ProfileID)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.managerGuard.Check(workspaceID); err != nil {
 		return nil, err
 	}
 	policy := MergePolicy(profile.DefaultPolicy, req.Policy)
@@ -208,6 +215,10 @@ func (s *Service) ExecuteRun(ctx context.Context, workspaceID, runID string) err
 	}()
 	run, err := s.store.GetRun(ctx, workspaceID, runID)
 	if err != nil {
+		return err
+	}
+	if err := s.managerGuard.Check(workspaceID); err != nil {
+		_ = s.failRun(ctx, run, err)
 		return err
 	}
 	runner, err := s.executors.Get(run.Executor.Kind)

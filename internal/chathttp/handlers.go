@@ -38,6 +38,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/userprofile"
 	"github.com/johnjallday/ori-agent/internal/utilitytelemetry"
 	"github.com/johnjallday/ori-agent/internal/workspace"
+	"github.com/johnjallday/ori-agent/internal/workspacemanager"
 )
 
 // Timeout constants for various operations
@@ -79,6 +80,7 @@ type Handler struct {
 	externalMemory           ExternalMemoryReader           // other agents' memory, personal assistant only (external_memory.go)
 	externalMemoryGate       PersonalAssistantGate          // verifies the responding instance is that assistant
 	personalAssistantProfile PersonalAssistantProfileReader // names the hired Personal Assistant for chat outside a workspace
+	managerGuard             workspacemanager.WorkGuard
 	runtimeResolver          chatRuntimeResolver
 	projectLibraryEvidence   func(projectlibrary.Scope, *workspace.Workspace) bool
 	resourceCatalogs         func() *resourcecatalog.Service
@@ -961,6 +963,8 @@ type chatRequest struct {
 	ApprovedActionPlanID string                `json:"approved_action_plan_id,omitempty"`
 }
 
+func (h *Handler) SetManagerGuard(check workspacemanager.WorkGuard) { h.managerGuard = check }
+
 // ChatHandler serves POST /api/chat. It runs the chat turn as a pipeline of
 // stages, most of which can short-circuit by writing a response: parse and
 // resolve the question -> resolve the execution agent -> pre-routing rewrites
@@ -997,7 +1001,22 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	originalQuery := q
 	approvedActionPlanID := strings.TrimSpace(req.ApprovedActionPlanID)
 	normalizedRouteContext := normalizeChatRouteContext(req.RouteContext)
-	executionAgent := h.resolveExecutionAgentName(r.Context(), h.getSessionID(r), req.AgentName, normalizedRouteContext.WorkspaceID)
+	if err := h.managerGuard.Check(normalizedRouteContext.WorkspaceID); err != nil {
+		orihttp.Conflict(w, err.Error())
+		return
+	}
+	sessionID := h.getSessionID(r)
+	// Resuming a saved workspace conversation can omit route context. Its
+	// session binding does not exempt it from that workspace's setup.
+	if h.managerGuard != nil && sessionID != "" && h.sessionStore != nil {
+		if sess, err := h.sessionStore.GetSession(r.Context(), sessionID); err == nil && sess != nil && sess.FolderID != normalizedRouteContext.WorkspaceID {
+			if err := h.managerGuard.Check(sess.FolderID); err != nil {
+				orihttp.Conflict(w, err.Error())
+				return
+			}
+		}
+	}
+	executionAgent := h.resolveExecutionAgentName(r.Context(), sessionID, req.AgentName, normalizedRouteContext.WorkspaceID)
 	if h.maybeHandleBackupAdvisor(w, r, executionAgent.Name, normalizedRouteContext.WorkspaceID, q, len(req.Files) > 0) {
 		return
 	}
@@ -1007,9 +1026,6 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	// delivers to subscribers on their own goroutines, so this never blocks the
 	// chat path, and the bus may be absent in stripped-down configurations.
 	h.publishMessageSent(normalizedRouteContext.WorkspaceID, req.AgentName, q)
-
-	// Get session ID from header for multi-tab support
-	sessionID := h.getSessionID(r)
 
 	logger.Info("Chat request received", logger.Fields{
 		"question":   q[:min(50, len(q))],
@@ -1103,6 +1119,12 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 				"error":        wsErr,
 			})
 		} else if routeWorkspace != nil {
+			if !hadWorkspaceContext {
+				if err := h.managerGuard.Check(routeWorkspace.ID); err != nil {
+					orihttp.Conflict(w, err.Error())
+					return
+				}
+			}
 			normalizedRouteContext = applyWorkspaceRouteContext(normalizedRouteContext, routeWorkspace)
 			if !hadWorkspaceContext {
 				q = enrichPromptWithWorkspaceContext(q, routeWorkspace, routeDecision.Mode)

@@ -69,7 +69,7 @@ type routeTestWorkspace struct {
 
 func createRouteTestWorkspace(t *testing.T, handler http.Handler, name string) routeTestWorkspace {
 	t.Helper()
-	body, err := json.Marshal(map[string]any{"name": name})
+	body, err := json.Marshal(map[string]any{"name": name, "blank": true})
 	if err != nil {
 		t.Fatalf("marshal workspace create: %v", err)
 	}

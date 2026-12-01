@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/logger"
+	"github.com/johnjallday/ori-agent/internal/workspacemanager"
 )
 
 var ErrMissionRunInFlight = errors.New("a goal run is already in progress for this workspace")
@@ -209,6 +210,9 @@ func (ts *TaskScheduler) prepareClaimedMissionRun(ctx context.Context, id string
 		return fail(&MissionBlockedError{Code: "goal_read_consent_required", Reason: GoalReadConsentReason}, GoalFirstRunBlocked)
 	}
 	if err := RequireWorkspaceExecution(ctx, ts.workspaceStore, id, origin != MissionOriginManual); err != nil {
+		if errors.Is(err, workspacemanager.ErrManagerRequired) {
+			return fail(&MissionBlockedError{Code: "manager_required", Reason: err.Error()}, GoalFirstRunBlocked)
+		}
 		return fail(&MissionBlockedError{Code: "goal_local_admission_required", Reason: "Activate this workspace on this installation before running its goal."}, GoalFirstRunBlocked)
 	}
 	if ts.missionTrigger == nil {

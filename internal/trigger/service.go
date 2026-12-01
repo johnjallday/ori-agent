@@ -239,6 +239,9 @@ func (s *Service) Delete(workspaceID, triggerID string) error {
 		return err
 	}
 	defer release()
+	if _, err := s.store.Get(workspaceID, triggerID); err != nil {
+		return err
+	}
 	if err := s.store.requireExecution(workspaceID, false); err != nil {
 		return err
 	}
@@ -291,11 +294,11 @@ func (s *Service) TestFire(workspaceID, triggerID string) (FireRecord, error) {
 	defer release()
 	// Testing a trigger exercises its automatic action pipeline. It is not
 	// a manual-task bypass for a workspace whose routines are inactive.
-	if err := s.store.requireExecution(workspaceID, true); err != nil {
-		return FireRecord{}, err
-	}
 	t, err := s.store.Get(workspaceID, triggerID)
 	if err != nil {
+		return FireRecord{}, err
+	}
+	if err := s.store.requireExecution(workspaceID, true); err != nil {
 		return FireRecord{}, err
 	}
 	fire := PendingFire{
