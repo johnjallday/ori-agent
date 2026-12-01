@@ -380,6 +380,13 @@ func TestFill_ABadFileOrAFailedCallDoesNotStopTheOthers(t *testing.T) {
 	if tried != 3 {
 		t.Fatalf("Row 004 was tried %d times", tried)
 	}
+	// A retry's answer is that row and the counts, never the list again.
+	if got := lastToolResult(f.chat.requests, 2); !strings.HasPrefix(got, `{"row":"`+f.row(t, "Row 003")+`","result":"filled","filled":`) || strings.Contains(got, "failed_rows") {
+		t.Fatalf("a retry was answered %q", got)
+	}
+	if got := lastToolResult(f.chat.requests, 3); !strings.Contains(got, `"result":"failed"`) {
+		t.Fatalf("a failed retry was answered %q", got)
+	}
 	if !strings.Contains(lastToolResult(f.chat.requests, 5), "already tried") {
 		t.Fatalf("the fourth try was answered %q", lastToolResult(f.chat.requests, 5))
 	}

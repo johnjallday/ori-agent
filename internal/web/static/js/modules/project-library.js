@@ -2055,6 +2055,8 @@ export class ProjectLibraryPanel {
         return;
       case 'assistant': {
         // The Home's own assistant section answers it.
+        const management = document.getElementById('projectLibraryManagement');
+        if (management) management.open = true;
         const action = document.getElementById('projectLibrarySharingAction');
         if (action && !action.hidden) action.click();
         else document.getElementById('projectLibrarySharingSwitch')?.focus();

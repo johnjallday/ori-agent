@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -503,10 +504,22 @@ func (p *mcpServiceProcess) Stop(ctx context.Context) error {
 	go func() { result <- p.server.Stop() }()
 	select {
 	case err := <-result:
-		return err
+		return stopOutcome(err)
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+}
+
+// stopOutcome is whether a stopped process is gone. One that had already exited,
+// a crash or a kill, is reported by its exit status: the server has cleared it,
+// so it is stopped, and a new one may be started in its place. Any other error
+// leaves it unknown whether the process still runs.
+func stopOutcome(err error) error {
+	var exited *exec.ExitError
+	if errors.As(err, &exited) {
+		return nil
+	}
+	return err
 }
 
 func (p *mcpServiceProcess) Call(ctx context.Context, operation string, arguments map[string]any) (json.RawMessage, error) {

@@ -25,7 +25,6 @@ var builtInEntries = mustRegistry([]Entry{
 			"blueprint_inputs_v1",
 			"home_profile_v1",
 			"resource_workspaces_v1",
-			"project_facts_v1",
 		},
 		ExpectedProtocol: 1, SupportedPlatforms: []string{"darwin/arm64"},
 		ReleaseReady: true,

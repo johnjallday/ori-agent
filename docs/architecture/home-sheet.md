@@ -285,8 +285,9 @@ one tool, `fill_rows`, built for that run and offered to no other agent or run.
 - The prompt holds the skill, the column IDs and types, and the row count. It
   holds no name, path or value.
 - `fill_rows` with no argument fills every pending row in batches and returns
-  counts and at most 20 failed rows. With one row ID it retries that row alone,
-  at most twice a request, and accepts only rows the request issued.
+  counts and at most 20 failed rows. With one row ID it retries that row alone
+  and returns its result and the counts, at most twice a request, and accepts
+  only rows the request issued.
 - Ceilings: 42 tool calls, 8 model calls, each 60 seconds and 256 output
   tokens. Ori ends the run without another model call when the first result
   lists no failed row, so a clean fill is one model call at any size.

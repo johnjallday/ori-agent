@@ -542,10 +542,14 @@ func (j *fillJob) halt(state, reason string) {
 // tool answers one call of the run's tool. A call the run may not make is
 // answered with why and does nothing.
 func (j *fillJob) tool(ctx context.Context, call llm.ToolCall) string {
-	refuse := func(why string) string {
-		encoded, _ := json.Marshal(map[string]string{"error": why})
+	answer := func(value any) string {
+		encoded, err := json.Marshal(value)
+		if err != nil {
+			return `{"error":"the result could not be given"}`
+		}
 		return string(encoded)
 	}
+	refuse := func(why string) string { return answer(map[string]string{"error": why}) }
 	if call.Name != FillToolName {
 		return refuse("this tool is not available in a fill")
 	}
@@ -581,16 +585,20 @@ func (j *fillJob) tool(ctx context.Context, call llm.ToolCall) string {
 		j.retries[row.EntryID]++
 		j.called = true
 		j.fill(ctx, []fillRow{row})
+		// Only what happened to that row: the list was given once, and giving it
+		// again with each of up to 40 answers is what a run of retries would cost.
+		return answer(struct {
+			Row    string `json:"row"`
+			Result string `json:"result"`
+			FillCounts
+			Stopped string `json:"stopped,omitempty"`
+		}{row.EntryID, j.status[row.EntryID], j.counts(), j.stopReason})
 	}
-	encoded, err := json.Marshal(struct {
+	return answer(struct {
 		FillCounts
 		FailedRows []FillFailure `json:"failed_rows"`
 		Stopped    string        `json:"stopped,omitempty"`
 	}{j.counts(), append([]FillFailure{}, j.failures()...), j.stopReason})
-	if err != nil {
-		return refuse("the result could not be given")
-	}
-	return string(encoded)
 }
 
 func (j *fillJob) pending() []fillRow {

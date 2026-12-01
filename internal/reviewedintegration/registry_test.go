@@ -35,14 +35,15 @@ func TestBuiltInRegistryMatchesSpecialistConstraintsAndPublishedRelease(t *testi
 	if !entry.ReleaseReady || entry.FallbackSource() != entry.SourceRepository+"#sha="+entry.FallbackCommit {
 		t.Fatalf("published release missing immutable fallback source: ready=%v source=%q", entry.ReleaseReady, entry.FallbackSource())
 	}
-	// The floor must require exactly what the v0.13.0 manifest declares: a
-	// narrower list would accept a plugin this host cannot honor, a wider one
-	// would refuse the published release. (Sorted, as the registry keeps it.)
+	// What every accepted release must declare: all the v0.13.0 manifest declares
+	// except project_facts_v1, which a later release replaces with home_sheet_v1.
+	// The owner approved dropping that one (home-sheet); a wider list would refuse
+	// that release, and a feature this host lacks is refused before this check.
+	// (Sorted, as the registry keeps it.)
 	expectedFeatures := []string{
 		plugin.HostFeatureBlueprintInputsV1,
 		plugin.HostFeatureHomeProfileV1,
 		plugin.HostFeatureIndependentProgramHomesV1,
-		plugin.HostFeatureProjectFactsV1,
 		plugin.HostFeatureResourceWorkspacesV1,
 		plugin.HostFeatureSetupQuestsV2,
 		plugin.HostFeatureSpecialistSetupJourneyV1,

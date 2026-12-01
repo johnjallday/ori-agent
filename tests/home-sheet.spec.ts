@@ -152,6 +152,78 @@ test('the owner reviews one list, confirms, and puts a folder back', async ({ pa
   await page.locator('#projectLibraryPanel').screenshot({ path: join(evidence, '04-shelf.png') });
 });
 
+test('Learn them starts one fill, and the shelf, the card and the brief follow it', async ({
+  page,
+  request
+}) => {
+  test.skip(!['all', 'fill'].includes(stage));
+  test.setTimeout(300000);
+  const { home, folderAgent } = readState();
+  const agent = async () =>
+    (await json(request, `/api/personal-assistant/folder-agent/${folderAgent}`)).folder_agent;
+  const summary = async () => json(request, libraryURL(home, '/summary'));
+  const scanBefore = (await summary()).digest.scan_id;
+  await installLocalCdn(page);
+  await page.goto((await agent()).route);
+  const close = page.getByRole('button', { name: 'Close personal assistant', exact: true });
+  if (await close.isVisible()) await close.click();
+  await page.getByRole('button', { name: 'Open in chat', exact: true }).click();
+  const learn = page.locator('[data-folder-agent-action="learn_songs"]:visible').last();
+  await learn.click();
+  await expect
+    .poll(async () => (await summary()).fill?.request?.state, {
+      timeout: 200000,
+      intervals: [500]
+    })
+    .toBe('completed');
+  const done = await summary();
+  writeFileSync(join(evidence, 'fill-receipt.json'), JSON.stringify(done.fill, null, 2));
+  const { counts, rows, started_by, failed_rows } = done.fill.request;
+  expect(started_by).toBe('owner');
+  expect(counts.filled + counts.unreadable).toBe(rows);
+  expect(counts.unreadable).toBe(1); // the one damaged project
+  expect(failed_rows).toHaveLength(1);
+  expect(done.digest.scan_id, 'nothing was scanned').toBe(scanBefore);
+  const receipt = JSON.stringify(done.fill);
+  for (const leak of ['Orchard', 'Broken', '.rpp', 'Verse', realpathSync(sandbox!)])
+    expect(receipt).not.toContain(leak);
+
+  await expect.poll(async () => (await agent()).learning?.status, { timeout: 120000 }).toBe('done');
+  const card = page.locator('.folder-agent-card__learning:visible').last();
+  await expect(card).toContainText('Learned');
+  await card.screenshot({ path: join(evidence, '05-folder-card.png') });
+  writeFileSync(
+    join(evidence, 'fill-learning.json'),
+    JSON.stringify((await agent()).learning, null, 2)
+  );
+
+  await openHome(page, request, home);
+  const status = page.locator('#projectLibraryFactsRead');
+  await expect(status).toBeVisible();
+  await expect(status).toContainText(`${counts.filled} of ${rows} songs filled in`);
+  await status.screenshot({ path: join(evidence, '06-fill-status.png') });
+  const shelf = (await json(request, libraryURL(home, '/projects?page_size=50'))).rows;
+  expect(
+    shelf.filter((r: { facts?: { tempo_bpm?: number } }) => r.facts?.tempo_bpm).length
+  ).toBeGreaterThan(0);
+  await page.locator('#projectLibraryPanel').screenshot({ path: join(evidence, '07-filled.png') });
+
+  // The Manager's brief is a turn of its own when the fill has ended.
+  await expect
+    .poll(async () => (await summary()).proposal_run?.after_fill?.status, { timeout: 120000 })
+    .toBe('finished');
+  const proposals = await json(request, libraryURL(home, '/proposals'));
+  writeFileSync(join(evidence, 'fill-brief.json'), JSON.stringify(proposals.brief, null, 2));
+  expect(proposals.brief?.text).toBeTruthy();
+  // The shelf's own link opens the disclosure the brief is in.
+  await page.goto('/');
+  await page.goto(String((await summary()).route));
+  const briefSection = page.locator('#projectLibraryProposals');
+  await expect(briefSection).toBeVisible();
+  await expect(briefSection).toContainText(proposals.brief.text.slice(0, 40));
+  await briefSection.screenshot({ path: join(evidence, '08-brief.png') });
+});
+
 test('a song added to an album later joins it on a rescan, with no model for the reading', async ({
   request
 }) => {
@@ -206,4 +278,108 @@ test('a song added to an album later joins it on a rescan, with no model for the
   const log = readFileSync(join(sandboxRoot, 'ori.log'), 'utf8');
   const scan = (await summary()).digest.scan_id;
   expect(log).not.toMatch(new RegExp(`offered a reading.*${scan}`));
+});
+
+test('each fill state shows one sentence and at most one action, in both themes and narrow', async ({
+  page,
+  request
+}) => {
+  test.skip(!['all', 'states'].includes(stage));
+  test.setTimeout(180000);
+  const { home } = readState();
+  const real = await json(request, libraryURL(home, '/summary'));
+  const base = { ...real.fill.request, state: 'stopped', filler_name: 'REAPER Assistant' };
+  const states: Record<string, [object, string, string]> = {
+    waiting: [{ unfilled: 12 }, '12 songs are not filled in yet.', 'Learn them'],
+    running: [
+      { unfilled: 200, request: { ...base, state: 'working', rows: 200, reason: undefined } },
+      'is filling in 200 songs…',
+      ''
+    ],
+    'no-model': [{ unfilled: 3, reason: 'no_model' }, 'has no model', 'Choose a model'],
+    'package-update': [
+      { unfilled: 0, reason: 'package_update', update: 'Music Project Management' },
+      'This Home needs its Music Project Management update to keep reading songs.',
+      'Review the update'
+    ],
+    'plugin-update': [
+      { unfilled: 0, reason: 'plugin_update', update: 'Ori REAPER Plugin' },
+      'Update Ori REAPER Plugin to read songs.',
+      'Update'
+    ],
+    stopped: [
+      {
+        unfilled: 136,
+        request: { ...base, reason: 'time_limit', rows: 200, counts: { filled: 64, left: 136 } }
+      },
+      'Filling in stopped after 64 of 200 songs.',
+      'Try again'
+    ]
+  };
+  await installLocalCdn(page);
+  for (const [name, [fill, text, label]] of Object.entries(states)) {
+    await page.unroute('**/library/summary');
+    await page.route('**/library/summary', route =>
+      route.fulfill({ json: { ...real, fill, proposal_run: null } })
+    );
+    for (const theme of ['light', 'dark'])
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.addInitScript(t => localStorage.setItem('ori-agent-theme', t), theme);
+        await openHome(page, request, home);
+        await page.evaluate(t => document.documentElement.setAttribute('data-bs-theme', t), theme);
+        const status = page.locator('#projectLibraryFactsRead');
+        await expect(status).toContainText(text);
+        const actions = status.locator('a:visible, button:visible');
+        await expect(actions).toHaveCount(label ? 1 : 0);
+        if (label) await expect(actions).toHaveText(label);
+        const box = await status.boundingBox();
+        expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width);
+        const chat = page.getByRole('button', { name: /^Close/ }).first();
+        if (await chat.isVisible()) await chat.click();
+        await status.scrollIntoViewIfNeeded();
+        await status.screenshot({
+          path: join(evidence, `10-${name}-${theme}-${width}.png`)
+        });
+      }
+  }
+});
+
+test('after that rescan the Manager asks for the fill, and its brief follows the fill', async ({
+  page,
+  request
+}) => {
+  test.skip(!['all', 'manager'].includes(stage));
+  test.setTimeout(240000);
+  const { home } = readState();
+  const summary = async () => json(request, libraryURL(home, '/summary'));
+  await expect
+    .poll(async () => (await summary()).proposal_run?.after_fill?.status, { timeout: 200000 })
+    .toBe('finished');
+  const now = await summary();
+  writeFileSync(
+    join(evidence, 'manager-fill.json'),
+    JSON.stringify({ fill: now.fill, proposal_run: now.proposal_run }, null, 2)
+  );
+  const { request: filled } = now.fill;
+  expect([filled.started_by, filled.state, filled.rows, filled.counts.filled]).toEqual([
+    'manager',
+    'completed',
+    1,
+    1
+  ]);
+  expect(now.fill.unfilled).toBe(0);
+  expect([now.proposal_run.reason, now.proposal_run.after_fill.fill_id]).toEqual([
+    'filling',
+    filled.id
+  ]);
+  const { brief } = await json(request, libraryURL(home, '/proposals'));
+  expect(brief.scan_id).toBe(now.digest.scan_id);
+  await installLocalCdn(page);
+  await openHome(page, request, home);
+  const status = page.locator('#projectLibraryFactsRead');
+  await expect(status).toContainText(
+    `1 song filled in · Asked by ${filled.starter_name} · filled in by ${filled.filler_name}.`
+  );
+  await status.screenshot({ path: join(evidence, '09-manager-asked.png') });
 });
