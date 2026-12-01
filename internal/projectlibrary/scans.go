@@ -379,13 +379,9 @@ func (r *Roots) commitScan(ctx context.Context, scope Scope, rootID, scopeID, to
 		return Scan{}, false, finishErr
 	}
 	if completed != nil {
-		// The listing is saved. A consenting Home now reads song facts, so the
-		// Manager turn the event starts sees this scan's facts: songs an app
-		// plugin reads go to the Home assistant's read, and the event waits for
-		// it; songs no installed plugin reads are not read (Ori has no reader of
-		// its own). The read never changes the listing, and the event is
-		// published whatever it did.
-		r.afterScanFacts(ctx, scope, finished, observed, root, *completed)
+		// The listing is saved, and nothing inside a file was read: that is a
+		// fill's, which the Home's Manager or its owner asks for.
+		r.announceScan(ctx, scope, *completed)
 	}
 	return finished, false, nil
 }

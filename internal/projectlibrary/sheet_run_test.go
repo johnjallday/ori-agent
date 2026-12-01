@@ -523,7 +523,7 @@ func TestFill_OnlyAReviewedPluginsFillerForThisHomeIsCalled(t *testing.T) {
 		"unreviewed":     {fillerPlugin("someone-elses-plugin", f.scope, f.sheet.IDs(), "reaper"), ""},
 		"another Home":   {elsewhere, ""},
 		"disabled":       {disabled, ""},
-		"an old reader":  {old, ""},
+		"an old reader":  {old, FillPluginUpdate},
 		"another sheet":  {newer, FillPackageUpdate},
 		"unknown column": {fillerPlugin(reviewedPluginID(t), f.scope, []string{"not_a_column"}, "reaper"), FillPluginUpdate},
 	} {
@@ -763,6 +763,79 @@ func TestFill_AFileThatChangesIsNotKept(t *testing.T) {
 	}
 }
 
+// A file over the cap is never sent, and is remembered so the next request does
+// not ask for it again.
+func TestFill_AFileOverTheCapIsNeverSent(t *testing.T) {
+	f := newFillFixture(t, 2)
+	if err := os.Truncate(filepath.Join(f.tree.root, "Row 001", "Song.rpp"), maxFillFileBytes+1); err != nil {
+		t.Fatal(err)
+	}
+	scanRoot(t, f.r, f.scope, f.root.ID, "grown")
+	if request := f.runs(t); request.State != FillCompleted || request.Counts != (FillCounts{Filled: 1, TooLarge: 1}) || slices.Contains(f.filler.folders(), "Row 001") {
+		t.Fatalf("receipt = %+v, sent %v", request, f.filler.folders())
+	}
+	if kept := f.facts(t, "Row 001"); kept == nil || kept.NotRead != NotReadTooLarge || kept.TrackCount != 0 || f.facts(t, "Row 000") == nil {
+		t.Fatalf("a file that was not sent is stored as %+v", kept)
+	}
+	if status := f.runner.Status(f.scope); status.Unfilled != 0 {
+		t.Fatalf("a file over the cap is wanted again: %+v", status)
+	}
+}
+
+// A file re-saved in place, or a file or folder swapped for a link, gives nothing:
+// before the call it is not sent, and during it what came back is not kept.
+func TestFill_ALinkOrAReSavedFileGivesNothing(t *testing.T) {
+	outside := t.TempDir()
+	row := func(f *fillFixture, name string) string { return filepath.Join(f.tree.root, name, "Song.rpp") }
+	swap := func(t *testing.T, path, target string) {
+		t.Helper()
+		if err := os.RemoveAll(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, change := range map[string]func(t *testing.T, f *fillFixture){
+		"re-saved in place": func(t *testing.T, f *fillFixture) {
+			if err := os.WriteFile(row(f, "Row 001"), []byte("<PROJECT longer than it was, now\n>\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"a file swapped for a link": func(t *testing.T, f *fillFixture) {
+			swap(t, row(f, "Row 001"), row(f, "Row 000"))
+		},
+		"a file swapped for a link out of the folder": func(t *testing.T, f *fillFixture) {
+			secret := filepath.Join(outside, "Song.rpp")
+			if err := os.WriteFile(secret, []byte("<PROJECT elsewhere\n>\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			swap(t, row(f, "Row 001"), secret)
+		},
+		"a folder swapped for a link": func(t *testing.T, f *fillFixture) {
+			swap(t, filepath.Join(f.tree.root, "Row 001"), filepath.Join(f.tree.root, "Row 000"))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			during := newFillFixture(t, 2)
+			during.filler.during = func(call int, _ fillInput) {
+				if call == 1 {
+					change(t, during)
+				}
+			}
+			if request := during.runs(t); request.Counts != (FillCounts{Filled: 1, Changed: 1}) || during.facts(t, "Row 001") != nil || during.facts(t, "Row 000") == nil {
+				t.Fatalf("during the call: %+v", request)
+			}
+			before := newFillFixture(t, 2)
+			change(t, before)
+			request := before.runs(t)
+			if request.Counts != (FillCounts{Filled: 1, Changed: 1}) || slices.Contains(before.filler.folders(), "Row 001") || before.facts(t, "Row 001") != nil {
+				t.Fatalf("before the call: %+v, sent %v", request, before.filler.folders())
+			}
+		})
+	}
+}
+
 // The consent is checked on what came back too, and a cell of a group it does
 // not cover is dropped whatever was asked for.
 func TestFill_WhatACallReturnsIsCheckedAgainstTheConsentBeforeItIsHeld(t *testing.T) {
@@ -955,7 +1028,7 @@ func TestFill_AFillerCountsAsAReaderAndIsNeverAnOldOne(t *testing.T) {
 	both := fillerPlugin(name, Scope{ProviderID: "p", ProgramID: "q"}, []string{columnTempo}, "reaper")
 	both.WorkspaceSurfaces.ProjectFacts = &plugin.ProjectFactsRef{ServiceID: "svc", Operation: "sheet.fill", Formats: []string{"reaper"}}
 	installed := []plugin.InstalledPlugin{both}
-	if len(projectReadersFrom(installed)) != 0 || ReaderStatus(installed, "reaper") != ReaderReady || ReaderDisplayName(installed) == "" || ReaderUpdateName(installed) != "" {
+	if ReaderStatus(installed, "reaper") != ReaderReady || ReaderDisplayName(installed) == "" || ReaderUpdateName(installed) != "" {
 		t.Fatalf("status %q name %q update %q", ReaderStatus(installed, "reaper"), ReaderDisplayName(installed), ReaderUpdateName(installed))
 	}
 	both.Name = "someone-elses-plugin"

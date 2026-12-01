@@ -231,7 +231,7 @@ Ori’s reviewed registry entry for this integration is a **floor**, not a pin. 
 - Fallback commit `e4b3898ca63c697fd98b371c640b932698dfea0c` (the `v0.13.0` tag’s commit), installed when the latest release cannot be checked.
 - Blueprint `reaper-song` at version 11 **or later**.
 - Referenced Home program `music-producer-assistant` schema 1 and surface protocol 1, both **exact**.
-- Required host features `blueprint_inputs_v1`, `home_profile_v1`, `independent_program_homes_v1`, `project_facts_v1`, `resource_workspaces_v1`, `setup_quests_v2`, `specialist_setup_journey_v1` and `template_group_requirements_v1`: exactly what the 0.13.0 manifest requires. The private reader adds no host feature. A release may require more, as long as this Ori build has them.
+- Required host features `blueprint_inputs_v1`, `home_profile_v1`, `independent_program_homes_v1`, `resource_workspaces_v1`, `setup_quests_v2`, `specialist_setup_journey_v1` and `template_group_requirements_v1`: what the 0.13.0 manifest requires except `project_facts_v1`, which a later release replaces with `home_sheet_v1` (dropped with the owner's approval; the floor is unchanged). The private reader adds no host feature. A release may require more, as long as this Ori build has them.
 - Platform `darwin/arm64`.
 
 ### How the latest release is chosen

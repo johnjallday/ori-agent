@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/homesheet"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -57,7 +58,7 @@ func storedFactsAt(t *testing.T, r *Roots, scope Scope, rootID, relative string)
 	return factsAt(t, r, scope, rootID, relative)
 }
 
-func TestSongFactsPass_ANumbersOnlyConsentReadsNoNames(t *testing.T) {
+func TestSongFactsFill_ANumbersOnlyConsentReadsNoNames(t *testing.T) {
 	for name, grant := range map[string]func(*testing.T, workspace.Store, Scope){
 		"the older card's consent":    func(t *testing.T, s workspace.Store, sc Scope) { grantSongDetails(t, s, sc) },
 		"the folder agent's, numbers": grantNumbers,
@@ -87,7 +88,7 @@ func TestSongFactsPass_ANumbersOnlyConsentReadsNoNames(t *testing.T) {
 	}
 }
 
-func TestSongFactsPass_ANamesConsentReadsNamesAndMarkersFromTheDatingFileOnly(t *testing.T) {
+func TestSongFactsFill_ANamesConsentReadsNamesAndMarkersFromTheDatingFileOnly(t *testing.T) {
 	f, reader := newFileReadFixtureWithoutConsent(t)
 	r, scope, file, root := f.r, f.scope, f.file, f.root
 	namedMusicTree(t, f.tree)
@@ -129,7 +130,7 @@ func TestSongFactsPass_ANamesConsentReadsNamesAndMarkersFromTheDatingFileOnly(t 
 	}
 }
 
-func TestSongFactsPass_UpgradingToNamesReadsEachSongOnceMoreAndNeverAgain(t *testing.T) {
+func TestSongFactsFill_UpgradingToNamesReadsEachSongOnceMoreAndNeverAgain(t *testing.T) {
 	f, reader := newFileReadFixtureWithoutConsent(t)
 	r, scope, file, root := f.r, f.scope, f.file, f.root
 	namedMusicTree(t, f.tree)
@@ -164,7 +165,7 @@ func TestSongFactsPass_UpgradingToNamesReadsEachSongOnceMoreAndNeverAgain(t *tes
 	}
 }
 
-func TestSongFactsPass_ASongWhoseFileChangedIsReadAgainUnderTheGrantItHas(t *testing.T) {
+func TestSongFactsFill_ASongWhoseFileChangedIsReadAgainUnderTheGrantItHas(t *testing.T) {
 	f, _ := newFileReadFixtureWithoutConsent(t)
 	r, scope, file, root := f.r, f.scope, f.file, f.root
 	namedMusicTree(t, f.tree)
@@ -186,7 +187,7 @@ func TestSongFactsPass_ASongWhoseFileChangedIsReadAgainUnderTheGrantItHas(t *tes
 
 // The consent is checked again during the read: switched off while a names read
 // is under way, nothing it read is kept, numbers or names.
-func TestSongFactsPass_ASwitchOffDuringANamesPassStoresNothing(t *testing.T) {
+func TestSongFactsFill_ASwitchOffDuringANamesPassStoresNothing(t *testing.T) {
 	f, reader := newFileReadFixtureWithoutConsent(t)
 	file := f.file
 	namedMusicTree(t, f.tree)
@@ -212,7 +213,7 @@ func TestSongFactsPass_ASwitchOffDuringANamesPassStoresNothing(t *testing.T) {
 // The names are an addition to the listing's own budget, never a threat to it:
 // all songs together stay within the library's names budget, and what was cut is
 // counted so the card can say "and K more".
-func TestSongFactsPass_NamesAreCutToTheLibraryBudget(t *testing.T) {
+func TestSongFactsFill_NamesAreCutToTheLibraryBudget(t *testing.T) {
 	budget := 400
 	was := maxLibraryNamesBytes
 	maxLibraryNamesBytes = budget
@@ -379,7 +380,7 @@ func fillerAlternate(index int) string {
 // partial, and a partial scan leaves the songs it did not reach alone. That is
 // not what is under test: this is the save, which has no such budget, so it is
 // called with what the pass would have read.
-func TestSongFactsPass_ALibraryTooFullKeepsTheNumbersAndCountsTheNames(t *testing.T) {
+func TestSongFactsFill_ALibraryTooFullKeepsTheNumbersAndCountsTheNames(t *testing.T) {
 	r, scope, file, tree, root := connectedMusicRoot(t)
 	namedMusicTree(t, tree)
 	scan := scanRoot(t, r, scope, root.ID, "listing") // no consent yet: the listing only
@@ -391,26 +392,21 @@ func TestSongFactsPass_ALibraryTooFullKeepsTheNumbersAndCountsTheNames(t *testin
 		t.Fatalf("setup needs a complete listing: scan %q, discovery %q", scan.Status, observed.PartialReason)
 	}
 	grantNames(t, file, scope)
-	all, grant, ok := r.songFactsTargets(scope, scan, observed)
-	var targets []songFactsTarget
-	for _, target := range all {
-		if target.Format == "reaper" { // the songs a plugin reads; the others are never sent to one
-			targets = append(targets, target)
-		}
-	}
-	if !ok || !grant.names || len(targets) != 2 {
-		t.Fatalf("targets = %d under grant %+v (ok %v), want the two REAPER songs under names", len(targets), grant, ok)
+	grant := fillGrant{names: true}
+	targets := fixtureRows(t, r, scope, root, []string{homesheet.GroupDetails, homesheet.GroupNames})
+	if len(targets) != 2 {
+		t.Fatalf("targets = %d, want the two REAPER songs", len(targets))
 	}
 	// What the pass would have read: each song holds 100 long track names, more
 	// than the room the library will have left.
-	var reads []songFactsRead
+	var reads []rowRead
 	for _, target := range targets {
-		names := &SongNames{}
+		var tracks []string
 		for i := 0; i < 100; i++ {
-			names.Tracks = append(names.Tracks, fmt.Sprintf("Track %03d ", i)+strings.Repeat("n", 60))
+			tracks = append(tracks, fmt.Sprintf("Track %03d ", i)+strings.Repeat("n", 60))
 		}
-		reads = append(reads, songFactsRead{songFactsTarget: target,
-			Facts: SongFacts{TempoBPM: 92, LengthSeconds: 221, TrackCount: 100}, Names: names})
+		reads = append(reads, rowRead{fillRow: target, Asked: fixtureSheet().IDs(), Names: true, Cells: map[string]homesheet.Cell{
+			columnTempo: {Number: 92}, columnLength: {Number: 221}, columnTracks: {Number: 100}, columnNames: {Texts: tracks}}})
 	}
 
 	const leave = 6 << 10
@@ -440,8 +436,8 @@ func TestSongFactsPass_ALibraryTooFullKeepsTheNumbersAndCountsTheNames(t *testin
 	room := maxDocumentBytes - stored
 	var namesBytes, numbersBytes int
 	for _, read := range reads {
-		namesBytes += jsonSize(read.Names)
-		numbersBytes += jsonSize(read.Facts)
+		namesBytes += jsonSize(read.savedRead().Names)
+		numbersBytes += jsonSize(read.savedRead().Facts)
 	}
 	if room < leave || room > leave+4<<10 {
 		t.Fatalf("the fixture must leave about %d bytes of the %d byte limit, left %d", leave, maxDocumentBytes, room)
@@ -454,9 +450,8 @@ func TestSongFactsPass_ALibraryTooFullKeepsTheNumbersAndCountsTheNames(t *testin
 	}
 
 	saving := time.Now()
-	saved, readable, err := r.saveSongFacts(scope, scan, reads, grant)
-	if err != nil || saved != 2 || readable != 2 {
-		t.Fatalf("saveSongFacts = saved %d, readable %d, err %v; want both songs' numbers kept", saved, readable, err)
+	if moved, err := r.saveRows(scope, "full-library", reads, grant); err != nil || len(moved) != 0 {
+		t.Fatalf("saveRows = moved %v, err %v; want both songs' numbers kept", moved, err)
 	}
 	t.Logf("the save under test took %s", time.Since(saving))
 
@@ -560,9 +555,6 @@ func TestNamesAsCountsKeepsTheNumbersAndMarksTheSongReadUnderNames(t *testing.T)
 	reads := []songFactsRead{
 		{Facts: SongFacts{TempoBPM: 92, TrackCount: 3}, Names: &SongNames{Tracks: []string{"a", "b"}, TracksLeftOut: 1, Markers: []SongMarker{{Name: "m"}}, MarkersLeftOut: 2}},
 		{Facts: SongFacts{TempoBPM: 100}}, // a numbers-only read has no names to reduce
-	}
-	if !readsHoldNames(reads) || readsHoldNames(reads[1:]) || readsHoldNames(nil) {
-		t.Fatal("readsHoldNames")
 	}
 	counted := namesAsCounts(reads)
 	if counted[0].Facts != reads[0].Facts || counted[1].Names != nil {

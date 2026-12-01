@@ -83,7 +83,14 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   const newHomeName = homeDeclaration(PLUGIN_PATH).default_home_name
     ? ''
     : homeDeclaration(UPGRADE_PATH).default_home_name || '';
-  const adds = addsProfile || addsWords || Boolean(newHomeName);
+  // A release may also add the Home's sheet (home-sheet R9): the columns its
+  // manager can ask an app's plugin to fill.
+  const sheetNoun = homeDeclaration(PLUGIN_PATH).project_sheet
+    ? ''
+    : homeDeclaration(UPGRADE_PATH).project_sheet
+      ? String(homeDeclaration(UPGRADE_PATH).project_card?.noun_plural || 'projects').toLowerCase()
+      : '';
+  const adds = addsProfile || addsWords || Boolean(newHomeName) || sheetNoun !== '';
   expect(promptChanged || adds).toBeTruthy();
   await json(await request.post('/api/onboarding/skip'));
 
@@ -202,6 +209,11 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
         `Adds the package's words for the ${String(projectCard.noun_plural).toLowerCase()} card and roster. Nothing else changes.`
       );
     }
+    if (sheetNoun) {
+      await expect(dialog).toContainText(
+        `Adds the details of your ${sheetNoun} that this Home's manager can ask an app's plugin to fill in. This update reads nothing.`
+      );
+    }
     await expect(dialog).toContainText('adds what is listed below');
     await expect(dialog).not.toContainText('Only Home guidance changes');
   } else {
@@ -256,6 +268,11 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
       noun_plural: projectCard.noun_plural,
       roster_title: projectCard.roster_title
     });
+  }
+
+  if (sheetNoun) {
+    // The update starts no fill: nothing was asked for, so nothing is recorded.
+    expect((await json(await request.get(summaryURL))).fill?.request ?? null).toBeNull();
   }
 
   expect(await installedVersion(request)).toBe(UPGRADE_VERSION);

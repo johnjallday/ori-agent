@@ -1,7 +1,6 @@
 package plugin
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -9,8 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/johnjallday/ori-agent/internal/workspacesurface"
 )
 
 // assistant-reads-projects 4.1, 4.2: an app plugin's project reader, declared
@@ -128,6 +125,8 @@ func readerOperation(root map[string]any) map[string]any {
 	return nil
 }
 
+// A release of before the sheet still loads, with the key it declares; nothing
+// calls what it names.
 func TestProjectFactsReferenceIsAccepted(t *testing.T) {
 	contribution, err := ParseSurfaceContribution(projectFactsContributionJSON(t, nil))
 	if err != nil {
@@ -137,11 +136,6 @@ func TestProjectFactsReferenceIsAccepted(t *testing.T) {
 	if ref == nil || ref.ServiceID != "demo-service" || ref.Operation != "project.facts.read" || !slices.Equal(ref.Formats, []string{"zzfmt"}) {
 		t.Fatalf("reader reference = %+v", ref)
 	}
-	installed := installedSurfacePlugin(t, true, true)
-	installed.WorkspaceSurfaces = contribution
-	if !DeclaresProjectFacts(installed) || !slices.Equal(ProjectFactsFormats(installed), []string{"zzfmt"}) || ProjectFactsBatchFiles(installed) != 8 {
-		t.Fatalf("declares %v formats %v batch %d", DeclaresProjectFacts(installed), ProjectFactsFormats(installed), ProjectFactsBatchFiles(installed))
-	}
 	// A plugin that names no reader is unchanged.
 	plain, err := ParseSurfaceContribution(canonicalSurfaceFixture(t))
 	if err != nil || plain.ProjectFacts != nil {
@@ -149,17 +143,6 @@ func TestProjectFactsReferenceIsAccepted(t *testing.T) {
 	}
 	if encoded, _ := json.Marshal(plain); strings.Contains(string(encoded), "project_facts") {
 		t.Fatalf("a plugin without the key encodes it: %s", encoded)
-	}
-	// A smaller output limit leaves room for fewer files per call.
-	smaller, err := ParseSurfaceContribution(projectFactsContributionJSON(t, func(root map[string]any) {
-		readerOperation(root)["max_output_bytes"] = 65536
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	installed.WorkspaceSurfaces = smaller
-	if got := ProjectFactsBatchFiles(installed); got != 2 {
-		t.Fatalf("batch with 64 KiB = %d, want 2", got)
 	}
 }
 
@@ -248,111 +231,5 @@ func TestProjectFactsSchemaListsTheFeatureAndTheKey(t *testing.T) {
 	}
 	if _, ok := schema.Properties["project_facts"]; !ok || schema.Defs["projectFacts"] == nil {
 		t.Fatal("the schema does not describe project_facts")
-	}
-}
-
-const projectFactsInput = `{"schema_version":1,"names":true,"max_file_bytes":33554432,"files":[{"id":0,"format":"zzfmt","path":"/songs/One/One.zz","size":120}]}`
-
-const projectFactsOutput = `{"schema_version":1,"files":[{"id":0,"result":"read","tempo_bpm":120,"tempo_varies":false,"length_seconds":215.5,"track_count":3,` +
-	`"tracks":["Kick","Bass","Vox"],"tracks_left_out":0,"markers":[{"name":"Verse","at":10},{"name":"Chorus","at":40,"end":72.25}],"markers_left_out":0}]}`
-
-func projectFactsLifecycle(t *testing.T, process *factsProcess) (*SurfaceLifecycle, InstalledPlugin) {
-	t.Helper()
-	contribution, err := ParseSurfaceContribution(projectFactsContributionJSON(t, nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	installed := installedSurfacePlugin(t, true, true)
-	installed.WorkspaceSurfaces = contribution
-	lifecycle := NewSurfaceLifecycle(nil, workspacesurface.NewServiceManager(func(spec workspacesurface.ServiceSpec) workspacesurface.ServiceProcess {
-		process.specs = append(process.specs, spec)
-		return process
-	}))
-	return lifecycle, installed
-}
-
-func TestProjectFactsCallsTheDeclaredReaderWithItsLimits(t *testing.T) {
-	process := &factsProcess{output: json.RawMessage(projectFactsOutput)}
-	lifecycle, installed := projectFactsLifecycle(t, process)
-	output, err := lifecycle.ProjectFacts(context.Background(), installed, json.RawMessage(projectFactsInput))
-	if err != nil {
-		t.Fatalf("facts: %v", err)
-	}
-	if string(output) != projectFactsOutput {
-		t.Fatalf("output = %s", output)
-	}
-	if len(process.calls) != 1 || process.calls[0]["operation"] != "project.facts.read" {
-		t.Fatalf("calls = %+v", process.calls)
-	}
-	arguments := process.calls[0]["arguments"].(map[string]any)
-	callContext := arguments["context"].(map[string]any)
-	for _, key := range []string{"workspace_id", "workspace_root", "project_entry", "plugin_data_root"} {
-		if callContext[key] != "" {
-			t.Fatalf("the reader call carried %s = %v", key, callContext[key])
-		}
-	}
-	if len(process.specs) != 1 || process.specs[0].ServiceID != "demo-service" {
-		t.Fatalf("service spec = %+v", process.specs)
-	}
-}
-
-func TestProjectFactsRefusesBadInputAndBadOutput(t *testing.T) {
-	process := &factsProcess{output: json.RawMessage(projectFactsOutput)}
-	lifecycle, installed := projectFactsLifecycle(t, process)
-	file := `{"id":0,"format":"zzfmt","path":"/a.zz","size":1}`
-	for name, input := range map[string]string{
-		"no files":       `{"schema_version":1,"names":false,"max_file_bytes":1,"files":[]}`,
-		"nine files":     `{"schema_version":1,"names":false,"max_file_bytes":1,"files":[` + strings.TrimSuffix(strings.Repeat(file+",", 9), ",") + `]}`,
-		"an extra key":   `{"schema_version":1,"names":false,"max_file_bytes":1,"files":[` + file + `],"workspace":"x"}`,
-		"a file over 32": `{"schema_version":1,"names":false,"max_file_bytes":33554433,"files":[` + file + `]}`,
-		"not JSON":       ``,
-	} {
-		if _, err := lifecycle.ProjectFacts(context.Background(), installed, json.RawMessage(input)); err == nil {
-			t.Errorf("%s was sent", name)
-		}
-	}
-	if len(process.calls) != 0 {
-		t.Fatalf("a refused input reached the plugin: %+v", process.calls)
-	}
-	for name, output := range map[string]string{
-		"an unknown result": `{"schema_version":1,"files":[{"id":0,"result":"maybe"}]}`,
-		"a tempo too high":  `{"schema_version":1,"files":[{"id":0,"result":"read","tempo_bpm":2000}]}`,
-		"a long name":       `{"schema_version":1,"files":[{"id":0,"result":"read","tracks":["` + strings.Repeat("n", 81) + `"]}]}`,
-		"an extra key":      `{"schema_version":1,"files":[{"id":0,"result":"read","path":"/Users/me"}]}`,
-		"too large":         `{"schema_version":1,"files":[` + strings.TrimSuffix(strings.Repeat(`{"id":0,"result":"read","tracks":["`+strings.Repeat("n", 80)+`"]},`, 2000), ",") + `]}`,
-	} {
-		process.output = json.RawMessage(output)
-		if _, err := lifecycle.ProjectFacts(context.Background(), installed, json.RawMessage(projectFactsInput)); !errors.Is(err, workspacesurface.ErrServiceUnavailable) {
-			t.Errorf("%s: err = %v, want the output refused", name, err)
-		}
-	}
-	// A failing plugin is an error, never "no facts".
-	process.output, process.err = nil, errors.New("exit status 1")
-	if _, err := lifecycle.ProjectFacts(context.Background(), installed, json.RawMessage(projectFactsInput)); err == nil {
-		t.Fatal("a failed call returned no error")
-	}
-}
-
-func TestProjectFactsIsUnavailableWithoutAUsableDeclaration(t *testing.T) {
-	process := &factsProcess{output: json.RawMessage(projectFactsOutput)}
-	lifecycle, installed := projectFactsLifecycle(t, process)
-	disabled := installed
-	disabled.Enabled = false
-	undeclared := installedSurfacePlugin(t, true, true)
-	noArtifact := installed
-	noArtifact.ResolvedArtifacts = append([]ResolvedArtifact(nil), installed.ResolvedArtifacts...)
-	noArtifact.ResolvedArtifacts[0].Available = false
-	for name, candidate := range map[string]InstalledPlugin{
-		"disabled": disabled, "no reader": undeclared, "artifact unavailable": noArtifact, "MCP-only": {Name: "plain", Enabled: true},
-	} {
-		if _, err := lifecycle.ProjectFacts(context.Background(), candidate, json.RawMessage(projectFactsInput)); !errors.Is(err, ErrProjectFactsUnavailable) {
-			t.Errorf("%s: err = %v, want unavailable", name, err)
-		}
-	}
-	if DeclaresProjectFacts(disabled) || DeclaresProjectFacts(undeclared) || ProjectFactsBatchFiles(undeclared) != 0 {
-		t.Fatal("the declaration helpers disagree with the call")
-	}
-	if len(process.calls) != 0 {
-		t.Fatalf("an unavailable plugin was called: %+v", process.calls)
 	}
 }

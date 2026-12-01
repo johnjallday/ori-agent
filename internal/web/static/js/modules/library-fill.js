@@ -96,6 +96,14 @@ function endedText(request, { who, words }) {
   }
 }
 
+// What to do about what a finished fill left: nothing, list the files that moved
+// on again, try the failed ones again, or fill what a later scan added.
+function completedAction(unfilled, failed, changed) {
+  if (!unfilled) return null;
+  if (changed && unfilled === changed) return { id: 'rescan', label: 'Rescan' };
+  return unfilled === failed ? FILL : { id: 'fill', label: 'Learn them' };
+}
+
 /**
  * libraryFillView words a Home's fill status, or null when there is nothing to
  * say. It has one sentence and at most one action, never a fallback reader.
@@ -125,13 +133,14 @@ export function libraryFillView(status, { words = null, role = 'assistant' } = {
   } not filled in yet.`;
   if (request?.state === 'completed') {
     const credit = fillCredit(request);
-    const failed = count(request.counts?.failed) + count(request.counts?.changed);
+    const changed = count(request.counts?.changed);
+    const failed = count(request.counts?.failed) + changed;
     const lines = [`${fillResult(request, words)}${credit ? ` · ${credit}` : ''}.`];
     if (unfilled && unfilled !== failed) lines.push(waiting);
     return {
       status: 'completed',
       text: lines.join(' '),
-      action: !unfilled ? null : unfilled === failed ? FILL : { id: 'fill', label: 'Learn them' }
+      action: completedAction(unfilled, failed, changed)
     };
   }
   if (!unfilled) return null;

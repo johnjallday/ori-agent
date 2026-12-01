@@ -71,6 +71,16 @@ test('a finished fill says what it did, who asked and who filled', () => {
     text: '200 songs filled in · filled in by App Assistant. 12 songs are not filled in yet.',
     action: LEARN
   });
+  // What changed since it was listed needs a rescan, not another try.
+  assert.deepEqual(
+    view({ unfilled: 2, request: request({ counts: { filled: 198, changed: 2 } }) }).action,
+    { id: 'rescan', label: 'Rescan' }
+  );
+  assert.deepEqual(
+    view({ unfilled: 3, request: request({ counts: { filled: 197, changed: 2, failed: 1 } }) })
+      .action,
+    TRY
+  );
   assert.equal(
     fillResult({ rows: 1, counts: { changed: 1 } }, words),
     '0 of 1 song filled in · 1 changed while being read'
@@ -143,7 +153,7 @@ test('each way a fill stopped has one sentence and Try again', () => {
   }
 });
 
-test('the page starts a fill, keeps its key until answered, and leaves the old read to an older plugin', async () => {
+test('the page starts a fill, keeps its key until answered, and shows nothing without one', async () => {
   const elements = new Map();
   const element = id => {
     if (!elements.has(id))
@@ -226,10 +236,12 @@ test('the page starts a fill, keeps its key until answered, and leaves the old r
     await timers[0]();
     assert.deepEqual([refreshes, timers.length], [1, 1]);
 
-    // With an older plugin there is no fill: Try again is the Home's own scan.
+    // A Home the hand-off does not reach says nothing, whatever an earlier Ori left.
     panel.summary = { words, facts_read: { status: 'stopped', reason: 'restarted' } };
     panel.renderFactsRead();
-    assert.equal(retry.dataset.fillAction, 'rescan');
+    assert.equal(element('projectLibraryFactsRead').hidden, true);
+    // Rescan is the Home's own scan.
+    retry.dataset.fillAction = 'rescan';
     await panel.runFactsReadAction(retry);
     assert.equal(scans, 1);
   } finally {

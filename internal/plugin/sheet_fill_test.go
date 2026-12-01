@@ -126,7 +126,7 @@ func TestSheetFillIsAcceptedAndReported(t *testing.T) {
 		t.Fatal(err)
 	}
 	installed := InstalledPlugin{Enabled: true, WorkspaceSurfaces: contribution}
-	if !DeclaresSheetFill(installed) || SheetFillBatchFiles(installed) != 8 || DeclaresProjectFacts(installed) {
+	if !DeclaresSheetFill(installed) || SheetFillBatchFiles(installed) != 8 {
 		t.Fatalf("fill = %+v", contribution.SheetFill)
 	}
 	ref := contribution.SheetFill

@@ -144,7 +144,7 @@ func treeHashes(t *testing.T, tree musicTree) map[string][32]byte {
 	return hashes
 }
 
-func TestSongFacts_AConsentingHomeReadsFactsBeforeTheScanIsPublished(t *testing.T) {
+func TestSongFacts_AConsentingHomesFillReadsEachSongsDatedFile(t *testing.T) {
 	f, reader := newFileReadFixture(t)
 	before := treeHashes(t, f.tree)
 
@@ -169,8 +169,8 @@ func TestSongFacts_AConsentingHomeReadsFactsBeforeTheScanIsPublished(t *testing.
 			t.Fatalf("%s is not a REAPER song but has facts %+v", other, facts)
 		}
 	}
-	if events := f.published.all(); len(events) != 1 || !events[0] {
-		t.Fatalf("events %v: want one event, published after the facts were saved", events)
+	if events := f.published.all(); len(events) != 1 || events[0] {
+		t.Fatalf("events %v: want one event, published before any fill", events)
 	}
 	doc, err := f.r.library.Read(f.scope)
 	if err != nil {
@@ -178,7 +178,7 @@ func TestSongFacts_AConsentingHomeReadsFactsBeforeTheScanIsPublished(t *testing.
 	}
 	keys := 0
 	for _, op := range doc.Operations {
-		if op.Action == "scan_facts" && strings.HasPrefix(op.Key, doc.Scans[len(doc.Scans)-1].ID+":facts") {
+		if op.Action == "fill_rows" && strings.HasPrefix(op.Key, "fill-rows:"+doc.FillRequests[0].ID) {
 			keys++
 		}
 	}
@@ -346,7 +346,7 @@ func TestSongFacts_AHomeWithoutConsentAsksForNothing(t *testing.T) {
 	}
 }
 
-func TestSongFacts_AReplayedCommitStartsNoReadAndPublishesNothing(t *testing.T) {
+func TestSongFacts_AScanReadsNothingAndAReplayedCommitPublishesNothing(t *testing.T) {
 	f, reader := newFileReadFixture(t)
 	r, scope, root := f.r, f.scope, f.root
 	doc, err := r.library.Read(scope)
@@ -361,16 +361,12 @@ func TestSongFacts_AReplayedCommitStartsNoReadAndPublishesNothing(t *testing.T) 
 		t.Fatalf("first commit: %v %v", replay, err)
 	}
 	f.waitEvents(t, 1)
-	if got := reader.take(); len(got) != 2 {
-		t.Fatalf("first commit read %v", got)
-	}
-	requests := len(f.chat.requests)
 	if _, replay, err := r.CommitScan(context.Background(), scope, root.ID, review.Token, "once"); err != nil || !replay {
 		t.Fatalf("retry: %v %v", replay, err)
 	}
 	time.Sleep(150 * time.Millisecond)
-	if got := reader.take(); len(got) != 0 || len(f.published.all()) != 1 || len(f.chat.requests) != requests {
-		t.Fatalf("a replay read %v, published %d events and made %d calls", got, len(f.published.all()), len(f.chat.requests)-requests)
+	if got := reader.take(); len(got) != 0 || len(f.published.all()) != 1 || len(f.chat.requests) != 0 {
+		t.Fatalf("a scan and its replay read %v, published %d events and made %d calls", got, len(f.published.all()), len(f.chat.requests))
 	}
 }
 

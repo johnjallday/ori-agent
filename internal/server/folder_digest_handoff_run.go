@@ -98,17 +98,14 @@ func (h *folderSetupHost) songRun(ctx context.Context, req personalassistant.Fol
 	if req.Offer.DecidedAt != nil {
 		config.AcceptedAfter = *req.Offer.DecidedAt
 	}
-	if facts := b.sessionHandler.FactsReadRunner(); req.Open && facts != nil {
-		// Do not let this run's own scan readers/events race the reviewed
-		// catalog association. Release them even after a stopped run. Genuine
-		// competing edits still invalidate the activation token; never retry it.
-		deferredCtx, collected := projectlibrary.WithDeferredFactsRead(ctx)
-		ctx = deferredCtx
-		defer func() {
-			for _, slice := range collected.Slices() {
-				facts.Enqueue(slice)
-			}
-		}()
+	if req.Open {
+		// Do not let the Manager's turn after this run's own scans race the
+		// reviewed catalog association. Release them even after a stopped run.
+		// Genuine competing edits still invalidate the activation token; never
+		// retry it.
+		held, release := projectlibrary.HoldScanEvents(ctx)
+		ctx = held
+		defer release()
 	}
 	result, err := runner.Run(ctx, config)
 	if result.Cause != nil {

@@ -318,11 +318,11 @@ The scan records when each song's project file was **last saved**, so the setup 
 
 ## Song facts and the collection brief (song-facts-collection-brief, 2026-10-02)
 
-A Home set up through the one-card **Set up** reads three numbers from each REAPER project file at scan time (and, only under a consent that covers them, its track names, markers and regions: see "Learned names" below), with no model: base **tempo** (and whether it changes), **length** (the end of the last item) and **track count**. They show beside "Saved …" wherever songs are listed, and the Manager's post-scan turn uses them to write one short **collection brief**. Homes created before this, or step by step (**Adjust…**), behave exactly as before.
+A Home set up through the one-card **Set up** has three numbers of each REAPER project file filled in when its Manager or owner asks (and, only under a consent that covers them, its track names, markers and regions: see "Learned names" below): base **tempo** (and whether it changes), **length** (the end of the last item) and **track count**. They show beside "Saved …" wherever songs are listed, and the Manager's post-scan turn uses them to write one short **collection brief**. Homes created before this, or step by step (**Adjust…**), behave exactly as before.
 
 - **Consent.** `AssistantProgramState.song_details_consent` (`granted_at`, `source: folder_offer`, `offer_id`, `revoked_at`; `workspace.SongDetailsConsent`). The card's library line says "Reads each REAPER project's tempo, length and track count. Nothing is moved, copied or changed." when the run creates the Home or the existing Home's switch is on, otherwise today's "Names and project files only…" (the line is in the plan digest, so a stale card is refused as `plan_changed`). The portfolio run records the consent **at the start of the library step, before the listing**, only when its plan creates the Home (the staffing consent is recorded after the listing, which is too late for the setup's own scan). An invalid stored record counts as none. The scan review discloses the read (`reads_song_facts`, `ScanScopeSongDetails`) and the one-card run stops as `plan_changed` if a review reads facts its plan did not mention.
-- **The format is data, the reader is the plugin's.** Host production code may not name REAPER or `.rpp` (`reaper_extraction_audit_test.go`). The host marker table (`folderdigest/tables.go`) recognizes a project by its marker and gives it an opaque `Candidate.Format`; it carries no reading grammar, and Ori has no reader of its own. The installed app plugin's reader (the `project_facts` manifest key, see "App-plugin readers" below) opens the file and returns the facts; how it parses is defined in the plugin's own repository. Ori bounds what comes back (tempo 1–960 BPM, a length and a track count no real project exceeds, names cleaned with `songName` and capped at 128 each within a byte budget) and keeps only that. A format no reviewed plugin reads is shown as not readable, and one a reviewed plugin owns but the installed copy cannot read is shown as "Update <plugin> to read songs"; neither is a silent blank.
-- **Saving facts** (`song_facts_pass.go`, `project_facts_read.go`, `facts_read_run.go`). After the listing's fenced write, for a consenting Home, the songs of this scan that a reader covers and that still need facts (`songFactsTargets`) go to the Home's app assistant's read turn. For **the file that dates each song** (`Candidate.DatedFile`, the newest primary-format file) the host opens it through the pinned no-follow folder walk, keeps it open while the plugin reads it by path, then checks the held file and a fresh open against what the listing saw (identity, size, save time), and never writes. It sends at most 8 files a call, most recently saved first, and the consent and the root are re-checked at the start, between batches and at the save (a switch turned off mid-read drops what was read). Facts are saved in a fenced write keyed `<scan id>:facts…`, in steps of 64; only then is `library.scan_completed` published, so the Manager turn sees them. A replayed commit starts no read and publishes nothing; a stopped read leaves the listing and older facts and still publishes. Content that gives no facts is stored as a record tied to the file with its reason (`unreadable`, or `too_large`), so an unchanged unreadable file is not asked for again; an I/O failure is not stored. Measured against the candidate plugin: a read of 9, 210 and 398 songs is one model turn of 494 tokens each time (1.4 s, 2.0 s and 5.0 s with the saves); through the host's batch path and the real plugin service 500 song files read in 217 ms.
+- **The format is data, the reader is the plugin's.** Host production code may not name REAPER or `.rpp` (`reaper_extraction_audit_test.go`). The host marker table (`folderdigest/tables.go`) recognizes a project by its marker and gives it an opaque `Candidate.Format`; it carries no reading grammar, and Ori has no reader of its own. The installed app plugin's filler (the `sheet_fill` manifest key, see [home-sheet.md](home-sheet.md)) opens the file and returns the values; how it parses is defined in the plugin's own repository. Ori bounds what comes back (tempo 1–960 BPM, a length and a track count no real project exceeds, names cleaned with `songName` and capped at 128 each within a byte budget) and keeps only that. A format no reviewed plugin reads is shown as not readable, and one a reviewed plugin owns but the installed copy cannot read is shown as "Update <plugin> to read songs"; neither is a silent blank.
+- **Saving facts** (`sheet_run.go`, `sheet_call.go`, `sheet_columns.go`; rules in `song_facts_saved.go`). A scan reads nothing inside a file. A fill, which the Home's Manager or owner asks for, resolves **the file that dates each song** again by the listing's own rule (`recognizedProject`), opens it through the pinned no-follow folder walk, keeps it open while the plugin reads it by path, then checks the held file and a fresh open against what the listing saw (identity, size, save time), and never writes. Facts are saved in fenced writes keyed `fill-rows:<request>:<n>`, in steps of 64, and the consent and the root are re-checked at the start, around every call and at each save. Content that gives no facts is stored as a record tied to the file with its reason (`unreadable`, or `too_large`), so an unchanged unreadable file is not asked for again; an I/O failure is not stored. The contract is [home-sheet.md](home-sheet.md).
 - **Storage.** `Observation.facts` (`tempo_bpm`, `tempo_varies`, `length_seconds`, `track_count`, `read_from {file, identity, size, modified_at}`), validated (bounds; `read_from.file` must be one of the observation's listed files of a facts format). `reconcileCandidates` carries them over while the dated file is unchanged and drops them otherwise. `observationChanged` ignores them (not an "updated" song). Facts writes do not bump the entry revision.
 - **Where they show.** `SearchRow.facts` comes from the same source as `last_saved_at` (usable sources only) and only while the switch is on; detail sources carry them for usable sources. The table row, "Recently saved" cards and the setup pop-up's last screen show "Saved 3 days ago · 14 tracks · 92 BPM · 3:41" ("92 BPM, varies"; h:mm:ss over an hour; unknown parts left out; each fact kept on one line). The Manager's `home_library_search` sees them as numbers.
 - **The switch (D6).** `GET …/library/roots` carries `song_details {state: none|on|off, names, app_name, reader_name?, reader_notice?, reader_update?}` (`names` is true while the consent is on and covers track names, markers and regions; `reader_name` and `reader_notice` are described under "Words and the one-time notice" below; `reader_update` names a reviewed app plugin that is installed but declares no reader, so the switch's note says "Update <plugin> to read songs" and never claims Ori reads). `POST …/library/song-details {request_id, enabled, names}`: off sets `revoked_at` and clears every stored fact (the numbers, track names, markers and regions) **and the collection brief** in the same Home write (the library revision moves on); on is the owner's new answer and resumes only what they just agreed to (`names: true` is the full wording and makes the consent cover names, a new and broader grant with source `learn_songs`; `names: false` resumes the numbers only; an answer no wider than the consent changes nothing) and clears `revoked_at` (409 `song_details_not_granted` without a consent record; 409 `provider_unavailable` on a read-only Home, where off still works) and starts no scan. Setting the current state is a no-op, so a retried request is too. The library intro and the switch note name the application from the table (`folderdigest.ReviewedAppName`).
@@ -359,46 +359,12 @@ calls the plugin, checks and saves the result, and gives the agent counts
 only. Ori has no reader of its own and its table carries no grammar; facts
 saved before the plugin read the files stay saved, shown and used.
 
-**The plugin's declaration.** A manifest key `project_facts` names one
-`read_only` operation on a declared service and the project format IDs it
-reads, and requires the host feature `project_facts_v1`. A manifest that uses
-the key without requiring the feature is refused at install. A format is the
-opaque `Candidate.Format` the scan already gives every song, so host code joins
-on a string and names no extension; the formats installed plugins declare
-decide which songs "can be read". The Workspace Surface protocol stays 1.
-`ParseSurfaceContribution` reads `requires_host_features` before its strict
-decode, so a build that lacks a feature steps down to an older release instead
-of failing on the unknown key.
-
-**Only reviewed readers are called.** The set of readers is built from the
-installed plugins that are enabled, declare the key and are on Ori's reviewed
-list; nothing else can reach a call. There is no operating-system sandbox on
-the reader in this design, which is why the list is the gate and why the
-approval's words say the plugin reads the files.
-
-**The call.** A machine-level call like `home_profile_facts`, with no
-workspace. Ori sends up to 8 files and 64 MiB of listed size per call: each
-file's absolute path (built only from the root, the song's folder and its
-dated file), its listed size and format, and whether names may be returned.
-The plugin returns, per file, `read` with tempo, whether it varies, length and
-track count (and, when allowed, track names, markers and regions), or
-`too_large`, `unreadable` or `failed`. One call has 60 seconds and 262144
-bytes of output; a call over a limit, or any call error, stops the read
-("stopped", never "no facts") and nothing from that batch is kept. A pass has
-10 minutes and 4 GiB.
-
-**What Ori re-checks.** Before the call, under the root gate, Ori opens the
-dated file through the pinned no-follow walk and holds it; after the call it
-checks the held file and opens it again. A file that is no longer the regular
-file the listing saw (identity, size, save time) gives nothing this time and
-is read on a later scan. Every returned value is bounded again with the stored
-facts' own limits (tempo 1 to 960, length up to 100 hours, up to 10,000
-tracks, 128 track names and 128 markers of at most 80 characters, cleaned,
-path-shaped names dropped); a value outside a limit is dropped for that song.
-Names are dropped whenever the approval does not cover them, whatever came
-back. Storage does not change: `ObservedFacts` on the observation, saved by
-the scan-keyed fenced write; a file that was read, or gave nothing because of
-its content, is not read again until it changes.
+**The call path this section described is retired** (home-sheet, 2026-12). The
+`project_facts` reader, the `read_listed_songs` tool and the read turn that every
+scan started are gone; a Home's sheet is filled on request through
+[home-sheet.md](home-sheet.md). What stays from this feature: the recorded app
+assistant and how it is hired, who is given the facts, the words of the approval,
+and everything that was saved.
 
 **The app assistant.** It is one of the owner's own agents, recorded on the
 Home's standing staffing consent role and bound into each song on Open. It has
@@ -409,29 +375,6 @@ startup and before every later decision records an agent whose marker matches
 a pending reservation, so a stop between create and record never leads to a
 second assistant. The two switches are independent: "Add my … to songs I
 open" controls joining; the song-details switch controls reading.
-
-**The read turn.** Every trigger is a scan: "Learn them" on the folder card,
-a completed scan of a Home with song details on, or the next scan after the
-switch is turned on. A completed scan hands the songs that still need reading
-to one read job per Home. The job runs one bounded turn for the recorded
-assistant with exactly one tool, `read_listed_songs`, which takes no argument,
-is built for that turn only and is offered to no other agent. The call blocks
-while Ori reads in batches and returns counts (read, too large, unreadable,
-changed, left for later). The prompt holds no counts and no names, so the turn
-costs the same for 500 songs as for six. Facts are saved every 64 songs and at
-the end. The scan's `library.scan_completed` event is held until the read
-ends, so the Manager's brief sees the facts. A receipt in the library document
-(`FactsReads`) records each turn; a turn a previous process left started is
-shown, and then stored, as stopped.
-
-**When it stops.** There is no fallback reader. Each way to stop has a reason
-the card and the Home show with one action: no model for the assistant, the
-assistant is missing, the Home has no assistant yet, the plugin has no reader
-("Update … to read songs"), the plugin call failed or ran out of time, Ori
-was restarted, song details are off, or the model did not call the tool. The
-approval is checked when the turn starts, when the tool starts, before and
-after every call, and at the save; switching it off cancels the call in
-flight and keeps nothing from the unfinished batch.
 
 **Who is given the facts.** The folder's agent, as today. And the app
 assistant, inside a song's workspace: that one song's saved facts, in tasks

@@ -37,8 +37,8 @@ func installReader(t *testing.T, handler *Handler) string {
 	}
 	reader := plugin.InstalledPlugin{Name: entry.PluginID, Enabled: true, WorkspaceSurfaces: &plugin.SurfaceContribution{
 		Services: []plugin.ContributedService{{ID: "svc", Operations: []plugin.ContributedOperation{{
-			ID: "project.facts.read", Policy: "read_only", TimeoutClass: "long", MaxOutputBytes: 262144}}}},
-		ProjectFacts: &plugin.ProjectFactsRef{ServiceID: "svc", Operation: "project.facts.read", Formats: []string{"zzfmt"}},
+			ID: "sheet.fill", Policy: "read_only", TimeoutClass: "long", MaxOutputBytes: 262144}}}},
+		SheetFill: &plugin.SheetFillRef{SchemaVersion: 1, ServiceID: "svc", Operation: "sheet.fill", Formats: []string{"zzfmt"}},
 	}}
 	handler.SetInstalledPluginLister(assistantInstalledPluginLister{installed: append(append([]plugin.InstalledPlugin{}, lister.installed...), reader)})
 	return entry.DisplayName

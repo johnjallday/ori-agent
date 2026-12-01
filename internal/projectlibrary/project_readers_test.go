@@ -13,6 +13,16 @@ import (
 
 // readerPlugin is an installed plugin whose manifest declares a reader for
 // formats, with an output limit that fits maxOutput/32768 files.
+// anyHomeFiller is a plugin that fills formats for some Home's sheet.
+func anyHomeFiller(name string, enabled bool, maxOutput int, formats ...string) plugin.InstalledPlugin {
+	candidate := fillerPlugin(name, Scope{ProviderID: "home-package", ProgramID: "home-program"}, []string{columnTempo}, formats...)
+	candidate.Enabled = enabled
+	candidate.WorkspaceSurfaces.Services[0].Operations[0].MaxOutputBytes = maxOutput
+	return candidate
+}
+
+// readerPlugin is a plugin of an earlier release: it declares only the reader an
+// earlier Ori called.
 func readerPlugin(name string, enabled bool, maxOutput int, formats ...string) plugin.InstalledPlugin {
 	return plugin.InstalledPlugin{Name: name, Enabled: enabled, WorkspaceSurfaces: &plugin.SurfaceContribution{
 		Services: []plugin.ContributedService{{ID: "svc", Operations: []plugin.ContributedOperation{{
@@ -30,27 +40,24 @@ func reviewedPluginID(t *testing.T) string {
 	return entry.PluginID
 }
 
-func TestProjectReaders_OnlyReviewedPluginsAreChosen(t *testing.T) {
+func TestReadableFormats_OnlyReviewedFillersCount(t *testing.T) {
 	reviewed := reviewedPluginID(t)
-	installed := []plugin.InstalledPlugin{
-		readerPlugin("someone-elses-plugin", true, 262144, "zzfmt", "other"),
-		readerPlugin(reviewed, true, 262144, "zzfmt"),
+	formats := readableFormats([]plugin.InstalledPlugin{
+		anyHomeFiller("someone-elses-plugin", true, 262144, "zzfmt", "other"),
+		anyHomeFiller(reviewed, true, 262144, "zzfmt"),
+	})
+	if len(formats) != 1 || formats["zzfmt"] != reviewed {
+		t.Fatalf("formats = %v", formats)
 	}
-	readers := projectReadersFrom(installed)
-	if reader, ok := readers["zzfmt"]; !ok || reader.plugin.Name != reviewed || reader.batch != 8 {
-		t.Fatalf("zzfmt reader = %+v ok=%v", reader, ok)
-	}
-	// A format only an unreviewed plugin declares has no reader at all.
-	if _, ok := readers["other"]; ok {
-		t.Fatal("an unreviewed plugin's reader was chosen")
-	}
-	// Disabled, or without room for one file's output: not a reader.
+	// Disabled, without room for one file's output, or an earlier release's
+	// reader: not one.
 	for name, candidate := range map[string]plugin.InstalledPlugin{
-		"disabled":         readerPlugin(reviewed, false, 262144, "zzfmt"),
-		"output too small": readerPlugin(reviewed, true, 1024, "zzfmt"),
+		"disabled":           anyHomeFiller(reviewed, false, 262144, "zzfmt"),
+		"output too small":   anyHomeFiller(reviewed, true, 1024, "zzfmt"),
+		"an earlier release": readerPlugin(reviewed, true, 262144, "zzfmt"),
 	} {
-		if len(projectReadersFrom([]plugin.InstalledPlugin{candidate})) != 0 {
-			t.Errorf("%s gave a reader", name)
+		if got := readableFormats([]plugin.InstalledPlugin{candidate}); len(got) != 0 {
+			t.Errorf("%s counts: %v", name, got)
 		}
 	}
 }
@@ -63,7 +70,7 @@ func TestReaderFor_NamesThePluginToUpdate(t *testing.T) {
 	if status, name := ReaderFor([]plugin.InstalledPlugin{old}, "reaper"); status != ReaderUpdatePlugin || name != entry.DisplayName || name == "" {
 		t.Fatalf("installed without a reader = %q, %q", status, name)
 	}
-	if status, name := ReaderFor([]plugin.InstalledPlugin{readerPlugin(entry.PluginID, true, 262144, "reaper")}, "reaper"); status != ReaderReady || name != "" {
+	if status, name := ReaderFor([]plugin.InstalledPlugin{anyHomeFiller(entry.PluginID, true, 262144, "reaper")}, "reaper"); status != ReaderReady || name != "" {
 		t.Fatalf("a reader = %q, %q", status, name)
 	}
 	if status, name := ReaderFor(nil, "reaper"); status != ReaderNone || name != "" {
@@ -77,7 +84,7 @@ func TestReaderFor_NamesThePluginToUpdate(t *testing.T) {
 
 func TestReaderUpdateName(t *testing.T) {
 	entry, _ := reviewedintegration.Get("ori_reaper")
-	old := plugin.InstalledPlugin{Name: entry.PluginID, Enabled: true}
+	old := readerPlugin(entry.PluginID, true, 262144, "reaper")
 	if got := ReaderUpdateName([]plugin.InstalledPlugin{old}); got != entry.DisplayName {
 		t.Fatalf("a reviewed plugin without a reader = %q, want %q", got, entry.DisplayName)
 	}
@@ -85,7 +92,7 @@ func TestReaderUpdateName(t *testing.T) {
 		"nothing installed":     nil,
 		"disabled":              {{Name: entry.PluginID, Enabled: false}},
 		"not a reviewed plugin": {{Name: "someone-elses-plugin", Enabled: true}},
-		"a plugin reads":        {readerPlugin(entry.PluginID, true, 262144, "reaper")},
+		"a plugin reads":        {anyHomeFiller(entry.PluginID, true, 262144, "reaper")},
 	} {
 		if got := ReaderUpdateName(installed); got != "" {
 			t.Errorf("%s: %q, want nothing to update", name, got)
@@ -96,7 +103,7 @@ func TestReaderUpdateName(t *testing.T) {
 // G6: a made-up format becomes readable by a reviewed plugin declaring it.
 func TestReaderStatus_FollowsWhatPluginsDeclare(t *testing.T) {
 	reviewed := reviewedPluginID(t)
-	if got := ReaderStatus([]plugin.InstalledPlugin{readerPlugin(reviewed, true, 262144, "zzfmt")}, "zzfmt"); got != ReaderReady {
+	if got := ReaderStatus([]plugin.InstalledPlugin{anyHomeFiller(reviewed, true, 262144, "zzfmt")}, "zzfmt"); got != ReaderReady {
 		t.Fatalf("made-up format = %q", got)
 	}
 	if got := ReaderStatus(nil, "zzfmt"); got != ReaderNone {
@@ -104,7 +111,7 @@ func TestReaderStatus_FollowsWhatPluginsDeclare(t *testing.T) {
 	}
 	// FR49: the format's reviewed app plugin is installed but has no reader yet.
 	entry, _ := reviewedintegration.Get("ori_reaper")
-	old := plugin.InstalledPlugin{Name: entry.PluginID, Enabled: true}
+	old := readerPlugin(entry.PluginID, true, 262144, "reaper")
 	if got := ReaderStatus([]plugin.InstalledPlugin{old}, "reaper"); got != ReaderUpdatePlugin {
 		t.Fatalf("installed without a reader = %q", got)
 	}

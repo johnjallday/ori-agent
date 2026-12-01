@@ -8,57 +8,16 @@ import (
 	"github.com/johnjallday/ori-agent/internal/reviewedintegration"
 )
 
-// App-plugin readers (assistant-reads-projects). An app plugin may declare one
-// read-only operation that reads project files for the formats it lists
-// (plugin.ProjectFactsRef). The host calls only readers of reviewed plugins:
-// there is no operating-system sandbox on the plugin process, so the reviewed
-// list is the gate (FR21). projectReader's fields are unexported and the only
-// way to one is projectReadersFrom, so no other path reaches a call.
+// What the installed app plugins can do for a project format. Only a reviewed
+// plugin counts: there is no operating-system sandbox on the plugin process, so
+// the reviewed list is the gate. A plugin that declares only the reader an earlier
+// Ori called (`project_facts`) still loads, and reads nothing.
 
-// projectReader is one reviewed, enabled plugin's reader.
-type projectReader struct {
-	plugin plugin.InstalledPlugin
-	// batch is how many files one call may carry.
-	batch int
-}
-
-// projectReadersFrom are the readers the host may call, by format: installed
-// plugins that are enabled, declare a reader, and are on the reviewed list.
-// When two declare one format the first by plugin name reads it, so a song is
-// read by one reader (FR39).
-func projectReadersFrom(installed []plugin.InstalledPlugin) map[string]projectReader {
-	sorted := append([]plugin.InstalledPlugin(nil), installed...)
-	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
-	readers := map[string]projectReader{}
-	for _, candidate := range sorted {
-		// A plugin with a filler is never called the old way, whatever it declares.
-		if !plugin.DeclaresProjectFacts(candidate) || plugin.DeclaresSheetFill(candidate) {
-			continue
-		}
-		if _, reviewed := reviewedintegration.ForPlugin(candidate.Name); !reviewed {
-			continue
-		}
-		batch := plugin.ProjectFactsBatchFiles(candidate)
-		if batch < 1 {
-			continue
-		}
-		for _, format := range plugin.ProjectFactsFormats(candidate) {
-			if _, taken := readers[format]; !taken {
-				readers[format] = projectReader{plugin: candidate, batch: batch}
-			}
-		}
-	}
-	return readers
-}
-
-// readableFormats are the formats an installed app plugin reads or fills, each
-// with the plugin's name: a reader's, or a reviewed filler's for any Home.
-// Whether one Home's own sheet can be filled is its fill request's answer.
+// readableFormats are the formats an installed, reviewed app plugin fills a sheet
+// for, for any Home, each with the plugin's name. Whether one Home's own sheet can
+// be filled is its fill request's answer.
 func readableFormats(installed []plugin.InstalledPlugin) map[string]string {
 	formats := map[string]string{}
-	for format, reader := range projectReadersFrom(installed) {
-		formats[format] = reader.plugin.Name
-	}
 	for _, candidate := range installed {
 		if _, reviewed := reviewedintegration.ForPlugin(candidate.Name); !reviewed || plugin.SheetFillBatchFiles(candidate) < 1 {
 			continue

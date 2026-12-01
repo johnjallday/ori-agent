@@ -629,71 +629,6 @@ export function librarySharingView(sharing, readOnly = false, songDetails = null
   return view;
 }
 
-// libraryFactsReadView words the Home assistant's newest song-reading turn
-// (assistant-reads-projects FR33, FR35): who is reading while it runs, and for
-// a stopped one why, with the one thing to do about it. Nothing when the read
-// finished or there is none. Try again on the Home is the root's own Scan; there
-// is no fallback reader behind any reason.
-export function libraryFactsReadView(run, role = 'assistant') {
-  if (!run || typeof run !== 'object') return null;
-  const who = String(run.agent_name || '').trim() || `Your ${role}`;
-  const targets = Number(run.targets) || 0;
-  const done = Math.max(0, targets - (Number(run.left) || 0));
-  if (run.status === 'started') {
-    return {
-      status: 'running',
-      text: `${who} is reading ${targets} ${targets === 1 ? 'song' : 'songs'}…`,
-      action: null
-    };
-  }
-  if (run.status !== 'stopped') return null;
-  const retry = { id: 'rescan', label: 'Try again' };
-  switch (run.reason) {
-    case 'no_model':
-      return {
-        status: 'stopped',
-        text: `${who} has no model, so the songs were not read.`,
-        action: { id: 'link', label: 'Choose a model', href: '/settings' },
-        retry
-      };
-    case 'assistant_missing':
-      return {
-        status: 'stopped',
-        text: `Your ${role} is gone, so the songs were not read.`,
-        action: null,
-        retry
-      };
-    case 'no_assistant':
-      return {
-        status: 'stopped',
-        text: `This Home has no ${role} to read the songs yet.`,
-        action: null
-      };
-    case 'plugin_update':
-      return {
-        status: 'stopped',
-        text: 'The plugin cannot read songs yet. Update it to read them.',
-        action: { id: 'link', label: 'Update', href: '/plugins' }
-      };
-    case 'plugin_failed':
-    case 'time_limit':
-      return {
-        status: 'stopped',
-        text: `Reading stopped after ${done} of ${targets} songs.`,
-        action: retry
-      };
-    case 'restarted':
-      return { status: 'stopped', text: 'Reading stopped when Ori restarted.', action: retry };
-    case 'details_off':
-      return { status: 'stopped', text: 'Song details are off for this Home.', action: null };
-    case 'no_call':
-    case 'model_error':
-      return { status: 'stopped', text: `${who} did not start the reading.`, action: retry };
-    default:
-      return null;
-  }
-}
-
 // The library's intro: what reading this Home's folders does. A Home whose
 // song-details switch is on also reads each project file's tempo, length and
 // track count and, when the owner agreed to it, the track names, markers and
@@ -2100,20 +2035,15 @@ export class ProjectLibraryPanel {
     }, FILL_POLL_MS);
   }
 
-  // The Home's fills (docs/architecture/home-sheet.md), or with an older plugin
-  // the assistant's song-reading turn: who is working, or why it stopped with its
-  // one action. It rides the summary read: no extra request. An older plugin's
-  // Try again is this Home's own Scan.
+  // The Home's fills (docs/architecture/home-sheet.md): who is working, or why it
+  // stopped with its one action. It rides the summary read: no extra request.
   renderFactsRead() {
     const box = document.getElementById('projectLibraryFactsRead');
     if (!box) return;
     const role = String(this.state?.sharing?.role_label || 'assistant');
-    const fill = this.summary?.fill;
-    let view = null;
-    if (!this.readOnly)
-      view = fill
-        ? libraryFillView(fill, { words: this.summary?.words, role })
-        : libraryFactsReadView(this.summary?.facts_read, role);
+    const view = this.readOnly
+      ? null
+      : libraryFillView(this.summary?.fill, { words: this.summary?.words, role });
     this.watchFill();
     box.hidden = !view;
     if (!view) return;
@@ -2128,12 +2058,11 @@ export class ProjectLibraryPanel {
       link.href = linkAction?.href || '#';
     }
     const pressed = ['rescan', 'fill', 'assistant'].includes(view.action?.id) ? view.action : null;
-    const retryAction = pressed || view.retry || null;
     const retry = document.getElementById('projectLibraryFactsReadRetry');
     if (retry) {
-      retry.dataset.fillAction = retryAction?.id || '';
-      retry.hidden = !retryAction;
-      retry.textContent = retryAction?.label || '';
+      retry.dataset.fillAction = pressed?.id || '';
+      retry.hidden = !pressed;
+      retry.textContent = pressed?.label || '';
       retry.disabled = this.busy;
     }
   }

@@ -273,7 +273,7 @@ document as `fill_requests`, at most 8, never pruning one that is working.
   repeated key returns the request it first created, and the same key with
   different content is a conflict.
 
-The manager asks with one tool, `home_library_fill_sheet`, which takes column
+**Built in group 4.** The manager asks with one tool, `home_library_fill_sheet`, which takes column
 IDs, row IDs or "all that need it", and a request key, and returns the ID,
 state and row count. It returns no row, path or value.
 
@@ -297,16 +297,25 @@ one tool, `fill_rows`, built for that run and offered to no other agent or run.
   nothing of them; the other calls go on. A details column a filler does not fill
   keeps what was saved for the same file.
 - The Home's "Try again" and the folder card's "Learn them" start one for every
-  row that needs it, and list nothing. While the released app plugin still
-  declares `project_facts`, those two controls keep the old read.
+  row that needs it, and list nothing.
 
 ## After a scan
 
-The manager's turn after a scan is told two counts: candidates with no ruling,
-and rows that need filling. A fill request ends that turn. A second bounded
-turn writes the brief when the fill ends; a scan with nothing to fill writes
-its brief in the first turn. A scan gets at most one brief. Ori never starts a
-fill by itself.
+**Built in group 4** (`internal/projectlibrary/sheet_turn.go`). The manager's turn
+after a scan is told two counts: candidates with no ruling, and rows that need
+filling. The second is a part of its own, with only `home_library_fill_sheet` and
+at most two model calls; an accepted request ends that turn (`reason: "filling"`).
+A second bounded turn, today's brief with its own caps, runs when a fill ends,
+whoever asked for it, while that scan is still the latest, has no brief and had no
+second turn (`after_fill` on the scan's receipt). A scan with nothing to fill, or
+nothing that can be filled now, writes its brief in the first turn. A manager that
+does not ask leaves no brief (`reason: "not_filled"`) until someone does. Only the
+last scan of a batch is told; the others end `superseded`. A scan gets at most one
+brief. Ori never starts a fill by itself.
+
+A scan reads nothing inside a file and is announced at once. A caller that must
+finish a reviewed step of its own on the same library revision holds its scans'
+announcements until it is done (`HoldScanEvents`).
 
 ## Where the code lives
 
@@ -326,11 +335,13 @@ noun for a project in all of them except the last.
 
 ## Retiring the old path
 
-The `project_facts` call path, `read_listed_songs` and the read turn are
-removed once both candidates have passed. The manifest key `project_facts` and
-the document's `facts_reads` stay decode-only, because both decode strictly and
-installed releases and saved Homes hold them. Saved facts stay, and a file that
-was read and has not changed is not read again.
+**Done in group 4.** The `project_facts` call path, `read_listed_songs`, the read
+turn and the rule that only a scan starts a read are gone. The manifest key
+`project_facts` and the document's `facts_reads` stay decode-only, because both
+decode strictly and installed releases and saved Homes hold them. An installed
+release that declares only `project_facts` loads, is never called, and counts as
+one to update. Saved facts stay, and a file that was read and has not changed is
+not read again.
 
 ## The Music package (`music-project-management`)
 
@@ -376,8 +387,8 @@ Ori's reviewed floors today are REAPER 0.13.0 (blueprint minimum 11) and Music
 0.6.0. After both releases are published and verified they move to 0.14.0
 (blueprint minimum 12) and 0.7.0, with the owner's approval, as the last Ori
 product commit. `validateContribution` requires a release to declare every
-feature its reviewed entry lists, and the entry lists `project_facts_v1`, so a
-0.14.0 candidate is refused until the owner approves removing that one line.
+feature its reviewed entry lists. The entry no longer lists `project_facts_v1`,
+which 0.14.0 replaces; the owner approved dropping that one line on 2026-11-30.
 
 An older Ori that does not know `home_sheet_v1` steps down to the previous
 release of each plugin.

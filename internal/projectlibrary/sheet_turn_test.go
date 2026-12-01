@@ -32,13 +32,13 @@ func (f *turnFills) Status(Scope) *FillStatus {
 
 type modelStep = func(context.Context, llm.ChatRequest) (*llm.ChatResponse, error)
 
-// newFillTurnFixture is a Home whose latest scan left unfilled rows; the fill
+// newFillTurnFixture is a Home whose latest scan left seven unfilled rows; the fill
 // tool answers reply and counts its calls.
-func newFillTurnFixture(t *testing.T, unfilled int, reply string) (*runFixture, *turnFills, *int) {
+func newFillTurnFixture(t *testing.T, reply string) (*runFixture, *turnFills, *int) {
 	t.Helper()
 	f := newBriefFixture(t)
 	f.runner.settle = 0
-	fills, asked := &turnFills{status: &FillStatus{Unfilled: unfilled}}, 0
+	fills, asked := &turnFills{status: &FillStatus{Unfilled: 7}}, 0
 	f.runner.host.Fills = fills
 	brief := f.runner.host.Tools
 	f.runner.host.Tools = func(authority ManagerAuthority) []toolapi.Tool {
@@ -91,7 +91,7 @@ func offeredTools(request llm.ChatRequest) string {
 }
 
 func TestFillTurn_TheManagerAsksAndItsBriefWaitsForTheFill(t *testing.T) {
-	f, _, asked := newFillTurnFixture(t, 7, acceptedFill)
+	f, _, asked := newFillTurnFixture(t, acceptedFill)
 	f.chat.steps = []modelStep{askForFill(), saveBrief(goodBrief)}
 	run := f.run(t)
 	if run.Status != runFinished || run.Reason != runFilling || run.AfterFill != nil || f.doc(t).CollectionBrief != nil || *asked != 1 || f.chat.calls() != 1 {
@@ -123,7 +123,7 @@ func TestFillTurn_TheManagerAsksAndItsBriefWaitsForTheFill(t *testing.T) {
 }
 
 func TestFillTurn_AFillThatEndedFirstStillGetsItsBriefOnce(t *testing.T) {
-	f, fills, _ := newFillTurnFixture(t, 7, acceptedFill)
+	f, fills, _ := newFillTurnFixture(t, acceptedFill)
 	f.chat.steps = []modelStep{func(ctx context.Context, request llm.ChatRequest) (*llm.ChatResponse, error) {
 		// It ends while the first turn is still running: nothing starts yet.
 		fills.status.Request = &FillRequest{ID: "fill-1", State: FillCompleted}
@@ -137,7 +137,7 @@ func TestFillTurn_AFillThatEndedFirstStillGetsItsBriefOnce(t *testing.T) {
 }
 
 func TestFillTurn_WhenTheManagerDoesNotAskThereIsNoBriefUntilSomeoneDoes(t *testing.T) {
-	f, _, asked := newFillTurnFixture(t, 7, acceptedFill)
+	f, _, asked := newFillTurnFixture(t, acceptedFill)
 	f.chat.steps = []modelStep{func(context.Context, llm.ChatRequest) (*llm.ChatResponse, error) {
 		return &llm.ChatResponse{Content: "Not now.", Usage: llm.Usage{TotalTokens: 50}}, nil
 	}, saveBrief(goodBrief)}
@@ -154,7 +154,7 @@ func TestFillTurn_WhenTheManagerDoesNotAskThereIsNoBriefUntilSomeoneDoes(t *test
 
 func TestFillTurn_NothingToWaitForWritesTheBriefNow(t *testing.T) {
 	// The request needs the owner after all.
-	f, _, asked := newFillTurnFixture(t, 7, `{"fill_id":"x","state":"needs_owner","reason":"no_model","rows":7}`)
+	f, _, asked := newFillTurnFixture(t, `{"fill_id":"x","state":"needs_owner","reason":"no_model","rows":7}`)
 	f.chat.steps = []modelStep{askForFill(), func(context.Context, llm.ChatRequest) (*llm.ChatResponse, error) {
 		return &llm.ChatResponse{Content: "It needs the owner.", Usage: llm.Usage{TotalTokens: 10}}, nil
 	}, saveBrief(goodBrief)}
@@ -170,7 +170,7 @@ func TestFillTurn_NothingToWaitForWritesTheBriefNow(t *testing.T) {
 		"no runner": func(f *runFixture, _ *turnFills) { f.runner.host.Fills = nil },
 		"no sheet":  func(f *runFixture, _ *turnFills) { f.noSheet = true },
 	} {
-		f, fills, asked := newFillTurnFixture(t, 7, acceptedFill)
+		f, fills, asked := newFillTurnFixture(t, acceptedFill)
 		set(f, fills)
 		f.chat.steps = []modelStep{saveBrief(goodBrief)}
 		run := f.run(t)
@@ -181,7 +181,7 @@ func TestFillTurn_NothingToWaitForWritesTheBriefNow(t *testing.T) {
 }
 
 func TestFillTurn_OnlyTheLastScanOfABatchAsks(t *testing.T) {
-	f, fills, asked := newFillTurnFixture(t, 7, acceptedFill)
+	f, fills, asked := newFillTurnFixture(t, acceptedFill)
 	f.chat.steps = []modelStep{askForFill()}
 	var newer Scan
 	fills.during = func() { newer = scanRoot(t, f.roots, f.scope, f.doc(t).Roots[0].ID, "newer-scan") }
@@ -202,7 +202,7 @@ func TestFillTurn_OnlyTheLastScanOfABatchAsks(t *testing.T) {
 
 func TestFillTurn_NoBriefAfterAFillWhenItShouldNotBe(t *testing.T) {
 	start := func() *runFixture {
-		f, _, _ := newFillTurnFixture(t, 7, acceptedFill)
+		f, _, _ := newFillTurnFixture(t, acceptedFill)
 		f.chat.steps = []modelStep{askForFill(), saveBrief(goodBrief)}
 		f.run(t)
 		return f
@@ -239,7 +239,7 @@ func TestFillTurn_NoBriefAfterAFillWhenItShouldNotBe(t *testing.T) {
 }
 
 func TestFillTurn_ASecondTurnThatFailsIsRecordedAndNotRerun(t *testing.T) {
-	f, _, _ := newFillTurnFixture(t, 7, acceptedFill)
+	f, _, _ := newFillTurnFixture(t, acceptedFill)
 	f.chat.steps = []modelStep{askForFill(), func(context.Context, llm.ChatRequest) (*llm.ChatResponse, error) {
 		return nil, errors.New("no answer")
 	}}
@@ -264,7 +264,7 @@ func TestFillTurn_ASecondTurnThatFailsIsRecordedAndNotRerun(t *testing.T) {
 }
 
 func TestFillTurn_ASecondTurnCutOffByARestartIsShownAndSwept(t *testing.T) {
-	f, _, _ := newFillTurnFixture(t, 7, acceptedFill)
+	f, _, _ := newFillTurnFixture(t, acceptedFill)
 	f.chat.steps = []modelStep{askForFill()}
 	f.run(t)
 	if claimed, err := f.library.claimBriefAfterFill(f.scope, f.scanID, "fill-1", "test-model"); err != nil || !claimed {

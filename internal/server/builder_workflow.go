@@ -993,7 +993,6 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 				b.chatHandler.SetRecentProjects(recents)
 			}
 		}
-		b.wireFactsRead()
 		b.wireSheetFill()
 	}
 	if b.workspaceFileStore != nil {

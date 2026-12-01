@@ -7,7 +7,9 @@ import (
 	"testing"
 
 	"github.com/johnjallday/ori-agent/internal/folderagent"
+	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
+	"github.com/johnjallday/ori-agent/internal/reviewedintegration"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -114,12 +116,27 @@ func TestFolderAgentLearn_SaysWhyAFillDidNotRun(t *testing.T) {
 	}
 }
 
-// A Home the hand-off does not reach keeps the old read, which lists again.
-func TestFolderAgentLearn_KeepsTheOldReadForAnOlderPlugin(t *testing.T) {
-	filler := &fakeFiller{}
-	f := newFillLearnFixture(t, filler)
-	f.learnAll(t, 3)
-	if len(filler.asks) != 0 || len(f.library.rootKeys) != 1 {
-		t.Fatalf("asks %d, listings %d", len(filler.asks), len(f.library.rootKeys))
+// In a Home nothing installed fills, an installed app plugin of an earlier release
+// says it needs its update; nothing is asked, and nothing is listed.
+func TestFolderAgentLearn_AnEarlierPluginSaysItNeedsItsUpdate(t *testing.T) {
+	entry, ok := reviewedintegration.Get("ori_reaper")
+	if !ok {
+		t.Fatal("no reviewed app plugin")
+	}
+	for name, test := range map[string]struct {
+		installed []plugin.InstalledPlugin
+		reason    string
+	}{
+		"an earlier release": {[]plugin.InstalledPlugin{{Name: entry.PluginID, Enabled: true, WorkspaceSurfaces: &plugin.SurfaceContribution{
+			ProjectFacts: &plugin.ProjectFactsRef{ServiceID: "svc", Operation: "project.facts.read", Formats: []string{"reaper"}}}}}, folderagent.LearningReasonPluginUpdate},
+		"no app plugin": {nil, ""},
+	} {
+		filler := &fakeFiller{}
+		f := newFillLearnFixture(t, filler)
+		f.songs.installed = func() ([]plugin.InstalledPlugin, error) { return test.installed, nil }
+		final, _ := f.learnAll(t, 3)
+		if final.Status != folderagent.LearningStopped || final.Reason != test.reason || len(filler.asks)+len(f.library.rootKeys) != 0 {
+			t.Errorf("%s: %+v, asks %d, listings %d", name, final, len(filler.asks), len(f.library.rootKeys))
+		}
 	}
 }

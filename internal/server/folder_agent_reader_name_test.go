@@ -25,8 +25,8 @@ func TestFolderAgentSongs_ReaderForSaysWhichPluginReadsAndWhichToUpdate(t *testi
 	}
 	reader := plugin.InstalledPlugin{Name: entry.PluginID, Enabled: true, WorkspaceSurfaces: &plugin.SurfaceContribution{
 		Services: []plugin.ContributedService{{ID: "svc", Operations: []plugin.ContributedOperation{{
-			ID: "project.facts.read", Policy: "read_only", TimeoutClass: "long", MaxOutputBytes: 262144}}}},
-		ProjectFacts: &plugin.ProjectFactsRef{ServiceID: "svc", Operation: "project.facts.read", Formats: []string{"reaper"}},
+			ID: "sheet.fill", Policy: "read_only", TimeoutClass: "long", MaxOutputBytes: 262144}}}},
+		SheetFill: &plugin.SheetFillRef{SchemaVersion: 1, ServiceID: "svc", Operation: "sheet.fill", Formats: []string{"reaper"}},
 	}}
 	cases := map[string]struct {
 		installed  func() ([]plugin.InstalledPlugin, error)
@@ -58,8 +58,8 @@ func TestFolderAgentSongs_ReaderNameIsTheReviewedListsNameForTheReadingPlugin(t 
 	}
 	reader := plugin.InstalledPlugin{Name: entry.PluginID, Enabled: true, WorkspaceSurfaces: &plugin.SurfaceContribution{
 		Services: []plugin.ContributedService{{ID: "svc", Operations: []plugin.ContributedOperation{{
-			ID: "project.facts.read", Policy: "read_only", TimeoutClass: "long", MaxOutputBytes: 262144}}}},
-		ProjectFacts: &plugin.ProjectFactsRef{ServiceID: "svc", Operation: "project.facts.read", Formats: []string{"zzfmt"}},
+			ID: "sheet.fill", Policy: "read_only", TimeoutClass: "long", MaxOutputBytes: 262144}}}},
+		SheetFill: &plugin.SheetFillRef{SchemaVersion: 1, ServiceID: "svc", Operation: "sheet.fill", Formats: []string{"zzfmt"}},
 	}}
 	cases := map[string]struct {
 		installed func() ([]plugin.InstalledPlugin, error)

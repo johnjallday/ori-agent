@@ -106,7 +106,7 @@ type Document struct {
 	Scans         []Scan         `json:"scans,omitempty"`
 	Digest        *LibraryDigest `json:"library_digest,omitempty"`
 	ProposalRuns  []ProposalRun  `json:"proposal_runs,omitempty"`
-	// FactsReads are the app assistant's read turns (assistant-reads-projects).
+	// FactsReads are an earlier Ori's read turns: decoded, never written or shown.
 	FactsReads   []FactsReadRun           `json:"facts_reads,omitempty"`
 	Dismissals   []ProposalDismissal      `json:"proposal_dismissals,omitempty"`
 	Sessions     []StudioSession          `json:"sessions,omitempty"`

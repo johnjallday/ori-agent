@@ -360,15 +360,11 @@ func cutSongNames(names *SongNames, room int) *SongNames {
 	return cut
 }
 
-// readsHoldNames says some read brought track names or markers.
-func readsHoldNames(reads []songFactsRead) bool {
-	for _, read := range reads {
-		if read.Names != nil && (len(read.Names.Tracks) > 0 || len(read.Names.Markers) > 0) {
-			return true
-		}
-	}
-	return false
-}
+// songNameCost is what a name costs against the stored-size budget: its bytes
+// as they will be written in JSON.
+func songNameCost(name string) int { return homesheet.TextCost(name) }
+
+func addLeftOut(n int) int { return min(n+1, maxSongLeftOut) }
 
 // namesAsCounts is the reads with each song's names reduced to how many there
 // were: the song is still marked as read under names, and the card can say how
@@ -385,39 +381,4 @@ func namesAsCounts(reads []songFactsRead) []songFactsRead {
 		}
 	}
 	return out
-}
-
-// songNameCost is what a name costs against the stored-size budget: its bytes
-// as they will be written in JSON.
-func songNameCost(name string) int { return homesheet.TextCost(name) }
-
-// nameCollector bounds the track names a reader returned: each cleaned with
-// songName, at most 128 within the byte budget, the rest counted as left out.
-// Markers and regions are bounded the same way by projectFactsNames. Everything
-// in it is bounded and it never grows with the input.
-type nameCollector struct {
-	tracks        []string
-	trackBytes    int
-	tracksLeftOut int
-}
-
-func newNameCollector() *nameCollector {
-	return &nameCollector{tracks: make([]string, 0, maxSongTracks)}
-}
-
-func addLeftOut(n int) int { return min(n+1, maxSongLeftOut) }
-
-// noteTrack takes the name of one track.
-func (c *nameCollector) noteTrack(raw []byte) {
-	name, ok := songName(raw)
-	if !ok {
-		return
-	}
-	cost := songNameCost(name)
-	if len(c.tracks) >= maxSongTracks || c.trackBytes+cost > maxSongNameBytes {
-		c.tracksLeftOut = addLeftOut(c.tracksLeftOut)
-		return
-	}
-	c.tracks = append(c.tracks, name)
-	c.trackBytes += cost
 }

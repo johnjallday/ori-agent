@@ -416,10 +416,8 @@ type ServerBuilder struct {
 	// projectStaffing decides how a project's roles share the Home's assistant.
 	assistantStaffing *setupjourney.AssistantStaffingAdapter
 	projectStaffing   *projectstaffing.Service
-	// projectFactsCall calls an app plugin's project reader (set with the
-	// plugins' surface lifecycle; nil until then).
-	projectFactsCall projectlibrary.ProjectFactsCaller
-	// sheetFillCall calls an app plugin's filler, set with it.
+	// sheetFillCall calls an app plugin's filler (set with the plugins' surface
+	// lifecycle; nil until then).
 	sheetFillCall projectlibrary.FillCaller
 	// libraryManagerRunner is the Home Manager's bounded turns after a scan.
 	libraryManagerRunner *projectlibrary.ManagerRunner
