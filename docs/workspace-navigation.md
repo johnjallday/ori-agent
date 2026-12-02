@@ -69,20 +69,41 @@ folder · read only**, **Anchored folder** (drawn first) or **Folder not found**
 Pressing one opens Files at that folder. A folder already drawn as a workspace of
 its own (a member, or a Home's fed folder) gets no second building.
 
-| Resources offered                     | New home                                                         |
-| ------------------------------------- | ---------------------------------------------------------------- |
-| New note                              | **Write a note** in the header; Files → Notes → **New note**     |
-| Select all, copy or delete notes      | Files → Notes: ⌘/Ctrl-click or Shift-click, then Copy or Delete  |
-| Open a note                           | Files → Notes → the note → **Edit**                              |
-| Browse workspace files                | Files → **Stored in Ori**                                        |
-| Upload files                          | **Add files or a folder** → Copy; Files → **Add files**          |
-| Copy folder into workspace…           | **Add files or a folder** → Copy → Choose a folder…; Files       |
-| Link folder                           | **Add files or a folder** → Link; Files → **Link a folder**      |
-| Open a linked folder                  | Its building on the Map; Files                                   |
-| Relink a missing folder               | Its building; the header notice; Files → **Relink…**             |
-| Project actions on the project folder | Files → the project folder's row                                 |
-| Open memory manager                   | The Agent memory building; Overview → Stations                   |
-| New conversation, open a conversation | Overview → **Conversations** (the HQ: its Sessions rail section) |
+Every ordinary workspace's Map also has, after **Agent memory**:
+
+- **Notes**: the workspace's own notes. Its panel opens over the Map with
+  **New note**, each note's **Edit**, picking several notes to **Copy** or
+  **Delete**, and **Open in Files**. The Personal HQ keeps its own Notes station
+  (My Notes); group maps draw their members instead.
+- **Stored in Ori**: the files Ori keeps for the workspace (uploads and copies).
+  Its sign counts them; pressing it opens Files → Stored in Ori.
+- **Filing**, an unbuilt station signed **Not built**, in a workspace with no
+  anchored folder once it has a linked folder and Filing is not added. Its
+  panel asks which linked folder (one folder is chosen for you); **Review
+  station build** adds Filing and opens Filing's review for that folder, and
+  **Not now** takes the plot off the Map. A linked
+  folder's row in Files offers the same (**Build a Filing station**, **Set up
+  Filing here** or **Open Filing station**). Nothing is scanned or moved until
+  the person allows it in the review. A Documents or Downloads workspace keeps
+  its Manager's Filing offer instead.
+
+Below 768px wide, every building stands in rows of three under the Manager's
+card and cannot be dragged; spots set by dragging apply on wider screens.
+
+| Resources offered                     | New home                                                          |
+| ------------------------------------- | ----------------------------------------------------------------- |
+| New note                              | **Write a note** in the header; the Notes building; Files → Notes |
+| Select all, copy or delete notes      | The Notes building; Files → Notes (⌘/Ctrl- or Shift-click)        |
+| Open a note                           | The Notes building → the note; Files → Notes → **Edit**           |
+| Browse workspace files                | The Stored in Ori building; Files → **Stored in Ori**             |
+| Upload files                          | **Add files or a folder** → Copy; Files → **Add files**           |
+| Copy folder into workspace…           | **Add files or a folder** → Copy → Choose a folder…; Files        |
+| Link folder                           | **Add files or a folder** → Link; Files → **Link a folder**       |
+| Open a linked folder                  | Its building on the Map; Files                                    |
+| Relink a missing folder               | Its building; the header notice; Files → **Relink…**              |
+| Project actions on the project folder | Files → the project folder's row                                  |
+| Open memory manager                   | The Agent memory building; Overview → Stations                    |
+| New conversation, open a conversation | Overview → **Conversations** (the HQ: its Sessions rail section)  |
 
 ## Plans: retired creation, supported API
 
