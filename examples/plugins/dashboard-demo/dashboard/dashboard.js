@@ -1,0 +1,102 @@
+/*
+ * The Releases page. It reads only the three data groups its manifest
+ * declares (workspace.summary, workspace.tickets, home.projects) and shows
+ * what happens when it asks for one it did not declare.
+ *
+ * Every value is rendered with textContent: project names and ticket titles
+ * are whatever someone typed.
+ */
+(function () {
+  const $ = function (selector) {
+    return document.querySelector(selector);
+  };
+
+  function item(title, meta) {
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    name.textContent = title;
+    li.appendChild(name);
+    if (meta) {
+      const extra = document.createElement('span');
+      extra.className = 'meta';
+      extra.textContent = meta;
+      li.appendChild(extra);
+    }
+    return li;
+  }
+
+  function showError(error) {
+    const box = $('[data-error]');
+    box.textContent = 'Ori said ' + (error.code || 'no') + ': ' + error.message;
+    box.hidden = false;
+  }
+
+  async function loadSummary() {
+    const summary = await Ori.invoke('workspace.summary', {});
+    $('[data-name]').textContent = summary.name;
+    const counts = summary.counts || {};
+    $('[data-sub]').textContent =
+      (counts.open_tasks || 0) + ' open tickets · ' + (counts.agents || 0) + ' agents';
+  }
+
+  async function loadProjects() {
+    const list = $('[data-projects]');
+    list.replaceChildren();
+    try {
+      const page = await Ori.invoke('home.projects.list', { limit: 50 });
+      page.projects.forEach(function (project) {
+        list.appendChild(item(project.name, project.stage || project.status || ''));
+      });
+      $('[data-projects-empty]').hidden = page.projects.length > 0;
+    } catch (error) {
+      // On a workspace that is not a Home, Ori answers not_a_home.
+      if (error.code === 'not_a_home') {
+        $('[data-projects-empty]').textContent = 'Projects appear when this page is open on a Home.';
+        $('[data-projects-empty]').hidden = false;
+        return;
+      }
+      throw error;
+    }
+  }
+
+  async function loadTickets() {
+    const list = $('[data-tickets]');
+    list.replaceChildren();
+    const page = await Ori.invoke('workspace.tasks.list', { status: 'open', limit: 25 });
+    page.tasks.forEach(function (ticket) {
+      list.appendChild(item(ticket.title, ticket.status));
+    });
+    $('[data-tickets-empty]').hidden = page.tasks.length > 0;
+  }
+
+  async function load() {
+    try {
+      await Ori.whenReady();
+      await Promise.all([loadSummary(), loadProjects(), loadTickets()]);
+    } catch (error) {
+      showError(error);
+    }
+  }
+
+  $('[data-try-notes]').addEventListener('click', async function () {
+    const result = $('[data-notes-result]');
+    try {
+      await Ori.invoke('workspace.notes.list', {});
+      result.textContent = 'Unexpected: Ori sent notes.';
+    } catch (error) {
+      result.textContent = 'Refused: ' + error.code;
+    }
+  });
+
+  // Refresh when the tab comes back into view, and stop when Ori ends the
+  // session (the plugin was disabled or updated).
+  let ended = false;
+  Ori.onVisibility(function (visible) {
+    if (visible && !ended) void load();
+  });
+  Ori.onEnded(function () {
+    ended = true;
+  });
+
+  void load();
+})();

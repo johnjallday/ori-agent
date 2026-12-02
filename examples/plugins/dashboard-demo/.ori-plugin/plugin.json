@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "name": "dashboard-demo",
+  "version": "0.1.0",
+  "protocol": { "min": 1, "max": 1 },
+  "requires_host_features": [
+    "independent_program_homes_v1",
+    "template_group_requirements_v1",
+    "plugin_dashboard_v1"
+  ],
+  "dashboard": {
+    "label": "Releases",
+    "entry_asset": "dashboard/index.html",
+    "reads": ["workspace.summary", "workspace.tickets", "home.projects"]
+  },
+  "blueprints": [
+    {
+      "id": "demo-project",
+      "version": 1,
+      "manifest": "blueprints/demo-project/template.json",
+      "skeleton": "blueprints/demo-project/project",
+      "capabilities": []
+    }
+  ],
+  "assistant_program_homes": [
+    {
+      "schema_version": 1,
+      "version": 1,
+      "id": "demo-home",
+      "station_name": "Demo Home",
+      "station_description": "A Home that groups the demo projects.",
+      "default_primary_name": "Demo Home Lead",
+      "hire_title": "Staff the Demo Home",
+      "roles": [
+        {
+          "id": "home_lead",
+          "label": "Home Lead",
+          "required": true,
+          "primary": true,
+          "role": "orchestrator",
+          "system_prompt": "Coordinate the demo projects linked to this Home."
+        }
+      ],
+      "stages": [{ "id": "start", "label": "Start", "accepted_completion_threshold": 0 }],
+      "reflection": {
+        "minimum_projects": 3,
+        "cadence_hours": 168,
+        "max_projects": 16,
+        "max_events_per_project": 16,
+        "max_candidates": 8,
+        "max_evidence": 8,
+        "rubric": "Suggest small improvements from approved evidence."
+      },
+      "allowed_project_attachments": [
+        {
+          "provider_plugin_id": "dashboard-demo",
+          "blueprint_id": "demo-project",
+          "project_team_id": "demo-project-team",
+          "project_team_schema_version": 1,
+          "min_project_team_version": 1,
+          "max_project_team_version": 1
+        }
+      ]
+    }
+  ]
+}

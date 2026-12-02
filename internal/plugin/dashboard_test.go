@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/workspace"
+	"github.com/johnjallday/ori-agent/internal/workspacedashboard"
 	"github.com/johnjallday/ori-agent/internal/workspacesurface"
 )
 
@@ -183,6 +185,158 @@ func TestSchemaDescribesTheDashboardAndEveryHostFeature(t *testing.T) {
 			t.Fatalf("dashboard definition does not require %q: %+v", field, def)
 		}
 	}
+	// The schema's data groups are the host's data groups, in the same order.
+	reads, _ := json.Marshal(def.Properties["reads"])
+	var readsSchema struct {
+		Items struct {
+			Enum []string `json:"enum"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(reads, &readsSchema); err != nil {
+		t.Fatal(err)
+	}
+	var groups []string
+	for _, group := range workspacedashboard.DataGroups() {
+		groups = append(groups, group.ID)
+	}
+	if !slices.Equal(readsSchema.Items.Enum, groups) {
+		t.Fatalf("schema data groups = %v, host = %v", readsSchema.Items.Enum, groups)
+	}
+	for _, field := range []string{"service_id", "operations"} {
+		if _, ok := def.Properties[field]; !ok {
+			t.Fatalf("dashboard definition has no %q", field)
+		}
+	}
+}
+
+func TestDashboardReadsAndOperationsAreValidated(t *testing.T) {
+	withReads := func(reads ...string) func(map[string]any) {
+		return func(d map[string]any) { d["dashboard"].(map[string]any)["reads"] = reads }
+	}
+	if _, err := ParseSurfaceContribution(dashboardOnlyManifest(withReads("home.projects", "workspace.tickets"))); err != nil {
+		t.Fatalf("declared data groups refused: %v", err)
+	}
+	for name, tc := range map[string]struct {
+		mutate func(map[string]any)
+		code   ContributionErrorCode
+	}{
+		"unknown group":           {withReads("workspace.secrets"), CodeComponentUnknown},
+		"operation id as a group": {withReads("workspace.tasks.list"), CodeComponentUnknown},
+		"group listed twice":      {withReads("workspace.tickets", "workspace.tickets"), CodeComponentDuplicate},
+		"operations with no service": {func(d map[string]any) {
+			d["dashboard"].(map[string]any)["operations"] = []string{"status.read"}
+		}, CodeComponentUnknown},
+		"unknown service": {func(d map[string]any) {
+			d["dashboard"].(map[string]any)["service_id"] = "missing"
+			d["dashboard"].(map[string]any)["operations"] = []string{"status.read"}
+		}, CodeComponentUnknown},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ParseSurfaceContribution(dashboardOnlyManifest(tc.mutate)); !ContributionErrorIs(err, tc.code) {
+				t.Fatalf("error = %v, want %s", err, tc.code)
+			}
+		})
+	}
+}
+
+// A plugin with a background program may let its page call its own
+// operations, but only ones its service declares, and none that wear a data
+// group's name.
+func TestDashboardServiceOperationsMustBelongToTheService(t *testing.T) {
+	var document map[string]any
+	if err := json.Unmarshal(canonicalSurfaceFixture(t), &document); err != nil {
+		t.Fatal(err)
+	}
+	document["requires_host_features"] = []string{HostFeaturePluginDashboardV1}
+	service := document["services"].([]any)[0].(map[string]any)
+	serviceID := service["id"].(string)
+	operationID := service["operations"].([]any)[0].(map[string]any)["id"].(string)
+	document["dashboard"] = map[string]any{
+		"label": "Releases", "entry_asset": "ui/dashboard.html",
+		"service_id": serviceID, "operations": []string{operationID},
+	}
+	data, _ := json.Marshal(document)
+	if _, err := ParseSurfaceContribution(data); err != nil {
+		t.Fatalf("a declared service operation was refused: %v", err)
+	}
+
+	document["dashboard"].(map[string]any)["operations"] = []string{"not.declared"}
+	data, _ = json.Marshal(document)
+	if _, err := ParseSurfaceContribution(data); !ContributionErrorIs(err, CodeComponentUnknown) {
+		t.Fatalf("undeclared service operation error = %v", err)
+	}
+
+	service["operations"].([]any)[0].(map[string]any)["id"] = workspacedashboard.OpWorkspaceSummary
+	document["dashboard"].(map[string]any)["operations"] = []string{workspacedashboard.OpWorkspaceSummary}
+	// Keep every other reference to the renamed operation consistent.
+	capability := document["capabilities"].([]any)[0].(map[string]any)
+	data, _ = json.Marshal(document)
+	if strings.Contains(string(data), `"`+operationID+`"`) {
+		// The fixture references the operation elsewhere; drop those
+		// references so only the collision is under test.
+		capability["surfaces"] = []any{}
+		capability["agent_operations"] = []any{}
+		capability["runtime_provider"] = nil
+		data, _ = json.Marshal(document)
+	}
+	if _, err := ParseSurfaceContribution(data); !ContributionErrorIs(err, CodeComponentDuplicate) ||
+		!strings.Contains(err.Error(), "reuses a data group operation id") {
+		t.Fatalf("data group operation id reused by a service error = %v", err)
+	}
+}
+
+// The binding grants exactly the declared groups' reads, with the policies the
+// user dashboard uses for the same reads, and nothing else.
+func TestDashboardBindingGrantsOnlyTheDeclaredGroups(t *testing.T) {
+	contribution, err := ParseSurfaceContribution(dashboardOnlyManifest(func(d map[string]any) {
+		d["dashboard"].(map[string]any)["reads"] = []string{"home.projects", "workspace.tickets"}
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed := installedDashboardPlugin(t, true)
+	installed.WorkspaceSurfaces = contribution
+	registry := workspacesurface.NewRegistry()
+	lifecycle := NewSurfaceLifecycle(registry, nil)
+	data := &recordingDataRuntime{}
+	lifecycle.SetDashboardDataRuntime(data)
+	if err := lifecycle.RegisterInstalled(installed); err != nil {
+		t.Fatal(err)
+	}
+	surface, _ := registry.Surface(DashboardKey("dashboard-demo"))
+	want := []string{workspacedashboard.OpHomeProjectsList, workspacedashboard.OpTasksList}
+	if !slices.Equal(surface.Surface.OperationIDs, want) || surface.Surface.ConfirmationEnabled {
+		t.Fatalf("surface operations = %v confirmation=%v", surface.Surface.OperationIDs, surface.Surface.ConfirmationEnabled)
+	}
+	binding, _ := registry.Binding(surface.Key)
+	if len(binding.Operations) != 2 {
+		t.Fatalf("binding operations = %v", binding.Operations)
+	}
+	_, policies := workspacedashboard.OperationsForGroups([]string{"workspace.tickets"})
+	tickets := binding.Operations[workspacedashboard.OpTasksList]
+	if tickets.Policy != workspacesurface.PolicyReadOnly || string(tickets.OutputSchema) != string(policies[workspacedashboard.OpTasksList].OutputSchema) {
+		t.Fatalf("tickets policy = %+v", tickets)
+	}
+	if _, err := binding.Runtime.Invoke(t.Context(), workspacesurface.Invocation{Operation: workspacedashboard.OpTasksList}); err != nil {
+		t.Fatalf("declared read did not reach the data runtime: %v", err)
+	}
+	if data.calls != 1 {
+		t.Fatalf("data runtime calls = %d", data.calls)
+	}
+	if _, err := binding.Runtime.Invoke(t.Context(), workspacesurface.Invocation{Operation: "workspace.notes.list"}); err == nil || data.calls != 1 {
+		t.Fatalf("an undeclared read reached the data runtime: %v (calls %d)", err, data.calls)
+	}
+}
+
+type recordingDataRuntime struct{ calls int }
+
+func (r *recordingDataRuntime) Status(context.Context, workspacesurface.WorkspaceContext) (workspacesurface.StationStatus, error) {
+	return workspacesurface.StationStatus{State: workspacesurface.StationReady}, nil
+}
+
+func (r *recordingDataRuntime) Invoke(context.Context, workspacesurface.Invocation) (workspacesurface.Result, error) {
+	r.calls++
+	return workspacesurface.Result{Output: json.RawMessage(`{"tasks":[]}`)}, nil
 }
 
 func installedDashboardPlugin(t *testing.T, enabled bool) InstalledPlugin {
@@ -267,6 +421,53 @@ func TestDashboardFilesAreInTheTrustedAssetDigest(t *testing.T) {
 	after, err := resolvePluginAssetDigest(descriptor)
 	if err != nil || after == before {
 		t.Fatalf("adding a dashboard file did not change the digest: %q -> %q (%v)", before, after, err)
+	}
+}
+
+// The copyable example in examples/plugins/dashboard-demo validates with the
+// same strict loader install uses, has no background program, and registers a
+// dashboard that grants exactly its declared reads (PRD 41).
+func TestDashboardExamplePluginValidatesAndRegisters(t *testing.T) {
+	root, err := filepath.Abs(filepath.Join("..", "..", "examples", "plugins", "dashboard-demo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	descriptor, err := Load(root, "", "")
+	if err != nil {
+		t.Fatalf("validate example: %v", err)
+	}
+	if err := prepareTrustedBlueprints(&descriptor); err != nil {
+		t.Fatalf("resolve example blueprint: %v", err)
+	}
+	contribution := descriptor.WorkspaceSurfaces
+	if contribution == nil || contribution.Dashboard == nil || len(contribution.Services) != 0 ||
+		len(contribution.AssistantProgramHomes) != 1 || len(descriptor.ResolvedBlueprints) != 1 || descriptor.TrustedAssetDigest == "" {
+		t.Fatalf("example components = %+v", descriptor)
+	}
+	registry := workspacesurface.NewRegistry()
+	lifecycle := NewSurfaceLifecycle(registry, nil)
+	lifecycle.SetDashboardDataRuntime(&recordingDataRuntime{})
+	installed := InstalledPlugin{
+		Name: descriptor.Name, Version: descriptor.Version, InstallDir: descriptor.InstallDir,
+		WorkspaceSurfaces: contribution, ComponentFingerprint: trustedComponentFingerprint(descriptor),
+		Generation: 1, Enabled: true,
+	}
+	if err := lifecycle.RegisterInstalled(installed); err != nil {
+		t.Fatalf("register example: %v", err)
+	}
+	surface, ok := registry.Surface(DashboardKey("dashboard-demo"))
+	if !ok || surface.Surface.Label != "Releases" {
+		t.Fatalf("example dashboard = %+v", surface)
+	}
+	want := []string{workspacedashboard.OpWorkspaceSummary, workspacedashboard.OpTasksList, workspacedashboard.OpHomeProjectsList}
+	if !slices.Equal(surface.Surface.OperationIDs, want) {
+		t.Fatalf("example operations = %v", surface.Surface.OperationIDs)
+	}
+	binding, _ := registry.Binding(surface.Key)
+	for _, asset := range []string{"dashboard/index.html", "dashboard/dashboard.js", "dashboard/dashboard.css", "dashboard/ori-bridge.js"} {
+		if _, err := workspacesurface.ReadAsset(binding, asset); err != nil {
+			t.Fatalf("example asset %s: %v", asset, err)
+		}
 	}
 }
 

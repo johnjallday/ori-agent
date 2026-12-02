@@ -18,10 +18,22 @@ import (
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/userprofile"
 	"github.com/johnjallday/ori-agent/internal/workspace"
+	"github.com/johnjallday/ori-agent/internal/workspacedashboard"
 	"github.com/johnjallday/ori-agent/internal/workspacesurface"
 )
 
 const maxBrokerBodyBytes = workspacesurface.MaxOperationInputBytes + (8 << 10)
+
+// CodeDataGroupNotDeclared refuses a plugin dashboard's read of a data group
+// its manifest did not declare. It is part of the author-facing contract.
+const CodeDataGroupNotDeclared = "data_group_not_declared"
+
+// isPluginDashboard reports a plugin's full-page dashboard. Capability
+// surfaces cannot use the workspace_view placement, so the pair identifies it.
+func isPluginDashboard(surface workspacesurface.RegisteredSurface) bool {
+	return surface.Owner.Kind == workspacesurface.OwnerPlugin &&
+		surface.Surface.Placement == workspacesurface.PlacementWorkspaceView
+}
 
 // WorkspaceStore is the canonical workspace read surface required for ownership
 // checks. The synchronized workspace store satisfies it.
@@ -447,6 +459,16 @@ func (h *Handler) InvokeOperation(w http.ResponseWriter, r *http.Request) {
 	operationID := strings.TrimSpace(input.OperationID)
 	operation, declared := binding.Operations[operationID]
 	if !declared || operation.ID != operationID || !contains(surface.Surface.OperationIDs, operationID) {
+		// A plugin dashboard asking for Ori data its manifest did not declare
+		// gets its own fixed code, so its author can tell "you did not ask
+		// for this" from "there is no such operation" (plugin dashboards
+		// PRD 11). Nothing is read either way.
+		if isPluginDashboard(surface) {
+			if _, isDataGroup := workspacedashboard.GroupForOperation(operationID); isDataGroup {
+				respondError(w, http.StatusForbidden, CodeDataGroupNotDeclared, "This page did not declare that data, so Ori does not send it.")
+				return
+			}
+		}
 		respondError(w, http.StatusNotFound, "operation_unknown", "That plugin operation is not available.")
 		return
 	}
@@ -500,6 +522,15 @@ func (h *Handler) InvokeOperation(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(callContext.Err(), context.DeadlineExceeded) {
 			respondError(w, http.StatusGatewayTimeout, "service_timeout", "The plugin service did not answer in time.")
 			return
+		}
+		// A host runtime's refusal (only host runtimes construct one) keeps
+		// its fixed code, e.g. not_a_home for a Home read elsewhere.
+		var refusal *workspacesurface.OperationRefusal
+		if errors.As(err, &refusal) {
+			if code, message, ok := refusal.Public(); ok {
+				respondError(w, http.StatusConflict, code, message)
+				return
+			}
 		}
 		respondError(w, http.StatusBadGateway, "service_unavailable", "The plugin service could not complete that operation.")
 		return

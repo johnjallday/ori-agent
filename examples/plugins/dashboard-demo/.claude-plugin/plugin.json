@@ -1,0 +1,7 @@
+{
+  "name": "dashboard-demo",
+  "version": "0.1.0",
+  "description": "A copyable plugin dashboard example: one Home, one project blueprint and a page that reads the Home's projects and tickets.",
+  "author": "Ori contributors",
+  "homepage": "https://github.com/johnjallday/ori-agent"
+}

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -53,6 +52,7 @@ type Runtime struct {
 	workspaces WorkspaceReader
 	notes      NoteReader
 	sessions   SessionReader
+	home       HomeReader
 }
 
 // NewRuntime creates the read-only dashboard runtime. Any dependency may be nil;
@@ -81,6 +81,8 @@ type listInput struct {
 	Limit  int    `json:"limit"`
 	Offset int    `json:"offset"`
 	Status string `json:"status"`
+	// Cursor pages the Home reads, which page by cursor rather than offset.
+	Cursor string `json:"cursor"`
 }
 
 func (in listInput) bounds(total int) (limit, offset int) {
@@ -170,13 +172,21 @@ func (r *Runtime) dispatch(ctx context.Context, invocation workspacesurface.Invo
 		// files never fails: a missing or unreadable directory is an empty
 		// listing, so one absent folder cannot blank the whole dashboard.
 		return r.files(invocation.Workspace, input), nil
+	case OpHomeProjectsList:
+		return r.homeProjects(ctx, workspaceID, input)
+	case OpHomeSheetRows:
+		return r.homeSheet(ctx, workspaceID, input)
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrOperationUnknown, invocation.Operation)
 	}
 }
 
+// isDeclaredOperation is the runtime's own vocabulary check behind the
+// broker's. The broker has already refused any operation the calling surface
+// did not declare, so a user dashboard can never reach a Home read here.
 func isDeclaredOperation(id string) bool {
-	return slices.Contains(operationIDs(), id)
+	_, known := allOperations()[id]
+	return known
 }
 
 // ---------------------------------------------------------------------------
