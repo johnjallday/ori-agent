@@ -220,7 +220,7 @@ worktree(s) per each plugin's `AGENTS.md`, named `<feature>` on `feature/<featur
 
 | ID | Prepared worktree under `$HOME/Projects/` |
 | --- | --- |
-| `music-project-management` | `music-project-management-worktrees/<feature>` |
+| `music-project-management` | `ori/plugins/music-project-management-worktrees/<feature>` |
 | `reaper-plugin` | `ori/plugins/reaper-plugin-worktrees/<feature>` |
 
 The normal `acceptEdits` provision step adds only verified directories to

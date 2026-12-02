@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 PLUGINS = {
-    "music-project-management": Path("music-project-management"),
+    "music-project-management": Path("ori/plugins/music-project-management"),
     "reaper-plugin": Path("ori/plugins/reaper-plugin"),
 }
 DENY = ["Bash(rm -rf:*)", "Bash(git push --force:*)", "Bash(git push -f:*)",
