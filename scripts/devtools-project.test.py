@@ -122,7 +122,7 @@ raise SystemExit(int(os.environ.get('SERVER_EXIT', '0')))
         return plan
 
     def plugin_fixture(self, name):
-        root = self.home / "Projects" / ("ori/plugins" if name == "reaper-plugin" else "") / name
+        root = self.home / "Projects/ori/plugins" / name
         tree = root.with_name(name + "-worktrees") / "demo"
         self.command(["git", "init", "-qb", "main", root])
         self.command(["git", "remote", "add", "origin", f"https://github.com/johnjallday/{name}.git"], root)
