@@ -17,6 +17,7 @@ import {
   resetFolderAgentChat,
   syncFolderReport
 } from './folder-agent-chat.js';
+import { rememberMessageText } from './reply-markdown.js';
 
 // A DOM just big enough for the module: a tree, dataset, attribute
 // selectors ([attr] and [attr="value"]), after(), remove() and focus.
@@ -307,6 +308,42 @@ test('while the question is asked the drawer shows the lead-in, and the stored w
   assert.equal(wordsOf(row), stored);
   assert.equal(row.dataset.folderAgentStored, undefined);
   assert.equal(shown(), 1);
+});
+
+test('a reply drawn as Markdown shows the lead-in as plain text, then is drawn again from its stored text', () => {
+  resetFolderAgentChat();
+  const doc = fakeDoc();
+  const win = fakeWin();
+  const lead = 'I looked around Albums. One question first:';
+  const stored = `${lead}\n\n| Folder | Kind |\n|---|---|\n| Albums | music |`;
+  // The row as reply-markdown.js leaves it: the bubble holds a body element
+  // with the formatted reply, and the stored text is kept beside the row.
+  const row = doc.createElement('div');
+  row.dataset.leadMessageId = 'q';
+  const bubble = doc.createElement('div');
+  const body = doc.createElement('div');
+  body.dataset.replyBody = '';
+  body.textContent = 'Folder Kind Albums music';
+  bubble.append(body);
+  row.append(bubble);
+  row.firstElementChild = bubble;
+  rememberMessageText(row, stored);
+  const transcript = doc.createElement('div');
+  transcript.append(row);
+  const card = cardFactory(doc);
+  const publish = (chat, state = 'reported') =>
+    publishFolderAgentChat({ workspaceID: 'ws-1', raw: raw(chat, state), card }, { win });
+
+  publish({ session_id: 's', message_id: 'q', unread: true, lead });
+  attachFolderAgentChatCard(transcript, 'ws-1', { doc, win });
+  assert.equal(body.textContent, lead);
+  assert.equal(row.dataset.folderAgentStored, stored, 'the stored text, not the formatted page');
+
+  publish({ session_id: 's', message_id: 'q', unread: false, lead: '' }, 'setting_up');
+  attachFolderAgentChatCard(transcript, 'ws-1', { doc, win });
+  // No renderer in this test, so the stored text comes back as plain text.
+  assert.equal(body.textContent, stored);
+  assert.equal(row.dataset.folderAgentStored, undefined);
 });
 
 test('the lead-in is plain text and goes back when a newer report moves the card on', () => {

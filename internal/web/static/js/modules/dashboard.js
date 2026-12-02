@@ -2058,6 +2058,8 @@
     var els = getHomeAssistantElements();
     var conversation = els.conversation;
     if (!conversation) return null;
+    // Anything the owner sends withdraws an agent's offer (keep-reply-as-note FR39).
+    if (role === 'user') window.PersonalAssistantEntryReplies?.withdrawOffers?.(conversation);
     var scroll = conversation.closest('.personal-assistant-panel__scroll') || conversation;
     var transcriptOwner = scroll !== conversation && window.PersonalAssistantTranscript;
     transcriptOwner?.prepareAppend?.();
@@ -2082,6 +2084,7 @@
 
     var messageText = typeof text === 'string' ? text : String(text == null ? '' : text);
     var structuredText = formatHomeAssistantStructuredMessage(messageText);
+    var replyMarkdown = window.OriReplyMarkdown;
     var bubble = document.createElement('div');
     bubble.style.maxWidth = '85%';
     bubble.style.padding = '0.55rem 0.75rem';
@@ -2114,8 +2117,20 @@
         'var(--font-family-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace)';
       pre.textContent = structuredText;
       bubble.appendChild(pre);
+    } else if (role !== 'user' && replyMarkdown && typeof replyMarkdown.fill === 'function') {
+      // An agent's reply shows its Markdown, sanitized (reply-markdown.js); the
+      // owner's own words stay exactly as typed. Without the renderer or the
+      // sanitizer the body falls back to plain text.
+      var body = document.createElement('div');
+      replyMarkdown.fill(body, messageText);
+      bubble.appendChild(body);
     } else {
       bubble.textContent = messageText;
+    }
+    // What Remember, the folder report's lead-in and Keep read: the stored
+    // text, never the formatted page.
+    if (replyMarkdown && typeof replyMarkdown.remember === 'function') {
+      replyMarkdown.remember(row, messageText);
     }
 
     row.appendChild(bubble);
@@ -14080,7 +14095,11 @@
         });
       }
       var responseText = String((data && data.response) || '').trim();
+      // Only a row that shows the stored reply itself names it; a host
+      // sentence drawn in its place is not something to keep.
+      var showsStoredReply = Boolean(responseText);
       if (isLikelyHomeAssistantRawToolPayload(responseText, data)) {
+        showsStoredReply = false;
         responseText =
           name +
           ' checked the workspace context but returned raw tool data instead of a reply. Please retry or open chat.';
@@ -14092,6 +14111,17 @@
         appendHomeAssistantMessage('assistant', responseText),
         recipient
       );
+      var storedReplyId = String((data && data.message_id) || '').trim();
+      if (row && showsStoredReply && storedReplyId) {
+        // The same marks a reloaded thread carries, so the reply can be kept
+        // now, without reading the session again.
+        row.dataset.leadMessageId = storedReplyId;
+        row.dataset.leadSessionId = String(session.id);
+      }
+      // Keep on the new reply, and the one offer the agent attached to it.
+      window.PersonalAssistantEntryReplies?.decorate?.(getHomeAssistantElements().conversation, {
+        offer: data && data.reply_offer
+      });
       window.PersonalAssistantTranscript?.reply?.(row);
     } catch (error) {
       dashLog.debug('Entry agent turn failed', { error: (error && error.message) || error });

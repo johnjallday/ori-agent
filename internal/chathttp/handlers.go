@@ -406,6 +406,12 @@ func (h *Handler) storeMessageInSession(ctx context.Context, sessionID, role, co
 			"role":       role,
 			"error":      err,
 		})
+		return
+	}
+	if msg.Role == session.RoleAssistant {
+		turn := chatTurnOf(ctx)
+		turn.storedReply(msg.ID)
+		h.saveTurnOffer(ctx, turn, msg.ID, content)
 	}
 }
 
@@ -618,6 +624,10 @@ func (h *Handler) tryHandleUtilityDirect(
 	}), []ActionReceipt{receipt})
 	if err != nil {
 		payload["error"] = err.Error()
+	} else {
+		// A successful answer is an ordinary reply; a failed one stays an
+		// error row the drawer offers nothing on.
+		payload = attachReplyRecord(baseCtx, payload)
 	}
 	writeJSONResponse(w, attachPlannerDecision(payload, plannerDecision))
 	return true
@@ -987,6 +997,10 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	if !orihttp.ParseJSONBody(w, r, &req) {
 		return
 	}
+	// Every path below stores its reply through storeMessageInSession, which
+	// records the stored reply on this turn (chat_turn.go).
+	turnCtx, _ := withChatTurn(r.Context())
+	r = r.WithContext(turnCtx)
 	q := strings.TrimSpace(req.Question)
 	if req.WorkflowResponse != nil {
 		workflowPrompt, err := buildPromptFromWorkflowResponse(req.WorkflowResponse)
@@ -1249,6 +1263,9 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		// Only a foreground owner conversation gets the optional read, never
 		// the shared workspace-tool factory, planner, task runner or direct tool.
 		h.attachRecentChatView(r, req.RouteContext, normalizedRouteContext, executionAgent, ag)
+		// Likewise the offer button: only the owner's own drawer turn with
+		// the workspace's entry agent (reply_offer_tool.go, FR34).
+		h.attachReplyOffer(r, req.RouteContext, normalizedRouteContext, executionAgent, ag)
 		tools = h.buildChatToolList(ag, current, invokedSkill)
 	}
 

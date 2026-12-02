@@ -172,9 +172,19 @@
   -->
   <script defer src="/js/modules/ori-guide-coachmarks.js"></script>
   <script defer src="/js/modules/ori-guide.js"></script>
+  <!-- The vendored Markdown renderer and sanitizer, once for every page: the
+       drawer shows agents' replies through them wherever it opens, and the
+       pages that render Markdown themselves (notes, MCP, workspaces) use the
+       same copies. Static files, no request on load. -->
+  <script defer src="/js/vendor/marked-14.1.4.min.js" integrity="sha384-lqPzN0kmFw9t2syAMwVPM4VbAyqsz/lPyYWbb2Xt6nSPM0WPNrpSWCUBgdcAdgnC"></script>
+  <script defer src="/js/vendor/dompurify-3.1.6.min.js" integrity="sha384-+VfUPEb0PdtChMwmBcBmykRMDd+v6D/oFmB3rZM/puCMDYcIvF968OimRh4KQY9a"></script>
   <!-- One shared work controller on every drawer host. Page-local copies would
        double-register handlers; initialization waits for DOMContentLoaded. -->
   <script defer src="/js/modules/dashboard.js"></script>
+  <!-- An agent's reply in the drawer as sanitized Markdown (window.OriReplyMarkdown
+       for dashboard.js). Before the drawer's modules: their first thread load
+       draws replies through it. It fetches nothing. -->
+  <script type="module" src="/js/modules/reply-markdown.js"></script>
   <script type="module" src="/js/modules/personal-assistant-transcript.js"></script>
   <script type="module" src="/js/modules/personal-assistant-panel.js"></script>
   <script type="module" src="/js/modules/personal-assistant-conversation.js"></script>

@@ -44,8 +44,10 @@ type Handler struct {
 	documentsWitness        func(string, time.Time) string
 	managedFilingRoot       func(string, string) (filejanitor.ManagedRoot, error)
 	hireConversationAllowed func(context.Context, string, string) bool
-	store                   session.HybridStore
-	workspaceStore          *workspace.FileStore // optional folder-based workspace store
+	// replyNoteModel is the conversation agent's model, for "Turn into a note".
+	replyNoteModel ReplyNoteModel
+	store          session.HybridStore
+	workspaceStore *workspace.FileStore // optional folder-based workspace store
 	// workspaceTaskStore is the primary (SyncStore-wrapped) workspace store used
 	// for task mutations such as the entry-agent claim sweep. It must be the same
 	// store orchestration reads from (SQLite primary + disk write-through), not
@@ -479,6 +481,25 @@ func (h *Handler) HandleSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Turn a reply into a note, step one (the agent organizes it):
+	// /api/sessions/{id}/reply-notes/draft
+	if sessionID, ok := strings.CutSuffix(path, "/reply-notes/draft"); ok && !strings.Contains(sessionID, "/") {
+		h.handleReplyNoteDraft(w, r, sessionID)
+		return
+	}
+
+	// Turn a reply into a note, step two (save): /api/sessions/{id}/reply-notes
+	if sessionID, ok := strings.CutSuffix(path, "/reply-notes"); ok && !strings.Contains(sessionID, "/") {
+		h.handleReplyNotes(w, r, sessionID)
+		return
+	}
+
+	// "Not now" on a reply's offer: /api/sessions/{id}/reply-offer/dismiss
+	if sessionID, ok := strings.CutSuffix(path, "/reply-offer/dismiss"); ok && !strings.Contains(sessionID, "/") {
+		h.handleReplyOfferDismiss(w, r, sessionID)
+		return
+	}
+
 	// Handle collection-level requests
 	switch r.Method {
 	case http.MethodGet:
@@ -592,7 +613,7 @@ func (h *Handler) getSession(w http.ResponseWriter, r *http.Request, id string) 
 		return
 	}
 
-	orihttp.WriteJSON(w, sess)
+	orihttp.WriteJSON(w, h.sessionReplyView(r.Context(), sess))
 }
 
 // updateSession handles PUT/PATCH /api/sessions/{id}.

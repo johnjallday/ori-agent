@@ -207,6 +207,9 @@ func (b *ServerBuilder) initializeHandlers() {
 			return resolveTemplatesRoot(b.configManager)
 		})
 		b.sessionHandler.SetAgentStore(b.st)
+		// "Turn into a note" asks the conversation's agent, on its own model, to
+		// organize the reply; resolved per press.
+		b.sessionHandler.SetReplyNoteModel(b.replyNoteModel)
 		// Turning a Home's song details off also drops what the folder's agent wrote
 		// from them. The folder agent is looked up when the switch is used, so it
 		// does not matter which of the two is wired first.

@@ -71,11 +71,11 @@ func (h *Handler) handleClaudeChat(w http.ResponseWriter, r *http.Request, ag *r
 	// Store assistant response in session
 	h.storeMessageInSession(baseCtx, sessionID, "assistant", text)
 
-	writeJSONResponse(w, attachPlannerDecision(attachRouteMetadata(map[string]any{
+	writeJSONResponse(w, attachReplyRecord(baseCtx, attachPlannerDecision(attachRouteMetadata(map[string]any{
 		"response": text,
 	}, chatRouteMetadata{
 		Mode: routeModeAssistantChat,
-	}), plannerDecision))
+	}), plannerDecision)))
 }
 
 // handleClaudeToolCalls handles tool execution for Claude via the shared
