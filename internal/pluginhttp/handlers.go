@@ -11,6 +11,7 @@ import (
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/mcp"
+	"github.com/johnjallday/ori-agent/internal/outsidefetch"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/pluginkeys"
 )
@@ -52,8 +53,11 @@ type Handler struct {
 	replacementMu       sync.RWMutex
 	reviewedReplacement ReviewedReplacement
 
-	keysMu sync.RWMutex
-	keys   *pluginkeys.Store
+	// keysMu guards the key store and the request record, both installed
+	// after construction.
+	keysMu   sync.RWMutex
+	keys     *pluginkeys.Store
+	requests *outsidefetch.RequestLog
 }
 
 // NewHandler builds the plugin manager over Ori's MCP config manager + runtime
@@ -337,6 +341,11 @@ func (h *Handler) UninstallHandler(w http.ResponseWriter, r *http.Request) {
 		response["keys_deleted"] = cleanup.Deleted
 		response["keys_unreachable_vaults"] = cleanup.Unreachable
 		response["keys_cleanup_failed"] = !ok
+	}
+	// Its request record goes too: the details page that showed it is gone,
+	// and a reinstall starts with an empty record.
+	if h.requestLog() != nil {
+		response["requests_deleted"] = h.forgetRequests(name)
 	}
 	orihttp.WriteJSON(w, response)
 }

@@ -106,6 +106,75 @@ test('cached status redraws cannot erase a failed plugin-list refresh', async ()
   }
 });
 
+// Plugin dashboards PRD 35-38: the plugin's row lists each key with the host
+// it is sent to and whether it is saved, offers Ori's own key actions, and
+// has the request record. Nothing in it is a key.
+test('the plugin row lists keys with their state and the request record', async () => {
+  const list = { ...element(), contains: () => false };
+  const plugin = {
+    name: 'dashboard-demo',
+    version: '0.1.0',
+    format: 'claude',
+    enabled: true,
+    dashboard: {
+      Label: 'Releases',
+      Hosts: [{ Host: 'reqres.in', Reason: 'a team' }],
+      Keys: [
+        { ID: 'reqres', Label: 'ReqRes API key', Host: 'reqres.in', Header: 'x-api-key' },
+        { ID: 'second', Label: 'Second key', Host: 'reqres.in', Header: 'x-api-key' },
+        { ID: 'third', Label: 'Third key', Host: 'reqres.in', Header: 'x-api-key' }
+      ]
+    },
+    key_states: [
+      { id: 'reqres', state: 'set', vault_name: 'Personal' },
+      { id: 'second', state: 'locked', vault_name: 'Work' },
+      { id: 'third', state: 'missing' }
+    ]
+  };
+  const sandbox = vm.createContext({
+    document: {
+      activeElement: null,
+      addEventListener() {},
+      getElementById: id => (id === 'pluginList' ? list : null)
+    },
+    window: {
+      PluginLifecycle: {
+        request: async () => ({ ok: true, data: { plugins: [plugin] } }),
+        dashboardModel: raw => ({
+          label: raw.Label,
+          reads: [],
+          operations: [],
+          hosts: raw.Hosts.map(entry => ({ host: entry.Host, reason: entry.Reason })),
+          sendsReads: false,
+          keys: raw.Keys.map(entry => ({ id: entry.ID, label: entry.Label, host: entry.Host }))
+        }),
+        capitalize: value => value,
+        LIFECYCLE_LABELS: { ENABLED: 'enabled', DISABLED: 'disabled' }
+      },
+      PluginUpdateNotifications: {
+        escapeHTML: value => String(value).replace(/</g, '&lt;'),
+        indexUpdates: () => new Map(),
+        pluginNotice: () => null,
+        createController() {
+          return { refresh() {}, start() {}, stop() {} };
+        }
+      }
+    }
+  });
+  vm.runInContext(PLUGINS_PAGE_SOURCE, sandbox, { filename: 'plugins.js' });
+  await sandbox.window.loadPlugins();
+  const html = list.innerHTML;
+  assert.match(html, /Asks for these keys/);
+  assert.match(html, /ReqRes API key<\/span> — sent to reqres\.in/);
+  assert.match(html, /Saved in your vault “Personal”/);
+  assert.match(html, /data-plugin-key-row="reqres" data-plugin-key-state="set"/);
+  assert.match(html, /data-plugin-action="key-add"[^>]*data-plugin-key="reqres">Replace/);
+  assert.match(html, /data-plugin-action="key-unlock"[^>]*data-plugin-key="second">Unlock/);
+  assert.match(html, /data-plugin-action="key-add"[^>]*data-plugin-key="third">Add key/);
+  assert.match(html, /data-plugin-requests data-plugin-name="dashboard-demo"/);
+  assert.match(html, /<summary>Outside requests<\/summary>/);
+});
+
 function element() {
   return {
     dataset: {},

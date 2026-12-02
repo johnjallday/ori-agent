@@ -129,3 +129,28 @@
   gap: 0.35rem;
   margin: 0;
 }
+
+/* The request record on the Plugins page. */
+.plugin-requests > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.plugin-requests-body {
+  margin-top: 0.35rem;
+}
+
+.plugin-requests-table {
+  font-size: 0.82rem;
+}
+
+.plugin-requests-table th,
+.plugin-requests-table td {
+  white-space: nowrap;
+}
+
+.plugin-requests-table td.plugin-requests-address {
+  max-width: 28rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

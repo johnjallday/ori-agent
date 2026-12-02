@@ -113,6 +113,10 @@
     list.innerHTML = installedCache.length
       ? installedCache.map(renderPlugin).join('')
       : '<p class="text-muted mb-0">No plugins installed yet.</p>';
+    // A request record that was open stays open, with current entries.
+    list.querySelectorAll('[data-plugin-requests][open]').forEach(details => {
+      void loadRequestRecord(details);
+    });
     if (focused && focused.action) {
       const again = Array.from(list.querySelectorAll('[data-plugin-action]')).find(
         button =>
@@ -627,6 +631,111 @@
     );
   }
 
+  // The request record (PRD 37, 38): what the plugin's page asked Ori to
+  // fetch, newest first. It is read when opened, and stays open across the
+  // list's redraws.
+  const openRequestRecords = new Set();
+  let workspaceNamesPromise = null;
+
+  function requestsRow(p, dashboard) {
+    if (!Array.isArray(dashboard.hosts) || !dashboard.hosts.length) return '';
+    const name = esc(p.name);
+    const open = openRequestRecords.has(p.name);
+    return (
+      '<details class="plugin-requests mt-1" data-plugin-requests data-plugin-name="' +
+      name +
+      '"' +
+      (open ? ' open' : '') +
+      '><summary>Outside requests</summary>' +
+      '<div class="plugin-requests-body" data-plugin-requests-body>' +
+      '<p class="text-muted mb-0">Loading…</p></div></details>'
+    );
+  }
+
+  // Workspace names by id, read once per page from the workspace list.
+  function workspaceNames() {
+    if (!workspaceNamesPromise) {
+      workspaceNamesPromise = api('GET', '/api/workspaces')
+        .then(data => {
+          const names = new Map();
+          JSON.stringify(data, (key, value) => {
+            if (value && typeof value === 'object' && value.id && value.name)
+              names.set(String(value.id), String(value.name));
+            return value;
+          });
+          return names;
+        })
+        .catch(() => new Map());
+    }
+    return workspaceNamesPromise;
+  }
+
+  function formatSize(bytes) {
+    const size = Number(bytes) || 0;
+    if (size < 1024) return size + ' B';
+    if (size < 1024 * 1024) return (size / 1024).toFixed(1) + ' KB';
+    return (size / 1024 / 1024).toFixed(1) + ' MB';
+  }
+
+  async function loadRequestRecord(details) {
+    const name = details.getAttribute('data-plugin-name') || '';
+    const body = details.querySelector('[data-plugin-requests-body]');
+    if (!body) return;
+    try {
+      const [record, names] = await Promise.all([
+        api('GET', '/api/plugins/' + encodeURIComponent(name) + '/requests'),
+        workspaceNames()
+      ]);
+      const entries = (record && record.requests) || [];
+      const intro =
+        '<p class="small text-muted mb-1">The newest ' +
+        esc(String((record && record.limit) || 200)) +
+        ' requests this plugin’s page asked Ori to make, sent or refused. Ori never records a key, a query string or what came back.</p>';
+      if (!entries.length) {
+        body.innerHTML =
+          intro +
+          '<p class="text-muted mb-0" data-plugin-requests-empty>No outside requests yet.</p>';
+        return;
+      }
+      body.innerHTML =
+        intro +
+        '<div class="table-responsive"><table class="table table-sm plugin-requests-table mb-0">' +
+        '<thead><tr><th scope="col">When</th><th scope="col">Workspace</th><th scope="col">Address</th>' +
+        '<th scope="col">Result</th><th scope="col">Size</th><th scope="col">Key</th></tr></thead><tbody>' +
+        entries
+          .map(entry => {
+            const when = new Date(entry.at);
+            const refused = Boolean(entry.code);
+            return (
+              '<tr data-plugin-request' +
+              (refused ? ' data-plugin-request-refused' : '') +
+              '><td>' +
+              esc(isNaN(when.getTime()) ? '' : when.toLocaleString()) +
+              '</td><td>' +
+              esc(names.get(String(entry.workspace_id)) || entry.workspace_id || '') +
+              '</td><td class="plugin-requests-address">' +
+              esc((entry.host || '') + (entry.path || '')) +
+              '</td><td>' +
+              (refused
+                ? '<span class="ui-status-warning">Refused: ' + esc(entry.code) + '</span>'
+                : esc(String(entry.status))) +
+              '</td><td>' +
+              esc(refused ? '—' : formatSize(entry.size)) +
+              '</td><td>' +
+              (entry.key_attached ? 'Sent' : '—') +
+              '</td></tr>'
+            );
+          })
+          .join('') +
+        '</tbody></table></div>';
+    } catch (e) {
+      body.innerHTML =
+        '<p class="ui-status-danger mb-0">Could not read the outside requests: ' +
+        esc(e.message) +
+        '</p>';
+    }
+  }
+
   async function keyDialogModule() {
     return import('/js/modules/plugin-key-dialog.js');
   }
@@ -697,6 +806,7 @@
       reads +
       hostsRows(dashboard) +
       keysRows(p, dashboard) +
+      requestsRow(p, dashboard) +
       (dashboard.operations.length
         ? '<div>Runs its own operations from the page: ' +
           esc(dashboard.operations.join(', ')) +
@@ -805,6 +915,23 @@
     const list = byId('pluginList');
     if (!list || list.dataset.actionsWired) return;
     list.dataset.actionsWired = '1';
+    // A request record is read when opened. toggle does not bubble, so it is
+    // caught on its way down.
+    list.addEventListener(
+      'toggle',
+      event => {
+        const details = event.target;
+        if (!details || !details.matches || !details.matches('[data-plugin-requests]')) return;
+        const name = details.getAttribute('data-plugin-name') || '';
+        if (details.open) {
+          openRequestRecords.add(name);
+          void loadRequestRecord(details);
+        } else {
+          openRequestRecords.delete(name);
+        }
+      },
+      true
+    );
     list.addEventListener('click', event => {
       const button = event.target.closest('[data-plugin-action]');
       if (!button || !list.contains(button)) return;

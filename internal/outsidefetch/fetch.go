@@ -113,8 +113,10 @@ type Fetcher struct {
 	timeout   time.Duration
 	now       func() time.Time
 
-	keysMu sync.RWMutex
-	keys   KeySource
+	// keysMu guards the two hooks installed after construction.
+	keysMu   sync.RWMutex
+	keys     KeySource
+	recorder Recorder
 
 	mu         sync.Mutex
 	windows    map[string][]time.Time
@@ -189,15 +191,25 @@ func refusal(code, message string) error {
 var errRedirect = errors.New("outside redirect refused")
 
 // Fetch makes one request, or answers from the reuse cache, or refuses with an
-// OperationRefusal carrying one of the fixed codes.
-func (f *Fetcher) Fetch(ctx context.Context, request Request) (Response, error) {
+// OperationRefusal carrying one of the fixed codes. Every request that is
+// made or refused here is written to the request record; a reused answer is
+// not, because nothing was asked of the outside service.
+func (f *Fetcher) Fetch(ctx context.Context, request Request) (response Response, err error) {
 	if f == nil || f.transport == nil {
 		return Response{}, refusal(CodeNetworkError, "Ori cannot make outside requests right now.")
 	}
+	var checked *url.URL
+	attached, reused := false, false
+	defer func() {
+		if !reused {
+			f.record(request, checked, response, err, attached)
+		}
+	}()
 	target, err := checkURL(request.URL, request.Hosts)
 	if err != nil {
 		return Response{}, refusal(CodeHostNotDeclared, "Only https:// addresses on this page's declared hosts can be fetched.")
 	}
+	checked = target
 	// The key is resolved before anything is reused, so a removed key or a
 	// locked vault is reported even when an earlier answer could be reused:
 	// a reused answer never outlives its key.
@@ -220,13 +232,14 @@ func (f *Fetcher) Fetch(ctx context.Context, request Request) (Response, error) 
 	if reuse > 0 {
 		if cached, ok := f.cached(cacheKey, time.Duration(reuse)*time.Second); ok {
 			cached.Reused = true
+			reused = true
 			return cached, nil
 		}
 	}
 	if !f.admit(request.PluginID + "\x00" + request.WorkspaceID) {
 		return Response{}, refusal(CodeRateLimited, fmt.Sprintf("This page asked for more than %d outside requests in a minute.", RequestsPerMinute))
 	}
-	response, _, err := f.do(ctx, target, request.Hosts, key, secret.Value)
+	response, attached, err = f.do(ctx, target, request.Hosts, key, secret.Value)
 	if err != nil {
 		return Response{}, err
 	}
@@ -234,6 +247,45 @@ func (f *Fetcher) Fetch(ctx context.Context, request Request) (Response, error) 
 		f.store(cacheKey, keyTag, response)
 	}
 	return response, nil
+}
+
+// SetRecorder installs the request record. Without one nothing is recorded.
+func (f *Fetcher) SetRecorder(recorder Recorder) {
+	if f == nil {
+		return
+	}
+	f.keysMu.Lock()
+	f.recorder = recorder
+	f.keysMu.Unlock()
+}
+
+// record writes one entry: where the page asked, and what came of it. It
+// holds no key (the page only named one), no query string, no body and no
+// headers.
+func (f *Fetcher) record(request Request, checked *url.URL, response Response, err error, attached bool) {
+	f.keysMu.RLock()
+	recorder := f.recorder
+	f.keysMu.RUnlock()
+	if recorder == nil {
+		return
+	}
+	host, path := recordTarget(request.URL, checked)
+	entry := RecordEntry{
+		At: f.now(), PluginID: request.PluginID, WorkspaceID: request.WorkspaceID,
+		Host: host, Path: path, KeyAttached: attached,
+	}
+	if err != nil {
+		entry.Code = CodeNetworkError
+		var refused *workspacesurface.OperationRefusal
+		if errors.As(err, &refused) {
+			if code, _, ok := refused.Public(); ok {
+				entry.Code = code
+			}
+		}
+	} else {
+		entry.Status, entry.Size = response.Status, len(response.Body)
+	}
+	recorder.Record(entry)
 }
 
 // resolveKey finds the declared key the page named and the user's key for it.

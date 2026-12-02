@@ -282,7 +282,10 @@ try {
   await dialog.locator('[data-plugin-key-save]').click();
   await dialog.waitFor({ state: 'detached', timeout: 10000 });
   await teamItems(page).first().waitFor({ timeout: 20000 });
-  await pluginFrame(page).locator('[data-team]').scrollIntoViewIfNeeded().catch(() => {});
+  await pluginFrame(page)
+    .locator('[data-team]')
+    .scrollIntoViewIfNeeded()
+    .catch(() => {});
   await page.waitForTimeout(500);
   await shot(page, 'keys-08-unlocked');
   report(
@@ -341,6 +344,46 @@ try {
   await pluginFrame(page).locator('[data-try-undeclared]').click();
   await page.waitForTimeout(800);
 
+  // 10b. The details page lists the requests, refused ones included, with no
+  //      query string, no key and no body.
+  await open(page, `${baseUrl}/plugins`);
+  const recordToggle = page.locator(
+    '[data-plugin-requests][data-plugin-name="dashboard-demo"] > summary'
+  );
+  await recordToggle.scrollIntoViewIfNeeded();
+  await recordToggle.click();
+  const recordRows = page.locator(
+    '[data-plugin-requests][data-plugin-name="dashboard-demo"] [data-plugin-request]'
+  );
+  await recordRows.first().waitFor({ timeout: 8000 });
+  await page.waitForTimeout(300);
+  await shot(page, 'keys-14-request-record');
+  const rowsText = (await recordRows.allTextContents()).map(text =>
+    text.replace(/\s+/g, ' ').trim()
+  );
+  const recordAnswer = await api('GET', '/api/plugins/dashboard-demo/requests');
+  const recordJSON = JSON.stringify(recordAnswer);
+  const entries = recordAnswer.requests || [];
+  report(
+    'the details page lists the requests, refused ones included, without a query, key or body',
+    entries.some(
+      entry =>
+        entry.host === 'reqres.in' &&
+        entry.path === '/api/users' &&
+        entry.key_attached &&
+        entry.status === 200
+    ) &&
+      entries.some(entry => entry.code === 'host_not_declared' && entry.host === 'example.org') &&
+      entries.some(entry => entry.code === 'key_missing') &&
+      entries.some(entry => entry.code === 'vault_locked') &&
+      !recordJSON.includes('?') &&
+      !recordJSON.includes('page=1') &&
+      !recordJSON.includes(KEY) &&
+      !recordJSON.includes('george.bluth') &&
+      rowsText.some(text => /Refused: host_not_declared/.test(text)),
+    { entries: entries.length, sample: rowsText.slice(0, 4) }
+  );
+
   // 11. Uninstalling with the vault locked deletes the key and says so.
   await api('PUT', '/api/plugins/dashboard-demo/keys/reqres', { value: KEY });
   await api('POST', '/api/vault/lock?vault_id=' + encodeURIComponent(vaultId));
@@ -348,7 +391,9 @@ try {
   await page.locator('[data-plugin-action="uninstall"][data-plugin-name="dashboard-demo"]').click();
   const toast = page.getByText(/Uninstalled dashboard-demo\./).first();
   await toast.waitFor({ timeout: 10000 });
-  // The toast fades out, so it is captured as soon as it is there.
+  // The toast slides in from the right edge and leaves after 5 seconds:
+  // capture it once it has arrived.
+  await page.waitForTimeout(800);
   await shot(page, 'keys-13-uninstalled');
   const toastText = (await toast.textContent()).replace(/\s+/g, ' ').trim();
   await api('POST', '/api/vault/unlock', { vault_id: vaultId, vault_password: VAULT_PASSWORD });

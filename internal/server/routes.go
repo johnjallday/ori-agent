@@ -1833,6 +1833,8 @@ func registerPluginRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("GET /api/plugins/{name}/keys", s.Handlers.Plugin.KeysHandler)
 		mux.HandleFunc("PUT /api/plugins/{name}/keys/{key}", s.Handlers.Plugin.PutKeyHandler)
 		mux.HandleFunc("DELETE /api/plugins/{name}/keys/{key}", s.Handlers.Plugin.DeleteKeyHandler)
+		// What a plugin's page asked Ori to fetch: the newest 200 requests.
+		mux.HandleFunc("GET /api/plugins/{name}/requests", s.Handlers.Plugin.RequestsHandler)
 		// The reviewed Home package upgrade, addressed by plugin so Update can
 		// review and apply it in place. Same service and contract as the Home
 		// page's provider-upgrade routes.
