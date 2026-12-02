@@ -364,6 +364,31 @@ test('the review leads with the version change and its size, with accurate plura
   );
 });
 
+// Plugin dashboards PRD 39: a Home-providing plugin's update goes through this
+// review, so it lists the release's full-page tab and every group it reads,
+// in full, before the owner confirms.
+test('the review lists the release’s full-page tab and everything it reads', () => {
+  const doc = fakeDocument();
+  const content = renderUpgradeReview(
+    {
+      ...REVIEW,
+      dashboard: {
+        Label: 'Releases',
+        Reads: [
+          { ID: 'workspace.tickets', Label: 'Tickets', Detail: 'titles and status' },
+          { ID: 'workspace.notes', Label: 'Notes', Detail: 'note names, not what they say' }
+        ]
+      }
+    },
+    doc
+  ).textContent;
+  assert.match(content, /Full-page tab/);
+  assert.match(content, /Adds a full-page tab: “Releases”/);
+  assert.match(content, /Tickets — titles and status/);
+  assert.match(content, /Notes — note names, not what they say/);
+  assert.doesNotMatch(renderUpgradeReview(REVIEW, doc).textContent, /full-page tab/);
+});
+
 test('names, prompts and warnings are shown as text, never as markup', () => {
   const doc = fakeDocument();
   const hostile = '<img src=x onerror=alert(1)>';

@@ -19,6 +19,10 @@ const INLINE_UNAVAILABLE_REQUESTS = new Set([
   'ori.surface.host.close'
 ]);
 
+// The Plugins page announces installs, updates, enables, disables and removals
+// on this channel (plugin-lifecycle.js announceChanged).
+const PLUGIN_CHANGE_CHANNEL = 'ori-plugins';
+
 const STATE_TONES = Object.freeze({
   checking: 'loading',
   ready: 'clear',
@@ -83,6 +87,32 @@ export class WorkspaceSurfaceHost {
       this.setDocumentVisible(this.document?.visibilityState !== 'hidden');
     };
     this.document?.addEventListener?.('visibilitychange', this._boundVisibility);
+    // A plugin disabled, removed or updated on the Plugins page (another tab),
+    // or a capability removed on this page, must take its tab and open frame
+    // with it at once, not at the next poll (plugin dashboards PRD 16).
+    this._boundRefresh = () => {
+      void this.refreshCatalog();
+    };
+    this.document?.addEventListener?.('ori:capabilities-changed', this._boundRefresh);
+    const Channel = options.BroadcastChannel || this.window?.BroadcastChannel;
+    if (typeof Channel === 'function') {
+      try {
+        this._pluginChannel = new Channel(PLUGIN_CHANGE_CHANNEL);
+        this._pluginChannel.addEventListener?.('message', this._boundRefresh);
+      } catch (_error) {
+        this._pluginChannel = null;
+      }
+    }
+  }
+
+  /**
+   * Re-read the catalog once it has loaded at least once. Reconciliation then
+   * closes any frame whose surface left or changed generation, and the command
+   * view drops the tab.
+   */
+  refreshCatalog() {
+    if (!this.catalogLoaded) return Promise.resolve(this.surfaces);
+    return this.loadCatalog();
   }
 
   /** The most recently mounted inline surface record, or null. */
@@ -265,10 +295,13 @@ export class WorkspaceSurfaceHost {
   }
 
   setDocumentVisible(visible) {
+    const wasVisible = this.documentVisible;
     this.documentVisible = Boolean(visible);
     this.active?.bridge?.visibility(this.documentVisible);
     this._announceInlineVisibility();
     this._schedulePolling();
+    // Coming back to the tab is when a change made elsewhere shows up.
+    if (!wasVisible && this.documentVisible) void this.refreshCatalog();
   }
 
   /**

@@ -51,7 +51,8 @@
     } catch (error) {
       // On a workspace that is not a Home, Ori answers not_a_home.
       if (error.code === 'not_a_home') {
-        $('[data-projects-empty]').textContent = 'Projects appear when this page is open on a Home.';
+        $('[data-projects-empty]').textContent =
+          'Projects appear when this page is open on a Home.';
         $('[data-projects-empty]').hidden = false;
         return;
       }
@@ -81,8 +82,9 @@
   $('[data-try-notes]').addEventListener('click', async function () {
     const result = $('[data-notes-result]');
     try {
-      await Ori.invoke('workspace.notes.list', {});
-      result.textContent = 'Unexpected: Ori sent notes.';
+      // Only a version of this page that declares workspace.notes gets here.
+      const page = await Ori.invoke('workspace.notes.list', {});
+      result.textContent = 'Allowed: Ori sent ' + page.total + ' note names.';
     } catch (error) {
       result.textContent = 'Refused: ' + error.code;
     }

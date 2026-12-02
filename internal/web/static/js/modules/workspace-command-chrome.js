@@ -44,8 +44,29 @@ export function workspaceNavigationHTML({
           `<button type="button" class="ws-cmd-view-btn ws-cmd-view-btn-plugin${mode === entry.mode ? ' is-active' : ''}" data-cmd-view-mode="${chromeText(entry.mode)}" data-cmd-plugin-dashboard aria-pressed="${mode === entry.mode}" title="${chromeText(entry.label)}">${chromeText(entry.label)}</button>`
       )
       .join('') +
+    pluginMoreMenuHTML(plugins, mode) +
     '<span class="ws-cmd-program-destinations" data-cmd-program-destinations></span>' +
     '</nav>'
+  );
+}
+
+// Plugin tabs that do not fit beside Ori's views move into this menu
+// (plugin dashboards PRD 7). It starts hidden: the command view measures the
+// row after layout and moves tabs from the end until the rest fit. Ori's own
+// views are never in it.
+function pluginMoreMenuHTML(plugins, mode) {
+  if (!plugins.length) return '';
+  const items = plugins
+    .map(
+      entry =>
+        `<button type="button" class="ws-cmd-view-more-item${mode === entry.mode ? ' is-active' : ''}" role="menuitem" data-cmd-plugin-more-item="${chromeText(entry.mode)}"${mode === entry.mode ? ' aria-current="page"' : ''} hidden>${chromeText(entry.label)}</button>`
+    )
+    .join('');
+  return (
+    '<span class="ws-cmd-view-more" data-cmd-plugin-more-wrap hidden>' +
+    '<button type="button" class="ws-cmd-view-btn ws-cmd-view-more-btn" data-cmd-plugin-more aria-haspopup="menu" aria-expanded="false" aria-controls="wsCmdPluginMoreMenu">More <span aria-hidden="true">▾</span></button>' +
+    `<span class="ws-cmd-view-more-menu" id="wsCmdPluginMoreMenu" role="menu" aria-label="More tabs" data-cmd-plugin-more-menu hidden>${items}</span>` +
+    '</span>'
   );
 }
 

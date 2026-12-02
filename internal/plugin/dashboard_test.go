@@ -439,10 +439,30 @@ func TestDashboardExamplePluginValidatesAndRegisters(t *testing.T) {
 	if err := prepareTrustedBlueprints(&descriptor); err != nil {
 		t.Fatalf("resolve example blueprint: %v", err)
 	}
+	// The Home package is content-only (a Home and a dashboard, no blueprint),
+	// which is the shape the reviewed Home upgrade can update.
 	contribution := descriptor.WorkspaceSurfaces
 	if contribution == nil || contribution.Dashboard == nil || len(contribution.Services) != 0 ||
-		len(contribution.AssistantProgramHomes) != 1 || len(descriptor.ResolvedBlueprints) != 1 || descriptor.TrustedAssetDigest == "" {
+		len(contribution.AssistantProgramHomes) != 1 || len(descriptor.ResolvedBlueprints) != 0 || descriptor.TrustedAssetDigest == "" {
 		t.Fatalf("example components = %+v", descriptor)
+	}
+	attachment := contribution.AssistantProgramHomes[0].AllowedProjectAttachments
+	if len(attachment) != 1 || attachment[0].ProviderPluginID != "dashboard-demo-projects" {
+		t.Fatalf("example Home attachments = %+v", attachment)
+	}
+
+	// Its projects come from the companion example, whose blueprint names this
+	// Home.
+	projectsRoot, err := filepath.Abs(filepath.Join("..", "..", "examples", "plugins", "dashboard-demo-projects"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	projects, err := Load(projectsRoot, "", "")
+	if err != nil {
+		t.Fatalf("validate example projects plugin: %v", err)
+	}
+	if err := prepareTrustedBlueprints(&projects); err != nil || len(projects.ResolvedBlueprints) != 1 {
+		t.Fatalf("resolve example projects blueprint: %+v, %v", projects.ResolvedBlueprints, err)
 	}
 	registry := workspacesurface.NewRegistry()
 	lifecycle := NewSurfaceLifecycle(registry, nil)

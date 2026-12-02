@@ -94,6 +94,35 @@ type providerUpgradeReviewView struct {
 	// Additions are what the newer release adds to each Home besides guidance,
 	// one plain sentence each.
 	Additions []string `json:"additions,omitempty"`
+	// Dashboard is the newer release's full-page tab and everything it reads,
+	// listed in full so the owner approves the changed list (plugin
+	// dashboards PRD 39). It is the same disclosure the install prompt shows.
+	Dashboard *plugin.DashboardDisclosure `json:"dashboard,omitempty"`
+}
+
+// providerUpgradeDashboardAddition is the review's line for a release that
+// adds, changes or removes the plugin's full-page tab.
+func providerUpgradeDashboardAddition(change string, dashboard *plugin.DashboardDisclosure) string {
+	label := ""
+	if dashboard != nil {
+		label = strings.TrimSpace(dashboard.Label)
+	}
+	switch change {
+	case homeupgrade.DashboardAdded:
+		if label == "" {
+			return "Adds a full-page tab to this Home. Everything it reads is listed below."
+		}
+		return "Adds a full-page tab, “" + label + "”, to this Home. Everything it reads is listed below."
+	case homeupgrade.DashboardChanged:
+		if label == "" {
+			return "Changes its full-page tab. Everything it reads is listed below."
+		}
+		return "Changes its full-page tab, “" + label + "”. Everything it reads is listed below."
+	case homeupgrade.DashboardRemoved:
+		return "Removes its full-page tab."
+	default:
+		return ""
+	}
 }
 
 // providerUpgradeProfileAddition is the review's line for a release that adds
@@ -284,6 +313,7 @@ func (h *Handler) respondProviderUpgradeReview(w http.ResponseWriter, r *http.Re
 		FromVersion: plan.FromVersion, ToVersion: plan.ToVersion, TrashedHomes: plan.TrashedHomes,
 		Roles: []providerUpgradeRoleView{}, Homes: make([]providerUpgradeHomeView, 0, len(plan.Homes)),
 		Skills: append([]string{}, review.Trust.Skills...), Warnings: review.Trust.Warnings,
+		Dashboard: review.Trust.Dashboard,
 	}
 	for _, program := range plan.Programs {
 		for _, change := range program.RolePrompts {
@@ -304,6 +334,11 @@ func (h *Handler) respondProviderUpgradeReview(w http.ResponseWriter, r *http.Re
 		for _, attachment := range program.AddsResourceAttachments {
 			view.Additions = append(view.Additions, providerUpgradeResourceAddition(attachment.Label))
 		}
+	}
+	// The tab is plugin-level, so it is one line for the whole release; the
+	// "Full-page tab" section lists what it reads in full.
+	if line := providerUpgradeDashboardAddition(plan.DashboardChange, review.Trust.Dashboard); line != "" {
+		view.Additions = append(view.Additions, line)
 	}
 	for _, home := range plan.Homes {
 		projects := make([]string, 0, len(home.Projects))

@@ -21,6 +21,24 @@
     return result.data;
   }
 
+  // The plugin-dashboard helpers of the shared lifecycle module. A page (or a
+  // test) holding an older module still works without them: no fingerprint
+  // is echoed, no change is announced, no dashboard row is drawn.
+  function reviewedFingerprint(previewData) {
+    const read = window.PluginLifecycle && window.PluginLifecycle.reviewedFingerprint;
+    return typeof read === 'function' ? read(previewData) : '';
+  }
+
+  function announcePluginsChanged(name) {
+    const announce = window.PluginLifecycle && window.PluginLifecycle.announceChanged;
+    if (typeof announce === 'function') announce(name);
+  }
+
+  function pluginDashboardModel(raw) {
+    const model = window.PluginLifecycle && window.PluginLifecycle.dashboardModel;
+    return typeof model === 'function' ? model(raw) : null;
+  }
+
   // notify surfaces feedback via the shared Toast module when present, falling
   // back to alert() for errors so failures are never swallowed. Success/info
   // messages stay silent if Toast is unavailable (no nagging alerts).
@@ -515,6 +533,46 @@
     }
   };
 
+  // The plugin's full-page tab and what it reads, in the words the install
+  // prompt used. The server builds both from the same declaration the broker
+  // enforces, so this list is what the page can actually read.
+  function dashboardRow(p) {
+    const dashboard = pluginDashboardModel(p.dashboard);
+    if (!dashboard) return '';
+    const reads = dashboard.reads.length
+      ? '<ul class="plugin-dashboard-reads mb-0">' +
+        dashboard.reads
+          .map(
+            group =>
+              '<li><span class="fw-semibold">' +
+              esc(group.label) +
+              '</span>' +
+              (group.detail ? ' — ' + esc(group.detail) : '') +
+              '</li>'
+          )
+          .join('') +
+        '</ul>'
+      : '';
+    return (
+      '<div class="small mt-2 plugin-dashboard-disclosure" data-plugin-dashboard>' +
+      '<div class="fw-semibold">Adds a full-page tab: “' +
+      esc(dashboard.label) +
+      '”</div>' +
+      '<div class="text-muted">' +
+      (dashboard.reads.length
+        ? 'Reads from the workspace it is opened in'
+        : 'Reads nothing from the workspace it is opened in') +
+      '</div>' +
+      reads +
+      (dashboard.operations.length
+        ? '<div>Runs its own operations from the page: ' +
+          esc(dashboard.operations.join(', ')) +
+          '</div>'
+        : '') +
+      '</div>'
+    );
+  }
+
   function renderPlugin(p) {
     const servers = (p.mcp_servers || []).map(esc).join(', ') || '&mdash;';
     const skills = (p.skills || []).map(esc).join(', ') || '&mdash;';
@@ -567,6 +625,7 @@
       ' &middot; Skills: ' +
       skills +
       '</div>' +
+      dashboardRow(p) +
       homeUpgradeRow(rawName) +
       // Lifecycle state in the same words the creation wizard uses, so a user
       // moving between the two surfaces is never told two different things
@@ -647,7 +706,15 @@
       showTrust(
         data.trust,
         async () => {
-          const res = await api('POST', '/api/plugins/install', { source, format, confirm: true });
+          // Echo the reviewed candidate: a source that changed since this
+          // review is refused rather than installed unseen.
+          const res = await api('POST', '/api/plugins/install', {
+            source,
+            format,
+            confirm: true,
+            fingerprint: reviewedFingerprint(data)
+          });
+          announcePluginsChanged(res && res.plugin && res.plugin.name);
           window.pluginCancelInstall();
           byId('pluginSource').value = '';
           await window.refreshPluginsPage();
@@ -676,6 +743,8 @@
         'POST',
         '/api/plugins/' + encodeURIComponent(name) + (enable ? '/enable' : '/disable')
       );
+      // Open workspace pages drop a disabled plugin's tab and page at once.
+      announcePluginsChanged(name);
       await window.loadPlugins();
       notify(name + (enable ? ' enabled' : ' disabled'), 'success');
     } catch (e) {
@@ -687,6 +756,7 @@
     if (!confirm('Uninstall ' + name + '? This removes its MCP servers and skills.')) return;
     try {
       await api('DELETE', '/api/plugins/' + encodeURIComponent(name));
+      announcePluginsChanged(name);
       await window.refreshPluginsPage();
       notify('Uninstalled ' + name, 'success');
     } catch (e) {
@@ -757,8 +827,12 @@
     // A reviewed install already on its latest release is refused with a coded
     // 409. That is information, not a failure, so it is matched on the code and
     // never on the message text. Every other failure still throws.
+    let reviewed = '';
     const update = async confirm => {
       const body = fromList ? { confirm, from_list: true } : { confirm };
+      // The confirm names the candidate the review showed; one whose access
+      // changed since is refused (plugin_changed_since_review).
+      if (confirm && reviewed) body.fingerprint = reviewed;
       const result = await window.PluginLifecycle.request('POST', url, body);
       if (result.ok) return result.data;
       if (result.status === 409 && result.data && result.data.code === 'reviewed_release_current') {
@@ -787,9 +861,11 @@
     try {
       const data = await update(false);
       if (!data) return;
+      reviewed = reviewedFingerprint(data);
       const doUpdate = async () => {
         const res = await update(true);
         if (!res) return;
+        announcePluginsChanged(name);
         await window.refreshPluginsPage();
         const newVersion = (res && res.plugin && res.plugin.version) || '';
         if (newVersion && oldVersion && newVersion !== oldVersion) {
@@ -1109,6 +1185,7 @@
       });
       box.innerHTML = '<div class="fw-semibold">This plugin will register:</div>';
       box.appendChild(window.PluginLifecycle.renderTrustReport(data.trust));
+      box.dataset.fingerprint = reviewedFingerprint(data);
       box.insertAdjacentHTML(
         'beforeend',
         '<div class="d-flex gap-2 mt-2">' +
@@ -1127,13 +1204,16 @@
 
   async function officialConfirmInstall(name) {
     const box = detailBox(name);
+    const fingerprint = (box && box.dataset.fingerprint) || '';
     if (box) box.innerHTML = '<div class="text-muted">Installing&hellip;</div>';
     try {
       await api('POST', '/api/plugins/marketplaces/install', {
         marketplace: officialState.name,
         plugin: name,
-        confirm: true
+        confirm: true,
+        fingerprint
       });
+      announcePluginsChanged(name);
       await window.refreshPluginsPage();
       window.loadMarketplaces();
       officialState.installed = await getInstalledNames();
@@ -1207,8 +1287,10 @@
         await api('POST', '/api/plugins/marketplaces/install', {
           marketplace,
           plugin: pluginName,
-          confirm: true
+          confirm: true,
+          fingerprint: reviewedFingerprint(data)
         });
+        announcePluginsChanged(pluginName);
         window.pluginCancelInstall();
         await window.refreshPluginsPage();
         window.loadMarketplaces();

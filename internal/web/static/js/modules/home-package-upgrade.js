@@ -224,6 +224,22 @@ function element(doc, tag, { className = '', text: content = null, attributes = 
   return node;
 }
 
+// upgradeDashboard reads the review's plugin dashboard disclosure (the server
+// sends the trust report's Go field names) into a label and plain lines.
+export function upgradeDashboard(review) {
+  const raw = review?.dashboard;
+  const label = text(raw?.Label ?? raw?.label).trim();
+  if (!label) return null;
+  const reads = (Array.isArray(raw?.Reads ?? raw?.reads) ? (raw.Reads ?? raw.reads) : [])
+    .map(group => {
+      const name = text(group?.Label ?? group?.label).trim();
+      const detail = text(group?.Detail ?? group?.detail).trim();
+      return name && detail ? `${name} — ${detail}` : name;
+    })
+    .filter(Boolean);
+  return { label, reads };
+}
+
 // renderUpgradeReview builds the review's sections. Every name, prompt and
 // warning is set as text, never parsed as markup.
 export function renderUpgradeReview(review, doc = globalThis.document) {
@@ -277,6 +293,22 @@ export function renderUpgradeReview(review, doc = globalThis.document) {
   // What the newer release adds besides guidance, in the server's words.
   const additions = providerUpgradeAdditions(review);
   if (additions.length) section('What this release adds', list(additions));
+
+  // The release's full-page tab and everything it reads, in full, so the
+  // owner approves the whole changed list (plugin dashboards PRD 39).
+  const dashboard = upgradeDashboard(review);
+  if (dashboard) {
+    section(
+      'Full-page tab',
+      element(doc, 'p', { text: `Adds a full-page tab: “${dashboard.label}”` }),
+      element(doc, 'p', {
+        text: dashboard.reads.length
+          ? 'Reads from the workspace it is opened in'
+          : 'Reads nothing from the workspace it is opened in'
+      }),
+      ...(dashboard.reads.length ? [list(dashboard.reads)] : [])
+    );
+  }
 
   const roles = Array.isArray(review?.roles) ? review.roles : [];
   if (roles.length) {

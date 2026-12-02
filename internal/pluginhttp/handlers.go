@@ -115,6 +115,45 @@ func respondHomeUpgradeRequired(w http.ResponseWriter, err error) bool {
 	return true
 }
 
+// ChangedSinceReviewCode refuses a confirmation whose candidate is not the one
+// the user reviewed: the source changed between the preview and the confirm.
+const ChangedSinceReviewCode = "plugin_changed_since_review"
+
+// reviewedConfirm binds a confirmation to the reviewed candidate. The preview's
+// trust report carries the candidate's trusted fingerprint; a client that
+// echoes it gets exactly that candidate or a refusal, never a newer one
+// (plugin dashboards PRD 40). An empty fingerprint keeps the older behaviour
+// for clients that confirm without echoing one.
+func reviewedConfirm(expected string) (plugin.ConfirmFunc, func(error) bool) {
+	expected = strings.TrimSpace(expected)
+	changed := false
+	confirm := func(report plugin.TrustReport) bool {
+		if expected != "" && report.Fingerprint != expected {
+			changed = true
+			return false
+		}
+		return true
+	}
+	refused := func(err error) bool { return changed && errors.Is(err, plugin.ErrInstallDeclined) }
+	return confirm, refused
+}
+
+func respondChangedSinceReview(w http.ResponseWriter) {
+	if err := orihttp.RespondAPIError(w, http.StatusConflict, orihttp.NewAPIError(ChangedSinceReviewCode,
+		"This plugin changed after you reviewed it. Nothing was installed. Review it again.",
+	)); err != nil {
+		logger.Error("Failed to write response", logger.Fields{"error": err})
+	}
+}
+
+// listedPlugin is one installed plugin as the Plugins page reads it: the
+// stored record plus its dashboard in the same plain words the install prompt
+// showed, so the two lists cannot differ.
+type listedPlugin struct {
+	plugin.InstalledPlugin
+	Dashboard *plugin.DashboardDisclosure `json:"dashboard,omitempty"`
+}
+
 func respondPluginMutationError(w http.ResponseWriter, err error) {
 	if respondHomeUpgradeRequired(w, err) {
 		return
@@ -187,7 +226,13 @@ func (h *Handler) ListHandler(w http.ResponseWriter, r *http.Request) {
 		orihttp.InternalError(w, err.Error())
 		return
 	}
-	orihttp.WriteJSON(w, map[string]any{"plugins": list})
+	plugins := make([]listedPlugin, 0, len(list))
+	for _, installed := range list {
+		plugins = append(plugins, listedPlugin{
+			InstalledPlugin: installed, Dashboard: plugin.BuildDashboardDisclosure(installed.WorkspaceSurfaces),
+		})
+	}
+	orihttp.WriteJSON(w, map[string]any{"plugins": plugins})
 }
 
 // InstallHandler handles POST /api/plugins/install. With confirm=false it
@@ -202,6 +247,8 @@ func (h *Handler) InstallHandler(w http.ResponseWriter, r *http.Request) {
 		Source  string `json:"source"`
 		Format  string `json:"format"`
 		Confirm bool   `json:"confirm"`
+		// Fingerprint is the reviewed trust report's Fingerprint.
+		Fingerprint string `json:"fingerprint,omitempty"`
 	}
 	if !orihttp.ParseJSONBody(w, r, &req) {
 		return
@@ -222,7 +269,12 @@ func (h *Handler) InstallHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	installed, err := h.mgr.Install(req.Source, prefer, func(plugin.TrustReport) bool { return true })
+	confirm, changed := reviewedConfirm(req.Fingerprint)
+	installed, err := h.mgr.Install(req.Source, prefer, confirm)
+	if changed(err) {
+		respondChangedSinceReview(w)
+		return
+	}
 	if err != nil {
 		respondPluginMutationError(w, err)
 		return
@@ -333,6 +385,7 @@ func (h *Handler) MarketplaceInstallHandler(w http.ResponseWriter, r *http.Reque
 		Plugin      string `json:"plugin"`
 		Format      string `json:"format"`
 		Confirm     bool   `json:"confirm"`
+		Fingerprint string `json:"fingerprint,omitempty"`
 	}
 	if !orihttp.ParseJSONBody(w, r, &req) {
 		return
@@ -351,7 +404,12 @@ func (h *Handler) MarketplaceInstallHandler(w http.ResponseWriter, r *http.Reque
 		orihttp.WriteJSON(w, map[string]any{"installed": false, "trust": report})
 		return
 	}
-	installed, err := h.mgr.InstallFromMarketplace(req.Marketplace, req.Plugin, prefer, func(plugin.TrustReport) bool { return true })
+	confirm, changed := reviewedConfirm(req.Fingerprint)
+	installed, err := h.mgr.InstallFromMarketplace(req.Marketplace, req.Plugin, prefer, confirm)
+	if changed(err) {
+		respondChangedSinceReview(w)
+		return
+	}
 	if err != nil {
 		respondPluginMutationError(w, err)
 		return
@@ -383,6 +441,9 @@ func (h *Handler) UpdateHandler(w http.ResponseWriter, r *http.Request) {
 		// Directory's plugin list names. The source is read here, never
 		// taken from the request, and goes through the same review.
 		FromList bool `json:"from_list,omitempty"`
+		// Fingerprint is the reviewed trust report's Fingerprint. An update
+		// whose new access changed after the review is refused.
+		Fingerprint string `json:"fingerprint,omitempty"`
 	}
 	if !orihttp.ParseJSONBody(w, r, &req) {
 		return
@@ -434,12 +495,16 @@ func (h *Handler) UpdateHandler(w http.ResponseWriter, r *http.Request) {
 		orihttp.WriteJSON(w, response)
 		return
 	}
-	confirm := func(plugin.TrustReport) bool { return true }
+	confirm, changed := reviewedConfirm(req.Fingerprint)
 	var updated plugin.InstalledPlugin
 	if reviewed {
 		updated, err = h.mgr.UpdateFromSource(name, source, format, confirm)
 	} else {
 		updated, err = h.mgr.Update(name, confirm)
+	}
+	if changed(err) {
+		respondChangedSinceReview(w)
+		return
 	}
 	if err != nil {
 		respondPluginMutationError(w, err)

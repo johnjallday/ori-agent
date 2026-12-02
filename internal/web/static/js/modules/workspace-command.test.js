@@ -13222,6 +13222,196 @@ test('a plugin dashboard that cannot open shows Ori’s message naming the plugi
   );
 });
 
+// A view switcher that lays its visible children out left to right and wraps
+// at `rowWidth`, so offsetTop says which row each one is on.
+function wrappingSwitcher(rowWidth, entries) {
+  const nodes = [];
+  const layoutTop = target => {
+    let x = 0;
+    let row = 0;
+    for (const node of nodes) {
+      if (node.hidden) continue;
+      if (x + node.width > rowWidth && x > 0) {
+        row += 1;
+        x = 0;
+      }
+      if (node === target) return row * 40;
+      x += node.width;
+    }
+    return 0;
+  };
+  const element = (attributes, width, extra = {}) => {
+    const node = {
+      attributes: new Map(Object.entries(attributes)),
+      hidden: Object.prototype.hasOwnProperty.call(attributes, 'hidden'),
+      width,
+      offsetParent: {},
+      classList: {
+        values: new Set(extra.classes || []),
+        contains(name) {
+          return this.values.has(name);
+        },
+        toggle(name, on) {
+          if (on) this.values.add(name);
+          else this.values.delete(name);
+        }
+      },
+      hasAttribute(name) {
+        return this.attributes.has(name);
+      },
+      getAttribute(name) {
+        return this.attributes.has(name) ? this.attributes.get(name) : null;
+      },
+      get offsetTop() {
+        return layoutTop(this);
+      },
+      querySelector(selector) {
+        return selector === '[data-cmd-plugin-more]' ? extra.toggle || null : null;
+      }
+    };
+    return node;
+  };
+  const own = ['details', 'map', 'files', 'tickets', 'dashboard'].map(mode =>
+    element({ 'data-cmd-view-mode': mode }, 100)
+  );
+  const plugins = entries.map(([mode, width, active]) =>
+    element({ 'data-cmd-view-mode': mode, 'data-cmd-plugin-dashboard': '' }, width, {
+      classes: active ? ['is-active'] : []
+    })
+  );
+  const toggle = element({ 'data-cmd-plugin-more': '' }, 0);
+  const wrap = element({ 'data-cmd-plugin-more-wrap': '', hidden: '' }, 80, { toggle });
+  const items = entries.map(([mode]) =>
+    element({ 'data-cmd-plugin-more-item': mode, hidden: '' }, 0)
+  );
+  nodes.push(...own, ...plugins, wrap);
+  const nav = {
+    querySelectorAll(selector) {
+      if (selector === '[data-cmd-plugin-dashboard]') return plugins;
+      if (selector === '[data-cmd-plugin-more-item]') return items;
+      if (selector === '[data-cmd-view-mode]') return [...own, ...plugins];
+      return [];
+    },
+    querySelector(selector) {
+      return selector === '[data-cmd-plugin-more-wrap]' ? wrap : null;
+    }
+  };
+  return { nav, plugins, wrap, items, toggle, own };
+}
+
+// PRD 7: plugin tabs that would start a new row move into "More", from the
+// end; Ori's own views never move.
+test('plugin tabs that do not fit move into the More menu', () => {
+  const fit = (rowWidth, entries) => {
+    const layout = wrappingSwitcher(rowWidth, entries);
+    const commandView = dashboardCommandView({
+      container: {
+        querySelector: selector => (selector === '.ws-cmd-view-switch' ? layout.nav : null)
+      }
+    });
+    commandView.fitPluginTabs();
+    return layout;
+  };
+
+  // Wide: everything inline, no More.
+  let layout = fit(2000, [
+    ['plugin:a', 120],
+    ['plugin:b', 120]
+  ]);
+  assert.deepEqual(
+    layout.plugins.map(p => p.hidden),
+    [false, false]
+  );
+  assert.equal(layout.wrap.hidden, true);
+  assert.ok(layout.own.every(button => !button.hidden));
+
+  // Room for Ori's views, one plugin tab and More: the last tab moves.
+  layout = fit(720, [
+    ['plugin:a', 120],
+    ['plugin:b', 120],
+    ['plugin:c', 120, true]
+  ]);
+  assert.deepEqual(
+    layout.plugins.map(p => p.hidden),
+    [false, true, true]
+  );
+  assert.deepEqual(
+    layout.items.map(i => i.hidden),
+    [true, false, false]
+  );
+  assert.equal(layout.wrap.hidden, false);
+  assert.equal(
+    layout.toggle.classList.contains('is-active'),
+    true,
+    'More must show the open tab is inside it'
+  );
+  assert.ok(
+    layout.own.every(button => !button.hidden),
+    "Ori's own views moved"
+  );
+
+  // No room at all beside Ori's views: every plugin tab is in More.
+  layout = fit(500, [['plugin:a', 120]]);
+  assert.deepEqual(
+    layout.plugins.map(p => p.hidden),
+    [true]
+  );
+  assert.deepEqual(
+    layout.items.map(i => i.hidden),
+    [false]
+  );
+});
+
+test('the More menu opens, closes on Escape, and its items switch tabs', () => {
+  const listeners = new Map();
+  const originalDocument = globalThis.document;
+  globalThis.document = {
+    addEventListener: (type, listener) => listeners.set(type, listener)
+  };
+  try {
+    const toggle = {
+      attributes: new Map([['aria-expanded', 'false']]),
+      setAttribute(name, value) {
+        this.attributes.set(name, value);
+      },
+      getAttribute(name) {
+        return this.attributes.get(name);
+      },
+      focus() {
+        this.focused = true;
+      }
+    };
+    const item = { focus() {} };
+    const menu = { hidden: true, querySelector: () => item };
+    const wrap = {
+      querySelector: selector =>
+        selector === '[data-cmd-plugin-more]'
+          ? toggle
+          : selector === '[data-cmd-plugin-more-menu]'
+            ? menu
+            : null,
+      contains: () => false
+    };
+    const commandView = dashboardCommandView({
+      container: {
+        querySelector: selector => (selector === '[data-cmd-plugin-more-wrap]' ? wrap : null)
+      }
+    });
+    commandView.togglePluginMoreMenu(true);
+    assert.equal(menu.hidden, false);
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+    listeners.get('keydown')({ type: 'keydown', key: 'Escape' });
+    assert.equal(menu.hidden, true);
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(toggle.focused, true, 'focus returns to More after Escape');
+    commandView.togglePluginMoreMenu(true);
+    listeners.get('click')({ type: 'click', target: {} });
+    assert.equal(menu.hidden, true, 'an outside click closes the menu');
+  } finally {
+    globalThis.document = originalDocument;
+  }
+});
+
 test('the user dashboard tab hides plugin dashboard frames and messages', async () => {
   await withDashboardRegion(
     [

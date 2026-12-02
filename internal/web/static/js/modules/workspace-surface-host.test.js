@@ -959,3 +959,66 @@ test('a probed mount whose entry document is not served places no frame', async 
   host.fetch = async () => response(404, { code: 'surface_unavailable', message: 'No.' });
   assert.equal(await host.mountInline(PLUGIN_DASHBOARD_KEY, container, { probe: true }), false);
 });
+
+// PRD 16: a plugin disabled on the Plugins page (another tab), a capability
+// removed on this page, or simply coming back to the tab re-reads the catalog
+// at once, which closes a frame whose plugin left.
+test('plugin changes elsewhere re-read the catalog at once', async () => {
+  const listeners = new Map();
+  const documentRef = new DocumentFake();
+  documentRef.visibilityState = 'visible';
+  documentRef.addEventListener = (type, listener) => listeners.set(type, listener);
+  const channels = [];
+  class ChannelFake {
+    constructor(name) {
+      this.name = name;
+      this.listeners = [];
+      channels.push(this);
+    }
+    addEventListener(type, listener) {
+      if (type === 'message') this.listeners.push(listener);
+    }
+    emit() {
+      for (const listener of this.listeners) listener({ data: { type: 'plugins-changed' } });
+    }
+  }
+  let catalogReads = 0;
+  const host = new WorkspaceSurfaceHost({
+    workspaceId: 'workspace-1',
+    document: documentRef,
+    window: { CustomEvent: CustomEventFake },
+    BroadcastChannel: ChannelFake,
+    Bridge: BridgeFake,
+    schedule: () => 0,
+    cancelSchedule() {},
+    fetch: async path => {
+      if (path.endsWith('/surfaces')) catalogReads += 1;
+      return response(200, { surfaces: [] });
+    }
+  });
+  assert.equal(channels.length, 1);
+  assert.equal(channels[0].name, 'ori-plugins');
+
+  // Nothing is re-read before the first load.
+  channels[0].emit();
+  await Promise.resolve();
+  assert.equal(catalogReads, 0);
+
+  await host.loadCatalog();
+  assert.equal(catalogReads, 1);
+  channels[0].emit();
+  await host.loading;
+  assert.equal(catalogReads, 2, 'a plugin change did not re-read the catalog');
+
+  listeners.get('ori:capabilities-changed')();
+  await host.loading;
+  assert.equal(catalogReads, 3, 'a capability change did not re-read the catalog');
+
+  host.setDocumentVisible(false);
+  host.setDocumentVisible(true);
+  await host.loading;
+  assert.equal(catalogReads, 4, 'returning to the tab did not re-read the catalog');
+  host.setDocumentVisible(true);
+  await host.loading;
+  assert.equal(catalogReads, 4, 'staying visible re-read the catalog');
+});

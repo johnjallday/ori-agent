@@ -3359,6 +3359,10 @@ export class WorkspaceCommandView {
 
     this.bindIdentityControls();
     this.bindChromeDisclosures();
+    if (this.pluginDashboardEntries().length) {
+      this.fitPluginTabs();
+      this.watchPluginTabFit();
+    }
     this.bindConfigDrafts();
     this.bindWorkFirst();
     bindOverview(this);
@@ -3626,6 +3630,19 @@ export class WorkspaceCommandView {
         if (!openProjectBtn.disabled && typeof page.openProject === 'function') {
           void page.openProject();
         }
+        return;
+      }
+      const moreToggle = event.target.closest('[data-cmd-plugin-more]');
+      if (moreToggle) {
+        this.togglePluginMoreMenu(moreToggle.getAttribute('aria-expanded') !== 'true');
+        return;
+      }
+      const moreItem = event.target.closest('[data-cmd-plugin-more-item]');
+      if (moreItem) {
+        this.togglePluginMoreMenu(false);
+        this.setCommandViewMode(moreItem.getAttribute('data-cmd-plugin-more-item'), {
+          focus: false
+        });
         return;
       }
       const viewBtn = event.target.closest('[data-cmd-view-mode]');
@@ -4536,6 +4553,90 @@ export class WorkspaceCommandView {
         if (!mounted) fail();
       })
       .catch(fail);
+  }
+
+  /**
+   * Move plugin dashboard tabs that do not fit into the "More" menu (plugin
+   * dashboards PRD 7). The switcher wraps, so "does not fit" means a tab would
+   * start a row below Ori's last own view. Tabs move from the end; Ori's own
+   * views never move. With no layout to measure (hidden, or a test document)
+   * every tab stays inline.
+   */
+  fitPluginTabs() {
+    const nav = this.container?.querySelector?.('.ws-cmd-view-switch');
+    if (!nav) return;
+    const plugins = Array.from(nav.querySelectorAll('[data-cmd-plugin-dashboard]'));
+    const wrap = nav.querySelector('[data-cmd-plugin-more-wrap]');
+    if (!plugins.length || !wrap) return;
+    const items = Array.from(nav.querySelectorAll('[data-cmd-plugin-more-item]'));
+    const own = Array.from(nav.querySelectorAll('[data-cmd-view-mode]')).filter(
+      button => !button.hasAttribute('data-cmd-plugin-dashboard')
+    );
+    const anchor = own[own.length - 1];
+    const place = moved => {
+      plugins.forEach((button, index) => {
+        button.hidden = index >= plugins.length - moved;
+        if (items[index]) items[index].hidden = !button.hidden;
+      });
+      wrap.hidden = moved === 0;
+      const toggle = wrap.querySelector('[data-cmd-plugin-more]');
+      const activeInMenu = plugins.some(
+        button => button.hidden && button.classList?.contains('is-active')
+      );
+      toggle?.classList?.toggle('is-active', activeInMenu);
+    };
+    place(0);
+    if (!anchor || typeof anchor.offsetTop !== 'number' || anchor.offsetParent === null) return;
+    const row = anchor.offsetTop;
+    const fits = element => element.hidden || element.offsetTop <= row + 2;
+    for (let moved = 0; moved <= plugins.length; moved++) {
+      place(moved);
+      if (plugins.every(fits) && (moved === 0 || fits(wrap))) return;
+    }
+    // Even the "More" button alone is on a new row: everything stays in it.
+    place(plugins.length);
+  }
+
+  /** Open or close the "More" tab menu; Escape and an outside click close it. */
+  togglePluginMoreMenu(open) {
+    const wrap = this.container?.querySelector?.('[data-cmd-plugin-more-wrap]');
+    const toggle = wrap?.querySelector('[data-cmd-plugin-more]');
+    const menu = wrap?.querySelector('[data-cmd-plugin-more-menu]');
+    if (!toggle || !menu) return;
+    menu.hidden = !open;
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (!open || typeof document === 'undefined') return;
+    menu.querySelector('[data-cmd-plugin-more-item]:not([hidden])')?.focus?.();
+    if (this.boundPluginMoreDismiss) return;
+    this.boundPluginMoreDismiss = event => {
+      const current = this.container?.querySelector?.('[data-cmd-plugin-more-wrap]');
+      const currentMenu = current?.querySelector('[data-cmd-plugin-more-menu]');
+      if (!currentMenu || currentMenu.hidden) return;
+      if (event.type === 'keydown') {
+        if (event.key !== 'Escape') return;
+        this.togglePluginMoreMenu(false);
+        current.querySelector('[data-cmd-plugin-more]')?.focus?.();
+        return;
+      }
+      if (!current.contains(event.target)) this.togglePluginMoreMenu(false);
+    };
+    document.addEventListener('click', this.boundPluginMoreDismiss, true);
+    document.addEventListener('keydown', this.boundPluginMoreDismiss);
+  }
+
+  /** Re-fit the plugin tabs when the window changes width. */
+  watchPluginTabFit() {
+    if (this.boundPluginTabFit || typeof window === 'undefined') return;
+    let frame = 0;
+    this.boundPluginTabFit = () => {
+      if (frame) return;
+      const schedule = window.requestAnimationFrame || (callback => setTimeout(callback, 16));
+      frame = schedule(() => {
+        frame = 0;
+        this.fitPluginTabs();
+      });
+    };
+    window.addEventListener?.('resize', this.boundPluginTabFit);
   }
 
   /** Retry: re-read the catalog (the plugin may have changed), then remount. */
