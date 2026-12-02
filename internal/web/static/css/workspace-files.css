@@ -1,4 +1,8 @@
 .workspace-files:not([hidden]) {
+  /* Two launcher pills stack at the bottom of a workspace page (Ori Help above
+     the Personal Assistant), as the rail notes: the last Files rows and the
+     note actions below them must scroll clear of both, not only of one. */
+  --ori-launcher-clearance-y: 168px;
   display: grid;
   grid-template-columns: minmax(14rem, 30%) minmax(0, 1fr);
   color: var(--text-primary);

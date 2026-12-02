@@ -129,7 +129,7 @@ function wordsOf(html) {
   return attributes.join(' | ') + ' | ' + html.replace(/<[^>]+>/g, ' ');
 }
 
-test('terminology: legacy HQ panels retain plain names and the shared Map toolbar exposes Resources', () => {
+test('terminology: legacy HQ panels retain plain names and the shared Map toolbar exposes Add files or a folder', () => {
   const view = hqMapView();
   assert.deepEqual(
     view.mapWindowOptions().map(option => [option.key, option.label]),

@@ -112,11 +112,16 @@ test('Map and Files: cancel, create once after a lost reply, and edit a conflict
     .toBe('Track list: Northbound, Side B');
   await page.reload();
   await expect(write).toBeVisible();
-  await page.getByRole('button', { name: 'Resources', exact: true }).click();
-  const resources = page.getByRole('dialog', { name: 'Resources' });
-  await resources.locator('[data-panel-section="notes"]').click();
-  await expect(resources).toContainText('Track list');
-  await resources.getByRole('button', { name: 'Track list', exact: true }).click();
+  // Resources is retired: a note is reopened from Files → Notes (FR-46).
+  await expect(page.getByRole('button', { name: 'Resources', exact: true })).toHaveCount(0);
+  await page.locator('[data-cmd-view-mode="files"]').click();
+  const row = (label: string) =>
+    page.locator('.wf-tree [role="treeitem"]', {
+      has: page.locator('span', { hasText: new RegExp(`^${label}$`) })
+    });
+  await row('Notes').first().click();
+  await row('Track list').first().click();
+  await page.locator('.wf-preview [data-note-edit]').click();
   await expect(editor.locator('#noteContentInput')).toHaveValue('Track list: Northbound, Side B');
   await editor
     .locator('.modal-content')

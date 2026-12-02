@@ -313,7 +313,7 @@ test('rendered command copy uses detailed-view vocabulary', () => {
   // The workspace canvas is retired: nothing in the header links to it.
   assert.doesNotMatch(container.innerHTML, /\/canvas/);
   assert.match(container.innerHTML, /data-cmd-settings aria-haspopup="dialog"/);
-  assert.match(container.innerHTML, /data-cmd-resources aria-haspopup="dialog"/);
+  assert.doesNotMatch(container.innerHTML, /data-cmd-resources|>Resources</);
   assert.doesNotMatch(container.innerHTML, /data-cmd-edit-identity=/);
   // Counts belong to Tickets; workspace tools remain reachable in Settings.
   assert.match(container.innerHTML, /data-cmd-view-mode="tickets"/);
@@ -9048,13 +9048,13 @@ function songNode(tag, doc) {
   };
 }
 
-test('hiding a song card returns focus to its real selected tile, with Resources as fallback', () => {
+test('hiding a song card returns focus to its real selected tile, with the Add button as fallback', () => {
   const c = Object.create(WorkspaceCommandView.prototype);
   const focused = [];
   const tile = { getAttribute: () => 'song', focus: () => focused.push('tile') };
   c.container = {
     querySelectorAll: () => [tile],
-    querySelector: () => ({ focus: () => focused.push('resources') })
+    querySelector: () => ({ focus: () => focused.push('add-files') })
   };
   c.paintDetachmentSongCard = () => {};
   c.detachmentSongCardId = 'song';
@@ -9064,7 +9064,7 @@ test('hiding a song card returns focus to its real selected tile, with Resources
   assert.deepEqual(focused, ['tile']);
   c.container.querySelectorAll = () => [];
   c.hideDetachmentSongCard();
-  assert.deepEqual(focused, ['tile', 'resources']);
+  assert.deepEqual(focused, ['tile', 'add-files']);
 });
 
 test('initial group framing reserves installed upper stations without moving them', () => {

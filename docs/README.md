@@ -35,7 +35,7 @@ This directory contains detailed documentation for Ori Agent.
   dashboard for a workspace, reading live workspace data in a sandboxed frame
 - [Moving a Workspace](./features/moving-workspaces.md) - Copy a workspace folder to another computer
   and continue with its history (and your assistant)
-- [Workspace Navigation](./workspace-navigation.md) - Shared header, Settings/Resources, destination map and state ownership.
+- [Workspace Navigation](./workspace-navigation.md) - Shared header, Settings, adding files and folders, destination map and state ownership.
 - [Workspace Next Action](./workspace-next-action.md) - The shared **Next action** recommendation
   in Map and Overview, and how it is chosen
 - [Workspace Team Readiness](./workspace-team-readiness.md) - The Create Workspace staffing

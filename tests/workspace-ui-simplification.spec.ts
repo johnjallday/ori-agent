@@ -277,9 +277,7 @@ test('panels: General edits keep drafts through refresh and save at the real end
   await expect(page.locator('[data-cmd-settings]')).toBeFocused();
 });
 
-test('panels: dirty Escape is guarded and Resources child owners suspend rather than stack', async ({
-  page
-}) => {
+test('panels: dirty Escape is guarded and Agent memory opens from Stations', async ({ page }) => {
   const ws = await workspace(page);
   await open(page, ws.folder_slug);
   await page.locator('[data-cmd-settings]').click();
@@ -291,22 +289,19 @@ test('panels: dirty Escape is guarded and Resources child owners suspend rather 
   await expect(panel.locator('#ws-panel-name')).toHaveValue('Unsaved name');
   page.once('dialog', dialog => dialog.accept());
   await panel.getByRole('button', { name: 'Close workspace panel' }).click();
-  await page.locator('[data-cmd-resources]').click();
-  const resources = page.getByRole('dialog', { name: 'Resources', exact: true });
-  await expect(resources).toBeVisible();
-  for (const key of ['files', 'sessions', 'memory']) {
-    await page.locator(`[data-panel-section="${key}"]`).click();
-    await expect(resources).toBeVisible();
-    await capture(page, `panels-resources-${key}`);
-  }
-  await page.getByRole('button', { name: 'Open memory manager', exact: true }).click();
-  await expect(resources).not.toBeVisible();
+  // Resources is retired (FR-44, FR-45): Agent memory opens from Overview →
+  // Stations, and its manager gives focus back to that row.
+  await expect(page.getByRole('button', { name: 'Resources', exact: true })).toHaveCount(0);
+  const memory = page.locator('.ws-cmd-capability-access [data-cmd-hq-station="memory"]');
+  await expect(memory).toHaveText('Agent memory');
+  await memory.click();
   await expect(page.getByRole('dialog', { name: 'Agent memory', exact: true })).toBeVisible();
+  await capture(page, 'overview-agent-memory');
   await refresh(page);
   await page.getByRole('button', { name: 'Close manager' }).click();
-  await expect(resources).toBeVisible();
-  await resources.getByRole('button', { name: 'Close workspace panel' }).click();
-  await expect(page.locator('[data-cmd-resources]')).toBeFocused();
+  await expect(
+    page.locator('.ws-cmd-capability-access [data-cmd-hq-station="memory"]')
+  ).toBeFocused();
 });
 
 test('panels: config-owner intent drafts survive background refresh without a repeated initialization', async ({
@@ -367,13 +362,18 @@ test('panels: failed save leaves a literal draft and opening tool/automation sec
   expect(writes).toEqual([]);
 });
 
-test('panels: real note editor suspends Resources and returns to its actual opener', async ({
+test('files: real note editor opened from New note returns to its actual opener', async ({
   page
 }) => {
   const ws = await workspace(page);
-  await open(page, ws.folder_slug);
-  await page.locator('[data-cmd-resources]').click();
-  const resources = page.getByRole('dialog', { name: 'Resources', exact: true });
+  await open(page, ws.folder_slug, '?mode=files');
+  const row = (label: string) =>
+    page.locator('.wf-tree [role="treeitem"]', {
+      has: page.locator('span', { hasText: new RegExp(`^${label}$`) })
+    });
+  await row('Notes').first().click();
+  const newNote = row('New note').first();
+  await expect(newNote).toBeVisible();
   // Observe the real Bootstrap lifecycle; visible during fade is not yet
   // dismissible. Never force an early close or remove its backdrop.
   const shown = page.evaluate(
@@ -384,16 +384,15 @@ test('panels: real note editor suspends Resources and returns to its actual open
           .addEventListener('shown.bs.modal', () => resolve(true), { once: true });
       })
   );
-  await resources.getByRole('button', { name: 'New note', exact: true }).click();
+  await newNote.click();
   await shown;
   const editor = page.locator('#noteEditorModal');
   await expect(editor).toBeVisible();
-  await expect(resources).not.toBeVisible();
   await refresh(page);
   await expect(editor).toBeVisible();
   await editor.getByRole('button', { name: 'Close note editor', exact: true }).click();
-  await expect(resources).toBeVisible();
-  await expect(resources.getByRole('button', { name: 'New note', exact: true })).toBeFocused();
+  await expect(editor).toBeHidden();
+  await expect(row('New note').first()).toBeFocused();
 });
 
 test('panels: imported routines consent survives same-version refresh and rejects stale or unavailable data', async ({
@@ -497,7 +496,7 @@ test('panels: quiet setup success lives in Advanced while owner details remain a
   await expect(page.getByRole('dialog', { name: 'Workspace settings', exact: true })).toBeVisible();
 });
 
-test('overview: leaf opens on current work, compact Team and Resources without a default goal or deck', async ({
+test('overview: leaf opens on current work, compact Team, Conversations and Stations without a default goal or deck', async ({
   page
 }) => {
   const ws = await workspace(page);
@@ -512,13 +511,12 @@ test('overview: leaf opens on current work, compact Team and Resources without a
   await expect(page.getByRole('button', { name: 'Manager Settings', exact: true })).toBeVisible();
   await capture(page, 'work-contextual-team');
   await page.locator('[data-cmd-team-toggle]').click();
-  const memory = page.locator('[data-cmd-resource-section="memory"]');
+  // Agent memory is a Stations row now that Resources is retired (FR-35).
+  const memory = page.locator('.ws-cmd-capability-access [data-cmd-hq-station="memory"]');
   await memory.click();
-  await expect(
-    page.getByRole('button', { name: 'Open memory manager', exact: true })
-  ).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'Agent memory', exact: true })).toBeVisible();
   await refresh(page);
-  await page.getByRole('button', { name: 'Close workspace panel' }).click();
+  await page.getByRole('button', { name: 'Close manager' }).click();
   await expect(memory).toBeFocused();
 });
 
@@ -633,21 +631,22 @@ test('overview: an explicitly agentless workspace retains its real hire and team
   await capture(page, 'work-unstaffed');
 });
 
-test('overview: unavailable goal and resource sources remain explicitly unknown', async ({
-  page
-}) => {
+test('overview: unavailable goal and conversations remain explicitly unknown', async ({ page }) => {
   const ws = await workspace(page);
   await page.route(`**/api/workspaces/${ws.id}/mission`, route =>
     route.fulfill({ status: 503, json: { error: 'Fixture unreadable goal' } })
   );
-  await page.route(`**/api/workspaces/${ws.id}/notes`, route =>
+  await page.route(`**/api/sessions?folder_id=${ws.id}*`, route =>
     route.fulfill({ status: 503, json: {} })
   );
   await open(page, ws.folder_slug);
   await expect(page.locator('#workspace-command-mission-card')).toContainText('Goal unavailable');
-  await expect(page.locator('[data-cmd-resource-section="notes"]')).toContainText('Unknown');
-  await page.locator('[data-cmd-resource-section="notes"]').click();
-  await expect(page.locator('[data-panel-content]')).toContainText('Notes are not yet available');
+  // FR-41: a list that was not read is never shown as empty.
+  const conversations = page.locator('[data-cmd-conversations]');
+  await expect(conversations.locator('summary')).toContainText('Unknown');
+  await conversations.locator('summary').click();
+  await expect(conversations).toContainText('Conversations are not yet available.');
+  await expect(conversations).not.toContainText('No conversations yet');
 });
 
 test('map: group camera and selected member survive Overview and Tickets round trips', async ({
@@ -683,11 +682,15 @@ test('map: group camera and selected member survive Overview and Tickets round t
       )
       .toEqual(before);
   }
-  await page.locator('[data-cmd-map-resources]').click();
-  await expect(page.getByRole('dialog', { name: 'Resources', exact: true })).toBeVisible();
+  // The group map's first toolbar control is Add files or a folder (FR-1);
+  // Cancel changes nothing and gives focus back (FR-4).
+  await page.locator('[data-cmd-add-files]').click();
+  const add = page.getByRole('dialog', { name: 'Add files or a folder', exact: true });
+  await expect(add).toBeVisible();
   await refresh(page);
-  await page.getByRole('button', { name: 'Close workspace panel' }).click();
-  await expect(page.locator('[data-cmd-map-resources]')).toBeFocused();
+  await add.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(add).toBeHidden();
+  await expect(page.locator('[data-cmd-add-files]')).toBeFocused();
   await map.locator('[data-cmd-hq-station="memory"]').click();
   await expect(page.getByRole('dialog', { name: 'Agent memory', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Close manager' }).click();

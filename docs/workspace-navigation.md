@@ -5,23 +5,23 @@ internal `details` preference and URL key; this is not a route migration.
 
 ## Destinations
 
-| Previously prominent control                      | Current destination and owner                                                                |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Details                                           | Overview (`mode=details`)                                                                    |
-| Large Tickets statistic / Map Tickets belt button | Tickets, with canonical server counts beside it                                              |
-| Map Backlog button                                | Tickets → Backlog; old drawer links remain adapters                                          |
-| Map Inventory / Stations buttons                  | Resources; installed operational stations still open their consoles                          |
-| Separate global work buttons                      | One shared **Give work**, using the existing capture, draft and explicit start controls      |
-| Three identity Edit buttons                       | Settings → General; name, description and tags retain their separate save APIs               |
-| Goal, schedule, triggers, manager policy          | Settings → Goal & automation, with each existing owner's scope and consent                   |
-| MCP, skills, plugins, capabilities, calendar      | Settings → Tools & connections; installation and runtime grants remain separate              |
-| Notes, files, linked folders, Memory, sessions    | Resources → the corresponding existing editor/manager                                        |
-| Successful setup/portability badges               | Settings → Advanced; failures, missing requirements and imported routines-off remain visible |
-| Full agent deck                                   | Overview → Team → Manage team; existing selection, staffing and agent controls               |
-| Group Build / Add existing                        | Add workspace → Create new / Add existing, through the locked creator or member picker       |
+| Previously prominent control                      | Current destination and owner                                                                    |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Details                                           | Overview (`mode=details`)                                                                        |
+| Large Tickets statistic / Map Tickets belt button | Tickets, with canonical server counts beside it                                                  |
+| Map Backlog button                                | Tickets → Backlog; old drawer links remain adapters                                              |
+| Map Inventory / Stations buttons                  | Overview → Stations (Agent memory among them); installed stations still open their consoles      |
+| Separate global work buttons                      | One shared **Give work**, using the existing capture, draft and explicit start controls          |
+| Three identity Edit buttons                       | Settings → General; name, description and tags retain their separate save APIs                   |
+| Goal, schedule, triggers, manager policy          | Settings → Goal & automation, with each existing owner's scope and consent                       |
+| MCP, skills, plugins, capabilities, calendar      | Settings → Tools & connections; installation and runtime grants remain separate                  |
+| Resources (retired)                               | See [Adding files and folders](#adding-files-and-folders) for where each of its actions went     |
+| Successful setup/portability badges               | Settings → Advanced; failures, missing requirements and imported routines-off remain visible     |
+| Full agent deck                                   | Overview → Team → Manage team; existing selection, staffing and agent controls                   |
+| Group Build / Add existing                        | Add workspace → Create new / Add existing, through the locked creator or member picker           |
 | Plans (More views)                                | None for a new workspace; see [Plans](#plans-retired-creation-supported-api) for an existing one |
-| Canvas (retired)                                  | None: `/workspaces/{slug}/canvas` is a 404; see Overview, Tickets and Resources              |
-| Program/profile/catalog links                     | Declaration-owned destinations; the profile jump stays on its owning assistant page          |
+| Canvas (retired)                                  | None: `/workspaces/{slug}/canvas` is a 404; see Overview, Tickets and Files                      |
+| Program/profile/catalog links                     | Declaration-owned destinations; the profile jump stays on its owning assistant page              |
 
 Dashboard appears only when configured. Personal HQ keeps its station-first body;
 custom dashboards and plugin consoles retain their own DOM, session and bridge.
@@ -29,6 +29,60 @@ Generic workspace names do not confer HQ or program behavior.
 
 There is no **More views** menu. Plans was its only item, so the menu went with
 it.
+
+## Adding files and folders
+
+There is no **Resources** button. Every Map (an ordinary workspace, a group or
+Home, and the Personal HQ) has one icon button, a folder with a plus, named
+**Add files or a folder**. In a group or Home it is the first control of the
+group map toolbar. It opens one dialog with two choices:
+
+- **Copy into this workspace** opens the existing upload (**Choose files…**) and,
+  where the workspace can copy a folder, the existing **Copy folder into
+  workspace** review (**Choose a folder…**). Copies show under **Stored in Ori**.
+- **Link a folder** opens the existing **Link a folder** dialog. The dialog says
+  who will work there before a folder is chosen. A folder linked from here, or
+  from the Files tab, can be changed by the workspace's agents: they can add,
+  change, overwrite and move files in it, with the same file tools they use on
+  the workspace's own folder. Nothing can be deleted with those tools.
+
+Opening or cancelling the dialog changes nothing. It never feeds a Home, hires,
+installs or scans; a Home that can be fed points to its own **From a folder…**
+under **Add workspace**. The link API's default is still read-only, so every
+other way of linking a folder (setup flows, the folder picker helper, plugins,
+scripts) gives agents read access only, as before. A folder linked before this
+change keeps the access it had.
+
+A link is made read-only, and the person is told why, when the folder is,
+contains or lies inside: this workspace's anchored folder; a folder Filing
+manages; a folder another connection narrows to reading; a folder a capability
+keeps to itself; a folder this workspace already has linked read-only; the
+anchored or Filing folder of any other workspace; or a folder Ori protects from
+changes (a whole drive, the home folder, Ori's own data or workspaces, credential
+folders). Unlinking removes the access in the same step. Access lives on the
+workspace's file connection on this machine and is never exported with the
+workspace.
+
+Each linked folder is a building on the Map, signed **Linked folder**, **Linked
+folder · read only**, **Anchored folder** (drawn first) or **Folder not found**
+(press it to Relink). Four are shown; the rest are behind **More folders**.
+Pressing one opens Files at that folder. A folder already drawn as a workspace of
+its own (a member, or a Home's fed folder) gets no second building.
+
+| Resources offered                     | New home                                                         |
+| ------------------------------------- | ---------------------------------------------------------------- |
+| New note                              | **Write a note** in the header; Files → Notes → **New note**     |
+| Select all, copy or delete notes      | Files → Notes: ⌘/Ctrl-click or Shift-click, then Copy or Delete  |
+| Open a note                           | Files → Notes → the note → **Edit**                              |
+| Browse workspace files                | Files → **Stored in Ori**                                        |
+| Upload files                          | **Add files or a folder** → Copy; Files → **Add files**          |
+| Copy folder into workspace…           | **Add files or a folder** → Copy → Choose a folder…; Files       |
+| Link folder                           | **Add files or a folder** → Link; Files → **Link a folder**      |
+| Open a linked folder                  | Its building on the Map; Files                                   |
+| Relink a missing folder               | Its building; the header notice; Files → **Relink…**             |
+| Project actions on the project folder | Files → the project folder's row                                 |
+| Open memory manager                   | The Agent memory building; Overview → Stations                   |
+| New conversation, open a conversation | Overview → **Conversations** (the HQ: its Sessions rail section) |
 
 ## Plans: retired creation, supported API
 
@@ -59,7 +113,7 @@ back exactly as loaded.
 ## Work, unknown data and attention
 
 Overview leads with the existing [Next action](workspace-next-action.md), ongoing
-work and meaningful configured goal state. Team and Resources are compact;
+work and meaningful configured goal state. Team, Conversations and Stations are compact;
 linked-workspace content appears only for groups. Optional unconfigured goal
 controls live in Settings rather than becoming a missing-setup warning.
 
@@ -127,7 +181,7 @@ and on Home, the drawer keeps its own face.
 - Existing `panel=tasks&task=...`, Backlog, run and station arrivals still delegate
   to their owners. Full-ticket return targets retain workspace, selection and
   filter. A run link monitors an existing run; it is not start admission.
-- Settings/Resources keep live editors outside disposable shared chrome. Refresh
+- Settings and the Add dialog keep live editors outside disposable shared chrome. Refresh
   does not clone forms/iframes or discard drafts. Child editors suspend their
   parent; cancel/return resolves a live opener. Dirty and protected confirmations
   retain their existing guards.

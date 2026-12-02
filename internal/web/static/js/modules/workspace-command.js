@@ -2098,9 +2098,6 @@ export class WorkspaceCommandView {
       this.identityEditorHTML(name, description) +
       '<div class="ws-cmd-destinations">' +
       this.commandViewSwitchHTML() +
-      (this.viewMode === 'map'
-        ? ''
-        : '<button type="button" class="ws-cmd-nav-btn" data-cmd-resources aria-haspopup="dialog">Resources</button>') +
       '</div>' +
       // Keep safety/setup sources visible until their Group 2 replacements exist.
       '<div class="ws-cmd-header-status">' +
@@ -3182,7 +3179,6 @@ export class WorkspaceCommandView {
     }
     this._renderDeferredByDrag = false;
     this.workspacePanels?.syncIdentity();
-    this.workspacePanels?.refreshResources();
     this.captureChromeState();
     captureOverview(this);
     const workFocus =
@@ -3387,16 +3383,10 @@ export class WorkspaceCommandView {
     }
   }
 
+  // Settings is the one workspace panel; Resources was retired (its doors are
+  // the Map's Add button, Files and Overview).
   openWorkspacePanel(kind, trigger, section = '') {
-    if (kind === 'resources' && !section) {
-      const saved = readRailSection(this.railStorage(), this.workspaceId());
-      section =
-        saved === 'folders'
-          ? 'files'
-          : ['notes', 'files', 'sessions', 'memory'].includes(saved)
-            ? saved
-            : '';
-    }
+    if (kind !== 'settings') return;
     if (!this.workspacePanels) this.workspacePanels = new WorkspacePanels(this);
     this.workspacePanels.open(kind, trigger, section);
   }
@@ -3527,12 +3517,9 @@ export class WorkspaceCommandView {
         this.page?.showAddTaskModal?.({ trigger: giveWork });
         return;
       }
-      const panelDoor = event.target.closest('[data-cmd-settings], [data-cmd-resources]');
+      const panelDoor = event.target.closest('[data-cmd-settings]');
       if (panelDoor) {
-        this.openWorkspacePanel(
-          panelDoor.hasAttribute('data-cmd-resources') ? 'resources' : 'settings',
-          panelDoor
-        );
+        this.openWorkspacePanel('settings', panelDoor);
         return;
       }
       const settingsOwner = event.target.closest('[data-cmd-settings-owner]');

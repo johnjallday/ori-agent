@@ -6,7 +6,7 @@ ticket board remain available. Group maps, Personal HQ, and dashboards keep thei
 existing journeys. A next action about work opens the ticket; see [One work-item
 model](architecture/work-item-model.md) for what a ticket and a run are.
 
-Team and Resources now use compact entries; full agent controls and editors keep
+Team, Conversations and Stations use compact entries; full agent controls and editors keep
 their existing owners. See [Workspace navigation](workspace-navigation.md) for the
 old-control destination map, canonical Tickets history, mutable-panel guarantees,
 and the unresolved configured first-goal admission boundary.
