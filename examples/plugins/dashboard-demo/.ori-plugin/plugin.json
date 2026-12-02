@@ -3,11 +3,21 @@
   "name": "dashboard-demo",
   "version": "0.1.0",
   "protocol": { "min": 1, "max": 1 },
-  "requires_host_features": ["independent_program_homes_v1", "plugin_dashboard_v1"],
+  "requires_host_features": [
+    "independent_program_homes_v1",
+    "plugin_dashboard_v1",
+    "plugin_dashboard_hosts_v1"
+  ],
   "dashboard": {
     "label": "Releases",
     "entry_asset": "dashboard/index.html",
-    "reads": ["workspace.summary", "workspace.tickets", "home.projects"]
+    "reads": ["workspace.summary", "workspace.tickets", "home.projects"],
+    "hosts": [
+      {
+        "host": "date.nager.at",
+        "reason": "upcoming public holidays, to plan release dates around"
+      }
+    ]
   },
   "assistant_program_homes": [
     {

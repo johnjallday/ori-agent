@@ -1,7 +1,9 @@
 /*
  * The Releases page. It reads only the three data groups its manifest
- * declares (workspace.summary, workspace.tickets, home.projects) and shows
- * what happens when it asks for one it did not declare.
+ * declares (workspace.summary, workspace.tickets, home.projects), fetches
+ * upcoming public holidays from the one outside host it declares
+ * (date.nager.at), and shows what happens when it asks for data or a host it
+ * did not declare.
  *
  * Every value is rendered with textContent: project names and ticket titles
  * are whatever someone typed.
@@ -70,14 +72,55 @@
     $('[data-tickets-empty]').hidden = page.tasks.length > 0;
   }
 
+  // The page cannot reach the network itself. It asks Ori, which fetches only
+  // from the hosts the manifest declares, and reuses the answer for an hour
+  // so reopening the tab does not ask the service again.
+  async function loadHolidays() {
+    const list = $('[data-holidays]');
+    const empty = $('[data-holidays-empty]');
+    try {
+      const response = await Ori.invoke('outside.fetch', {
+        url: 'https://date.nager.at/api/v3/NextPublicHolidays/US',
+        reuse_seconds: 3600
+      });
+      if (response.status !== 200) {
+        empty.textContent = 'date.nager.at answered ' + response.status + '.';
+        empty.hidden = false;
+        return;
+      }
+      const holidays = JSON.parse(response.body);
+      list.replaceChildren();
+      holidays.slice(0, 5).forEach(function (holiday) {
+        list.appendChild(item(holiday.name, holiday.date));
+      });
+      empty.hidden = holidays.length > 0;
+    } catch (error) {
+      // tab_not_open: the tab was hidden while asking; it loads again when
+      // shown. Anything else is one of Ori's fixed codes.
+      if (error.code === 'tab_not_open') return;
+      empty.textContent = 'Could not load holidays: ' + (error.code || error.message);
+      empty.hidden = false;
+    }
+  }
+
   async function load() {
     try {
       await Ori.whenReady();
-      await Promise.all([loadSummary(), loadProjects(), loadTickets()]);
+      await Promise.all([loadSummary(), loadProjects(), loadTickets(), loadHolidays()]);
     } catch (error) {
       showError(error);
     }
   }
+
+  $('[data-try-undeclared]').addEventListener('click', async function () {
+    const result = $('[data-undeclared-result]');
+    try {
+      await Ori.invoke('outside.fetch', { url: 'https://example.org/' });
+      result.textContent = 'Allowed: Ori fetched example.org.';
+    } catch (error) {
+      result.textContent = 'Refused: ' + error.code;
+    }
+  });
 
   $('[data-try-notes]').addEventListener('click', async function () {
     const result = $('[data-notes-result]');

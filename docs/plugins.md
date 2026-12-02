@@ -382,7 +382,9 @@ Besides pop-up screens on the Map (`map_modal`) and project actions
 (`project_entry`), a contribution may declare one top-level `dashboard`: its own
 page, shown as a full-page workspace tab in the user dashboard's frame, reading
 only the workspace data groups it declares. It needs no service and requires
-`plugin_dashboard_v1`. See [Plugin dashboards](plugin-dashboards.md).
+`plugin_dashboard_v1`. It may also declare up to 8 outside `hosts` (with
+`plugin_dashboard_hosts_v1`) that Ori fetches from on the page's behalf. See
+[Plugin dashboards](plugin-dashboards.md).
 
 ### Browser SDK and frame lifecycle
 
@@ -456,7 +458,10 @@ Public errors are stable `{code,message}` objects, optionally with an opaque
 `service_timeout`, `service_unavailable`, `output_invalid`,
 `intent_unavailable`, `state_conflict`, `state_quota_exceeded`, and
 `state_invalid`. A plugin dashboard adds `data_group_not_declared` and
-`not_a_home`. Install/compatibility errors include
+`not_a_home`, and its outside requests add `host_not_declared`,
+`blocked_address`, `redirect_not_allowed`, `too_large`, `timed_out`,
+`rate_limited`, `unsupported_content`, `network_error` and `tab_not_open`.
+Install/compatibility errors include
 `plugin_identity_mismatch`, `protocol_incompatible`, `platform_unsupported`,
 and strict contribution/schema error codes.
 

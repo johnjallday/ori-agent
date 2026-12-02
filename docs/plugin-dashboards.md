@@ -1,9 +1,10 @@
 # Plugin dashboards
 
 A plugin can ship its own page — HTML, JavaScript and CSS — that appears as an
-extra tab on a workspace and reads the workspace data it declared. The plugin
-author decides what the page looks like and shows; the user approves once what
-it reads; Ori enforces that list whatever the page's code does.
+extra tab on a workspace, reads the workspace data it declared, and can ask Ori
+to fetch from the outside services it declared. The plugin author decides what
+the page looks like and shows; the user approves once what it reads and where
+it may fetch from; Ori enforces those lists whatever the page's code does.
 
 This guide is for plugin authors. The wire contract is in
 [Workspace Surface Protocol v1](architecture/plugin-workspace-surfaces-v1.md#dashboard-plugin_dashboard_v1);
@@ -24,7 +25,8 @@ A copyable example lives in
 - **The user dashboard's frame, unchanged.** `sandbox="allow-scripts"`, an
   opaque origin, and a policy with `connect-src 'none'`: your page cannot
   reach the network, Ori's own page, cookies or storage. All its files come
-  from your plugin folder.
+  from your plugin folder. Outside data reaches it only through Ori (see
+  [Outside services](#outside-services)).
 
 ### Where the tab appears
 
@@ -61,6 +63,7 @@ In `.ori-plugin/plugin.json`:
 | `entry_asset` | Safe relative path ending in `.html`, inside your plugin. |
 | `reads` | Data groups from the table below. Optional; a page may read nothing. |
 | `service_id`, `operations` | Optional, together: your page may call these operations of this service (see [Calling your own operations](#calling-your-own-operations)). |
+| `hosts` | Optional: up to 8 outside services your page may ask Ori to fetch from, each `{ "host": …, "reason": … }`. Requires `plugin_dashboard_hosts_v1` as well (see [Outside services](#outside-services)). |
 
 The manifest must require `plugin_dashboard_v1`. An Ori without it refuses the
 whole manifest, the same way it refuses any host feature it does not have. A
@@ -173,19 +176,85 @@ policy, timeout and output schema, and Ori's confirmation step for a
 for them). An operation id may not reuse a data group's operation id. The page
 needs that service's artifact for this computer, as a pop-up screen does.
 
+## Outside services
+
+Your page cannot reach the network itself. It asks Ori to fetch a URL, and Ori
+makes the request only to a host your manifest declares:
+
+```json
+{
+  "requires_host_features": ["plugin_dashboard_v1", "plugin_dashboard_hosts_v1"],
+  "dashboard": {
+    "label": "Releases",
+    "entry_asset": "dashboard/index.html",
+    "reads": ["home.projects"],
+    "hosts": [{ "host": "date.nager.at", "reason": "upcoming public holidays, to plan release dates around" }]
+  }
+}
+```
+
+```js
+const response = await Ori.invoke('outside.fetch', {
+  url: 'https://date.nager.at/api/v3/NextPublicHolidays/US',
+  reuse_seconds: 3600 // optional: 0 (the default) to 3600
+});
+// { status: 200, content_type: "application/json", body: "[…]", reused: false }
+const holidays = JSON.parse(response.body);
+```
+
+| Field | Rules |
+| --- | --- |
+| `host` | An exact, lowercase public host name: no scheme, port, path or wildcard, no IP address, no local-only name (`localhost`, `.local`, `.internal`, `.lan`, `.home`, `.test`, …). A subdomain is a different host: declare each one you use. At most 8. |
+| `reason` | 1–80 characters of plain text, shown to the user next to the host. |
+
+What Ori does with a request:
+
+- **Only HTTPS, standard port, exact host.** The URL must be `https://` on
+  port 443, and its host must be one you declared. A plain `GET` with no body.
+- **Nothing that identifies the user.** No cookies, no `Referer`, no
+  workspace or plugin name; the only headers are a fixed `User-Agent: Ori` and
+  an `Accept` for JSON and text.
+- **No private addresses.** A host that resolves to a private, loopback or
+  link-local address is refused, even though you declared it. Ori connects to
+  exactly the address it checked.
+- **Redirects.** At most 3, each to one of your declared hosts over HTTPS.
+- **Limits.** 10 seconds per request, 1 MB per response, 60 requests a minute
+  for your plugin on one workspace, 2,000 characters per URL. Text (`text/*`)
+  and JSON (`application/json`, `application/*+json`) only, as UTF-8.
+- **Reuse.** With `reuse_seconds`, Ori answers from a successful (2xx)
+  response it fetched for the same URL, on the same workspace, within that
+  many seconds, and sets `reused: true`. A reused answer does not count
+  against the rate limit. The default is no reuse.
+- **Only while the tab is open.** Ori fetches only while your tab is on
+  screen. A page whose tab is hidden, or whose browser tab is in the
+  background, gets `tab_not_open`; ask again from `Ori.onVisibility` when it
+  is shown. Ori never fetches on a timer or retries on its own.
+- **A failed status is still an answer.** A `404` or `503` with a text or JSON
+  body comes back as `status` and `body`; only the cases in the table below
+  are refused.
+
+`outside.fetch` takes only `url` and `reuse_seconds`. It sends no API keys:
+keys are not in this version, so use services that need none.
+
+A page that reads workspace data and contacts outside hosts can put what it
+read into a URL. The install prompt says so plainly, next to your hosts.
+
 ## Install, update and approval
 
 - **Install.** The install prompt shows that the plugin adds a full-page tab,
-  its label, and each data group in plain words. The plugin's row on the
-  Plugins page keeps showing the same list afterwards. Both are built from your
-  `dashboard` declaration, the same one Ori enforces.
+  its label, each data group in plain words, and, under "Contacts these
+  outside services", each host with your reason. When the page also reads
+  workspace data, it adds "This plugin can send what it reads to these
+  services." The plugin's row on the Plugins page keeps showing the same list
+  afterwards. Both are built from your `dashboard` declaration, the same one
+  Ori enforces.
 - **Exactly what was reviewed.** The prompt identifies the candidate it
   describes; confirming installs that candidate or nothing. A source that
   changed between the preview and the confirm is refused with
   `plugin_changed_since_review`, and the user reviews it again.
 - **Updates.** Your manifest and your page's files are part of the plugin's
   trusted fingerprint. A version that changes them — for example by adding a
-  data group — shows the whole list again before it installs, and until the
+  data group or a host — shows the whole list again before it installs, and until the
   user accepts it the installed version, with its old list, is what runs. Any
   change asks again, including one that only removes access. A plugin that
   provides a Home updates through the Home upgrade review, which lists the tab
@@ -213,6 +282,24 @@ HTML shows, so render a useful state before your script runs.
 | `confirmation_required`, `confirmation_cancelled`, `confirmation_invalid` | Ori's confirmation step for one of your own operations. |
 | `service_timeout`, `service_unavailable`, `output_invalid` | One of your own operations failed, or a read did not complete. |
 
+`outside.fetch` answers with these, and never with the outside service's own
+error text:
+
+| Code | Meaning |
+| --- | --- |
+| `host_not_declared` | The URL is not `https://` on port 443 at one of your declared hosts, or your page declared no hosts. Nothing was contacted. |
+| `blocked_address` | The host resolves to a private, loopback or link-local address. |
+| `redirect_not_allowed` | The host redirected to an undeclared host, to plain HTTP, or more than 3 times. |
+| `too_large` | The response is over 1 MB. |
+| `timed_out` | No complete answer within 10 seconds. |
+| `rate_limited` | More than 60 outside requests a minute for your plugin on this workspace. |
+| `unsupported_content` | The response is not UTF-8 text or JSON (or has no content type). |
+| `network_error` | The host could not be reached (name lookup, connection or TLS failed). |
+| `tab_not_open` | Your tab, or the browser tab, is hidden. Ask again when it is shown. |
+
+`key_missing`, `vault_locked` and `approval_required` are reserved for API
+keys, which are not in this version.
+
 Install-time refusals: `host_feature_unsupported` (the Ori is too old),
 `contribution_invalid`, `asset_path_invalid`, `component_reference_unknown`,
 `component_id_duplicate`, and `plugin_changed_since_review` on confirm.
@@ -232,7 +319,9 @@ services or MCP servers — so put your blueprints in a separate plugin.
 2. Create Workspace → **Demo Project** (twice). The first one offers to create
    the **Demo Home**; both projects are placed in it.
 3. Open the Demo Home → **Releases**: the Home's projects and open tickets,
-   and **Ask for notes** shows `Refused: data_group_not_declared`.
+   the next public holidays from `date.nager.at`, **Ask for notes** shows
+   `Refused: data_group_not_declared`, and **Ask an undeclared host** shows
+   `Refused: host_not_declared`.
 
 `scripts/plugin-dashboard-demo-seed.sh PORT SANDBOX` does all of this against
 an isolated demo server through the same APIs.
@@ -245,6 +334,7 @@ go test ./internal/plugin -run TestDashboardExamplePluginValidatesAndRegisters
 
 ## Not in this version
 
-Information from outside services, API keys and a record of outside requests
-are not available yet: a dashboard can show only Ori data and its own plugin's
-operations.
+API keys and a record of outside requests are not available yet, so a
+dashboard can use only outside services that need no key. Images from outside
+services (responses are text or JSON only) and opening links are not
+available either.
