@@ -278,7 +278,7 @@ func (r *Runtime) homeSheet(ctx context.Context, workspaceID string, input listI
 			if cell.Number != nil && (math.IsNaN(*cell.Number) || math.IsInf(*cell.Number, 0)) {
 				continue
 			}
-			entry.Cells = append(entry.Cells, sheetCellEntry{Column: cell.Column, Number: cell.Number, Flag: cell.Flag})
+			entry.Cells = append(entry.Cells, sheetCellEntry(cell))
 		}
 		out.Rows = append(out.Rows, entry)
 	}

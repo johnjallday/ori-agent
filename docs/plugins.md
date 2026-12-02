@@ -30,9 +30,9 @@ and the optional Sample Library, see [Ori's REAPER integration](reaper-integrati
 ```
 # Preview (no changes) — returns the trust disclosure
 POST /api/plugins/install     {"source": "<path|git>", "confirm": false}
-# Install
-POST /api/plugins/install     {"source": "<path|git>", "confirm": true}
-GET  /api/plugins                                  # list installed
+# Install exactly the reviewed candidate (fingerprint = the preview's trust.Fingerprint)
+POST /api/plugins/install     {"source": "<path|git>", "confirm": true, "fingerprint": "…"}
+GET  /api/plugins                                  # list installed (with each dashboard's disclosure)
 POST /api/plugins/{name}/enable | /disable         # per-workspace binding state
 DELETE /api/plugins/{name}                         # uninstall (removes all components)
 
@@ -65,8 +65,16 @@ URL) or an object. Object forms are normalized to one installable source:
 ## Trust
 
 Before anything is registered, install shows a **disclosure**: the exact commands each
-MCP server will run, the skills it adds, any unsupported components, and warnings (e.g. a
-missing binary). Nothing is registered until you confirm; declining makes **no changes**.
+MCP server will run, the skills it adds, a [plugin dashboard](plugin-dashboards.md)'s tab and
+the workspace data it reads, any unsupported components, and warnings (e.g. a missing
+binary). Nothing is registered until you confirm; declining makes **no changes**.
+
+The disclosure names the exact candidate it describes (`trust.Version` and
+`trust.Fingerprint`, the plugin's trusted component fingerprint). A confirmation for
+install, marketplace install or update that sends that `fingerprint` back installs that
+candidate or nothing: a source that changed after the review is refused with
+`409 plugin_changed_since_review`, and the user reviews it again. The Plugins page always
+sends it. A confirmation without a fingerprint keeps the older behaviour for API clients.
 
 ## Blueprint dependencies and in-wizard recovery
 
@@ -368,6 +376,14 @@ limits, and keeps only that. A fill starts only when the Home's manager or its
 owner asks for one. Only a plugin on Ori's reviewed list is called. The contract
 is in [home-sheet.md](architecture/home-sheet.md).
 
+### A plugin's own page (`dashboard`)
+
+Besides pop-up screens on the Map (`map_modal`) and project actions
+(`project_entry`), a contribution may declare one top-level `dashboard`: its own
+page, shown as a full-page workspace tab in the user dashboard's frame, reading
+only the workspace data groups it declares. It needs no service and requires
+`plugin_dashboard_v1`. See [Plugin dashboards](plugin-dashboards.md).
+
 ### Browser SDK and frame lifecycle
 
 Copy `internal/web/static/js/plugin/workspace-surface-sdk.js` into the plugin's
@@ -439,7 +455,8 @@ Public errors are stable `{code,message}` objects, optionally with an opaque
 `runtime_grant_required`, `confirmation_required`, `confirmation_invalid`,
 `service_timeout`, `service_unavailable`, `output_invalid`,
 `intent_unavailable`, `state_conflict`, `state_quota_exceeded`, and
-`state_invalid`. Install/compatibility errors include
+`state_invalid`. A plugin dashboard adds `data_group_not_declared` and
+`not_a_home`. Install/compatibility errors include
 `plugin_identity_mismatch`, `protocol_incompatible`, `platform_unsupported`,
 and strict contribution/schema error codes.
 

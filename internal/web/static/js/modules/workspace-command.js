@@ -4606,6 +4606,12 @@ export class WorkspaceCommandView {
     menu.hidden = !open;
     toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
     if (!open || typeof document === 'undefined') return;
+    // The menu hangs from More's right edge. When More starts a row, that
+    // would run it off the left of the window, so it hangs from the left edge
+    // instead.
+    menu.classList?.remove('is-start');
+    const box = menu.getBoundingClientRect?.();
+    if (box && box.left < 8) menu.classList?.add('is-start');
     menu.querySelector('[data-cmd-plugin-more-item]:not([hidden])')?.focus?.();
     if (this.boundPluginMoreDismiss) return;
     this.boundPluginMoreDismiss = event => {

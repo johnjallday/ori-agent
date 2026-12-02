@@ -5,7 +5,8 @@
       "plugin": {
         "id": "workspace-surface-demo",
         "version": "0.1.0",
-        "generation": "7"
+        "generation": "7",
+        "kind": "plugin"
       },
       "capability_id": "demo-tools",
       "surface_id": "main",

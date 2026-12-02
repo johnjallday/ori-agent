@@ -13412,6 +13412,50 @@ test('the More menu opens, closes on Escape, and its items switch tabs', () => {
   }
 });
 
+// When More starts a row, a menu hanging from its right edge would leave the
+// window; it hangs from the left edge instead.
+test('the More menu stays on screen when More starts a row', () => {
+  const originalDocument = globalThis.document;
+  globalThis.document = { addEventListener() {} };
+  try {
+    const classes = new Set();
+    const menu = {
+      hidden: true,
+      left: -90,
+      classList: {
+        add: name => classes.add(name),
+        remove: name => classes.delete(name)
+      },
+      getBoundingClientRect() {
+        return { left: classes.has('is-start') ? 0 : this.left };
+      },
+      querySelector: () => null
+    };
+    const toggle = { setAttribute() {}, getAttribute: () => 'false' };
+    const wrap = {
+      querySelector: selector =>
+        selector === '[data-cmd-plugin-more]'
+          ? toggle
+          : selector === '[data-cmd-plugin-more-menu]'
+            ? menu
+            : null
+    };
+    const commandView = dashboardCommandView({
+      container: {
+        querySelector: selector => (selector === '[data-cmd-plugin-more-wrap]' ? wrap : null)
+      }
+    });
+    commandView.togglePluginMoreMenu(true);
+    assert.ok(classes.has('is-start'), 'a menu off the left edge was not moved back');
+    commandView.togglePluginMoreMenu(false);
+    menu.left = 600;
+    commandView.togglePluginMoreMenu(true);
+    assert.ok(!classes.has('is-start'), 'a menu with room kept the left anchor');
+  } finally {
+    globalThis.document = originalDocument;
+  }
+});
+
 test('the user dashboard tab hides plugin dashboard frames and messages', async () => {
   await withDashboardRegion(
     [

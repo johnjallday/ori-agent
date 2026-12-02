@@ -42,6 +42,8 @@ This directory contains detailed documentation for Ori Agent.
   contract: when a blueprint role counts as filled
 - [Plugins](./plugins.md) - Installing Claude Code- and Codex-compatible plugins (MCP servers,
   skills) and Workspace Surface contributions
+- [Plugin dashboards](./plugin-dashboards.md) - A plugin's own page as a workspace tab: the
+  manifest, the data groups it may read, limits, error codes and the example plugin
 - [Plugin-owned Setup Quests](./plugin-setup-quests.md) - The install quest and the plugin's own
   pre-workspace setup quest
 - [Setup Quests for Your Project Templates](./user-setup-quests.md) - Attach a saved setup guide
@@ -239,6 +241,7 @@ docs/
 ├── away-dispatcher.md                  # Away Dispatcher entry page (external guide)
 ├── devops-explore.md                   # DevOps Explore entry page (external guide)
 ├── plugins.md                          # Installing plugins and Workspace Surfaces
+├── plugin-dashboards.md                # A plugin's own page as a workspace tab
 ├── plugin-setup-quests.md              # Plugin-owned setup quests
 ├── user-setup-quests.md                # Setup quests for user-owned templates
 ├── reaper-integration.md               # Ori's REAPER integration

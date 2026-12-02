@@ -9282,6 +9282,13 @@ button.ws-cmd-rpg-class-card:focus-visible {
   box-shadow: var(--ws-glow);
 }
 
+/* When More starts a row, the menu hangs from its left edge so it stays on
+   screen (set by the command view after measuring). */
+.ws-cmd-view-more-menu.is-start {
+  right: auto;
+  left: 0;
+}
+
 .ws-cmd-view-more-item {
   min-height: var(--control-height-sm);
   padding: 6px 10px;
