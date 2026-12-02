@@ -117,7 +117,7 @@ func (s *SQLiteStore) KeptReplyNotes(ctx context.Context, sessionID string) ([]R
 	if err != nil {
 		return nil, fmt.Errorf("failed to read kept replies: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	notes := []ReplyNote{}
 	seen := map[string]bool{}
 	for rows.Next() {
