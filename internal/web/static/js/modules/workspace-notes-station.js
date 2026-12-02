@@ -27,7 +27,7 @@ export function notesStationState(snapshot) {
   const n = snapshot.notes.length;
   return n
     ? { value: plural(n, 'note'), description: plural(n, 'note') }
-    : { value: 'No notes', description: 'no notes yet' };
+    : { value: 'No notes yet', description: 'No notes yet' };
 }
 
 export const noteTitle = note => String(note?.name || note?.title || '').trim() || 'Untitled note';

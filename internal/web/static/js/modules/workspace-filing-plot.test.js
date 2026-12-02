@@ -111,9 +111,14 @@ test('the panel names the folders, what happens next, and keeps the choice', () 
   assert.match(html, /data-cmd-modal-action="filing-plot-later">Not now/);
   assert.doesNotMatch(html, /role="alert"/);
 
-  // An unknown choice falls back to the first folder; busy disables both.
-  const busy = filingPlotPanelHTML({ folders, choice: 'gone', busy: true, error: 'No.' });
-  assert.match(busy, /value="Documents"[^>]*checked/);
+  // With several folders none is chosen for the person; with one, it is.
+  assert.doesNotMatch(filingPlotPanelHTML({ folders, choice: 'gone' }), /checked/);
+  assert.match(
+    filingPlotPanelHTML({ folders: [dir('Documents')], choice: '' }),
+    /value="Documents"[^>]*checked/
+  );
+  // Busy disables both choices and says what is happening.
+  const busy = filingPlotPanelHTML({ folders, choice: 'Documents', busy: true, error: 'No.' });
   assert.match(busy, /filing-plot-build" disabled>Adding Filing…/);
   assert.match(busy, /filing-plot-later" disabled>/);
   assert.match(busy, /role="alert">No\.</);

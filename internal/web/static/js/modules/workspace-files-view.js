@@ -1145,6 +1145,7 @@ export class WorkspaceFilesView {
     const branch = this.rows.find(r => r.id === this.diskKey);
     this.branchSelection = branch ? branch.id : null;
     this.focusRow(branch ? branch.id : this.root.id);
+    if (branch) this.scrollRowIntoPage(branch.id);
   }
 
   /** Show this workspace's own notes, open, with focus on their row. */
@@ -1169,6 +1170,19 @@ export class WorkspaceFilesView {
     const row = this.rows.find(r => r.id === key);
     this.branchSelection = row ? row.id : null;
     this.focusRow(row ? row.id : this.root.id);
+    if (row) this.scrollRowIntoPage(row.id);
+  }
+
+  // A door from the Map lands on a row that may be below the fold of the
+  // page (focusRow scrolls only the Contents list): bring it into view once
+  // the page has settled, so the press visibly did something.
+  scrollRowIntoPage(key) {
+    const escaped =
+      typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(key) : key.replace(/["\\]/g, '\\$&');
+    const scroll = () =>
+      this.tree?.querySelector?.(`[data-key="${escaped}"]`)?.scrollIntoView?.({ block: 'center' });
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(scroll);
+    else scroll();
   }
 
   /** Show one linked folder of this workspace, selected and open. */
@@ -1218,6 +1232,7 @@ export class WorkspaceFilesView {
     this.paintTree();
     this.paintPreview();
     this.focusRow(row.id);
+    this.scrollRowIntoPage(row.id);
     this.syncExpanded();
   }
 

@@ -93,8 +93,13 @@ const esc = value =>
   );
 
 // The plot's panel: which folder, what happens next, and the two choices.
+// One folder is chosen for the person; with several, none is until they pick.
 export function filingPlotPanelHTML({ folders, choice, busy = false, error = '' }) {
-  const chosen = folders.some(dir => dir.id === choice) ? choice : folders[0]?.id || '';
+  const chosen = folders.some(dir => dir.id === choice)
+    ? choice
+    : folders.length === 1
+      ? folders[0].id
+      : '';
   const options = folders
     .map(
       dir =>
@@ -127,7 +132,7 @@ export function filingPlotPanelHTML({ folders, choice, busy = false, error = '' 
     (error ? '<p class="ws-filing-plot__error" role="alert">' + esc(error) + '</p>' : '') +
     '<div class="ws-filing-plot__actions">' +
     '<button type="button" class="btn btn-primary" data-cmd-modal-action="filing-plot-build"' +
-    (busy || !chosen ? ' disabled' : '') +
+    (busy ? ' disabled' : '') +
     '>' +
     (busy ? 'Adding Filing…' : 'Review station build') +
     '</button>' +

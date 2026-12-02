@@ -168,8 +168,8 @@ test('the building reads the count, says when it is reading and when it failed',
     tone: 'degraded'
   });
   assert.deepEqual(notesStationState({ status: 'ready', notes: [] }), {
-    value: 'No notes',
-    description: 'no notes yet'
+    value: 'No notes yet',
+    description: 'No notes yet'
   });
   assert.equal(notesStationState({ status: 'ready', notes }).description, '2 notes');
   assert.equal(notesStationState({ status: 'ready', notes: [notes[0]] }).value, '1 note');

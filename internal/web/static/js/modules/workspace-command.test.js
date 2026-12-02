@@ -7026,20 +7026,13 @@ test('linked folders become buildings after the others, anchored first, four at 
     assert.deepEqual(plain.hqStationPosition('memory'), plain.hqStationDefaultPosition(0));
     const spots = ['folder:A', 'folder:B', 'folders-more'].map(key => plain.hqStationPosition(key));
     assert.ok(spots.every(spot => spot.x <= 0.25 && spot.y <= 0.7));
-    // Every unmoved building says so (CSS stands those in rows below the
-    // commander's card on a narrow map).
-    const unmovedHTML = plain.renderMapHQStations(plain.mapStationRegistry());
-    const buildingTag = key =>
-      unmovedHTML.match(new RegExp(`<button[^>]*data-cmd-hq-station="${key}"[^>]*>`))[0];
-    for (const key of ['memory', 'workspace-notes', 'workspace-stored', 'folder:A', 'folders-more'])
-      assert.match(buildingTag(key), /data-station-default=""/, key);
-    // Saved positions win, as for every building, on every screen.
+    // Saved positions win, as for every building (on a narrow ordinary map
+    // CSS stands them all in rows under the commander's card instead).
     plain.page.workspace.layout = { station_positions: { 'folder:A': { x: 0.3, y: 0.4 } } };
     assert.deepEqual(plain.hqStationPosition('folder:A'), { x: 0.3, y: 0.4 });
-    const movedHTML = plain.renderMapHQStations(plain.mapStationRegistry());
-    assert.doesNotMatch(
-      movedHTML.match(/<button[^>]*data-cmd-hq-station="folder:A"[^>]*>/)[0],
-      /data-station-default/
+    assert.match(
+      plain.renderMapHQStations(plain.mapStationRegistry()),
+      /data-cmd-hq-station="folder:A"[^>]*style="--station-x:30\.00%;--station-y:40\.00%"/
     );
 
     // The lists name stations, not folders.
@@ -7265,6 +7258,46 @@ test('a workspace with a linked folder and no Filing gets its plot; building it 
     calls.length = 0;
     await view.buildFilingFor('docs', null);
     assert.deepEqual(calls, [['open', 'review']]);
+  } finally {
+    globalThis.window = originalWindow;
+  }
+});
+
+test('on a narrow ordinary map a press on a building never starts a drag', () => {
+  const originalWindow = globalThis.window;
+  let narrow = true;
+  globalThis.window = {
+    matchMedia: query => ({ matches: narrow && query === '(max-width: 767.98px)' }),
+    addEventListener: () => {},
+    removeEventListener: () => {}
+  };
+  try {
+    const view = makeMemoryCommandView();
+    let onDown;
+    const root = {
+      addEventListener: (type, fn) => {
+        if (type === 'pointerdown') onDown = fn;
+      },
+      contains: () => true
+    };
+    view.bindStationDrag(root);
+    const worldOf = classes => ({
+      classList: { contains: name => classes.includes(name) }
+    });
+    const press = world => {
+      view._stationDrag = null;
+      const el = {
+        getAttribute: () => 'workspace-notes',
+        closest: selector => (selector === '.ws-cmd-map-world' ? world : el)
+      };
+      onDown({ button: 0, target: el, clientX: 1, clientY: 1, pointerId: 1 });
+      return Boolean(view._stationDrag);
+    };
+    assert.equal(press(worldOf([])), false, 'ordinary map, narrow: only a press');
+    assert.equal(press(worldOf(['is-overlay'])), true, 'a group map keeps dragging');
+    assert.equal(press(worldOf(['ws-cmd-grounds'])), true, 'the HQ Grounds keep dragging');
+    narrow = false;
+    assert.equal(press(worldOf([])), true, 'wide: drag as before');
   } finally {
     globalThis.window = originalWindow;
   }

@@ -2695,6 +2695,19 @@ test('coordinated dismissal resolves the repainted depot after inertness is rele
   }
 });
 
+test('opened from a linked folder’s plot, closing lands on the depot that replaced it', () => {
+  const doc = setup();
+  panel.render(statusFixture());
+  const plotButton = doc.register('plot-build');
+  panel.open({ source: 'linked-folder', trigger: plotButton });
+  // Filing was added: the plot (and its panel) is gone, the depot stands.
+  plotButton._connected = false;
+  const depot = doc.register('depot');
+  doc.querySelector = selector => (selector.includes('.ws-cmd-map-hq-station') ? depot : null);
+  panel.close();
+  assert.equal(doc.activeElement, depot);
+});
+
 test('closing during a recommendation read lands in its region, not the competing card', () => {
   const doc = setup();
   renderReview(doc);

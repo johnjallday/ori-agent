@@ -372,6 +372,21 @@ function stationGroundsSign(state, review) {
   return '';
 }
 
+// Below 768px an ordinary workspace's Map stands its buildings in rows under
+// the commander's card (workspace-command.css); groups and the Personal HQ's
+// Grounds keep their own layouts.
+const STATION_ROWS_QUERY = '(max-width: 767.98px)';
+function stationsStandInRows(station) {
+  const world = station?.closest?.('.ws-cmd-map-world');
+  if (
+    !world ||
+    world.classList.contains('is-overlay') ||
+    world.classList.contains('ws-cmd-grounds')
+  )
+    return false;
+  return globalThis.window?.matchMedia?.(STATION_ROWS_QUERY)?.matches === true;
+}
+
 // Pointer travel (px) from the press origin past which a press on a station
 // becomes a drag rather than a click (FR9).
 const STATION_DRAG_THRESHOLD_PX = 5;
@@ -9778,12 +9793,6 @@ export class WorkspaceCommandView {
       .map(station => {
         const state = station.state() || {};
         const pos = positions?.get(station.key) || this.hqStationPosition(station.key, registry);
-        // A building that has not been moved says so: on a narrow ordinary map
-        // CSS stands it in rows below the commander's card, which fills the
-        // upper middle there. A saved position always wins.
-        const unmoved =
-          !positions?.get(station.key) &&
-          !this.page?.workspace?.layout?.station_positions?.[station.key];
         const buildingArt = typeof window === 'undefined' ? null : window.OriWorkspaceBuildingArt;
         let visualVariant = station.visualVariant || 'neutral';
         let visualMarkup = buildingArt?.svgForVariant(visualVariant, { context: 'station' });
@@ -9820,7 +9829,6 @@ export class WorkspaceCommandView {
           escapeHtml(station.key) +
           (state.buildPart ? '" data-station-part="' + escapeHtml(state.buildPart) : '') +
           (visualMarkup ? '" data-station-visual="' + escapeHtml(visualVariant) : '') +
-          (unmoved ? '" data-station-default="' : '') +
           '" style="--station-x:' +
           (pos.x * 100).toFixed(2) +
           '%;--station-y:' +
@@ -10107,7 +10115,8 @@ export class WorkspaceCommandView {
     return [
       {
         key: FILING_PLOT_STATION,
-        label: 'Filing station',
+        // Named as the built depot is ("Filing"); the sign says "Not built".
+        label: 'Filing',
         icon: 'bi-folder-symlink',
         visualVariant: 'depot',
         state: filingPlotState,
@@ -10130,12 +10139,29 @@ export class WorkspaceCommandView {
       deferPlot(this.workspaceId(), this.railStorage());
       this.closeStatModal();
       if (this.active) this.render();
+      // The plot is gone: focus the building that stood before it.
+      const stored = () =>
+        Array.from(this.container?.querySelectorAll?.('[data-cmd-hq-station]') || [])
+          .find(node => node.getAttribute('data-cmd-hq-station') === STORED_FILES_STATION)
+          ?.focus?.({ preventScroll: true });
+      stored();
+      void Promise.resolve().then(stored);
       return;
     }
     if (action !== 'filing-plot-build') return;
     const folders = filingFolders(this.page?.directories);
-    const dirId = folders.some(dir => dir.id === state.choice) ? state.choice : folders[0]?.id;
-    if (!dirId) return;
+    // One folder is the choice; with several the person picks one.
+    const dirId = folders.some(dir => dir.id === state.choice)
+      ? state.choice
+      : folders.length === 1
+        ? folders[0].id
+        : '';
+    if (!dirId) {
+      state.error = 'Choose which folder Filing should sort.';
+      this.renderStatModalBody();
+      this.statModalEl?.querySelector?.('input[name="filing-plot-folder"]')?.focus?.();
+      return;
+    }
     state.choice = dirId;
     state.busy = true;
     state.error = '';
@@ -10237,6 +10263,10 @@ export class WorkspaceCommandView {
       }
     });
     this.watchNotesChildren();
+    // The editor saves while the panel waits hidden behind it, and a hidden
+    // panel is not repainted with the Map: redraw whenever the page re-reads
+    // its notes.
+    this.page?.onNotesLoaded?.(() => this._workspaceNotes?.render());
     return this._workspaceNotes;
   }
 
@@ -10298,9 +10328,16 @@ export class WorkspaceCommandView {
       const id = key(event.target);
       if (!coordinator.openIds().includes(id)) return;
       coordinator.close(id);
+      // What the editor saved, drawn before focus goes back into the list.
+      this._workspaceNotes?.render();
       const opener = this._notesChildOpener;
       this._notesChildOpener = null;
-      const target = opener?.isConnected ? opener : this._workspaceNotes?.newButton;
+      const again = opener?.getAttribute?.('data-note-edit')
+        ? [...(this._workspaceNotes?.list?.querySelectorAll('[data-note-edit]') || [])].find(
+            node => node.getAttribute('data-note-edit') === opener.getAttribute('data-note-edit')
+          )
+        : null;
+      const target = again || (opener?.isConnected ? opener : this._workspaceNotes?.newButton);
       target?.focus?.({ preventScroll: true });
     });
   }
@@ -10564,6 +10601,10 @@ export class WorkspaceCommandView {
       if (event.button != null && event.button !== 0) return;
       const el = event.target.closest('[data-cmd-hq-station]');
       if (!el || !root.contains(el)) return;
+      // On a narrow ordinary map the buildings stand in rows under the
+      // commander's card (CSS); a dragged spot applies on wider screens, so
+      // a press there is only a press.
+      if (stationsStandInRows(el)) return;
       // Fresh interaction: clear any stale click-suppression from a prior drag.
       this._suppressStationClick = false;
       const drag = {
@@ -10605,8 +10646,6 @@ export class WorkspaceCommandView {
       drag.moved = true;
       this._stationDragActive = true;
       drag.el.classList.add('is-dragging');
-      // Moved by hand: it follows the pointer, not its narrow-screen spot.
-      drag.el.removeAttribute?.('data-station-default');
       try {
         drag.el.setPointerCapture(drag.pointerId);
       } catch (_err) {

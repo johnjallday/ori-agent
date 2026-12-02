@@ -6152,6 +6152,9 @@
   // close time the Map may have repainted and the original button is the only
   // thing that knows where the user was (FR-120).
   let consoleTrigger = null;
+  // Opened from a linked folder's door: the Map's plot that opened it is gone
+  // once Filing is added, so closing falls back to the depot that replaced it.
+  let returnToDepot = false;
   let previewExpanded = false;
   let compactScrollTop = 0;
   let consoleOverlayId = '';
@@ -6249,6 +6252,7 @@
     previewExpanded = false;
     compactScrollTop = 0;
     consoleTrigger = options.trigger || consoleTrigger || activeElement();
+    returnToDepot = options.source === 'linked-folder';
     if (options.source === 'map-depot') host.setAttribute('data-fj-map-review', 'true');
     else host.removeAttribute('data-fj-map-review');
     consoleTab = chooseTab(options.tab);
@@ -6424,7 +6428,8 @@
       return;
     }
 
-    const replacement = (fromMapDepot() && firstVisible(MAP_DEPOT)) || liveTrigger(trigger);
+    const replacement =
+      ((fromMapDepot() || returnToDepot) && firstVisible(MAP_DEPOT)) || liveTrigger(trigger);
     if (isVisibleFocusTarget(replacement)) replacement.focus({ preventScroll: true });
   }
 

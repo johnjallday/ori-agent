@@ -11631,9 +11631,11 @@ body:not(
   grid-template: 66px 18px auto / minmax(0, 1fr);
 }
 /* A narrow ordinary map: the commander's card fills the upper middle, so every
-   unmoved building stands in rows of three below it, in map order, and the
-   field grows to hold them. A moved building keeps its saved spot. Groups and
-   the Personal HQ's Grounds have their own layouts. */
+   building stands in rows of three below it, in map order, and the field grows
+   to hold them. Spots set by dragging apply on wider screens (dragging is off
+   here: stationsStandInRows in workspace-command.js). Names and signs wrap
+   rather than cut off. Groups and the Personal HQ's Grounds have their own
+   layouts. */
 @media (max-width: 767.98px) {
   .ws-cmd-map-world:not(.is-overlay):not(.ws-cmd-grounds) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -11643,8 +11645,7 @@ body:not(
   .ws-cmd-map-world:not(.is-overlay):not(.ws-cmd-grounds) > :not(.ws-cmd-map-hq-station) {
     grid-column: 1 / -1;
   }
-  .ws-cmd-map-world:not(.is-overlay):not(.ws-cmd-grounds)
-    > .ws-cmd-map-hq-station[data-station-default] {
+  .ws-cmd-map-world:not(.is-overlay):not(.ws-cmd-grounds) > .ws-cmd-map-hq-station {
     position: relative;
     left: auto;
     top: auto;
@@ -11652,6 +11653,18 @@ body:not(
     width: 100%;
     min-width: 0;
     align-self: start;
+    grid-template: 66px auto auto / minmax(0, 1fr);
+    row-gap: 2px;
+  }
+  .ws-cmd-map-world:not(.is-overlay):not(.ws-cmd-grounds)
+    > .ws-cmd-map-hq-station
+    :is(.ws-cmd-map-hq-station-label, .ws-cmd-map-hq-station-state) {
+    max-width: 100%;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
   }
 }
 .ws-cmd-map-hq-station[data-station-visual="folder"] .ws-cmd-map-hq-station-state {
