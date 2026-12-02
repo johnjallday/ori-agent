@@ -3079,6 +3079,78 @@ body.home-command-page .personal-assistant-launcher__status[data-tone="info"] {
   text-decoration: underline;
 }
 
+/* Keep as a note under an entry agent's reply (personal-assistant-entry-replies.js).
+   Quiet and outlined, because it is on every reply; the earlier replies get the
+   icon alone. Pressing it opens one line in place: name, Save note, Cancel. */
+.personal-assistant-message__keep {
+  margin-top: 6px;
+  white-space: normal;
+}
+
+.personal-assistant-message__keep-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.personal-assistant-message__keep-open .bi {
+  font-size: 15px;
+  line-height: 1;
+}
+
+/* Alone, the glyph is the whole control: full ink and a readable size. */
+.personal-assistant-message__keep-open--icon {
+  justify-content: center;
+  min-width: 44px;
+  padding: 0;
+}
+
+.personal-assistant-message__keep-open--icon .bi {
+  font-size: 18px;
+}
+
+.personal-assistant-message__keep-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.personal-assistant-message__keep-name {
+  flex: 1 1 12rem;
+  min-width: 0;
+  min-height: 44px;
+}
+
+.personal-assistant-message__keep-problem {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 12px;
+}
+
+.personal-assistant-message__keep-problem:empty {
+  display: none;
+}
+
+.personal-assistant-message__keep-receipt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 4px;
+  min-height: 44px;
+  margin: 0;
+  color: var(--pa-ink-dim, inherit);
+  font-size: 12px;
+}
+
+.personal-assistant-message__keep-link {
+  color: var(--pa-accent-text, var(--primary-color, currentColor));
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+}
+
 /* Remember… is secondary: it reads as a quieter action than saving a draft. */
 .personal-assistant-message__action--secondary {
   border-style: dashed;

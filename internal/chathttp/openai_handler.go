@@ -171,11 +171,11 @@ func (h *Handler) handleOpenAIChat(
 	// Store assistant response in session
 	h.storeMessageInSession(baseCtx, sessionID, "assistant", text)
 
-	writeJSONResponse(w, attachPlannerDecision(attachRouteMetadata(map[string]any{
+	writeJSONResponse(w, attachReplyRecord(baseCtx, attachPlannerDecision(attachRouteMetadata(map[string]any{
 		"response": text,
 	}, chatRouteMetadata{
 		Mode: routeModeAssistantChat,
-	}), plannerDecision))
+	}), plannerDecision)))
 }
 
 // handleOpenAIToolCalls handles the tool execution loop for OpenAI models
@@ -309,7 +309,7 @@ func (h *Handler) handleOpenAIToolCalls(
 		response["description"] = loopResult.StructuredData.Description
 	}
 
-	orihttp.WriteJSON(w, attachPlannerDecision(response, plannerDecision))
+	orihttp.WriteJSON(w, attachReplyRecord(baseCtx, attachPlannerDecision(response, plannerDecision)))
 }
 
 func convertOpenAIToolCallsToLLM(toolCalls []openai.ChatCompletionMessageToolCallUnion) []llm.ToolCall {

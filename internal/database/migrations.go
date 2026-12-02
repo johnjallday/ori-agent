@@ -12,7 +12,7 @@ import (
 
 // schemaVersion is the current database schema version.
 // Increment this when adding new migrations.
-const schemaVersion = 99
+const schemaVersion = 100
 
 // migrate runs all pending migrations to bring the database up to the current schema.
 func (db *DB) migrate(ctx context.Context) error {
@@ -288,9 +288,42 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 			refresh_id TEXT NOT NULL DEFAULT '', attempt TEXT NOT NULL DEFAULT '', snapshot TEXT NOT NULL DEFAULT '',
 			PRIMARY KEY (home_id, owner_id))`)
 		return err
+	case 100:
+		return db.migration100ChatReplyMarks(ctx)
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)
 	}
+}
+
+// migration100ChatReplyMarks adds what the host remembers about a workspace
+// conversation's replies (keep-reply-as-note): a reply kept as a workspace
+// note, and the one offer an entry agent attached to a reply. Both rows go with
+// their message (and so with their session); a kept reply's row also goes with
+// its note, so a deleted note makes the reply keepable again. Installation-
+// local app records: neither travels in a workspace export.
+func (db *DB) migration100ChatReplyMarks(ctx context.Context) error {
+	statements := []string{
+		`CREATE TABLE IF NOT EXISTS chat_reply_notes (
+			operation_id TEXT PRIMARY KEY,
+			message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+			workspace_id TEXT NOT NULL,
+			note_id TEXT NOT NULL REFERENCES workspace_notes(id) ON DELETE CASCADE,
+			created_at DATETIME NOT NULL)`,
+		`CREATE INDEX IF NOT EXISTS idx_chat_reply_notes_message ON chat_reply_notes(message_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_chat_reply_notes_note ON chat_reply_notes(note_id)`,
+		`CREATE TABLE IF NOT EXISTS chat_reply_offers (
+			message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+			question TEXT NOT NULL DEFAULT '',
+			reply TEXT NOT NULL,
+			dismissed INTEGER NOT NULL DEFAULT 0 CHECK(dismissed IN (0,1)),
+			created_at DATETIME NOT NULL)`,
+	}
+	for _, statement := range statements {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			return fmt.Errorf("failed to create chat reply records: %w", err)
+		}
+	}
+	return nil
 }
 
 // migration062AssistantSetup adds the bounded cross-domain coordinator state

@@ -67,11 +67,11 @@ func (h *Handler) handleGeminiChat(w http.ResponseWriter, r *http.Request, ag *r
 	_ = h.persistAgent(agentName, ag)
 
 	h.storeMessageInSession(baseCtx, sessionID, "assistant", text)
-	writeJSONResponse(w, attachPlannerDecision(attachRouteMetadata(map[string]any{
+	writeJSONResponse(w, attachReplyRecord(baseCtx, attachPlannerDecision(attachRouteMetadata(map[string]any{
 		"response": text,
 	}, chatRouteMetadata{
 		Mode: routeModeAssistantChat,
-	}), plannerDecision))
+	}), plannerDecision)))
 }
 
 // handleGeminiToolCalls handles tool execution for Gemini via the shared

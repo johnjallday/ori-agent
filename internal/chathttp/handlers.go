@@ -406,6 +406,10 @@ func (h *Handler) storeMessageInSession(ctx context.Context, sessionID, role, co
 			"role":       role,
 			"error":      err,
 		})
+		return
+	}
+	if msg.Role == session.RoleAssistant {
+		chatTurnOf(ctx).storedReply(msg.ID)
 	}
 }
 
@@ -618,6 +622,10 @@ func (h *Handler) tryHandleUtilityDirect(
 	}), []ActionReceipt{receipt})
 	if err != nil {
 		payload["error"] = err.Error()
+	} else {
+		// A successful answer is an ordinary reply; a failed one stays an
+		// error row the drawer offers nothing on.
+		payload = attachReplyRecord(baseCtx, payload)
 	}
 	writeJSONResponse(w, attachPlannerDecision(payload, plannerDecision))
 	return true
@@ -987,6 +995,10 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	if !orihttp.ParseJSONBody(w, r, &req) {
 		return
 	}
+	// Every path below stores its reply through storeMessageInSession, which
+	// records the stored reply on this turn (chat_turn.go).
+	turnCtx, _ := withChatTurn(r.Context())
+	r = r.WithContext(turnCtx)
 	q := strings.TrimSpace(req.Question)
 	if req.WorkflowResponse != nil {
 		workflowPrompt, err := buildPromptFromWorkflowResponse(req.WorkflowResponse)

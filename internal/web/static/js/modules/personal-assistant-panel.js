@@ -41,6 +41,7 @@ import {
   syncFolderReport
 } from './folder-agent-chat.js';
 import { briefModeView, briefSend } from './personal-assistant-brief-mode.js';
+import { decorateEntryReplies } from './personal-assistant-entry-replies.js';
 import { requestsFilingHere, showFilingOffer } from './personal-assistant-filing.js';
 
 // Capture before Command consumes its one-shot update intent. Drawer restoration
@@ -1303,6 +1304,8 @@ async function openFolderReport(workspaceId, ref, trigger) {
   }
   const transcript = document.getElementById('homeAssistantConversation');
   const row = attachFolderAgentChatCard(transcript, workspaceId);
+  // A row that now carries the report's card offers no Keep (FR15).
+  decorateEntryReplies(transcript);
   row?.scrollIntoView?.({ block: 'start' });
   scheduleWelcomeExposure();
   return true;
@@ -1355,6 +1358,7 @@ function onFolderAgentChat(event) {
   if (current?.kind === RECIPIENT_WORKSPACE_ENTRY && current.workspaceId === workspaceId) {
     const transcript = document.getElementById('homeAssistantConversation');
     const row = attachFolderAgentChatCard(transcript, workspaceId);
+    decorateEntryReplies(transcript);
     if (!row && state.open) void syncFolderReportThread(workspaceId);
   }
   renderWelcomeIndicator();
@@ -1483,6 +1487,11 @@ async function hydrateEntryConversation({ force = false, exact = false } = {}) {
       document.getElementById('homeAssistantConversation'),
       now.workspaceId
     );
+    // Keep as a note on each stored reply, and the receipts of replies kept
+    // before, from the session read just made (no second request).
+    decorateEntryReplies(document.getElementById('homeAssistantConversation'), {
+      notes: Array.isArray(loaded.session?.reply_notes) ? loaded.session.reply_notes : []
+    });
   } finally {
     transcript?.endHydration?.();
   }

@@ -84,11 +84,11 @@ func (h *Handler) handleLocalProviderChat(w http.ResponseWriter, r *http.Request
 
 	h.storeMessageInSession(baseCtx, sessionID, "assistant", text)
 
-	writeJSONResponse(w, attachPlannerDecision(attachRouteMetadata(map[string]any{
+	writeJSONResponse(w, attachReplyRecord(baseCtx, attachPlannerDecision(attachRouteMetadata(map[string]any{
 		"response": text,
 	}, chatRouteMetadata{
 		Mode: routeModeAssistantChat,
-	}), plannerDecision))
+	}), plannerDecision)))
 }
 
 // handleLocalProviderToolCalls handles tool execution for local providers

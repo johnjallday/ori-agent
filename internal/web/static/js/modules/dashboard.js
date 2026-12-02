@@ -14093,7 +14093,11 @@
         });
       }
       var responseText = String((data && data.response) || '').trim();
+      // Only a row that shows the stored reply itself names it; a host
+      // sentence drawn in its place is not something to keep.
+      var showsStoredReply = Boolean(responseText);
       if (isLikelyHomeAssistantRawToolPayload(responseText, data)) {
+        showsStoredReply = false;
         responseText =
           name +
           ' checked the workspace context but returned raw tool data instead of a reply. Please retry or open chat.';
@@ -14105,6 +14109,14 @@
         appendHomeAssistantMessage('assistant', responseText),
         recipient
       );
+      var storedReplyId = String((data && data.message_id) || '').trim();
+      if (row && showsStoredReply && storedReplyId) {
+        // The same marks a reloaded thread carries, so the reply can be kept
+        // now, without reading the session again.
+        row.dataset.leadMessageId = storedReplyId;
+        row.dataset.leadSessionId = String(session.id);
+      }
+      window.PersonalAssistantEntryReplies?.decorate?.(getHomeAssistantElements().conversation);
       window.PersonalAssistantTranscript?.reply?.(row);
     } catch (error) {
       dashLog.debug('Entry agent turn failed', { error: (error && error.message) || error });

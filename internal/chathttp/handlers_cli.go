@@ -104,5 +104,5 @@ func (h *Handler) handleCLIChat(w http.ResponseWriter, r *http.Request, provider
 	}, chatRouteMetadata{
 		Mode: routeModeAssistantChat,
 	})
-	writeJSONResponse(w, attachPlannerDecision(attachDependencyResolution(payload, inferDependencyResolutionFromText(text, routeCtx, providerName)), plannerDecision))
+	writeJSONResponse(w, attachReplyRecord(baseCtx, attachPlannerDecision(attachDependencyResolution(payload, inferDependencyResolutionFromText(text, routeCtx, providerName)), plannerDecision)))
 }

@@ -322,13 +322,13 @@ func (h *Handler) runProviderToolLoop(w http.ResponseWriter, ctx, baseCtx contex
 	_ = h.persistAgent(run.AgentName, ag)
 	h.storeMessageInSession(baseCtx, run.SessionID, "assistant", finalText)
 
-	writeJSONResponse(w, attachPlannerDecision(attachActionReceipts(attachRouteMetadata(map[string]any{
+	writeJSONResponse(w, attachReplyRecord(baseCtx, attachPlannerDecision(attachActionReceipts(attachRouteMetadata(map[string]any{
 		"response":  finalText,
 		"toolCalls": loopResult.ToolCalls,
 	}, chatRouteMetadata{
 		Mode:      routeModeAssistantChat,
 		ToolCount: len(loopResult.ToolCalls),
-	}), loopResult.Receipts), run.PlannerDecision))
+	}), loopResult.Receipts), run.PlannerDecision)))
 }
 
 // Both the SDK and generic-provider paths persist exactly the attributed text

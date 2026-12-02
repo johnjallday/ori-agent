@@ -479,6 +479,12 @@ func (h *Handler) HandleSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Keep a reply as a note: /api/sessions/{id}/reply-notes
+	if sessionID, ok := strings.CutSuffix(path, "/reply-notes"); ok && !strings.Contains(sessionID, "/") {
+		h.handleReplyNotes(w, r, sessionID)
+		return
+	}
+
 	// Handle collection-level requests
 	switch r.Method {
 	case http.MethodGet:
@@ -592,7 +598,7 @@ func (h *Handler) getSession(w http.ResponseWriter, r *http.Request, id string) 
 		return
 	}
 
-	orihttp.WriteJSON(w, sess)
+	orihttp.WriteJSON(w, h.sessionReplyView(r.Context(), sess))
 }
 
 // updateSession handles PUT/PATCH /api/sessions/{id}.
