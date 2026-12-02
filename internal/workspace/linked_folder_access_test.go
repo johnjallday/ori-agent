@@ -22,7 +22,6 @@ import (
 type linkFixture struct {
 	t          *testing.T
 	store      *FileStore
-	ws         *Workspace
 	handler    *HTTPHandler
 	selections *pathselection.Store
 	registry   *mcp.Registry
