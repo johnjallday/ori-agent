@@ -14,6 +14,7 @@ import {
 } from './personal-hq-fact.js';
 
 import { messageActions, messageReviewTrigger } from './personal-assistant-message-actions.js';
+import { messageTextOf } from './reply-markdown.js';
 
 const KNOWLEDGE_API = '/api/personal-assistant/knowledge';
 const FACTS_HREF = '/profile#personalHQKnowledge';
@@ -393,8 +394,8 @@ function decorate(row) {
   const actions = messageActions(row);
   if (!actions) return null;
   if (actions.querySelector('[data-message-action="remember"]')) return actions;
-  // The message text, read before the actions were added beneath it.
-  const text = String(bubble.firstChild?.textContent || '').trim();
+  // The stored message text, never the formatted reply (FR12).
+  const text = String(messageTextOf(row) || '').trim();
   const role = row.dataset.messageRole === 'user' ? 'user' : 'assistant';
   const button = document.createElement('button');
   button.type = 'button';

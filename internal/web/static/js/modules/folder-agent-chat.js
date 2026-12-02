@@ -8,6 +8,8 @@
 // its thread shows it. The buttons stay host actions: the agent recommends,
 // the host executes.
 
+import { fillReplyBody, messageTextOf, replyBodyOf, showPlainReply } from './reply-markdown.js';
+
 export const FOLDER_AGENT_CHAT_EVENT = 'ori:folder-agent-chat';
 // Fired when the card appears in or leaves the drawer's thread, so the map's
 // presenter can fold the balloon to its line (the chat holds the plan).
@@ -103,8 +105,21 @@ function messageTextNode(row) {
 // showLead puts the lead-in in place of a message's stored words (the question
 // is then said once, by the card under it) and keeps the stored words on the
 // row, or puts them back when lead is ''. The stored message is untouched: the
-// agent reads it back on its next turn. Plain text only.
+// agent reads it back on its next turn. The lead is plain text; a reply shown
+// as Markdown is drawn again from its stored text when the lead goes.
 function showLead(row, lead) {
+  const body = replyBodyOf(row);
+  if (body) {
+    if (lead) {
+      if (row.dataset[STORED_DATASET] === undefined)
+        row.dataset[STORED_DATASET] = messageTextOf(row);
+      if (body.textContent !== lead) showPlainReply(body, lead);
+    } else if (row.dataset[STORED_DATASET] !== undefined) {
+      fillReplyBody(body, row.dataset[STORED_DATASET]);
+      delete row.dataset[STORED_DATASET];
+    }
+    return;
+  }
   const node = messageTextNode(row);
   if (!node) return;
   if (lead) {

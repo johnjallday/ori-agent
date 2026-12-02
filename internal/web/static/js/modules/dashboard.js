@@ -2082,6 +2082,7 @@
 
     var messageText = typeof text === 'string' ? text : String(text == null ? '' : text);
     var structuredText = formatHomeAssistantStructuredMessage(messageText);
+    var replyMarkdown = window.OriReplyMarkdown;
     var bubble = document.createElement('div');
     bubble.style.maxWidth = '85%';
     bubble.style.padding = '0.55rem 0.75rem';
@@ -2114,8 +2115,20 @@
         'var(--font-family-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace)';
       pre.textContent = structuredText;
       bubble.appendChild(pre);
+    } else if (role !== 'user' && replyMarkdown && typeof replyMarkdown.fill === 'function') {
+      // An agent's reply shows its Markdown, sanitized (reply-markdown.js); the
+      // owner's own words stay exactly as typed. Without the renderer or the
+      // sanitizer the body falls back to plain text.
+      var body = document.createElement('div');
+      replyMarkdown.fill(body, messageText);
+      bubble.appendChild(body);
     } else {
       bubble.textContent = messageText;
+    }
+    // What Remember, the folder report's lead-in and Keep read: the stored
+    // text, never the formatted page.
+    if (replyMarkdown && typeof replyMarkdown.remember === 'function') {
+      replyMarkdown.remember(row, messageText);
     }
 
     row.appendChild(bubble);
