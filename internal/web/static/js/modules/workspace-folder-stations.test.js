@@ -66,11 +66,20 @@ test('what a building says', () => {
   assert.equal(folderStationKey('d1'), 'folder:d1');
 });
 
-test('new buildings take a row of their own, left to right', () => {
+// The demos found a bottom row under a group map's zoom controls and below the
+// fold, then a single column whose buildings touched on a short map: two
+// columns three high stay above the controls and apart.
+test('new buildings stand apart at the left, above the bottom controls', () => {
   const spots = [0, 1, 2, 3, 4].map(folderStationPosition);
   for (const spot of spots) {
-    assert.ok(spot.x > 0 && spot.x < 0.9, `x=${spot.x} clear of the right-hand column`);
-    assert.equal(spot.y, 0.86);
+    assert.ok(spot.x <= 0.25, `x=${spot.x} clear of the right-hand column`);
+    assert.ok(spot.y >= 0.22 && spot.y <= 0.7, `y=${spot.y} above the bottom controls`);
   }
-  assert.ok(spots.every((spot, i) => i === 0 || spot.x > spots[i - 1].x));
+  for (const [i, a] of spots.entries())
+    for (const b of spots.slice(i + 1))
+      assert.ok(
+        Math.abs(a.x - b.x) >= 0.15 || Math.abs(a.y - b.y) >= 0.22,
+        'buildings keep their distance'
+      );
+  assert.equal(new Set(spots.map(spot => `${spot.x},${spot.y}`)).size, 5);
 });

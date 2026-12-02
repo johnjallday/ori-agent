@@ -125,9 +125,17 @@ test('what an upload confirmed decides whether the dialog stays', () => {
   assert.equal(status.textContent, 'Upload failed');
 
   ({ dialog, calls } = dialogHarness());
-  assert.equal(dialog.finish({ kind: 'files', added: 3, total: 3, error: '' }), true);
+  assert.equal(
+    dialog.finish({ kind: 'files', added: 3, total: 3, error: '', paths: ['a.txt', 'b.txt'] }),
+    true
+  );
   assert.equal(dialog.isOpen(), false);
-  assert.deepEqual(calls.at(-1), ['announce', 'Added 3 files.', { viewFiles: true }]);
+  // View in Files lands on the first file that was added.
+  assert.deepEqual(calls.at(-1), [
+    'announce',
+    'Added 3 files.',
+    { viewFiles: true, path: 'a.txt' }
+  ]);
 });
 
 test('a copied or linked folder closes the dialog with its own message', () => {

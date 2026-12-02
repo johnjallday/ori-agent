@@ -240,6 +240,51 @@
   max-width: 100%;
   height: auto;
 }
+.wf-project-entry {
+  flex-basis: 100%;
+  display: grid;
+  gap: 0.35rem;
+  padding-inline-start: calc(var(--wf-level, 1) * 0.75rem + 1.6rem);
+  font-size: 0.8rem;
+}
+.wf-tree [role="treeitem"]:has(.wf-project-entry) {
+  flex-wrap: wrap;
+}
+/* The project actions are the page's own markup; here they take the Files
+   tab's colours, which sit outside the command view's theme tokens. */
+.wf-project-entry .ws-cmd-project-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0;
+}
+.wf-project-entry .ws-cmd-project-action,
+.wf-project-entry .ws-cmd-project-action-link {
+  min-height: 32px;
+  padding: 0.3rem 0.6rem;
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 5px;
+  font: inherit;
+  font-size: 0.78rem;
+  letter-spacing: normal;
+  text-transform: none;
+}
+.wf-project-entry .ws-cmd-project-action:disabled {
+  color: var(--text-secondary);
+}
+.wf-project-entry .ws-cmd-protection-fact {
+  margin: 0;
+  padding: 0;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.78rem;
+  letter-spacing: normal;
+}
+.wf-project-entry .ws-cmd-protection-link {
+  color: inherit;
+}
 .wf-doors,
 .wf-link-actions {
   display: flex;

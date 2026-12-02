@@ -16204,6 +16204,7 @@ export class WorkspaceDetailPage {
       this.notes = data.notes || (Array.isArray(data) ? data : [data]).filter(Boolean);
       this.renderNotes();
       this.refreshHomeAssistantQuickPrompts();
+      for (const listener of [...(this._notesLoadedListeners || [])]) listener();
     } catch (error) {
       if (!this.isResourceRequestCurrent(request)) return;
       console.error('Failed to load notes:', error);
@@ -17259,6 +17260,12 @@ export class WorkspaceDetailPage {
   onFilesAdded(listener) {
     (this._filesAddedListeners ||= new Set()).add(listener);
     return () => this._filesAddedListeners.delete(listener);
+  }
+
+  /** Hear each time the notes were read again. Returns the unsubscribe. */
+  onNotesLoaded(listener) {
+    (this._notesLoadedListeners ||= new Set()).add(listener);
+    return () => this._notesLoadedListeners.delete(listener);
   }
 
   // True when a listener has said what happened, so the upload need not.

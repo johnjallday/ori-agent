@@ -320,9 +320,14 @@ test('rendered command copy uses detailed-view vocabulary', () => {
   assert.match(container.innerHTML, /data-cmd-ticket-count/);
   assert.doesNotMatch(container.innerHTML, /ws-cmd-readout/);
   assert.match(container.innerHTML, /data-cmd-settings aria-haspopup="dialog"/);
-  // Resources replace the subsystem rail; Team controls remain contextual.
-  for (const key of ['notes', 'files', 'memory', 'sessions'])
-    assert.match(container.innerHTML, new RegExp('data-cmd-resource-section="' + key + '"'));
+  // Overview lists past conversations and the stations, Agent memory among
+  // them; notes and files are in the Files tab. Team controls stay contextual.
+  assert.match(
+    container.innerHTML,
+    /<section class="ws-cmd-conversations" aria-label="Conversations">/
+  );
+  assert.match(container.innerHTML, /data-cmd-hq-station="memory">Agent memory</);
+  assert.doesNotMatch(container.innerHTML, /data-cmd-resource-section|ws-cmd-resource-access/);
   assert.match(container.innerHTML, /data-cmd-team-agent="Atlas"/);
   assert.doesNotMatch(container.innerHTML, /class="ws-cmd-deck"|<aside class="ws-cmd-rail/);
   commandView.teamExpanded = true;
@@ -6988,7 +6993,7 @@ test('linked folders become buildings after the others, anchored first, four at 
     );
     assert.deepEqual(plain.hqStationPosition('memory'), plain.hqStationDefaultPosition(0));
     const spots = ['folder:A', 'folder:B', 'folders-more'].map(key => plain.hqStationPosition(key));
-    assert.ok(spots.every(spot => spot.y === 0.86 && spot.x < 0.9));
+    assert.ok(spots.every(spot => spot.x <= 0.25 && spot.y <= 0.7));
     // Saved positions win, as for every building.
     plain.page.workspace.layout = { station_positions: { 'folder:A': { x: 0.3, y: 0.4 } } };
     assert.deepEqual(plain.hqStationPosition('folder:A'), { x: 0.3, y: 0.4 });

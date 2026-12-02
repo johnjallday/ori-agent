@@ -276,7 +276,7 @@ export class AddFilesDialog {
       this.close({ restoreFocus: true });
       this.command.announceAdded?.(
         `Added ${outcome.added} file${outcome.added === 1 ? '' : 's'}.`,
-        { viewFiles: true }
+        { viewFiles: true, path: outcome.paths?.[0] || '' }
       );
       return true;
     }

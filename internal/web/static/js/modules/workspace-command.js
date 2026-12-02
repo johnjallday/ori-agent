@@ -4188,7 +4188,45 @@ export class WorkspaceCommandView {
     this.stopFilesAdded = page?.onFilesAdded?.(result => {
       if (result.added) this.filesView?.refreshStored();
     });
+    this.stopNotesLoaded?.();
+    this.stopNotesLoaded = page?.onNotesLoaded?.(() => this.filesView?.refreshNotes());
+    const selectNotes = ids => {
+      if (page) page.selectedNoteIds = new Set(ids.map(String));
+    };
+    // The note editor is the page's Bootstrap modal; closing it gives focus
+    // back to the control that opened it, or the row in its place.
+    const returnFocus = trigger => {
+      const editor =
+        typeof document === 'undefined' ? null : document.getElementById('noteEditorModal');
+      editor?.addEventListener(
+        'hidden.bs.modal',
+        () => {
+          if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+          else if (this.filesView?.controller) this.filesView.focusRow(this.filesView.focusKey);
+        },
+        { once: true }
+      );
+    };
     return {
+      newNote: trigger => {
+        returnFocus(trigger);
+        page?.showNoteModal?.();
+      },
+      editNote: (id, trigger) => {
+        returnFocus(trigger);
+        page?.editNote?.(id);
+      },
+      copyNotes: async ids => {
+        selectNotes(ids);
+        await page?.copySelectedNotesToClipboard?.();
+      },
+      // The page's own confirmation names how many notes ("Delete 2 notes?").
+      deleteNotes: async ids => {
+        selectNotes(ids);
+        await page?.deleteSelectedNotes?.();
+      },
+      projectEntry: () => this.projectEntry(),
+      runProjectAction: (kind, key, trigger) => this.runProjectEntryAction(kind, key, trigger),
       addFiles: trigger => page?.showFileModal?.(trigger),
       linkFolder: (trigger, onLinked) => page?.showLinkFolderDialog?.({ onLinked }),
       unlinkFolder: id => page?.deleteDirectory?.(id, 'reference'),
@@ -4197,6 +4235,20 @@ export class WorkspaceCommandView {
         this.filesView?.refreshLinks(this.workspaceId());
       }
     };
+  }
+
+  // The project folder's actions and protection note, for the Files tab's row
+  // of that folder (FR-55). dirId is '' when the project folder is this
+  // workspace's own folder or a project path without a link.
+  projectEntry() {
+    const html = this.projectEntryActionsHTML() + this.protectionFactHTML();
+    if (!html) return null;
+    const project = this.folderRowData().find(
+      dir => this.folderRole(dir).className === 'is-project'
+    );
+    const dirId =
+      project && !project.isProjectPathOnly && !project.internal ? String(project.id || '') : '';
+    return { dirId, html };
   }
 
   // The agent in charge of this workspace, by name, or ''.
@@ -6992,21 +7044,21 @@ export class WorkspaceCommandView {
   }
 
   // What the Add dialog did, said where it is heard and with the way to it.
-  announceAdded(message, { viewFiles = false } = {}) {
+  announceAdded(message, { viewFiles = false, path = '' } = {}) {
     const toast = typeof window === 'undefined' ? null : window.Toast;
     if (!toast?.success) return;
     toast.success(message, {
       duration: 8000,
       ...(viewFiles
-        ? { action: { label: 'View in Files', onClick: () => this.openFilesAtStored() } }
+        ? { action: { label: 'View in Files', onClick: () => this.openFilesAtStored(path) } }
         : {})
     });
   }
 
   // Files with what was just added in view: Stored in Ori and its Files open.
-  openFilesAtStored() {
+  openFilesAtStored(path = '') {
     this.setCommandViewMode('files');
-    this.filesView?.refreshStored();
+    this.filesView?.refreshStored(path);
   }
 
   // A folder linked from the Add dialog: say so, and put focus on its
@@ -9847,10 +9899,12 @@ export class WorkspaceCommandView {
         defaultX: spot.x,
         defaultY: spot.y,
         state: () => folderStationState(dir, { anchored }),
-        // A folder that is away offers Relink, the action it already has.
+        // A folder that is away offers Relink, the action it already has. It
+        // disables its trigger while the picker is open, so focus is put back
+        // on the building (found again: the map may have repainted).
         action: trigger =>
           dir.missing
-            ? void page.promptRelinkDirectory?.(dir.id, 'reference', trigger)
+            ? void this.relinkFolderBuilding(dir.id, trigger)
             : this.openFilesAtFolder(dir.id)
       };
     });
@@ -9871,6 +9925,15 @@ export class WorkspaceCommandView {
       });
     }
     return stations;
+  }
+
+  async relinkFolderBuilding(dirId, trigger) {
+    await this.page?.promptRelinkDirectory?.(dirId, 'reference', trigger);
+    const key = folderStationKey(dirId);
+    const building = Array.from(
+      this.container?.querySelectorAll?.('[data-cmd-hq-station]') || []
+    ).find(node => node.getAttribute('data-cmd-hq-station') === key);
+    building?.focus?.({ preventScroll: true });
   }
 
   openFilesAtFolder(dirId) {

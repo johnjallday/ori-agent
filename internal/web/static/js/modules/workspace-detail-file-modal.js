@@ -907,6 +907,7 @@ export class WorkspaceFileModalManager {
     }
 
     let added = 0;
+    const paths = [];
     try {
       for (const item of items) {
         const file =
@@ -948,10 +949,13 @@ export class WorkspaceFileModalManager {
           throw new Error(`Failed to add ${item.name || 'file'} to the workspace`);
         }
         added++;
+        const stored = await response.json().catch(() => null);
+        const path = stored?.attachment?.file_meta?.relative_path;
+        if (path) paths.push(path);
       }
 
       await this.host.loadFiles();
-      const told = this.host.reportFilesAdded?.({ added, total: items.length, error: '' });
+      const told = this.host.reportFilesAdded?.({ added, total: items.length, error: '', paths });
       if (!told && window.Toast) {
         window.Toast.success(
           items.length === 1 ? 'File added to workspace' : 'Files added to workspace'

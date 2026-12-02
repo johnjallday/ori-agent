@@ -1,5 +1,4 @@
 import { chromeText as text } from './workspace-command-chrome.js';
-import { HQ_LABELS } from './hq-labels.js';
 import { linkedAgents, placesLine } from './linked-agents.js';
 
 // Presentation and delegation only. Agent, member, work and resource state stay
@@ -154,41 +153,70 @@ export function linkedWorkspacesHTML(c) {
   );
 }
 
-export function resourceAccessHTML(c) {
+// How many past conversations the row lists before "Show all".
+export const CONVERSATIONS_SHOWN = 5;
+
+const conversationTime = session =>
+  Date.parse(session?.updated_at || session?.last_message_at || session?.created_at || '') || 0;
+
+// Past conversations, most recent first: the one list of them Overview has
+// (FR-39 to FR-41). An unread list is never shown as an empty one.
+export function conversationsHTML(c) {
   const p = c.page || {};
-  const resources = [
-    ['notes', 'Notes', p.notes],
-    ['files', 'Files & linked folders', p.files],
-    ['memory', HQ_LABELS.memory, null],
-    ['sessions', 'Conversations', p.sessions]
-  ];
+  const unknown =
+    !p.initialListsLoaded ||
+    p.sessionsLoading ||
+    p.sessionsLoadFailed ||
+    !Array.isArray(p.sessions);
+  const sessions = unknown
+    ? []
+    : [...p.sessions].sort((a, b) => conversationTime(b) - conversationTime(a));
+  const shown = c.conversationsShowAll ? sessions : sessions.slice(0, CONVERSATIONS_SHOWN);
+  const list = unknown
+    ? '<p role="status">Conversations are not yet available.' +
+      (p.sessionsLoadFailed
+        ? ' <button type="button" class="ws-cmd-agent-action" data-cmd-conversations-retry>Retry</button>'
+        : '') +
+      '</p>'
+    : sessions.length
+      ? '<ul class="ws-cmd-conversation-list">' +
+        shown
+          .map(
+            session =>
+              '<li><button type="button" class="ws-cmd-conversation" data-cmd-conversation="' +
+              text(session.id) +
+              '">' +
+              text(session.title || session.name || 'Untitled conversation') +
+              '</button></li>'
+          )
+          .join('') +
+        '</ul>' +
+        (sessions.length > shown.length
+          ? '<button type="button" class="ws-cmd-agent-action" data-cmd-conversations-all>Show all (' +
+            sessions.length +
+            ')</button>'
+          : '')
+      : '<p>No conversations yet.</p>';
   return (
-    '<section class="ws-cmd-resource-access" aria-label="Resources"><h3>Resources</h3>' +
-    resources
-      .map(
-        ([key, label, rows]) =>
-          '<button type="button" class="ws-cmd-resource-row modern-btn modern-btn-secondary" data-cmd-resource-section="' +
-          key +
-          '"><span>' +
-          label +
-          '</span><span>' +
-          (key === 'memory'
-            ? 'Open'
-            : !p.initialListsLoaded || p[key + 'Loading'] || p[key + 'LoadFailed']
-              ? 'Unknown'
-              : Array.isArray(rows)
-                ? rows.length
-                : 'Unknown') +
-          '</span></button>'
-      )
-      .join('') +
-    '</section>'
+    '<section class="ws-cmd-conversations" aria-label="Conversations">' +
+    '<details data-cmd-conversations' +
+    (c.conversationsOpen ? ' open' : '') +
+    '><summary class="ws-cmd-resource-row modern-btn modern-btn-secondary"><span>Conversations</span><span>' +
+    (unknown ? 'Unknown' : sessions.length) +
+    '</span></summary><div class="ws-cmd-conversations-body">' +
+    list +
+    '<button type="button" class="ws-cmd-nav-btn" data-cmd-conversation-new>New conversation</button>' +
+    '</div></details></section>'
   );
 }
 
 export function capabilityAccessHTML(c) {
   const entries = c.mapStationRegistry();
-  const stations = (Array.isArray(entries) ? entries : []).filter(entry => entry.key !== 'memory');
+  // Agent memory is a station like the others (FR-42); a linked folder is not
+  // one here, it is in Files.
+  const stations = (Array.isArray(entries) ? entries : []).filter(
+    entry => !/^folder:|^folders-more$/.test(String(entry.key || ''))
+  );
   return stations.length
     ? '<section class="ws-cmd-capability-access" aria-label="Workspace stations"><h3>Stations</h3>' +
         stations
@@ -216,7 +244,7 @@ export function overviewHTML(c) {
     linkedWorkspacesHTML(c) +
     '</main><aside class="ws-cmd-context">' +
     compactTeamHTML(c) +
-    resourceAccessHTML(c) +
+    conversationsHTML(c) +
     capabilityAccessHTML(c) +
     '</aside></div>'
   );
@@ -225,6 +253,8 @@ export function overviewHTML(c) {
 export function captureOverview(c) {
   const menu = c.container?.querySelector?.('[data-cmd-add-workspace]');
   if (menu) c.addWorkspaceOpen = menu.open;
+  const conversations = c.container?.querySelector?.('[data-cmd-conversations]');
+  if (conversations) c.conversationsOpen = conversations.open;
   c.overviewFocus = null;
   const active = typeof document === 'undefined' ? null : document.activeElement;
   const picker = c.container?.querySelector?.('[data-cmd-detachment-picker]');
@@ -235,7 +265,10 @@ export function captureOverview(c) {
   for (const attribute of [
     'data-cmd-team-agent',
     'data-cmd-team-toggle',
-    'data-cmd-resource-section',
+    'data-cmd-conversation',
+    'data-cmd-conversation-new',
+    'data-cmd-conversations-all',
+    'data-cmd-conversations-retry',
     'data-cmd-hq-station',
     'data-cmd-group-create',
     'data-cmd-group-link',
@@ -247,6 +280,8 @@ export function captureOverview(c) {
       c.overviewFocus = { attribute, value: active.getAttribute(attribute) };
   }
   if (menu?.querySelector('summary') === active) c.overviewFocus = { menu: true };
+  if (conversations?.querySelector('summary') === active)
+    c.overviewFocus = { summary: '[data-cmd-conversations]' };
 }
 
 export function bindOverview(c) {
@@ -256,6 +291,8 @@ export function bindOverview(c) {
   const focus = c.overviewFocus;
   if (focus?.menu)
     root.querySelector('[data-cmd-add-workspace] summary')?.focus?.({ preventScroll: true });
+  else if (focus?.summary)
+    root.querySelector(focus.summary + ' summary')?.focus?.({ preventScroll: true });
   else if (focus)
     Array.from(root.querySelectorAll('[' + focus.attribute + ']'))
       .find(node => node.getAttribute(focus.attribute) === focus.value)
@@ -288,13 +325,26 @@ export function bindOverview(c) {
       }
       return;
     }
-    const resource = event.target.closest('[data-cmd-resource-section]');
-    if (resource) {
-      c.openWorkspacePanel(
-        'resources',
-        resource,
-        resource.getAttribute('data-cmd-resource-section')
-      );
+    const conversation = event.target.closest('[data-cmd-conversation]');
+    if (conversation) {
+      c.page?.openSession?.(conversation.getAttribute('data-cmd-conversation'));
+      return;
+    }
+    if (event.target.closest('[data-cmd-conversation-new]')) {
+      c.page?.createNewSession?.();
+      return;
+    }
+    if (event.target.closest('[data-cmd-conversations-all]')) {
+      c.conversationsShowAll = true;
+      c.conversationsOpen = true;
+      c.render();
+      // The list grew under the button; the next one down takes its place.
+      const listed = root.ownerDocument?.querySelectorAll?.('[data-cmd-conversation]') || [];
+      listed[CONVERSATIONS_SHOWN]?.focus?.({ preventScroll: true });
+      return;
+    }
+    if (event.target.closest('[data-cmd-conversations-retry]')) {
+      void c.page?.loadSessions?.();
       return;
     }
     const station = event.target.closest('[data-cmd-hq-station]');

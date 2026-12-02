@@ -50,9 +50,17 @@ export function folderStationState(dir, { anchored = false } = {}) {
   return { sign, value: sign };
 }
 
-// A new folder's spot: a row along the field's bottom, left to right, clear of
-// the right-hand column where the other buildings stand by default. Saved
-// positions win, so a building that was moved stays where it was put.
+// A new folder's spot: two short columns at the field's left edge, three high
+// so a building and its two-line sign never meet the next one, ending above the
+// bottom-left map controls a group's map has. The right-hand column is the other
+// buildings'. Saved positions win, so a building that was moved stays put.
+const FOLDER_SPOTS = [
+  { x: 0.1, y: 0.24 },
+  { x: 0.1, y: 0.46 },
+  { x: 0.1, y: 0.68 },
+  { x: 0.25, y: 0.24 },
+  { x: 0.25, y: 0.46 }
+];
 export function folderStationPosition(index) {
-  return { x: 0.14 + Math.max(0, index) * 0.16, y: 0.86 };
+  return { ...FOLDER_SPOTS[Math.min(Math.max(0, index), FOLDER_SPOTS.length - 1)] };
 }
