@@ -89,7 +89,7 @@ func BuildDashboardDisclosure(contribution *SurfaceContribution) *DashboardDiscl
 		disclosure.Reads = append(disclosure.Reads, DataGroupDisclosure{ID: group.ID, Label: group.Label, Detail: group.Detail})
 	}
 	for _, host := range dashboard.Hosts {
-		disclosure.Hosts = append(disclosure.Hosts, HostDisclosure{Host: host.Host, Reason: host.Reason})
+		disclosure.Hosts = append(disclosure.Hosts, HostDisclosure(host))
 	}
 	disclosure.SendsReads = len(disclosure.Reads) > 0 && len(disclosure.Hosts) > 0
 	return disclosure
