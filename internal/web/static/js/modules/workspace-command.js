@@ -124,6 +124,7 @@ import {
   folderBuildings,
   folderStationKey,
   folderStationPosition,
+  folderStationNarrowPosition,
   folderStationState
 } from './workspace-folder-stations.js';
 import { isFolderStationKey } from './hq-map-flow.js';
@@ -4173,7 +4174,10 @@ export class WorkspaceCommandView {
     const page = this.page;
     this.stopFilesAdded?.();
     this.stopFilesAdded = page?.onFilesAdded?.(result => {
-      if (result.added) this.filesView?.refreshStored();
+      if (!result.added) return;
+      // Added from the Files tab: the file is selected and shown there, as
+      // "View in Files" does for an upload from the Map.
+      this.filesView?.refreshStored(this.viewMode === 'files' ? result.paths?.[0] || '' : '');
     });
     this.stopNotesLoaded?.();
     this.stopNotesLoaded = page?.onNotesLoaded?.(() => this.filesView?.refreshNotes());
@@ -9738,6 +9742,13 @@ export class WorkspaceCommandView {
       .map(station => {
         const state = station.state() || {};
         const pos = positions?.get(station.key) || this.hqStationPosition(station.key, registry);
+        // A building with a narrow-screen spot that has not been moved carries
+        // it too; CSS uses it on a narrow ordinary map (see folderStations).
+        const unmoved =
+          Number.isFinite(station.narrowX) &&
+          Number.isFinite(station.narrowY) &&
+          !positions?.get(station.key) &&
+          !this.page?.workspace?.layout?.station_positions?.[station.key];
         const buildingArt = typeof window === 'undefined' ? null : window.OriWorkspaceBuildingArt;
         let visualVariant = station.visualVariant || 'neutral';
         let visualMarkup = buildingArt?.svgForVariant(visualVariant, { context: 'station' });
@@ -9774,10 +9785,17 @@ export class WorkspaceCommandView {
           escapeHtml(station.key) +
           (state.buildPart ? '" data-station-part="' + escapeHtml(state.buildPart) : '') +
           (visualMarkup ? '" data-station-visual="' + escapeHtml(visualVariant) : '') +
+          (unmoved ? '" data-station-default="' : '') +
           '" style="--station-x:' +
           (pos.x * 100).toFixed(2) +
           '%;--station-y:' +
           (pos.y * 100).toFixed(2) +
+          (unmoved
+            ? '%;--station-narrow-x:' +
+              (station.narrowX * 100).toFixed(2) +
+              '%;--station-narrow-y:' +
+              (station.narrowY * 100).toFixed(2)
+            : '') +
           '%" aria-label="' +
           escapeHtml(review ? station.label + ' · ' + sign : accessibleParts.join(', ')) +
           '"' +
@@ -9878,6 +9896,7 @@ export class WorkspaceCommandView {
     const stations = shown.map((dir, index) => {
       const anchored = dir.id === anchorId;
       const spot = folderStationPosition(index);
+      const narrow = folderStationNarrowPosition(index);
       return {
         key: folderStationKey(dir.id),
         label: dir.name || this.folderDisplayName(dir.path),
@@ -9885,6 +9904,8 @@ export class WorkspaceCommandView {
         visualVariant: 'folder',
         defaultX: spot.x,
         defaultY: spot.y,
+        narrowX: narrow.x,
+        narrowY: narrow.y,
         state: () => folderStationState(dir, { anchored }),
         // A folder that is away offers Relink, the action it already has. It
         // disables its trigger while the picker is open, so focus is put back
@@ -9897,6 +9918,7 @@ export class WorkspaceCommandView {
     });
     if (more) {
       const spot = folderStationPosition(shown.length);
+      const narrow = folderStationNarrowPosition(shown.length);
       stations.push({
         key: MORE_FOLDERS_KEY,
         label: 'More folders',
@@ -9904,6 +9926,8 @@ export class WorkspaceCommandView {
         visualVariant: 'folder',
         defaultX: spot.x,
         defaultY: spot.y,
+        narrowX: narrow.x,
+        narrowY: narrow.y,
         state: () => ({
           sign: `${more} more`,
           value: `${more} more linked folder${more === 1 ? '' : 's'}`
@@ -10289,6 +10313,8 @@ export class WorkspaceCommandView {
       drag.moved = true;
       this._stationDragActive = true;
       drag.el.classList.add('is-dragging');
+      // Moved by hand: it follows the pointer, not its narrow-screen spot.
+      drag.el.removeAttribute?.('data-station-default');
       try {
         drag.el.setPointerCapture(drag.pointerId);
       } catch (_err) {

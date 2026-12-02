@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { folderBuildings } from './workspace-folder-stations.js';
 
 function escapeHTML(value) {
   return String(value || '')
@@ -671,6 +672,43 @@ test('workspace detail entity loaders refresh Command view after completion', as
   }
 
   assert.equal(refreshCount, 5);
+});
+
+// The g6b demo linked a Home's fed folder and got a second building: the
+// payload said on_map, the page's folder list dropped it.
+test('a folder the map already draws as a workspace keeps on_map, so it is not drawn twice', async () => {
+  const page = new WorkspaceDetailPage('home-1');
+  page.workspace = {};
+  page.elements = {};
+  page.renderDirectories = () => {};
+  page.syncProjectActionState = () => {};
+  const originalFetch = global.fetch;
+  global.fetch = async () => ({
+    ok: true,
+    json: async () => ({
+      directory_references: [
+        { id: 'fed', name: 'Documents', path: '/music/Documents', access: 'read', on_map: true },
+        { id: 'refs', name: 'Refs', path: '/music/Refs', access: 'write' }
+      ],
+      attachments: []
+    })
+  });
+  try {
+    await page.loadDirectories();
+  } finally {
+    global.fetch = originalFetch;
+  }
+  assert.deepEqual(
+    page.directories.map(dir => [dir.id, dir.on_map]),
+    [
+      ['fed', true],
+      ['refs', false]
+    ]
+  );
+  assert.deepEqual(
+    folderBuildings({ directories: page.directories, loaded: true }).shown.map(dir => dir.id),
+    ['refs']
+  );
 });
 
 test('workspace detail reusable identity and tag saves update workspace state', async () => {

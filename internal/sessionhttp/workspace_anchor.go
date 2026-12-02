@@ -298,8 +298,8 @@ func (h *Handler) addWorkspaceFolderPresentation(payload map[string]any, ws *ses
 }
 
 // foldersDrawnOnMap lists the folders a group's map already draws as
-// workspaces: its members' anchored folders and a Home's fed folders. A
-// folder linked to the group itself that is one of them gets no second
+// workspaces: its members' own and anchored folders and a Home's fed folders.
+// A folder linked to the group itself that is one of them gets no second
 // building.
 func (h *Handler) foldersDrawnOnMap(ws *agentworkspace.Workspace) []string {
 	if ws == nil || ws.Kind != "group" || h.workspaceStore == nil {
@@ -322,6 +322,10 @@ func (h *Handler) foldersDrawnOnMap(ws *agentworkspace.Workspace) []string {
 		}
 		if ref, err := member.GetDirectoryReference(member.AnchorDirectoryReferenceID()); err == nil && ref.Path != "" {
 			paths = append(paths, ref.Path)
+		}
+		// A member without an anchor is drawn from its own workspace folder.
+		if own, err := h.workspaceStore.GetFolderPath(member.ID); err == nil && own != "" {
+			paths = append(paths, own)
 		}
 	}
 	return paths

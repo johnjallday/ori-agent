@@ -168,6 +168,22 @@ func TestGroupFolderDrawnAsAMemberIsMarked(t *testing.T) {
 	member.ID, member.ParentID = "song-ws", "album"
 	member.SharedData = map[string]any{agentworkspace.AnchorDirectoryReferenceIDKey: "anchor"}
 	member.DirectoryReferences = []agentworkspace.DirectoryReference{{ID: "anchor", WorkspaceID: "song-ws", Name: "Song", Path: song + "/"}}
+	// A member without an anchor is drawn from its own workspace folder (the
+	// g6a demo linked one to its group and got a second building).
+	plain := agentworkspace.NewWorkspace(agentworkspace.CreateWorkspaceParams{Name: "Mixdown"})
+	plain.ID, plain.ParentID = "mixdown", "album"
+	if err := files.Save(group); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Save(plain); err != nil {
+		t.Fatal(err)
+	}
+	own, err := files.GetFolderPath(plain.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	group.DirectoryReferences = append(group.DirectoryReferences,
+		agentworkspace.DirectoryReference{ID: "mixdown-folder", WorkspaceID: "album", Name: "mixdown", Path: own})
 	for _, ws := range []*agentworkspace.Workspace{group, member} {
 		if err := files.Save(ws); err != nil {
 			t.Fatal(err)
@@ -180,7 +196,7 @@ func TestGroupFolderDrawnAsAMemberIsMarked(t *testing.T) {
 	for _, ref := range payload["directory_references"].([]map[string]any) {
 		marked[ref["id"].(string)] = ref["on_map"]
 	}
-	if !reflect.DeepEqual(marked, map[string]any{"song": true, "other": nil}) {
+	if !reflect.DeepEqual(marked, map[string]any{"song": true, "other": nil, "mixdown-folder": true}) {
 		t.Fatalf("on_map=%+v", marked)
 	}
 }

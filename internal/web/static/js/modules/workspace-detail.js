@@ -16778,6 +16778,9 @@ export class WorkspaceDetailPage {
           missing: ref.missing === true,
           access: ref.access || '',
           internal: ref.internal === true,
+          // A folder the map already draws as a workspace (a member's or a
+          // fed folder) gets no second building (FR-22).
+          on_map: ref.on_map === true,
           source: 'reference'
         }))
       : [];

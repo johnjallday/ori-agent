@@ -4360,6 +4360,29 @@ test('Operations Map controls expose accessible pressed and dialog state', () =>
   assert.match(windowHTML, /Open Slot/);
 });
 
+// The g6a demo: an upload from the Files tab's own "Add files" was listed but
+// not selected, unlike "View in Files" from the Map.
+test('a file added from the Files tab is selected there; from elsewhere it is only listed', () => {
+  const view = Object.create(WorkspaceCommandView.prototype);
+  let listener = null;
+  view.page = {
+    onFilesAdded: fn => {
+      listener = fn;
+      return () => {};
+    },
+    onNotesLoaded: () => () => {}
+  };
+  const calls = [];
+  view.filesView = { refreshStored: path => calls.push(path) };
+  view.viewMode = 'files';
+  view.filesDoors();
+  listener({ added: 1, total: 1, paths: ['abc_take.wav'] });
+  view.viewMode = 'map';
+  listener({ added: 1, total: 1, paths: ['abc_other.wav'] });
+  listener({ added: 0, total: 1, paths: [] });
+  assert.deepEqual(calls, ['abc_take.wav', '']);
+});
+
 // FR-17: "View in Files" lands where the added files are, already open.
 test('the Add toast’s View in Files opens Files with Stored in Ori shown', () => {
   const view = Object.create(WorkspaceCommandView.prototype);
@@ -6994,9 +7017,26 @@ test('linked folders become buildings after the others, anchored first, four at 
     assert.deepEqual(plain.hqStationPosition('memory'), plain.hqStationDefaultPosition(0));
     const spots = ['folder:A', 'folder:B', 'folders-more'].map(key => plain.hqStationPosition(key));
     assert.ok(spots.every(spot => spot.x <= 0.25 && spot.y <= 0.7));
-    // Saved positions win, as for every building.
+    // Unmoved buildings carry their narrow-screen spot (rows below the
+    // commander's card, used by CSS under 768px); Memory has none.
+    const unmovedHTML = plain.renderMapHQStations(plain.mapStationRegistry());
+    const buildingTag = key =>
+      unmovedHTML.match(new RegExp(`<button[^>]*data-cmd-hq-station="${key}"[^>]*>`))[0];
+    assert.match(buildingTag('folder:A'), /data-station-default=""/);
+    assert.match(buildingTag('folder:A'), /--station-narrow-x:20\.00%;--station-narrow-y:70\.00%/);
+    assert.match(
+      buildingTag('folders-more'),
+      /--station-narrow-x:50\.00%;--station-narrow-y:90\.00%/
+    );
+    assert.doesNotMatch(buildingTag('memory'), /data-station-default|--station-narrow/);
+    // Saved positions win, as for every building, on every screen.
     plain.page.workspace.layout = { station_positions: { 'folder:A': { x: 0.3, y: 0.4 } } };
     assert.deepEqual(plain.hqStationPosition('folder:A'), { x: 0.3, y: 0.4 });
+    const movedHTML = plain.renderMapHQStations(plain.mapStationRegistry());
+    assert.doesNotMatch(
+      movedHTML.match(/<button[^>]*data-cmd-hq-station="folder:A"[^>]*>/)[0],
+      /data-station-default|--station-narrow/
+    );
 
     // The lists name stations, not folders.
     assert.deepEqual(

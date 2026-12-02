@@ -64,3 +64,20 @@ const FOLDER_SPOTS = [
 export function folderStationPosition(index) {
   return { ...FOLDER_SPOTS[Math.min(Math.max(0, index), FOLDER_SPOTS.length - 1)] };
 }
+
+// On a narrow ordinary map the commander's card spans nearly the whole width
+// of the upper half (measured 22% to 58% of the field at 320 to 576px), so the
+// left column would sit on it. A building still on its default spot moves to
+// two rows below the card there (CSS, under 768px); a saved spot always wins.
+const NARROW_FOLDER_SPOTS = [
+  { x: 0.2, y: 0.7 },
+  { x: 0.5, y: 0.7 },
+  { x: 0.8, y: 0.7 },
+  { x: 0.2, y: 0.9 },
+  { x: 0.5, y: 0.9 }
+];
+export function folderStationNarrowPosition(index) {
+  return {
+    ...NARROW_FOLDER_SPOTS[Math.min(Math.max(0, index), NARROW_FOLDER_SPOTS.length - 1)]
+  };
+}

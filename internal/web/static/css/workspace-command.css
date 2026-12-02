@@ -11503,6 +11503,22 @@ body:not(
   --station-half-width: 72px;
   grid-template: 66px 18px auto / minmax(0, 1fr);
 }
+/* A narrow ordinary map: the commander's card fills the upper middle, so an
+   unmoved folder building stands in the rows below it, sized to the field
+   (workspace-folder-stations.js, folderStationNarrowPosition). Groups and the
+   Personal HQ's Grounds have their own layouts. */
+@media (max-width: 767.98px) {
+  .ws-cmd-map-world:not(.is-overlay):not(.ws-cmd-grounds)
+    > .ws-cmd-map-hq-station[data-station-default] {
+    --station-half-width: min(72px, 15%);
+    left: clamp(
+      calc(var(--station-half-width) + 8px),
+      var(--station-narrow-x),
+      calc(100% - var(--station-half-width) - 8px)
+    );
+    top: clamp(53px, var(--station-narrow-y), calc(100% - 53px));
+  }
+}
 .ws-cmd-map-hq-station[data-station-visual="folder"] .ws-cmd-map-hq-station-state {
   align-self: start;
   overflow: visible;
