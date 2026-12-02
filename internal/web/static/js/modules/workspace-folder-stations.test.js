@@ -5,7 +5,6 @@ import {
   folderBuildings,
   folderStationKey,
   folderStationPosition,
-  folderStationNarrowPosition,
   folderStationState
 } from './workspace-folder-stations.js';
 
@@ -65,19 +64,6 @@ test('what a building says', () => {
   assert.equal(away.sign, 'Folder not found');
   assert.match(away.description, /Relink/);
   assert.equal(folderStationKey('d1'), 'folder:d1');
-});
-
-// The demos found a bottom row under a group map's zoom controls and below the
-// fold, then a single column whose buildings touched on a short map: two
-// columns three high stay above the controls and apart.
-test('on a narrow map, unmoved buildings take rows below the commander’s card', () => {
-  const spots = [0, 1, 2, 3, 4].map(folderStationNarrowPosition);
-  for (const spot of spots) {
-    assert.ok(spot.y >= 0.68, `y=${spot.y} below the card (58% of the field + half a building)`);
-    assert.ok(spot.y <= 0.905, `y=${spot.y} inside the field's clamp`);
-  }
-  assert.equal(new Set(spots.map(spot => `${spot.x},${spot.y}`)).size, 5);
-  assert.deepEqual(folderStationNarrowPosition(9), folderStationNarrowPosition(4));
 });
 
 test('new buildings stand apart at the left, above the bottom controls', () => {

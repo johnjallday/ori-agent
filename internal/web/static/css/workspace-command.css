@@ -6053,6 +6053,77 @@ button.ws-cmd-rpg-class-card:focus-visible {
     padding: calc(var(--navbar-offset, 76px) + 8px) 8px 8px;
   }
 }
+/* A workspace's own Notes building opens this panel: the bar stays put while
+   the list scrolls under it. */
+.ws-notes-station {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+.ws-notes-station__bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--ws-line);
+}
+.ws-notes-station__bar [data-notes-files] {
+  margin-left: auto;
+}
+.ws-notes-station__status:empty {
+  display: none;
+}
+.ws-notes-station__status {
+  margin: 0;
+  color: var(--ws-ink-faint);
+}
+.ws-notes-station__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ws-notes-station__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--ws-line);
+  border-radius: 6px;
+}
+.ws-notes-station__row .form-check-input {
+  flex: 0 0 auto;
+  margin-top: 3px;
+}
+.ws-notes-station__note {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+.ws-notes-station__note:hover .ws-notes-station__title,
+.ws-notes-station__note:focus-visible .ws-notes-station__title {
+  text-decoration: underline;
+}
+.ws-notes-station__title,
+.ws-notes-station__line {
+  overflow-wrap: anywhere;
+}
+.ws-notes-station__line,
+.ws-notes-station__date {
+  font-size: 12px;
+  color: var(--ws-ink-faint);
+}
+
 /* The Notes station's panel: tabbed views of short rows, read-mostly. The tabs
    stay put while a view scrolls under them. */
 .ws-notes-tabs {
@@ -11503,20 +11574,28 @@ body:not(
   --station-half-width: 72px;
   grid-template: 66px 18px auto / minmax(0, 1fr);
 }
-/* A narrow ordinary map: the commander's card fills the upper middle, so an
-   unmoved folder building stands in the rows below it, sized to the field
-   (workspace-folder-stations.js, folderStationNarrowPosition). Groups and the
-   Personal HQ's Grounds have their own layouts. */
+/* A narrow ordinary map: the commander's card fills the upper middle, so every
+   unmoved building stands in rows of three below it, in map order, and the
+   field grows to hold them. A moved building keeps its saved spot. Groups and
+   the Personal HQ's Grounds have their own layouts. */
 @media (max-width: 767.98px) {
+  .ws-cmd-map-world:not(.is-overlay):not(.ws-cmd-grounds) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 14px;
+    align-content: start;
+  }
+  .ws-cmd-map-world:not(.is-overlay):not(.ws-cmd-grounds) > :not(.ws-cmd-map-hq-station) {
+    grid-column: 1 / -1;
+  }
   .ws-cmd-map-world:not(.is-overlay):not(.ws-cmd-grounds)
     > .ws-cmd-map-hq-station[data-station-default] {
-    --station-half-width: min(72px, 15%);
-    left: clamp(
-      calc(var(--station-half-width) + 8px),
-      var(--station-narrow-x),
-      calc(100% - var(--station-half-width) - 8px)
-    );
-    top: clamp(53px, var(--station-narrow-y), calc(100% - 53px));
+    position: relative;
+    left: auto;
+    top: auto;
+    transform: none;
+    width: 100%;
+    min-width: 0;
+    align-self: start;
   }
 }
 .ws-cmd-map-hq-station[data-station-visual="folder"] .ws-cmd-map-hq-station-state {

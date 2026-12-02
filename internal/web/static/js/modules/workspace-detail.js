@@ -16202,6 +16202,9 @@ export class WorkspaceDetailPage {
       const data = await response.json();
       if (!this.isResourceRequestCurrent(request)) return;
       this.notes = data.notes || (Array.isArray(data) ? data : [data]).filter(Boolean);
+      // Which workspace these notes were read for: until then the Map's Notes
+      // building says it is reading, not that there are none.
+      this.notesLoadedFor = request.workspaceId;
       this.renderNotes();
       this.refreshHomeAssistantQuickPrompts();
       for (const listener of [...(this._notesLoadedListeners || [])]) listener();

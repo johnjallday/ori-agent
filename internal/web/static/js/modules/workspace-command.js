@@ -124,7 +124,6 @@ import {
   folderBuildings,
   folderStationKey,
   folderStationPosition,
-  folderStationNarrowPosition,
   folderStationState
 } from './workspace-folder-stations.js';
 import { isFolderStationKey } from './hq-map-flow.js';
@@ -147,6 +146,12 @@ import {
   readMemoryStationBaseline,
   writeMemoryStationBaseline
 } from './memory-station.js';
+import {
+  WORKSPACE_NOTES_STATION,
+  WorkspaceNotesPanel,
+  notesSnapshot,
+  notesStationState
+} from './workspace-notes-station.js';
 
 // The HQ's Notes station: the user's connected notes folder. Its key is not
 // "notes", which names the workspace's own notes section on the map.
@@ -3773,6 +3778,8 @@ export class WorkspaceCommandView {
       // Notes station goes to /my-notes.
       case NOTES_STATION:
         return { title: NOTE_INVENTORY_TITLE, addLabel: '' };
+      case WORKSPACE_NOTES_STATION:
+        return { title: 'Notes', addLabel: '' };
       case 'agents':
         return { title: 'Agents', addLabel: '＋ Add Agent' };
       case 'tasks':
@@ -4089,6 +4096,7 @@ export class WorkspaceCommandView {
     const isBrief = this.statModalSection === DAILY_BRIEF_STATION;
     // The note inventory is live DOM too, for the same reason.
     const isInventory = this.statModalSection === NOTES_STATION;
+    const isWorkspaceNotes = this.statModalSection === WORKSPACE_NOTES_STATION;
     if (panel.classList) {
       panel.classList.toggle(
         'is-station',
@@ -4097,9 +4105,11 @@ export class WorkspaceCommandView {
       panel.classList.toggle('is-daily-brief', isBrief);
       panel.classList.toggle('is-memory', this.statModalSection === MEMORY_STATION);
       panel.classList.toggle('is-note-inventory', isInventory);
+      panel.classList.toggle('is-workspace-notes', isWorkspaceNotes);
     }
     if (isBrief) this.mountDailyBriefPanel(panel);
     else if (isInventory) this.mountNoteInventory(panel);
+    else if (isWorkspaceNotes) this.mountWorkspaceNotes(panel);
     else panel.innerHTML = this.statModalHTML(this.statModalSection);
     this.syncBoardSurface();
     this.syncConfigModalSurface();
@@ -9742,11 +9752,10 @@ export class WorkspaceCommandView {
       .map(station => {
         const state = station.state() || {};
         const pos = positions?.get(station.key) || this.hqStationPosition(station.key, registry);
-        // A building with a narrow-screen spot that has not been moved carries
-        // it too; CSS uses it on a narrow ordinary map (see folderStations).
+        // A building that has not been moved says so: on a narrow ordinary map
+        // CSS stands it in rows below the commander's card, which fills the
+        // upper middle there. A saved position always wins.
         const unmoved =
-          Number.isFinite(station.narrowX) &&
-          Number.isFinite(station.narrowY) &&
           !positions?.get(station.key) &&
           !this.page?.workspace?.layout?.station_positions?.[station.key];
         const buildingArt = typeof window === 'undefined' ? null : window.OriWorkspaceBuildingArt;
@@ -9790,12 +9799,6 @@ export class WorkspaceCommandView {
           (pos.x * 100).toFixed(2) +
           '%;--station-y:' +
           (pos.y * 100).toFixed(2) +
-          (unmoved
-            ? '%;--station-narrow-x:' +
-              (station.narrowX * 100).toFixed(2) +
-              '%;--station-narrow-y:' +
-              (station.narrowY * 100).toFixed(2)
-            : '') +
           '%" aria-label="' +
           escapeHtml(review ? station.label + ' · ' + sign : accessibleParts.join(', ')) +
           '"' +
@@ -9864,6 +9867,7 @@ export class WorkspaceCommandView {
   // appending it leaves every existing building where it was.
   mapStationRegistry() {
     const memory = this.memoryStation();
+    const notes = this.workspaceNotesStation();
     return [
       ...(this.isPersonalHQ() ? this.hqStationRegistry() : []),
       ...this.workspaceStationRegistry(),
@@ -9871,6 +9875,8 @@ export class WorkspaceCommandView {
       // Appended after Memory for the same reason; it stands by Email through
       // its own default position.
       ...(this.isPersonalHQ() ? [this.notesStation()] : []),
+      // The workspace's own notes, after Memory, so Memory keeps its spot.
+      ...(notes ? [notes] : []),
       // Linked folders come last, so none of the buildings above moves.
       ...this.folderStations()
     ];
@@ -9896,7 +9902,6 @@ export class WorkspaceCommandView {
     const stations = shown.map((dir, index) => {
       const anchored = dir.id === anchorId;
       const spot = folderStationPosition(index);
-      const narrow = folderStationNarrowPosition(index);
       return {
         key: folderStationKey(dir.id),
         label: dir.name || this.folderDisplayName(dir.path),
@@ -9904,8 +9909,6 @@ export class WorkspaceCommandView {
         visualVariant: 'folder',
         defaultX: spot.x,
         defaultY: spot.y,
-        narrowX: narrow.x,
-        narrowY: narrow.y,
         state: () => folderStationState(dir, { anchored }),
         // A folder that is away offers Relink, the action it already has. It
         // disables its trigger while the picker is open, so focus is put back
@@ -9918,7 +9921,6 @@ export class WorkspaceCommandView {
     });
     if (more) {
       const spot = folderStationPosition(shown.length);
-      const narrow = folderStationNarrowPosition(shown.length);
       stations.push({
         key: MORE_FOLDERS_KEY,
         label: 'More folders',
@@ -9926,8 +9928,6 @@ export class WorkspaceCommandView {
         visualVariant: 'folder',
         defaultX: spot.x,
         defaultY: spot.y,
-        narrowX: narrow.x,
-        narrowY: narrow.y,
         state: () => ({
           sign: `${more} more`,
           value: `${more} more linked folder${more === 1 ? '' : 's'}`
@@ -10011,6 +10011,135 @@ export class WorkspaceCommandView {
         this.requestHQReviewQueue(true);
       }
     };
+  }
+
+  // --- Notes station (retire-workspace-resources) ----------------------------
+  // This workspace's own notes as a building: its badge is their count and its
+  // panel, over the map, is the Files tab's Notes row (New note, Edit, picking
+  // several to copy or delete). Not in the Personal HQ, whose Notes station is
+  // My Notes, nor on a group map, which draws its member workspaces.
+  workspaceNotesStation() {
+    if (this.isPersonalHQ() || this.isGroupWorkspace() || !this.workspaceId()) return null;
+    return {
+      key: WORKSPACE_NOTES_STATION,
+      label: 'Notes',
+      icon: 'bi-journal-text',
+      visualVariant: 'notebook',
+      state: () => notesStationState(this.workspaceNotesSnapshot()),
+      action: trigger => this.openWorkspaceNotes(trigger)
+    };
+  }
+
+  workspaceNotesSnapshot() {
+    return notesSnapshot(this.page, String(this.page?.workspaceId || this.workspaceId()));
+  }
+
+  // Built once and kept, like the HQ's note inventory: live DOM whose picks
+  // and focus survive a map repaint behind it.
+  ensureWorkspaceNotes() {
+    if (this._workspaceNotes) return this._workspaceNotes;
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function')
+      return null;
+    const page = () => this.page;
+    const returnTo = trigger => {
+      this._notesChildOpener = trigger || null;
+    };
+    this._workspaceNotes = new WorkspaceNotesPanel({
+      doc: document,
+      doors: {
+        snapshot: () => this.workspaceNotesSnapshot(),
+        newNote: trigger => {
+          returnTo(trigger);
+          page()?.showNoteModal?.();
+        },
+        editNote: (id, trigger) => {
+          returnTo(trigger);
+          page()?.editNote?.(id);
+        },
+        copyNotes: async ids => {
+          if (page()) page().selectedNoteIds = new Set(ids.map(String));
+          await page()?.copySelectedNotesToClipboard?.();
+        },
+        // The page's own confirmation names how many ("Delete 2 notes?").
+        deleteNotes: async ids => {
+          if (page()) page().selectedNoteIds = new Set(ids.map(String));
+          await page()?.deleteSelectedNotes?.();
+        },
+        retry: () => void page()?.loadNotes?.(),
+        openInFiles: () => {
+          this.closeStatModal({ coordinated: false });
+          this.setCommandViewMode('files');
+          this.filesView?.revealNotes();
+        }
+      }
+    });
+    this.watchNotesChildren();
+    return this._workspaceNotes;
+  }
+
+  openWorkspaceNotes(trigger) {
+    const view = this.ensureWorkspaceNotes();
+    if (!view) return;
+    view.open();
+    this.openStatModal(
+      WORKSPACE_NOTES_STATION,
+      this.stationOpener(WORKSPACE_NOTES_STATION, trigger)
+    );
+  }
+
+  mountWorkspaceNotes(panel) {
+    const view = this._workspaceNotes;
+    const root = view?.ensureRoot();
+    if (!root) {
+      panel.innerHTML = this.modalEmptyHTML('Notes are unavailable on this page.');
+      return;
+    }
+    if (root.parentNode !== panel) {
+      panel.innerHTML = '';
+      panel.appendChild(root);
+    }
+    // The page re-read its notes (a save, a delete, a retry): draw them again.
+    view.render();
+  }
+
+  // The note editor is the page's Bootstrap dialog, which does not register
+  // with the overlay coordinator. One that opens over the Notes panel becomes
+  // its child: the panel waits behind it, Escape stays with the editor, and
+  // closing it gives focus back to the control that opened it.
+  watchNotesChildren() {
+    if (this._notesChildWatch || typeof document?.addEventListener !== 'function') return;
+    this._notesChildWatch = true;
+    const coordinator = workspaceOverlayCoordinator();
+    const key = child => 'workspace-notes-child:' + (child?.id || 'dialog');
+    document.addEventListener('show.bs.modal', event => {
+      const child = event.target;
+      if (this.statModalSection !== WORKSPACE_NOTES_STATION) return;
+      if (!child?.classList?.contains('modal')) return;
+      coordinator.open({
+        id: key(child),
+        kind: 'modal',
+        container: child,
+        canEscape: () => false,
+        trigger: null,
+        onClose: info => {
+          child.style.visibility = info.reason === 'suspended' ? 'hidden' : '';
+          child.inert = info.reason === 'suspended';
+        },
+        onResume: () => {
+          child.style.visibility = '';
+          child.inert = false;
+        }
+      });
+    });
+    document.addEventListener('hidden.bs.modal', event => {
+      const id = key(event.target);
+      if (!coordinator.openIds().includes(id)) return;
+      coordinator.close(id);
+      const opener = this._notesChildOpener;
+      this._notesChildOpener = null;
+      const target = opener?.isConnected ? opener : this._workspaceNotes?.newButton;
+      target?.focus?.({ preventScroll: true });
+    });
   }
 
   // The badge's data, cached per workspace like the Daily Brief's so a

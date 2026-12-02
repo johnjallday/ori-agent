@@ -1130,6 +1130,21 @@ export class WorkspaceFilesView {
     this.focusRow(branch ? branch.id : this.root.id);
   }
 
+  /** Show this workspace's own notes, open, with focus on their row. */
+  revealNotes() {
+    this.reveal = 'notes';
+    if (!this.controller || this.layoutRequest || !this.rows) return;
+    this.reveal = null;
+    const key = sectionKey(this.root.id, 'notes');
+    this.expanded.add(this.storedKey);
+    this.expanded.add(key);
+    this.paintTree();
+    this.syncExpanded();
+    const row = this.rows.find(r => r.id === key);
+    this.branchSelection = row ? row.id : null;
+    this.focusRow(row ? row.id : this.root.id);
+  }
+
   /** Show one linked folder of this workspace, selected and open. */
   revealLinked(dirId) {
     this.reveal = dirId;
@@ -1144,6 +1159,10 @@ export class WorkspaceFilesView {
     if (!this.reveal || !this.rows || this.layoutRequest) return;
     if (this.reveal === '*') {
       this.revealLinkedFolders();
+      return;
+    }
+    if (this.reveal === 'notes') {
+      this.revealNotes();
       return;
     }
     const row = this.rows.find(

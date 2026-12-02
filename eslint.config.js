@@ -395,6 +395,7 @@ export default defineConfig([
       'internal/web/static/js/modules/workspace-link-folder.js',
       'internal/web/static/js/modules/workspace-add-dialog.js',
       'internal/web/static/js/modules/workspace-folder-stations.js',
+      'internal/web/static/js/modules/workspace-notes-station.js',
       'internal/web/static/js/modules/workspace-map-folder-details.js',
       'internal/web/static/js/modules/workspace-delete-dialog.js',
       'internal/web/static/js/modules/settings-personal-hq-trash.js',
