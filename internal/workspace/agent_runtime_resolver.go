@@ -225,9 +225,12 @@ func (r *AgentRuntimeResolver) resolveAgentRuntime(agentName, workspaceID, nodeI
 	var toolAllowlist map[string][]string
 	var repoScope map[string]string
 	for _, binding := range allowedBindings {
-		runtimeName, err := r.materializeRuntimeBinding(ws.ID, binding)
+		runtimeName, usable, err := r.materializeWorkspaceBinding(ws, binding)
 		if err != nil {
 			return nil, err
+		}
+		if !usable {
+			continue
 		}
 		effectiveServers = append(effectiveServers, runtimeName)
 		if !binding.AllowsAllTools() {
@@ -406,10 +409,68 @@ func collectWorkspaceDirectoryRoots(ws *Workspace) []string {
 // scoping (its roots, and its AllowedTools) is the binding's own; this only
 // instantiates it.
 func (r *AgentRuntimeResolver) MaterializeRuntimeBinding(workspaceID string, binding MCPBinding) (string, error) {
-	return r.materializeRuntimeBinding(workspaceID, binding)
+	return r.materializeRuntimeBinding(workspaceID, binding, nil)
 }
 
-func (r *AgentRuntimeResolver) materializeRuntimeBinding(workspaceID string, binding MCPBinding) (string, error) {
+// materializeWorkspaceBinding materializes a binding together with the linked
+// folders it opens in this workspace. usable is false for a connection that
+// exists only to carry links none of which can be reached right now: that is a
+// folder away from this machine, not a reason its agents cannot run.
+func (r *AgentRuntimeResolver) materializeWorkspaceBinding(ws *Workspace, binding MCPBinding) (runtimeName string, usable bool, err error) {
+	linked := liveLinkedFolderRoots(ws.DirectoryReferences, binding)
+	if len(linked) == 0 && len(linkedFolderGrants(binding)) > 0 && len(extractFilesystemRootsFromBinding(binding)) == 0 {
+		return "", false, nil
+	}
+	runtimeName, err = r.materializeRuntimeBinding(ws.ID, binding, linked)
+	return runtimeName, err == nil, err
+}
+
+// RefreshFilesystemConnections brings running filesystem servers in line with a
+// workspace whose connections or links just changed, so access that was taken
+// away is gone now and not at the next turn. Servers that were never started
+// are left alone.
+func (r *AgentRuntimeResolver) RefreshFilesystemConnections(before, after *Workspace) error {
+	if r == nil || before == nil || after == nil {
+		return nil
+	}
+	registry, ok := r.mcpRegistry.(interface {
+		GetServer(name string) (*mcp.Server, error)
+		RemoveServer(name string) error
+	})
+	if !ok {
+		return nil
+	}
+	current := make(map[string]MCPBinding)
+	for _, binding := range after.GetMCPBindings() {
+		current[binding.ID] = binding
+	}
+	var failed error
+	for _, binding := range before.GetMCPBindings() {
+		if !isFilesystemBinding(binding) {
+			continue
+		}
+		name := RuntimeMCPServerName(before.ID, binding.ServerName, binding.ID)
+		if _, err := registry.GetServer(name); err != nil {
+			continue
+		}
+		next, exists := current[binding.ID]
+		usable := false
+		var err error
+		if exists && next.Enabled {
+			_, usable, err = r.materializeWorkspaceBinding(after, next)
+		}
+		if !usable {
+			err = registry.RemoveServer(name)
+		}
+		failed = errors.Join(failed, err)
+	}
+	return failed
+}
+
+// materializeRuntimeBinding instantiates a binding. linkedRoots are folders its
+// link grants open, kept after the binding's own roots: a relative path in a
+// tool call is resolved against the first root, the workspace's own folder.
+func (r *AgentRuntimeResolver) materializeRuntimeBinding(workspaceID string, binding MCPBinding, linkedRoots []string) (string, error) {
 	templateName := strings.TrimSpace(binding.ServerName)
 	if templateName == "" {
 		return "", fmt.Errorf("binding %s has no server name", binding.ID)
@@ -442,7 +503,7 @@ func (r *AgentRuntimeResolver) materializeRuntimeBinding(workspaceID string, bin
 	applyWorkspaceBindingRuntimeConfig(&runtimeConfig, binding.Config)
 
 	if strings.EqualFold(templateName, "filesystem") {
-		roots := extractFilesystemRootsFromBinding(binding)
+		roots := dedupeStringsPreserveOrder(append(extractFilesystemRootsFromBinding(binding), linkedRoots...))
 		if len(roots) == 0 {
 			return "", fmt.Errorf("filesystem binding %s has no workspace roots", binding.ID)
 		}

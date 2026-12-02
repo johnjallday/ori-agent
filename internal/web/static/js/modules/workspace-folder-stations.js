@@ -1,0 +1,84 @@
+// Linked folders as buildings on a workspace's map (retire-workspace-resources
+// section C). Pure: the command view turns these into stations, which it
+// already knows how to draw, place, drag and save.
+import { linkedFolderSign } from './workspace-link-folder.js';
+
+export const FOLDER_STATION_PREFIX = 'folder:';
+export const MORE_FOLDERS_KEY = 'folders-more';
+// A Home names at most four of its folders; the map shows as many.
+export const FOLDER_BUILDING_LIMIT = 4;
+
+export const folderStationKey = id => FOLDER_STATION_PREFIX + id;
+
+/**
+ * The folders that get a building, anchored folder first, and how many more
+ * wait behind "More folders". Nothing is drawn until the workspace's folders
+ * were read successfully: an unread list is not an empty one.
+ */
+export function folderBuildings({ directories, loaded, anchorId = '' }) {
+  if (!loaded || !Array.isArray(directories)) return { shown: [], more: 0 };
+  const linked = directories.filter(
+    dir =>
+      dir &&
+      dir.id &&
+      dir.source === 'reference' &&
+      dir.internal !== true &&
+      // Already a workspace of its own on this map (a Home's fed folder, a
+      // member's folder): never a second building.
+      dir.on_map !== true
+  );
+  const ordered = [
+    ...linked.filter(dir => anchorId && dir.id === anchorId),
+    ...linked.filter(dir => !anchorId || dir.id !== anchorId)
+  ];
+  return {
+    shown: ordered.slice(0, FOLDER_BUILDING_LIMIT),
+    more: Math.max(0, ordered.length - FOLDER_BUILDING_LIMIT)
+  };
+}
+
+/** What a folder's building says under it, and to a screen reader. */
+export function folderStationState(dir, { anchored = false } = {}) {
+  if (dir.missing)
+    return {
+      sign: 'Folder not found',
+      value: 'Folder not found',
+      description: 'Relink it to its new place',
+      tone: 'attention'
+    };
+  const sign = anchored ? 'Anchored folder' : linkedFolderSign(dir.access);
+  return { sign, value: sign };
+}
+
+// The files Ori keeps for this workspace (uploads and copies), as a building:
+// Files → Stored in Ori. It reads the page's files list; unread or failed is
+// never "no files".
+export const STORED_FILES_STATION = 'workspace-stored';
+
+export function storedFilesState({ loaded, failed, count }) {
+  if (failed)
+    return {
+      sign: 'Unavailable',
+      value: 'Unavailable',
+      description: 'files could not be read',
+      tone: 'degraded'
+    };
+  if (!loaded) return { value: '—', description: 'reading files', tone: 'loading' };
+  const sign = count ? `${count} file${count === 1 ? '' : 's'}` : 'No files yet';
+  return { sign, value: sign };
+}
+
+// A new folder's spot: two short columns at the field's left edge, three high
+// so a building and its two-line sign never meet the next one, ending above the
+// bottom-left map controls a group's map has. The right-hand column is the other
+// buildings'. Saved positions win, so a building that was moved stays put.
+const FOLDER_SPOTS = [
+  { x: 0.1, y: 0.24 },
+  { x: 0.1, y: 0.46 },
+  { x: 0.1, y: 0.68 },
+  { x: 0.25, y: 0.24 },
+  { x: 0.25, y: 0.46 }
+];
+export function folderStationPosition(index) {
+  return { ...FOLDER_SPOTS[Math.min(Math.max(0, index), FOLDER_SPOTS.length - 1)] };
+}

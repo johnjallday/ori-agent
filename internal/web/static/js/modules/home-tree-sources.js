@@ -747,11 +747,13 @@ function resolveFetch(fetchImpl) {
   return impl;
 }
 
-function linkedRoot(owner, { id, name }) {
+function linkedRoot(owner, { id, name, access, missing }) {
   return row(owner, 'linked', id, name, {
     dirId: id,
     dirName: name,
     path: '',
+    access,
+    missing: missing === true,
     colorKey: JSON.stringify([owner, id])
   });
 }

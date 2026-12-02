@@ -214,6 +214,22 @@
           <path d="M65 34v9l2.5-2 2.5 2v-9" fill="currentColor" stroke="#101619" stroke-width="1" stroke-linejoin="round"/>
         </g>`
     }),
+    // Station-only: a linked folder. A folder's tab and an open front, so it
+    // reads apart from the Memory archive by its outline, not only its hue.
+    // Absent from BLUEPRINT_VARIANTS for the same reason as archive.
+    folder: Object.freeze({
+      color: '#7fb3d9',
+      markup: `
+        <polygon points="60 58 110 73 60 88 10 73" fill="currentColor" opacity=".13" stroke="currentColor" stroke-opacity=".45"/>
+        <polygon points="16 42 60 56 60 80 16 66" fill="currentColor" opacity=".42"/>
+        <polygon points="104 42 60 56 60 80 104 66" fill="currentColor" opacity=".6"/>
+        <path d="M16 42l13-7 16 4 15-6 44 9-44 14z" fill="currentColor" opacity=".9"/>
+        <path d="M29 35l16 4" stroke="#101619" stroke-opacity=".45" stroke-width="1.6"/>
+        <g data-building-emblem="folder">
+          <path d="M44 61l8-2.4 3.4 2.3 13-3.8v14.4L44 79z" fill="#101619" fill-opacity=".72" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/>
+          <path d="M50 70.5l12-3.6" stroke="#f6f0df" stroke-opacity=".88" stroke-width="1.6" stroke-linecap="round"/>
+        </g>`
+    }),
     github: Object.freeze({
       color: '#8fb3cc',
       markup: `

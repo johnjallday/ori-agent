@@ -95,12 +95,14 @@ for (const theme of ['light', 'dark'] as const)
         ).toEqual(placement);
       }
       await verifyNoMoreViews(page, `/workspaces/${group.workspace.folder_slug}`, width);
-      await page.locator('[data-cmd-map-resources]').click();
-      const resources = page.getByRole('dialog', { name: 'Resources', exact: true });
-      await expect(resources).toBeVisible();
-      await resources.locator('[data-panel-close]').press('Escape');
-      await expect(resources).toBeHidden();
-      await expect(page.locator('[data-cmd-map-resources]')).toBeFocused();
+      // The group toolbar's first control adds files or a folder to the group.
+      const addFiles = page.getByRole('button', { name: 'Add files or a folder', exact: true });
+      await addFiles.click();
+      const add = page.getByRole('dialog', { name: 'Add files or a folder', exact: true });
+      await expect(add).toBeVisible();
+      await add.getByRole('button', { name: 'Close', exact: true }).press('Escape');
+      await expect(add).toBeHidden();
+      await expect(addFiles).toBeFocused();
       await capture(
         page,
         info,

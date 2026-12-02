@@ -449,12 +449,20 @@ func (h *LLMTaskHandler) buildTaskWorkspaceSnapshot(ctx context.Context, task Ta
 	directories := limitTaskPromptDirectories(ws.DirectoryReferences, taskPromptMaxDirectories)
 	if len(directories) > 0 {
 		lines = append(lines, "", fmt.Sprintf("### Workspace Directories (%d)", len(directories)), "")
+		writable := false
 		for _, dir := range directories {
-			lines = append(lines, fmt.Sprintf(
+			line := fmt.Sprintf(
 				"- Directory: %q path=%q",
 				sanitizeTaskPromptText(dir.Name, taskPromptTextLimit),
 				sanitizeTaskPromptText(dir.Path, taskPromptPathLimit),
-			))
+			)
+			if ws.HasLinkedFolderWrite(dir.ID) {
+				line, writable = line+` access="write"`, true
+			}
+			lines = append(lines, line)
+		}
+		if writable {
+			lines = append(lines, LinkedFolderPromptGuide)
 		}
 	}
 

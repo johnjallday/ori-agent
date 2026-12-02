@@ -906,6 +906,8 @@ export class WorkspaceFileModalManager {
       submitBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Adding...';
     }
 
+    let added = 0;
+    const paths = [];
     try {
       for (const item of items) {
         const file =
@@ -946,14 +948,19 @@ export class WorkspaceFileModalManager {
         if (!response.ok) {
           throw new Error(`Failed to add ${item.name || 'file'} to the workspace`);
         }
+        added++;
+        const stored = await response.json().catch(() => null);
+        const path = stored?.attachment?.file_meta?.relative_path;
+        if (path) paths.push(path);
       }
 
-      if (window.Toast) {
+      await this.host.loadFiles();
+      const told = this.host.reportFilesAdded?.({ added, total: items.length, error: '', paths });
+      if (!told && window.Toast) {
         window.Toast.success(
           items.length === 1 ? 'File added to workspace' : 'Files added to workspace'
         );
       }
-      await this.host.loadFiles();
 
       const modal =
         typeof bootstrap !== 'undefined'
@@ -962,6 +969,11 @@ export class WorkspaceFileModalManager {
       modal?.hide();
     } catch (error) {
       console.error('Workspace file modal upload failed:', error);
+      this.host.reportFilesAdded?.({
+        added,
+        total: items.length,
+        error: error.message || 'Failed to add file to workspace'
+      });
       if (window.Toast) {
         window.Toast.error(error.message || 'Failed to add file to workspace');
       }

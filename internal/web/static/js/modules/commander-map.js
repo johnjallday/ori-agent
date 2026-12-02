@@ -262,8 +262,8 @@ export function scrollClear(
 }
 
 // mapObstacles are a map's own floating controls (zoom, Fit all, Arrange,
-// the dock tools and the compass, and the workspace Map's Resources button in
-// its corner).
+// the dock tools and the compass, and the workspace Map's Add files or a folder
+// button in its corner).
 // They float beside the viewport, not inside it, so they are found from the
 // map's own container (Home's #cockpitMap, a group page's detachment host).
 export function mapObstacles(root) {

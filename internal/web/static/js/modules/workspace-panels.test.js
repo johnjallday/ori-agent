@@ -58,7 +58,7 @@ test('panel host opts into the shared opaque surface', () => {
   }
 });
 
-test('configuration and resource navigation dispatch to existing owners, never a creator API', () => {
+test('configuration navigation dispatches to existing owners, never a creator API', () => {
   const { panels, command } = panel();
   const calls = [];
   command.openStatModal = (...args) => calls.push(args);
@@ -69,29 +69,25 @@ test('configuration and resource navigation dispatch to existing owners, never a
     ['tools', 'opener']
   ]);
   assert.equal(command.activeToolsTab, 'skills');
+  // What Resources ran is no longer a panel action.
   command.page.openWorkspaceFilesExplorer = () => calls.push('files');
   command.page.showFileModal = () => calls.push('upload');
-  panels.run('files');
-  panels.run('upload');
-  assert.deepEqual(calls.slice(-2), ['files', 'upload']);
+  for (const retired of ['files', 'upload', 'note-new', 'folder-add', 'session-new'])
+    panels.run(retired);
+  assert.equal(calls.length, 2);
 });
 
-test('a failed or loading resource source is never presented as an empty collection', () => {
-  const { panels, command } = panel();
+// FR-45: the Resources panel cannot be opened, whoever asks for it.
+test('Resources can no longer be opened; Settings is the one panel', () => {
+  const { panels } = panel();
+  let ensured = 0;
+  panels.ensure = () => ensured++;
+  panels.open('resources', null, 'notes');
+  assert.equal(panels.kind, '');
+  assert.equal(ensured, 0);
   panels.kind = 'resources';
-  for (const [section, key] of [
-    ['notes', 'notes'],
-    ['sessions', 'sessions'],
-    ['files', 'directories']
-  ]) {
-    panels.section = section;
-    command.page[key + 'LoadFailed'] = true;
-    assert.match(panels.content(), /not yet available/);
-    assert.doesNotMatch(panels.content(), /No (notes|conversations|linked folders) yet/);
-    command.page[key + 'LoadFailed'] = false;
-    command.page[key + 'Loading'] = true;
-    assert.match(panels.content(), /not yet available/);
-  }
+  panels.section = 'notes';
+  assert.equal(panels.content(), '');
 });
 
 test('failed field save retains the typed draft and busy guard; successful save clears dirtiness', async () => {

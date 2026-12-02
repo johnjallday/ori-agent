@@ -43,7 +43,6 @@ for (const theme of ['light', 'dark'] as const)
         '[data-cmd-nav-home]',
         '[data-cmd-settings]',
         '[data-cmd-give-work]',
-        '[data-cmd-resources]',
         '[data-cmd-view-mode="details"]'
       ]) {
         const control = page.locator(selector).first();
@@ -132,25 +131,26 @@ for (const theme of ['light', 'dark'] as const)
       await panel.locator('[data-panel-close]').click();
       await expect(panel).toBeHidden();
       await expect(settings).toBeFocused();
-      const resources = page.locator('[data-cmd-resources]');
-      await resources.click();
-      await expect(panel).toHaveAttribute('aria-label', 'Resources');
-      for (const section of ['files', 'memory', 'sessions', 'notes']) {
-        const tab = panel.locator(`[data-panel-section="${section}"]`);
-        await tab.click();
-        await expect(tab).toHaveAttribute('aria-pressed', 'true');
-        await reachable(tab, minimum);
+      // Resources is retired (FR-44): its doors are the Map's Add button and
+      // the Files tab, and no control anywhere carries its name.
+      await expect(page.getByRole('button', { name: 'Resources', exact: true })).toHaveCount(0);
+      await page.locator('[data-cmd-view-mode="map"]').click();
+      await reachable(page.locator('[data-cmd-add-files]'), minimum);
+      await expect(page.getByRole('button', { name: 'Resources', exact: true })).toHaveCount(0);
+      await page.locator('[data-cmd-view-mode="files"]').click();
+      for (const door of ['[data-add-files]', '[data-link-folder]']) {
+        // At 320px the doors can open under the fixed launcher pills; the Files
+        // view leaves room to scroll them clear, as a person would.
+        await page.locator(door).evaluate(node => node.scrollIntoView({ block: 'center' }));
+        await reachable(page.locator(door), minimum);
       }
       await capture(
         page,
         info,
-        'workspace-resources',
+        'workspace-files-doors',
         { workspaceId: seed.workspace.id, records: 'real empty local workspace' },
         { fullPage: false }
       );
-      await panel.locator('[data-panel-close]').press('Escape');
-      await expect(panel).toBeHidden();
-      await expect(resources).toBeFocused();
       await check();
     });
   }

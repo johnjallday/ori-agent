@@ -139,3 +139,20 @@ test('the Memory station archive renders in station context and is never a bluep
   }
   assert.equal(art.variantForWorkspace({ blueprint_id: 'archive', blueprint_builtin: true }), '');
 });
+
+// A linked folder's building differs from the Memory archive in outline, not
+// only in colour, and no workspace ever takes it.
+test('the linked-folder station has its own outline and is never a blueprint variant', () => {
+  const art = loadBuildingArt();
+  const folder = art.svgForVariant('folder', { context: 'station' });
+  const archive = art.svgForVariant('archive', { context: 'station' });
+  assert.match(folder, /data-building-variant="folder"/);
+  assert.match(folder, /data-building-emblem="folder"/);
+  assert.doesNotMatch(folder, /<script|on\w+=|href=/);
+  const shapes = svg => [...svg.matchAll(/(?:points|d)="([^"]+)"/g)].map(match => match[1]);
+  const shared = shapes(folder).filter(shape => shapes(archive).includes(shape));
+  // At most the ground shadow may coincide.
+  assert.ok(shared.length <= 1, `shared outlines: ${shared}`);
+  assert.equal(art.variantForBlueprint('folder', true), '');
+  assert.equal(art.variantForWorkspace({ blueprint_id: 'folder', blueprint_builtin: true }), '');
+});

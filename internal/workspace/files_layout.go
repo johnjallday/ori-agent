@@ -50,7 +50,8 @@ type filesLink struct {
 	ID          string          `json:"id"`
 	Name        string          `json:"name"`
 	Inside      *filesPlacement `json:"inside,omitempty"`
-	path        string
+	LinkedFolderView
+	path string
 }
 type filesPlacement struct {
 	WorkspaceID string `json:"workspace_id"`
@@ -140,12 +141,14 @@ func (h *HTTPHandler) GetFilesLayout(w http.ResponseWriter, r *http.Request) {
 			orihttp.NotFound(w, "Linked folders unavailable")
 			return
 		}
+		ws := owners[owner]
 		for _, ref := range refs {
 			name := strings.TrimSpace(ref.Name)
 			if name == "" || filepath.IsAbs(name) {
 				name = filepath.Base(ref.Path)
 			}
-			links = append(links, filesLink{WorkspaceID: owner, ID: ref.ID, Name: name, path: filesLocation(ref.Path)})
+			links = append(links, filesLink{WorkspaceID: owner, ID: ref.ID, Name: name,
+				LinkedFolderView: ws.ViewLinkedFolder(ref, ""), path: filesLocation(ref.Path)})
 		}
 	}
 	placeFilesLinks(links)

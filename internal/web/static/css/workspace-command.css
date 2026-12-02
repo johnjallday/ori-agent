@@ -6053,6 +6053,133 @@ button.ws-cmd-rpg-class-card:focus-visible {
     padding: calc(var(--navbar-offset, 76px) + 8px) 8px 8px;
   }
 }
+/* A workspace's own Notes building opens this panel: the bar stays put while
+   the list scrolls under it. */
+.ws-notes-station {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+.ws-notes-station__bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--ws-line);
+}
+.ws-notes-station__bar [data-notes-files] {
+  margin-left: auto;
+}
+.ws-notes-station__status:empty {
+  display: none;
+}
+.ws-notes-station__status {
+  margin: 0;
+  color: var(--ws-ink-faint);
+}
+.ws-notes-station__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ws-notes-station__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--ws-line);
+  border-radius: 6px;
+}
+.ws-notes-station__row .form-check-input {
+  flex: 0 0 auto;
+  margin-top: 3px;
+}
+.ws-notes-station__note {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+.ws-notes-station__note:hover .ws-notes-station__title,
+.ws-notes-station__note:focus-visible .ws-notes-station__title {
+  text-decoration: underline;
+}
+.ws-notes-station__title,
+.ws-notes-station__line {
+  overflow-wrap: anywhere;
+}
+.ws-notes-station__line,
+.ws-notes-station__date {
+  font-size: 12px;
+  color: var(--ws-ink-faint);
+}
+
+/* The Filing plot's panel: choose a linked folder, then open Filing's review. */
+.ws-filing-plot {
+  gap: 12px;
+}
+.ws-filing-plot p,
+.ws-filing-plot__terms {
+  margin: 0;
+}
+.ws-filing-plot__folders {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ws-filing-plot__folders legend {
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ws-filing-plot__folder {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--ws-line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.ws-filing-plot__folder input {
+  margin-top: 4px;
+}
+.ws-filing-plot__folder span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ws-filing-plot__folder small,
+.ws-filing-plot__note {
+  font-size: 12px;
+  color: var(--ws-ink-faint);
+  overflow-wrap: anywhere;
+}
+.ws-filing-plot__terms {
+  padding-left: 1.2rem;
+}
+.ws-filing-plot__error {
+  color: var(--bs-danger, #e5534b);
+}
+.ws-filing-plot__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* The Notes station's panel: tabbed views of short rows, read-mostly. The tabs
    stay put while a view scrolls under them. */
 .ws-notes-tabs {
@@ -11217,6 +11344,45 @@ body:not(
 .ws-cmd.ws-cmd-modal {
   z-index: var(--app-modal-layer, 30000);
 }
+/* Overview's past conversations: a row that opens into the most recent few. */
+.ws-cmd-conversations summary {
+  cursor: pointer;
+  list-style: none;
+}
+.ws-cmd-conversations summary::-webkit-details-marker {
+  display: none;
+}
+.ws-cmd-conversations-body {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 8px 0 4px;
+}
+.ws-cmd-conversations-body p {
+  margin: 0;
+}
+.ws-cmd-conversation-list {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ws-cmd-conversation {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 8px;
+  text-align: start;
+  color: var(--ws-ink);
+  background: transparent;
+  border: 0;
+  overflow-wrap: anywhere;
+}
+.ws-cmd-conversation:hover,
+.ws-cmd-conversation:focus-visible {
+  background: var(--ws-panel);
+}
 
 /* Work-first Overview. Context stays compact until a person asks for controls. */
 .ws-cmd-overview {
@@ -11456,6 +11622,153 @@ body:not(
 .ws-cmd-map-toolbar .ws-cmd-nav-btn,
 .ws-cmd-map-group-bar .ws-cmd-nav-btn {
   flex: 0 1 auto;
+}
+/* A linked folder's sign says what agents can do there in full ("Linked
+   folder · read only", "Folder not found"): it wraps under the name rather
+   than clips, in a row that grows with it. */
+.ws-cmd-map-hq-station[data-station-visual="folder"] {
+  --station-half-width: 72px;
+  grid-template: 66px 18px auto / minmax(0, 1fr);
+}
+/* A narrow ordinary map: the commander's card fills the upper middle, so every
+   building stands in rows of three below it, in map order, and the field grows
+   to hold them. Spots set by dragging apply on wider screens (dragging is off
+   here: stationsStandInRows in workspace-command.js). Names and signs wrap
+   rather than cut off. Groups and the Personal HQ's Grounds have their own
+   layouts. */
+@media (max-width: 767.98px) {
+  .ws-cmd-map-world:not(.is-overlay):not(.ws-cmd-grounds) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 14px;
+    align-content: start;
+  }
+  .ws-cmd-map-world:not(.is-overlay):not(.ws-cmd-grounds) > :not(.ws-cmd-map-hq-station) {
+    grid-column: 1 / -1;
+  }
+  .ws-cmd-map-world:not(.is-overlay):not(.ws-cmd-grounds) > .ws-cmd-map-hq-station {
+    position: relative;
+    left: auto;
+    top: auto;
+    transform: none;
+    width: 100%;
+    min-width: 0;
+    align-self: start;
+    grid-template: 66px auto auto / minmax(0, 1fr);
+    row-gap: 2px;
+  }
+  .ws-cmd-map-world:not(.is-overlay):not(.ws-cmd-grounds)
+    > .ws-cmd-map-hq-station
+    :is(.ws-cmd-map-hq-station-label, .ws-cmd-map-hq-station-state) {
+    max-width: 100%;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: center;
+  }
+}
+.ws-cmd-map-hq-station[data-station-visual="folder"] .ws-cmd-map-hq-station-state {
+  align-self: start;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  text-align: center;
+}
+/* The Add door: an icon with no words, a full-size target (FR-2 to FR-4). */
+.ws-cmd-nav-btn.ws-cmd-add-files {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+.ws-cmd-nav-btn.ws-cmd-add-files svg {
+  display: block;
+}
+.ws-cmd.ws-add-files {
+  position: fixed;
+  inset: 0;
+  z-index: var(--app-modal-layer, 30000);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  font-family: var(--font-body);
+}
+.ws-add-files[hidden] {
+  display: none;
+}
+.ws-add-files-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+}
+.ws-add-files-dialog {
+  position: relative;
+  width: min(760px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  padding: var(--space-6);
+}
+.ws-add-files-dialog > header,
+.ws-add-files-dialog > footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ws-add-files-dialog h2 {
+  min-width: 0;
+  font-size: 24px;
+  margin: 0;
+}
+.ws-add-files-dialog > footer {
+  flex-wrap: wrap;
+}
+.ws-add-files-dialog footer p {
+  margin: 0;
+  color: var(--ws-ink-dim);
+}
+.ws-add-files-dialog footer > button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.ws-add-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 16px;
+  margin: 16px 0;
+}
+.ws-add-choice {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--ws-line);
+  background: var(--ws-panel);
+}
+.ws-add-choice h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.ws-add-choice p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ws-add-where {
+  color: var(--ws-ink-dim);
+  font-size: 13px;
+}
+.ws-add-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+.ws-add-status:empty {
+  display: none;
+}
+.ws-add-status {
+  margin: 0 0 12px;
 }
 /* A plain workspace's Map: Resources floats in the map's top-left corner
    instead of taking a row above it (map-above-the-fold). A group keeps its

@@ -197,7 +197,9 @@ func NativeToolSideEffect(toolName string) (SideEffect, bool) {
 }
 
 // WorkspaceFilesBindingAlias is the alias of the filesystem MCP binding Ori
-// creates over every workspace's own folder.
+// creates over every workspace's own folder. It also carries the linked folders
+// agents may change, and a workspace without one gets it for them (see
+// linked_folder_access.go).
 const WorkspaceFilesBindingAlias = "workspace-files"
 
 // workspaceFilesReadTools are the filesystem MCP server's read-only tools.
@@ -208,16 +210,17 @@ var workspaceFilesReadTools = []string{
 }
 
 // isBuiltinWorkspaceFilesBinding reports whether b is the filesystem binding
-// Ori created over the workspace's own folder.
+// Ori created over the workspace's own folder or the folders linked to it.
 func isBuiltinWorkspaceFilesBinding(b MCPBinding) bool {
 	return b.Alias == WorkspaceFilesBindingAlias && b.ServerName == "filesystem"
 }
 
 // EffectiveMCPBindingClassification returns the classification the autonomy
 // gate applies to b. The user's own default and per-tool overrides always win.
-// Ori's workspace-files binding, which reaches only the workspace's own
-// folder, carries a built-in classification when the user set none: its read
-// tools are reads, everything else writes inside the workspace. Without it
+// Ori's workspace-files binding, which reaches only the workspace's own folder
+// and the folders linked to it for writing, carries a built-in classification
+// when the user set none: its read tools are reads, everything else is a write,
+// in a linked folder as in the workspace's own. Without it
 // every new workspace would refuse goal runs until someone classified a
 // binding they never created.
 func EffectiveMCPBindingClassification(b MCPBinding) (SideEffect, map[string]SideEffect) {

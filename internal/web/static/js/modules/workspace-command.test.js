@@ -313,16 +313,21 @@ test('rendered command copy uses detailed-view vocabulary', () => {
   // The workspace canvas is retired: nothing in the header links to it.
   assert.doesNotMatch(container.innerHTML, /\/canvas/);
   assert.match(container.innerHTML, /data-cmd-settings aria-haspopup="dialog"/);
-  assert.match(container.innerHTML, /data-cmd-resources aria-haspopup="dialog"/);
+  assert.doesNotMatch(container.innerHTML, /data-cmd-resources|>Resources</);
   assert.doesNotMatch(container.innerHTML, /data-cmd-edit-identity=/);
   // Counts belong to Tickets; workspace tools remain reachable in Settings.
   assert.match(container.innerHTML, /data-cmd-view-mode="tickets"/);
   assert.match(container.innerHTML, /data-cmd-ticket-count/);
   assert.doesNotMatch(container.innerHTML, /ws-cmd-readout/);
   assert.match(container.innerHTML, /data-cmd-settings aria-haspopup="dialog"/);
-  // Resources replace the subsystem rail; Team controls remain contextual.
-  for (const key of ['notes', 'files', 'memory', 'sessions'])
-    assert.match(container.innerHTML, new RegExp('data-cmd-resource-section="' + key + '"'));
+  // Overview lists past conversations and the stations, Agent memory among
+  // them; notes and files are in the Files tab. Team controls stay contextual.
+  assert.match(
+    container.innerHTML,
+    /<section class="ws-cmd-conversations" aria-label="Conversations">/
+  );
+  assert.match(container.innerHTML, /data-cmd-hq-station="memory">Agent memory</);
+  assert.doesNotMatch(container.innerHTML, /data-cmd-resource-section|ws-cmd-resource-access/);
   assert.match(container.innerHTML, /data-cmd-team-agent="Atlas"/);
   assert.doesNotMatch(container.innerHTML, /class="ws-cmd-deck"|<aside class="ws-cmd-rail/);
   commandView.teamExpanded = true;
@@ -4343,7 +4348,8 @@ test('Operations Map controls expose accessible pressed and dialog state', () =>
   assert.match(switcher, /data-cmd-view-mode="map" aria-pressed="true"/);
 
   const tray = commandView.renderMapToolTray();
-  assert.match(tray, /data-cmd-map-resources aria-haspopup="dialog">Resources/);
+  assert.match(tray, /data-cmd-add-files aria-haspopup="dialog"/);
+  assert.doesNotMatch(tray, /Resources/);
   assert.doesNotMatch(tray, /data-cmd-map-window=/);
 
   const windowHTML = commandView.renderMapWindow(null);
@@ -4352,6 +4358,55 @@ test('Operations Map controls expose accessible pressed and dialog state', () =>
   assert.match(windowHTML, /ws-cmd-map-inventory-slot is-empty/);
   assert.match(windowHTML, /ws-cmd-map-slot-type">Note/);
   assert.match(windowHTML, /Open Slot/);
+});
+
+// The g6a demo: an upload from the Files tab's own "Add files" was listed but
+// not selected, unlike "View in Files" from the Map.
+test('a file added from the Files tab is selected there; from elsewhere it is only listed', () => {
+  const view = Object.create(WorkspaceCommandView.prototype);
+  let listener = null;
+  view.page = {
+    onFilesAdded: fn => {
+      listener = fn;
+      return () => {};
+    },
+    onNotesLoaded: () => () => {}
+  };
+  const calls = [];
+  view.filesView = { refreshStored: path => calls.push(path) };
+  view.viewMode = 'files';
+  view.filesDoors();
+  listener({ added: 1, total: 1, paths: ['abc_take.wav'] });
+  view.viewMode = 'map';
+  listener({ added: 1, total: 1, paths: ['abc_other.wav'] });
+  listener({ added: 0, total: 1, paths: [] });
+  assert.deepEqual(calls, ['abc_take.wav', '']);
+});
+
+// FR-17: "View in Files" lands where the added files are, already open.
+test('the Add toast’s View in Files opens Files with Stored in Ori shown', () => {
+  const view = Object.create(WorkspaceCommandView.prototype);
+  const calls = [];
+  view.setCommandViewMode = mode => {
+    calls.push(['mode', mode]);
+    view.filesView = { refreshStored: () => calls.push(['stored']) };
+  };
+  const toasts = [];
+  const previous = globalThis.window;
+  globalThis.window = { Toast: { success: (message, options) => toasts.push([message, options]) } };
+  try {
+    view.announceAdded('Added 2 files.', { viewFiles: true });
+    const [[message, options]] = toasts;
+    assert.equal(message, 'Added 2 files.');
+    assert.equal(options.action.label, 'View in Files');
+    options.action.onClick();
+    assert.deepEqual(calls, [['mode', 'files'], ['stored']]);
+    toasts.length = 0;
+    view.announceAdded('Linked Demos.');
+    assert.equal(toasts[0][1].action, undefined);
+  } finally {
+    globalThis.window = previous;
+  }
 });
 
 test('Operations Map agent command menu delegates to existing workspace flows', () => {
@@ -4508,7 +4563,7 @@ test('Operations Map renders units first and keeps support panels hidden by defa
 
     assert.match(html, /ws-cmd-map-shell/);
     assert.match(html, /data-map-zone="agents"/);
-    assert.match(html, /data-cmd-map-resources/);
+    assert.match(html, /data-cmd-add-files/);
     assert.doesNotMatch(html, /ws-cmd-map-stations/);
     assert.doesNotMatch(html, /ws-cmd-map-station-node/);
     assert.match(html, /Researcher/);
@@ -6728,12 +6783,12 @@ test('renderOperationsMap adds is-hq to the map shell only for the designated HQ
   };
   const plainHTML = commandView.renderOperationsMap();
   assert.doesNotMatch(plainHTML, /is-hq/);
-  // A non-HQ map gets no HQ stations (FR16), only its own Memory station.
+  // A non-HQ map gets no HQ stations (FR16), only its own Memory and Notes.
   assert.deepEqual(
     [
       ...plainHTML.matchAll(/class="ws-cmd-map-hq-station[^"]*" data-cmd-hq-station="([^"]+)"/g)
     ].map(match => match[1]),
-    ['memory']
+    ['memory', 'workspace-notes', 'workspace-stored']
   );
 });
 
@@ -6923,17 +6978,345 @@ function readyMemory(commandView, summary) {
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
+// Retire-workspace-resources section C: linked folders are buildings, drawn
+// from a successful read, after every other building so none of them moves.
+test('linked folders become buildings after the others, anchored first, four at most', () => {
+  const originalWindow = globalThis.window;
+  globalThis.window = {};
+  try {
+    const dirs = names =>
+      names.map(name => ({
+        id: name,
+        name,
+        path: '/m/' + name,
+        source: 'reference',
+        access: 'write'
+      }));
+    const plain = makeMemoryCommandView();
+    plain.page.directories = dirs(['Demos']);
+    // Not read yet: no folder buildings, and Memory keeps its slot.
+    assert.deepEqual(
+      plain.mapStationRegistry().map(station => station.key),
+      ['memory', 'workspace-notes', 'workspace-stored']
+    );
+    plain.page.directoriesLoaded = true;
+    plain.page.directoriesLoadFailed = true;
+    assert.deepEqual(
+      plain.mapStationRegistry().map(station => station.key),
+      ['memory', 'workspace-notes', 'workspace-stored']
+    );
+    plain.page.directoriesLoadFailed = false;
+    plain.page.directories = [
+      { id: 'own', name: 'studio', path: '/w/studio', source: 'reference', internal: true },
+      ...dirs(['A', 'B', 'C', 'D', 'E'])
+    ];
+    assert.deepEqual(
+      plain.mapStationRegistry().map(station => station.key),
+      [
+        'memory',
+        'workspace-notes',
+        'workspace-stored',
+        'folder:A',
+        'folder:B',
+        'folder:C',
+        'folder:D',
+        'folders-more'
+      ]
+    );
+    assert.deepEqual(plain.hqStationPosition('memory'), plain.hqStationDefaultPosition(0));
+    const spots = ['folder:A', 'folder:B', 'folders-more'].map(key => plain.hqStationPosition(key));
+    assert.ok(spots.every(spot => spot.x <= 0.25 && spot.y <= 0.7));
+    // Saved positions win, as for every building (on a narrow ordinary map
+    // CSS stands them all in rows under the commander's card instead).
+    plain.page.workspace.layout = { station_positions: { 'folder:A': { x: 0.3, y: 0.4 } } };
+    assert.deepEqual(plain.hqStationPosition('folder:A'), { x: 0.3, y: 0.4 });
+    assert.match(
+      plain.renderMapHQStations(plain.mapStationRegistry()),
+      /data-cmd-hq-station="folder:A"[^>]*style="--station-x:30\.00%;--station-y:40\.00%"/
+    );
+
+    // The lists name stations, not folders.
+    assert.deepEqual(
+      plain.listedStationRegistry().map(station => station.key),
+      ['memory', 'workspace-notes', 'workspace-stored']
+    );
+
+    // The anchored folder comes first and says so; a folder that is away keeps
+    // its building and offers Relink.
+    const anchored = makeMemoryCommandView({ anchor: { directory_reference_id: 'Inbox' } });
+    anchored.page.directoriesLoaded = true;
+    anchored.page.directories = [
+      ...dirs(['Mixes']),
+      {
+        id: 'Inbox',
+        name: 'Inbox',
+        path: '/m/Inbox',
+        source: 'reference',
+        access: 'read',
+        missing: true
+      }
+    ];
+    const registry = anchored.mapStationRegistry();
+    assert.deepEqual(
+      registry.map(station => station.key),
+      ['memory', 'workspace-notes', 'workspace-stored', 'folder:Inbox', 'folder:Mixes']
+    );
+    const relinked = [];
+    anchored.page.promptRelinkDirectory = (id, source) => relinked.push([id, source]);
+    const inbox = registry.find(station => station.key === 'folder:Inbox');
+    assert.equal(inbox.state().sign, 'Folder not found');
+    inbox.action({});
+    assert.deepEqual(relinked, [['Inbox', 'reference']]);
+    const opened = [];
+    anchored.setCommandViewMode = mode => opened.push(mode);
+    anchored.filesView = { revealLinked: id => opened.push(id) };
+    registry.find(station => station.key === 'folder:Mixes').action({});
+    assert.deepEqual(opened, ['files', 'Mixes']);
+  } finally {
+    globalThis.window = originalWindow;
+  }
+});
+
+test('a linked folder’s building says what agents can do there, and to a screen reader', () => {
+  const originalWindow = globalThis.window;
+  globalThis.window = {};
+  try {
+    const view = makeMemoryCommandView();
+    view.page.directoriesLoaded = true;
+    view.page.directories = [
+      { id: 'w', name: 'Demos', path: '/m/Demos', source: 'reference', access: 'write' },
+      { id: 'r', name: 'Old', path: '/m/Old', source: 'reference', access: 'read' }
+    ];
+    const html = view.renderMapHQStations(
+      view.mapStationRegistry().filter(station => station.key.startsWith('folder:'))
+    );
+    assert.match(
+      html,
+      /data-cmd-hq-station="folder:w"[^>]*aria-label="Demos station, Linked folder"/
+    );
+    assert.match(
+      html,
+      /data-cmd-hq-station="folder:r"[^>]*aria-label="Old station, Linked folder · read only"/
+    );
+    assert.match(html, /ws-cmd-map-hq-station-state">Linked folder</);
+    assert.match(html, /ws-cmd-map-hq-station-state">Linked folder · read only</);
+  } finally {
+    globalThis.window = originalWindow;
+  }
+});
+
+// FR-16: after a link from the Add dialog, focus lands on the new building.
+test('focus goes to the new folder’s building, or More folders past four', () => {
+  const node = key => ({
+    getAttribute: () => key,
+    focus() {
+      focused.push(key);
+    }
+  });
+  const focused = [];
+  const view = Object.create(WorkspaceCommandView.prototype);
+  view.announceAdded = () => {};
+  let buildings = [node('memory'), node('folder:d1')];
+  view.container = {
+    querySelectorAll: () => buildings,
+    querySelector: () => node('add-button')
+  };
+  view.folderLinked({ id: 'd1' }, 'Linked Demos.');
+  buildings = [node('memory'), node('folders-more')];
+  view.folderLinked({ id: 'd9' }, 'Linked Ninth.');
+  buildings = [];
+  view.folderLinked({ id: 'd2' }, 'Linked Other.');
+  assert.deepEqual(focused, ['folder:d1', 'folders-more', 'add-button']);
+});
+
+test('Notes and Stored in Ori stand after Memory and open their homes', () => {
+  const originalWindow = globalThis.window;
+  globalThis.window = {};
+  try {
+    const view = makeMemoryCommandView();
+    const station = key => view.mapStationRegistry().find(entry => entry.key === key);
+    // Not read yet is not "nothing there".
+    assert.equal(station('workspace-stored').state().tone, 'loading');
+    assert.equal(station('workspace-notes').state().tone, 'loading');
+    view.page.filesLoaded = true;
+    assert.equal(station('workspace-stored').state().sign, 'No files yet');
+    view.page.files = [{ id: 'f1' }, { id: 'f2' }];
+    assert.equal(station('workspace-stored').state().sign, '2 files');
+    view.page.filesLoadFailed = true;
+    assert.equal(station('workspace-stored').state().tone, 'degraded');
+    view.page.notesLoadedFor = 'ws-1';
+    view.page.notes = [{ id: 'n1', name: 'Track list' }];
+    assert.equal(station('workspace-notes').state().description, '1 note');
+    assert.deepEqual(view.hqStationPosition('workspace-stored'), view.hqStationDefaultPosition(2));
+
+    // Stored in Ori opens Files there; it never adds or copies anything.
+    const calls = [];
+    view.setCommandViewMode = mode => calls.push(['mode', mode]);
+    view.filesView = {
+      revealStoredFiles: () => calls.push(['stored']),
+      revealNotes: () => calls.push(['notes'])
+    };
+    station('workspace-stored').action();
+    assert.deepEqual(calls, [['mode', 'files'], ['stored']]);
+
+    // Neither stands in the Personal HQ (its Notes station is My Notes).
+    const hq = makeHQCommandView({ id: 'hq-1' });
+    const keys = hq.mapStationRegistry().map(entry => entry.key);
+    assert.ok(!keys.includes('workspace-notes') && !keys.includes('workspace-stored'));
+  } finally {
+    globalThis.window = originalWindow;
+  }
+});
+
+test('a workspace with a linked folder and no Filing gets its plot; building it opens Filing’s review', async () => {
+  const originalWindow = globalThis.window;
+  const calls = [];
+  let item = { definition: { id: 'file-janitor' }, installed: false };
+  let installResult = { ok: true };
+  const consoleView = {
+    managed: '',
+    managedReferenceId: () => consoleView.managed,
+    openLinkedSetup: async (id, ref) => {
+      calls.push(['review', id, ref]);
+      return true;
+    },
+    open: options => calls.push(['open', options.tab])
+  };
+  globalThis.window = {
+    WorkspaceCapabilities: {
+      find: () => item,
+      install: async id => {
+        calls.push(['install', id]);
+        if (installResult.ok) item = { ...item, installed: true };
+        return installResult;
+      }
+    },
+    FileJanitorConsole: consoleView
+  };
+  try {
+    const view = makeMemoryCommandView();
+    view.railStorage = () => null;
+    const keys = () => view.mapStationRegistry().map(entry => entry.key);
+    // Folders not read yet: no plot.
+    view.page.directories = [
+      { id: 'docs', name: 'Documents', path: '/u/Documents', source: 'reference' }
+    ];
+    assert.ok(!keys().includes('filing-plot'));
+    view.page.directoriesLoaded = true;
+    assert.deepEqual(keys().slice(0, 4), [
+      'memory',
+      'workspace-notes',
+      'workspace-stored',
+      'filing-plot'
+    ]);
+    const plot = view.mapStationRegistry().find(entry => entry.key === 'filing-plot');
+    assert.equal(plot.state().sign, 'Not built');
+    assert.equal(plot.state().buildPart, 'foundation');
+    // Its building draws only the depot's foundation.
+    assert.match(
+      view.renderMapHQStations(),
+      /data-cmd-hq-station="filing-plot" data-station-part="foundation"/
+    );
+
+    // An anchored workspace has its Manager's offer instead.
+    const anchored = makeMemoryCommandView({ anchor: { directory_reference_id: 'docs' } });
+    anchored.railStorage = () => null;
+    anchored.page.directories = view.page.directories;
+    anchored.page.directoriesLoaded = true;
+    assert.ok(!anchored.mapStationRegistry().some(entry => entry.key === 'filing-plot'));
+
+    // The row offers the same, and the anchored folder's row does not.
+    assert.equal(view.filingActionLabel('docs'), 'Build a Filing station');
+    assert.equal(anchored.filingActionLabel('docs'), '');
+
+    // A failed install keeps the review closed and says why.
+    installResult = { ok: false, error: 'Install refused.' };
+    assert.deepEqual(await view.buildFilingFor('docs', null), {
+      ok: false,
+      error: 'Install refused.'
+    });
+    assert.deepEqual(calls, [['install', 'file-janitor']]);
+
+    // Adding Filing, then its review for exactly that folder.
+    installResult = { ok: true };
+    calls.length = 0;
+    assert.deepEqual(await view.buildFilingFor('docs', null), { ok: true });
+    assert.deepEqual(calls, [
+      ['install', 'file-janitor'],
+      ['review', 'ws-1', 'docs']
+    ]);
+    assert.ok(!keys().includes('filing-plot'), 'the plot goes once Filing is added');
+    assert.equal(view.filingActionLabel('docs'), 'Set up Filing here');
+
+    // Already added: no second install. Filing's own folder just opens.
+    calls.length = 0;
+    await view.buildFilingFor('docs', null);
+    assert.deepEqual(calls, [['review', 'ws-1', 'docs']]);
+    consoleView.managed = 'docs';
+    assert.equal(view.filingActionLabel('docs'), 'Open Filing station');
+    assert.equal(view.filingActionLabel('other'), '');
+    calls.length = 0;
+    await view.buildFilingFor('docs', null);
+    assert.deepEqual(calls, [['open', 'review']]);
+  } finally {
+    globalThis.window = originalWindow;
+  }
+});
+
+test('on a narrow ordinary map a press on a building never starts a drag', () => {
+  const originalWindow = globalThis.window;
+  let narrow = true;
+  globalThis.window = {
+    matchMedia: query => ({ matches: narrow && query === '(max-width: 767.98px)' }),
+    addEventListener: () => {},
+    removeEventListener: () => {}
+  };
+  try {
+    const view = makeMemoryCommandView();
+    let onDown;
+    const root = {
+      addEventListener: (type, fn) => {
+        if (type === 'pointerdown') onDown = fn;
+      },
+      contains: () => true
+    };
+    view.bindStationDrag(root);
+    const worldOf = classes => ({
+      classList: { contains: name => classes.includes(name) }
+    });
+    const press = world => {
+      view._stationDrag = null;
+      const el = {
+        getAttribute: () => 'workspace-notes',
+        closest: selector => (selector === '.ws-cmd-map-world' ? world : el)
+      };
+      onDown({ button: 0, target: el, clientX: 1, clientY: 1, pointerId: 1 });
+      return Boolean(view._stationDrag);
+    };
+    assert.equal(press(worldOf([])), false, 'ordinary map, narrow: only a press');
+    assert.equal(press(worldOf(['is-overlay'])), true, 'a group map keeps dragging');
+    assert.equal(press(worldOf(['ws-cmd-grounds'])), true, 'the HQ Grounds keep dragging');
+    narrow = false;
+    assert.equal(press(worldOf([])), true, 'wide: drag as before');
+  } finally {
+    globalThis.window = originalWindow;
+  }
+});
+
 test('every workspace ends its station registry with Memory; the HQ four keep their slots', () => {
   const originalWindow = globalThis.window;
   globalThis.window = {};
   try {
     const plain = makeMemoryCommandView();
+    // The workspace's own Notes come after Memory, so Memory keeps its slot.
     assert.deepEqual(
       plain.mapStationRegistry().map(station => station.key),
-      ['memory']
+      ['memory', 'workspace-notes', 'workspace-stored']
     );
     assert.deepEqual(plain.hqStationPosition('memory'), plain.hqStationDefaultPosition(0));
+    assert.deepEqual(plain.hqStationPosition('workspace-notes'), plain.hqStationDefaultPosition(1));
 
+    // A group's map draws its member workspaces: no Notes building there.
     const group = makeMemoryCommandView({ id: 'grp-1', kind: 'group' });
     assert.deepEqual(
       group.mapStationRegistry().map(station => station.key),
@@ -6962,7 +7345,7 @@ test('every workspace ends its station registry with Memory; the HQ four keep th
     };
     assert.deepEqual(
       plain.mapStationRegistry().map(station => station.key),
-      ['file-janitor', 'memory']
+      ['file-janitor', 'memory', 'workspace-notes', 'workspace-stored']
     );
     assert.deepEqual(plain.hqStationPosition('memory'), plain.hqStationDefaultPosition(1));
   } finally {
@@ -7004,7 +7387,9 @@ test('the Memory building draws the archive art and reads its badge once', () =>
   try {
     const plain = makeMemoryCommandView();
     readyMemory(plain, { count: 14, watching: 2 });
-    const html = plain.renderMapHQStations();
+    const html = plain.renderMapHQStations(
+      plain.mapStationRegistry().filter(station => station.key === 'memory')
+    );
     assert.match(html, /data-cmd-hq-station="memory" data-station-visual="archive"/);
     assert.match(html, /data-building-variant="archive" data-context="station"/);
     assert.match(html, /aria-label="Agent memory station, 14 entries, 2 watching"/);
@@ -7155,8 +7540,12 @@ test('a 404 removes the Memory station and a failed read degrades it', async () 
     folderless.memoryStationState();
     await flush();
     assert.equal(folderless.memoryStationData().status, 'absent');
-    assert.deepEqual(folderless.mapStationRegistry(), []);
-    assert.equal(folderless.renderMapHQStations(), '');
+    // Only the Memory building goes; the workspace's notes are not its memory.
+    assert.deepEqual(
+      folderless.mapStationRegistry().map(station => station.key),
+      ['workspace-notes', 'workspace-stored']
+    );
+    assert.doesNotMatch(folderless.renderMapHQStations(), /data-cmd-hq-station="memory"/);
 
     const hq = makeMemoryCommandView({
       designation: 'personal_hq',
@@ -7181,7 +7570,10 @@ test('a 404 removes the Memory station and a failed read degrades it', async () 
       description: 'status unavailable',
       tone: 'degraded'
     });
-    assert.equal(failed.mapStationRegistry().length, 1, 'a failed read never hides the station');
+    assert.ok(
+      failed.mapStationRegistry().some(station => station.key === 'memory'),
+      'a failed read never hides the station'
+    );
   } finally {
     globalThis.fetch = originalFetch;
     globalThis.window = originalWindow;
@@ -8174,7 +8566,11 @@ test('a group’s Map mode is one combined surface: the map slot, agents over it
     groupHTML,
     /data-map-zone="detachment" role="toolbar" aria-label="Group map controls"/
   );
-  assert.match(groupHTML, /data-cmd-map-resources/);
+  // The Add door is the group toolbar's first control, before Find on map.
+  assert.match(
+    groupHTML,
+    /aria-label="Group map controls"><button[^>]*data-cmd-add-files[^>]*>[\s\S]*?<\/button><button[^>]*data-find-on-map/
+  );
   assert.match(groupHTML, /data-cmd-add-workspace/);
   assert.doesNotMatch(groupHTML, /class="ws-cmd-map-belt"/);
   assert.match(groupHTML, /ws-cmd-map-quest-dock/);
@@ -8875,13 +9271,13 @@ function songNode(tag, doc) {
   };
 }
 
-test('hiding a song card returns focus to its real selected tile, with Resources as fallback', () => {
+test('hiding a song card returns focus to its real selected tile, with the Add button as fallback', () => {
   const c = Object.create(WorkspaceCommandView.prototype);
   const focused = [];
   const tile = { getAttribute: () => 'song', focus: () => focused.push('tile') };
   c.container = {
     querySelectorAll: () => [tile],
-    querySelector: () => ({ focus: () => focused.push('resources') })
+    querySelector: () => ({ focus: () => focused.push('add-files') })
   };
   c.paintDetachmentSongCard = () => {};
   c.detachmentSongCardId = 'song';
@@ -8891,7 +9287,7 @@ test('hiding a song card returns focus to its real selected tile, with Resources
   assert.deepEqual(focused, ['tile']);
   c.container.querySelectorAll = () => [];
   c.hideDetachmentSongCard();
-  assert.deepEqual(focused, ['tile', 'resources']);
+  assert.deepEqual(focused, ['tile', 'add-files']);
 });
 
 test('initial group framing reserves installed upper stations without moving them', () => {

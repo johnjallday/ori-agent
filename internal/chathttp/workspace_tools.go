@@ -1132,6 +1132,9 @@ func (p *WorkspaceToolProvider) readDirectoriesTool() toolapi.Tool {
 				if primary != "" && d.ID == primary {
 					item["primary"] = true
 				}
+				if ws.HasLinkedFolderWrite(d.ID) {
+					item["access"] = workspace.LinkedFolderWrite
+				}
 				items = append(items, item)
 			}
 			if len(items) == 0 {

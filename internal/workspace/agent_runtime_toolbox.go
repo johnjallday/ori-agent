@@ -100,9 +100,12 @@ func (r *AgentRuntimeResolver) resolveRuntimeFromToolbox(
 	var toolAllowlist map[string][]string
 	var repoScope map[string]string
 	for _, binding := range selected {
-		runtimeName, err := r.materializeRuntimeBinding(ws.ID, binding)
+		runtimeName, usable, err := r.materializeWorkspaceBinding(ws, binding)
 		if err != nil {
 			return nil, err
+		}
+		if !usable {
+			continue
 		}
 		effectiveServers = append(effectiveServers, runtimeName)
 

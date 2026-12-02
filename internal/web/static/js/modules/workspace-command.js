@@ -118,6 +118,17 @@ import {
 } from './workspace-bulk-actions.js';
 import { OperationsMapActivity } from './operations-map-activity.js';
 import { WorkspaceFilesView } from './workspace-files-view.js';
+import { AddFilesDialog, addFilesButtonHTML } from './workspace-add-dialog.js';
+import {
+  MORE_FOLDERS_KEY,
+  folderBuildings,
+  folderStationKey,
+  folderStationPosition,
+  folderStationState,
+  STORED_FILES_STATION,
+  storedFilesState
+} from './workspace-folder-stations.js';
+import { isFolderStationKey } from './hq-map-flow.js';
 import { mountDailyBrief } from './home-daily-brief.js';
 import { openParcelByRef } from './parcel-open.js';
 import {
@@ -137,6 +148,23 @@ import {
   readMemoryStationBaseline,
   writeMemoryStationBaseline
 } from './memory-station.js';
+import {
+  FILING_ACTION_LABELS,
+  FILING_PLOT_STATION,
+  deferPlot,
+  filingActionFor,
+  filingFolders,
+  filingPlotPanelHTML,
+  filingPlotState,
+  filingPlotVisible,
+  plotDeferred
+} from './workspace-filing-plot.js';
+import {
+  WORKSPACE_NOTES_STATION,
+  WorkspaceNotesPanel,
+  notesSnapshot,
+  notesStationState
+} from './workspace-notes-station.js';
 
 // The HQ's Notes station: the user's connected notes folder. Its key is not
 // "notes", which names the workspace's own notes section on the map.
@@ -333,6 +361,8 @@ function calendarOpsMeetingTimeLabel(evt) {
 // Only the grounds use a short sign; panels, Flow and Overview keep the full state.
 function stationGroundsSign(state, review) {
   if (review) return `${state.reviewCount} to review`;
+  // A linked folder always says what it is: "Linked folder", "… · read only".
+  if (state.sign) return state.sign;
   const value = String(state.value || '');
   if (state.tone === 'loading') return value === 'Preparing…' ? value : 'Loading…';
   if (state.tone === 'degraded')
@@ -340,6 +370,21 @@ function stationGroundsSign(state, review) {
   if (/^(set up|finish setup|not set up|setup needed)\b/i.test(value)) return 'Setup needed';
   if (state.tone === 'attention' || state.buildPart || value === 'Preparing preview…') return value;
   return '';
+}
+
+// Below 768px an ordinary workspace's Map stands its buildings in rows under
+// the commander's card (workspace-command.css); groups and the Personal HQ's
+// Grounds keep their own layouts.
+const STATION_ROWS_QUERY = '(max-width: 767.98px)';
+function stationsStandInRows(station) {
+  const world = station?.closest?.('.ws-cmd-map-world');
+  if (
+    !world ||
+    world.classList.contains('is-overlay') ||
+    world.classList.contains('ws-cmd-grounds')
+  )
+    return false;
+  return globalThis.window?.matchMedia?.(STATION_ROWS_QUERY)?.matches === true;
 }
 
 // Pointer travel (px) from the press origin past which a press on a station
@@ -2087,9 +2132,6 @@ export class WorkspaceCommandView {
       this.identityEditorHTML(name, description) +
       '<div class="ws-cmd-destinations">' +
       this.commandViewSwitchHTML() +
-      (this.viewMode === 'map'
-        ? ''
-        : '<button type="button" class="ws-cmd-nav-btn" data-cmd-resources aria-haspopup="dialog">Resources</button>') +
       '</div>' +
       // Keep safety/setup sources visible until their Group 2 replacements exist.
       '<div class="ws-cmd-header-status">' +
@@ -2697,11 +2739,7 @@ export class WorkspaceCommandView {
       tasks: { state, items },
       console: this.janitorActionState(),
       onMap: this.viewMode === 'map',
-      leadAgentName:
-        (page.buildAgentGroups?.() || []).find(group => this.isEntryAgentGroup(group))?.name ||
-        page.workspace?.entry_agent_name ||
-        page.workspace?.shared_data?.entry_agent_name ||
-        '',
+      leadAgentName: this.commanderName(),
       updates: this.updatesView(),
       filingDeferred: stationDeferred(this.workspaceId()),
       folderAgent:
@@ -3175,7 +3213,6 @@ export class WorkspaceCommandView {
     }
     this._renderDeferredByDrag = false;
     this.workspacePanels?.syncIdentity();
-    this.workspacePanels?.refreshResources();
     this.captureChromeState();
     captureOverview(this);
     const workFocus =
@@ -3195,6 +3232,13 @@ export class WorkspaceCommandView {
     this.rememberLoadoutAddFocus();
     this.rememberRailFocus();
     this.rememberMapStationFocus();
+    // The Add door keeps focus through a repaint too: a group map re-renders
+    // when its membership answer arrives, often just as a dialog hands focus
+    // back to the button.
+    this._addFilesFocus =
+      typeof document !== 'undefined' &&
+      !!document.activeElement?.matches?.('[data-cmd-add-files]') &&
+      !!this.container?.contains?.(document.activeElement);
     this.captureAgentDeckViewState();
     this.captureDailyBriefPanelView();
     this.captureStatModalFocus();
@@ -3325,6 +3369,11 @@ export class WorkspaceCommandView {
     this.restoreLoadoutAddFocus();
     this.restoreRailFocus();
     this.restoreMapStationFocus();
+    if (this._addFilesFocus) {
+      this._addFilesFocus = false;
+      const door = this.container?.querySelector?.('[data-cmd-add-files]');
+      if (door && document.activeElement !== door) door.focus({ preventScroll: true });
+    }
     this.syncHQTips();
     this.notifyHQGreeting();
     this.hydrateActiveAgentPrompt();
@@ -3368,16 +3417,10 @@ export class WorkspaceCommandView {
     }
   }
 
+  // Settings is the one workspace panel; Resources was retired (its doors are
+  // the Map's Add button, Files and Overview).
   openWorkspacePanel(kind, trigger, section = '') {
-    if (kind === 'resources' && !section) {
-      const saved = readRailSection(this.railStorage(), this.workspaceId());
-      section =
-        saved === 'folders'
-          ? 'files'
-          : ['notes', 'files', 'sessions', 'memory'].includes(saved)
-            ? saved
-            : '';
-    }
+    if (kind !== 'settings') return;
     if (!this.workspacePanels) this.workspacePanels = new WorkspacePanels(this);
     this.workspacePanels.open(kind, trigger, section);
   }
@@ -3508,12 +3551,9 @@ export class WorkspaceCommandView {
         this.page?.showAddTaskModal?.({ trigger: giveWork });
         return;
       }
-      const panelDoor = event.target.closest('[data-cmd-settings], [data-cmd-resources]');
+      const panelDoor = event.target.closest('[data-cmd-settings]');
       if (panelDoor) {
-        this.openWorkspacePanel(
-          panelDoor.hasAttribute('data-cmd-resources') ? 'resources' : 'settings',
-          panelDoor
-        );
+        this.openWorkspacePanel('settings', panelDoor);
         return;
       }
       const settingsOwner = event.target.closest('[data-cmd-settings-owner]');
@@ -3766,6 +3806,10 @@ export class WorkspaceCommandView {
       // Notes station goes to /my-notes.
       case NOTES_STATION:
         return { title: NOTE_INVENTORY_TITLE, addLabel: '' };
+      case WORKSPACE_NOTES_STATION:
+        return { title: 'Notes', addLabel: '' };
+      case FILING_PLOT_STATION:
+        return { title: 'Build a Filing station', addLabel: '' };
       case 'agents':
         return { title: 'Agents', addLabel: '＋ Add Agent' };
       case 'tasks':
@@ -4082,6 +4126,7 @@ export class WorkspaceCommandView {
     const isBrief = this.statModalSection === DAILY_BRIEF_STATION;
     // The note inventory is live DOM too, for the same reason.
     const isInventory = this.statModalSection === NOTES_STATION;
+    const isWorkspaceNotes = this.statModalSection === WORKSPACE_NOTES_STATION;
     if (panel.classList) {
       panel.classList.toggle(
         'is-station',
@@ -4090,9 +4135,11 @@ export class WorkspaceCommandView {
       panel.classList.toggle('is-daily-brief', isBrief);
       panel.classList.toggle('is-memory', this.statModalSection === MEMORY_STATION);
       panel.classList.toggle('is-note-inventory', isInventory);
+      panel.classList.toggle('is-workspace-notes', isWorkspaceNotes);
     }
     if (isBrief) this.mountDailyBriefPanel(panel);
     else if (isInventory) this.mountNoteInventory(panel);
+    else if (isWorkspaceNotes) this.mountWorkspaceNotes(panel);
     else panel.innerHTML = this.statModalHTML(this.statModalSection);
     this.syncBoardSurface();
     this.syncConfigModalSurface();
@@ -4151,11 +4198,101 @@ export class WorkspaceCommandView {
       return;
     }
     host.hidden = false;
-    this.filesView ??= new WorkspaceFilesView(host, root, (element, entryID) =>
-      this.openLibrarySetupSheet(element, null, '', entryID)
+    this.filesView ??= new WorkspaceFilesView(
+      host,
+      root,
+      (element, entryID) => this.openLibrarySetupSheet(element, null, '', entryID),
+      this.filesDoors()
     );
     const home = (this.groupTemplateStatus || root.group_template)?.kind === 'managed_home';
     this.filesView.enter(root, home);
+  }
+
+  // The page's own flows, offered by the Files tab. Copying, linking and
+  // unlinking stay where they are; the tab repaints what they changed.
+  filesDoors() {
+    const page = this.page;
+    this.stopFilesAdded?.();
+    this.stopFilesAdded = page?.onFilesAdded?.(result => {
+      if (!result.added) return;
+      // Added from the Files tab: the file is selected and shown there, as
+      // "View in Files" does for an upload from the Map.
+      this.filesView?.refreshStored(this.viewMode === 'files' ? result.paths?.[0] || '' : '');
+    });
+    this.stopNotesLoaded?.();
+    this.stopNotesLoaded = page?.onNotesLoaded?.(() => this.filesView?.refreshNotes());
+    const selectNotes = ids => {
+      if (page) page.selectedNoteIds = new Set(ids.map(String));
+    };
+    // The note editor is the page's Bootstrap modal; closing it gives focus
+    // back to the control that opened it, or the row in its place.
+    const returnFocus = trigger => {
+      const editor =
+        typeof document === 'undefined' ? null : document.getElementById('noteEditorModal');
+      editor?.addEventListener(
+        'hidden.bs.modal',
+        () => {
+          if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+          else if (this.filesView?.controller) this.filesView.focusRow(this.filesView.focusKey);
+        },
+        { once: true }
+      );
+    };
+    return {
+      newNote: trigger => {
+        returnFocus(trigger);
+        page?.showNoteModal?.();
+      },
+      editNote: (id, trigger) => {
+        returnFocus(trigger);
+        page?.editNote?.(id);
+      },
+      copyNotes: async ids => {
+        selectNotes(ids);
+        await page?.copySelectedNotesToClipboard?.();
+      },
+      // The page's own confirmation names how many notes ("Delete 2 notes?").
+      deleteNotes: async ids => {
+        selectNotes(ids);
+        await page?.deleteSelectedNotes?.();
+      },
+      projectEntry: () => this.projectEntry(),
+      runProjectAction: (kind, key, trigger) => this.runProjectEntryAction(kind, key, trigger),
+      filingAction: dirId => this.filingActionLabel(dirId),
+      buildFiling: (dirId, trigger) => this.buildFilingFor(dirId, trigger),
+      addFiles: trigger => page?.showFileModal?.(trigger),
+      linkFolder: (trigger, onLinked) => page?.showLinkFolderDialog?.({ onLinked }),
+      unlinkFolder: id => page?.deleteDirectory?.(id, 'reference'),
+      relinkFolder: async (id, trigger) => {
+        await page?.promptRelinkDirectory?.(id, 'reference', trigger);
+        this.filesView?.refreshLinks(this.workspaceId());
+      }
+    };
+  }
+
+  // The project folder's actions and protection note, for the Files tab's row
+  // of that folder (FR-55). dirId is '' when the project folder is this
+  // workspace's own folder or a project path without a link.
+  projectEntry() {
+    const html = this.projectEntryActionsHTML() + this.protectionFactHTML();
+    if (!html) return null;
+    const project = this.folderRowData().find(
+      dir => this.folderRole(dir).className === 'is-project'
+    );
+    const dirId =
+      project && !project.isProjectPathOnly && !project.internal ? String(project.id || '') : '';
+    return { dirId, html };
+  }
+
+  // The agent in charge of this workspace, by name, or ''.
+  commanderName() {
+    const page = this.page || {};
+    return (
+      (page.buildAgentGroups?.() || []).find(group => this.isEntryAgentGroup(group))?.name ||
+      page.workspace?.entry_agent_name ||
+      page.workspace?.shared_data?.entry_agent_name ||
+      ''
+    );
   }
 
   /**
@@ -4424,6 +4561,11 @@ export class WorkspaceCommandView {
     if (!meta) return '';
     if (section === 'watchtower') return this.watchtowerPanelHTML();
     if (section === 'calendar-ops') return this.calendarOpsPanelHTML();
+    if (section === FILING_PLOT_STATION)
+      return filingPlotPanelHTML({
+        folders: filingFolders(this.page?.directories),
+        ...(this._filingPlot || {})
+      });
     // The Tools modal groups every capability provider (MCP, Skills, Plugins) plus the
     // Find Tools discovery flow behind one tabbed surface.
     if (section === 'tools') {
@@ -4841,6 +4983,10 @@ export class WorkspaceCommandView {
       this.closeStatModal();
       return;
     }
+    if (section === FILING_PLOT_STATION && a.startsWith('filing-plot-')) {
+      this.filingPlotAction(a, id);
+      return;
+    }
     if (a === 'refresh-watchtower' && section === 'watchtower') {
       this.requestWatchtowerData(true);
       this.renderStatModalBody();
@@ -5012,7 +5158,7 @@ export class WorkspaceCommandView {
       { key: 'files', count: this.fileRowData().length },
       { key: 'systems', count: this.systemTabs().length }
     );
-    const stations = this.visibleStationRegistry().length;
+    const stations = this.listedStationRegistry().length;
     if (stations) sections.push({ key: 'stations', count: stations });
     return sections;
   }
@@ -6929,7 +7075,47 @@ export class WorkspaceCommandView {
   }
 
   renderMapToolTray() {
-    return '<nav class="ws-cmd-map-toolbar" aria-label="Map resources"><button type="button" class="ws-cmd-nav-btn" data-cmd-map-resources aria-haspopup="dialog">Resources</button></nav>';
+    return (
+      '<nav class="ws-cmd-map-toolbar" aria-label="Map tools">' + addFilesButtonHTML() + '</nav>'
+    );
+  }
+
+  openAddFiles(trigger) {
+    if (!this.addFilesDialog) this.addFilesDialog = new AddFilesDialog(this);
+    this.addFilesDialog.open(trigger);
+  }
+
+  // What the Add dialog did, said where it is heard and with the way to it.
+  announceAdded(message, { viewFiles = false, path = '' } = {}) {
+    const toast = typeof window === 'undefined' ? null : window.Toast;
+    if (!toast?.success) return;
+    toast.success(message, {
+      duration: 8000,
+      ...(viewFiles
+        ? { action: { label: 'View in Files', onClick: () => this.openFilesAtStored(path) } }
+        : {})
+    });
+  }
+
+  // Files with what was just added in view: Stored in Ori and its Files open.
+  openFilesAtStored(path = '') {
+    this.setCommandViewMode('files');
+    this.filesView?.refreshStored(path);
+  }
+
+  // A folder linked from the Add dialog: say so, and put focus on its
+  // building (FR-16), or on "More folders" when it is one past four.
+  folderLinked(directory, message) {
+    this.announceAdded(message);
+    const find = key =>
+      Array.from(this.container?.querySelectorAll?.('[data-cmd-hq-station]') || []).find(
+        node => node.getAttribute('data-cmd-hq-station') === key
+      );
+    const target =
+      (directory?.id && find(folderStationKey(directory.id))) ||
+      find(MORE_FOLDERS_KEY) ||
+      this.container?.querySelector?.('[data-cmd-add-files]');
+    target?.focus?.({ preventScroll: true });
   }
 
   renderMapMissionPanel() {
@@ -9715,14 +9901,95 @@ export class WorkspaceCommandView {
   // appending it leaves every existing building where it was.
   mapStationRegistry() {
     const memory = this.memoryStation();
+    const notes = this.workspaceNotesStation();
     return [
       ...(this.isPersonalHQ() ? this.hqStationRegistry() : []),
       ...this.workspaceStationRegistry(),
       ...(memory ? [memory] : []),
       // Appended after Memory for the same reason; it stands by Email through
       // its own default position.
-      ...(this.isPersonalHQ() ? [this.notesStation()] : [])
+      ...(this.isPersonalHQ() ? [this.notesStation()] : []),
+      // The workspace's own notes and files, after Memory, so Memory keeps
+      // its spot; then Filing's plot while Filing is not built.
+      ...(notes ? [notes, this.storedFilesStation(), ...this.filingPlotStations()] : []),
+      // Linked folders come last, so none of the buildings above moves.
+      ...this.folderStations()
     ];
+  }
+
+  // The stations the lists name: a linked folder is a building on the map,
+  // but its list is the Files tab.
+  listedStationRegistry() {
+    return this.visibleStationRegistry().filter(entry => !isFolderStationKey(entry.key));
+  }
+
+  // Each folder linked to this workspace as a building, the anchored folder
+  // first, four at most, the rest behind "More folders" (PRD section C).
+  // Drawn only from a successful read of the workspace's folders.
+  folderStations() {
+    const page = this.page || {};
+    const anchorId = anchorFolder(page.workspace)?.id || '';
+    const { shown, more } = folderBuildings({
+      directories: page.directories,
+      loaded: page.directoriesLoaded === true && !page.directoriesLoadFailed,
+      anchorId
+    });
+    const stations = shown.map((dir, index) => {
+      const anchored = dir.id === anchorId;
+      const spot = folderStationPosition(index);
+      return {
+        key: folderStationKey(dir.id),
+        label: dir.name || this.folderDisplayName(dir.path),
+        icon: 'bi-folder2',
+        visualVariant: 'folder',
+        defaultX: spot.x,
+        defaultY: spot.y,
+        state: () => folderStationState(dir, { anchored }),
+        // A folder that is away offers Relink, the action it already has. It
+        // disables its trigger while the picker is open, so focus is put back
+        // on the building (found again: the map may have repainted).
+        action: trigger =>
+          dir.missing
+            ? void this.relinkFolderBuilding(dir.id, trigger)
+            : this.openFilesAtFolder(dir.id)
+      };
+    });
+    if (more) {
+      const spot = folderStationPosition(shown.length);
+      stations.push({
+        key: MORE_FOLDERS_KEY,
+        label: 'More folders',
+        icon: 'bi-folder2',
+        visualVariant: 'folder',
+        defaultX: spot.x,
+        defaultY: spot.y,
+        state: () => ({
+          sign: `${more} more`,
+          value: `${more} more linked folder${more === 1 ? '' : 's'}`
+        }),
+        action: () => this.openFilesAtFolders()
+      });
+    }
+    return stations;
+  }
+
+  async relinkFolderBuilding(dirId, trigger) {
+    await this.page?.promptRelinkDirectory?.(dirId, 'reference', trigger);
+    const key = folderStationKey(dirId);
+    const building = Array.from(
+      this.container?.querySelectorAll?.('[data-cmd-hq-station]') || []
+    ).find(node => node.getAttribute('data-cmd-hq-station') === key);
+    building?.focus?.({ preventScroll: true });
+  }
+
+  openFilesAtFolder(dirId) {
+    this.setCommandViewMode('files');
+    this.filesView?.revealLinked(dirId);
+  }
+
+  openFilesAtFolders() {
+    this.setCommandViewMode('files');
+    this.filesView?.revealLinkedFolders();
   }
 
   visibleStationRegistry() {
@@ -9779,6 +10046,300 @@ export class WorkspaceCommandView {
         this.requestHQReviewQueue(true);
       }
     };
+  }
+
+  // --- Notes station (retire-workspace-resources) ----------------------------
+  // This workspace's own notes as a building: its badge is their count and its
+  // panel, over the map, is the Files tab's Notes row (New note, Edit, picking
+  // several to copy or delete). Not in the Personal HQ, whose Notes station is
+  // My Notes, nor on a group map, which draws its member workspaces.
+  workspaceNotesStation() {
+    if (this.isPersonalHQ() || this.isGroupWorkspace() || !this.workspaceId()) return null;
+    return {
+      key: WORKSPACE_NOTES_STATION,
+      label: 'Notes',
+      icon: 'bi-journal-text',
+      visualVariant: 'notebook',
+      state: () => notesStationState(this.workspaceNotesSnapshot()),
+      action: trigger => this.openWorkspaceNotes(trigger)
+    };
+  }
+
+  // The files Ori keeps for this workspace, as a building beside Notes:
+  // pressing it opens Files at Stored in Ori, where Add files is.
+  storedFilesStation() {
+    const page = this.page || {};
+    return {
+      key: STORED_FILES_STATION,
+      label: 'Stored in Ori',
+      icon: 'bi-archive',
+      visualVariant: 'folder',
+      state: () =>
+        storedFilesState({
+          loaded: page.filesLoaded === true,
+          failed: page.filesLoadFailed === true,
+          count: this.fileRowData().length
+        }),
+      action: () => {
+        this.setCommandViewMode('files');
+        this.filesView?.revealStoredFiles();
+      }
+    };
+  }
+
+  // --- Filing from a linked folder -----------------------------------------
+  // A workspace with no anchored folder has no Manager's Filing offer, so
+  // Filing gets a plot on its Map once a folder is linked, and each linked
+  // folder's row in Files offers it too. Both open Filing's own review for the
+  // folder; neither grants, scans or moves anything.
+  filingCatalogItem() {
+    const catalog = typeof window === 'undefined' ? null : window.WorkspaceCapabilities;
+    return typeof catalog?.find === 'function' ? catalog.find('file-janitor') : null;
+  }
+
+  filingPlotStations() {
+    const page = this.page || {};
+    const id = this.workspaceId();
+    if (!id || anchorFolder(page.workspace)) return [];
+    const loaded = page.directoriesLoaded === true && !page.directoriesLoadFailed;
+    const folders = loaded ? filingFolders(page.directories) : [];
+    if (
+      !filingPlotVisible({
+        workspace: page.workspace,
+        catalogItem: this.filingCatalogItem(),
+        folders,
+        deferred: plotDeferred(id, this.railStorage())
+      })
+    )
+      return [];
+    return [
+      {
+        key: FILING_PLOT_STATION,
+        // Named as the built depot is ("Filing"); the sign says "Not built".
+        label: 'Filing',
+        icon: 'bi-folder-symlink',
+        visualVariant: 'depot',
+        state: filingPlotState,
+        action: trigger => {
+          this._filingPlot = { choice: '', busy: false, error: '' };
+          this.openStatModal(FILING_PLOT_STATION, this.stationOpener(FILING_PLOT_STATION, trigger));
+        }
+      }
+    ];
+  }
+
+  filingPlotAction(action, id) {
+    const state = (this._filingPlot ||= { choice: '', busy: false, error: '' });
+    if (state.busy) return;
+    if (action === 'filing-plot-choose') {
+      state.choice = String(id || '');
+      return;
+    }
+    if (action === 'filing-plot-later') {
+      deferPlot(this.workspaceId(), this.railStorage());
+      this.closeStatModal();
+      if (this.active) this.render();
+      // The plot is gone: focus the building that stood before it.
+      const stored = () =>
+        Array.from(this.container?.querySelectorAll?.('[data-cmd-hq-station]') || [])
+          .find(node => node.getAttribute('data-cmd-hq-station') === STORED_FILES_STATION)
+          ?.focus?.({ preventScroll: true });
+      stored();
+      void Promise.resolve().then(stored);
+      return;
+    }
+    if (action !== 'filing-plot-build') return;
+    const folders = filingFolders(this.page?.directories);
+    // One folder is the choice; with several the person picks one.
+    const dirId = folders.some(dir => dir.id === state.choice)
+      ? state.choice
+      : folders.length === 1
+        ? folders[0].id
+        : '';
+    if (!dirId) {
+      state.error = 'Choose which folder Filing should sort.';
+      this.renderStatModalBody();
+      this.statModalEl?.querySelector?.('input[name="filing-plot-folder"]')?.focus?.();
+      return;
+    }
+    state.choice = dirId;
+    state.busy = true;
+    state.error = '';
+    this.renderStatModalBody();
+    void this.buildFilingFor(dirId, null).then(result => {
+      state.busy = false;
+      if (result.ok) return;
+      state.error = result.error;
+      if (this.statModalSection === FILING_PLOT_STATION) this.renderStatModalBody();
+    });
+  }
+
+  // What a linked folder's row in Files offers about Filing, or ''.
+  filingActionLabel(dirId) {
+    if (this.isPersonalHQ() || this.isGroupWorkspace()) return '';
+    const anchorId = anchorFolder(this.page?.workspace)?.id || '';
+    if (anchorId && anchorId === dirId) return '';
+    const consoleView = typeof window === 'undefined' ? null : window.FileJanitorConsole;
+    if (!consoleView) return '';
+    const action = filingActionFor({
+      catalogItem: this.filingCatalogItem(),
+      managedReferenceId: consoleView.managedReferenceId?.() || '',
+      dirId
+    });
+    return FILING_ACTION_LABELS[action] || '';
+  }
+
+  // Adds Filing to this workspace when it is not there yet (the same
+  // idempotent install the capability catalog uses), then opens Filing's
+  // review with this folder chosen. The review is where the person allows it.
+  async buildFilingFor(dirId, trigger) {
+    const win = typeof window === 'undefined' ? null : window;
+    const catalog = win?.WorkspaceCapabilities;
+    const consoleView = win?.FileJanitorConsole;
+    if (!catalog || !consoleView?.openLinkedSetup)
+      return { ok: false, error: 'Filing is unavailable on this page.' };
+    if (consoleView.managedReferenceId?.() === dirId) {
+      if (this.statModalSection) this.closeStatModal({ coordinated: false });
+      consoleView.open({ source: 'map-station', tab: 'review', trigger });
+      return { ok: true };
+    }
+    if (!catalog.find('file-janitor')?.installed) {
+      let result;
+      try {
+        result = await catalog.install('file-janitor');
+      } catch {
+        result = { ok: false };
+      }
+      if (!result?.ok) return { ok: false, error: result?.error || 'Filing could not be added.' };
+    }
+    if (this.statModalSection) this.closeStatModal({ coordinated: false });
+    const opened = await consoleView.openLinkedSetup(this.workspaceId(), dirId, trigger);
+    return opened
+      ? { ok: true }
+      : { ok: false, error: 'Filing was added, but its review could not open. Open Filing.' };
+  }
+
+  workspaceNotesSnapshot() {
+    return notesSnapshot(this.page, String(this.page?.workspaceId || this.workspaceId()));
+  }
+
+  // Built once and kept, like the HQ's note inventory: live DOM whose picks
+  // and focus survive a map repaint behind it.
+  ensureWorkspaceNotes() {
+    if (this._workspaceNotes) return this._workspaceNotes;
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function')
+      return null;
+    const page = () => this.page;
+    const returnTo = trigger => {
+      this._notesChildOpener = trigger || null;
+    };
+    this._workspaceNotes = new WorkspaceNotesPanel({
+      doc: document,
+      doors: {
+        snapshot: () => this.workspaceNotesSnapshot(),
+        newNote: trigger => {
+          returnTo(trigger);
+          page()?.showNoteModal?.();
+        },
+        editNote: (id, trigger) => {
+          returnTo(trigger);
+          page()?.editNote?.(id);
+        },
+        copyNotes: async ids => {
+          if (page()) page().selectedNoteIds = new Set(ids.map(String));
+          await page()?.copySelectedNotesToClipboard?.();
+        },
+        // The page's own confirmation names how many ("Delete 2 notes?").
+        deleteNotes: async ids => {
+          if (page()) page().selectedNoteIds = new Set(ids.map(String));
+          await page()?.deleteSelectedNotes?.();
+        },
+        retry: () => void page()?.loadNotes?.(),
+        openInFiles: () => {
+          this.closeStatModal({ coordinated: false });
+          this.setCommandViewMode('files');
+          this.filesView?.revealNotes();
+        }
+      }
+    });
+    this.watchNotesChildren();
+    // The editor saves while the panel waits hidden behind it, and a hidden
+    // panel is not repainted with the Map: redraw whenever the page re-reads
+    // its notes.
+    this.page?.onNotesLoaded?.(() => this._workspaceNotes?.render());
+    return this._workspaceNotes;
+  }
+
+  openWorkspaceNotes(trigger) {
+    const view = this.ensureWorkspaceNotes();
+    if (!view) return;
+    view.open();
+    this.openStatModal(
+      WORKSPACE_NOTES_STATION,
+      this.stationOpener(WORKSPACE_NOTES_STATION, trigger)
+    );
+  }
+
+  mountWorkspaceNotes(panel) {
+    const view = this._workspaceNotes;
+    const root = view?.ensureRoot();
+    if (!root) {
+      panel.innerHTML = this.modalEmptyHTML('Notes are unavailable on this page.');
+      return;
+    }
+    if (root.parentNode !== panel) {
+      panel.innerHTML = '';
+      panel.appendChild(root);
+    }
+    // The page re-read its notes (a save, a delete, a retry): draw them again.
+    view.render();
+  }
+
+  // The note editor is the page's Bootstrap dialog, which does not register
+  // with the overlay coordinator. One that opens over the Notes panel becomes
+  // its child: the panel waits behind it, Escape stays with the editor, and
+  // closing it gives focus back to the control that opened it.
+  watchNotesChildren() {
+    if (this._notesChildWatch || typeof document?.addEventListener !== 'function') return;
+    this._notesChildWatch = true;
+    const coordinator = workspaceOverlayCoordinator();
+    const key = child => 'workspace-notes-child:' + (child?.id || 'dialog');
+    document.addEventListener('show.bs.modal', event => {
+      const child = event.target;
+      if (this.statModalSection !== WORKSPACE_NOTES_STATION) return;
+      if (!child?.classList?.contains('modal')) return;
+      coordinator.open({
+        id: key(child),
+        kind: 'modal',
+        container: child,
+        canEscape: () => false,
+        trigger: null,
+        onClose: info => {
+          child.style.visibility = info.reason === 'suspended' ? 'hidden' : '';
+          child.inert = info.reason === 'suspended';
+        },
+        onResume: () => {
+          child.style.visibility = '';
+          child.inert = false;
+        }
+      });
+    });
+    document.addEventListener('hidden.bs.modal', event => {
+      const id = key(event.target);
+      if (!coordinator.openIds().includes(id)) return;
+      coordinator.close(id);
+      // What the editor saved, drawn before focus goes back into the list.
+      this._workspaceNotes?.render();
+      const opener = this._notesChildOpener;
+      this._notesChildOpener = null;
+      const again = opener?.getAttribute?.('data-note-edit')
+        ? [...(this._workspaceNotes?.list?.querySelectorAll('[data-note-edit]') || [])].find(
+            node => node.getAttribute('data-note-edit') === opener.getAttribute('data-note-edit')
+          )
+        : null;
+      const target = again || (opener?.isConnected ? opener : this._workspaceNotes?.newButton);
+      target?.focus?.({ preventScroll: true });
+    });
   }
 
   // The badge's data, cached per workspace like the Daily Brief's so a
@@ -9982,7 +10543,7 @@ export class WorkspaceCommandView {
   // surface. Every loaded workspace has at least its Memory station; one with
   // no station at all renders nothing.
   renderStationsRailPanel() {
-    const registry = this.visibleStationRegistry();
+    const registry = this.listedStationRegistry();
     if (!registry.length) return '';
     return this.railPanelHTML({
       key: 'stations',
@@ -10040,6 +10601,10 @@ export class WorkspaceCommandView {
       if (event.button != null && event.button !== 0) return;
       const el = event.target.closest('[data-cmd-hq-station]');
       if (!el || !root.contains(el)) return;
+      // On a narrow ordinary map the buildings stand in rows under the
+      // commander's card (CSS); a dragged spot applies on wider screens, so
+      // a press there is only a press.
+      if (stationsStandInRows(el)) return;
       // Fresh interaction: clear any stale click-suppression from a prior drag.
       this._suppressStationClick = false;
       const drag = {
@@ -12933,9 +13498,9 @@ export class WorkspaceCommandView {
         this.openHomeMapFeed(feed.dataset.cmdHomeFeed);
         return;
       }
-      const resources = event.target.closest('[data-cmd-map-resources]');
-      if (resources) {
-        this.openWorkspacePanel('resources', resources);
+      const addFiles = event.target.closest('[data-cmd-add-files]');
+      if (addFiles) {
+        this.openAddFiles(addFiles);
         return;
       }
       if (event.target.closest('[data-cmd-by-folder]')) {
@@ -14108,7 +14673,7 @@ export class WorkspaceCommandView {
       '<div class="ws-cmd-map-group-bar' +
       (count === 0 ? ' is-empty' : '') +
       '" data-map-zone="detachment" role="toolbar" aria-label="Group map controls">' +
-      '<button type="button" class="ws-cmd-nav-btn" data-cmd-map-resources aria-haspopup="dialog">Resources</button>' +
+      addFilesButtonHTML() +
       '<button type="button" class="ws-cmd-nav-btn" data-find-on-map aria-haspopup="dialog">Find on map</button>' +
       '<span class="ws-map-folder-names" data-cmd-folder-names>' +
       this.mapFolderNamesHTML() +
@@ -14597,7 +15162,7 @@ export class WorkspaceCommandView {
     const tile = Array.from(
       this.container?.querySelectorAll?.('.ws-cmd-detachment-host [data-ws-id]') || []
     ).find(node => node.getAttribute('data-ws-id') === this.detachmentSongCardHidden);
-    (tile || this.container?.querySelector?.('[data-cmd-map-resources]'))?.focus?.({
+    (tile || this.container?.querySelector?.('[data-cmd-add-files]'))?.focus?.({
       preventScroll: true
     });
   }
@@ -16218,7 +16783,7 @@ export class WorkspaceCommandView {
   // state() decides its words; Notes is its own panel and is left out.
   hqCards() {
     return hqStationCards(
-      this.visibleStationRegistry().map(entry => {
+      this.listedStationRegistry().map(entry => {
         let state = {};
         try {
           state = (typeof entry.state === 'function' && entry.state()) || {};

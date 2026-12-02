@@ -1,22 +1,14 @@
 import { chromeText as text } from './workspace-command-chrome.js';
 import { workspaceOverlayCoordinator } from './workspace-overlay-coordinator.js';
-import { supportsFolderCopy, copyFolderLabel, openCopyFolder } from './workspace-folder-copy.js';
-import { HQ_LABELS } from './hq-labels.js';
-import { memoryOneLiner } from './memory-station.js';
-import { writeRailSection } from './workspace-command-rail.js';
 
+// Settings is the one panel. Resources was retired: its notes, files, linked
+// folders and conversations live in Files, on the Map and in Overview.
 const SECTIONS = {
   settings: [
     ['general', 'General'],
     ['automation', 'Goal & automation'],
     ['tools', 'Tools & connections'],
     ['advanced', 'Advanced']
-  ],
-  resources: [
-    ['notes', 'Notes'],
-    ['files', 'Files & linked folders'],
-    ['memory', HQ_LABELS.memory],
-    ['sessions', 'Conversations']
   ]
 };
 
@@ -52,14 +44,6 @@ export class WorkspacePanels {
       '<div data-panel-content></div><p data-panel-status role="status" aria-live="polite"></p></section>';
     document.body.appendChild(node);
     node.addEventListener('click', event => this.click(event));
-    node.addEventListener('change', event => {
-      const checkbox = event.target.closest('[data-panel-note-select]');
-      if (checkbox)
-        this.page.toggleNoteSelection?.(
-          checkbox.getAttribute('data-panel-note-select'),
-          checkbox.checked
-        );
-    });
     node.addEventListener('submit', event => {
       const form = event.target.closest('[data-panel-field]');
       if (!form) return;
@@ -122,7 +106,6 @@ export class WorkspacePanels {
     this.kind = kind;
     this.id = this.command.workspaceId();
     this.section = section || SECTIONS[kind][0][0];
-    if (kind === 'resources') writeRailSection(this.command.railStorage(), this.id, this.section);
     this.trigger = trigger;
     this.dirty = false;
     this.dirtyFields.clear();
@@ -140,7 +123,6 @@ export class WorkspacePanels {
       },
       onResume: () => {
         this.node.hidden = false;
-        this.refreshResources();
         const target = this.resolveChildOpener() || this.node.querySelector('.ws-panels-dialog');
         target?.focus({ preventScroll: true });
       }
@@ -155,24 +137,11 @@ export class WorkspacePanels {
 
   close() {
     if (!this.confirmDiscard()) return false;
-    const selector =
-      this.kind === 'resources'
-        ? this.command.viewMode === 'map'
-          ? '[data-cmd-map-resources]'
-          : '[data-cmd-resources]'
-        : '[data-cmd-settings]';
     this.coordinator.close('workspace-panels');
     this.dirty = false;
-    // kind was cleared by onClose; prefer the original door's identity.
-    const resource = this.trigger?.getAttribute('data-cmd-resource-section');
-    const replacement = resource
-      ? Array.from(
-          this.command.container?.querySelectorAll('[data-cmd-resource-section]') || []
-        ).find(node => node.getAttribute('data-cmd-resource-section') === resource)
-      : null;
     const door = this.trigger?.isConnected
       ? this.trigger
-      : replacement || this.command.container?.querySelector(selector);
+      : this.command.container?.querySelector('[data-cmd-settings]');
     door?.focus?.({ preventScroll: true });
     return true;
   }
@@ -188,7 +157,7 @@ export class WorkspacePanels {
   }
 
   render() {
-    const title = this.kind === 'settings' ? 'Workspace settings' : 'Resources';
+    const title = 'Workspace settings';
     this.node.querySelector('[data-panel-title]').textContent = title;
     this.node.querySelector('[role="dialog"]').setAttribute('aria-label', title);
     this.node.querySelector('[data-panel-nav]').innerHTML = SECTIONS[this.kind]
@@ -197,9 +166,7 @@ export class WorkspacePanels {
           `<button type="button" class="ws-cmd-view-btn${key === this.section ? ' is-active' : ''}" data-panel-section="${key}" aria-pressed="${key === this.section}">${label}</button>`
       )
       .join('');
-    const content = this.content();
-    this.node.querySelector('[data-panel-content]').innerHTML = content;
-    if (this.kind === 'resources') this.resourceHTML = content;
+    this.node.querySelector('[data-panel-content]').innerHTML = this.content();
     this.status('');
   }
 
@@ -262,79 +229,7 @@ export class WorkspacePanels {
         c.buildSummaryHTML(ws)
       );
     }
-    const known = p.initialListsLoaded === true;
-    const unavailable = key => !known || p[key + 'Loading'] || p[key + 'LoadFailed'];
-    if (this.section === 'memory')
-      return (
-        `<p>${memoryOneLiner({ personalHQ: this.command.isPersonalHQ?.() })}</p>` +
-        button('owner', 'Open memory manager', 'memory')
-      );
-    if (this.section === 'files')
-      return (
-        '<h3>Files</h3>' +
-        button('files', 'Browse workspace files') +
-        button('upload', 'Upload files') +
-        (supportsFolderCopy(ws) ? button('copy-folder', copyFolderLabel) : '') +
-        '<h3>Linked folders</h3>' +
-        button('folder-add', 'Link folder') +
-        (!unavailable('directories')
-          ? c.folderRailItems(c.folderRowData()).join('') || '<p>No linked folders yet.</p>'
-          : '<p>Folder information is not yet available.</p>')
-      );
-    if (this.section === 'sessions')
-      return (
-        button('session-new', 'New conversation') +
-        (!unavailable('sessions')
-          ? (p.sessions || [])
-              .map(session =>
-                button(
-                  'session',
-                  session.title || session.name || 'Untitled conversation',
-                  session.id
-                )
-              )
-              .join('') || '<p>No conversations yet.</p>'
-          : '<p>Conversations are not yet available.</p>')
-      );
-    return (
-      button('note-new', 'New note') +
-      button('note-select', 'Select all notes') +
-      button('note-copy', 'Copy selected notes') +
-      button('note-delete', 'Delete selected notes') +
-      (!unavailable('notes')
-        ? (p.notes || [])
-            .map(
-              note =>
-                '<label class="ws-panel-note"><input type="checkbox" data-panel-note-select="' +
-                text(note.id) +
-                '"' +
-                (p.selectedNoteIds?.has(String(note.id)) ? ' checked' : '') +
-                '>Select note</label>' +
-                button('note', note.title || note.name || 'Untitled note', note.id)
-            )
-            .join('') || '<p>No notes yet.</p>'
-        : '<p>Notes are not yet available.</p>')
-    );
-  }
-
-  refreshResources() {
-    if (this.kind !== 'resources' || this.node.hidden) return;
-    const content = this.node.querySelector('[data-panel-content]');
-    const html = this.content();
-    if (html === this.resourceHTML) return;
-    this.resourceHTML = html;
-    const active = document.activeElement;
-    const action = content.contains(active) ? active.getAttribute('data-panel-action') : null;
-    const id = action ? active.getAttribute('data-panel-id') : '';
-    content.innerHTML = html;
-    if (action)
-      Array.from(content.querySelectorAll('[data-panel-action]'))
-        .find(
-          node =>
-            node.getAttribute('data-panel-action') === action &&
-            node.getAttribute('data-panel-id') === id
-        )
-        ?.focus?.({ preventScroll: true });
+    return '';
   }
 
   status(message) {
@@ -384,41 +279,10 @@ export class WorkspacePanels {
     if (section) {
       if (!this.confirmDiscard()) return;
       this.section = section.getAttribute('data-panel-section');
-      if (this.kind === 'resources')
-        writeRailSection(this.command.railStorage(), this.id, this.section);
       this.dirty = false;
       this.dirtyFields.clear();
       this.render();
       this.node.querySelector(`[data-panel-section="${this.section}"]`)?.focus();
-      return;
-    }
-    for (const [attribute, kind] of [
-      ['data-cmd-project-action', 'run'],
-      ['data-cmd-project-surface', 'open'],
-      ['data-cmd-project-setup', 'setup']
-    ]) {
-      const button = event.target.closest('[' + attribute + ']');
-      if (button) {
-        this.command.runProjectEntryAction(kind, button.getAttribute(attribute), button);
-        return;
-      }
-    }
-    const folder = event.target.closest('[data-cmd-open-section="folders"]');
-    if (folder) {
-      this.command.openRailItem(
-        'folders',
-        folder.getAttribute('data-cmd-item-id'),
-        folder.getAttribute('data-cmd-item-source')
-      );
-      return;
-    }
-    const relink = event.target.closest('[data-cmd-relink-anchor]');
-    if (relink) {
-      void this.page.promptRelinkDirectory?.(
-        relink.getAttribute('data-cmd-relink-anchor'),
-        'reference',
-        relink
-      );
       return;
     }
     const action = event.target.closest('[data-panel-action]');
@@ -472,65 +336,9 @@ export class WorkspacePanels {
           window.WorkspaceContinuityStatus?.open?.(trigger)
         );
         break;
-      case 'note-new':
-        p.showNoteModal?.();
-        break;
-      case 'note':
-        c.openRailItem('notes', id);
-        break;
-      case 'note-select':
-        c.handleNoteAction('select-all');
-        break;
-      case 'note-copy':
-        c.handleNoteAction('copy');
-        break;
-      case 'note-delete':
-        c.handleNoteAction('delete');
-        break;
-      case 'files':
-        p.openWorkspaceFilesExplorer?.();
-        break;
-      case 'upload':
-        p.showFileModal?.();
-        break;
-      case 'copy-folder': {
-        const picker = openCopyFolder(this.id, () => {
-          void p.loadFiles();
-          this.status('Folder copied to Files.');
-        });
-        if (picker?.dialog) this.adoptNative(picker.dialog);
-        break;
-      }
-      case 'folder-add': {
-        const entry = p.showAddDirectoryModal?.(trigger);
-        if (entry?.dialog) this.adoptNative(entry.dialog);
-        break;
-      }
-      case 'folder':
-        c.openRailItem('folders', id, 'reference');
-        break;
-      case 'session-new':
-        if (this.close()) p.createNewSession?.();
-        break;
-      case 'session':
-        if (this.close()) p.openSession?.(id);
-        break;
       default:
         break;
     }
-  }
-
-  adoptNative(dialog) {
-    const key = 'workspace-native-child:' + (dialog.id || 'folder-path');
-    this.coordinator.open({ id: key, kind: 'modal', container: dialog, canEscape: () => false });
-    dialog.addEventListener(
-      'close',
-      () => {
-        this.coordinator.close(key);
-        this.childOpener?.focus?.({ preventScroll: true });
-      },
-      { once: true }
-    );
   }
 
   openNative(id, open) {

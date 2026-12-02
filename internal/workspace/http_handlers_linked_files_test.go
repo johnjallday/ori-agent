@@ -33,7 +33,7 @@ func TestLinkedFileSourceBoundary(t *testing.T) {
 	response := map[string]any{}
 	handler.addLinkedFileSources(ws.ID, response)
 	body, _ := json.Marshal(response)
-	if string(body) != `{"linked_sources":[{"id":"anchor","name":"Music"}]}` {
+	if string(body) != `{"linked_sources":[{"id":"anchor","name":"Music","access":"read"}]}` {
 		t.Fatalf("sources = %s", body)
 	}
 	for _, id := range []string{"own", "foreign", "catalog", "files", "unknown"} {

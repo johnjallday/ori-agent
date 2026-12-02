@@ -236,25 +236,54 @@ func (h *Handler) saveAnchoredWorkspaceFolder(ctx context.Context, req createWor
 }
 
 // Folder presentation is a local read-only projection, never portable state.
-// Only the anchor is probed; a missing external folder is never recreated.
+// Linked folders are probed for existence only; a missing external folder is
+// never recreated.
 func (h *Handler) addWorkspaceFolderPresentation(payload map[string]any, ws *session.Workspace) {
 	if home, err := os.UserHomeDir(); err == nil {
 		payload["home_directory"] = home
 	}
+	ownFolder := ""
+	var full *agentworkspace.Workspace
 	if h.workspaceStore != nil {
 		if path, err := h.workspaceStore.GetFolderPath(ws.ID); err == nil {
 			payload["sidecar_path"] = path
+			ownFolder = path
+		}
+		if stored, err := h.workspaceStore.Get(ws.ID); err == nil {
+			full = stored
 		}
 	}
 	id := workspaceAnchorDirectoryID(ws)
-	if id == "" {
+	var refs []map[string]any
+	if full == nil && id == "" || json.Unmarshal(ws.DirectoryReferencesJSON, &refs) != nil {
 		return
 	}
-	var refs []map[string]any
-	if json.Unmarshal(ws.DirectoryReferencesJSON, &refs) != nil {
-		return
+	if full != nil {
+		// What agents can do in a linked folder, and whether it is there. A
+		// folder the record of access does not know is left unmarked.
+		payload["link_access"] = full.PreviewLinkedFolder()
+		drawn := h.foldersDrawnOnMap(full)
+		for _, ref := range refs {
+			refID, _ := ref["id"].(string)
+			stored, err := full.GetDirectoryReference(refID)
+			if err != nil {
+				continue
+			}
+			view := full.ViewLinkedFolder(*stored, ownFolder)
+			ref["access"], ref["missing"], ref["internal"] = view.Access, view.Missing, view.Internal
+			for _, path := range drawn {
+				if agentworkspace.SameFolder(path, stored.Path) {
+					// The map already draws it as a workspace of its own.
+					ref["on_map"] = true
+					break
+				}
+			}
+		}
 	}
 	for _, ref := range refs {
+		if id == "" {
+			break
+		}
 		if ref["id"] != id {
 			continue
 		}
@@ -266,6 +295,40 @@ func (h *Handler) addWorkspaceFolderPresentation(payload map[string]any, ws *ses
 		break
 	}
 	payload["directory_references"] = refs
+}
+
+// foldersDrawnOnMap lists the folders a group's map already draws as
+// workspaces: its members' own and anchored folders and a Home's fed folders.
+// A folder linked to the group itself that is one of them gets no second
+// building.
+func (h *Handler) foldersDrawnOnMap(ws *agentworkspace.Workspace) []string {
+	if ws == nil || ws.Kind != "group" || h.workspaceStore == nil {
+		return nil
+	}
+	var paths []string
+	for _, folder := range ws.AdoptedFolders() {
+		if folder.Kind == agentworkspace.AdoptedLibraryRoot {
+			paths = append(paths, folder.Path)
+		}
+	}
+	ids, err := h.workspaceStore.List()
+	if err != nil {
+		return paths
+	}
+	for _, id := range ids {
+		member, err := h.workspaceStore.Get(id)
+		if err != nil || member == nil || member.ParentID != ws.ID || member.Status == agentworkspace.StatusTrashed {
+			continue
+		}
+		if ref, err := member.GetDirectoryReference(member.AnchorDirectoryReferenceID()); err == nil && ref.Path != "" {
+			paths = append(paths, ref.Path)
+		}
+		// A member without an anchor is drawn from its own workspace folder.
+		if own, err := h.workspaceStore.GetFolderPath(member.ID); err == nil && own != "" {
+			paths = append(paths, own)
+		}
+	}
+	return paths
 }
 
 func workspaceAnchorDirectoryID(ws *session.Workspace) string {

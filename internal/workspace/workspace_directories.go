@@ -102,6 +102,8 @@ func (w *Workspace) DeleteDirectoryReference(id string) error {
 				return fmt.Errorf("sample library directory reference requires an explicit revocation review")
 			}
 			w.DirectoryReferences = append(w.DirectoryReferences[:i], w.DirectoryReferences[i+1:]...)
+			// The link and its access end together, whoever removes the link.
+			w.removeLinkedFolderGrantLocked(id)
 			w.UpdatedAt = time.Now()
 			return nil
 		}

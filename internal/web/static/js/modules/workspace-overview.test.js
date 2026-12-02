@@ -4,7 +4,8 @@ import {
   compactTeamHTML,
   linkedTeamHTML,
   linkedWorkspacesHTML,
-  resourceAccessHTML,
+  conversationsHTML,
+  CONVERSATIONS_SHOWN,
   capabilityAccessHTML,
   bindOverview,
   setupProjectsChipHTML
@@ -53,18 +54,15 @@ test('unavailable roster/resource data is not empty, and labels remain literal',
   c.teamExpanded = true;
   assert.doesNotMatch(compactTeamHTML(c), /data-real-agent-controls|Hire an agent/);
   assert.match(compactTeamHTML(c), /data-cmd-team-toggle aria-expanded="false" disabled/);
-  c.page.notesLoadFailed = true;
-  c.page.notes = [];
-  assert.match(resourceAccessHTML(c), /ws-cmd-resource-row modern-btn modern-btn-secondary/);
+  c.page.sessionsLoadFailed = true;
+  c.page.sessions = [];
+  assert.match(conversationsHTML(c), /ws-cmd-resource-row modern-btn modern-btn-secondary/);
   c.mapStationRegistry = () => [{ key: 'fixture-station', label: 'Declared station' }];
   assert.match(
     capabilityAccessHTML(c),
     /modern-btn modern-btn-secondary" data-cmd-hq-station="fixture-station"/
   );
-  assert.match(
-    resourceAccessHTML(c),
-    /data-cmd-resource-section="notes"><span>Notes<\/span><span>Unknown/
-  );
+  assert.match(conversationsHTML(c), /<span>Conversations<\/span><span>Unknown/);
   c.agentGroups = () => ({ agents: [{ name: '<script>team</script>' }] });
   assert.match(compactTeamHTML(c), /&lt;script&gt;team&lt;\/script&gt;/);
   assert.doesNotMatch(compactTeamHTML(c), /<script>/);
@@ -212,4 +210,61 @@ test('pure Overview mounting does not reload the tree or rollups', async () => {
   await c.syncDetachmentSurface();
   await c.syncDetachmentSurface();
   assert.deepEqual(calls, []);
+});
+
+// FR-38 to FR-41: Overview lists past conversations itself, most recent first,
+// and never calls an unread list empty.
+test('the Conversations row: most recent first, five, then Show all', () => {
+  const c = view();
+  const at = day => `2026-11-${String(day).padStart(2, '0')}T10:00:00Z`;
+  c.page.sessions = Array.from({ length: 7 }, (_, i) => ({
+    id: 's' + i,
+    title: 'Chat ' + i,
+    updated_at: at(i + 1)
+  }));
+  const html = conversationsHTML(c);
+  assert.equal(CONVERSATIONS_SHOWN, 5);
+  assert.match(html, /<span>Conversations<\/span><span>7<\/span>/);
+  const order = [...html.matchAll(/data-cmd-conversation="(s\d)"/g)].map(match => match[1]);
+  assert.deepEqual(order, ['s6', 's5', 's4', 's3', 's2']);
+  assert.match(html, /data-cmd-conversations-all>Show all \(7\)/);
+  assert.match(html, /data-cmd-conversation-new>New conversation</);
+  assert.doesNotMatch(html, /Resources/);
+  c.conversationsShowAll = true;
+  assert.equal((conversationsHTML(c).match(/data-cmd-conversation="/g) || []).length, 7);
+  assert.doesNotMatch(conversationsHTML(c), /Show all/);
+});
+
+test('loading, failed and empty conversations each say what they are', () => {
+  const c = view();
+  c.page.sessions = [];
+  assert.match(conversationsHTML(c), /<p>No conversations yet\.<\/p>/);
+  for (const state of [
+    { initialListsLoaded: false },
+    { sessionsLoading: true },
+    { sessionsLoadFailed: true }
+  ]) {
+    Object.assign(
+      c.page,
+      { initialListsLoaded: true, sessionsLoading: false, sessionsLoadFailed: false },
+      state
+    );
+    const html = conversationsHTML(c);
+    assert.match(html, /Conversations are not yet available\./);
+    assert.doesNotMatch(html, /No conversations yet/);
+    assert.equal(/data-cmd-conversations-retry/.test(html), state.sessionsLoadFailed === true);
+  }
+});
+
+// FR-42: Agent memory is one of Overview's stations; linked folders are not.
+test('Agent memory joins Stations, linked folders stay in Files', () => {
+  const c = view();
+  c.mapStationRegistry = () => [
+    { key: 'memory', label: 'Agent memory' },
+    { key: 'folder:d1', label: 'Demos' },
+    { key: 'folders-more', label: 'More folders' }
+  ];
+  const html = capabilityAccessHTML(c);
+  assert.match(html, /data-cmd-hq-station="memory">Agent memory</);
+  assert.doesNotMatch(html, /Demos|More folders/);
 });

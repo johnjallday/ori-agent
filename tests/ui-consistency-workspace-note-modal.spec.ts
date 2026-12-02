@@ -43,7 +43,7 @@ test.afterEach(async ({ page, request }) => {
 });
 for (const theme of ['light', 'dark'] as const)
   for (const width of [320, 1440]) {
-    test(`native Notes modal suspends Resources and restores actual invokers ${theme} ${width}`, async ({
+    test(`native Notes modal opened from Files restores actual invokers ${theme} ${width}`, async ({
       page,
       request
     }, info) => {
@@ -52,9 +52,14 @@ for (const theme of ['light', 'dark'] as const)
       await preparePage(page, theme, width);
       await workspaceMetadataReads(page);
       check = await guardWorkspaceReadTour(page, [seed]);
-      await page.goto(`/workspaces/${seed.workspace.folder_slug}?mode=details`);
-      await page.locator('[data-cmd-resources]').click();
-      const resources = page.getByRole('dialog', { name: 'Resources', exact: true });
+      // Resources is retired: New note lives in Files → Notes (FR-33, FR-46).
+      await page.goto(`/workspaces/${seed.workspace.folder_slug}?mode=files`);
+      const row = (label: string) =>
+        page.locator('.wf-tree [role="treeitem"]', {
+          has: page.locator('span', { hasText: new RegExp(`^${label}$`) })
+        });
+      await row('Notes').first().click();
+      const newNote = row('New note').first();
       const shown = page.evaluate(
         () =>
           new Promise<void>(resolve =>
@@ -63,11 +68,10 @@ for (const theme of ['light', 'dark'] as const)
               .addEventListener('shown.bs.modal', () => resolve(), { once: true })
           )
       );
-      await resources.getByRole('button', { name: 'New note', exact: true }).click();
+      await newNote.click();
       await shown;
       const editor = page.locator('#noteEditorModal');
       await expect(editor).toBeVisible();
-      await expect(resources).not.toBeVisible();
       await expect(editor.locator('#noteNameInput')).toHaveValue('');
       await expect(editor.locator('.note-status-unsaved')).toBeVisible();
       await expect(editor.locator('.note-status-saved')).toBeHidden();
@@ -119,8 +123,8 @@ for (const theme of ['light', 'dark'] as const)
         { fullPage: false }
       );
       await editor.getByRole('button', { name: 'Close note editor', exact: true }).click();
-      await expect(resources).toBeVisible();
-      await expect(resources.getByRole('button', { name: 'New note', exact: true })).toBeFocused();
+      await expect(editor).toBeHidden();
+      await expect(newNote).toBeFocused();
       await check();
     });
   }
