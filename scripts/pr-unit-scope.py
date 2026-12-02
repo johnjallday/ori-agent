@@ -8,8 +8,15 @@ import sys
 # At this point prefer the parallel full suite to one overloaded runner.
 MAX_PACKAGES = 12
 
+# Exact inputs covered by make test-devtools on Linux and macOS, not a general
+# scripts/ exemption. Keep docs-only PR behavior unchanged.
+DEVTOOLS_PROFILE_FILES = {'scripts/lib/feature-claude-profile.py', 'scripts/devtools-project.test.py'}
+
 
 def path_mode(paths):
+    changed = set(paths)
+    if changed & DEVTOOLS_PROFILE_FILES and changed <= DEVTOOLS_PROFILE_FILES | {'docs/devtools.md'}:
+        return 'devtools'
     candidate = False
     for path in paths:
         # Architecture contracts can be inputs to Go tests that inspect prose

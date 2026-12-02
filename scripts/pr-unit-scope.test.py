@@ -29,6 +29,17 @@ class PRScope(unittest.TestCase):
         self.assertEqual(scope.path_mode(['README.md', 'internal/a/prod.go']), 'candidate')
         self.assertEqual(scope.path_mode(['internal/web/static/site.css']), 'candidate')
 
+    def test_devtools_profile_scope(self):
+        scripts = ['scripts/lib/feature-claude-profile.py', 'scripts/devtools-project.test.py']
+        for changes in [[scripts[0]], [scripts[1]], scripts, ['docs/devtools.md', *scripts]]:
+            self.assertEqual(scope.path_mode(changes), 'devtools', changes)
+            self.assertTrue(scope.needs_macos_adapter(changes), changes)
+        self.assertEqual(scope.path_mode(['docs/devtools.md']), 'docs')
+        for other in ['internal/a/prod.go', 'internal/web/templates/base.tmpl', 'go.mod',
+                      '.github/workflows/ci.yml', 'scripts/pr-unit-scope.py', 'scripts/unreviewed.py',
+                      'docs/architecture/contract.md', 'docs/other.md']:
+            self.assertEqual(scope.path_mode([*scripts, other]), 'full', other)
+
     def test_macos_adapter_scope(self):
         product = ['README.md', 'docs/guide.md', 'internal/web/static/page.js', 'cmd/server/main.go']
         self.assertFalse(scope.needs_macos_adapter(product))
@@ -96,6 +107,13 @@ class PRScope(unittest.TestCase):
             commit()
             run(sys.executable, script, 'paths', 'HEAD^1')
             self.assertIn('macos_adapter=true', output.read_text().splitlines())
+
+            # Both sides of a rename count: even a reviewed destination cannot
+            # disguise removal of an unreviewed input.
+            run('git', 'mv', 'internal/old-script.sh', 'scripts/devtools-project.test.py')
+            commit()
+            run(sys.executable, script, 'paths', 'HEAD^1')
+            self.assertEqual(output.read_text().splitlines()[-1], 'mode=full')
 
     def test_embedded_asset(self):
         packages = [pkg('web'), pkg('app', Imports=['web'])]

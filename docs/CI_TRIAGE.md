@@ -41,9 +41,13 @@ that; `./scripts/release.sh status` shows where they stand.
    report the result; only full runs publish unit coverage. The same PR diff
    also scopes the macOS workflow adapter check, independently of unit scope:
    product/docs-only changes can skip it without requesting a hosted Mac.
-   Linux still runs `make test-devtools` on every CI run; pushes and release
-   PRs keep both adapter checks. Lint, security, build, README, and frontend
-   checks are unchanged.
+   `devtools` means the diff touches only `scripts/lib/feature-claude-profile.py`
+   and/or `scripts/devtools-project.test.py`, optionally with `docs/devtools.md`.
+   Both Linux and macOS run `make test-devtools`. The Go unit matrix is omitted;
+   `Lint` reports why it skipped Go lint and still checks Wails binding modes.
+   Any other file alongside these scripts triggers full units and Go lint.
+   Linux still runs the adapter contract on every CI run; pushes and release PRs
+   keep both adapter checks. Security, build, README, and frontend are unchanged.
 5. All pushes and release PRs keep the full gate. For reproduction the full Linux suite runs
    `go test -short -race -covermode=atomic -count=1` on a 2-core Ubuntu 24.04
    runner with the Go version from the `go` line of `go.mod`, exactly that patch
