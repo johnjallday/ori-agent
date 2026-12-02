@@ -104,20 +104,24 @@ type providerUpgradeReviewView struct {
 // adds, changes or removes the plugin's full-page tab.
 func providerUpgradeDashboardAddition(change string, dashboard *plugin.DashboardDisclosure) string {
 	label := ""
+	listed := "Everything it reads is listed below."
 	if dashboard != nil {
 		label = strings.TrimSpace(dashboard.Label)
+		if len(dashboard.Hosts) > 0 {
+			listed = "Everything it reads and every outside service it contacts is listed below."
+		}
 	}
 	switch change {
 	case homeupgrade.DashboardAdded:
 		if label == "" {
-			return "Adds a full-page tab to this Home. Everything it reads is listed below."
+			return "Adds a full-page tab to this Home. " + listed
 		}
-		return "Adds a full-page tab, “" + label + "”, to this Home. Everything it reads is listed below."
+		return "Adds a full-page tab, “" + label + "”, to this Home. " + listed
 	case homeupgrade.DashboardChanged:
 		if label == "" {
-			return "Changes its full-page tab. Everything it reads is listed below."
+			return "Changes its full-page tab. " + listed
 		}
-		return "Changes its full-page tab, “" + label + "”. Everything it reads is listed below."
+		return "Changes its full-page tab, “" + label + "”. " + listed
 	case homeupgrade.DashboardRemoved:
 		return "Removes its full-page tab."
 	default:

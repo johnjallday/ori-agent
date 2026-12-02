@@ -237,7 +237,16 @@ export function upgradeDashboard(review) {
       return name && detail ? `${name} — ${detail}` : name;
     })
     .filter(Boolean);
-  return { label, reads };
+  const hosts = (Array.isArray(raw?.Hosts ?? raw?.hosts) ? (raw.Hosts ?? raw.hosts) : [])
+    .map(entry => {
+      const host = text(entry?.Host ?? entry?.host).trim();
+      const reason = text(entry?.Reason ?? entry?.reason).trim();
+      return host && reason ? `${host} — ${reason}` : host;
+    })
+    .filter(Boolean);
+  const sendsReads =
+    Boolean(raw?.SendsReads ?? raw?.sends_reads) || (reads.length > 0 && hosts.length > 0);
+  return { label, reads, hosts, sendsReads };
 }
 
 // renderUpgradeReview builds the review's sections. Every name, prompt and
@@ -306,7 +315,21 @@ export function renderUpgradeReview(review, doc = globalThis.document) {
           ? 'Reads from the workspace it is opened in'
           : 'Reads nothing from the workspace it is opened in'
       }),
-      ...(dashboard.reads.length ? [list(dashboard.reads)] : [])
+      ...(dashboard.reads.length ? [list(dashboard.reads)] : []),
+      ...(dashboard.hosts.length
+        ? [
+            element(doc, 'p', { text: 'Contacts these outside services' }),
+            list(dashboard.hosts),
+            ...(dashboard.sendsReads
+              ? [
+                  element(doc, 'p', {
+                    className: 'plugin-trust-dashboard-notice',
+                    text: 'This plugin can send what it reads to these services.'
+                  })
+                ]
+              : [])
+          ]
+        : [])
     );
   }
 

@@ -29,6 +29,9 @@ type SurfaceLifecycle struct {
 	// dashboardData serves plugin dashboards' declared data-group reads. It
 	// is the same read-only runtime user dashboards use.
 	dashboardData workspacesurface.Runtime
+	// outside makes the outside requests a dashboard with declared hosts asks
+	// for. Nil means outside.fetch answers network_error.
+	outside OutsideFetcher
 }
 
 func NewSurfaceLifecycle(registry *workspacesurface.Registry, services *workspacesurface.ServiceManager) *SurfaceLifecycle {
@@ -82,6 +85,14 @@ func (l *SurfaceLifecycle) SetSessionInvalidator(invalidator func(string, uint64
 func (l *SurfaceLifecycle) SetDashboardDataRuntime(runtime workspacesurface.Runtime) {
 	if l != nil {
 		l.dashboardData = runtime
+	}
+}
+
+// SetOutsideFetcher installs the service that makes dashboards' outside
+// requests. Set it before Restore.
+func (l *SurfaceLifecycle) SetOutsideFetcher(fetcher OutsideFetcher) {
+	if l != nil {
+		l.outside = fetcher
 	}
 }
 
@@ -372,7 +383,7 @@ func (l *SurfaceLifecycle) registration(installed InstalledPlugin) (workspacesur
 				}
 			}
 		}
-		capability, binding := dashboardRegistration(installed, unavailable == "", l.dashboardData, service)
+		capability, binding := dashboardRegistration(installed, unavailable == "", l.dashboardData, l.outside, service)
 		registration.Capabilities = append(registration.Capabilities, capability)
 		if binding != nil {
 			registration.Bindings = append(registration.Bindings, *binding)

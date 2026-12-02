@@ -19,6 +19,12 @@ const INLINE_UNAVAILABLE_REQUESTS = new Set([
   'ori.surface.host.close'
 ]);
 
+// A plugin dashboard's request for an outside host. Ori makes one only while
+// the dashboard's tab is on screen (plugin dashboards PRD 26): a hidden frame
+// keeps running, so the host refuses on its behalf rather than letting it
+// fetch in the background.
+const OUTSIDE_FETCH_OPERATION = 'outside.fetch';
+
 // The Plugins page announces installs, updates, enables, disables and removals
 // on this channel (plugin-lifecycle.js announceChanged).
 const PLUGIN_CHANGE_CHANNEL = 'ori-plugins';
@@ -319,6 +325,16 @@ export class WorkspaceSurfaceHost {
 
   _inlineShown(key) {
     return this.visibleInlineKey === null || this.visibleInlineKey === key;
+  }
+
+  /**
+   * Whether a frame may ask for an outside request now: only an inline
+   * dashboard that is the tab on screen, in a browser tab that is not hidden.
+   * Modal surfaces never declare outside.fetch, so they are refused too.
+   */
+  _outsideAllowed(mounted) {
+    if (!mounted || !this.inlineMounts.has(text(mounted.surface?.key))) return false;
+    return this.documentVisible && this._inlineShown(text(mounted.surface?.key));
   }
 
   _announceInlineVisibility() {
@@ -637,8 +653,16 @@ export class WorkspaceSurfaceHost {
       return this._bridgeError('host_intent_unavailable', 'That host action is unavailable.');
     }
     switch (request.type) {
-      case 'ori.surface.operation.invoke':
-        return this._invokeOperation(text(payload.operation_id), payload.input || {}, active);
+      case 'ori.surface.operation.invoke': {
+        const operationId = text(payload.operation_id);
+        if (operationId === OUTSIDE_FETCH_OPERATION && !this._outsideAllowed(mounted)) {
+          return this._bridgeError(
+            'tab_not_open',
+            'Ori fetches from outside services only while this tab is open.'
+          );
+        }
+        return this._invokeOperation(operationId, payload.input || {}, active);
+      }
       case 'ori.surface.state.get':
         return this._state('get', payload, active);
       case 'ori.surface.state.set':

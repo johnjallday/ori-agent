@@ -96,6 +96,10 @@ const (
 	// user dashboard. An older host decodes the key strictly and rejects the
 	// whole package, so a release that declares one requires this feature.
 	HostFeaturePluginDashboardV1 = "plugin_dashboard_v1"
+	// HostFeaturePluginDashboardHostsV1 gates a dashboard's `hosts`: the
+	// outside services its page may ask Ori to fetch from. It is required in
+	// addition to plugin_dashboard_v1.
+	HostFeaturePluginDashboardHostsV1 = "plugin_dashboard_hosts_v1"
 )
 
 // hostFeatures is what this build advertises. It is the one list: a second copy
@@ -118,6 +122,7 @@ var hostFeatures = []string{
 	HostFeatureHomeCreationNameV1,
 	HostFeatureHomeSheetV1,
 	HostFeaturePluginDashboardV1,
+	HostFeaturePluginDashboardHostsV1,
 }
 
 // HostFeatures returns the features this build advertises, newest last.
@@ -569,6 +574,11 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 	if c.Dashboard != nil {
 		if _, declared := seenHostFeatures[HostFeaturePluginDashboardV1]; !declared {
 			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "dashboard requires plugin_dashboard_v1", nil)
+		}
+		if len(c.Dashboard.Hosts) > 0 {
+			if _, declared := seenHostFeatures[HostFeaturePluginDashboardHostsV1]; !declared {
+				return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "dashboard hosts require plugin_dashboard_hosts_v1", nil)
+			}
 		}
 	}
 	if err := validateSetupQuests(c); err != nil {

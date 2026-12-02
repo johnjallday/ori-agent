@@ -61,6 +61,45 @@ func TestDashboardChangeKinds(t *testing.T) {
 	}
 }
 
+// A release that adds an outside host to its dashboard, and starts requiring
+// the hosts feature for it, is a dashboard change the owner reviews; the
+// hosts feature alone, with no host declared, is not.
+func TestAddingADashboardHostIsAnAcceptedHomeUpgrade(t *testing.T) {
+	h := newHarness(t)
+	next := h.plugins.next.WorkspaceSurfaces
+	next.RequiresHostFeatures = append(next.RequiresHostFeatures, plugin.HostFeaturePluginDashboardV1, plugin.HostFeaturePluginDashboardHostsV1)
+	next.Dashboard = &plugin.ContributedDashboard{
+		Label: "Releases", EntryAsset: "dashboard/index.html", Reads: []string{"home.projects"},
+		Hosts: []plugin.DashboardHost{{Host: "date.nager.at", Reason: "upcoming public holidays"}},
+	}
+	review, err := h.service.Review(t.Context(), "local", testPlugin)
+	if err != nil {
+		t.Fatalf("a release adding a dashboard host was refused: %v", err)
+	}
+	if review.Plan.DashboardChange != DashboardAdded {
+		t.Fatalf("dashboard change = %q", review.Plan.DashboardChange)
+	}
+
+	h = newHarness(t)
+	next = h.plugins.next.WorkspaceSurfaces
+	next.RequiresHostFeatures = append(next.RequiresHostFeatures, plugin.HostFeaturePluginDashboardV1, plugin.HostFeaturePluginDashboardHostsV1)
+	next.Dashboard = &plugin.ContributedDashboard{Label: "Releases", EntryAsset: "dashboard/index.html"}
+	if _, err := h.service.Review(t.Context(), "local", testPlugin); !errors.Is(err, ErrNotGuidanceOnly) {
+		t.Fatalf("the hosts feature without a host was accepted: %v", err)
+	}
+
+	host := func(names ...string) *plugin.ContributedDashboard {
+		dashboard := &plugin.ContributedDashboard{Label: "Releases", EntryAsset: "dashboard/index.html"}
+		for _, name := range names {
+			dashboard.Hosts = append(dashboard.Hosts, plugin.DashboardHost{Host: name, Reason: "numbers"})
+		}
+		return dashboard
+	}
+	if got := dashboardChange(host("api.example.com"), host("api.example.com", "date.nager.at")); got != DashboardChanged {
+		t.Fatalf("adding a host = %q, want %q", got, DashboardChanged)
+	}
+}
+
 func TestDashboardUpgradeDoesNotLoosenTheRest(t *testing.T) {
 	// The feature alone, with no dashboard, is still a change beyond guidance.
 	h := newHarness(t)

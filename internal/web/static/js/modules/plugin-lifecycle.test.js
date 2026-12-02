@@ -312,10 +312,55 @@ test('the disclosure lists a dashboard tab and each group it reads in plain word
     JSON.stringify({
       label: 'Releases',
       reads: [{ id: 'workspace.files', label: 'Files', detail: '' }],
-      operations: []
+      operations: [],
+      hosts: [],
+      sendsReads: false
     })
   );
   assert.equal(PL.dashboardModel({ Label: '' }), null);
+});
+
+// Plugin dashboards PRD 28 and 29: every outside host is listed with its
+// reason under its own heading, and a page that also reads workspace data is
+// said plainly to be able to send what it reads there.
+test('the disclosure lists each outside host and says reads can be sent there', () => {
+  const PL = load(async () => jsonResponse(200, {}));
+  const report = {
+    Dashboard: {
+      Label: 'Releases',
+      Reads: [{ ID: 'home.projects', Label: 'Projects', Detail: "each project's name and stage" }],
+      Hosts: [
+        { Host: 'date.nager.at', Reason: 'upcoming public holidays' },
+        { Host: 'api.example.com', Reason: '<i>numbers</i>' }
+      ],
+      SendsReads: true
+    }
+  };
+  const root = PL.renderTrustReport(report);
+  const text = root.textContent;
+  assert.match(text, /Contacts these outside services/);
+  assert.match(text, /date\.nager\.at — upcoming public holidays/);
+  assert.match(text, /api\.example\.com — <i>numbers<\/i>/);
+  assert.match(text, /This plugin can send what it reads to these services\./);
+  assert.ok(!root.descendants().some(node => node.tagName === 'I'), 'a reason is text, not markup');
+
+  // Hosts with nothing read: listed, but no warning about sending reads.
+  const quiet = PL.renderTrustReport({
+    Dashboard: { Label: 'Weather', Reads: [], Hosts: [{ Host: 'api.example.com', Reason: 'r' }] }
+  }).textContent;
+  assert.match(quiet, /Contacts these outside services/);
+  assert.doesNotMatch(quiet, /can send what it reads/);
+
+  // An older payload without SendsReads still gets the warning.
+  const model = PL.dashboardModel({ ...report.Dashboard, SendsReads: undefined });
+  assert.equal(model.sendsReads, true);
+
+  // No hosts: no heading at all.
+  assert.doesNotMatch(
+    PL.renderTrustReport({ Dashboard: { Label: 'Board', Reads: report.Dashboard.Reads } })
+      .textContent,
+    /outside services/
+  );
 });
 
 // PRD 40: the confirm echoes exactly the reviewed candidate's fingerprint.

@@ -533,6 +533,32 @@
     }
   };
 
+  // The outside services the page may ask Ori to fetch from, with the
+  // author's reasons, and the plain warning when it also reads workspace data.
+  function hostsRows(dashboard) {
+    const hosts = Array.isArray(dashboard.hosts) ? dashboard.hosts : [];
+    if (!hosts.length) return '';
+    return (
+      '<div class="text-muted">Contacts these outside services</div>' +
+      '<ul class="plugin-dashboard-reads mb-0" data-plugin-dashboard-hosts>' +
+      hosts
+        .map(
+          entry =>
+            '<li><span class="fw-semibold">' +
+            esc(entry.host) +
+            '</span>' +
+            (entry.reason ? ' — ' + esc(entry.reason) : '') +
+            '</li>'
+        )
+        .join('') +
+      '</ul>' +
+      (dashboard.sendsReads
+        ? '<div class="plugin-trust-dashboard-notice" data-plugin-dashboard-sends-reads>' +
+          'This plugin can send what it reads to these services.</div>'
+        : '')
+    );
+  }
+
   // The plugin's full-page tab and what it reads, in the words the install
   // prompt used. The server builds both from the same declaration the broker
   // enforces, so this list is what the page can actually read.
@@ -564,6 +590,7 @@
         : 'Reads nothing from the workspace it is opened in') +
       '</div>' +
       reads +
+      hostsRows(dashboard) +
       (dashboard.operations.length
         ? '<div>Runs its own operations from the page: ' +
           esc(dashboard.operations.join(', ')) +

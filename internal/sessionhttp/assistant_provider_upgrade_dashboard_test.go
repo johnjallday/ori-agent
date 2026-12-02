@@ -25,4 +25,9 @@ func TestProviderUpgradeDashboardAdditionNamesTheTab(t *testing.T) {
 	if got := providerUpgradeDashboardAddition(homeupgrade.DashboardChanged, nil); got != "Changes its full-page tab. Everything it reads is listed below." {
 		t.Errorf("unlabelled change = %q", got)
 	}
+	// A tab with outside hosts says the hosts are listed too.
+	withHosts := &plugin.DashboardDisclosure{Label: "Releases", Hosts: []plugin.HostDisclosure{{Host: "date.nager.at", Reason: "holidays"}}}
+	if got := providerUpgradeDashboardAddition(homeupgrade.DashboardChanged, withHosts); got != "Changes its full-page tab, “Releases”. Everything it reads and every outside service it contacts is listed below." {
+		t.Errorf("change with hosts = %q", got)
+	}
 }

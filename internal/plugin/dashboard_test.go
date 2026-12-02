@@ -479,7 +479,8 @@ func TestDashboardExamplePluginValidatesAndRegisters(t *testing.T) {
 	if !ok || surface.Surface.Label != "Releases" {
 		t.Fatalf("example dashboard = %+v", surface)
 	}
-	want := []string{workspacedashboard.OpWorkspaceSummary, workspacedashboard.OpTasksList, workspacedashboard.OpHomeProjectsList}
+	// The example also reads one public outside service (PRD 41).
+	want := []string{workspacedashboard.OpWorkspaceSummary, workspacedashboard.OpTasksList, workspacedashboard.OpHomeProjectsList, "outside.fetch"}
 	if !slices.Equal(surface.Surface.OperationIDs, want) {
 		t.Fatalf("example operations = %v", surface.Surface.OperationIDs)
 	}

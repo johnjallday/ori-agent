@@ -44,6 +44,22 @@ type DashboardDisclosure struct {
 	// own operations through its background program.
 	ServiceID  string
 	Operations []string
+	// Hosts are the outside services the page may ask Ori to fetch from, each
+	// with the reason the author gave.
+	Hosts []HostDisclosure
+	// SendsReads is set when the page both reads workspace data and contacts
+	// outside hosts: a request's address can carry what it read (PRD 29).
+	SendsReads bool
+}
+
+// DashboardSendsReadsNotice is the plain statement shown with the hosts when
+// a dashboard also reads workspace data.
+const DashboardSendsReadsNotice = "This plugin can send what it reads to these services."
+
+// HostDisclosure is one outside service in the install prompt.
+type HostDisclosure struct {
+	Host   string
+	Reason string
 }
 
 // DataGroupDisclosure is one data group in plain words.
@@ -72,6 +88,10 @@ func BuildDashboardDisclosure(contribution *SurfaceContribution) *DashboardDiscl
 		}
 		disclosure.Reads = append(disclosure.Reads, DataGroupDisclosure{ID: group.ID, Label: group.Label, Detail: group.Detail})
 	}
+	for _, host := range dashboard.Hosts {
+		disclosure.Hosts = append(disclosure.Hosts, HostDisclosure{Host: host.Host, Reason: host.Reason})
+	}
+	disclosure.SendsReads = len(disclosure.Reads) > 0 && len(disclosure.Hosts) > 0
 	return disclosure
 }
 
@@ -252,6 +272,15 @@ func (r TrustReport) String() string {
 			b.WriteString("    Reads from the workspace it is opened in:\n")
 			for _, group := range d.Reads {
 				fmt.Fprintf(&b, "      - %s — %s\n", group.Label, group.Detail)
+			}
+		}
+		if len(d.Hosts) > 0 {
+			b.WriteString("    Contacts these outside services:\n")
+			for _, host := range d.Hosts {
+				fmt.Fprintf(&b, "      - %s — %s\n", host.Host, host.Reason)
+			}
+			if d.SendsReads {
+				fmt.Fprintf(&b, "      %s\n", DashboardSendsReadsNotice)
 			}
 		}
 		if len(d.Operations) > 0 {
