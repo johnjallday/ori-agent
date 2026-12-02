@@ -33,6 +33,8 @@ type Store struct {
 
 	mu         sync.RWMutex
 	cachedDEKs map[string][]byte
+	// lockObservers are told when a vault is locked (AddLockObserver).
+	lockObservers []func(string)
 }
 
 type encryptedRecordMetadata struct {
@@ -980,12 +982,14 @@ func (s *Store) Lock(ctx context.Context, vaultID string) error {
 		s.mu.Lock()
 		s.cachedDEKs = make(map[string][]byte)
 		s.mu.Unlock()
+		s.notifyLocked("")
 		return nil
 	}
 
 	s.mu.Lock()
 	delete(s.cachedDEKs, vaultID)
 	s.mu.Unlock()
+	s.notifyLocked(vaultID)
 	return nil
 }
 

@@ -1828,6 +1828,11 @@ func registerPluginRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("POST /api/plugins/{name}/enable", s.Handlers.Plugin.SetEnabledHandler(true))
 		mux.HandleFunc("POST /api/plugins/{name}/disable", s.Handlers.Plugin.SetEnabledHandler(false))
 		mux.HandleFunc("POST /api/plugins/{name}/update", s.Handlers.Plugin.UpdateHandler)
+		// Keys the user gives Ori for a plugin dashboard's outside requests.
+		// They are entered here, on Ori's own screens, and never returned.
+		mux.HandleFunc("GET /api/plugins/{name}/keys", s.Handlers.Plugin.KeysHandler)
+		mux.HandleFunc("PUT /api/plugins/{name}/keys/{key}", s.Handlers.Plugin.PutKeyHandler)
+		mux.HandleFunc("DELETE /api/plugins/{name}/keys/{key}", s.Handlers.Plugin.DeleteKeyHandler)
 		// The reviewed Home package upgrade, addressed by plugin so Update can
 		// review and apply it in place. Same service and contract as the Home
 		// page's provider-upgrade routes.

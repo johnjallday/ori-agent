@@ -38,7 +38,8 @@
           "home_creation_name_v1",
           "home_sheet_v1",
           "plugin_dashboard_v1",
-          "plugin_dashboard_hosts_v1"
+          "plugin_dashboard_hosts_v1",
+          "plugin_dashboard_keys_v1"
         ]
       }
     },
@@ -184,6 +185,47 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 80
+              }
+            }
+          }
+        },
+        "keys": {
+          "description": "Keys the user gives Ori for the page's outside requests. Ori keeps each in the vault and sends it only to its host, in its header; the page names a key with outside.fetch's key and never sees it. Requires plugin_dashboard_keys_v1.",
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "label", "host", "header"],
+            "properties": {
+              "id": {
+                "description": "The name the page passes as outside.fetch's key.",
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_-]{0,31}$"
+              },
+              "label": {
+                "description": "Shown to the user in the install prompt and wherever Ori asks for the key.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60
+              },
+              "host": {
+                "description": "One of this dashboard's declared hosts. The key is sent to no other host, including after a redirect.",
+                "type": "string",
+                "maxLength": 253
+              },
+              "header": {
+                "description": "The request header the key is sent in. Headers that change where or how the request goes (Host, Cookie, connection and proxy headers, and Ori's own User-Agent and Accept) are refused.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[!#$%&'*+.^_`|~0-9A-Za-z-]+$"
+              },
+              "prefix": {
+                "description": "Fixed text sent before the key in the header, such as \"Bearer \".",
+                "type": "string",
+                "maxLength": 32,
+                "pattern": "^[ -~]*$"
               }
             }
           }

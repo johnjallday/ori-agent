@@ -100,6 +100,10 @@ const (
 	// outside services its page may ask Ori to fetch from. It is required in
 	// addition to plugin_dashboard_v1.
 	HostFeaturePluginDashboardHostsV1 = "plugin_dashboard_hosts_v1"
+	// HostFeaturePluginDashboardKeysV1 gates a dashboard's `keys`: keys the
+	// user gives Ori, which Ori sends to one declared host each. It is
+	// required in addition to plugin_dashboard_hosts_v1.
+	HostFeaturePluginDashboardKeysV1 = "plugin_dashboard_keys_v1"
 )
 
 // hostFeatures is what this build advertises. It is the one list: a second copy
@@ -123,6 +127,7 @@ var hostFeatures = []string{
 	HostFeatureHomeSheetV1,
 	HostFeaturePluginDashboardV1,
 	HostFeaturePluginDashboardHostsV1,
+	HostFeaturePluginDashboardKeysV1,
 }
 
 // HostFeatures returns the features this build advertises, newest last.
@@ -578,6 +583,11 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 		if len(c.Dashboard.Hosts) > 0 {
 			if _, declared := seenHostFeatures[HostFeaturePluginDashboardHostsV1]; !declared {
 				return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "dashboard hosts require plugin_dashboard_hosts_v1", nil)
+			}
+		}
+		if len(c.Dashboard.Keys) > 0 {
+			if _, declared := seenHostFeatures[HostFeaturePluginDashboardKeysV1]; !declared {
+				return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "dashboard keys require plugin_dashboard_keys_v1", nil)
 			}
 		}
 	}

@@ -64,7 +64,10 @@ func ValidHost(host string) bool {
 var (
 	inputSchema = json.RawMessage(`{"type":"object","properties":{` +
 		`"url":{"type":"string","minLength":1,"maxLength":` + strconv.Itoa(MaxURLBytes) + `},` +
-		`"reuse_seconds":{"type":"integer","minimum":0,"maximum":` + strconv.Itoa(MaxReuseSeconds) + `}` +
+		`"reuse_seconds":{"type":"integer","minimum":0,"maximum":` + strconv.Itoa(MaxReuseSeconds) + `},` +
+		// Any short name is accepted here so that one the plugin did not
+		// declare gets its own code, key_not_declared, from the fetcher.
+		`"key":{"type":"string","minLength":1,"maxLength":` + strconv.Itoa(MaxKeyIDBytes) + `}` +
 		`},"required":["url"],"additionalProperties":false}`)
 	outputSchema = json.RawMessage(`{"type":"object","properties":{` +
 		`"status":{"type":"integer","minimum":100,"maximum":599},` +

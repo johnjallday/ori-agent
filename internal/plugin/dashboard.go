@@ -53,6 +53,11 @@ type ContributedDashboard struct {
 	// (PRD 18). Each is an exact host name with the reason the user is shown.
 	// Declaring any requires plugin_dashboard_hosts_v1.
 	Hosts []DashboardHost `json:"hosts,omitempty"`
+	// Keys are the keys the user gives Ori for the page's outside requests
+	// (PRD 30). Each is sent only to one declared host, in one header. The
+	// page names a key; it never sees one. Declaring any requires
+	// plugin_dashboard_keys_v1.
+	Keys []DashboardKeySpec `json:"keys,omitempty"`
 }
 
 // DashboardHost is one outside service a dashboard may reach through Ori.
@@ -61,12 +66,24 @@ type DashboardHost struct {
 	Reason string `json:"reason"`
 }
 
+// DashboardKeySpec is one key a dashboard's outside requests may carry. Label is
+// what the user is shown; Host is one of the dashboard's declared hosts;
+// Header and the optional Prefix say how Ori sends it.
+type DashboardKeySpec struct {
+	ID     string `json:"id"`
+	Label  string `json:"label"`
+	Host   string `json:"host"`
+	Header string `json:"header"`
+	Prefix string `json:"prefix,omitempty"`
+}
+
 // PublicDashboard is the executable-free projection used by list and preview
 // APIs.
 type PublicDashboard struct {
-	Label string          `json:"label"`
-	Reads []string        `json:"reads,omitempty"`
-	Hosts []DashboardHost `json:"hosts,omitempty"`
+	Label string             `json:"label"`
+	Reads []string           `json:"reads,omitempty"`
+	Hosts []DashboardHost    `json:"hosts,omitempty"`
+	Keys  []DashboardKeySpec `json:"keys,omitempty"`
 }
 
 // Public projects the dashboard without its file path.
@@ -74,7 +91,18 @@ func (d ContributedDashboard) Public() PublicDashboard {
 	return PublicDashboard{
 		Label: d.Label, Reads: append([]string(nil), d.Reads...),
 		Hosts: append([]DashboardHost(nil), d.Hosts...),
+		Keys:  append([]DashboardKeySpec(nil), d.Keys...),
 	}
+}
+
+// OutsideKeys returns the declared keys as the outside-request service takes
+// them.
+func (d ContributedDashboard) OutsideKeys() []outsidefetch.Key {
+	keys := make([]outsidefetch.Key, 0, len(d.Keys))
+	for _, key := range d.Keys {
+		keys = append(keys, outsidefetch.Key{ID: key.ID, Host: key.Host, Header: key.Header, Prefix: key.Prefix})
+	}
+	return keys
 }
 
 // HostNames returns the declared host names, in manifest order.
@@ -117,6 +145,9 @@ func validateDashboard(c *SurfaceContribution) error {
 		seenGroups[group] = struct{}{}
 	}
 	if err := validateDashboardHosts(dashboard.Hosts); err != nil {
+		return err
+	}
+	if err := validateDashboardKeys(dashboard.Keys, dashboard.Hosts); err != nil {
 		return err
 	}
 	if dashboard.ServiceID == "" {
@@ -184,6 +215,51 @@ func validateDashboardHosts(hosts []DashboardHost) error {
 		}
 	}
 	return nil
+}
+
+// validateDashboardKeys checks the keys a dashboard declares (PRD 30): at most
+// 4, each with an id listed once, a label of 1-60 characters of plain text,
+// one of the dashboard's declared hosts, and a header that does not change
+// where or how the request goes. A prefix, when given, is short plain ASCII.
+func validateDashboardKeys(keys []DashboardKeySpec, hosts []DashboardHost) error {
+	const component = "dashboard"
+	if len(keys) > outsidefetch.MaxKeys {
+		return contributionError(CodeContributionInvalid, component, "keys", "a dashboard may declare at most 4 keys", nil)
+	}
+	declaredHosts := make(map[string]struct{}, len(hosts))
+	for _, host := range hosts {
+		declaredHosts[host.Host] = struct{}{}
+	}
+	seen := make(map[string]struct{}, len(keys))
+	for _, key := range keys {
+		if !outsidefetch.ValidKeyID(key.ID) {
+			return contributionError(CodeContributionInvalid, component, "keys", "a key id must be a lowercase letter then up to 31 lowercase letters, digits, - or _", nil)
+		}
+		if _, duplicate := seen[key.ID]; duplicate {
+			return contributionError(CodeComponentDuplicate, component, "keys", "a key id is listed twice", nil)
+		}
+		seen[key.ID] = struct{}{}
+		if invalidText(key.Label, 4*outsidefetch.MaxKeyLabelRunes, false) || utf8.RuneCountInString(key.Label) > outsidefetch.MaxKeyLabelRunes {
+			return contributionError(CodeContributionInvalid, component, "keys", "a key needs a label of 1-60 characters of plain text", nil)
+		}
+		if _, declared := declaredHosts[key.Host]; !declared {
+			return contributionError(CodeComponentUnknown, component, "keys", "a key must name one of the dashboard's declared hosts", nil)
+		}
+		if !outsidefetch.ValidKeyHeader(key.Header) {
+			return contributionError(CodeContributionInvalid, component, "keys", "a key header must be a plain header name that does not change where or how the request goes", nil)
+		}
+		if !outsidefetch.ValidKeyPrefix(key.Prefix) {
+			return contributionError(CodeContributionInvalid, component, "keys", "a key prefix must be at most 32 printable ASCII characters", nil)
+		}
+	}
+	return nil
+}
+
+// DashboardOwnerID is the plugin id a dashboard's outside requests and keys
+// are kept under: the installed plugin's name, normalized as capability ids
+// are. The registration and the key endpoints use it alike.
+func DashboardOwnerID(name string) string {
+	return workspace.NormalizeCapabilityID(name)
 }
 
 // DashboardKey is the qualified surface key a plugin's dashboard registers
@@ -279,19 +355,24 @@ type OutsideFetcher interface {
 	Fetch(context.Context, outsidefetch.Request) (outsidefetch.Response, error)
 }
 
-// dashboardOutside binds a fetcher to one installed release's approved hosts.
+// dashboardOutside binds a fetcher to one installed release's approved hosts
+// and keys.
 type dashboardOutside struct {
 	fetcher  OutsideFetcher
 	pluginID string
 	version  string
 	hosts    []string
+	keys     []outsidefetch.Key
 }
 
 func (o *dashboardOutside) invoke(ctx context.Context, invocation workspacesurface.Invocation) (workspacesurface.Result, error) {
-	// The broker has already applied the closed input schema.
+	// The broker has already applied the closed input schema. The page names
+	// at most a key; which host, header and prefix it is sent with comes from
+	// this registration.
 	var input struct {
 		URL          string `json:"url"`
 		ReuseSeconds int    `json:"reuse_seconds"`
+		Key          string `json:"key"`
 	}
 	if err := json.Unmarshal(invocation.Input, &input); err != nil {
 		return workspacesurface.Result{}, &workspacesurface.OperationRefusal{Code: outsidefetch.CodeHostNotDeclared, Message: "The request did not name an address."}
@@ -302,6 +383,7 @@ func (o *dashboardOutside) invoke(ctx context.Context, invocation workspacesurfa
 	response, err := o.fetcher.Fetch(ctx, outsidefetch.Request{
 		PluginID: o.pluginID, Version: o.version, WorkspaceID: invocation.Workspace.WorkspaceID,
 		Hosts: o.hosts, URL: input.URL, ReuseSeconds: input.ReuseSeconds,
+		Keys: o.keys, KeyID: input.Key,
 	})
 	if err != nil {
 		var refusal *workspacesurface.OperationRefusal
@@ -404,8 +486,8 @@ func dashboardRegistration(installed InstalledPlugin, includeBinding bool, data 
 	runtime := dashboardRuntime{data: data, groupOps: groupOps}
 	if len(dashboard.Hosts) > 0 {
 		runtime.outside = &dashboardOutside{
-			fetcher: outside, pluginID: workspace.NormalizeCapabilityID(installed.Name), version: installed.ComponentFingerprint,
-			hosts: dashboard.HostNames(),
+			fetcher: outside, pluginID: DashboardOwnerID(installed.Name), version: installed.ComponentFingerprint,
+			hosts: dashboard.HostNames(), keys: dashboard.OutsideKeys(),
 		}
 	}
 	if service != nil {
