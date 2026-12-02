@@ -257,6 +257,7 @@ export default defineConfig([
       'internal/web/static/js/modules/personal-assistant-message-actions.js',
       'internal/web/static/js/modules/reply-markdown.js',
       'internal/web/static/js/modules/personal-assistant-entry-replies.js',
+      'internal/web/static/js/modules/personal-assistant-reply-offer.js',
       'internal/web/static/js/modules/personal-assistant-folder-context.js',
       'internal/web/static/js/modules/personal-assistant-link.js',
       'internal/web/static/js/modules/personal-assistant-folder-presentation.js',

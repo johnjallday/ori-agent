@@ -1487,10 +1487,12 @@ async function hydrateEntryConversation({ force = false, exact = false } = {}) {
       document.getElementById('homeAssistantConversation'),
       now.workspaceId
     );
-    // Keep as a note on each stored reply, and the receipts of replies kept
-    // before, from the session read just made (no second request).
+    // Keep as a note on each stored reply, the receipts of replies kept
+    // before, and an unanswered offer on the latest reply, all from the
+    // session read just made (no second request).
     decorateEntryReplies(document.getElementById('homeAssistantConversation'), {
-      notes: Array.isArray(loaded.session?.reply_notes) ? loaded.session.reply_notes : []
+      notes: Array.isArray(loaded.session?.reply_notes) ? loaded.session.reply_notes : [],
+      offer: loaded.session?.reply_offer || null
     });
   } finally {
     transcript?.endHydration?.();
@@ -2463,18 +2465,46 @@ async function submit(event) {
     setStatus('Wait for the link to be checked before sending. Your message is kept here.');
     return false;
   }
-  // While a reply is in flight the text stays in the box: sending it now would
-  // start a second turn before the first one has a conversation to join.
-  const busy = window.OriAskRouting?.getState?.().busy === true;
   if (who.personal && window.PersonalAssistantFolderContext?.isPending?.()) {
     setStatus('Wait for the local folder preview before sending. Your message is kept here.');
     return false;
   }
+  return deliver({ who, entry, text, composerDraft, typed });
+}
+
+/**
+ * An entry agent's offer, pressed: its prepared message goes out as the
+ * owner's next message through the same path as Send (keep-reply-as-note
+ * FR36). The message box keeps whatever the owner typed there (FR37).
+ * Resolves true once the message was handed to the work controller.
+ */
+async function sendPrepared(text) {
+  const message = String(text || '').trim();
+  const who = identity();
+  const entry = entryAgentSendRecipient(recipients()?.current?.(), recipients()?.sessionId?.());
+  if (!message || who.personal || !entry) return false;
+  moveSharedWorkActivity();
+  return deliver({
+    who,
+    entry,
+    text: message,
+    composerDraft: message,
+    typed: message,
+    prepared: true
+  });
+}
+
+async function deliver({ who, entry, text, composerDraft, typed, prepared = false }) {
+  // While a reply is in flight the text stays in the box: sending it now would
+  // start a second turn before the first one has a conversation to join.
+  const busy = window.OriAskRouting?.getState?.().busy === true;
   if (busy && text) {
     setStatus(
-      `${who.name} is still replying. Your message is kept here; send it when the reply arrives.`
+      prepared
+        ? `${who.name} is still replying. Press it again when the reply arrives.`
+        : `${who.name} is still replying. Your message is kept here; send it when the reply arrives.`
     );
-    announceWhenReplyArrives();
+    if (!prepared) announceWhenReplyArrives();
     return false;
   }
   if (!canSubmitAssistantWork({ available: who.available, pending: state.pending, busy, text })) {
@@ -2486,7 +2516,7 @@ async function submit(event) {
     return false;
   }
   filingVisit = null;
-  if (who.personal && requestsFilingHere(typed)) return offerFilingHere(typed);
+  if (!prepared && who.personal && requestsFilingHere(typed)) return offerFilingHere(typed);
   // Inspect the next-message choice before routing, without changing the
   // draft or allowing a second Send/recipient switch during this bounded read.
   state.pending = true;
@@ -2515,7 +2545,7 @@ async function submit(event) {
       ...(entry ? { recipient: entry } : {})
     })
   );
-  clearComposer();
+  if (!prepared) clearComposer();
   // Planning can intentionally remain pending while the user reviews a choice;
   // the existing work controller owns that lifecycle. Release only this
   // composer's duplicate-submit guard after delegation has been accepted.
@@ -2991,6 +3021,8 @@ const api = {
   suggestReply,
   suggestionNotice: () => state.suggestionNotice,
   restoreDraft,
+  // An entry agent's offer, pressed: sent like Send, the message box untouched.
+  sendPrepared,
   takeDraft,
   setComposerPlaceholder,
   refresh,

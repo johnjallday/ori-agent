@@ -485,6 +485,12 @@ func (h *Handler) HandleSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// "Not now" on a reply's offer: /api/sessions/{id}/reply-offer/dismiss
+	if sessionID, ok := strings.CutSuffix(path, "/reply-offer/dismiss"); ok && !strings.Contains(sessionID, "/") {
+		h.handleReplyOfferDismiss(w, r, sessionID)
+		return
+	}
+
 	// Handle collection-level requests
 	switch r.Method {
 	case http.MethodGet:

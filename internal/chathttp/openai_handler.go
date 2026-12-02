@@ -291,7 +291,11 @@ func (h *Handler) handleOpenAIToolCalls(
 	logger.Debug("Chat with tool completed", logger.Fields{"duration": time.Since(start)})
 	_ = h.persistAgent(agentName, ag)
 
-	// Store assistant response in session
+	// Store assistant response in session. An offer needs a reply the model
+	// wrote; a host substitute carries none (FR33).
+	if !modelWroteReply(loopResult) {
+		chatTurnOf(baseCtx).dropOffer()
+	}
 	h.storeMessageInSession(baseCtx, sessionID, "assistant", finalText)
 
 	response := attachActionReceipts(attachRouteMetadata(map[string]any{

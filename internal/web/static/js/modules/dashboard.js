@@ -2058,6 +2058,8 @@
     var els = getHomeAssistantElements();
     var conversation = els.conversation;
     if (!conversation) return null;
+    // Anything the owner sends withdraws an agent's offer (keep-reply-as-note FR39).
+    if (role === 'user') window.PersonalAssistantEntryReplies?.withdrawOffers?.(conversation);
     var scroll = conversation.closest('.personal-assistant-panel__scroll') || conversation;
     var transcriptOwner = scroll !== conversation && window.PersonalAssistantTranscript;
     transcriptOwner?.prepareAppend?.();
@@ -14116,7 +14118,10 @@
         row.dataset.leadMessageId = storedReplyId;
         row.dataset.leadSessionId = String(session.id);
       }
-      window.PersonalAssistantEntryReplies?.decorate?.(getHomeAssistantElements().conversation);
+      // Keep on the new reply, and the one offer the agent attached to it.
+      window.PersonalAssistantEntryReplies?.decorate?.(getHomeAssistantElements().conversation, {
+        offer: data && data.reply_offer
+      });
       window.PersonalAssistantTranscript?.reply?.(row);
     } catch (error) {
       dashLog.debug('Entry agent turn failed', { error: (error && error.message) || error });

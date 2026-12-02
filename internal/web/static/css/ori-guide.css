@@ -3151,6 +3151,47 @@ body.home-command-page .personal-assistant-launcher__status[data-tone="info"] {
   overflow-wrap: anywhere;
 }
 
+/* An entry agent's one offer under its reply (personal-assistant-reply-offer.js):
+   the question, one filled button whose text is the message it sends, and
+   Not now. The only filled button in the reply. */
+.personal-assistant-message__offer {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-color, var(--ori-line));
+  white-space: normal;
+}
+
+.personal-assistant-message__offer-question {
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+}
+
+.personal-assistant-message__offer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.personal-assistant-message__offer-send {
+  min-height: 44px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.personal-assistant-message__offer-status {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+
+.personal-assistant-message__offer-status:empty {
+  display: none;
+}
+
 /* Remember… is secondary: it reads as a quieter action than saving a draft. */
 .personal-assistant-message__action--secondary {
   border-style: dashed;

@@ -81,6 +81,24 @@ type boundedToolLoopResult struct {
 	UsedToolFallback    bool
 	StopReason          string
 	Err                 error
+	// OfferTurnContent is the text the model wrote beside a tool batch that
+	// only attached an offer (offer_next_step). A model often writes its reply
+	// and then attaches the button, and says nothing more once the tool
+	// answers; that text is then the reply.
+	OfferTurnContent string
+}
+
+// onlyReplyOffer reports whether a tool batch does nothing but attach an offer.
+func onlyReplyOffer(calls []llm.ToolCall) bool {
+	if len(calls) == 0 {
+		return false
+	}
+	for _, call := range calls {
+		if strings.TrimSpace(call.Name) != "offer_next_step" {
+			return false
+		}
+	}
+	return true
 }
 
 func (h *Handler) runBoundedToolLoop(
@@ -112,14 +130,19 @@ func (h *Handler) runBoundedToolLoop(
 	fingerprintCounts := make(map[string]int)
 	allToolCalls := make([]ToolCallResult, 0)
 	allReceipts := make([]ActionReceipt, 0)
+	offerTurnContent := ""
 
 	for turn := 1; turn <= maxTurns; turn++ {
 		if len(currentToolCalls) == 0 {
 			return boundedToolLoopResult{
-				FinalContent: currentContent,
-				ToolCalls:    allToolCalls,
-				Receipts:     allReceipts,
+				FinalContent:     currentContent,
+				ToolCalls:        allToolCalls,
+				Receipts:         allReceipts,
+				OfferTurnContent: offerTurnContent,
 			}
+		}
+		if onlyReplyOffer(currentToolCalls) && strings.TrimSpace(currentContent) != "" {
+			offerTurnContent = currentContent
 		}
 
 		if repeated, _, count := detectRepeatedToolFingerprint(currentToolCalls, fingerprintCounts, maxRepeatedFingerprints); repeated {
@@ -320,6 +343,9 @@ func (h *Handler) runProviderToolLoop(w http.ResponseWriter, ctx, baseCtx contex
 		"duration": time.Since(start),
 	})
 	_ = h.persistAgent(run.AgentName, ag)
+	if !modelWroteReply(loopResult) {
+		chatTurnOf(baseCtx).dropOffer()
+	}
 	h.storeMessageInSession(baseCtx, run.SessionID, "assistant", finalText)
 
 	writeJSONResponse(w, attachReplyRecord(baseCtx, attachPlannerDecision(attachActionReceipts(attachRouteMetadata(map[string]any{
@@ -337,7 +363,7 @@ func toolLoopResponseText(result boundedToolLoopResult) string {
 	if result.HasStructuredResult {
 		return result.FinalContent
 	}
-	text := getResponseText(result.FinalContent)
+	text := getResponseText(toolLoopReplyContent(result))
 	for i := len(result.ToolCalls) - 1; i >= 0; i-- {
 		call := result.ToolCalls[i]
 		if call.Success && call.sourceNote != "" {
@@ -345,6 +371,15 @@ func toolLoopResponseText(result boundedToolLoopResult) string {
 		}
 	}
 	return text
+}
+
+// toolLoopReplyContent is what the model wrote as its reply: the final answer,
+// or, when that is empty, the text it wrote beside attaching an offer.
+func toolLoopReplyContent(result boundedToolLoopResult) string {
+	if strings.TrimSpace(result.FinalContent) == "" && !result.UsedToolFallback {
+		return result.OfferTurnContent
+	}
+	return result.FinalContent
 }
 
 func tryToolLoopFinalSynthesis(request func() (string, error)) (string, bool) {

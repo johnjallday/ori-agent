@@ -409,7 +409,9 @@ func (h *Handler) storeMessageInSession(ctx context.Context, sessionID, role, co
 		return
 	}
 	if msg.Role == session.RoleAssistant {
-		chatTurnOf(ctx).storedReply(msg.ID)
+		turn := chatTurnOf(ctx)
+		turn.storedReply(msg.ID)
+		h.saveTurnOffer(ctx, turn, msg.ID, content)
 	}
 }
 
@@ -1261,6 +1263,9 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		// Only a foreground owner conversation gets the optional read, never
 		// the shared workspace-tool factory, planner, task runner or direct tool.
 		h.attachRecentChatView(r, req.RouteContext, normalizedRouteContext, executionAgent, ag)
+		// Likewise the offer button: only the owner's own drawer turn with
+		// the workspace's entry agent (reply_offer_tool.go, FR34).
+		h.attachReplyOffer(r, req.RouteContext, normalizedRouteContext, executionAgent, ag)
 		tools = h.buildChatToolList(ag, current, invokedSkill)
 	}
 

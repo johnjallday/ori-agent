@@ -14,6 +14,12 @@
 // replies and the reply still being written never do (FR15).
 
 import { messageTextOf } from './reply-markdown.js';
+import {
+  dismissOffer,
+  offerView,
+  showOffer,
+  withdrawOffers
+} from './personal-assistant-reply-offer.js';
 
 export const KEEP_LABEL = 'Keep as a note';
 export const NAME_REQUIRED = 'Give the note a name.';
@@ -357,14 +363,40 @@ function keepLine(row, { doc, win, fetchImpl }) {
 }
 
 /**
- * Draws Keep on every keepable reply in the drawer's thread. `notes` are the
- * session read's reply_notes (pass undefined to leave receipts as they are,
- * as after a new reply). Returns the rows decorated.
+ * Draws the reply's offer (FR35) under its Keep line. Pressing sends through
+ * the drawer's own Send; "Not now" is recorded for the reply's conversation.
+ */
+function drawOffer(conversation, offer, { doc, win, fetchImpl }) {
+  const view = offerView(offer);
+  if (!view?.messageID) return null;
+  const row = Array.from(conversation.children || []).find(
+    node => text(node?.dataset?.leadMessageId) === view.messageID
+  );
+  const sessionID = text(row?.dataset?.leadSessionId);
+  if (!row || !sessionID) return null;
+  return showOffer(conversation, row, offer, {
+    doc,
+    send: value => win?.PersonalAssistantPanel?.sendPrepared?.(value) ?? false,
+    dismiss: () => dismissOffer(sessionID, view.messageID, { fetchImpl }),
+    // Focus returns to the message box rather than falling to the page.
+    afterClose: () => {
+      const input = doc.getElementById?.('personalAssistantInput');
+      if (input && !input.disabled) input.focus();
+    }
+  });
+}
+
+/**
+ * Draws Keep on every keepable reply in the drawer's thread, and the latest
+ * reply's offer. `notes` are the session read's reply_notes (pass undefined to
+ * leave receipts as they are, as after a new reply); `offer` is the session
+ * read's reply_offer, or a new reply's. Returns the rows decorated.
  */
 export function decorateEntryReplies(
   conversation,
   {
     notes,
+    offer,
     doc = globalThis.document,
     win = globalThis.window,
     fetchImpl = typeof fetch === 'function' ? (url, init) => fetch(url, init) : null
@@ -391,13 +423,16 @@ export function decorateEntryReplies(
       keep.setReceipt(byMessage.get(text(row.dataset.leadMessageId)) || null);
     else if (!keep.line.dataset.replyKeepState) keep.setReceipt(null);
   });
+  if (offer) drawOffer(conversation, offer, { doc, win, fetchImpl });
   return rows;
 }
 
 // The drawer's classic work controller (dashboard.js) reaches this through
-// one global when a new reply arrives.
+// one global: when a new reply arrives, and when the owner sends anything
+// (which withdraws an offer, FR39).
 if (typeof window !== 'undefined') {
   window.PersonalAssistantEntryReplies = Object.freeze({
-    decorate: (conversation, options) => decorateEntryReplies(conversation, options)
+    decorate: (conversation, options) => decorateEntryReplies(conversation, options),
+    withdrawOffers: conversation => withdrawOffers(conversation)
   });
 }

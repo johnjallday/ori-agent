@@ -60,6 +60,9 @@ type WorkspaceToolProvider struct {
 	// ownerHomeChat is set only for an interactive chat on the workspace's own
 	// surface, with no ticket; never by a background tool factory.
 	ownerHomeChat bool
+	// replyOffer is request-local: ChatHandler sets it only for the owner's
+	// own drawer turn with the workspace's entry agent (reply_offer_tool.go).
+	replyOffer *replyOfferSlot
 
 	// Optional dependencies for management tools (Phase 2)
 	agentStore    store.Store
@@ -335,6 +338,12 @@ func (p *WorkspaceToolProvider) Tools() []toolapi.Tool {
 	// coordinator is not offered a tool with nobody to delegate to.
 	if specialists, ok := p.delegationSpecialists(); ok {
 		tools = append(tools, p.delegateTaskTool(specialists))
+	}
+
+	// One offer button on the reply, only in the owner's own drawer turn
+	// with the entry agent; the call checks the conversation again.
+	if p.replyOfferEnabled() {
+		tools = append(tools, p.replyOfferTool())
 	}
 
 	return tools
