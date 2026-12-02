@@ -246,7 +246,15 @@ export function upgradeDashboard(review) {
     .filter(Boolean);
   const sendsReads =
     Boolean(raw?.SendsReads ?? raw?.sends_reads) || (reads.length > 0 && hosts.length > 0);
-  return { label, reads, hosts, sendsReads };
+  // Each key the release asks for, with the one host it is sent to.
+  const keys = (Array.isArray(raw?.Keys ?? raw?.keys) ? (raw.Keys ?? raw.keys) : [])
+    .map(entry => {
+      const name = text(entry?.Label ?? entry?.label).trim();
+      const host = text(entry?.Host ?? entry?.host).trim();
+      return name && host ? `${name} — sent to ${host}` : '';
+    })
+    .filter(Boolean);
+  return { label, reads, hosts, sendsReads, keys };
 }
 
 // renderUpgradeReview builds the review's sections. Every name, prompt and
@@ -329,6 +337,9 @@ export function renderUpgradeReview(review, doc = globalThis.document) {
                 ]
               : [])
           ]
+        : []),
+      ...(dashboard.keys.length
+        ? [element(doc, 'p', { text: 'Asks for these keys' }), list(dashboard.keys)]
         : [])
     );
   }

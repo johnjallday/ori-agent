@@ -195,6 +195,32 @@ func TestKeysAreEnteredReplacedAndRemovedOnOrisScreensAndNeverReturned(t *testin
 	}
 }
 
+// The install prompt, the update review and the details page read the same
+// declaration: each key with the host it is sent to, and its state.
+func TestPromptAndDetailsListTheKeyAndItsHost(t *testing.T) {
+	h := testHandler(t)
+	source := t.TempDir()
+	writeKeyBundle(t, source, "0.1.0", "api.example.com")
+	preview := decodePreview(t, postInstall(t, h, source, false))
+	if preview.Trust.Dashboard == nil || len(preview.Trust.Dashboard.Keys) != 1 ||
+		preview.Trust.Dashboard.Keys[0].Label != "Example API key" || preview.Trust.Dashboard.Keys[0].Host != "api.example.com" {
+		t.Fatalf("install prompt keys = %+v", preview.Trust.Dashboard)
+	}
+	f := newKeyFixture(t)
+	f.createVault(t, "Personal")
+	body := listBody(t, f.h)
+	if !strings.Contains(body, `"key_states":[{"id":"example","label":"Example API key","host":"api.example.com","header":"Authorization","state":"missing"}]`) {
+		t.Fatalf("details before = %s", body)
+	}
+	if rr := keyRequest(f.h.PutKeyHandler, http.MethodPut, "example", `{"value":"`+testKeyValue+`"}`); rr.Code != http.StatusOK {
+		t.Fatalf("put = %d %s", rr.Code, rr.Body.String())
+	}
+	body = listBody(t, f.h)
+	if !strings.Contains(body, `"state":"set"`) || strings.Contains(body, testKeyValue) {
+		t.Fatalf("details after = %s", body)
+	}
+}
+
 func TestSeveralVaultsAskWhichOneKeepsTheKey(t *testing.T) {
 	f := newKeyFixture(t)
 	f.createVault(t, "Personal")

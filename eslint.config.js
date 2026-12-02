@@ -387,6 +387,7 @@ export default defineConfig([
       'internal/web/static/js/modules/workspace-overlay-coordinator.js',
       'internal/web/static/js/modules/workspace-surface-bridge.js',
       'internal/web/static/js/modules/workspace-surface-host.js',
+      'internal/web/static/js/modules/plugin-key-dialog.js',
       'internal/web/static/js/plugin/workspace-surface-sdk.js',
       'internal/workspacesurfacedemo/testdata/plugin/ui/*.js',
       'examples/plugins/workspace-surface-demo/ui/*.js',

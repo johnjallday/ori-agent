@@ -314,7 +314,8 @@ test('the disclosure lists a dashboard tab and each group it reads in plain word
       reads: [{ id: 'workspace.files', label: 'Files', detail: '' }],
       operations: [],
       hosts: [],
-      sendsReads: false
+      sendsReads: false,
+      keys: []
     })
   );
   assert.equal(PL.dashboardModel({ Label: '' }), null);
@@ -360,6 +361,48 @@ test('the disclosure lists each outside host and says reads can be sent there', 
     PL.renderTrustReport({ Dashboard: { Label: 'Board', Reads: report.Dashboard.Reads } })
       .textContent,
     /outside services/
+  );
+});
+
+// Plugin dashboards PRD 36: the install prompt lists each key and the one
+// host it is sent to, and a plugin with no keys says nothing about keys.
+test('the disclosure lists each key with the host it is sent to', () => {
+  const PL = load(async () => jsonResponse(200, {}));
+  const report = {
+    Dashboard: {
+      Label: 'Holidays',
+      Hosts: [{ Host: 'api.example.com', Reason: 'numbers' }],
+      Keys: [
+        {
+          ID: 'example',
+          Label: 'Example <b>API</b> key',
+          Host: 'api.example.com',
+          Header: 'Authorization'
+        }
+      ]
+    }
+  };
+  const root = PL.renderTrustReport(report);
+  const text = root.textContent;
+  assert.match(text, /Asks for these keys/);
+  assert.match(text, /Example <b>API<\/b> key — sent to api\.example\.com/);
+  assert.match(text, /Ori keeps it in your vault and the page never sees it/);
+  assert.ok(!root.descendants().some(node => node.tagName === 'B'), 'a label is text, not markup');
+  assert.equal(
+    JSON.stringify(PL.dashboardModel(report.Dashboard).keys),
+    JSON.stringify([
+      {
+        id: 'example',
+        label: 'Example <b>API</b> key',
+        host: 'api.example.com',
+        header: 'Authorization'
+      }
+    ])
+  );
+  assert.doesNotMatch(
+    PL.renderTrustReport({ Dashboard: { Label: 'Board', Hosts: report.Dashboard.Hosts } })
+      .textContent,
+    /keys/
   );
 });
 

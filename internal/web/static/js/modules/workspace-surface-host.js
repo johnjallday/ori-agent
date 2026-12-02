@@ -1,5 +1,11 @@
 import { ParentSurfaceBridge } from './workspace-surface-bridge.js';
 import { workspaceOverlayCoordinator } from './workspace-overlay-coordinator.js';
+import {
+  isKeyRefusal,
+  keyBanner,
+  openPluginKeyDialog,
+  readPluginKeys
+} from './plugin-key-dialog.js';
 
 const HOST_ICON_CLASSES = Object.freeze({
   puzzle: 'bi-puzzle',
@@ -63,6 +69,9 @@ export class WorkspaceSurfaceHost {
     this.coordinator = options.coordinator || workspaceOverlayCoordinator();
     this.Bridge = options.Bridge || ParentSurfaceBridge;
     this.confirm = options.confirm || (message => this.window?.confirm?.(message) ?? false);
+    // Ori's own key dialog (plugin-key-dialog.js); injectable for tests.
+    this.openKeyDialog = options.openKeyDialog || openPluginKeyDialog;
+    this.readKeys = options.readKeys || readPluginKeys;
     this.schedule =
       options.schedule || ((callback, delay) => this.window?.setTimeout?.(callback, delay));
     this.cancelSchedule = options.cancelSchedule || (timer => this.window?.clearTimeout?.(timer));
@@ -98,6 +107,9 @@ export class WorkspaceSurfaceHost {
     // with it at once, not at the next poll (plugin dashboards PRD 16).
     this._boundRefresh = () => {
       void this.refreshCatalog();
+      // A key added or a vault unlocked on the Plugins page (another tab)
+      // lets a page waiting on Ori's key banner load its data now.
+      void this._recheckKeyBanners();
     };
     this.document?.addEventListener?.('ori:capabilities-changed', this._boundRefresh);
     const Channel = options.BroadcastChannel || this.window?.BroadcastChannel;
@@ -618,6 +630,7 @@ export class WorkspaceSurfaceHost {
       unmounted = true;
       this.inlineMounts.delete(key);
       if (this.lastInlineKey === key) this.lastInlineKey = '';
+      this._clearKeyBanner(mounted);
       mounted.bridge?.destroy();
       mounted.frame?.remove();
       if (mounted.session && this.fetch) {
@@ -661,7 +674,11 @@ export class WorkspaceSurfaceHost {
             'Ori fetches from outside services only while this tab is open.'
           );
         }
-        return this._invokeOperation(operationId, payload.input || {}, active);
+        const result = await this._invokeOperation(operationId, payload.input || {}, active);
+        if (operationId === OUTSIDE_FETCH_OPERATION && mounted) {
+          this._noteOutsideResult(mounted, result, text(payload.input?.key));
+        }
+        return result;
       }
       case 'ori.surface.state.get':
         return this._state('get', payload, active);
@@ -857,6 +874,112 @@ export class WorkspaceSurfaceHost {
         ...(extra && typeof extra === 'object' ? extra : {})
       })
     });
+  }
+
+  /**
+   * After an outside request: a key refusal shows Ori's own banner above the
+   * page (PRD 34), and a request that worked with that key clears it. The
+   * banner is Ori's element in Ori's document; the page only ever sees the
+   * refusal's code and message, never a key.
+   */
+  _noteOutsideResult(record, result, keyId) {
+    const code = text(result?.error?.code);
+    if (!result?.ok && isKeyRefusal(code) && keyId) {
+      void this._showKeyBanner(record, code, keyId);
+      return;
+    }
+    if (result?.ok && record.keyBanner && record.keyBanner.keyId === keyId) {
+      this._clearKeyBanner(record);
+    }
+  }
+
+  async _showKeyBanner(record, code, keyId) {
+    if (record.keyBanner?.code === code && record.keyBanner?.keyId === keyId) return;
+    if (record.keyBanner?.pending) return;
+    const pluginId = text(record.surface?.plugin?.id);
+    if (!pluginId || !this.document || !record.container) return;
+    record.keyBanner = { code, keyId, pending: true, node: null };
+    let key = null;
+    try {
+      const state = await this.readKeys(this.fetch, pluginId);
+      key = (state.keys || []).find(entry => text(entry?.id) === keyId) || null;
+    } catch (_error) {
+      key = null;
+    }
+    // The page may have been closed, or the banner cleared, meanwhile.
+    if (this.inlineMounts.get(text(record.surface?.key)) !== record || !record.keyBanner) return;
+    const words = keyBanner(code, key || { id: keyId }, text(record.surface?.label));
+    const banner = createElement(this.document, 'div', 'plugin-key-banner');
+    banner.setAttribute('role', 'alert');
+    banner.setAttribute('data-plugin-key-banner', code);
+    banner.appendChild(
+      createElement(this.document, 'p', 'plugin-key-banner-message', words.message)
+    );
+    const action = createElement(
+      this.document,
+      'button',
+      'modern-btn modern-btn-primary modern-btn-sm',
+      words.action
+    );
+    action.type = 'button';
+    action.setAttribute('data-plugin-key-banner-action', '');
+    action.addEventListener('click', () => void this._resolveKeyBanner(record, action));
+    banner.appendChild(action);
+    record.keyBanner.node?.remove?.();
+    if (typeof record.container.insertBefore === 'function' && record.frame) {
+      record.container.insertBefore(banner, record.frame);
+    } else {
+      record.container.appendChild(banner);
+    }
+    record.keyBanner = { code, keyId, pending: false, node: banner };
+  }
+
+  async _resolveKeyBanner(record, trigger) {
+    const banner = record.keyBanner;
+    if (!banner || banner.pending) return;
+    const saved = await this.openKeyDialog({
+      document: this.document,
+      fetch: this.fetch,
+      pluginId: text(record.surface?.plugin?.id),
+      keyId: banner.keyId,
+      pageLabel: text(record.surface?.label),
+      trigger,
+      mode: banner.code === 'vault_locked' ? 'unlock' : ''
+    });
+    if (saved) await this._reloadInline(record);
+  }
+
+  _clearKeyBanner(record) {
+    record.keyBanner?.node?.remove?.();
+    record.keyBanner = null;
+  }
+
+  /**
+   * Reload one plugin page in its own frame so it fetches again with the key
+   * now in place. Ori's page itself is not reloaded.
+   */
+  async _reloadInline(record) {
+    const key = text(record.surface?.key);
+    const container = record.container;
+    if (this.inlineMounts.get(key) !== record) return false;
+    this._clearKeyBanner(record);
+    await this.unmountInline(key);
+    return this.mountInline(key, container, { probe: true });
+  }
+
+  /** Reload every page whose banner's key is now usable. */
+  async _recheckKeyBanners() {
+    for (const record of Array.from(this.inlineMounts.values())) {
+      const banner = record.keyBanner;
+      if (!banner || banner.pending) continue;
+      try {
+        const state = await this.readKeys(this.fetch, text(record.surface?.plugin?.id));
+        const key = (state.keys || []).find(entry => text(entry?.id) === banner.keyId);
+        if (key?.state === 'set') await this._reloadInline(record);
+      } catch (_error) {
+        // Keep the banner; its button still works.
+      }
+    }
   }
 
   _bridgeError(code, message) {

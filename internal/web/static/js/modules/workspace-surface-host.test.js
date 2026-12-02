@@ -24,6 +24,14 @@ class NodeFake {
     return child;
   }
 
+  insertBefore(child, before) {
+    child.parentNode = this;
+    const index = this.children.indexOf(before);
+    if (index < 0) this.children.push(child);
+    else this.children.splice(index, 0, child);
+    return child;
+  }
+
   setAttribute(name, value) {
     this.attributes.set(name, String(value));
   }
@@ -951,6 +959,207 @@ test('a hidden dashboard cannot ask for an outside request', async () => {
     payload: { operation_id: 'workspace.summary', input: {} }
   });
   assert.notEqual(result.error?.code, 'tab_not_open');
+});
+
+// Plugin dashboards PRD 31 and 34: a request whose key is missing or whose
+// vault is locked gets Ori's own banner above the page, outside the frame.
+// Resolving it on Ori's screen reloads only the page's frame, which then
+// loads its data, and nothing the frame receives carries a key.
+function keyedDashboard(context, refusal) {
+  const base = context.host.fetch;
+  const sent = [];
+  let answer = refusal;
+  context.host.fetch = async (path, options = {}) => {
+    if (path === '/api/workspace-surfaces/operations') {
+      const request = JSON.parse(options.body);
+      if (request.operation_id === 'outside.fetch') {
+        sent.push(request.input);
+        return answer
+          ? response(409, { code: answer, message: 'Refused for the test.' })
+          : response(200, {
+              output: { status: 200, content_type: 'text/plain', body: 'ok', reused: false }
+            });
+      }
+    }
+    return base(path, options);
+  };
+  const keyStates = { state: refusal === 'vault_locked' ? 'locked' : 'missing' };
+  context.host.readKeys = async (_fetch, pluginId) => {
+    assert.equal(pluginId, 'dashboard-demo');
+    return {
+      ok: true,
+      keys: [
+        {
+          id: 'example',
+          label: 'Example API key',
+          host: 'api.example.com',
+          header: 'Authorization',
+          vault_name: 'Personal',
+          ...keyStates
+        }
+      ],
+      vaults: []
+    };
+  };
+  const dialogs = [];
+  context.host.openKeyDialog = async options => {
+    dialogs.push(options);
+    answer = '';
+    keyStates.state = 'set';
+    return true;
+  };
+  return { sent, dialogs, setAnswer: value => (answer = value), keyStates };
+}
+
+async function settle() {
+  for (let index = 0; index < 3; index += 1) await new Promise(resolve => setTimeout(resolve, 0));
+}
+
+test('a missing key shows Ori’s Add key banner, and adding it reloads only the page', async () => {
+  const context = await twoDashboards();
+  const { host, pluginContainer } = context;
+  host.setInlineVisible(PLUGIN_DASHBOARD_KEY);
+  const keyed = keyedDashboard(context, 'key_missing');
+  const record = host.inlineMounts.get(PLUGIN_DASHBOARD_KEY);
+  const userRecord = host.inlineMounts.get(DASHBOARD_KEY);
+
+  const result = await record.bridge.options.onRequest({
+    type: 'ori.surface.operation.invoke',
+    payload: {
+      operation_id: 'outside.fetch',
+      input: { url: 'https://api.example.com/', key: 'example' }
+    }
+  });
+  assert.deepEqual(result, {
+    ok: false,
+    error: { code: 'key_missing', message: 'Refused for the test.' }
+  });
+  await settle();
+  const banner = pluginContainer.children.find(child => child.className === 'plugin-key-banner');
+  assert.ok(banner, 'no banner above the page');
+  assert.equal(pluginContainer.children.indexOf(banner), 0, 'the banner is above the frame');
+  assert.equal(banner.getAttribute('data-plugin-key-banner'), 'key_missing');
+  assert.match(
+    banner.children[0].textContent,
+    /“Releases” needs your Example API key\. Ori sends it only to api\.example\.com\./
+  );
+  const action = banner.children[1];
+  assert.equal(action.textContent, 'Add key');
+
+  // A second refusal does not stack a second banner.
+  await record.bridge.options.onRequest({
+    type: 'ori.surface.operation.invoke',
+    payload: {
+      operation_id: 'outside.fetch',
+      input: { url: 'https://api.example.com/', key: 'example' }
+    }
+  });
+  await settle();
+  assert.equal(
+    pluginContainer.children.filter(child => child.className === 'plugin-key-banner').length,
+    1
+  );
+
+  action.emit('click');
+  await settle();
+  await settle();
+  assert.equal(keyed.dialogs.length, 1);
+  assert.equal(keyed.dialogs[0].pluginId, 'dashboard-demo');
+  assert.equal(keyed.dialogs[0].keyId, 'example');
+  assert.equal(keyed.dialogs[0].mode, '');
+  const reloaded = host.inlineMounts.get(PLUGIN_DASHBOARD_KEY);
+  assert.notEqual(reloaded, record, 'the page was not reloaded');
+  assert.equal(record.bridge.destroyed, true);
+  assert.equal(userRecord.bridge.destroyed, false, 'the user dashboard was reloaded too');
+  assert.equal(
+    pluginContainer.children.some(child => child.className === 'plugin-key-banner'),
+    false,
+    'the banner outlived the fix'
+  );
+  // The page asks again and gets its data.
+  const again = await reloaded.bridge.options.onRequest({
+    type: 'ori.surface.operation.invoke',
+    payload: {
+      operation_id: 'outside.fetch',
+      input: { url: 'https://api.example.com/', key: 'example' }
+    }
+  });
+  assert.equal(again.ok, true);
+  // The frame only ever named the key; nothing it received holds one.
+  assert.deepEqual(keyed.sent.at(-1), { url: 'https://api.example.com/', key: 'example' });
+});
+
+test('a locked vault shows Ori’s Unlock banner and opens the unlock step', async () => {
+  const context = await twoDashboards();
+  const { host, pluginContainer } = context;
+  host.setInlineVisible(PLUGIN_DASHBOARD_KEY);
+  const keyed = keyedDashboard(context, 'vault_locked');
+  const record = host.inlineMounts.get(PLUGIN_DASHBOARD_KEY);
+  await record.bridge.options.onRequest({
+    type: 'ori.surface.operation.invoke',
+    payload: {
+      operation_id: 'outside.fetch',
+      input: { url: 'https://api.example.com/', key: 'example' }
+    }
+  });
+  await settle();
+  const banner = pluginContainer.children.find(child => child.className === 'plugin-key-banner');
+  assert.equal(banner.getAttribute('data-plugin-key-banner'), 'vault_locked');
+  assert.match(
+    banner.children[0].textContent,
+    /The vault “Personal” that keeps your Example API key is locked/
+  );
+  assert.equal(banner.children[1].textContent, 'Unlock');
+  banner.children[1].emit('click');
+  await settle();
+  assert.equal(keyed.dialogs[0].mode, 'unlock');
+});
+
+test('a key fixed elsewhere clears the banner: a working request, or the Plugins page', async () => {
+  const context = await twoDashboards();
+  const { host, pluginContainer } = context;
+  host.setInlineVisible(PLUGIN_DASHBOARD_KEY);
+  const keyed = keyedDashboard(context, 'key_missing');
+  let record = host.inlineMounts.get(PLUGIN_DASHBOARD_KEY);
+  const ask = () =>
+    record.bridge.options.onRequest({
+      type: 'ori.surface.operation.invoke',
+      payload: {
+        operation_id: 'outside.fetch',
+        input: { url: 'https://api.example.com/', key: 'example' }
+      }
+    });
+  const bannerCount = () =>
+    pluginContainer.children.filter(child => child.className === 'plugin-key-banner').length;
+  await ask();
+  await settle();
+  assert.equal(bannerCount(), 1);
+  keyed.setAnswer('');
+  await ask();
+  assert.equal(bannerCount(), 0, 'a request that worked kept the banner');
+
+  // Added on the Plugins page in another tab: the page reloads by itself.
+  keyed.setAnswer('key_missing');
+  keyed.keyStates.state = 'missing';
+  await ask();
+  await settle();
+  assert.equal(bannerCount(), 1);
+  keyed.keyStates.state = 'set';
+  await host._recheckKeyBanners();
+  await settle();
+  assert.equal(bannerCount(), 0);
+  assert.notEqual(host.inlineMounts.get(PLUGIN_DASHBOARD_KEY), record, 'the page was not reloaded');
+  record = host.inlineMounts.get(PLUGIN_DASHBOARD_KEY);
+  // Other refusals, and requests with no key, never draw a banner.
+  keyed.setAnswer('key_not_declared');
+  await ask();
+  keyed.setAnswer('key_missing');
+  await record.bridge.options.onRequest({
+    type: 'ori.surface.operation.invoke',
+    payload: { operation_id: 'outside.fetch', input: { url: 'https://api.example.com/' } }
+  });
+  await settle();
+  assert.equal(bannerCount(), 0);
 });
 
 // PRD 16: a disabled or detached plugin leaves the catalog; an update changes

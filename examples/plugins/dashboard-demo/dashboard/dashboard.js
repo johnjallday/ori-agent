@@ -1,9 +1,10 @@
 /*
  * The Releases page. It reads only the three data groups its manifest
  * declares (workspace.summary, workspace.tickets, home.projects), fetches
- * upcoming public holidays from the one outside host it declares
- * (date.nager.at), and shows what happens when it asks for data or a host it
- * did not declare.
+ * upcoming public holidays from a declared host that needs no key
+ * (date.nager.at) and a sample team from one that asks for a key
+ * (reqres.in, with the key the user gave Ori), and shows what happens when it
+ * asks for data or a host it did not declare.
  *
  * Every value is rendered with textContent: project names and ticket titles
  * are whatever someone typed.
@@ -103,10 +104,58 @@
     }
   }
 
+  // reqres.in asks for a key. The page names the key it declared ("reqres");
+  // Ori adds it to the request for reqres.in and the page never sees it. Until
+  // the user gives Ori the key, Ori answers key_missing and shows its own
+  // "Add key" banner above this page; Ori reloads the page once it is added.
+  async function loadTeam() {
+    const list = $('[data-team]');
+    const empty = $('[data-team-empty]');
+    try {
+      const response = await Ori.invoke('outside.fetch', {
+        url: 'https://reqres.in/api/users?page=1',
+        key: 'reqres',
+        reuse_seconds: 3600
+      });
+      if (response.status !== 200) {
+        empty.textContent =
+          'reqres.in answered ' +
+          response.status +
+          (response.status === 401 || response.status === 403
+            ? ': check the key you gave Ori on the Plugins page.'
+            : '.');
+        empty.hidden = false;
+        return;
+      }
+      const page = JSON.parse(response.body);
+      list.replaceChildren();
+      (page.data || []).forEach(function (person) {
+        list.appendChild(item(person.first_name + ' ' + person.last_name, person.email));
+      });
+      empty.hidden = (page.data || []).length > 0;
+    } catch (error) {
+      if (error.code === 'tab_not_open') return;
+      if (error.code === 'key_missing') {
+        empty.textContent = 'This list needs your ReqRes API key. Add it with the button above.';
+      } else if (error.code === 'vault_locked') {
+        empty.textContent = 'The vault that keeps your ReqRes API key is locked. Unlock it above.';
+      } else {
+        empty.textContent = 'Could not load the team: ' + (error.code || error.message);
+      }
+      empty.hidden = false;
+    }
+  }
+
   async function load() {
     try {
       await Ori.whenReady();
-      await Promise.all([loadSummary(), loadProjects(), loadTickets(), loadHolidays()]);
+      await Promise.all([
+        loadSummary(),
+        loadProjects(),
+        loadTickets(),
+        loadHolidays(),
+        loadTeam()
+      ]);
     } catch (error) {
       showError(error);
     }

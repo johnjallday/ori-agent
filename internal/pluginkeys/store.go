@@ -44,7 +44,7 @@ type Status struct {
 	State     State     `json:"state"`
 	VaultID   string    `json:"vault_id,omitempty"`
 	VaultName string    `json:"vault_name,omitempty"`
-	UpdatedAt time.Time `json:"updated_at,omitempty"`
+	UpdatedAt time.Time `json:"updated_at,omitzero"`
 }
 
 // VaultOption is one vault a new key may be stored in.

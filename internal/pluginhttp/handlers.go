@@ -170,6 +170,9 @@ func respondChangedSinceReview(w http.ResponseWriter) {
 type listedPlugin struct {
 	plugin.InstalledPlugin
 	Dashboard *plugin.DashboardDisclosure `json:"dashboard,omitempty"`
+	// KeyStates says, for each key the dashboard declares, whether the user
+	// has given it and in which vault it is kept. It never carries a key.
+	KeyStates []pluginkeys.Status `json:"key_states,omitempty"`
 }
 
 func respondPluginMutationError(w http.ResponseWriter, err error) {
@@ -244,11 +247,20 @@ func (h *Handler) ListHandler(w http.ResponseWriter, r *http.Request) {
 		orihttp.InternalError(w, err.Error())
 		return
 	}
+	keys := h.keyStore()
 	plugins := make([]listedPlugin, 0, len(list))
 	for _, installed := range list {
-		plugins = append(plugins, listedPlugin{
+		listed := listedPlugin{
 			InstalledPlugin: installed, Dashboard: plugin.BuildDashboardDisclosure(installed.WorkspaceSurfaces),
-		})
+		}
+		if declared := DeclaredKeys(installed); keys != nil && len(declared) > 0 {
+			// A vault that cannot be read leaves the states out; the page
+			// then offers the keys without saying whether they are set.
+			if states, err := keys.Status(r.Context(), plugin.DashboardOwnerID(installed.Name), declared); err == nil {
+				listed.KeyStates = states
+			}
+		}
+		plugins = append(plugins, listed)
 	}
 	orihttp.WriteJSON(w, map[string]any{"plugins": plugins})
 }

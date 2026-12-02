@@ -175,6 +175,46 @@ func TestSchemaDescribesDashboardKeys(t *testing.T) {
 	}
 }
 
+// PRD 36 and success metric 4: the install prompt lists every key in the
+// manifest with the host it is sent to, and nothing else.
+func TestInstallPromptListsEveryKeyWithItsHostAndNothingElse(t *testing.T) {
+	contribution, err := ParseSurfaceContribution(dashboardOnlyManifest(withKeys(exampleHosts,
+		apiKey("example", "api.example.com", "Authorization", "Bearer "),
+		apiKey("holidays", "date.nager.at", "X-Api-Key", ""),
+	)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	contribution.Dashboard.Keys[1].Label = "Holiday API key"
+	report := BuildTrustReport(PluginDescriptor{Name: "dashboard-demo", WorkspaceSurfaces: contribution})
+	want := []KeyDisclosure{
+		{ID: "example", Label: "Example API key", Host: "api.example.com", Header: "Authorization"},
+		{ID: "holidays", Label: "Holiday API key", Host: "date.nager.at", Header: "X-Api-Key"},
+	}
+	if report.Dashboard == nil || !slices.Equal(report.Dashboard.Keys, want) {
+		t.Fatalf("disclosed keys = %+v", report.Dashboard)
+	}
+	rendered := report.String()
+	lines := []string{}
+	for _, line := range strings.Split(rendered, "\n") {
+		if strings.Contains(line, " — sent to ") {
+			lines = append(lines, strings.TrimSpace(line))
+		}
+	}
+	if !slices.Equal(lines, []string{"- Example API key — sent to api.example.com", "- Holiday API key — sent to date.nager.at"}) ||
+		!strings.Contains(rendered, "Asks for these keys:") {
+		t.Fatalf("prompt = %s", rendered)
+	}
+	// A plugin without keys says nothing about keys.
+	plain, err := ParseSurfaceContribution(dashboardOnlyManifest(withHosts(exampleHosts...)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := BuildTrustReport(PluginDescriptor{Name: "dashboard-demo", WorkspaceSurfaces: plain}).String(); strings.Contains(text, "keys") {
+		t.Fatalf("a plugin without keys mentions keys: %s", text)
+	}
+}
+
 // The page names a key and chooses nothing else: the keys, with their hosts
 // and headers, come from the registration.
 func TestDashboardOutsideFetchPassesTheNamedKeyAndTheDeclaredKeys(t *testing.T) {

@@ -559,6 +559,111 @@
     );
   }
 
+  // The keys the page's outside requests use: each with the host it is sent
+  // to, whether the user has given it, and Ori's own buttons to add, replace
+  // or remove it. A key is entered only in Ori's dialog, never in the page.
+  const KEY_STATE_WORDS = {
+    set: 'Saved in your vault',
+    missing: 'Not added yet',
+    locked: 'Its vault is locked'
+  };
+
+  function keysRows(p, dashboard) {
+    const keys = Array.isArray(dashboard.keys) ? dashboard.keys : [];
+    if (!keys.length) return '';
+    const states = new Map(
+      (Array.isArray(p.key_states) ? p.key_states : []).map(state => [state.id, state])
+    );
+    const name = esc(p.name);
+    return (
+      '<div class="text-muted">Asks for these keys</div>' +
+      '<ul class="plugin-dashboard-reads plugin-key-list mb-0" data-plugin-dashboard-keys>' +
+      keys
+        .map(entry => {
+          const state = states.get(entry.id) || null;
+          const kind = state ? state.state : '';
+          const where =
+            kind === 'set' && state.vault_name
+              ? 'Saved in your vault “' + esc(state.vault_name) + '”'
+              : KEY_STATE_WORDS[kind] || '';
+          const id = esc(entry.id);
+          const button = (action, label, style) =>
+            '<button type="button" class="modern-btn ' +
+            style +
+            ' modern-btn-sm" data-plugin-action="' +
+            action +
+            '" data-plugin-name="' +
+            name +
+            '" data-plugin-key="' +
+            id +
+            '">' +
+            label +
+            '</button>';
+          const actions =
+            kind === 'locked'
+              ? button('key-unlock', 'Unlock', 'modern-btn-primary') +
+                button('key-remove', 'Remove', 'modern-btn-secondary')
+              : kind === 'set'
+                ? button('key-add', 'Replace', 'modern-btn-secondary') +
+                  button('key-remove', 'Remove', 'modern-btn-secondary')
+                : button('key-add', 'Add key', 'modern-btn-primary');
+          return (
+            '<li data-plugin-key-row="' +
+            id +
+            '" data-plugin-key-state="' +
+            esc(kind) +
+            '"><span class="fw-semibold">' +
+            esc(entry.label) +
+            '</span> — sent to ' +
+            esc(entry.host) +
+            (where ? ' <span class="plugin-key-state">· ' + where + '</span>' : '') +
+            '<span class="plugin-key-actions">' +
+            actions +
+            '</span></li>'
+          );
+        })
+        .join('') +
+      '</ul>'
+    );
+  }
+
+  async function keyDialogModule() {
+    return import('/js/modules/plugin-key-dialog.js');
+  }
+
+  async function pluginKeyAction(action, name, keyId, trigger) {
+    try {
+      const keys = await keyDialogModule();
+      if (action === 'key-remove') {
+        const plugin = installedCache.find(entry => entry.name === name) || {};
+        const label =
+          ((plugin.dashboard && pluginDashboardModel(plugin.dashboard)?.keys) || []).find(
+            entry => entry.id === keyId
+          )?.label || keyId;
+        if (!confirm('Remove your ' + label + ' from Ori? The plugin’s page can no longer use it.'))
+          return;
+        const removed = await keys.removeKey(fetch.bind(window), name, keyId);
+        if (!removed.ok) throw new Error(removed.message);
+        await window.loadPlugins();
+        notify('Removed your ' + label + '.', 'success');
+        return;
+      }
+      const saved = await keys.openPluginKeyDialog({
+        pluginId: name,
+        keyId,
+        trigger,
+        mode: action === 'key-unlock' ? 'unlock' : ''
+      });
+      if (!saved) return;
+      // Open workspace pages reload this plugin's page so it can use the key.
+      announcePluginsChanged(name);
+      await window.loadPlugins();
+      notify(action === 'key-unlock' ? 'Vault unlocked.' : 'Key saved in your vault.', 'success');
+    } catch (e) {
+      notify('Failed: ' + e.message, 'error');
+    }
+  }
+
   // The plugin's full-page tab and what it reads, in the words the install
   // prompt used. The server builds both from the same declaration the broker
   // enforces, so this list is what the page can actually read.
@@ -591,6 +696,7 @@
       '</div>' +
       reads +
       hostsRows(dashboard) +
+      keysRows(p, dashboard) +
       (dashboard.operations.length
         ? '<div>Runs its own operations from the page: ' +
           esc(dashboard.operations.join(', ')) +
@@ -713,6 +819,16 @@
         case 'uninstall':
           window.pluginUninstall(name);
           break;
+        case 'key-add':
+        case 'key-unlock':
+        case 'key-remove':
+          void pluginKeyAction(
+            button.getAttribute('data-plugin-action'),
+            name,
+            button.getAttribute('data-plugin-key') || '',
+            button
+          );
+          break;
       }
     });
   }
@@ -780,16 +896,48 @@
   };
 
   window.pluginUninstall = async function (name) {
-    if (!confirm('Uninstall ' + name + '? This removes its MCP servers and skills.')) return;
+    const plugin = installedCache.find(entry => entry.name === name) || {};
+    const hasKeys = (Array.isArray(plugin.key_states) ? plugin.key_states : []).some(
+      state => state.state !== 'missing'
+    );
+    const removes = hasKeys
+      ? 'its MCP servers, skills and the keys you gave it'
+      : 'its MCP servers and skills';
+    if (!confirm('Uninstall ' + name + '? This removes ' + removes + '.')) return;
     try {
-      await api('DELETE', '/api/plugins/' + encodeURIComponent(name));
+      const result = await api('DELETE', '/api/plugins/' + encodeURIComponent(name));
       announcePluginsChanged(name);
       await window.refreshPluginsPage();
-      notify('Uninstalled ' + name, 'success');
+      const keys = uninstalledKeysMessage(result);
+      notify('Uninstalled ' + name + '.' + (keys.text ? ' ' + keys.text : ''), keys.type);
     } catch (e) {
       notify('Uninstall failed: ' + e.message, 'error');
     }
   };
+
+  // What uninstalling did with the plugin's keys (PRD 35). A vault Ori could
+  // not open, or a failed delete, is said plainly, never left silent.
+  function uninstalledKeysMessage(result) {
+    const deleted = Number(result && result.keys_deleted) || 0;
+    const unreachable = Number(result && result.keys_unreachable_vaults) || 0;
+    if (result && result.keys_cleanup_failed) {
+      return {
+        type: 'warning',
+        text: 'Ori could not delete all of its keys. Remove any that are left on the Vault page.'
+      };
+    }
+    const parts = [];
+    if (deleted === 1) parts.push('Its key was deleted from your vault.');
+    else if (deleted > 1) parts.push('Its ' + deleted + ' keys were deleted from your vault.');
+    if (unreachable > 0) {
+      parts.push(
+        'Ori could not open ' +
+          (unreachable === 1 ? 'one vault' : unreachable + ' vaults') +
+          ', which may still hold a key for it.'
+      );
+    }
+    return { type: unreachable > 0 ? 'warning' : 'success', text: parts.join(' ') };
+  }
 
   // ---- the reviewed Home package upgrade ----
 
