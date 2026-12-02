@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  KEEP_LABEL,
   NAME_REQUIRED,
+  ORGANIZE_FAILED,
   SAVE_FAILED,
   SAVE_UNCONFIRMED,
+  TURN_LABEL,
   decorateEntryReplies,
   defaultNoteName,
+  draftOutcome,
   isStructuredReply,
   keepOutcome,
   keepableRow,
@@ -241,11 +243,70 @@ test('a save answer becomes the line the owner sees', () => {
   });
 });
 
+test('an organizing answer becomes the line the owner sees', () => {
+  assert.deepEqual(draftOutcome(200, { draft: { title: ' Menu ', content: ' ## A \n' } }), {
+    kind: 'draft',
+    draft: { title: 'Menu', content: '## A' }
+  });
+  assert.equal(draftOutcome(200, { draft: { title: 'Menu', content: '  ' } }).kind, 'failed');
+  // A reply that is gone cannot be organized or saved as written.
+  const gone = draftOutcome(404, { error: 'reply_missing', message: 'Gone. Nothing was saved.' });
+  assert.deepEqual(gone, {
+    kind: 'refused',
+    message: 'Gone. Nothing was saved.',
+    retry: false,
+    asWritten: false
+  });
+  assert.deepEqual(draftOutcome(503, { error: 'organize_unavailable', message: 'No model.' }), {
+    kind: 'failed',
+    message: 'No model.',
+    retry: true,
+    asWritten: true
+  });
+  assert.deepEqual(draftOutcome(0, null), {
+    kind: 'failed',
+    message: ORGANIZE_FAILED,
+    retry: true,
+    asWritten: true
+  });
+});
+
 function respond(status, body) {
   return Promise.resolve({ status, ok: status >= 200 && status < 300, json: async () => body });
 }
 
-test('the latest reply says Keep as a note; earlier replies get the icon alone', () => {
+const DRAFT = {
+  message_id: 'msg-1',
+  title: 'Duck Course menu',
+  content: '## Appetizer\n- Duck rillettes'
+};
+
+// The drawer's two requests: the agent organizing the reply, then the save.
+function router({
+  draft = () => respond(200, { draft: DRAFT }),
+  save = () => respond(500, null)
+} = {}) {
+  const calls = [];
+  return {
+    calls,
+    saves: () => calls.filter(([url]) => url.endsWith('/reply-notes')),
+    fetchImpl: (url, init) => {
+      calls.push([url, init]);
+      return url.endsWith('/reply-notes/draft') ? draft(init) : save(init);
+    }
+  };
+}
+
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+// Presses Turn into a note and waits for the name field.
+async function openField(row) {
+  row.querySelector('[data-reply-keep-open]').fire('click');
+  await settle();
+  return row.querySelector('[data-reply-keep]').children[0];
+}
+
+test('the latest reply says Turn into a note; earlier replies get the icon alone', () => {
   const doc = fakeDoc();
   const conversation = thread(doc, [
     { id: 'a1', text: 'First reply' },
@@ -256,10 +317,10 @@ test('the latest reply says Keep as a note; earlier replies get the icon alone',
   const [first, , latest] = conversation.children;
   const earlier = first.querySelector('[data-reply-keep-open]');
   const now = latest.querySelector('[data-reply-keep-open]');
-  assert.equal(earlier.getAttribute('aria-label'), KEEP_LABEL);
+  assert.equal(earlier.getAttribute('aria-label'), TURN_LABEL);
   assert.match(earlier.className, /--icon/);
   assert.equal(now.getAttribute('aria-label'), null);
-  assert.equal(now.textContent, KEEP_LABEL);
+  assert.equal(now.textContent, TURN_LABEL);
   assert.equal(
     conversation.children[1].querySelector('[data-reply-keep]'),
     null,
@@ -278,25 +339,33 @@ test('the latest reply says Keep as a note; earlier replies get the icon alone',
   conversation.append(next);
   decorateEntryReplies(conversation, { doc, win: {}, fetchImpl: () => respond(500, null) });
   assert.match(latest.querySelector('[data-reply-keep-open]').className, /--icon/);
-  assert.equal(next.querySelector('[data-reply-keep-open]').textContent, KEEP_LABEL);
+  assert.equal(next.querySelector('[data-reply-keep-open]').textContent, TURN_LABEL);
 });
 
-test('Keep opens a filled, selected name field; Escape and Cancel save nothing and return focus', () => {
+test('Turn into a note asks the agent first, then opens its title in the name field; Escape and Cancel save nothing', async () => {
   const doc = fakeDoc();
-  const calls = [];
-  const conversation = thread(doc, [{ id: 'a1', text: MENU, author: 'Duck Course Manager' }]);
-  decorateEntryReplies(conversation, {
-    doc,
-    win: {},
-    fetchImpl: (...args) => (calls.push(args), respond(500, null))
-  });
+  const route = router();
+  const conversation = thread(doc, [
+    { id: 'msg-1', session: 'sess-9', text: MENU, author: 'Duck Course Manager' }
+  ]);
+  decorateEntryReplies(conversation, { doc, win: {}, fetchImpl: route.fetchImpl });
   const row = conversation.children[0];
-  row.querySelector('[data-reply-keep-open]').fire('click');
   const line = row.querySelector('[data-reply-keep]');
+  row.querySelector('[data-reply-keep-open]').fire('click');
+
+  // While the agent works the line says so, and focus sits on the way out.
+  assert.equal(line.dataset.replyKeepState, 'organizing');
+  assert.match(line.textContent, /Organizing the note…/);
+  assert.equal(doc.activeElement.textContent, 'Cancel');
+  const [url, init] = route.calls[0];
+  assert.equal(url, '/api/sessions/sess-9/reply-notes/draft');
+  assert.deepEqual(JSON.parse(init.body), { message_id: 'msg-1' });
+
+  await settle();
   assert.equal(line.dataset.replyKeepState, 'naming');
   const input = doc.activeElement;
   assert.equal(input.tagName, 'INPUT');
-  assert.equal(input.value, 'This looks like a good three-course duck dinner for four');
+  assert.equal(input.value, 'Duck Course menu', 'the agent named it');
   assert.equal(input.selected, true);
   assert.equal(input.getAttribute('aria-label'), 'Note name');
 
@@ -305,29 +374,97 @@ test('Keep opens a filled, selected name field; Escape and Cancel save nothing a
   assert.equal(line.dataset.replyKeepState, 'control');
   assert.equal(doc.activeElement, row.querySelector('[data-reply-keep-open]'));
 
+  // Pressing again reopens the agent's note without asking it again.
   row.querySelector('[data-reply-keep-open]').fire('click');
+  assert.equal(line.dataset.replyKeepState, 'naming');
   const cancel = line.children[0].children.find(node => node.textContent === 'Cancel');
   cancel.fire('click');
   assert.equal(line.dataset.replyKeepState, 'control');
   assert.equal(doc.activeElement, row.querySelector('[data-reply-keep-open]'));
-  assert.equal(calls.length, 0, 'nothing was sent');
+  assert.equal(route.calls.length, 1, 'one model call, and nothing saved');
+});
+
+test('Cancel or Escape while organizing returns to the button, and a late answer is ignored', async () => {
+  const doc = fakeDoc();
+  const answers = [];
+  const route = router({ draft: () => new Promise(resolve => answers.push(resolve)) });
+  const conversation = thread(doc, [{ id: 'msg-1', text: MENU }]);
+  decorateEntryReplies(conversation, { doc, win: {}, fetchImpl: route.fetchImpl });
+  const row = conversation.children[0];
+  const line = row.querySelector('[data-reply-keep]');
+
+  row.querySelector('[data-reply-keep-open]').fire('click');
+  line.children[0].children.find(node => node.textContent === 'Cancel').fire('click');
+  assert.equal(line.dataset.replyKeepState, 'control');
+  assert.equal(route.calls[0][1].signal.aborted, true, 'the request is stopped');
+  answers[0]({ status: 200, json: async () => ({ draft: DRAFT }) });
+  await settle();
+  assert.equal(line.dataset.replyKeepState, 'control');
+
+  row.querySelector('[data-reply-keep-open]').fire('click');
+  const escape = line.children[0].fire('keydown', { key: 'Escape' });
+  assert.ok(escape.propagationStopped, 'Escape never closes the drawer');
+  assert.equal(line.dataset.replyKeepState, 'control');
+  assert.equal(route.saves().length, 0);
+});
+
+test('when the agent cannot organize, the owner can try again or save the reply as written', async () => {
+  const doc = fakeDoc();
+  const answers = [respond(502, { error: 'organize_failed', message: ORGANIZE_FAILED })];
+  const route = router({
+    draft: () =>
+      answers.shift() ||
+      respond(503, {
+        error: 'organize_unavailable',
+        message:
+          'This agent’s model is not available, so the reply could not be organized. Nothing was saved.'
+      }),
+    save: () => respond(201, { receipt: { note_id: 'n1', name: 'As written', href: '/notes/n1' } })
+  });
+  const conversation = thread(doc, [{ id: 'msg-1', text: MENU }]);
+  decorateEntryReplies(conversation, {
+    doc,
+    win: { crypto: { randomUUID: () => 'op-1' } },
+    fetchImpl: route.fetchImpl
+  });
+  const row = conversation.children[0];
+  const line = row.querySelector('[data-reply-keep]');
+  row.querySelector('[data-reply-keep-open]').fire('click');
+  await settle();
+  assert.equal(line.dataset.replyKeepState, 'organize-failed');
+  assert.match(line.textContent, /The reply could not be organized\. Nothing was saved\./);
+  assert.equal(doc.activeElement.textContent, 'Try again');
+
+  doc.activeElement.fire('click');
+  await settle();
+  assert.equal(route.calls.length, 2, 'Try again asks the agent again');
+  assert.match(line.textContent, /model is not available/);
+
+  line.children[0].children.find(node => node.textContent === 'Save as written').fire('click');
+  assert.equal(line.dataset.replyKeepState, 'naming');
+  // The host names a reply saved as written.
+  assert.equal(doc.activeElement.value, 'This looks like a good three-course duck dinner for four');
+  line.children[0].fire('submit');
+  await settle();
+  // As written: no content is sent, so the server saves the stored reply.
+  assert.deepEqual(JSON.parse(route.saves()[0][1].body), {
+    message_id: 'msg-1',
+    name: 'This looks like a good three-course duck dinner for four',
+    operation_id: 'op-1'
+  });
+  assert.equal(line.dataset.replyKeepState, 'kept');
 });
 
 test('an empty name is refused beside the field and nothing is sent', async () => {
   const doc = fakeDoc();
-  const calls = [];
-  const conversation = thread(doc, [{ id: 'a1', text: MENU }]);
-  decorateEntryReplies(conversation, {
-    doc,
-    win: {},
-    fetchImpl: (...args) => (calls.push(args), respond(201, {}))
-  });
-  conversation.children[0].querySelector('[data-reply-keep-open]').fire('click');
-  const form = conversation.children[0].querySelector('[data-reply-keep]').children[0];
+  const route = router({ save: () => respond(201, {}) });
+  const conversation = thread(doc, [{ id: 'msg-1', text: MENU }]);
+  decorateEntryReplies(conversation, { doc, win: {}, fetchImpl: route.fetchImpl });
+  const form = await openField(conversation.children[0]);
   form.children[0].value = '   ';
   form.fire('submit');
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(calls.length, 0);
+  await settle();
+  assert.equal(route.saves().length, 0);
   assert.equal(form.children[3].textContent, NAME_REQUIRED);
   assert.equal(doc.activeElement, form.children[0]);
   // The field says it is invalid and points at the sentence that says why.
@@ -335,17 +472,11 @@ test('an empty name is refused beside the field and nothing is sent', async () =
   assert.equal(form.children[0].getAttribute('aria-describedby'), form.children[3].id);
 });
 
-test('Enter saves by id and name only; the receipt links the note and takes focus', async () => {
+test('Enter saves the agent’s note with the reply’s id; the receipt links the note and takes focus', async () => {
   const doc = fakeDoc();
-  const calls = [];
-  const conversation = thread(doc, [{ id: 'msg-1', session: 'sess-9', text: MENU }]);
-  const win = { crypto: { randomUUID: () => 'op-fixed' } };
-  decorateEntryReplies(conversation, {
-    doc,
-    win,
-    fetchImpl: (...args) => {
-      calls.push(args);
-      return respond(201, {
+  const route = router({
+    save: () =>
+      respond(201, {
         receipt: {
           message_id: 'msg-1',
           note_id: 'note-1',
@@ -353,27 +484,29 @@ test('Enter saves by id and name only; the receipt links the note and takes focu
           href: '/notes/note-1',
           created: true
         }
-      });
-    }
+      })
   });
-  conversation.children[0].querySelector('[data-reply-keep-open]').fire('click');
-  const form = conversation.children[0].querySelector('[data-reply-keep]').children[0];
+  const conversation = thread(doc, [{ id: 'msg-1', session: 'sess-9', text: MENU }]);
+  const win = { crypto: { randomUUID: () => 'op-fixed' } };
+  decorateEntryReplies(conversation, { doc, win, fetchImpl: route.fetchImpl });
+  const form = await openField(conversation.children[0]);
   form.children[0].value = '  Menu ';
   form.fire('submit');
-  await new Promise(resolve => setImmediate(resolve));
-  assert.equal(calls.length, 1);
-  const [url, init] = calls[0];
+  await settle();
+  assert.equal(route.saves().length, 1);
+  const [url, init] = route.saves()[0];
   assert.equal(url, '/api/sessions/sess-9/reply-notes');
   assert.equal(init.method, 'POST');
-  // The browser never sends the reply's text or a workspace.
+  // The organized note goes with the reply's id; never a workspace.
   assert.deepEqual(JSON.parse(init.body), {
     message_id: 'msg-1',
     name: 'Menu',
-    operation_id: 'op-fixed'
+    operation_id: 'op-fixed',
+    content: DRAFT.content
   });
   const line = conversation.children[0].querySelector('[data-reply-keep]');
   assert.equal(line.dataset.replyKeepState, 'kept');
-  assert.equal(line.textContent, 'Kept as a note: Menu');
+  assert.equal(line.textContent, 'Turned into a note: Menu');
   const link = doc.activeElement;
   assert.equal(link.tagName, 'A');
   assert.equal(link.href, '/notes/note-1');
@@ -390,32 +523,30 @@ test('Enter saves by id and name only; the receipt links the note and takes focu
 
 test('a failed save keeps the typed name and Try again repeats the same save', async () => {
   const doc = fakeDoc();
-  const bodies = [];
   const answers = [respond(503, { error: 'note_save_failed', message: SAVE_FAILED })];
+  const route = router({
+    save: () =>
+      answers.shift() ||
+      respond(200, { receipt: { note_id: 'note-1', name: 'Typed', href: '/notes/note-1' } })
+  });
   const conversation = thread(doc, [{ id: 'msg-1', text: MENU }]);
   let ops = 0;
   decorateEntryReplies(conversation, {
     doc,
     win: { crypto: { randomUUID: () => `op-${++ops}` } },
-    fetchImpl: (_url, init) => {
-      bodies.push(JSON.parse(init.body));
-      return (
-        answers.shift() ||
-        respond(200, { receipt: { note_id: 'note-1', name: 'Typed', href: '/notes/note-1' } })
-      );
-    }
+    fetchImpl: route.fetchImpl
   });
-  conversation.children[0].querySelector('[data-reply-keep-open]').fire('click');
-  const form = conversation.children[0].querySelector('[data-reply-keep]').children[0];
+  const form = await openField(conversation.children[0]);
   form.children[0].value = 'Typed';
   form.fire('submit');
-  await new Promise(resolve => setImmediate(resolve));
+  await settle();
   const problem = form.children[3];
   assert.match(problem.textContent, /The note could not be saved\. Nothing was saved\./);
   assert.equal(form.children[0].value, 'Typed');
   const again = problem.children.find(node => node.textContent === 'Try again');
   again.fire('click');
-  await new Promise(resolve => setImmediate(resolve));
+  await settle();
+  const bodies = route.saves().map(([, init]) => JSON.parse(init.body));
   assert.equal(bodies.length, 2);
   assert.equal(bodies[0].operation_id, bodies[1].operation_id, 'one operation for every retry');
   assert.equal(
@@ -436,7 +567,7 @@ test('a reload shows receipts with the current name, and a deleted note makes th
     notes: [{ message_id: 'a1', note_id: 'n1', name: 'Renamed menu', href: '/notes/n1' }]
   });
   const line = conversation.children[0].querySelector('[data-reply-keep]');
-  assert.equal(line.textContent, 'Kept as a note: Renamed menu');
+  assert.equal(line.textContent, 'Turned into a note: Renamed menu');
   assert.equal(
     conversation.children[1].querySelector('[data-reply-keep]').dataset.replyKeepState,
     'control'

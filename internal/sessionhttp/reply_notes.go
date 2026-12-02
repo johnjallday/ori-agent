@@ -13,13 +13,17 @@ import (
 	"github.com/johnjallday/ori-agent/internal/session"
 )
 
-// Keep a reply as a note (PRD keep-reply-as-note, FR14–FR29).
+// Turn a reply into a note (PRD keep-reply-as-note, FR14–FR29).
 //
-// The browser names the conversation, the reply and the note; it never sends
-// the reply's text or picks the workspace. The server reads the stored reply
-// by id from the workspace chat session, derives the workspace from that
-// session, and creates one ordinary workspace note through the note store and
-// its file sync. No model is involved and nothing is sent to the agent.
+// Saving is the second step. First the agent organizes the reply into a note
+// (reply_note_draft.go), and the owner confirms its title. The save then
+// carries that organized content. Without it ("Save as written", when the
+// agent could not organize the reply) the note holds the stored reply
+// exactly. Either way the browser names the conversation and the reply,
+// never the workspace. The server checks the stored reply by id in the
+// workspace chat session, derives the workspace from that session, and
+// creates one ordinary workspace note through the note store and its file
+// sync. Saving makes no model call.
 //
 // Order matters:
 //
@@ -47,12 +51,16 @@ const (
 	replyNoteUnknownMessage  = "The note could not be saved, and Ori could not confirm whether it was. Try again: the same save never makes a second note."
 	replyNoteWorkspaceGone   = "This conversation’s workspace is no longer available. Nothing was saved."
 	replyNoteNotReplyMessage = "Only a reply in a workspace conversation can be kept as a note. Nothing was saved."
+	replyNoteTooLongMessage  = "The note is too long to save. Nothing was saved."
 )
 
 type keepReplyRequest struct {
 	MessageID   string `json:"message_id"`
 	Name        string `json:"name"`
 	OperationID string `json:"operation_id"`
+	// Content is the note the agent organized from the reply, as the owner
+	// confirmed it. Empty saves the stored reply as written.
+	Content string `json:"content"`
 }
 
 // replyNoteReceipt is what the reply shows after a save (FR25).
@@ -135,6 +143,10 @@ func (h *Handler) keepReply(ctx context.Context, sessionID string, req keepReply
 	if !isReplyNoteToken(sessionID) || !isReplyNoteToken(messageID) || !isReplyNoteToken(operationID) {
 		return nil, &replyNoteRefusal{http.StatusBadRequest, replyNoteCodeInvalid, "Choose the reply to keep. Nothing was saved."}
 	}
+	organized := strings.TrimSpace(req.Content)
+	if len(organized) > replyNoteContentMax {
+		return nil, &replyNoteRefusal{http.StatusBadRequest, replyNoteCodeInvalid, replyNoteTooLongMessage}
+	}
 	noteID := session.ReplyNoteID(sessionID, messageID, operationID)
 
 	// 1. This exact save already happened.
@@ -146,7 +158,7 @@ func (h *Handler) keepReply(ctx context.Context, sessionID string, req keepReply
 	}
 
 	// 2. The reply must still be a stored reply of a workspace conversation.
-	reply, workspaceID, refusal := h.keepableReply(ctx, sessionID, messageID)
+	source, refusal := h.keepableReply(ctx, sessionID, messageID)
 	if refusal != nil {
 		return nil, refusal
 	}
@@ -156,13 +168,18 @@ func (h *Handler) keepReply(ctx context.Context, sessionID string, req keepReply
 		return &replyNoteReceipt{MessageID: messageID, NoteID: kept.NoteID, Name: kept.NoteName, Href: noteHref(kept.NoteID)}, nil
 	}
 
-	// 4. One new note holding the stored reply exactly, ends trimmed (FR21).
+	// 4. One new note: the organized content, else the stored reply exactly,
+	// ends trimmed (FR21).
+	content := organized
+	if content == "" {
+		content = strings.TrimSpace(source.reply.Content)
+	}
 	now := time.Now()
 	note := &session.WorkspaceNote{
 		ID:          noteID,
-		WorkspaceID: workspaceID,
+		WorkspaceID: source.workspaceID,
 		Name:        name,
-		Content:     strings.TrimSpace(reply.Content),
+		Content:     content,
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
@@ -198,41 +215,59 @@ func (h *Handler) keepReply(ctx context.Context, sessionID string, req keepReply
 	return &replyNoteReceipt{MessageID: messageID, NoteID: note.ID, Name: note.Name, Href: noteHref(note.ID), Created: created}, nil
 }
 
-// keepableReply returns the stored reply a Keep saves and the workspace its
-// conversation belongs to.
-func (h *Handler) keepableReply(ctx context.Context, sessionID, messageID string) (*session.Message, string, *replyNoteRefusal) {
+// replySource is a stored reply that can become a note, with what the agent
+// needs to organize it.
+type replySource struct {
+	reply       *session.Message
+	workspaceID string
+	// agentName is the agent the conversation is with: the one who organizes.
+	agentName string
+	// ask is the owner's message the reply answered, if any.
+	ask string
+}
+
+// keepableReply returns the stored reply a note is made from and the
+// workspace its conversation belongs to.
+func (h *Handler) keepableReply(ctx context.Context, sessionID, messageID string) (*replySource, *replyNoteRefusal) {
 	sess, err := h.store.GetSession(ctx, sessionID)
 	if errors.Is(err, session.ErrSessionNotFound) {
-		return nil, "", &replyNoteRefusal{http.StatusNotFound, replyNoteCodeReplyMissing, replyNoteMissingMessage}
+		return nil, &replyNoteRefusal{http.StatusNotFound, replyNoteCodeReplyMissing, replyNoteMissingMessage}
 	}
 	if err != nil || sess == nil {
-		return nil, "", &replyNoteRefusal{http.StatusServiceUnavailable, replyNoteCodeUnavailable, replyNoteFailedMessage}
+		return nil, &replyNoteRefusal{http.StatusServiceUnavailable, replyNoteCodeUnavailable, replyNoteFailedMessage}
 	}
 	workspaceID := strings.TrimSpace(sess.FolderID)
 	if workspaceID == "" {
-		return nil, "", &replyNoteRefusal{http.StatusUnprocessableEntity, replyNoteCodeNotKeepable, replyNoteNotReplyMessage}
+		return nil, &replyNoteRefusal{http.StatusUnprocessableEntity, replyNoteCodeNotKeepable, replyNoteNotReplyMessage}
 	}
-	var reply *session.Message
+	source := &replySource{workspaceID: workspaceID, agentName: strings.TrimSpace(sess.AgentName)}
 	for i := range sess.Messages {
-		if sess.Messages[i].ID == messageID {
-			reply = &sess.Messages[i]
-			break
+		if sess.Messages[i].ID != messageID {
+			continue
 		}
+		source.reply = &sess.Messages[i]
+		for j := i - 1; j >= 0; j-- {
+			if sess.Messages[j].Role == session.RoleUser {
+				source.ask = strings.TrimSpace(sess.Messages[j].Content)
+				break
+			}
+		}
+		break
 	}
-	if reply == nil {
-		return nil, "", &replyNoteRefusal{http.StatusNotFound, replyNoteCodeReplyMissing, replyNoteMissingMessage}
+	if source.reply == nil {
+		return nil, &replyNoteRefusal{http.StatusNotFound, replyNoteCodeReplyMissing, replyNoteMissingMessage}
 	}
-	if reply.Role != session.RoleAssistant || strings.TrimSpace(reply.Content) == "" {
-		return nil, "", &replyNoteRefusal{http.StatusUnprocessableEntity, replyNoteCodeNotKeepable, replyNoteNotReplyMessage}
+	if source.reply.Role != session.RoleAssistant || strings.TrimSpace(source.reply.Content) == "" {
+		return nil, &replyNoteRefusal{http.StatusUnprocessableEntity, replyNoteCodeNotKeepable, replyNoteNotReplyMessage}
 	}
 	ws, err := h.store.GetWorkspace(ctx, workspaceID)
 	if errors.Is(err, session.ErrWorkspaceNotFound) || (err == nil && (ws == nil || ws.Status == session.WorkspaceStatusTrashed || ws.Status == session.WorkspaceStatusMissing)) {
-		return nil, "", &replyNoteRefusal{http.StatusConflict, replyNoteCodeWorkspace, replyNoteWorkspaceGone}
+		return nil, &replyNoteRefusal{http.StatusConflict, replyNoteCodeWorkspace, replyNoteWorkspaceGone}
 	}
 	if err != nil {
-		return nil, "", &replyNoteRefusal{http.StatusServiceUnavailable, replyNoteCodeUnavailable, replyNoteFailedMessage}
+		return nil, &replyNoteRefusal{http.StatusServiceUnavailable, replyNoteCodeUnavailable, replyNoteFailedMessage}
 	}
-	return reply, workspaceID, nil
+	return source, nil
 }
 
 // linkKeptReply records the reply-to-note link. A failure leaves the note in

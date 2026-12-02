@@ -1487,7 +1487,7 @@ async function hydrateEntryConversation({ force = false, exact = false } = {}) {
       document.getElementById('homeAssistantConversation'),
       now.workspaceId
     );
-    // Keep as a note on each stored reply, the receipts of replies kept
+    // Turn into a note on each stored reply, the receipts of replies kept
     // before, and an unanswered offer on the latest reply, all from the
     // session read just made (no second request).
     decorateEntryReplies(document.getElementById('homeAssistantConversation'), {

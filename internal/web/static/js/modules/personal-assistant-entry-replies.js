@@ -1,12 +1,15 @@
 // What the drawer adds under a workspace entry agent's stored reply
 // (PRD keep-reply-as-note):
 //
-//   Keep as a note (FR14–FR29). The latest reply gets a "Keep as a note"
-//   button, earlier ones an icon-only one. Pressing it opens one line in
-//   place: a name the host filled in (no model), Save note and Cancel. Saving
-//   asks the server to keep the stored reply, by id, as a workspace note; the
-//   browser never sends the text. A saved reply shows "Kept as a note:" and
-//   the note's current name as a link, and keeps showing it after a reload.
+//   Turn into a note (FR14–FR29). The latest reply gets a "Turn into a note"
+//   button, earlier ones an icon-only one. Pressing it asks the agent to
+//   organize the reply into a note (one model call, "Organizing the note…",
+//   Cancel). Then one line opens in place: the name field holding the agent's
+//   title, Save note and Cancel. Saving sends the organized note with the
+//   reply's id, and the server makes one workspace note. If the agent cannot
+//   organize it, the owner can try again or save the reply as written. A saved
+//   reply shows "Turned into a note:" and the note's current name as a link,
+//   and keeps showing it after a reload.
 //
 // Only rows the server stored for the entry agent's conversation qualify: they
 // carry the stored message id and session id (data-lead-message-id,
@@ -21,7 +24,10 @@ import {
   withdrawOffers
 } from './personal-assistant-reply-offer.js';
 
-export const KEEP_LABEL = 'Keep as a note';
+export const TURN_LABEL = 'Turn into a note';
+export const ORGANIZING = 'Organizing the note…';
+export const ORGANIZE_FAILED = 'The reply could not be organized. Nothing was saved.';
+export const RECEIPT_WORDS = 'Turned into a note: ';
 export const NAME_REQUIRED = 'Give the note a name.';
 export const SAVE_FAILED = 'The note could not be saved. Nothing was saved.';
 // No answer came back, so whether it was saved is not known. Trying again is
@@ -135,6 +141,36 @@ export function keepOutcome(status, body) {
   return { kind: 'failed', message: message || SAVE_FAILED, retry: true };
 }
 
+/**
+ * The outcome of asking the agent to organize a reply. Anything but a reply
+ * that is gone can be tried again or saved as written.
+ */
+export function draftOutcome(status, body) {
+  const draft = body?.draft;
+  if (status >= 200 && status < 300 && text(draft?.content)) {
+    return { kind: 'draft', draft: { title: text(draft.title), content: text(draft.content) } };
+  }
+  const message = text(body?.message);
+  if (
+    body?.error === 'reply_missing' ||
+    body?.error === 'reply_not_keepable' ||
+    body?.error === 'workspace_unavailable'
+  ) {
+    return { kind: 'refused', message: message || ORGANIZE_FAILED, retry: false, asWritten: false };
+  }
+  return {
+    kind: 'failed',
+    message: (status !== 0 && message) || ORGANIZE_FAILED,
+    retry: true,
+    asWritten: true
+  };
+}
+
+function newAbortController(win) {
+  const Controller = win?.AbortController || globalThis.AbortController;
+  return typeof Controller === 'function' ? new Controller() : null;
+}
+
 function newOperationID(win) {
   try {
     if (typeof win?.crypto?.randomUUID === 'function') return win.crypto.randomUUID();
@@ -178,8 +214,9 @@ function button(doc, label, className) {
 }
 
 /**
- * The Keep line of one reply row. It holds one of three states: the control,
- * the name field, or the receipt.
+ * The note line of one reply row. It holds one state at a time: the control,
+ * organizing, a reply the agent could not organize, the name field, or the
+ * receipt.
  */
 function keepLine(row, { doc, win, fetchImpl }) {
   const bubble = row.firstElementChild;
@@ -189,10 +226,41 @@ function keepLine(row, { doc, win, fetchImpl }) {
   line.setAttribute(KEEP_ATTR, '');
   bubble.append(line);
 
-  const state = { latest: false, receipt: null, operationID: '', saving: false, typed: '' };
+  const state = {
+    latest: false,
+    receipt: null,
+    operationID: '',
+    saving: false,
+    typed: '',
+    // The agent's organized note, kept while the page is open so pressing
+    // again after Cancel reopens it without another model call.
+    draft: null,
+    // The organizing request in flight; replaced or cleared when it is
+    // cancelled, so a late answer is ignored.
+    organizing: null
+  };
 
   function messageID() {
     return text(row.dataset.leadMessageId);
+  }
+
+  function sessionPath() {
+    return `/api/sessions/${encodeURIComponent(row.dataset.leadSessionId)}`;
+  }
+
+  function stopOrganizing() {
+    state.organizing?.abort?.();
+    state.organizing = null;
+  }
+
+  // Escape closes this line, never the drawer around it.
+  function onEscape(node, close) {
+    node.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    });
   }
 
   function showControl({ focus = false } = {}) {
@@ -200,20 +268,124 @@ function keepLine(row, { doc, win, fetchImpl }) {
     control.dataset.replyKeepOpen = '';
     const icon = element(doc, 'i', 'bi bi-journal-plus');
     icon.setAttribute('aria-hidden', 'true');
-    const label = element(doc, 'span', state.latest ? '' : 'visually-hidden', KEEP_LABEL);
+    const label = element(doc, 'span', state.latest ? '' : 'visually-hidden', TURN_LABEL);
     control.append(icon, label);
     if (!state.latest) {
-      control.setAttribute('aria-label', KEEP_LABEL);
-      control.title = KEEP_LABEL;
+      control.setAttribute('aria-label', TURN_LABEL);
+      control.title = TURN_LABEL;
       control.classList.add('personal-assistant-message__keep-open--icon');
     }
-    control.addEventListener('click', () => showNameField());
+    control.addEventListener('click', () => void organize());
     line.replaceChildren(control);
     line.dataset.replyKeepState = 'control';
     if (focus) control.focus();
   }
 
-  function showNameField() {
+  function cancelToControl() {
+    stopOrganizing();
+    showControl({ focus: true });
+  }
+
+  async function organize() {
+    if (state.draft) {
+      showNameField(state.draft);
+      return;
+    }
+    stopOrganizing();
+    const controller = newAbortController(win) || {};
+    state.organizing = controller;
+
+    const wrap = element(doc, 'div', 'personal-assistant-message__keep-organizing');
+    const status = element(doc, 'p', 'personal-assistant-message__keep-status');
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    const spinner = element(doc, 'span', 'spinner-border spinner-border-sm');
+    spinner.setAttribute('aria-hidden', 'true');
+    status.append(spinner, element(doc, 'span', '', ORGANIZING));
+    const cancel = button(doc, 'Cancel', 'personal-assistant-message__keep-cancel');
+    cancel.addEventListener('click', cancelToControl);
+    wrap.append(status, cancel);
+    onEscape(wrap, cancelToControl);
+    line.replaceChildren(wrap);
+    line.dataset.replyKeepState = 'organizing';
+    // Focus stays in the line, on the way out of it.
+    cancel.focus();
+
+    let outcome;
+    try {
+      const response = await fetchImpl(`${sessionPath()}/reply-notes/draft`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ message_id: messageID() }),
+        signal: controller.signal
+      });
+      let body = null;
+      try {
+        body = await response.json();
+      } catch (_) {
+        body = null;
+      }
+      outcome = draftOutcome(response.status, body);
+    } catch (_) {
+      outcome = draftOutcome(0, null);
+    }
+    // Cancelled, or pressed again: this answer is no longer wanted.
+    if (state.organizing !== controller) return;
+    state.organizing = null;
+    if (outcome.kind === 'draft') {
+      state.draft = {
+        name:
+          outcome.draft.title || defaultNoteName(outcome.draft.content, row.dataset.messageAuthor),
+        content: outcome.draft.content
+      };
+      showNameField(state.draft);
+      return;
+    }
+    showOrganizeProblem(outcome);
+  }
+
+  function showOrganizeProblem(outcome) {
+    const wrap = element(doc, 'div', 'personal-assistant-message__keep-organizing');
+    const problem = element(doc, 'p', 'personal-assistant-message__keep-problem', outcome.message);
+    problem.setAttribute('role', 'status');
+    problem.setAttribute('aria-live', 'polite');
+    wrap.append(problem);
+    const actions = [];
+    if (outcome.retry) {
+      const again = button(doc, 'Try again', 'personal-assistant-message__keep-retry');
+      again.addEventListener('click', () => void organize());
+      actions.push(again);
+    }
+    if (outcome.asWritten) {
+      const asWritten = button(
+        doc,
+        'Save as written',
+        'personal-assistant-message__keep-as-written'
+      );
+      asWritten.addEventListener('click', () =>
+        showNameField({
+          name: defaultNoteName(messageTextOf(row), row.dataset.messageAuthor),
+          content: ''
+        })
+      );
+      actions.push(asWritten);
+    }
+    const cancel = button(doc, 'Cancel', 'personal-assistant-message__keep-cancel');
+    cancel.addEventListener('click', cancelToControl);
+    actions.push(cancel);
+    wrap.append(...actions);
+    onEscape(wrap, cancelToControl);
+    line.replaceChildren(wrap);
+    line.dataset.replyKeepState = 'organize-failed';
+    actions[0].focus();
+  }
+
+  /**
+   * The name field. `source` is the agent's organized note ({name, content}),
+   * or the reply as written ({name, content: ''}): the server then saves the
+   * stored reply itself.
+   */
+  function showNameField(source) {
     // One operation per opened field: every retry of this save sends it again.
     state.operationID = newOperationID(win);
     const form = element(doc, 'form', 'personal-assistant-message__keep-form');
@@ -226,7 +398,7 @@ function keepLine(row, { doc, win, fetchImpl }) {
     input.type = 'text';
     input.setAttribute('aria-label', 'Note name');
     input.autocomplete = 'off';
-    input.value = state.typed || defaultNoteName(messageTextOf(row), row.dataset.messageAuthor);
+    input.value = state.typed || source.name;
     const save = button(doc, 'Save note', 'personal-assistant-message__keep-save');
     save.type = 'submit';
     const cancel = button(doc, 'Cancel', 'personal-assistant-message__keep-cancel');
@@ -241,13 +413,7 @@ function keepLine(row, { doc, win, fetchImpl }) {
       event.preventDefault();
       void submit();
     });
-    form.addEventListener('keydown', event => {
-      if (event.key !== 'Escape') return;
-      // Escape closes this line, never the drawer around it.
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-    });
+    onEscape(form, () => close());
     input.addEventListener('input', () => {
       state.typed = input.value;
       if (problem.dataset.kind === 'name' && text(input.value)) showProblem('');
@@ -297,15 +463,14 @@ function keepLine(row, { doc, win, fetchImpl }) {
       busy(true);
       showProblem('');
       let outcome;
+      const request = { message_id: messageID(), name, operation_id: state.operationID };
+      if (text(source.content)) request.content = source.content;
       try {
-        const response = await fetchImpl(
-          `/api/sessions/${encodeURIComponent(row.dataset.leadSessionId)}/reply-notes`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-            body: JSON.stringify({ message_id: messageID(), name, operation_id: state.operationID })
-          }
-        );
+        const response = await fetchImpl(`${sessionPath()}/reply-notes`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify(request)
+        });
         let body = null;
         try {
           body = await response.json();
@@ -334,7 +499,7 @@ function keepLine(row, { doc, win, fetchImpl }) {
     const link = element(doc, 'a', 'personal-assistant-message__keep-link', text(receipt.name));
     link.href = text(receipt.href) || `/notes/${encodeURIComponent(receipt.note_id)}`;
     link.addEventListener('click', event => openNote(event, text(receipt.note_id), win));
-    words.append(doc.createTextNode('Kept as a note: '), link);
+    words.append(doc.createTextNode(RECEIPT_WORDS), link);
     line.replaceChildren(words);
     line.dataset.replyKeepState = 'kept';
     if (focus) link.focus();
@@ -349,8 +514,12 @@ function keepLine(row, { doc, win, fetchImpl }) {
     },
     setReceipt(receipt) {
       if (receipt) {
-        // The note's current name after a rename elsewhere (FR26).
-        if (line.dataset.replyKeepState !== 'naming') showReceipt(receipt);
+        // The note's current name after a rename elsewhere (FR26). A note
+        // another tab made ends any organizing here.
+        if (line.dataset.replyKeepState !== 'naming') {
+          stopOrganizing();
+          showReceipt(receipt);
+        }
       } else if (line.dataset.replyKeepState === 'kept' || !line.dataset.replyKeepState) {
         // Deleted elsewhere: the reply is keepable again.
         state.receipt = null;

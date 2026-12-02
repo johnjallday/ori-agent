@@ -3079,9 +3079,10 @@ body.home-command-page .personal-assistant-launcher__status[data-tone="info"] {
   text-decoration: underline;
 }
 
-/* Keep as a note under an entry agent's reply (personal-assistant-entry-replies.js).
+/* Turn into a note under an entry agent's reply (personal-assistant-entry-replies.js).
    Quiet and outlined, because it is on every reply; the earlier replies get the
-   icon alone. Pressing it opens one line in place: name, Save note, Cancel. */
+   icon alone. Pressing it shows "Organizing the note…" while the agent works,
+   then one line in place: name, Save note, Cancel. */
 .personal-assistant-message__keep {
   margin-top: 6px;
   white-space: normal;
@@ -3130,6 +3131,35 @@ body.home-command-page .personal-assistant-launcher__status[data-tone="info"] {
 
 .personal-assistant-message__keep-problem:empty {
   display: none;
+}
+
+/* Organizing, or a reply the agent could not organize: the words, then the
+   ways on (Try again, Save as written, Cancel). */
+.personal-assistant-message__keep-organizing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+}
+
+.personal-assistant-message__keep-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--pa-ink-dim, inherit);
+  font-size: 12px;
+}
+
+.personal-assistant-message__keep-status .spinner-border {
+  width: 14px;
+  height: 14px;
+  border-width: 2px;
+}
+
+.personal-assistant-message__keep-organizing .personal-assistant-message__keep-problem {
+  flex-basis: auto;
 }
 
 .personal-assistant-message__keep-receipt {
