@@ -178,7 +178,9 @@ import {
   statesEqual as urlStatesEqual,
   resolveEffectiveMode,
   buildReturnTarget,
-  buildWorkspaceURL
+  buildWorkspaceURL,
+  isPluginDashboardMode,
+  pluginDashboardMode
 } from './workspace-url-state.js';
 import { readRailSection, resolveRailSection, writeRailSection } from './workspace-command-rail.js';
 import {
@@ -600,6 +602,13 @@ export class WorkspaceCommandView {
     const normalized = String(mode || '')
       .trim()
       .toLowerCase();
+    // A plugin dashboard tab follows the same rule as the user's dashboard:
+    // held while the catalog is in flight, dropped to Details once it answers
+    // without that plugin's dashboard (disabled, uninstalled, not attached).
+    if (isPluginDashboardMode(normalized)) {
+      if (this.surfaceCatalogLoaded() && !this.pluginDashboardEntry(normalized)) return 'details';
+      return normalized;
+    }
     if (!COMMAND_VIEW_MODES.includes(normalized)) return 'details';
     // The dashboard mode exists only while the workspace has a dashboard file,
     // so a stored preference or a shared link naming it must fall back rather
@@ -645,6 +654,36 @@ export class WorkspaceCommandView {
     return this.customDashboardSurface() !== null;
   }
 
+  /**
+   * Plugin dashboards attached to this workspace, as tabs: [{ mode, label,
+   * pluginId, surface }]. The catalog decides attachment; this only reads it,
+   * ordered by label so tabs keep their places across a disable/enable.
+   * Empty while the catalog is in flight, like hasCustomDashboard().
+   */
+  pluginDashboardEntries() {
+    const surfaceHost = typeof window === 'undefined' ? null : window.WorkspaceSurfaceHost;
+    const surfaces = Array.isArray(surfaceHost?.surfaces) ? surfaceHost.surfaces : [];
+    return surfaces
+      .filter(
+        surface =>
+          surface?.placement === 'workspace_view' &&
+          surface?.plugin?.kind === 'plugin' &&
+          pluginDashboardMode(surface?.plugin?.id)
+      )
+      .map(surface => ({
+        mode: pluginDashboardMode(surface.plugin.id),
+        label: String(surface.label || surface.plugin.id),
+        pluginId: String(surface.plugin.id),
+        surface
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label) || a.pluginId.localeCompare(b.pluginId));
+  }
+
+  /** The plugin dashboard tab for one `plugin:<id>` mode, if attached. */
+  pluginDashboardEntry(mode) {
+    return this.pluginDashboardEntries().find(entry => entry.mode === mode) || null;
+  }
+
   readCommandViewModePreference() {
     if (typeof localStorage === 'undefined') return 'details';
     try {
@@ -656,7 +695,10 @@ export class WorkspaceCommandView {
 
   persistCommandViewMode(mode) {
     // The reader is a destination within this visit, not a new landing preference.
-    if (mode === 'files' || typeof localStorage === 'undefined') return;
+    // A plugin's tab never becomes one either: a plugin must not change which
+    // view opens first (plugin dashboards PRD 5). The URL still carries it.
+    if (mode === 'files' || isPluginDashboardMode(mode) || typeof localStorage === 'undefined')
+      return;
     try {
       localStorage.setItem(VIEW_MODE_STORAGE_KEY, this.normalizeCommandViewMode(mode));
     } catch (_error) {
@@ -1084,8 +1126,8 @@ export class WorkspaceCommandView {
    * deleted lands on Details instead of an empty view.
    */
   settleDashboardViewMode() {
-    if (this.viewMode !== 'dashboard') return;
-    const settled = this.normalizeCommandViewMode('dashboard');
+    if (this.viewMode !== 'dashboard' && !isPluginDashboardMode(this.viewMode)) return;
+    const settled = this.normalizeCommandViewMode(this.viewMode);
     if (settled === this.viewMode) return;
     this.viewMode = settled;
     this.persistCommandViewMode(settled);
@@ -1446,7 +1488,11 @@ export class WorkspaceCommandView {
       // 'details' is the historical default; omit it so a details-mode URL
       // stays clean (no ?mode=details noise) and only an explicit `map` or
       // `dashboard` needs to survive reload/sharing.
-      mode: ['map', 'files', 'dashboard'].includes(this.viewMode) ? this.viewMode : null,
+      mode:
+        ['map', 'files', 'dashboard'].includes(this.viewMode) ||
+        isPluginDashboardMode(this.viewMode)
+          ? this.viewMode
+          : null,
       // `settings` is last: it names an open modal, so a drawer underneath it
       // still owns the URL. It is reported at all so that the Plans page's
       // "Open Workspace Settings" link survives a reload instead of
@@ -1886,6 +1932,7 @@ export class WorkspaceCommandView {
     return workspaceNavigationHTML({
       mode: this.viewMode,
       dashboard: this.hasCustomDashboard(),
+      pluginDashboards: this.pluginDashboardEntries().map(({ mode, label }) => ({ mode, label })),
       musicHome: this.musicHome,
       ticketCount: TicketCounts.isKnown(this.currentTicketCounts())
         ? TicketCounts.openCount(this.currentTicketCounts())
@@ -3268,13 +3315,15 @@ export class WorkspaceCommandView {
     // and config panels have to be relocated in and out. Keeping Tickets
     // outside avoids that dance entirely, and with it the orphaning risk of
     // forgetting to restore a moved node.
-    const body = ['tickets', 'files', 'dashboard'].includes(this.viewMode)
-      ? ''
-      : this.viewMode === 'map'
-        ? this.renderOperationsMap() + this.renderFollowUpsHost()
-        : this.isPersonalHQ()
-          ? this.renderHQDetails()
-          : overviewHTML(this);
+    const body =
+      ['tickets', 'files', 'dashboard'].includes(this.viewMode) ||
+      isPluginDashboardMode(this.viewMode)
+        ? ''
+        : this.viewMode === 'map'
+          ? this.renderOperationsMap() + this.renderFollowUpsHost()
+          : this.isPersonalHQ()
+            ? this.renderHQDetails()
+            : overviewHTML(this);
 
     if (this.container.classList) {
       this.container.classList.toggle('is-settled', this.detailsViewSettled());
@@ -4313,12 +4362,27 @@ export class WorkspaceCommandView {
     const surface = document.getElementById('workspace-detail-dashboard-surface');
     if (!surface) return;
 
-    const active = this.viewMode === 'dashboard';
+    const pluginTab = isPluginDashboardMode(this.viewMode);
+    const active = this.viewMode === 'dashboard' || pluginTab;
     surface.hidden = !active;
     if (surface.style) surface.style.display = active ? '' : 'none';
-    if (!active) return;
-
     const host = typeof window === 'undefined' ? null : window.WorkspaceSurfaceHost;
+    // Every mounted dashboard frame is kept (switching tabs must not reload
+    // one); only the one on screen is told it is visible.
+    const visibleKey = !active
+      ? ''
+      : pluginTab
+        ? this.pluginDashboardEntry(this.viewMode)?.surface?.key || ''
+        : CUSTOM_DASHBOARD_SURFACE_KEY;
+    host?.setInlineVisible?.(visibleKey);
+    this.showDashboardFrameHost(surface, pluginTab ? visibleKey : '');
+    if (!active) return;
+    if (pluginTab) {
+      this.syncPluginDashboardView(surface, host);
+      return;
+    }
+    surface.setAttribute?.('aria-label', 'Workspace dashboard');
+
     const container = surface.querySelector('[data-cmd-dashboard-host]');
     const status = surface.querySelector('[data-cmd-dashboard-status]');
     const fail = message => {
@@ -4336,7 +4400,8 @@ export class WorkspaceCommandView {
     // is the only debugging signal the user gets from an opaque frame.
     const entry = this.customDashboardSurface();
     if (entry && entry.available === false) {
-      void host.unmountInline();
+      // Only this dashboard's frame: plugin dashboards keep theirs.
+      void host.unmountInline(CUSTOM_DASHBOARD_SURFACE_KEY);
       if (container.replaceChildren) container.replaceChildren();
       fail(entry.description || 'Ori could not open this workspace dashboard.');
       return;
@@ -4359,6 +4424,129 @@ export class WorkspaceCommandView {
       .catch(() => {
         fail('Ori could not open this workspace dashboard.');
       });
+  }
+
+  /**
+   * Show exactly one dashboard frame host: the user's own when pluginKey is
+   * empty, otherwise that plugin's. The others stay mounted, hidden.
+   */
+  showDashboardFrameHost(region, pluginKey) {
+    const userHost = region.querySelector('[data-cmd-dashboard-host]');
+    if (userHost) userHost.hidden = Boolean(pluginKey);
+    for (const node of Array.from(
+      region.querySelectorAll?.('[data-cmd-plugin-dashboard-host]') || []
+    )) {
+      node.hidden = !pluginKey || node.getAttribute('data-cmd-plugin-dashboard-host') !== pluginKey;
+    }
+    const userStatus = region.querySelector('[data-cmd-dashboard-status]');
+    if (userStatus && pluginKey) userStatus.hidden = true;
+    const pluginStatus = region.querySelector('[data-cmd-plugin-dashboard-status]');
+    if (pluginStatus && !pluginKey) pluginStatus.hidden = true;
+  }
+
+  /** The frame host for one plugin dashboard, created on first use. */
+  pluginDashboardFrameHost(region, key) {
+    for (const node of Array.from(region.querySelectorAll('[data-cmd-plugin-dashboard-host]'))) {
+      if (node.getAttribute('data-cmd-plugin-dashboard-host') === key) return node;
+    }
+    const node = document.createElement('div');
+    node.className = 'ws-cmd-dashboard-frame-host';
+    node.setAttribute('data-cmd-plugin-dashboard-host', key);
+    region.appendChild(node);
+    return node;
+  }
+
+  /** Ori's own message above a plugin dashboard that could not open. */
+  pluginDashboardStatus(region) {
+    const existing = region.querySelector('[data-cmd-plugin-dashboard-status]');
+    if (existing) return existing;
+    const node = document.createElement('div');
+    node.className = 'ws-cmd-dashboard-status ws-cmd-plugin-dashboard-status';
+    node.setAttribute('data-cmd-plugin-dashboard-status', '');
+    node.setAttribute('role', 'alert');
+    node.hidden = true;
+    const message = document.createElement('p');
+    message.className = 'ws-cmd-plugin-dashboard-message';
+    message.setAttribute('data-cmd-plugin-dashboard-message', '');
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'modern-btn modern-btn-secondary';
+    retry.setAttribute('data-cmd-plugin-dashboard-retry', '');
+    retry.textContent = 'Retry';
+    retry.addEventListener('click', () => void this.retryPluginDashboard());
+    node.append(message, retry);
+    region.insertBefore(node, region.firstChild);
+    return node;
+  }
+
+  /** The failure memo key: a new plugin generation gets a fresh attempt. */
+  pluginDashboardAttemptKey(entry) {
+    return entry.surface.key + '@' + String(entry.surface?.plugin?.generation || '');
+  }
+
+  /**
+   * Mount the plugin dashboard for the current `plugin:<id>` tab. A page that
+   * cannot open never leaves a blank panel: Ori says which plugin's page
+   * failed and offers Retry (plugin dashboards PRD 15). A failure is kept
+   * until Retry or a new plugin generation, so a background re-render does not
+   * hammer a broken page.
+   */
+  syncPluginDashboardView(region, host) {
+    const entry = this.pluginDashboardEntry(this.viewMode);
+    const status = this.pluginDashboardStatus(region);
+    if (!entry) {
+      // The catalog has not answered yet; normalizeCommandViewMode drops the
+      // tab to Details if it answers without this dashboard.
+      status.hidden = true;
+      return;
+    }
+    region.setAttribute?.('aria-label', entry.label);
+    const key = entry.surface.key;
+    const container = this.pluginDashboardFrameHost(region, key);
+    const show = message => {
+      const text = status.querySelector('[data-cmd-plugin-dashboard-message]');
+      if (text) text.textContent = message;
+      status.hidden = false;
+      container.hidden = true;
+    };
+    const failed = `Ori could not open “${entry.label}” from the ${entry.pluginId} plugin.`;
+    this.pluginDashboardFailures ??= new Set();
+    if (!host || typeof host.mountInline !== 'function') {
+      show(failed);
+      return;
+    }
+    if (entry.surface.available === false) {
+      void host.unmountInline?.(key);
+      show(`“${entry.label}” from the ${entry.pluginId} plugin is not available right now.`);
+      return;
+    }
+    const attempt = this.pluginDashboardAttemptKey(entry);
+    if (this.pluginDashboardFailures.has(attempt)) {
+      show(failed);
+      return;
+    }
+    status.hidden = true;
+    container.hidden = false;
+    const fail = () => {
+      this.pluginDashboardFailures.add(attempt);
+      if (this.viewMode === entry.mode) show(failed);
+    };
+    Promise.resolve(host.mountInline(key, container, { probe: true }))
+      .then(mounted => {
+        if (!mounted) fail();
+      })
+      .catch(fail);
+  }
+
+  /** Retry: re-read the catalog (the plugin may have changed), then remount. */
+  async retryPluginDashboard() {
+    this.pluginDashboardFailures?.clear();
+    const host = typeof window === 'undefined' ? null : window.WorkspaceSurfaceHost;
+    if (host && typeof host.loadCatalog === 'function') {
+      await Promise.resolve(host.loadCatalog()).catch(() => {});
+    }
+    this.settleDashboardViewMode();
+    if (this.active) this.render();
   }
 
   // Mount the live Workspace config surface into the open MCP/Skills stat modal, showing

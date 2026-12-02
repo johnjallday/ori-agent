@@ -9223,6 +9223,35 @@ button.ws-cmd-rpg-class-card:focus-visible {
   line-height: 1.5;
 }
 
+/* Hidden frame hosts keep their frames (switching dashboard tabs reloads
+   nothing); [hidden] alone loses to the display rule above. */
+.ws-cmd-dashboard-frame-host[hidden],
+.ws-cmd-dashboard-status[hidden] {
+  display: none;
+}
+
+/* A plugin dashboard that could not open: Ori's message, never a blank panel. */
+.ws-cmd-plugin-dashboard-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.ws-cmd-plugin-dashboard-message {
+  flex: 1 1 16rem;
+  margin: 0;
+}
+
+/* A plugin's tab label is manifest text: keep a long one from widening the
+   view switcher. */
+.ws-cmd-view-btn-plugin {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 @media (max-width: 640px) {
   .workspace-surface-modal {
     padding: 0;

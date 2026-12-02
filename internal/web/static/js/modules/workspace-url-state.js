@@ -7,7 +7,7 @@
  * caller (workspace-command.js) is responsible for reading `location.search`,
  * calling `history.pushState`/`replaceState`, and re-rendering.
  *
- * Canonical query params (FR80-81): `mode` (map|files|details|dashboard, replaces the retired
+ * Canonical query params (FR80-81): `mode` (map|files|details|dashboard|plugin:<id>, replaces the retired
  * `view` param), `panel` (`tasks` or `backlog` — PRD workspace-backlog FR59:
  * the global Workspace Map's owning-workspace deep link opens the Backlog
  * drawer this way), `task` (the selected item ID within whichever drawer
@@ -34,6 +34,29 @@ export const MODE = Object.freeze({
   DASHBOARD: 'dashboard'
 });
 const VALID_MODES = new Set(Object.values(MODE));
+
+// A plugin's dashboard tab is the mode `plugin:<plugin id>`: a plugin ships at
+// most one dashboard, so its id names the tab. Like `dashboard`, the value is
+// only checked for shape here; whether this workspace has that plugin's
+// dashboard is the caller's decision once the surface catalog has answered.
+const PLUGIN_DASHBOARD_MODE = /^plugin:[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/;
+const MAX_PLUGIN_DASHBOARD_MODE = 'plugin:'.length + 64;
+
+/** Whether a mode names a plugin's dashboard tab (shape only). */
+export function isPluginDashboardMode(mode) {
+  const value = String(mode || '');
+  return value.length <= MAX_PLUGIN_DASHBOARD_MODE && PLUGIN_DASHBOARD_MODE.test(value);
+}
+
+/** The mode for one plugin's dashboard tab, or '' for a malformed plugin id. */
+export function pluginDashboardMode(pluginId) {
+  const mode = 'plugin:' + String(pluginId || '');
+  return isPluginDashboardMode(mode) ? mode : '';
+}
+
+function validMode(mode) {
+  return VALID_MODES.has(mode) || isPluginDashboardMode(mode);
+}
 // `settings` opens the Manager Settings surface. It is here because pages link
 // to it (setup receipts, the Home's knowledge rows, the folder capability
 // actions): a link that gets sanitized away lands the user on the workspace
@@ -58,7 +81,7 @@ export function parseWorkspaceURLState(search) {
   const params = new URLSearchParams(String(search || '').replace(/^\?/, ''));
   const mode = params.get('mode');
   return {
-    mode: mode && VALID_MODES.has(mode) ? mode : null,
+    mode: mode && validMode(mode) ? mode : null,
     panel: params.get('panel') || '',
     task: params.get('task') || '',
     agent: params.get('agent') || '',
@@ -71,7 +94,7 @@ export function parseWorkspaceURLState(search) {
 export function serializeWorkspaceURLState(state) {
   const params = new URLSearchParams();
   const s = state || {};
-  if (s.mode && VALID_MODES.has(s.mode)) params.set('mode', s.mode);
+  if (s.mode && validMode(s.mode)) params.set('mode', s.mode);
   if (s.panel) params.set('panel', s.panel);
   if (s.task) params.set('task', s.task);
   if (s.agent) params.set('agent', s.agent);
@@ -146,8 +169,8 @@ export function statesEqual(a, b) {
  * the default (FR85).
  */
 export function resolveEffectiveMode(urlMode, localPreferenceMode, defaultMode = MODE.DETAILS) {
-  if (urlMode && VALID_MODES.has(urlMode)) return urlMode;
-  if (localPreferenceMode && VALID_MODES.has(localPreferenceMode)) return localPreferenceMode;
+  if (urlMode && validMode(urlMode)) return urlMode;
+  if (localPreferenceMode && validMode(localPreferenceMode)) return localPreferenceMode;
   return defaultMode;
 }
 

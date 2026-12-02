@@ -331,6 +331,16 @@ func (l *SurfaceLifecycle) registration(installed InstalledPlugin) (workspacesur
 		}
 		registration.Capabilities = append(registration.Capabilities, inert)
 	}
+	// The dashboard shares the owner's one registration, so disable, update and
+	// uninstall unregister it with everything else at the exact same generation
+	// fence, and an unavailable plugin publishes it without a binding.
+	if contribution.Dashboard != nil {
+		capability, binding := dashboardRegistration(installed, unavailable == "")
+		registration.Capabilities = append(registration.Capabilities, capability)
+		if binding != nil {
+			registration.Bindings = append(registration.Bindings, *binding)
+		}
+	}
 	if unavailable != "" {
 		registration.Bindings = nil
 		registration.UnavailableCode = unavailable

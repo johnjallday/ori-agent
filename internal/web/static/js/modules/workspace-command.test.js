@@ -4203,14 +4203,15 @@ test('a dashboard deep link survives until the surface catalog answers', () => {
 });
 
 // FR24: the dashboard frame lives outside the container render() rebuilds, so
-// the dashboard mode must contribute nothing to that container's innerHTML.
+// the dashboard mode must contribute nothing to that container's innerHTML. A
+// plugin dashboard tab lives in the same region, so it renders nothing either.
 test('the dashboard mode renders no body inside the rebuilt command container', () => {
   const commandView = dashboardCommandView({ viewMode: 'dashboard' });
   const source = readFileSync(new URL('./workspace-command.js', import.meta.url), 'utf8');
   assert.match(
     source,
-    /\['tickets', 'files', 'dashboard'\]\.includes\(this\.viewMode\)\s*\?\s*''/,
-    'the dashboard mode must render an empty body like Tickets'
+    /\['tickets', 'files', 'dashboard'\]\.includes\(this\.viewMode\) \|\|\s*isPluginDashboardMode\(this\.viewMode\)\s*\?\s*''/,
+    'the dashboard modes must render an empty body like Tickets'
   );
   assert.equal(commandView.viewMode, 'dashboard');
 });
@@ -12993,4 +12994,255 @@ test('a finished member setup reloads the members tree once and the page never n
   } finally {
     page.restore();
   }
+});
+
+// ---------- plugin dashboards (tasks/prd-plugin-dashboards.md) ----------
+
+const PLUGIN_DASHBOARD_SURFACE = Object.freeze({
+  key: 'plugin:dashboard-demo:dashboard:main',
+  label: 'Releases',
+  placement: 'workspace_view',
+  available: true,
+  plugin: { id: 'dashboard-demo', version: '0.1.0', generation: '4', kind: 'plugin' }
+});
+
+// PRD 4 and 6: the catalog decides which plugin dashboards are attached; the
+// page only turns the plugin-owned full-page surfaces into tabs.
+test('plugin dashboard tabs come only from attached plugin full-page surfaces', () => {
+  const commandView = dashboardCommandView();
+  withSurfaceHost(
+    [
+      {
+        key: DASHBOARD_SURFACE_KEY,
+        available: true,
+        placement: 'workspace_view',
+        plugin: { kind: 'user' }
+      },
+      {
+        ...PLUGIN_DASHBOARD_SURFACE,
+        key: 'plugin:zeta:dashboard:main',
+        label: 'Zeta',
+        plugin: { ...PLUGIN_DASHBOARD_SURFACE.plugin, id: 'zeta' }
+      },
+      PLUGIN_DASHBOARD_SURFACE,
+      {
+        key: 'plugin:demo:tools:main',
+        placement: 'map_modal',
+        plugin: { id: 'demo', kind: 'plugin' }
+      },
+      { key: 'builtin:x:y:z', placement: 'workspace_view', plugin: { id: 'x', kind: 'builtin' } }
+    ],
+    () => {
+      const entries = commandView.pluginDashboardEntries();
+      assert.deepEqual(
+        entries.map(entry => [entry.mode, entry.label]),
+        [
+          ['plugin:dashboard-demo', 'Releases'],
+          ['plugin:zeta', 'Zeta']
+        ]
+      );
+      const switcher = commandView.commandViewSwitchHTML();
+      const order = Array.from(switcher.matchAll(/data-cmd-view-mode="([^"]+)"/g), m => m[1]);
+      assert.deepEqual(order.slice(-3), ['dashboard', 'plugin:dashboard-demo', 'plugin:zeta']);
+    }
+  );
+  // A workspace with no plugin dashboard has no plugin tab.
+  withSurfaceHost([], () => {
+    assert.deepEqual(commandView.pluginDashboardEntries(), []);
+    assert.doesNotMatch(commandView.commandViewSwitchHTML(), /data-cmd-plugin-dashboard/);
+  });
+});
+
+test('a plugin dashboard mode is held while loading and dropped once the catalog lacks it', () => {
+  const commandView = dashboardCommandView();
+  withSurfaceHost(
+    [],
+    () => {
+      assert.equal(
+        commandView.normalizeCommandViewMode('plugin:dashboard-demo'),
+        'plugin:dashboard-demo'
+      );
+    },
+    false
+  );
+  withSurfaceHost([], () => {
+    assert.equal(commandView.normalizeCommandViewMode('plugin:dashboard-demo'), 'details');
+  });
+  withSurfaceHost([PLUGIN_DASHBOARD_SURFACE], () => {
+    assert.equal(
+      commandView.normalizeCommandViewMode('plugin:dashboard-demo'),
+      'plugin:dashboard-demo'
+    );
+    assert.equal(commandView.normalizeCommandViewMode('plugin:not-installed'), 'details');
+  });
+});
+
+// PRD 5: a plugin never changes which view opens first.
+test('a plugin dashboard tab never becomes the landing preference', () => {
+  withRailStorage({}, values => {
+    withSurfaceHost([PLUGIN_DASHBOARD_SURFACE], () => {
+      const commandView = dashboardCommandView();
+      commandView.persistCommandViewMode('plugin:dashboard-demo');
+      assert.equal(values.has('oriWorkspaceCommandViewMode'), false);
+      commandView.persistCommandViewMode('map');
+      assert.equal(values.get('oriWorkspaceCommandViewMode'), 'map');
+      commandView.viewMode = 'plugin:dashboard-demo';
+      assert.equal(commandView.currentURLState().mode, 'plugin:dashboard-demo');
+    });
+  });
+});
+
+class DashboardRegionNode {
+  constructor(tag = 'div') {
+    this.tagName = tag.toUpperCase();
+    this.children = [];
+    this.attributes = new Map();
+    this.listeners = new Map();
+    this.hidden = false;
+    this.style = {};
+    this.textContent = '';
+    this.className = '';
+    this.type = '';
+  }
+  setAttribute(name, value) {
+    this.attributes.set(name, String(value));
+  }
+  getAttribute(name) {
+    return this.attributes.has(name) ? this.attributes.get(name) : null;
+  }
+  hasAttribute(name) {
+    return this.attributes.has(name);
+  }
+  appendChild(child) {
+    this.children.push(child);
+    return child;
+  }
+  append(...children) {
+    this.children.push(...children);
+  }
+  insertBefore(child) {
+    this.children.unshift(child);
+    return child;
+  }
+  get firstChild() {
+    return this.children[0] || null;
+  }
+  addEventListener(type, listener) {
+    this.listeners.set(type, listener);
+  }
+  all() {
+    return this.children.flatMap(child => [child, ...child.all()]);
+  }
+  querySelectorAll(selector) {
+    const name = selector.replace(/^\[|\]$/g, '');
+    return this.all().filter(node => node.hasAttribute(name));
+  }
+  querySelector(selector) {
+    return this.querySelectorAll(selector)[0] || null;
+  }
+}
+
+function withDashboardRegion(surfaces, mountInline, body) {
+  const region = new DashboardRegionNode();
+  const userHost = new DashboardRegionNode();
+  userHost.setAttribute('data-cmd-dashboard-host', '');
+  const userStatus = new DashboardRegionNode();
+  userStatus.setAttribute('data-cmd-dashboard-status', '');
+  region.append(userStatus, userHost);
+  const originalDocument = globalThis.document;
+  const originalWindow = globalThis.window;
+  globalThis.document = {
+    getElementById: id => (id === 'workspace-detail-dashboard-surface' ? region : null),
+    createElement: tag => new DashboardRegionNode(tag)
+  };
+  const host = {
+    surfaces,
+    catalogLoaded: true,
+    mountInline,
+    unmountInline: () => Promise.resolve(true),
+    loadCatalog: () => Promise.resolve(surfaces),
+    setInlineVisible(key) {
+      this.visible = key;
+    }
+  };
+  globalThis.window = { WorkspaceSurfaceHost: host };
+  return Promise.resolve(body({ region, userHost, host })).finally(() => {
+    globalThis.document = originalDocument;
+    globalThis.window = originalWindow;
+  });
+}
+
+const flushDashboard = () => new Promise(resolve => setTimeout(resolve, 0));
+
+// PRD 15: a plugin page that cannot open never leaves a blank panel. Ori names
+// the plugin and offers Retry; a background re-render does not retry on its own.
+test('a plugin dashboard that cannot open shows Ori’s message naming the plugin, with Retry', async () => {
+  const mounts = [];
+  let succeed = false;
+  await withDashboardRegion(
+    [PLUGIN_DASHBOARD_SURFACE],
+    (key, container, options) => {
+      mounts.push({ key, container, options });
+      return Promise.resolve(succeed);
+    },
+    async ({ region, userHost, host }) => {
+      const commandView = dashboardCommandView({ viewMode: 'plugin:dashboard-demo', active: true });
+      commandView.render = () => commandView.syncDashboardView();
+      commandView.syncDashboardView();
+      await flushDashboard();
+
+      assert.equal(region.hidden, false);
+      assert.equal(userHost.hidden, true, 'the user dashboard host stayed on screen');
+      assert.equal(host.visible, PLUGIN_DASHBOARD_SURFACE.key);
+      assert.equal(region.getAttribute('aria-label'), 'Releases');
+      assert.equal(mounts.length, 1);
+      assert.equal(mounts[0].key, PLUGIN_DASHBOARD_SURFACE.key);
+      assert.deepEqual(mounts[0].options, { probe: true });
+      const status = region.querySelector('[data-cmd-plugin-dashboard-status]');
+      assert.equal(status.hidden, false, 'no message was shown');
+      const message = region.querySelector('[data-cmd-plugin-dashboard-message]').textContent;
+      assert.match(message, /Releases/);
+      assert.match(message, /dashboard-demo plugin/);
+      const retry = region.querySelector('[data-cmd-plugin-dashboard-retry]');
+      assert.equal(retry.textContent, 'Retry');
+
+      // A background re-render shows the same failure without retrying.
+      commandView.syncDashboardView();
+      await flushDashboard();
+      assert.equal(mounts.length, 1, 'a re-render retried a broken page');
+
+      // Retry tries again; a successful mount hides the message.
+      succeed = true;
+      await retry.listeners.get('click')();
+      await flushDashboard();
+      assert.equal(mounts.length, 2);
+      assert.equal(status.hidden, true);
+      assert.equal(mounts[1].container.hidden, false);
+    }
+  );
+});
+
+test('the user dashboard tab hides plugin dashboard frames and messages', async () => {
+  await withDashboardRegion(
+    [
+      { key: DASHBOARD_SURFACE_KEY, available: true, plugin: { kind: 'user' } },
+      PLUGIN_DASHBOARD_SURFACE
+    ],
+    () => Promise.resolve(false),
+    async ({ region, userHost, host }) => {
+      const commandView = dashboardCommandView({ viewMode: 'plugin:dashboard-demo' });
+      commandView.syncDashboardView();
+      await flushDashboard();
+      const pluginHost = region.querySelector('[data-cmd-plugin-dashboard-host]');
+      assert.ok(pluginHost);
+
+      commandView.viewMode = 'dashboard';
+      commandView.syncDashboardView();
+      await flushDashboard();
+      assert.equal(host.visible, DASHBOARD_SURFACE_KEY);
+      assert.equal(userHost.hidden, false);
+      assert.equal(pluginHost.hidden, true);
+      assert.equal(region.querySelector('[data-cmd-plugin-dashboard-status]').hidden, true);
+    }
+  );
 });

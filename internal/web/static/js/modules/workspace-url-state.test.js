@@ -9,7 +9,9 @@ import {
   resolveEffectiveMode,
   buildReturnTarget,
   isSafeReturnTarget,
-  buildWorkspaceURL
+  buildWorkspaceURL,
+  isPluginDashboardMode,
+  pluginDashboardMode
 } from './workspace-url-state.js';
 
 test('parseWorkspaceURLState reads all canonical params (FR80)', () => {
@@ -218,6 +220,31 @@ test('the dashboard view mode round-trips through the URL', () => {
   assert.equal(sanitizeWorkspaceURLState({ mode: MODE.DASHBOARD }).state.mode, MODE.DASHBOARD);
   // Tickets has never been URL-addressable and is unchanged by this feature.
   assert.equal(parseWorkspaceURLState('?mode=tickets').mode, null);
+});
+
+// A plugin dashboard tab survives reload and sharing as `plugin:<id>`. Only
+// the shape is checked here; the page drops it if the plugin is not attached.
+test('a plugin dashboard view mode round-trips through the URL', () => {
+  assert.equal(pluginDashboardMode('dashboard-demo'), 'plugin:dashboard-demo');
+  assert.equal(parseWorkspaceURLState('?mode=plugin:dashboard-demo').mode, 'plugin:dashboard-demo');
+  assert.equal(
+    serializeWorkspaceURLState({ mode: 'plugin:dashboard-demo' }),
+    'mode=plugin%3Adashboard-demo'
+  );
+  assert.equal(resolveEffectiveMode('plugin:dashboard-demo', MODE.MAP), 'plugin:dashboard-demo');
+  for (const malformed of [
+    'plugin:',
+    'plugin:Upper',
+    'plugin:a b',
+    'plugin:../x',
+    'plugin:' + 'a'.repeat(65),
+    'plugins:x',
+    'user:ori.dashboard'
+  ]) {
+    assert.equal(isPluginDashboardMode(malformed), false, malformed);
+    assert.equal(parseWorkspaceURLState('?mode=' + encodeURIComponent(malformed)).mode, null);
+  }
+  assert.equal(pluginDashboardMode('Bad Id'), '');
 });
 
 test('buildReturnTarget produces a relative, workspace-scoped path (FR92)', () => {

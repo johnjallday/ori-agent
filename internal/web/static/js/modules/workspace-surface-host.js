@@ -62,12 +62,18 @@ export class WorkspaceSurfaceHost {
     // yet" look identical, and callers gating UI on it need to tell them apart.
     this.catalogLoaded = false;
     this.active = null;
-    // A surface mounted inline as a workspace view mode. Independent of
-    // this.active so a modal can open over a dashboard without tearing it down.
-    this.inline = null;
-    // In-flight mount, so concurrent mount requests serialize instead of each
-    // appending their own frame.
-    this.inlineMounting = null;
+    // Surfaces mounted inline as workspace view modes (the user's dashboard and
+    // any plugin dashboards), by surface key, each in its own container.
+    // Independent of this.active so a modal can open over a dashboard without
+    // tearing it down, and of each other so switching tabs reloads nothing.
+    this.inlineMounts = new Map();
+    // The most recently mounted inline surface, which `inline` reports.
+    this.lastInlineKey = '';
+    // The inline surface on screen; the others are told they are hidden.
+    this.visibleInlineKey = null;
+    // In-flight mounts by key, so concurrent mount requests for one surface
+    // serialize instead of each appending their own frame.
+    this.inlineMounting = new Map();
     this.loading = null;
     this.mapVisible = false;
     this.documentVisible = this.document?.visibilityState !== 'hidden';
@@ -77,6 +83,11 @@ export class WorkspaceSurfaceHost {
       this.setDocumentVisible(this.document?.visibilityState !== 'hidden');
     };
     this.document?.addEventListener?.('visibilitychange', this._boundVisibility);
+  }
+
+  /** The most recently mounted inline surface record, or null. */
+  get inline() {
+    return (this.lastInlineKey && this.inlineMounts.get(this.lastInlineKey)) || null;
   }
 
   async loadCatalog() {
@@ -256,8 +267,31 @@ export class WorkspaceSurfaceHost {
   setDocumentVisible(visible) {
     this.documentVisible = Boolean(visible);
     this.active?.bridge?.visibility(this.documentVisible);
-    this.inline?.bridge?.visibility(this.documentVisible);
+    this._announceInlineVisibility();
     this._schedulePolling();
+  }
+
+  /**
+   * Name the inline surface on screen ('' for none). Hidden dashboards keep
+   * their frames and sessions but are told they are hidden, so a well-behaved
+   * page pauses its own work. Until this is first called every mounted frame
+   * is treated as visible, which is the single-dashboard behaviour.
+   */
+  setInlineVisible(surfaceKey) {
+    const next = text(surfaceKey);
+    if (next === this.visibleInlineKey) return;
+    this.visibleInlineKey = next;
+    this._announceInlineVisibility();
+  }
+
+  _inlineShown(key) {
+    return this.visibleInlineKey === null || this.visibleInlineKey === key;
+  }
+
+  _announceInlineVisibility() {
+    for (const [key, record] of this.inlineMounts) {
+      record.bridge?.visibility(this.documentVisible && this._inlineShown(key));
+    }
   }
 
   async open(surfaceKey, trigger = null) {
@@ -395,51 +429,63 @@ export class WorkspaceSurfaceHost {
    *
    * Mounting is idempotent: re-mounting the same surface into the same still-
    * populated container is a no-op. The caller can therefore call this on every
-   * render without reloading the frame or dropping its bridge.
+   * render without reloading the frame or dropping its bridge. Each surface
+   * keeps its own frame, so mounting one dashboard never unmounts another.
+   *
+   * `probe: true` fetches the entry document before placing the frame, so a
+   * page Ori cannot serve (a missing entry file, an invalidated session) is
+   * reported as a failed mount instead of an error body inside the frame.
    */
-  async mountInline(surfaceKey, container) {
+  async mountInline(surfaceKey, container, options = {}) {
     if (!container || !this.document || !this.fetch) return false;
-    // Mounts are serialized. render() can fire again while the first mount is
-    // still awaiting its session response, and two concurrent mounts would each
-    // see an empty slot and append their own frame — leaving two live
-    // dashboards stacked in the container, only one of them tracked.
-    const previous = this.inlineMounting;
+    const key = text(surfaceKey);
+    // Mounts of one surface are serialized. render() can fire again while the
+    // first mount is still awaiting its session response, and two concurrent
+    // mounts would each see an empty slot and append their own frame — leaving
+    // two live dashboards stacked in the container, only one of them tracked.
+    const previous = this.inlineMounting.get(key);
     const attempt = (async () => {
       if (previous) await previous.catch(() => {});
-      return this._mountInlineOnce(surfaceKey, container);
+      return this._mountInlineOnce(key, container, options);
     })();
-    this.inlineMounting = attempt;
+    this.inlineMounting.set(key, attempt);
     try {
       return await attempt;
     } finally {
-      if (this.inlineMounting === attempt) this.inlineMounting = null;
+      if (this.inlineMounting.get(key) === attempt) this.inlineMounting.delete(key);
     }
   }
 
-  async _mountInlineOnce(surfaceKey, container) {
+  async _mountInlineOnce(surfaceKey, container, options = {}) {
     const surface = this.surfaces.find(item => item?.key === surfaceKey);
     if (!surface || surface.available === false) return false;
 
-    const mounted = this.inline;
-    if (
-      mounted &&
-      mounted.surface?.key === surfaceKey &&
-      mounted.container === container &&
-      mounted.frame?.parentNode === container
-    ) {
+    const mounted = this.inlineMounts.get(surfaceKey);
+    if (mounted && mounted.container === container && mounted.frame?.parentNode === container) {
+      this.lastInlineKey = surfaceKey;
       return true;
     }
-    await this.unmountInline();
+    await this.unmountInline(surfaceKey);
 
-    const opened = await this._request(
-      '/api/workspaces/' +
-        encodeURIComponent(this.workspaceId) +
-        '/surfaces/' +
-        encodeURIComponent(surface.key) +
-        '/sessions',
-      { method: 'POST' }
-    );
+    let opened;
+    try {
+      opened = await this._request(
+        '/api/workspaces/' +
+          encodeURIComponent(this.workspaceId) +
+          '/surfaces/' +
+          encodeURIComponent(surface.key) +
+          '/sessions',
+        { method: 'POST' }
+      );
+    } catch (error) {
+      if (options.probe) return false;
+      throw error;
+    }
     if (!opened?.session || !opened?.frame_url) return false;
+    if (options.probe && !(await this._entryServes(opened.frame_url))) {
+      await this._closeHeadlessSession(opened.session);
+      return false;
+    }
 
     const frame = createElement(this.document, 'iframe', 'workspace-surface-frame-inline');
     frame.title = text(surface.label);
@@ -480,30 +526,64 @@ export class WorkspaceSurfaceHost {
       onRequest: request => this._handleFrameRequest(request, record)
     });
 
-    this.inline = record;
-    frame.addEventListener('load', () => record.bridge.start(), { once: true });
+    this.inlineMounts.set(surfaceKey, record);
+    this.lastInlineKey = surfaceKey;
+    frame.addEventListener(
+      'load',
+      () => {
+        record.bridge.start();
+      },
+      { once: true }
+    );
     this._schedulePolling();
     return true;
   }
 
-  async unmountInline() {
-    const mounted = this.inline;
-    if (!mounted) return false;
-    this.inline = null;
-    mounted.bridge?.destroy();
-    mounted.frame?.remove();
-    this._schedulePolling();
-    if (mounted.session && this.fetch) {
-      void this.fetch('/api/workspace-surfaces/sessions', {
-        method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session: mounted.session })
-      }).catch(() => {});
+  /**
+   * Whether the entry document a session points at is actually served. The
+   * frame token authorizes assets only, so this GET reads nothing a frame
+   * could not; it exists so a broken page becomes Ori's message, not a blank
+   * or error-text panel.
+   */
+  async _entryServes(frameURL) {
+    try {
+      const response = await this.fetch(frameURL, { credentials: 'omit' });
+      const type = text(response?.headers?.get?.('Content-Type'));
+      return Boolean(response?.ok) && type.toLowerCase().startsWith('text/html');
+    } catch (_error) {
+      return false;
     }
-    return true;
   }
 
-  /** The surface currently mounted inline, if any. */
+  /**
+   * Unmount one inline surface, or every inline surface when no key is given.
+   * Resolves true when something was unmounted.
+   */
+  async unmountInline(surfaceKey) {
+    const keys =
+      surfaceKey === undefined ? Array.from(this.inlineMounts.keys()) : [text(surfaceKey)];
+    let unmounted = false;
+    for (const key of keys) {
+      const mounted = this.inlineMounts.get(key);
+      if (!mounted) continue;
+      unmounted = true;
+      this.inlineMounts.delete(key);
+      if (this.lastInlineKey === key) this.lastInlineKey = '';
+      mounted.bridge?.destroy();
+      mounted.frame?.remove();
+      if (mounted.session && this.fetch) {
+        void this.fetch('/api/workspace-surfaces/sessions', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ session: mounted.session })
+        }).catch(() => {});
+      }
+    }
+    if (unmounted) this._schedulePolling();
+    return unmounted;
+  }
+
+  /** The surface most recently mounted inline, if any. */
   inlineSurfaceKey() {
     return text(this.inline?.surface?.key);
   }
@@ -765,18 +845,25 @@ export class WorkspaceSurfaceHost {
     this.active.surface = current;
   }
 
-  // A dashboard deleted from the workspace folder while it is open disappears
-  // from the catalog. Tear the frame down rather than leaving a live bridge
-  // pointed at a surface the server no longer resolves.
+  // A dashboard deleted from the workspace folder, or a plugin dashboard whose
+  // plugin was disabled, uninstalled or detached, disappears from the catalog.
+  // A plugin update changes its generation. Either way tear the frame down
+  // rather than leave a live bridge pointed at a session the server has
+  // already closed; the page mounts the current generation afresh.
   _reconcileInlineSurface() {
-    if (!this.inline) return;
-    const current = this.surfaces.find(surface => surface?.key === this.inline.surface?.key);
-    if (!current || current.available === false) {
-      this.inline.bridge?.invalidate?.('session_invalidated');
-      void this.unmountInline();
-      return;
+    for (const [key, record] of Array.from(this.inlineMounts)) {
+      const current = this.surfaces.find(surface => surface?.key === key);
+      if (
+        !current ||
+        current.available === false ||
+        text(current.plugin?.generation) !== text(record.surface?.plugin?.generation)
+      ) {
+        record.bridge?.invalidate?.('session_invalidated');
+        void this.unmountInline(key);
+        continue;
+      }
+      record.surface = current;
     }
-    this.inline.surface = current;
   }
 
   _schedulePolling() {
@@ -784,7 +871,8 @@ export class WorkspaceSurfaceHost {
       this.cancelSchedule?.(this.pollTimer);
       this.pollTimer = null;
     }
-    if (!this.documentVisible || (!this.mapVisible && !this.active && !this.inline)) return;
+    if (!this.documentVisible || (!this.mapVisible && !this.active && this.inlineMounts.size === 0))
+      return;
     const seconds = this.active
       ? Math.max(1, Math.min(60, Number(this.active.surface?.polling?.open_seconds || 1)))
       : Math.max(

@@ -214,10 +214,11 @@ func TestRegistryReturnsDefensiveCopies(t *testing.T) {
 	}
 }
 
-// workspace_view renders a surface as a permanent full-panel view mode. v1
-// reserves it for user-authored dashboards; a plugin must not be able to claim
-// one by declaring the placement.
-func TestWorkspaceViewPlacementIsReservedForUserSurfaces(t *testing.T) {
+// workspace_view renders a surface as a permanent full-panel view mode. It is
+// open to user dashboards and to a plugin's one dashboard (whether a plugin
+// capability surface may ask for it is the manifest validator's decision, not
+// the registry's). A builtin owner still cannot claim it.
+func TestWorkspaceViewPlacementIsReservedForDashboards(t *testing.T) {
 	inlineSurface := Surface{
 		ID: "main", Label: "Dashboard", Icon: Icon{Kind: "host", Value: "grid"},
 		Placement: PlacementWorkspaceView, Modal: Modal{Width: 1200, Height: 800},
@@ -238,14 +239,14 @@ func TestWorkspaceViewPlacementIsReservedForUserSurfaces(t *testing.T) {
 		}
 	}
 
-	for _, kind := range []OwnerKind{OwnerPlugin, OwnerBuiltin} {
-		err := ValidateRegistration(registrationFor(kind))
-		if err == nil || !strings.Contains(err.Error(), "reserved for user-authored surfaces") {
-			t.Fatalf("%s owner claimed the workspace_view placement: %v", kind, err)
-		}
+	err := ValidateRegistration(registrationFor(OwnerBuiltin))
+	if err == nil || !strings.Contains(err.Error(), "reserved for user and plugin dashboards") {
+		t.Fatalf("builtin owner claimed the workspace_view placement: %v", err)
 	}
-	if err := ValidateRegistration(registrationFor(OwnerUser)); err != nil {
-		t.Fatalf("user owner was refused the workspace_view placement: %v", err)
+	for _, kind := range []OwnerKind{OwnerUser, OwnerPlugin} {
+		if err := ValidateRegistration(registrationFor(kind)); err != nil {
+			t.Fatalf("%s owner was refused the workspace_view placement: %v", kind, err)
+		}
 	}
 
 	// The placement restriction must not weaken the general placement check.

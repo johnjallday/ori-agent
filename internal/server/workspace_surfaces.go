@@ -41,9 +41,17 @@ func (b *ServerBuilder) wireWorkspaceSurfaces() {
 		if err != nil || ws == nil {
 			return false
 		}
-		record, attached := ws.GetInstalledCapability(surface.Capability.ID)
-		if !attached || record.Owner == nil || !record.Owner.MatchesPlugin(surface.Owner.ID) {
-			return false
+		if plugin.IsDashboardSurface(surface) {
+			// A plugin dashboard has its own attachment rule: the plugin's Home,
+			// or a workspace carrying one of its capabilities.
+			if !plugin.DashboardAttachedTo(ws, surface.Owner.ID) {
+				return false
+			}
+		} else {
+			record, attached := ws.GetInstalledCapability(surface.Capability.ID)
+			if !attached || record.Owner == nil || !record.Owner.MatchesPlugin(surface.Owner.ID) {
+				return false
+			}
 		}
 		installed, err := b.pluginHandler.Manager().List()
 		if err != nil {

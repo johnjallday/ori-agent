@@ -23,14 +23,24 @@ func resolvePluginAssetDigest(descriptor PluginDescriptor) (string, error) {
 		return "", nil
 	}
 	roots := make(map[string]struct{})
+	entries := []string{}
 	for _, capability := range descriptor.WorkspaceSurfaces.Capabilities {
 		for _, surface := range capability.Surfaces {
-			if !safeContributionPath(surface.EntryAsset) {
-				return "", errors.New("plugin UI entry asset path is invalid")
-			}
-			parts := strings.Split(surface.EntryAsset, "/")
-			roots[parts[0]] = struct{}{}
+			entries = append(entries, surface.EntryAsset)
 		}
+	}
+	// A dashboard's files are browser code like any surface's, so they are in
+	// the digest: changing the page changes the fingerprint, which is both the
+	// frame's asset version and what makes an update ask again.
+	if dashboard := descriptor.WorkspaceSurfaces.Dashboard; dashboard != nil {
+		entries = append(entries, dashboard.EntryAsset)
+	}
+	for _, entry := range entries {
+		if !safeContributionPath(entry) {
+			return "", errors.New("plugin UI entry asset path is invalid")
+		}
+		parts := strings.Split(entry, "/")
+		roots[parts[0]] = struct{}{}
 	}
 	type asset struct {
 		path string

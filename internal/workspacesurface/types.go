@@ -36,10 +36,10 @@ const (
 	// PlacementWorkspaceView renders the surface inline, as its own workspace
 	// view mode beside Details, Map, and Tickets, rather than as a modal.
 	//
-	// v1 restricts this placement to OwnerUser. Plugin surfaces already have two
-	// working placements, and giving an installed plugin a permanent full-panel
-	// view is a larger product decision than this feature needs to make; keeping
-	// the restriction confines the blast radius to user-authored dashboards.
+	// It is open to user-authored dashboards and to an installed plugin's one
+	// dashboard (a top-level manifest declaration the plugin lifecycle turns
+	// into this placement). A plugin's capability surfaces cannot ask for it,
+	// and builtin owners are refused. Every owner gets the same frame.
 	PlacementWorkspaceView = "workspace_view"
 )
 
@@ -311,8 +311,8 @@ func validateRegistration(reg Registration) error {
 			}
 			// Placement is validated without the owner in validateSurface;
 			// workspace_view additionally depends on who owns the surface.
-			if surface.Placement == PlacementWorkspaceView && reg.Owner.Kind != OwnerUser {
-				return fmt.Errorf("workspace surface %q placement %q is reserved for user-authored surfaces", surface.ID, PlacementWorkspaceView)
+			if surface.Placement == PlacementWorkspaceView && reg.Owner.Kind != OwnerUser && reg.Owner.Kind != OwnerPlugin {
+				return fmt.Errorf("workspace surface %q placement %q is reserved for user and plugin dashboards", surface.ID, PlacementWorkspaceView)
 			}
 			surfaces[localKey] = surface
 		}

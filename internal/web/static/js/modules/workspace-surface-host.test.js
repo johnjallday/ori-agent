@@ -817,3 +817,145 @@ test('opening and closing a modal leaves an inline mount intact', async () => {
   assert.equal(bridge.destroyed, false);
   assert.equal(find(container, 'iframe'), frame);
 });
+
+// ---------- plugin dashboards: several inline frames at once ----------
+
+const PLUGIN_DASHBOARD_KEY = 'plugin:dashboard-demo:dashboard:main';
+
+function pluginDashboardSurface(overrides = {}) {
+  return dashboardSurface({
+    key: PLUGIN_DASHBOARD_KEY,
+    plugin: { id: 'dashboard-demo', version: '0.1.0', generation: '4', kind: 'plugin' },
+    label: 'Releases',
+    ...overrides
+  });
+}
+
+// Serve the entry document a probe asks for, as the frame asset route does.
+function servingEntries(host, { entryStatus = 200, entryType = 'text/html; charset=utf-8' } = {}) {
+  const base = host.fetch;
+  const probes = [];
+  host.fetch = async (path, options = {}) => {
+    if (path.startsWith('/api/workspace-surfaces/frames/') && !options.method) {
+      probes.push(path);
+      return {
+        ok: entryStatus >= 200 && entryStatus < 300,
+        status: entryStatus,
+        headers: { get: name => (name === 'Content-Type' ? entryType : null) },
+        async json() {
+          return {};
+        }
+      };
+    }
+    return base(path, options);
+  };
+  return probes;
+}
+
+async function twoDashboards() {
+  const context = makeHost();
+  await context.host.loadCatalog();
+  context.host.surfaces = [...context.host.surfaces, dashboardSurface(), pluginDashboardSurface()];
+  const probes = servingEntries(context.host);
+  const userContainer = new NodeFake('div');
+  const pluginContainer = new NodeFake('div');
+  assert.equal(await context.host.mountInline(DASHBOARD_KEY, userContainer), true);
+  assert.equal(
+    await context.host.mountInline(PLUGIN_DASHBOARD_KEY, pluginContainer, { probe: true }),
+    true
+  );
+  return { ...context, userContainer, pluginContainer, probes };
+}
+
+// Switching between the user's dashboard and a plugin's must not reload
+// either: each keeps its own frame and session.
+test('two dashboards stay mounted side by side in their own containers', async () => {
+  const { host, userContainer, pluginContainer, probes } = await twoDashboards();
+  const userRecord = host.inlineMounts.get(DASHBOARD_KEY);
+  const pluginRecord = host.inlineMounts.get(PLUGIN_DASHBOARD_KEY);
+  assert.ok(userRecord && pluginRecord, 'both dashboards should be tracked');
+  assert.equal(find(userContainer, 'iframe'), userRecord.frame);
+  assert.equal(find(pluginContainer, 'iframe'), pluginRecord.frame);
+  assert.equal(
+    userRecord.bridge.destroyed,
+    false,
+    'mounting the plugin tore down the user dashboard'
+  );
+  assert.equal(probes.length, 1, 'only the probed mount fetched its entry document');
+
+  // Re-mounting the user dashboard is still a no-op.
+  assert.equal(await host.mountInline(DASHBOARD_KEY, userContainer), true);
+  assert.equal(host.inlineMounts.get(DASHBOARD_KEY), userRecord);
+
+  // Unmounting one leaves the other.
+  assert.equal(await host.unmountInline(PLUGIN_DASHBOARD_KEY), true);
+  assert.equal(pluginRecord.bridge.destroyed, true);
+  assert.equal(find(pluginContainer, 'iframe'), null);
+  assert.equal(host.inlineMounts.get(DASHBOARD_KEY), userRecord);
+  assert.equal(userRecord.bridge.destroyed, false);
+});
+
+test('a hidden dashboard is told it is hidden and the shown one that it is visible', async () => {
+  const { host } = await twoDashboards();
+  const userBridge = host.inlineMounts.get(DASHBOARD_KEY).bridge;
+  const pluginBridge = host.inlineMounts.get(PLUGIN_DASHBOARD_KEY).bridge;
+  host.setInlineVisible(PLUGIN_DASHBOARD_KEY);
+  assert.equal(userBridge.visibilityValues.at(-1), false);
+  assert.equal(pluginBridge.visibilityValues.at(-1), true);
+  host.setInlineVisible('');
+  assert.equal(pluginBridge.visibilityValues.at(-1), false);
+  host.setInlineVisible(DASHBOARD_KEY);
+  host.setDocumentVisible(false);
+  assert.equal(userBridge.visibilityValues.at(-1), false, 'a hidden page is never visible');
+});
+
+// PRD 16: a disabled or detached plugin leaves the catalog; an update changes
+// its generation. Either way the open frame is closed, and only that one.
+test('a plugin dashboard whose plugin changes or leaves is closed', async () => {
+  const { host, pluginContainer } = await twoDashboards();
+  const userBridge = host.inlineMounts.get(DASHBOARD_KEY).bridge;
+  const pluginBridge = host.inlineMounts.get(PLUGIN_DASHBOARD_KEY).bridge;
+
+  host.surfaces = host.surfaces.map(surface =>
+    surface.key === PLUGIN_DASHBOARD_KEY
+      ? { ...surface, plugin: { ...surface.plugin, generation: '5' } }
+      : surface
+  );
+  host._reconcileActiveSurface();
+  await Promise.resolve();
+  assert.equal(pluginBridge.destroyed, true, 'an updated plugin kept its old frame');
+  assert.equal(find(pluginContainer, 'iframe'), null);
+  assert.equal(userBridge.destroyed, false, 'the user dashboard was closed with the plugin');
+
+  assert.equal(
+    await host.mountInline(PLUGIN_DASHBOARD_KEY, pluginContainer, { probe: true }),
+    true
+  );
+  const remounted = host.inlineMounts.get(PLUGIN_DASHBOARD_KEY).bridge;
+  host.surfaces = host.surfaces.filter(surface => surface.key !== PLUGIN_DASHBOARD_KEY);
+  host._reconcileActiveSurface();
+  await Promise.resolve();
+  assert.equal(remounted.destroyed, true, 'a disabled plugin kept its frame');
+  assert.equal(host.inlineMounts.has(PLUGIN_DASHBOARD_KEY), false);
+});
+
+// PRD 15: a page Ori cannot serve is a failed mount, never a frame showing an
+// error body. The session it opened is closed again.
+test('a probed mount whose entry document is not served places no frame', async () => {
+  const { host, calls } = makeHost();
+  await host.loadCatalog();
+  host.surfaces = [...host.surfaces, pluginDashboardSurface()];
+  servingEntries(host, { entryStatus: 404, entryType: 'application/json' });
+  const container = new NodeFake('div');
+  assert.equal(await host.mountInline(PLUGIN_DASHBOARD_KEY, container, { probe: true }), false);
+  assert.equal(find(container, 'iframe'), null);
+  assert.equal(host.inlineMounts.size, 0);
+  const closed = calls.filter(
+    call => call.path === '/api/workspace-surfaces/sessions' && call.options.method === 'DELETE'
+  );
+  assert.equal(closed.length, 1, 'the refused mount left its session open');
+
+  // A refused session is a failed mount too, not a thrown error.
+  host.fetch = async () => response(404, { code: 'surface_unavailable', message: 'No.' });
+  assert.equal(await host.mountInline(PLUGIN_DASHBOARD_KEY, container, { probe: true }), false);
+});

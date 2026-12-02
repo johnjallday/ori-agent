@@ -7,12 +7,14 @@ export function chromeText(value) {
   );
 }
 
-// The header holds the workspace's own views. There is no "More views" menu:
-// Plans was its only item, and a workspace with no Plans has no Plans
-// destination (an existing one is reached from Tickets).
+// The header holds the workspace's own views, then the user's own dashboard,
+// then any plugin dashboards (`pluginDashboards`: [{ mode, label }], already
+// in catalog order). A plugin's label is manifest text and is escaped; Ori's
+// own labels are constants.
 export function workspaceNavigationHTML({
   mode,
   dashboard = false,
+  pluginDashboards = [],
   musicHome = false,
   ticketCount = '—',
   ticketDescription = '',
@@ -25,12 +27,21 @@ export function workspaceNavigationHTML({
     ['tickets', 'Tickets'],
     ...(dashboard ? [['dashboard', musicHome ? 'Custom dashboard' : 'Dashboard']] : [])
   ];
+  const plugins = (Array.isArray(pluginDashboards) ? pluginDashboards : []).filter(
+    entry => entry && typeof entry.mode === 'string' && entry.mode
+  );
   return (
     '<nav class="ws-cmd-view-switch" aria-label="Workspace views">' +
     modes
       .map(
         ([key, label]) =>
           `<button type="button" class="ws-cmd-view-btn${mode === key ? ' is-active' : ''}${key === 'tickets' && ticketAlert ? ' is-alert' : ''}" data-cmd-view-mode="${key}" aria-pressed="${mode === key}"${key === 'tickets' && ticketDescription ? ` title="${chromeText(ticketDescription)}"` : ''}>${label}${key === 'tickets' ? ` <span data-cmd-ticket-count>${chromeText(ticketCount)}</span>` : ''}</button>`
+      )
+      .join('') +
+    plugins
+      .map(
+        entry =>
+          `<button type="button" class="ws-cmd-view-btn ws-cmd-view-btn-plugin${mode === entry.mode ? ' is-active' : ''}" data-cmd-view-mode="${chromeText(entry.mode)}" data-cmd-plugin-dashboard aria-pressed="${mode === entry.mode}" title="${chromeText(entry.label)}">${chromeText(entry.label)}</button>`
       )
       .join('') +
     '<span class="ws-cmd-program-destinations" data-cmd-program-destinations></span>' +

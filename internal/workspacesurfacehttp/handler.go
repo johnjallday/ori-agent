@@ -191,6 +191,10 @@ type catalogPlugin struct {
 	ID         string `json:"id"`
 	Version    string `json:"version"`
 	Generation string `json:"generation"`
+	// Kind is the owner kind: "plugin", "builtin", or "user". The page orders
+	// dashboard tabs by it (the user's own first, then plugins') and names the
+	// plugin in a plugin dashboard's failure message.
+	Kind string `json:"kind"`
 }
 
 func (h *Handler) Catalog(w http.ResponseWriter, r *http.Request) {
@@ -261,8 +265,11 @@ func (h *Handler) dashboardSurface(workspaceID string) (workspacesurface.Registe
 
 func (h *Handler) catalogItem(ctx context.Context, workspaceID string, surface workspacesurface.RegisteredSurface, binding workspacesurface.Binding) catalogSurface {
 	item := catalogSurface{
-		Key:          surface.Key,
-		Plugin:       catalogPlugin{ID: surface.Owner.ID, Version: surface.Owner.Version, Generation: strconv.FormatUint(surface.Owner.Generation, 10)},
+		Key: surface.Key,
+		Plugin: catalogPlugin{
+			ID: surface.Owner.ID, Version: surface.Owner.Version,
+			Generation: strconv.FormatUint(surface.Owner.Generation, 10), Kind: string(surface.Owner.Kind),
+		},
 		CapabilityID: surface.Capability.ID, SurfaceID: surface.Surface.ID,
 		Label: surface.Surface.Label, Description: surface.Surface.Description,
 		Icon: surface.Surface.Icon, Placement: surface.Surface.Placement,
