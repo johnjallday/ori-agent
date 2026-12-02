@@ -6,6 +6,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/config"
 	"github.com/johnjallday/ori-agent/internal/logger"
+	"github.com/johnjallday/ori-agent/internal/outsidefetch"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/session"
@@ -144,6 +145,9 @@ func (b *ServerBuilder) wireWorkspaceSurfaces() {
 		})
 		lifecycle.SetStateStore(state)
 		lifecycle.SetDashboardDataRuntime(dashboardData)
+		// One fetcher for every dashboard, so the rate limit and reuse cache
+		// hold across registrations.
+		lifecycle.SetOutsideFetcher(outsidefetch.New())
 		lifecycle.SetSessionInvalidator(func(pluginID string, generation uint64) {
 			b.workspaceSurfaceHandler.InvalidateOwner(pluginID, generation)
 		})

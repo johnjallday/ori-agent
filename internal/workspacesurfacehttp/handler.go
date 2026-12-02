@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
+	"github.com/johnjallday/ori-agent/internal/outsidefetch"
 	"github.com/johnjallday/ori-agent/internal/userprofile"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 	"github.com/johnjallday/ori-agent/internal/workspacedashboard"
@@ -466,6 +467,11 @@ func (h *Handler) InvokeOperation(w http.ResponseWriter, r *http.Request) {
 		if isPluginDashboard(surface) {
 			if _, isDataGroup := workspacedashboard.GroupForOperation(operationID); isDataGroup {
 				respondError(w, http.StatusForbidden, CodeDataGroupNotDeclared, "This page did not declare that data, so Ori does not send it.")
+				return
+			}
+			// A page that declared no outside hosts may not fetch at all.
+			if operationID == outsidefetch.OperationID {
+				respondError(w, http.StatusForbidden, outsidefetch.CodeHostNotDeclared, "This page declared no outside hosts, so Ori fetches nothing for it.")
 				return
 			}
 		}

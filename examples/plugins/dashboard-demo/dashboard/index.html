@@ -29,6 +29,18 @@
         <p class="empty" data-tickets-empty hidden>No open tickets.</p>
       </section>
 
+      <section aria-labelledby="holidays-heading">
+        <h2 id="holidays-heading">Dates to plan around</h2>
+        <p class="sub">
+          Upcoming public holidays in the United States, from date.nager.at. Ori fetches them for
+          this page, because the manifest declares that host.
+        </p>
+        <ul data-holidays aria-live="polite"></ul>
+        <p class="empty" data-holidays-empty hidden>No holidays found.</p>
+        <button type="button" data-try-undeclared>Ask an undeclared host</button>
+        <p class="result" data-undeclared-result aria-live="polite"></p>
+      </section>
+
       <section aria-labelledby="refusal-heading">
         <h2 id="refusal-heading">Reading notes</h2>
         <p class="sub">

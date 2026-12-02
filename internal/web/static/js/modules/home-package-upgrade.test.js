@@ -389,6 +389,34 @@ test('the review lists the release’s full-page tab and everything it reads', (
   assert.doesNotMatch(renderUpgradeReview(REVIEW, doc).textContent, /full-page tab/);
 });
 
+// PRD 39: an update that adds an outside host is reviewed with every host and
+// its reason, and the plain warning when the page also reads workspace data.
+test('the review lists the release’s outside hosts and says reads can be sent', () => {
+  const doc = fakeDocument();
+  const content = renderUpgradeReview(
+    {
+      ...REVIEW,
+      dashboard: {
+        Label: 'Releases',
+        Reads: [{ ID: 'home.projects', Label: 'Projects', Detail: 'names and stages' }],
+        Hosts: [{ Host: 'date.nager.at', Reason: 'upcoming public holidays' }],
+        SendsReads: true
+      }
+    },
+    doc
+  ).textContent;
+  assert.match(content, /Contacts these outside services/);
+  assert.match(content, /date\.nager\.at — upcoming public holidays/);
+  assert.match(content, /This plugin can send what it reads to these services\./);
+
+  const hostsOnly = renderUpgradeReview(
+    { ...REVIEW, dashboard: { Label: 'Weather', Reads: [], Hosts: [{ Host: 'api.example.com' }] } },
+    doc
+  ).textContent;
+  assert.match(hostsOnly, /api\.example\.com/);
+  assert.doesNotMatch(hostsOnly, /can send what it reads/);
+});
+
 test('names, prompts and warnings are shown as text, never as markup', () => {
   const doc = fakeDocument();
   const hostile = '<img src=x onerror=alert(1)>';

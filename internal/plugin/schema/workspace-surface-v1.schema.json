@@ -37,7 +37,8 @@
           "project_facts_v1",
           "home_creation_name_v1",
           "home_sheet_v1",
-          "plugin_dashboard_v1"
+          "plugin_dashboard_v1",
+          "plugin_dashboard_hosts_v1"
         ]
       }
     },
@@ -162,6 +163,30 @@
           "maxItems": 64,
           "uniqueItems": true,
           "items": { "$ref": "#/$defs/id" }
+        },
+        "hosts": {
+          "description": "The outside services the page may ask Ori to fetch from (outside.fetch). Requires plugin_dashboard_hosts_v1.",
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["host", "reason"],
+            "properties": {
+              "host": {
+                "description": "An exact, lowercase public host name: no scheme, port, path or wildcard.",
+                "type": "string",
+                "maxLength": 253,
+                "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+              },
+              "reason": {
+                "description": "Shown to the user in the install prompt.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            }
+          }
         }
       }
     },

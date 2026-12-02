@@ -21,6 +21,11 @@ const (
 
 var ErrUnsafeURL = errors.New("unsafe URL")
 
+// ErrBlockedAddress is wrapped by the safe transports when a host resolves to
+// an address the policy refuses, so a caller can tell that refusal from an
+// ordinary network failure with errors.Is.
+var ErrBlockedAddress = errors.New("resolved to a blocked address")
+
 type Policy struct {
 	AllowedDomains    []string
 	BlockPrivateHosts bool
@@ -97,7 +102,7 @@ func newSafeTransport(blocked func(netip.Addr) bool, lookup func(context.Context
 		}
 		for _, ip := range ips {
 			if blocked(ip) {
-				return nil, fmt.Errorf("ssrf check: resolved to private IP %s", ip)
+				return nil, fmt.Errorf("ssrf check: resolved to private IP %s: %w", ip, ErrBlockedAddress)
 			}
 		}
 		var dialErr error

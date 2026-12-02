@@ -25,6 +25,12 @@ const (
 	maxStationValue          = 160
 	maxTaskTitleBytes        = 300
 	maxTaskInstructionsBytes = 16 << 10
+
+	// MaxHostOperationOutputBytes is the registry's outer bound on one
+	// operation's output. Plugin manifests are capped far lower (256 KiB) by
+	// manifest validation; only an operation Ori builds itself, such as a
+	// dashboard's outside fetch with its 1 MB response, comes near this.
+	MaxHostOperationOutputBytes = 4 << 20
 )
 
 // Surface placements. A surface is rendered by exactly one of these.
@@ -533,7 +539,7 @@ func validateOperation(operation Operation) error {
 	if !json.Valid(operation.InputSchema) || !json.Valid(operation.OutputSchema) {
 		return fmt.Errorf("workspace surface operation %q has invalid JSON schema", operation.ID)
 	}
-	if operation.MaxOutputBytes < 1 || operation.MaxOutputBytes > 256<<10 {
+	if operation.MaxOutputBytes < 1 || operation.MaxOutputBytes > MaxHostOperationOutputBytes {
 		return fmt.Errorf("workspace surface operation %q output limit is invalid", operation.ID)
 	}
 	if !slices.Contains([]TimeoutClass{TimeoutFast, TimeoutNormal, TimeoutLong}, operation.Timeout) {

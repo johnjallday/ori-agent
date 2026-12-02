@@ -2,12 +2,14 @@ package plugin
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/johnjallday/ori-agent/internal/outsidefetch"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 	"github.com/johnjallday/ori-agent/internal/workspacedashboard"
 	"github.com/johnjallday/ori-agent/internal/workspacesurface"
@@ -47,18 +49,41 @@ type ContributedDashboard struct {
 	// pop-up screens (PRD 13).
 	ServiceID  string   `json:"service_id,omitempty"`
 	Operations []string `json:"operations,omitempty"`
+	// Hosts are the outside services the page may ask Ori to fetch from
+	// (PRD 18). Each is an exact host name with the reason the user is shown.
+	// Declaring any requires plugin_dashboard_hosts_v1.
+	Hosts []DashboardHost `json:"hosts,omitempty"`
+}
+
+// DashboardHost is one outside service a dashboard may reach through Ori.
+type DashboardHost struct {
+	Host   string `json:"host"`
+	Reason string `json:"reason"`
 }
 
 // PublicDashboard is the executable-free projection used by list and preview
 // APIs.
 type PublicDashboard struct {
-	Label string   `json:"label"`
-	Reads []string `json:"reads,omitempty"`
+	Label string          `json:"label"`
+	Reads []string        `json:"reads,omitempty"`
+	Hosts []DashboardHost `json:"hosts,omitempty"`
 }
 
 // Public projects the dashboard without its file path.
 func (d ContributedDashboard) Public() PublicDashboard {
-	return PublicDashboard{Label: d.Label, Reads: append([]string(nil), d.Reads...)}
+	return PublicDashboard{
+		Label: d.Label, Reads: append([]string(nil), d.Reads...),
+		Hosts: append([]DashboardHost(nil), d.Hosts...),
+	}
+}
+
+// HostNames returns the declared host names, in manifest order.
+func (d ContributedDashboard) HostNames() []string {
+	names := make([]string, 0, len(d.Hosts))
+	for _, host := range d.Hosts {
+		names = append(names, host.Host)
+	}
+	return names
 }
 
 // maxDashboardOperations bounds the plugin operations one page may call.
@@ -90,6 +115,9 @@ func validateDashboard(c *SurfaceContribution) error {
 			return contributionError(CodeComponentDuplicate, component, "reads", "dashboard data group is listed twice", nil)
 		}
 		seenGroups[group] = struct{}{}
+	}
+	if err := validateDashboardHosts(dashboard.Hosts); err != nil {
+		return err
 	}
 	if dashboard.ServiceID == "" {
 		if len(dashboard.Operations) > 0 {
@@ -123,10 +151,37 @@ func validateDashboard(c *SurfaceContribution) error {
 		if _, isGroupOperation := workspacedashboard.GroupForOperation(operationID); isGroupOperation {
 			return contributionError(CodeComponentDuplicate, component, "operations", "dashboard operation reuses a data group operation id", nil)
 		}
+		if operationID == outsidefetch.OperationID {
+			return contributionError(CodeComponentDuplicate, component, "operations", "dashboard operation reuses Ori's outside.fetch id", nil)
+		}
 		if _, duplicate := seenOperations[operationID]; duplicate {
 			return contributionError(CodeComponentDuplicate, component, "operations", "dashboard operation is listed twice", nil)
 		}
 		seenOperations[operationID] = struct{}{}
+	}
+	return nil
+}
+
+// validateDashboardHosts checks the outside services a dashboard declares:
+// at most 8, each an exact public host name listed once, each with a reason of
+// 1-80 characters of plain text (PRD 18).
+func validateDashboardHosts(hosts []DashboardHost) error {
+	const component = "dashboard"
+	if len(hosts) > outsidefetch.MaxHosts {
+		return contributionError(CodeContributionInvalid, component, "hosts", "a dashboard may declare at most 8 outside hosts", nil)
+	}
+	seen := make(map[string]struct{}, len(hosts))
+	for _, host := range hosts {
+		if !outsidefetch.ValidHost(host.Host) {
+			return contributionError(CodeContributionInvalid, component, "hosts", "an outside host must be an exact, lowercase public host name with no scheme, port or wildcard", nil)
+		}
+		if _, duplicate := seen[host.Host]; duplicate {
+			return contributionError(CodeComponentDuplicate, component, "hosts", "an outside host is listed twice", nil)
+		}
+		seen[host.Host] = struct{}{}
+		if invalidText(host.Reason, 4*outsidefetch.MaxReasonRunes, false) || utf8.RuneCountInString(host.Reason) > outsidefetch.MaxReasonRunes {
+			return contributionError(CodeContributionInvalid, component, "hosts", "an outside host needs a reason of 1-80 characters of plain text", nil)
+		}
 	}
 	return nil
 }
@@ -207,10 +262,59 @@ var ErrDashboardDataUnavailable = errors.New("plugin dashboard data is unavailab
 // read-only dashboard runtime (the same one user dashboards use), and a
 // declared plugin operation goes to the plugin's service. The broker has
 // refused every undeclared id before Invoke is reached.
+//
+// outside.fetch, present only when the dashboard declared hosts, goes to Ori's
+// one outside-request service with the plugin's identity and approved hosts
+// from this registration, never from the page.
 type dashboardRuntime struct {
 	data     workspacesurface.Runtime
 	groupOps map[string]struct{}
 	service  *serviceRuntime
+	outside  *dashboardOutside
+}
+
+// OutsideFetcher is Ori's one outside-request service (internal/outsidefetch).
+// Its errors are OperationRefusals with the fixed outside codes.
+type OutsideFetcher interface {
+	Fetch(context.Context, outsidefetch.Request) (outsidefetch.Response, error)
+}
+
+// dashboardOutside binds a fetcher to one installed release's approved hosts.
+type dashboardOutside struct {
+	fetcher  OutsideFetcher
+	pluginID string
+	version  string
+	hosts    []string
+}
+
+func (o *dashboardOutside) invoke(ctx context.Context, invocation workspacesurface.Invocation) (workspacesurface.Result, error) {
+	// The broker has already applied the closed input schema.
+	var input struct {
+		URL          string `json:"url"`
+		ReuseSeconds int    `json:"reuse_seconds"`
+	}
+	if err := json.Unmarshal(invocation.Input, &input); err != nil {
+		return workspacesurface.Result{}, &workspacesurface.OperationRefusal{Code: outsidefetch.CodeHostNotDeclared, Message: "The request did not name an address."}
+	}
+	if o.fetcher == nil {
+		return workspacesurface.Result{}, &workspacesurface.OperationRefusal{Code: outsidefetch.CodeNetworkError, Message: "Ori cannot make outside requests right now."}
+	}
+	response, err := o.fetcher.Fetch(ctx, outsidefetch.Request{
+		PluginID: o.pluginID, Version: o.version, WorkspaceID: invocation.Workspace.WorkspaceID,
+		Hosts: o.hosts, URL: input.URL, ReuseSeconds: input.ReuseSeconds,
+	})
+	if err != nil {
+		var refusal *workspacesurface.OperationRefusal
+		if errors.As(err, &refusal) {
+			return workspacesurface.Result{}, refusal
+		}
+		return workspacesurface.Result{}, &workspacesurface.OperationRefusal{Code: outsidefetch.CodeNetworkError, Message: "Ori could not reach that host."}
+	}
+	output, err := outsidefetch.Encode(response)
+	if err != nil || len(output) > outsidefetch.MaxOutputBytes {
+		return workspacesurface.Result{}, &workspacesurface.OperationRefusal{Code: outsidefetch.CodeTooLarge, Message: "The response is too large to pass to the page."}
+	}
+	return workspacesurface.Result{Output: output}, nil
 }
 
 func (dashboardRuntime) Status(context.Context, workspacesurface.WorkspaceContext) (workspacesurface.StationStatus, error) {
@@ -223,6 +327,9 @@ func (r dashboardRuntime) Invoke(ctx context.Context, invocation workspacesurfac
 			return workspacesurface.Result{}, ErrDashboardDataUnavailable
 		}
 		return r.data.Invoke(ctx, invocation)
+	}
+	if invocation.Operation == outsidefetch.OperationID && r.outside != nil {
+		return r.outside.invoke(ctx, invocation)
 	}
 	if r.service != nil {
 		return r.service.Invoke(ctx, invocation)
@@ -241,18 +348,25 @@ type dashboardService struct {
 // an installed plugin's dashboard. The binding is omitted when the plugin's
 // registration is unavailable, exactly as for its capability surfaces.
 //
-// The surface's operations are the declared groups' reads followed by the
-// declared plugin operations. Both the install prompt and this list are read
-// from the same `dashboard` declaration.
-func dashboardRegistration(installed InstalledPlugin, includeBinding bool, data workspacesurface.Runtime, service *dashboardService) (workspacesurface.Capability, *workspacesurface.Binding) {
+// The surface's operations are the declared groups' reads, then outside.fetch
+// when the dashboard declared hosts, then the declared plugin operations. The
+// install prompt and this list are read from the same `dashboard` declaration.
+func dashboardRegistration(installed InstalledPlugin, includeBinding bool, data workspacesurface.Runtime, outside OutsideFetcher, service *dashboardService) (workspacesurface.Capability, *workspacesurface.Binding) {
 	dashboard := installed.WorkspaceSurfaces.Dashboard
 	groupOperationIDs, groupOperations := workspacedashboard.OperationsForGroups(dashboard.Reads)
-	operationIDs := append(append([]string(nil), groupOperationIDs...), dashboard.Operations...)
+	operationIDs := append([]string(nil), groupOperationIDs...)
+	if len(dashboard.Hosts) > 0 {
+		operationIDs = append(operationIDs, outsidefetch.OperationID)
+	}
+	operationIDs = append(operationIDs, dashboard.Operations...)
 	operations := make(map[string]workspacesurface.Operation, len(operationIDs))
 	groupOps := make(map[string]struct{}, len(groupOperations))
 	for id, operation := range groupOperations {
 		operations[id] = operation
 		groupOps[id] = struct{}{}
+	}
+	if len(dashboard.Hosts) > 0 {
+		operations[outsidefetch.OperationID] = outsidefetch.Operation()
 	}
 	confirmation := false
 	if service != nil {
@@ -288,6 +402,12 @@ func dashboardRegistration(installed InstalledPlugin, includeBinding bool, data 
 		return capability, nil
 	}
 	runtime := dashboardRuntime{data: data, groupOps: groupOps}
+	if len(dashboard.Hosts) > 0 {
+		runtime.outside = &dashboardOutside{
+			fetcher: outside, pluginID: workspace.NormalizeCapabilityID(installed.Name), version: installed.ComponentFingerprint,
+			hosts: dashboard.HostNames(),
+		}
+	}
 	if service != nil {
 		runtime.service = service.runtime
 	}

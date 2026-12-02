@@ -909,6 +909,50 @@ test('a hidden dashboard is told it is hidden and the shown one that it is visib
   assert.equal(userBridge.visibilityValues.at(-1), false, 'a hidden page is never visible');
 });
 
+// Plugin dashboards PRD 26: Ori fetches from outside services only while the
+// dashboard's tab is on screen. A hidden frame keeps running, so the host
+// refuses its outside requests before anything reaches the server.
+test('a hidden dashboard cannot ask for an outside request', async () => {
+  const { host, calls } = await twoDashboards();
+  const plugin = host.inlineMounts.get(PLUGIN_DASHBOARD_KEY);
+  const fetchOutside = () =>
+    plugin.bridge.options.onRequest({
+      type: 'ori.surface.operation.invoke',
+      payload: { operation_id: 'outside.fetch', input: { url: 'https://api.example.com/' } }
+    });
+  const sent = () =>
+    calls.filter(
+      call =>
+        call.path === '/api/workspace-surfaces/operations' &&
+        JSON.parse(call.options.body).operation_id === 'outside.fetch'
+    ).length;
+
+  host.setInlineVisible(DASHBOARD_KEY);
+  let result = await fetchOutside();
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'tab_not_open');
+  assert.equal(sent(), 0, 'a hidden tab reached the server');
+
+  host.setInlineVisible(PLUGIN_DASHBOARD_KEY);
+  host.setDocumentVisible(false);
+  result = await fetchOutside();
+  assert.equal(result.error?.code, 'tab_not_open', 'a hidden browser tab is not an open tab');
+  assert.equal(sent(), 0);
+
+  host.setDocumentVisible(true);
+  result = await fetchOutside();
+  assert.equal(sent(), 1, 'the tab on screen was refused');
+
+  // Ori's own data reads are not limited this way: a hidden page may still
+  // finish reading what it declared.
+  host.setInlineVisible(DASHBOARD_KEY);
+  result = await plugin.bridge.options.onRequest({
+    type: 'ori.surface.operation.invoke',
+    payload: { operation_id: 'workspace.summary', input: {} }
+  });
+  assert.notEqual(result.error?.code, 'tab_not_open');
+});
+
 // PRD 16: a disabled or detached plugin leaves the catalog; an update changes
 // its generation. Either way the open frame is closed, and only that one.
 test('a plugin dashboard whose plugin changes or leaves is closed', async () => {

@@ -164,8 +164,18 @@ function plDashboardModel(raw) {
   const operations = (
     Array.isArray(raw.Operations || raw.operations) ? raw.Operations || raw.operations : []
   ).map(String);
-  return { label, reads, operations };
+  const hosts = (Array.isArray(raw.Hosts || raw.hosts) ? raw.Hosts || raw.hosts : [])
+    .filter(entry => entry && typeof entry === 'object')
+    .map(entry => ({ host: text(entry, 'Host', 'host'), reason: text(entry, 'Reason', 'reason') }))
+    .filter(entry => entry.host);
+  // The server sets this when the page both reads workspace data and contacts
+  // outside hosts; it is recomputed here so an older payload cannot hide it.
+  const sendsReads =
+    Boolean(raw.SendsReads || raw.sends_reads) || (reads.length > 0 && hosts.length > 0);
+  return { label, reads, operations, hosts, sendsReads };
 }
+
+const PL_SENDS_READS_NOTICE = 'This plugin can send what it reads to these services.';
 
 /**
  * renderDashboardDisclosure lists a plugin dashboard in plain words: that it
@@ -197,6 +207,33 @@ function plRenderDashboardDisclosure(dashboard) {
       list.appendChild(item);
     });
     section.appendChild(list);
+  }
+  const hosts = Array.isArray(dashboard.hosts) ? dashboard.hosts : [];
+  if (hosts.length) {
+    const hostsHeading = plCreate('p', 'plugin-trust-dashboard-heading');
+    hostsHeading.textContent = 'Contacts these outside services';
+    section.appendChild(hostsHeading);
+    const hostList = plCreate('ul', 'plugin-trust-list');
+    hostList.setAttribute('data-plugin-trust-hosts', '');
+    hosts.forEach(entry => {
+      const item = plCreate('li', '');
+      const name = plCreate('strong', '');
+      name.textContent = entry.host;
+      item.appendChild(name);
+      if (entry.reason) {
+        const reason = plCreate('span', 'plugin-trust-dashboard-detail');
+        reason.textContent = ` — ${entry.reason}`;
+        item.appendChild(reason);
+      }
+      hostList.appendChild(item);
+    });
+    section.appendChild(hostList);
+    if (dashboard.sendsReads) {
+      const notice = plCreate('p', 'plugin-trust-dashboard-notice');
+      notice.setAttribute('data-plugin-trust-sends-reads', '');
+      notice.textContent = PL_SENDS_READS_NOTICE;
+      section.appendChild(notice);
+    }
   }
   if (dashboard.operations.length) {
     const calls = plCreate('p', 'plugin-trust-value');

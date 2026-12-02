@@ -2287,6 +2287,14 @@
   padding-left: 18px;
   overflow-wrap: anywhere;
 }
+/* Said plainly under the outside hosts when the page also reads workspace
+   data: an address it requests can carry what it read. */
+.plugin-trust-dashboard-notice {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--warning-text);
+}
 .plugin-trust-section.is-warning .plugin-trust-section-title,
 .plugin-trust-warning {
   color: var(--warning-text);

@@ -204,6 +204,37 @@ shown as an extra workspace tab. It needs no service.
 - The frame, CSP and bridge are the user dashboard's, unchanged
   (`connect-src 'none'`).
 
+#### Outside hosts (`plugin_dashboard_hosts_v1`)
+
+A dashboard MAY declare `hosts`: at most 8 `{ "host", "reason" }` entries. The
+manifest MUST then also require `plugin_dashboard_hosts_v1`.
+
+- `host` is an exact lowercase public DNS name (`outsidefetch.ValidHost`): at
+  least two labels, no scheme, port, path, wildcard or IP literal, no
+  local-only suffix. Hosts are matched exactly, never by subdomain. `reason`
+  is 1–80 characters of plain text. Duplicates are refused.
+- With hosts declared, the surface gains the host-built operation
+  `outside.fetch` (read-only, `normal` timeout, input
+  `{ "url": string ≤ 2000, "reuse_seconds": 0–3600 }`, output
+  `{ "status", "content_type", "body", "reused" }`). It is the one operation
+  whose output limit (4 MiB) exceeds the 256 KiB a manifest may declare. A
+  service operation MUST NOT use the id `outside.fetch`.
+- The runtime (`internal/outsidefetch`) takes the plugin, release fingerprint
+  and hosts from the registration and the workspace from the session; the page
+  supplies only the URL and reuse window. It fetches a GET over HTTPS on port
+  443 to a declared host through `urlsafety.NewPublicTransport` (refuses
+  non-public answers, dials the checked address), with no cookies and only
+  `User-Agent: Ori` and `Accept`; follows at most 3 redirects, each to a
+  declared host; allows 10 s, 1 MB, UTF-8 text/JSON; admits 60 requests per
+  minute per plugin per workspace; and reuses a 2xx response for the same
+  plugin, release, workspace and URL for at most `reuse_seconds` (≤ 1 hour).
+  It never retries.
+- The surface host refuses `outside.fetch` from a frame that is not the inline
+  dashboard on screen, or while the document is hidden (`tab_not_open`),
+  before any request reaches the broker.
+- A dashboard without hosts that calls `outside.fetch` is refused with
+  `host_not_declared` (403).
+
 See [Plugin dashboards](../plugin-dashboards.md) for the author guide.
 
 ### Station status operation
@@ -686,6 +717,12 @@ A plugin dashboard adds two fixed operation refusals: `data_group_not_declared`
 (403, the page asked for a data group its manifest did not declare; nothing
 is read) and `not_a_home` (409, a Home-only group on a workspace that is not a
 Home). Only host runtimes produce a coded refusal; a plugin service cannot.
+
+A dashboard's `outside.fetch` adds `host_not_declared` (403 when the page
+declared no hosts, 409 otherwise), and 409 `blocked_address`,
+`redirect_not_allowed`, `too_large`, `timed_out`, `rate_limited`,
+`unsupported_content` and `network_error`. The surface host answers
+`tab_not_open` itself, without a broker request.
 
 The canonical generic provider absence is:
 
