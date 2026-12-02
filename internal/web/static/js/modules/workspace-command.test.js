@@ -6950,6 +6950,143 @@ function readyMemory(commandView, summary) {
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
 
+// Retire-workspace-resources section C: linked folders are buildings, drawn
+// from a successful read, after every other building so none of them moves.
+test('linked folders become buildings after the others, anchored first, four at most', () => {
+  const originalWindow = globalThis.window;
+  globalThis.window = {};
+  try {
+    const dirs = names =>
+      names.map(name => ({
+        id: name,
+        name,
+        path: '/m/' + name,
+        source: 'reference',
+        access: 'write'
+      }));
+    const plain = makeMemoryCommandView();
+    plain.page.directories = dirs(['Demos']);
+    // Not read yet: no folder buildings, and Memory keeps its slot.
+    assert.deepEqual(
+      plain.mapStationRegistry().map(station => station.key),
+      ['memory']
+    );
+    plain.page.directoriesLoaded = true;
+    plain.page.directoriesLoadFailed = true;
+    assert.deepEqual(
+      plain.mapStationRegistry().map(station => station.key),
+      ['memory']
+    );
+    plain.page.directoriesLoadFailed = false;
+    plain.page.directories = [
+      { id: 'own', name: 'studio', path: '/w/studio', source: 'reference', internal: true },
+      ...dirs(['A', 'B', 'C', 'D', 'E'])
+    ];
+    assert.deepEqual(
+      plain.mapStationRegistry().map(station => station.key),
+      ['memory', 'folder:A', 'folder:B', 'folder:C', 'folder:D', 'folders-more']
+    );
+    assert.deepEqual(plain.hqStationPosition('memory'), plain.hqStationDefaultPosition(0));
+    const spots = ['folder:A', 'folder:B', 'folders-more'].map(key => plain.hqStationPosition(key));
+    assert.ok(spots.every(spot => spot.y === 0.86 && spot.x < 0.9));
+    // Saved positions win, as for every building.
+    plain.page.workspace.layout = { station_positions: { 'folder:A': { x: 0.3, y: 0.4 } } };
+    assert.deepEqual(plain.hqStationPosition('folder:A'), { x: 0.3, y: 0.4 });
+
+    // The lists name stations, not folders.
+    assert.deepEqual(
+      plain.listedStationRegistry().map(station => station.key),
+      ['memory']
+    );
+
+    // The anchored folder comes first and says so; a folder that is away keeps
+    // its building and offers Relink.
+    const anchored = makeMemoryCommandView({ anchor: { directory_reference_id: 'Inbox' } });
+    anchored.page.directoriesLoaded = true;
+    anchored.page.directories = [
+      ...dirs(['Mixes']),
+      {
+        id: 'Inbox',
+        name: 'Inbox',
+        path: '/m/Inbox',
+        source: 'reference',
+        access: 'read',
+        missing: true
+      }
+    ];
+    const registry = anchored.mapStationRegistry();
+    assert.deepEqual(
+      registry.map(station => station.key),
+      ['memory', 'folder:Inbox', 'folder:Mixes']
+    );
+    const relinked = [];
+    anchored.page.promptRelinkDirectory = (id, source) => relinked.push([id, source]);
+    const inbox = registry.find(station => station.key === 'folder:Inbox');
+    assert.equal(inbox.state().sign, 'Folder not found');
+    inbox.action({});
+    assert.deepEqual(relinked, [['Inbox', 'reference']]);
+    const opened = [];
+    anchored.setCommandViewMode = mode => opened.push(mode);
+    anchored.filesView = { revealLinked: id => opened.push(id) };
+    registry.find(station => station.key === 'folder:Mixes').action({});
+    assert.deepEqual(opened, ['files', 'Mixes']);
+  } finally {
+    globalThis.window = originalWindow;
+  }
+});
+
+test('a linked folder’s building says what agents can do there, and to a screen reader', () => {
+  const originalWindow = globalThis.window;
+  globalThis.window = {};
+  try {
+    const view = makeMemoryCommandView();
+    view.page.directoriesLoaded = true;
+    view.page.directories = [
+      { id: 'w', name: 'Demos', path: '/m/Demos', source: 'reference', access: 'write' },
+      { id: 'r', name: 'Old', path: '/m/Old', source: 'reference', access: 'read' }
+    ];
+    const html = view.renderMapHQStations(
+      view.mapStationRegistry().filter(station => station.key.startsWith('folder:'))
+    );
+    assert.match(
+      html,
+      /data-cmd-hq-station="folder:w"[^>]*aria-label="Demos station, Linked folder"/
+    );
+    assert.match(
+      html,
+      /data-cmd-hq-station="folder:r"[^>]*aria-label="Old station, Linked folder · read only"/
+    );
+    assert.match(html, /ws-cmd-map-hq-station-state">Linked folder</);
+    assert.match(html, /ws-cmd-map-hq-station-state">Linked folder · read only</);
+  } finally {
+    globalThis.window = originalWindow;
+  }
+});
+
+// FR-16: after a link from the Add dialog, focus lands on the new building.
+test('focus goes to the new folder’s building, or More folders past four', () => {
+  const node = key => ({
+    getAttribute: () => key,
+    focus() {
+      focused.push(key);
+    }
+  });
+  const focused = [];
+  const view = Object.create(WorkspaceCommandView.prototype);
+  view.announceAdded = () => {};
+  let buildings = [node('memory'), node('folder:d1')];
+  view.container = {
+    querySelectorAll: () => buildings,
+    querySelector: () => node('add-button')
+  };
+  view.folderLinked({ id: 'd1' }, 'Linked Demos.');
+  buildings = [node('memory'), node('folders-more')];
+  view.folderLinked({ id: 'd9' }, 'Linked Ninth.');
+  buildings = [];
+  view.folderLinked({ id: 'd2' }, 'Linked Other.');
+  assert.deepEqual(focused, ['folder:d1', 'folders-more', 'add-button']);
+});
+
 test('every workspace ends its station registry with Memory; the HQ four keep their slots', () => {
   const originalWindow = globalThis.window;
   globalThis.window = {};

@@ -633,6 +633,10 @@ func refusalForOverlap(folder string, restricted []restrictedFolder) *LinkedFold
 
 func foldersOverlap(a, b string) bool { return folderContains(a, b) || folderContains(b, a) }
 
+// SameFolder reports whether a and b name one folder on disk, whatever their
+// spelling, symbolic links or case.
+func SameFolder(a, b string) bool { return folderContains(a, b) && folderContains(b, a) }
+
 // folderContains reports whether child is parent or lies inside it on disk. A
 // different spelling, a symbolic link or a case-insensitive volume does not
 // hide an overlap, and a folder that is away right now is compared by name.

@@ -940,6 +940,21 @@ export class WorkspaceFilesView {
     this.syncExpanded();
   }
 
+  /** Show the linked folders: "More folders" on the map lands here. */
+  revealLinkedFolders() {
+    // Until the layout is read there is no branch to open; settleReveal comes
+    // back here once it is.
+    this.reveal = '*';
+    if (!this.controller || this.layoutRequest || !this.rows) return;
+    this.reveal = null;
+    this.expanded.add(this.diskKey);
+    this.paintTree();
+    this.syncExpanded();
+    const branch = this.rows.find(r => r.id === this.diskKey);
+    this.branchSelection = branch ? branch.id : null;
+    this.focusRow(branch ? branch.id : this.root.id);
+  }
+
   /** Show one linked folder of this workspace, selected and open. */
   revealLinked(dirId) {
     this.reveal = dirId;
@@ -951,6 +966,10 @@ export class WorkspaceFilesView {
   // Called after every read: the row appears when the layout that holds it does.
   settleReveal() {
     if (!this.reveal || !this.rows || this.layoutRequest) return;
+    if (this.reveal === '*') {
+      this.revealLinkedFolders();
+      return;
+    }
     const row = this.rows.find(
       r => r.kind === 'linked' && r.workspaceId === this.root.id && r.meta.dirId === this.reveal
     );

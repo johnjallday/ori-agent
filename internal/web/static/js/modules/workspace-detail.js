@@ -16806,6 +16806,8 @@ export class WorkspaceDetailPage {
       if (normalizedPath) seenByPath.add(normalizedPath);
       this.directories.push(dir);
     });
+    // The map draws linked folders only from a read that succeeded.
+    this.directoriesLoaded = true;
     this.renderDirectories();
     this.syncProjectActionState();
     this.renderWorkspaceMCPBindings();

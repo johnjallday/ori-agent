@@ -119,6 +119,14 @@ import {
 import { OperationsMapActivity } from './operations-map-activity.js';
 import { WorkspaceFilesView } from './workspace-files-view.js';
 import { AddFilesDialog, addFilesButtonHTML } from './workspace-add-dialog.js';
+import {
+  MORE_FOLDERS_KEY,
+  folderBuildings,
+  folderStationKey,
+  folderStationPosition,
+  folderStationState
+} from './workspace-folder-stations.js';
+import { isFolderStationKey } from './hq-map-flow.js';
 import { mountDailyBrief } from './home-daily-brief.js';
 import { openParcelByRef } from './parcel-open.js';
 import {
@@ -334,6 +342,8 @@ function calendarOpsMeetingTimeLabel(evt) {
 // Only the grounds use a short sign; panels, Flow and Overview keep the full state.
 function stationGroundsSign(state, review) {
   if (review) return `${state.reviewCount} to review`;
+  // A linked folder always says what it is: "Linked folder", "… · read only".
+  if (state.sign) return state.sign;
   const value = String(state.value || '');
   if (state.tone === 'loading') return value === 'Preparing…' ? value : 'Loading…';
   if (state.tone === 'degraded')
@@ -5054,7 +5064,7 @@ export class WorkspaceCommandView {
       { key: 'files', count: this.fileRowData().length },
       { key: 'systems', count: this.systemTabs().length }
     );
-    const stations = this.visibleStationRegistry().length;
+    const stations = this.listedStationRegistry().length;
     if (stations) sections.push({ key: 'stations', count: stations });
     return sections;
   }
@@ -6999,10 +7009,19 @@ export class WorkspaceCommandView {
     this.filesView?.refreshStored();
   }
 
-  // A folder linked from the Add dialog: say so, and put focus where it lands.
+  // A folder linked from the Add dialog: say so, and put focus on its
+  // building (FR-16), or on "More folders" when it is one past four.
   folderLinked(directory, message) {
     this.announceAdded(message);
-    this.container?.querySelector?.('[data-cmd-add-files]')?.focus?.({ preventScroll: true });
+    const find = key =>
+      Array.from(this.container?.querySelectorAll?.('[data-cmd-hq-station]') || []).find(
+        node => node.getAttribute('data-cmd-hq-station') === key
+      );
+    const target =
+      (directory?.id && find(folderStationKey(directory.id))) ||
+      find(MORE_FOLDERS_KEY) ||
+      this.container?.querySelector?.('[data-cmd-add-files]');
+    target?.focus?.({ preventScroll: true });
   }
 
   renderMapMissionPanel() {
@@ -9794,8 +9813,74 @@ export class WorkspaceCommandView {
       ...(memory ? [memory] : []),
       // Appended after Memory for the same reason; it stands by Email through
       // its own default position.
-      ...(this.isPersonalHQ() ? [this.notesStation()] : [])
+      ...(this.isPersonalHQ() ? [this.notesStation()] : []),
+      // Linked folders come last, so none of the buildings above moves.
+      ...this.folderStations()
     ];
+  }
+
+  // The stations the lists name: a linked folder is a building on the map,
+  // but its list is the Files tab.
+  listedStationRegistry() {
+    return this.visibleStationRegistry().filter(entry => !isFolderStationKey(entry.key));
+  }
+
+  // Each folder linked to this workspace as a building, the anchored folder
+  // first, four at most, the rest behind "More folders" (PRD section C).
+  // Drawn only from a successful read of the workspace's folders.
+  folderStations() {
+    const page = this.page || {};
+    const anchorId = anchorFolder(page.workspace)?.id || '';
+    const { shown, more } = folderBuildings({
+      directories: page.directories,
+      loaded: page.directoriesLoaded === true && !page.directoriesLoadFailed,
+      anchorId
+    });
+    const stations = shown.map((dir, index) => {
+      const anchored = dir.id === anchorId;
+      const spot = folderStationPosition(index);
+      return {
+        key: folderStationKey(dir.id),
+        label: dir.name || this.folderDisplayName(dir.path),
+        icon: 'bi-folder2',
+        visualVariant: 'folder',
+        defaultX: spot.x,
+        defaultY: spot.y,
+        state: () => folderStationState(dir, { anchored }),
+        // A folder that is away offers Relink, the action it already has.
+        action: trigger =>
+          dir.missing
+            ? void page.promptRelinkDirectory?.(dir.id, 'reference', trigger)
+            : this.openFilesAtFolder(dir.id)
+      };
+    });
+    if (more) {
+      const spot = folderStationPosition(shown.length);
+      stations.push({
+        key: MORE_FOLDERS_KEY,
+        label: 'More folders',
+        icon: 'bi-folder2',
+        visualVariant: 'folder',
+        defaultX: spot.x,
+        defaultY: spot.y,
+        state: () => ({
+          sign: `${more} more`,
+          value: `${more} more linked folder${more === 1 ? '' : 's'}`
+        }),
+        action: () => this.openFilesAtFolders()
+      });
+    }
+    return stations;
+  }
+
+  openFilesAtFolder(dirId) {
+    this.setCommandViewMode('files');
+    this.filesView?.revealLinked(dirId);
+  }
+
+  openFilesAtFolders() {
+    this.setCommandViewMode('files');
+    this.filesView?.revealLinkedFolders();
   }
 
   visibleStationRegistry() {
@@ -10055,7 +10140,7 @@ export class WorkspaceCommandView {
   // surface. Every loaded workspace has at least its Memory station; one with
   // no station at all renders nothing.
   renderStationsRailPanel() {
-    const registry = this.visibleStationRegistry();
+    const registry = this.listedStationRegistry();
     if (!registry.length) return '';
     return this.railPanelHTML({
       key: 'stations',
@@ -16291,7 +16376,7 @@ export class WorkspaceCommandView {
   // state() decides its words; Notes is its own panel and is left out.
   hqCards() {
     return hqStationCards(
-      this.visibleStationRegistry().map(entry => {
+      this.listedStationRegistry().map(entry => {
         let state = {};
         try {
           state = (typeof entry.state === 'function' && entry.state()) || {};

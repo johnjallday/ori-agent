@@ -262,6 +262,7 @@ func (h *Handler) addWorkspaceFolderPresentation(payload map[string]any, ws *ses
 		// What agents can do in a linked folder, and whether it is there. A
 		// folder the record of access does not know is left unmarked.
 		payload["link_access"] = full.PreviewLinkedFolder()
+		drawn := h.foldersDrawnOnMap(full)
 		for _, ref := range refs {
 			refID, _ := ref["id"].(string)
 			stored, err := full.GetDirectoryReference(refID)
@@ -270,6 +271,13 @@ func (h *Handler) addWorkspaceFolderPresentation(payload map[string]any, ws *ses
 			}
 			view := full.ViewLinkedFolder(*stored, ownFolder)
 			ref["access"], ref["missing"], ref["internal"] = view.Access, view.Missing, view.Internal
+			for _, path := range drawn {
+				if agentworkspace.SameFolder(path, stored.Path) {
+					// The map already draws it as a workspace of its own.
+					ref["on_map"] = true
+					break
+				}
+			}
 		}
 	}
 	for _, ref := range refs {
@@ -287,6 +295,36 @@ func (h *Handler) addWorkspaceFolderPresentation(payload map[string]any, ws *ses
 		break
 	}
 	payload["directory_references"] = refs
+}
+
+// foldersDrawnOnMap lists the folders a group's map already draws as
+// workspaces: its members' anchored folders and a Home's fed folders. A
+// folder linked to the group itself that is one of them gets no second
+// building.
+func (h *Handler) foldersDrawnOnMap(ws *agentworkspace.Workspace) []string {
+	if ws == nil || ws.Kind != "group" || h.workspaceStore == nil {
+		return nil
+	}
+	var paths []string
+	for _, folder := range ws.AdoptedFolders() {
+		if folder.Kind == agentworkspace.AdoptedLibraryRoot {
+			paths = append(paths, folder.Path)
+		}
+	}
+	ids, err := h.workspaceStore.List()
+	if err != nil {
+		return paths
+	}
+	for _, id := range ids {
+		member, err := h.workspaceStore.Get(id)
+		if err != nil || member == nil || member.ParentID != ws.ID || member.Status == agentworkspace.StatusTrashed {
+			continue
+		}
+		if ref, err := member.GetDirectoryReference(member.AnchorDirectoryReferenceID()); err == nil && ref.Path != "" {
+			paths = append(paths, ref.Path)
+		}
+	}
+	return paths
 }
 
 func workspaceAnchorDirectoryID(ws *session.Workspace) string {

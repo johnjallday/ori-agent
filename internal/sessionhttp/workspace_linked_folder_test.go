@@ -137,3 +137,50 @@ func TestAnchorRelinkNarrowsAnEarlierWritableLink(t *testing.T) {
 		t.Fatalf("bindings=%+v", ws.MCPBindings)
 	}
 }
+
+// A folder a group's map already draws as a member workspace is marked, so it
+// gets no second building; another linked folder is not.
+func TestGroupFolderDrawnAsAMemberIsMarked(t *testing.T) {
+	h, cleanup := createTestHandler(t)
+	defer cleanup()
+	files, err := agentworkspace.NewFileStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.SetWorkspaceStore(files)
+	outside, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	song, other := filepath.Join(outside, "Song"), filepath.Join(outside, "Other")
+	for _, dir := range []string{song, other} {
+		if err := os.Mkdir(dir, 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	group := agentworkspace.NewWorkspace(agentworkspace.CreateWorkspaceParams{Name: "Album"})
+	group.ID, group.Kind = "album", "group"
+	group.DirectoryReferences = []agentworkspace.DirectoryReference{
+		{ID: "song", WorkspaceID: "album", Name: "Song", Path: song},
+		{ID: "other", WorkspaceID: "album", Name: "Other", Path: other},
+	}
+	member := agentworkspace.NewWorkspace(agentworkspace.CreateWorkspaceParams{Name: "Song"})
+	member.ID, member.ParentID = "song-ws", "album"
+	member.SharedData = map[string]any{agentworkspace.AnchorDirectoryReferenceIDKey: "anchor"}
+	member.DirectoryReferences = []agentworkspace.DirectoryReference{{ID: "anchor", WorkspaceID: "song-ws", Name: "Song", Path: song + "/"}}
+	for _, ws := range []*agentworkspace.Workspace{group, member} {
+		if err := files.Save(ws); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refs, _ := json.Marshal(group.DirectoryReferences)
+	payload := map[string]any{}
+	h.addWorkspaceFolderPresentation(payload, &session.Workspace{ID: "album", Name: "Album", DirectoryReferencesJSON: refs})
+	marked := map[string]any{}
+	for _, ref := range payload["directory_references"].([]map[string]any) {
+		marked[ref["id"].(string)] = ref["on_map"]
+	}
+	if !reflect.DeepEqual(marked, map[string]any{"song": true, "other": nil}) {
+		t.Fatalf("on_map=%+v", marked)
+	}
+}

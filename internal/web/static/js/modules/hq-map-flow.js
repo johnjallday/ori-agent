@@ -147,12 +147,21 @@ function byKey(stations) {
   return map;
 }
 
+// Linked folders are read like Memory, so they join it in the left lane, after
+// the fixed sources and in the map's own order.
+export const isFolderStationKey = key => /^folder:|^folders-more$/.test(String(key || ''));
+
 function sourceNodes(stations, briefScopeHasOthers) {
   return FLOW_SOURCES.filter(
     source => source.key !== WATCHTOWER_STATION_KEY || briefScopeHasOthers === true
   )
     .filter(source => stations.has(source.key))
-    .map(source => stationNode(stations.get(source.key), source.label));
+    .map(source => stationNode(stations.get(source.key), source.label))
+    .concat(
+      [...stations.values()]
+        .filter(station => isFolderStationKey(station.key))
+        .map(station => stationNode(station, station.label))
+    );
 }
 
 function count(value) {

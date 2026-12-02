@@ -270,6 +270,28 @@ test('a folder linked here is revealed selected and expanded when its row arrive
   assert.deepEqual(focused, ['album/l/demos']);
 });
 
+// "More folders" on the map: the linked folders open once the layout is read.
+test('the linked folders are shown open when the layout arrives', () => {
+  const view = new WorkspaceFilesView({}, { id: 'album' });
+  view.controller = new AbortController();
+  const focused = [];
+  view.paintTree = view.paintPreview = view.syncExpanded = () => {};
+  view.focusRow = key => focused.push(key);
+  view.layoutRequest = {};
+  view.revealLinkedFolders();
+  assert.equal(view.reveal, '*');
+  assert.deepEqual(focused, []);
+  view.layoutRequest = null;
+  view.rows = [
+    { id: 'album', kind: 'workspace' },
+    { id: view.diskKey, kind: 'folder' }
+  ];
+  view.settleReveal();
+  assert.equal(view.reveal, null);
+  assert.ok(view.expanded.has(view.diskKey));
+  assert.deepEqual(focused, [view.diskKey]);
+});
+
 // After an unlink the old layout still names the folder; it is not asked for
 // until the new layout says whether it is still there.
 test('an expanded linked folder waits for a layout being re-read', () => {
