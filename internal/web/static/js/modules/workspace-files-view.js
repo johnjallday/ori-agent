@@ -1132,10 +1132,19 @@ export class WorkspaceFilesView {
 
   /** Show this workspace's own notes, open, with focus on their row. */
   revealNotes() {
-    this.reveal = 'notes';
+    this.revealSection('notes');
+  }
+
+  /** Show the files Ori keeps for this workspace, open, with focus on their row. */
+  revealStoredFiles() {
+    this.revealSection('files');
+  }
+
+  revealSection(section) {
+    this.reveal = `section:${section}`;
     if (!this.controller || this.layoutRequest || !this.rows) return;
     this.reveal = null;
-    const key = sectionKey(this.root.id, 'notes');
+    const key = sectionKey(this.root.id, section);
     this.expanded.add(this.storedKey);
     this.expanded.add(key);
     this.paintTree();
@@ -1161,8 +1170,8 @@ export class WorkspaceFilesView {
       this.revealLinkedFolders();
       return;
     }
-    if (this.reveal === 'notes') {
-      this.revealNotes();
+    if (this.reveal.startsWith?.('section:')) {
+      this.revealSection(this.reveal.slice('section:'.length));
       return;
     }
     const row = this.rows.find(

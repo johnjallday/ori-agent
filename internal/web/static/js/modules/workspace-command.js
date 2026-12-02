@@ -124,7 +124,9 @@ import {
   folderBuildings,
   folderStationKey,
   folderStationPosition,
-  folderStationState
+  folderStationState,
+  STORED_FILES_STATION,
+  storedFilesState
 } from './workspace-folder-stations.js';
 import { isFolderStationKey } from './hq-map-flow.js';
 import { mountDailyBrief } from './home-daily-brief.js';
@@ -9875,8 +9877,9 @@ export class WorkspaceCommandView {
       // Appended after Memory for the same reason; it stands by Email through
       // its own default position.
       ...(this.isPersonalHQ() ? [this.notesStation()] : []),
-      // The workspace's own notes, after Memory, so Memory keeps its spot.
-      ...(notes ? [notes] : []),
+      // The workspace's own notes and files, after Memory, so Memory keeps
+      // its spot.
+      ...(notes ? [notes, this.storedFilesStation()] : []),
       // Linked folders come last, so none of the buildings above moves.
       ...this.folderStations()
     ];
@@ -10027,6 +10030,28 @@ export class WorkspaceCommandView {
       visualVariant: 'notebook',
       state: () => notesStationState(this.workspaceNotesSnapshot()),
       action: trigger => this.openWorkspaceNotes(trigger)
+    };
+  }
+
+  // The files Ori keeps for this workspace, as a building beside Notes:
+  // pressing it opens Files at Stored in Ori, where Add files is.
+  storedFilesStation() {
+    const page = this.page || {};
+    return {
+      key: STORED_FILES_STATION,
+      label: 'Stored in Ori',
+      icon: 'bi-archive',
+      visualVariant: 'folder',
+      state: () =>
+        storedFilesState({
+          loaded: page.filesLoaded === true,
+          failed: page.filesLoadFailed === true,
+          count: this.fileRowData().length
+        }),
+      action: () => {
+        this.setCommandViewMode('files');
+        this.filesView?.revealStoredFiles();
+      }
     };
   }
 

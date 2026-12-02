@@ -50,6 +50,24 @@ export function folderStationState(dir, { anchored = false } = {}) {
   return { sign, value: sign };
 }
 
+// The files Ori keeps for this workspace (uploads and copies), as a building:
+// Files → Stored in Ori. It reads the page's files list; unread or failed is
+// never "no files".
+export const STORED_FILES_STATION = 'workspace-stored';
+
+export function storedFilesState({ loaded, failed, count }) {
+  if (failed)
+    return {
+      sign: 'Unavailable',
+      value: 'Unavailable',
+      description: 'files could not be read',
+      tone: 'degraded'
+    };
+  if (!loaded) return { value: '—', description: 'reading files', tone: 'loading' };
+  const sign = count ? `${count} file${count === 1 ? '' : 's'}` : 'No files yet';
+  return { sign, value: sign };
+}
+
 // A new folder's spot: two short columns at the field's left edge, three high
 // so a building and its two-line sign never meet the next one, ending above the
 // bottom-left map controls a group's map has. The right-hand column is the other

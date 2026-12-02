@@ -6788,7 +6788,7 @@ test('renderOperationsMap adds is-hq to the map shell only for the designated HQ
     [
       ...plainHTML.matchAll(/class="ws-cmd-map-hq-station[^"]*" data-cmd-hq-station="([^"]+)"/g)
     ].map(match => match[1]),
-    ['memory', 'workspace-notes']
+    ['memory', 'workspace-notes', 'workspace-stored']
   );
 });
 
@@ -6997,13 +6997,13 @@ test('linked folders become buildings after the others, anchored first, four at 
     // Not read yet: no folder buildings, and Memory keeps its slot.
     assert.deepEqual(
       plain.mapStationRegistry().map(station => station.key),
-      ['memory', 'workspace-notes']
+      ['memory', 'workspace-notes', 'workspace-stored']
     );
     plain.page.directoriesLoaded = true;
     plain.page.directoriesLoadFailed = true;
     assert.deepEqual(
       plain.mapStationRegistry().map(station => station.key),
-      ['memory', 'workspace-notes']
+      ['memory', 'workspace-notes', 'workspace-stored']
     );
     plain.page.directoriesLoadFailed = false;
     plain.page.directories = [
@@ -7012,7 +7012,16 @@ test('linked folders become buildings after the others, anchored first, four at 
     ];
     assert.deepEqual(
       plain.mapStationRegistry().map(station => station.key),
-      ['memory', 'workspace-notes', 'folder:A', 'folder:B', 'folder:C', 'folder:D', 'folders-more']
+      [
+        'memory',
+        'workspace-notes',
+        'workspace-stored',
+        'folder:A',
+        'folder:B',
+        'folder:C',
+        'folder:D',
+        'folders-more'
+      ]
     );
     assert.deepEqual(plain.hqStationPosition('memory'), plain.hqStationDefaultPosition(0));
     const spots = ['folder:A', 'folder:B', 'folders-more'].map(key => plain.hqStationPosition(key));
@@ -7022,7 +7031,7 @@ test('linked folders become buildings after the others, anchored first, four at 
     const unmovedHTML = plain.renderMapHQStations(plain.mapStationRegistry());
     const buildingTag = key =>
       unmovedHTML.match(new RegExp(`<button[^>]*data-cmd-hq-station="${key}"[^>]*>`))[0];
-    for (const key of ['memory', 'workspace-notes', 'folder:A', 'folders-more'])
+    for (const key of ['memory', 'workspace-notes', 'workspace-stored', 'folder:A', 'folders-more'])
       assert.match(buildingTag(key), /data-station-default=""/, key);
     // Saved positions win, as for every building, on every screen.
     plain.page.workspace.layout = { station_positions: { 'folder:A': { x: 0.3, y: 0.4 } } };
@@ -7036,7 +7045,7 @@ test('linked folders become buildings after the others, anchored first, four at 
     // The lists name stations, not folders.
     assert.deepEqual(
       plain.listedStationRegistry().map(station => station.key),
-      ['memory', 'workspace-notes']
+      ['memory', 'workspace-notes', 'workspace-stored']
     );
 
     // The anchored folder comes first and says so; a folder that is away keeps
@@ -7057,7 +7066,7 @@ test('linked folders become buildings after the others, anchored first, four at 
     const registry = anchored.mapStationRegistry();
     assert.deepEqual(
       registry.map(station => station.key),
-      ['memory', 'workspace-notes', 'folder:Inbox', 'folder:Mixes']
+      ['memory', 'workspace-notes', 'workspace-stored', 'folder:Inbox', 'folder:Mixes']
     );
     const relinked = [];
     anchored.page.promptRelinkDirectory = (id, source) => relinked.push([id, source]);
@@ -7127,6 +7136,45 @@ test('focus goes to the new folder’s building, or More folders past four', () 
   assert.deepEqual(focused, ['folder:d1', 'folders-more', 'add-button']);
 });
 
+test('Notes and Stored in Ori stand after Memory and open their homes', () => {
+  const originalWindow = globalThis.window;
+  globalThis.window = {};
+  try {
+    const view = makeMemoryCommandView();
+    const station = key => view.mapStationRegistry().find(entry => entry.key === key);
+    // Not read yet is not "nothing there".
+    assert.equal(station('workspace-stored').state().tone, 'loading');
+    assert.equal(station('workspace-notes').state().tone, 'loading');
+    view.page.filesLoaded = true;
+    assert.equal(station('workspace-stored').state().sign, 'No files yet');
+    view.page.files = [{ id: 'f1' }, { id: 'f2' }];
+    assert.equal(station('workspace-stored').state().sign, '2 files');
+    view.page.filesLoadFailed = true;
+    assert.equal(station('workspace-stored').state().tone, 'degraded');
+    view.page.notesLoadedFor = 'ws-1';
+    view.page.notes = [{ id: 'n1', name: 'Track list' }];
+    assert.equal(station('workspace-notes').state().description, '1 note');
+    assert.deepEqual(view.hqStationPosition('workspace-stored'), view.hqStationDefaultPosition(2));
+
+    // Stored in Ori opens Files there; it never adds or copies anything.
+    const calls = [];
+    view.setCommandViewMode = mode => calls.push(['mode', mode]);
+    view.filesView = {
+      revealStoredFiles: () => calls.push(['stored']),
+      revealNotes: () => calls.push(['notes'])
+    };
+    station('workspace-stored').action();
+    assert.deepEqual(calls, [['mode', 'files'], ['stored']]);
+
+    // Neither stands in the Personal HQ (its Notes station is My Notes).
+    const hq = makeHQCommandView({ id: 'hq-1' });
+    const keys = hq.mapStationRegistry().map(entry => entry.key);
+    assert.ok(!keys.includes('workspace-notes') && !keys.includes('workspace-stored'));
+  } finally {
+    globalThis.window = originalWindow;
+  }
+});
+
 test('every workspace ends its station registry with Memory; the HQ four keep their slots', () => {
   const originalWindow = globalThis.window;
   globalThis.window = {};
@@ -7135,7 +7183,7 @@ test('every workspace ends its station registry with Memory; the HQ four keep th
     // The workspace's own Notes come after Memory, so Memory keeps its slot.
     assert.deepEqual(
       plain.mapStationRegistry().map(station => station.key),
-      ['memory', 'workspace-notes']
+      ['memory', 'workspace-notes', 'workspace-stored']
     );
     assert.deepEqual(plain.hqStationPosition('memory'), plain.hqStationDefaultPosition(0));
     assert.deepEqual(plain.hqStationPosition('workspace-notes'), plain.hqStationDefaultPosition(1));
@@ -7169,7 +7217,7 @@ test('every workspace ends its station registry with Memory; the HQ four keep th
     };
     assert.deepEqual(
       plain.mapStationRegistry().map(station => station.key),
-      ['file-janitor', 'memory', 'workspace-notes']
+      ['file-janitor', 'memory', 'workspace-notes', 'workspace-stored']
     );
     assert.deepEqual(plain.hqStationPosition('memory'), plain.hqStationDefaultPosition(1));
   } finally {
@@ -7367,7 +7415,7 @@ test('a 404 removes the Memory station and a failed read degrades it', async () 
     // Only the Memory building goes; the workspace's notes are not its memory.
     assert.deepEqual(
       folderless.mapStationRegistry().map(station => station.key),
-      ['workspace-notes']
+      ['workspace-notes', 'workspace-stored']
     );
     assert.doesNotMatch(folderless.renderMapHQStations(), /data-cmd-hq-station="memory"/);
 
