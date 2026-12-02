@@ -1,0 +1,81 @@
+package homeupgrade
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/johnjallday/ori-agent/internal/plugin"
+)
+
+// A Home-providing package updates through this review, so a release that adds
+// a dashboard, or changes what its dashboard reads, must be acceptable here —
+// otherwise such a plugin could never update its page (plugin dashboards
+// PRD 39). The dashboard is plugin-level: Homes, their links and staffing move
+// exactly as for a guidance-only release.
+func TestADashboardChangeIsAnAcceptedHomeUpgrade(t *testing.T) {
+	h := newHarness(t)
+	next := h.plugins.next.WorkspaceSurfaces
+	next.RequiresHostFeatures = append(next.RequiresHostFeatures, plugin.HostFeaturePluginDashboardV1)
+	next.Dashboard = &plugin.ContributedDashboard{Label: "Releases", EntryAsset: "dashboard/index.html", Reads: []string{"home.projects", "workspace.notes"}}
+
+	review, err := h.service.Review(t.Context(), "local", testPlugin)
+	if err != nil {
+		t.Fatalf("a release adding a dashboard was refused: %v", err)
+	}
+	if review.Plan.ToFingerprint != h.plugins.next.ComponentFingerprint {
+		t.Fatalf("the plan does not pin the reviewed fingerprint: %q", review.Plan.ToFingerprint)
+	}
+	if review.Plan.DashboardChange != DashboardAdded {
+		t.Fatalf("dashboard change = %q, want %q", review.Plan.DashboardChange, DashboardAdded)
+	}
+	if op, err := h.service.Commit(t.Context(), "local", testPlugin, review.Token); err != nil || op.Status != StatusSucceeded {
+		t.Fatalf("commit status %s: %v", op.Status, err)
+	}
+	home, err := h.store.Get(h.homeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, pin := h.childPins(t)
+	if *home.GetAssistantProgramState().HomeProvider != h.to() || link != h.to() || pin != h.to() {
+		t.Fatal("the Home or its project did not move with the dashboard release")
+	}
+}
+
+func TestDashboardChangeKinds(t *testing.T) {
+	tab := func(reads ...string) *plugin.ContributedDashboard {
+		return &plugin.ContributedDashboard{Label: "Releases", EntryAsset: "dashboard/index.html", Reads: reads}
+	}
+	for name, tc := range map[string]struct {
+		current, next *plugin.ContributedDashboard
+		want          string
+	}{
+		"none":    {nil, nil, ""},
+		"added":   {nil, tab(), DashboardAdded},
+		"removed": {tab(), nil, DashboardRemoved},
+		"same":    {tab("home.projects"), tab("home.projects"), ""},
+		"changed": {tab("home.projects"), tab("home.projects", "workspace.notes"), DashboardChanged},
+	} {
+		if got := dashboardChange(tc.current, tc.next); got != tc.want {
+			t.Errorf("%s: dashboardChange = %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+func TestDashboardUpgradeDoesNotLoosenTheRest(t *testing.T) {
+	// The feature alone, with no dashboard, is still a change beyond guidance.
+	h := newHarness(t)
+	h.plugins.next.WorkspaceSurfaces.RequiresHostFeatures = append(h.plugins.next.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeaturePluginDashboardV1)
+	if _, err := h.service.Review(t.Context(), "local", testPlugin); !errors.Is(err, ErrNotGuidanceOnly) {
+		t.Fatalf("the dashboard feature without a dashboard was accepted: %v", err)
+	}
+
+	// A dashboard beside another non-Home change is still refused.
+	h = newHarness(t)
+	next := h.plugins.next.WorkspaceSurfaces
+	next.RequiresHostFeatures = append(next.RequiresHostFeatures, plugin.HostFeaturePluginDashboardV1)
+	next.Dashboard = &plugin.ContributedDashboard{Label: "Releases", EntryAsset: "dashboard/index.html"}
+	next.Capabilities = append(next.Capabilities, plugin.ContributedCapability{ID: "extra", Version: 1, Display: plugin.ContributionDisplay{Name: "Extra"}})
+	if _, err := h.service.Review(t.Context(), "local", testPlugin); !errors.Is(err, ErrNotGuidanceOnly) {
+		t.Fatalf("a capability slipped in beside a dashboard: %v", err)
+	}
+}

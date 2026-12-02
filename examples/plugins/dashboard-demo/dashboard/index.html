@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Releases</title>
+    <!-- Styles and scripts must be files beside this one: the frame forbids
+         inline <style>, <script> and style="" attributes. -->
+    <link rel="stylesheet" href="dashboard.css" />
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1 data-name>Releases</h1>
+        <p class="sub" data-sub>Loading…</p>
+      </header>
+
+      <div class="error" data-error role="alert" hidden></div>
+
+      <section aria-labelledby="projects-heading">
+        <h2 id="projects-heading">Projects</h2>
+        <ul data-projects aria-live="polite"></ul>
+        <p class="empty" data-projects-empty hidden>No projects yet.</p>
+      </section>
+
+      <section aria-labelledby="tickets-heading">
+        <h2 id="tickets-heading">Open tickets</h2>
+        <ul data-tickets aria-live="polite"></ul>
+        <p class="empty" data-tickets-empty hidden>No open tickets.</p>
+      </section>
+
+      <section aria-labelledby="refusal-heading">
+        <h2 id="refusal-heading">Reading notes</h2>
+        <p class="sub">
+          Ori sends notes only to a page whose manifest declares them. Any other request is refused
+          and gets no data.
+        </p>
+        <button type="button" data-try-notes>Ask for notes</button>
+        <p class="result" data-notes-result aria-live="polite"></p>
+      </section>
+    </main>
+    <script src="ori-bridge.js"></script>
+    <script src="dashboard.js"></script>
+  </body>
+</html>

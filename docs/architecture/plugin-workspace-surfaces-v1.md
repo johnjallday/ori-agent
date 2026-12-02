@@ -140,7 +140,11 @@ Fields:
 }
 ```
 
-- `placement` MUST be `map_modal` in v1.
+- `placement` MUST be `map_modal` (a pop-up opened from the workspace Map) or
+  `project_entry` (opened from a project entry point; it requires a default
+  task template). A capability's surface MUST NOT use `workspace_view`: a
+  plugin's full-page workspace tab is declared once, at the top level, as a
+  [`dashboard`](#dashboard-plugin_dashboard_v1).
 - `entry_asset` is a slash-separated relative path beneath the trusted asset
   root. It MUST NOT be absolute, empty, contain `.`/`..`, backslashes, percent-
   encoded separators, NUL, or resolve through a symlink.
@@ -158,6 +162,49 @@ Fields:
   but the host never advertises it (`features.ask_ori` is always false) and
   refuses the request. Workspace work goes to the workspace's own chat,
   outside the surface.
+
+### Dashboard (`plugin_dashboard_v1`)
+
+A contribution MAY declare one top-level `dashboard`: the plugin's own page,
+shown as an extra workspace tab. It needs no service.
+
+```json
+{
+  "label": "Releases",
+  "entry_asset": "dashboard/index.html",
+  "reads": ["home.projects", "workspace.tickets"],
+  "service_id": "",
+  "operations": []
+}
+```
+
+- The manifest MUST require `plugin_dashboard_v1`; a host without it refuses
+  the manifest like any unsupported feature.
+- `label` is 1–40 characters of plain text; `entry_asset` follows the surface
+  rules above and MUST end in `.html`. The entry's top-level folder is part of
+  the trusted asset digest.
+- `reads` lists data groups from the closed vocabulary in
+  `internal/workspacedashboard/groups.go` (`workspace.summary`,
+  `workspace.tickets`, `workspace.notes`, `workspace.agents`,
+  `workspace.sessions`, `workspace.files`, `home.projects`, `home.sheet`).
+  Each grants a fixed set of read-only operations. Unknown or repeated groups
+  are refused.
+- `service_id` and `operations` are optional together: the page MAY call the
+  named service's own operations, under the same policy, timeout and
+  confirmation rules as a pop-up screen. An operation id MUST NOT equal a data
+  group's operation id.
+- A manifest with a dashboard MUST NOT also declare a capability with id
+  `dashboard`. The host registers the dashboard as capability `dashboard`,
+  surface `main`, placement `workspace_view`, key
+  `plugin:<plugin>:dashboard:main`, in the plugin owner's one registration.
+- Attachment is derived on every request, never stored: the tab appears on a
+  Home whose provider is the plugin, and on a workspace carrying one of the
+  plugin's capabilities, while the plugin is enabled at the registered
+  generation.
+- The frame, CSP and bridge are the user dashboard's, unchanged
+  (`connect-src 'none'`).
+
+See [Plugin dashboards](../plugin-dashboards.md) for the author guide.
 
 ### Station status operation
 
@@ -382,7 +429,8 @@ One item has this closed shape:
   "plugin": {
     "id": "workspace-surface-demo",
     "version": "0.1.0",
-    "generation": "7"
+    "generation": "7",
+    "kind": "plugin"
   },
   "capability_id": "demo-tools",
   "surface_id": "main",
@@ -402,6 +450,9 @@ One item has this closed shape:
   "polling": { "map_seconds": 5, "open_seconds": 1 }
 }
 ```
+
+`plugin.kind` is the owner kind (`plugin`, `builtin` or `user`); `placement`
+is `workspace_view` for the user's own dashboard and for plugin dashboards.
 
 Catalog generation is a stale-session fence, not a command or secret. No asset
 path, service identity/command, operation schema, platform artifact, endpoint,
@@ -630,6 +681,11 @@ Messages are host-owned except allowlisted, sanitized plugin status/help text.
 Public errors MUST NOT include command, args, environment, artifact/asset/project
 or state paths, endpoints/ports, local usernames, stack traces, stderr, panic
 text, credentials, service request context, or raw schema diagnostics.
+
+A plugin dashboard adds two fixed operation refusals: `data_group_not_declared`
+(403, the page asked for a data group its manifest did not declare; nothing
+is read) and `not_a_home` (409, a Home-only group on a workspace that is not a
+Home). Only host runtimes produce a coded refusal; a plugin service cannot.
 
 The canonical generic provider absence is:
 

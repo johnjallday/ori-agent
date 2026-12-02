@@ -4203,14 +4203,15 @@ test('a dashboard deep link survives until the surface catalog answers', () => {
 });
 
 // FR24: the dashboard frame lives outside the container render() rebuilds, so
-// the dashboard mode must contribute nothing to that container's innerHTML.
+// the dashboard mode must contribute nothing to that container's innerHTML. A
+// plugin dashboard tab lives in the same region, so it renders nothing either.
 test('the dashboard mode renders no body inside the rebuilt command container', () => {
   const commandView = dashboardCommandView({ viewMode: 'dashboard' });
   const source = readFileSync(new URL('./workspace-command.js', import.meta.url), 'utf8');
   assert.match(
     source,
-    /\['tickets', 'files', 'dashboard'\]\.includes\(this\.viewMode\)\s*\?\s*''/,
-    'the dashboard mode must render an empty body like Tickets'
+    /\['tickets', 'files', 'dashboard'\]\.includes\(this\.viewMode\) \|\|\s*isPluginDashboardMode\(this\.viewMode\)\s*\?\s*''/,
+    'the dashboard modes must render an empty body like Tickets'
   );
   assert.equal(commandView.viewMode, 'dashboard');
 });
@@ -12993,4 +12994,489 @@ test('a finished member setup reloads the members tree once and the page never n
   } finally {
     page.restore();
   }
+});
+
+// ---------- plugin dashboards (tasks/prd-plugin-dashboards.md) ----------
+
+const PLUGIN_DASHBOARD_SURFACE = Object.freeze({
+  key: 'plugin:dashboard-demo:dashboard:main',
+  label: 'Releases',
+  placement: 'workspace_view',
+  available: true,
+  plugin: { id: 'dashboard-demo', version: '0.1.0', generation: '4', kind: 'plugin' }
+});
+
+// PRD 4 and 6: the catalog decides which plugin dashboards are attached; the
+// page only turns the plugin-owned full-page surfaces into tabs.
+test('plugin dashboard tabs come only from attached plugin full-page surfaces', () => {
+  const commandView = dashboardCommandView();
+  withSurfaceHost(
+    [
+      {
+        key: DASHBOARD_SURFACE_KEY,
+        available: true,
+        placement: 'workspace_view',
+        plugin: { kind: 'user' }
+      },
+      {
+        ...PLUGIN_DASHBOARD_SURFACE,
+        key: 'plugin:zeta:dashboard:main',
+        label: 'Zeta',
+        plugin: { ...PLUGIN_DASHBOARD_SURFACE.plugin, id: 'zeta' }
+      },
+      PLUGIN_DASHBOARD_SURFACE,
+      {
+        key: 'plugin:demo:tools:main',
+        placement: 'map_modal',
+        plugin: { id: 'demo', kind: 'plugin' }
+      },
+      { key: 'builtin:x:y:z', placement: 'workspace_view', plugin: { id: 'x', kind: 'builtin' } }
+    ],
+    () => {
+      const entries = commandView.pluginDashboardEntries();
+      assert.deepEqual(
+        entries.map(entry => [entry.mode, entry.label]),
+        [
+          ['plugin:dashboard-demo', 'Releases'],
+          ['plugin:zeta', 'Zeta']
+        ]
+      );
+      const switcher = commandView.commandViewSwitchHTML();
+      const order = Array.from(switcher.matchAll(/data-cmd-view-mode="([^"]+)"/g), m => m[1]);
+      assert.deepEqual(order.slice(-3), ['dashboard', 'plugin:dashboard-demo', 'plugin:zeta']);
+    }
+  );
+  // A workspace with no plugin dashboard has no plugin tab.
+  withSurfaceHost([], () => {
+    assert.deepEqual(commandView.pluginDashboardEntries(), []);
+    assert.doesNotMatch(commandView.commandViewSwitchHTML(), /data-cmd-plugin-dashboard/);
+  });
+});
+
+test('a plugin dashboard mode is held while loading and dropped once the catalog lacks it', () => {
+  const commandView = dashboardCommandView();
+  withSurfaceHost(
+    [],
+    () => {
+      assert.equal(
+        commandView.normalizeCommandViewMode('plugin:dashboard-demo'),
+        'plugin:dashboard-demo'
+      );
+    },
+    false
+  );
+  withSurfaceHost([], () => {
+    assert.equal(commandView.normalizeCommandViewMode('plugin:dashboard-demo'), 'details');
+  });
+  withSurfaceHost([PLUGIN_DASHBOARD_SURFACE], () => {
+    assert.equal(
+      commandView.normalizeCommandViewMode('plugin:dashboard-demo'),
+      'plugin:dashboard-demo'
+    );
+    assert.equal(commandView.normalizeCommandViewMode('plugin:not-installed'), 'details');
+  });
+});
+
+// PRD 5: a plugin never changes which view opens first.
+test('a plugin dashboard tab never becomes the landing preference', () => {
+  withRailStorage({}, values => {
+    withSurfaceHost([PLUGIN_DASHBOARD_SURFACE], () => {
+      const commandView = dashboardCommandView();
+      commandView.persistCommandViewMode('plugin:dashboard-demo');
+      assert.equal(values.has('oriWorkspaceCommandViewMode'), false);
+      commandView.persistCommandViewMode('map');
+      assert.equal(values.get('oriWorkspaceCommandViewMode'), 'map');
+      commandView.viewMode = 'plugin:dashboard-demo';
+      assert.equal(commandView.currentURLState().mode, 'plugin:dashboard-demo');
+    });
+  });
+});
+
+class DashboardRegionNode {
+  constructor(tag = 'div') {
+    this.tagName = tag.toUpperCase();
+    this.children = [];
+    this.attributes = new Map();
+    this.listeners = new Map();
+    this.hidden = false;
+    this.style = {};
+    this.textContent = '';
+    this.className = '';
+    this.type = '';
+  }
+  setAttribute(name, value) {
+    this.attributes.set(name, String(value));
+  }
+  getAttribute(name) {
+    return this.attributes.has(name) ? this.attributes.get(name) : null;
+  }
+  hasAttribute(name) {
+    return this.attributes.has(name);
+  }
+  appendChild(child) {
+    this.children.push(child);
+    return child;
+  }
+  append(...children) {
+    this.children.push(...children);
+  }
+  insertBefore(child) {
+    this.children.unshift(child);
+    return child;
+  }
+  get firstChild() {
+    return this.children[0] || null;
+  }
+  addEventListener(type, listener) {
+    this.listeners.set(type, listener);
+  }
+  all() {
+    return this.children.flatMap(child => [child, ...child.all()]);
+  }
+  querySelectorAll(selector) {
+    const name = selector.replace(/^\[|\]$/g, '');
+    return this.all().filter(node => node.hasAttribute(name));
+  }
+  querySelector(selector) {
+    return this.querySelectorAll(selector)[0] || null;
+  }
+}
+
+function withDashboardRegion(surfaces, mountInline, body) {
+  const region = new DashboardRegionNode();
+  const userHost = new DashboardRegionNode();
+  userHost.setAttribute('data-cmd-dashboard-host', '');
+  const userStatus = new DashboardRegionNode();
+  userStatus.setAttribute('data-cmd-dashboard-status', '');
+  region.append(userStatus, userHost);
+  const originalDocument = globalThis.document;
+  const originalWindow = globalThis.window;
+  globalThis.document = {
+    getElementById: id => (id === 'workspace-detail-dashboard-surface' ? region : null),
+    createElement: tag => new DashboardRegionNode(tag)
+  };
+  const host = {
+    surfaces,
+    catalogLoaded: true,
+    mountInline,
+    unmountInline: () => Promise.resolve(true),
+    loadCatalog: () => Promise.resolve(surfaces),
+    setInlineVisible(key) {
+      this.visible = key;
+    }
+  };
+  globalThis.window = { WorkspaceSurfaceHost: host };
+  return Promise.resolve(body({ region, userHost, host })).finally(() => {
+    globalThis.document = originalDocument;
+    globalThis.window = originalWindow;
+  });
+}
+
+const flushDashboard = () => new Promise(resolve => setTimeout(resolve, 0));
+
+// PRD 15: a plugin page that cannot open never leaves a blank panel. Ori names
+// the plugin and offers Retry; a background re-render does not retry on its own.
+test('a plugin dashboard that cannot open shows Ori’s message naming the plugin, with Retry', async () => {
+  const mounts = [];
+  let succeed = false;
+  await withDashboardRegion(
+    [PLUGIN_DASHBOARD_SURFACE],
+    (key, container, options) => {
+      mounts.push({ key, container, options });
+      return Promise.resolve(succeed);
+    },
+    async ({ region, userHost, host }) => {
+      const commandView = dashboardCommandView({ viewMode: 'plugin:dashboard-demo', active: true });
+      commandView.render = () => commandView.syncDashboardView();
+      commandView.syncDashboardView();
+      await flushDashboard();
+
+      assert.equal(region.hidden, false);
+      assert.equal(userHost.hidden, true, 'the user dashboard host stayed on screen');
+      assert.equal(host.visible, PLUGIN_DASHBOARD_SURFACE.key);
+      assert.equal(region.getAttribute('aria-label'), 'Releases');
+      assert.equal(mounts.length, 1);
+      assert.equal(mounts[0].key, PLUGIN_DASHBOARD_SURFACE.key);
+      assert.deepEqual(mounts[0].options, { probe: true });
+      const status = region.querySelector('[data-cmd-plugin-dashboard-status]');
+      assert.equal(status.hidden, false, 'no message was shown');
+      const message = region.querySelector('[data-cmd-plugin-dashboard-message]').textContent;
+      assert.match(message, /Releases/);
+      assert.match(message, /dashboard-demo plugin/);
+      const retry = region.querySelector('[data-cmd-plugin-dashboard-retry]');
+      assert.equal(retry.textContent, 'Retry');
+
+      // A background re-render shows the same failure without retrying.
+      commandView.syncDashboardView();
+      await flushDashboard();
+      assert.equal(mounts.length, 1, 'a re-render retried a broken page');
+
+      // Retry tries again; a successful mount hides the message.
+      succeed = true;
+      await retry.listeners.get('click')();
+      await flushDashboard();
+      assert.equal(mounts.length, 2);
+      assert.equal(status.hidden, true);
+      assert.equal(mounts[1].container.hidden, false);
+    }
+  );
+});
+
+// A view switcher that lays its visible children out left to right and wraps
+// at `rowWidth`, so offsetTop says which row each one is on.
+function wrappingSwitcher(rowWidth, entries) {
+  const nodes = [];
+  const layoutTop = target => {
+    let x = 0;
+    let row = 0;
+    for (const node of nodes) {
+      if (node.hidden) continue;
+      if (x + node.width > rowWidth && x > 0) {
+        row += 1;
+        x = 0;
+      }
+      if (node === target) return row * 40;
+      x += node.width;
+    }
+    return 0;
+  };
+  const element = (attributes, width, extra = {}) => {
+    const node = {
+      attributes: new Map(Object.entries(attributes)),
+      hidden: Object.prototype.hasOwnProperty.call(attributes, 'hidden'),
+      width,
+      offsetParent: {},
+      classList: {
+        values: new Set(extra.classes || []),
+        contains(name) {
+          return this.values.has(name);
+        },
+        toggle(name, on) {
+          if (on) this.values.add(name);
+          else this.values.delete(name);
+        }
+      },
+      hasAttribute(name) {
+        return this.attributes.has(name);
+      },
+      getAttribute(name) {
+        return this.attributes.has(name) ? this.attributes.get(name) : null;
+      },
+      get offsetTop() {
+        return layoutTop(this);
+      },
+      querySelector(selector) {
+        return selector === '[data-cmd-plugin-more]' ? extra.toggle || null : null;
+      }
+    };
+    return node;
+  };
+  const own = ['details', 'map', 'files', 'tickets', 'dashboard'].map(mode =>
+    element({ 'data-cmd-view-mode': mode }, 100)
+  );
+  const plugins = entries.map(([mode, width, active]) =>
+    element({ 'data-cmd-view-mode': mode, 'data-cmd-plugin-dashboard': '' }, width, {
+      classes: active ? ['is-active'] : []
+    })
+  );
+  const toggle = element({ 'data-cmd-plugin-more': '' }, 0);
+  const wrap = element({ 'data-cmd-plugin-more-wrap': '', hidden: '' }, 80, { toggle });
+  const items = entries.map(([mode]) =>
+    element({ 'data-cmd-plugin-more-item': mode, hidden: '' }, 0)
+  );
+  nodes.push(...own, ...plugins, wrap);
+  const nav = {
+    querySelectorAll(selector) {
+      if (selector === '[data-cmd-plugin-dashboard]') return plugins;
+      if (selector === '[data-cmd-plugin-more-item]') return items;
+      if (selector === '[data-cmd-view-mode]') return [...own, ...plugins];
+      return [];
+    },
+    querySelector(selector) {
+      return selector === '[data-cmd-plugin-more-wrap]' ? wrap : null;
+    }
+  };
+  return { nav, plugins, wrap, items, toggle, own };
+}
+
+// PRD 7: plugin tabs that would start a new row move into "More", from the
+// end; Ori's own views never move.
+test('plugin tabs that do not fit move into the More menu', () => {
+  const fit = (rowWidth, entries) => {
+    const layout = wrappingSwitcher(rowWidth, entries);
+    const commandView = dashboardCommandView({
+      container: {
+        querySelector: selector => (selector === '.ws-cmd-view-switch' ? layout.nav : null)
+      }
+    });
+    commandView.fitPluginTabs();
+    return layout;
+  };
+
+  // Wide: everything inline, no More.
+  let layout = fit(2000, [
+    ['plugin:a', 120],
+    ['plugin:b', 120]
+  ]);
+  assert.deepEqual(
+    layout.plugins.map(p => p.hidden),
+    [false, false]
+  );
+  assert.equal(layout.wrap.hidden, true);
+  assert.ok(layout.own.every(button => !button.hidden));
+
+  // Room for Ori's views, one plugin tab and More: the last tab moves.
+  layout = fit(720, [
+    ['plugin:a', 120],
+    ['plugin:b', 120],
+    ['plugin:c', 120, true]
+  ]);
+  assert.deepEqual(
+    layout.plugins.map(p => p.hidden),
+    [false, true, true]
+  );
+  assert.deepEqual(
+    layout.items.map(i => i.hidden),
+    [true, false, false]
+  );
+  assert.equal(layout.wrap.hidden, false);
+  assert.equal(
+    layout.toggle.classList.contains('is-active'),
+    true,
+    'More must show the open tab is inside it'
+  );
+  assert.ok(
+    layout.own.every(button => !button.hidden),
+    "Ori's own views moved"
+  );
+
+  // No room at all beside Ori's views: every plugin tab is in More.
+  layout = fit(500, [['plugin:a', 120]]);
+  assert.deepEqual(
+    layout.plugins.map(p => p.hidden),
+    [true]
+  );
+  assert.deepEqual(
+    layout.items.map(i => i.hidden),
+    [false]
+  );
+});
+
+test('the More menu opens, closes on Escape, and its items switch tabs', () => {
+  const listeners = new Map();
+  const originalDocument = globalThis.document;
+  globalThis.document = {
+    addEventListener: (type, listener) => listeners.set(type, listener)
+  };
+  try {
+    const toggle = {
+      attributes: new Map([['aria-expanded', 'false']]),
+      setAttribute(name, value) {
+        this.attributes.set(name, value);
+      },
+      getAttribute(name) {
+        return this.attributes.get(name);
+      },
+      focus() {
+        this.focused = true;
+      }
+    };
+    const item = { focus() {} };
+    const menu = { hidden: true, querySelector: () => item };
+    const wrap = {
+      querySelector: selector =>
+        selector === '[data-cmd-plugin-more]'
+          ? toggle
+          : selector === '[data-cmd-plugin-more-menu]'
+            ? menu
+            : null,
+      contains: () => false
+    };
+    const commandView = dashboardCommandView({
+      container: {
+        querySelector: selector => (selector === '[data-cmd-plugin-more-wrap]' ? wrap : null)
+      }
+    });
+    commandView.togglePluginMoreMenu(true);
+    assert.equal(menu.hidden, false);
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+    listeners.get('keydown')({ type: 'keydown', key: 'Escape' });
+    assert.equal(menu.hidden, true);
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(toggle.focused, true, 'focus returns to More after Escape');
+    commandView.togglePluginMoreMenu(true);
+    listeners.get('click')({ type: 'click', target: {} });
+    assert.equal(menu.hidden, true, 'an outside click closes the menu');
+  } finally {
+    globalThis.document = originalDocument;
+  }
+});
+
+// When More starts a row, a menu hanging from its right edge would leave the
+// window; it hangs from the left edge instead.
+test('the More menu stays on screen when More starts a row', () => {
+  const originalDocument = globalThis.document;
+  globalThis.document = { addEventListener() {} };
+  try {
+    const classes = new Set();
+    const menu = {
+      hidden: true,
+      left: -90,
+      classList: {
+        add: name => classes.add(name),
+        remove: name => classes.delete(name)
+      },
+      getBoundingClientRect() {
+        return { left: classes.has('is-start') ? 0 : this.left };
+      },
+      querySelector: () => null
+    };
+    const toggle = { setAttribute() {}, getAttribute: () => 'false' };
+    const wrap = {
+      querySelector: selector =>
+        selector === '[data-cmd-plugin-more]'
+          ? toggle
+          : selector === '[data-cmd-plugin-more-menu]'
+            ? menu
+            : null
+    };
+    const commandView = dashboardCommandView({
+      container: {
+        querySelector: selector => (selector === '[data-cmd-plugin-more-wrap]' ? wrap : null)
+      }
+    });
+    commandView.togglePluginMoreMenu(true);
+    assert.ok(classes.has('is-start'), 'a menu off the left edge was not moved back');
+    commandView.togglePluginMoreMenu(false);
+    menu.left = 600;
+    commandView.togglePluginMoreMenu(true);
+    assert.ok(!classes.has('is-start'), 'a menu with room kept the left anchor');
+  } finally {
+    globalThis.document = originalDocument;
+  }
+});
+
+test('the user dashboard tab hides plugin dashboard frames and messages', async () => {
+  await withDashboardRegion(
+    [
+      { key: DASHBOARD_SURFACE_KEY, available: true, plugin: { kind: 'user' } },
+      PLUGIN_DASHBOARD_SURFACE
+    ],
+    () => Promise.resolve(false),
+    async ({ region, userHost, host }) => {
+      const commandView = dashboardCommandView({ viewMode: 'plugin:dashboard-demo' });
+      commandView.syncDashboardView();
+      await flushDashboard();
+      const pluginHost = region.querySelector('[data-cmd-plugin-dashboard-host]');
+      assert.ok(pluginHost);
+
+      commandView.viewMode = 'dashboard';
+      commandView.syncDashboardView();
+      await flushDashboard();
+      assert.equal(host.visible, DASHBOARD_SURFACE_KEY);
+      assert.equal(userHost.hidden, false);
+      assert.equal(pluginHost.hidden, true);
+      assert.equal(region.querySelector('[data-cmd-plugin-dashboard-status]').hidden, true);
+    }
+  );
 });

@@ -9223,6 +9223,96 @@ button.ws-cmd-rpg-class-card:focus-visible {
   line-height: 1.5;
 }
 
+/* Hidden frame hosts keep their frames (switching dashboard tabs reloads
+   nothing); [hidden] alone loses to the display rule above. */
+.ws-cmd-dashboard-frame-host[hidden],
+.ws-cmd-dashboard-status[hidden] {
+  display: none;
+}
+
+/* A plugin dashboard that could not open: Ori's message, never a blank panel. */
+.ws-cmd-plugin-dashboard-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.ws-cmd-plugin-dashboard-message {
+  flex: 1 1 16rem;
+  margin: 0;
+}
+
+/* A plugin's tab label is manifest text: keep a long one from widening the
+   view switcher. */
+.ws-cmd-view-btn-plugin {
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Plugin tabs that do not fit move into "More"; the command view sets
+   [hidden] after measuring, which must beat the buttons' display rules. */
+.ws-cmd-view-switch [data-cmd-plugin-dashboard][hidden],
+.ws-cmd-view-more[hidden],
+.ws-cmd-view-more-menu[hidden],
+.ws-cmd-view-more-item[hidden] {
+  display: none !important;
+}
+
+.ws-cmd-view-more {
+  position: relative;
+  display: inline-flex;
+}
+
+.ws-cmd-view-more-menu {
+  position: absolute;
+  z-index: var(--wsx-layer-menu);
+  top: calc(100% + 4px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 180px;
+  max-width: min(18rem, calc(100vw - 32px));
+  padding: 6px;
+  border: 1px solid var(--ws-line-bright);
+  border-radius: 8px;
+  background: var(--ws-panel);
+  box-shadow: var(--ws-glow);
+}
+
+/* When More starts a row, the menu hangs from its left edge so it stays on
+   screen (set by the command view after measuring). */
+.ws-cmd-view-more-menu.is-start {
+  right: auto;
+  left: 0;
+}
+
+.ws-cmd-view-more-item {
+  min-height: var(--control-height-sm);
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ws-cmd-view-more-item:hover,
+.ws-cmd-view-more-item:focus-visible {
+  background: var(--bg-secondary);
+}
+
+.ws-cmd-view-more-item.is-active {
+  color: var(--accent-text);
+}
+
 @media (max-width: 640px) {
   .workspace-surface-modal {
     padding: 0;

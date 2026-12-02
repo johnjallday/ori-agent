@@ -53,6 +53,7 @@ func (s *Service) derivePlan(ctx context.Context, ownerID, pluginID string) (Pla
 		FromVersion: installed.Version, FromFingerprint: installed.ComponentFingerprint, FromGeneration: installed.EvidenceGeneration(),
 		ToVersion: target.Inspection.Descriptor.Version, ToFingerprint: target.Inspection.Fingerprint,
 		Programs: programs, TrashedHomes: trashed,
+		DashboardChange: dashboardChange(installed.WorkspaceSurfaces.Dashboard, target.Inspection.Descriptor.WorkspaceSurfaces.Dashboard),
 	}
 	homeIDs := make([]string, 0, len(homes))
 	for _, home := range homes {
@@ -116,8 +117,8 @@ func (s *Service) pinnedHomes(pluginID string) ([]*workspace.Workspace, int, err
 }
 
 // guidanceOnlyPrograms accepts a target that differs from the installed
-// package only in Home role prompts and skill text, and describes each Home
-// declaration's move.
+// package only in Home role prompts and skill text, the additive Home sections,
+// and its plugin dashboard, and describes each Home declaration's move.
 func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]PlanProgram, error) {
 	next := target.Inspection.Descriptor
 	if next.Name != installed.Name || next.WorkspaceSurfaces == nil || len(target.Inspection.Fingerprint) != 64 {
@@ -195,8 +196,14 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 	// resource attachment must also start requiring the host feature that
 	// gates it. That feature is set aside only when the addition actually
 	// happened and the installed release did not already require it.
+	//
+	// The plugin's dashboard is set aside as well. It is plugin-level, not part
+	// of any Home, and nothing a Home stores depends on it: its page and what it
+	// reads are covered by the target fingerprint the plan pins, and the review
+	// lists the tab and every data group it reads (plugin dashboards PRD 39).
 	withoutHomes := func(contribution plugin.SurfaceContribution, setAside []string) ([]byte, error) {
 		contribution.Name, contribution.Version, contribution.AssistantProgramHomes = "", "", nil
+		contribution.Dashboard = nil
 		contribution.RequiresHostFeatures = slices.DeleteFunc(slices.Clone(contribution.RequiresHostFeatures),
 			func(feature string) bool { return slices.Contains(setAside, feature) })
 		return json.Marshal(contribution)
@@ -224,11 +231,36 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 	if addsProjectSheet && !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureHomeSheetV1) {
 		setAside = append(setAside, plugin.HostFeatureHomeSheetV1)
 	}
+	// plugin_dashboard_v1 may start being required only by a release that has
+	// a dashboard.
+	if next.WorkspaceSurfaces.Dashboard != nil && !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeaturePluginDashboardV1) {
+		setAside = append(setAside, plugin.HostFeaturePluginDashboardV1)
+	}
 	candidate, err := withoutHomes(*next.WorkspaceSurfaces, setAside)
 	if err != nil || !bytes.Equal(current, candidate) {
 		return nil, ErrNotGuidanceOnly
 	}
 	return programs, nil
+}
+
+// dashboardChange compares the installed and target dashboard declarations.
+// A change to the page's files alone is not reported here; it is in the
+// fingerprint the plan pins.
+func dashboardChange(current, next *plugin.ContributedDashboard) string {
+	switch {
+	case current == nil && next == nil:
+		return ""
+	case current == nil:
+		return DashboardAdded
+	case next == nil:
+		return DashboardRemoved
+	}
+	before, beforeErr := json.Marshal(current)
+	after, afterErr := json.Marshal(next)
+	if beforeErr != nil || afterErr != nil || !bytes.Equal(before, after) {
+		return DashboardChanged
+	}
+	return ""
 }
 
 // upgrade describes the move of one program's Homes. Before the replacement

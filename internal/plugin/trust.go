@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/johnjallday/ori-agent/internal/workspacedashboard"
 )
 
 // TrustReport enumerates everything a plugin will register or expose, shown to
@@ -22,8 +24,55 @@ type TrustReport struct {
 	SymbolicScopes        []string
 	Blueprints            []string
 	AssistantProgramHomes []string
-	Unsupported           []UnsupportedComponent
-	Warnings              []string // e.g. binary-missing
+	// Dashboard is the plugin's full-page tab and what it may read. It is
+	// built from the same `dashboard` declaration the broker enforces.
+	Dashboard   *DashboardDisclosure
+	Unsupported []UnsupportedComponent
+	Warnings    []string // e.g. binary-missing
+	// Version and Fingerprint identify exactly the candidate this report
+	// describes. A confirmation that echoes Fingerprint installs only that
+	// candidate: a source that changed after the review is refused.
+	Version     string
+	Fingerprint string
+}
+
+// DashboardDisclosure is the install prompt's account of a plugin dashboard.
+type DashboardDisclosure struct {
+	Label string
+	Reads []DataGroupDisclosure
+	// ServiceID and Operations are set when the page may call the plugin's
+	// own operations through its background program.
+	ServiceID  string
+	Operations []string
+}
+
+// DataGroupDisclosure is one data group in plain words.
+type DataGroupDisclosure struct {
+	ID     string
+	Label  string
+	Detail string
+}
+
+// BuildDashboardDisclosure describes a contribution's dashboard, or returns
+// nil when it has none. The install prompt and the plugin's details page both
+// use it, so they always show the same list.
+func BuildDashboardDisclosure(contribution *SurfaceContribution) *DashboardDisclosure {
+	if contribution == nil || contribution.Dashboard == nil {
+		return nil
+	}
+	dashboard := contribution.Dashboard
+	disclosure := &DashboardDisclosure{
+		Label: dashboard.Label, ServiceID: dashboard.ServiceID,
+		Operations: append([]string(nil), dashboard.Operations...),
+	}
+	for _, id := range dashboard.Reads {
+		group, ok := workspacedashboard.LookupDataGroup(id)
+		if !ok {
+			continue
+		}
+		disclosure.Reads = append(disclosure.Reads, DataGroupDisclosure{ID: group.ID, Label: group.Label, Detail: group.Detail})
+	}
+	return disclosure
 }
 
 type SurfaceDisclosure struct {
@@ -65,7 +114,11 @@ type ConfirmFunc func(TrustReport) bool
 // BuildTrustReport produces the install disclosure for a descriptor, resolving
 // the exact commands each MCP server will run and flagging missing binaries.
 func BuildTrustReport(d PluginDescriptor) TrustReport {
-	r := TrustReport{Name: d.Name, Format: d.SourceFormat, Unsupported: d.Unsupported}
+	r := TrustReport{
+		Name: d.Name, Format: d.SourceFormat, Unsupported: d.Unsupported,
+		Version: d.Version, Fingerprint: trustedComponentFingerprint(d),
+		Dashboard: BuildDashboardDisclosure(d.WorkspaceSurfaces),
+	}
 	for _, spec := range d.MCPServers {
 		cmd, args := resolveCommand(spec, d.InstallDir)
 		full := cmd
@@ -192,6 +245,18 @@ func (r TrustReport) String() string {
 	}
 	if len(r.AssistantProgramHomes) > 0 {
 		fmt.Fprintf(&b, "  Independent Assistant Program Homes: %s\n", strings.Join(r.AssistantProgramHomes, ", "))
+	}
+	if d := r.Dashboard; d != nil {
+		fmt.Fprintf(&b, "  Adds a full-page tab: %q\n", d.Label)
+		if len(d.Reads) > 0 {
+			b.WriteString("    Reads from the workspace it is opened in:\n")
+			for _, group := range d.Reads {
+				fmt.Fprintf(&b, "      - %s — %s\n", group.Label, group.Detail)
+			}
+		}
+		if len(d.Operations) > 0 {
+			fmt.Fprintf(&b, "    Calls its own operations: %s/%s\n", d.ServiceID, strings.Join(d.Operations, ", "))
+		}
 	}
 	if len(r.Unsupported) > 0 {
 		b.WriteString("  Skipped (not yet supported):\n")

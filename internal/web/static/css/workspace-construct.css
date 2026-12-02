@@ -2271,6 +2271,22 @@
   margin: 4px 0 0;
   font-size: 13px;
 }
+/* A plugin dashboard: the tab it adds, then what it reads, in plain words. */
+.plugin-trust-dashboard-title,
+.plugin-trust-dashboard-heading {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+.plugin-trust-dashboard-title {
+  font-weight: 600;
+}
+.plugin-trust-dashboard-heading {
+  color: var(--text-secondary);
+}
+.plugin-dashboard-reads {
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
 .plugin-trust-section.is-warning .plugin-trust-section-title,
 .plugin-trust-warning {
   color: var(--warning-text);

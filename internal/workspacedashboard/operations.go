@@ -187,3 +187,63 @@ func operations() map[string]workspacesurface.Operation {
 		OpFilesList:    readOnly(OpFilesList, listInputSchema(""), listOutputSchema("files", fileEntrySchema)),
 	}
 }
+
+// maxHomePageSize is the most Home rows one call returns. The project library
+// pages at most 50 rows, so a Home page is never larger than one library page.
+const maxHomePageSize = 50
+
+// homePageInputSchema is the Home operations' input: a page size and the
+// opaque cursor a previous page returned. Like every list input it is closed,
+// so no workspace or Home id can be supplied.
+var homePageInputSchema = json.RawMessage(`{"type":"object","properties":{` +
+	`"limit":{"type":"integer","minimum":1,"maximum":50},` +
+	`"cursor":{"type":"string","maxLength":512}` +
+	`},"required":[],"additionalProperties":false}`)
+
+const (
+	homeProjectEntrySchema = `{"type":"object","properties":{` +
+		`"id":` + text + `,"name":` + text + `,"stage":` + text + `,"status":` + text + `,` +
+		`"next_action":` + text + `,"priority":{"type":"integer","minimum":-1000,"maximum":1000},` +
+		`"connection":` + text + `,"last_saved_at":` + text +
+		`},"required":["id","name"],"additionalProperties":false}`
+
+	sheetColumnSchema = `{"type":"object","properties":{` +
+		`"id":` + text + `,"type":` + text +
+		`},"required":["id","type"],"additionalProperties":false}`
+
+	sheetCellSchema = `{"type":"object","properties":{` +
+		`"column":` + text + `,"number":{"type":"number"},"flag":{"type":"boolean"}` +
+		`},"required":["column"],"additionalProperties":false}`
+
+	sheetRowSchema = `{"type":"object","properties":{` +
+		`"id":` + text + `,"name":` + text + `,` +
+		`"cells":{"type":"array","maxItems":16,"items":` + sheetCellSchema + `}` +
+		`},"required":["id","name","cells"],"additionalProperties":false}`
+)
+
+// homeOperations declares the two Home reads. Each says whether the Home's
+// project library has been set up, so an empty list is never ambiguous.
+func homeOperations() map[string]workspacesurface.Operation {
+	page := `"initialized":{"type":"boolean"},"next_cursor":{"type":"string","maxLength":512}`
+	return map[string]workspacesurface.Operation{
+		OpHomeProjectsList: readOnly(OpHomeProjectsList, homePageInputSchema,
+			json.RawMessage(`{"type":"object","properties":{`+
+				`"projects":{"type":"array","maxItems":50,"items":`+homeProjectEntrySchema+`},`+page+
+				`},"required":["projects","initialized"],"additionalProperties":false}`)),
+		OpHomeSheetRows: readOnly(OpHomeSheetRows, homePageInputSchema,
+			json.RawMessage(`{"type":"object","properties":{`+
+				`"columns":{"type":"array","maxItems":16,"items":`+sheetColumnSchema+`},`+
+				`"rows":{"type":"array","maxItems":50,"items":`+sheetRowSchema+`},`+page+
+				`},"required":["columns","rows","initialized"],"additionalProperties":false}`)),
+	}
+}
+
+// allOperations is every operation a dashboard of any kind can be granted:
+// the user dashboard's six plus the Home reads only plugin dashboards get.
+func allOperations() map[string]workspacesurface.Operation {
+	all := operations()
+	for id, operation := range homeOperations() {
+		all[id] = operation
+	}
+	return all
+}

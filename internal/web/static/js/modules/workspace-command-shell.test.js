@@ -101,6 +101,67 @@ test('Overview keeps the details key; the primary modes stand alone with no More
   assert.doesNotMatch(workspaceNavigationHTML({ mode: 'map' }), /data-cmd-view-mode="dashboard"/);
 });
 
+// Plugin dashboards PRD 4: plugin tabs come after Ori's own views and after the
+// user's own Dashboard, labelled from the manifest, which is escaped.
+test('plugin dashboard tabs follow Ori views and the user Dashboard, escaped', () => {
+  const html = workspaceNavigationHTML({
+    mode: 'plugin:dashboard-demo',
+    dashboard: true,
+    musicHome: true,
+    pluginDashboards: [
+      { mode: 'plugin:dashboard-demo', label: 'Releases' },
+      { mode: 'plugin:other', label: '<img src=x onerror=alert(1)>' }
+    ]
+  });
+  assert.deepEqual(
+    Array.from(html.matchAll(/data-cmd-view-mode="([^"]+)"/g), m => m[1]),
+    ['details', 'map', 'files', 'tickets', 'dashboard', 'plugin:dashboard-demo', 'plugin:other']
+  );
+  // The Music Home's own names are untouched.
+  assert.match(html, /data-cmd-view-mode="details" aria-pressed="false">Dashboard</);
+  assert.match(html, /data-cmd-view-mode="dashboard" aria-pressed="false">Custom dashboard</);
+  assert.match(
+    html,
+    /data-cmd-view-mode="plugin:dashboard-demo" data-cmd-plugin-dashboard aria-pressed="true"/
+  );
+  assert.doesNotMatch(html, /<img/);
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  // A workspace with no plugin dashboard renders exactly as before.
+  assert.equal(
+    workspaceNavigationHTML({ mode: 'details', dashboard: true, pluginDashboards: [] }),
+    workspaceNavigationHTML({ mode: 'details', dashboard: true })
+  );
+});
+
+// PRD 7: a "More" menu exists only for plugin tabs, starts hidden (the page
+// shows it once it has measured), and mirrors only the plugin tabs — never
+// Ori's own views.
+test('plugin tabs carry a hidden More menu that lists only plugin tabs', () => {
+  const html = workspaceNavigationHTML({
+    mode: 'plugin:other',
+    dashboard: true,
+    pluginDashboards: [
+      { mode: 'plugin:dashboard-demo', label: 'Releases' },
+      { mode: 'plugin:other', label: '<i>Other</i>' }
+    ]
+  });
+  assert.match(html, /data-cmd-plugin-more-wrap hidden/);
+  assert.match(html, /data-cmd-plugin-more aria-haspopup="menu" aria-expanded="false"/);
+  assert.deepEqual(
+    Array.from(html.matchAll(/data-cmd-plugin-more-item="([^"]+)"/g), m => m[1]),
+    ['plugin:dashboard-demo', 'plugin:other']
+  );
+  assert.match(
+    html,
+    /data-cmd-plugin-more-item="plugin:other" aria-current="page" hidden>&lt;i&gt;Other&lt;\/i&gt;/
+  );
+  assert.doesNotMatch(html, /data-cmd-plugin-more-item="(?:details|map|files|tickets|dashboard)"/);
+  assert.doesNotMatch(
+    workspaceNavigationHTML({ mode: 'details', dashboard: true }),
+    /data-cmd-plugin-more/
+  );
+});
+
 test('every shared header has one real Give work door, Settings and literal identity', () => {
   const view = Object.create(WorkspaceCommandView.prototype);
   view.page = {

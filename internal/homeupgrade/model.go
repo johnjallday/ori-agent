@@ -113,7 +113,18 @@ type Plan struct {
 	Homes           []PlanHome    `json:"homes"`
 	// TrashedHomes keep their old pin and stay read-only if restored.
 	TrashedHomes int `json:"trashed_homes"`
+	// DashboardChange says what the release does to the plugin's full-page
+	// tab: "added", "changed", "removed", or "" when it is the same. The
+	// review lists the new tab and everything it reads in full.
+	DashboardChange string `json:"dashboard_change,omitempty"`
 }
+
+// Dashboard change kinds.
+const (
+	DashboardAdded   = "added"
+	DashboardChanged = "changed"
+	DashboardRemoved = "removed"
+)
 
 // PlanProgram is one Home declaration the package contributes.
 type PlanProgram struct {

@@ -272,6 +272,92 @@ test('the disclosure names the Homes a plugin adds', () => {
   assert.equal(PL.isEmptyTrust(PL.trustModel({ AssistantProgramHomes: ['home'] })), false);
 });
 
+// Plugin dashboards PRD 14: the prompt says the plugin adds a full-page tab,
+// names it, and lists each data group in plain words; the section starts open
+// because what a page reads is access being granted.
+test('the disclosure lists a dashboard tab and each group it reads in plain words', () => {
+  const PL = load(async () => jsonResponse(200, {}));
+  const report = {
+    Dashboard: {
+      Label: '<b>Releases</b>',
+      Reads: [
+        { ID: 'home.projects', Label: 'Projects', Detail: "each project's name and stage" },
+        { ID: 'workspace.tickets', Label: 'Tickets', Detail: 'titles and status' }
+      ]
+    }
+  };
+  const model = PL.trustModel(report);
+  assert.equal(PL.isEmptyTrust(model), false);
+  assert.match(PL.trustSummary(model), /1 full-page tab/);
+  const root = PL.renderTrustReport(report);
+  const text = root.textContent;
+  assert.match(text, /Adds a full-page tab: “<b>Releases<\/b>”/);
+  assert.match(text, /Reads from the workspace it is opened in/);
+  assert.match(text, /Projects — each project's name and stage/);
+  assert.match(text, /Tickets — titles and status/);
+  const section = root
+    .descendants()
+    .find(node => node.tagName === 'DETAILS' && /full-page tab/.test(node.textContent));
+  assert.equal(section.open, true, 'the dashboard section must start open');
+  // The label is text, not markup.
+  assert.ok(!root.descendants().some(node => node.tagName === 'B'));
+
+  const readsNothing = PL.renderTrustReport({ Dashboard: { Label: 'Board', Reads: [] } });
+  assert.match(readsNothing.textContent, /Reads nothing from the workspace/);
+  // The installed record's lower-case shape normalizes the same way.
+  assert.equal(
+    JSON.stringify(
+      PL.dashboardModel({ label: 'Releases', reads: [{ id: 'workspace.files', label: 'Files' }] })
+    ),
+    JSON.stringify({
+      label: 'Releases',
+      reads: [{ id: 'workspace.files', label: 'Files', detail: '' }],
+      operations: []
+    })
+  );
+  assert.equal(PL.dashboardModel({ Label: '' }), null);
+});
+
+// PRD 40: the confirm echoes exactly the reviewed candidate's fingerprint.
+test('the reviewed fingerprint is read from a preview response', () => {
+  const PL = load(async () => jsonResponse(200, {}));
+  assert.equal(PL.reviewedFingerprint({ trust: { Fingerprint: 'abc' } }), 'abc');
+  assert.equal(PL.reviewedFingerprint({ trust: {} }), '');
+  assert.equal(PL.reviewedFingerprint(null), '');
+});
+
+// PRD 16: a change on the Plugins page is announced so open workspace pages
+// re-read their tabs at once.
+test('a plugin change is announced on the shared channel', () => {
+  const posted = [];
+  const sandbox = {
+    window: {},
+    document: { createElement: tag => new FakeElement(tag) },
+    console,
+    BroadcastChannel: class {
+      constructor(name) {
+        this.name = name;
+      }
+      postMessage(message) {
+        posted.push({ name: this.name, message });
+      }
+      close() {
+        this.closed = true;
+      }
+    }
+  };
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(SOURCE, sandbox, { filename: 'plugin-lifecycle.js' });
+  sandbox.window.PluginLifecycle.announceChanged('dashboard-demo');
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].name, sandbox.window.PluginLifecycle.CHANGE_CHANNEL);
+  assert.equal(posted[0].message.type, 'plugins-changed');
+  assert.equal(posted[0].message.name, 'dashboard-demo');
+  // Without the channel nothing throws.
+  load(async () => jsonResponse(200, {})).announceChanged('x');
+});
+
 test('a report carrying only surfaces is not treated as empty', () => {
   const PL = load(async () => jsonResponse(200, {}));
   const model = PL.trustModel({ SymbolicScopes: ['network.outbound'] });

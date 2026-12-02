@@ -7,6 +7,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/config"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/plugin"
+	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 	"github.com/johnjallday/ori-agent/internal/workspacedashboard"
@@ -41,9 +42,17 @@ func (b *ServerBuilder) wireWorkspaceSurfaces() {
 		if err != nil || ws == nil {
 			return false
 		}
-		record, attached := ws.GetInstalledCapability(surface.Capability.ID)
-		if !attached || record.Owner == nil || !record.Owner.MatchesPlugin(surface.Owner.ID) {
-			return false
+		if plugin.IsDashboardSurface(surface) {
+			// A plugin dashboard has its own attachment rule: the plugin's Home,
+			// or a workspace carrying one of its capabilities.
+			if !plugin.DashboardAttachedTo(ws, surface.Owner.ID) {
+				return false
+			}
+		} else {
+			record, attached := ws.GetInstalledCapability(surface.Capability.ID)
+			if !attached || record.Owner == nil || !record.Owner.MatchesPlugin(surface.Owner.ID) {
+				return false
+			}
 		}
 		installed, err := b.pluginHandler.Manager().List()
 		if err != nil {
@@ -93,24 +102,34 @@ func (b *ServerBuilder) wireWorkspaceSurfaces() {
 	state := workspacesurface.NewStateStore(filepath.Join(config.DefaultDataDir(), "plugins", "state"))
 	b.workspaceSurfaceHandler.SetStateStore(state)
 
+	// One read-only dashboard runtime serves user dashboards and plugin
+	// dashboards alike, so a plugin's data groups reuse exactly the reads a
+	// user dashboard has rather than a copy of them.
+	//
+	// It reads through the same narrow note/session summary adapter the task
+	// prompt uses, which returns identity and titles rather than bodies or
+	// transcripts, and a Home's library through its metadata-only Query.
+	// Nothing here can reach the vault or agent prompts.
+	var (
+		notes    workspacedashboard.NoteReader
+		sessions workspacedashboard.SessionReader
+	)
+	if b.sessionStore != nil {
+		adapter := session.NewWorkspaceTaskContextAdapter(b.sessionStore)
+		notes, sessions = adapter, adapter
+	}
+	dashboardData := workspacedashboard.NewRuntime(b.workspaceStore, notes, sessions)
+	homeReader := dashboardHomeReader{library: projectlibrary.NewStore(b.workspaceStore)}
+	if b.sessionHandler != nil {
+		homeReader.sheet = b.sessionHandler.HomeSheet
+	}
+	dashboardData.SetHomeReader(homeReader)
+
 	// User-authored dashboards resolve from each workspace's own folder. They
 	// never enter the registry above, so a workspace without one is unaffected.
-	//
-	// The runtime reads through the same narrow note/session summary adapter the
-	// task prompt uses, which returns identity and titles rather than bodies or
-	// transcripts. Nothing here can reach the vault or agent prompts.
 	if b.workspaceFileStore != nil {
-		var (
-			notes    workspacedashboard.NoteReader
-			sessions workspacedashboard.SessionReader
-		)
-		if b.sessionStore != nil {
-			adapter := session.NewWorkspaceTaskContextAdapter(b.sessionStore)
-			notes, sessions = adapter, adapter
-		}
 		b.workspaceSurfaceHandler.SetDashboardSource(workspacedashboard.NewSource(
-			workspace.NewDashboardStore(b.workspaceFileStore),
-			workspacedashboard.NewRuntime(b.workspaceStore, notes, sessions),
+			workspace.NewDashboardStore(b.workspaceFileStore), dashboardData,
 		))
 	}
 
@@ -124,6 +143,7 @@ func (b *ServerBuilder) wireWorkspaceSurfaces() {
 			return contextForOwner(workspaceID, owner.ID), nil
 		})
 		lifecycle.SetStateStore(state)
+		lifecycle.SetDashboardDataRuntime(dashboardData)
 		lifecycle.SetSessionInvalidator(func(pluginID string, generation uint64) {
 			b.workspaceSurfaceHandler.InvalidateOwner(pluginID, generation)
 		})

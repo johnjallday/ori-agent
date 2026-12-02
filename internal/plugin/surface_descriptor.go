@@ -91,6 +91,11 @@ const (
 	// An older host decodes either key strictly and rejects the whole package, so
 	// a release that uses one declares this feature and its resolver steps down.
 	HostFeatureHomeSheetV1 = "home_sheet_v1"
+	// HostFeaturePluginDashboardV1 gates a top-level `dashboard`: the plugin's
+	// own page, shown as an extra workspace tab in the same sandboxed frame as a
+	// user dashboard. An older host decodes the key strictly and rejects the
+	// whole package, so a release that declares one requires this feature.
+	HostFeaturePluginDashboardV1 = "plugin_dashboard_v1"
 )
 
 // hostFeatures is what this build advertises. It is the one list: a second copy
@@ -112,6 +117,7 @@ var hostFeatures = []string{
 	HostFeatureProjectFactsV1,
 	HostFeatureHomeCreationNameV1,
 	HostFeatureHomeSheetV1,
+	HostFeaturePluginDashboardV1,
 }
 
 // HostFeatures returns the features this build advertises, newest last.
@@ -220,6 +226,9 @@ type SurfaceContribution struct {
 	Blueprints            []ContributedBlueprint                  `json:"blueprints,omitempty"`
 	AssistantProgramHomes []projecttemplates.AssistantProgramHome `json:"assistant_program_homes,omitempty"`
 	SetupQuests           []SetupQuest                            `json:"setup_quests,omitempty"`
+	// Dashboard is the plugin's one full-page workspace tab. It needs no
+	// service. A manifest that declares it must require plugin_dashboard_v1.
+	Dashboard *ContributedDashboard `json:"dashboard,omitempty"`
 }
 
 type ContributedCapability struct {
@@ -367,6 +376,7 @@ type PublicContribution struct {
 	Capabilities          []PublicCapability           `json:"capabilities,omitempty"`
 	Blueprints            []PublicBlueprint            `json:"blueprints,omitempty"`
 	AssistantProgramHomes []PublicAssistantProgramHome `json:"assistant_program_homes,omitempty"`
+	Dashboard             *PublicDashboard             `json:"dashboard,omitempty"`
 }
 
 type PublicCapability struct {
@@ -493,7 +503,7 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 		}
 		seenHostFeatures[feature] = struct{}{}
 	}
-	if len(c.Capabilities) == 0 && len(c.Services) == 0 && len(c.Blueprints) == 0 && len(c.AssistantProgramHomes) == 0 {
+	if len(c.Capabilities) == 0 && len(c.Services) == 0 && len(c.Blueprints) == 0 && len(c.AssistantProgramHomes) == 0 && c.Dashboard == nil {
 		return contributionError(CodeContributionInvalid, "manifest", "components", "at least one contribution is required", nil)
 	}
 	if len(c.Capabilities) > 16 || len(c.Services) > 8 || len(c.Blueprints) > 16 || len(c.AssistantProgramHomes) > projecttemplates.AssistantProgramHomeMaxEntries {
@@ -556,6 +566,11 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "resource workspace declarations require resource_workspaces_v1", nil)
 		}
 	}
+	if c.Dashboard != nil {
+		if _, declared := seenHostFeatures[HostFeaturePluginDashboardV1]; !declared {
+			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "dashboard requires plugin_dashboard_v1", nil)
+		}
+	}
 	if err := validateSetupQuests(c); err != nil {
 		return contributionError(CodeContributionInvalid, "manifest", "setup_quests", "setup quest declarations are invalid", err)
 	}
@@ -582,6 +597,10 @@ func (c SurfaceContribution) Public() PublicContribution {
 	}
 	for _, home := range c.AssistantProgramHomes {
 		out.AssistantProgramHomes = append(out.AssistantProgramHomes, PublicAssistantProgramHome{ID: home.ID, Version: home.Version, StationName: home.StationName})
+	}
+	if c.Dashboard != nil {
+		public := c.Dashboard.Public()
+		out.Dashboard = &public
 	}
 	return out
 }
@@ -612,6 +631,9 @@ func validateContributionComponents(c *SurfaceContribution) error {
 		return err
 	}
 	if err := validateResourceCatalog(c, services); err != nil {
+		return err
+	}
+	if err := validateDashboard(c); err != nil {
 		return err
 	}
 

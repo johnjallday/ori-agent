@@ -36,10 +36,12 @@
           "project_card_words_v1",
           "project_facts_v1",
           "home_creation_name_v1",
-          "home_sheet_v1"
+          "home_sheet_v1",
+          "plugin_dashboard_v1"
         ]
       }
     },
+    "dashboard": { "$ref": "#/$defs/dashboard" },
     "home_profile_facts": { "$ref": "#/$defs/homeProfileFacts" },
     "project_facts": { "$ref": "#/$defs/projectFacts" },
     "sheet_fill": { "$ref": "#/$defs/sheetFill" },
@@ -123,6 +125,42 @@
         "agent_operations": {
           "type": "array",
           "maxItems": 128,
+          "items": { "$ref": "#/$defs/id" }
+        }
+      }
+    },
+    "dashboard": {
+      "description": "The plugin's one full-page workspace tab. Requires plugin_dashboard_v1.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "entry_asset"],
+      "properties": {
+        "label": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "entry_asset": { "$ref": "#/$defs/relativePath" },
+        "reads": {
+          "description": "The workspace data groups the page may read. Anything else is refused with data_group_not_declared.",
+          "type": "array",
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "workspace.summary",
+              "workspace.tickets",
+              "workspace.notes",
+              "workspace.agents",
+              "workspace.sessions",
+              "workspace.files",
+              "home.projects",
+              "home.sheet"
+            ]
+          }
+        },
+        "service_id": { "$ref": "#/$defs/id" },
+        "operations": {
+          "description": "The plugin's own service operations the page may call. Requires service_id.",
+          "type": "array",
+          "maxItems": 64,
+          "uniqueItems": true,
           "items": { "$ref": "#/$defs/id" }
         }
       }

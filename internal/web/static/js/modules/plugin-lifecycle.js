@@ -129,6 +129,8 @@ function plTrustModel(report) {
     })),
     blueprints: list(raw.Blueprints || raw.blueprints).map(String),
     homes: list(raw.AssistantProgramHomes || raw.assistant_program_homes).map(String),
+    // A plugin dashboard: a full-page tab and the workspace data it reads.
+    dashboard: plDashboardModel(raw.Dashboard || raw.dashboard),
     unsupported: list(raw.Unsupported || raw.unsupported).map(entry => ({
       kind: field(entry, 'kind', 'Kind'),
       detail: field(entry, 'detail', 'Detail')
@@ -137,8 +139,76 @@ function plTrustModel(report) {
   };
 }
 
+/**
+ * dashboardModel normalizes a plugin dashboard disclosure (the install
+ * prompt's and the installed plugin's are the same shape, both built by the
+ * server from the one `dashboard` declaration the broker enforces).
+ */
+function plDashboardModel(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const text = (entry, ...names) => {
+    for (const name of names) {
+      if (entry && entry[name] != null) return String(entry[name]);
+    }
+    return '';
+  };
+  const label = text(raw, 'Label', 'label');
+  if (!label) return null;
+  const reads = (Array.isArray(raw.Reads || raw.reads) ? raw.Reads || raw.reads : [])
+    .filter(entry => entry && typeof entry === 'object')
+    .map(entry => ({
+      id: text(entry, 'ID', 'id'),
+      label: text(entry, 'Label', 'label') || text(entry, 'ID', 'id'),
+      detail: text(entry, 'Detail', 'detail')
+    }));
+  const operations = (
+    Array.isArray(raw.Operations || raw.operations) ? raw.Operations || raw.operations : []
+  ).map(String);
+  return { label, reads, operations };
+}
+
+/**
+ * renderDashboardDisclosure lists a plugin dashboard in plain words: that it
+ * adds a full-page tab, the tab's name, and each kind of workspace data it
+ * reads. The install prompt and the plugin's details page both call it.
+ */
+function plRenderDashboardDisclosure(dashboard) {
+  const section = plCreate('div', 'plugin-trust-dashboard');
+  const title = plCreate('p', 'plugin-trust-dashboard-title');
+  title.textContent = `Adds a full-page tab: “${dashboard.label}”`;
+  section.appendChild(title);
+  const heading = plCreate('p', 'plugin-trust-dashboard-heading');
+  heading.textContent = dashboard.reads.length
+    ? 'Reads from the workspace it is opened in'
+    : 'Reads nothing from the workspace it is opened in';
+  section.appendChild(heading);
+  if (dashboard.reads.length) {
+    const list = plCreate('ul', 'plugin-trust-list');
+    dashboard.reads.forEach(group => {
+      const item = plCreate('li', '');
+      const name = plCreate('strong', '');
+      name.textContent = group.label;
+      item.appendChild(name);
+      if (group.detail) {
+        const detail = plCreate('span', 'plugin-trust-dashboard-detail');
+        detail.textContent = ` — ${group.detail}`;
+        item.appendChild(detail);
+      }
+      list.appendChild(item);
+    });
+    section.appendChild(list);
+  }
+  if (dashboard.operations.length) {
+    const calls = plCreate('p', 'plugin-trust-value');
+    calls.textContent = `Runs its own operations from the page: ${dashboard.operations.join(', ')}`;
+    section.appendChild(calls);
+  }
+  return section;
+}
+
 function plIsEmptyTrust(model) {
   return (
+    !model.dashboard &&
     model.mcpCommands.length === 0 &&
     model.skills.length === 0 &&
     model.services.length === 0 &&
@@ -193,6 +263,7 @@ function plTrustSummary(model) {
       const plural = label === 'capability' ? 'capabilities' : `${label}s`;
       return `${items.length} ${items.length === 1 ? label : plural}`;
     });
+  if (model.dashboard) parts.push('1 full-page tab');
   return parts.length ? parts.join(' · ') : 'Nothing disclosed';
 }
 
@@ -313,6 +384,14 @@ function plRenderTrustReport(report, options) {
       list.appendChild(item);
     });
     section.appendChild(list);
+    root.appendChild(section);
+  }
+
+  if (model.dashboard) {
+    // What the page reads is access the user is agreeing to, so it starts
+    // open like the permission sections above.
+    const section = plSection('Adds a full-page tab', 'plugin-trust-section', true);
+    section.appendChild(plRenderDashboardDisclosure(model.dashboard));
     root.appendChild(section);
   }
 
@@ -498,9 +577,38 @@ function plCapitalize(text) {
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
 }
 
+/**
+ * reviewedFingerprint reads the candidate identity from a preview response,
+ * for the confirm request to echo. The server then installs exactly the
+ * candidate that was reviewed, or refuses with plugin_changed_since_review.
+ */
+function plReviewedFingerprint(previewData) {
+  const trust = previewData && typeof previewData === 'object' ? previewData.trust : null;
+  const fingerprint = trust && (trust.Fingerprint ?? trust.fingerprint);
+  return typeof fingerprint === 'string' ? fingerprint : '';
+}
+
+// Workspace pages in other tabs listen on this channel and re-read their
+// surface catalog, so a disabled or removed plugin's tab and open page close
+// at once rather than at the next poll.
+const PL_CHANGE_CHANNEL = 'ori-plugins';
+
+function plAnnounceChanged(name) {
+  const Channel = globalThis.BroadcastChannel;
+  if (typeof Channel !== 'function') return;
+  try {
+    const channel = new Channel(PL_CHANGE_CHANNEL);
+    channel.postMessage({ type: 'plugins-changed', name: String(name || '') });
+    channel.close();
+  } catch (_err) {
+    // A page without the channel still converges on its next catalog poll.
+  }
+}
+
 window.PluginLifecycle = {
   STATES: PL_STATES,
   LIFECYCLE_LABELS: PL_LIFECYCLE_LABELS,
+  CHANGE_CHANNEL: PL_CHANGE_CHANNEL,
   capitalize: plCapitalize,
   request: plRequest,
   errorText: plErrorText,
@@ -508,5 +616,9 @@ window.PluginLifecycle = {
   isEmptyTrust: plIsEmptyTrust,
   trustSummary: plTrustSummary,
   renderTrustReport: plRenderTrustReport,
+  dashboardModel: plDashboardModel,
+  renderDashboardDisclosure: plRenderDashboardDisclosure,
+  reviewedFingerprint: plReviewedFingerprint,
+  announceChanged: plAnnounceChanged,
   createFlow: plCreateFlow
 };

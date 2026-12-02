@@ -26,6 +26,9 @@ type SurfaceLifecycle struct {
 	contexts     RuntimeContextResolver
 	scopes       SymbolicScopeResolver
 	invalidator  func(string, uint64)
+	// dashboardData serves plugin dashboards' declared data-group reads. It
+	// is the same read-only runtime user dashboards use.
+	dashboardData workspacesurface.Runtime
 }
 
 func NewSurfaceLifecycle(registry *workspacesurface.Registry, services *workspacesurface.ServiceManager) *SurfaceLifecycle {
@@ -71,6 +74,14 @@ func (l *SurfaceLifecycle) SetStateStore(store *workspacesurface.StateStore) {
 func (l *SurfaceLifecycle) SetSessionInvalidator(invalidator func(string, uint64)) {
 	if l != nil {
 		l.invalidator = invalidator
+	}
+}
+
+// SetDashboardDataRuntime installs the read-only runtime that answers plugin
+// dashboards' data-group reads. Set it before Restore.
+func (l *SurfaceLifecycle) SetDashboardDataRuntime(runtime workspacesurface.Runtime) {
+	if l != nil {
+		l.dashboardData = runtime
 	}
 }
 
@@ -330,6 +341,42 @@ func (l *SurfaceLifecycle) registration(installed InstalledPlugin) (workspacesur
 			})
 		}
 		registration.Capabilities = append(registration.Capabilities, inert)
+	}
+	// The dashboard shares the owner's one registration, so disable, update and
+	// uninstall unregister it with everything else at the exact same generation
+	// fence, and an unavailable plugin publishes it without a binding.
+	if contribution.Dashboard != nil {
+		var service *dashboardService
+		if serviceID := contribution.Dashboard.ServiceID; serviceID != "" && unavailable == "" {
+			// A page that calls its plugin's own operations needs that
+			// service's artifact on this platform, like a pop-up screen does.
+			contributed := serviceByID[serviceID]
+			artifact := artifactByService[serviceID]
+			if !artifact.Available {
+				unavailable = artifact.Unavailable
+				if unavailable == "" {
+					unavailable = "platform_unsupported"
+				}
+			} else {
+				operations := make(map[string]ContributedOperation, len(contributed.Operations))
+				for _, operation := range contributed.Operations {
+					operations[operation.ID] = operation
+				}
+				service = &dashboardService{
+					operations: operations,
+					runtime: &serviceRuntime{manager: l.services, spec: workspacesurface.ServiceSpec{
+						PluginID: owner.ID, PluginGeneration: owner.Generation, ServiceID: contributed.ID,
+						Command: artifact.ManagedPath, Args: append([]string(nil), contributed.Entrypoint.Args...),
+						MaxConcurrency: 8, StartupTimeout: 10 * time.Second, ShutdownTimeout: 5 * time.Second,
+					}},
+				}
+			}
+		}
+		capability, binding := dashboardRegistration(installed, unavailable == "", l.dashboardData, service)
+		registration.Capabilities = append(registration.Capabilities, capability)
+		if binding != nil {
+			registration.Bindings = append(registration.Bindings, *binding)
+		}
 	}
 	if unavailable != "" {
 		registration.Bindings = nil
