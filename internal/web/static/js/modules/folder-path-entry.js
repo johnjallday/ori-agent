@@ -73,7 +73,7 @@ function node(doc, tag, className, text) {
  * and may return a promise; a rejection is shown as the control's error and
  * the typed text is kept. `note` is the sentence shown when the dialog is off.
  *
- * Returns { element, input, setNote, setDisabled, focus, reset }.
+ * Returns { element, input, setNote, setError, setDisabled, focus, reset }.
  */
 export function createFolderPathEntry({
   doc = globalThis.document,
@@ -175,6 +175,7 @@ export function createFolderPathEntry({
     element,
     input,
     setNote,
+    setError: text => setStatus(text, true),
     setDisabled(flag) {
       disabled = Boolean(flag);
       reflect();

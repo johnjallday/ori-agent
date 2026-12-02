@@ -32,6 +32,7 @@ import { escapeHtml as esc, renderMarkdown } from './note-editor.js';
 
 import { mountWorkspaceFilesSearch } from './workspace-files-search.js';
 import { supportsFolderCopy, copyFolderLabel, openCopyFolder } from './workspace-folder-copy.js';
+import { linkedFolderSign } from './workspace-link-folder.js';
 import { workspacePageURL } from './workspace-routes.js';
 import { diskLayout, placedEntries } from './workspace-files-layout.js';
 
@@ -115,8 +116,11 @@ export function previewHTML(value, name) {
 }
 
 export class WorkspaceFilesView {
-  constructor(host, root, openSetup) {
+  // `doors` are the page's own flows: addFiles, linkFolder, unlinkFolder and
+  // relinkFolder. This view only offers them and repaints what they changed.
+  constructor(host, root, openSetup, doors = {}) {
     this.openSetup = openSetup;
+    this.doors = doors;
     this.host = host;
     this.root = root;
     this.expanded = new Set([root.id]);
@@ -149,7 +153,7 @@ export class WorkspaceFilesView {
       return;
     }
     this.controller = new AbortController();
-    this.host.innerHTML = `<aside class="wf-index"><h2 class="wf-kicker">Contents</h2>${supportsFolderCopy(root) ? `<button type="button" class="wf-action" data-copy-folder>${copyFolderLabel}</button>` : ''}<p class="wf-select-hint" hidden>Drag items to a folder, ⌘/Ctrl-click to select, or Shift-click a range.</p><button class="wf-action" type="button" data-color-picked hidden>Folder color…</button><button class="wf-action" type="button" data-move-picked hidden>Move to…</button><button class="wf-action" type="button" data-trash-picked hidden></button><div class="wf-trash-status" role="status"></div><button class="wf-action" type="button" data-refresh-trash-folder hidden>Refresh folder</button><div class="wf-tree" role="tree" aria-multiselectable="true" aria-label="${esc(root.name)} contents"></div></aside><article class="wf-preview" aria-label="Item preview"><button type="button" class="wf-back" data-files-back>${iconHTML('back')}Back to files</button><span class="wf-kicker">Preview</span><p class="wf-crumb"></p><h2 tabindex="-1" aria-live="polite" aria-atomic="true"></h2><div class="wf-body"></div></article>`;
+    this.host.innerHTML = `<aside class="wf-index"><h2 class="wf-kicker">Contents</h2><div class="wf-doors"><button type="button" class="wf-action" data-add-files>Add files</button><button type="button" class="wf-action" data-link-folder>Link a folder</button>${supportsFolderCopy(root) ? `<button type="button" class="wf-action" data-copy-folder>${copyFolderLabel}</button>` : ''}</div><div class="wf-link-actions" role="group" aria-label="Linked folder" hidden><button type="button" class="wf-action" data-relink-folder>Relink…</button><button type="button" class="wf-action" data-unlink-folder>Unlink…</button></div><p class="wf-select-hint" hidden>Drag items to a folder, ⌘/Ctrl-click to select, or Shift-click a range.</p><button class="wf-action" type="button" data-color-picked hidden>Folder color…</button><button class="wf-action" type="button" data-move-picked hidden>Move to…</button><button class="wf-action" type="button" data-trash-picked hidden></button><div class="wf-trash-status" role="status"></div><button class="wf-action" type="button" data-refresh-trash-folder hidden>Refresh folder</button><div class="wf-tree" role="tree" aria-multiselectable="true" aria-label="${esc(root.name)} contents"></div></aside><article class="wf-preview" aria-label="Item preview"><button type="button" class="wf-back" data-files-back>${iconHTML('back')}Back to files</button><span class="wf-kicker">Preview</span><p class="wf-crumb"></p><h2 tabindex="-1" aria-live="polite" aria-atomic="true"></h2><div class="wf-body"></div></article>`;
     this.tree = this.host.querySelector('[role="tree"]');
     this.article = this.host.querySelector('article');
     const options = { signal: this.controller.signal };
@@ -183,6 +187,7 @@ export class WorkspaceFilesView {
     this.paintTree();
     void this.readMarks();
     this.syncExpanded();
+    this.settleReveal();
   }
 
   async readMarks() {
@@ -241,6 +246,9 @@ export class WorkspaceFilesView {
     for (const row of this.rows) {
       if (!this.expanded.has(row.id)) continue;
       if (row.kind === 'members' && !this.membershipStatus) void this.loadMembers();
+      // While the layout is re-read, a linked folder in the old one may be the
+      // one just unlinked: wait for the new layout rather than ask for it.
+      if (linkedBranch(row) && this.layoutRequest) continue;
       if (loadable(row) && !this.sections.has(row.id)) void this.load(row);
     }
     this.restoreSelection();
@@ -511,6 +519,7 @@ export class WorkspaceFilesView {
     // Disclosure, relinking or a membership update can prune the last pick
     // without a click. Don't leave a stale selection summary in Preview.
     if (!this.selected) this.paintPreview();
+    this.paintLinkActions();
     if (!this.rows.some(r => r.id === this.focusKey)) this.focusKey = this.root.id;
     this.tree.innerHTML = this.rows
       .map((r, i) => {
@@ -519,7 +528,7 @@ export class WorkspaceFilesView {
           ['workspace', 'group', 'section', 'members', 'folder', 'stored'].includes(r.kind);
         const expanded = this.expanded.has(r.id);
         const color = folderColor(r);
-        return `<div role="treeitem" ${color ? `data-folder-color="${color.name}" aria-description="${color.name} folder"` : ''} tabindex="${r.id === this.focusKey ? 0 : -1}" data-row="${i}" ${r.meta?.moveSelection ? 'draggable="true"' : ''} data-key="${esc(r.id)}" aria-level="${r.level}" aria-selected="${this.picked.size ? this.picked.has(r.id) : (this.selected?.id || this.branchSelection) === r.id}" ${branch ? `aria-expanded="${expanded}"` : ''} style="--wf-level:${r.level};${color ? `--wf-folder-color:${color.hex}` : ''}">${branch ? iconHTML(expanded ? 'caretDown' : 'caretRight', { size: 12 }) : '<span class="wf-spacer"></span>'}${iconHTML(r.kind === 'members' ? 'linkedFolders' : r.kind === 'stored' ? 'folder' : rowIconName(r))}<span>${esc(r.label)}</span>${r.song || r.project ? `<small class="wf-source-label">${r.song ? 'on the map' : 'not set up'}</small>` : ''}${r.kind === 'linked' ? '<small class="wf-source-label">Linked folder</small>' : ''}</div>`;
+        return `<div role="treeitem" ${color ? `data-folder-color="${color.name}" aria-description="${color.name} folder"` : ''} tabindex="${r.id === this.focusKey ? 0 : -1}" data-row="${i}" ${r.meta?.moveSelection ? 'draggable="true"' : ''} data-key="${esc(r.id)}" aria-level="${r.level}" aria-selected="${this.picked.size ? this.picked.has(r.id) : (this.selected?.id || this.branchSelection) === r.id}" ${branch ? `aria-expanded="${expanded}"` : ''} style="--wf-level:${r.level};${color ? `--wf-folder-color:${color.hex}` : ''}">${branch ? iconHTML(expanded ? 'caretDown' : 'caretRight', { size: 12 }) : '<span class="wf-spacer"></span>'}${iconHTML(r.kind === 'members' ? 'linkedFolders' : r.kind === 'stored' ? 'folder' : rowIconName(r))}<span>${esc(r.label)}</span>${r.song || r.project ? `<small class="wf-source-label">${r.song ? 'on the map' : 'not set up'}</small>` : ''}${r.kind === 'linked' ? `<small class="wf-source-label">${r.meta.missing ? 'Folder not found' : linkedFolderSign(r.meta.access)}</small>` : ''}</div>`;
       })
       .join('');
     if (focused) this.focusRow(this.focusKey);
@@ -541,7 +550,67 @@ export class WorkspaceFilesView {
     else if (box.bottom > tree.bottom) this.tree.scrollTop += box.bottom - tree.bottom;
   }
 
+  // Unlink and Relink belong to this workspace's own links: a member's folder is
+  // changed from that member, and the anchored folder is never unlinked.
+  linkRow() {
+    return this.rows?.find(
+      r => r.kind === 'linked' && r.id === this.branchSelection && r.workspaceId === this.root.id
+    );
+  }
+
+  paintLinkActions() {
+    const group = this.host.querySelector('.wf-link-actions');
+    if (!group) return;
+    const row = this.linkRow();
+    const anchored = !!row && row.meta.dirId === this.root.anchor?.directory_reference_id;
+    const unlink = !!row && !anchored && !!this.doors.unlinkFolder;
+    const relink = !!row?.meta.missing && !!this.doors.relinkFolder;
+    group.hidden = !unlink && !relink;
+    for (const [name, label, shown] of [
+      ['unlink', 'Unlink', unlink],
+      ['relink', 'Relink', relink]
+    ]) {
+      const button = group.querySelector(`[data-${name}-folder]`);
+      button.hidden = !shown;
+      button.textContent = `${label} ${row?.label || ''}…`;
+    }
+  }
+
+  say(message) {
+    const status = this.host.querySelector('.wf-trash-status');
+    if (status) status.textContent = message;
+  }
+
+  async unlinkRow(row, trigger) {
+    if (!row || !this.doors.unlinkFolder) return;
+    if (!(await this.doors.unlinkFolder(row.meta.dirId, trigger)) || !this.controller) return;
+    this.branchSelection = null;
+    this.focusKey = this.root.id;
+    this.refreshLinks(this.root.id);
+    this.say(`Unlinked ${row.label}. The folder on disk was not changed.`);
+    this.focusRow(this.focusKey);
+  }
+
   click(event) {
+    if (event.target.closest('[data-add-files]')) {
+      this.doors.addFiles?.(event.target.closest('button'));
+      return;
+    }
+    if (event.target.closest('[data-link-folder]')) {
+      this.doors.linkFolder?.(event.target.closest('button'), linked => {
+        if (!this.controller) return;
+        this.revealLinked(linked.directory.id);
+        this.say(linked.note || `Linked ${linked.directory.name}.`);
+      });
+      return;
+    }
+    const linkAction = event.target.closest('[data-unlink-folder], [data-relink-folder]');
+    if (linkAction) {
+      const row = this.linkRow();
+      if (linkAction.hasAttribute('data-unlink-folder')) void this.unlinkRow(row, linkAction);
+      else if (row) void this.doors.relinkFolder(row.meta.dirId, linkAction);
+      return;
+    }
     if (event.target.closest('[data-copy-folder]')) {
       openCopyFolder(this.root.id, () => {
         if (!this.controller) return;
@@ -729,6 +798,11 @@ export class WorkspaceFilesView {
     const row = el && this.rows[Number(el.dataset.row)];
     if ((!trashable(row) && !row?.meta?.colorKey) || this.trashing) return;
     event.preventDefault();
+    const unlinkable =
+      row.kind === 'linked' &&
+      row.workspaceId === this.root.id &&
+      row.meta.dirId !== this.root.anchor?.directory_reference_id &&
+      !!this.doors.unlinkFolder;
     const box = el.getBoundingClientRect();
     if (trashable(row) && !this.picked.has(row.id)) this.pick(row, 'only');
     else this.focusRow(row.id);
@@ -739,14 +813,19 @@ export class WorkspaceFilesView {
         ...(rows.every(r => r.meta.moveSelection) ? [{ action: 'move', label: 'Move to…' }] : []),
         ...(rows.every(trashable)
           ? [{ action: 'trash', label: trashLabel(rows), danger: true }]
-          : [])
+          : []),
+        ...(unlinkable ? [{ action: 'unlink', label: 'Unlink…' }] : [])
       ],
       label: rows.length === 1 ? `Actions for ${row.label}` : `Actions for ${countItems(rows)}`,
       at: keyboard ? { x: box.left + 16, y: box.bottom } : { x: event.clientX, y: event.clientY },
       findOrigin: () => this.tree?.querySelector(`[data-key="${CSS.escape(row.id)}"]`),
       event,
       onChoose: action =>
-        action === 'color' ? this.colorRows(rows) : void this.changeItems(rows, action === 'move')
+        action === 'color'
+          ? this.colorRows(rows)
+          : action === 'unlink'
+            ? void this.unlinkRow(row)
+            : void this.changeItems(rows, action === 'move')
     });
   }
 
@@ -812,6 +891,14 @@ export class WorkspaceFilesView {
     this.saved = null;
     this.picked.clear();
     this.pickAnchor = null;
+    // A linked folder is chosen as well as opened: its actions are about the
+    // link, and stay while its contents are browsed.
+    this.branchSelection = row.kind === 'linked' ? row.id : null;
+    if (row.kind === 'linked' && this.selected) {
+      ++this.previewVersion;
+      this.selected = this.value = this.error = null;
+      this.showPreview = false;
+    }
     if (linkedBranch(row)) this.watchLink((row.contentsSource || row).workspaceId);
     if (row.kind === 'file' || row.kind === 'note' || row.kind === 'linkedFile') {
       void this.select(row);
@@ -853,6 +940,47 @@ export class WorkspaceFilesView {
     this.syncExpanded();
   }
 
+  /** Show one linked folder of this workspace, selected and open. */
+  revealLinked(dirId) {
+    this.reveal = dirId;
+    if (!this.controller) return;
+    // Read what is there now: a folder linked a moment ago is not in the tree.
+    this.refreshLinks(this.root.id);
+  }
+
+  // Called after every read: the row appears when the layout that holds it does.
+  settleReveal() {
+    if (!this.reveal || !this.rows || this.layoutRequest) return;
+    const row = this.rows.find(
+      r => r.kind === 'linked' && r.workspaceId === this.root.id && r.meta.dirId === this.reveal
+    );
+    if (!row) {
+      const branch = this.rows.find(r => r.id === this.diskKey && !this.expanded.has(r.id));
+      const files = this.rows.find(
+        r => r.id === sectionKey(this.root.id, 'files') && !this.expanded.has(r.id)
+      );
+      const next = branch || (!this.disk && files);
+      if (next) {
+        this.expanded.add(next.id);
+        this.paintTree();
+        this.syncExpanded();
+      }
+      return;
+    }
+    this.reveal = null;
+    this.saved = null;
+    this.picked.clear();
+    ++this.previewVersion;
+    this.selected = this.value = this.error = null;
+    this.showPreview = false;
+    this.branchSelection = row.id;
+    this.expanded.add(row.id);
+    this.paintTree();
+    this.paintPreview();
+    this.focusRow(row.id);
+    this.syncExpanded();
+  }
+
   stopWatchingLink() {
     this.unwatch?.();
     this.unwatch = this.watchedOwner = null;
@@ -889,9 +1017,17 @@ export class WorkspaceFilesView {
     }
     for (const row of this.rows || [])
       if (row.contentsSource?.workspaceId === owner) this.sections.delete(row.id);
-    if (this.layout) void this.readLayout();
+    if (this.layout || this.layoutFailed) void this.readLayout();
     this.paintTree();
     this.syncExpanded();
+  }
+
+  /** Files were added somewhere else on the page: show them where they are. */
+  refreshStored() {
+    if (!this.controller) return;
+    for (const branch of [this.storedKey, sectionKey(this.root.id, 'files')])
+      this.expanded.add(branch);
+    this.refreshLinks(this.root.id);
   }
 
   async load(row) {
@@ -916,6 +1052,7 @@ export class WorkspaceFilesView {
     this.sections.set(row.id, result);
     this.paintTree();
     this.syncExpanded();
+    this.settleReveal();
   }
 
   scopedFetch() {

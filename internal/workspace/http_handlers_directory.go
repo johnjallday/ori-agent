@@ -23,6 +23,20 @@ type CreateDirectoryRequest struct {
 	SelectionToken string  `json:"selection_token,omitempty"`
 	X              float64 `json:"x"`
 	Y              float64 `json:"y"`
+	// Access asks for more than reading: "write" lets the workspace's agents
+	// change files in the folder. Empty is read-only, the default every caller
+	// gets unless a person agreed to more (see linked_folder_access.go).
+	Access string `json:"access,omitempty"`
+}
+
+// directoryView is a directory reference with what agents can do there.
+type directoryView struct {
+	DirectoryReference
+	LinkedFolderView
+}
+
+func (h *HTTPHandler) viewDirectory(ws *Workspace, ref DirectoryReference) directoryView {
+	return directoryView{DirectoryReference: ref, LinkedFolderView: ws.ViewLinkedFolder(ref, h.ownFolder(ws.ID))}
 }
 
 // scopedPathSelectionResolver reads back a selection the issuer bound to one
@@ -70,6 +84,11 @@ func (h *HTTPHandler) CreateDirectory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.Access != "" && req.Access != LinkedFolderRead && req.Access != LinkedFolderWrite {
+		orihttp.BadRequest(w, "access must be read or write")
+		return
+	}
+
 	workspace, err := h.store.Get(workspaceID)
 	if err != nil {
 		orihttp.NotFound(w, fmt.Sprintf("Workspace not found: %v", err))
@@ -87,14 +106,23 @@ func (h *HTTPHandler) CreateDirectory(w http.ResponseWriter, r *http.Request) {
 		UpdatedAt:   time.Now(),
 	}
 
-	if err := workspace.AddDirectoryReference(dir); err != nil {
-		orihttp.BadRequest(w, fmt.Sprintf("Failed to add directory: %v", err))
-		return
-	}
+	note := ""
+	if req.Access == LinkedFolderWrite {
+		linked, linkedNote, ok := h.linkFolderForWriting(w, r, req, dir)
+		if !ok {
+			return
+		}
+		workspace, note = linked, linkedNote
+	} else {
+		if err := workspace.AddDirectoryReference(dir); err != nil {
+			orihttp.BadRequest(w, fmt.Sprintf("Failed to add directory: %v", err))
+			return
+		}
 
-	if err := h.store.Save(workspace); err != nil {
-		orihttp.InternalError(w, fmt.Sprintf("Failed to save workspace: %v", err))
-		return
+		if err := h.store.Save(workspace); err != nil {
+			orihttp.InternalError(w, fmt.Sprintf("Failed to save workspace: %v", err))
+			return
+		}
 	}
 
 	createdDir, err := workspace.GetDirectoryReference(dir.ID)
@@ -119,7 +147,8 @@ func (h *HTTPHandler) CreateDirectory(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusCreated)
 	if encErr := json.NewEncoder(w).Encode(map[string]any{
 		"message":   "Directory reference created successfully",
-		"directory": createdDir,
+		"directory": h.viewDirectory(workspace, *createdDir),
+		"note":      note,
 		"workspace": workspaceID,
 	}); encErr != nil {
 		logger.Error("Failed to encode response", logger.Fields{"error": encErr})
@@ -136,16 +165,17 @@ func (h *HTTPHandler) ListDirectories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	directories := make([]DirectoryReference, 0, len(workspace.DirectoryReferences))
+	directories := make([]directoryView, 0, len(workspace.DirectoryReferences))
 	for _, directory := range workspace.DirectoryReferences {
 		if directory.Purpose != "sample_library" {
-			directories = append(directories, directory)
+			directories = append(directories, h.viewDirectory(workspace, directory))
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	if encErr := json.NewEncoder(w).Encode(map[string]any{
 		"directories": directories,
 		"count":       len(directories),
+		"link_access": workspace.PreviewLinkedFolder(),
 		"workspace":   workspaceID,
 	}); encErr != nil {
 		logger.Error("Failed to encode response", logger.Fields{"error": encErr})
@@ -171,7 +201,7 @@ func (h *HTTPHandler) GetDirectory(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	if encErr := json.NewEncoder(w).Encode(map[string]any{
-		"directory": dir,
+		"directory": h.viewDirectory(workspace, *dir),
 		"workspace": workspaceID,
 	}); encErr != nil {
 		logger.Error("Failed to encode response", logger.Fields{"error": encErr})
@@ -225,14 +255,23 @@ func (h *HTTPHandler) UpdateDirectory(w http.ResponseWriter, r *http.Request) {
 		dir.Y = *req.Y
 	}
 
-	if err := workspace.UpdateDirectoryReference(*dir); err != nil {
-		orihttp.BadRequest(w, fmt.Sprintf("Failed to update directory: %v", err))
-		return
-	}
+	note := ""
+	if req.Path != nil && workspace.hasLinkedFolderGrant(dirID) {
+		moved, movedNote, ok := h.relinkWritableFolder(w, r, workspaceID, *dir)
+		if !ok {
+			return
+		}
+		workspace, note = moved, movedNote
+	} else {
+		if err := workspace.UpdateDirectoryReference(*dir); err != nil {
+			orihttp.BadRequest(w, fmt.Sprintf("Failed to update directory: %v", err))
+			return
+		}
 
-	if err := h.store.Save(workspace); err != nil {
-		orihttp.InternalError(w, fmt.Sprintf("Failed to save workspace: %v", err))
-		return
+		if err := h.store.Save(workspace); err != nil {
+			orihttp.InternalError(w, fmt.Sprintf("Failed to save workspace: %v", err))
+			return
+		}
 	}
 
 	updatedDir, err := workspace.GetDirectoryReference(dirID)
@@ -256,7 +295,8 @@ func (h *HTTPHandler) UpdateDirectory(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	if encErr := json.NewEncoder(w).Encode(map[string]any{
 		"message":   "Directory reference updated successfully",
-		"directory": updatedDir,
+		"directory": h.viewDirectory(workspace, *updatedDir),
+		"note":      note,
 		"workspace": workspaceID,
 	}); encErr != nil {
 		logger.Error("Failed to encode response", logger.Fields{"error": encErr})
@@ -279,10 +319,18 @@ func (h *HTTPHandler) DeleteDirectory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.store.Save(workspace); err != nil {
+	// The link and the access it gave are removed in one update, against the
+	// record as it is now; then the running connection is brought in line.
+	var before, after *Workspace
+	if err := h.store.Update(workspaceID, func(current *Workspace) error {
+		before = &Workspace{ID: current.ID, MCPBindings: current.GetMCPBindings()}
+		after = current
+		return current.DeleteDirectoryReference(dirID)
+	}); err != nil {
 		orihttp.InternalError(w, fmt.Sprintf("Failed to save workspace: %v", err))
 		return
 	}
+	h.refreshFilesystemConnections(before, after)
 
 	if h.eventBus != nil {
 		h.eventBus.Publish(Event{

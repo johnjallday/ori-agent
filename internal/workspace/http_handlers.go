@@ -59,6 +59,10 @@ type HTTPHandler struct {
 	toolboxSkills   ToolboxMigrationSkillSource
 	toolboxLibrary  ToolboxLibrarySource
 	toolboxCapacity ToolboxMigrationCapacitySource
+	// filesystemConnections brings running file connections in line after a
+	// link's access changed. Optional: without it the change takes effect when
+	// the next turn resolves the workspace's connections.
+	filesystemConnections filesystemConnectionRefresher
 }
 
 // NewHTTPHandler creates a new HTTP handler

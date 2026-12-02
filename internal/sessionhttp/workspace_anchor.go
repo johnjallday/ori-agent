@@ -236,25 +236,46 @@ func (h *Handler) saveAnchoredWorkspaceFolder(ctx context.Context, req createWor
 }
 
 // Folder presentation is a local read-only projection, never portable state.
-// Only the anchor is probed; a missing external folder is never recreated.
+// Linked folders are probed for existence only; a missing external folder is
+// never recreated.
 func (h *Handler) addWorkspaceFolderPresentation(payload map[string]any, ws *session.Workspace) {
 	if home, err := os.UserHomeDir(); err == nil {
 		payload["home_directory"] = home
 	}
+	ownFolder := ""
+	var full *agentworkspace.Workspace
 	if h.workspaceStore != nil {
 		if path, err := h.workspaceStore.GetFolderPath(ws.ID); err == nil {
 			payload["sidecar_path"] = path
+			ownFolder = path
+		}
+		if stored, err := h.workspaceStore.Get(ws.ID); err == nil {
+			full = stored
 		}
 	}
 	id := workspaceAnchorDirectoryID(ws)
-	if id == "" {
+	var refs []map[string]any
+	if full == nil && id == "" || json.Unmarshal(ws.DirectoryReferencesJSON, &refs) != nil {
 		return
 	}
-	var refs []map[string]any
-	if json.Unmarshal(ws.DirectoryReferencesJSON, &refs) != nil {
-		return
+	if full != nil {
+		// What agents can do in a linked folder, and whether it is there. A
+		// folder the record of access does not know is left unmarked.
+		payload["link_access"] = full.PreviewLinkedFolder()
+		for _, ref := range refs {
+			refID, _ := ref["id"].(string)
+			stored, err := full.GetDirectoryReference(refID)
+			if err != nil {
+				continue
+			}
+			view := full.ViewLinkedFolder(*stored, ownFolder)
+			ref["access"], ref["missing"], ref["internal"] = view.Access, view.Missing, view.Internal
+		}
 	}
 	for _, ref := range refs {
+		if id == "" {
+			break
+		}
 		if ref["id"] != id {
 			continue
 		}

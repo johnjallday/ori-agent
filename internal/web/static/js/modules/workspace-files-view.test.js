@@ -240,3 +240,91 @@ test('an earlier selection or unmounted note cannot repaint the active preview',
   await pending;
   assert.equal(view.value, null);
 });
+
+const linkedRow = (owner, dirId, meta = {}) => ({
+  id: `${owner}/l/${dirId}`,
+  kind: 'linked',
+  workspaceId: owner,
+  label: dirId,
+  meta: { dirId, dirName: dirId, path: '', ...meta }
+});
+
+// A linked folder that was just linked is shown selected and open once the read
+// that holds it arrives, and not before.
+test('a folder linked here is revealed selected and expanded when its row arrives', () => {
+  const view = new WorkspaceFilesView({}, { id: 'album' });
+  view.controller = new AbortController();
+  const focused = [];
+  view.paintTree = view.paintPreview = view.syncExpanded = () => {};
+  view.focusRow = key => focused.push(key);
+  view.refreshLinks = () => {};
+  view.revealLinked('demos');
+  view.rows = [{ id: 'album', kind: 'workspace' }];
+  view.settleReveal();
+  assert.equal(view.reveal, 'demos');
+  view.rows.push(linkedRow('member', 'demos'), linkedRow('album', 'demos'));
+  view.settleReveal();
+  assert.equal(view.reveal, null);
+  assert.equal(view.branchSelection, 'album/l/demos');
+  assert.ok(view.expanded.has('album/l/demos'));
+  assert.deepEqual(focused, ['album/l/demos']);
+});
+
+// After an unlink the old layout still names the folder; it is not asked for
+// until the new layout says whether it is still there.
+test('an expanded linked folder waits for a layout being re-read', () => {
+  const view = new WorkspaceFilesView({}, { id: 'album' });
+  const loaded = [];
+  view.load = row => loaded.push(row.id);
+  const demos = linkedRow('album', 'demos');
+  view.rows = [demos];
+  view.expanded.add(demos.id);
+  view.layoutRequest = {};
+  view.syncExpanded();
+  assert.deepEqual(loaded, []);
+  view.layoutRequest = null;
+  view.syncExpanded();
+  assert.deepEqual(loaded, [demos.id]);
+});
+
+// Unlink and Relink are about this workspace's own links: never a member's
+// folder, and never the anchored folder; Relink only for a folder that is away.
+test('only this workspace’s own links offer Unlink, and Relink only when missing', () => {
+  const buttons = {};
+  const group = {
+    hidden: true,
+    querySelector: selector => (buttons[selector] ||= { hidden: true, textContent: '' })
+  };
+  const host = { querySelector: selector => (selector === '.wf-link-actions' ? group : null) };
+  const view = new WorkspaceFilesView(
+    host,
+    { id: 'album', anchor: { directory_reference_id: 'anchor' } },
+    null,
+    { unlinkFolder: () => true, relinkFolder: () => true }
+  );
+  const shown = () => ({
+    group: !group.hidden,
+    unlink: !buttons['[data-unlink-folder]'].hidden,
+    relink: !buttons['[data-relink-folder]'].hidden
+  });
+  view.rows = [
+    linkedRow('album', 'demos'),
+    linkedRow('album', 'gone', { missing: true }),
+    linkedRow('album', 'anchor'),
+    linkedRow('member', 'theirs')
+  ];
+  for (const [selected, want] of [
+    ['album/l/demos', { group: true, unlink: true, relink: false }],
+    ['album/l/gone', { group: true, unlink: true, relink: true }],
+    ['album/l/anchor', { group: false, unlink: false, relink: false }],
+    ['member/l/theirs', { group: false, unlink: false, relink: false }],
+    [null, { group: false, unlink: false, relink: false }]
+  ]) {
+    view.branchSelection = selected;
+    view.paintLinkActions();
+    assert.deepEqual(shown(), want, String(selected));
+  }
+  view.branchSelection = 'album/l/demos';
+  view.paintLinkActions();
+  assert.equal(buttons['[data-unlink-folder]'].textContent, 'Unlink demos…');
+});

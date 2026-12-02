@@ -11,6 +11,7 @@ import { isOrdinaryWorkspace } from './ordinary-workspace.js';
 import { createWorkspaceDetailDataLoader } from './workspace-detail-data-loader.js';
 import { WorkspaceDirectoryExplorer } from './workspace-detail-directory-explorer.js';
 import { folderDialogOffNote, openFolderPathDialog } from './folder-path-entry.js';
+import { openLinkFolder } from './workspace-link-folder.js';
 import { WorkspaceMCPManager } from './workspace-detail-mcp.js';
 import { WorkspaceNativeMCPManager } from './workspace-native-mcp.js';
 import { WorkspaceSkillsManager } from './workspace-detail-skills.js';
@@ -16740,7 +16741,7 @@ export class WorkspaceDetailPage {
 
     if (workspace && typeof workspace === 'object') {
       if (!this.workspace || typeof this.workspace !== 'object') this.workspace = {};
-      for (const key of ['anchor', 'shape', 'sidecar_path', 'home_directory']) {
+      for (const key of ['anchor', 'shape', 'sidecar_path', 'home_directory', 'link_access']) {
         if (Object.hasOwn(workspace, key)) this.workspace[key] = workspace[key];
       }
       this.workspace.directory_references = Array.isArray(workspace.directory_references)
@@ -16774,6 +16775,8 @@ export class WorkspaceDetailPage {
           name: ref.name || '',
           path: ref.path || '',
           missing: ref.missing === true,
+          access: ref.access || '',
+          internal: ref.internal === true,
           source: 'reference'
         }))
       : [];
@@ -16986,12 +16989,12 @@ export class WorkspaceDetailPage {
   }
 
   async deleteDirectory(directoryId, source = 'reference') {
-    if (!directoryId) return;
+    if (!directoryId) return false;
 
     const confirmed = confirm(
       'Remove this directory from the workspace? The folder on disk will not be deleted.'
     );
-    if (!confirmed) return;
+    if (!confirmed) return false;
 
     const normalizedSource = source === 'attachment' ? 'attachment' : 'reference';
     const endpoint =
@@ -17012,9 +17015,11 @@ export class WorkspaceDetailPage {
       if (deletedWasStoredPrimary) {
         await this.setPrimaryDirectory(this.directories[0]?.id || '', { silent: true });
       }
+      return true;
     } catch (error) {
       console.error('Failed to remove directory:', error);
       if (window.Toast) window.Toast.error('Failed to remove directory');
+      return false;
     }
   }
 
@@ -17168,10 +17173,12 @@ export class WorkspaceDetailPage {
       }
     );
 
+    const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const payload = await response.json().catch(() => ({}));
       throw new Error(payload.error || payload.message || 'Failed to update linked folder');
     }
+    // A folder agents could change keeps that only where a new link would.
+    if (payload.note) window.Toast?.info(payload.note);
   }
 
   async updateLegacyDirectoryAttachment(directoryId, nextPath) {
@@ -17223,6 +17230,37 @@ export class WorkspaceDetailPage {
       onChoose: () => this.launchDirectoryPicker(),
       onSelect: selection => this.linkSelectedDirectory(selection)
     });
+  }
+
+  /**
+   * Link a folder agents can change: the Add dialog's and the Files tab's door.
+   * `onLinked` runs once the page has read the folder back.
+   */
+  showLinkFolderDialog({ onLinked } = {}) {
+    const workspaceId = this.workspaceId;
+    return openLinkFolder({
+      workspaceId,
+      commander: window.workspaceCommand?.commanderName?.() || '',
+      preview: this.workspace?.link_access,
+      onLinked: async linked => {
+        if (this.workspaceId !== workspaceId) return;
+        await this.loadDirectories();
+        await onLinked?.(linked);
+      }
+    });
+  }
+
+  /**
+   * Hear what an upload confirmed: `{ added, total, error }`, where `added`
+   * counts only files the server stored. Returns the unsubscribe function.
+   */
+  onFilesAdded(listener) {
+    (this._filesAddedListeners ||= new Set()).add(listener);
+    return () => this._filesAddedListeners.delete(listener);
+  }
+
+  reportFilesAdded(result) {
+    for (const listener of [...(this._filesAddedListeners || [])]) listener(result);
   }
 
   /**
@@ -18027,12 +18065,21 @@ export class WorkspaceDetailPage {
   /**
    * Show file upload modal using hub's file modal
    */
-  showFileModal() {
+  showFileModal(trigger = null) {
     // Use the hub file modal if available
     const hubFileModal = document.getElementById('hubAddFileModal');
     if (hubFileModal && typeof bootstrap !== 'undefined') {
       // Set up the workspace ID for the file upload
       window.currentWorkspaceId = this.workspaceId;
+      // Closing it puts focus back on the button that opened it.
+      if (trigger?.focus)
+        hubFileModal.addEventListener(
+          'hidden.bs.modal',
+          () => {
+            if (trigger.isConnected) trigger.focus({ preventScroll: true });
+          },
+          { once: true }
+        );
       const modal = new bootstrap.Modal(hubFileModal);
       modal.show();
     } else {

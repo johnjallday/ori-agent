@@ -44,10 +44,16 @@ func (h *HTTPHandler) addLinkedFileSources(owner string, response map[string]any
 	type source struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
+		LinkedFolderView
+	}
+	ws, err := h.store.Get(owner)
+	if err != nil || ws == nil {
+		response["linked_sources_unavailable"] = true
+		return
 	}
 	out := make([]source, 0, len(sources))
 	for _, ref := range sources {
-		out = append(out, source{ID: ref.ID, Name: ref.Name})
+		out = append(out, source{ID: ref.ID, Name: ref.Name, LinkedFolderView: ws.ViewLinkedFolder(ref, "")})
 	}
 	response["linked_sources"] = out
 }

@@ -2697,11 +2697,7 @@ export class WorkspaceCommandView {
       tasks: { state, items },
       console: this.janitorActionState(),
       onMap: this.viewMode === 'map',
-      leadAgentName:
-        (page.buildAgentGroups?.() || []).find(group => this.isEntryAgentGroup(group))?.name ||
-        page.workspace?.entry_agent_name ||
-        page.workspace?.shared_data?.entry_agent_name ||
-        '',
+      leadAgentName: this.commanderName(),
       updates: this.updatesView(),
       filingDeferred: stationDeferred(this.workspaceId()),
       folderAgent:
@@ -4151,11 +4147,44 @@ export class WorkspaceCommandView {
       return;
     }
     host.hidden = false;
-    this.filesView ??= new WorkspaceFilesView(host, root, (element, entryID) =>
-      this.openLibrarySetupSheet(element, null, '', entryID)
+    this.filesView ??= new WorkspaceFilesView(
+      host,
+      root,
+      (element, entryID) => this.openLibrarySetupSheet(element, null, '', entryID),
+      this.filesDoors()
     );
     const home = (this.groupTemplateStatus || root.group_template)?.kind === 'managed_home';
     this.filesView.enter(root, home);
+  }
+
+  // The page's own flows, offered by the Files tab. Copying, linking and
+  // unlinking stay where they are; the tab repaints what they changed.
+  filesDoors() {
+    const page = this.page;
+    this.stopFilesAdded?.();
+    this.stopFilesAdded = page?.onFilesAdded?.(result => {
+      if (result.added) this.filesView?.refreshStored();
+    });
+    return {
+      addFiles: trigger => page?.showFileModal?.(trigger),
+      linkFolder: (trigger, onLinked) => page?.showLinkFolderDialog?.({ onLinked }),
+      unlinkFolder: id => page?.deleteDirectory?.(id, 'reference'),
+      relinkFolder: async (id, trigger) => {
+        await page?.promptRelinkDirectory?.(id, 'reference', trigger);
+        this.filesView?.refreshLinks(this.workspaceId());
+      }
+    };
+  }
+
+  // The agent in charge of this workspace, by name, or ''.
+  commanderName() {
+    const page = this.page || {};
+    return (
+      (page.buildAgentGroups?.() || []).find(group => this.isEntryAgentGroup(group))?.name ||
+      page.workspace?.entry_agent_name ||
+      page.workspace?.shared_data?.entry_agent_name ||
+      ''
+    );
   }
 
   /**

@@ -521,12 +521,20 @@ func buildWorkspaceSnapshotPromptForToolCapability(
 	directories := limitWorkspaceDirectories(ws.DirectoryReferences, workspaceSnapshotMaxDirectories)
 	if len(directories) > 0 {
 		lines = append(lines, "", fmt.Sprintf("Directories (%d):", len(ws.DirectoryReferences)))
+		writable := false
 		for _, dir := range directories {
-			lines = append(lines, fmt.Sprintf(
+			line := fmt.Sprintf(
 				"- Directory: %q path=%q",
 				sanitizeWorkspaceSnapshotText(dir.Name, workspaceSnapshotTextLimit),
 				sanitizeWorkspaceSnapshotText(dir.Path, workspaceSnapshotPathLimit),
-			))
+			)
+			if ws.HasLinkedFolderWrite(dir.ID) {
+				line, writable = line+` access="write"`, true
+			}
+			lines = append(lines, line)
+		}
+		if writable && toolCallable {
+			lines = append(lines, workspace.LinkedFolderPromptGuide)
 		}
 	}
 

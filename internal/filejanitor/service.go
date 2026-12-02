@@ -984,6 +984,9 @@ func (s *Service) ensureWorkspaceAccess(workspaceID, root, selectedReference str
 			return errors.New("directory reference was not recorded")
 		}
 		bindingID := ensureJanitorBinding(ws, root)
+		// A folder linked earlier so agents could change it stops being theirs to
+		// change once Filing manages it: moves here are the service's own.
+		ws.NarrowLinkedFolders(root)
 
 		// Record what this capability now owns, so relink and uninstall can
 		// release exactly the right resources without guessing from names

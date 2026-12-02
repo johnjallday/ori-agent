@@ -240,6 +240,17 @@
   max-width: 100%;
   height: auto;
 }
+.wf-doors,
+.wf-link-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding-inline: 0.65rem;
+  margin-bottom: 0.65rem;
+}
+.wf-link-actions[hidden] {
+  display: none;
+}
 .wf-action {
   color: var(--text-primary);
   background: var(--bg-secondary);

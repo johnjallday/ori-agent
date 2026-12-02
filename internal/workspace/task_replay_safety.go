@@ -141,8 +141,10 @@ var readOnlyToolNames = map[string]struct{}{
 // side-effect classification.
 var mutatingToolNames = map[string]struct{}{
 	"write_file":                          {},
+	"append_file":                         {},
 	"edit_file":                           {},
 	"move_file":                           {},
+	"copy_file":                           {},
 	"create_directory":                    {},
 	"delete_file":                         {},
 	"save_note":                           {},
