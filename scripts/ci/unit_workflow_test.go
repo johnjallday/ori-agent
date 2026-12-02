@@ -90,6 +90,27 @@ func TestUnitWorkflowPreservesLabelsScopeCoverageAndCacheBoundaries(t *testing.T
 			t.Fatalf("%s must use the tested merge's base", id)
 		}
 	}
+	// Lint must still report independently of (possibly slow) affected tests.
+	lint := workflow.Jobs["lint"]
+	if lint.Name != "Lint" || lint.If != "" || lint.Needs != nil || !reflect.DeepEqual(lint.Env, scope.Env) {
+		t.Fatal("Lint must keep its required name, parallel execution and ordinary-dev-PR policy")
+	}
+	lintSteps := map[string]unitStep{}
+	for _, step := range lint.Steps {
+		lintSteps[step.Name] = step
+	}
+	paths := lintSteps["Classify the complete merge diff"]
+	if paths.ID != "paths" || paths.If != "env.FAST_PR == 'true'" || paths.Run != stages["paths"] || !strings.Contains(paths.Run, `git show "$MERGE_BASE_PARENT:scripts/pr-unit-scope.py"`) {
+		t.Fatal("Lint and units must use the tested merge base's path classifier")
+	}
+	for _, name := range []string{"Set up Go", "Run go fmt", "Run go vet", "Run golangci-lint"} {
+		if lintSteps[name].If != "steps.paths.outputs.mode != 'devtools'" {
+			t.Fatalf("%s may skip only an explicitly classified devtools PR", name)
+		}
+	}
+	if step := lintSteps["Check generated Wails binding file modes"]; step.If != "" || step.Run != "make check-wails-modes" {
+		t.Fatal("Wails mode check should still run")
+	}
 	wantExecution := unitMatrix{Include: []unitShard{
 		{"ubuntu-latest", "1"}, {"ubuntu-latest", "2"}, {"ubuntu-latest", "3"}, {"ubuntu-latest", "4"}, {"macos-latest", "platform"},
 	}}
@@ -213,11 +234,11 @@ func TestUnitWorkflowPreservesLabelsScopeCoverageAndCacheBoundaries(t *testing.T
 		t.Fatal("required gate must reject every non-success result before any other work")
 	}
 	for _, scope := range []string{"success", "failure", "skipped", "cancelled"} {
-		for _, mode := range []string{"full", "affected", "docs", "candidate", ""} {
+		for _, mode := range []string{"full", "affected", "docs", "devtools", "candidate", ""} {
 			for _, result := range []string{"success", "failure", "skipped", "cancelled"} {
 				cmd := exec.CommandContext(t.Context(), "bash", "-c", guard.Run)
 				cmd.Env = []string{"SCOPE_RESULT=" + scope, "MODE=" + mode, "UNIT_RESULT=" + result}
-				want := scope == "success" && ((mode == "full" && result == "success") || ((mode == "docs" || mode == "affected") && result == "skipped"))
+				want := scope == "success" && ((mode == "full" && result == "success") || ((mode == "docs" || mode == "affected" || mode == "devtools") && result == "skipped"))
 				if got := cmd.Run() == nil; got != want {
 					t.Fatalf("gate(%s,%s,%s) = %t; want %t", scope, mode, result, got, want)
 				}

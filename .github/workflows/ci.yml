@@ -74,6 +74,11 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+    # Classify in the checkout we already need, without waiting for affected
+    # Go tests to finish. Share the event, merge parent and classifier with units.
+    env: &pr_scope_env
+      MERGE_BASE_PARENT: HEAD^1
+      FAST_PR: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'release-') }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
@@ -87,13 +92,27 @@ jobs:
           # backlog instead of just what the PR changed.
           fetch-depth: 0
 
+      # Use the base's policy: edits to the classifier cannot exempt their own PR.
+      - &classify_pr_paths
+        name: Classify the complete merge diff
+        id: paths
+        if: env.FAST_PR == 'true'
+        shell: bash
+        run: git show "$MERGE_BASE_PARENT:scripts/pr-unit-scope.py" | python3 - paths "$MERGE_BASE_PARENT"
+
+      - name: Report devtools-only lint scope
+        if: steps.paths.outputs.mode == 'devtools'
+        run: echo 'Go lint not needed — only reviewed devtools adapter inputs changed.' >> "$GITHUB_STEP_SUMMARY"
+
       - name: Set up Go
+        if: &run_go_lint steps.paths.outputs.mode != 'devtools'
         uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           cache: true
 
       - name: Run go fmt
+        if: *run_go_lint
         run: |
           if [ -n "$(gofmt -l .)" ]; then
             echo "Go code is not formatted:"
@@ -102,12 +121,14 @@ jobs:
           fi
 
       - name: Run go vet
+        if: *run_go_lint
         run: go vet ./...
 
       - name: Check generated Wails binding file modes
         run: make check-wails-modes
 
       - name: Run golangci-lint
+        if: *run_go_lint
         uses: golangci/golangci-lint-action@v9
         with:
           version-file: .golangci-lint-version
@@ -164,20 +185,15 @@ jobs:
     outputs:
       mode: ${{ steps.affected.outputs.mode || steps.paths.outputs.mode || 'full' }}
       macos_adapter: ${{ steps.paths.outputs.macos_adapter }}
-    env:
-      # Checkout tests the synthetic PR merge. Its first parent is the exact
-      # base of that tree; the event's base SHA can be older and not fetched.
-      MERGE_BASE_PARENT: HEAD^1
-      FAST_PR: ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && !startsWith(github.head_ref, 'release/') && !startsWith(github.head_ref, 'release-') }}
+    env: *pr_scope_env
     steps:
+      # The tested merge's first parent is its exact base, even if the PR event's
+      # base SHA is older and not fetched.
       - uses: actions/checkout@v5
         if: env.FAST_PR == 'true'
         with:
           fetch-depth: 2
-      - name: Classify the complete merge diff
-        id: paths
-        if: env.FAST_PR == 'true'
-        run: python3 scripts/pr-unit-scope.py paths "$MERGE_BASE_PARENT"
+      - *classify_pr_paths
       - uses: actions/setup-go@v6
         if: steps.paths.outputs.mode == 'candidate'
         with:
@@ -366,7 +382,7 @@ jobs:
           UNIT_RESULT: ${{ needs.test-unit-run.result }}
         run: |
           case "$SCOPE_RESULT:$MODE:$UNIT_RESULT" in
-            success:full:success|success:affected:skipped|success:docs:skipped) ;;
+            success:full:success|success:affected:skipped|success:docs:skipped|success:devtools:skipped) ;;
             *) echo "::error::Unexpected unit results: $SCOPE_RESULT:$MODE:$UNIT_RESULT"; exit 1 ;;
           esac
 
