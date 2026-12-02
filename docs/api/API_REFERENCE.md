@@ -3718,6 +3718,21 @@ For a client that lost a commit's answer. The token travels only in the body. Th
 
 `POST /api/plugins/{name}/update` (preview and confirm) and a same-name install refuse to replace a package a live Home is pinned to with `409 {"code":"home_upgrade_required","details":{"home_name":"…","home_path":"/workspaces/{slug}/assistant?upgrade=review"}}` before any trust dialog. The Plugins page answers that refusal by opening the review above in place, by plugin; it does not use `home_path`, which names only the first pinned Home found and remains for other callers and older links (the Home page opened there starts the same review, and commits nothing). A `from_list` switch to the Workspace Directory list's version of a pinned package stays refused: the upgrade reviews the plugin's own target, never the list's source. The folder digest's `POST …/offers/{offerID}/home-provider` answers the same way when an older reviewed release it would update is still pinned by a Home; with no such Home, its preview reports `"update": true` and `installed_version`, and confirming updates to the newest reviewed release.
 
+### Plugin Dashboard Keys
+
+Keys a user gives Ori for a plugin dashboard's outside requests (see [Plugin dashboards](../plugin-dashboards.md#keys)). No answer ever carries a key.
+
+**Endpoints:**
+
+- `GET /api/plugins/{name}/keys` — each declared key with `id`, `label`, `host`, `header`, `state` (`set`, `missing` or `locked`), and `vault_id`/`vault_name`/`updated_at` when stored; and `vaults` (`id`, `name`, `locked`) a new key may go in.
+- `PUT /api/plugins/{name}/keys/{key}` with `{"value": "…", "vault_id": "…"}` (`vault_id` optional) — stores or replaces the key; answers `{"key": {…state…}}`. Refusals: `400 key_invalid` (empty, over 4096 characters, a line break, a control character or non-ASCII text), `404 key_not_declared`, `409 vault_required` with `details.action` `create` (no vault yet) or `choose` (several vaults; `details.vaults`), `409 vault_locked` with `details.vault_id`/`vault_name`, `409 vault_unavailable`.
+- `DELETE /api/plugins/{name}/keys/{key}` — removes the key from every vault, locked or not; answers `{"removed": n, "unreachable_vaults": n}`.
+- `DELETE /api/plugins/{name}` (uninstall) also answers `keys_deleted`, `keys_unreachable_vaults`, `keys_cleanup_failed` and `requests_deleted`.
+
+### Plugin Dashboard Request Record
+
+`GET /api/plugins/{name}/requests` — the plugin page's newest 200 outside requests, newest first: `{"requests": [{"at", "plugin_id", "workspace_id", "host", "path", "status" | "code", "size", "key_attached"}], "limit": 200}`. `path` never includes the query string; no entry holds a key, a body or headers. Reused answers are not listed.
+
 ## Workspace Memory API
 
 Each workspace keeps a curated `MEMORY.md` of durable operational knowledge (facts, decisions, dead ends, watch-state) at the root of its folder. The file on disk is canonical — there is no database copy. Memory is injected into every mission run and workspace chat (capped at ~2,000 tokens) and can be written by agents via the `memory_write` / `memory_forget` tools under every autonomy policy, including Watch. A fact about the user rather than the workspace belongs in global memory instead; see the [Global Memory API](#global-memory-api).

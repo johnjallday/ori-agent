@@ -2,9 +2,11 @@
 
 A plugin can ship its own page — HTML, JavaScript and CSS — that appears as an
 extra tab on a workspace, reads the workspace data it declared, and can ask Ori
-to fetch from the outside services it declared. The plugin author decides what
-the page looks like and shows; the user approves once what it reads and where
-it may fetch from; Ori enforces those lists whatever the page's code does.
+to fetch from the outside services it declared, with an API key the user gave
+Ori when a service asks for one. The plugin author decides what the page looks
+like and shows; the user approves once what it reads, where it may fetch from
+and which keys go where; Ori enforces those lists whatever the page's code
+does. The page never sees a key.
 
 This guide is for plugin authors. The wire contract is in
 [Workspace Surface Protocol v1](architecture/plugin-workspace-surfaces-v1.md#dashboard-plugin_dashboard_v1);
@@ -64,6 +66,7 @@ In `.ori-plugin/plugin.json`:
 | `reads` | Data groups from the table below. Optional; a page may read nothing. |
 | `service_id`, `operations` | Optional, together: your page may call these operations of this service (see [Calling your own operations](#calling-your-own-operations)). |
 | `hosts` | Optional: up to 8 outside services your page may ask Ori to fetch from, each `{ "host": …, "reason": … }`. Requires `plugin_dashboard_hosts_v1` as well (see [Outside services](#outside-services)). |
+| `keys` | Optional: up to 4 keys the user gives Ori for those services, each sent to one of your `hosts` in one header. Requires `plugin_dashboard_keys_v1` as well (see [Keys](#keys)). |
 
 The manifest must require `plugin_dashboard_v1`. An Ori without it refuses the
 whole manifest, the same way it refuses any host feature it does not have. A
@@ -233,11 +236,77 @@ What Ori does with a request:
   body comes back as `status` and `body`; only the cases in the table below
   are refused.
 
-`outside.fetch` takes only `url` and `reuse_seconds`. It sends no API keys:
-keys are not in this version, so use services that need none.
+`outside.fetch` takes `url`, `reuse_seconds` and, for a service that asks for
+one, the `key` your manifest declared (see [Keys](#keys)). Nothing else.
 
 A page that reads workspace data and contacts outside hosts can put what it
 read into a URL. The install prompt says so plainly, next to your hosts.
+
+### Keys
+
+A service that asks for an API key gets it from Ori, never from your page. You
+declare the key; the user enters it once, on one of Ori's own screens; Ori
+keeps it in the user's vault and adds it to your page's requests for the one
+host you named. Your page names the key and never sees it, nor the headers Ori
+sent.
+
+```json
+{
+  "requires_host_features": ["plugin_dashboard_v1", "plugin_dashboard_hosts_v1", "plugin_dashboard_keys_v1"],
+  "dashboard": {
+    "label": "Releases",
+    "entry_asset": "dashboard/index.html",
+    "hosts": [{ "host": "api.example.com", "reason": "streaming numbers for each song" }],
+    "keys": [
+      { "id": "example", "label": "Example API key", "host": "api.example.com", "header": "Authorization", "prefix": "Bearer " }
+    ]
+  }
+}
+```
+
+```js
+const stats = await Ori.invoke('outside.fetch', {
+  url: 'https://api.example.com/v1/tracks?ids=' + ids,
+  key: 'example',
+  reuse_seconds: 300
+});
+```
+
+| Field | Rules |
+| --- | --- |
+| `id` | The name your page passes as `key`: a lowercase letter, then up to 31 lowercase letters, digits, `-` or `_`. Each listed once. At most 4 keys. |
+| `label` | 1–60 characters of plain text. The user sees it in the install prompt, on the Plugins page and wherever Ori asks for the key. |
+| `host` | One of your declared `hosts`. The key is sent to that host and no other. |
+| `header` | The request header the key goes in, such as `Authorization` or `X-Api-Key`. A header that changes where or how the request goes is refused: `Host`, `Cookie`, `Connection` and the other connection headers, `Proxy-*`, `Forwarded`, `X-Forwarded-*`, `Via`, `Range`, `If-*`, `Accept-Encoding`, `Origin`, `Referer`, `Sec-*`, and Ori's own `User-Agent` and `Accept`. |
+| `prefix` | Optional fixed text before the key, at most 32 printable ASCII characters, such as `Bearer `. |
+
+What Ori does with a key:
+
+- **One host, every hop.** The key goes only to its own host. On a redirect
+  Ori sets the headers again for each hop and adds the key only when that hop
+  is the key's host, so a redirect to another of your hosts goes without it.
+- **The page chooses nothing but the name.** The host, header and prefix come
+  from the installed manifest. A key your manifest did not declare is
+  refused with `key_not_declared`.
+- **Not set yet: `key_missing`.** Ori answers before contacting anything and
+  shows its own **Add key** banner above your page. When the user adds the
+  key, Ori reloads your page in its frame so it loads its data; you do not
+  need a sign-in screen.
+- **Locked vault: `vault_locked`.** The key is kept but its vault is locked;
+  Ori shows **Unlock** above your page and reloads it once unlocked.
+- **A reused answer never outlives its key.** Ori checks the key before it
+  reuses anything, keeps answers fetched with a key apart from answers fetched
+  without one, and forgets them when the key is replaced or removed.
+- **The user owns it.** The key is replaced or removed on the Plugins page,
+  where each key is listed with the host it is sent to, and it is deleted
+  when the plugin is uninstalled. A disabled plugin's key is kept but never
+  sent. An update that moves a key to another host needs the key again.
+- **Pasted text.** Ori trims the spaces and line break around a pasted key;
+  a key with a line break or other control character inside is refused.
+
+A host that echoes request headers back in its body would show the key to
+your page. Declaring each key for one host is what limits that, and the
+prompt says which host receives it; choose hosts that do not echo headers.
 
 ## Install, update and approval
 
@@ -245,22 +314,46 @@ read into a URL. The install prompt says so plainly, next to your hosts.
   its label, each data group in plain words, and, under "Contacts these
   outside services", each host with your reason. When the page also reads
   workspace data, it adds "This plugin can send what it reads to these
-  services." The plugin's row on the Plugins page keeps showing the same list
-  afterwards. Both are built from your `dashboard` declaration, the same one
-  Ori enforces.
+  services." Under "Asks for these keys" it lists each key and the host it is
+  sent to. The plugin's row on the Plugins page keeps showing the same list
+  afterwards, with whether each key is set. Both are built from your
+  `dashboard` declaration, the same one Ori enforces.
 - **Exactly what was reviewed.** The prompt identifies the candidate it
   describes; confirming installs that candidate or nothing. A source that
   changed between the preview and the confirm is refused with
   `plugin_changed_since_review`, and the user reviews it again.
 - **Updates.** Your manifest and your page's files are part of the plugin's
   trusted fingerprint. A version that changes them — for example by adding a
-  data group or a host — shows the whole list again before it installs, and until the
-  user accepts it the installed version, with its old list, is what runs. Any
-  change asks again, including one that only removes access. A plugin that
-  provides a Home updates through the Home upgrade review, which lists the tab
-  and every group the same way.
+  data group, a host or a key, or moving a key to another host — shows the
+  whole list again before it installs, and until the user accepts it the
+  installed version, with its old list, is what runs. Any change asks again,
+  including one that only removes access. A plugin that provides a Home
+  updates through the Home upgrade review, which lists the tab, every group,
+  host and key the same way. Once an update is accepted, a stored key the new
+  version no longer declares for the same host is deleted.
 - **Disable and uninstall** remove the tab and close any open page at once,
-  including in other browser tabs.
+  including in other browser tabs. Uninstalling also deletes the plugin's keys
+  from every vault, locked or not, and its request record, and says how many
+  keys it deleted.
+
+Because the page that runs is always the version the user approved, there is
+no moment when a request waits for approval: `approval_required` is never
+returned.
+
+## What your page fetched
+
+Ori records every outside request your page asks for at its one outbound
+point, sent or refused: the time, the workspace, the host, the path without
+the query string, the result (the HTTP status, or Ori's refusal code), the
+size and whether a key was attached. It never records a key, a query string,
+a response body or headers. The plugin's row on the Plugins page shows the
+newest 200 under **Outside requests**.
+
+- A **reused** answer is not listed: nothing was asked of the outside service.
+- `tab_not_open` is not listed: the browser refuses it before the request
+  reaches Ori.
+- The record is kept per plugin, at most 400 entries on disk, and is deleted
+  when the plugin is uninstalled.
 
 ## When the page cannot open
 
@@ -296,9 +389,9 @@ error text:
 | `unsupported_content` | The response is not UTF-8 text or JSON (or has no content type). |
 | `network_error` | The host could not be reached (name lookup, connection or TLS failed). |
 | `tab_not_open` | Your tab, or the browser tab, is hidden. Ask again when it is shown. |
-
-`key_missing`, `vault_locked` and `approval_required` are reserved for API
-keys, which are not in this version.
+| `key_missing` | The request names a key the user has not given Ori yet (or removed). Nothing was contacted; Ori shows **Add key** above your page. |
+| `vault_locked` | The vault that keeps the key is locked. Nothing was contacted; Ori shows **Unlock** above your page. |
+| `key_not_declared` | The request names a key your manifest did not declare. Nothing was contacted. |
 
 Install-time refusals: `host_feature_unsupported` (the Ori is too old),
 `contribution_invalid`, `asset_path_invalid`, `component_reference_unknown`,
@@ -322,9 +415,17 @@ services or MCP servers — so put your blueprints in a separate plugin.
    the next public holidays from `date.nager.at`, **Ask for notes** shows
    `Refused: data_group_not_declared`, and **Ask an undeclared host** shows
    `Refused: host_not_declared`.
+4. The **Sample team** comes from `reqres.in`, which asks for a key, so Ori
+   shows **Add key** above the page. reqres.in publishes a free shared key for
+   trying it out, `reqres-free-v1`; add it in Ori's dialog (which creates a
+   vault if there is none) and the page reloads with the team. The Plugins
+   page lists the key with its host, and **Outside requests** lists what the
+   page fetched.
 
-`scripts/plugin-dashboard-demo-seed.sh PORT SANDBOX` does all of this against
-an isolated demo server through the same APIs.
+`scripts/plugin-dashboard-demo-seed.sh PORT SANDBOX` does steps 1–3 against an
+isolated demo server through the same APIs, and
+`node scripts/demo-plugin-dashboards-keys.mjs BASE_URL OUT_DIR SANDBOX` drives
+the key journey in a browser.
 
 Validate a copy of the example the way install does:
 
@@ -334,7 +435,7 @@ go test ./internal/plugin -run TestDashboardExamplePluginValidatesAndRegisters
 
 ## Not in this version
 
-API keys and a record of outside requests are not available yet, so a
-dashboard can use only outside services that need no key. Images from outside
-services (responses are text or JSON only) and opening links are not
-available either.
+"Sign in with…" (OAuth) flows, a key placed in the URL instead of a header,
+and sending data with `POST`, `PUT` or `DELETE` are not available: a key goes
+in a header, and requests only read. Images from outside services (responses
+are text or JSON only) and opening links are not available either.
