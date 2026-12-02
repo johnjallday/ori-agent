@@ -7175,6 +7175,101 @@ test('Notes and Stored in Ori stand after Memory and open their homes', () => {
   }
 });
 
+test('a workspace with a linked folder and no Filing gets its plot; building it opens Filing’s review', async () => {
+  const originalWindow = globalThis.window;
+  const calls = [];
+  let item = { definition: { id: 'file-janitor' }, installed: false };
+  let installResult = { ok: true };
+  const consoleView = {
+    managed: '',
+    managedReferenceId: () => consoleView.managed,
+    openLinkedSetup: async (id, ref) => {
+      calls.push(['review', id, ref]);
+      return true;
+    },
+    open: options => calls.push(['open', options.tab])
+  };
+  globalThis.window = {
+    WorkspaceCapabilities: {
+      find: () => item,
+      install: async id => {
+        calls.push(['install', id]);
+        if (installResult.ok) item = { ...item, installed: true };
+        return installResult;
+      }
+    },
+    FileJanitorConsole: consoleView
+  };
+  try {
+    const view = makeMemoryCommandView();
+    view.railStorage = () => null;
+    const keys = () => view.mapStationRegistry().map(entry => entry.key);
+    // Folders not read yet: no plot.
+    view.page.directories = [
+      { id: 'docs', name: 'Documents', path: '/u/Documents', source: 'reference' }
+    ];
+    assert.ok(!keys().includes('filing-plot'));
+    view.page.directoriesLoaded = true;
+    assert.deepEqual(keys().slice(0, 4), [
+      'memory',
+      'workspace-notes',
+      'workspace-stored',
+      'filing-plot'
+    ]);
+    const plot = view.mapStationRegistry().find(entry => entry.key === 'filing-plot');
+    assert.equal(plot.state().sign, 'Not built');
+    assert.equal(plot.state().buildPart, 'foundation');
+    // Its building draws only the depot's foundation.
+    assert.match(
+      view.renderMapHQStations(),
+      /data-cmd-hq-station="filing-plot" data-station-part="foundation"/
+    );
+
+    // An anchored workspace has its Manager's offer instead.
+    const anchored = makeMemoryCommandView({ anchor: { directory_reference_id: 'docs' } });
+    anchored.railStorage = () => null;
+    anchored.page.directories = view.page.directories;
+    anchored.page.directoriesLoaded = true;
+    assert.ok(!anchored.mapStationRegistry().some(entry => entry.key === 'filing-plot'));
+
+    // The row offers the same, and the anchored folder's row does not.
+    assert.equal(view.filingActionLabel('docs'), 'Build a Filing station');
+    assert.equal(anchored.filingActionLabel('docs'), '');
+
+    // A failed install keeps the review closed and says why.
+    installResult = { ok: false, error: 'Install refused.' };
+    assert.deepEqual(await view.buildFilingFor('docs', null), {
+      ok: false,
+      error: 'Install refused.'
+    });
+    assert.deepEqual(calls, [['install', 'file-janitor']]);
+
+    // Adding Filing, then its review for exactly that folder.
+    installResult = { ok: true };
+    calls.length = 0;
+    assert.deepEqual(await view.buildFilingFor('docs', null), { ok: true });
+    assert.deepEqual(calls, [
+      ['install', 'file-janitor'],
+      ['review', 'ws-1', 'docs']
+    ]);
+    assert.ok(!keys().includes('filing-plot'), 'the plot goes once Filing is added');
+    assert.equal(view.filingActionLabel('docs'), 'Set up Filing here');
+
+    // Already added: no second install. Filing's own folder just opens.
+    calls.length = 0;
+    await view.buildFilingFor('docs', null);
+    assert.deepEqual(calls, [['review', 'ws-1', 'docs']]);
+    consoleView.managed = 'docs';
+    assert.equal(view.filingActionLabel('docs'), 'Open Filing station');
+    assert.equal(view.filingActionLabel('other'), '');
+    calls.length = 0;
+    await view.buildFilingFor('docs', null);
+    assert.deepEqual(calls, [['open', 'review']]);
+  } finally {
+    globalThis.window = originalWindow;
+  }
+});
+
 test('every workspace ends its station registry with Memory; the HQ four keep their slots', () => {
   const originalWindow = globalThis.window;
   globalThis.window = {};

@@ -6124,6 +6124,62 @@ button.ws-cmd-rpg-class-card:focus-visible {
   color: var(--ws-ink-faint);
 }
 
+/* The Filing plot's panel: choose a linked folder, then open Filing's review. */
+.ws-filing-plot {
+  gap: 12px;
+}
+.ws-filing-plot p,
+.ws-filing-plot__terms {
+  margin: 0;
+}
+.ws-filing-plot__folders {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ws-filing-plot__folders legend {
+  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ws-filing-plot__folder {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--ws-line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.ws-filing-plot__folder input {
+  margin-top: 4px;
+}
+.ws-filing-plot__folder span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.ws-filing-plot__folder small,
+.ws-filing-plot__note {
+  font-size: 12px;
+  color: var(--ws-ink-faint);
+  overflow-wrap: anywhere;
+}
+.ws-filing-plot__terms {
+  padding-left: 1.2rem;
+}
+.ws-filing-plot__error {
+  color: var(--bs-danger, #e5534b);
+}
+.ws-filing-plot__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 /* The Notes station's panel: tabbed views of short rows, read-mostly. The tabs
    stay put while a view scrolls under them. */
 .ws-notes-tabs {

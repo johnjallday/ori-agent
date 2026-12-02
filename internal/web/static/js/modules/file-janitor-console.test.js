@@ -277,6 +277,48 @@ function attachedReview(overrides = {}) {
   };
 }
 
+test('a linked folder’s door opens the review with that folder chosen, and asks only once', async () => {
+  setup();
+  const requests = [];
+  const chosen = attachedReview({
+    reference_id: 'docs',
+    candidates: [
+      { reference_id: 'attached-1', name: 'Synthetic Inbox', path: '/tmp/Synthetic Inbox' },
+      { reference_id: 'docs', name: 'Synthetic Documents', path: '/tmp/Synthetic Documents' }
+    ]
+  });
+  globalThis.fetch = async (url, options) => {
+    const path = String(url);
+    requests.push([path.replace(/^.*\/file-janitor/, ''), options?.body || '']);
+    return {
+      ok: true,
+      json: async () =>
+        path.endsWith('/setup-review')
+          ? { review: options?.method ? chosen : attachedReview() }
+          : path.endsWith('/file-janitor')
+            ? { status: setupRequiredStatus }
+            : { batches: [], actions: [], candidates: [] }
+    };
+  };
+  // Another workspace's page never opens it.
+  assert.equal(await panel.openLinkedSetup('ws-other', 'docs', null), false);
+  assert.equal(await panel.openLinkedSetup('ws-1', 'docs', null), true);
+  await settle();
+  assert.equal(panel.isOpen(), true);
+  assert.equal(panel.activeTab(), 'review');
+  // Its folder, not the default candidate, is the one under review.
+  const posts = requests.filter(([, body]) => body);
+  assert.deepEqual(
+    posts.map(([path, body]) => [path, JSON.parse(body)]),
+    [['/setup-review', { reference_id: 'docs', monitoring: false }]]
+  );
+  assert.match(text(globalThis.document), /Synthetic Documents/);
+  assert.equal(panel.managedReferenceId(), '', 'not configured yet');
+  // Opening it read status once; the door's own read is not repeated.
+  assert.equal(requests.filter(([path]) => path === '').length, 1);
+  panel.close();
+});
+
 test('setup-review completion notifies subscribers with only the selected display name', async () => {
   setup();
   panel.render(setupRequiredStatus);

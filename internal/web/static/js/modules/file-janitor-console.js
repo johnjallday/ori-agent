@@ -6300,7 +6300,10 @@
     // A console opened from the Map may be showing status read minutes ago.
     // Preparation already awaited a fresh canonical result; do not immediately
     // disable it behind a redundant loading state on that handoff.
-    if (!['folder-preparation', 'protection-return'].includes(options.source)) void refresh();
+    // A linked folder's own door has just read status and then asks for its
+    // folder's review; a second read here would replace that review.
+    if (!['folder-preparation', 'protection-return', 'linked-folder'].includes(options.source))
+      void refresh();
     notifySubscribers();
     if (!downloadsReviewRequested()) openJanitorParcels(id);
     return true;
@@ -8868,6 +8871,31 @@
     openLatestReview,
     buildProgress: () => (buildProgress?.id === wsId() ? buildProgress : null),
     preparingStation: id => Boolean(id && preparation?.station && preparation.id === id),
+    // The link Filing manages in this workspace, or '' (none, or not read yet).
+    managedReferenceId() {
+      return lastStatus?.applies && isConfigured(lastStatus)
+        ? String(lastStatus.settings?.directory_reference_id || '')
+        : '';
+    },
+    // A linked folder's "Build a Filing station" in a workspace with no
+    // anchored folder: Filing is already added (the caller's press did that),
+    // so read where it stands, open the review and ask for that folder's
+    // terms. Nothing is granted, scanned or moved until the person confirms
+    // in the review.
+    async openLinkedSetup(id, referenceId, trigger) {
+      if (!id || id !== wsId() || disposed || !referenceId) return false;
+      await refresh();
+      if (id !== wsId() || disposed) return false;
+      if (!open({ source: 'linked-folder', tab: 'review', trigger })) return false;
+      if (!lastStatus?.applies || isConfigured(lastStatus)) return true;
+      try {
+        await loadSetupReview({ reference_id: referenceId, monitoring: false });
+      } catch (error) {
+        showError(error.message || 'Could not review folder setup.');
+      }
+      if (consoleOpen) renderConsole();
+      return true;
+    },
     openStationBuild(id, trigger) {
       if (!id || id !== wsId() || disposed) return false;
       // Take report and welcome entries to the same plot as the manager's

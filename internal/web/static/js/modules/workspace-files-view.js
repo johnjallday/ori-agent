@@ -158,7 +158,7 @@ export class WorkspaceFilesView {
     }
     this.controller = new AbortController();
     this.readProject();
-    this.host.innerHTML = `<aside class="wf-index"><h2 class="wf-kicker">Contents</h2><div class="wf-doors"><button type="button" class="wf-action" data-add-files>Add files</button><button type="button" class="wf-action" data-link-folder>Link a folder</button>${supportsFolderCopy(root) ? `<button type="button" class="wf-action" data-copy-folder>${copyFolderLabel}</button>` : ''}</div><div class="wf-link-actions" role="group" aria-label="Linked folder" hidden><button type="button" class="wf-action" data-relink-folder>Relink…</button><button type="button" class="wf-action" data-unlink-folder>Unlink…</button></div><p class="wf-select-hint" hidden>Drag items to a folder, ⌘/Ctrl-click to select, or Shift-click a range.</p><button class="wf-action" type="button" data-color-picked hidden>Folder color…</button><button class="wf-action" type="button" data-move-picked hidden>Move to…</button><button class="wf-action" type="button" data-trash-picked hidden></button><button class="wf-action" type="button" data-copy-notes hidden></button><button class="wf-action" type="button" data-delete-notes hidden></button><div class="wf-trash-status" role="status"></div><button class="wf-action" type="button" data-refresh-trash-folder hidden>Refresh folder</button><div class="wf-tree" role="tree" aria-multiselectable="true" aria-label="${esc(root.name)} contents"></div></aside><article class="wf-preview" aria-label="Item preview"><button type="button" class="wf-back" data-files-back>${iconHTML('back')}Back to files</button><span class="wf-kicker">Preview</span><p class="wf-crumb"></p><h2 tabindex="-1" aria-live="polite" aria-atomic="true"></h2><div class="wf-body"></div></article>`;
+    this.host.innerHTML = `<aside class="wf-index"><h2 class="wf-kicker">Contents</h2><div class="wf-doors"><button type="button" class="wf-action" data-add-files>Add files</button><button type="button" class="wf-action" data-link-folder>Link a folder</button>${supportsFolderCopy(root) ? `<button type="button" class="wf-action" data-copy-folder>${copyFolderLabel}</button>` : ''}</div><div class="wf-link-actions" role="group" aria-label="Linked folder" hidden><button type="button" class="wf-action" data-filing-folder hidden></button><button type="button" class="wf-action" data-relink-folder>Relink…</button><button type="button" class="wf-action" data-unlink-folder>Unlink…</button></div><p class="wf-select-hint" hidden>Drag items to a folder, ⌘/Ctrl-click to select, or Shift-click a range.</p><button class="wf-action" type="button" data-color-picked hidden>Folder color…</button><button class="wf-action" type="button" data-move-picked hidden>Move to…</button><button class="wf-action" type="button" data-trash-picked hidden></button><button class="wf-action" type="button" data-copy-notes hidden></button><button class="wf-action" type="button" data-delete-notes hidden></button><div class="wf-trash-status" role="status"></div><button class="wf-action" type="button" data-refresh-trash-folder hidden>Refresh folder</button><div class="wf-tree" role="tree" aria-multiselectable="true" aria-label="${esc(root.name)} contents"></div></aside><article class="wf-preview" aria-label="Item preview"><button type="button" class="wf-back" data-files-back>${iconHTML('back')}Back to files</button><span class="wf-kicker">Preview</span><p class="wf-crumb"></p><h2 tabindex="-1" aria-live="polite" aria-atomic="true"></h2><div class="wf-body"></div></article>`;
     this.tree = this.host.querySelector('[role="tree"]');
     this.article = this.host.querySelector('article');
     const options = { signal: this.controller.signal };
@@ -686,7 +686,12 @@ export class WorkspaceFilesView {
     const anchored = !!row && row.meta.dirId === this.root.anchor?.directory_reference_id;
     const unlink = !!row && !anchored && !!this.doors.unlinkFolder;
     const relink = !!row?.meta.missing && !!this.doors.relinkFolder;
-    group.hidden = !unlink && !relink;
+    // Filing for this folder: build it, set it up here, or open it.
+    const filing = row && !row.meta.missing ? this.doors.filingAction?.(row.meta.dirId) || '' : '';
+    const filingButton = group.querySelector('[data-filing-folder]');
+    filingButton.hidden = !filing;
+    filingButton.textContent = filing;
+    group.hidden = !unlink && !relink && !filing;
     for (const [name, label, shown] of [
       ['unlink', 'Unlink', unlink],
       ['relink', 'Relink', relink]
@@ -747,6 +752,18 @@ export class WorkspaceFilesView {
         if (!this.controller) return;
         this.revealLinked(linked.directory.id);
         this.say(linked.note || `Linked ${linked.directory.name}.`);
+      });
+      return;
+    }
+    const filingAction = event.target.closest('[data-filing-folder]');
+    if (filingAction) {
+      const row = this.linkRow();
+      if (!row || filingAction.disabled) return;
+      filingAction.disabled = true;
+      void Promise.resolve(this.doors.buildFiling?.(row.meta.dirId, filingAction)).then(result => {
+        filingAction.disabled = false;
+        if (result && !result.ok && this.controller) this.say(result.error);
+        this.paintLinkActions();
       });
       return;
     }
