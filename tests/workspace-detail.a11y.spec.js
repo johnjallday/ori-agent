@@ -537,7 +537,7 @@ for (const theme of ['light', 'dark']) {
       await expect(page.locator('.ws-cmd-map-shell.is-hq:not(.is-flow)')).toBeVisible();
       await expect(operationsMap.locator('.ws-cmd-map-belt')).toHaveCount(0);
       await expect(operationsMap.locator('.ws-cmd-map-hq-station').first()).toBeFocused();
-      await expect(page.locator('[data-cmd-map-resources]')).toBeVisible();
+      await expect(page.locator('[data-cmd-add-files]')).toBeVisible();
       await expect(page.locator('[data-cmd-view-mode="tickets"]')).toBeVisible();
       await expect(page.locator('[data-cmd-settings]')).toBeVisible();
       await expect(operationsMap.locator('[data-cmd-hq-station="memory"]')).toBeVisible();
@@ -716,7 +716,7 @@ for (const theme of ['light', 'dark']) {
         const agentName = read('.ws-cmd-map-agent-copy strong');
         const agentStatus = read('.ws-cmd-map-agent-status');
         const toolbar = read('.ws-cmd-map-toolbar');
-        const resourcesButton = read('[data-cmd-map-resources]');
+        const resourcesButton = read('[data-cmd-add-files]');
         const captureButton = getComputedStyle(document.querySelector('[data-cmd-give-work]'));
         const viewSwitch = getComputedStyle(document.querySelector('.ws-cmd-view-switch'));
         const inactiveView = getComputedStyle(

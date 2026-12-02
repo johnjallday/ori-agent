@@ -950,13 +950,13 @@ export class WorkspaceFileModalManager {
         added++;
       }
 
-      if (window.Toast) {
+      await this.host.loadFiles();
+      const told = this.host.reportFilesAdded?.({ added, total: items.length, error: '' });
+      if (!told && window.Toast) {
         window.Toast.success(
           items.length === 1 ? 'File added to workspace' : 'Files added to workspace'
         );
       }
-      await this.host.loadFiles();
-      this.host.reportFilesAdded?.({ added, total: items.length, error: '' });
 
       const modal =
         typeof bootstrap !== 'undefined'

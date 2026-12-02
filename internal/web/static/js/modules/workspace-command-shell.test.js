@@ -116,7 +116,7 @@ test('every shared header has one real Give work door, Settings and literal iden
     assert.match(html, /&lt;img src=x&gt;/);
     assert.doesNotMatch(html, /No description|No tags|ws-cmd-readout/);
     if (mode === 'map')
-      assert.match(view.renderMapToolTray(), /data-cmd-map-resources aria-haspopup="dialog"/);
+      assert.match(view.renderMapToolTray(), /data-cmd-add-files aria-haspopup="dialog"/);
     else assert.match(html, /data-cmd-resources aria-haspopup="dialog"/);
   }
 });

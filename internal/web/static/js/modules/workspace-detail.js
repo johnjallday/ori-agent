@@ -17259,8 +17259,12 @@ export class WorkspaceDetailPage {
     return () => this._filesAddedListeners.delete(listener);
   }
 
+  // True when a listener has said what happened, so the upload need not.
   reportFilesAdded(result) {
-    for (const listener of [...(this._filesAddedListeners || [])]) listener(result);
+    let handled = false;
+    for (const listener of [...(this._filesAddedListeners || [])])
+      handled = listener(result) === true || handled;
+    return handled;
   }
 
   /**

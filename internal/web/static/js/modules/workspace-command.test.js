@@ -4343,7 +4343,8 @@ test('Operations Map controls expose accessible pressed and dialog state', () =>
   assert.match(switcher, /data-cmd-view-mode="map" aria-pressed="true"/);
 
   const tray = commandView.renderMapToolTray();
-  assert.match(tray, /data-cmd-map-resources aria-haspopup="dialog">Resources/);
+  assert.match(tray, /data-cmd-add-files aria-haspopup="dialog"/);
+  assert.doesNotMatch(tray, /Resources/);
   assert.doesNotMatch(tray, /data-cmd-map-window=/);
 
   const windowHTML = commandView.renderMapWindow(null);
@@ -4352,6 +4353,32 @@ test('Operations Map controls expose accessible pressed and dialog state', () =>
   assert.match(windowHTML, /ws-cmd-map-inventory-slot is-empty/);
   assert.match(windowHTML, /ws-cmd-map-slot-type">Note/);
   assert.match(windowHTML, /Open Slot/);
+});
+
+// FR-17: "View in Files" lands where the added files are, already open.
+test('the Add toast’s View in Files opens Files with Stored in Ori shown', () => {
+  const view = Object.create(WorkspaceCommandView.prototype);
+  const calls = [];
+  view.setCommandViewMode = mode => {
+    calls.push(['mode', mode]);
+    view.filesView = { refreshStored: () => calls.push(['stored']) };
+  };
+  const toasts = [];
+  const previous = globalThis.window;
+  globalThis.window = { Toast: { success: (message, options) => toasts.push([message, options]) } };
+  try {
+    view.announceAdded('Added 2 files.', { viewFiles: true });
+    const [[message, options]] = toasts;
+    assert.equal(message, 'Added 2 files.');
+    assert.equal(options.action.label, 'View in Files');
+    options.action.onClick();
+    assert.deepEqual(calls, [['mode', 'files'], ['stored']]);
+    toasts.length = 0;
+    view.announceAdded('Linked Demos.');
+    assert.equal(toasts[0][1].action, undefined);
+  } finally {
+    globalThis.window = previous;
+  }
 });
 
 test('Operations Map agent command menu delegates to existing workspace flows', () => {
@@ -4508,7 +4535,7 @@ test('Operations Map renders units first and keeps support panels hidden by defa
 
     assert.match(html, /ws-cmd-map-shell/);
     assert.match(html, /data-map-zone="agents"/);
-    assert.match(html, /data-cmd-map-resources/);
+    assert.match(html, /data-cmd-add-files/);
     assert.doesNotMatch(html, /ws-cmd-map-stations/);
     assert.doesNotMatch(html, /ws-cmd-map-station-node/);
     assert.match(html, /Researcher/);
@@ -8174,7 +8201,11 @@ test('a group’s Map mode is one combined surface: the map slot, agents over it
     groupHTML,
     /data-map-zone="detachment" role="toolbar" aria-label="Group map controls"/
   );
-  assert.match(groupHTML, /data-cmd-map-resources/);
+  // The Add door is the group toolbar's first control, before Find on map.
+  assert.match(
+    groupHTML,
+    /aria-label="Group map controls"><button[^>]*data-cmd-add-files[^>]*>[\s\S]*?<\/button><button[^>]*data-find-on-map/
+  );
   assert.match(groupHTML, /data-cmd-add-workspace/);
   assert.doesNotMatch(groupHTML, /class="ws-cmd-map-belt"/);
   assert.match(groupHTML, /ws-cmd-map-quest-dock/);

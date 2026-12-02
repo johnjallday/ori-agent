@@ -144,8 +144,13 @@ test('terminology: legacy HQ panels retain plain names and the shared Map toolba
   view.mapArrangement = 'free';
   view.mapArrangementFor = 'hq';
   const toolbar = view.renderMapToolTray();
-  assert.match(toolbar, /aria-label="Map resources"/);
-  assert.match(toolbar, /data-cmd-map-resources[^>]*>Resources</);
+  assert.match(toolbar, /aria-label="Map tools"/);
+  // An icon with no visible words; its name and tooltip say what it does.
+  assert.match(
+    toolbar,
+    /data-cmd-add-files aria-haspopup="dialog" aria-label="Add files or a folder" title="Add files or a folder"><svg[^>]*aria-hidden="true"/
+  );
+  assert.doesNotMatch(toolbar, />\s*Resources\s*</);
   assert.doesNotMatch(toolbar, /data-cmd-map-window|ws-cmd-map-belt/);
   const chrome = view.commandBarHTML(
     view.page.workspace,
@@ -239,8 +244,9 @@ test('terminology: an ordinary workspace map keeps its own words', () => {
     }
   });
   const html = view.renderOperationsMap();
-  assert.match(html, /aria-label="Map resources"/);
-  assert.match(html, /data-cmd-map-resources[^>]*>Resources</);
+  assert.match(html, /aria-label="Map tools"/);
+  assert.match(html, /data-cmd-add-files[^>]*aria-label="Add files or a folder"/);
+  assert.doesNotMatch(html, /data-cmd-map-resources/);
   assert.ok(
     view.mapWindowOptions().some(option => option.key === 'backlog' && option.label === 'Backlog')
   );

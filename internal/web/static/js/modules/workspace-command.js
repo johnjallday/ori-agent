@@ -118,6 +118,7 @@ import {
 } from './workspace-bulk-actions.js';
 import { OperationsMapActivity } from './operations-map-activity.js';
 import { WorkspaceFilesView } from './workspace-files-view.js';
+import { AddFilesDialog, addFilesButtonHTML } from './workspace-add-dialog.js';
 import { mountDailyBrief } from './home-daily-brief.js';
 import { openParcelByRef } from './parcel-open.js';
 import {
@@ -3191,6 +3192,13 @@ export class WorkspaceCommandView {
     this.rememberLoadoutAddFocus();
     this.rememberRailFocus();
     this.rememberMapStationFocus();
+    // The Add door keeps focus through a repaint too: a group map re-renders
+    // when its membership answer arrives, often just as a dialog hands focus
+    // back to the button.
+    this._addFilesFocus =
+      typeof document !== 'undefined' &&
+      !!document.activeElement?.matches?.('[data-cmd-add-files]') &&
+      !!this.container?.contains?.(document.activeElement);
     this.captureAgentDeckViewState();
     this.captureDailyBriefPanelView();
     this.captureStatModalFocus();
@@ -3321,6 +3329,11 @@ export class WorkspaceCommandView {
     this.restoreLoadoutAddFocus();
     this.restoreRailFocus();
     this.restoreMapStationFocus();
+    if (this._addFilesFocus) {
+      this._addFilesFocus = false;
+      const door = this.container?.querySelector?.('[data-cmd-add-files]');
+      if (door && document.activeElement !== door) door.focus({ preventScroll: true });
+    }
     this.syncHQTips();
     this.notifyHQGreeting();
     this.hydrateActiveAgentPrompt();
@@ -6958,7 +6971,38 @@ export class WorkspaceCommandView {
   }
 
   renderMapToolTray() {
-    return '<nav class="ws-cmd-map-toolbar" aria-label="Map resources"><button type="button" class="ws-cmd-nav-btn" data-cmd-map-resources aria-haspopup="dialog">Resources</button></nav>';
+    return (
+      '<nav class="ws-cmd-map-toolbar" aria-label="Map tools">' + addFilesButtonHTML() + '</nav>'
+    );
+  }
+
+  openAddFiles(trigger) {
+    if (!this.addFilesDialog) this.addFilesDialog = new AddFilesDialog(this);
+    this.addFilesDialog.open(trigger);
+  }
+
+  // What the Add dialog did, said where it is heard and with the way to it.
+  announceAdded(message, { viewFiles = false } = {}) {
+    const toast = typeof window === 'undefined' ? null : window.Toast;
+    if (!toast?.success) return;
+    toast.success(message, {
+      duration: 8000,
+      ...(viewFiles
+        ? { action: { label: 'View in Files', onClick: () => this.openFilesAtStored() } }
+        : {})
+    });
+  }
+
+  // Files with what was just added in view: Stored in Ori and its Files open.
+  openFilesAtStored() {
+    this.setCommandViewMode('files');
+    this.filesView?.refreshStored();
+  }
+
+  // A folder linked from the Add dialog: say so, and put focus where it lands.
+  folderLinked(directory, message) {
+    this.announceAdded(message);
+    this.container?.querySelector?.('[data-cmd-add-files]')?.focus?.({ preventScroll: true });
   }
 
   renderMapMissionPanel() {
@@ -12962,9 +13006,9 @@ export class WorkspaceCommandView {
         this.openHomeMapFeed(feed.dataset.cmdHomeFeed);
         return;
       }
-      const resources = event.target.closest('[data-cmd-map-resources]');
-      if (resources) {
-        this.openWorkspacePanel('resources', resources);
+      const addFiles = event.target.closest('[data-cmd-add-files]');
+      if (addFiles) {
+        this.openAddFiles(addFiles);
         return;
       }
       if (event.target.closest('[data-cmd-by-folder]')) {
@@ -14137,7 +14181,7 @@ export class WorkspaceCommandView {
       '<div class="ws-cmd-map-group-bar' +
       (count === 0 ? ' is-empty' : '') +
       '" data-map-zone="detachment" role="toolbar" aria-label="Group map controls">' +
-      '<button type="button" class="ws-cmd-nav-btn" data-cmd-map-resources aria-haspopup="dialog">Resources</button>' +
+      addFilesButtonHTML() +
       '<button type="button" class="ws-cmd-nav-btn" data-find-on-map aria-haspopup="dialog">Find on map</button>' +
       '<span class="ws-map-folder-names" data-cmd-folder-names>' +
       this.mapFolderNamesHTML() +
@@ -14626,7 +14670,7 @@ export class WorkspaceCommandView {
     const tile = Array.from(
       this.container?.querySelectorAll?.('.ws-cmd-detachment-host [data-ws-id]') || []
     ).find(node => node.getAttribute('data-ws-id') === this.detachmentSongCardHidden);
-    (tile || this.container?.querySelector?.('[data-cmd-map-resources]'))?.focus?.({
+    (tile || this.container?.querySelector?.('[data-cmd-add-files]'))?.focus?.({
       preventScroll: true
     });
   }

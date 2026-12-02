@@ -11457,6 +11457,102 @@ body:not(
 .ws-cmd-map-group-bar .ws-cmd-nav-btn {
   flex: 0 1 auto;
 }
+/* The Add door: an icon with no words, a full-size target (FR-2 to FR-4). */
+.ws-cmd-nav-btn.ws-cmd-add-files {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+.ws-cmd-nav-btn.ws-cmd-add-files svg {
+  display: block;
+}
+.ws-cmd.ws-add-files {
+  position: fixed;
+  inset: 0;
+  z-index: var(--app-modal-layer, 30000);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  font-family: var(--font-body);
+}
+.ws-add-files[hidden] {
+  display: none;
+}
+.ws-add-files-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.5);
+}
+.ws-add-files-dialog {
+  position: relative;
+  width: min(760px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  padding: var(--space-6);
+}
+.ws-add-files-dialog > header,
+.ws-add-files-dialog > footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ws-add-files-dialog h2 {
+  min-width: 0;
+  font-size: 24px;
+  margin: 0;
+}
+.ws-add-files-dialog > footer {
+  flex-wrap: wrap;
+}
+.ws-add-files-dialog footer p {
+  margin: 0;
+  color: var(--ws-ink-dim);
+}
+.ws-add-files-dialog footer > button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.ws-add-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 16px;
+  margin: 16px 0;
+}
+.ws-add-choice {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid var(--ws-line);
+  background: var(--ws-panel);
+}
+.ws-add-choice h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.ws-add-choice p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ws-add-where {
+  color: var(--ws-ink-dim);
+  font-size: 13px;
+}
+.ws-add-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+.ws-add-status:empty {
+  display: none;
+}
+.ws-add-status {
+  margin: 0 0 12px;
+}
 /* A plain workspace's Map: Resources floats in the map's top-left corner
    instead of taking a row above it (map-above-the-fold). A group keeps its
    toolbar row (Add workspace lives there), and the HQ keeps its own beside the
