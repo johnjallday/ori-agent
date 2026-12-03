@@ -9,34 +9,32 @@ import (
 	"slices"
 
 	"github.com/johnjallday/ori-agent/internal/homesheet"
+	"github.com/johnjallday/ori-agent/internal/homesheet/kept"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
-// The one place that knows which sheet column lands in which saved fact
-// (docs/architecture/home-sheet.md). The request, the run and the call reach the
-// library through the neutral names below and know a column only by its declared
-// ID, type and limits; a test keeps it so. The saved shape (ObservedFacts) and
-// its readers are unchanged: a Home records that its details were read and that
-// its names were read, not one flag a column, so a fill works on whole consent
+// The one place in the library that knows which sheet column lands in which
+// saved fact (docs/architecture/home-sheet.md). Which columns are kept at all is
+// package kept's one list. The request, the run and the call reach the library
+// through the neutral names below and know a column only by its declared ID,
+// type and limits; a test keeps it so. The saved shape (ObservedFacts) and its
+// readers are unchanged: a Home records that its details were read and that its
+// names were read, not one flag a column, so a fill works on whole consent
 // groups.
 
 // The columns the Home library has a saved field for.
 const (
-	columnTempo   = "tempo_bpm"
-	columnVaries  = "tempo_varies"
-	columnLength  = "length_seconds"
-	columnTracks  = "track_count"
-	columnNames   = "track_names"
-	columnMarkers = "markers"
+	columnTempo   = kept.Tempo
+	columnVaries  = kept.Varies
+	columnLength  = kept.Length
+	columnTracks  = kept.Tracks
+	columnNames   = kept.Names
+	columnMarkers = kept.Markers
 )
 
-var savedColumns = map[string]string{columnTempo: homesheet.TypeNumber, columnVaries: homesheet.TypeFlag,
-	columnLength: homesheet.TypeNumber, columnTracks: homesheet.TypeInteger,
-	columnNames: homesheet.TypeTextList, columnMarkers: homesheet.TypeTimedTextList}
-
 // columnSaved says the library has a saved field of this column's type.
-func columnSaved(column homesheet.Column) bool { return savedColumns[column.ID] == column.Type }
+func columnSaved(column homesheet.Column) bool { return kept.Saved(column) }
 
 // maxFillFileBytes is the largest project file a filler is asked to read.
 const maxFillFileBytes = maxSongFileBytes

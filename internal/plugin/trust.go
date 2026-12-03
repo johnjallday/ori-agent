@@ -37,9 +37,13 @@ type TrustReport struct {
 }
 
 // DashboardDisclosure is the install prompt's account of a plugin dashboard.
+// A declared file tree sets FileTree and nothing else.
 type DashboardDisclosure struct {
-	Label string
-	Reads []DataGroupDisclosure
+	// FileTree is a declared tree: the column headings it adds to the Files tab
+	// on the plugin's own Home, in order.
+	FileTree *FileTreeDisclosure `json:",omitempty"`
+	Label    string
+	Reads    []DataGroupDisclosure
 	// ServiceID and Operations are set when the page may call the plugin's
 	// own operations through its background program.
 	ServiceID  string
@@ -54,6 +58,17 @@ type DashboardDisclosure struct {
 	// it is sent to (PRD 36).
 	Keys []KeyDisclosure
 }
+
+// FileTreeDisclosure is a declared tree in the install prompt: the headings of
+// the columns it adds. The words around them (Ori draws it, the plugin runs no
+// code in it and is sent nothing, the Home opens on it) are the host's.
+type FileTreeDisclosure struct {
+	Columns []string
+}
+
+// FileTreeDisclosureSummary is the one sentence every screen that describes a
+// declared tree says after its column headings.
+const FileTreeDisclosureSummary = "The Home opens on that tab. Ori draws it: the plugin runs no code in it and nothing is sent to the plugin."
 
 // KeyDisclosure is one key in the install prompt: what it is called and the
 // host Ori sends it to, in which header.
@@ -89,6 +104,9 @@ func BuildDashboardDisclosure(contribution *SurfaceContribution) *DashboardDiscl
 		return nil
 	}
 	dashboard := contribution.Dashboard
+	if dashboard.IsFileTree() {
+		return &DashboardDisclosure{FileTree: &FileTreeDisclosure{Columns: dashboard.FileTree.Labels()}}
+	}
 	disclosure := &DashboardDisclosure{
 		Label: dashboard.Label, ServiceID: dashboard.ServiceID,
 		Operations: append([]string(nil), dashboard.Operations...),
@@ -281,7 +299,10 @@ func (r TrustReport) String() string {
 	if len(r.AssistantProgramHomes) > 0 {
 		fmt.Fprintf(&b, "  Independent Assistant Program Homes: %s\n", strings.Join(r.AssistantProgramHomes, ", "))
 	}
-	if d := r.Dashboard; d != nil {
+	if d := r.Dashboard; d != nil && d.FileTree != nil {
+		fmt.Fprintf(&b, "  Adds columns to the Files tab on its Home: %s\n", strings.Join(d.FileTree.Columns, ", "))
+		fmt.Fprintf(&b, "    %s\n", FileTreeDisclosureSummary)
+	} else if d != nil {
 		fmt.Fprintf(&b, "  Adds a full-page tab: %q\n", d.Label)
 		if len(d.Reads) > 0 {
 			b.WriteString("    Reads from the workspace it is opened in:\n")

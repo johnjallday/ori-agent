@@ -166,7 +166,8 @@ Fields:
 ### Dashboard (`plugin_dashboard_v1`)
 
 A contribution MAY declare one top-level `dashboard`: the plugin's own page,
-shown as an extra workspace tab. It needs no service.
+shown as an extra workspace tab, or a declared file tree (below). It needs no
+service. The rest of this section is the page.
 
 ```json
 {
@@ -276,6 +277,49 @@ then also require `plugin_dashboard_keys_v1` (on top of the hosts feature).
   count; an accepted update deletes the records the new release no longer
   declares for the same host. `approval_required` is not returned: the
   registration that serves a page is always the approved release.
+
+#### Declared file tree (`plugin_dashboard_tree_v1`)
+
+Instead of a page, `dashboard` MAY hold only `file_tree`: columns the host adds
+to the Files tab on the plugin's own Home.
+
+```json
+{
+  "file_tree": {
+    "columns": [
+      { "id": "last_saved", "label": "Last saved" },
+      { "id": "tempo_bpm", "label": "Tempo" }
+    ],
+    "sort": { "column": "last_saved", "direction": "desc" }
+  }
+}
+```
+
+- The manifest MUST require `plugin_dashboard_tree_v1`. It need not require
+  `plugin_dashboard_v1`, which gates the page; requiring both is allowed. A
+  host without the tree feature refuses the manifest before decoding it.
+- With `file_tree`, every page field (`label`, `entry_asset`, `reads`,
+  `service_id`, `operations`, `hosts`, `keys`) MUST be absent; otherwise
+  `contribution_invalid`. The manifest MUST declare at least one Home.
+- `columns` has 1–8 entries with unique ids and a `label` of 1–32 characters of
+  plain text. An id is `last_saved` (the host's own) or a column that every
+  Home of the manifest declares in its `project_sheet`, in the `details` group,
+  that the host shows as a number: today `tempo_bpm`, `length_seconds` and
+  `track_count` (package `internal/homesheet/kept`). A flag, a names-group
+  list, or a column the host keeps no value for is `component_reference_unknown`.
+- `sort` is optional: `column` MUST be one of the tree's columns and
+  `direction` `asc` or `desc`. Without it the tree opens in name order.
+- A tree registers no surface: there is no capability, frame, session,
+  operation or asset. Nothing about the Home's folders reaches the plugin.
+- It applies to a Home whose pinned provider release (exact version and
+  declaration digest) declares it and is enabled, never to another workspace
+  and never by plugin name. On that Home the host's Files tab shows the
+  columns on rows it already marks as songs, and the Home opens on that tab;
+  a page dashboard still never becomes the opening view. Sheet columns show
+  only while the Home's song-details switch is on, and the host sends their
+  values only then.
+- The reviewed Home upgrade accepts a release that adds, changes or removes a
+  tree, setting `plugin_dashboard_tree_v1` aside like the page features.
 
 See [Plugin dashboards](../plugin-dashboards.md) for the author guide.
 

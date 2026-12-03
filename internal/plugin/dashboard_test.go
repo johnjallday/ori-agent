@@ -207,6 +207,15 @@ func TestSchemaDescribesTheDashboardAndEveryHostFeature(t *testing.T) {
 			t.Fatalf("dashboard definition has no %q", field)
 		}
 	}
+	// A dashboard is a page or a declared file tree, never both.
+	refs, _ := json.Marshal(schema.Properties.Dashboard["oneOf"])
+	if string(refs) != `[{"$ref":"#/$defs/dashboard"},{"$ref":"#/$defs/dashboardFileTree"}]` {
+		t.Fatalf("schema dashboard = %s", refs)
+	}
+	tree, ok := schema.Defs["dashboardFileTree"]
+	if !ok || tree.AdditionalProperties == nil || *tree.AdditionalProperties || !slices.Equal(tree.Required, []string{"file_tree"}) {
+		t.Fatalf("file tree definition is missing or open: %+v", tree)
+	}
 }
 
 func TestDashboardReadsAndOperationsAreValidated(t *testing.T) {

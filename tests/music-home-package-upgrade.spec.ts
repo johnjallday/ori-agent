@@ -34,9 +34,12 @@ async function evidence(page: Page, name: string) {
   await page.screenshot({ path: `${SHOTS}/${name}.png` });
 }
 
+function packageManifest(root: string) {
+  return JSON.parse(readFileSync(join(root, '.ori-plugin', 'plugin.json'), 'utf8'));
+}
+
 function homeDeclaration(root: string) {
-  const manifest = JSON.parse(readFileSync(join(root, '.ori-plugin', 'plugin.json'), 'utf8'));
-  return manifest.assistant_program_homes[0];
+  return packageManifest(root).assistant_program_homes[0];
 }
 
 function managerPrompt(root: string): string {
@@ -90,7 +93,15 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
     : homeDeclaration(UPGRADE_PATH).project_sheet
       ? String(homeDeclaration(UPGRADE_PATH).project_card?.noun_plural || 'projects').toLowerCase()
       : '';
-  const adds = addsProfile || addsWords || Boolean(newHomeName) || sheetNoun !== '';
+  // A release may also declare its dashboard as a file tree (home-song-tree
+  // R6, R7): columns on the Home's Files tab, which the Home opens on.
+  const treeColumns: string[] = packageManifest(PLUGIN_PATH).dashboard?.file_tree
+    ? []
+    : (packageManifest(UPGRADE_PATH).dashboard?.file_tree?.columns || []).map(
+        (column: { label: string }) => column.label
+      );
+  const addsTree = treeColumns.length > 0;
+  const adds = addsProfile || addsWords || Boolean(newHomeName) || sheetNoun !== '' || addsTree;
   expect(promptChanged || adds).toBeTruthy();
   await json(await request.post('/api/onboarding/skip'));
 
@@ -214,6 +225,12 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
         `Adds the details of your ${sheetNoun} that this Home's manager can ask an app's plugin to fill in. This update reads nothing.`
       );
     }
+    if (addsTree) {
+      await expect(dialog).toContainText(
+        `Adds columns to the Files tab on this Home: ${treeColumns.join(', ')}. The Home opens on that tab. Ori draws it: the plugin runs no code in it and nothing is sent to the plugin.`
+      );
+      await expect(dialog).not.toContainText('full-page tab');
+    }
     await expect(dialog).toContainText('adds what is listed below');
     await expect(dialog).not.toContainText('Only Home guidance changes');
   } else {
@@ -273,6 +290,21 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   if (sheetNoun) {
     // The update starts no fill: nothing was asked for, so nothing is recorded.
     expect((await json(await request.get(summaryURL))).fill?.request ?? null).toBeNull();
+  }
+
+  if (addsTree) {
+    // The upgraded Home opens on its Files tab, with Ori's own tab names and
+    // its page of sections behind "Team and settings" (home-song-tree R32–R36).
+    await page.goto(`/workspaces/${home.folder_slug}`);
+    await expect(page.getByRole('button', { name: 'Files', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    await expect(page.getByRole('button', { name: 'Overview', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: /team and settings$/ })).toHaveText(
+      'Team and settings'
+    );
+    await evidence(page, '05-home-opens-on-files');
   }
 
   expect(await installedVersion(request)).toBe(UPGRADE_VERSION);

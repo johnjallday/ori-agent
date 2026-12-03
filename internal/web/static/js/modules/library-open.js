@@ -17,6 +17,28 @@ export async function readLibraryPayload(response) {
   }
 }
 
+// The status line while a song is checked before it opens in its app.
+export function openSongChecking(app) {
+  return `Checking the project and ${app} on this computer…`;
+}
+
+// openSongInApp asks the Home to open one linked song in its app and returns
+// the status line, in the words the Home's open action has always used. The
+// server repeats every check; a refusal comes back as its own sentence.
+// `client` is a library client (library-setup.js createLibraryClient).
+export async function openSongInApp(client, { entryId, workspaceId, app }) {
+  try {
+    const result = await client.post(`/projects/${encodeURIComponent(entryId)}/open-in-app`, {
+      workspace_id: workspaceId
+    });
+    return result?.suppressed
+      ? 'Request verified. Desktop launches are disabled in this sandbox.'
+      : `Open requested in ${app}.`;
+  } catch (error) {
+    return error?.message || 'This project could not be verified.';
+  }
+}
+
 // The error a failed library request throws: the server's own message, its
 // machine reason (needs_choice, consent_stale, …) and the whole body, so a
 // needs_choice answer still carries payload.project_files.
