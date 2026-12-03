@@ -931,6 +931,39 @@ func TestGroupRosterRequiresReviewedManager(t *testing.T) {
 	}
 }
 
+func TestExplicitUnstaffedGroup(t *testing.T) {
+	h, cleanup := createTestHandler(t)
+	defer cleanup()
+	_, root := newTestFileStore(t, h)
+	post := func(body string, status int) []byte {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.HandleWorkspaces(w, httptest.NewRequest(http.MethodPost, "/api/workspaces", strings.NewReader(body)))
+		if w.Code != status {
+			t.Fatalf("create: got %d, want %d: %s", w.Code, status, w.Body.String())
+		}
+		return w.Body.Bytes()
+	}
+	for _, extra := range []string{`"group_roster":true`, `"existing_agent_names":[]`, `"team_intent":null`, `"role_staffing":[]`, `"template_id":"blank"`, `"entry_agent_name":"Existing"`} {
+		post(`{"name":"Client work","kind":"group","unstaffed_group":true,`+extra+`}`, http.StatusBadRequest)
+	}
+	post(`{"name":"Client work","kind":"workspace","unstaffed_group":true}`, http.StatusBadRequest)
+	post(`{"name":"Client work","kind":"group"}`, http.StatusBadRequest)
+	var created struct{ Folder session.Workspace }
+	body := post(`{"name":"Client work","kind":"group","unstaffed_group":true}`, http.StatusCreated)
+	if err := json.Unmarshal(body, &created); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := h.store.GetWorkspace(context.Background(), created.Folder.ID)
+	if err != nil || !ws.IsGroup() || ws.SharedData[deferredGroupManagerKey] != true || len(ws.AgentInstances) != 0 {
+		t.Fatalf("unexpected group: %#v, %v", ws, err)
+	}
+	if _, exists := h.agentStore.GetAgent("Client work Manager"); exists {
+		t.Fatal("grouping created a manager profile")
+	}
+	assertScopedGroupScaffolding(t, h, ws.ID, filepath.Join(root, "client-work"))
+}
+
 func TestCreateGroupFromReviewedRoster(t *testing.T) {
 	handler, cleanup := createTestHandler(t)
 	defer cleanup()

@@ -4600,7 +4600,7 @@
       n +
       ' selected</span>' +
       '<div class="ws-map-selbar-actions">' +
-      '<button type="button" class="ws-map-selbar-group" data-ws-selbar-group aria-haspopup="dialog" aria-controls="addFolderModal"' +
+      '<button type="button" class="ws-map-selbar-group" data-ws-selbar-group aria-haspopup="dialog" aria-controls="selectedGroupDialog"' +
       mutationsDisabled +
       '>Group selected</button>' +
       '<button type="button" class="ws-map-selbar-delete" data-ws-selbar-delete' +

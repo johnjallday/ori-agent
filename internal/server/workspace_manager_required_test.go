@@ -12,6 +12,16 @@ import (
 )
 
 func TestWorkspaceManagerRequired(t *testing.T) {
+	for _, tc := range []struct{ name, create, role string }{
+		{"ordinary workspace", `{"name":"Brooklyn"}`, "manager"},
+		{"group selected", `{"name":"Client work","kind":"group","unstaffed_group":true}`, "group-manager"},
+	} {
+		t.Run(tc.name, func(t *testing.T) { testManagerRequired(t, tc.create, tc.role) })
+	}
+}
+
+func testManagerRequired(t *testing.T, create, role string) {
+	t.Helper()
 	s := newRoutesTestServer(t)
 	h := s.Handler()
 	do := func(method, path, body string, status int) string {
@@ -32,16 +42,17 @@ func TestWorkspaceManagerRequired(t *testing.T) {
 			Slug string `json:"folder_slug"`
 		}
 	}
-	if err := json.Unmarshal([]byte(do("POST", "/api/workspaces", `{"name":"Brooklyn"}`, http.StatusCreated)), &created); err != nil {
+	if err := json.Unmarshal([]byte(do("POST", "/api/workspaces", create, http.StatusCreated)), &created); err != nil {
 		t.Fatal(err)
 	}
 	id := created.Folder.ID
 	api := "/api/workspaces/" + id
+	roleAPI := api + "/roles/" + role
 	page := "/workspaces/" + created.Folder.Slug
 	for _, path := range []string{page, page + "/plans"} {
 		body := do("GET", path, "", http.StatusOK)
 		if !strings.Contains(body, `id="managerSetupAction"`) || strings.Contains(body, `id="workspaceCommandView"`) {
-			t.Fatal("ordinary workspace served work before setup:", path)
+			t.Fatal("workspace served work before setup:", path)
 		}
 	}
 	for _, tc := range []struct{ path, body string }{
@@ -55,7 +66,7 @@ func TestWorkspaceManagerRequired(t *testing.T) {
 	if err := workspace.RequireWorkspaceExecution(t.Context(), s.Storage.WorkspaceStore, id, true); err != workspacemanager.ErrManagerRequired {
 		t.Fatalf("scheduled work: %v", err)
 	}
-	do("PUT", api+"/roles/manager", `{"mode":"create","name":"Brooklyn Lead"}`, http.StatusOK)
+	do("PUT", roleAPI, `{"mode":"create","name":"Brooklyn Lead"}`, http.StatusOK)
 	if err := workspace.RequireWorkspaceExecution(t.Context(), s.Storage.WorkspaceStore, id, true); err != nil {
 		t.Fatalf("staffed work: %v", err)
 	}
@@ -63,8 +74,8 @@ func TestWorkspaceManagerRequired(t *testing.T) {
 		t.Fatal("staffed workspace still gated")
 	}
 	// A stale recovery screen in another tab cannot clear the new Manager.
-	do("DELETE", api+"/roles/manager?missing_manager=1", "", http.StatusConflict)
-	do("DELETE", api+"/roles/manager", "", http.StatusOK)
+	do("DELETE", roleAPI+"?missing_manager=1", "", http.StatusConflict)
+	do("DELETE", roleAPI, "", http.StatusOK)
 	if body := do("GET", page+"/plans", "", http.StatusOK); !strings.Contains(body, `id="managerSetupAction"`) {
 		t.Fatal("clearing the role did not restore setup")
 	}

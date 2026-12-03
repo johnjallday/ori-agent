@@ -1378,7 +1378,7 @@ function renderBulkBarHTML(count) {
     '<div class="cockpit-tree-bulkbar" data-tree-bulkbar role="group" aria-label="Bulk actions">' +
     `<span class="cockpit-tree-bulkcount">${count} selected</span>` +
     '<button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-tree-select-all>Select all</button>' +
-    '<button type="button" class="modern-btn modern-btn-primary modern-btn-sm" data-tree-group-selected aria-haspopup="dialog" aria-controls="addFolderModal">Group selected</button>' +
+    '<button type="button" class="modern-btn modern-btn-primary modern-btn-sm" data-tree-group-selected aria-haspopup="dialog" aria-controls="selectedGroupDialog">Group selected</button>' +
     '<button type="button" class="modern-btn modern-btn-danger modern-btn-sm" data-tree-delete-selected>Delete selected</button>' +
     '<button type="button" class="modern-btn modern-btn-secondary modern-btn-sm" data-tree-cancel-selection>Cancel</button>' +
     '</div>'

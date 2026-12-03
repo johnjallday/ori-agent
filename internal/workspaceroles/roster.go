@@ -167,6 +167,9 @@ type Input struct {
 	// the user chose, in the slot the blueprint calls Personal Chief of Staff;
 	// nothing on the attachment records that, so the caller says so.
 	EntryFillsPrimary bool
+	// ExplicitRoleIDs skips legacy name and entry-agent inference for slots
+	// that have always recorded a role ID (the deferred group manager).
+	ExplicitRoleIDs bool
 	// Lookup reports the identity of a saved agent definition, and whether it
 	// still exists. A role whose holder was deleted on /agents projects as
 	// empty again (FR42), which is why this is a lookup and not a cache.
@@ -199,7 +202,10 @@ func Build(in Input) Roster {
 			byRole[roleID] = attachment
 		}
 	}
-	legacy := legacyHolders(in, byRole)
+	var legacy map[string]Attachment
+	if !in.ExplicitRoleIDs {
+		legacy = legacyHolders(in, byRole)
+	}
 
 	claimed := make(map[string]struct{}, len(in.Roles))
 	for _, role := range in.Roles {
