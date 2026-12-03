@@ -661,6 +661,9 @@ export function commanderPresenter(
     watched = true,
     ticketItems = null,
     documentsManager = () => null,
+    // linkedLooks() is the balloon item for a linked folder's look, or null
+    // (linked-folder-looks.js linkedLookCue).
+    linkedLooks = () => null,
     hostLine = true,
     onNarrated = null,
     chatHolds = null,
@@ -724,6 +727,10 @@ export function commanderPresenter(
     const cue = manager?.cue();
     const invitation = cue?.kind === 'invitation' ? cue : null;
     if (cue && !invitation) items.push(cue);
+    // A linked folder's look, on the map only: off it the Next action strip
+    // and the Files row say the same.
+    const linked = map.showing?.() ? linkedLooks?.() : null;
+    if (linked) items.push(linked);
     const speech =
       last && !filingWait() && !managerOwnsReport() ? commanderSpeech(last.view) : null;
     const build =

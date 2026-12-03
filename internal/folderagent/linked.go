@@ -1,0 +1,360 @@
+package folderagent
+
+// A folder linked to an ordinary workspace gets the same look as a fed folder
+// (link-folder-look): Ori walks it, the workspace's lead takes one bounded turn
+// with the host's listing tool only, and the report waits on the Map. One
+// record per linked folder, beside the workspace's own record and never
+// mixed with it. The look changes nothing workspace-wide: the lead's Toolbox,
+// the workspace memory, the Commander's conversation, quests and the backlog
+// are left as they were, and the group and Home steps are never offered.
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"slices"
+	"sort"
+
+	"github.com/johnjallday/ori-agent/internal/folderlook"
+	"github.com/johnjallday/ori-agent/internal/foldermap"
+	"github.com/johnjallday/ori-agent/internal/logger"
+	"github.com/johnjallday/ori-agent/internal/personalassistant"
+)
+
+var (
+	// ErrLinkGone: the folder is no longer linked to the owner's workspace.
+	ErrLinkGone = errors.New("folderagent: the folder is no longer linked here")
+	// ErrLinkMissing: the link remains, but no folder is at its place.
+	ErrLinkMissing = errors.New("folderagent: the linked folder is missing")
+	// ErrLinkUnverified: the folder at the link's place is not the one that
+	// was linked, or the workspace's lead is no longer the record's agent.
+	ErrLinkUnverified = errors.New("folderagent: the linked folder or its lead changed")
+)
+
+// unlinkedSentence closes a look whose folder was unlinked.
+const unlinkedSentence = "The folder was unlinked. Nothing more was scanned."
+
+// StartLinked starts the look at a folder just linked from one of the two
+// doors. It starts nothing, without error, when the workspace has no lead, is
+// not ordinary, the folder cannot be identified, or the link already has a
+// record. Only the door hook calls it.
+func (s *Service) StartLinked(ctx context.Context, owner, workspaceID, link string) (bool, error) {
+	if s == nil || s.deps.Store == nil || s.deps.Tickets == nil || s.deps.LinkedLead == nil || s.deps.LinkedFolder == nil {
+		return false, ErrUnavailable
+	}
+	if !validLink(link) {
+		return false, nil
+	}
+	agent, workspaceName, ok := s.deps.LinkedLead(owner, workspaceID)
+	if !ok || agent == "" {
+		return false, nil
+	}
+	root, witness, ok := s.deps.LinkedFolder(owner, workspaceID, link)
+	if !ok || root == "" || witness == "" {
+		return false, nil
+	}
+	key := RecordKey{WorkspaceID: workspaceID, Link: link}
+	if _, err := s.deps.Store.ReadAt(key); !errors.Is(err, ErrNoRecord) {
+		return false, err
+	}
+	folder := filepath.Base(root)
+	rec := &Record{WorkspaceID: workspaceID, Link: link, LinkWitness: witness, OwnerUserID: owner,
+		WorkspaceName: workspaceName, FolderName: folder, AgentName: agent, Brief: DefaultBrief, State: StateLooking}
+	if err := s.deps.Store.Create(rec); err != nil {
+		if _, readErr := s.deps.Store.ReadAt(key); readErr == nil {
+			return false, nil
+		}
+		return false, err
+	}
+	ticket, err := s.deps.Tickets.Open(workspaceID, "Look around "+folder, agent)
+	if err != nil {
+		_, saveErr := s.deps.Store.UpdateAt(key, func(r *Record) error {
+			r.State, r.Failure = StateFailed, "Could not open the first-look ticket. Nothing was scanned."
+			return nil
+		})
+		return false, errors.Join(err, saveErr)
+	}
+	if _, err = s.deps.Store.UpdateAt(key, func(r *Record) error { r.TicketID = ticket; return nil }); err != nil {
+		_ = s.deps.Tickets.Finish(workspaceID, ticket, "Could not record the ticket. Nothing was scanned.", true)
+		return false, err
+	}
+	s.startLook(key, nil)
+	return true, nil
+}
+
+// WillLookLinked says whether linking a folder to this workspace from a door
+// starts a look: the workspace is ordinary and has a lead (PRD 2, 3, 7).
+func (s *Service) WillLookLinked(owner, workspaceID string) bool {
+	if s == nil || s.deps.Store == nil || s.deps.LinkedLead == nil || s.deps.LinkedFolder == nil {
+		return false
+	}
+	agent, _, ok := s.deps.LinkedLead(owner, workspaceID)
+	return ok && agent != ""
+}
+
+// Linked are the owner's reports for the folders linked to one workspace,
+// oldest first. A folder that is no longer linked has none.
+func (s *Service) Linked(ctx context.Context, owner, workspaceID string) []View {
+	if s == nil || s.deps.Store == nil {
+		return nil
+	}
+	var recs []*Record
+	for _, link := range s.deps.Store.Links(workspaceID) {
+		rec, err := s.RecordAt(owner, RecordKey{WorkspaceID: workspaceID, Link: link})
+		if err == nil {
+			recs = append(recs, rec)
+		}
+	}
+	sort.SliceStable(recs, func(i, j int) bool { return recs[i].CreatedAt.Before(recs[j].CreatedAt) })
+	out := make([]View, 0, len(recs))
+	for _, rec := range recs {
+		out = append(out, s.viewOf(ctx, rec))
+	}
+	return out
+}
+
+// Unlinked ends a linked folder's look and removes its report (PRD 14). The
+// open ticket is closed first, then the record is deleted, so a look still
+// running finds no record to write its report into.
+func (s *Service) Unlinked(workspaceID, link string) {
+	if s == nil || s.deps.Store == nil || !validLink(link) {
+		return
+	}
+	key := RecordKey{WorkspaceID: workspaceID, Link: link}
+	rec, err := s.deps.Store.ReadAt(key)
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	cancel := s.cancels[key]
+	s.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if rec.State == StateLooking && rec.TicketID != "" && s.deps.Tickets != nil {
+		_ = s.deps.Tickets.Finish(workspaceID, rec.TicketID, unlinkedSentence, true)
+	}
+	if err := s.deps.Store.Delete(key); err != nil {
+		logger.Warn("Folder agent could not remove an unlinked folder's report", logger.Fields{"workspace_id": workspaceID, "error": err.Error()})
+	}
+}
+
+// linkedRoot is the linked folder's path, checked again: still linked to the
+// owner's workspace, still the very folder that was linked, and the lead still
+// the agent the look belongs to. Called before the walk, before the turn and
+// on each look-tool call, and before any setup.
+func (s *Service) linkedRoot(rec *Record) (string, error) {
+	if s.deps.LinkedFolder == nil || s.deps.LinkedLead == nil || !rec.Linked() {
+		return "", ErrLinkGone
+	}
+	root, witness, ok := s.deps.LinkedFolder(rec.OwnerUserID, rec.WorkspaceID, rec.Link)
+	if !ok || root == "" {
+		return "", ErrLinkGone
+	}
+	if witness == "" {
+		return "", ErrLinkMissing
+	}
+	agent, _, ok := s.deps.LinkedLead(rec.OwnerUserID, rec.WorkspaceID)
+	if !ok || agent != rec.AgentName || rec.LinkWitness == "" || witness != rec.LinkWitness {
+		return "", ErrLinkUnverified
+	}
+	return root, nil
+}
+
+// sweepLinked closes the linked looks and runs a previous process left
+// running. A look's open ticket is finished as failed, so a restart never
+// hands the lead a "Look around" ticket to run with its full Toolbox.
+func (s *Service) sweepLinked(workspaceID string) int {
+	closed := 0
+	for _, link := range s.deps.Store.Links(workspaceID) {
+		key := RecordKey{WorkspaceID: workspaceID, Link: link}
+		rec, err := s.deps.Store.ReadAt(key)
+		if err != nil || (rec.State != StateLooking && rec.State != StateSettingUp) {
+			continue
+		}
+		const interrupted = "Ori stopped before it finished looking. Look again to carry on."
+		_, err = s.deps.Store.UpdateAt(key, func(r *Record) error {
+			switch r.State {
+			case StateLooking:
+				if r.Map == nil {
+					r.State, r.Failure = StateFailed, interrupted
+				} else {
+					r.State = StateReported
+					r.Turn = &TurnReceipt{Status: TurnSkipped, Reason: SkipInterrupted, FinishedAt: s.deps.Now().UTC()}
+				}
+			case StateSettingUp:
+				r.State = StateSetUp
+				if r.Setup != nil {
+					r.Setup.Status, r.Setup.StopReason = personalassistant.FolderSetupStopped, personalassistant.FolderStopInterrupted
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			continue
+		}
+		closed++
+		if rec.State == StateLooking && rec.TicketID != "" && s.deps.Tickets != nil {
+			_ = s.deps.Tickets.Finish(workspaceID, rec.TicketID, interrupted, true)
+		}
+	}
+	return closed
+}
+
+// withoutHomeProviders drops the candidates that would put the folder into a
+// Home; a linked folder never joins or becomes one.
+func withoutHomeProviders(candidates []folderlook.Candidate) []folderlook.Candidate {
+	return slices.DeleteFunc(slices.Clone(candidates), func(c folderlook.Candidate) bool {
+		return c.Kind == folderlook.KindHomeProvider
+	})
+}
+
+// steps is the catalog of steps for this record. A linked folder's catalog
+// never holds the group or the Home step: both reshape or move the workspace
+// the look runs in (PRD 22).
+func (rec *Record) steps(facts foldermap.Facts, candidates []folderlook.Candidate) []folderlook.Step {
+	steps := folderlook.StepsForPolicy(rec.RootPolicy, rec.FolderName, facts, candidates)
+	if !rec.Linked() {
+		return steps
+	}
+	dropped := map[string]bool{}
+	out := make([]folderlook.Step, 0, len(steps))
+	for _, step := range steps {
+		if step.Kind == folderlook.StepGroup || step.Kind == folderlook.StepHome {
+			dropped[step.Handle] = true
+			continue
+		}
+		out = append(out, step)
+	}
+	for i := range out {
+		if dropped[out[i].Excludes] {
+			out[i].Excludes, out[i].Tradeoff = "", ""
+		}
+	}
+	return out
+}
+
+// linkedStage keeps a linked folder's stage from naming the group or Home the
+// fed path would build: tools for it run in the linking workspace.
+func linkedStage(stage foldermap.Stage) foldermap.Stage {
+	if stage == foldermap.StageGroup || stage == foldermap.StageHome {
+		return foldermap.StageTools
+	}
+	return stage
+}
+
+// linkedPlanAllowed is the last guard for a linked record's plan, including
+// one built from an old report or a forged selection: no group or Home stage,
+// step or provider.
+func linkedPlanAllowed(plan Plan) bool {
+	if plan.Stage == foldermap.StageGroup || plan.Stage == foldermap.StageHome {
+		return false
+	}
+	for _, c := range plan.Candidates {
+		if c.Kind == folderlook.KindHomeProvider {
+			return false
+		}
+	}
+	for _, step := range plan.Steps {
+		if step.Chosen && (step.Kind == folderlook.StepGroup || step.Kind == folderlook.StepHome) {
+			return false
+		}
+	}
+	return true
+}
+
+// linkedViewOf is the report for a linked folder: the common header, the
+// look's facts and words, the plan and its actions. It has no chat message,
+// premise, songs or goal offer, station offer, landing or first ticket.
+func (s *Service) linkedViewOf(rec *Record) View {
+	v := View{
+		WorkspaceID: rec.WorkspaceID, Link: rec.Link, WorkspaceName: rec.WorkspaceName, FolderName: rec.FolderName,
+		AgentName: rec.AgentName, TicketID: rec.TicketID, Brief: rec.Brief, State: rec.State,
+		Progress: rec.Progress, Setup: rec.Setup, Failure: rec.Failure, UpdatedAt: rec.UpdatedAt,
+	}
+	if s.deps.Workspaces != nil {
+		v.Route = s.deps.Workspaces.Route(rec.WorkspaceID)
+	}
+	_, rootErr := s.linkedRoot(rec)
+	switch rec.State {
+	case StateLooking:
+		v.Receipt = "Looking around…"
+		v.ProgressLine = ProgressLine(rec.Progress)
+		return v
+	case StateFailed:
+		if rootErr == nil {
+			v.Actions = []string{ActionLookFurther}
+		}
+		return v
+	}
+	if rec.Map == nil {
+		return v
+	}
+	v.FactsLine = foldermap.FactsLine(rec.Facts)
+	v.Stage = linkedStage(rec.Stage)
+	v.StageLine = folderlook.DefaultLine(rec.steps(rec.Facts, rec.Candidates))
+	v.RootPolicy = rec.RootPolicy
+	v.PolicyNote = folderlook.PolicyLine(rec.RootPolicy)
+	v.ExploreFolder = rec.RootPolicy.IsCatchAll() && rec.RootPolicy != folderlook.RootDownloads
+	if rec.RootPolicy == folderlook.RootDocuments {
+		v.StageLine = "Documents stays a folder with its agent."
+	}
+	v.Candidates = rec.Candidates
+	v.NextFolders = nextFolders(rec.Facts)
+	v.ModelSentence = modelSentence(rec)
+	sectionsInto(&v, rec)
+	if rec.RootPolicy == folderlook.RootOrdinary && (rec.Turn == nil || rec.Turn.Status != TurnFinished) {
+		v.ToolsSentence = "Search for more tools needs a model"
+	}
+	var selected []string
+	if rec.Setup != nil && len(rec.Setup.Selected) > 0 {
+		selected = rec.Setup.Selected
+	}
+	plan := BuildPlan(*rec, selected)
+	if completed(rec) {
+		v.FilingRecommendationDone = filingAdviceOnly(rec.Setup.Lines)
+		asReceipt(rec, &plan)
+		v.Stage = rec.Setup.Stage
+		v.StageLine = "Set up as confirmed. Nothing in the source folder was moved."
+	}
+	v.Plan = planViewOf(plan)
+	switch rec.State {
+	case StateReported:
+		v.Actions = []string{ActionSetUp, ActionKeep, ActionLookFurther}
+	case StateKept:
+		v.Actions = []string{ActionSetUp, ActionLookFurther}
+	case StateSetUp:
+		v.Actions = []string{ActionLookFurther}
+		if rec.Setup != nil && rec.Setup.Status == personalassistant.FolderSetupStopped {
+			v.Actions = []string{ActionSetUp, ActionLookFurther}
+		}
+	}
+	if rootErr != nil {
+		// The folder is missing or not the one that was linked: the report says
+		// so (its policy note) and offers nothing to set up (PRD 13).
+		v.Actions = slices.DeleteFunc(v.Actions, func(a string) bool { return a != ActionKeep })
+	}
+	return v
+}
+
+// asReceipt turns a completed run's plan into its receipt: the confirmed
+// lines, the steps that ran, and nothing it would still hire or offer.
+func asReceipt(rec *Record, plan *Plan) {
+	plan.Lines = rec.Setup.Lines
+	plan.Stage = rec.Setup.Stage
+	plan.Runnable = false
+	var ran []folderlook.Step
+	kept := map[string]bool{}
+	for _, step := range plan.Steps {
+		if step.Chosen {
+			ran = append(ran, step)
+			kept[step.Handle] = true
+		}
+	}
+	// The agent's words keep naming the steps that did not run.
+	plan.WordsRaw = folderlook.NameHandles(plan.WordsRaw, plan.Steps, kept)
+	plan.Steps = ran
+	// A receipt lists what the run did, not what it would hire, and a
+	// finished setup has no other way left to choose.
+	plan.Hires, plan.HiresNote, plan.Alternatives = nil, "", nil
+}

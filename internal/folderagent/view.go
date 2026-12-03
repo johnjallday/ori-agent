@@ -27,7 +27,10 @@ const (
 // View is what the card, Needs you, the tile and the workspace page show.
 // Every string names folders by name and never by path.
 type View struct {
-	WorkspaceID   string `json:"workspace_id"`
+	WorkspaceID string `json:"workspace_id"`
+	// Link names the linked folder this report is for; empty for the
+	// workspace's own folder. A card is identified by both.
+	Link          string `json:"link,omitempty"`
 	OriginHomeID  string `json:"origin_home_id,omitempty"`
 	WorkspaceName string `json:"workspace_name"`
 	Route         string `json:"route,omitempty"`
@@ -248,6 +251,9 @@ func planViewOf(plan Plan) *PlanView {
 
 func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 	rec = s.effectiveRecord(rec)
+	if rec.Linked() {
+		return s.linkedViewOf(rec)
+	}
 	v := View{
 		WorkspaceID: rec.WorkspaceID, OriginHomeID: rec.OriginHomeID, WorkspaceName: rec.WorkspaceName, FolderName: rec.FolderName,
 		AgentName: rec.AgentName, TicketID: rec.TicketID, Brief: rec.Brief, State: rec.State,
@@ -271,7 +277,7 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 	}
 	v.FactsLine = foldermap.FactsLine(rec.Facts)
 	v.Stage = rec.Stage
-	v.StageLine = folderlook.DefaultLine(folderlook.StepsForPolicy(rec.RootPolicy, rec.FolderName, rec.Facts, rec.Candidates))
+	v.StageLine = folderlook.DefaultLine(rec.steps(rec.Facts, rec.Candidates))
 	v.ProjectHolders = projectHoldersView(rec)
 	v.RootPolicy = rec.RootPolicy
 	if strings.HasPrefix(rec.AssignedLink, GuidedDocumentsLinkPrefix) {
@@ -312,24 +318,9 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 		v.FilingRecommendationDone = filingAdviceOnly(rec.Setup.Lines)
 		// A completed card is a receipt, not a newly generated offer catalog.
 		// Retain the confirmed lines and omit alternatives it never ran.
-		plan.Lines = rec.Setup.Lines
-		plan.Stage, v.Stage = rec.Setup.Stage, rec.Setup.Stage
-		plan.Runnable = false
+		asReceipt(rec, &plan)
+		v.Stage = rec.Setup.Stage
 		v.StageLine = "Set up as confirmed. Nothing in the source folder was moved."
-		var ran []folderlook.Step
-		kept := map[string]bool{}
-		for _, step := range plan.Steps {
-			if step.Chosen {
-				ran = append(ran, step)
-				kept[step.Handle] = true
-			}
-		}
-		// The agent's words keep naming the steps that did not run.
-		plan.WordsRaw = folderlook.NameHandles(plan.WordsRaw, plan.Steps, kept)
-		plan.Steps = ran
-		// A receipt lists what the run did, not what it would hire, and a
-		// finished setup has no other way left to choose.
-		plan.Hires, plan.HiresNote, plan.Alternatives = nil, "", nil
 	}
 	if completed(rec) && s.deps.FilingPermission != nil {
 		for _, line := range rec.Setup.Lines {
@@ -728,7 +719,10 @@ const ReorderNote = "Ori runs the tools first, so the Home can list what they ca
 // (a candidate id is accepted too), and replaces both.
 func BuildPlan(rec Record, selected []string) Plan {
 	plan := Plan{Stage: rec.Stage, Source: PlanByOri, PolicyBinding: rec.PolicyBinding}
-	steps := folderlook.StepsForPolicy(rec.RootPolicy, rec.FolderName, rec.Facts, rec.Candidates)
+	if rec.Linked() {
+		plan.Stage = linkedStage(rec.Stage)
+	}
+	steps := rec.steps(rec.Facts, rec.Candidates)
 	byHandle := make(map[string]int, len(steps))
 	handleOf := make(map[string]string, len(steps))
 	for i, s := range steps {

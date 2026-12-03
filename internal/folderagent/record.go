@@ -235,6 +235,12 @@ type PremiseAnswer struct {
 type Record struct {
 	LooseDocuments *LooseDocumentObservation `json:"loose_documents,omitempty"`
 	AssignedLink   string                    `json:"assigned_link,omitempty"` // existing workspace; recheck before a walk
+	// Link names the directory reference of a folder linked to an ordinary
+	// workspace (link-folder-look); empty for the workspace's own (anchored or
+	// fed) record. LinkWitness is the folder's physical identity when the link
+	// was made from a door, rechecked before every walk. Neither grants access.
+	Link        string `json:"link,omitempty"`
+	LinkWitness string `json:"link_witness,omitempty"`
 	// Current trusted identity is projected at runtime, never persisted.
 	RootPolicy    folderlook.RootPolicy `json:"-"`
 	PolicyBinding string                `json:"-"`
@@ -333,9 +339,41 @@ type Record struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// RecordKey addresses one record: the workspace's own (Link empty) or the one
+// for a folder linked to it. Keep it typed; never join the two into a string.
+type RecordKey struct {
+	WorkspaceID string
+	Link        string
+}
+
+// Key is the record's own address.
+func (r *Record) Key() RecordKey { return RecordKey{WorkspaceID: r.WorkspaceID, Link: r.Link} }
+
+// Linked says the record is a linked folder's, not the workspace's own.
+func (r *Record) Linked() bool { return r != nil && r.Link != "" }
+
+// linksDirName holds one record per linked folder, beside the workspace's own.
+const linksDirName = "folder-agent-links"
+
+// validLink keeps a link id a plain file name before any path is joined.
+func validLink(link string) bool {
+	if link == "" || len(link) > 64 {
+		return false
+	}
+	for _, r := range link {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return false
+		}
+	}
+	return true
+}
+
 func (r *Record) validate() error {
 	if r == nil || r.Version != RecordVersion || r.WorkspaceID == "" {
 		return errors.New("folderagent: invalid record")
+	}
+	if r.Link != "" && !validLink(r.Link) {
+		return errors.New("folderagent: invalid link")
 	}
 	if len(r.DocumentsDecisions) > maxDocumentsDecisions {
 		return errors.New("folderagent: too many project note decisions")
@@ -441,24 +479,36 @@ func NewStore(sidecarDir func(workspaceID string) (string, error)) *Store {
 	return &Store{sidecarDir: sidecarDir, now: time.Now}
 }
 
-func (s *Store) path(workspaceID string) (string, error) {
-	if s == nil || s.sidecarDir == nil || workspaceID == "" {
+func (s *Store) path(key RecordKey) (string, error) {
+	if s == nil || s.sidecarDir == nil || key.WorkspaceID == "" {
 		return "", ErrNoRecord
 	}
-	dir, err := s.sidecarDir(workspaceID)
+	if key.Link != "" && !validLink(key.Link) {
+		return "", ErrNoRecord
+	}
+	dir, err := s.sidecarDir(key.WorkspaceID)
 	if err != nil || dir == "" {
 		return "", ErrNoRecord
+	}
+	if key.Link != "" {
+		return filepath.Join(dir, sidecarDirName, linksDirName, key.Link+".json"), nil
 	}
 	return filepath.Join(dir, sidecarDirName, recordFile), nil
 }
 
-// Read returns the workspace's record, or ErrNoRecord.
+// Read returns the workspace's own record, or ErrNoRecord.
 func (s *Store) Read(workspaceID string) (*Record, error) {
-	path, err := s.path(workspaceID)
+	return s.ReadAt(RecordKey{WorkspaceID: workspaceID})
+}
+
+// ReadAt returns the record at key, or ErrNoRecord. A file whose workspace or
+// link differs from its key is not that record.
+func (s *Store) ReadAt(key RecordKey) (*Record, error) {
+	path, err := s.path(key)
 	if err != nil {
 		return nil, err
 	}
-	raw, err := os.ReadFile(path) // #nosec G304 -- the path is the workspace's own managed folder resolved by the workspace store
+	raw, err := os.ReadFile(path) // #nosec G304 -- the path is the workspace's own managed folder resolved by the workspace store; a link id is a checked file name
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrNoRecord
 	}
@@ -472,17 +522,37 @@ func (s *Store) Read(workspaceID string) (*Record, error) {
 	if err := rec.validate(); err != nil {
 		return nil, err
 	}
-	if rec.WorkspaceID != workspaceID {
+	if rec.Key() != key {
 		return nil, ErrNoRecord
 	}
 	return &rec, nil
+}
+
+// Links are the link ids that have a record in the workspace, sorted.
+func (s *Store) Links(workspaceID string) []string {
+	path, err := s.path(RecordKey{WorkspaceID: workspaceID})
+	if err != nil {
+		return nil
+	}
+	entries, err := os.ReadDir(filepath.Join(filepath.Dir(path), linksDirName))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		name, ok := strings.CutSuffix(e.Name(), ".json")
+		if ok && e.Type().IsRegular() && validLink(name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // Create writes a new record; it refuses to overwrite one.
 func (s *Store) Create(rec *Record) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, err := s.Read(rec.WorkspaceID); !errors.Is(err, ErrNoRecord) {
+	if _, err := s.ReadAt(rec.Key()); !errors.Is(err, ErrNoRecord) {
 		if err != nil {
 			return err
 		}
@@ -493,21 +563,45 @@ func (s *Store) Create(rec *Record) error {
 	return s.write(rec)
 }
 
-// Update applies fn to the current record and writes it back. A write that
-// takes the record from holding the welcome to not holding it tells
+// Delete removes a linked folder's record. The workspace's own record is never
+// deleted here.
+func (s *Store) Delete(key RecordKey) error {
+	if key.Link == "" {
+		return errors.New("folderagent: only a linked record can be deleted")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	path, err := s.path(key)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// Update applies fn to the workspace's own record and writes it back. A write
+// that takes the record from holding the welcome to not holding it tells
 // OnWelcomeRelease, after the store's lock is released.
 func (s *Store) Update(workspaceID string, fn func(*Record) error) (*Record, error) {
-	rec, release, err := s.update(workspaceID, fn)
+	return s.UpdateAt(RecordKey{WorkspaceID: workspaceID}, fn)
+}
+
+// UpdateAt is Update for the record at key. A linked record never holds the
+// welcome, so it never tells OnWelcomeRelease.
+func (s *Store) UpdateAt(key RecordKey, fn func(*Record) error) (*Record, error) {
+	rec, release, err := s.update(key, fn)
 	if err == nil && release != nil {
-		release(workspaceID)
+		release(key.WorkspaceID)
 	}
 	return rec, err
 }
 
-func (s *Store) update(workspaceID string, fn func(*Record) error) (*Record, func(string), error) {
+func (s *Store) update(key RecordKey, fn func(*Record) error) (*Record, func(string), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	rec, err := s.Read(workspaceID)
+	rec, err := s.ReadAt(key)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -520,7 +614,7 @@ func (s *Store) update(workspaceID string, fn func(*Record) error) (*Record, fun
 	if err := s.write(rec); err != nil {
 		return nil, nil, err
 	}
-	if before == WelcomeHeld && WelcomeHoldOf(rec) != WelcomeHeld {
+	if key.Link == "" && before == WelcomeHeld && WelcomeHoldOf(rec) != WelcomeHeld {
 		return rec, s.onRelease, nil
 	}
 	return rec, nil, nil
@@ -530,7 +624,7 @@ func (s *Store) write(rec *Record) error {
 	if err := rec.validate(); err != nil {
 		return err
 	}
-	path, err := s.path(rec.WorkspaceID)
+	path, err := s.path(rec.Key())
 	if err != nil {
 		return err
 	}

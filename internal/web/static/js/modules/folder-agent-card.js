@@ -120,10 +120,30 @@ export function folderAgentActionLabel(id) {
   return ACTION_LABELS[id] || '';
 }
 
-export function folderAgentActionPath(workspaceID, action) {
+// folderRecordBase is where one report lives: the workspace's own, or a linked
+// folder's under /links/<link> (link-folder-look).
+function folderRecordBase(workspaceID, link = '') {
+  if (!workspaceID) return '';
+  const base = `${FOLDER_AGENT_ENDPOINT}/${encodeURIComponent(workspaceID)}`;
+  return link ? `${base}/links/${encodeURIComponent(link)}` : base;
+}
+
+/**
+ * The report's own address, from a card view ({workspaceID, link}) or the
+ * server's view ({workspace_id, link}). A card is identified by both.
+ */
+export function folderAgentRecordPath(view) {
+  return folderRecordBase(
+    String(view?.workspaceID || view?.workspace_id || ''),
+    String(view?.link || '')
+  );
+}
+
+export function folderAgentActionPath(workspaceID, action, link = '') {
   const path = ACTION_PATHS[action];
-  if (!path || !workspaceID) return '';
-  return `${FOLDER_AGENT_ENDPOINT}/${encodeURIComponent(workspaceID)}/${path}`;
+  const base = folderRecordBase(workspaceID, link);
+  if (!path || !base) return '';
+  return `${base}/${path}`;
 }
 
 // folderAgentTileLine is what a workspace tile's status slot shows while the
@@ -164,6 +184,8 @@ export function folderAgentReportView(view) {
   const filingPile = stationPile(view.filing_pile);
   const out = {
     workspaceID: String(view.workspace_id),
+    // A linked folder's report (link-folder-look); '' for the workspace's own.
+    link: String(view.link || ''),
     ticketID: String(view.ticket_id || ''),
     workspace: String(view.workspace_name || folder),
     folder,
@@ -2475,7 +2497,7 @@ export function renderFolderAgentReport(
                 const pending = new Map(drafts);
                 pending.set(entry.key, { ...choice, step: entry.step });
                 const { ok, payload } = await post(
-                  `${FOLDER_AGENT_ENDPOINT}/${encodeURIComponent(view.workspaceID)}/plan`,
+                  `${folderAgentRecordPath(view)}/plan`,
                   { selected: [...selected], ...hireDraftPayload(pending, [...selected]) },
                   fetchImpl
                 );
@@ -2529,7 +2551,13 @@ export function renderFolderAgentReport(
   const refreshPlan = async () => {
     const request = ++planRequest;
     const edits = hireDraftPayload(drafts, [...selected]).hire_edits;
-    const plan = await fetchFolderAgentPlan(view.workspaceID, [...selected], fetchImpl, edits);
+    const plan = await fetchFolderAgentPlan(
+      view.workspaceID,
+      [...selected],
+      fetchImpl,
+      edits,
+      view.link
+    );
     if (!plan || request !== planRequest) return;
     acceptPlan(plan);
   };
@@ -3369,8 +3397,8 @@ export async function startFolderAgent(token, brief, fetchImpl = globalThis.fetc
   return { view: payload?.folder_agent || null };
 }
 
-export async function fetchFolderAgent(workspaceID, fetchImpl = globalThis.fetch) {
-  const response = await fetchImpl(`${FOLDER_AGENT_ENDPOINT}/${encodeURIComponent(workspaceID)}`, {
+export async function fetchFolderAgent(workspaceID, fetchImpl = globalThis.fetch, link = '') {
+  const response = await fetchImpl(folderRecordBase(workspaceID, link), {
     headers: { Accept: 'application/json' }
   });
   const payload = await readJSON(response);
@@ -3473,12 +3501,13 @@ export async function fetchFolderAgentPlan(
   workspaceID,
   selected,
   fetchImpl = globalThis.fetch,
-  hireEdits
+  hireEdits,
+  link = ''
 ) {
   if (!workspaceID || typeof fetchImpl !== 'function') return null;
   try {
     const { ok, payload } = await post(
-      `${FOLDER_AGENT_ENDPOINT}/${encodeURIComponent(workspaceID)}/plan`,
+      `${folderRecordBase(workspaceID, link)}/plan`,
       {
         selected,
         ...(hireEdits && Object.keys(hireEdits).length ? { hire_edits: hireEdits } : {})
@@ -3511,7 +3540,7 @@ export async function postFolderAgentAction(
   fetchImpl = globalThis.fetch,
   extra = {}
 ) {
-  const url = folderAgentActionPath(view?.workspaceID, action);
+  const url = folderAgentActionPath(view?.workspaceID, action, view?.link || '');
   if (!url) return { error: 'That action is not available.' };
   let body = extra;
   if (action === 'set_up')
@@ -3542,7 +3571,7 @@ export async function postFolderAgentAction(
     if (payload?.plan_changed && action === 'set_up' && refused && Array.isArray(extra?.selected)) {
       try {
         const again = await post(
-          `${FOLDER_AGENT_ENDPOINT}/${encodeURIComponent(view.workspaceID)}/plan`,
+          `${folderAgentRecordPath(view)}/plan`,
           {
             selected: extra.selected,
             ...(body.hire_edits ? { hire_edits: body.hire_edits } : {})
@@ -3711,9 +3740,17 @@ export function followFolderAgent(
     timer = setTimeout(async () => {
       timer = 0;
       if (!isActive()) return;
-      const next = await fetchFolderAgent(current.workspace_id, fetchImpl).catch(() => null);
+      const next = await fetchFolderAgent(
+        current.workspace_id,
+        fetchImpl,
+        current.link || ''
+      ).catch(() => null);
       if (stopped || !isActive()) return;
-      if (!next || next.workspace_id !== current.workspace_id) {
+      if (
+        !next ||
+        next.workspace_id !== current.workspace_id ||
+        (next.link || '') !== (current.link || '')
+      ) {
         onView?.(unavailableFolderStatus(current), false);
         return;
       }

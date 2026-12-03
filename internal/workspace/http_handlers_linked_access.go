@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -24,6 +25,32 @@ func (h *HTTPHandler) SetFilesystemConnectionRefresher(refresher filesystemConne
 	if h != nil {
 		h.filesystemConnections = refresher
 	}
+}
+
+// LinkedFolderLooks is the folder agent's look at a folder linked from one of
+// the two doors (link-folder-look). The workspace package only reports links;
+// the folder agent decides whether a look starts.
+type LinkedFolderLooks interface {
+	// WillLook says whether a folder linked here from a door gets a look: the
+	// workspace is ordinary and has a lead.
+	WillLook(ctx context.Context, ws *Workspace) bool
+	// Linked starts the look at a folder just linked from a door, and says
+	// whether one started. It never fails or undoes the link.
+	Linked(ctx context.Context, ws *Workspace, ref DirectoryReference) bool
+	// Unlinked ends the folder's look and removes its report.
+	Unlinked(workspaceID, linkID string)
+}
+
+// SetLinkedFolderLooks wires the look a door's link may start.
+func (h *HTTPHandler) SetLinkedFolderLooks(looks LinkedFolderLooks) {
+	if h != nil {
+		h.linkedFolderLooks = looks
+	}
+}
+
+// willLookLinked is the preview's look flag for this workspace.
+func (h *HTTPHandler) willLookLinked(r *http.Request, ws *Workspace) bool {
+	return h.linkedFolderLooks != nil && ws != nil && h.linkedFolderLooks.WillLook(r.Context(), ws)
 }
 
 func (h *HTTPHandler) refreshFilesystemConnections(before, after *Workspace) {

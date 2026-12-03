@@ -218,7 +218,9 @@ export function openFolderPathDialog({
   headingNode.id = `folder-path-dialog-title-${++entryCounter}`;
   dialog.setAttribute('aria-labelledby', headingNode.id);
   const body = node(doc, 'div', 'folder-path-dialog__body');
-  if (copy) body.append(node(doc, 'p', 'folder-path-dialog__copy', copy));
+  // One sentence, or several paragraphs in order.
+  for (const paragraph of (Array.isArray(copy) ? copy : [copy]).filter(Boolean))
+    body.append(node(doc, 'p', 'folder-path-dialog__copy', paragraph));
   const actions = node(doc, 'div', 'folder-path-dialog__actions');
   const cancel = node(doc, 'button', 'modern-btn modern-btn-secondary', 'Cancel');
   cancel.type = 'button';

@@ -74,15 +74,27 @@ func completed(rec *Record) bool {
 	return rec.State == StateSetUp && rec.Setup != nil && rec.Setup.Status == personalassistant.FolderSetupDone
 }
 
-func (s *Service) rootIdentity(workspaceID string) RootIdentity {
-	if s.deps.Workspaces == nil {
-		return RootIdentity{Policy: folderlook.RootUnresolved}
-	}
-	root, err := s.deps.Workspaces.AnchorRoot(workspaceID)
+// rootIdentity is the policy of the folder the record looks at: the anchor
+// for the workspace's own record, the verified linked folder for a linked one.
+// A folder that cannot be resolved or verified projects RootUnresolved.
+func (s *Service) rootIdentity(rec *Record) RootIdentity {
+	root, err := s.recordRoot(rec)
 	if err != nil {
 		return RootIdentity{Policy: folderlook.RootUnresolved}
 	}
 	return ResolveRootIdentity(root, s.deps.KnownFolderRoot)
+}
+
+// recordRoot is the folder the record looks at, read from the host each time:
+// the anchor, or the linked folder after its identity was rechecked.
+func (s *Service) recordRoot(rec *Record) (string, error) {
+	if rec.Linked() {
+		return s.linkedRoot(rec)
+	}
+	if s.deps.Workspaces == nil {
+		return "", ErrUnavailable
+	}
+	return s.deps.Workspaces.AnchorRoot(rec.WorkspaceID)
 }
 
 // DownloadsReviewRoot derives the inbox from the current owned workspace
@@ -116,6 +128,10 @@ func (s *Service) effectiveRecord(rec *Record) *Record {
 		return rec
 	}
 	copy := *rec
+	if rec.Linked() {
+		// A linked folder never joins or becomes a Home (link-folder-look).
+		copy.Candidates = withoutHomeProviders(copy.Candidates)
+	}
 	// Read on the copy only, on every plan build, so the card, the digest it
 	// carries and the check just before the run all see the same model.
 	if modeler, ok := s.deps.Setups.(HomeHireModeler); ok {
@@ -134,7 +150,7 @@ func (s *Service) effectiveRecord(rec *Record) *Record {
 		}
 		copy.HomeHireCharacters = suggester.HomeHireCharacters(count)
 	}
-	identity := s.rootIdentity(rec.WorkspaceID)
+	identity := s.rootIdentity(rec)
 	copy.RootPolicy, copy.PolicyBinding = identity.Policy, identity.Binding
 	if identity.Policy != folderlook.RootOrdinary {
 		copy.Candidates = folderlook.CandidatesForPolicy(identity.Policy, rec.Facts, folderlook.Readiness{})
@@ -180,19 +196,31 @@ func setupMatchesPolicy(rec *Record) bool {
 // CheckPlan rebinds just before dispatch. Production uses it before any install,
 // Home/group mutation, or capability write; the service uses it for fake runners.
 func (s *Service) CheckPlan(workspaceID string, plan Plan) error {
+	return s.CheckPlanAt(RecordKey{WorkspaceID: workspaceID}, plan)
+}
+
+// CheckPlanAt is CheckPlan for the record at key. A linked folder that can no
+// longer be verified, or a linked plan that would reshape or move the
+// workspace, fails closed.
+func (s *Service) CheckPlanAt(key RecordKey, plan Plan) error {
 	if s == nil || s.deps.Store == nil {
 		return ErrUnavailable
 	}
-	rec, err := s.deps.Store.Read(workspaceID)
+	rec, err := s.deps.Store.ReadAt(key)
 	if err != nil {
 		return err
+	}
+	if rec.Linked() {
+		if _, err := s.linkedRoot(rec); err != nil || !linkedPlanAllowed(plan) {
+			return personalassistant.ErrFolderPlanChanged
+		}
 	}
 	// Even a completed receipt cannot authorize a new direct mutation.
 	copy := *rec
 	copy.State = StateReported
 	current := BuildPlan(*s.effectiveRecord(&copy), plan.Selected)
 	if current.BranchLook != "" {
-		root, err := s.deps.Workspaces.AnchorRoot(workspaceID)
+		root, err := s.recordRoot(rec)
 		if err != nil || current.CheckBranchWitnesses(root, copy.Map) != nil {
 			return personalassistant.ErrFolderPlanChanged
 		}

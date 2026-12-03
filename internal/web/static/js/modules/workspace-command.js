@@ -54,6 +54,12 @@ import {
 } from './workspace-overview.js';
 import { workspaceOverlayCoordinator } from './workspace-overlay-coordinator.js';
 import { folderAgentWaiting, resolveWorkspaceNextAction } from './workspace-next-action.js';
+import {
+  linkedLookNextAction,
+  linkedLookSign,
+  linkedLookStatus,
+  linkedLookWords
+} from './linked-folder-looks.js';
 import { commanderWaitingForFiling } from './commander-speech.js';
 import { chatRefOf } from './folder-agent-chat.js';
 import { groundsLayout } from './hq-grounds-layout.js';
@@ -2623,6 +2629,32 @@ export class WorkspaceCommandView {
     if (typeof window !== 'undefined') window.PersonalAssistantPanel?.refreshQuestionCue?.();
   }
 
+  // setLinkedLooks hears the reports for this workspace's linked folders
+  // (link-folder-look); the view redraws only when what they say changed.
+  setLinkedLooks(workspaceId, views) {
+    if (String(workspaceId || '') !== this.workspaceId()) return;
+    const key = JSON.stringify(
+      (Array.isArray(views) ? views : []).map(view => [view.link, linkedLookWords(view)])
+    );
+    if (key === this._linkedLooksKey) return;
+    this._linkedLooksKey = key;
+    this.refreshNextAction(this.workspaceId());
+  }
+
+  // linkedLookViews are the reports for the folders linked to the workspace
+  // shown, oldest first, as the page last read them.
+  linkedLookViews() {
+    const page = this.page || {};
+    if (page.workspaceId !== this.workspaceId()) return [];
+    const views = page.linkedLooks?.views?.();
+    return Array.isArray(views) ? views : [];
+  }
+
+  // linkedLookFor is the report for one linked folder, or null.
+  linkedLookFor(dirId) {
+    return this.linkedLookViews().find(view => view.link === dirId) || null;
+  }
+
   // folderAgentView is the folder agent's view for the workspace shown, or null.
   folderAgentView() {
     const entry = this._folderAgent;
@@ -2792,7 +2824,8 @@ export class WorkspaceCommandView {
       folderAgent:
         this.viewMode === 'map' && page.documentsManager?.ownsReport(this.folderAgentView())
           ? null
-          : this.folderAgentView()
+          : this.folderAgentView(),
+      linkedLook: linkedLookNextAction(this.linkedLookViews(), this.workspaceId())
     });
     view.narratedElsewhere = Array.isArray(page.tasks) && items.length !== page.tasks.length;
     return view;
@@ -3097,6 +3130,10 @@ export class WorkspaceCommandView {
     this.workNotice = '';
     if (action.owner === 'updates') return void this.openUpdateMessage(trigger);
     if (action.owner === 'folder_agent') return void this.openFolderAgent(trigger);
+    if (action.owner === 'linked_look') {
+      if (action.kind === 'ticket') return void this.openTicketsView?.(action.id);
+      return void this.page?.openLinkedReport?.(action.id, trigger);
+    }
     if (action.owner === 'console' && action.kind === 'review' && this.updatesView())
       return void this.openUpdateReview(trigger);
     if (action.owner === 'task') {
@@ -7196,6 +7233,9 @@ export class WorkspaceCommandView {
     // the person keeps its own status (above).
     const waiting = this.folderAgentWaitingFor(agent?.name);
     if (waiting) return { key: 'needs-you', label: waiting.status, detail: waiting.text };
+    // A linked folder's look speaks in the same words on the card.
+    const linked = linkedLookStatus(this.linkedLookViews(), agent?.name);
+    if (linked) return linked;
     if (tasks.some(task => this.isWorkingTask(task))) {
       return { key: 'working', label: 'Working', detail: 'Ticket in progress' };
     }
@@ -10239,14 +10279,20 @@ export class WorkspaceCommandView {
         visualVariant: 'folder',
         defaultX: spot.x,
         defaultY: spot.y,
-        state: () => folderStationState(dir, { anchored }),
+        // While its lead looks, or its report waits, the building says so
+        // (link-folder-look PRD 16, 17).
+        state: () =>
+          folderStationState(dir, { anchored, look: linkedLookSign(this.linkedLookFor(dir.id)) }),
         // A folder that is away offers Relink, the action it already has. It
         // disables its trigger while the picker is open, so focus is put back
-        // on the building (found again: the map may have repainted).
-        action: trigger =>
-          dir.missing
-            ? void this.relinkFolderBuilding(dir.id, trigger)
-            : this.openFilesAtFolder(dir.id)
+        // on the building (found again: the map may have repainted). A report
+        // that waits opens over the map; otherwise Files opens at the folder.
+        action: trigger => {
+          if (dir.missing) return void this.relinkFolderBuilding(dir.id, trigger);
+          if (linkedLookWords(this.linkedLookFor(dir.id))?.waiting)
+            return void this.page?.openLinkedReport?.(dir.id, trigger);
+          return this.openFilesAtFolder(dir.id);
+        }
       };
     });
     if (more) {
