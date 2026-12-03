@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/johnjallday/ori-agent/internal/homesheet"
+	"github.com/johnjallday/ori-agent/internal/homesheet/kept"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 	"github.com/johnjallday/ori-agent/internal/workspacedashboard"
@@ -109,19 +110,19 @@ func songFactCell(column homesheet.Column, facts *projectlibrary.SongFacts) (wor
 		}
 	}
 	switch column.ID {
-	case "tempo_bpm":
+	case kept.Tempo:
 		if facts != nil {
 			number(facts.TempoBPM)
 		}
-	case "length_seconds":
+	case kept.Length:
 		if facts != nil {
 			number(facts.LengthSeconds)
 		}
-	case "track_count":
+	case kept.Tracks:
 		if facts != nil {
 			number(float64(facts.TrackCount))
 		}
-	case "tempo_varies":
+	case kept.Varies:
 		if facts != nil && facts.TempoVaries {
 			varies := true
 			cell.Flag = &varies

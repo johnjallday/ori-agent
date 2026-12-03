@@ -117,6 +117,9 @@ type Plan struct {
 	// tab: "added", "changed", "removed", or "" when it is the same. The
 	// review lists the new tab and everything it reads in full.
 	DashboardChange string `json:"dashboard_change,omitempty"`
+	// FromFileTree says the installed release's dashboard is a declared file
+	// tree, so a change or removal is worded as the tree's columns, not a tab.
+	FromFileTree bool `json:"from_file_tree,omitempty"`
 }
 
 // Dashboard change kinds.

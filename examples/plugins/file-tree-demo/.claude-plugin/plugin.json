@@ -1,0 +1,7 @@
+{
+  "name": "file-tree-demo",
+  "version": "0.1.0",
+  "description": "A copyable declared file tree: a Home whose Files tab shows each song's last save, tempo, length and track count. Ori draws it; the plugin ships no page.",
+  "author": "Ori contributors",
+  "homepage": "https://github.com/johnjallday/ori-agent"
+}

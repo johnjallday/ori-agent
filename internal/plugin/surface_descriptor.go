@@ -104,6 +104,11 @@ const (
 	// user gives Ori, which Ori sends to one declared host each. It is
 	// required in addition to plugin_dashboard_hosts_v1.
 	HostFeaturePluginDashboardKeysV1 = "plugin_dashboard_keys_v1"
+	// HostFeaturePluginDashboardTreeV1 gates a dashboard's `file_tree`: columns
+	// Ori adds to the Files tab on the plugin's own Home, drawn by Ori with no
+	// plugin code. A tree does not require plugin_dashboard_v1, which gates the
+	// page kind. An older host rejects the whole package before decoding it.
+	HostFeaturePluginDashboardTreeV1 = "plugin_dashboard_tree_v1"
 )
 
 // hostFeatures is what this build advertises. It is the one list: a second copy
@@ -128,6 +133,7 @@ var hostFeatures = []string{
 	HostFeaturePluginDashboardV1,
 	HostFeaturePluginDashboardHostsV1,
 	HostFeaturePluginDashboardKeysV1,
+	HostFeaturePluginDashboardTreeV1,
 }
 
 // HostFeatures returns the features this build advertises, newest last.
@@ -236,8 +242,10 @@ type SurfaceContribution struct {
 	Blueprints            []ContributedBlueprint                  `json:"blueprints,omitempty"`
 	AssistantProgramHomes []projecttemplates.AssistantProgramHome `json:"assistant_program_homes,omitempty"`
 	SetupQuests           []SetupQuest                            `json:"setup_quests,omitempty"`
-	// Dashboard is the plugin's one full-page workspace tab. It needs no
-	// service. A manifest that declares it must require plugin_dashboard_v1.
+	// Dashboard is the plugin's one full-page workspace tab, or its declared
+	// file tree. It needs no service. A manifest that declares a page must
+	// require plugin_dashboard_v1, and one that declares a tree
+	// plugin_dashboard_tree_v1.
 	Dashboard *ContributedDashboard `json:"dashboard,omitempty"`
 }
 
@@ -576,7 +584,14 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "resource workspace declarations require resource_workspaces_v1", nil)
 		}
 	}
-	if c.Dashboard != nil {
+	// A declared tree needs only its own feature. Its page fields must be empty,
+	// which validateDashboard reports as contribution_invalid, so a tree that
+	// also declares hosts is refused for that and not for a missing feature.
+	if c.Dashboard.IsFileTree() {
+		if _, declared := seenHostFeatures[HostFeaturePluginDashboardTreeV1]; !declared {
+			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "a dashboard file_tree requires plugin_dashboard_tree_v1", nil)
+		}
+	} else if c.Dashboard != nil {
 		if _, declared := seenHostFeatures[HostFeaturePluginDashboardV1]; !declared {
 			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "dashboard requires plugin_dashboard_v1", nil)
 		}

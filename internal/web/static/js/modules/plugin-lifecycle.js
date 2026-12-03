@@ -152,6 +152,17 @@ function plDashboardModel(raw) {
     }
     return '';
   };
+  // A declared file tree: the column headings Ori adds to the Files tab on the
+  // plugin's own Home. It has nothing of a page.
+  const tree = raw.FileTree || raw.file_tree;
+  if (tree && typeof tree === 'object') {
+    const columns = (
+      Array.isArray(tree.Columns || tree.columns) ? tree.Columns || tree.columns : []
+    )
+      .map(String)
+      .filter(Boolean);
+    return columns.length ? { fileTree: { columns } } : null;
+  }
   const label = text(raw, 'Label', 'label');
   if (!label) return null;
   const reads = (Array.isArray(raw.Reads || raw.reads) ? raw.Reads || raw.reads : [])
@@ -186,14 +197,28 @@ function plDashboardModel(raw) {
 }
 
 const PL_SENDS_READS_NOTICE = 'This plugin can send what it reads to these services.';
+// The same sentence as the server's plugin.FileTreeDisclosureSummary.
+const PL_FILE_TREE_SUMMARY =
+  'The Home opens on that tab. Ori draws it: the plugin runs no code in it and nothing is sent to the plugin.';
 
 /**
  * renderDashboardDisclosure lists a plugin dashboard in plain words: that it
  * adds a full-page tab, the tab's name, and each kind of workspace data it
- * reads. The install prompt and the plugin's details page both call it.
+ * reads; or, for a declared file tree, the columns it adds to the Files tab
+ * on its Home. The install prompt and the plugin's details page both call it.
  */
 function plRenderDashboardDisclosure(dashboard) {
   const section = plCreate('div', 'plugin-trust-dashboard');
+  if (dashboard.fileTree) {
+    section.setAttribute('data-plugin-trust-file-tree', '');
+    const treeTitle = plCreate('p', 'plugin-trust-dashboard-title');
+    treeTitle.textContent = `Adds columns to the Files tab on its Home: ${dashboard.fileTree.columns.join(', ')}`;
+    section.appendChild(treeTitle);
+    const treeNotice = plCreate('p', 'plugin-trust-dashboard-notice');
+    treeNotice.textContent = PL_FILE_TREE_SUMMARY;
+    section.appendChild(treeNotice);
+    return section;
+  }
   const title = plCreate('p', 'plugin-trust-dashboard-title');
   title.textContent = `Adds a full-page tab: “${dashboard.label}”`;
   section.appendChild(title);
@@ -333,7 +358,8 @@ function plTrustSummary(model) {
       const plural = label === 'capability' ? 'capabilities' : `${label}s`;
       return `${items.length} ${items.length === 1 ? label : plural}`;
     });
-  if (model.dashboard) parts.push('1 full-page tab');
+  if (model.dashboard?.fileTree) parts.push('columns on Files');
+  else if (model.dashboard) parts.push('1 full-page tab');
   return parts.length ? parts.join(' · ') : 'Nothing disclosed';
 }
 
@@ -460,7 +486,11 @@ function plRenderTrustReport(report, options) {
   if (model.dashboard) {
     // What the page reads is access the user is agreeing to, so it starts
     // open like the permission sections above.
-    const section = plSection('Adds a full-page tab', 'plugin-trust-section', true);
+    const section = plSection(
+      model.dashboard.fileTree ? 'Adds columns to Files' : 'Adds a full-page tab',
+      'plugin-trust-section',
+      true
+    );
     section.appendChild(plRenderDashboardDisclosure(model.dashboard));
     root.appendChild(section);
   }
@@ -687,6 +717,7 @@ window.PluginLifecycle = {
   trustSummary: plTrustSummary,
   renderTrustReport: plRenderTrustReport,
   dashboardModel: plDashboardModel,
+  FILE_TREE_SUMMARY: PL_FILE_TREE_SUMMARY,
   renderDashboardDisclosure: plRenderDashboardDisclosure,
   reviewedFingerprint: plReviewedFingerprint,
   announceChanged: plAnnounceChanged,

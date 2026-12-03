@@ -620,13 +620,6 @@ func (s *Store) projectSearchRowInRoot(scope Scope, entry Entry, roots map[strin
 		if observed.ScannedAt.After(row.LastScannedAt) {
 			row.LastScannedAt = observed.ScannedAt
 		}
-		if root.RevokedAt == nil && !inactive[root.ID] &&
-			(observed.Availability == "available" || observed.Availability == "ambiguous") &&
-			!observed.FileModifiedAt.IsZero() && (row.LastSavedAt == nil || observed.FileModifiedAt.After(*row.LastSavedAt)) {
-			saved := observed.FileModifiedAt.UTC()
-			row.LastSavedAt = &saved
-			row.Facts = shownFacts(observed, factsOn)
-		}
 		if (root.RevokedAt != nil || inactive[root.ID]) && row.Availability == "not_scanned" {
 			row.Availability = "revoked_source"
 		} else if root.RevokedAt == nil && !inactive[root.ID] {
@@ -645,6 +638,7 @@ func (s *Store) projectSearchRowInRoot(scope Scope, entry Entry, roots map[strin
 		}
 		row.NeedsChoice = row.NeedsChoice || (observed.Availability == "ambiguous" && root.RevokedAt == nil && !inactive[root.ID])
 	}
+	row.LastSavedAt, row.Facts = savedValues(entry, roots, inactive, rootID, factsOn)
 	if entry.Link == nil || !linked[entry.Link.WorkspaceID] ||
 		entry.Link.LinkID != workspace.AssistantProjectLinkID(scope.HomeID, entry.Link.WorkspaceID) {
 		if entry.Link != nil {
@@ -662,6 +656,29 @@ func (s *Store) projectSearchRowInRoot(scope Scope, entry Entry, roots map[strin
 		row.Name = child.Name // exact verified link, not a name-based match
 	}
 	return row
+}
+
+// savedValues is a row's last save and the facts read from that same file: the
+// newest project-file save among its sources that are usable now (available or
+// ambiguous, on an active root), within rootID when one is given. The facts are
+// nil while the Home's song-details switch is off (shownFacts). A search row
+// and a Files song row get them from here alike.
+func savedValues(entry Entry, roots map[string]Root, inactive map[string]bool, rootID string, factsOn bool) (*time.Time, *SongFacts) {
+	var lastSaved *time.Time
+	var facts *SongFacts
+	for _, observed := range entry.Observations {
+		if rootID != "" && observed.RootID != rootID {
+			continue
+		}
+		root := roots[observed.RootID]
+		if root.RevokedAt == nil && !inactive[root.ID] &&
+			(observed.Availability == "available" || observed.Availability == "ambiguous") &&
+			!observed.FileModifiedAt.IsZero() && (lastSaved == nil || observed.FileModifiedAt.After(*lastSaved)) {
+			saved := observed.FileModifiedAt.UTC()
+			lastSaved, facts = &saved, shownFacts(observed, factsOn)
+		}
+	}
+	return lastSaved, facts
 }
 
 // matchesCatalogProject checks the reciprocal side of a Home-listed catalog link.

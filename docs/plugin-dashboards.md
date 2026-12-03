@@ -8,6 +8,10 @@ like and shows; the user approves once what it reads, where it may fetch from
 and which keys go where; Ori enforces those lists whatever the page's code
 does. The page never sees a key.
 
+A plugin that provides a Home can instead declare a **file tree**: columns
+that Ori adds to the Files tab on that Home, drawn by Ori with no page and no
+code of the plugin's own. See [A declared file tree](#a-declared-file-tree).
+
 This guide is for plugin authors. The wire contract is in
 [Workspace Surface Protocol v1](architecture/plugin-workspace-surfaces-v1.md#dashboard-plugin_dashboard_v1);
 the user's own dashboards, which share the same frame, are described in
@@ -20,7 +24,9 @@ A copyable example lives in
 
 - **One tab per plugin.** Labelled from your manifest, placed after Ori's own
   views (Overview or Details, Map, Files, Tickets) and after the user's own
-  Dashboard. It never becomes the view a workspace opens on. When a workspace
+  Dashboard. It never becomes the view a workspace opens on (only a
+  [declared file tree](#a-declared-file-tree), which Ori draws, can be what
+  its Home opens on). When a workspace
   has more tabs than fit, plugin tabs move into a **More** menu; Ori's views
   never do.
 - **No background program needed.** A content-only plugin can have a page.
@@ -72,6 +78,77 @@ The manifest must require `plugin_dashboard_v1`. An Ori without it refuses the
 whole manifest, the same way it refuses any host feature it does not have. A
 plugin declares at most one dashboard, and may not also declare a capability
 with the id `dashboard`.
+
+## A declared file tree
+
+A plugin that provides a Home can, instead of a page, declare that its Home's
+Files tab shows a few columns of its own. Ori draws it with its own Files view:
+the plugin ships no HTML or code for it, there is no frame, and nothing about
+the person's folders is sent to the plugin.
+
+```json
+{
+  "requires_host_features": ["independent_program_homes_v1", "home_sheet_v1", "plugin_dashboard_tree_v1"],
+  "dashboard": {
+    "file_tree": {
+      "columns": [
+        { "id": "last_saved", "label": "Last saved" },
+        { "id": "tempo_bpm", "label": "Tempo" },
+        { "id": "length_seconds", "label": "Length" },
+        { "id": "track_count", "label": "Tracks" }
+      ],
+      "sort": { "column": "last_saved", "direction": "desc" }
+    }
+  }
+}
+```
+
+| Field | Rules |
+| --- | --- |
+| `file_tree.columns` | 1–8 columns, in the order the tree shows them after Name. |
+| `columns[].id` | `last_saved` (Ori's own: when the song's project file was last saved), or a column of your Home's `project_sheet` in the `details` group that Ori shows as a number: `tempo_bpm`, `length_seconds` or `track_count`. Every Home your manifest declares must declare it. |
+| `columns[].label` | The column's heading: 1–32 characters of plain text. |
+| `file_tree.sort` | Optional. `column` is one of your columns, `direction` is `asc` or `desc`. Without it the tree opens in name order. |
+
+- **Require `plugin_dashboard_tree_v1`.** It does not need
+  `plugin_dashboard_v1`, which gates a page, though requiring both is allowed.
+  An Ori without the tree feature refuses the whole manifest, so its resolver
+  steps down to your previous release.
+- **A tree is all your dashboard is.** With `file_tree` there is no `label`,
+  `entry_asset`, `reads`, `service_id`, `operations`, `hosts` or `keys`; a
+  manifest that combines them is refused with `contribution_invalid`. A
+  manifest with a tree must declare a Home.
+- **Refused columns.** A flag such as `tempo_varies` (Ori writes it inside
+  Tempo, as "92, varies"), a list such as `track_names` or `markers`, a column
+  your sheet does not declare, or one Ori keeps no value for is refused with
+  `component_reference_unknown`.
+- **Where it shows.** Only on a Home whose provider is your plugin, while your
+  plugin is enabled and the Home is on the release that declares the tree.
+  A Home still on an earlier release keeps the ordinary Files tab and is
+  offered the upgrade. Nothing changes on any other workspace.
+- **What it looks like.** The Files tab keeps its name, its place and
+  everything it does. It gains a heading row, Name and then your columns, and
+  the rows Files already marks as songs show their values, formatted as the
+  Project shelf formats them ("92", "92, varies", "3:41", "14"). A value Ori
+  does not know is an empty cell. The Home opens on that tab.
+- **The song-details switch.** Sheet columns show only while the Home's owner
+  has song details switched on. With it off the tree shows Name and Last saved,
+  and Ori sends no tempo, length or track count to the page at all.
+- **Turning it off.** Disabling or removing your plugin takes the columns off
+  at once, in every open browser tab. The Files tab stays.
+- **Install and updates.** The install prompt, your plugin's row on the
+  Plugins page and the Home upgrade review say that it adds columns to the
+  Files tab on its Home, with your headings, that the Home opens on that tab,
+  and that Ori draws it, runs no code of yours in it and sends you nothing.
+  The Home upgrade accepts a release that adds, changes or removes a tree.
+
+A copyable example lives in
+[`examples/plugins/file-tree-demo`](../examples/plugins/file-tree-demo/README.md).
+Validate a copy of it the way install does:
+
+```bash
+go test ./internal/plugin -run TestFileTreeExamplePluginValidates
+```
 
 ## Writing the page
 

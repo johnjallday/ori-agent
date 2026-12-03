@@ -215,6 +215,69 @@
   width: 12px;
   flex: none;
 }
+/* A declared tree (home-song-tree): the Home's plugin names a few columns
+   after Name. Cells keep fixed widths so they line up at every depth; a
+   window too narrow for them scrolls the tree sideways in its own box. */
+.workspace-files.wf-columned:not([hidden]) {
+  grid-template-columns: minmax(28rem, 62%) minmax(0, 1fr);
+}
+.wf-columns {
+  display: flex;
+  align-items: end;
+  gap: 0.4rem;
+  overflow: hidden;
+  padding: 0 0.35rem 0.35rem;
+  margin-top: 0.4rem;
+  border-bottom: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  font: 600 0.72rem/1.4 var(--font-mono, monospace);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.wf-columns[hidden] {
+  display: none;
+}
+.wf-columns-name {
+  flex: 1 1 auto;
+  min-width: 8rem;
+}
+.wf-columned .wf-tree [role="treeitem"],
+.wf-columns {
+  min-width: 30rem;
+}
+.wf-columned .wf-tree [role="treeitem"] > span:not(.wf-cells, .wf-spacer, .visually-hidden) {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.wf-columned .wf-source-label {
+  margin-inline-start: 0;
+}
+.wf-cells {
+  display: flex;
+  flex: none;
+  gap: 0.4rem;
+  margin-inline-start: auto;
+}
+.wf-cell {
+  width: 4.2rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8rem;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.wf-columns .wf-cell {
+  font-size: inherit;
+  font-weight: inherit;
+}
+.wf-cell[data-kind="last_saved"] {
+  width: 8.6rem;
+  text-align: left;
+  color: var(--text-secondary);
+}
+.wf-columns .wf-cell[data-kind="last_saved"] {
+  color: inherit;
+}
 .wf-preview {
   padding: clamp(1.2rem, 4vw, 3rem);
   overflow-wrap: anywhere;
@@ -320,7 +383,8 @@
   display: none;
 }
 @media (max-width: 700px) {
-  .workspace-files:not([hidden]) {
+  .workspace-files:not([hidden]),
+  .workspace-files.wf-columned:not([hidden]) {
     grid-template-columns: minmax(0, 1fr);
     scroll-margin-top: calc(var(--ori-navbar-bottom, 84px) + 12px);
   }

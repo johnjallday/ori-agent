@@ -54,6 +54,7 @@ func (s *Service) derivePlan(ctx context.Context, ownerID, pluginID string) (Pla
 		ToVersion: target.Inspection.Descriptor.Version, ToFingerprint: target.Inspection.Fingerprint,
 		Programs: programs, TrashedHomes: trashed,
 		DashboardChange: dashboardChange(installed.WorkspaceSurfaces.Dashboard, target.Inspection.Descriptor.WorkspaceSurfaces.Dashboard),
+		FromFileTree:    installed.WorkspaceSurfaces.Dashboard.IsFileTree(),
 	}
 	homeIDs := make([]string, 0, len(homes))
 	for _, home := range homes {
@@ -232,9 +233,15 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		setAside = append(setAside, plugin.HostFeatureHomeSheetV1)
 	}
 	// plugin_dashboard_v1 may start being required only by a release that has
-	// a dashboard.
+	// a dashboard. A tree does not need it, but install lets a tree require it
+	// too, so it is set aside for either kind.
 	if next.WorkspaceSurfaces.Dashboard != nil && !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeaturePluginDashboardV1) {
 		setAside = append(setAside, plugin.HostFeaturePluginDashboardV1)
+	}
+	// plugin_dashboard_tree_v1 likewise only with a release whose dashboard is
+	// a declared file tree (home-song-tree R7).
+	if next.WorkspaceSurfaces.Dashboard.IsFileTree() && !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeaturePluginDashboardTreeV1) {
+		setAside = append(setAside, plugin.HostFeaturePluginDashboardTreeV1)
 	}
 	// plugin_dashboard_hosts_v1 likewise only with a release whose dashboard
 	// declares outside hosts; the review lists each host and its reason.

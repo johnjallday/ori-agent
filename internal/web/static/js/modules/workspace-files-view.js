@@ -35,6 +35,29 @@ import { supportsFolderCopy, copyFolderLabel, openCopyFolder } from './workspace
 import { linkedFolderSign } from './workspace-link-folder.js';
 import { workspacePageURL } from './workspace-routes.js';
 import { diskLayout, placedEntries } from './workspace-files-layout.js';
+import { factCell, lastSavedLabel } from './library-open.js';
+
+// The channel the Plugins page announces an enable, disable, update or removal
+// on (plugin-lifecycle.js), so a declared tree's columns go at once (R8).
+const PLUGIN_CHANGE_CHANNEL = 'ori-plugins';
+
+// The declared tree's columns as they may show now, or null. The server sends
+// them only on the Home its plugin provides, and leaves the sheet's columns out
+// while the Home's song-details switch is off (home-song-tree R5, R14).
+export function treeColumns(marks) {
+  const columns = Array.isArray(marks?.tree?.columns) ? marks.tree.columns : [];
+  const shown = columns.filter(column => column?.id && column?.label && column?.kind);
+  return shown.length ? shown : null;
+}
+
+// treeCellText is one song row's value in one column, formatted by the Project
+// shelf's own code: "Saved 3 days ago", "92", "92, varies", "3:41", "14". An
+// unknown value is '' and the cell stays empty (R13).
+export function treeCellText(values, column) {
+  if (!values || !column) return '';
+  if (column.kind === 'last_saved') return lastSavedLabel(values.last_saved_at);
+  return factCell(values.facts, column.kind) || '';
+}
 
 const sections = [
   ['files', 'Files'],
@@ -158,10 +181,20 @@ export class WorkspaceFilesView {
     }
     this.controller = new AbortController();
     this.readProject();
-    this.host.innerHTML = `<aside class="wf-index"><h2 class="wf-kicker">Contents</h2><div class="wf-doors"><button type="button" class="wf-action" data-add-files>Add files</button><button type="button" class="wf-action" data-link-folder>Link a folder</button>${supportsFolderCopy(root) ? `<button type="button" class="wf-action" data-copy-folder>${copyFolderLabel}</button>` : ''}</div><div class="wf-link-actions" role="group" aria-label="Linked folder" hidden><button type="button" class="wf-action" data-filing-folder hidden></button><button type="button" class="wf-action" data-relink-folder>Relink…</button><button type="button" class="wf-action" data-unlink-folder>Unlink…</button></div><p class="wf-select-hint" hidden>Drag items to a folder, ⌘/Ctrl-click to select, or Shift-click a range.</p><button class="wf-action" type="button" data-color-picked hidden>Folder color…</button><button class="wf-action" type="button" data-move-picked hidden>Move to…</button><button class="wf-action" type="button" data-trash-picked hidden></button><button class="wf-action" type="button" data-copy-notes hidden></button><button class="wf-action" type="button" data-delete-notes hidden></button><div class="wf-trash-status" role="status"></div><button class="wf-action" type="button" data-refresh-trash-folder hidden>Refresh folder</button><div class="wf-tree" role="tree" aria-multiselectable="true" aria-label="${esc(root.name)} contents"></div></aside><article class="wf-preview" aria-label="Item preview"><button type="button" class="wf-back" data-files-back>${iconHTML('back')}Back to files</button><span class="wf-kicker">Preview</span><p class="wf-crumb"></p><h2 tabindex="-1" aria-live="polite" aria-atomic="true"></h2><div class="wf-body"></div></article>`;
+    this.host.innerHTML = `<aside class="wf-index"><h2 class="wf-kicker">Contents</h2><div class="wf-doors"><button type="button" class="wf-action" data-add-files>Add files</button><button type="button" class="wf-action" data-link-folder>Link a folder</button>${supportsFolderCopy(root) ? `<button type="button" class="wf-action" data-copy-folder>${copyFolderLabel}</button>` : ''}</div><div class="wf-link-actions" role="group" aria-label="Linked folder" hidden><button type="button" class="wf-action" data-filing-folder hidden></button><button type="button" class="wf-action" data-relink-folder>Relink…</button><button type="button" class="wf-action" data-unlink-folder>Unlink…</button></div><p class="wf-select-hint" hidden>Drag items to a folder, ⌘/Ctrl-click to select, or Shift-click a range.</p><button class="wf-action" type="button" data-color-picked hidden>Folder color…</button><button class="wf-action" type="button" data-move-picked hidden>Move to…</button><button class="wf-action" type="button" data-trash-picked hidden></button><button class="wf-action" type="button" data-copy-notes hidden></button><button class="wf-action" type="button" data-delete-notes hidden></button><div class="wf-trash-status" role="status"></div><button class="wf-action" type="button" data-refresh-trash-folder hidden>Refresh folder</button><div class="wf-columns" aria-hidden="true" hidden></div><div class="wf-tree" role="tree" aria-multiselectable="true" aria-label="${esc(root.name)} contents"></div></aside><article class="wf-preview" aria-label="Item preview"><button type="button" class="wf-back" data-files-back>${iconHTML('back')}Back to files</button><span class="wf-kicker">Preview</span><p class="wf-crumb"></p><h2 tabindex="-1" aria-live="polite" aria-atomic="true"></h2><div class="wf-body"></div></article>`;
     this.tree = this.host.querySelector('[role="tree"]');
+    this.columnsHead = this.host.querySelector('.wf-columns');
     this.article = this.host.querySelector('article');
     const options = { signal: this.controller.signal };
+    // The heading row scrolls sideways with the tree it heads.
+    this.tree.addEventListener?.(
+      'scroll',
+      () => {
+        if (this.columnsHead) this.columnsHead.scrollLeft = this.tree.scrollLeft;
+      },
+      options
+    );
+    this.watchPlugins(options);
     mountWorkspaceFilesSearch(this.host, root, { readPreview, previewHTML, ...options });
     this.host.addEventListener('click', e => this.click(e), options);
     this.tree.addEventListener('keydown', e => this.keydown(e), options);
@@ -193,6 +226,25 @@ export class WorkspaceFilesView {
     void this.readMarks();
     this.syncExpanded();
     this.settleReveal();
+  }
+
+  // A plugin turned on, off, updated or removed here or in another browser tab
+  // re-reads the marks, which carry the Home's declared tree: its columns come
+  // or go at once, and the Files tab itself stays (R8).
+  watchPlugins(options) {
+    const reread = () => {
+      if (this.controller && this.home) void this.readMarks();
+    };
+    globalThis.document?.addEventListener?.('ori:capabilities-changed', reread, options);
+    const Channel = globalThis.BroadcastChannel;
+    if (typeof Channel !== 'function') return;
+    try {
+      const channel = new Channel(PLUGIN_CHANGE_CHANNEL);
+      channel.addEventListener?.('message', reread);
+      options.signal.addEventListener?.('abort', () => channel.close?.());
+    } catch {
+      /* Without the channel the columns follow the next read. */
+    }
   }
 
   async readMarks() {
@@ -322,8 +374,9 @@ export class WorkspaceFilesView {
     this.previewVersion++;
     this.selected = this.value = this.error = null;
     this.showPreview = false;
+    this.host.classList?.remove?.('wf-columned');
     this.host.replaceChildren();
-    this.tree = this.article = null;
+    this.tree = this.article = this.columnsHead = null;
   }
 
   // Only the confirmed root's subtree is retained. Neither the global tree
@@ -556,6 +609,7 @@ export class WorkspaceFilesView {
     if (!this.selected) this.paintPreview();
     this.paintLinkActions();
     if (!this.rows.some(r => r.id === this.focusKey)) this.focusKey = this.root.id;
+    const columns = this.paintColumnsHead();
     this.tree.innerHTML = this.rows
       .map((r, i) => {
         const branch =
@@ -563,11 +617,53 @@ export class WorkspaceFilesView {
           ['workspace', 'group', 'section', 'members', 'folder', 'stored'].includes(r.kind);
         const expanded = this.expanded.has(r.id);
         const color = folderColor(r);
-        return `<div role="treeitem" ${color ? `data-folder-color="${color.name}" aria-description="${color.name} folder"` : ''} tabindex="${r.id === this.focusKey ? 0 : -1}" data-row="${i}" ${r.meta?.moveSelection ? 'draggable="true"' : ''} data-key="${esc(r.id)}" aria-level="${r.level}" aria-selected="${this.picked.size ? this.picked.has(r.id) : (this.selected?.id || this.branchSelection) === r.id}" ${branch ? `aria-expanded="${expanded}"` : ''} style="--wf-level:${r.level};${color ? `--wf-folder-color:${color.hex}` : ''}">${branch ? iconHTML(expanded ? 'caretDown' : 'caretRight', { size: 12 }) : '<span class="wf-spacer"></span>'}${iconHTML(r.kind === 'members' ? 'linkedFolders' : r.kind === 'stored' ? 'folder' : rowIconName(r))}<span>${esc(r.label)}</span>${r.song || r.project ? `<small class="wf-source-label">${r.song ? 'on the map' : 'not set up'}</small>` : ''}${r.kind === 'linked' ? `<small class="wf-source-label">${r.meta.missing ? 'Folder not found' : linkedFolderSign(r.meta.access)}</small>` : ''}${this.projectRowId() === r.id ? `<div class="wf-project-entry">${this.projectHTML}</div>` : ''}</div>`;
+        return `<div role="treeitem" ${color ? `data-folder-color="${color.name}" aria-description="${color.name} folder"` : ''} tabindex="${r.id === this.focusKey ? 0 : -1}" data-row="${i}" ${r.meta?.moveSelection ? 'draggable="true"' : ''} data-key="${esc(r.id)}" aria-level="${r.level}" aria-selected="${this.picked.size ? this.picked.has(r.id) : (this.selected?.id || this.branchSelection) === r.id}" ${branch ? `aria-expanded="${expanded}"` : ''} style="--wf-level:${r.level};${color ? `--wf-folder-color:${color.hex}` : ''}">${branch ? iconHTML(expanded ? 'caretDown' : 'caretRight', { size: 12 }) : '<span class="wf-spacer"></span>'}${iconHTML(r.kind === 'members' ? 'linkedFolders' : r.kind === 'stored' ? 'folder' : rowIconName(r))}<span>${esc(r.label)}</span>${r.song || r.project ? `<small class="wf-source-label">${r.song ? 'on the map' : 'not set up'}</small>` : ''}${r.kind === 'linked' ? `<small class="wf-source-label">${r.meta.missing ? 'Folder not found' : linkedFolderSign(r.meta.access)}</small>` : ''}${columns ? this.rowCellsHTML(r, columns) : ''}${this.projectRowId() === r.id ? `<div class="wf-project-entry">${this.projectHTML}</div>` : ''}</div>`;
       })
       .join('');
     if (focused) this.focusRow(this.focusKey);
     this.restoreProjectFocus();
+  }
+
+  // --- A declared tree's columns (home-song-tree R9 to R14) ----------------
+  // The Home's plugin names the columns; the rows, nesting, marks and
+  // everything else are Files' own. Only a row Files already marks as a song
+  // shows values, looked up by the key its mark holds; every other row keeps
+  // empty cells so the columns line up.
+  paintColumnsHead() {
+    const columns = treeColumns(this.marks);
+    this.host.classList?.toggle?.('wf-columned', !!columns);
+    const head = this.columnsHead;
+    if (head) {
+      head.hidden = !columns;
+      head.innerHTML = columns
+        ? `<span class="wf-columns-name">Name</span><span class="wf-cells">${columns
+            .map(
+              column =>
+                `<span class="wf-cell" data-kind="${esc(column.kind)}">${esc(column.label)}</span>`
+            )
+            .join('')}</span>`
+        : '';
+    }
+    return columns;
+  }
+
+  rowValues(row) {
+    const values = this.marks?.values;
+    if (row.song) return values?.songs?.[row.song] || null;
+    if (row.project) return values?.projects?.[row.project] || null;
+    return null;
+  }
+
+  rowCellsHTML(row, columns) {
+    const values = this.rowValues(row);
+    return `<span class="wf-cells">${columns
+      .map(column => {
+        const text = treeCellText(values, column);
+        // The heading is read with the value, since the heading row is hidden
+        // from assistive technology.
+        return `<span class="wf-cell" data-kind="${esc(column.kind)}">${text ? `<span class="visually-hidden">${esc(column.label)}: </span>${esc(text)}` : ''}</span>`;
+      })
+      .join('')}</span>`;
   }
 
   // --- The project folder's row (FR-55) ---------------------------------

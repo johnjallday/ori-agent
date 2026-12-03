@@ -389,6 +389,26 @@ test('the review lists the release’s full-page tab and everything it reads', (
   assert.doesNotMatch(renderUpgradeReview(REVIEW, doc).textContent, /full-page tab/);
 });
 
+// home-song-tree R6: a release that declares a file tree is said once, in the
+// server's line under "What this release adds" (its column headings, that the
+// Home opens on Files and that Ori draws it). It is never a full-page tab.
+test('the review words a declared file tree as columns on Files, not a tab', () => {
+  const doc = fakeDocument();
+  const line =
+    'Adds columns to the Files tab on this Home: Last saved, Tempo, Length, Tracks. The Home opens on that tab. Ori draws it: the plugin runs no code in it and nothing is sent to the plugin.';
+  const content = renderUpgradeReview(
+    {
+      ...REVIEW,
+      additions: [line],
+      dashboard: { FileTree: { Columns: ['Last saved', 'Tempo', 'Length', 'Tracks'] } }
+    },
+    doc
+  ).textContent;
+  assert.ok(content.includes(line));
+  assert.doesNotMatch(content, /full-page tab/i);
+  assert.doesNotMatch(content, /Reads (nothing )?from the workspace/);
+});
+
 // PRD 39: an update that adds an outside host is reviewed with every host and
 // its reason, and the plain warning when the page also reads workspace data.
 test('the review lists the release’s outside hosts and says reads can be sent', () => {
