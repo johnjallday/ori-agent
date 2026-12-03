@@ -1632,6 +1632,19 @@ func registerDailyBriefRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("POST /api/personal-hq/brief/open", s.Handlers.DailyBrief.RequestFirstOpen)
 		mux.HandleFunc("POST /api/personal-hq/brief/refresh", s.Handlers.DailyBrief.RequestRefresh)
 		mux.HandleFunc("POST /api/personal-hq/brief/seen", s.Handlers.DailyBrief.MarkSeen)
+		// The brief's weather: one town, a daily forecast or a rain window,
+		// off until the user adds it. A schedule change is its own request.
+		// Like Heading out, the lookup sends typed text to an outside provider
+		// and the rest change brief settings: same-origin requests only.
+		weather := http.NewCrossOriginProtection()
+		local := func(handler http.HandlerFunc) http.Handler { return weather.Handler(handler) }
+		mux.HandleFunc("GET /api/personal-hq/brief/weather", s.Handlers.DailyBrief.GetWeather)
+		mux.Handle("PUT /api/personal-hq/brief/weather", local(s.Handlers.DailyBrief.SaveWeather))
+		mux.Handle("DELETE /api/personal-hq/brief/weather", local(s.Handlers.DailyBrief.TurnOffWeather))
+		mux.Handle("POST /api/personal-hq/brief/weather/lookup", local(s.Handlers.DailyBrief.LookupWeatherPlace))
+		mux.Handle("POST /api/personal-hq/brief/weather/preview", local(s.Handlers.DailyBrief.PreviewWeather))
+		mux.Handle("POST /api/personal-hq/brief/weather/invitation", local(s.Handlers.DailyBrief.DismissWeatherInvitation))
+		mux.Handle("POST /api/personal-hq/brief/schedule-change", local(s.Handlers.DailyBrief.ApplyScheduleChange))
 		// A workspace's own brief history, readable when it is not the HQ
 		// here (e.g. imported with its history as a workspace only).
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/daily-briefs", s.Handlers.DailyBrief.GetWorkspaceHistory)

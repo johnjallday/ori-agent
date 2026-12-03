@@ -388,6 +388,205 @@
   text-decoration: none;
 }
 
+/* ---- Weather: the brief's line ------------------------------------------------------ */
+
+.daily-brief-station .home-daily-brief-weather-line {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--ori-line);
+  border-radius: 14px;
+  color: var(--ori-ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* Rain is the one line that asks for action; it is told apart by weight and a
+   rule, not by colour alone. */
+.daily-brief-station
+  .home-daily-brief-weather[data-weather-status="rain"]
+  .home-daily-brief-weather-line {
+  border-inline-start: 3px solid var(--ori-accent);
+  font-weight: 600;
+}
+
+.daily-brief-station
+  .home-daily-brief-weather[data-weather-status="unavailable"]
+  .home-daily-brief-weather-line,
+.daily-brief-station
+  .home-daily-brief-weather[data-weather-status="window_passed"]
+  .home-daily-brief-weather-line {
+  border-style: dashed;
+}
+
+/* ---- Weather setup (HQ guide and Daily Brief settings) ------------------------------ */
+
+.brief-weather {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.brief-weather p {
+  margin: 0;
+}
+
+.brief-weather__lead,
+.brief-weather__summary {
+  font-weight: 600;
+}
+
+.brief-weather__hint,
+.brief-weather__optional,
+.brief-weather__choice small {
+  color: var(--ws-ink-dim, var(--bs-secondary-color));
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.brief-weather__choices {
+  display: grid;
+  gap: 8px;
+}
+
+.brief-weather__choice {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--ws-line-bright, var(--bs-border-color));
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.brief-weather__choice:hover,
+.brief-weather__choice:focus-visible {
+  border-color: var(--ws-faction, var(--bs-primary));
+}
+
+.brief-weather__choice strong {
+  display: block;
+  font-size: 14px;
+}
+
+.brief-weather__choice small {
+  display: block;
+  margin-top: 2px;
+}
+
+.brief-weather__form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.brief-weather__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.brief-weather__row > .form-control,
+.brief-weather__row > .brief-weather__label {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+
+.brief-weather__label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.brief-weather__days {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.brief-weather__days [role="group"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.brief-weather__days label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.brief-weather__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.brief-weather__mismatch {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--ws-faction, var(--bs-warning-border-subtle, var(--bs-border-color)));
+  border-inline-start-width: 3px;
+  border-radius: 8px;
+}
+
+.brief-weather ul {
+  margin: 0;
+  padding-inline-start: 18px;
+  list-style: disc;
+}
+
+.brief-weather__message {
+  color: var(--bs-danger-text-emphasis, var(--bs-danger));
+  font-weight: 600;
+}
+
+.brief-weather__note,
+.brief-weather__state {
+  font-weight: 600;
+}
+
+.brief-weather__place strong {
+  font-size: 15px;
+}
+
+/* Inside the HQ guide: its rows' separators and dim paragraph style are for
+   the chooser list, not for this flow. */
+.ws-hq-suggestions .ws-hq-weather-host {
+  padding: 4px 8px 12px;
+}
+
+.ws-hq-suggestions .brief-weather li + li {
+  border-top: 0;
+}
+
+.ws-hq-suggestions .brief-weather ul {
+  padding-inline-start: 18px;
+  list-style: disc;
+}
+
+.ws-hq-suggestions .brief-weather p.brief-weather__lead,
+.ws-hq-suggestions .brief-weather p.brief-weather__summary,
+.ws-hq-suggestions .brief-weather p.brief-weather__place,
+.ws-hq-suggestions .brief-weather p.brief-weather__note,
+.ws-hq-suggestions .brief-weather p.brief-weather__done {
+  color: var(--ws-ink);
+  font-size: 13px;
+}
+
+.home-daily-brief-weather-settings .brief-weather__state {
+  margin-bottom: 8px;
+}
+
 /* ---- Brief settings dialog (Home and My HQ) ---------------------------------------- */
 
 .home-daily-brief-settings-form .home-daily-brief-days {

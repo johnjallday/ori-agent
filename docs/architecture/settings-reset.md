@@ -266,7 +266,8 @@ migration inventory includes:
 - `personal_assistant_state`, `personal_assistant_assignment`,
   `personal_hq_followup`, `calendar_meeting_prep`.
 - `daily_brief_config`, `daily_brief_revision`, `daily_brief_generation_claim`,
-  `daily_brief_notification`.
+  `daily_brief_notification`, `daily_brief_weather` (the brief's town and rain
+  window; installation-local, never exported).
 - `workspace_plans`, versions, clarifications, approvals, task/run links,
   activity, draft snapshots, execution slots/queue/generations, reconciliations
   (all `workspace_plan_*` tables).

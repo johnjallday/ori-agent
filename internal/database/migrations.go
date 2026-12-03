@@ -12,7 +12,7 @@ import (
 
 // schemaVersion is the current database schema version.
 // Increment this when adding new migrations.
-const schemaVersion = 100
+const schemaVersion = 101
 
 // migrate runs all pending migrations to bring the database up to the current schema.
 func (db *DB) migrate(ctx context.Context) error {
@@ -290,6 +290,8 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 		return err
 	case 100:
 		return db.migration100ChatReplyMarks(ctx)
+	case 101:
+		return db.migration101DailyBriefWeather(ctx)
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)
 	}
@@ -322,6 +324,33 @@ func (db *DB) migration100ChatReplyMarks(ctx context.Context) error {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
 			return fmt.Errorf("failed to create chat reply records: %w", err)
 		}
+	}
+	return nil
+}
+
+// migration101DailyBriefWeather adds one HQ brief's weather choice: a town
+// (the geocoder's confirmed match, never the device's location) and either a
+// daily forecast or a rain window. Installation-local: unlike
+// daily_brief_config it fires no continuity trigger, so a town never travels
+// in a workspace export and an imported HQ starts with weather off.
+func (db *DB) migration101DailyBriefWeather(ctx context.Context) error {
+	_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS daily_brief_weather (
+		workspace_id TEXT PRIMARY KEY,
+		enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
+		mode TEXT NOT NULL DEFAULT '' CHECK(mode IN ('','daily','routine')),
+		place_label TEXT NOT NULL DEFAULT '',
+		latitude REAL,
+		longitude REAL,
+		place_timezone TEXT NOT NULL DEFAULT '',
+		country_code TEXT NOT NULL DEFAULT '',
+		routine_days TEXT NOT NULL DEFAULT '[]',
+		window_start TEXT NOT NULL DEFAULT '',
+		window_end TEXT NOT NULL DEFAULT '',
+		routine_label TEXT NOT NULL DEFAULT '',
+		invitation_dismissed INTEGER NOT NULL DEFAULT 0 CHECK(invitation_dismissed IN (0,1)),
+		updated_at DATETIME NOT NULL)`)
+	if err != nil {
+		return fmt.Errorf("failed to create daily brief weather: %w", err)
 	}
 	return nil
 }

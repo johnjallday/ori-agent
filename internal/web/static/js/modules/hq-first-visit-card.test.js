@@ -169,6 +169,69 @@ test('finishing the existing visit never writes mission progress', async () => {
   }
 });
 
+test('the weather invitation is offered until it is dismissed, and marks itself done once added', async () => {
+  const { owner, card } = fixture();
+  let reply = {
+    weather: { enabled: false, invitation_dismissed: false },
+    available: true
+  };
+  const reads = [];
+  owner.stationJSON = async (path, optional) => {
+    reads.push([path, optional]);
+    return reply;
+  };
+  assert.doesNotMatch(card.html(), /Make my morning brief useful/, 'not offered before it is read');
+  await card.loadWeather();
+  assert.deepEqual(reads, [['/api/personal-hq/brief/weather', true]]);
+  assert.match(
+    card.html(),
+    /data-hq-firstvisit-action="weather"[\s\S]*Make my morning brief useful/
+  );
+  assert.match(card.html(), /Add weather to your Daily Brief\./);
+
+  reply = { weather: { enabled: true, invitation_dismissed: false }, available: true };
+  await card.loadWeather();
+  assert.match(card.html(), /Completed · Weather is in your brief\./);
+
+  reply = { weather: { enabled: false, invitation_dismissed: true }, available: true };
+  await card.loadWeather();
+  assert.doesNotMatch(card.html(), /Make my morning brief useful/, 'Not now is remembered');
+
+  reply = { weather: { enabled: false, invitation_dismissed: false }, available: false };
+  await card.loadWeather();
+  assert.doesNotMatch(card.html(), /Make my morning brief useful/, 'no provider, no invitation');
+});
+
+test('Not now on the weather invitation dismisses it with no lookup and closes', async () => {
+  const { card } = fixture();
+  const calls = [];
+  const previous = globalThis.fetch;
+  globalThis.fetch = async (path, options) => {
+    calls.push([path, options.method]);
+    return {
+      ok: true,
+      json: async () => ({ weather: { enabled: false, invitation_dismissed: true } })
+    };
+  };
+  try {
+    await card.act('weather');
+    const html = card.html();
+    assert.match(html, /<h2 id="hq-suggestions-title">Make my morning brief useful<\/h2>/);
+    assert.match(html, /data-weather-host/);
+    assert.match(html, /data-hq-firstvisit-action="weather-not-now"[^>]*>Not now</);
+    assert.match(html, /Daily Brief settings, under <strong>Weather<\/strong>/);
+    assert.equal(calls.length, 0, 'opening the invitation asks nothing');
+    let closed = 0;
+    card.close = () => closed++;
+    await card.act('weather-not-now');
+    assert.deepEqual(calls, [['/api/personal-hq/brief/weather/invitation', 'POST']]);
+    assert.equal(card.weatherInfo.invitation_dismissed, true);
+    assert.equal(closed, 1);
+  } finally {
+    globalThis.fetch = previous;
+  }
+});
+
 test('failed progression reads do not invent progress or block voluntary choices', async () => {
   const { owner, card } = fixture();
   owner.stationJSON = async () => {

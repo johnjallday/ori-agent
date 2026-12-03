@@ -36,7 +36,9 @@ func ResetRecordTables() []string {
 		// Derived from mail and re-derived on the next read; never retained.
 		"email_triage_state",
 		"daily_brief_config", "daily_brief_revision", "daily_brief_generation_claim",
-		"daily_brief_notification", "workspace_plans", "workspace_plan_versions",
+		"daily_brief_notification",
+		"daily_brief_weather", // the brief's town and rain window; installation-local, never exported
+		"workspace_plans", "workspace_plan_versions",
 		"workspace_plan_clarifications", "workspace_plan_approvals", "workspace_plan_task_links",
 		"workspace_plan_run_links", "workspace_plan_activity", "workspace_plan_draft_snapshots",
 		"workspace_plan_execution_slots", "workspace_plan_execution_queue",

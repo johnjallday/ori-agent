@@ -49,6 +49,8 @@ type Service struct {
 	admission     func(ctx context.Context, workspaceID string, automatic bool) error
 	store         Store
 	generator     Generator
+	// weather stores the brief's weather choice (installation-local).
+	weather WeatherStore
 
 	// mu/inFlight serializes ANY concurrent generation for the same
 	// workspace regardless of trigger — stronger than the store's DB-level
