@@ -11,6 +11,7 @@
 // exercise them under plain Node with no DOM or network.
 
 import { workspaceOverlayCoordinator } from './workspace-overlay-coordinator.js';
+import { BRIEF_CONFIG_CHANGED, mountWeatherSettings } from './brief-weather-setup.js';
 
 // parseContent safely decodes a Revision's ContentJSON. Returns {} (never
 // throws) on missing/invalid JSON so a corrupt revision degrades to an
@@ -303,6 +304,25 @@ function meetingsSection(content, timeZone) {
   return moreNote ? section.replace(/<\/section>\s*$/, `${moreNote}</section>`) : section;
 }
 
+// weatherSection renders the host-written weather line. A dry rain window has
+// no line and renders nothing; a forecast that couldn't be checked says so in
+// its own words, so it can never read as "no rain". Briefs from before weather
+// existed have no weather field and are unchanged.
+export function weatherSection(content) {
+  const weather = content && content.weather;
+  if (!weather || typeof weather !== 'object') return '';
+  const line = String(weather.line || '').trim();
+  if (!line) return '';
+  const status = ['forecast', 'rain', 'unavailable', 'window_passed'].includes(weather.status)
+    ? weather.status
+    : 'other';
+  return `
+      <section class="home-daily-brief-section home-daily-brief-weather" data-weather-status="${status}">
+        <h3 class="home-daily-brief-section-title">Weather</h3>
+        <p class="home-daily-brief-weather-line">${escapeHtml(line)}</p>
+      </section>`;
+}
+
 function escapeHtml(str) {
   return String(str == null ? '' : str).replace(
     /[&<>"']/g,
@@ -341,6 +361,8 @@ export function renderContent(content, options = {}) {
       `<p class="home-daily-brief-gaps">Data gaps: ${escapeHtml(content.data_gaps.join('; '))}</p>`
     );
   }
+  // Weather first: it is about the morning the brief is read in.
+  parts.push(weatherSection(content));
   // Today's Meetings leads: it is the part of the day already fixed in time.
   parts.push(meetingsSection(content, options.timeZone));
   parts.push(
@@ -881,6 +903,27 @@ export function mountDailyBrief(els, options = {}) {
   }
 
   async function loadSettingsAndHistory() {
+    await fillSettingsForm();
+    // Daily Brief → Weather: what the brief says about the weather, and the
+    // way to set it up, change it or turn it off.
+    mountWeatherSettings(document.getElementById('homeDailyBriefWeather'));
+    try {
+      const historyResp = await fetchJSON('/api/personal-hq/brief/history');
+      const list = document.getElementById('homeDailyBriefHistoryList');
+      if (list) {
+        const history = historyResp.history || [];
+        list.innerHTML = history.length
+          ? history
+              .map(h => `<li>${escapeHtml(h.local_date)} — ${escapeHtml(h.status)}</li>`)
+              .join('')
+          : '<li class="home-daily-brief-history-empty">No history yet.</li>';
+      }
+    } catch (_) {
+      // history list just stays empty
+    }
+  }
+
+  async function fillSettingsForm() {
     try {
       const cfgResp = await fetchJSON('/api/personal-hq/brief/config');
       const cfg = cfgResp.config;
@@ -903,20 +946,6 @@ export function mountDailyBrief(els, options = {}) {
     } catch (_) {
       // settings form just stays at its defaults
     }
-    try {
-      const historyResp = await fetchJSON('/api/personal-hq/brief/history');
-      const list = document.getElementById('homeDailyBriefHistoryList');
-      if (list) {
-        const history = historyResp.history || [];
-        list.innerHTML = history.length
-          ? history
-              .map(h => `<li>${escapeHtml(h.local_date)} — ${escapeHtml(h.status)}</li>`)
-              .join('')
-          : '<li class="home-daily-brief-history-empty">No history yet.</li>';
-      }
-    } catch (_) {
-      // history list just stays empty
-    }
   }
 
   // The saved schedule changes what "next brief" means, so the surface reads
@@ -935,6 +964,9 @@ export function mountDailyBrief(els, options = {}) {
     // One form per page, wired once however many times a surface mounts.
     if (!form || form.dataset.briefWired === 'true') return;
     form.dataset.briefWired = 'true';
+    // A schedule change accepted from a weather preview (here or in the HQ
+    // guide) is the only other writer: show its result in the form.
+    window.addEventListener(BRIEF_CONFIG_CHANGED, () => void fillSettingsForm());
     form.addEventListener('submit', async evt => {
       evt.preventDefault();
       const days = Array.from(form.querySelectorAll('.home-daily-brief-days input:checked')).map(
@@ -1011,5 +1043,9 @@ export function mountDailyBrief(els, options = {}) {
   if (refreshBtn) refreshBtn.addEventListener('click', () => runRefresh());
   if (settingsBtn) settingsBtn.addEventListener('click', () => openSettingsModal());
   wireSettingsForm();
+  // This surface's "next brief" follows a schedule change made elsewhere.
+  window.addEventListener(BRIEF_CONFIG_CHANGED, () => {
+    if (currentConfig && els.root.isConnected !== false) void reloadConfig();
+  });
   return { load, refresh: runRefresh, setOnScreen };
 }

@@ -170,6 +170,7 @@ func (b *ServerBuilder) initializeDailyBrief() {
 		briefCalendar = calendarSource
 	}
 
+	weatherProvider := briefWeatherProvider{configManager: b.configManager}
 	resolver := func(ctx context.Context, req dailybrief.GenerationRequest, cfg dailybrief.Config) (dailybrief.Snapshot, *dailybrief.Revision, error) {
 		sources := dailybrief.SnapshotSources{
 			Workspaces:    workspaceSource,
@@ -182,7 +183,10 @@ func (b *ServerBuilder) initializeDailyBrief() {
 			Calendar:  briefCalendar,
 			Backups:   dailyBriefBackupSource{reader: b.backupRecoveryService},
 		}
-		snap := dailybrief.BuildSnapshot(ctx, sources, cfg, req.UserID, time.Now())
+		now := time.Now()
+		snap := dailybrief.BuildSnapshot(ctx, sources, cfg, req.UserID, now)
+		// Off means no request at all; on, the brief's own day and window.
+		snap.Weather = briefWeatherReport(ctx, store, weatherProvider, req, cfg, now)
 		previous, err := store.GetCurrentRevision(ctx, cfg.WorkspaceID)
 		if err != nil {
 			previous = nil // ErrRevisionNotFound just means no prior brief yet.
@@ -196,6 +200,7 @@ func (b *ServerBuilder) initializeDailyBrief() {
 	}
 	briefService := dailybrief.NewService(store, synthesizer)
 	briefService.SetAdmissionGate(b.resetWork)
+	briefService.SetWeatherStore(store)
 	if b.continuityLocal != nil {
 		briefService.SetExecutionAdmission(b.continuityLocal.CheckExecution)
 	}
@@ -243,6 +248,7 @@ func (b *ServerBuilder) initializeDailyBrief() {
 	b.dailyBriefService = briefService
 	b.dailyBriefHandler = dailybriefhttp.NewHandler(briefService, b.personalHQService, b.userProvider)
 	b.dailyBriefHandler.SetAdmissionGate(b.resetWork)
+	b.dailyBriefHandler.SetWeatherPlaces(weatherProvider)
 
 	// PAF reads aggregate the relationship, HQ, Daily Brief configuration, and
 	// model capability through narrow interfaces. Construction happens here so

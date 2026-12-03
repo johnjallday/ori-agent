@@ -45,6 +45,9 @@ type openMeteoGeocodeResponse struct {
 		Longitude *float64 `json:"longitude"`
 		Admin1    string   `json:"admin1"`
 		Country   string   `json:"country"`
+		// Used by the Daily Brief's weather (utility_weather_brief.go).
+		CountryCode string `json:"country_code"`
+		Timezone    string `json:"timezone"`
 	} `json:"results"`
 }
 

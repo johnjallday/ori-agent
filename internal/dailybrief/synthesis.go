@@ -36,6 +36,10 @@ type BriefContent struct {
 	CalendarConnected bool     `json:"calendar_connected,omitempty"`
 	IsFirstBrief      bool     `json:"is_first_brief"`
 	DataGaps          []string `json:"data_gaps,omitempty"`
+	// Weather is host-written (weather.go) and attached after synthesis: the
+	// model never sees the forecast and anything it returns here is dropped.
+	// Nil when weather is off or not checked for this day.
+	Weather *BriefWeather `json:"weather,omitempty"`
 	// Degraded is true when no model output could be used at all (model
 	// unavailable, or its entire response failed to parse/validate) and
 	// this content is the fully deterministic rendering (PRD FR87).
@@ -164,6 +168,7 @@ func (s *Synthesizer) Generate(ctx context.Context, req GenerationRequest, cfg C
 		if snap.BackupIncomplete {
 			status = GenerationPartial
 		}
+		deterministic.Weather = snap.Weather
 		return contentToResult(deterministic, status, since, snap.GeneratedAt)
 	}
 
@@ -172,6 +177,7 @@ func (s *Synthesizer) Generate(ctx context.Context, req GenerationRequest, cfg C
 		// Model unavailable or its output was unusable: fall back rather
 		// than fail the whole brief (PRD FR87). Reported as partial so the
 		// caller/UI can distinguish "used the model" from "fell back".
+		deterministic.Weather = snap.Weather
 		return contentToResult(deterministic, GenerationPartial, since, snap.GeneratedAt)
 	}
 
@@ -186,6 +192,7 @@ func (s *Synthesizer) Generate(ctx context.Context, req GenerationRequest, cfg C
 	validated.CalendarConnected = deterministic.CalendarConnected
 	groundMeetingTitles(validated.NeedsAttention, snap.CalendarEvents)
 	dropMeetingRefsOutsideAttention(&validated)
+	validated.Weather = snap.Weather
 	status := GenerationSucceeded
 	if dropped > 0 {
 		status = GenerationPartial
