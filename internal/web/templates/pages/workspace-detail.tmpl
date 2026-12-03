@@ -3682,13 +3682,21 @@
       flex: 1 1 18rem;
     }
 
+    /* One column that never grows past the panel: a row's footer (provenance
+       and its actions) wraps instead of widening every group. */
     .workspace-detail-memory-list {
       display: grid;
+      grid-template-columns: minmax(0, 1fr);
       gap: 0.5rem;
+    }
+
+    .workspace-detail-memory-section {
+      min-width: 0;
     }
 
     .workspace-detail-memory-entry {
       display: grid;
+      min-width: 0;
       gap: 0.4rem;
       padding: 0.65rem 0.75rem;
       border-radius: 12px;
@@ -3703,9 +3711,11 @@
     }
 
     .workspace-detail-memory-text {
+      min-width: 0;
       font-size: 0.85rem;
       color: var(--text-primary);
       word-break: break-word;
+      overflow-wrap: anywhere;
     }
 
     .workspace-detail-memory-badge {
@@ -3733,20 +3743,24 @@
 
     .workspace-detail-memory-entry-foot {
       display: flex;
+      flex-wrap: wrap;
       justify-content: space-between;
       align-items: center;
-      gap: 0.5rem;
+      gap: 0.35rem 0.5rem;
     }
 
     .workspace-detail-memory-prov {
+      min-width: 0;
       font-size: 0.72rem;
       color: var(--text-secondary);
       font-family: var(--font-mono, monospace);
+      overflow-wrap: anywhere;
     }
 
     .workspace-detail-memory-actions {
       display: flex;
-      gap: 0.5rem;
+      flex-wrap: wrap;
+      gap: 0.35rem 0.5rem;
     }
 
     .workspace-detail-memory-action {
@@ -3870,15 +3884,17 @@
       border-left: 3px dashed var(--warning-color, #c77f12);
     }
 
+    /* Both marks mix their hue with the text colour so they stay readable on
+       the light theme's pale backgrounds as well as the dark theme's. */
     .workspace-detail-memory-always {
       font-family: var(--font-sans, inherit);
       font-weight: 600;
-      color: var(--accent-color, #4a7dff);
+      color: color-mix(in srgb, var(--accent-color, #4a7dff) 70%, var(--text-primary));
     }
 
     .workspace-detail-memory-badge-waiting {
       background: color-mix(in srgb, var(--warning-color, #f5a623) 18%, transparent);
-      color: var(--warning-color, #c77f12);
+      color: color-mix(in srgb, var(--warning-color, #c77f12) 55%, var(--text-primary));
     }
 
     .workspace-detail-memory-rule-note {
@@ -3892,6 +3908,11 @@
       flex-wrap: wrap;
       align-items: center;
       gap: 0.5rem;
+      min-width: 0;
+    }
+
+    .workspace-detail-memory-rule-form .workspace-detail-memory-input {
+      min-width: 0;
     }
 
     .workspace-detail-memory-rule-count {
