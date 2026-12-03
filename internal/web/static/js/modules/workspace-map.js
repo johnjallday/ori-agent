@@ -4069,15 +4069,16 @@
       waitMarkHTML(ws.id, name) +
       libraryBadgeHTML(ws.id) +
       (d.bare || d.sign ? districtOpenHTML(ws.id, name, d.sign ? 'Open group' : 'Open') : '') +
-      (d.bare ? '' : districtControlsHTML(ws.id, name, label, collapsed)) +
+      (d.bare ? '' : districtLayoutControlsHTML(ws.id, name, collapsed)) +
+      districtMenuButtonHTML(ws.id, name) +
       '</div>' +
       districtConflictHTML(conflict) +
       '</div>'
     );
   }
 
-  // The district's own three controls: collapse, move, actions.
-  function districtControlsHTML(id, name, label, collapsed) {
+  // Layout controls belong to Home; both maps offer the actions menu.
+  function districtLayoutControlsHTML(id, name, collapsed) {
     return (
       // Collapse is its own control with its own accurate label, distinct from
       // selecting, opening, moving, and deleting the group (#346 FR-109,
@@ -4110,14 +4111,19 @@
       escapeHtml('Move group: ' + name) +
       '" title="' +
       escapeHtml('Move group: ' + name) +
-      '"><span class="ws-map-district-grip" aria-hidden="true">⤧</span></button>' +
+      '"><span class="ws-map-district-grip" aria-hidden="true">⤧</span></button>'
+    );
+  }
+
+  function districtMenuButtonHTML(id, name) {
+    return (
       // The overflow control opens the same menu right-click does, so a pointer
       // user who never right-clicks and a keyboard user both reach the group's
       // actions (FR-139, FR-149).
       '<button type="button" class="ws-map-district-more" data-group-menu="' +
       escapeHtml(id) +
       '" aria-haspopup="menu" aria-expanded="false" aria-label="' +
-      escapeHtml('Actions for ' + label) +
+      escapeHtml('Actions for ' + name + ' group') +
       '" title="' +
       escapeHtml('Actions for ' + name) +
       '"><span aria-hidden="true">⋯</span></button>'
@@ -5899,13 +5905,17 @@
       action: 'toggle-selection'
     });
     items.push(menuDivider());
-    items.push({
+    items.push(deleteMenuItem(ws));
+    return items;
+  }
+
+  function deleteMenuItem(ws) {
+    return {
       label: isGroup(ws) ? 'Delete group' : 'Delete workspace',
       action: 'delete',
       variant: 'danger',
       disabled: isMapReadOnly()
-    });
-    return items;
+    };
   }
 
   function workspaceCountLabel(verb, count) {
@@ -5944,15 +5954,14 @@
     var district = renderedDistrict(groupId);
     var readOnly = isMapReadOnly();
     var collapsed = !!(district && district.collapsed);
-    // A group page draws no district of its own, so the page's group has
-    // nothing here to resize, restyle, collapse, or delete (group-map-build PRD
-    // §10). The districts it does draw are the groups inside it; their layout
-    // belongs to Home, so opening their own page is all their menu offers.
+    var open = { label: 'Open group', action: 'open' };
+    // A group page can manage a group inside it, not the page itself. District
+    // layout controls still belong to Home.
     if (scoped) {
-      return groupId && groupId !== scopeGroupId ? [{ label: 'Open group', action: 'open' }] : [];
+      return groupId && groupId !== scopeGroupId ? [open, menuDivider(), deleteMenuItem(ws)] : [];
     }
     var items = [
-      { label: 'Open group', action: 'open' },
+      open,
       giveTaskMenuItem(ws),
       { label: 'Build', action: 'build', disabled: readOnly }
     ];
@@ -5997,12 +6006,7 @@
       });
     }
     items.push(menuDivider());
-    items.push({
-      label: isGroup(ws) ? 'Delete group' : 'Delete workspace',
-      action: 'delete',
-      variant: 'danger',
-      disabled: readOnly
-    });
+    items.push(deleteMenuItem(ws));
     return items;
   }
 
@@ -6240,6 +6244,9 @@
     var state = menuState;
     if (!state) return;
     menuState = null;
+    if (state.origin?.hasAttribute?.('data-group-menu')) {
+      state.origin.setAttribute('aria-expanded', 'false');
+    }
     state.teardown.forEach(function (off) {
       off();
     });
@@ -6378,6 +6385,9 @@
       openEvent: spec.event || null,
       teardown: []
     };
+    if (spec.origin?.hasAttribute?.('data-group-menu')) {
+      spec.origin.setAttribute('aria-expanded', 'true');
+    }
     placeMenu(menu, spec.at || { x: 0, y: 0 });
     bindMenuInteractions();
     focusMenuItem(firstEnabledIndex(1));

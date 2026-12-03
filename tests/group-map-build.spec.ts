@@ -23,7 +23,7 @@ async function skipOnboarding(page: Page) {
  * Create a group the way the wizard does: the reviewed Group Manager roster.
  * A plain POST with kind=group is refused by the server.
  */
-async function createGroup(page: Page, name: string) {
+async function createGroup(page: Page, name: string, parentId?: string) {
   const plan = await (
     await page.request.post('/api/workspaces/template-agent-plan', {
       data: { group_roster: true, group_name: name }
@@ -34,6 +34,7 @@ async function createGroup(page: Page, name: string) {
     data: {
       name,
       kind: 'group',
+      parent_id: parentId,
       group_roster: true,
       create_template_agents: true,
       template_agent_review: {
@@ -148,6 +149,40 @@ test('a group page draws its own district, and its coordinates are Home’s', as
   await page.goto('/');
   await expect(page.locator(tile)).toHaveCSS('left', `${moved.x}px`);
   await expect(page.locator(tile)).toHaveCSS('top', `${moved.y}px`);
+});
+
+test('a group map can delete a nested group without deleting its workspaces', async ({ page }) => {
+  await skipOnboarding(page);
+  const tag = String(Date.now());
+  const home = await createGroup(page, `Music Home ${tag}`);
+  const group = await createGroup(page, `Production ${tag}`, home.id);
+  const song = await createMember(page, `Song ${tag}`, group.id);
+  const zone = await openGroupMap(page, home.folder_slug);
+  const actions = zone.getByRole('button', {
+    name: `Actions for ${group.name} group`,
+    exact: true
+  });
+  const remove = page.getByRole('menuitem', { name: 'Delete group', exact: true });
+  const dialog = page.getByRole('dialog', { name: `Delete "${group.name}"?` });
+
+  await actions.click();
+  await expect(actions).toHaveAttribute('aria-expanded', 'true');
+  await remove.click();
+  await expect(dialog.getByRole('radio', { name: /Delete only the group/ })).toBeChecked();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(actions).toBeVisible();
+  await expect(actions).toHaveAttribute('aria-expanded', 'false');
+
+  await actions.click();
+  await remove.click();
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(zone.locator(`[data-group-id="${group.id}"]`)).toHaveCount(0);
+  await expect(zone).toBeVisible();
+  const response = await page.request.get(`/api/workspaces/${song.id}`);
+  expect(response.ok()).toBeTruthy();
+  const survivingSong = await response.json();
+  expect(survivingSong.id).toBe(song.id);
+  expect(survivingSong.parent_id || '').toBe('');
 });
 
 test('a group’s Commander stands on its map, opens its Unit Sheet, and keeps where it is moved', async ({
