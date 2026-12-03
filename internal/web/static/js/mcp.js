@@ -1146,17 +1146,18 @@ function renderDetailInfo(data) {
     </dl>`;
 }
 
-/** Render markdown to sanitized HTML using marked + DOMPurify, with a safe fallback. */
+/**
+ * Render an MCP server's README or instructions. They come from the server or
+ * its package page, so they get the reply rules (reply-markdown.js, through
+ * window.OriReplyMarkdown), not DOMPurify's default, which keeps style, img
+ * and form. Plain text when the renderer or the sanitizer is missing.
+ */
 function renderMcpMarkdown(md) {
   if (!md) return '';
-  try {
-    if (window.marked && window.DOMPurify) {
-      const html = window.marked.parse(md, { breaks: true, gfm: true });
-      return window.DOMPurify.sanitize(html);
-    }
-  } catch (err) {
-    console.error('Markdown render failed:', err);
-  }
+  const replyMarkdown = window.OriReplyMarkdown;
+  const html =
+    replyMarkdown && typeof replyMarkdown.html === 'function' ? replyMarkdown.html(md) : null;
+  if (typeof html === 'string') return html;
   return `<pre style="white-space: pre-wrap; color: var(--text-primary);">${mcpEscapeHtml(md)}</pre>`;
 }
 

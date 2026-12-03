@@ -4843,6 +4843,10 @@ test('skill capability inspector renders escaped details and restores the Comman
 
 test('MCP capability inspector exposes safe config, schemas, docs, and explicit start only', () => {
   const originalWindow = globalThis.window;
+  // A renderer and sanitizer the reply rules do not accept: a marked without
+  // its own instances, and a sanitizer that returns a string. Docs then show
+  // as escaped plain text, never as that renderer's output. The real rules
+  // are exercised in tests/untrusted-markdown.spec.ts.
   globalThis.window = {
     marked: { parse: markdown => `<p>${markdown}</p><script>bad()</script>` },
     DOMPurify: { sanitize: html => html.replace(/<script>[\s\S]*?<\/script>/g, '') }
@@ -4912,6 +4916,9 @@ test('MCP capability inspector exposes safe config, schemas, docs, and explicit 
     assert.match(docs, /Notes docs/);
     assert.match(docs, /View source/);
     assert.doesNotMatch(docs, /<script>/);
+    assert.match(docs, /<pre># Notes docs<\/pre>/);
+    assert.match(docs, /<pre>Use \*\*notes\*\* safely\.<\/pre>/);
+    assert.doesNotMatch(docs, /<p># Notes docs<\/p>/);
   } finally {
     globalThis.window = originalWindow;
   }

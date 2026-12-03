@@ -1,5 +1,8 @@
 // An agent's reply in the drawer, shown as formatted Markdown (PRD
 // keep-reply-as-note FR1–FR13). The owner's own messages never come here.
+// The same rules render every other Markdown that can come from a model, a
+// plugin or an MCP server: the older chat thread, a ticket's result, and a
+// capability's README and instructions (#948).
 //
 // Order matters, and is the whole safety argument:
 //
@@ -175,6 +178,27 @@ export function renderReplyMarkdown(text, { win = globalThis.window } = {}) {
 }
 
 /**
+ * The same rendering as an HTML string, for code that builds its markup as
+ * strings, or null when it must be shown as plain text. The string is the
+ * serialization of the sanitized, finished nodes; it is never edited as text.
+ * With only the plain tags of REPLY_ALLOWED_TAGS (no svg, math, style or
+ * template) there is nothing for the browser to parse differently when the
+ * string is inserted again.
+ */
+export function renderReplyMarkdownHTML(text, env) {
+  const fragment = renderReplyMarkdown(text, env);
+  const owner = fragment?.ownerDocument;
+  if (!owner || typeof owner.createElement !== 'function') return null;
+  try {
+    const holder = owner.createElement('div');
+    holder.append(fragment);
+    return typeof holder.innerHTML === 'string' ? holder.innerHTML : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
  * Shows plain text in a reply's body, as every reply was shown before: line
  * breaks kept by the bubble's pre-wrap.
  */
@@ -236,13 +260,15 @@ export function replyBodyOf(row) {
 }
 
 // The drawer's message drawing lives in a classic script (dashboard.js), and
-// so does the older chat thread's (app.js); both reach this module through one
-// global. `render` returns the sanitized nodes without the drawer's classes,
-// for a thread that keeps its own look.
+// so do the older chat thread's (app.js) and the MCP page's (mcp.js); they
+// reach this module through one global. `render` returns the sanitized nodes
+// without the drawer's classes, for a thread that keeps its own look; `html`
+// returns the same as a string.
 if (typeof window !== 'undefined') {
   window.OriReplyMarkdown = Object.freeze({
     fill: fillReplyBody,
     render: text => renderReplyMarkdown(text),
+    html: text => renderReplyMarkdownHTML(text),
     remember: rememberMessageText,
     textOf: messageTextOf,
     bodyOf: replyBodyOf

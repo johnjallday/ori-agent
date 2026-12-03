@@ -13,6 +13,7 @@ import {
   messageTextOf,
   rememberMessageText,
   renderReplyMarkdown,
+  renderReplyMarkdownHTML,
   replySanitizeConfig,
   safeLinkHref
 } from './reply-markdown.js';
@@ -332,6 +333,44 @@ test('a reply body shows Markdown when it can and plain text when it cannot', ()
   assert.ok(classes.has('personal-assistant-message__body--markdown'));
 });
 
+test('the string form is the serialization of the sanitized, finished nodes', () => {
+  const held = [];
+  const owner = {
+    createElement: tag => ({
+      tag,
+      innerHTML: '<p><strong>bold</strong></p>',
+      append: node => held.push(node)
+    })
+  };
+  const fragment = { ownerDocument: owner, querySelectorAll: () => [] };
+  const win = {
+    marked: vendoredMarked(),
+    document: { baseURI: BASE },
+    DOMPurify: { isSupported: true, sanitize: () => fragment }
+  };
+  assert.equal(renderReplyMarkdownHTML('**bold**', { win }), '<p><strong>bold</strong></p>');
+  assert.deepEqual(held, [fragment]);
+
+  // Plain text for the caller whenever there are no trusted nodes to serialize.
+  assert.equal(renderReplyMarkdownHTML('**bold**', { win: { marked: win.marked } }), null);
+  assert.equal(renderReplyMarkdownHTML('   ', { win }), null);
+  const orphan = { querySelectorAll: () => [] };
+  assert.equal(
+    renderReplyMarkdownHTML('**x**', { win: { ...win, DOMPurify: { sanitize: () => orphan } } }),
+    null
+  );
+  const unserializable = {
+    ownerDocument: { createElement: () => ({ append() {} }) },
+    querySelectorAll: () => []
+  };
+  assert.equal(
+    renderReplyMarkdownHTML('**x**', {
+      win: { ...win, DOMPurify: { sanitize: () => unserializable } }
+    }),
+    null
+  );
+});
+
 test('the older chat thread renders a reply through the page global with the reply rules', async t => {
   // app.js is a classic script and reaches the module only through
   // window.OriReplyMarkdown. Load a second instance with a window present, as
@@ -359,6 +398,8 @@ test('the older chat thread renders a reply through the page global with the rep
   await import('./reply-markdown.js?legacy-thread');
   const global = globalThis.window.OriReplyMarkdown;
   assert.equal(typeof global.render, 'function');
+  // mcp.js builds strings and reaches the string form through the same global.
+  assert.equal(typeof global.html, 'function');
 
   const hostile = '**Hi** <style>body{display:none}</style>\n\n![x](/api/agents)';
   assert.equal(global.render(hostile), fragment);
