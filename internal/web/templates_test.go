@@ -916,6 +916,8 @@ func TestRenderHomeCockpitShell(t *testing.T) {
 	// rendering of the scheduled-run data "Scheduled today" already shows, from
 	// a second fetch of the same endpoint.
 	for _, gone := range []string{
+		`id="cockpitMoreWorkspaceBtn"`,
+		`id="cockpitAssistedBuild"`,
 		`id="homeDashboardSections"`,
 		`id="homeRecentWorkspaces"`,
 		`home-operations-board`,

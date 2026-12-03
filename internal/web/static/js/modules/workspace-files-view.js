@@ -528,7 +528,12 @@ export class WorkspaceFilesView {
             workspaceId: owner,
             kind: 'section',
             section,
-            label
+            label:
+              row.id === this.root.id &&
+              section === 'files' &&
+              this.root.shared_data?.manual_agentless_workspace === true
+                ? 'Stored in Ori'
+                : label
           });
         if (
           row.kind === 'stored' &&

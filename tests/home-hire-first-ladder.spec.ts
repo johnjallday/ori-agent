@@ -45,11 +45,7 @@ async function expectFilesHire(page: Page) {
   const order = await page
     .locator('.cockpit-area-actions__create button:visible')
     .evaluateAll(buttons => buttons.map(button => button.id));
-  expect(order).toEqual([
-    'cockpitPrimaryActionBtn',
-    'cockpitNewWorkspaceBtn',
-    'cockpitMoreWorkspaceBtn'
-  ]);
+  expect(order).toEqual(['cockpitPrimaryActionBtn', 'cockpitNewWorkspaceBtn']);
   await expect(page.locator('#cockpitTree')).toBeVisible();
   return primary;
 }

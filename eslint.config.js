@@ -202,6 +202,7 @@ export default defineConfig([
       'internal/web/static/js/modules/grouped-creation-operation.js',
       'internal/web/static/js/modules/workspace-creation-operation.js',
       'internal/web/static/js/modules/name-workspace.js',
+      'internal/web/static/js/modules/new-workspace-material.js',
       'internal/web/static/js/modules/ordinary-workspace.js',
       'internal/web/static/js/modules/personal-assistant-setup-completion.js',
       'internal/web/static/js/modules/first-look-report.js',

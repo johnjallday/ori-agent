@@ -6782,8 +6782,6 @@ import {
   // owns the same action.
   function applyAssistantState(personalAssistant) {
     primaryAction = cockpitPrimaryActionView(personalAssistant);
-    const assistedBuild = document.getElementById('cockpitAssistedBuild');
-    if (assistedBuild) assistedBuild.hidden = primaryAction.kind !== 'folder';
     folderAction = cockpitFolderActionView(personalAssistant);
     state.personalAssistant = personalAssistant || null;
     rescopeExplored(welcomeStorage, state.personalAssistant?.state);

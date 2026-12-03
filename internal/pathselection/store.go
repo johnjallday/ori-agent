@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -23,6 +24,7 @@ var ErrUnavailable = errors.New("trusted path selection is unavailable")
 type record struct {
 	path      string
 	scope     string
+	folder    os.FileInfo // non-nil only for an operation-bound read-only link
 	expiresAt time.Time
 }
 
@@ -41,16 +43,33 @@ func NewStore() *Store {
 // native picker, or a typed path that passed the typed-path check. The path is
 // retained in process memory and never embedded in the opaque token.
 func (s *Store) Issue(path string) (string, error) {
-	return s.issue(path, "")
+	return s.issue(path, "", nil)
 }
 
 // IssueFor binds a native selection to one server-known consumer scope, such
 // as a workspace ID. Existing unscoped consumers keep using Issue.
 func (s *Store) IssueFor(path, scope string) (string, error) {
-	return s.issue(path, strings.TrimSpace(scope))
+	return s.issue(path, strings.TrimSpace(scope), nil)
 }
 
-func (s *Store) issue(path, scope string) (string, error) {
+// IssueForCreation holds the selected directory identity until Create. It is
+// deliberately a different token kind, even if a workspace ID equals opID.
+func (s *Store) IssueForCreation(path, opID string) (string, error) {
+	if opID == "" || !filepath.IsAbs(path) {
+		return "", ErrUnavailable
+	}
+	path, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return "", ErrUnavailable
+	}
+	info, err := os.Stat(path) // #nosec G304 G703 -- metadata only, on the server-accepted selection
+	if err != nil || !info.IsDir() {
+		return "", ErrUnavailable
+	}
+	return s.issue(path, opID, info)
+}
+
+func (s *Store) issue(path, scope string, folder os.FileInfo) (string, error) {
 	if s == nil {
 		return "", ErrUnavailable
 	}
@@ -71,7 +90,7 @@ func (s *Store) issue(path, scope string) (string, error) {
 			delete(s.records, key)
 		}
 	}
-	s.records[token] = record{path: path, scope: scope, expiresAt: now.Add(s.ttl)}
+	s.records[token] = record{path: path, scope: scope, folder: folder, expiresAt: now.Add(s.ttl)}
 	return token, nil
 }
 
@@ -86,27 +105,38 @@ func (s *Store) Resolve(token string) (string, error) {
 // ResolveFor requires the scope recorded by IssueFor. An unscoped token cannot
 // be upgraded into a workspace-scoped folder grant.
 func (s *Store) ResolveFor(token, scope string) (string, error) {
-	return s.resolve(token, strings.TrimSpace(scope), true)
+	if strings.TrimSpace(scope) == "" {
+		return "", ErrUnavailable
+	}
+	return s.resolve(token, strings.TrimSpace(scope), false)
 }
 
-func (s *Store) resolve(token, scope string, requireScope bool) (string, error) {
+func (s *Store) ResolveForCreation(token, opID string) (string, error) {
+	return s.resolve(token, opID, true)
+}
+
+func (s *Store) resolve(token, scope string, creation bool) (string, error) {
 	if s == nil {
 		return "", ErrUnavailable
 	}
 	token = strings.TrimSpace(token)
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	candidate, ok := s.records[token]
 	if !ok || !candidate.expiresAt.After(s.now()) {
 		delete(s.records, token)
+		s.mu.Unlock()
 		return "", ErrUnavailable
 	}
-	if requireScope {
-		if scope == "" || candidate.scope != scope {
+	s.mu.Unlock()
+	if (candidate.folder != nil) != creation || candidate.scope != scope {
+		return "", ErrUnavailable
+	}
+	if creation {
+		info, err := os.Stat(candidate.path) // #nosec G304 G703 -- revalidate the retained directory, do not enumerate it
+		resolved, resolveErr := filepath.EvalSymlinks(candidate.path)
+		if err != nil || resolveErr != nil || resolved != candidate.path || !os.SameFile(info, candidate.folder) {
 			return "", ErrUnavailable
 		}
-	} else if candidate.scope != "" {
-		return "", ErrUnavailable
 	}
 	return candidate.path, nil
 }

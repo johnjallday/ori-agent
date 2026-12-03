@@ -326,8 +326,7 @@ test.describe('Home onboarding workspace gate', () => {
     await expect(create).toHaveClass(/modern-btn-secondary/);
     expect(await visibleCreationButtons(page)).toEqual([
       'cockpitPrimaryActionBtn',
-      'cockpitNewWorkspaceBtn',
-      'cockpitMoreWorkspaceBtn'
+      'cockpitNewWorkspaceBtn'
     ]);
     await expect(page.locator('#cockpitMap')).toBeVisible();
     await expect(page.locator('.ws-map-canvas[data-ws-map-viewport]')).toHaveCount(1);
@@ -473,14 +472,8 @@ test.describe('Home workspace cockpit', () => {
     await expect(page.locator('#addFolderModal')).toBeHidden();
     await selected.getByRole('button', { name: 'Cancel' }).click();
 
-    // The optional group action goes straight to Group; Files has its own shortcut.
+    // Create Group belongs to Files; Map offers Group selected in context.
     await expect(page.getByRole('button', { name: 'Create Group', exact: true })).toHaveCount(0);
-    await page.getByRole('button', { name: 'More workspace actions' }).click();
-    await page.getByRole('button', { name: 'Create Group', exact: true }).click();
-    await expect(page.locator('#addFolderModal')).toBeVisible();
-    await expect(page.locator('#workspaceCreatorKindGroup')).toBeChecked();
-    await expect(page.locator('#workspaceCreatorKindChoice')).toBeHidden();
-    await dismissCreator(page);
 
     await goToFiles(page);
     await expect(page.locator('#cockpitTree')).toBeVisible();
@@ -1556,8 +1549,7 @@ test.describe('Header hierarchy', () => {
       await expect(page.locator('#cockpitNewWorkspaceBtn')).toHaveClass(/modern-btn-secondary/);
       expect(await visibleCreationButtons(page)).toEqual([
         'cockpitPrimaryActionBtn',
-        'cockpitNewWorkspaceBtn',
-        'cockpitMoreWorkspaceBtn'
+        'cockpitNewWorkspaceBtn'
       ]);
       if (opens.startsWith('/')) {
         await primary.click();
@@ -1621,10 +1613,7 @@ test.describe('Header hierarchy', () => {
         (window as any).PersonalAssistantPanel?._state?.personalAssistant?.state === 'unavailable'
     );
     await expect(page.locator('#cockpitPrimaryActionBtn')).toBeHidden();
-    expect(await visibleCreationButtons(page)).toEqual([
-      'cockpitNewWorkspaceBtn',
-      'cockpitMoreWorkspaceBtn'
-    ]);
+    expect(await visibleCreationButtons(page)).toEqual(['cockpitNewWorkspaceBtn']);
     await page.locator('#cockpitNewWorkspaceBtn').click();
     await expect(page.locator('#newWorkspaceName')).toBeFocused();
   });

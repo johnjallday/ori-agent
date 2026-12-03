@@ -61,7 +61,7 @@ func (h *Handler) buildWorkspaceRoster(current *workspace.Workspace) workspacero
 		in.Roles = workspaceroles.FromTemplateAgents(h.storedBlankWorkspaceTeam(current).Agents)
 		in.Lookup = h.managerLookup(current, legacy)
 		r := workspaceroles.Build(in)
-		r.ManagerSetupRequired = r.FilledCount == 0
+		r.ManagerSetupRequired = r.FilledCount == 0 && !manualWorkspace(current)
 		return r
 	}
 	roles, bindings, groupID := h.declaredWorkspaceRoles(current)
@@ -270,7 +270,20 @@ func (h *Handler) managerLookup(ws *workspace.Workspace, legacy bool) func(strin
 	return h.lookupRoleAgentIdentity
 }
 
-// NeedsManagerSetup is shared by the browser route and agent work admission.
+const manualWorkspaceKey = "manual_agentless_workspace"
+
+// The new name form explicitly defers staffing. A person can manage files
+// there without hiring; this is not permission to execute agent work.
+func manualWorkspace(ws *workspace.Workspace) bool {
+	manual, _ := ws.GetSharedData(manualWorkspaceKey)
+	return ws.Kind != "group" && manual == true && len(ws.GetAgentInstances()) == 0
+}
+
+func (h *Handler) NeedsManagerSetupForVisit(ws *workspace.Workspace) bool {
+	return !manualWorkspace(ws) && h.NeedsManagerSetup(ws)
+}
+
+// NeedsManagerSetup checks the manager requirement for agent work.
 // A specialist or a stale role binding cannot substitute for the manager.
 func (h *Handler) NeedsManagerSetup(ws *workspace.Workspace) bool {
 	if hasDeferredGroupManager(ws) {

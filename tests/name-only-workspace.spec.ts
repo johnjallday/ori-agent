@@ -37,14 +37,7 @@ test('Map and Files: cancel, create once after a lost reply, and edit a conflict
   const more = page.getByRole('button', { name: 'More workspace actions' });
   await expect(page.getByRole('button', { name: 'Workspace setup', exact: true })).toHaveCount(0);
   await expect(page.locator('#cockpitCreateWorkspaceBtn')).toBeHidden();
-  await more.click();
-  const blueprint = page.getByRole('button', { name: 'Use a blueprint' });
-  await blueprint.click();
-  await expect(page.getByRole('heading', { name: 'Choose a blueprint' })).toBeVisible();
-  await expect(page.locator('#workspaceCreatorKindChoice')).toBeHidden();
-  await page.keyboard.press('Escape');
-  await expect(page.locator('#addFolderModal')).toBeHidden();
-  await expect(more).toBeFocused();
+  await expect(more).toHaveCount(0);
   await page.getByRole('button', { name: 'New Workspace', exact: true }).click();
   await input.fill('Discard me');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
@@ -95,9 +88,7 @@ test('Map and Files: cancel, create once after a lost reply, and edit a conflict
   const ask = page.getByRole('button', { name: 'Ask your assistant', exact: true });
   await expect(ask).toBeHidden();
   await expect(write).toBeVisible();
-  await page
-    .locator('.ws-cmd-topbar')
-    .screenshot({ path: join(evidence, '03a-workspace-actions.png') });
+  await page.screenshot({ path: join(evidence, '03a-workspace-actions.png') });
   await write.click();
   const editor = page.locator('#noteEditorModal');
   await editor.locator('#noteNameInput').fill('Track list');
