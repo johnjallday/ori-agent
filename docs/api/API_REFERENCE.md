@@ -2456,8 +2456,11 @@ Edits contain only name/provider/model: role, instructions, skills, access, path
 
 **Defaults.** A step marked `default` is in Ori's own plan: the project's tools; a group whenever several projects sit in their own folders and no Home takes them (so a first folder of songs becomes a place with its songs inside, listed first); an existing Home for a portfolio; add-ons the agent ranked. A Home the owner does not have yet is offered, never built by default; the agent may recommend it.
 
-What Set it up runs depends on `stage`, which follows the chosen steps (a group step makes it `group`, a Home step `home`, anything else `tools`):
+A look with pending layout suggestions adds a `keep-rules` step and `plan.rule_choices` (`id`, `text`). When previewing a selection, keep the step handle and add `omit-rule:<id>` for each unchecked choice. Confirm the returned digest and selection normally. A linked folder's `place` step excludes this step as well. Keeping the folder without setup approves nothing.
 
+What Set it up runs depends on `stage`, which follows the chosen steps:
+
+- **folder** (rules only): saves the checked suggestions as workspace rules, without running any stage inferred from the folder's contents.
 - **tools**: installs or connects the checked tools and pins the agent's toolbox.
 - **home**: registers the folder as a root of the user's existing Home, runs the root scan, then commits scoped scans for the scopes the library itself issued, down the tree under the one consent. Scope ids never come from the client. The folder workspace moves into the Home.
 - **group**: promotes the workspace to a group in place and creates one anchored member workspace per project at any depth (at most 24), moving existing anchored subfolders in. Running work refuses the promotion.
