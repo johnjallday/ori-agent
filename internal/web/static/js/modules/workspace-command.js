@@ -50,9 +50,6 @@ import {
   bindOverview,
   captureOverview,
   addWorkspaceMenuHTML,
-  groupHireButtonHTML,
-  groupHireScopeHTML,
-  optionalGroupManagerRole,
   setupProjectsChipHTML
 } from './workspace-overview.js';
 import { workspaceOverlayCoordinator } from './workspace-overlay-coordinator.js';
@@ -2434,7 +2431,7 @@ export class WorkspaceCommandView {
 
   renderUnstaffedBanner() {
     const state = this.unstaffedBannerState();
-    if (!state || optionalGroupManagerRole(this) || this.unstaffedBannerDismissed(state)) return '';
+    if (!state || this.unstaffedBannerDismissed(state)) return '';
     return (
       '<section class="ws-cmd-unstaffed" aria-label="Workspace staffing">' +
       '<p class="ws-cmd-unstaffed-copy">' +
@@ -6712,7 +6709,7 @@ export class WorkspaceCommandView {
     modalElement.classList.add('is-workspace-agent-draft');
 
     const title = document.getElementById('addAgentModalTitleText');
-    const groupHire = roleId === 'group-manager' && optionalGroupManagerRole(this);
+    const groupHire = this.page?.managerSetupOnly && roleId === 'group-manager';
     if (title)
       title.textContent = groupHire ? 'Hire a group manager' : 'Create an agent for ' + row.label;
     const context = document.getElementById('agentCreateDraftContext');
@@ -6803,9 +6800,15 @@ export class WorkspaceCommandView {
     };
     document.getElementById('createAgentBtn')?.addEventListener('click', submit, true);
     document.getElementById('addAgentForm')?.addEventListener('submit', submit, true);
+    modalElement.addEventListener('hide.bs.modal', event => {
+      if (this.page?.managerSetupOnly && this.roleCreateSubmitting) event.preventDefault();
+    });
     modalElement.addEventListener('hidden.bs.modal', () => {
       if (modalElement.dataset.agentCreateMode !== 'workspace-role-live') return;
+      const leaveGroupSetup =
+        this.page?.managerSetupOnly && this.roleCreateRoleId === 'group-manager';
       this.finishRoleCreateModal();
+      if (leaveGroupSetup) window.location.replace('/?view=map');
     });
   }
 
@@ -6854,7 +6857,10 @@ export class WorkspaceCommandView {
       form.focus('name');
       return;
     }
-    bootstrap.Modal.getOrCreateInstance(document.getElementById('addAgentModal')).hide();
+    // Setup reloads the gated route on success. Hiding the form here would
+    // also trigger the group's cancel-and-return-to-map action.
+    if (!this.page?.managerSetupOnly)
+      bootstrap.Modal.getOrCreateInstance(document.getElementById('addAgentModal')).hide();
   }
 
   finishRoleCreateModal() {
@@ -6957,7 +6963,9 @@ export class WorkspaceCommandView {
     const holdsEntry = row?.agent?.name && this.page?.isWorkspaceEntryAgent?.(row.agent.name);
     if (holdsEntry) {
       const proceed = window.confirm(
-        (roleId === 'manager'
+        (roleId === 'manager' ||
+        (roleId === 'group-manager' &&
+          this.page?.workspace?.shared_data?.optional_group_manager === true)
           ? 'You will need to set up a Manager before using this workspace again.'
           : 'Chat in this workspace will have no agent until you fill this role.') +
           '\n\n' +
@@ -13741,12 +13749,8 @@ export class WorkspaceCommandView {
    */
   renderGroupOperationsMap(agents, selected) {
     const entry = agents.find(agent => agent.entry);
-    // An intentionally empty group needs its member map, not an empty-team
-    // card covering the buildings. Hiring is available in the toolbar.
     const post = !agents.length
-      ? optionalGroupManagerRole(this)
-        ? ''
-        : this.renderMapAgentUnits(agents)
+      ? this.renderMapAgentUnits(agents)
       : entry
         ? ''
         : this.renderMapCommandRepair();
@@ -13755,7 +13759,6 @@ export class WorkspaceCommandView {
       (this.isPersonalHQ() ? ' is-hq' : '') +
       '">' +
       this.renderDetachmentToolbar() +
-      groupHireScopeHTML(this) +
       (this.isMusicHomeMap()
         ? `<p role="status" data-music-map-notice>${escapeHtml(this.musicMapNotice || '')}</p>`
         : '') +
@@ -15082,7 +15085,6 @@ export class WorkspaceCommandView {
       '<div class="ws-cmd-map-group-bar' +
       (count === 0 ? ' is-empty' : '') +
       '" data-map-zone="detachment" role="toolbar" aria-label="Group map controls">' +
-      groupHireButtonHTML(this) +
       addFilesButtonHTML() +
       '<button type="button" class="ws-cmd-nav-btn" data-find-on-map aria-haspopup="dialog">Find on map</button>' +
       '<span class="ws-map-folder-names" data-cmd-folder-names>' +

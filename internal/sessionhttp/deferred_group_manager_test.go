@@ -10,7 +10,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
-func TestOptionalGroupManagerOnlyFillsItsOwnVacancy(t *testing.T) {
+func TestDeferredGroupManagerOnlyFillsItsOwnVacancy(t *testing.T) {
 	h, cleanup := createTestHandler(t)
 	defer cleanup()
 	files, root := newTestFileStore(t, h)
@@ -28,8 +28,22 @@ func TestOptionalGroupManagerOnlyFillsItsOwnVacancy(t *testing.T) {
 		return ws
 	}
 	empty := h.buildWorkspaceRoster(readGroup())
-	if h.NeedsManagerSetup(readGroup()) || empty.FilledCount != 0 || empty.TotalCount != 1 || empty.Roles[0].Required || empty.Roles[0].ReadOnly {
-		t.Fatalf("vacancy not optional: %+v", empty)
+	if !h.NeedsManagerSetup(readGroup()) || !empty.ManagerSetupRequired || empty.FilledCount != 0 || empty.TotalCount != 1 || !empty.Roles[0].Required || empty.Roles[0].ReadOnly {
+		t.Fatalf("missing manager must require setup: %+v", empty)
+	}
+	// Even an attached agent with the role's display name is not a manager
+	// without the explicit role binding. It must not prevent a subsequent hire.
+	if err := h.agentStore.CreateAgent("Group manager", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.workspaceTaskStore.Update(group, func(ws *workspace.Workspace) error {
+		ws.AgentInstances = workspace.AgentInstancesFromNames("Group manager")
+		return ws.SetEntryAgentName("Group manager")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !h.NeedsManagerSetup(readGroup()) || !h.buildWorkspaceRoster(readGroup()).ManagerSetupRequired {
+		t.Fatal("unbound entry agent bypassed setup")
 	}
 	request := roleStaffingInput{RoleID: "group-manager", Mode: roleStaffingModeCreate, Name: "Client Manager"}
 	stale := readGroup()
@@ -48,10 +62,23 @@ func TestOptionalGroupManagerOnlyFillsItsOwnVacancy(t *testing.T) {
 		t.Fatal("stale hire left an agent")
 	}
 	filled := h.buildWorkspaceRoster(readGroup())
-	if filled.FilledCount != 1 || filled.EntryAgentName != "Client Manager" {
+	if filled.FilledCount != 1 || filled.EntryAgentName != "Client Manager" || filled.ManagerSetupRequired || h.NeedsManagerSetup(readGroup()) {
 		t.Fatalf("wrong group roster: %+v", filled)
 	}
 	assertScopedGroupScaffolding(t, h, group, filepath.Join(root, "client-work"))
+	if err := h.agentStore.DeleteAgent(filled.EntryAgentName); err != nil {
+		t.Fatal(err)
+	}
+	missing := h.buildWorkspaceRoster(readGroup())
+	if !h.NeedsManagerSetup(readGroup()) || !missing.ManagerSetupRequired || !missing.Roles[0].NeedsClear {
+		t.Fatal("a deleted manager should reopen setup, not admit a specialist")
+	}
+	if err := h.clearOrdinaryWorkspaceRole(readGroup(), groupManagerRoleID, true); err != nil {
+		t.Fatalf("clear missing group manager: %v", err)
+	}
+	if err := h.fillOrdinaryWorkspaceRole(readGroup(), request); err != nil {
+		t.Fatalf("hire replacement: %v", err)
+	}
 	child := createTestWorkspace(t, h, "Existing project")
 	patchWorkspaceParent(t, h, child, group, http.StatusOK)
 	member, err := h.workspaceTaskStore.Get(child)

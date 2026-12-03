@@ -44,7 +44,7 @@ async function agentNames(request: APIRequestContext) {
     .sort();
 }
 
-test('group selected on Map, visit a member, cancel hiring, then fill only the group role', async ({
+test('group selected on Map, cancel required setup, visit a member, then hire and enter the group', async ({
   page,
   request
 }) => {
@@ -78,28 +78,24 @@ test('group selected on Map, visit a member, cancel hiring, then fill only the g
     await expect(page.locator(`.ws-map-district[data-group-id="${groupID}"]`)).toBeVisible();
     await page.screenshot({ path: `${evidence}/map-grouped.png` });
     await open.click();
-    const hire = page.getByRole('button', { name: 'Hire a group manager', exact: true });
-    await expect(hire).toBeVisible();
-    await expect(page.locator('[role="dialog"]:visible')).toHaveCount(0);
-    await expect(page.locator(`[data-member-id="${b.id}"]:visible`)).toBeVisible();
-    await page.screenshot({ path: `${evidence}/group-members.png` });
-    await page.locator(`[data-member-id="${a.id}"]:visible`).click();
-    await expect(page).toHaveURL(new RegExp(`/workspaces/${a.folder_slug}`));
-    await page.goBack();
+    const form = page.getByRole('dialog', { name: 'Hire a group manager' });
+    await expect(form).toBeVisible();
+    await expect(page.locator('#workspaceCommandView')).toHaveCount(0);
     await page.reload();
-    await hire.click();
-    const form = page.locator('#addAgentModal');
     await expect(form).toContainText('not the contents of its member workspaces');
     await expect(form.locator('[data-agent-create-field="name"]')).toBeFocused();
     await page.screenshot({ path: `${evidence}/hire-review.png` });
-    await form.locator('.btn-close').click();
-    await expect(form).toBeHidden();
+    await form.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(page).toHaveURL(/\/\?view=map$/);
+    await page.locator(`.ws-map-tile[data-ws-id="${a.id}"]`).press('Enter');
+    await expect(page).toHaveURL(new RegExp(`/workspaces/${a.folder_slug}`));
+    await expect(page.locator('#workspaceCommandView')).toBeVisible();
     expect(await agentNames(request)).toEqual(agents);
     expect((await workspace(request, groupID)).agent_instances || []).toEqual([]);
-    await hire.click();
+    await page.goto(`/workspaces/${created.folder_slug}`);
     await form.getByRole('button', { name: 'Hire manager' }).click();
-    await expect(form).toBeHidden();
-    await expect(hire).toHaveCount(0);
+    await expect(page.locator(`[data-member-id="${b.id}"]:visible`)).toBeVisible();
+    await expect(form).toHaveCount(0);
     const updated = await workspace(request, groupID);
     expect(updated.agent_instances).toEqual([
       expect.objectContaining({ role_id: 'group-manager', entry_point: true })
@@ -129,11 +125,12 @@ test('nested partial placement keeps its parent and names moved, refused and unv
     members.push(await seed(request, name, { parent_id: parent.id }));
   let nestedID = '';
   try {
+    const hired = await request.put(`/api/workspaces/${parent.id}/roles/group-manager`, {
+      data: { mode: 'create', name: `Studio Lead ${parent.id}` }
+    });
+    expect(hired.ok(), await hired.text()).toBeTruthy();
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.goto(`/workspaces/${parent.folder_slug}?mode=map`);
-    await expect(
-      page.getByRole('button', { name: 'Hire a group manager', exact: true })
-    ).toBeVisible();
     const dialog = await selectOnMap(
       page,
       members.map(member => member.id)

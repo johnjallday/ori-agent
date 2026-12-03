@@ -955,7 +955,7 @@ func TestExplicitUnstaffedGroup(t *testing.T) {
 		t.Fatal(err)
 	}
 	ws, err := h.store.GetWorkspace(context.Background(), created.Folder.ID)
-	if err != nil || !ws.IsGroup() || ws.SharedData[optionalGroupManagerKey] != true || len(ws.AgentInstances) != 0 {
+	if err != nil || !ws.IsGroup() || ws.SharedData[deferredGroupManagerKey] != true || len(ws.AgentInstances) != 0 {
 		t.Fatalf("unexpected group: %#v, %v", ws, err)
 	}
 	if _, exists := h.agentStore.GetAgent("Client work Manager"); exists {

@@ -36,9 +36,15 @@ and ignored.
 (Blueprint → Details → Group Roster → Review) and never joins a program. A
 managed template goes Blueprint → Details → Team → Review. Its commit creates no
 agent; the Team step's choices are applied afterward (see
-[Staffing after the commit](#staffing-after-the-commit)). Selected-member
-grouping and guided setup have no choice to make, so they start at Details and
-have no Team step.
+[Staffing after the commit](#staffing-after-the-commit)). Guided setup starts
+at Details and has no Team step.
+
+**Group selected** uses a name dialog, not the template wizard. It creates the
+group without a manager and moves the selected members without changing their
+teams. Opening that group (including a bookmarked subpage) shows manager setup
+until its own manager is hired. Cancel returns to the Home map. Group chats,
+runs and scheduled work have the same manager requirement as an ordinary
+workspace; the member workspaces remain directly accessible.
 
 ## Eligibility and catalog
 

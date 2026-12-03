@@ -63,7 +63,7 @@ export function compactTeamHTML(c) {
       ? '<p>Team information is not yet available.</p>'
       : rows
         ? '<ul class="ws-cmd-team-list">' + rows + '</ul>'
-        : c.teamExpanded || optionalGroupManagerRole(c)
+        : c.teamExpanded
           ? ''
           : '<div class="ws-cmd-team-empty">' + c.emptyRosterHireHTML() + '</div>') +
     (c.teamExpanded && !unknown
@@ -142,28 +142,6 @@ export function setupProjectsChipHTML(state, memberCount) {
   );
 }
 
-export function optionalGroupManagerRole(c) {
-  if (c.page?.workspace?.shared_data?.optional_group_manager !== true) return null;
-  return c.roleRoster?.roles?.find(
-    role =>
-      role.role_id === 'group-manager' &&
-      role.state === 'empty' &&
-      !role.needs_clear &&
-      !role.read_only
-  );
-}
-
-export function groupHireButtonHTML(c) {
-  return optionalGroupManagerRole(c)
-    ? '<button type="button" class="ws-cmd-nav-btn" data-cmd-add-agent data-cmd-hire-role="group-manager" aria-haspopup="dialog">Hire a group manager</button>'
-    : '';
-}
-
-export function groupHireScopeHTML(c) {
-  const role = optionalGroupManagerRole(c);
-  return role ? `<p class="small mb-1">${text(role.description)}</p>` : '';
-}
-
 export function linkedWorkspacesHTML(c) {
   if (!c.isGroupWorkspace()) return '';
   return (
@@ -171,10 +149,7 @@ export function linkedWorkspacesHTML(c) {
     '<div class="ws-cmd-linked-actions"><button type="button" class="ws-cmd-agent-action" data-cmd-member-inventory>Member inventory</button>' +
     addWorkspaceMenuHTML(c) +
     '</div>' +
-    '</header>' +
-    groupHireButtonHTML(c) +
-    groupHireScopeHTML(c) +
-    '<div data-cmd-members-host><p>Workspace membership is loading or unavailable.</p></div></section>'
+    '</header><div data-cmd-members-host><p>Workspace membership is loading or unavailable.</p></div></section>'
   );
 }
 
@@ -262,12 +237,11 @@ export function overviewHTML(c) {
   return (
     '<div class="ws-cmd-layout ws-cmd-overview"><main class="ws-cmd-main">' +
     (c.musicHome ? '<div data-music-dashboard-slot></div>' : '') +
-    (optionalGroupManagerRole(c) ? linkedWorkspacesHTML(c) : '') +
     c.renderWorkFirst() +
     c.renderUnstaffedBanner() +
     c.renderMissionPanel() +
     c.renderFollowUpsHost() +
-    (optionalGroupManagerRole(c) ? '' : linkedWorkspacesHTML(c)) +
+    linkedWorkspacesHTML(c) +
     '</main><aside class="ws-cmd-context">' +
     compactTeamHTML(c) +
     conversationsHTML(c) +
@@ -394,9 +368,7 @@ export function bindOverview(c) {
       void c.addSharedAssistantFromOffer(shared);
       return;
     }
-    const hire = event.target.closest(
-      '.ws-cmd-team-empty [data-cmd-add-agent], .ws-cmd-linked-workspaces [data-cmd-hire-role]'
-    );
+    const hire = event.target.closest('.ws-cmd-team-empty [data-cmd-add-agent]');
     if (hire) c.requestHire(hire.getAttribute('data-cmd-hire-role'));
   });
   root.addEventListener('keydown', event => {

@@ -442,7 +442,9 @@ func bootstrapWithGoal(input *workspaceBootstrapRequest, goal string) *workspace
 // folderDigestEntryPoint is the EntryPoint a "show me a folder" create sends.
 const folderDigestEntryPoint = "folder_digest"
 
-const optionalGroupManagerKey = "optional_group_manager"
+// Keep the original on-disk marker: deferring the hire is a creation
+// choice, not an exemption from the workspace's work-admission check.
+const deferredGroupManagerKey = "optional_group_manager"
 
 func (req *createWorkspaceRequest) UnmarshalJSON(data []byte) error {
 	type requestAlias createWorkspaceRequest
@@ -1421,7 +1423,7 @@ func buildCreateWorkspace(req createWorkspaceRequest, kind session.WorkspaceKind
 		Tags:        tags,
 	}
 	if req.UnstaffedGroup {
-		ws.SharedData = map[string]any{optionalGroupManagerKey: true}
+		ws.SharedData = map[string]any{deferredGroupManagerKey: true}
 	}
 	if templateResolved {
 		ws.Tags = agentworkspace.MergeWorkspaceTags(ws.Tags, tmpl.Tags)
