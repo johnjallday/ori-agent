@@ -2,6 +2,7 @@ package chathttp
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/logger"
@@ -30,6 +31,34 @@ func (p *WorkspaceToolProvider) panelTurn() *chatTurnRecord {
 		return nil
 	}
 	return p.replyOffer.turn
+}
+
+// conversationNotePrompt is what the agent is told about notes in the owner's
+// drawer turn with the entry agent, the same turns whose saves are recorded:
+// the owner sees a link to each saved note under the reply (FR39), and the
+// conversation's note by name and id, so a change goes to that note instead
+// of a new one (FR38). Other turns get nothing here, since no link shows
+// there; a failed read leaves the note out.
+func (h *Handler) conversationNotePrompt(ctx context.Context, ag *resolvedChatAgent, sessionID string) string {
+	if ag == nil || ag.WorkspaceTools.panelTurn() == nil || strings.TrimSpace(sessionID) == "" {
+		return ""
+	}
+	prompt := "## Notes in this conversation\n" +
+		"The owner sees a link under your reply to every note you create or change in this turn, so your reply does not need a sentence announcing the save. " +
+		"Never claim a save the tool did not make."
+	marks, ok := h.sessionStore.(session.ReplyMarkStore)
+	if !ok {
+		return prompt
+	}
+	note, err := marks.ConversationNote(ctx, sessionID)
+	if err != nil || note == nil {
+		return prompt
+	}
+	return prompt + "\n\n" +
+		"This conversation already has a note: name=" + strconv.Quote(sanitizeWorkspaceSnapshotText(note.NoteName, workspaceSnapshotTextLimit)) +
+		" note_id=" + strconv.Quote(note.NoteID) + ".\n" +
+		"When your reply belongs to the same subject, change that note with workspace_save_note and this note_id, writing the whole note, instead of creating another. " +
+		"Create a separate note only for a different subject or when the owner asks for one."
 }
 
 // turnNoteOperation is the record id of one note saved by one reply's turn, so

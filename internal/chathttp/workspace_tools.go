@@ -682,11 +682,20 @@ func (p *WorkspaceToolProvider) buildWorkspaceNoteReferenceGuidance(ctx context.
 
 // --- workspace_save_note (write) ---
 
+// saveNoteToolDescription is where every workspace agent learns to keep one
+// note per subject (conversation-note FR36, FR37). It is built for
+// every turn, so Managers created before this guidance get it too (FR40). It
+// speaks of subjects, so an agent that keeps one note per song or per meeting
+// keeps doing so.
+const saveNoteToolDescription = "Create or update a note in the current workspace. Provide name and content to create a new note, or note_id with content to update an existing one. " +
+	"Keep one note per subject: before creating a note, look for one about the same subject (this conversation's note first, then workspace_notes) and update it instead; create a separate note only for a different subject or when the owner asks for one. " +
+	"Updating replaces the note's whole content, so send the whole note: keep everything that is still true and put new facts where they belong."
+
 func (p *WorkspaceToolProvider) saveNoteTool() toolapi.Tool {
 	return &nativeUtilityTool{
 		definition: toolapi.ToolDefinition{
 			Name:        "workspace_save_note",
-			Description: "Create or update a note in the current workspace. Provide name and content to create a new note, or note_id with content to update an existing one.",
+			Description: saveNoteToolDescription,
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{

@@ -1318,6 +1318,11 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	if songFacts := h.songFactsPromptSection(ctx, normalizedRouteContext.WorkspaceID, current); songFacts != "" {
 		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + songFacts)
 	}
+	// The conversation's note, in the owner's drawer turn with the entry agent
+	// (conversation-note FR38), so a change goes to it by id.
+	if conversationNote := h.conversationNotePrompt(ctx, ag, sessionID); conversationNote != "" {
+		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + conversationNote)
+	}
 	if adviceOnly {
 		// Generic workspace context advertises tools for looking things up. A
 		// placement question is advice from saved evidence, never a request to look.

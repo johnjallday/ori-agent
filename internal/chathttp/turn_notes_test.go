@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/agent"
 	"github.com/johnjallday/ori-agent/internal/session"
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 // turnNotesFixture is a drawer turn with the entry agent: a workspace note
@@ -191,6 +193,64 @@ func TestTurnNotes_ATypedSaveFromAReplyItCannotPlaceGoesOnItsOwnReply(t *testing
 	kept, err := f.store.(session.ReplyMarkStore).KeptReplyNotes(context.Background(), "sess-manager")
 	if err != nil || len(kept) != 1 || kept[0].MessageID != confirming || kept[0].Kind != session.ReplyNoteSaved {
 		t.Fatalf("records = %+v, %v (confirming %s)", kept, err, confirming)
+	}
+}
+
+// conversation-note group 4: the guidance every workspace agent gets each turn
+// (FR35–FR40), worded by subject, and the conversation's note named only in
+// the owner's drawer turn (FR38).
+func TestTurnNotes_EveryTurnSaysOneNotePerSubjectAndToWriteTheWholeNote(t *testing.T) {
+	wsStore := workspace.NewInMemoryStore()
+	ws := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Songs", Agents: []string{"Manager"}})
+	if err := wsStore.Save(ws); err != nil {
+		t.Fatal(err)
+	}
+	prompt := buildWorkspaceSnapshotPrompt(context.Background(), normalizedChatRouteContext{Surface: "workspace_detail", WorkspaceID: ws.ID}, wsStore, &mockWorkspaceSnapshotSessionStore{})
+	for _, want := range []string{
+		"emit a workspace_save_note tool_call to save it without being asked. Mention a save only after the call returns.",
+		"Keep one note per subject.",
+		"first this conversation's note",
+		"Create a separate note only when the subject is different or the owner asks for a separate note.",
+		"Changing a note replaces its whole content, so write the whole note",
+		"NEVER claim you saved, created, or modified something without actually making the corresponding function call.",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt lacks %q", want)
+		}
+	}
+	if strings.Contains(prompt, "then tell the user you did after the call returns") || strings.Contains(prompt, "sees a link") {
+		t.Fatal("the shared prompt asks for a save sentence, or promises a link outside the drawer")
+	}
+	description := NewWorkspaceToolProvider(nil, nil, ws.ID).saveNoteTool().Definition().Description
+	for _, want := range []string{"Keep one note per subject", "Updating replaces the note's whole content, so send the whole note"} {
+		if !strings.Contains(description, want) {
+			t.Fatalf("tool description lacks %q: %s", want, description)
+		}
+	}
+}
+
+func TestTurnNotes_TheConversationsNoteIsNamedOnlyInTheDrawerTurn(t *testing.T) {
+	f := newTurnNotesFixture(t)
+	ag := &resolvedChatAgent{Agent: &agent.Agent{}, WorkspaceTools: f.p}
+	// No note yet: the drawer turn is still told about the link (FR39).
+	got := f.h.conversationNotePrompt(f.ctx, ag, "sess-manager")
+	if !strings.Contains(got, "The owner sees a link under your reply") || strings.Contains(got, "already has a note") {
+		t.Fatalf("a conversation with no note: %q", got)
+	}
+	created := f.save(t, `{"name":"Duck dinner \"for four\"","content":"Menu"}`)
+	f.h.storeMessageInSession(f.ctx, "sess-manager", "assistant", "Saved the menu.")
+	got = f.h.conversationNotePrompt(f.ctx, ag, "sess-manager")
+	for _, want := range []string{"## Notes in this conversation", "Never claim a save the tool did not make.", `name="Duck dinner \"for four\""`, `note_id="` + created["id"].(string) + `"`, "change that note with workspace_save_note and this note_id"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("prompt lacks %q: %s", want, got)
+		}
+	}
+	// A ticket's chat, a task run or another provider without the slot: nothing.
+	if got := f.h.conversationNotePrompt(f.ctx, &resolvedChatAgent{Agent: &agent.Agent{}, WorkspaceTools: NewWorkspaceToolProvider(f.store, nil, f.ws)}, "sess-manager"); got != "" {
+		t.Fatalf("a turn outside the drawer was told: %q", got)
+	}
+	if got := f.h.conversationNotePrompt(f.ctx, nil, "sess-manager"); got != "" {
+		t.Fatalf("no agent: %q", got)
 	}
 }
 
