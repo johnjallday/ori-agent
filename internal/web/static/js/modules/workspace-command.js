@@ -16135,8 +16135,8 @@ export class WorkspaceCommandView {
     const memberIDs = topLevelIds(ids, rows);
     if (!memberIDs.length) return false;
     const selection = {
-      ids: memberIDs,
-      names: memberIDs.map(id => rows.find(row => row && row.id === id)?.name || 'Workspace')
+      ids: [...ids],
+      names: ids.map(id => rows.find(row => row && row.id === id)?.name || 'Workspace')
     };
     const map = window.OriWorkspaceMap || null;
     const anchors =
@@ -16159,7 +16159,7 @@ export class WorkspaceCommandView {
         this.pendingDetachmentSelectionId = String(created.groupId || '');
         const outcome = await moveMembersIntoGroup(
           { id: created.groupId, name: created.folder?.name },
-          selection.ids,
+          memberIDs,
           this.detachmentBulkContext()
         );
         if (map && typeof map.adoptNewGroup === 'function') {

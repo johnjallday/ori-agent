@@ -456,7 +456,9 @@ test.describe('Home workspace cockpit', () => {
     await skipOnboarding(page);
   });
 
-  test('routes Map and Tree Group actions through the shared creator', async ({ page }) => {
+  test('groups a selection directly but keeps empty Map and Tree creation in the wizard', async ({
+    page
+  }) => {
     await ensureWorkspace(page);
     const second = await page.request.post('/api/workspaces', {
       data: { name: `Second groupable workspace ${Date.now()}`, workspace_preset: 'general' }
@@ -468,11 +470,10 @@ test.describe('Home workspace cockpit', () => {
     await page.locator('#cockpitMap [data-ws-check]').nth(0).click();
     await page.locator('#cockpitMap [data-ws-check]').nth(1).click();
     await page.getByRole('button', { name: 'Group selected', exact: true }).click();
-    await expect(page.locator('#addFolderModal')).toBeVisible();
-    await expect(page.locator('#workspaceCreatorKindFixedNotice')).toContainText(
-      'keeps that choice fixed'
-    );
-    await dismissCreator(page);
+    const selected = page.getByRole('dialog', { name: 'Group selected' });
+    await expect(selected.getByLabel('Group name')).toBeFocused();
+    await expect(page.locator('#addFolderModal')).toBeHidden();
+    await selected.getByRole('button', { name: 'Cancel' }).click();
 
     // The optional group action goes straight to Group; Files has its own shortcut.
     await expect(page.getByRole('button', { name: 'Create Group', exact: true })).toHaveCount(0);
@@ -497,38 +498,23 @@ test.describe('Home workspace cockpit', () => {
     await expect(memberRow).toHaveAttribute('aria-checked', 'true');
     await expect(page.getByRole('button', { name: 'Group selected', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Group selected', exact: true }).click();
-    await expect(page.locator('#addFolderModal')).toBeVisible();
-    await expect(page.locator('#workspaceCreatorKindFixedNotice')).toContainText(
-      'keeps that choice fixed'
-    );
-    await page
-      .locator('#folderNameInput')
-      .fill(`Reviewed Tree Group ${Date.now()}-${Math.random().toString(36).slice(2, 7)}`);
-    await page.locator('#wizardNextBtn').click();
-    // The creator reviews the group's Manager before it will go on to Review.
-    const creator = page.locator('#addFolderModal');
-    await creator.locator('[data-team-agent-setup]').click();
-    await expect(page.locator('#addAgentModal')).toBeVisible();
-    await page.locator('#createAgentBtn').click();
-    await expect(page.locator('#addAgentModal')).toBeHidden();
-    // The nested agent dialog restores this Bootstrap owner asynchronously.
-    // Wait for its show transition so a fast successful create can hide it.
-    await expect(creator).toHaveCSS('opacity', '1');
-    await creator.getByRole('button', { name: 'Review →' }).click();
-    await expect(page.locator('#workspaceReviewSummary')).toContainText(
-      'top-level workspace will move'
-    );
+    await expect(selected).toContainText('Second groupable workspace');
+    await selected.getByLabel('Group name').fill(`Tree Group ${Date.now()}`);
     const groupCreated = page.waitForResponse(
       response =>
         response.request().method() === 'POST' &&
         new URL(response.url()).pathname === '/api/workspaces'
     );
-    await page.locator('#createFolderBtn').click();
+    await selected.getByRole('button', { name: 'Create group' }).click();
     const createdResponse = await groupCreated;
     expect(createdResponse.ok(), await createdResponse.text()).toBeTruthy();
     const body = await createdResponse.json();
     const groupID = body?.folder?.id as string;
-    await expect(page.locator('#addFolderModal')).toBeHidden();
+    expect(body.folder.agent_instances || []).toEqual([]);
+    await expect(selected).toBeHidden();
+    await expect(page.getByRole('button', { name: 'Open group', exact: true })).toBeVisible();
+    await expect(page.locator('#cockpitTree')).toBeVisible();
+    await page.screenshot({ path: 'tasks/evidence-group-selected-hire-later/tree-created.png' });
     await expect
       .poll(async () => {
         const list = await (await page.request.get('/api/workspaces')).json();
