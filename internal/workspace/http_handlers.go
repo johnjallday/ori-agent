@@ -63,6 +63,9 @@ type HTTPHandler struct {
 	// link's access changed. Optional: without it the change takes effect when
 	// the next turn resolves the workspace's connections.
 	filesystemConnections filesystemConnectionRefresher
+	// linkedFolderLooks starts the lead's look at a folder linked from a door.
+	// Optional: without it a link is a plain link.
+	linkedFolderLooks LinkedFolderLooks
 }
 
 // NewHTTPHandler creates a new HTTP handler

@@ -261,7 +261,11 @@ func (h *Handler) addWorkspaceFolderPresentation(payload map[string]any, ws *ses
 	if full != nil {
 		// What agents can do in a linked folder, and whether it is there. A
 		// folder the record of access does not know is left unmarked.
-		payload["link_access"] = full.PreviewLinkedFolder()
+		preview := full.PreviewLinkedFolder()
+		// The Link a folder dialog says the lead looks around first only where
+		// a look will start (link-folder-look PRD 3).
+		preview.Look = h.folderManager != nil && h.folderManager.WillLookLinked(LinkedLookOwner(full), full.ID)
+		payload["link_access"] = preview
 		drawn := h.foldersDrawnOnMap(full)
 		for _, ref := range refs {
 			refID, _ := ref["id"].(string)

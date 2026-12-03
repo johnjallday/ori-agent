@@ -497,6 +497,10 @@ type LinkedFolderPreview struct {
 	// could change files.
 	Commander bool   `json:"commander,omitempty"`
 	Reason    string `json:"reason,omitempty"`
+	// Look says that linking a folder here from a door starts the lead's look
+	// at it (link-folder-look); the dialog says so only then. Set by the
+	// handler that has the folder agent, never by the workspace itself.
+	Look bool `json:"look,omitempty"`
 }
 
 // PreviewLinkedFolder reports what a new writable link would grant.
