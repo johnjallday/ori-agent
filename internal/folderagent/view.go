@@ -185,11 +185,12 @@ const ActionStartNext = "start_next"
 
 // PlanView is the one-consent plan card's content.
 type PlanView struct {
-	Branches []HomeBranch                       `json:"branches,omitempty"`
-	Stage    foldermap.Stage                    `json:"stage"`
-	Lines    []personalassistant.FolderPlanLine `json:"lines"`
-	Digest   string                             `json:"digest"`
-	Runnable bool                               `json:"runnable"`
+	RuleChoices []RuleChoice                       `json:"rule_choices,omitempty"`
+	Branches    []HomeBranch                       `json:"branches,omitempty"`
+	Stage       foldermap.Stage                    `json:"stage"`
+	Lines       []personalassistant.FolderPlanLine `json:"lines"`
+	Digest      string                             `json:"digest"`
+	Runnable    bool                               `json:"runnable"`
 	// Unavailable explains why a plan cannot run yet.
 	Unavailable string `json:"unavailable,omitempty"`
 	// Selected are the handles of the steps this plan includes.
@@ -248,7 +249,7 @@ func planViewOf(plan Plan) *PlanView {
 	if alternatives == nil {
 		alternatives = []Alternative{}
 	}
-	return &PlanView{Branches: plan.Branches, Stage: plan.Stage, Lines: plan.Lines, Digest: plan.Digest, Runnable: plan.Runnable,
+	return &PlanView{RuleChoices: plan.RuleChoices, Branches: plan.Branches, Stage: plan.Stage, Lines: plan.Lines, Digest: plan.Digest, Runnable: plan.Runnable,
 		Unavailable: plan.Unavailable, Selected: plan.Selected, Source: plan.Source, Words: plan.Words,
 		WordsRaw: plan.WordsRaw, Steps: steps, Excluded: plan.Excluded, DefaultReason: plan.DefaultReason,
 		ReorderNote: plan.ReorderNote, Installs: installs, Hires: hires, HiresNote: plan.HiresNote, Assurance: plan.Assurance,
@@ -511,6 +512,9 @@ const (
 // Plan is a Set it up plan: the steps in effect, in order, and the host's
 // lines for them.
 type Plan struct {
+	RuleChoices   []RuleChoice
+	RuleIDs       []string
+	RuleRevision  string
 	Branches      []HomeBranch
 	BranchLook    string
 	branchStale   bool
@@ -732,6 +736,10 @@ func BuildPlan(rec Record, selected []string) Plan {
 		plan.Stage = linkedStage(rec.Stage)
 	}
 	steps := rec.steps(rec.Facts, rec.Candidates)
+	if len(rec.RuleChoices) > 0 {
+		steps = append(steps, rec.ruleStep())
+		plan.RuleChoices = rec.RuleChoices
+	}
 	byHandle := make(map[string]int, len(steps))
 	handleOf := make(map[string]string, len(steps))
 	for i, s := range steps {
@@ -769,8 +777,17 @@ func BuildPlan(rec Record, selected []string) Plan {
 	base := defaultOrder
 	if len(agentOrder) > 0 {
 		base, plan.Source = agentOrder, PlanByAgent
+		if len(rec.RuleChoices) > 0 {
+			base = append(base, StepRules)
+		}
 	} else {
 		plan.DefaultReason = defaultReason(rec)
+		if len(steps) == 1 && steps[0].Kind == StepRules {
+			// The optional rule drafts arrive after the model sees the step
+			// catalog. Its plan can truthfully have said there were no steps.
+			plan.Words, plan.WordsRaw = "", ""
+			plan.DefaultReason = "Choose the suggested rules you want agents to follow in this workspace."
+		}
 		if placeByDefault {
 			plan.DefaultReason = "A folder of many projects gets a place of its own first. The other ways are below."
 		}
@@ -857,6 +874,10 @@ func BuildPlan(rec Record, selected []string) Plan {
 		step := steps[byHandle[h]]
 		plan.Selected = append(plan.Selected, h)
 		bounds = append(bounds, bound{handle: h, start: len(plan.Lines)})
+		if step.Kind == StepRules {
+			plan.bindRules(rec, selected)
+			continue
+		}
 		if step.Kind == folderlook.StepGroup {
 			stage = foldermap.StageGroup
 			plan.Lines = append(plan.Lines, groupLines(rec)...)
@@ -944,6 +965,9 @@ func BuildPlan(rec Record, selected []string) Plan {
 	}
 	if stage != "" {
 		plan.Stage = stage
+	} else if len(plan.RuleIDs) > 0 {
+		// A rules-only selection never authorizes the stage inferred from files.
+		plan.Stage = foldermap.StageFolder
 	}
 	plan.Runnable = len(plan.Lines) > 0
 	if !plan.Runnable {
@@ -963,7 +987,7 @@ func BuildPlan(rec Record, selected []string) Plan {
 			plan.Unavailable = folderlook.PolicyLine(rec.RootPolicy)
 		}
 		for _, id := range selected {
-			if _, ok := handleOf[strings.TrimSpace(id)]; !ok {
+			if _, ok := handleOf[strings.TrimSpace(id)]; !ok && !knownRuleOmission(id, rec.RuleChoices) {
 				plan.Runnable = false
 				plan.Unavailable = "The plan changed. Reopen the report and confirm the current choices."
 			}
@@ -1245,6 +1269,9 @@ func addOnLine(c folderlook.Candidate, workspaceName string) personalassistant.F
 
 func planDigest(plan Plan) string {
 	lines := append([]personalassistant.FolderPlanLine{{Kind: "stage", Name: string(plan.Stage)}, {Kind: "source", Name: plan.Source}}, plan.Lines...)
+	if len(plan.RuleIDs) > 0 {
+		lines = append(lines, personalassistant.FolderPlanLine{Kind: StepRules, Name: strings.Join(plan.RuleIDs, ","), Detail: plan.RuleRevision})
+	}
 	if plan.PolicyBinding != "" {
 		lines = append(lines, personalassistant.FolderPlanLine{Kind: "root_policy", Name: plan.PolicyBinding})
 	}

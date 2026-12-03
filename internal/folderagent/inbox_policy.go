@@ -154,6 +154,7 @@ func (s *Service) effectiveRecord(rec *Record) *Record {
 	}
 	identity := s.rootIdentity(rec)
 	copy.RootPolicy, copy.PolicyBinding = identity.Policy, identity.Binding
+	s.readRuleChoices(&copy)
 	if identity.Policy != folderlook.RootOrdinary {
 		copy.Candidates = folderlook.CandidatesForPolicy(identity.Policy, rec.Facts, folderlook.Readiness{})
 		copy.Stage = "folder"

@@ -241,6 +241,9 @@ type PremiseAnswer struct {
 
 // Record is one folder workspace's state.
 type Record struct {
+	RuleSource     string                    `json:"rule_source,omitempty"` // key only, never draft text
+	RuleChoices    []RuleChoice              `json:"-"`
+	RuleRevision   string                    `json:"-"`
 	LooseDocuments *LooseDocumentObservation `json:"loose_documents,omitempty"`
 	AssignedLink   string                    `json:"assigned_link,omitempty"` // existing workspace; recheck before a walk
 	// Link names the directory reference of a folder linked to an ordinary
