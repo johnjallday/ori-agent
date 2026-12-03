@@ -3181,6 +3181,29 @@ body.home-command-page .personal-assistant-launcher__status[data-tone="info"] {
   overflow-wrap: anywhere;
 }
 
+/* Undo after a changed note's link (conversation-note): a quiet text button,
+   never a filled one, still a 44px target. */
+.personal-assistant-message__keep-undo {
+  border-color: transparent;
+  padding: 0 6px;
+  color: var(--pa-ink-dim, var(--ori-ink));
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.personal-assistant-message__keep-undo:hover,
+.personal-assistant-message__keep-undo:focus-visible {
+  color: var(--ori-ink);
+}
+
+/* What the line says before its control or receipts: "Undone. …", or why
+   Undo did not happen. */
+.personal-assistant-message__keep > .personal-assistant-message__keep-status {
+  margin: 0 0 2px;
+  overflow-wrap: anywhere;
+}
+
 /* An entry agent's one offer under its reply (personal-assistant-reply-offer.js):
    the question, one filled button whose text is the message it sends, and
    Not now. The only filled button in the reply. */

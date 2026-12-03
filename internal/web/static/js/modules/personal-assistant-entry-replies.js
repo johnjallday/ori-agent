@@ -44,6 +44,12 @@ export const RECEIPT_WORDS_BY_KIND = Object.freeze({
   updated: 'Updated: ',
   added: 'Added to: '
 });
+// Undo, once, from the reply that changed the note (conversation-note FR12–FR17).
+export const UNDO_LABEL = 'Undo';
+export const UNDO_CHANGED = 'This note has changed since, so it was not undone.';
+export const UNDO_FAILED = 'The note could not be undone. Nothing was changed.';
+export const NOTE_GONE = 'That note no longer exists. Nothing was changed.';
+export const undoneWords = name => `Undone. ${text(name) || 'The note'} is as it was before.`;
 export const NAME_REQUIRED = 'Give the note a name.';
 export const SAVE_FAILED = 'The note could not be saved. Nothing was saved.';
 // No answer came back, so whether it was saved is not known. Trying again is
@@ -229,6 +235,21 @@ function button(doc, label, className) {
   return node;
 }
 
+/** The outcome of pressing Undo, as the line shows it. */
+export function undoOutcome(status, body) {
+  if (status >= 200 && status < 300 && text(body?.undone?.note_id)) {
+    return {
+      kind: 'undone',
+      name: text(body.undone.name),
+      records: Array.isArray(body.reply_notes) ? body.reply_notes : [],
+      conversationNote: body.conversation_note || null
+    };
+  }
+  if (body?.error === 'note_changed') return { kind: 'changed', message: UNDO_CHANGED };
+  if (body?.error === 'note_missing') return { kind: 'missing', message: NOTE_GONE };
+  return { kind: 'failed', message: UNDO_FAILED };
+}
+
 /** The words a receipt starts with, by what happened. */
 export function receiptWords(kind) {
   return RECEIPT_WORDS_BY_KIND[text(kind)] || RECEIPT_WORDS;
@@ -263,6 +284,7 @@ function keepLine(row, { doc, win, fetchImpl }) {
   const state = {
     latest: false,
     receipts: [],
+    undoing: false,
     operationID: '',
     saving: false,
     typed: '',
@@ -297,7 +319,17 @@ function keepLine(row, { doc, win, fetchImpl }) {
     });
   }
 
-  function showControl({ focus = false } = {}) {
+  // A sentence the line says before its control or receipts, announced.
+  function noticeOf(words) {
+    if (!words) return [];
+    const notice = element(doc, 'p', 'personal-assistant-message__keep-status', words);
+    notice.dataset.replyKeepNotice = '';
+    notice.setAttribute('role', 'status');
+    notice.setAttribute('aria-live', 'polite');
+    return [notice];
+  }
+
+  function showControl({ focus = false, notice = '' } = {}) {
     const control = button(doc, '', 'personal-assistant-message__keep-open');
     control.dataset.replyKeepOpen = '';
     const icon = element(doc, 'i', 'bi bi-journal-plus');
@@ -310,7 +342,7 @@ function keepLine(row, { doc, win, fetchImpl }) {
       control.classList.add('personal-assistant-message__keep-open--icon');
     }
     control.addEventListener('click', () => void organize());
-    line.replaceChildren(control);
+    line.replaceChildren(...noticeOf(notice), control);
     line.dataset.replyKeepState = 'control';
     if (focus) control.focus();
   }
@@ -529,25 +561,86 @@ function keepLine(row, { doc, win, fetchImpl }) {
 
   /**
    * One receipt per note, in the order saved: what happened, then the note's
-   * current name as a link (conversation-note FR3, FR5).
+   * current name as a link (conversation-note FR3, FR5), then "Undo" while
+   * that change is still the note's latest (FR12). `focus` is true for the
+   * first link, or the id of the note whose link takes focus.
    */
-  function showReceipts(receipts, { focus = false } = {}) {
+  function showReceipts(receipts, { focus = false, notice = '' } = {}) {
     state.receipts = receipts;
-    const links = [];
+    const links = new Map();
     const entries = receipts.map(receipt => {
+      const noteID = text(receipt.note_id);
       const words = element(doc, 'p', 'personal-assistant-message__keep-receipt');
-      words.dataset.replyNoteId = text(receipt.note_id);
+      words.dataset.replyNoteId = noteID;
       words.dataset.replyNoteKind = text(receipt.kind) || 'turned';
       const link = element(doc, 'a', 'personal-assistant-message__keep-link', text(receipt.name));
-      link.href = text(receipt.href) || `/notes/${encodeURIComponent(receipt.note_id)}`;
-      link.addEventListener('click', event => openNote(event, text(receipt.note_id), win));
+      link.href = text(receipt.href) || `/notes/${encodeURIComponent(noteID)}`;
+      link.addEventListener('click', event => openNote(event, noteID, win));
       words.append(doc.createTextNode(receiptWords(receipt.kind)), link);
-      links.push(link);
+      if (receipt.undo === true && /^(updated|added)$/.test(text(receipt.kind))) {
+        const undoButton = button(doc, UNDO_LABEL, 'personal-assistant-message__keep-undo');
+        undoButton.dataset.replyNoteUndo = '';
+        undoButton.setAttribute('aria-label', `${UNDO_LABEL} the change to ${text(receipt.name)}`);
+        undoButton.addEventListener('click', () => void undo(receipt, undoButton));
+        words.append(' ', undoButton);
+      }
+      if (!links.has(noteID)) links.set(noteID, link);
       return words;
     });
-    line.replaceChildren(...entries);
+    line.replaceChildren(...noticeOf(notice), ...entries);
     line.dataset.replyKeepState = 'kept';
-    if (focus) links[0]?.focus();
+    if (focus === true) links.values().next().value?.focus();
+    else if (focus) (links.get(focus) || links.values().next().value)?.focus();
+  }
+
+  /** Puts the note back as it was before this reply's change (FR14–FR17). */
+  async function undo(receipt, undoButton) {
+    if (state.undoing) return;
+    state.undoing = true;
+    undoButton.disabled = true;
+    undoButton.setAttribute('aria-busy', 'true');
+    const noteID = text(receipt.note_id);
+    let outcome;
+    let body = null;
+    try {
+      const response = await fetchImpl(`${sessionPath()}/reply-notes/undo`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ message_id: messageID(), note_id: noteID })
+      });
+      try {
+        body = await response.json();
+      } catch (_) {
+        body = null;
+      }
+      outcome = undoOutcome(response.status, body);
+    } catch (_) {
+      outcome = undoOutcome(0, null);
+    }
+    state.undoing = false;
+    const others = state.receipts.filter(r => text(r.note_id) !== noteID);
+    if (outcome.kind === 'undone') {
+      // The reply is no longer in that note: its record went with the change.
+      const notice = undoneWords(outcome.name || receipt.name);
+      const left = outcome.records.filter(r => text(r?.note_id));
+      if (left.length) showReceipts(left, { notice, focus: true });
+      else showControl({ focus: true, notice });
+      return;
+    }
+    if (outcome.kind === 'missing') {
+      if (others.length) showReceipts(others, { notice: outcome.message, focus: true });
+      else showControl({ focus: true, notice: outcome.message });
+      return;
+    }
+    if (outcome.kind === 'changed') {
+      // Only the latest change can be undone; this one no longer is.
+      const stale = state.receipts.map(r =>
+        text(r.note_id) === noteID ? { ...r, undo: false } : r
+      );
+      showReceipts(stale, { notice: outcome.message, focus: noteID });
+      return;
+    }
+    showReceipts(state.receipts, { notice: outcome.message, focus: noteID });
   }
 
   const api = {

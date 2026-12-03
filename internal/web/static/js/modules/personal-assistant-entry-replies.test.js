@@ -3,17 +3,22 @@ import assert from 'node:assert/strict';
 
 import {
   NAME_REQUIRED,
+  NOTE_GONE,
   ORGANIZE_FAILED,
   SAVE_FAILED,
   SAVE_UNCONFIRMED,
   TURN_LABEL,
+  UNDO_CHANGED,
+  UNDO_FAILED,
+  UNDO_LABEL,
   decorateEntryReplies,
   defaultNoteName,
   draftOutcome,
   isStructuredReply,
   keepOutcome,
   keepableRow,
-  plainLine
+  plainLine,
+  undoOutcome
 } from './personal-assistant-entry-replies.js';
 import { rememberMessageText } from './reply-markdown.js';
 
@@ -626,7 +631,7 @@ test('a reply whose turn saved notes lists each one with its own words and no bu
   assert.equal(latest.dataset.replyKeepState, 'kept');
   assert.deepEqual(
     latest.children.map(entry => entry.textContent),
-    ['Saved as a note: Stock ratios', 'Updated: Duck dinner for four']
+    ['Saved as a note: Stock ratios', 'Updated: Duck dinner for four Undo']
   );
   assert.equal(latest.querySelector('[data-reply-keep-open]'), null, 'no button (FR4)');
   assert.equal(latest.children[1].dataset.replyNoteKind, 'updated');
@@ -650,7 +655,7 @@ test('a typed save puts its receipt on the reply it saved; a reload shows every 
     newNotes: [{ message_id: 'a1', note_id: 'n1', name: 'Menu', kind: 'added', undo: true }]
   });
   const [first, , confirming] = conversation.children;
-  assert.equal(first.querySelector('[data-reply-keep]').textContent, 'Added to: Menu');
+  assert.equal(first.querySelector('[data-reply-keep]').textContent, 'Added to: Menu Undo');
   assert.equal(
     first.querySelector('[data-reply-keep]').children[0].children[0].href,
     '/notes/n1',
@@ -676,4 +681,142 @@ test('a typed save puts its receipt on the reply it saved; a reload shows every 
     notes: [{ message_id: 'a1', note_id: 'n1', name: 'Menu' }]
   });
   assert.equal(first.querySelector('[data-reply-keep]').textContent, 'Turned into a note: Menu');
+});
+
+// conversation-note group 2: Undo, once, from the reply that changed the note.
+
+function undoThread(doc) {
+  return thread(doc, [
+    { id: 'a1', text: MENU },
+    { id: 'u1', role: 'user', text: 'Dashi?' },
+    { id: 'a2', session: 'sess-9', text: 'Use 3 parts duck stock to 1 part dashi.' }
+  ]);
+}
+
+const UPDATED = {
+  message_id: 'a2',
+  note_id: 'n1',
+  name: 'Duck dinner for four',
+  href: '/notes/n1',
+  kind: 'updated',
+  undo: true
+};
+
+test('Undo shows after a changed note while the change stands, never on a created note', () => {
+  const doc = fakeDoc();
+  const conversation = undoThread(doc);
+  const options = { doc, win: {}, fetchImpl: () => respond(500, null) };
+  decorateEntryReplies(conversation, {
+    ...options,
+    notes: [{ message_id: 'a1', note_id: 'n2', name: 'Stock', kind: 'saved', undo: true }, UPDATED]
+  });
+  const [first, , latest] = conversation.children;
+  assert.equal(first.querySelector('[data-reply-note-undo]'), null, 'a created note has no Undo');
+  const undoButton = latest.querySelector('[data-reply-note-undo]');
+  assert.equal(undoButton.textContent, UNDO_LABEL);
+  assert.equal(undoButton.getAttribute('aria-label'), 'Undo the change to Duck dinner for four');
+  assert.match(undoButton.className, /keep-undo/);
+
+  // A reload after an edit elsewhere: the receipt stays, Undo goes (FR13).
+  decorateEntryReplies(conversation, { ...options, notes: [{ ...UPDATED, undo: false }] });
+  assert.equal(latest.querySelector('[data-reply-note-undo]'), null);
+  assert.equal(
+    latest.querySelector('[data-reply-keep]').textContent,
+    'Updated: Duck dinner for four'
+  );
+});
+
+test('Undo puts the note back, says so, and the reply shows its button with focus', async () => {
+  const doc = fakeDoc();
+  const calls = [];
+  let release;
+  const fetchImpl = (url, init) => {
+    calls.push([url, init]);
+    return new Promise(resolve => {
+      release = () =>
+        resolve({
+          status: 200,
+          json: async () => ({
+            undone: { message_id: 'a2', note_id: 'n1', name: 'Duck dinner' },
+            reply_notes: []
+          })
+        });
+    });
+  };
+  const conversation = undoThread(doc);
+  decorateEntryReplies(conversation, { doc, win: {}, fetchImpl, notes: [UPDATED] });
+  const latest = conversation.children[2];
+  const undoButton = latest.querySelector('[data-reply-note-undo]');
+  undoButton.fire('click');
+  undoButton.fire('click'); // a double press sends once (FR17)
+  assert.equal(calls.length, 1);
+  assert.equal(undoButton.disabled, true);
+  const [url, init] = calls[0];
+  assert.equal(url, '/api/sessions/sess-9/reply-notes/undo');
+  assert.deepEqual(JSON.parse(init.body), { message_id: 'a2', note_id: 'n1' });
+  release();
+  await settle();
+  const line = latest.querySelector('[data-reply-keep]');
+  assert.equal(line.dataset.replyKeepState, 'control');
+  assert.equal(
+    line.querySelector('[data-reply-keep-notice]').textContent,
+    'Undone. Duck dinner is as it was before.'
+  );
+  assert.equal(line.querySelector('[data-reply-keep-notice]').getAttribute('role'), 'status');
+  assert.equal(
+    doc.activeElement,
+    line.querySelector('[data-reply-keep-open]'),
+    'focus on the button'
+  );
+});
+
+test('a stale Undo says the note changed and takes Undo away; a failure keeps it', async () => {
+  const doc = fakeDoc();
+  const answers = [
+    respond(503, { error: 'undo_failed' }),
+    respond(409, { error: 'note_changed', message: 'server words' })
+  ];
+  const conversation = undoThread(doc);
+  decorateEntryReplies(conversation, {
+    doc,
+    win: {},
+    fetchImpl: () => answers.shift(),
+    notes: [UPDATED]
+  });
+  const latest = conversation.children[2];
+  latest.querySelector('[data-reply-note-undo]').fire('click');
+  await settle();
+  const line = latest.querySelector('[data-reply-keep]');
+  assert.equal(line.querySelector('[data-reply-keep-notice]').textContent, UNDO_FAILED);
+  const again = latest.querySelector('[data-reply-note-undo]');
+  assert.ok(again, 'a failure keeps Undo');
+  assert.equal(doc.activeElement.tagName, 'A', 'focus stays in the line, on the link');
+
+  again.fire('click');
+  await settle();
+  assert.equal(line.querySelector('[data-reply-keep-notice]').textContent, UNDO_CHANGED);
+  assert.equal(latest.querySelector('[data-reply-note-undo]'), null, 'Undo goes away (FR15)');
+  assert.equal(line.dataset.replyKeepState, 'kept');
+  assert.match(line.textContent, /Updated: Duck dinner for four/);
+});
+
+test('Undo on a note deleted meanwhile drops its receipt and keeps the others', async () => {
+  const doc = fakeDoc();
+  const conversation = undoThread(doc);
+  decorateEntryReplies(conversation, {
+    doc,
+    win: {},
+    fetchImpl: () => respond(404, { error: 'note_missing' }),
+    notes: [{ message_id: 'a2', note_id: 'n2', name: 'Stock', kind: 'saved' }, UPDATED]
+  });
+  const latest = conversation.children[2];
+  latest.querySelector('[data-reply-note-undo]').fire('click');
+  await settle();
+  const line = latest.querySelector('[data-reply-keep]');
+  assert.equal(line.querySelector('[data-reply-keep-notice]').textContent, NOTE_GONE);
+  assert.deepEqual(
+    line.querySelectorAll('[data-reply-note-id]').map(entry => entry.textContent),
+    ['Saved as a note: Stock']
+  );
+  assert.deepEqual(undoOutcome(0, null), { kind: 'failed', message: UNDO_FAILED });
 });
