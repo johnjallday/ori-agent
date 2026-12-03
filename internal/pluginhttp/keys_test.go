@@ -294,6 +294,29 @@ func TestAnUpdateThatMovesAKeyAsksAgainAndLeavesNoOldKey(t *testing.T) {
 	}
 }
 
+// The group's boundary: a disabled plugin's key is kept (a disabled plugin
+// publishes no binding, so nothing can send it), and it works again once the
+// plugin is enabled.
+func TestADisabledPluginKeepsItsKey(t *testing.T) {
+	f := newKeyFixture(t)
+	f.createVault(t, "Personal")
+	if rr := keyRequest(f.h.PutKeyHandler, http.MethodPut, "example", `{"value":"`+testKeyValue+`"}`); rr.Code != http.StatusOK {
+		t.Fatalf("put = %d %s", rr.Code, rr.Body.String())
+	}
+	for _, enabled := range []bool{false, true} {
+		rr := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, "/api/plugins/dashboard-demo/toggle", nil)
+		request.SetPathValue("name", "dashboard-demo")
+		f.h.SetEnabledHandler(enabled)(rr, request)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("enabled=%v = %d %s", enabled, rr.Code, rr.Body.String())
+		}
+		if answer, _ := f.keyList(t); answer.Keys[0].State != pluginkeys.StateSet {
+			t.Fatalf("enabled=%v: key state = %+v", enabled, answer.Keys[0])
+		}
+	}
+}
+
 func TestKeyEndpointsWithoutAKeyStore(t *testing.T) {
 	h := testHandler(t)
 	if rr := keyRequest(h.KeysHandler, http.MethodGet, "", ""); rr.Code != http.StatusServiceUnavailable {
