@@ -16,8 +16,61 @@ import {
   earlierBriefLabel,
   earlierBriefs,
   needsFreshBrief,
-  prepareTodaysBrief
+  prepareTodaysBrief,
+  weatherSection
 } from './home-daily-brief.js';
+
+test('the weather line is the host’s own words; a dry window and an older brief show none', () => {
+  const rain = {
+    weather: {
+      mode: 'routine',
+      status: 'rain',
+      line: 'Rain is forecast during your <ride> on Tuesday (7:00–8:00 AM) in New York.'
+    }
+  };
+  const html = weatherSection(rain);
+  assert.match(html, /<h3 class="home-daily-brief-section-title">Weather<\/h3>/);
+  assert.match(html, /data-weather-status="rain"/);
+  assert.match(html, /your &lt;ride&gt; on Tuesday/);
+
+  assert.equal(weatherSection({ weather: { mode: 'routine', status: 'dry', line: '' } }), '');
+  assert.equal(weatherSection({}), '', 'a brief from before weather is unchanged');
+  assert.equal(weatherSection({ weather: 'rain' }), '');
+
+  const unchecked = weatherSection({
+    weather: {
+      status: 'unavailable',
+      line: 'The forecast for your ride on Tuesday (7:00–8:00 AM) in New York couldn’t be checked, so this brief can’t say whether it will rain.'
+    }
+  });
+  assert.match(unchecked, /data-weather-status="unavailable"/);
+  assert.match(unchecked, /couldn’t be checked/);
+  assert.doesNotMatch(unchecked, /no rain|dry/i);
+});
+
+test('weather leads the brief and an older brief renders exactly as before', () => {
+  const older = {
+    opening_summary: 'A quiet day.',
+    calendar_connected: true,
+    todays_meetings: []
+  };
+  const before = renderContent(older);
+  assert.doesNotMatch(before, /Weather/);
+  const withWeather = renderContent({
+    ...older,
+    weather: {
+      status: 'forecast',
+      line: 'Tuesday’s forecast for New York: overcast, high 45°F, low 38°F.'
+    }
+  });
+  const meetings = withWeather.indexOf("Today's Meetings");
+  assert.ok(meetings > 0 && withWeather.indexOf('>Weather<') < meetings);
+  const line = {
+    status: 'forecast',
+    line: 'Tuesday’s forecast for New York: overcast, high 45°F, low 38°F.'
+  };
+  assert.equal(withWeather.replace(weatherSection({ weather: line }), ''), before);
+});
 
 test('needsFreshBrief is true with no brief or only an earlier day’s, in the brief’s own zone', () => {
   const now = new Date('2026-10-07T03:00:00Z');

@@ -22442,6 +22442,13 @@ const sessionManager = {
       return;
     }
     this.dismissCreationMapOutcome();
+    if (options.kind === 'group' && options.selection?.ids?.length) {
+      return import('./selected-group-dialog.js')
+        .then(({ openSelectedGroupDialog }) => openSelectedGroupDialog(options))
+        .catch(() =>
+          this.showToast('Group selected is unavailable. Refresh and try again.', 'error')
+        );
+    }
 
     const contextOptions = {
       ...options,

@@ -6709,7 +6709,9 @@ export class WorkspaceCommandView {
     modalElement.classList.add('is-workspace-agent-draft');
 
     const title = document.getElementById('addAgentModalTitleText');
-    if (title) title.textContent = 'Create an agent for ' + row.label;
+    const groupHire = this.page?.managerSetupOnly && roleId === 'group-manager';
+    if (title)
+      title.textContent = groupHire ? 'Hire a group manager' : 'Create an agent for ' + row.label;
     const context = document.getElementById('agentCreateDraftContext');
     const contextTitle = document.getElementById('agentCreateDraftContextTitle');
     const contextText = document.getElementById('agentCreateDraftContextText');
@@ -6773,7 +6775,7 @@ export class WorkspaceCommandView {
       if (!createButton.dataset.workspaceDraftOriginalHtml) {
         createButton.dataset.workspaceDraftOriginalHtml = createButton.innerHTML;
       }
-      createButton.textContent = 'Create and fill role';
+      createButton.textContent = groupHire ? 'Hire manager' : 'Create and fill role';
       createButton.disabled = false;
     }
     this.bindRoleCreateModal(modalElement);
@@ -6798,9 +6800,15 @@ export class WorkspaceCommandView {
     };
     document.getElementById('createAgentBtn')?.addEventListener('click', submit, true);
     document.getElementById('addAgentForm')?.addEventListener('submit', submit, true);
+    modalElement.addEventListener('hide.bs.modal', event => {
+      if (this.page?.managerSetupOnly && this.roleCreateSubmitting) event.preventDefault();
+    });
     modalElement.addEventListener('hidden.bs.modal', () => {
       if (modalElement.dataset.agentCreateMode !== 'workspace-role-live') return;
+      const leaveGroupSetup =
+        this.page?.managerSetupOnly && this.roleCreateRoleId === 'group-manager';
       this.finishRoleCreateModal();
+      if (leaveGroupSetup) window.location.replace('/?view=map');
     });
   }
 
@@ -6849,7 +6857,10 @@ export class WorkspaceCommandView {
       form.focus('name');
       return;
     }
-    bootstrap.Modal.getOrCreateInstance(document.getElementById('addAgentModal')).hide();
+    // Setup reloads the gated route on success. Hiding the form here would
+    // also trigger the group's cancel-and-return-to-map action.
+    if (!this.page?.managerSetupOnly)
+      bootstrap.Modal.getOrCreateInstance(document.getElementById('addAgentModal')).hide();
   }
 
   finishRoleCreateModal() {
@@ -6952,7 +6963,9 @@ export class WorkspaceCommandView {
     const holdsEntry = row?.agent?.name && this.page?.isWorkspaceEntryAgent?.(row.agent.name);
     if (holdsEntry) {
       const proceed = window.confirm(
-        (roleId === 'manager'
+        (roleId === 'manager' ||
+        (roleId === 'group-manager' &&
+          this.page?.workspace?.shared_data?.optional_group_manager === true)
           ? 'You will need to set up a Manager before using this workspace again.'
           : 'Chat in this workspace will have no agent until you fill this role.') +
           '\n\n' +
@@ -16239,8 +16252,8 @@ export class WorkspaceCommandView {
     const memberIDs = topLevelIds(ids, rows);
     if (!memberIDs.length) return false;
     const selection = {
-      ids: memberIDs,
-      names: memberIDs.map(id => rows.find(row => row && row.id === id)?.name || 'Workspace')
+      ids: [...ids],
+      names: ids.map(id => rows.find(row => row && row.id === id)?.name || 'Workspace')
     };
     const map = window.OriWorkspaceMap || null;
     const anchors =
@@ -16263,7 +16276,7 @@ export class WorkspaceCommandView {
         this.pendingDetachmentSelectionId = String(created.groupId || '');
         const outcome = await moveMembersIntoGroup(
           { id: created.groupId, name: created.folder?.name },
-          selection.ids,
+          memberIDs,
           this.detachmentBulkContext()
         );
         if (map && typeof map.adoptNewGroup === 'function') {

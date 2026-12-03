@@ -4474,10 +4474,8 @@ import {
     const memberIDs = topLevelIds(ids, state.flattened);
     const selection = memberIDs.length
       ? {
-          ids: memberIDs,
-          names: memberIDs.map(
-            id => state.flattened.find(row => row?.id === id)?.name || 'Workspace'
-          )
+          ids: [...ids],
+          names: ids.map(id => state.flattened.find(row => row?.id === id)?.name || 'Workspace')
         }
       : null;
     const map = options.map ? window.OriWorkspaceMap : null;
@@ -4496,7 +4494,7 @@ import {
         const outcome = selection
           ? await moveMembersIntoGroup(
               { id: created.groupId, name: created.folder?.name },
-              selection.ids,
+              memberIDs,
               bulkContext()
             )
           : {
@@ -4523,7 +4521,7 @@ import {
         } else if (typeof map.clearMultiSelection === 'function') {
           map.clearMultiSelection();
         }
-        selectItem(outcome.groupId);
+        selectItem(outcome.groupId, { openModal: !selection });
         options.onComplete?.(outcome);
         return outcome;
       }

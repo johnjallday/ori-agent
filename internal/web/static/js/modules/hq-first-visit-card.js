@@ -19,6 +19,7 @@ import {
 import { hasWorkspaceVisit } from './hq-workspace-outcome.js';
 import { folderReceipt } from './hq-guided-folder.js';
 import { workspaceOverlayCoordinator } from './workspace-overlay-coordinator.js';
+import { BriefWeatherSetup } from './brief-weather-setup.js';
 
 const escape = value =>
   String(value ?? '').replace(
@@ -42,6 +43,15 @@ const choices = Object.freeze({
     'Look for app use in the last seven days on this computer, where available. Review the names first. Only tools you select and save are added to Profile.'
   ]
 });
+
+// The brief's weather invitation. Not a guided handoff: the whole setup runs
+// here, and "Not now" is remembered so it is not offered again. Daily Brief
+// settings → Weather stays available either way.
+const WEATHER_CHOICE = Object.freeze([
+  'Make my morning brief useful',
+  'Add weather to your Daily Brief.',
+  'Choose a daily forecast, or a heads-up when rain is forecast for a time you’re outside. Nothing is added until you preview it.'
+]);
 
 export class HQFirstVisitCard {
   constructor(owner) {
@@ -222,16 +232,35 @@ export class HQFirstVisitCard {
 
   html() {
     const offer = this.path === 'offer-email';
+    const weather = this.path === 'weather';
     const choice = offer
       ? [
           'Add Email to HQ?',
           '',
           'The station gives you a place to review mail. Connecting a mailbox is a separate step: Email Ops can then read and search it. Nothing is sent.'
         ]
-      : choices[this.path];
+      : weather
+        ? WEATHER_CHOICE
+        : choices[this.path];
     const visited = hasWorkspaceVisit(this.owner.workspaceId());
     const row = (key, [label, hint]) =>
-      `<li><button type="button" class="ws-hq-suggestion" data-hq-firstvisit-action="${key}"><span class="ws-hq-suggestion-icon" aria-hidden="true"><i class="bi bi-${{ workspace: 'folder2', email: 'envelope', apps: 'grid' }[key]}"></i></span><span><strong>${label}</strong><small>${key === 'workspace' && visited ? 'Completed · You opened your chosen workspace.' : hint}</small></span><span aria-hidden="true">→</span></button></li>`;
+      `<li><button type="button" class="ws-hq-suggestion" data-hq-firstvisit-action="${key}"><span class="ws-hq-suggestion-icon" aria-hidden="true"><i class="bi bi-${{ workspace: 'folder2', email: 'envelope', apps: 'grid', weather: 'cloud-sun' }[key]}"></i></span><span><strong>${label}</strong><small>${key === 'workspace' && visited ? 'Completed · You opened your chosen workspace.' : hint}</small></span><span aria-hidden="true">→</span></button></li>`;
+    // Offered once it is known to be wanted: not dismissed, and a weather
+    // provider is there to check the forecast.
+    const info = this.weatherInfo;
+    const weatherRow =
+      info && this.weatherAvailable && (info.enabled || !info.invitation_dismissed)
+        ? row('weather', [
+            WEATHER_CHOICE[0],
+            info.enabled ? 'Completed · Weather is in your brief.' : WEATHER_CHOICE[1]
+          ])
+        : '';
+    const weatherDone = weather && this.weatherSetup?.state.step === 'done';
+    const [footerLabel, footerAction] = weather
+      ? weatherDone
+        ? ['Done', 'close']
+        : ['Not now', 'weather-not-now']
+      : [offer ? 'Not now' : 'Maybe later', 'close'];
     const link = (url, label) =>
       `<li><a class="ws-hq-suggestion" data-hq-firstvisit-action="continue" href="${escape(handoffURL(url, this.attempt))}">${label}</a></li>`;
     const steps = offer
@@ -246,13 +275,15 @@ export class HQFirstVisitCard {
               : ''
           : this.path === 'apps'
             ? this.appSteps()
-            : Object.entries(choices)
-                .map(([key, value]) => row(key, value))
-                .join('');
+            : weather
+              ? '<li class="ws-hq-weather-host" data-weather-host></li>'
+              : Object.entries(choices)
+                  .map(([key, value]) => row(key, value))
+                  .join('') + weatherRow;
     return `<section id="${OVERLAY}" class="ws-hq-suggestions" data-hq-firstvisit role="dialog"${this.sheet ? ' aria-modal="true"' : ''} aria-labelledby="hq-suggestions-title" aria-describedby="hq-suggestions-hint" tabindex="-1">
       <header><div><small class="ws-hq-guide-label">${guideMark}Your assistant · ${escape(L.firstVisitTitle)}</small><h2 id="hq-suggestions-title">${choice ? choice[0] : 'What would you like to do next?'}</h2><p id="hq-suggestions-hint">${choice ? choice[2] : 'Pick one to see how it works. Nothing starts here.'}</p></div><button type="button" data-hq-firstvisit-action="close" aria-label="${escape(L.firstVisitClose)}">×</button></header>
       ${this.path === 'email' || (offer && this.email?.text) ? `<p role="status">${escape(this.email?.text || 'Checking Email Ops…')}</p>` : ''}<ul>${steps}</ul>
-      <footer><p id="hq-suggestions-reopen">Come back anytime: open <strong>${escape(L.firstVisitTitle)}</strong> at the top of Personal HQ.</p><button type="button" data-hq-firstvisit-action="close" aria-describedby="hq-suggestions-reopen"${offer && this.buildingEmail ? ' disabled' : ''}>${offer ? 'Not now' : 'Maybe later'}</button></footer>
+      <footer><p id="hq-suggestions-reopen">${weather ? 'You can also set this up later in Daily Brief settings, under <strong>Weather</strong>.' : `Come back anytime: open <strong>${escape(L.firstVisitTitle)}</strong> at the top of Personal HQ.`}</p><button type="button" data-hq-firstvisit-action="${footerAction}" aria-describedby="hq-suggestions-reopen"${(offer && this.buildingEmail) || (weather && this.weatherBusy) ? ' disabled' : ''}>${footerLabel}</button></footer>
     </section>`;
   }
 
@@ -498,9 +529,28 @@ export class HQFirstVisitCard {
     this.open();
   }
 
+  // What the brief says about the weather now, for the invitation row. Read
+  // when the suggestions open; never a lookup or a forecast.
+  async loadWeather() {
+    if (this.weatherLoading) return;
+    this.weatherLoading = true;
+    try {
+      const data = await this.owner.stationJSON('/api/personal-hq/brief/weather', true);
+      this.weatherInfo = data?.weather || null;
+      this.weatherAvailable = data?.available === true;
+    } catch (_) {
+      this.weatherInfo = null;
+    } finally {
+      this.weatherLoading = false;
+    }
+    this.paint();
+  }
+
   open() {
     if (this.node || !this.available()) return;
     this.path = '';
+    this.weatherSetup = null;
+    void this.loadWeather();
     this.id = this.owner.workspaceId();
     this.sheet = window.matchMedia('(max-width: 600px)').matches;
     this.owner.hqTipLayer?.hide?.('scope');
@@ -616,6 +666,9 @@ export class HQFirstVisitCard {
           preventScroll: true
         });
     }
+    // The weather setup keeps its own state; a repaint gives it a new host.
+    if (this.path === 'weather')
+      this.weatherSetup?.attach(this.node.querySelector('[data-weather-host]'));
     this.position();
   }
 
@@ -630,6 +683,7 @@ export class HQFirstVisitCard {
     this.selected = null;
     this.appMessage = '';
     this.appBusy = false;
+    this.weatherSetup = null;
     this.lastHTML = '';
     this.door()?.setAttribute('aria-expanded', 'false');
   }
@@ -641,6 +695,45 @@ export class HQFirstVisitCard {
   }
 
   async act(action) {
+    if (action === 'weather') {
+      this.path = 'weather';
+      this.weatherSetup = new BriefWeatherSetup({
+        onDone: weather => {
+          this.weatherInfo = weather;
+          this.paint();
+        }
+      });
+      this.paint();
+      this.node?.querySelector('[role="dialog"]')?.focus({ preventScroll: true });
+      return;
+    }
+    if (action === 'weather-not-now' && this.path === 'weather') {
+      // Dismisses the invitation only: no lookup, no change to the brief.
+      if (this.weatherBusy) return;
+      const node = this.node;
+      this.weatherBusy = true;
+      this.paint();
+      try {
+        const response = await fetch('/api/personal-hq/brief/weather/invitation', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: '{}'
+        });
+        if (!response.ok) throw new Error('not saved');
+        this.weatherInfo = (await response.json()).weather || this.weatherInfo;
+        this.weatherBusy = false;
+        if (this.node === node) this.close();
+      } catch (_) {
+        this.weatherBusy = false;
+        if (this.node === node) {
+          this.paint();
+          this.weatherSetup?.set({
+            message: 'That choice couldn’t be saved. Try again, or close this for now.'
+          });
+        }
+      }
+      return;
+    }
     if (
       action === 'email' &&
       builtHQStations(this.owner.page?.workspace)?.includes('email') === false
