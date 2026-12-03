@@ -415,6 +415,33 @@ test('the review lists the release’s outside hosts and says reads can be sent'
   ).textContent;
   assert.match(hostsOnly, /api\.example\.com/);
   assert.doesNotMatch(hostsOnly, /can send what it reads/);
+  assert.doesNotMatch(hostsOnly, /keys/);
+});
+
+// PRD 39: an update that adds a key or moves one is reviewed with every key
+// and the host it is sent to.
+test('the review lists each key the release asks for and its host', () => {
+  const doc = fakeDocument();
+  const content = renderUpgradeReview(
+    {
+      ...REVIEW,
+      dashboard: {
+        Label: 'Releases',
+        Hosts: [{ Host: 'api.example.com', Reason: 'numbers' }],
+        Keys: [
+          {
+            ID: 'example',
+            Label: 'Example API key',
+            Host: 'api.example.com',
+            Header: 'Authorization'
+          }
+        ]
+      }
+    },
+    doc
+  ).textContent;
+  assert.match(content, /Asks for these keys/);
+  assert.match(content, /Example API key — sent to api\.example\.com/);
 });
 
 test('names, prompts and warnings are shown as text, never as markup', () => {

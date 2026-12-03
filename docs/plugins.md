@@ -383,7 +383,10 @@ Besides pop-up screens on the Map (`map_modal`) and project actions
 page, shown as a full-page workspace tab in the user dashboard's frame, reading
 only the workspace data groups it declares. It needs no service and requires
 `plugin_dashboard_v1`. It may also declare up to 8 outside `hosts` (with
-`plugin_dashboard_hosts_v1`) that Ori fetches from on the page's behalf. See
+`plugin_dashboard_hosts_v1`) that Ori fetches from on the page's behalf, and up
+to 4 `keys` (with `plugin_dashboard_keys_v1`) that the user gives Ori and Ori
+sends to one declared host each, out of the page's reach. The plugin's row on
+the Plugins page lists its keys and what its page fetched. See
 [Plugin dashboards](plugin-dashboards.md).
 
 ### Browser SDK and frame lifecycle

@@ -8,6 +8,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/outsidefetch"
 	"github.com/johnjallday/ori-agent/internal/plugin"
+	"github.com/johnjallday/ori-agent/internal/pluginkeys"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -147,7 +148,23 @@ func (b *ServerBuilder) wireWorkspaceSurfaces() {
 		lifecycle.SetDashboardDataRuntime(dashboardData)
 		// One fetcher for every dashboard, so the rate limit and reuse cache
 		// hold across registrations.
-		lifecycle.SetOutsideFetcher(outsidefetch.New())
+		fetcher := outsidefetch.New()
+		// Keys the user gives Ori for those requests live in the vault as
+		// Ori-owned records. The fetcher is their only reader, and the
+		// Plugins page is where the user adds, replaces and removes them.
+		if b.vaultStore != nil {
+			keys := pluginkeys.New(b.vaultStore)
+			keys.SetDropper(fetcher.DropKey)
+			fetcher.SetKeySource(keys)
+			b.pluginHandler.SetKeys(keys)
+		}
+		// The request record lives beside the plugins' own state, in a folder no
+		// plugin id can name (ids start with a letter), so Start Fresh removes
+		// it with the rest of that state.
+		requests := outsidefetch.NewRequestLog(filepath.Join(config.DefaultDataDir(), "plugins", "state", "_outside-requests"))
+		fetcher.SetRecorder(requests)
+		b.pluginHandler.SetRequestLog(requests)
+		lifecycle.SetOutsideFetcher(fetcher)
 		lifecycle.SetSessionInvalidator(func(pluginID string, generation uint64) {
 			b.workspaceSurfaceHandler.InvalidateOwner(pluginID, generation)
 		})

@@ -11,7 +11,9 @@ import (
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/mcp"
+	"github.com/johnjallday/ori-agent/internal/outsidefetch"
 	"github.com/johnjallday/ori-agent/internal/plugin"
+	"github.com/johnjallday/ori-agent/internal/pluginkeys"
 )
 
 // ReviewedUpdate is the host's answer for one installed plugin's Update. It has
@@ -50,6 +52,12 @@ type Handler struct {
 
 	replacementMu       sync.RWMutex
 	reviewedReplacement ReviewedReplacement
+
+	// keysMu guards the key store and the request record, both installed
+	// after construction.
+	keysMu   sync.RWMutex
+	keys     *pluginkeys.Store
+	requests *outsidefetch.RequestLog
 }
 
 // NewHandler builds the plugin manager over Ori's MCP config manager + runtime
@@ -66,7 +74,21 @@ func NewHandler(config *mcp.ConfigManager, registry *mcp.Registry, pluginsDir st
 
 // newHandlerWithManager wraps an existing manager (used by tests).
 func newHandlerWithManager(mgr *plugin.Manager) *Handler {
-	return &Handler{mgr: mgr, updates: plugin.NewUpdateChecker(mgr)}
+	h := &Handler{mgr: mgr, updates: plugin.NewUpdateChecker(mgr)}
+	mgr.SetChangeObserver(h.observeChange)
+	return h
+}
+
+// observeChange is told about every completed install, update and uninstall,
+// whichever path made it. It records the change in the plugin list and, after
+// an install or update, deletes any stored key the release no longer declares
+// for the same host. Uninstall deletes keys in UninstallHandler, which reports
+// what it deleted.
+func (h *Handler) observeChange(change plugin.PluginChange) {
+	h.recordPluginListChange(change)
+	if change.Kind == plugin.PluginInstalled || change.Kind == plugin.PluginUpdated {
+		h.forgetKeys(change.Plugin.Name, DeclaredKeys(change.Plugin))
+	}
 }
 
 // Manager returns the underlying plugin manager so other subsystems (template
@@ -152,6 +174,9 @@ func respondChangedSinceReview(w http.ResponseWriter) {
 type listedPlugin struct {
 	plugin.InstalledPlugin
 	Dashboard *plugin.DashboardDisclosure `json:"dashboard,omitempty"`
+	// KeyStates says, for each key the dashboard declares, whether the user
+	// has given it and in which vault it is kept. It never carries a key.
+	KeyStates []pluginkeys.Status `json:"key_states,omitempty"`
 }
 
 func respondPluginMutationError(w http.ResponseWriter, err error) {
@@ -226,11 +251,20 @@ func (h *Handler) ListHandler(w http.ResponseWriter, r *http.Request) {
 		orihttp.InternalError(w, err.Error())
 		return
 	}
+	keys := h.keyStore()
 	plugins := make([]listedPlugin, 0, len(list))
 	for _, installed := range list {
-		plugins = append(plugins, listedPlugin{
+		listed := listedPlugin{
 			InstalledPlugin: installed, Dashboard: plugin.BuildDashboardDisclosure(installed.WorkspaceSurfaces),
-		})
+		}
+		if declared := DeclaredKeys(installed); keys != nil && len(declared) > 0 {
+			// A vault that cannot be read leaves the states out; the page
+			// then offers the keys without saying whether they are set.
+			if states, err := keys.Status(r.Context(), plugin.DashboardOwnerID(installed.Name), declared); err == nil {
+				listed.KeyStates = states
+			}
+		}
+		plugins = append(plugins, listed)
 	}
 	orihttp.WriteJSON(w, map[string]any{"plugins": plugins})
 }
@@ -299,7 +333,21 @@ func (h *Handler) UninstallHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.updates.Invalidate(name)
-	orihttp.WriteJSON(w, map[string]any{"uninstalled": name})
+	response := map[string]any{"uninstalled": name}
+	// Its keys go with it (PRD 35), deleted from every vault whether locked
+	// or not. The answer says how many, and says so when a vault could not
+	// be opened, so a key is never left behind silently.
+	if cleanup, ok := h.forgetKeys(name, nil); h.keyStore() != nil {
+		response["keys_deleted"] = cleanup.Deleted
+		response["keys_unreachable_vaults"] = cleanup.Unreachable
+		response["keys_cleanup_failed"] = !ok
+	}
+	// Its request record goes too: the details page that showed it is gone,
+	// and a reinstall starts with an empty record.
+	if h.requestLog() != nil {
+		response["requests_deleted"] = h.forgetRequests(name)
+	}
+	orihttp.WriteJSON(w, response)
 }
 
 // SetEnabledHandler returns a handler that enables or disables a plugin

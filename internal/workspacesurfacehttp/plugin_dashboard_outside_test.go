@@ -91,6 +91,7 @@ func TestPluginDashboardOutsideRefusalsKeepTheirCodes(t *testing.T) {
 		outsidefetch.CodeHostNotDeclared, outsidefetch.CodeBlockedAddress, outsidefetch.CodeRedirectNotAllowed,
 		outsidefetch.CodeTooLarge, outsidefetch.CodeTimedOut, outsidefetch.CodeRateLimited,
 		outsidefetch.CodeUnsupportedContent, outsidefetch.CodeNetworkError,
+		outsidefetch.CodeKeyMissing, outsidefetch.CodeVaultLocked, outsidefetch.CodeKeyNotDeclared,
 	} {
 		runtime.err = &workspacesurface.OperationRefusal{Code: code, Message: "Refused for the test."}
 		status, refusal, body := invokeDashboard(fixture, session.Session, outsidefetch.OperationID, `{"url":"https://api.example.com/"}`)
@@ -98,8 +99,14 @@ func TestPluginDashboardOutsideRefusalsKeepTheirCodes(t *testing.T) {
 			t.Fatalf("%s = %d %s", code, status, body)
 		}
 	}
-	// The page names a URL and a reuse window, nothing else.
-	for _, input := range []string{`{"url":"https://api.example.com/","workspace_id":"x"}`, `{"url":"https://api.example.com/","key":"k"}`, `{}`} {
+	// The page names a URL, a reuse window and at most a key, nothing else:
+	// not the header a key goes in, nor its host.
+	for _, input := range []string{
+		`{"url":"https://api.example.com/","workspace_id":"x"}`, `{}`,
+		`{"url":"https://api.example.com/","key":"k","header":"X-Api-Key"}`,
+		`{"url":"https://api.example.com/","key":"k","host":"evil.example.org"}`,
+		`{"url":"https://api.example.com/","key":""}`,
+	} {
 		if status, refusal, _ := invokeDashboard(fixture, session.Session, outsidefetch.OperationID, input); status != http.StatusBadRequest || refusal.Code != "input_invalid" {
 			t.Fatalf("%s = %d %+v", input, status, refusal)
 		}

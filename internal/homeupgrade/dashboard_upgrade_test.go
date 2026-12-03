@@ -100,6 +100,44 @@ func TestAddingADashboardHostIsAnAcceptedHomeUpgrade(t *testing.T) {
 	}
 }
 
+// A release whose dashboard adds a key, and starts requiring the keys feature
+// for it, is a dashboard change the owner reviews; the keys feature alone is
+// not, and moving a key to another host is a change too.
+func TestAddingADashboardKeyIsAnAcceptedHomeUpgrade(t *testing.T) {
+	withKey := func(keyHost string) *plugin.ContributedDashboard {
+		return &plugin.ContributedDashboard{
+			Label: "Releases", EntryAsset: "dashboard/index.html",
+			Hosts: []plugin.DashboardHost{{Host: "api.example.com", Reason: "numbers"}, {Host: "date.nager.at", Reason: "holidays"}},
+			Keys:  []plugin.DashboardKeySpec{{ID: "example", Label: "Example API key", Host: keyHost, Header: "Authorization"}},
+		}
+	}
+	features := []string{plugin.HostFeaturePluginDashboardV1, plugin.HostFeaturePluginDashboardHostsV1, plugin.HostFeaturePluginDashboardKeysV1}
+	h := newHarness(t)
+	next := h.plugins.next.WorkspaceSurfaces
+	next.RequiresHostFeatures = append(next.RequiresHostFeatures, features...)
+	next.Dashboard = withKey("api.example.com")
+	review, err := h.service.Review(t.Context(), "local", testPlugin)
+	if err != nil {
+		t.Fatalf("a release adding a dashboard key was refused: %v", err)
+	}
+	if review.Plan.DashboardChange != DashboardAdded {
+		t.Fatalf("dashboard change = %q", review.Plan.DashboardChange)
+	}
+
+	h = newHarness(t)
+	next = h.plugins.next.WorkspaceSurfaces
+	next.RequiresHostFeatures = append(next.RequiresHostFeatures, features...)
+	next.Dashboard = withKey("api.example.com")
+	next.Dashboard.Keys = nil
+	if _, err := h.service.Review(t.Context(), "local", testPlugin); !errors.Is(err, ErrNotGuidanceOnly) {
+		t.Fatalf("the keys feature without a key was accepted: %v", err)
+	}
+
+	if got := dashboardChange(withKey("api.example.com"), withKey("date.nager.at")); got != DashboardChanged {
+		t.Fatalf("moving a key = %q, want %q", got, DashboardChanged)
+	}
+}
+
 func TestDashboardUpgradeDoesNotLoosenTheRest(t *testing.T) {
 	// The feature alone, with no dashboard, is still a change beyond guidance.
 	h := newHarness(t)

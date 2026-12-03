@@ -1,0 +1,156 @@
+/* plugin-keys.css
+ *
+ * Ori's own screens for a key a plugin dashboard's outside requests use
+ * (plugin-key-dialog.js): the dialog where the user enters a key or unlocks
+ * its vault, the banner Ori draws above a dashboard whose key is missing or
+ * locked, and the key rows on the Plugins page. All of it is Ori's page,
+ * never the plugin's frame. Loaded from the shared head, because the banner
+ * opens on workspace pages and the dialog on the Plugins page too.
+ */
+
+.plugin-key-dialog {
+  width: min(30rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: 1.25rem 1.35rem 1.15rem;
+  overflow: auto;
+  color: var(--bs-body-color);
+  box-shadow: var(--shadow-xl);
+}
+
+.plugin-key-dialog::backdrop {
+  background: rgb(10 12 14 / 62%);
+}
+
+.plugin-key-eyebrow {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: var(--text-muted, var(--bs-secondary-color));
+  font-size: 0.78rem;
+  letter-spacing: 0.2px;
+  overflow-wrap: anywhere;
+}
+
+.plugin-key-title {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.plugin-key-intro,
+.plugin-key-note {
+  margin: 0 0 0.75rem;
+  font-size: 0.92rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.plugin-key-note {
+  color: var(--text-muted, var(--bs-secondary-color));
+}
+
+.plugin-key-body {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.plugin-key-field {
+  display: grid;
+  gap: 0.3rem;
+  margin-block: 0.4rem;
+}
+
+.plugin-key-field[hidden] {
+  display: none;
+}
+
+.plugin-key-field-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.plugin-key-message {
+  min-height: 1.25rem;
+  margin: 0.5rem 0;
+  color: var(--danger-text, #a21d2b);
+  font-size: 0.88rem;
+}
+
+.plugin-key-message:empty {
+  min-height: 0;
+  margin: 0;
+}
+
+.plugin-key-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+/* The banner above a plugin's page: Ori's element, outside the frame. It sits
+   inside the frame host so a hidden dashboard tab hides it too. */
+.plugin-key-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 12px 14px;
+  border-bottom: 1px solid color-mix(in srgb, #e0b341 45%, transparent);
+  background: color-mix(in srgb, #e0b341 14%, var(--bs-body-bg, #0d1014));
+  color: var(--text-primary, #e8eef5);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.plugin-key-banner-message {
+  flex: 1 1 16rem;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The Plugins page: each key with its state and Ori's buttons. */
+.plugin-key-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  margin-block: 0.25rem;
+}
+
+.plugin-key-state {
+  color: var(--text-muted, var(--bs-secondary-color));
+}
+
+.plugin-key-list .plugin-key-actions {
+  display: inline-flex;
+  gap: 0.35rem;
+  margin: 0;
+}
+
+/* The request record on the Plugins page. */
+.plugin-requests > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.plugin-requests-body {
+  margin-top: 0.35rem;
+}
+
+.plugin-requests-table {
+  font-size: 0.82rem;
+}
+
+.plugin-requests-table th,
+.plugin-requests-table td {
+  white-space: nowrap;
+}
+
+.plugin-requests-table td.plugin-requests-address {
+  max-width: 28rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

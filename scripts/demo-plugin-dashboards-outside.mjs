@@ -68,7 +68,11 @@ context.on('page', page =>
       code = '';
     }
     const entry = `${response.status()} ${code} ${url}`.replace(/\s+/g, ' ');
-    const onPurpose = code === 'host_not_declared' && url === '/api/workspace-surfaces/operations';
+    // The example's sample team asks reqres.in with a key no one has added in
+    // this journey, so Ori answers key_missing (Slice C); that is expected too.
+    const onPurpose =
+      (code === 'host_not_declared' || code === 'key_missing') &&
+      url === '/api/workspace-surfaces/operations';
     if (onPurpose) expected.push(entry);
     else if (freshProfileProbes.includes(url) && response.status() === 409) unrelated.push(entry);
     else unexpected.push(entry);

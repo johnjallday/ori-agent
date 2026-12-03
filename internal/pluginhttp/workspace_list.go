@@ -45,7 +45,7 @@ func (h *Handler) SetWorkspaceRootResolver(resolve func() string) {
 	h.list.mu.Lock()
 	h.list.root = resolve
 	h.list.mu.Unlock()
-	h.mgr.SetChangeObserver(h.recordPluginListChange)
+	h.mgr.SetChangeObserver(h.observeChange)
 }
 
 func (h *Handler) workspaceRoot() string {

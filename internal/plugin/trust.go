@@ -50,6 +50,18 @@ type DashboardDisclosure struct {
 	// SendsReads is set when the page both reads workspace data and contacts
 	// outside hosts: a request's address can carry what it read (PRD 29).
 	SendsReads bool
+	// Keys are the keys the user is asked to give Ori, each with the one host
+	// it is sent to (PRD 36).
+	Keys []KeyDisclosure
+}
+
+// KeyDisclosure is one key in the install prompt: what it is called and the
+// host Ori sends it to, in which header.
+type KeyDisclosure struct {
+	ID     string
+	Label  string
+	Host   string
+	Header string
 }
 
 // DashboardSendsReadsNotice is the plain statement shown with the hosts when
@@ -92,6 +104,9 @@ func BuildDashboardDisclosure(contribution *SurfaceContribution) *DashboardDiscl
 		disclosure.Hosts = append(disclosure.Hosts, HostDisclosure(host))
 	}
 	disclosure.SendsReads = len(disclosure.Reads) > 0 && len(disclosure.Hosts) > 0
+	for _, key := range dashboard.Keys {
+		disclosure.Keys = append(disclosure.Keys, KeyDisclosure{ID: key.ID, Label: key.Label, Host: key.Host, Header: key.Header})
+	}
 	return disclosure
 }
 
@@ -281,6 +296,12 @@ func (r TrustReport) String() string {
 			}
 			if d.SendsReads {
 				fmt.Fprintf(&b, "      %s\n", DashboardSendsReadsNotice)
+			}
+		}
+		if len(d.Keys) > 0 {
+			b.WriteString("    Asks for these keys:\n")
+			for _, key := range d.Keys {
+				fmt.Fprintf(&b, "      - %s — sent to %s\n", key.Label, key.Host)
 			}
 		}
 		if len(d.Operations) > 0 {

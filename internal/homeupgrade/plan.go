@@ -242,6 +242,12 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		!slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeaturePluginDashboardHostsV1) {
 		setAside = append(setAside, plugin.HostFeaturePluginDashboardHostsV1)
 	}
+	// plugin_dashboard_keys_v1 likewise only with a release whose dashboard
+	// declares keys; the review lists each key and the host it is sent to.
+	if next.WorkspaceSurfaces.Dashboard != nil && len(next.WorkspaceSurfaces.Dashboard.Keys) > 0 &&
+		!slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeaturePluginDashboardKeysV1) {
+		setAside = append(setAside, plugin.HostFeaturePluginDashboardKeysV1)
+	}
 	candidate, err := withoutHomes(*next.WorkspaceSurfaces, setAside)
 	if err != nil || !bytes.Equal(current, candidate) {
 		return nil, ErrNotGuidanceOnly

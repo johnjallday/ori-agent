@@ -172,7 +172,17 @@ function plDashboardModel(raw) {
   // outside hosts; it is recomputed here so an older payload cannot hide it.
   const sendsReads =
     Boolean(raw.SendsReads || raw.sends_reads) || (reads.length > 0 && hosts.length > 0);
-  return { label, reads, operations, hosts, sendsReads };
+  // Keys the user is asked to give Ori, each with the one host it is sent to.
+  const keys = (Array.isArray(raw.Keys || raw.keys) ? raw.Keys || raw.keys : [])
+    .filter(entry => entry && typeof entry === 'object')
+    .map(entry => ({
+      id: text(entry, 'ID', 'id'),
+      label: text(entry, 'Label', 'label') || text(entry, 'ID', 'id'),
+      host: text(entry, 'Host', 'host'),
+      header: text(entry, 'Header', 'header')
+    }))
+    .filter(entry => entry.id && entry.host);
+  return { label, reads, operations, hosts, sendsReads, keys };
 }
 
 const PL_SENDS_READS_NOTICE = 'This plugin can send what it reads to these services.';
@@ -234,6 +244,29 @@ function plRenderDashboardDisclosure(dashboard) {
       notice.textContent = PL_SENDS_READS_NOTICE;
       section.appendChild(notice);
     }
+  }
+  const keys = Array.isArray(dashboard.keys) ? dashboard.keys : [];
+  if (keys.length) {
+    const keysHeading = plCreate('p', 'plugin-trust-dashboard-heading');
+    keysHeading.textContent = 'Asks for these keys';
+    section.appendChild(keysHeading);
+    const keyList = plCreate('ul', 'plugin-trust-list');
+    keyList.setAttribute('data-plugin-trust-keys', '');
+    keys.forEach(entry => {
+      const item = plCreate('li', '');
+      const name = plCreate('strong', '');
+      name.textContent = entry.label;
+      item.appendChild(name);
+      const where = plCreate('span', 'plugin-trust-dashboard-detail');
+      where.textContent = ` — sent to ${entry.host}`;
+      item.appendChild(where);
+      keyList.appendChild(item);
+    });
+    section.appendChild(keyList);
+    const keyNotice = plCreate('p', 'plugin-trust-dashboard-notice');
+    keyNotice.textContent =
+      'You give each key to Ori, not to the plugin. Ori keeps it in your vault and the page never sees it.';
+    section.appendChild(keyNotice);
   }
   if (dashboard.operations.length) {
     const calls = plCreate('p', 'plugin-trust-value');

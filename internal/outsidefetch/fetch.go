@@ -46,8 +46,9 @@ const (
 )
 
 // The fixed codes a refused or failed request reaches the page as (PRD 27).
-// key_missing, vault_locked and approval_required belong to keys, which this
-// package does not handle yet. tab_not_open is the surface host's own refusal
+// The key codes are in keys.go. approval_required is never returned: every
+// changed release is approved before it runs, so a page never asks with a key
+// that is waiting for approval. tab_not_open is the surface host's own refusal
 // for a page that asks while its tab is hidden (PRD 26); it never reaches here.
 const (
 	CodeHostNotDeclared    = "host_not_declared"
@@ -87,6 +88,12 @@ type Request struct {
 	Hosts        []string
 	URL          string
 	ReuseSeconds int
+	// Keys are the keys the plugin declared, from the same registration.
+	Keys []Key
+	// KeyID is the declared key the page named, or "" for none. The page
+	// names a key and chooses nothing else: its host, header and prefix come
+	// from Keys.
+	KeyID string
 }
 
 // Response is what the page receives.
@@ -106,6 +113,11 @@ type Fetcher struct {
 	timeout   time.Duration
 	now       func() time.Time
 
+	// keysMu guards the two hooks installed after construction.
+	keysMu   sync.RWMutex
+	keys     KeySource
+	recorder Recorder
+
 	mu         sync.Mutex
 	windows    map[string][]time.Time
 	cache      map[string]cacheEntry
@@ -116,6 +128,46 @@ type cacheEntry struct {
 	response  Response
 	fetchedAt time.Time
 	size      int
+	// keyTag is plugin and key id for an answer fetched with a key, so
+	// DropKey can find it; "" for an answer fetched without one.
+	keyTag string
+}
+
+// SetKeySource installs the source of users' keys. Without one, a request
+// that names a key answers key_missing.
+func (f *Fetcher) SetKeySource(source KeySource) {
+	if f == nil {
+		return
+	}
+	f.keysMu.Lock()
+	f.keys = source
+	f.keysMu.Unlock()
+}
+
+func (f *Fetcher) keySource() KeySource {
+	f.keysMu.RLock()
+	defer f.keysMu.RUnlock()
+	return f.keys
+}
+
+// DropKey forgets every reused answer fetched with one plugin's key, or with
+// any of its keys when keyID is "". Ori calls it when a key is replaced or
+// removed and when the plugin is uninstalled.
+func (f *Fetcher) DropKey(pluginID, keyID string) {
+	if f == nil {
+		return
+	}
+	prefix := pluginID + "\x00"
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for cacheKey, entry := range f.cache {
+		if entry.keyTag == "" {
+			continue
+		}
+		if (keyID == "" && strings.HasPrefix(entry.keyTag, prefix)) || entry.keyTag == prefix+keyID {
+			f.dropLocked(cacheKey)
+		}
+	}
 }
 
 // New returns the production fetcher on the shared public-address transport.
@@ -139,42 +191,140 @@ func refusal(code, message string) error {
 var errRedirect = errors.New("outside redirect refused")
 
 // Fetch makes one request, or answers from the reuse cache, or refuses with an
-// OperationRefusal carrying one of the fixed codes.
-func (f *Fetcher) Fetch(ctx context.Context, request Request) (Response, error) {
+// OperationRefusal carrying one of the fixed codes. Every request that is
+// made or refused here is written to the request record; a reused answer is
+// not, because nothing was asked of the outside service.
+func (f *Fetcher) Fetch(ctx context.Context, request Request) (response Response, err error) {
 	if f == nil || f.transport == nil {
 		return Response{}, refusal(CodeNetworkError, "Ori cannot make outside requests right now.")
 	}
+	var checked *url.URL
+	attached, reused := false, false
+	defer func() {
+		if !reused {
+			f.record(request, checked, response, err, attached)
+		}
+	}()
 	target, err := checkURL(request.URL, request.Hosts)
 	if err != nil {
 		return Response{}, refusal(CodeHostNotDeclared, "Only https:// addresses on this page's declared hosts can be fetched.")
+	}
+	checked = target
+	// The key is resolved before anything is reused, so a removed key or a
+	// locked vault is reported even when an earlier answer could be reused:
+	// a reused answer never outlives its key.
+	key, secret, err := f.resolveKey(ctx, request)
+	if err != nil {
+		return Response{}, err
 	}
 	reuse := request.ReuseSeconds
 	if reuse < 0 || reuse > MaxReuseSeconds {
 		reuse = 0
 	}
-	cacheKey := strings.Join([]string{request.PluginID, request.Version, request.WorkspaceID, target.String()}, "\x00")
+	// An answer fetched with a key is kept apart from one fetched without,
+	// and under the stored key's version, so replacing the key retires it.
+	keyPart, keyTag := "", ""
+	if key != nil {
+		keyPart = "key\x00" + key.ID + "\x00" + secret.Version
+		keyTag = request.PluginID + "\x00" + key.ID
+	}
+	cacheKey := strings.Join([]string{request.PluginID, request.Version, request.WorkspaceID, keyPart, target.String()}, "\x00")
 	if reuse > 0 {
 		if cached, ok := f.cached(cacheKey, time.Duration(reuse)*time.Second); ok {
 			cached.Reused = true
+			reused = true
 			return cached, nil
 		}
 	}
 	if !f.admit(request.PluginID + "\x00" + request.WorkspaceID) {
 		return Response{}, refusal(CodeRateLimited, fmt.Sprintf("This page asked for more than %d outside requests in a minute.", RequestsPerMinute))
 	}
-	response, err := f.do(ctx, target, request.Hosts)
+	response, attached, err = f.do(ctx, target, request.Hosts, key, secret.Value)
 	if err != nil {
 		return Response{}, err
 	}
 	if reuse > 0 && response.Status >= 200 && response.Status < 300 {
-		f.store(cacheKey, response)
+		f.store(cacheKey, keyTag, response)
 	}
 	return response, nil
 }
 
-func (f *Fetcher) do(parent context.Context, target *url.URL, hosts []string) (Response, error) {
+// SetRecorder installs the request record. Without one nothing is recorded.
+func (f *Fetcher) SetRecorder(recorder Recorder) {
+	if f == nil {
+		return
+	}
+	f.keysMu.Lock()
+	f.recorder = recorder
+	f.keysMu.Unlock()
+}
+
+// record writes one entry: where the page asked, and what came of it. It
+// holds no key (the page only named one), no query string, no body and no
+// headers.
+func (f *Fetcher) record(request Request, checked *url.URL, response Response, err error, attached bool) {
+	f.keysMu.RLock()
+	recorder := f.recorder
+	f.keysMu.RUnlock()
+	if recorder == nil {
+		return
+	}
+	host, path := recordTarget(request.URL, checked)
+	entry := RecordEntry{
+		At: f.now(), PluginID: request.PluginID, WorkspaceID: request.WorkspaceID,
+		Host: host, Path: path, KeyAttached: attached,
+	}
+	if err != nil {
+		entry.Code = CodeNetworkError
+		var refused *workspacesurface.OperationRefusal
+		if errors.As(err, &refused) {
+			if code, _, ok := refused.Public(); ok {
+				entry.Code = code
+			}
+		}
+	} else {
+		entry.Status, entry.Size = response.Status, len(response.Body)
+	}
+	recorder.Record(entry)
+}
+
+// resolveKey finds the declared key the page named and the user's key for it.
+// It returns a nil key when the page named none.
+func (f *Fetcher) resolveKey(ctx context.Context, request Request) (*Key, Secret, error) {
+	if request.KeyID == "" {
+		return nil, Secret{}, nil
+	}
+	var key *Key
+	for index := range request.Keys {
+		if request.Keys[index].ID == request.KeyID {
+			key = &request.Keys[index]
+			break
+		}
+	}
+	if key == nil {
+		return nil, Secret{}, refusal(CodeKeyNotDeclared, "This page did not declare that key, so Ori does not send it.")
+	}
+	source := f.keySource()
+	if source == nil {
+		return nil, Secret{}, refusal(CodeKeyMissing, "Ori cannot read keys right now.")
+	}
+	secret, err := source.Lookup(ctx, request.PluginID, *key)
+	switch {
+	case errors.Is(err, ErrVaultLocked):
+		return nil, Secret{}, refusal(CodeVaultLocked, "The vault that holds this page's key is locked. Unlock it in Ori.")
+	case err != nil || secret.Value == "":
+		// Any other failure to read the key is reported as missing: the user
+		// can add it again on Ori's screen, and no detail reaches the page.
+		return nil, Secret{}, refusal(CodeKeyMissing, "This page needs a key you have not given Ori yet. Add it in Ori.")
+	}
+	return key, secret, nil
+}
+
+// do makes the request. It reports whether a key was attached on any hop.
+func (f *Fetcher) do(parent context.Context, target *url.URL, hosts []string, key *Key, secret string) (Response, bool, error) {
 	ctx, cancel := context.WithTimeout(parent, f.timeout)
 	defer cancel()
+	attached := false
 	client := &http.Client{
 		Transport: f.transport,
 		// No Jar: no cookie is ever stored or sent.
@@ -185,17 +335,36 @@ func (f *Fetcher) do(parent context.Context, target *url.URL, hosts []string) (R
 			if _, err := checkURL(next.URL.String(), hosts); err != nil {
 				return errRedirect
 			}
-			// Nothing from the previous hop survives, including a Referer.
+			// Nothing from the previous hop survives, including a Referer
+			// and the key: it is set again only for its own host.
 			clear(next.Header)
 			setHeaders(next)
+			attached = attachKey(next, key, secret) || attached
 			return nil
 		},
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {
-		return Response{}, refusal(CodeHostNotDeclared, "Only https:// addresses on this page's declared hosts can be fetched.")
+		return Response{}, false, refusal(CodeHostNotDeclared, "Only https:// addresses on this page's declared hosts can be fetched.")
 	}
 	setHeaders(req)
+	attached = attachKey(req, key, secret)
+	response, err := f.read(ctx, client, req)
+	return response, attached, err
+}
+
+// attachKey sets the key's header when the request goes to the key's own
+// host, and reports whether it did. On any other host the request goes
+// without it.
+func attachKey(req *http.Request, key *Key, secret string) bool {
+	if key == nil || secret == "" || strings.ToLower(req.URL.Hostname()) != key.Host {
+		return false
+	}
+	req.Header.Set(key.Header, key.Prefix+secret)
+	return true
+}
+
+func (f *Fetcher) read(ctx context.Context, client *http.Client, req *http.Request) (Response, error) {
 	resp, err := client.Do(req)
 	if err != nil {
 		return Response{}, classify(ctx, err)
@@ -342,7 +511,7 @@ func (f *Fetcher) cached(key string, maxAge time.Duration) (Response, bool) {
 	return entry.response, true
 }
 
-func (f *Fetcher) store(key string, response Response) {
+func (f *Fetcher) store(key, keyTag string, response Response) {
 	size := len(key) + len(response.Body) + len(response.ContentType)
 	if size > maxCacheBytes {
 		return
@@ -369,7 +538,7 @@ func (f *Fetcher) store(key string, response Response) {
 		}
 		f.dropLocked(oldest)
 	}
-	f.cache[key] = cacheEntry{response: response, fetchedAt: now, size: size}
+	f.cache[key] = cacheEntry{response: response, fetchedAt: now, size: size, keyTag: keyTag}
 	f.cacheBytes += size
 }
 

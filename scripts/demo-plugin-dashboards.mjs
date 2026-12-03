@@ -72,10 +72,19 @@ context.on('page', page =>
       code = '';
     }
     const entry = `${response.status()} ${code} ${url}`.replace(/\s+/g, ' ');
+    // The example's sample team asks reqres.in with a key no one has added in
+    // this journey, so Ori answers key_missing (Slice C); that is expected too.
     const onPurpose =
-      (code === 'data_group_not_declared' && url === '/api/workspace-surfaces/operations') ||
+      ((code === 'data_group_not_declared' || code === 'key_missing') &&
+        url === '/api/workspace-surfaces/operations') ||
       (code === 'home_upgrade_required' && url.endsWith('/update'));
-    (onPurpose ? expected : unexpected).push(entry);
+    // Two probes a fresh demo profile always fails, unrelated to dashboards
+    // (no assistant hired yet; no calendar connector), as in the Slice B
+    // journey.
+    const freshProfileProbe =
+      response.status() === 409 &&
+      ['/api/home-assistant/link-context/availability', '/api/calendar-ops/capabilities'].includes(url);
+    (onPurpose || freshProfileProbe ? expected : unexpected).push(entry);
   })
 );
 

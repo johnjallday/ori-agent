@@ -215,8 +215,8 @@ manifest MUST then also require `plugin_dashboard_hosts_v1`.
   is 1–80 characters of plain text. Duplicates are refused.
 - With hosts declared, the surface gains the host-built operation
   `outside.fetch` (read-only, `normal` timeout, input
-  `{ "url": string ≤ 2000, "reuse_seconds": 0–3600 }`, output
-  `{ "status", "content_type", "body", "reused" }`). It is the one operation
+  `{ "url": string ≤ 2000, "reuse_seconds": 0–3600, "key": string 1–32 }`,
+  closed; output `{ "status", "content_type", "body", "reused" }`). It is the one operation
   whose output limit (4 MiB) exceeds the 256 KiB a manifest may declare. A
   service operation MUST NOT use the id `outside.fetch`.
 - The runtime (`internal/outsidefetch`) takes the plugin, release fingerprint
@@ -234,6 +234,48 @@ manifest MUST then also require `plugin_dashboard_hosts_v1`.
   before any request reaches the broker.
 - A dashboard without hosts that calls `outside.fetch` is refused with
   `host_not_declared` (403).
+- Every request that reaches the runtime is written to the request record
+  (time, plugin, workspace, host, path without query, HTTP status or refusal
+  code, size, whether a key was attached) — never a key, query, body or
+  header. A reused answer is not recorded; `tab_not_open` never reaches the
+  runtime. `GET /api/plugins/{name}/requests` returns the newest 200.
+
+#### Keys (`plugin_dashboard_keys_v1`)
+
+A dashboard MAY declare `keys`: at most 4
+`{ "id", "label", "host", "header", "prefix"? }` entries. The manifest MUST
+then also require `plugin_dashboard_keys_v1` (on top of the hosts feature).
+
+- `id` matches `^[a-z][a-z0-9_-]{0,31}$` and is unique; `label` is 1–60
+  characters of plain text; `host` MUST be one of the dashboard's declared
+  hosts; `header` is an HTTP token of at most 64 bytes that is not a header
+  changing where or how the request goes (`Host`, `Cookie`, connection and
+  `Proxy-*` headers, `Forwarded`, `X-Forwarded-*`, `Via`, `Max-Forwards`,
+  `Range`, `If-*`, `Accept-Encoding`, `Origin`, `Referer`, `Sec-*`) or one
+  Ori sets (`User-Agent`, `Accept`); `prefix` is at most 32 printable ASCII
+  characters. Keys are part of the trusted fingerprint, so adding a key or
+  moving one to another host is reviewed again before it runs.
+- The user enters the key through Ori's own endpoints
+  (`GET/PUT/DELETE /api/plugins/{name}/keys[/{key}]`), never through a frame.
+  Ori stores it as an Ori-owned vault record of type `plugin_key` whose
+  plaintext `source` is `plugin-key:<plugin>:<key>:<host>`; label and value
+  are encrypted. Ori reads it itself, with no grant. No answer, log line,
+  frame message or record entry carries the key.
+- The page passes only `key` (an id). The runtime resolves it against the
+  registration's declared keys (`key_not_declared` otherwise), then the vault
+  (`key_missing` when no record has the tag, `vault_locked` when its vault is
+  locked), before the reuse cache and before any connection. It sets
+  `header: prefix + key` on a hop only when that hop's host is the key's host,
+  on the first request and after the per-hop header reset on every redirect.
+  Keyed answers are cached under the key id and the record's version, apart
+  from unkeyed answers, and dropped when the key is replaced or removed.
+- The surface host answers `key_missing` and `vault_locked` with its own
+  banner above the frame and reloads only the frame once resolved.
+- Uninstall deletes every `plugin_key` record with the plugin's tag prefix
+  in every vault, locked or not (deleting needs no password), and reports the
+  count; an accepted update deletes the records the new release no longer
+  declares for the same host. `approval_required` is not returned: the
+  registration that serves a page is always the approved release.
 
 See [Plugin dashboards](../plugin-dashboards.md) for the author guide.
 

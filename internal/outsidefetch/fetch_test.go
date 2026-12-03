@@ -379,7 +379,7 @@ func TestFetchCacheStaysBounded(t *testing.T) {
 	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 	fetcher.now = func() time.Time { now = now.Add(time.Millisecond); return now }
 	for i := 0; i < maxCacheEntries+20; i++ {
-		fetcher.store(fmt.Sprintf("key-%d", i), Response{Status: 200, Body: "x"})
+		fetcher.store(fmt.Sprintf("key-%d", i), "", Response{Status: 200, Body: "x"})
 	}
 	if len(fetcher.cache) > maxCacheEntries {
 		t.Fatalf("cache holds %d entries", len(fetcher.cache))
@@ -420,8 +420,11 @@ func TestOperationIsAValidReadOnlyHostOperation(t *testing.T) {
 		`{"url":"https://example.com/","reuse_seconds":3601}`: false,
 		`{"url":""}`: false,
 		`{}`:         false,
-		`{"url":"https://example.com/","key":"example"}`:    false,
+		`{"url":"https://example.com/","key":"example"}`:    true,
+		`{"url":"https://example.com/","key":""}`:           false,
+		`{"url":"https://example.com/","key":7}`:            false,
 		`{"url":"https://example.com/","workspace_id":"x"}`: false,
+		`{"url":"https://example.com/","header":"x"}`:       false,
 	} {
 		err := workspacesurface.ValidateOperationInput(operation, json.RawMessage(input))
 		if (err == nil) != valid {

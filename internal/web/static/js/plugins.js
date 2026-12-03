@@ -113,6 +113,10 @@
     list.innerHTML = installedCache.length
       ? installedCache.map(renderPlugin).join('')
       : '<p class="text-muted mb-0">No plugins installed yet.</p>';
+    // A request record that was open stays open, with current entries.
+    list.querySelectorAll('[data-plugin-requests][open]').forEach(details => {
+      void loadRequestRecord(details);
+    });
     if (focused && focused.action) {
       const again = Array.from(list.querySelectorAll('[data-plugin-action]')).find(
         button =>
@@ -559,6 +563,216 @@
     );
   }
 
+  // The keys the page's outside requests use: each with the host it is sent
+  // to, whether the user has given it, and Ori's own buttons to add, replace
+  // or remove it. A key is entered only in Ori's dialog, never in the page.
+  const KEY_STATE_WORDS = {
+    set: 'Saved in your vault',
+    missing: 'Not added yet',
+    locked: 'Its vault is locked'
+  };
+
+  function keysRows(p, dashboard) {
+    const keys = Array.isArray(dashboard.keys) ? dashboard.keys : [];
+    if (!keys.length) return '';
+    const states = new Map(
+      (Array.isArray(p.key_states) ? p.key_states : []).map(state => [state.id, state])
+    );
+    const name = esc(p.name);
+    return (
+      '<div class="text-muted">Asks for these keys</div>' +
+      '<ul class="plugin-dashboard-reads plugin-key-list mb-0" data-plugin-dashboard-keys>' +
+      keys
+        .map(entry => {
+          const state = states.get(entry.id) || null;
+          const kind = state ? state.state : '';
+          const where =
+            kind === 'set' && state.vault_name
+              ? 'Saved in your vault “' + esc(state.vault_name) + '”'
+              : KEY_STATE_WORDS[kind] || '';
+          const id = esc(entry.id);
+          const button = (action, label, style) =>
+            '<button type="button" class="modern-btn ' +
+            style +
+            ' modern-btn-sm" data-plugin-action="' +
+            action +
+            '" data-plugin-name="' +
+            name +
+            '" data-plugin-key="' +
+            id +
+            '">' +
+            label +
+            '</button>';
+          const actions =
+            kind === 'locked'
+              ? button('key-unlock', 'Unlock', 'modern-btn-primary') +
+                button('key-remove', 'Remove', 'modern-btn-secondary')
+              : kind === 'set'
+                ? button('key-add', 'Replace', 'modern-btn-secondary') +
+                  button('key-remove', 'Remove', 'modern-btn-secondary')
+                : button('key-add', 'Add key', 'modern-btn-primary');
+          return (
+            '<li data-plugin-key-row="' +
+            id +
+            '" data-plugin-key-state="' +
+            esc(kind) +
+            '"><span class="fw-semibold">' +
+            esc(entry.label) +
+            '</span> — sent to ' +
+            esc(entry.host) +
+            (where ? ' <span class="plugin-key-state">· ' + where + '</span>' : '') +
+            '<span class="plugin-key-actions">' +
+            actions +
+            '</span></li>'
+          );
+        })
+        .join('') +
+      '</ul>'
+    );
+  }
+
+  // The request record (PRD 37, 38): what the plugin's page asked Ori to
+  // fetch, newest first. It is read when opened, and stays open across the
+  // list's redraws.
+  const openRequestRecords = new Set();
+  let workspaceNamesPromise = null;
+
+  function requestsRow(p, dashboard) {
+    if (!Array.isArray(dashboard.hosts) || !dashboard.hosts.length) return '';
+    const name = esc(p.name);
+    const open = openRequestRecords.has(p.name);
+    return (
+      '<details class="plugin-requests mt-1" data-plugin-requests data-plugin-name="' +
+      name +
+      '"' +
+      (open ? ' open' : '') +
+      '><summary>Outside requests</summary>' +
+      '<div class="plugin-requests-body" data-plugin-requests-body>' +
+      '<p class="text-muted mb-0">Loading…</p></div></details>'
+    );
+  }
+
+  // Workspace names by id, read once per page from the workspace list.
+  function workspaceNames() {
+    if (!workspaceNamesPromise) {
+      workspaceNamesPromise = api('GET', '/api/workspaces')
+        .then(data => {
+          const names = new Map();
+          JSON.stringify(data, (key, value) => {
+            if (value && typeof value === 'object' && value.id && value.name)
+              names.set(String(value.id), String(value.name));
+            return value;
+          });
+          return names;
+        })
+        .catch(() => new Map());
+    }
+    return workspaceNamesPromise;
+  }
+
+  function formatSize(bytes) {
+    const size = Number(bytes) || 0;
+    if (size < 1024) return size + ' B';
+    if (size < 1024 * 1024) return (size / 1024).toFixed(1) + ' KB';
+    return (size / 1024 / 1024).toFixed(1) + ' MB';
+  }
+
+  async function loadRequestRecord(details) {
+    const name = details.getAttribute('data-plugin-name') || '';
+    const body = details.querySelector('[data-plugin-requests-body]');
+    if (!body) return;
+    try {
+      const [record, names] = await Promise.all([
+        api('GET', '/api/plugins/' + encodeURIComponent(name) + '/requests'),
+        workspaceNames()
+      ]);
+      const entries = (record && record.requests) || [];
+      const intro =
+        '<p class="small text-muted mb-1">The newest ' +
+        esc(String((record && record.limit) || 200)) +
+        ' requests this plugin’s page asked Ori to make, sent or refused. Ori never records a key, a query string or what came back.</p>';
+      if (!entries.length) {
+        body.innerHTML =
+          intro +
+          '<p class="text-muted mb-0" data-plugin-requests-empty>No outside requests yet.</p>';
+        return;
+      }
+      body.innerHTML =
+        intro +
+        '<div class="table-responsive"><table class="table table-sm plugin-requests-table mb-0">' +
+        '<thead><tr><th scope="col">When</th><th scope="col">Workspace</th><th scope="col">Address</th>' +
+        '<th scope="col">Result</th><th scope="col">Size</th><th scope="col">Key</th></tr></thead><tbody>' +
+        entries
+          .map(entry => {
+            const when = new Date(entry.at);
+            const refused = Boolean(entry.code);
+            return (
+              '<tr data-plugin-request' +
+              (refused ? ' data-plugin-request-refused' : '') +
+              '><td>' +
+              esc(isNaN(when.getTime()) ? '' : when.toLocaleString()) +
+              '</td><td>' +
+              esc(names.get(String(entry.workspace_id)) || entry.workspace_id || '') +
+              '</td><td class="plugin-requests-address">' +
+              esc((entry.host || '') + (entry.path || '')) +
+              '</td><td>' +
+              (refused
+                ? '<span class="ui-status-warning">Refused: ' + esc(entry.code) + '</span>'
+                : esc(String(entry.status))) +
+              '</td><td>' +
+              esc(refused ? '—' : formatSize(entry.size)) +
+              '</td><td>' +
+              (entry.key_attached ? 'Sent' : '—') +
+              '</td></tr>'
+            );
+          })
+          .join('') +
+        '</tbody></table></div>';
+    } catch (e) {
+      body.innerHTML =
+        '<p class="ui-status-danger mb-0">Could not read the outside requests: ' +
+        esc(e.message) +
+        '</p>';
+    }
+  }
+
+  async function keyDialogModule() {
+    return import('/js/modules/plugin-key-dialog.js');
+  }
+
+  async function pluginKeyAction(action, name, keyId, trigger) {
+    try {
+      const keys = await keyDialogModule();
+      if (action === 'key-remove') {
+        const plugin = installedCache.find(entry => entry.name === name) || {};
+        const label =
+          ((plugin.dashboard && pluginDashboardModel(plugin.dashboard)?.keys) || []).find(
+            entry => entry.id === keyId
+          )?.label || keyId;
+        if (!confirm('Remove your ' + label + ' from Ori? The plugin’s page can no longer use it.'))
+          return;
+        const removed = await keys.removeKey(fetch.bind(window), name, keyId);
+        if (!removed.ok) throw new Error(removed.message);
+        await window.loadPlugins();
+        notify('Removed your ' + label + '.', 'success');
+        return;
+      }
+      const saved = await keys.openPluginKeyDialog({
+        pluginId: name,
+        keyId,
+        trigger,
+        mode: action === 'key-unlock' ? 'unlock' : ''
+      });
+      if (!saved) return;
+      // Open workspace pages reload this plugin's page so it can use the key.
+      announcePluginsChanged(name);
+      await window.loadPlugins();
+      notify(action === 'key-unlock' ? 'Vault unlocked.' : 'Key saved in your vault.', 'success');
+    } catch (e) {
+      notify('Failed: ' + e.message, 'error');
+    }
+  }
+
   // The plugin's full-page tab and what it reads, in the words the install
   // prompt used. The server builds both from the same declaration the broker
   // enforces, so this list is what the page can actually read.
@@ -591,6 +805,8 @@
       '</div>' +
       reads +
       hostsRows(dashboard) +
+      keysRows(p, dashboard) +
+      requestsRow(p, dashboard) +
       (dashboard.operations.length
         ? '<div>Runs its own operations from the page: ' +
           esc(dashboard.operations.join(', ')) +
@@ -699,6 +915,23 @@
     const list = byId('pluginList');
     if (!list || list.dataset.actionsWired) return;
     list.dataset.actionsWired = '1';
+    // A request record is read when opened. toggle does not bubble, so it is
+    // caught on its way down.
+    list.addEventListener(
+      'toggle',
+      event => {
+        const details = event.target;
+        if (!details || !details.matches || !details.matches('[data-plugin-requests]')) return;
+        const name = details.getAttribute('data-plugin-name') || '';
+        if (details.open) {
+          openRequestRecords.add(name);
+          void loadRequestRecord(details);
+        } else {
+          openRequestRecords.delete(name);
+        }
+      },
+      true
+    );
     list.addEventListener('click', event => {
       const button = event.target.closest('[data-plugin-action]');
       if (!button || !list.contains(button)) return;
@@ -712,6 +945,16 @@
           break;
         case 'uninstall':
           window.pluginUninstall(name);
+          break;
+        case 'key-add':
+        case 'key-unlock':
+        case 'key-remove':
+          void pluginKeyAction(
+            button.getAttribute('data-plugin-action'),
+            name,
+            button.getAttribute('data-plugin-key') || '',
+            button
+          );
           break;
       }
     });
@@ -780,16 +1023,48 @@
   };
 
   window.pluginUninstall = async function (name) {
-    if (!confirm('Uninstall ' + name + '? This removes its MCP servers and skills.')) return;
+    const plugin = installedCache.find(entry => entry.name === name) || {};
+    const hasKeys = (Array.isArray(plugin.key_states) ? plugin.key_states : []).some(
+      state => state.state !== 'missing'
+    );
+    const removes = hasKeys
+      ? 'its MCP servers, skills and the keys you gave it'
+      : 'its MCP servers and skills';
+    if (!confirm('Uninstall ' + name + '? This removes ' + removes + '.')) return;
     try {
-      await api('DELETE', '/api/plugins/' + encodeURIComponent(name));
+      const result = await api('DELETE', '/api/plugins/' + encodeURIComponent(name));
       announcePluginsChanged(name);
       await window.refreshPluginsPage();
-      notify('Uninstalled ' + name, 'success');
+      const keys = uninstalledKeysMessage(result);
+      notify('Uninstalled ' + name + '.' + (keys.text ? ' ' + keys.text : ''), keys.type);
     } catch (e) {
       notify('Uninstall failed: ' + e.message, 'error');
     }
   };
+
+  // What uninstalling did with the plugin's keys (PRD 35). A vault Ori could
+  // not open, or a failed delete, is said plainly, never left silent.
+  function uninstalledKeysMessage(result) {
+    const deleted = Number(result && result.keys_deleted) || 0;
+    const unreachable = Number(result && result.keys_unreachable_vaults) || 0;
+    if (result && result.keys_cleanup_failed) {
+      return {
+        type: 'warning',
+        text: 'Ori could not delete all of its keys. Remove any that are left on the Vault page.'
+      };
+    }
+    const parts = [];
+    if (deleted === 1) parts.push('Its key was deleted from your vault.');
+    else if (deleted > 1) parts.push('Its ' + deleted + ' keys were deleted from your vault.');
+    if (unreachable > 0) {
+      parts.push(
+        'Ori could not open ' +
+          (unreachable === 1 ? 'one vault' : unreachable + ' vaults') +
+          ', which may still hold a key for it.'
+      );
+    }
+    return { type: unreachable > 0 ? 'warning' : 'success', text: parts.join(' ') };
+  }
 
   // ---- the reviewed Home package upgrade ----
 

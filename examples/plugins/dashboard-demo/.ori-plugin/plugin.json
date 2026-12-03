@@ -6,7 +6,8 @@
   "requires_host_features": [
     "independent_program_homes_v1",
     "plugin_dashboard_v1",
-    "plugin_dashboard_hosts_v1"
+    "plugin_dashboard_hosts_v1",
+    "plugin_dashboard_keys_v1"
   ],
   "dashboard": {
     "label": "Releases",
@@ -16,6 +17,18 @@
       {
         "host": "date.nager.at",
         "reason": "upcoming public holidays, to plan release dates around"
+      },
+      {
+        "host": "reqres.in",
+        "reason": "a sample team list, to show a service that asks for a key"
+      }
+    ],
+    "keys": [
+      {
+        "id": "reqres",
+        "label": "ReqRes API key",
+        "host": "reqres.in",
+        "header": "x-api-key"
       }
     ]
   },
