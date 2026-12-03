@@ -30,13 +30,23 @@ var MemoryContextFileNames = []string{"AGENTS.md", "CLAUDE.md", "GEMINI.md"}
 
 const memoryContextFilePerm = 0o600
 
-// RenderMemoryContextFile is the text of a context file, or "" when the
-// workspace has no memory a prompt would include.
-func RenderMemoryContextFile(workspaceName string, doc MemoryDocument) string {
-	section := strings.TrimSpace(RenderMemoryPromptSection(doc, false))
-	if section == "" {
+// RenderMemoryContextFile is the text of a context file: the workspace's
+// approved rules first, then the memory a prompt would include
+// (workspace-rules FR23), or "" when there is neither. A workspace with rules
+// and no other memory still gets the file (FR24). rules must hold approved
+// rules only; a waiting rule is never written.
+func RenderMemoryContextFile(workspaceName string, rules []string, doc MemoryDocument) string {
+	parts := make([]string, 0, 2)
+	if section := strings.TrimSpace(RenderRulesPromptSection(rules)); section != "" {
+		parts = append(parts, section)
+	}
+	if section := strings.TrimSpace(RenderMemoryPromptSection(doc, false)); section != "" {
+		parts = append(parts, section)
+	}
+	if len(parts) == 0 {
 		return ""
 	}
+	section := strings.Join(parts, "\n\n")
 	name := strings.Join(strings.Fields(workspaceName), " ")
 	if name == "" {
 		name = "this workspace"
@@ -201,12 +211,12 @@ func (w *MemoryContextWriter) render(workspaceID string, removingRoot bool) {
 		logger.Info("Skipped workspace memory context files", logger.Fields{"workspace_id": workspaceID, "reason": err.Error()})
 		return
 	}
-	doc, err := NewMemoryStore(w.Folders).Read(workspaceID)
+	view, err := NewMemoryStore(w.Folders).RuleView(workspaceID)
 	if err != nil {
 		logger.Info("Skipped workspace memory context files", logger.Fields{"workspace_id": workspaceID, "reason": "memory unreadable"})
 		return
 	}
-	text := RenderMemoryContextFile(ws.Name, doc)
+	text := RenderMemoryContextFile(ws.Name, view.ApprovedTexts(), ParseMemoryDocument(view.Raw))
 
 	contextDir := filepath.Join(folder, filepath.FromSlash(MemoryContextDir))
 	for _, name := range MemoryContextFileNames {

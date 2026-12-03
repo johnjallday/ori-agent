@@ -43,6 +43,15 @@ parts and their meanings live in `internal/workspace/goal_charter.go` only
 - The mission GET also returns `goal_parts` (present parts, `[]` for a plain
   goal) and `goal_charter_shape` (the five names with their hints), so the page
   never duplicates the copy.
+- **Where Boundaries go.** A goal run carries every part (below). Workspace
+  chat turns, ticket runs (in the protected task header, which every way of
+  starting a ticket meets in `LLMTaskHandler`) and native CLI runs carry the
+  Boundaries part in full, with its meaning, under `## Boundaries — <meaning>`,
+  next to the workspace's rules (`workspace.RenderStandingSection`), alongside
+  the one-line goal they already had. A plain goal, or a charter without
+  Boundaries, adds nothing. The folder look's own turn and the software
+  assessment keep their fixed instructions and get neither rules nor
+  Boundaries.
 - **Brief vs. charter:** the hire card's brief, the build-session goal and the
   folder brief stay one line of at most 300 runes
   (`personalassistant.BriefMaxRunes`). The brief becomes the goal at hire; it
@@ -63,7 +72,9 @@ A goal run reads the workspace and answers with one JSON object: first an
 `assessment`, then an `items` array of `task` suggestions and `finding`s
 (`ParseMissionRunOutput`). Its prompt carries the goal as a `## Goal` section:
 a charter's present parts, each under `### <Part> — <meaning>`, or a plain goal
-with the note that it has no parts yet.
+with the note that it has no parts yet. Its task header also carries the
+workspace's approved rules (`## Workspace Rules`), but not Boundaries a second
+time.
 
 - **Assessment.** Every run (baseline, cadence, manual, event, first look) is
   asked to write it first: short plain text, at most about 1,500 characters, one
