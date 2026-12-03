@@ -35,8 +35,15 @@ func holderReportKey(rec *Record) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// holdersListed says the report lists the projects found inside: the
+// person's own Downloads, Desktop or Documents, or a linked folder of loose
+// files (link-folder-look PRD 24).
+func holdersListed(rec *Record) bool {
+	return rec.RootPolicy.IsCatchAll() || (rec.Linked() && rec.RootPolicy == folderlook.RootOrdinary && rec.Facts.Dump)
+}
+
 func projectHoldersView(rec *Record) *ProjectHoldersView {
-	if !rec.RootPolicy.IsCatchAll() || completed(rec) {
+	if !holdersListed(rec) || completed(rec) {
 		return nil
 	}
 	holders := foldermap.ProjectHolders(rec.Map)
@@ -66,11 +73,17 @@ func projectHoldersView(rec *Record) *ProjectHoldersView {
 // anchor ownership, duplicate and agent checks. A stale map never names a child
 // by a new index, and a directory replaced by a symlink is never followed.
 func (s *Service) ChooseProjectHolder(ctx context.Context, userID, workspaceID, reportKey string, index int) (*Chosen, error) {
-	rec, err := s.Record(userID, workspaceID)
+	return s.ChooseProjectHolderAt(ctx, userID, RecordKey{WorkspaceID: workspaceID}, reportKey, index)
+}
+
+// ChooseProjectHolderAt is ChooseProjectHolder for the record at key; a
+// linked folder's projects are chosen under its own verified folder.
+func (s *Service) ChooseProjectHolderAt(ctx context.Context, userID string, key RecordKey, reportKey string, index int) (*Chosen, error) {
+	rec, err := s.RecordAt(userID, key)
 	if err != nil {
 		return nil, err
 	}
-	if rec.Map == nil || !rec.RootPolicy.IsCatchAll() || rec.RootPolicy == folderlook.RootDownloads || completed(rec) || rec.State == StateLooking || rec.State == StateSettingUp || reportKey != holderReportKey(rec) {
+	if rec.Map == nil || !holdersListed(rec) || rec.RootPolicy == folderlook.RootDownloads || completed(rec) || rec.State == StateLooking || rec.State == StateSettingUp || reportKey != holderReportKey(rec) {
 		return nil, ErrWrongState
 	}
 	found := false
@@ -87,7 +100,7 @@ func (s *Service) ChooseProjectHolder(ctx context.Context, userID, workspaceID, 
 	if err != nil || rel == "" || strings.Contains(rel, "/") {
 		return nil, ErrWrongState
 	}
-	root, err := s.deps.Workspaces.AnchorRoot(workspaceID)
+	root, err := s.recordRoot(rec)
 	if err != nil {
 		return nil, err
 	}

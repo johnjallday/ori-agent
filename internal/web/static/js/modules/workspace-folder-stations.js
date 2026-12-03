@@ -37,8 +37,12 @@ export function folderBuildings({ directories, loaded, anchorId = '' }) {
   };
 }
 
-/** What a folder's building says under it, and to a screen reader. */
-export function folderStationState(dir, { anchored = false } = {}) {
+/**
+ * What a folder's building says under it, and to a screen reader. `look` is
+ * the sign of its lead's look while it has something to say ("Looking…",
+ * "Report ready"; link-folder-look), '' otherwise.
+ */
+export function folderStationState(dir, { anchored = false, look = '' } = {}) {
   if (dir.missing)
     return {
       sign: 'Folder not found',
@@ -47,6 +51,12 @@ export function folderStationState(dir, { anchored = false } = {}) {
       tone: 'attention'
     };
   const sign = anchored ? 'Anchored folder' : linkedFolderSign(dir.access);
+  if (look && !anchored)
+    return {
+      sign: look,
+      value: `${sign} · ${look}`,
+      ...(look === 'Report ready' ? { tone: 'attention' } : {})
+    };
   return { sign, value: sign };
 }
 

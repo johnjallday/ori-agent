@@ -62,7 +62,7 @@ func TestReplyMarks_KeptReplyShowsTheNotesCurrentNameUntilTheNoteIsDeleted(t *te
 		}
 	}
 	kept, err := marks.KeptReplyNotes(ctx, "sess-1")
-	if err != nil || len(kept) != 1 || kept[0] != (ReplyNote{MessageID: reply.ID, NoteID: note.ID, NoteName: "Menu"}) {
+	if err != nil || len(kept) != 1 || kept[0] != (ReplyNote{MessageID: reply.ID, NoteID: note.ID, NoteName: "Menu", Kind: ReplyNoteTurned}) {
 		t.Fatalf("kept = %+v, %v", kept, err)
 	}
 

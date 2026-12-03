@@ -496,6 +496,52 @@ test('Fit includes a compact Home identity header without changing its saved anc
   assert.ok(world.bounds.minY <= 900 - 116, 'wrapped header participates in framing, not geometry');
 });
 
+test('boxed-in group signs clear other signs and saved tiles without changing their anchors', () => {
+  const map = loadOriWorkspaceMap();
+  const positions = {
+    g: { x: 0, y: 0 },
+    sibling: { x: 176, y: 0 },
+    left: { x: -176, y: 0 },
+    above: { x: 0, y: -170 },
+    below: { x: 0, y: 170 }
+  };
+  const rows = Object.keys(positions).map(id => ({
+    id,
+    kind: ['g', 'sibling'].includes(id) ? 'group' : 'workspace'
+  }));
+  const layout = map.computeWorldLayout(rows, { positions, hqSite: true });
+  const occupied = [...layout.nodes, layout.hqSite].map(({ x, y }) => ({
+    x,
+    y,
+    width: 176,
+    height: 170
+  }));
+  const boxes = [...occupied, ...layout.districts];
+  for (const d of layout.districts) {
+    assert.deepEqual({ x: d.x, y: d.y }, positions[d.id]);
+    const sign = d.sign;
+    for (const other of boxes.filter(b => b !== d)) {
+      assert.ok(
+        sign.x + sign.width <= other.x ||
+          sign.x >= other.x + other.width ||
+          sign.y + sign.height <= other.y ||
+          sign.y >= other.y + other.height,
+        `${d.id}: clear of ${other.id || 'another hit target'}`
+      );
+    }
+    boxes.push(sign);
+    const b = layout.bounds;
+    assert.ok(
+      sign.x >= b.minX &&
+        sign.y >= b.minY &&
+        sign.x + sign.width <= b.maxX &&
+        sign.y + sign.height <= b.maxY,
+      'Fit all includes the whole sign'
+    );
+  }
+  for (const n of layout.nodes) assert.deepEqual({ x: n.x, y: n.y }, positions[n.id]);
+});
+
 test('the first unsited member inherits its empty group Map location', () => {
   const map = loadOriWorkspaceMap();
   const geo = map.districtGeometry;
@@ -1413,8 +1459,10 @@ test('world bounds reserve the badge line above a badged Home so Fit all keeps i
       route: '/workspaces/music-home/assistant#projectLibraryProposals'
     }
   });
-  const badged = map.computeWorldLayout(workspaces).bounds;
-  assert.equal(badged.minY, plain.minY - 48, 'room for a 44px badge and its gap');
+  const layout = map.computeWorldLayout(workspaces);
+  const badged = layout.bounds;
+  assert.equal(badged.minY, layout.districts[0].sign.y, 'Fit includes the full sign');
+  assert.ok(badged.minY < plain.minY, 'space for both the badge and a wrapping wait');
   assert.equal(badged.maxY, plain.maxY);
   assert.equal(badged.minX, plain.minX);
   assert.equal(badged.maxX, plain.maxX);
@@ -2083,14 +2131,15 @@ test('tileHTML meta line reflects the agents and the server ticket counts', () =
     col: 0,
     row: 0
   });
-  assert.match(singular, /ws-map-tile-meta"[^>]*>1 agent · 1 ready</);
+  assert.match(singular, /ws-map-tile-meta" title="1 agent · 1 ready">1 ready</);
 
   const empty = tileHTML({
     ws: { id: 'c', name: 'Quiet', agent_count: 1, ticket_counts: { backlog: 4, done: 2 } },
     col: 0,
     row: 0
   });
-  assert.match(empty, /ws-map-tile-meta"[^>]*>1 agent · No open work</);
+  assert.match(empty, /ws-map-tile-meta"[^>]* data-routine>1 agent · No open work</);
+  assert.match(empty, /aria-label="Quiet, 1 agent · No open work, Idle/);
 });
 
 test('a linked song tile appends its facts to the meta line; other tiles are unchanged', () => {
@@ -2104,21 +2153,15 @@ test('a linked song tile appends its facts to the meta line; other tiles are unc
   });
   assert.match(
     map.tileHTML({ ws: song, col: 0, row: 0 }),
-    /ws-map-tile-meta has-song-facts" title="1 agent · 2 ready · 6 tracks · 92 BPM · 2:12">1 agent · 2 ready · 6 tracks · 92 BPM · 2:12</
+    /ws-map-tile-meta has-song-facts" title="1 agent · 2 ready · 6 tracks · 92 BPM · 2:12">2 ready · 6 tracks · 92 BPM · 2:12</
   );
-  assert.match(
-    map.tileHTML({ ws: plain, col: 0, row: 0 }),
-    /ws-map-tile-meta"[^>]*>1 agent · 2 ready</
-  );
+  assert.match(map.tileHTML({ ws: plain, col: 0, row: 0 }), /ws-map-tile-meta"[^>]*>2 ready</);
   const long = map.tileHTML({ ws: { id: 'long', name: 'Long', agent_count: 0 }, col: 0, row: 0 });
   const meta = /ws-map-tile-meta has-song-facts"[^>]*>([^<]*)</.exec(long)[1];
   assert.ok(meta.endsWith('…') && meta.length <= '0 agents · '.length + 40, meta);
   // A host that passes no snapshot (every surface but Home) draws plain meta.
   map.songFacts.setSnapshot(null);
-  assert.match(
-    map.tileHTML({ ws: song, col: 0, row: 0 }),
-    /ws-map-tile-meta"[^>]*>1 agent · 2 ready</
-  );
+  assert.match(map.tileHTML({ ws: song, col: 0, row: 0 }), /ws-map-tile-meta"[^>]*>2 ready</);
 });
 
 test('a folder agent line takes the tile status slot while it looks; other tiles keep Idle/Working', () => {
@@ -11052,8 +11095,10 @@ test('a scoped mount draws only its group, without collapse controls, and unmoun
   assert.match(container.innerHTML, /ws-map-district[^"]*" role="group"/);
   assert.match(container.innerHTML, /ws-map-district-header/);
   assert.match(container.innerHTML, /data-group-menu="g"/);
-  // Home keeps its own controls; the Open button is the group page's.
-  assert.doesNotMatch(container.innerHTML, /data-group-open/);
+  // The top-level group sign opens the group without borrowing its selection
+  // or overflow control. A nested district keeps its original interior band.
+  assert.match(container.innerHTML, /data-group-open="g"/);
+  assert.doesNotMatch(container.innerHTML, /data-group-open="sub"/);
 });
 
 test('a view-only scoped unmount preserves the camera without writing layout or leaking into Home', async () => {
@@ -14658,7 +14703,9 @@ test('a tile’s mark follows it through a drag, by the one function every move 
 
 test('the wait mark is quiet, visible in both themes and at every zoom, and never hides what it marks (D2, rule 5)', () => {
   const rule = selector =>
-    mapCSS.match(new RegExp(`${selector.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] || '';
+    mapCSS.match(
+      new RegExp(`^${selector.replace(/[.[\]]/g, '\\$&')}\\s*\\{([^}]*)\\}`, 'm')
+    )?.[1] || '';
   const mark = rule('.ws-map-wait-mark');
   assert.ok(mark, 'the mark has styles');
   // Quiet: no animation loop, no transition, no glow, whatever the motion setting.

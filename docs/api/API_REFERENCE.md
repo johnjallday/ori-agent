@@ -2444,6 +2444,23 @@ What Set it up runs depends on `stage`, which follows the chosen steps (a group 
 - **home**: registers the folder as a root of the user's existing Home, runs the root scan, then commits scoped scans for the scopes the library itself issued, down the tree under the one consent. Scope ids never come from the client. The folder workspace moves into the Home.
 - **group**: promotes the workspace to a group in place and creates one anchored member workspace per project at any depth (at most 24), moving existing anchored subfolders in. Running work refuses the promotion.
 
+### Linked folders
+
+A folder linked to an ordinary workspace has its own report, kept apart from the workspace's own. The look starts from the link itself: `POST /api/workspaces/{id}/directories` with `{ "selection_token": "…", "access": "write", "look": true }` (the two doors send `look` when the workspace's `link_access.look` is `true`, which both `GET /api/workspaces/{id}` and `GET /api/workspaces/{id}/directories` report). `look` is honoured only for a write link from a folder chosen in Ori, including one the server makes read-only; a raw `path` is refused as before. The response's `look` says whether a look started; a look that cannot start never fails or undoes the link. Unlinking (`DELETE …/directories/{dirId}`) ends the folder's look and removes its report.
+
+Under `/api/personal-assistant/folder-agent/{workspaceID}/links`, current user, `Cache-Control` as above:
+
+| Method and suffix | Input | Result |
+|---|---|---|
+| `GET` (the list) | — | `{ "folder_agents": [<view>…] }`, oldest first; each view carries `link` and, while it waits for another look, `waiting: true` |
+| `GET /{linkID}` | — | `{ "folder_agent": <view> }`, or `null` for a folder that is not linked or has no report |
+| `POST /{linkID}/keep`, `/look-further`, `/plan`, `/setup` | as for the workspace's own report | as for the workspace's own report; `/setup` refuses a plan that hands the folder elsewhere (`409`, `plan_changed`) |
+| `POST /{linkID}/project-holder` | `{ "report_key", "folder_index" }` | `{ "card": <hire card> }` for a project inside a linked folder of loose files |
+| `POST /{linkID}/place` | `{}` | `{ "card": <hire card> }` for the folder itself, when the report offers a place of its own; nothing is created until the card's Start. After Start, this report becomes a receipt (`setup.receipt.place: { id, name, route }`, `stage: "place"`) |
+| `POST /{linkID}/look` | `{}` | starts the look at a folder linked earlier that has none; local origin only; `409` when there is nothing to start |
+
+No premise, goal, songs, first-ticket or chat route exists for a linked folder. A linked report never offers the group or Home step. `plan.handoff` says what its main button does instead of Set it up: `"place"` (**Continue to the hire card**: steps of kind `place`, handle `place`, which excludes every other step) or `"filing"` (**Review station build**: the Filing step alone, opened in Filing's own review). A folder of loose files lists `project_holders` as Downloads, Desktop and Documents do. A linked folder that is missing or no longer the folder that was linked reports `root_policy: "unresolved"` and offers only **Keep**.
+
 ## Personal Assistant Folder Digest API
 
 "Show me a folder" (`tasks/prd-show-me-a-folder.md`): the user points the personal assistant at a folder, the server looks at the folder's shape (names, dates, sizes, kinds, project markers — it never opens a file) and makes one explained offer. Every folder is chosen on the server, from a chip identifier or the native dialog. **No endpoint here accepts a filesystem path**: a body with any `path`- or `folder`-named field is refused with `400` before anything is looked at. Available only for an `active` or `paused` assistant with a built HQ (`409` otherwise); `503` when the feature is not wired. Bodies are capped at 4 KiB and must be one JSON object with only the fields named below.

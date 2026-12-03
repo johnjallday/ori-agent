@@ -349,9 +349,13 @@ class CommanderBalloon {
     const lineFace = make('span', 'commander-balloon-face');
     lineFace.setAttribute('aria-hidden', 'true');
     const lineText = make('span', 'commander-balloon-line-text');
-    line.append(lineFace, lineText);
+    // The entire folded line is one button. Give its action a distinct visual
+    // label without nesting a second button or adding a second tab stop.
+    const lineAction = make('span', 'commander-balloon-line-action');
+    lineAction.hidden = true;
+    line.append(lineFace, lineText, lineAction);
     line.addEventListener('click', () =>
-      this.content?.activate ? this.content.activate() : this.expand()
+      this.content?.activate ? this.content.activate(line) : this.expand()
     );
     // The folded line closes on Escape only for a host that dismisses (see
     // onDismiss); every other balloon's line ignores the key, as it always did.
@@ -437,6 +441,7 @@ class CommanderBalloon {
       line,
       lineFace,
       lineText,
+      lineAction,
       live,
       box,
       face,
@@ -573,7 +578,9 @@ class CommanderBalloon {
     // header and in the folded line; initials only when the host has none.
     const face = typeof speaker.face === 'string' ? speaker.face : '';
     for (const node of [nodes.lineFace, nodes.face]) showFace(node, face, initials);
-    nodes.lineText.textContent = content.line || '';
+    nodes.lineText.textContent = content.folded?.text || content.line || '';
+    nodes.lineAction.textContent = content.folded?.action || '';
+    nodes.lineAction.hidden = !content.folded?.action;
     nodes.line.setAttribute('aria-label', `${speaker.name || 'Commander'}: ${content.line || ''}`);
     nodes.line.setAttribute('aria-expanded', this.expanded ? 'true' : 'false');
     nodes.name.textContent = speaker.name || '';

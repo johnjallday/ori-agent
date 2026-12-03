@@ -119,6 +119,8 @@ func (h *Handler) maybeHandleWorkspaceSaveNoteWithoutModel(
 		} else {
 			responseText = "Saved the previous answer to note " + quoteForResponse(savedName) + "."
 		}
+		// The receipt goes on the reply that was saved (conversation-note FR9).
+		h.recordTypedNoteSave(baseCtx, ag.WorkspaceTools.panelTurn(), sessionID, latestAssistant)
 	} else if strings.TrimSpace(result.Error) != "" {
 		responseText = "I couldn't save that to a note: " + strings.TrimSpace(result.Error)
 	}
@@ -174,11 +176,13 @@ func (h *Handler) finishWorkspaceNoteFallbackResponse(
 		payload["toolCalls"] = toolCalls
 	}
 
-	writeJSONResponse(w, attachPlannerDecision(attachActionReceipts(attachRouteMetadata(payload, chatRouteMetadata{
+	// The stored reply's id and the receipts of what was saved, as on any
+	// other reply (conversation-note FR7, FR9).
+	writeJSONResponse(w, attachReplyRecord(baseCtx, attachPlannerDecision(attachActionReceipts(attachRouteMetadata(payload, chatRouteMetadata{
 		Mode:      routeModeAssistantChat,
 		Reason:    "server-side workspace note save fallback",
 		ToolCount: len(toolCalls),
-	}), receipts), plannerDecision))
+	}), receipts), plannerDecision)))
 }
 
 func matchesWorkspaceSaveNoteIntent(userMessage string) bool {

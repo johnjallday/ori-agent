@@ -1391,6 +1391,9 @@ func registerPersonalAssistantRoutes(mux *http.ServeMux, s *Server) {
 			mux.HandleFunc("POST "+folderAgent+"/{workspaceID}/plan", s.Handlers.FolderAgent.Plan)
 			mux.HandleFunc("POST "+folderAgent+"/{workspaceID}/project-holder", s.Handlers.FolderAgent.ProjectHolder)
 			mux.HandleFunc("POST "+folderAgent+"/{workspaceID}/chat/seen", s.Handlers.FolderAgent.ChatSeen)
+			// A folder linked to an ordinary workspace: its own report and only
+			// its own actions (link-folder-look).
+			s.Handlers.FolderAgent.RegisterLinked(mux, folderAgent)
 		}
 		// Show me a folder: chips and offer identifiers only, never a path.
 		const folderDigest = "/api/personal-assistant/folder-digest"

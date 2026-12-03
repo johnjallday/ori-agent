@@ -32,6 +32,7 @@ import { verifyWorkspaceVisit } from './hq-workspace-outcome.js';
 import { folderStaffingDraft, showAssignedFolderLook } from './workspace-folder-first-look.js';
 import { mountWorkspaceFolderAgent } from './folder-agent-card.js';
 import { commanderPresenter, workspaceCommanderMap } from './commander-map.js';
+import { linkedLookCue, openLinkedReport, watchLinkedLooks } from './linked-folder-looks.js';
 import { chatShowsFolderAgentReport } from './folder-agent-chat.js';
 import { answerTicket, commanderTicketItems } from './commander-tickets.js';
 import { WorkspacePluginsManager } from './workspace-detail-plugins.js';
@@ -487,6 +488,8 @@ export class WorkspaceDetailPage {
     if (this._destroyed) return;
     this._destroyed = true;
     this.documentsManager?.dispose();
+    this.linkedLooks?.stop();
+    this.linkedLooks = null;
     this.commanderPresenter?.dispose();
     this.commanderPresenter = null;
     clearTimeout(this.songWorkTimer);
@@ -654,6 +657,11 @@ export class WorkspaceDetailPage {
     this.commanderPresenter = commanderPresenter(workspaceCommanderMap(this.workspaceId), {
       ticketItems: activity => this.commanderTicketItems(activity),
       documentsManager: () => this.documentsManager,
+      // A linked folder's look speaks in the same balloon (link-folder-look).
+      linkedLooks: () =>
+        linkedLookCue(this.linkedLooks?.views(), {
+          review: (link, trigger) => this.openLinkedReport(link, trigger)
+        }),
       // The same view the Commander speaks from reaches the Next action strip and
       // the Commander card, and tells the page when its tickets are out of date.
       onView: entry => this.noteFolderAgentView(entry),
@@ -679,6 +687,7 @@ export class WorkspaceDetailPage {
       this.workspaceId,
       { isActive: () => !this._destroyed, presenter: this.commanderPresenter }
     );
+    this.watchLinkedLooks();
     // Give work… on the Agents page arrives here with the agent named; its
     // task form opens once nothing of the blueprint's own goes first.
     if (!restoredBlockedTask && !setupOwned && !startedSetupTask) {
@@ -744,6 +753,47 @@ export class WorkspaceDetailPage {
   repaintCommanderFaces() {
     this.commanderPresenter?.retick?.();
     window.PersonalAssistantPanel?.repaintFace?.();
+  }
+
+  // watchLinkedLooks follows the reports for the folders linked to this
+  // workspace (link-folder-look): the buildings, the Commander's card and
+  // balloon, and the Next action strip read them from workspaceCommand.
+  watchLinkedLooks() {
+    this.linkedLooks?.stop();
+    const id = this.workspaceId;
+    let states = new Map();
+    this.linkedLooks = watchLinkedLooks(id, {
+      onChange: views => {
+        if (this._destroyed || this.workspaceId !== id) return;
+        // A look or run that just ended wrote its own ticket straight to the
+        // workspace: read the tickets again so none stays "Running".
+        const ended = views.some(
+          view =>
+            ['looking', 'setting_up'].includes(states.get(view.link) || '') &&
+            states.get(view.link) !== view.state
+        );
+        states = new Map(views.map(view => [view.link, view.state]));
+        if (ended) void this.loadTasks?.();
+        window.workspaceCommand?.setLinkedLooks?.(id, views);
+        this.commanderPresenter?.retick();
+      }
+    });
+  }
+
+  // openLinkedReport opens one linked folder's report card over the Map.
+  openLinkedReport(link, trigger) {
+    const raw = (this.linkedLooks?.views() || []).find(view => view.link === link);
+    if (!raw) return false;
+    openLinkedReport(raw, {
+      trigger: trigger || document.activeElement,
+      // The Filing step opens Filing's own review for this folder (PRD 24).
+      onFiling: (dirId, opener) => window.workspaceCommand?.buildFilingFor?.(dirId, opener),
+      onChange: () => {
+        void this.linkedLooks?.refresh();
+        void this.loadTasks?.();
+      }
+    });
+    return true;
   }
 
   // noteFolderAgentView hears each view of the folder agent the page already
@@ -17021,6 +17071,8 @@ export class WorkspaceDetailPage {
 
       if (window.Toast) window.Toast.success('Directory removed');
       await this.loadDirectories();
+      // Unlinking ends the folder's look and removes its report.
+      void this.linkedLooks?.refresh();
       if (deletedWasStoredPrimary) {
         await this.setPrimaryDirectory(this.directories[0]?.id || '', { silent: true });
       }
@@ -17254,6 +17306,11 @@ export class WorkspaceDetailPage {
       onLinked: async linked => {
         if (this.workspaceId !== workspaceId) return;
         await this.loadDirectories();
+        // The lead's look started with the link: the map shows it at once.
+        if (linked?.look) {
+          await this.linkedLooks?.refresh();
+          void this.loadTasks?.();
+        }
         await onLinked?.(linked);
       }
     });
