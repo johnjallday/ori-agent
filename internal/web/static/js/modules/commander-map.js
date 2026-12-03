@@ -846,11 +846,23 @@ export function commanderPresenter(
       // place (visual-hire FR24, FR25: the arrival is announced once, here).
       const held = chatHeld();
       const entrance = map.openingLine?.(view) || '';
+      const override = entrance || (typeof opening === 'string' ? opening : '');
       return {
         speaker: { name: view.agent, role: 'Commander', face: faceOf(view.agent) },
         // A balloon leaving with its run says where it goes (a line); the
         // workspace page's own follower passes true and keeps its speech.
-        line: entrance || (typeof opening === 'string' && opening ? opening : item.speech.line),
+        line: override || item.speech.line,
+        folded: override ? null : item.speech.folded,
+        // If chat already owns the plan, review it there instead of opening
+        // a balloon with no report body. No second copy of the plan's actions.
+        activate:
+          held && !override && item.speech.folded
+            ? button => {
+                const ref = chatRef();
+                if (ref) chatLine.open(ref, button);
+                else revealHost();
+              }
+            : null,
         headline: entrance || item.speech.headline,
         announce: entrance || item.speech.announce,
         signature: `report|${JSON.stringify(raw)}|${error}|${opening}|${index}|${held}`,

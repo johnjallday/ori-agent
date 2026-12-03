@@ -51,6 +51,7 @@ test('Home map tiles keep portraits, buildings and update labels in separate slo
         ...common,
         id: 'hq',
         name: 'My HQ',
+        active: true,
         agent_count: 2,
         entry_agent_name: 'Assistant',
         agents: ['Journal']
@@ -64,7 +65,7 @@ test('Home map tiles keep portraits, buildings and update labels in separate slo
         entry_agent_name: 'Filing',
         agents: ['Notes', 'Research', 'Reports']
       },
-      { ...common, id: 'beside', name: 'Next door' }
+      { ...common, id: 'beside', name: 'Next door', agent_count: 1, ticket_counts: {} }
     ];
     const updates = {
       workspace_id: 'downloads',
@@ -105,6 +106,26 @@ test('Home map tiles keep portraits, buildings and update labels in separate slo
   await expect(downloads.locator('[data-map-update-route]')).toHaveCount(2);
   await expect(downloads).toHaveAttribute('aria-label', /24 ready.*24 files to review/);
 
+  // Idle defaults give way to actionable work at rest. Inspecting one tile
+  // restores the details in place (pointer and keyboard), without moving it.
+  await expect(hq.locator('.ws-map-tile-status')).toHaveText('Working');
+  await expect(hq.locator('.ws-map-tile-status')).toBeVisible();
+  const details = beside.locator('[data-routine], .ws-map-tile-status');
+  await expect(details).toHaveCount(3);
+  await expect(beside).toHaveAccessibleName(/1 agent · No open work, Idle, Guided/);
+  for (const detail of await details.all()) await expect(detail).toBeHidden();
+  const resting = await beside.boundingBox();
+  await beside.hover();
+  for (const detail of await details.all()) await expect(detail).toBeVisible();
+  expect(await beside.boundingBox()).toEqual(resting);
+  await page.mouse.move(0, 0);
+  for (let i = 0; i < 4; i++) {
+    await page.keyboard.press('Tab');
+    if (await beside.evaluate(tile => tile === document.activeElement)) break;
+  }
+  await expect(beside).toBeFocused();
+  for (const detail of await details.all()) await expect(detail).toBeVisible();
+
   const box = async (locator: Locator) => (await locator.boundingBox())!;
   for (const [theme, zoom] of [
     ['dark', 1],
@@ -141,4 +162,49 @@ test('Home map tiles keep portraits, buildings and update labels in separate slo
     expect(below.x + below.width).toBeLessThan((await box(beside)).x);
   }
   await page.screenshot({ path: info.outputPath('workspace-tile-spacing.png') });
+});
+
+test('a folded plan keeps its review action on one line and opens by keyboard', async ({
+  page
+}) => {
+  await page.route('https://map.test/', route =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<main class="ws-map-canvas" style="width: 360px; height: 400px"></main>'
+    })
+  );
+  await page.route('https://map.test/commander-balloon.js', route =>
+    route.fulfill({ path: `${modules}/commander-balloon.js`, contentType: 'text/javascript' })
+  );
+  await page.goto('https://map.test/');
+  for (const css of ['cozy-character', 'workspace-map'])
+    await page.addStyleTag({ path: `${assets}/css/${css}.css` });
+  await page.evaluate(async () => {
+    const { commanderBalloon } = await import('/commander-balloon.js');
+    const text = 'Documents plan ready';
+    const action = 'Review plan';
+    commanderBalloon('plan')
+      .attach(document.querySelector('main'), {
+        anchor: () => ({ left: 160, top: 170, width: 40, height: 40 }),
+        narrow: () => false
+      })
+      .update({
+        speaker: { name: 'Documents Manager' },
+        line: `${text} · ${action}`,
+        folded: { text, action },
+        body: doc => doc.createElement('button')
+      });
+  });
+  const button = page.getByRole('button', {
+    name: 'Documents Manager: Documents plan ready · Review plan',
+    exact: true
+  });
+  const title = (await button.getByText('Documents plan ready', { exact: true }).boundingBox())!;
+  const action = (await button.getByText('Review plan', { exact: true }).boundingBox())!;
+  expect(action.x).toBeGreaterThan(title.x + title.width);
+  expect(action.y).toBeLessThan(title.y + title.height);
+  await page.keyboard.press('Tab');
+  await expect(button).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog')).toBeVisible();
 });

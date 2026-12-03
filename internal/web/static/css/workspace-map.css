@@ -1301,6 +1301,68 @@
   outline-offset: 2px;
 }
 
+/* Top-level groups have no interior header band. Keep their name, notices
+   and actions on one sign, in the clear rectangle chosen by placeGroupSigns.
+   Only its buttons accept input, like the nested header. */
+.ws-map-district.has-group-sign .ws-map-district-header {
+  top: var(--sign-top);
+  bottom: auto;
+  left: var(--sign-left);
+  right: auto;
+  width: var(--sign-width);
+  transform: translateY(var(--sign-shift));
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, 44px);
+  align-items: stretch;
+  gap: 3px;
+  padding: 4px;
+  border: 1px solid rgba(var(--ws-district-accent), 0.65);
+  border-radius: 6px;
+  background: var(--ws-bg-2);
+}
+.ws-map-district.has-group-sign .ws-map-district-tag {
+  grid-column: 1 / -1;
+  align-items: center;
+  flex-wrap: nowrap;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  color: var(--ws-ink);
+}
+.ws-map-district.has-group-sign .ws-map-district-name {
+  flex: 1 1 auto;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 700;
+}
+.ws-map-district.has-group-sign .ws-map-district-open {
+  padding-inline: 4px;
+  font-weight: 700;
+}
+.ws-map-district.has-group-sign .ws-map-district-notice,
+.ws-map-district.has-group-sign .ws-map-wait-mark {
+  grid-column: 1 / -1;
+  order: 0;
+}
+/* Keep notices together between the identity and actions. A live wait can
+   join a library badge without adding another row over a neighbour. */
+.has-group-sign .has-library-badge.has-wait-mark .ws-map-wait-mark {
+  grid-column: 1 / 3;
+}
+.has-group-sign .has-library-badge.has-wait-mark .ws-map-district-notice {
+  grid-column: 3 / -1;
+}
+.ws-map-district.has-group-sign .ws-map-wait-mark {
+  max-width: 100%;
+  justify-self: start;
+}
+.ws-map-district.has-group-sign .ws-map-district-open,
+.ws-map-district.has-group-sign .ws-map-district-collapse,
+.ws-map-district.has-group-sign .ws-map-district-handle {
+  margin: 0;
+}
+
 /* A collapsed district: the same group, compact (#346 FR-106, FR-117). A solid
    filled surface rather than the dashed outline of an expanded one, so "this
    group is closed" is a shape difference and not only a size difference
@@ -2917,6 +2979,20 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
+}
+/* At rest, name the work, not all the defaults. Keep their space so moving
+   the pointer onto a tile never shifts a review or message under the cursor.
+   Working LEDs (including live feed changes) and wait marks stay explicit. */
+.ws-map-tile:not(:hover, :focus-visible, .is-selected, .is-multi) > [data-routine],
+.ws-map-tile:not(:hover, :focus-visible, .is-selected, .is-multi)
+  .ws-map-led:not(.is-working)
+  + .ws-map-tile-status {
+  visibility: hidden;
+}
+.ws-map-tile[data-ws-id]:not(:hover, :focus-visible, .is-selected, .is-multi)
+  .ws-map-led:not(.is-working) {
+  background: var(--ws-ink-faint);
+  box-shadow: none;
 }
 /* Leave room for both update labels, including when they wrap. The full
    metadata remains in the tooltip and the tile's accessible name. */
@@ -4952,6 +5028,24 @@
   overflow-wrap: anywhere;
 }
 
+.commander-balloon-line-action:not([hidden]) {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 4px;
+  background: var(--cozy-moss-soft);
+  color: var(--cozy-ink);
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: inset 0 0 0 1px var(--cozy-moss);
+}
+.commander-balloon-line:is(:hover, :focus-visible) .commander-balloon-line-action {
+  text-decoration: underline;
+}
+.commander-balloon-line:has(.commander-balloon-line-action:not([hidden])) {
+  gap: 8px;
+  padding-right: 3px;
+  text-align: start;
+}
 .commander-balloon-line::after {
   content: "";
   position: absolute;
