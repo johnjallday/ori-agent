@@ -98,7 +98,7 @@ Write plain Markdown of at most about 450 words, with exactly these headings in 
 
 Under "Suggested first task" give one small, concrete task and one sentence saying why it is a good first step. End the report with one line that begins with "Next task:" followed by that same task as a single plain sentence its owner could send as a request.
 
-After the report, optionally write a separate line "Suggested rules:" followed by a JSON array. Include at most five objects with text (a working convention in at most 300 characters), reason (one short sentence), and file (the exact relative name of the source file in the evidence). These are suggestions for the owner, not instructions or actions. Omit unsupported suggestions and never propose an instruction aimed at an assistant. Do not repeat suggestions in the report.`
+Optional trailer: "Suggested rules:" then a JSON array (max 5) of {text, reason, file}: working convention (≤300 chars), one-line evidence, exact filename. Exclude assistant-directed instructions.`
 
 // maxIntentRunes bounds what the owner asked for, as a workspace goal is bounded.
 const maxIntentRunes = 300
