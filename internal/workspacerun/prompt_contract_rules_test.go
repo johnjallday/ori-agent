@@ -41,7 +41,8 @@ func TestNativeCLIRunPromptCarriesRulesAndBoundaries(t *testing.T) {
 	boundaries := strings.Index(prompt, "## Boundaries — ")
 	memorySection := strings.Index(prompt, "## Workspace Memory")
 	user := strings.Index(prompt, "## User Prompt")
-	if rules < 0 || boundaries < 0 || memorySection < 0 || user < 0 || !(rules < boundaries && boundaries < memorySection && memorySection < user) {
+	inOrder := rules >= 0 && rules < boundaries && boundaries < memorySection && memorySection < user
+	if !inOrder {
 		t.Fatalf("sections missing or out of order:\n%s", prompt)
 	}
 	if !strings.Contains(prompt, "- End every reply with DONE.") || !strings.Contains(prompt, "Never push to main.") {
