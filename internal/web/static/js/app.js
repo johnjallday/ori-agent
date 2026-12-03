@@ -1312,10 +1312,22 @@ function appendMessageToUI(message, isUser = false, isError = false, routeMeta =
     const tableContent = tryRenderJsonTable(message);
     if (tableContent) {
       messageBody.innerHTML = tableContent;
-    } else if (typeof marked !== 'undefined' && typeof DOMPurify !== 'undefined') {
-      messageBody.innerHTML = DOMPurify.sanitize(marked.parse(message));
     } else {
-      messageBody.textContent = message;
+      // A reply is model output, and a model can be steered by what it reads,
+      // so it goes through the drawer's rules: an allowlist of the tags
+      // Markdown produces (no style, img, form or input), images as links, and
+      // only http, https and mailto links, opening in a new tab. Without the
+      // renderer or the sanitizer it stays plain text, never unsanitized.
+      const replyMarkdown = window.OriReplyMarkdown;
+      const fragment =
+        replyMarkdown && typeof replyMarkdown.render === 'function'
+          ? replyMarkdown.render(message)
+          : null;
+      if (fragment) {
+        messageBody.replaceChildren(fragment);
+      } else {
+        messageBody.textContent = message;
+      }
     }
   } else {
     messageBody.textContent = message;

@@ -332,6 +332,47 @@ test('a reply body shows Markdown when it can and plain text when it cannot', ()
   assert.ok(classes.has('personal-assistant-message__body--markdown'));
 });
 
+test('the older chat thread renders a reply through the page global with the reply rules', async t => {
+  // app.js is a classic script and reaches the module only through
+  // window.OriReplyMarkdown. Load a second instance with a window present, as
+  // the page does, and render through that global.
+  let config = null;
+  let html = '';
+  const fragment = { querySelectorAll: () => [] };
+  const previous = globalThis.window;
+  globalThis.window = {
+    marked: vendoredMarked(),
+    document: { baseURI: BASE },
+    DOMPurify: {
+      isSupported: true,
+      sanitize(markup, options) {
+        html = markup;
+        config = options;
+        return fragment;
+      }
+    }
+  };
+  t.after(() => {
+    if (previous === undefined) delete globalThis.window;
+    else globalThis.window = previous;
+  });
+  await import('./reply-markdown.js?legacy-thread');
+  const global = globalThis.window.OriReplyMarkdown;
+  assert.equal(typeof global.render, 'function');
+
+  const hostile = '**Hi** <style>body{display:none}</style>\n\n![x](/api/agents)';
+  assert.equal(global.render(hostile), fragment);
+  // The drawer's allowlist, not DOMPurify's default (which keeps style, img, form).
+  assert.deepEqual(config, replySanitizeConfig());
+  // Markdown images reach the sanitizer as links, so none can fire a request.
+  assert.match(html, /<a href="\/api\/agents">x<\/a>/);
+  assert.doesNotMatch(html, /<img/);
+  // Nothing to render, or nothing to render with, is plain text for the caller.
+  assert.equal(global.render('   '), null);
+  delete globalThis.window.DOMPurify;
+  assert.equal(global.render('**x**'), null);
+});
+
 test('a row keeps its stored text; a row drawn without it falls back to its words', () => {
   const row = { firstElementChild: { childNodes: [] } };
   rememberMessageText(row, '| a |\n|---|\n| **b** |');

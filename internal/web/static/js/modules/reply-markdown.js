@@ -235,11 +235,14 @@ export function replyBodyOf(row) {
   return row?.firstElementChild?.querySelector?.(`[${REPLY_BODY_ATTR}]`) || null;
 }
 
-// The drawer's message drawing lives in a classic script (dashboard.js); it
-// reaches this module through one global.
+// The drawer's message drawing lives in a classic script (dashboard.js), and
+// so does the older chat thread's (app.js); both reach this module through one
+// global. `render` returns the sanitized nodes without the drawer's classes,
+// for a thread that keeps its own look.
 if (typeof window !== 'undefined') {
   window.OriReplyMarkdown = Object.freeze({
     fill: fillReplyBody,
+    render: text => renderReplyMarkdown(text),
     remember: rememberMessageText,
     textOf: messageTextOf,
     bodyOf: replyBodyOf
