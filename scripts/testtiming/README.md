@@ -17,8 +17,12 @@ already run every package, the platform ones included, under it. Pushes to dev
 and release branches keep it on macOS too. The recorded `flags=` line is what
 actually ran.
 
-CI runs four Ubuntu partitions and the existing Darwin subset concurrently in
-`test-unit-run`. The `test-unit` aggregation matrix retains both original
+For full scope, `test-unit-run` starts four Ubuntu partitions and one Mac. The
+Mac runs `make build` and then the Darwin subset on the same runner, reporting
+as `Build (macos-latest, go.mod)`. Fast scopes allocate only the build leg here:
+it still builds the server, without running the Darwin suite or using unit caches.
+The separate native adapter and packaging checks retain their own scopes.
+The `test-unit` aggregation matrix retains both original
 `Unit Tests (OS, go.mod)` required names and downstream dependencies. Both gates
 run on pinned Linux (the names come from the matrix, not the runner); the
 Darwin gate only reads the executions' result, so it no longer waits for a
