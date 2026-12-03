@@ -139,6 +139,37 @@ func (h *Handler) ProjectHolder(w http.ResponseWriter, r *http.Request) {
 	orihttp.Success(w, map[string]any{"card": card})
 }
 
+// LookAround starts the lead's look at a folder linked earlier that has had
+// none (a link made before this feature, or by a setup flow, plugin or script;
+// link-folder-look PRD 20). The press on Ori's own page is the person's
+// choice; a request from anywhere else is refused.
+func (h *Handler) LookAround(w http.ResponseWriter, r *http.Request) {
+	if connectionshttp.NewOriginGuard().Check(r) != nil {
+		fail(w, http.StatusForbidden, "Local access required")
+		return
+	}
+	userID, ok := h.user(w, r)
+	if !ok {
+		return
+	}
+	k := key(r)
+	started, err := h.service.StartLinked(r.Context(), userID, k.WorkspaceID, k.Link)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if !started {
+		fail(w, http.StatusConflict, "There is no look to start for this folder here. Reload to see where it stands.")
+		return
+	}
+	view, err := h.service.ViewAt(r.Context(), userID, k)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	orihttp.Success(w, map[string]any{"folder_agent": view})
+}
+
 // Place opens the existing hire card for a linked folder of many projects
 // (link-folder-look): a place of its own. The request names only the report;
 // nothing is created until the card's Hire & build.
@@ -218,9 +249,10 @@ func key(r *http.Request) folderagent.RecordKey {
 
 // RegisterLinked serves a linked folder's report under
 // <base>/{workspaceID}/links: the list, one report, and keep, look further,
-// plan, set up, the hire card for one of the projects inside, and the hire
-// card for a place of its own. No premise, goal, songs, first ticket or chat
-// route exists for a linked folder, so none is registered.
+// plan, set up, the hire card for one of the projects inside, the hire card
+// for a place of its own, and Look around for a link that has had no look. No
+// premise, goal, songs, first ticket or chat route exists for a linked folder,
+// so none is registered.
 func (h *Handler) RegisterLinked(mux *http.ServeMux, base string) {
 	links := base + "/{workspaceID}/links"
 	mux.HandleFunc("GET "+links, h.Linked)
@@ -231,6 +263,7 @@ func (h *Handler) RegisterLinked(mux *http.ServeMux, base string) {
 	mux.HandleFunc("POST "+links+"/{linkID}/setup", h.SetUp)
 	mux.HandleFunc("POST "+links+"/{linkID}/project-holder", h.ProjectHolder)
 	mux.HandleFunc("POST "+links+"/{linkID}/place", h.Place)
+	mux.HandleFunc("POST "+links+"/{linkID}/look", h.LookAround)
 }
 
 // Linked returns the reports for the folders linked to one workspace, oldest

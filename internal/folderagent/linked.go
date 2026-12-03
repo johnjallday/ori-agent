@@ -132,7 +132,9 @@ func (s *Service) Unlinked(workspaceID, link string) {
 		cancel()
 	}
 	if rec.State == StateLooking && rec.TicketID != "" && s.deps.Tickets != nil {
-		_ = s.deps.Tickets.Finish(workspaceID, rec.TicketID, unlinkedSentence, true)
+		// The person unlinked the folder: the look ended as they chose, not as
+		// a failure that would ask for their attention.
+		_ = s.deps.Tickets.Finish(workspaceID, rec.TicketID, unlinkedSentence, false)
 	}
 	if err := s.deps.Store.Delete(key); err != nil {
 		logger.Warn("Folder agent could not remove an unlinked folder's report", logger.Fields{"workspace_id": workspaceID, "error": err.Error()})
@@ -267,6 +269,9 @@ func (s *Service) linkedViewOf(rec *Record) View {
 	case StateLooking:
 		v.Receipt = "Looking around…"
 		v.ProgressLine = ProgressLine(rec.Progress)
+		if s.WaitingTurn(rec.Key()) {
+			v.Waiting, v.Receipt, v.ProgressLine = true, "Waiting to look", ""
+		}
 		return v
 	case StateFailed:
 		if rootErr == nil {

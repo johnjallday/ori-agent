@@ -2641,6 +2641,7 @@ export class WorkspaceCommandView {
     ]);
     if (key === this._linkedLooksKey) return;
     this._linkedLooksKey = key;
+    this.filesView?.repaintLooks?.();
     this.refreshNextAction(this.workspaceId());
   }
 
@@ -2656,6 +2657,40 @@ export class WorkspaceCommandView {
   // linkedLookFor is the report for one linked folder, or null.
   linkedLookFor(dirId) {
     return this.linkedLookViews().find(view => view.link === dirId) || null;
+  }
+
+  // The Files row's one action for a linked folder's look (PRD 20): View
+  // progress while it looks or sets up, View report once there is one, and
+  // Look around where none has run and a look can start here.
+  linkedLookActionLabel(dirId) {
+    if (!dirId || anchorFolder(this.page?.workspace)?.id === dirId) return '';
+    const view = this.linkedLookFor(dirId);
+    if (view)
+      return ['looking', 'setting_up'].includes(view.state) ? 'View progress' : 'View report';
+    return this.page?.workspace?.link_access?.look ? 'Look around' : '';
+  }
+
+  async runLinkedLook(dirId, trigger) {
+    const page = this.page || {};
+    if (this.linkedLookFor(dirId)) {
+      return page.openLinkedReport?.(dirId, trigger)
+        ? { ok: true }
+        : { ok: false, error: 'The report is not available right now.' };
+    }
+    try {
+      const response = await fetch(
+        `/api/personal-assistant/folder-agent/${encodeURIComponent(this.workspaceId())}/links/${encodeURIComponent(dirId)}/look`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }
+      );
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok)
+        return { ok: false, error: String(payload?.error || 'The look could not start.') };
+    } catch {
+      return { ok: false, error: 'The look could not start right now.' };
+    }
+    await page.linkedLooks?.refresh?.();
+    void page.loadTasks?.();
+    return { ok: true };
   }
 
   // folderAgentView is the folder agent's view for the workspace shown, or null.
@@ -4366,6 +4401,10 @@ export class WorkspaceCommandView {
       runProjectAction: (kind, key, trigger) => this.runProjectEntryAction(kind, key, trigger),
       filingAction: dirId => this.filingActionLabel(dirId),
       buildFiling: (dirId, trigger) => this.buildFilingFor(dirId, trigger),
+      // A linked folder's look: its sign on the row and its one action.
+      lookSign: dirId => linkedLookSign(this.linkedLookFor(dirId)),
+      lookAction: dirId => this.linkedLookActionLabel(dirId),
+      runLook: (dirId, trigger) => this.runLinkedLook(dirId, trigger),
       addFiles: trigger => page?.showFileModal?.(trigger),
       linkFolder: (trigger, onLinked) => page?.showLinkFolderDialog?.({ onLinked }),
       unlinkFolder: id => page?.deleteDirectory?.(id, 'reference'),

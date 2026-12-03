@@ -51,6 +51,24 @@ func TestLinkedRoutes_ServeOnlyTheLinkedRecordAndItsOwnActions(t *testing.T) {
 	if rec := serve(mux, http.MethodPost, links+"/night/keep", ""); rec.Code != http.StatusConflict {
 		t.Fatalf("keep: %d %s", rec.Code, rec.Body)
 	}
+	// Look around on an older link is a press on Ori's own page only.
+	foreign := httptest.NewRequest(http.MethodPost, "http://localhost"+links+"/older/look", strings.NewReader("{}"))
+	foreign.Header.Set("Origin", "https://other.example")
+	refused := httptest.NewRecorder()
+	mux.ServeHTTP(refused, foreign)
+	if refused.Code != http.StatusForbidden {
+		t.Fatalf("foreign look around: %d %s", refused.Code, refused.Body)
+	}
+	// From Ori's own page the press passes the guard and reaches the service,
+	// which starts nothing more for a link that already has a report (this
+	// service has no tickets, so it answers unavailable before that).
+	local := httptest.NewRequest(http.MethodPost, "http://localhost"+links+"/night/look", strings.NewReader("{}"))
+	local.Header.Set("Origin", "http://localhost")
+	answered := httptest.NewRecorder()
+	mux.ServeHTTP(answered, local)
+	if answered.Code == http.StatusForbidden || answered.Code == http.StatusOK {
+		t.Fatalf("local look around: %d %s", answered.Code, answered.Body)
+	}
 	// A place of its own is refused for a look in progress, by the service.
 	if rec := serve(mux, http.MethodPost, links+"/night/place", ""); rec.Code != http.StatusConflict {
 		t.Fatalf("place: %d %s", rec.Code, rec.Body)

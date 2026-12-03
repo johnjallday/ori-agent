@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/directoryid"
 	"github.com/johnjallday/ori-agent/internal/folderlook"
@@ -375,7 +377,8 @@ func TestLinked_UnlinkRemovesTheReportAndClosesALook(t *testing.T) {
 	if _, err := l.svc.deps.Store.ReadAt(key); !errors.Is(err, ErrNoRecord) {
 		t.Fatalf("report survived the unlink: %v", err)
 	}
-	if got := l.tickets.finished[rec.TicketID]; got != "true|"+unlinkedSentence {
+	// Closed as the person chose, not as a failure asking for attention.
+	if got := l.tickets.finished[rec.TicketID]; got != "false|"+unlinkedSentence {
 		t.Fatalf("ticket = %q", got)
 	}
 	if _, err := l.svc.deps.Store.UpdateAt(key, func(*Record) error { return nil }); !errors.Is(err, ErrNoRecord) {
@@ -463,6 +466,87 @@ func TestStore_LinkedRecordsSitBesideTheWorkspaceRecord(t *testing.T) {
 	}
 	if got := store.Links("ws"); !slices.Equal(got, []string{"a", "b"}) {
 		t.Fatalf("links = %v", got)
+	}
+}
+
+// numberedTickets gives each opened ticket its own id.
+type numberedTickets struct {
+	*fakeTickets
+	n atomic.Int64
+}
+
+func (t *numberedTickets) Open(ws, title, agent string) (string, error) {
+	if _, err := t.fakeTickets.Open(ws, title, agent); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("ticket-%s-%d", ws, t.n.Add(1)), nil
+}
+
+// gatedSetups holds every look in its Readiness read until the gate opens.
+type gatedSetups struct {
+	*fakeSetups
+	entered chan string
+	gate    chan struct{}
+}
+
+func (g gatedSetups) Readiness(ctx context.Context, user string) folderlook.Readiness {
+	g.entered <- user
+	<-g.gate
+	return g.fakeSetups.Readiness(ctx, user)
+}
+
+// PRD 12 and 14: linked folders in one workspace are looked at one at a time;
+// the next waits its turn, signed Waiting to look, and unlinking a waiting
+// folder ends its wait and removes its report.
+func TestLinked_OneLookAtATimeAndAWaitingLookCanBeUnlinked(t *testing.T) {
+	l := newLinkedHarness(t)
+	gated := gatedSetups{fakeSetups: l.setups, entered: make(chan string, 4), gate: make(chan struct{})}
+	l.svc.deps.Setups = gated
+	l.svc.deps.Tickets = &numberedTickets{fakeTickets: l.tickets}
+	start := func(link, root string) RecordKey {
+		l.host.set(func() { l.host.links[link] = root })
+		if started, err := l.svc.StartLinked(t.Context(), "me", "studio", link); err != nil || !started {
+			t.Fatalf("start %s: %v %v", link, started, err)
+		}
+		return RecordKey{WorkspaceID: "studio", Link: link}
+	}
+	first := start("first", oneSong(t, "First"))
+	<-gated.entered // the first look is inside its walk's follow-up
+	second := start("second", oneSong(t, "Second"))
+	third := start("third", oneSong(t, "Third"))
+	waitFor := func(key RecordKey) {
+		for range 200 {
+			if l.svc.WaitingTurn(key) {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatalf("%s never waited", key.Link)
+	}
+	waitFor(second)
+	waitFor(third)
+	if v, _ := l.svc.ViewAt(t.Context(), "me", second); !v.Waiting || v.Receipt != "Waiting to look" {
+		t.Fatalf("second = %+v", v)
+	}
+	if v, _ := l.svc.ViewAt(t.Context(), "me", first); v.Waiting {
+		t.Fatal("the running look reads as waiting")
+	}
+	// Unlinked while it waits: its wait ends, its ticket closes, no report.
+	rec, _ := l.svc.deps.Store.ReadAt(third)
+	l.host.set(func() { delete(l.host.links, "third") })
+	l.svc.Unlinked("studio", "third")
+	close(gated.gate)
+	l.svc.Wait()
+	if _, err := l.svc.deps.Store.ReadAt(third); !errors.Is(err, ErrNoRecord) {
+		t.Fatalf("unlinked report = %v", err)
+	}
+	if got := l.tickets.finished[rec.TicketID]; got != "false|"+unlinkedSentence {
+		t.Fatalf("unlinked ticket = %q", got)
+	}
+	for _, key := range []RecordKey{first, second} {
+		if r, _ := l.svc.deps.Store.ReadAt(key); r.State != StateReported {
+			t.Fatalf("%s = %s", key.Link, r.State)
+		}
 	}
 }
 

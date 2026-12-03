@@ -1306,6 +1306,10 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.FolderSelection != "" {
 		h.finishSearchableAnchor(r.Context(), ws, req, response)
+	} else if req.AnchorPath != "" && creationOperationFrom(r.Context()) != nil && req.BuildSessionID == "" && req.FolderOfferID == "" {
+		// Use an existing folder, typed or chosen in the create's own review:
+		// its lead looks around it now (link-folder-look PRD 5).
+		h.startCreatedAnchorLook(r.Context(), ws.ID, response)
 	}
 	if assistantStationID != "" {
 		response["assistant_station_id"] = assistantStationID

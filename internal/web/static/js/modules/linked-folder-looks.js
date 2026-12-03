@@ -59,6 +59,18 @@ export function linkedLookWords(view) {
   const folder = String(view.folder_name || 'the folder');
   // A run sets up the workspace the folder is linked to, as the card says.
   const workspace = String(view.workspace_name || folder);
+  if (view.state === 'looking' && view.waiting)
+    // Another folder here is being looked at first (PRD 12).
+    return {
+      phase: 'waiting',
+      text: `${agent} will look around ${folder} next`,
+      detail: 'One folder is looked at at a time.',
+      balloon: `${folder} is waiting to be looked at.`,
+      status: 'Waiting to look',
+      action: 'Open ticket',
+      sign: 'Waiting to look',
+      waiting: false
+    };
   switch (view.state) {
     case 'looking': {
       const folders = Math.max(0, Number(view.progress?.opened) || 0);
@@ -131,7 +143,10 @@ export function linkedLookSign(view) {
 export function currentLinkedLook(views) {
   const list = (Array.isArray(views) ? views : []).filter(view => linkedLookWords(view));
   const waiting = list.filter(waits);
-  const view = waiting[0] || list[0];
+  // A waiting report first, then the look or run in progress, then a folder
+  // waiting its turn.
+  const view =
+    waiting[0] || list.find(item => !(item.state === 'looking' && item.waiting)) || list[0];
   if (!view) return null;
   return { view, words: linkedLookWords(view), more: waiting.length > 1 ? waiting.length - 1 : 0 };
 }

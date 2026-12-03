@@ -7042,6 +7042,17 @@ test('linked folders become buildings after the others, anchored first, four at 
     plain.page.openLinkedReport = (link, trigger) => reviewed.push([link, trigger]);
     station('folder:B').action('button');
     assert.deepEqual(reviewed, [['B', 'button']]);
+    // Each linked folder's row in Files has one look action (PRD 20).
+    reports = [
+      { link: 'A', state: 'looking' },
+      { link: 'B', state: 'kept' }
+    ];
+    assert.equal(plain.linkedLookActionLabel('A'), 'View progress');
+    assert.equal(plain.linkedLookActionLabel('B'), 'View report');
+    assert.equal(plain.linkedLookActionLabel('C'), '');
+    plain.page.workspace.link_access = { access: 'write', look: true };
+    assert.equal(plain.linkedLookActionLabel('C'), 'Look around');
+    plain.page.workspace.link_access = null;
     plain.page.linkedLooks = null;
     assert.deepEqual(plain.hqStationPosition('memory'), plain.hqStationDefaultPosition(0));
     const spots = ['folder:A', 'folder:B', 'folders-more'].map(key => plain.hqStationPosition(key));

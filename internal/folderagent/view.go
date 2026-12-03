@@ -30,7 +30,10 @@ type View struct {
 	WorkspaceID string `json:"workspace_id"`
 	// Link names the linked folder this report is for; empty for the
 	// workspace's own folder. A card is identified by both.
-	Link          string `json:"link,omitempty"`
+	Link string `json:"link,omitempty"`
+	// Waiting says a linked folder's look waits for another look in the same
+	// workspace to finish (signed Waiting to look).
+	Waiting       bool   `json:"waiting,omitempty"`
 	OriginHomeID  string `json:"origin_home_id,omitempty"`
 	WorkspaceName string `json:"workspace_name"`
 	Route         string `json:"route,omitempty"`

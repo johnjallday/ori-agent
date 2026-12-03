@@ -274,6 +274,10 @@ type Service struct {
 	running      map[RecordKey]bool
 	// cancels ends a running look whose linked folder was unlinked.
 	cancels map[RecordKey]context.CancelFunc
+	// turns lets one linked look run at a time in a workspace; waiting marks
+	// the linked looks waiting their turn.
+	turns   map[string]chan struct{}
+	waiting map[RecordKey]bool
 	wg      sync.WaitGroup
 	// starting counts Start calls between "about to create the workspace" and
 	// "the record is written". In that span the workspace exists (its welcome is
@@ -590,8 +594,57 @@ func (s *Service) startLook(key RecordKey, first []string) {
 			s.mu.Unlock()
 			cancel()
 		}()
+		// Linked folders in one workspace are looked at one at a time, in the
+		// order they were linked; a folder waits its turn (link-folder-look PRD
+		// 12). Unlinking a waiting folder ends its wait.
+		if key.Link != "" {
+			release, ok := s.waitTurn(ctx, key)
+			if !ok {
+				return
+			}
+			defer release()
+		}
 		s.look(ctx, key, first)
 	}()
+}
+
+// waitTurn holds a linked look until its workspace has no other linked look
+// running. Senders on a channel are served in arrival order.
+func (s *Service) waitTurn(ctx context.Context, key RecordKey) (func(), bool) {
+	s.mu.Lock()
+	if s.turns == nil {
+		s.turns = make(map[string]chan struct{})
+	}
+	turn, ok := s.turns[key.WorkspaceID]
+	if !ok {
+		turn = make(chan struct{}, 1)
+		s.turns[key.WorkspaceID] = turn
+	}
+	if s.waiting == nil {
+		s.waiting = make(map[RecordKey]bool)
+	}
+	s.waiting[key] = true
+	s.mu.Unlock()
+	done := func() {
+		s.mu.Lock()
+		delete(s.waiting, key)
+		s.mu.Unlock()
+	}
+	select {
+	case turn <- struct{}{}:
+		done()
+		return func() { <-turn }, true
+	case <-ctx.Done():
+		done()
+		return nil, false
+	}
+}
+
+// WaitingTurn says a linked look is waiting for another look in its workspace.
+func (s *Service) WaitingTurn(key RecordKey) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.waiting[key]
 }
 
 // FolderWelcome says whether the lead's welcome waits on this workspace's
@@ -836,6 +889,11 @@ func (s *Service) look(ctx context.Context, key RecordKey, first []string) {
 	})
 	if err != nil {
 		logger.Warn("Folder agent could not save its look", logger.Fields{"workspace_id": workspaceID, "error": err.Error()})
+		return
+	}
+	if linked && ctx.Err() != nil {
+		// Unlinked while it finished: Unlinked closed its ticket and removes
+		// the report; closing the ticket again would mark it done.
 		return
 	}
 	// A linked folder's look changes nothing workspace-wide: no quest, no
@@ -1136,10 +1194,7 @@ func provenanceWord(text string) string {
 }
 
 func (s *Service) assignedRootCurrent(ctx context.Context, rec *Record, root string) bool {
-	if s.deps.AssignedRoot == nil {
-		return false
-	}
-	verified, _, ok := s.deps.AssignedRoot(ctx, rec.OwnerUserID, rec.WorkspaceID, rec.AgentName, rec.AssignedLink)
+	verified, ok := s.assignedRoot(ctx, rec)
 	return ok && verified == root
 }
 
@@ -1171,10 +1226,7 @@ func (s *Service) RecordAt(userID string, key RecordKey) (*Record, error) {
 	// A report from a previous anchor or assignment is not authority for
 	// subsequent setup on a different folder or by a removed manager.
 	if rec.AssignedLink != "" {
-		if s.deps.AssignedRoot == nil {
-			return nil, ErrWrongState
-		}
-		if _, _, ok := s.deps.AssignedRoot(context.Background(), userID, key.WorkspaceID, rec.AgentName, rec.AssignedLink); !ok {
+		if _, ok := s.assignedRoot(context.Background(), rec); !ok {
 			return nil, ErrWrongState
 		}
 	}

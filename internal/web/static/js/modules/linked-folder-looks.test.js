@@ -288,3 +288,19 @@ test('the hire card is asked for by the report, never by a path', async () => {
   );
   assert.equal(refused.error, 'The report is not waiting for this.');
 });
+
+test('a folder waiting its turn is signed Waiting to look, after the look in progress', () => {
+  const waiting = { ...looking, link: 'night', folder_name: 'Night Drive', waiting: true };
+  const words = linkedLookWords(waiting);
+  assert.equal(words.sign, 'Waiting to look');
+  assert.equal(words.status, 'Waiting to look');
+  assert.equal(words.waiting, false);
+  // The look in progress speaks, though the waiting folder was linked first.
+  assert.equal(currentLinkedLook([waiting, looking]).view.link, 'albums');
+  // A report waiting on the person still comes first.
+  assert.equal(
+    currentLinkedLook([waiting, looking, reported('loose', 'Loose')]).view.link,
+    'loose'
+  );
+  assert.equal(linkedLookSign(waiting), 'Waiting to look');
+});
