@@ -628,8 +628,34 @@ export class WorkspaceMemoryManager {
     return `
       <section class="workspace-detail-memory-section workspace-detail-memory-rules" data-memory-section="rules" aria-labelledby="${headingId}">
         <h4 class="workspace-detail-memory-heading" id="${headingId}">Rules <span class="workspace-detail-memory-heading-count">${this.esc(group.label)}</span></h4>
-        ${notice}${empty}${approved}${waiting}${add}${this.suggestedRows()}
+        ${notice}${empty}${approved}${waiting}${add}${this.reviewRulesHtml()}${this.suggestedRows()}
       </section>`;
+  }
+
+  reviewRulesHtml() {
+    const review = this.rules?.review;
+    const running = this.reviewingRules || review?.running;
+    const status = running
+      ? 'Reviewing rules…'
+      : review?.reviewed_at
+        ? `Last review: ${plural(review.count, 'new suggestion', 'new suggestions')}.`
+        : '';
+    return `<div class="workspace-detail-memory-actions"><button type="button" class="workspace-detail-memory-action" data-action="review-rules" ${running ? 'disabled' : ''}>Review rules</button>
+      <span role="status">${this.esc(status)}</span>${review?.running ? ' <button type="button" class="workspace-detail-memory-action" data-action="rules-reload">Reload</button>' : ''}</div>`;
+  }
+
+  async reviewRules() {
+    if (this.reviewingRules) return;
+    this.reviewingRules = true;
+    this.ruleNotice = null;
+    this.renderList();
+    try {
+      await this.ruleMutate('POST', this.rulesURL('rules/review'), {});
+    } finally {
+      this.reviewingRules = false;
+      this.renderList();
+      this.keepFocus('[data-action="review-rules"]');
+    }
   }
 
   suggestedRows() {
@@ -642,11 +668,22 @@ export class WorkspaceMemoryManager {
           const editing = this.editingProposal === p.id;
           const action = (name, label) =>
             `<button type="button" class="workspace-detail-memory-action" data-action="suggest-${name}">${label}</button>`;
+          const add = !p.kind || p.kind === 'add';
+          const before = (p.targets || [])
+            .map(entry => `<li>${this.esc(entry.text)}</li>`)
+            .join('');
+          const label = {
+            change: 'Change rule · Currently',
+            drop: 'Remove rule',
+            tidy: 'Forget memory entries'
+          }[p.kind];
           return `<article class="workspace-detail-memory-entry" data-proposal="${this.esc(p.id)}">
-        ${editing ? `<input type="text" class="form-control" aria-label="Suggested rule text" maxlength="300" value="${this.esc(p.text)}">` : `<span class="workspace-detail-memory-text">${this.esc(p.text)}</span>`}
+        ${label ? `<strong>${label}</strong><ul>${before}</ul>` : ''}
+        ${p.stale ? '<p>No longer applies. The original entry changed or was removed.</p>' : ''}
+        ${editing ? `<input type="text" class="form-control" aria-label="Suggested rule text" maxlength="300" value="${this.esc(p.text)}">` : `<span class="workspace-detail-memory-text">${p.kind === 'change' ? 'Proposed: ' : ''}${this.esc(p.text)}</span>`}
         <p class="workspace-detail-memory-rule-note">${this.esc(p.reason)}</p>
         <div class="workspace-detail-memory-entry-foot"><span class="workspace-detail-memory-prov">${this.esc([p.source, p.file || (p.source === 'Conversation' ? p.source_id : '')].filter(Boolean).join(' · '))}</span>
-        <span class="workspace-detail-memory-actions">${action('accept', 'Accept')}${editing ? action('cancel', 'Cancel') : action('edit', 'Edit')}${action('dismiss', 'Dismiss')}</span></div></article>`;
+        <span class="workspace-detail-memory-actions">${p.stale ? '' : action('accept', 'Accept')}${add && !p.stale ? (editing ? action('cancel', 'Cancel') : action('edit', 'Edit')) : ''}${action('dismiss', 'Dismiss')}</span></div></article>`;
         })
         .join('')
     );
@@ -930,6 +967,9 @@ export class WorkspaceMemoryManager {
     }
     // Rules group actions that address no entry.
     switch (button.dataset.action) {
+      case 'review-rules':
+        void this.reviewRules();
+        return;
       case 'rule-add-open':
         if (rulesGroup(this.entries, this.rules).full) {
           this.ruleNotice = { message: RULES_FULL_SENTENCE };

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/johnjallday/ori-agent/internal/ruledraft"
@@ -35,16 +36,21 @@ type RuleDraft = ruledraft.Draft
 
 type RuleProposal struct {
 	RuleDraft
-	ID       string `json:"id"`
-	Kind     string `json:"kind"`
-	Source   string `json:"source"`
-	SourceID string `json:"source_id,omitempty"`
+	ID       string        `json:"id"`
+	Kind     string        `json:"kind"`
+	Source   string        `json:"source"`
+	SourceID string        `json:"source_id,omitempty"`
+	Targets  []MemoryEntry `json:"targets,omitempty"` // exact entries as the review saw them
+	Stale    bool          `json:"stale,omitempty"`   // response only
 }
 
 type ruleQueue struct {
-	Version   int            `json:"version"`
-	Pending   []RuleProposal `json:"pending,omitempty"`
-	Dismissed []string       `json:"dismissed,omitempty"`
+	ReviewedAt    time.Time      `json:"reviewed_at,omitzero"`
+	AutoStartedAt time.Time      `json:"auto_started_at,omitzero"`
+	ReviewCount   int            `json:"review_count,omitempty"`
+	Version       int            `json:"version"`
+	Pending       []RuleProposal `json:"pending,omitempty"`
+	Dismissed     []string       `json:"dismissed,omitempty"`
 }
 
 func (s *MemoryStore) proposalQueue(ws string) (ruleQueue, string, error) {
@@ -86,6 +92,21 @@ func (s *MemoryStore) RuleProposals(ws string) ([]RuleProposal, error) {
 	return q.Pending, err
 }
 func proposalKey(text string) string { return hashRuleText(strings.ToLower(text)) }
+func (p RuleProposal) key() string {
+	if p.Kind == "add" {
+		return proposalKey(p.Text)
+	} // retain PR 2 dismissal identity
+	targets := make([]string, len(p.Targets))
+	for i, target := range p.Targets {
+		targets[i] = target.Render()
+	}
+	slices.Sort(targets)
+	return proposalKey(strings.Join(append([]string{p.Kind, p.Text}, targets...), "\x00"))
+}
+func (q ruleQueue) ignores(p RuleProposal) bool {
+	key := p.key()
+	return slices.Contains(q.Dismissed, key) || slices.ContainsFunc(q.Pending, func(other RuleProposal) bool { return other.key() == key })
+}
 func (s *MemoryStore) ProposeRule(ws, source, sourceID string, d RuleDraft) (RuleProposal, error) {
 	p := RuleProposal{Kind: "add", Source: source, SourceID: sourceID}
 	var err error
@@ -106,7 +127,7 @@ func (s *MemoryStore) ProposeRule(ws, source, sourceID string, d RuleDraft) (Rul
 	if err != nil {
 		return p, err
 	}
-	if slices.Contains(q.Dismissed, proposalKey(p.Text)) || slices.ContainsFunc(q.Pending, func(other RuleProposal) bool { return strings.EqualFold(other.Text, p.Text) }) {
+	if q.ignores(p) {
 		return p, ErrProposalIgnored
 	}
 	if s.resolver == nil {
@@ -161,7 +182,7 @@ func (s *MemoryStore) DismissRuleProposal(ws, id string) error {
 	for i, p := range q.Pending {
 		if p.ID == id {
 			q.Pending = slices.Delete(q.Pending, i, i+1)
-			q.Dismissed = append(q.Dismissed, proposalKey(p.Text))
+			q.Dismissed = append(q.Dismissed, p.key())
 			return q.save(path)
 		}
 	}
@@ -187,12 +208,19 @@ func (s *MemoryStore) AcceptRuleProposals(ws, revision, source, sourceID string,
 	before := q
 	q.Pending = slices.Clone(q.Pending)
 	var texts []string
+	var review *RuleProposal
 	for _, id := range ids {
 		i := slices.IndexFunc(q.Pending, func(p RuleProposal) bool {
-			return p.ID == id && p.Kind == "add" && (source == "" || (p.Source == source && p.SourceID == sourceID))
+			return p.ID == id && (source == "" || (p.Kind == "add" && p.Source == source && p.SourceID == sourceID))
 		})
 		if i < 0 {
 			return ErrProposalGone
+		}
+		if p := q.Pending[i]; p.Kind != "add" {
+			if edited != nil || len(ids) != 1 || p.Source != ProposalFromReview {
+				return ErrProposalGone
+			}
+			review = &p
 		}
 		text := q.Pending[i].Text
 		if edited != nil {
@@ -206,7 +234,12 @@ func (s *MemoryStore) AcceptRuleProposals(ws, revision, source, sourceID string,
 	if err := q.save(path); err != nil {
 		return err
 	}
-	if err := s.addRules(ws, revision, texts); err != nil {
+	if review != nil {
+		err = s.applyReview(ws, revision, *review)
+	} else {
+		err = s.addRules(ws, revision, texts)
+	}
+	if err != nil {
 		return errors.Join(err, before.save(path))
 	}
 	return nil
