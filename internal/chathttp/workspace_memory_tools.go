@@ -187,21 +187,35 @@ func (p *WorkspaceToolProvider) memoryRecallTool() toolapi.Tool {
 
 // A workspace-scoped suggestion, not an approval. Return no queued text.
 func (p *WorkspaceToolProvider) memoryProposeRuleTool() toolapi.Tool {
-	return &nativeUtilityTool{definition: toolapi.ToolDefinition{Name: workspace.MemoryProposeRuleToolName, Description: "Suggest a workspace rule when the owner corrects you or gives standing guidance. Give one short rule and one line explaining why. Tell the owner it waits in Memory under Suggested. Nothing is approved or written to memory.", Parameters: map[string]any{"type": "object", "properties": map[string]any{"text": map[string]any{"type": "string", "maxLength": 300}, "reason": map[string]any{"type": "string", "maxLength": 300}}, "required": []string{"text", "reason"}}}, call: func(_ context.Context, args string) (string, error) {
-		var d workspace.RuleDraft
-		if err := json.Unmarshal([]byte(args), &d); err != nil {
-			return "", err
-		}
-		store, err := p.workspaceMemoryStore()
-		if err != nil {
-			return "", err
-		}
-		_, err = store.ProposeRule(p.workspaceID, workspace.ProposalFromAgent, p.memoryProvenance(), d)
-		if err != nil {
-			return "", err
-		}
-		return "Suggested in Memory; not approved.", nil
-	}}
+	return &nativeUtilityTool{
+		definition: toolapi.ToolDefinition{
+			Name:        workspace.MemoryProposeRuleToolName,
+			Description: "Suggest a workspace rule when the owner corrects you or gives standing guidance. Give one short rule and one line explaining why. Tell the owner it waits in Memory under Suggested. Nothing is approved or written to memory.",
+			Parameters: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"text":   map[string]any{"type": "string", "maxLength": workspace.RuleMaxChars},
+					"reason": map[string]any{"type": "string", "maxLength": workspace.RuleMaxChars},
+				},
+				"required": []string{"text", "reason"},
+			},
+		},
+		call: func(_ context.Context, args string) (string, error) {
+			var d workspace.RuleDraft
+			if err := json.Unmarshal([]byte(args), &d); err != nil {
+				return "", err
+			}
+			store, err := p.workspaceMemoryStore()
+			if err != nil {
+				return "", err
+			}
+			_, err = store.ProposeRule(p.workspaceID, workspace.ProposalFromAgent, p.memoryProvenance(), d)
+			if err != nil {
+				return "", err
+			}
+			return "Suggested in Memory; not approved.", nil
+		},
+	}
 }
 
 // --- memory_propose_global (review-only; allowed under every autonomy policy) ---

@@ -48,8 +48,8 @@ func TestBaselineAloneRequestsRuleDrafts(t *testing.T) {
 			}
 		}
 	}
-	out, err := ParseMissionRunOutput("ws1", "run", `{"items":[],"proposed_rules":[{"text":"how","reason":"why"},7]}`)
-	if err != nil || len(out.ProposedRules) != 1 {
+	out, err := ParseMissionRunOutput("ws1", "run", `{"items":[],"suggested_charter":"## Outcome\nKeep reports tidy.\n## Boundaries\nRetain all files.","proposed_rules":[{"text":"Never delete files; archive instead.","reason":"owner brief"},{"text":"Retain all files.","reason":"owner brief"},{"text":"how","reason":"why"},7]}`)
+	if err != nil || len(out.ProposedRules) != 1 || out.ProposedRules[0].Text != "how" {
 		t.Fatal(out, err)
 	}
 }

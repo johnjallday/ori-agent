@@ -54,7 +54,7 @@ func (s *MemoryStore) proposalQueue(ws string) (ruleQueue, string, error) {
 		return q, "", ErrRuleApprovalsUnavailable
 	}
 	path := filepath.Join(filepath.Dir(a.path), "rule_proposals", hashRuleText(ws)+".json")
-	data, err := os.ReadFile(path) // #nosec G304 -- machine-local data directory and a hash, not a workspace path
+	data, err := os.ReadFile(path) // #nosec G304 G703 -- machine-local approvals directory and a hex hash, not a caller-provided path
 	if os.IsNotExist(err) {
 		return q, path, nil
 	}

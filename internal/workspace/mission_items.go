@@ -350,11 +350,20 @@ type missionItem struct {
 	RecommendedAction string `json:"recommended_action"`
 }
 
-func repeatsCharterLine(text, charter string) bool {
+// Goal offers separate working conventions from charter boundaries. Drop obvious
+// prohibitions rather than offering them again as ticked rules; never invent or
+// amend the charter on the owner's behalf.
+func belongsInCharter(text, charter string) bool {
 	normalize := func(s string) string {
 		return strings.Join(strings.Fields(strings.TrimLeft(strings.TrimSpace(s), "-*• ")), " ")
 	}
 	rule := normalize(text)
+	lower := strings.ToLower(rule)
+	for _, prefix := range []string{"never ", "do not ", "don't ", "must not "} {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
 	for _, line := range strings.Split(charter, "\n") {
 		if strings.EqualFold(normalize(line), rule) {
 			return true
@@ -409,7 +418,7 @@ func ParseMissionRunOutput(workspaceID, sourceRunID, raw string) (MissionRunOutp
 		if json.Unmarshal(envelope.Rules, &rules) == nil {
 			for _, rawRule := range rules {
 				var rule RuleDraft
-				if json.Unmarshal(rawRule, &rule) == nil && !repeatsCharterLine(rule.Text, out.SuggestedCharter) {
+				if json.Unmarshal(rawRule, &rule) == nil && !belongsInCharter(rule.Text, out.SuggestedCharter) {
 					out.ProposedRules = append(out.ProposedRules, rule)
 					if len(out.ProposedRules) == MaxRuleDrafts {
 						break

@@ -13,7 +13,7 @@ function loadWorkspaceMission(options = {}) {
     readyState: 'complete',
     querySelector: selector => options.elements?.[selector] || null,
     querySelectorAll: () => [],
-    addEventListener() {},
+    addEventListener: options.addEventListener || (() => {}),
     body: { dataset: {} }
   };
   vm.runInNewContext(source, {
@@ -463,7 +463,7 @@ test('a run that assessed and suggested nothing says so', () => {
 // charter block with Use and Edit; it goes once the goal changes.
 const SUGGESTED = '## Outcome\nA monthly <newsletter>.\n## Boundaries\nNever send anything.';
 
-function charterFixture() {
+function charterFixture(events = {}) {
   let state = {
     mission: 'help me write a newsletter',
     goal_outcome: 'help me write a newsletter',
@@ -484,6 +484,9 @@ function charterFixture() {
   const puts = [];
   const modalText = { value: '', placeholder: '', focus() {} };
   const mission = loadWorkspaceMission({
+    addEventListener: (name, listener) => {
+      events[name] = listener;
+    },
     elements: {
       '#workspace-detail-mission-text': {},
       '#workspace-detail-mission-enabled': {},
@@ -536,6 +539,30 @@ test('a suggested charter shows with Use and Edit while the goal is the plain on
   ]) {
     assert.doesNotMatch(f.mission.summarize(state).extrasHTML, /Suggested charter/);
   }
+});
+
+test('the rules-only Goal offer sends only checked IDs from that run', async () => {
+  const events = {};
+  const f = charterFixture(events);
+  const state = f.state();
+  state.goal_parts = ['Outcome'];
+  state.mission_runs[0].run_id = 'baseline';
+  state.memory_revision = 'reviewed';
+  state.rule_offer = [
+    { id: 'one', source_id: 'baseline', text: 'Sort <drafts>' },
+    { id: 'two', source_id: 'baseline', text: 'Use dates' },
+    { id: 'other', source_id: 'elsewhere', text: 'Unrelated' }
+  ];
+  await f.mission.reload();
+  const html = f.mission.getSummary().extrasHTML;
+  assert.match(html, /Suggested rules/);
+  assert.match(html, /Sort &lt;drafts&gt;/);
+  assert.doesNotMatch(html, /Suggested charter|Unrelated/);
+  events.change({ target: { matches: () => true, checked: false, value: 'one' } });
+  await f.mission.cardAction('use-suggested-charter');
+  assert.deepEqual(f.puts, [
+    { use_offer: { run_id: 'baseline', selected: ['two'], revision: 'reviewed' } }
+  ]);
 });
 
 test('Edit opens the Goal modal with the suggested charter; Use saves it and the block goes', async () => {
