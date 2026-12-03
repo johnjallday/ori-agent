@@ -165,6 +165,55 @@ test('lost replies and a refused attachment keep the original workspace and neve
   await expect.poll(attachments).toEqual(['good.txt', 'refused.txt', 'uncertain.txt']);
 });
 
+test('cancel a folder choice, start empty and add later; a blueprint link stays separate', async ({
+  page,
+  request
+}) => {
+  const home = await prepare(page, request);
+  const dir = join(home, 'Cancel folder');
+  await mkdir(dir, { recursive: true });
+  const before = await listWorkspaces(request);
+  const d = await open(page);
+  await d.getByRole('button', { name: 'Link a folder' }).press('Enter');
+  const path = d.getByLabel('or paste a folder path');
+  await path.fill(dir);
+  await path.press('Enter');
+  await expect(d.getByRole('button', { name: 'Remove Cancel folder' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(d).toBeHidden();
+  expect(await listWorkspaces(request)).toEqual(before);
+  await page.getByRole('button', { name: 'New Workspace', exact: true }).press('Enter');
+  await expect(d.getByLabel('Name', { exact: true })).toHaveValue('');
+  await d.getByLabel('Name', { exact: true }).fill('Start empty');
+  await d.getByLabel('Name', { exact: true }).press('Enter');
+  await expect(page).toHaveURL(/\/workspaces\/start-empty$/);
+  const id = await page.locator('body').getAttribute('data-workspace-id');
+  const base = `/api/workspaces/${id}`;
+  expect(
+    (await (await request.get(base + '/directories')).json()).directories.some(
+      (r: { path: string }) => r.path === dir
+    )
+  ).toBe(false);
+  await page.locator('[data-cmd-view-mode="map"]').click();
+  await page.getByRole('button', { name: 'Add files or a folder', exact: true }).click();
+  await page.locator('[data-add-copy-files]').click();
+  await page
+    .locator('#hubFileInput')
+    .setInputFiles({ name: 'later.txt', mimeType: 'text/plain', buffer: Buffer.from('later') });
+  await page.locator('#hubAddFileSubmitBtn').click();
+  await expect
+    .poll(async () =>
+      (await (await request.get(base)).json()).attachments?.map((a: { title: string }) => a.title)
+    )
+    .toEqual(['later.txt']);
+  await page.goto('/?create=1&blueprint=research-project');
+  await expect(page.locator('#addFolderModal')).toBeVisible();
+  await expect(d).toBeHidden();
+  await expect(page.locator('#wizardStep2RecapName')).toContainText(/research/i);
+  await page.screenshot({ path: join(evidence, '05-blueprint-handoff.png') });
+  expect(await listWorkspaces(request)).toHaveLength(before.length + 1);
+});
+
 test('a previous receipt cannot receive files selected for another workspace', async ({
   page,
   request
@@ -180,13 +229,11 @@ test('a previous receipt cannot receive files selected for another workspace', a
   await expect(page).toHaveURL(/\/first-room$/);
   const d = await open(page);
   await d.getByLabel('Name', { exact: true }).fill('Different room');
-  await d
-    .locator('[data-create-files]')
-    .setInputFiles({
-      name: 'do-not-copy.txt',
-      mimeType: 'text/plain',
-      buffer: Buffer.from('mine')
-    });
+  await d.locator('[data-create-files]').setInputFiles({
+    name: 'do-not-copy.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from('mine')
+  });
   const writes: string[] = [];
   page.on('request', r => {
     if (r.method() === 'POST' && r.url().includes('/api/workspaces/')) writes.push(r.url());

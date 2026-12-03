@@ -1,4 +1,4 @@
-# Create a workspace by name
+# Start a workspace empty or bring files
 
 Run `ORI_DEMO_SPLIT_PROFILE=1 ./scripts/demo-server.sh 19861` from this branch. Use its printed URL and sandbox, not your daily Ori profile. Finish or skip first-run onboarding. You do not need a model, a Personal Assistant, a folder grant, or a team to write a note.
 
@@ -7,9 +7,23 @@ Run `ORI_DEMO_SPLIT_PROFILE=1 ./scripts/demo-server.sh 19861` from this branch. 
 3. Choose **Write a note**. Title it **Track list** and enter `Track list: Northbound, Side B`. Wait for **Saved**, reload the workspace, then open **Files → Notes → Track list**. The text is still there.
 4. Back on Home, try **Album release** again. The name stays editable and the older workspace does not open. After an uncertain confirmation, use **Check status**: it reads the original request, not a new attempt.
 5. Configure a Personal Assistant and build its HQ. In Album release, choose **Ask your assistant** and send **Help me organize incoming files here.** The offer is **Add Filing** to Album release. Choose **Not now**: it must not create a workspace, install Filing, or hire anyone.
-6. In Personal HQ, choose **Create a workspace from Documents → Go to Home** (under **Things to try** on return visits). The focused **Add folder** button opens folder setup, not the name form. Cancel before committing. The guided button disappears when used or dismissed. The arrow beside **New Workspace** offers **Use a blueprint** and **Create Group** without putting either choice in the name form. The Files toolbar’s **Import Folder** and blueprint-specific links keep their separate reviews.
+6. In Personal HQ, choose **Create a workspace from Documents → Go to Home** (under **Things to try** on return visits). The focused **Add folder** button opens folder setup, not the name form. Cancel before committing. The guided button disappears when used or dismissed. There is no arrow beside **New Workspace**. The Files toolbar’s **Import Folder** and **Create Group**, and blueprint-specific links, keep their separate reviews.
 
-**Repeatable browser check:** stop the manual server first, then run:
+## Optional files or folder
+
+1. Make an `Album release` directory containing two small text files under the printed sandbox’s `home/`. Open **New Workspace → Add files or a folder → Link a folder**. The demo disables desktop launches: paste `~/Album release` and press **Use this path**. The pending link suggests **Album release** only if Name was empty. Change it to **Winter EP**. Remove the selection or cancel: no workspace, copy, or link should appear.
+2. Repeat and press **Create**. Winter EP opens without hiring. The selected folder is linked read-only in place; there is no scan or setup wizard. An expired or replaced selection requires choosing the folder again; it must not silently use the new path or create a copy.
+3. In another creation, choose **Copy files** and select both originals. Create, then open **Files → Stored in Ori**. Check both copies and the untouched originals. To defer the choice, create by name and use **Map → Add files or a folder** later.
+4. If creation or copying loses a response, use **Check status** if offered. If some copies cannot be verified, use the result’s **Open** link and inspect Files before adding only the missing ones. A transport failure does not mean nothing was saved. Reloading never restores local file selections or replays uploads. Copying whole folders and granting write access are outside this form.
+
+Run the real browser attachment checks (including injected lost replies) in a fresh profile:
+
+```sh
+ORI_DEMO_SPLIT_PROFILE=1 ./scripts/e2e-fresh.sh --port 19862 \
+  --sandbox-env ORI_WORKSPACE_ATTACHMENTS_DEMO tests/new-workspace-attachments.spec.ts -- --workers=1
+```
+
+**Repeatable name-only browser check:** stop the manual server first, then run:
 
 ```sh
 ORI_DEMO_SPLIT_PROFILE=1 ./scripts/e2e-fresh.sh --port 19861 \
