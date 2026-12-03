@@ -1333,6 +1333,12 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	if documents != "" {
 		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + documents)
 	}
+	// The workspace's rules and the goal's Boundaries reach every chat turn:
+	// authored prompt variables and the advice-only prompt above do not
+	// suppress them (workspace-rules FR1, FR12).
+	if standing := h.workspaceStandingPrompt(normalizedRouteContext); standing != "" {
+		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + standing)
+	}
 	providerName, providerErr := resolveChatProviderName(current, ag, h.llmFactory)
 	if providerErr != nil {
 		writeJSONResponse(w, attachRouteMetadata(map[string]any{

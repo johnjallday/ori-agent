@@ -43,7 +43,7 @@ func (s *MemoryStore) RemoveByProvenance(workspaceID, provenance string) (Memory
 		return MemoryEntry{}, err
 	}
 	for _, line := range splitPhysicalMemoryLines(raw) {
-		if line.entry == nil || !strings.EqualFold(strings.TrimSpace(line.entry.Provenance), provenance) {
+		if line.entry == nil || line.entry.Type == MemoryTypeRule || !strings.EqualFold(strings.TrimSpace(line.entry.Provenance), provenance) {
 			continue
 		}
 		if err := s.writeExact(path, removeMemoryLine(raw, line), hashMemoryBytes(raw)); err != nil {

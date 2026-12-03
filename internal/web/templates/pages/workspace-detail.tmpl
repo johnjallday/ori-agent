@@ -3859,6 +3859,51 @@
       color: var(--text-secondary);
     }
 
+    /* Rules: the owner's lines, above the other entries. An approved rule is
+       marked by a solid accent rule and "Always sent"; a waiting one by a
+       dashed warning rule, its badge and the sentence saying why. */
+    .workspace-detail-memory-entry.is-rule {
+      border-left: 3px solid var(--accent-color, #4a7dff);
+    }
+
+    .workspace-detail-memory-entry.is-rule.is-waiting {
+      border-left: 3px dashed var(--warning-color, #c77f12);
+    }
+
+    .workspace-detail-memory-always {
+      font-family: var(--font-sans, inherit);
+      font-weight: 600;
+      color: var(--accent-color, #4a7dff);
+    }
+
+    .workspace-detail-memory-badge-waiting {
+      background: color-mix(in srgb, var(--warning-color, #f5a623) 18%, transparent);
+      color: var(--warning-color, #c77f12);
+    }
+
+    .workspace-detail-memory-rule-note {
+      margin: 0;
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+    }
+
+    .workspace-detail-memory-rule-form {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .workspace-detail-memory-rule-count {
+      font-size: 0.72rem;
+      color: var(--text-secondary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .workspace-detail-memory-rule-add {
+      display: flex;
+    }
+
     /* What recent runs learned: one line per run that wrote to memory. */
     .workspace-detail-memory-learnings {
       display: grid;

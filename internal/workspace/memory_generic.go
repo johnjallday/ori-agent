@@ -6,9 +6,15 @@ import (
 	"strings"
 )
 
+// validateGenericMemoryEntry is the check every generic writer shares. The
+// rule type is refused before validateExactMemoryEntry would normalize it to
+// a fact: a rule is added only through the owner's rule actions.
 func validateGenericMemoryEntry(entry MemoryEntry) (MemoryEntry, error) {
 	if IsHQManagedProvenance(entry.Provenance) {
 		return MemoryEntry{}, ErrMemoryManaged
+	}
+	if isRuleTypeInput(string(entry.Type)) {
+		return MemoryEntry{}, ErrMemoryRuleOwnerOnly
 	}
 	entry.Provenance = strings.TrimSpace(entry.Provenance)
 	return validateExactMemoryEntry(entry)
@@ -26,6 +32,9 @@ func selectGenericMemoryLine(raw []byte, index int) (physicalMemoryLine, error) 
 	}
 	if IsHQManagedProvenance(entries[index].entry.Provenance) {
 		return physicalMemoryLine{}, ErrMemoryManaged
+	}
+	if entries[index].entry.Type == MemoryTypeRule {
+		return physicalMemoryLine{}, ErrMemoryRuleOwnerOnly
 	}
 	return entries[index], nil
 }

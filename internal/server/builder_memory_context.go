@@ -16,6 +16,18 @@ import (
 // root" switch, installation-local, in the data dir.
 const memoryContextSettingsFile = "workspace_memory_context.json"
 
+// workspaceRuleApprovalsFile is the record of the rules each workspace's owner
+// approved (PRD workspace-rules FR6): rule ids and hashes of the approved text,
+// installation-local in the data dir, so approval never travels with a folder.
+const workspaceRuleApprovalsFile = "workspace_rules.json"
+
+// initializeWorkspaceRules registers the approval record every memory reader
+// shares. Registering it writes nothing: the file is written only when the
+// owner adds, changes, approves or removes a rule.
+func (b *ServerBuilder) initializeWorkspaceRules() {
+	workspace.SetRuleApprovals(workspace.NewRuleApprovals(filepath.Join(config.DefaultDataDir(), workspaceRuleApprovalsFile)))
+}
+
 // initializeMemoryContextFiles builds the writer that renders each
 // workspace's memory into AGENTS.md, CLAUDE.md and GEMINI.md for the CLIs a
 // user runs by hand (PRD FR23–FR26). The Memory station's switch drives it

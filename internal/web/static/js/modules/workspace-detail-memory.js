@@ -3,10 +3,11 @@
  *
  * Owns the memory pane that the Memory station's panel shows: loads MEMORY.md
  * entries from the memory API and renders what agents are shown (the budget
- * meter), what recent runs learned, the entries grouped by kind with their
- * provenance, and the workspace's link to global memory; handles add / inline
- * edit / delete / promote. MEMORY.md on disk is canonical; this is a thin
- * CRUD surface over /api/workspaces/{id}/memory.
+ * meter), what recent runs learned, the workspace's rules (approved and
+ * waiting) above the entries grouped by kind with their provenance, and the
+ * workspace's link to global memory; handles add / inline edit / delete /
+ * promote, and the owner's rule actions. MEMORY.md on disk is canonical; this
+ * is a thin CRUD surface over /api/workspaces/{id}/memory.
  *
  * Instantiated by WorkspaceDetailPage, which provides workspaceId,
  * workspaceSlug and escapeHtml through the host. The Command view's Memory
@@ -83,11 +84,14 @@ function sectionKeyFor(entry) {
 // newest first by date, file order kept for equal dates; empty sections are
 // left out. Rows keep their file index, which edit and delete address, so
 // the sort is display only. Reviewed global-memory lines are not here: they
-// belong with the reviewed assistant learnings.
+// belong with the reviewed assistant learnings. Rules are not here either:
+// they have their own group above the others (rulesGroup).
 export function memorySections(entries) {
   const rows = new Map(MEMORY_SECTIONS.map(section => [section.key, []]));
   (Array.isArray(entries) ? entries : []).forEach((entry, index) => {
-    if (memoryEntryKind(entry) !== 'managed') rows.get(sectionKeyFor(entry)).push({ entry, index });
+    const kind = memoryEntryKind(entry);
+    if (kind !== 'managed' && kind !== 'rule')
+      rows.get(sectionKeyFor(entry)).push({ entry, index });
   });
   return MEMORY_SECTIONS.map(section => ({
     key: section.key,
@@ -96,6 +100,44 @@ export function memorySections(entries) {
       .get(section.key)
       .sort((a, b) => String(b.entry?.date || '').localeCompare(String(a.entry?.date || '')))
   })).filter(section => section.rows.length);
+}
+
+// The Rules group's sentence when it holds no rule (workspace-rules FR17).
+export const RULES_EMPTY_SENTENCE =
+  'A rule is a line you set that agents in this workspace follow on every run, in full, however long memory gets.';
+
+// The refusal of a twenty-first rule (FR5); the server says the same.
+export const RULES_FULL_SENTENCE =
+  'This workspace has 20 rules, the most it can hold. Remove one first.';
+
+// rulesGroup is the Rules group (workspace-rules FR17, FR20): approved rules
+// and waiting rules, each in file order with its file index, and the count
+// the heading shows ("3 of 20"). The server decides what is approved; the
+// page never infers it from a line's type.
+export function rulesGroup(entries, rules) {
+  const approved = [];
+  const waiting = [];
+  (Array.isArray(entries) ? entries : []).forEach((entry, index) => {
+    if (entry?.rule === 'approved') approved.push({ entry, index });
+    else if (entry?.rule === 'waiting') waiting.push({ entry, index });
+  });
+  const max = Number(rules?.max) || 20;
+  const count = Number.isInteger(rules?.count) ? rules.count : approved.length;
+  const label = `${count} of ${max}` + (waiting.length ? ` · ${waiting.length} waiting` : '');
+  return {
+    approved,
+    waiting,
+    count,
+    max,
+    maxChars: Number(rules?.max_chars) || 300,
+    full: count >= max,
+    label
+  };
+}
+
+// ruleCharCount is the character count under a rule's one-line input.
+export function ruleCharCount(text, maxChars) {
+  return `${String(text ?? '').length} / ${maxChars}`;
 }
 
 // recentMemoryLearnings picks the latest runs that wrote to memory (FR20):
@@ -170,6 +212,14 @@ export class WorkspaceMemoryManager {
     this.editingIndex = -1;
     this.promotingIndex = -1;
     this.notice = null;
+    // Rules (workspace-rules): the file revision every rule action sends back,
+    // the group's count and bounds, the rule being edited, whether the add form
+    // is open, and the sentence of the last refused rule action.
+    this.revision = '';
+    this.rules = { count: 0, max: 20, max_chars: 300 };
+    this.ruleEditingIndex = -1;
+    this.ruleAdding = false;
+    this.ruleNotice = null;
     this.elements = {};
     // Runs that wrote to memory, newest first (the "What recent runs learned"
     // strip); a token drops a slow response from an earlier opening.
@@ -226,6 +276,9 @@ export class WorkspaceMemoryManager {
 
     // Event delegation for edit/delete/save/cancel on the list.
     this.elements.list?.addEventListener('click', event => this.handleListClick(event));
+    // The Rules group's one-line forms: submit saves, typing updates the count.
+    this.elements.list?.addEventListener('submit', event => this.handleRuleSubmit(event));
+    this.elements.list?.addEventListener('input', event => this.handleRuleInput(event));
 
     this.elements.context?.addEventListener('change', event => {
       const input = event.target;
@@ -245,6 +298,8 @@ export class WorkspaceMemoryManager {
       this.loaded = true;
       this.editingIndex = -1;
       this.promotingIndex = -1;
+      this.ruleEditingIndex = -1;
+      this.ruleNotice = null;
       this.render();
     } catch (error) {
       if (window.Toast) window.Toast.error(error.message || 'Failed to load workspace memory');
@@ -255,6 +310,11 @@ export class WorkspaceMemoryManager {
   // mutation.
   applyPayload(payload) {
     this.entries = Array.isArray(payload?.entries) ? payload.entries : [];
+    this.revision = String(payload?.revision || '');
+    this.rules =
+      payload?.rules && typeof payload.rules === 'object'
+        ? payload.rules
+        : { count: 0, max: 20, max_chars: 300 };
     this.managedLearnings = Array.isArray(payload?.managed_learnings)
       ? payload.managed_learnings
       : [];
@@ -458,8 +518,12 @@ export class WorkspaceMemoryManager {
     const list = this.elements.list;
     if (!list) return;
 
-    if (!this.entries.length && !this.managedLearnings.length && !this.unstructured.length) {
-      list.innerHTML = `${this.reviewHtml()}
+    // The Rules group is always first, above the other entries, even when it
+    // is empty (workspace-rules FR17).
+    const rulesHtml = this.rulesSectionHtml();
+    const ordinary = this.entries.filter(entry => memoryEntryKind(entry) !== 'rule');
+    if (!ordinary.length && !this.managedLearnings.length && !this.unstructured.length) {
+      list.innerHTML = `${this.noticeHtml()}${this.reviewHtml()}${rulesHtml}
         <div class="workspace-detail-memory-empty">
           <p>No memory yet. As missions and chats run in this workspace, agents record durable facts here — or add one yourself.</p>
           <p class="workspace-detail-memory-empty-example">Example: <code>[watch] build baseline is ~7 min; flag if &gt;10</code></p>
@@ -516,7 +580,113 @@ export class WorkspaceMemoryManager {
       : '';
 
     list.innerHTML =
-      this.noticeHtml() + this.reviewHtml() + sectionsHtml + managedHtml + unstructuredHtml;
+      this.noticeHtml() +
+      this.reviewHtml() +
+      rulesHtml +
+      sectionsHtml +
+      managedHtml +
+      unstructuredHtml;
+  }
+
+  // rulesSectionHtml is the Rules group (workspace-rules FR17–FR21): a count
+  // ("3 of 20"), each approved rule with "Always sent", Edit and Remove, each
+  // waiting rule with why it waits, Approve and Remove, and Add a rule.
+  rulesSectionHtml() {
+    const group = rulesGroup(this.entries, this.rules);
+    const headingId = 'workspace-detail-memory-section-rules';
+    const approved = group.approved
+      .map(({ entry, index }) =>
+        index === this.ruleEditingIndex
+          ? this.ruleEditRowHtml(entry, index, group.maxChars)
+          : this.ruleRowHtml(entry, index)
+      )
+      .join('');
+    const waiting = group.waiting
+      .map(({ entry, index }) => this.waitingRuleRowHtml(entry, index))
+      .join('');
+    const empty =
+      !group.approved.length && !group.waiting.length
+        ? `<p class="workspace-detail-memory-section-note">${this.esc(RULES_EMPTY_SENTENCE)}</p>`
+        : '';
+    const notice = this.ruleNotice?.message
+      ? `<div class="workspace-detail-memory-notice workspace-detail-memory-rule-notice" role="status">${this.esc(this.ruleNotice.message)}${
+          this.ruleNotice.reload
+            ? ' <button type="button" class="workspace-detail-memory-action" data-action="rules-reload">Reload</button>'
+            : ''
+        }</div>`
+      : '';
+    const add = this.ruleAdding
+      ? `<form class="workspace-detail-memory-rule-form" data-rule-form="add" autocomplete="off">
+          <input type="text" class="form-control workspace-detail-memory-input" data-rule-text="new" maxlength="${group.maxChars}" placeholder="One line agents always follow, e.g. Never rename a project file." aria-label="New rule" aria-describedby="workspace-detail-memory-rule-count-new">
+          <span class="workspace-detail-memory-rule-count" id="workspace-detail-memory-rule-count-new" data-rule-count="new">${this.esc(ruleCharCount('', group.maxChars))}</span>
+          <span class="workspace-detail-memory-actions">
+            <button type="submit" class="btn btn-primary btn-sm">Add rule</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" data-action="rule-add-cancel">Cancel</button>
+          </span>
+        </form>`
+      : '<div class="workspace-detail-memory-rule-add"><button type="button" class="workspace-detail-memory-action" data-action="rule-add-open">Add a rule</button></div>';
+    return `
+      <section class="workspace-detail-memory-section workspace-detail-memory-rules" data-memory-section="rules" aria-labelledby="${headingId}">
+        <h4 class="workspace-detail-memory-heading" id="${headingId}">Rules <span class="workspace-detail-memory-heading-count">${this.esc(group.label)}</span></h4>
+        ${notice}${empty}${approved}${waiting}${add}
+      </section>`;
+  }
+
+  // ruleRowHtml is one approved rule: always in the prompt, outside the
+  // memory budget (FR21).
+  ruleRowHtml(entry, index) {
+    return `
+      <article class="workspace-detail-memory-entry is-rule" data-index="${index}">
+        <div class="workspace-detail-memory-entry-main">
+          <span class="workspace-detail-memory-text">${this.esc(entry?.text || '')}</span>
+        </div>
+        <div class="workspace-detail-memory-entry-foot">
+          <span class="workspace-detail-memory-prov"><span class="workspace-detail-memory-always">Always sent</span></span>
+          <span class="workspace-detail-memory-actions">
+            <button type="button" class="workspace-detail-memory-action" data-action="rule-edit" data-index="${index}">Edit</button>
+            <button type="button" class="workspace-detail-memory-action is-danger" data-action="rule-remove" data-index="${index}">Remove</button>
+          </span>
+        </div>
+      </article>`;
+  }
+
+  // waitingRuleRowHtml is a rule line Ori holds no approval for: never sent
+  // to an agent until the owner approves it (FR7, FR20).
+  waitingRuleRowHtml(entry, index) {
+    const meta = [entry?.provenance, entry?.date]
+      .filter(Boolean)
+      .map(v => this.esc(v))
+      .join(' · ');
+    return `
+      <article class="workspace-detail-memory-entry is-rule is-waiting" data-index="${index}">
+        <div class="workspace-detail-memory-entry-main">
+          <span class="workspace-detail-memory-badge workspace-detail-memory-badge-waiting">Waiting</span>
+          <span class="workspace-detail-memory-text">${this.esc(entry?.text || '')}</span>
+        </div>
+        <p class="workspace-detail-memory-rule-note">${this.esc(entry?.rule_note || 'Agents do not follow it until you approve it.')}</p>
+        <div class="workspace-detail-memory-entry-foot">
+          <span class="workspace-detail-memory-prov">${meta}</span>
+          <span class="workspace-detail-memory-actions">
+            <button type="button" class="workspace-detail-memory-action" data-action="rule-approve" data-index="${index}">Approve</button>
+            <button type="button" class="workspace-detail-memory-action is-danger" data-action="rule-remove" data-index="${index}">Remove</button>
+          </span>
+        </div>
+      </article>`;
+  }
+
+  ruleEditRowHtml(entry, index, maxChars) {
+    const text = String(entry?.text || '');
+    return `
+      <article class="workspace-detail-memory-entry is-rule is-editing" data-index="${index}">
+        <form class="workspace-detail-memory-rule-form" data-rule-form="edit" data-index="${index}" autocomplete="off">
+          <input type="text" class="form-control workspace-detail-memory-input" data-rule-text="${index}" maxlength="${maxChars}" value="${this.esc(text)}" aria-label="Rule text" aria-describedby="workspace-detail-memory-rule-count-${index}">
+          <span class="workspace-detail-memory-rule-count" id="workspace-detail-memory-rule-count-${index}" data-rule-count="${index}">${this.esc(ruleCharCount(text, maxChars))}</span>
+          <span class="workspace-detail-memory-actions">
+            <button type="submit" class="workspace-detail-memory-action">Save</button>
+            <button type="button" class="workspace-detail-memory-action" data-action="rule-cancel" data-index="${index}">Cancel</button>
+          </span>
+        </form>
+      </article>`;
   }
 
   // reviewHtml sends the Personal HQ to the proposals waiting on the Profile
@@ -664,6 +834,7 @@ export class WorkspaceMemoryManager {
             .filter(Boolean)
             .join(' · ')}</span>
           <span class="workspace-detail-memory-actions">
+            ${entry?.can_make_rule ? `<button type="button" class="workspace-detail-memory-action" data-action="make-rule" data-index="${index}">Make it a rule</button>` : ''}
             ${kind === 'ordinary' ? this.promoteActionHtml(index) : ''}
             <button type="button" class="workspace-detail-memory-action" data-action="edit" data-index="${index}">Edit</button>
             <button type="button" class="workspace-detail-memory-action is-danger" data-action="delete" data-index="${index}">Delete</button>
@@ -713,8 +884,59 @@ export class WorkspaceMemoryManager {
   handleListClick(event) {
     const button = event.target.closest('[data-action]');
     if (!button) return;
+    // Rules group actions that address no entry.
+    switch (button.dataset.action) {
+      case 'rule-add-open':
+        if (rulesGroup(this.entries, this.rules).full) {
+          this.ruleNotice = { message: RULES_FULL_SENTENCE };
+          this.renderList();
+          this.keepFocus('[data-action="rule-add-open"]');
+          return;
+        }
+        this.ruleAdding = true;
+        this.ruleEditingIndex = -1;
+        this.ruleNotice = null;
+        this.renderList();
+        this.keepFocus('[data-rule-text="new"]');
+        return;
+      case 'rule-add-cancel':
+        this.ruleAdding = false;
+        this.renderList();
+        this.keepFocus('[data-action="rule-add-open"]');
+        return;
+      case 'rules-reload':
+        void this.load();
+        return;
+      default:
+        break;
+    }
     const index = Number(button.dataset.index);
     if (!Number.isInteger(index)) return;
+    switch (button.dataset.action) {
+      case 'rule-edit':
+        this.ruleEditingIndex = index;
+        this.ruleAdding = false;
+        this.ruleNotice = null;
+        this.renderList();
+        this.keepFocus(`[data-rule-text="${index}"]`);
+        return;
+      case 'rule-cancel':
+        this.ruleEditingIndex = -1;
+        this.renderList();
+        this.keepFocus(`[data-action="rule-edit"][data-index="${index}"]`);
+        return;
+      case 'rule-remove':
+        void this.removeRule(index);
+        return;
+      case 'rule-approve':
+        void this.approveRule(index);
+        return;
+      case 'make-rule':
+        void this.makeRule(index);
+        return;
+      default:
+        break;
+    }
     const promoteButton = `[data-action="promote"][data-index="${index}"]`;
     const editButton = `[data-action="edit"][data-index="${index}"]`;
     switch (button.dataset.action) {
@@ -859,6 +1081,135 @@ export class WorkspaceMemoryManager {
       if (window.Toast) window.Toast.success(this.notice.message);
     } catch (error) {
       if (window.Toast) window.Toast.error(error.message || 'Promote to global memory failed');
+    }
+  }
+
+  // handleRuleSubmit saves the Rules group's add or edit form.
+  handleRuleSubmit(event) {
+    const form = event.target?.closest?.('[data-rule-form]');
+    if (!form) return;
+    event.preventDefault();
+    if (form.dataset.ruleForm === 'add') {
+      const text = (form.querySelector('[data-rule-text="new"]')?.value || '').trim();
+      if (text) void this.addRule(text);
+      return;
+    }
+    const index = Number(form.dataset.index);
+    if (!Number.isInteger(index)) return;
+    const text = (form.querySelector(`[data-rule-text="${index}"]`)?.value || '').trim();
+    if (text) void this.saveRule(index, text);
+  }
+
+  // handleRuleInput keeps a rule input's character count current (FR18).
+  handleRuleInput(event) {
+    const input = event.target;
+    const key = input?.dataset?.ruleText;
+    if (key === undefined) return;
+    const counter = this.elements.list?.querySelector?.(`[data-rule-count="${key}"]`);
+    if (counter) {
+      counter.textContent = ruleCharCount(
+        input.value,
+        rulesGroup(this.entries, this.rules).maxChars
+      );
+    }
+  }
+
+  rulesURL(suffix = '') {
+    return `/api/workspaces/${encodeURIComponent(this.workspaceId)}/memory/${suffix}`;
+  }
+
+  async addRule(text) {
+    const ok = await this.ruleMutate('POST', this.rulesURL('rules'), {
+      text,
+      revision: this.revision
+    });
+    if (!ok) return;
+    this.ruleAdding = false;
+    this.renderList();
+    this.keepFocus('[data-action="rule-add-open"]');
+    if (window.Toast) window.Toast.success('Rule added');
+  }
+
+  async saveRule(index, text) {
+    const ok = await this.ruleMutate('PUT', this.rulesURL(`rules/${index}`), {
+      text,
+      revision: this.revision
+    });
+    if (!ok) return;
+    this.ruleEditingIndex = -1;
+    this.renderList();
+    this.keepFocus(`[data-action="rule-edit"][data-index="${index}"]`);
+    if (window.Toast) window.Toast.success('Rule updated');
+  }
+
+  async removeRule(index) {
+    const url = this.rulesURL(`rules/${index}?revision=${encodeURIComponent(this.revision)}`);
+    if (!(await this.ruleMutate('DELETE', url, null))) return;
+    this.ruleEditingIndex = -1;
+    this.renderList();
+    this.keepFocus('[data-action="rule-add-open"]');
+    if (window.Toast) window.Toast.info('Rule removed');
+  }
+
+  async approveRule(index) {
+    if (
+      !(await this.ruleMutate('POST', this.rulesURL(`rules/${index}/approve`), {
+        revision: this.revision
+      }))
+    )
+      return;
+    this.keepFocus(
+      `[data-action="rule-edit"][data-index="${index}"]`,
+      '[data-action="rule-add-open"]'
+    );
+    if (window.Toast) window.Toast.success('Rule approved');
+  }
+
+  async makeRule(index) {
+    if (
+      !(await this.ruleMutate('POST', this.rulesURL(`entries/${index}/make-rule`), {
+        revision: this.revision
+      }))
+    )
+      return;
+    this.keepFocus(
+      `[data-action="rule-edit"][data-index="${index}"]`,
+      '[data-action="rule-add-open"]'
+    );
+    if (window.Toast) window.Toast.success('Made it a rule');
+  }
+
+  // ruleMutate sends one rule action with the revision the page loaded. A
+  // refusal is said in the Rules group (with Reload when the file changed
+  // since the page loaded it, FR22) and nothing on the page changes.
+  async ruleMutate(method, url, body) {
+    try {
+      const options = { method, headers: { 'Content-Type': 'application/json' } };
+      if (body) options.body = JSON.stringify(body);
+      const response = await fetch(url, options);
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const code = payload?.error?.code || payload?.code || '';
+        const message =
+          payload?.error?.message || payload?.message || `Request failed (${response.status})`;
+        this.ruleNotice = { message, reload: code === 'memory_changed' };
+        this.renderList();
+        this.keepFocus(
+          '.workspace-detail-memory-rule-notice button',
+          '[data-action="rule-add-open"]'
+        );
+        return false;
+      }
+      this.applyPayload(payload);
+      this.promotingIndex = -1;
+      this.editingIndex = -1;
+      this.ruleNotice = null;
+      this.render();
+      return true;
+    } catch (error) {
+      this.ruleNotice = { message: error?.message || 'The rule was not saved.' };
+      this.renderList();
+      return false;
     }
   }
 
