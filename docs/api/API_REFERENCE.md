@@ -39,7 +39,25 @@ http://localhost:8765/api
 
 ## Authentication
 
-Currently, Ori Agent does not require authentication for local development. API keys are managed through the settings endpoints and stored locally, with new writes preferring the configured secure secret store over plaintext settings files when available.
+Ori Agent has no login: a request that reaches the server acts as the user. API keys are managed through the settings endpoints and stored locally, with new writes preferring the configured secure secret store over plaintext settings files when available.
+
+### Requests the server refuses
+
+Because there is no login, every request passes a guard before any route runs. A refused request gets `403`, the reason in an `X-Ori-Request-Refused` header, and:
+
+```json
+{ "code": "request_refused", "message": "…", "details": { "reason": "cross_origin" } }
+```
+
+| `reason` | Refused when |
+|----------|--------------|
+| `remote_peer` | The server listens for this computer only (the default) and the request comes from another machine. |
+| `host` | The `Host` header is not `localhost`, `127.0.0.1`, `::1` or a name listed in `ORI_ALLOWED_HOSTS`. With `--allow-network`, any IP address and the machine's own hostname are accepted too. |
+| `cross_origin` | The browser marks the request as coming from another origin: an `Origin` header that is not the server's own, or `Sec-Fetch-Site` other than `same-origin` or `none`. |
+
+Scripts and tools that send neither `Origin` nor `Sec-Fetch-Site` (curl, an SDK, an MCP server) are unaffected, as long as they call `localhost` from the same computer. Another site may still open one of Ori's pages with a link (a top-level `GET` outside `/api`), and an identity provider may redirect to an OAuth callback. An origin listed in `allowed_origins` in `settings.json` is trusted and may call the API cross-origin. Plugin surface frames are sandboxed with no origin of their own, so their asset route (`GET /api/workspace-surfaces/frames/…`) is exempt from the origin rule; its frame token authorizes it.
+
+To serve Ori through a reverse proxy or tunnel, set `ORI_ALLOWED_HOSTS` to the hostname the browser uses (comma separated for several). See [SECURITY.md](../../SECURITY.md) for what the server does and does not protect against.
 
 ## Response Formats
 

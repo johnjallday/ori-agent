@@ -122,7 +122,11 @@ func NewWithResetLease(lease *resetstate.Lease) (*Server, error) {
 	return builder.Build()
 }
 
-// Handler returns the configured HTTP handler with all routes
+// Handler returns the configured HTTP handler with all routes.
+//
+// It has no request guard: it is for in-process callers (tests, the UI smoke
+// check). Anything that serves a socket must go through HTTPServer, which puts
+// the guard in front (see listenerHandler).
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	registerRoutes(mux, s)
@@ -352,7 +356,10 @@ func (s *Server) waitForAdmittedWork(ctx context.Context) error {
 	return nil
 }
 
-// HTTPServer returns a fully configured http.Server.
+// HTTPServer returns a fully configured http.Server. addr is where the server
+// is meant to listen even when the caller serves a listener it bound earlier:
+// a loopback addr makes the request guard refuse every other peer, so a
+// pre-bound wildcard socket still answers this computer only.
 //
 // Background services (task executor, schedulers, directory sync) start from
 // the returned server's BaseContext hook rather than here, because BaseContext
@@ -368,7 +375,7 @@ func (s *Server) HTTPServer(addr string) *http.Server {
 
 	return &http.Server{
 		Addr:              addr,
-		Handler:           s.Handler(),
+		Handler:           s.listenerHandler(addr),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      6 * time.Minute,
