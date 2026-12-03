@@ -131,7 +131,23 @@ func (h *Handler) ProjectHolder(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "Choose a project folder from this report")
 		return
 	}
-	card, err := h.service.ChooseProjectHolder(r.Context(), userID, r.PathValue("workspaceID"), req.ReportKey, *req.FolderIndex)
+	card, err := h.service.ChooseProjectHolderAt(r.Context(), userID, key(r), req.ReportKey, *req.FolderIndex)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	orihttp.Success(w, map[string]any{"card": card})
+}
+
+// Place opens the existing hire card for a linked folder of many projects
+// (link-folder-look): a place of its own. The request names only the report;
+// nothing is created until the card's Hire & build.
+func (h *Handler) Place(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.user(w, r)
+	if !ok {
+		return
+	}
+	card, err := h.service.ChooseLinkedPlace(r.Context(), userID, key(r))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -202,8 +218,9 @@ func key(r *http.Request) folderagent.RecordKey {
 
 // RegisterLinked serves a linked folder's report under
 // <base>/{workspaceID}/links: the list, one report, and keep, look further,
-// plan and set up. No premise, goal, songs, first ticket, project holder or
-// chat route exists for a linked folder, so none is registered.
+// plan, set up, the hire card for one of the projects inside, and the hire
+// card for a place of its own. No premise, goal, songs, first ticket or chat
+// route exists for a linked folder, so none is registered.
 func (h *Handler) RegisterLinked(mux *http.ServeMux, base string) {
 	links := base + "/{workspaceID}/links"
 	mux.HandleFunc("GET "+links, h.Linked)
@@ -212,6 +229,8 @@ func (h *Handler) RegisterLinked(mux *http.ServeMux, base string) {
 	mux.HandleFunc("POST "+links+"/{linkID}/look-further", h.LookFurther)
 	mux.HandleFunc("POST "+links+"/{linkID}/plan", h.Plan)
 	mux.HandleFunc("POST "+links+"/{linkID}/setup", h.SetUp)
+	mux.HandleFunc("POST "+links+"/{linkID}/project-holder", h.ProjectHolder)
+	mux.HandleFunc("POST "+links+"/{linkID}/place", h.Place)
 }
 
 // Linked returns the reports for the folders linked to one workspace, oldest

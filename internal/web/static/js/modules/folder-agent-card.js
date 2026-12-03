@@ -407,6 +407,8 @@ function receiptView(receipt) {
   const strings = list => (Array.isArray(list) ? list.map(String).filter(Boolean) : []);
   return {
     installed: strings(receipt.installed),
+    // The workspace a linked folder became the own folder of (link-folder-look).
+    place: refView(receipt.place),
     home: refView(receipt.home),
     homeCreated: Boolean(receipt.home_created),
     group: Boolean(receipt.group),
@@ -451,6 +453,16 @@ export function folderAgentReceiptRows(view) {
         `${receipt.unreached} ${plural(receipt.unreached, 'folder', 'folders')} not reached yet`
       );
     row('Listed', words.join(' · '));
+  }
+  if (receipt.place) {
+    // A linked folder handed to the hire card: it has a place of its own, and
+    // the workspace it is linked to keeps its link (PRD 28).
+    row(
+      'Placed',
+      `${view.folder} has a place of its own: ${receipt.place.name}`,
+      receipt.place.route ? { text: `Open ${receipt.place.name}`, href: receipt.place.route } : null
+    );
+    return rows;
   }
   let placed = '';
   if (receipt.home) placed = `${view.workspace} inside your ${receipt.home.name}`;
@@ -2266,7 +2278,7 @@ function renderProjectHolders(doc, view, fetchImpl) {
       choiceHost.replaceChildren();
       try {
         const { ok, payload } = await post(
-          `${FOLDER_AGENT_ENDPOINT}/${encodeURIComponent(view.workspaceID)}/project-holder`,
+          `${folderAgentRecordPath(view)}/project-holder`,
           { report_key: view.projectHolders.report_key, folder_index: holder.index },
           fetchImpl
         );
@@ -3411,16 +3423,25 @@ function safeSourceURL(value) {
   return /^https:\/\/[^\s"'<>\\]+$/.test(url) ? url : '';
 }
 
+// HANDOFF_LABELS are a linked folder's main button when its plan hands the
+// folder to another surface instead of a setup run (link-folder-look).
+const HANDOFF_LABELS = {
+  place: 'Continue to the hire card',
+  filing: 'Review station build'
+};
+
 // folderAgentSetUpLabel is the primary button's words for a plan (PRD FR20):
 // "Install plugins & set up" while the ticked steps install plugins, else
 // "Set it up". Every surface that offers the action uses it.
 export function folderAgentSetUpLabel(plan) {
+  if (HANDOFF_LABELS[plan?.handoff]) return HANDOFF_LABELS[plan.handoff];
   const n = plan?.installs?.length || 0;
   return n > 0 ? 'Install plugins & set up' : ACTION_LABELS.set_up;
 }
 
 function planView(plan) {
   return {
+    handoff: String(plan.handoff || ''),
     digest: String(plan.digest || ''),
     assurance: String(plan.assurance || ''),
     runnable: Boolean(plan.runnable),

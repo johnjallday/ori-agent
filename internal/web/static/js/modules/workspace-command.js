@@ -56,6 +56,7 @@ import { workspaceOverlayCoordinator } from './workspace-overlay-coordinator.js'
 import { folderAgentWaiting, resolveWorkspaceNextAction } from './workspace-next-action.js';
 import {
   linkedLookNextAction,
+  linkedLooksRecommendFiling,
   linkedLookSign,
   linkedLookStatus,
   linkedLookWords
@@ -2633,9 +2634,11 @@ export class WorkspaceCommandView {
   // (link-folder-look); the view redraws only when what they say changed.
   setLinkedLooks(workspaceId, views) {
     if (String(workspaceId || '') !== this.workspaceId()) return;
-    const key = JSON.stringify(
-      (Array.isArray(views) ? views : []).map(view => [view.link, linkedLookWords(view)])
-    );
+    const list = Array.isArray(views) ? views : [];
+    const key = JSON.stringify([
+      list.map(view => [view.link, linkedLookWords(view)]),
+      linkedLooksRecommendFiling(list)
+    ]);
     if (key === this._linkedLooksKey) return;
     this._linkedLooksKey = key;
     this.refreshNextAction(this.workspaceId());
@@ -10297,6 +10300,12 @@ export class WorkspaceCommandView {
     });
     if (more) {
       const spot = folderStationPosition(shown.length);
+      const drawn = new Set(shown.map(dir => dir.id));
+      // A report waiting on a folder behind "More folders" is signed here.
+      const waiting = () =>
+        this.linkedLookViews().some(
+          view => !drawn.has(view.link) && linkedLookWords(view)?.waiting
+        );
       stations.push({
         key: MORE_FOLDERS_KEY,
         label: 'More folders',
@@ -10304,10 +10313,17 @@ export class WorkspaceCommandView {
         visualVariant: 'folder',
         defaultX: spot.x,
         defaultY: spot.y,
-        state: () => ({
-          sign: `${more} more`,
-          value: `${more} more linked folder${more === 1 ? '' : 's'}`
-        }),
+        state: () =>
+          waiting()
+            ? {
+                sign: 'Report ready',
+                value: `${more} more linked folder${more === 1 ? '' : 's'} · Report ready`,
+                tone: 'attention'
+              }
+            : {
+                sign: `${more} more`,
+                value: `${more} more linked folder${more === 1 ? '' : 's'}`
+              },
         action: () => this.openFilesAtFolders()
       });
     }
@@ -10442,6 +10458,9 @@ export class WorkspaceCommandView {
     const page = this.page || {};
     const id = this.workspaceId();
     if (!id || anchorFolder(page.workspace)) return [];
+    // The plot follows a linked folder's report that recommends Filing, not a
+    // bare link: a folder of projects draws none (link-folder-look PRD 31).
+    if (!linkedLooksRecommendFiling(this.linkedLookViews())) return [];
     const loaded = page.directoriesLoaded === true && !page.directoriesLoadFailed;
     const folders = loaded ? filingFolders(page.directories) : [];
     if (

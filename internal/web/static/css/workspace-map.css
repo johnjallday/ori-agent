@@ -5378,8 +5378,14 @@
 }
 
 .linked-look-report__card {
+  display: grid;
+  gap: 0.75rem;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.linked-look-report__card > .btn {
+  justify-self: start;
 }
 
 .linked-look-cue {

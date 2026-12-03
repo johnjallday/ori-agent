@@ -217,21 +217,7 @@ func (rec *Record) steps(facts foldermap.Facts, candidates []folderlook.Candidat
 	if !rec.Linked() {
 		return steps
 	}
-	dropped := map[string]bool{}
-	out := make([]folderlook.Step, 0, len(steps))
-	for _, step := range steps {
-		if step.Kind == folderlook.StepGroup || step.Kind == folderlook.StepHome {
-			dropped[step.Handle] = true
-			continue
-		}
-		out = append(out, step)
-	}
-	for i := range out {
-		if dropped[out[i].Excludes] {
-			out[i].Excludes, out[i].Tradeoff = "", ""
-		}
-	}
-	return out
+	return linkedSteps(rec, facts, steps)
 }
 
 // linkedStage keeps a linked folder's stage from naming the group or Home the
@@ -247,7 +233,8 @@ func linkedStage(stage foldermap.Stage) foldermap.Stage {
 // one built from an old report or a forged selection: no group or Home stage,
 // step or provider.
 func linkedPlanAllowed(plan Plan) bool {
-	if plan.Stage == foldermap.StageGroup || plan.Stage == foldermap.StageHome {
+	// A place of its own is the hire card's to make, never a setup run's.
+	if plan.Stage == foldermap.StageGroup || plan.Stage == foldermap.StageHome || plan.Handoff == HandoffPlace {
 		return false
 	}
 	for _, c := range plan.Candidates {
@@ -256,7 +243,7 @@ func linkedPlanAllowed(plan Plan) bool {
 		}
 	}
 	for _, step := range plan.Steps {
-		if step.Chosen && (step.Kind == folderlook.StepGroup || step.Kind == folderlook.StepHome) {
+		if step.Chosen && (step.Kind == folderlook.StepGroup || step.Kind == folderlook.StepHome || step.Kind == StepPlace) {
 			return false
 		}
 	}
@@ -293,6 +280,7 @@ func (s *Service) linkedViewOf(rec *Record) View {
 	v.FactsLine = foldermap.FactsLine(rec.Facts)
 	v.Stage = linkedStage(rec.Stage)
 	v.StageLine = folderlook.DefaultLine(rec.steps(rec.Facts, rec.Candidates))
+	v.ProjectHolders = projectHoldersView(rec)
 	v.RootPolicy = rec.RootPolicy
 	v.PolicyNote = folderlook.PolicyLine(rec.RootPolicy)
 	v.ExploreFolder = rec.RootPolicy.IsCatchAll() && rec.RootPolicy != folderlook.RootDownloads
@@ -316,6 +304,14 @@ func (s *Service) linkedViewOf(rec *Record) View {
 		asReceipt(rec, &plan)
 		v.Stage = rec.Setup.Stage
 		v.StageLine = "Set up as confirmed. Nothing in the source folder was moved."
+		if placeReceipt(rec) {
+			// The folder has a place of its own: this report is its receipt
+			// (PRD 28), and nothing more is offered here.
+			plan.Handoff = ""
+			v.Plan = planViewOf(plan)
+			v.StageLine = rec.FolderName + " has a place of its own."
+			return v
+		}
 	}
 	v.Plan = planViewOf(plan)
 	switch rec.State {

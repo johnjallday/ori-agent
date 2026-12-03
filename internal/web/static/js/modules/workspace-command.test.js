@@ -7024,6 +7024,25 @@ test('linked folders become buildings after the others, anchored first, four at 
         'folders-more'
       ]
     );
+    // A linked folder's report says so on its building, and on More folders for
+    // a folder behind it; Report ready opens the report (link-folder-look).
+    const station = key => plain.mapStationRegistry().find(entry => entry.key === key);
+    let reports = [];
+    plain.page.workspaceId = plain.workspaceId();
+    plain.page.linkedLooks = { views: () => reports };
+    assert.equal(station('folders-more').state().sign, '1 more');
+    reports = [
+      { link: 'A', state: 'looking', agent_name: 'M', folder_name: 'A' },
+      { link: 'E', state: 'reported', agent_name: 'M', folder_name: 'E' }
+    ];
+    assert.equal(station('folder:A').state().sign, 'Looking…');
+    assert.equal(station('folders-more').state().sign, 'Report ready');
+    reports = [{ link: 'B', state: 'reported', agent_name: 'M', folder_name: 'B' }];
+    const reviewed = [];
+    plain.page.openLinkedReport = (link, trigger) => reviewed.push([link, trigger]);
+    station('folder:B').action('button');
+    assert.deepEqual(reviewed, [['B', 'button']]);
+    plain.page.linkedLooks = null;
     assert.deepEqual(plain.hqStationPosition('memory'), plain.hqStationDefaultPosition(0));
     const spots = ['folder:A', 'folder:B', 'folders-more'].map(key => plain.hqStationPosition(key));
     assert.ok(spots.every(spot => spot.x <= 0.25 && spot.y <= 0.7));
@@ -7204,6 +7223,13 @@ test('a workspace with a linked folder and no Filing gets its plot; building it 
     ];
     assert.ok(!keys().includes('filing-plot'));
     view.page.directoriesLoaded = true;
+    // A bare link draws no plot: the plot follows a linked folder's report
+    // that recommends Filing (link-folder-look PRD 31).
+    let reports = [{ link: 'docs', candidates: [{ kind: 'integration' }] }];
+    view.page.workspaceId = view.workspaceId();
+    view.page.linkedLooks = { views: () => reports };
+    assert.ok(!keys().includes('filing-plot'));
+    reports = [{ link: 'docs', candidates: [{ kind: 'file_curator' }] }];
     assert.deepEqual(keys().slice(0, 4), [
       'memory',
       'workspace-notes',

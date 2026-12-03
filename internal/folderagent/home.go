@@ -25,7 +25,7 @@ const (
 func (rec *Record) setupCandidates(facts foldermap.Facts, ready folderlook.Readiness) []folderlook.Candidate {
 	candidates := folderlook.CandidatesForPolicy(rec.RootPolicy, facts, ready)
 	if rec.Linked() {
-		return withoutHomeProviders(candidates)
+		return linkedCandidates(candidates, facts, ready, rec.RootPolicy)
 	}
 	if rec.InOriginHome {
 		candidates = slices.DeleteFunc(candidates, func(c folderlook.Candidate) bool {

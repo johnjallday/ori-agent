@@ -149,6 +149,9 @@ type SetupReceipt struct {
 	Members []WorkspaceRef `json:"members,omitempty"`
 	// Hired are the agents the run hired, by name.
 	Hired []string `json:"hired,omitempty"`
+	// Place is the workspace a linked folder became the own folder of, through
+	// the hire card (link-folder-look); the link that looked stays as it was.
+	Place *WorkspaceRef `json:"place,omitempty"`
 	// Listed songs on the Home's shelf, the noun for them, and the folders
 	// holding songs no listing reached.
 	LibraryRootID  string `json:"library_root_id,omitempty"`
@@ -205,6 +208,11 @@ func (r *SetupReceipt) Clean() *SetupReceipt {
 			out.Home, out.HomeCreated = &home, r.HomeCreated
 		}
 	}
+	if r.Place != nil {
+		if place, ok := ref(*r.Place); ok {
+			out.Place = &place
+		}
+	}
 	for _, m := range r.Members {
 		if member, ok := ref(m); ok && len(out.Members) < GroupMaxMembers {
 			out.Members = append(out.Members, member)
@@ -241,6 +249,9 @@ type Record struct {
 	// was made from a door, rechecked before every walk. Neither grants access.
 	Link        string `json:"link,omitempty"`
 	LinkWitness string `json:"link_witness,omitempty"`
+	// PlaceOffered says a linked folder of many projects may be handed to the
+	// hire card for a place of its own right now. Read each time, never stored.
+	PlaceOffered bool `json:"-"`
 	// Current trusted identity is projected at runtime, never persisted.
 	RootPolicy    folderlook.RootPolicy `json:"-"`
 	PolicyBinding string                `json:"-"`

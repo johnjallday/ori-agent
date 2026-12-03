@@ -294,6 +294,10 @@ type choice struct {
 	guidedReturn string
 	// policy supplies editable defaults only, never mutation authority.
 	policy folderlook.RootPolicy
+	// linkedFrom is the linked folder's report this hire card was opened from
+	// (a place of its own); Start turns it into a receipt once it created the
+	// workspace. Never authority over the folder: the path is the host's.
+	linkedFrom RecordKey
 }
 
 // Homes tells which reviewed Home provider a workspace is a Home of, for the
@@ -535,6 +539,9 @@ func (s *Service) Start(ctx context.Context, userID, token, brief string, hire H
 	}
 	s.pin(created.ID, created.AgentName, false)
 	s.startLook(rec.Key(), nil)
+	// A linked folder handed to this hire card now has a place of its own: its
+	// report there becomes the receipt; its link stays as it was.
+	s.handedOff(held.linkedFrom, created)
 	view := s.viewOf(ctx, rec)
 	view.Nested = created.Nested
 	return view, nil
@@ -764,12 +771,14 @@ func (s *Service) look(ctx context.Context, key RecordKey, first []string) {
 	identity := s.rootIdentity(rec)
 	rec.RootPolicy, rec.PolicyBinding = identity.Policy, identity.Binding
 	facts := foldermap.FactsFrom(m)
+	rec.PlaceOffered = s.placeOffered(rec, facts)
 	candidates := rec.setupCandidates(facts, ready)
 	model := s.resolveModel(ctx, rec)
 	// Source (d), the marketplace search, runs only for a turn that can rank
 	// it (PRD FR23), with the table's own words.
 	var found []folderlook.Candidate
-	if rec.RootPolicy == folderlook.RootOrdinary && model.chat != nil && s.deps.Matches != nil {
+	// A linked folder of loose files is offered Filing only (link-folder-look).
+	if rec.RootPolicy == folderlook.RootOrdinary && model.chat != nil && s.deps.Matches != nil && !(linked && facts.Dump) {
 		if words := folderlook.SearchWords(facts); len(words) > 0 {
 			declined := make(map[string]bool, len(rec.Declined))
 			for _, id := range rec.Declined {

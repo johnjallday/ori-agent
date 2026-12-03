@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   currentLinkedLook,
   fetchLinkedLooks,
+  fetchPlaceCard,
+  linkedLooksRecommendFiling,
   linkedLookCue,
   linkedLookNextAction,
   linkedLookSign,
@@ -10,7 +12,13 @@ import {
   linkedLookWords,
   linkedReportSentence
 } from './linked-folder-looks.js';
-import { folderAgentActionPath, folderAgentRecordPath } from './folder-agent-card.js';
+import {
+  folderAgentActionPath,
+  folderAgentReceiptRows,
+  folderAgentRecordPath,
+  folderAgentReportView,
+  folderAgentSetUpLabel
+} from './folder-agent-card.js';
 import { folderStationState } from './workspace-folder-stations.js';
 import { linkFolderLookSentence, linkWritableFolder } from './workspace-link-folder.js';
 import { resolveWorkspaceNextAction } from './workspace-next-action.js';
@@ -201,4 +209,82 @@ test('reports are read from the workspace’s links, and a failed read is not an
     linkedReportSentence({ failure: 'The folder is no longer where it was.' }),
     'The folder is no longer where it was.'
   );
+});
+
+test('the main button says where a linked plan hands the folder', () => {
+  assert.equal(
+    folderAgentSetUpLabel({ handoff: 'place', installs: [] }),
+    'Continue to the hire card'
+  );
+  assert.equal(folderAgentSetUpLabel({ handoff: 'filing', installs: [] }), 'Review station build');
+  // A plan that runs here keeps the fed path's words.
+  assert.equal(folderAgentSetUpLabel({ handoff: '', installs: [{}] }), 'Install plugins & set up');
+  assert.equal(folderAgentSetUpLabel({ installs: [] }), 'Set it up');
+  const view = folderAgentReportView(
+    reported('albums', 'Albums', {
+      plan: { handoff: 'place', runnable: true, steps: [], lines: [], installs: [], hires: [] },
+      actions: ['set_up', 'keep', 'look_further']
+    })
+  );
+  assert.equal(
+    view.actions.find(action => action.id === 'set_up').label,
+    'Continue to the hire card'
+  );
+});
+
+test('a hand-off receipt says the folder has a place of its own and opens it', () => {
+  const view = folderAgentReportView(
+    reported('albums', 'Albums', {
+      state: 'set_up',
+      workspace_name: 'Studio',
+      setup: {
+        status: 'done',
+        lines: [],
+        receipt: { place: { id: 'w2', name: 'Albums', route: '/workspaces/albums' } }
+      }
+    })
+  );
+  assert.deepEqual(folderAgentReceiptRows(view), [
+    {
+      label: 'Placed',
+      words: 'Albums has a place of its own: Albums',
+      link: { text: 'Open Albums', href: '/workspaces/albums' }
+    }
+  ]);
+});
+
+test('the Filing plot follows a report that recommends Filing, not a bare link', () => {
+  assert.equal(linkedLooksRecommendFiling([]), false);
+  assert.equal(
+    linkedLooksRecommendFiling([{ link: 'a', candidates: [{ kind: 'integration' }] }]),
+    false
+  );
+  assert.equal(
+    linkedLooksRecommendFiling([{ link: 'a', candidates: [{ kind: 'file_curator' }] }]),
+    true
+  );
+  // The workspace's own report never counts here.
+  assert.equal(linkedLooksRecommendFiling([{ candidates: [{ kind: 'file_curator' }] }]), false);
+});
+
+test('the hire card is asked for by the report, never by a path', async () => {
+  const calls = [];
+  const opened = await fetchPlaceCard({ workspaceID: 'ws', link: 'albums' }, async (url, init) => {
+    calls.push([url, init.method, init.body]);
+    return new Response(JSON.stringify({ card: { choice_token: 't', folder_name: 'Albums' } }), {
+      status: 200
+    });
+  });
+  assert.deepEqual(calls, [
+    ['/api/personal-assistant/folder-agent/ws/links/albums/place', 'POST', '{}']
+  ]);
+  assert.equal(opened.card.folder_name, 'Albums');
+  const refused = await fetchPlaceCard(
+    { workspaceID: 'ws', link: 'albums' },
+    async () =>
+      new Response(JSON.stringify({ error: 'The report is not waiting for this.' }), {
+        status: 409
+      })
+  );
+  assert.equal(refused.error, 'The report is not waiting for this.');
 });

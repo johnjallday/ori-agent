@@ -6,8 +6,10 @@
 import {
   FOLDER_AGENT_ENDPOINT,
   folderAgentLive,
+  folderAgentRecordPath,
   folderAgentReportView,
   followFolderAgent,
+  mountFolderAgentChoice,
   postFolderAgentAction,
   renderFolderAgentReport
 } from './folder-agent-card.js';
@@ -102,6 +104,18 @@ export function linkedLookWords(view) {
     default:
       return null;
   }
+}
+
+/**
+ * Whether a linked folder's report recommends Filing: the unbuilt Filing plot
+ * follows the reports, not the bare links (PRD 31).
+ */
+export function linkedLooksRecommendFiling(views) {
+  return (Array.isArray(views) ? views : []).some(
+    view =>
+      Boolean(view?.link) &&
+      (view.candidates || []).some(candidate => candidate?.kind === 'file_curator')
+  );
 }
 
 /** The building's sign while its folder's look has something to say, or ''. */
@@ -261,13 +275,35 @@ export function watchLinkedLooks(workspaceID, { onChange, fetchImpl, pollMs = PO
   };
 }
 
+/** Asks the host for the hire card of a linked folder's place of its own. */
+export async function fetchPlaceCard(view, fetchImpl = globalThis.fetch) {
+  try {
+    const response = await fetchImpl(`${folderAgentRecordPath(view)}/place`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: '{}'
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (response.ok && payload?.card) return { card: payload.card };
+    return { error: String(payload?.error || 'The hire card could not be opened.') };
+  } catch {
+    return { error: 'The hire card could not be opened right now.' };
+  }
+}
+
 /**
  * Opens one linked folder's report card over the Map: the same card the fed
  * path shows, its actions posted to the folder's own report. A run it starts
- * is followed in place. onChange runs after each action and when a followed
- * run ends. Returns the dialog.
+ * is followed in place. A plan that hands the folder elsewhere does that
+ * instead of a setup run: a place of its own opens the existing hire card
+ * here (PRD 26), Filing opens Filing's own review through onFiling(link,
+ * trigger) (PRD 24). onChange runs after each action and when a followed run
+ * ends. Returns the dialog.
  */
-export function openLinkedReport(raw, { doc = document, trigger, onChange, fetchImpl } = {}) {
+export function openLinkedReport(
+  raw,
+  { doc = document, trigger, onChange, onFiling, fetchImpl } = {}
+) {
   const fetcher = fetchImpl || globalThis.fetch;
   doc.querySelector?.('dialog.linked-look-report')?.remove();
   const dialog = doc.createElement('dialog');
@@ -292,6 +328,51 @@ export function openLinkedReport(raw, { doc = document, trigger, onChange, fetch
   dialog.append(header, host);
   let stopFollow = () => {};
   let acting = false;
+  // The hire card for a place of its own, in place of the report; Back to the
+  // report returns to it unchanged. Nothing is created until Hire & build.
+  const showPlace = async (view, current, button) => {
+    const opened = await fetchPlaceCard(view, fetcher);
+    if (!dialog.isConnected) return;
+    if (opened.error) return draw(current, opened.error);
+    let active = true;
+    const intro = doc.createElement('p');
+    intro.className = 'folder-agent-card__note';
+    intro.textContent = `Hire & build gives ${view.folder} a workspace of its own. ${view.workspace} keeps its link.`;
+    const hireHost = doc.createElement('div');
+    const back = doc.createElement('button');
+    back.type = 'button';
+    back.className = 'btn btn-sm btn-outline-secondary';
+    back.textContent = 'Back to the report';
+    back.addEventListener('click', () => {
+      active = false;
+      draw(current);
+    });
+    host.replaceChildren(intro, hireHost, back);
+    await mountFolderAgentChoice(hireHost, null, {
+      doc,
+      fetchImpl: fetcher,
+      initialCard: opened.card,
+      isActive: () => active && dialog.isConnected,
+      onStarting: busy => {
+        back.disabled = busy;
+      },
+      onStarted: () => {
+        // The folder has a place of its own: this report is now its receipt.
+        back.remove();
+        onChange?.();
+      }
+    });
+    hireHost.querySelector?.('.folder-agent-card__brief')?.focus?.();
+    if (button?.isConnected) button.disabled = false;
+  };
+  const handOff = async (view, current, button) => {
+    if (view.plan?.handoff === 'place') return showPlace(view, current, button);
+    // Filing's review is where the person allows Filing; this report stays.
+    dialog.close();
+    const result = await onFiling?.(view.link, trigger);
+    if (!result?.ok)
+      globalThis.window?.Toast?.error?.(result?.error || 'Filing could not be opened here.');
+  };
   const draw = (current, error = '') => {
     const view = folderAgentReportView(current);
     if (!view) return;
@@ -300,6 +381,16 @@ export function openLinkedReport(raw, { doc = document, trigger, onChange, fetch
         error,
         onAction: async (action, button, extra) => {
           if (acting) return;
+          if (action === 'set_up' && view.plan?.handoff) {
+            acting = true;
+            if (button) button.disabled = true;
+            try {
+              await handOff(view, current, button);
+            } finally {
+              acting = false;
+            }
+            return;
+          }
           acting = true;
           if (button) button.disabled = true;
           let result;

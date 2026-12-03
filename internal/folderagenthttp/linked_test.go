@@ -51,7 +51,11 @@ func TestLinkedRoutes_ServeOnlyTheLinkedRecordAndItsOwnActions(t *testing.T) {
 	if rec := serve(mux, http.MethodPost, links+"/night/keep", ""); rec.Code != http.StatusConflict {
 		t.Fatalf("keep: %d %s", rec.Code, rec.Body)
 	}
-	for _, action := range []string{"premise", "goal", "songs", "start-next", "project-holder", "chat/seen", "documents-draft/save", "organization-filing"} {
+	// A place of its own is refused for a look in progress, by the service.
+	if rec := serve(mux, http.MethodPost, links+"/night/place", ""); rec.Code != http.StatusConflict {
+		t.Fatalf("place: %d %s", rec.Code, rec.Body)
+	}
+	for _, action := range []string{"premise", "goal", "songs", "start-next", "chat/seen", "documents-draft/save", "organization-filing"} {
 		if rec := serve(mux, http.MethodPost, links+"/night/"+action, `{}`); rec.Code != http.StatusNotFound {
 			t.Fatalf("%s under /links: %d", action, rec.Code)
 		}

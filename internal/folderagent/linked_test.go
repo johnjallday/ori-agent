@@ -206,7 +206,7 @@ func TestLinked_ManyProjectsNeverOfferOrRunTheGroupOrHomeStep(t *testing.T) {
 		t.Fatalf("stage = %q", view.Stage)
 	}
 	for _, step := range view.Plan.Steps {
-		if step.Kind == folderlook.StepGroup || step.Kind == folderlook.StepHome || step.Excludes != "" {
+		if step.Kind == folderlook.StepGroup || step.Kind == folderlook.StepHome {
 			t.Fatalf("linked catalog offers %+v", step)
 		}
 	}

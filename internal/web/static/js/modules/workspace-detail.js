@@ -761,9 +761,19 @@ export class WorkspaceDetailPage {
   watchLinkedLooks() {
     this.linkedLooks?.stop();
     const id = this.workspaceId;
+    let states = new Map();
     this.linkedLooks = watchLinkedLooks(id, {
       onChange: views => {
         if (this._destroyed || this.workspaceId !== id) return;
+        // A look or run that just ended wrote its own ticket straight to the
+        // workspace: read the tickets again so none stays "Running".
+        const ended = views.some(
+          view =>
+            ['looking', 'setting_up'].includes(states.get(view.link) || '') &&
+            states.get(view.link) !== view.state
+        );
+        states = new Map(views.map(view => [view.link, view.state]));
+        if (ended) void this.loadTasks?.();
         window.workspaceCommand?.setLinkedLooks?.(id, views);
         this.commanderPresenter?.retick();
       }
@@ -776,6 +786,8 @@ export class WorkspaceDetailPage {
     if (!raw) return false;
     openLinkedReport(raw, {
       trigger: trigger || document.activeElement,
+      // The Filing step opens Filing's own review for this folder (PRD 24).
+      onFiling: (dirId, opener) => window.workspaceCommand?.buildFilingFor?.(dirId, opener),
       onChange: () => {
         void this.linkedLooks?.refresh();
         void this.loadTasks?.();
