@@ -284,3 +284,57 @@ func TestSessionRead_AConversationOutsideAWorkspaceIsUnchanged(t *testing.T) {
 		t.Fatalf("plain session read = %v", decoded)
 	}
 }
+
+// The session read carries what each record says happened, Undo while the
+// change stands, and the conversation's note (conversation-note FR7, FR12,
+// FR20); a keep names the new conversation's note (FR23).
+func TestSessionRead_CarriesKindsUndoAndTheConversationsNote(t *testing.T) {
+	f := newKeepFixture(t)
+	ctx := context.Background()
+	marks := f.handler.store.(session.ReplyMarkStore)
+	now := time.Now()
+	menu := &session.WorkspaceNote{ID: "note-menu", WorkspaceID: "ws-duck", Name: "Duck dinner for four", Content: "Menu and ratios", CreatedAt: now, UpdatedAt: now}
+	if err := f.handler.store.CreateNote(ctx, menu); err != nil {
+		t.Fatal(err)
+	}
+	kept, wrote := session.NoteVersion{Name: "Duck dinner for four", Content: "Menu"}, session.VersionOf(menu)
+	if err := marks.RecordReplyNote(ctx, session.ReplyNoteChange{OperationID: "turn:reply:menu", MessageID: f.reply.ID, WorkspaceID: "ws-duck", NoteID: menu.ID, Kind: session.ReplyNoteUpdated, Kept: &kept, Wrote: &wrote}); err != nil {
+		t.Fatal(err)
+	}
+	read := f.sessionRead(t)
+	records, _ := read["reply_notes"].([]any)
+	if len(records) != 1 {
+		t.Fatalf("reply_notes = %v", read["reply_notes"])
+	}
+	record := records[0].(map[string]any)
+	if record["kind"] != "updated" || record["undo"] != true || record["name"] != "Duck dinner for four" {
+		t.Fatalf("record = %v", record)
+	}
+	conversation, _ := read["conversation_note"].(map[string]any)
+	if conversation["note_id"] != "note-menu" || conversation["name"] != "Duck dinner for four" || conversation["href"] != "/notes/note-menu" {
+		t.Fatalf("conversation_note = %v", read["conversation_note"])
+	}
+
+	// Edited on its page: the record stays, Undo goes.
+	menu.Content = "Menu, ratios and my own edit"
+	if err := f.handler.store.UpdateNote(ctx, menu); err != nil {
+		t.Fatal(err)
+	}
+	record = f.sessionRead(t)["reply_notes"].([]any)[0].(map[string]any)
+	if _, ok := record["undo"]; ok || record["kind"] != "updated" {
+		t.Fatalf("record after an edit = %v", record)
+	}
+
+	// Another reply turned into a new note: that note is the conversation's.
+	second := &session.Message{Role: session.RoleAssistant, Content: "Rice on the side."}
+	if err := f.handler.store.AddMessage(ctx, "sess-duck", second); err != nil {
+		t.Fatal(err)
+	}
+	status, body := f.keep(t, "sess-duck", map[string]string{"message_id": second.ID, "name": "Rice", "operation_id": "op-rice"})
+	if status != http.StatusCreated || receiptOf(t, body)["kind"] != "turned" {
+		t.Fatalf("keep: %d %v", status, body)
+	}
+	if conversation, _ := body["conversation_note"].(map[string]any); conversation["name"] != "Rice" {
+		t.Fatalf("keep's conversation_note = %v", body["conversation_note"])
+	}
+}

@@ -12,7 +12,7 @@ import (
 
 // schemaVersion is the current database schema version.
 // Increment this when adding new migrations.
-const schemaVersion = 100
+const schemaVersion = 101
 
 // migrate runs all pending migrations to bring the database up to the current schema.
 func (db *DB) migrate(ctx context.Context) error {
@@ -290,6 +290,8 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 		return err
 	case 100:
 		return db.migration100ChatReplyMarks(ctx)
+	case 101:
+		return db.migration101ConversationNote(ctx)
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)
 	}
@@ -321,6 +323,43 @@ func (db *DB) migration100ChatReplyMarks(ctx context.Context) error {
 	for _, statement := range statements {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
 			return fmt.Errorf("failed to create chat reply records: %w", err)
+		}
+	}
+	return nil
+}
+
+// migration101ConversationNote (conversation-note) says what each reply record
+// is, and adds the one kept copy per note that Undo puts back:
+//
+//   - chat_reply_notes.kind: "turned" (Turn into a note, New note instead, a
+//     typed save), "saved" (the turn created the note), "updated" (the turn
+//     changed it) or "added" (Add to, a typed add). #946's rows are all
+//     "turned", which is the default.
+//   - chat_note_undo: the note's name and content just before its latest
+//     recorded change, what that change wrote, and the reply whose receipt
+//     offers Undo. One row per note; a newer change replaces it. It goes with
+//     the note and with the reply, and never travels in a workspace export.
+//     Its times are Unix nanoseconds, so "newer" is a plain comparison.
+func (db *DB) migration101ConversationNote(ctx context.Context) error {
+	if _, err := db.ExecContext(ctx, `ALTER TABLE chat_reply_notes ADD COLUMN kind TEXT NOT NULL DEFAULT 'turned'`); err != nil && !isDuplicateColumnError(err) {
+		return fmt.Errorf("failed to add reply record kinds: %w", err)
+	}
+	statements := []string{
+		`CREATE TABLE IF NOT EXISTS chat_note_undo (
+			note_id TEXT PRIMARY KEY REFERENCES workspace_notes(id) ON DELETE CASCADE,
+			message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+			workspace_id TEXT NOT NULL,
+			kept_name TEXT NOT NULL,
+			kept_content TEXT NOT NULL,
+			wrote_name TEXT NOT NULL,
+			wrote_content TEXT NOT NULL,
+			changed_at INTEGER NOT NULL,
+			undone_at INTEGER)`,
+		`CREATE INDEX IF NOT EXISTS idx_chat_note_undo_message ON chat_note_undo(message_id)`,
+	}
+	for _, statement := range statements {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			return fmt.Errorf("failed to create kept note copies: %w", err)
 		}
 	}
 	return nil

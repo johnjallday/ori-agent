@@ -412,6 +412,7 @@ func (h *Handler) storeMessageInSession(ctx context.Context, sessionID, role, co
 		turn := chatTurnOf(ctx)
 		turn.storedReply(msg.ID)
 		h.saveTurnOffer(ctx, turn, msg.ID, content)
+		h.saveTurnNotes(ctx, turn, sessionID, msg.ID)
 	}
 }
 

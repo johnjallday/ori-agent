@@ -14118,9 +14118,11 @@
         row.dataset.leadMessageId = storedReplyId;
         row.dataset.leadSessionId = String(session.id);
       }
-      // Keep on the new reply, and the one offer the agent attached to it.
+      // Keep on the new reply, the one offer the agent attached to it, and the
+      // receipts of the notes its turn saved.
       window.PersonalAssistantEntryReplies?.decorate?.(getHomeAssistantElements().conversation, {
-        offer: data && data.reply_offer
+        offer: data && data.reply_offer,
+        newNotes: data && data.reply_notes
       });
       window.PersonalAssistantTranscript?.reply?.(row);
     } catch (error) {

@@ -78,8 +78,8 @@ func ResetRecordTables() []string {
 		"inbox_review_actions",
 		// A reply kept as a note and an offer attached to a reply: local records
 		// beside their messages and notes, listed after both so reverse deletion
-		// clears them first.
-		"chat_reply_notes", "chat_reply_offers",
+		// clears them first. So is a note's kept copy for Undo.
+		"chat_reply_notes", "chat_reply_offers", "chat_note_undo",
 		// Local learning consent and evidence never travel with workspaces.
 		// Reverse deletion clears children before their owner epoch.
 		"learning_owners", "learning_sources", "learning_instances", "learning_operations", "learning_reviews", "learning_evidence",

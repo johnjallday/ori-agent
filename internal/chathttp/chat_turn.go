@@ -2,8 +2,10 @@ package chathttp
 
 import (
 	"context"
+	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/session"
 )
@@ -23,6 +25,111 @@ type chatTurnRecord struct {
 	// that offer once stored with the reply.
 	offer      *session.ReplyOffer
 	savedOffer *session.ReplyOffer
+	// notes are the notes this turn created or changed (conversation-note
+	// FR1), in the order first saved, waiting for the reply they belong to;
+	// savedNotes are their records once stored, and conversationNote the
+	// conversation's note after them.
+	notes            []turnNote
+	savedNotes       []replyNoteRecordView
+	conversationNote *replyNoteRecordView
+}
+
+// turnNote is one note a turn saved. A note created then changed in the same
+// turn stays "saved"; a note changed several times stays "updated" and keeps
+// the copy from before the first change (FR5).
+type turnNote struct {
+	noteID      string
+	workspaceID string
+	kind        string
+	kept        *session.NoteVersion
+	wrote       session.NoteVersion
+	changedAt   time.Time
+}
+
+// replyNoteRecordView is one record as the drawer reads it, in the chat reply
+// and in the session read alike.
+type replyNoteRecordView struct {
+	MessageID string `json:"message_id"`
+	NoteID    string `json:"note_id"`
+	Name      string `json:"name"`
+	Href      string `json:"href"`
+	Kind      string `json:"kind,omitempty"`
+	Undo      bool   `json:"undo,omitempty"`
+}
+
+func noteRecordView(note session.ReplyNote) replyNoteRecordView {
+	return replyNoteRecordView{
+		MessageID: note.MessageID, NoteID: note.NoteID, Name: note.NoteName,
+		Href: "/notes/" + url.PathEscape(note.NoteID), Kind: note.Kind, Undo: note.Undo,
+	}
+}
+
+// recordNote notes one successful workspace_save_note on this turn: before is
+// the note as it was, nil for a note the call created.
+func (t *chatTurnRecord) recordNote(noteID, workspaceID string, before *session.NoteVersion, after session.NoteVersion) {
+	if t == nil || strings.TrimSpace(noteID) == "" {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	now := time.Now()
+	for i := range t.notes {
+		if t.notes[i].noteID == noteID {
+			t.notes[i].wrote = after
+			t.notes[i].changedAt = now
+			return
+		}
+	}
+	note := turnNote{noteID: noteID, workspaceID: workspaceID, kind: session.ReplyNoteSaved, wrote: after, changedAt: now}
+	if before != nil {
+		kept := *before
+		note.kind = session.ReplyNoteUpdated
+		note.kept = &kept
+	}
+	t.notes = append(t.notes, note)
+}
+
+// takeNotes removes the notes waiting for a reply and returns them.
+func (t *chatTurnRecord) takeNotes() []turnNote {
+	if t == nil {
+		return nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	notes := t.notes
+	t.notes = nil
+	return notes
+}
+
+// putBackNotes returns notes to the turn, ahead of any recorded since.
+func (t *chatTurnRecord) putBackNotes(notes []turnNote) {
+	if t == nil || len(notes) == 0 {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.notes = append(append([]turnNote(nil), notes...), t.notes...)
+}
+
+func (t *chatTurnRecord) storedNotes(records []replyNoteRecordView, conversation *replyNoteRecordView) {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.savedNotes = append(t.savedNotes, records...)
+	if conversation != nil {
+		t.conversationNote = conversation
+	}
+}
+
+func (t *chatTurnRecord) storedNotesView() ([]replyNoteRecordView, *replyNoteRecordView) {
+	if t == nil {
+		return nil, nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return append([]replyNoteRecordView(nil), t.savedNotes...), t.conversationNote
 }
 
 // acceptOffer records the turn's offer. Only the first is accepted (FR33).
@@ -129,8 +236,10 @@ func (t *chatTurnRecord) storedReplyID() string {
 }
 
 // attachReplyRecord adds the stored reply's id to a chat reply payload when
-// this turn stored one, and the offer stored with it (FR35). A payload from a
-// turn that stored nothing is returned unchanged.
+// this turn stored one, the offer stored with it (FR35), and the records of
+// the notes the turn saved with the conversation's note after them
+// (conversation-note FR7). A payload from a turn that stored nothing is
+// returned unchanged.
 func attachReplyRecord(ctx context.Context, payload map[string]any) map[string]any {
 	turn := chatTurnOf(ctx)
 	id := turn.storedReplyID()
@@ -140,6 +249,12 @@ func attachReplyRecord(ctx context.Context, payload map[string]any) map[string]a
 	payload["message_id"] = id
 	if offer := turn.storedOfferView(); offer != nil && offer.MessageID == id {
 		payload["reply_offer"] = offer
+	}
+	if records, conversation := turn.storedNotesView(); len(records) > 0 {
+		payload["reply_notes"] = records
+		if conversation != nil {
+			payload["conversation_note"] = conversation
+		}
 	}
 	return payload
 }

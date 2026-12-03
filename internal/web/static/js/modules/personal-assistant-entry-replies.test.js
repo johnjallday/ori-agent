@@ -595,3 +595,85 @@ test('a row that comes to carry the folder report card loses its Keep line', () 
   decorateEntryReplies(conversation, options);
   assert.equal(conversation.children[0].querySelector('[data-reply-keep]'), null);
 });
+
+// conversation-note group 1: the notes a turn saved.
+
+test('a reply whose turn saved notes lists each one with its own words and no button', () => {
+  const doc = fakeDoc();
+  const conversation = thread(doc, [
+    { id: 'a1', text: MENU },
+    { id: 'u1', role: 'user', text: 'Dashi?' },
+    { id: 'a2', text: 'Mix one part dashi to two parts duck stock.' }
+  ]);
+  const options = { doc, win: {}, fetchImpl: () => respond(500, null) };
+  decorateEntryReplies(conversation, options);
+  // The new reply's turn created one note and changed another (FR3, FR5).
+  decorateEntryReplies(conversation, {
+    ...options,
+    newNotes: [
+      { message_id: 'a2', note_id: 'n2', name: 'Stock ratios', href: '/notes/n2', kind: 'saved' },
+      {
+        message_id: 'a2',
+        note_id: 'n1',
+        name: 'Duck dinner for four',
+        href: '/notes/n1',
+        kind: 'updated',
+        undo: true
+      }
+    ]
+  });
+  const latest = conversation.children[2].querySelector('[data-reply-keep]');
+  assert.equal(latest.dataset.replyKeepState, 'kept');
+  assert.deepEqual(
+    latest.children.map(entry => entry.textContent),
+    ['Saved as a note: Stock ratios', 'Updated: Duck dinner for four']
+  );
+  assert.equal(latest.querySelector('[data-reply-keep-open]'), null, 'no button (FR4)');
+  assert.equal(latest.children[1].dataset.replyNoteKind, 'updated');
+  // The earlier reply keeps its button.
+  assert.equal(
+    conversation.children[0].querySelector('[data-reply-keep]').dataset.replyKeepState,
+    'control'
+  );
+});
+
+test('a typed save puts its receipt on the reply it saved; a reload shows every kind', () => {
+  const doc = fakeDoc();
+  const conversation = thread(doc, [
+    { id: 'a1', text: MENU },
+    { id: 'u1', role: 'user', text: 'add it to the note' },
+    { id: 'a2', text: 'Added the previous answer to note "Menu".' }
+  ]);
+  const options = { doc, win: {}, fetchImpl: () => respond(500, null) };
+  decorateEntryReplies(conversation, {
+    ...options,
+    newNotes: [{ message_id: 'a1', note_id: 'n1', name: 'Menu', kind: 'added', undo: true }]
+  });
+  const [first, , confirming] = conversation.children;
+  assert.equal(first.querySelector('[data-reply-keep]').textContent, 'Added to: Menu');
+  assert.equal(
+    first.querySelector('[data-reply-keep]').children[0].children[0].href,
+    '/notes/n1',
+    'a record without an href still links its note'
+  );
+  assert.equal(confirming.querySelector('[data-reply-keep]').dataset.replyKeepState, 'control');
+
+  const kinds = {
+    turned: 'Turned into a note: ',
+    saved: 'Saved as a note: ',
+    updated: 'Updated: '
+  };
+  for (const [kind, words] of Object.entries(kinds)) {
+    decorateEntryReplies(conversation, {
+      ...options,
+      notes: [{ message_id: 'a1', note_id: 'n1', name: 'Menu', kind }]
+    });
+    assert.equal(first.querySelector('[data-reply-keep]').textContent, `${words}Menu`);
+  }
+  // An older record without a kind is a turned reply (#946).
+  decorateEntryReplies(conversation, {
+    ...options,
+    notes: [{ message_id: 'a1', note_id: 'n1', name: 'Menu' }]
+  });
+  assert.equal(first.querySelector('[data-reply-keep]').textContent, 'Turned into a note: Menu');
+});

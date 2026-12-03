@@ -11,6 +11,13 @@
 //   reply shows "Turned into a note:" and the note's current name as a link,
 //   and keeps showing it after a reload.
 //
+//   Receipts for saves (conversation-note FR1–FR10). A reply whose turn
+//   created or changed a note shows "Saved as a note:" or "Updated:" and the
+//   note's link in place of the button, one line per note in the order saved.
+//   A typed "save that as a note" or "add it to the note" puts "Turned into a
+//   note:" or "Added to:" on the reply it saved. The records come from the
+//   chat reply (newNotes) and from the session read (notes).
+//
 // Only rows the server stored for the entry agent's conversation qualify: they
 // carry the stored message id and session id (data-lead-message-id,
 // data-lead-session-id). The owner's messages, host cards, error rows, JSON
@@ -28,6 +35,15 @@ export const TURN_LABEL = 'Turn into a note';
 export const ORGANIZING = 'Organizing the note…';
 export const ORGANIZE_FAILED = 'The reply could not be organized. Nothing was saved.';
 export const RECEIPT_WORDS = 'Turned into a note: ';
+// What each reply record says happened (conversation-note FR3, FR9): the
+// owner turned the reply into a note, the reply's turn created or changed a
+// note, or the owner added the reply to the note.
+export const RECEIPT_WORDS_BY_KIND = Object.freeze({
+  turned: RECEIPT_WORDS,
+  saved: 'Saved as a note: ',
+  updated: 'Updated: ',
+  added: 'Added to: '
+});
 export const NAME_REQUIRED = 'Give the note a name.';
 export const SAVE_FAILED = 'The note could not be saved. Nothing was saved.';
 // No answer came back, so whether it was saved is not known. Trying again is
@@ -213,10 +229,28 @@ function button(doc, label, className) {
   return node;
 }
 
+/** The words a receipt starts with, by what happened. */
+export function receiptWords(kind) {
+  return RECEIPT_WORDS_BY_KIND[text(kind)] || RECEIPT_WORDS;
+}
+
+/** Records grouped by reply, each reply's in the order saved. */
+function recordsByMessage(records) {
+  const byMessage = new Map();
+  if (!Array.isArray(records)) return byMessage;
+  for (const record of records) {
+    const id = text(record?.message_id);
+    if (!id || !text(record?.note_id)) continue;
+    if (!byMessage.has(id)) byMessage.set(id, []);
+    byMessage.get(id).push(record);
+  }
+  return byMessage;
+}
+
 /**
  * The note line of one reply row. It holds one state at a time: the control,
  * organizing, a reply the agent could not organize, the name field, or the
- * receipt.
+ * receipts (one per note the reply is linked to).
  */
 function keepLine(row, { doc, win, fetchImpl }) {
   const bubble = row.firstElementChild;
@@ -228,7 +262,7 @@ function keepLine(row, { doc, win, fetchImpl }) {
 
   const state = {
     latest: false,
-    receipt: null,
+    receipts: [],
     operationID: '',
     saving: false,
     typed: '',
@@ -485,7 +519,7 @@ function keepLine(row, { doc, win, fetchImpl }) {
       }
       if (outcome.kind === 'kept') {
         state.typed = '';
-        showReceipt(outcome.receipt, { focus: true });
+        showReceipts([{ kind: 'turned', ...outcome.receipt }], { focus: true });
         return;
       }
       showProblem(outcome.message, { kind: outcome.kind, retry: outcome.retry === true });
@@ -493,16 +527,27 @@ function keepLine(row, { doc, win, fetchImpl }) {
     }
   }
 
-  function showReceipt(receipt, { focus = false } = {}) {
-    state.receipt = receipt;
-    const words = element(doc, 'p', 'personal-assistant-message__keep-receipt');
-    const link = element(doc, 'a', 'personal-assistant-message__keep-link', text(receipt.name));
-    link.href = text(receipt.href) || `/notes/${encodeURIComponent(receipt.note_id)}`;
-    link.addEventListener('click', event => openNote(event, text(receipt.note_id), win));
-    words.append(doc.createTextNode(RECEIPT_WORDS), link);
-    line.replaceChildren(words);
+  /**
+   * One receipt per note, in the order saved: what happened, then the note's
+   * current name as a link (conversation-note FR3, FR5).
+   */
+  function showReceipts(receipts, { focus = false } = {}) {
+    state.receipts = receipts;
+    const links = [];
+    const entries = receipts.map(receipt => {
+      const words = element(doc, 'p', 'personal-assistant-message__keep-receipt');
+      words.dataset.replyNoteId = text(receipt.note_id);
+      words.dataset.replyNoteKind = text(receipt.kind) || 'turned';
+      const link = element(doc, 'a', 'personal-assistant-message__keep-link', text(receipt.name));
+      link.href = text(receipt.href) || `/notes/${encodeURIComponent(receipt.note_id)}`;
+      link.addEventListener('click', event => openNote(event, text(receipt.note_id), win));
+      words.append(doc.createTextNode(receiptWords(receipt.kind)), link);
+      links.push(link);
+      return words;
+    });
+    line.replaceChildren(...entries);
     line.dataset.replyKeepState = 'kept';
-    if (focus) link.focus();
+    if (focus) links[0]?.focus();
   }
 
   const api = {
@@ -512,19 +557,24 @@ function keepLine(row, { doc, win, fetchImpl }) {
       state.latest = latest;
       if (line.dataset.replyKeepState === 'control' && changed) showControl();
     },
-    setReceipt(receipt) {
-      if (receipt) {
-        // The note's current name after a rename elsewhere (FR26). A note
+    /** The reply's records, as a session read or a new reply gives them. */
+    setReceipts(receipts) {
+      const list = Array.isArray(receipts) ? receipts.filter(r => text(r?.note_id)) : [];
+      if (list.length) {
+        // The notes' current names after a rename elsewhere (FR26). A note
         // another tab made ends any organizing here.
         if (line.dataset.replyKeepState !== 'naming') {
           stopOrganizing();
-          showReceipt(receipt);
+          showReceipts(list);
         }
       } else if (line.dataset.replyKeepState === 'kept' || !line.dataset.replyKeepState) {
-        // Deleted elsewhere: the reply is keepable again.
-        state.receipt = null;
+        // Deleted elsewhere: the reply is keepable again (FR6).
+        state.receipts = [];
         showControl();
       }
+    },
+    setReceipt(receipt) {
+      api.setReceipts(receipt ? [receipt] : []);
     }
   };
   line.oriKeep = api;
@@ -557,14 +607,18 @@ function drawOffer(conversation, offer, { doc, win, fetchImpl }) {
 
 /**
  * Draws Keep on every keepable reply in the drawer's thread, and the latest
- * reply's offer. `notes` are the session read's reply_notes (pass undefined to
- * leave receipts as they are, as after a new reply); `offer` is the session
- * read's reply_offer, or a new reply's. Returns the rows decorated.
+ * reply's offer. `notes` are the session read's reply_notes, every record of
+ * the conversation (pass undefined to leave receipts as they are, as after a
+ * new reply); `newNotes` are a new reply's reply_notes, the records its turn
+ * made, on that reply or on the reply a typed save saved (conversation-note
+ * FR7, FR9); `offer` is the session read's reply_offer, or a new reply's.
+ * Returns the rows decorated.
  */
 export function decorateEntryReplies(
   conversation,
   {
     notes,
+    newNotes,
     offer,
     doc = globalThis.document,
     win = globalThis.window,
@@ -580,17 +634,15 @@ export function decorateEntryReplies(
     const stale = row.firstElementChild?.querySelector?.(`[${KEEP_ATTR}]`);
     if (stale && stale.dataset.replyKeepState !== 'naming') stale.remove();
   }
-  const byMessage = new Map();
-  if (Array.isArray(notes)) {
-    for (const note of notes)
-      if (text(note?.message_id)) byMessage.set(text(note.message_id), note);
-  }
+  const byMessage = recordsByMessage(notes);
+  const fresh = recordsByMessage(newNotes);
   rows.forEach((row, index) => {
     const keep = keepLine(row, { doc, win, fetchImpl });
     keep.setLatest(index === rows.length - 1);
-    if (Array.isArray(notes))
-      keep.setReceipt(byMessage.get(text(row.dataset.leadMessageId)) || null);
-    else if (!keep.line.dataset.replyKeepState) keep.setReceipt(null);
+    const id = text(row.dataset.leadMessageId);
+    if (Array.isArray(notes)) keep.setReceipts(byMessage.get(id) || []);
+    else if (fresh.has(id)) keep.setReceipts(fresh.get(id));
+    else if (!keep.line.dataset.replyKeepState) keep.setReceipts([]);
   });
   if (offer) drawOffer(conversation, offer, { doc, win, fetchImpl });
   return rows;
