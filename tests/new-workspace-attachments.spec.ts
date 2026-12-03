@@ -104,3 +104,103 @@ test('review, cancel, then link one read-only folder or copy files into an agent
   for (const path of files) expect(await readFile(path, 'utf8')).toBe('original:' + path);
   expect(await listWorkspaces(request)).toHaveLength(before.length + 2);
 });
+
+test('lost replies and a refused attachment keep the original workspace and never replay copies', async ({
+  page,
+  request
+}) => {
+  await prepare(page, request);
+  const before = await listWorkspaces(request);
+  const dialog = await open(page);
+  await dialog.getByLabel('Name', { exact: true }).fill('Recovery room');
+  const files = ['good.txt', 'uncertain.txt', 'refused.txt'].map(name => ({
+    name,
+    mimeType: 'text/plain',
+    buffer: Buffer.from(name)
+  }));
+  await dialog.locator('[data-create-files]').setInputFiles(files);
+  let confirms = 0,
+    uploads = 0;
+  await page.route('**/create-operations/*/confirm', async route => {
+    confirms++;
+    expect((await route.fetch()).status()).toBe(201);
+    await route.abort();
+  });
+  await page.route('**/api/workspaces/*/files', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    uploads++;
+    if (uploads === 2) {
+      expect((await route.fetch()).status()).toBe(201);
+      return route.abort();
+    }
+    if (uploads === 3) return route.fulfill({ status: 400, json: { error: 'File refused' } });
+    await route.continue();
+  });
+  await dialog.getByRole('button', { name: 'Create', exact: true }).dblclick();
+  const status = dialog.locator('[data-create-status]');
+  for (const text of [
+    'Workspace created.',
+    'Copied: good.txt',
+    'Unconfirmed: uncertain.txt',
+    'Not copied: refused.txt'
+  ])
+    await expect(status).toContainText(text);
+  await dialog.screenshot({ path: join(evidence, '04-partial-outcome.png') });
+  await dialog.getByRole('link', { name: 'Open Recovery room' }).click();
+  await expect(page).toHaveURL(/\/recovery-room$/);
+  const id = await page.locator('body').getAttribute('data-workspace-id');
+  const attachments = async () =>
+    (await (await request.get(`/api/workspaces/${id}`)).json()).attachments
+      .map((a: { title: string }) => a.title)
+      .sort();
+  expect(await attachments()).toEqual(['good.txt', 'uncertain.txt']);
+  expect(confirms).toBe(1);
+  expect(uploads).toBe(3);
+  expect(await listWorkspaces(request)).toHaveLength(before.length + 1);
+  await page.unroute('**/api/workspaces/*/files');
+  await page.locator('[data-cmd-view-mode="files"]').click();
+  await page.getByRole('button', { name: 'Add files', exact: true }).click();
+  await page.locator('#hubFileInput').setInputFiles(files[2]);
+  await page.locator('#hubAddFileSubmitBtn').click();
+  await expect.poll(attachments).toEqual(['good.txt', 'refused.txt', 'uncertain.txt']);
+});
+
+test('a previous receipt cannot receive files selected for another workspace', async ({
+  page,
+  request
+}) => {
+  await prepare(page, request);
+  const previous = await open(page);
+  await previous.getByLabel('Name', { exact: true }).fill('First room');
+  const confirmed = page.waitForResponse(
+    r => r.url().endsWith('/confirm') && r.request().method() === 'POST'
+  );
+  await previous.getByRole('button', { name: 'Create', exact: true }).click();
+  const info = (await (await confirmed).json()).creation_operation;
+  await expect(page).toHaveURL(/\/first-room$/);
+  const d = await open(page);
+  await d.getByLabel('Name', { exact: true }).fill('Different room');
+  await d
+    .locator('[data-create-files]')
+    .setInputFiles({
+      name: 'do-not-copy.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('mine')
+    });
+  const writes: string[] = [];
+  page.on('request', r => {
+    if (r.method() === 'POST' && r.url().includes('/api/workspaces/')) writes.push(r.url());
+  });
+  await page.evaluate(
+    op =>
+      localStorage.setItem(
+        'ori.workspaceCreationOperation.v1',
+        JSON.stringify({ id: op.id, digest: op.review_digest })
+      ),
+    info
+  );
+  await d.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(d.getByRole('link', { name: 'Open First room' })).toBeVisible();
+  expect(writes).toEqual([]);
+  expect((await listWorkspaces(request)).some(w => w.name === 'Different room')).toBe(false);
+});

@@ -55,7 +55,7 @@ function mount(dialog) {
   const previous = form.querySelector('[data-previous-workspace]');
   const review = form.querySelector('[data-review-request]');
   const field = form.querySelector('[data-creation-material]');
-  let busy, reference, blocked, fromThisPress, finished;
+  let busy, reference, blocked, submission, finished;
   const material = mountCreationMaterial(field, name, paint);
 
   function paint() {
@@ -67,7 +67,11 @@ function mount(dialog) {
     submit.hidden = finished;
     submit.textContent = reference ? 'Check status' : 'Create';
     submit.disabled =
-      busy || blocked || finished || material.picking || (!reference && !name.value.trim());
+      busy ||
+      blocked ||
+      finished ||
+      material.picking ||
+      (!reference && (!name.value.trim() || material.folder?.expired));
   }
   function checkOtherOwner() {
     if (savedGroupedCreationReference(localStorage)) {
@@ -86,7 +90,8 @@ function mount(dialog) {
     }
   }
   dialog.addEventListener('show.bs.modal', () => {
-    busy = blocked = fromThisPress = finished = false;
+    busy = blocked = finished = false;
+    submission = null;
     material.reset();
     previous.hidden = true;
     name.value = status.textContent = '';
@@ -135,21 +140,31 @@ function mount(dialog) {
           checkOtherOwner();
           outcome = await confirmCreationOperation(fetch, localStorage, reviewed);
           reference = reviewed;
-          fromThisPress = true;
+          submission = { reference: reviewed, files: [...material.files], folder: material.folder };
         }
       }
       outcome ||= await observeCreationOperation(fetch, reference);
       if (outcome.state === 'complete') {
         const route = await currentRoute(outcome.result.folder, reference);
-        const mine = fromThisPress && reference.id === material.id;
-        const files = mine ? await copyCreationFiles(outcome.result.folder.id, material.files) : [];
+        // Never adopt a retained/other-tab receipt. Cache the dispatch itself:
+        // even a failure to release local storage must not repeat an upload.
+        const mine =
+          submission?.reference.id === reference.id &&
+          submission.reference.digest === reference.digest;
+        if (mine) {
+          status.textContent = submission.files.length
+            ? 'Workspace created. Copying files…'
+            : 'Opening workspace…';
+          submission.copies ??= copyCreationFiles(outcome.result.folder.id, submission.files);
+        }
+        const files = mine ? await submission.copies : [];
         const link = outcome.result.read_only_folder;
         releaseCreationReference(localStorage, reference);
         reference = null;
         if (
           mine &&
           files.every(file => file.state === 'Copied') &&
-          (!material.folder || link === 'linked')
+          (!submission.folder || link === 'linked')
         ) {
           finished = true;
           window.location.assign(route);
@@ -172,13 +187,13 @@ function mount(dialog) {
         // confirm normalizes a missing reply to uncertain. Never retry here.
         releaseCreationReference(localStorage, reference);
         reference = null;
-        fromThisPress = false;
+        submission = null;
         material.reset();
         status.textContent = outcome.message;
       } else if (['refused', 'abandoned'].includes(outcome.state)) {
         releaseCreationReference(localStorage, reference);
         reference = null;
-        fromThisPress = false;
+        submission = null;
         const reselect = !!material.folder;
         material.renew();
         status.textContent =

@@ -1,5 +1,5 @@
 // A draft owns browser File objects or one opaque picker selection. Nothing
-// here can upload, create a workspace, or grant it access to a directory.
+// is sent to the workspace by the selection controls.
 import {
   createFolderPathEntry,
   FOLDER_PATH_ENDPOINT,
@@ -28,15 +28,18 @@ export function mountCreationMaterial(field, name, notify) {
       row.className = 'd-flex align-items-center justify-content-between gap-2 mt-2';
       const label = document.createElement('span');
       label.className = 'text-break';
-      label.textContent = `${folder ? 'Link read-only' : 'Copy'} · ${item.name}`;
+      label.textContent = `${folder?.expired ? 'Choose again' : folder ? 'Link read-only' : 'Copy'} · ${item.name}`;
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'modern-btn modern-btn-secondary modern-btn-sm';
       remove.textContent = 'Remove';
       remove.setAttribute('aria-label', `Remove ${item.name}`);
       remove.onclick = () => {
-        if (folder) folder = null;
-        else files.splice(index, 1);
+        if (folder) {
+          folder = null;
+          folderChoice.hidden = true;
+          entry.reset();
+        } else files.splice(index, 1);
         render();
         (
           list.querySelector('button') || (details.open ? copy : details.querySelector('summary'))
@@ -136,9 +139,11 @@ export function mountCreationMaterial(field, name, notify) {
     reset,
     renew() {
       const savedFiles = files;
+      const oldFolder = folder;
       reset();
       files = savedFiles;
-      details.open = files.length > 0;
+      folder = oldFolder ? { name: oldFolder.name, expired: true } : null;
+      details.open = !!folder || files.length > 0;
       render();
     },
     get id() {
