@@ -86,33 +86,68 @@ def affected(paths, packages, root):
     return sorted(names) if 0 < len(names) <= MAX_PACKAGES else None
 
 
+def changed_paths(base):
+    # Include deletions and both sides of renames in the exact tested tree.
+    raw = subprocess.check_output(['git', 'diff', '--no-renames', '--name-only', '-z', base, 'HEAD', '--'])
+    return list(map(os.fsdecode, raw.rstrip(b'\0').split(b'\0'))) if raw else []
+
+
+def affected_packages(paths):
+    fields = 'Dir,ImportPath,Imports,TestImports,XTestImports,GoFiles,TestGoFiles,XTestGoFiles,IgnoredGoFiles,CgoFiles'
+    units = subprocess.check_output(['./scripts/list-unit-packages.sh'], text=True).splitlines()
+    if not units:
+        raise ValueError('empty canonical unit package list')
+    data = subprocess.check_output(['go', 'list', '-race', '-json=' + fields, *units], text=True)
+    decoder, packages = json.JSONDecoder(), []
+    pos = 0
+    while pos < len(data):
+        if data[pos].isspace():
+            pos += 1
+            continue
+        p, pos = decoder.raw_decode(data, pos)
+        packages.append(p)
+    return affected(paths, packages, Path.cwd())
+
+
+def local_plan(base):
+    # Unlike Actions we are not testing a synthetic merge. Only narrow when
+    # this clean checkout contains the fetched base and is an ordinary PR tip.
+    branch = subprocess.check_output(['git', 'branch', '--show-current'], text=True).strip()
+    if not branch or branch in ('dev', 'main') or branch.startswith(('release/', 'release-')):
+        return ['full'], 'not an ordinary dev PR branch'
+    if subprocess.run(['git', 'merge-base', '--is-ancestor', base, 'HEAD']).returncode:
+        return ['full'], 'branch does not contain the fetched dev base'
+    if subprocess.check_output(['git', 'status', '--porcelain', '--untracked-files=normal']):
+        return ['full'], 'worktree has changes outside the committed PR diff'
+    paths = changed_paths(base)
+    mode = path_mode(paths)
+    if mode == 'candidate':
+        names = affected_packages(paths)
+        if names:
+            return ['affected', *names], f'{len(names)} affected package(s), including test importers'
+        return ['full'], f'package impact is uncertain or exceeds {MAX_PACKAGES} packages'
+    if mode == 'docs':
+        return [mode], 'only documentation covered by the CI exemption changed'
+    if mode == 'devtools':
+        return [mode], 'only inputs covered by the devtools contract changed'
+    return ['full'], 'empty diff or a path outside the narrow CI policy'
+
+
 def main():
     stage, base = sys.argv[1:]
+    if stage == 'local-plan':
+        plan, reason = local_plan(base)
+        print(f'ci-local: unit scope {plan[0]} — {reason}', file=sys.stderr)
+        print(*plan, sep='\n')
+        return
     if stage not in ('paths', 'test'):
-        sys.exit('expected paths or test')
-    # CI checks out the synthetic merge, not the PR tip. Compare both ends of
-    # renames against the exact base used to construct that tested tree.
-    raw = subprocess.check_output(['git', 'diff', '--no-renames', '--name-only', '-z', base, 'HEAD', '--'])
-    paths = list(map(os.fsdecode, raw.rstrip(b'\0').split(b'\0'))) if raw else []
+        sys.exit('expected paths, test or local-plan')
+    paths = changed_paths(base)
     mode = path_mode(paths)
     if stage == 'test':
         if mode != 'candidate':
             sys.exit('diff no longer matches candidate scope')
-        fields = 'Dir,ImportPath,Imports,TestImports,XTestImports,GoFiles,TestGoFiles,XTestGoFiles,IgnoredGoFiles,CgoFiles'
-        units = subprocess.check_output(['./scripts/list-unit-packages.sh'], text=True).splitlines()
-        if not units:
-            sys.exit('empty canonical unit package list')
-        data = subprocess.check_output(['go', 'list', '-race', '-json=' + fields, *units], text=True)
-        decoder, packages = json.JSONDecoder(), []
-        root = Path.cwd()
-        pos = 0
-        while pos < len(data):
-            if data[pos].isspace():
-                pos += 1
-                continue
-            p, pos = decoder.raw_decode(data, pos)
-            packages.append(p)
-        names = affected(paths, packages, root)
+        names = affected_packages(paths)
         if names:
             print('Affected unit packages:', *names, sep='\n', flush=True)
             subprocess.run(['go', 'test', '-short', '-race', '-count=1', '-timeout', '30m', *names], check=True)
