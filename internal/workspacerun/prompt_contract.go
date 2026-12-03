@@ -8,11 +8,13 @@ import (
 const referenceURLInspectionRole = "reference_url_inspection"
 
 // BuildRunExecutionPrompt assembles the execution contract for a native-CLI
-// run. memorySection, when non-empty, is a pre-rendered `## Workspace Memory`
-// block (see workspace.RenderMemoryPromptSection) injected as read-only context
-// before the user prompt — CLI backends don't have Ori's memory tools, so it
-// carries no tool guidance.
-func BuildRunExecutionPrompt(run *Run, memorySection string) string {
+// run. contextSections are pre-rendered blocks injected, in order, before the
+// user prompt: the workspace's rules and Boundaries
+// (workspace.WorkspaceStandingSection), then its `## Workspace Memory` block
+// (see workspace.RenderMemoryPromptSection) as read-only context — CLI
+// backends don't have Ori's memory tools, so it carries no tool guidance.
+// Empty sections are skipped.
+func BuildRunExecutionPrompt(run *Run, contextSections ...string) string {
 	if run == nil {
 		return ""
 	}
@@ -48,10 +50,12 @@ func BuildRunExecutionPrompt(run *Run, memorySection string) string {
 		prompt.WriteString("In your final response, include `Reference URL inspection: inspected`, `Reference URL inspection: blocked`, or `Reference URL inspection: unknown` with a short reason.\n")
 	}
 
-	if section := strings.TrimSpace(memorySection); section != "" {
-		prompt.WriteString("\n")
-		prompt.WriteString(section)
-		prompt.WriteString("\n")
+	for _, section := range contextSections {
+		if section = strings.TrimSpace(section); section != "" {
+			prompt.WriteString("\n")
+			prompt.WriteString(section)
+			prompt.WriteString("\n")
+		}
 	}
 
 	prompt.WriteString("\n## User Prompt\n\n")
