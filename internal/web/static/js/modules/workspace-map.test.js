@@ -11069,14 +11069,18 @@ test('a scoped mount draws only its group, without collapse controls, and unmoun
   // The page is the group: everything drawn is in it, so the group's own
   // district frame is not drawn (PRD §10). A group inside it is a place on
   // that ground (nest-songs FR12): Stems is drawn as a district holding Drums,
-  // with its name and count but none of the ⤧/⋯/collapse district controls.
-  // Its one control is the way into its own page.
+  // with Open and its own actions menu, but no layout controls.
   assert.doesNotMatch(container.innerHTML, /data-group-id="g"/);
   assert.match(
     container.innerHTML,
     /class="ws-map-district[^"]* is-nested[^"]*"[^>]*data-group-id="sub"/
   );
-  assert.doesNotMatch(container.innerHTML, /data-group-drag|data-group-menu/);
+  assert.doesNotMatch(container.innerHTML, /data-group-drag/);
+  assert.match(
+    container.innerHTML,
+    /data-group-menu="sub"[^>]*aria-label="Actions for Stems group"/
+  );
+  assert.doesNotMatch(container.innerHTML, /data-group-menu="g"/);
   assert.match(
     container.innerHTML,
     /<button type="button" class="ws-map-district-open" data-group-open="sub" aria-label="Open Stems group" title="Open Stems">Open<span aria-hidden="true"> ›<\/span><\/button>/
@@ -11458,16 +11462,17 @@ test('scoped menus offer navigation, selection, deletion, and building, never a 
   );
   map._setSetupStatusForTest('m1', { state: 'needs_setup', steps: [{ id: 'a', done: false }] });
 
-  // The page's own group is not drawn (PRD §10). A group inside it is, and its
-  // layout belongs to Home, so opening its own page is all its menu offers.
+  // Nested groups offer navigation and confirmed deletion, but no layout actions.
   const district = map.contextMenuItemsFor({
     type: 'district',
     id: 'sub',
     ws: { id: 'sub', kind: 'group', name: 'Stems' },
     scoped: true
   });
-  assert.deepEqual([...labels(district)], ['Open group']);
-  assert.deepEqual([...district.map(item => item.action)], ['open']);
+  assert.deepEqual([...labels(district)], ['Open group', '—', 'Delete group']);
+  assert.equal(district[2].action, 'delete');
+  assert.equal(district[2].variant, 'danger');
+  assert.equal(district[2].disabled, true, 'no destructive action on a read-only map');
   assert.deepEqual([...map.contextMenuItemsFor({ type: 'district', scoped: true })], []);
 
   const canvas = map.contextMenuItemsFor({ type: 'canvas', scoped: true });
@@ -11565,7 +11570,7 @@ test('a group page opens a group inside it from its Open button, its name, and i
   assert.deepEqual(opened, ['sub', 'sub', 'm1']);
 
   rightClickStems(harness, { onHeader: true });
-  assert.deepEqual([...harness.menu.labels()], ['Open group']);
+  assert.deepEqual([...harness.menu.labels()], ['Open group', 'Delete group']);
   harness.menu.item('open').fire('click');
   assert.deepEqual(opened, ['sub', 'sub', 'm1', 'sub'], 'the menu opens it too');
 });
@@ -13416,11 +13421,7 @@ test('district menu offers "Set up N projects…" only when the badge counts som
     }
   });
   assert.deepEqual(labels(), [], 'a non-integer count is ignored');
-  assert.deepEqual(
-    byValue(map.districtMenuItems(home, true)),
-    [{ label: 'Open group', action: 'open' }],
-    'a group page only opens a group inside it; setup stays on Home and the badge'
-  );
+  assert.ok(!map.districtMenuItems(home, true).some(item => item.action === 'setup-projects'));
   map.libraryBadges.setSnapshot(null);
 });
 
