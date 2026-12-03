@@ -152,6 +152,65 @@ selection token) and Start names only the server's short-lived choice token.
   the content tools to the pin; a completed Set it up releases it. The binding
   itself never changes: the pin is what narrows.
 
+### The same look for a linked folder
+
+A folder linked to an ordinary workspace (not a group, Home, project inside a
+Home or the Personal HQ) from one of the two doors gets the same walk, turn and
+report, by the workspace's lead (`internal/folderagent/linked.go`,
+`linked_place.go`). It never becomes the workspace's anchor.
+
+- **What proves it may be looked at.** The door's link request carries
+  `look: true`; the workspace handler honours it only for a write link made from
+  a folder chosen in Ori (a picker selection token, Ori's own page), including a
+  link it made read only, and only after the link is saved. A hook
+  (`workspace.LinkedFolderLooks`) then creates the linked record, which holds the
+  link id and the folder's physical identity (`directoryid.Witness`, read
+  without following a symlink). That record is the proof. A link made any other
+  way starts nothing; its Files row's **Look around** is a press on Ori's own
+  page (origin-guarded `POST …/links/{link}/look`).
+- **The record.** One file per linked folder beside the workspace's own:
+  `.ori/folder-agent-links/<link id>.json`, the same schema with `link` and
+  `link_witness`. It is addressed by `(workspace, link)` and served under
+  `/api/personal-assistant/folder-agent/{workspaceID}/links/{linkID}` (list,
+  report, keep, look further, plan, set up, project holder, place, look). The
+  workspace's own record, its welcome, Today's list and every premise, songs,
+  goal, documents and organization path read the workspace's own record only.
+- **The recheck.** Before the walk, before the turn, on each `folder_look` call
+  and before any setup, the link must still be in the owner's workspace (not its
+  anchor, not a second link to the anchored folder), the lead must still be the
+  record's agent, and the folder's identity must equal the saved one. Otherwise
+  nothing more is walked, and an existing report shows the unresolved policy
+  line and offers nothing to set up.
+- **Nothing workspace-wide.** The turn offers only `folder_look`, so no pin is
+  needed and none is made: the lead's Toolbox is never narrowed or released. A
+  linked look writes no memory entry, posts nothing to the Commander's
+  conversation, completes no quest and adds no first ticket or songs offer.
+- **One at a time.** Linked looks in one workspace queue in link order; a
+  waiting one is reported as `waiting` (**Waiting to look**). Unlinking cancels
+  the look, closes its ticket and deletes the record, so a running look cannot
+  write it back. A restart closes an interrupted linked look and its ticket.
+- **Steps.** The group and Home steps, and Home providers, are never offered or
+  run for a linked folder (the catalog, the candidates, the plan check and the
+  setup runner all refuse them). A folder of loose files is offered Filing only,
+  whose button opens Filing's own review for that folder; its projects are
+  listed with their own hire cards. A folder of many projects is offered **Give
+  <folder> a place of its own** (default) or its app's tools here, never both.
+  The place opens the existing hire card from the host's path
+  (`POST …/links/{link}/place`); only after **Hire & build** creates the
+  workspace does the linked report become a receipt (`receipt.place`). The
+  linking workspace's link is not narrowed. The place is offered only while the
+  owner's Personal HQ is active.
+
+A workspace created with **Use an existing folder** starts its anchored first
+look as soon as the creation finishes with a lead, with the pin **Look around**
+uses. A folder reviewed for filename search keeps that review's saved identity
+as its proof (`StartAssigned`). A folder typed or chosen in the create pane has
+none, so its proof is made the same way as a linked folder's: the reviewed
+create's confirmation on Ori's page, plus the anchor's physical identity
+recorded right after creation (`StartCreatedAnchor`, record `assigned_link:
+"created-anchor"`) and rechecked, with the lead, before every walk and any
+setup. A request cannot name that proof: Look around's endpoint refuses it.
+
 ### Known catch-all folders and projects inside
 
 Before the hire, the user's own **Desktop**, **Documents** and **Downloads** get
