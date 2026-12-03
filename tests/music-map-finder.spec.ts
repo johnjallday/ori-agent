@@ -71,19 +71,30 @@ test.beforeAll(async ({ request }) => {
     })
   );
 });
-// home-song-tree R33, R34, R41: a Music Home on a release that declares no
-// file tree opens as any workspace does, names its first tab Overview, and keeps
-// its saved session note on its page with the Project shelf.
-test('a music Home without a declared tree opens as any workspace, its saved note on the shelf', async ({
-  page
+// home-song-tree R32–R34, R41: a Music Home whose release declares a file tree
+// (music 0.8.0) opens on Files even over a remembered view, sorted by Last
+// saved; on a release that declares none (0.7.0) it opens as any workspace
+// does. Either way its first tab is Overview, the link to its page reads "Team
+// and settings", and its saved session note stays there with the Project shelf.
+test('a music Home opens on its declared tree, or as any workspace without one; its saved note on the shelf', async ({
+  page,
+  request
 }) => {
+  const installed = await libraryJSON(await request.get('/api/plugins'));
+  const music = installed.plugins.find((p: any) => p.name === 'music-project-management');
+  const tree = Boolean(music?.workspace_surfaces?.dashboard?.file_tree);
   await installLocalCdn(page);
   await page.addInitScript(() => localStorage.setItem('oriWorkspaceCommandViewMode', 'map'));
   await page.goto(home.split('?')[0]);
-  await expect(page.getByRole('button', { name: 'Map', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true'
-  );
+  await expect(
+    page.getByRole('button', { name: tree ? 'Files' : 'Map', exact: true })
+  ).toHaveAttribute('aria-pressed', 'true');
+  if (tree)
+    await expect(
+      page
+        .getByRole('group', { name: 'Sort the tree' })
+        .getByRole('button', { name: /^Last saved\s*, sorted descending$/ })
+    ).toBeVisible();
   await expect(page.getByRole('button', { name: 'Overview', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Project dashboard' })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /team and settings$/ })).toHaveText(

@@ -473,8 +473,16 @@ test('the reviewed release resolves a real portfolio offer, then separate review
   await expect(shelf.locator('#projectLibraryManagement')).not.toHaveAttribute('open', '');
   const resume = shelf.locator('#projectLibraryResume');
   await expect(resume).toBeVisible();
+  // A Home with a project app has its Recent Projects panel right after the
+  // session notes, above the library's views (home-song-tree R34). The panel
+  // takes the app's panel id, so it is found by its attribute.
   await expect(
-    shelf.locator('#projectLibraryManagement + #projectLibraryResume + .project-library-scopes')
+    shelf.locator(
+      [
+        '#projectLibraryManagement + #projectLibraryResume + .project-library-scopes',
+        '#projectLibraryManagement + #projectLibraryResume + [data-library-recent] + .project-library-scopes'
+      ].join(', ')
+    )
   ).toHaveCount(1);
   await expect(resume.getByRole('button', { name: 'View Album-0 session' })).toBeVisible();
   await expect(resume).toContainText('Pick up where you left off');
