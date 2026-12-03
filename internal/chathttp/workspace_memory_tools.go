@@ -38,13 +38,16 @@ func (p *WorkspaceToolProvider) workspaceMemoryStore() (*workspace.MemoryStore, 
 	return workspace.NewMemoryStore(p.fileStore), nil
 }
 
+// errMemoryWriteRule is memory_write's answer to the type "rule".
+var errMemoryWriteRule = errors.New("rules belong to the workspace owner: only they can add one, in the Memory station. Save this as feedback instead, and tell the owner they can make it a rule in Memory")
+
 // --- memory_write (workspace-internal write; allowed under every autonomy policy) ---
 
 func (p *WorkspaceToolProvider) memoryWriteTool() toolapi.Tool {
 	return &nativeUtilityTool{
 		definition: toolapi.ToolDefinition{
 			Name:        workspace.MemoryWriteToolName,
-			Description: "Save one short operational fact to this workspace's persistent memory (MEMORY.md), so every future run and chat in this workspace starts knowing it. Use it for stable facts, learned constraints, decisions with rationale, dead ends (failed approaches), watch-state/baselines, and open threads. Do NOT use it for deliverables (write a note), work items (create a task), anything cheaply re-derivable from workspace files, or secrets (Vault only — secret-looking text is refused). One line, max 500 characters.",
+			Description: "Save one short operational fact to this workspace's persistent memory (MEMORY.md), so every future run and chat in this workspace starts knowing it. Use it for stable facts, learned constraints, decisions with rationale, dead ends (failed approaches), watch-state/baselines, and open threads. Do NOT use it for deliverables (write a note), work items (create a task), anything cheaply re-derivable from workspace files, or secrets (Vault only — secret-looking text is refused). Workspace rules belong to the owner and cannot be written here: save standing guidance from the owner as feedback and tell them they can make it a rule in Memory. One line, max 500 characters.",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -68,6 +71,12 @@ func (p *WorkspaceToolProvider) memoryWriteTool() toolapi.Tool {
 			}
 			if err := json.Unmarshal([]byte(args), &req); err != nil {
 				return "", fmt.Errorf("invalid arguments: %w", err)
+			}
+			// Refused before the type is normalized, which would turn
+			// "rule" into a fact (workspace-rules FR8, FR9): no agent can
+			// add a rule at any autonomy level.
+			if workspace.IsRuleTypeInput(req.Type) {
+				return "", errMemoryWriteRule
 			}
 			text, err := workspace.ValidateMemoryText(req.Text)
 			if err != nil {
