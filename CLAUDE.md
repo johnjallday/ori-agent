@@ -13,93 +13,48 @@ Personal workflow implementations live in a separate local repository; read
 
 ## Build & Development Commands
 
-### Initial Setup
 ```bash
-# Install dependencies
-go mod tidy
+make deps          # Download/tidy modules
+make build         # Server -> bin/ori-agent (or ./scripts/build-server.sh)
+make menubar       # macOS menu bar app -> bin/ori-menubar
+make all           # deps + server + menubar
+make run-dev       # go run ./cmd/server
+make run           # Build, then run the binary
+make run-menubar   # Build and run the menu bar app (macOS)
+make help          # Every target
 
-# Set required environment variables
-export OPENAI_API_KEY="your-key-here"
-export ANTHROPIC_API_KEY="your-key-here"  # Optional, for Claude support
+PORT=9000 go run ./cmd/server   # Default port is 8765
 ```
 
-### Building
-
-```bash
-# Build server only
-./scripts/build-server.sh
-# OR
-go build -o bin/ori-agent ./cmd/server
-
-# Build menu bar app (macOS only)
-go build -o bin/ori-menubar ./cmd/menubar
-
-# Using Makefile
-make build         # Build server binary
-make menubar       # Build menu bar app (macOS)
-make all           # Build server + menubar
-make build-all     # Cross-compile for multiple platforms
-```
-
-### Running
-
-```bash
-# Run server (development)
-go run ./cmd/server
-
-# Run built binary
-./bin/ori-agent
-
-# Run menu bar app (macOS)
-./bin/ori-menubar
-
-# Run with custom port
-PORT=9000 go run ./cmd/server
-
-# Using Makefile
-make run           # Requires OPENAI_API_KEY
-make run-dev       # Run with go run
-make run-menubar   # Run menu bar app (macOS)
-```
-
-**Menu Bar App**: The macOS menu bar app provides a GUI to start/stop the server, with auto-start on login support and visual status indicators.
+`make run` and `make run-dev` stop unless `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` is set (`make check-env`). Keys can also be saved in Settings; a saved key wins over the environment variable (`GetAPIKey` in `internal/config/config.go`).
 
 **Branch worktrees and `~/Test`**: `scripts/branch-server.sh start` runs `go run ./cmd/server` against a throwaway workspace directory (`ORI_BRANCH_WORKSPACE_ROOT`, else `WT_TEST_WORKSPACE_DIR`, else `~/Test`) that it **empties on every start**. The server's data dir goes inside it (`<root>/.ori-data`), the root is pre-confirmed, and onboarding is marked done (`ORI_BRANCH_ONBOARDING=1` keeps the wizard). Source `scripts/branch-server.zsh` from `~/.zshrc` and a plain `go run ./cmd/server` is routed there automatically in any checkout other than `ori-agent-dev` or one on `dev`/`main`. Other `go` commands, `make run-dev`, and Claude Code shells (`CLAUDECODE` set) are left alone, so agents keep using the isolated smoke recipe below. Never point a demo or smoke sandbox at that directory.
 
 ### Testing
 
 ```bash
-# Run all tests
-go test ./...
-
-# Run specific package tests
-go test ./internal/llm/
-go test ./internal/workspace/
-
-# Run specific test
-go test -v ./internal/llm/... -run TestOpenAIProvider
-
-# Run with coverage
-go test -cover ./...
-
-# Check for issues
-go vet ./...
-go fmt ./...
-
-# Using Makefile
-make test
-make lint-new      # CI's changed-code ratchet; not the whole-tree baseline
+make test-unit                              # Fast Go tests (-short)
+make test                                   # Main Go suite
+go test ./internal/llm/ -run TestName -v    # One package, one test
+make test-js                                # JS unit tests (node --test)
+make fmt
+make vet
+make lint-new                               # CI's changed-code ratchet; not the whole-tree baseline
+make ci-local                               # The pre-PR gate; see AGENTS.md
 ```
+
+`npm test` is the Playwright browser suite (`tests/*.spec.ts`), not the JS unit tests. Those are `make test-js`, or `npm run test:modules` for the module tests alone.
 
 ## Architecture Overview
 
 ### Core Technology Stack
 
-- **Language**: Go 1.27+
-- **Tool System**: MCP (Model Context Protocol) servers + Skills
-- **LLM Providers**: OpenAI, Anthropic Claude, Ollama (via provider abstraction)
+- **Language**: Go; the version is pinned in `go.mod`
+- **Tool System**: MCP (Model Context Protocol) servers + Skills, bundled by plugins
+- **LLM Providers**: OpenAI, Claude, Gemini, the Codex and Claude Code CLIs, and local servers (Ollama, LM Studio, MLX-LM), behind one provider interface (pattern 4 below)
 - **Tool Interface**: `internal/toolapi/` defines the internal tool interface
-- **UI**: HTML/CSS/JavaScript (Bootstrap-based, embedded in `internal/web/`)
+- **UI**: HTML/CSS/JavaScript (Bootstrap-based), templates and static files embedded from `internal/web/`
+- **Desktop helpers**: macOS menu bar app (`cmd/menubar`) and a Wails folder picker (`cmd/folder-picker`)
 
 ### Key Architectural Patterns
 
@@ -112,44 +67,27 @@ make lint-new      # CI's changed-code ratchet; not the whole-tree baseline
 - The legacy gRPC plugin system (in-process tool binaries) has been removed; do not confuse it with the plugin installer above
 
 **2. Modular HTTP Handler Pattern**
-Each domain has dedicated handler modules in `internal/*http/`:
-- `agenthttp` - Agent CRUD operations
-- `chathttp` - Chat interactions and workspace tools
-- `settingshttp` - Configuration management
-- `updatehttp` - Update management
-- `devicehttp` - Device detection
-- `onboardinghttp` - User onboarding flow
-- `orchestrationhttp` - Multi-agent orchestration
-- `usagehttp` - Usage tracking and cost monitoring
-- `mcphttp` - MCP (Model Context Protocol) integration
-- `skillshttp` - Skills management and marketplace
+
+Each domain has its own handler package under `internal/*http/`; `ls -d internal/*http` is the current list, and `internal/http` holds the shared request, error and middleware helpers. Most names say what the package does. The ones that do not:
 - `sessionhttp` - Session and workspace data management
+- `fileshttp` - Session file management; `filehttp` - File serving and preview
 - `actioncenterhttp` - Cross-workspace triage for workspace mission findings (Action Center)
-- `notehttp` - Workspace notes
 - `memoryhttp` - Workspace memory (MEMORY.md) CRUD for the Memory station (with `in_prompt`: which entries agents are shown), plus Promote to global memory (the Personal HQ's reviewed memory, read only by the personal assistant)
-- `fileshttp` - Session file management
-- `filehttp` - File serving and preview
-- `vaulthttp` - Vault (secrets) management
-- `workflowhttp` - Custom workflow management
-- `reviewhttp` - Conversation review system
-- `speechhttp` - Speech/voice endpoints
-- `locationhttp` - Location detection
-- `evolutionhttp` - Agent evolution features
-- `externalagentshttp` - External agent integrations
-- `modelcategoryhttp` - Model category configuration and auto-categorization
-- `cliagenthttp` - CLI agent execution
 - `pluginhttp` - Plugin install/uninstall, marketplaces, per-workspace enablement
 
-**3. LLM Provider Abstraction** (`internal/llm/`)
-- Factory pattern supports multiple providers: `factory.go`
-- Provider interface: `provider.go`
-- Implementations: `openai_provider.go`, `claude_provider.go`, `ollama_provider.go`
-- Common interface allows easy switching between providers
-- Tool calling support via unified interface
-- Cost tracking: `cost_tracker.go`
+**3. Server Wiring** (`internal/server/`)
+- `builder.go` - `ServerBuilder.Build()` constructs the server; `builder_core.go` and the other `builder_*.go` files hold the per-domain steps, and `builder_handlers.go` (`initializeHandlers`) creates the HTTP handlers
+- `facades.go` - `Server` exposes its dependencies as six facades: `Core` (LLM factory, client factory, config, cost tracker), `Storage` (agent, workspace and session stores), `Workflow` (task and step executors, scheduler, event bus), `Integration` (MCP registry, update manager), `UI` (template renderer) and `Handlers` (the HTTP handlers)
+- `routes.go` - `registerRoutes` calls one `register<Domain>Routes(mux, s)` function per domain
+- `initialization.go` - `registerLLMProviders`, agent store creation and the agent store migrations
+
+**4. LLM Provider Abstraction** (`internal/llm/`)
+- Provider interface: `provider.go`; registry: `factory.go`; cost tracking: `cost_tracker.go`
+- `registerLLMProviders` registers them at startup: `openai`, `claude` and `gemini` when their API key is set; `codex` and `claude_code` (the CLIs on the user's own login) when their credentials are found; `ollama`, `lmstudio` and `mlx_lm` always
+- Saving a key in Settings registers that provider without a restart (`APIKeyHandler` in `internal/settingshttp/handlers.go`)
 - See `internal/llm/README.md` for detailed usage patterns
 
-**4. Agent Isolation & Workspaces**
+**5. Agent Isolation & Workspaces**
 - **Workspace shapes**: [Anchored folder workspaces](docs/architecture/anchored-folder-workspace.md) separates external work folders from Ori's sidecar state; existing workspaces are never migrated.
 - **The user's agents live in the Workspace Directory**: `<root>/Agents/<Name>/agent_settings.json`, one folder per agent, next to the workspaces. The folder also holds the agent's uploaded image, `skills/`, `skills_state.json`, and `mcp_servers.json`, so copying or syncing the root carries the agents with it. There is no index file there.
 - `agent_settings.json` holds only the **definition** (role, capabilities, settings, metadata, appearance, paused). Runtime state — status, statistics, evolution — goes to `<data dir>/agent_state/<root key>/<Name>.json`, so ordinary use never rewrites a synced file. Writes are per agent, change-only, and atomic; an edit made on disk since Ori loaded the agent is a 409 (`agent_changed_on_disk`), never silently overwritten.
@@ -164,31 +102,14 @@ Each domain has dedicated handler modules in `internal/*http/`:
   - Scheduled tasks with cron-like scheduling
   - Event bus for inter-agent communication
 
-**5. Communication & Orchestration**
+**6. Communication & Orchestration**
 - `internal/agentcomm/`: Inter-agent communication system
 - `internal/orchestration/`: Multi-agent workflow orchestration
 - `internal/orchestration/templates/`: Pre-built orchestration templates
 
-**6. macOS Menu Bar App** (`cmd/menubar/`, `internal/menubar/`)
-- Menu bar GUI for controlling the server (macOS only)
-- Components:
-  - `controller.go` - Server lifecycle management (start/stop/status)
-  - `launchagent.go` - macOS auto-start integration (LaunchAgent plist)
-  - `settings.go` - Preference persistence via app_state.json
-  - `icons.go` - Embedded status icons (go:embed)
-  - `main.go` - Systray integration and menu handling
-- Features:
-  - Visual server status indicators (colored icons)
-  - Start/Stop server controls
-  - Open browser quick action
-  - Auto-start on login toggle
-  - Graceful shutdown handling
+**7. macOS Menu Bar App** (`cmd/menubar/`, `internal/menubar/`)
 
-### Data Flow
-
-```
-HTTP Request → Handler (internal/*http/) → Business Logic → Store/Registry → File System
-```
+Starts and stops the server, shows its status, opens the browser and can start at login. `cmd/menubar/main.go` is the systray entry point; `internal/menubar/` holds `controller.go` (server lifecycle), `launchagent.go` (LaunchAgent plist for auto-start), `settings.go` (preferences in `app_state.json`) and `icons.go` (embedded status icons).
 
 ### Tool Execution Flow
 
@@ -207,13 +128,9 @@ Tool Execution → Result → UI Rendering
 - `<data dir>/agents.json` + `<data dir>/agents/<Name>/` - The system store: older data-dir copies and the hidden retired assistant record (and every agent when `AGENT_STORE_PATH` is set)
 - `<data dir>/agent_avatars/` - Uploaded images of agents outside the Workspace Directory; a root agent's image is in its own folder
 
-### Build Outputs
-- `bin/ori-agent` - Server binary
-- `bin/ori-menubar` - Menu bar app (macOS)
-
 ### Source Code Organization
-- `cmd/server/` - Main server entry point
-- `internal/server/server.go` - Server initialization and dependency injection
+- `cmd/server/` - Main server entry point; `cmd/menubar/`, `cmd/folder-picker/`, `cmd/test-cli/` and `cmd/readme-updater/` are the other binaries
+- `internal/server/` - Server construction, dependency wiring and route registration (pattern 3 above)
 - `internal/*http/` - HTTP handlers (modular by domain)
 - `internal/llm/` - LLM provider abstraction layer
 - `internal/toolapi/` - Internal tool interface definitions
@@ -223,51 +140,31 @@ Tool Execution → Result → UI Rendering
 - `internal/workspace/` - Multi-agent workspace system
 - `internal/orchestration/` - Multi-agent orchestration
 - `internal/web/` - Web server, templates, static files
+- `tests/` - Playwright specs
 
 ## Key Development Patterns
 
-### API Key Configuration
-
-API keys can be set via (priority order):
-1. Environment variables (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`)
-2. `settings.json` file
-3. UI settings panel
-
 ### Adding a New LLM Provider
 
-1. Implement `internal/llm/provider.go` interface
-2. Create provider file (e.g., `my_provider.go`) in `internal/llm/`
-3. Register in `internal/server/server.go`:
+1. Implement the interface from `internal/llm/provider.go` in a new `internal/llm/<name>_provider.go`
+2. Register it in `registerLLMProviders` (`internal/server/initialization.go`):
    ```go
-   s.llmFactory.Register("provider-name", newProvider)
+   factory.Register("provider-name", newProvider)
    ```
-4. Add tests following pattern in `internal/llm/*_test.go`
+3. If it needs an API key, also register it where Settings saves that key (`APIKeyHandler` in `internal/settingshttp/handlers.go`)
+4. Add tests following the pattern in `internal/llm/*_test.go`
 
-See `internal/llm/README.md` for complete provider implementation guide.
+See `internal/llm/README.md` for the complete provider implementation guide.
 
 ### Adding a New API Endpoint
 
-```go
-// 1. Create handler in appropriate package (e.g., internal/agenthttp/)
-func (h *Handler) NewEndpoint(w http.ResponseWriter, r *http.Request) {
-    // Implementation
-}
-
-// 2. Register in internal/server/server.go
-mux.HandleFunc("/api/new-endpoint", handler.NewEndpoint)
-```
-
-### Server Initialization
-
-The `Server` struct in `internal/server/server.go` holds all dependencies:
-- `clientFactory` - OpenAI client factory
-- `llmFactory` - LLM provider factory (multi-provider support)
-- `workspaceStore` - Workspace storage
-- `taskExecutor` / `stepExecutor` - Task execution
-- `taskScheduler` - Scheduled task management
-- `eventBus` - Inter-agent event system
-- `costTracker` - LLM usage cost tracking
-- Multiple HTTP handlers (modular by domain)
+1. Write the handler method in the domain's package (`internal/<domain>http/`)
+2. Register it in that domain's `register<Domain>Routes` function in `internal/server/routes.go`:
+   ```go
+   mux.HandleFunc("/api/new-endpoint", s.Handlers.Domain.NewEndpoint)
+   ```
+3. A new handler type is constructed in `initializeHandlers` (`internal/server/builder_handlers.go`) and added to `HandlerFacade` (`internal/server/facades.go`)
+4. `TestGoldenRouteTable` pins the routing class (handled, not found, method not allowed, redirect) of a fixed route matrix. If your change moves one, review the diff and regenerate: `go test ./internal/server -run TestGoldenRouteTable -update-golden`
 
 ## Testing Strategy
 
@@ -298,32 +195,27 @@ Rules:
 - Verify the sandbox exists before starting the server. An empty `$SMOKE_DIR` is the failure above, not a no-op.
 - Run destructive commands (`rm`, `kill`) as standalone commands, not chained with `&&`/`;` onto safe ones — chaining forces a permission prompt for the whole compound and a denial kills the safe parts too.
 
-### Unit & Integration Tests
+### Unit, JS and Browser Tests
 
-- Unit tests for providers: `internal/llm/*_test.go`
-- Integration tests: `internal/llm/integration_test.go`
-- Test data isolated per package
-- Use context for timeouts in tests
-- Mock providers available for testing
+- Go tests live beside their packages as `*_test.go`; the pre-PR gate and its scoping are in `AGENTS.md`
+- JS unit tests are `*.test.js` beside the modules in `internal/web/static/js/modules/`
+- Playwright specs are in `tests/`
+- Provider-backed integration, e2e and user suites are opt-in and need an API key or `USE_OLLAMA=true`; they are not part of CI's unit gate
 
 ## Common Issues & Solutions
 
 ### "cannot load module X listed in go.work file"
 There is a `go.work` file in the parent directory. Edit it and remove non-existent module references.
 
-### API key not recognized
-1. Check environment variable: `echo $OPENAI_API_KEY`
-2. Verify in `settings.json`
-3. Clear browser cache and reload UI
-
 ### Port already in use
-```bash
-# Kill process on port 8765
-lsof -ti :8765 | xargs kill
+Look before you stop anything: the holder may be another session's server.
 
-# Or use custom port
-PORT=9000 go run ./cmd/server
+```bash
+lsof -i :8765                     # Who holds the port
+PORT=9000 go run ./cmd/server     # Use another port instead
 ```
+
+Stop only a server you started, by its tracked PID or with `./scripts/stop-demo-server.sh [port]`.
 
 ## Shell Discipline (for AI agents)
 
@@ -362,22 +254,13 @@ or temp path — those can never match a second time and just bloat
 **Do not use `pkill -f <pattern>`** to stop smoke servers; track the PID and
 `kill` it (see Smoke Testing above). `pkill` is intentionally not allowlisted.
 
-## Code Conventions
+## Git Workflow
 
-### File Naming
-- Go files: `lowercase_snake_case.go`
-- Tests: `*_test.go`
-- Packages: Single word, lowercase
-
-### Error Handling
-- Always handle errors explicitly
-- Return errors up the stack
-- Use structured logging with context
-- Don't panic unless critical
-
-### Git Workflow
-
-This project follows a feature branch workflow with squash merging.
+Feature branches, one worktree per change, and PRs into `dev`, never `main`
+(`main` only advances through a release; see `docs/RELEASE_CHECKLIST.md`). The
+agent opens the PR and a person merges it. Feature PRs land as **merge
+commits**, not squashes, so every commit on the branch stays in `dev`'s history.
+`AGENTS.md` is authoritative for worktrees, the pre-PR gate and merging.
 
 **Quick reference for branches**:
 - `feature/` - New functionality
@@ -395,13 +278,14 @@ This project follows a feature branch workflow with squash merging.
 - Prefer `git switch` over `git checkout` only inside the appropriate isolated
   checkout; never switch the shared planning/review checkout.
 
-**Commit message format**: Present tense, descriptive
-- ✅ "Add workspace skill bindings"
-- ✅ "Implement Claude provider cost tracking"
-- ✅ "Fix MCP server connection handling"
-- ❌ "Fixed stuff"
-- ❌ "WIP"
-- ❌ "Updates"
+**Commit messages**: Conventional Commits, as `AGENTS.md` requires and the
+`git-commit-message` skill writes.
+- ✅ `fix(chat): refresh the workspace's notes when a reply saves or changes one`
+- ✅ `feat(workspace): add skill bindings`
+- ❌ "Fixed stuff", "WIP", "Updates"
+
+Nothing is squashed away at merge, so each message is permanent. Write every
+commit on a PR branch as one you want in `dev`.
 
 **Branch prefix = intent, not size.** A one-line change can be `feature/`; a large change can be `fix/`. Pick the prefix from what you're doing, not how big it is:
 - New UI element/screen/interaction that didn't exist → `feature/`
@@ -411,22 +295,17 @@ This project follows a feature branch workflow with squash merging.
 **Batching small UI changes**: a PR has no minimum size — it has a *coherence* requirement. Several small UI changes that share a theme are **one PR, not many**. Don't split a session of tiny tweaks into a PR each.
 - **Same area, mixed work** → one themed PR. Nav-wrap fix + dark-mode contrast fix + a new tooltip, all on the templates page → `fix/templates-ui-polish` (or `feature/` if additions dominate). The scope says "this page's UI"; the prefix says the dominant intent.
 - **Different areas, same kind of work** → a "sweep" PR. Unrelated small visual fixes across the app → `fix/ui-polish` or `chore/ui-polish`.
-- Because we **squash-merge**, the per-commit messages are throwaway (they collapse into the PR title). The **branch/PR prefix is the durable signal** — choose the type that best summarizes the whole bundle (all fixes → `fix/`; polish/maintenance → `chore/`; new UI dominates → `feature/`).
+- The **branch/PR prefix** names the whole bundle — choose the type that best summarizes it (all fixes → `fix/`; polish/maintenance → `chore/`; new UI dominates → `feature/`). Each commit inside keeps its own type.
 - **Tell for "split into 2 PRs":** if you can't write one sentence that honestly covers the whole branch, it's two themes — split it.
 
 ## Additional Resources
 
-### Documentation
 - `README.md` - Main project documentation
-- `docs/` - Organized documentation directory
-  - `docs/api/API_REFERENCE.md` - HTTP API endpoint reference
-  - `docs/testing/TEST_CHEATSHEET.md` - Quick testing commands
-  - `docs/testing/TESTING_SETUP_SUMMARY.md` - Testing infrastructure overview
+- `docs/README.md` - Documentation index
+- `docs/api/API_REFERENCE.md` - HTTP API endpoint reference
+- `docs/testing/TEST_CHEATSHEET.md` - Quick testing commands
+- `docs/testing/TESTING_SETUP_SUMMARY.md` - Testing infrastructure overview
 - `internal/llm/README.md` - LLM provider abstraction guide
-
-### Development
-- See `docs/README.md` for complete documentation index
-- Run `make help` for available development commands
 
 ## Skills
 
