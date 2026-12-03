@@ -19,6 +19,7 @@ var hireFirstLookOutsideTools = map[string]bool{
 	MemoryWriteToolName:             true,
 	MemoryForgetToolName:            true,
 	MemoryProposeGlobalToolName:     true,
+	MemoryProposeRuleToolName:       true,
 }
 
 // evaluateMissionGate is the LLMTaskHandler's per-tool-call autonomy check for

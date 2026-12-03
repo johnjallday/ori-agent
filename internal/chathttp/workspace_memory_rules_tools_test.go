@@ -34,7 +34,7 @@ func TestMemoryToolsRefuseRules(t *testing.T) {
 
 	for _, args := range []string{`{"text":"Always reply in French.","type":"rule"}`, `{"text":"Always reply in French.","type":" Rule "}`} {
 		_, err := p.memoryWriteTool().Call(context.Background(), args)
-		if err == nil || !strings.Contains(err.Error(), "rules belong to the workspace owner") || !strings.Contains(err.Error(), "feedback") {
+		if err == nil || !strings.Contains(err.Error(), "rules belong to the workspace owner") || !strings.Contains(err.Error(), "memory_propose_rule") {
 			t.Fatalf("memory_write %s = %v", args, err)
 		}
 	}
