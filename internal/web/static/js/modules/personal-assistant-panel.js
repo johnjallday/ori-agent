@@ -1492,6 +1492,8 @@ async function hydrateEntryConversation({ force = false, exact = false } = {}) {
     // session read just made (no second request).
     decorateEntryReplies(document.getElementById('homeAssistantConversation'), {
       notes: Array.isArray(loaded.session?.reply_notes) ? loaded.session.reply_notes : [],
+      // "Add to <note>" names the conversation's note (conversation-note FR21).
+      conversationNote: loaded.session?.conversation_note || null,
       offer: loaded.session?.reply_offer || null
     });
   } finally {

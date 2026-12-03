@@ -685,6 +685,7 @@ type workspacePageIdentity struct {
 	// on Files. It comes from the declaration, never a plugin's name.
 	FileTree             bool
 	ManagerSetupRequired bool
+	GroupManagerSetup    bool
 }
 
 // resolveWorkspacePageIdentity resolves only the canonical browser slug. It
@@ -705,6 +706,7 @@ func (s *Server) resolveWorkspacePageIdentity(slug string) (workspacePageIdentit
 	identity := workspacePageIdentity{ID: ws.ID, Slug: ws.FolderSlug}
 	if s.Handlers != nil && s.Handlers.Session != nil {
 		identity.ManagerSetupRequired = s.Handlers.Session.NeedsManagerSetup(ws)
+		identity.GroupManagerSetup = identity.ManagerSetupRequired && ws.Kind == "group"
 		identity.FileTree = s.Handlers.Session.HomeDeclaresFileTree(ws)
 	}
 	return identity, nil
@@ -782,6 +784,7 @@ func (s *Server) handleWorkspacesRoutes(w http.ResponseWriter, r *http.Request) 
 		data.Extra["WorkspaceID"] = workspaceID
 		data.Extra["WorkspaceSlug"] = workspaceSlug
 		data.Extra["ManagerSetupRequired"] = true
+		data.Extra["GroupManagerSetup"] = identity.GroupManagerSetup
 		s.renderAndWritePage(w, "workspace-detail", data)
 		return
 	}

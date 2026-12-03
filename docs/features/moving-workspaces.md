@@ -55,7 +55,9 @@ duplicated. Importing the same copy twice changes nothing.
 ## What stays on each computer
 
 - **Not copied:** API keys, connected accounts, MCP and tool connections,
-  permissions and model choices. Set these up on the new computer.
+  permissions and model choices. Set these up on the new computer. The Daily
+  Brief's weather (its town and rain window) stays behind too; add it again
+  under Daily Brief settings → **Weather**.
 - **Background routines start off.** Schedules, missions, triggers, first-open
   briefs and follow-up reminders do not run for an imported workspace until
   you open its chip and choose **Turn on background routines…**. Turning them

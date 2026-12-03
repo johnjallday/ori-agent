@@ -201,6 +201,14 @@ type Deps struct {
 	Store   *Store
 	// AssignedRoot rechecks the owner, saved folder identity and current membership.
 	AssignedRoot func(ctx context.Context, owner, id, agent, link string) (root, workspaceName string, ok bool)
+	// LinkedLead names the lead of an active ordinary workspace (not a group,
+	// Home, Personal HQ or Home project) whose entry agent is one unique
+	// instance; ok is false otherwise. A linked folder's look is its lead's.
+	LinkedLead func(owner, workspaceID string) (agent, workspaceName string, ok bool)
+	// LinkedFolder resolves a folder linked to the owner's workspace (never its
+	// anchor, never a purpose-bound reference) to its path and current physical
+	// identity; witness is "" when the folder cannot be identified.
+	LinkedFolder func(owner, workspaceID, link string) (root, witness string, ok bool)
 	Folders      Folders
 	Workspaces   Workspaces
 	Tickets      Tickets
@@ -263,8 +271,14 @@ type Service struct {
 	mu           sync.Mutex
 	vaultChoices map[string]vaultChoice
 	choices      map[string]choice
-	running      map[string]bool
-	wg           sync.WaitGroup
+	running      map[RecordKey]bool
+	// cancels ends a running look whose linked folder was unlinked.
+	cancels map[RecordKey]context.CancelFunc
+	// turns lets one linked look run at a time in a workspace; waiting marks
+	// the linked looks waiting their turn.
+	turns   map[string]chan struct{}
+	waiting map[RecordKey]bool
+	wg      sync.WaitGroup
 	// starting counts Start calls between "about to create the workspace" and
 	// "the record is written". In that span the workspace exists (its welcome is
 	// enrolled and its worker woken) and the record does not; see FolderWelcome.
@@ -284,6 +298,10 @@ type choice struct {
 	guidedReturn string
 	// policy supplies editable defaults only, never mutation authority.
 	policy folderlook.RootPolicy
+	// linkedFrom is the linked folder's report this hire card was opened from
+	// (a place of its own); Start turns it into a receipt once it created the
+	// workspace. Never authority over the folder: the path is the host's.
+	linkedFrom RecordKey
 }
 
 // Homes tells which reviewed Home provider a workspace is a Home of, for the
@@ -304,7 +322,7 @@ func NewService(deps Deps) *Service {
 			deps.KnownFolderRoot = folders.KnownFolderRoot
 		}
 	}
-	return &Service{deps: deps, choices: make(map[string]choice), running: make(map[string]bool)}
+	return &Service{deps: deps, choices: make(map[string]choice), running: make(map[RecordKey]bool), cancels: make(map[RecordKey]context.CancelFunc)}
 }
 
 // Chosen is the card for a chosen folder.
@@ -524,7 +542,10 @@ func (s *Service) Start(ctx context.Context, userID, token, brief string, hire H
 		return View{}, err
 	}
 	s.pin(created.ID, created.AgentName, false)
-	s.startLook(created.ID, nil)
+	s.startLook(rec.Key(), nil)
+	// A linked folder handed to this hire card now has a place of its own: its
+	// report there becomes the receipt; its link stays as it was.
+	s.handedOff(held.linkedFrom, created)
 	view := s.viewOf(ctx, rec)
 	view.Nested = created.Nested
 	return view, nil
@@ -553,24 +574,77 @@ func (s *Service) freeName(ctx context.Context, folder string) string {
 
 // startLook runs the walk (and, from group 2, the agent's turn) in the
 // background. first names folders the user asked to open first.
-func (s *Service) startLook(workspaceID string, first []string) {
+func (s *Service) startLook(key RecordKey, first []string) {
 	s.mu.Lock()
-	if s.running[workspaceID] {
+	if s.running[key] {
 		s.mu.Unlock()
 		return
 	}
-	s.running[workspaceID] = true
+	s.running[key] = true
+	ctx, cancel := context.WithCancel(context.Background())
+	s.cancels[key] = cancel
 	s.mu.Unlock()
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
 		defer func() {
 			s.mu.Lock()
-			delete(s.running, workspaceID)
+			delete(s.running, key)
+			delete(s.cancels, key)
 			s.mu.Unlock()
+			cancel()
 		}()
-		s.look(context.Background(), workspaceID, first)
+		// Linked folders in one workspace are looked at one at a time, in the
+		// order they were linked; a folder waits its turn (link-folder-look PRD
+		// 12). Unlinking a waiting folder ends its wait.
+		if key.Link != "" {
+			release, ok := s.waitTurn(ctx, key)
+			if !ok {
+				return
+			}
+			defer release()
+		}
+		s.look(ctx, key, first)
 	}()
+}
+
+// waitTurn holds a linked look until its workspace has no other linked look
+// running. Senders on a channel are served in arrival order.
+func (s *Service) waitTurn(ctx context.Context, key RecordKey) (func(), bool) {
+	s.mu.Lock()
+	if s.turns == nil {
+		s.turns = make(map[string]chan struct{})
+	}
+	turn, ok := s.turns[key.WorkspaceID]
+	if !ok {
+		turn = make(chan struct{}, 1)
+		s.turns[key.WorkspaceID] = turn
+	}
+	if s.waiting == nil {
+		s.waiting = make(map[RecordKey]bool)
+	}
+	s.waiting[key] = true
+	s.mu.Unlock()
+	done := func() {
+		s.mu.Lock()
+		delete(s.waiting, key)
+		s.mu.Unlock()
+	}
+	select {
+	case turn <- struct{}{}:
+		done()
+		return func() { <-turn }, true
+	case <-ctx.Done():
+		done()
+		return nil, false
+	}
+}
+
+// WaitingTurn says a linked look is waiting for another look in its workspace.
+func (s *Service) WaitingTurn(key RecordKey) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.waiting[key]
 }
 
 // FolderWelcome says whether the lead's welcome waits on this workspace's
@@ -611,43 +685,80 @@ func (s *Service) FolderWelcome(workspaceID string) WelcomeHold {
 // Wait blocks until background looks finish (tests, shutdown).
 func (s *Service) Wait() { s.wg.Wait() }
 
-// Running reports whether a look is in progress for the workspace.
+// Running reports whether a look is in progress for the workspace's own record.
 func (s *Service) Running(workspaceID string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.running[workspaceID]
+	return s.RunningAt(RecordKey{WorkspaceID: workspaceID})
 }
 
-func (s *Service) look(ctx context.Context, workspaceID string, first []string) {
-	rec, err := s.deps.Store.Read(workspaceID)
+// RunningAt reports whether a look is in progress for the record at key.
+func (s *Service) RunningAt(key RecordKey) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running[key]
+}
+
+// rootCurrent says the folder the look started on is still the one it may
+// look at: the assigned anchor rechecked, or the linked folder reverified.
+func (s *Service) rootCurrent(ctx context.Context, rec *Record, root string) bool {
+	if rec.Linked() {
+		current, err := s.linkedRoot(rec)
+		return err == nil && current == root
+	}
+	return rec.AssignedLink == "" || s.assignedRootCurrent(ctx, rec, root)
+}
+
+func (s *Service) look(ctx context.Context, key RecordKey, first []string) {
+	workspaceID := key.WorkspaceID
+	rec, err := s.deps.Store.ReadAt(key)
 	if err != nil {
 		return
 	}
+	linked := rec.Linked()
 	fail := func(sentence string, cause error) {
 		fields := logger.Fields{"workspace_id": workspaceID}
+		if linked {
+			fields["link"] = key.Link
+		}
 		if cause != nil {
 			fields["error"] = cause.Error()
 		}
+		if linked && ctx.Err() != nil {
+			// Unlinked: its ticket is closed and its report removed already.
+			return
+		}
 		logger.Warn("Folder agent look failed", fields)
-		failed, err := s.deps.Store.Update(workspaceID, func(r *Record) error {
+		failed, err := s.deps.Store.UpdateAt(key, func(r *Record) error {
 			r.State, r.Failure = StateFailed, sentence
 			return nil
 		})
 		if rec.TicketID != "" {
 			_ = s.deps.Tickets.Finish(workspaceID, rec.TicketID, sentence, true)
 		}
-		if err == nil {
+		if err == nil && !linked {
 			s.announce(ctx, failed)
 		}
 	}
-	root, err := s.deps.Workspaces.AnchorRoot(workspaceID)
-	if rec.AssignedLink != "" && !s.assignedRootCurrent(ctx, rec, root) {
-		fail("The folder or its assigned agent changed. Nothing was scanned.", nil)
-		return
-	}
-	if err != nil || root == "" {
-		fail("The folder is no longer where it was.", err)
-		return
+	var root string
+	if linked {
+		root, err = s.linkedRoot(rec)
+		switch {
+		case errors.Is(err, ErrLinkUnverified):
+			fail("The folder or the lead agent changed. Nothing was scanned.", nil)
+			return
+		case err != nil:
+			fail("The folder is no longer where it was.", err)
+			return
+		}
+	} else {
+		root, err = s.deps.Workspaces.AnchorRoot(workspaceID)
+		if rec.AssignedLink != "" && !s.assignedRootCurrent(ctx, rec, root) {
+			fail("The folder or its assigned agent changed. Nothing was scanned.", nil)
+			return
+		}
+		if err != nil || root == "" {
+			fail("The folder is no longer where it was.", err)
+			return
+		}
 	}
 	opts := s.deps.Walk
 	var last time.Time
@@ -655,7 +766,7 @@ func (s *Service) look(ctx context.Context, workspaceID string, first []string) 
 		if now := time.Now(); now.Sub(last) >= progressEvery {
 			last = now
 			folder := ProgressFolder(p.Folder, rec.FolderName)
-			_, _ = s.deps.Store.Update(workspaceID, func(r *Record) error {
+			_, _ = s.deps.Store.UpdateAt(key, func(r *Record) error {
 				r.Progress = Progress{Entries: p.Entries, FoldersLeft: p.FoldersLeft, Opened: p.Opened, Folder: folder}
 				return nil
 			})
@@ -675,7 +786,7 @@ func (s *Service) look(ctx context.Context, workspaceID string, first []string) 
 	if m == nil {
 		if strings.HasPrefix(rec.AssignedLink, GuidedDocumentsLinkPrefix) {
 			loose, opts.ObserveRootFile = s.observeLooseDocuments(root)
-		} else if rec.AssignedLink == "" && s.deps.StationAnchor != nil {
+		} else if !linked && rec.AssignedLink == "" && s.deps.StationAnchor != nil {
 			if anchor, ok := s.deps.StationAnchor(rec.OwnerUserID, workspaceID, rec.AgentName); ok && anchor.Root == root {
 				loose, opts.ObserveRootFile = s.observeLooseNames(root, stationFileName)
 				loose.StationBinding = scopeHash(anchor)
@@ -689,7 +800,7 @@ func (s *Service) look(ctx context.Context, workspaceID string, first []string) 
 		fail("Ori could not list this folder.", err)
 		return
 	}
-	if rec.AssignedLink != "" && !s.assignedRootCurrent(ctx, rec, root) {
+	if !s.rootCurrent(ctx, rec, root) {
 		fail("The folder assignment changed. No look was sent to the model.", nil)
 		return
 	}
@@ -702,7 +813,7 @@ func (s *Service) look(ctx context.Context, workspaceID string, first []string) 
 		}
 	}
 	whole := ProgressFolder("", rec.FolderName)
-	_, _ = s.deps.Store.Update(workspaceID, func(r *Record) error {
+	_, _ = s.deps.Store.UpdateAt(key, func(r *Record) error {
 		r.Progress = Progress{Entries: m.Entries, FoldersLeft: len(m.Unopened()), Opened: opened, Folder: whole}
 		return nil
 	})
@@ -710,15 +821,17 @@ func (s *Service) look(ctx context.Context, workspaceID string, first []string) 
 	if s.deps.Setups != nil {
 		ready = s.deps.Setups.Readiness(ctx, rec.OwnerUserID)
 	}
-	identity := s.rootIdentity(workspaceID)
+	identity := s.rootIdentity(rec)
 	rec.RootPolicy, rec.PolicyBinding = identity.Policy, identity.Binding
 	facts := foldermap.FactsFrom(m)
+	rec.PlaceOffered = s.placeOffered(rec, facts)
 	candidates := rec.setupCandidates(facts, ready)
 	model := s.resolveModel(ctx, rec)
 	// Source (d), the marketplace search, runs only for a turn that can rank
 	// it (PRD FR23), with the table's own words.
 	var found []folderlook.Candidate
-	if rec.RootPolicy == folderlook.RootOrdinary && model.chat != nil && s.deps.Matches != nil {
+	// A linked folder of loose files is offered Filing only (link-folder-look).
+	if rec.RootPolicy == folderlook.RootOrdinary && model.chat != nil && s.deps.Matches != nil && (!linked || !facts.Dump) {
 		if words := folderlook.SearchWords(facts); len(words) > 0 {
 			declined := make(map[string]bool, len(rec.Declined))
 			for _, id := range rec.Declined {
@@ -732,6 +845,9 @@ func (s *Service) look(ctx context.Context, workspaceID string, first []string) 
 	// The agent's looks may have found more: the facts are the host's again.
 	facts = foldermap.FactsFrom(m)
 	stage := foldermap.StageFor(facts)
+	if linked {
+		stage = linkedStage(stage)
+	}
 	if rec.RootPolicy != folderlook.RootOrdinary {
 		stage = foldermap.StageFolder
 		if sections != nil {
@@ -742,12 +858,15 @@ func (s *Service) look(ctx context.Context, workspaceID string, first []string) 
 	required := rec.setupCandidates(facts, ready)
 	candidates = applyRanking(append(required, found...), sections)
 	candidates = keepShown(candidates)
-	existing := s.existingMembers(rec.WorkspaceID, root, stage, facts)
+	var existing map[string]WorkspaceRef
+	if !linked {
+		existing = s.existingMembers(rec.WorkspaceID, root, stage, facts)
+	}
 	var askFolders []folderlook.AskFolder
 	if sections != nil && sections.Question != "" {
 		askFolders = folderlook.AskFolders(facts)
 	}
-	updated, err := s.deps.Store.Update(workspaceID, func(r *Record) error {
+	updated, err := s.deps.Store.UpdateAt(key, func(r *Record) error {
 		if witness != "" && witness == s.documentsWitness(rec, root) {
 			r.MapWitness = witness
 		} else {
@@ -772,20 +891,30 @@ func (s *Service) look(ctx context.Context, workspaceID string, first []string) 
 		logger.Warn("Folder agent could not save its look", logger.Fields{"workspace_id": workspaceID, "error": err.Error()})
 		return
 	}
-	if s.deps.OnReported != nil {
+	if linked && ctx.Err() != nil {
+		// Unlinked while it finished: Unlinked closed its ticket and removes
+		// the report; closing the ticket again would mark it done.
+		return
+	}
+	// A linked folder's look changes nothing workspace-wide: no quest, no
+	// memory entry, no message in the Commander's conversation.
+	if s.deps.OnReported != nil && !linked {
 		s.deps.OnReported(ctx, updated.OwnerUserID, updated.WorkspaceID)
 	}
 	updated = s.effectiveRecord(updated)
-	s.remember(updated)
-	s.announce(ctx, updated)
+	if !linked {
+		s.remember(updated)
+		s.announce(ctx, updated)
+	}
 	if updated.TicketID != "" {
 		result := foldermap.FactsLine(facts)
 		if policy := folderlook.PolicyLine(updated.RootPolicy); policy != "" {
 			result += "\n" + policy
 		}
-		result += "\n" + folderlook.DefaultLine(folderlook.StepsForPolicy(updated.RootPolicy, updated.FolderName, facts, candidates))
+		steps := updated.steps(facts, candidates)
+		result += "\n" + folderlook.DefaultLine(steps)
 		if sections != nil && sections.Plan != "" {
-			result += "\nPlan: " + folderlook.PlanWords(sections.Plan, folderlook.StepsForPolicy(updated.RootPolicy, updated.FolderName, facts, candidates))
+			result += "\nPlan: " + folderlook.PlanWords(sections.Plan, steps)
 		}
 		if sections != nil && sections.WhatItIs != "" {
 			result = sections.WhatItIs + "\n" + result
@@ -904,8 +1033,8 @@ func keepShown(candidates []folderlook.Candidate) []folderlook.Candidate {
 
 // narrate marks the agent's turn in the live progress and names the folder its
 // look tool opens ("" between looks), for the Commander's line on the map.
-func (s *Service) narrate(workspaceID, folder string) {
-	_, _ = s.deps.Store.Update(workspaceID, func(r *Record) error {
+func (s *Service) narrate(key RecordKey, folder string) {
+	_, _ = s.deps.Store.UpdateAt(key, func(r *Record) error {
 		r.Progress.Turn, r.Progress.Folder = true, folder
 		return nil
 	})
@@ -920,9 +1049,9 @@ func (s *Service) runTurn(ctx context.Context, rec *Record, root string, m *fold
 		return receipt, nil
 	}
 	chat, model := resolved.chat, resolved.name
-	s.narrate(rec.WorkspaceID, "")
+	s.narrate(rec.Key(), "")
 	ask := folderlook.AskAllowed(facts)
-	steps := folderlook.StepsForPolicy(rec.RootPolicy, rec.FolderName, facts, candidates)
+	steps := rec.steps(facts, candidates)
 	reference := folderlook.BuildReference(folderlook.ReferenceInput{
 		FolderName: rec.FolderName, Brief: rec.Brief, Map: m, Facts: facts,
 		StageLine: folderlook.DefaultLine(steps), Steps: steps, Candidates: candidates,
@@ -932,10 +1061,10 @@ func (s *Service) runTurn(ctx context.Context, rec *Record, root string, m *fold
 	look := func(ctx context.Context, folder string) (string, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		if rec.AssignedLink != "" && !s.assignedRootCurrent(ctx, rec, root) {
+		if !s.rootCurrent(ctx, rec, root) {
 			return "", ErrWrongState
 		}
-		s.narrate(rec.WorkspaceID, ProgressFolder(folder, rec.FolderName))
+		s.narrate(rec.Key(), ProgressFolder(folder, rec.FolderName))
 		result, err := foldermap.Look(root, m, folder)
 		if err != nil {
 			if errors.Is(err, foldermap.ErrNotInMap) {
@@ -1065,36 +1194,56 @@ func provenanceWord(text string) string {
 }
 
 func (s *Service) assignedRootCurrent(ctx context.Context, rec *Record, root string) bool {
-	if s.deps.AssignedRoot == nil {
-		return false
-	}
-	verified, _, ok := s.deps.AssignedRoot(ctx, rec.OwnerUserID, rec.WorkspaceID, rec.AgentName, rec.AssignedLink)
+	verified, ok := s.assignedRoot(ctx, rec)
 	return ok && verified == root
 }
 
-// Record reads a user's record.
+// Record reads a user's record for the workspace's own folder.
 func (s *Service) Record(userID, workspaceID string) (*Record, error) {
+	return s.RecordAt(userID, RecordKey{WorkspaceID: workspaceID})
+}
+
+// RecordAt reads a user's record at key. A linked folder that is no longer
+// linked has no record; one that is linked but can no longer be verified keeps
+// its report, which then offers nothing to set up (its policy is unresolved).
+func (s *Service) RecordAt(userID string, key RecordKey) (*Record, error) {
 	if s == nil || s.deps.Store == nil {
 		return nil, ErrUnavailable
 	}
-	rec, err := s.deps.Store.Read(workspaceID)
+	rec, err := s.deps.Store.ReadAt(key)
 	if err != nil {
 		return nil, err
 	}
 	if rec.OwnerUserID != userID {
 		return nil, ErrNotOwner
 	}
+	if rec.Linked() {
+		if _, err := s.linkedRoot(rec); errors.Is(err, ErrLinkGone) {
+			return nil, ErrNoRecord
+		}
+		return s.effectiveRecord(rec), nil
+	}
 	// A report from a previous anchor or assignment is not authority for
 	// subsequent setup on a different folder or by a removed manager.
 	if rec.AssignedLink != "" {
-		if s.deps.AssignedRoot == nil {
-			return nil, ErrWrongState
-		}
-		if _, _, ok := s.deps.AssignedRoot(context.Background(), userID, workspaceID, rec.AgentName, rec.AssignedLink); !ok {
+		if _, ok := s.assignedRoot(context.Background(), rec); !ok {
 			return nil, ErrWrongState
 		}
 	}
 	return s.effectiveRecord(rec), nil
+}
+
+// ViewAt reads the report at key; a linked key never falls back to the
+// workspace's own report or station.
+func (s *Service) ViewAt(ctx context.Context, userID string, key RecordKey) (View, error) {
+	if key.Link == "" {
+		return s.View(ctx, userID, key.WorkspaceID)
+	}
+	rec, err := s.RecordAt(userID, key)
+	if err != nil {
+		return View{}, err
+	}
+	return s.viewOf(ctx, rec), nil
 }
 
 // View reads the report for one workspace.
@@ -1148,10 +1297,15 @@ func (s *Service) List(ctx context.Context, userID string) []View {
 // Keep puts the report aside (PRD FR27): the workspace stays at the Folder
 // stage with its agent; no further look is scheduled.
 func (s *Service) Keep(ctx context.Context, userID, workspaceID string) (View, error) {
-	if _, err := s.Record(userID, workspaceID); err != nil {
+	return s.KeepAt(ctx, userID, RecordKey{WorkspaceID: workspaceID})
+}
+
+// KeepAt is Keep for the record at key.
+func (s *Service) KeepAt(ctx context.Context, userID string, key RecordKey) (View, error) {
+	if _, err := s.RecordAt(userID, key); err != nil {
 		return View{}, err
 	}
-	rec, err := s.deps.Store.Update(workspaceID, func(r *Record) error {
+	rec, err := s.deps.Store.UpdateAt(key, func(r *Record) error {
 		if r.State != StateReported {
 			return ErrWrongState
 		}
@@ -1167,8 +1321,21 @@ func (s *Service) Keep(ctx context.Context, userID, workspaceID string) (View, e
 // LookFurther continues the walk from the unopened folders under a fresh
 // budget, the named folders first (PRD FR18).
 func (s *Service) LookFurther(ctx context.Context, userID, workspaceID string, first []string, hint string) (View, error) {
-	if _, err := s.Record(userID, workspaceID); err != nil {
+	return s.LookFurtherAt(ctx, userID, RecordKey{WorkspaceID: workspaceID}, first, hint)
+}
+
+// LookFurtherAt is LookFurther for the record at key. A linked folder is
+// looked at again only while it is still the folder that was linked, and its
+// lead's Toolbox is never touched.
+func (s *Service) LookFurtherAt(ctx context.Context, userID string, key RecordKey, first []string, hint string) (View, error) {
+	current, err := s.RecordAt(userID, key)
+	if err != nil {
 		return View{}, err
+	}
+	if current.Linked() {
+		if _, err := s.linkedRoot(current); err != nil {
+			return View{}, ErrWrongState
+		}
 	}
 	if len(first) > 3 {
 		first = first[:3]
@@ -1186,7 +1353,7 @@ func (s *Service) LookFurther(ctx context.Context, userID, workspaceID string, f
 	if utf8.RuneCountInString(hint) > folderlook.HintMaxRunes || folderlook.NamesPath(hint, nil) {
 		return View{}, fmt.Errorf("%w: %s", personalassistant.ErrValidation, "answer in one line, without paths")
 	}
-	rec, err := s.deps.Store.Update(workspaceID, func(r *Record) error {
+	rec, err := s.deps.Store.UpdateAt(key, func(r *Record) error {
 		if r.State != StateReported && r.State != StateKept && r.State != StateSetUp && r.State != StateFailed {
 			return ErrWrongState
 		}
@@ -1198,8 +1365,10 @@ func (s *Service) LookFurther(ctx context.Context, userID, workspaceID string, f
 	if err != nil {
 		return View{}, err
 	}
-	s.pin(workspaceID, rec.AgentName, true)
-	s.startLook(workspaceID, first)
+	if !rec.Linked() {
+		s.pin(key.WorkspaceID, rec.AgentName, true)
+	}
+	s.startLook(key, first)
 	return s.viewOf(ctx, rec), nil
 }
 
@@ -1219,12 +1388,26 @@ type SetUpRequest struct {
 
 // SetUp confirms the plan and runs it in the background (PRD FR32).
 func (s *Service) SetUp(ctx context.Context, userID, workspaceID string, req SetUpRequest) (View, error) {
-	current, err := s.Record(userID, workspaceID)
+	return s.SetUpAt(ctx, userID, RecordKey{WorkspaceID: workspaceID}, req)
+}
+
+// SetUpAt is SetUp for the record at key. A linked folder's plan never holds
+// the group or Home step, and its run leaves the lead's Toolbox, memory and
+// backlog alone (link-folder-look).
+func (s *Service) SetUpAt(ctx context.Context, userID string, key RecordKey, req SetUpRequest) (View, error) {
+	workspaceID := key.WorkspaceID
+	current, err := s.RecordAt(userID, key)
 	if err != nil {
 		return View{}, err
 	}
 	if !setUpAllowed(current) {
 		return View{}, ErrWrongState
+	}
+	linked := current.Linked()
+	if linked {
+		if _, err := s.linkedRoot(current); err != nil {
+			return View{}, personalassistant.ErrFolderPlanChanged
+		}
 	}
 	selected, planDigest := req.Selected, req.PlanDigest
 	edits, err := s.checkedHireEdits(ctx, *current, selected, req.HireEdits)
@@ -1234,8 +1417,11 @@ func (s *Service) SetUp(ctx context.Context, userID, workspaceID string, req Set
 	preview := *current
 	preview.HireEdits = edits
 	plan := BuildPlan(preview, selected)
+	if linked && !linkedPlanAllowed(plan) {
+		return View{}, personalassistant.ErrFolderPlanChanged
+	}
 	if plan.BranchLook != "" {
-		root, err := s.deps.Workspaces.AnchorRoot(workspaceID)
+		root, err := s.recordRoot(current)
 		if err != nil || plan.CheckBranchWitnesses(root, current.Map) != nil {
 			return View{}, personalassistant.ErrFolderPlanChanged
 		}
@@ -1264,7 +1450,7 @@ func (s *Service) SetUp(ctx context.Context, userID, workspaceID string, req Set
 	}
 	applyHireFaces(&plan, faces)
 	adviceOnly := filingAdviceOnly(plan.Lines)
-	rec, err := s.deps.Store.Update(workspaceID, func(r *Record) error {
+	rec, err := s.deps.Store.UpdateAt(key, func(r *Record) error {
 		if !setUpAllowed(r) {
 			return ErrWrongState
 		}
@@ -1280,8 +1466,8 @@ func (s *Service) SetUp(ctx context.Context, userID, workspaceID string, req Set
 		r.State = StateSettingUp
 		r.HireFaces, r.HireEdits = faces, cloneHireEdits(edits)
 		// Once the run is done the Commander offers to learn the songs; a
-		// folder set up before this build never is.
-		r.OffersSongs = !adviceOnly
+		// folder set up before this build never is, nor a linked folder.
+		r.OffersSongs = !adviceOnly && !linked
 		// The first step is under way from this moment; the run marks each
 		// line as it reaches it.
 		lines := append([]personalassistant.FolderPlanLine(nil), plan.Lines...)
@@ -1306,8 +1492,9 @@ func (s *Service) SetUp(ctx context.Context, userID, workspaceID string, req Set
 		return View{}, err
 	}
 	// Recommending a station is not authority to widen OR release the
-	// first-look pin. Leave the manager exactly as the owner had it.
-	if !adviceOnly {
+	// first-look pin. Leave the manager exactly as the owner had it. A linked
+	// folder's lead was never pinned.
+	if !adviceOnly && !linked {
 		s.pin(workspaceID, rec.AgentName, true)
 	}
 	s.wg.Add(1)
@@ -1316,9 +1503,9 @@ func (s *Service) SetUp(ctx context.Context, userID, workspaceID string, req Set
 		// The run outlives the request that confirmed it: the request's values
 		// travel with it, its cancellation does not.
 		result := RunResult{Status: personalassistant.FolderSetupStopped, StopReason: personalassistant.FolderStopPlanChanged}
-		if s.CheckPlan(workspaceID, plan) == nil {
+		if s.CheckPlanAt(key, plan) == nil {
 			result = s.deps.Setups.Run(context.WithoutCancel(ctx), *rec, plan, func(lines []personalassistant.FolderPlanLine) {
-				_, _ = s.deps.Store.Update(workspaceID, func(r *Record) error {
+				_, _ = s.deps.Store.UpdateAt(key, func(r *Record) error {
 					if r.Setup != nil {
 						r.Setup.Lines = lines
 					}
@@ -1328,7 +1515,7 @@ func (s *Service) SetUp(ctx context.Context, userID, workspaceID string, req Set
 		}
 		status, reason := result.Status, result.StopReason
 		nextID := ""
-		if status == personalassistant.FolderSetupDone && !adviceOnly {
+		if status == personalassistant.FolderSetupDone && !adviceOnly && !linked {
 			nextID = s.createNextTicket(s.effectiveRecord(rec))
 			// The first look is over: the agent works with the workspace's
 			// tools, including any the run just added.
@@ -1338,7 +1525,7 @@ func (s *Service) SetUp(ctx context.Context, userID, workspaceID string, req Set
 				}
 			}
 		}
-		_, _ = s.deps.Store.Update(workspaceID, func(r *Record) error {
+		_, _ = s.deps.Store.UpdateAt(key, func(r *Record) error {
 			if r.Setup != nil {
 				r.Setup.Status, r.Setup.StopReason, r.Setup.FinishedAt = status, reason, s.deps.Now().UTC()
 				r.Setup.Receipt = result.Receipt.Clean()
@@ -1526,6 +1713,7 @@ func (s *Service) SweepInterrupted() int {
 	}
 	closed := 0
 	for _, id := range ids {
+		closed += s.sweepLinked(id)
 		rec, err := s.deps.Store.Read(id)
 		if err != nil || (rec.State != StateLooking && rec.State != StateSettingUp && !learningRunning(rec) && !hasRunningReview(rec)) {
 			continue

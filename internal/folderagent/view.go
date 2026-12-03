@@ -27,7 +27,13 @@ const (
 // View is what the card, Needs you, the tile and the workspace page show.
 // Every string names folders by name and never by path.
 type View struct {
-	WorkspaceID   string `json:"workspace_id"`
+	WorkspaceID string `json:"workspace_id"`
+	// Link names the linked folder this report is for; empty for the
+	// workspace's own folder. A card is identified by both.
+	Link string `json:"link,omitempty"`
+	// Waiting says a linked folder's look waits for another look in the same
+	// workspace to finish (signed Waiting to look).
+	Waiting       bool   `json:"waiting,omitempty"`
 	OriginHomeID  string `json:"origin_home_id,omitempty"`
 	WorkspaceName string `json:"workspace_name"`
 	Route         string `json:"route,omitempty"`
@@ -220,6 +226,9 @@ type PlanView struct {
 	// cannot run together with a chosen one, kept out of the main list and
 	// offered under "Other ways to set this up".
 	Alternatives []Alternative `json:"alternatives"`
+	// Handoff is what a linked folder's main button does instead of Set it up
+	// ("place": Continue to the hire card; "filing": Review station build).
+	Handoff string `json:"handoff,omitempty"`
 }
 
 func planViewOf(plan Plan) *PlanView {
@@ -243,11 +252,14 @@ func planViewOf(plan Plan) *PlanView {
 		Unavailable: plan.Unavailable, Selected: plan.Selected, Source: plan.Source, Words: plan.Words,
 		WordsRaw: plan.WordsRaw, Steps: steps, Excluded: plan.Excluded, DefaultReason: plan.DefaultReason,
 		ReorderNote: plan.ReorderNote, Installs: installs, Hires: hires, HiresNote: plan.HiresNote, Assurance: plan.Assurance,
-		Alternatives: alternatives, HireModels: plan.HireModels}
+		Alternatives: alternatives, HireModels: plan.HireModels, Handoff: plan.Handoff}
 }
 
 func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 	rec = s.effectiveRecord(rec)
+	if rec.Linked() {
+		return s.linkedViewOf(rec)
+	}
 	v := View{
 		WorkspaceID: rec.WorkspaceID, OriginHomeID: rec.OriginHomeID, WorkspaceName: rec.WorkspaceName, FolderName: rec.FolderName,
 		AgentName: rec.AgentName, TicketID: rec.TicketID, Brief: rec.Brief, State: rec.State,
@@ -271,7 +283,7 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 	}
 	v.FactsLine = foldermap.FactsLine(rec.Facts)
 	v.Stage = rec.Stage
-	v.StageLine = folderlook.DefaultLine(folderlook.StepsForPolicy(rec.RootPolicy, rec.FolderName, rec.Facts, rec.Candidates))
+	v.StageLine = folderlook.DefaultLine(rec.steps(rec.Facts, rec.Candidates))
 	v.ProjectHolders = projectHoldersView(rec)
 	v.RootPolicy = rec.RootPolicy
 	if strings.HasPrefix(rec.AssignedLink, GuidedDocumentsLinkPrefix) {
@@ -312,24 +324,9 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 		v.FilingRecommendationDone = filingAdviceOnly(rec.Setup.Lines)
 		// A completed card is a receipt, not a newly generated offer catalog.
 		// Retain the confirmed lines and omit alternatives it never ran.
-		plan.Lines = rec.Setup.Lines
-		plan.Stage, v.Stage = rec.Setup.Stage, rec.Setup.Stage
-		plan.Runnable = false
+		asReceipt(rec, &plan)
+		v.Stage = rec.Setup.Stage
 		v.StageLine = "Set up as confirmed. Nothing in the source folder was moved."
-		var ran []folderlook.Step
-		kept := map[string]bool{}
-		for _, step := range plan.Steps {
-			if step.Chosen {
-				ran = append(ran, step)
-				kept[step.Handle] = true
-			}
-		}
-		// The agent's words keep naming the steps that did not run.
-		plan.WordsRaw = folderlook.NameHandles(plan.WordsRaw, plan.Steps, kept)
-		plan.Steps = ran
-		// A receipt lists what the run did, not what it would hire, and a
-		// finished setup has no other way left to choose.
-		plan.Hires, plan.HiresNote, plan.Alternatives = nil, "", nil
 	}
 	if completed(rec) && s.deps.FilingPermission != nil {
 		for _, line := range rec.Setup.Lines {
@@ -556,6 +553,9 @@ type Plan struct {
 	// them; see PlanView. They are not part of the digest: choosing one is a
 	// new selection, and a new selection is a new plan.
 	Alternatives []Alternative
+	// Handoff names what a linked folder's main button does instead of Set
+	// it up: HandoffPlace (the hire card) or HandoffFiling (Filing's review).
+	Handoff string
 }
 
 // Alternative is a step offered instead of the one the plan has chosen, for
@@ -728,7 +728,10 @@ const ReorderNote = "Ori runs the tools first, so the Home can list what they ca
 // (a candidate id is accepted too), and replaces both.
 func BuildPlan(rec Record, selected []string) Plan {
 	plan := Plan{Stage: rec.Stage, Source: PlanByOri, PolicyBinding: rec.PolicyBinding}
-	steps := folderlook.StepsForPolicy(rec.RootPolicy, rec.FolderName, rec.Facts, rec.Candidates)
+	if rec.Linked() {
+		plan.Stage = linkedStage(rec.Stage)
+	}
+	steps := rec.steps(rec.Facts, rec.Candidates)
 	byHandle := make(map[string]int, len(steps))
 	handleOf := make(map[string]string, len(steps))
 	for i, s := range steps {
@@ -739,6 +742,7 @@ func BuildPlan(rec Record, selected []string) Plan {
 		}
 	}
 	var agentOrder []string
+	placeByDefault := false
 	if rec.Sections != nil && rec.RootPolicy == folderlook.RootOrdinary {
 		for _, h := range rec.Sections.PlanSteps {
 			if _, ok := byHandle[h]; ok {
@@ -747,6 +751,14 @@ func BuildPlan(rec Record, selected []string) Plan {
 		}
 		plan.WordsRaw = rec.Sections.Plan
 		plan.Words = folderlook.PlanWords(rec.Sections.Plan, steps)
+		if rec.Linked() && !linkedAgentPlanKept(steps, agentOrder) {
+			// A linked folder of many projects gets a place of its own ticked
+			// by default (PRD 25); an agent's plan for the other way stays an
+			// alternative, and its words, which describe that plan, are not
+			// shown over the place.
+			agentOrder, plan.WordsRaw, plan.Words = nil, "", ""
+			placeByDefault = true
+		}
 	}
 	var defaultOrder []string
 	for _, s := range steps {
@@ -759,6 +771,9 @@ func BuildPlan(rec Record, selected []string) Plan {
 		base, plan.Source = agentOrder, PlanByAgent
 	} else {
 		plan.DefaultReason = defaultReason(rec)
+		if placeByDefault {
+			plan.DefaultReason = "A folder of many projects gets a place of its own first. The other ways are below."
+		}
 	}
 	order := base
 	if selected == nil && premiseDeclined(&rec) {
@@ -801,6 +816,10 @@ func BuildPlan(rec Record, selected []string) Plan {
 		}
 	}
 	order, plan.Excluded = applyExcludes(order, steps, byHandle)
+	if rec.Linked() {
+		// A place of its own excludes every other step (link-folder-look).
+		order = linkedOrder(order)
+	}
 	asNamed := order
 	order = toolsBeforeHome(order, steps, byHandle)
 	// The agent's words are never rewritten; when the host moved a tools step
@@ -841,6 +860,10 @@ func BuildPlan(rec Record, selected []string) Plan {
 		if step.Kind == folderlook.StepGroup {
 			stage = foldermap.StageGroup
 			plan.Lines = append(plan.Lines, groupLines(rec)...)
+			continue
+		}
+		if step.Kind == StepPlace && rec.Linked() {
+			plan.Lines = append(plan.Lines, placeLine(rec))
 			continue
 		}
 		c, ok := candidates[step.CandidateID]
@@ -970,6 +993,9 @@ func BuildPlan(rec Record, selected []string) Plan {
 	applyHireEdits(&plan, rec.HireEdits)
 	applyHireFaces(&plan, rec.HireFaces)
 	sort.Strings(plan.Selected)
+	if rec.Linked() {
+		plan.Handoff = linkedHandoff(plan.Steps)
+	}
 	plan.Digest = planDigest(plan)
 	return plan
 }

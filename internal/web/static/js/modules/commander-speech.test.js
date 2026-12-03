@@ -103,7 +103,7 @@ test('a report waiting on its premise asks one question before any plan', () => 
 });
 
 test('the report and cause lines (FR9, FR7)', () => {
-  assert.equal(commanderSpeech(view()).line, 'Albums Manager has a plan for Albums · Review');
+  assert.equal(commanderSpeech(view()).line, 'Albums plan ready · Review plan');
   assert.equal(commanderSpeech(view()).announce, 'I have a plan for Albums');
   assert.equal(commanderSpeech(view()).phase, 'report');
   const cause = commanderSpeech(
@@ -302,8 +302,8 @@ test('a song name in the line is passed through as text', () => {
 test('the one-line card words per phase (FR13)', () => {
   assert.deepEqual(commanderOneLine(view()), {
     phase: 'report',
-    text: 'Albums Manager has a plan for Albums',
-    action: 'Review',
+    text: 'Albums plan ready',
+    action: 'Review plan',
     status: 'Has a plan for you',
     waiting: true
   });
@@ -345,8 +345,8 @@ test('the seven waiting moments share one set of words (FR13)', () => {
     {
       name: 'a plan is ready to review',
       view: view(),
-      text: 'Albums Manager has a plan for Albums',
-      action: 'Review',
+      text: 'Albums plan ready',
+      action: 'Review plan',
       status: 'Has a plan for you'
     },
     {
@@ -466,8 +466,8 @@ test('renderCommanderOneLine draws the line and its Review button', () => {
   };
   let reviewed = 0;
   const row = renderCommanderOneLine(view(), doc, { onReview: () => reviewed++ });
-  assert.equal(row.children[0].textContent, 'Albums Manager has a plan for Albums');
-  assert.equal(row.children[1].textContent, 'Review');
+  assert.equal(row.children[0].textContent, 'Albums plan ready');
+  assert.equal(row.children[1].textContent, 'Review plan');
   row.children[1].listeners.click();
   assert.equal(reviewed, 1);
   assert.equal(renderCommanderOneLine(view({ state: 'kept' }), doc), null);

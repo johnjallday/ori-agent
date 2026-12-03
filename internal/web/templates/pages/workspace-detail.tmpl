@@ -9,11 +9,21 @@
 <body class="bg-light" data-workspace-id="{{.Extra.WorkspaceID}}" data-workspace-slug="{{.Extra.WorkspaceSlug}}"{{if .Extra.FileTree}} data-file-tree="1"{{end}}{{if .Extra.IsPersonalHQ}} data-guided-hq="{{.Extra.WorkspaceID}}" data-hq-details="1"{{if eq .Extra.HQFirstVisit "pending"}} data-hq-first-visit="pending"{{end}}{{end}}>
   {{if .Extra.ManagerSetupRequired}}
   <main class="container py-5">
+    {{if .Extra.GroupManagerSetup}}
+    <h1>Hire a group manager</h1>
+    <p>This group needs a manager before you can open it. You can still open its members from the map.</p>
+    {{else}}
     <h1>Set up your workspace Manager</h1>
     <p>This workspace needs a Manager before you can use it.</p>
+    {{end}}
     <p role="status" id="managerSetupStatus"></p>
+    {{if .Extra.GroupManagerSetup}}
+    <button id="managerSetupAction" data-manager-role="group-manager" class="btn btn-primary" type="button" disabled>Hire a group manager</button>
+    <a class="btn btn-link" href="/?view=map">Back to Map</a>
+    {{else}}
     <button id="managerSetupAction" class="btn btn-primary" type="button" disabled>Set up Manager</button>
     <a class="btn btn-link" href="/">Back to Home</a>
+    {{end}}
   </main>
   {{template "modals.tmpl" .}}
   <script defer src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>

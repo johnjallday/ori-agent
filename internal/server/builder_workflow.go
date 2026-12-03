@@ -993,6 +993,9 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 		// connection too, not only in the record.
 		b.workspaceHandler.SetFilesystemConnectionRefresher(b.runtimeResolver)
 	}
+	// A folder linked from one of the two doors gets its lead's look; unlinking
+	// ends it (link-folder-look). The folder agent is looked up at call time.
+	b.workspaceHandler.SetLinkedFolderLooks(folderAgentLinkedLooks{builder: b})
 	// The create modal attaches an existing project with the token this same
 	// picker issued, so both must share one store. Later phases (the guided
 	// journey, sample libraries) reuse it rather than creating their own.

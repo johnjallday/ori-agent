@@ -1859,7 +1859,7 @@ Content-Type: application/json
 
 Ordinary **Create Group** uses **Details → Group Roster → Review**. It first requests `POST /api/workspaces/template-agent-plan` with `{"group_roster":true,"group_name":"Client Work"}`, then presents the required, editable `"<Group Name> Manager"` entry agent (type `general`, role `orchestrator`) and optional saved teammates. No agent is created while the roster is edited. The final Create request supplies `group_roster: true`, `create_template_agents: true`, the plan revision/expectations, any `template_agent_overrides`, and selected `existing_agent_names`.
 
-Groups require that reviewed roster. The server rejects a missing roster, `create_template_agents: false`, missing/stale review, project `team_intent`/`role_staffing`, or project template before creating anything. It then atomically creates or reuses exactly the reviewed definitions; an existing matching manager is an explicit reviewed reuse, not a collision-suffixed automatic agent. `create_template_agents` retains its ordinary template-team meaning for non-Group workspaces.
+Ordinary wizard-created Groups require that reviewed roster. The server rejects a missing roster, `create_template_agents: false`, missing/stale review, project `team_intent`/`role_staffing`, or project template before creating anything. It then atomically creates or reuses exactly the reviewed definitions; an existing matching manager is an explicit reviewed reuse, not a collision-suffixed automatic agent. `create_template_agents` retains its ordinary template-team meaning for non-Group workspaces.
 
 Group folders are provisioned with `sub-workspaces/` (members), plus their own `files/` and `notes/` directories. The `workspace-files` filesystem MCP binding is **scoped to `files/` and `notes/` only** — member sub-workspaces are never exposed to the group's agents. Groups created before this behavior existed are upgraded automatically by an idempotent backfill at server startup.
 
@@ -1877,7 +1877,7 @@ GET  /api/workspaces/{workspaceID}/group-template
 - `GET /api/workspaces/{workspaceID}/group-template` is read-only. For a group it returns `group_template {kind, name, template, provider, group, team, integration}`: `team.state` is `ready|incomplete|unverified|migration_required` from verified bindings only, and `integration.state` is `available|unavailable|unknown` with a `reason`. Ordinary groups report `kind: "ordinary_group"` (General). Non-groups → `400`.
 - Group entries in `GET /api/workspaces` carry `group_template {kind, name, provider_kind, plugin_id}` only for program Homes.
 
-**Listing and membership:** the flat `GET /api/workspaces` list includes groups (check `kind` to distinguish them); `GET /api/workspaces?tree=true` returns the nested tree. The UI's **Group selected** action first reviews and creates one rostered Group, then patches only its reviewed top-level member snapshot using `PATCH /api/workspaces/:id` with `parent_id` and `order_index`. A partial member move leaves the created group, its reviewed roster, and every successful move intact; a lost response is reconciled by refresh rather than retrying group creation.
+**Listing and membership:** the flat `GET /api/workspaces` list includes groups (check `kind` to distinguish them); `GET /api/workspaces?tree=true` returns the nested tree. **Group selected** posts `{"kind":"group","name":"Client work","unstaffed_group":true}` to `/api/workspaces` (only `parent_id` may be added). It then moves the top-level selected members using `PATCH /api/workspaces/:id` with `parent_id` and `order_index`. A partial move leaves the group and each successful move intact; a lost reply is reconciled by refresh, not by creating another group. Members retain their own managers and can be opened directly. Until `PUT /api/workspaces/:id/roles/group-manager` fills the group's manager slot, its roster reports `manager_setup_required: true`, its page shows only setup, and group agent work is refused.
 
 **Renaming through the generic update:** a `name` field on `PUT`/`PATCH /api/workspaces/:id` renames the workspace exactly like the dedicated `POST /api/workspaces/:id/rename` endpoint — it moves the backing folder (and any nested/linked members) to the new slug, rewrites path-keyed references, and rolls SQLite back to the pre-rename name and slug if the folder rename fails. A blank name (after trimming) is rejected with `400 name is required`; a slug already owned by another workspace is rejected with `409` and leaves the existing name, slug, and folder untouched. Sending `name` together with `parent_id` in one request applies the move first, then the rename, so the workspace ends up in exactly one folder at the new parent with the new slug.
 
@@ -2443,6 +2443,23 @@ What Set it up runs depends on `stage`, which follows the chosen steps (a group 
 - **tools**: installs or connects the checked tools and pins the agent's toolbox.
 - **home**: registers the folder as a root of the user's existing Home, runs the root scan, then commits scoped scans for the scopes the library itself issued, down the tree under the one consent. Scope ids never come from the client. The folder workspace moves into the Home.
 - **group**: promotes the workspace to a group in place and creates one anchored member workspace per project at any depth (at most 24), moving existing anchored subfolders in. Running work refuses the promotion.
+
+### Linked folders
+
+A folder linked to an ordinary workspace has its own report, kept apart from the workspace's own. The look starts from the link itself: `POST /api/workspaces/{id}/directories` with `{ "selection_token": "…", "access": "write", "look": true }` (the two doors send `look` when the workspace's `link_access.look` is `true`, which both `GET /api/workspaces/{id}` and `GET /api/workspaces/{id}/directories` report). `look` is honoured only for a write link from a folder chosen in Ori, including one the server makes read-only; a raw `path` is refused as before. The response's `look` says whether a look started; a look that cannot start never fails or undoes the link. Unlinking (`DELETE …/directories/{dirId}`) ends the folder's look and removes its report.
+
+Under `/api/personal-assistant/folder-agent/{workspaceID}/links`, current user, `Cache-Control` as above:
+
+| Method and suffix | Input | Result |
+|---|---|---|
+| `GET` (the list) | — | `{ "folder_agents": [<view>…] }`, oldest first; each view carries `link` and, while it waits for another look, `waiting: true` |
+| `GET /{linkID}` | — | `{ "folder_agent": <view> }`, or `null` for a folder that is not linked or has no report |
+| `POST /{linkID}/keep`, `/look-further`, `/plan`, `/setup` | as for the workspace's own report | as for the workspace's own report; `/setup` refuses a plan that hands the folder elsewhere (`409`, `plan_changed`) |
+| `POST /{linkID}/project-holder` | `{ "report_key", "folder_index" }` | `{ "card": <hire card> }` for a project inside a linked folder of loose files |
+| `POST /{linkID}/place` | `{}` | `{ "card": <hire card> }` for the folder itself, when the report offers a place of its own; nothing is created until the card's Start. After Start, this report becomes a receipt (`setup.receipt.place: { id, name, route }`, `stage: "place"`) |
+| `POST /{linkID}/look` | `{}` | starts the look at a folder linked earlier that has none; local origin only; `409` when there is nothing to start |
+
+No premise, goal, songs, first-ticket or chat route exists for a linked folder. A linked report never offers the group or Home step. `plan.handoff` says what its main button does instead of Set it up: `"place"` (**Continue to the hire card**: steps of kind `place`, handle `place`, which excludes every other step) or `"filing"` (**Review station build**: the Filing step alone, opened in Filing's own review). A folder of loose files lists `project_holders` as Downloads, Desktop and Documents do. A linked folder that is missing or no longer the folder that was linked reports `root_policy: "unresolved"` and offers only **Keep**.
 
 ## Personal Assistant Folder Digest API
 

@@ -12,6 +12,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/filesearch"
 	"github.com/johnjallday/ori-agent/internal/session"
+	agentworkspace "github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 // SetFolderSearch enables the optional filename effect for ordinary, reviewed
@@ -192,4 +193,51 @@ func (h *Handler) finishSearchableAnchor(ctx context.Context, ws *session.Worksp
 	if req.AllowFilenameSearch {
 		response["filename_source_id"] = source.ID
 	}
+	h.startCreatedLook(ctx, stored, ref.ID, response)
+}
+
+// startCreatedAnchorLook starts the first look on a workspace just created on
+// a folder typed or chosen in the create's own reviewed request (no filename
+// search review): the folder's identity is recorded now and rechecked before
+// every walk. Same conditions as startCreatedLook.
+func (h *Handler) startCreatedAnchorLook(ctx context.Context, id string, response map[string]any) {
+	if h.folderManager == nil || h.workspaceStore == nil {
+		return
+	}
+	ws, err := h.workspaceStore.Get(id)
+	if err != nil || ws == nil || ws.ID != id || !h.OrdinaryWorkspace(ws) || ws.SharedData[guidedPurposeKey] == documentsPurpose || !ws.IsAnchored() {
+		return
+	}
+	lead := strings.TrimSpace(ws.EntryAgentName())
+	if lead == "" {
+		return
+	}
+	if instance, ok := ws.FindUniqueAgentInstance(lead, ""); !ok || instance == nil {
+		return
+	}
+	if err := h.folderManager.StartCreatedAnchor(context.WithoutCancel(ctx), LinkedLookOwner(ws), ws.ID, lead); err != nil {
+		return
+	}
+	response["look_started"] = true
+}
+
+// startCreatedLook starts the first look on a workspace just created on an
+// existing folder, once it has a lead (link-folder-look PRD 5): the same look
+// the Look around button starts, with the same checks. A workspace without a
+// lead keeps that button; a guided Documents workspace has its own look.
+func (h *Handler) startCreatedLook(ctx context.Context, ws *agentworkspace.Workspace, link string, response map[string]any) {
+	if h.folderManager == nil || ws == nil || !h.OrdinaryWorkspace(ws) || ws.SharedData[guidedPurposeKey] == documentsPurpose {
+		return
+	}
+	lead := strings.TrimSpace(ws.EntryAgentName())
+	if lead == "" {
+		return
+	}
+	if instance, ok := ws.FindUniqueAgentInstance(lead, ""); !ok || instance == nil {
+		return
+	}
+	if err := h.folderManager.StartAssigned(context.WithoutCancel(ctx), ws.OwnerUserID, ws.ID, lead, link, folderagent.DefaultBrief); err != nil {
+		return
+	}
+	response["look_started"] = true
 }

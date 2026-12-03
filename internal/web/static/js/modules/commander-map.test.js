@@ -238,9 +238,13 @@ test('on the Map tab the header card is one line and the balloon carries the rep
   const host = fakeHost();
   const presenter = commanderPresenter(map);
   assert.equal(presenter.present(args(map, host)), true);
-  assert.equal(host.shown.children[0].textContent, 'Albums Manager has a plan for Albums');
-  assert.equal(host.shown.children[1].textContent, 'Review');
-  assert.equal(map.balloon.content.line, 'Albums Manager has a plan for Albums · Review');
+  assert.equal(host.shown.children[0].textContent, 'Albums plan ready');
+  assert.equal(host.shown.children[1].textContent, 'Review plan');
+  assert.equal(map.balloon.content.line, 'Albums plan ready · Review plan');
+  assert.deepEqual(map.balloon.content.folded, {
+    text: 'Albums plan ready',
+    action: 'Review plan'
+  });
   assert.deepEqual(map.balloon.content.speaker, {
     name: 'Albums Manager',
     role: 'Commander',
@@ -338,7 +342,7 @@ test('while the chat box holds the plan its host shows the full card and the bal
     true
   );
   assert.equal(map.balloon.content.body, null);
-  assert.equal(map.balloon.content.line, 'Albums Manager has a plan for Albums · Review');
+  assert.equal(map.balloon.content.line, 'Albums plan ready · Review plan');
   // The arrival is announced once, by the balloon's own line.
   assert.ok(map.balloon.content.announce);
   assert.match(map.balloon.content.signature, /\|true$/);
@@ -497,7 +501,7 @@ test('a host that keeps no line says nothing on the map and comes back with the 
   // On the map the Commander's line is the status: the host is empty and hidden.
   assert.equal(host.shown, undefined);
   assert.equal(host.hidden, true);
-  assert.equal(map.balloon.content.line, 'Albums Manager has a plan for Albums · Review');
+  assert.equal(map.balloon.content.line, 'Albums plan ready · Review plan');
   // The page unhides the host before each draw; a redraw hides it again.
   host.hidden = false;
   map.fire();
@@ -531,7 +535,7 @@ test('a report posted to the conversation is one line off the map, and nothing w
   presenter.present(posted);
   // Overview: one line that opens the report in the chat, not a second card.
   assert.equal(host.hidden, false);
-  assert.equal(host.shown.children[0].textContent, 'Albums Manager has a plan for Albums');
+  assert.equal(host.shown.children[0].textContent, 'Albums plan ready');
   assert.equal(host.shown.children[1].textContent, 'Open in chat');
   host.shown.children[1].listeners.click();
   assert.deepEqual(opened[0][0], { sessionID: 's-1', messageID: 'm-1', unread: true, lead: '' });
@@ -546,6 +550,9 @@ test('a report posted to the conversation is one line off the map, and nothing w
   map.fire();
   assert.equal(map.balloon.expanded, false);
   assert.equal(host.hidden, true);
+  const trigger = {};
+  map.balloon.content.activate(trigger);
+  assert.deepEqual(opened[1], [opened[0][0], trigger], 'Review plan goes to the existing report');
   // The chat closes: the balloon carries the plan again; the page stays quiet.
   held = false;
   map.fire();
@@ -782,7 +789,7 @@ test("Home's other Commanders speak from their tiles; the drawer's own is left t
   commanders.sync(views, 'ws-b');
   assert.deepEqual(commanders.ids(), ['ws-a']);
   const a = commanderBalloon('home:ws-a');
-  assert.equal(a.content.line, 'Albums Manager has a plan for Albums · Review');
+  assert.equal(a.content.line, 'Albums plan ready · Review plan');
   assert.equal(a.expanded, false, 'never opens by itself for an agent not followed');
   // An action from its balloon posts through the host and redraws.
   a.content.body(doc).children[0].dispatch('click');
@@ -880,14 +887,12 @@ test('a balloon whose run Home follows out says where it is going', () => {
   commanders.sync([done], '', new Map([['ws-a', 'Opening Music Production Home…']]));
   const balloon = commanderBalloon('home:ws-a');
   assert.equal(balloon.content.line, 'Opening Music Production Home…');
+  assert.ok(!balloon.content.folded);
   balloon.content.body(doc);
   assert.equal(drawn.at(-1), true, 'the card draws its own Opening line');
   // Without an opening, the same balloon keeps its own speech.
   commanders.sync([raw({ workspace_id: 'ws-a' })], '');
-  assert.equal(
-    commanderBalloon('home:ws-a').content.line,
-    'Albums Manager has a plan for Albums · Review'
-  );
+  assert.equal(commanderBalloon('home:ws-a').content.line, 'Albums plan ready · Review plan');
 });
 
 test('a balloon handed to the drawer is released, not cleared', () => {
@@ -903,10 +908,7 @@ test('a balloon handed to the drawer is released, not cleared', () => {
   commanders.sync([raw({ workspace_id: 'ws-a' })], '');
   commanders.sync([raw({ workspace_id: 'ws-a' })], 'ws-a');
   assert.deepEqual(commanders.ids(), []);
-  assert.equal(
-    commanderBalloon('home:ws-a').content.line,
-    'Albums Manager has a plan for Albums · Review'
-  );
+  assert.equal(commanderBalloon('home:ws-a').content.line, 'Albums plan ready · Review plan');
 });
 
 test('the Commander anchor: command node, group Commander unit, else the lot', () => {

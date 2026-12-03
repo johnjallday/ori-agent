@@ -64,8 +64,8 @@ function waitingWords(phase, view) {
       };
     case 'report':
       return {
-        text: `${agent} has a plan for ${folder}`,
-        action: 'Review',
+        text: `${folder} plan ready`,
+        action: 'Review plan',
         status: 'Has a plan for you'
       };
     case 'withdrawn':
@@ -246,7 +246,12 @@ function speechOf(view) {
 export function commanderSpeech(view) {
   const speech = speechOf(view);
   const row = speech ? waitingWords(speech.phase, view) : null;
-  return row ? { ...speech, line: `${row.text} · ${row.action}` } : speech;
+  if (!row) return speech;
+  return {
+    ...speech,
+    line: `${row.text} · ${row.action}`,
+    ...(speech.phase === 'report' ? { folded: { text: row.text, action: row.action } } : {})
+  };
 }
 
 // The workspace map has a Filing station and its own permission invitation.

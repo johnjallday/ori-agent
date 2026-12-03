@@ -813,9 +813,6 @@
     );
   }
   var LIBRARY_SHELF_ROUTE = /^\/workspaces\/[^/?#\s]+\/assistant#projectLibraryProposals$/;
-  // World-space room for the badge line: a 44px touch target plus the row gap.
-  var LIBRARY_BADGE_CLEARANCE = 48;
-  var COMPACT_HOME_HEADER_CLEARANCE = 116;
 
   function setLibraryBadges(snapshot) {
     libraryBadges = Object.create(null);
@@ -1853,8 +1850,11 @@
         col = 0;
         shelfHeight = 0;
       }
+      // On later shelves leave a lot for the group's sign, instead of drawing
+      // its controls across the preceding row. Saved anchors still win.
+      var signRows = isl.kind === 'group' && shelfRow > 0 ? 1 : 0;
       var baseCol = col,
-        baseRow = shelfRow;
+        baseRow = shelfRow + signRows;
       if (isl.kind === 'group' && isl.parts) {
         districts.push({ id: isl.ws.id, ws: isl.ws, col: baseCol, row: baseRow, w: w, h: isl.h });
         isl.parts.forEach(function (part) {
@@ -1904,9 +1904,9 @@
         tiles.push({ id: isl.ws.id, ws: isl.ws, groupId: '', col: baseCol, row: baseRow });
       }
       col += w;
-      shelfHeight = Math.max(shelfHeight, isl.h);
+      shelfHeight = Math.max(shelfHeight, signRows + isl.h);
       usedCols = Math.max(usedCols, col);
-      totalRows = Math.max(totalRows, shelfRow + isl.h);
+      totalRows = Math.max(totalRows, baseRow + isl.h);
     });
 
     return {
@@ -2387,6 +2387,7 @@
       });
     }
 
+    if (!scope) placeGroupSigns(nodes, districts, hqSite);
     var bounds = worldBounds(nodes.concat(units), districts, hqSite);
     return {
       nodes: nodes,
@@ -2871,6 +2872,64 @@
     return '';
   }
 
+  // A sign is chrome, not territory. In particular, resolving it must never
+  // move a saved anchor or affect membership, resizing or drop validation.
+  function placeGroupSigns(nodes, districts, hqSite) {
+    var occupied = (hqSite ? nodes.concat(hqSite) : nodes)
+      .map(function (n) {
+        return { x: n.x, y: n.y, width: CELL_W, height: CELL_H };
+      })
+      .concat(districts);
+    var gap = 6;
+    districts.forEach(function (d) {
+      if (d.parentId) return; // Nested controls already have an interior band.
+      var width = Math.max(232, Math.min(360, d.width - 2 * gap));
+      // Name, notice lane and 44px actions. A wait can arrive in place; next
+      // to a library badge its words have less width and can wrap again.
+      var height = libraryBadges[d.id] ? 148 : 128;
+      function box(x, y, above) {
+        return { x: x, y: y, width: width, height: height, above: !!above };
+      }
+      function blocked(b) {
+        return occupied.some(function (other) {
+          return other !== d && rectsOverlap(b, other);
+        });
+      }
+      var x = d.x + gap;
+      var top = d.y + gap;
+      var above = box(x, d.y - height - gap, true);
+      var candidates = [above];
+      if (d.width >= width + 2 * gap && d.height >= height + 2 * gap) {
+        candidates.push(box(x, top)); // Empty space in a custom frame.
+      }
+      candidates.push(
+        box(d.x + d.width + gap, top),
+        box(d.x - width - gap, top),
+        box(x, d.y + d.height + gap)
+      );
+      var sign = candidates.find(function (b) {
+        return !blocked(b);
+      });
+      if (!sign) {
+        // Boxed in on every edge: step up past blockers, nearest first. Each
+        // step clears at least one whole obstacle, even on a hand-packed map.
+        sign = above;
+        occupied
+          .filter(function (b) {
+            return b !== d && b.x < x + width && b.x + b.width > x;
+          })
+          .sort(function (a, b) {
+            return b.y + b.height - (a.y + a.height);
+          })
+          .forEach(function (b) {
+            if (rectsOverlap(sign, b)) sign.y = b.y - height - gap;
+          });
+      }
+      d.sign = sign;
+      occupied.push(sign);
+    });
+  }
+
   // worldBounds is the tight box around everything currently drawn. It grows
   // automatically as content is placed further out, and it never adjusts a
   // coordinate to fit (FR-10).
@@ -2889,19 +2948,9 @@
       include(node.x, node.y, CELL_W, CELL_H);
     });
     districts.forEach(function (district) {
-      // A library badge takes its own line above the district's header, which
-      // itself sits above the frame. Reserve that line, or Fit all on a narrow
-      // screen frames the badge off the top edge of the map.
-      var badgeRoom = district && libraryBadges[district.id] ? LIBRARY_BADGE_CLEARANCE : 0;
-      // Compact Home headers wrap identity above their controls. Fit/reveal
-      // includes that chrome without moving any saved frame/member anchor.
-      var template = district.ws && district.ws.group_template;
-      var headerRoom =
-        template && template.kind === 'managed_home' && template.name && district.width < 320
-          ? COMPACT_HOME_HEADER_CLEARANCE
-          : 0;
-      var chromeRoom = badgeRoom + headerRoom;
-      include(district.x, district.y - chromeRoom, district.width, district.height + chromeRoom);
+      include(district.x, district.y, district.width, district.height);
+      var sign = district.sign;
+      if (sign) include(sign.x, sign.y, sign.width, sign.height);
     });
     if (hqSite) include(hqSite.x, hqSite.y, CELL_W, CELL_H);
     if (minX === Infinity) {
@@ -3478,15 +3527,19 @@
     });
   }
 
-  function tileMeta(ws) {
+  function tileMeta(ws, compact) {
     var agents = Number(ws.agent_count || 0);
     var agentsText = agents + (agents === 1 ? ' agent' : ' agents');
     // Counts the server did not send leave the line at the agents alone: a dash
     // in a tile's name would be read out as nothing at all.
     var work = workCountLine(ws.ticket_counts);
-    var line = work ? agentsText + ' · ' + work : agentsText;
-    var facts = ws && ws.id ? songFacts[ws.id] : '';
-    return facts ? line + ' · ' + facts : line;
+    return [
+      compact && agents === 1 ? '' : agentsText,
+      compact && work === window.OriTicketCounts?.NO_OPEN_WORK ? '' : work,
+      songFacts[ws.id]
+    ]
+      .filter(Boolean)
+      .join(' · ');
   }
 
   /**
@@ -3549,6 +3602,7 @@
       tileMeta(ws) +
       ', ' +
       statusText +
+      (ws.ops_mode ? ', ' + opsModeLabel(ws.ops_mode) : '') +
       (hasKeeper ? ', entry agent ' + ws.entry_agent_name : '') +
       (isHQ ? ', Personal HQ' : '') +
       (usesExistingWorkFolder(ws) ? ', ' + WORK_FOLDER_LABEL : '') +
@@ -3635,6 +3689,7 @@
     var left = Number(tile.left) || 0;
     var top = Number(tile.top) || 0;
     var meta = tileMeta(ws);
+    var compactMeta = tileMeta(ws, true);
     var folder = scopeGroupId && ws.kind !== 'group' ? sourceFolders?.get(ws.id) : null;
 
     return (
@@ -3715,15 +3770,23 @@
       '>' +
       WORK_FOLDER_LABEL +
       '</span>' +
-      (mode ? '<span class="ws-map-tile-type">' + escapeHtml(mode) + '</span>' : '') +
+      (mode
+        ? '<span class="ws-map-tile-type"' +
+          (mode === 'Guided' ? ' data-routine' : '') +
+          '>' +
+          escapeHtml(mode) +
+          '</span>'
+        : '') +
       // Keep the full caption in the tooltip and accessible name when space
       // is needed for the update strip.
       '<span class="ws-map-tile-meta' +
       (songFacts[ws.id] ? ' has-song-facts' : '') +
       '" title="' +
       escapeHtml(meta) +
-      '">' +
-      escapeHtml(meta) +
+      '"' +
+      (compactMeta ? '' : ' data-routine') +
+      '>' +
+      escapeHtml(compactMeta || meta) +
       '</span>' +
       '<span data-workspace-update-markers>' +
       workspaceUpdateMarkers(ws.id) +
@@ -3929,6 +3992,7 @@
       ' ws-map-theme-' +
       theme +
       (nested ? ' is-nested' : '') +
+      (d.sign ? ' has-group-sign' : '') +
       (nested && width < NESTED_WIDE_W ? ' is-narrow' : '') +
       (collapsed ? ' is-collapsed' : '') +
       (templateType && width < 320 ? ' is-compact' : '') +
@@ -3940,7 +4004,19 @@
       'data-group-id="' +
       escapeHtml(ws.id) +
       '" ' +
-      'style="left:' +
+      'style="' +
+      (d.sign
+        ? '--sign-left:' +
+          (d.sign.x - left) +
+          'px;--sign-top:' +
+          (d.sign.y - top + (d.sign.above ? d.sign.height : 0)) +
+          'px;--sign-shift:' +
+          (d.sign.above ? '-100%' : '0') +
+          ';--sign-width:' +
+          d.sign.width +
+          'px;'
+        : '') +
+      'left:' +
       left +
       'px;top:' +
       top +
@@ -3974,7 +4050,7 @@
       '<span class="ws-map-district-name">' +
       escapeHtml(name) +
       '</span>' +
-      (templateType
+      (templateType && templateType !== name
         ? '<span class="ws-map-district-type">' + escapeHtml(templateType) + '</span>'
         : '') +
       '<span class="ws-map-district-count">' +
@@ -3992,9 +4068,8 @@
       // sibling of the tag, as the library badge is (see waitMarkHTML).
       waitMarkHTML(ws.id, name) +
       libraryBadgeHTML(ws.id) +
-      (d.bare
-        ? districtOpenHTML(ws.id, name)
-        : districtControlsHTML(ws.id, name, label, collapsed)) +
+      (d.bare || d.sign ? districtOpenHTML(ws.id, name, d.sign ? 'Open group' : 'Open') : '') +
+      (d.bare ? '' : districtControlsHTML(ws.id, name, label, collapsed)) +
       '</div>' +
       districtConflictHTML(conflict) +
       '</div>'
@@ -4049,11 +4124,9 @@
     );
   }
 
-  // A group page draws a group inside it without district chrome, but that
-  // group is still a place with a page of its own. This button is the visible
-  // way in; double-clicking the name and the menu's Open group are shortcuts to
-  // the same place. Clicking the name only selects, as everywhere on the map.
-  function districtOpenHTML(id, name) {
+  // Both the top-level sign and the bare header on a group page have a
+  // visible way in, distinct from selecting the name or opening the menu.
+  function districtOpenHTML(id, name, text) {
     return (
       '<button type="button" class="ws-map-district-open" data-group-open="' +
       escapeHtml(id) +
@@ -4061,7 +4134,9 @@
       escapeHtml('Open ' + name + ' group') +
       '" title="' +
       escapeHtml('Open ' + name) +
-      '">Open<span aria-hidden="true"> ›</span></button>'
+      '">' +
+      text +
+      '<span aria-hidden="true"> ›</span></button>'
     );
   }
 
@@ -4128,6 +4203,7 @@
             width: district.width,
             height: district.height,
             memberCount: district.memberCount,
+            sign: district.sign,
             collapsed: district.collapsed,
             conflict: district.conflict,
             accent: district.accent,
@@ -4524,7 +4600,7 @@
       n +
       ' selected</span>' +
       '<div class="ws-map-selbar-actions">' +
-      '<button type="button" class="ws-map-selbar-group" data-ws-selbar-group aria-haspopup="dialog" aria-controls="addFolderModal"' +
+      '<button type="button" class="ws-map-selbar-group" data-ws-selbar-group aria-haspopup="dialog" aria-controls="selectedGroupDialog"' +
       mutationsDisabled +
       '>Group selected</button>' +
       '<button type="button" class="ws-map-selbar-delete" data-ws-selbar-delete' +
@@ -6713,8 +6789,7 @@
   }
 
   function bindTiles(container, workspaces, options) {
-    // A group page's Open button on a group inside it (districtOpenHTML). It
-    // claims the click, as the district header's other controls do.
+    // Open is distinct from selecting the group name or changing its layout.
     Array.prototype.forEach.call(
       container.querySelectorAll('[data-group-open]'),
       function (button) {
@@ -12011,7 +12086,6 @@
 
   function frameReadable(container, target) {
     var box = placedBounds([target], [target.id]);
-    box.minY -= COMPACT_HOME_HEADER_CLEARANCE;
     var viewport = viewportSize(container.querySelector('[data-ws-map-viewport]'));
     var framed = fitBounds(box, viewport, 40);
     // Lead with a large district's label rather than distant, tiny tiles.
@@ -12044,15 +12118,9 @@
       frameReadable(container, district || lastWorldLayout.nodes.find(node => node.id === id));
     } else if (district && district.width < 320 && template && template.kind === 'managed_home') {
       // Show the empty Home, not a tiny district left at Fit-all's zoom. Its
-      // identity/actions must remain reachable on narrow screens. Reserve the
-      // badge line even if its asynchronous read has not returned yet.
-      var chromeRoom = COMPACT_HOME_HEADER_CLEARANCE + LIBRARY_BADGE_CLEARANCE;
-      var bounds = {
-        minX: district.x,
-        minY: district.y - chromeRoom,
-        maxX: district.x + district.width,
-        maxY: district.y + district.height
-      };
+      // identity/actions must remain reachable on narrow screens, including
+      // when the group's sign docked beside (not above) the saved frame.
+      var bounds = placedBounds([district], [id]);
       var framed = fitBounds(
         bounds,
         viewportSize(container.querySelector('[data-ws-map-viewport]')),
@@ -12075,11 +12143,17 @@
     var bounds = null;
     (Array.isArray(nodes) ? nodes : []).forEach(function (node) {
       if (!node || !wanted[node.id]) return;
+      var frame = unionFrames(node.sign, {
+        x: node.x,
+        y: node.y,
+        width: typeof node.width === 'number' ? node.width : CELL_W,
+        height: typeof node.height === 'number' ? node.height : CELL_H
+      });
       var box = {
-        minX: node.x,
-        minY: node.y,
-        maxX: node.x + (typeof node.width === 'number' ? node.width : CELL_W),
-        maxY: node.y + (typeof node.height === 'number' ? node.height : CELL_H)
+        minX: frame.x,
+        minY: frame.y,
+        maxX: frame.x + frame.width,
+        maxY: frame.y + frame.height
       };
       bounds = bounds
         ? {
@@ -12111,13 +12185,7 @@
     // Home they joined (FR-17).
     var district = groupId ? renderedDistrict(groupId) : null;
     if (district) {
-      var chrome = COMPACT_HOME_HEADER_CLEARANCE + LIBRARY_BADGE_CLEARANCE;
-      bounds = {
-        minX: Math.min(bounds.minX, district.x),
-        minY: Math.min(bounds.minY, district.y - chrome),
-        maxX: Math.max(bounds.maxX, district.x + district.width),
-        maxY: Math.max(bounds.maxY, district.y + district.height)
-      };
+      bounds = placedBounds(lastWorldLayout.nodes.concat(district), workspaceIds.concat(groupId));
     }
     var framed = fitBounds(
       bounds,

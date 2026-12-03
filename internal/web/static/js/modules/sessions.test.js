@@ -2967,18 +2967,14 @@ test('the shared entry point creates one generation-fenced creator context befor
 
   manager.showAddWorkspaceModal({
     kind: 'group',
-    entryPoint: 'tree_new_group',
-    selection: { ids: ['parent'], names: ['Parent'] }
+    entryPoint: 'tree_new_group'
   });
 
   assert.equal(contexts.length, 1);
   assert.equal(contexts[0].generation, 1);
   assert.equal(contexts[0].kind, 'group');
   assert.equal(contexts[0].entryPoint, 'tree_new_group');
-  assert.deepEqual(JSON.parse(JSON.stringify(contexts[0].selection)), {
-    ids: ['parent'],
-    names: ['Parent']
-  });
+  assert.equal(contexts[0].selection, undefined, 'New Group opens without a selection');
   assert.equal(manager.workspaceCreatorContext.kind, 'group');
 });
 

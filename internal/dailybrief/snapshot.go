@@ -157,6 +157,10 @@ type Snapshot struct {
 	// before CalendarEvents was capped.
 	CalendarMeetingCount int
 	CalendarOverlapCount int
+	// Weather is the brief's host-written weather check (weather.go), set by
+	// the generation wiring after BuildSnapshot. It is never part of the
+	// synthesis prompt. Nil when weather is off or not checked today.
+	Weather *BriefWeather
 	// Gaps names data sources that could not be read (an inaccessible
 	// workspace, a failed opportunity/session query, a failed email read, ...)
 	// so a missing source is never silently presented as "no activity"

@@ -7,6 +7,8 @@ import (
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/personalhq"
+	"github.com/johnjallday/ori-agent/internal/projecttemplates"
+	"github.com/johnjallday/ori-agent/internal/userprofile"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 	"github.com/johnjallday/ori-agent/internal/workspaceroles"
 )
@@ -40,6 +42,20 @@ func (h *Handler) GetWorkspaceRoles(w http.ResponseWriter, r *http.Request) {
 // declared roles come from, who currently holds them, and how to resolve an
 // agent's identity.
 func (h *Handler) buildWorkspaceRoster(current *workspace.Workspace) workspaceroles.Roster {
+	if hasDeferredGroupManager(current) {
+		roles := workspaceroles.FromTemplateAgents(deferredGroupTeam(current.Name).Agents)
+		// Never implicitly reuse a profile belonging to a previous group of
+		// the same name. The commit still checks the person's chosen name.
+		roles[0].Proposed.Name = h.proposeWorkspaceManagerName(current.Name)
+		roles[0].Scope = workspaceroles.ScopeHome
+		roles[0].Description = "The manager works with this group’s files and notes, not the contents of its member workspaces."
+		r := workspaceroles.Build(workspaceroles.Input{
+			WorkspaceID: current.ID, ViewScope: workspaceroles.ScopeHome, Roles: roles,
+			Attachments: workspaceRosterAttachments(current), ExplicitRoleIDs: true, Lookup: h.lookupRoleAgentIdentity,
+		})
+		r.ManagerSetupRequired = r.FilledCount == 0
+		return r
+	}
 	if uses, legacy := h.managerSlot(current); uses {
 		in := managerRosterInput(current, legacy)
 		in.Roles = workspaceroles.FromTemplateAgents(h.storedBlankWorkspaceTeam(current).Agents)
@@ -59,6 +75,25 @@ func (h *Handler) buildWorkspaceRoster(current *workspace.Workspace) workspacero
 		EntryFillsPrimary: workspaceEntryIsPersonalAssistant(current),
 		Lookup:            h.lookupRoleAgentIdentity,
 	})
+}
+
+// Only selection groups defer their manager until first use. Program Homes
+// and groups with reviewed rosters keep their existing staffing contracts.
+func hasDeferredGroupManager(ws *workspace.Workspace) bool {
+	if ws == nil || ws.Kind != "group" || ws.GetAssistantProgramState() != nil || ws.GetAssistantProjectLink() != nil {
+		return false
+	}
+	v, _ := ws.GetSharedData(deferredGroupManagerKey)
+	return v == true
+}
+
+const groupManagerRoleID = "group-manager"
+
+func deferredGroupTeam(name string) projecttemplates.Template {
+	tpl := groupRosterTemplate(name)
+	tpl.Agents[0].HostRoleID = groupManagerRoleID
+	tpl.Agents[0].HostRoleLabel = "Group manager"
+	return tpl
 }
 
 // workspaceEntryIsPersonalAssistant reports whether the workspace is a Personal
@@ -178,10 +213,30 @@ func workspaceRosterViewScope(current *workspace.Workspace) workspaceroles.Scope
 	return workspaceroles.ScopeProject
 }
 
+// OrdinaryWorkspace is a workspace that is not a group, the Personal HQ, the
+// personal assistant's own, a Home, or a project inside a Home. Those have
+// their own staffing and folder flows; a folder linked to them stays a plain
+// link (link-folder-look).
+func (h *Handler) OrdinaryWorkspace(ws *workspace.Workspace) bool {
+	return ws != nil && ws.Kind != "group" && ws.Designation != "personal_hq" && !workspaceEntryIsPersonalAssistant(ws) && !h.workspaceIsAssistantProgram(ws)
+}
+
+// LinkedLookOwner is who a linked folder's look belongs to: the workspace's
+// owner, or the local user for a workspace saved without one.
+func LinkedLookOwner(ws *workspace.Workspace) string {
+	if ws == nil {
+		return ""
+	}
+	if owner := strings.TrimSpace(ws.OwnerUserID); owner != "" {
+		return owner
+	}
+	return userprofile.LocalUserID
+}
+
 // managerSlot is host policy for ordinary projects. HQ, groups and linked or
 // specialized projects have their own staffing and recovery flows.
 func (h *Handler) managerSlot(ws *workspace.Workspace) (uses, legacy bool) {
-	if ws == nil || ws.Kind == "group" || ws.Designation == "personal_hq" || workspaceEntryIsPersonalAssistant(ws) || h.workspaceIsAssistantProgram(ws) {
+	if !h.OrdinaryWorkspace(ws) {
 		return false, false
 	}
 	p := h.workspaceTemplateProvenance(ws)
@@ -218,6 +273,14 @@ func (h *Handler) managerLookup(ws *workspace.Workspace, legacy bool) func(strin
 // NeedsManagerSetup is shared by the browser route and agent work admission.
 // A specialist or a stale role binding cannot substitute for the manager.
 func (h *Handler) NeedsManagerSetup(ws *workspace.Workspace) bool {
+	if hasDeferredGroupManager(ws) {
+		holder := currentRoleHolder(ws, groupManagerRoleID)
+		if holder == "" {
+			return true
+		}
+		_, found := h.lookupRoleAgentIdentity(holder)
+		return !found
+	}
 	uses, legacy := h.managerSlot(ws)
 	if !uses {
 		return false
