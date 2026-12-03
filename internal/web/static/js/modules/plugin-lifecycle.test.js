@@ -272,6 +272,42 @@ test('the disclosure names the Homes a plugin adds', () => {
   assert.equal(PL.isEmptyTrust(PL.trustModel({ AssistantProgramHomes: ['home'] })), false);
 });
 
+// home-song-tree R6: a declared file tree is said as columns on the Files tab
+// of the plugin's Home, with their headings, that the Home opens on that tab
+// and that Ori draws it; nothing of a page (tab, reads, hosts) is listed.
+test('the disclosure words a declared file tree as columns on Files', () => {
+  const PL = load(async () => jsonResponse(200, {}));
+  const report = { Dashboard: { FileTree: { Columns: ['Last saved', '<i>Tempo</i>'] } } };
+  const model = PL.trustModel(report);
+  assert.equal(PL.isEmptyTrust(model), false);
+  assert.equal(PL.trustSummary(model), 'columns on Files');
+  const root = PL.renderTrustReport(report);
+  const text = root.textContent;
+  assert.match(text, /Adds columns to the Files tab on its Home: Last saved, <i>Tempo<\/i>/);
+  assert.match(
+    text,
+    /The Home opens on that tab\. Ori draws it: the plugin runs no code in it and nothing is sent to the plugin\./
+  );
+  assert.doesNotMatch(text, /full-page tab|Reads (nothing )?from the workspace/);
+  assert.ok(
+    !root.descendants().some(node => node.tagName === 'I'),
+    'headings are text, not markup'
+  );
+  assert.equal(
+    root
+      .descendants()
+      .find(node => node.tagName === 'DETAILS' && /columns to Files/.test(node.textContent)).open,
+    true
+  );
+  // The installed record's lower-case shape normalizes the same way; a tree
+  // with no columns is nothing to describe.
+  assert.equal(
+    JSON.stringify(PL.dashboardModel({ file_tree: { columns: ['Tempo'] } })),
+    JSON.stringify({ fileTree: { columns: ['Tempo'] } })
+  );
+  assert.equal(PL.dashboardModel({ FileTree: { Columns: [] } }), null);
+});
+
 // Plugin dashboards PRD 14: the prompt says the plugin adds a full-page tab,
 // names it, and lists each data group in plain words; the section starts open
 // because what a page reads is access being granted.

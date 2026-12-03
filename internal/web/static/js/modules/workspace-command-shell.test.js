@@ -34,7 +34,8 @@ test('declared destinations use their own host, never a nested Plans insertion a
     };
     entry.render();
     assert.equal(inserted.length, 1, 'one declaration-owned Home, not a duplicate profile link');
-    assert.equal(inserted[0].textContent, '<Research & planning>');
+    // On the Home itself the link says what its page holds (home-song-tree R36).
+    assert.equal(inserted[0].textContent, 'Team and settings');
     assert.equal(inserted[0].href, '/workspaces/research/assistant');
   } finally {
     globalThis.document = previous;
@@ -107,7 +108,6 @@ test('plugin dashboard tabs follow Ori views and the user Dashboard, escaped', (
   const html = workspaceNavigationHTML({
     mode: 'plugin:dashboard-demo',
     dashboard: true,
-    musicHome: true,
     pluginDashboards: [
       { mode: 'plugin:dashboard-demo', label: 'Releases' },
       { mode: 'plugin:other', label: '<img src=x onerror=alert(1)>' }
@@ -117,9 +117,10 @@ test('plugin dashboard tabs follow Ori views and the user Dashboard, escaped', (
     Array.from(html.matchAll(/data-cmd-view-mode="([^"]+)"/g), m => m[1]),
     ['details', 'map', 'files', 'tickets', 'dashboard', 'plugin:dashboard-demo', 'plugin:other']
   );
-  // The Music Home's own names are untouched.
-  assert.match(html, /data-cmd-view-mode="details" aria-pressed="false">Dashboard</);
-  assert.match(html, /data-cmd-view-mode="dashboard" aria-pressed="false">Custom dashboard</);
+  // Every workspace, a Home included, names its first tab Overview and the
+  // person's own tab Dashboard (home-song-tree R33).
+  assert.match(html, /data-cmd-view-mode="details" aria-pressed="false">Overview</);
+  assert.match(html, /data-cmd-view-mode="dashboard" aria-pressed="false">Dashboard</);
   assert.match(
     html,
     /data-cmd-view-mode="plugin:dashboard-demo" data-cmd-plugin-dashboard aria-pressed="true"/

@@ -22,13 +22,13 @@ func TestBuiltInHomeProviderMatchesTheProjectIntegrationThatReferencesIt(t *test
 			provider.ProgramID, provider.HomeSchemaVersion, integration.ExpectedProgramID, integration.ExpectedProgramSchema)
 	}
 	// The fallback is the commit the published tag peels to, not the candidate.
-	if provider.MinimumVersion != "0.7.0" || provider.FallbackCommit != "d1f1fafd090d9e3ae53c5c10fb63a996eb35ca2a" ||
+	if provider.MinimumVersion != "0.8.0" || provider.FallbackCommit != "125e37c1755c923eb95938573ab7d1f682101280" ||
 		provider.ExpectedProtocol != plugin.SurfaceProtocolVersion {
 		t.Fatalf("reviewed Home provider floor drifted: %#v", provider)
 	}
 	if strings.Join(provider.RequiredHostFeatures, ",") != strings.Join([]string{
 		plugin.HostFeatureHomeCreationNameV1, plugin.HostFeatureHomeProfileV1, plugin.HostFeatureHomeSheetV1, plugin.HostFeatureIndependentProgramHomesV1,
-		plugin.HostFeatureProjectCardWordsV1, plugin.HostFeatureResourceWorkspacesV1,
+		plugin.HostFeaturePluginDashboardTreeV1, plugin.HostFeatureProjectCardWordsV1, plugin.HostFeatureResourceWorkspacesV1,
 	}, ",") {
 		t.Fatalf("required host features = %v", provider.RequiredHostFeatures)
 	}
@@ -117,7 +117,7 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 				RequiresHostFeatures: []string{
 					plugin.HostFeatureIndependentProgramHomesV1, plugin.HostFeatureHomeProfileV1,
 					plugin.HostFeatureResourceWorkspacesV1, plugin.HostFeatureProjectCardWordsV1, plugin.HostFeatureHomeCreationNameV1,
-					plugin.HostFeatureHomeSheetV1,
+					plugin.HostFeatureHomeSheetV1, plugin.HostFeaturePluginDashboardTreeV1,
 				},
 				AssistantProgramHomes: []projecttemplates.AssistantProgramHome{{ID: provider.ProgramID, SchemaVersion: provider.HomeSchemaVersion, Version: 1}},
 			},
@@ -158,6 +158,13 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 			d.WorkspaceSurfaces.RequiresHostFeatures = []string{plugin.HostFeatureIndependentProgramHomesV1,
 				plugin.HostFeatureHomeProfileV1, plugin.HostFeatureResourceWorkspacesV1, plugin.HostFeatureProjectCardWordsV1,
 				plugin.HostFeatureHomeCreationNameV1}
+		}, ReleaseRejected},
+		// A 0.7.0-shaped release (the sheet, no tree) cannot pass as the 0.8.0
+		// floor (home-song-tree 4.4).
+		"previous six-feature manifest at the new version": {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) {
+			d.WorkspaceSurfaces.RequiresHostFeatures = []string{plugin.HostFeatureIndependentProgramHomesV1,
+				plugin.HostFeatureHomeProfileV1, plugin.HostFeatureResourceWorkspacesV1, plugin.HostFeatureProjectCardWordsV1,
+				plugin.HostFeatureHomeCreationNameV1, plugin.HostFeatureHomeSheetV1}
 		}, ReleaseRejected},
 		"another Home": {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) {
 			d.WorkspaceSurfaces.AssistantProgramHomes[0].ID = "another-home"

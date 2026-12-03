@@ -32,15 +32,20 @@ const (
 	dashboardIconToken = "grid"
 )
 
-// ContributedDashboard is a plugin's own page, shown as an extra workspace tab
-// in the same sandboxed frame a user dashboard uses. It is inert manifest
-// data: the entry file is resolved against the trusted install directory by the
-// lifecycle, never by the browser.
+// ContributedDashboard is either a plugin's own page, shown as an extra
+// workspace tab in the same sandboxed frame a user dashboard uses, or a declared
+// file tree (FileTree), which Ori draws as columns on its Files tab. It is inert
+// manifest data: a page's entry file is resolved against the trusted install
+// directory by the lifecycle, never by the browser.
 type ContributedDashboard struct {
-	// Label is the tab's visible name.
-	Label string `json:"label"`
+	// Label is the tab's visible name. A file tree has none.
+	Label string `json:"label,omitempty"`
 	// EntryAsset is the dashboard's HTML file, relative to the plugin folder.
-	EntryAsset string `json:"entry_asset"`
+	// A file tree has none.
+	EntryAsset string `json:"entry_asset,omitempty"`
+	// FileTree declares a file tree instead of a page. It requires
+	// plugin_dashboard_tree_v1 and none of the page's fields.
+	FileTree *DashboardFileTree `json:"file_tree,omitempty"`
 	// Reads names the workspace data groups the page may read
 	// (workspacedashboard.DataGroups). Anything else is refused.
 	Reads []string `json:"reads,omitempty"`
@@ -80,18 +85,20 @@ type DashboardKeySpec struct {
 // PublicDashboard is the executable-free projection used by list and preview
 // APIs.
 type PublicDashboard struct {
-	Label string             `json:"label"`
-	Reads []string           `json:"reads,omitempty"`
-	Hosts []DashboardHost    `json:"hosts,omitempty"`
-	Keys  []DashboardKeySpec `json:"keys,omitempty"`
+	Label    string             `json:"label,omitempty"`
+	Reads    []string           `json:"reads,omitempty"`
+	Hosts    []DashboardHost    `json:"hosts,omitempty"`
+	Keys     []DashboardKeySpec `json:"keys,omitempty"`
+	FileTree *DashboardFileTree `json:"file_tree,omitempty"`
 }
 
 // Public projects the dashboard without its file path.
 func (d ContributedDashboard) Public() PublicDashboard {
 	return PublicDashboard{
 		Label: d.Label, Reads: append([]string(nil), d.Reads...),
-		Hosts: append([]DashboardHost(nil), d.Hosts...),
-		Keys:  append([]DashboardKeySpec(nil), d.Keys...),
+		Hosts:    append([]DashboardHost(nil), d.Hosts...),
+		Keys:     append([]DashboardKeySpec(nil), d.Keys...),
+		FileTree: d.FileTree.Clone(),
 	}
 }
 
@@ -123,16 +130,19 @@ func validateDashboard(c *SurfaceContribution) error {
 	}
 	const component = "dashboard"
 	dashboard := c.Dashboard
+	for _, capability := range c.Capabilities {
+		if capability.ID == DashboardCapabilityID {
+			return contributionError(CodeComponentDuplicate, component, "capabilities", "a manifest with a dashboard cannot also declare a capability named dashboard", nil)
+		}
+	}
+	if dashboard.FileTree != nil {
+		return validateDashboardFileTree(c)
+	}
 	if invalidText(dashboard.Label, 120, false) || utf8.RuneCountInString(dashboard.Label) > maxDashboardLabelRunes {
 		return contributionError(CodeContributionInvalid, component, "label", "dashboard label must be 1-40 characters of plain text", nil)
 	}
 	if !safeContributionPath(dashboard.EntryAsset) || path.Ext(dashboard.EntryAsset) != ".html" {
 		return contributionError(CodeAssetPathInvalid, component, "entry_asset", "entry asset must be a safe relative HTML path", nil)
-	}
-	for _, capability := range c.Capabilities {
-		if capability.ID == DashboardCapabilityID {
-			return contributionError(CodeComponentDuplicate, component, "capabilities", "a manifest with a dashboard cannot also declare a capability named dashboard", nil)
-		}
 	}
 	seenGroups := make(map[string]struct{}, len(dashboard.Reads))
 	for _, group := range dashboard.Reads {

@@ -355,8 +355,10 @@ func (l *SurfaceLifecycle) registration(installed InstalledPlugin) (workspacesur
 	}
 	// The dashboard shares the owner's one registration, so disable, update and
 	// uninstall unregister it with everything else at the exact same generation
-	// fence, and an unavailable plugin publishes it without a binding.
-	if contribution.Dashboard != nil {
+	// fence, and an unavailable plugin publishes it without a binding. A
+	// declared file tree registers nothing: Ori's Files view draws it, so there
+	// is no tab, frame or session to register.
+	if contribution.Dashboard != nil && !contribution.Dashboard.IsFileTree() {
 		var service *dashboardService
 		if serviceID := contribution.Dashboard.ServiceID; serviceID != "" && unavailable == "" {
 			// A page that calls its plugin's own operations needs that

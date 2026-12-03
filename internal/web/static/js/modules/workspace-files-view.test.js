@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { previewHTML, readPreview, WorkspaceFilesView } from './workspace-files-view.js';
+import {
+  previewHTML,
+  readPreview,
+  treeCellText,
+  treeColumns,
+  WorkspaceFilesView
+} from './workspace-files-view.js';
 import {
   filesToRows,
   FILE_PREVIEW_LIMIT,
@@ -180,6 +186,136 @@ test('a failed optional Home marks read leaves the directory listing and its sel
   await view.readMarks();
   assert.equal(view.marks, undefined);
   assert.equal(view.sections.get('folder'), state);
+});
+
+// home-song-tree R9 to R14: a declared tree's columns come from the marks
+// answer; values show only on rows Files marks as songs, formatted by the
+// Project shelf's code, and an unknown value is an empty cell.
+const TREE_MARKS = {
+  songs: { 'song-ws': 'ref' },
+  projects: { stamp: 'entry-1' },
+  tree: {
+    columns: [
+      { id: 'last_saved', label: 'Last saved', kind: 'last_saved' },
+      { id: 'tempo_bpm', label: 'Tempo', kind: 'tempo' },
+      { id: 'length_seconds', label: 'Length', kind: 'length' },
+      { id: 'track_count', label: 'Tracks', kind: 'track_count' }
+    ]
+  },
+  values: {
+    songs: {
+      'song-ws': {
+        last_saved_at: new Date().toISOString(),
+        facts: { tempo_bpm: 92, tempo_varies: true, length_seconds: 221, track_count: 14 }
+      }
+    },
+    projects: { 'entry-1': { facts: { track_count: 3 } } }
+  }
+};
+
+test('a declared tree’s columns come only from the marks answer', () => {
+  assert.equal(treeColumns(null), null);
+  assert.equal(treeColumns({ can_set_up: true }), null);
+  assert.equal(treeColumns({ tree: { columns: [] } }), null);
+  assert.deepEqual(
+    treeColumns(TREE_MARKS).map(column => column.kind),
+    ['last_saved', 'tempo', 'length', 'track_count']
+  );
+});
+
+test('a song row’s values are written as the shelf writes them, unknown ones left empty', () => {
+  const [saved, tempo, length, tracks] = TREE_MARKS.tree.columns;
+  const song = TREE_MARKS.values.songs['song-ws'];
+  assert.equal(treeCellText(song, saved), 'Saved today');
+  assert.equal(treeCellText(song, tempo), '92, varies');
+  assert.equal(treeCellText(song, length), '3:41');
+  assert.equal(treeCellText(song, tracks), '14');
+  const sparse = TREE_MARKS.values.projects['entry-1'];
+  assert.equal(treeCellText(sparse, saved), '');
+  assert.equal(treeCellText(sparse, tempo), '');
+  assert.equal(treeCellText(sparse, tracks), '3');
+  assert.equal(treeCellText(null, tempo), '');
+});
+
+test('only rows Files marks as songs get values; every row keeps aligned cells', () => {
+  const view = new WorkspaceFilesView({}, { id: 'home' });
+  view.marks = TREE_MARKS;
+  const columns = treeColumns(TREE_MARKS);
+  const onMap = view.rowCellsHTML({ id: 'a', song: 'song-ws' }, columns);
+  assert.match(onMap, /<span class="visually-hidden">Tempo: <\/span>92, varies/);
+  assert.match(onMap, /<span class="visually-hidden">Tracks: <\/span>14/);
+  const notSetUp = view.rowCellsHTML({ id: 'b', project: 'entry-1' }, columns);
+  assert.match(notSetUp, /Tracks: <\/span>3/);
+  const plain = view.rowCellsHTML({ id: 'c', kind: 'linkedFolder' }, columns);
+  assert.equal((plain.match(/class="wf-cell"/g) || []).length, 4);
+  assert.doesNotMatch(plain, /visually-hidden/);
+  // A key no mark holds shows nothing, even if a value were sent for it.
+  assert.doesNotMatch(view.rowCellsHTML({ id: 'd', song: 'other' }, columns), /visually-hidden/);
+});
+
+test('the heading row and the wider tree follow the marks, and go with them', () => {
+  const classes = new Set();
+  const head = { hidden: true, innerHTML: '' };
+  const view = new WorkspaceFilesView(
+    { classList: { toggle: (name, on) => (on ? classes.add(name) : classes.delete(name)) } },
+    { id: 'home' }
+  );
+  view.columnsHead = head;
+  view.marks = TREE_MARKS;
+  assert.equal(view.paintColumnsHead().length, 4);
+  assert.equal(head.hidden, false);
+  assert.match(
+    head.innerHTML,
+    /data-tree-sort="name"[^>]*>Name<.*>Last saved<.*>Tempo<.*>Length<.*>Tracks</
+  );
+  assert.ok(classes.has('wf-columned'));
+  // The plugin turned off: the next marks answer has no tree.
+  view.marks = { songs: {}, projects: {} };
+  assert.equal(view.paintColumnsHead(), null);
+  assert.equal(head.hidden, true);
+  assert.equal(head.innerHTML, '');
+  assert.ok(!classes.has('wf-columned'));
+});
+
+// R8: the Plugins page's announcement, in this tab or another, re-reads the
+// marks at once; a workspace that is not a Home reads nothing.
+test('a plugin change re-reads a Home’s marks at once', () => {
+  const channels = [];
+  const saved = globalThis.BroadcastChannel;
+  globalThis.BroadcastChannel = class {
+    constructor(name) {
+      this.name = name;
+      this.listeners = [];
+      this.closed = false;
+      channels.push(this);
+    }
+    addEventListener(type, listener) {
+      if (type === 'message') this.listeners.push(listener);
+    }
+    close() {
+      this.closed = true;
+    }
+  };
+  try {
+    const view = new WorkspaceFilesView({}, { id: 'home' });
+    view.controller = new AbortController();
+    let reads = 0;
+    view.readMarks = async () => {
+      reads++;
+    };
+    view.watchPlugins({ signal: view.controller.signal });
+    assert.equal(channels[0].name, 'ori-plugins');
+    view.home = false;
+    channels[0].listeners.forEach(listener => listener({ data: { type: 'plugins-changed' } }));
+    assert.equal(reads, 0);
+    view.home = true;
+    channels[0].listeners.forEach(listener => listener({ data: { type: 'plugins-changed' } }));
+    assert.equal(reads, 1);
+    view.controller.abort();
+    assert.equal(channels[0].closed, true);
+  } finally {
+    globalThis.BroadcastChannel = saved;
+  }
 });
 
 test('restoring keyboard focus alone does not read the focused note', () => {
@@ -464,4 +600,83 @@ test('project actions go on the project folder’s row', () => {
   view.doors.projectEntry = () => ({ dirId: '', html: '<div>actions</div>' });
   view.readProject();
   assert.equal(view.projectRowId(), 'album');
+});
+
+// home-song-tree R20, R21, R24: a song row carries its one action; a plain row
+// none. Plain Files (no tree) gets no buttons at all.
+test('a declared tree’s song rows carry their one action and other rows none', () => {
+  const view = new WorkspaceFilesView({}, { id: 'home' });
+  view.marks = {
+    ...TREE_MARKS,
+    can_set_up: true,
+    read_only: false,
+    project_app: { name: 'REAPER', format: 'reaper' },
+    values: {
+      ...TREE_MARKS.values,
+      songs: {
+        'song-ws': { ...TREE_MARKS.values.songs['song-ws'], entry_id: 'e-1', format: 'reaper' }
+      }
+    }
+  };
+  const columns = treeColumns(view.marks);
+  assert.match(
+    view.rowCellsHTML({ id: 'a', song: 'song-ws' }, columns),
+    /data-row-action="open">Open in REAPER</
+  );
+  assert.match(
+    view.rowCellsHTML({ id: 'b', project: 'entry-1' }, columns),
+    /data-row-action="setup">Set up</
+  );
+  assert.doesNotMatch(
+    view.rowCellsHTML({ id: 'c', kind: 'linkedFolder' }, columns),
+    /data-row-action/
+  );
+});
+
+// R19: a picked sort lasts the visit; one whose column no longer shows (the
+// switch turned off) gives way to the opening sort, then to name order.
+test('the tree’s sort falls back when its column no longer shows', () => {
+  const view = new WorkspaceFilesView({}, { id: 'home' });
+  assert.equal(view.treeSortNow(), null, 'no tree, no sort');
+  view.marks = {
+    ...TREE_MARKS,
+    tree: { ...TREE_MARKS.tree, sort: { column: 'tempo_bpm', direction: 'asc' } }
+  };
+  assert.deepEqual(view.treeSortNow(), { column: 'tempo_bpm', direction: 'asc' });
+  view.treeSort = { column: 'track_count', direction: 'desc' };
+  assert.deepEqual(view.treeSortNow(), { column: 'track_count', direction: 'desc' });
+  view.marks = {
+    ...view.marks,
+    tree: { columns: [TREE_MARKS.tree.columns[0]], sort: { column: 'tempo_bpm', direction: 'asc' } }
+  };
+  assert.deepEqual(view.treeSortNow(), { column: 'name', direction: 'asc' });
+});
+
+// R25: Escape closes the panel beside a declared tree and gives focus back to
+// the row that opened it; plain Files ignores Escape.
+test('Escape closes a declared tree’s panel and focus goes back to the row', () => {
+  const classes = new Set(['wf-reading']);
+  const view = new WorkspaceFilesView(
+    { classList: { remove: name => classes.delete(name) } },
+    { id: 'home' }
+  );
+  view.tree = { scrollTop: 0 };
+  view.selected = { id: 'song-row' };
+  view.showPreview = true;
+  const focused = [];
+  view.focusRow = key => focused.push(key);
+  let prevented = false;
+  const escape = {
+    key: 'Escape',
+    target: { closest: () => null },
+    preventDefault: () => (prevented = true)
+  };
+  view.escapePanel(escape);
+  assert.equal(view.showPreview, true, 'plain Files leaves Escape alone');
+  view.marks = TREE_MARKS;
+  view.escapePanel(escape);
+  assert.equal(prevented, true);
+  assert.equal(view.showPreview, false);
+  assert.ok(!classes.has('wf-reading'));
+  assert.deepEqual(focused, ['song-row']);
 });

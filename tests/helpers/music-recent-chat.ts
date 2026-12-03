@@ -113,7 +113,7 @@ export async function recentManagerChat(request: APIRequestContext) {
     await json(await request.post(`${home}/rename`, { data: { name: 'Session Writing Room' } }));
     const ws = await json(await request.get(home));
     expect(ws.name).toBe('Session Writing Room');
-    ownerRoute = `/workspaces/${ws.folder_slug}?mode=details#reaper-recent-projects`;
+    ownerRoute = `/workspaces/${ws.folder_slug}/assistant#reaper-recent-projects`;
     const manager = ws.agent_instances.find(
       (i: { role_id: string }) => i.role_id === 'portfolio_manager'
     ).name;

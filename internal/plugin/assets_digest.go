@@ -32,7 +32,8 @@ func resolvePluginAssetDigest(descriptor PluginDescriptor) (string, error) {
 	// A dashboard's files are browser code like any surface's, so they are in
 	// the digest: changing the page changes the fingerprint, which is both the
 	// frame's asset version and what makes an update ask again.
-	if dashboard := descriptor.WorkspaceSurfaces.Dashboard; dashboard != nil {
+	// A declared file tree has no files: its declaration is in the manifest.
+	if dashboard := descriptor.WorkspaceSurfaces.Dashboard; dashboard != nil && !dashboard.IsFileTree() {
 		entries = append(entries, dashboard.EntryAsset)
 	}
 	for _, entry := range entries {

@@ -38,10 +38,10 @@ var builtInEntries = mustRegistry([]Entry{
 // tag. See docs/architecture/independent-program-homes.md for release evidence.
 var builtInHomeProviders = mustHomeProviders([]HomeProvider{
 	{
-		Key: "music_project_management", PluginID: "music-project-management", MinimumVersion: "0.7.0",
+		Key: "music_project_management", PluginID: "music-project-management", MinimumVersion: "0.8.0",
 		DisplayName:      "Music Project Management",
 		SourceRepository: "https://github.com/johnjallday/music-project-management",
-		FallbackCommit:   "d1f1fafd090d9e3ae53c5c10fb63a996eb35ca2a", SourceFormat: reviewedClaudeFormat,
+		FallbackCommit:   "125e37c1755c923eb95938573ab7d1f682101280", SourceFormat: reviewedClaudeFormat,
 		PublisherLabel: "Ori", SourceLabel: "johnjallday/music-project-management",
 		ProgramID: "music-producer-assistant", HomeSchemaVersion: 1,
 		RequiredHostFeatures: []string{
@@ -51,6 +51,7 @@ var builtInHomeProviders = mustHomeProviders([]HomeProvider{
 			"project_card_words_v1",
 			"home_creation_name_v1",
 			"home_sheet_v1",
+			"plugin_dashboard_tree_v1",
 		},
 		ExpectedProtocol: 1,
 		ReleaseReady:     true,

@@ -236,7 +236,6 @@ export function capabilityAccessHTML(c) {
 export function overviewHTML(c) {
   return (
     '<div class="ws-cmd-layout ws-cmd-overview"><main class="ws-cmd-main">' +
-    (c.musicHome ? '<div data-music-dashboard-slot></div>' : '') +
     c.renderWorkFirst() +
     c.renderUnstaffedBanner() +
     c.renderMissionPanel() +

@@ -40,7 +40,18 @@ export class AssistantProgramEntry {
     const host = document.querySelector('[data-cmd-program-destinations]');
     if (!host) return;
     const homeName = String(this.program?.declaration?.station_name || '').trim() || 'Team Home';
-    this.addLink(host, 'assistantProgramEntry', 'assistant', homeName, `Open ${homeName}`);
+    // On a Home the link opens its page of sections, so it says what is there
+    // (home-song-tree R36); on a song's own workspace it still names the Home
+    // it belongs to (R39).
+    if (this.program?.is_station === true)
+      this.addLink(
+        host,
+        'assistantProgramEntry',
+        'assistant',
+        'Team and settings',
+        `Open ${homeName} team and settings`
+      );
+    else this.addLink(host, 'assistantProgramEntry', 'assistant', homeName, `Open ${homeName}`);
     if (this.program?.resource_workspace) {
       this.addLink(
         host,

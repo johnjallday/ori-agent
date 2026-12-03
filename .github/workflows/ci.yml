@@ -209,38 +209,31 @@ jobs:
 
   test-unit-run:
     needs: unit-scope
-    if: needs.unit-scope.outputs.mode == 'full'
-    name: Unit execution (${{ matrix.os }}, ${{ matrix.shard }})
-    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
+    # Still build the server if scope selection fails; the unit gates reject that run.
+    if: ${{ !cancelled() }}
+    name: ${{ matrix.shard == 'platform' && 'Build (macos-latest, go.mod)' || format('Unit execution (ubuntu-latest, {0})', matrix.shard) }}
+    runs-on: ${{ matrix.shard == 'platform' && 'macos-latest' || 'ubuntu-24.04' }}
     permissions:
       contents: read
     env:
       # Actions owns these ephemeral runner caches; do not prune them before save.
       ORI_SKIP_CACHE_PRUNE: '1'
-      ORI_UNIT_SHARD: ${{ matrix.os == 'ubuntu-latest' && matrix.shard || '' }}
-      ORI_UNIT_SHARD_COUNT: ${{ matrix.os == 'ubuntu-latest' && '4' || '' }}
+      ORI_UNIT_SHARD: ${{ matrix.shard != 'platform' && matrix.shard || '' }}
+      ORI_UNIT_SHARD_COUNT: ${{ matrix.shard != 'platform' && '4' || '' }}
       # The Ubuntu shards run every package under the race detector, always. On
       # pull requests the macOS leg runs its platform packages without it: the
       # race detector cost most of that leg's ~13 minutes and is not where its
       # macOS-only value lies. Pushes (dev, release branches) keep it, so a
       # macOS-only race still turns dev red before any release is cut. The
       # runner refuses 0 outside the macOS platform scope.
-      ORI_UNIT_RACE: ${{ matrix.os == 'macos-latest' && github.event_name == 'pull_request' && '0' || '1' }}
+      ORI_UNIT_RACE: ${{ matrix.shard == 'platform' && github.event_name == 'pull_request' && '0' || '1' }}
     strategy:
       # Run every shard to completion; a failing sibling must not hide evidence.
       fail-fast: false
       matrix:
-        include:
-          - os: ubuntu-latest
-            shard: '1'
-          - os: ubuntu-latest
-            shard: '2'
-          - os: ubuntu-latest
-            shard: '3'
-          - os: ubuntu-latest
-            shard: '4'
-          - os: macos-latest
-            shard: platform
+        # Acquire one Mac for the required server build and (full scope only)
+        # platform tests. Do not allocate Linux unit shards on fast paths.
+        shard: ${{ fromJSON(needs.unit-scope.outputs.mode == 'full' && '["1","2","3","4","platform"]' || '["platform"]') }}
 
     steps:
       - name: Checkout code
@@ -250,10 +243,11 @@ jobs:
         uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-          # No overlapping module/build ownership with setup-go's post action.
-          cache: false
+          # Build-only runs use setup-go; unit runs exclusively own their caches.
+          cache: ${{ needs.unit-scope.outputs.mode != 'full' }}
 
       - name: Resolve unit cache identity
+        if: &full_unit_scope needs.unit-scope.outputs.mode == 'full'
         id: unit_cache_identity
         shell: bash
         run: |
@@ -268,6 +262,7 @@ jobs:
       # old namespace actionlint published ~24 MB first; unit jobs then never
       # saved their race compilation. Restore only fully compatible unit work.
       - name: Restore unit modules
+        if: *full_unit_scope
         id: unit_modules
         uses: actions/cache/restore@v4
         with:
@@ -276,6 +271,7 @@ jobs:
         continue-on-error: true
 
       - name: Restore unit build cache
+        if: *full_unit_scope
         id: unit_build
         uses: actions/cache/restore@v4
         with:
@@ -292,6 +288,10 @@ jobs:
       - name: Download dependencies
         run: go mod download
 
+      - name: Build macOS server
+        if: runner.os == 'macOS'
+        run: make build
+
       # Ubuntu partitions the full canonical list with coverage; macOS keeps
       # --platform and skips coverage, which only the Linux merge below ever
       # consumed, and on pull requests also the race detector (ORI_UNIT_RACE
@@ -299,6 +299,7 @@ jobs:
       # fail-closed aggregation jobs below, outside this execution matrix.
       - name: Run unit tests
         id: unit
+        if: *full_unit_scope
         shell: bash
         run: ./scripts/run-unit-tests.sh
 
@@ -353,7 +354,7 @@ jobs:
 
   # Keep both existing required check names and downstream needs: test-unit.
   # Full runs require every shard and complete coverage. A fast PR must have
-  # successfully completed selection/testing and intentionally skipped the matrix.
+  # successfully completed selection/testing and its Mac build-only execution.
   #
   # Both gates run on Linux. The macOS gate only reads needs.test-unit-run's
   # result (the macOS execution itself still runs on macOS, above), so asking
@@ -382,7 +383,7 @@ jobs:
           UNIT_RESULT: ${{ needs.test-unit-run.result }}
         run: |
           case "$SCOPE_RESULT:$MODE:$UNIT_RESULT" in
-            success:full:success|success:affected:skipped|success:docs:skipped|success:devtools:skipped) ;;
+            success:full:success|success:affected:success|success:docs:success|success:devtools:success) ;;
             *) echo "::error::Unexpected unit results: $SCOPE_RESULT:$MODE:$UNIT_RESULT"; exit 1 ;;
           esac
 
@@ -571,7 +572,8 @@ jobs:
     runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # test-unit-run owns the macOS Build check in every scope.
+        os: [ubuntu-latest, windows-latest]
         # Keep this value as a stable required-check label. setup-go reads the
         # real toolchain from go.mod so dependency updates cannot desync CI.
         go-version: ['go.mod']

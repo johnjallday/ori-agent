@@ -35,6 +35,44 @@ import { supportsFolderCopy, copyFolderLabel, openCopyFolder } from './workspace
 import { linkedFolderSign } from './workspace-link-folder.js';
 import { workspacePageURL } from './workspace-routes.js';
 import { diskLayout, placedEntries } from './workspace-files-layout.js';
+import { factCell, lastSavedLabel, openSongChecking } from './library-open.js';
+import {
+  NAME_COLUMN,
+  filling,
+  learnLine,
+  nextSort,
+  openInApp,
+  openingSort,
+  songAction,
+  sortTreeEntries,
+  startFill
+} from './workspace-files-tree.js';
+
+// How often a declared tree re-reads its values while a fill runs (R30).
+const FILL_POLL_MS = 3000;
+const ROW_ACTION = '[data-row-action]';
+
+// The channel the Plugins page announces an enable, disable, update or removal
+// on (plugin-lifecycle.js), so a declared tree's columns go at once (R8).
+const PLUGIN_CHANGE_CHANNEL = 'ori-plugins';
+
+// The declared tree's columns as they may show now, or null. The server sends
+// them only on the Home its plugin provides, and leaves the sheet's columns out
+// while the Home's song-details switch is off (home-song-tree R5, R14).
+export function treeColumns(marks) {
+  const columns = Array.isArray(marks?.tree?.columns) ? marks.tree.columns : [];
+  const shown = columns.filter(column => column?.id && column?.label && column?.kind);
+  return shown.length ? shown : null;
+}
+
+// treeCellText is one song row's value in one column, formatted by the Project
+// shelf's own code: "Saved 3 days ago", "92", "92, varies", "3:41", "14". An
+// unknown value is '' and the cell stays empty (R13).
+export function treeCellText(values, column) {
+  if (!values || !column) return '';
+  if (column.kind === 'last_saved') return lastSavedLabel(values.last_saved_at);
+  return factCell(values.facts, column.kind) || '';
+}
 
 const sections = [
   ['files', 'Files'],
@@ -139,6 +177,9 @@ export class WorkspaceFilesView {
     this.previewVersion = 0;
     this.opening = new Set();
     this.picked = new Map(); // visible rows and the exact tokens originally selected
+    // A sort the person picks in a declared tree lasts for this visit to the
+    // page and is stored nowhere (R19).
+    this.treeSort = null;
   }
 
   enter(root, home = false) {
@@ -158,13 +199,25 @@ export class WorkspaceFilesView {
     }
     this.controller = new AbortController();
     this.readProject();
-    this.host.innerHTML = `<aside class="wf-index"><h2 class="wf-kicker">Contents</h2><div class="wf-doors"><button type="button" class="wf-action" data-add-files>Add files</button><button type="button" class="wf-action" data-link-folder>Link a folder</button>${supportsFolderCopy(root) ? `<button type="button" class="wf-action" data-copy-folder>${copyFolderLabel}</button>` : ''}</div><div class="wf-link-actions" role="group" aria-label="Linked folder" hidden><button type="button" class="wf-action" data-look-folder hidden></button><button type="button" class="wf-action" data-filing-folder hidden></button><button type="button" class="wf-action" data-relink-folder>Relink…</button><button type="button" class="wf-action" data-unlink-folder>Unlink…</button></div><p class="wf-select-hint" hidden>Drag items to a folder, ⌘/Ctrl-click to select, or Shift-click a range.</p><button class="wf-action" type="button" data-color-picked hidden>Folder color…</button><button class="wf-action" type="button" data-move-picked hidden>Move to…</button><button class="wf-action" type="button" data-trash-picked hidden></button><button class="wf-action" type="button" data-copy-notes hidden></button><button class="wf-action" type="button" data-delete-notes hidden></button><div class="wf-trash-status" role="status"></div><button class="wf-action" type="button" data-refresh-trash-folder hidden>Refresh folder</button><div class="wf-tree" role="tree" aria-multiselectable="true" aria-label="${esc(root.name)} contents"></div></aside><article class="wf-preview" aria-label="Item preview"><button type="button" class="wf-back" data-files-back>${iconHTML('back')}Back to files</button><span class="wf-kicker">Preview</span><p class="wf-crumb"></p><h2 tabindex="-1" aria-live="polite" aria-atomic="true"></h2><div class="wf-body"></div></article>`;
+    this.host.innerHTML = `<aside class="wf-index"><h2 class="wf-kicker">Contents</h2><div class="wf-doors"><button type="button" class="wf-action" data-add-files>Add files</button><button type="button" class="wf-action" data-link-folder>Link a folder</button>${supportsFolderCopy(root) ? `<button type="button" class="wf-action" data-copy-folder>${copyFolderLabel}</button>` : ''}</div><div class="wf-link-actions" role="group" aria-label="Linked folder" hidden><button type="button" class="wf-action" data-look-folder hidden></button><button type="button" class="wf-action" data-filing-folder hidden></button><button type="button" class="wf-action" data-relink-folder>Relink…</button><button type="button" class="wf-action" data-unlink-folder>Unlink…</button></div><p class="wf-select-hint" hidden>Drag items to a folder, ⌘/Ctrl-click to select, or Shift-click a range.</p><button class="wf-action" type="button" data-color-picked hidden>Folder color…</button><button class="wf-action" type="button" data-move-picked hidden>Move to…</button><button class="wf-action" type="button" data-trash-picked hidden></button><button class="wf-action" type="button" data-copy-notes hidden></button><button class="wf-action" type="button" data-delete-notes hidden></button><div class="wf-trash-status" role="status"></div><button class="wf-action" type="button" data-refresh-trash-folder hidden>Refresh folder</button><div class="wf-columns" role="group" aria-label="Sort the tree" hidden></div><div class="wf-tree" role="tree" aria-multiselectable="true" aria-label="${esc(root.name)} contents"></div><div class="wf-learn" hidden><span class="wf-learn-text" role="status"></span><button type="button" class="wf-action" data-learn-action hidden></button></div></aside><article class="wf-preview" aria-label="Item preview"><button type="button" class="wf-back" data-files-back>${iconHTML('back')}Back to files</button><button type="button" class="wf-close" data-files-close>Close</button><span class="wf-kicker">Preview</span><p class="wf-crumb"></p><h2 tabindex="-1" aria-live="polite" aria-atomic="true"></h2><div class="wf-body"></div></article>`;
     this.tree = this.host.querySelector('[role="tree"]');
+    this.columnsHead = this.host.querySelector('.wf-columns');
     this.article = this.host.querySelector('article');
     const options = { signal: this.controller.signal };
+    // The heading row scrolls sideways with the tree it heads.
+    this.tree.addEventListener?.(
+      'scroll',
+      () => {
+        if (this.columnsHead) this.columnsHead.scrollLeft = this.tree.scrollLeft;
+      },
+      options
+    );
+    this.watchPlugins(options);
     mountWorkspaceFilesSearch(this.host, root, { readPreview, previewHTML, ...options });
     this.host.addEventListener('click', e => this.click(e), options);
     this.tree.addEventListener('keydown', e => this.keydown(e), options);
+    this.tree.addEventListener('dblclick', e => this.doubleClick(e), options);
+    this.host.addEventListener('keydown', e => this.escapePanel(e), options);
     this.tree.addEventListener('contextmenu', e => this.contextMenu(e), options);
     for (const type of ['dragstart', 'dragover', 'dragleave', 'drop', 'dragend'])
       this.tree.addEventListener(type, e => this.drag(e), options);
@@ -195,6 +248,25 @@ export class WorkspaceFilesView {
     this.settleReveal();
   }
 
+  // A plugin turned on, off, updated or removed here or in another browser tab
+  // re-reads the marks, which carry the Home's declared tree: its columns come
+  // or go at once, and the Files tab itself stays (R8).
+  watchPlugins(options) {
+    const reread = () => {
+      if (this.controller && this.home) void this.readMarks();
+    };
+    globalThis.document?.addEventListener?.('ori:capabilities-changed', reread, options);
+    const Channel = globalThis.BroadcastChannel;
+    if (typeof Channel !== 'function') return;
+    try {
+      const channel = new Channel(PLUGIN_CHANGE_CHANNEL);
+      channel.addEventListener?.('message', reread);
+      options.signal.addEventListener?.('abort', () => channel.close?.());
+    } catch {
+      /* Without the channel the columns follow the next read. */
+    }
+  }
+
   async readMarks() {
     const request = (this.marksRequest = {});
     let result;
@@ -218,6 +290,17 @@ export class WorkspaceFilesView {
     this.paintTree();
     this.paintPreview();
     this.syncExpanded();
+    this.watchFill();
+  }
+
+  // While a fill runs, the tree re-reads its values until it ends, then shows
+  // the new numbers without a reload (R30). One timer at a time.
+  watchFill() {
+    if (this.fillTimer || !filling(this.marks)) return;
+    this.fillTimer = setTimeout(() => {
+      this.fillTimer = 0;
+      if (this.controller && this.home) void this.readMarks();
+    }, FILL_POLL_MS);
   }
 
   applyLayout() {
@@ -307,6 +390,8 @@ export class WorkspaceFilesView {
       };
     }
     closeRowMenu({ restoreFocus: false });
+    clearTimeout(this.fillTimer);
+    this.fillTimer = 0;
     this.picked.clear();
     this.pickAnchor = this.trashRefreshParent = this.dragRows = null;
     this.stopWatchingLink();
@@ -322,8 +407,9 @@ export class WorkspaceFilesView {
     this.previewVersion++;
     this.selected = this.value = this.error = null;
     this.showPreview = false;
+    this.host.classList?.remove?.('wf-columned');
     this.host.replaceChildren();
-    this.tree = this.article = null;
+    this.tree = this.article = this.columnsHead = null;
   }
 
   // Only the confirmed root's subtree is retained. Neither the global tree
@@ -381,19 +467,41 @@ export class WorkspaceFilesView {
     if (version === this.membershipVersion) this.membershipRead(this.root.id, group);
   }
 
+  // markRow adds the Home's marks to a listing row: a song with its own
+  // workspace ("on the map") or a saved project not set up. Marks are
+  // annotations only; they never add a row.
+  markRow(row, inFeed) {
+    if (row.song || row.project) return row;
+    const source = row.contentsSource || row;
+    const inSong =
+      inFeed &&
+      row.contentsSource &&
+      this.marks?.songs?.[source.workspaceId] === source.meta.dirId &&
+      this.members.has(source.workspaceId);
+    const project = row.kind === 'linkedFolder' && this.marks?.projects?.[row.meta.folderStamp];
+    if (inSong) return { ...row, song: source.workspaceId };
+    if (project) return { ...row, project };
+    return row;
+  }
+
+  // The declared tree's sort now: the one picked this visit while its column
+  // still shows, else the one the tree opens with. Null without a tree.
+  treeSortNow() {
+    const columns = treeColumns(this.marks);
+    if (!columns) return null;
+    const shown = column => column === NAME_COLUMN || columns.some(c => c.id === column);
+    if (this.treeSort && shown(this.treeSort.column)) return this.treeSort;
+    const opening = openingSort(this.marks);
+    return shown(opening.column) ? opening : { column: NAME_COLUMN, direction: 'asc' };
+  }
+
   // Flatten visible rows only. A section is queried only when disclosed.
   visibleRows() {
     const rows = [];
+    const sort = this.treeSortNow();
     const visit = (row, level, parent, inFeed = false) => {
       const source = row.contentsSource || row;
-      const inSong =
-        inFeed &&
-        row.contentsSource &&
-        this.marks?.songs?.[source.workspaceId] === source.meta.dirId &&
-        this.members.has(source.workspaceId);
-      const project = row.kind === 'linkedFolder' && this.marks?.projects?.[row.meta.folderStamp];
-      if (inSong) row = { ...row, song: source.workspaceId };
-      else if (project) row = { ...row, project };
+      row = this.markRow(row, inFeed);
       rows.push({ ...row, level, parent });
       if (!this.expanded.has(row.id)) return;
       const fed =
@@ -465,10 +573,19 @@ export class WorkspaceFilesView {
             workspaceId: row.workspaceId,
             label: 'New note'
           });
-        const entries =
+        let entries =
           linkedBranch(row) && (state?.rows || state?.error)
             ? placedEntries(row, state.rows || [], this.disk)
             : state?.rows;
+        // In a declared tree the rows inside a folder follow the tree's sort
+        // (R15, R16). Ori's own sections and the fixed rows above keep their
+        // order (R18).
+        if (sort && linkedBranch(row) && entries?.length)
+          entries = sortTreeEntries(
+            entries.map(entry => this.markRow(entry, fed)),
+            sort,
+            this.marks
+          );
         if (entries?.length) entries.forEach(child);
         if (!entries?.length || state?.error)
           child({
@@ -561,6 +678,7 @@ export class WorkspaceFilesView {
     if (!this.selected) this.paintPreview();
     this.paintLinkActions();
     if (!this.rows.some(r => r.id === this.focusKey)) this.focusKey = this.root.id;
+    const columns = this.paintColumnsHead();
     this.tree.innerHTML = this.rows
       .map((r, i) => {
         const branch =
@@ -568,11 +686,162 @@ export class WorkspaceFilesView {
           ['workspace', 'group', 'section', 'members', 'folder', 'stored'].includes(r.kind);
         const expanded = this.expanded.has(r.id);
         const color = folderColor(r);
-        return `<div role="treeitem" ${color ? `data-folder-color="${color.name}" aria-description="${color.name} folder"` : ''} tabindex="${r.id === this.focusKey ? 0 : -1}" data-row="${i}" ${r.meta?.moveSelection ? 'draggable="true"' : ''} data-key="${esc(r.id)}" aria-level="${r.level}" aria-selected="${this.picked.size ? this.picked.has(r.id) : (this.selected?.id || this.branchSelection) === r.id}" ${branch ? `aria-expanded="${expanded}"` : ''} style="--wf-level:${r.level};${color ? `--wf-folder-color:${color.hex}` : ''}">${branch ? iconHTML(expanded ? 'caretDown' : 'caretRight', { size: 12 }) : '<span class="wf-spacer"></span>'}${iconHTML(r.kind === 'members' ? 'linkedFolders' : r.kind === 'stored' ? 'folder' : rowIconName(r))}<span>${esc(r.label)}</span>${r.song || r.project ? `<small class="wf-source-label">${r.song ? 'on the map' : 'not set up'}</small>` : ''}${r.kind === 'linked' ? `<small class="wf-source-label">${r.meta.missing ? 'Folder not found' : esc([linkedFolderSign(r.meta.access), this.doors.lookSign?.(r.meta.dirId)].filter(Boolean).join(' · '))}</small>` : ''}${this.projectRowId() === r.id ? `<div class="wf-project-entry">${this.projectHTML}</div>` : ''}</div>`;
+        return `<div role="treeitem" ${color ? `data-folder-color="${color.name}" aria-description="${color.name} folder"` : ''} tabindex="${r.id === this.focusKey ? 0 : -1}" data-row="${i}" ${r.meta?.moveSelection ? 'draggable="true"' : ''} data-key="${esc(r.id)}" aria-level="${r.level}" aria-selected="${this.picked.size ? this.picked.has(r.id) : (this.selected?.id || this.branchSelection) === r.id}" ${branch ? `aria-expanded="${expanded}"` : ''} style="--wf-level:${r.level};${color ? `--wf-folder-color:${color.hex}` : ''}">${branch ? iconHTML(expanded ? 'caretDown' : 'caretRight', { size: 12 }) : '<span class="wf-spacer"></span>'}${iconHTML(r.kind === 'members' ? 'linkedFolders' : r.kind === 'stored' ? 'folder' : rowIconName(r))}<span>${esc(r.label)}</span>${r.song || r.project ? `<small class="wf-source-label">${r.song ? 'on the map' : 'not set up'}</small>` : ''}${r.kind === 'linked' ? `<small class="wf-source-label">${r.meta.missing ? 'Folder not found' : esc([linkedFolderSign(r.meta.access), this.doors.lookSign?.(r.meta.dirId)].filter(Boolean).join(' · '))}</small>` : ''}${columns ? this.rowCellsHTML(r, columns) : ''}${this.projectRowId() === r.id ? `<div class="wf-project-entry">${this.projectHTML}</div>` : ''}</div>`;
       })
       .join('');
     if (focused) this.focusRow(this.focusKey);
     this.restoreProjectFocus();
+  }
+
+  // --- A declared tree's columns (home-song-tree R9 to R14) ----------------
+  // The Home's plugin names the columns; the rows, nesting, marks and
+  // everything else are Files' own. Only a row Files already marks as a song
+  // shows values, looked up by the key its mark holds; every other row keeps
+  // empty cells so the columns line up.
+  paintColumnsHead() {
+    const columns = treeColumns(this.marks);
+    this.host.classList?.toggle?.('wf-columned', !!columns);
+    const head = this.columnsHead;
+    if (head) {
+      const active = globalThis.document?.activeElement;
+      const focused = head.contains?.(active) ? active.getAttribute?.('data-tree-sort') : null;
+      const sort = this.treeSortNow();
+      // Each heading sorts the rows inside every folder; pressing it again
+      // reverses them. The heading says which column is sorted and how (R15).
+      const heading = (id, label, kind = '') => {
+        const sorted = sort?.column === id;
+        const arrow = sorted ? (sort.direction === 'asc' ? ' ↑' : ' ↓') : '';
+        const said = sorted
+          ? sort.direction === 'asc'
+            ? ', sorted ascending'
+            : ', sorted descending'
+          : '';
+        const kindAttribute = kind ? ` data-kind="${esc(kind)}"` : '';
+        return `<button type="button" class="${kind ? 'wf-cell' : 'wf-columns-name'}"${kindAttribute} data-tree-sort="${esc(id)}" aria-pressed="${sorted}">${esc(label)}<span aria-hidden="true">${arrow}</span><span class="visually-hidden">${said}</span></button>`;
+      };
+      head.hidden = !columns;
+      head.innerHTML = columns
+        ? `<div class="wf-columns-row">${heading(NAME_COLUMN, 'Name')}<span class="wf-cells">${columns
+            .map(column => heading(column.id, column.label, column.kind))
+            .join('')}</span></div>`
+        : '';
+      // A repaint keeps the heading where the tree is scrolled to (R27).
+      if (columns && this.tree) head.scrollLeft = this.tree.scrollLeft || 0;
+      if (focused)
+        head
+          .querySelector?.(`[data-tree-sort="${CSS.escape(focused)}"]`)
+          ?.focus({ preventScroll: true });
+    }
+    this.paintLearn();
+    return columns;
+  }
+
+  // The one line under a declared tree (R29 to R31).
+  paintLearn() {
+    const box = this.host.querySelector?.('.wf-learn');
+    if (!box) return;
+    const line = learnLine(this.marks);
+    box.hidden = !line;
+    box.querySelector('.wf-learn-text').textContent = line?.text || '';
+    const button = box.querySelector('[data-learn-action]');
+    button.hidden = !line?.action;
+    button.textContent = line?.action?.label || '';
+    button.disabled = !!this.learnBusy;
+    this.learnLineAction = line?.action?.id || '';
+  }
+
+  async learnAction() {
+    const action = this.learnLineAction;
+    if (this.learnBusy || !action || !this.controller) return;
+    if (action === 'retry') {
+      void this.readMarks();
+      return;
+    }
+    if (action !== 'fill' || this.marks?.read_only) return;
+    this.learnBusy = true;
+    this.paintLearn();
+    this.fillKey ||= globalThis.crypto.randomUUID();
+    try {
+      await startFill(this.root.id, this.fillKey, this.scopedFetch());
+      this.fillKey = '';
+    } catch (error) {
+      this.say(error.message || 'The fill could not be started.');
+    } finally {
+      this.learnBusy = false;
+    }
+    if (this.controller) await this.readMarks();
+  }
+
+  // A song row's one action, from its button or a double-click (R20 to R23).
+  // The outcome is said in the view's one status line.
+  async rowAction(row, trigger) {
+    const action = songAction(row, this.marks);
+    if (!action || !this.controller) return;
+    if (action.kind === 'setup') {
+      this.openSetup?.(trigger, action.entryId);
+      return;
+    }
+    if (this.opening.has(row.id)) return;
+    this.opening.add(row.id);
+    if (trigger) trigger.disabled = true;
+    this.say(openSongChecking(action.app));
+    try {
+      const message = await openInApp(this.root.id, action, this.scopedFetch());
+      if (this.controller) this.say(message);
+    } finally {
+      this.opening.delete(row.id);
+      if (trigger) trigger.disabled = false;
+    }
+  }
+
+  doubleClick(event) {
+    if (event.target.closest(ROW_ACTION) || event.target.closest(PROJECT_CONTROLS)) return;
+    const target = event.target.closest('[data-row]');
+    const row = target && this.rows[Number(target.dataset.row)];
+    if (!row || !songAction(row, this.marks)) return;
+    void this.rowAction(row, target.querySelector(ROW_ACTION));
+  }
+
+  // In a declared tree the panel opens beside the tree only for a selected row
+  // and closes with Close or Escape, giving focus back to that row (R25).
+  closePanel() {
+    if (!this.showPreview) return;
+    this.showPreview = false;
+    this.host.classList.remove('wf-reading');
+    this.tree.scrollTop = this.previewScroll || this.tree.scrollTop;
+    this.focusRow(this.selected?.id || this.focusKey);
+  }
+
+  escapePanel(event) {
+    if (event.key !== 'Escape' || !treeColumns(this.marks) || !this.showPreview) return;
+    if (event.target.closest?.('dialog, [role="menu"]')) return;
+    event.preventDefault();
+    this.closePanel();
+  }
+
+  rowValues(row) {
+    const values = this.marks?.values;
+    if (row.song) return values?.songs?.[row.song] || null;
+    if (row.project) return values?.projects?.[row.project] || null;
+    return null;
+  }
+
+  rowCellsHTML(row, columns) {
+    const values = this.rowValues(row);
+    // A song row's one action, in one press (R20, R21); other rows have none
+    // (R24). Its open action stays in the panel for every other row.
+    const action = songAction(row, this.marks);
+    const button = action
+      ? `<button type="button" class="wf-row-action" data-row-action="${action.kind}">${esc(action.label)}</button>`
+      : '';
+    return `${button}<span class="wf-cells">${columns
+      .map(column => {
+        const text = treeCellText(values, column);
+        // The heading is read with the value, since the heading row is hidden
+        // from assistive technology.
+        return `<span class="wf-cell" data-kind="${esc(column.kind)}">${text ? `<span class="visually-hidden">${esc(column.label)}: </span>${esc(text)}` : ''}</span>`;
+      })
+      .join('')}</span>`;
   }
 
   // --- The project folder's row (FR-55) ---------------------------------
@@ -731,6 +1000,35 @@ export class WorkspaceFilesView {
   }
 
   click(event) {
+    // A declared tree's own controls: a song row's button, the sort headings,
+    // the line under the tree, the panel's Open and Close.
+    const rowButton = event.target.closest(ROW_ACTION);
+    if (rowButton && this.tree.contains(rowButton)) {
+      const row = this.rows[Number(rowButton.closest('[data-row]')?.dataset.row)];
+      if (row) void this.rowAction(row, rowButton);
+      return;
+    }
+    const sortButton = event.target.closest('[data-tree-sort]');
+    if (sortButton) {
+      this.treeSort = nextSort(this.treeSortNow(), sortButton.dataset.treeSort);
+      this.paintTree();
+      return;
+    }
+    const learn = event.target.closest('[data-learn-action]');
+    if (learn) {
+      void this.learnAction();
+      return;
+    }
+    if (event.target.closest('[data-files-close]')) {
+      this.closePanel();
+      return;
+    }
+    const panelOpen = event.target.closest('[data-panel-open-app]');
+    if (panelOpen) {
+      const row = this.rows.find(r => r.id === this.selected?.id);
+      if (row) void this.rowAction(row, panelOpen);
+      return;
+    }
     const project = event.target.closest(PROJECT_CONTROLS);
     if (project) {
       for (const [attribute, kind] of [
@@ -1038,8 +1336,9 @@ export class WorkspaceFilesView {
 
   keydown(event) {
     const target = event.target.closest('[data-row]');
-    // A project action inside a row is a button of its own.
-    if (!target || event.target.closest(PROJECT_CONTROLS)) return;
+    // A project action or a song row's action inside a row is a button of its own.
+    if (!target || event.target.closest(PROJECT_CONTROLS) || event.target.closest(ROW_ACTION))
+      return;
     const i = Number(target.dataset.row),
       row = this.rows[i];
     switch (event.key) {
@@ -1606,8 +1905,15 @@ export class WorkspaceFilesView {
         const open = member?.folder_slug
           ? ` · <a href="${esc(workspacePageURL(member.folder_slug))}">Open workspace</a>`
           : '';
+        // In a declared tree the panel also opens the song in its app; it
+        // never repeats the row's numbers or save date (R26).
+        const appAction = treeColumns(this.marks) ? songAction(row, this.marks) : null;
+        const openApp =
+          appAction?.kind === 'open'
+            ? `<div class="wf-actions"><button type="button" class="wf-action" data-panel-open-app>${esc(appAction.label)}</button></div>`
+            : '';
         body.innerHTML = member
-          ? `<p>Song on the map${open}</p><h3>Notes</h3>${this.error ? '<p>Notes unavailable.</p><button type="button" data-retry-preview>Retry</button>' : !notes ? '<p>Loading notes…</p>' : notes.length ? `<ul>${notes.map(n => `<li>${esc(n.label)}</li>`).join('')}</ul>` : '<p>No notes yet</p>'}`
+          ? `<p>Song on the map${open}</p>${openApp}<h3>Notes</h3>${this.error ? '<p>Notes unavailable.</p><button type="button" data-retry-preview>Retry</button>' : !notes ? '<p>Loading notes…</p>' : notes.length ? `<ul>${notes.map(n => `<li>${esc(n.label)}</li>`).join('')}</ul>` : '<p>No notes yet</p>'}`
           : '';
       } else
         body.innerHTML = `<p>Project not set up</p>${this.marks?.can_set_up ? '<button type="button" class="wf-action" data-files-setup>Set up this project</button>' : ''}`;

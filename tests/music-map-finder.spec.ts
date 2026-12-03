@@ -71,23 +71,44 @@ test.beforeAll(async ({ request }) => {
     })
   );
 });
-test('music Dashboard resumes the saved note before Map without changing the library', async ({
-  page
+// home-song-tree R32–R34, R41: a Music Home whose release declares a file tree
+// (music 0.8.0) opens on Files even over a remembered view, sorted by Last
+// saved; on a release that declares none (0.7.0) it opens as any workspace
+// does. Either way its first tab is Overview, the link to its page reads "Team
+// and settings", and its saved session note stays there with the Project shelf.
+test('a music Home opens on its declared tree, or as any workspace without one; its saved note on the shelf', async ({
+  page,
+  request
 }) => {
+  const installed = await libraryJSON(await request.get('/api/plugins'));
+  const music = installed.plugins.find((p: any) => p.name === 'music-project-management');
+  const tree = Boolean(music?.workspace_surfaces?.dashboard?.file_tree);
   await installLocalCdn(page);
   await page.addInitScript(() => localStorage.setItem('oriWorkspaceCommandViewMode', 'map'));
   await page.goto(home.split('?')[0]);
-  const dashboard = page.getByRole('button', { name: 'Dashboard', exact: true });
-  await expect(dashboard).toHaveAttribute('aria-pressed', 'true');
-  const desk = page.getByRole('region', { name: 'Project dashboard' });
-  const session = desk.getByRole('article').filter({ hasText: 'Kept take 3' });
-  await expect(session).toContainText('Next step: Comp the bridge.');
-  await expect(desk.getByRole('heading', { name: 'Recently saved' })).toBeVisible();
   await expect(
-    desk.locator('.ws-music-save').getByRole('button', { name: 'Open workspace' })
-  ).toBeVisible();
-  await desk.screenshot({ path: 'tasks/evidence-music-project-resume/dashboard.png' });
-  await session.getByRole('button', { name: 'Open workspace' }).press('Enter');
+    page.getByRole('button', { name: tree ? 'Files' : 'Map', exact: true })
+  ).toHaveAttribute('aria-pressed', 'true');
+  if (tree)
+    await expect(
+      page
+        .getByRole('group', { name: 'Sort the tree' })
+        .getByRole('button', { name: /^Last saved\s*, sorted descending$/ })
+    ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Overview', exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Project dashboard' })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /team and settings$/ })).toHaveText(
+    'Team and settings'
+  );
+  await page.goto('/workspaces/music-production-home/assistant');
+  const resume = page.locator('#projectLibraryResume');
+  await expect(resume).toContainText('Kept take 3');
+  await expect(resume).toContainText('Comp the bridge.');
+  await resume.screenshot({ path: 'tasks/evidence-music-project-resume/shelf-resume.png' });
+  await resume
+    .getByRole('button', { name: /^Open .+ workspace$/ })
+    .first()
+    .press('Enter');
   await expect(page).toHaveURL(/\/workspaces\/ep-workspace$/);
   await page.goto(home);
   const menu = page.locator('[data-cmd-add-workspace] > summary');
@@ -99,48 +120,10 @@ test('music Dashboard resumes the saved note before Map without changing the lib
     .screenshot({ path: 'tasks/evidence-music-project-resume/folder-menu.png' });
 });
 
-test('music Dashboard cancels library-only setup without adopting a song', async ({
-  page,
-  request
-}) => {
-  await installLocalCdn(page);
-  await page.setViewportSize({ width: 390, height: 844 });
-  const snapshot = async () =>
-    libraryJSON(await request.get(`${base}/projects?folder_sections=1&text=Night`));
-  const before = await snapshot();
-  await page.goto(home.split('?')[0]);
-  const desk = page.getByRole('region', { name: 'Project dashboard' });
-  const song = desk.locator('.ws-music-save').filter({ hasText: '/ Demo' });
-  await song.getByRole('button', { name: 'Set up workspace…' }).press('Enter');
-  const sheet = page.locator('[data-library-sheet="finder-home"]');
-  await expect(sheet.getByRole('radio')).toHaveCount(2);
-  await expect(sheet.locator('input[type="radio"]:checked')).toHaveCount(0);
-  await sheet.screenshot({ path: 'tasks/evidence-music-project-resume/setup-review-narrow.png' });
-  await sheet.getByRole('button', { name: 'Cancel' }).press('Enter');
-  await expect(sheet).toHaveCount(0);
-  await expect(song.getByRole('button', { name: 'Set up workspace…' })).toBeFocused();
-  expect(await snapshot()).toEqual(before);
-  await song.evaluate(row => row.scrollIntoView({ block: 'center' }));
-  await song.screenshot({ path: 'tasks/evidence-music-project-resume/dashboard-narrow.png' });
-});
-
-test('music Dashboard dispatches only a sandboxed targeted request to REAPER', async ({ page }) => {
-  test.skip(
-    process.env.ORI_TEST_VERIFIED_REAPER !== '1',
-    'requires a signed REAPER installation and the no-desktop finder sandbox'
-  );
-  await installLocalCdn(page);
-  await page.goto(home.split('?')[0]);
-  const session = page.getByRole('article').filter({ hasText: 'Kept take 3' });
-  const posted = page.waitForRequest(r => r.url().endsWith('/projects/EP/open-in-app'));
-  await session.getByRole('button', { name: 'Open in REAPER' }).press('Enter');
-  expect((await posted).postDataJSON()).toEqual({ workspace_id: 'finder-child' });
-  await expect(session.getByRole('status')).toContainText(
-    'Request verified. Desktop launches are disabled'
-  );
-  await expect(page).toHaveURL(/\/workspaces\/music-production-home$/);
-  await session.screenshot({ path: 'tasks/evidence-music-project-resume/suppressed-open.png' });
-});
+// The Home's first tab no longer has a "Recently saved" list (home-song-tree
+// R33). Setting up a listed song from the Recent Projects panel, now on the
+// Home's page, is checked by music-project-resume.spec.ts; opening a song in
+// REAPER from its Files row, by the Files tree's own module tests.
 
 const find = (page: Page) => page.getByRole('button', { name: 'Find on map', exact: true });
 const finder = (page: Page) => page.getByRole('dialog', { name: 'Find', exact: true });

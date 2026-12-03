@@ -28,12 +28,20 @@ func (h *Handler) GetHomeMapFolders(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if files {
-		view, err := h.assistantLibraryStore().ReadFilesMarks(scope, home)
-		if err != nil {
-			respondLibraryReadError(w, err)
+		tree := h.homeFileTree(home)
+		if tree == nil {
+			view, err := h.assistantLibraryStore().ReadFilesMarks(scope, home)
+			if err != nil {
+				respondLibraryReadError(w, err)
+				return
+			}
+			_ = orihttp.RespondSuccess(w, view)
 			return
 		}
-		_ = orihttp.RespondSuccess(w, view)
+		// A declared tree: the marks carry each song row's values. A library
+		// that cannot be read still answers with the tree, so the view keeps
+		// every name and says the song details could not be loaded (R31).
+		_ = orihttp.RespondSuccess(w, h.treeMarks(scope, home, tree))
 		return
 	}
 	canAdd := h.MapFeedProvider(scope.OwnerUserID, home) != ""

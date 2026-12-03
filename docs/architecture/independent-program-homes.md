@@ -557,15 +557,19 @@ just as a reviewed project integration does. A provider that is not on the list
 keeps the manual guidance: install it from the Plugins page, then return.
 
 The reviewed Home provider is Music Project Management with a floor of
-`0.7.0` and fallback commit `d1f1fafd090d9e3ae53c5c10fb63a996eb35ca2a`.
-[Music v0.7.0](https://github.com/johnjallday/music-project-management/releases/tag/v0.7.0)
-declares the Home's sheet ([home-sheet.md](home-sheet.md)) and gives its manager
-the judgement for a suggested reading; every other field of the declaration is
-unchanged. It requires the first Ori release with `home_sheet_v1`, which joins
+`0.8.0` and fallback commit `125e37c1755c923eb95938573ab7d1f682101280`.
+[Music v0.8.0](https://github.com/johnjallday/music-project-management/releases/tag/v0.8.0)
+declares its dashboard as a file tree on the Home's Files tab (columns Last
+saved, Tempo, Length and Tracks; see
+[A declared file tree](../plugin-dashboards.md#a-declared-file-tree)), so the
+Home opens on Files. Its Home declaration is byte-identical to `0.7.0`. It
+requires the first Ori release with `plugin_dashboard_tree_v1`, which joins
 `independent_program_homes_v1`, `home_profile_v1`, `resource_workspaces_v1`,
-`project_card_words_v1` and `home_creation_name_v1`.
+`project_card_words_v1`, `home_creation_name_v1` and `home_sheet_v1`.
 
 Earlier floors:
+
+- `0.7.0` at `d1f1fafd090d9e3ae53c5c10fb63a996eb35ca2a` (`v0.7.0`, 2026-12-01): the Home's sheet ([home-sheet.md](home-sheet.md)) and the manager's judgement for a suggested reading.
 
 - `0.6.0` at `2e98d840fe9c13debb55398b52703dcb543872de` (`v0.6.0`, 2026-11-30): Recent Projects guidance; a new Home is proposed as **Music Production**.
 - `0.5.0` at `c420507da24c1fc007d794f3e8974231dd2c5d4a` (`v0.5.0`, 2026-11-08): project card words and fields.

@@ -12,6 +12,7 @@ import (
 
 // matrix.os remains a check-name label, not the selected Ubuntu image.
 const pinnedUbuntuMatrixRunner = "${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}"
+const unitShardRunner = "${{ matrix.shard == 'platform' && 'macos-latest' || 'ubuntu-24.04' }}"
 
 func TestWorkflowsPinUbuntuRunners(t *testing.T) {
 	paths, err := filepath.Glob("../../.github/workflows/*.y*ml")
@@ -43,7 +44,7 @@ func TestWorkflowsPinUbuntuRunners(t *testing.T) {
 			}
 			for name, job := range workflow.Jobs {
 				switch job.RunsOn {
-				case "ubuntu-24.04", "macos-latest", "windows-latest":
+				case "ubuntu-24.04", "macos-latest", "windows-latest", unitShardRunner:
 				case pinnedUbuntuMatrixRunner, "${{ matrix.os }}":
 					// Check both the CI matrix and the installer's include rows.
 					// Only the pinned selector may consume legacy Ubuntu labels.
@@ -103,7 +104,7 @@ func TestCIRunnerPinsPreserveCheckNames(t *testing.T) {
 			OS: []string{"ubuntu-latest", "macos-latest"}, GoVersion: []string{"go.mod"},
 		}, "ubuntu-24.04"},
 		{"build", "Build", unitMatrix{
-			OS: []string{"ubuntu-latest", "macos-latest", "windows-latest"}, GoVersion: []string{"go.mod"},
+			OS: []string{"ubuntu-latest", "windows-latest"}, GoVersion: []string{"go.mod"},
 		}, pinnedUbuntuMatrixRunner},
 	} {
 		t.Run(test.id, func(t *testing.T) {

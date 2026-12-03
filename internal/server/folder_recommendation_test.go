@@ -47,10 +47,10 @@ func TestFolderRecommendation_CanonicalLocalDestinationAndProviderStates(t *test
 		enabled bool
 		want    string
 	}{
-		{"0.7.0", false, "provider_disabled"},
+		{"0.8.0", false, "provider_disabled"},
 		{"0.0.1", true, "provider_outdated"},
-		{"0.6.0", true, "provider_outdated"},        // the previous floor
-		{"0.7.0", true, "destination_incompatible"}, // version alone is not compatible contribution evidence
+		{"0.7.0", true, "provider_outdated"},        // the previous floor
+		{"0.8.0", true, "destination_incompatible"}, // version alone is not compatible contribution evidence
 	} {
 		if err := store.Put(plugin.InstalledPlugin{Name: provider.PluginID, Version: tc.version, Enabled: tc.enabled}); err != nil {
 			t.Fatal(err)
