@@ -831,7 +831,7 @@ func (s *Service) look(ctx context.Context, key RecordKey, first []string) {
 	// it (PRD FR23), with the table's own words.
 	var found []folderlook.Candidate
 	// A linked folder of loose files is offered Filing only (link-folder-look).
-	if rec.RootPolicy == folderlook.RootOrdinary && model.chat != nil && s.deps.Matches != nil && !(linked && facts.Dump) {
+	if rec.RootPolicy == folderlook.RootOrdinary && model.chat != nil && s.deps.Matches != nil && (!linked || !facts.Dump) {
 		if words := folderlook.SearchWords(facts); len(words) > 0 {
 			declined := make(map[string]bool, len(rec.Declined))
 			for _, id := range rec.Declined {

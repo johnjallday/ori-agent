@@ -321,7 +321,7 @@ func TestLinked_RecheckRefusesAReplacedFolderOrAChangedLead(t *testing.T) {
 	// Refused before the walk, or (if the worker read the link before the swap
 	// was visible) after it and before the model: never a report.
 	if rec.State != StateFailed || rec.Map != nil || rec.Turn != nil ||
-		!(strings.Contains(rec.Failure, "Nothing was scanned") || strings.Contains(rec.Failure, "No look was sent to the model")) {
+		(!strings.Contains(rec.Failure, "Nothing was scanned") && !strings.Contains(rec.Failure, "No look was sent to the model")) {
 		t.Fatalf("replaced folder was walked: %+v", rec)
 	}
 	view, _ := l.svc.ViewAt(t.Context(), "me", rec.Key())
