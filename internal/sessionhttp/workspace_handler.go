@@ -1078,6 +1078,10 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.EntryPoint == "new_workspace" && creationOperationFrom(r.Context()) != nil && teamIntent != nil && teamIntent.Mode == workspaceTeamModeAgentless {
+		ws.SharedData[manualWorkspaceKey] = true
+	}
+
 	seed, ok := h.selectCreateWorkspaceEntryAgent(r.Context(), w, ws, req, kind, teamTemplate, teamResolved, strictTemplate, strictFreshTemplate)
 	if !ok {
 		return

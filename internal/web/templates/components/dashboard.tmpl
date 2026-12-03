@@ -69,20 +69,8 @@
                  is the secondary in every state. -->
             <div class="cockpit-area-actions__create">
               <button id="cockpitPrimaryActionBtn" class="modern-btn modern-btn-primary modern-btn-sm" type="button" hidden></button>
-              <div class="btn-group">
-                <button id="cockpitNewWorkspaceBtn" class="modern-btn modern-btn-secondary modern-btn-sm" type="button"
-                        data-bs-toggle="modal" data-bs-target="#nameWorkspaceModal">New Workspace</button>
-                <button id="cockpitMoreWorkspaceBtn" class="modern-btn modern-btn-secondary modern-btn-sm dropdown-toggle dropdown-toggle-split" type="button"
-                        data-bs-toggle="dropdown" aria-expanded="false" aria-label="More workspace actions"></button>
-                <ul class="dropdown-menu dropdown-menu-end">
-                  <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#addFolderModal"
-                              data-workspace-entry-point="home_blueprint" data-workspace-map-eligible="true">Use a blueprint</button></li>
-                  <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#addFolderModal"
-                              data-workspace-entry-point="home_group" data-workspace-map-eligible="true">Create Group</button></li>
-                  <li id="cockpitAssistedBuild" hidden><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#addFolderModal"
-                              data-workspace-entry-point="home_cockpit_create" data-workspace-map-eligible="true">Build with assistant</button></li>
-                </ul>
-              </div>
+              <button id="cockpitNewWorkspaceBtn" class="modern-btn modern-btn-secondary modern-btn-sm" type="button"
+                      data-bs-toggle="modal" data-bs-target="#nameWorkspaceModal">New Workspace</button>
               <button id="cockpitCreateWorkspaceBtn" type="button" class="modern-btn modern-btn-secondary modern-btn-sm" hidden
                       data-bs-toggle="modal" data-bs-target="#addFolderModal" data-workspace-entry-point="home_cockpit_create"
                       data-workspace-map-eligible="true" aria-haspopup="dialog">Add folder</button>

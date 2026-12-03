@@ -175,6 +175,20 @@ func TestManagerSetupUsesLiveRoleNotAgentCount(t *testing.T) {
 	}
 }
 
+func TestManualWorkspaceDefersHiringForVisitsButNotAgentWork(t *testing.T) {
+	h, _, _, cleanup := templateTestEnv(t)
+	defer cleanup()
+	ws := &agentworkspace.Workspace{ID: "manual", Name: "Album"}
+	ws.SetTemplateProvenance(&agentworkspace.TemplateProvenance{TemplateID: blankWorkspaceTemplateID})
+	if !h.NeedsManagerSetupForVisit(ws) {
+		t.Fatal("existing blank workspace must retain its setup gate")
+	}
+	ws.SetSharedData(manualWorkspaceKey, true)
+	if h.NeedsManagerSetupForVisit(ws) || h.buildWorkspaceRoster(ws).ManagerSetupRequired || !h.NeedsManagerSetup(ws) {
+		t.Fatal("manual visits must work without admitting agent execution")
+	}
+}
+
 func TestBlankRoster_LegacyLeadStaysInTheManagerSlot(t *testing.T) {
 	h, _, _, cleanup := templateTestEnv(t)
 	defer cleanup()

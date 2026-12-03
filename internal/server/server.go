@@ -703,7 +703,7 @@ func (s *Server) resolveWorkspacePageIdentity(slug string) (workspacePageIdentit
 	}
 	identity := workspacePageIdentity{ID: ws.ID, Slug: ws.FolderSlug}
 	if s.Handlers != nil && s.Handlers.Session != nil {
-		identity.ManagerSetupRequired = s.Handlers.Session.NeedsManagerSetup(ws)
+		identity.ManagerSetupRequired = s.Handlers.Session.NeedsManagerSetupForVisit(ws)
 		identity.GroupManagerSetup = identity.ManagerSetupRequired && ws.Kind == "group"
 	}
 	if ws.Kind == "group" {

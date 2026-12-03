@@ -100,8 +100,12 @@ try {
     if (kind === 'open') {
       if (value) await page.click(value);
       else {
-        await page.getByRole('button', { name: 'More workspace actions' }).click();
-        await page.getByRole('button', { name: 'Build with assistant' }).click();
+        await page.evaluate(() =>
+          window.sessionManager.showAddWorkspaceModal({
+            entryPoint: 'home_cockpit_create',
+            mapOrigin: document.getElementById('homeCockpit')?.dataset.view === 'map'
+          })
+        );
       }
       await page.waitForSelector('#addFolderModal.show', { timeout: 10000 });
       await page

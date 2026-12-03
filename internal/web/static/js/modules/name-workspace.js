@@ -19,6 +19,7 @@ async function reviewName(name) {
   if (!plan?.revision) throw new Error('Could not verify the empty team. Nothing was created.');
   return reviewCreationOperation(fetch, crypto.randomUUID(), {
     name,
+    entry_point: 'new_workspace',
     blank: true,
     create_template_agents: false,
     team_intent: { version: 1, mode: 'agentless', plan_revision: plan.revision },

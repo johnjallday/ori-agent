@@ -254,7 +254,7 @@ it. Cancelling or saving Settings and returning must preserve the folder, exact
 draft/brief and canonical review without installing or executing anything.
 Explicit Check again rereads current facts. Configured is not Connected. A
 changed material model requires a fresh confirmation; accepted runs keep their
-recorded consent and recovery. Under **More workspace actions → Build with assistant**, verify the same facts under its
+recorded consent and recovery. In the assisted workspace builder, verify the same facts under its
 own session/name/brief, not the assistant's owner. A failed or late recheck must
 not enable stale confirmation or gate a newly attached model-free folder.
 
