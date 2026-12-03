@@ -4,6 +4,7 @@ import {
   ADD_FILES_LABEL,
   AddFilesDialog,
   addDialogBodyHTML,
+  addedWhere,
   addFilesButtonHTML
 } from './workspace-add-dialog.js';
 import { OverlayCoordinator } from './workspace-overlay-coordinator.js';
@@ -39,6 +40,24 @@ test('the dialog names the commander, and only when they could change files', ()
   assert.match(generic, /Agents in this workspace can read and work with what you add\./);
   assert.match(generic, /Agents in this workspace work in the folder where it is\. They can/);
   assert.match(generic, /Shows under Linked folders/);
+});
+
+// home-songs-first: on a Home whose Files lists its songs first, a copy shows
+// under Home files and notes and a linked folder under Other folders, on any
+// device; everywhere else the words are today's.
+test('the dialog names the sections a songs-first Home’s Files has', () => {
+  const songs = addDialogBodyHTML({ local: true, songsFirst: true });
+  assert.match(songs, /Shows under Home files and notes/);
+  assert.match(songs, /Shows under Other folders/);
+  assert.doesNotMatch(songs, /Stored in Ori|Folders on this Mac|Linked folders/);
+  assert.deepEqual(addedWhere({ local: false, songsFirst: true }), {
+    copy: 'Home files and notes',
+    link: 'Other folders'
+  });
+  assert.deepEqual(addedWhere({ local: false, songsFirst: false }), {
+    copy: 'Stored in Ori',
+    link: 'Linked folders'
+  });
 });
 
 test('a link that would be read-only says so before a folder is chosen', () => {

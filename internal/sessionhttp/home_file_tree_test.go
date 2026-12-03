@@ -85,9 +85,10 @@ func treeColumnIDs(t *testing.T, body map[string]any) []string {
 }
 
 // R1, R5, R13: the Home's pinned, enabled release declares a tree, so the
-// marks answer names its columns with the shelf's kinds and the opening sort,
-// and carries the song rows' values.
-func TestFilesMarks_ADeclaredTreeComesWithItsColumnsAndValues(t *testing.T) {
+// marks answer names its columns with the shelf's kinds and the opening sort.
+// The songs' numbers are not on it: they come with the song rows, a page at a
+// time (home-songs-first), so no one answer holds every song's values.
+func TestFilesMarks_ADeclaredTreeComesWithItsColumns(t *testing.T) {
 	handler, store, station := fileTreeHome(t, nil)
 	if err := workspace.NewSongDetailsConsents(store).Grant(station.ID, "offer"); err != nil {
 		t.Fatal(err)
@@ -103,7 +104,7 @@ func TestFilesMarks_ADeclaredTreeComesWithItsColumnsAndValues(t *testing.T) {
 	if sort["column"] != "last_saved" || sort["direction"] != "desc" {
 		t.Fatalf("sort = %v", sort)
 	}
-	if _, ok := body["values"].(map[string]any); !ok || body["values_unavailable"] != nil {
+	if _, ok := body["values"]; ok || body["values_unavailable"] != nil {
 		t.Fatalf("values = %v", body)
 	}
 	// What a row's Open and the line under the tree need rides the same read.
