@@ -15,6 +15,30 @@ type filesTreeMarks struct {
 	// ValuesUnavailable says the Home's library could not be read: the tree
 	// still shows every row with its name, and says so with Retry.
 	ValuesUnavailable bool `json:"values_unavailable,omitempty"`
+	// ProjectApp names the app a song row opens in, and ReadOnly says the Home
+	// cannot open one now: the same facts the shelf offers its open action on.
+	ProjectApp *projectAppDisplay `json:"project_app,omitempty"`
+	ReadOnly   bool               `json:"read_only"`
+	// Fill is the Home's fill as the shelf shows it (only while song details
+	// are on), and Words the package's words for its line under the tree.
+	Fill  *projectlibrary.FillStatus `json:"fill,omitempty"`
+	Words projectlibrary.Words       `json:"words"`
+}
+
+// treeMarks is the answer for a Home with a declared tree. Building it reads
+// the Home's state only: no project file, no plugin, and no fill is started.
+func (h *Handler) treeMarks(scope projectlibrary.Scope, home *workspace.Workspace, tree *filesTreeView) filesTreeMarks {
+	view, err := h.assistantLibraryStore().ReadFilesMarksWithValues(scope, home)
+	if err != nil {
+		view = projectlibrary.FilesMarks{Projects: map[string]string{}, Songs: map[string]string{}, Feeds: map[string]string{}}
+	}
+	answer := filesTreeMarks{FilesMarks: view, Tree: tree, ValuesUnavailable: err != nil,
+		ProjectApp: libraryProjectApp(scope), ReadOnly: !h.assistantLibraryProviderEvidence(scope, home),
+		Words: h.projectCardWords(home)}
+	if home.GetAssistantProgramState().GetSongDetailsConsent().Active() {
+		answer.Fill = h.FillRunner().Status(scope)
+	}
+	return answer
 }
 
 // filesTreeView is a declared tree as the Files tab draws it.
@@ -32,6 +56,19 @@ type filesTreeColumn struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
 	Kind  string `json:"kind"`
+}
+
+// HomeDeclaresFileTree reports a Home whose Files tab is a declared tree, so
+// the workspace page opens on Files (home-song-tree R32). It is decided from
+// the Home's pinned release, never from a plugin's name (R35).
+func (h *Handler) HomeDeclaresFileTree(ws *workspace.Workspace) bool {
+	if h == nil || ws == nil || ws.Kind != "group" || ws.GetAssistantProjectLink() != nil {
+		return false
+	}
+	if state := ws.GetAssistantProgramState(); state == nil || state.Declaration == nil {
+		return false
+	}
+	return h.homeFileTree(ws) != nil
 }
 
 // homeFileTree is the Home's declared file tree, or nil. It comes from the

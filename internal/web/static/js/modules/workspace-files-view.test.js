@@ -264,7 +264,10 @@ test('the heading row and the wider tree follow the marks, and go with them', ()
   view.marks = TREE_MARKS;
   assert.equal(view.paintColumnsHead().length, 4);
   assert.equal(head.hidden, false);
-  assert.match(head.innerHTML, /Name<\/span>.*Last saved.*Tempo.*Length.*Tracks/);
+  assert.match(
+    head.innerHTML,
+    /data-tree-sort="name"[^>]*>Name<.*>Last saved<.*>Tempo<.*>Length<.*>Tracks</
+  );
   assert.ok(classes.has('wf-columned'));
   // The plugin turned off: the next marks answer has no tree.
   view.marks = { songs: {}, projects: {} };
@@ -597,4 +600,83 @@ test('project actions go on the project folder’s row', () => {
   view.doors.projectEntry = () => ({ dirId: '', html: '<div>actions</div>' });
   view.readProject();
   assert.equal(view.projectRowId(), 'album');
+});
+
+// home-song-tree R20, R21, R24: a song row carries its one action; a plain row
+// none. Plain Files (no tree) gets no buttons at all.
+test('a declared tree’s song rows carry their one action and other rows none', () => {
+  const view = new WorkspaceFilesView({}, { id: 'home' });
+  view.marks = {
+    ...TREE_MARKS,
+    can_set_up: true,
+    read_only: false,
+    project_app: { name: 'REAPER', format: 'reaper' },
+    values: {
+      ...TREE_MARKS.values,
+      songs: {
+        'song-ws': { ...TREE_MARKS.values.songs['song-ws'], entry_id: 'e-1', format: 'reaper' }
+      }
+    }
+  };
+  const columns = treeColumns(view.marks);
+  assert.match(
+    view.rowCellsHTML({ id: 'a', song: 'song-ws' }, columns),
+    /data-row-action="open">Open in REAPER</
+  );
+  assert.match(
+    view.rowCellsHTML({ id: 'b', project: 'entry-1' }, columns),
+    /data-row-action="setup">Set up</
+  );
+  assert.doesNotMatch(
+    view.rowCellsHTML({ id: 'c', kind: 'linkedFolder' }, columns),
+    /data-row-action/
+  );
+});
+
+// R19: a picked sort lasts the visit; one whose column no longer shows (the
+// switch turned off) gives way to the opening sort, then to name order.
+test('the tree’s sort falls back when its column no longer shows', () => {
+  const view = new WorkspaceFilesView({}, { id: 'home' });
+  assert.equal(view.treeSortNow(), null, 'no tree, no sort');
+  view.marks = {
+    ...TREE_MARKS,
+    tree: { ...TREE_MARKS.tree, sort: { column: 'tempo_bpm', direction: 'asc' } }
+  };
+  assert.deepEqual(view.treeSortNow(), { column: 'tempo_bpm', direction: 'asc' });
+  view.treeSort = { column: 'track_count', direction: 'desc' };
+  assert.deepEqual(view.treeSortNow(), { column: 'track_count', direction: 'desc' });
+  view.marks = {
+    ...view.marks,
+    tree: { columns: [TREE_MARKS.tree.columns[0]], sort: { column: 'tempo_bpm', direction: 'asc' } }
+  };
+  assert.deepEqual(view.treeSortNow(), { column: 'name', direction: 'asc' });
+});
+
+// R25: Escape closes the panel beside a declared tree and gives focus back to
+// the row that opened it; plain Files ignores Escape.
+test('Escape closes a declared tree’s panel and focus goes back to the row', () => {
+  const classes = new Set(['wf-reading']);
+  const view = new WorkspaceFilesView(
+    { classList: { remove: name => classes.delete(name) } },
+    { id: 'home' }
+  );
+  view.tree = { scrollTop: 0 };
+  view.selected = { id: 'song-row' };
+  view.showPreview = true;
+  const focused = [];
+  view.focusRow = key => focused.push(key);
+  let prevented = false;
+  const escape = {
+    key: 'Escape',
+    target: { closest: () => null },
+    preventDefault: () => (prevented = true)
+  };
+  view.escapePanel(escape);
+  assert.equal(view.showPreview, true, 'plain Files leaves Escape alone');
+  view.marks = TREE_MARKS;
+  view.escapePanel(escape);
+  assert.equal(prevented, true);
+  assert.equal(view.showPreview, false);
+  assert.ok(!classes.has('wf-reading'));
+  assert.deepEqual(focused, ['song-row']);
 });

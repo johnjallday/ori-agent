@@ -218,15 +218,88 @@
 /* A declared tree (home-song-tree): the Home's plugin names a few columns
    after Name. Cells keep fixed widths so they line up at every depth; a
    window too narrow for them scrolls the tree sideways in its own box. */
+/* The tree uses the full width; the panel opens beside it only while a row is
+   read, and the tree keeps its columns, scrolling sideways when it must. */
 .workspace-files.wf-columned:not([hidden]) {
-  grid-template-columns: minmax(28rem, 62%) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
 }
-.wf-columns {
+.workspace-files.wf-columned.wf-reading:not([hidden]) {
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, 36%);
+}
+.workspace-files.wf-columned:not(.wf-reading) .wf-preview {
+  display: none;
+}
+.wf-columned .wf-index {
+  border-right: 0;
+}
+.wf-columned.wf-reading .wf-index {
+  border-right: 1px solid var(--border-color);
+}
+.wf-close {
+  display: none;
+}
+.wf-columned .wf-close {
+  display: inline-flex;
+  float: right;
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  border-radius: 5px;
+  padding: 0.3rem 0.65rem;
+  font-size: 0.8rem;
+}
+.wf-columns button {
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+}
+.wf-columns button[aria-pressed="true"] {
+  color: var(--text-primary);
+}
+.wf-columns button:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+.wf-columns .wf-columns-name {
+  text-align: left;
+}
+.wf-row-action {
+  flex: none;
+  min-height: 28px;
+  padding: 0.15rem 0.55rem;
+  color: var(--text-primary);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 5px;
+  font-size: 0.76rem;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.wf-row-action:disabled {
+  color: var(--text-secondary);
+}
+.wf-learn {
   display: flex;
-  align-items: end;
-  gap: 0.4rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.6rem 0.35rem 0;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+}
+.wf-learn[hidden],
+.wf-learn [hidden] {
+  display: none;
+}
+/* The heading clips its row and is scrolled with the tree (scrollLeft), so it
+   never widens the page. */
+.wf-columns {
   overflow: hidden;
-  padding: 0 0.35rem 0.35rem;
   margin-top: 0.4rem;
   border-bottom: 1px solid var(--border-color);
   color: var(--text-secondary);
@@ -241,22 +314,43 @@
   flex: 1 1 auto;
   min-width: 8rem;
 }
+/* Wide enough for the deepest indent, a readable name and every cell; a
+   narrower window scrolls the tree sideways instead of squeezing names. */
+.wf-columns-row {
+  display: flex;
+  align-items: end;
+  gap: 0.4rem;
+  padding: 0 0.35rem 0.35rem;
+}
 .wf-columned .wf-tree [role="treeitem"],
-.wf-columns {
-  min-width: 30rem;
+.wf-columns-row {
+  min-width: 44rem;
+}
+.wf-columned .wf-tree [role="treeitem"] {
+  overflow-wrap: normal;
 }
 .wf-columned .wf-tree [role="treeitem"] > span:not(.wf-cells, .wf-spacer, .visually-hidden) {
   flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .wf-columned .wf-source-label {
   margin-inline-start: 0;
+  white-space: nowrap;
 }
 .wf-cells {
   display: flex;
   flex: none;
   gap: 0.4rem;
   margin-inline-start: auto;
+}
+/* Each cell holds its own visually hidden heading, so that absolutely
+   positioned text stays inside the tree's and the heading's clipping boxes. */
+.wf-cell,
+.wf-columns button {
+  position: relative;
 }
 .wf-cell {
   width: 4.2rem;
@@ -384,9 +478,14 @@
 }
 @media (max-width: 700px) {
   .workspace-files:not([hidden]),
-  .workspace-files.wf-columned:not([hidden]) {
+  .workspace-files.wf-columned:not([hidden]),
+  .workspace-files.wf-columned.wf-reading:not([hidden]) {
     grid-template-columns: minmax(0, 1fr);
     scroll-margin-top: calc(var(--ori-navbar-bottom, 84px) + 12px);
+  }
+  /* At this width the panel takes the tree's place, with Back to files. */
+  .wf-columned .wf-close {
+    display: none;
   }
   .wf-index {
     border-right: 0;

@@ -1,6 +1,7 @@
 package projectlibrary
 
 import (
+	"path"
 	"path/filepath"
 	"slices"
 	"time"
@@ -29,12 +30,23 @@ type FilesMarks struct {
 type FilesValues struct {
 	Projects map[string]RowValues `json:"projects"`
 	Songs    map[string]RowValues `json:"songs"`
+	// Folders is, per fed station, the newest save among the marked songs
+	// inside each folder of its approved folder at any depth, keyed by the
+	// folder's path relative to that folder, as the station's own Files
+	// listing names it. A tree sorted by last save orders folders by it
+	// (home-song-tree R17); the folder row itself still shows no date. Like the
+	// marks, it only annotates rows the ordinary Files read returned.
+	Folders map[string]map[string]time.Time `json:"folders"`
 }
 
 // RowValues are one song row's numbers: the same last save and facts its
 // search row carries (savedValues), so the facts are absent while the Home's
 // song-details switch is off. An empty RowValues is a song with nothing known.
+// EntryID and Format let the row open its song in the Home's app; the open
+// action repeats every check.
 type RowValues struct {
+	EntryID     string     `json:"entry_id"`
+	Format      string     `json:"format,omitempty"`
 	LastSavedAt *time.Time `json:"last_saved_at,omitempty"`
 	Facts       *SongFacts `json:"facts,omitempty"`
 }
@@ -53,7 +65,7 @@ func (s *Store) ReadFilesMarksWithValues(scope Scope, home *workspace.Workspace)
 func (s *Store) readFilesMarks(scope Scope, home *workspace.Workspace, withValues bool) (FilesMarks, error) {
 	view := FilesMarks{Projects: map[string]string{}, Songs: map[string]string{}, Feeds: map[string]string{}}
 	if withValues {
-		view.Values = &FilesValues{Projects: map[string]RowValues{}, Songs: map[string]RowValues{}}
+		view.Values = &FilesValues{Projects: map[string]RowValues{}, Songs: map[string]RowValues{}, Folders: map[string]map[string]time.Time{}}
 	}
 	state, err := s.home(scope, home)
 	if err != nil {
@@ -91,23 +103,26 @@ func (s *Store) readFilesMarks(scope Scope, home *workspace.Workspace, withValue
 	}
 	view.CanSetUp = s.providerWritable(scope, home)
 	entries := doc.KeptEntries()
+	rootFeeds := map[string]string{} // approved folder -> the fed station it is
 	for _, feed := range feeds {
 		for _, root := range doc.Roots {
 			if root.Path != feed.anchor || root.RevokedAt != nil || slices.Contains(state.ProjectLibraryInactiveRoots, root.ID) {
 				continue
 			}
+			rootFeeds[root.ID] = feed.WorkspaceID
 			addFilesProjects(view.Projects, feed.WorkspaceID, members[feed.WorkspaceID].AnchorDirectoryReferenceID(), root, entries)
 		}
 	}
 	if withValues {
-		addFilesValues(view, scope.HomeID, doc, entries, state)
+		addFilesValues(view, scope.HomeID, doc, entries, state, rootFeeds)
 	}
 	return view, nil
 }
 
 // addFilesValues fills in the values of the rows the marks name, and no
-// others. A song workspace that two saved entries claim gets none.
-func addFilesValues(view FilesMarks, homeID string, doc Document, entries []Entry, state *workspace.AssistantProgramState) {
+// others. A song workspace that two saved entries claim gets none. Each
+// valued song's newest save also dates the folders above it in its station.
+func addFilesValues(view FilesMarks, homeID string, doc Document, entries []Entry, state *workspace.AssistantProgramState, rootFeeds map[string]string) {
 	roots := make(map[string]Root, len(doc.Roots))
 	for _, root := range doc.Roots {
 		roots[root.ID] = root
@@ -126,8 +141,15 @@ func addFilesValues(view FilesMarks, homeID string, doc Document, entries []Entr
 	claimed := map[string]int{}
 	for _, entry := range entries {
 		values := func() RowValues {
-			saved, facts := savedValues(entry, roots, inactive, "", factsOn)
-			return RowValues{LastSavedAt: saved, Facts: facts}
+			observed := newestSaved(entry, roots, inactive, "")
+			if observed == nil {
+				return RowValues{EntryID: entry.ID}
+			}
+			saved := observed.FileModifiedAt.UTC()
+			if feed := rootFeeds[observed.RootID]; feed != "" {
+				dateFolders(view.Values.Folders, feed, observed.RelativeFolder, saved)
+			}
+			return RowValues{EntryID: entry.ID, Format: observed.Format, LastSavedAt: &saved, Facts: shownFacts(*observed, factsOn)}
 		}
 		if marked[entry.ID] {
 			view.Values.Projects[entry.ID] = values()
@@ -139,6 +161,23 @@ func addFilesValues(view FilesMarks, homeID string, doc Document, entries []Entr
 			} else {
 				delete(view.Values.Songs, link.WorkspaceID)
 			}
+		}
+	}
+}
+
+// dateFolders records saved as the newest save of every folder above the song
+// folder rel in the station feed, not the song folder itself.
+func dateFolders(folders map[string]map[string]time.Time, feed, rel string, saved time.Time) {
+	rel = filepath.ToSlash(rel)
+	if clean, err := workspace.ContainedRelativePath(rel); err != nil || clean != rel {
+		return
+	}
+	for parent := path.Dir(rel); parent != "." && parent != "/" && parent != ""; parent = path.Dir(parent) {
+		if folders[feed] == nil {
+			folders[feed] = map[string]time.Time{}
+		}
+		if newest, ok := folders[feed][parent]; !ok || saved.After(newest) {
+			folders[feed][parent] = saved
 		}
 	}
 }

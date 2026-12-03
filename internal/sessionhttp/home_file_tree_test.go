@@ -106,6 +106,11 @@ func TestFilesMarks_ADeclaredTreeComesWithItsColumnsAndValues(t *testing.T) {
 	if _, ok := body["values"].(map[string]any); !ok || body["values_unavailable"] != nil {
 		t.Fatalf("values = %v", body)
 	}
+	// What a row's Open and the line under the tree need rides the same read.
+	// This fixture's provider is not a reviewed app Home, so it names no app.
+	if _, ok := body["words"].(map[string]any); !ok || body["read_only"] == nil || body["project_app"] != nil {
+		t.Fatalf("open facts = %v %v %v", body["words"], body["read_only"], body["project_app"])
+	}
 }
 
 // R14: with the song-details switch off the tree shows Name and Last saved,
@@ -121,6 +126,24 @@ func TestFilesMarks_TheSwitchOffLeavesOnlyLastSaved(t *testing.T) {
 	})
 	if _, body := readFilesMarks(t, handler, station.ID); body["tree"].(map[string]any)["sort"] != nil {
 		t.Fatalf("sorted by a hidden column: %v", body["tree"])
+	}
+}
+
+// R32, R35: the page opens on Files for a Home whose pinned, enabled release
+// declares a tree, decided from the declaration; never for another workspace.
+func TestHomeDeclaresFileTree_OnlyTheTreesOwnHome(t *testing.T) {
+	handler, store, station := fileTreeHome(t, nil)
+	home, err := store.Get(station.ID)
+	if err != nil || !handler.HomeDeclaresFileTree(home) {
+		t.Fatalf("the tree's Home does not open on it: %v", err)
+	}
+	if handler.HomeDeclaresFileTree(&workspace.Workspace{ID: "plain", Kind: "group"}) || handler.HomeDeclaresFileTree(nil) {
+		t.Fatal("a workspace that is not a Home opens on a tree")
+	}
+	off, offStore, offStation := fileTreeHome(t, func(installed *plugin.InstalledPlugin) { installed.Enabled = false })
+	offHome, _ := offStore.Get(offStation.ID)
+	if off.HomeDeclaresFileTree(offHome) {
+		t.Fatal("a Home whose plugin is off opens on a tree")
 	}
 }
 

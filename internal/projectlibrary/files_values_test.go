@@ -19,7 +19,7 @@ func filesValuesFixture(n int, detailsOn bool) (FilesMarks, Document, *workspace
 	saved := time.Date(2026, time.November, 1, 12, 0, 0, 0, time.UTC)
 	doc := Document{Roots: []Root{{ID: "root", Path: "/music"}}}
 	marks := FilesMarks{Projects: map[string]string{}, Songs: map[string]string{}, Feeds: map[string]string{},
-		Values: &FilesValues{Projects: map[string]RowValues{}, Songs: map[string]RowValues{}}}
+		Values: &FilesValues{Projects: map[string]RowValues{}, Songs: map[string]RowValues{}, Folders: map[string]map[string]time.Time{}}}
 	for i := range n {
 		entry := Entry{ID: fmt.Sprintf("entry-%03d", i), Observations: []Observation{{
 			RootID: "root", RelativeFolder: fmt.Sprintf("Song %03d", i), Availability: "available",
@@ -49,7 +49,7 @@ func TestFilesValuesCoverEveryMarkedSongOfALargeLibrary(t *testing.T) {
 	const songs = 600
 	marks, doc, state := filesValuesFixture(songs, true)
 	started := time.Now()
-	addFilesValues(marks, "home", doc, doc.KeptEntries(), state)
+	addFilesValues(marks, "home", doc, doc.KeptEntries(), state, map[string]string{"root": "feed"})
 	elapsed := time.Since(started)
 	if len(marks.Values.Projects) != songs/2 || len(marks.Values.Songs) != songs/2 {
 		t.Fatalf("values for %d not-set-up and %d on-the-map songs, want %d each",
@@ -73,7 +73,7 @@ func TestFilesValuesCoverEveryMarkedSongOfALargeLibrary(t *testing.T) {
 // tempo, length or track count at all.
 func TestFilesValuesLeaveTheNumbersOutWhileTheSwitchIsOff(t *testing.T) {
 	marks, doc, state := filesValuesFixture(4, false)
-	addFilesValues(marks, "home", doc, doc.KeptEntries(), state)
+	addFilesValues(marks, "home", doc, doc.KeptEntries(), state, map[string]string{"root": "feed"})
 	encoded, err := json.Marshal(marks.Values)
 	if err != nil {
 		t.Fatal(err)
@@ -99,7 +99,7 @@ func TestFilesValuesAreOnlyForMarkedRows(t *testing.T) {
 	doc.Entries[4].Observations[0].Availability = "unavailable"                                   // marked, but unusable
 	doc.Entries = append(doc.Entries, Entry{ID: "twin", Link: &ExactLink{WorkspaceID: "song-001", // a second claim
 		LinkID: workspace.AssistantProjectLinkID("home", "song-001")}, Observations: doc.Entries[1].Observations})
-	addFilesValues(marks, "home", doc, doc.KeptEntries(), state)
+	addFilesValues(marks, "home", doc, doc.KeptEntries(), state, map[string]string{"root": "feed"})
 	if _, ok := marks.Values.Projects["entry-002"]; ok {
 		t.Fatal("an unmarked entry has values")
 	}
@@ -113,6 +113,44 @@ func TestFilesValuesAreOnlyForMarkedRows(t *testing.T) {
 	}
 	if _, ok := marks.Values.Projects["entry-000"]; !ok {
 		t.Fatal("a marked song lost its values")
+	}
+}
+
+// A row carries what opening its song needs: the saved entry and the format of
+// the file its save comes from.
+func TestFilesValuesNameTheEntryAndFormatOfEachSong(t *testing.T) {
+	marks, doc, state := filesValuesFixture(2, true)
+	doc.Entries[1].Observations[0].Format = "reaper"
+	addFilesValues(marks, "home", doc, doc.KeptEntries(), state, map[string]string{"root": "feed"})
+	if got := marks.Values.Songs["song-001"]; got.EntryID != "entry-001" || got.Format != "reaper" {
+		t.Fatalf("song-001 = %+v", got)
+	}
+	if got := marks.Values.Projects["entry-000"]; got.EntryID != "entry-000" {
+		t.Fatalf("entry-000 = %+v", got)
+	}
+}
+
+// R17: a folder is dated by the newest save among the songs inside it, at any
+// depth, keyed by its path in its station's folder; a song's own folder and a
+// song outside any station date nothing.
+func TestFilesValuesDateEachFolderByItsNewestSong(t *testing.T) {
+	marks, doc, state := filesValuesFixture(4, true)
+	saved := func(i int) time.Time { return doc.Entries[i].Observations[0].FileModifiedAt.UTC() }
+	doc.Entries[0].Observations[0].RelativeFolder = "Albums/Blue Hour/Song A" // newest
+	doc.Entries[1].Observations[0].RelativeFolder = "Albums/Night Bus/Song B"
+	doc.Entries[2].Observations[0].RelativeFolder = "Albums/Night Bus/Song C"
+	doc.Entries[3].Observations[0].RootID = "elsewhere"
+	doc.Roots = append(doc.Roots, Root{ID: "elsewhere", Path: "/other"})
+	addFilesValues(marks, "home", doc, doc.KeptEntries(), state, map[string]string{"root": "feed"})
+	folders := marks.Values.Folders["feed"]
+	want := map[string]time.Time{"Albums": saved(0), "Albums/Blue Hour": saved(0), "Albums/Night Bus": saved(1)}
+	if len(folders) != len(want) || len(marks.Values.Folders) != 1 {
+		t.Fatalf("folders = %v", marks.Values.Folders)
+	}
+	for folder, at := range want {
+		if !folders[folder].Equal(at) {
+			t.Errorf("%s = %v, want %v", folder, folders[folder], at)
+		}
 	}
 }
 

@@ -664,21 +664,31 @@ func (s *Store) projectSearchRowInRoot(scope Scope, entry Entry, roots map[strin
 // nil while the Home's song-details switch is off (shownFacts). A search row
 // and a Files song row get them from here alike.
 func savedValues(entry Entry, roots map[string]Root, inactive map[string]bool, rootID string, factsOn bool) (*time.Time, *SongFacts) {
-	var lastSaved *time.Time
-	var facts *SongFacts
-	for _, observed := range entry.Observations {
+	observed := newestSaved(entry, roots, inactive, rootID)
+	if observed == nil {
+		return nil, nil
+	}
+	saved := observed.FileModifiedAt.UTC()
+	return &saved, shownFacts(*observed, factsOn)
+}
+
+// newestSaved is the observation savedValues reads: the first with the newest
+// project-file save among the usable sources, or nil.
+func newestSaved(entry Entry, roots map[string]Root, inactive map[string]bool, rootID string) *Observation {
+	var newest *Observation
+	for index := range entry.Observations {
+		observed := &entry.Observations[index]
 		if rootID != "" && observed.RootID != rootID {
 			continue
 		}
 		root := roots[observed.RootID]
 		if root.RevokedAt == nil && !inactive[root.ID] &&
 			(observed.Availability == "available" || observed.Availability == "ambiguous") &&
-			!observed.FileModifiedAt.IsZero() && (lastSaved == nil || observed.FileModifiedAt.After(*lastSaved)) {
-			saved := observed.FileModifiedAt.UTC()
-			lastSaved, facts = &saved, shownFacts(observed, factsOn)
+			!observed.FileModifiedAt.IsZero() && (newest == nil || observed.FileModifiedAt.After(newest.FileModifiedAt)) {
+			newest = observed
 		}
 	}
-	return lastSaved, facts
+	return newest
 }
 
 // matchesCatalogProject checks the reciprocal side of a Home-listed catalog link.
