@@ -320,6 +320,25 @@ func (h *LLMTaskHandler) taskOwnerUserID(task Task) string {
 	return strings.TrimSpace(ws.OwnerUserID)
 }
 
+// taskStandingSection is what the owner set for every run in the ticket's
+// workspace: its approved rules and, unless this is a goal run (whose
+// description already carries the whole charter, Boundaries included), its
+// goal's Boundaries. A waiting rule is never in it.
+func (h *LLMTaskHandler) taskStandingSection(task Task) string {
+	if h == nil || h.workspaceStore == nil || strings.TrimSpace(task.WorkspaceID) == "" {
+		return ""
+	}
+	ws, err := h.workspaceStore.Get(task.WorkspaceID)
+	if err != nil || ws == nil {
+		return ""
+	}
+	var folders FolderResolver
+	if resolver, ok := h.workspaceStore.(workspaceFolderStore); ok {
+		folders = resolver
+	}
+	return WorkspaceStandingSection(folders, ws, !IsMissionTask(task.Context))
+}
+
 // taskWorkspaceGoal returns the task's workspace goal as its "Goal: <text>"
 // prompt line, or "".
 func (h *LLMTaskHandler) taskWorkspaceGoal(task Task) string {
@@ -537,6 +556,15 @@ func (h *LLMTaskHandler) PrepareTaskContext(ctx context.Context, agentName strin
 			Name:   "Workspace snapshot",
 			Access: "injected",
 			Detail: "Workspace metadata plus bounded summaries for tickets, files, directories, notes, and recent sessions are injected into the prompt.",
+		})
+	}
+
+	if standing := h.taskStandingSection(task); standing != "" {
+		prepared.Items = append(prepared.Items, TaskPreparedContextItem{
+			Kind:   "workspace_rules",
+			Name:   "Workspace rules",
+			Access: "injected",
+			Detail: "The rules the owner set for this workspace, and the goal's Boundaries outside a goal run, are sent in full; the memory budget never trims them.",
 		})
 	}
 
@@ -903,6 +931,14 @@ func (h *LLMTaskHandler) buildTaskPromptSegments(ctx context.Context, task Task,
 	// system-role messages).
 	if goal := h.taskWorkspaceGoal(task); goal != "" {
 		fmt.Fprintf(&header, "## Workspace Goal\n\n%s\n\nWork toward this goal when the task leaves room for judgment.\n\n", goal)
+	}
+	// The owner's rules and the goal's Boundaries sit in the same protected
+	// header, for the same reasons: every executor and every way of starting a
+	// ticket meets here, and the budget never trims them (workspace-rules FR1,
+	// FR10, FR12).
+	if standing := h.taskStandingSection(task); standing != "" {
+		header.WriteString(standing)
+		header.WriteString("\n")
 	}
 
 	processedDescription := h.substitutePlaceholders(task)

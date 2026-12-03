@@ -1666,7 +1666,13 @@ func registerWorkspaceMemoryRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("PUT /api/workspaces/{workspaceID}/memory/entries/{index}", s.Handlers.WorkspaceMemory.UpdateEntry)
 		mux.HandleFunc("DELETE /api/workspaces/{workspaceID}/memory/entries/{index}", s.Handlers.WorkspaceMemory.DeleteEntry)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/memory/entries/{index}/promote", s.Handlers.WorkspaceMemory.PromoteEntry)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/memory/entries/{index}/make-rule", s.Handlers.WorkspaceMemory.MakeRule)
 		mux.HandleFunc("PATCH /api/workspaces/{workspaceID}/memory/settings", s.Handlers.WorkspaceMemory.UpdateSettings)
+		// Rules: owner-only lines of MEMORY.md (PRD workspace-rules FR17–FR22).
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/memory/rules", s.Handlers.WorkspaceMemory.AddRule)
+		mux.HandleFunc("PUT /api/workspaces/{workspaceID}/memory/rules/{index}", s.Handlers.WorkspaceMemory.UpdateRule)
+		mux.HandleFunc("DELETE /api/workspaces/{workspaceID}/memory/rules/{index}", s.Handlers.WorkspaceMemory.RemoveRule)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/memory/rules/{index}/approve", s.Handlers.WorkspaceMemory.ApproveRule)
 	}
 }
 

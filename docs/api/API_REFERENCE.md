@@ -3754,7 +3754,9 @@ Keys a user gives Ori for a plugin dashboard's outside requests (see [Plugin das
 
 Each workspace keeps a curated `MEMORY.md` of durable operational knowledge (facts, decisions, dead ends, watch-state) at the root of its folder. The file on disk is canonical — there is no database copy. Memory is injected into every mission run and workspace chat (capped at ~2,000 tokens) and can be written by agents via the `memory_write` / `memory_forget` tools under every autonomy policy, including Watch. A fact about the user rather than the workspace belongs in global memory instead; see the [Global Memory API](#global-memory-api).
 
-Each entry is one line: `- [<type>, <YYYY-MM-DD>, <provenance>] <text>`, where `<type>` is one of `fact`, `feedback`, `decision`, `dead-end`, `watch`, `thread`. Entries are capped at 500 characters and obvious secrets are refused (store credentials in the Vault).
+Each entry is one line: `- [<type>, <YYYY-MM-DD>, <provenance>] <text>`, where `<type>` is one of `fact`, `feedback`, `decision`, `dead-end`, `watch`, `thread`, or `rule` (below). Entries are capped at 500 characters and obvious secrets are refused (store credentials in the Vault).
+
+**Rules.** A `rule` entry is a line the workspace's owner approved for how agents must work there: `- [rule, <date>, owner:<id>] <text>`, one line of at most 300 characters (the same empty, control-character and secret checks as memory text), at most 20 per workspace. A rule counts only when it is **approved**: Ori keeps, per installation in `<data dir>/workspace_rules.json`, the id of each rule the owner approved with a hash of its exact text (never the text). Any other `rule` line is **waiting**: typed into the file by hand, written by an agent, changed outside Ori after approval, or brought by a folder copied from another computer (approval does not travel). Approved rules are sent in full to every workspace chat turn, ticket run, goal run and native CLI run under `## Workspace Rules`, outside the memory budget and regardless of an agent's prompt variables; rule lines are never part of the `## Workspace Memory` section, the raw `workspace.memory` variable, or the personal assistant's view of a workspace. A waiting rule is sent nowhere and never exported. Agents cannot touch rules at any autonomy level: `memory_write` refuses the type `rule` and `memory_forget` never matches a rule, each saying rules belong to the owner. Older Ori builds read a rule line as a fact. Rules cannot be promoted to global memory (`409 memory_entry_not_promotable`).
 
 ### Get Workspace Memory
 
@@ -3776,7 +3778,24 @@ Each entry is one line: `- [<type>, <YYYY-MM-DD>, <provenance>] <text>`, where `
 
 `entries` are the structured lines (with their file-order `index`); `unstructured` holds non-entry lines (the header, hand-written prose) for display. An entry with `"managed": true` is a reviewed global-memory line (`ori-hq:` provenance, only in the Personal HQ); it changes only through review on the Profile page. An entry with `global:<item-id>` provenance was copied from global memory and is ordinary memory. `global_memory` says whether global memory exists (`available`), whether this workspace is the Personal HQ (`is_personal_hq`), and otherwise carries the shared `message` and a `setup_href`. `404` if the workspace doesn't exist; `503` if folder storage is unavailable.
 
-`in_prompt` (boolean, on every entry) says whether the entry is in the `## Workspace Memory` prompt section agents receive. It is computed with the same selection the prompt builder uses (watch and thread entries first, then newest first, within `char_budget`), so `false` marks exactly the entries the prompt drops when memory is over budget. A `"managed": true` line is always `false`: reviewed global-memory lines are never part of that section, and they do not count against its budget.
+`in_prompt` (boolean, on every entry) says whether the entry is in the `## Workspace Memory` prompt section agents receive. It is computed with the same selection the prompt builder uses (watch and thread entries first, then newest first, within `char_budget`), so `false` marks exactly the entries the prompt drops when memory is over budget. A `"managed": true` line is always `false`: reviewed global-memory lines are never part of that section, and they do not count against its budget. A rule line is always `false` too and does not count against the budget (`raw_size` leaves rule lines out); the Memory station shows an approved rule as "Always sent".
+
+The response also carries:
+
+- `revision`: the hash of `MEMORY.md` as read. Every rule action sends it back and is refused with `409 memory_changed` ("Memory changed since this page loaded. Reload it, then try again.") when the file changed since, and nothing is written.
+- `rules`: `{ "count": <approved>, "max": 20, "max_chars": 300, "waiting": <n> }`.
+- On a rule entry, `rule`: `"approved"` or `"waiting"`; on a waiting one, `rule_reason` (`added_outside`, `not_approved_here`, `changed_outside`, `duplicate`, `invalid`, `over_limit`) and `rule_note` (the sentence the Memory station shows).
+- On an ordinary entry, `can_make_rule: true` when **Make it a rule** is offered: never for a rule, a reviewed (`ori-hq:`) line or the Documents organizing preference.
+
+### Rules
+
+Each rule action is the owner's press and answers with the full memory response. Refusals: `409 memory_changed` (above); `409 rules_full` "This workspace has 20 rules, the most it can hold. Remove one first."; `400 rule_too_long`; `400 rule_text_invalid` (empty, control characters, secret-like text); `409 rule_duplicate`; `404` for an index out of range. The generic entry endpoints refuse rules: `POST`/`PUT .../memory/entries` with `type: "rule"` is `400 rule_type_refused`, and `PUT`/`DELETE .../memory/entries/{index}` on a rule line is `409 memory_entry_rule`.
+
+- **Add a rule:** `POST /api/workspaces/{workspaceID}/memory/rules` with `{ "text": "Never rename a project file.", "revision": "<revision>" }`. Appends an approved rule with a new id.
+- **Edit a rule:** `PUT /api/workspaces/{workspaceID}/memory/rules/{index}` with `{ "text", "revision" }`. Changes an approved rule's text and keeps its id; a waiting rule is `409 rule_waiting`.
+- **Remove a rule:** `DELETE /api/workspaces/{workspaceID}/memory/rules/{index}?revision=<revision>`. Removes an approved or waiting rule line and its approval.
+- **Approve a waiting rule:** `POST /api/workspaces/{workspaceID}/memory/rules/{index}/approve` with `{ "revision" }`. Approves the text as it reads now and rewrites the line as `- [rule, <today>, owner:<id>] <text>`. Over 300 characters is `400 rule_too_long` asking to shorten it in `MEMORY.md` or remove it; an approved rule is `409 rule_approved`.
+- **Make it a rule:** `POST /api/workspaces/{workspaceID}/memory/entries/{index}/make-rule` with `{ "revision" }`. Turns an ordinary entry into an approved rule in place (it is not copied). An entry over 300 characters is `400 rule_too_long` asking the owner to shorten it first; an entry Ori manages is `409 rule_not_eligible`.
 
 ### Add Memory Entry
 
@@ -3818,7 +3837,7 @@ Copies one ordinary entry into global memory as an approved fact, because the us
 
 ### Context files for your own CLI sessions
 
-Ori renders each workspace's in-prompt memory (the same selection its agents see; global memory is never included) into identical `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` under `<workspace folder>/.ori/context/`, so `codex`, `claude` or `gemini` run by hand can read it. The files are rewritten after every memory change (once the server is serving) and after each external-memory sync, removed when the memory has nothing to render, and skipped with a log line when the folder is missing or not allowed. `GET /api/workspaces/{workspaceID}/memory` reports them:
+Ori renders each workspace's approved rules, then its in-prompt memory (the same selection its agents see; global memory is never included), into identical `AGENTS.md`, `CLAUDE.md` and `GEMINI.md` under `<workspace folder>/.ori/context/`, so `codex`, `claude` or `gemini` run by hand can read it. A waiting rule is never written. The files are rewritten after every memory or rule change (once the server is serving) and after each external-memory sync, written when a workspace has rules and no other memory, removed when there is nothing to render, and skipped with a log line when the folder is missing or not allowed. `GET /api/workspaces/{workspaceID}/memory` reports them:
 
 ```json
 "context_files": {

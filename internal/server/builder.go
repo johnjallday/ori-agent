@@ -676,6 +676,7 @@ func (b *ServerBuilder) Build() (*Server, error) {
 	b.initializeMissionBridge()         // Phase 22.5 — wire mission cadence → run lifecycle
 	b.initializeDailyBrief()            // Phase 22.6 — wire personal hq daily brief storage/scheduling/synthesis
 	b.initializeExternalMemory()        // Phase 22.65 — read-only mirror of other agents' memory (personal assistant only)
+	b.initializeWorkspaceRules()        // Phase 22.655 — the record of the rules each workspace's owner approved
 	b.initializeMemoryContextFiles()    // Phase 22.66 — workspace memory as AGENTS.md/CLAUDE.md/GEMINI.md for the user's own CLIs
 	b.completeProgressionWiring()       // Phase 22.7 — progression hooks + backfill that need the assistant, journeys, and brief
 	b.initializeTemplateManager()       // Phase 23

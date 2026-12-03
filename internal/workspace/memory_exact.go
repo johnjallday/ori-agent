@@ -105,7 +105,7 @@ func splitPhysicalMemoryLines(raw []byte) []physicalMemoryLine {
 		line := physicalMemoryLine{start: start, end: end, body: body}
 		if matches := memoryEntryPattern.FindStringSubmatch(string(body)); matches != nil {
 			line.entry = &MemoryEntry{
-				Type: NormalizeMemoryEntryType(matches[1]), Date: matches[2],
+				Type: parseMemoryEntryType(matches[1]), Date: matches[2],
 				Provenance: strings.TrimSpace(matches[3]), Text: strings.TrimSpace(matches[4]),
 			}
 		}

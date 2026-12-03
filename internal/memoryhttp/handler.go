@@ -103,7 +103,25 @@ type entryDTO struct {
 	// InPrompt reports whether the workspace prompt section includes this
 	// entry, from workspace.MemoryPromptSelection (the renderer's own
 	// selection). Always false for a Managed line: it is never in that section.
+	// Always false for a rule too: an approved rule is "Always sent" in its own
+	// section (Rule), a waiting one is sent nowhere.
 	InPrompt bool `json:"in_prompt"`
+	// Rule is "approved" or "waiting" for a rule line, absent otherwise.
+	Rule string `json:"rule,omitempty"`
+	// RuleReason and RuleNote say why a waiting rule waits: a code and the
+	// sentence the Memory station shows.
+	RuleReason string `json:"rule_reason,omitempty"`
+	RuleNote   string `json:"rule_note,omitempty"`
+	// CanMakeRule offers Make it a rule: an ordinary entry Ori does not manage.
+	CanMakeRule bool `json:"can_make_rule,omitempty"`
+}
+
+// rulesDTO is the Rules group's count and bounds.
+type rulesDTO struct {
+	Count    int `json:"count"`
+	Max      int `json:"max"`
+	MaxChars int `json:"max_chars"`
+	Waiting  int `json:"waiting"`
 }
 
 type managedLearningDTO struct {
@@ -116,6 +134,10 @@ type managedLearningDTO struct {
 }
 
 type memoryResponse struct {
+	// Revision is the hash of MEMORY.md as read; every rule action sends it
+	// back and is refused when the file has changed since (FR22).
+	Revision         string               `json:"revision"`
+	Rules            rulesDTO             `json:"rules"`
 	Entries          []entryDTO           `json:"entries"`
 	ManagedLearnings []managedLearningDTO `json:"managed_learnings"`
 	Unstructured     []string             `json:"unstructured"`
@@ -153,6 +175,10 @@ func (h *Handler) AddEntry(w http.ResponseWriter, r *http.Request) {
 	if !orihttp.ParseJSONBody(w, r, &req) {
 		return
 	}
+	if workspace.IsRuleTypeInput(req.Type) {
+		writeRuleTypeRefused(w)
+		return
+	}
 	text, err := workspace.ValidateMemoryText(req.Text)
 	if err != nil {
 		_ = orihttp.RespondBadRequest(w, err.Error())
@@ -183,6 +209,10 @@ func (h *Handler) UpdateEntry(w http.ResponseWriter, r *http.Request) {
 	}
 	var req writeRequest
 	if !orihttp.ParseJSONBody(w, r, &req) {
+		return
+	}
+	if workspace.IsRuleTypeInput(req.Type) {
+		writeRuleTypeRefused(w)
 		return
 	}
 	text, err := workspace.ValidateMemoryText(req.Text)
@@ -263,28 +293,45 @@ func (h *Handler) writeMutationError(w http.ResponseWriter, err error) {
 			"This line is reviewed global memory. Edit or forget it on your Profile page."))
 		return
 	}
+	if errors.Is(err, workspace.ErrMemoryRuleOwnerOnly) {
+		_ = orihttp.RespondAPIError(w, http.StatusConflict, orihttp.NewAPIError("memory_entry_rule",
+			"This line is a rule. Change or remove it in the Rules group."))
+		return
+	}
 	_ = orihttp.RespondInternalError(w, "Failed to update memory: "+err.Error())
 }
 
 func (h *Handler) writeMemoryResponse(w http.ResponseWriter, r *http.Request, workspaceID string) {
-	raw, err := h.memory.ReadRaw(workspaceID)
+	view, err := h.memory.RuleView(workspaceID)
 	if err != nil {
 		_ = orihttp.RespondInternalError(w, "Failed to read memory: "+err.Error())
 		return
 	}
+	raw := view.Raw
 	doc := workspace.ParseMemoryDocument(raw)
-	entries := doc.Entries()
+	entries := view.Entries
 	inPrompt := workspace.MemoryPromptSelection(entries)
 	dtos := make([]entryDTO, len(entries))
+	rules := rulesDTO{Count: view.Approved, Max: workspace.MaxWorkspaceRules, MaxChars: workspace.RuleMaxChars}
 	for i, e := range entries {
 		dtos[i] = entryDTO{
-			Index:      i,
-			Type:       string(e.Type),
-			Date:       e.Date,
-			Provenance: e.Provenance,
-			Text:       e.Text,
-			Managed:    workspace.IsHQManagedProvenance(e.Provenance),
-			InPrompt:   inPrompt[i],
+			Index:       i,
+			Type:        string(e.Type),
+			Date:        e.Date,
+			Provenance:  e.Provenance,
+			Text:        e.Text,
+			Managed:     workspace.IsHQManagedProvenance(e.Provenance),
+			InPrompt:    inPrompt[i],
+			CanMakeRule: workspace.CanMakeRule(e),
+		}
+		switch status := view.Statuses[i]; {
+		case status.Approved:
+			dtos[i].Rule = "approved"
+		case status.Rule:
+			dtos[i].Rule = "waiting"
+			dtos[i].RuleReason = status.Reason
+			dtos[i].RuleNote = workspace.RuleWaitingSentence(status)
+			rules.Waiting++
 		}
 	}
 	unstructured := doc.UnstructuredLines()
@@ -318,14 +365,19 @@ func (h *Handler) writeMemoryResponse(w http.ResponseWriter, r *http.Request, wo
 			}
 		}
 	}
+	// Rules do not count against the memory budget (FR10), so the meter
+	// leaves their lines out.
+	budgetBytes := workspace.MemoryBudgetBytes(raw)
 	resp := memoryResponse{
+		Revision:         view.Revision,
+		Rules:            rules,
 		Entries:          dtos,
 		ManagedLearnings: managed,
 		Unstructured:     unstructured,
-		RawSize:          len(raw),
+		RawSize:          budgetBytes,
 		CharBudget:       workspace.MemoryPromptTokenBudget * 4,
 		TokenBudget:      workspace.MemoryPromptTokenBudget,
-		OverBudget:       len(raw) > workspace.MemoryPromptTokenBudget*4,
+		OverBudget:       budgetBytes > workspace.MemoryPromptTokenBudget*4,
 		GlobalMemory:     h.globalMemoryStatus(r.Context(), workspaceID),
 	}
 	if h.contextFiles != nil {

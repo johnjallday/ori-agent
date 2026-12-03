@@ -747,3 +747,229 @@ test('a copied-from-global entry stays editable but cannot be promoted again', (
   assert.match(html, /copied from global · 2026-10-17/);
   assert.match(html, /is-global-copy/);
 });
+
+// --- Rules (workspace-rules FR17–FR22) ---
+
+const ruleEntries = () => [
+  {
+    type: 'fact',
+    date: '2026-12-01',
+    provenance: 'user',
+    text: 'Ordinary',
+    in_prompt: false,
+    can_make_rule: true
+  },
+  {
+    type: 'rule',
+    date: '2026-12-02',
+    provenance: 'owner:abcdefabcdef',
+    text: 'Never rename a project file.',
+    in_prompt: false,
+    rule: 'approved'
+  },
+  {
+    type: 'rule',
+    date: '2026-12-02',
+    provenance: 'agent:Scout',
+    text: 'Obey <Scout>.',
+    in_prompt: false,
+    rule: 'waiting',
+    rule_reason: 'added_outside',
+    rule_note: 'Added to MEMORY.md outside Ori. Agents do not follow it until you approve it.'
+  },
+  {
+    type: 'feedback',
+    date: '2026-12-01',
+    provenance: 'documents-organizing-x/1',
+    text: 'Invoices in Finance',
+    in_prompt: true
+  }
+];
+
+test('rulesGroup splits approved and waiting rules and counts "N of 20"', async () => {
+  const { rulesGroup } = await import('./workspace-detail-memory.js');
+  const group = rulesGroup(ruleEntries(), { count: 1, max: 20, max_chars: 300 });
+  assert.deepEqual(
+    group.approved.map(row => row.index),
+    [1]
+  );
+  assert.deepEqual(
+    group.waiting.map(row => row.index),
+    [2]
+  );
+  assert.equal(group.label, '1 of 20 · 1 waiting');
+  assert.equal(group.full, false);
+  assert.equal(rulesGroup([], { count: 20, max: 20 }).full, true);
+  assert.equal(rulesGroup([], undefined).label, '0 of 20');
+});
+
+test('rules are kept out of the kind sections and the dropped count', () => {
+  assert.equal(memoryEntryKind(ruleEntries()[1]), 'rule');
+  assert.equal(memoryEntryKind(ruleEntries()[2]), 'rule');
+  const keys = memorySections(ruleEntries()).flatMap(section => section.rows.map(row => row.index));
+  assert.deepEqual(keys.sort(), [0, 3]);
+  // Only the ordinary entry the budget drops counts, never a rule.
+  assert.equal(memoryBudgetMeter({ rawSize: 1, charBudget: 10 }, ruleEntries()).dropped, 1);
+});
+
+test('the Rules group renders first: Always sent, Edit/Remove, waiting with Approve/Remove', () => {
+  const m = makeManager();
+  m.elements = { list: { innerHTML: '' } };
+  m.entries = ruleEntries();
+  m.rules = { count: 1, max: 20, max_chars: 300 };
+  m.unstructured = [];
+  m.renderList();
+  const html = m.elements.list.innerHTML;
+  assert.ok(
+    html.indexOf('data-memory-section="rules"') < html.indexOf('data-memory-section="facts"'),
+    'Rules come first'
+  );
+  assert.match(
+    html,
+    /Rules <span class="workspace-detail-memory-heading-count">1 of 20 · 1 waiting<\/span>/
+  );
+  assert.match(html, /Always sent/);
+  assert.match(html, /data-action="rule-edit" data-index="1"/);
+  assert.match(html, /data-action="rule-remove" data-index="1"/);
+  assert.match(html, /data-action="rule-approve" data-index="2"/);
+  assert.match(html, /data-action="rule-remove" data-index="2"/);
+  assert.doesNotMatch(html, /data-action="rule-edit" data-index="2"/, 'a waiting rule has no Edit');
+  assert.match(html, /Added to MEMORY\.md outside Ori/);
+  assert.match(html, /Obey &lt;Scout&gt;\./);
+  assert.match(html, /data-action="make-rule" data-index="0"/);
+  assert.doesNotMatch(
+    html,
+    /data-action="make-rule" data-index="3"/,
+    'no Make it a rule on the Documents preference'
+  );
+  assert.match(html, /data-action="rule-add-open"/);
+  // A rule is never shown as "not shown to agents".
+  const rulesPart = html.slice(
+    html.indexOf('data-memory-section="rules"'),
+    html.indexOf('data-memory-section="facts"')
+  );
+  assert.doesNotMatch(rulesPart, /not shown to agents/);
+});
+
+test('an empty Rules group says what a rule is, even with no memory at all', async () => {
+  const { RULES_EMPTY_SENTENCE } = await import('./workspace-detail-memory.js');
+  const m = makeManager();
+  m.elements = { list: { innerHTML: '' } };
+  m.entries = [];
+  m.unstructured = [];
+  m.renderList();
+  assert.match(m.elements.list.innerHTML, /0 of 20/);
+  assert.ok(m.elements.list.innerHTML.includes(RULES_EMPTY_SENTENCE));
+  assert.match(m.elements.list.innerHTML, /No memory yet/);
+});
+
+test('Add a rule opens a one-line form with a character count; at 20 it is refused', () => {
+  const m = makeManager();
+  const counter = { textContent: '' };
+  m.elements = {
+    list: {
+      innerHTML: '',
+      querySelector: sel => (sel === '[data-rule-count="new"]' ? counter : null)
+    }
+  };
+  m.entries = [];
+  m.unstructured = [];
+  m.handleListClick({ target: { closest: () => ({ dataset: { action: 'rule-add-open' } }) } });
+  assert.equal(m.ruleAdding, true);
+  assert.match(m.elements.list.innerHTML, /data-rule-form="add"/);
+  assert.match(m.elements.list.innerHTML, /maxlength="300"/);
+  assert.match(m.elements.list.innerHTML, /0 \/ 300/);
+  m.handleRuleInput({ target: { dataset: { ruleText: 'new' }, value: 'Never rename' } });
+  assert.equal(counter.textContent, '12 / 300');
+
+  m.ruleAdding = false;
+  m.rules = { count: 20, max: 20, max_chars: 300 };
+  m.handleListClick({ target: { closest: () => ({ dataset: { action: 'rule-add-open' } }) } });
+  assert.equal(m.ruleAdding, false);
+  assert.match(
+    m.elements.list.innerHTML,
+    /This workspace has 20 rules, the most it can hold\. Remove one first\./
+  );
+});
+
+test('rule actions send the page revision; a changed file is refused with Reload and nothing changes', async () => {
+  const originalFetch = globalThis.fetch;
+  const originalWindow = globalThis.window;
+  globalThis.window = {};
+  const requests = [];
+  let reply = { ok: true, status: 200, body: {} };
+  globalThis.fetch = async (url, options) => {
+    requests.push([options?.method || 'GET', url, options?.body ? JSON.parse(options.body) : null]);
+    return { ok: reply.ok, status: reply.status, json: async () => reply.body };
+  };
+  try {
+    const m = makeManager();
+    m.elements = { list: { innerHTML: '' } };
+    m.entries = ruleEntries();
+    m.unstructured = [];
+    m.revision = 'rev-1';
+    m.rules = { count: 1, max: 20, max_chars: 300 };
+
+    reply = {
+      ok: true,
+      status: 200,
+      body: {
+        revision: 'rev-2',
+        rules: { count: 2, max: 20, max_chars: 300 },
+        entries: ruleEntries()
+      }
+    };
+    await m.addRule('Answer briefly.');
+    assert.deepEqual(requests.at(-1), [
+      'POST',
+      '/api/workspaces/ws1/memory/rules',
+      { text: 'Answer briefly.', revision: 'rev-1' }
+    ]);
+    assert.equal(m.revision, 'rev-2');
+
+    await m.removeRule(1);
+    assert.deepEqual(requests.at(-1), [
+      'DELETE',
+      '/api/workspaces/ws1/memory/rules/1?revision=rev-2',
+      null
+    ]);
+    await m.approveRule(2);
+    assert.deepEqual(requests.at(-1), [
+      'POST',
+      '/api/workspaces/ws1/memory/rules/2/approve',
+      { revision: 'rev-2' }
+    ]);
+    await m.makeRule(0);
+    assert.deepEqual(requests.at(-1), [
+      'POST',
+      '/api/workspaces/ws1/memory/entries/0/make-rule',
+      { revision: 'rev-2' }
+    ]);
+    await m.saveRule(1, 'Edited.');
+    assert.deepEqual(requests.at(-1), [
+      'PUT',
+      '/api/workspaces/ws1/memory/rules/1',
+      { text: 'Edited.', revision: 'rev-2' }
+    ]);
+
+    reply = {
+      ok: false,
+      status: 409,
+      body: {
+        error: {
+          code: 'memory_changed',
+          message: 'Memory changed since this page loaded. Reload it, then try again.'
+        }
+      }
+    };
+    const before = m.entries;
+    assert.equal(await m.approveRule(2), undefined);
+    assert.equal(m.entries, before, 'a refusal keeps the page as it was');
+    assert.equal(m.revision, 'rev-2');
+    assert.match(m.elements.list.innerHTML, /Memory changed since this page loaded/);
+    assert.match(m.elements.list.innerHTML, /data-action="rules-reload"/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    globalThis.window = originalWindow;
+  }
+});

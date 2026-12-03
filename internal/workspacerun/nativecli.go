@@ -60,6 +60,28 @@ func (e *NativeCLIExecutor) renderMemorySection(run *Run) string {
 	return workspace.RenderMemoryPromptSection(doc, false)
 }
 
+// workspaceGetter reads the run's workspace for its goal; the resolver the
+// server wires (*workspace.FileStore) has it.
+type workspaceGetter interface {
+	Get(id string) (*workspace.Workspace, error)
+}
+
+// renderStandingSection is what the owner set for every run in the
+// workspace: its approved rules and its goal's Boundaries (workspace-rules
+// FR1, FR10). Without a workspace reader the run still gets the rules.
+func (e *NativeCLIExecutor) renderStandingSection(run *Run) string {
+	if e.folders == nil || strings.TrimSpace(run.WorkspaceID) == "" {
+		return ""
+	}
+	ws := &workspace.Workspace{ID: run.WorkspaceID}
+	if getter, ok := e.folders.(workspaceGetter); ok {
+		if got, err := getter.Get(run.WorkspaceID); err == nil && got != nil {
+			ws = got
+		}
+	}
+	return workspace.WorkspaceStandingSection(e.folders, ws, true)
+}
+
 func (e *NativeCLIExecutor) Execute(ctx context.Context, run *Run) error {
 	if run == nil {
 		return fmt.Errorf("run is nil")
@@ -100,7 +122,7 @@ func (e *NativeCLIExecutor) Execute(ctx context.Context, run *Run) error {
 	result, err := adapter.ExecuteStep(ctx, cliagent.StepRequest{
 		TaskID:     run.ID,
 		StepNumber: 1,
-		Prompt:     BuildRunExecutionPrompt(run, e.renderMemorySection(run)),
+		Prompt:     BuildRunExecutionPrompt(run, e.renderStandingSection(run), e.renderMemorySection(run)),
 		WorkingDir: workingDir,
 		Model:      cfg.Model,
 		Budget: cliagent.StepBudget{

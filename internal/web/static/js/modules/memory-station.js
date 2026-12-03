@@ -27,22 +27,27 @@ export function plural(count, one, many) {
 }
 
 // memoryEntryKind: "managed" is a reviewed global-memory line (read-only in
-// the panel), "global_copy" was copied from global memory, everything else is
-// "ordinary".
+// the panel), "rule" is a workspace rule, approved or waiting (the server says
+// which in `rule`), "global_copy" was copied from global memory, everything
+// else is "ordinary".
 export function memoryEntryKind(entry) {
   const provenance = String(entry?.provenance || '').trim();
   if (entry?.managed || provenance.startsWith('ori-hq:')) return 'managed';
+  if (entry?.rule === 'approved' || entry?.rule === 'waiting') return 'rule';
   if (provenance.startsWith('global:')) return 'global_copy';
   return 'ordinary';
 }
 
 // droppedEntryCount is how many of the workspace's own entries the prompt
 // budget leaves out (`in_prompt: false`, the server's own selection). Reviewed
-// global-memory lines are never part of that section, so they never count.
+// global-memory lines are never part of that section, so they never count;
+// neither do rules, which are outside the budget (an approved rule is always
+// sent, a waiting one never).
 export function droppedEntryCount(entries) {
-  return (Array.isArray(entries) ? entries : []).filter(
-    entry => memoryEntryKind(entry) !== 'managed' && entry?.in_prompt === false
-  ).length;
+  return (Array.isArray(entries) ? entries : []).filter(entry => {
+    const kind = memoryEntryKind(entry);
+    return kind !== 'managed' && kind !== 'rule' && entry?.in_prompt === false;
+  }).length;
 }
 
 // notShownToAgents is the one sentence the badge and the panel's meter share

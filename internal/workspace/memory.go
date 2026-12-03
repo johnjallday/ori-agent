@@ -90,6 +90,16 @@ func NormalizeMemoryEntryType(raw string) MemoryEntryType {
 	return MemoryTypeFact
 }
 
+// parseMemoryEntryType is the type a line in the file declares: the six
+// ordinary types as NormalizeMemoryEntryType reads them, plus "rule". Only the
+// parser recognizes "rule"; writers never accept it as input.
+func parseMemoryEntryType(raw string) MemoryEntryType {
+	if isRuleTypeInput(raw) {
+		return MemoryTypeRule
+	}
+	return NormalizeMemoryEntryType(raw)
+}
+
 // MemoryEntry is one structured line of workspace memory.
 type MemoryEntry struct {
 	Type       MemoryEntryType `json:"type"`
@@ -134,7 +144,7 @@ func ParseMemoryDocument(content string) MemoryDocument {
 		line := memoryLine{raw: raw}
 		if m := memoryEntryPattern.FindStringSubmatch(strings.TrimSuffix(raw, "\r")); m != nil {
 			line.entry = &MemoryEntry{
-				Type:       NormalizeMemoryEntryType(m[1]),
+				Type:       parseMemoryEntryType(m[1]),
 				Date:       m[2],
 				Provenance: strings.TrimSpace(m[3]),
 				Text:       strings.TrimSpace(m[4]),
@@ -199,7 +209,8 @@ func (d MemoryDocument) UnstructuredLines() []string {
 const memoryPromptGuidance = "Persistent knowledge accumulated for this workspace across runs and from the user. " +
 	"Treat it as context you already established; verify load-bearing facts before relying on them. " +
 	"Use memory_write to record durable operational knowledge (stable facts, decisions and their rationale, dead ends, watch-state/baselines, open threads) and memory_forget to remove what's wrong or stale. " +
-	"Do not store deliverables (write a note), work items (create a task), or secrets/credentials (use the Vault) here."
+	"Do not store deliverables (write a note), work items (create a task), or secrets/credentials (use the Vault) here. " +
+	"Save standing guidance from the owner as feedback, and tell the owner they can make it a rule in Memory."
 
 // RenderMemoryPromptSection renders workspace memory as a `## Workspace Memory`
 // markdown section for prompt injection. Returns "" when there is nothing to
@@ -248,7 +259,8 @@ func RenderMemoryPromptSection(doc MemoryDocument, includeToolGuidance bool) str
 // in file order) RenderMemoryPromptSection puts in the prompt. The result is
 // aligned with entries: element i is for entry i, the same 0-based file-order
 // index the memory API returns and EditAt/DeleteAt address. HQ-managed markers
-// are always false (they are never in the workspace prompt section); an
+// and rule lines are always false (they are never in the workspace memory
+// section; an approved rule is "Always sent" in its own section); an
 // ordinary entry is false only when the prompt budget drops it. It shares
 // selectMemoryPrompt with the renderer, so the two cannot disagree.
 func MemoryPromptSelection(entries []MemoryEntry) []bool {
@@ -266,16 +278,19 @@ type memoryPromptPick struct {
 	dropped     int   // eligible entries the budget left out
 }
 
-// selectMemoryPrompt excludes HQ-managed markers, then applies the prompt
-// budget. Both RenderMemoryPromptSection and MemoryPromptSelection use it.
+// selectMemoryPrompt excludes HQ-managed markers and rule lines, then applies
+// the prompt budget. Both RenderMemoryPromptSection and MemoryPromptSelection
+// use it.
 func selectMemoryPrompt(all []MemoryEntry) memoryPromptPick {
 	// A raw workspace document contains no lifecycle proof. A managed HQ
 	// marker is inert here even if its bytes appear to be a structured entry;
-	// only a separate, bound eligibility projection may render it.
+	// only a separate, bound eligibility projection may render it. A rule line
+	// is never reference memory: an approved rule has its own section outside
+	// the budget, and a waiting rule is sent nowhere (workspace-rules FR7, FR13).
 	eligible := make([]MemoryEntry, 0, len(all))
 	docIndexes := make([]int, 0, len(all))
 	for i, entry := range all {
-		if !IsHQManagedProvenance(entry.Provenance) {
+		if !IsHQManagedProvenance(entry.Provenance) && entry.Type != MemoryTypeRule {
 			eligible = append(eligible, entry)
 			docIndexes = append(docIndexes, i)
 		}
@@ -396,6 +411,9 @@ var memoryMu sync.Mutex
 // concurrent hand edits are honored on a last-write-wins basis.
 type MemoryStore struct {
 	resolver FolderResolver
+	// approvals pins the rule approval record; nil uses the registered one
+	// (SetRuleApprovals).
+	approvals *RuleApprovals
 	// Test-only failure seam for byte-preserving managed mutations.
 	beforeExactRename func() error
 }
@@ -436,6 +454,8 @@ func (s *MemoryStore) ReadRaw(workspaceID string) (string, error) {
 // ReadPromptRaw is for the raw workspace.memory prompt variable only. The
 // canonical ReadRaw remains available for editing; without an authorized HQ
 // binding and current lifecycle proof no managed marker may be exposed here.
+// Rule lines are left out too: an approved rule reaches the prompt in its own
+// section, and a waiting rule reaches none (workspace-rules FR7, FR13).
 func (s *MemoryStore) ReadPromptRaw(workspaceID string) (string, error) {
 	raw, err := s.ReadRaw(workspaceID)
 	if err != nil {
@@ -444,6 +464,9 @@ func (s *MemoryStore) ReadPromptRaw(workspaceID string) (string, error) {
 	var filtered strings.Builder
 	for _, line := range splitPhysicalMemoryLines([]byte(raw)) {
 		if strings.Contains(strings.ToLower(string(line.body)), "ori-hq:") {
+			continue
+		}
+		if line.entry != nil && line.entry.Type == MemoryTypeRule {
 			continue
 		}
 		filtered.WriteString(raw[line.start:line.end])
@@ -505,7 +528,9 @@ func (s *MemoryStore) AppendUnique(workspaceID string, entry MemoryEntry) (bool,
 
 // Forget removes exactly one entry. An exact text match wins; otherwise a
 // case-insensitive substring match must identify a single entry, or the call
-// fails with ErrMemoryAmbiguousMatch listing the candidates.
+// fails with ErrMemoryAmbiguousMatch listing the candidates. It never matches
+// a rule, approved or waiting: when the match finds only rules the call fails
+// with ErrMemoryRuleOwnerOnly (workspace-rules FR8).
 func (s *MemoryStore) Forget(workspaceID string, match string) (MemoryEntry, error) {
 	match = strings.TrimSpace(match)
 	if match == "" {
@@ -519,8 +544,15 @@ func (s *MemoryStore) Forget(workspaceID string, match string) (MemoryEntry, err
 		return MemoryEntry{}, err
 	}
 	var exact, partial []physicalMemoryLine
+	matchedRule := false
 	for _, line := range splitPhysicalMemoryLines(raw) {
 		if line.entry == nil || IsHQManagedProvenance(line.entry.Provenance) {
+			continue
+		}
+		if line.entry.Type == MemoryTypeRule {
+			if line.entry.Text == match || strings.Contains(strings.ToLower(line.entry.Text), strings.ToLower(match)) {
+				matchedRule = true
+			}
 			continue
 		}
 		if line.entry.Text == match {
@@ -535,6 +567,9 @@ func (s *MemoryStore) Forget(workspaceID string, match string) (MemoryEntry, err
 	}
 	switch len(candidates) {
 	case 0:
+		if matchedRule {
+			return MemoryEntry{}, ErrMemoryRuleOwnerOnly
+		}
 		return MemoryEntry{}, ErrMemoryEntryNotFound // do not echo possibly forgotten request text
 	case 1:
 		line := candidates[0]

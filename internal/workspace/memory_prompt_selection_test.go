@@ -97,9 +97,10 @@ const overBudgetPromptGolden = `## Workspace Memory
 `
 
 // Captured the same way, rendered with the tool guidance (mission/chat path).
+// The guidance's last sentence came with workspace rules (FR15).
 const underBudgetPromptGolden = `## Workspace Memory
 
-Persistent knowledge accumulated for this workspace across runs and from the user. Treat it as context you already established; verify load-bearing facts before relying on them. Use memory_write to record durable operational knowledge (stable facts, decisions and their rationale, dead ends, watch-state/baselines, open threads) and memory_forget to remove what's wrong or stale. Do not store deliverables (write a note), work items (create a task), or secrets/credentials (use the Vault) here.
+Persistent knowledge accumulated for this workspace across runs and from the user. Treat it as context you already established; verify load-bearing facts before relying on them. Use memory_write to record durable operational knowledge (stable facts, decisions and their rationale, dead ends, watch-state/baselines, open threads) and memory_forget to remove what's wrong or stale. Do not store deliverables (write a note), work items (create a task), or secrets/credentials (use the Vault) here. Save standing guidance from the owner as feedback, and tell the owner they can make it a rule in Memory.
 
 - [fact, 2026-06-01, user] Releases are human-triggered from main.
 - [feedback, 2026-06-02, user] Prefer short status updates.

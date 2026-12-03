@@ -89,6 +89,13 @@ func (h *Handler) PromoteEntry(w http.ResponseWriter, r *http.Request) {
 	if !orihttp.ParseJSONBody(w, r, &req) {
 		return
 	}
+	// A rule stays with its workspace whether or not global memory is there
+	// (workspace-rules non-goal: no Promote for a rule).
+	if h.isRuleAt(workspaceID, index) {
+		_ = orihttp.RespondAPIError(w, http.StatusConflict, orihttp.NewAPIError("memory_entry_not_promotable",
+			"Rules stay with their workspace, so a rule cannot be promoted to global memory."))
+		return
+	}
 	if h.global == nil {
 		writeGlobalMemoryUnavailable(w)
 		return
@@ -104,6 +111,11 @@ func (h *Handler) PromoteEntry(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	entry := entries[index]
+	if workspace.IsRuleEntry(entry) {
+		_ = orihttp.RespondAPIError(w, http.StatusConflict, orihttp.NewAPIError("memory_entry_not_promotable",
+			"Rules stay with their workspace, so a rule cannot be promoted to global memory."))
+		return
+	}
 	if workspace.IsHQManagedProvenance(entry.Provenance) || workspace.IsGlobalCopyProvenance(entry.Provenance) {
 		_ = orihttp.RespondAPIError(w, http.StatusConflict, orihttp.NewAPIError("memory_entry_not_promotable",
 			"This entry already comes from global memory, so there is nothing to promote."))
