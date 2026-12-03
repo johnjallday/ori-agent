@@ -9,6 +9,7 @@ import {
   NEW_NOTE_LABEL,
   addLabel,
   addOutcome,
+  announceNotesChanged,
   NAME_REQUIRED,
   NOTE_GONE,
   ORGANIZE_FAILED,
@@ -1099,4 +1100,81 @@ test('a receipt from another tab ends an add in progress; a double press sends o
     message: ADD_FAILED,
     conversationNote: undefined
   });
+});
+
+// The workspace page reloads its notes on note:created / note:updated
+// (workspace-detail.js), so a reply's save, change, Undo or add shows in the
+// workspace's Notes without a reload.
+test('the page hears each save, change, Undo and add a reply makes, and nothing else', async () => {
+  const doc = fakeDoc();
+  const heard = [];
+  const win = { EventBus: { emit: (name, data) => heard.push([name, data]) } };
+  const conversation = addThread(doc);
+  const answers = [
+    // "Add to" on the latest reply.
+    respond(200, {
+      receipt: {
+        message_id: 'a3',
+        note_id: 'n1',
+        name: 'Duck dinner for four',
+        kind: 'added',
+        undo: true
+      },
+      reply_notes: [{ ...CONVERSATION_NOTE, message_id: 'a3', kind: 'added', undo: true }],
+      conversation_note: CONVERSATION_NOTE
+    }),
+    // Undo of that add.
+    respond(200, {
+      undone: { message_id: 'a3', note_id: 'n1', name: 'Duck dinner for four' },
+      reply_notes: [],
+      conversation_note: CONVERSATION_NOTE
+    })
+  ];
+  const options = { doc, win, fetchImpl: () => answers.shift() };
+  // A session read draws receipts but announces nothing: nothing changed.
+  decorateWithNote(conversation, options);
+  assert.deepEqual(heard, []);
+
+  // A new reply whose turn created a note, and one whose turn changed it.
+  decorateEntryReplies(conversation, {
+    ...options,
+    newNotes: [{ ...CONVERSATION_NOTE, message_id: 'a2', kind: 'saved' }]
+  });
+  decorateEntryReplies(conversation, {
+    ...options,
+    newNotes: [{ ...CONVERSATION_NOTE, message_id: 'a2', kind: 'updated', undo: true }]
+  });
+  // A new reply that saved nothing: no event.
+  decorateEntryReplies(conversation, { ...options, offer: null });
+  assert.deepEqual(
+    heard.map(([name]) => name),
+    ['note:created', 'note:updated']
+  );
+
+  const latest = conversation.children[4];
+  latest.querySelector('[data-reply-keep-add]').fire('click');
+  await settle();
+  latest.querySelector('[data-reply-note-undo]').fire('click');
+  await settle();
+  assert.deepEqual(
+    heard.map(([name]) => name),
+    ['note:created', 'note:updated', 'note:updated', 'note:updated']
+  );
+  // No workspace is named, so the page beside the drawer reloads its own.
+  assert.deepEqual(heard[0][1], {});
+
+  // No bus on the page, or a listener that throws: the line still works.
+  assert.doesNotThrow(() => announceNotesChanged({}, true));
+  assert.doesNotThrow(() =>
+    announceNotesChanged(
+      {
+        EventBus: {
+          emit: () => {
+            throw new Error('listener');
+          }
+        }
+      },
+      false
+    )
+  );
 });

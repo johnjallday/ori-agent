@@ -356,6 +356,22 @@ export function receiptWords(kind) {
   return RECEIPT_WORDS_BY_KIND[text(kind)] || RECEIPT_WORDS;
 }
 
+/**
+ * Tells the page a reply saved, changed, undid or added to a note. The
+ * workspace page reloads its notes on these events (workspace-detail.js), so
+ * its Notes show the change without a reload. No workspace is named: the page
+ * open beside the drawer reloads its own notes.
+ */
+export function announceNotesChanged(win, created) {
+  const bus = win?.EventBus || globalThis.EventBus;
+  if (typeof bus?.emit !== 'function') return;
+  try {
+    bus.emit(created ? 'note:created' : 'note:updated', {});
+  } catch (_) {
+    // A page listener's failure never breaks the reply's line.
+  }
+}
+
 /** Records grouped by reply, each reply's in the order saved. */
 function recordsByMessage(records) {
   const byMessage = new Map();
@@ -582,6 +598,7 @@ function keepLine(row, { doc, win, fetchImpl }) {
     state.adding = null;
     setConversationNote(row.parentElement, outcome.conversationNote, row.dataset.leadSessionId);
     if (outcome.kind === 'added') {
+      announceNotesChanged(win, false);
       const records = outcome.records.filter(r => text(r?.note_id));
       showReceipts(records.length ? records : [{ kind: 'added', undo: true, ...outcome.receipt }], {
         focus: true
@@ -828,6 +845,7 @@ function keepLine(row, { doc, win, fetchImpl }) {
           body?.conversation_note || undefined,
           row.dataset.leadSessionId
         );
+        if (outcome.receipt?.created !== false) announceNotesChanged(win, true);
         showReceipts([{ kind: 'turned', ...outcome.receipt }], { focus: true });
         return;
       }
@@ -899,6 +917,7 @@ function keepLine(row, { doc, win, fetchImpl }) {
     if (outcome.kind === 'undone') {
       // The reply is no longer in that note: its record went with the change.
       setConversationNote(row.parentElement, outcome.conversationNote, row.dataset.leadSessionId);
+      announceNotesChanged(win, false);
       const notice = undoneWords(outcome.name || receipt.name);
       const left = outcome.records.filter(r => text(r?.note_id));
       if (left.length) showReceipts(left, { notice, focus: true });
@@ -1031,6 +1050,14 @@ export function decorateEntryReplies(
     else if (fresh.has(id)) keep.setReceipts(fresh.get(id));
     else if (!keep.line.dataset.replyKeepState) keep.setReceipts([]);
   });
+  // A new reply's turn saved or changed notes: the page's Notes catch up.
+  if (fresh.size) {
+    const records = [...fresh.values()].flat();
+    announceNotesChanged(
+      win,
+      records.some(r => r.kind === 'saved' || r.kind === 'turned')
+    );
+  }
   if (offer) drawOffer(conversation, offer, { doc, win, fetchImpl });
   return rows;
 }
