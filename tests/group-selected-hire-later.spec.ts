@@ -1,5 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
+import { goToFiles } from './helpers/home-destination';
+
 const evidence = 'tasks/evidence-group-selected-hire-later';
 
 async function workspace(request: APIRequestContext, id: string) {
@@ -12,6 +14,17 @@ async function seed(request: APIRequestContext, name: string, extra = {}) {
   const response = await request.post('/api/workspaces', { data: { name, ...extra } });
   expect(response.ok(), await response.text()).toBeTruthy();
   return (await response.json()).folder;
+}
+
+// Permanently remove only this test's newly-created fixtures. Trashing a
+// nested child keeps a restorable parent link, so it isn't teardown.
+async function removeFixtures(request: APIRequestContext, ids: string[]) {
+  for (const id of ids.filter(Boolean)) {
+    const response = await request.delete(
+      `/api/workspaces/${id}?confirm=true&delete_sessions=true`
+    );
+    expect(response.ok(), await response.text()).toBeTruthy();
+  }
 }
 
 async function selectOnMap(page: Page, ids: string[]) {
@@ -47,6 +60,11 @@ test('group selected on Map, visit a member, cancel hiring, then fill only the g
     const dialog = await selectOnMap(page, [a.id, b.id]);
     await expect(dialog.getByLabel('Group name')).toBeFocused();
     await expect(dialog).toContainText('1234, ASEF');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toBeHidden();
+    for (const member of before)
+      expect((await workspace(request, member.id)).parent_id || '').toBe('');
+    await page.getByRole('button', { name: 'Group selected', exact: true }).click();
     await dialog.getByLabel('Group name').fill('Client work');
     await page.screenshot({ path: `${evidence}/map-selection.png` });
     const create = page.waitForResponse(
@@ -94,7 +112,104 @@ test('group selected on Map, visit a member, cancel hiring, then fill only the g
     }
     await page.screenshot({ path: `${evidence}/group-staffed.png` });
   } finally {
-    for (const id of [groupID, a.id, b.id].filter(Boolean))
-      await request.delete(`/api/workspaces/${id}?confirm=true`);
+    await removeFixtures(request, [groupID, a.id, b.id]);
+  }
+});
+
+// Inject only a refused PATCH and a lost PATCH. The parent, created group,
+// successful move, status refresh and all roster reads are the real server.
+test('nested partial placement keeps its parent and names moved, refused and unverified members', async ({
+  page,
+  request
+}) => {
+  await request.post('/api/onboarding/skip');
+  const parent = await seed(request, 'Studio', { kind: 'group', unstaffed_group: true });
+  const members = [];
+  for (const name of ['Mixing', 'Mastering', 'Stems'])
+    members.push(await seed(request, name, { parent_id: parent.id }));
+  let nestedID = '';
+  try {
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.goto(`/workspaces/${parent.folder_slug}?mode=map`);
+    await expect(
+      page.getByRole('button', { name: 'Hire a group manager', exact: true })
+    ).toBeVisible();
+    const dialog = await selectOnMap(
+      page,
+      members.map(member => member.id)
+    );
+    await expect(dialog).toContainText('inside Studio');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.locator('html')).toHaveAttribute('data-bs-theme', 'dark');
+    await dialog.getByLabel('Group name').fill('Production');
+    await expect(dialog).toBeInViewport();
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy();
+    await page.screenshot({ path: `${evidence}/nested-mobile.png` });
+    let creates = 0;
+    page.on('request', r => {
+      if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/workspaces') creates++;
+    });
+    await page.route(`**/api/workspaces/${members[1].id}`, route =>
+      route.request().method() === 'PATCH'
+        ? route.fulfill({ status: 409, json: { error: 'Cannot move this workspace' } })
+        : route.continue()
+    );
+    await page.route(`**/api/workspaces/${members[2].id}`, route =>
+      route.request().method() === 'PATCH' ? route.abort('connectionreset') : route.continue()
+    );
+    const created = page.waitForResponse(
+      r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/workspaces'
+    );
+    await dialog.getByRole('button', { name: 'Create group' }).click();
+    nestedID = (await (await created).json()).folder.id;
+    await expect(dialog).toContainText(
+      'Moved: Mixing. Could not move: Mastering. Could not verify: Stems.'
+    );
+    await expect(dialog.getByRole('link', { name: 'Open group' })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Create group' })).toHaveCount(0);
+    await page.screenshot({ path: `${evidence}/partial-placement.png` });
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    expect(creates).toBe(1);
+    expect((await workspace(request, nestedID)).parent_id).toBe(parent.id);
+    for (const [i, member] of members.entries())
+      expect((await workspace(request, member.id)).parent_id).toBe(i === 0 ? nestedID : parent.id);
+    await expect(page).toHaveURL(new RegExp(`/workspaces/${parent.folder_slug}`));
+  } finally {
+    await removeFixtures(request, [...members.map(m => m.id), nestedID, parent.id]);
+  }
+});
+
+test('Tree keeps a checked child inside its checked parent', async ({ page, request }) => {
+  await request.post('/api/onboarding/skip');
+  const parent = await seed(request, 'Original group', { kind: 'group', unstaffed_group: true });
+  const member = await seed(request, 'Inside', { parent_id: parent.id });
+  let outerID = '';
+  try {
+    await page.goto('/');
+    await goToFiles(page);
+    const row = (id: string) => page.locator(`[data-tree-row="${id}"]`);
+    if (!(await row(member.id).isVisible()))
+      await page.locator(`[data-tree-toggle="${parent.id}"]`).click();
+    // Checking a group in Tree also checks its descendants.
+    await row(parent.id)
+      .locator('.cockpit-tree-name')
+      .click({ modifiers: ['ControlOrMeta'] });
+    await expect(row(member.id)).toHaveAttribute('aria-checked', 'true');
+    await page.getByRole('button', { name: 'Group selected', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Group selected' });
+    await expect(dialog).toContainText('Original group, Inside');
+    await dialog.getByLabel('Group name').fill('Outer group');
+    const created = page.waitForResponse(
+      r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/workspaces'
+    );
+    await dialog.getByRole('button', { name: 'Create group' }).click();
+    outerID = (await (await created).json()).folder.id;
+    await expect(dialog).toBeHidden();
+    expect((await workspace(request, parent.id)).parent_id).toBe(outerID);
+    expect((await workspace(request, member.id)).parent_id).toBe(parent.id);
+    await expect(row(outerID)).toBeVisible();
+    await page.screenshot({ path: `${evidence}/tree-hierarchy.png` });
+  } finally {
+    await removeFixtures(request, [member.id, parent.id, outerID]);
   }
 });

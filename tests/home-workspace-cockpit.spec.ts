@@ -220,15 +220,13 @@ function visibleCreationButtons(page: Page) {
 }
 
 async function dismissCreator(page: Page) {
-  // Bootstrap marks the shell visible before its transition finishes; wait for
-  // that short transition so the test does not ask Modal.hide() while it is
-  // intentionally ignoring lifecycle changes.
-  await page.waitForTimeout(200);
-  await page.evaluate(() => {
-    // @ts-expect-error Bootstrap is a page global.
-    window.bootstrap.Modal.getInstance(document.getElementById('addFolderModal'))?.hide();
-  });
-  await expect(page.locator('#addFolderModal')).toBeHidden();
+  const modal = page.locator('#addFolderModal');
+  // hide() is deliberately ignored during the Bootstrap show transition.
+  // Exercise the visible dismiss control instead of guessing the duration.
+  await expect(async () => {
+    if (await modal.isVisible()) await modal.locator('.modal-header .btn-close').click();
+    await expect(modal).toBeHidden({ timeout: 1000 });
+  }).toPass({ timeout: 5000 });
 }
 
 test.describe('Home onboarding workspace gate', () => {

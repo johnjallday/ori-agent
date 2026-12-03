@@ -30,8 +30,10 @@ export function openSelectedGroupDialog({ selection, parentId, parentName, onCre
   let busy = false;
   let finished = false;
   input.value = '';
+  input.setCustomValidity('');
   input.disabled = create.disabled = create.hidden = close.disabled = false;
   open.hidden = true;
+  open.removeAttribute('href');
   close.textContent = 'Cancel';
   status.textContent = '';
   const listeners = new AbortController();
@@ -44,6 +46,7 @@ export function openSelectedGroupDialog({ selection, parentId, parentName, onCre
     },
     { once: true }
   );
+  input.addEventListener('input', () => input.setCustomValidity(''), opts);
   close.addEventListener('click', () => dialog.close(), opts);
   dialog.addEventListener(
     'cancel',
@@ -59,7 +62,8 @@ export function openSelectedGroupDialog({ selection, parentId, parentName, onCre
       if (busy || finished) return;
       const name = input.value.trim();
       if (!name) {
-        input.focus();
+        input.setCustomValidity('Enter a group name.');
+        input.reportValidity();
         return;
       }
       busy = input.disabled = create.disabled = close.disabled = true;
@@ -75,7 +79,7 @@ export function openSelectedGroupDialog({ selection, parentId, parentName, onCre
             ...(parentId ? { parent_id: parentId } : {})
           })
         });
-        if (!response.ok && response.status >= 400 && response.status < 500) {
+        if ([400, 403, 409, 422].includes(response.status)) {
           const error = await response.json().catch(() => ({}));
           status.textContent = error.message || error.error || 'The group could not be created.';
           return;
@@ -86,7 +90,6 @@ export function openSelectedGroupDialog({ selection, parentId, parentName, onCre
         finished = true;
         const groupURL = workspacePageURL(folder.folder_slug || folder.id);
         open.href = groupURL;
-        open.hidden = false;
         status.textContent = 'Moving the selection…';
         const result = await onCreated({ folder, groupId: folder.id });
         const message = `Group “${folder.name}” created. ${placementSummary(selection, result)}`;
@@ -104,6 +107,7 @@ export function openSelectedGroupDialog({ selection, parentId, parentName, onCre
           : 'Creation could not be confirmed. Refresh and check for the group before trying again.';
         finished = true;
       } finally {
+        if (finished && open.hasAttribute('href')) open.hidden = false;
         busy = close.disabled = false;
         input.disabled = create.hidden = create.disabled = finished;
         close.textContent = finished ? 'Close' : 'Cancel';
