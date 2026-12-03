@@ -680,8 +680,10 @@ func (s *Server) serveWorkspaces(w http.ResponseWriter, r *http.Request) {
 }
 
 type workspacePageIdentity struct {
-	ID, Slug             string
-	MusicDashboard       bool
+	ID, Slug string
+	// FileTree is a Home whose Files tab is a declared tree: the page opens
+	// on Files. It comes from the declaration, never a plugin's name.
+	FileTree             bool
 	ManagerSetupRequired bool
 }
 
@@ -703,12 +705,7 @@ func (s *Server) resolveWorkspacePageIdentity(slug string) (workspacePageIdentit
 	identity := workspacePageIdentity{ID: ws.ID, Slug: ws.FolderSlug}
 	if s.Handlers != nil && s.Handlers.Session != nil {
 		identity.ManagerSetupRequired = s.Handlers.Session.NeedsManagerSetup(ws)
-	}
-	if ws.Kind == "group" {
-		if state := ws.GetAssistantProgramState(); state != nil && state.Declaration != nil {
-			key := state.Key.Normalize()
-			identity.MusicDashboard = key.PluginID == "music-project-management" && key.ProgramID == "music-producer-assistant"
-		}
+		identity.FileTree = s.Handlers.Session.HomeDeclaresFileTree(ws)
 	}
 	return identity, nil
 }
@@ -990,7 +987,7 @@ func (s *Server) serveWorkspaceDetail(w http.ResponseWriter, r *http.Request, id
 	data.BrandText = "Ori Agent"
 	data.Extra["WorkspaceID"] = workspaceID
 	data.Extra["WorkspaceSlug"] = workspaceSlug
-	data.Extra["MusicDashboard"] = identity.MusicDashboard
+	data.Extra["FileTree"] = identity.FileTree
 	if !findArrival(w, r, &data, workspaceID) {
 		return
 	}

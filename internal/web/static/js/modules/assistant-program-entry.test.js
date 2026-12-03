@@ -128,7 +128,12 @@ test('a declared profile shares its Home destination instead of duplicating top-
     const entry = entryFor(program({ home_profile_title: 'Your studio' }));
     await entry.init();
     assert.equal(inserted.length, 1);
-    assert.equal(inserted[0].textContent, 'Music Production Home');
+    // On the Home itself the link says what its page holds (home-song-tree R36).
+    assert.equal(inserted[0].textContent, 'Team and settings');
+    assert.equal(
+      inserted[0].attributes['aria-label'],
+      'Open Music Production Home team and settings'
+    );
     assert.equal(inserted[0].href, '/workspaces/music-home/assistant');
     // The profile is linked on that page, and refresh cannot duplicate its Home.
     entry.render();

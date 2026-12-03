@@ -76,7 +76,6 @@ import {
 import { workspacePageURL, workspaceRootURL } from './workspace-routes.js';
 import { fetchWorkspaceProtection, protectionFactView } from './workspace-protection.js';
 import { openLibrarySheet } from './map-library-sheet.js';
-import { createMusicDashboard } from './music-dashboard.js';
 import { resumeMapSong, restoreMapSong } from './music-map-resume.js';
 import { deliverFindArrival } from './find-map.js';
 import { folderMapTree, drawFolderMap } from './music-folder-map.js';
@@ -264,6 +263,23 @@ const WORKSPACE_VIEW_MODE_EVENT = 'ori:workspace-view-mode-changed';
 // The surface key every user dashboard resolves under. Identical for every
 // workspace by design: scoping comes from resolving per workspace, not the key.
 const CUSTOM_DASHBOARD_SURFACE_KEY = 'user:ori.dashboard:dashboard:main';
+
+// An older link to a Home's Recent Projects panel named this workspace page.
+// The panel now lives on the Home's page with its Project shelf, so such an
+// anchor is forwarded there with the same panel id (home-song-tree R34).
+export function recentProjectsAnchorTarget(hash, slug) {
+  if (!slug || !/^#[a-z0-9][a-z0-9_-]*-recent-projects$/.test(String(hash || ''))) return '';
+  return `/workspaces/${encodeURIComponent(slug)}/assistant${hash}`;
+}
+
+function forwardRecentProjectsAnchor() {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const target = recentProjectsAnchorTarget(
+    window.location?.hash,
+    document.body?.dataset?.workspaceSlug
+  );
+  if (target) window.location.replace(target);
+}
 
 function escapeHtml(value) {
   return String(value == null ? '' : value).replace(/[&<>"']/g, function (c) {
@@ -465,11 +481,15 @@ export class WorkspaceCommandView {
         /* the dialog still opens once; only the address keeps the parameter */
       }
     }
-    this.musicHome = document.body?.dataset?.musicDashboard === '1';
+    // A Home whose Files tab is a declared tree opens on Files; a link that
+    // names a view still opens what it names (home-song-tree R32). The server
+    // decides it from the Home's declaration, never from a plugin's name.
+    this.fileTreeHome = document.body?.dataset?.fileTree === '1';
     this.viewMode = resolveEffectiveMode(
       this._urlBootState && this._urlBootState.mode,
-      this.musicHome ? 'details' : this.readCommandViewModePreference()
+      this.fileTreeHome ? 'files' : this.readCommandViewModePreference()
     );
+    forwardRecentProjectsAnchor();
     // The HQ Map's arrangement, Flow or Free (PRD 767 FR3). Remembered per
     // workspace, so it is read once the workspace is known
     // (currentMapArrangement), the way the rail section is.
@@ -1933,7 +1953,6 @@ export class WorkspaceCommandView {
       mode: this.viewMode,
       dashboard: this.hasCustomDashboard(),
       pluginDashboards: this.pluginDashboardEntries().map(({ mode, label }) => ({ mode, label })),
-      musicHome: this.musicHome,
       ticketCount: TicketCounts.isKnown(this.currentTicketCounts())
         ? TicketCounts.openCount(this.currentTicketCounts())
         : '—',
@@ -3346,16 +3365,6 @@ export class WorkspaceCommandView {
       this.commandBarHTML(ws, name, mode, stats) +
       body +
       this.loadoutAddModalHTML(this.loadoutAddAgent);
-
-    const desk = this.container.querySelector('[data-music-dashboard-slot]');
-    if (desk) {
-      this.musicDesk ??= createMusicDashboard(this);
-      desk.append(this.musicDesk);
-      if (this.musicDesk.contains(memberActive)) memberActive.focus({ preventScroll: true });
-    } else {
-      this.musicDesk?.dispose();
-      this.musicDesk = null;
-    }
 
     this.bindIdentityControls();
     this.bindChromeDisclosures();

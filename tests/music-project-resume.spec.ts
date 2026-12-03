@@ -262,7 +262,9 @@ test('the Home still serves its own HTML dashboard separately from the local sna
   expect(await check('view')).toEqual(before);
 });
 
-test('Dashboard returns to B’s note while A still leads saved dates', async ({ page, request }) => {
+// home-song-tree R34: the Recent Projects panel lives on the Home's page with
+// its Project shelf, with the same permission, buttons and panel id.
+test('Recent Projects on the Home’s page returns to B’s note', async ({ page, request }) => {
   const { check, list } = await seedRecentLibrary(request);
   let v = await check('view');
   if (v.enabled) await check('forget', v.epoch);
@@ -280,8 +282,14 @@ test('Dashboard returns to B’s note while A still leads saved dates', async ({
       .getByRole('heading', { name: 'My mix notes' })
   ).toBeVisible();
   expect(refreshes).toBe(0);
-  await page.goto('/workspaces/music-production-home');
+  // The workspace page no longer carries the panel; an older link to it is
+  // forwarded to the Home's page with the same anchor.
+  await page.goto('/workspaces/music-production-home#reaper-recent-projects');
+  await expect(page).toHaveURL(
+    /\/workspaces\/music-production-home\/assistant#reaper-recent-projects$/
+  );
   const panel = page.getByRole('region', { name: 'REAPER Recent Projects' });
+  await expect(panel).toHaveAttribute('id', 'reaper-recent-projects');
   await expect(panel.getByRole('button', { name: 'Allow for this Home' })).toBeVisible();
   expect(refreshes).toBe(0);
   await panel.getByRole('button', { name: 'Allow for this Home' }).press('Enter');
@@ -289,7 +297,6 @@ test('Dashboard returns to B’s note while A still leads saved dates', async ({
   await expect(first).toContainText('Night Drive');
   await expect(first).toContainText('Compare the two vocal takes');
   await expect(first).toContainText('Next step: Comp the bridge.');
-  await expect(page.locator('.ws-music-save').first()).toContainText('First Light');
   const setup = panel
     .getByRole('listitem')
     .filter({ hasText: 'Coda' })

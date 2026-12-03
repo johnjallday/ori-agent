@@ -9,6 +9,8 @@ import {
   libraryOpenedMessage,
   libraryRequestError,
   lowerNoun,
+  openSongChecking,
+  openSongInApp,
   projectWords,
   readLibraryPayload as payload,
   RECENT_SONGS_QUERY,
@@ -17,6 +19,9 @@ import {
   songLineText
 } from './library-open.js';
 import { loadStaffingPlan, runSetup, staffingDisclosure } from './library-setup.js';
+import { mountRecentProjects } from './music-recent-projects.js';
+import { previewBlocker } from './music-map-finder.js';
+import { openLibrarySheet } from './map-library-sheet.js';
 import { acceptLines, suggestionRows } from './song-card-suggestions.js';
 import { learnedView, renderLearned } from './song-learned.js';
 import { setupQuestURL } from './setup-quest-links.js';
@@ -2565,24 +2570,115 @@ export class ProjectLibraryPanel {
 
   resumeWorkspaceButton(card) {
     return this.browserButton(`Open ${card.name} workspace`, workspace =>
-      this.run(workspace, 'Checking the saved project link…', async () => {
-        // The card is a hint. Never navigate from a stale or foreign link.
-        const current = await this.request(
-          `/projects/${encodeURIComponent(card.entry_id)}/activation`
-        );
-        if (current.state !== 'connected' || current.workspace_id !== card.workspace_id) {
-          this.status('That saved link changed. Reopen project details to review it.');
-          await this.renderResume();
-          return;
-        }
-        const route = await this.workspaceRoute(current.workspace_id);
-        if (!route) {
-          this.status('That workspace page could not be found right now. Nothing was changed.');
-          return;
-        }
-        globalThis.location.assign(route);
-      })
+      this.openLinkedWorkspace(workspace, card.entry_id, card.workspace_id)
     );
+  }
+
+  // A saved link is a hint: it is checked again before the page goes there.
+  openLinkedWorkspace(trigger, entryID, workspaceID) {
+    return this.run(trigger, 'Checking the saved project link…', async () => {
+      // Never navigate from a stale or foreign link.
+      const current = await this.request(`/projects/${encodeURIComponent(entryID)}/activation`);
+      if (current.state !== 'connected' || current.workspace_id !== workspaceID) {
+        this.status('That saved link changed. Reopen project details to review it.');
+        await this.renderResume();
+        return;
+      }
+      const route = await this.workspaceRoute(current.workspace_id);
+      if (!route) {
+        this.status('That workspace page could not be found right now. Nothing was changed.');
+        return;
+      }
+      globalThis.location.assign(route);
+    });
+  }
+
+  // The Home app's Recent Projects panel lives here, with the shelf
+  // (home-song-tree R34): the same panel with its own permission and panel id,
+  // and the same buttons the Home's first tab gave each song. Only a Home with
+  // a reviewed project app has one; nothing is read until the owner allows it.
+  mountRecent(view) {
+    const panel = document.querySelector?.('[data-library-recent]');
+    if (!panel || this.recentDispose || !view?.project_app?.name) return;
+    // Beside the resume section, which a music Home shows above the library
+    // tools rather than inside them (placeResume).
+    document.getElementById?.('projectLibraryResume')?.after?.(panel);
+    panel.hidden = false;
+    this.recentDispose = mountRecentProjects(
+      panel,
+      {
+        request: (path, options) => this.request(path, options),
+        post: (path, body) => this.post(path, body)
+      },
+      (item, row, app) => this.recentRow(item, row, app, view.provider_read_only !== false)
+    );
+  }
+
+  recentRow(item, row, app, readOnly) {
+    item.append(node('strong', '', row.name));
+    if (row.recap) item.append(node('p', '', `Ori session note: ${row.recap}`));
+    if (row.next_action) item.append(node('p', '', `Next step: ${row.next_action}`));
+    const buttons = node('div', 'ws-music-actions');
+    const status = node('small', '');
+    status.setAttribute('role', 'status');
+    const button = (label, act) => {
+      const b = node('button', 'ws-cmd-nav-btn', label);
+      b.type = 'button';
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        try {
+          await act(b);
+        } catch (error) {
+          status.textContent = error.message || 'This project could not be verified.';
+        } finally {
+          b.disabled = false;
+        }
+      });
+      buttons.append(b);
+    };
+    if (row.workspace_id) {
+      button('Open workspace', trigger =>
+        this.openLinkedWorkspace(trigger, row.id, row.workspace_id)
+      );
+      if (readOnly) status.textContent = 'The Home is read-only; desktop opening is unavailable.';
+      else if (app?.name && (!row.format || row.format === app.format))
+        button(`Open in ${app.name}`, async () => {
+          status.textContent = openSongChecking(app.name);
+          status.textContent = await openSongInApp(this, {
+            entryId: row.id,
+            workspaceId: row.workspace_id,
+            app: app.name
+          });
+        });
+    } else
+      // A song with no workspace yet: the same eligibility read and the same
+      // setup sheet the Home's first tab offered.
+      void this.request(`/projects/${encodeURIComponent(row.id)}`, { cache: 'no-store' })
+        .then(detail => {
+          if (!item.isConnected) return;
+          const reason = previewBlocker({
+            row: detail.row,
+            provider_read_only: detail.provider_read_only
+          });
+          if (reason) status.textContent = reason;
+          else button('Set up workspace…', trigger => this.openSetupSheet(trigger, row.id));
+        })
+        .catch(() => {
+          status.textContent = 'Project setup status is unavailable.';
+        });
+    item.append(buttons, status);
+  }
+
+  openSetupSheet(trigger, entryID) {
+    openLibrarySheet({
+      homeID: this.workspaceId,
+      homeName: String(this.program?.declaration?.station_name || '').trim() || 'this Home',
+      entryID,
+      anchor: trigger,
+      beside: trigger,
+      shelfRoute: '#projectLibraryProposals',
+      onDone: () => void this.refresh()
+    });
   }
 
   renderMusicHandoff(container, [lead, ...others]) {
@@ -2671,6 +2767,7 @@ export class ProjectLibraryPanel {
       return;
     }
     if (!turn.current()) return;
+    this.mountRecent(view);
     container.replaceChildren();
     const cards = (view.cards || []).slice(0, 3);
     section.hidden = !cards.length;

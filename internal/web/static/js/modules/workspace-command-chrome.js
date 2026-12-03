@@ -15,17 +15,16 @@ export function workspaceNavigationHTML({
   mode,
   dashboard = false,
   pluginDashboards = [],
-  musicHome = false,
   ticketCount = '—',
   ticketDescription = '',
   ticketAlert = false
 }) {
   const modes = [
-    ['details', musicHome ? 'Dashboard' : 'Overview'],
+    ['details', 'Overview'],
     ['map', 'Map'],
     ['files', 'Files'],
     ['tickets', 'Tickets'],
-    ...(dashboard ? [['dashboard', musicHome ? 'Custom dashboard' : 'Dashboard']] : [])
+    ...(dashboard ? [['dashboard', 'Dashboard']] : [])
   ];
   const plugins = (Array.isArray(pluginDashboards) ? pluginDashboards : []).filter(
     entry => entry && typeof entry.mode === 'string' && entry.mode
