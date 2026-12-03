@@ -56,10 +56,11 @@ part of this first RC workflow.
 7. Release merge-back PRs must use **Create a merge commit**. Keep that merge
    method enabled: the lifecycle lands those PRs itself with it, and anyone
    merging one by hand must pick it (the merge button remembers the last
-   method used, which is Squash after a feature PR). Merge it with
+   method used, so check it before confirming). Merge it with
    `./scripts/devops.sh merge <N>` instead of the button: it chooses the merge
    commit for `release/*` and `release-merge-back/*` heads and refuses anything
-   with a failing check. Feature PRs still squash into `dev` as usual. A merge-back that was squashed anyway is repaired by
+   with a failing check. Feature PRs land on `dev` as merge commits too. A
+   merge-back that was squashed anyway is repaired by
    the next Auto Release run (see Merge back and continue).
 8. Clear the hold only when ready to enable candidate creation. No live GitHub
    setting, release, tag, or branch is changed merely by running local tests.

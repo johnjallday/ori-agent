@@ -179,7 +179,12 @@ func (s *Service) checkedHireEdits(ctx context.Context, rec Record, selected []s
 // PlanWithHires reviews a pending draft without changing the stored report,
 // profiles, Home, reservations or access. Its digest binds material edits.
 func (s *Service) PlanWithHires(ctx context.Context, userID, workspaceID string, selected []string, edits map[string]HireEdit) (PlanView, error) {
-	rec, err := s.Record(userID, workspaceID)
+	return s.PlanWithHiresAt(ctx, userID, RecordKey{WorkspaceID: workspaceID}, selected, edits)
+}
+
+// PlanWithHiresAt is PlanWithHires for the record at key.
+func (s *Service) PlanWithHiresAt(ctx context.Context, userID string, key RecordKey, selected []string, edits map[string]HireEdit) (PlanView, error) {
+	rec, err := s.RecordAt(userID, key)
 	if err != nil {
 		return PlanView{}, err
 	}

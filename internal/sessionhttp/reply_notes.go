@@ -72,6 +72,10 @@ type replyNoteReceipt struct {
 	// Created is false when the note already existed: a repeated save, or a
 	// reply another tab kept first. Nothing was written this time.
 	Created bool `json:"created"`
+	// Kind is what the reply's line says happened (conversation-note): a save
+	// here is "turned"; a reply that was already linked keeps its own kind.
+	Kind string `json:"kind"`
+	Undo bool   `json:"undo,omitempty"`
 }
 
 type replyNoteRefusal struct {
@@ -127,7 +131,14 @@ func (h *Handler) handleReplyNotes(w http.ResponseWriter, r *http.Request, sessi
 	if receipt.Created {
 		status = http.StatusCreated
 	}
-	_ = orihttp.RespondJSON(w, status, map[string]any{"receipt": receipt})
+	body := map[string]any{"receipt": receipt}
+	// The new note is the conversation's note now (conversation-note FR23).
+	if marks, ok := h.replyMarks(); ok {
+		if conversation := h.conversationNoteView(r.Context(), marks, strings.TrimSpace(sessionID)); conversation != nil {
+			body["conversation_note"] = conversation
+		}
+	}
+	_ = orihttp.RespondJSON(w, status, body)
 }
 
 func (h *Handler) keepReply(ctx context.Context, sessionID string, req keepReplyRequest) (*replyNoteReceipt, *replyNoteRefusal) {
@@ -152,7 +163,7 @@ func (h *Handler) keepReply(ctx context.Context, sessionID string, req keepReply
 	// 1. This exact save already happened.
 	if note, err := h.store.GetNote(ctx, noteID); err == nil && note != nil {
 		h.linkKeptReply(ctx, marks, operationID, messageID, note)
-		return &replyNoteReceipt{MessageID: messageID, NoteID: note.ID, Name: note.Name, Href: noteHref(note.ID)}, nil
+		return &replyNoteReceipt{MessageID: messageID, NoteID: note.ID, Name: note.Name, Href: noteHref(note.ID), Kind: session.ReplyNoteTurned}, nil
 	} else if err != nil && !errors.Is(err, session.ErrNoteNotFound) {
 		return nil, &replyNoteRefusal{http.StatusServiceUnavailable, replyNoteCodeUnavailable, replyNoteUnknownMessage}
 	}
@@ -165,7 +176,7 @@ func (h *Handler) keepReply(ctx context.Context, sessionID string, req keepReply
 
 	// 3. Already kept, for example from another tab: one note per reply.
 	if kept, err := marks.KeptReplyNote(ctx, messageID); err == nil && kept != nil {
-		return &replyNoteReceipt{MessageID: messageID, NoteID: kept.NoteID, Name: kept.NoteName, Href: noteHref(kept.NoteID)}, nil
+		return &replyNoteReceipt{MessageID: messageID, NoteID: kept.NoteID, Name: kept.NoteName, Href: noteHref(kept.NoteID), Kind: kept.Kind}, nil
 	}
 
 	// 4. One new note: the organized content, else the stored reply exactly,
@@ -212,7 +223,7 @@ func (h *Handler) keepReply(ctx context.Context, sessionID string, req keepReply
 		h.publishNoteCreated(note.WorkspaceID, note.ID)
 		logger.Info("Reply kept as a note", logger.Fields{"note_id": note.ID, "workspace_id": note.WorkspaceID, "session_id": sessionID})
 	}
-	return &replyNoteReceipt{MessageID: messageID, NoteID: note.ID, Name: note.Name, Href: noteHref(note.ID), Created: created}, nil
+	return &replyNoteReceipt{MessageID: messageID, NoteID: note.ID, Name: note.Name, Href: noteHref(note.ID), Created: created, Kind: session.ReplyNoteTurned}, nil
 }
 
 // replySource is a stored reply that can become a note, with what the agent
@@ -282,18 +293,44 @@ func (h *Handler) linkKeptReply(ctx context.Context, marks session.ReplyMarkStor
 
 // sessionView is a session as GET /api/sessions/{id} returns it: the session
 // itself, plus, for a workspace conversation, what the host remembers about
-// its replies (kept notes and the one open offer).
+// its replies (the notes they are linked to, the conversation's note and the
+// one open offer).
 type sessionView struct {
 	*session.Session
-	ReplyNotes []replyNoteView     `json:"reply_notes,omitempty"`
-	ReplyOffer *session.ReplyOffer `json:"reply_offer,omitempty"`
+	ReplyNotes       []replyNoteView     `json:"reply_notes,omitempty"`
+	ConversationNote *replyNoteView      `json:"conversation_note,omitempty"`
+	ReplyOffer       *session.ReplyOffer `json:"reply_offer,omitempty"`
 }
 
+// replyNoteView is one reply record as the drawer reads it. Kind says what
+// happened ("turned", "saved", "updated", "added"); Undo is set while the
+// record's change is still the note's latest (conversation-note FR12).
 type replyNoteView struct {
 	MessageID string `json:"message_id"`
 	NoteID    string `json:"note_id"`
 	Name      string `json:"name"`
 	Href      string `json:"href"`
+	Kind      string `json:"kind,omitempty"`
+	Undo      bool   `json:"undo,omitempty"`
+}
+
+func replyNoteViewOf(note session.ReplyNote) replyNoteView {
+	return replyNoteView{MessageID: note.MessageID, NoteID: note.NoteID, Name: note.NoteName, Href: noteHref(note.NoteID), Kind: note.Kind, Undo: note.Undo}
+}
+
+// conversationNoteView is the conversation's note (FR20), or nil when it has
+// none or it cannot be read.
+func (h *Handler) conversationNoteView(ctx context.Context, marks session.ReplyMarkStore, sessionID string) *replyNoteView {
+	note, err := marks.ConversationNote(ctx, sessionID)
+	if err != nil {
+		logger.Debug("The conversation's note could not be read", logger.Fields{"session_id": sessionID, "error": err})
+		return nil
+	}
+	if note == nil {
+		return nil
+	}
+	view := replyNoteViewOf(*note)
+	return &view
 }
 
 // sessionReplyView adds the reply records to a workspace conversation. A
@@ -307,8 +344,9 @@ func (h *Handler) sessionReplyView(ctx context.Context, sess *session.Session) a
 	view := sessionView{Session: sess}
 	if kept, err := marks.KeptReplyNotes(ctx, sess.ID); err == nil {
 		for _, note := range kept {
-			view.ReplyNotes = append(view.ReplyNotes, replyNoteView{MessageID: note.MessageID, NoteID: note.NoteID, Name: note.NoteName, Href: noteHref(note.NoteID)})
+			view.ReplyNotes = append(view.ReplyNotes, replyNoteViewOf(note))
 		}
+		view.ConversationNote = h.conversationNoteView(ctx, marks, sess.ID)
 	} else {
 		logger.Debug("Kept replies could not be read", logger.Fields{"session_id": sess.ID, "error": err})
 	}

@@ -1,4 +1,18 @@
 {{define "components/workspaces/create-workspace-modal.tmpl"}}
+<dialog id="selectedGroupDialog" class="ws-delete-dialog ui-section" aria-labelledby="selectedGroupTitle">
+  <h2 id="selectedGroupTitle" class="ws-delete-dialog__title">Group selected</h2>
+  <form>
+    <p class="ws-delete-dialog__copy" data-selection-summary></p>
+    <label class="form-label mt-3" for="selectedGroupName">Group name</label>
+    <input class="form-control" id="selectedGroupName" name="groupName" required autocomplete="off">
+    <p role="status" class="ws-delete-dialog__status" data-group-status></p>
+    <div class="ws-delete-dialog__actions">
+      <button type="button" class="modern-btn modern-btn-secondary" data-group-close>Cancel</button>
+      <button type="submit" class="modern-btn modern-btn-primary">Create group</button>
+      <a class="modern-btn modern-btn-primary" data-open-group hidden>Open group</a>
+    </div>
+  </form>
+</dialog>
 <!-- Create/Import Workspace Modal -->
 <div class="modal fade workspace-create-modal" id="addFolderModal" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="folderModalTitle" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable workspace-create-modal-dialog">

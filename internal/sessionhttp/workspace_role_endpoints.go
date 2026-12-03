@@ -138,7 +138,13 @@ func (h *Handler) fillOrdinaryWorkspaceRole(current *agentworkspace.Workspace, r
 	managerSlot, legacy := h.managerSlot(current)
 	var tpl projecttemplates.Template
 	var err error
-	if managerSlot {
+	groupManager := hasDeferredGroupManager(current)
+	if groupManager {
+		if currentRoleHolder(current, groupManagerRoleID) != "" {
+			return fmt.Errorf("this group already has a manager")
+		}
+		tpl = deferredGroupTeam(current.Name)
+	} else if managerSlot {
 		tpl = h.storedBlankWorkspaceTeam(current)
 	} else {
 		provenance := h.workspaceTemplateProvenance(current)
@@ -168,12 +174,15 @@ func (h *Handler) fillOrdinaryWorkspaceRole(current *agentworkspace.Workspace, r
 	spec := tpl.Agents[index]
 
 	snapshot := store.ReadStaffingSnapshot(context.Background(), h.agentStore)
-	_, exists := h.agentStore.GetAgent(requested.Name)
+	profile, exists := h.agentStore.GetAgent(requested.Name)
 	var seed seedAgentsResult
 	var sources []store.StaffingSelection
 	if requested.Mode == roleStaffingModeAssign {
 		if !exists {
 			return fmt.Errorf("the agent %q no longer exists", requested.Name)
+		}
+		if groupManager && profile.WorkspaceManager != nil && !profile.WorkspaceManager.ManagesWorkspace(current.ID) {
+			return fmt.Errorf("that manager belongs to another workspace")
 		}
 		for _, profile := range snapshot.Profiles {
 			if profile.Name == requested.Name {
@@ -186,9 +195,8 @@ func (h *Handler) fillOrdinaryWorkspaceRole(current *agentworkspace.Workspace, r
 			return fmt.Errorf("you already have an agent named %q; rename this one or assign the agent you have", requested.Name)
 		}
 		config, _ := h.templateAgentCreateConfig(roleStaffedSpec(spec, requested))
-		if isBlankManagerSpec(tpl, index) {
-			// Created into this Blank workspace's manager slot: it is this
-			// workspace's own manager, exactly as if staffed at create.
+		if groupManager || isBlankManagerSpec(tpl, index) {
+			// A new manager belongs to the one workspace that hired it.
 			config.WorkspaceManager = &agent.WorkspaceManagerProvenance{WorkspaceID: current.ID}
 		}
 		if err := h.createSeededProfile(context.Background(), &seed, requested.Name, config); err != nil {
@@ -205,6 +213,9 @@ func (h *Handler) fillOrdinaryWorkspaceRole(current *agentworkspace.Workspace, r
 	err = h.updateOrdinaryRoleWithSources(context.Background(), current.ID, sources, func(ws *agentworkspace.Workspace) error {
 		if ws.OwnerUserID != current.OwnerUserID || currentRoleHolder(ws, requested.RoleID) != "" || ws.Status == agentworkspace.StatusTrashed || ws.Status == agentworkspace.StatusMissing {
 			return fmt.Errorf("this role changed; reload its current team")
+		}
+		if groupManager && !hasDeferredGroupManager(ws) {
+			return fmt.Errorf("the group manager changed; reload its current team")
 		}
 		if isBlankManagerSpec(tpl, index) && workspaceroles.Build(managerRosterInput(ws, legacy)).FilledCount != 0 {
 			return fmt.Errorf("this workspace already has a project lead")
@@ -252,20 +263,27 @@ func (h *Handler) fillOrdinaryWorkspaceRole(current *agentworkspace.Workspace, r
 // definition is untouched.
 func (h *Handler) clearOrdinaryWorkspaceRole(current *agentworkspace.Workspace, roleID string, missingOnly bool) error {
 	managerSlot, legacy := h.managerSlot(current)
+	groupManager := roleID == groupManagerRoleID && hasDeferredGroupManager(current)
+	holder := func(ws *agentworkspace.Workspace) string {
+		if groupManager {
+			return currentRoleHolder(ws, roleID)
+		}
+		if managerSlot && roleID == blankManagerRoleID {
+			return workspaceroles.Build(managerRosterInput(ws, legacy)).EntryAgentName
+		}
+		return ""
+	}
 	var expectedMissing string
 	if missingOnly {
-		if !managerSlot || roleID != blankManagerRoleID || !h.NeedsManagerSetup(current) {
+		expectedMissing = holder(current)
+		if expectedMissing == "" || !h.NeedsManagerSetup(current) {
 			return fmt.Errorf("the manager role changed; reload its current team")
 		}
-		expectedMissing = workspaceroles.Build(managerRosterInput(current, legacy)).EntryAgentName
 	}
 	cleared := false
 	err := h.workspaceTaskStore.Update(current.ID, func(ws *agentworkspace.Workspace) error {
 		// Older attachments can hold the primary slot without recording its ID.
-		var managerHolder string
-		if managerSlot && roleID == blankManagerRoleID {
-			managerHolder = workspaceroles.Build(managerRosterInput(ws, legacy)).EntryAgentName
-		}
+		managerHolder := holder(ws)
 		if missingOnly && (managerHolder == "" || managerHolder != expectedMissing) {
 			return fmt.Errorf("the missing manager changed")
 		}

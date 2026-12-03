@@ -3,6 +3,7 @@ import { WorkspaceCommandView } from './workspace-command.js';
 // No command-view mount or WorkspaceDetailPage on this route: even a failed
 // roster read, Escape, or Cancel can reveal only the setup and Home actions.
 export function mountManagerSetup(view, action, status) {
+  const roleId = action.dataset.managerRole || 'manager';
   let needsClear = false;
   async function open(allowClear = false) {
     action.disabled = true;
@@ -13,7 +14,7 @@ export function mountManagerSetup(view, action, status) {
         window.location.reload(); // Staffed in another tab, or no longer an ordinary project.
         return;
       }
-      const row = window.WorkspaceRoleRoster.rowsFrom(roster).find(r => r.roleId === 'manager');
+      const row = window.WorkspaceRoleRoster.rowsFrom(roster).find(r => r.roleId === roleId);
       if (!row || row.readOnly) throw new Error();
       needsClear = row.needsClear;
       if (needsClear) {
@@ -30,7 +31,7 @@ export function mountManagerSetup(view, action, status) {
         }
         return;
       }
-      action.textContent = 'Set up Manager';
+      action.textContent = roleId === 'group-manager' ? 'Hire a group manager' : 'Set up Manager';
       status.textContent = '';
       if (!view.openRoleCreateModal(row.roleId, row)) throw new Error();
     } catch {

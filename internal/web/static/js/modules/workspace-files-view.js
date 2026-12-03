@@ -960,7 +960,15 @@ export class WorkspaceFilesView {
     const filingButton = group.querySelector('[data-filing-folder]');
     filingButton.hidden = !filing;
     filingButton.textContent = filing;
-    group.hidden = !unlink && !relink && !filing;
+    // The lead's look at this folder: Look around, View progress or View
+    // report, one at a time (link-folder-look PRD 20).
+    const look = row && !anchored ? this.doors.lookAction?.(row.meta.dirId) || '' : '';
+    const lookButton = group.querySelector('[data-look-folder]');
+    if (lookButton) {
+      lookButton.hidden = !look;
+      lookButton.textContent = look;
+    }
+    group.hidden = !unlink && !relink && !filing && !look;
     for (const [name, label, shown] of [
       ['unlink', 'Unlink', unlink],
       ['relink', 'Relink', relink]
@@ -1050,6 +1058,18 @@ export class WorkspaceFilesView {
         if (!this.controller) return;
         this.revealLinked(linked.directory.id);
         this.say(linked.note || `Linked ${linked.directory.name}.`);
+      });
+      return;
+    }
+    const lookAction = event.target.closest('[data-look-folder]');
+    if (lookAction) {
+      const row = this.linkRow();
+      if (!row || lookAction.disabled) return;
+      lookAction.disabled = true;
+      void Promise.resolve(this.doors.runLook?.(row.meta.dirId, lookAction)).then(result => {
+        lookAction.disabled = false;
+        if (result && !result.ok && this.controller) this.say(result.error);
+        this.paintLinkActions();
       });
       return;
     }
@@ -1538,6 +1558,13 @@ export class WorkspaceFilesView {
   stopWatchingLink() {
     this.unwatch?.();
     this.unwatch = this.watchedOwner = null;
+  }
+
+  // The linked folders' looks changed: their rows and their one action say so.
+  repaintLooks() {
+    if (!this.controller || !this.rows) return;
+    this.paintTree();
+    this.paintLinkActions();
   }
 
   // Share the existing stream for the active owner. A directory update revokes

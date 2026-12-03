@@ -340,6 +340,7 @@ type createWorkspaceRequest struct {
 	// intentionally not team_intent: project role staffing remains invalid for
 	// groups and cannot be smuggled in through this UI path.
 	GroupRoster            bool                    `json:"group_roster,omitempty"`
+	UnstaffedGroup         bool                    `json:"unstaffed_group,omitempty"`
 	TemplateAgentOverrides []templateAgentOverride `json:"template_agent_overrides,omitempty"`
 	TemplateAgentReview    *templateAgentReview    `json:"template_agent_review,omitempty"`
 	// TeamIntent is raw so absence (legacy), explicit null, malformed objects,
@@ -441,6 +442,10 @@ func bootstrapWithGoal(input *workspaceBootstrapRequest, goal string) *workspace
 // folderDigestEntryPoint is the EntryPoint a "show me a folder" create sends.
 const folderDigestEntryPoint = "folder_digest"
 
+// Keep the original on-disk marker: deferring the hire is a creation
+// choice, not an exemption from the workspace's work-admission check.
+const deferredGroupManagerKey = "optional_group_manager"
+
 func (req *createWorkspaceRequest) UnmarshalJSON(data []byte) error {
 	type requestAlias createWorkspaceRequest
 	var decoded requestAlias
@@ -451,6 +456,20 @@ func (req *createWorkspaceRequest) UnmarshalJSON(data []byte) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
+	}
+	if req.UnstaffedGroup {
+		// A separate, closed creation shape, not an opt-out from review on
+		// requests that also name agents, templates, offers or capabilities.
+		if req.Kind != "group" || strings.TrimSpace(req.Name) == "" {
+			return errors.New("unstaffed_group requires a named group")
+		}
+		for field := range fields {
+			switch field {
+			case "unstaffed_group", "kind", "name", "parent_id":
+			default:
+				return fmt.Errorf("unstaffed_group cannot include %q", field)
+			}
+		}
 	}
 	teamRaw, teamPresent := fields["team_intent"]
 	req.teamIntentPresent = teamPresent
@@ -867,7 +886,7 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		resolvedTemplate = teamTemplate
 		templateResolved = true
 	}
-	if kind == session.WorkspaceKindGroup && !req.GroupRoster {
+	if kind == session.WorkspaceKindGroup && !req.GroupRoster && !req.UnstaffedGroup {
 		_ = orihttp.RespondBadRequest(w, "groups require a reviewed group_roster")
 		return
 	}
@@ -1306,6 +1325,10 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.FolderSelection != "" {
 		h.finishSearchableAnchor(r.Context(), ws, req, response)
+	} else if req.AnchorPath != "" && creationOperationFrom(r.Context()) != nil && req.BuildSessionID == "" && req.FolderOfferID == "" {
+		// Use an existing folder, typed or chosen in the create's own review:
+		// its lead looks around it now (link-folder-look PRD 5).
+		h.startCreatedAnchorLook(r.Context(), ws.ID, response)
 	}
 	if assistantStationID != "" {
 		response["assistant_station_id"] = assistantStationID
@@ -1398,6 +1421,9 @@ func buildCreateWorkspace(req createWorkspaceRequest, kind session.WorkspaceKind
 		FolderSlug:  agentworkspace.Slugify(req.Name),
 		ProjectPath: req.ProjectPath,
 		Tags:        tags,
+	}
+	if req.UnstaffedGroup {
+		ws.SharedData = map[string]any{deferredGroupManagerKey: true}
 	}
 	if templateResolved {
 		ws.Tags = agentworkspace.MergeWorkspaceTags(ws.Tags, tmpl.Tags)

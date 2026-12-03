@@ -35,26 +35,53 @@ export function linkFolderSentence(commander, preview) {
   return `Agents in this workspace work in the folder where it is. They can ${CAN_CHANGE}`;
 }
 
+/**
+ * What happens once the folder is linked, said before it is chosen: the lead
+ * looks around first (link-folder-look PRD 3). '' where no look will start
+ * (`preview.look` is the server's answer for this workspace).
+ */
+export function linkFolderLookSentence(commander, preview) {
+  if (!preview?.look) return '';
+  return `${commander || 'The lead agent'} looks around the folder first and suggests what to set up. It reads names only. Nothing is opened, moved or installed.`;
+}
+
 /** The sign a linked folder carries, the same words everywhere it is shown. */
 export function linkedFolderSign(access) {
   return access === 'read' ? 'Linked folder · read only' : 'Linked folder';
 }
 
-/** Link the folder the picker selected. Resolves with { directory, note }. */
-export async function linkWritableFolder(workspaceId, selectionToken, fetchImpl) {
+/**
+ * Link the folder the picker selected. `look` asks for the lead's look at it
+ * once linked; the server starts one only where it can. Resolves with
+ * { directory, note, look }.
+ */
+export async function linkWritableFolder(
+  workspaceId,
+  selectionToken,
+  fetchImpl,
+  { look = false } = {}
+) {
   if (!selectionToken) throw new Error('Choose the folder again before linking.');
   const response = await (fetchImpl || globalThis.fetch)(
     `/api/workspaces/${encodeURIComponent(workspaceId)}/directories`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ selection_token: selectionToken, access: 'write' })
+      body: JSON.stringify({
+        selection_token: selectionToken,
+        access: 'write',
+        ...(look ? { look: true } : {})
+      })
     }
   );
   const payload = await response.json().catch(() => ({}));
   if (!response.ok || !payload.directory?.id)
     throw new Error(payload.message || payload.error || 'That folder could not be linked.');
-  return { directory: payload.directory, note: String(payload.note || '') };
+  return {
+    directory: payload.directory,
+    note: String(payload.note || ''),
+    look: payload.look === true
+  };
 }
 
 /**
@@ -64,8 +91,9 @@ export async function linkWritableFolder(workspaceId, selectionToken, fetchImpl)
 export function openLinkFolder({ workspaceId, commander, preview, onLinked, fetchImpl } = {}) {
   const title = 'Link a folder';
   const request = fetchImpl || globalThis.fetch;
+  const look = Boolean(preview?.look);
   const link = async selection => {
-    const linked = await linkWritableFolder(workspaceId, selection, fetchImpl);
+    const linked = await linkWritableFolder(workspaceId, selection, fetchImpl, { look });
     await onLinked?.(linked);
     return true;
   };
@@ -74,7 +102,7 @@ export function openLinkFolder({ workspaceId, commander, preview, onLinked, fetc
     title,
     workspaceId,
     fetchImpl,
-    copy: linkFolderSentence(commander, preview),
+    copy: [linkFolderSentence(commander, preview), linkFolderLookSentence(commander, preview)],
     onSelect: selection => link(selection.selectionToken),
     onChoose: async () => {
       try {

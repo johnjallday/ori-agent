@@ -642,12 +642,15 @@ function showAddAgentModal(options = {}) {
   const submit = document.getElementById('createAgentBtn');
   if (choice && check && submit) {
     choice.hidden = !options.folderLookLink;
-    check.checked = false;
+    // A workspace on an existing folder starts its first look once it has a
+    // lead (link-folder-look PRD 5): the box starts ticked; unticking it hires
+    // only, and Look around stays on the page.
+    check.checked = Boolean(options.folderLookLink);
     check.onchange = () => {
       submit.textContent = check.checked ? 'Hire & look around' : 'Hire only';
     };
     if (options.folderManagerWorkspace) {
-      submit.textContent = 'Hire only';
+      submit.textContent = check.checked ? 'Hire & look around' : 'Hire only';
       modalElement.addEventListener(
         'hidden.bs.modal',
         () => {

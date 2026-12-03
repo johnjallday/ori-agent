@@ -40,6 +40,10 @@ type Handler struct {
 	// onBriefSeen fires each time a user's Daily Brief panel reports that it
 	// is showing a brief.
 	onBriefSeen func(userID string)
+
+	// weatherPlaces looks up the brief's town (weather.go). Nil means no
+	// weather provider is wired.
+	weatherPlaces WeatherPlaces
 }
 
 // NewHandler constructs a Daily Brief HTTP handler. provider may be nil, in

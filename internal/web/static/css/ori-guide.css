@@ -3181,6 +3181,53 @@ body.home-command-page .personal-assistant-launcher__status[data-tone="info"] {
   overflow-wrap: anywhere;
 }
 
+/* "Add to <note>" (today's outlined button) and the quieter "New note instead"
+   beside it (conversation-note). A long note name wraps inside the button
+   rather than pushing the line wider than the panel. */
+.personal-assistant-message__keep-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.personal-assistant-message__keep-add {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.personal-assistant-message__keep-add span {
+  min-width: 0;
+}
+
+/* Undo after a changed note's link, and "New note instead": quiet text
+   buttons, never filled ones, still 44px targets. */
+.personal-assistant-message__keep-new,
+.personal-assistant-message__keep-undo {
+  border-color: transparent;
+  padding: 0 6px;
+  color: var(--pa-ink-dim, var(--ori-ink));
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.personal-assistant-message__keep-new:hover,
+.personal-assistant-message__keep-new:focus-visible,
+.personal-assistant-message__keep-undo:hover,
+.personal-assistant-message__keep-undo:focus-visible {
+  color: var(--ori-ink);
+}
+
+/* What the line says before its control or receipts: "Undone. …", or why
+   Undo did not happen. */
+.personal-assistant-message__keep > .personal-assistant-message__keep-status {
+  margin: 0 0 2px;
+  overflow-wrap: anywhere;
+}
+
 /* An entry agent's one offer under its reply (personal-assistant-reply-offer.js):
    the question, one filled button whose text is the message it sends, and
    Not now. The only filled button in the reply. */

@@ -203,12 +203,11 @@ Each prerelease includes `rc-test-report-<tag>.md`. Follow
 `docs/RC_TEST_PROTOCOL.md`, leave observations NOT RUN until exercised, and share
 a separately named sanitized completed report before sign-off. Path suggestions
 do not replace diff-informed cases. Merge the release branch back to `dev` with a
-**merge commit**, not squash/rebase, before the next candidate (the release-only
-exception to feature squash merges). A person merges any PR into `dev` with
-`./scripts/devops.sh merge <N>`, which picks the method from the head branch:
-a merge commit for `release/*` and `release-merge-back/*`, a squash for the
-rest, never rebase, and nothing that has a red check or a conflict. Agents do
-not run it; they open PRs with `wt pr`. Never move published tags, mix newer dev
-features into an active RC, or bypass the RC gate via obsolete local skills.
+**merge commit**, not squash/rebase, before the next candidate. Feature PRs land
+on `dev` as merge commits too, so each commit on a feature branch stays in
+`dev`'s history. A person merges every PR into `dev`: never by rebase, and
+nothing that has a red check or a conflict. Agents do not merge; they open PRs
+with `wt pr`. Never move published tags, mix newer dev features into an active
+RC, or bypass the RC gate via obsolete local skills.
 Rollout/GitHub settings are separate operator actions; workflow source alone does
 not enable them on `main`.

@@ -488,6 +488,20 @@ func (h *Handler) HandleSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Undo a reply's change to a note (conversation-note):
+	// /api/sessions/{id}/reply-notes/undo
+	if sessionID, ok := strings.CutSuffix(path, "/reply-notes/undo"); ok && !strings.Contains(sessionID, "/") {
+		h.handleReplyNoteUndo(w, r, sessionID)
+		return
+	}
+
+	// Add a reply to the conversation's note (conversation-note):
+	// /api/sessions/{id}/reply-notes/add
+	if sessionID, ok := strings.CutSuffix(path, "/reply-notes/add"); ok && !strings.Contains(sessionID, "/") {
+		h.handleReplyNoteAdd(w, r, sessionID)
+		return
+	}
+
 	// Turn a reply into a note, step two (save): /api/sessions/{id}/reply-notes
 	if sessionID, ok := strings.CutSuffix(path, "/reply-notes"); ok && !strings.Contains(sessionID, "/") {
 		h.handleReplyNotes(w, r, sessionID)

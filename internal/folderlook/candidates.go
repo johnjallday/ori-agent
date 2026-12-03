@@ -394,6 +394,13 @@ func RequiredCandidates(facts foldermap.Facts, ready Readiness) []Candidate {
 	return out
 }
 
+// ProjectsTools is the reviewed integration for the projects a folder holds
+// most of, for a folder of many projects that stays where it is (a linked
+// folder, link-folder-look); false when no app's tools apply.
+func ProjectsTools(facts foldermap.Facts, ready Readiness) (Candidate, bool) {
+	return integrationFor(dominantProject(facts), ready)
+}
+
 // integrationFor is the reviewed integration for one project's format, worded
 // connect (the application is on this Mac) or install.
 func integrationFor(p *foldermap.Project, ready Readiness) (Candidate, bool) {

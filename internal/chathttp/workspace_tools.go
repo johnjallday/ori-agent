@@ -682,11 +682,20 @@ func (p *WorkspaceToolProvider) buildWorkspaceNoteReferenceGuidance(ctx context.
 
 // --- workspace_save_note (write) ---
 
+// saveNoteToolDescription is where every workspace agent learns to keep one
+// note per subject (conversation-note FR36, FR37). It is built for
+// every turn, so Managers created before this guidance get it too (FR40). It
+// speaks of subjects, so an agent that keeps one note per song or per meeting
+// keeps doing so.
+const saveNoteToolDescription = "Create or update a note in the current workspace. Provide name and content to create a new note, or note_id with content to update an existing one. " +
+	"Keep one note per subject: before creating a note, look for one about the same subject (this conversation's note first, then workspace_notes) and update it instead; create a separate note only for a different subject or when the owner asks for one. " +
+	"Updating replaces the note's whole content, so send the whole note: keep everything that is still true and put new facts where they belong."
+
 func (p *WorkspaceToolProvider) saveNoteTool() toolapi.Tool {
 	return &nativeUtilityTool{
 		definition: toolapi.ToolDefinition{
 			Name:        "workspace_save_note",
-			Description: "Create or update a note in the current workspace. Provide name and content to create a new note, or note_id with content to update an existing one.",
+			Description: saveNoteToolDescription,
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -721,6 +730,10 @@ func (p *WorkspaceToolProvider) saveNoteTool() toolapi.Tool {
 
 			// Update existing note
 			if req.NoteID != "" {
+				// The host's other recorded writes (Undo, Add to) never land
+				// between this read and this write (conversation-note).
+				unlock := session.LockNoteWrite(req.NoteID)
+				defer unlock()
 				existing, err := p.sessionStore.GetNote(ctx, req.NoteID)
 				if err != nil {
 					return "", fmt.Errorf("note not found: %w", err)
@@ -728,6 +741,7 @@ func (p *WorkspaceToolProvider) saveNoteTool() toolapi.Tool {
 				if existing.WorkspaceID != p.workspaceID {
 					return "", fmt.Errorf("note does not belong to this workspace")
 				}
+				before := session.VersionOf(existing)
 				existing.Content = req.Content
 				if req.Name != "" {
 					existing.Name = req.Name
@@ -736,12 +750,20 @@ func (p *WorkspaceToolProvider) saveNoteTool() toolapi.Tool {
 				if err := p.sessionStore.UpdateNote(ctx, existing); err != nil {
 					return "", fmt.Errorf("failed to update note: %w", err)
 				}
+				if before.Name != existing.Name {
+					// A renamed note's file moves; the old file would otherwise
+					// be imported back over the note.
+					workspace.DeleteNoteFile(p.fileStore, existing.WorkspaceID, existing.ID, before.Name)
+				}
 				workspace.SyncNoteFile(p.fileStore, workspace.NoteFileParams{
 					ID: existing.ID, WorkspaceID: existing.WorkspaceID,
 					Name: existing.Name, Content: existing.Content,
 					Tags:      existing.Tags,
 					CreatedAt: existing.CreatedAt, UpdatedAt: existing.UpdatedAt,
 				})
+				// The owner's drawer turn shows the change under its reply,
+				// from this result and never from the reply's words (FR1, FR2).
+				p.panelTurn().recordNote(existing.ID, existing.WorkspaceID, &before, session.VersionOf(existing))
 				return marshalToolResponse(map[string]any{
 					"id":      existing.ID,
 					"name":    existing.Name,
@@ -777,6 +799,7 @@ func (p *WorkspaceToolProvider) saveNoteTool() toolapi.Tool {
 				"note_id":      note.ID,
 				"name":         note.Name,
 			})
+			p.panelTurn().recordNote(note.ID, note.WorkspaceID, nil, session.VersionOf(note))
 			return marshalToolResponse(map[string]any{
 				"id":      note.ID,
 				"name":    note.Name,

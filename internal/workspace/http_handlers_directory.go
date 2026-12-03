@@ -27,6 +27,11 @@ type CreateDirectoryRequest struct {
 	// change files in the folder. Empty is read-only, the default every caller
 	// gets unless a person agreed to more (see linked_folder_access.go).
 	Access string `json:"access,omitempty"`
+	// Look asks for the lead's look at the folder once it is linked: the two
+	// doors send it when the preview said a look will start. Honored only for
+	// a write link made from a folder chosen in Ori, including one Ori linked
+	// read only.
+	Look bool `json:"look,omitempty"`
 }
 
 // directoryView is a directory reference with what agents can do there.
@@ -107,12 +112,14 @@ func (h *HTTPHandler) CreateDirectory(w http.ResponseWriter, r *http.Request) {
 	}
 
 	note := ""
+	fromDoor := false
 	if req.Access == LinkedFolderWrite {
 		linked, linkedNote, ok := h.linkFolderForWriting(w, r, req, dir)
 		if !ok {
 			return
 		}
 		workspace, note = linked, linkedNote
+		fromDoor = req.Look
 	} else {
 		if err := workspace.AddDirectoryReference(dir); err != nil {
 			orihttp.BadRequest(w, fmt.Sprintf("Failed to add directory: %v", err))
@@ -130,6 +137,10 @@ func (h *HTTPHandler) CreateDirectory(w http.ResponseWriter, r *http.Request) {
 		logger.Debug("Could not retrieve created directory, using original", logger.Fields{"directory_id": dir.ID, "error": err})
 		createdDir = &dir
 	}
+	// The link is saved; the lead's look at it starts now (link-folder-look).
+	// A look that cannot start never fails or undoes the link.
+	looking := fromDoor && h.linkedFolderLooks != nil && createdDir.ID == dir.ID &&
+		h.linkedFolderLooks.Linked(r.Context(), workspace, *createdDir)
 
 	if h.eventBus != nil {
 		h.eventBus.Publish(Event{
@@ -149,6 +160,7 @@ func (h *HTTPHandler) CreateDirectory(w http.ResponseWriter, r *http.Request) {
 		"message":   "Directory reference created successfully",
 		"directory": h.viewDirectory(workspace, *createdDir),
 		"note":      note,
+		"look":      looking,
 		"workspace": workspaceID,
 	}); encErr != nil {
 		logger.Error("Failed to encode response", logger.Fields{"error": encErr})
@@ -171,11 +183,13 @@ func (h *HTTPHandler) ListDirectories(w http.ResponseWriter, r *http.Request) {
 			directories = append(directories, h.viewDirectory(workspace, directory))
 		}
 	}
+	preview := workspace.PreviewLinkedFolder()
+	preview.Look = h.willLookLinked(r, workspace)
 	w.Header().Set("Content-Type", "application/json")
 	if encErr := json.NewEncoder(w).Encode(map[string]any{
 		"directories": directories,
 		"count":       len(directories),
-		"link_access": workspace.PreviewLinkedFolder(),
+		"link_access": preview,
 		"workspace":   workspaceID,
 	}); encErr != nil {
 		logger.Error("Failed to encode response", logger.Fields{"error": encErr})
@@ -331,6 +345,10 @@ func (h *HTTPHandler) DeleteDirectory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.refreshFilesystemConnections(before, after)
+	// Unlinking ends the lead's look at the folder and removes its report.
+	if h.linkedFolderLooks != nil {
+		h.linkedFolderLooks.Unlinked(workspaceID, dirID)
+	}
 
 	if h.eventBus != nil {
 		h.eventBus.Publish(Event{

@@ -59,6 +59,6 @@ func (s *Service) StartAssigned(ctx context.Context, owner, id, agent, link, bri
 	} else {
 		s.pin(id, agent, false)
 	}
-	s.startLook(id, nil)
+	s.startLook(rec.Key(), nil)
 	return nil
 }
