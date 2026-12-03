@@ -65,6 +65,8 @@ func (b *ServerBuilder) wireFolderAgent() {
 			}
 			return b.sessionHandler.AssignedLookRoot(ctx, owner, id, agent, link)
 		},
+		LinkedLead:   b.linkedLookLead,
+		LinkedFolder: b.linkedLookFolder,
 		ReleasedAdviceReceipt: func(ctx context.Context, owner, id, agent, link string) bool {
 			return b.sessionHandler != nil && b.sessionHandler.ReleasedDocumentsAdviceReceipt(ctx, owner, id, agent, link)
 		},
@@ -894,7 +896,13 @@ func (s folderAgentSetups) run(ctx context.Context, rec folderagent.Record, plan
 	b := s.builder
 	// Re-read the trusted anchor at the mutation boundary, before group,
 	// provider, library, placement, or capability dispatch can write anything.
-	if b.folderAgentService == nil || b.folderAgentService.CheckPlan(rec.WorkspaceID, plan) != nil || !b.mapFeedStillContained(rec) {
+	if b.folderAgentService == nil || b.folderAgentService.CheckPlanAt(rec.Key(), plan) != nil || !b.mapFeedStillContained(rec) {
+		return personalassistant.FolderSetupStopped, personalassistant.FolderStopPlanChanged
+	}
+	// A linked folder's run never reshapes or moves the workspace it runs in:
+	// no group, no Home (link-folder-look). CheckPlanAt refuses one already;
+	// this guard stands even if that check changes.
+	if rec.Linked() && (plan.Stage == foldermap.StageGroup || plan.Stage == foldermap.StageHome) {
 		return personalassistant.FolderSetupStopped, personalassistant.FolderStopPlanChanged
 	}
 	lines := append([]personalassistant.FolderPlanLine(nil), plan.Lines...)

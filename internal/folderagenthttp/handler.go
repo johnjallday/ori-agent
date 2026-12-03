@@ -131,7 +131,54 @@ func (h *Handler) ProjectHolder(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "Choose a project folder from this report")
 		return
 	}
-	card, err := h.service.ChooseProjectHolder(r.Context(), userID, r.PathValue("workspaceID"), req.ReportKey, *req.FolderIndex)
+	card, err := h.service.ChooseProjectHolderAt(r.Context(), userID, key(r), req.ReportKey, *req.FolderIndex)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	orihttp.Success(w, map[string]any{"card": card})
+}
+
+// LookAround starts the lead's look at a folder linked earlier that has had
+// none (a link made before this feature, or by a setup flow, plugin or script;
+// link-folder-look PRD 20). The press on Ori's own page is the person's
+// choice; a request from anywhere else is refused.
+func (h *Handler) LookAround(w http.ResponseWriter, r *http.Request) {
+	if connectionshttp.NewOriginGuard().Check(r) != nil {
+		fail(w, http.StatusForbidden, "Local access required")
+		return
+	}
+	userID, ok := h.user(w, r)
+	if !ok {
+		return
+	}
+	k := key(r)
+	started, err := h.service.StartLinked(r.Context(), userID, k.WorkspaceID, k.Link)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	if !started {
+		fail(w, http.StatusConflict, "There is no look to start for this folder here. Reload to see where it stands.")
+		return
+	}
+	view, err := h.service.ViewAt(r.Context(), userID, k)
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	orihttp.Success(w, map[string]any{"folder_agent": view})
+}
+
+// Place opens the existing hire card for a linked folder of many projects
+// (link-folder-look): a place of its own. The request names only the report;
+// nothing is created until the card's Hire & build.
+func (h *Handler) Place(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.user(w, r)
+	if !ok {
+		return
+	}
+	card, err := h.service.ChooseLinkedPlace(r.Context(), userID, key(r))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -193,13 +240,53 @@ func (h *Handler) List(w http.ResponseWriter, r *http.Request) {
 	orihttp.Success(w, map[string]any{"folder_agents": views})
 }
 
-// Get returns one workspace's report.
+// key is the record a request addresses: the workspace's own, or under
+// /links/{linkID} the report for one linked folder. Only the routes registered
+// under /links serve a linked record (keep, look further, plan, set up).
+func key(r *http.Request) folderagent.RecordKey {
+	return folderagent.RecordKey{WorkspaceID: r.PathValue("workspaceID"), Link: r.PathValue("linkID")}
+}
+
+// RegisterLinked serves a linked folder's report under
+// <base>/{workspaceID}/links: the list, one report, and keep, look further,
+// plan, set up, the hire card for one of the projects inside, the hire card
+// for a place of its own, and Look around for a link that has had no look. No
+// premise, goal, songs, first ticket or chat route exists for a linked folder,
+// so none is registered.
+func (h *Handler) RegisterLinked(mux *http.ServeMux, base string) {
+	links := base + "/{workspaceID}/links"
+	mux.HandleFunc("GET "+links, h.Linked)
+	mux.HandleFunc("GET "+links+"/{linkID}", h.Get)
+	mux.HandleFunc("POST "+links+"/{linkID}/keep", h.Keep)
+	mux.HandleFunc("POST "+links+"/{linkID}/look-further", h.LookFurther)
+	mux.HandleFunc("POST "+links+"/{linkID}/plan", h.Plan)
+	mux.HandleFunc("POST "+links+"/{linkID}/setup", h.SetUp)
+	mux.HandleFunc("POST "+links+"/{linkID}/project-holder", h.ProjectHolder)
+	mux.HandleFunc("POST "+links+"/{linkID}/place", h.Place)
+	mux.HandleFunc("POST "+links+"/{linkID}/look", h.LookAround)
+}
+
+// Linked returns the reports for the folders linked to one workspace, oldest
+// first (link-folder-look).
+func (h *Handler) Linked(w http.ResponseWriter, r *http.Request) {
+	userID, ok := h.user(w, r)
+	if !ok {
+		return
+	}
+	views := h.service.Linked(r.Context(), userID, r.PathValue("workspaceID"))
+	if views == nil {
+		views = []folderagent.View{}
+	}
+	orihttp.Success(w, map[string]any{"folder_agents": views})
+}
+
+// Get returns one workspace's report, or one linked folder's.
 func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 	userID, ok := h.user(w, r)
 	if !ok {
 		return
 	}
-	view, err := h.service.View(r.Context(), userID, r.PathValue("workspaceID"))
+	view, err := h.service.ViewAt(r.Context(), userID, key(r))
 	if errors.Is(err, folderagent.ErrNoRecord) {
 		// Any workspace page asks; one not started from a folder simply
 		// has no report.
@@ -259,7 +346,7 @@ func (h *Handler) Keep(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	view, err := h.service.Keep(r.Context(), userID, r.PathValue("workspaceID"))
+	view, err := h.service.KeepAt(r.Context(), userID, key(r))
 	if err != nil {
 		writeError(w, err)
 		return
@@ -283,7 +370,7 @@ func (h *Handler) LookFurther(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	view, err := h.service.LookFurther(r.Context(), userID, r.PathValue("workspaceID"), req.Folders, req.Hint)
+	view, err := h.service.LookFurtherAt(r.Context(), userID, key(r), req.Folders, req.Hint)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -313,17 +400,17 @@ func (h *Handler) SetUp(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	view, err := h.service.SetUp(r.Context(), userID, r.PathValue("workspaceID"), setUpOf(req))
+	view, err := h.service.SetUpAt(r.Context(), userID, key(r), setUpOf(req))
 	if err != nil {
 		if errors.Is(err, personalassistant.ErrFolderPlanChanged) {
-			current, _ := h.service.View(r.Context(), userID, r.PathValue("workspaceID"))
+			current, _ := h.service.ViewAt(r.Context(), userID, key(r))
 			_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
 				"error": "The plan changed since it was shown. Review it again.", "plan_changed": true, "folder_agent": current,
 			})
 			return
 		}
 		if errors.Is(err, folderagent.ErrPremiseOwed) {
-			current, _ := h.service.View(r.Context(), userID, r.PathValue("workspaceID"))
+			current, _ := h.service.ViewAt(r.Context(), userID, key(r))
 			_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
 				"error": "Confirm what this folder is first.", "code": "premise_owed", "folder_agent": current,
 			})
@@ -458,7 +545,7 @@ func (h *Handler) Plan(w http.ResponseWriter, r *http.Request) {
 	if req.Selected == nil {
 		req.Selected = []string{}
 	}
-	plan, err := h.service.PlanWithHires(r.Context(), userID, r.PathValue("workspaceID"), req.Selected, req.HireEdits)
+	plan, err := h.service.PlanWithHiresAt(r.Context(), userID, key(r), req.Selected, req.HireEdits)
 	if err != nil {
 		writeError(w, err)
 		return

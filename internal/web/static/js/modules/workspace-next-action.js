@@ -274,6 +274,15 @@ export function resolveWorkspaceNextAction(input) {
         label: waiting.action
       }
     });
+  // A linked folder's look (link-folder-look): its lead is looking, or its
+  // report waits. The look's own ticket is told here, not again as running.
+  const linked = input.linkedLook;
+  if (linked?.kind === 'linked_look') {
+    const { ticketId, ...descriptor } = linked;
+    return finish(descriptor, {
+      omit: current && ticketId && String(current.id || '') === ticketId ? runningLine : ''
+    });
+  }
   if (input.onMap && janitor?.preparingPreview) {
     return {
       ...consoleDescriptor('setup', 'Preparing your preview…', 'Nothing is moving.', 'Open Filing'),

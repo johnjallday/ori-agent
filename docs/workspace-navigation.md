@@ -46,9 +46,15 @@ group map toolbar. It opens one dialog with two choices:
   change, overwrite and move files in it, with the same file tools they use on
   the workspace's own folder. Nothing can be deleted with those tools.
 
-Opening or cancelling the dialog changes nothing. It never feeds a Home, hires,
-installs or scans; a Home that can be fed points to its own **From a folder…**
-under **Add workspace**. The link API's default is still read-only, so every
+In an ordinary workspace with a lead agent, the dialog also says, before a
+folder is chosen, that the lead looks around the folder first and suggests what
+to set up, reading names only, with nothing opened, moved or installed. Linking
+from either door then starts that look (see [The lead's look at a linked
+folder](#the-leads-look-at-a-linked-folder)). Opening or cancelling the dialog
+changes nothing. It never feeds a Home, hires or installs; a Home that can be
+fed points to its own **From a folder…** under **Add workspace**. Groups, Homes
+and the Personal HQ keep a plain link with no look and no such sentence. The
+link API's default is still read-only, so every
 other way of linking a folder (setup flows, the folder picker helper, plugins,
 scripts) gives agents read access only, as before. A folder linked before this
 change keeps the access it had.
@@ -65,9 +71,13 @@ workspace.
 
 Each linked folder is a building on the Map, signed **Linked folder**, **Linked
 folder · read only**, **Anchored folder** (drawn first) or **Folder not found**
-(press it to Relink). Four are shown; the rest are behind **More folders**.
-Pressing one opens Files at that folder. A folder already drawn as a workspace of
-its own (a member, or a Home's fed folder) gets no second building.
+(press it to Relink). While the lead looks at a linked folder its building is
+signed **Looking…** (or **Waiting to look**), and **Report ready** once the
+report waits. Four are shown; the rest are behind **More folders**, which is
+signed **Report ready** when one of them waits. Pressing a building whose report
+waits opens the report over the Map; otherwise it opens Files at that folder. A
+folder already drawn as a workspace of its own (a member, or a Home's fed
+folder) gets no second building.
 
 Every ordinary workspace's Map also has, after **Agent memory**:
 
@@ -78,7 +88,9 @@ Every ordinary workspace's Map also has, after **Agent memory**:
 - **Stored in Ori**: the files Ori keeps for the workspace (uploads and copies).
   Its sign counts them; pressing it opens Files → Stored in Ori.
 - **Filing**, an unbuilt station signed **Not built**, in a workspace with no
-  anchored folder once it has a linked folder and Filing is not added. Its
+  anchored folder once a linked folder's report recommends Filing (a folder of
+  loose files, or the person's own Downloads, Desktop or Documents) and Filing
+  is not added. A folder of projects draws no plot. Its
   panel asks which linked folder (one folder is chosen for you); **Review
   station build** adds Filing and opens Filing's review for that folder, and
   **Not now** takes the plot off the Map. A linked
@@ -104,6 +116,66 @@ card and cannot be dragged; spots set by dragging apply on wider screens.
 | Project actions on the project folder | Files → the project folder's row                                  |
 | Open memory manager                   | The Agent memory building; Overview → Stations                    |
 | New conversation, open a conversation | Overview → **Conversations** (the HQ: its Sessions rail section)  |
+
+### The lead's look at a linked folder
+
+Linking a folder to an ordinary workspace from either door (the Map's **Add
+files or a folder → Link a folder**, or **Link a folder** on the Files tab)
+starts the folder agent's look at it, done by the workspace's lead agent (the
+Commander; in a blank workspace, its Manager). It is the same look as feeding a
+folder: Ori walks the folder reading names, kinds, sizes and dates, then the
+lead takes one bounded turn with a listing tool only. The look opens the ticket
+**Look around <folder>** and closes it with what it found. It opens no file,
+changes nothing on disk, installs, hires and creates nothing, and leaves the
+lead's Toolbox, the workspace's memory and its other tickets as they were. A
+link Ori makes read only still gets a look. With no lead, or in a group, Home or
+the Personal HQ, no look starts. A folder linked any other way (a setup flow,
+the folder picker helper, a plugin or script, or before this feature) starts no
+look on its own; its Files row offers **Look around**.
+
+While it looks, the building reads **Looking…**, and the Commander's card, its
+balloon and the Next action strip say "<lead> is looking around <folder>". When
+the report is ready the building reads **Report ready**, the balloon shows the
+report's first sentence with **Review**, and the strip says "<lead> looked
+around <folder>" with **Review**; with several reports waiting they show the
+oldest and how many more wait. **Review** opens the report card over the Map.
+Looks in one workspace run one at a time; a folder waiting its turn is signed
+**Waiting to look**. Unlinking a folder stops its look and removes its report.
+A folder that is missing, or is not the one that was linked, is reported as
+such and offers nothing to set up; with no usable model the report is built from
+the walk with Ori's default steps and says so.
+
+The report recommends by what the folder holds, and every step runs in this
+workspace without changing its shape (no group or Home step is ever offered for
+a linked folder):
+
+- **One project:** **Install <app> tools and connect them to <folder>**, run
+  with **Set it up** as on the fed path.
+- **Loose files, or your own Downloads, Desktop or Documents:** the Filing step,
+  whose button is **Review station build**. It adds Filing if needed and opens
+  Filing's own review for that folder; nothing is scanned or moved until you
+  allow it there. **Projects inside** lists the project folders found, each with
+  **Set up <name>**, which opens its own hire card.
+- **Many projects:** **Give <folder> a place of its own**, ticked by default,
+  or **Install <app> tools and connect them to <folder>** when an app's tools
+  apply; choosing one sets the other aside. With the place chosen the button is
+  **Continue to the hire card**: the existing hire card opens for that folder,
+  with this workspace's lead among your agents, and nothing is created until
+  **Hire & build**, which creates the folder's own workspace as feeding it does.
+  This workspace's link stays as it was, write access included, and its report
+  becomes a receipt with **Open <workspace>**. Where the hire card is not
+  available, the place is not offered.
+
+**Keep the folder as it is** closes the report and returns the building to
+**Linked folder**. In Files, each linked folder's row shows the look's state
+and one action: **Look around** (no look yet, and a lead exists), **View
+progress** or **View report**.
+
+A workspace created with **New Workspace → Use an existing folder** starts the
+same look on its anchored folder as soon as it has a lead; hiring its Manager
+afterwards starts it too unless you untick **Start a first-look ticket after
+hiring**. The anchored folder's **Look around** button stays for a workspace
+where no look has run.
 
 ## Plans: retired creation, supported API
 

@@ -191,7 +191,7 @@ func TestDownloads_FutureRecordIsNeverDownWritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	path, err := h.svc.deps.Store.path(v.WorkspaceID)
+	path, err := h.svc.deps.Store.path(RecordKey{WorkspaceID: v.WorkspaceID})
 	if err != nil {
 		t.Fatal(err)
 	}

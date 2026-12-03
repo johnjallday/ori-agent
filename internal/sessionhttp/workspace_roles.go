@@ -8,6 +8,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/personalhq"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
+	"github.com/johnjallday/ori-agent/internal/userprofile"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 	"github.com/johnjallday/ori-agent/internal/workspaceroles"
 )
@@ -209,10 +210,30 @@ func workspaceRosterViewScope(current *workspace.Workspace) workspaceroles.Scope
 	return workspaceroles.ScopeProject
 }
 
+// OrdinaryWorkspace is a workspace that is not a group, the Personal HQ, the
+// personal assistant's own, a Home, or a project inside a Home. Those have
+// their own staffing and folder flows; a folder linked to them stays a plain
+// link (link-folder-look).
+func (h *Handler) OrdinaryWorkspace(ws *workspace.Workspace) bool {
+	return ws != nil && ws.Kind != "group" && ws.Designation != "personal_hq" && !workspaceEntryIsPersonalAssistant(ws) && !h.workspaceIsAssistantProgram(ws)
+}
+
+// LinkedLookOwner is who a linked folder's look belongs to: the workspace's
+// owner, or the local user for a workspace saved without one.
+func LinkedLookOwner(ws *workspace.Workspace) string {
+	if ws == nil {
+		return ""
+	}
+	if owner := strings.TrimSpace(ws.OwnerUserID); owner != "" {
+		return owner
+	}
+	return userprofile.LocalUserID
+}
+
 // managerSlot is host policy for ordinary projects. HQ, groups and linked or
 // specialized projects have their own staffing and recovery flows.
 func (h *Handler) managerSlot(ws *workspace.Workspace) (uses, legacy bool) {
-	if ws == nil || ws.Kind == "group" || ws.Designation == "personal_hq" || workspaceEntryIsPersonalAssistant(ws) || h.workspaceIsAssistantProgram(ws) {
+	if !h.OrdinaryWorkspace(ws) {
 		return false, false
 	}
 	p := h.workspaceTemplateProvenance(ws)

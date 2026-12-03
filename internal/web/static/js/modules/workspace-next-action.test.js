@@ -589,7 +589,7 @@ test('the strip names the question, the plan and the other waiting moments in th
   };
   const rows = {
     question: [asking(), 'Answer'],
-    plan: [folderView(), 'Review'],
+    plan: [folderView(), 'Review plan'],
     'something else': [
       folderView({ premise: { state: 'something_else', sentence: 'None.', withdrawn: true } }),
       'Review'

@@ -661,6 +661,9 @@ export function commanderPresenter(
     watched = true,
     ticketItems = null,
     documentsManager = () => null,
+    // linkedLooks() is the balloon item for a linked folder's look, or null
+    // (linked-folder-looks.js linkedLookCue).
+    linkedLooks = () => null,
     hostLine = true,
     onNarrated = null,
     chatHolds = null,
@@ -724,6 +727,10 @@ export function commanderPresenter(
     const cue = manager?.cue();
     const invitation = cue?.kind === 'invitation' ? cue : null;
     if (cue && !invitation) items.push(cue);
+    // A linked folder's look, on the map only: off it the Next action strip
+    // and the Files row say the same.
+    const linked = map.showing?.() ? linkedLooks?.() : null;
+    if (linked) items.push(linked);
     const speech =
       last && !filingWait() && !managerOwnsReport() ? commanderSpeech(last.view) : null;
     const build =
@@ -846,11 +853,23 @@ export function commanderPresenter(
       // place (visual-hire FR24, FR25: the arrival is announced once, here).
       const held = chatHeld();
       const entrance = map.openingLine?.(view) || '';
+      const override = entrance || (typeof opening === 'string' ? opening : '');
       return {
         speaker: { name: view.agent, role: 'Commander', face: faceOf(view.agent) },
         // A balloon leaving with its run says where it goes (a line); the
         // workspace page's own follower passes true and keeps its speech.
-        line: entrance || (typeof opening === 'string' && opening ? opening : item.speech.line),
+        line: override || item.speech.line,
+        folded: override ? null : item.speech.folded,
+        // If chat already owns the plan, review it there instead of opening
+        // a balloon with no report body. No second copy of the plan's actions.
+        activate:
+          held && !override && item.speech.folded
+            ? button => {
+                const ref = chatRef();
+                if (ref) chatLine.open(ref, button);
+                else revealHost();
+              }
+            : null,
         headline: entrance || item.speech.headline,
         announce: entrance || item.speech.announce,
         signature: `report|${JSON.stringify(raw)}|${error}|${opening}|${index}|${held}`,
