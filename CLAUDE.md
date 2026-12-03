@@ -164,7 +164,8 @@ See `internal/llm/README.md` for the complete provider implementation guide.
    mux.HandleFunc("/api/new-endpoint", s.Handlers.Domain.NewEndpoint)
    ```
 3. A new handler type is constructed in `initializeHandlers` (`internal/server/builder_handlers.go`) and added to `HandlerFacade` (`internal/server/facades.go`)
-4. `TestGoldenRouteTable` pins the routing class (handled, not found, method not allowed, redirect) of a fixed route matrix. If your change moves one, review the diff and regenerate: `go test ./internal/server -run TestGoldenRouteTable -update-golden`
+4. Every listening server puts the request guard (`internal/http/request_guard.go`, wired in `internal/server/request_guard.go`) in front of all routes: it refuses other machines, unknown `Host` headers and cross-origin browser requests. A route another site must reach needs an entry there: an OAuth redirect target goes in `oauthCallbackPaths`, and a route loaded from inside a sandboxed frame goes under `workspaceSurfaceFramePrefix`. `Server.Handler()` has no guard; only `HTTPServer` does
+5. `TestGoldenRouteTable` pins the routing class (handled, not found, method not allowed, redirect) of a fixed route matrix. If your change moves one, review the diff and regenerate: `go test ./internal/server -run TestGoldenRouteTable -update-golden`
 
 ## Testing Strategy
 
