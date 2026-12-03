@@ -87,6 +87,7 @@ import { resumeMapSong, restoreMapSong } from './music-map-resume.js';
 import { deliverFindArrival } from './find-map.js';
 import { folderMapTree, drawFolderMap } from './music-folder-map.js';
 import { readWorkspaceSourceFolders } from './workspace-source-folders.js';
+import { renderReplyMarkdownHTML } from './reply-markdown.js';
 import {
   addSharedAssistant,
   loadProjectStaffing,
@@ -294,22 +295,14 @@ function escapeHtml(value) {
   });
 }
 
-function renderCapabilityMarkdown(value) {
+// A capability's README and instructions come from a plugin or an MCP server:
+// the reply rules, not DOMPurify's default (which keeps style, img and form).
+// Exported for tests/untrusted-markdown.spec.ts.
+export function renderCapabilityMarkdown(value) {
   const markdown = String(value || '');
   if (!markdown) return '';
-  try {
-    if (
-      typeof window !== 'undefined' &&
-      window.marked &&
-      typeof window.marked.parse === 'function' &&
-      window.DOMPurify &&
-      typeof window.DOMPurify.sanitize === 'function'
-    ) {
-      return window.DOMPurify.sanitize(window.marked.parse(markdown, { breaks: true, gfm: true }));
-    }
-  } catch (error) {
-    console.error('Capability Markdown render failed:', error);
-  }
+  const safeHtml = renderReplyMarkdownHTML(markdown);
+  if (safeHtml !== null) return safeHtml;
   return '<pre>' + escapeHtml(markdown) + '</pre>';
 }
 

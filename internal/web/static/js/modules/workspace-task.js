@@ -10,6 +10,7 @@ import {
 import { taskSkillDraftMethods } from './workspace-task-skill-draft.js';
 import { taskResultActionsMethods } from './workspace-task-result-actions.js';
 import { showAgentPicker } from './agent-picker-dialog.js';
+import { renderReplyMarkdownHTML } from './reply-markdown.js';
 import {
   getStatusClass,
   getDisplayStatus,
@@ -4322,12 +4323,10 @@ export class WorkspaceTaskPage {
     if (this.isStructuredData(text)) {
       return `<pre class="workspace-task-page-code-block">${this.escapeHtml(text)}</pre>`;
     }
-    if (
-      typeof marked !== 'undefined' &&
-      typeof marked.parse === 'function' &&
-      typeof DOMPurify !== 'undefined'
-    ) {
-      const safeHtml = DOMPurify.sanitize(marked.parse(text));
+    // A result is model output: the reply rules, not DOMPurify's default
+    // (which keeps style, img and form). Plain text when they cannot render.
+    const safeHtml = renderReplyMarkdownHTML(text);
+    if (safeHtml !== null) {
       return `<div class="workspace-task-page-prose">${safeHtml}</div>`;
     }
     return `<pre class="workspace-task-page-code-block">${this.escapeHtml(text)}</pre>`;
