@@ -48,17 +48,24 @@ func (a *ClaudeCLIAdapter) AvailableModels() []string {
 	return []string{"opus", "sonnet", "haiku"}
 }
 
-// ExecuteStep runs a single micro-step via the Claude CLI.
-func (a *ClaudeCLIAdapter) ExecuteStep(ctx context.Context, req StepRequest) (*StepResult, error) {
-	if a.invoker == nil {
-		return nil, fmt.Errorf("claude adapter: invoker not initialized")
-	}
+// claudeTools is the tool list a native CLI step may use.
+const claudeTools = "Bash Edit Read Write Glob Grep"
 
+// claudeStepArgs is the claude argv for one step. Two things Claude Code
+// (2.1.x) insists on:
+//
+//   - `--print --output-format stream-json` is refused without `--verbose`.
+//   - `--allowedTools` takes any number of values, so a prompt that follows
+//     the tool list directly (no --model or budget flag in between) is read
+//     as one more tool name. `--` ends option parsing before the prompt, which
+//     also keeps a prompt that starts with "-" from being read as a flag.
+func claudeStepArgs(req StepRequest) []string {
 	args := []string{
 		"--print",
+		"--verbose",
 		"--output-format", "stream-json",
 		"--permission-mode", "dontAsk",
-		"--allowedTools", "Bash Edit Read Write Glob Grep",
+		"--allowedTools", claudeTools,
 	}
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
@@ -66,7 +73,16 @@ func (a *ClaudeCLIAdapter) ExecuteStep(ctx context.Context, req StepRequest) (*S
 	if req.Budget.MaxCostUSD > 0 {
 		args = append(args, "--max-budget-usd", fmt.Sprintf("%.4f", req.Budget.MaxCostUSD))
 	}
-	args = append(args, req.Prompt)
+	return append(args, "--", req.Prompt)
+}
+
+// ExecuteStep runs a single micro-step via the Claude CLI.
+func (a *ClaudeCLIAdapter) ExecuteStep(ctx context.Context, req StepRequest) (*StepResult, error) {
+	if a.invoker == nil {
+		return nil, fmt.Errorf("claude adapter: invoker not initialized")
+	}
+
+	args := claudeStepArgs(req)
 
 	timeout := req.Budget.Timeout
 	if timeout == 0 {
