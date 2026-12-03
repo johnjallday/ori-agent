@@ -348,15 +348,28 @@ func (c *Controller) WatchStatus(callback func(ServerStatus)) {
 	c.subscribers = append(c.subscribers, callback)
 }
 
-// isPortAvailable checks if the configured port is available
+// isPortAvailable checks if the configured port is available. The wildcard
+// probe finds a server bound to every interface; the loopback probe finds one
+// bound to this Mac only, which Darwin lets a wildcard bind coexist with and
+// which is the address this app's own server takes.
 func (c *Controller) isPortAvailable() bool {
-	addr := fmt.Sprintf(":%d", c.port)
-	listener, err := net.Listen("tcp", addr)
-	if err != nil {
-		return false
+	for _, addr := range []string{fmt.Sprintf(":%d", c.port), serverAddress(c.port)} {
+		listener, err := net.Listen("tcp", addr)
+		if err != nil {
+			return false
+		}
+		_ = listener.Close()
 	}
-	_ = listener.Close()
 	return true
+}
+
+// serverAddress is where the menu bar app's server listens: this Mac only. The
+// app has no login, so a wildcard address would hand Ori to anyone on the same
+// network. A listener bound earlier for a reset relaunch may still be wildcard;
+// the server's request guard reads this address and refuses every non-loopback
+// peer on it. Serving the network is `ori-agent --allow-network`.
+func serverAddress(port int) string {
+	return fmt.Sprintf("127.0.0.1:%d", port)
 }
 
 func newServerRuntime(addr string, lease *resetstate.Lease) (*server.Server, *http.Server, error) {
@@ -378,7 +391,7 @@ func (c *Controller) runServer(release func(), generation uint64, listener net.L
 
 	// Create server instance and HTTP lifecycle together. The production
 	// factory retains the normal builder and BaseContext startup behavior.
-	addr := fmt.Sprintf(":%d", port)
+	addr := serverAddress(port)
 	srv, httpServer, err := c.runtimeFactory(addr)
 	if err != nil {
 		if c.resetLease != nil {
