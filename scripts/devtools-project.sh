@@ -41,7 +41,7 @@ case "$action" in
   pre-pr)
     (( $# == 0 )) || exit 2
     [[ -f "$root/scripts/ci-local.sh" ]] || { print -u2 -- 'Missing target CI gate; refusing pre-PR success'; exit 2; }
-    (cd "$root" && make ci-local)
+    (cd "$root" && ORI_CI_LOCAL_PR_UNITS="${ORI_CI_LOCAL_PR_UNITS:-1}" make ci-local)
     ;;
   *) print -u2 -- "Unknown project adapter action: $action"; exit 2 ;;
 esac

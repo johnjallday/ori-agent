@@ -14,6 +14,9 @@
 #   vet         go vet on the packages this branch changed
 #   wails-modes make check-wails-modes, as CI's Lint
 #   lint-new    make lint-new: golangci-lint ratcheted against the base, as CI's Lint
+#   pr-unit-tests  wt pr requests CI's dev-PR scope (ORI_CI_LOCAL_PR_UNITS=1):
+#               skip units for reviewed docs/devtools paths, race-test affected
+#               packages, or fall back to unit-tests. Set 0 to force full units.
 #   unit-tests  CI's canonical scripts/run-unit-tests.sh, with the full package
 #               scope, race detector and atomic coverage (not make test, which
 #               also runs suites CI does not gate on); --quick runs make
@@ -256,8 +259,25 @@ ci_local_main() {
   }
   cd "$repo_root"
 
+  local unit_gate=unit-tests unit_revision=""
+  case "${ORI_CI_LOCAL_PR_UNITS:-0}" in
+    0) ;;
+    1)
+      if [[ "$base" == origin/dev && "${BASE_BRANCH:-dev}" == dev && "$fetch" == 1 ]]; then
+        unit_gate=pr-unit-tests
+      else
+        echo 'ci-local: unit scope full — PR scoping requires a fetch and a dev target'
+      fi ;;
+    *) echo 'ci-local: ORI_CI_LOCAL_PR_UNITS must be 0 or 1' >&2; return 2 ;;
+  esac
   if (( fetch )) && (( ! dry_run )); then
-    git fetch -q origin "${base#origin/}" 2>/dev/null || echo "ci-local: could not fetch ${base}; ratcheting against the local ref" >&2
+    if ! git fetch -q origin "${base#origin/}" 2>/dev/null; then
+      echo "ci-local: could not fetch ${base}; using full unit scope and ratcheting against the local ref" >&2
+      unit_gate=unit-tests
+    elif [[ "$unit_gate" == pr-unit-tests ]] && ! unit_revision="$(git rev-parse --verify 'FETCH_HEAD^{commit}')"; then
+      echo 'ci-local: unit scope full — could not resolve the fetched base' >&2
+      unit_gate=unit-tests
+    fi
   fi
 
   local -a changed go_files go_packages
@@ -298,7 +318,7 @@ ci_local_main() {
   # The plan: one line per gate, in order.
   local -a plan
   plan=("gofmt" "vet" "wails-modes" "lint-new")
-  if (( quick )); then plan+=("test-unit"); else plan+=("unit-tests"); fi
+  if (( quick )); then plan+=("test-unit"); else plan+=("$unit_gate"); fi
   plan+=("devtools" "test-js" "lint-js" "format-js" "character-assets")
   if (( ! quick )); then plan+=("gosec-new"); fi
   if (( run_readme )); then plan+=("readme"); fi
@@ -328,13 +348,15 @@ ci_local_main() {
 
   local -a results
   results=()
-  local failed=0 gate started elapsed status
+  local failed=0 gate gate_base started elapsed status
   for gate in "${plan[@]}"; do
     started=$(date +%s)
     status="pass"
     echo
     echo "── ci-local: $gate ──"
-    if ! ci_local_run_gate "$gate" "$base" "${go_files[@]:-}" -- "${go_packages[@]:-}"; then
+    gate_base="$base"
+    [[ "$gate" != pr-unit-tests ]] || gate_base="$unit_revision"
+    if ! ci_local_run_gate "$gate" "$gate_base" "${go_files[@]:-}" -- "${go_packages[@]:-}"; then
       status="FAIL"
       failed=1
     fi
@@ -413,11 +435,38 @@ ci_local_run_gate() {
       }
       make lint-new
       ;;
-    unit-tests)
-      # Keep coverage/count/timeout flags and reporting in CI's one runner.
+    pr-unit-tests | unit-tests)
+      # Full runs keep CI's canonical coverage flags and reporting.
       # A caller's hosted-runner scope or shard must not narrow the local gate.
       local parallel="${ORI_UNIT_TEST_PARALLEL:-$(ci_local_unit_parallel)}"
       local cache="${ORI_UNIT_TEST_CACHE:-1}"
+      if [[ "$gate" == pr-unit-tests ]]; then
+        # Use the fetched base's policy, not a classifier edited by this PR.
+        # A failed planner is uncertainty; a failed *test* must stop the gate.
+        local selection package
+        if selection="$(git show "$base:scripts/pr-unit-scope.py" | python3 - local-plan "$base")"; then
+          case "$selection" in
+            docs | devtools) return 0 ;;
+            full) ;;
+            affected$'\n'*)
+              if [[ ! "$parallel" =~ ^[1-9][0-9]*$ || ! "$cache" =~ ^[01]$ ]]; then
+                echo 'ci-local: invalid unit parallelism or cache setting' >&2
+                return 2
+              fi
+              local -a args=(-short -race -timeout 30m -p "$parallel")
+              [[ "$cache" == 1 ]] || args+=(-count=1)
+              while IFS= read -r package; do
+                args+=("$package")
+                echo "  $package"
+              done <<< "${selection#*$'\n'}"
+              ci_local_with_unit_lock ./scripts/run-test-command.sh go test "${args[@]}"
+              return $? ;;
+            *) echo 'ci-local: unit scope full — unrecognized classifier output' ;;
+          esac
+        else
+          echo 'ci-local: unit scope full — could not determine PR scope'
+        fi
+      fi
       echo "ci-local: unit tests run $parallel packages at a time (ORI_UNIT_TEST_PARALLEL overrides)"
       if [[ "$cache" == 1 ]]; then
         echo "ci-local: unchanged packages come back from Go's test cache (ORI_UNIT_TEST_CACHE=0 reruns every package, as CI does)"

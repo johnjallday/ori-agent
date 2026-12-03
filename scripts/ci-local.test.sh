@@ -33,6 +33,7 @@ if ci_local_readme_needed; then
 fi
 
 # A dry run prints the plan in CI's order and executes nothing.
+unset ORI_CI_LOCAL_PR_UNITS BASE_BRANCH
 full="$(cd "$repo_root" && bash scripts/ci-local.sh --dry-run --no-fetch --readme)"
 grep -q 'ci-local: gates: gofmt vet wails-modes lint-new unit-tests devtools test-js lint-js format-js character-assets gosec-new readme$' <<<"$full" || {
   echo "unexpected full plan:" >&2
@@ -57,6 +58,15 @@ if (cd "$repo_root" && bash scripts/ci-local.sh --dry-run --bogus >/dev/null 2>&
   echo "an unknown flag was accepted" >&2
   exit 1
 fi
+
+# PR mode only replaces the unit entry, and never when the dev base is unknown.
+pr_plan() { (cd "$repo_root" && ORI_CI_LOCAL_PR_UNITS=1 bash scripts/ci-local.sh --dry-run --readme "$@"); }
+grep -q "ci-local: gates: gofmt vet wails-modes lint-new pr-unit-tests devtools test-js lint-js format-js character-assets gosec-new readme$" <<<"$(pr_plan)"
+for opts in '--no-fetch' '--base=origin/main'; do
+  grep -q 'lint-new unit-tests devtools' <<<"$(pr_plan "$opts")"
+done
+grep -q 'lint-new unit-tests devtools' <<<"$(BASE_BRANCH=main pr_plan)"
+grep -q 'lint-new test-unit devtools' <<<"$(pr_plan --quick)"
 
 # The full gate delegates to CI's canonical coverage-enabled runner, rather
 # than duplicating flags that can drift. Inherited hosted scope must not shard it.
@@ -91,6 +101,23 @@ fail() {
   [[ -z "${2:-}" ]] || printf '%s\n' "$2" >&2
   exit 1
 }
+
+# Exercise the real planner wiring offline. Other worktrees may advance
+# origin/dev during a lint run, so the unit gate gets the fetched SHA, not a ref.
+pr_repo="$unit_sandbox/pr"
+git init -qb dev "$pr_repo"
+git -C "$pr_repo" -c user.name=Test -c user.email=test@example.invalid -c commit.gpgsign=false commit -q --allow-empty -m base
+git -C "$pr_repo" remote add origin .
+pr_main() (
+  cd "$pr_repo"
+  ci_local_run_gate() { echo "run:$1:$2"; }
+  ORI_CI_LOCAL_PR_UNITS=1 ci_local_main --no-readme
+)
+pr_result="$(pr_main)"
+grep -qx "run:pr-unit-tests:$(git -C "$pr_repo" rev-parse HEAD)" <<<"$pr_result" || fail 'unit planner did not get the fetched commit' "$pr_result"
+git -C "$pr_repo" remote remove origin
+pr_result="$(pr_main 2>&1)"
+grep -qx 'run:unit-tests:origin/dev' <<<"$pr_result" || fail 'an unsuccessful fetch did not restore full units' "$pr_result"
 
 unit_result="$(
   export RUNNER_OS=macOS ORI_UNIT_SHARD=2 ORI_UNIT_SHARD_COUNT=4

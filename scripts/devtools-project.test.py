@@ -48,7 +48,7 @@ class ProjectTests(unittest.TestCase):
         fake = self.root / "fake bin"
         fake.mkdir()
         self.executable(fake / "npm", '#!/bin/sh\nprintf "npm:%s:%s\\n" "$PWD" "$*" >> "$ADAPTER_EVENTS"\nexit 31\n')
-        self.executable(fake / "make", '#!/bin/sh\nprintf "make:%s:%s\\n" "$PWD" "$*" >> "$ADAPTER_EVENTS"\nexit "${MAKE_EXIT:-0}"\n')
+        self.executable(fake / "make", '#!/bin/sh\nprintf "make:%s:%s:pr_units=%s\\n" "$PWD" "$*" "$ORI_CI_LOCAL_PR_UNITS" >> "$ADAPTER_EVENTS"\nexit "${MAKE_EXIT:-0}"\n')
         # Working directories of "every process": one unrelated, plus FAKE_LSOF_CWD.
         self.executable(fake / "lsof", '''#!/bin/sh
 [ "${FAKE_LSOF_SILENT:-0}" = 1 ] && exit 1
@@ -300,9 +300,11 @@ raise SystemExit(int(os.environ.get('SERVER_EXIT', '0')))
         self.assertTrue(mine.is_dir())
 
     def test_pre_pr_uses_target_and_propagates_failure_or_missing_gate(self):
+        self.env.pop("ORI_CI_LOCAL_PR_UNITS", None)
         self.adapter("pre-pr", env={"MAKE_EXIT": "17"}, status=17)
+        self.adapter("pre-pr", env={"ORI_CI_LOCAL_PR_UNITS": "0"})
         events = (self.root / "events").read_bytes()
-        self.assertIn(f"make:{self.feature}:ci-local".encode(), events)
+        self.assertEqual(events.splitlines(), [f"make:{self.feature}:ci-local:pr_units={n}".encode() for n in (1, 0)])
         (self.feature / "scripts/ci-local.sh").unlink()
         self.adapter("pre-pr", status=2)
         self.assertEqual((self.root / "events").read_bytes(), events)

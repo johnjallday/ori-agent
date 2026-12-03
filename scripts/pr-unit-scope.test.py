@@ -67,6 +67,13 @@ class PRScope(unittest.TestCase):
             script = Path(__file__).resolve().with_name('pr-unit-scope.py')
             (root / 'scripts').mkdir()
             shutil.copy2(script.with_name('list-unit-packages.sh'), root / 'scripts')
+            shutil.copy2(script, root / 'scripts')
+            for name, body in [('run-unit-tests.sh', 'echo FULL'),
+                               ('run-test-command.sh', 'test -L "$ORI_CI_LOCAL_LOCK_DIR/ori-ci-local-unit-tests.lock" || exit 99\n'
+                                'echo "SCOPED $*"; exec "$@"')]:
+                stub = root / 'scripts' / name
+                stub.write_text('#!/bin/sh\n' + body + '\n')
+                stub.chmod(0o700)
             package = root / 'internal' / 'example'
             package.mkdir(parents=True)
             (package / 'example.go').write_text('package example\n')
@@ -78,7 +85,16 @@ class PRScope(unittest.TestCase):
                 return subprocess.run(argv, cwd=root, env=env, check=check, text=True,
                                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
-            run('git', 'init', '-q')
+            run('git', 'init', '-q', '-b', 'feature/example')
+            env.update(ORI_CI_LOCAL_LOCK_DIR=str(root / '.git'), ORI_CI_LOCAL_LOCK='1',
+                       ORI_UNIT_TEST_PARALLEL='2', ORI_UNIT_TEST_CACHE='0')
+
+            def local_gate(status=0):
+                result = run('bash', '-c', 'source "$1"; ci_local_run_gate pr-unit-tests origin/dev',
+                             'test', script.with_name('ci-local.sh'), check=False)
+                self.assertEqual(result.returncode, status, result.stdout)
+                self.assertFalse((root / '.git/ori-ci-local-unit-tests.lock').is_symlink())
+                return result.stdout
 
             def commit():
                 run('git', 'add', '.')
@@ -87,6 +103,7 @@ class PRScope(unittest.TestCase):
 
             commit()
             base = run('git', 'rev-parse', 'HEAD').stdout.strip()
+            run('git', 'update-ref', 'refs/remotes/origin/dev', base)
             test = package / 'example_test.go'
             test.write_text('package example\nimport "testing"\nfunc TestGate(t *testing.T) {}\n')
             commit()
@@ -96,11 +113,51 @@ class PRScope(unittest.TestCase):
                 self.assertEqual(output.read_text().splitlines()[-1], 'mode=' + mode)
                 if stage == 'paths':
                     self.assertIn('macos_adapter=false', output.read_text().splitlines())
+            log = local_gate()
+            self.assertIn('unit scope affected', log)
+            self.assertIn('SCOPED go test -short -race -timeout 30m -p 2 -count=1 example.org/prscope/internal/example', log)
+            self.assertNotIn('FULL', log)
             test.write_text(test.read_text().replace('{}', '{ t.Fatal("must fail") }'))
             commit()
             output.unlink()
             self.assertNotEqual(run(sys.executable, script, 'test', base, check=False).returncode, 0)
             self.assertFalse(output.exists(), 'failed unit tests cannot publish a successful mode')
+            self.assertNotIn('FULL', local_gate(1), 'a failing scoped test must not fall through to a full run')
+
+            # A docs-only PR never invokes either runner. Uncommitted inputs,
+            # release/detached tips and a diverged base restore the full gate.
+            previous = run('git', 'rev-parse', 'HEAD').stdout.strip()
+            run('git', 'update-ref', 'refs/remotes/origin/dev', previous)
+            (root / 'README.md').write_text('fixture docs\n')
+            commit()
+            log = local_gate()
+            self.assertIn('unit scope docs', log)
+            self.assertNotIn('FULL', log)
+            self.assertNotIn('SCOPED', log)
+            (root / 'new.go').touch()
+            self.assertIn('FULL', local_gate())
+            (root / 'new.go').unlink()
+            for switch in [('switch', '-qc', 'release/fixture'), ('checkout', '--detach', '-q')]:
+                run('git', *switch)
+                self.assertIn('FULL', local_gate())
+            run('git', 'switch', '-q', 'feature/example')
+            run('git', 'switch', '-qc', 'dev', previous)
+            (root / 'upstream').touch()
+            commit()
+            run('git', 'update-ref', 'refs/remotes/origin/dev', 'HEAD')
+            run('git', 'switch', '-q', 'feature/example')
+            self.assertIn('FULL', local_gate())
+            run('git', 'update-ref', 'refs/remotes/origin/dev', previous)
+
+            # A base without a usable policy is not grounds for skipping units.
+            run('git', 'update-ref', '-d', 'refs/remotes/origin/dev')
+            self.assertIn('FULL', local_gate())
+            run('git', 'update-ref', 'refs/remotes/origin/dev', previous)
+
+            # A classifier edit cannot grant its own PR the docs exemption.
+            (root / 'scripts/pr-unit-scope.py').write_text('print("docs")\n')
+            commit()
+            self.assertIn('FULL', local_gate())
 
             # Moving a script out of scope still changes an adapter input.
             run('git', 'mv', 'scripts/list-unit-packages.sh', 'internal/old-script.sh')
