@@ -696,8 +696,8 @@ test('the strip names the waiting question and redraws only when what it waits o
     folderEntry({ premise: { state: 'confirmed', sentence: 'A music folder.' } })
   );
   assert.equal(command.renders, 2);
-  assert.match(command.renderWorkFirst(), /Albums Manager has a plan for Albums/);
-  assert.match(command.renderWorkFirst(), />Review<\/button>/);
+  assert.match(command.renderWorkFirst(), /Albums plan ready/);
+  assert.match(command.renderWorkFirst(), />Review plan<\/button>/);
 
   // The agent goes on working: the strip lets go of it.
   command.setFolderAgent(
