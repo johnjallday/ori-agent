@@ -350,6 +350,19 @@ type missionItem struct {
 	RecommendedAction string `json:"recommended_action"`
 }
 
+func repeatsCharterLine(text, charter string) bool {
+	normalize := func(s string) string {
+		return strings.Join(strings.Fields(strings.TrimLeft(strings.TrimSpace(s), "-*• ")), " ")
+	}
+	rule := normalize(text)
+	for _, line := range strings.Split(charter, "\n") {
+		if strings.EqualFold(normalize(line), rule) {
+			return true
+		}
+	}
+	return false
+}
+
 // ParseMissionRunOutput reads a goal run's answer. It accepts bare JSON or one
 // fenced block, the {"items": [...]} contract, and — for models that still
 // answer in the previous shape — {"findings": [...]} or a bare array, whose
@@ -396,8 +409,11 @@ func ParseMissionRunOutput(workspaceID, sourceRunID, raw string) (MissionRunOutp
 		if json.Unmarshal(envelope.Rules, &rules) == nil {
 			for _, rawRule := range rules {
 				var rule RuleDraft
-				if json.Unmarshal(rawRule, &rule) == nil {
+				if json.Unmarshal(rawRule, &rule) == nil && !repeatsCharterLine(rule.Text, out.SuggestedCharter) {
 					out.ProposedRules = append(out.ProposedRules, rule)
+					if len(out.ProposedRules) == MaxRuleDrafts {
+						break
+					}
 				}
 			}
 		}

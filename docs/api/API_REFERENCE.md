@@ -3815,6 +3815,15 @@ Each rule action is the owner's press and answers with the full memory response.
 - **Approve a waiting rule:** `POST /api/workspaces/{workspaceID}/memory/rules/{index}/approve` with `{ "revision" }`. Approves the text as it reads now and rewrites the line as `- [rule, <today>, owner:<id>] <text>`. Over 300 characters is `400 rule_too_long` asking to shorten it in `MEMORY.md` or remove it; an approved rule is `409 rule_approved`.
 - **Make it a rule:** `POST /api/workspaces/{workspaceID}/memory/entries/{index}/make-rule` with `{ "revision" }`. Turns an ordinary entry into an approved rule in place (it is not copied). An entry over 300 characters is `400 rule_too_long` asking the owner to shorten it first; an entry Ori manages is `409 rule_not_eligible`.
 
+### Suggested rules
+
+`GET .../memory` includes waiting proposals in `rules.suggested` when present. Each has an opaque `id`, `kind` (`add`), `text`, `reason`, `source`, and, for software assessments, the inspected `file`. Unlike a waiting **rule line**, a proposal lives outside `MEMORY.md`. It is not prompt context and is not exported. A workspace can hold ten pending suggestions; identical or previously dismissed suggestions are dropped.
+
+- **Accept:** `POST .../memory/suggestions/{proposalID}/accept` with `{ "revision": "<memory revision>" }`. Include `text` to approve an edited version. Returns updated memory; the rule validation, capacity and stale-file checks above apply.
+- **Dismiss:** `DELETE .../memory/suggestions/{proposalID}`. Removes the proposal without writing a rule. An action on a missing proposal is `409 proposal_gone`.
+- **Propose (agent tool):** `memory_propose_rule` takes `text` and `reason`, not a workspace or an approval flag. It can only queue for its workspace. A full list is reported to the agent.
+- **Goal offer:** `GET .../mission` can include `rule_offer` and `memory_revision`. To use the latest offer, `PUT .../mission` with `{ "use_offer": { "run_id": "<run>", "selected": ["<proposal id>"], "revision": "<memory revision>" } }`. A changed goal or stale selection is refused; unchecked rules are not saved.
+
 ### Add Memory Entry
 
 **Endpoint:** `POST /api/workspaces/{workspaceID}/memory/entries`

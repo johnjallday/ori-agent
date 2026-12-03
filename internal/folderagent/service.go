@@ -1439,6 +1439,15 @@ func (s *Service) SetUpAt(ctx context.Context, userID string, key RecordKey, req
 	if plan.Digest != planDigest {
 		return View{}, personalassistant.ErrFolderPlanChanged
 	}
+	if len(plan.RuleIDs) > 0 {
+		view, err := s.deps.Rules.RuleView(workspaceID)
+		if err != nil || view.Revision != plan.RuleRevision {
+			return View{}, personalassistant.ErrFolderPlanChanged
+		}
+		if view.Approved+len(plan.RuleIDs) > workspace.MaxWorkspaceRules {
+			return View{}, &Refusal{Status: http.StatusConflict, Code: "rules_full", Message: workspace.RulesFullSentence}
+		}
+	}
 	// Nothing runs until the owner confirmed what the folder is (PRD FR10),
 	// and nothing is recommended after "something else" until a look with
 	// their words followed it (PRD FR6).

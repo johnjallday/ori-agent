@@ -184,6 +184,8 @@ func (s *MemoryStore) AcceptRuleProposals(ws, revision, source, sourceID string,
 	if err != nil {
 		return err
 	}
+	before := q
+	q.Pending = slices.Clone(q.Pending)
 	var texts []string
 	for _, id := range ids {
 		i := slices.IndexFunc(q.Pending, func(p RuleProposal) bool {
@@ -199,8 +201,13 @@ func (s *MemoryStore) AcceptRuleProposals(ws, revision, source, sourceID string,
 		texts = append(texts, text)
 		q.Pending = slices.Delete(q.Pending, i, i+1)
 	}
-	if err := s.addRules(ws, revision, texts); err != nil {
+	// Claim the immutable IDs before committing the approval. A queue write
+	// failure must never leave an edited suggestion available for replay.
+	if err := q.save(path); err != nil {
 		return err
 	}
-	return q.save(path)
+	if err := s.addRules(ws, revision, texts); err != nil {
+		return errors.Join(err, before.save(path))
+	}
+	return nil
 }

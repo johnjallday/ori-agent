@@ -185,7 +185,7 @@ func TestBuildMissionSystemPrompt_AsksForACharterOnlyForAPlainGoalsFirstRuns(t *
 			continue
 		}
 		for _, want := range []string{
-			`"items": [ ... ], "suggested_charter": string}`,
+			`"items": [ ... ], "proposed_rules": [{"text": string, "reason": string}], "suggested_charter": string}`,
 			`- "suggested_charter" (optional): Also propose a charter for this workspace from the brief and what you found, as the five parts below, each one or two sentences; write it so the user could adopt it as the goal unchanged.`,
 			"Leave it out when the goal is already a charter.",
 			"    - Outcome: What this workspace exists to produce or keep true.\n    - Maintain: ",
