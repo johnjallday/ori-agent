@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/platform"
 	"github.com/johnjallday/ori-agent/internal/resetstate"
@@ -69,6 +70,7 @@ var folderPickerProcess struct {
 }
 
 type folderPickerSelectPathRequest struct {
+	CreationID  string `json:"creation_id,omitempty"`
 	WorkspaceID string `json:"workspace_id,omitempty"`
 	Title       string `json:"title,omitempty"`
 	// Path is a folder the user typed or pasted instead of using the dialog.
@@ -183,6 +185,13 @@ func (h *HTTPHandler) SelectFolderPath(w http.ResponseWriter, r *http.Request) {
 	if r.Body != nil {
 		_ = json.NewDecoder(r.Body).Decode(&req)
 	}
+	if req.CreationID != "" {
+		id, err := uuid.Parse(req.CreationID)
+		if err != nil || id == uuid.Nil || id.String() != req.CreationID || req.WorkspaceID != "" {
+			http.Error(w, "Invalid creation selection scope", http.StatusBadRequest)
+			return
+		}
+	}
 	// A typed path needs no dialog, so it is answered before the dialog is
 	// asked for and works while desktop launches are switched off.
 	if strings.TrimSpace(req.Path) != "" {
@@ -243,7 +252,7 @@ func (h *HTTPHandler) SelectFolderPath(w http.ResponseWriter, r *http.Request) {
 
 	selectionToken := ""
 	if selected {
-		if selectionToken, err = h.issueFolderSelection(selectedPath, req.WorkspaceID); err != nil {
+		if selectionToken, err = h.issueFolderSelection(selectedPath, req); err != nil {
 			writeFolderSelectionUnavailable(w, err)
 			return
 		}
@@ -275,7 +284,7 @@ func (h *HTTPHandler) selectTypedFolderPath(w http.ResponseWriter, r *http.Reque
 		_ = json.NewEncoder(w).Encode(folderPickerSelectPathResponse{Error: err.Error()})
 		return
 	}
-	selectionToken, err := h.issueFolderSelection(typed.Path, req.WorkspaceID)
+	selectionToken, err := h.issueFolderSelection(typed.Path, req)
 	if err != nil {
 		writeFolderSelectionUnavailable(w, err)
 		return
@@ -288,7 +297,17 @@ func (h *HTTPHandler) selectTypedFolderPath(w http.ResponseWriter, r *http.Reque
 
 // issueFolderSelection mints the opaque receipt for a selected folder, scoped
 // to the workspace when the request named one. "" when no issuer is wired.
-func (h *HTTPHandler) issueFolderSelection(path, workspaceID string) (string, error) {
+func (h *HTTPHandler) issueFolderSelection(path string, req folderPickerSelectPathRequest) (string, error) {
+	if req.CreationID != "" {
+		issuer, ok := h.pathSelectionIssuer.(interface {
+			IssueForCreation(string, string) (string, error)
+		})
+		if !ok {
+			return "", errors.New("creation selection issuer unavailable")
+		}
+		return issuer.IssueForCreation(path, req.CreationID)
+	}
+	workspaceID := req.WorkspaceID
 	if h.pathSelectionIssuer == nil {
 		return "", nil
 	}

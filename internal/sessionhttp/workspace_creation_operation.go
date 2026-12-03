@@ -226,6 +226,9 @@ func (h *Handler) reviewWorkspaceCreationOperation(w http.ResponseWriter, r *htt
 		_ = orihttp.RespondBadRequest(w, "a canonical operation UUID and named material create request are required")
 		return
 	}
+	if request.ReadOnlyFolderToken != "" && !h.checkCreationFolder(w, request.ReadOnlyFolderToken, input.ID) {
+		return
+	}
 	if request.FolderSelection != "" || request.AllowFilenameSearch {
 		if _, err := h.resolveSearchableAnchor(r, owner, request); err != nil {
 			creationOperationError(w, http.StatusConflict, "folder_review_changed", err.Error())

@@ -1,3 +1,4 @@
+import { mountCreationMaterial, copyCreationFiles } from './new-workspace-material.js';
 import { savedGroupedCreationReference } from './grouped-creation-operation.js';
 import {
   confirmCreationOperation,
@@ -9,7 +10,7 @@ import {
 } from './workspace-creation-operation.js';
 import { workspaceRootURL } from './workspace-routes.js';
 
-async function reviewName(name) {
+async function reviewName(name, id, folder) {
   const response = await fetch('/api/workspaces/template-agent-plan', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -17,7 +18,8 @@ async function reviewName(name) {
   });
   const plan = response.ok && (await response.json());
   if (!plan?.revision) throw new Error('Could not verify the empty team. Nothing was created.');
-  return reviewCreationOperation(fetch, crypto.randomUUID(), {
+  return reviewCreationOperation(fetch, id, {
+    ...(folder ? { read_only_folder_token: folder.token } : {}),
     name,
     entry_point: 'new_workspace',
     blank: true,
@@ -47,20 +49,25 @@ async function currentRoute(folder, reference) {
 function mount(dialog) {
   const form = dialog.querySelector('form');
   const name = form.querySelector('input');
-  const status = form.querySelector('[role="status"]');
+  const status = form.querySelector('[data-create-status]');
   const submit = form.querySelector('[type="submit"]');
   const cancel = form.querySelector('[data-bs-dismiss]');
   const previous = form.querySelector('[data-previous-workspace]');
   const review = form.querySelector('[data-review-request]');
-  let busy, reference, blocked, fromThisPress;
+  const field = form.querySelector('[data-creation-material]');
+  let busy, reference, blocked, fromThisPress, finished;
+  const material = mountCreationMaterial(field, name, paint);
 
   function paint() {
-    name.disabled = busy || blocked || !!reference;
+    name.disabled = field.disabled = busy || blocked || !!reference || finished;
+    field.hidden = blocked || !!reference || finished;
     cancel.disabled = review.disabled = busy;
     review.hidden = !blocked && !reference;
-    cancel.textContent = reference || blocked ? 'Close' : 'Cancel';
+    cancel.textContent = reference || blocked || finished ? 'Close' : 'Cancel';
+    submit.hidden = finished;
     submit.textContent = reference ? 'Check status' : 'Create';
-    submit.disabled = busy || blocked || (!reference && !name.value.trim());
+    submit.disabled =
+      busy || blocked || finished || material.picking || (!reference && !name.value.trim());
   }
   function checkOtherOwner() {
     if (savedGroupedCreationReference(localStorage)) {
@@ -79,7 +86,8 @@ function mount(dialog) {
     }
   }
   dialog.addEventListener('show.bs.modal', () => {
-    busy = blocked = fromThisPress = false;
+    busy = blocked = fromThisPress = finished = false;
+    material.reset();
     previous.hidden = true;
     name.value = status.textContent = '';
     reference = readReference();
@@ -93,6 +101,7 @@ function mount(dialog) {
   dialog.addEventListener('hide.bs.modal', e => {
     if (busy) e.preventDefault();
   });
+  dialog.addEventListener('hidden.bs.modal', () => material.reset());
   review.addEventListener('click', () => {
     dialog.addEventListener(
       'hidden.bs.modal',
@@ -122,7 +131,7 @@ function mount(dialog) {
         reference = readReference();
         if (blocked) return;
         if (!reference) {
-          const reviewed = await reviewName(name.value.trim());
+          const reviewed = await reviewName(name.value.trim(), material.id, material.folder);
           checkOtherOwner();
           outcome = await confirmCreationOperation(fetch, localStorage, reviewed);
           reference = reviewed;
@@ -132,31 +141,51 @@ function mount(dialog) {
       outcome ||= await observeCreationOperation(fetch, reference);
       if (outcome.state === 'complete') {
         const route = await currentRoute(outcome.result.folder, reference);
+        const mine = fromThisPress && reference.id === material.id;
+        const files = mine ? await copyCreationFiles(outcome.result.folder.id, material.files) : [];
+        const link = outcome.result.read_only_folder;
         releaseCreationReference(localStorage, reference);
         reference = null;
-        if (fromThisPress) {
+        if (
+          mine &&
+          files.every(file => file.state === 'Copied') &&
+          (!material.folder || link === 'linked')
+        ) {
+          finished = true;
           window.location.assign(route);
           return;
         }
         previous.textContent = `Open ${outcome.result.folder.name}`;
         previous.href = route;
         previous.hidden = false;
-        status.textContent = 'The previous workspace was created.';
+        finished = true;
+        const report = files.map(file => `${file.state}: ${file.name}.`);
+        if (link && link !== 'linked')
+          report.push(
+            link === 'not_linked'
+              ? 'Folder not linked. Choose it again in the workspace.'
+              : 'Folder link unconfirmed. Check Files before adding it again.'
+          );
+        status.textContent = `${mine ? 'Workspace created.' : 'The previous workspace was created.'} ${report.join(' ')} Open it to check Files and add any missing items.`;
       } else if (outcome.state === 'missing') {
         // Only a separate status read can return the journal's scoped 404;
         // confirm normalizes a missing reply to uncertain. Never retry here.
         releaseCreationReference(localStorage, reference);
         reference = null;
         fromThisPress = false;
+        material.reset();
         status.textContent = outcome.message;
       } else if (['refused', 'abandoned'].includes(outcome.state)) {
         releaseCreationReference(localStorage, reference);
         reference = null;
         fromThisPress = false;
+        const reselect = !!material.folder;
+        material.renew();
         status.textContent =
           outcome.refusal?.conflict?.type === 'folder_slug'
             ? 'That workspace name is already in use. Choose another name.'
             : outcome.message || 'Nothing was created. Check the name and try again.';
+        if (reselect) status.textContent += ' Choose the folder again before creating.';
       } else {
         status.textContent = `${creationRecoveryTitle(outcome.state)}. ${outcome.message || 'Check status again or review the original request.'}`;
       }
@@ -165,7 +194,7 @@ function mount(dialog) {
     } finally {
       busy = false;
       paint();
-      (blocked ? cancel : reference ? submit : name).focus();
+      (finished ? previous : blocked ? cancel : reference ? submit : name).focus();
     }
   });
 }

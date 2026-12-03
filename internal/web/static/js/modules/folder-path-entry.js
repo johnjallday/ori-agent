@@ -32,12 +32,13 @@ export function folderDialogOffNote(result) {
  */
 export async function selectTypedFolder(
   path,
-  { workspaceId = '', title = '', fetchImpl = globalThis.fetch } = {}
+  { workspaceId = '', creationId = '', title = '', fetchImpl = globalThis.fetch } = {}
 ) {
   const typed = String(path || '').trim();
   if (!typed) throw new Error('Type or paste a folder path first.');
   const body = { path: typed };
   if (workspaceId) body.workspace_id = workspaceId;
+  if (creationId) body.creation_id = creationId;
   if (title) body.title = title;
   let response;
   let result = null;

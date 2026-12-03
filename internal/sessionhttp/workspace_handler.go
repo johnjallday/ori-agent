@@ -312,6 +312,7 @@ type createWorkspaceRequest struct {
 	// Only ordinary reviewed creation accepts a volatile host selection.
 	FolderSelection     string `json:"folder_selection,omitempty"`
 	AllowFilenameSearch bool   `json:"allow_filename_search,omitempty"`
+	ReadOnlyFolderToken string `json:"read_only_folder_token,omitempty"`
 
 	Name            string `json:"name"`
 	Kind            string `json:"kind,omitempty"`
@@ -456,6 +457,19 @@ func (req *createWorkspaceRequest) UnmarshalJSON(data []byte) error {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return err
+	}
+	if req.ReadOnlyFolderToken != "" {
+		intent, err := parseWorkspaceTeamIntent(req.TeamIntent)
+		if err != nil || intent == nil || intent.Mode != workspaceTeamModeAgentless || !req.Blank || req.EntryPoint != "new_workspace" {
+			return errors.New("review a blank, agentless workspace to link a folder")
+		}
+		for key := range fields {
+			switch key {
+			case "name", "entry_point", "blank", "team_intent", "role_staffing", "create_template_agents", "read_only_folder_token":
+			default:
+				return fmt.Errorf("read-only folder creation cannot include %q", key)
+			}
+		}
 	}
 	if req.UnstaffedGroup {
 		// A separate, closed creation shape, not an opt-out from review on
@@ -635,6 +649,15 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 	var req createWorkspaceRequest
 	if !orihttp.ParseJSONBody(w, r, &req) {
 		return
+	}
+	if req.ReadOnlyFolderToken != "" {
+		op := creationOperationFrom(r.Context())
+		if op == nil || !h.checkCreationFolder(w, req.ReadOnlyFolderToken, op.ID) {
+			if op == nil {
+				creationOperationError(w, http.StatusConflict, "folder_review_required", "Review the folder before creating a workspace.")
+			}
+			return
+		}
 	}
 	if req.GuidedPurpose != "" {
 		op := creationOperationFrom(r.Context())
@@ -1326,6 +1349,9 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 	response := map[string]any{
 		"success": true,
 		"folder":  ws,
+	}
+	if req.ReadOnlyFolderToken != "" {
+		response["read_only_folder"] = h.finishCreationFolder(creationOperationFrom(r.Context()), req.ReadOnlyFolderToken)
 	}
 	if req.FolderSelection != "" {
 		h.finishSearchableAnchor(r.Context(), ws, req, response)
