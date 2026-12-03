@@ -2456,8 +2456,11 @@ Edits contain only name/provider/model: role, instructions, skills, access, path
 
 **Defaults.** A step marked `default` is in Ori's own plan: the project's tools; a group whenever several projects sit in their own folders and no Home takes them (so a first folder of songs becomes a place with its songs inside, listed first); an existing Home for a portfolio; add-ons the agent ranked. A Home the owner does not have yet is offered, never built by default; the agent may recommend it.
 
-What Set it up runs depends on `stage`, which follows the chosen steps (a group step makes it `group`, a Home step `home`, anything else `tools`):
+A look with pending layout suggestions adds a `keep-rules` step and `plan.rule_choices` (`id`, `text`). When previewing a selection, keep the step handle and add `omit-rule:<id>` for each unchecked choice. Confirm the returned digest and selection normally. A linked folder's `place` step excludes this step as well. Keeping the folder without setup approves nothing.
 
+What Set it up runs depends on `stage`, which follows the chosen steps:
+
+- **folder** (rules only): saves the checked suggestions as workspace rules, without running any stage inferred from the folder's contents.
 - **tools**: installs or connects the checked tools and pins the agent's toolbox.
 - **home**: registers the folder as a root of the user's existing Home, runs the root scan, then commits scoped scans for the scopes the library itself issued, down the tree under the one consent. Scope ids never come from the client. The folder workspace moves into the Home.
 - **group**: promotes the workspace to a group in place and creates one anchored member workspace per project at any depth (at most 24), moving existing anchored subfolders in. Running work refuses the promotion.
@@ -3814,6 +3817,15 @@ Each rule action is the owner's press and answers with the full memory response.
 - **Remove a rule:** `DELETE /api/workspaces/{workspaceID}/memory/rules/{index}?revision=<revision>`. Removes an approved or waiting rule line and its approval.
 - **Approve a waiting rule:** `POST /api/workspaces/{workspaceID}/memory/rules/{index}/approve` with `{ "revision" }`. Approves the text as it reads now and rewrites the line as `- [rule, <today>, owner:<id>] <text>`. Over 300 characters is `400 rule_too_long` asking to shorten it in `MEMORY.md` or remove it; an approved rule is `409 rule_approved`.
 - **Make it a rule:** `POST /api/workspaces/{workspaceID}/memory/entries/{index}/make-rule` with `{ "revision" }`. Turns an ordinary entry into an approved rule in place (it is not copied). An entry over 300 characters is `400 rule_too_long` asking the owner to shorten it first; an entry Ori manages is `409 rule_not_eligible`.
+
+### Suggested rules
+
+`GET .../memory` includes waiting proposals in `rules.suggested` when present. Each has an opaque `id`, `kind` (`add`), `text`, `reason`, `source`, and, for software assessments, the inspected `file`. Unlike a waiting **rule line**, a proposal lives outside `MEMORY.md`. It is not prompt context and is not exported. A workspace can hold ten pending suggestions; identical or previously dismissed suggestions are dropped.
+
+- **Accept:** `POST .../memory/suggestions/{proposalID}/accept` with `{ "revision": "<memory revision>" }`. Include `text` to approve an edited version. Returns updated memory; the rule validation, capacity and stale-file checks above apply.
+- **Dismiss:** `DELETE .../memory/suggestions/{proposalID}`. Removes the proposal without writing a rule. An action on a missing proposal is `409 proposal_gone`.
+- **Propose (agent tool):** `memory_propose_rule` takes `text` and `reason`, not a workspace or an approval flag. It can only queue for its workspace. A full list is reported to the agent.
+- **Goal offer:** `GET .../mission` can include `rule_offer` and `memory_revision`. To use the latest offer, `PUT .../mission` with `{ "use_offer": { "run_id": "<run>", "selected": ["<proposal id>"], "revision": "<memory revision>" } }`. A changed goal or stale selection is refused; unchecked rules are not saved.
 
 ### Add Memory Entry
 

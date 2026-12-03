@@ -550,23 +550,34 @@ func (s *MemoryStore) mutateRules(workspaceID, revision string, action func(*rul
 
 // AddRule appends an approved rule.
 func (s *MemoryStore) AddRule(workspaceID, revision, text string) error {
-	clean, err := ValidateRuleText(text)
-	if err != nil {
-		return err
-	}
+	return s.addRules(workspaceID, revision, []string{text})
+}
+
+func (s *MemoryStore) addRules(workspaceID, revision string, texts []string) error {
 	return s.mutateRules(workspaceID, revision, func(e *ruleEdit) ([]byte, error) {
-		if e.approvedCount() >= MaxWorkspaceRules {
+		if e.approvedCount()+len(texts) > MaxWorkspaceRules {
 			return nil, ErrRulesFull
 		}
-		if e.duplicate(clean, -1) {
-			return nil, ErrRuleDuplicate
+		seen := map[string]bool{}
+		result := e.raw
+		for _, text := range texts {
+			clean, err := ValidateRuleText(text)
+			if err != nil {
+				return nil, err
+			}
+			key := strings.ToLower(clean)
+			if e.duplicate(clean, -1) || seen[key] {
+				return nil, ErrRuleDuplicate
+			}
+			seen[key] = true
+			id, err := e.newID()
+			if err != nil {
+				return nil, err
+			}
+			e.approved[id] = hashRuleText(clean)
+			result = appendMemoryBytes(result, e.ruleEntry(id, clean))
 		}
-		id, err := e.newID()
-		if err != nil {
-			return nil, err
-		}
-		e.approved[id] = hashRuleText(clean)
-		return appendMemoryBytes(e.raw, e.ruleEntry(id, clean)), nil
+		return result, nil
 	})
 }
 

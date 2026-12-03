@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -193,6 +194,7 @@ type Matches interface {
 
 // Deps wires a Service.
 type Deps struct {
+	Rules   *workspace.MemoryStore
 	Hiring  Hiring
 	Matches Matches
 	Pins    Pins
@@ -866,7 +868,16 @@ func (s *Service) look(ctx context.Context, key RecordKey, first []string) {
 	if sections != nil && sections.Question != "" {
 		askFolders = folderlook.AskFolders(facts)
 	}
+	source := ""
+	if sections != nil && len(sections.Rules) > 0 && s.deps.Rules != nil && ctx.Err() == nil && rec.RootPolicy != folderlook.RootUnresolved {
+		source = rec.TicketID + "@" + turn.StartedAt.UTC().Format(time.RFC3339Nano)
+		if _, err := s.deps.Rules.QueueRuleDrafts(workspaceID, workspace.ProposalFromLook, source, sections.Rules); err != nil {
+			logger.Warn("Could not queue folder rule suggestions", logger.Fields{"workspace_id": workspaceID, "error": err})
+		}
+		sections.Rules = nil
+	}
 	updated, err := s.deps.Store.UpdateAt(key, func(r *Record) error {
+		r.RuleSource = source
 		if witness != "" && witness == s.documentsWitness(rec, root) {
 			r.MapWitness = witness
 		} else {
@@ -1429,6 +1440,15 @@ func (s *Service) SetUpAt(ctx context.Context, userID string, key RecordKey, req
 	if plan.Digest != planDigest {
 		return View{}, personalassistant.ErrFolderPlanChanged
 	}
+	if len(plan.RuleIDs) > 0 {
+		view, err := s.deps.Rules.RuleView(workspaceID)
+		if err != nil || view.Revision != plan.RuleRevision {
+			return View{}, personalassistant.ErrFolderPlanChanged
+		}
+		if view.Approved+len(plan.RuleIDs) > workspace.MaxWorkspaceRules {
+			return View{}, &Refusal{Status: http.StatusConflict, Code: "rules_full", Message: workspace.RulesFullSentence}
+		}
+	}
 	// Nothing runs until the owner confirmed what the folder is (PRD FR10),
 	// and nothing is recommended after "something else" until a look with
 	// their words followed it (PRD FR6).
@@ -1449,7 +1469,9 @@ func (s *Service) SetUpAt(ctx context.Context, userID string, key RecordKey, req
 		return View{}, err
 	}
 	applyHireFaces(&plan, faces)
-	adviceOnly := filingAdviceOnly(plan.Lines)
+	// Rules are a memory-only decision; accepting them with a Filing recommendation
+	// must not release the first-look pin or opt into a wider follow-up.
+	adviceOnly := adviceOrRulesOnly(plan)
 	rec, err := s.deps.Store.UpdateAt(key, func(r *Record) error {
 		if !setUpAllowed(r) {
 			return ErrWrongState

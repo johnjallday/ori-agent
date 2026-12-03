@@ -10865,6 +10865,7 @@ export class WorkspaceCommandView {
         settle(latest => {
           latest.status = 'ready';
           latest.summary = memoryStationSummary(payload);
+          this.paintRuleSuggestionCount(latest.summary.suggested);
         })
       )
       .catch(error =>
@@ -10914,12 +10915,18 @@ export class WorkspaceCommandView {
     const before = this.memoryStationSignature();
     data.status = 'ready';
     data.summary = memoryStationSummary(payload);
+    this.paintRuleSuggestionCount(data.summary.suggested);
     if (this.memoryPanelOpen()) {
       writeMemoryStationBaseline(this.railStorage(), data.workspaceID, data.summary);
       this.paintMemoryPanelCount();
       return;
     }
     if (this.memoryStationSignature() !== before) this.refreshMemoryStationSurface();
+  }
+
+  paintRuleSuggestionCount(count) {
+    const badge = document.getElementById('workspace-detail-rule-suggestion-count');
+    if (badge) badge.textContent = count ? ` · ${count} suggested` : '';
   }
 
   // The open panel's count chip follows the payload without a repaint.

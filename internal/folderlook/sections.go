@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/johnjallday/ori-agent/internal/ruledraft"
 )
 
 // Bounds of the report sections (PRD FR21, FR24, FR26).
@@ -45,13 +47,14 @@ type RankedTool struct {
 // Sections is what survived parsing. A field is empty when the model left
 // it out or the host dropped it; Dropped names the dropped ones.
 type Sections struct {
-	WhatItIs  string       `json:"what_it_is,omitempty"`
-	Tools     []RankedTool `json:"tools,omitempty"`
-	Goal      string       `json:"suggested_goal,omitempty"`
-	Ticket    string       `json:"suggested_first_ticket,omitempty"`
-	TicketWhy string       `json:"suggested_first_ticket_why,omitempty"`
-	Next      string       `json:"next,omitempty"`
-	Question  string       `json:"question,omitempty"`
+	Rules     []ruledraft.Draft `json:"-"` // transient; only the owner's queue persists suggestions
+	WhatItIs  string            `json:"what_it_is,omitempty"`
+	Tools     []RankedTool      `json:"tools,omitempty"`
+	Goal      string            `json:"suggested_goal,omitempty"`
+	Ticket    string            `json:"suggested_first_ticket,omitempty"`
+	TicketWhy string            `json:"suggested_first_ticket_why,omitempty"`
+	Next      string            `json:"next,omitempty"`
+	Question  string            `json:"question,omitempty"`
 	// Plan is the agent's plan in its own words, handles and all (PlanWords
 	// renders it); PlanSteps are the offered handles it named as steps to
 	// run, in its order, each once. A handle it names only to leave out
@@ -66,12 +69,12 @@ type Sections struct {
 	TicketID string `json:"ticket_id,omitempty"`
 }
 
-var headingPattern = regexp.MustCompile(`(?i)^\s*(?:#{1,6}\s*)?\**\s*(what it is|tools|suggested goal|suggested first ticket|question|next|plan)\s*\**\s*:?\s*\**\s*(.*)$`)
+var headingPattern = regexp.MustCompile(`(?i)^\s*(?:#{1,6}\s*)?\**\s*(what it is|tools|suggested goal|suggested first ticket|suggested rules|question|next|plan)\s*\**\s*:?\s*\**\s*(.*)$`)
 
 var headingKeys = map[string]string{
 	"what it is": SectionWhatItIs, "tools": SectionTools, "suggested goal": SectionGoal,
 	"suggested first ticket": SectionTicket, "question": SectionQuestion, "next": SectionNext,
-	"plan": SectionPlan,
+	"plan": SectionPlan, "suggested rules": "rules",
 }
 
 // ParseOptions carries the host facts the parser checks the model's words
@@ -103,6 +106,12 @@ func Parse(reply string, opts ParseOptions) Sections {
 			return ""
 		}
 		return text
+	}
+	for _, line := range nonEmptyLines(raw["rules"]) {
+		text, reason, ok := strings.Cut(trimBullet(line), " — ")
+		if ok && !namesPath(text+" "+reason, opts.FolderPaths) && len(out.Rules) < ruledraft.Max {
+			out.Rules = append(out.Rules, ruledraft.Draft{Text: text, Reason: reason})
+		}
 	}
 	out.WhatItIs = keep(SectionWhatItIs, raw[SectionWhatItIs], WhatItIsMaxRunes)
 	out.Goal = keep(SectionGoal, raw[SectionGoal], GoalMaxRunes)

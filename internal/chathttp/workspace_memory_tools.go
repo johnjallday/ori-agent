@@ -39,7 +39,7 @@ func (p *WorkspaceToolProvider) workspaceMemoryStore() (*workspace.MemoryStore, 
 }
 
 // errMemoryWriteRule is memory_write's answer to the type "rule".
-var errMemoryWriteRule = errors.New("rules belong to the workspace owner: only they can add one, in the Memory station. Save this as feedback instead, and tell the owner they can make it a rule in Memory")
+var errMemoryWriteRule = errors.New("rules belong to the workspace owner: only they can add one, in the Memory station. Use memory_propose_rule instead, and tell the owner it is suggested in Memory")
 
 // --- memory_write (workspace-internal write; allowed under every autonomy policy) ---
 
@@ -47,7 +47,7 @@ func (p *WorkspaceToolProvider) memoryWriteTool() toolapi.Tool {
 	return &nativeUtilityTool{
 		definition: toolapi.ToolDefinition{
 			Name:        workspace.MemoryWriteToolName,
-			Description: "Save one short operational fact to this workspace's persistent memory (MEMORY.md), so every future run and chat in this workspace starts knowing it. Use it for stable facts, learned constraints, decisions with rationale, dead ends (failed approaches), watch-state/baselines, and open threads. Do NOT use it for deliverables (write a note), work items (create a task), anything cheaply re-derivable from workspace files, or secrets (Vault only — secret-looking text is refused). Workspace rules belong to the owner and cannot be written here: save standing guidance from the owner as feedback and tell them they can make it a rule in Memory. One line, max 500 characters.",
+			Description: "Save one short operational fact to this workspace's persistent memory (MEMORY.md), so every future run and chat in this workspace starts knowing it. Use it for stable facts, learned constraints, decisions with rationale, dead ends (failed approaches), watch-state/baselines, and open threads. Do NOT use it for deliverables (write a note), work items (create a task), anything cheaply re-derivable from workspace files, or secrets (Vault only — secret-looking text is refused). Workspace rules belong to the owner and cannot be written here: use memory_propose_rule for corrections and standing guidance, and tell the owner you suggested it. One line, max 500 characters.",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -181,6 +181,39 @@ func (p *WorkspaceToolProvider) memoryRecallTool() toolapi.Tool {
 				return "", err
 			}
 			return p.externalRecall.Recall(q), nil
+		},
+	}
+}
+
+// A workspace-scoped suggestion, not an approval. Return no queued text.
+func (p *WorkspaceToolProvider) memoryProposeRuleTool() toolapi.Tool {
+	return &nativeUtilityTool{
+		definition: toolapi.ToolDefinition{
+			Name:        workspace.MemoryProposeRuleToolName,
+			Description: "Suggest a workspace rule when the owner corrects you or gives standing guidance. Give one short rule and one line explaining why. Tell the owner it waits in Memory under Suggested. Nothing is approved or written to memory.",
+			Parameters: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"text":   map[string]any{"type": "string", "maxLength": workspace.RuleMaxChars},
+					"reason": map[string]any{"type": "string", "maxLength": workspace.RuleMaxChars},
+				},
+				"required": []string{"text", "reason"},
+			},
+		},
+		call: func(_ context.Context, args string) (string, error) {
+			var d workspace.RuleDraft
+			if err := json.Unmarshal([]byte(args), &d); err != nil {
+				return "", err
+			}
+			store, err := p.workspaceMemoryStore()
+			if err != nil {
+				return "", err
+			}
+			_, err = store.ProposeRule(p.workspaceID, workspace.ProposalFromAgent, p.memoryProvenance(), d)
+			if err != nil {
+				return "", err
+			}
+			return "Suggested in Memory; not approved.", nil
 		},
 	}
 }

@@ -384,5 +384,6 @@ func SystemPrompt(agentName string, askAllowed bool) string {
 		b.WriteString("Question: <one short question to the owner, under 200 characters, only if you need their answer to know where to look>\n")
 	}
 	b.WriteString("Next: <that first ticket, as a plain request>\n")
+	b.WriteString("Suggested rules: <optional; up to five lines: rule text — one-line reason. Suggest only ways to work with the observed folder layout. Use names and metadata only. Do not repeat these suggestions in any other section.>\n")
 	return b.String()
 }

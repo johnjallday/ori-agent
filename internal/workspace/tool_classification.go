@@ -111,6 +111,7 @@ const (
 	// MemoryProposeGlobalToolName sends a fact about the user to the Personal
 	// HQ review queue. It writes no canonical memory anywhere.
 	MemoryProposeGlobalToolName = "memory_propose_global"
+	MemoryProposeRuleToolName   = "memory_propose_rule"
 	// MemoryRecallToolName searches the read-only mirror of other agents'
 	// memory. Only the personal assistant's chat turns are offered it; task
 	// runs never build it. It is classified external: other agents' memory
@@ -165,6 +166,7 @@ var nativeToolSideEffects = map[string]SideEffect{
 	MemoryWriteToolName:                   SideEffectWrite,
 	MemoryForgetToolName:                  SideEffectWrite,
 	MemoryProposeGlobalToolName:           SideEffectWrite,
+	MemoryProposeRuleToolName:             SideEffectWrite,
 	MemoryRecallToolName:                  SideEffectExternal,
 	"delegate_task":                       SideEffectExternal,
 	"workspace_create_project":            SideEffectExternal,
@@ -264,7 +266,7 @@ func EffectiveAutonomyPolicy(p AutonomyPolicy) AutonomyPolicy {
 // candidate for the user's review and writes no canonical memory.
 func IsWorkspaceMemoryTool(toolName string) bool {
 	return toolName == MemoryWriteToolName || toolName == MemoryForgetToolName ||
-		toolName == MemoryProposeGlobalToolName
+		toolName == MemoryProposeGlobalToolName || toolName == MemoryProposeRuleToolName
 }
 
 // IsAllowedUnderPolicy reports whether a tool call classified with `se` is

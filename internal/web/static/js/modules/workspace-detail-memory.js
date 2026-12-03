@@ -628,8 +628,28 @@ export class WorkspaceMemoryManager {
     return `
       <section class="workspace-detail-memory-section workspace-detail-memory-rules" data-memory-section="rules" aria-labelledby="${headingId}">
         <h4 class="workspace-detail-memory-heading" id="${headingId}">Rules <span class="workspace-detail-memory-heading-count">${this.esc(group.label)}</span></h4>
-        ${notice}${empty}${approved}${waiting}${add}
+        ${notice}${empty}${approved}${waiting}${add}${this.suggestedRows()}
       </section>`;
+  }
+
+  suggestedRows() {
+    const items = this.rules?.suggested || [];
+    if (!items.length) return '';
+    return (
+      `<h5 class="workspace-detail-memory-heading">Suggested <span class="workspace-detail-memory-heading-count">${items.length}</span></h5>` +
+      items
+        .map(p => {
+          const editing = this.editingProposal === p.id;
+          const action = (name, label) =>
+            `<button type="button" class="workspace-detail-memory-action" data-action="suggest-${name}">${label}</button>`;
+          return `<article class="workspace-detail-memory-entry" data-proposal="${this.esc(p.id)}">
+        ${editing ? `<input type="text" class="form-control" aria-label="Suggested rule text" maxlength="300" value="${this.esc(p.text)}">` : `<span class="workspace-detail-memory-text">${this.esc(p.text)}</span>`}
+        <p class="workspace-detail-memory-rule-note">${this.esc(p.reason)}</p>
+        <div class="workspace-detail-memory-entry-foot"><span class="workspace-detail-memory-prov">${this.esc([p.source, p.file || (p.source === 'Conversation' ? p.source_id : '')].filter(Boolean).join(' · '))}</span>
+        <span class="workspace-detail-memory-actions">${action('accept', 'Accept')}${editing ? action('cancel', 'Cancel') : action('edit', 'Edit')}${action('dismiss', 'Dismiss')}</span></div></article>`;
+        })
+        .join('')
+    );
   }
 
   // ruleRowHtml is one approved rule: always in the prompt, outside the
@@ -884,6 +904,30 @@ export class WorkspaceMemoryManager {
   handleListClick(event) {
     const button = event.target.closest('[data-action]');
     if (!button) return;
+    const proposal = button.closest?.('[data-proposal]');
+    if (proposal) {
+      const id = proposal.dataset.proposal;
+      const url = this.rulesURL(`suggestions/${encodeURIComponent(id)}`);
+      switch (button.dataset.action) {
+        case 'suggest-edit':
+        case 'suggest-cancel':
+          this.editingProposal = button.dataset.action === 'suggest-edit' ? id : null;
+          this.renderList();
+          this.keepFocus('[data-proposal] input');
+          return;
+        case 'suggest-accept': {
+          const input = proposal.querySelector('input');
+          void this.ruleMutate('POST', `${url}/accept`, {
+            revision: this.revision,
+            ...(input ? { text: input.value } : {})
+          });
+          return;
+        }
+        case 'suggest-dismiss':
+          void this.ruleMutate('DELETE', url, null);
+          return;
+      }
+    }
     // Rules group actions that address no entry.
     switch (button.dataset.action) {
       case 'rule-add-open':
@@ -1192,7 +1236,10 @@ export class WorkspaceMemoryManager {
         const code = payload?.error?.code || payload?.code || '';
         const message =
           payload?.error?.message || payload?.message || `Request failed (${response.status})`;
-        this.ruleNotice = { message, reload: code === 'memory_changed' };
+        this.ruleNotice = {
+          message,
+          reload: code === 'memory_changed' || code === 'proposal_gone'
+        };
         this.renderList();
         this.keepFocus(
           '.workspace-detail-memory-rule-notice button',

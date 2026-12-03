@@ -245,7 +245,7 @@ func (p *WorkspaceToolProvider) Tools() []toolapi.Tool {
 
 	// Workspace memory tools (need folder storage for MEMORY.md)
 	if p.fileStore != nil {
-		tools = append(tools, p.memoryWriteTool(), p.memoryForgetTool())
+		tools = append(tools, p.memoryWriteTool(), p.memoryForgetTool(), p.memoryProposeRuleTool())
 	}
 	if p.hqVisibility.ProposeGlobal != nil {
 		tools = append(tools, p.memoryProposeGlobalTool())

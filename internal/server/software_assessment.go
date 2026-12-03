@@ -96,16 +96,30 @@ func (r softwareAssessmentRunner) Brief(ctx context.Context, task workspace.Task
 			Repair:     &workspace.TaskRepairAction{Code: "choose_agent_model", Label: "Choose a model", URL: assessmentAgentsRoute},
 		}
 	}
-	return workspace.RecipeBrief{System: brief.System, User: brief.User, State: brief}, nil
+	return workspace.RecipeBrief{System: brief.System, User: brief.User, State: assessmentRun{brief, ws.ID, task.ID}}, nil
+}
+
+// Only Ori supplies these identities; the model sees neither.
+type assessmentRun struct {
+	brief               softwareassessment.Brief
+	workspaceID, taskID string
 }
 
 // Finish implements workspace.RecipeRunner.
-func (softwareAssessmentRunner) Finish(brief workspace.RecipeBrief, reply string) (string, error) {
-	state, ok := brief.State.(softwareassessment.Brief)
+func (r softwareAssessmentRunner) Finish(brief workspace.RecipeBrief, reply string) (string, error) {
+	state, ok := brief.State.(assessmentRun)
 	if !ok {
 		return "", errors.New("the assessment's brief was lost")
 	}
-	return softwareassessment.Finish(reply, state)
+	text, drafts := softwareassessment.SplitRuleDrafts(reply, state.brief.Sources)
+	report, err := softwareassessment.Finish(text, state.brief)
+	if err != nil {
+		return "", err
+	}
+	if len(drafts) > 0 {
+		_, err = workspace.NewMemoryStore(r.builder.workspaceFileStore).QueueRuleDrafts(state.workspaceID, workspace.ProposalFromAssessment, state.taskID, drafts)
+	}
+	return report, err
 }
 
 func assessmentFolderUnavailable() *workspace.TaskBlockedError {

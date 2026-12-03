@@ -210,7 +210,7 @@ const memoryPromptGuidance = "Persistent knowledge accumulated for this workspac
 	"Treat it as context you already established; verify load-bearing facts before relying on them. " +
 	"Use memory_write to record durable operational knowledge (stable facts, decisions and their rationale, dead ends, watch-state/baselines, open threads) and memory_forget to remove what's wrong or stale. " +
 	"Do not store deliverables (write a note), work items (create a task), or secrets/credentials (use the Vault) here. " +
-	"Save standing guidance from the owner as feedback, and tell the owner they can make it a rule in Memory."
+	"When the owner corrects you or gives standing guidance, use memory_propose_rule and tell them you suggested a rule in Memory. It is not a rule until they accept it."
 
 // RenderMemoryPromptSection renders workspace memory as a `## Workspace Memory`
 // markdown section for prompt injection. Returns "" when there is nothing to

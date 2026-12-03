@@ -74,6 +74,7 @@ export function memoryStationSummary(payload) {
   const entries = Array.isArray(payload?.entries) ? payload.entries : [];
   const own = entries.filter(entry => memoryEntryKind(entry) !== 'managed');
   return {
+    ...(payload?.rules?.suggested?.length ? { suggested: payload.rules.suggested.length } : {}),
     count: own.length,
     watching: own.filter(entry => entry?.type === 'watch' || entry?.type === 'thread').length,
     dropped: droppedEntryCount(own),
@@ -169,6 +170,14 @@ export function memoryStationState({ status, summary, baseline, reviewCount, per
           tone: 'attention'
         }
       : entriesState(summary);
+  }
+  if (summary?.suggested && status === 'ready') {
+    const detail = `${summary.suggested} suggested`;
+    state = {
+      ...state,
+      value: `${state.value} · ${detail}`,
+      description: `${state.description}, ${detail} in Rules`
+    };
   }
   if (!personalHQ) return state;
   // The HQ's memory is global memory: the accessible name leads with that, so

@@ -323,7 +323,7 @@ func (b *MissionBridge) StartMissionRun(ctx context.Context, workspaceID string,
 	}
 
 	// The goal as this run's prompt saw it, for the record.
-	goal := missionGoalSeen{parts: workspace.ParseGoalCharter(ws.Mission).Present, digest: workspace.GoalDigest(ws.Mission)}
+	goal := missionGoalSeen{draft: origin == workspace.MissionOriginHireFirstLook || cycleOrdinal <= 1, parts: workspace.ParseGoalCharter(ws.Mission).Present, digest: workspace.GoalDigest(ws.Mission)}
 	execute := func() error {
 		return b.executeMissionRun(ctx, workspaceID, run.ID, opts, preconditions, goal)
 	}
@@ -334,6 +334,7 @@ func (b *MissionBridge) StartMissionRun(ctx context.Context, workspaceID string,
 // missionGoalSeen is the goal a run's prompt read: its charter parts and its
 // digest.
 type missionGoalSeen struct {
+	draft  bool
 	parts  []string
 	digest string
 }
@@ -363,13 +364,13 @@ func (b *MissionBridge) executeMissionRun(ctx context.Context, workspaceID, runI
 	var parseErr error
 	stored := false
 	if execErr == nil || strings.TrimSpace(result) != "" {
-		parseErr = b.storeMissionOutput(workspaceID, runID, result, &record, preconditions)
+		parseErr = b.storeMissionOutput(workspaceID, runID, result, &record, preconditions, goal.draft && execErr == nil)
 		stored = parseErr == nil
 	}
 	if record.Assessment != "" {
 		record.AssessmentParts = goal.parts
 	}
-	if record.Assessment != "" || record.SuggestedCharter != "" {
+	if record.Assessment != "" || record.SuggestedCharter != "" || record.HasRuleOffer {
 		// A later conversation must be able to tell that the assessment was
 		// written against an older goal, even without a suggested charter.
 		record.GoalDigest = goal.digest
@@ -425,11 +426,15 @@ func (b *MissionBridge) executeMissionRun(ctx context.Context, workspaceID, runI
 // It fills the record's counts and returns an error only when the answer
 // could not be read at all, after recording its tail for the user. A ticket
 // that meets one of the run's preconditions is tagged with it.
-func (b *MissionBridge) storeMissionOutput(workspaceID, runID, result string, record *workspace.MissionRunRecord, preconditions []workspace.MissionPrecondition) error {
+func (b *MissionBridge) storeMissionOutput(workspaceID, runID, result string, record *workspace.MissionRunRecord, preconditions []workspace.MissionPrecondition, draft bool) error {
 	output, err := workspace.ParseMissionRunOutput(workspaceID, runID, result)
 	if err != nil {
 		record.ParseStatus = workspace.MissionParseFailed
-		record.OutputTail = workspace.MissionOutputTail(result)
+		// An unreadable draft may end in proposed rules. Do not copy that
+		// field into Action Center evidence or the next goal run's context.
+		if !strings.Contains(result, `"proposed_rules"`) {
+			record.OutputTail = workspace.MissionOutputTail(result)
+		}
 		return err
 	}
 	record.ParseStatus = output.ParseStatus()
@@ -437,6 +442,13 @@ func (b *MissionBridge) storeMissionOutput(workspaceID, runID, result string, re
 	// Every origin keeps its assessment; Summary and NextWhy below are unchanged.
 	record.Assessment = output.Assessment
 	record.SuggestedCharter = output.SuggestedCharter
+	if resolver, ok := b.workspaceStore.(workspace.FolderResolver); ok && draft && len(output.ProposedRules) > 0 {
+		added, err := workspace.NewMemoryStore(resolver).QueueRuleDrafts(workspaceID, workspace.ProposalFromRun, runID, output.ProposedRules)
+		record.HasRuleOffer = len(added) > 0
+		if err != nil {
+			logger.Warn("mission bridge: could not queue rule suggestions", logger.Fields{"workspace_id": workspaceID, "error": err})
+		}
+	}
 	taskLimit, findingLimit := workspace.MissionSuggestionLimits(record.Origin)
 
 	findings := output.Findings

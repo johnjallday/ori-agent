@@ -8,6 +8,7 @@ import {
   rowsToCSV
 } from './task-result-artifacts.js';
 import { taskSkillDraftMethods } from './workspace-task-skill-draft.js';
+import { showAssessmentRules } from './assessment-rule-choices.js';
 import { taskResultActionsMethods } from './workspace-task-result-actions.js';
 import { showAgentPicker } from './agent-picker-dialog.js';
 import { renderReplyMarkdownHTML } from './reply-markdown.js';
@@ -7067,6 +7068,11 @@ export class WorkspaceTaskPage {
 
     this.elements.outputCard.hidden = false;
     this.elements.output.innerHTML = blocks.join('');
+    if (result && this.task?.context?.folder_first_task_recipe === 'software_assessment') {
+      const mount = document.createElement('section');
+      this.elements.output.append(mount);
+      void showAssessmentRules(mount, this.workspaceId, this.task.id);
+    }
     this.bindResultArtifactActions();
     this.bindOutputReviewActions();
     this.enhanceResultSections();

@@ -77,6 +77,7 @@ func (b *ServerBuilder) wireFolderAgent() {
 		Pins:                   folderAgentPins{store: b.workspaceStore},
 		Turns:                  folderAgentTurns{builder: b},
 		Matches:                folderAgentMatches{builder: b},
+		Rules:                  workspace.NewMemoryStore(b.workspaceFileStore),
 		Memory:                 folderAgentMemory{store: workspace.NewMemoryStore(b.workspaceFileStore)},
 		Setups:                 folderAgentSetups{builder: b},
 		Hiring:                 folderAgentHiring{builder: b},
@@ -1035,6 +1036,13 @@ func (s folderAgentSetups) run(ctx context.Context, rec folderagent.Record, plan
 		if kind, reason, err := runFolderAgentIntegration(ctx, step, set); err != nil {
 			return stop(kind, reason, err)
 		}
+	}
+	if len(plan.RuleIDs) > 0 {
+		err := workspace.NewMemoryStore(b.workspaceFileStore).AcceptRuleProposals(rec.WorkspaceID, plan.RuleRevision, workspace.ProposalFromLook, rec.RuleSource, plan.RuleIDs, nil)
+		if err != nil {
+			return stop(folderagent.StepRules, personalassistant.FolderStopPlanChanged, err)
+		}
+		set(folderagent.StepRules, personalassistant.FolderLineDone, "")
 	}
 	set(personalassistant.FolderPlanFolder, personalassistant.FolderLineDone, "")
 	return personalassistant.FolderSetupDone, ""

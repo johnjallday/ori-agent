@@ -1608,6 +1608,23 @@ function renderPlan(
     } else {
       body.append(el(doc, 'span', 'folder-agent-card__line-name', row.title));
     }
+    if (phase === 'plan' && isChosen && row.handle === 'keep-rules' && plan.ruleChoices?.length) {
+      const details = el(doc, 'details', 'folder-agent-card__rule-choices');
+      details.append(el(doc, 'summary', '', 'Choose rules'));
+      for (const rule of plan.ruleChoices) {
+        const label = el(doc, 'label', 'd-block');
+        const box = doc.createElement('input');
+        const omit = `omit-rule:${rule.id}`;
+        box.type = 'checkbox';
+        box.checked = !plan.selected.includes(omit);
+        box.disabled = !selecting;
+        box.dataset.stepHandle = omit;
+        box.addEventListener('change', () => onTick?.(omit, !box.checked));
+        label.append(box, el(doc, 'span', '', ` ${rule.text}`));
+        details.append(label);
+      }
+      body.append(details);
+    }
     if (row.label) body.append(el(doc, 'span', 'folder-agent-card__tool-label', row.label));
     const installing = isChosen ? installsOf.get(row.handle) || 0 : 0;
     if (installing) {
@@ -2603,6 +2620,8 @@ export function renderFolderAgentReport(
         const again = Array.from(planHost.querySelectorAll?.('input[type="checkbox"]') || []).find(
           box => box.dataset?.stepHandle === focused
         );
+        const details = again?.closest?.('details');
+        if (details) details.open = true;
         again?.focus?.({ preventScroll: true });
       }
     }
@@ -3448,6 +3467,7 @@ function planView(plan) {
     unavailable: String(plan.unavailable || ''),
     selected: Array.isArray(plan.selected) ? plan.selected.map(String) : [],
     branches: Array.isArray(plan.branches) ? plan.branches : [],
+    ruleChoices: Array.isArray(plan.rule_choices) ? plan.rule_choices : [],
     lines: (plan.lines || []).map(line => lineView(line)),
     // Who chose the steps: the agent, in its own words, or Ori's default.
     source: String(plan.source || 'default'),

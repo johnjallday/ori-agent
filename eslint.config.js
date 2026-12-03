@@ -344,6 +344,7 @@ export default defineConfig([
       'internal/web/static/js/modules/workspace-suggested-ticket.js',
       'internal/web/static/js/modules/workspace-existing-plans.js',
       'internal/web/static/js/modules/workspace-native-mcp.js',
+      'internal/web/static/js/modules/assessment-rule-choices.js',
       'internal/web/static/js/modules/workspace-task.js',
       'internal/web/static/js/modules/workspace-task-data-loader.js',
       'internal/web/static/js/modules/workspace-task-execution-views.js',

@@ -118,10 +118,11 @@ type entryDTO struct {
 
 // rulesDTO is the Rules group's count and bounds.
 type rulesDTO struct {
-	Count    int `json:"count"`
-	Max      int `json:"max"`
-	MaxChars int `json:"max_chars"`
-	Waiting  int `json:"waiting"`
+	Suggested []workspace.RuleProposal `json:"suggested,omitempty"`
+	Count     int                      `json:"count"`
+	Max       int                      `json:"max"`
+	MaxChars  int                      `json:"max_chars"`
+	Waiting   int                      `json:"waiting"`
 }
 
 type managedLearningDTO struct {
@@ -313,6 +314,11 @@ func (h *Handler) writeMemoryResponse(w http.ResponseWriter, r *http.Request, wo
 	inPrompt := workspace.MemoryPromptSelection(entries)
 	dtos := make([]entryDTO, len(entries))
 	rules := rulesDTO{Count: view.Approved, Max: workspace.MaxWorkspaceRules, MaxChars: workspace.RuleMaxChars}
+	rules.Suggested, err = h.memory.RuleProposals(workspaceID)
+	if err != nil && !errors.Is(err, workspace.ErrRuleApprovalsUnavailable) {
+		orihttp.InternalError(w, "Could not load suggested rules.")
+		return
+	}
 	for i, e := range entries {
 		dtos[i] = entryDTO{
 			Index:       i,

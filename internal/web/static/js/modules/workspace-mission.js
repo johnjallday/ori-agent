@@ -160,12 +160,17 @@
   // goal, retires the offer: the suggestion belongs to the run.
   function suggestedCharterRun(state) {
     const parts = Array.isArray(state && state.goal_parts) ? state.goal_parts : [];
-    if (parts.length) return null;
     const runs = Array.isArray(state && state.mission_runs) ? state.mission_runs : [];
     const newest = runs.find(run => run && run.succeeded);
-    if (!newest || !String(newest.suggested_charter || '').trim()) return null;
-    if (newest.goal_digest && newest.goal_digest !== state.goal_digest) return null;
-    return newest;
+    if (
+      !newest ||
+      newest.offer_used ||
+      (newest.goal_digest && newest.goal_digest !== state.goal_digest)
+    )
+      return null;
+    const rules = (state.rule_offer || []).filter(p => p.source_id === newest.run_id);
+    const charter = parts.length ? '' : String(newest.suggested_charter || '').trim();
+    return charter || rules.length ? { ...newest, suggested_charter: charter, rules } : null;
   }
 
   // A charter as one paragraph per part: the part name bold, its text after.
@@ -199,22 +204,43 @@
     if (!run) return '';
     const when = run.finished_at || run.started_at;
     const origin = RUN_ORIGIN_LABELS[run.origin] || 'Run';
+    const heading = run.suggested_charter
+      ? run.rules.length
+        ? 'Suggested charter and rules'
+        : 'Suggested charter'
+      : 'Suggested rules';
+    const choices = run.rules
+      .map(
+        p =>
+          `<label class="d-block"><input type="checkbox" data-offer-rule value="${escapeHtml(p.id)}" ${untickedRules.has(p.id) ? '' : 'checked'}> ${escapeHtml(p.text)}</label>`
+      )
+      .join('');
     return (
-      '<section class="ws-cmd-goal-block ws-cmd-goal-suggested" aria-label="Suggested charter">' +
-      '<div class="ws-cmd-goal-block-head"><strong>Suggested charter</strong>' +
+      `<section class="ws-cmd-goal-block ws-cmd-goal-suggested" aria-label="${heading}">` +
+      `<div class="ws-cmd-goal-block-head"><strong>${heading}</strong>` +
       `<span>${escapeHtml(origin)}</span>` +
       (when
         ? `<span title="${escapeHtml(fmtTime(when))}">${escapeHtml(fmtRelative(when))}</span>`
         : '') +
       '</div>' +
-      `<div class="ws-cmd-goal-block-body">${charterSectionsHTML(run.suggested_charter, state)}</div>` +
+      `<div class="ws-cmd-goal-block-body">${charterSectionsHTML(run.suggested_charter, state)}${choices}</div>` +
       '<div class="ws-cmd-goal-block-actions">' +
       '<button type="button" class="ws-cmd-mission-btn" data-cmd-mission-action="use-suggested-charter">Use</button>' +
-      '<button type="button" class="ws-cmd-mission-btn" data-cmd-mission-action="edit-suggested-charter">Edit</button>' +
+      (run.suggested_charter
+        ? '<button type="button" class="ws-cmd-mission-btn" data-cmd-mission-action="edit-suggested-charter">Edit</button>'
+        : '') +
       '</div>' +
       '</section>'
     );
   }
+
+  // Retain explicit opt-outs across card refreshes. IDs never change text.
+  const untickedRules = new Set();
+  document.addEventListener('change', event => {
+    if (!event.target?.matches?.('[data-offer-rule]')) return;
+    if (event.target.checked) untickedRules.delete(event.target.value);
+    else untickedRules.add(event.target.value);
+  });
 
   // Use: the suggested charter becomes the goal, then the card re-renders.
   async function useSuggestedCharter() {
@@ -222,7 +248,17 @@
     if (!run) return;
     reportToCards('Saving…');
     try {
-      await saveMission({ mission: run.suggested_charter });
+      await saveMission(
+        run.run_id
+          ? {
+              use_offer: {
+                run_id: run.run_id,
+                selected: run.rules.filter(p => !untickedRules.has(p.id)).map(p => p.id),
+                revision: latestState.memory_revision || ''
+              }
+            }
+          : { mission: run.suggested_charter }
+      );
       lastRunOutcome = null;
       await reload();
       if (!runInProgress) reportToCards('Goal saved.');
@@ -1113,8 +1149,8 @@
     });
     if (!resp.ok) {
       const body = await resp.json().catch(() => ({}));
-      const err = new Error(body.message || `status ${resp.status}`);
-      err.code = body.code;
+      const err = new Error(body.error?.message || body.message || `status ${resp.status}`);
+      err.code = body.error?.code || body.code;
       err.status = resp.status;
       throw err;
     }
