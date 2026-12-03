@@ -75,6 +75,29 @@ func (h *HTTPHandler) GetMission(w http.ResponseWriter, r *http.Request) {
 		"unclassified_skill_ids":    skillUnclassified,
 		"bindings_ready":            len(mcpUnclassified) == 0 && len(skillUnclassified) == 0,
 	}
+	if run := latestSuccessfulMission(ws); run != nil && run.HasRuleOffer && !run.OfferUsed && run.GoalDigest == GoalDigest(ws.Mission) && h.folderResolver != nil {
+		memory := NewMemoryStore(h.folderResolver)
+		proposals, err := memory.RuleProposals(workspaceID)
+		if err != nil {
+			orihttp.InternalError(w, "Could not load the goal's suggested rules.")
+			return
+		}
+		var offer []RuleProposal
+		for _, p := range proposals {
+			if p.Source == ProposalFromRun && p.SourceID == run.RunID {
+				offer = append(offer, p)
+			}
+		}
+		if len(offer) > 0 {
+			view, err := memory.RuleView(workspaceID)
+			if err != nil {
+				orihttp.InternalError(w, "Could not read workspace memory.")
+				return
+			}
+			resp["rule_offer"] = offer
+			resp["memory_revision"] = view.Revision
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(resp); err != nil {
 		logger.Error("encode mission response", logger.Fields{"error": err})
@@ -104,26 +127,29 @@ func missionRunsOrEmpty(runs []MissionRunRecord) []MissionRunRecord {
 // Setting MissionEnabled to true with unclassified bindings is rejected with
 // 412 — the UI must surface the classification prompt first.
 type UpdateMissionRequest struct {
-	Mission          *string         `json:"mission,omitempty"`
-	Cadence          *ScheduleConfig `json:"cadence,omitempty"`
-	CadenceSet       bool            `json:"-"`
-	AutonomyPolicy   *AutonomyPolicy `json:"autonomy_policy,omitempty"`
-	MissionEnabled   *bool           `json:"mission_enabled,omitempty"`
-	CadenceHeartbeat *bool           `json:"mission_cadence_heartbeat,omitempty"`
+	UseOffer         *missionOfferSelection `json:"use_offer,omitempty"`
+	Mission          *string                `json:"mission,omitempty"`
+	Cadence          *ScheduleConfig        `json:"cadence,omitempty"`
+	CadenceSet       bool                   `json:"-"`
+	AutonomyPolicy   *AutonomyPolicy        `json:"autonomy_policy,omitempty"`
+	MissionEnabled   *bool                  `json:"mission_enabled,omitempty"`
+	CadenceHeartbeat *bool                  `json:"mission_cadence_heartbeat,omitempty"`
 }
 
 func (req *UpdateMissionRequest) UnmarshalJSON(data []byte) error {
 	var raw struct {
-		Mission          *string         `json:"mission,omitempty"`
-		Cadence          json.RawMessage `json:"cadence,omitempty"`
-		AutonomyPolicy   *AutonomyPolicy `json:"autonomy_policy,omitempty"`
-		MissionEnabled   *bool           `json:"mission_enabled,omitempty"`
-		CadenceHeartbeat *bool           `json:"mission_cadence_heartbeat,omitempty"`
+		UseOffer         *missionOfferSelection `json:"use_offer,omitempty"`
+		Mission          *string                `json:"mission,omitempty"`
+		Cadence          json.RawMessage        `json:"cadence,omitempty"`
+		AutonomyPolicy   *AutonomyPolicy        `json:"autonomy_policy,omitempty"`
+		MissionEnabled   *bool                  `json:"mission_enabled,omitempty"`
+		CadenceHeartbeat *bool                  `json:"mission_cadence_heartbeat,omitempty"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
 	}
 
+	req.UseOffer = raw.UseOffer
 	req.Mission = raw.Mission
 	req.AutonomyPolicy = raw.AutonomyPolicy
 	req.MissionEnabled = raw.MissionEnabled
@@ -151,6 +177,10 @@ func (h *HTTPHandler) UpdateMission(w http.ResponseWriter, r *http.Request) {
 	}
 	var req UpdateMissionRequest
 	if !orihttp.ParseJSONBody(w, r, &req) {
+		return
+	}
+	if req.UseOffer != nil {
+		h.useMissionOffer(w, workspaceID, *req.UseOffer)
 		return
 	}
 	if req.AutonomyPolicy != nil {

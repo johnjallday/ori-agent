@@ -97,6 +97,7 @@ type MissionRunOutput struct {
 	// SuggestedCharter is a charter the run proposes for a plain goal, kept
 	// only when it reads as a charter with an Outcome.
 	SuggestedCharter string
+	ProposedRules    []RuleDraft
 }
 
 // MissionSuggestionLimits is how many tasks and findings a run of this
@@ -279,6 +280,8 @@ type MissionRunRecord struct {
 	// Goal card offers it with Use and Edit while the goal is still the one
 	// the run read (GoalDigest, compared with the mission GET's goal_digest).
 	SuggestedCharter string `json:"suggested_charter,omitempty"`
+	HasRuleOffer     bool   `json:"has_rule_offer,omitempty"`
+	OfferUsed        bool   `json:"offer_used,omitempty"`
 	// GoalDigest also binds an assessment to the goal its run read. Older
 	// assessments without a digest have unknown goal freshness.
 	GoalDigest string `json:"goal_digest,omitempty"`
@@ -378,6 +381,7 @@ func ParseMissionRunOutput(workspaceID, sourceRunID, raw string) (MissionRunOutp
 			NextWhy    string          `json:"next_why"`
 			Assessment json.RawMessage `json:"assessment"`
 			Charter    json.RawMessage `json:"suggested_charter"`
+			Rules      json.RawMessage `json:"proposed_rules"`
 		}
 		if err := json.Unmarshal([]byte(payload), &envelope); err != nil {
 			return out, fmt.Errorf("goal run output: %w", err)
@@ -387,6 +391,16 @@ func ParseMissionRunOutput(workspaceID, sourceRunID, raw string) (MissionRunOutp
 		out.NextWhy = missionOneLine(envelope.NextWhy, missionSummaryMax)
 		out.Assessment = missionAssessmentText(envelope.Assessment)
 		out.SuggestedCharter = missionSuggestedCharter(envelope.Charter)
+		// A malformed optional offer never invalidates the existing answer.
+		var rules []json.RawMessage
+		if json.Unmarshal(envelope.Rules, &rules) == nil {
+			for _, rawRule := range rules {
+				var rule RuleDraft
+				if json.Unmarshal(rawRule, &rule) == nil {
+					out.ProposedRules = append(out.ProposedRules, rule)
+				}
+			}
+		}
 		switch {
 		case envelope.Items != nil:
 			items = *envelope.Items

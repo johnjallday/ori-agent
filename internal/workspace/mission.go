@@ -355,6 +355,9 @@ func BuildMissionSystemPrompt(in MissionPromptInputs) string {
 
 	b.WriteString("--- OUTPUT ---\n\n")
 	askCharter := MissionAsksForCharter(in.Mission, in.CycleOrdinal)
+	if hireLook || in.CycleOrdinal <= 1 {
+		b.WriteString("You may include a proposed_rules array in the same JSON object: at most five {\"text\":\"how to work here (one line, max 300 characters)\",\"reason\":\"one line of supporting evidence\"} objects. Put what must not be done or touched in the charter's Boundaries, not in rules. Never repeat a line in both. Use only the brief and what you found; omit unsupported suggestions. Keep proposals out of all other fields.\n")
+	}
 	if hireLook {
 		writeHireFirstLookOutput(&b, charter, askCharter)
 		return b.String()
