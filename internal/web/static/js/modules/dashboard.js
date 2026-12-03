@@ -14122,7 +14122,8 @@
       // receipts of the notes its turn saved.
       window.PersonalAssistantEntryReplies?.decorate?.(getHomeAssistantElements().conversation, {
         offer: data && data.reply_offer,
-        newNotes: data && data.reply_notes
+        newNotes: data && data.reply_notes,
+        conversationNote: data && data.conversation_note ? data.conversation_note : undefined
       });
       window.PersonalAssistantTranscript?.reply?.(row);
     } catch (error) {
