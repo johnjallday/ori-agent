@@ -7,6 +7,7 @@ import (
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/personalhq"
+	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 	"github.com/johnjallday/ori-agent/internal/workspaceroles"
 )
@@ -40,6 +41,19 @@ func (h *Handler) GetWorkspaceRoles(w http.ResponseWriter, r *http.Request) {
 // declared roles come from, who currently holds them, and how to resolve an
 // agent's identity.
 func (h *Handler) buildWorkspaceRoster(current *workspace.Workspace) workspaceroles.Roster {
+	if hasOptionalGroupManager(current) {
+		roles := workspaceroles.FromTemplateAgents(optionalGroupTeam(current.Name).Agents)
+		// Never implicitly reuse a profile belonging to a previous group of
+		// the same name. The commit still checks the person's chosen name.
+		roles[0].Proposed.Name = h.proposeWorkspaceManagerName(current.Name)
+		roles[0].Scope = workspaceroles.ScopeHome
+		roles[0].Required = false
+		roles[0].Description = "The manager works with this group’s files and notes, not the contents of its member workspaces."
+		return workspaceroles.Build(workspaceroles.Input{
+			WorkspaceID: current.ID, ViewScope: workspaceroles.ScopeHome, Roles: roles,
+			Attachments: workspaceRosterAttachments(current), EntryFillsPrimary: true, Lookup: h.lookupRoleAgentIdentity,
+		})
+	}
 	if uses, legacy := h.managerSlot(current); uses {
 		in := managerRosterInput(current, legacy)
 		in.Roles = workspaceroles.FromTemplateAgents(h.storedBlankWorkspaceTeam(current).Agents)
@@ -59,6 +73,23 @@ func (h *Handler) buildWorkspaceRoster(current *workspace.Workspace) workspacero
 		EntryFillsPrimary: workspaceEntryIsPersonalAssistant(current),
 		Lookup:            h.lookupRoleAgentIdentity,
 	})
+}
+
+// Only a group created explicitly without staff declares this optional slot.
+// Program Homes and groups with reviewed rosters keep their existing owners.
+func hasOptionalGroupManager(ws *workspace.Workspace) bool {
+	if ws == nil || ws.Kind != "group" || ws.GetAssistantProgramState() != nil || ws.GetAssistantProjectLink() != nil {
+		return false
+	}
+	v, _ := ws.GetSharedData(optionalGroupManagerKey)
+	return v == true
+}
+
+func optionalGroupTeam(name string) projecttemplates.Template {
+	tpl := groupRosterTemplate(name)
+	tpl.Agents[0].HostRoleID = "group-manager"
+	tpl.Agents[0].HostRoleLabel = "Group manager"
+	return tpl
 }
 
 // workspaceEntryIsPersonalAssistant reports whether the workspace is a Personal

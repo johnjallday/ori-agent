@@ -6385,7 +6385,12 @@ export class WorkspaceDetailPage {
     // of them filled — that is a supported end state, and its roster (with its
     // own hire offer) is the place to staff it. Offering a generic Commander
     // on top would second-guess the user's choice to create it empty.
-    if (isOrdinaryWorkspace(this.workspace) || this.declaresBlueprintRoles()) {
+    if (
+      isOrdinaryWorkspace(this.workspace) ||
+      (this.workspace?.kind === 'group' &&
+        this.workspace.shared_data?.optional_group_manager === true) ||
+      this.declaresBlueprintRoles()
+    ) {
       return false;
     }
 

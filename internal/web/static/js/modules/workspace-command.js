@@ -50,6 +50,9 @@ import {
   bindOverview,
   captureOverview,
   addWorkspaceMenuHTML,
+  groupHireButtonHTML,
+  groupHireScopeHTML,
+  optionalGroupManagerRole,
   setupProjectsChipHTML
 } from './workspace-overview.js';
 import { workspaceOverlayCoordinator } from './workspace-overlay-coordinator.js';
@@ -2424,7 +2427,7 @@ export class WorkspaceCommandView {
 
   renderUnstaffedBanner() {
     const state = this.unstaffedBannerState();
-    if (!state || this.unstaffedBannerDismissed(state)) return '';
+    if (!state || optionalGroupManagerRole(this) || this.unstaffedBannerDismissed(state)) return '';
     return (
       '<section class="ws-cmd-unstaffed" aria-label="Workspace staffing">' +
       '<p class="ws-cmd-unstaffed-copy">' +
@@ -6630,7 +6633,9 @@ export class WorkspaceCommandView {
     modalElement.classList.add('is-workspace-agent-draft');
 
     const title = document.getElementById('addAgentModalTitleText');
-    if (title) title.textContent = 'Create an agent for ' + row.label;
+    const groupHire = roleId === 'group-manager' && optionalGroupManagerRole(this);
+    if (title)
+      title.textContent = groupHire ? 'Hire a group manager' : 'Create an agent for ' + row.label;
     const context = document.getElementById('agentCreateDraftContext');
     const contextTitle = document.getElementById('agentCreateDraftContextTitle');
     const contextText = document.getElementById('agentCreateDraftContextText');
@@ -6694,7 +6699,7 @@ export class WorkspaceCommandView {
       if (!createButton.dataset.workspaceDraftOriginalHtml) {
         createButton.dataset.workspaceDraftOriginalHtml = createButton.innerHTML;
       }
-      createButton.textContent = 'Create and fill role';
+      createButton.textContent = groupHire ? 'Hire manager' : 'Create and fill role';
       createButton.disabled = false;
     }
     this.bindRoleCreateModal(modalElement);
@@ -13632,8 +13637,12 @@ export class WorkspaceCommandView {
    */
   renderGroupOperationsMap(agents, selected) {
     const entry = agents.find(agent => agent.entry);
+    // An intentionally empty group needs its member map, not an empty-team
+    // card covering the buildings. Hiring is available in the toolbar.
     const post = !agents.length
-      ? this.renderMapAgentUnits(agents)
+      ? optionalGroupManagerRole(this)
+        ? ''
+        : this.renderMapAgentUnits(agents)
       : entry
         ? ''
         : this.renderMapCommandRepair();
@@ -13642,6 +13651,7 @@ export class WorkspaceCommandView {
       (this.isPersonalHQ() ? ' is-hq' : '') +
       '">' +
       this.renderDetachmentToolbar() +
+      groupHireScopeHTML(this) +
       (this.isMusicHomeMap()
         ? `<p role="status" data-music-map-notice>${escapeHtml(this.musicMapNotice || '')}</p>`
         : '') +
@@ -14968,6 +14978,7 @@ export class WorkspaceCommandView {
       '<div class="ws-cmd-map-group-bar' +
       (count === 0 ? ' is-empty' : '') +
       '" data-map-zone="detachment" role="toolbar" aria-label="Group map controls">' +
+      groupHireButtonHTML(this) +
       addFilesButtonHTML() +
       '<button type="button" class="ws-cmd-nav-btn" data-find-on-map aria-haspopup="dialog">Find on map</button>' +
       '<span class="ws-map-folder-names" data-cmd-folder-names>' +

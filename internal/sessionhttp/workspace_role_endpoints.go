@@ -138,7 +138,13 @@ func (h *Handler) fillOrdinaryWorkspaceRole(current *agentworkspace.Workspace, r
 	managerSlot, legacy := h.managerSlot(current)
 	var tpl projecttemplates.Template
 	var err error
-	if managerSlot {
+	groupManager := hasOptionalGroupManager(current)
+	if groupManager {
+		if current.EntryAgentName() != "" {
+			return fmt.Errorf("this group already has a manager")
+		}
+		tpl = optionalGroupTeam(current.Name)
+	} else if managerSlot {
 		tpl = h.storedBlankWorkspaceTeam(current)
 	} else {
 		provenance := h.workspaceTemplateProvenance(current)
@@ -168,12 +174,15 @@ func (h *Handler) fillOrdinaryWorkspaceRole(current *agentworkspace.Workspace, r
 	spec := tpl.Agents[index]
 
 	snapshot := store.ReadStaffingSnapshot(context.Background(), h.agentStore)
-	_, exists := h.agentStore.GetAgent(requested.Name)
+	profile, exists := h.agentStore.GetAgent(requested.Name)
 	var seed seedAgentsResult
 	var sources []store.StaffingSelection
 	if requested.Mode == roleStaffingModeAssign {
 		if !exists {
 			return fmt.Errorf("the agent %q no longer exists", requested.Name)
+		}
+		if groupManager && profile.WorkspaceManager != nil && !profile.WorkspaceManager.ManagesWorkspace(current.ID) {
+			return fmt.Errorf("that manager belongs to another workspace")
 		}
 		for _, profile := range snapshot.Profiles {
 			if profile.Name == requested.Name {
@@ -186,9 +195,8 @@ func (h *Handler) fillOrdinaryWorkspaceRole(current *agentworkspace.Workspace, r
 			return fmt.Errorf("you already have an agent named %q; rename this one or assign the agent you have", requested.Name)
 		}
 		config, _ := h.templateAgentCreateConfig(roleStaffedSpec(spec, requested))
-		if isBlankManagerSpec(tpl, index) {
-			// Created into this Blank workspace's manager slot: it is this
-			// workspace's own manager, exactly as if staffed at create.
+		if groupManager || isBlankManagerSpec(tpl, index) {
+			// A new manager belongs to the one workspace that hired it.
 			config.WorkspaceManager = &agent.WorkspaceManagerProvenance{WorkspaceID: current.ID}
 		}
 		if err := h.createSeededProfile(context.Background(), &seed, requested.Name, config); err != nil {
@@ -205,6 +213,9 @@ func (h *Handler) fillOrdinaryWorkspaceRole(current *agentworkspace.Workspace, r
 	err = h.updateOrdinaryRoleWithSources(context.Background(), current.ID, sources, func(ws *agentworkspace.Workspace) error {
 		if ws.OwnerUserID != current.OwnerUserID || currentRoleHolder(ws, requested.RoleID) != "" || ws.Status == agentworkspace.StatusTrashed || ws.Status == agentworkspace.StatusMissing {
 			return fmt.Errorf("this role changed; reload its current team")
+		}
+		if groupManager && (!hasOptionalGroupManager(ws) || ws.EntryAgentName() != "") {
+			return fmt.Errorf("the group manager changed; reload its current team")
 		}
 		if isBlankManagerSpec(tpl, index) && workspaceroles.Build(managerRosterInput(ws, legacy)).FilledCount != 0 {
 			return fmt.Errorf("this workspace already has a project lead")
