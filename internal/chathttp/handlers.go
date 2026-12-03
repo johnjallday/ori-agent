@@ -412,6 +412,7 @@ func (h *Handler) storeMessageInSession(ctx context.Context, sessionID, role, co
 		turn := chatTurnOf(ctx)
 		turn.storedReply(msg.ID)
 		h.saveTurnOffer(ctx, turn, msg.ID, content)
+		h.saveTurnNotes(ctx, turn, sessionID, msg.ID)
 	}
 }
 
@@ -1316,6 +1317,11 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	// and they are rebuilt every turn, never stored in the conversation.
 	if songFacts := h.songFactsPromptSection(ctx, normalizedRouteContext.WorkspaceID, current); songFacts != "" {
 		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + songFacts)
+	}
+	// The conversation's note, in the owner's drawer turn with the entry agent
+	// (conversation-note FR38), so a change goes to it by id.
+	if conversationNote := h.conversationNotePrompt(ctx, ag, sessionID); conversationNote != "" {
+		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + conversationNote)
 	}
 	if adviceOnly {
 		// Generic workspace context advertises tools for looking things up. A

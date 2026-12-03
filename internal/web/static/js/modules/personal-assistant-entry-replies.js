@@ -11,6 +11,22 @@
 //   reply shows "Turned into a note:" and the note's current name as a link,
 //   and keeps showing it after a reload.
 //
+//   Receipts for saves (conversation-note FR1–FR10). A reply whose turn
+//   created or changed a note shows "Saved as a note:" or "Updated:" and the
+//   note's link in place of the button, one line per note in the order saved.
+//   A typed "save that as a note" or "add it to the note" puts "Turned into a
+//   note:" or "Added to:" on the reply it saved. The records come from the
+//   chat reply (newNotes) and from the session read (notes).
+//
+//   Undo (FR11–FR19). A receipt for a changed note carries "Undo" while that
+//   change is still the note's latest; the server checks again on press.
+//
+//   Add to the conversation's note (FR20–FR34). Once the conversation has a
+//   note, a reply's button reads "Add to <note>" with "New note instead"
+//   (#946's flow) beside it; earlier replies get "Add to a note" as an icon
+//   that opens the pair. Adding is one model call, then the receipt "Added
+//   to:" with Undo.
+//
 // Only rows the server stored for the entry agent's conversation qualify: they
 // carry the stored message id and session id (data-lead-message-id,
 // data-lead-session-id). The owner's messages, host cards, error rows, JSON
@@ -28,6 +44,28 @@ export const TURN_LABEL = 'Turn into a note';
 export const ORGANIZING = 'Organizing the note…';
 export const ORGANIZE_FAILED = 'The reply could not be organized. Nothing was saved.';
 export const RECEIPT_WORDS = 'Turned into a note: ';
+// What each reply record says happened (conversation-note FR3, FR9): the
+// owner turned the reply into a note, the reply's turn created or changed a
+// note, or the owner added the reply to the note.
+export const RECEIPT_WORDS_BY_KIND = Object.freeze({
+  turned: RECEIPT_WORDS,
+  saved: 'Saved as a note: ',
+  updated: 'Updated: ',
+  added: 'Added to: '
+});
+// Undo, once, from the reply that changed the note (conversation-note FR12–FR17).
+export const UNDO_LABEL = 'Undo';
+export const UNDO_CHANGED = 'This note has changed since, so it was not undone.';
+export const UNDO_FAILED = 'The note could not be undone. Nothing was changed.';
+export const NOTE_GONE = 'That note no longer exists. Nothing was changed.';
+export const undoneWords = name => `Undone. ${text(name) || 'The note'} is as it was before.`;
+// Add to the conversation's note (conversation-note FR20–FR34).
+export const ADD_A_NOTE = 'Add to a note';
+export const NEW_NOTE_LABEL = 'New note instead';
+export const ADDING = 'Adding to the note…';
+export const ADD_FAILED = 'The reply could not be added. Nothing was changed.';
+export const ADD_CHANGED = 'The note changed while the reply was being added. Nothing was changed.';
+export const ADD_NAME_CHARS = 40;
 export const NAME_REQUIRED = 'Give the note a name.';
 export const SAVE_FAILED = 'The note could not be saved. Nothing was saved.';
 // No answer came back, so whether it was saved is not known. Trying again is
@@ -213,10 +251,144 @@ function button(doc, label, className) {
   return node;
 }
 
+/** The outcome of pressing Undo, as the line shows it. */
+export function undoOutcome(status, body) {
+  if (status >= 200 && status < 300 && text(body?.undone?.note_id)) {
+    return {
+      kind: 'undone',
+      name: text(body.undone.name),
+      records: Array.isArray(body.reply_notes) ? body.reply_notes : [],
+      conversationNote: body.conversation_note || null
+    };
+  }
+  if (body?.error === 'note_changed') return { kind: 'changed', message: UNDO_CHANGED };
+  if (body?.error === 'note_missing') return { kind: 'missing', message: NOTE_GONE };
+  return { kind: 'failed', message: UNDO_FAILED };
+}
+
+/** "Add to <note name>", the name cut at 40 characters with "…" (FR22). */
+export function addLabel(name) {
+  const chars = Array.from(text(name));
+  const shown =
+    chars.length > ADD_NAME_CHARS
+      ? `${chars.slice(0, ADD_NAME_CHARS).join('').trimEnd()}…`
+      : text(name);
+  return `Add to ${shown}`;
+}
+
+/**
+ * The outcome of "Add to <note>", as the line shows it. `conversationNote` is
+ * undefined when the answer says nothing about it, null when the conversation
+ * has no note now.
+ */
+export function addOutcome(status, body) {
+  const named = body && Object.prototype.hasOwnProperty.call(body, 'conversation_note');
+  const conversationNote = named ? body.conversation_note || null : undefined;
+  if (status >= 200 && status < 300 && text(body?.receipt?.note_id)) {
+    return {
+      kind: 'added',
+      receipt: body.receipt,
+      records: Array.isArray(body.reply_notes) ? body.reply_notes : [],
+      conversationNote
+    };
+  }
+  const error = body?.error;
+  if (error === 'note_changed_while_adding') {
+    return { kind: 'changed', message: ADD_CHANGED, conversationNote };
+  }
+  if (error === 'note_missing') {
+    // The note is gone: the line offers what the conversation now calls for (FR31).
+    return { kind: 'moved', message: NOTE_GONE, conversationNote: conversationNote ?? null };
+  }
+  if (error === 'not_conversation_note' || error === 'reply_kept') {
+    return {
+      kind: 'moved',
+      message: text(body?.message) || ADD_FAILED,
+      conversationNote: conversationNote ?? null
+    };
+  }
+  if (
+    error === 'reply_missing' ||
+    error === 'reply_not_keepable' ||
+    error === 'workspace_unavailable'
+  ) {
+    return { kind: 'refused', message: text(body?.message) || ADD_FAILED };
+  }
+  return { kind: 'failed', message: ADD_FAILED, conversationNote };
+}
+
+// The conversation's note per drawn thread (FR20): the note "Add to" names,
+// with the session it belongs to, so a thread reused for another conversation
+// never offers the last one's note. Unknown until a session read, a new reply
+// or a save says what it is.
+const conversationNotes = new WeakMap();
+
+function conversationNoteOf(row) {
+  const conversation = row?.parentElement;
+  const known = conversation && conversationNotes.get(conversation);
+  if (!known || known.sessionID !== text(row?.dataset?.leadSessionId)) return null;
+  return known.note;
+}
+
+/**
+ * Records the thread's conversation's note for one session. Lines that show
+ * their buttons redraw when it changes, so they name the note it is now.
+ */
+function setConversationNote(conversation, note, sessionID) {
+  if (!conversation || note === undefined) return;
+  const next =
+    note && text(note.note_id)
+      ? { note_id: text(note.note_id), name: text(note.name), href: text(note.href) }
+      : null;
+  const known = conversationNotes.get(conversation);
+  const before = known?.sessionID === text(sessionID) ? known.note : undefined;
+  conversationNotes.set(conversation, { sessionID: text(sessionID), note: next });
+  if (before !== undefined && before?.note_id === next?.note_id && before?.name === next?.name) {
+    return;
+  }
+  for (const node of Array.from(conversation.children || [])) {
+    node.firstElementChild?.querySelector?.(`[${KEEP_ATTR}]`)?.oriKeep?.refreshControl?.();
+  }
+}
+
+/** The words a receipt starts with, by what happened. */
+export function receiptWords(kind) {
+  return RECEIPT_WORDS_BY_KIND[text(kind)] || RECEIPT_WORDS;
+}
+
+/**
+ * Tells the page a reply saved, changed, undid or added to a note. The
+ * workspace page reloads its notes on these events (workspace-detail.js), so
+ * its Notes show the change without a reload. No workspace is named: the page
+ * open beside the drawer reloads its own notes.
+ */
+export function announceNotesChanged(win, created) {
+  const bus = win?.EventBus || globalThis.EventBus;
+  if (typeof bus?.emit !== 'function') return;
+  try {
+    bus.emit(created ? 'note:created' : 'note:updated', {});
+  } catch (_) {
+    // A page listener's failure never breaks the reply's line.
+  }
+}
+
+/** Records grouped by reply, each reply's in the order saved. */
+function recordsByMessage(records) {
+  const byMessage = new Map();
+  if (!Array.isArray(records)) return byMessage;
+  for (const record of records) {
+    const id = text(record?.message_id);
+    if (!id || !text(record?.note_id)) continue;
+    if (!byMessage.has(id)) byMessage.set(id, []);
+    byMessage.get(id).push(record);
+  }
+  return byMessage;
+}
+
 /**
  * The note line of one reply row. It holds one state at a time: the control,
  * organizing, a reply the agent could not organize, the name field, or the
- * receipt.
+ * receipts (one per note the reply is linked to).
  */
 function keepLine(row, { doc, win, fetchImpl }) {
   const bubble = row.firstElementChild;
@@ -228,7 +400,8 @@ function keepLine(row, { doc, win, fetchImpl }) {
 
   const state = {
     latest: false,
-    receipt: null,
+    receipts: [],
+    undoing: false,
     operationID: '',
     saving: false,
     typed: '',
@@ -237,7 +410,9 @@ function keepLine(row, { doc, win, fetchImpl }) {
     draft: null,
     // The organizing request in flight; replaced or cleared when it is
     // cancelled, so a late answer is ignored.
-    organizing: null
+    organizing: null,
+    // The add in flight, likewise (FR24).
+    adding: null
   };
 
   function messageID() {
@@ -253,6 +428,11 @@ function keepLine(row, { doc, win, fetchImpl }) {
     state.organizing = null;
   }
 
+  function stopAdding() {
+    state.adding?.abort?.();
+    state.adding = null;
+  }
+
   // Escape closes this line, never the drawer around it.
   function onEscape(node, close) {
     node.addEventListener('keydown', event => {
@@ -263,7 +443,26 @@ function keepLine(row, { doc, win, fetchImpl }) {
     });
   }
 
-  function showControl({ focus = false } = {}) {
+  // A sentence the line says before its control or receipts, announced.
+  function noticeOf(words) {
+    if (!words) return [];
+    const notice = element(doc, 'p', 'personal-assistant-message__keep-status', words);
+    notice.dataset.replyKeepNotice = '';
+    notice.setAttribute('role', 'status');
+    notice.setAttribute('aria-live', 'polite');
+    return [notice];
+  }
+
+  /**
+   * The reply's button: "Turn into a note" while the conversation has no
+   * note, else "Add to <note>" and "New note instead" (FR21, FR22).
+   */
+  function showControl({ focus = false, notice = '' } = {}) {
+    const note = conversationNoteOf(row);
+    if (note) {
+      showAddChoice(note, { focus, notice });
+      return;
+    }
     const control = button(doc, '', 'personal-assistant-message__keep-open');
     control.dataset.replyKeepOpen = '';
     const icon = element(doc, 'i', 'bi bi-journal-plus');
@@ -276,14 +475,169 @@ function keepLine(row, { doc, win, fetchImpl }) {
       control.classList.add('personal-assistant-message__keep-open--icon');
     }
     control.addEventListener('click', () => void organize());
-    line.replaceChildren(control);
+    line.replaceChildren(...noticeOf(notice), control);
     line.dataset.replyKeepState = 'control';
     if (focus) control.focus();
   }
 
   function cancelToControl() {
     stopOrganizing();
+    stopAdding();
     showControl({ focus: true });
+  }
+
+  /**
+   * "Add to <note>" in the outlined style and the quieter "New note instead".
+   * An earlier reply shows one icon-only "Add to a note" until pressed; then
+   * the pair opens with Cancel (`opened`).
+   */
+  function showAddChoice(note, { focus = false, notice = '', opened = false } = {}) {
+    if (!state.latest && !opened) {
+      const choose = button(
+        doc,
+        '',
+        'personal-assistant-message__keep-open personal-assistant-message__keep-open--icon'
+      );
+      choose.dataset.replyKeepChoose = '';
+      const icon = element(doc, 'i', 'bi bi-journal-plus');
+      icon.setAttribute('aria-hidden', 'true');
+      choose.append(icon, element(doc, 'span', 'visually-hidden', ADD_A_NOTE));
+      choose.setAttribute('aria-label', ADD_A_NOTE);
+      choose.title = ADD_A_NOTE;
+      choose.addEventListener('click', () =>
+        showAddChoice(conversationNoteOf(row) || note, { focus: true, opened: true })
+      );
+      line.replaceChildren(...noticeOf(notice), choose);
+      line.dataset.replyKeepState = 'control';
+      if (focus) choose.focus();
+      return;
+    }
+    const wrap = element(doc, 'div', 'personal-assistant-message__keep-choice');
+    const add = button(
+      doc,
+      '',
+      'personal-assistant-message__keep-open personal-assistant-message__keep-add'
+    );
+    add.dataset.replyKeepAdd = '';
+    const icon = element(doc, 'i', 'bi bi-journal-plus');
+    icon.setAttribute('aria-hidden', 'true');
+    add.append(icon, element(doc, 'span', '', addLabel(note.name)));
+    // The whole name, however long the button's cut (FR22).
+    add.setAttribute('aria-label', `Add to ${note.name}`);
+    add.title = `Add to ${note.name}`;
+    // One add per press: a second press while one is in flight does nothing.
+    add.addEventListener('click', () => {
+      if (!state.adding) void addToNote(note);
+    });
+    const instead = button(doc, NEW_NOTE_LABEL, 'personal-assistant-message__keep-new');
+    instead.dataset.replyKeepNew = '';
+    instead.addEventListener('click', () => void organize());
+    wrap.append(add, instead);
+    if (opened) {
+      const cancel = button(doc, 'Cancel', 'personal-assistant-message__keep-cancel');
+      cancel.addEventListener('click', () => showControl({ focus: true }));
+      wrap.append(cancel);
+      onEscape(wrap, () => showControl({ focus: true }));
+    }
+    line.replaceChildren(...noticeOf(notice), wrap);
+    line.dataset.replyKeepState = opened ? 'choosing' : 'control';
+    if (focus) add.focus();
+  }
+
+  /**
+   * Asks the agent to write the conversation's note again with this reply in
+   * it; the host saves at once (FR24–FR31). Try again repeats the same
+   * operation, so a lost answer never adds twice (FR29).
+   */
+  async function addToNote(note, { operationID = '' } = {}) {
+    stopOrganizing();
+    stopAdding();
+    const operation = operationID || newOperationID(win);
+    const controller = newAbortController(win) || {};
+    state.adding = controller;
+
+    const wrap = element(doc, 'div', 'personal-assistant-message__keep-organizing');
+    const status = element(doc, 'p', 'personal-assistant-message__keep-status');
+    status.setAttribute('role', 'status');
+    status.setAttribute('aria-live', 'polite');
+    const spinner = element(doc, 'span', 'spinner-border spinner-border-sm');
+    spinner.setAttribute('aria-hidden', 'true');
+    status.append(spinner, element(doc, 'span', '', ADDING));
+    const cancel = button(doc, 'Cancel', 'personal-assistant-message__keep-cancel');
+    cancel.addEventListener('click', cancelToControl);
+    wrap.append(status, cancel);
+    onEscape(wrap, cancelToControl);
+    line.replaceChildren(wrap);
+    line.dataset.replyKeepState = 'adding';
+    cancel.focus();
+
+    let outcome;
+    try {
+      const response = await fetchImpl(`${sessionPath()}/reply-notes/add`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          message_id: messageID(),
+          note_id: text(note.note_id),
+          operation_id: operation
+        }),
+        signal: controller.signal
+      });
+      let body = null;
+      try {
+        body = await response.json();
+      } catch (_) {
+        body = null;
+      }
+      outcome = addOutcome(response.status, body);
+    } catch (_) {
+      outcome = addOutcome(0, null);
+    }
+    // Cancelled, or another tab's receipt arrived: this answer is not wanted.
+    if (state.adding !== controller) return;
+    state.adding = null;
+    setConversationNote(row.parentElement, outcome.conversationNote, row.dataset.leadSessionId);
+    if (outcome.kind === 'added') {
+      announceNotesChanged(win, false);
+      const records = outcome.records.filter(r => text(r?.note_id));
+      showReceipts(records.length ? records : [{ kind: 'added', undo: true, ...outcome.receipt }], {
+        focus: true
+      });
+      return;
+    }
+    if (outcome.kind === 'moved' || outcome.kind === 'refused') {
+      showControl({ focus: true, notice: outcome.message });
+      return;
+    }
+    showAddProblem(outcome, () =>
+      addToNote(conversationNoteOf(row) || note, { operationID: operation })
+    );
+  }
+
+  // The note changed meanwhile (FR27), or the agent could not write it
+  // (FR28): nothing changed; try again, make a new note, or cancel.
+  function showAddProblem(outcome, again) {
+    const wrap = element(doc, 'div', 'personal-assistant-message__keep-organizing');
+    const problem = element(doc, 'p', 'personal-assistant-message__keep-problem', outcome.message);
+    problem.setAttribute('role', 'status');
+    problem.setAttribute('aria-live', 'polite');
+    const retry = button(doc, 'Try again', 'personal-assistant-message__keep-retry');
+    retry.addEventListener('click', () => void again());
+    const actions = [retry];
+    if (outcome.kind === 'failed') {
+      const instead = button(doc, NEW_NOTE_LABEL, 'personal-assistant-message__keep-new');
+      instead.dataset.replyKeepNew = '';
+      instead.addEventListener('click', () => void organize());
+      actions.push(instead);
+    }
+    const cancel = button(doc, 'Cancel', 'personal-assistant-message__keep-cancel');
+    cancel.addEventListener('click', cancelToControl);
+    actions.push(cancel);
+    wrap.append(problem, ...actions);
+    onEscape(wrap, cancelToControl);
+    line.replaceChildren(wrap);
+    line.dataset.replyKeepState = 'add-failed';
+    retry.focus();
   }
 
   async function organize() {
@@ -463,6 +817,7 @@ function keepLine(row, { doc, win, fetchImpl }) {
       busy(true);
       showProblem('');
       let outcome;
+      let body = null;
       const request = { message_id: messageID(), name, operation_id: state.operationID };
       if (text(source.content)) request.content = source.content;
       try {
@@ -471,7 +826,6 @@ function keepLine(row, { doc, win, fetchImpl }) {
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
           body: JSON.stringify(request)
         });
-        let body = null;
         try {
           body = await response.json();
         } catch (_) {
@@ -485,7 +839,14 @@ function keepLine(row, { doc, win, fetchImpl }) {
       }
       if (outcome.kind === 'kept') {
         state.typed = '';
-        showReceipt(outcome.receipt, { focus: true });
+        // The new note is the conversation's note now (conversation-note FR23).
+        setConversationNote(
+          row.parentElement,
+          body?.conversation_note || undefined,
+          row.dataset.leadSessionId
+        );
+        if (outcome.receipt?.created !== false) announceNotesChanged(win, true);
+        showReceipts([{ kind: 'turned', ...outcome.receipt }], { focus: true });
         return;
       }
       showProblem(outcome.message, { kind: outcome.kind, retry: outcome.retry === true });
@@ -493,16 +854,90 @@ function keepLine(row, { doc, win, fetchImpl }) {
     }
   }
 
-  function showReceipt(receipt, { focus = false } = {}) {
-    state.receipt = receipt;
-    const words = element(doc, 'p', 'personal-assistant-message__keep-receipt');
-    const link = element(doc, 'a', 'personal-assistant-message__keep-link', text(receipt.name));
-    link.href = text(receipt.href) || `/notes/${encodeURIComponent(receipt.note_id)}`;
-    link.addEventListener('click', event => openNote(event, text(receipt.note_id), win));
-    words.append(doc.createTextNode(RECEIPT_WORDS), link);
-    line.replaceChildren(words);
+  /**
+   * One receipt per note, in the order saved: what happened, then the note's
+   * current name as a link (conversation-note FR3, FR5), then "Undo" while
+   * that change is still the note's latest (FR12). `focus` is true for the
+   * first link, or the id of the note whose link takes focus.
+   */
+  function showReceipts(receipts, { focus = false, notice = '' } = {}) {
+    state.receipts = receipts;
+    const links = new Map();
+    const entries = receipts.map(receipt => {
+      const noteID = text(receipt.note_id);
+      const words = element(doc, 'p', 'personal-assistant-message__keep-receipt');
+      words.dataset.replyNoteId = noteID;
+      words.dataset.replyNoteKind = text(receipt.kind) || 'turned';
+      const link = element(doc, 'a', 'personal-assistant-message__keep-link', text(receipt.name));
+      link.href = text(receipt.href) || `/notes/${encodeURIComponent(noteID)}`;
+      link.addEventListener('click', event => openNote(event, noteID, win));
+      words.append(doc.createTextNode(receiptWords(receipt.kind)), link);
+      if (receipt.undo === true && /^(updated|added)$/.test(text(receipt.kind))) {
+        const undoButton = button(doc, UNDO_LABEL, 'personal-assistant-message__keep-undo');
+        undoButton.dataset.replyNoteUndo = '';
+        undoButton.setAttribute('aria-label', `${UNDO_LABEL} the change to ${text(receipt.name)}`);
+        undoButton.addEventListener('click', () => void undo(receipt, undoButton));
+        words.append(' ', undoButton);
+      }
+      if (!links.has(noteID)) links.set(noteID, link);
+      return words;
+    });
+    line.replaceChildren(...noticeOf(notice), ...entries);
     line.dataset.replyKeepState = 'kept';
-    if (focus) link.focus();
+    if (focus === true) links.values().next().value?.focus();
+    else if (focus) (links.get(focus) || links.values().next().value)?.focus();
+  }
+
+  /** Puts the note back as it was before this reply's change (FR14–FR17). */
+  async function undo(receipt, undoButton) {
+    if (state.undoing) return;
+    state.undoing = true;
+    undoButton.disabled = true;
+    undoButton.setAttribute('aria-busy', 'true');
+    const noteID = text(receipt.note_id);
+    let outcome;
+    let body = null;
+    try {
+      const response = await fetchImpl(`${sessionPath()}/reply-notes/undo`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ message_id: messageID(), note_id: noteID })
+      });
+      try {
+        body = await response.json();
+      } catch (_) {
+        body = null;
+      }
+      outcome = undoOutcome(response.status, body);
+    } catch (_) {
+      outcome = undoOutcome(0, null);
+    }
+    state.undoing = false;
+    const others = state.receipts.filter(r => text(r.note_id) !== noteID);
+    if (outcome.kind === 'undone') {
+      // The reply is no longer in that note: its record went with the change.
+      setConversationNote(row.parentElement, outcome.conversationNote, row.dataset.leadSessionId);
+      announceNotesChanged(win, false);
+      const notice = undoneWords(outcome.name || receipt.name);
+      const left = outcome.records.filter(r => text(r?.note_id));
+      if (left.length) showReceipts(left, { notice, focus: true });
+      else showControl({ focus: true, notice });
+      return;
+    }
+    if (outcome.kind === 'missing') {
+      if (others.length) showReceipts(others, { notice: outcome.message, focus: true });
+      else showControl({ focus: true, notice: outcome.message });
+      return;
+    }
+    if (outcome.kind === 'changed') {
+      // Only the latest change can be undone; this one no longer is.
+      const stale = state.receipts.map(r =>
+        text(r.note_id) === noteID ? { ...r, undo: false } : r
+      );
+      showReceipts(stale, { notice: outcome.message, focus: noteID });
+      return;
+    }
+    showReceipts(state.receipts, { notice: outcome.message, focus: noteID });
   }
 
   const api = {
@@ -512,19 +947,35 @@ function keepLine(row, { doc, win, fetchImpl }) {
       state.latest = latest;
       if (line.dataset.replyKeepState === 'control' && changed) showControl();
     },
-    setReceipt(receipt) {
-      if (receipt) {
-        // The note's current name after a rename elsewhere (FR26). A note
+    /** The reply's records, as a session read or a new reply gives them. */
+    setReceipts(receipts) {
+      const list = Array.isArray(receipts) ? receipts.filter(r => text(r?.note_id)) : [];
+      if (list.length) {
+        // The notes' current names after a rename elsewhere (FR26). A note
         // another tab made ends any organizing here.
         if (line.dataset.replyKeepState !== 'naming') {
           stopOrganizing();
-          showReceipt(receipt);
+          stopAdding();
+          showReceipts(list);
         }
       } else if (line.dataset.replyKeepState === 'kept' || !line.dataset.replyKeepState) {
-        // Deleted elsewhere: the reply is keepable again.
-        state.receipt = null;
+        // Deleted elsewhere: the reply is keepable again (FR6).
+        state.receipts = [];
         showControl();
       }
+    },
+    /** Redraws the button after the conversation's note changed (FR21). */
+    refreshControl() {
+      const shown = line.dataset.replyKeepState;
+      if (shown === 'control') showControl();
+      else if (shown === 'choosing') {
+        const note = conversationNoteOf(row);
+        if (note) showAddChoice(note, { opened: true });
+        else showControl();
+      }
+    },
+    setReceipt(receipt) {
+      api.setReceipts(receipt ? [receipt] : []);
     }
   };
   line.oriKeep = api;
@@ -557,14 +1008,20 @@ function drawOffer(conversation, offer, { doc, win, fetchImpl }) {
 
 /**
  * Draws Keep on every keepable reply in the drawer's thread, and the latest
- * reply's offer. `notes` are the session read's reply_notes (pass undefined to
- * leave receipts as they are, as after a new reply); `offer` is the session
- * read's reply_offer, or a new reply's. Returns the rows decorated.
+ * reply's offer. `notes` are the session read's reply_notes, every record of
+ * the conversation (pass undefined to leave receipts as they are, as after a
+ * new reply); `newNotes` are a new reply's reply_notes, the records its turn
+ * made, on that reply or on the reply a typed save saved (conversation-note
+ * FR7, FR9); `conversationNote` is the note "Add to" names (null: none;
+ * undefined: unchanged); `offer` is the session read's reply_offer, or a new
+ * reply's. Returns the rows decorated.
  */
 export function decorateEntryReplies(
   conversation,
   {
     notes,
+    newNotes,
+    conversationNote,
     offer,
     doc = globalThis.document,
     win = globalThis.window,
@@ -580,18 +1037,27 @@ export function decorateEntryReplies(
     const stale = row.firstElementChild?.querySelector?.(`[${KEEP_ATTR}]`);
     if (stale && stale.dataset.replyKeepState !== 'naming') stale.remove();
   }
-  const byMessage = new Map();
-  if (Array.isArray(notes)) {
-    for (const note of notes)
-      if (text(note?.message_id)) byMessage.set(text(note.message_id), note);
-  }
+  // The thread's conversation is the one its stored replies belong to.
+  const sessionID = text(rows[rows.length - 1]?.dataset?.leadSessionId);
+  setConversationNote(conversation, conversationNote, sessionID);
+  const byMessage = recordsByMessage(notes);
+  const fresh = recordsByMessage(newNotes);
   rows.forEach((row, index) => {
     const keep = keepLine(row, { doc, win, fetchImpl });
     keep.setLatest(index === rows.length - 1);
-    if (Array.isArray(notes))
-      keep.setReceipt(byMessage.get(text(row.dataset.leadMessageId)) || null);
-    else if (!keep.line.dataset.replyKeepState) keep.setReceipt(null);
+    const id = text(row.dataset.leadMessageId);
+    if (Array.isArray(notes)) keep.setReceipts(byMessage.get(id) || []);
+    else if (fresh.has(id)) keep.setReceipts(fresh.get(id));
+    else if (!keep.line.dataset.replyKeepState) keep.setReceipts([]);
   });
+  // A new reply's turn saved or changed notes: the page's Notes catch up.
+  if (fresh.size) {
+    const records = [...fresh.values()].flat();
+    announceNotesChanged(
+      win,
+      records.some(r => r.kind === 'saved' || r.kind === 'turned')
+    );
+  }
   if (offer) drawOffer(conversation, offer, { doc, win, fetchImpl });
   return rows;
 }
