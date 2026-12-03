@@ -581,42 +581,62 @@ func (s *MemoryStore) addRules(workspaceID, revision string, texts []string) err
 	})
 }
 
-// EditRule changes an approved rule's text, keeping its id.
+// EditRule changes an approved rule's text. Keep its id unless a waiting
+// sibling copied it: changing approval must never activate that sibling.
 func (s *MemoryStore) EditRule(workspaceID, revision string, index int, text string) error {
 	clean, err := ValidateRuleText(text)
 	if err != nil {
 		return err
 	}
 	return s.mutateRules(workspaceID, revision, func(e *ruleEdit) ([]byte, error) {
-		line, status, err := e.entry(index)
+		return e.editRule(index, clean)
+	})
+}
+
+func (e *ruleEdit) editRule(index int, clean string) ([]byte, error) {
+	line, status, err := e.entry(index)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case !status.Rule:
+		return nil, ErrNotARule
+	case !status.Approved:
+		return nil, ErrRuleNotApproved
+	case e.duplicate(clean, index):
+		return nil, ErrRuleDuplicate
+	}
+	id := status.ID
+	if e.idInFile(id, index) {
+		id, err = e.newID()
 		if err != nil {
 			return nil, err
 		}
-		switch {
-		case !status.Rule:
-			return nil, ErrNotARule
-		case !status.Approved:
-			return nil, ErrRuleNotApproved
-		case e.duplicate(clean, index):
-			return nil, ErrRuleDuplicate
-		}
-		e.approved[status.ID] = hashRuleText(clean)
-		return e.replace(line, e.ruleEntry(status.ID, clean)), nil
-	})
+		delete(e.approved, status.ID)
+	}
+	e.approved[id] = hashRuleText(clean)
+	return e.replace(line, e.ruleEntry(id, clean)), nil
 }
 
 // RemoveRule deletes a rule line, approved or waiting, and its approval.
 func (s *MemoryStore) RemoveRule(workspaceID, revision string, index int) error {
 	return s.mutateRules(workspaceID, revision, func(e *ruleEdit) ([]byte, error) {
-		line, status, err := e.entry(index)
-		if err != nil {
-			return nil, err
-		}
-		if !status.Rule {
-			return nil, ErrNotARule
-		}
-		return removeMemoryLine(e.raw, line), nil
+		return e.removeRule(index)
 	})
+}
+
+func (e *ruleEdit) removeRule(index int) ([]byte, error) {
+	line, status, err := e.entry(index)
+	if err != nil {
+		return nil, err
+	}
+	if !status.Rule {
+		return nil, ErrNotARule
+	}
+	if status.Approved {
+		delete(e.approved, status.ID)
+	}
+	return removeMemoryLine(e.raw, line), nil
 }
 
 // ApproveRule approves a waiting rule as it reads now.

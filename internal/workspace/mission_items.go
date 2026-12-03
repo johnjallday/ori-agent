@@ -98,6 +98,7 @@ type MissionRunOutput struct {
 	// only when it reads as a charter with an Outcome.
 	SuggestedCharter string
 	ProposedRules    []RuleDraft
+	RuleReview       json.RawMessage // optional, only interpreted by the holder of a due review lease
 }
 
 // MissionSuggestionLimits is how many tasks and findings a run of this
@@ -279,9 +280,11 @@ type MissionRunRecord struct {
 	// SuggestedCharter is a charter the run proposed for a plain goal; the
 	// Goal card offers it with Use and Edit while the goal is still the one
 	// the run read (GoalDigest, compared with the mission GET's goal_digest).
-	SuggestedCharter string `json:"suggested_charter,omitempty"`
-	HasRuleOffer     bool   `json:"has_rule_offer,omitempty"`
-	OfferUsed        bool   `json:"offer_used,omitempty"`
+	SuggestedCharter     string `json:"suggested_charter,omitempty"`
+	HasRuleOffer         bool   `json:"has_rule_offer,omitempty"`
+	RuleReviewCount      *int   `json:"rule_review_count,omitempty"` // nil when no review; zero is a completed review
+	RuleReviewUnanswered bool   `json:"rule_review_unanswered,omitempty"`
+	OfferUsed            bool   `json:"offer_used,omitempty"`
 	// GoalDigest also binds an assessment to the goal its run read. Older
 	// assessments without a digest have unknown goal freshness.
 	GoalDigest string `json:"goal_digest,omitempty"`
@@ -404,10 +407,12 @@ func ParseMissionRunOutput(workspaceID, sourceRunID, raw string) (MissionRunOutp
 			Assessment json.RawMessage `json:"assessment"`
 			Charter    json.RawMessage `json:"suggested_charter"`
 			Rules      json.RawMessage `json:"proposed_rules"`
+			Review     json.RawMessage `json:"rules_review"`
 		}
 		if err := json.Unmarshal([]byte(payload), &envelope); err != nil {
 			return out, fmt.Errorf("goal run output: %w", err)
 		}
+		out.RuleReview = envelope.Review
 		out.Summary = missionOneLine(envelope.Summary, missionSummaryMax)
 		out.Next = missionOneLine(envelope.Next, missionNextMax)
 		out.NextWhy = missionOneLine(envelope.NextWhy, missionSummaryMax)

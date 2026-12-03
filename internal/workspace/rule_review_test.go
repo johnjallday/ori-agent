@@ -62,6 +62,28 @@ func TestRuleReviewAcceptsExactTargetsOnly(t *testing.T) {
 	}
 }
 
+func TestRuleReviewDropLeavesCopiedRuleWaiting(t *testing.T) {
+	s, _, dir := newRuleTestStore(t)
+	if err := s.AddRule("ws1", ruleRevision(t, s), "Keep manifests"); err != nil {
+		t.Fatal(err)
+	}
+	view, _ := s.RuleView("ws1")
+	writeTestMemoryFile(t, dir, view.Raw+view.Entries[0].Render()+"\n")
+	r := manualReview(t, s)
+	if n, err := r.FinishAnswer(`{"rules_review":[{"kind":"drop","reason":"Manifest retired","targets":["r1"]}]}`); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	r.Close()
+	p, _ := s.RuleProposals("ws1")
+	if err := s.AcceptRuleProposals("ws1", ruleRevision(t, s), "", "", []string{p[0].ID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := s.RuleView("ws1")
+	if len(after.Entries) != 1 || after.Approved != 0 {
+		t.Fatal("drop activated a waiting copy", after)
+	}
+}
+
 func TestRuleReviewTidyRejectsWholeChangedSelection(t *testing.T) {
 	s, _, _ := newRuleTestStore(t)
 	for _, text := range []string{"A", "B"} {

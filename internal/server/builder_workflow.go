@@ -1075,6 +1075,7 @@ func (b *ServerBuilder) initializeMissionBridge() {
 	backlogService.SetEventBus(b.eventBus)
 	backlogService.SetSynchronizer(workspace.NewFileBacklogSynchronizer(b.workspaceStore))
 	bridge := workspacerun.NewMissionBridge(workspacerun.MissionBridgeConfig{
+		BeginRulesReview: b.beginDueRulesReview,
 		RunStore:         b.workspaceRunStore,
 		Service:          b.workspaceRunService,
 		WorkspaceStore:   b.workspaceStore,

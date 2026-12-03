@@ -32,6 +32,22 @@ func (b *ServerBuilder) reviewWorkspaceRules(ctx context.Context, snapshot strin
 	return response.Content, nil
 }
 
+// Begin only from the canonical folder record. A failed lookup is not proof a
+// project has no Home (the lean DB projection may lack that relationship).
+func (b *ServerBuilder) beginDueRulesReview(id string) (*workspace.RuleReview, error) {
+	if b.workspaceFileStore == nil {
+		return nil, nil
+	}
+	ws, err := b.workspaceFileStore.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	if ws.GetAssistantProjectLink() != nil {
+		return nil, nil
+	}
+	return workspace.NewMemoryStore(b.workspaceFileStore).BeginRuleReview(ws, false, b.latestReviewLook(id), time.Now())
+}
+
 // Use the completed look's receipt, not UpdatedAt (Keep or setup changes
 // that too). Linked folders have separate records in the same workspace.
 func (b *ServerBuilder) latestReviewLook(id string) time.Time {
