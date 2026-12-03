@@ -2,87 +2,76 @@
 
 package cliagent
 
+// These tests drive the real CLIs: every step spends tokens on the account the
+// CLI is logged in to, or on an API key in its environment. They build only
+// with the integration tag, and each one skips when its CLI is not installed:
+//
+//	go test -tags integration -run TestIntegration -v ./internal/cliagent/
+//
+// ORI_CLIAGENT_IT_BACKEND (claude, codex or gemini) picks the backend
+// TestIntegration_FullMicroStepTask runs on; without it, the first installed of
+// claude, codex and gemini.
+
 import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/johnjallday/ori-agent/internal/llm"
 )
 
+// integrationStepTimeout bounds one real CLI step: start-up, a tool call or
+// two, and the answer.
+const integrationStepTimeout = 2 * time.Minute
+
 // TestIntegration_ClaudeCLIStep runs a real Claude CLI step and validates output parsing.
-// Requires: `claude` CLI installed and ANTHROPIC_API_KEY set.
+// Requires: `claude` installed and logged in, or an Anthropic API key in its environment.
 func TestIntegration_ClaudeCLIStep(t *testing.T) {
-	if _, err := findCLI("claude"); err != nil {
-		t.Skip("claude CLI not found, skipping integration test")
-	}
-
-	tmpDir := t.TempDir()
-	adapter := NewClaudeCLIAdapter("")
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-
-	result, err := adapter.ExecuteStep(ctx, StepRequest{
-		Prompt:     "Create a file called hello.txt containing 'Hello from Claude CLI integration test'",
-		WorkingDir: tmpDir,
-		Budget: StepBudget{
-			MaxCostUSD: 0.10,
-		},
-	})
+	adapter, err := NewClaudeCLIAdapter(nil)
 	if err != nil {
-		t.Fatalf("ExecuteStep failed: %v", err)
+		t.Skipf("claude CLI not found, skipping integration test: %v", err)
 	}
-
-	if result.Status != StepCompleted {
-		t.Errorf("expected status %s, got %s (error: %s)", StepCompleted, result.Status, result.Error)
-	}
-
-	// Verify file was created
-	content, err := os.ReadFile(filepath.Join(tmpDir, "hello.txt"))
-	if err != nil {
-		t.Fatalf("expected hello.txt to be created: %v", err)
-	}
-	if len(content) == 0 {
-		t.Error("hello.txt is empty")
-	}
-
-	// Verify usage was tracked
-	if result.Usage.InputTokens == 0 && result.Usage.OutputTokens == 0 {
-		t.Error("expected non-zero token usage")
-	}
-
-	t.Logf("Claude step completed: %d input tokens, %d output tokens, cost $%.4f",
-		result.Usage.InputTokens, result.Usage.OutputTokens, result.Usage.CostUSD)
+	runFileCreatingStep(t, adapter, "haiku", "Claude")
 }
 
 // TestIntegration_CodexCLIStep runs a real Codex CLI step with workspace-write sandbox.
-// Requires: `codex` CLI installed and OPENAI_API_KEY set.
+// Requires: `codex` installed and logged in, or an OpenAI API key in its environment.
 func TestIntegration_CodexCLIStep(t *testing.T) {
-	if _, err := findCLI("codex"); err != nil {
-		t.Skip("codex CLI not found, skipping integration test")
+	adapter, err := NewCodexCLIAdapter(nil)
+	if err != nil {
+		t.Skipf("codex CLI not found, skipping integration test: %v", err)
 	}
+	runFileCreatingStep(t, adapter, "", "Codex")
+}
 
+// runFileCreatingStep asks the CLI to create one file in a temp folder and
+// checks the step completed, the file exists, and usage was parsed.
+func runFileCreatingStep(t *testing.T, adapter Adapter, model, label string) {
+	t.Helper()
 	tmpDir := t.TempDir()
-	adapter := NewCodexCLIAdapter("")
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), integrationStepTimeout)
 	defer cancel()
 
 	result, err := adapter.ExecuteStep(ctx, StepRequest{
-		Prompt:     "Create a file called hello.txt containing 'Hello from Codex CLI integration test'",
+		StepNumber: 1,
+		Prompt:     "Create a file called hello.txt containing 'Hello from " + label + " CLI integration test'",
 		WorkingDir: tmpDir,
+		Model:      model,
 		Budget: StepBudget{
-			MaxCostUSD: 0.10,
+			MaxCostUSD: 0.25,
+			Timeout:    integrationStepTimeout,
 		},
 	})
 	if err != nil {
 		t.Fatalf("ExecuteStep failed: %v", err)
 	}
-
 	if result.Status != StepCompleted {
-		t.Errorf("expected status %s, got %s (error: %s)", StepCompleted, result.Status, result.Error)
+		t.Fatalf("expected status %s, got %s (error: %s)", StepCompleted, result.Status, result.Error)
 	}
 
-	// Verify file was created
 	content, err := os.ReadFile(filepath.Join(tmpDir, "hello.txt"))
 	if err != nil {
 		t.Fatalf("expected hello.txt to be created: %v", err)
@@ -90,81 +79,105 @@ func TestIntegration_CodexCLIStep(t *testing.T) {
 	if len(content) == 0 {
 		t.Error("hello.txt is empty")
 	}
-
 	if result.Usage.InputTokens == 0 && result.Usage.OutputTokens == 0 {
 		t.Error("expected non-zero token usage")
 	}
-
-	t.Logf("Codex step completed: %d input tokens, %d output tokens",
-		result.Usage.InputTokens, result.Usage.OutputTokens)
+	t.Logf("%s step completed: %d input tokens, %d output tokens, cost $%.4f",
+		label, result.Usage.InputTokens, result.Usage.OutputTokens, result.Usage.CostUSD)
 }
 
-// TestIntegration_FullMicroStepTask runs a complete multi-step task against a real CLI.
-// Requires: at least one CLI installed with valid API key.
+// scriptedPlanner stands in for the planner's LLM, so the full-task test
+// spends tokens only on the CLI under test: the whole task is one step, a
+// step's summary is its output, and the task is done after that step.
+type scriptedPlanner struct{ mockProvider }
+
+func (p *scriptedPlanner) Chat(_ context.Context, req llm.ChatRequest) (*llm.ChatResponse, error) {
+	switch {
+	case strings.Contains(req.SystemPrompt, "task planner"):
+		task := ""
+		if len(req.Messages) > 0 {
+			task = req.Messages[0].Content
+		}
+		plan := `[{"step_number": 1, "description": ` + jsonString(task) + `, "expected_outcome": "Both files exist."}]`
+		return &llm.ChatResponse{Content: plan}, nil
+	case strings.Contains(req.SystemPrompt, "Evaluate whether"):
+		return &llm.ChatResponse{Content: `{"done": true, "rationale": "The single step ran."}`}, nil
+	default:
+		return &llm.ChatResponse{Content: "The step ran."}, nil
+	}
+}
+
+func jsonString(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`).Replace(s) + `"`
+}
+
+// integrationBackend is the installed backend the full-task test uses.
+func integrationBackend(t *testing.T, registry *CLIAgentRegistry) string {
+	t.Helper()
+	if chosen := strings.TrimSpace(os.Getenv("ORI_CLIAGENT_IT_BACKEND")); chosen != "" {
+		if !registry.IsAvailable(chosen) {
+			t.Skipf("ORI_CLIAGENT_IT_BACKEND=%s is not installed", chosen)
+		}
+		return chosen
+	}
+	for _, backend := range []string{BackendClaude, BackendCodex, BackendGemini} {
+		if registry.IsAvailable(backend) {
+			return backend
+		}
+	}
+	t.Skip("no CLI agents available, skipping integration test")
+	return ""
+}
+
+// TestIntegration_FullMicroStepTask runs a complete task through the
+// micro-step executor against a real CLI, with a scripted planner.
+// Requires: at least one CLI installed and logged in (or keyed).
 func TestIntegration_FullMicroStepTask(t *testing.T) {
 	registry := NewRegistry()
 	registry.AutoDetect()
-
-	available := registry.List()
-	if len(available) == 0 {
-		t.Skip("no CLI agents available, skipping integration test")
+	backend := integrationBackend(t, registry)
+	t.Logf("Using backend: %s", backend)
+	model := ""
+	if backend == BackendClaude {
+		model = "haiku"
 	}
 
-	backend := available[0].Backend
-	t.Logf("Using backend: %s", backend)
-
 	tmpDir := t.TempDir()
-
-	// Initialize git repo so diff detection works
-	invoker := &CLIInvoker{}
-	_ = invoker // just to show we have access
-
 	eventLogger := NewEventLogger(t.TempDir())
-	diffDetector := NewDiffDetector()
+	planner := NewStepPlanner(&scriptedPlanner{}, "scripted")
+	executor := NewMicroStepExecutor(registry, planner, eventLogger, NewDiffDetector(), nil)
 
-	// We need a real LLM provider for the planner, which we don't have in tests.
-	// Use nil planner — the executor will skip planning and run the prompt directly.
-	executor := NewMicroStepExecutor(registry, nil, eventLogger, diffDetector, nil)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*integrationStepTimeout)
 	defer cancel()
 
 	result, err := executor.Execute(ctx, TaskConfig{
-		CLIBackend:  backend,
-		Prompt:      "Create two files: 1) math.py with a function add(a, b) that returns a+b, and 2) test_math.py that imports math and tests the add function",
-		WorkingDir:  tmpDir,
-		MaxSteps:    3,
-		TokenBudget: 50000,
-		CostBudget:  0.50,
+		CLIBackend:    backend,
+		Model:         model,
+		Prompt:        "Create two files: 1) math.py with a function add(a, b) that returns a+b, and 2) test_math.py that imports math and tests the add function",
+		WorkingDir:    tmpDir,
+		MaxSteps:      3,
+		TokenBudget:   50000,
+		CostBudgetUSD: 0.50,
 	})
 	if err != nil {
 		t.Fatalf("Execute failed: %v", err)
 	}
-
-	t.Logf("Task result: status=%s, steps=%d, summary=%s",
-		result.Status, result.StepsExecuted, result.Summary)
+	t.Logf("Task result: status=%s, steps=%d, summary=%s", result.Status, result.StepsExecuted, result.Summary)
 
 	if result.Status != TaskCompleted && result.Status != TaskMaxStepsReached {
 		t.Errorf("unexpected status: %s (error: %s)", result.Status, result.Error)
 	}
-
 	if result.StepsExecuted == 0 {
 		t.Error("expected at least one step to execute")
 	}
-
-	// Check that files were created
 	for _, name := range []string{"math.py", "test_math.py"} {
 		if _, err := os.Stat(filepath.Join(tmpDir, name)); err != nil {
 			t.Errorf("expected %s to exist: %v", name, err)
 		}
 	}
-
-	// Verify events were logged
-	events := eventLogger.GetEvents(result.TaskID)
-	if len(events) == 0 {
+	if events := eventLogger.GetEvents(result.TaskID); len(events) == 0 {
 		t.Error("expected events to be logged")
 	}
-
 	t.Logf("Total usage: %d input, %d output tokens, $%.4f",
 		result.TotalUsage.InputTokens, result.TotalUsage.OutputTokens, result.TotalUsage.CostUSD)
 }
