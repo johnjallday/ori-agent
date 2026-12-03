@@ -311,8 +311,10 @@ func (s *Service) linkedViewOf(rec *Record) View {
 		v.StageLine = "Set up as confirmed. Nothing in the source folder was moved."
 		if placeReceipt(rec) {
 			// The folder has a place of its own: this report is its receipt
-			// (PRD 28), and nothing more is offered here.
+			// (PRD 28), and nothing more is offered here. The agent's plan
+			// words, about the way not taken, are not shown over it.
 			plan.Handoff = ""
+			plan.Words, plan.WordsRaw = "", ""
 			v.Plan = planViewOf(plan)
 			v.StageLine = rec.FolderName + " has a place of its own."
 			return v

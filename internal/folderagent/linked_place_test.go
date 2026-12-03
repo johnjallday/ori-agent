@@ -140,6 +140,13 @@ func TestLinkedPlace_HireAndBuildMakesTheReportAReceiptAndKeepsTheLink(t *testin
 	l.svc.deps.Folders = fakeFolders{}
 	root := demo(t)
 	key := l.link(t, "albums", root)
+	// The agent had planned the tools: its words must not end up on the receipt.
+	if _, err := l.svc.deps.Store.UpdateAt(key, func(r *Record) error {
+		r.Sections = &folderlook.Sections{Plan: "Connect {reaper-tools} first.", PlanSteps: []string{"reaper-tools"}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	card, err := l.svc.ChooseLinkedPlace(t.Context(), "me", key)
 	if err != nil || card == nil || card.FolderName != "Ori Music Demo" || card.Action != "Hire & build" {
 		t.Fatalf("card = %+v, %v", card, err)
@@ -176,8 +183,9 @@ func TestLinkedPlace_HireAndBuildMakesTheReportAReceiptAndKeepsTheLink(t *testin
 	}
 	if view.State != StateSetUp || view.Setup == nil || view.Setup.Receipt == nil || view.Setup.Receipt.Place == nil ||
 		view.Setup.Receipt.Place.ID != created.WorkspaceID || view.Setup.Receipt.Place.Route != "/workspaces/"+created.WorkspaceID ||
-		view.StageLine != "Ori Music Demo has a place of its own." || len(view.Actions) != 0 {
-		t.Fatalf("receipt view = %+v receipt %+v", view, view.Setup)
+		view.StageLine != "Ori Music Demo has a place of its own." || len(view.Actions) != 0 ||
+		view.Plan.Words != "" || view.Plan.WordsRaw != "" {
+		t.Fatalf("receipt view = %+v receipt %+v plan words %q", view, view.Setup, view.Plan.WordsRaw)
 	}
 	// The link that looked is untouched: still linked, still this record.
 	if _, err := l.svc.RecordAt("me", key); err != nil {
