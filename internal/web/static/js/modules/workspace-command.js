@@ -64,7 +64,12 @@ import {
 } from './linked-folder-looks.js';
 // What an empty roster says, wherever it is drawn (see hireOffer()): today's
 // words, or the linked folder a hire would look around (hire-starts-look).
-import { emptyRosterWords, showHireLookSentence } from './hire-look.js';
+import {
+  emptyRosterWords,
+  lookAroundNextAction,
+  lookAroundPending,
+  showHireLookSentence
+} from './hire-look.js';
 import { commanderWaitingForFiling } from './commander-speech.js';
 import { chatRefOf } from './folder-agent-chat.js';
 import { groundsLayout } from './hq-grounds-layout.js';
@@ -2707,6 +2712,37 @@ export class WorkspaceCommandView {
     return { ok: true };
   }
 
+  // lookAroundOffered says the folder is still offered Look around: the
+  // server named it, and no look has started since (hire-starts-look PRD 19).
+  lookAroundOffered(dirId) {
+    return lookAroundPending(this.page?.linkedLookOffer, this.linkedLookViews()).some(
+      folder => folder.id === dirId
+    );
+  }
+
+  // lookAroundFolder is the building's and the Next action bar's Look around:
+  // the Files row's own press and check (PRD 22). A look that cannot start
+  // says why where it was pressed: under the building, or in the bar.
+  async lookAroundFolder(dirId, trigger, where) {
+    if (this._lookAroundStarting) return;
+    this._lookAroundStarting = true;
+    let result;
+    try {
+      result = await this.runLinkedLook(dirId, trigger);
+    } finally {
+      this._lookAroundStarting = false;
+    }
+    this.lookAroundErrors ??= {};
+    delete this.lookAroundErrors[dirId];
+    if (!result?.ok) {
+      const error = result?.error || 'The look could not start.';
+      if (where === 'bar') this.workNotice = error;
+      else this.lookAroundErrors[dirId] = error;
+      this.announceRole(error);
+    }
+    this.render();
+  }
+
   // folderAgentView is the folder agent's view for the workspace shown, or null.
   folderAgentView() {
     const entry = this._folderAgent;
@@ -2877,7 +2913,13 @@ export class WorkspaceCommandView {
         this.viewMode === 'map' && page.documentsManager?.ownsReport(this.folderAgentView())
           ? null
           : this.folderAgentView(),
-      linkedLook: linkedLookNextAction(this.linkedLookViews(), this.workspaceId())
+      linkedLook: linkedLookNextAction(this.linkedLookViews(), this.workspaceId()),
+      lookAround: lookAroundNextAction(
+        page.linkedLookOffer,
+        this.linkedLookViews(),
+        this.workspaceId(),
+        this.commanderName()
+      )
     });
     view.narratedElsewhere = Array.isArray(page.tasks) && items.length !== page.tasks.length;
     return view;
@@ -3184,6 +3226,8 @@ export class WorkspaceCommandView {
     if (action.owner === 'folder_agent') return void this.openFolderAgent(trigger);
     if (action.owner === 'linked_look') {
       if (action.kind === 'ticket') return void this.openTicketsView?.(action.id);
+      if (action.kind === 'look_around')
+        return void this.lookAroundFolder(action.id, trigger, 'bar');
       return void this.page?.openLinkedReport?.(action.id, trigger);
     }
     if (action.owner === 'console' && action.kind === 'review' && this.updatesView())
@@ -6731,7 +6775,7 @@ export class WorkspaceCommandView {
     // PRD 8, 9).
     this.roleCreateLook = showHireLookSentence(
       document.getElementById('agentCreateDraftLook'),
-      groupHire ? null : this.page?.workspace
+      groupHire ? null : this.page?.linkedLookOffer
     );
     const portrait = document.getElementById('agentCreateDraftPortrait');
     if (portrait) portrait.innerHTML = '';
@@ -6950,6 +6994,10 @@ export class WorkspaceCommandView {
       // The agents live on the workspace record, so it is the record that is
       // re-read.
       await this.page?.loadWorkspace?.();
+      // Which folders have had no look comes with the folders' own read: a
+      // hire changes it (hire_look gives way to look_around), so it is read
+      // again rather than left saying what a hire would do.
+      void this.page?.loadDirectories?.();
       // The hire started the manager's look at linked folders: their
       // buildings and tickets say so without a visit to Files.
       if (Number(data?.looks_started) > 0) {
@@ -7182,7 +7230,7 @@ export class WorkspaceCommandView {
   // The empty roster's two lines for this workspace, from the server's answer
   // (hire-starts-look PRD 1 to 4). The Details page asks for them here too.
   emptyRosterWords() {
-    return emptyRosterWords(this.page?.workspace);
+    return emptyRosterWords(this.page?.linkedLookOffer);
   }
 
   emptyRosterHireHTML() {
@@ -10252,7 +10300,12 @@ export class WorkspaceCommandView {
           '%;--station-y:' +
           (pos.y * 100).toFixed(2) +
           '%" aria-label="' +
-          escapeHtml(review ? station.label + ' · ' + sign : accessibleParts.join(', ')) +
+          // A state whose press does something other than open the station
+          // names that action itself (a folder's Look around).
+          escapeHtml(
+            state.accessibleName ||
+              (review ? station.label + ' · ' + sign : accessibleParts.join(', '))
+          ) +
           '"' +
           (review
             ? ' aria-description="' + escapeHtml(accessibleParts.slice(1).join(', ')) + '"'
@@ -10363,17 +10416,26 @@ export class WorkspaceCommandView {
         defaultX: spot.x,
         defaultY: spot.y,
         // While its lead looks, or its report waits, the building says so
-        // (link-folder-look PRD 16, 17).
+        // (link-folder-look PRD 16, 17). A folder nobody looked at, in a
+        // workspace with a lead, is signed Look around (hire-starts-look).
         state: () =>
-          folderStationState(dir, { anchored, look: linkedLookSign(this.linkedLookFor(dir.id)) }),
+          folderStationState(dir, {
+            anchored,
+            look: linkedLookSign(this.linkedLookFor(dir.id)),
+            lookAround: this.lookAroundOffered(dir.id),
+            lookAroundError: this.lookAroundErrors?.[dir.id] || ''
+          }),
         // A folder that is away offers Relink, the action it already has. It
         // disables its trigger while the picker is open, so focus is put back
         // on the building (found again: the map may have repainted). A report
-        // that waits opens over the map; otherwise Files opens at the folder.
+        // that waits opens over the map; a folder signed Look around starts
+        // the look; otherwise Files opens at the folder.
         action: trigger => {
           if (dir.missing) return void this.relinkFolderBuilding(dir.id, trigger);
           if (linkedLookWords(this.linkedLookFor(dir.id))?.waiting)
             return void this.page?.openLinkedReport?.(dir.id, trigger);
+          if (this.lookAroundOffered(dir.id))
+            return void this.lookAroundFolder(dir.id, trigger, 'building');
           return this.openFilesAtFolder(dir.id);
         }
       };

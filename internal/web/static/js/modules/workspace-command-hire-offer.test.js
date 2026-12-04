@@ -190,7 +190,7 @@ test('filling a role re-reads the workspace so the hired agent replaces the offe
 // answer on the workspace; the hire button is unchanged.
 test('an empty roster names the linked folder a hire would look around', () => {
   const { view } = makeView({ roles: [role({ role_id: 'manager', label: 'Manager' })] });
-  view.page.workspace = { hire_look: [{ id: 'l1', name: 'Ori Music Demo' }] };
+  view.page.linkedLookOffer = { hire_look: [{ id: 'l1', name: 'Ori Music Demo' }] };
   for (const html of [view.renderGarrison(), view.renderMapAgentUnits([]), view.agentRowsHTML()]) {
     assert.match(html, /Ori Music Demo is linked\./);
     assert.match(html, /Hire a manager to look around it\./);
@@ -198,7 +198,7 @@ test('an empty roster names the linked folder a hire would look around', () => {
     assert.match(html, /Hire for Manager/);
   }
   assert.match(view.flowLeadHTML(null, []), /Hire a manager to look around it\./);
-  view.page.workspace = {
+  view.page.linkedLookOffer = {
     hire_look: [
       { id: 'l1', name: 'Ori Music Demo' },
       { id: 'l2', name: 'Stems' }
@@ -209,7 +209,7 @@ test('an empty roster names the linked folder a hire would look around', () => {
     /2 folders are linked\.[\s\S]*Hire a manager to look around them\./
   );
   // A name is text, never markup.
-  view.page.workspace = { hire_look: [{ id: 'l1', name: '<b>x</b>' }] };
+  view.page.linkedLookOffer = { hire_look: [{ id: 'l1', name: '<b>x</b>' }] };
   assert.match(view.renderGarrison(), /&lt;b&gt;x&lt;\/b&gt; is linked\./);
 });
 

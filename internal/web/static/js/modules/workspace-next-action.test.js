@@ -719,3 +719,38 @@ test('folderAgentWaiting says when, and for which workspace, the Commander waits
   assert.equal(folderAgentWaiting(null, 'w'), null);
   assert.equal(folderAgentWaiting(folderView({ state: 'looking' }), 'w'), null);
 });
+
+// hire-starts-look PRD 20: Look around takes only the place of "No open
+// work"; an open ticket, a waiting report or a look in progress comes first.
+test('Look around is offered only where the bar would say No open work', () => {
+  const lookAround = {
+    kind: 'look_around',
+    title: 'Ori Music Demo hasn’t been looked at.',
+    description: 'M can look around it and suggest what to set up. It reads names only.',
+    tone: 'neutral',
+    action: { owner: 'linked_look', kind: 'look_around', id: 'a', key: 'k', label: 'Look around' }
+  };
+  const idle = { workspaceId: 'w', tasks: { state: 'ready', items: [] }, console: absent };
+  assert.equal(resolve(idle).kind, 'idle');
+  const offered = resolve({ ...idle, lookAround });
+  assert.equal(offered.kind, 'look_around');
+  assert.equal(offered.title, lookAround.title);
+  assert.deepEqual(offered.action, lookAround.action);
+  // Real work keeps its place.
+  const ticket = { ...idle, tasks: { state: 'ready', items: [task('pending', 'open')] } };
+  assert.deepEqual(resolve({ ...ticket, lookAround }), resolve(ticket));
+  const linkedLook = {
+    kind: 'linked_look',
+    ticketId: 't',
+    title: 'M looked around Stems',
+    description: '',
+    tone: 'attention',
+    action: { owner: 'linked_look', kind: 'review', id: 'b', key: 'r', label: 'Review' }
+  };
+  assert.equal(resolve({ ...idle, linkedLook, lookAround }).kind, 'linked_look');
+  // Still loading tickets: no offer yet.
+  assert.notEqual(
+    resolve({ workspaceId: 'w', tasks: { state: 'loading' }, console: absent, lookAround }).kind,
+    'look_around'
+  );
+});

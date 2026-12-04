@@ -4948,7 +4948,7 @@ export class WorkspaceDetailPage {
             'modern-btn modern-btn-primary modern-btn-sm'
           ) || '';
         // The same two lines the Map shows (hire-starts-look PRD 4).
-        const words = emptyRosterWords(this.workspace);
+        const words = emptyRosterWords(this.linkedLookOffer);
         this.elements.agentsList.innerHTML = `
           <div class="workspace-detail-empty">
             <strong>${this.escapeHtml(words.heading)}</strong> ${this.escapeHtml(words.line)}
@@ -6921,7 +6921,7 @@ export class WorkspaceDetailPage {
     // (hire-starts-look PRD 7, 8). A loose Add to Workspace says nothing.
     this.addAgentLook = showHireLookSentence(
       document.getElementById('workspace-detail-add-agent-look'),
-      roleId ? this.workspace : null
+      roleId ? this.linkedLookOffer : null
     );
     const workspaceId = this.workspaceId;
     const generation = (this.staffingGeneration = (this.staffingGeneration || 0) + 1);
@@ -16799,6 +16799,15 @@ export class WorkspaceDetailPage {
 
   publishDirectorySnapshot(workspace, request) {
     if (!this.isResourceRequestCurrent(request)) return;
+    // Which linked folders have had no look (hire-starts-look). Only this
+    // read carries it: the full workspace read does not, so it is kept apart
+    // from this.workspace, which that read replaces. Each answer replaces the
+    // last; a key the server left out no longer applies.
+    if (workspace && typeof workspace === 'object' && workspace !== this.workspace)
+      this.linkedLookOffer = {
+        hire_look: Array.isArray(workspace.hire_look) ? workspace.hire_look : [],
+        look_around: Array.isArray(workspace.look_around) ? workspace.look_around : []
+      };
     // A newer workspace read already supplied fresher directory metadata.
     // Derive this panel from it rather than rolling shared fields back.
     if (this.workspace && this._workspaceMetadataRevision > request.sequence)

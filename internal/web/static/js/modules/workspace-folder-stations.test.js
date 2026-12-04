@@ -66,6 +66,37 @@ test('what a building says', () => {
   assert.equal(folderStationKey('d1'), 'folder:d1');
 });
 
+// hire-starts-look PRD 19, 22, 25: a folder nobody looked at is signed Look
+// around and named for what its press does; a look that could not start says
+// why there. A missing folder keeps Relink; a look under way keeps its sign;
+// the anchored folder is never offered.
+test('a folder nobody looked at is signed Look around', () => {
+  const offered = folderStationState(dir('Ori Music Demo', { access: 'read' }), {
+    lookAround: true
+  });
+  assert.deepEqual(offered, {
+    sign: 'Look around',
+    value: 'Linked folder · read only · Look around',
+    accessibleName: 'Look around Ori Music Demo'
+  });
+  const refused = folderStationState(dir('Stems'), { lookAround: true, lookAroundError: 'No.' });
+  assert.equal(refused.accessibleName, 'Look around Stems, No.');
+  assert.equal(refused.description, 'No.');
+  assert.equal(refused.tone, 'attention');
+  assert.equal(
+    folderStationState(dir('a', { missing: true }), { lookAround: true }).sign,
+    'Folder not found'
+  );
+  assert.equal(
+    folderStationState(dir('a'), { lookAround: true, look: 'Looking…' }).sign,
+    'Looking…'
+  );
+  assert.equal(
+    folderStationState(dir('a'), { lookAround: true, anchored: true }).sign,
+    'Anchored folder'
+  );
+});
+
 test('new buildings stand apart at the left, above the bottom controls', () => {
   const spots = [0, 1, 2, 3, 4].map(folderStationPosition);
   for (const spot of spots) {

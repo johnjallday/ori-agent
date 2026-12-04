@@ -26,6 +26,47 @@ export function lookAroundFolders(workspace) {
 }
 
 /**
+ * The folders still offered Look around: the server's answer, less any folder
+ * whose look has started since (its report is in `views`). Link order, so the
+ * first is the oldest link (PRD 21).
+ */
+export function lookAroundPending(workspace, views) {
+  const looked = new Set((Array.isArray(views) ? views : []).map(view => String(view?.link || '')));
+  return lookAroundFolders(workspace).filter(folder => !looked.has(folder.id));
+}
+
+/**
+ * The Next action bar's offer of the oldest folder nobody looked at, or null
+ * (PRD 20, 21). The resolver puts it where the bar would otherwise say "No
+ * open work", so real work always comes first.
+ */
+export function lookAroundNextAction(workspace, views, workspaceId, agentName) {
+  const pending = lookAroundPending(workspace, views);
+  if (!pending.length) return null;
+  const folder = pending[0];
+  const more = pending.length - 1;
+  const agent = String(agentName || '').trim() || 'The manager';
+  return {
+    kind: 'look_around',
+    title: `${folder.name} hasn’t been looked at.`,
+    description: [
+      `${agent} can look around it and suggest what to set up. It reads names only.`,
+      more ? `${more} more folder${more === 1 ? ' hasn’t' : 's haven’t'} been looked at.` : ''
+    ]
+      .filter(Boolean)
+      .join(' '),
+    tone: 'neutral',
+    action: {
+      owner: 'linked_look',
+      kind: 'look_around',
+      id: folder.id,
+      key: `linked-look:look-around:${workspaceId}:${folder.id}`,
+      label: 'Look around'
+    }
+  };
+}
+
+/**
  * The empty state's two lines: the folder a hire would look around, or today's
  * words when there is none (PRD 1 to 3). Every place that shows the empty
  * state uses these.

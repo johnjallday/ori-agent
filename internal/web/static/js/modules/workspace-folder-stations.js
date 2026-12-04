@@ -42,7 +42,10 @@ export function folderBuildings({ directories, loaded, anchorId = '' }) {
  * the sign of its lead's look while it has something to say ("Looking…",
  * "Report ready"; link-folder-look), '' otherwise.
  */
-export function folderStationState(dir, { anchored = false, look = '' } = {}) {
+export function folderStationState(
+  dir,
+  { anchored = false, look = '', lookAround = false, lookAroundError = '' } = {}
+) {
   if (dir.missing)
     return {
       sign: 'Folder not found',
@@ -56,6 +59,18 @@ export function folderStationState(dir, { anchored = false, look = '' } = {}) {
       sign: look,
       value: `${sign} · ${look}`,
       ...(look === 'Report ready' ? { tone: 'attention' } : {})
+    };
+  // A folder nobody looked at in a workspace with a lead: pressing it starts
+  // the look, and its name says so (hire-starts-look PRD 19). A look that
+  // could not start says why here, where it was pressed (PRD 22).
+  if (lookAround && !anchored)
+    return {
+      sign: 'Look around',
+      value: `${sign} · Look around`,
+      accessibleName: [`Look around ${dir.name || 'this folder'}`, lookAroundError]
+        .filter(Boolean)
+        .join(', '),
+      ...(lookAroundError ? { description: lookAroundError, tone: 'attention' } : {})
     };
   return { sign, value: sign };
 }
