@@ -35,7 +35,7 @@ func (h *hireHost) Folder(owner, id, link string) (string, string, bool) {
 }
 
 func (h *hireHost) add(link, root string) {
-	h.linkedHost.set(func() { h.linkedHost.links[link] = root })
+	h.set(func() { h.links[link] = root })
 	h.mu.Lock()
 	h.order = append(h.order, link)
 	h.mu.Unlock()

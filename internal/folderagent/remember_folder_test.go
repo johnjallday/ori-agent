@@ -23,12 +23,12 @@ func lookWithWords(t *testing.T, root, whatItIs string) (*linkedHarness, RecordK
 	return l, key, view
 }
 
-func stepOf(view View, handle string) (bool, bool, string) {
+func rememberStepOf(view View) (bool, bool, string) {
 	if view.Plan == nil {
 		return false, false, ""
 	}
 	for _, s := range view.Plan.Steps {
-		if s.Handle == handle {
+		if s.Handle == StepRemember {
 			return true, s.Chosen, s.Why
 		}
 	}
@@ -52,7 +52,7 @@ func lineOf(view View, kind string) (string, string, bool) {
 // itself saved nothing.
 func TestRemember_OfferedTickedWithTheSentence(t *testing.T) {
 	l, _, view := lookWithWords(t, oneSong(t, "Night Drive"), "One REAPER song in progress.")
-	offered, chosen, why := stepOf(view, StepRemember)
+	offered, chosen, why := rememberStepOf(view)
 	if !offered || !chosen || why != "What Night Drive is: One REAPER song in progress." {
 		t.Fatalf("step = %v %v %q; steps %+v", offered, chosen, why, view.Plan.Steps)
 	}
@@ -114,7 +114,7 @@ func TestRemember_NotOfferedWithoutAGoodSentence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if offered, _, _ := stepOf(view, StepRemember); offered {
+	if offered, _, _ := rememberStepOf(view); offered {
 		t.Fatal("a look with no model offers the step")
 	}
 	for name, words := range map[string]string{
@@ -122,7 +122,7 @@ func TestRemember_NotOfferedWithoutAGoodSentence(t *testing.T) {
 		"sentences": "One song. Two takes. Three mixes. Four notes.",
 	} {
 		_, _, view := lookWithWords(t, oneSong(t, "Night Drive"), words)
-		if offered, _, _ := stepOf(view, StepRemember); offered {
+		if offered, _, _ := rememberStepOf(view); offered {
 			t.Fatalf("%s: offered %q", name, words)
 		}
 	}
@@ -132,7 +132,7 @@ func TestRemember_NotOfferedWithoutAGoodSentence(t *testing.T) {
 // the fed folder's own report never offers it (PRD 44).
 func TestRemember_APlaceOfItsOwnExcludesItAndAFedFolderNeverHasIt(t *testing.T) {
 	l, key, view := lookWithWords(t, demo(t), "Albums and picker songs, mostly REAPER.")
-	if offered, chosen, _ := stepOf(view, StepRemember); !offered || chosen {
+	if offered, chosen, _ := rememberStepOf(view); !offered || chosen {
 		t.Fatalf("with a place of its own ticked by default: offered %v chosen %v", offered, chosen)
 	}
 	both := BuildPlan(*mustRecord(t, l, key), []string{HandlePlace, StepRemember})

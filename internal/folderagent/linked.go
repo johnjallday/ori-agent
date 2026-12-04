@@ -43,7 +43,7 @@ const StartedByHire = "hire"
 // workspace has no lead, is not ordinary, the folder cannot be identified, or
 // the link already has a record.
 func (s *Service) StartLinked(ctx context.Context, owner, workspaceID, link string) (bool, error) {
-	return s.startLinked(ctx, owner, workspaceID, link, "")
+	return s.startLinked(owner, workspaceID, link, "")
 }
 
 // UnlookedFolder is a linked folder that has had no look and could get one.
@@ -95,7 +95,7 @@ func (s *Service) StartHired(ctx context.Context, owner, workspaceID string) int
 	}
 	started := 0
 	for _, folder := range s.Unlooked(owner, workspaceID) {
-		ok, err := s.startLinked(ctx, owner, workspaceID, folder.ID, StartedByHire)
+		ok, err := s.startLinked(owner, workspaceID, folder.ID, StartedByHire)
 		if err != nil {
 			logger.Warn("Could not start the look at a linked folder after a hire", logger.Fields{"workspace_id": workspaceID, "link": folder.ID, "error": err.Error()})
 		}
@@ -106,7 +106,7 @@ func (s *Service) StartHired(ctx context.Context, owner, workspaceID string) int
 	return started
 }
 
-func (s *Service) startLinked(ctx context.Context, owner, workspaceID, link, startedBy string) (bool, error) {
+func (s *Service) startLinked(owner, workspaceID, link, startedBy string) (bool, error) {
 	if s == nil || s.deps.Store == nil || s.deps.Tickets == nil || s.deps.LinkedLead == nil || s.deps.LinkedFolder == nil {
 		return false, ErrUnavailable
 	}
