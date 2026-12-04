@@ -79,7 +79,7 @@ export function openSelectedGroupDialog({ selection, parentId, parentName, onCre
         if (twin?.action === 'restored') {
           finished = true;
           status.textContent = 'Opening the group you brought back…';
-          window.location.assign(restoredWorkspaceRoute(twin.workspaceId));
+          window.location.assign(restoredWorkspaceRoute(twin));
           return;
         }
         if (!twin) {

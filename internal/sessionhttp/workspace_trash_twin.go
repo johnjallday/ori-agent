@@ -33,10 +33,13 @@ const trashTwinConflictType = "trash_twin"
 
 // trashTwin is the restorable workspace in the Trash a create would shadow.
 type trashTwin struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Kind      string `json:"kind"`
-	DeletedAt string `json:"deleted_at,omitempty"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	// FolderSlug is the folder name it comes back under, which is how its
+	// page is addressed after "Bring it back".
+	FolderSlug string `json:"folder_slug,omitempty"`
+	DeletedAt  string `json:"deleted_at,omitempty"`
 	// Anchored: the workspace worked in a folder outside the Workspace
 	// Directory. Deleting it removed it from Ori; that folder never moved and
 	// is still on the Mac, so "is in Trash" is the wrong phrase for it.
@@ -97,7 +100,7 @@ func (h *Handler) findTrashTwin(ctx context.Context, name, folderName string, ki
 		}
 		_, trashedPath := workspaceTrashPaths(full)
 		best = &trashTwin{
-			ID: full.ID, Name: full.Name, Kind: string(normalizedKind(full.Kind)),
+			ID: full.ID, Name: full.Name, Kind: string(normalizedKind(full.Kind)), FolderSlug: full.FolderSlug,
 			Anchored: trashedPath == "" || agentworkspace.ShapeFromSharedData(full.SharedData) == agentworkspace.ShapeAnchored,
 		}
 		if !deletedAt.IsZero() {

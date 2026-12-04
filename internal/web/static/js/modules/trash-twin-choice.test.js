@@ -91,6 +91,8 @@ test('a create refusal carries its twin', () => {
   assert.equal(trashTwinFromRefusal(null), null);
 });
 
-test('a restored workspace opens by its ID', () => {
-  assert.equal(restoredWorkspaceRoute('ws 1'), '/workspaces/ws%201');
+test('a restored workspace opens by its folder name, or Home without one', () => {
+  assert.equal(restoredWorkspaceRoute({ folderSlug: 'portfolio' }), '/workspaces/portfolio');
+  assert.equal(restoredWorkspaceRoute({ folderSlug: '' }), '/');
+  assert.equal(restoredWorkspaceRoute(null), '/');
 });

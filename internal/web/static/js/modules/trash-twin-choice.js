@@ -15,6 +15,8 @@
  * and focus returns to the control that opened it.
  */
 
+import { workspaceRootURL } from './workspace-routes.js';
+
 export const TRASH_TWIN_START_FRESH = 'start_fresh';
 
 function formatDeletedDate(iso, now) {
@@ -205,7 +207,12 @@ export function askTrashTwin(twin, { opener = null, fetcher = fetch, doc = docum
       freshButton.disabled = false;
       restoreButton.textContent = 'Bring it back';
       if (result.ok) {
-        finish({ action: 'restored', workspaceId: twin.id, body: result.body });
+        finish({
+          action: 'restored',
+          workspaceId: twin.id,
+          folderSlug: String(twin.folder_slug || ''),
+          body: result.body
+        });
         return;
       }
       error.textContent = result.reason;
@@ -231,12 +238,17 @@ export async function resolveTrashTwin(request, options = {}) {
 }
 
 /**
- * Where a restored workspace opens: its page, by ID.
+ * Where a restored workspace opens. Workspace pages are addressed by folder
+ * name, which a restore keeps; without one, Home.
  *
- * @param {string} workspaceId
+ * @param {{folderSlug?: string}} choice - A `restored` result from the choice.
  */
-export function restoredWorkspaceRoute(workspaceId) {
-  return `/workspaces/${encodeURIComponent(String(workspaceId || ''))}`;
+export function restoredWorkspaceRoute(choice) {
+  try {
+    return workspaceRootURL(String(choice?.folderSlug || ''));
+  } catch {
+    return '/';
+  }
 }
 
 if (typeof window !== 'undefined') {

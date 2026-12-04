@@ -55,7 +55,8 @@ func TestCreateOverATwinAsksFirstAndStartFreshContinues(t *testing.T) {
 		t.Fatalf("create over a twin = %d: %s", w.Code, w.Body.String())
 	}
 	twin := twinOf(t, response)
-	if twin["id"] != twinID || twin["name"] != "Portfolio" || twin["kind"] != "workspace" || twin["deleted_at"] == "" || twin["anchored"] != false {
+	if twin["id"] != twinID || twin["name"] != "Portfolio" || twin["kind"] != "workspace" || twin["folder_slug"] != "portfolio" ||
+		twin["deleted_at"] == "" || twin["anchored"] != false {
 		t.Fatalf("twin = %v", twin)
 	}
 	if env.workspaceCount(t) != before || len(env.h.agentStore.ListAgents()) != agentsBefore {

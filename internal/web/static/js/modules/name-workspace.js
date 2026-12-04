@@ -147,7 +147,7 @@ function mount(dialog) {
           if (twin?.action === 'restored') {
             finished = true;
             status.textContent = 'Opening the workspace you brought back…';
-            window.location.assign(restoredWorkspaceRoute(twin.workspaceId));
+            window.location.assign(restoredWorkspaceRoute(twin));
             return;
           }
           if (!twin) {

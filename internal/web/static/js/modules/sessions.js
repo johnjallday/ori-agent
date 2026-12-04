@@ -4414,9 +4414,16 @@ const sessionManager = {
   },
 
   // "Bring it back" restored the workspace in the Trash instead of creating
-  // one: close the form and open the restored workspace.
-  openRestoredTrashTwin(workspaceId) {
-    this.openImportedWorkspace(workspaceId);
+  // one: close the form and open the restored workspace, by its folder name
+  // (workspace pages are addressed by slug, not ID).
+  openRestoredTrashTwin(choice, trashTwinChoice) {
+    const modalElement = document.getElementById('addFolderModal');
+    const modals = typeof bootstrap === 'undefined' ? window.bootstrap : bootstrap;
+    modals?.Modal?.getInstance?.(modalElement)?.hide?.();
+    this.resetAddWorkspaceModalForm?.();
+    window.location.href = trashTwinChoice?.restoredWorkspaceRoute
+      ? trashTwinChoice.restoredWorkspaceRoute(choice)
+      : '/';
   },
 
   openImportedWorkspace(workspaceId) {
@@ -20708,7 +20715,7 @@ const sessionManager = {
           )
             return;
           if (choice?.action === 'restored') {
-            this.openRestoredTrashTwin(choice.workspaceId);
+            this.openRestoredTrashTwin(choice, trashTwinChoice);
             return;
           }
           if (!choice) return;
@@ -20992,7 +20999,7 @@ const sessionManager = {
         if (lateTwin) {
           const choice = await trashTwinChoice.askTrashTwin(lateTwin, { opener: nameInput });
           if (choice?.action === 'restored') {
-            this.openRestoredTrashTwin(choice.workspaceId);
+            this.openRestoredTrashTwin(choice, trashTwinChoice);
             return;
           }
           if (choice?.action !== 'fresh') return;
