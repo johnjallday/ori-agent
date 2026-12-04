@@ -17,6 +17,18 @@ const FOLDER_PLUS =
   '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>' +
   '<path d="M12 10.5v5M9.5 13h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
 
+const COPY_PAGES = `<svg class="ws-add-pictogram" viewBox="0 0 48 48" width="52" height="52" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+  <path d="M10 35H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h18l5 5"/>
+  <path d="M16 12h17l8 8v22a2 2 0 0 1-2 2H16a2 2 0 0 1-2-2V14a2 2 0 0 1 2-2Z" fill="currentColor" fill-opacity=".14"/>
+  <path d="M32 12v9h9M21 28h13M21 34h9"/>
+</svg>`;
+
+const LINKED_FOLDER = `<svg class="ws-add-pictogram ws-add-pictogram--link" viewBox="0 0 48 48" width="52" height="52" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+  <path d="M3 18V10a3 3 0 0 1 3-3h11l5 5h17a3 3 0 0 1 3 3v3"/>
+  <rect x="3" y="17" width="42" height="24" rx="3" fill="currentColor" fill-opacity=".14"/>
+  <path transform="translate(12 17)" d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+</svg>`;
+
 /** The icon-only button. Its name and tooltip are the same words. */
 export function addFilesButtonHTML() {
   return `<button type="button" class="ws-cmd-nav-btn ws-cmd-add-files" data-cmd-add-files aria-haspopup="dialog" aria-label="${ADD_FILES_LABEL}" title="${ADD_FILES_LABEL}">${FOLDER_PLUS}</button>`;
@@ -44,7 +56,7 @@ export function addDialogBodyHTML({ commander, preview, local, songsFirst, copyF
     `<p class="ws-add-who" id="ws-add-files-who">${text(addedFilesSentence(commander))}</p>` +
     '<div class="ws-add-choices">' +
     '<section class="ws-add-choice" aria-labelledby="ws-add-copy-title">' +
-    '<h3 id="ws-add-copy-title">Copy into this workspace</h3>' +
+    `<h3 id="ws-add-copy-title">${COPY_PAGES}Copy into this workspace</h3>` +
     '<p>Ori keeps its own copy. The original stays where it is, untouched.</p>' +
     `<p class="ws-add-where">Shows under ${text(where.copy)}</p>` +
     '<div class="ws-add-actions">' +
@@ -54,7 +66,7 @@ export function addDialogBodyHTML({ commander, preview, local, songsFirst, copyF
       : '') +
     '</div></section>' +
     '<section class="ws-add-choice" aria-labelledby="ws-add-link-title">' +
-    '<h3 id="ws-add-link-title">Link a folder</h3>' +
+    `<h3 id="ws-add-link-title">${LINKED_FOLDER}Link a folder</h3>` +
     `<p>${text(linkFolderSentence(commander, preview))}</p>` +
     `<p class="ws-add-where">Shows under ${text(where.link)}</p>` +
     '<div class="ws-add-actions">' +

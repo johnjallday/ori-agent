@@ -11813,15 +11813,27 @@ body:not(
 }
 .ws-add-choice {
   display: grid;
-  align-content: start;
+  /* Share heading, description, location and action rows across adjacent cards. */
+  grid-row: span 4;
+  grid-template-rows: subgrid;
   gap: 8px;
   padding: 16px;
   border: 1px solid var(--ws-line);
   background: var(--ws-panel);
 }
 .ws-add-choice h3 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   margin: 0;
   font-size: 17px;
+}
+.ws-add-pictogram {
+  flex: none;
+  color: var(--ws-faction);
+}
+.ws-add-pictogram--link {
+  color: var(--ws-keeper);
 }
 .ws-add-choice p {
   margin: 0;
@@ -11834,6 +11846,7 @@ body:not(
 .ws-add-actions {
   display: flex;
   flex-wrap: wrap;
+  align-self: start;
   gap: 8px;
   margin-top: 4px;
 }
