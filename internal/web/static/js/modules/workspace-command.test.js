@@ -13524,3 +13524,19 @@ test('the user dashboard tab hides plugin dashboard frames and messages', async 
     }
   );
 });
+
+// home-songs-first: the map's stored-files building names the section it
+// opens: "Home files and notes" on a Home whose Files lists its songs first,
+// decided by the Files view once it has read the marks, and "Stored in Ori"
+// everywhere else.
+test('the stored-files building names the section Files opens it at', () => {
+  const command = Object.create(WorkspaceCommandView.prototype);
+  command.page = {};
+  command.fileRowData = () => [];
+  assert.equal(command.storedFilesStation().label, 'Stored in Ori');
+  command.fileTreeHome = true;
+  assert.equal(command.storedFilesStation().label, 'Home files and notes');
+  // The plugin turned off since the page loaded: the Files view's marks say so.
+  command.filesView = { songsFirst: () => false };
+  assert.equal(command.storedFilesStation().label, 'Stored in Ori');
+});

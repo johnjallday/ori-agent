@@ -8,6 +8,7 @@ import { chromeText as text } from './workspace-command-chrome.js';
 import { workspaceOverlayCoordinator } from './workspace-overlay-coordinator.js';
 import { supportsFolderCopy, openCopyFolder } from './workspace-folder-copy.js';
 import { addedFilesSentence, linkFolderSentence } from './workspace-link-folder.js';
+import { HOME_FILES, OTHER_FOLDERS } from './workspace-files-songs.js';
 
 export const ADD_FILES_LABEL = 'Add files or a folder';
 
@@ -21,21 +22,31 @@ export function addFilesButtonHTML() {
   return `<button type="button" class="ws-cmd-nav-btn ws-cmd-add-files" data-cmd-add-files aria-haspopup="dialog" aria-label="${ADD_FILES_LABEL}" title="${ADD_FILES_LABEL}">${FOLDER_PLUS}</button>`;
 }
 
+// Where Files shows what the dialog adds: a copy, and a linked folder. On a
+// Home whose Files lists its songs first they are its "Home files and notes"
+// and "Other folders" (home-songs-first); elsewhere Files names linked folders
+// by where this browser runs.
+export function addedWhere({ local, songsFirst }) {
+  if (songsFirst) return { copy: HOME_FILES, link: OTHER_FOLDERS };
+  return { copy: 'Stored in Ori', link: local ? 'Folders on this Mac' : 'Linked folders' };
+}
+
 /**
  * The dialog's body. `commander` is the commander's name or ''; `preview` is
  * the server's `link_access`; `local` says whether Files calls linked folders
- * "Folders on this Mac"; `copyFolder` whether this workspace can copy a
- * folder in; `feedHome` whether it is a Home that can be fed from a folder.
+ * "Folders on this Mac"; `songsFirst` whether Files lists this Home's songs
+ * first; `copyFolder` whether this workspace can copy a folder in; `feedHome`
+ * whether it is a Home that can be fed from a folder.
  */
-export function addDialogBodyHTML({ commander, preview, local, copyFolder, feedHome }) {
-  const where = local ? 'Folders on this Mac' : 'Linked folders';
+export function addDialogBodyHTML({ commander, preview, local, songsFirst, copyFolder, feedHome }) {
+  const where = addedWhere({ local, songsFirst });
   return (
     `<p class="ws-add-who" id="ws-add-files-who">${text(addedFilesSentence(commander))}</p>` +
     '<div class="ws-add-choices">' +
     '<section class="ws-add-choice" aria-labelledby="ws-add-copy-title">' +
     '<h3 id="ws-add-copy-title">Copy into this workspace</h3>' +
     '<p>Ori keeps its own copy. The original stays where it is, untouched.</p>' +
-    '<p class="ws-add-where">Shows under Stored in Ori</p>' +
+    `<p class="ws-add-where">Shows under ${text(where.copy)}</p>` +
     '<div class="ws-add-actions">' +
     '<button type="button" class="ws-cmd-nav-btn" data-add-copy-files aria-describedby="ws-add-copy-title">Choose files…</button>' +
     (copyFolder
@@ -45,7 +56,7 @@ export function addDialogBodyHTML({ commander, preview, local, copyFolder, feedH
     '<section class="ws-add-choice" aria-labelledby="ws-add-link-title">' +
     '<h3 id="ws-add-link-title">Link a folder</h3>' +
     `<p>${text(linkFolderSentence(commander, preview))}</p>` +
-    `<p class="ws-add-where">Shows under ${text(where)}</p>` +
+    `<p class="ws-add-where">Shows under ${text(where.link)}</p>` +
     '<div class="ws-add-actions">' +
     '<button type="button" class="ws-cmd-nav-btn" data-add-link aria-describedby="ws-add-link-title">Choose a folder…</button>' +
     '</div></section></div>' +
@@ -145,6 +156,7 @@ export class AddFilesDialog {
       commander: this.command.commanderName?.() || '',
       preview: ws.link_access,
       local: this.local,
+      songsFirst: !!this.command.filesSongsFirst?.(),
       copyFolder: supportsFolderCopy(ws),
       feedHome: !!this.command.canFeedHome?.()
     });
@@ -161,8 +173,8 @@ export class AddFilesDialog {
       if (local === this.local) return;
       this.local = local;
       const where = this.node.querySelector('[aria-labelledby="ws-add-link-title"] .ws-add-where');
-      if (where)
-        where.textContent = `Shows under ${local ? 'Folders on this Mac' : 'Linked folders'}`;
+      const songsFirst = !!this.command.filesSongsFirst?.();
+      if (where) where.textContent = `Shows under ${addedWhere({ local, songsFirst }).link}`;
     } catch {
       /* "Linked folders" stays; it is what Files says when it cannot tell. */
     }

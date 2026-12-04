@@ -11,8 +11,10 @@ import {
   filesToRows,
   FILE_PREVIEW_LIMIT,
   loadWorkspaceContents,
-  loadLinkedPage
+  loadLinkedPage,
+  sectionKey
 } from './home-tree-sources.js';
+import { groupRow, songRow } from './workspace-files-songs.js';
 
 const text = body => async () => new Response(body);
 const note = {
@@ -189,11 +191,14 @@ test('a failed optional Home marks read leaves the directory listing and its sel
 });
 
 // home-song-tree R9 to R14: a declared tree's columns come from the marks
-// answer; values show only on rows Files marks as songs, formatted by the
-// Project shelf's code, and an unknown value is an empty cell.
+// answer; values show only on song rows, formatted by the Project shelf's
+// code, and an unknown value is an empty cell. A song row carries its own
+// numbers from the Home's song list (home-songs-first).
 const TREE_MARKS = {
   songs: { 'song-ws': 'ref' },
   projects: { stamp: 'entry-1' },
+  feeds: { station: 'anchor' },
+  words: { noun: 'Song', noun_plural: 'Songs' },
   tree: {
     columns: [
       { id: 'last_saved', label: 'Last saved', kind: 'last_saved' },
@@ -201,17 +206,36 @@ const TREE_MARKS = {
       { id: 'length_seconds', label: 'Length', kind: 'length' },
       { id: 'track_count', label: 'Tracks', kind: 'track_count' }
     ]
-  },
-  values: {
-    songs: {
-      'song-ws': {
-        last_saved_at: new Date().toISOString(),
-        facts: { tempo_bpm: 92, tempo_varies: true, length_seconds: 221, track_count: 14 }
-      }
-    },
-    projects: { 'entry-1': { facts: { track_count: 3 } } }
   }
 };
+const SONG_VALUES = {
+  entry_id: 'e-1',
+  format: 'reaper',
+  last_saved_at: new Date().toISOString(),
+  facts: { tempo_bpm: 92, tempo_varies: true, length_seconds: 221, track_count: 14 }
+};
+const SPARSE_VALUES = { entry_id: 'entry-1', facts: { track_count: 3 } };
+const setUpSong = (extra = {}) =>
+  songRow('home', {
+    entry_id: 'e-1',
+    name: 'Album-1',
+    connection: 'connected',
+    workspace_id: 'song-ws',
+    state: 'available',
+    place: { workspace_id: 'song-ws', dir_id: 'ref', path: '' },
+    values: SONG_VALUES,
+    ...extra
+  });
+const notSetUpSong = (extra = {}) =>
+  songRow('home', {
+    entry_id: 'entry-1',
+    name: 'Album-2',
+    connection: 'catalog_only',
+    state: 'available',
+    place: { workspace_id: 'station', dir_id: 'anchor', path: 'Albums/Album-2' },
+    values: SPARSE_VALUES,
+    ...extra
+  });
 
 test('a declared tree’s columns come only from the marks answer', () => {
   assert.equal(treeColumns(null), null);
@@ -225,32 +249,33 @@ test('a declared tree’s columns come only from the marks answer', () => {
 
 test('a song row’s values are written as the shelf writes them, unknown ones left empty', () => {
   const [saved, tempo, length, tracks] = TREE_MARKS.tree.columns;
-  const song = TREE_MARKS.values.songs['song-ws'];
-  assert.equal(treeCellText(song, saved), 'Saved today');
-  assert.equal(treeCellText(song, tempo), '92, varies');
-  assert.equal(treeCellText(song, length), '3:41');
-  assert.equal(treeCellText(song, tracks), '14');
-  const sparse = TREE_MARKS.values.projects['entry-1'];
-  assert.equal(treeCellText(sparse, saved), '');
-  assert.equal(treeCellText(sparse, tempo), '');
-  assert.equal(treeCellText(sparse, tracks), '3');
+  assert.equal(treeCellText(SONG_VALUES, saved), 'Saved today');
+  assert.equal(treeCellText(SONG_VALUES, tempo), '92, varies');
+  assert.equal(treeCellText(SONG_VALUES, length), '3:41');
+  assert.equal(treeCellText(SONG_VALUES, tracks), '14');
+  assert.equal(treeCellText(SPARSE_VALUES, saved), '');
+  assert.equal(treeCellText(SPARSE_VALUES, tempo), '');
+  assert.equal(treeCellText(SPARSE_VALUES, tracks), '3');
   assert.equal(treeCellText(null, tempo), '');
 });
 
-test('only rows Files marks as songs get values; every row keeps aligned cells', () => {
+test('only song rows get values; every row keeps aligned cells', () => {
   const view = new WorkspaceFilesView({}, { id: 'home' });
   view.marks = TREE_MARKS;
   const columns = treeColumns(TREE_MARKS);
-  const onMap = view.rowCellsHTML({ id: 'a', song: 'song-ws' }, columns);
-  assert.match(onMap, /<span class="visually-hidden">Tempo: <\/span>92, varies/);
-  assert.match(onMap, /<span class="visually-hidden">Tracks: <\/span>14/);
-  const notSetUp = view.rowCellsHTML({ id: 'b', project: 'entry-1' }, columns);
-  assert.match(notSetUp, /Tracks: <\/span>3/);
+  const setUp = view.rowCellsHTML(setUpSong(), columns);
+  assert.match(setUp, /<span class="visually-hidden">Tempo: <\/span>92, varies/);
+  assert.match(setUp, /<span class="visually-hidden">Tracks: <\/span>14/);
+  assert.match(view.rowCellsHTML(notSetUpSong(), columns), /Tracks: <\/span>3/);
   const plain = view.rowCellsHTML({ id: 'c', kind: 'linkedFolder' }, columns);
   assert.equal((plain.match(/class="wf-cell"/g) || []).length, 4);
   assert.doesNotMatch(plain, /visually-hidden/);
-  // A key no mark holds shows nothing, even if a value were sent for it.
-  assert.doesNotMatch(view.rowCellsHTML({ id: 'd', song: 'other' }, columns), /visually-hidden/);
+  // A group heading shows no numbers.
+  const group = groupRow('home', { id: 'g', label: 'Albums' });
+  assert.doesNotMatch(view.rowCellsHTML(group, columns), /visually-hidden|data-row-action/);
+  // A workspace two songs claim: listed, no numbers, no button.
+  const claimed = view.rowCellsHTML(setUpSong({ claimed: true }), columns);
+  assert.doesNotMatch(claimed, /visually-hidden|data-row-action/);
 });
 
 test('the heading row and the wider tree follow the marks, and go with them', () => {
@@ -610,27 +635,27 @@ test('a declared tree’s song rows carry their one action and other rows none',
     ...TREE_MARKS,
     can_set_up: true,
     read_only: false,
-    project_app: { name: 'REAPER', format: 'reaper' },
-    values: {
-      ...TREE_MARKS.values,
-      songs: {
-        'song-ws': { ...TREE_MARKS.values.songs['song-ws'], entry_id: 'e-1', format: 'reaper' }
-      }
-    }
+    project_app: { name: 'REAPER', format: 'reaper' }
   };
   const columns = treeColumns(view.marks);
-  assert.match(
-    view.rowCellsHTML({ id: 'a', song: 'song-ws' }, columns),
-    /data-row-action="open">Open in REAPER</
-  );
-  assert.match(
-    view.rowCellsHTML({ id: 'b', project: 'entry-1' }, columns),
-    /data-row-action="setup">Set up</
-  );
+  assert.match(view.rowCellsHTML(setUpSong(), columns), /data-row-action="open">Open in REAPER</);
+  assert.match(view.rowCellsHTML(notSetUpSong(), columns), /data-row-action="setup">Set up</);
   assert.doesNotMatch(
     view.rowCellsHTML({ id: 'c', kind: 'linkedFolder' }, columns),
     /data-row-action/
   );
+  // A song whose folder is away keeps its Open, disabled, and cannot be set up.
+  assert.match(
+    view.rowCellsHTML(setUpSong({ state: 'unavailable', place: null }), columns),
+    /data-row-action="open" disabled>Open in REAPER</
+  );
+  assert.doesNotMatch(
+    view.rowCellsHTML(notSetUpSong({ state: 'not_browsable', place: null }), columns),
+    /data-row-action/
+  );
+  // A Home that cannot be written offers no Set up.
+  view.marks = { ...view.marks, can_set_up: false };
+  assert.doesNotMatch(view.rowCellsHTML(notSetUpSong(), columns), /data-row-action/);
 });
 
 // R19: a picked sort lasts the visit; one whose column no longer shows (the
@@ -679,4 +704,271 @@ test('Escape closes a declared tree’s panel and focus goes back to the row', (
   assert.equal(view.showPreview, false);
   assert.ok(!classes.has('wf-reading'));
   assert.deepEqual(focused, ['song-row']);
+});
+
+// --- home-songs-first -----------------------------------------------------
+// A Music Home: one fed station ("anchor") with a song set up (its own link
+// "ref"), a song not set up and a plain folder; a member workspace that is not
+// a song; the song list's first page holds a group and a song with none.
+const RAW_SET_UP = {
+  entry_id: 'e-1',
+  name: 'Album-1',
+  connection: 'connected',
+  workspace_id: 'song-ws',
+  state: 'available',
+  place: { workspace_id: 'song-ws', dir_id: 'ref', path: '' },
+  values: SONG_VALUES
+};
+const RAW_NOT_SET_UP = {
+  entry_id: 'entry-1',
+  name: 'Album-2',
+  connection: 'catalog_only',
+  state: 'available',
+  place: { workspace_id: 'station', dir_id: 'anchor', path: 'Albums/Album-2' },
+  values: SPARSE_VALUES
+};
+const listedFolder = (path, stamp, extra = {}) => ({
+  id: `station/lf/anchor/${path}`,
+  kind: 'linkedFolder',
+  workspaceId: 'station',
+  label: path.split('/').at(-1),
+  meta: { dirId: 'anchor', dirName: 'anchor', path, folderStamp: stamp },
+  ...extra
+});
+function songsHome({ songs = 'ready' } = {}) {
+  const view = new WorkspaceFilesView({}, { id: 'home', kind: 'group', name: 'Home' });
+  view.home = true;
+  view.marks = {
+    ...TREE_MARKS,
+    projects: { 'stamp-album-2': 'entry-1', 'stamp-album-1': '' },
+    songs: { 'song-ws': 'ref' },
+    feeds: { station: 'anchor' }
+  };
+  view.layout = { local: true, folders: [] };
+  const station = linkedRow('station', 'anchor');
+  view.disk = { roots: [station, linkedRow('song-ws', 'ref')], nested: new Map() };
+  const songWs = { id: 'song-ws', name: 'Album-1', kind: 'workspace' };
+  const notesWs = { id: 'notes-ws', name: 'Session notes', kind: 'workspace' };
+  const stationNode = {
+    id: 'station',
+    name: 'Station',
+    kind: 'group',
+    children: [songWs, notesWs]
+  };
+  view.members = new Map([
+    ['home', { id: 'home', kind: 'group', children: [stationNode] }],
+    ['station', stationNode],
+    ['song-ws', songWs],
+    ['notes-ws', notesWs]
+  ]);
+  view.membershipStatus = 'ready';
+  view.songPages.set('', {
+    items: [
+      { group: { id: 'g-albums', label: 'Albums', folder_label: 'Music' } },
+      {
+        song: {
+          ...RAW_NOT_SET_UP,
+          entry_id: 'single',
+          name: 'Single',
+          place: null,
+          state: 'not_browsable'
+        }
+      }
+    ],
+    next: 'cursor-2',
+    status: songs
+  });
+  view.songPages.set('g-albums', {
+    items: [{ song: RAW_SET_UP }, { song: RAW_NOT_SET_UP }],
+    next: '',
+    status: 'ready'
+  });
+  view.sections.set(station.id, {
+    rows: [
+      listedFolder('Albums/Album-2', 'stamp-album-2'),
+      listedFolder('Filed', 'stamp-filed'),
+      listedFolder('Albums/Album-1', 'stamp-album-1', {
+        contentsSource: linkedRow('song-ws', 'ref')
+      })
+    ]
+  });
+  view.expanded.add(view.songsKey);
+  view.expanded.add(groupRow('home', { id: 'g-albums' }).id);
+  return view;
+}
+const childLabels = (rows, parent) => rows.filter(r => r.parent === parent).map(r => r.label);
+
+// A1 to A3, A5, A6, A8: three sections in order, under the plugin's noun; the
+// songs in their group; each song once; song folders and song workspaces left
+// out of the other sections.
+test('a songs-first Home lists its songs, then Other folders, then Home files and notes', () => {
+  const view = songsHome();
+  let rows = view.visibleRows();
+  assert.deepEqual(childLabels(rows, 'home'), ['Songs', 'Other folders', 'Home files and notes']);
+  for (const old of ['Folders on this Mac', 'Linked folders', 'Stored in Ori'])
+    assert.ok(!rows.some(r => r.label === old), old);
+  assert.deepEqual(childLabels(rows, view.songsKey), ['Albums', 'Single', 'Show more']);
+  const albums = groupRow('home', { id: 'g-albums' }).id;
+  assert.deepEqual(childLabels(rows, albums), ['Album-1', 'Album-2']);
+  const setUp = rows.find(r => r.label === 'Album-1');
+  assert.equal(setUp.song, 'song-ws');
+  assert.equal(rows.find(r => r.label === 'Album-2').project, 'entry-1');
+  // Other folders: the station without its songs' folders.
+  view.expanded.add(view.diskKey);
+  view.expanded.add('station/l/anchor');
+  rows = view.visibleRows();
+  assert.deepEqual(childLabels(rows, view.diskKey), ['anchor']);
+  assert.deepEqual(childLabels(rows, 'station/l/anchor'), ['Filed']);
+  // A7: a folder that holds nothing but song folders says so when opened.
+  view.expanded.add('station/lf/anchor/Albums');
+  view.sections.set('station/lf/anchor/Albums', {
+    rows: [listedFolder('Albums/Album-2', 'stamp-album-2')]
+  });
+  view.sections.set('station/l/anchor', {
+    rows: [listedFolder('Albums', 'stamp-albums'), listedFolder('Filed', 'stamp-filed')]
+  });
+  rows = view.visibleRows();
+  assert.deepEqual(childLabels(rows, 'station/lf/anchor/Albums'), [
+    'Holds only songs, listed under Songs.'
+  ]);
+  view.sections.set('station/lf/anchor/Albums', { rows: [] });
+  assert.deepEqual(childLabels(view.visibleRows(), 'station/lf/anchor/Albums'), ['Empty folder']);
+  // Home files and notes: the Home's own sections and its members, no song.
+  view.expanded.add(view.storedKey);
+  view.expanded.add('station');
+  rows = view.visibleRows();
+  assert.deepEqual(childLabels(rows, view.storedKey), ['Files', 'Notes', 'Station']);
+  assert.deepEqual(childLabels(rows, 'station'), ['Files', 'Notes', 'Session notes']);
+  assert.equal(rows.filter(r => r.label === 'Album-1').length, 1, 'one row for the song');
+});
+
+// A6: a song opens to its folder's contents from its place, then its Notes,
+// then its Files in Ori once it is known to hold any.
+test('a song opens to its folder, its Notes and, when it holds any, its Files in Ori', () => {
+  const view = songsHome();
+  const setUp = view.visibleRows().find(r => r.label === 'Album-1');
+  view.expanded.add(setUp.id);
+  view.sections.set(setUp.id, {
+    rows: [{ id: 'song-ws/lf/ref/Album-1.rpp', kind: 'linkedFile', label: 'Album-1.rpp', meta: {} }]
+  });
+  let rows = view.visibleRows();
+  assert.deepEqual(childLabels(rows, setUp.id), ['Album-1.rpp', 'Notes']);
+  view.sections.set(sectionKey('song-ws', 'files'), { rows: [] });
+  assert.deepEqual(childLabels(view.visibleRows(), setUp.id), ['Album-1.rpp', 'Notes']);
+  view.sections.set(sectionKey('song-ws', 'files'), { rows: [file('mix.wav')] });
+  rows = view.visibleRows();
+  assert.deepEqual(childLabels(rows, setUp.id), ['Album-1.rpp', 'Notes', 'Files in Ori']);
+  // Opening it asks for its folder through its place and for its stored files.
+  const loaded = [];
+  view.load = row => loaded.push(row.id);
+  view.rows = rows;
+  view.sections.delete(setUp.id);
+  view.sections.delete(sectionKey('song-ws', 'files'));
+  view.syncExpanded();
+  assert.deepEqual(loaded.sort(), [sectionKey('song-ws', 'files'), setUp.id].sort());
+});
+
+// A10 to A12: a song that is away stays listed with its numbers, says which,
+// and lists its notes and one line instead of its folder.
+test('a song whose folder is away says so and lists only its notes', () => {
+  const view = songsHome();
+  const away = setUpSong({ state: 'not_connected', place: null });
+  assert.equal(away.contentsSource, undefined);
+  assert.match(view.rowMarkHTML(away), />not connected</);
+  view.songPages.set('g-albums', {
+    items: [{ song: { ...RAW_SET_UP, state: 'unavailable', place: null } }],
+    next: '',
+    status: 'ready'
+  });
+  const row = view.visibleRows().find(r => r.label === 'Album-1');
+  view.expanded.add(row.id);
+  assert.deepEqual(childLabels(view.visibleRows(), row.id), [
+    'The folder is not available now.',
+    'Notes'
+  ]);
+  assert.match(view.rowMarkHTML(row), />folder not available</);
+  assert.match(
+    view.rowMarkHTML(notSetUpSong({ state: 'not_browsable', place: null })),
+    />not linked for browsing</
+  );
+  assert.match(view.rowMarkHTML(notSetUpSong()), />not set up</);
+  assert.equal(view.rowMarkHTML(setUpSong()), '');
+});
+
+// A13: the song list unread leaves every folder and workspace where it was,
+// with a notice and Retry; no folder linked yet says so with Link a folder.
+test('an unread song list keeps every folder listed, and no folder offers Link a folder', () => {
+  const view = songsHome({ songs: 'failed' });
+  view.expanded.add(view.diskKey);
+  view.expanded.add('station/l/anchor');
+  view.expanded.add(view.storedKey);
+  view.expanded.add('station');
+  let rows = view.visibleRows();
+  assert.deepEqual(childLabels(rows, view.songsKey), ['The songs could not be loaded. Retry']);
+  assert.equal(rows.find(r => r.parent === view.songsKey).kind, 'songsRetry');
+  assert.deepEqual(childLabels(rows, view.diskKey), ['anchor', 'ref']);
+  assert.deepEqual(childLabels(rows, 'station/l/anchor'), ['Album-2', 'Filed', 'Album-1']);
+  assert.deepEqual(childLabels(rows, 'station'), ['Files', 'Notes', 'Album-1', 'Session notes']);
+  view.marks = { ...view.marks, feeds: {} };
+  view.songPages.set('', { items: [], next: '', status: 'ready' });
+  view.doors = { linkFolder: () => {} };
+  rows = view.visibleRows();
+  assert.deepEqual(childLabels(rows, view.songsKey), ['No folder is linked yet.', 'Link a folder']);
+});
+
+// A15: the plugin turned off: no tree in the marks, so the two original
+// headings return at once; before the first marks read, a hinted Home waits.
+test('a Home without a declared tree keeps the two original headings', () => {
+  const view = songsHome();
+  view.marks = { songs: {}, projects: {}, feeds: {} };
+  assert.deepEqual(childLabels(view.visibleRows(), 'home'), [
+    'Folders on this Mac',
+    'Stored in Ori'
+  ]);
+  view.marks = undefined;
+  view.treeHint = true;
+  assert.deepEqual(childLabels(view.visibleRows(), 'home'), ['Loading…']);
+  view.marksSettled = true;
+  assert.deepEqual(childLabels(view.visibleRows(), 'home'), [
+    'Folders on this Mac',
+    'Stored in Ori'
+  ]);
+});
+
+// Bounded reads and A9: one page at a time in the tree's sort; "Show more"
+// asks for the next page; a page the list changed under is read from the top;
+// a new sort reads the songs again.
+test('songs are read a page at a time in the tree’s sort', async () => {
+  const view = songsHome();
+  view.songPages.clear();
+  view.controller = new AbortController();
+  view.paintTree = view.paintPreview = view.syncExpanded = () => {};
+  const urls = [];
+  // The list changed: any next page is refused.
+  view.scopedFetch = () => async url => {
+    urls.push(url);
+    if (url.includes('cursor=')) return new Response('{}', { status: 409 });
+    return new Response(
+      JSON.stringify({ items: [{ song: RAW_SET_UP }], next_cursor: 'next-page', total: 2 })
+    );
+  };
+  view.refreshSongs();
+  await view.loadSongs('');
+  assert.equal(
+    urls.at(-1),
+    '/api/workspaces/home/assistant-program/files-songs?sort=name&direction=asc'
+  );
+  assert.equal(view.songPages.get('').next, 'next-page');
+  await view.loadSongs('', { more: true });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.match(urls.at(-2), /cursor=next-page/);
+  assert.doesNotMatch(urls.at(-1), /cursor=/);
+  assert.equal(view.songPages.get('').status, 'ready');
+  assert.equal(view.songPages.get('').items.length, 1, 'the level starts over, not twice');
+  view.treeSort = { column: 'tempo_bpm', direction: 'desc' };
+  view.refreshSongs();
+  assert.equal(view.songPages.get('').stale, true);
+  view.ensureSongs('');
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.match(urls.at(-1), /sort=tempo_bpm&direction=desc$/);
 });

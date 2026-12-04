@@ -25,10 +25,12 @@ func TestFilesMarksRequireSavedFolderAndRootIdentity(t *testing.T) {
 	if marks[stamp] != "" {
 		t.Fatal("ambiguous entry was offered")
 	}
+	// A folder whose last scan missed it is still the song's folder
+	// (home-songs-first A3), but never offered for setup.
 	obs.Availability = "unavailable"
 	marks = map[string]string{}
 	addFilesProjects(marks, "station", "ref", root, []Entry{{ID: "offline", Observations: []Observation{obs}}})
-	if len(marks) != 0 {
-		t.Fatal("unavailable observation marked")
+	if value, ok := marks[stamp]; len(marks) != 1 || !ok || value != "" {
+		t.Fatalf("unavailable observation = %v", marks)
 	}
 }

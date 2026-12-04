@@ -39,7 +39,9 @@ group map toolbar. It opens one dialog with two choices:
 
 - **Copy into this workspace** opens the existing upload (**Choose files…**) and,
   where the workspace can copy a folder, the existing **Copy folder into
-  workspace** review (**Choose a folder…**). Copies show under **Stored in Ori**.
+  workspace** review (**Choose a folder…**). Copies show under **Stored in Ori**
+  (**Home files and notes** on a Home whose Files lists its songs first; a
+  folder linked there shows under **Other folders**).
 - **Link a folder** opens the existing **Link a folder** dialog. The dialog says
   who will work there before a folder is chosen. A folder linked from here, or
   from the Files tab, can be changed by the workspace's agents: they can add,
@@ -86,7 +88,9 @@ Every ordinary workspace's Map also has, after **Agent memory**:
   **Delete**, and **Open in Files**. The Personal HQ keeps its own Notes station
   (My Notes); group maps draw their members instead.
 - **Stored in Ori**: the files Ori keeps for the workspace (uploads and copies).
-  Its sign counts them; pressing it opens Files → Stored in Ori.
+  Its sign counts them; pressing it opens Files → Stored in Ori. On a Home whose
+  Files lists its songs first the building is named **Home files and notes** and
+  opens that section.
 - **Filing**, an unbuilt station signed **Not built**, in a workspace with no
   anchored folder once a linked folder's report recommends Filing (a folder of
   loose files, or the person's own Downloads, Desktop or Documents) and Filing
@@ -102,20 +106,20 @@ Every ordinary workspace's Map also has, after **Agent memory**:
 Below 768px wide, every building stands in rows of three under the Manager's
 card and cannot be dragged; spots set by dragging apply on wider screens.
 
-| Resources offered                     | New home                                                          |
-| ------------------------------------- | ----------------------------------------------------------------- |
-| New note                              | **Write a note** in the header; the Notes building; Files → Notes |
-| Select all, copy or delete notes      | The Notes building; Files → Notes (⌘/Ctrl- or Shift-click)        |
-| Open a note                           | The Notes building → the note; Files → Notes → **Edit**           |
-| Browse workspace files                | The Stored in Ori building; Files → **Stored in Ori**             |
-| Upload files                          | **Add files or a folder** → Copy; Files → **Add files**           |
-| Copy folder into workspace…           | **Add files or a folder** → Copy → Choose a folder…; Files        |
-| Link folder                           | **Add files or a folder** → Link; Files → **Link a folder**       |
-| Open a linked folder                  | Its building on the Map; Files                                    |
-| Relink a missing folder               | Its building; the header notice; Files → **Relink…**              |
-| Project actions on the project folder | Files → the project folder's row                                  |
-| Open memory manager                   | The Agent memory building; Overview → Stations                    |
-| New conversation, open a conversation | Overview → **Conversations** (the HQ: its Sessions rail section)  |
+| Resources offered                     | New home                                                                                                |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| New note                              | **Write a note** in the header; the Notes building; Files → Notes                                       |
+| Select all, copy or delete notes      | The Notes building; Files → Notes (⌘/Ctrl- or Shift-click)                                              |
+| Open a note                           | The Notes building → the note; Files → Notes → **Edit**                                                 |
+| Browse workspace files                | The Stored in Ori building; Files → **Stored in Ori** (on a songs-first Home, **Home files and notes**) |
+| Upload files                          | **Add files or a folder** → Copy; Files → **Add files**                                                 |
+| Copy folder into workspace…           | **Add files or a folder** → Copy → Choose a folder…; Files                                              |
+| Link folder                           | **Add files or a folder** → Link; Files → **Link a folder**                                             |
+| Open a linked folder                  | Its building on the Map; Files                                                                          |
+| Relink a missing folder               | Its building; the header notice; Files → **Relink…**                                                    |
+| Project actions on the project folder | Files → the project folder's row                                                                        |
+| Open memory manager                   | The Agent memory building; Overview → Stations                                                          |
+| New conversation, open a conversation | Overview → **Conversations** (the HQ: its Sessions rail section)                                        |
 
 ### The lead's look at a linked folder
 
@@ -225,7 +229,15 @@ Press a folder’s name to select and frame its station without moving anything.
 
 Open a workspace’s **Files** tab. **Folders on this Mac** (**Linked folders** on another device) lists the connected folders with their first level already open. In a group this includes members’ folders: if one lies inside another, expand it there rather than looking for a second copy at the top. **Stored in Ori** below holds the workspace’s own files and notes, and those of group members under their names. With no linked folders the usual **Files**, **Notes** and (for a group) **Linked workspaces** tree stays in place.
 
-Inside a Home’s fed folder, select a folder marked **on the map** to open the song’s workspace or see its notes. **Not set up** means the shelf already knows about the project. On a writable Home, **Set up this project** opens its existing review sheet; nothing is set up until you confirm there. If the shelf can’t be read, you can still browse the folders. Move and Trash confirmations identify a selected song on the map and can be cancelled.
+**A Home whose plugin declares a file tree lists its songs first.** Its Files tab has three sections instead: the plugin's plural noun (**Songs** for the Music Production Home; **Projects** when the plugin names none), **Other folders**, and **Home files and notes**. The old headings do not appear.
+
+- **Songs** lists every song the Home keeps, set up or not, the same set the Home's song list counts, each once. A song sits under its group (the group the Home uses on the map and the song list: the folder a confirmed reading names, otherwise the first folder below the linked folder) or directly under the heading. Two groups of one name each show their linked folder's name. A group is a heading only: no numbers, nothing to drag. Groups open by themselves while there are at most eight. A song's row shows the declared columns, **not set up** where it applies, and its **Open in …** or **Set up** button. Opened, it lists its folder's contents (with the usual preview, Open, Move and Trash for what is inside), then, for a song that is set up, **Notes** and, when that workspace holds stored files, **Files in Ori**. The song's own folder cannot be moved or trashed from its row. The column headings sort the songs and their groups (on the server, so a long list stays in order across pages); valueless songs come last in name order. Songs arrive a page (100) at a time, with **Show more**.
+- A song that is away stays listed with its saved numbers and notes, says which, and cannot be opened or set up: **folder not available** (its folder or drive is not there), **not connected** (the folder it came from was disconnected from the Home's song list), **not linked for browsing** (the Home knows the folder but no workspace links it). Opened, it shows one line saying so, then its notes. Linking the same folder again returns the row to normal, unless the folder was disconnected with **Disconnect folder**: that makes new records when it is connected again (a known limit).
+- **Other folders** lists the linked folders as before, without any song's folder. A folder that holds nothing but songs stays listed and, opened, says so. Folders stay in name order.
+- **Home files and notes** holds the Home's own **Files** and **Notes** and each member workspace that is not a song, under its name.
+- With no folder linked, **Songs** says so and offers **Link a folder**. When the song list cannot be read, **Songs** says so with **Retry**, and every folder and workspace stays listed under the other two sections. Turning the plugin off returns the two original headings at once; turning it on brings the three sections back. A Home that cannot be written offers no **Set up**.
+
+On a Home without a declared tree, inside its fed folder, select a folder marked **on the map** to open the song’s workspace or see its notes. **Not set up** means the shelf already knows about the project. On a writable Home, **Set up this project** opens its existing review sheet; nothing is set up until you confirm there. If the shelf can’t be read, you can still browse the folders. Move and Trash confirmations identify a selected song on the map and can be cancelled.
 
 On the local Mac, selecting a linked text or source file shows its plain text in the preview pane (up to 512 KiB); common raster images preview up to 8 MiB. Selecting a file never launches an app. **Open in editor** opens source files such as `.py` as documents in TextEdit, not as programs. **Open in viewer** uses the system reader for supported images, PDFs and media. On the Mac running Ori, select an eligible `.rpp` project and choose **Open in default app** to request that exact original, even if another project is the workspace’s primary. The default application is chosen by macOS. Remote clients can browse but cannot launch it. If the folder is unavailable, reconnect it and retry; if the selection changed or expired, refresh Files and select it again. Browsing a linked folder does not copy its files or make it searchable.
 

@@ -44,9 +44,24 @@ import {
   openInApp,
   openingSort,
   songAction,
-  sortTreeEntries,
   startFill
 } from './workspace-files-tree.js';
+import {
+  HOME_FILES,
+  OTHER_FOLDERS,
+  groupRow,
+  onlySongsLine,
+  readSongsPage,
+  songAway,
+  songMark,
+  songRow,
+  songsHeading,
+  songsKey
+} from './workspace-files-songs.js';
+
+// A Home's songs section opens its groups at first only while there are few
+// of them: each open group is one read (home-songs-first A4).
+const OPEN_GROUPS_AT_FIRST = 8;
 
 // How often a declared tree re-reads its values while a fill runs (R30).
 const FILL_POLL_MS = 3000;
@@ -80,10 +95,14 @@ const sections = [
 ];
 
 const linkedBranch = row => row.kind === 'linked' || row.kind === 'linkedFolder';
+// A song row lists its folder through the place its row names, like a linked
+// folder; a song that is away has no place and lists nothing.
+const songFolder = row => row.kind === 'song' && !!row.contentsSource;
 const PROJECT_CONTROLS =
   '[data-cmd-project-action], [data-cmd-project-surface], [data-cmd-project-setup]';
 const countNotes = n => `${n} note${n === 1 ? '' : 's'}`;
-const loadable = row => row.kind === 'section' || linkedBranch(row);
+const loadable = row => row.kind === 'section' || linkedBranch(row) || songFolder(row);
+const SONG_BRANCHES = ['songs', 'songGroup', 'song'];
 
 async function linkedRequest(row, action, selection, fetchImpl, destination = {}) {
   const base = `/api/workspaces/${encodeURIComponent(row.workspaceId)}/directories/${encodeURIComponent(row.meta.dirId)}`;
@@ -171,6 +190,11 @@ export class WorkspaceFilesView {
     this.linkedKey = sectionKey(root.id, 'members');
     this.diskKey = sectionKey(root.id, 'disk');
     this.storedKey = sectionKey(root.id, 'stored-contents');
+    this.songsKey = songsKey(root.id);
+    // The songs read: one entry per level ('' is the top, else a group id),
+    // each { items, next, status, request }, read in the sort songSort names.
+    this.songPages = new Map();
+    this.songSort = '';
     this.defaulted = new Set();
     this.expanded.add(this.diskKey);
     this.focusKey = root.id;
@@ -185,6 +209,9 @@ export class WorkspaceFilesView {
   enter(root, home = false) {
     const changedHome = this.home !== home;
     this.home = home;
+    // The page says, as it loads, that this Home's Files tab is a declared
+    // tree; the marks decide once read (they follow a plugin turned off since).
+    this.treeHint = home && globalThis.document?.body?.dataset?.fileTree === '1';
     const renamed = this.root.name !== root.name;
     this.root = root;
     if (this.controller) {
@@ -274,7 +301,9 @@ export class WorkspaceFilesView {
       this.marksRequest = null;
       return;
     }
-    if (this.home && this.layout?.folders.length) {
+    // A Home with a declared tree reads its marks even with no linked folder:
+    // its songs section says so and offers Link a folder (A13).
+    if (this.home && (this.layout?.folders.length || this.treeHint)) {
       try {
         const res = await this.scopedFetch()(
           `/api/workspaces/${encodeURIComponent(this.root.id)}/assistant-program/map-folders?files=1`
@@ -286,11 +315,207 @@ export class WorkspaceFilesView {
     }
     if (!this.controller || this.marksRequest !== request) return;
     this.marksRequest = null;
+    this.marksSettled = true;
     this.marks = result;
+    // New marks can bring new numbers (a fill), a new noun or no tree at all:
+    // the songs are read again, keeping what shows until the new page lands.
+    this.refreshSongs();
     this.paintTree();
     this.paintPreview();
     this.syncExpanded();
     this.watchFill();
+  }
+
+  // --- A Home's songs first (home-songs-first) ---------------------------
+  // On a Home whose Files tab is a declared tree, the top of the tree is the
+  // Home's songs, "Other folders" and "Home files and notes". The marks decide;
+  // until the first marks read settles, the page's own hint holds the layout
+  // so the headings do not change under the person.
+  songsFirst() {
+    if (!this.home) return false;
+    if (this.marks) return !!this.marks.tree;
+    return !!this.treeHint && !this.marksSettled;
+  }
+
+  // The songs read answered: song folders and song workspaces then leave the
+  // other sections. While it is unread or failed, every folder and workspace
+  // stays listed there, so every file is still reachable (A13).
+  songsListed() {
+    return this.songsFirst() && this.songPages.get('')?.status === 'ready';
+  }
+
+  // A song's folder in a fed station's listing, or a song workspace's own link.
+  isSongPlace(row) {
+    const marks = this.marks;
+    if (!marks || !row) return false;
+    const source = row.contentsSource || row;
+    if (marks.songs?.[source.workspaceId] && marks.songs[source.workspaceId] === source.meta?.dirId)
+      return true;
+    const stamp = row.kind === 'linkedFolder' && row.meta?.folderStamp;
+    return !!stamp && Object.hasOwn(marks.projects || {}, stamp);
+  }
+
+  isSongWorkspace(id) {
+    return Object.hasOwn(this.marks?.songs || {}, id);
+  }
+
+  songSortKey() {
+    const sort = this.treeSortNow() || { column: NAME_COLUMN, direction: 'asc' };
+    return `${sort.column}:${sort.direction}`;
+  }
+
+  // Read every level that shows again: on new marks or a new sort. What
+  // shows stays until each new page lands; "Show more" pages start over.
+  refreshSongs() {
+    if (!this.songsFirst() || !this.marks?.tree) {
+      this.songPages.clear();
+      this.songSort = '';
+      return;
+    }
+    // The songs section opens at first; Other folders and Home files and
+    // notes wait to be opened (PRD section 6).
+    if (!this.defaulted.has(this.songsKey)) {
+      this.defaulted.add(this.songsKey);
+      this.expanded.add(this.songsKey);
+      this.expanded.delete(this.diskKey);
+    }
+    this.songSort = this.songSortKey();
+    // An answer still on its way was asked in the old sort or marks: drop it.
+    for (const [group, page] of this.songPages)
+      this.songPages.set(group, { ...page, request: null, stale: true });
+  }
+
+  ensureSongs(group) {
+    if (!this.marks?.tree) return;
+    const page = this.songPages.get(group);
+    if (!page || (page.stale && !page.request)) void this.loadSongs(group);
+  }
+
+  async loadSongs(group = '', { more = false } = {}) {
+    if (!this.controller || !this.marks?.tree) return;
+    const previous = this.songPages.get(group);
+    if (more && (!previous?.next || previous.request)) return;
+    const request = {};
+    const page = {
+      items: previous?.items || [],
+      next: previous?.next || '',
+      status: previous?.status === 'ready' ? 'ready' : 'loading',
+      request,
+      more
+    };
+    this.songPages.set(group, page);
+    if (!previous || previous.status !== 'ready') this.paintTree();
+    const [column, direction] = this.songSort.split(':');
+    let result;
+    let error = null;
+    try {
+      result = await readSongsPage(
+        this.root.id,
+        { sort: { column, direction }, group, cursor: more ? previous.next : '' },
+        this.scopedFetch()
+      );
+    } catch (err) {
+      error = err;
+    }
+    if (!this.controller || this.songPages.get(group)?.request !== request) return;
+    if (error?.status === 409 && more) {
+      // The list changed since the last page: read this level from the top.
+      this.songPages.set(group, { ...page, request: null, stale: true });
+      void this.loadSongs(group);
+      return;
+    }
+    this.songPages.set(
+      group,
+      error
+        ? { items: [], next: '', status: 'failed', request: null }
+        : {
+            items: more ? [...previous.items, ...result.items] : result.items,
+            next: result.next,
+            status: 'ready',
+            request: null
+          }
+    );
+    if (!error && !group) this.openGroupsAtFirst(result.items);
+    this.paintTree();
+    this.paintPreview();
+    this.syncExpanded();
+  }
+
+  // Groups open at first only while they are few: each open one is a read.
+  openGroupsAtFirst(items) {
+    const groups = items.filter(item => item.group);
+    if (groups.length > OPEN_GROUPS_AT_FIRST) return;
+    for (const item of groups) {
+      const key = groupRow(this.root.id, item.group).id;
+      if (!this.defaulted.has(key)) this.expanded.add(key);
+      this.defaulted.add(key);
+    }
+  }
+
+  // The rows under a songs level: its groups and songs, then "Show more", or
+  // why there are none.
+  songLevelRows(group, child) {
+    const page = this.songPages.get(group);
+    const parent = group ? groupRow(this.root.id, { id: group }).id : this.songsKey;
+    const heading = songsHeading(this.marks).toLowerCase();
+    if (!group && !Object.keys(this.marks?.feeds || {}).length && !page?.items.length) {
+      child({ id: `${parent}/no-folder`, kind: 'status', label: 'No folder is linked yet.' });
+      if (this.doors.linkFolder)
+        child({ id: `${parent}/link`, kind: 'songsLink', label: 'Link a folder' });
+      return;
+    }
+    if (!page || (page.status === 'loading' && !page.items.length)) {
+      child({ id: `${parent}/status`, kind: 'status', label: 'Loading…' });
+      return;
+    }
+    if (page.status === 'failed') {
+      child({
+        id: `${parent}/status`,
+        kind: 'songsRetry',
+        label: `The ${heading} could not be loaded. Retry`,
+        meta: { group }
+      });
+      return;
+    }
+    for (const item of page.items) {
+      if (item.group) child(groupRow(this.root.id, item.group));
+      else if (item.song) child(songRow(this.root.id, item.song));
+    }
+    if (page.next)
+      child({
+        id: `${parent}/more`,
+        kind: 'songsMore',
+        label: page.request ? 'Loading…' : 'Show more',
+        meta: { group }
+      });
+    else if (!page.items.length)
+      child({ id: `${parent}/status`, kind: 'status', label: `No ${heading} yet` });
+  }
+
+  // What opens under a song: its folder's contents from its place, then, for
+  // a song set up, its Notes and, when it holds any, its Files in Ori (A6).
+  // A song that is away says why instead of listing its folder (A10 to A12).
+  songChildren(row, child, entriesOf) {
+    const away = songAway(row);
+    if (away) child({ id: `${row.id}/away`, kind: 'status', label: away.line });
+    else if (songFolder(row)) entriesOf(row);
+    if (!row.song) return;
+    child({
+      id: sectionKey(row.song, 'notes'),
+      workspaceId: row.song,
+      kind: 'section',
+      section: 'notes',
+      label: 'Notes'
+    });
+    const stored = this.sections.get(sectionKey(row.song, 'files'));
+    if (stored?.rows?.length || stored?.error)
+      child({
+        id: sectionKey(row.song, 'files'),
+        workspaceId: row.song,
+        kind: 'section',
+        section: 'files',
+        label: 'Files in Ori'
+      });
   }
 
   // While a fill runs, the tree re-reads its values until it ends, then shows
@@ -334,9 +559,17 @@ export class WorkspaceFilesView {
     for (const row of this.rows) {
       if (!this.expanded.has(row.id)) continue;
       if (row.kind === 'members' && !this.membershipStatus) void this.loadMembers();
+      if (row.kind === 'songs') this.ensureSongs('');
+      else if (row.kind === 'songGroup') this.ensureSongs(row.meta.groupId);
+      // Whether a song set up has Files in Ori is known once they are read.
+      else if (row.kind === 'song' && row.song) {
+        const stored = sectionKey(row.song, 'files');
+        if (!this.sections.has(stored))
+          void this.load({ id: stored, workspaceId: row.song, kind: 'section', section: 'files' });
+      }
       // While the layout is re-read, a linked folder in the old one may be the
       // one just unlinked: wait for the new layout rather than ask for it.
-      if (linkedBranch(row) && this.layoutRequest) continue;
+      if ((linkedBranch(row) || songFolder(row)) && this.layoutRequest) continue;
       if (loadable(row) && !this.sections.has(row.id)) void this.load(row);
     }
     this.restoreSelection();
@@ -347,7 +580,9 @@ export class WorkspaceFilesView {
     const row = this.rows.find(r => r.id === this.saved.key);
     const pending =
       !!this.layoutRequest ||
+      !!this.marksRequest ||
       this.membershipStatus === 'loading' ||
+      [...this.songPages.values()].some(page => page.request) ||
       [...this.sections.values()].some(s => !s.rows && !s.error);
     if (
       (!row && pending) ||
@@ -403,6 +638,9 @@ export class WorkspaceFilesView {
     this.layoutRequest = this.disk = this.layout = null;
     this.layoutFailed = false;
     this.marksRequest = this.marks = null;
+    this.marksSettled = false;
+    this.songPages.clear();
+    this.songSort = '';
     this.sections.clear();
     this.previewVersion++;
     this.selected = this.value = this.error = null;
@@ -498,21 +736,75 @@ export class WorkspaceFilesView {
   // Flatten visible rows only. A section is queried only when disclosed.
   visibleRows() {
     const rows = [];
-    const sort = this.treeSortNow();
+    const songsFirst = this.songsFirst();
+    const songsListed = this.songsListed();
     const visit = (row, level, parent, inFeed = false) => {
       const source = row.contentsSource || row;
-      row = this.markRow(row, inFeed);
+      // On a songs-first Home the marks only leave songs out of the other
+      // sections; a song's row is its own (home-songs-first).
+      if (!songsFirst) row = this.markRow(row, inFeed);
       rows.push({ ...row, level, parent });
       if (!this.expanded.has(row.id)) return;
       const fed =
         inFeed ||
         (source.kind === 'linked' && this.marks?.feeds?.[source.workspaceId] === source.meta.dirId);
       const child = entry => visit(entry, level + 1, row.id, fed);
+      // A song's workspace is listed under its song, not among the Home's.
       const memberRows = owner =>
-        directMembers(this.members.get(owner)).forEach(node =>
-          child({ id: node.id, kind: isGroupNode(node) ? 'group' : 'workspace', label: node.name })
+        directMembers(this.members.get(owner))
+          .filter(node => !(songsListed && this.isSongWorkspace(node.id)))
+          .forEach(node =>
+            child({
+              id: node.id,
+              kind: isGroupNode(node) ? 'group' : 'workspace',
+              label: node.name
+            })
+          );
+      // A linked folder's listing, or a song folder's, read from its place.
+      const listEntries = branch => {
+        const state = this.sections.get(branch.id);
+        let entries =
+          state?.rows || state?.error
+            ? placedEntries(branch, state.rows || [], this.disk)
+            : state?.rows;
+        // "Other folders" leaves out every song's folder, which has its own
+        // row there; a folder that held only those says so (A3, A7). Folders
+        // stay in name order: the tree's sort orders the songs, on the server
+        // (A9).
+        const listed = entries?.length || 0;
+        if (songsListed && fed && entries) entries = entries.filter(e => !this.isSongPlace(e));
+        if (entries?.length) entries.forEach(child);
+        if (!entries?.length || state?.error)
+          child({
+            id: `${branch.id}/status`,
+            kind: state?.error ? 'retry' : 'status',
+            label: state?.error
+              ? 'Folder unavailable. Retry'
+              : state?.rows
+                ? listed
+                  ? onlySongsLine(this.marks)
+                  : 'Empty folder'
+                : 'Loading…'
+          });
+      };
+      if (row.id === this.root.id && songsFirst) {
+        if (!this.marks) {
+          child({ id: `${row.id}/songs-wait`, kind: 'status', label: 'Loading…' });
+          return;
+        }
+        child({ id: this.songsKey, kind: 'songs', label: songsHeading(this.marks) });
+        const others = (this.disk?.roots || []).filter(
+          folder => !(songsListed && this.isSongPlace(folder))
         );
-      if (row.id === this.root.id && this.disk) {
+        child({ id: this.diskKey, kind: 'folder', label: OTHER_FOLDERS, children: others });
+        child({ id: this.storedKey, kind: 'stored', label: HOME_FILES });
+      } else if (row.kind === 'songs') this.songLevelRows('', child);
+      else if (row.kind === 'songGroup') this.songLevelRows(row.meta.groupId, child);
+      else if (row.kind === 'song') this.songChildren(row, child, listEntries);
+      else if (row.id === this.diskKey && songsFirst) {
+        if (row.children.length) row.children.forEach(child);
+        else child({ id: `${row.id}/status`, kind: 'status', label: 'No other folders' });
+      } else if (row.id === this.root.id && this.disk) {
         child({
           id: this.diskKey,
           kind: 'folder',
@@ -563,7 +855,8 @@ export class WorkspaceFilesView {
                   ? 'No linked workspaces'
                   : 'Loading…'
           });
-      } else if (loadable(row)) {
+      } else if (linkedBranch(row)) listEntries(row);
+      else if (loadable(row)) {
         const state = this.sections.get(row.id);
         // New note sits at the top of this workspace's own notes (FR-33).
         if (row.kind === 'section' && row.section === 'notes' && row.workspaceId === this.root.id)
@@ -573,32 +866,16 @@ export class WorkspaceFilesView {
             workspaceId: row.workspaceId,
             label: 'New note'
           });
-        let entries =
-          linkedBranch(row) && (state?.rows || state?.error)
-            ? placedEntries(row, state.rows || [], this.disk)
-            : state?.rows;
-        // In a declared tree the rows inside a folder follow the tree's sort
-        // (R15, R16). Ori's own sections and the fixed rows above keep their
-        // order (R18).
-        if (sort && linkedBranch(row) && entries?.length)
-          entries = sortTreeEntries(
-            entries.map(entry => this.markRow(entry, fed)),
-            sort,
-            this.marks
-          );
+        const entries = state?.rows;
         if (entries?.length) entries.forEach(child);
         if (!entries?.length || state?.error)
           child({
             id: `${row.id}/status`,
             kind: state?.error ? 'retry' : 'status',
             label: state?.error
-              ? linkedBranch(row)
-                ? 'Folder unavailable. Retry'
-                : `Could not load ${row.label.toLowerCase()}. Retry`
+              ? `Could not load ${row.label.toLowerCase()}. Retry`
               : state?.rows
-                ? linkedBranch(row)
-                  ? 'Empty folder'
-                  : `No ${row.label.toLowerCase()} yet`
+                ? `No ${row.label.toLowerCase()} yet`
                 : 'Loading…'
           });
       } else row.children?.forEach(child);
@@ -683,10 +960,17 @@ export class WorkspaceFilesView {
       .map((r, i) => {
         const branch =
           linkedBranch(r) ||
+          SONG_BRANCHES.includes(r.kind) ||
           ['workspace', 'group', 'section', 'members', 'folder', 'stored'].includes(r.kind);
         const expanded = this.expanded.has(r.id);
         const color = folderColor(r);
-        return `<div role="treeitem" ${color ? `data-folder-color="${color.name}" aria-description="${color.name} folder"` : ''} tabindex="${r.id === this.focusKey ? 0 : -1}" data-row="${i}" ${r.meta?.moveSelection ? 'draggable="true"' : ''} data-key="${esc(r.id)}" aria-level="${r.level}" aria-selected="${this.picked.size ? this.picked.has(r.id) : (this.selected?.id || this.branchSelection) === r.id}" ${branch ? `aria-expanded="${expanded}"` : ''} style="--wf-level:${r.level};${color ? `--wf-folder-color:${color.hex}` : ''}">${branch ? iconHTML(expanded ? 'caretDown' : 'caretRight', { size: 12 }) : '<span class="wf-spacer"></span>'}${iconHTML(r.kind === 'members' ? 'linkedFolders' : r.kind === 'stored' ? 'folder' : rowIconName(r))}<span>${esc(r.label)}</span>${r.song || r.project ? `<small class="wf-source-label">${r.song ? 'on the map' : 'not set up'}</small>` : ''}${r.kind === 'linked' ? `<small class="wf-source-label">${r.meta.missing ? 'Folder not found' : esc([linkedFolderSign(r.meta.access), this.doors.lookSign?.(r.meta.dirId)].filter(Boolean).join(' · '))}</small>` : ''}${columns ? this.rowCellsHTML(r, columns) : ''}${this.projectRowId() === r.id ? `<div class="wf-project-entry">${this.projectHTML}</div>` : ''}</div>`;
+        const icon =
+          r.kind === 'members'
+            ? 'linkedFolders'
+            : r.kind === 'stored' || SONG_BRANCHES.includes(r.kind)
+              ? 'folder'
+              : rowIconName(r);
+        return `<div role="treeitem" ${color ? `data-folder-color="${color.name}" aria-description="${color.name} folder"` : ''} tabindex="${r.id === this.focusKey ? 0 : -1}" data-row="${i}" ${r.meta?.moveSelection ? 'draggable="true"' : ''} data-key="${esc(r.id)}" aria-level="${r.level}" aria-selected="${this.picked.size ? this.picked.has(r.id) : (this.selected?.id || this.branchSelection) === r.id}" ${branch ? `aria-expanded="${expanded}"` : ''} style="--wf-level:${r.level};${color ? `--wf-folder-color:${color.hex}` : ''}">${branch ? iconHTML(expanded ? 'caretDown' : 'caretRight', { size: 12 }) : '<span class="wf-spacer"></span>'}${iconHTML(icon)}<span>${esc(r.label)}</span>${this.rowMarkHTML(r)}${r.kind === 'linked' ? `<small class="wf-source-label">${r.meta.missing ? 'Folder not found' : esc([linkedFolderSign(r.meta.access), this.doors.lookSign?.(r.meta.dirId)].filter(Boolean).join(' · '))}</small>` : ''}${columns ? this.rowCellsHTML(r, columns) : ''}${this.projectRowId() === r.id ? `<div class="wf-project-entry">${this.projectHTML}</div>` : ''}</div>`;
       })
       .join('');
     if (focused) this.focusRow(this.focusKey);
@@ -740,7 +1024,9 @@ export class WorkspaceFilesView {
   paintLearn() {
     const box = this.host.querySelector?.('.wf-learn');
     if (!box) return;
-    const line = learnLine(this.marks);
+    const said = learnLine(this.marks);
+    // The songs section says itself that the list could not be loaded.
+    const line = said?.status === 'unavailable' && this.songsFirst() ? null : said;
     box.hidden = !line;
     box.querySelector('.wf-learn-text').textContent = line?.text || '';
     const button = box.querySelector('[data-learn-action]');
@@ -776,7 +1062,7 @@ export class WorkspaceFilesView {
   // The outcome is said in the view's one status line.
   async rowAction(row, trigger) {
     const action = songAction(row, this.marks);
-    if (!action || !this.controller) return;
+    if (!action || action.disabled || !this.controller) return;
     if (action.kind === 'setup') {
       this.openSetup?.(trigger, action.entryId);
       return;
@@ -819,20 +1105,36 @@ export class WorkspaceFilesView {
     this.closePanel();
   }
 
+  // The words beside a row's name: a song's "not set up" or why it is away; a
+  // group that shares its name with another, its linked folder (A4, A5, A10
+  // to A12). Outside a songs-first Home, the marks' own words.
+  rowMarkHTML(row) {
+    const label =
+      row.kind === 'song'
+        ? songMark(row)
+        : row.kind === 'songGroup'
+          ? row.meta.folderLabel
+          : row.song || row.project
+            ? row.song
+              ? 'on the map'
+              : 'not set up'
+            : '';
+    return label ? `<small class="wf-source-label">${esc(label)}</small>` : '';
+  }
+
   rowValues(row) {
-    const values = this.marks?.values;
-    if (row.song) return values?.songs?.[row.song] || null;
-    if (row.project) return values?.projects?.[row.project] || null;
+    if (row.kind === 'song') return row.songValues || null;
     return null;
   }
 
   rowCellsHTML(row, columns) {
     const values = this.rowValues(row);
     // A song row's one action, in one press (R20, R21); other rows have none
-    // (R24). Its open action stays in the panel for every other row.
+    // (R24). Its open action stays in the panel for every other row. A song
+    // whose folder is away keeps its button, disabled (A10, A11).
     const action = songAction(row, this.marks);
     const button = action
-      ? `<button type="button" class="wf-row-action" data-row-action="${action.kind}">${esc(action.label)}</button>`
+      ? `<button type="button" class="wf-row-action" data-row-action="${action.kind}"${action.disabled ? ' disabled' : ''}>${esc(action.label)}</button>`
       : '';
     return `${button}<span class="wf-cells">${columns
       .map(column => {
@@ -989,6 +1291,16 @@ export class WorkspaceFilesView {
     if (status) status.textContent = message;
   }
 
+  // The page's Link a folder flow, from the toolbar or a songs section with no
+  // folder linked yet.
+  linkFolder(trigger) {
+    this.doors.linkFolder?.(trigger, linked => {
+      if (!this.controller) return;
+      this.revealLinked(linked.directory.id);
+      this.say(linked.note || `Linked ${linked.directory.name}.`);
+    });
+  }
+
   async unlinkRow(row, trigger) {
     if (!row || !this.doors.unlinkFolder) return;
     if (!(await this.doors.unlinkFolder(row.meta.dirId, trigger)) || !this.controller) return;
@@ -1011,7 +1323,10 @@ export class WorkspaceFilesView {
     const sortButton = event.target.closest('[data-tree-sort]');
     if (sortButton) {
       this.treeSort = nextSort(this.treeSortNow(), sortButton.dataset.treeSort);
+      // The songs are sorted where they are read: read them again (A9).
+      this.refreshSongs();
       this.paintTree();
+      this.syncExpanded();
       return;
     }
     const learn = event.target.closest('[data-learn-action]');
@@ -1059,11 +1374,7 @@ export class WorkspaceFilesView {
       return;
     }
     if (event.target.closest('[data-link-folder]')) {
-      this.doors.linkFolder?.(event.target.closest('button'), linked => {
-        if (!this.controller) return;
-        this.revealLinked(linked.directory.id);
-        this.say(linked.note || `Linked ${linked.directory.name}.`);
-      });
+      this.linkFolder(event.target.closest('button'));
       return;
     }
     const lookAction = event.target.closest('[data-look-folder]');
@@ -1404,6 +1715,14 @@ export class WorkspaceFilesView {
       void this.readLayout();
       return;
     }
+    if (row.kind === 'songsRetry' || row.kind === 'songsMore') {
+      void this.loadSongs(row.meta.group, { more: row.kind === 'songsMore' });
+      return;
+    }
+    if (row.kind === 'songsLink') {
+      this.linkFolder(this.tree?.querySelector(`[data-key="${CSS.escape(row.id)}"]`));
+      return;
+    }
     this.saved = null;
     this.picked.clear();
     this.pickAnchor = null;
@@ -1647,9 +1966,9 @@ export class WorkspaceFilesView {
         fetchImpl: this.scopedFetch(),
         storedOnly: this.layout?.folders.some(f => f.workspaceId === row.workspaceId) && !!this.disk
       };
-      if (linkedBranch(row) && !this.watchedOwner)
-        this.watchLink((row.contentsSource || row).workspaceId);
-      result = linkedBranch(row)
+      const listing = linkedBranch(row) || songFolder(row);
+      if (listing && !this.watchedOwner) this.watchLink((row.contentsSource || row).workspaceId);
+      result = listing
         ? await loadLinkedPage(row.contentsSource || row, options)
         : await loadWorkspaceContents(row.workspaceId, row.section, options);
     } catch (error) {
@@ -1860,16 +2179,18 @@ export class WorkspaceFilesView {
     this.host.classList.toggle('wf-reading', !!row && !!this.showPreview);
     const owner =
       row?.workspaceId === this.root.id ? this.root.name : this.members.get(row?.workspaceId)?.name;
-    this.article.querySelector('.wf-crumb').textContent = row
-      ? [
-          owner,
-          row.kind === 'note' ? 'Notes' : 'Files',
-          row.meta.dirName,
-          row.meta.path || row.label
-        ]
-          .filter(Boolean)
-          .join(' / ')
-      : '';
+    this.article.querySelector('.wf-crumb').textContent = !row
+      ? ''
+      : row.kind === 'song'
+        ? `${songsHeading(this.marks)} / ${row.label}`
+        : [
+            owner,
+            row.kind === 'note' ? 'Notes' : 'Files',
+            row.meta.dirName,
+            row.meta.path || row.label
+          ]
+            .filter(Boolean)
+            .join(' / ');
     this.article.querySelector('h2').textContent =
       row?.label || (this.picked.size ? `${this.picked.size} selected` : 'Select a file or note');
     this.article.querySelector('.wf-body').innerHTML = !row
@@ -1910,13 +2231,26 @@ export class WorkspaceFilesView {
         const appAction = treeColumns(this.marks) ? songAction(row, this.marks) : null;
         const openApp =
           appAction?.kind === 'open'
-            ? `<div class="wf-actions"><button type="button" class="wf-action" data-panel-open-app>${esc(appAction.label)}</button></div>`
+            ? `<div class="wf-actions"><button type="button" class="wf-action" data-panel-open-app${appAction.disabled ? ' disabled' : ''}>${esc(appAction.label)}</button></div>`
             : '';
-        body.innerHTML = member
-          ? `<p>Song on the map${open}</p>${openApp}<h3>Notes</h3>${this.error ? '<p>Notes unavailable.</p><button type="button" data-retry-preview>Retry</button>' : !notes ? '<p>Loading notes…</p>' : notes.length ? `<ul>${notes.map(n => `<li>${esc(n.label)}</li>`).join('')}</ul>` : '<p>No notes yet</p>'}`
+        // A song row is in the songs section already; its panel names why it
+        // is away, if it is (A10 to A12).
+        const link = member?.folder_slug
+          ? `<a href="${esc(workspacePageURL(member.folder_slug))}">Open workspace</a>`
           : '';
-      } else
-        body.innerHTML = `<p>Project not set up</p>${this.marks?.can_set_up ? '<button type="button" class="wf-action" data-files-setup>Set up this project</button>' : ''}`;
+        const lead =
+          row.kind === 'song'
+            ? `<p>${[esc(songAway(row)?.line || ''), link].filter(Boolean).join(' ')}</p>`
+            : `<p>Song on the map${open}</p>`;
+        body.innerHTML = member
+          ? `${lead}${openApp}<h3>Notes</h3>${this.error ? '<p>Notes unavailable.</p><button type="button" data-retry-preview>Retry</button>' : !notes ? '<p>Loading notes…</p>' : notes.length ? `<ul>${notes.map(n => `<li>${esc(n.label)}</li>`).join('')}</ul>` : '<p>No notes yet</p>'}`
+          : '';
+      } else {
+        const away = songAway(row);
+        body.innerHTML = away
+          ? `<p>${esc(away.line)}</p>`
+          : `<p>Project not set up</p>${this.marks?.can_set_up ? '<button type="button" class="wf-action" data-files-setup>Set up this project</button>' : ''}`;
+      }
     }
     if (
       (row?.kind === 'linkedFile' || row?.song || row?.project) &&

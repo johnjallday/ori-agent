@@ -933,6 +933,7 @@ func registerSessionRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/provider-upgrade/outcome", s.Handlers.Session.OutcomeAssistantProviderUpgrade)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/library/roots", s.Handlers.Session.ListAssistantLibraryRoots)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/map-folders", s.Handlers.Session.GetHomeMapFolders)
+		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/files-songs", s.Handlers.Session.GetHomeFilesSongs)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/library/summary", s.Handlers.Session.GetAssistantLibrarySummary)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/fill", s.Handlers.Session.FillAssistantLibrarySheet)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/library/readings", s.Handlers.Session.GetAssistantLibraryReadings)
