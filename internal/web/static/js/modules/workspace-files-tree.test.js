@@ -6,9 +6,8 @@ import {
   nextSort,
   openInApp,
   openingSort,
-  songAction,
-  sortTreeEntries,
-  sortValue
+  rowValues,
+  songAction
 } from './workspace-files-tree.js';
 
 const marks = {
@@ -22,31 +21,25 @@ const marks = {
       { id: 'tempo_bpm', label: 'Tempo', kind: 'tempo' }
     ],
     sort: { column: 'last_saved', direction: 'desc' }
-  },
-  values: {
-    songs: {
-      'ws-b': {
-        entry_id: 'e-b',
-        format: 'reaper',
-        last_saved_at: '2026-11-02T00:00:00Z',
-        facts: { tempo_bpm: 120 }
-      }
-    },
-    projects: {
-      'e-a': { entry_id: 'e-a', last_saved_at: '2026-11-03T00:00:00Z', facts: { tempo_bpm: 90 } }
-    },
-    folders: { album: { Older: '2026-01-01T00:00:00Z', Newest: '2026-11-09T00:00:00Z' } }
   }
 };
 
-const song = (label, extra) => ({ label, kind: 'linkedFolder', ...extra });
-const folder = (label, path) => ({
-  label,
-  kind: 'linkedFolder',
-  workspaceId: 'album',
-  meta: { dirId: 'ref', path }
+// Song rows as the Home's song list gives them (home-songs-first): each
+// carries its own numbers.
+const setUp = (extra = {}) => ({
+  kind: 'song',
+  song: 'ws-b',
+  meta: { state: 'available' },
+  songValues: { entry_id: 'e-b', format: 'reaper', last_saved_at: '2026-11-02T00:00:00Z' },
+  ...extra
 });
-const labels = rows => rows.map(row => row.label);
+const notSetUp = (extra = {}) => ({
+  kind: 'song',
+  project: 'e-a',
+  meta: { state: 'available' },
+  songValues: { entry_id: 'e-a' },
+  ...extra
+});
 
 test('the tree opens as the plugin declared, else by name, and a heading press reverses', () => {
   assert.deepEqual(openingSort(marks), { column: 'last_saved', direction: 'desc' });
@@ -65,76 +58,39 @@ test('the tree opens as the plugin declared, else by name, and a heading press r
   assert.deepEqual(nextSort(null, NAME_COLUMN), { column: NAME_COLUMN, direction: 'asc' });
 });
 
-// R15 to R17: rows inside a folder sort by the column; rows with no value come
-// after in name order; a folder is dated by its newest song at any depth.
-test('rows sort by their values, valueless rows last in name order, folders by their newest song', () => {
-  const rows = [
-    song('Zed file'),
-    song('Song A', { project: 'e-a' }),
-    folder('Older', 'Older'),
-    song('Song B', { song: 'ws-b' }),
-    folder('Newest', 'Newest'),
-    song('alpha file')
-  ];
-  assert.deepEqual(
-    labels(sortTreeEntries(rows, { column: 'last_saved', direction: 'desc' }, marks)),
-    ['Newest', 'Song A', 'Song B', 'Older', 'alpha file', 'Zed file']
-  );
-  assert.deepEqual(
-    labels(sortTreeEntries(rows, { column: 'last_saved', direction: 'asc' }, marks)),
-    ['Older', 'Song B', 'Song A', 'Newest', 'alpha file', 'Zed file']
-  );
-  // A folder has no tempo: only songs carry one.
-  assert.deepEqual(
-    labels(sortTreeEntries(rows, { column: 'tempo_bpm', direction: 'desc' }, marks)),
-    ['Song B', 'Song A', 'alpha file', 'Newest', 'Older', 'Zed file']
-  );
-  assert.deepEqual(
-    labels(sortTreeEntries(rows, { column: NAME_COLUMN, direction: 'desc' }, marks)),
-    ['Zed file', 'Song B', 'Song A', 'Older', 'Newest', 'alpha file']
-  );
-  assert.equal(rows[0].label, 'Zed file', 'the listing is not changed in place');
+// A song row carries its own numbers; no other row has any.
+test('only a song row has values, and a claimed workspace’s rows have none', () => {
+  assert.equal(rowValues(setUp()).entry_id, 'e-b');
+  assert.equal(rowValues(setUp({ songValues: null })), null);
+  assert.equal(rowValues({ kind: 'linkedFolder', song: 'ws-b' }), null);
 });
 
-test('a folder outside a fed station has no date, and a zero value is no value', () => {
-  assert.equal(
-    sortValue(
-      { label: 'x', workspaceId: 'other', meta: { dirId: 'ref', path: 'Newest' } },
-      'last_saved',
-      marks
-    ),
-    null
-  );
-  const zero = {
-    ...marks,
-    values: { ...marks.values, projects: { z: { facts: { tempo_bpm: 0 } } } }
-  };
-  assert.equal(sortValue({ project: 'z' }, 'tempo_bpm', zero), null);
-});
-
-// R20, R21, R24: a song on the map opens in the Home's app where the shelf
-// offers it; a song not set up is set up where Files offers it; nothing else.
+// R20, R21, R24: a song set up opens in the Home's app where the shelf offers
+// it; a song not set up is set up where Files offers it; nothing else. A song
+// that is away keeps its Open, disabled, and is never set up (A10 to A12).
 test('a song row offers its one action only where the Home offers it today', () => {
-  assert.deepEqual(songAction({ song: 'ws-b' }, marks), {
+  assert.deepEqual(songAction(setUp(), marks), {
     kind: 'open',
     label: 'Open in REAPER',
     entryId: 'e-b',
     workspaceId: 'ws-b',
     app: 'REAPER'
   });
-  assert.equal(songAction({ song: 'ws-b' }, { ...marks, read_only: true }), null);
-  assert.equal(songAction({ song: 'ws-b' }, { ...marks, project_app: null }), null);
+  assert.equal(songAction(setUp(), { ...marks, read_only: true }), null);
+  assert.equal(songAction(setUp(), { ...marks, project_app: null }), null);
   assert.equal(
-    songAction({ song: 'ws-b' }, { ...marks, project_app: { name: 'Logic', format: 'logic' } }),
+    songAction(setUp(), { ...marks, project_app: { name: 'Logic', format: 'logic' } }),
     null
   );
-  assert.equal(songAction({ song: 'unknown' }, marks), null);
-  assert.deepEqual(songAction({ project: 'e-a' }, marks), {
+  assert.equal(songAction(setUp({ songValues: null }), marks), null);
+  assert.equal(songAction(setUp({ meta: { state: 'unavailable' } }), marks).disabled, true);
+  assert.deepEqual(songAction(notSetUp(), marks), {
     kind: 'setup',
     label: 'Set up',
     entryId: 'e-a'
   });
-  assert.equal(songAction({ project: 'e-a' }, { ...marks, can_set_up: false }), null);
+  assert.equal(songAction(notSetUp(), { ...marks, can_set_up: false }), null);
+  assert.equal(songAction(notSetUp({ meta: { state: 'not_browsable' } }), marks), null);
   assert.equal(songAction({ kind: 'linkedFile' }, marks), null);
 });
 
@@ -147,7 +103,7 @@ test('opening a song says what happened in the Home’s own words', async () => 
       headers: { 'Content-Type': 'application/json' }
     });
   };
-  const action = songAction({ song: 'ws-b' }, marks);
+  const action = songAction(setUp(), marks);
   assert.equal(
     await openInApp('home', action, answer(200, { suppressed: true })),
     'Request verified. Desktop launches are disabled in this sandbox.'

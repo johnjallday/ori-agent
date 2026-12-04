@@ -125,6 +125,7 @@ import {
 } from './workspace-bulk-actions.js';
 import { OperationsMapActivity } from './operations-map-activity.js';
 import { WorkspaceFilesView } from './workspace-files-view.js';
+import { HOME_FILES } from './workspace-files-songs.js';
 import { AddFilesDialog, addFilesButtonHTML } from './workspace-add-dialog.js';
 import {
   MORE_FOLDERS_KEY,
@@ -10476,13 +10477,23 @@ export class WorkspaceCommandView {
     };
   }
 
+  // Whether Files lists this Home's songs first (home-songs-first): its Files
+  // view decides from the marks once read, and the page's own word holds
+  // until then. Its other sections are then "Other folders" and "Home files
+  // and notes", and every door to them names them so.
+  filesSongsFirst() {
+    const decided = this.filesView?.songsFirst?.();
+    return typeof decided === 'boolean' ? decided : !!this.fileTreeHome;
+  }
+
   // The files Ori keeps for this workspace, as a building beside Notes:
-  // pressing it opens Files at Stored in Ori, where Add files is.
+  // pressing it opens Files at Stored in Ori, where Add files is (on a Home
+  // that lists its songs first, at Home files and notes).
   storedFilesStation() {
     const page = this.page || {};
     return {
       key: STORED_FILES_STATION,
-      label: 'Stored in Ori',
+      label: this.filesSongsFirst() ? HOME_FILES : 'Stored in Ori',
       icon: 'bi-archive',
       visualVariant: 'folder',
       state: () =>

@@ -7,13 +7,15 @@ import (
 )
 
 // filesTreeMarks is the Files marks answer on a Home whose Files tab is a
-// declared file tree (home-song-tree): the marks with each song row's values,
-// and the tree's columns as they may show now.
+// declared file tree (home-song-tree): the marks, the tree's columns as they
+// may show now, and what a song row's actions need. The Files tab lists such a
+// Home's songs first; their rows and numbers come from GetHomeFilesSongs, a
+// page at a time (home-songs-first).
 type filesTreeMarks struct {
 	projectlibrary.FilesMarks
 	Tree *filesTreeView `json:"tree"`
 	// ValuesUnavailable says the Home's library could not be read: the tree
-	// still shows every row with its name, and says so with Retry.
+	// still lists every folder, and says so with Retry.
 	ValuesUnavailable bool `json:"values_unavailable,omitempty"`
 	// ProjectApp names the app a song row opens in, and ReadOnly says the Home
 	// cannot open one now: the same facts the shelf offers its open action on.
@@ -28,7 +30,7 @@ type filesTreeMarks struct {
 // treeMarks is the answer for a Home with a declared tree. Building it reads
 // the Home's state only: no project file, no plugin, and no fill is started.
 func (h *Handler) treeMarks(scope projectlibrary.Scope, home *workspace.Workspace, tree *filesTreeView) filesTreeMarks {
-	view, err := h.assistantLibraryStore().ReadFilesMarksWithValues(scope, home)
+	view, err := h.assistantLibraryStore().ReadFilesMarks(scope, home)
 	if err != nil {
 		view = projectlibrary.FilesMarks{Projects: map[string]string{}, Songs: map[string]string{}, Feeds: map[string]string{}}
 	}

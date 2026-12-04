@@ -5,7 +5,7 @@
 #     --reaper-source <reaper checkout> --sandbox "$TMPDIR/ori-demo.songs" --port 8936
 #   ./scripts/home-songs-demo.sh seed http://localhost:8936 "$TMPDIR/ori-demo.songs"
 #
-# seed: model-free. TestExportHomeSongsFixture writes a Music Production Home
+# seed: model-free. TestExportHomeSongsDialogFixture writes a Music Production Home
 #   with eight songs in two albums (two set up, the numbers learned for all but
 #   one) into the sandbox, and the server's own import API brings it in.
 #   Running it again once the Home exists changes nothing.
@@ -66,14 +66,14 @@ if slug="$(home_slug 2>/dev/null)" && [[ -n "$slug" ]]; then
   exit 0
 fi
 
-root="$sandbox/home-songs-fixture"
+root="$sandbox/home-songs-dialog-fixture"
 # The fixture writes only into a sandbox this worktree owns. A sandbox given
 # to reaper-demo.sh has no owner record yet; one that names another worktree
 # is refused by the fixture itself.
 owner="$sandbox/.ori-demo-owner"
 [[ -e "$owner" ]] || printf 'worktree=%s\n' "$repo" >"$owner"
 if [[ ! -d "$root" ]]; then
-  (cd "$repo" && ORI_HOME_SONGS_SANDBOX="$sandbox" go test ./internal/projectlibrary -count=1 -run '^TestExportHomeSongsFixture$' >/dev/null)
+  (cd "$repo" && ORI_HOME_SONGS_DIALOG_SANDBOX="$sandbox" go test ./internal/projectlibrary -count=1 -run '^TestExportHomeSongsDialogFixture$' >/dev/null)
 fi
 
 curl -sf -X POST "$url/api/onboarding/skip" >/dev/null || true

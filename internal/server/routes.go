@@ -933,6 +933,7 @@ func registerSessionRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/provider-upgrade/outcome", s.Handlers.Session.OutcomeAssistantProviderUpgrade)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/library/roots", s.Handlers.Session.ListAssistantLibraryRoots)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/map-folders", s.Handlers.Session.GetHomeMapFolders)
+		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/files-songs", s.Handlers.Session.GetHomeFilesSongs)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/library/summary", s.Handlers.Session.GetAssistantLibrarySummary)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/fill", s.Handlers.Session.FillAssistantLibrarySheet)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/library/readings", s.Handlers.Session.GetAssistantLibraryReadings)
@@ -1671,6 +1672,7 @@ func registerWorkspaceMemoryRoutes(mux *http.ServeMux, s *Server) {
 		// Rules: owner-only lines of MEMORY.md (PRD workspace-rules FR17–FR22).
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/memory/suggestions/{proposalID}/accept", s.Handlers.WorkspaceMemory.AcceptSuggestion)
 		mux.HandleFunc("DELETE /api/workspaces/{workspaceID}/memory/suggestions/{proposalID}", s.Handlers.WorkspaceMemory.DismissSuggestion)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/memory/rules/review", s.Handlers.WorkspaceMemory.ReviewRules)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/memory/rules", s.Handlers.WorkspaceMemory.AddRule)
 		mux.HandleFunc("PUT /api/workspaces/{workspaceID}/memory/rules/{index}", s.Handlers.WorkspaceMemory.UpdateRule)
 		mux.HandleFunc("DELETE /api/workspaces/{workspaceID}/memory/rules/{index}", s.Handlers.WorkspaceMemory.RemoveRule)

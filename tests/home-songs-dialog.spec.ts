@@ -6,11 +6,11 @@ import { mkdirSync } from 'node:fs';
 //   ./scripts/reaper-demo.sh serve --music-source <music 0.8.0> \
 //     --reaper-source <reaper> --sandbox "$TMPDIR/ori-demo.songs" --port 8936
 //   ./scripts/home-songs-demo.sh http://localhost:8936 "$TMPDIR/ori-demo.songs"
-//   ./scripts/e2e.sh --port 8936 --env ORI_HOME_SONGS_SANDBOX="$TMPDIR/ori-demo.songs" \
+//   ./scripts/e2e.sh --port 8936 --env ORI_HOME_SONGS_DIALOG_SANDBOX="$TMPDIR/ori-demo.songs" \
 //     tests/home-songs-dialog.spec.ts
 // Model-free. Screenshots go to the feature's evidence folder.
 
-const sandbox = process.env.ORI_HOME_SONGS_SANDBOX || '';
+const sandbox = process.env.ORI_HOME_SONGS_DIALOG_SANDBOX || '';
 const evidence = 'tasks/evidence-home-songs-list';
 const home = '/workspaces/music-production-home';
 test.skip(!sandbox, 'Requires the seeded Songs demo (scripts/home-songs-demo.sh)');

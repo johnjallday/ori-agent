@@ -96,6 +96,17 @@ time.
   still plain. Later runs never ask; the hire report, Needs you and the Backlog
   ignore it. The first look's `summary` and `Next:` line are unchanged.
 
+- **Rules review.** A recurring cadence or manual run can return one additional
+  `rules_review` array in the same answer. Ori asks only when the prompt leaves
+  memory entries out, a folder look finished, or two distinct dismissed ticket
+  suggestions have the same owner-supplied reason since the last review. The
+  machine-local queue reserves an automatic attempt at most every 30 days; a
+  completed manual review also resets that interval. First looks, baselines,
+  events and Home projects never get the extra question. Older answers still
+  parse. Only the asked run can queue up to three proposals. History carries
+  `rule_review_count` (including zero), not their text; the proposals live under
+  **Suggested** in Memory until the owner accepts or dismisses them.
+
 - Suggestions become **Backlog tickets** with `source_type` `goal_suggestion`
   and their why, evidence, first step, agent, effort and confidence under the
   ticket context key `goal_suggestion`. Findings go to the Action Center. One run

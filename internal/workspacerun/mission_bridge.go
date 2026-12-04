@@ -3,6 +3,7 @@ package workspacerun
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -42,6 +43,7 @@ type MissionBridge struct {
 	// curatorProtection reads a File Janitor folder's stored protection fact
 	// for its backup precondition. Optional; set once at startup.
 	curatorProtection filecuratorguidance.ProtectionReader
+	beginRulesReview  func(string) (*workspace.RuleReview, error)
 }
 
 // SetCuratorProtectionReader lets a File Janitor workspace's goal runs carry
@@ -119,6 +121,8 @@ type MissionBridgeConfig struct {
 	// Backlog writes suggested tasks as Backlog tickets. Optional: nil uses a
 	// bare service over WorkspaceStore (no events, no BACKLOG.md render).
 	Backlog *workspace.BacklogService
+	// BeginRulesReview reads canonical workspace metadata and returns a lease only when due.
+	BeginRulesReview func(string) (*workspace.RuleReview, error)
 }
 
 // NewMissionBridge constructs a MissionBridge from its dependencies. Returns
@@ -147,6 +151,7 @@ func NewMissionBridge(cfg MissionBridgeConfig) *MissionBridge {
 		agents:           cfg.Agents,
 		opportunityStore: cfg.OpportunityStore,
 		backlog:          backlog,
+		beginRulesReview: cfg.BeginRulesReview,
 		maxOpenInContext: maxOpen,
 		executionTimeout: timeout,
 	}
@@ -253,6 +258,28 @@ func (b *MissionBridge) StartMissionRun(ctx context.Context, workspaceID string,
 		Preconditions:          preconditions,
 	})
 
+	// The optional part rides this same turn. Never ask a first look, baseline,
+	// event or Home project; never store an unsolicited review answer.
+	var review *workspace.RuleReview
+	if b.beginRulesReview != nil && cycleOrdinal > 1 && opts.Event == nil && (origin == workspace.MissionOriginCadence || origin == workspace.MissionOriginManual) {
+		review, err = b.beginRulesReview(workspaceID)
+		if err != nil && !errors.Is(err, workspace.ErrReviewRunning) {
+			logger.Warn("mission bridge: skipping unavailable rules review", logger.Fields{"workspace_id": workspaceID, "error": err})
+		}
+	}
+	release := func() {}
+	if review != nil {
+		systemPrompt += "\n\n## Optional rules review (same answer)\n" + workspace.RuleReviewInstructions + "\nReview snapshot:\n" + review.Snapshot()
+		stop := context.AfterFunc(ctx, review.Close)
+		release = func() { stop(); review.Close() }
+	}
+	prepared := false
+	defer func() {
+		if !prepared {
+			release()
+		}
+	}()
+
 	// Build a synthetic task to feed into the OriAgentExecutor. The task is
 	// ephemeral — never persisted on the workspace — but it carries the
 	// composed prompt as Description and a stable ID so trace events can be
@@ -325,8 +352,10 @@ func (b *MissionBridge) StartMissionRun(ctx context.Context, workspaceID string,
 	// The goal as this run's prompt saw it, for the record.
 	goal := missionGoalSeen{draft: origin == workspace.MissionOriginHireFirstLook || cycleOrdinal <= 1, parts: workspace.ParseGoalCharter(ws.Mission).Present, digest: workspace.GoalDigest(ws.Mission)}
 	execute := func() error {
-		return b.executeMissionRun(ctx, workspaceID, run.ID, opts, preconditions, goal)
+		defer release()
+		return b.executeMissionRun(ctx, workspaceID, run.ID, opts, preconditions, goal, review)
 	}
+	prepared = true
 	return run.ID, execute, nil
 }
 
@@ -340,7 +369,7 @@ type missionGoalSeen struct {
 }
 
 // preconditions are those its prompt carried; goal is the goal it read.
-func (b *MissionBridge) executeMissionRun(ctx context.Context, workspaceID, runID string, opts workspace.MissionRunOptions, preconditions []workspace.MissionPrecondition, goal missionGoalSeen) error {
+func (b *MissionBridge) executeMissionRun(ctx context.Context, workspaceID, runID string, opts workspace.MissionRunOptions, preconditions []workspace.MissionPrecondition, goal missionGoalSeen, review *workspace.RuleReview) error {
 	runCtx, cancel := context.WithTimeout(ctx, b.executionTimeout)
 	defer cancel()
 
@@ -364,7 +393,10 @@ func (b *MissionBridge) executeMissionRun(ctx context.Context, workspaceID, runI
 	var parseErr error
 	stored := false
 	if execErr == nil || strings.TrimSpace(result) != "" {
-		parseErr = b.storeMissionOutput(workspaceID, runID, result, &record, preconditions, goal.draft && execErr == nil)
+		if execErr != nil {
+			review = nil
+		} // a partial answer is never a rules review
+		parseErr = b.storeMissionOutput(workspaceID, runID, result, &record, preconditions, goal.draft && execErr == nil, review)
 		stored = parseErr == nil
 	}
 	if record.Assessment != "" {
@@ -426,19 +458,28 @@ func (b *MissionBridge) executeMissionRun(ctx context.Context, workspaceID, runI
 // It fills the record's counts and returns an error only when the answer
 // could not be read at all, after recording its tail for the user. A ticket
 // that meets one of the run's preconditions is tagged with it.
-func (b *MissionBridge) storeMissionOutput(workspaceID, runID, result string, record *workspace.MissionRunRecord, preconditions []workspace.MissionPrecondition, draft bool) error {
+func (b *MissionBridge) storeMissionOutput(workspaceID, runID, result string, record *workspace.MissionRunRecord, preconditions []workspace.MissionPrecondition, draft bool, review *workspace.RuleReview) error {
 	output, err := workspace.ParseMissionRunOutput(workspaceID, runID, result)
 	if err != nil {
 		record.ParseStatus = workspace.MissionParseFailed
 		// An unreadable draft may end in proposed rules. Do not copy that
 		// field into Action Center evidence or the next goal run's context.
-		if !strings.Contains(result, `"proposed_rules"`) {
+		if review == nil && !strings.Contains(result, `"proposed_rules"`) && !strings.Contains(result, `"rules_review"`) {
 			record.OutputTail = workspace.MissionOutputTail(result)
 		}
 		return err
 	}
 	record.ParseStatus = output.ParseStatus()
 	record.ItemsRejected = output.Rejected
+	if review != nil {
+		count, err := review.Finish(output.RuleReview, runID)
+		if err != nil {
+			record.RuleReviewUnanswered = true
+			logger.Warn("mission bridge: rules review did not complete", logger.Fields{"workspace_id": workspaceID, "error": err})
+		} else {
+			record.RuleReviewCount = &count
+		}
+	}
 	// Every origin keeps its assessment; Summary and NextWhy below are unchanged.
 	record.Assessment = output.Assessment
 	record.SuggestedCharter = output.SuggestedCharter
