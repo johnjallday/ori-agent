@@ -64,6 +64,8 @@ export {
 const FILL_POLL_MS = 3000;
 // How long typing pauses before the Songs list asks again (B3).
 export const TYPING_PAUSE_MS = 250;
+// Team and settings' status line until its folders are read.
+const FOLDERS_LOADING = 'Loading folders…';
 
 function label(value) {
   return String(value == null || value === '' ? 'Unknown' : value).replaceAll('_', ' ');
@@ -1994,6 +1996,10 @@ export class ProjectLibraryPanel {
         this.status(
           'The native folder picker is unavailable here. You can still review approved folders for another scan; use Ori desktop to add a folder.'
         );
+      // Team and settings has no list whose answer replaces the loading line;
+      // a message an action just set stays.
+      const line = document.getElementById('projectLibraryStatus');
+      if (!this.hasSongs && line?.textContent === FOLDERS_LOADING) this.status('');
     } catch (error) {
       if (this.state?.initialized === true) {
         // A library that was already on screen stays there. A failed re-read

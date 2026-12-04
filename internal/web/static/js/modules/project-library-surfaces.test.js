@@ -264,6 +264,26 @@ test('a link into the dialog shows its song on its tab, wherever the song falls,
   assert.equal(panel.selectedProjects.size, 0, 'arriving ticks nothing for a bulk edit');
 });
 
+test('Team and settings clears its loading line once its folders are read, and keeps an action’s message', async t => {
+  const doc = page(['projectLibraryStatus']);
+  withDocument(t, doc.document);
+  const line = doc.elements.get('projectLibraryStatus');
+  const read = async text => {
+    line.textContent = text;
+    const panel = new ProjectLibraryPanel({
+      workspaceId: 'home',
+      workspaceSlug: 'h',
+      surface: 'folders'
+    });
+    for (const name of RENDERS) panel[name] = async () => {};
+    panel.request = async () => ({ initialized: true, provider_read_only: false });
+    await panel.refresh();
+    return line.textContent;
+  };
+  assert.equal(await read('Loading folders…'), '');
+  assert.equal(await read('Scan complete: 5 names checked.'), 'Scan complete: 5 names checked.');
+});
+
 test('an old link to a song’s session notes on Team and settings opens the dialog on them', async t => {
   withDocument(t, page(['projectLibraryPanel']).document);
   const prior = globalThis.location;
