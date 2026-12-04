@@ -174,6 +174,30 @@ func TestReadingChangesNothingUntilConfirmedThenIsFollowedByLaterScansWithNoWrit
 	}
 }
 
+// The Home's Songs button counts the projects it keeps: the summary's kept is
+// the unfiltered search total, before and after a reading leaves some out.
+func TestSummaryKeptIsTheUnfilteredSearchTotal(t *testing.T) {
+	r, scope, root := readingLibrary(t)
+	want := func(count int) {
+		t.Helper()
+		summary, err := r.library.Summary(scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		page, err := r.library.Query(scope, Search{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if summary.Kept != count || page.Total != count {
+			t.Fatalf("kept = %d, search total = %d, want %d", summary.Kept, page.Total, count)
+		}
+	}
+	want(7)
+	saved := suggestReading(t, r, scope, root, "s1", leaveOut("Templates", ReasonTemplate), leaveOut("Backups", ReasonBackup))
+	confirmAll(t, r, scope, root, saved, "c1")
+	want(4)
+}
+
 func TestOwnersUntickPutBackAndClearWinOverLaterSuggestions(t *testing.T) {
 	r, scope, root := readingLibrary(t)
 	saved := suggestReading(t, r, scope, root, "s1", leaveOut("Templates", ReasonTemplate), leaveOut("Backups", ReasonBackup))

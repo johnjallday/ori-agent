@@ -52,7 +52,7 @@
               <div class="assistant-program-status-row">
                 <span id="assistantProgramStage" class="assistant-program-stage-chip badge badge-secondary">Not hired</span>
                 <span id="assistantProgramProjectCount" class="assistant-program-project-count badge badge-secondary"></span>
-                <a id="projectLibraryJump" class="assistant-program-project-count modern-btn modern-btn-secondary" href="#projectLibraryPanel" hidden>Browse project library ↓</a>
+                <a id="projectLibraryJump" class="assistant-program-project-count modern-btn modern-btn-secondary" href="#projectLibraryPanel" hidden>Browse projects</a>
                 <a id="homeProfileJump" class="assistant-program-project-count modern-btn modern-btn-secondary" href="#homeProfilePanel" hidden></a>
               </div>
             </div>
@@ -142,7 +142,7 @@
 
             <section id="projectLibraryPanel" class="assistant-program-panel project-library-panel" aria-labelledby="projectLibraryTitle" hidden>
               <div class="assistant-program-panel-head">
-                <div><span class="assistant-program-panel-index">06 / PROJECT LIBRARY</span><h2 id="projectLibraryTitle">The project shelf</h2></div>
+                <div><span class="assistant-program-panel-index">06 / FOLDERS</span><h2 id="projectLibraryTitle">Folders</h2></div>
                 <button id="projectLibraryAdd" class="modern-btn modern-btn-primary" type="button" hidden>Add folder</button>
               </div>
               <p id="projectLibraryIntro" class="project-library-intro">Discover project names and formats without opening project files, launching a project application or creating workspaces. Each scan is a separate choice; planning a session saves notes only.</p>
@@ -156,6 +156,11 @@
                   <span id="projectLibraryFreshnessText"></span>
                   <button id="projectLibraryRescan" class="modern-btn modern-btn-secondary" type="button">Rescan</button>
                 </div>
+                <!-- The linked folders (home-songs-list B12). The list of songs
+                     itself is on the Home, behind its Songs button. -->
+                <div id="projectLibraryRoots" class="project-library-roots" role="group" aria-label="Approved discovery folders"></div>
+                <div class="project-library-footer"><span id="projectLibraryRootCount"></span><button id="projectLibraryMoreRoots" class="modern-btn modern-btn-secondary" type="button" hidden>More folders</button></div>
+                <p id="projectLibrarySongsLinkRow" class="project-library-songs-link" hidden><a id="projectLibrarySongsLink" class="modern-btn modern-btn-secondary" href="#"></a></p>
                 <section id="projectLibraryReading" class="project-library-resume project-library-reading" aria-labelledby="projectLibraryReadingTitle" hidden>
                   <h3 id="projectLibraryReadingTitle"></h3>
                   <div id="projectLibraryReadingBody"></div>
@@ -240,76 +245,7 @@
                   <p>Proposals and clarification are history, not approval. Opening them reads saved metadata only; it does not scan folders or call a model.</p>
                   <div id="projectLibraryArrangementRows" class="project-library-resume-cards"></div>
                 </section>
-                <div id="projectLibraryRoots" class="project-library-roots" role="group" aria-label="Approved discovery folders"></div>
-                <div class="project-library-footer"><span id="projectLibraryRootCount"></span><button id="projectLibraryMoreRoots" class="modern-btn modern-btn-secondary" type="button" hidden>More folders</button></div>
                 </details>
-                <div class="project-library-scopes" role="group" aria-label="Project views">
-                  <button type="button" class="modern-btn modern-btn-secondary" data-library-view="all" aria-pressed="true">All</button>
-                  <button type="button" class="modern-btn modern-btn-secondary" data-library-view="recently_saved" aria-pressed="false">Recently saved</button>
-                  <button type="button" class="modern-btn modern-btn-secondary" data-library-view="needs_attention" aria-pressed="false">Needs attention</button>
-                  <button type="button" class="modern-btn modern-btn-secondary" data-library-view="archived" aria-pressed="false">Archived</button>
-                </div>
-                <p id="projectLibraryViewNote" class="project-library-scope-note"></p>
-                <details id="projectLibraryCollections" class="project-library-collections"><summary>Collections</summary><div id="projectLibraryCollectionBrowser"></div></details>
-                <div id="projectLibraryCollectionScope" class="project-library-collection-scope" hidden><span id="projectLibraryCollectionLabel" role="status"></span><button id="projectLibraryLeaveCollection" type="button" class="modern-btn modern-btn-secondary">Leave collection</button><button id="projectLibraryRefreshCollection" type="button" class="modern-btn modern-btn-secondary">Refresh membership</button></div>
-                <form id="projectLibrarySearchForm" class="project-library-toolbar" role="search">
-                  <input id="projectLibraryView" type="hidden" value="all"><input id="projectLibraryCollection" type="hidden" value="">
-                  <label for="projectLibrarySearch">Search projects</label>
-                  <div class="project-library-toolbar-row">
-                    <input id="projectLibrarySearch" class="form-control" type="search" maxlength="120" autocomplete="off" placeholder="Project name or next action">
-                    <select id="projectLibrarySort" class="form-select" aria-label="Sort projects"><option value="name">Name</option><option value="last_saved">Last saved</option><option value="status">Status</option><option value="priority">Priority</option><option value="next_action">Next action</option><option value="sourced_activity">Saved-note activity</option><option value="scanned_at">Last scan</option></select>
-                    <select id="projectLibraryDirection" class="form-select" aria-label="Sort direction"><option value="asc">Ascending</option><option value="desc">Descending</option></select>
-                    <button class="modern-btn modern-btn-secondary" type="submit">Find</button>
-                  </div>
-                  <details class="project-library-filters"><summary>Filters</summary><div class="project-library-toolbar-row">
-                    <select id="projectLibraryStage" class="form-select" aria-label="Production stage"><option value="">All stages</option><option value="unknown">Stage unknown</option><option value="idea">Idea</option><option value="writing">Writing</option><option value="recording">Recording</option><option value="editing">Editing</option><option value="mixing">Mixing</option><option value="mastering">Mastering</option></select>
-                    <select id="projectLibraryFormat" class="form-select" aria-label="Observed project format"><option value="">All formats</option></select>
-                    <select id="projectLibraryRoot" class="form-select" aria-label="Discovery folder"><option value="">All discovery folders</option></select>
-                    <select id="projectLibraryStatusFilter" class="form-select" aria-label="Administrative status"><option value="">All statuses</option><option value="unknown">Status unknown</option><option value="planning">Planning</option><option value="active">Active</option><option value="on_hold">On hold</option><option value="complete">Complete</option><option value="archived">Archived</option></select>
-                    <select id="projectLibraryConnection" class="form-select" aria-label="Project connection"><option value="">All connections</option><option value="catalog_only">Catalog only</option><option value="connected">Connected</option><option value="needs_review">Needs review</option></select>
-                    <select id="projectLibraryAvailability" class="form-select" aria-label="Last observed availability"><option value="">Any availability</option><option value="available">Available at last scan</option><option value="ambiguous">Needs file choice</option><option value="unavailable">Unavailable at last scan</option><option value="revoked_source">Discovery consent ended</option><option value="not_scanned">Not scanned</option></select>
-                    <select id="projectLibraryPriority" class="form-select" aria-label="Saved priority"><option value="">Any priority</option><option value="0">Priority 0</option><option value="1">Priority 1</option><option value="2">Priority 2</option><option value="3">Priority 3</option><option value="4">Priority 4</option><option value="5">Priority 5</option></select>
-                    <button class="modern-btn modern-btn-secondary" type="submit">Apply filters</button>
-                  </div></details>
-                  <div class="project-library-applied"><span id="projectLibraryApplied" role="status"></span><button id="projectLibraryClear" type="button" class="modern-btn modern-btn-secondary" hidden>Clear filters</button></div>
-                </form>
-                <div class="project-library-selection-tools"><button id="projectLibrarySelectAll" class="modern-btn modern-btn-secondary" type="button" disabled>Select loaded projects</button><span id="projectLibrarySelectionNotice" role="status"></span></div>
-                <div id="projectLibraryQueueActions" class="project-library-queue" role="group" aria-label="Selected project setup queue" hidden>
-                  <span id="projectLibraryQueueStatus" role="status" aria-live="polite">Choose catalog-only projects to review one at a time.</span>
-                  <button id="projectLibraryConnectAll" class="modern-btn modern-btn-secondary" type="button" disabled>Connect all selected</button>
-                  <button id="projectLibraryQueueStart" class="modern-btn modern-btn-secondary" type="button" disabled>Review selected projects</button>
-                  <button id="projectLibraryQueueResume" class="modern-btn modern-btn-secondary" type="button" hidden>Resume review queue</button>
-                  <button id="projectLibraryQueueDiscard" class="modern-btn modern-btn-secondary" type="button" hidden>Discard queue</button>
-                </div>
-                  <div id="projectLibraryBulk" class="project-library-bulk" role="group" aria-labelledby="projectLibraryBulkCount" hidden>
-                    <span id="projectLibraryBulkCount" class="project-library-bulk-count"></span>
-                    <select id="projectLibraryBulkStage" class="form-select" aria-label="Set stage for the selected songs"><option value="">Set stage…</option><option value="unknown">Unknown</option><option value="idea">Idea</option><option value="writing">Writing</option><option value="recording">Recording</option><option value="editing">Editing</option><option value="mixing">Mixing</option><option value="mastering">Mastering</option></select>
-                    <select id="projectLibraryBulkStatus" class="form-select" aria-label="Set status for the selected songs"><option value="">Set status…</option><option value="unknown">Unknown</option><option value="planning">Planning</option><option value="active">Active</option><option value="on_hold">On hold</option><option value="complete">Complete</option><option value="archived">Archived</option></select>
-                    <select id="projectLibraryBulkPriority" class="form-select" aria-label="Set priority for the selected songs"><option value="">Set priority…</option><option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="clear">Clear priority</option></select>
-                  </div>
-                <p id="projectLibraryBulkResult" class="project-library-bulk-result" hidden><span id="projectLibraryBulkResultText" role="status" aria-live="polite"></span> <button id="projectLibraryBulkUndo" class="modern-btn modern-btn-secondary" type="button" hidden>Undo</button></p>
-                <section id="projectLibraryQueueHistory" class="project-library-queue-history" aria-labelledby="projectLibraryQueueHistoryTitle" hidden>
-                  <h3 id="projectLibraryQueueHistoryTitle">Recent review outcomes</h3>
-                  <ul id="projectLibraryQueueHistoryRows"></ul>
-                </section>
-                <div id="projectLibraryBrowser" class="project-library-browser">
-                  <section id="projectLibraryResults" class="project-library-results" aria-label="Project results">
-                    <div id="projectLibraryListScroll" class="project-library-table-wrap" role="region" tabindex="0" aria-label="Project library results" aria-describedby="projectLibraryStatus">
-                      <table class="project-library-table" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col"><span class="visually-hidden">Select for bulk actions</span></th><th role="columnheader" scope="col">Project</th><th id="projectLibraryStageColumn" role="columnheader" scope="col">Stage</th><th id="projectLibrarySavedColumn" role="columnheader" scope="col">Last saved</th><th id="projectLibraryTempoColumn" role="columnheader" scope="col" hidden>Tempo</th><th id="projectLibraryLengthColumn" role="columnheader" scope="col" hidden>Length</th><th id="projectLibraryTracksColumn" role="columnheader" scope="col" hidden>Tracks</th></tr></thead><tbody id="projectLibraryRows" role="rowgroup"></tbody></table>
-                    </div>
-                    <p id="projectLibraryEmpty" class="project-library-empty" hidden>No projects match. Change your search or clear filters to return to the catalog.</p>
-                    <div class="project-library-footer"><span id="projectLibraryCount"></span><button id="projectLibraryMore" class="modern-btn modern-btn-secondary" type="button" hidden>More projects</button></div>
-                  </section>
-                  <section id="projectLibraryPane" class="project-library-pane" aria-label="Selected project">
-                    <div class="project-library-pane-head"><button id="projectLibraryBack" type="button" class="modern-btn modern-btn-secondary" hidden>Back to projects</button><h3 id="projectLibraryPaneTitle" tabindex="-1">Select a project</h3></div>
-                    <div id="projectLibraryTabs" class="project-library-tabs nav-tabs" role="tablist" aria-label="Project information" hidden>
-                      <button id="projectLibraryTabOverview" type="button" class="nav-link" role="tab" data-library-tab="overview" aria-selected="true" aria-controls="projectLibraryTabPanel">Overview</button>
-                      <button id="projectLibraryTabFiles" type="button" class="nav-link" role="tab" data-library-tab="files" aria-selected="false" aria-controls="projectLibraryTabPanel" tabindex="-1">Files</button>
-                      <button id="projectLibraryTabSessions" type="button" class="nav-link" role="tab" data-library-tab="sessions" aria-selected="false" aria-controls="projectLibraryTabPanel" tabindex="-1">Sessions</button>
-                    </div>
-                    <div id="projectLibraryTabPanel" class="project-library-tab-panel" role="tabpanel" tabindex="0" aria-labelledby="projectLibraryPaneTitle"><p>Inspect saved information without opening a workspace or a project application.</p></div>
-                  </section>
-                </div>
               </div>
             </section>
 
@@ -387,14 +323,23 @@
     import { HomeProfilePanel } from '/js/modules/home-profile.js';
     import { HomeResourceWorkspacesPanel, templatesEvidence } from '/js/modules/home-resource-workspaces.js';
     import { HomeSongSuggestions } from '/js/modules/home-song-suggestions.js';
+    import { watchPanelNumbers } from '/js/modules/panel-numbers.js';
     const page = new AssistantProgramPage({
       workspaceId: {{.Extra.WorkspaceID}},
       workspaceSlug: {{.Extra.WorkspaceSlug}}
     });
     window.assistantProgramPage = page;
+    watchPanelNumbers(document.querySelector('.assistant-program-grid'));
     void page.init().then(() => {
       void new SampleLibraryPanel({workspaceId: page.workspaceId, program: page.program}).init();
-      void new ProjectLibraryPanel({workspaceId: page.workspaceId, program: page.program}).init();
+      // The folder controls only: the Home's own page lists the songs
+      // (home-songs-list B12, B13).
+      void new ProjectLibraryPanel({
+        workspaceId: page.workspaceId,
+        workspaceSlug: {{.Extra.WorkspaceSlug}},
+        program: page.program,
+        surface: 'folders'
+      }).init();
       const profile = new HomeProfilePanel({workspaceId: page.workspaceId, program: page.program});
       void profile.init();
       if (page.program?.is_station) {

@@ -1,3 +1,4 @@
+import { HomeSongs } from './home-songs.js';
 import { workspacePageURL } from './workspace-routes.js';
 
 /** Declaration-owned destinations. The host is independent of secondary links. */
@@ -9,6 +10,8 @@ export class AssistantProgramEntry {
     this.visible = false;
     this.program = null;
     this.observer = null;
+    // A Home's Songs button (home-songs-list B1), beside "Team and settings".
+    this.songs = null;
   }
 
   async init() {
@@ -24,6 +27,15 @@ export class AssistantProgramEntry {
       if (this.visible) this.install();
     } catch (_) {
       // Optional contributions fail closed. No declaration means no guessed link.
+    }
+    if (this.visible && this.program?.is_station === true) {
+      this.songs = new HomeSongs({
+        workspaceId: this.workspaceId,
+        workspaceSlug: this.workspaceSlug,
+        program: this.program,
+        fetchImpl: this.fetchImpl
+      });
+      await this.songs.init();
     }
   }
 
@@ -52,6 +64,7 @@ export class AssistantProgramEntry {
         `Open ${homeName} team and settings`
       );
     else this.addLink(host, 'assistantProgramEntry', 'assistant', homeName, `Open ${homeName}`);
+    this.songs?.render();
     if (this.program?.resource_workspace) {
       this.addLink(
         host,

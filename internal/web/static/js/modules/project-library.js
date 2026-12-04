@@ -884,11 +884,47 @@ function savedLine(className, saved, facts) {
   return line;
 }
 
+// The surfaces a page can hold (home-songs-list 1.0). Team and settings holds
+// the folder controls; the Home's Songs dialog holds the list of songs. A page
+// built with neither name holds both halves, as the shelf once did.
+export const LIBRARY_SURFACES = Object.freeze(['folders', 'songs']);
+
+// songsDialogURL is the link that opens a Home's Songs dialog: on one song's
+// pane when `song` names one, on one of its tabs when `tab` does. The link
+// only opens the dialog and shows the pane; arriving never opens, sets up or
+// ticks anything (home-songs-list B14).
+export function songsDialogURL(workspaceSlug, { song = '', tab = '' } = {}) {
+  const slug = String(workspaceSlug || '').trim();
+  if (!slug) return '';
+  const search = new URLSearchParams({ panel: 'songs' });
+  if (/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(String(song || ''))) {
+    search.set('song', song);
+    if (['overview', 'files', 'sessions'].includes(tab)) search.set('tab', tab);
+  }
+  return workspacePageURL(slug, [], { search });
+}
+
 // This panel belongs to the exact Home. No browser path, child workspace ID,
 // source-file content, or model call is accepted as an authority input.
 export class ProjectLibraryPanel {
-  constructor({ workspaceId, program, fetchImpl = globalThis.fetch } = {}) {
+  constructor({
+    workspaceId,
+    workspaceSlug = '',
+    program,
+    surface = '',
+    dialog = null,
+    fetchImpl = globalThis.fetch
+  } = {}) {
     this.workspaceId = String(workspaceId || '').trim();
+    this.workspaceSlug = String(workspaceSlug || '').trim();
+    this.surface = LIBRARY_SURFACES.includes(surface) ? surface : '';
+    // hasSongs: this page lists the songs; hasFolders: it holds the folder
+    // controls. Each half returns early from the other's work.
+    this.hasSongs = this.surface !== 'folders';
+    this.hasFolders = this.surface !== 'songs';
+    // The Songs dialog, when the list lives in one: pop-ups the list opens
+    // mount inside it, or a modal dialog would leave them unreachable.
+    this.dialog = dialog;
     this.program = program || {};
     this.fetchImpl = (...args) => fetchImpl(...args);
     this.state = null;
@@ -921,7 +957,8 @@ export class ProjectLibraryPanel {
     this.recentQueues = [];
     const fromOffer =
       new URLSearchParams(globalThis.location?.search || '').get('folder_offer_id') || '';
-    this.offerID = fromOffer.length <= 160 ? fromOffer : '';
+    // A carried collection is for Add folder, a folder control.
+    this.offerID = this.hasFolders && fromOffer.length <= 160 ? fromOffer : '';
     // Collections chosen for this Home that the server reported, newest first.
     this.continuations = [];
   }
@@ -1074,10 +1111,17 @@ export class ProjectLibraryPanel {
 
   async init() {
     if (!this.workspaceId || !this.panel || !this.program?.is_station) return;
-    this.placeResume();
+    if (this.hasFolders) this.placeResume();
     this.panel.hidden = false;
     const jump = document.getElementById('projectLibraryJump');
-    if (jump) jump.hidden = false;
+    if (jump) {
+      jump.hidden = false;
+      // The songs are listed on the Home's own page now: the jump opens them.
+      if (!this.hasSongs && this.songsLink()) jump.href = this.songsLink();
+    }
+    document
+      .getElementById('projectLibraryRetry')
+      ?.addEventListener('click', () => void this.refresh({ waitForResume: false }));
     // A reviewed package upgrade may bring the package's words for the
     // shelf's facts and plugin fields (PRD #792 FR10): read them again
     // without a reload. The name is assistant-program.js's
@@ -1170,11 +1214,59 @@ export class ProjectLibraryPanel {
     document
       .getElementById('projectLibrarySongDetailsDecline')
       ?.addEventListener('click', () => void this.answerSongDetails(false));
-    this.initBrowser();
-    await this.restoreBrowserNavigation();
-    await this.restoreCollectionContinuation();
+    if (this.hasSongs) {
+      this.initBrowser();
+      await this.restoreBrowserNavigation();
+    }
+    if (this.hasFolders) await this.restoreCollectionContinuation();
+    // The Songs dialog reads the Home each time it opens (open), not before.
+    if (this.surface === 'songs') return;
     await this.refresh({ waitForResume: false });
     await this.resumeFromIntegration();
+  }
+
+  // The Songs dialog opened (home-songs-list B2, B14). The Home is read again,
+  // so a Rescan or a switch changed on Team and settings shows now, and the
+  // remembered filters, selection and tab come back. A link may name one song
+  // and a tab: that song's pane is shown, and nothing else happens.
+  async open({ song = '', tab = '' } = {}) {
+    if (!this.hasSongs) return;
+    this.arrivalHandled = false;
+    this.linkArrival = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(String(song || ''))
+      ? { song, tab: ['overview', 'files', 'sessions'].includes(tab) ? tab : 'overview' }
+      : null;
+    await this.refresh({ waitForResume: false });
+    await this.resumeFromIntegration();
+  }
+
+  // The link to this Home's Songs dialog, or '' without the Home's slug.
+  songsLink(state = {}) {
+    return songsDialogURL(this.workspaceSlug || this.program?.workspace_slug, state);
+  }
+
+  // Team and settings has no list: a control there that showed a song now
+  // opens the Songs dialog on that song instead.
+  goToSongs(state = {}) {
+    const route = this.songsLink(state);
+    if (route) globalThis.location.assign(route);
+    else this.status('The song list could not be opened from here. Open it from the Home.');
+  }
+
+  // The Team and settings links to the list, in the Home's words. (The Songs
+  // dialog's title is its button's words: home-songs.js.)
+  renderSongsWords() {
+    if (this.hasSongs) return;
+    const words = this.projectWords();
+    const browse = `Browse ${lowerNoun(words, { plural: true })}`;
+    const jump = document.getElementById('projectLibraryJump');
+    if (jump && this.songsLink()) jump.textContent = browse;
+    const link = document.getElementById('projectLibrarySongsLink');
+    const row = document.getElementById('projectLibrarySongsLinkRow');
+    if (link && row && this.songsLink()) {
+      link.href = this.songsLink();
+      link.textContent = `Open ${words.noun_plural}`;
+      row.hidden = !this.state?.initialized;
+    }
   }
 
   // The Home's switch for its shared assistant, and the one action that fixes
@@ -1520,43 +1612,68 @@ export class ProjectLibraryPanel {
     this.collectionBrowser?.invalidate();
     this.arrangementPlanning?.invalidate();
     this.arrangementHistoryGeneration++;
+    const hide = (id, hidden) => {
+      const element = document.getElementById(id);
+      if (element) element.hidden = hidden;
+    };
+    hide('projectLibraryUnavailable', true);
     try {
       this.state = await this.request('/roots');
       const initialized = this.state.initialized === true;
-      document.getElementById('projectLibrarySetup').hidden = initialized;
-      document.getElementById('projectLibraryContent').hidden = !initialized;
+      hide('projectLibrarySetup', initialized);
+      hide('projectLibraryContent', !initialized);
       const add = document.getElementById('projectLibraryAdd');
-      add.hidden = !initialized || this.readOnly;
-      add.disabled = this.state.picker_available === false && !this.offerID;
-      document.getElementById('projectLibraryInitialize').disabled = this.readOnly;
+      if (add) {
+        add.hidden = !initialized || this.readOnly;
+        add.disabled = this.state.picker_available === false && !this.offerID;
+      }
+      const initialize = document.getElementById('projectLibraryInitialize');
+      if (initialize) initialize.disabled = this.readOnly;
       if (!initialized) {
         this.status(
-          this.readOnly
-            ? 'The Home provider is unavailable. Saved library setup needs its exact installed package.'
-            : 'No library yet. Review the saved project links before choosing a folder.'
+          !this.hasFolders
+            ? 'This Home has no song list yet. Set one up from Team and settings.'
+            : this.readOnly
+              ? 'The Home provider is unavailable. Saved library setup needs its exact installed package.'
+              : 'No library yet. Review the saved project links before choosing a folder.'
         );
+        if (!this.hasFolders) this.showUnavailable({ retry: false });
         // Arriving on an uninitialized Home used to skip both of these.
-        this.renderSetupNext();
+        if (this.hasFolders) this.renderSetupNext();
         this.focusArrival();
         return;
       }
-      this.renderArrangementPlanning();
-      this.renderFormats();
+      if (this.hasFolders) this.renderArrangementPlanning();
+      if (this.hasSongs) this.renderFormats();
       this.renderRoots();
-      this.renderSharing();
-      this.renderSongDetails();
-      this.renderSetupNext();
-      await this.restoreQueue();
-      this.renderQueueControls();
+      if (this.hasFolders) {
+        this.renderSharing();
+        this.renderSongDetails();
+        this.renderSetupNext();
+      }
+      if (this.hasSongs) {
+        await this.restoreQueue();
+        this.renderQueueControls();
+      }
       await this.loadSummary();
-      await this.renderReading();
-      await this.renderRecent();
-      await this.renderPendingLinks();
-      await this.renderProposals({ loaded: true });
-      await this.renderArrangementHistory();
-      await this.renderCollections();
-      await this.restoreBrowserResults();
-      if (!this.readOnly && this.state.picker_available === false && !this.offerID)
+      this.renderSongsWords();
+      if (this.hasFolders) {
+        await this.renderReading();
+        await this.renderRecent();
+        await this.renderPendingLinks();
+        await this.renderProposals({ loaded: true });
+        await this.renderArrangementHistory();
+      }
+      if (this.hasSongs) {
+        await this.renderCollections();
+        await this.restoreBrowserResults();
+      }
+      if (
+        this.hasFolders &&
+        !this.readOnly &&
+        this.state.picker_available === false &&
+        !this.offerID
+      )
         this.status(
           'The native folder picker is unavailable here. You can still review approved folders for another scan; use Ori desktop to add a folder.'
         );
@@ -1568,24 +1685,45 @@ export class ProjectLibraryPanel {
         this.status(
           'Ori could not re-check this library just now, so this is what was last saved. Nothing was changed; reopen this Home to check again.'
         );
-        this.renderSetupNext();
+        if (this.hasFolders) this.renderSetupNext();
+        if (!this.hasFolders) this.showUnavailable();
       } else {
         this.state = null;
         this.status(
           error.message || 'Could not load the Home library. Retry by reopening this Home.'
         );
-        document.getElementById('projectLibraryAdd').hidden = true;
-        document.getElementById('projectLibrarySetup').hidden = true;
-        document.getElementById('projectLibraryContent').hidden = true;
-        this.renderSetupNext(); // no state: the card hides rather than guessing
+        hide('projectLibraryAdd', true);
+        hide('projectLibrarySetup', true);
+        hide('projectLibraryContent', true);
+        // The dialog still opens on an unreadable list, with Retry (B15).
+        if (!this.hasFolders) this.showUnavailable();
+        if (this.hasFolders) this.renderSetupNext(); // no state: the card hides rather than guessing
       }
     }
     this.focusArrival();
     // Even a slow or failed handoff request must not delay the catalog or an
     // explicit setup/suggestions arrival. A newer refresh supersedes this read.
-    if (this.state?.initialized === true) {
+    if (this.hasFolders && this.state?.initialized === true) {
       const notes = this.renderResume(resume);
       if (waitForResume) await notes;
+    }
+  }
+
+  // The Songs dialog's line under its status when the list cannot be shown:
+  // Retry for a read that failed, and the way to Team and settings, where a
+  // Home sets up its song list.
+  showUnavailable({ retry = true } = {}) {
+    const row = document.getElementById('projectLibraryUnavailable');
+    if (!row) return;
+    row.hidden = false;
+    const again = document.getElementById('projectLibraryRetry');
+    if (again) again.hidden = !retry;
+    const folders = document.getElementById('projectLibraryFoldersLink');
+    if (folders && this.workspaceSlug) {
+      folders.href = workspacePageURL(this.workspaceSlug, ['assistant'], {
+        hash: 'projectLibraryPanel'
+      });
+      folders.hidden = retry;
     }
   }
 
@@ -1598,6 +1736,23 @@ export class ProjectLibraryPanel {
   // refreshes never take the user's focus back.
   focusArrival() {
     if (this.arrivalHandled) return;
+    if (this.surface === 'songs') {
+      // The Songs dialog: a link's song lands on its pane; otherwise the
+      // cursor is in the search box (B3); with no list, on Retry.
+      this.arrivalHandled = true;
+      const pane = this.focusPane && this.browser.selected === this.handoffEntry;
+      this.focusPane = false;
+      const content = document.getElementById('projectLibraryContent');
+      const target = pane
+        ? document.getElementById('projectLibraryPaneTitle')
+        : content && !content.hidden
+          ? document.getElementById('projectLibrarySearch')
+          : document.querySelector?.(
+              '#projectLibraryUnavailable:not([hidden]) a:not([hidden]), #projectLibraryUnavailable:not([hidden]) button:not([hidden])'
+            ) || document.getElementById('projectLibraryTitle');
+      target?.focus?.({ preventScroll: true });
+      return;
+    }
     const hash = globalThis.location?.hash;
     let heading = null;
     if (this.mapNotesArrival && this.handoffEntry === this.mapNotesArrival) {
@@ -2670,13 +2825,20 @@ export class ProjectLibraryPanel {
   }
 
   openSetupSheet(trigger, entryID) {
-    openLibrarySheet({
+    // From the Songs dialog the suggestions shelf is on another page, and the
+    // sheet must sit inside the dialog to be reachable.
+    const shelfRoute =
+      this.hasFolders || !this.workspaceSlug
+        ? '#projectLibraryProposals'
+        : workspacePageURL(this.workspaceSlug, ['assistant'], { hash: 'projectLibraryProposals' });
+    return openLibrarySheet({
       homeID: this.workspaceId,
       homeName: String(this.program?.declaration?.station_name || '').trim() || 'this Home',
       entryID,
       anchor: trigger,
       beside: trigger,
-      shelfRoute: '#projectLibraryProposals',
+      shelfRoute,
+      mount: this.dialog,
       onDone: () => void this.refresh()
     });
   }
@@ -2721,7 +2883,9 @@ export class ProjectLibraryPanel {
     actions.append(
       this.resumeNotesButton(lead, 'View session notes', true),
       this.browserButton(`Browse ${lowerNoun(this.summary?.words, { plural: true })}`, () =>
-        this.focusLibraryTarget(document.getElementById('projectLibrarySearch'))
+        this.hasSongs
+          ? this.focusLibraryTarget(document.getElementById('projectLibrarySearch'))
+          : this.goToSongs()
       )
     );
     item.append(actions);
@@ -2838,9 +3002,9 @@ export class ProjectLibraryPanel {
     filter.value = choices.some(choice => choice.value === selected) ? selected : '';
   }
 
+  // The linked folders on Team and settings, and the list's folder filter in
+  // the Songs dialog: whichever of the two this page holds.
   renderRoots() {
-    const container = document.getElementById('projectLibraryRoots');
-    container.replaceChildren();
     const roots = Array.isArray(this.state?.roots) ? this.state.roots : [];
     const filter = document.getElementById('projectLibraryRoot');
     if (filter) {
@@ -2855,6 +3019,9 @@ export class ProjectLibraryPanel {
       filter.replaceChildren(all, ...choices);
       filter.value = choices.some(choice => choice.value === selected) ? selected : '';
     }
+    const container = document.getElementById('projectLibraryRoots');
+    if (!container) return;
+    container.replaceChildren();
     for (const root of roots) {
       const card = node('article', 'project-library-root');
       const copy = node('div');
@@ -2898,9 +3065,11 @@ export class ProjectLibraryPanel {
       card.append(copy, actions);
       container.append(card);
     }
-    document.getElementById('projectLibraryRootCount').textContent =
-      `${roots.length} of ${this.state?.total_roots || 0} discovery folders`;
-    document.getElementById('projectLibraryMoreRoots').hidden = !this.state?.next_offset;
+    const count = document.getElementById('projectLibraryRootCount');
+    if (count)
+      count.textContent = `${roots.length} of ${this.state?.total_roots || 0} discovery folders`;
+    const more = document.getElementById('projectLibraryMoreRoots');
+    if (more) more.hidden = !this.state?.next_offset;
     if (!roots.length)
       container.append(
         node(
@@ -2912,9 +3081,10 @@ export class ProjectLibraryPanel {
   }
 
   async search(more, { restoring = false } = {}) {
+    const tbody = document.getElementById('projectLibraryRows');
+    if (!this.hasSongs || (!more && !tbody)) return false; // Team and settings has no list.
     if (more && (this.searchInFlight || !this.cursor)) return;
     const turn = this.listRead.begin();
-    const tbody = document.getElementById('projectLibraryRows');
     if (!more) {
       this.searchGeneration++;
       this.cursor = '';
@@ -2974,7 +3144,7 @@ export class ProjectLibraryPanel {
       moreButton.hidden = true;
       if (query.collectionID) {
         this.rows = [];
-        tbody.replaceChildren();
+        tbody?.replaceChildren();
         this.clearBrowserSelection(
           'Selection cleared because collection membership could not be checked.'
         );
@@ -3012,6 +3182,7 @@ export class ProjectLibraryPanel {
 
   renderRows() {
     const tbody = document.getElementById('projectLibraryRows');
+    if (!tbody) return;
     const facts = this.factColumns();
     tbody.replaceChildren();
     for (const row of this.rows) {
@@ -4476,7 +4647,16 @@ export class ProjectLibraryPanel {
     // The map names only an entry in this Home. Do not restore a previous
     // project's Files tab (or require this entry to be on the first page).
     const notes = /^#project-session=([a-zA-Z0-9_-]{1,160})$/.exec(globalThis.location?.hash || '');
-    if (notes && this.musicHandoff && !this.mapNotesArrival && !metadataOnly) {
+    const link = metadataOnly ? null : this.linkArrival;
+    if (link) {
+      // A link into the Songs dialog named one song: show its pane on the tab
+      // it named, wherever the song falls in the results (B14).
+      this.linkArrival = null;
+      this.focusPane = true;
+      this.mapNotesArrival = this.handoffEntry = link.song;
+      this.paneHidden = false;
+      intent = { query: {}, pages: 1, selected: link.song, tab: link.tab };
+    } else if (notes && this.musicHandoff && !this.mapNotesArrival && !metadataOnly) {
       this.mapNotesArrival = this.handoffEntry = notes[1];
       this.paneHidden = false;
       intent = { query: {}, pages: 1, selected: notes[1], tab: 'sessions' };
@@ -4598,7 +4778,9 @@ export class ProjectLibraryPanel {
       if (!event.persisted) this.browser.destroy();
     });
     globalThis.addEventListener?.('pageshow', event => {
-      if (event.persisted) void this.refresh(); // A BFCache image is not fresh authority.
+      // A BFCache image is not fresh authority. A closed Songs dialog reads
+      // the Home again when it next opens.
+      if (event.persisted && (this.surface !== 'songs' || this.dialog?.open)) void this.refresh();
     });
   }
 
@@ -4709,6 +4891,8 @@ export class ProjectLibraryPanel {
   }
 
   async details(entryID, trigger, tab = this.browser.tab) {
+    // Team and settings has no list: the song's pane is in the Songs dialog.
+    if (!this.hasSongs) return this.goToSongs({ song: entryID, tab });
     this.restoreRead.cancel();
     this.restoringBrowser = false;
     this.paneHidden = false;

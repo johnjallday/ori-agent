@@ -161,6 +161,20 @@
   align-items: center;
   text-decoration: none;
 }
+/* A Home's Songs button (home-songs-list B1): a view-switch button that opens
+   a dialog, its count quieter than its noun. */
+.ws-cmd-songs-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35em;
+}
+.ws-cmd-songs-count {
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+.ws-cmd-songs-count:empty {
+  display: none;
+}
 .ws-cmd-crest {
   width: 50px;
   height: 50px;

@@ -73,8 +73,16 @@ const VALID_PANELS = new Set(['tasks', 'backlog', 'settings']);
 // they are never reported as stale either. Serialization preserves their
 // parameters while updating only Command-owned view state.
 // `?panel=assistant` is the assistant drawer's: it opens on the workspace's
-// entry agent and removes the param itself once it has opened.
-const CONSOLE_PANELS = new Set(['file-janitor', 'calendar', 'backup-recovery', 'assistant']);
+// entry agent and removes the param itself once it has opened. `?panel=songs`
+// (with optional `song` and `tab`) is a Home's Songs dialog (home-songs.js),
+// which also removes its params once it has opened.
+const CONSOLE_PANELS = new Set([
+  'file-janitor',
+  'calendar',
+  'backup-recovery',
+  'assistant',
+  'songs'
+]);
 
 /** Parse a query string (with or without a leading `?`) into raw URL state. */
 export function parseWorkspaceURLState(search) {

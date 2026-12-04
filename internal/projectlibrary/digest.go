@@ -229,8 +229,12 @@ func (s *Store) publishScanCompleted(scope Scope, digest LibraryDigest) {
 // badge, the Action Center card and the shelf's digest line. Building it
 // never scans, reads a folder or mutates the Home.
 type LibrarySummary struct {
-	Initialized    bool           `json:"initialized"`
-	Revision       int64          `json:"revision,omitempty"`
+	Initialized bool  `json:"initialized"`
+	Revision    int64 `json:"revision,omitempty"`
+	// Kept is how many projects the Home keeps: every entry its readings do not
+	// leave out (Document.KeptEntries), the set Files marks and an unfiltered
+	// search counts. The Home's Songs button shows it.
+	Kept           int            `json:"kept"`
 	Digest         *LibraryDigest `json:"digest"`
 	ReadyProposals int            `json:"ready_proposals"`
 	// ProposalRun is the Manager review receipt for the digest's scan, if any:
@@ -288,7 +292,7 @@ func (s *Store) Summary(scope Scope) (LibrarySummary, error) {
 		}
 		return LibrarySummary{}, err
 	}
-	summary := LibrarySummary{Initialized: true, Revision: doc.Revision,
+	summary := LibrarySummary{Initialized: true, Revision: doc.Revision, Kept: len(doc.KeptEntries()),
 		LastCompleteScanAt: lastCompleteScanAt(doc, state)}
 	summary.Reading = doc.readingSummary()
 	if doc.Digest != nil && digestRootActive(doc, state, doc.Digest.RootID) {

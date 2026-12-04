@@ -333,3 +333,62 @@ html:has(#projectLibraryPanel) {
     padding-inline: 0;
   }
 }
+
+/* The Home's Songs dialog (home-songs-list B2, B10): the same list in a native
+   modal dialog over the Home page. It scrolls inside itself; on a narrow
+   window it takes the whole window, and the pane replaces the list (above). */
+.project-library-songs-dialog {
+  width: min(72rem, calc(100vw - 2 * var(--space-4)));
+  max-width: none;
+  max-height: calc(100vh - 2 * var(--space-4));
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-lg);
+  background: var(--surface-solid);
+  color: var(--text-primary);
+  overflow: auto;
+}
+.project-library-songs-dialog::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+.project-library-songs {
+  padding: var(--space-4) var(--space-6) var(--space-6);
+}
+.project-library-songs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.project-library-songs-head h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.5rem;
+  overflow-wrap: anywhere;
+}
+.project-library-songs-count {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.project-library-songs-unavailable {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.project-library-songs-unavailable[hidden],
+.project-library-songs-unavailable [hidden] {
+  display: none;
+}
+@media (max-width: 600px) {
+  .project-library-songs-dialog {
+    width: 100vw;
+    max-height: 100vh;
+    height: 100vh;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+  .project-library-songs {
+    padding: var(--space-3);
+  }
+}
