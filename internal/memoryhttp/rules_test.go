@@ -1,6 +1,7 @@
 package memoryhttp
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -36,6 +37,7 @@ func serveRules(h *Handler, method, target, body string) *httptest.ResponseRecor
 	mux.HandleFunc("DELETE /api/workspaces/{workspaceID}/memory/entries/{index}", h.DeleteEntry)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/memory/entries/{index}/promote", h.PromoteEntry)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/memory/entries/{index}/make-rule", h.MakeRule)
+	mux.HandleFunc("POST /api/workspaces/{workspaceID}/memory/rules/review", h.ReviewRules)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/memory/rules", h.AddRule)
 	mux.HandleFunc("PUT /api/workspaces/{workspaceID}/memory/rules/{index}", h.UpdateRule)
 	mux.HandleFunc("DELETE /api/workspaces/{workspaceID}/memory/rules/{index}", h.RemoveRule)
@@ -75,6 +77,32 @@ func ruleAPIError(t *testing.T, rec *httptest.ResponseRecorder) (string, string)
 		return payload.Error.Code, payload.Error.Message
 	}
 	return payload.Code, payload.Message
+}
+
+func TestRulesAPI_ReviewModelAndConcurrentPress(t *testing.T) {
+	h, _ := newRulesTestHandler(t)
+	const path = "/api/workspaces/ws1/memory/rules/review"
+	before := getMemory(t, h)
+	if rec := serveRules(h, "POST", path, "{}"); rec.Code != http.StatusServiceUnavailable {
+		t.Fatal(rec.Code)
+	}
+	h.SetRuleReview(func(_ context.Context, snapshot string) (string, error) {
+		if !strings.Contains(snapshot, "entries_outside_prompt") || !getMemory(t, h).Rules.Review.Running {
+			t.Fatal("missing snapshot or running status")
+		}
+		if rec := serveRules(h, "POST", path, "{}"); rec.Code != http.StatusConflict {
+			t.Fatal(rec.Code)
+		}
+		return `{"rules_review":[]}`, nil
+	}, nil)
+	rec := serveRules(h, "POST", path, "{}")
+	if rec.Code != http.StatusOK {
+		t.Fatal(rec.Body.String())
+	}
+	after := decodeMemory(t, rec)
+	if after.Revision != before.Revision || after.Rules.Review.Running || after.Rules.Review.Count != 0 || after.Rules.Review.ReviewedAt.IsZero() {
+		t.Fatal(after.Rules)
+	}
 }
 
 func TestRulesAPI_AddEditRemove(t *testing.T) {

@@ -31,6 +31,8 @@ type Handler struct {
 	// contextFiles renders this memory into AGENTS.md / CLAUDE.md / GEMINI.md
 	// for the user's own CLI sessions; nil disables the settings endpoint.
 	contextFiles *workspace.MemoryContextWriter
+	reviewModel  ReviewModel
+	latestLook   func(string) time.Time
 }
 
 // SetContextFiles wires the context-file writer behind the Memory station's
@@ -118,11 +120,12 @@ type entryDTO struct {
 
 // rulesDTO is the Rules group's count and bounds.
 type rulesDTO struct {
-	Suggested []workspace.RuleProposal `json:"suggested,omitempty"`
-	Count     int                      `json:"count"`
-	Max       int                      `json:"max"`
-	MaxChars  int                      `json:"max_chars"`
-	Waiting   int                      `json:"waiting"`
+	Review    workspace.RuleReviewStatus `json:"review"`
+	Suggested []workspace.RuleProposal   `json:"suggested,omitempty"`
+	Count     int                        `json:"count"`
+	Max       int                        `json:"max"`
+	MaxChars  int                        `json:"max_chars"`
+	Waiting   int                        `json:"waiting"`
 }
 
 type managedLearningDTO struct {
@@ -317,6 +320,14 @@ func (h *Handler) writeMemoryResponse(w http.ResponseWriter, r *http.Request, wo
 	rules.Suggested, err = h.memory.RuleProposals(workspaceID)
 	if err != nil && !errors.Is(err, workspace.ErrRuleApprovalsUnavailable) {
 		orihttp.InternalError(w, "Could not load suggested rules.")
+		return
+	}
+	for i, p := range rules.Suggested {
+		rules.Suggested[i].Stale = p.NoLongerApplies(view)
+	}
+	rules.Review, err = h.memory.ReviewStatus(workspaceID)
+	if err != nil && !errors.Is(err, workspace.ErrRuleApprovalsUnavailable) {
+		orihttp.InternalError(w, "Could not read rules review status.")
 		return
 	}
 	for i, e := range entries {

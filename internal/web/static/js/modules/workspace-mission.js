@@ -1334,6 +1334,9 @@
       plural(run.tasks_created || 0, 'ticket suggested', 'tickets suggested'),
       plural(run.findings_created || 0, 'finding', 'findings')
     ];
+    if (Number.isInteger(run.rule_review_count))
+      counts.push(`Rules review: ${plural(run.rule_review_count, 'suggestion', 'suggestions')}`);
+    if (run.rule_review_unanswered) counts.push('Rules review: no readable result');
     if (run.duplicates_skipped)
       counts.push(plural(run.duplicates_skipped, 'duplicate skipped', 'duplicates skipped'));
     if (run.dropped_by_cap) counts.push(`${run.dropped_by_cap} over the limit`);

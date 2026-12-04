@@ -860,6 +860,7 @@ func (b *ServerBuilder) createDomainFacades() {
 	}
 	if b.workspaceFileStore != nil {
 		handlers.WorkspaceMemory = memoryhttp.NewHandler(b.workspaceFileStore, b.workspaceFileStore)
+		handlers.WorkspaceMemory.SetRuleReview(b.reviewWorkspaceRules, b.latestReviewLook)
 		handlers.WorkspaceMemory.SetGlobalMemory(builderGlobalMemory{b: b})
 		handlers.WorkspaceMemory.SetContextFiles(b.server.memoryContext)
 	}

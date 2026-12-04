@@ -75,6 +75,29 @@ function makeManager() {
   return new WorkspaceMemoryManager(host);
 }
 
+test('review proposals show exact targets and evidence; stale changes only dismiss', () => {
+  const m = makeManager();
+  m.rules = {
+    suggested: [
+      {
+        id: 'p',
+        kind: 'change',
+        text: 'Use New',
+        reason: 'Old moved',
+        targets: [{ text: 'Use <Old>' }],
+        stale: true
+      }
+    ]
+  };
+  const html = m.suggestedRows();
+  for (const word of ['Use &lt;Old&gt;', 'Use New', 'Old moved', 'No longer applies', 'Dismiss'])
+    assert.ok(html.includes(word));
+  assert.doesNotMatch(html, /suggest-accept|suggest-edit/);
+  m.rules.review = { running: true };
+  assert.match(m.reviewRulesHtml(), /disabled/);
+  assert.match(m.reviewRulesHtml(), /Reviewing rules/);
+});
+
 test('entryRowHtml renders type badge, text, and provenance', () => {
   const m = makeManager();
   const html = m.entryRowHtml(

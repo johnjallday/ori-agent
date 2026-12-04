@@ -142,6 +142,13 @@ test('a finished run reports its counts; a failed one its error', () => {
   );
 });
 
+test('goal history distinguishes a completed empty rules review from no review', () => {
+  const mission = loadWorkspaceMission();
+  assert.match(mission.runCountsText({ rule_review_count: 0 }), /Rules review: 0 suggestions/);
+  assert.match(mission.runCountsText({ rule_review_count: 1 }), /Rules review: 1 suggestion$/);
+  assert.doesNotMatch(mission.runCountsText({}), /Rules review/);
+});
+
 // The result line outlives a re-render of the card (the Backlog refresh at the
 // end of a run re-renders it) and gives way to the next run.
 test('a finished run keeps its result under the goal until the next run', () => {
