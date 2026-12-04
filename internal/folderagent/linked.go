@@ -195,6 +195,12 @@ func (s *Service) Unlinked(workspaceID, link string) {
 	}
 	s.mu.Lock()
 	cancel := s.cancels[key]
+	if s.waiting[key] {
+		// A waiting look leaves the line now, not when its goroutine next
+		// wakes, so nothing reads it as waiting once Unlinked returns. A
+		// running look leaves when it ends, so the next never overlaps it.
+		s.leaveLineLocked(key)
+	}
 	s.mu.Unlock()
 	if cancel != nil {
 		cancel()

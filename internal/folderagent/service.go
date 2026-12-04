@@ -664,6 +664,12 @@ func (s *Service) joinLineLocked(key RecordKey) <-chan struct{} {
 func (s *Service) leaveLine(key RecordKey) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.leaveLineLocked(key)
+}
+
+// leaveLineLocked is leaveLine with s.mu held. Leaving twice is harmless: a
+// look no longer in line is left alone.
+func (s *Service) leaveLineLocked(key RecordKey) {
 	delete(s.waiting, key)
 	line := s.lines[key.WorkspaceID]
 	if line == nil {
