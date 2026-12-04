@@ -442,10 +442,10 @@ th[aria-sort="descending"] .project-library-sort::after {
   border-bottom: 1px solid var(--border-color);
   background: var(--surface-solid);
 }
+/* Inline parts with real spaces between them (not a flex row), so the
+   button's accessible name keeps its words apart. */
 .project-library-heading {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-3);
+  display: block;
   width: 100%;
   border: 0;
   padding: var(--space-1) var(--space-2);
@@ -464,7 +464,12 @@ th[aria-sort="descending"] .project-library-sort::after {
   content: "▸" / "";
   display: inline-block;
   width: 1ch;
+  margin-right: var(--space-2);
   color: var(--text-secondary);
+}
+.project-library-heading-place,
+.project-library-heading-count {
+  margin-left: var(--space-2);
 }
 .project-library-heading[aria-expanded="true"]::before {
   content: "▾" / "";

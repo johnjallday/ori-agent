@@ -3799,10 +3799,12 @@ export class ProjectLibraryPanel {
     const label = node('span', 'project-library-heading-label', headingLabel(list.by, heading));
     const count = node('span', 'project-library-heading-count', this.songCount(heading.count));
     // Two folders of one name each name their linked folder, as in Files.
+    // Real spaces between the parts, so the button's name reads "2025 3 songs".
     const place = headingPlace(heading);
     button.append(
       label,
-      ...(place ? [node('span', 'project-library-heading-place', place)] : []),
+      ' ',
+      ...(place ? [node('span', 'project-library-heading-place', place), ' '] : []),
       count
     );
     button.addEventListener('click', () => void this.toggleHeading(heading.id));
