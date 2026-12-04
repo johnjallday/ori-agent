@@ -147,6 +147,9 @@ func TestManagerRules_EveryCallOfBothTurnsCarriesTheApprovedRulesWholeAndInOrder
 	added := "Say tempos in words, not numbers."
 	requests := journey(t, f, outlineStep(), keepTop(t), func(ctx context.Context, request llm.ChatRequest) (*llm.ChatResponse, error) {
 		rules.add(added) // While the first turn runs: the next turn has it.
+		if running := f.receipt(t); running.Status != runStarted || running.Rules != 0 {
+			t.Errorf("a running turn's receipt = %+v", running)
+		}
 		return askForFill()(ctx, request)
 	}, saveBrief(goodBrief))
 
@@ -170,6 +173,10 @@ func TestManagerRules_EveryCallOfBothTurnsCarriesTheApprovedRulesWholeAndInOrder
 	// guidance is still the reading's, and the rules do not replace it.
 	if !strings.Contains(requests[0].SystemPrompt, "Your guidance:\n"+readingGuidance+"\n\n## Workspace Rules") {
 		t.Fatalf("reading instructions: %s", requests[0].SystemPrompt)
+	}
+	// Each receipt keeps how many rules its own turn was given, never their text.
+	if run := f.receipt(t); run.Rules != 3 || run.AfterFill == nil || run.AfterFill.Rules != 4 {
+		t.Fatalf("receipt = %+v, after fill %+v", run, run.AfterFill)
 	}
 	// Only the Home's own rules, read once at the start of each turn.
 	if len(rules.reads) != 2 || rules.reads[0] != f.scope.HomeID || rules.reads[1] != f.scope.HomeID {
@@ -207,6 +214,12 @@ func TestManagerRules_AHomeWithoutRulesSendsTodaysInstructionsByteForByte(t *tes
 		f, rules := rulesJourneyFixture(t)
 		set(f, rules)
 		without := journey(t, f, steps(t)...)
+		// A turn that ran without rules, whatever the reason, says none, and its
+		// receipt is shaped as before.
+		run := f.receipt(t)
+		if encoded, _ := json.Marshal(run); run.Rules != 0 || run.AfterFill.Rules != 0 || strings.Contains(string(encoded), `"rules"`) {
+			t.Fatalf("%s: receipt = %s", name, encoded)
+		}
 		for i, request := range without {
 			if request.SystemPrompt != partInstructions[i] {
 				t.Fatalf("%s: call %d instructions changed:\n%s", name, i, request.SystemPrompt)
@@ -272,8 +285,8 @@ func costly(base, rulesCost int, step modelStep) modelStep {
 func TestManagerRules_TwentyFullLengthRulesFitTheTurnAndALoweredBudgetStillBounds(t *testing.T) {
 	rules := twentyRules()
 	perCall := estimateRulesTokens(workspace.RenderUnattendedRulesPromptSection(rules))
-	// Measured in findings-home-manager-rules.md: about 1,600 tokens a call.
-	if perCall < 1500 || perCall > 1800 {
+	// Claude counted 1,860 tokens a call for these (findings-home-manager-rules.md).
+	if perCall < 1750 || perCall > 2000 {
 		t.Fatalf("twenty full-length rules are estimated at %d tokens a call", perCall)
 	}
 	const base = 6000 // Three such calls fit the default budget; with the rules counted they would not.
@@ -338,16 +351,33 @@ func TestManagerRules_AManagerWithNoModelIsSkippedWithoutReadingRules(t *testing
 	rules.add("Leave the folder Live sets out of this Home's songs.")
 	f.runner.host.Model = func(context.Context, string, string) (ManagerChat, string, error) { return nil, "", ErrNoManagerModel }
 	run, err := f.runner.Run(context.Background(), f.scope.HomeID, f.scanID)
-	if err != nil || run.Status != runSkipped || run.Reason != "no_model" || f.chat.calls() != 0 || len(rules.reads) != 0 {
+	if err != nil || run.Status != runSkipped || run.Reason != "no_model" || f.chat.calls() != 0 || len(rules.reads) != 0 || run.Rules != 0 {
 		t.Fatalf("run = %+v %v, reads %v", run, err, rules.reads)
 	}
 }
 
+// A turn that a newer scan replaced before any model call was given no rules,
+// and says so; the newer scan's turn counts its own.
+func TestManagerRules_ATurnSupersededBeforeAnyCallWasGivenNone(t *testing.T) {
+	f, fills, _ := newFillTurnFixture(t, acceptedFill)
+	withHomeRules(t, f).add("Leave the folder Live sets out of this Home's songs.")
+	f.chat.steps = []modelStep{askForFill()}
+	var newer Scan
+	fills.during = func() { newer = scanRoot(t, f.roots, f.scope, f.doc(t).Roots[0].ID, "newer-scan") }
+	if run := f.run(t); run.Status != runSkipped || run.Reason != "superseded" || run.Rules != 0 || f.chat.calls() != 0 {
+		t.Fatalf("superseded turn = %+v", run)
+	}
+	run, err := f.runner.Run(context.Background(), f.scope.HomeID, newer.ID)
+	if err != nil || run.Reason != runFilling || run.Rules != 1 {
+		t.Fatalf("newer scan = %+v, %v", run, err)
+	}
+}
+
 func TestEstimateRulesTokens_CountsOtherScriptsByCharacter(t *testing.T) {
-	if got := estimateRulesTokens(strings.Repeat("a", 400)); got != 100 {
+	if got := estimateRulesTokens(strings.Repeat("a", 700)); got != 200 {
 		t.Fatalf("ascii = %d", got)
 	}
-	if got := estimateRulesTokens(strings.Repeat("曲", 300)); got != 300 {
+	if got := estimateRulesTokens(strings.Repeat("曲", 300)); got != 375 {
 		t.Fatalf("other script = %d", got)
 	}
 }

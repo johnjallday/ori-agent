@@ -54,9 +54,12 @@ func (t turnRules) system(instructions string) string {
 	return instructions + "\n\n" + t.section
 }
 
-// estimateRulesTokens is what the rules add to one call: four bytes a token
-// for ASCII, the repository's ratio (internal/workspace/token_budget.go), and
-// a token for every other character, where bytes/4 would undercount.
+// estimateRulesTokens is what the rules add to one call: 3.5 bytes a token for
+// ASCII and 1.25 tokens for every other character. Calibrated against Claude's
+// own count (2026-12-04, findings-home-manager-rules.md): twenty 300-character
+// rules cost 1,860 tokens a call in English and 7,100 in Chinese, where this
+// gives 1,843 and 7,588. The repository's bytes/4 (token_budget.go) ran 13 to
+// 14% low, which would have let the rules eat the rest of the turn's headroom.
 func estimateRulesTokens(text string) int {
 	ascii, other := 0, 0
 	for _, char := range text {
@@ -66,5 +69,5 @@ func estimateRulesTokens(text string) int {
 			other++
 		}
 	}
-	return (ascii+3)/4 + other
+	return (2*ascii+6)/7 + (5*other+3)/4
 }

@@ -37,11 +37,13 @@ type ManagerFills interface {
 
 // BriefAfterFill is the receipt of the second bounded turn, at most one a scan.
 type BriefAfterFill struct {
-	FillID     string     `json:"fill_id"`
-	Status     string     `json:"status"`
-	Reason     string     `json:"reason,omitempty"`
-	Model      string     `json:"model,omitempty"`
-	Tokens     int        `json:"tokens,omitempty"`
+	FillID string `json:"fill_id"`
+	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
+	Model  string `json:"model,omitempty"`
+	Tokens int    `json:"tokens,omitempty"`
+	// Rules is how many of the Home's approved rules this turn's calls carried.
+	Rules      int        `json:"rules,omitempty"`
 	StartedAt  time.Time  `json:"started_at"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
@@ -50,7 +52,7 @@ func (b *BriefAfterFill) valid() bool {
 	if b == nil {
 		return true
 	}
-	if b.FillID == "" || !validText(b.FillID, 80) || !validText(b.Model, 160) || b.Tokens < 0 || b.StartedAt.IsZero() ||
+	if b.FillID == "" || !validText(b.FillID, 80) || !validText(b.Model, 160) || b.Tokens < 0 || !validRuleCount(b.Rules) || b.StartedAt.IsZero() ||
 		(b.FinishedAt != nil && b.FinishedAt.Before(b.StartedAt)) || (b.Status == runStarted) != (b.FinishedAt == nil) {
 		return false
 	}
@@ -211,7 +213,7 @@ func (r *ManagerRunner) writeBriefAfterFill(ctx context.Context, scope Scope, fi
 	rules := r.rulesForTurn(scope.HomeID)
 	doc, state, err = r.library.readSnapshot(scope)
 	if err != nil || doc.Digest == nil || doc.Digest.ScanID != scanID {
-		return r.library.finishBriefAfterFill(scope, scanID, runSkipped, "superseded", 0)
+		return r.library.finishBriefAfterFill(scope, scanID, runSkipped, "superseded", 0, 0)
 	}
 	authority.Run = ManagerRunContext{ScanID: scanID, Model: model, Brief: true}
 	turnCtx, cancel := context.WithTimeout(ctx, r.timeout)
@@ -220,7 +222,7 @@ func (r *ManagerRunner) writeBriefAfterFill(ctx context.Context, scope Scope, fi
 	status, reason, _ := r.turn(turnCtx, authority, chat, model, r.briefPrompt(doc, state), spent)
 	logger.Info("Library Manager brief after a fill", logger.Fields{"home_id": scope.HomeID, "scan_id": scanID, "fill_id": fillID,
 		"status": status, "reason": reason, "tokens": spent.tokens})
-	return r.library.finishBriefAfterFill(scope, scanID, status, reason, spent.tokens)
+	return r.library.finishBriefAfterFill(scope, scanID, status, reason, spent.tokens, spent.rulesGiven())
 }
 
 // briefAfterFillWanted says the latest scan's turn is over, it has no brief, and
@@ -284,8 +286,9 @@ func (s *Store) claimBriefAfterFill(scope Scope, scanID, fillID, model string) (
 	}
 }
 
-// finishBriefAfterFill closes the second turn's receipt.
-func (s *Store) finishBriefAfterFill(scope Scope, scanID, status, reason string, tokens int) error {
+// finishBriefAfterFill closes the second turn's receipt. rules is how many
+// rules its calls carried.
+func (s *Store) finishBriefAfterFill(scope Scope, scanID, status, reason string, tokens, rules int) error {
 	key, digest := "proposal-run-brief-finish:"+scanID, proposalRunOpDigest(scope, scanID, "brief-after-fill-finish")
 	for attempt := 0; ; attempt++ {
 		doc, err := s.Read(scope)
@@ -304,6 +307,7 @@ func (s *Store) finishBriefAfterFill(scope Scope, scanID, status, reason string,
 						reason = ""
 					}
 					run.AfterFill.Status, run.AfterFill.Reason, run.AfterFill.Tokens, run.AfterFill.FinishedAt = status, reason, max(tokens, 0), &at
+					run.AfterFill.Rules = min(max(rules, 0), workspace.MaxWorkspaceRules)
 					return scanID, nil
 				}
 				return "", errNoRunChange
