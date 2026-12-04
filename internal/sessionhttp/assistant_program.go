@@ -1219,18 +1219,26 @@ func (h *Handler) CommitAssistantHomeRemoval(w http.ResponseWriter, r *http.Requ
 			respondActiveWorkBlocksTrash(w, station.ID, true, blocker, blockErr)
 			return
 		}
-		parked, parkErr := h.parkManagers(ctx, station.ID)
-		if parkErr != nil {
-			_ = orihttp.RespondInternalError(w, parkErr.Error())
-			return
+		var parked []parkedManager
+		park := func(ids []string) error {
+			var err error
+			parked, err = h.parkManagers(ctx, ids...)
+			return err
 		}
-		receipt, commitErr := workspace.NewAssistantProgramStore(h.workspaceTaskStore).CommitHomeRemoval(station.ID, request.Token)
+		receipt, commitErr := workspace.NewAssistantProgramStore(h.workspaceTaskStore).CommitHomeRemovalWithParking(station.ID, request.Token, park)
 		if commitErr != nil {
 			h.unparkManagers(ctx, parked)
+			var parking *managerParkError
+			if errors.As(commitErr, &parking) {
+				_ = orihttp.RespondInternalError(w, parking.Error())
+				return
+			}
 			respondAssistantTopologyError(w, commitErr)
 			return
 		}
-		h.recordHomeRemovalParking(ctx, station.ID, receipt.Trashed, parked)
+		for _, p := range parked {
+			h.recordHomeRemovalParking(ctx, p.workspaceID, receipt.Trashed, []parkedManager{p})
+		}
 		if h.assistantHomeRemoved != nil {
 			if cleanupErr := h.assistantHomeRemoved(station.ID); cleanupErr != nil {
 				_ = orihttp.RespondInternalError(w, "Assistant Program Home was removed, but optional capability cleanup needs attention")

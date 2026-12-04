@@ -337,6 +337,11 @@ async function removeHome(ctx, session, stationId, homeName) {
     method: 'POST',
     body: { state_revision: Number(program.state_revision || 0) }
   });
+  if (Number(impact.nested_count) > 0) {
+    throw new Error(
+      'The Home still contains workspaces. Review its contents again before removing it.'
+    );
+  }
   const receipt = await requestJSON(ctx, assistantProgramURL(stationId, '/remove-home/commit'), {
     method: 'POST',
     body: { token: impact.token }
@@ -485,6 +490,7 @@ async function resolveHomeRemovalReview(ctx, session, row, review, mode) {
   const homeName = isSelf ? row.name : stationName(ctx, review.stationId, program);
   const linked = Math.max(0, Number(impact.linked_project_count) || 0);
   const roles = Math.max(0, Number(impact.home_role_count) || 0);
+  const nested = Math.max(0, Number(impact.nested_count) || 0);
 
   // "Delete the group and everything inside it" on a Home: the members go
   // first (linked ones disconnected, each through its own server review) and
@@ -507,13 +513,13 @@ async function resolveHomeRemovalReview(ctx, session, row, review, mode) {
       ? `"${homeName}" is an Assistant Home.`
       : `"${row.name}" contains the Assistant Home "${homeName}", which has to be removed first.`
   );
-  if (linked === 0) {
+  if (linked === 0 && nested === 0) {
     sentences.push(
       roles > 0
         ? `It has no linked projects, so removing it affects only the group and its ${plural(roles, 'Home role')}.`
         : 'It has no linked projects, so removing it affects only the group.'
     );
-  } else {
+  } else if (linked > 0) {
     sentences.push(
       `Its ${plural(linked, 'linked project')} will be kept as standalone workspace${linked === 1 ? '' : 's'}.`
     );
@@ -531,7 +537,7 @@ async function resolveHomeRemovalReview(ctx, session, row, review, mode) {
     summary: sentences.join(' '),
     // An empty Home has nothing to preserve, so the server's preservation
     // notes would only make a plain delete read as a complicated one.
-    impact: linked > 0 ? impact.impact : [],
+    impact: linked > 0 || nested > 0 ? impact.impact : [],
     confirmLabel: 'Remove Home',
     progress: 'Removing Home…',
     confirm: async () => {

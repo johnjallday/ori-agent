@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -1215,16 +1216,16 @@ func (s *FileStore) deleteWorkspaceFolder(id, reviewedOperationDigest string) er
 // deleted (the same safety rule as Delete): they are only unregistered, and
 // trashedPath is returned empty.
 func (s *FileStore) Trash(id string) (originalPath string, trashedPath string, err error) {
-	return s.trashWorkspaceFolder(id, "", "")
+	return s.trashWorkspaceFolder(id, "", "", nil)
 }
 
 // TrashReviewedGroupRequirement moves a detached Required project to Trash
 // only after the host consumed a review bound to this exact contract digest.
 func (s *FileStore) TrashReviewedGroupRequirement(id, operationDigest string) (originalPath string, trashedPath string, err error) {
-	return s.trashWorkspaceFolder(id, operationDigest, "")
+	return s.trashWorkspaceFolder(id, operationDigest, "", nil)
 }
 
-func (s *FileStore) trashWorkspaceFolder(id, reviewedOperationDigest, reviewedManagedPath string) (originalPath string, trashedPath string, err error) {
+func (s *FileStore) trashWorkspaceFolder(id, reviewedOperationDigest, reviewedManagedPath string, reviewedMembers []string) (originalPath string, trashedPath string, err error) {
 	release, workErr := s.enterContinuityWork()
 	if workErr != nil {
 		return "", "", workErr
@@ -1243,6 +1244,9 @@ func (s *FileStore) trashWorkspaceFolder(id, reviewedOperationDigest, reviewedMa
 	if requiredGroupRequirementSubtree(s.cache, id) &&
 		!reviewedGroupRequirementRemovalOwned(s.cache, id, reviewedOperationDigest) {
 		return "", "", ErrGroupRequirementProtected
+	}
+	if reviewedMembers != nil && !slices.Equal(cachedHomeMembers(s.cache, id, nil), reviewedMembers) {
+		return "", "", ErrAssistantTopologyConflict
 	}
 
 	folderPath := s.resolveFolder(relPath)
@@ -2812,6 +2816,10 @@ func (s *InMemoryStore) TrashSupported() bool { return s != nil }
 // (a reviewed Home removal, for one) can be exercised without a disk or a
 // system Trash.
 func (s *InMemoryStore) Trash(id string) error {
+	return s.TrashReviewedHome(id, nil)
+}
+
+func (s *InMemoryStore) TrashReviewedHome(id string, members []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -2829,12 +2837,18 @@ func (s *InMemoryStore) Trash(id string) error {
 		return ErrGroupRequirementProtected
 	}
 
+	if members != nil && !slices.Equal(cachedHomeMembers(s.workspaces, id, nil), members) {
+		return ErrAssistantTopologyConflict
+	}
 	ws.SetSharedData(TrashSharedDataKey, map[string]any{
 		"deleted_at": time.Now().UTC().Format(time.RFC3339),
 	})
+	for _, member := range members {
+		s.workspaces[member].Status = StatusTrashed
+	}
 	ws.Status = StatusTrashed
 	for slug, workspaceID := range s.slugToID {
-		if workspaceID == id {
+		if workspaceID == id || slices.Contains(members, workspaceID) {
 			delete(s.slugToID, slug)
 		}
 	}

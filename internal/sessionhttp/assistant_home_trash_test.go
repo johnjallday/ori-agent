@@ -6,8 +6,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/johnjallday/ori-agent/internal/session"
@@ -24,6 +26,7 @@ func TestReviewedHomeRemovalIsUndoneByRestore(t *testing.T) {
 		t.Skipf("path-based trash round trip not supported on %s", runtime.GOOS)
 	}
 
+	t.Setenv("HOME", t.TempDir())
 	handler, cleanup := createTestHandler(t)
 	defer cleanup()
 
@@ -77,6 +80,48 @@ func TestReviewedHomeRemovalIsUndoneByRestore(t *testing.T) {
 		t.Fatalf("Home folder path: %v", err)
 	}
 
+	// A folder fed into a Home is nested without being a linked project.
+	anchor := t.TempDir()
+	marker := filepath.Join(anchor, "song.rpp")
+	if err := os.WriteFile(marker, []byte("untouched"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	child := agentworkspace.NewWorkspace(agentworkspace.CreateWorkspaceParams{Name: "Nested folder"})
+	child.Kind, child.FolderSlug, child.OwnerUserID = "group", "nested-folder", "local"
+	if err := child.AddDirectoryReference(agentworkspace.DirectoryReference{ID: "anchor", Name: "Songs", Path: anchor}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Save(child); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.MoveWorkspaceFolder(child.ID, station.ID); err != nil {
+		t.Fatal(err)
+	}
+	addChild := func(name string) *agentworkspace.Workspace {
+		t.Helper()
+		w := agentworkspace.NewWorkspace(agentworkspace.CreateWorkspaceParams{Name: name})
+		w.OwnerUserID = "local"
+		if err := store.Save(w); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.MoveWorkspaceFolder(w.ID, child.ID); err != nil {
+			t.Fatal(err)
+		}
+		return w
+	}
+	previous := addChild("Already trashed")
+	if err := store.Trash(previous.ID); err != nil {
+		t.Fatal(err)
+	}
+	stale, err := programs.ReviewHomeRemoval(station.ID, station.GetAssistantProgramState().StateRevision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grandchild := addChild("Nested member")
+	if _, err := programs.CommitHomeRemoval(station.ID, stale.Token); err != agentworkspace.ErrAssistantTopologyConflict {
+		t.Fatalf("changed subtree accepted: %v", err)
+	}
+
 	// Review and commit exactly as the delete dialog does.
 	reviewRecorder := httptest.NewRecorder()
 	handler.ReviewAssistantHomeRemoval(reviewRecorder, assistantProgramRequest(http.MethodPost, "/remove-home/review", station.ID,
@@ -87,6 +132,9 @@ func TestReviewedHomeRemovalIsUndoneByRestore(t *testing.T) {
 	var review agentworkspace.AssistantHomeRemovalReview
 	if err := json.Unmarshal(reviewRecorder.Body.Bytes(), &review); err != nil || review.Token == "" {
 		t.Fatalf("Home removal review body = %#v, %v", review, err)
+	}
+	if review.NestedCount != 2 || !strings.Contains(strings.Join(review.Impact, " "), child.Name) {
+		t.Fatalf("missing nested impact: %+v", review)
 	}
 	commitRecorder := httptest.NewRecorder()
 	handler.CommitAssistantHomeRemoval(commitRecorder, assistantProgramRequest(http.MethodPost, "/remove-home/commit", station.ID, `{"token":"`+review.Token+`"}`))
@@ -122,6 +170,27 @@ func TestReviewedHomeRemovalIsUndoneByRestore(t *testing.T) {
 		t.Fatalf("retained project = %#v, %v", retained, err)
 	}
 
+	for _, id := range []string{child.ID, grandchild.ID} {
+		w, err := handler.store.GetWorkspace(ctx, id)
+		if err != nil || w.Status != session.WorkspaceStatusTrashed {
+			t.Fatalf("nested row after Trash: %v, %v", w, err)
+		}
+	}
+	if _, err := store.ResolveSlug(child.FolderSlug); err == nil {
+		t.Fatal("nested slug still opens after Home removal")
+	}
+	checkListings := func(want bool) {
+		t.Helper()
+		for _, path := range []string{"/api/workspaces", "/api/workspaces?tree=true"} {
+			rr := httptest.NewRecorder()
+			handler.HandleWorkspaces(rr, httptest.NewRequest(http.MethodGet, path, nil))
+			if rr.Code != http.StatusOK || strings.Contains(rr.Body.String(), `"id":"`+child.ID+`"`) != want {
+				t.Fatalf("%s: status %d, want nested workspace visible=%t", path, rr.Code, want)
+			}
+		}
+	}
+	checkListings(false)
+
 	// Undo: the generic restore endpoint the dialog's Undo already calls.
 	restoreRecorder := httptest.NewRecorder()
 	handler.HandleWorkspaces(restoreRecorder, httptest.NewRequest(http.MethodPost, "/api/workspaces/"+station.ID+"/restore", nil))
@@ -155,6 +224,20 @@ func TestReviewedHomeRemovalIsUndoneByRestore(t *testing.T) {
 	if _, trashMeta := restoredHome.GetSharedData(agentworkspace.TrashSharedDataKey); trashMeta {
 		t.Fatal("restore left the trash metadata behind")
 	}
+	checkListings(true)
+	if reopened, err := store.ResolveSlug(child.FolderSlug); err != nil || reopened.ID != child.ID || reopened.ParentID != station.ID {
+		t.Fatalf("nested workspace not restored: %v %v", reopened, err)
+	}
+	if w, err := store.Get(grandchild.ID); err != nil || w.Status != agentworkspace.StatusActive || w.ParentID != child.ID {
+		t.Fatalf("nested member not restored: %v %v", w, err)
+	}
+	if w, err := store.Get(previous.ID); err != nil || w.Status != agentworkspace.StatusTrashed {
+		t.Fatal("Undo revived a separately trashed workspace")
+	}
+	if b, err := os.ReadFile(marker); err != nil || string(b) != "untouched" {
+		t.Fatal("external song changed")
+	}
+
 	// The retained project is still standalone; Undo does not re-link it.
 	retained, err = store.Get(project.ID)
 	if err != nil || retained.GetAssistantProjectLink() != nil || retained.ParentID != "" {

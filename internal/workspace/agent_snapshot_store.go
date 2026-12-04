@@ -88,6 +88,16 @@ func (s *AgentSnapshotStore) Trash(id string) error {
 	return trasher.Trash(id)
 }
 
+func (s *AgentSnapshotStore) TrashReviewedHome(id string, members []string) error {
+	if tree, ok := s.Store.(reviewedHomeTrasher); ok {
+		return tree.TrashReviewedHome(id, members)
+	}
+	if len(members) != 0 {
+		return ErrAssistantTopologyConflict
+	}
+	return s.Trash(id)
+}
+
 // ResolveSlug preserves the optional canonical-slug resolver through this
 // decorator. No ID fallback is permitted when the wrapped store lacks it.
 func (s *AgentSnapshotStore) DeleteReviewedGroupRequirementOperation(id, operationDigest, operationStatus string) error {
