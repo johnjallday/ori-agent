@@ -26,6 +26,7 @@ import {
   filesystemBindingSubtitle
 } from './workspace-folder-shape.js';
 import { WorkspaceExecutionController, RUN_PHASE } from './workspace-execution-controller.js';
+import { readRestoreResult, showRestoreManagerNote } from './workspace-restore-result.js';
 import {
   createMapFolderSelection,
   renderMapFolderDetails
@@ -16244,7 +16245,11 @@ export class WorkspaceCommandView {
         method: 'POST'
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      this.announceDetachment(`Restored ${name}.`);
+      const result = await readRestoreResult(res);
+      this.announceDetachment(
+        result.managerMessage ? `Restored ${name}. ${result.managerMessage}` : `Restored ${name}.`
+      );
+      showRestoreManagerNote(name, result);
     } catch (err) {
       this.announceDetachment(`Could not restore ${name}.`);
       if (typeof window !== 'undefined') window.Toast?.error?.(`Could not restore "${name}".`);

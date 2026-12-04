@@ -15,6 +15,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/platform"
 	"github.com/johnjallday/ori-agent/internal/projectconnection"
 	"github.com/johnjallday/ori-agent/internal/session"
+	agentstore "github.com/johnjallday/ori-agent/internal/store"
 	agentworkspace "github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -229,6 +230,11 @@ func (h *Handler) deleteGroupWithContents(w http.ResponseWriter, ctx context.Con
 		if _, ferr := h.workspaceStore.Get(ws.ID); ferr == nil {
 			if err := h.trashGroupWithContents(ctx, ws, descendants); err != nil {
 				logger.Error("Failed to move group to trash", logger.Fields{"id": ws.ID, "error": err})
+				var parkErr *managerParkError
+				if errors.As(err, &parkErr) {
+					_ = orihttp.RespondInternalError(w, parkErr.Error())
+					return
+				}
 				_ = orihttp.RespondInternalError(w, "Failed to move group to trash")
 				return
 			}
@@ -335,6 +341,11 @@ func (h *Handler) deleteGroupOnly(w http.ResponseWriter, ctx context.Context, ws
 		if _, ferr := h.workspaceStore.Get(ws.ID); ferr == nil {
 			if err := h.trashWorkspace(ctx, ws); err != nil {
 				logger.Error("Failed to move group to trash", logger.Fields{"id": ws.ID, "error": err})
+				var parkErr *managerParkError
+				if errors.As(err, &parkErr) {
+					_ = orihttp.RespondInternalError(w, parkErr.Error())
+					return
+				}
 				_ = orihttp.RespondInternalError(w, "Failed to move group to trash")
 				return
 			}
@@ -398,20 +409,29 @@ func (h *Handler) trashReviewedRequiredWorkspace(ctx context.Context, ws *sessio
 }
 
 func (h *Handler) trashWorkspaceWithGroupReview(ctx context.Context, ws *session.Workspace, operationDigest string) error {
+	// The workspace's own manager is parked first, while the folder store
+	// still holds the roster that names it.
+	parked, err := h.parkManagers(ctx, ws.ID)
+	if err != nil {
+		return err
+	}
 	var originalPath, trashedPath string
-	var err error
 	if strings.TrimSpace(operationDigest) == "" {
 		originalPath, trashedPath, err = h.workspaceStore.Trash(ws.ID)
 	} else {
 		originalPath, trashedPath, err = h.workspaceStore.TrashReviewedGroupRequirement(ws.ID, operationDigest)
 	}
 	if err != nil {
+		h.unparkManagers(ctx, parked)
 		return err
 	}
-	return h.recordWorkspaceTrash(ctx, ws, originalPath, trashedPath)
+	return h.recordWorkspaceTrash(ctx, ws, originalPath, trashedPath, parked)
 }
 
-func (h *Handler) recordWorkspaceTrash(ctx context.Context, ws *session.Workspace, originalPath, trashedPath string) error {
+// recordWorkspaceTrash marks the row trashed, with the paths a restore needs
+// and the manager parked with it, in one update. If that update fails, the
+// folder comes back out of the Trash and the manager is put back.
+func (h *Handler) recordWorkspaceTrash(ctx context.Context, ws *session.Workspace, originalPath, trashedPath string, parked []parkedManager) error {
 	if ws.SharedData == nil {
 		ws.SharedData = map[string]any{}
 	}
@@ -420,6 +440,7 @@ func (h *Handler) recordWorkspaceTrash(ctx context.Context, ws *session.Workspac
 		"trashed_path":  trashedPath,
 		"deleted_at":    time.Now().UTC().Format(time.RFC3339),
 	}
+	ws.SharedData = stampParkedManager(ws.SharedData, parkedNameFor(parked, ws.ID))
 	ws.Status = session.WorkspaceStatusTrashed
 
 	if err := h.store.UpdateWorkspace(ctx, ws); err != nil {
@@ -429,8 +450,11 @@ func (h *Handler) recordWorkspaceTrash(ctx context.Context, ws *session.Workspac
 				logger.Error("Failed to roll back trash after update error", logger.Fields{"id": ws.ID, "error": rerr})
 			}
 		}
+		delete(ws.SharedData, session.ParkedManagerSharedDataKey)
+		h.unparkManagers(ctx, parked)
 		return err
 	}
+	h.invalidateAgentRoster()
 	return nil
 }
 
@@ -440,8 +464,15 @@ func (h *Handler) recordWorkspaceTrash(ctx context.Context, ws *session.Workspac
 // Undo. Trash metadata is stashed only on the group: its folder tree physically
 // contains the members, so restoring the group brings them back with it.
 func (h *Handler) trashGroupWithContents(ctx context.Context, ws *session.Workspace, descendants []string) error {
+	// The group's own manager and each member's are parked before the tree
+	// moves, while the folder store still holds their rosters.
+	parked, err := h.parkManagers(ctx, append([]string{ws.ID}, descendants...)...)
+	if err != nil {
+		return err
+	}
 	originalPath, trashedPath, err := h.workspaceStore.Trash(ws.ID)
 	if err != nil {
+		h.unparkManagers(ctx, parked)
 		return err
 	}
 
@@ -453,9 +484,11 @@ func (h *Handler) trashGroupWithContents(ctx context.Context, ws *session.Worksp
 		"trashed_path":  trashedPath,
 		"deleted_at":    time.Now().UTC().Format(time.RFC3339),
 	}
+	ws.SharedData = stampParkedManager(ws.SharedData, parkedNameFor(parked, ws.ID))
 	ws.Status = session.WorkspaceStatusTrashed
 
 	if err := h.store.UpdateWorkspace(ctx, ws); err != nil {
+		delete(ws.SharedData, session.ParkedManagerSharedDataKey)
 		// Roll the whole tree back out of the trash so the group isn't stranded.
 		if trashedPath != "" {
 			if _, rerr := h.workspaceStore.RestoreFromTrash(originalPath, trashedPath); rerr != nil {
@@ -463,11 +496,14 @@ func (h *Handler) trashGroupWithContents(ctx context.Context, ws *session.Worksp
 				// the Trash but the DB record isn't marked trashed. Surface both so
 				// the caller knows the on-disk and DB states have diverged.
 				logger.Error("Failed to roll back group trash after update error", logger.Fields{"id": ws.ID, "error": rerr})
+				h.unparkManagers(ctx, parked)
 				return fmt.Errorf("update failed: %w; rollback also failed: %v", err, rerr)
 			}
 		}
+		h.unparkManagers(ctx, parked)
 		return err
 	}
+	defer h.invalidateAgentRoster()
 
 	// Mark every descendant trashed too. Their folders moved with the group, so
 	// they only need a status flip; the group's restore metadata covers bringing
@@ -477,11 +513,15 @@ func (h *Handler) trashGroupWithContents(ctx context.Context, ws *session.Worksp
 		member, mErr := h.store.GetWorkspace(ctx, memberID)
 		if mErr != nil {
 			logger.Warn("Failed to load group member for trashing", logger.Fields{"id": memberID, "error": mErr})
+			// A manager is never left parked without the record that names it.
+			h.unparkManagers(ctx, parkedFor(parked, memberID))
 			continue
 		}
 		member.Status = session.WorkspaceStatusTrashed
+		member.SharedData = stampParkedManager(member.SharedData, parkedNameFor(parked, memberID))
 		if err := h.store.UpdateWorkspace(ctx, member); err != nil {
 			logger.Warn("Failed to mark group member trashed", logger.Fields{"id": memberID, "error": err})
+			h.unparkManagers(ctx, parkedFor(parked, memberID))
 		}
 	}
 	return nil
@@ -558,19 +598,35 @@ func (h *Handler) restoreWorkspace(w http.ResponseWriter, r *http.Request, id st
 		}
 	}
 
+	// A manager parked in a Workspace Directory that is not there right now (an
+	// unmounted drive) cannot be told apart from one that is gone. Refuse
+	// before anything moves rather than restore without it.
+	if parker, _, parks := h.managerParking(); parks {
+		for _, candidate := range restoreCandidates {
+			if _, parkedErr := parker.ParkedWorkspaceManager(candidate.ID); errors.Is(parkedErr, agentstore.ErrAgentRootUnavailable) {
+				_ = orihttp.RespondServiceUnavailable(w, fmt.Sprintf("%q cannot be restored right now: its manager is in your Workspace Directory, which was not found. Connect it and try again.", candidate.Name))
+				return
+			}
+		}
+	}
+
 	if _, err := h.workspaceStore.RestoreFromTrash(originalPath, trashedPath); err != nil {
 		logger.Error("Failed to restore workspace from trash", logger.Fields{"id": id, "error": err})
 		_ = orihttp.RespondBadRequest(w, "Failed to restore workspace: "+err.Error())
 		return
 	}
 
+	recordedManagers := map[string]string{ws.ID: session.ParkedManagerName(ws.SharedData)}
 	ws.Status = session.WorkspaceStatusActive
 	delete(ws.SharedData, workspaceTrashSharedDataKey)
+	delete(ws.SharedData, session.ParkedManagerSharedDataKey)
 	if err := h.store.UpdateWorkspace(ctx, ws); err != nil {
 		logger.Error("Failed to reactivate restored workspace", logger.Fields{"id": id, "error": err})
 		_ = orihttp.RespondInternalError(w, "Failed to restore workspace")
 		return
 	}
+	restoredNames := map[string]string{ws.ID: ws.Name}
+	restoredOrder := []string{ws.ID}
 
 	// Restoring a group's folder tree brings its nested members' folders back
 	// with it, so flip every descendant row from trashed to active to make the
@@ -586,13 +642,32 @@ func (h *Handler) restoreWorkspace(w http.ResponseWriter, r *http.Request, id st
 			if mErr != nil || member.Status != session.WorkspaceStatusTrashed {
 				continue
 			}
+			recorded := session.ParkedManagerName(member.SharedData)
 			member.Status = session.WorkspaceStatusActive
 			delete(member.SharedData, workspaceTrashSharedDataKey)
+			delete(member.SharedData, session.ParkedManagerSharedDataKey)
 			if err := h.store.UpdateWorkspace(ctx, member); err != nil {
 				logger.Warn("Failed to reactivate restored group member", logger.Fields{"id": memberID, "error": err})
+				continue
 			}
+			recordedManagers[memberID] = recorded
+			restoredNames[memberID] = member.Name
+			restoredOrder = append(restoredOrder, memberID)
 		}
 	}
+
+	// Each restored workspace's parked manager comes back to Your Agents and
+	// to its manager slot. A workspace whose manager cannot come back is still
+	// restored, in the "set up a Manager" state, with a plain message.
+	var managersNotReturned []string
+	for _, restoredID := range restoredOrder {
+		result := h.returnManager(ctx, restoredID, restoredNames[restoredID], recordedManagers[restoredID])
+		if result.lost {
+			h.clearLostManager(restoredID, recordedManagers[restoredID])
+			managersNotReturned = append(managersNotReturned, restoredID)
+		}
+	}
+	h.invalidateAgentRoster()
 
 	// A Home that went to the Trash through a reviewed removal carries its
 	// program state as a stash, because the live state had to be cleared before
@@ -609,7 +684,12 @@ func (h *Handler) restoreWorkspace(w http.ResponseWriter, r *http.Request, id st
 	}
 
 	logger.Info("Workspace restored from trash", logger.Fields{"id": id, "home_restored": homeRestored})
-	orihttp.WriteJSON(w, map[string]any{"success": true, "id": id, "home_restored": homeRestored})
+	response := map[string]any{"success": true, "id": id, "home_restored": homeRestored, "manager_returned": len(managersNotReturned) == 0}
+	if len(managersNotReturned) > 0 {
+		response["manager_message"] = managerNotReturnedMessage
+		response["managers_not_returned"] = managersNotReturned
+	}
+	orihttp.WriteJSON(w, response)
 }
 
 // workspaceTrashPaths extracts the original and trashed folder locations stashed

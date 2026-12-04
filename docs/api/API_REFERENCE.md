@@ -1922,6 +1922,47 @@ DELETE /api/workspaces/{id}?confirm=true
 
 An unreviewed `DELETE` returns `409` with code `group_requirement_review_required`. The review is inert and expires after 15 minutes. It succeeds only when the canonical Required contract is structurally valid and the project has no live child link, Home reciprocal membership, or Assistant Home state. The returned impact names whether the exact request will use Trash or permanent deletion. The repeated `DELETE` consumes a token bound to the owner, workspace ID, complete contract snapshot, immutable contract operation digest, `delete_sessions` choice, and Trash/permanent mode. Changing any of those facts requires a new review. Ordinary Assistant disconnect/Home-removal review still runs first, and the existing external-folder deletion boundary remains unchanged.
 
+## Workspaces in the Trash: their managers and same-name creates
+
+**A workspace's own manager goes to the Trash with it.** Every move to the Trash (a single workspace, a group with its contents, a group on its own, a reviewed Required workspace, a reviewed Home removal, the Personal HQ shortcut) parks the manager that workspace's create operation made, in the same operation. Ownership is `workspace_manager.workspace_id` in the agent's definition, never its name; an assigned manager, or one another workspace still lists, stays in Your Agents. A parked manager is out of every agent list, lookup and name check, so a new workspace with the same name gets the plain `"<Workspace> Manager"` name. Its conversations move to an internal alias (`parked/<workspace id>`), so a later agent with the old name neither lists nor deletes them. The trashed row records `shared_data._parked_manager = {"name": ...}`. With `AGENT_STORE_PATH` set nothing is parked. The permanent delete (`delete_sessions=true`) is unchanged.
+
+Every move to the Trash now refuses with `409` while a ticket in the workspace (or anything nested in it) is running, as the group-only delete always has. The refusal comes before a Required review token is consumed. If the manager cannot be parked, nothing moves and the `500` says so.
+
+**Restore** (`POST /api/workspaces/{id}/restore`) returns each restored workspace's parked manager, under its old name when free, otherwise under the next free name by the rule that names a new manager (`"Portfolio Manager 2"`); the workspace's roster, tickets, own copy of the agent and conversations follow the new name. The answer adds:
+
+```json
+{ "success": true, "id": "...", "home_restored": false, "manager_returned": true }
+```
+
+When a manager could not come back (its parked files are gone), the workspace is still restored, in the "set up a Manager" state, and the answer carries `"manager_returned": false`, `"manager_message"` (a sentence to show) and `"managers_not_returned"` (workspace IDs). A restore refuses with `503`, before anything moves, while the Workspace Directory holding the parked manager is not there.
+
+**Creating over a twin.** A create (`POST /api/workspaces`, and the review step of `POST /api/workspaces/create-operations`) whose name matches a *restorable* workspace of the same kind in the Trash (same name ignoring case and outer spaces, or the same folder name) is refused before anything is made:
+
+```json
+{
+  "success": false,
+  "code": "trash_twin",
+  "error": "\"Portfolio\" is in the Trash. Bring it back, or start fresh.",
+  "conflict": {
+    "type": "trash_twin",
+    "twin": { "id": "...", "name": "Portfolio", "kind": "workspace", "deleted_at": "2026-12-02T09:30:00Z", "anchored": false }
+  },
+  "workspace_name": "Portfolio"
+}
+```
+
+`anchored: true` means the workspace worked in a folder outside the Workspace Directory: deleting it removed it from Ori and that folder is still on the Mac. When several twins exist, the most recently deleted is named. A workspace in the Trash whose folder is gone (emptied from Finder's Trash), or a member trashed with its group, is never a twin.
+
+To continue, send the same request with `"trash_twin": "start_fresh"`; any other value is `400`. "Bring it back" is the ordinary restore of `twin.id`, which creates nothing. While the new workspace uses the name, the old one cannot be restored (the existing folder-name `409`). Flows that create a workspace with nobody naming it at that moment (templates, hires, setup journeys, folder setups, the assistant's builds) send `start_fresh` themselves; none restores on its own.
+
+```http
+GET /api/workspaces/trash-twin?name=Portfolio&kind=workspace&folder_slug=portfolio
+```
+
+Read-only; returns `{"twin": {...}}` or `{"twin": null}`. Create screens ask with it before submitting; the create still refuses on its own.
+
+**Leftover managers.** On the first start with a confirmed Workspace Directory, Ori tidies managers left by earlier deletes once: a manager whose workspace is restorable in the Trash is parked with it (a recovery copy goes to `<data dir>/recovery/manager-tidy-<UTC>/`); nothing is deleted or renamed. The marker is `<data dir>/workspace_managers_tidied.json`; a run that could not read everything runs again next start. `GET /api/agents` marks an own manager whose workspace record is gone, or is in the Trash and cannot come back, with `"deleted_workspace_manager": true`, worked out on each list and only for an agent nothing else lists; the Agents page shows "Manager of a deleted workspace" with Remove (the ordinary `DELETE /api/agents?name=`). A `missing` workspace, or one Ori could not read, is never labelled.
+
 ## Workspace Build Sessions API
 
 "Build with your assistant" (`tasks/prd-build-with-your-assistant.md`, architecture in `docs/architecture/workspace-build-sessions.md`): the Personal Assistant fills the Create Workspace wizard through a conversation in a pane beside it. A build session is a server-held draft that **is** the create request. The model proposes; the host validates every field; the wizard renders it through its own setters; the user confirms with ordinary Create (`POST /api/workspaces` with `build_session_id`). An attached Filing draft may instead use the separately reviewed creation endpoints below; ordinary draft/turn/folder endpoints create nothing.

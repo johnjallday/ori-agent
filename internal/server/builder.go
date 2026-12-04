@@ -664,6 +664,9 @@ func (b *ServerBuilder) Build() (*Server, error) {
 	// An existing profile's workspaces may still name Ori's retired assistant
 	// as their lead; take that dangling entry off their rosters.
 	detachRetiredAssistantFromRosters(b.st, b.workspaceStore)
+	// Managers left behind by deletes made before they went to the Trash
+	// with their workspace: tidied once, on this start.
+	b.tidyLeftoverManagers()
 	b.initializeEventSystem()                           // Phase 19
 	b.wireMapActivity()                                 // Phase 19.1 — the map's live activity feed needs the bus
 	b.initializeTaskExecution()                         // Phase 20

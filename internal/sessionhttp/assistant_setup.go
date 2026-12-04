@@ -230,7 +230,7 @@ func (h *Handler) CreateReviewedFileJanitor(ctx context.Context, request Reviewe
 	}
 	create := createWorkspaceRequest{
 		Name: request.Name, FolderSlug: request.FolderSlug, AnchorPath: request.AnchorPath, TemplateID: fresh.BlueprintID, TeamIntent: intent,
-		teamIntentPresent: true, roleStaffingPresent: true,
+		teamIntentPresent: true, roleStaffingPresent: true, TrashTwin: trashTwinStartFresh,
 		RoleStaffing: []roleStaffingInput{{RoleID: role.RoleID, Mode: mode, Name: role.Name}},
 	}
 	if mission := strings.TrimSpace(request.Mission); mission != "" {

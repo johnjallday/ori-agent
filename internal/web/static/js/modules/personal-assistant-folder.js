@@ -11,6 +11,7 @@
 // Sets window.OriFolderPlanLines, which the plan line exports below come from.
 import './folder-plan-lines.js';
 import { recordFolderWorkspace } from './hq-guided-attempt.js';
+import { readRestoreResult, showRestoreManagerNote } from './workspace-restore-result.js';
 import { folderPickCopy } from './folder-pick-copy.js';
 import { isSuggestedTicketRoute } from './workspace-suggested-ticket.js';
 import { mountAssistantExplore } from './assistant-explore-folder.js';
@@ -6515,6 +6516,7 @@ async function restoreOutcomeWorkspace() {
       { method: 'POST' }
     );
     restored = response.ok;
+    if (restored) showRestoreManagerNote(gone.name, await readRestoreResult(response));
   } catch (_) {
     restored = false;
   }

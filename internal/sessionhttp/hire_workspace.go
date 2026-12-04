@@ -62,7 +62,7 @@ func (h *Handler) CreateHireWorkspace(ctx context.Context, req HireWorkspaceRequ
 	}
 	mission := strings.TrimSpace(req.Mission)
 	create := createWorkspaceRequest{
-		Name: name, TemplateID: templateID, EntryPoint: hireEntryPoint, Mission: &mission,
+		Name: name, TemplateID: templateID, EntryPoint: hireEntryPoint, Mission: &mission, TrashTwin: trashTwinStartFresh,
 		TeamIntent:   intent,
 		RoleStaffing: []roleStaffingInput{{RoleID: roles[0], Mode: roleStaffingModeAssign, Name: agent}},
 	}
