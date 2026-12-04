@@ -1,6 +1,7 @@
 package agenthttp
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"sort"
@@ -46,6 +47,8 @@ type DashboardHandler struct {
 	copyTracking CopyTrackingReader
 	// skillInventory lists an agent's skill collection for the same view.
 	skillInventory func(agentName string) (map[string]bool, error)
+	// deletedWorkspaceManager: see Handler.deletedWorkspaceManager.
+	deletedWorkspaceManager func(context.Context, *agent.WorkspaceManagerProvenance) bool
 }
 
 // XPPerLevelReporter is the one thing the dashboard needs from the evolution
@@ -129,6 +132,30 @@ type AgentListItem struct {
 	// JSON; File names that file so the user can fix it. Ori never touches it.
 	State string `json:"state,omitempty"`
 	File  string `json:"file,omitempty"`
+	// DeletedWorkspaceManager: this agent is the own manager of a workspace
+	// that can no longer come back, and nothing else uses it. The Agents page
+	// labels it and offers Remove (its ordinary delete).
+	DeletedWorkspaceManager bool `json:"deleted_workspace_manager,omitempty"`
+}
+
+// SetDeletedWorkspaceManagerCheck wires the rule behind the "Manager of a
+// deleted workspace" label on the roster the Agents page draws.
+func (h *DashboardHandler) SetDeletedWorkspaceManagerCheck(check func(context.Context, *agent.WorkspaceManagerProvenance) bool) {
+	h.deletedWorkspaceManager = check
+}
+
+// labelDeletedWorkspaceManager applies the label's one condition, shared by
+// both agent lists: an own manager of the user's (not a workspace's copy)
+// that no workspace lists, whose workspace the check says is gone.
+func labelDeletedWorkspaceManager(ctx context.Context, check func(context.Context, *agent.WorkspaceManagerProvenance) bool,
+	ag *agent.Agent, workspaceCount int, origin *store.AgentOrigin) bool {
+	if check == nil || ag == nil || ag.WorkspaceManager == nil || workspaceCount != 0 {
+		return false
+	}
+	if origin != nil && origin.Source == store.SourceWorkspace {
+		return false
+	}
+	return check(ctx, ag.WorkspaceManager)
 }
 
 // AgentDetailResponse represents detailed agent information
@@ -264,6 +291,7 @@ func (h *DashboardHandler) ListAgentsWithStats(w http.ResponseWriter, r *http.Re
 				}
 			}
 		}
+		item.DeletedWorkspaceManager = labelDeletedWorkspaceManager(r.Context(), h.deletedWorkspaceManager, ag, item.WorkspaceCount, item.Origin)
 
 		agents = append(agents, item)
 	}

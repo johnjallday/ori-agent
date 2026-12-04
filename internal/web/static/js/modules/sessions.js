@@ -951,6 +951,8 @@ const sessionManager = {
     addFolderModal?.addEventListener('keydown', event => {
       if (window.CharacterPicker?.isOpen?.()) return;
       if (event.key !== 'Escape') return;
+      // Escape inside the trash-twin choice closes the choice only.
+      if (event.target?.closest?.('dialog[open]')) return;
       event.preventDefault();
       event.stopPropagation();
       if (this.consumeWorkspaceBuildEscape()) return;
@@ -970,6 +972,9 @@ const sessionManager = {
       event => {
         if (addFolderModal?.dataset.sourceSetupOwner || window.CharacterPicker?.isOpen?.()) return;
         if (event.key !== 'Escape' || !addFolderModal?.classList.contains('show')) return;
+        // The trash-twin choice is a native dialog over this form: Escape
+        // closes the choice, never the form behind it.
+        if (event.target?.closest?.('dialog[open]')) return;
         event.preventDefault();
         event.stopPropagation();
         if (this.consumeWorkspaceBuildEscape()) return;
@@ -2946,7 +2951,9 @@ const sessionManager = {
 
   // Fetch and update the model for the active execution agent
   async updateChatModelForAgent(agentName) {
-    if (!agentName) {
+    // A manager parked with its trashed workspace ("parked/<workspace id>")
+    // is no agent: there is no model to look up.
+    if (!agentName || /^parked\//.test(String(agentName))) {
       this.updateChatModelName('');
       return;
     }

@@ -348,10 +348,7 @@ func (h *Handler) handleGet(w http.ResponseWriter, r *http.Request) {
 			})
 			// Only an agent of the user's own that nothing lists can be
 			// removed, so only it is labelled; a workspace's own copy never is.
-			if h.deletedWorkspaceManager != nil && agent.WorkspaceManager != nil && info.WorkspaceCount == 0 &&
-				(info.Origin == nil || info.Origin.Source != store.SourceWorkspace) {
-				info.DeletedWorkspaceManager = h.deletedWorkspaceManager(r.Context(), agent.WorkspaceManager)
-			}
+			info.DeletedWorkspaceManager = labelDeletedWorkspaceManager(r.Context(), h.deletedWorkspaceManager, agent, info.WorkspaceCount, info.Origin)
 			agentInfos = append(agentInfos, info)
 		} else {
 			// Fallback for agents that couldn't be loaded

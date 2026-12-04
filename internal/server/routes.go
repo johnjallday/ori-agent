@@ -243,6 +243,10 @@ func registerAgentRoutes(mux *http.ServeMux, s *Server) {
 	dashboardHandler.SetCLIAgentRegistry(s.Handlers.CLIAgentRegistry)
 	dashboardHandler.SetWorkspaceStore(s.Storage.WorkspaceStore)
 	dashboardHandler.SetPersonalAssistantSupport(s.Storage.PersonalAssistant, s.Storage.UserProvider)
+	// The roster the Agents page draws carries the same label as /api/agents.
+	if s.Handlers.Session != nil {
+		dashboardHandler.SetDeletedWorkspaceManagerCheck(s.Handlers.Session.ManagerOfDeletedWorkspace)
+	}
 	// The roster draws a progress ring per card, so the list carries the flat
 	// XP-per-level threshold once rather than making the client ask per agent.
 	if s.Handlers.Evolution != nil {

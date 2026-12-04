@@ -77,4 +77,32 @@ func TestAgentsListLabelsManagersOfDeletedWorkspaces(t *testing.T) {
 			t.Errorf("%s labelled = %v, want %v", item.Name, item.DeletedWorkspaceManager, expected)
 		}
 	}
+
+	// The roster the Agents page draws reads the dashboard list: same label.
+	dashboard := NewDashboardHandler(st)
+	dashboard.SetWorkspaceStore(wsStore)
+	dashboard.SetDeletedWorkspaceManagerCheck(func(_ context.Context, provenance *agent.WorkspaceManagerProvenance) bool {
+		return provenance.WorkspaceID != "ws-live"
+	})
+	rr = httptest.NewRecorder()
+	dashboard.ListAgentsWithStats(rr, httptest.NewRequest(http.MethodGet, "/api/agents/dashboard/list", nil))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("dashboard list = %d: %s", rr.Code, rr.Body.String())
+	}
+	body.Agents = nil
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	seen := 0
+	for _, item := range body.Agents {
+		if expected, known := want[item.Name]; known {
+			seen++
+			if item.DeletedWorkspaceManager != expected {
+				t.Errorf("dashboard: %s labelled = %v, want %v", item.Name, item.DeletedWorkspaceManager, expected)
+			}
+		}
+	}
+	if seen != len(want) {
+		t.Fatalf("dashboard listed %d of %d agents: %s", seen, len(want), rr.Body.String())
+	}
 }
