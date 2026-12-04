@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/johnjallday/ori-agent/internal/agent"
@@ -63,5 +65,52 @@ func TestLibraryManagerModel_WithoutStoresReportsNoModel(t *testing.T) {
 	}
 	if tools := b.libraryManagerReviewTools(projectlibrary.ManagerAuthority{HomeID: "home"}); tools != nil {
 		t.Fatalf("unconfigured host produced tools: %d", len(tools))
+	}
+}
+
+// The turn after a scan reads the Home's own rules with chat's reader, against
+// this computer's approval record: a rule waiting here, or another
+// workspace's rule, is never among them. Without folders the turn has none.
+func TestLibraryManagerRules_TheHomesApprovedRulesOnly(t *testing.T) {
+	workspace.SetRuleApprovals(workspace.NewRuleApprovals(filepath.Join(t.TempDir(), "workspace_rules.json")))
+	t.Cleanup(func() { workspace.SetRuleApprovals(nil) })
+	folders, err := workspace.NewFileStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = folders.Close() })
+	home := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Music Production Home"})
+	song := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "A song"})
+	for _, ws := range []*workspace.Workspace{home, song} {
+		if err := folders.Save(ws); err != nil {
+			t.Fatal(err)
+		}
+	}
+	memory := workspace.NewMemoryStore(folders)
+	add := func(id, text string) {
+		view, err := memory.RuleView(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := memory.AddRule(id, view.Revision, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(home.ID, "Leave the folder Live sets out of this Home's songs.")
+	add(song.ID, "A song's own rule.")
+	folder, _ := folders.GetFolderPath(home.ID)
+	raw, _ := os.ReadFile(filepath.Join(folder, workspace.MemoryFileName))
+	raw = append(raw, []byte("- [rule, 2026-12-02, owner:abcdefabcdef] Approved on another computer.\n")...)
+	if err := os.WriteFile(filepath.Join(folder, workspace.MemoryFileName), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	b := &ServerBuilder{workspaceFileStore: folders}
+	rules, err := b.libraryManagerRules(home.ID)
+	if err != nil || len(rules) != 1 || rules[0] != "Leave the folder Live sets out of this Home's songs." {
+		t.Fatalf("rules = %q, %v", rules, err)
+	}
+	if rules, err := (&ServerBuilder{}).libraryManagerRules(home.ID); err == nil || len(rules) != 0 {
+		t.Fatalf("without folders: %q, %v", rules, err)
 	}
 }

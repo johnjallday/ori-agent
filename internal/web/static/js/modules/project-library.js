@@ -567,6 +567,16 @@ const RUN_STOP_REASONS = {
   model_error: 'The model call failed after saving these.'
 };
 
+// A Home holds at most this many approved rules (workspace.MaxWorkspaceRules).
+const MAX_HOME_RULES = 20;
+
+// withYourRules is how many of the owner's rules a turn was given, as words:
+// nothing for none, or for a receipt from before turns kept the count.
+function withYourRules(count) {
+  if (!Number.isInteger(count) || count < 1 || count > MAX_HOME_RULES) return '';
+  return ` with your ${count} ${count === 1 ? 'rule' : 'rules'}`;
+}
+
 // libraryRunText describes the Manager's bounded review of the digest's scan.
 // It never implies a suggestion was applied.
 export function libraryRunText(run) {
@@ -582,7 +592,14 @@ export function libraryRunText(run) {
     ? `left ${count} ${count === 1 ? 'suggestion' : 'suggestions'} for your review`
     : 'had no suggestions';
   const stop = RUN_STOP_REASONS[run.reason] ? ` ${RUN_STOP_REASONS[run.reason]}` : '';
-  return `${who} reviewed this scan and ${found}.${stop}`;
+  return `${who} reviewed this scan${withYourRules(run.rules)} and ${found}.${stop}`;
+}
+
+// briefRules is how many rules the turn that wrote the brief was given: the
+// brief after a fill is that second turn's; a brief of another scan says none.
+function briefRules(brief, run) {
+  if (!run || typeof run !== 'object' || !brief?.scan_id || brief.scan_id !== run.scan_id) return 0;
+  return run.after_fill && typeof run.after_fill === 'object' ? run.after_fill.rules : run.rules;
 }
 
 const SHORT_MONTHS = [
@@ -642,9 +659,10 @@ export function libraryBriefView(page, run, songDetails = { state: 'on' }) {
       : ` on ${SHORT_MONTHS[at.getMonth()]} ${at.getDate()}`;
     const by = String(brief.agent_name || '').trim() || label || 'the Manager';
     const model = String(brief.model || '').trim();
+    const rules = withYourRules(briefRules(brief, run));
     view.brief = {
       text,
-      provenance: `Written by ${by} after the scan${when}${model ? ` · ${model}` : ''}`
+      provenance: `Written by ${by} after the scan${when}${rules ? `,${rules}` : ''}${model ? ` · ${model}` : ''}`
     };
   } else if ((run?.mode === 'brief' || run?.after_fill) && songDetails?.state === 'on') {
     view.note = briefMissingText(run, manager);

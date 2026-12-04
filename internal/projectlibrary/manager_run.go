@@ -84,19 +84,25 @@ const RunModeBrief = "brief"
 
 // ProposalRun is the one durable receipt per scan's review turn.
 type ProposalRun struct {
-	ScanID     string     `json:"scan_id"`
-	Status     string     `json:"status"` // started, finished, skipped
-	Reason     string     `json:"reason,omitempty"`
-	Mode       string     `json:"mode,omitempty"` // "" (suggestions) or "brief"
-	AgentName  string     `json:"agent_name,omitempty"`
-	Model      string     `json:"model,omitempty"`
-	Proposals  int        `json:"proposals"`
-	Tokens     int        `json:"tokens,omitempty"`
+	ScanID    string `json:"scan_id"`
+	Status    string `json:"status"` // started, finished, skipped
+	Reason    string `json:"reason,omitempty"`
+	Mode      string `json:"mode,omitempty"` // "" (suggestions) or "brief"
+	AgentName string `json:"agent_name,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Proposals int    `json:"proposals"`
+	Tokens    int    `json:"tokens,omitempty"`
+	// Rules is how many of the Home's approved rules the turn's model calls
+	// carried: a count, never their text, and 0 for a turn that had none.
+	Rules      int        `json:"rules,omitempty"`
 	StartedAt  time.Time  `json:"started_at"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 	// AfterFill is the second turn, which writes the brief when a fill has ended.
 	AfterFill *BriefAfterFill `json:"after_fill,omitempty"`
 }
+
+// validRuleCount is a receipt's rule count: at most what a Home can hold.
+func validRuleCount(n int) bool { return n >= 0 && n <= workspace.MaxWorkspaceRules }
 
 func (p ManagerProposal) provenanceValid() bool {
 	switch p.Source {
@@ -117,7 +123,7 @@ func proposalRunsValid(runs []ProposalRun, scans map[string]bool) bool {
 	for _, run := range runs {
 		if run.ScanID == "" || !validText(run.ScanID, 160) || seen[run.ScanID] || !scans[run.ScanID] ||
 			!validText(run.AgentName, 160) || !validText(run.Model, 160) || run.Proposals < 0 ||
-			run.Proposals > maxRunProposals || run.Tokens < 0 || run.StartedAt.IsZero() ||
+			run.Proposals > maxRunProposals || run.Tokens < 0 || !validRuleCount(run.Rules) || run.StartedAt.IsZero() ||
 			(run.Mode != "" && run.Mode != RunModeBrief) || !run.AfterFill.valid() ||
 			(run.FinishedAt != nil && run.FinishedAt.Before(run.StartedAt)) {
 			return false
@@ -297,7 +303,8 @@ func pruneProposalRuns(doc *Document) {
 // finishProposalRun closes a started receipt. The proposal count is taken
 // from the Home document, not from the turn's own tally. A receipt that is no
 // longer started (for example swept as interrupted) is returned unchanged.
-func (s *Store) finishProposalRun(scope Scope, scanID, status, reason string, tokens int) (ProposalRun, error) {
+// rules is how many rules the turn's calls carried.
+func (s *Store) finishProposalRun(scope Scope, scanID, status, reason string, tokens, rules int) (ProposalRun, error) {
 	key := "proposal-run-finish:" + scanID
 	digest := proposalRunOpDigest(scope, scanID, "finish")
 	for attempt := 0; ; attempt++ {
@@ -337,8 +344,8 @@ func (s *Store) finishProposalRun(scope Scope, scanID, status, reason string, to
 					if count > maxRunProposals {
 						count = maxRunProposals
 					}
-					run.Status, run.Reason, run.FinishedAt, run.Proposals, run.Tokens =
-						finalStatus, finalReason, &at, count, max(tokens, 0)
+					run.Status, run.Reason, run.FinishedAt, run.Proposals, run.Tokens, run.Rules =
+						finalStatus, finalReason, &at, count, max(tokens, 0), min(max(rules, 0), workspace.MaxWorkspaceRules)
 					saved = *run
 					return scanID, nil
 				}
@@ -434,6 +441,9 @@ type ManagerRunHost struct {
 	// TokenBudget reads the current setting; zero or more than the default
 	// means the default.
 	TokenBudget func() int
+	// Rules reads the Home's approved rules, in the order Memory keeps them,
+	// with the reader chat uses. Nil, or an error, means the turn has none.
+	Rules func(homeID string) ([]string, error)
 }
 
 // ManagerRunner runs at most one bounded review turn per completed scan.
@@ -537,9 +547,12 @@ func (r *ManagerRunner) Run(ctx context.Context, homeID, scanID string) (Proposa
 	if err != nil || !claimed {
 		return run, err
 	}
+	// The Home's rules as they are now: a rule added from here on is the next
+	// turn's.
+	rules := r.rulesForTurn(homeID)
 	doc, current, err := r.library.readSnapshot(scope)
 	if err != nil || doc.Digest == nil || doc.Digest.ScanID != scanID {
-		return r.library.finishProposalRun(scope, scanID, runSkipped, "superseded", 0)
+		return r.library.finishProposalRun(scope, scanID, runSkipped, "superseded", 0, 0)
 	}
 	authority.Run = ManagerRunContext{ScanID: scanID, Model: model, Brief: mode == RunModeBrief}
 	prompt := managerTurnPrompt{system: managerRunSystemPrompt, user: managerRunUserPrompt(*doc.Digest),
@@ -558,7 +571,7 @@ func (r *ManagerRunner) Run(ctx context.Context, homeID, scanID string) (Proposa
 	// sees the whole picture, suggests a reading or asks for a fill.
 	if (offerReading || unfilled > 0) && !r.settled(ctx, scope, doc) {
 		if unfilled > 0 {
-			return r.library.finishProposalRun(scope, scanID, runSkipped, "superseded", 0)
+			return r.library.finishProposalRun(scope, scanID, runSkipped, "superseded", 0, 0)
 		}
 		offerReading = false
 	}
@@ -570,11 +583,11 @@ func (r *ManagerRunner) Run(ctx context.Context, homeID, scanID string) (Proposa
 	// reading, when there is one, and then today's brief or suggestions.
 	turnCtx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
-	spent := &turnSpend{}
+	spent := &turnSpend{rules: rules}
 	// A fill that ended while this turn ran found it running, so the turn looks
 	// for it when it is over.
 	finish := func(status, reason string) (ProposalRun, error) {
-		run, err := r.library.finishProposalRun(scope, scanID, status, reason, spent.tokens)
+		run, err := r.library.finishProposalRun(scope, scanID, status, reason, spent.tokens, spent.rulesGiven())
 		if err == nil && unfilled > 0 {
 			r.briefIfFillEnded(ctx, scope, started)
 		}
@@ -652,8 +665,26 @@ func (r *ManagerRunner) briefPrompt(doc Document, state *workspace.AssistantProg
 		tools: managerBriefTools, brief: true}
 }
 
-// turnSpend is what one scan's turn has used of its caps, over its phases.
-type turnSpend struct{ steps, calls, tokens int }
+// turnSpend is what one scan's turn has used of its caps, over its phases, and
+// the Home's rules every one of its model calls carries.
+type turnSpend struct {
+	steps, calls, tokens int
+	rules                turnRules
+	// carried is the part of tokens that was the rules: the budget does not
+	// count it.
+	carried int
+	// ruledCalls is how many model calls carried the rules.
+	ruledCalls int
+}
+
+// rulesGiven is how many rules the turn was really given: none when no model
+// call carried them.
+func (s *turnSpend) rulesGiven() int {
+	if s.ruledCalls == 0 {
+		return 0
+	}
+	return s.rules.count
+}
 
 // boundHomeManager finds the one instance bound to the Home's required,
 // primary Home-scope role. An optional role (such as a Sample Manager) never
@@ -789,6 +820,7 @@ func (r *ManagerRunner) turn(ctx context.Context, authority ManagerAuthority, ch
 		return runFinished, why, saved
 	}
 	budget := r.tokenBudget()
+	system := spent.rules.system(prompt.system)
 	messages := []llm.Message{{Role: llm.RoleUser, Content: prompt.user}}
 	limit := managerRunMaxSteps
 	if prompt.steps > 0 {
@@ -798,7 +830,10 @@ func (r *ManagerRunner) turn(ctx context.Context, authority ManagerAuthority, ch
 		if ctx.Err() != nil {
 			return outcome(saved, "time_limit")
 		}
-		response, err := chat(ctx, llm.ChatRequest{Model: model, SystemPrompt: prompt.system,
+		if spent.rules.section != "" {
+			spent.ruledCalls++
+		}
+		response, err := chat(ctx, llm.ChatRequest{Model: model, SystemPrompt: system,
 			Messages: messages, Tools: specs, Temperature: 0.2, MaxTokens: managerRunMaxTokens})
 		if err != nil || response == nil {
 			if ctx.Err() != nil {
@@ -811,11 +846,14 @@ func (r *ManagerRunner) turn(ctx context.Context, authority ManagerAuthority, ch
 			used = parts
 		}
 		spent.tokens += max(used, 0)
+		// Never more than the call reported, so a provider that reports no usage
+		// gains no headroom.
+		spent.carried += min(spent.rules.perCall, max(used, 0))
 		if len(response.ToolCalls) == 0 {
 			spent.steps++
 			return runFinished, "", saved
 		}
-		if spent.tokens > budget {
+		if spent.tokens-spent.carried > budget {
 			return outcome(saved, "token_limit")
 		}
 		messages = append(messages, llm.Message{Role: llm.RoleAssistant, Content: response.Content,

@@ -634,7 +634,7 @@ func TestManagerRun_OlderScanIsSupersededAndFinishReplaysUnchanged(t *testing.T)
 	if err != nil || current.Status != runFinished {
 		t.Fatalf("current scan: %+v %v", current, err)
 	}
-	again, err := f.library.finishProposalRun(f.scope, newer.ID, runSkipped, "model_error", 999)
+	again, err := f.library.finishProposalRun(f.scope, newer.ID, runSkipped, "model_error", 999, 0)
 	if err != nil || again.Status != runFinished || again.Tokens != current.Tokens {
 		t.Fatalf("finishing twice changed the receipt: %+v %v", again, err)
 	}
@@ -651,8 +651,17 @@ func TestManagerRun_DocumentRejectsForgedReceiptsAndProvenance(t *testing.T) {
 		"bad status":            func(d *Document) { d.ProposalRuns[0].Status = "running" },
 		"skip reason on finish": func(d *Document) { d.ProposalRuns[0].Reason = "no_manager" },
 		"too many proposals":    func(d *Document) { d.ProposalRuns[0].Proposals = 4 },
-		"started with finish":   func(d *Document) { d.ProposalRuns[0].Status, d.ProposalRuns[0].Reason = runStarted, "" },
-		"duplicate receipt":     func(d *Document) { d.ProposalRuns = append(d.ProposalRuns, d.ProposalRuns[0]) },
+		"more rules than a Home holds": func(d *Document) {
+			d.ProposalRuns[0].Rules = workspace.MaxWorkspaceRules + 1
+		},
+		"negative rules": func(d *Document) { d.ProposalRuns[0].Rules = -1 },
+		"after fill with more rules than a Home holds": func(d *Document) {
+			at := d.ProposalRuns[0].StartedAt
+			d.ProposalRuns[0].AfterFill = &BriefAfterFill{FillID: "f", Status: runFinished, StartedAt: at, FinishedAt: &at,
+				Rules: workspace.MaxWorkspaceRules + 1}
+		},
+		"started with finish": func(d *Document) { d.ProposalRuns[0].Status, d.ProposalRuns[0].Reason = runStarted, "" },
+		"duplicate receipt":   func(d *Document) { d.ProposalRuns = append(d.ProposalRuns, d.ProposalRuns[0]) },
 		"provenance without scan": func(d *Document) {
 			d.Proposals = append(d.Proposals, ManagerProposal{Source: sourceManagerModel})
 		},

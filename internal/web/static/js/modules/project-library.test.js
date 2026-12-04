@@ -4455,6 +4455,77 @@ test('the digest sentence counts moved songs and folders that could not be match
   assert.equal(/moved|matched/.test(quiet), false, 'zero and forged counts are not shown');
 });
 
+test('the Manager review line says how many of your rules the review had', () => {
+  assert.equal(
+    libraryRunText({ status: 'finished', proposals: 2, model: 'claude-x', rules: 3 }),
+    'The Manager (claude-x) reviewed this scan with your 3 rules and left 2 suggestions for your review.'
+  );
+  assert.equal(
+    libraryRunText({ status: 'finished', proposals: 0, rules: 1, reason: 'token_limit' }),
+    'The Manager reviewed this scan with your 1 rule and had no suggestions. It stopped at the token budget.'
+  );
+  // No rules, or a receipt from before the count was kept: today's line.
+  for (const rules of [undefined, 0, -1, 21, '3', 2.5, null]) {
+    assert.equal(
+      libraryRunText({ status: 'finished', proposals: 0, rules }),
+      'The Manager reviewed this scan and had no suggestions.',
+      `rules ${String(rules)}`
+    );
+  }
+  // A running or skipped turn says what it said before.
+  assert.equal(
+    libraryRunText({ status: 'started', rules: 3 }),
+    'Manager review of this scan is in progress…'
+  );
+  assert.equal(
+    libraryRunText({ status: 'skipped', reason: 'no_model', rules: 3 }),
+    'Manager review skipped: the Manager has no tool-capable model configured.'
+  );
+});
+
+test('the brief says how many of your rules the turn that wrote it had', () => {
+  const at = new Date(2026, 9, 2, 14, 0).toISOString();
+  const page = {
+    manager_label: 'Portfolio Manager',
+    brief: {
+      scan_id: 'scan-1',
+      text: 'Most songs sit between 90 and 99 BPM.',
+      agent_name: 'Portfolio Manager',
+      model: 'gpt-5.6-luna',
+      created_at: at
+    }
+  };
+  const provenance = run => libraryBriefView(page, run).brief.provenance;
+  assert.equal(
+    provenance({ scan_id: 'scan-1', status: 'finished', mode: 'brief', rules: 3 }),
+    'Written by Portfolio Manager after the scan on Oct 2, with your 3 rules · gpt-5.6-luna'
+  );
+  // Written after a fill: the second turn's count, not the first's.
+  assert.equal(
+    provenance({
+      scan_id: 'scan-1',
+      status: 'finished',
+      reason: 'filling',
+      mode: 'brief',
+      rules: 3,
+      after_fill: { status: 'finished', rules: 1 }
+    }),
+    'Written by Portfolio Manager after the scan on Oct 2, with your 1 rule · gpt-5.6-luna'
+  );
+  for (const run of [
+    { scan_id: 'scan-1', status: 'finished', mode: 'brief' },
+    { scan_id: 'scan-1', status: 'finished', mode: 'brief', after_fill: { status: 'finished' } },
+    { scan_id: 'scan-2', status: 'finished', mode: 'brief', rules: 3 },
+    null
+  ]) {
+    assert.equal(
+      provenance(run),
+      'Written by Portfolio Manager after the scan on Oct 2 · gpt-5.6-luna',
+      JSON.stringify(run)
+    );
+  }
+});
+
 test('the Manager section is titled by its role and leads with the brief and its source', () => {
   const at = new Date(2026, 9, 2, 14, 0).toISOString();
   const view = libraryBriefView(
