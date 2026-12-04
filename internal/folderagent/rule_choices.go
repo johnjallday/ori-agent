@@ -60,12 +60,15 @@ func (p *Plan) bindRules(rec Record, selected []string) {
 		p.Lines = append(p.Lines, personalassistant.FolderPlanLine{Kind: StepRules, Name: fmt.Sprintf("Save %d %s in Memory", len(p.RuleIDs), plural(len(p.RuleIDs), "checked rule", "checked rules"))})
 	}
 }
+
+// adviceOrRulesOnly says the plan changes nothing but Memory (rules, and a
+// linked folder's "what it is" line; hire-starts-look PRD 38) and advice.
 func adviceOrRulesOnly(p Plan) bool {
-	if len(p.RuleIDs) == 0 {
+	if len(p.RuleIDs) == 0 && p.RememberText == "" {
 		return filingAdviceOnly(p.Lines)
 	}
 	return !slices.ContainsFunc(p.Lines, func(l personalassistant.FolderPlanLine) bool {
-		return l.Kind != StepRules && l.Kind != FolderPlanFilingAdvice && l.Kind != personalassistant.FolderPlanFolder
+		return l.Kind != StepRules && l.Kind != StepRemember && l.Kind != FolderPlanFilingAdvice && l.Kind != personalassistant.FolderPlanFolder
 	})
 }
 func knownRuleOmission(id string, choices []RuleChoice) bool {
