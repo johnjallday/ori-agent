@@ -51,7 +51,9 @@ parts and their meanings live in `internal/workspace/goal_charter.go` only
   the one-line goal they already had. A plain goal, or a charter without
   Boundaries, adds nothing. The folder look's own turn and the software
   assessment keep their fixed instructions and get neither rules nor
-  Boundaries.
+  Boundaries. A Home Manager's turns after a scan get the Home's rules but not
+  its Boundaries (`docs/architecture/project-library.md`, "Bounded Manager
+  review turn").
 - **Brief vs. charter:** the hire card's brief, the build-session goal and the
   folder brief stay one line of at most 300 runes
   (`personalassistant.BriefMaxRunes`). The brief becomes the goal at hire; it
