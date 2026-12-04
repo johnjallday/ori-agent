@@ -384,6 +384,7 @@ func (c *CompositeStore) BackupAgent(name, dest string) error {
 			if err != nil {
 				return err
 			}
+			// #nosec G703 -- target is the caller's recovery folder joined with the name of an agent this store already holds (a single folder name, never a request value).
 			return os.WriteFile(filepath.Join(target, ".runtime_state.json"), state, 0o600)
 		}
 		return fmt.Errorf("agent %q not found", name)
