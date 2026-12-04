@@ -332,6 +332,56 @@ func TestAssistantProgramSummaryNamesTheHomesProfileCard(t *testing.T) {
 	}
 }
 
+// The Home's summary carries the plural noun of its saved words, so its Songs
+// button is named before the count loads (home-songs-list B1). Without valid
+// saved words, or on a linked project, it carries none.
+func TestAssistantProgramSummaryNamesTheHomesSongs(t *testing.T) {
+	f := homeProfileHTTPFixture(t, true)
+	summarize := func(linked bool) assistantProgramSummary {
+		t.Helper()
+		home, err := f.store.Get(f.home.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var project *workspace.Workspace
+		if linked {
+			if project, err = f.store.Get(f.project.ID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		summary, err := f.handler.buildAssistantProgramSummary(home, project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return summary
+	}
+	if got := summarize(false).SongsNoun; got != "" {
+		t.Fatalf("a Home without saved words names its songs %q", got)
+	}
+	setWords := func(words *workspace.ProjectCardWords) {
+		t.Helper()
+		if err := f.store.Update(f.home.ID, func(ws *workspace.Workspace) error {
+			state := ws.GetAssistantProgramState()
+			state.ProjectCardWords = words
+			ws.SetAssistantProgramState(state)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setWords(&workspace.ProjectCardWords{PluginID: "music", Version: "1.0.0", Noun: "Song", NounPlural: "Songs", RosterTitle: "Songs and assistants"})
+	if got := summarize(false).SongsNoun; got != "Songs" {
+		t.Fatalf("Home songs noun = %q", got)
+	}
+	if got := summarize(true).SongsNoun; got != "" {
+		t.Fatalf("a linked project's summary names songs %q", got)
+	}
+	setWords(&workspace.ProjectCardWords{Noun: "Song", NounPlural: "Songs"}) // no roster title: invalid
+	if got := summarize(false).SongsNoun; got != "" {
+		t.Fatalf("invalid saved words name songs %q", got)
+	}
+}
+
 func TestAssistantProfileHTTPReadOnlyHome(t *testing.T) {
 	f := homeProfileHTTPFixture(t, true)
 	h := f.handler

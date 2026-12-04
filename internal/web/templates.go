@@ -115,6 +115,7 @@ func (tr *TemplateRenderer) LoadTemplates() error {
 		"templates/components/workspaces/create-workspace-modal.tmpl",
 		"templates/components/workspaces/setup-wizard-modal.tmpl",
 		"templates/components/project-templates-manage.tmpl",
+		"templates/components/project-library-songs.tmpl",
 		"templates/components/workspaces/sync-modal.tmpl",
 		"templates/components/workspaces/workspace-details-modal.tmpl",
 		"templates/pages/index.tmpl",

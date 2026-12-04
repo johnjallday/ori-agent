@@ -101,6 +101,10 @@ type assistantProgramSummary struct {
 	HomeProfileTitle string `json:"home_profile_title,omitempty"`
 	// HomeProviderID is the Home's saved package identity, even when disabled.
 	HomeProviderID string `json:"home_provider_id,omitempty"`
+	// SongsNoun is the plural noun in the Home's saved project-card words
+	// ("Songs"), on the Home itself; empty means the neutral "Projects". The
+	// Home's Songs button and dialog are titled with it (home-songs-list B1).
+	SongsNoun string `json:"songs_noun,omitempty"`
 }
 
 type assistantProgramRoleProfile struct {
@@ -239,6 +243,12 @@ func (h *Handler) buildAssistantProgramSummary(station, project *workspace.Works
 		summary.ResourceWorkspace = workspace.AssistantProjectLinkIsResource(project.GetAssistantProjectLink())
 	} else if state.HomeProvider != nil {
 		summary.HomeProviderID = state.HomeProvider.PluginID
+	}
+	if project == nil {
+		// The Home's saved words name its Songs button before its count loads.
+		if words := state.ProjectCardWords; words.Valid() {
+			summary.SongsNoun = words.NounPlural
+		}
 	}
 	if project != nil {
 		if link := project.GetAssistantProjectLink(); link != nil && len(link.ProjectRoles) > 0 {

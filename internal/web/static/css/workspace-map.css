@@ -4790,6 +4790,11 @@
   color: rgb(var(--ws-sheet-accent));
   text-decoration: underline;
 }
+/* On a light page the map's green is too faint for small link text. */
+[data-bs-theme="light"] .ws-map-library-sheet-link,
+[data-bs-theme="light"] .ws-map-library-sheet-shelf {
+  color: var(--accent-text, rgb(var(--ws-sheet-accent)));
+}
 .ws-map-library-sheet-footer {
   display: flex;
   flex-wrap: wrap;

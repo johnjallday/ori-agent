@@ -142,12 +142,20 @@ test('sanitizeWorkspaceURLState accepts panel=settings (the Plans page deep link
 // panel belongs to the capability console, which reads it itself; the page must
 // neither open a drawer for it nor toast that the link was out of date.
 test('sanitizeWorkspaceURLState leaves capability console panels alone without a stale notice', () => {
-  // `assistant` is the assistant drawer's open request (a Home's hand-off link).
-  for (const panel of ['file-janitor', 'calendar', 'backup-recovery', 'assistant']) {
+  // `assistant` is the assistant drawer's open request (a Home's hand-off link),
+  // `songs` a Home's Songs dialog (home-songs-list B14).
+  for (const panel of ['file-janitor', 'calendar', 'backup-recovery', 'assistant', 'songs']) {
     const { state, dropped } = sanitizeWorkspaceURLState({ panel }, {});
     assert.equal(state.panel, '', `${panel} opened a workspace drawer`);
     assert.deepEqual(dropped, [], `${panel} was reported as out of date`);
   }
+});
+
+test('a view change keeps the Songs dialog request until the dialog takes it', () => {
+  assert.equal(
+    buildWorkspaceURL('/workspaces/home', { mode: 'files' }, '?panel=songs&song=s-1&tab=files'),
+    '/workspaces/home?panel=songs&song=s-1&tab=files&mode=files'
+  );
 });
 
 test('sanitizeWorkspaceURLState allows panel=tasks with no task id (drawer opens without a restored preview)', () => {

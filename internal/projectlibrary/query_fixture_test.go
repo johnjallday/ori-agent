@@ -58,14 +58,26 @@ func newThousandRecordFixture(tb testing.TB) thousandRecordFixture {
 				if i < 40 {
 					fields.Status, fields.Revision, fields.Source, fields.UpdatedAt = "active", 1, "test_edit", now
 				}
+				observed := Observation{RootID: rootID,
+					RelativeFolder: fmt.Sprintf("Folder-%04d", i), FileIdentity: fmt.Sprintf("fixture:%d", i),
+					Format: "reaper", Availability: "available", ScanID: scanID, ScannedAt: now,
+					Alternates: []string{"Song.rpp"}, FileModifiedAt: now.Add(-time.Duration(i) * time.Hour)}
+				// The numbers a Home's list sorts and ranges by (home-songs-list
+				// B18); every tenth song has none, so the dash path is timed too.
+				if i%10 != 0 {
+					observed.Facts = &ObservedFacts{
+						SongFacts: SongFacts{TempoBPM: float64(60 + i%120), LengthSeconds: float64(90 + i%300), TrackCount: 1 + i%40},
+						ReadFrom:  FactsSource{File: "Song.rpp", Identity: fmt.Sprintf("file:%d", i), Size: 10, ModifiedAt: observed.FileModifiedAt}}
+				}
 				doc.Entries = append(doc.Entries, Entry{ID: fmt.Sprintf("entry-%04d", i), Revision: 1,
-					Fields: fields, Observations: []Observation{{RootID: rootID,
-						RelativeFolder: fmt.Sprintf("Folder-%04d", i), FileIdentity: fmt.Sprintf("fixture:%d", i),
-						Format: "reaper", Availability: "available", ScanID: scanID, ScannedAt: now}}})
+					Fields: fields, Observations: []Observation{observed}})
 			}
 			return scanID, nil
 		})
 	if err != nil {
+		tb.Fatal(err)
+	}
+	if err := workspace.NewSongDetailsConsents(file).Grant(scope.HomeID, "offer-1"); err != nil {
 		tb.Fatal(err)
 	}
 	return thousandRecordFixture{scope: scope, root: filepath.Dir(filepath.Dir(file.GetFilesPath(scope.HomeID)))}
@@ -101,6 +113,17 @@ func TestThousandRecordFixtureAndCursorsAreWhatTheBenchmarkAssumes(t *testing.T)
 	t.Cleanup(closeAgain)
 	if got, err := again.Query(fixture.scope, Search{PageSize: 50}); err != nil || got.Total != 1000 {
 		t.Fatalf("a reopened store must read the same 1,000 rows: %+v %v", got, err)
+	}
+	// The column shapes time real values: 900 songs have a tempo, and a tempo
+	// range keeps a known share of them.
+	low, high := 100.0, 130.0
+	ranged, err := again.Query(fixture.scope, Search{PageSize: 50, Ranges: []ColumnRange{{Column: columnTempo, Min: &low, Max: &high}}})
+	if err != nil || ranged.Total == 0 || ranged.Total >= 900 {
+		t.Fatalf("a tempo range must keep some but not all songs: %d %v", ranged.Total, err)
+	}
+	sorted, err := again.Query(fixture.scope, Search{PageSize: 50, Sort: columnTempo, Direction: "desc"})
+	if err != nil || sorted.Rows[0].Facts == nil || sorted.Rows[0].Facts.TempoBPM != 179 {
+		t.Fatalf("the fastest song must lead a tempo sort: %+v %v", sorted.Rows[0], err)
 	}
 }
 

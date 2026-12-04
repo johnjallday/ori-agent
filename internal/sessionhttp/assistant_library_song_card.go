@@ -88,7 +88,9 @@ func (h *Handler) GetSongCard(w http.ResponseWriter, r *http.Request) {
 		base := "/workspaces/" + url.PathEscape(home.FolderSlug)
 		response.HomeRoute = base
 		if card.EntryID != "" {
-			response.HomeEntryRoute = base + "/assistant#projectLibraryPanel"
+			// The Home's Songs dialog on this song (home-songs-list B14): the
+			// link opens its pane and nothing more.
+			response.HomeEntryRoute = base + "?" + url.Values{"panel": {"songs"}, "song": {card.EntryID}}.Encode()
 		}
 		if card.FactsState == projectlibrary.FactsStateOff {
 			response.FactsSwitchRoute = base + "/assistant#projectLibrarySongDetails"

@@ -38,6 +38,7 @@ import {
   ReadEpoch,
   LIBRARY_FILTERS,
   LIBRARY_VIEWS,
+  rangesIntent,
   readNavigation,
   saveNavigation,
   rowException,
@@ -61,6 +62,10 @@ export {
 
 // How often the page looks again while a fill runs.
 const FILL_POLL_MS = 3000;
+// How long typing pauses before the Songs list asks again (B3).
+export const TYPING_PAUSE_MS = 250;
+// Team and settings' status line until its folders are read.
+const FOLDERS_LOADING = 'Loading folders…';
 
 function label(value) {
   return String(value == null || value === '' ? 'Unknown' : value).replaceAll('_', ' ');
@@ -261,9 +266,12 @@ export function libraryQuery({
   priority = '',
   sort = 'name',
   direction = 'asc',
-  cursor = ''
+  cursor = '',
+  folderSections = false,
+  rangeParams = {}
 } = {}) {
   const query = new URLSearchParams({ page_size: '25', sort, direction });
+  for (const [key, value] of Object.entries(rangeParams)) query.set(key, value);
   for (const [key, value] of Object.entries({
     view,
     collection_id: collectionID,
@@ -280,7 +288,106 @@ export function libraryQuery({
   })) {
     if (value) query.set(key, value);
   }
+  // The owner's own read: it adds each set-up song's workspace and the Home's
+  // app, which a row's Open needs (the Songs dialog only).
+  if (folderSections) query.set('folder_sections', '1');
   return query.toString();
+}
+
+// The kinds of a Home's column that hold a number its list sorts and ranges by
+// (home-songs-list B6–B8). The column's ID and label come from the Home's
+// declared tree; Ori names none of them.
+const NUMBER_KINDS = new Set(['tempo', 'length', 'track_count']);
+export const isNumberColumn = column => NUMBER_KINDS.has(column?.kind);
+// The column a Home without a declared tree shows after Name.
+export const LAST_SAVED_COLUMN = Object.freeze({
+  id: 'last_saved',
+  label: 'Last saved',
+  kind: 'last_saved'
+});
+
+// rangeValue reads one typed end of a range: a number, or for a length m:ss,
+// h:mm:ss or a number of minutes, in seconds. null for an empty end, NaN for
+// one it cannot read.
+export function rangeValue(text, kind) {
+  const value = String(text ?? '').trim();
+  if (!value) return null;
+  const number = /^\d+(\.\d+)?$/;
+  if (kind === 'length') {
+    const parts = value.split(':');
+    if (parts.length > 3 || !parts.every(part => number.test(part))) return NaN;
+    if (parts.length === 1) return Number(parts[0]) * 60;
+    return parts.reduce((total, part) => total * 60 + Number(part), 0);
+  }
+  return number.test(value) ? Number(value) : NaN;
+}
+
+// rangeParams turns the typed ranges of the Home's number columns into the
+// request's lowest and highest values (min_<id>, max_<id>). error says which
+// column cannot be read or has its lowest above its highest; nothing is sent
+// then.
+export function rangeParams(ranges, columns) {
+  const params = {};
+  for (const column of (columns || []).filter(isNumberColumn)) {
+    const typed = ranges?.[column.id];
+    if (!typed) continue;
+    const min = rangeValue(typed.min, column.kind);
+    const max = rangeValue(typed.max, column.kind);
+    if (Number.isNaN(min) || Number.isNaN(max))
+      return {
+        params: {},
+        column: column.id,
+        error: `${column.label}: enter a number${column.kind === 'length' ? ' or m:ss' : ''}.`
+      };
+    if (min !== null && max !== null && min > max)
+      return {
+        params: {},
+        column: column.id,
+        error: `The lowest ${column.label} is above the highest.`
+      };
+    if (min !== null) params[`min_${column.id}`] = String(min);
+    if (max !== null) params[`max_${column.id}`] = String(max);
+  }
+  return { params, column: '', error: '' };
+}
+
+// rangeLabel is a range as the applied filters line says it.
+export function rangeLabel(column, typed) {
+  const min = String(typed?.min || '').trim();
+  const max = String(typed?.max || '').trim();
+  if (min && max) return `${column.label} ${min}–${max}`;
+  if (min) return `${column.label} from ${min}`;
+  return max ? `${column.label} up to ${max}` : '';
+}
+
+// songRowAction is a row's one main button in the Songs dialog: the same one
+// its row in Files has (workspace-files-tree.js songAction; B9). A set-up song
+// opens in the Home's app where the app opens its format; a song not set up is
+// set up where it was found at the last scan. Null on a read-only Home and for
+// every other row, which keeps its pane.
+export function songRowAction(row, { readOnly = true, app = null } = {}) {
+  if (!row?.id || readOnly) return null;
+  if (row.connection === 'connected') {
+    if (!row.workspace_id || !app?.name) return null;
+    if (row.format && app.format && row.format !== app.format) return null;
+    return { kind: 'open', label: `Open in ${app.name}`, app: app.name };
+  }
+  const found = ['available', 'ambiguous'].includes(row.last_observed_availability);
+  if (row.connection === 'catalog_only' && found) return { kind: 'setup', label: 'Set up' };
+  return null;
+}
+
+// songRowBlocked says why a row has no main button, for Enter on it (B4).
+export function songRowBlocked(row, { readOnly = true, app = null } = {}) {
+  const name = String(row?.name || 'This one');
+  if (readOnly) return 'This Home is read-only right now, so nothing can be opened or set up here.';
+  if (row?.connection === 'needs_review')
+    return `${name} has a link to review first. Its pane says what changed.`;
+  if (row?.connection === 'connected')
+    return app?.name
+      ? `${name} is not in a format ${app.name} opens, so it cannot be opened from here.`
+      : `This Home has no app to open ${name} in.`;
+  return `${name} was not found at the last scan, so it cannot be set up now.`;
 }
 
 const DIGEST_SETUP_NOTES = {
@@ -884,11 +991,51 @@ function savedLine(className, saved, facts) {
   return line;
 }
 
+// The surfaces a page can hold (home-songs-list 1.0). Team and settings holds
+// the folder controls; the Home's Songs dialog holds the list of songs. A page
+// built with neither name holds both halves, as the shelf once did.
+export const LIBRARY_SURFACES = Object.freeze(['folders', 'songs']);
+
+// songsDialogURL is the link that opens a Home's Songs dialog: on one song's
+// pane when `song` names one, on one of its tabs when `tab` does. The link
+// only opens the dialog and shows the pane; arriving never opens, sets up or
+// ticks anything (home-songs-list B14).
+export function songsDialogURL(workspaceSlug, { song = '', tab = '' } = {}) {
+  const slug = String(workspaceSlug || '').trim();
+  if (!slug) return '';
+  const search = new URLSearchParams({ panel: 'songs' });
+  if (/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(String(song || ''))) {
+    search.set('song', song);
+    if (['overview', 'files', 'sessions'].includes(tab)) search.set('tab', tab);
+  }
+  return workspacePageURL(slug, [], { search });
+}
+
 // This panel belongs to the exact Home. No browser path, child workspace ID,
 // source-file content, or model call is accepted as an authority input.
 export class ProjectLibraryPanel {
-  constructor({ workspaceId, program, fetchImpl = globalThis.fetch } = {}) {
+  constructor({
+    workspaceId,
+    workspaceSlug = '',
+    program,
+    surface = '',
+    dialog = null,
+    fetchImpl = globalThis.fetch
+  } = {}) {
     this.workspaceId = String(workspaceId || '').trim();
+    this.workspaceSlug = String(workspaceSlug || '').trim();
+    this.surface = LIBRARY_SURFACES.includes(surface) ? surface : '';
+    // hasSongs: this page lists the songs; hasFolders: it holds the folder
+    // controls. Each half returns early from the other's work.
+    this.hasSongs = this.surface !== 'folders';
+    this.hasFolders = this.surface !== 'songs';
+    // The Songs dialog, when the list lives in one: pop-ups the list opens
+    // mount inside it, or a modal dialog would leave them unreachable.
+    this.dialog = dialog;
+    // The Songs dialog's columns after Name (the Home's declared tree, from
+    // the roots read) and the ranges typed for its number columns.
+    this.columns = [LAST_SAVED_COLUMN];
+    this.ranges = {};
     this.program = program || {};
     this.fetchImpl = (...args) => fetchImpl(...args);
     this.state = null;
@@ -921,7 +1068,8 @@ export class ProjectLibraryPanel {
     this.recentQueues = [];
     const fromOffer =
       new URLSearchParams(globalThis.location?.search || '').get('folder_offer_id') || '';
-    this.offerID = fromOffer.length <= 160 ? fromOffer : '';
+    // A carried collection is for Add folder, a folder control.
+    this.offerID = this.hasFolders && fromOffer.length <= 160 ? fromOffer : '';
     // Collections chosen for this Home that the server reported, newest first.
     this.continuations = [];
   }
@@ -1074,10 +1222,29 @@ export class ProjectLibraryPanel {
 
   async init() {
     if (!this.workspaceId || !this.panel || !this.program?.is_station) return;
-    this.placeResume();
+    if (this.surface === 'folders') {
+      // A link saved before the list moved, to one song's session notes on
+      // this page, now opens the Songs dialog on that song (B14).
+      const saved = /^#project-session=([a-zA-Z0-9_-]{1,160})$/.exec(
+        globalThis.location?.hash || ''
+      );
+      const route = saved && this.songsLink({ song: saved[1], tab: 'sessions' });
+      if (route) {
+        globalThis.location.replace(route);
+        return;
+      }
+    }
+    if (this.hasFolders) this.placeResume();
     this.panel.hidden = false;
     const jump = document.getElementById('projectLibraryJump');
-    if (jump) jump.hidden = false;
+    if (jump) {
+      jump.hidden = false;
+      // The songs are listed on the Home's own page now: the jump opens them.
+      if (!this.hasSongs && this.songsLink()) jump.href = this.songsLink();
+    }
+    document
+      .getElementById('projectLibraryRetry')
+      ?.addEventListener('click', () => void this.refresh({ waitForResume: false }));
     // A reviewed package upgrade may bring the package's words for the
     // shelf's facts and plugin fields (PRD #792 FR10): read them again
     // without a reload. The name is assistant-program.js's
@@ -1091,13 +1258,37 @@ export class ProjectLibraryPanel {
       ?.addEventListener('click', event => void this.addFolder(event.currentTarget));
     document.getElementById('projectLibrarySearchForm')?.addEventListener('submit', event => {
       event.preventDefault();
+      // A range that cannot be read, or whose lowest is above its highest,
+      // says so and asks for nothing (home-songs-list B8).
+      if (this.surface === 'songs' && !this.readRanges()) return;
       void this.search(false);
     });
+    if (this.surface === 'songs') {
+      // A heading sorts by its column; pressing it again reverses (B6).
+      document.getElementById('projectLibraryHeadRow')?.addEventListener('click', event => {
+        const button = event.target?.closest?.('[data-library-sort]');
+        if (button) this.sortBy(button.dataset.librarySort);
+      });
+    }
     // "Last saved" means newest first; the direction stays the person's to change.
     document.getElementById('projectLibrarySort')?.addEventListener('change', event => {
       const direction = document.getElementById('projectLibraryDirection');
       if (event.currentTarget.value === 'last_saved' && direction) direction.value = 'desc';
+      // The Songs dialog has no Find button: a new order applies at once.
+      if (this.surface === 'songs') void this.search(false);
     });
+    if (this.surface === 'songs') {
+      document
+        .getElementById('projectLibraryDirection')
+        ?.addEventListener('change', () => void this.search(false));
+      const box = document.getElementById('projectLibrarySearch');
+      box?.addEventListener('input', () => this.scheduleTypingSearch());
+      box?.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' || event.isComposing) return;
+        event.preventDefault(); // Enter opens; it never submits the filters.
+        void this.openFirstRow();
+      });
+    }
     document
       .getElementById('projectLibraryMore')
       ?.addEventListener('click', () => void this.search(true));
@@ -1170,11 +1361,228 @@ export class ProjectLibraryPanel {
     document
       .getElementById('projectLibrarySongDetailsDecline')
       ?.addEventListener('click', () => void this.answerSongDetails(false));
-    this.initBrowser();
-    await this.restoreBrowserNavigation();
-    await this.restoreCollectionContinuation();
+    if (this.hasSongs) {
+      this.initBrowser();
+      await this.restoreBrowserNavigation();
+    }
+    if (this.hasFolders) await this.restoreCollectionContinuation();
+    // The Songs dialog reads the Home each time it opens (open), not before.
+    if (this.surface === 'songs') return;
     await this.refresh({ waitForResume: false });
     await this.resumeFromIntegration();
+  }
+
+  // The Songs dialog opened (home-songs-list B2, B14). The Home is read again,
+  // so a Rescan or a switch changed on Team and settings shows now, and the
+  // remembered filters, selection and tab come back. A link may name one song
+  // and a tab: that song's pane is shown, and nothing else happens.
+  async open({ song = '', tab = '' } = {}) {
+    if (!this.hasSongs) return;
+    this.arrivalHandled = false;
+    this.linkArrival = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(String(song || ''))
+      ? { song, tab: ['overview', 'files', 'sessions'].includes(tab) ? tab : 'overview' }
+      : null;
+    await this.refresh({ waitForResume: false });
+    await this.resumeFromIntegration();
+  }
+
+  // The link to this Home's Songs dialog, or '' without the Home's slug.
+  songsLink(state = {}) {
+    return songsDialogURL(this.workspaceSlug || this.program?.workspace_slug, state);
+  }
+
+  // Team and settings has no list: a control there that showed a song now
+  // opens the Songs dialog on that song instead.
+  goToSongs(state = {}) {
+    const route = this.songsLink(state);
+    if (route) globalThis.location.assign(route);
+    else this.status('The song list could not be opened from here. Open it from the Home.');
+  }
+
+  // The Team and settings links to the list, in the Home's words. (The Songs
+  // dialog's title is its button's words: home-songs.js.)
+  renderSongsWords() {
+    if (this.hasSongs) return;
+    const words = this.projectWords();
+    const browse = `Browse ${lowerNoun(words, { plural: true })}`;
+    const jump = document.getElementById('projectLibraryJump');
+    if (jump && this.songsLink()) jump.textContent = browse;
+    const link = document.getElementById('projectLibrarySongsLink');
+    const row = document.getElementById('projectLibrarySongsLinkRow');
+    if (link && row && this.songsLink()) {
+      link.href = this.songsLink();
+      link.textContent = `Open ${words.noun_plural}`;
+      row.hidden = !this.state?.initialized;
+    }
+  }
+
+  // The Songs dialog's columns (home-songs-list B6–B8), from the roots read:
+  // the headings after Name, the sort choices and the ranges of the number
+  // columns. With the Home's song details off the number columns are absent,
+  // and a line says so; nothing is read to fill them.
+  renderColumns() {
+    if (this.surface !== 'songs') return;
+    const declared = (Array.isArray(this.state?.columns) ? this.state.columns : []).filter(
+      column => column && typeof column.id === 'string' && typeof column.label === 'string'
+    );
+    this.columns = declared.length ? declared : [LAST_SAVED_COLUMN];
+    const numbers = this.columns.filter(isNumberColumn);
+    const head = document.getElementById('projectLibraryHeadRow');
+    if (head) {
+      for (const old of head.querySelectorAll('[data-library-column]')) old.remove();
+      const action = head.querySelector('.project-library-action-column');
+      for (const column of this.columns) {
+        const th = node(
+          'th',
+          isNumberColumn(column)
+            ? 'project-library-col-number'
+            : `project-library-col-${column.kind}`
+        );
+        th.setAttribute('role', 'columnheader');
+        th.setAttribute('scope', 'col');
+        th.setAttribute('aria-sort', 'none');
+        th.dataset.libraryColumn = column.id;
+        const button = node('button', 'project-library-sort', column.label);
+        button.type = 'button';
+        button.dataset.librarySort = column.id;
+        th.append(button);
+        head.insertBefore(th, action || null);
+      }
+    }
+    const sort = document.getElementById('projectLibrarySort');
+    if (sort) {
+      const kept = sort.value; // a reopened dialog keeps its order
+      for (const old of sort.querySelectorAll('option[data-column-option]')) old.remove();
+      const before = sort.querySelector('option[value="status"]');
+      for (const column of numbers) {
+        const option = node('option', '', column.label);
+        option.value = column.id;
+        option.dataset.columnOption = '';
+        sort.insertBefore(option, before || null);
+      }
+      sort.value = kept;
+    }
+    // Ranges kept only for the columns shown now.
+    this.ranges = Object.fromEntries(
+      Object.entries(this.ranges).filter(([id]) => numbers.some(column => column.id === id))
+    );
+    this.renderRanges(numbers);
+    document
+      .getElementById('projectLibraryBrowser')
+      ?.classList.toggle('has-facts', numbers.length > 0);
+    const off = document.getElementById('projectLibraryColumnsOff');
+    if (off) off.hidden = this.state?.song_details?.state !== 'off';
+    const link = document.getElementById('projectLibraryColumnsOffLink');
+    if (link && this.workspaceSlug)
+      link.href = workspacePageURL(this.workspaceSlug, ['assistant'], {
+        hash: 'projectLibrarySongDetails'
+      });
+  }
+
+  // A lowest and a highest value for each number column (B8).
+  renderRanges(numbers = this.columns.filter(isNumberColumn)) {
+    const box = document.getElementById('projectLibraryRanges');
+    if (!box) return;
+    box.replaceChildren();
+    for (const column of numbers) {
+      const group = node('fieldset', 'project-library-range');
+      group.append(node('legend', '', column.label));
+      for (const [end, words] of [
+        ['min', 'Lowest'],
+        ['max', 'Highest']
+      ]) {
+        const label = node('label', '', `${words} `);
+        const input = node('input', 'form-control');
+        input.type = 'text';
+        input.inputMode = column.kind === 'length' ? 'text' : 'decimal';
+        input.autocomplete = 'off';
+        input.maxLength = 16;
+        input.placeholder = column.kind === 'length' ? 'm:ss' : '';
+        input.dataset.rangeColumn = column.id;
+        input.dataset.rangeEnd = end;
+        input.value = this.ranges[column.id]?.[end] || '';
+        input.setAttribute('aria-label', `${words} ${column.label}`);
+        input.addEventListener('input', () => {
+          if (!this.selectedProjects.size) return;
+          this.clearBrowserSelection(
+            'Selection cleared. Apply the filters to refresh the results.'
+          );
+          this.renderRows();
+          this.renderQueueControls();
+        });
+        label.append(input);
+        group.append(label);
+      }
+      box.append(group);
+    }
+  }
+
+  // The typed ranges, checked: true and kept when every one can be read and no
+  // lowest is above its highest; otherwise the status line says why, focus goes
+  // to that column's lowest, and nothing is kept.
+  readRanges() {
+    const typed = {};
+    for (const input of document.querySelectorAll?.('[data-range-column]') || []) {
+      const value = String(input.value || '').trim();
+      if (!value) continue;
+      (typed[input.dataset.rangeColumn] ||= {})[input.dataset.rangeEnd] = value;
+    }
+    const checked = rangeParams(typed, this.columns);
+    if (checked.error) {
+      this.status(checked.error);
+      [...(document.querySelectorAll?.('[data-range-column]') || [])]
+        .find(input => input.dataset.rangeColumn === checked.column)
+        ?.focus?.();
+      return false;
+    }
+    this.ranges = typed;
+    return true;
+  }
+
+  // A heading's press: its column, newest first for the last save and lowest
+  // first for the others; the same heading again reverses the order (B6).
+  sortBy(column) {
+    const sort = document.getElementById('projectLibrarySort');
+    const direction = document.getElementById('projectLibraryDirection');
+    if (!sort || !direction || sort.disabled) return;
+    if (sort.value === column) direction.value = direction.value === 'asc' ? 'desc' : 'asc';
+    else {
+      sort.value = column;
+      direction.value = column === 'last_saved' ? 'desc' : 'asc';
+    }
+    if (sort.value !== column) return; // not a choice on this Home
+    void this.search(false);
+  }
+
+  renderSortHeaders(query) {
+    for (const button of document.querySelectorAll?.('[data-library-sort]') || []) {
+      const th = button.closest?.('th');
+      const sorted = query.sort === button.dataset.librarySort;
+      th?.setAttribute(
+        'aria-sort',
+        sorted ? (query.direction === 'desc' ? 'descending' : 'ascending') : 'none'
+      );
+      button.disabled = query.view === 'recently_saved';
+    }
+  }
+
+  // One cell of a declared column: its saved value, or a dash that says it is
+  // not known.
+  columnCell(row, column) {
+    const number = isNumberColumn(column);
+    const value = number
+      ? factCell(row.facts, column.kind)
+      : column.kind === 'last_saved'
+        ? lastSavedLabel(row.last_saved_at)
+        : '';
+    const cell = node(
+      'td',
+      number ? 'project-library-fact' : 'project-library-saved',
+      value || '—'
+    );
+    if (!value) cell.setAttribute('aria-label', `${column.label} not known`);
+    cell.dataset.columnLabel = column.label;
+    return cell;
   }
 
   // The Home's switch for its shared assistant, and the one action that fixes
@@ -1520,46 +1928,78 @@ export class ProjectLibraryPanel {
     this.collectionBrowser?.invalidate();
     this.arrangementPlanning?.invalidate();
     this.arrangementHistoryGeneration++;
+    const hide = (id, hidden) => {
+      const element = document.getElementById(id);
+      if (element) element.hidden = hidden;
+    };
+    hide('projectLibraryUnavailable', true);
     try {
       this.state = await this.request('/roots');
       const initialized = this.state.initialized === true;
-      document.getElementById('projectLibrarySetup').hidden = initialized;
-      document.getElementById('projectLibraryContent').hidden = !initialized;
+      hide('projectLibrarySetup', initialized);
+      hide('projectLibraryContent', !initialized);
       const add = document.getElementById('projectLibraryAdd');
-      add.hidden = !initialized || this.readOnly;
-      add.disabled = this.state.picker_available === false && !this.offerID;
-      document.getElementById('projectLibraryInitialize').disabled = this.readOnly;
+      if (add) {
+        add.hidden = !initialized || this.readOnly;
+        add.disabled = this.state.picker_available === false && !this.offerID;
+      }
+      const initialize = document.getElementById('projectLibraryInitialize');
+      if (initialize) initialize.disabled = this.readOnly;
       if (!initialized) {
         this.status(
-          this.readOnly
-            ? 'The Home provider is unavailable. Saved library setup needs its exact installed package.'
-            : 'No library yet. Review the saved project links before choosing a folder.'
+          !this.hasFolders
+            ? 'This Home has no song list yet. Set one up from Team and settings.'
+            : this.readOnly
+              ? 'The Home provider is unavailable. Saved library setup needs its exact installed package.'
+              : 'No library yet. Review the saved project links before choosing a folder.'
         );
+        if (!this.hasFolders) this.showUnavailable({ retry: false });
         // Arriving on an uninitialized Home used to skip both of these.
-        this.renderSetupNext();
+        if (this.hasFolders) this.renderSetupNext();
         this.focusArrival();
         return;
       }
-      this.renderArrangementPlanning();
-      this.renderFormats();
+      if (this.hasFolders) this.renderArrangementPlanning();
+      if (this.hasSongs) {
+        this.renderFormats();
+        this.renderColumns(); // before the remembered sort and ranges come back
+      }
       this.renderRoots();
-      this.renderSharing();
-      this.renderSongDetails();
-      this.renderSetupNext();
-      await this.restoreQueue();
-      this.renderQueueControls();
+      if (this.hasFolders) {
+        this.renderSharing();
+        this.renderSongDetails();
+        this.renderSetupNext();
+      }
+      if (this.hasSongs) {
+        await this.restoreQueue();
+        this.renderQueueControls();
+      }
       await this.loadSummary();
-      await this.renderReading();
-      await this.renderRecent();
-      await this.renderPendingLinks();
-      await this.renderProposals({ loaded: true });
-      await this.renderArrangementHistory();
-      await this.renderCollections();
-      await this.restoreBrowserResults();
-      if (!this.readOnly && this.state.picker_available === false && !this.offerID)
+      this.renderSongsWords();
+      if (this.hasFolders) {
+        await this.renderReading();
+        await this.renderRecent();
+        await this.renderPendingLinks();
+        await this.renderProposals({ loaded: true });
+        await this.renderArrangementHistory();
+      }
+      if (this.hasSongs) {
+        await this.renderCollections();
+        await this.restoreBrowserResults();
+      }
+      if (
+        this.hasFolders &&
+        !this.readOnly &&
+        this.state.picker_available === false &&
+        !this.offerID
+      )
         this.status(
           'The native folder picker is unavailable here. You can still review approved folders for another scan; use Ori desktop to add a folder.'
         );
+      // Team and settings has no list whose answer replaces the loading line;
+      // a message an action just set stays.
+      const line = document.getElementById('projectLibraryStatus');
+      if (!this.hasSongs && line?.textContent === FOLDERS_LOADING) this.status('');
     } catch (error) {
       if (this.state?.initialized === true) {
         // A library that was already on screen stays there. A failed re-read
@@ -1568,24 +2008,45 @@ export class ProjectLibraryPanel {
         this.status(
           'Ori could not re-check this library just now, so this is what was last saved. Nothing was changed; reopen this Home to check again.'
         );
-        this.renderSetupNext();
+        if (this.hasFolders) this.renderSetupNext();
+        if (!this.hasFolders) this.showUnavailable();
       } else {
         this.state = null;
         this.status(
           error.message || 'Could not load the Home library. Retry by reopening this Home.'
         );
-        document.getElementById('projectLibraryAdd').hidden = true;
-        document.getElementById('projectLibrarySetup').hidden = true;
-        document.getElementById('projectLibraryContent').hidden = true;
-        this.renderSetupNext(); // no state: the card hides rather than guessing
+        hide('projectLibraryAdd', true);
+        hide('projectLibrarySetup', true);
+        hide('projectLibraryContent', true);
+        // The dialog still opens on an unreadable list, with Retry (B15).
+        if (!this.hasFolders) this.showUnavailable();
+        if (this.hasFolders) this.renderSetupNext(); // no state: the card hides rather than guessing
       }
     }
     this.focusArrival();
     // Even a slow or failed handoff request must not delay the catalog or an
     // explicit setup/suggestions arrival. A newer refresh supersedes this read.
-    if (this.state?.initialized === true) {
+    if (this.hasFolders && this.state?.initialized === true) {
       const notes = this.renderResume(resume);
       if (waitForResume) await notes;
+    }
+  }
+
+  // The Songs dialog's line under its status when the list cannot be shown:
+  // Retry for a read that failed, and the way to Team and settings, where a
+  // Home sets up its song list.
+  showUnavailable({ retry = true } = {}) {
+    const row = document.getElementById('projectLibraryUnavailable');
+    if (!row) return;
+    row.hidden = false;
+    const again = document.getElementById('projectLibraryRetry');
+    if (again) again.hidden = !retry;
+    const folders = document.getElementById('projectLibraryFoldersLink');
+    if (folders && this.workspaceSlug) {
+      folders.href = workspacePageURL(this.workspaceSlug, ['assistant'], {
+        hash: 'projectLibraryPanel'
+      });
+      folders.hidden = retry;
     }
   }
 
@@ -1598,6 +2059,30 @@ export class ProjectLibraryPanel {
   // refreshes never take the user's focus back.
   focusArrival() {
     if (this.arrivalHandled) return;
+    if (this.surface === 'songs') {
+      // The Songs dialog: a link's song lands on its pane; otherwise the
+      // cursor is in the search box (B3); with no list, on Retry.
+      this.arrivalHandled = true;
+      const pane = this.focusPane && this.browser.selected === this.handoffEntry;
+      this.focusPane = false;
+      if (pane) {
+        // The linked song's row, when it is loaded, is brought into view too.
+        [...(document.querySelectorAll?.('[data-library-entry]') || [])]
+          .find(button => button.dataset.libraryEntry === this.handoffEntry)
+          ?.closest?.('tr')
+          ?.scrollIntoView?.({ block: 'nearest' });
+      }
+      const content = document.getElementById('projectLibraryContent');
+      const target = pane
+        ? document.getElementById('projectLibraryPaneTitle')
+        : content && !content.hidden
+          ? document.getElementById('projectLibrarySearch')
+          : document.querySelector?.(
+              '#projectLibraryUnavailable:not([hidden]) a:not([hidden]), #projectLibraryUnavailable:not([hidden]) button:not([hidden])'
+            ) || document.getElementById('projectLibraryTitle');
+      target?.focus?.({ preventScroll: true });
+      return;
+    }
     const hash = globalThis.location?.hash;
     let heading = null;
     if (this.mapNotesArrival && this.handoffEntry === this.mapNotesArrival) {
@@ -2670,13 +3155,22 @@ export class ProjectLibraryPanel {
   }
 
   openSetupSheet(trigger, entryID) {
-    openLibrarySheet({
+    // From the Songs dialog the suggestions shelf is on another page, and the
+    // sheet must sit inside the dialog to be reachable.
+    const shelfRoute =
+      this.hasFolders || !this.workspaceSlug
+        ? '#projectLibraryProposals'
+        : workspacePageURL(this.workspaceSlug, ['assistant'], { hash: 'projectLibraryProposals' });
+    return openLibrarySheet({
       homeID: this.workspaceId,
       homeName: String(this.program?.declaration?.station_name || '').trim() || 'this Home',
       entryID,
       anchor: trigger,
       beside: trigger,
-      shelfRoute: '#projectLibraryProposals',
+      shelfRoute,
+      mount: this.dialog,
+      // The Home page's palette, which a sheet mounted outside it lacks.
+      tokensFrom: this.dialog ? document.querySelector?.('.ws-cmd') || null : null,
       onDone: () => void this.refresh()
     });
   }
@@ -2721,7 +3215,9 @@ export class ProjectLibraryPanel {
     actions.append(
       this.resumeNotesButton(lead, 'View session notes', true),
       this.browserButton(`Browse ${lowerNoun(this.summary?.words, { plural: true })}`, () =>
-        this.focusLibraryTarget(document.getElementById('projectLibrarySearch'))
+        this.hasSongs
+          ? this.focusLibraryTarget(document.getElementById('projectLibrarySearch'))
+          : this.goToSongs()
       )
     );
     item.append(actions);
@@ -2838,9 +3334,9 @@ export class ProjectLibraryPanel {
     filter.value = choices.some(choice => choice.value === selected) ? selected : '';
   }
 
+  // The linked folders on Team and settings, and the list's folder filter in
+  // the Songs dialog: whichever of the two this page holds.
   renderRoots() {
-    const container = document.getElementById('projectLibraryRoots');
-    container.replaceChildren();
     const roots = Array.isArray(this.state?.roots) ? this.state.roots : [];
     const filter = document.getElementById('projectLibraryRoot');
     if (filter) {
@@ -2855,6 +3351,9 @@ export class ProjectLibraryPanel {
       filter.replaceChildren(all, ...choices);
       filter.value = choices.some(choice => choice.value === selected) ? selected : '';
     }
+    const container = document.getElementById('projectLibraryRoots');
+    if (!container) return;
+    container.replaceChildren();
     for (const root of roots) {
       const card = node('article', 'project-library-root');
       const copy = node('div');
@@ -2898,9 +3397,11 @@ export class ProjectLibraryPanel {
       card.append(copy, actions);
       container.append(card);
     }
-    document.getElementById('projectLibraryRootCount').textContent =
-      `${roots.length} of ${this.state?.total_roots || 0} discovery folders`;
-    document.getElementById('projectLibraryMoreRoots').hidden = !this.state?.next_offset;
+    const count = document.getElementById('projectLibraryRootCount');
+    if (count)
+      count.textContent = `${roots.length} of ${this.state?.total_roots || 0} discovery folders`;
+    const more = document.getElementById('projectLibraryMoreRoots');
+    if (more) more.hidden = !this.state?.next_offset;
     if (!roots.length)
       container.append(
         node(
@@ -2911,10 +3412,19 @@ export class ProjectLibraryPanel {
       );
   }
 
-  async search(more, { restoring = false } = {}) {
+  // A fresh search is remembered, so Enter can wait for the answer to what was
+  // typed (B4); a newer one supersedes it, and a late answer is dropped.
+  search(more, options = {}) {
+    const pending = this.runSearch(more, options);
+    if (!more) this.currentSearch = pending;
+    return pending;
+  }
+
+  async runSearch(more, { restoring = false, typing = false } = {}) {
+    const tbody = document.getElementById('projectLibraryRows');
+    if (!this.hasSongs || (!more && !tbody)) return false; // Team and settings has no list.
     if (more && (this.searchInFlight || !this.cursor)) return;
     const turn = this.listRead.begin();
-    const tbody = document.getElementById('projectLibraryRows');
     if (!more) {
       this.searchGeneration++;
       this.cursor = '';
@@ -2927,7 +3437,8 @@ export class ProjectLibraryPanel {
         this.clearBrowserSelection('Selection cleared because the result scope changed.');
         this.browser.clear();
       }
-      tbody.replaceChildren();
+      // While someone types, the rows stay until the answer replaces them.
+      if (!typing) tbody.replaceChildren();
     }
     const generation = this.searchGeneration;
     const moreButton = document.getElementById('projectLibraryMore');
@@ -2938,13 +3449,24 @@ export class ProjectLibraryPanel {
     const query = this.browserQuery();
     const collectionRevision =
       this.collectionScope?.id === query.collectionID ? this.collectionScope.revision : '';
-    const params = libraryQuery({ ...query, collectionRevision, cursor: more ? this.cursor : '' });
+    const params = libraryQuery({
+      ...query,
+      collectionRevision,
+      cursor: more ? this.cursor : '',
+      folderSections: this.surface === 'songs',
+      rangeParams: this.surface === 'songs' ? rangeParams(query.ranges, this.columns).params : {}
+    });
     this.renderAppliedFilters(query);
     this.status('Loading saved projects…');
     try {
       const page = await this.request(`/projects?${params}`, { signal: turn.signal });
       if (generation !== this.searchGeneration || !turn.current()) return;
       if (this.state) this.state.provider_read_only = page.provider_read_only;
+      if (this.surface === 'songs') {
+        this.projectApp = page.project_app || null;
+        const hint = document.getElementById('projectLibrarySearchHint');
+        if (hint) hint.hidden = page.provider_read_only !== false;
+      }
       if (this.readOnly)
         this.clearBrowserSelection('Selection cleared because this library is read-only.');
       this.collectionScope = page.collection || null;
@@ -2974,7 +3496,7 @@ export class ProjectLibraryPanel {
       moreButton.hidden = true;
       if (query.collectionID) {
         this.rows = [];
-        tbody.replaceChildren();
+        tbody?.replaceChildren();
         this.clearBrowserSelection(
           'Selection cleared because collection membership could not be checked.'
         );
@@ -3012,7 +3534,9 @@ export class ProjectLibraryPanel {
 
   renderRows() {
     const tbody = document.getElementById('projectLibraryRows');
-    const facts = this.factColumns();
+    if (!tbody) return;
+    // The Songs dialog draws its own columns (renderColumns).
+    const facts = this.surface === 'songs' ? [] : this.factColumns();
     tbody.replaceChildren();
     for (const row of this.rows) {
       const tr = node('tr');
@@ -3060,6 +3584,9 @@ export class ProjectLibraryPanel {
       inspect.addEventListener('click', () => void this.details(row.id, inspect));
       tr.className = this.browser.selected === row.id ? 'is-selected' : '';
       name.append(inspect);
+      // The Songs dialog shows the song's group under its name (B6).
+      if (this.surface === 'songs' && row.group)
+        name.append(node('small', 'project-library-group', row.group));
       const moved = movedNoteNode(row.moved, this.state?.roots);
       if (moved) name.append(moved);
       if (row.next_action) name.append(node('small', '', row.next_action));
@@ -3080,11 +3607,111 @@ export class ProjectLibraryPanel {
         cell.dataset.columnLabel = document.getElementById(column)?.textContent || '';
         return cell;
       });
-      const cells = [pick, name, stage, saved, ...read];
+      // The Songs dialog's columns are Name and the Home's declared ones (B6).
+      const cells =
+        this.surface === 'songs'
+          ? [pick, name, ...this.columns.map(column => this.columnCell(row, column))]
+          : [pick, name, stage, saved, ...read];
+      if (this.surface === 'songs') {
+        // The Songs dialog: the row's own Open or Set up (B9), and a press
+        // anywhere else on the row opens its pane (B10).
+        cells.push(this.rowActionCell(row));
+        tr.addEventListener('click', event => {
+          if (event.target?.closest?.('button, a, input, label, select')) return;
+          void this.details(row.id, inspect);
+        });
+      }
       for (const cell of cells) cell.setAttribute('role', 'cell');
       tr.append(...cells);
       tbody.append(tr);
     }
+  }
+
+  rowActionOptions() {
+    return { readOnly: this.readOnly, app: this.projectApp };
+  }
+
+  rowActionCell(row) {
+    const cell = node('td', 'project-library-row-action');
+    const action = songRowAction(row, this.rowActionOptions());
+    if (!action) return cell;
+    const button = node(
+      'button',
+      `modern-btn ${action.kind === 'open' ? 'modern-btn-primary' : 'modern-btn-secondary'}`,
+      action.label
+    );
+    button.type = 'button';
+    button.dataset.libraryRowAction = row.id;
+    button.setAttribute('aria-label', `${action.label}: ${row.name || 'this project'}`);
+    button.addEventListener('click', () => void this.runRowAction(row, button));
+    cell.append(button);
+    return cell;
+  }
+
+  // A row's main button: Open asks the Home to open the song in its app, with
+  // every check the one-press open makes; Set up starts the existing review,
+  // which sets nothing up until the owner confirms it.
+  async runRowAction(row, trigger = null) {
+    const action = songRowAction(row, this.rowActionOptions());
+    if (!action) {
+      this.status(songRowBlocked(row, this.rowActionOptions()));
+      return;
+    }
+    if (action.kind === 'setup') {
+      this.openSetupSheet(trigger, row.id);
+      return;
+    }
+    if (this.opening) return;
+    this.opening = true;
+    if (trigger) trigger.disabled = true;
+    this.status(openSongChecking(action.app));
+    try {
+      this.status(
+        await openSongInApp(this, {
+          entryId: row.id,
+          workspaceId: row.workspace_id,
+          app: action.app
+        })
+      );
+    } finally {
+      this.opening = false;
+      if (trigger?.isConnected) trigger.disabled = false;
+    }
+  }
+
+  // Enter in the search box (B4): what the first row's main button does, on the
+  // answer to what was typed. A pending search is finished first; a row with no
+  // main button says why and nothing happens.
+  async openFirstRow() {
+    if (this.typingTimer) {
+      clearTimeout(this.typingTimer);
+      this.typingTimer = null;
+      this.search(false, { typing: true });
+    }
+    let pending;
+    do {
+      pending = this.currentSearch;
+      await pending;
+    } while (pending !== this.currentSearch);
+    const row = this.rows[0];
+    if (!row) {
+      this.status('Nothing matches, so there is nothing to open.');
+      return;
+    }
+    const button = [...(document.querySelectorAll?.('[data-library-row-action]') || [])].find(
+      item => item.dataset.libraryRowAction === row.id
+    );
+    await this.runRowAction(row, button || null);
+  }
+
+  // The list narrows as the owner types (B3): one request once typing pauses,
+  // not one per keystroke.
+  scheduleTypingSearch() {
+    clearTimeout(this.typingTimer);
+    this.typingTimer = setTimeout(() => {
+      this.typingTimer = null;
+      void this.search(false, { typing: true });
+    }, TYPING_PAUSE_MS);
   }
 
   // Open one song in one click: its workspace is made (or the one it has is
@@ -4415,6 +5042,13 @@ export class ProjectLibraryPanel {
       query.sort = 'last_saved';
       query.direction = 'desc';
     }
+    // A remembered sort by a column this Home no longer shows opens on the
+    // last save, newest first, instead (B6).
+    if (this.surface === 'songs' && !query.sort) {
+      query.sort = 'last_saved';
+      query.direction = 'desc';
+    }
+    if (this.surface === 'songs' && Object.keys(this.ranges).length) query.ranges = this.ranges;
     return query;
   }
 
@@ -4476,7 +5110,16 @@ export class ProjectLibraryPanel {
     // The map names only an entry in this Home. Do not restore a previous
     // project's Files tab (or require this entry to be on the first page).
     const notes = /^#project-session=([a-zA-Z0-9_-]{1,160})$/.exec(globalThis.location?.hash || '');
-    if (notes && this.musicHandoff && !this.mapNotesArrival && !metadataOnly) {
+    const link = metadataOnly ? null : this.linkArrival;
+    if (link) {
+      // A link into the Songs dialog named one song: show its pane on the tab
+      // it named, wherever the song falls in the results (B14).
+      this.linkArrival = null;
+      this.focusPane = true;
+      this.mapNotesArrival = this.handoffEntry = link.song;
+      this.paneHidden = false;
+      intent = { query: {}, pages: 1, selected: link.song, tab: link.tab };
+    } else if (notes && this.musicHandoff && !this.mapNotesArrival && !metadataOnly) {
       this.mapNotesArrival = this.handoffEntry = notes[1];
       this.paneHidden = false;
       intent = { query: {}, pages: 1, selected: notes[1], tab: 'sessions' };
@@ -4485,8 +5128,25 @@ export class ProjectLibraryPanel {
     this.collectionScope = null; // Return/reload resolves fresh membership; no stored revision is authority.
     try {
       for (const [field, value] of Object.entries(intent.query || {})) {
-        const input = document.getElementById(LIBRARY_FILTERS[field]);
+        const input = LIBRARY_FILTERS[field] && document.getElementById(LIBRARY_FILTERS[field]);
         if (input) input.value = value;
+      }
+      if (this.surface === 'songs') {
+        // Ranges for the columns shown now; a sort by a column the Home no
+        // longer declares falls back to the last save, newest first (B6).
+        if (intent.query) {
+          const shown = this.columns.filter(isNumberColumn).map(column => column.id);
+          this.ranges = Object.fromEntries(
+            Object.entries(rangesIntent(intent.query.ranges)).filter(([id]) => shown.includes(id))
+          );
+          this.renderRanges();
+        }
+        const sort = document.getElementById('projectLibrarySort');
+        const direction = document.getElementById('projectLibraryDirection');
+        if (sort && direction && !sort.value) {
+          sort.value = 'last_saved';
+          direction.value = 'desc';
+        }
       }
       if (!(await this.search(false, { restoring: true }))) return false;
       if (!turn.current()) return;
@@ -4583,6 +5243,8 @@ export class ProjectLibraryPanel {
         const input = document.getElementById(id);
         if (input) input.value = '';
       }
+      this.ranges = {};
+      this.renderRanges();
       void this.search(false);
     });
     document
@@ -4598,7 +5260,9 @@ export class ProjectLibraryPanel {
       if (!event.persisted) this.browser.destroy();
     });
     globalThis.addEventListener?.('pageshow', event => {
-      if (event.persisted) void this.refresh(); // A BFCache image is not fresh authority.
+      // A BFCache image is not fresh authority. A closed Songs dialog reads
+      // the Home again when it next opens.
+      if (event.persisted && (this.surface !== 'songs' || this.dialog?.open)) void this.refresh();
     });
   }
 
@@ -4650,6 +5314,13 @@ export class ProjectLibraryPanel {
               ? 'Within selected collection'
               : input?.selectedOptions?.[0]?.textContent || label(query[field])
       );
+    }
+    if (this.surface === 'songs') {
+      for (const column of this.columns.filter(isNumberColumn)) {
+        const text = rangeLabel(column, query.ranges?.[column.id]);
+        if (text) labels.push(text);
+      }
+      this.renderSortHeaders(query);
     }
     const summary = document.getElementById('projectLibraryApplied');
     if (summary) summary.textContent = labels.join(' · ');
@@ -4709,6 +5380,8 @@ export class ProjectLibraryPanel {
   }
 
   async details(entryID, trigger, tab = this.browser.tab) {
+    // Team and settings has no list: the song's pane is in the Songs dialog.
+    if (!this.hasSongs) return this.goToSongs({ song: entryID, tab });
     this.restoreRead.cancel();
     this.restoringBrowser = false;
     this.paneHidden = false;

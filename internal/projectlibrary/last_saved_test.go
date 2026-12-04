@@ -395,7 +395,8 @@ func TestQuery_LastSavedCursorPagesAcrossThePageBoundary(t *testing.T) {
 		want      []string
 	}{
 		{"desc", []string{"half-second", "two-sources", "revoked-newer", "unavailable-newer", "paused-newer", "only-gone", "undated"}},
-		{"asc", []string{"only-gone", "undated", "paused-newer", "unavailable-newer", "revoked-newer", "two-sources", "half-second"}},
+		// A song with no save time comes last in both directions (home-songs-list B6).
+		{"asc", []string{"paused-newer", "unavailable-newer", "revoked-newer", "two-sources", "half-second", "only-gone", "undated"}},
 	} {
 		t.Run(tc.direction, func(t *testing.T) {
 			query := Search{Sort: "last_saved", Direction: tc.direction, PageSize: 2}

@@ -511,6 +511,7 @@ export function openLibrarySheet({
   onDone = () => {},
   client = null,
   doc = globalThis.document,
+  mount = null,
   fetchImpl = undefined
 } = {}) {
   if (!doc || !homeID) return null;
@@ -1294,7 +1295,9 @@ export function openLibrarySheet({
   current = handle;
   closeButton.addEventListener('click', () => close());
   doc.addEventListener('keydown', onKeydown, true);
-  doc.body.append(root);
+  // A sheet opened from inside a modal dialog mounts in it: anything outside
+  // an open modal dialog cannot be reached.
+  (mount && typeof mount.append === 'function' ? mount : doc.body).append(root);
   render();
   focus();
   void load().then(() => focus());

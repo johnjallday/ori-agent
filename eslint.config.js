@@ -119,6 +119,8 @@ export default defineConfig([
       'internal/web/static/js/modules/project-library.js',
       'internal/web/static/js/modules/project-library-browser.js',
       'internal/web/static/js/modules/project-library-files.js',
+      'internal/web/static/js/modules/home-songs.js',
+      'internal/web/static/js/modules/panel-numbers.js',
       'internal/web/static/js/modules/workspace-arrangement.js',
       'internal/web/static/js/modules/workspace-arrangement-consent.js',
       'internal/web/static/js/modules/home-arrangement.js',

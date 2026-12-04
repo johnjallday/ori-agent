@@ -188,10 +188,19 @@ test('read the recap, visit its notes and workspace, and return to the same sele
   // Not just the auto-framed viewport: the producer panned after selection.
   await page.evaluate(() => (window as any).OriWorkspaceMap.panBy(45, 30));
   const before = await camera();
+  // The notes open in the Home's own Songs dialog, in place (home-songs-list
+  // B14): closing it leaves the map, its card and its camera as they were.
   await resume.getByRole('button', { name: 'View session notes' }).click();
-  await expect(page.locator('#projectLibraryPaneTitle')).toHaveText('Night Drive');
-  await expect(page.locator('.project-library-session-history')).toContainText('Kept take 3');
-  await page.goBack();
+  const songs = page.locator('#projectLibraryDialog');
+  await expect(songs).toBeVisible();
+  await expect(songs.locator('#projectLibraryPaneTitle')).toHaveText('Night Drive');
+  await expect(songs.getByRole('tab', { name: 'Sessions' })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  );
+  await expect(songs.locator('.project-library-session-history')).toContainText('Kept take 3');
+  await page.keyboard.press('Escape');
+  await expect(songs).toBeHidden();
   await expect(resume).toContainText('Kept take 3');
   expect(await camera()).toEqual(before);
   await resume.getByRole('button', { name: 'Open workspace' }).click();

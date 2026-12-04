@@ -1,4 +1,11 @@
-import { expect, test, type APIRequestContext, type Page, type Request } from '@playwright/test';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+  type Request
+} from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,7 +22,10 @@ test.skip(
     !sandbox,
   'requires music-home-demo.sh test --suite portfolio-reviewed --provider reviewed'
 );
-test.setTimeout(180_000); // Released-source resolution and optional process restart require time.
+// Released-source resolution and optional process restart require time, and
+// the walk now moves between the Home's page, where its Songs dialog lists the
+// songs, and Team and settings, which keeps the folder controls (home-songs-list).
+test.setTimeout(300_000);
 test.use({ actionTimeout: 15_000 });
 
 async function json(response: Awaited<ReturnType<APIRequestContext['get']>>) {
@@ -29,39 +39,102 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: join(evidenceDir, `${name}.png`) });
 }
 
+const ACTIONS = /\/(?:tickets|tasks|chat|quests|applications|setup-quests|services)(?:\/|$)/;
+
 // Observe only the handoff interaction, not fixture setup, explicit reviews,
-// or unrelated background reads. The library request list has an exact allowlist.
-function watchHandoff(page: Page, base: string) {
+// or unrelated background reads. Within one page the library request list has
+// an exact allowlist. A song's notes on Team and settings now open the Home's
+// Songs dialog on the Home's own page (home-songs-list B14): with `arrival`,
+// exactly that one navigation is expected, the new page's own list reads are
+// allowed, the song's own reads still have an exact allowlist, and nothing is
+// written to the library, installed, created or started.
+function watchHandoff(page: Page, base: string, { arrival = '' } = {}) {
   const library: string[] = [];
   const effects: string[] = [];
+  const navigations: string[] = [];
+  const mainFrame = (request: Request) => {
+    try {
+      return request.frame() === page.mainFrame();
+    } catch (_) {
+      return false; // A service worker request has no frame.
+    }
+  };
   const onRequest = (request: Request) => {
-    const path = new URL(request.url()).pathname;
+    const url = new URL(request.url());
+    const path = url.pathname;
     const method = request.method();
     if (path.startsWith(`${base}/`)) library.push(`${method} ${path.slice(base.length)}`);
+    if (arrival) {
+      if (request.isNavigationRequest()) {
+        if (mainFrame(request)) navigations.push(`${path}${url.search}`);
+      } else if (
+        method !== 'GET' &&
+        method !== 'HEAD' &&
+        (path.startsWith(`${base}/`) ||
+          path.startsWith('/api/plugins') ||
+          path === '/api/workspaces' ||
+          ACTIONS.test(path))
+      )
+        effects.push(`${method} ${path}`);
+      return;
+    }
     if (
       request.isNavigationRequest() ||
-      (path.startsWith('/api/') &&
-        ((method !== 'GET' && method !== 'HEAD') ||
-          /\/(?:tickets|tasks|chat|quests|applications|setup-quests|services)(?:\/|$)/.test(path)))
+      (path.startsWith('/api/') && ((method !== 'GET' && method !== 'HEAD') || ACTIONS.test(path)))
     )
       effects.push(`${method} ${path}`);
   };
   page.on('request', onRequest);
   return (expected: string[]) => {
     page.off('request', onRequest);
-    expect(library).toEqual(expected);
+    if (arrival) {
+      expect(navigations).toEqual([arrival]);
+      expect(library.filter(entry => !entry.startsWith('GET '))).toEqual([]);
+      expect(library.filter(entry => /^GET \/projects\/[^/]+/.test(entry))).toEqual(expected);
+    } else {
+      expect(library).toEqual(expected);
+    }
     expect(effects).toEqual([]);
   };
+}
+
+// home-songs-list: a Home's song list is a dialog on the Home's own page,
+// opened by its Songs button; the folder controls stay on Team and settings.
+function songsDialog(page: Page) {
+  return page.locator('#projectLibraryDialog');
+}
+
+async function openSongs(page: Page, homePage: string) {
+  const dialog = songsDialog(page);
+  if (await dialog.isVisible()) return dialog;
+  if (new URL(page.url()).pathname !== homePage) await page.goto(homePage);
+  await page.locator('[data-home-songs]').click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('#projectLibraryContent')).toBeVisible();
+  return dialog;
+}
+
+// The Songs dialog has no Find button (home-songs-list B3): its filters sit in
+// a disclosure and apply with their own button.
+async function openFilters(dialog: Locator) {
+  const filters = dialog.locator('.project-library-filters');
+  if (!(await filters.evaluate(element => (element as HTMLDetailsElement).open)))
+    await filters.locator(':scope > summary').click();
+}
+
+async function applyFilters(dialog: Locator) {
+  await openFilters(dialog);
+  await dialog.getByRole('button', { name: 'Apply filters', exact: true }).click();
 }
 
 // Setup remains an explicit action after inert row inspection. Keep all of the
 // existing setup/consent/session assertions below; selecting a row alone is no
 // longer permission to open the setup dialog or read activation eligibility.
-async function reviewProject(page: Page, name: string) {
-  await management(page);
-  await page.getByRole('button', { name: `Inspect ${name}`, exact: true }).click();
-  await page.getByRole('tab', { name: 'Overview', exact: true }).click();
-  await page
+async function reviewProject(page: Page, homePage: string, name: string) {
+  const dialog = await openSongs(page, homePage);
+  await dialog.getByRole('button', { name: `Inspect ${name}`, exact: true }).click();
+  await dialog.getByRole('tab', { name: 'Overview', exact: true }).click();
+  await dialog
     .locator('#projectLibraryPane')
     .getByRole('button', { name: 'Check setup options' })
     .click();
@@ -190,7 +263,13 @@ test('the reviewed release resolves a real portfolio offer, then separate review
   // navigation and the server-held root selection below.
   expect(page.url()).toContain(`folder_offer_id=${encodeURIComponent(offerID)}`);
   const base = `/api/workspaces/${homeID}/assistant-program/library`;
-  const shelf = page.locator('#projectLibraryPanel');
+  // Team and settings keeps the folder controls; the song list is the Songs
+  // dialog on the Home's own page (home-songs-list).
+  const teamPath = new URL(page.url()).pathname;
+  expect(teamPath).toMatch(/^\/workspaces\/[^/]+\/assistant$/);
+  const homePage = teamPath.replace(/\/assistant$/, '');
+  const shelf = page.locator('#projectLibraryPanel:not(.project-library-songs)');
+  const list = songsDialog(page);
   await expect(shelf).toBeVisible();
   await expect(shelf.locator('#projectLibraryStatus')).toContainText('No library yet');
   // A fresh Home lands on its unfinished setup, not on the progression header:
@@ -231,62 +310,70 @@ test('the reviewed release resolves a real portfolio offer, then separate review
   await expect(scan).toContainText(documents);
   await shot(page, '21-reviewed-portfolio-scan-review');
   await scan.getByRole('button', { name: 'Scan metadata' }).click();
-  await expect(shelf.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
+  await expect.poll(async () => (await json(await request.get(`${base}/projects`))).total).toBe(5);
   const projects = await json(await request.get(`${base}/projects`));
   expect(projects.total).toBe(5);
   expect(projects.rows).toHaveLength(5);
   const approvedRoots = await json(await request.get(`${base}/roots`));
   expect(approvedRoots.total_roots).toBe(1);
   await expect(shelf.locator('#projectLibraryResume')).toBeHidden();
+  // The songs are counted and listed in the Home's Songs dialog, which Team
+  // and settings links to (home-songs-list).
+  await expect(shelf.locator('#projectLibrarySongsLink')).toBeVisible();
+  await openSongs(page, homePage);
+  await expect(list.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
   await shot(page, '22-reviewed-portfolio-populated-shelf');
-  await shelf.locator('.project-library-filters > summary').click();
-  await expect(shelf.locator('#projectLibraryRoot option')).toHaveCount(2);
-  await shelf.locator('#projectLibraryRoot').selectOption(approvedRoots.roots[0].id);
-  await shelf.locator('#projectLibraryFormat').selectOption('reaper');
-  await shelf.locator('#projectLibrarySearchForm').getByRole('button', { name: 'Find' }).click();
-  await expect(shelf.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
-  await shelf.locator('#projectLibraryFormat').selectOption('logic');
-  await shelf.locator('#projectLibrarySearchForm').getByRole('button', { name: 'Find' }).click();
-  await expect(shelf.locator('#projectLibraryCount')).toHaveText('0 of 0 projects');
-  await shelf.locator('#projectLibraryRoot').selectOption('');
-  await shelf.locator('#projectLibraryFormat').selectOption('');
-  await shelf.locator('#projectLibrarySearchForm').getByRole('button', { name: 'Find' }).click();
-  await expect(shelf.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
-  const results = shelf.locator('#projectLibraryRows');
+  await openFilters(list);
+  await expect(list.locator('#projectLibraryRoot option')).toHaveCount(2);
+  await list.locator('#projectLibraryRoot').selectOption(approvedRoots.roots[0].id);
+  await list.locator('#projectLibraryFormat').selectOption('reaper');
+  await applyFilters(list);
+  await expect(list.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
+  await list.locator('#projectLibraryFormat').selectOption('logic');
+  await applyFilters(list);
+  await expect(list.locator('#projectLibraryCount')).toHaveText('0 of 0 projects');
+  await list.locator('#projectLibraryRoot').selectOption('');
+  await list.locator('#projectLibraryFormat').selectOption('');
+  await applyFilters(list);
+  await expect(list.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
+  const results = list.locator('#projectLibraryRows');
   await expect(results.locator('tr')).toHaveCount(5);
-  await shelf.locator('#projectLibrarySearch').fill('Album-3');
-  await shelf.locator('#projectLibraryConnection').selectOption('catalog_only');
-  await shelf.locator('#projectLibraryAvailability').selectOption('available');
-  await shelf.locator('#projectLibraryStage').selectOption('unknown');
-  await shelf.locator('#projectLibrarySort').selectOption('scanned_at');
-  await shelf.locator('#projectLibrarySearchForm').getByRole('button', { name: 'Find' }).click();
-  await expect(shelf.locator('#projectLibraryCount')).toHaveText('1 of 1 projects');
+  await list.locator('#projectLibraryConnection').selectOption('catalog_only');
+  await list.locator('#projectLibraryAvailability').selectOption('available');
+  await list.locator('#projectLibraryStage').selectOption('unknown');
+  // No Find button (home-songs-list B3): a new order applies at once, and
+  // typing applies the search together with the filters chosen.
+  await list.locator('#projectLibrarySort').selectOption('scanned_at');
+  await list.locator('#projectLibrarySearch').fill('Album-3');
+  await expect(list.locator('#projectLibraryCount')).toHaveText('1 of 1 projects');
   await expect(results.locator('tr')).toHaveCount(1);
   await expect(results.locator('tr')).toContainText('Album-3');
   await page.setViewportSize({ width: 390, height: 844 });
-  await shelf.locator('#projectLibrarySearch').focus();
-  await page.keyboard.press('Enter');
-  await expect(shelf.locator('#projectLibraryCount')).toHaveText('1 of 1 projects');
+  // Enter in the search box now opens the first row's song (home-songs-list
+  // B4), so the filters are applied again with their own button.
+  await applyFilters(list);
+  await expect(list.locator('#projectLibraryCount')).toHaveText('1 of 1 projects');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(
-    await shelf
+    await list
       .locator('#projectLibraryDirection')
       .evaluate(element => element.getBoundingClientRect().width)
   ).toBeGreaterThan(250);
-  await shelf.locator('#projectLibrarySearchForm').scrollIntoViewIfNeeded();
+  await list.locator('#projectLibrarySearchForm').scrollIntoViewIfNeeded();
   await shot(page, '22a1-reviewed-portfolio-mobile-filter-controls');
   await results.locator('tr').first().scrollIntoViewIfNeeded();
   await shot(page, '22a-reviewed-portfolio-filtered-mobile');
-  await shelf.locator('#projectLibrarySearch').fill('');
-  await shelf.locator('#projectLibraryConnection').selectOption('');
-  await shelf.locator('#projectLibraryAvailability').selectOption('');
-  await shelf.locator('#projectLibraryStage').selectOption('');
-  await shelf.locator('#projectLibrarySort').selectOption('name');
-  await shelf.locator('#projectLibrarySearch').focus();
-  await page.keyboard.press('Enter');
-  await expect(shelf.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
+  await list.locator('#projectLibraryConnection').selectOption('');
+  await list.locator('#projectLibraryAvailability').selectOption('');
+  await list.locator('#projectLibraryStage').selectOption('');
+  // Back to the default order, the last save first (home-songs-list B5); it
+  // applies at once. Clearing the search applies when typing pauses, so it
+  // goes last and its answer is awaited before a row is inspected.
+  await list.locator('#projectLibrarySort').selectOption('last_saved');
+  await list.locator('#projectLibrarySearch').fill('');
+  await expect(list.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
   await page.setViewportSize({ width: 1280, height: 900 });
-  await reviewProject(page, 'Album-3');
+  await reviewProject(page, homePage, 'Album-3');
   const setup = page.getByRole('dialog', { name: 'Album-3' });
   await expect(setup.getByRole('heading', { name: 'Project setup' })).toBeVisible();
   await expect(setup).toContainText(
@@ -319,6 +406,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     );
     const workspacesBefore = (await json(await request.get('/api/workspaces'))).folders.length;
     const homePath = new URL(page.url()).pathname;
+    expect(homePath).toBe(homePage);
     await reviewIntegration.click();
     await page.waitForURL(/\/\?setup=quest&source=host&quest=install_ori_reaper/);
     await expect(page.locator('#specialistSetupJourneyModal')).toBeVisible({ timeout: 30_000 });
@@ -330,13 +418,15 @@ test('the reviewed release resolves a real portfolio offer, then separate review
         (row: { name: string; enabled: boolean }) => `${row.name}:${row.enabled}`
       )
     ).toEqual(pluginsBefore);
-    // Leave without confirming (or come back after finishing) and return.
-    await page.goto(homePath);
-    await expect(page.locator('#projectLibraryPaneTitle')).toHaveText('Album-3', {
+    // Leave without confirming (or come back after finishing) and return the
+    // way "Back to your song" does: to the Home's page with its Songs dialog
+    // open (home-songs-list B14).
+    await page.goto(`${homePath}?panel=songs`);
+    await expect(list.locator('#projectLibraryPaneTitle')).toHaveText('Album-3', {
       timeout: 30_000
     });
-    await expect(shelf.locator('#projectLibraryStatus')).toContainText('Back on your song');
-    await page
+    await expect(list.locator('#projectLibraryStatus')).toContainText('Back on your song');
+    await list
       .locator('#projectLibraryPane')
       .getByRole('button', { name: 'Check setup options' })
       .click();
@@ -354,9 +444,9 @@ test('the reviewed release resolves a real portfolio offer, then separate review
   }
   await setup.getByRole('button', { name: 'Close' }).click();
   // Save a second entry before Album-3's recap so it is reachable, but not featured.
-  await shelf.getByRole('button', { name: 'Inspect Album-0', exact: true }).click();
-  await shelf.getByRole('tab', { name: 'Sessions', exact: true }).click();
-  const unplanned = shelf.locator('#projectLibraryPane');
+  await list.getByRole('button', { name: 'Inspect Album-0', exact: true }).click();
+  await list.getByRole('tab', { name: 'Sessions', exact: true }).click();
+  const unplanned = list.locator('#projectLibraryPane');
   await expect(unplanned).toContainText('Catalog only');
   await expect(unplanned).toContainText('No saved goals yet');
   const album0ID = projects.rows.find((row: { name: string }) => row.name === 'Album-0').id;
@@ -379,8 +469,9 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     animations: 'disabled'
   });
   await alternateReview.getByRole('button', { name: 'Save goal' }).click();
-  await expect(shelf.locator('#projectLibraryStatus')).toContainText('Goal saved');
-  await page.reload();
+  await expect(list.locator('#projectLibraryStatus')).toContainText('Goal saved');
+  // The saved session notes are shown on Team and settings (home-songs-list).
+  await page.goto(teamPath);
   const goalOnly = shelf.locator('#projectLibraryResume');
   await expect(goalOnly).toContainText('Saved goal: Compare two references');
   await expect(goalOnly).not.toContainText('Saved recap');
@@ -391,7 +482,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     path: join(evidenceDir, '22c2-goal-only-after-reload.png'),
     animations: 'disabled'
   });
-  await reviewProject(page, 'Album-3');
+  await reviewProject(page, homePage, 'Album-3');
   await setup.getByRole('button', { name: 'Plan a session' }).click();
   const planner = page.getByRole('dialog', { name: 'Plan a studio session' });
   await planner.getByRole('textbox', { name: 'Session goal' }).fill('Listen to the rough mix');
@@ -404,10 +495,10 @@ test('the reviewed release resolves a real portfolio offer, then separate review
   );
   await shot(page, '22c-reviewed-portfolio-session-goal-review');
   await goalReview.getByRole('button', { name: 'Save goal' }).click();
-  await expect(shelf.locator('#projectLibraryStatus')).toContainText('Goal saved');
-  await page.getByRole('button', { name: 'Inspect Album-3', exact: true }).click();
-  await page.getByRole('tab', { name: 'Sessions', exact: true }).click();
-  const sessionDetail = page.locator('#projectLibraryPane');
+  await expect(list.locator('#projectLibraryStatus')).toContainText('Goal saved');
+  await list.getByRole('button', { name: 'Inspect Album-3', exact: true }).click();
+  await list.getByRole('tab', { name: 'Sessions', exact: true }).click();
+  const sessionDetail = list.locator('#projectLibraryPane');
   await expect(sessionDetail).toContainText('Listen to the rough mix');
   await sessionDetail.getByRole('button', { name: 'Wrap up session' }).click();
   const wrap = page.getByRole('dialog', { name: 'Wrap up studio session' });
@@ -420,26 +511,38 @@ test('the reviewed release resolves a real portfolio offer, then separate review
   const recapReview = page.getByRole('dialog', { name: 'Save this recap?' });
   await expect(recapReview).toContainText('Also replaces the project’s saved next action');
   await recapReview.getByRole('button', { name: 'Save recap' }).click();
-  await expect(shelf.locator('#projectLibraryStatus')).toContainText('Recap saved');
+  await expect(list.locator('#projectLibraryStatus')).toContainText('Recap saved');
   // Edit the project's current next action separately. The accepted recap's
   // historical next action must not change when the project note changes.
-  await shelf.getByRole('tab', { name: 'Overview', exact: true }).click();
+  await list.getByRole('tab', { name: 'Overview', exact: true }).click();
   await sessionDetail.getByRole('button', { name: 'Edit project notes' }).click();
   const currentNotes = page.getByRole('dialog', { name: 'Edit Album-3' });
   await currentNotes
     .getByRole('textbox', { name: 'Next action', exact: true })
     .fill('Print the review mix');
   await currentNotes.getByRole('button', { name: 'Review changes' }).click();
-  await page.getByRole('button', { name: 'Save notes', exact: true }).click();
-  const search = shelf.locator('#projectLibrarySearch');
-  await expect(shelf.locator('#projectLibraryResume')).toContainText('Print the review mix');
-  await search.press('Enter'); // Reset inspection intent, not a handoff action.
+  await page
+    .getByRole('dialog', { name: 'Save these project notes?' })
+    .getByRole('button', { name: 'Save notes', exact: true })
+    .click();
+  // The save and the list's re-read finish before the list is asked again.
+  // (The handoff note that shows the new next action is on Team and settings,
+  // below.)
+  await expect(list.locator('#projectLibraryPanel')).toHaveAttribute('aria-busy', 'false');
+  expect(
+    (await json(await request.get(`${base}/projects/${album3Entry}`))).fields.next_action
+  ).toBe('Print the review mix');
+  const search = list.locator('#projectLibrarySearch');
+  // Reset inspection intent, not a handoff action. Enter in the search box now
+  // opens the first row's song (home-songs-list B4), so the list is asked again
+  // with Apply filters instead.
+  await applyFilters(list);
   await expect(sessionDetail.locator('#projectLibraryPaneTitle')).toHaveText('Select a project');
-  await expect(shelf.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
+  await expect(list.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
 
-  // On a normal arrival, the real catalog is usable while /resume is pending.
+  // On a normal arrival, Team and settings' folder controls are usable while
+  // /resume is pending (the catalog itself is the Songs dialog, home-songs-list).
   // A failed read is distinct from the earlier successful zero-history visit.
-  const homePath = new URL(page.url()).pathname;
   const rootsBeforeArrival = await json(await request.get(`${base}/roots`));
   let completeResume: () => void = () => {};
   const heldResume = new Promise<void>(resolve => {
@@ -453,34 +556,37 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     },
     { times: 1 }
   );
+  const songsLink = shelf.locator('#projectLibrarySongsLink');
+  const linkedFolders = shelf.locator('#projectLibraryRoots .project-library-root');
   try {
-    await page.goto(homePath);
-    await expect(shelf.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
+    await page.goto(teamPath);
+    await expect(linkedFolders).toHaveCount(1);
     await expect(shelf.locator('#projectLibraryResume')).toBeHidden();
-    await expect(search).toBeVisible();
-    await search.focus();
+    await expect(songsLink).toBeVisible();
+    await songsLink.focus();
   } finally {
     completeResume();
   }
   await expect(shelf.locator('#projectLibraryResume')).toContainText(
     'Session notes could not be loaded'
   );
-  await expect(search).toBeFocused();
+  await expect(songsLink).toBeFocused();
   await shot(page, '22d0-handoff-read-unavailable');
   await page.reload();
-  await expect(shelf.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
+  await expect(linkedFolders).toHaveCount(1);
   expect(await json(await request.get(`${base}/roots`))).toEqual(rootsBeforeArrival);
   await expect(shelf.locator('#projectLibraryManagement')).not.toHaveAttribute('open', '');
   const resume = shelf.locator('#projectLibraryResume');
   await expect(resume).toBeVisible();
   // A Home with a project app has its Recent Projects panel right after the
-  // session notes, above the library's views (home-song-tree R34). The panel
-  // takes the app's panel id, so it is found by its attribute.
+  // session notes (home-song-tree R34); the library's views that used to follow
+  // them are in the Songs dialog now (home-songs-list). The panel takes the
+  // app's panel id, so it is found by its attribute.
   await expect(
     shelf.locator(
       [
-        '#projectLibraryManagement + #projectLibraryResume + .project-library-scopes',
-        '#projectLibraryManagement + #projectLibraryResume + [data-library-recent] + .project-library-scopes'
+        '#projectLibraryManagement + #projectLibraryResume:last-child',
+        '#projectLibraryManagement + #projectLibraryResume + [data-library-recent]:last-child'
       ].join(', ')
     )
   ).toHaveCount(1);
@@ -495,10 +601,14 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     path: join(evidenceDir, '22d-reviewed-portfolio-home-resume-after-reload.png'),
     animations: 'disabled'
   });
-  const catalogHandoff = watchHandoff(page, base);
+  // The note's buttons open the Home's Songs dialog on that song's Sessions
+  // (home-songs-list B14): one navigation, that song's own reads, nothing else.
+  const catalogHandoff = watchHandoff(page, base, {
+    arrival: `${homePage}?panel=songs&song=${album3Entry}&tab=sessions`
+  });
   await resume.getByRole('button', { name: 'View session notes', exact: true }).click();
-  const resumed = page.locator('#projectLibraryPane');
-  await expect(page.getByRole('tab', { name: 'Sessions', exact: true })).toHaveAttribute(
+  const resumed = list.locator('#projectLibraryPane');
+  await expect(list.getByRole('tab', { name: 'Sessions', exact: true })).toHaveAttribute(
     'aria-selected',
     'true'
   );
@@ -514,24 +624,45 @@ test('the reviewed release resolves a real portfolio offer, then separate review
   await shot(page, '22e-reviewed-portfolio-saved-session-detail');
   await fullSession.getByRole('button', { name: 'Close' }).click();
 
-  const formerRow = shelf.getByRole('button', { name: 'Inspect Album-3', exact: true });
+  const formerRow = list.getByRole('button', { name: 'Inspect Album-3', exact: true });
   const back = resumed.getByRole('button', { name: 'Back to projects' });
-  const returnAndBrowse = watchHandoff(page, base);
+  const handoffReturn = watchHandoff(page, base);
   await back.click();
   await expect(formerRow).toBeFocused();
   await expect(formerRow).toHaveClass(/is-handoff-return/);
   await expect(formerRow).toHaveCSS('animation-name', 'library-handoff-return');
   await shot(page, '22d1-handoff-wide-return');
+  handoffReturn([]); // Back reads nothing and changes nothing.
+  // The note's "Browse songs" is on Team and settings: it opens the whole list
+  // in the Songs dialog, cursor in its search box, nothing selected
+  // (home-songs-list B14).
+  await page.goto(teamPath);
   const browse = resume.getByRole('button', { name: 'Browse songs', exact: true });
+  // Watch once the note is drawn: drawing it (and the Recent Projects panel
+  // beside it) is the page's own arrival, not the handoff.
+  await expect(browse).toBeVisible();
+  const recentSettled = async () => {
+    const recent = shelf.locator('[data-library-recent]');
+    if (await recent.isVisible())
+      await expect(recent.locator(':scope > p[role="status"]')).not.toHaveText(
+        'Checking local permissions…'
+      );
+  };
+  await recentSettled();
+  const browseAndInspect = watchHandoff(page, base, { arrival: `${homePage}?panel=songs` });
   await browse.click();
+  await expect(list.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
   await expect(search).toBeFocused();
-  await expect(formerRow).not.toHaveClass(/is-handoff-return/);
-  await expect(shelf.locator('[data-library-entry][aria-pressed="true"]')).toHaveCount(0);
-  await shelf.getByRole('button', { name: 'Inspect Album-1', exact: true }).click();
+  await expect(list.locator('.is-handoff-return')).toHaveCount(0);
+  await expect(list.locator('[data-library-entry][aria-pressed="true"]')).toHaveCount(0);
+  await list.getByRole('button', { name: 'Inspect Album-1', exact: true }).click();
   await expect(resumed.locator('#projectLibraryPaneTitle')).toHaveText('Album-1');
+  // The list opened afresh on this page, so a song opens on its Overview, not
+  // on the Sessions tab the handoff used (home-songs-list).
+  await list.getByRole('tab', { name: 'Sessions', exact: true }).click();
   await expect(resumed).toContainText('No saved goals yet');
   const album1ID = projects.rows.find((row: { name: string }) => row.name === 'Album-1').id;
-  returnAndBrowse([`GET /projects/${album1ID}`, `GET /projects/${album1ID}/sessions`]);
+  browseAndInspect([`GET /projects/${album1ID}`, `GET /projects/${album1ID}/sessions`]);
   await resumed.getByRole('button', { name: 'Plan a session' }).click();
   await planner.getByRole('textbox', { name: 'Session goal' }).fill('Listen for a better intro');
   await planner.getByRole('button', { name: 'Review session' }).click();
@@ -548,6 +679,8 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     before
   );
 
+  // The handoff note is on Team and settings (home-songs-list).
+  await page.goto(teamPath);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.getByRole('button', { name: 'Switch to dark mode' }).click();
@@ -564,44 +697,48 @@ test('the reviewed release resolves a real portfolio offer, then separate review
   await expect(narrowTitle).toBeFocused();
   await expect(narrowTitle).toBeInViewport();
   await expect(resumed).toContainText('Compare two references');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await shot(page, '22d2-handoff-narrow-sessions');
   await page.keyboard.press('Shift+Tab');
   await expect(back).toBeFocused();
   await page.keyboard.press('Enter');
-  const secondRow = shelf.getByRole('button', { name: 'Inspect Album-0', exact: true });
+  const secondRow = list.getByRole('button', { name: 'Inspect Album-0', exact: true });
   await expect(secondRow).toBeFocused();
   await expect(secondRow).toHaveClass(/is-handoff-return/);
   await expect(secondRow).toHaveCSS('animation-name', 'none');
   await expect(secondRow).toHaveCSS('outline-width', '2px');
   await shot(page, '22d3-handoff-narrow-reduced-motion-return');
-  await browse.focus();
-  await page.keyboard.press('Enter');
+  // In the Songs dialog the search box sits above the list (the note's
+  // "Browse songs" that focused it is on Team and settings, above).
+  await search.focus();
   await expect(search).toBeFocused();
-  await shelf.getByRole('button', { name: 'Inspect Album-1', exact: true }).focus();
+  await list.getByRole('button', { name: 'Inspect Album-1', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(narrowTitle).toHaveText('Album-1');
   // The secondary note is a Home-wide target, not a filter/paging result.
+  // Typing applies the search (home-songs-list B3).
   await search.fill('Album-1');
-  await search.press('Enter');
-  await expect(shelf.locator('#projectLibraryCount')).toHaveText('1 of 1 projects');
+  await expect(list.locator('#projectLibraryCount')).toHaveText('1 of 1 projects');
+  await page.goto(teamPath);
   await secondary.focus();
   await page.keyboard.press('Enter');
   await expect(narrowTitle).toHaveText('Album-0');
   await expect(resumed).toContainText('Compare two references');
+  // A link opens the whole list on its song, wherever it falls (home-songs-list
+  // B14): the Album-1 search typed before is not applied, so Back returns to
+  // Album-0's own row rather than to the note on the other page.
   await back.press('Enter');
-  await expect(secondary).toBeFocused();
-  await expect(search).toHaveValue('Album-1');
-  await expect(shelf.locator('.is-handoff-return')).toHaveCount(0);
-  await search.fill('');
-  await search.press('Enter');
-  await expect(shelf.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
+  await expect(secondRow).toBeFocused();
+  await expect(search).toHaveValue('');
+  await expect(list.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
+  await page.goto(teamPath);
   await page.getByRole('button', { name: 'Switch to light mode' }).click();
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.setViewportSize({ width: 1280, height: 900 });
 
   // Metadata labels are explicit user edits, never inferred from the scan or
   // recap. Verify populated results and the independent stage/status filters.
-  await reviewProject(page, 'Album-3');
+  await reviewProject(page, homePage, 'Album-3');
   await page
     .getByRole('dialog', { name: 'Album-3' })
     .getByRole('button', { name: 'Edit project notes' })
@@ -616,44 +753,46 @@ test('the reviewed release resolves a real portfolio offer, then separate review
   await expect(editReview).toContainText('status: active');
   await shot(page, '22g-reviewed-portfolio-explicit-stage-status-review');
   await editReview.getByRole('button', { name: 'Save notes' }).click();
-  await shelf.locator('.project-library-filters > summary').click();
-  await shelf.locator('#projectLibraryStage').selectOption('mixing');
-  await shelf.locator('#projectLibraryStatusFilter').selectOption('active');
-  await shelf.locator('#projectLibraryAvailability').selectOption('available');
-  await shelf.locator('#projectLibraryPriority').selectOption('4');
-  await shelf.locator('#projectLibrarySort').selectOption('priority');
-  await shelf.locator('#projectLibraryDirection').selectOption('desc');
-  await shelf.locator('#projectLibrarySearchForm').getByRole('button', { name: 'Find' }).click();
-  await expect(shelf.locator('#projectLibraryCount')).toHaveText('1 of 1 projects');
-  await expect(shelf.locator('#projectLibraryRows')).toContainText('Album-3');
-  await expect(shelf.locator('#projectLibraryRows').locator('td').nth(2)).toContainText('mixing');
-  await page.getByRole('button', { name: 'Inspect Album-3', exact: true }).click();
-  await page.getByRole('tab', { name: 'Overview', exact: true }).click();
-  await expect(page.locator('#projectLibraryPane')).toContainText('active');
-  await shelf.locator('#projectLibraryStatusFilter').selectOption('unknown');
-  await shelf.locator('#projectLibrarySearchForm').getByRole('button', { name: 'Find' }).click();
-  await expect(shelf.locator('#projectLibraryCount')).toHaveText('0 of 0 projects');
-  await shelf.locator('#projectLibraryStatusFilter').selectOption('active');
-  await shelf.locator('#projectLibraryPriority').selectOption('0');
-  await shelf.locator('#projectLibrarySearchForm').getByRole('button', { name: 'Find' }).click();
-  await expect(shelf.locator('#projectLibraryCount')).toHaveText('0 of 0 projects');
-  await shelf.locator('#projectLibraryPriority').selectOption('4');
-  await shelf.locator('#projectLibraryAvailability').selectOption('unavailable');
-  await shelf.locator('#projectLibrarySearchForm').getByRole('button', { name: 'Find' }).click();
-  await expect(shelf.locator('#projectLibraryCount')).toHaveText('0 of 0 projects');
-  await shelf.locator('#projectLibraryStage').selectOption('');
-  await shelf.locator('#projectLibraryStatusFilter').selectOption('');
-  await shelf.locator('#projectLibraryPriority').selectOption('');
-  await shelf.locator('#projectLibraryAvailability').selectOption('');
-  await shelf.locator('#projectLibrarySearchForm').getByRole('button', { name: 'Find' }).click();
-  await expect(shelf.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
-  await expect(shelf.locator('#projectLibraryRows tr').first()).toContainText('Album-3');
-  await shelf.locator('#projectLibrarySort').selectOption('name');
-  await shelf.locator('#projectLibrarySearchForm').getByRole('button', { name: 'Find' }).click();
-  await expect(shelf.locator('#projectLibraryRows tr').first()).toContainText('Album-4');
-  await shelf.locator('#projectLibraryDirection').selectOption('asc');
-  await shelf.locator('#projectLibrarySearchForm').getByRole('button', { name: 'Find' }).click();
-  await expect(shelf.locator('#projectLibraryRows tr').first()).toContainText('Album-0');
+  await expect(list.locator('#projectLibraryPanel')).toHaveAttribute('aria-busy', 'false');
+  await openFilters(list);
+  await list.locator('#projectLibraryStage').selectOption('mixing');
+  await list.locator('#projectLibraryStatusFilter').selectOption('active');
+  await list.locator('#projectLibraryAvailability').selectOption('available');
+  await list.locator('#projectLibraryPriority').selectOption('4');
+  await list.locator('#projectLibrarySort').selectOption('priority');
+  await list.locator('#projectLibraryDirection').selectOption('desc');
+  await applyFilters(list);
+  await expect(list.locator('#projectLibraryCount')).toHaveText('1 of 1 projects');
+  await expect(list.locator('#projectLibraryRows')).toContainText('Album-3');
+  await list.getByRole('button', { name: 'Inspect Album-3', exact: true }).click();
+  await list.getByRole('tab', { name: 'Overview', exact: true }).click();
+  await expect(list.locator('#projectLibraryPane')).toContainText('active');
+  // The Stage column is gone from the Songs dialog (home-songs-list B6): the
+  // saved stage is read on the song's Overview instead.
+  await expect(list.locator('#projectLibraryPane dt:text-is("Stage") + dd')).toHaveText('mixing');
+  await list.locator('#projectLibraryStatusFilter').selectOption('unknown');
+  await applyFilters(list);
+  await expect(list.locator('#projectLibraryCount')).toHaveText('0 of 0 projects');
+  await list.locator('#projectLibraryStatusFilter').selectOption('active');
+  await list.locator('#projectLibraryPriority').selectOption('0');
+  await applyFilters(list);
+  await expect(list.locator('#projectLibraryCount')).toHaveText('0 of 0 projects');
+  await list.locator('#projectLibraryPriority').selectOption('4');
+  await list.locator('#projectLibraryAvailability').selectOption('unavailable');
+  await applyFilters(list);
+  await expect(list.locator('#projectLibraryCount')).toHaveText('0 of 0 projects');
+  await list.locator('#projectLibraryStage').selectOption('');
+  await list.locator('#projectLibraryStatusFilter').selectOption('');
+  await list.locator('#projectLibraryPriority').selectOption('');
+  await list.locator('#projectLibraryAvailability').selectOption('');
+  await applyFilters(list);
+  await expect(list.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
+  await expect(list.locator('#projectLibraryRows tr').first()).toContainText('Album-3');
+  // A new order or direction applies at once (home-songs-list B3).
+  await list.locator('#projectLibrarySort').selectOption('name');
+  await expect(list.locator('#projectLibraryRows tr').first()).toContainText('Album-4');
+  await list.locator('#projectLibraryDirection').selectOption('asc');
+  await expect(list.locator('#projectLibraryRows tr').first()).toContainText('Album-0');
   await shot(page, '22h-reviewed-portfolio-sort-direction');
 
   // Losing the installed Home provider ends new notes/scans, not the user's
@@ -663,7 +802,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
   expect(albumID).toBeTruthy();
   const savedSessions = await json(await request.get(`${base}/projects/${albumID}/sessions`));
   expect(savedSessions.total).toBe(1);
-  const pausedDetail = page.locator('#projectLibraryPane');
+  const pausedDetail = list.locator('#projectLibraryPane');
   const handoffSessions = `**${base}/projects/${albumID}/sessions`;
   let providerDisabledDuringNavigation = false;
   // The pane has read metadata, but has not yet received its history. Lose
@@ -680,13 +819,14 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     },
     { times: 1 }
   );
+  // The handoff note is on Team and settings; it opens the Songs dialog.
+  await page.goto(teamPath);
   await resume.getByRole('button', { name: 'View session notes', exact: true }).click();
   await expect(pausedDetail).toContainText('Read-only: the Home provider is unavailable.');
   await expect(pausedDetail).toContainText('User recap: Kept the quieter chorus');
   await expect(pausedDetail.getByRole('button', { name: 'Plan a session' })).toHaveCount(0);
   expect(providerDisabledDuringNavigation).toBe(true);
-  await page.reload();
-  await expect(shelf.locator('#projectLibraryStatus')).toContainText('Saved records are readable');
+  await page.goto(teamPath);
   await expect(shelf.locator('#projectLibraryResume')).toContainText('Kept the quieter chorus');
   await expect(shelf.locator('#projectLibraryResume')).toContainText('Print the review mix');
   const readOnlySessions = await json(await request.get(`${base}/projects/${albumID}/sessions`));
@@ -701,6 +841,8 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     .locator('#projectLibraryResume')
     .getByRole('button', { name: 'View session notes', exact: true })
     .click();
+  // The list's status line is in the Songs dialog (home-songs-list).
+  await expect(list.locator('#projectLibraryStatus')).toContainText('Saved records are readable');
   await expect(pausedDetail).toContainText('Catalog only');
   await expect(pausedDetail).toContainText('Read-only: the Home provider is unavailable.');
   await expect(pausedDetail).toContainText('User recap: Kept the quieter chorus');
@@ -713,9 +855,12 @@ test('the reviewed release resolves a real portfolio offer, then separate review
   });
   expect(reenable.ok(), await reenable.text()).toBeTruthy();
   await page.reload();
-  await expect(shelf.locator('#projectLibraryStatus')).not.toContainText(
+  await openSongs(page, homePage);
+  await expect(list.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
+  await expect(list.locator('#projectLibraryStatus')).not.toContainText(
     'Saved records are readable'
   );
+  await page.goto(teamPath);
   await management(page);
   await shelf
     .locator('#projectLibraryRoots')
@@ -728,7 +873,9 @@ test('the reviewed release resolves a real portfolio offer, then separate review
   await expect(narrower).toContainText('Album-0');
   await shot(page, '23-reviewed-portfolio-narrow-scope-review');
   await narrower.getByRole('button', { name: 'Scan metadata' }).click();
-  await expect(shelf.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
+  // Team and settings shows the scan's receipt; the songs are still counted in
+  // the Songs dialog below (home-songs-list).
+  await expect(shelf.locator('#projectLibraryStatus')).toContainText('entries seen');
   expect((await json(await request.get(`${base}/projects`))).total).toBe(5);
 
   // Only an opt-in paired run stages a clean REAPER source export. Installing
@@ -750,9 +897,10 @@ test('the reviewed release resolves a real portfolio offer, then separate review
       })
     );
     const workspacesBefore = (await json(await request.get('/api/workspaces'))).folders;
-    await page.reload();
-    await expect(shelf.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
-    await reviewProject(page, 'Album-3');
+    await page.goto(homePage);
+    await openSongs(page, homePage);
+    await expect(list.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
+    await reviewProject(page, homePage, 'Album-3');
     const eligible = page.getByRole('dialog', { name: 'Album-3' });
     await expect(eligible).toContainText('Installed project roles: REAPER Assistant');
     await expect(eligible).toContainText('Song.rpp');
@@ -765,7 +913,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     expect((await json(await request.get('/api/workspaces'))).folders).toHaveLength(
       workspacesBefore.length
     );
-    await reviewProject(page, 'Album-3');
+    await reviewProject(page, homePage, 'Album-3');
     await page
       .getByRole('dialog', { name: 'Album-3' })
       .getByRole('button', { name: 'Review project setup' })
@@ -861,12 +1009,16 @@ test('the reviewed release resolves a real portfolio offer, then separate review
       songs.map(path => createHash('sha256').update(readFileSync(path)).digest('hex')),
       'opening the project never touched a project file'
     ).toEqual(before);
-    await page.reload();
+    // The handoff note is on Team and settings (home-songs-list).
+    await page.goto(teamPath);
     const afterRestartView = await json(await request.get(`${base}/projects`));
     await expect(
       resume.getByRole('button', { name: 'View session notes', exact: true })
     ).toBeVisible();
-    const connectedHandoff = watchHandoff(page, base);
+    await recentSettled();
+    const connectedHandoff = watchHandoff(page, base, {
+      arrival: `${homePage}?panel=songs&song=${albumID}&tab=sessions`
+    });
     await resume.getByRole('button', { name: 'View session notes', exact: true }).click();
     await expect(resumed).toContainText('Connected workspace');
     await expect(resumed).toContainText('User recap: Kept the quieter chorus');
@@ -875,7 +1027,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     await expect(formerRow).toBeFocused();
     connectedHandoff([`GET /projects/${albumID}`, `GET /projects/${albumID}/sessions`]);
     await shot(page, '25c-connected-handoff-return');
-    await reviewProject(page, 'Album-3');
+    await reviewProject(page, homePage, 'Album-3');
     const linkedDetail = page.getByRole('dialog', { name: 'Album-3' });
     await expect(
       linkedDetail.getByRole('link', { name: 'Open connected workspace' })
@@ -883,12 +1035,14 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     await linkedDetail.getByRole('button', { name: 'Close' }).click();
     // The actual activation-created locator/reference, not the generic browser
     // fixture: Files must resolve this original project and never parse its DAW format.
-    await page.getByRole('tab', { name: 'Files', exact: true }).click();
-    const actualFiles = page.locator('#projectLibraryPane');
+    await list.getByRole('tab', { name: 'Files', exact: true }).click();
+    const actualFiles = list.locator('#projectLibraryPane');
     await expect(actualFiles.getByRole('button', { name: 'Song.rpp', exact: true })).toBeVisible();
     await actualFiles.getByRole('button', { name: 'Song.rpp', exact: true }).click();
     await expect(actualFiles).toContainText('Preview is not supported for this file');
     await shot(page, '25b-activation-created-project-files');
+    // The workspace shortcut is on the handoff note, on Team and settings.
+    await page.goto(teamPath);
     const returnToHome = page.url();
     await shelf
       .locator('#projectLibraryResume')
@@ -900,7 +1054,9 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     await expect(page.locator('body')).not.toContainText('404 page not found');
     await expect(page.locator('body')).toContainText('Album-3');
     await page.goto(returnToHome);
-    await expect(shelf.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
+    await expect(shelf.locator('#projectLibraryResume')).toBeVisible();
+    await openSongs(page, homePage);
+    await expect(list.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
     expect(
       afterRestartView.rows.filter((row: { connection: string }) => row.connection === 'connected')
     ).toHaveLength(1);
@@ -909,16 +1065,17 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     // Home owns queue order and skip receipts. A browser key is only an
     // optional same-tab creator retry; clearing it must not lose the next
     // song after a skip. Each song still needs its own review/confirmation.
-    await management(page);
-    await shelf.getByRole('checkbox', { name: 'Select Album-1', exact: true }).check();
-    await shelf.getByRole('checkbox', { name: 'Select Album-2', exact: true }).check();
-    await shelf.locator('#projectLibraryQueueStart').click();
+    // The selection and the setup queue are in the Songs dialog (home-songs-list).
+    await openSongs(page, homePage);
+    await list.getByRole('checkbox', { name: 'Select Album-1', exact: true }).check();
+    await list.getByRole('checkbox', { name: 'Select Album-2', exact: true }).check();
+    await list.locator('#projectLibraryQueueStart').click();
     const firstInQueue = page.getByRole('dialog', { name: 'Song 1 of 2 · Album-1' });
     await expect(firstInQueue).toContainText('Skipping creates nothing');
     await firstInQueue.getByRole('button', { name: 'Skip this song' }).click();
     const secondInQueue = page.getByRole('dialog', { name: 'Song 2 of 2 · Album-2' });
     await secondInQueue.getByRole('button', { name: 'Pause queue' }).click();
-    await expect(shelf.locator('#projectLibraryQueueStatus')).toContainText('1 of 2 handled');
+    await expect(list.locator('#projectLibraryQueueStatus')).toContainText('1 of 2 handled');
     const savedQueue = await json(await request.get(`${base}/queue`));
     expect(savedQueue.queue).toMatchObject({
       ids: [
@@ -937,10 +1094,12 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     const freshContext = await browser.newContext();
     try {
       const freshPage = await freshContext.newPage();
-      await freshPage.goto(page.url());
-      await management(freshPage);
-      await expect(freshPage.locator('#projectLibraryQueueStatus')).toContainText('1 skipped');
-      await expect(freshPage.locator('#projectLibraryQueueResume')).toBeVisible();
+      // A new context has no base URL: the Home's own page, by its full address.
+      await freshPage.goto(new URL(homePage, page.url()).toString());
+      await freshPage.locator('[data-home-songs]').click();
+      const freshList = songsDialog(freshPage);
+      await expect(freshList.locator('#projectLibraryQueueStatus')).toContainText('1 skipped');
+      await expect(freshList.locator('#projectLibraryQueueResume')).toBeVisible();
       const newHint = await freshPage.evaluate(
         id => sessionStorage.getItem(`ori:library-queue:${id}`),
         homeID
@@ -971,7 +1130,8 @@ test('the reviewed release resolves a real portfolio offer, then separate review
       expect(processIDs).toBeTruthy();
       expect(processIDs?.[1]).not.toBe(processIDs?.[2]);
       await page.reload();
-      await expect(shelf.locator('#projectLibraryQueueStatus')).toContainText('1 skipped');
+      await openSongs(page, homePage);
+      await expect(list.locator('#projectLibraryQueueStatus')).toContainText('1 skipped');
       expect((await json(await request.get(`${base}/queue`))).queue).toMatchObject({
         id: savedQueue.queue.id,
         index: 1,
@@ -983,18 +1143,17 @@ test('the reviewed release resolves a real portfolio offer, then separate review
       expect(
         songs.map(path => createHash('sha256').update(readFileSync(path)).digest('hex'))
       ).toEqual(before);
-      await expect(page.locator('#assistantProgramPage')).toHaveAttribute('aria-busy', 'false');
-      await management(page);
-      await expect(shelf.locator('#projectLibraryQueueResume')).toBeVisible();
-      await shelf.locator('#projectLibraryQueueStatus').scrollIntoViewIfNeeded();
+      await expect(list.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
+      await expect(list.locator('#projectLibraryQueueResume')).toBeVisible();
+      await list.locator('#projectLibraryQueueStatus').scrollIntoViewIfNeeded();
       await shot(page, '39-actual-server-restart-queue-pending');
     }
     await page.evaluate(() => sessionStorage.clear()); // no local queue survives
     await page.reload();
-    await management(page);
-    await expect(shelf.locator('#projectLibraryQueueStatus')).toContainText('1 skipped');
-    await expect(shelf.locator('#projectLibraryQueueResume')).toBeVisible();
-    await shelf.locator('#projectLibraryQueueResume').click();
+    await openSongs(page, homePage);
+    await expect(list.locator('#projectLibraryQueueStatus')).toContainText('1 skipped');
+    await expect(list.locator('#projectLibraryQueueResume')).toBeVisible();
+    await list.locator('#projectLibraryQueueResume').click();
     await page
       .getByRole('dialog', { name: 'Song 2 of 2 · Album-2' })
       .getByRole('button', { name: 'Review this song' })
@@ -1019,27 +1178,24 @@ test('the reviewed release resolves a real portfolio offer, then separate review
       await route.abort('failed');
     });
     await queuedReview.getByRole('button', { name: 'Connect project' }).click();
-    await expect(shelf.locator('#projectLibraryStatus')).toContainText('Queue paused');
+    await expect(list.locator('#projectLibraryStatus')).toContainText('Queue paused');
     await expect
       .poll(async () => {
         const page = await json(await request.get(`${base}/projects`));
         return page.rows.find((row: { id: string }) => row.id === album2ID)?.connection;
       })
       .toBe('connected');
-    await page.getByRole('button', { name: 'Inspect Album-2', exact: true }).click();
-    await page.getByRole('tab', { name: 'Overview', exact: true }).click();
-    await expect(page.locator('#projectLibraryPane')).toContainText('connected');
-    await page.evaluate(() => {
-      const status = document.getElementById('projectLibraryQueueStatus');
-      if (status) scrollTo(0, scrollY + status.getBoundingClientRect().top - 160);
-    });
+    await list.getByRole('button', { name: 'Inspect Album-2', exact: true }).click();
+    await list.getByRole('tab', { name: 'Overview', exact: true }).click();
+    await expect(list.locator('#projectLibraryPane')).toContainText('connected');
+    await list.locator('#projectLibraryQueueStatus').scrollIntoViewIfNeeded();
     await shot(page, '27b-confirmed-project-lost-browser-reply');
     await page.unroute(commitRoute);
     await page.reload();
-    await management(page);
-    await expect(shelf.locator('#projectLibraryQueueResume')).toBeVisible();
-    await shelf.locator('#projectLibraryQueueResume').click();
-    await expect(shelf.locator('#projectLibraryQueueStatus')).toContainText('Choose at least two');
+    await openSongs(page, homePage);
+    await expect(list.locator('#projectLibraryQueueResume')).toBeVisible();
+    await list.locator('#projectLibraryQueueResume').click();
+    await expect(list.locator('#projectLibraryQueueStatus')).toContainText('Choose at least two');
     const firstOutcome = await json(await request.get(`${base}/queue`));
     expect(firstOutcome.queue).toBeUndefined();
     expect(firstOutcome.recent[0]).toMatchObject({
@@ -1048,7 +1204,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
       connected_count: 1,
       skipped_count: 1
     });
-    await expect(shelf.locator('#projectLibraryQueueHistory')).toContainText(
+    await expect(list.locator('#projectLibraryQueueHistory')).toContainText(
       '1 connected · 1 skipped'
     );
     const queueProjects = await json(await request.get(`${base}/projects`));
@@ -1062,8 +1218,9 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     expect(afterQueue).toHaveLength(workspacesBefore.length + 2);
     await shot(page, '28-serial-queue-confirmed-second-song');
     await page.reload();
-    await management(page);
-    await expect(shelf.locator('#projectLibraryQueueResume')).toBeHidden();
+    await openSongs(page, homePage);
+    await expect(list.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
+    await expect(list.locator('#projectLibraryQueueResume')).toBeHidden();
     expect((await json(await request.get(`${base}/projects/${albumID}/sessions`))).total).toBe(1);
 
     // A later separately reviewed rescan finds an alternative .rpp in the
@@ -1072,6 +1229,8 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     const alternate = join(documents, 'Album-4', 'Alternate.rpp');
     writeFileSync(alternate, 'fixture-alternate; metadata-only', { mode: 0o600 });
     const alternateHash = createHash('sha256').update(readFileSync(alternate)).digest('hex');
+    // Scans are folder controls, on Team and settings (home-songs-list).
+    await page.goto(teamPath);
     await management(page);
     await shelf
       .locator('#projectLibraryRoots')
@@ -1085,8 +1244,9 @@ test('the reviewed release resolves a real portfolio offer, then separate review
       'complete scan · 11 entries seen'
     );
     await expect(shelf).toHaveAttribute('aria-busy', 'false');
-    await expect(shelf.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
-    await reviewProject(page, 'Album-4');
+    await openSongs(page, homePage);
+    await expect(list.locator('#projectLibraryCount')).toHaveText('5 of 5 projects');
+    await reviewProject(page, homePage, 'Album-4');
     const ambiguous = page.getByRole('dialog', { name: 'Album-4' });
     await expect(ambiguous).toContainText('Choose the authoritative project file');
     await expect(ambiguous).toContainText('Alternate.rpp');
@@ -1110,7 +1270,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     expect(createHash('sha256').update(readFileSync(alternate)).digest('hex')).toBe(alternateHash);
 
     // The same Home owns user notes even for a catalog-only, ambiguous song.
-    await reviewProject(page, 'Album-4');
+    await reviewProject(page, homePage, 'Album-4');
     await page
       .getByRole('dialog', { name: 'Album-4' })
       .getByRole('button', { name: 'Edit project notes' })
@@ -1146,9 +1306,9 @@ test('the reviewed release resolves a real portfolio offer, then separate review
         return state.fields.purpose;
       })
       .toBe('Record a scratch vocal');
-    await page.getByRole('button', { name: 'Inspect Album-4', exact: true }).click();
-    await page.getByRole('tab', { name: 'Overview', exact: true }).click();
-    const savedNotes = page.locator('#projectLibraryPane');
+    await list.getByRole('button', { name: 'Inspect Album-4', exact: true }).click();
+    await list.getByRole('tab', { name: 'Overview', exact: true }).click();
+    const savedNotes = list.locator('#projectLibraryPane');
     await expect(
       savedNotes.locator('dd[aria-label="Next action not known or not set"]')
     ).toBeVisible();
@@ -1164,7 +1324,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     await savedNotes.getByRole('button', { name: 'Back to projects' }).click();
     const milestoneID = savedFields.milestones[0].id;
     await page.reload();
-    await reviewProject(page, 'Album-4');
+    await reviewProject(page, homePage, 'Album-4');
     await page
       .getByRole('dialog', { name: 'Album-4' })
       .getByRole('button', { name: 'Edit project notes' })
@@ -1199,7 +1359,9 @@ test('the reviewed release resolves a real portfolio offer, then separate review
 
     // Disconnecting discovery is not a project revoke or deletion. Cancel is
     // inert; confirmation ends future root reads but retains saved Home notes
-    // and the independently reviewed Album-3/Album-2 workspace links.
+    // and the independently reviewed Album-3/Album-2 workspace links. The
+    // linked folders are on Team and settings (home-songs-list).
+    await page.goto(teamPath);
     await management(page);
     await shelf.locator('#projectLibraryRoots').getByRole('button', { name: 'Disconnect' }).click();
     const disconnect = page.getByRole('dialog', { name: 'Disconnect this discovery folder?' });
@@ -1227,22 +1389,24 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     expect(blockedSetup.state).toBe('revoked_source');
     const linkedSetup = await json(await request.get(`${base}/projects/${albumID}/activation`));
     expect(linkedSetup).toMatchObject({ state: 'connected', workspace_id: committed.workspace_id });
-    await page.getByRole('button', { name: 'Inspect Album-3', exact: true }).click();
-    await page.getByRole('tab', { name: 'Files', exact: true }).click();
-    await expect(
-      page.locator('#projectLibraryPane').getByRole('button', { name: 'Song.rpp', exact: true })
-    ).toBeVisible(); // Independent child grant survives the real discovery revocation.
-    await shot(page, '31b-child-files-after-discovery-revocation');
+    // The workspace shortcut stays on the handoff note, on Team and settings.
     await expect(
       shelf.locator('#projectLibraryResume').getByRole('button', { name: 'Open Album-3 workspace' })
     ).toBeVisible();
+    await openSongs(page, homePage);
+    await list.getByRole('button', { name: 'Inspect Album-3', exact: true }).click();
+    await list.getByRole('tab', { name: 'Files', exact: true }).click();
+    await expect(
+      list.locator('#projectLibraryPane').getByRole('button', { name: 'Song.rpp', exact: true })
+    ).toBeVisible(); // Independent child grant survives the real discovery revocation.
+    await shot(page, '31b-child-files-after-discovery-revocation');
     expect(
       (await json(await request.get(`${base}/projects/${savedEntry.id}`))).fields
     ).toMatchObject({
       purpose: 'Record a scratch vocal',
       milestones: [{ id: milestoneID, complete: true }]
     });
-    await reviewProject(page, 'Album-4');
+    await reviewProject(page, homePage, 'Album-4');
     const revokedDetails = page.getByRole('dialog', { name: 'Album-4' });
     await expect(revokedDetails).toContainText('Discovery consent ended');
     await revokedDetails.getByRole('button', { name: 'Plan a session' }).click();
@@ -1255,6 +1419,9 @@ test('the reviewed release resolves a real portfolio offer, then separate review
       .getByRole('dialog', { name: 'Save this goal?' })
       .getByRole('button', { name: 'Save goal' })
       .click();
+    await expect(list.locator('#projectLibraryStatus')).toContainText('Goal saved');
+    // The saved goal leads the handoff note on Team and settings (home-songs-list).
+    await page.goto(teamPath);
     await expect(shelf.locator('#projectLibraryResume')).toContainText(
       'Review my saved notes without the folder'
     );
@@ -1305,7 +1472,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     ).toBe(beforeSuggestion.fields.next_action);
     // A deep link arriving from elsewhere loads a new document, unlike a
     // same-document hash update which should not replay arrival focus.
-    await page.goto(`${homePath}#projectLibraryProposals`);
+    await page.goto(`${teamPath}#projectLibraryProposals`);
     await page.reload();
     const suggestions = page.locator('#projectLibraryProposals');
     await expect(suggestions.locator('#projectLibraryProposalsTitle')).toBeFocused();
@@ -1365,8 +1532,10 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     const navSuggestions = page.locator('#projectLibraryProposals');
     await expect(navSuggestions).toContainText('No setup was reviewed or authorized');
     await navSuggestions.getByRole('button', { name: 'View Album-4 setup options' }).click();
-    const navDetails = page.locator('#projectLibraryPane');
-    await page.getByRole('tab', { name: 'Overview', exact: true }).click();
+    // It opens the Songs dialog on that song (home-songs-list B14).
+    const navDetails = list.locator('#projectLibraryPane');
+    await expect(list.locator('#projectLibraryPaneTitle')).toHaveText('Album-4');
+    await list.getByRole('tab', { name: 'Overview', exact: true }).click();
     await expect(navDetails).toContainText('revoked source');
     await expect(navDetails.getByRole('button', { name: 'Review project setup' })).toHaveCount(0);
     await shot(page, '38-reviewed-manager-navigation-revoked');
@@ -1374,6 +1543,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     expect((await json(await request.get('/api/workspaces'))).folders.length).toBe(
       childCountBeforeNavigation
     );
+    await page.goto(teamPath);
     await expect(shelf.locator('#projectLibraryResume')).toContainText(
       'Review my saved notes without the folder'
     );
@@ -1631,10 +1801,12 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     // A revoked root blocks project review, not an explicit queue Skip. Save
     // the later Album-4 item, then forget it separately below and require a
     // second Skip rather than silently deleting the remaining queue order.
-    await management(page);
-    await shelf.getByRole('checkbox', { name: 'Select Album-1', exact: true }).check();
-    await shelf.getByRole('checkbox', { name: 'Select Album-4', exact: true }).check();
-    await shelf.locator('#projectLibraryQueueStart').click();
+    // The selection and the queue are in the Songs dialog (home-songs-list).
+    const songsPanel = list.locator('#projectLibraryPanel');
+    await openSongs(page, homePage);
+    await list.getByRole('checkbox', { name: 'Select Album-1', exact: true }).check();
+    await list.getByRole('checkbox', { name: 'Select Album-4', exact: true }).check();
+    await list.locator('#projectLibraryQueueStart').click();
     const revokedQueue = page.getByRole('dialog', { name: 'Song 1 of 2 · Album-1' });
     await expect(revokedQueue).toContainText('Project setup is unavailable');
     await expect(revokedQueue.getByRole('button', { name: 'Review this song' })).toHaveCount(0);
@@ -1642,9 +1814,9 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     await expect(revokedQueue.getByRole('button', { name: 'Pause queue' })).toBeFocused();
     await revokedQueue.getByRole('button', { name: 'Pause queue' }).press('Enter');
     expect((await json(await request.get(`${base}/queue`))).queue).toMatchObject({ index: 0 });
-    await expect(shelf).toHaveAttribute('aria-busy', 'false');
-    await expect(shelf.locator('#projectLibraryQueueResume')).toBeEnabled();
-    await shelf.locator('#projectLibraryQueueResume').press('Enter');
+    await expect(songsPanel).toHaveAttribute('aria-busy', 'false');
+    await expect(list.locator('#projectLibraryQueueResume')).toBeEnabled();
+    await list.locator('#projectLibraryQueueResume').press('Enter');
     await expect(page.getByRole('dialog', { name: 'Song 1 of 2 · Album-1' })).toBeVisible();
     await page
       .getByRole('dialog', { name: 'Song 1 of 2 · Album-1' })
@@ -1657,7 +1829,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
       index: 1,
       skipped: [afterDisconnect.rows.find((r: { name: string }) => r.name === 'Album-1')?.id]
     });
-    await reviewProject(page, 'Album-4');
+    await reviewProject(page, homePage, 'Album-4');
     await page
       .getByRole('dialog', { name: 'Album-4' })
       .getByRole('button', { name: 'Review forgetting this Home record' })
@@ -1669,7 +1841,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     await shot(page, '32-reviewed-historical-record-forget-impact');
     await forget.getByRole('button', { name: 'Cancel' }).press('Enter');
     expect((await json(await request.get(`${base}/projects`))).total).toBe(5);
-    await reviewProject(page, 'Album-4');
+    await reviewProject(page, homePage, 'Album-4');
     await page
       .getByRole('dialog', { name: 'Album-4' })
       .getByRole('button', { name: 'Review forgetting this Home record' })
@@ -1678,7 +1850,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
       .getByRole('dialog', { name: 'Forget Album-4 from this Home?' })
       .getByRole('button', { name: 'Forget saved Home record' })
       .press('Enter');
-    await expect(shelf.locator('#projectLibraryCount')).toHaveText('4 of 4 projects');
+    await expect(list.locator('#projectLibraryCount')).toHaveText('4 of 4 projects');
     expect((await json(await request.get(`${base}/projects`))).total).toBe(4);
     expect((await json(await request.get(`${base}/queue`))).queue).toMatchObject({
       index: 1,
@@ -1687,7 +1859,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
         savedEntry.id
       ]
     });
-    await shelf.locator('#projectLibraryQueueResume').click();
+    await list.locator('#projectLibraryQueueResume').click();
     const forgottenQueue = page.getByRole('dialog', {
       name: 'Song 2 of 2 · No longer in this Home library'
     });
@@ -1696,44 +1868,44 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     await shot(page, '35-forgotten-queue-skip-only');
     await expect(forgottenQueue.getByRole('button', { name: 'Pause queue' })).toBeFocused();
     await forgottenQueue.getByRole('button', { name: 'Skip this song' }).press('Enter');
-    await expect(shelf.locator('#projectLibraryQueueResume')).toBeHidden();
+    await expect(list.locator('#projectLibraryQueueResume')).toBeHidden();
     const secondOutcome = await json(await request.get(`${base}/queue`));
     expect(secondOutcome.queue).toBeUndefined();
     expect(secondOutcome.recent.slice(0, 2)).toMatchObject([
       { status: 'complete', selected_count: 2, connected_count: 0, skipped_count: 2 },
       { status: 'complete', selected_count: 2, connected_count: 1, skipped_count: 1 }
     ]);
-    await expect(shelf.locator('#projectLibraryQueueHistory')).toContainText(
+    await expect(list.locator('#projectLibraryQueueHistory')).toContainText(
       '0 connected · 2 skipped'
     );
 
     // A provider loss cannot authorize new setup/skip, but the owner must
     // still be able to discard *only* the pending Home navigation metadata.
-    await shelf.getByRole('checkbox', { name: 'Select Album-0', exact: true }).check();
-    await shelf.getByRole('checkbox', { name: 'Select Album-1', exact: true }).check();
-    await shelf.locator('#projectLibraryQueueStart').click();
+    await list.getByRole('checkbox', { name: 'Select Album-0', exact: true }).check();
+    await list.getByRole('checkbox', { name: 'Select Album-1', exact: true }).check();
+    await list.locator('#projectLibraryQueueStart').click();
     await page
       .getByRole('dialog', { name: 'Song 1 of 2 · Album-0' })
       .getByRole('button', { name: 'Pause queue' })
       .click();
-    await expect(shelf).toHaveAttribute('aria-busy', 'false');
+    await expect(songsPanel).toHaveAttribute('aria-busy', 'false');
     const disableForQueue = await request.post('/api/plugins/music-project-management/disable', {
       headers: { 'X-Requested-With': 'XMLHttpRequest' }
     });
     expect(disableForQueue.ok(), await disableForQueue.text()).toBeTruthy();
     await page.reload();
-    await management(page);
-    await expect(shelf.locator('#projectLibraryQueueStatus')).toContainText('0 of 2 handled');
-    await expect(shelf.locator('#projectLibraryQueueResume')).toBeDisabled();
-    await shelf.locator('#projectLibraryQueueStatus').scrollIntoViewIfNeeded();
+    await openSongs(page, homePage);
+    await expect(list.locator('#projectLibraryQueueStatus')).toContainText('0 of 2 handled');
+    await expect(list.locator('#projectLibraryQueueResume')).toBeDisabled();
+    await list.locator('#projectLibraryQueueStatus').scrollIntoViewIfNeeded();
     await shot(page, '36-provider-disabled-queue-discard');
-    await shelf.locator('#projectLibraryQueueDiscard').click();
+    await list.locator('#projectLibraryQueueDiscard').click();
     const discardReview = page.getByRole('dialog', { name: 'Discard this review queue?' });
     await expect(discardReview).toContainText(
       'Any project you separately confirmed stays connected'
     );
     await discardReview.getByRole('button', { name: 'Discard queue' }).click();
-    await expect(shelf.locator('#projectLibraryQueueResume')).toBeHidden();
+    await expect(list.locator('#projectLibraryQueueResume')).toBeHidden();
     const discardedOutcome = await json(await request.get(`${base}/queue`));
     expect(discardedOutcome.queue).toBeUndefined();
     expect(discardedOutcome.recent.slice(0, 3)).toMatchObject([
@@ -1741,16 +1913,18 @@ test('the reviewed release resolves a real portfolio offer, then separate review
       { status: 'complete', connected_count: 0, skipped_count: 2 },
       { status: 'complete', connected_count: 1, skipped_count: 1 }
     ]);
-    await expect(shelf.locator('#projectLibraryQueueHistory')).toContainText(
+    await expect(list.locator('#projectLibraryQueueHistory')).toContainText(
       'Unreviewed songs were not activated'
     );
-    await shelf.locator('#projectLibraryQueueHistory').scrollIntoViewIfNeeded();
+    await list.locator('#projectLibraryQueueHistory').scrollIntoViewIfNeeded();
     await shot(page, '37-reviewed-queue-outcome-history');
     const reenableAfterQueue = await request.post('/api/plugins/music-project-management/enable', {
       headers: { 'X-Requested-With': 'XMLHttpRequest' }
     });
     expect(reenableAfterQueue.ok(), await reenableAfterQueue.text()).toBeTruthy();
-    await page.reload();
+    // The handoff note is on Team and settings (home-songs-list).
+    await page.goto(teamPath);
+    await expect(shelf.locator('#projectLibraryResume')).toBeVisible();
     await expect(shelf.locator('#projectLibraryResume')).not.toContainText(
       'Review my saved notes without the folder'
     );
@@ -1773,7 +1947,8 @@ test('the reviewed release resolves a real portfolio offer, then separate review
   );
   expect(continuations.continuations).toMatchObject([{ offer_id: offerID, state: 'ready' }]);
   expect(JSON.stringify(continuations)).not.toContain(documents);
-  const homeRoute = new URL(page.url()).pathname;
+  // Folder setup is on Team and settings (home-songs-list).
+  const homeRoute = teamPath;
   const reopenBare = async () => {
     const bare = await page.context().newPage();
     const libraryPosts: string[] = [];

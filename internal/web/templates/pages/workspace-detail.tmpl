@@ -1374,6 +1374,11 @@
   <!-- Shared modals (includes Add Agent modal used by Assistant) -->
   {{template "modals.tmpl" .}}
 
+  <!-- A Home's song list (home-songs-list). Inert until a Home's Songs button
+       clones it into the page (home-songs.js), so no other workspace page
+       holds its ids. -->
+  <template id="projectLibrarySongsTemplate">{{template "project-library-songs.tmpl" .}}</template>
+
   {{if .Extra.IsPersonalHQ}}
   <!-- Brief settings, opened from the Daily Brief station's panel. Only the
        designated Personal HQ has that station. -->

@@ -35,6 +35,10 @@ func BenchmarkQuery_PersistedThousandRecords(b *testing.B) {
 	warm, closeWarm := fixture.open(b)
 	b.Cleanup(closeWarm)
 	middle, last := pageCursors(b, warm, fixture.scope)
+	// A Home's Songs list sorts and ranges by a number column (home-songs-list
+	// B18: 95% within 250 ms at 1,000 songs, 25 a page, 50 at most).
+	low, high := 100.0, 130.0
+	tempo := []ColumnRange{{Column: columnTempo, Min: &low, Max: &high}}
 	shapes := []struct {
 		name   string
 		cold   bool
@@ -45,6 +49,9 @@ func BenchmarkQuery_PersistedThousandRecords(b *testing.B) {
 		{"warm_middle_page", false, Search{PageSize: 50, Cursor: middle}},
 		{"warm_last_page", false, Search{PageSize: 50, Cursor: last}},
 		{"warm_no_match", false, Search{Text: "no such project"}},
+		{"cold_column_sort_and_range", true, Search{PageSize: 50, Sort: columnTempo, Direction: "desc", Ranges: tempo}},
+		{"warm_column_sort", false, Search{PageSize: 50, Sort: columnLength, Direction: "asc"}},
+		{"warm_column_range", false, Search{PageSize: 50, Ranges: tempo}},
 	}
 	for _, shape := range shapes {
 		b.Run(shape.name, func(b *testing.B) {

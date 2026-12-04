@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { STAGE_LABELS, STATUS_LABELS, stageLabel, statusLabel } from './field-labels.js';
 
+// The list's filters live in the Home's Songs dialog (home-songs-list).
 const template = readFileSync(
-  new URL('../../../templates/pages/workspace-assistant.tmpl', import.meta.url),
+  new URL('../../../templates/components/project-library-songs.tmpl', import.meta.url),
   'utf8'
 );
 
