@@ -1,7 +1,10 @@
 package projectlibrary
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -24,6 +27,11 @@ const (
 	// (folderHeadingSource, sourceSection): one heading per place, named as
 	// Files names it.
 	GroupFolder = "folder"
+	// GroupTags puts each song under each of its tags in the Home's tags field
+	// (home-songs-style): one heading per tag, tags that are the same (TagKey)
+	// under one, so a song with three tags sits under three headings. Only a
+	// read with the Home's tags field (Search.TagsField) may ask for it.
+	GroupTags = "tags"
 	// HeadingNone is the last heading: the songs with no value to group by.
 	HeadingNone = "none"
 	// maxThroughPages bounds a first page that runs on to show Search.Song.
@@ -60,6 +68,11 @@ func normalizeGroup(q *Search) error {
 	case "", "none":
 		q.Group = ""
 	case GroupYear, GroupFolder:
+	case GroupTags:
+		// A Home whose words declare no tags field has nothing to group by.
+		if q.TagsField == "" {
+			return ErrConflict
+		}
 	default:
 		return ErrConflict
 	}
@@ -119,33 +132,72 @@ func folderHeadingSource(entry Entry, roots map[string]Root, inactive map[string
 	return latestObservation(entry)
 }
 
-// listGroups names each row's heading and counts the headings over the whole
+// tagHeadingID is a tag's heading ID: opaque, since a tag has spaces and
+// capitals a heading ID may not, and the same for every spelling of it.
+func tagHeadingID(value string) string {
+	sum := sha256.Sum256([]byte(TagKey(value)))
+	return "tag-" + hex.EncodeToString(sum[:12])
+}
+
+// rowHeadings are the headings one row sits under: one for a year or a
+// folder, one per tag for the tags (HeadingNone without a value).
+func rowHeadings(row SearchRow, query Search, location *time.Location, folders map[string]*FolderSection) []SearchGroup {
+	switch query.Group {
+	case GroupYear:
+		if key := yearHeading(row.LastSavedAt, location); key != HeadingNone {
+			return []SearchGroup{{ID: key, Label: key}}
+		}
+	case GroupFolder:
+		if section := folders[row.ID]; section != nil {
+			return []SearchGroup{{ID: section.ID, Label: section.Label, FolderLabel: section.RootLabel}}
+		}
+	case GroupTags:
+		if len(row.Tags) > 0 {
+			headings := make([]SearchGroup, 0, len(row.Tags))
+			for _, tag := range row.Tags {
+				headings = append(headings, SearchGroup{ID: tagHeadingID(tag), Label: tag})
+			}
+			return headings
+		}
+	}
+	return []SearchGroup{{ID: HeadingNone}}
+}
+
+// listGroups names each row's headings and counts the headings over the whole
 // sorted list. Years run newest first; folders in name order (as Files orders
-// them), one name in two places by its linked folder; HeadingNone is last.
+// them), one name in two places by its linked folder; tags A to Z, each named
+// in the spelling most of its songs hold; HeadingNone is last. A song sits
+// under each of its tags, so tag counts may add up to more than the list.
 // folders holds each row's folder heading, by entry ID, for GroupFolder.
-func listGroups(rows []SearchRow, query Search, folders map[string]*FolderSection) ([]SearchGroup, []string) {
+func listGroups(rows []SearchRow, query Search, folders map[string]*FolderSection) ([]SearchGroup, [][]string) {
 	location := groupLocation(query.TimeZone)
-	keys := make([]string, len(rows))
+	keys := make([][]string, len(rows))
 	byID := map[string]*SearchGroup{}
+	spellings := map[string]tagTally{}
 	var order []string
 	for i, row := range rows {
-		group := SearchGroup{ID: HeadingNone}
-		switch query.Group {
-		case GroupYear:
-			if key := yearHeading(row.LastSavedAt, location); key != HeadingNone {
-				group = SearchGroup{ID: key, Label: key}
+		for _, group := range rowHeadings(row, query, location, folders) {
+			keys[i] = append(keys[i], group.ID)
+			if query.Group == GroupTags && group.ID != HeadingNone {
+				if spellings[group.ID] == nil {
+					spellings[group.ID] = tagTally{}
+				}
+				spellings[group.ID].add(group.Label)
 			}
-		case GroupFolder:
-			if section := folders[row.ID]; section != nil {
-				group = SearchGroup{ID: section.ID, Label: section.Label, FolderLabel: section.RootLabel}
+			if byID[group.ID] == nil {
+				group := group
+				byID[group.ID] = &group
+				order = append(order, group.ID)
 			}
+			byID[group.ID].Count++
 		}
-		keys[i] = group.ID
-		if byID[group.ID] == nil {
-			byID[group.ID] = &group
-			order = append(order, group.ID)
+	}
+	// A hand-edited library may hold two spellings of one tag: its heading
+	// shows the one most of its songs hold.
+	for id, tally := range spellings {
+		for key := range tally {
+			byID[id].Label, _ = tally.spelling(key)
 		}
-		byID[group.ID].Count++
 	}
 	names := map[string]int{}
 	for _, id := range order {
@@ -193,11 +245,18 @@ func groupedPage(page *SearchPage, rows []SearchRow, query Search, cursor pageCu
 	page.Group, page.Groups = query.Group, groups
 	heading := query.Heading
 	if heading == "" && query.Song != "" {
+		// The first heading, in heading order, that holds the song.
 		for i, row := range rows {
-			if row.ID == query.Song {
-				heading = keys[i]
-				break
+			if row.ID != query.Song {
+				continue
 			}
+			for _, group := range groups {
+				if slices.Contains(keys[i], group.ID) {
+					heading = group.ID
+					break
+				}
+			}
+			break
 		}
 	}
 	if heading == "" && len(groups) > 0 {
@@ -206,7 +265,7 @@ func groupedPage(page *SearchPage, rows []SearchRow, query Search, cursor pageCu
 	in := make([]SearchRow, 0, len(rows))
 	through := -1
 	for i, row := range rows {
-		if keys[i] != heading {
+		if !slices.Contains(keys[i], heading) {
 			continue
 		}
 		if row.ID == query.Song && cursor.LastID == "" {

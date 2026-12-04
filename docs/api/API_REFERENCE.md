@@ -3364,7 +3364,7 @@ An uninitialized library returns `{"initialized": false, "digest": null, "ready_
 
 Library upkeep (PRD `library-upkeep`): `last_complete_scan_at` is when the newest **complete** scan of a connected root finished (omitted when there is none; a partial or failed scan never moves it). The digest may also carry `moved` (songs this scan found at a new folder and relinked to their record) and `relink_conflicts` (folders left alone because more than one record matched); both are omitted when zero. Search rows (`GET …/library/projects`) and the detail row carry `moved: { root_id, relative_folder, from_root_id, from_relative_folder }` while the root's newest complete scan is the one that found the move.
 
-### Set Stage, Status or Priority for Several Songs
+### Set Stage, Status, Priority or Tags for Several Songs
 
 **Endpoint:** `POST /api/workspaces/{workspaceID}/assistant-program/library/projects/fields/bulk`
 
@@ -3376,7 +3376,7 @@ Library upkeep (PRD `library-upkeep`): `last_complete_scan_at` is when the newes
 }
 ```
 
-Owner only, strict JSON. `entries`: 1–100 unique songs, each with the fields revision the shelf showed. `patch` may name only `stage`, `status`, `priority` (0–5) or `clear_priority`; anything else, an empty patch, or `priority` with `clear_priority` is `400`. There is no review step. Each song is updated or skipped on its own, in one Home update:
+Owner only, strict JSON. `entries`: 1–100 unique songs, each with the fields revision the shelf showed. `patch` may name only `stage`, `status`, `priority` (0–5), `clear_priority` and `tags`; anything else (`extra` included), an empty patch, or `priority` with `clear_priority` is `400`. `tags: { id, add?, remove?, set? }` (home-songs-style) changes the Home's declared tags field (kind `tags`): `add` appends tags a song does not hold yet, `remove` takes tags away (matched with capitals, `#` and spaces aside), and `set` (what Undo sends) replaces a song's tags and cannot be combined with the others; every other plugin field stays as each song has it. A tag is 1–32 characters, no comma; a song holds at most 8, and one that would hold more is skipped with `too_many_tags`. An `id` that is not the Home's tags field, or a Home whose words declare none (its package turned off included), is `400`. Tags are stored with a leading `#` dropped, trimmed and inner spaces collapsed, in the spelling the Home's other songs already use for the same tag. The selected song's pane sends one entry. There is no review step. Each song is updated or skipped on its own, in one Home update:
 
 ```json
 {
@@ -3386,7 +3386,9 @@ Owner only, strict JSON. `entries`: 1–100 unique songs, each with the fields r
 }
 ```
 
-`reason` is `revision_changed` (edited since the shelf loaded) or `not_found`. The same `idempotency_key` with the same request returns the first outcome with `"replay": true`; with a different request, or once its outcome has aged out (the last 16 are kept), it is `409`.
+`reason` is `revision_changed` (edited since the shelf loaded), `not_found` or `too_many_tags`. The same `idempotency_key` with the same request returns the first outcome with `"replay": true`; with a different request, or once its outcome has aged out (the last 16 are kept), it is `409`. Each `fields` shows the song's declared plugin fields in `extra`.
+
+The owner's list (`GET …/library/projects?folder_sections=1`) of a Home whose words declare a tags field carries each row's `tags` and, on the page, `tags: [{ value, count }]`: every tag in use over all the Home's songs (not only the filtered rows), one per tag, with how many songs hold it, most used first; `group=tags` groups by them. The agent read carries neither. A fields suggestion naming the tags field is refused with a message that only the owner sets it, and the Edit dialog's `patch.extra` may not name it (`409`; its stored tags are carried over).
 
 ### Readings of the Fed Folders
 

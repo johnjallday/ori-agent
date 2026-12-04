@@ -58,6 +58,8 @@ func refuseOwnerOnlyFields(raw string) error {
 // fieldsSuggestionError words a store refusal for the agent.
 func fieldsSuggestionError(err error) error {
 	switch {
+	case errors.Is(err, projectlibrary.ErrOwnerOnlyField):
+		return fmt.Errorf("suggestion not saved: extra names the card's tags field, which only the owner sets; suggest the other declared fields instead")
 	case errors.Is(err, projectlibrary.ErrUndeclaredField):
 		return fmt.Errorf("suggestion not saved: extra names a field this Home's package does not declare, or gives a text field more than one line")
 	case errors.Is(err, projectlibrary.ErrDuplicateProposal):

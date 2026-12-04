@@ -14,7 +14,7 @@ The dialog opens with the cursor in the search box, newest save first unless a r
 
 Search and advanced filters run against the whole catalog before paging (25 rows by default, maximum 50 per page). **More projects** loads another page without selecting its entries. At widths up to 900 CSS pixels the pane replaces the list; **Back to projects** restores row focus and list position. Native table, button, checkbox and tab semantics are used rather than an incomplete ARIA grid; headings are native buttons with `aria-sort`.
 
-**Group by** (home-songs-group) puts the list under headings: **None** (the list as above, the default), **Year** or **Folder**. **Year** is the year each song was last saved, newest first, with **No save date** last; the year is read in the browser's own time zone (`time_zone`, the IANA name), because the row's "Last saved" is shown in it, so a song sits under the year its row shows. **Folder** is the folder Files nests the song under (`folderHeadingSource` → `sourceSection`: a confirmed reading's group, else the first folder above the song in its linked folder; a song whose linked folder is away or disconnected keeps the folder it was last seen in, and a song seen in two linked folders has none, as in Files), in name order, with **Not in a folder** last. A folder heading is its place, not its name: two folders of one name are two headings, each with its linked folder's name beside it, as in Files; its ID is opaque and no path is sent or accepted. The server builds the headings from the whole filtered list: every grouped answer carries `group`, every heading with its count (`groups: [{id, label, count, folder_label?, shared_name?}]`, adding up to `total`) and the songs of one heading (`heading`), in the list's sort and direction. A request names the heading to read (`heading`); without one it is the first heading, or the one holding `song` (a link's or the selected song), running on to the page that shows that song (at most 20 pages). `group`, `heading` and `time_zone` enter the cursor digest, so **More projects** inside a heading refuses a page loaded under another grouping, heading or zone, and a first page whose `revision` differs from the headings' makes the page read the list again (keeping the open headings and opening the one pressed). Only the owner's own read (`folder_sections=1`) groups; the agent read refuses it, so the manager's search tool gained no parameter and `SearchPage` no field it sends. While the search box has text the list is flat and **Enter** opens its first row. Each heading is a native button with `aria-expanded` and its count; closing it forgets its loaded songs, so **Select loaded projects** selects what is shown, and the selection stays. A metadata re-read (a bulk edit, its Undo) keeps the open headings and their pages.
+**Group by** (home-songs-group) puts the list under headings: **None** (the list as above, the default), **Year** or **Folder**, and on a Home whose words declare a tags field the tags under their declared name (home-songs-style, `group=tags`): one heading per tag, tags that are the same (capitals, `#` and spaces aside) under one, named in the spelling most of its songs hold, A to Z by natural order, with **No <tags>** last; a song sits under each of its tags, so heading counts may add up to more than `total`, and the page's loaded rows count a song once. Its ID is opaque (`tag-` and a hash of the tag's key); `song` opens the first heading, in heading order, that holds it. The server accepts `group=tags` only on a read that carries the Home's tags field (`409` otherwise, so a Home without one, or whose package is turned off, refuses it), and the page drops the choice from the select when the words lose the tags; a list grouped by them that gets that `409` reads the words again and shows the list ungrouped. A metadata re-read also opens the closed heading that now holds the selected song. **Year** is the year each song was last saved, newest first, with **No save date** last; the year is read in the browser's own time zone (`time_zone`, the IANA name), because the row's "Last saved" is shown in it, so a song sits under the year its row shows. **Folder** is the folder Files nests the song under (`folderHeadingSource` → `sourceSection`: a confirmed reading's group, else the first folder above the song in its linked folder; a song whose linked folder is away or disconnected keeps the folder it was last seen in, and a song seen in two linked folders has none, as in Files), in name order, with **Not in a folder** last. A folder heading is its place, not its name: two folders of one name are two headings, each with its linked folder's name beside it, as in Files; its ID is opaque and no path is sent or accepted. The server builds the headings from the whole filtered list: every grouped answer carries `group`, every heading with its count (`groups: [{id, label, count, folder_label?, shared_name?}]`, adding up to `total`) and the songs of one heading (`heading`), in the list's sort and direction. A request names the heading to read (`heading`); without one it is the first heading, or the one holding `song` (a link's or the selected song), running on to the page that shows that song (at most 20 pages). `group`, `heading` and `time_zone` enter the cursor digest, so **More projects** inside a heading refuses a page loaded under another grouping, heading or zone, and a first page whose `revision` differs from the headings' makes the page read the list again (keeping the open headings and opening the one pressed). Only the owner's own read (`folder_sections=1`) groups; the agent read refuses it, so the manager's search tool gained no parameter and `SearchPage` no field it sends. While the search box has text the list is flat and **Enter** opens its first row. Each heading is a native button with `aria-expanded` and its count; closing it forgets its loaded songs, so **Select loaded projects** selects what is shown, and the selection stays. A metadata re-read (a bulk edit, its Undo) keeps the open headings and their pages.
 
 ### The Songs dialog's links and its two surfaces
 
@@ -644,3 +644,82 @@ Home's snapshot, it asks for one call only when the work changed what the
 project needs next, what blocks it or what it will deliver, and says the owner
 accepts suggestions. It is a hint, not authority, and adds no run or schedule;
 the post-scan turn's prompt is unchanged.
+
+## Song tags (home-songs-style)
+
+A plugin may declare one **tags** field on its project card: a few short
+values per song in the owner's own words (hiphop, beat, melodic), which Ori
+offers back, adds to or removes from many songs at once and groups the Songs
+list by. The music plugin declares it as Tags. This section is the
+cross-repository contract, frozen 2026-12-04 (first as a single Style label;
+switched to tags the same day, before any release, at the owner's request);
+only the Ori integration owner changes it.
+
+**Host feature.** `project_card_tags_field_v1`, declared last in
+`internal/plugin/surface_descriptor.go`. A manifest whose card declares a tags
+field must require it; an Ori without it refuses the whole manifest before the
+strict decode (from this build on, the refusal names the missing feature). Ori
+keeps advertising every feature it advertised before.
+
+**Declaration.** In `project_card.fields`:
+`{"id": "tags", "label": "Tags", "kind": "tags"}`. `kind: "tags"` joins `text`
+and `list`; a card declares at most one. The id and label follow the existing
+field rules. Ori acts on the kind, never on the plugin's name or the id, and
+every word it adds is built from the declared name, a plural ("No tags", "Add
+to tags", "Remove from tags"); a chip's `#` is decoration.
+
+**Value.** `Fields.extra[id]` holds 1 to 8 tags in the order added, each 1 to
+32 characters, stored with a leading `#` dropped, trimmed and whitespace runs
+collapsed to one space, no comma (it separates tags when typed) and no control
+character. Two tags are the same when they match after that and
+lower-casing; a song holds each once, and the server keeps the spelling the
+Home's other songs already use (the typed spelling when none do). Tags are
+untrusted text, shown as text only.
+
+**Authority.** Only the owner writes tags, with one press and no review step.
+A fields suggestion (Manager or keeper) naming the tags field is refused, and
+so is its review and commit; no model run sets one. The owner's whole-map Edit
+dialog carries the stored tags over unchanged. The write is the bulk edit
+(`CommitBulkFields`) with a sparse `tags: {id, add, remove}` patch (Undo sends
+`set`) that changes only that id: one song from its pane, up to 100 from the
+bar, each checked against its fields revision, replayed by request key, with
+Undo in the browser restoring each song's exact earlier tags. A song that
+would hold more than 8 is skipped (`too_many_tags`); the others are updated.
+Key, Reference tracks and Mix notes stay on every song.
+
+**Reads.** The tags offered come from every song in the Home, one per tag,
+most used first. A song's tags show under its name as `#chips`. Group by gains
+the tags under their declared name: one heading per tag (a song sits under
+each of its tags, so heading counts may add up to more than the list), A to Z,
+"No <tags>" last, heading IDs opaque; the page counts a song shown twice once.
+A Home whose words declare no tags field has none of this, and a tags patch is
+refused. With the pinned plugin turned off (installed, disabled) the tags leave
+every screen and the write is refused; values stay stored and return with the
+plugin. Read-only for any other reason shows the tags without editing.
+
+**Home upgrade.** A release may append fields after an existing card's
+fields, which must stay identical and in order, with the rest of the card
+byte-identical; a removed, renamed, reordered or re-kinded field, or a changed
+noun, is still refused. `project_card_tags_field_v1` is set aside only when a
+tags field arrives (appended, or inside a card the release adds). The review
+says "Adds the field “Tags” to each song. Nothing is set until you add some.",
+and the commit writes the newer card's words snapshot on each Home with the
+pin, so the Manager and each song's agents see the field.
+
+**Versions and releases.** Music Project Management 0.8.0 → 0.9.0: in its
+Home declaration only `project_card.fields` changes, by one entry after the
+three it has; `requires_host_features` goes from 7 to 8 entries, the new one
+last. The `dashboard` key, the Home's schema and version (1), the card's
+`schema_version` (1) and the Workspace Surface protocol (1) do not change, nor
+do the skill or role prompts. The plugin's owner tags 0.9.0; Ori's reviewed
+floor (`internal/reviewedintegration/entries.go`) then moves 0.8.0 → 0.9.0
+with the published commit as fallback and the eighth feature required, as a
+separate step the Ori owner approves.
+
+**Candidate and order.** Candidate: the plugin worktree
+`music-project-management-worktrees/home-songs-style`, staged with
+`scripts/music-home-demo.sh --source` (and `package-upgrade --upgrade-source`)
+or `scripts/reaper-demo.sh serve --music-source`. Order: this contract; host
+work on fixture plugins and the plugin candidate; Ori against the candidate;
+the plugin's PR and owner-tagged release; verification; the floor as the last
+Ori product commit; the Ori PR.

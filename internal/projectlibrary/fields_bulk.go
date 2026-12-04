@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -22,6 +23,9 @@ const (
 const (
 	BulkSkipRevisionChanged = "revision_changed"
 	BulkSkipNotFound        = "not_found"
+	// BulkSkipTooManyTags: adding the tag would leave the song more than
+	// MaxTags (home-songs-style).
+	BulkSkipTooManyTags = "too_many_tags"
 )
 
 type BulkFieldsEntry struct {
@@ -70,7 +74,8 @@ func validBulkFieldReceipts(receipts []BulkFieldReceipt) bool {
 		}
 		for _, skipped := range receipt.Skipped {
 			if skipped.EntryID == "" || !validText(skipped.EntryID, 160) ||
-				(skipped.Reason != BulkSkipRevisionChanged && skipped.Reason != BulkSkipNotFound) {
+				(skipped.Reason != BulkSkipRevisionChanged && skipped.Reason != BulkSkipNotFound &&
+					skipped.Reason != BulkSkipTooManyTags) {
 				return false
 			}
 		}
@@ -79,15 +84,64 @@ func validBulkFieldReceipts(receipts []BulkFieldReceipt) bool {
 }
 
 // BulkPatchAllowed reports whether a patch names only the fields a bulk edit
-// may set (stage, status, priority or clearing it) and at least one of them.
+// may set (stage, status, priority or clearing it, and the Home's tags) and
+// at least one of them. Of the plugin fields only tags are set this way; the
+// caller checks that the tags field's id is the Home's.
 func BulkPatchAllowed(p FieldsPatch) bool {
 	if p.DisplayName != nil || p.Purpose != nil || p.NextAction != nil || p.SessionDate != nil ||
 		p.ReleaseDate != nil || p.Milestones != nil || p.Blockers != nil || p.Deliverables != nil ||
 		p.ArchiveReviewState != nil || p.Extra != nil {
 		return false
 	}
-	return (p.Stage != nil || p.Status != nil || p.Priority != nil || p.ClearPriority) &&
+	return (p.Stage != nil || p.Status != nil || p.Priority != nil || p.ClearPriority || p.Tags != nil) &&
 		(p.Priority == nil || !p.ClearPriority)
+}
+
+// normalizedTagList puts each tag in stored form and drops a repeat of one
+// already listed; ok is false for a value that cannot be a tag.
+func normalizedTagList(tags []string) ([]string, bool) {
+	if tags == nil {
+		return nil, true
+	}
+	out := make([]string, 0, len(tags))
+	seen := make(map[string]bool, len(tags))
+	for _, tag := range tags {
+		normalized, ok := NormalizeTag(tag)
+		if !ok {
+			return nil, false
+		}
+		if seen[TagKey(normalized)] {
+			continue
+		}
+		seen[TagKey(normalized)] = true
+		out = append(out, normalized)
+	}
+	return out, true
+}
+
+// normalizedBulkTags puts a tags patch's values in stored form; ok is false
+// for a value that cannot be a tag.
+func normalizedBulkTags(p FieldsPatch) (FieldsPatch, bool) {
+	if p.Tags == nil {
+		return p, true
+	}
+	tags := *p.Tags
+	var ok bool
+	if tags.Add, ok = normalizedTagList(tags.Add); !ok {
+		return p, false
+	}
+	if tags.Remove, ok = normalizedTagList(tags.Remove); !ok {
+		return p, false
+	}
+	if tags.Set != nil {
+		set, ok := normalizedTagList(*tags.Set)
+		if !ok {
+			return p, false
+		}
+		tags.Set = &set
+	}
+	p.Tags = &tags
+	return p, true
 }
 
 func bulkFieldsDigest(scope Scope, entries []BulkFieldsEntry, patch FieldsPatch, author string) (string, error) {
@@ -104,15 +158,23 @@ func bulkFieldsDigest(scope Scope, entries []BulkFieldsEntry, patch FieldsPatch,
 	return hex.EncodeToString(digest[:]), nil
 }
 
-// CommitBulkFields applies one stage/status/priority patch to each listed song
-// whose fields are still at the revision the owner saw. A song edited since,
-// or no longer in the library, is skipped with its reason; the others are
-// updated with the same author, source and time a single edit records, so
-// suggestions based on their old revision go stale the same way. A retry with
-// the same key returns the first outcome (with each song's current fields).
+// CommitBulkFields applies one stage/status/priority/tags patch to each
+// listed song whose fields are still at the revision the owner saw. A song
+// edited since, or no longer in the library, is skipped with its reason, and
+// so is a song that would hold more than MaxTags tags; the others are updated
+// with the same author, source and time a single edit records, so suggestions
+// based on their old revision go stale the same way. A retry with the same
+// key returns the first outcome (with each song's current fields). It is also
+// the selected song's one-press tag edit: one entry. A tag is written in the
+// spelling the Home's other songs already hold for it (keptTagSpellings),
+// decided inside the fenced write.
 func (s *Store) CommitBulkFields(scope Scope, entries []BulkFieldsEntry, patch FieldsPatch, key, author string) (BulkFieldsResult, error) {
 	if s == nil || key == "" || !validText(key, 160) || len(entries) == 0 || len(entries) > MaxBulkEntries ||
 		!BulkPatchAllowed(patch) {
+		return BulkFieldsResult{}, ErrConflict
+	}
+	patch, ok := normalizedBulkTags(patch)
+	if !ok {
 		return BulkFieldsResult{}, ErrConflict
 	}
 	seen := make(map[string]bool, len(entries))
@@ -143,6 +205,28 @@ func (s *Store) CommitBulkFields(scope Scope, entries []BulkFieldsEntry, patch F
 			result = BulkFieldsResult{Updated: []BulkFieldsUpdated{}, Skipped: []BulkFieldsSkipped{}}
 			receipt := BulkFieldReceipt{Key: key}
 			now := s.now().UTC()
+			patch := patch
+			if patch.Tags != nil && (len(patch.Tags.Add) > 0 || patch.Tags.Set != nil && len(*patch.Tags.Set) > 0) {
+				// Only the songs this write really changes are left out of the
+				// count; a skipped song keeps its tags and its say.
+				changing := make(map[string]bool, len(entries))
+				kept := current.KeptEntries()
+				for _, requested := range entries {
+					for _, entry := range kept {
+						if entry.ID == requested.EntryID && entry.Fields.Revision == requested.IfFieldsRevision {
+							changing[entry.ID] = true
+							break
+						}
+					}
+				}
+				tags := *patch.Tags
+				tags.Add = keptTagSpellings(*current, tags.ID, tags.Add, changing)
+				if tags.Set != nil {
+					set := keptTagSpellings(*current, tags.ID, *tags.Set, changing)
+					tags.Set = &set
+				}
+				patch.Tags = &tags
+			}
 			for _, requested := range entries {
 				index := -1
 				for i := range current.Entries {
@@ -166,6 +250,12 @@ func (s *Store) CommitBulkFields(scope Scope, entries []BulkFieldsEntry, patch F
 				}
 				entry := &current.Entries[index]
 				fields, applyErr := patch.apply(entry.Fields, author, now)
+				if errors.Is(applyErr, ErrTooManyTags) {
+					skipped := BulkFieldsSkipped{EntryID: requested.EntryID, Reason: BulkSkipTooManyTags}
+					result.Skipped = append(result.Skipped, skipped)
+					receipt.Skipped = append(receipt.Skipped, skipped)
+					continue
+				}
 				if applyErr != nil {
 					return "", applyErr
 				}
