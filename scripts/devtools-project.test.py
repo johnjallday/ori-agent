@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
 import stat
 import subprocess
@@ -13,6 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class ProjectTests(unittest.TestCase):
+    maxDiff = None
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="ori-project-adapter-")
         self.addCleanup(self.temp.cleanup)
@@ -36,7 +39,7 @@ class ProjectTests(unittest.TestCase):
         (self.dev / ".gitignore").write_text("/.env\n/.claude/\n/bin/\n")
         (self.dev / "scripts/lib").mkdir(parents=True)
         for name in ("devtools-project.sh", "lib/devtools-selector.sh", "lib/devtools-project.zsh",
-                     "lib/feature-claude-profile.py", "demo-server.sh"):
+                     "lib/feature-claude-profile.py", "lib/plugin-worktrees.py", "demo-server.sh"):
             shutil.copy(ROOT / "scripts" / name, self.dev / "scripts" / name)
         (self.dev / "scripts/ci-local.sh").write_text("# fixture target CI marker\n")
         (self.dev / "scripts/build-folder-picker.sh").write_text(
@@ -61,6 +64,31 @@ printf 'go:%s:%s\\n' "$PWD" "$*" >> "$ADAPTER_EVENTS"
 mkdir -p bin
 cp "$FAKE_SERVER" bin/ori-agent
 ''')
+        # Plugin origins are git@github.com:johnjallday/<id>.git, so they pass the
+        # identity check; this ssh serves them from local bare repositories under
+        # FAKE_GITHUB and never connects anywhere. Pushes are refused.
+        self.github = self.root / "github"
+        self.executable(fake / "ssh", '''#!/bin/sh
+printf 'ssh:%s\\n' "$*" >> "$ADAPTER_EVENTS"
+[ "$1" = -G ] && exit 0
+for last; do :; done
+case "$last" in
+  "git-upload-pack '"*"'") repo=${last#"git-upload-pack '"}; repo=${repo%"'"} ;;
+  *) echo "fake ssh: refusing $last" >&2; exit 97 ;;
+esac
+[ "${FAKE_OFFLINE:-0}" = 0 ] || { echo "ssh: Could not resolve hostname github.com" >&2; exit 255; }
+exec git-upload-pack "$FAKE_GITHUB/$repo"
+''')
+        # Pull requests by repository, from FAKE_GH_PRS (JSON); FAKE_GH_FAIL fails.
+        self.executable(fake / "gh", '''#!/usr/bin/env python3
+import json, os, sys
+args = sys.argv[1:]
+with open(os.environ["ADAPTER_EVENTS"], "a") as events:
+    events.write("gh:" + " ".join(args) + "\\n")
+if os.environ.get("FAKE_GH_FAIL") or args[:2] != ["pr", "list"]:
+    sys.exit("gh: could not resolve to a Repository")
+print(json.dumps(json.loads(os.environ.get("FAKE_GH_PRS", "{}")).get(args[args.index("--repo") + 1], [])))
+''')
         server = self.root / "fake-server"
         self.executable(server, '''#!/usr/bin/env python3
 import json, os
@@ -72,7 +100,10 @@ Path(os.environ['ADAPTER_RECORD']).write_text(json.dumps(dict(cwd=os.getcwd(),
     CODEX_HOME=os.environ.get('CODEX_HOME'))))
 raise SystemExit(int(os.environ.get('SERVER_EXIT', '0')))
 ''')
-        self.env.update(PATH=str(fake) + os.pathsep + self.env["PATH"], FAKE_SERVER=str(server))
+        self.env.update(PATH=str(fake) + os.pathsep + self.env["PATH"], FAKE_SERVER=str(server),
+                        GIT_SSH_COMMAND=shlex.quote(str(fake / "ssh")), FAKE_GITHUB=str(self.github))
+        for key in ("GIT_SSH", "GIT_SSH_VARIANT", "FAKE_OFFLINE", "FAKE_GH_PRS", "FAKE_GH_FAIL"):
+            self.env.pop(key, None)
 
     def executable(self, path, contents):
         path.write_text(contents)
@@ -190,6 +221,289 @@ raise SystemExit(int(os.environ.get('SERVER_EXIT', '0')))
         plan.write_text("# Demo\n## Tasks\nPaired plugins: `reaper-plugin`\n")
         self.adapter("provision", self.dev, "acceptEdits")
         self.assertNotIn("additionalDirectories", json.loads(profile.read_text())["permissions"])
+
+    MUSIC = "music-project-management"
+    REAPER = "reaper-plugin"
+
+    def github_fixture(self, name):
+        """A plugin's main checkout that fetches through the fake ssh; its remote
+        main holds a commit the checkout has not fetched. Returns (root, that commit)."""
+        remote = self.github / "johnjallday" / f"{name}.git"
+        seed = self.root / f"seed {name}"
+        self.command(["git", "init", "-q", "--bare", remote])
+        self.command(["git", "init", "-qb", "main", seed])
+        self.command(["git", "commit", "-qm", "base", "--allow-empty"], seed)
+        self.command(["git", "push", "-q", remote, "main"], seed)
+        root = self.home / "Projects/ori/plugins" / name
+        self.command(["git", "clone", "-q", "--branch", "main", remote, root])
+        self.command(["git", "remote", "set-url", "origin", f"git@github.com:johnjallday/{name}.git"], root)
+        self.command(["git", "commit", "-qm", "not fetched yet", "--allow-empty"], seed)
+        self.command(["git", "push", "-q", remote, "main"], seed)
+        return root, self.rev(seed)
+
+    def rev(self, repo, ref="HEAD"):
+        return self.command(["git", "-C", repo, "rev-parse", ref]).stdout.strip()
+
+    def refs(self, repo):
+        return self.command(["git", "-C", repo, "for-each-ref", "--format=%(refname) %(objectname)"]).stdout
+
+    def tree(self, name):
+        return self.home / "Projects/ori/plugins" / f"{name}-worktrees" / "demo"
+
+    def events(self):
+        path = self.root / "events"
+        return path.read_text() if path.exists() else ""
+
+    def dev_adapter(self, *args, env=None, status=0):
+        """The dev checkout's adapter, the one wt start asks before a feature exists."""
+        return self.command(["zsh", "-f", self.dev / "scripts/devtools-project.sh", "v1", *args],
+                            env=env, status=status)
+
+    @staticmethod
+    def lines(result):
+        return [line.split("\t") for line in result.stdout.splitlines()]
+
+    def test_plan_names_each_plugin_and_changes_nothing(self):
+        self.paired_fixture(f"{self.MUSIC}, {self.REAPER}")
+        music, _ = self.github_fixture(self.MUSIC)
+        reaper, _ = self.github_fixture(self.REAPER)
+        self.command(["git", "worktree", "add", "-qb", "feature/demo", self.tree(self.REAPER)], reaper)
+        before = self.refs(music) + self.refs(reaper)
+        result = self.dev_adapter("plugin-worktrees", "plan", self.dev, "demo")
+        self.assertEqual(self.lines(result), [
+            ["create", self.MUSIC, str(self.tree(self.MUSIC)),
+             "new branch feature/demo from origin/main, fetched when it is created"],
+            ["ready", self.REAPER, str(self.tree(self.REAPER)), "already there on feature/demo; kept as it is"]])
+        self.assertEqual(self.refs(music) + self.refs(reaper), before)
+        self.assertFalse(self.tree(self.MUSIC).parent.exists())
+        self.assertNotIn("ssh:", self.events())
+        # provision, all the remote Start runs, grants the ready one and creates nothing.
+        granted = self.adapter("provision", self.dev, "acceptEdits")
+        self.assertIn(f"No Claude grant for {self.MUSIC}", granted.stderr)
+        self.assertFalse(self.tree(self.MUSIC).parent.exists())
+
+    def test_plan_blocks_an_occupied_path_an_existing_branch_or_an_unusable_checkout(self):
+        plan = self.paired_fixture(self.MUSIC)
+        tree = self.tree(self.MUSIC)
+
+        def blocked(reason):
+            result = self.dev_adapter("plugin-worktrees", "plan", self.dev, "demo")
+            [[state, name, path, note]] = self.lines(result)
+            self.assertEqual([state, name, path], ["blocked", self.MUSIC, str(tree)])
+            self.assertIn(reason, note)
+
+        blocked("no plugin checkout at")
+        root, _ = self.github_fixture(self.MUSIC)
+        tree.mkdir(parents=True)
+        (tree / "notes.txt").write_text("mine\n")
+        blocked("something that is not a worktree is at")
+        shutil.rmtree(tree)
+        # A kept candidate is another branch's worktree at the path.
+        self.command(["git", "worktree", "add", "-qb", "chore/release-v0.1.1", tree], root)
+        blocked("a worktree on chore/release-v0.1.1 that is not this feature's verified worktree")
+        self.command(["git", "worktree", "remove", tree], root)
+        self.command(["git", "branch", "feature/demo"], root)
+        blocked("branch feature/demo already exists in music-project-management")
+        self.command(["git", "branch", "-D", "feature/demo"], root)
+        self.command(["git", "remote", "set-url", "origin", "https://github.com/someone/elsewhere.git"], root)
+        blocked("not github.com/johnjallday/music-project-management")
+        self.assertFalse(tree.exists())
+
+        # A malformed header is refused with 1, never the 2 an older adapter gives.
+        plan.write_text("# Demo\n\nPaired plugins: `../../outside`\n")
+        refused = self.dev_adapter("plugin-worktrees", "plan", self.dev, "demo", status=1)
+        self.assertIn("invalid Paired plugins header", refused.stderr)
+        self.assertEqual(refused.stdout, "")
+        self.dev_adapter("plugin-worktrees", "prepare", self.dev, "demo", status=1)
+        # Text below the title names nothing, and neither does another feature.
+        plan.write_text(f"# Demo\n## Tasks\nPaired plugins: `{self.MUSIC}`\n")
+        self.assertEqual(self.dev_adapter("plugin-worktrees", "plan", self.dev, "demo").stdout, "")
+        self.assertEqual(self.dev_adapter("plugin-worktrees", "plan", self.dev, "other").stdout, "")
+        for args in (("plan", self.dev), ("plan", "relative", "demo"), ("plan", root, "demo"), ("bogus",), ()):
+            self.dev_adapter("plugin-worktrees", *args, status=1)
+
+    def test_prepare_creates_from_the_fetched_origin_main_and_keeps_a_ready_one(self):
+        self.paired_fixture(f"{self.MUSIC}, {self.REAPER}")
+        music, upstream = self.github_fixture(self.MUSIC)
+        reaper, _ = self.github_fixture(self.REAPER)
+        hand = self.tree(self.REAPER)
+        self.command(["git", "worktree", "add", "-qb", "feature/demo", hand, "origin/main"], reaper)
+        self.command(["git", "commit", "-qm", "work in progress", "--allow-empty"], hand)
+        hand_head = self.rev(hand)
+        music_main = self.rev(music, "main")
+
+        result = self.dev_adapter("plugin-worktrees", "prepare", self.dev, "demo")
+        made = self.tree(self.MUSIC)
+        self.assertEqual(self.lines(result), [
+            ["created", self.MUSIC, str(made), f"feature/demo at {upstream[:7]} from origin/main"],
+            ["ready", self.REAPER, str(hand), "already there on feature/demo; kept as it is"]])
+        self.assertEqual(self.rev(made), upstream)
+        self.assertEqual(self.command(["git", "-C", made, "branch", "--show-current"]).stdout, "feature/demo\n")
+        self.command(["git", "-C", made, "rev-parse", "--abbrev-ref", "@{upstream}"], status=128)
+        # The hand-made one keeps its own commits and upstream; main is untouched.
+        self.assertEqual(self.rev(hand), hand_head)
+        self.assertEqual(self.rev(music, "main"), music_main)
+        self.assertEqual(self.command(["git", "-C", music, "status", "--porcelain"]).stdout, "")
+
+        self.adapter("provision", self.dev, "acceptEdits")
+        profile = json.loads((self.feature / ".claude/settings.local.json").read_text())
+        self.assertEqual(profile["permissions"]["additionalDirectories"], [str(made), str(hand)])
+
+        before = self.refs(music) + self.refs(reaper)
+        again = self.dev_adapter("plugin-worktrees", "prepare", self.dev, "demo")
+        self.assertEqual([line[0] for line in self.lines(again)], ["ready", "ready"])
+        self.assertEqual(self.refs(music) + self.refs(reaper), before)
+        self.assertNotIn("receive-pack", self.events())
+
+    def test_prepare_offline_bases_on_the_last_fetched_origin_main(self):
+        self.paired_fixture(self.MUSIC)
+        root, _ = self.github_fixture(self.MUSIC)
+        last = self.rev(root, "origin/main")
+        result = self.dev_adapter("plugin-worktrees", "prepare", self.dev, "demo", env={"FAKE_OFFLINE": "1"})
+        [[state, _, path, note]] = self.lines(result)
+        self.assertEqual(state, "created")
+        self.assertIn(f"feature/demo at {last[:7]} from origin/main; the fetch failed", note)
+        self.assertIn("last fetched origin/main", note)
+        self.assertEqual(self.rev(path), last)
+
+    def test_prepare_creates_nothing_while_any_named_plugin_is_blocked(self):
+        self.paired_fixture(f"{self.MUSIC}, {self.REAPER}")
+        self.github_fixture(self.MUSIC)
+        result = self.dev_adapter("plugin-worktrees", "prepare", self.dev, "demo", status=1)
+        [[state, name, _, note]] = self.lines(result)
+        self.assertEqual([state, name], ["blocked", self.REAPER])
+        self.assertIn("no plugin checkout at", note)
+        self.assertFalse(self.tree(self.MUSIC).parent.exists())
+        self.assertNotIn("ssh:", self.events())
+        # A checkout that never fetched origin/main, while offline: still nothing.
+        reaper = self.home / "Projects/ori/plugins" / self.REAPER
+        self.command(["git", "init", "-qb", "main", reaper])
+        self.command(["git", "remote", "add", "origin", f"git@github.com:johnjallday/{self.REAPER}.git"], reaper)
+        self.command(["git", "commit", "-qm", "local only", "--allow-empty"], reaper)
+        result = self.dev_adapter("plugin-worktrees", "prepare", self.dev, "demo",
+                                  env={"FAKE_OFFLINE": "1"}, status=1)
+        [[state, name, _, note]] = self.lines(result)
+        self.assertEqual([state, name], ["blocked", self.REAPER])
+        self.assertIn("none was fetched before", note)
+        self.assertFalse(self.tree(self.MUSIC).parent.exists())
+
+    def test_a_failed_worktree_add_leaves_no_branch_and_can_run_again(self):
+        self.paired_fixture(self.MUSIC)
+        root, _ = self.github_fixture(self.MUSIC)
+        parent = self.tree(self.MUSIC).parent
+        parent.mkdir()
+        parent.chmod(0o500)
+        self.addCleanup(parent.chmod, 0o700)
+        result = self.dev_adapter("plugin-worktrees", "prepare", self.dev, "demo", status=1)
+        [[state, _, _, note]] = self.lines(result)
+        self.assertEqual(state, "blocked")
+        self.assertIn("git worktree add failed", note)
+        self.command(["git", "-C", root, "show-ref", "--verify", "--quiet", "refs/heads/feature/demo"], status=1)
+        parent.chmod(0o700)
+        again = self.dev_adapter("plugin-worktrees", "prepare", self.dev, "demo")
+        self.assertEqual(self.lines(again)[0][0], "created")
+
+    def test_plugin_permissions_prepares_then_grants_what_verifies(self):
+        self.paired_fixture(self.MUSIC)
+        self.github_fixture(self.MUSIC)
+        (self.feature / "tasks").mkdir()
+        plan = self.feature / "tasks/tasks-demo.md"
+        plan.write_text(f"# Demo\n\nPaired plugins: `{self.MUSIC}`\n")
+        profile = self.feature / ".claude/settings.local.json"
+        result = self.adapter("plugin-permissions")
+        self.assertIn(f"Plugin {self.MUSIC} created: {self.tree(self.MUSIC)}", result.stdout)
+        self.assertEqual(json.loads(profile.read_text())["permissions"]["additionalDirectories"],
+                         [str(self.tree(self.MUSIC))])
+        # A plugin that cannot be prepared creates nothing, keeps the verified grant, and exits 1.
+        plan.write_text(f"# Demo\n\nPaired plugins: `{self.MUSIC}, {self.REAPER}`\n")
+        result = self.adapter("plugin-permissions", status=1)
+        self.assertIn(f"Plugin {self.MUSIC} ready: {self.tree(self.MUSIC)}", result.stdout)
+        self.assertIn(f"Plugin {self.REAPER} blocked: {self.tree(self.REAPER)}", result.stdout)
+        self.assertIn(f"No Claude grant for {self.REAPER}", result.stderr)
+        self.assertEqual(json.loads(profile.read_text())["permissions"]["additionalDirectories"],
+                         [str(self.tree(self.MUSIC))])
+
+    def finished_fixture(self, names):
+        """Prepared plugin worktrees and the plan inside the feature, as after a start."""
+        plan = self.paired_fixture(names)
+        for name in names.split(", "):
+            self.github_fixture(name)
+        self.dev_adapter("plugin-worktrees", "prepare", self.dev, "demo")
+        (self.feature / "tasks").mkdir()
+        plan.rename(self.feature / "tasks" / plan.name)
+
+    def prs(self, **by_plugin):
+        return {"FAKE_GH_PRS": json.dumps({f"johnjallday/{name.replace('_', '-')}": found
+                                           for name, found in by_plugin.items()})}
+
+    def test_remove_takes_only_a_clean_worktree_at_its_merged_head(self):
+        self.finished_fixture(f"{self.MUSIC}, {self.REAPER}")
+        music, reaper = self.tree(self.MUSIC), self.tree(self.REAPER)
+        self.command(["git", "commit", "-qm", "plugin work", "--allow-empty"], music)
+        head = self.rev(music)
+        (reaper / "draft.txt").write_text("not committed\n")
+        env = self.prs(music_project_management=[{"number": 7, "state": "MERGED", "headRefOid": head}],
+                       reaper_plugin=[{"number": 8, "state": "MERGED", "headRefOid": self.rev(reaper)}])
+        listed = self.adapter("plugin-worktrees", "list", env=env)
+        self.assertEqual(self.lines(listed), [
+            ["merged", self.MUSIC, str(music), f"pull request #7 was merged at this head ({head[:7]})"],
+            ["dirty", self.REAPER, str(reaper), "1 uncommitted or untracked paths"]])
+        removed = self.adapter("plugin-worktrees", "remove", env=env)
+        self.assertEqual(self.lines(removed), [
+            ["removed", self.MUSIC, str(music), "with its local branch feature/demo; the remote branch is kept"]])
+        root = self.home / "Projects/ori/plugins" / self.MUSIC
+        self.assertFalse(music.exists())
+        self.command(["git", "-C", root, "show-ref", "--verify", "--quiet", "refs/heads/feature/demo"], status=1)
+        self.assertEqual((reaper / "draft.txt").read_text(), "not committed\n")
+        self.assertNotIn("receive-pack", self.events())
+        self.assertEqual(self.adapter("plugin-worktrees", "list", env=env).stdout.splitlines()[0].split("\t")[0],
+                         "dirty")
+
+    def test_list_keeps_open_unmerged_unknown_and_unverified_worktrees(self):
+        self.finished_fixture(self.MUSIC)
+        tree = self.tree(self.MUSIC)
+        first = self.rev(tree)
+
+        def state(found=(), **env):
+            result = self.adapter("plugin-worktrees", "list",
+                                  env=dict(self.prs(music_project_management=list(found)), **env))
+            [[state, name, path, note]] = self.lines(result)
+            self.assertEqual([name, path], [self.MUSIC, str(tree)])
+            return state, note
+
+        self.assertEqual(state(), ("unmerged", "no pull request was opened from feature/demo"))
+        self.assertEqual(state([{"number": 3, "state": "OPEN", "headRefOid": first},
+                                {"number": 2, "state": "MERGED", "headRefOid": first}]),
+                         ("open", "pull request #3 is still open"))
+        self.assertEqual(state([{"number": 4, "state": "CLOSED", "headRefOid": first}]),
+                         ("unmerged", "pull request #4 was closed without merging"))
+        self.command(["git", "commit", "-qm", "after the merge", "--allow-empty"], tree)
+        after = self.rev(tree)
+        merged_earlier = [{"number": 5, "state": "MERGED", "headRefOid": first}]
+        self.assertEqual(state(merged_earlier),
+                         ("unmerged", f"pull request #5 was merged at {first[:7]}, but the branch is at {after[:7]}"))
+        failed, note = state(merged_earlier, FAKE_GH_FAIL="1")
+        self.assertEqual(failed, "unknown")
+        self.assertIn("gh could not read its pull requests", note)
+        # No gh at all: the real one may be installed, so build a PATH without it.
+        tools = self.root / "tools without gh"
+        tools.mkdir()
+        for tool in ("git", "python3", "zsh", "grep"):
+            (tools / tool).symlink_to(shutil.which(tool, path=self.env["PATH"]))
+        self.assertEqual(state(merged_earlier, PATH=str(tools)),
+                         ("unknown", "gh is not installed, so its pull request is unknown"))
+        removed = self.adapter("plugin-worktrees", "remove", env=self.prs(music_project_management=merged_earlier))
+        self.assertEqual(removed.stdout, "")
+        self.assertTrue(tree.is_dir())
+        # A worktree failing the identity check is never removed, merged or not.
+        self.command(["git", "switch", "-qc", "feature/other"], tree)
+        merged_now = [{"number": 6, "state": "MERGED", "headRefOid": self.rev(tree)}]
+        self.assertEqual(state(merged_now)[0], "unverified")
+        self.assertEqual(self.adapter("plugin-worktrees", "remove",
+                                      env=self.prs(music_project_management=merged_now)).stdout, "")
+        self.assertTrue(tree.is_dir())
+        # Only a feature/<name> worktree has paired plugins to list.
+        self.assertEqual(self.dev_adapter("plugin-worktrees", "list").stdout, "")
 
     def test_provision_copy_failure_warns_without_overwriting_and_foreign_repo_refuses(self):
         (self.dev / ".env").write_text("INVENTED_ONLY=1\n")

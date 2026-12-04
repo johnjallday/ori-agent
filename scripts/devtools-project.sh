@@ -6,7 +6,7 @@ source "${0:A:h}/lib/devtools-selector.sh" || exit 2
 source "${0:A:h}/lib/devtools-project.zsh" || exit 2
 root="$(ori_devtools_anchor "${0:A:h:h}")" || exit 2
 if [[ "${1:-}" != v1 ]]; then
-  print -u2 -- 'Usage: devtools-project.sh v1 provision|plugin-permissions|demo|pre-pr|demo-sandboxes [arguments]'
+  print -u2 -- 'Usage: devtools-project.sh v1 provision|plugin-permissions|plugin-worktrees|demo|pre-pr|demo-sandboxes [arguments]'
   exit 2
 fi
 action="${2:-}"
@@ -28,7 +28,15 @@ case "$action" in
     [[ $# == 0 && -f "$root/.git" && "$(git -C "$root" branch --show-current)" == "feature/${root:t}" ]] || {
       print -u2 -- 'Run plugin-permissions in the matching Ori feature worktree'; exit 2
     }
-    python3 "$root/scripts/lib/feature-claude-profile.py" "$root" "$root" acceptEdits
+    # Prepare what the feature's own plan names, then grant what verifies,
+    # even when another named plugin could not be prepared.
+    prepared=0
+    python3 "$root/scripts/lib/plugin-worktrees.py" prepare "$root" "${root:t}" --readable || prepared=1
+    python3 "$root/scripts/lib/feature-claude-profile.py" "$root" "$root" acceptEdits || exit $?
+    exit "$prepared"
+    ;;
+  plugin-worktrees)
+    ori_devtools_plugin_worktrees "$root" "$@"
     ;;
   demo)
     (( $# <= 1 )) || exit 2
