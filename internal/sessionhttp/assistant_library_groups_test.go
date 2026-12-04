@@ -42,6 +42,12 @@ func TestLibraryGroups_TheOwnersReadGroupsAndAnAgentShapedReadIsRefused(t *testi
 	if code != http.StatusOK || len(shown.Rows) != 3 || shown.Rows[2].ID != "unread" {
 		t.Fatalf("a song to show: %d %+v", code, shown)
 	}
+	// The fixture's songs sit directly in their linked folder: not in a folder.
+	code, folders := search("folder_sections=1&group=folder&sort=name")
+	if code != http.StatusOK || folders.Group != "folder" || len(folders.Groups) != 1 ||
+		folders.Groups[0].ID != projectlibrary.HeadingNone || folders.Groups[0].Count != 3 || len(folders.Rows) != 3 {
+		t.Fatalf("folder headings: %d %+v", code, folders)
+	}
 	for _, query := range []string{
 		"group=year",                        // not the owner's own read
 		"folder_sections=1&heading=" + year, // a heading needs a grouping

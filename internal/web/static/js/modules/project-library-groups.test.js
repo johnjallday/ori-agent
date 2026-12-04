@@ -4,6 +4,7 @@ import {
   GroupedList,
   activeGrouping,
   headingLabel,
+  headingPlace,
   viewerTimeZone
 } from './project-library-groups.js';
 import { ProjectLibraryPanel, libraryQuery } from './project-library.js';
@@ -31,6 +32,27 @@ const page = (heading, rows, extra = {}) => ({
 test('a heading’s words: a year is its own, the last heading says what it holds', () => {
   assert.equal(headingLabel('year', { id: '2025', label: '2025' }), '2025');
   assert.equal(headingLabel('year', { id: 'none' }), 'No save date');
+  assert.equal(headingLabel('folder', { id: 'a'.repeat(64), label: 'Album One' }), 'Album One');
+  assert.equal(headingLabel('folder', { id: 'none' }), 'Not in a folder');
+});
+
+test('two folders of one name each name their linked folder, as Files does', () => {
+  assert.equal(
+    headingPlace({ label: 'Album One', folder_label: 'Main', shared_name: true }),
+    'Main'
+  );
+  assert.equal(headingPlace({ label: 'Album Two', folder_label: 'Main' }), '');
+  assert.equal(headingPlace({ id: 'none' }), '');
+});
+
+test('a folder grouping sends no time zone and is remembered like a year', () => {
+  const params = new URLSearchParams(
+    libraryQuery({ grouping: 'folder', heading: 'f'.repeat(64), timeZone: 'Asia/Tokyo' })
+  );
+  assert.equal(params.get('group'), 'folder');
+  assert.equal(params.get('time_zone'), null);
+  assert.equal(activeGrouping({ group: 'folder', text: '' }), 'folder');
+  assert.equal(navigationIntent({ query: { group: 'folder' } }).query.group, 'folder');
 });
 
 test('the list is flat while the search box has text, and grouped once it is cleared', () => {

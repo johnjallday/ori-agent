@@ -477,6 +477,11 @@ th[aria-sort="descending"] .project-library-sort::after {
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
+/* The linked folder of a folder heading that shares its name, as in Files. */
+.project-library-heading-place {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
 .project-library-heading[aria-busy="true"] .project-library-heading-count::after {
   content: " · loading…" / "";
 }

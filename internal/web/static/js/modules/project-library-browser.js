@@ -42,7 +42,7 @@ const choices = {
     'scanned_at'
   ],
   direction: ['asc', 'desc'],
-  group: ['', 'year']
+  group: ['', 'year', 'folder']
 };
 
 // A Home's declared column, by its ID: the server checks the Home declares it.

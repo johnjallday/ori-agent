@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -19,6 +20,10 @@ const (
 	// viewer's time zone (Search.TimeZone), so it sits under the year its row's
 	// "Last saved" shows.
 	GroupYear = "year"
+	// GroupFolder puts each song under the folder Files nests it under
+	// (folderHeadingSource, sourceSection): one heading per place, named as
+	// Files names it.
+	GroupFolder = "folder"
 	// HeadingNone is the last heading: the songs with no value to group by.
 	HeadingNone = "none"
 	// maxThroughPages bounds a first page that runs on to show Search.Song.
@@ -32,6 +37,11 @@ type SearchGroup struct {
 	ID    string `json:"id"`
 	Label string `json:"label,omitempty"`
 	Count int    `json:"count"`
+	// A folder heading whose name another heading shares (SharedName) also
+	// names its linked folder (FolderLabel), as Files tells them apart. A
+	// folder heading's ID is opaque (FolderSection.ID); no path is sent.
+	FolderLabel string `json:"folder_label,omitempty"`
+	SharedName  bool   `json:"shared_name,omitempty"`
 }
 
 // headingID is what a query may name as a heading: a year, HeadingNone or a
@@ -49,7 +59,7 @@ func normalizeGroup(q *Search) error {
 	switch q.Group {
 	case "", "none":
 		q.Group = ""
-	case GroupYear:
+	case GroupYear, GroupFolder:
 	default:
 		return ErrConflict
 	}
@@ -93,35 +103,79 @@ func yearHeading(saved *time.Time, location *time.Location) string {
 	return strconv.Itoa(saved.In(location).Year())
 }
 
+// folderHeadingSource is the observation whose folder a song sits under when
+// grouped by folder: the source Files groups its row by (filesSongRowsFrom).
+// That is the one usable source (within inRoot when the list is filtered to
+// one linked folder); a song with none left usable, whose linked folder is
+// away or disconnected, keeps the folder it was last seen in. A song seen in
+// two linked folders has none, as in Files.
+func folderHeadingSource(entry Entry, roots map[string]Root, inactive map[string]bool, inRoot string) *Observation {
+	if source := uniqueFolderSource(entry, roots, inactive, inRoot); source != nil {
+		return source
+	}
+	if hasUsableSource(entry, roots, inactive) {
+		return nil
+	}
+	return latestObservation(entry)
+}
+
 // listGroups names each row's heading and counts the headings over the whole
-// sorted list. Years run newest first; HeadingNone is last.
-func listGroups(rows []SearchRow, query Search) ([]SearchGroup, []string) {
+// sorted list. Years run newest first; folders in name order (as Files orders
+// them), one name in two places by its linked folder; HeadingNone is last.
+// folders holds each row's folder heading, by entry ID, for GroupFolder.
+func listGroups(rows []SearchRow, query Search, folders map[string]*FolderSection) ([]SearchGroup, []string) {
 	location := groupLocation(query.TimeZone)
 	keys := make([]string, len(rows))
-	counts := map[string]int{}
+	byID := map[string]*SearchGroup{}
 	var order []string
 	for i, row := range rows {
-		key := yearHeading(row.LastSavedAt, location)
-		keys[i] = key
-		if counts[key] == 0 {
-			order = append(order, key)
+		group := SearchGroup{ID: HeadingNone}
+		switch query.Group {
+		case GroupYear:
+			if key := yearHeading(row.LastSavedAt, location); key != HeadingNone {
+				group = SearchGroup{ID: key, Label: key}
+			}
+		case GroupFolder:
+			if section := folders[row.ID]; section != nil {
+				group = SearchGroup{ID: section.ID, Label: section.Label, FolderLabel: section.RootLabel}
+			}
 		}
-		counts[key]++
+		keys[i] = group.ID
+		if byID[group.ID] == nil {
+			byID[group.ID] = &group
+			order = append(order, group.ID)
+		}
+		byID[group.ID].Count++
+	}
+	names := map[string]int{}
+	for _, id := range order {
+		names[strings.ToLower(byID[id].Label)]++
 	}
 	sort.Slice(order, func(i, j int) bool {
-		a, b := order[i], order[j]
-		if a == HeadingNone || b == HeadingNone {
-			return b == HeadingNone && a != HeadingNone
+		a, b := byID[order[i]], byID[order[j]]
+		if a.ID == HeadingNone || b.ID == HeadingNone {
+			return b.ID == HeadingNone && a.ID != HeadingNone
 		}
-		left, _ := strconv.Atoi(a)
-		right, _ := strconv.Atoi(b)
-		return left > right
+		if query.Group == GroupYear {
+			left, _ := strconv.Atoi(a.ID)
+			right, _ := strconv.Atoi(b.ID)
+			return left > right
+		}
+		if c := naturalCompare(a.Label, b.Label); c != 0 {
+			return c < 0
+		}
+		if c := naturalCompare(a.FolderLabel, b.FolderLabel); c != 0 {
+			return c < 0
+		}
+		return a.ID < b.ID
 	})
 	groups := make([]SearchGroup, 0, len(order))
-	for _, key := range order {
-		group := SearchGroup{ID: key, Count: counts[key]}
-		if key != HeadingNone {
-			group.Label = key
+	for _, id := range order {
+		group := *byID[id]
+		if group.ID != HeadingNone && query.Group == GroupFolder && names[strings.ToLower(group.Label)] > 1 {
+			group.SharedName = true
+		} else {
+			group.FolderLabel = ""
 		}
 		groups = append(groups, group)
 	}
@@ -132,9 +186,10 @@ func listGroups(rows []SearchRow, query Search) ([]SearchGroup, []string) {
 // heading with its count, and one page of one heading's songs in the list's
 // order. Without a named heading it is the heading that holds query.Song, or
 // else the first. A named heading that holds no song now gets no rows, and
-// the answer names none. digestOf turns a query into its cursor digest.
-func groupedPage(page *SearchPage, rows []SearchRow, query Search, cursor pageCursor, digestOf func(Search) string) error {
-	groups, keys := listGroups(rows, query)
+// the answer names none. digestOf turns a query into its cursor digest;
+// folders is each row's folder heading for GroupFolder.
+func groupedPage(page *SearchPage, rows []SearchRow, query Search, cursor pageCursor, digestOf func(Search) string, folders map[string]*FolderSection) error {
+	groups, keys := listGroups(rows, query, folders)
 	page.Group, page.Groups = query.Group, groups
 	heading := query.Heading
 	if heading == "" && query.Song != "" {

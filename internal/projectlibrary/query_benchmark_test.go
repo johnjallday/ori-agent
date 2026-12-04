@@ -51,6 +51,7 @@ func BenchmarkQuery_PersistedThousandRecords(b *testing.B) {
 	yearMore.Heading, yearMore.Cursor = yearFirst.Heading, yearFirst.NextCursor
 	yearSong := byYear
 	yearSong.Song = "entry-0400"
+	byFolder := Search{PageSize: 25, Sort: "name", Direction: "asc", Group: GroupFolder}
 	shapes := []struct {
 		name     string
 		cold     bool
@@ -69,6 +70,8 @@ func BenchmarkQuery_PersistedThousandRecords(b *testing.B) {
 		{"warm_year_headings", false, true, byYear},
 		{"warm_year_more_in_heading", false, true, yearMore},
 		{"warm_year_through_song", false, true, yearSong},
+		{"cold_folder_headings", true, true, byFolder},
+		{"warm_folder_headings", false, true, byFolder},
 	}
 	for _, shape := range shapes {
 		b.Run(shape.name, func(b *testing.B) {

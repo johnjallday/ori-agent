@@ -5,15 +5,25 @@
 // changes nothing on its own.
 
 // The groupings "Group by" offers, by the value the server takes.
-export const GROUPINGS = Object.freeze({ year: 'Year' });
+export const GROUPINGS = Object.freeze({ year: 'Year', folder: 'Folder' });
 
 // What the last heading holds, by grouping: the songs with no value to group by.
-const NONE_LABELS = { year: 'No save date' };
+const NONE_LABELS = { year: 'No save date', folder: 'Not in a folder' };
 
 /** The words a heading shows. */
 export function headingLabel(by, heading) {
   if (heading?.id === 'none') return NONE_LABELS[by] || 'Other';
   return String(heading?.label || heading?.id || '');
+}
+
+/**
+ * The linked folder a folder heading names when another heading shares its
+ * name, as Files tells two such folders apart; '' otherwise.
+ */
+export function headingPlace(heading) {
+  return heading?.shared_name && typeof heading.folder_label === 'string'
+    ? heading.folder_label
+    : '';
 }
 
 /**

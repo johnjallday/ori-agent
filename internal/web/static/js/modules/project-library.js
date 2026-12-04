@@ -50,6 +50,7 @@ import {
   GroupedList,
   activeGrouping,
   headingLabel,
+  headingPlace,
   viewerTimeZone
 } from './project-library-groups.js';
 
@@ -3797,7 +3798,13 @@ export class ProjectLibraryPanel {
     if (list.loading.has(heading.id)) button.setAttribute('aria-busy', 'true');
     const label = node('span', 'project-library-heading-label', headingLabel(list.by, heading));
     const count = node('span', 'project-library-heading-count', this.songCount(heading.count));
-    button.append(label, count);
+    // Two folders of one name each name their linked folder, as in Files.
+    const place = headingPlace(heading);
+    button.append(
+      label,
+      ...(place ? [node('span', 'project-library-heading-place', place)] : []),
+      count
+    );
     button.addEventListener('click', () => void this.toggleHeading(heading.id));
     cell.append(button);
     tr.append(cell);

@@ -564,6 +564,11 @@ func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage,
 	newest := newestCompleteScans(doc)
 	rows := make([]SearchRow, 0, len(doc.Entries))
 	index := doc.readingIndex()
+	// Each song's folder heading, by entry ID, when grouped by folder.
+	var folders map[string]*FolderSection
+	if query.Group == GroupFolder {
+		folders = map[string]*FolderSection{}
+	}
 	for _, entry := range doc.Entries {
 		if (members != nil && !members[entry.ID]) || index.leftOut(entry) {
 			continue
@@ -590,13 +595,18 @@ func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage,
 		row.Moved = moveNote(entry, newest, roots, inactive, query.RootID)
 		if query.matches(row, entry) {
 			rows = append(rows, row)
+			if folders != nil {
+				if section := sourceSection(folderHeadingSource(entry, roots, inactive, query.RootID), roots, index); section != nil {
+					folders[entry.ID] = section
+				}
+			}
 		}
 	}
 	sort.Slice(rows, func(i, j int) bool { return searchLess(rows[i], rows[j], query.Sort, query.Direction) })
 	page := SearchPage{Collection: collection, Rows: []SearchRow{}, Total: len(rows),
 		Revision: doc.Revision, ProviderReadOnly: !state.PluginAvailable}
 	if query.Group != "" {
-		if err := groupedPage(&page, rows, query, cursor, digestOf); err != nil {
+		if err := groupedPage(&page, rows, query, cursor, digestOf, folders); err != nil {
 			return SearchPage{}, err
 		}
 		return page, nil
