@@ -22,6 +22,7 @@ internal `details` preference and URL key; this is not a route migration.
 | Plans (More views)                                | None for a new workspace; see [Plans](#plans-retired-creation-supported-api) for an existing one |
 | Canvas (retired)                                  | None: `/workspaces/{slug}/canvas` is a 404; see Overview, Tickets and Files                      |
 | Program/profile/catalog links                     | Declaration-owned destinations; the profile jump stays on its owning assistant page              |
+| Project shelf (Team and settings, section 06)     | **Songs** beside Team and settings opens the song list; folder controls stay under **Folders**   |
 
 Dashboard appears only when configured. Personal HQ keeps its station-first body;
 custom dashboards and plugin consoles retain their own DOM, session and bridge.
@@ -224,6 +225,17 @@ A rendered zero must come from a successful canonical read. An idle agent's
 On a writable Music Production Home, **Map → + Add folder** opens the system folder picker. Hire the folder’s manager and review its plan, just as you would from **Explore a folder**. Choosing alone creates nothing. **Hire & build** creates the folder workspace and its manager inside this Home immediately, on both maps. **Set up** confirms the shelf and other steps you choose; it does not move the workspace to another Home. If you leave while the manager is looking, return to Map and press the pending folder’s name to reopen its card.
 
 Press a folder’s name to select and frame its station without moving anything. The song count is what is on the map; **n to set up** opens that folder’s shelf projects. Projects from shelf-only roots remain on the Home-wide setup button. Four folders are shown by name; the rest are in **more folders**. Ordinary groups and Homes without a fed folder keep **Linked workspaces**. **Add workspace** and **Group projects by folder** are separate controls.
+
+## Songs on a Home
+
+A Home that keeps a song list shows **Songs _n_** beside **Team and settings**, on every tab: its plugin's plural noun (**Projects** when it names none) and how many songs the Home keeps. It opens the Home's whole song list in a dialog, with the cursor in the search box.
+
+- The list starts newest save first and narrows as you type; there is no Find button. **Enter** does what the first row's button does: **Open in _app_** opens a set-up song, with every check Open makes, and **Set up** starts the existing review, which sets nothing up until you confirm it. A row with neither says why.
+- The columns are Name, with the song's group under it, then the columns the plugin declares (for the Music Production Home: Last saved, Tempo, Length, Tracks). Press a heading to sort by it and again to reverse. A song with no value shows a dash and stays last. **Filters** offers a lowest and highest value for each number column (Length takes m:ss). With the Home's song details switched off only Name and Last saved show, and the dialog says so.
+- Press a row anywhere outside its button to open its **Overview / Files / Sessions** pane beside the list; in a narrow window the pane replaces the list, with **Back to projects**. The quick views, Collections, filters, selection, bulk edits and their Undo, the set-up queue and **More projects** work as they did on the old shelf, and your filters, order and selection are remembered in this tab. **Escape** closes the dialog and returns focus to the button.
+- `/workspaces/<home>?panel=songs`, optionally with `&song=<id>&tab=overview|files|sessions`, opens the dialog on that song; arriving opens, sets up and selects nothing. A song card's **Open in Home**, a folder setup's receipt, **View session notes** and **Back to your song** open it the same way.
+
+**Team and settings** no longer lists songs. Its **Folders** section holds **Add folder**, the last scan and **Rescan**, the linked folders, the review of which folders are songs, the line with **Learn them**, an **Open Songs** link, and **Library tools and saved activity**. Its panels are numbered in the order shown, with no number skipped. Links to a folder control, the manager's suggestions, the shared-assistant or song-details switch, or arrangements still land there; an older link to a song's session notes there opens the Songs dialog instead.
 
 ## Files inside a workspace
 

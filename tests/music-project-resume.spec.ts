@@ -262,8 +262,10 @@ test('the Home still serves its own HTML dashboard separately from the local sna
   expect(await check('view')).toEqual(before);
 });
 
-// home-song-tree R34: the Recent Projects panel lives on the Home's page with
-// its Project shelf, with the same permission, buttons and panel id.
+// home-song-tree R34: the Recent Projects panel lives on the Home's Team and
+// settings page with its folder controls (the song list itself moved to the
+// Home's Songs dialog, home-songs-list), with the same permission, buttons and
+// panel id.
 test('Recent Projects on the Home’s page returns to B’s note', async ({ page, request }) => {
   const { check, list } = await seedRecentLibrary(request);
   let v = await check('view');
