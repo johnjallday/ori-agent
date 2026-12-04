@@ -66,6 +66,13 @@ type HTTPHandler struct {
 	// linkedFolderLooks starts the lead's look at a folder linked from a door.
 	// Optional: without it a link is a plain link.
 	linkedFolderLooks LinkedFolderLooks
+	// linkedMoveSongs is the Home side of a move that takes songs. Optional:
+	// without it a move takes no song along and a folder another workspace
+	// links is refused.
+	linkedMoveSongs LinkedMoveSongs
+	// linkedMoves keeps the last move of each linked folder for its Undo.
+	// Optional: without it moves offer no Undo.
+	linkedMoves *LinkedMoveStore
 }
 
 // NewHTTPHandler creates a new HTTP handler

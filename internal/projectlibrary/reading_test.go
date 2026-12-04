@@ -473,6 +473,9 @@ func TestEveryRawEntryReadIsAccountedFor(t *testing.T) {
 		"projectlibrary/collection_correction.go": 2, "projectlibrary/collection_review_page.go": 2,
 		"projectlibrary/fields.go": 3, "projectlibrary/fields_bulk.go": 6, "projectlibrary/song_details.go": 4,
 		"projectlibrary/studio_sessions.go": 3, "projectlibrary/collection_browse.go": 2,
+		// A move Files made: every record inside the moved folder follows it,
+		// left out or not, as a scan's relink would (home-songs-move).
+		"projectlibrary/linked_moves.go": 9,
 		// Write or size one entry's own facts.
 		"projectlibrary/sheet_columns.go": 3,
 		// Only entries with their own workspace, which are never left out.

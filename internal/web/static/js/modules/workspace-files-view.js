@@ -21,8 +21,13 @@ import { chooseFolderColor, folderColor } from './workspace-folder-colors.js';
 import {
   canDrop,
   countItems,
+  holdsAlready,
   isFolder,
+  movable,
+  moveLines,
+  movePlace,
   reviewItems,
+  reviewMove,
   trashAccessHelp,
   trashable,
   trashLabel
@@ -226,7 +231,7 @@ export class WorkspaceFilesView {
     }
     this.controller = new AbortController();
     this.readProject();
-    this.host.innerHTML = `<aside class="wf-index"><h2 class="wf-kicker">Contents</h2><div class="wf-doors"><button type="button" class="wf-action" data-add-files>Add files</button><button type="button" class="wf-action" data-link-folder>Link a folder</button>${supportsFolderCopy(root) ? `<button type="button" class="wf-action" data-copy-folder>${copyFolderLabel}</button>` : ''}</div><div class="wf-link-actions" role="group" aria-label="Linked folder" hidden><button type="button" class="wf-action" data-look-folder hidden></button><button type="button" class="wf-action" data-filing-folder hidden></button><button type="button" class="wf-action" data-relink-folder>Relink…</button><button type="button" class="wf-action" data-unlink-folder>Unlink…</button></div><p class="wf-select-hint" hidden>Drag items to a folder, ⌘/Ctrl-click to select, or Shift-click a range.</p><button class="wf-action" type="button" data-color-picked hidden>Folder color…</button><button class="wf-action" type="button" data-move-picked hidden>Move to…</button><button class="wf-action" type="button" data-trash-picked hidden></button><button class="wf-action" type="button" data-copy-notes hidden></button><button class="wf-action" type="button" data-delete-notes hidden></button><div class="wf-trash-status" role="status"></div><button class="wf-action" type="button" data-refresh-trash-folder hidden>Refresh folder</button><div class="wf-columns" role="group" aria-label="Sort the tree" hidden></div><div class="wf-tree" role="tree" aria-multiselectable="true" aria-label="${esc(root.name)} contents"></div><div class="wf-learn" hidden><span class="wf-learn-text" role="status"></span><button type="button" class="wf-action" data-learn-action hidden></button></div></aside><article class="wf-preview" aria-label="Item preview"><button type="button" class="wf-back" data-files-back>${iconHTML('back')}Back to files</button><button type="button" class="wf-close" data-files-close>Close</button><span class="wf-kicker">Preview</span><p class="wf-crumb"></p><h2 tabindex="-1" aria-live="polite" aria-atomic="true"></h2><div class="wf-body"></div></article>`;
+    this.host.innerHTML = `<aside class="wf-index"><h2 class="wf-kicker">Contents</h2><div class="wf-doors"><button type="button" class="wf-action" data-add-files>Add files</button><button type="button" class="wf-action" data-link-folder>Link a folder</button>${supportsFolderCopy(root) ? `<button type="button" class="wf-action" data-copy-folder>${copyFolderLabel}</button>` : ''}</div><div class="wf-link-actions" role="group" aria-label="Linked folder" hidden><button type="button" class="wf-action" data-look-folder hidden></button><button type="button" class="wf-action" data-filing-folder hidden></button><button type="button" class="wf-action" data-relink-folder>Relink…</button><button type="button" class="wf-action" data-unlink-folder>Unlink…</button></div><p class="wf-select-hint" hidden>Drag items to a folder, ⌘/Ctrl-click to select, or Shift-click a range.</p><button class="wf-action" type="button" data-color-picked hidden>Folder color…</button><button class="wf-action" type="button" data-move-picked hidden>Move to…</button><button class="wf-action" type="button" data-trash-picked hidden></button><button class="wf-action" type="button" data-copy-notes hidden></button><button class="wf-action" type="button" data-delete-notes hidden></button><div class="wf-trash-status" role="status"></div><div class="wf-undo-line" role="status" hidden><span class="wf-undo-text"></span><button type="button" class="wf-action" data-undo-move>Undo</button></div><button class="wf-action" type="button" data-refresh-trash-folder hidden>Refresh folder</button><div class="wf-columns" role="group" aria-label="Sort the tree" hidden></div><div class="wf-tree" role="tree" aria-multiselectable="true" aria-label="${esc(root.name)} contents"></div><div class="wf-learn" hidden><span class="wf-learn-text" role="status"></span><button type="button" class="wf-action" data-learn-action hidden></button></div></aside><article class="wf-preview" aria-label="Item preview"><button type="button" class="wf-back" data-files-back>${iconHTML('back')}Back to files</button><button type="button" class="wf-close" data-files-close>Close</button><span class="wf-kicker">Preview</span><p class="wf-crumb"></p><h2 tabindex="-1" aria-live="polite" aria-atomic="true"></h2><div class="wf-body"></div></article>`;
     this.tree = this.host.querySelector('[role="tree"]');
     this.columnsHead = this.host.querySelector('.wf-columns');
     this.article = this.host.querySelector('article');
@@ -266,6 +271,8 @@ export class WorkspaceFilesView {
     this.layoutRequest = null;
     this.layout = result;
     this.layoutFailed = !result;
+    if (result) this.lastMove = result.lastMove || null;
+    this.paintUndoLine();
     if (this.root.kind === 'group' && result?.folders.length && !this.membershipStatus)
       void this.loadMembers();
     this.applyLayout();
@@ -635,7 +642,7 @@ export class WorkspaceFilesView {
     this.membershipVersion++;
     this.members.clear();
     this.membershipStatus = null;
-    this.layoutRequest = this.disk = this.layout = null;
+    this.layoutRequest = this.disk = this.layout = this.lastMove = null;
     this.layoutFailed = false;
     this.marksRequest = this.marks = null;
     this.marksSettled = false;
@@ -929,7 +936,9 @@ export class WorkspaceFilesView {
     const many =
       !!this.picked.size &&
       !(this.picked.size === 1 && this.selected?.id === this.picked.keys().next().value);
-    bulk.hidden = !many || notes;
+    // A song row can be moved, never trashed: Trash offers only when every
+    // pick can go there.
+    bulk.hidden = !many || notes || !picks.every(trashable);
     for (const [selector, label] of [
       ['[data-copy-notes]', `Copy ${countNotes(picks.length)}`],
       ['[data-delete-notes]', `Delete ${countNotes(picks.length)}…`]
@@ -943,7 +952,7 @@ export class WorkspaceFilesView {
     this.host.querySelector('[data-color-picked]').hidden =
       !picks.length || !picks.every(r => r.meta?.colorKey);
     const move = this.host.querySelector('[data-move-picked]');
-    move.hidden = bulk.hidden || !picks.every(r => r.meta.moveSelection);
+    move.hidden = !many || notes || !picks.every(r => r.meta.moveSelection);
     move.disabled = !!this.trashing;
     bulk.disabled = !!this.trashing;
     this.host.querySelector('.wf-select-hint').hidden = !live.size;
@@ -1186,11 +1195,17 @@ export class WorkspaceFilesView {
   }
 
   pickable(row) {
-    return trashable(row) || this.ownNote(row);
+    return trashable(row) || this.ownNote(row) || this.movableSong(row);
+  }
+
+  // A Home's song row can be picked and moved, never trashed (C16).
+  movableSong(row) {
+    return row?.kind === 'song' && movable(row);
   }
 
   pickToken(row) {
-    return this.ownNote(row) ? 'note:' + row.meta.noteId : row?.meta?.trashSelection;
+    if (this.ownNote(row)) return 'note:' + row.meta.noteId;
+    return this.movableSong(row) ? 'move:' + row.meta.moveSelection : row?.meta?.trashSelection;
   }
 
   refreshNotes() {
@@ -1453,6 +1468,10 @@ export class WorkspaceFilesView {
       void this.openSelected();
       return;
     }
+    if (event.target.closest('[data-undo-move]')) {
+      void this.undoMove();
+      return;
+    }
     if (
       event.target.closest(
         '[data-trash-linked], [data-trash-picked], [data-move-linked], [data-move-picked]'
@@ -1528,6 +1547,16 @@ export class WorkspaceFilesView {
   }
 
   destination(row, source) {
+    // A group whose folder Files can list takes a dropped song (C16).
+    if (row?.kind === 'songGroup')
+      return row.drop
+        ? {
+            ...row.drop,
+            id: row.id,
+            label: row.label,
+            destinationSelection: row.drop.meta.destinationSelection
+          }
+        : null;
     if (!row || !linkedBranch(row)) return null;
     const inner = row.contentsSource;
     const target =
@@ -1612,7 +1641,8 @@ export class WorkspaceFilesView {
       });
       return;
     }
-    if ((!trashable(row) && !row?.meta?.colorKey) || this.trashing) return;
+    if ((!trashable(row) && !row?.meta?.colorKey && !this.movableSong(row)) || this.trashing)
+      return;
     event.preventDefault();
     const unlinkable =
       row.kind === 'linked' &&
@@ -1620,9 +1650,10 @@ export class WorkspaceFilesView {
       row.meta.dirId !== this.root.anchor?.directory_reference_id &&
       !!this.doors.unlinkFolder;
     const box = el.getBoundingClientRect();
-    if (trashable(row) && !this.picked.has(row.id)) this.pick(row, 'only');
+    const picks = trashable(row) || this.movableSong(row);
+    if (picks && !this.picked.has(row.id)) this.pick(row, 'only');
     else this.focusRow(row.id);
-    const rows = trashable(row) ? [...this.picked.values()] : [row];
+    const rows = picks ? [...this.picked.values()] : [row];
     openRowMenu({
       items: [
         ...(rows.every(r => r.meta.colorKey) ? [{ action: 'color', label: 'Folder color…' }] : []),
@@ -2028,8 +2059,9 @@ export class WorkspaceFilesView {
   }
 
   async changeItems(rows, move = false, dropped = null) {
+    if (move) return this.moveItems(rows, dropped);
     const controller = this.controller;
-    const field = move ? 'moveSelection' : 'trashSelection';
+    const field = 'trashSelection';
     const live = row =>
       controller === this.controller &&
       trashable(row) &&
@@ -2043,45 +2075,23 @@ export class WorkspaceFilesView {
       status.textContent = 'Selection unavailable. Select the items again.';
       return;
     }
-    const destinations = move
-      ? this.rows.map(r => this.destination(r, rows[0])).filter(d => canDrop(rows, d))
-      : null;
-    if (move && !destinations.length) {
-      status.textContent =
-        'Expand another folder in this linked tree to choose it as a destination.';
-      return;
-    }
     this.trashing = true;
     const parent = rows[0].parent;
     let moved = 0;
     try {
       const reviewRows = rows.map(row => this.rows.find(r => r.id === row.id) || row);
-      const choice = await reviewItems(reviewRows, controller.signal, destinations, dropped);
+      const choice = await reviewItems(reviewRows, controller.signal, null, null);
       if (!choice) return;
-      const target = move
-        ? [choice.meta.dirName, choice.meta.path].filter(Boolean).join(' / ')
-        : 'Trash';
+      const target = 'Trash';
       this.trashRefreshParent = null;
       for (const row of rows) {
         if (!live(row)) throw new Error('The selection changed. Refresh Files and select again.');
-        if (
-          move &&
-          !this.rows.some(
-            r =>
-              r.id === choice.id &&
-              this.destination(r, row)?.destinationSelection === choice.destinationSelection
-          )
-        )
-          throw new Error('The destination changed. Select it again.');
         status.textContent = `Moving ${row.label} to ${target}…`;
         await linkedRequest(
           row,
-          move ? 'move-item' : isFolder(row) ? 'trash-folder' : 'trash-file',
+          isFolder(row) ? 'trash-folder' : 'trash-file',
           row.meta[field],
-          this.scopedFetch(),
-          move
-            ? { destination: choice.meta.path, destination_selection: choice.destinationSelection }
-            : {}
+          this.scopedFetch()
         );
         moved++;
         if (controller !== this.controller) return;
@@ -2122,7 +2132,7 @@ export class WorkspaceFilesView {
         this.trashRefreshParent = parent;
         status.textContent = `${moved} of ${rows.length} confirmed moved. Stopped at ${rows[moved]?.label || 'file'}: ${err.message || 'Could not confirm the move.'}`;
         const message = status.textContent;
-        const accessCode = move ? null : err.code;
+        const accessCode = err.code;
         const help = trashAccessHelp(accessCode);
         if (help) status.insertAdjacentHTML('beforeend', help);
         // On a narrow screen Contents is hidden while reading one file.
@@ -2134,9 +2144,211 @@ export class WorkspaceFilesView {
     } finally {
       this.trashing = false;
       if (controller === this.controller) {
-        if (move && moved) this.refreshLinks(rows[0].workspaceId);
-        else this.paintTree();
+        this.paintTree();
         if (moved && this.focusKey === parent) this.focusRow(parent);
+      }
+    }
+  }
+
+  // --- Moves (home-songs-move) -------------------------------------------
+  // One confirmation is one move: every item goes to the server in one
+  // request, which checks them all, moves them one at a time, carries any song
+  // they hold and keeps the move for its Undo.
+
+  moveBase(row) {
+    const place = movePlace(row);
+    return `/api/workspaces/${encodeURIComponent(place.workspaceId)}/directories/${encodeURIComponent(place.dirId)}`;
+  }
+
+  async postMove(url, body) {
+    const response = await this.scopedFetch()(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!response.ok) throw await responseError(response);
+    return response.json();
+  }
+
+  // What a move's confirmation says, from the server's review of it.
+  async describeMove(base, items, choice, newFolder) {
+    const review = await this.postMove(`${base}/move-review`, {
+      items,
+      destination: choice.meta.path,
+      destination_selection: choice.destinationSelection,
+      ...(newFolder == null ? {} : { new_folder: newFolder })
+    });
+    if (review.refusal) return { refusal: review.refusal };
+    const words = this.marks?.words || {};
+    const nouns = songsHeading(this.marks).toLowerCase();
+    return {
+      lines: moveLines(review, {
+        noun: (typeof words.noun === 'string' && words.noun.trim().toLowerCase()) || 'project',
+        nouns,
+        app: this.marks?.project_app?.name || ''
+      })
+    };
+  }
+
+  async moveItems(rows, dropped = null) {
+    const controller = this.controller;
+    const live = row => {
+      const place = movePlace(row);
+      return (
+        controller === this.controller &&
+        movable(row) &&
+        !this.opening.has(row.id) &&
+        (place.workspaceId === this.root.id || this.members.has(place.workspaceId)) &&
+        this.rows.some(r => r.id === row.id && r.meta?.moveSelection === row.meta.moveSelection)
+      );
+    };
+    if (!controller || this.trashing || !rows.length) return;
+    const status = this.host.querySelector('.wf-trash-status');
+    const first = movePlace(rows[0]);
+    if (
+      !rows.every(
+        r =>
+          live(r) &&
+          r.parent === rows[0].parent &&
+          movePlace(r).workspaceId === first.workspaceId &&
+          movePlace(r).dirId === first.dirId
+      )
+    ) {
+      status.textContent = 'Selection unavailable. Select the items again.';
+      return;
+    }
+    // Where they can go, and (Move to… only) the folder they are in, for a new
+    // folder made there. One entry per folder.
+    const seen = new Set();
+    const destinations = this.rows
+      .map(r => this.destination(r, rows[0]))
+      .filter(d => d && (canDrop(rows, d) || (!dropped && holdsAlready(rows, d))))
+      .map(d => (canDrop(rows, d) ? d : { ...d, here: true }))
+      .filter(d => {
+        const key = `${d.workspaceId}/${d.meta.dirId}/${d.meta.path}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    if (!destinations.some(d => !d.here || !dropped)) {
+      status.textContent =
+        'Expand another folder in this linked tree to choose it as a destination.';
+      return;
+    }
+    this.trashing = true;
+    const base = this.moveBase(rows[0]);
+    const items = rows.map(r => ({ path: movePlace(r).path, selection: r.meta.moveSelection }));
+    let answer = null;
+    try {
+      const reviewRows = rows.map(row => this.rows.find(r => r.id === row.id) || row);
+      const choice = await reviewMove(reviewRows, controller.signal, destinations, dropped, {
+        describe: (destination, newFolder) =>
+          this.describeMove(base, items, destination, newFolder),
+        newFolder: !dropped
+      });
+      if (!choice) return;
+      const destination = choice.destination;
+      if (!rows.every(live))
+        throw new Error('The selection changed. Refresh Files and select again.');
+      if (
+        !this.rows.some(
+          r =>
+            r.id === destination.id &&
+            this.destination(r, rows[0])?.destinationSelection === destination.destinationSelection
+        )
+      )
+        throw new Error('The destination changed. Select it again.');
+      const target =
+        choice.newFolder ||
+        [destination.meta.dirName, destination.meta.path].filter(Boolean).join(' / ');
+      status.textContent = `Moving ${countItems(rows)} to ${target}…`;
+      answer = await this.postMove(`${base}/move-items`, {
+        request_id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`,
+        items,
+        destination: destination.meta.path,
+        destination_selection: destination.destinationSelection,
+        ...(choice.newFolder == null ? {} : { new_folder: choice.newFolder })
+      });
+      if (controller !== this.controller) return;
+      // A clean move says itself in the Undo line; the status line only adds
+      // what stayed or could not be matched.
+      const clean = answer.undo && answer.message === `${answer.undo.text}.`;
+      status.textContent = clean ? '' : answer.message || '';
+      if (answer.undo) this.lastMove = answer.undo;
+    } catch (err) {
+      if (controller === this.controller)
+        status.textContent = `Nothing was moved: ${err.message || 'Could not confirm the move.'}`;
+    } finally {
+      this.trashing = false;
+      if (controller === this.controller) {
+        if (answer?.moved) this.afterMove(first.workspaceId, rows);
+        else this.paintTree();
+        this.paintUndoLine();
+      }
+    }
+  }
+
+  // After a move or its Undo every listing in the linked folder and every
+  // song level is read again: tokens name the places they were listed at.
+  afterMove(owner, rows = []) {
+    if (!this.controller) return;
+    for (const row of rows) {
+      for (const key of this.expanded)
+        if (key === row.id || key.startsWith(`${row.id}/`)) this.expanded.delete(key);
+      if (this.focusKey === row.id) this.focusKey = row.parent || this.root.id;
+    }
+    if (this.selected && rows.some(row => row.id === this.selected.id)) {
+      ++this.previewVersion;
+      this.selected = this.value = this.error = null;
+      this.showPreview = false;
+    }
+    this.picked.clear();
+    for (const key of [...this.sections.keys()])
+      if (key.includes('/l/') || key.includes('/ld/') || key.includes('/s/'))
+        this.sections.delete(key);
+    this.refreshLinks(owner);
+  }
+
+  // The one line after a move: "Moved N items to <folder> · Undo". It is the
+  // server's record, so it is still there after a reload (C5, C7).
+  paintUndoLine() {
+    const line = this.host?.querySelector?.('.wf-undo-line');
+    if (!line) return;
+    const move = this.layout?.local ? this.lastMove : null;
+    line.hidden = !move;
+    if (!move) return;
+    line.querySelector('.wf-undo-text').textContent = `${move.text} · `;
+    line.querySelector('[data-undo-move]').disabled = !!this.trashing;
+  }
+
+  async undoMove() {
+    const move = this.lastMove;
+    const controller = this.controller;
+    if (!controller || !move || this.trashing) return;
+    this.trashing = true;
+    this.paintUndoLine();
+    const status = this.host.querySelector('.wf-trash-status');
+    status.textContent = 'Putting the items back…';
+    let done = false;
+    try {
+      const answer = await this.postMove(
+        `/api/workspaces/${encodeURIComponent(move.workspace_id)}/directories/${encodeURIComponent(move.dir_id)}/undo-move`,
+        { move_id: move.move_id }
+      );
+      if (controller !== this.controller) return;
+      status.textContent = answer.message || '';
+      done = true;
+    } catch (err) {
+      if (controller === this.controller)
+        status.textContent = err.message || 'Could not undo the move.';
+      done = err.status === 409 && /no longer/.test(err.message || '');
+    } finally {
+      this.trashing = false;
+      if (controller === this.controller) {
+        if (done) this.lastMove = null;
+        this.paintUndoLine();
+        this.afterMove(move.workspace_id);
+        this.focusRow(this.focusKey);
       }
     }
   }
@@ -2254,7 +2466,7 @@ export class WorkspaceFilesView {
     }
     if (
       (row?.kind === 'linkedFile' || row?.song || row?.project) &&
-      (row.meta.selection || row.meta.trashSelection)
+      (row.meta.selection || row.meta.trashSelection || row.meta.moveSelection)
     ) {
       const pending = this.opening.has(row.id);
       const stale = this.openResult?.stale || [404, 409].includes(this.error?.status);

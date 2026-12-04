@@ -14,6 +14,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/actioncenterhttp"
 	"github.com/johnjallday/ori-agent/internal/agentcomm"
 	"github.com/johnjallday/ori-agent/internal/chathttp"
+	"github.com/johnjallday/ori-agent/internal/config"
 	"github.com/johnjallday/ori-agent/internal/dailybrief"
 	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/gateway"
@@ -25,6 +26,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/pathselection"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
 	"github.com/johnjallday/ori-agent/internal/plugin"
+	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/store"
 	"github.com/johnjallday/ori-agent/internal/toolapi"
@@ -1015,6 +1017,15 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 	}
 	if b.workspaceFileStore != nil {
 		b.workspaceHandler.SetFolderStore(b.workspaceFileStore)
+	}
+	// A move in Files takes a Home's songs along and keeps the last move of each
+	// linked folder for its Undo (home-songs-move). A song's row and a group's
+	// row get the listing's own selections from the same handler.
+	b.workspaceHandler.SetLinkedMoveStore(workspace.NewLinkedMoveStore(config.DefaultDataDir()))
+	if b.sessionHandler != nil {
+		b.workspaceHandler.SetLinkedMoveSongs(projectlibrary.NewLinkedMoves(
+			projectlibrary.NewStore(b.workspaceStore).WithProviderEvidence(b.sessionHandler.AssistantLibraryProviderEvidence)))
+		b.sessionHandler.SetLinkedFolderSelections(b.workspaceHandler)
 	}
 	// The Workshop editor's read sources: the agent's learned collection, Ori's
 	// global capability library, and stage capacity (PRD FR-43, FR-55).

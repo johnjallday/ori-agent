@@ -199,6 +199,11 @@ type operation struct {
 	key    string
 	action string
 	digest string
+	// unrecorded writes keep no receipt: the write is fenced by revision only
+	// and can never be replayed by key. For a write whose key is unique by
+	// construction (a move Files made), a receipt would only spend the Home's
+	// never-evicted budget of maxOperations.
+	unrecorded bool
 }
 
 // mutate is a single Home Update for an already initialized document.
@@ -264,7 +269,7 @@ func (s *Store) mutateWithHomeEffect(scope Scope, expected int64, op operation, 
 			return ErrCorrupt
 		}
 		for _, prior := range doc.Operations {
-			if prior.Key != op.key {
+			if op.unrecorded || prior.Key != op.key {
 				continue
 			}
 			if prior.Action != op.action || prior.Digest != op.digest {
@@ -276,7 +281,7 @@ func (s *Store) mutateWithHomeEffect(scope Scope, expected int64, op operation, 
 		if doc.Revision != expected {
 			return ErrConflict
 		}
-		if len(doc.Operations) == maxOperations {
+		if !op.unrecorded && len(doc.Operations) == maxOperations {
 			return ErrLimit
 		}
 		consequenceID, err := fn(&doc)
@@ -291,7 +296,9 @@ func (s *Store) mutateWithHomeEffect(scope Scope, expected int64, op operation, 
 			Key: op.key, Action: op.action, Digest: op.digest, ConsequenceID: consequenceID,
 			Revision: doc.Revision, RecordedAt: s.now().UTC(),
 		}
-		doc.Operations = append(doc.Operations, result)
+		if !op.unrecorded {
+			doc.Operations = append(doc.Operations, result)
+		}
 		if !doc.valid(scope) {
 			return ErrCorrupt
 		}

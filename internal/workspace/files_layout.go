@@ -135,12 +135,14 @@ func (h *HTTPHandler) GetFilesLayout(w http.ResponseWriter, r *http.Request) {
 	}
 	owners[id] = root
 	links := []filesLink{}
+	var listed []DirectoryReference
 	for owner := range owners {
 		refs, err := h.linkedFileSources(owner)
 		if err != nil {
 			orihttp.NotFound(w, "Linked folders unavailable")
 			return
 		}
+		listed = append(listed, refs...)
 		ws := owners[owner]
 		for _, ref := range refs {
 			name := strings.TrimSpace(ref.Name)
@@ -152,5 +154,13 @@ func (h *HTTPHandler) GetFilesLayout(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	placeFilesLinks(links)
-	writeJSON(w, http.StatusOK, map[string]any{"folders": links, "local_mac": h.linkedDesktop && linkedOpenLocal(r)})
+	local := h.linkedDesktop && linkedOpenLocal(r)
+	answer := map[string]any{"folders": links, "local_mac": local}
+	// The newest move in these linked folders that can still be undone: the
+	// one line Files shows after a reload (C5, C7). It is read with the layout
+	// the page already loads, never by a request of its own.
+	if lines := h.linkedMoves.Lines(listed); local && len(lines) > 0 {
+		answer["last_move"] = lines[0]
+	}
+	writeJSON(w, http.StatusOK, answer)
 }

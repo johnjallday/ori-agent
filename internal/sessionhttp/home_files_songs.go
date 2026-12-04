@@ -72,7 +72,69 @@ func (h *Handler) GetHomeFilesSongs(w http.ResponseWriter, r *http.Request) {
 		respondLibraryReadError(w, err)
 		return
 	}
+	h.signFilesSongMoves(r, &page)
 	_ = orihttp.RespondSuccess(w, filesSongsAnswer{FilesSongsPage: page, Sort: filesSongsSort{Column: column, Direction: direction}})
+}
+
+// LinkedFolderSelections signs named folders of one linked folder as its
+// listing would (workspace.HTTPHandler).
+type LinkedFolderSelections interface {
+	LinkedFolderSelections(r *http.Request, owner, dirID string, rels []string) map[string]workspace.LinkedFolderSelection
+}
+
+// SetLinkedFolderSelections wires the signer that lets a song's row move and a
+// group's row take a dropped song (home-songs-move C16).
+func (h *Handler) SetLinkedFolderSelections(selections LinkedFolderSelections) {
+	if h != nil {
+		h.linkedFolderSelections = selections
+	}
+}
+
+// signFilesSongMoves adds the listing's own selections to the page's movable
+// songs and to the groups a song can be dropped on. Without a signer, or off
+// the local Mac, the rows offer no move, as before.
+func (h *Handler) signFilesSongMoves(r *http.Request, page *projectlibrary.FilesSongsPage) {
+	if h.linkedFolderSelections == nil {
+		for i := range page.Items {
+			if song := page.Items[i].Song; song != nil {
+				song.Move = nil
+			}
+			if group := page.Items[i].Group; group != nil {
+				group.Folder = nil
+			}
+		}
+		return
+	}
+	type link struct{ owner, dir string }
+	wanted := map[link][]string{}
+	for _, item := range page.Items {
+		if item.Song != nil && item.Song.Move != nil {
+			key := link{item.Song.Move.WorkspaceID, item.Song.Move.DirID}
+			wanted[key] = append(wanted[key], item.Song.Move.Path)
+		}
+		if item.Group != nil && item.Group.Folder != nil {
+			key := link{item.Group.Folder.WorkspaceID, item.Group.Folder.DirID}
+			wanted[key] = append(wanted[key], item.Group.Folder.Path)
+		}
+	}
+	signed := map[link]map[string]workspace.LinkedFolderSelection{}
+	for key, rels := range wanted {
+		signed[key] = h.linkedFolderSelections.LinkedFolderSelections(r, key.owner, key.dir, rels)
+	}
+	for i := range page.Items {
+		if song := page.Items[i].Song; song != nil && song.Move != nil {
+			song.MoveSelection = signed[link{song.Move.WorkspaceID, song.Move.DirID}][song.Move.Path].MoveSelection
+			if song.MoveSelection == "" {
+				song.Move = nil
+			}
+		}
+		if group := page.Items[i].Group; group != nil && group.Folder != nil {
+			group.DestinationSelection = signed[link{group.Folder.WorkspaceID, group.Folder.DirID}][group.Folder.Path].DestinationSelection
+			if group.DestinationSelection == "" {
+				group.Folder = nil
+			}
+		}
+	}
 }
 
 // treeShowsColumn says the tree shows the column now: a sheet column is

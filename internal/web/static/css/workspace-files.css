@@ -136,10 +136,23 @@
 .wf-trash-review::backdrop {
   background: rgb(0 0 0 / 55%);
 }
-.wf-trash-review select {
+.wf-trash-review select,
+.wf-move-review .wf-new-folder input {
   display: block;
   width: 100%;
   margin: 0.4rem 0 1rem;
+}
+.wf-move-review [data-new-folder] {
+  margin-bottom: 1rem;
+}
+.wf-move-notes p {
+  margin-block: 0 0.5rem;
+}
+.wf-undo-line {
+  margin-block: 0.4rem;
+}
+.wf-undo-line [data-undo-move] {
+  margin-inline-start: 0.25rem;
 }
 .wf-tree .wf-drop-target {
   outline: 2px solid var(--focus-color);

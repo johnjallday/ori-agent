@@ -1,0 +1,294 @@
+package workspace
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"time"
+)
+
+// The last move Files made in each linked folder, kept so it can be undone
+// after a reload and after Ori restarts (home-songs-move C5 to C9, C11).
+//
+// There is one record per linked folder: the next move there replaces it, and
+// a link that was unlinked or relinked since no longer matches its record, so
+// the record is dropped. A record holds names and places inside the linked
+// folder and the identities that prove, at Undo time, that an item is the one
+// that moved. It never holds anything from inside a file, and it is kept in
+// the data directory rather than in workspace.json, whose shared data reaches
+// the page: a device/inode witness never leaves the server.
+
+const (
+	linkedMovesFile      = "linked_folder_moves.json"
+	linkedMovesVersion   = 1
+	maxLinkedMoveItems   = 200
+	maxLinkedMoveRecords = 512
+)
+
+// LinkedMovedEntry is one item of a move, or a folder the move created.
+type LinkedMovedEntry struct {
+	Name    string `json:"name"`
+	From    string `json:"from,omitempty"`
+	To      string `json:"to"`
+	Folder  bool   `json:"folder,omitempty"`
+	Witness string `json:"witness"`
+}
+
+// LinkedMoveOutcome is what happened to one item of a move or an Undo.
+type LinkedMoveOutcome struct {
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	Result  string `json:"result"` // moved, back, stayed, refused
+	Message string `json:"message,omitempty"`
+}
+
+// LinkedMoveAnswer is what a move told the page; a replay returns it again.
+type LinkedMoveAnswer struct {
+	MoveID           string              `json:"move_id,omitempty"`
+	Moved            int                 `json:"moved"`
+	Total            int                 `json:"total"`
+	DestinationLabel string              `json:"destination_label"`
+	Message          string              `json:"message"`
+	Outcomes         []LinkedMoveOutcome `json:"outcomes"`
+	// SongsFollowed counts songs whose record and workspace followed them.
+	SongsFollowed int `json:"songs_followed,omitempty"`
+	// Unmatched are songs Ori could not match at their new place.
+	Unmatched []string `json:"unmatched,omitempty"`
+	// Undo is the line the page shows while this move can be undone.
+	Undo *LinkedMoveLine `json:"undo,omitempty"`
+}
+
+// LinkedUndoAnswer is what an Undo told the page; a second press returns it.
+type LinkedUndoAnswer struct {
+	MoveID   string              `json:"move_id"`
+	Back     int                 `json:"back"`
+	NotBack  int                 `json:"not_back"`
+	Message  string              `json:"message"`
+	Outcomes []LinkedMoveOutcome `json:"outcomes"`
+	Replayed bool                `json:"replayed,omitempty"`
+	// Unmatched are songs Ori could not match where they went back.
+	Unmatched []string `json:"unmatched,omitempty"`
+}
+
+// LinkedMoveLine is the one line Files shows after a move: "Moved N items to
+// <folder> · Undo". The page names the record by ID and the link it is in.
+type LinkedMoveLine struct {
+	WorkspaceID string    `json:"workspace_id"`
+	DirID       string    `json:"dir_id"`
+	MoveID      string    `json:"move_id"`
+	Count       int       `json:"count"`
+	Label       string    `json:"label"`
+	Text        string    `json:"text"`
+	At          time.Time `json:"at"`
+}
+
+// LinkedMoveRecord is the last move in one linked folder.
+type LinkedMoveRecord struct {
+	ID               string             `json:"id"`
+	RequestID        string             `json:"request_id"`
+	WorkspaceID      string             `json:"workspace_id"`
+	LinkID           string             `json:"link_id"`
+	LinkPath         string             `json:"link_path"`
+	LinkCreated      int64              `json:"link_created"`
+	RootIdentity     string             `json:"root_identity"`
+	Destination      string             `json:"destination"`
+	DestinationLabel string             `json:"destination_label"`
+	CreatedAt        time.Time          `json:"created_at"`
+	Items            []LinkedMovedEntry `json:"items"`
+	CreatedFolders   []LinkedMovedEntry `json:"created_folders,omitempty"`
+	Answer           LinkedMoveAnswer   `json:"answer"`
+	UndoClaimedAt    *time.Time         `json:"undo_claimed_at,omitempty"`
+	UndoCompletedAt  *time.Time         `json:"undo_completed_at,omitempty"`
+	Undo             *LinkedUndoAnswer  `json:"undo,omitempty"`
+}
+
+// matches says the record still belongs to this exact link.
+func (r LinkedMoveRecord) matches(ref DirectoryReference) bool {
+	return r.WorkspaceID == ref.WorkspaceID && r.LinkID == ref.ID && r.LinkPath == ref.Path &&
+		r.LinkCreated == ref.CreatedAt.UnixNano()
+}
+
+// Line is the record's Undo line, or nil once it was undone or moved nothing.
+func (r LinkedMoveRecord) Line() *LinkedMoveLine {
+	if r.UndoClaimedAt != nil || (len(r.Items) == 0 && len(r.CreatedFolders) == 0) {
+		return nil
+	}
+	return &LinkedMoveLine{WorkspaceID: r.WorkspaceID, DirID: r.LinkID, MoveID: r.ID, Count: len(r.Items),
+		Label: r.DestinationLabel, Text: movedText(len(r.Items), r.DestinationLabel), At: r.CreatedAt}
+}
+
+func movedText(count int, label string) string {
+	return "Moved " + itemCount(count) + " to " + label
+}
+
+func itemCount(n int) string {
+	if n == 1 {
+		return "1 item"
+	}
+	return strconv.Itoa(n) + " items"
+}
+
+type linkedMovesDocument struct {
+	Version int                         `json:"version"`
+	Records map[string]LinkedMoveRecord `json:"records"`
+}
+
+// LinkedMoveStore keeps the records in one file. Every change is one atomic
+// rewrite under the store's lock.
+type LinkedMoveStore struct {
+	path string
+	mu   sync.Mutex
+	now  func() time.Time
+}
+
+// NewLinkedMoveStore keeps the records in dataDir.
+func NewLinkedMoveStore(dataDir string) *LinkedMoveStore {
+	if dataDir == "" {
+		return nil
+	}
+	return &LinkedMoveStore{path: filepath.Join(dataDir, linkedMovesFile), now: time.Now}
+}
+
+func linkedMoveKey(workspaceID, linkID string) string { return workspaceID + "/" + linkID }
+
+func (s *LinkedMoveStore) load() (linkedMovesDocument, error) {
+	doc := linkedMovesDocument{Version: linkedMovesVersion, Records: map[string]LinkedMoveRecord{}}
+	data, err := os.ReadFile(s.path) // #nosec G304 -- fixed file in Ori's data directory
+	if errors.Is(err, os.ErrNotExist) {
+		return doc, nil
+	}
+	if err != nil {
+		return doc, err
+	}
+	if err := json.Unmarshal(data, &doc); err != nil || doc.Version != linkedMovesVersion {
+		// An unreadable file offers no Undo; the next move starts it again.
+		return linkedMovesDocument{Version: linkedMovesVersion, Records: map[string]LinkedMoveRecord{}}, nil
+	}
+	if doc.Records == nil {
+		doc.Records = map[string]LinkedMoveRecord{}
+	}
+	return doc, nil
+}
+
+func (s *LinkedMoveStore) save(doc linkedMovesDocument) error {
+	if len(doc.Records) > maxLinkedMoveRecords {
+		// Keep the newest records; an old link's Undo is the one that goes.
+		var oldest string
+		for len(doc.Records) > maxLinkedMoveRecords {
+			oldest = ""
+			for key, record := range doc.Records {
+				if oldest == "" || record.CreatedAt.Before(doc.Records[oldest].CreatedAt) {
+					oldest = key
+				}
+			}
+			delete(doc.Records, oldest)
+		}
+	}
+	data, err := json.Marshal(doc)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o750); err != nil {
+		return err
+	}
+	return atomicWriteFile(s.path, data)
+}
+
+// Get returns the record of this exact link, if it has one.
+func (s *LinkedMoveStore) Get(ref DirectoryReference) (LinkedMoveRecord, bool, error) {
+	if s == nil {
+		return LinkedMoveRecord{}, false, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	doc, err := s.load()
+	if err != nil {
+		return LinkedMoveRecord{}, false, err
+	}
+	record, ok := doc.Records[linkedMoveKey(ref.WorkspaceID, ref.ID)]
+	if !ok || !record.matches(ref) {
+		return LinkedMoveRecord{}, false, nil
+	}
+	return record, true, nil
+}
+
+// Update changes this link's record in one write. fn sees the current record
+// (zero and false when there is none, or it belonged to an earlier link) and
+// returns the record to keep; returning keep=false drops it.
+func (s *LinkedMoveStore) Update(ref DirectoryReference, fn func(record LinkedMoveRecord, found bool) (LinkedMoveRecord, bool, error)) (LinkedMoveRecord, error) {
+	if s == nil {
+		return LinkedMoveRecord{}, errors.New("move records are unavailable")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	doc, err := s.load()
+	if err != nil {
+		return LinkedMoveRecord{}, err
+	}
+	key := linkedMoveKey(ref.WorkspaceID, ref.ID)
+	current, found := doc.Records[key]
+	if found && !current.matches(ref) {
+		current, found = LinkedMoveRecord{}, false
+	}
+	next, keep, err := fn(current, found)
+	if err != nil {
+		return LinkedMoveRecord{}, err
+	}
+	if keep {
+		doc.Records[key] = next
+	} else {
+		delete(doc.Records, key)
+	}
+	return next, s.save(doc)
+}
+
+// Forget drops a link's record: the link was unlinked.
+func (s *LinkedMoveStore) Forget(workspaceID, linkID string) error {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	doc, err := s.load()
+	if err != nil {
+		return err
+	}
+	key := linkedMoveKey(workspaceID, linkID)
+	if _, ok := doc.Records[key]; !ok {
+		return nil
+	}
+	delete(doc.Records, key)
+	return s.save(doc)
+}
+
+// Lines returns the Undo lines of these links, newest first.
+func (s *LinkedMoveStore) Lines(refs []DirectoryReference) []LinkedMoveLine {
+	if s == nil || len(refs) == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	doc, err := s.load()
+	if err != nil {
+		return nil
+	}
+	var lines []LinkedMoveLine
+	for _, ref := range refs {
+		record, ok := doc.Records[linkedMoveKey(ref.WorkspaceID, ref.ID)]
+		if !ok || !record.matches(ref) {
+			continue
+		}
+		if line := record.Line(); line != nil {
+			lines = append(lines, *line)
+		}
+	}
+	for i := 1; i < len(lines); i++ {
+		for j := i; j > 0 && lines[j].At.After(lines[j-1].At); j-- {
+			lines[j], lines[j-1] = lines[j-1], lines[j]
+		}
+	}
+	return lines
+}
