@@ -101,7 +101,22 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
         (column: { label: string }) => column.label
       );
   const addsTree = treeColumns.length > 0;
-  const adds = addsProfile || addsWords || Boolean(newHomeName) || sheetNoun !== '' || addsTree;
+  // A release may also append fields to a card the installed release already
+  // has (home-songs-style): the review names each one in the package's words.
+  const installedCard = homeDeclaration(PLUGIN_PATH).project_card;
+  const upgradeCard = homeDeclaration(UPGRADE_PATH).project_card;
+  const addedFields: { label: string; kind: string }[] =
+    installedCard && upgradeCard
+      ? (upgradeCard.fields || []).slice((installedCard.fields || []).length)
+      : [];
+  const fieldNoun = String(upgradeCard?.noun || 'project').toLowerCase();
+  const adds =
+    addsProfile ||
+    addsWords ||
+    Boolean(newHomeName) ||
+    sheetNoun !== '' ||
+    addsTree ||
+    addedFields.length > 0;
   expect(promptChanged || adds).toBeTruthy();
   await json(await request.post('/api/onboarding/skip'));
 
@@ -231,6 +246,15 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
       );
       await expect(dialog).not.toContainText('full-page tab');
     }
+    for (const field of addedFields) {
+      await expect(dialog).toContainText(
+        `Adds the field “${field.label}” to each ${fieldNoun}. ${
+          field.kind === 'tags'
+            ? 'Nothing is set until you add some.'
+            : 'It stays empty until you fill it in.'
+        }`
+      );
+    }
     await expect(dialog).toContainText('adds what is listed below');
     await expect(dialog).not.toContainText('Only Home guidance changes');
   } else {
@@ -285,6 +309,16 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
       noun_plural: projectCard.noun_plural,
       roster_title: projectCard.roster_title
     });
+  }
+
+  if (addedFields.length) {
+    // The Home reads the newer card, with its appended fields, on its next load.
+    const fields = (await json(await request.get(summaryURL))).words.fields;
+    for (const field of addedFields) {
+      expect(fields).toContainEqual(
+        expect.objectContaining({ label: field.label, kind: field.kind })
+      );
+    }
   }
 
   if (sheetNoun) {

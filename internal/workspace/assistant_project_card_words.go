@@ -83,10 +83,17 @@ func (w *ProjectCardWords) Valid() bool {
 		kinds[fact.Kind] = true
 	}
 	ids := map[string]bool{}
+	tagFields := 0
 	for _, field := range w.Fields {
 		if !projectCardWordsIDPattern.MatchString(field.ID) || ids[field.ID] || !projectCardWord(field.Label, 40) ||
-			(field.Kind != "text" && field.Kind != "list") {
+			(field.Kind != "text" && field.Kind != "list" && field.Kind != "tags") {
 			return false
+		}
+		if field.Kind == "tags" {
+			// At most one, as the declaration allows.
+			if tagFields++; tagFields > 1 {
+				return false
+			}
 		}
 		ids[field.ID] = true
 	}
@@ -109,12 +116,25 @@ func (w *ProjectCardWords) PromptNoun() (string, string) {
 func RenderProjectCardWordsPromptLines(w *ProjectCardWords) []string {
 	noun, plural := w.PromptNoun()
 	lines := []string{fmt.Sprintf("- One project of this Home is called a %q (plural %q).", noun, plural)}
-	if w.Valid() && len(w.Fields) > 0 {
-		fields := make([]string, 0, len(w.Fields))
-		for _, field := range w.Fields {
-			fields = append(fields, fmt.Sprintf("%s %q (%s)", field.ID, field.Label, field.Kind))
+	if !w.Valid() {
+		return lines
+	}
+	fields := make([]string, 0, len(w.Fields))
+	for _, field := range w.Fields {
+		if field.Kind == "tags" {
+			continue
 		}
+		fields = append(fields, fmt.Sprintf("%s %q (%s)", field.ID, field.Label, field.Kind))
+	}
+	if len(fields) > 0 {
 		lines = append(lines, "- Plugin fields on the "+noun+" card (ids for suggestions): "+strings.Join(fields, ", "))
+	}
+	// Tags are the owner's own words for each project; they are never
+	// suggested.
+	for _, field := range w.Fields {
+		if field.Kind == "tags" {
+			lines = append(lines, fmt.Sprintf("- %q on each %s are the owner's own; only the owner sets them, so never suggest them.", field.Label, noun))
+		}
 	}
 	return lines
 }

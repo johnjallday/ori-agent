@@ -29,11 +29,16 @@ const (
 	ProjectCardFactTrackCount = "track_count"
 )
 
-// The two kinds of plugin-declared field. The host stores the lines and shows
-// them under the declared label; it never interprets them.
+// The kinds of plugin-declared field. The host stores the lines and shows them
+// under the declared label; it never interprets a text or list field. Tags
+// (host feature project_card_tags_field_v1) are a few short values per project
+// in the owner's own words: the host offers the tags in use, adds or removes
+// one on many projects at once and groups by them, and only the owner sets
+// them.
 const (
 	ProjectCardFieldText = "text"
 	ProjectCardFieldList = "list"
+	ProjectCardFieldTags = "tags"
 )
 
 // ProjectCardDeclaration is the optional closed `project_card` section of a
@@ -105,6 +110,27 @@ func (d *ProjectCardDeclaration) Field(id string) (ProjectCardField, bool) {
 	return ProjectCardField{}, false
 }
 
+// DeclaresTagsField reports whether the card declares a field of kind tags.
+func (d *ProjectCardDeclaration) DeclaresTagsField() bool {
+	if d == nil {
+		return false
+	}
+	for _, field := range d.Fields {
+		if field.Kind == ProjectCardFieldTags {
+			return true
+		}
+	}
+	return false
+}
+
+func knownProjectCardFieldKind(kind string) bool {
+	switch kind {
+	case ProjectCardFieldText, ProjectCardFieldList, ProjectCardFieldTags:
+		return true
+	}
+	return false
+}
+
 func knownProjectCardFact(kind string) bool {
 	switch kind {
 	case ProjectCardFactTempo, ProjectCardFactLength, ProjectCardFactTrackCount:
@@ -170,6 +196,7 @@ func normalizeProjectCardDeclaration(card *ProjectCardDeclaration) error {
 		return invalid("declares more than eight fields")
 	}
 	ids := make(map[string]struct{}, len(card.Fields))
+	tagFields := 0
 	for index := range card.Fields {
 		field := &card.Fields[index]
 		if field.ID != strings.ToLower(strings.TrimSpace(field.ID)) || !assistantProgramIDPattern.MatchString(field.ID) {
@@ -179,8 +206,15 @@ func normalizeProjectCardDeclaration(card *ProjectCardDeclaration) error {
 			return invalid(fmt.Sprintf("field id %q is duplicated", field.ID))
 		}
 		ids[field.ID] = struct{}{}
-		if field.Kind != ProjectCardFieldText && field.Kind != ProjectCardFieldList {
+		if !knownProjectCardFieldKind(field.Kind) {
 			return invalid(fmt.Sprintf("field %q has an unknown kind", field.ID))
+		}
+		// One tags field per card: the host offers, sets and groups by "the"
+		// tags.
+		if field.Kind == ProjectCardFieldTags {
+			if tagFields++; tagFields > 1 {
+				return invalid("declares more than one tags field")
+			}
 		}
 		if field.Label, err = projectCardText("label", field.Label, projectCardMaxWord); err != nil {
 			return err

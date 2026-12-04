@@ -12,6 +12,7 @@ import (
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/plugin"
+	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -191,6 +192,22 @@ func providerUpgradeProjectCardAddition(plural string) string {
 	return "Adds the package's words for the " + plural + " card and roster. Nothing else changes."
 }
 
+// providerUpgradeProjectCardFieldAddition is the review's line for a field a
+// release appends to the card: the package's own label and noun, and that
+// nothing is filled in (home-songs-style).
+func providerUpgradeProjectCardFieldAddition(field homeupgrade.PlanProjectCardField, noun string) string {
+	label := strings.TrimSpace(field.Label)
+	noun = strings.ToLower(strings.TrimSpace(noun))
+	if noun == "" {
+		noun = "project"
+	}
+	tail := " It stays empty until you fill it in."
+	if field.Kind == projecttemplates.ProjectCardFieldTags {
+		tail = " Nothing is set until you add some."
+	}
+	return "Adds the field “" + label + "” to each " + noun + "." + tail
+}
+
 // providerUpgradeProjectSheetAddition is the review's line for a release that
 // adds the Home's sheet. It names the package's own plural for its projects and
 // no column, and that the upgrade itself reads nothing.
@@ -368,6 +385,9 @@ func (h *Handler) respondProviderUpgradeReview(w http.ResponseWriter, r *http.Re
 		}
 		if program.AddsProjectCard {
 			view.Additions = append(view.Additions, providerUpgradeProjectCardAddition(program.ProjectCardNounPlural))
+		}
+		for _, field := range program.AddsProjectCardFields {
+			view.Additions = append(view.Additions, providerUpgradeProjectCardFieldAddition(field, program.ProjectCardNoun))
 		}
 		if program.AddsProjectSheet {
 			view.Additions = append(view.Additions, providerUpgradeProjectSheetAddition(program.ProjectSheetNounPlural))

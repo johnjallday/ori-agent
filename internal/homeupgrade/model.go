@@ -151,6 +151,12 @@ type PlanProgram struct {
 	ProjectCardNoun       string                      `json:"project_card_noun,omitempty"`
 	ProjectCardNounPlural string                      `json:"project_card_noun_plural,omitempty"`
 	ProjectCardWords      *workspace.ProjectCardWords `json:"project_card_words,omitempty"`
+	// AddsProjectCardFields are fields the newer release appends to a card
+	// this Home declaration already has (home-songs-style); each is empty on
+	// every project after the upgrade. ProjectCardNoun and
+	// ProjectCardNounPlural then hold the newer card's words, and
+	// ProjectCardWords its snapshot.
+	AddsProjectCardFields []PlanProjectCardField `json:"adds_project_card_fields,omitempty"`
 	// AddsProjectSheet says the newer release adds the Home's sheet, the columns
 	// its Manager can ask an app's plugin to fill in. The upgrade reads nothing;
 	// ProjectSheetNounPlural is the release's own word for its projects.
@@ -160,6 +166,13 @@ type PlanProgram struct {
 	// this Home have. Nothing is created, staffed or read by the upgrade; the
 	// owner sets one up afterwards.
 	AddsResourceAttachments []PlanResourceAttachment `json:"adds_resource_attachments,omitempty"`
+}
+
+// PlanProjectCardField is one appended card field, in the package's words.
+type PlanProjectCardField struct {
+	ID    string `json:"id"`
+	Label string `json:"label"`
+	Kind  string `json:"kind"`
 }
 
 // PlanResourceAttachment is one added resource attachment, in the Home

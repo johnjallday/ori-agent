@@ -40,7 +40,8 @@
           "plugin_dashboard_v1",
           "plugin_dashboard_hosts_v1",
           "plugin_dashboard_keys_v1",
-          "plugin_dashboard_tree_v1"
+          "plugin_dashboard_tree_v1",
+          "project_card_tags_field_v1"
         ]
       }
     },
@@ -711,6 +712,7 @@
           }
         },
         "fields": {
+          "description": "Up to eight fields. A field of kind tags (at most one per card) holds up to eight short values per project that only the owner sets; it requires the project_card_tags_field_v1 host feature.",
           "type": "array",
           "maxItems": 8,
           "items": {
@@ -720,7 +722,7 @@
             "properties": {
               "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$" },
               "label": { "type": "string", "minLength": 1, "maxLength": 40 },
-              "kind": { "enum": ["text", "list"] }
+              "kind": { "enum": ["text", "list", "tags"] }
             }
           }
         }

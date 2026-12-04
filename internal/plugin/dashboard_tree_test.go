@@ -123,8 +123,8 @@ func TestFileTreeRequiresItsHostFeature(t *testing.T) {
 	if err := contribution.ValidateForHost(SurfaceProtocolVersion, older); !ContributionErrorIs(err, CodeHostFeatureUnsupported) {
 		t.Fatalf("an older host accepted a tree: %v", err)
 	}
-	if HostFeatures()[len(HostFeatures())-1] != HostFeaturePluginDashboardTreeV1 {
-		t.Fatal("the newest feature is advertised last")
+	if !slices.Contains(HostFeatures(), HostFeaturePluginDashboardTreeV1) {
+		t.Fatal("the tree feature is not advertised")
 	}
 }
 

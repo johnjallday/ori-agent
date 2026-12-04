@@ -315,8 +315,11 @@ never interprets (`projecttemplates.ProjectCardDeclaration`, PRD #792).
   neutral facts omits the key. The ", varies" note after a changing tempo is
   host wording.
 - `fields` is optional, 0 to 8 entries: `id` (declaration id pattern, unique),
-  `label`, and `kind` `text` (one line) or `list` (up to 16 lines). Values
-  live in the library entry's `Fields.extra` (`project-library.md`).
+  `label`, and `kind` `text` (one line), `list` (up to 16 lines) or `tags` (up
+  to 8 short values that only the owner sets; at most one per card, and the
+  manifest must require `project_card_tags_field_v1`; see `project-library.md`,
+  "Song tags"). Values live in the library entry's `Fields.extra`
+  (`project-library.md`).
 - An unknown key or any failed rule rejects the whole contribution. A manifest
   whose Home declares the section must list `project_card_words_v1` in
   `requires_host_features` (`internal/plugin/surface_descriptor.go`); an older
@@ -672,6 +675,22 @@ nothing for it and a song saved before keeps every fact. The plan records
 `adds_project_sheet` and the package's plural noun; the review says "Adds the
 details of your <plural, lower case> that this Home's manager can ask an app's
 plugin to fill in. This update reads nothing."
+
+**Sixth accepted class: fields appended to the card (home-songs-style).** When
+both releases declare a `project_card` and the newer card's first fields are the
+installed card's fields exactly and in order (id, label and kind), the fields
+after them are set aside before the comparison, alone or together with the
+other classes; the rest of the card (schema, noun, plural, roster title, facts)
+must stay byte-identical. A removed, renamed, reordered, inserted or re-kinded
+field, or a changed noun or fact, is still refused. Any kind may be appended;
+the release may start requiring `project_card_tags_field_v1` only when a tags
+field arrives, appended here or inside a card the release adds (fourth class).
+The plan records `adds_project_card_fields` (id, label, kind) with the newer
+card's noun and its words snapshot, and the rebind writes that snapshot with
+the pin, so the Manager's context and each song's agents see the new field.
+The review lists, per field, "Adds the field “<label>” to each <noun, lower
+case>. Nothing is set until you add some." for tags, or "It stays empty until
+you fill it in." for another kind. Saved values are not touched.
 
 **Additive creation default (`home_creation_name_v1`).** An independent Home
 may add an optional `default_home_name`, a display name suggested by the reviewed
