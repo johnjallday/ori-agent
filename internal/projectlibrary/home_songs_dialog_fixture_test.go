@@ -37,7 +37,9 @@ var homeSongsDialogFixtureSongs = []struct {
 	{group: "Album Two", name: "Neon Rain", tempo: 126, length: 233, tracks: 30, daysAgo: 410},
 	{group: "Album One", name: "Old Radio", tempo: 92, length: 198, tracks: 16, daysAgo: 750},
 	{group: "Album Two", name: "Dust Motes", tempo: 101, length: 262, tracks: 20, daysAgo: 760},
-	{name: "Loose Idea", tempo: 110, length: 95, tracks: 6, daysAgo: 2},
+	// Both loose songs are below 100 BPM, so a Tempo range of 100 to 130
+	// leaves "Not in a folder" with none (home-songs-group acceptance step 7).
+	{name: "Loose Idea", tempo: 96, length: 95, tracks: 6, daysAgo: 2},
 	{name: "Voice Memo", tempo: 84, length: 61, tracks: 3, daysAgo: 420},
 }
 
