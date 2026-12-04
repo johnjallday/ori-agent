@@ -51,8 +51,29 @@ import {
   activeGrouping,
   headingLabel,
   headingPlace,
-  viewerTimeZone
+  viewerTimeZone,
+  TAGS_GROUPING
 } from './project-library-groups.js';
+import {
+  TAG_MAX,
+  TAGS_PER_SONG,
+  addTagsPatch,
+  editableFields,
+  noTagsText,
+  removeTagsPatch,
+  setTagsPatch,
+  storedTagValues,
+  tagAddOptions,
+  tagBulkResultText,
+  tagChoice,
+  tagOffers,
+  tagRemoveOptions,
+  tagSavedText,
+  tagSkippedText,
+  tagUses,
+  tagsField,
+  typedTags
+} from './project-library-tags.js';
 
 export { libraryFreshness, STALE_SCAN_MS } from './library-freshness.js';
 
@@ -489,9 +510,17 @@ export const BULK_FIELDS = {
   }
 };
 
+// The bar's controls for the Home's tags (home-songs-style 2.0).
+const BULK_TAG_CONTROLS = [
+  'projectLibraryBulkTagAdd',
+  'projectLibraryBulkTagRemove',
+  'projectLibraryBulkTagApply'
+];
+
 const BULK_SKIP_REASONS = {
   revision_changed: 'changed elsewhere',
-  not_found: 'no longer in the library'
+  not_found: 'no longer in the library',
+  too_many_tags: 'already full'
 };
 
 export function bulkCountText(count) {
@@ -955,7 +984,8 @@ export function recentlySavedView(page, now = new Date(), words = null, sharing 
 // changed field. Plugin fields (`extra`) read under their declared labels
 // (PRD #792 FR29); a field the patch clears reads "None".
 export function fieldsPatchLines(patch, words) {
-  const declared = projectWords(words).fields;
+  // The label has its own one-press edit, never this dialog (home-songs-style).
+  const declared = editableFields(projectWords(words).fields);
   return Object.entries(patch || {}).flatMap(([key, value]) => {
     if (key === 'extra') {
       const extra = value && typeof value === 'object' ? value : {};
@@ -991,10 +1021,11 @@ export function fieldsSuggestionText(fields, words) {
 }
 
 // extraFieldRows pairs each declared field's label with its stored lines, in
-// declared order; a field with no value has no lines.
+// declared order; a field with no value has no lines. The label is shown on
+// its own (home-songs-style), so it is not one of these rows.
 export function extraFieldRows(extra, words) {
   const stored = extra && typeof extra === 'object' ? extra : {};
-  return projectWords(words).fields.map(field => [
+  return editableFields(projectWords(words).fields).map(field => [
     field.label,
     (Array.isArray(stored[field.id]) ? stored[field.id] : []).filter(Boolean)
   ]);
@@ -1230,7 +1261,8 @@ export class ProjectLibraryPanel {
         heading?.focus();
       } else if (
         trigger?.isConnected &&
-        Object.values(BULK_FIELDS).some(spec => spec.control === trigger.id) &&
+        (Object.values(BULK_FIELDS).some(spec => spec.control === trigger.id) ||
+          BULK_TAG_CONTROLS.includes(trigger.id)) &&
         !this.bulkTargets().length
       ) {
         const title = document.getElementById('projectLibraryTitle');
@@ -1365,6 +1397,45 @@ export class ProjectLibraryPanel {
         void this.applyBulk(field, choice, select);
       });
     }
+    // Add to / Remove from <tags> (home-songs-style): a tag applies at once to
+    // every ticked song; New opens a field beside them, and Enter there adds
+    // what was typed (a comma separates several).
+    document.getElementById('projectLibraryBulkTagAdd')?.addEventListener('change', event => {
+      const select = event.currentTarget;
+      const choice = tagChoice(select.value);
+      select.value = '';
+      if (choice?.kind === 'new') this.showBulkTagForm(true);
+      else if (choice) void this.applyBulkTags('add', [choice.value], select);
+    });
+    document.getElementById('projectLibraryBulkTagRemove')?.addEventListener('change', event => {
+      const select = event.currentTarget;
+      const choice = tagChoice(select.value);
+      select.value = '';
+      if (choice?.kind === 'tag') void this.applyBulkTags('remove', [choice.value], select);
+    });
+    document.getElementById('projectLibraryBulkTagNew')?.addEventListener('submit', event => {
+      event.preventDefault();
+      const input = document.getElementById('projectLibraryBulkTagInput');
+      const field = tagsField(this.projectWords());
+      if (!input || !field) return;
+      const typed = typedTags(input.value);
+      if (typed.error) {
+        input.setCustomValidity(this.tagInputError(field, typed.error));
+        input.reportValidity?.();
+        return;
+      }
+      void this.applyBulkTags(
+        'add',
+        typed.tags,
+        document.getElementById('projectLibraryBulkTagApply')
+      );
+    });
+    document
+      .getElementById('projectLibraryBulkTagInput')
+      ?.addEventListener('input', event => event.currentTarget.setCustomValidity(''));
+    document
+      .getElementById('projectLibraryBulkTagCancel')
+      ?.addEventListener('click', () => this.showBulkTagForm(false));
     document
       .getElementById('projectLibraryBulkUndo')
       ?.addEventListener('click', event => void this.undoBulk(event.currentTarget));
@@ -2416,7 +2487,47 @@ export class ProjectLibraryPanel {
     } catch (_) {
       this.summary = null;
     }
+    this.renderGroupByOptions();
     return this.summary;
+  }
+
+  // Group by offers the Home's tags under their declared name, after Year and
+  // Folder, only while the Home's words declare them (home-songs-style 3.0). A
+  // Home that no longer has them loses the choice, and a list grouped by them
+  // opens on None.
+  renderGroupByOptions() {
+    const select = document.getElementById?.('projectLibraryGroup');
+    if (!select?.querySelector || typeof document.createElement !== 'function') return;
+    const field = tagsField(this.projectWords());
+    let option = select.querySelector(`option[value="${TAGS_GROUPING}"]`);
+    if (!field) {
+      if (option) {
+        if (select.value === TAGS_GROUPING) select.value = '';
+        option.remove();
+      }
+      return;
+    }
+    if (!option) {
+      option = node('option');
+      option.value = TAGS_GROUPING;
+      select.append(option);
+    }
+    option.textContent = field.label;
+  }
+
+  // The last heading of a grouping in the Home's words: "No tags" for the
+  // tags; the other groupings name their own.
+  headingNone(by) {
+    const field = by === TAGS_GROUPING ? tagsField(this.projectWords()) : null;
+    return field ? noTagsText(field) : '';
+  }
+
+  // Why a typed tag cannot be added, in the declared name.
+  tagInputError(field, error) {
+    const name = field.label.toLowerCase();
+    return error === 'empty'
+      ? 'Type at least one.'
+      : `Each of the ${name} is at most ${TAG_MAX} characters, without a line break.`;
   }
 
   /** The Home's project words from the summary; neutral until it is read. */
@@ -3465,7 +3576,10 @@ export class ProjectLibraryPanel {
     return pending;
   }
 
-  async runSearch(more, { restoring = false, typing = false, song = '', headings = null } = {}) {
+  async runSearch(
+    more,
+    { restoring = false, typing = false, song = '', headings = null, relabelled = false } = {}
+  ) {
     const tbody = document.getElementById('projectLibraryRows');
     if (!this.hasSongs || (!more && !tbody)) return false; // Team and settings has no list.
     if (more && (this.searchInFlight || !this.cursor)) return;
@@ -3503,7 +3617,10 @@ export class ProjectLibraryPanel {
     };
     // Headings while a grouping is chosen and the search box is empty
     // (home-songs-group); typing makes the list flat again.
-    const grouping = this.surface === 'songs' && !more ? activeGrouping(query) : '';
+    const grouping =
+      this.surface === 'songs' && !more
+        ? activeGrouping(query, { tags: Boolean(tagsField(this.projectWords())) })
+        : '';
     const params = libraryQuery({ ...base, cursor: more ? this.cursor : '' });
     this.renderAppliedFilters(query);
     this.status('Loading saved projects…');
@@ -3532,6 +3649,8 @@ export class ProjectLibraryPanel {
       }
       if (this.readOnly)
         this.clearBrowserSelection('Selection cleared because this library is read-only.');
+      // The Home's tags in use, counted over every song (home-songs-style).
+      if (this.surface === 'songs') this.tagUses = tagUses(page);
       this.collectionScope = page.collection || null;
       this.renderAppliedFilters(query);
       if (list) {
@@ -3562,6 +3681,20 @@ export class ProjectLibraryPanel {
       return true;
     } catch (error) {
       if (generation !== this.searchGeneration || !turn.current()) return;
+      if (grouping === TAGS_GROUPING && error.status === 409 && !relabelled) {
+        // The Home no longer has the tags to group by (its package was
+        // turned off while the list was open): read its words again, which
+        // takes the choice away, and show the list ungrouped.
+        const name = tagsField(this.projectWords())?.label || 'That grouping';
+        await this.loadSummary();
+        const select = document.getElementById('projectLibraryGroup');
+        if (select) select.value = '';
+        const shown = await this.runSearch(false, { restoring, relabelled: true });
+        this.status(
+          `Grouping by ${name} is not available on this Home now, so the list is not grouped.`
+        );
+        return shown;
+      }
       this.cursor = '';
       moreButton.hidden = true;
       if (grouping && !query.collectionID) {
@@ -3649,6 +3782,19 @@ export class ProjectLibraryPanel {
           if (!list.take(item.id, answer, true)) changed = true;
         }
         if (changed) break;
+      }
+      // The song to show moved under a heading that was closed (its label was
+      // just set, home-songs-style): open that heading too, through the page
+      // that shows it, so its pane and the keyboard's place stay with it.
+      if (!changed && song && wanted && !list.rows().some(row => row.id === song) && reads > 0) {
+        const answer = await read('', '', song).catch(error => {
+          if (error.status === 409) return null;
+          throw error;
+        });
+        if (!current()) return null;
+        const holder = answer?.heading || '';
+        if (holder && list.has(holder) && !list.isOpen(holder) && !list.take(holder, answer))
+          changed = true;
       }
       if (!changed || attempt > 0) return { page, list };
     }
@@ -3814,7 +3960,11 @@ export class ProjectLibraryPanel {
     button.dataset.libraryHeading = heading.id;
     button.setAttribute('aria-expanded', String(list.isOpen(heading.id)));
     if (list.loading.has(heading.id)) button.setAttribute('aria-busy', 'true');
-    const label = node('span', 'project-library-heading-label', headingLabel(list.by, heading));
+    const label = node(
+      'span',
+      'project-library-heading-label',
+      headingLabel(list.by, heading, this.headingNone(list.by))
+    );
     const count = node('span', 'project-library-heading-count', this.songCount(heading.count));
     // Two folders of one name each name their linked folder, as in Files.
     // Real spaces between the parts, so the button's name reads "2025 3 songs".
@@ -3838,7 +3988,7 @@ export class ProjectLibraryPanel {
     const cell = node('td');
     cell.setAttribute('role', 'cell');
     cell.colSpan = this.rowCellCount();
-    const label = headingLabel(this.grouped.by, heading);
+    const label = headingLabel(this.grouped.by, heading, this.headingNone(this.grouped.by));
     const more = node('button', 'modern-btn modern-btn-secondary', 'More projects');
     more.type = 'button';
     more.dataset.libraryHeadingMore = heading.id;
@@ -3896,9 +4046,22 @@ export class ProjectLibraryPanel {
     inspect.addEventListener('click', () => void this.details(row.id, inspect));
     tr.className = this.browser.selected === row.id ? 'is-selected' : '';
     name.append(inspect);
-    // The Songs dialog shows the song's group under its name (B6).
-    if (this.surface === 'songs' && row.group)
-      name.append(node('small', 'project-library-group', row.group));
+    // The Songs dialog shows the song's group under its name (B6), and beside
+    // it the song's tags in the owner's words as #chips, named for a screen
+    // reader by the declared name (home-songs-style).
+    const rowField = this.surface === 'songs' ? tagsField(this.projectWords()) : null;
+    const rowTags = rowField && Array.isArray(row.tags) ? row.tags.filter(Boolean) : [];
+    if (this.surface === 'songs' && (row.group || rowTags.length)) {
+      const meta = node('small', 'project-library-group');
+      if (row.group) meta.append(node('span', '', row.group));
+      if (row.group && rowTags.length) {
+        const separator = node('span', 'project-library-meta-separator', ' · ');
+        separator.setAttribute('aria-hidden', 'true');
+        meta.append(separator);
+      }
+      if (rowTags.length) meta.append(this.tagChips(rowField, rowTags));
+      name.append(meta);
+    }
     const moved = movedNoteNode(row.moved, this.state?.roots);
     if (moved) name.append(moved);
     if (row.next_action) name.append(node('small', '', row.next_action));
@@ -4360,6 +4523,125 @@ export class ProjectLibraryPanel {
       const select = document.getElementById(BULK_FIELDS[field].control);
       if (select) select.disabled = this.busy || this.readOnly || targets.length === 0;
     }
+    this.renderBulkTagControls(targets);
+  }
+
+  // Draw a select's options only when they change, so an open one keeps its
+  // place.
+  fillSelect(select, options) {
+    const key = JSON.stringify(options);
+    if (select.dataset.options === key || typeof document.createElement !== 'function') return;
+    select.replaceChildren(
+      ...options.map(option => {
+        const element = node('option', '', option.text);
+        element.value = option.value;
+        return element;
+      })
+    );
+    select.dataset.options = key;
+  }
+
+  // Add to <tags> and Remove from <tags> (home-songs-style 2.0): only on a
+  // Home whose words declare tags, named by them. Add offers every tag in use
+  // (most used first) and a new one; Remove the tags the ticked songs hold.
+  renderBulkTagControls(targets) {
+    const add = document.getElementById('projectLibraryBulkTagAdd');
+    const remove = document.getElementById('projectLibraryBulkTagRemove');
+    if (!add || !remove) return;
+    const field = tagsField(this.projectWords());
+    add.hidden = remove.hidden = !field;
+    if (!field) {
+      this.showBulkTagForm(false);
+      return;
+    }
+    const name = field.label.toLowerCase();
+    const plural = lowerNoun(this.projectWords(), { plural: true });
+    add.setAttribute('aria-label', `Add to ${name} of the selected ${plural}`);
+    remove.setAttribute('aria-label', `Remove from ${name} of the selected ${plural}`);
+    const off = this.busy || this.readOnly || targets.length === 0;
+    add.disabled = off;
+    this.fillSelect(add, tagAddOptions(field, this.tagUses));
+    const removable = tagRemoveOptions(field, targets);
+    remove.disabled = off || removable.length < 2;
+    this.fillSelect(remove, removable);
+    const label = document.getElementById('projectLibraryBulkTagNewLabel');
+    if (label) label.textContent = `Add to ${name}`;
+    const apply = document.getElementById('projectLibraryBulkTagApply');
+    if (apply) apply.disabled = off;
+  }
+
+  // The field for new tags, beside Add to <tags>.
+  showBulkTagForm(open) {
+    const form = document.getElementById('projectLibraryBulkTagNew');
+    if (!form) return;
+    form.hidden = !open;
+    const input = document.getElementById('projectLibraryBulkTagInput');
+    if (!input) return;
+    input.value = '';
+    input.setCustomValidity?.('');
+    if (open) input.focus?.();
+  }
+
+  // One revision-checked bulk write that adds or removes tags on every ticked
+  // song: the same write, cap, skips, replay and Undo as stage, status and
+  // priority. Each song keeps its other tags and plugin fields; a song that
+  // would hold too many is skipped; Undo puts back each song's own earlier
+  // tags, none included.
+  async applyBulkTags(action, tags, trigger) {
+    const field = tagsField(this.projectWords());
+    const targets = this.bulkTargets();
+    if (!field || !tags.length || this.readOnly || this.busy || !targets.length) return;
+    const previous = new Map(
+      targets.map(row => [row.id, Array.isArray(row.tags) ? [...row.tags] : []])
+    );
+    let outcome = null;
+    await this.run(
+      trigger,
+      `${action === 'remove' ? 'Removing' : 'Adding'} for ${bulkCountText(targets.length)}…`,
+      async () => {
+        outcome = await this.post('/projects/fields/bulk', {
+          entries: targets.map(row => ({
+            entry_id: row.id,
+            if_fields_revision: row.fields_revision
+          })),
+          patch: action === 'remove' ? removeTagsPatch(field, tags) : addTagsPatch(field, tags),
+          idempotency_key: operationKey('bulk-fields')
+        });
+        this.applyBulkOutcome(outcome);
+        this.showBulkTagForm(false);
+        this.clearSelection();
+        this.renderRows();
+        await this.refreshBrowserMetadata();
+      }
+    );
+    if (!outcome) return;
+    const updated = Array.isArray(outcome.updated) ? outcome.updated : [];
+    // The line names the tags as the Home now spells them.
+    const spelled =
+      action === 'add' && updated.length
+        ? tags.map(
+            tag =>
+              storedTagValues(updated[0].fields, field).find(
+                held => held.toLowerCase() === tag.toLowerCase()
+              ) || tag
+          )
+        : tags;
+    this.showBulkResult(
+      tagBulkResultText(
+        action,
+        spelled.join(' #'),
+        bulkCountText(updated.length),
+        bulkSkippedText(outcome.skipped)
+      ),
+      {
+        field: 'tags',
+        entries: updated.map(item => ({
+          id: item.entry_id,
+          previous: previous.get(item.entry_id),
+          revision: item.fields?.revision
+        }))
+      }
+    );
   }
 
   // One existing revision-checked bulk request. Refresh only saved result and
@@ -4403,6 +4685,7 @@ export class ProjectLibraryPanel {
 
   // Updated songs take the server's fields; the shelf keeps its row order.
   applyBulkOutcome(outcome) {
+    const field = tagsField(this.projectWords());
     for (const item of Array.isArray(outcome?.updated) ? outcome.updated : []) {
       const row = this.rows.find(candidate => candidate.id === item.entry_id);
       if (!row || !item.fields) continue;
@@ -4411,6 +4694,7 @@ export class ProjectLibraryPanel {
       if (item.fields.priority == null) delete row.priority;
       else row.priority = item.fields.priority;
       row.fields_revision = item.fields.revision;
+      if (field) row.tags = storedTagValues(item.fields, field);
     }
   }
 
@@ -4445,7 +4729,14 @@ export class ProjectLibraryPanel {
     if (!undo || this.busy) return;
     globalThis.clearTimeout?.(undo.timer);
     this.bulkUndo = null;
-    const spec = BULK_FIELDS[undo.field];
+    // A tags edit's inverse sets each song's own earlier tags, none included
+    // (home-songs-style); a Home that no longer declares tags refuses it, and
+    // the line says so.
+    const field = tagsField(this.projectWords());
+    const spec =
+      undo.field === 'tags'
+        ? { inverse: previous => setTagsPatch(field || { id: '' }, previous || []) }
+        : BULK_FIELDS[undo.field];
     const groups = new Map();
     for (const entry of undo.entries) {
       if (!Number.isInteger(entry.revision)) continue;
@@ -5821,6 +6112,169 @@ export class ProjectLibraryPanel {
     return button;
   }
 
+  // A song's tags as #chips, named for a screen reader by the declared name.
+  // `remove` adds each chip's × to take that tag away (the song's pane).
+  tagChips(field, tags, remove = null) {
+    const list = node('span', 'project-library-tags');
+    list.append(node('span', 'visually-hidden', `${field.label}: `));
+    tags.forEach((tag, index) => {
+      const chip = node('span', 'project-library-tag');
+      chip.dataset.libraryTag = tag;
+      const hash = node('span', 'project-library-tag-hash', '#');
+      hash.setAttribute('aria-hidden', 'true');
+      chip.append(hash, tag);
+      if (remove) {
+        const button = node('button', 'project-library-tag-remove', '×');
+        button.type = 'button';
+        button.setAttribute('aria-label', `Remove ${tag} from ${field.label.toLowerCase()}`);
+        button.addEventListener('click', () => void remove(tag, button));
+        chip.append(button);
+      }
+      if (index > 0) list.append(' ');
+      list.append(chip);
+    });
+    return list;
+  }
+
+  // The selected song's tags (home-songs-style), under the Home's declared
+  // name for them: its #chips, each with × to remove it, or "No <tags>"; the
+  // Home's tags in use the song does not hold as one-press buttons (most used
+  // first, from every song, not the rows loaded); and a field to add new ones
+  // (a comma separates several). A read-only Home shows the chips only. Null
+  // when the words declare no tags, which is also what a turned-off package's
+  // words say.
+  tagsPanel(detail) {
+    const field = tagsField(this.projectWords());
+    if (!field || !detail?.row) return null;
+    const name = field.label.toLowerCase();
+    const current = storedTagValues(detail.fields, field);
+    const editable = !this.readOnly;
+    const section = node('section', 'project-library-tags-panel');
+    section.dataset.libraryTagsPanel = field.id;
+    const heading = node('h4', '', field.label);
+    heading.id = `projectLibraryTagsHeading-${field.id}`;
+    section.setAttribute('aria-labelledby', heading.id);
+    const held = node('p', 'project-library-tags-current');
+    held.tabIndex = -1;
+    if (current.length)
+      held.append(
+        this.tagChips(
+          field,
+          current,
+          editable ? (tag, button) => this.editSongTags(detail, { remove: [tag] }, button) : null
+        )
+      );
+    else held.textContent = noTagsText(field);
+    section.append(heading, held);
+    if (!editable) return section;
+    if (current.length >= TAGS_PER_SONG) {
+      const noun = lowerNoun(this.projectWords());
+      section.append(
+        node('p', 'project-library-note', `A ${noun} holds at most ${TAGS_PER_SONG} ${name}.`)
+      );
+      return section;
+    }
+    const uses = Array.isArray(this.tagUses) ? this.tagUses : [];
+    const offers = tagOffers(uses, current);
+    if (offers.length) {
+      const group = node('div', 'project-library-tag-offers');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', `Add to ${name}`);
+      for (const use of offers) {
+        const button = node(
+          'button',
+          'modern-btn modern-btn-secondary project-library-tag-offer',
+          `#${use.value}`
+        );
+        button.type = 'button';
+        button.dataset.libraryTagOffer = use.value;
+        button.setAttribute('aria-label', `Add ${use.value} to ${name}`);
+        button.addEventListener(
+          'click',
+          () => void this.editSongTags(detail, { add: [use.value] }, button)
+        );
+        group.append(button);
+      }
+      section.append(group);
+    }
+    const form = node('form', 'project-library-tag-new');
+    const input = node('input', 'form-control');
+    input.id = `projectLibraryTagInput-${field.id}`;
+    input.type = 'text';
+    input.maxLength = 300;
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    const inputLabel = node('label', '', `Add to ${name}`);
+    inputLabel.htmlFor = input.id;
+    // Every tag in use, for typing one of the many not offered as a button.
+    if (uses.length) {
+      const list = node('datalist');
+      list.id = `${input.id}-uses`;
+      for (const use of uses) {
+        const option = node('option');
+        option.value = use.value;
+        list.append(option);
+      }
+      input.setAttribute('list', list.id);
+      form.append(list);
+    }
+    const save = node('button', 'modern-btn modern-btn-primary', 'Add');
+    save.type = 'submit';
+    input.addEventListener('input', () => input.setCustomValidity(''));
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const typed = typedTags(input.value);
+      if (typed.error) {
+        input.setCustomValidity(this.tagInputError(field, typed.error));
+        input.reportValidity?.();
+        return;
+      }
+      void this.editSongTags(detail, { add: typed.tags }, save);
+    });
+    form.append(inputLabel, input, save);
+    section.append(form);
+    return section;
+  }
+
+  // One press adds or removes the selected song's tags: the bulk edit's own
+  // write with one song, no review step, checked against the revision the
+  // pane read. A song changed elsewhere, or already full, is read again and
+  // says so. The list and the pane are read again, so the row, the offers and
+  // any heading follow.
+  async editSongTags(detail, { add = [], remove = [] }, trigger) {
+    const field = tagsField(this.projectWords());
+    const row = detail?.row;
+    if (!field || !row || !Number.isInteger(row.fields_revision) || this.readOnly || this.busy)
+      return;
+    let outcome = null;
+    await this.run(trigger, 'Saving…', async () => {
+      outcome = await this.post('/projects/fields/bulk', {
+        entries: [{ entry_id: row.id, if_fields_revision: row.fields_revision }],
+        patch: add.length ? addTagsPatch(field, add) : removeTagsPatch(field, remove),
+        idempotency_key: operationKey('tags')
+      });
+      this.applyBulkOutcome(outcome);
+      await this.refreshBrowserMetadata();
+    });
+    if (!outcome) return;
+    const updated = Array.isArray(outcome.updated) ? outcome.updated[0] : null;
+    // The line names added tags as the Home now spells them.
+    const spelled = updated
+      ? add.map(
+          tag =>
+            storedTagValues(updated.fields, field).find(
+              held => held.toLowerCase() === tag.toLowerCase()
+            ) || tag
+        )
+      : add;
+    this.status(
+      updated
+        ? tagSavedText(spelled, remove)
+        : tagSkippedText(field, outcome.skipped?.[0]?.reason, lowerNoun(this.projectWords()))
+    );
+    document.querySelector?.('[data-library-tags-panel] .project-library-tags-current')?.focus?.();
+  }
+
   async renderBrowserOverview(detail, content, turn) {
     const row = detail.row;
     const fields = detail.fields || {};
@@ -5851,6 +6305,8 @@ export class ProjectLibraryPanel {
       summary.append(node('dt', '', name), description);
     }
     content.append(summary);
+    const tagsPanel = this.tagsPanel(detail);
+    if (tagsPanel) content.append(tagsPanel);
     // What was learned from the project file (names, markers and regions, or
     // why it was not read): the server sends it only to this view and only
     // under a consent that covers it; it is drawn as text only.
@@ -6914,9 +7370,10 @@ export class ProjectLibraryPanel {
     }
     fields.append(milestones);
     // One control per plugin-declared field, under its declared label (PRD
-    // #792 FR29): an input for text, a textarea for a list.
+    // #792 FR29): an input for text, a textarea for a list. The label is set
+    // with one press on the song's pane, never here (home-songs-style).
     const savedExtra = detail.fields.extra || {};
-    const extraControls = this.projectWords().fields.map(field => {
+    const extraControls = editableFields(this.projectWords().fields).map(field => {
       const list = field.kind === 'list';
       const input = node(list ? 'textarea' : 'input', 'form-control');
       if (list) input.rows = 3;
