@@ -118,6 +118,33 @@ func (w Words) Field(id string) (WordsField, bool) {
 	return WordsField{}, false
 }
 
+// TagsField returns the card's tags field, if it declares one (at most one).
+func (w Words) TagsField() (WordsField, bool) {
+	for _, field := range w.Fields {
+		if field.Kind == projecttemplates.ProjectCardFieldTags {
+			return field, true
+		}
+	}
+	return WordsField{}, false
+}
+
+// WithoutTagsFields is the words with any tags field left out: what a Home
+// whose package is turned off shows, so the tags leave every screen while
+// their values stay stored.
+func (w Words) WithoutTagsFields() Words {
+	if _, ok := w.TagsField(); !ok {
+		return w
+	}
+	fields := make([]WordsField, 0, len(w.Fields))
+	for _, field := range w.Fields {
+		if field.Kind != projecttemplates.ProjectCardFieldTags {
+			fields = append(fields, field)
+		}
+	}
+	w.Fields = fields
+	return w
+}
+
 // neutralFactOrder and neutralFactLabel are the host's own names for the
 // three stored fact kinds, used only when no package words apply.
 var neutralFactOrder = []string{projecttemplates.ProjectCardFactTrackCount, projecttemplates.ProjectCardFactTempo, projecttemplates.ProjectCardFactLength}

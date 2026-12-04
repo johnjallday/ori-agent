@@ -7,12 +7,20 @@
 // The groupings "Group by" offers, by the value the server takes.
 export const GROUPINGS = Object.freeze({ year: 'Year', folder: 'Folder' });
 
+// The grouping by the Home's tags field (home-songs-style). It is offered,
+// under the field's declared name, only on a Home whose words declare one. A
+// song sits under each of its tags.
+export const TAGS_GROUPING = 'tags';
+
 // What the last heading holds, by grouping: the songs with no value to group by.
 const NONE_LABELS = { year: 'No save date', folder: 'Not in a folder' };
 
-/** The words a heading shows. */
-export function headingLabel(by, heading) {
-  if (heading?.id === 'none') return NONE_LABELS[by] || 'Other';
+/**
+ * The words a heading shows. `none` names the last heading of a grouping whose
+ * words come from the Home (the tags' "No tags").
+ */
+export function headingLabel(by, heading, none = '') {
+  if (heading?.id === 'none') return none || NONE_LABELS[by] || 'Other';
   return String(heading?.label || heading?.id || '');
 }
 
@@ -42,11 +50,13 @@ export function viewerTimeZone(intl = globalThis.Intl) {
 
 /**
  * The grouping a search asks for: none while the search box has text (the
- * list is flat and Enter opens its first row), else the chosen one.
+ * list is flat and Enter opens its first row), else the chosen one. The tags
+ * grouping counts only when the Home declares tags (`tags`), so a choice
+ * remembered from before opens on None.
  */
-export function activeGrouping(query) {
+export function activeGrouping(query, { tags = false } = {}) {
   const by = String(query?.group || '');
-  if (!Object.hasOwn(GROUPINGS, by)) return '';
+  if (!Object.hasOwn(GROUPINGS, by) && !(tags && by === TAGS_GROUPING)) return '';
   return String(query?.text || '').trim() ? '' : by;
 }
 
@@ -88,8 +98,17 @@ export class GroupedList {
 
   // The loaded rows of the open headings, in heading order: what "Select
   // loaded projects" selects and what Enter's first row is.
+  // A song under two open tag headings (home-songs-style) is one song here,
+  // so selection, counts and "More" count it once.
   rows() {
-    return this.headings.flatMap(heading => this.open.get(heading.id)?.rows || []);
+    const seen = new Set();
+    return this.headings
+      .flatMap(heading => this.open.get(heading.id)?.rows || [])
+      .filter(row => {
+        if (!row || seen.has(row.id)) return false;
+        seen.add(row.id);
+        return true;
+      });
   }
 
   // Whether some song of the list is not loaded: a closed heading or a

@@ -37,6 +37,15 @@ type HomeUpgradeChange struct {
 	AddsProjectCard       bool
 	ProjectCardNoun       string
 	ProjectCardNounPlural string
+	// AddedProjectCardFields are fields the newer release appends after every
+	// field of a card both releases declare, in declaration order
+	// (home-songs-style). ProjectCardNoun and ProjectCardNounPlural then hold
+	// the newer card's words, for the review.
+	AddedProjectCardFields []ProjectCardField
+	// AddsTagsField is true when a tags field arrives, appended or inside an
+	// added card: the release may then start requiring
+	// project_card_tags_field_v1.
+	AddsTagsField bool
 	// AddsProjectSheet is true when the newer release adds a `project_sheet`
 	// section the installed one does not have; ProjectSheetNounPlural is the
 	// release's own word for its projects, from its project_card.
@@ -61,17 +70,36 @@ type HomeUpgradeChange struct {
 //     installed one has none;
 //   - additive resource attachment: the newer release appends resource
 //     attachments after the installed ones, which stay byte-identical and in
-//     the same order.
+//     the same order;
+//   - additive project-card fields: both releases declare a `project_card`
+//     and the newer one appends fields after the installed ones, which stay
+//     identical and in the same order (home-songs-style).
 //
 // Anything else is ErrHomeUpgradeNotGuidanceOnly: a profile, project-card or
-// sheet section that was changed or removed, an existing attachment that was
+// sheet section that was changed or removed (a card field removed, renamed,
+// reordered or re-kinded, a changed noun), an existing attachment that was
 // widened, reordered or removed, an appended project attachment, or any other
 // difference. Every addition is inert for the Homes it reaches: a card that
-// reads nothing until it is opened, words that only rename what is shown, and
-// an allowance that creates nothing until the owner sets the resource
-// workspace up.
+// reads nothing until it is opened, words that only rename what is shown, a
+// field that stays empty until the owner fills it, and an allowance that
+// creates nothing until the owner sets the resource workspace up.
 func AcceptedHomeChange(current, next AssistantProgramHome) (HomeUpgradeChange, error) {
 	change := HomeUpgradeChange{}
+	if current.ProjectCard != nil && next.ProjectCard != nil {
+		if appended := appendedProjectCardFields(current.ProjectCard, next.ProjectCard); len(appended) > 0 {
+			change.AddedProjectCardFields = appended
+			change.ProjectCardNoun, change.ProjectCardNounPlural = next.ProjectCard.Noun, next.ProjectCard.NounPlural
+			for _, field := range appended {
+				change.AddsTagsField = change.AddsTagsField || field.Kind == ProjectCardFieldTags
+			}
+			// Set the appended fields aside on a copy (the section is shared
+			// with the caller); the rest of the card is compared byte for byte
+			// with the declaration below.
+			card := next.ProjectCard.Clone()
+			card.Fields = card.Fields[:len(current.ProjectCard.Fields)]
+			next.ProjectCard = card
+		}
+	}
 	if current.DefaultHomeName == "" && next.DefaultHomeName != "" {
 		change.AddedDefaultHomeName = next.DefaultHomeName
 		next.DefaultHomeName = ""
@@ -85,6 +113,7 @@ func AcceptedHomeChange(current, next AssistantProgramHome) (HomeUpgradeChange, 
 	if current.ProjectCard == nil && next.ProjectCard != nil {
 		change.AddsProjectCard = true
 		change.ProjectCardNoun, change.ProjectCardNounPlural = next.ProjectCard.Noun, next.ProjectCard.NounPlural
+		change.AddsTagsField = next.ProjectCard.DeclaresTagsField()
 		next.ProjectCard = nil
 	}
 	if current.ProjectSheet == nil && next.ProjectSheet != nil {
@@ -116,6 +145,21 @@ func AcceptedHomeChange(current, next AssistantProgramHome) (HomeUpgradeChange, 
 	}
 	change.RolePrompts = prompts
 	return change, nil
+}
+
+// appendedProjectCardFields returns the fields next declares after all of
+// current's, when current's are next's first fields exactly and in order; nil
+// otherwise, which leaves any other difference to the byte comparison.
+func appendedProjectCardFields(current, next *ProjectCardDeclaration) []ProjectCardField {
+	if len(next.Fields) <= len(current.Fields) {
+		return nil
+	}
+	for index, field := range current.Fields {
+		if next.Fields[index] != field {
+			return nil
+		}
+	}
+	return append([]ProjectCardField(nil), next.Fields[len(current.Fields):]...)
 }
 
 // GuidanceOnlyHomeChange compares two releases of one Home declaration. They

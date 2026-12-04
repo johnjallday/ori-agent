@@ -10,16 +10,22 @@ import (
 // release the Home's provider pin names, read like the Home profile card: a
 // disabled package still answers with the words the Home was set up under; a
 // package that is not installed, a release without the section, or no Home
-// at all gets the neutral words.
+// at all gets the neutral words. A turned-off package's words leave out its
+// tags field (home-songs-style): the tags leave every screen and cannot be
+// set, while their values stay stored for when the package returns.
 func (h *Handler) projectCardWords(home *workspace.Workspace) projectlibrary.Words {
 	if home == nil {
 		return projectlibrary.NeutralWords()
 	}
-	_, declaration, ok := h.homeProfilePinned(home)
+	installed, declaration, ok := h.homeProfilePinned(home)
 	if !ok {
 		return projectlibrary.NeutralWords()
 	}
-	return projectlibrary.WordsFromDeclaration(declaration.ProjectCard)
+	words := projectlibrary.WordsFromDeclaration(declaration.ProjectCard)
+	if !installed.Enabled {
+		words = words.WithoutTagsFields()
+	}
+	return words
 }
 
 // ownerFieldsPatch is the owner's fields patch as review and commit store it:
@@ -30,6 +36,11 @@ func (h *Handler) projectCardWords(home *workspace.Workspace) projectlibrary.Wor
 func (h *Handler) ownerFieldsPatch(scope projectlibrary.Scope, home *workspace.Workspace, entryID string,
 	patch projectlibrary.FieldsPatch) (projectlibrary.FieldsPatch, projectlibrary.Words, error) {
 	words := h.projectCardWords(home)
+	// Tags are set by their one-press edits (the bulk write), never through
+	// the reviewed Edit dialog.
+	if patch.Tags != nil {
+		return projectlibrary.FieldsPatch{}, words, projectlibrary.ErrConflict
+	}
 	if patch.Extra == nil {
 		return patch, words, nil
 	}

@@ -35,16 +35,18 @@ func newMusicTree(t *testing.T) musicTree {
 			t.Fatal(err)
 		}
 	}
-	for relative, contents := range map[string]string{
-		"Single/Song.rpp":           "fixture rpp; never parse this content",
-		"Alternates/Take A.rpp":     "first alternate",
-		"Alternates/Take B.RPP":     "second alternate",
-		"Alternates/Take B.rpp-bak": "backup is not a new song",
-		"Ableton/Arrangement.als":   "unsupported DAW",
-		"Logic/Arrangement.logicx":  "unsupported DAW",
+	// Written in a fixed order: the files' save times order the library's
+	// recent songs, so two trees must come out alike (a map's order is random).
+	for _, file := range []struct{ relative, contents string }{
+		{"Single/Song.rpp", "fixture rpp; never parse this content"},
+		{"Alternates/Take A.rpp", "first alternate"},
+		{"Alternates/Take B.RPP", "second alternate"},
+		{"Alternates/Take B.rpp-bak", "backup is not a new song"},
+		{"Ableton/Arrangement.als", "unsupported DAW"},
+		{"Logic/Arrangement.logicx", "unsupported DAW"},
 	} {
-		path := filepath.Join(root, relative)
-		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		path := filepath.Join(root, file.relative)
+		if err := os.WriteFile(path, []byte(file.contents), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}

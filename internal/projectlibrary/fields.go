@@ -30,6 +30,85 @@ type FieldsPatch struct {
 	// Extra replaces the whole plugin-field map when set; an empty map clears
 	// it. Ids are checked against the declaration by the caller.
 	Extra *map[string][]string `json:"extra,omitempty"`
+	// Tags adds or removes tags of the one plugin field of kind tags, or sets
+	// them (Undo), and leaves every other plugin field as the song has it
+	// (home-songs-style). It cannot be combined with Extra. The caller checks
+	// that the id is the Home's tags field.
+	Tags *TagsPatch `json:"tags,omitempty"`
+}
+
+// TagsPatch is the owner's tags edit. Add names tags in stored form, added
+// after the song's own unless it already holds the same tag; Remove names
+// tags to take away, matched by sameness (TagKey). Set replaces the song's
+// tags (Undo puts back each song's own) and cannot be combined with either.
+type TagsPatch struct {
+	ID     string    `json:"id"`
+	Add    []string  `json:"add,omitempty"`
+	Remove []string  `json:"remove,omitempty"`
+	Set    *[]string `json:"set,omitempty"`
+}
+
+// ErrTooManyTags is one song's refusal of an edit that would leave it more
+// than MaxTags tags; a bulk edit skips that song and updates the others.
+var ErrTooManyTags = errors.New("projectlibrary: a song holds at most eight tags")
+
+// valid checks the patch's shape without any song: an id, Set alone or some
+// Add or Remove, each named tag in stored form, at most MaxTags added or set
+// and no tag named twice in one list.
+func (t *TagsPatch) valid() bool {
+	if t == nil || !extraFieldIDPattern.MatchString(t.ID) {
+		return false
+	}
+	if t.Set != nil {
+		return len(t.Add) == 0 && len(t.Remove) == 0 && len(*t.Set) <= MaxTags && (len(*t.Set) == 0 || storedTags(*t.Set))
+	}
+	if len(t.Add)+len(t.Remove) == 0 || len(t.Add) > MaxTags || len(t.Remove) > MaxExtraFieldLines {
+		return false
+	}
+	for _, list := range [][]string{t.Add, t.Remove} {
+		seen := map[string]bool{}
+		for _, tag := range list {
+			if normalized, ok := NormalizeTag(tag); !ok || normalized != tag || seen[TagKey(tag)] {
+				return false
+			}
+			seen[TagKey(tag)] = true
+		}
+	}
+	return true
+}
+
+// applyTo is the song's tags after the patch, nil for none.
+func (t *TagsPatch) applyTo(current []string) ([]string, error) {
+	if t.Set != nil {
+		if len(*t.Set) == 0 {
+			return nil, nil
+		}
+		return append([]string(nil), (*t.Set)...), nil
+	}
+	removed := make(map[string]bool, len(t.Remove))
+	for _, tag := range t.Remove {
+		removed[TagKey(tag)] = true
+	}
+	held := map[string]bool{}
+	var next []string
+	for _, tag := range current {
+		if removed[TagKey(tag)] || held[TagKey(tag)] {
+			continue
+		}
+		held[TagKey(tag)] = true
+		next = append(next, tag)
+	}
+	for _, tag := range t.Add {
+		if held[TagKey(tag)] {
+			continue
+		}
+		held[TagKey(tag)] = true
+		next = append(next, tag)
+	}
+	if len(next) > MaxTags {
+		return nil, ErrTooManyTags
+	}
+	return next, nil
 }
 
 func (p FieldsPatch) apply(previous Fields, author string, at time.Time) (Fields, error) {
@@ -37,13 +116,33 @@ func (p FieldsPatch) apply(previous Fields, author string, at time.Time) (Fields
 		p.DisplayName == nil && p.Purpose == nil && p.Stage == nil && p.Status == nil &&
 			p.NextAction == nil && p.Priority == nil && !p.ClearPriority && p.SessionDate == nil &&
 			p.ReleaseDate == nil && p.Milestones == nil && p.Blockers == nil && p.Deliverables == nil &&
-			p.ArchiveReviewState == nil && p.Extra == nil || !validText(author, 160) || author == "" {
+			p.ArchiveReviewState == nil && p.Extra == nil && p.Tags == nil || !validText(author, 160) || author == "" {
+		return Fields{}, ErrConflict
+	}
+	if p.Tags != nil && (p.Extra != nil || !p.Tags.valid()) {
 		return Fields{}, ErrConflict
 	}
 	result := previous
 	result.Extra = cloneExtraFields(previous.Extra)
 	if p.Extra != nil {
 		result.Extra = cloneExtraFields(*p.Extra)
+	}
+	if p.Tags != nil {
+		tags, err := p.Tags.applyTo(result.Extra[p.Tags.ID])
+		if err != nil {
+			return Fields{}, err
+		}
+		if len(tags) == 0 {
+			delete(result.Extra, p.Tags.ID)
+			if len(result.Extra) == 0 {
+				result.Extra = nil
+			}
+		} else {
+			if result.Extra == nil {
+				result.Extra = map[string][]string{}
+			}
+			result.Extra[p.Tags.ID] = tags
+		}
 	}
 	if p.DisplayName != nil {
 		result.DisplayName = *p.DisplayName

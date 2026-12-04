@@ -1137,6 +1137,27 @@ html:has(.assistant-program-body) {
   min-width: 9.5rem;
   max-width: 100%;
 }
+.project-library-bulk .form-select[hidden] {
+  display: none;
+}
+/* New tags for the selected songs (home-songs-style). */
+.project-library-bulk-tag-new {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+}
+.project-library-bulk-tag-new[hidden] {
+  display: none;
+}
+.project-library-bulk-tag-new label {
+  margin: 0;
+}
+.project-library-bulk-tag-new input {
+  width: 14rem;
+  max-width: 100%;
+}
 .project-library-bulk-result {
   display: flex;
   flex-wrap: wrap;

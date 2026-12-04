@@ -109,6 +109,12 @@ const (
 	// plugin code. A tree does not require plugin_dashboard_v1, which gates the
 	// page kind. An older host rejects the whole package before decoding it.
 	HostFeaturePluginDashboardTreeV1 = "plugin_dashboard_tree_v1"
+	// HostFeatureProjectCardTagsFieldV1 gates a `project_card` field of kind
+	// `tags`: a few short values per project in the owner's own words, which
+	// Ori offers back, adds to or removes from many projects at once and groups
+	// the list by. Only the owner sets them. An older host rejects the whole
+	// package before decoding it.
+	HostFeatureProjectCardTagsFieldV1 = "project_card_tags_field_v1"
 )
 
 // hostFeatures is what this build advertises. It is the one list: a second copy
@@ -134,6 +140,7 @@ var hostFeatures = []string{
 	HostFeaturePluginDashboardHostsV1,
 	HostFeaturePluginDashboardKeysV1,
 	HostFeaturePluginDashboardTreeV1,
+	HostFeatureProjectCardTagsFieldV1,
 }
 
 // HostFeatures returns the features this build advertises, newest last.
@@ -466,10 +473,25 @@ func requiredFeaturesKnown(data []byte, available []string) error {
 	}
 	for _, feature := range head.RequiresHostFeatures {
 		if _, ok := known[strings.TrimSpace(feature)]; !ok {
-			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "a required host feature is unavailable", nil)
+			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", unavailableHostFeatureReason(feature), nil)
 		}
 	}
 	return nil
+}
+
+// hostFeatureName is the shape of every host feature name, so a refusal may
+// repeat a manifest's unknown name without echoing arbitrary text.
+var hostFeatureName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+
+// unavailableHostFeatureReason names the first required feature this host
+// lacks, so the owner sees which Ori feature the package needs. A name that is
+// not shaped like a feature is not repeated.
+func unavailableHostFeatureReason(feature string) string {
+	feature = strings.TrimSpace(feature)
+	if !hostFeatureName.MatchString(feature) {
+		return "a required host feature is unavailable"
+	}
+	return "a required host feature is unavailable: " + feature
 }
 
 func (c *SurfaceContribution) Validate() error {
@@ -514,7 +536,7 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 	for _, feature := range c.RequiresHostFeatures {
 		feature = strings.TrimSpace(feature)
 		if _, available := availableHostFeatures[feature]; !available {
-			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "a required host feature is unavailable", nil)
+			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", unavailableHostFeatureReason(feature), nil)
 		}
 		if _, duplicate := seenHostFeatures[feature]; duplicate {
 			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "required host features must be unique", nil)
@@ -554,6 +576,9 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 		}
 		if _, declared := seenHostFeatures[HostFeatureProjectCardWordsV1]; !declared {
 			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "project_card requires project_card_words_v1", nil)
+		}
+		if _, declared := seenHostFeatures[HostFeatureProjectCardTagsFieldV1]; c.AssistantProgramHomes[index].ProjectCard.DeclaresTagsField() && !declared {
+			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "a project_card tags field requires project_card_tags_field_v1", nil)
 		}
 	}
 	if c.HomeProfileFacts != nil {

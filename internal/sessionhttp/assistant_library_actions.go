@@ -486,7 +486,7 @@ type libraryBulkFieldsRequest struct {
 // selected songs in one owner action (library-upkeep FR17). Each song is
 // updated or skipped on its own; a patch naming any other field is refused.
 func (h *Handler) CommitAssistantLibraryBulkFields(w http.ResponseWriter, r *http.Request) {
-	scope, _, ok := h.assistantLibraryScope(w, r)
+	scope, station, ok := h.assistantLibraryScope(w, r)
 	if !ok {
 		return
 	}
@@ -499,8 +499,17 @@ func (h *Handler) CommitAssistantLibraryBulkFields(w http.ResponseWriter, r *htt
 		return
 	}
 	if !projectlibrary.BulkPatchAllowed(request.Patch) {
-		_ = orihttp.RespondBadRequest(w, "A bulk edit sets only stage, status or priority")
+		_ = orihttp.RespondBadRequest(w, "A bulk edit sets only stage, status, priority or the Home's tags")
 		return
+	}
+	// A tags patch names the Home's own tags field, as its words declare it
+	// now: a Home without one, or whose package is turned off, has none to set.
+	words := h.projectCardWords(station)
+	if request.Patch.Tags != nil {
+		if tags, declared := words.TagsField(); !declared || tags.ID != request.Patch.Tags.ID {
+			_ = orihttp.RespondBadRequest(w, "This Home has no such field to set")
+			return
+		}
 	}
 	if request.IdempotencyKey == "" || len(request.IdempotencyKey) > 160 {
 		_ = orihttp.RespondBadRequest(w, "Invalid library request")
@@ -520,9 +529,10 @@ func (h *Handler) CommitAssistantLibraryBulkFields(w http.ResponseWriter, r *htt
 		respondLibraryActionError(w, err)
 		return
 	}
-	// A bulk edit never touches plugin fields; its answer carries none.
+	// Of the plugin fields a bulk edit sets only the tags; its answer shows
+	// each song's declared ones, as every response does.
 	for i := range result.Updated {
-		result.Updated[i].Fields = projectlibrary.ShownFields(result.Updated[i].Fields, projectlibrary.Words{})
+		result.Updated[i].Fields = projectlibrary.ShownFields(result.Updated[i].Fields, words)
 	}
 	_ = orihttp.RespondSuccess(w, result)
 }

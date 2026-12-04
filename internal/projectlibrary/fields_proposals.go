@@ -26,6 +26,10 @@ const fieldsProposalExpiry = 24 * time.Hour
 // declare (FR17, FR25).
 var ErrUndeclaredField = errors.New("projectlibrary: field is not declared by the Home's package")
 
+// ErrOwnerOnlyField refuses a suggestion for the card's tags field: only the
+// owner sets tags, and no model run does (home-songs-style).
+var ErrOwnerOnlyField = errors.New("projectlibrary: the tags field is the owner's to set")
+
 // ProposedFields is the sparse patch an agent may suggest: only next action,
 // blockers, deliverables, milestones and the package's declared fields. Lists
 // replace the whole list; Extra replaces only the ids it names. Stage,
@@ -218,7 +222,11 @@ func (s *Store) proposeFields(scope Scope, proposer fieldsProposer, authority Ma
 	if err != nil || state == nil {
 		return ManagerProposal{}, false, ErrUnavailable
 	}
-	if len(proposed.Extra) > 0 && !DeclaredExtraFields(proposed.Extra, SnapshotWords(state)) {
+	words := SnapshotWords(state)
+	if namesTagsField(proposed.Extra, words) {
+		return ManagerProposal{}, false, ErrOwnerOnlyField
+	}
+	if len(proposed.Extra) > 0 && !DeclaredExtraFields(proposed.Extra, words) {
 		return ManagerProposal{}, false, ErrUndeclaredField
 	}
 	entry := sessionEntry(doc, entryID)
@@ -367,7 +375,8 @@ func (s *Store) ReviewProposedFields(scope Scope, proposalID, author string, wor
 	if proposal.Kind != ProposalKindFields || proposal.ProposedFields == nil {
 		return FieldReview{}, ErrConflict
 	}
-	if len(proposal.ProposedFields.Extra) > 0 && !DeclaredExtraFields(proposal.ProposedFields.Extra, words) {
+	if namesTagsField(proposal.ProposedFields.Extra, words) ||
+		len(proposal.ProposedFields.Extra) > 0 && !DeclaredExtraFields(proposal.ProposedFields.Extra, words) {
 		return FieldReview{}, ErrConflict
 	}
 	doc, err := s.Read(scope)
@@ -411,7 +420,8 @@ func (s *Store) CommitProposedFields(scope Scope, proposalID, reviewToken, key, 
 	if _, err := s.actionableProposal(scope, proposalID); err != nil {
 		return Entry{}, false, err
 	}
-	if len(proposal.ProposedFields.Extra) > 0 && !DeclaredExtraFields(proposal.ProposedFields.Extra, words) {
+	if namesTagsField(proposal.ProposedFields.Extra, words) ||
+		len(proposal.ProposedFields.Extra) > 0 && !DeclaredExtraFields(proposal.ProposedFields.Extra, words) {
 		return Entry{}, false, ErrConflict
 	}
 	return s.commitFields(scope, proposal.EntryID, reviewToken, key, proposal.FieldsRevision, patch, author,

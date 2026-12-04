@@ -151,7 +151,7 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		return nil, ErrNotGuidanceOnly
 	}
 	programs := make([]PlanProgram, 0, len(currentHomes))
-	var addsProfile, addsResource, addsProjectCard, addsProjectSheet, addsDefaultName bool
+	var addsProfile, addsResource, addsProjectCard, addsProjectSheet, addsDefaultName, addsTagsField bool
 	for index := range currentHomes {
 		change, err := projecttemplates.AcceptedHomeChange(currentHomes[index], nextHomes[index])
 		if err != nil {
@@ -161,6 +161,7 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		addsProfile = addsProfile || change.AddsHomeProfile
 		addsProjectCard = addsProjectCard || change.AddsProjectCard
 		addsProjectSheet = addsProjectSheet || change.AddsProjectSheet
+		addsTagsField = addsTagsField || change.AddsTagsField
 		addsResource = addsResource || len(change.AddedResourceAttachments) > 0
 		added := make([]PlanResourceAttachment, 0, len(change.AddedResourceAttachments))
 		for _, attachment := range change.AddedResourceAttachments {
@@ -170,15 +171,23 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 			})
 		}
 		home := currentHomes[index]
+		// An added card, or fields appended to one, puts the newer card's words
+		// in the plan: the commit writes them on each Home with the pin, so the
+		// Manager and each song's agents read the new fields (home-songs-style).
 		var words *workspace.ProjectCardWords
-		if change.AddsProjectCard {
+		if change.AddsProjectCard || len(change.AddedProjectCardFields) > 0 {
 			words = nextHomes[index].ProjectCard.Snapshot(next.Name, next.Version)
+		}
+		addedFields := make([]PlanProjectCardField, 0, len(change.AddedProjectCardFields))
+		for _, field := range change.AddedProjectCardFields {
+			addedFields = append(addedFields, PlanProjectCardField{ID: field.ID, Label: field.Label, Kind: field.Kind})
 		}
 		programs = append(programs, PlanProgram{
 			AddedDefaultHomeName: change.AddedDefaultHomeName,
 			AddsProjectCard:      change.AddsProjectCard, ProjectCardNoun: change.ProjectCardNoun,
 			ProjectCardNounPlural: change.ProjectCardNounPlural, ProjectCardWords: words,
-			AddsProjectSheet: change.AddsProjectSheet, ProjectSheetNounPlural: change.ProjectSheetNounPlural,
+			AddsProjectCardFields: addedFields,
+			AddsProjectSheet:      change.AddsProjectSheet, ProjectSheetNounPlural: change.ProjectSheetNounPlural,
 			ProgramID: home.ID,
 			From: workspace.AssistantProgramHomeOwner{
 				PluginID: installed.Name, PluginVersion: installed.Version, ProgramID: home.ID,
@@ -227,6 +236,11 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 	// actually adds the section (FR10).
 	if addsProjectCard && !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureProjectCardWordsV1) {
 		setAside = append(setAside, plugin.HostFeatureProjectCardWordsV1)
+	}
+	// project_card_tags_field_v1 likewise only with a release that brings a
+	// tags field, appended to a card or inside an added one (home-songs-style).
+	if addsTagsField && !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureProjectCardTagsFieldV1) {
+		setAside = append(setAside, plugin.HostFeatureProjectCardTagsFieldV1)
 	}
 	// home_sheet_v1 likewise only with a release that adds the section.
 	if addsProjectSheet && !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureHomeSheetV1) {

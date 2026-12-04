@@ -53,6 +53,11 @@ type Search struct {
 	// running on to the page that shows it. Like Cursor it places a page and
 	// is not part of the query.
 	Song string `json:"song,omitempty"`
+	// TagsField is the id of the Home's declared tags field, set by the owner's
+	// own read from the Home's words (home-songs-style): each row then carries
+	// its tags and the page the tags in use. It is the Home's, not the caller's
+	// choice, so it is not part of the query.
+	TagsField string `json:"-"`
 }
 
 // ColumnRange is one number column's lowest and highest value, inclusive.
@@ -106,6 +111,9 @@ type SearchRow struct {
 	// only, shown until the next complete scan of that root; the Manager's
 	// projections drop it.
 	Moved *RowMove `json:"moved,omitempty"`
+	// Tags are the song's tags in the Home's tags field, in the owner's own
+	// words (untrusted text); only the owner's read sets them.
+	Tags []string `json:"tags,omitempty"`
 }
 
 type RowMove struct {
@@ -161,6 +169,11 @@ type SearchPage struct {
 	Group   string        `json:"group,omitempty"`
 	Groups  []SearchGroup `json:"groups,omitempty"`
 	Heading string        `json:"heading,omitempty"`
+	// Tags are the Home's tags in use over every song it keeps, not only this
+	// page or filter, each with how many songs hold it, most used first
+	// (home-songs-style). Only the owner's read with the Home's tags field
+	// carries them.
+	Tags []TagUse `json:"tags,omitempty"`
 }
 
 // Detail deliberately excludes absolute grant paths, child workspace state,
@@ -590,6 +603,7 @@ func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage,
 			if row.Connection == "connected" {
 				row.WorkspaceID = entry.Link.WorkspaceID
 			}
+			row.Tags = storedTagValues(entry, query.TagsField)
 		}
 		row.applySessionActivity(sessionActivity[entry.ID])
 		row.Moved = moveNote(entry, newest, roots, inactive, query.RootID)
@@ -605,6 +619,9 @@ func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage,
 	sort.Slice(rows, func(i, j int) bool { return searchLess(rows[i], rows[j], query.Sort, query.Direction) })
 	page := SearchPage{Collection: collection, Rows: []SearchRow{}, Total: len(rows),
 		Revision: doc.Revision, ProviderReadOnly: !state.PluginAvailable}
+	if withSections {
+		page.Tags = doc.TagUses(query.TagsField)
+	}
 	if query.Group != "" {
 		if err := groupedPage(&page, rows, query, cursor, digestOf, folders); err != nil {
 			return SearchPage{}, err
