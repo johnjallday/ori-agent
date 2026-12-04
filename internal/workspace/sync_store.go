@@ -18,6 +18,12 @@ import (
 // delete in sessionhttp writes the same key.
 const TrashSharedDataKey = "_trash"
 
+// ParkedManagerSharedDataKey marks a trashed workspace whose own manager was
+// parked with it: {"name": <the name it was parked under>}. It is written in
+// the same update that marks the workspace trashed and removed on restore. A
+// reference check skips exactly that name in exactly that trashed row.
+const ParkedManagerSharedDataKey = "_parked_manager"
+
 // ErrTrashUnsupported reports that a store cannot move a workspace to the
 // system Trash. A caller that needs the workspace gone falls back to Delete.
 var ErrTrashUnsupported = errors.New("workspace trash is not supported by this store")

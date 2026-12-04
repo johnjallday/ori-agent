@@ -63,13 +63,25 @@ func (h *Handler) trashPersonalHQ(w http.ResponseWriter, r *http.Request, ws *se
 		_ = orihttp.RespondConflict(w, "The Personal HQ folder changed. Review it again before moving it to Trash.")
 		return
 	}
+	if blocker, err := h.firstActiveWorkBlocker(ctx, ws.ID); err != nil || blocker != "" {
+		respondActiveWorkBlocksTrash(w, ws.ID, false, blocker, err)
+		return
+	}
+	parked, err := h.parkManagers(context.WithoutCancel(ctx), ws.ID)
+	if err != nil {
+		_ = orihttp.RespondInternalError(w, err.Error())
+		return
+	}
 	original, trashed, err := h.workspaceStore.TrashReviewedManaged(ws.ID, path)
+	if err != nil {
+		h.unparkManagers(ctx, parked)
+	}
 	if errors.Is(err, workspace.ErrManagedTrashUnavailable) {
 		_ = orihttp.RespondConflict(w, "The Personal HQ folder changed. Review it again before moving it to Trash.")
 		return
 	}
 	if err == nil {
-		err = h.recordWorkspaceTrash(context.WithoutCancel(ctx), ws, original, trashed)
+		err = h.recordWorkspaceTrash(context.WithoutCancel(ctx), ws, original, trashed, parked)
 	}
 	if err != nil {
 		logger.Error("Failed to move Personal HQ to Trash", logger.Fields{"workspace_id": ws.ID, "error": err})

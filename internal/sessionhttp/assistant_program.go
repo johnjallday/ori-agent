@@ -1201,11 +1201,26 @@ func (h *Handler) CommitAssistantHomeRemoval(w http.ResponseWriter, r *http.Requ
 		if !h.decodeAssistantProgramJSON(w, r, &request) {
 			return
 		}
+		// The Home's own manager goes to the Trash with it. The removal records
+		// its own trash, so the manager is parked first and the row is marked
+		// afterwards; anything short of a trashed Home puts the manager back.
+		ctx := context.WithoutCancel(r.Context())
+		if blocker, blockErr := h.firstActiveWorkBlocker(ctx, station.ID); blockErr != nil || blocker != "" {
+			respondActiveWorkBlocksTrash(w, station.ID, true, blocker, blockErr)
+			return
+		}
+		parked, parkErr := h.parkManagers(ctx, station.ID)
+		if parkErr != nil {
+			_ = orihttp.RespondInternalError(w, parkErr.Error())
+			return
+		}
 		receipt, commitErr := workspace.NewAssistantProgramStore(h.workspaceTaskStore).CommitHomeRemoval(station.ID, request.Token)
 		if commitErr != nil {
+			h.unparkManagers(ctx, parked)
 			respondAssistantTopologyError(w, commitErr)
 			return
 		}
+		h.recordHomeRemovalParking(ctx, station.ID, receipt.Trashed, parked)
 		if h.assistantHomeRemoved != nil {
 			if cleanupErr := h.assistantHomeRemoved(station.ID); cleanupErr != nil {
 				_ = orihttp.RespondInternalError(w, "Assistant Program Home was removed, but optional capability cleanup needs attention")

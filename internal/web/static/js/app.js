@@ -233,10 +233,14 @@ function clearChatHistory() {
 
 function resolveChatWebSearchAgentName(explicitAgentName = '') {
   const direct = String(explicitAgentName || '').trim();
+  if (direct.startsWith('parked/')) return '';
   if (direct) return direct;
 
   const sessionAgent = window.sessionManager?.getActiveSession?.()?.agent_name;
-  if (sessionAgent) return String(sessionAgent).trim();
+  // A manager parked with its trashed workspace ("parked/<workspace id>") is
+  // no agent to ask about.
+  if (sessionAgent && !String(sessionAgent).startsWith('parked/'))
+    return String(sessionAgent).trim();
 
   // No built-in assistant stands in for a chat with no agent: the toggle
   // then reads as unavailable rather than describing some other agent.

@@ -1,4 +1,9 @@
 import { workspacePageURL } from './workspace-routes.js';
+import {
+  TRASH_TWIN_START_FRESH,
+  resolveTrashTwin,
+  restoredWorkspaceRoute
+} from './trash-twin-choice.js';
 
 // Placement can succeed for only part of the selection. Keep the receipt
 // readable until dismissed, and never offer another create from that receipt.
@@ -69,6 +74,18 @@ export function openSelectedGroupDialog({ selection, parentId, parentName, onCre
       busy = input.disabled = create.disabled = close.disabled = true;
       status.textContent = 'Creating group…';
       try {
+        // A restorable group with this name in the Trash: ask first.
+        const twin = await resolveTrashTwin({ name, kind: 'group' }, { opener: input });
+        if (twin?.action === 'restored') {
+          finished = true;
+          status.textContent = 'Opening the group you brought back…';
+          window.location.assign(restoredWorkspaceRoute(twin));
+          return;
+        }
+        if (!twin) {
+          status.textContent = '';
+          return;
+        }
         const response = await fetch('/api/workspaces', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -76,7 +93,8 @@ export function openSelectedGroupDialog({ selection, parentId, parentName, onCre
             name,
             kind: 'group',
             unstaffed_group: true,
-            ...(parentId ? { parent_id: parentId } : {})
+            ...(parentId ? { parent_id: parentId } : {}),
+            ...(twin.action === 'fresh' ? { trash_twin: TRASH_TWIN_START_FRESH } : {})
           })
         });
         if ([400, 403, 409, 422].includes(response.status)) {

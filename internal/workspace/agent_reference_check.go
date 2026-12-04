@@ -48,6 +48,13 @@ func (s *InMemoryStore) HasWorkspaceAgentReference(ctx context.Context, name, ex
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
+		if raw, ok := ws.GetSharedData(ParkedManagerSharedDataKey); ok && ws.Status == StatusTrashed {
+			if record, ok := raw.(map[string]any); ok {
+				if parked, _ := record["name"].(string); strings.TrimSpace(parked) != "" && matches(parked) {
+					continue
+				}
+			}
+		}
 		if matches(ws.EntryAgentName()) {
 			return true, nil
 		}

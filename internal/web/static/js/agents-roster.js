@@ -751,6 +751,10 @@
       // Built-in CLI definitions and the system assistant have no editable
       // definition here; the server rejects mutation and deletion alike.
       editable: !builtIn && !workspaceOwned && !unreadable,
+      // The own manager of a workspace that can no longer come back, which
+      // nothing else uses: labelled, with Remove (the server decides).
+      deletedWorkspaceManager:
+        !builtIn && !workspaceOwned && !unreadable && !!(a && a.deleted_workspace_manager),
       health: agentHealth(a),
       // healthText is what the card's status chip prints, so the chip, the
       // summary tiles, and the quick filters all state the same three buckets.
@@ -1849,10 +1853,29 @@
       cardFlagsHTML(vm) +
       cardVisualHTML(vm) +
       cardWorkspacesHTML(vm) +
-      '</button>';
+      '</button>' +
+      deletedWorkspaceManagerHTML(vm);
 
+    if (vm.deletedWorkspaceManager) li.classList.add('has-orphan-line');
     if (isChecked) li.classList.add('is-checked');
     return li;
+  }
+
+  // A manager whose workspace can no longer come back stays in Your Agents
+  // until the owner removes it. A quiet line on its own card, beside the open
+  // control rather than inside it, so Remove is its own button.
+  function deletedWorkspaceManagerHTML(vm) {
+    if (!vm.deletedWorkspaceManager) return '';
+    return (
+      '<p class="roster-card__orphan">' +
+      '<span class="roster-card__orphan-text">Manager of a deleted workspace</span>' +
+      '<button type="button" class="roster-card__remove" data-remove-agent="' +
+      esc(vm.name) +
+      '" aria-label="Remove ' +
+      esc(vm.name) +
+      '">Remove</button>' +
+      '</p>'
+    );
   }
 
   // Concise spoken summary for the open control (PRD FR84). The card's own text
@@ -3749,7 +3772,10 @@
   /* ---- delete agent -------------------------------------------------------- */
 
   function onDeleteClick() {
-    var name = state.selected;
+    confirmDeleteAgent(state.selected);
+  }
+
+  function confirmDeleteAgent(name) {
     if (!name) return;
     // The server refuses to delete an agent that works in workspaces; say so,
     // with the count, instead of confirming a delete that cannot happen.
@@ -3961,6 +3987,14 @@
     // are checked first because a header is never inside a card.
     if (e.target.closest('[data-section-toggle]')) {
       onSectionToggle(e);
+      return;
+    }
+
+    // Remove on a "Manager of a deleted workspace" card is the page's ordinary
+    // delete, with its ordinary confirmation.
+    var remove = e.target.closest('[data-remove-agent]');
+    if (remove && remove.dataset.removeAgent) {
+      confirmDeleteAgent(remove.dataset.removeAgent);
       return;
     }
 

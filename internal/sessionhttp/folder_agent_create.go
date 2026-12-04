@@ -137,7 +137,7 @@ func (h *Handler) CreateFolderAgentWorkspace(ctx context.Context, req FolderAgen
 			}
 		}
 	}
-	create := createWorkspaceRequest{Name: name, AnchorPath: path, EntryAgentName: agentName, ParentID: strings.TrimSpace(req.ParentID)}
+	create := createWorkspaceRequest{Name: name, AnchorPath: path, EntryAgentName: agentName, ParentID: strings.TrimSpace(req.ParentID), TrashTwin: trashTwinStartFresh}
 	if agentName == "" {
 		noAgents := false
 		create.CreateTemplateAgents = &noAgents

@@ -2,6 +2,7 @@
 // a plain script, not a module — reaches the same harvest client.
 import { HomeNoteForm } from './home-note-form.js';
 import { destinationPlace } from './destination-place.js';
+import { readRestoreResult, showRestoreManagerNote } from './workspace-restore-result.js';
 import { contentsGroups, takeFindArrival } from './find-contents.js';
 import { arrivalSaved, arrivalSource } from './files-arrival.js';
 import { request as filenameIndex } from './search-desk.js';
@@ -4565,7 +4566,13 @@ import {
         method: 'POST'
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      announce(`Restored ${entry.name}.`);
+      const result = await readRestoreResult(res);
+      announce(
+        result.managerMessage
+          ? `Restored ${entry.name}. ${result.managerMessage}`
+          : `Restored ${entry.name}.`
+      );
+      showRestoreManagerNote(entry.name, result);
     } catch (err) {
       // Put it back so the user can retry rather than silently losing the undo.
       state.undoStack.push(entry);
