@@ -22,8 +22,9 @@ class MusicCandidateRefExport(unittest.TestCase):
         self.shims.mkdir()
         (self.root / "tmp").mkdir()
         (self.ori / "scripts").mkdir(parents=True)
-        for name in ("music-home-demo.sh", "reaper-demo.sh"):
-            shutil.copyfile(Path(__file__).with_name(name), self.ori / "scripts" / name)
+        for name in ("music-home-demo.sh", "reaper-demo.sh", "lib/paired-plugin-source.sh"):
+            (self.ori / "scripts" / name).parent.mkdir(exist_ok=True)
+            shutil.copyfile(Path(__file__).parent / name, self.ori / "scripts" / name)
         self.init_repo(self.ori)
         (self.music / ".ori-plugin").mkdir(parents=True)
         (self.music / "scripts").mkdir()

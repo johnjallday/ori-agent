@@ -340,10 +340,13 @@ REAPER changes, default to one Claude implementation owner **if both repositorie
 `AGENTS.md` and the handoff allow paired work**. Directly below the approved task
 list's `#` title put e.g. `Paired plugins: ` followed by the backticked value
 `music-project-management, reaper-plugin` (or just the one required ID). Omit
-this line for unresolved, host-only, or separately staffed work. The owner
-prepares a distinct same-feature worktree in each named repo before `wt start`;
-planning and the builder never create them. See `docs/devtools.md` (Paired plugin
-worktrees) for the checked paths and refresh command. A directory mentioned in
+this line for unresolved, host-only, or separately staffed work. `wt start`
+prepares a distinct same-feature worktree in each named repo: its plan shows each
+one, and after the confirmation it creates the missing ones from the plugin's
+freshly fetched `origin/main` or keeps one the owner made by hand. Planning and
+the builder still never create one; `wt done` offers to remove those whose plugin
+PR merged. See `docs/devtools.md` (Paired plugin worktrees) for the checked
+paths, the refusals and the refresh command. A directory mentioned in
 prose, or visible in a Claude profile alone, is not an assignment. Keep each
 repo's checklist, checks, commits and PR separate even with one builder.
 Only the Ori integration owner changes the contract; tell any separate companion

@@ -198,10 +198,17 @@ skill read-only; the retained Ori skill delegates without a harness-wide install
 
 The companion invokes the target's `scripts/devtools-project.sh` with zsh and
 separate argv: `v1 provision <dev-path> <permission-mode>`, `v1 demo [port]`,
-`v1 pre-pr`, or `v1 demo-sandboxes list|remove`. Ori validates the target and
+`v1 pre-pr`, `v1 demo-sandboxes list|remove`, `v1 plugin-permissions`, or
+`v1 plugin-worktrees plan|prepare <plan-root> <feature>` and
+`v1 plugin-worktrees list|remove` (below). Ori validates the target and
 same-repository provisioning source; its library owns permissions/secrets,
-picker/npm, demo environment/cleanup, and target `make ci-local`. No
-configuration/model defaults move to the companion.
+picker/npm, demo environment/cleanup, paired plugin worktrees, and target
+`make ci-local`. No configuration/model defaults move to the companion.
+
+An action the adapter does not know exits 2 (`Unknown project adapter action`).
+For the optional actions (`demo-sandboxes`, `plugin-worktrees`) the companion
+reads status 2 as an older checkout and behaves as it did before the action
+existed, so `plugin-worktrees` never exits 2 itself.
 
 ### Paired plugin worktrees (Claude Code)
 
@@ -215,29 +222,138 @@ Paired plugins: `music-project-management, reaper-plugin`
 ```
 
 Either ID works alone. This is owner-approved plan metadata, not an instruction
-read from an Issue, PRD or arbitrary path. Before `wt start`, prepare the linked
-worktree(s) per each plugin's `AGENTS.md`, named `<feature>` on `feature/<feature>`:
+read from an Issue, PRD or arbitrary path; a flag, path or starter checklist names
+no plugin. Each named plugin gets one linked worktree named `<feature>` on
+`feature/<feature>`:
 
 | ID | Prepared worktree under `$HOME/Projects/` |
 | --- | --- |
 | `music-project-management` | `ori/plugins/music-project-management-worktrees/<feature>` |
 | `reaper-plugin` | `ori/plugins/reaper-plugin-worktrees/<feature>` |
 
+`wt start` prepares them (see _Preparation_ below): its plan shows one Plugins
+line per named plugin, and after the confirmation it creates the missing ones
+from the plugin's freshly fetched `origin/main` with no upstream. One already
+made by hand per the plugin's `AGENTS.md` is verified and kept. Planning and
+the builder never create one.
+
 The normal `acceptEdits` provision step adds only verified directories to
 `permissions.additionalDirectories` in the **Ori feature** `.claude/settings.local.json`.
 It checks the expected source origin, Git registration, branch and canonical
 path, not just folder names. Missing/unprepared plugins get no grant; unrelated
-Ori work can continue. No plugin worktree is created, no plugin command allowlist
-is imported, and no global permissions, installed plugins or release pins change.
+Ori work can continue. `provision` never creates a plugin worktree, so the remote
+Start, which provisions but does not prepare, grants only what is already there.
+No plugin command allowlist is imported, and no global permissions, installed
+plugins or release pins change. `bypassPermissions` gets no grant.
 This is a Claude Code setting, not OS-level isolation or a Pi/Codex setting.
 
-If preparation happens later, update the approved checklist **in the feature**
+If the header is added later, update the approved checklist **in the feature**
 then run `zsh scripts/devtools-project.sh v1 plugin-permissions` there and start
-a fresh Claude session. This recomputes just the two managed paths; remove the
-header and refresh to revoke them. Recheck identity on resume; do not retarget
-or reuse a granted directory during the feature. Never override a single-tree
-handoff or older companion instructions that prohibit paired editing. Use the
-separate builder until those owners adopt the paired-worktree contract.
+a fresh Claude session. This prepares any missing named worktree exactly as a
+start does, then recomputes just the two managed paths, granting the verified
+ones even when another could not be prepared (it then exits 1). Remove the
+header and refresh to revoke them; the worktrees stay. Recheck identity on
+resume; do not retarget or reuse a granted directory during the feature. Never
+override a single-tree handoff or older companion instructions that prohibit
+paired editing. Use the separate builder until those owners adopt the
+paired-worktree contract.
+
+#### Preparation
+
+Four `v1` actions, additions that leave `devtools-contract` at
+`ori-devtools-v1` and `provision`/`plugin-permissions` arguments unchanged. All
+of them read the header with the grant's parser and check a worktree with the
+grant's identity check (`scripts/lib/feature-claude-profile.py`); there is no
+second list of plugin paths. Each prints one TAB-separated line per named plugin,
+in header order: `<state>\t<plugin id>\t<worktree path>\t<note>`, the note being
+human text. A plan that names no plugin prints nothing.
+
+| Action | Runs in | States |
+| --- | --- | --- |
+| `plugin-worktrees plan <plan-root> <feature>` | any checkout of the repository | `create`, `ready`, `blocked` |
+| `plugin-worktrees prepare <plan-root> <feature>` | same | `created`, `ready`, `blocked` |
+| `plugin-worktrees list` | the feature worktree (`feature/<dir name>`) | `merged`, `open`, `unmerged`, `dirty`, `unknown`, `unverified` |
+| `plugin-worktrees remove` | same | `removed`, `failed` |
+
+`<plan-root>` is the checkout whose `tasks/tasks-<feature>.md` holds the plan
+(dev at a start, the feature afterwards) and must share the adapter's Git
+repository. `list`/`remove` read the feature's own `tasks/`.
+
+- **`plan`** changes nothing and fetches nothing. `ready`: the path passes the
+  identity check (registered linked worktree of the verified checkout, on
+  `feature/<feature>`, canonical path). `create`: the checkout verifies, the
+  path does not exist and the branch does not exist. Otherwise `blocked`, the
+  note saying why: the plugin checkout is missing, symlinked or not a Git
+  checkout, or its `origin` is not `github.com/johnjallday/<id>`; something
+  other than this feature's worktree is at the path (a folder, a symlink, another
+  branch's worktree such as a kept candidate); or `feature/<feature>` already
+  exists in the plugin with nothing at the path. Status 0 even with `blocked`
+  lines; 1 for a malformed header, a foreign plan root or bad arguments.
+- **`prepare`** re-plans every named plugin first and creates nothing if any is
+  blocked. It then fetches `origin main` for each one to create; a failed fetch
+  bases it on the last fetched `origin/main` and says so in the note (no
+  `origin/main` at all is `blocked`, again before anything is created). Last it
+  runs `git worktree add --no-track -b feature/<feature> <path> <fetched commit>`
+  per plugin, making the `-worktrees` folder if needed, and verifies the result.
+  A failed add is `blocked` and deletes the branch the add left behind, but only
+  while it still points at that commit and no worktree uses it. `ready` ones are
+  never recreated, reset, switched or re-pointed. Status 0 only when every named
+  plugin is `created` or `ready`; otherwise 1.
+- **`list`** names only worktrees that exist at their path, in this order of
+  precedence: `unverified` (fails the identity check), `dirty` (anything in
+  `git status --porcelain`, untracked files included), then the plugin's pull
+  requests from `feature/<feature>` as GitHub reports them (`gh pr list --repo
+  johnjallday/<id> --head feature/<feature> --state all`): `open` if any is open,
+  `merged` if a merged one's head commit is the branch head, `unmerged`
+  otherwise (none opened, closed unmerged, or commits after the merged head),
+  `unknown` when GitHub cannot be asked (no `gh`, offline, unreadable answer).
+  Plugin pull requests are squash-merged, so ancestry is never taken as proof.
+  Outside a `feature/<dir name>` worktree `list` and `remove` print nothing;
+  status 1 for a malformed header.
+- **`remove`** lists again and acts only on `merged`: `git worktree remove`
+  without `--force` (ignored files go with it; untracked files refuse), then
+  `git update-ref -d refs/heads/feature/<feature> <merged head>`, which deletes
+  the local branch only if it has not moved. Never the remote branch, another
+  feature's worktree, a main checkout or a kept candidate. Status 1 if any
+  removal failed.
+
+Nothing is ever created in a plugin's main working tree, a kept candidate or an
+installed plugin; the fetch moves only the main checkout's `origin/*` refs, and
+the worktree registration lives in its `.git/worktrees/`.
+
+**Which adapter answers at a start.** The dev worktree's, with `<plan-root>` set
+to dev: before the feature exists it is the only Ori checkout that is certain to
+exist, and it holds the plan. The feature's adapter, cut from the freshly fetched
+`origin/dev`, still does the grant. When dev's adapter lacks the actions (status
+2), `wt start` behaves as it did before them: no Plugins line, and the grant
+covers only worktrees already made by hand.
+
+**Start order.** Each failure leaves a state from which `wt start <feature>` runs
+again; prepared plugin worktrees then show as `ready`.
+
+1. Plan (no change, no fetch): resolve the feature as before; if a task list is
+   present, run dev's `plan`. Status 1 is refused with its reason before the
+   preview. Show one Plugins line per result, `create` marked as a step that is
+   not undone. Any `blocked` line refuses after the preview without asking, also
+   with `--yes` or no terminal.
+2. Confirm as before. Declining changes nothing, a fetch included.
+3. Run dev's `prepare`. A failure stops the start before the Ori fetch, before
+   the Ori worktree exists and before any builder.
+4. Create the Ori worktree from the freshly fetched `origin/dev` and `provision`
+   it, which grants the verified plugin worktrees from dev's plan.
+5. Copy the planning documents, hand off to Herdr (or not, with `--no-herdr`),
+   change directory: all as before.
+
+A failure in step 4 after the Ori worktree exists is today's provisioning
+failure, reported as before; the plugin worktrees are already prepared. `wt new`
+has no task list and so no Plugins step.
+
+**`wt done`.** Next to the demo-sandbox step, after the Ori worktree's own
+confirmations and before it is removed (its task list is still there), `wt done`
+runs the feature's `list`, names every non-`merged` line with its reason and
+keeps it, asks once about the `merged` ones, and on yes runs `remove`. Status 2
+skips silently; any other failure is reported and never stops the Ori worktree's
+removal. `wt rm` is unchanged.
 
 ### Demo sandbox ownership
 

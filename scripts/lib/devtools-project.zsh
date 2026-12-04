@@ -22,6 +22,39 @@ function ori_devtools_provision {
   return 0
 }
 
+# Paired plugin worktrees (docs/devtools.md, Preparation): plan and prepare
+# read a plan root in this repository (dev at a start), list and remove read
+# the feature worktree's own plan. Never returns 2, which the companion reads
+# as an adapter without this action; every refusal here is 1.
+function ori_devtools_plugin_worktrees {
+  local root="$1" mode="${2:-}" plan_root common plan_common
+  local helper="$root/scripts/lib/plugin-worktrees.py"
+  case "$mode" in
+    plan|prepare)
+      [[ $# == 4 ]] || { print -u2 -- 'Usage: plugin-worktrees plan|prepare <plan-root> <feature>'; return 1; }
+      plan_root="$(ori_devtools_directory "$3")" || return 1
+      common="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)" || return 1
+      plan_common="$(git -C "$plan_root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+      [[ -n "$plan_common" && "${common:A}" == "${plan_common:A}" ]] || {
+        print -u2 -- 'Plan root belongs to a different Git repository'
+        return 1
+      }
+      python3 "$helper" "$mode" "$plan_root" "$4" || return 1
+      ;;
+    list|remove)
+      [[ $# == 2 ]] || { print -u2 -- 'Usage: plugin-worktrees list|remove'; return 1; }
+      # wt start only pairs plugins with a feature/<name> worktree; any other
+      # checkout has none to list.
+      [[ -f "$root/.git" && "$(git -C "$root" branch --show-current)" == "feature/${root:t}" ]] || return 0
+      python3 "$helper" "$mode" "$root" || return 1
+      ;;
+    *)
+      print -u2 -- 'Usage: plugin-worktrees plan|prepare <plan-root> <feature> | list | remove'
+      return 1
+      ;;
+  esac
+}
+
 # The legacy function name is retained only here for the product-owned tests.
 function wt_demo_codex_env {
   typeset -ga WT_DEMO_CODEX_ENV=()

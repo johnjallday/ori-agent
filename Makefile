@@ -184,6 +184,7 @@ test: ## Run all tests (unit + integration; excludes node_modules)
 test-devtools: ## Test workflow wrappers and Ori project adapters offline
 	@python3 scripts/devtools-wrappers.test.py
 	@python3 scripts/devtools-project.test.py
+	@python3 scripts/paired-plugin-source.test.py
 	@zsh scripts/wt-demo-codex.test.sh
 	@bash scripts/devops-release-candidate.test.sh
 	@bash scripts/feature-explore-snapshot.test.sh

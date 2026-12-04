@@ -17,6 +17,11 @@ enable that local export through the real plugin API. With --provider reviewed,
 leave the plugin uninstalled so the portfolio UI can review and install the
 published release from Ori's built-in registry instead.
 
+Inside a feature worktree whose task list pairs music-project-management (its
+`Paired plugins:` line), that prepared worktree is the default --source when
+neither --source nor ORI_MUSIC_PLUGIN_SOURCE names one. The chosen source is
+printed first; --reaper-source is never defaulted.
+
 Commands:
   serve       Launch the prepared manual demo (default); Ctrl-C stops it.
   test        Run the real-candidate Music Production Home browser acceptance.
@@ -85,6 +90,8 @@ serve | test)
 esac
 
 plugin_source="${ORI_MUSIC_PLUGIN_SOURCE:-}"
+source_origin=""
+[[ -z "$plugin_source" ]] || source_origin="ORI_MUSIC_PLUGIN_SOURCE"
 candidate_ref="HEAD"
 reaper_source=""
 upgrade_source=""
@@ -102,6 +109,7 @@ while [[ $# -gt 0 ]]; do
 	--source)
 		[[ $# -ge 2 ]] || fail "--source needs a directory"
 		plugin_source="$2"
+		source_origin="--source"
 		shift 2
 		;;
 	--source-ref)
@@ -167,6 +175,18 @@ while [[ $# -gt 0 ]]; do
 	esac
 done
 
+script_dir="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(git -C "$script_dir" rev-parse --show-toplevel 2>/dev/null || true)"
+# Inside a feature whose task list pairs Music Project Management, its worktree
+# is the default candidate; --source or ORI_MUSIC_PLUGIN_SOURCE always wins. The
+# REAPER export stays explicit: only some suites take one.
+if [[ -z "$plugin_source" && -n "$repo_root" ]]; then
+	# shellcheck source=scripts/lib/paired-plugin-source.sh
+	source "$script_dir/lib/paired-plugin-source.sh" || fail "missing scripts/lib/paired-plugin-source.sh"
+	plugin_source="$(ori_paired_plugin_source "$repo_root" music-project-management)" || \
+		fail "--source or ORI_MUSIC_PLUGIN_SOURCE is required"
+	[[ -z "$plugin_source" ]] || source_origin="paired worktree from tasks/tasks-$(basename -- "$repo_root").md"
+fi
 [[ -n "$plugin_source" ]] || fail "--source or ORI_MUSIC_PLUGIN_SOURCE is required"
 reviewed_suite=0
 if [[ "$test_suite" == "portfolio-reviewed" || "$test_suite" == "manager-notifications" || "$test_suite" == "onboarding" || "$test_suite" == "roster-folder-reviewed" ]]; then
@@ -210,11 +230,10 @@ if ((restart_check == 1)) && { [[ "$mode" != "test" || "$provider_mode" != "revi
 	fail "--restart-check requires test --provider reviewed with --suite manager-notifications, or --suite portfolio-reviewed with --reaper-source"
 fi
 
-script_dir="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-repo_root="$(git -C "$script_dir" rev-parse --show-toplevel 2>/dev/null || true)"
 [[ -n "$repo_root" ]] || fail "must run from an Ori Git worktree"
 plugin_root="$(CDPATH= cd -- "$plugin_source" 2>/dev/null && pwd)" || \
 	fail "music plugin source does not exist: $plugin_source"
+printf 'Music source: %s (%s)\n' "$plugin_root" "$source_origin"
 git -C "$plugin_root" rev-parse --is-inside-work-tree >/dev/null 2>&1 || \
 	fail "music plugin source is not a Git worktree"
 [[ -z "$(git -C "$plugin_root" status --porcelain --untracked-files=all)" ]] || \

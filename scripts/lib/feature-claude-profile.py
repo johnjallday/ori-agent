@@ -1,4 +1,8 @@
-"""Provision Ori's local Claude profile; never create or modify a plugin worktree."""
+"""Provision Ori's local Claude profile; never create or modify a plugin worktree.
+
+The header parser and the identity check here are also the only ones
+plugin-worktrees.py uses to prepare, list and remove those worktrees.
+"""
 import json
 import os
 from pathlib import Path
@@ -19,8 +23,18 @@ def git(root, *args):
     return subprocess.check_output(["git", "-C", root, *args], text=True).removesuffix("\n")
 
 
+def plugin_root(name):
+    return Path.home() / "Projects" / PLUGINS[name]
+
+
 def plugin_tree(root, feature):
     return root.with_name(root.name + "-worktrees") / feature
+
+
+def expected_origins(root):
+    repo = "johnjallday/" + root.name
+    return {prefix + repo + suffix for prefix in ("https://github.com/", "git@github.com:")
+            for suffix in ("", ".git")}
 
 
 def prepared(root, feature):
@@ -33,10 +47,7 @@ def prepared(root, feature):
     branch = "refs/heads/feature/" + feature
     # Directory names alone cannot identify a repository, a released candidate,
     # or a copied .git file pointing at a different worktree's admin directory.
-    repo = "johnjallday/" + root.name
-    origins = {prefix + repo + suffix for prefix in ("https://github.com/", "git@github.com:")
-               for suffix in ("", ".git")}
-    if (git(root, "remote", "get-url", "origin") not in origins
+    if (git(root, "remote", "get-url", "origin") not in expected_origins(root)
             or Path(git(tree, "rev-parse", "--path-format=absolute", "--git-common-dir")) != root / ".git"
             or git(tree, "symbolic-ref", "--quiet", "HEAD") != branch):
         return False
@@ -45,11 +56,11 @@ def prepared(root, feature):
                for entry in entries)
 
 
-def paired_dirs(target, dev):
-    feature = target.name
-    if not dev or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", feature):
+def header_names(plan_root, feature):
+    """The plugin IDs the plan's header names, or [] when it names none."""
+    if not plan_root or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", feature):
         return []
-    plan = Path(dev) / "tasks" / f"tasks-{feature}.md"
+    plan = Path(plan_root) / "tasks" / f"tasks-{feature}.md"
     if not plan.is_file() or plan.resolve() != plan:
         return []
     text = plan.read_text()
@@ -64,11 +75,19 @@ def paired_dirs(target, dev):
     names = match[1].split(", ") if match else []
     if not names or set(names) - PLUGINS.keys() or len(set(names)) != len(names):
         raise ValueError("invalid Paired plugins header; name each supported plugin once, not a path")
+    return names
+
+
+def paired_dirs(target, dev):
+    feature = target.name
+    names = header_names(dev, feature)
+    if not names:
+        return []
     if not (target / ".git").is_file() or git(target, "symbolic-ref", "--quiet", "HEAD") != "refs/heads/feature/" + feature:
         return []
     dirs = []
     for name in names:
-        root = Path.home() / "Projects" / PLUGINS[name]
+        root = plugin_root(name)
         try:
             ok = prepared(root, feature)
         except subprocess.CalledProcessError:
@@ -93,7 +112,7 @@ def provision(target, dev, mode):
         existing = perms.get("additionalDirectories", [])
         if not isinstance(existing, list) or not all(isinstance(p, str) for p in existing):
             raise ValueError("invalid permissions.additionalDirectories in existing local profile")
-        managed = {str(plugin_tree(Path.home() / "Projects" / root, target.name)) for root in PLUGINS.values()}
+        managed = {str(plugin_tree(plugin_root(name), target.name)) for name in PLUGINS}
         keep = [d for d in existing if d not in managed or d in dirs]
         updated = keep + [d for d in dirs if d not in keep]
         if updated == existing:
