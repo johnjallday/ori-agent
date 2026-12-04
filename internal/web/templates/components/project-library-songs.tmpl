@@ -35,6 +35,9 @@
           <input id="projectLibrarySearch" class="form-control" type="search" maxlength="120" autocomplete="off" placeholder="Project name or next action" aria-describedby="projectLibrarySearchHint">
           <select id="projectLibrarySort" class="form-select" aria-label="Sort projects"><option value="name">Name</option><option value="last_saved" selected>Last saved</option><option value="status">Status</option><option value="priority">Priority</option><option value="next_action">Next action</option><option value="sourced_activity">Saved-note activity</option><option value="scanned_at">Last scan</option></select>
           <select id="projectLibraryDirection" class="form-select" aria-label="Sort direction"><option value="asc">Ascending</option><option value="desc" selected>Descending</option></select>
+          <!-- Headings over the whole list, each with its count (home-songs-group).
+               While the search box has text the list is flat. -->
+          <span class="project-library-group-by"><label for="projectLibraryGroup">Group by</label><select id="projectLibraryGroup" class="form-select"><option value="" selected>None</option><option value="year">Year</option></select></span>
         </div>
         <p id="projectLibrarySearchHint" class="project-library-search-hint">Press Enter to open the first one.</p>
         <details class="project-library-filters"><summary>Filters</summary><div class="project-library-toolbar-row">

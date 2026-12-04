@@ -577,7 +577,10 @@ func (h *Handler) SearchAssistantLibrary(w http.ResponseWriter, r *http.Request)
 	allowed := map[string]bool{"text": true, "stage": true, "status": true, "format": true,
 		"connection": true, "availability": true, "root_id": true, "priority": true,
 		"sort": true, "direction": true, "page_size": true, "cursor": true,
-		"view": true, "collection_id": true, "collection_revision": true, "folder_sections": true}
+		"view": true, "collection_id": true, "collection_revision": true, "folder_sections": true,
+		// The Songs dialog's headings (home-songs-group); the library refuses
+		// them on any read but the owner's own (folder_sections=1).
+		"group": true, "heading": true, "time_zone": true, "song": true}
 	// The number columns the Home's declared tree shows now (home-songs-list
 	// B6–B8): only these sort the list or take a range. Ori names none of them;
 	// the library reads each by its declared ID.
@@ -621,7 +624,8 @@ func (h *Handler) SearchAssistantLibrary(w http.ResponseWriter, r *http.Request)
 		Text: values.Get("text"), Stage: values.Get("stage"),
 		Status: values.Get("status"), Format: values.Get("format"), Connection: values.Get("connection"),
 		Availability: values.Get("availability"), RootID: values.Get("root_id"), Sort: values.Get("sort"),
-		Direction: values.Get("direction"), Cursor: values.Get("cursor")}
+		Direction: values.Get("direction"), Cursor: values.Get("cursor"),
+		Group: values.Get("group"), Heading: values.Get("heading"), TimeZone: values.Get("time_zone"), Song: values.Get("song")}
 	for _, r := range ranges {
 		query.Ranges = append(query.Ranges, *r)
 	}

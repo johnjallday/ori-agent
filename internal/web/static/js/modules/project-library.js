@@ -46,6 +46,12 @@ import {
 } from './project-library-browser.js';
 import { workspacePageURL } from './workspace-routes.js';
 import { mountLibraryFiles, boundedPreview } from './project-library-files.js';
+import {
+  GroupedList,
+  activeGrouping,
+  headingLabel,
+  viewerTimeZone
+} from './project-library-groups.js';
 
 export { libraryFreshness, STALE_SCAN_MS } from './library-freshness.js';
 
@@ -268,7 +274,11 @@ export function libraryQuery({
   direction = 'asc',
   cursor = '',
   folderSections = false,
-  rangeParams = {}
+  rangeParams = {},
+  grouping = '',
+  heading = '',
+  timeZone = '',
+  song = ''
 } = {}) {
   const query = new URLSearchParams({ page_size: '25', sort, direction });
   for (const [key, value] of Object.entries(rangeParams)) query.set(key, value);
@@ -287,6 +297,14 @@ export function libraryQuery({
     cursor
   })) {
     if (value) query.set(key, value);
+  }
+  // The Songs dialog's headings (home-songs-group): the grouping, the heading
+  // whose songs to read, the zone a year is read in and a song to show.
+  if (grouping) {
+    query.set('group', grouping);
+    if (heading) query.set('heading', heading);
+    if (timeZone && grouping === 'year') query.set('time_zone', timeZone);
+    if (song && !cursor) query.set('song', song);
   }
   // The owner's own read: it adds each set-up song's workspace and the Home's
   // app, which a row's Open needs (the Songs dialog only).
@@ -1041,6 +1059,8 @@ export class ProjectLibraryPanel {
     this.state = null;
     this.cursor = '';
     this.rows = [];
+    // The grouped list as loaded (home-songs-group), or null when flat.
+    this.grouped = null;
     this.searchGeneration = 0;
     this.listRead = new ReadEpoch();
     this.restoreRead = new ReadEpoch();
@@ -1281,6 +1301,10 @@ export class ProjectLibraryPanel {
       document
         .getElementById('projectLibraryDirection')
         ?.addEventListener('change', () => void this.search(false));
+      // Group by applies at once, like the order (home-songs-group).
+      document
+        .getElementById('projectLibraryGroup')
+        ?.addEventListener('change', () => void this.search(false));
       const box = document.getElementById('projectLibrarySearch');
       box?.addEventListener('input', () => this.scheduleTypingSearch());
       box?.addEventListener('keydown', event => {
@@ -1382,6 +1406,8 @@ export class ProjectLibraryPanel {
     this.linkArrival = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(String(song || ''))
       ? { song, tab: ['overview', 'files', 'sessions'].includes(tab) ? tab : 'overview' }
       : null;
+    // The grouping is kept; which headings were open is not (home-songs-group).
+    this.grouped = null;
     await this.refresh({ waitForResume: false });
     await this.resumeFromIntegration();
   }
@@ -3420,7 +3446,7 @@ export class ProjectLibraryPanel {
     return pending;
   }
 
-  async runSearch(more, { restoring = false, typing = false } = {}) {
+  async runSearch(more, { restoring = false, typing = false, song = '', headings = null } = {}) {
     const tbody = document.getElementById('projectLibraryRows');
     if (!this.hasSongs || (!more && !tbody)) return false; // Team and settings has no list.
     if (more && (this.searchInFlight || !this.cursor)) return;
@@ -3429,6 +3455,7 @@ export class ProjectLibraryPanel {
       this.searchGeneration++;
       this.cursor = '';
       this.rows = [];
+      this.grouped = null;
       this.loadedPages = 0;
       if (!restoring) {
         this.restoreRead.cancel();
@@ -3449,18 +3476,35 @@ export class ProjectLibraryPanel {
     const query = this.browserQuery();
     const collectionRevision =
       this.collectionScope?.id === query.collectionID ? this.collectionScope.revision : '';
-    const params = libraryQuery({
+    const base = {
       ...query,
       collectionRevision,
-      cursor: more ? this.cursor : '',
       folderSections: this.surface === 'songs',
       rangeParams: this.surface === 'songs' ? rangeParams(query.ranges, this.columns).params : {}
-    });
+    };
+    // Headings while a grouping is chosen and the search box is empty
+    // (home-songs-group); typing makes the list flat again.
+    const grouping = this.surface === 'songs' && !more ? activeGrouping(query) : '';
+    const params = libraryQuery({ ...base, cursor: more ? this.cursor : '' });
     this.renderAppliedFilters(query);
     this.status('Loading saved projects…');
+    const current = () => generation === this.searchGeneration && turn.current();
     try {
-      const page = await this.request(`/projects?${params}`, { signal: turn.signal });
-      if (generation !== this.searchGeneration || !turn.current()) return;
+      let page;
+      let list = null;
+      if (grouping) {
+        const read = await this.readGrouped(base, grouping, {
+          signal: turn.signal,
+          current,
+          song,
+          headings
+        });
+        if (!read) return;
+        ({ page, list } = read);
+      } else {
+        page = await this.request(`/projects?${params}`, { signal: turn.signal });
+      }
+      if (!current()) return;
       if (this.state) this.state.provider_read_only = page.provider_read_only;
       if (this.surface === 'songs') {
         this.projectApp = page.project_app || null;
@@ -3471,17 +3515,24 @@ export class ProjectLibraryPanel {
         this.clearBrowserSelection('Selection cleared because this library is read-only.');
       this.collectionScope = page.collection || null;
       this.renderAppliedFilters(query);
-      this.loadedPages++;
-      this.rows.push(...(page.rows || []));
-      this.cursor = page.next_cursor || '';
+      if (list) {
+        // Each heading has its own More; the list's own stays hidden.
+        this.grouped = list;
+        this.loadedPages = 1;
+        this.rows = list.rows();
+        this.cursor = '';
+      } else {
+        this.loadedPages++;
+        this.rows.push(...(page.rows || []));
+        this.cursor = page.next_cursor || '';
+      }
       this.renderRows();
       this.renderQueueControls();
       moreButton.hidden = !this.cursor;
       const empty = document.getElementById('projectLibraryEmpty');
       if (empty) empty.hidden = page.total !== 0;
       if (!restoring) this.saveBrowserNavigation();
-      document.getElementById('projectLibraryCount').textContent =
-        `${this.rows.length} of ${page.total} projects`;
+      this.renderListCount(page.total);
       this.status(
         this.readOnly
           ? 'Saved records are readable; the Home provider is unavailable for new changes.'
@@ -3494,6 +3545,13 @@ export class ProjectLibraryPanel {
       if (generation !== this.searchGeneration || !turn.current()) return;
       this.cursor = '';
       moreButton.hidden = true;
+      if (grouping && !query.collectionID) {
+        // Never another grouping's (or an older list's) songs under a heading.
+        this.rows = [];
+        this.grouped = null;
+        tbody?.replaceChildren();
+        this.renderQueueControls();
+      }
       if (query.collectionID) {
         this.rows = [];
         tbody?.replaceChildren();
@@ -3520,6 +3578,163 @@ export class ProjectLibraryPanel {
     }
   }
 
+  renderListCount(total) {
+    const count = document.getElementById('projectLibraryCount');
+    if (count) count.textContent = `${this.rows.length} of ${total} projects`;
+  }
+
+  // One read of the grouped list (home-songs-group): the server's headings,
+  // their counts over the whole filtered list and the songs of one heading,
+  // then one read for each other heading kept open and the pages it had. Each
+  // answer must be the list's revision; otherwise the list changed and the
+  // read starts again, once, and keeps what is consistent after that. `song`
+  // opens the heading that holds it, through the page that shows it.
+  async readGrouped(base, grouping, { signal, current, song = '', headings = null }) {
+    const timeZone = viewerTimeZone();
+    const read = (heading, cursor = '', show = '') =>
+      this.request(
+        `/projects?${libraryQuery({ ...base, grouping, heading, timeZone, cursor, song: show })}`,
+        { signal }
+      );
+    // A refused cursor is a changed list, not a failed one.
+    const readOrStale = (heading, cursor) =>
+      read(heading, cursor).catch(error => {
+        if (error.status === 409) return null;
+        throw error;
+      });
+    const wanted = Array.isArray(headings) ? headings.slice(0, 20) : null;
+    for (let attempt = 0; ; attempt++) {
+      const first = wanted?.[0]?.id || '';
+      const page = await read(first, '', first ? '' : song);
+      if (!current()) return null;
+      if (page.group !== grouping)
+        throw new Error('The list changed. Refresh the library and retry.');
+      const list = new GroupedList(grouping, page);
+      list.base = base;
+      // A re-read after every heading was closed keeps them closed.
+      if (wanted && !first) list.open.clear();
+      let reads = 20;
+      let changed = false;
+      for (const item of wanted || []) {
+        if (!list.has(item.id)) continue;
+        if (!list.isOpen(item.id)) {
+          if (reads-- <= 0) break;
+          const answer = await readOrStale(item.id, '');
+          if (!current()) return null;
+          if (!list.take(item.id, answer)) changed = true;
+        }
+        while (!changed && list.open.get(item.id).pages < item.pages && list.cursor(item.id)) {
+          if (reads-- <= 0) break;
+          const answer = await readOrStale(item.id, list.cursor(item.id));
+          if (!current()) return null;
+          if (!list.take(item.id, answer, true)) changed = true;
+        }
+        if (changed) break;
+      }
+      if (!changed || attempt > 0) return { page, list };
+    }
+  }
+
+  // A heading opens or closes (home-songs-group). Closing forgets its loaded
+  // songs, so what is loaded is what is shown; the selection stays.
+  async toggleHeading(id) {
+    const list = this.grouped;
+    if (!list || !list.has(id) || list.loading.has(id)) return;
+    if (!list.isOpen(id)) {
+      await this.readHeading(id, false);
+      return;
+    }
+    list.close(id);
+    this.showGrouped({ heading: id });
+  }
+
+  // The first or the next page of one heading, under the very query its
+  // headings were counted with. An answer from another revision, or a cursor
+  // the server refuses, reads the whole list again.
+  async readHeading(id, more) {
+    const list = this.grouped;
+    if (!list || list.loading.has(id) || (more && !list.cursor(id))) return;
+    list.loading.add(id);
+    const loaded = list.open.get(id)?.rows.length || 0;
+    // The pressed button says it is busy and keeps focus; the list is drawn
+    // again once the answer is in.
+    const attribute = more ? 'data-library-heading-more' : 'data-library-heading';
+    [...(document.querySelectorAll?.(`[${attribute}]`) || [])]
+      .find(element => element.getAttribute(attribute) === id)
+      ?.setAttribute('aria-busy', 'true');
+    let answer = null;
+    try {
+      answer = await this.request(
+        `/projects?${libraryQuery({
+          ...list.base,
+          grouping: list.by,
+          heading: id,
+          timeZone: viewerTimeZone(),
+          cursor: more ? list.cursor(id) : ''
+        })}`
+      );
+    } catch (error) {
+      if (list !== this.grouped) return;
+      list.loading.delete(id);
+      if (error.status !== 409) {
+        this.showGrouped({ heading: id });
+        this.status(error.message || 'Could not load this heading. Refresh the library and retry.');
+        return;
+      }
+    }
+    if (list !== this.grouped) return; // a newer list replaced this one
+    list.loading.delete(id);
+    if (!list.take(id, answer, more)) {
+      await this.reloadChangedList(id, more);
+      return;
+    }
+    this.showGrouped(more ? { more: id, after: loaded } : { heading: id });
+  }
+
+  // The list changed after its headings were counted (a scan, an edit
+  // elsewhere): read it again with the same headings open, plus the one just
+  // pressed, or one more page of the heading whose More was pressed. A heading
+  // never shows songs of another grouping or of an older list.
+  async reloadChangedList(pressed = '', more = false) {
+    const intent = this.browserIntent();
+    const open = Array.isArray(intent.headings) ? intent.headings : [];
+    const kept = open.find(heading => heading.id === pressed);
+    if (kept && more) kept.pages += 1;
+    else if (pressed && !kept) open.push({ id: pressed, pages: 1 });
+    this.pendingBrowserIntent = { ...intent, headings: open };
+    if (await this.restoreBrowserResults({ metadataOnly: true })) {
+      this.status('The list changed while it was open, so it was read again.');
+      if (pressed) this.showGrouped({ heading: pressed });
+    }
+  }
+
+  // Redraw the grouped list from what is loaded, keeping keyboard focus on
+  // the heading pressed, or on a heading's More, or on the first song a More
+  // brought.
+  showGrouped({ heading = '', more = '', after = -1 } = {}) {
+    if (!this.grouped) return;
+    this.rows = this.grouped.rows();
+    this.renderRows();
+    this.renderQueueControls();
+    this.renderListCount(this.grouped.total);
+    this.saveBrowserNavigation();
+    const find = (attribute, id) =>
+      [...(document.querySelectorAll?.(`[${attribute}]`) || [])].find(
+        element => element.getAttribute(attribute) === id
+      );
+    let target = null;
+    if (heading) target = find('data-library-heading', heading);
+    else if (more) {
+      const rows = this.grouped.open.get(more)?.rows || [];
+      target =
+        after >= 0 && rows[after]
+          ? find('data-library-entry', rows[after].id)
+          : find('data-library-heading-more', more);
+      target ||= find('data-library-heading', more);
+    }
+    target?.focus?.();
+  }
+
   // The columns read from each project's own file, while the Home's details are
   // on. A Home without them keeps the list as it is.
   factColumns() {
@@ -3538,93 +3753,162 @@ export class ProjectLibraryPanel {
     // The Songs dialog draws its own columns (renderColumns).
     const facts = this.surface === 'songs' ? [] : this.factColumns();
     tbody.replaceChildren();
-    for (const row of this.rows) {
-      const tr = node('tr');
-      tr.setAttribute('role', 'row');
-      const pick = node('td');
-      // Every song can be picked for a bulk stage/status/priority edit; the
-      // setup queue still takes only the catalog-only ones (queueIds).
-      if (this.selectedProjects.has(row.id)) this.selectedRows.set(row.id, row);
-      if (!this.readOnly) {
-        const checkbox = node('input');
-        checkbox.type = 'checkbox';
-        checkbox.checked = this.selectedProjects.has(row.id);
-        checkbox.setAttribute('aria-label', `Select ${row.name}`);
-        checkbox.addEventListener('change', () => {
-          const notice = document.getElementById('projectLibrarySelectionNotice');
-          if (notice) notice.textContent = '';
-          if (checkbox.checked && this.selectedProjects.size >= QUEUE_LIMIT) {
-            checkbox.checked = false;
-            this.status(`Select at most ${QUEUE_LIMIT} projects at once.`);
-            return;
-          }
-          if (checkbox.checked) {
-            this.selectedProjects.add(row.id);
-            this.selectedRows.set(row.id, row);
-          } else {
-            this.selectedProjects.delete(row.id);
-            this.selectedRows.delete(row.id);
-          }
-          this.renderQueueControls();
-        });
-        const target = node('label', 'project-library-pick');
-        target.append(checkbox);
-        pick.append(target);
+    if (this.grouped) {
+      // Each heading, then the loaded songs of an open one and its own More
+      // (home-songs-group).
+      for (const heading of this.grouped.headings) {
+        tbody.append(this.headingRow(heading));
+        const section = this.grouped.open.get(heading.id);
+        if (!section) continue;
+        for (const row of section.rows) tbody.append(this.rowNode(row, facts));
+        if (section.cursor) tbody.append(this.headingMoreRow(heading));
       }
-      const name = node('td');
-      const inspect = node(
-        'button',
-        'project-library-name modern-btn modern-btn-secondary',
-        row.name || 'Unnamed project'
-      );
-      inspect.type = 'button';
-      inspect.dataset.libraryEntry = row.id;
-      inspect.setAttribute('aria-label', `Inspect ${row.name || 'Unnamed project'}`);
-      inspect.setAttribute('aria-pressed', String(this.browser.selected === row.id));
-      inspect.addEventListener('click', () => void this.details(row.id, inspect));
-      tr.className = this.browser.selected === row.id ? 'is-selected' : '';
-      name.append(inspect);
-      // The Songs dialog shows the song's group under its name (B6).
-      if (this.surface === 'songs' && row.group)
-        name.append(node('small', 'project-library-group', row.group));
-      const moved = movedNoteNode(row.moved, this.state?.roots);
-      if (moved) name.append(moved);
-      if (row.next_action) name.append(node('small', '', row.next_action));
-      const exception = rowException(row);
-      if (exception) name.append(node('small', 'project-library-exception', exception));
-      const stage = node('td', '', row.stage && row.stage !== 'unknown' ? label(row.stage) : '—');
-      if (!row.stage || row.stage === 'unknown') stage.setAttribute('aria-label', 'Stage not set');
-      const saved = node('td', '', lastSavedLabel(row.last_saved_at) || '—');
-      if (!row.last_saved_at) saved.setAttribute('aria-label', 'Project-file save time not known');
-      stage.dataset.columnLabel =
-        document.getElementById('projectLibraryStageColumn')?.textContent || '';
-      saved.dataset.columnLabel =
-        document.getElementById('projectLibrarySavedColumn')?.textContent || '';
-      const read = facts.map(({ kind, column, unknown }) => {
-        const value = factCell(row.facts, kind);
-        const cell = node('td', 'project-library-fact', value || '—');
-        if (!value) cell.setAttribute('aria-label', unknown);
-        cell.dataset.columnLabel = document.getElementById(column)?.textContent || '';
-        return cell;
-      });
-      // The Songs dialog's columns are Name and the Home's declared ones (B6).
-      const cells =
-        this.surface === 'songs'
-          ? [pick, name, ...this.columns.map(column => this.columnCell(row, column))]
-          : [pick, name, stage, saved, ...read];
-      if (this.surface === 'songs') {
-        // The Songs dialog: the row's own Open or Set up (B9), and a press
-        // anywhere else on the row opens its pane (B10).
-        cells.push(this.rowActionCell(row));
-        tr.addEventListener('click', event => {
-          if (event.target?.closest?.('button, a, input, label, select')) return;
-          void this.details(row.id, inspect);
-        });
-      }
-      for (const cell of cells) cell.setAttribute('role', 'cell');
-      tr.append(...cells);
-      tbody.append(tr);
+      return;
     }
+    for (const row of this.rows) tbody.append(this.rowNode(row, facts));
+  }
+
+  // The number of cells a row of the list has: the tick box, Name, the
+  // Home's columns and the row's own action (the Songs dialog).
+  rowCellCount() {
+    return this.columns.length + 3;
+  }
+
+  // "12 songs", in the Home's words.
+  songCount(count) {
+    const n = Number.isInteger(count) && count > 0 ? count : 0;
+    return `${n} ${lowerNoun(this.projectWords(), { plural: n !== 1 })}`;
+  }
+
+  // A heading of the grouped list: a native button that says whether it is
+  // open, with the heading's count of the whole filtered list.
+  headingRow(heading) {
+    const list = this.grouped;
+    const tr = node('tr', 'project-library-heading-row');
+    tr.setAttribute('role', 'row');
+    const cell = node('th', 'project-library-heading-cell');
+    cell.setAttribute('role', 'rowheader');
+    cell.setAttribute('scope', 'rowgroup');
+    cell.colSpan = this.rowCellCount();
+    const button = node('button', 'project-library-heading');
+    button.type = 'button';
+    button.dataset.libraryHeading = heading.id;
+    button.setAttribute('aria-expanded', String(list.isOpen(heading.id)));
+    if (list.loading.has(heading.id)) button.setAttribute('aria-busy', 'true');
+    const label = node('span', 'project-library-heading-label', headingLabel(list.by, heading));
+    const count = node('span', 'project-library-heading-count', this.songCount(heading.count));
+    button.append(label, count);
+    button.addEventListener('click', () => void this.toggleHeading(heading.id));
+    cell.append(button);
+    tr.append(cell);
+    return tr;
+  }
+
+  // The More of one open heading with songs left to load.
+  headingMoreRow(heading) {
+    const tr = node('tr', 'project-library-heading-more');
+    tr.setAttribute('role', 'row');
+    const cell = node('td');
+    cell.setAttribute('role', 'cell');
+    cell.colSpan = this.rowCellCount();
+    const label = headingLabel(this.grouped.by, heading);
+    const more = node('button', 'modern-btn modern-btn-secondary', 'More projects');
+    more.type = 'button';
+    more.dataset.libraryHeadingMore = heading.id;
+    more.setAttribute('aria-label', `More projects in ${label}`);
+    if (this.grouped.loading.has(heading.id)) more.setAttribute('aria-busy', 'true');
+    more.addEventListener('click', () => void this.readHeading(heading.id, true));
+    cell.append(more);
+    tr.append(cell);
+    return tr;
+  }
+
+  rowNode(row, facts) {
+    const tr = node('tr');
+    tr.setAttribute('role', 'row');
+    const pick = node('td');
+    // Every song can be picked for a bulk stage/status/priority edit; the
+    // setup queue still takes only the catalog-only ones (queueIds).
+    if (this.selectedProjects.has(row.id)) this.selectedRows.set(row.id, row);
+    if (!this.readOnly) {
+      const checkbox = node('input');
+      checkbox.type = 'checkbox';
+      checkbox.checked = this.selectedProjects.has(row.id);
+      checkbox.setAttribute('aria-label', `Select ${row.name}`);
+      checkbox.addEventListener('change', () => {
+        const notice = document.getElementById('projectLibrarySelectionNotice');
+        if (notice) notice.textContent = '';
+        if (checkbox.checked && this.selectedProjects.size >= QUEUE_LIMIT) {
+          checkbox.checked = false;
+          this.status(`Select at most ${QUEUE_LIMIT} projects at once.`);
+          return;
+        }
+        if (checkbox.checked) {
+          this.selectedProjects.add(row.id);
+          this.selectedRows.set(row.id, row);
+        } else {
+          this.selectedProjects.delete(row.id);
+          this.selectedRows.delete(row.id);
+        }
+        this.renderQueueControls();
+      });
+      const target = node('label', 'project-library-pick');
+      target.append(checkbox);
+      pick.append(target);
+    }
+    const name = node('td');
+    const inspect = node(
+      'button',
+      'project-library-name modern-btn modern-btn-secondary',
+      row.name || 'Unnamed project'
+    );
+    inspect.type = 'button';
+    inspect.dataset.libraryEntry = row.id;
+    inspect.setAttribute('aria-label', `Inspect ${row.name || 'Unnamed project'}`);
+    inspect.setAttribute('aria-pressed', String(this.browser.selected === row.id));
+    inspect.addEventListener('click', () => void this.details(row.id, inspect));
+    tr.className = this.browser.selected === row.id ? 'is-selected' : '';
+    name.append(inspect);
+    // The Songs dialog shows the song's group under its name (B6).
+    if (this.surface === 'songs' && row.group)
+      name.append(node('small', 'project-library-group', row.group));
+    const moved = movedNoteNode(row.moved, this.state?.roots);
+    if (moved) name.append(moved);
+    if (row.next_action) name.append(node('small', '', row.next_action));
+    const exception = rowException(row);
+    if (exception) name.append(node('small', 'project-library-exception', exception));
+    const stage = node('td', '', row.stage && row.stage !== 'unknown' ? label(row.stage) : '—');
+    if (!row.stage || row.stage === 'unknown') stage.setAttribute('aria-label', 'Stage not set');
+    const saved = node('td', '', lastSavedLabel(row.last_saved_at) || '—');
+    if (!row.last_saved_at) saved.setAttribute('aria-label', 'Project-file save time not known');
+    stage.dataset.columnLabel =
+      document.getElementById('projectLibraryStageColumn')?.textContent || '';
+    saved.dataset.columnLabel =
+      document.getElementById('projectLibrarySavedColumn')?.textContent || '';
+    const read = facts.map(({ kind, column, unknown }) => {
+      const value = factCell(row.facts, kind);
+      const cell = node('td', 'project-library-fact', value || '—');
+      if (!value) cell.setAttribute('aria-label', unknown);
+      cell.dataset.columnLabel = document.getElementById(column)?.textContent || '';
+      return cell;
+    });
+    // The Songs dialog's columns are Name and the Home's declared ones (B6).
+    const cells =
+      this.surface === 'songs'
+        ? [pick, name, ...this.columns.map(column => this.columnCell(row, column))]
+        : [pick, name, stage, saved, ...read];
+    if (this.surface === 'songs') {
+      // The Songs dialog: the row's own Open or Set up (B9), and a press
+      // anywhere else on the row opens its pane (B10).
+      cells.push(this.rowActionCell(row));
+      tr.addEventListener('click', event => {
+        if (event.target?.closest?.('button, a, input, label, select')) return;
+        void this.details(row.id, inspect);
+      });
+    }
+    for (const cell of cells) cell.setAttribute('role', 'cell');
+    tr.append(...cells);
+    return tr;
   }
 
   rowActionOptions() {
@@ -3827,7 +4111,7 @@ export class ProjectLibraryPanel {
         this.status(
           `Selected ${QUEUE_LIMIT}, the limit for one action; ${left} loaded projects were left out.`
         );
-      else if (this.cursor)
+      else if (this.cursor || this.grouped?.hasMore())
         this.status(
           'Selected the loaded projects only. Loading more does not select additional projects.'
         );
@@ -5056,6 +5340,9 @@ export class ProjectLibraryPanel {
     return {
       query: this.browserQuery(),
       pages: this.loadedPages,
+      // The open headings, for a re-read in this page only: the stored
+      // navigation drops them, so a reopened dialog opens the first heading.
+      headings: this.grouped?.openIntent() ?? null,
       selected: this.browser.selected,
       tab: this.browser.tab,
       scroll: document.getElementById('projectLibraryListScroll')?.scrollTop || 0
@@ -5111,6 +5398,9 @@ export class ProjectLibraryPanel {
     // project's Files tab (or require this entry to be on the first page).
     const notes = /^#project-session=([a-zA-Z0-9_-]{1,160})$/.exec(globalThis.location?.hash || '');
     const link = metadataOnly ? null : this.linkArrival;
+    // An arrival for one song keeps the Home's grouping, so the song's heading
+    // opens with its row shown (home-songs-group); it sets no other filter.
+    const kept = intent.query?.group ? { group: intent.query.group } : {};
     if (link) {
       // A link into the Songs dialog named one song: show its pane on the tab
       // it named, wherever the song falls in the results (B14).
@@ -5118,11 +5408,11 @@ export class ProjectLibraryPanel {
       this.focusPane = true;
       this.mapNotesArrival = this.handoffEntry = link.song;
       this.paneHidden = false;
-      intent = { query: {}, pages: 1, selected: link.song, tab: link.tab };
+      intent = { query: kept, pages: 1, selected: link.song, tab: link.tab };
     } else if (notes && this.musicHandoff && !this.mapNotesArrival && !metadataOnly) {
       this.mapNotesArrival = this.handoffEntry = notes[1];
       this.paneHidden = false;
-      intent = { query: {}, pages: 1, selected: notes[1], tab: 'sessions' };
+      intent = { query: kept, pages: 1, selected: notes[1], tab: 'sessions' };
     }
     this.restoringBrowser = true;
     this.collectionScope = null; // Return/reload resolves fresh membership; no stored revision is authority.
@@ -5148,7 +5438,16 @@ export class ProjectLibraryPanel {
           direction.value = 'desc';
         }
       }
-      if (!(await this.search(false, { restoring: true }))) return false;
+      // A grouped list opens the heading of the song to show (a link's, or
+      // the one selected), with its row shown (home-songs-group).
+      if (
+        !(await this.search(false, {
+          restoring: true,
+          song: intent.selected || '',
+          headings: Array.isArray(intent.headings) ? intent.headings : null
+        }))
+      )
+        return false;
       if (!turn.current()) return;
       for (let page = 1; page < Math.min(20, intent.pages || 1) && this.cursor; page++) {
         if (!(await this.search(true, { restoring: true }))) return false;
@@ -5239,7 +5538,7 @@ export class ProjectLibraryPanel {
       ?.addEventListener('click', () => this.backToLibrary());
     document.getElementById('projectLibraryClear')?.addEventListener('click', () => {
       for (const [field, id] of Object.entries(LIBRARY_FILTERS)) {
-        if (field === 'sort' || field === 'direction') continue;
+        if (field === 'sort' || field === 'direction' || field === 'group') continue;
         const input = document.getElementById(id);
         if (input) input.value = '';
       }
@@ -5301,6 +5600,7 @@ export class ProjectLibraryPanel {
         !query[field] ||
         field === 'sort' ||
         field === 'direction' ||
+        field === 'group' ||
         (field === 'view' && query.view === 'all')
       )
         continue;

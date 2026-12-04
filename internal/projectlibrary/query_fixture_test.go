@@ -3,6 +3,7 @@ package projectlibrary
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -124,6 +125,20 @@ func TestThousandRecordFixtureAndCursorsAreWhatTheBenchmarkAssumes(t *testing.T)
 	sorted, err := again.Query(fixture.scope, Search{PageSize: 50, Sort: columnTempo, Direction: "desc"})
 	if err != nil || sorted.Rows[0].Facts == nil || sorted.Rows[0].Facts.TempoBPM != 179 {
 		t.Fatalf("the fastest song must lead a tempo sort: %+v %v", sorted.Rows[0], err)
+	}
+	// The year headings count all 1,000, and a first page run on to a song
+	// (entry-0400, 400 hours back) reaches it within its heading.
+	byYear := Search{PageSize: 25, Sort: "last_saved", Direction: "desc", Group: GroupYear, TimeZone: "America/New_York", Song: "entry-0400"}
+	grouped, err := again.QueryFolderSections(fixture.scope, byYear)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := 0
+	for _, group := range grouped.Groups {
+		sum += group.Count
+	}
+	if sum != 1000 || grouped.Total != 1000 || !slices.ContainsFunc(grouped.Rows, func(row SearchRow) bool { return row.ID == "entry-0400" }) {
+		t.Fatalf("year headings must count every song and show the one asked for: %+v (%d rows) %v", grouped.Groups, len(grouped.Rows), err)
 	}
 }
 

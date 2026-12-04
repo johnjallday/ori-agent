@@ -39,19 +39,36 @@ func BenchmarkQuery_PersistedThousandRecords(b *testing.B) {
 	// B18: 95% within 250 ms at 1,000 songs, 25 a page, 50 at most).
 	low, high := 100.0, 130.0
 	tempo := []ColumnRange{{Column: columnTempo, Min: &low, Max: &high}}
+	// The Songs dialog's headings (home-songs-group): the owner's read with
+	// its folder sections, grouped by year, first heading and a later page of
+	// it, and a first page run on to a song near the end of its heading.
+	byYear := Search{PageSize: 25, Sort: "last_saved", Direction: "desc", Group: GroupYear, TimeZone: "America/New_York"}
+	yearFirst, err := warm.QueryFolderSections(fixture.scope, byYear)
+	if err != nil || yearFirst.NextCursor == "" {
+		b.Fatalf("grouped first page: %+v %v", yearFirst.Groups, err)
+	}
+	yearMore := byYear
+	yearMore.Heading, yearMore.Cursor = yearFirst.Heading, yearFirst.NextCursor
+	yearSong := byYear
+	yearSong.Song = "entry-0400"
 	shapes := []struct {
-		name   string
-		cold   bool
-		search Search
+		name     string
+		cold     bool
+		sections bool
+		search   Search
 	}{
-		{"cold_first_page", true, Search{PageSize: 50}},
-		{"warm_first_page", false, Search{PageSize: 50}},
-		{"warm_middle_page", false, Search{PageSize: 50, Cursor: middle}},
-		{"warm_last_page", false, Search{PageSize: 50, Cursor: last}},
-		{"warm_no_match", false, Search{Text: "no such project"}},
-		{"cold_column_sort_and_range", true, Search{PageSize: 50, Sort: columnTempo, Direction: "desc", Ranges: tempo}},
-		{"warm_column_sort", false, Search{PageSize: 50, Sort: columnLength, Direction: "asc"}},
-		{"warm_column_range", false, Search{PageSize: 50, Ranges: tempo}},
+		{"cold_first_page", true, false, Search{PageSize: 50}},
+		{"warm_first_page", false, false, Search{PageSize: 50}},
+		{"warm_middle_page", false, false, Search{PageSize: 50, Cursor: middle}},
+		{"warm_last_page", false, false, Search{PageSize: 50, Cursor: last}},
+		{"warm_no_match", false, false, Search{Text: "no such project"}},
+		{"cold_column_sort_and_range", true, false, Search{PageSize: 50, Sort: columnTempo, Direction: "desc", Ranges: tempo}},
+		{"warm_column_sort", false, false, Search{PageSize: 50, Sort: columnLength, Direction: "asc"}},
+		{"warm_column_range", false, false, Search{PageSize: 50, Ranges: tempo}},
+		{"cold_year_headings", true, true, byYear},
+		{"warm_year_headings", false, true, byYear},
+		{"warm_year_more_in_heading", false, true, yearMore},
+		{"warm_year_through_song", false, true, yearSong},
 	}
 	for _, shape := range shapes {
 		b.Run(shape.name, func(b *testing.B) {
@@ -64,7 +81,11 @@ func BenchmarkQuery_PersistedThousandRecords(b *testing.B) {
 				if shape.cold {
 					store, release = fixture.open(b)
 				}
-				_, err := store.Query(fixture.scope, shape.search)
+				read := store.Query
+				if shape.sections {
+					read = store.QueryFolderSections
+				}
+				_, err := read(fixture.scope, shape.search)
 				durations = append(durations, time.Since(started))
 				if shape.cold {
 					// Releasing the store is not part of the request.

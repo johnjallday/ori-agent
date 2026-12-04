@@ -6,8 +6,9 @@
 #   ./scripts/home-songs-demo.sh seed http://localhost:8936 "$TMPDIR/ori-demo.songs"
 #
 # seed: model-free. TestExportHomeSongsDialogFixture writes a Music Production Home
-#   with eight songs in two albums (two set up, the numbers learned for all but
-#   one) into the sandbox, and the server's own import API brings it in.
+#   with fourteen songs, six in each of two albums and two loose, last saved in
+#   at least three years (three set up, the numbers learned for all but one),
+#   into the sandbox, and the server's own import API brings it in.
 #   Running it again once the Home exists changes nothing.
 # serve <port> <sandbox>: rebuild this worktree's server and start it on a
 #   sandbox reaper-demo.sh prepared earlier (reaper-demo.sh cannot reinstall
@@ -82,7 +83,7 @@ for dir in "$root"/exports/*/; do
   curl -sf -X POST "$url/api/workspaces/import" -H 'Content-Type: application/json' -d "$body" >/dev/null
 done
 # The set-up songs belong to the Home, as a real Set up leaves them.
-for child in night-drive-song paper-moons-song; do
+for child in night-drive-song paper-moons-song harbor-lights-song; do
   curl -sf -X PATCH "$url/api/workspaces/$child" -H 'Content-Type: application/json' \
     -d '{"parent_id":"songs-home"}' >/dev/null
 done
