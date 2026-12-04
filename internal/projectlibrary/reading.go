@@ -106,12 +106,24 @@ type ReadingSuggestion struct {
 
 // ReadingConfirmation counts what one confirmation did.
 type ReadingConfirmation struct {
-	Key          string    `json:"key"`
-	SuggestionID string    `json:"suggestion_id"`
-	Applied      int       `json:"applied"`
-	Declined     int       `json:"declined"`
-	OutOfDate    int       `json:"out_of_date"`
-	At           time.Time `json:"at"`
+	Key          string `json:"key"`
+	SuggestionID string `json:"suggestion_id"`
+	Applied      int    `json:"applied"`
+	Declined     int    `json:"declined"`
+	OutOfDate    int    `json:"out_of_date"`
+	// Seen is how many loose candidates the save marked read; Unread, how many it
+	// could not for want of room; LooseOutOfDate, that the listing changed
+	// under them so none was.
+	Seen           int  `json:"seen,omitempty"`
+	Unread         int  `json:"unread,omitempty"`
+	LooseOutOfDate bool `json:"loose_out_of_date,omitempty"`
+	// PairsLeft is how many older versions were left out, PairsKept how many
+	// pairs were kept whole, PairsOutOfDate how many changed since they were
+	// drawn and were not touched.
+	PairsLeft      int       `json:"pairs_left,omitempty"`
+	PairsKept      int       `json:"pairs_kept,omitempty"`
+	PairsOutOfDate int       `json:"pairs_out_of_date,omitempty"`
+	At             time.Time `json:"at"`
 }
 
 func validVerdict(verdict, reason, note string, groupLevel int) bool {
@@ -172,7 +184,10 @@ func (r FolderReading) valid(roots map[string]bool) bool {
 	}
 	if c := r.LastConfirm; c != nil && (c.Key == "" || !validText(c.Key, 160) || c.SuggestionID == "" ||
 		!validText(c.SuggestionID, 160) || c.Applied < 0 || c.Declined < 0 || c.OutOfDate < 0 ||
-		c.Applied+c.Declined+c.OutOfDate > maxSuggestedRulings || c.At.IsZero()) {
+		c.Applied+c.Declined+c.OutOfDate > maxSuggestedRulings || c.At.IsZero() ||
+		c.Seen < 0 || c.Seen > maxReadingPins || c.Unread < 0 || c.Unread > maxEntries ||
+		c.PairsLeft < 0 || c.PairsLeft > maxReadingRulings || c.PairsKept < 0 || c.PairsKept > maxEntries ||
+		c.PairsOutOfDate < 0 || c.PairsOutOfDate > maxEntries) {
 		return false
 	}
 	return true

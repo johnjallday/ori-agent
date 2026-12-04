@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -178,27 +179,98 @@ func (r *FolderReading) pin(branch, kind string, at time.Time) error {
 // says above it. A ruling whose branch changed in the listing since the
 // suggestion is neither applied nor recorded; it is counted as out of date.
 func (s *Store) ConfirmReading(scope Scope, rootID, suggestionID string, ticked []string, key string) (ReadingConfirmation, bool, error) {
-	if suggestionID == "" || !validText(suggestionID, 160) || len(ticked) > maxSuggestedRulings {
+	if suggestionID == "" {
+		return ReadingConfirmation{}, false, ErrConflict
+	}
+	return s.SaveReview(scope, rootID, ReviewDecision{SuggestionID: suggestionID, Ticked: ticked}, key)
+}
+
+// ReviewDecision is what the owner saved from one linked folder's review.
+type ReviewDecision struct {
+	// SuggestionID is the waiting suggestion reviewed, "" when the review held
+	// only what Ori found.
+	SuggestionID string
+	// Ticked are the branch IDs of the suggested rulings whose pictures were
+	// ticked.
+	Ticked []string
+	// LooseDigest names the loose candidates the review drew: saving marks them read.
+	LooseDigest string
+	// Pairs are the owner's choices for the older versions the review drew,
+	// and PairsTicked the tick of their picture. Unticked, every pair is kept
+	// whole, as an unticked left-out branch is.
+	Pairs       []PairChoice
+	PairsTicked bool
+}
+
+// PairChoice is the owner's choice for one pair: Keep is the ID of the folder
+// that stays, the others leaving the list, or "" to keep every folder.
+type PairChoice struct {
+	ID   string `json:"id"`
+	Keep string `json:"keep"`
+}
+
+// ErrReadingFull refuses a save that would record more rulings than one
+// linked folder holds.
+var ErrReadingFull = fmt.Errorf("%w: this linked folder already records %d folders left out or kept, the most it can", ErrLimit, maxReadingRulings)
+
+// SaveReview saves one linked folder's review: the ticked rulings as
+// ConfirmReading does, and the loose candidates the owner saw as read, each kept by
+// the owner's choice so no later read asks about them again. When the listing
+// changed under the loose candidates since they were drawn, none is marked.
+func (s *Store) SaveReview(scope Scope, rootID string, decision ReviewDecision, key string) (ReadingConfirmation, bool, error) {
+	suggestionID := decision.SuggestionID
+	if !validText(suggestionID, 160) || len(decision.Ticked) > maxSuggestedRulings ||
+		(suggestionID == "" && len(decision.Ticked) > 0) || (decision.LooseDigest != "" && !validDigest(decision.LooseDigest)) ||
+		len(decision.Pairs) > maxEntries {
 		return ReadingConfirmation{}, false, ErrConflict
 	}
 	chosen := map[string]bool{}
-	for _, id := range ticked {
+	for _, id := range decision.Ticked {
 		if id == "" || !validText(id, 160) || chosen[id] {
 			return ReadingConfirmation{}, false, ErrConflict
 		}
 		chosen[id] = true
 	}
-	sorted := slices.Clone(ticked)
+	pairChoices := map[string]string{}
+	for _, choice := range decision.Pairs {
+		if choice.ID == "" || !validText(choice.ID, 160) || !validText(choice.Keep, 160) {
+			return ReadingConfirmation{}, false, ErrConflict
+		}
+		if _, dup := pairChoices[choice.ID]; dup {
+			return ReadingConfirmation{}, false, ErrConflict
+		}
+		pairChoices[choice.ID] = choice.Keep
+	}
+	sorted := slices.Clone(decision.Ticked)
 	slices.Sort(sorted)
+	pairs := slices.Clone(decision.Pairs)
+	slices.SortFunc(pairs, func(a, b PairChoice) int { return strings.Compare(a.ID, b.ID) })
 	var result ReadingConfirmation
 	replay, err := s.mutateReading(scope, rootID, operation{key: key, action: "reading_confirm",
-		digest: readingDigest("confirm", rootID, suggestionID, sorted)}, nil,
+		digest: readingDigest("confirm", rootID, suggestionID, sorted, decision.LooseDigest, pairs, decision.PairsTicked)}, nil,
 		func(doc *Document, reading *FolderReading, at time.Time) (string, error) {
 			suggestion := reading.Suggestion
-			if suggestion == nil || suggestion.ID != suggestionID {
+			if (suggestionID == "") != (suggestion == nil) || (suggestion != nil && suggestion.ID != suggestionID) {
 				return "", ErrReadingChanged
 			}
-			result = ReadingConfirmation{Key: key, SuggestionID: suggestionID, At: at}
+			receiptID := suggestionID
+			if receiptID == "" {
+				receiptID = reviewSuggestionID
+			}
+			result = ReadingConfirmation{Key: key, SuggestionID: receiptID, At: at}
+			// What the review drew is worked out on the listing as it is now,
+			// before this save changes the reading.
+			parts := doc.reviewParts(rootID, reading, doc.readingIndex())
+			loose := parts.loose
+			if decision.LooseDigest != "" && looseDigest(rootID, loose) != decision.LooseDigest {
+				result.LooseOutOfDate = true
+				loose = nil
+			} else if decision.LooseDigest == "" {
+				loose = nil
+			}
+			if suggestion == nil {
+				suggestion = &ReadingSuggestion{}
+			}
 			known := 0
 			for _, ruling := range suggestion.Rulings {
 				ticked := chosen[branchID(rootID, ruling.Branch)]
@@ -241,13 +313,83 @@ func (s *Store) ConfirmReading(scope Scope, rootID, suggestionID string, ticked 
 			if known != len(chosen) {
 				return "", ErrReadingChanged // A ticked ID this suggestion does not hold.
 			}
+			keepPin := func(folder string) {
+				if reading.chosen(folder) {
+					return
+				}
+				if len(reading.Pins) >= maxReadingPins {
+					result.Unread++
+					return
+				}
+				reading.Pins = append(reading.Pins, ReadingPin{Branch: folder, Kind: pinKept, At: at})
+			}
+			// The older versions: the folder chosen to leave is left out the way a
+			// confirmed ruling is, so Put back and Clear work on it; the others
+			// are kept by the owner's choice, so the pair is not asked about
+			// again. A pair that changed since it was drawn is not touched.
+			byID := map[string]versionPair{}
+			for _, pair := range parts.pairs {
+				byID[pair.id] = pair
+			}
+			for _, choice := range pairs {
+				pair, ok := byID[choice.ID]
+				if !ok {
+					result.PairsOutOfDate++
+					continue
+				}
+				keep := choice.Keep
+				if !decision.PairsTicked {
+					keep = ""
+				}
+				if keep != "" && !slices.ContainsFunc(pair.members, func(m versionMember) bool { return branchID(rootID, m.folder) == keep }) {
+					return "", ErrReadingChanged
+				}
+				left := 0
+				for _, member := range pair.members {
+					if keep == "" || branchID(rootID, member.folder) == keep || doc.Entries[member.entry].Link != nil {
+						keepPin(member.folder)
+						continue
+					}
+					reading.Pins = slices.DeleteFunc(reading.Pins, func(pin ReadingPin) bool { return pin.Branch == member.folder })
+					ruling := Ruling{Branch: member.folder, Verdict: VerdictLeftOut, Reason: ReasonBackup, SuggestedBy: "Ori", ConfirmedAt: at}
+					index := slices.IndexFunc(reading.Rulings, func(r Ruling) bool { return r.Branch == member.folder })
+					switch {
+					case index >= 0:
+						reading.Rulings[index] = ruling
+					case len(reading.Rulings) >= maxReadingRulings:
+						return "", ErrReadingFull
+					default:
+						reading.Rulings = append(reading.Rulings, ruling)
+					}
+					left++
+				}
+				result.PairsLeft += left
+				if left == 0 {
+					result.PairsKept++
+				}
+			}
+			// The loose candidates the owner saw are kept by their choice, so they
+			// count as read. A folder already decided keeps its choice; pins
+			// stop at the limit and the rest stay unread.
+			for _, item := range loose {
+				// A folder this save left out stays left out: a pin would keep it.
+				if slices.ContainsFunc(reading.Rulings, func(r Ruling) bool { return r.Branch == item.folder }) {
+					continue
+				}
+				// Nothing reached a loose folder before this save, so a choice on
+				// it now (a pair's, or this one) is the owner's read of it.
+				keepPin(item.folder)
+				if reading.chosen(item.folder) {
+					result.Seen++
+				}
+			}
 			reading.Suggestion = nil
-			if result.Applied > 0 {
+			if result.Applied > 0 || result.PairsLeft > 0 {
 				reading.ClearedAt = nil
 			}
 			receipt := result
 			reading.LastConfirm = &receipt
-			return suggestionID, nil
+			return receiptID, nil
 		})
 	if err != nil {
 		return ReadingConfirmation{}, false, err
@@ -263,6 +405,13 @@ func (s *Store) ConfirmReading(scope Scope, rootID, suggestionID string, ticked 
 		return ReadingConfirmation{}, false, ErrReadingChanged // Aged out: never claim an outcome.
 	}
 	return result, false, nil
+}
+
+// ConfirmedReview says key is the last review saved for rootID: what a save
+// that comes after it, such as its sentences, answers to.
+func (d Document) ConfirmedReview(rootID, key string) bool {
+	reading := d.reading(rootID)
+	return key != "" && reading != nil && reading.LastConfirm != nil && reading.LastConfirm.Key == key
 }
 
 // PutBack keeps one left-out branch, or one left-out candidate's own folder,
@@ -380,7 +529,9 @@ type FolderReadingView struct {
 	Rulings    []ReadingBranch `json:"rulings"`
 	LeftOut    []LeftOutBranch `json:"left_out"`
 	Suggestion *SuggestionView `json:"suggestion,omitempty"`
-	Cleared    bool            `json:"cleared,omitempty"`
+	// Review is the waiting review drawn as pictures.
+	Review  *ReviewView `json:"review,omitempty"`
+	Cleared bool        `json:"cleared,omitempty"`
 	// CanClear says there is something a clear would remove.
 	CanClear bool `json:"can_clear,omitempty"`
 }
@@ -390,22 +541,40 @@ type ReadingsView struct {
 	Revision     int64               `json:"revision"`
 	LeftOutTotal int                 `json:"left_out_total"`
 	Folders      []FolderReadingView `json:"folders"`
+	// Asked is the owner's last asked read: running, or how it ended.
+	Asked *ReadingAsked `json:"asked,omitempty"`
 }
 
-// readingSummary is nil when no fed folder has anything to show.
+// readingSummary is nil when no fed folder has anything to show. Waiting
+// counts the linked folders with a review waiting: a suggestion, or older
+// versions Ori found.
 func (d Document) readingSummary() *ReadingSummary {
 	summary := ReadingSummary{}
 	any := false
-	for _, reading := range d.Readings {
-		any = any || len(reading.Rulings) > 0 || reading.Suggestion != nil || reading.ClearedAt != nil
-		if reading.Suggestion != nil {
+	index := d.readingIndex()
+	askedAt := d.askedAt()
+	for _, root := range d.Roots {
+		reading := d.reading(root.ID)
+		if reading != nil {
+			any = any || len(reading.Rulings) > 0 || reading.Suggestion != nil || reading.ClearedAt != nil
+		}
+		empty := FolderReading{RootID: root.ID}
+		if reading == nil {
+			reading = &empty
+		}
+		waiting := reading.Suggestion != nil
+		if !waiting && root.RevokedAt == nil {
+			parts := d.reviewParts(root.ID, reading, index)
+			waiting = parts.waiting() || parts.answering(reading, askedAt)
+		}
+		if waiting {
 			summary.Waiting++
+			any = true
 		}
 	}
 	if !any {
 		return nil
 	}
-	index := d.readingIndex()
 	for _, entry := range d.Entries {
 		if index.leftOut(entry) {
 			summary.LeftOut++
@@ -423,24 +592,32 @@ func (s *Store) Readings(scope Scope) (ReadingsView, error) {
 		}
 		return ReadingsView{}, err
 	}
-	return doc.readingsView(), nil
+	view := doc.readingsView()
+	view.Asked = s.lastAsked(doc)
+	return view, nil
 }
 
 func (d Document) readingsView() ReadingsView {
 	view := ReadingsView{Revision: d.Revision, Folders: []FolderReadingView{}}
 	index := d.readingIndex()
+	askedAt := d.askedAt()
 	for _, entry := range d.Entries {
 		if index.leftOut(entry) {
 			view.LeftOutTotal++
 		}
 	}
+	shown := len(d.Entries) - view.LeftOutTotal
 	for _, root := range d.Roots {
 		reading := d.reading(root.ID)
-		if reading == nil || (len(reading.Rulings) == 0 && reading.Suggestion == nil && reading.ClearedAt == nil) {
+		review := d.reviewView(root, reading, index, shown, askedAt)
+		if review == nil && (reading == nil || (len(reading.Rulings) == 0 && reading.Suggestion == nil && reading.ClearedAt == nil)) {
 			continue
 		}
+		if reading == nil {
+			reading = &FolderReading{RootID: root.ID}
+		}
 		folder := FolderReadingView{RootID: root.ID, Folder: folderRootLabel(root), Rulings: []ReadingBranch{},
-			LeftOut: []LeftOutBranch{}, Cleared: reading.ClearedAt != nil, CanClear: len(reading.Rulings) > 0}
+			LeftOut: []LeftOutBranch{}, Cleared: reading.ClearedAt != nil, CanClear: len(reading.Rulings) > 0, Review: review}
 		byBranch := d.leftOutByBranch(root.ID, index)
 		for _, ruling := range reading.Rulings {
 			branch := d.readingBranch(root, ruling.Branch, ruling.Verdict, ruling.GroupLevel)

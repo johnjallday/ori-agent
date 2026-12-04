@@ -645,6 +645,44 @@ project needs next, what blocks it or what it will deliver, and says the owner
 accepts suggestions. It is a hint, not authority, and adds no run or schedule;
 the post-scan turn's prompt is unchanged.
 
+## How the songs are organised, said back as pictures (home-songs-habits)
+
+The Home's manager says back how the owner already keeps their songs, as
+pictures, and the owner saves what is right. The contract (the review's
+pictures, Ori's older versions, the two saves, the asked read) is in
+[home-sheet.md](home-sheet.md), "The review" and "A read the owner asks
+for"; this section is what the Songs list and the turn do with it.
+
+- **The Songs list's line.** While songs sit in folders no reading covers
+  (`summary.reading.uncovered`), the Songs dialog has one quiet line under its
+  status: "40 songs are in folders no reading covers." with Suggest groups.
+  Pressing it posts `…/library/reading/ask`, the line says the manager is
+  reading, the page watches `summary.reading.asked` (every 2 s, at most two
+  minutes) and, when a review waits, goes to Team and settings at
+  `#projectLibraryReading`. While a review waits the line says so and opens it;
+  with nothing to read there is no line; a read-only Home gets the count with
+  no button; a refused press says what is missing (no manager, no model, the
+  skill, busy). The line is never a notification, a badge or a dialog.
+- **The review** replaces the ticked list on Team and settings: a bar, one
+  picture each with one tick and its sentence, "Anything it got wrong?" with
+  Ask again, the count the list will show afterwards, the Home's rule count,
+  and Save these as rules (or Save, with no sentence ticked) and Not now (which
+  sends nothing). Put back, the left-out list and Clear this reading are as
+  they were. Sentences a save could not make rules stay on screen with Save
+  these again.
+- **The turn after a scan** is unchanged but for two things: its reading prompt
+  asks for each ruling's note as a sentence the owner may save as a rule, and
+  it does not read while an asked read runs. Its caps, receipt and the Home's
+  rules are the asked read's too; an asked read's receipt is
+  `proposal_runs[].mode: "read"`.
+- **Read.** Songs the owner saw in a saved review are kept by their choice, so
+  no later scan asks about them; a song added later is asked about. The owner's
+  choices and confirmed rulings are written only by their press; nothing on disk
+  is moved, renamed or deleted.
+- **Demo.** `scripts/home-songs-habits-demo.sh` seeds the acceptance library
+  (forty songs) or a scale library (`--scale 200` with 22 older versions, `500`
+  with 55), with `--suggest` for a scripted suggestion when no model is used.
+
 ## Song tags (home-songs-style)
 
 A plugin may declare one **tags** field on its project card: a few short

@@ -39,6 +39,9 @@ func (b *ServerBuilder) wireLibraryManagerReview() {
 		},
 	})
 	b.libraryManagerRunner = runner
+	// A read the owner asks for from the Home's list is the same runner's
+	// reading phase, under the same caps and receipt.
+	b.sessionHandler.SetLibraryReader(runner.AskReading)
 	b.eventBus.Subscribe(runner.HandleScanCompleted, func(event workspace.Event) bool {
 		return event.Type == workspace.EventLibraryScanCompleted
 	})

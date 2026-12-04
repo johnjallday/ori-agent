@@ -78,7 +78,7 @@ func libraryInstallationMatches(home *workspace.Workspace, state *workspace.Assi
 
 func (h *Handler) assistantLibraryStore() *projectlibrary.Store {
 	return projectlibrary.NewStore(h.workspaceTaskStore).WithProviderEvidence(h.assistantLibraryProviderEvidence).
-		WithInstalledPlugins(libraryInstalledPlugins{h: h}).WithEventBus(libraryEvents{h: h})
+		WithInstalledPlugins(libraryInstalledPlugins{h: h}).WithEventBus(libraryEvents{h: h}).WithSheet(h.HomeDeclaresSheet)
 }
 
 // The library Roots are configured before the event system and plugin

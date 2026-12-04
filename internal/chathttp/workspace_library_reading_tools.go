@@ -62,7 +62,7 @@ func (p *WorkspaceToolProvider) librarySuggestReadingTool() toolapi.Tool {
 		"verdict":     map[string]any{"type": "string", "enum": []string{projectlibrary.VerdictKept, projectlibrary.VerdictLeftOut}, "description": "kept: what is listed under it stays. left_out: it is not shown, counted or filled in; nothing is deleted."},
 		"group_level": map[string]any{"type": "integer", "description": "Only with kept: the folder level below it, from its levels in the outline, whose folder names each group."},
 		"reason":      map[string]any{"type": "string", "enum": []string{projectlibrary.ReasonTemplate, projectlibrary.ReasonBackup, projectlibrary.ReasonDuplicate, projectlibrary.ReasonNotForThisHome, projectlibrary.ReasonOther}, "description": "Required with left_out."},
-		"note":        map[string]any{"type": "string", "description": "Optional short note for the owner, up to 120 characters."},
+		"note":        map[string]any{"type": "string", "description": "One plain sentence, up to 120 characters, saying how the owner keeps these folders. The owner sees it and may save it as one of the Home's rules."},
 	}, "required": []string{"id", "verdict"}, "additionalProperties": false}
 	return &nativeUtilityTool{
 		definition: toolapi.ToolDefinition{Name: "home_library_suggest_reading",

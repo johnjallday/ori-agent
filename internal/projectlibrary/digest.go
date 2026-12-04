@@ -261,9 +261,14 @@ type LibrarySummary struct {
 
 // ReadingSummary is the Home's readings as counts.
 type ReadingSummary struct {
-	// Waiting is how many suggestions wait for the owner.
+	// Waiting is how many linked folders have a review waiting for the owner.
 	Waiting int `json:"waiting"`
 	LeftOut int `json:"left_out"`
+	// Uncovered is how many listed candidates no reading or choice reaches,
+	// on a Home whose package declares a sheet: the list offers a read for
+	// them. Asked is the owner's last asked read.
+	Uncovered int           `json:"uncovered,omitempty"`
+	Asked     *ReadingAsked `json:"asked,omitempty"`
 }
 
 // lastCompleteScanAt is the finish time of the newest complete scan whose root
@@ -295,6 +300,14 @@ func (s *Store) Summary(scope Scope) (LibrarySummary, error) {
 	summary := LibrarySummary{Initialized: true, Revision: doc.Revision, Kept: len(doc.KeptEntries()),
 		LastCompleteScanAt: lastCompleteScanAt(doc, state)}
 	summary.Reading = doc.readingSummary()
+	if s.HasSheet(scope) {
+		if uncovered, asked := doc.uncoveredNow(state), s.lastAsked(doc); uncovered > 0 || asked != nil {
+			if summary.Reading == nil {
+				summary.Reading = &ReadingSummary{}
+			}
+			summary.Reading.Uncovered, summary.Reading.Asked = uncovered, asked
+		}
+	}
 	if doc.Digest != nil && digestRootActive(doc, state, doc.Digest.RootID) {
 		current := digestWithLinks(doc, digestWithReadings(doc, *doc.Digest))
 		summary.Digest = &current

@@ -447,7 +447,7 @@ func TestOnlyTheBoundManagerReadsTheOutlineOrSuggests(t *testing.T) {
 func TestReadingCodeNamesNoApplicationFormatColumnOrProjectNoun(t *testing.T) {
 	forbidden := []string{"reaper", ".rpp", "ableton", "logic pro", "tempo", "bpm", "track", "marker", "region",
 		"length_seconds", "song", "album", "music"}
-	for _, pattern := range []string{"reading.go", "reading_write.go", "reading_turn.go", "outline.go",
+	for _, pattern := range []string{"reading.go", "reading_write.go", "reading_turn.go", "reading_review.go", "reading_pairs.go", "outline.go",
 		"../chathttp/workspace_library_reading_tools.go", "../sessionhttp/assistant_library_reading.go"} {
 		files, err := filepath.Glob(pattern)
 		if err != nil || len(files) != 1 {

@@ -1,8 +1,10 @@
-// A Home's readings of its fed folders: the owner's one-list review of what the
-// Manager suggests, and what is left out, with a way back. Every name here is a
-// folder name from the owner's disk or an agent's note, so it is set as text and
-// never parsed. Branches are named by IDs the server issued, never by a path.
+// A Home's readings of its fed folders: the owner's review of what the Manager
+// suggests, drawn as pictures (library-reading-review.js), and what is left
+// out, with a way back. Every name here is a folder name from the owner's disk
+// or an agent's note, so it is set as text and never parsed. Branches are named
+// by IDs the server issued, never by a path.
 import { lowerNoun } from './library-open.js';
+import { renderReview } from './library-reading-review.js';
 
 const REASONS = {
   template: 'templates',
@@ -48,22 +50,37 @@ export function rulingView(ruling, words) {
   return view;
 }
 
-/** What the last action did, in one sentence. */
-export function confirmMessage(result) {
+/** What the last save did, in one sentence or two. */
+export function confirmMessage(result, words) {
   const applied = count(result?.applied);
   const declined = count(result?.declined);
   const outOfDate = count(result?.out_of_date);
+  const seen = count(result?.seen);
+  const unread = count(result?.unread);
   const parts = [];
   if (applied) parts.push(`${applied} confirmed`);
   if (declined) parts.push(`${declined} kept as ${declined === 1 ? 'it was' : 'they were'}`);
   if (outOfDate) parts.push(`${outOfDate} changed since it was suggested, so it was not applied`);
-  return parts.length ? `${parts.join(' · ')}.` : 'Nothing changed.';
-}
-
-export function confirmLabel(ticked, total) {
-  if (!total) return 'Dismiss';
-  if (!ticked) return 'Keep everything as it is';
-  return ticked === total ? 'Confirm' : `Confirm ${ticked} of ${total}`;
+  const left = count(result?.pairs_left);
+  const whole = count(result?.pairs_kept);
+  const stalePairs = count(result?.pairs_out_of_date);
+  if (left) parts.push(`${plural(left, 'older version', 'older versions')} left out`);
+  if (whole) parts.push(`${plural(whole, 'pair', 'pairs')} kept whole`);
+  if (stalePairs)
+    parts.push(
+      `${plural(stalePairs, 'pair', 'pairs')} changed since you opened this, so not touched`
+    );
+  if (seen) parts.push(`${seen} ${lowerNoun(words, { plural: seen !== 1 })} counted as read`);
+  const sentences = parts.length ? [`${parts.join(' · ')}.`] : [];
+  if (result?.loose_out_of_date)
+    sentences.push(
+      'The loose folders changed since you opened this, so none was counted as read; a later read asks about them.'
+    );
+  if (unread)
+    sentences.push(
+      `${unread} could not be counted as read: this folder already records as many choices as it can.`
+    );
+  return sentences.length ? sentences.join(' ') : 'Nothing changed.';
 }
 
 function node(tag, className, value) {
@@ -79,67 +96,20 @@ function button(label, className = 'modern-btn modern-btn-secondary') {
   return element;
 }
 
-function renderSuggestion(folder, { words, readOnly, several, onConfirm }) {
-  const suggestion = folder.suggestion;
-  const box = node('div', 'project-library-reading-review');
+// A review the owner put off with Not now: nothing was sent, and it waits here.
+function renderWaiting(folder, options, reopen) {
+  const box = node('div', 'project-library-reading-review reading-review-later');
+  box.dataset.readingReview = text(folder.root_id);
   box.append(
     node(
       'p',
       'project-library-reading-from',
-      `Suggested by ${text(suggestion.suggested_by) || 'your Manager'}${
-        several ? ` for ${text(folder.folder)}` : ''
-      }. Tick what you agree with. Nothing is moved or deleted.`
+      `Nothing was saved. The review${options.several ? ` of ${text(folder.folder)}` : ''} waits here.`
     )
   );
-  const list = node('ul', 'project-library-reading-list');
-  const boxes = [];
-  for (const ruling of suggestion.rulings || []) {
-    const view = rulingView(ruling, words);
-    const item = node('li', 'project-library-reading-item');
-    const label = node('label');
-    const tick = document.createElement('input');
-    tick.type = 'checkbox';
-    tick.className = 'form-check-input';
-    tick.checked = !view.outOfDate;
-    tick.disabled = view.outOfDate || readOnly;
-    tick.dataset.readingRuling = view.id;
-    const words_ = node('span', 'project-library-reading-words');
-    words_.append(
-      node('strong', '', view.inside ? `${view.inside} / ${view.name}` : view.name),
-      node('span', '', view.detail)
-    );
-    if (view.note)
-      words_.append(node('small', '', `${text(suggestion.suggested_by)}’s note: ${view.note}`));
-    if (view.outOfDate)
-      words_.append(
-        node('small', '', 'This folder changed since it was suggested, so it can’t be confirmed.')
-      );
-    label.append(tick, words_);
-    item.append(label);
-    list.append(item);
-    boxes.push({ tick, view });
-  }
-  box.append(list);
-  if (readOnly) return box;
-  const open = boxes.filter(entry => !entry.view.outOfDate);
-  const confirm = button('', 'modern-btn modern-btn-primary');
-  const relabel = () => {
-    confirm.textContent = confirmLabel(
-      open.filter(entry => entry.tick.checked).length,
-      open.length
-    );
-  };
-  for (const entry of open) entry.tick.addEventListener('change', relabel);
-  relabel();
-  confirm.addEventListener('click', () =>
-    onConfirm(
-      folder.root_id,
-      suggestion.id,
-      open.filter(entry => entry.tick.checked).map(entry => entry.view.id),
-      confirm
-    )
-  );
-  box.append(confirm);
+  const open = button('Open the review');
+  open.addEventListener('click', () => reopen(open));
+  box.append(open);
   return box;
 }
 
@@ -204,24 +174,133 @@ function renderLeftOut(folder, { words, readOnly, several, onPutBack, onClear })
 }
 
 /**
+ * What a saved review did to the Home's rules, in one sentence or two:
+ * rules: the save's rules outcome ({saved, already, refused, approved, max,
+ * error}).
+ */
+export function rulesMessage(rules) {
+  if (!rules) return '';
+  const max = count(rules.max) || 20;
+  const approved = Number.isInteger(rules.approved) ? rules.approved : 0;
+  if (text(rules.error)) return `The reading is saved. ${text(rules.error)}`;
+  const saved = Array.isArray(rules.saved) ? rules.saved.length : 0;
+  const already = Array.isArray(rules.already) ? rules.already.length : 0;
+  const refused = Array.isArray(rules.refused) ? rules.refused.length : 0;
+  const parts = [];
+  if (saved)
+    parts.push(
+      `Saved ${plural(saved, 'sentence', 'sentences')} as ${saved === 1 ? 'a rule' : 'rules'}.`
+    );
+  if (already)
+    parts.push(
+      `${plural(already, 'sentence was', 'sentences were')} already in Memory, so not added twice.`
+    );
+  if (refused)
+    parts.push(`${plural(refused, 'sentence was', 'sentences were')} not saved; see below.`);
+  parts.push(`This Home now has ${approved} of its ${max} rules.`);
+  return parts.join(' ');
+}
+
+// Sentences a saved review could not make rules: shown in full, editable, with
+// Save these again. The reading itself is already saved.
+function renderPendingRules(rootID, kept, { readOnly, onSaveRules, onDropRules }) {
+  const box = node('div', 'project-library-reading-review reading-review-pending');
+  box.dataset.readingPending = rootID;
+  box.append(
+    node(
+      'p',
+      'project-library-reading-from',
+      text(kept.message) || 'These sentences were not saved as rules.'
+    )
+  );
+  const fields = [];
+  const list = node('ul', 'reading-review-pending-list');
+  for (const [index, sentence] of kept.sentences.entries()) {
+    const item = node('li');
+    const field = document.createElement('textarea');
+    field.className = 'form-control';
+    field.rows = 2;
+    field.value = sentence;
+    field.setAttribute('aria-label', `Sentence ${index + 1} not saved`);
+    const why = (kept.refused || []).find(refused => refused.text === sentence);
+    item.append(field);
+    if (why) item.append(node('small', 'reading-review-stale', text(why.reason)));
+    fields.push(field);
+    list.append(item);
+  }
+  box.append(list);
+  if (readOnly) return box;
+  const actions = node('div', 'reading-review-actions');
+  const again = button('Save these again', 'modern-btn modern-btn-primary');
+  again.addEventListener('click', () =>
+    onSaveRules?.(
+      rootID,
+      kept.confirmKey,
+      fields.map(field => text(field.value)).filter(Boolean),
+      again
+    )
+  );
+  const drop = button('Leave them');
+  drop.addEventListener('click', () => onDropRules?.(rootID, drop));
+  actions.append(again, drop);
+  box.append(actions);
+  return box;
+}
+
+/**
  * Draws the readings into section (its title and body). Hidden when there is
- * nothing waiting, left out or confirmed. options: words, readOnly, onConfirm,
- * onPutBack, onClear.
+ * nothing waiting, left out, confirmed or to say. options: words, readOnly,
+ * onSave, onPutBack, onClear; later (a Set of root IDs put off with Not now,
+ * kept by the caller across redraws); notice (what the last save did);
+ * pendingRules (root ID -> {confirmKey, sentences, refused, message}), with
+ * onSaveRules and onDropRules.
  */
 export function renderReadings(section, title, body, view, options) {
   body.replaceChildren();
   const folders = Array.isArray(view?.folders) ? view.folders : [];
-  const waiting = folders.filter(folder => folder.suggestion);
+  const waiting = folders.filter(folder => folder.review);
   const ruled = folders.filter(
     folder => (folder.left_out || []).length || (folder.rulings || []).length
   );
-  section.hidden = !waiting.length && !ruled.length;
+  const pending = [...(options.pendingRules || new Map()).entries()].filter(
+    ([, kept]) => kept?.sentences?.length
+  );
+  const notice = text(options.notice);
+  section.hidden = !waiting.length && !ruled.length && !pending.length && !notice;
   if (section.hidden) return;
   const several = folders.length > 1;
   const many = lowerNoun(options.words, { plural: true });
-  title.textContent = waiting.length ? `Which folders are ${many}?` : `What counts as ${many}`;
+  title.textContent = waiting.length ? `How your ${many} are organised` : `What counts as ${many}`;
   section.dataset.readingWaiting = String(waiting.length);
-  for (const folder of waiting) body.append(renderSuggestion(folder, { ...options, several }));
+  if (notice) {
+    const done = node('p', 'reading-review-done', notice);
+    done.setAttribute('role', 'status');
+    body.append(done);
+  }
+  for (const [rootID, kept] of pending) body.append(renderPendingRules(rootID, kept, options));
+  const later = options.later || new Set();
+  for (const folder of waiting) {
+    const slot = node('div', 'reading-review-slot');
+    const draw = focus => {
+      const settings = { ...options, several, rules: view.rules, asked: view.asked };
+      const shown = later.has(folder.root_id)
+        ? renderWaiting(folder, settings, () => {
+            later.delete(folder.root_id);
+            draw(true);
+          })
+        : renderReview(folder, {
+            ...settings,
+            onNotNow: () => {
+              later.add(folder.root_id);
+              draw(true);
+            }
+          });
+      slot.replaceChildren(shown);
+      if (focus) shown.querySelector?.('button')?.focus?.();
+    };
+    draw(false);
+    body.append(slot);
+  }
   if (!ruled.length) return;
   const total = count(view.left_out_total);
   const details = node('details', 'project-library-reading-details');

@@ -52,6 +52,9 @@ type Handler struct {
 	replyNoteModel ReplyNoteModel
 	store          session.HybridStore
 	workspaceStore *workspace.FileStore // optional folder-based workspace store
+	// readingRulesFolders finds a Home's MEMORY.md for the rules a review
+	// saves; nil uses workspaceStore (tests set it).
+	readingRulesFolders workspace.FolderResolver
 	// workspaceTaskStore is the primary (SyncStore-wrapped) workspace store used
 	// for task mutations such as the entry-agent claim sweep. It must be the same
 	// store orchestration reads from (SQLite primary + disk write-through), not
@@ -60,8 +63,10 @@ type Handler struct {
 	// songDetailsOff is told, once a Home's song-details switch has been turned
 	// off and its stored facts cleared, which Home it was, so what was written
 	// from those facts elsewhere goes with them.
-	songDetailsOff                func(homeID string)
-	arrangementPlanning           func(context.Context, projectlibrary.ArrangementPlanningRequest) (projectlibrary.ArrangementPlanningResult, error)
+	songDetailsOff      func(homeID string)
+	arrangementPlanning func(context.Context, projectlibrary.ArrangementPlanningRequest) (projectlibrary.ArrangementPlanningResult, error)
+	// libraryReader starts a read the owner asked for (home-songs-habits).
+	libraryReader                 func(context.Context, string, string) (projectlibrary.ProposalRun, error)
 	arrangementContext            func(context.Context, string, string) (projectlibrary.ArrangementPlanningContext, error)
 	workspaceTaskStore            workspace.Store
 	assistantLibraryRoots         *projectlibrary.Roots // host native chooser; never accepts a browser path
