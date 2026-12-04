@@ -1,10 +1,11 @@
 // Inert presentation of a canonical receipt. The caller supplies the existing
 // receipt reader's view; this module owns no reads, mutations or persistence.
 const WORKSPACE = /^\/workspaces\/[a-z0-9][a-z0-9-]*\/?$/;
-// A Home receipt leads to the Home: its map with the manager's drawer open, or
-// (an older receipt's) the library on its dashboard page.
+// A Home receipt leads to the Home: its map with the manager's drawer open, its
+// Songs dialog (home-songs-list B14), or (an older, saved receipt's) the
+// library on its Team and settings page.
 export const HOME_RECEIPT_ROUTE =
-  /^\/workspaces\/[a-z0-9][a-z0-9-]*(?:\?mode=map&panel=assistant|\/assistant#projectLibraryPanel)$/;
+  /^\/workspaces\/[a-z0-9][a-z0-9-]*(?:\?mode=map&panel=assistant|\?panel=songs|\/assistant#projectLibraryPanel)$/;
 
 function settledReceipt(offer, receipt) {
   return Boolean(

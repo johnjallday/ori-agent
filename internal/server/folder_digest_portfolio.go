@@ -695,8 +695,10 @@ func (r portfolioReceipts) Receipt(_ context.Context, homeID string, facts folde
 		detail, operation = "created", "create"
 	}
 	rows := []personalassistant.FolderReceiptRow{{
+		// The Home's Songs dialog (home-songs-list B14); a Home whose list is not
+		// set up yet sends this on to Team and settings, where its setup is.
 		Kind: "home", Name: home.Name, Detail: detail, Operation: operation,
-		Route: "/workspaces/" + url.PathEscape(home.FolderSlug) + "/assistant#projectLibraryPanel",
+		Route: "/workspaces/" + url.PathEscape(home.FolderSlug) + "?panel=songs",
 	}}
 	if len(facts.HomeRoles) > 0 {
 		for _, role := range facts.HomeRoles {

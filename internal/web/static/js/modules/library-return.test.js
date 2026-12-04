@@ -66,7 +66,6 @@ test('a tampered, foreign, or stale hint is no hint at all', () => {
     'query on the path': { return_path: '/workspaces/music-home/assistant?next=/x' },
     'hash on the path': { return_path: '/workspaces/music-home/assistant#x' },
     'another page': { return_path: '/settings' },
-    'a project page': { return_path: '/workspaces/music-home' },
     'nested route': { return_path: '/workspaces/a/b/assistant' },
     'backslash path': { return_path: '/workspaces/a\\b/assistant' },
     'javascript URL': { return_path: 'javascript:alert(1)' },
@@ -175,4 +174,14 @@ test('the return URL is the Home’s own page at its library, or nothing', () =>
   );
   assert.equal(libraryReturnURL(good({ return_path: '/settings', created_at: Date.now() })), '');
   assert.equal(libraryReturnURL(null), '');
+});
+
+// home-songs-list B14: a hint written from the Home's Songs dialog names the
+// Home's own page, and the way back opens the dialog there. A hint written on
+// Team and settings before the change still goes there (above).
+test('a hint from the Songs dialog returns to the Home with its dialog open', () => {
+  assert.equal(
+    libraryReturnURL(good({ return_path: '/workspaces/music-home', created_at: Date.now() })),
+    '/workspaces/music-home?panel=songs'
+  );
 });

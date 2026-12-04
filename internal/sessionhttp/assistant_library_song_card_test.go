@@ -175,8 +175,9 @@ func TestSongCardHTTP_LinkedSongWithFacts(t *testing.T) {
 	if body.Words == nil || body.Words.Source != projectlibrary.WordsSourceNeutral || body.Words.Noun != "Project" {
 		t.Fatalf("words: %+v", body.Words)
 	}
-	if body.HomeRoute != "/workspaces/music-home" || body.HomeEntryRoute != "/workspaces/music-home/assistant#projectLibraryPanel" ||
-		body.FactsSwitchRoute != "" {
+	// "Open in Home" opens the Home's Songs dialog on this song (home-songs-list B14).
+	if body.HomeRoute != "/workspaces/music-home" || body.HomeEntryRoute != "/workspaces/music-home?panel=songs&song="+body.EntryID ||
+		body.EntryID == "" || body.FactsSwitchRoute != "" {
 		t.Fatalf("routes: %+v", body)
 	}
 	// The card reads the installed package's words once and nothing else of

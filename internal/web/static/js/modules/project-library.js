@@ -1220,6 +1220,18 @@ export class ProjectLibraryPanel {
 
   async init() {
     if (!this.workspaceId || !this.panel || !this.program?.is_station) return;
+    if (this.surface === 'folders') {
+      // A link saved before the list moved, to one song's session notes on
+      // this page, now opens the Songs dialog on that song (B14).
+      const saved = /^#project-session=([a-zA-Z0-9_-]{1,160})$/.exec(
+        globalThis.location?.hash || ''
+      );
+      const route = saved && this.songsLink({ song: saved[1], tab: 'sessions' });
+      if (route) {
+        globalThis.location.replace(route);
+        return;
+      }
+    }
     if (this.hasFolders) this.placeResume();
     this.panel.hidden = false;
     const jump = document.getElementById('projectLibraryJump');
@@ -2047,6 +2059,13 @@ export class ProjectLibraryPanel {
       this.arrivalHandled = true;
       const pane = this.focusPane && this.browser.selected === this.handoffEntry;
       this.focusPane = false;
+      if (pane) {
+        // The linked song's row, when it is loaded, is brought into view too.
+        [...(document.querySelectorAll?.('[data-library-entry]') || [])]
+          .find(button => button.dataset.libraryEntry === this.handoffEntry)
+          ?.closest?.('tr')
+          ?.scrollIntoView?.({ block: 'nearest' });
+      }
       const content = document.getElementById('projectLibraryContent');
       const target = pane
         ? document.getElementById('projectLibraryPaneTitle')

@@ -1,6 +1,6 @@
+import { OPEN_SONGS_EVENT } from './home-songs.js';
 import { createLibraryClient } from './library-setup.js';
 import { readFinderSelection } from './music-map-finder.js';
-import { workspacePageURL } from './workspace-routes.js';
 
 const connected = (entry, workspace) => ({
   id: entry,
@@ -52,12 +52,15 @@ export async function resumeMapSong(cmd, id, entry, action) {
   try {
     const [{ view }, owner] = await Promise.all([read(home, connected(entry, id)), profileID()]);
     if (!current(cmd, home, token) || cmd.detachmentSongCardId !== id) return;
-    const route =
-      action === 'notes'
-        ? workspacePageURL(cmd.workspaceSlug(), ['assistant'], {
-            hash: `project-session=${encodeURIComponent(entry)}`
-          })
-        : view.workspaceRoute;
+    if (action === 'notes') {
+      // The song's notes are in the Home's own Songs dialog (home-songs-list
+      // B14): it opens here, on the song's Sessions tab, and the map stays.
+      document.dispatchEvent(
+        new CustomEvent(OPEN_SONGS_EVENT, { detail: { song: entry, tab: 'sessions' } })
+      );
+      return;
+    }
+    const route = view.workspaceRoute;
     if (!route) throw new Error();
     if (owner) {
       window.history.replaceState(

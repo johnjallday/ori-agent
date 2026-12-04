@@ -350,3 +350,40 @@ test('3.0 a lowest above the highest says so and asks for nothing', async ({ pag
   await expect(dialog.locator('#projectLibraryRows > tr')).toHaveCount(8);
   expect(searches).toEqual([]);
 });
+
+test('4.0 a song’s “Open in Home” opens the Songs dialog on that song', async ({ page }) => {
+  const writes = libraryWrites(page);
+  await page.goto('/workspaces/night-drive');
+  const open = page.getByRole('link', { name: 'Open in Home' }).first();
+  await expect(open).toHaveAttribute(
+    'href',
+    /^\/workspaces\/music-production-home\?panel=songs&song=night-drive$/
+  );
+  await open.click();
+  const dialog = dialogOf(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator('#projectLibraryPaneTitle')).toHaveText('Night Drive');
+  await requestGone(page);
+  await shot(page, '4-open-in-home');
+  expect(writes).toEqual([]);
+});
+
+test('4.0 an old link to a song’s session notes on Team and settings opens the dialog on them', async ({
+  page
+}) => {
+  await page.goto(`${home}/assistant#project-session=paper-moons`);
+  const dialog = dialogOf(page);
+  await expect(dialog).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`${home}(\\?|$)`));
+  await expect(dialog.locator('#projectLibraryPaneTitle')).toHaveText('Paper Moons');
+  await expect(dialog.getByRole('tab', { name: 'Sessions' })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  );
+});
+
+test('4.0 a link to a folder control still lands on Team and settings', async ({ page }) => {
+  await page.goto(`${home}/assistant#projectLibrarySongDetails`);
+  await expect(page.locator('#projectLibrarySongDetailsTitle')).toBeFocused();
+  await expect(dialogOf(page)).toHaveCount(0);
+});

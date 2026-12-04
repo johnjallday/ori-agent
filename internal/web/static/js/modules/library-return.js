@@ -11,8 +11,10 @@
 // another tab, and a missing or unreadable store simply means "no hint".
 const KEY = 'ori:library-return';
 const MAX_AGE_MS = 60 * 60 * 1000;
-// A Home's own assistant page, nothing else: no query, no hash, no other route.
-const HOME_PATH = /^\/workspaces\/[A-Za-z0-9][A-Za-z0-9._~-]{0,127}\/assistant$/;
+// A Home's own page, where its Songs dialog is (home-songs-list B14), or its
+// Team and settings page, which a hint saved before that change names. Nothing
+// else: no query, no hash, no other route.
+const HOME_PATH = /^\/workspaces\/[A-Za-z0-9][A-Za-z0-9._~-]{0,127}(\/assistant)?$/;
 const QUEST_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 const cleanID = value =>
@@ -91,9 +93,13 @@ export function clearLibraryReturn() {
   }
 }
 
-// libraryReturnURL is where "back to your song" navigates: the Home's own page,
-// opened at its library. The song is found by the Home itself.
+// libraryReturnURL is where "back to your song" navigates: the Home's page with
+// its Songs dialog open, where the dialog finds the song from the hint. An older
+// hint names Team and settings, which sends the song on to the dialog itself.
 export function libraryReturnURL(hint) {
   const valid = validLibraryReturn(hint);
-  return valid ? `${valid.return_path}#projectLibraryPanel` : '';
+  if (!valid) return '';
+  return valid.return_path.endsWith('/assistant')
+    ? `${valid.return_path}#projectLibraryPanel`
+    : `${valid.return_path}?panel=songs`;
 }

@@ -264,6 +264,30 @@ test('a link into the dialog shows its song on its tab, wherever the song falls,
   assert.equal(panel.selectedProjects.size, 0, 'arriving ticks nothing for a bulk edit');
 });
 
+test('an old link to a song’s session notes on Team and settings opens the dialog on them', async t => {
+  withDocument(t, page(['projectLibraryPanel']).document);
+  const prior = globalThis.location;
+  const replaced = [];
+  globalThis.location = {
+    hash: '#project-session=entry-7',
+    search: '',
+    replace: route => replaced.push(route),
+    assign: () => assert.fail('a saved link is replaced, not added to history')
+  };
+  t.after(() => {
+    globalThis.location = prior;
+  });
+  const panel = new ProjectLibraryPanel({
+    workspaceId: 'home',
+    workspaceSlug: 'music-home',
+    program: { is_station: true },
+    surface: 'folders'
+  });
+  panel.refresh = async () => assert.fail('the page leaves before reading anything');
+  await panel.init();
+  assert.deepEqual(replaced, ['/workspaces/music-home?panel=songs&song=entry-7&tab=sessions']);
+});
+
 test('the Songs dialog reads the Home when it opens, not when it is built', async t => {
   withDocument(t, page(['projectLibraryPanel']).document);
   const panel = new ProjectLibraryPanel({

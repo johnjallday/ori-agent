@@ -170,9 +170,20 @@ test('Home, group and batch retain their canonical nouns and distinct destinatio
     outcome: { kind: 'home', receipt: [{ kind: 'home', name: 'Music Home', route: landing }] }
   });
   assert.equal(handedOff.href, landing);
+  // A folder setup's receipt leads to the Home's Songs dialog (home-songs-list
+  // B14); an older, saved receipt's Team and settings route still works (above).
+  const songs = '/workspaces/music?panel=songs';
+  assert.equal(
+    view({
+      ...offer,
+      outcome: { kind: 'home', receipt: [{ kind: 'home', name: 'Music Home', route: songs }] }
+    }).href,
+    songs
+  );
   for (const route of [
     '/workspaces/music?mode=map&panel=assistant&x=1',
     '/workspaces/music?panel=assistant',
+    '/workspaces/music?panel=songs&song=../x',
     '//evil?mode=map&panel=assistant'
   ])
     assert.equal(
