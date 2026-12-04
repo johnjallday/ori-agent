@@ -207,6 +207,8 @@ func (r *ManagerRunner) writeBriefAfterFill(ctx context.Context, scope Scope, fi
 	if err != nil || !claimed {
 		return err
 	}
+	// Its own read of the Home's rules: one added since the first turn is here.
+	rules := r.rulesForTurn(scope.HomeID)
 	doc, state, err = r.library.readSnapshot(scope)
 	if err != nil || doc.Digest == nil || doc.Digest.ScanID != scanID {
 		return r.library.finishBriefAfterFill(scope, scanID, runSkipped, "superseded", 0)
@@ -214,7 +216,7 @@ func (r *ManagerRunner) writeBriefAfterFill(ctx context.Context, scope Scope, fi
 	authority.Run = ManagerRunContext{ScanID: scanID, Model: model, Brief: true}
 	turnCtx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
-	spent := &turnSpend{}
+	spent := &turnSpend{rules: rules}
 	status, reason, _ := r.turn(turnCtx, authority, chat, model, r.briefPrompt(doc, state), spent)
 	logger.Info("Library Manager brief after a fill", logger.Fields{"home_id": scope.HomeID, "scan_id": scanID, "fill_id": fillID,
 		"status": status, "reason": reason, "tokens": spent.tokens})

@@ -30,6 +30,7 @@ func (b *ServerBuilder) wireLibraryManagerReview() {
 		Model:    b.libraryManagerModel,
 		Guidance: b.libraryManagerGuidance,
 		Fills:    managerFills{b},
+		Rules:    b.libraryManagerRules,
 		TokenBudget: func() int {
 			if b.configManager == nil {
 				return 0
@@ -72,6 +73,16 @@ func (b *ServerBuilder) libraryManagerGuidance(_ context.Context, authority proj
 		return ""
 	}
 	return guidance
+}
+
+// libraryManagerRules reads the Home's own approved rules with the reader chat
+// uses, against this computer's approval record: a rule waiting for approval
+// here is never among them. Only the Home's: never a song's workspace's.
+func (b *ServerBuilder) libraryManagerRules(homeID string) ([]string, error) {
+	if b.workspaceFileStore == nil {
+		return nil, errors.New("workspace folders are not wired")
+	}
+	return workspace.NewMemoryStore(b.workspaceFileStore).ApprovedRules(homeID)
 }
 
 // libraryManagerModel resolves the bound Manager's own model from its

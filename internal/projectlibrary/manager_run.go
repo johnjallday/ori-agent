@@ -434,6 +434,9 @@ type ManagerRunHost struct {
 	// TokenBudget reads the current setting; zero or more than the default
 	// means the default.
 	TokenBudget func() int
+	// Rules reads the Home's approved rules, in the order Memory keeps them,
+	// with the reader chat uses. Nil, or an error, means the turn has none.
+	Rules func(homeID string) ([]string, error)
 }
 
 // ManagerRunner runs at most one bounded review turn per completed scan.
@@ -537,6 +540,9 @@ func (r *ManagerRunner) Run(ctx context.Context, homeID, scanID string) (Proposa
 	if err != nil || !claimed {
 		return run, err
 	}
+	// The Home's rules as they are now: a rule added from here on is the next
+	// turn's.
+	rules := r.rulesForTurn(homeID)
 	doc, current, err := r.library.readSnapshot(scope)
 	if err != nil || doc.Digest == nil || doc.Digest.ScanID != scanID {
 		return r.library.finishProposalRun(scope, scanID, runSkipped, "superseded", 0)
@@ -570,7 +576,7 @@ func (r *ManagerRunner) Run(ctx context.Context, homeID, scanID string) (Proposa
 	// reading, when there is one, and then today's brief or suggestions.
 	turnCtx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
-	spent := &turnSpend{}
+	spent := &turnSpend{rules: rules}
 	// A fill that ended while this turn ran found it running, so the turn looks
 	// for it when it is over.
 	finish := func(status, reason string) (ProposalRun, error) {
@@ -652,8 +658,15 @@ func (r *ManagerRunner) briefPrompt(doc Document, state *workspace.AssistantProg
 		tools: managerBriefTools, brief: true}
 }
 
-// turnSpend is what one scan's turn has used of its caps, over its phases.
-type turnSpend struct{ steps, calls, tokens int }
+// turnSpend is what one scan's turn has used of its caps, over its phases, and
+// the Home's rules every one of its model calls carries.
+type turnSpend struct {
+	steps, calls, tokens int
+	rules                turnRules
+	// carried is the part of tokens that was the rules: the budget does not
+	// count it.
+	carried int
+}
 
 // boundHomeManager finds the one instance bound to the Home's required,
 // primary Home-scope role. An optional role (such as a Sample Manager) never
@@ -789,6 +802,7 @@ func (r *ManagerRunner) turn(ctx context.Context, authority ManagerAuthority, ch
 		return runFinished, why, saved
 	}
 	budget := r.tokenBudget()
+	system := spent.rules.system(prompt.system)
 	messages := []llm.Message{{Role: llm.RoleUser, Content: prompt.user}}
 	limit := managerRunMaxSteps
 	if prompt.steps > 0 {
@@ -798,7 +812,7 @@ func (r *ManagerRunner) turn(ctx context.Context, authority ManagerAuthority, ch
 		if ctx.Err() != nil {
 			return outcome(saved, "time_limit")
 		}
-		response, err := chat(ctx, llm.ChatRequest{Model: model, SystemPrompt: prompt.system,
+		response, err := chat(ctx, llm.ChatRequest{Model: model, SystemPrompt: system,
 			Messages: messages, Tools: specs, Temperature: 0.2, MaxTokens: managerRunMaxTokens})
 		if err != nil || response == nil {
 			if ctx.Err() != nil {
@@ -811,11 +825,14 @@ func (r *ManagerRunner) turn(ctx context.Context, authority ManagerAuthority, ch
 			used = parts
 		}
 		spent.tokens += max(used, 0)
+		// Never more than the call reported, so a provider that reports no usage
+		// gains no headroom.
+		spent.carried += min(spent.rules.perCall, max(used, 0))
 		if len(response.ToolCalls) == 0 {
 			spent.steps++
 			return runFinished, "", saved
 		}
-		if spent.tokens > budget {
+		if spent.tokens-spent.carried > budget {
 			return outcome(saved, "token_limit")
 		}
 		messages = append(messages, llm.Message{Role: llm.RoleAssistant, Content: response.Content,

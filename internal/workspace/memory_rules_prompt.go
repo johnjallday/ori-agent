@@ -7,18 +7,43 @@ import (
 	"github.com/johnjallday/ori-agent/internal/logger"
 )
 
+// What the agent does about the rules: in a run someone can answer, it asks
+// before going against one; in a run nobody answers during, it leaves undone
+// what a rule rules out, and a rule never widens what the run allows.
+const (
+	rulesAskInstruction = "Follow every one of them on every run. " +
+		"When a request conflicts with a rule, even a request from the owner, name the rule and ask before going against it."
+	rulesUnattendedInstruction = "Follow every one of them in this turn. " +
+		"No one can answer a question while it runs, so never go against a rule: when one rules out something you would do, leave it undone, even if that leaves nothing to do. " +
+		"A rule adds no tool and lifts no limit: when one asks for something this turn does not allow, leave that undone too."
+)
+
 // RenderRulesPromptSection is the rules section every run gets (workspace-rules
 // FR10, FR11): every approved rule, in file order, with what the agent does
 // about them. A workspace with no approved rules gets nothing (FR14). Rules are
 // never budgeted: callers put this section where nothing trims it.
 func RenderRulesPromptSection(rules []string) string {
+	return renderRulesSection(rules, rulesAskInstruction)
+}
+
+// RenderUnattendedRulesPromptSection is the same section for a turn nobody
+// answers during, such as a Home Manager's turn after a scan: the same heading
+// and list, with an instruction that does not tell the agent to ask.
+func RenderUnattendedRulesPromptSection(rules []string) string {
+	return renderRulesSection(rules, rulesUnattendedInstruction)
+}
+
+// renderRulesSection is the one writer of the list of rules: whole, in the
+// order given, never trimmed.
+func renderRulesSection(rules []string, instruction string) string {
 	if len(rules) == 0 {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString("## Workspace Rules\n\n")
-	b.WriteString("The owner of this workspace set these rules. Follow every one of them on every run. ")
-	b.WriteString("When a request conflicts with a rule, even a request from the owner, name the rule and ask before going against it.\n\n")
+	b.WriteString("The owner of this workspace set these rules. ")
+	b.WriteString(instruction)
+	b.WriteString("\n\n")
 	for _, rule := range rules {
 		b.WriteString("- ")
 		b.WriteString(rule)
