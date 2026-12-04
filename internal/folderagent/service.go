@@ -286,7 +286,10 @@ type Service struct {
 	// the looks were started; waiting marks the linked looks waiting their turn.
 	lines   map[string]*turnLine
 	waiting map[RecordKey]bool
-	wg      sync.WaitGroup
+	// hiring counts hires that asked for the look and are between saving
+	// their role and creating their looks' records (see BeginHire).
+	hiring map[string]int
+	wg     sync.WaitGroup
 	// starting counts Start calls between "about to create the workspace" and
 	// "the record is written". In that span the workspace exists (its welcome is
 	// enrolled and its worker woken) and the record does not; see FolderWelcome.
@@ -708,6 +711,11 @@ func (s *Service) WaitingTurn(key RecordKey) bool {
 // exists, and the span is a fraction of a second. A record that cannot be read
 // is held, not released: unreadable storage is not proof the record is gone.
 func (s *Service) FolderWelcome(workspaceID string) WelcomeHold {
+	// A hire is starting its looks here: the welcome waits the moment it takes
+	// (hire-starts-look), then BeginHire's end wakes the worker.
+	if s.hiringNow(workspaceID) {
+		return WelcomeHeld
+	}
 	s.mu.Lock()
 	starting := s.starting > 0
 	s.mu.Unlock()

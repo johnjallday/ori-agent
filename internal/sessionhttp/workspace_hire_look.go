@@ -38,20 +38,46 @@ func workspaceHasLead(ws *agentworkspace.Workspace) bool {
 	return ws != nil && strings.TrimSpace(ws.EntryAgentName()) != ""
 }
 
-// startHireLooks starts the looks after a fill that is already saved. It never
-// fails the hire and returns how many looks started: none when the request did
-// not ask, failed the page check, or the workspace already had a lead.
-func (h *Handler) startHireLooks(r *http.Request, before *agentworkspace.Workspace, asked bool) int {
+// hireLook is one hire's look request, decided before its role is saved.
+type hireLook struct {
+	h      *Handler
+	r      *http.Request
+	before *agentworkspace.Workspace
+	end    func()
+}
+
+// beginHireLook decides whether this hire starts looks: it asked, it passed
+// the page check, and the workspace has no lead yet. When it does, the
+// workspace's welcome is held until the looks have started, so the welcome is
+// written with them in it (PRD 28). nil when it starts none.
+func (h *Handler) beginHireLook(r *http.Request, before *agentworkspace.Workspace, asked bool) *hireLook {
 	if !asked || before == nil || h.folderManager == nil || workspaceHasLead(before) {
-		return 0
+		return nil
 	}
 	if h.hireLookAllowed == nil || !h.hireLookAllowed(r) {
 		logger.Info("A hire asked for a look from outside Ori's page; the role is filled and no look started",
 			logger.Fields{"workspace_id": before.ID})
+		return nil
+	}
+	return &hireLook{h: h, r: r, before: before, end: h.folderManager.BeginHire(before.ID)}
+}
+
+// start starts the looks once the role is saved, and releases the welcome. It
+// never fails the hire and returns how many looks started.
+func (l *hireLook) start() int {
+	if l == nil {
 		return 0
 	}
+	defer l.end()
 	// The look outlives the request that filled the role.
-	return h.folderManager.StartHired(context.WithoutCancel(r.Context()), LinkedLookOwner(before), before.ID)
+	return l.h.folderManager.StartHired(context.WithoutCancel(l.r.Context()), LinkedLookOwner(l.before), l.before.ID)
+}
+
+// cancel releases the welcome when the role was not filled.
+func (l *hireLook) cancel() {
+	if l != nil {
+		l.end()
+	}
 }
 
 // addLinkedLookOffer puts the one answer for which linked folders have had no

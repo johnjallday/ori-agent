@@ -22,6 +22,8 @@ func (b *ServerBuilder) wireWorkspaceUpdates() {
 	// A workspace made by feeding a folder is first asked about by its own
 	// Commander: the lead's welcome waits until the folder is set up or kept.
 	b.chatHandler.SetFolderWelcomeReader(folderWelcomeHold{builder: b})
+	// The welcome after a hire that started looks says so (hire-starts-look).
+	b.chatHandler.SetHireLookReader(folderWelcomeHold{builder: b})
 	b.sessionHandler.SetWorkspaceUpdates(service)
 	b.sessionHandler.SetWorkspaceWelcomeCreated(func(ctx context.Context, id string) error {
 		owner := userprofile.LocalUserID
@@ -48,6 +50,15 @@ func (h folderWelcomeHold) FolderWelcome(workspaceID string) chathttp.FolderWelc
 		return chathttp.FolderWelcomeNone
 	}
 	return folderWelcomeOf(h.builder.folderAgentService.FolderWelcome(workspaceID))
+}
+
+// HireLooks are the looks the hire that brought the lead started, from the
+// folder agent; none while it is not wired.
+func (h folderWelcomeHold) HireLooks(owner, workspaceID, agent string) ([]string, bool) {
+	if h.builder == nil || h.builder.folderAgentService == nil {
+		return nil, false
+	}
+	return h.builder.folderAgentService.HireLooks(owner, workspaceID, agent)
 }
 
 // folderWelcomeOf translates the folder agent's hold into the chat handler's.

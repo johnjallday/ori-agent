@@ -90,14 +90,16 @@ func (h *Handler) PutWorkspaceRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	look := h.beginHireLook(r, current, body.Look)
 	if err := h.fillOrdinaryWorkspaceRole(current, staffing[roleID]); err != nil {
+		look.cancel()
 		_ = orihttp.RespondConflict(w, err.Error())
 		return
 	}
 	// The role is saved. A hire that gave the workspace its lead now starts
 	// the look at its linked folders that have had none; nothing here can fail
 	// or undo the hire (hire-starts-look PRD 6, 16).
-	started := h.startHireLooks(r, current, body.Look)
+	started := look.start()
 	h.respondWorkspaceRosterWith(w, workspaceID, map[string]any{"looks_started": started})
 }
 

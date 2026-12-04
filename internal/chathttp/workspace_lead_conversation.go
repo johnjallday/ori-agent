@@ -148,6 +148,12 @@ func (h *Handler) ComposeLeadWelcome(ctx context.Context, owner, id string) (ses
 	if goal := workspace.GoalOutcomeLine(ws.Mission); goal != "" {
 		intro += " I’ll help you work toward: " + welcomeText(goal, 500)
 	}
+	// The hire that brought this lead started its look at the workspace's
+	// linked folders: the welcome says so after the introduction
+	// (hire-starts-look PRD 28, 29). A small read of the looks' records.
+	if line := h.hireLookLine(owner, id, name); line != "" {
+		intro += "\n\n" + line
+	}
 	assessment := h.leadWelcomeContext(ctx, ws, owner, lead.ID)
 	curator, isCurator := ws.FileCurator()
 	if assessment == "" && isCurator && curator.ID == lead.ID {
