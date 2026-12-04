@@ -24,6 +24,11 @@ local plugin so the Reaper Song flow is ready to exercise. With --music-source,
 stage the exact Music Project Management commit too and run split-ownership
 acceptance in the selected installation order.
 
+Inside a feature worktree whose task list pairs a plugin (its `Paired plugins:`
+line), that plugin's prepared worktree is the default source when no option or
+environment variable names one (Music not with reaper-only). The chosen sources
+are printed first.
+
 Commands:
   serve       Launch the prepared manual demo (default); Ctrl-C stops it.
   test        Launch a disposable server and run the coordinated REAPER specs.
@@ -103,6 +108,9 @@ keep_sandbox="${ORI_KEEP_REAPER_SANDBOX:-0}"
 open_browser=0
 reaper_source="${ORI_REAPER_PLUGIN_SOURCE:-}"
 music_source="${ORI_MUSIC_PLUGIN_SOURCE:-}"
+reaper_origin="" music_origin=""
+[[ -z "$reaper_source" ]] || reaper_origin="ORI_REAPER_PLUGIN_SOURCE"
+[[ -z "$music_source" ]] || music_origin="ORI_MUSIC_PLUGIN_SOURCE"
 music_ref="HEAD"
 music_upgrade_source=""
 install_order="${ORI_MUSIC_REAPER_INSTALL_ORDER:-}"
@@ -115,6 +123,7 @@ while [[ $# -gt 0 ]]; do
 	--reaper-source)
 		[[ $# -ge 2 ]] || fail "--reaper-source needs a directory"
 		reaper_source="$2"
+		reaper_origin="--reaper-source"
 		shift 2
 		;;
 	--music-ref)
@@ -125,6 +134,7 @@ while [[ $# -gt 0 ]]; do
 	--music-source)
 		[[ $# -ge 2 ]] || fail "--music-source needs a directory"
 		music_source="$2"
+		music_origin="--music-source"
 		shift 2
 		;;
 	--music-upgrade-source)
@@ -179,6 +189,27 @@ while [[ $# -gt 0 ]]; do
 		;;
 	esac
 done
+
+script_dir="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(git -C "$script_dir" rev-parse --show-toplevel 2>/dev/null || true)"
+# Inside a feature whose task list pairs a plugin, that plugin's worktree is the
+# default candidate. A flag or ORI_*_PLUGIN_SOURCE always wins; reaper-only
+# takes no Music candidate.
+if [[ -n "$repo_root" ]]; then
+	# shellcheck source=scripts/lib/paired-plugin-source.sh
+	source "$script_dir/lib/paired-plugin-source.sh" || fail "missing scripts/lib/paired-plugin-source.sh"
+	paired_from="paired worktree from tasks/tasks-$(basename -- "$repo_root").md"
+	if [[ -z "$reaper_source" ]]; then
+		reaper_source="$(ori_paired_plugin_source "$repo_root" reaper-plugin)" || \
+			fail "REAPER source does not exist; set --reaper-source to the clean candidate worktree"
+		[[ -z "$reaper_source" ]] || reaper_origin="$paired_from"
+	fi
+	if [[ -z "$music_source" && "$install_order" != "reaper-only" ]]; then
+		music_source="$(ori_paired_plugin_source "$repo_root" music-project-management)" || \
+			fail "music source does not exist; set --music-source to the clean candidate worktree"
+		[[ -z "$music_source" ]] || music_origin="$paired_from"
+	fi
+fi
 
 [[ "$port" =~ ^[0-9]+$ ]] || fail "port must be numeric"
 ((port >= 1 && port <= 65535)) || fail "port must be between 1 and 65535"
@@ -251,12 +282,11 @@ if [[ "$mode" != "serve" && "$open_browser" -eq 1 ]]; then
 	fail "--open is only valid with the serve command"
 fi
 
-script_dir="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-repo_root="$(git -C "$script_dir" rev-parse --show-toplevel 2>/dev/null || true)"
 [[ -n "$repo_root" ]] || fail "must run from an Ori Git worktree"
 plugin_root="${reaper_source:-$repo_root/plugins/src/reaper-plugin}"
 plugin_root="$(CDPATH= cd -- "$plugin_root" 2>/dev/null && pwd)" || \
 	fail "REAPER source does not exist; set --reaper-source to the clean candidate worktree"
+printf 'REAPER source: %s (%s)\n' "$plugin_root" "${reaper_origin:-the nested plugins/src/reaper-plugin checkout}"
 wrapper="$plugin_root/scripts/with-local-artifact.sh"
 verify="$plugin_root/scripts/verify-artifact.sh"
 plugin_artifact="$plugin_root/artifacts/reaper-plugin-darwin-arm64"
@@ -278,6 +308,7 @@ music_tree=""
 if [[ -n "$music_source" ]]; then
 	music_root="$(CDPATH= cd -- "$music_source" 2>/dev/null && pwd)" || \
 		fail "music source does not exist: $music_source"
+	printf 'Music source: %s (%s)\n' "$music_root" "$music_origin"
 	git -C "$music_root" rev-parse --is-inside-work-tree >/dev/null 2>&1 || \
 		fail "music source is not a Git worktree"
 	[[ -z "$(git -C "$music_root" status --porcelain --untracked-files=all)" ]] || \

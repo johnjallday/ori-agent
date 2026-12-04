@@ -22,6 +22,9 @@ class ReaperDemoSourcePreservation(unittest.TestCase):
         self.ori.mkdir()
         (self.ori / "scripts").mkdir()
         shutil.copyfile(Path(__file__).with_name("reaper-demo.sh"), self.ori / "scripts/reaper-demo.sh")
+        (self.ori / "scripts/lib").mkdir()
+        shutil.copyfile(Path(__file__).parent / "lib/paired-plugin-source.sh",
+                        self.ori / "scripts/lib/paired-plugin-source.sh")
         (self.source / "scripts").mkdir(parents=True)
         (self.source / ".ori-plugin").mkdir()
         (self.source / ".ori-plugin/plugin.json").write_text('{"fixture":true}\n')
