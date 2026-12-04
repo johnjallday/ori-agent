@@ -203,7 +203,10 @@ export class HomeSongs {
     this.doc.body.append(template.content.cloneNode(true));
     dialog = this.doc.getElementById('projectLibraryDialog');
     if (!dialog) return null;
-    dialog.addEventListener('close', () => void this.closed());
+    // Kept, so a caller (or a test) can wait for the close to finish.
+    dialog.addEventListener('close', () => {
+      this.closing = this.closed();
+    });
     this.doc
       .getElementById('projectLibraryDialogClose')
       ?.addEventListener('click', () => dialog.close());
@@ -254,9 +257,11 @@ export class HomeSongs {
     return this.opening;
   }
 
-  // Escape or Close: focus goes back to the button, and the count is read
-  // again, since the list may have changed while it was open.
+  // Escape or Close: focus goes back to the button at once, a set-up sheet
+  // left open inside the dialog closes (without taking focus), and the count
+  // is read again, since the list may have changed while it was open.
   async closed() {
+    this.doc.querySelector?.('[data-home-songs]')?.focus?.();
     try {
       (await import('./map-library-sheet.js'))
         .currentLibrarySheet()
@@ -264,7 +269,6 @@ export class HomeSongs {
     } catch (_) {
       // No sheet.
     }
-    this.doc.querySelector?.('[data-home-songs]')?.focus?.();
     await this.loadSummary();
     this.render();
   }

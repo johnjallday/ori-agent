@@ -289,9 +289,9 @@ test('closing returns focus to the button and reads the count again', async () =
   await home.open();
   kept = 41;
   doc.getElementById('projectLibraryDialog').close();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  await new Promise(resolve => setTimeout(resolve, 0));
+  // Focus is back at once, before anything is read or loaded.
   assert.equal(doc.activeElement, button(doc));
+  await home.closing;
   assert.equal(label(doc), 'Songs 41');
 });
 
@@ -324,7 +324,6 @@ test('another module on the page opens the dialog with an event', async () => {
   await home.init();
   for (const handler of doc.listeners[OPEN_SONGS_EVENT])
     handler({ detail: { song: 's-2', tab: 'files' } });
-  await new Promise(resolve => setTimeout(resolve, 0));
-  await new Promise(resolve => setTimeout(resolve, 0));
+  await home.opening;
   assert.deepEqual(calls.opens.at(-1), { song: 's-2', tab: 'files' });
 });
