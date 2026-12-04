@@ -641,6 +641,18 @@ func foldersOverlap(a, b string) bool { return folderContains(a, b) || folderCon
 // spelling, symbolic links or case.
 func SameFolder(a, b string) bool { return folderContains(a, b) && folderContains(b, a) }
 
+// FilingHoldsFolder reports whether folder is, or lies inside, a folder Filing
+// manages here: one of Filing's own folder references or a root of its file
+// connection (hire-starts-look: never looked at by a hire or Look around).
+func (w *Workspace) FilingHoldsFolder(folder string) bool {
+	for _, r := range restrictedFolders(w, true, "") {
+		if r.code == LinkedFolderRefusedFiling && folderContains(r.path, folder) {
+			return true
+		}
+	}
+	return false
+}
+
 // folderContains reports whether child is parent or lies inside it on disk. A
 // different spelling, a symbolic link or a case-insensitive volume does not
 // hide an overlap, and a folder that is away right now is compared by name.

@@ -62,6 +62,9 @@ import {
   linkedLookStatus,
   linkedLookWords
 } from './linked-folder-looks.js';
+// What an empty roster says, wherever it is drawn (see hireOffer()): today's
+// words, or the linked folder a hire would look around (hire-starts-look).
+import { emptyRosterWords, showHireLookSentence } from './hire-look.js';
 import { commanderWaitingForFiling } from './commander-speech.js';
 import { chatRefOf } from './folder-agent-chat.js';
 import { groundsLayout } from './hq-grounds-layout.js';
@@ -256,9 +259,6 @@ const HQ_FOCUS_ATTRS = [
 const LEGACY_STORAGE_KEY = 'oriWorkspaceDetailView';
 const VIEW_MODE_STORAGE_KEY = 'oriWorkspaceCommandViewMode';
 const AGENT_TAB_KEYS = ['overview', 'tasks', 'loadout', 'recent'];
-// What an empty roster says, wherever it is drawn (see hireOffer()).
-const EMPTY_ROSTER_HEADING = 'No one works here yet.';
-const EMPTY_ROSTER_LINE = 'Hire someone for this workspace.';
 // Tickets is a first-class view, not a panel inside one
 // (tasks/prd-workspace-ticket-management.md FR-65): it is the destination
 // where durable work is managed, so it sits beside Details and Map rather than
@@ -5156,11 +5156,10 @@ export class WorkspaceCommandView {
     const groups = this.agentRowData();
     if (!groups.length) {
       const offer = this.hireOffer();
+      const words = this.emptyRosterWords();
       return (
         '<div class="ws-cmd-modal-empty"><p>' +
-        EMPTY_ROSTER_HEADING +
-        ' ' +
-        EMPTY_ROSTER_LINE +
+        escapeHtml(words.heading + ' ' + words.line) +
         '</p>' +
         this.sharedAssistantOfferHTML('ws-cmd-agent-action is-primary') +
         '<button type="button" class="ws-cmd-agent-action is-primary" data-cmd-modal-action="hire" data-cmd-id="' +
@@ -6726,6 +6725,14 @@ export class WorkspaceCommandView {
         ? row.description + ' It is created and attached to this workspace immediately.'
         : 'This agent is created and attached to this workspace immediately.';
     }
+    // Where this hire gives the workspace its lead and a linked folder has
+    // had no look, the manager looks around it first; the hire then asks for
+    // that look. Otherwise the dialog reads as it always has (hire-starts-look
+    // PRD 8, 9).
+    this.roleCreateLook = showHireLookSentence(
+      document.getElementById('agentCreateDraftLook'),
+      groupHire ? null : this.page?.workspace
+    );
     const portrait = document.getElementById('agentCreateDraftPortrait');
     if (portrait) portrait.innerHTML = '';
     const summary = document.getElementById('agentCreateDraftSummary');
@@ -6843,6 +6850,8 @@ export class WorkspaceCommandView {
     }
     // Present only for a model that takes a level (Codex, Claude Code).
     if (values.reasoningEffort) body.reasoning_effort = values.reasoningEffort;
+    // Only where the dialog said the manager looks around first.
+    if (this.roleCreateLook) body.look = true;
     if (this.roleCreateSubmitting) return;
     this.roleCreateSubmitting = true;
     let outcome;
@@ -6876,6 +6885,8 @@ export class WorkspaceCommandView {
     if (title) title.textContent = 'Create New Agent';
     const context = document.getElementById('agentCreateDraftContext');
     if (context) context.hidden = true;
+    showHireLookSentence(document.getElementById('agentCreateDraftLook'), null);
+    this.roleCreateLook = false;
     const createButton = document.getElementById('createAgentBtn');
     if (createButton?.dataset.workspaceDraftOriginalHtml) {
       createButton.innerHTML = createButton.dataset.workspaceDraftOriginalHtml;
@@ -6939,6 +6950,12 @@ export class WorkspaceCommandView {
       // The agents live on the workspace record, so it is the record that is
       // re-read.
       await this.page?.loadWorkspace?.();
+      // The hire started the manager's look at linked folders: their
+      // buildings and tickets say so without a visit to Files.
+      if (Number(data?.looks_started) > 0) {
+        await this.page?.linkedLooks?.refresh?.();
+        void this.page?.loadTasks?.();
+      }
       this.render();
       return { ok: true };
     } catch (err) {
@@ -7162,14 +7179,21 @@ export class WorkspaceCommandView {
 
   // Keeps data-cmd-add-agent so every existing click path still reaches it;
   // data-cmd-hire-role tells that path which role the offer named.
+  // The empty roster's two lines for this workspace, from the server's answer
+  // (hire-starts-look PRD 1 to 4). The Details page asks for them here too.
+  emptyRosterWords() {
+    return emptyRosterWords(this.page?.workspace);
+  }
+
   emptyRosterHireHTML() {
     const offer = this.hireOffer();
+    const words = this.emptyRosterWords();
     return (
       '<strong>' +
-      EMPTY_ROSTER_HEADING +
+      escapeHtml(words.heading) +
       '</strong>' +
       '<span>' +
-      EMPTY_ROSTER_LINE +
+      escapeHtml(words.line) +
       '</span>' +
       this.sharedAssistantOfferHTML('ws-cmd-agent-action is-primary') +
       '<button type="button" class="ws-cmd-agent-action' +
@@ -13594,13 +13618,14 @@ export class WorkspaceCommandView {
 
   flowLeadHTML(lead, agents) {
     if (!lead) {
+      const line = this.emptyRosterWords().line;
       return (
         '<button type="button" class="ws-cmd-flow-lead is-empty" data-cmd-flow-node="lead" aria-label="' +
-        escapeHtml('No lead yet. ' + EMPTY_ROSTER_LINE) +
+        escapeHtml('No lead yet. ' + line) +
         '">' +
         '<span class="ws-cmd-flow-lead-name">No lead yet</span>' +
         '<span class="ws-cmd-flow-node-sub">' +
-        escapeHtml(EMPTY_ROSTER_LINE) +
+        escapeHtml(line) +
         '</span></button>'
       );
     }
@@ -16987,7 +17012,7 @@ export class WorkspaceCommandView {
       (rows
         ? '<ul class="ws-hq-team-list">' + rows + '</ul>'
         : '<p class="ws-hq-empty">' +
-          escapeHtml(EMPTY_ROSTER_HEADING + ' ' + EMPTY_ROSTER_LINE) +
+          escapeHtml(this.emptyRosterWords().heading + ' ' + this.emptyRosterWords().line) +
           '</p>' +
           '<button type="button" class="ws-cmd-agent-action" data-cmd-hq-rail="agents">Hire</button>') +
       '</section>'

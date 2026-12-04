@@ -3,6 +3,7 @@ package server
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/johnjallday/ori-agent/internal/sessionhttp"
@@ -66,6 +67,68 @@ func TestLinkedLookLead_IsTheOrdinaryWorkspacesCommander(t *testing.T) {
 				t.Fatalf("%s has lead %q", name, lead)
 			}
 		})
+	}
+}
+
+// hire-starts-look: the links a hire or Look around may look at are the plain
+// links in link order, never the anchor, a second link to it, a purpose-bound
+// one, a folder inside the workspace's own folder or one Filing holds. A
+// folder that is away is still listed (the folder agent leaves it out).
+func TestLinkedLookLinks_PlainLinksInLinkOrderOnly(t *testing.T) {
+	b, store, dirs := linkedLookBuilder(t)
+	files, err := workspace.NewFileStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Save(&workspace.Workspace{ID: "studio", Name: "Studio", Status: workspace.StatusActive}); err != nil {
+		t.Fatal(err)
+	}
+	own, err := files.GetFolderPath("studio")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.workspaceFileStore = files
+	for name, parent := range map[string]string{"Inside": own, "Filed": filepath.Dir(dirs["Night Drive"]), "Away": t.TempDir(), "Later": t.TempDir()} {
+		dirs[name] = filepath.Join(parent, name)
+		if err := os.MkdirAll(dirs[name], 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.Update("studio", func(ws *workspace.Workspace) error {
+		ws.DirectoryReferences = append(ws.DirectoryReferences,
+			workspace.DirectoryReference{ID: "inside", WorkspaceID: "studio", Name: "Inside", Path: dirs["Inside"]},
+			workspace.DirectoryReference{ID: "filed", WorkspaceID: "studio", Name: "Filed", Path: dirs["Filed"]},
+			workspace.DirectoryReference{ID: "away", WorkspaceID: "studio", Name: "Away", Path: dirs["Away"]},
+			workspace.DirectoryReference{ID: "later", WorkspaceID: "studio", Name: "Later", Path: dirs["Later"]},
+		)
+		ws.InstalledCapabilities = []workspace.InstalledCapability{{ID: workspace.CapabilityFileJanitor, Version: 1,
+			OwnedResources: []workspace.CapabilityResource{{Kind: workspace.ResourceDirectoryReference, ID: "filed"}}}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(dirs["Away"]); err != nil {
+		t.Fatal(err)
+	}
+	owner := userprofile.LocalUserID
+	if got := b.linkedLookLinks(owner, "studio"); !slices.Equal(got, []string{"night", "away", "later"}) {
+		t.Fatalf("links = %v", got)
+	}
+	// No lead is needed: a hire asks before it has one.
+	if err := store.Update("studio", func(ws *workspace.Workspace) error { ws.AgentInstances = nil; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.linkedLookLinks(owner, "studio"); len(got) != 3 {
+		t.Fatalf("links without a lead = %v", got)
+	}
+	if got := b.linkedLookLinks("someone else", "studio"); len(got) != 0 {
+		t.Fatalf("another owner's links = %v", got)
+	}
+	if err := store.Update("studio", func(ws *workspace.Workspace) error { ws.Kind = "group"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.linkedLookLinks(owner, "studio"); len(got) != 0 {
+		t.Fatalf("a group's links = %v", got)
 	}
 }
 

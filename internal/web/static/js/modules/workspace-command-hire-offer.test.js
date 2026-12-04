@@ -185,6 +185,63 @@ test('filling a role re-reads the workspace so the hired agent replaces the offe
   assert.equal(view.firstOpenRole(), null);
 });
 
+// hire-starts-look PRD 1, 4: the Map's empty roster, its lead node and the
+// agents panel name the folder a hire would look around, from the server's
+// answer on the workspace; the hire button is unchanged.
+test('an empty roster names the linked folder a hire would look around', () => {
+  const { view } = makeView({ roles: [role({ role_id: 'manager', label: 'Manager' })] });
+  view.page.workspace = { hire_look: [{ id: 'l1', name: 'Ori Music Demo' }] };
+  for (const html of [view.renderGarrison(), view.renderMapAgentUnits([]), view.agentRowsHTML()]) {
+    assert.match(html, /Ori Music Demo is linked\./);
+    assert.match(html, /Hire a manager to look around it\./);
+    assert.doesNotMatch(html, /No one works here yet/);
+    assert.match(html, /Hire for Manager/);
+  }
+  assert.match(view.flowLeadHTML(null, []), /Hire a manager to look around it\./);
+  view.page.workspace = {
+    hire_look: [
+      { id: 'l1', name: 'Ori Music Demo' },
+      { id: 'l2', name: 'Stems' }
+    ]
+  };
+  assert.match(
+    view.renderGarrison(),
+    /2 folders are linked\.[\s\S]*Hire a manager to look around them\./
+  );
+  // A name is text, never markup.
+  view.page.workspace = { hire_look: [{ id: 'l1', name: '<b>x</b>' }] };
+  assert.match(view.renderGarrison(), /&lt;b&gt;x&lt;\/b&gt; is linked\./);
+});
+
+// hire-starts-look PRD 6, 23: a hire that started looks re-reads the linked
+// looks and the tickets, so the buildings say Looking… with no visit to Files.
+test('a hire that started looks re-reads the linked looks and tickets', async () => {
+  const { view } = makeView({ roles: [role()] });
+  const steps = [];
+  view.page.workspaceId = 'workspace-1';
+  view.page.loadWorkspace = async () => steps.push('loadWorkspace');
+  view.page.linkedLooks = { refresh: async () => steps.push('linkedLooks') };
+  view.page.loadTasks = async () => steps.push('loadTasks');
+  view.workspaceId = () => 'workspace-1';
+  view.mountRoleRoster = () => {};
+  view.announceRoleChange = () => {};
+  view.ensureGroupTemplateStatus = () => {};
+  view.render = () => steps.push('render');
+  const sent = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, init) => {
+    sent.push(JSON.parse(init.body));
+    return { ok: true, json: async () => ({ roles: { roles: [] }, looks_started: 2 }) };
+  };
+  try {
+    await view.fillRole('dev-assistant', { mode: 'create', name: 'Ada', look: true });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assert.deepEqual(sent, [{ mode: 'create', name: 'Ada', look: true }]);
+  assert.deepEqual(steps, ['loadWorkspace', 'linkedLooks', 'loadTasks', 'render']);
+});
+
 // library-setup-staffing: the Home's shared assistant is only asked about for a
 // project that belongs to a Home. An ordinary workspace (no group), a Home (its
 // roster names itself) and a staffed project make no extra request.

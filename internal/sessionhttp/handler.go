@@ -41,6 +41,7 @@ type Handler struct {
 	folderSearch            *filesearch.Service
 	folderSearchAllowed     func(*http.Request, string) bool
 	guidedLookAllowed       func(*http.Request, string) bool
+	hireLookAllowed         func(*http.Request) bool
 	documentsWitness        func(string, time.Time) string
 	managedFilingRoot       func(string, string) (filejanitor.ManagedRoot, error)
 	hireConversationAllowed func(context.Context, string, string) bool

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/charactercatalog"
 	"github.com/johnjallday/ori-agent/internal/config"
+	"github.com/johnjallday/ori-agent/internal/connectionshttp"
 	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/folderagenthttp"
@@ -67,6 +69,7 @@ func (b *ServerBuilder) wireFolderAgent() {
 		},
 		LinkedLead:   b.linkedLookLead,
 		LinkedFolder: b.linkedLookFolder,
+		LinkedLinks:  b.linkedLookLinks,
 		ReleasedAdviceReceipt: func(ctx context.Context, owner, id, agent, link string) bool {
 			return b.sessionHandler != nil && b.sessionHandler.ReleasedDocumentsAdviceReceipt(ctx, owner, id, agent, link)
 		},
@@ -159,6 +162,11 @@ func (b *ServerBuilder) wireFolderAgent() {
 	}
 	if b.sessionHandler != nil {
 		b.sessionHandler.SetFolderManagerService(service)
+		// A hire's look request is honoured only from Ori's own page: the same
+		// check Look around makes (hire-starts-look).
+		b.sessionHandler.SetHireLookCheck(func(r *http.Request) bool {
+			return connectionshttp.NewOriginGuard().Check(r) == nil
+		})
 		if b.fileJanitorService != nil {
 			b.sessionHandler.SetGuidedFilingRoot(b.fileJanitorService.StoredManagedRoot)
 		}

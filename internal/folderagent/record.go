@@ -252,6 +252,11 @@ type Record struct {
 	// was made from a door, rechecked before every walk. Neither grants access.
 	Link        string `json:"link,omitempty"`
 	LinkWitness string `json:"link_witness,omitempty"`
+	// StartedBy says what started a linked folder's look: StartedByHire when
+	// the hire that gave the workspace its lead started it (hire-starts-look),
+	// empty for a door or Look around. The lead's welcome reads it; it grants
+	// nothing.
+	StartedBy string `json:"started_by,omitempty"`
 	// PlaceOffered says a linked folder of many projects may be handed to the
 	// hire card for a place of its own right now. Read each time, never stored.
 	PlaceOffered bool `json:"-"`
