@@ -166,6 +166,11 @@ func registerAgentRoutes(mux *http.ServeMux, s *Server) {
 	if s.Storage.SessionStore != nil {
 		agentHandler.SetSessionPurger(s.Storage.SessionStore)
 	}
+	// The "Manager of a deleted workspace" label follows the startup tidy's
+	// rule, worked out on each list.
+	if s.Handlers.Session != nil {
+		agentHandler.SetDeletedWorkspaceManagerCheck(s.Handlers.Session.ManagerOfDeletedWorkspace)
+	}
 	// Deleting an agent drops its saved Agent Map tile; renaming one carries it
 	// across (agents-page-ux FR-57, FR-58). Nil-checked because the map may not
 	// have wired — the map's read path ignores orphans, so the worst case is a

@@ -385,6 +385,7 @@ export default defineConfig([
       'internal/web/static/js/modules/workspace-command-rail.js',
       'internal/web/static/js/modules/workspace-execution-controller.js',
       'internal/web/static/js/modules/workspace-restore-result.js',
+      'internal/web/static/js/modules/trash-twin-choice.js',
       'internal/web/static/js/modules/workspace-followups.js',
       'internal/web/static/js/modules/workspace-daily-briefs.js',
       'internal/web/static/js/modules/workspace-map-snapshot.js',

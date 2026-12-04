@@ -9,8 +9,13 @@ import {
   savedCreationReference
 } from './workspace-creation-operation.js';
 import { workspaceRootURL } from './workspace-routes.js';
+import {
+  TRASH_TWIN_START_FRESH,
+  resolveTrashTwin,
+  restoredWorkspaceRoute
+} from './trash-twin-choice.js';
 
-async function reviewName(name, id, folder) {
+async function reviewName(name, id, folder, startFresh) {
   const response = await fetch('/api/workspaces/template-agent-plan', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -25,7 +30,8 @@ async function reviewName(name, id, folder) {
     blank: true,
     create_template_agents: false,
     team_intent: { version: 1, mode: 'agentless', plan_revision: plan.revision },
-    role_staffing: []
+    role_staffing: [],
+    ...(startFresh ? { trash_twin: TRASH_TWIN_START_FRESH } : {})
   });
 }
 
@@ -136,7 +142,24 @@ function mount(dialog) {
         reference = readReference();
         if (blocked) return;
         if (!reference) {
-          const reviewed = await reviewName(name.value.trim(), material.id, material.folder);
+          // A restorable workspace with this name in the Trash: ask first.
+          const twin = await resolveTrashTwin({ name: name.value.trim() }, { opener: name });
+          if (twin?.action === 'restored') {
+            finished = true;
+            status.textContent = 'Opening the workspace you brought back…';
+            window.location.assign(restoredWorkspaceRoute(twin.workspaceId));
+            return;
+          }
+          if (!twin) {
+            status.textContent = '';
+            return;
+          }
+          const reviewed = await reviewName(
+            name.value.trim(),
+            material.id,
+            material.folder,
+            twin.action === 'fresh'
+          );
           checkOtherOwner();
           outcome = await confirmCreationOperation(fetch, localStorage, reviewed);
           reference = reviewed;

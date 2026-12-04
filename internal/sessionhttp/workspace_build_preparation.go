@@ -227,6 +227,9 @@ func buildPreparationCreatePayload(build personalassistant.WorkspaceBuildSession
 		payload["existing_agent_names"] = build.Draft.ExistingAgentNames
 	}
 	payload["build_session_id"], payload["entry_point"] = build.ID, build.EntryPoint
+	// The assistant drafted this workspace; nobody names it at this moment,
+	// so a twin in the Trash is never asked about or restored.
+	payload["trash_twin"] = trashTwinStartFresh
 	return json.Marshal(payload)
 }
 

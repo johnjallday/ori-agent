@@ -240,6 +240,11 @@ func (h *Handler) reviewWorkspaceCreationOperation(w http.ResponseWriter, r *htt
 		creationOperationError(w, http.StatusConflict, "creation_owner_mismatch", "This setup must use its existing group review and commit owner.")
 		return
 	}
+	// Ask about a twin in the Trash at review, before anything is saved, so
+	// the owner answers before confirming. The confirm checks again.
+	if kind, kindErr := parseWorkspaceKind(request.Kind); kindErr == nil && !h.refuseTrashTwin(w, r.Context(), request, kind) {
+		return
+	}
 	// Stable JSON keys/whitespace, without marshaling the request struct (which
 	// would erase presence-sensitive empty role_staffing and existing-agent arrays).
 	body, err := json.Marshal(material)

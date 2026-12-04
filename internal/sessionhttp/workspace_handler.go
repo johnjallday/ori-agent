@@ -117,6 +117,9 @@ func (h *Handler) HandleWorkspaces(w http.ResponseWriter, r *http.Request) {
 	case "template-agent-create":
 		h.handleTemplateAgentCreate(w, r)
 		return
+	case "trash-twin":
+		h.handleTrashTwinCheck(w, r)
+		return
 	}
 
 	if operation, ok := strings.CutPrefix(path, "import/continuity/"); ok {
@@ -402,6 +405,12 @@ type createWorkspaceRequest struct {
 	// even empty, it wins over the template's default goal; when absent the
 	// template's goal (if any) applies.
 	Mission *string `json:"mission,omitempty"`
+	// TrashTwin is the owner's answer when a restorable workspace of the same
+	// kind and name is in the Trash. Only "start_fresh" is accepted; without
+	// it such a create is refused with a trash_twin conflict, so no screen can
+	// skip the question by forgetting to ask it. "Bring it back" is a restore
+	// of the twin, not a create.
+	TrashTwin string `json:"trash_twin,omitempty"`
 }
 
 // createWorkspaceGoal resolves the goal a new workspace starts with: the
@@ -465,7 +474,7 @@ func (req *createWorkspaceRequest) UnmarshalJSON(data []byte) error {
 		}
 		for key := range fields {
 			switch key {
-			case "name", "entry_point", "blank", "team_intent", "role_staffing", "create_template_agents", "read_only_folder_token":
+			case "name", "entry_point", "blank", "team_intent", "role_staffing", "create_template_agents", "read_only_folder_token", "trash_twin":
 			default:
 				return fmt.Errorf("read-only folder creation cannot include %q", key)
 			}
@@ -479,7 +488,7 @@ func (req *createWorkspaceRequest) UnmarshalJSON(data []byte) error {
 		}
 		for field := range fields {
 			switch field {
-			case "unstaffed_group", "kind", "name", "parent_id":
+			case "unstaffed_group", "kind", "name", "parent_id", "trash_twin":
 			default:
 				return fmt.Errorf("unstaffed_group cannot include %q", field)
 			}
@@ -603,6 +612,9 @@ func (h *Handler) CreateFromTemplate(ctx context.Context, name, templateID strin
 }
 
 func (h *Handler) createFromTemplate(ctx context.Context, input createWorkspaceRequest) (string, error) {
+	// Nobody names this workspace at this moment, so a twin in the Trash is
+	// never asked about and never restored: it starts fresh.
+	input.TrashTwin = trashTwinStartFresh
 	body, err := json.Marshal(input)
 	if err != nil {
 		return "", fmt.Errorf("failed to encode workspace creation request: %w", err)
@@ -768,6 +780,12 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 	if strings.TrimSpace(req.ParentID) == "" && h.isWorkspaceRootLocation(req.Location) &&
 		agentworkspace.IsReservedTopLevelSlug(firstNonEmptyString(req.FolderSlug, req.Name)) {
 		_ = orihttp.RespondBadRequest(w, agentworkspace.ReservedTopLevelSlugMessage(firstNonEmptyString(req.FolderSlug, req.Name)))
+		return
+	}
+	// A restorable workspace of the same kind and name in the Trash stops the
+	// create before any agent, row, claim or folder is made, unless the owner
+	// chose to start fresh.
+	if !h.refuseTrashTwin(w, r.Context(), req, kind) {
 		return
 	}
 

@@ -2877,8 +2877,15 @@ const sessionManager = {
       sessionTitleEl.textContent = sessionTitle;
     }
 
+    // A conversation with a manager now in the Trash with its workspace carries
+    // an internal "parked/<workspace id>" name, which is no agent: nothing is
+    // looked up or edited for it, and the bar says where the manager is.
+    const parkedManager = /^parked\//.test(String(agentName || ''));
+    if (parkedManager) agentName = '';
     const hasSessionContext = Boolean(this.activeSessionId || sessionTitle);
-    const displayAgentName = agentName || (hasSessionContext ? 'Assistant' : '');
+    const displayAgentName = parkedManager
+      ? 'Manager in the Trash'
+      : agentName || (hasSessionContext ? 'Assistant' : '');
 
     // Update agent name
     if (agentNameEl) {
@@ -4397,6 +4404,12 @@ const sessionManager = {
       );
       container.appendChild(button);
     }
+  },
+
+  // "Bring it back" restored the workspace in the Trash instead of creating
+  // one: close the form and open the restored workspace.
+  openRestoredTrashTwin(workspaceId) {
+    this.openImportedWorkspace(workspaceId);
   },
 
   openImportedWorkspace(workspaceId) {
@@ -20652,6 +20665,54 @@ const sessionManager = {
         workspaceBootstrap,
         teamPayload: confirmedTeamPayload
       });
+      // A restorable workspace with this name in the Trash: ask first. The
+      // server refuses the create until the owner answers, so the answer rides
+      // in the request; it is kept on the creator so a map placement or a
+      // second submit of the same name sends the same create.
+      const asksAboutTrashTwin = !importEnabled && !window.SetupWorkspaceCreator?.isActive?.();
+      let trashTwinChoice = null;
+      if (asksAboutTrashTwin) {
+        try {
+          trashTwinChoice = await import('./trash-twin-choice.js');
+        } catch {
+          // Without the choice the create is sent as it is; the server still
+          // refuses it if a twin exists, and that refusal's words are shown.
+          trashTwinChoice = null;
+        }
+      }
+      if (trashTwinChoice) {
+        const twinKey = `${payload.kind || 'workspace'}\u0000${String(payload.name || '')
+          .trim()
+          .toLowerCase()}`;
+        if (creatorContext?.trashTwinDecision?.key === twinKey) {
+          payload.trash_twin = creatorContext.trashTwinDecision.value;
+        } else {
+          const choice = await trashTwinChoice.resolveTrashTwin(
+            {
+              name: payload.name,
+              kind: payload.kind || '',
+              folderSlug: payload.folder_slug || ''
+            },
+            { opener: nameInput }
+          );
+          if (
+            this.workspaceCreatorContext !== creatorContext ||
+            (creatorContext?.generation || 0) !== creatorGeneration
+          )
+            return;
+          if (choice?.action === 'restored') {
+            this.openRestoredTrashTwin(choice.workspaceId);
+            return;
+          }
+          if (!choice) return;
+          if (choice.action === 'fresh') {
+            payload.trash_twin = trashTwinChoice.TRASH_TWIN_START_FRESH;
+            if (creatorContext) {
+              creatorContext.trashTwinDecision = { key: twinKey, value: payload.trash_twin };
+            }
+          }
+        }
+      }
       const buildSlugConflictMessage = conflict => {
         const requestedSlug =
           typeof conflict?.requested_slug === 'string' ? conflict.requested_slug.trim() : '';
@@ -20914,6 +20975,22 @@ const sessionManager = {
             'warning'
           );
           return;
+        }
+
+        // A workspace went to the Trash after the question was asked: ask now.
+        const lateTwin =
+          response.status === 409 && trashTwinChoice
+            ? trashTwinChoice.trashTwinFromRefusal(result)
+            : null;
+        if (lateTwin) {
+          const choice = await trashTwinChoice.askTrashTwin(lateTwin, { opener: nameInput });
+          if (choice?.action === 'restored') {
+            this.openRestoredTrashTwin(choice.workspaceId);
+            return;
+          }
+          if (choice?.action !== 'fresh') return;
+          requestPayload.trash_twin = trashTwinChoice.TRASH_TWIN_START_FRESH;
+          continue;
         }
 
         if (response.status === 409 && !importEnabled && result.conflict?.type === 'folder_slug') {

@@ -91,7 +91,7 @@ func (h *Handler) CreateFolderOfferWorkspace(ctx context.Context, req FolderOffe
 	}
 	create := createWorkspaceRequest{
 		Name: name, TemplateID: strings.TrimSpace(req.TemplateID), ParentID: req.ParentID,
-		EntryPoint: folderDigestEntryPoint, FolderOfferID: offerID,
+		EntryPoint: folderDigestEntryPoint, FolderOfferID: offerID, TrashTwin: trashTwinStartFresh,
 	}
 	if mission := strings.TrimSpace(req.Mission); mission != "" {
 		create.Mission = &mission

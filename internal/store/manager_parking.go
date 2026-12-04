@@ -361,6 +361,35 @@ func (c *CompositeStore) UnparkWorkspaceManager(ctx context.Context, workspaceID
 	return parkedName, name, nil
 }
 
+// BackupAgent copies one of the user's agents (its folder and its runtime
+// state) into dest/<Name>/, so a startup tidy keeps a recovery copy of what
+// it is about to move. Nothing is moved or changed.
+func (c *CompositeStore) BackupAgent(name, dest string) error {
+	return c.withParkingLocks(context.Background(), func(system, root *fileStore) error {
+		for _, member := range []*fileStore{root, system} {
+			if member == nil {
+				continue
+			}
+			if _, ok := member.agents[name]; !ok {
+				continue
+			}
+			target := filepath.Join(dest, name)
+			if err := copyTree(filepath.Join(member.agentsDir(), name), target, nil); err != nil {
+				return err
+			}
+			state, err := os.ReadFile(member.stateStore().path(name)) // #nosec G304 -- the store's own state file
+			if os.IsNotExist(err) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(filepath.Join(target, ".runtime_state.json"), state, 0o600)
+		}
+		return fmt.Errorf("agent %q not found", name)
+	})
+}
+
 // hasParkedManager reports whether a manager is parked for workspaceID in
 // either member, without loading it.
 func (c *CompositeStore) hasParkedManager(workspaceID string) bool {

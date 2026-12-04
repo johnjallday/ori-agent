@@ -143,6 +143,17 @@ type Handler struct {
 	// into it (system_model_mirror.go). providers vets the mirrored provider.
 	systemModel SystemModelWriter
 	providers   ProviderAvailability
+	// deletedWorkspaceManager reports whether an own manager's workspace can
+	// no longer come back, for the Agents page's "Manager of a deleted
+	// workspace" label. Worked out on each list, by the same rule the startup
+	// tidy uses. Nil labels nothing.
+	deletedWorkspaceManager func(context.Context, *agent.WorkspaceManagerProvenance) bool
+}
+
+// SetDeletedWorkspaceManagerCheck wires the rule behind the "Manager of a
+// deleted workspace" label.
+func (h *Handler) SetDeletedWorkspaceManagerCheck(check func(context.Context, *agent.WorkspaceManagerProvenance) bool) {
+	h.deletedWorkspaceManager = check
 }
 
 func New(state store.Store) *Handler {
@@ -304,6 +315,10 @@ func (h *Handler) handleGet(w http.ResponseWriter, r *http.Request) {
 		PresentationRole string         `json:"presentation_role,omitempty"`
 		// Origin: see AgentListItem.Origin.
 		Origin *store.AgentOrigin `json:"origin,omitempty"`
+		// DeletedWorkspaceManager: this agent is the own manager of a
+		// workspace that can no longer come back, and nothing else uses it.
+		// The page labels it and offers Remove (its ordinary delete).
+		DeletedWorkspaceManager bool `json:"deleted_workspace_manager,omitempty"`
 	}
 	annotate := func(info AgentInfo) AgentInfo {
 		if m, ok := memberships[strings.ToLower(strings.TrimSpace(info.Name))]; ok {
@@ -323,14 +338,21 @@ func (h *Handler) handleGet(w http.ResponseWriter, r *http.Request) {
 	for _, name := range names {
 		agent, ok := h.State.GetAgent(name)
 		if ok && agent != nil {
-			agentInfos = append(agentInfos, annotate(AgentInfo{
+			info := annotate(AgentInfo{
 				Name:       name,
 				Source:     "user",
 				Status:     agent.Status,
 				Evolution:  cloneAgentEvolution(agent),
 				Appearance: appearanceForAgent(agent),
 				Origin:     originFor(h.State, name),
-			}))
+			})
+			// Only an agent of the user's own that nothing lists can be
+			// removed, so only it is labelled; a workspace's own copy never is.
+			if h.deletedWorkspaceManager != nil && agent.WorkspaceManager != nil && info.WorkspaceCount == 0 &&
+				(info.Origin == nil || info.Origin.Source != store.SourceWorkspace) {
+				info.DeletedWorkspaceManager = h.deletedWorkspaceManager(r.Context(), agent.WorkspaceManager)
+			}
+			agentInfos = append(agentInfos, info)
 		} else {
 			// Fallback for agents that couldn't be loaded
 			agentInfos = append(agentInfos, annotate(AgentInfo{
