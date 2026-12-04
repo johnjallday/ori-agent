@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/charactercatalog"
 	"github.com/johnjallday/ori-agent/internal/config"
+	"github.com/johnjallday/ori-agent/internal/connectionshttp"
 	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/folderagenthttp"
@@ -67,6 +69,7 @@ func (b *ServerBuilder) wireFolderAgent() {
 		},
 		LinkedLead:   b.linkedLookLead,
 		LinkedFolder: b.linkedLookFolder,
+		LinkedLinks:  b.linkedLookLinks,
 		ReleasedAdviceReceipt: func(ctx context.Context, owner, id, agent, link string) bool {
 			return b.sessionHandler != nil && b.sessionHandler.ReleasedDocumentsAdviceReceipt(ctx, owner, id, agent, link)
 		},
@@ -159,6 +162,11 @@ func (b *ServerBuilder) wireFolderAgent() {
 	}
 	if b.sessionHandler != nil {
 		b.sessionHandler.SetFolderManagerService(service)
+		// A hire's look request is honoured only from Ori's own page: the same
+		// check Look around makes (hire-starts-look).
+		b.sessionHandler.SetHireLookCheck(func(r *http.Request) bool {
+			return connectionshttp.NewOriginGuard().Check(r) == nil
+		})
 		if b.fileJanitorService != nil {
 			b.sessionHandler.SetGuidedFilingRoot(b.fileJanitorService.StoredManagedRoot)
 		}
@@ -654,6 +662,35 @@ func (m folderAgentMemory) Remember(workspaceID, text, provenance string) error 
 	})
 }
 
+// RememberLinked writes one linked folder's "What <folder> is" entry,
+// replacing the entries earlier set-ups of the same link left (found by the
+// link in their provenance) and no other: not another link's, not the fed
+// folder's "What this folder is" (hire-starts-look PRD 40, 44).
+func (m folderAgentMemory) RememberLinked(workspaceID, link, text, provenance string) error {
+	clean, err := workspace.ValidateMemoryText(text)
+	if err != nil {
+		return err
+	}
+	prefix := folderagent.LinkedMemoryPrefix(link)
+	if link == "" || !strings.HasPrefix(provenance, prefix) {
+		return errors.New("a linked folder's memory entry must name its link")
+	}
+	doc, err := m.store.Read(workspaceID)
+	if err != nil {
+		return err
+	}
+	for _, entry := range doc.Entries() {
+		if strings.HasPrefix(entry.Provenance, prefix) {
+			if _, err := m.store.RemoveByProvenance(workspaceID, entry.Provenance); err != nil && !errors.Is(err, workspace.ErrMemoryEntryNotFound) {
+				return err
+			}
+		}
+	}
+	return m.store.Append(workspaceID, workspace.MemoryEntry{
+		Type: workspace.MemoryTypeFact, Date: time.Now().Format("2006-01-02"), Provenance: provenance, Text: clean,
+	})
+}
+
 func workspaceRoute(slug string) string {
 	if strings.TrimSpace(slug) == "" {
 		return ""
@@ -1043,6 +1080,18 @@ func (s folderAgentSetups) run(ctx context.Context, rec folderagent.Record, plan
 			return stop(folderagent.StepRules, personalassistant.FolderStopPlanChanged, err)
 		}
 		set(folderagent.StepRules, personalassistant.FolderLineDone, "")
+	}
+	// A linked folder's "what it is" line (hire-starts-look PRD 36, 43): one
+	// entry for this link, replacing its earlier one. If Memory cannot be
+	// written the step says so and the steps that ran stand.
+	if plan.RememberText != "" && rec.Linked() {
+		memory := folderAgentMemory{store: workspace.NewMemoryStore(b.workspaceFileStore)}
+		if err := memory.RememberLinked(rec.WorkspaceID, rec.Link, plan.RememberText, folderagent.LinkedMemoryProvenance(rec)); err != nil {
+			logger.Warn("Could not save what a linked folder is in Memory", logger.Fields{"workspace_id": rec.WorkspaceID, "error": err.Error()})
+			set(folderagent.StepRemember, personalassistant.FolderLineFailed, "Memory could not be saved: "+err.Error())
+		} else {
+			set(folderagent.StepRemember, personalassistant.FolderLineDone, "")
+		}
 	}
 	set(personalassistant.FolderPlanFolder, personalassistant.FolderLineDone, "")
 	return personalassistant.FolderSetupDone, ""

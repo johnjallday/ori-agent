@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -211,11 +212,16 @@ type Deps struct {
 	// anchor, never a purpose-bound reference) to its path and current physical
 	// identity; witness is "" when the folder cannot be identified.
 	LinkedFolder func(owner, workspaceID, link string) (root, witness string, ok bool)
-	Folders      Folders
-	Workspaces   Workspaces
-	Tickets      Tickets
-	Setups       Setups
-	Homes        Homes
+	// LinkedLinks lists, in link order, the links of the owner's active
+	// ordinary workspace that a hire or the Map's Look around may give a look
+	// (hire-starts-look): plain links LinkedFolder resolves, never a folder
+	// inside the workspace's own folder or one Filing holds. Lead or not.
+	LinkedLinks func(owner, workspaceID string) []string
+	Folders     Folders
+	Workspaces  Workspaces
+	Tickets     Tickets
+	Setups      Setups
+	Homes       Homes
 	// ActiveHQ resolves the signed-in owner's current active assistant relationship.
 	ActiveHQ          func(context.Context, string) string
 	DocumentsScope    func(context.Context, string) (DocumentsScope, error)
@@ -276,11 +282,14 @@ type Service struct {
 	running      map[RecordKey]bool
 	// cancels ends a running look whose linked folder was unlinked.
 	cancels map[RecordKey]context.CancelFunc
-	// turns lets one linked look run at a time in a workspace; waiting marks
-	// the linked looks waiting their turn.
-	turns   map[string]chan struct{}
+	// lines lets one linked look run at a time in a workspace, in the order
+	// the looks were started; waiting marks the linked looks waiting their turn.
+	lines   map[string]*turnLine
 	waiting map[RecordKey]bool
-	wg      sync.WaitGroup
+	// hiring counts hires that asked for the look and are between saving
+	// their role and creating their looks' records (see BeginHire).
+	hiring map[string]int
+	wg     sync.WaitGroup
 	// starting counts Start calls between "about to create the workspace" and
 	// "the record is written". In that span the workspace exists (its welcome is
 	// enrolled and its worker woken) and the record does not; see FolderWelcome.
@@ -585,6 +594,15 @@ func (s *Service) startLook(key RecordKey, first []string) {
 	s.running[key] = true
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancels[key] = cancel
+	// Linked folders in one workspace are looked at one at a time, in the
+	// order their looks were started; a folder waits its turn (link-folder-look
+	// PRD 12). The place in line is taken here, before the look's goroutine
+	// exists, so looks started one after another (a hire's, in link order;
+	// hire-starts-look PRD 15) keep that order.
+	var turn <-chan struct{}
+	if key.Link != "" {
+		turn = s.joinLineLocked(key)
+	}
 	s.mu.Unlock()
 	s.wg.Add(1)
 	go func() {
@@ -596,49 +614,81 @@ func (s *Service) startLook(key RecordKey, first []string) {
 			s.mu.Unlock()
 			cancel()
 		}()
-		// Linked folders in one workspace are looked at one at a time, in the
-		// order they were linked; a folder waits its turn (link-folder-look PRD
-		// 12). Unlinking a waiting folder ends its wait.
-		if key.Link != "" {
-			release, ok := s.waitTurn(ctx, key)
-			if !ok {
+		if turn != nil {
+			// Unlinking a waiting folder ends its wait.
+			defer s.leaveLine(key)
+			select {
+			case <-turn:
+			case <-ctx.Done():
 				return
 			}
-			defer release()
 		}
 		s.look(ctx, key, first)
 	}()
 }
 
-// waitTurn holds a linked look until its workspace has no other linked look
-// running. Senders on a channel are served in arrival order.
-func (s *Service) waitTurn(ctx context.Context, key RecordKey) (func(), bool) {
-	s.mu.Lock()
-	if s.turns == nil {
-		s.turns = make(map[string]chan struct{})
-	}
-	turn, ok := s.turns[key.WorkspaceID]
-	if !ok {
-		turn = make(chan struct{}, 1)
-		s.turns[key.WorkspaceID] = turn
+// turnLine is the order of a workspace's linked looks: the first runs, the
+// rest wait. ready is closed when a look's turn comes.
+type turnLine struct {
+	keys  []RecordKey
+	ready map[RecordKey]chan struct{}
+}
+
+// joinLineLocked puts a linked look at the end of its workspace's line and
+// returns the channel closed when its turn comes. s.mu is held.
+func (s *Service) joinLineLocked(key RecordKey) <-chan struct{} {
+	if s.lines == nil {
+		s.lines = make(map[string]*turnLine)
 	}
 	if s.waiting == nil {
 		s.waiting = make(map[RecordKey]bool)
 	}
-	s.waiting[key] = true
-	s.mu.Unlock()
-	done := func() {
-		s.mu.Lock()
-		delete(s.waiting, key)
-		s.mu.Unlock()
+	line := s.lines[key.WorkspaceID]
+	if line == nil {
+		line = &turnLine{ready: make(map[RecordKey]chan struct{})}
+		s.lines[key.WorkspaceID] = line
 	}
-	select {
-	case turn <- struct{}{}:
-		done()
-		return func() { <-turn }, true
-	case <-ctx.Done():
-		done()
-		return nil, false
+	ready := make(chan struct{})
+	line.ready[key] = ready
+	line.keys = append(line.keys, key)
+	if len(line.keys) == 1 {
+		close(ready)
+	} else {
+		s.waiting[key] = true
+	}
+	return ready
+}
+
+// leaveLine takes a linked look out of its workspace's line, whether it ran
+// or stopped waiting, and gives the next one its turn.
+func (s *Service) leaveLine(key RecordKey) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.leaveLineLocked(key)
+}
+
+// leaveLineLocked is leaveLine with s.mu held. Leaving twice is harmless: a
+// look no longer in line is left alone.
+func (s *Service) leaveLineLocked(key RecordKey) {
+	delete(s.waiting, key)
+	line := s.lines[key.WorkspaceID]
+	if line == nil {
+		return
+	}
+	index := slices.Index(line.keys, key)
+	if index < 0 {
+		return
+	}
+	line.keys = slices.Delete(line.keys, index, index+1)
+	delete(line.ready, key)
+	if len(line.keys) == 0 {
+		delete(s.lines, key.WorkspaceID)
+		return
+	}
+	if index == 0 {
+		next := line.keys[0]
+		delete(s.waiting, next)
+		close(line.ready[next])
 	}
 }
 
@@ -667,6 +717,11 @@ func (s *Service) WaitingTurn(key RecordKey) bool {
 // exists, and the span is a fraction of a second. A record that cannot be read
 // is held, not released: unreadable storage is not proof the record is gone.
 func (s *Service) FolderWelcome(workspaceID string) WelcomeHold {
+	// A hire is starting its looks here: the welcome waits the moment it takes
+	// (hire-starts-look), then BeginHire's end wakes the worker.
+	if s.hiringNow(workspaceID) {
+		return WelcomeHeld
+	}
 	s.mu.Lock()
 	starting := s.starting > 0
 	s.mu.Unlock()

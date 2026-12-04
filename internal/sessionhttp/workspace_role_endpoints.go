@@ -40,11 +40,13 @@ func (h *Handler) PutWorkspaceRole(w http.ResponseWriter, r *http.Request) {
 	}
 	// Decoded straight into the shared input so a field added to the wire
 	// format reaches this endpoint too. Re-listing them here is what dropped
-	// the Create form's system prompt on the way through.
-	var request roleStaffingInput
-	if !orihttp.ParseJSONBody(w, r, &request) {
+	// the Create form's system prompt on the way through. The look request
+	// rides beside it (hire-starts-look).
+	var body hireLookRequested
+	if !orihttp.ParseJSONBody(w, r, &body) {
 		return
 	}
+	request := body.roleStaffingInput
 	if request.Recommendation != "" {
 		respondStaffingReviewChanged(w)
 		return
@@ -88,11 +90,17 @@ func (h *Handler) PutWorkspaceRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	look := h.beginHireLook(r, current, body.Look)
 	if err := h.fillOrdinaryWorkspaceRole(current, staffing[roleID]); err != nil {
+		look.cancel()
 		_ = orihttp.RespondConflict(w, err.Error())
 		return
 	}
-	h.respondWorkspaceRoster(w, workspaceID)
+	// The role is saved. A hire that gave the workspace its lead now starts
+	// the look at its linked folders that have had none; nothing here can fail
+	// or undo the hire (hire-starts-look PRD 6, 16).
+	started := look.start()
+	h.respondWorkspaceRosterWith(w, workspaceID, map[string]any{"looks_started": started})
 }
 
 // DeleteWorkspaceRole handles DELETE /api/workspaces/{workspaceID}/roles/{roleID}.
@@ -340,12 +348,22 @@ func (h *Handler) workspaceIsAssistantProgram(current *agentworkspace.Workspace)
 // respondWorkspaceRoster returns the roster as it now stands, so the caller
 // renders the committed truth rather than its own optimistic guess.
 func (h *Handler) respondWorkspaceRoster(w http.ResponseWriter, workspaceID string) {
+	h.respondWorkspaceRosterWith(w, workspaceID, nil)
+}
+
+// respondWorkspaceRosterWith is respondWorkspaceRoster with more fields beside
+// the roster.
+func (h *Handler) respondWorkspaceRosterWith(w http.ResponseWriter, workspaceID string, extra map[string]any) {
 	current, err := h.workspaceTaskStore.Get(workspaceID)
 	if err != nil || current == nil {
 		_ = orihttp.RespondInternalError(w, "Workspace could not be read back")
 		return
 	}
-	_ = orihttp.RespondSuccess(w, map[string]any{"roles": h.buildWorkspaceRoster(current)})
+	out := map[string]any{"roles": h.buildWorkspaceRoster(current)}
+	for key, value := range extra {
+		out[key] = value
+	}
+	_ = orihttp.RespondSuccess(w, out)
 }
 
 func workspaceRolePath(w http.ResponseWriter, r *http.Request) (string, string, bool) {

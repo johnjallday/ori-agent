@@ -1625,6 +1625,13 @@ function renderPlan(
       }
       body.append(details);
     }
+    // A linked folder's Remember step shows the entry it would save on the
+    // line under it while it is ticked (hire-starts-look PRD 32); unticked,
+    // the offered row shows it as its detail.
+    if (phase === 'plan' && isChosen && row.handle === 'remember-folder') {
+      const entry = (plan?.steps || []).find(step => step.handle === 'remember-folder')?.why;
+      if (entry) body.append(el(doc, 'span', 'folder-agent-card__line-detail', entry));
+    }
     if (row.label) body.append(el(doc, 'span', 'folder-agent-card__tool-label', row.label));
     const installing = isChosen ? installsOf.get(row.handle) || 0 : 0;
     if (installing) {

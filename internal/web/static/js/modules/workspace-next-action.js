@@ -474,6 +474,9 @@ export function resolveWorkspaceNextAction(input) {
       'Open Filing'
     );
   }
+  // A linked folder nobody looked at (hire-starts-look PRD 20): offered only
+  // where the bar would otherwise say "No open work".
+  if (input.lookAround?.kind === 'look_around') return finish(input.lookAround);
   return finish({
     kind: 'idle',
     title: 'No open work',

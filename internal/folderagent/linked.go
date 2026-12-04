@@ -34,11 +34,79 @@ var (
 // unlinkedSentence closes a look whose folder was unlinked.
 const unlinkedSentence = "The folder was unlinked. Nothing more was scanned."
 
+// StartedByHire marks a linked look the hire that gave the workspace its lead
+// started (hire-starts-look).
+const StartedByHire = "hire"
+
 // StartLinked starts the look at a folder just linked from one of the two
-// doors. It starts nothing, without error, when the workspace has no lead, is
-// not ordinary, the folder cannot be identified, or the link already has a
-// record. Only the door hook calls it.
+// doors, or from Look around. It starts nothing, without error, when the
+// workspace has no lead, is not ordinary, the folder cannot be identified, or
+// the link already has a record.
 func (s *Service) StartLinked(ctx context.Context, owner, workspaceID, link string) (bool, error) {
+	return s.startLinked(owner, workspaceID, link, "")
+}
+
+// UnlookedFolder is a linked folder that has had no look and could get one.
+type UnlookedFolder struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// Unlooked are the linked folders of the owner's ordinary workspace that have
+// had no look, in link order: no record of any kind (whoever made one, a
+// folder that has it is left alone, PRD 13), and found on disk (PRD 3). It is
+// the one answer for which folders a hire would look at and which ones the
+// Map offers Look around for; it holds no lead check of its own.
+func (s *Service) Unlooked(owner, workspaceID string) []UnlookedFolder {
+	if s == nil || s.deps.Store == nil || s.deps.LinkedLinks == nil || s.deps.LinkedFolder == nil {
+		return nil
+	}
+	var out []UnlookedFolder
+	for _, link := range s.deps.LinkedLinks(owner, workspaceID) {
+		if !validLink(link) {
+			continue
+		}
+		// Only "no record" counts: an unreadable one is still a record.
+		if _, err := s.deps.Store.ReadAt(RecordKey{WorkspaceID: workspaceID, Link: link}); !errors.Is(err, ErrNoRecord) {
+			continue
+		}
+		root, witness, ok := s.deps.LinkedFolder(owner, workspaceID, link)
+		if !ok || root == "" || witness == "" {
+			continue
+		}
+		out = append(out, UnlookedFolder{ID: link, Name: filepath.Base(root)})
+	}
+	return out
+}
+
+// StartHired starts the look at every linked folder Unlooked names, in link
+// order, after a hire on Ori's own page gave the workspace its lead
+// (hire-starts-look PRD 6). The caller has checked the request's proof and
+// that the hire gave a lead the workspace did not have. Each folder goes
+// through StartLinked's checks; one that cannot start is logged and the rest
+// still start. It never fails: the hire stands whatever happens here (PRD 16).
+// It returns how many looks started.
+func (s *Service) StartHired(ctx context.Context, owner, workspaceID string) int {
+	if s == nil || s.deps.LinkedLead == nil {
+		return 0
+	}
+	if agent, _, ok := s.deps.LinkedLead(owner, workspaceID); !ok || agent == "" {
+		return 0
+	}
+	started := 0
+	for _, folder := range s.Unlooked(owner, workspaceID) {
+		ok, err := s.startLinked(owner, workspaceID, folder.ID, StartedByHire)
+		if err != nil {
+			logger.Warn("Could not start the look at a linked folder after a hire", logger.Fields{"workspace_id": workspaceID, "link": folder.ID, "error": err.Error()})
+		}
+		if ok {
+			started++
+		}
+	}
+	return started
+}
+
+func (s *Service) startLinked(owner, workspaceID, link, startedBy string) (bool, error) {
 	if s == nil || s.deps.Store == nil || s.deps.Tickets == nil || s.deps.LinkedLead == nil || s.deps.LinkedFolder == nil {
 		return false, ErrUnavailable
 	}
@@ -58,7 +126,7 @@ func (s *Service) StartLinked(ctx context.Context, owner, workspaceID, link stri
 		return false, err
 	}
 	folder := filepath.Base(root)
-	rec := &Record{WorkspaceID: workspaceID, Link: link, LinkWitness: witness, OwnerUserID: owner,
+	rec := &Record{WorkspaceID: workspaceID, Link: link, LinkWitness: witness, StartedBy: startedBy, OwnerUserID: owner,
 		WorkspaceName: workspaceName, FolderName: folder, AgentName: agent, Brief: DefaultBrief, State: StateLooking}
 	if err := s.deps.Store.Create(rec); err != nil {
 		if _, readErr := s.deps.Store.ReadAt(key); readErr == nil {
@@ -127,6 +195,12 @@ func (s *Service) Unlinked(workspaceID, link string) {
 	}
 	s.mu.Lock()
 	cancel := s.cancels[key]
+	if s.waiting[key] {
+		// A waiting look leaves the line now, not when its goroutine next
+		// wakes, so nothing reads it as waiting once Unlinked returns. A
+		// running look leaves when it ends, so the next never overlaps it.
+		s.leaveLineLocked(key)
+	}
 	s.mu.Unlock()
 	if cancel != nil {
 		cancel()

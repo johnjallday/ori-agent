@@ -266,6 +266,9 @@ func (h *Handler) addWorkspaceFolderPresentation(payload map[string]any, ws *ses
 		// a look will start (link-folder-look PRD 3).
 		preview.Look = h.folderManager != nil && h.folderManager.WillLookLinked(LinkedLookOwner(full), full.ID)
 		payload["link_access"] = preview
+		// Which linked folders have had no look: a hire would look at them, or
+		// the Map offers Look around (hire-starts-look).
+		h.addLinkedLookOffer(payload, full)
 		drawn := h.foldersDrawnOnMap(full)
 		for _, ref := range refs {
 			refID, _ := ref["id"].(string)

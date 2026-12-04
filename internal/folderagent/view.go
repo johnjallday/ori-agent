@@ -512,9 +512,13 @@ const (
 // Plan is a Set it up plan: the steps in effect, in order, and the host's
 // lines for them.
 type Plan struct {
-	RuleChoices   []RuleChoice
-	RuleIDs       []string
-	RuleRevision  string
+	RuleChoices  []RuleChoice
+	RuleIDs      []string
+	RuleRevision string
+	// RememberText is the Memory entry a linked folder's ticked Remember step
+	// saves when Set it up runs (hire-starts-look); "" when it is not in the
+	// plan.
+	RememberText  string
 	Branches      []HomeBranch
 	BranchLook    string
 	branchStale   bool
@@ -740,6 +744,12 @@ func BuildPlan(rec Record, selected []string) Plan {
 		steps = append(steps, rec.ruleStep())
 		plan.RuleChoices = rec.RuleChoices
 	}
+	// A linked folder's report offers to remember what the folder is, when
+	// the look left a sentence that passes the checks (hire-starts-look).
+	remember := rec.rememberText()
+	if remember != "" {
+		steps = append(steps, rec.rememberStep(remember))
+	}
 	byHandle := make(map[string]int, len(steps))
 	handleOf := make(map[string]string, len(steps))
 	for i, s := range steps {
@@ -779,6 +789,11 @@ func BuildPlan(rec Record, selected []string) Plan {
 		base, plan.Source = agentOrder, PlanByAgent
 		if len(rec.RuleChoices) > 0 {
 			base = append(base, StepRules)
+		}
+		// The agent's plan names only steps from the catalog it was shown;
+		// remembering is Ori's own and ticked either way.
+		if remember != "" {
+			base = append(base, StepRemember)
 		}
 	} else {
 		plan.DefaultReason = defaultReason(rec)
@@ -878,6 +893,13 @@ func BuildPlan(rec Record, selected []string) Plan {
 			plan.bindRules(rec, selected)
 			continue
 		}
+		if step.Kind == StepRemember {
+			// The plan line says what is saved, and the sentence under it.
+			plan.RememberText = remember
+			line := "Save what " + rec.FolderName + " is in Memory"
+			plan.Lines = append(plan.Lines, personalassistant.FolderPlanLine{Kind: StepRemember, Name: line, Outcome: line, Detail: remember})
+			continue
+		}
 		if step.Kind == folderlook.StepGroup {
 			stage = foldermap.StageGroup
 			plan.Lines = append(plan.Lines, groupLines(rec)...)
@@ -965,8 +987,9 @@ func BuildPlan(rec Record, selected []string) Plan {
 	}
 	if stage != "" {
 		plan.Stage = stage
-	} else if len(plan.RuleIDs) > 0 {
-		// A rules-only selection never authorizes the stage inferred from files.
+	} else if len(plan.RuleIDs) > 0 || plan.RememberText != "" {
+		// A rules-only (or Memory-only) selection never authorizes the stage
+		// inferred from files.
 		plan.Stage = foldermap.StageFolder
 	}
 	plan.Runnable = len(plan.Lines) > 0
@@ -1271,6 +1294,10 @@ func planDigest(plan Plan) string {
 	lines := append([]personalassistant.FolderPlanLine{{Kind: "stage", Name: string(plan.Stage)}, {Kind: "source", Name: plan.Source}}, plan.Lines...)
 	if len(plan.RuleIDs) > 0 {
 		lines = append(lines, personalassistant.FolderPlanLine{Kind: StepRules, Name: strings.Join(plan.RuleIDs, ","), Detail: plan.RuleRevision})
+	}
+	if plan.RememberText != "" {
+		// The line Set it up saves is what the button confirms.
+		lines = append(lines, personalassistant.FolderPlanLine{Kind: StepRemember, Name: plan.RememberText})
 	}
 	if plan.PolicyBinding != "" {
 		lines = append(lines, personalassistant.FolderPlanLine{Kind: "root_policy", Name: plan.PolicyBinding})

@@ -62,6 +62,14 @@ import {
   linkedLookStatus,
   linkedLookWords
 } from './linked-folder-looks.js';
+// What an empty roster says, wherever it is drawn (see hireOffer()): today's
+// words, or the linked folder a hire would look around (hire-starts-look).
+import {
+  emptyRosterWords,
+  lookAroundNextAction,
+  lookAroundPending,
+  showHireLookSentence
+} from './hire-look.js';
 import { commanderWaitingForFiling } from './commander-speech.js';
 import { chatRefOf } from './folder-agent-chat.js';
 import { groundsLayout } from './hq-grounds-layout.js';
@@ -256,9 +264,6 @@ const HQ_FOCUS_ATTRS = [
 const LEGACY_STORAGE_KEY = 'oriWorkspaceDetailView';
 const VIEW_MODE_STORAGE_KEY = 'oriWorkspaceCommandViewMode';
 const AGENT_TAB_KEYS = ['overview', 'tasks', 'loadout', 'recent'];
-// What an empty roster says, wherever it is drawn (see hireOffer()).
-const EMPTY_ROSTER_HEADING = 'No one works here yet.';
-const EMPTY_ROSTER_LINE = 'Hire someone for this workspace.';
 // Tickets is a first-class view, not a panel inside one
 // (tasks/prd-workspace-ticket-management.md FR-65): it is the destination
 // where durable work is managed, so it sits beside Details and Map rather than
@@ -2707,6 +2712,37 @@ export class WorkspaceCommandView {
     return { ok: true };
   }
 
+  // lookAroundOffered says the folder is still offered Look around: the
+  // server named it, and no look has started since (hire-starts-look PRD 19).
+  lookAroundOffered(dirId) {
+    return lookAroundPending(this.page?.linkedLookOffer, this.linkedLookViews()).some(
+      folder => folder.id === dirId
+    );
+  }
+
+  // lookAroundFolder is the building's and the Next action bar's Look around:
+  // the Files row's own press and check (PRD 22). A look that cannot start
+  // says why where it was pressed: under the building, or in the bar.
+  async lookAroundFolder(dirId, trigger, where) {
+    if (this._lookAroundStarting) return;
+    this._lookAroundStarting = true;
+    let result;
+    try {
+      result = await this.runLinkedLook(dirId, trigger);
+    } finally {
+      this._lookAroundStarting = false;
+    }
+    this.lookAroundErrors ??= {};
+    delete this.lookAroundErrors[dirId];
+    if (!result?.ok) {
+      const error = result?.error || 'The look could not start.';
+      if (where === 'bar') this.workNotice = error;
+      else this.lookAroundErrors[dirId] = error;
+      this.announceRole(error);
+    }
+    this.render();
+  }
+
   // folderAgentView is the folder agent's view for the workspace shown, or null.
   folderAgentView() {
     const entry = this._folderAgent;
@@ -2877,7 +2913,13 @@ export class WorkspaceCommandView {
         this.viewMode === 'map' && page.documentsManager?.ownsReport(this.folderAgentView())
           ? null
           : this.folderAgentView(),
-      linkedLook: linkedLookNextAction(this.linkedLookViews(), this.workspaceId())
+      linkedLook: linkedLookNextAction(this.linkedLookViews(), this.workspaceId()),
+      lookAround: lookAroundNextAction(
+        page.linkedLookOffer,
+        this.linkedLookViews(),
+        this.workspaceId(),
+        this.commanderName()
+      )
     });
     view.narratedElsewhere = Array.isArray(page.tasks) && items.length !== page.tasks.length;
     return view;
@@ -3184,6 +3226,8 @@ export class WorkspaceCommandView {
     if (action.owner === 'folder_agent') return void this.openFolderAgent(trigger);
     if (action.owner === 'linked_look') {
       if (action.kind === 'ticket') return void this.openTicketsView?.(action.id);
+      if (action.kind === 'look_around')
+        return void this.lookAroundFolder(action.id, trigger, 'bar');
       return void this.page?.openLinkedReport?.(action.id, trigger);
     }
     if (action.owner === 'console' && action.kind === 'review' && this.updatesView())
@@ -5156,11 +5200,10 @@ export class WorkspaceCommandView {
     const groups = this.agentRowData();
     if (!groups.length) {
       const offer = this.hireOffer();
+      const words = this.emptyRosterWords();
       return (
         '<div class="ws-cmd-modal-empty"><p>' +
-        EMPTY_ROSTER_HEADING +
-        ' ' +
-        EMPTY_ROSTER_LINE +
+        escapeHtml(words.heading + ' ' + words.line) +
         '</p>' +
         this.sharedAssistantOfferHTML('ws-cmd-agent-action is-primary') +
         '<button type="button" class="ws-cmd-agent-action is-primary" data-cmd-modal-action="hire" data-cmd-id="' +
@@ -6726,6 +6769,14 @@ export class WorkspaceCommandView {
         ? row.description + ' It is created and attached to this workspace immediately.'
         : 'This agent is created and attached to this workspace immediately.';
     }
+    // Where this hire gives the workspace its lead and a linked folder has
+    // had no look, the manager looks around it first; the hire then asks for
+    // that look. Otherwise the dialog reads as it always has (hire-starts-look
+    // PRD 8, 9).
+    this.roleCreateLook = showHireLookSentence(
+      document.getElementById('agentCreateDraftLook'),
+      groupHire ? null : this.page?.linkedLookOffer
+    );
     const portrait = document.getElementById('agentCreateDraftPortrait');
     if (portrait) portrait.innerHTML = '';
     const summary = document.getElementById('agentCreateDraftSummary');
@@ -6843,6 +6894,8 @@ export class WorkspaceCommandView {
     }
     // Present only for a model that takes a level (Codex, Claude Code).
     if (values.reasoningEffort) body.reasoning_effort = values.reasoningEffort;
+    // Only where the dialog said the manager looks around first.
+    if (this.roleCreateLook) body.look = true;
     if (this.roleCreateSubmitting) return;
     this.roleCreateSubmitting = true;
     let outcome;
@@ -6876,6 +6929,8 @@ export class WorkspaceCommandView {
     if (title) title.textContent = 'Create New Agent';
     const context = document.getElementById('agentCreateDraftContext');
     if (context) context.hidden = true;
+    showHireLookSentence(document.getElementById('agentCreateDraftLook'), null);
+    this.roleCreateLook = false;
     const createButton = document.getElementById('createAgentBtn');
     if (createButton?.dataset.workspaceDraftOriginalHtml) {
       createButton.innerHTML = createButton.dataset.workspaceDraftOriginalHtml;
@@ -6939,6 +6994,16 @@ export class WorkspaceCommandView {
       // The agents live on the workspace record, so it is the record that is
       // re-read.
       await this.page?.loadWorkspace?.();
+      // Which folders have had no look comes with the folders' own read: a
+      // hire changes it (hire_look gives way to look_around), so it is read
+      // again rather than left saying what a hire would do.
+      void this.page?.loadDirectories?.();
+      // The hire started the manager's look at linked folders: their
+      // buildings and tickets say so without a visit to Files.
+      if (Number(data?.looks_started) > 0) {
+        await this.page?.linkedLooks?.refresh?.();
+        void this.page?.loadTasks?.();
+      }
       this.render();
       return { ok: true };
     } catch (err) {
@@ -7162,14 +7227,21 @@ export class WorkspaceCommandView {
 
   // Keeps data-cmd-add-agent so every existing click path still reaches it;
   // data-cmd-hire-role tells that path which role the offer named.
+  // The empty roster's two lines for this workspace, from the server's answer
+  // (hire-starts-look PRD 1 to 4). The Details page asks for them here too.
+  emptyRosterWords() {
+    return emptyRosterWords(this.page?.linkedLookOffer);
+  }
+
   emptyRosterHireHTML() {
     const offer = this.hireOffer();
+    const words = this.emptyRosterWords();
     return (
       '<strong>' +
-      EMPTY_ROSTER_HEADING +
+      escapeHtml(words.heading) +
       '</strong>' +
       '<span>' +
-      EMPTY_ROSTER_LINE +
+      escapeHtml(words.line) +
       '</span>' +
       this.sharedAssistantOfferHTML('ws-cmd-agent-action is-primary') +
       '<button type="button" class="ws-cmd-agent-action' +
@@ -10228,7 +10300,12 @@ export class WorkspaceCommandView {
           '%;--station-y:' +
           (pos.y * 100).toFixed(2) +
           '%" aria-label="' +
-          escapeHtml(review ? station.label + ' · ' + sign : accessibleParts.join(', ')) +
+          // A state whose press does something other than open the station
+          // names that action itself (a folder's Look around).
+          escapeHtml(
+            state.accessibleName ||
+              (review ? station.label + ' · ' + sign : accessibleParts.join(', '))
+          ) +
           '"' +
           (review
             ? ' aria-description="' + escapeHtml(accessibleParts.slice(1).join(', ')) + '"'
@@ -10339,17 +10416,26 @@ export class WorkspaceCommandView {
         defaultX: spot.x,
         defaultY: spot.y,
         // While its lead looks, or its report waits, the building says so
-        // (link-folder-look PRD 16, 17).
+        // (link-folder-look PRD 16, 17). A folder nobody looked at, in a
+        // workspace with a lead, is signed Look around (hire-starts-look).
         state: () =>
-          folderStationState(dir, { anchored, look: linkedLookSign(this.linkedLookFor(dir.id)) }),
+          folderStationState(dir, {
+            anchored,
+            look: linkedLookSign(this.linkedLookFor(dir.id)),
+            lookAround: this.lookAroundOffered(dir.id),
+            lookAroundError: this.lookAroundErrors?.[dir.id] || ''
+          }),
         // A folder that is away offers Relink, the action it already has. It
         // disables its trigger while the picker is open, so focus is put back
         // on the building (found again: the map may have repainted). A report
-        // that waits opens over the map; otherwise Files opens at the folder.
+        // that waits opens over the map; a folder signed Look around starts
+        // the look; otherwise Files opens at the folder.
         action: trigger => {
           if (dir.missing) return void this.relinkFolderBuilding(dir.id, trigger);
           if (linkedLookWords(this.linkedLookFor(dir.id))?.waiting)
             return void this.page?.openLinkedReport?.(dir.id, trigger);
+          if (this.lookAroundOffered(dir.id))
+            return void this.lookAroundFolder(dir.id, trigger, 'building');
           return this.openFilesAtFolder(dir.id);
         }
       };
@@ -13594,13 +13680,14 @@ export class WorkspaceCommandView {
 
   flowLeadHTML(lead, agents) {
     if (!lead) {
+      const line = this.emptyRosterWords().line;
       return (
         '<button type="button" class="ws-cmd-flow-lead is-empty" data-cmd-flow-node="lead" aria-label="' +
-        escapeHtml('No lead yet. ' + EMPTY_ROSTER_LINE) +
+        escapeHtml('No lead yet. ' + line) +
         '">' +
         '<span class="ws-cmd-flow-lead-name">No lead yet</span>' +
         '<span class="ws-cmd-flow-node-sub">' +
-        escapeHtml(EMPTY_ROSTER_LINE) +
+        escapeHtml(line) +
         '</span></button>'
       );
     }
@@ -16987,7 +17074,7 @@ export class WorkspaceCommandView {
       (rows
         ? '<ul class="ws-hq-team-list">' + rows + '</ul>'
         : '<p class="ws-hq-empty">' +
-          escapeHtml(EMPTY_ROSTER_HEADING + ' ' + EMPTY_ROSTER_LINE) +
+          escapeHtml(this.emptyRosterWords().heading + ' ' + this.emptyRosterWords().line) +
           '</p>' +
           '<button type="button" class="ws-cmd-agent-action" data-cmd-hq-rail="agents">Hire</button>') +
       '</section>'

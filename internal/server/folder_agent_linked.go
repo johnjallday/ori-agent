@@ -8,6 +8,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/directoryid"
@@ -74,6 +75,35 @@ func (b *ServerBuilder) linkedLookFolder(owner, workspaceID, link string) (strin
 		return ref.Path, "", true
 	}
 	return ref.Path, directoryid.Witness(info), true
+}
+
+// linkedLookLinks lists, in link order, the links of the owner's ordinary
+// workspace a hire or the Map's Look around may give a look
+// (hire-starts-look): those linkedLookFolder resolves, minus a folder inside
+// the workspace's own folder and a folder Filing holds. Whether each has had
+// a look, and is found on disk, is the folder agent's to check.
+func (b *ServerBuilder) linkedLookLinks(owner, workspaceID string) []string {
+	ws := b.linkedLookWorkspace(owner, workspaceID)
+	if ws == nil {
+		return nil
+	}
+	ownFolder := ""
+	if b.workspaceFileStore != nil {
+		if path, err := b.workspaceFileStore.GetFolderPath(workspaceID); err == nil && filepath.IsAbs(path) {
+			ownFolder = path
+		}
+	}
+	var out []string
+	for _, ref := range slices.Clone(ws.DirectoryReferences) {
+		if _, _, ok := b.linkedLookFolder(owner, workspaceID, ref.ID); !ok {
+			continue
+		}
+		if ws.ViewLinkedFolder(ref, ownFolder).Internal || ws.FilingHoldsFolder(ref.Path) {
+			continue
+		}
+		out = append(out, ref.ID)
+	}
+	return out
 }
 
 // folderAgentLinkedLooks is the hook the workspace handler calls when a door

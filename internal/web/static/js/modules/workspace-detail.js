@@ -8,6 +8,7 @@
 
 import { anchorFolder } from './workspace-folder-shape.js';
 import { isOrdinaryWorkspace } from './ordinary-workspace.js';
+import { emptyRosterWords, showHireLookSentence } from './hire-look.js';
 import { createWorkspaceDetailDataLoader } from './workspace-detail-data-loader.js';
 import { WorkspaceDirectoryExplorer } from './workspace-detail-directory-explorer.js';
 import { folderDialogOffNote, openFolderPathDialog } from './folder-path-entry.js';
@@ -4946,9 +4947,11 @@ export class WorkspaceDetailPage {
           window.workspaceCommand?.sharedAssistantOfferHTML?.(
             'modern-btn modern-btn-primary modern-btn-sm'
           ) || '';
+        // The same two lines the Map shows (hire-starts-look PRD 4).
+        const words = emptyRosterWords(this.linkedLookOffer);
         this.elements.agentsList.innerHTML = `
           <div class="workspace-detail-empty">
-            <strong>No one works here yet.</strong> Hire someone for this workspace.
+            <strong>${this.escapeHtml(words.heading)}</strong> ${this.escapeHtml(words.line)}
             ${shared}
             <div class="mt-2">
               <button type="button" class="modern-btn ${shared ? 'modern-btn-secondary' : 'modern-btn-primary'} modern-btn-sm" onclick="window.workspaceDetail?.hireForEmptyRoster('${encodeURIComponent(offer.roleId)}')">${this.escapeHtml(offer.label)}</button>
@@ -6913,6 +6916,13 @@ export class WorkspaceDetailPage {
     if (this.elements.addAgentSubmitBtn)
       this.elements.addAgentSubmitBtn.textContent = roleId ? 'Assign to role' : 'Add to Workspace';
     if (this.elements.createAgentBtn) this.elements.createAgentBtn.hidden = Boolean(roleId);
+    // Putting one of the person's agents in the role that gives the workspace
+    // its lead starts the same look as a new hire, and says so first
+    // (hire-starts-look PRD 7, 8). A loose Add to Workspace says nothing.
+    this.addAgentLook = showHireLookSentence(
+      document.getElementById('workspace-detail-add-agent-look'),
+      roleId ? this.linkedLookOffer : null
+    );
     const workspaceId = this.workspaceId;
     const generation = (this.staffingGeneration = (this.staffingGeneration || 0) + 1);
     const offer = document.getElementById('workspace-folder-manager-offer');
@@ -8173,7 +8183,8 @@ export class WorkspaceDetailPage {
       if (this.addAgentRoleId) {
         const outcome = await window.workspaceCommand?.fillRole(this.addAgentRoleId, {
           mode: 'assign',
-          name: agentName
+          name: agentName,
+          ...(this.addAgentLook ? { look: true } : {})
         });
         if (!outcome?.ok)
           throw new Error(outcome?.error || 'Could not confirm the role assignment.');
@@ -16788,6 +16799,15 @@ export class WorkspaceDetailPage {
 
   publishDirectorySnapshot(workspace, request) {
     if (!this.isResourceRequestCurrent(request)) return;
+    // Which linked folders have had no look (hire-starts-look). Only this
+    // read carries it: the full workspace read does not, so it is kept apart
+    // from this.workspace, which that read replaces. Each answer replaces the
+    // last; a key the server left out no longer applies.
+    if (workspace && typeof workspace === 'object' && workspace !== this.workspace)
+      this.linkedLookOffer = {
+        hire_look: Array.isArray(workspace.hire_look) ? workspace.hire_look : [],
+        look_around: Array.isArray(workspace.look_around) ? workspace.look_around : []
+      };
     // A newer workspace read already supplied fresher directory metadata.
     // Derive this panel from it rather than rolling shared fields back.
     if (this.workspace && this._workspaceMetadataRevision > request.sequence)

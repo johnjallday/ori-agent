@@ -133,10 +133,29 @@ lead takes one bounded turn with a listing tool only. The look opens the ticket
 **Look around <folder>** and closes it with what it found. It opens no file,
 changes nothing on disk, installs, hires and creates nothing, and leaves the
 lead's Toolbox, the workspace's memory and its other tickets as they were. A
-link Ori makes read only still gets a look. With no lead, or in a group, Home or
-the Personal HQ, no look starts. A folder linked any other way (a setup flow,
-the folder picker helper, a plugin or script, or before this feature) starts no
-look on its own; its Files row offers **Look around**.
+link Ori makes read only still gets a look. In a group, Home or the Personal
+HQ, no look starts.
+
+**Hiring a manager starts the look.** A workspace made with Home's **New
+workspace** form and a folder opens with nobody in it, and its empty state (on
+the Map and in Overview's team card) reads "<folder> is linked." and "Hire a
+manager to look around it." (with several: "<n> folders are linked." and "…look
+around them."). The hire dialog (**Hire for Manager**, or putting one of your
+agents in the role) then says "The manager looks around <folder> first and
+suggests what to set up. It reads names only. Nothing is opened, moved or
+installed." Confirming the hire starts the look at every linked folder that has
+had none, one at a time, with no visit to Files, and the manager's first
+message says it is looking around the folder (or that it looked and the report
+waits on the Map). A folder that already has a report is left as it is. A
+workspace with no linked folder shows the dialog and welcome as before.
+
+**Look around on the Map.** In a workspace with a lead, a linked folder that
+has had no look (linked before this feature, by a setup flow, a plugin or
+script, or while a lead arrived another way) has its building signed **Look
+around**; pressing it starts the look. Where the Next action strip would
+otherwise say "No open work", it says "<folder> hasn’t been looked at." with
+**Look around**, the oldest such folder first, and how many more there are. Its
+Files row also offers **Look around**.
 
 While it looks, the building reads **Looking…**, and the Commander's card, its
 balloon and the Next action strip say "<lead> is looking around <folder>". When
@@ -171,8 +190,14 @@ a linked folder):
   becomes a receipt with **Open <workspace>**. Where the hire card is not
   available, the place is not offered.
 
-**Keep the folder as it is** closes the report and returns the building to
-**Linked folder**. In Files, each linked folder's row shows the look's state
+Every report whose look left a sentence about the folder also offers
+**Remember what <folder> is**, ticked, with the sentence under it. **Set it
+up** with it ticked saves one entry in the workspace's Memory, "What <folder>
+is: …", which you can edit or delete in the Memory station; setting the same
+folder up again replaces it. Unticked, nothing is saved.
+
+**Keep the folder as it is** closes the report, saves nothing, and returns the
+building to **Linked folder**. In Files, each linked folder's row shows the look's state
 and one action: **Look around** (no look yet, and a lead exists), **View
 progress** or **View report**.
 

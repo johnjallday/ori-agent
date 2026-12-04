@@ -5065,3 +5065,56 @@ test('a card that cannot act lists the other way without a button to take it', (
   assert.equal(block.querySelectorAll('.folder-agent-card__alternative-use').length, 0);
   assert.equal(block.querySelectorAll('.folder-agent-card__alternative').length, 1);
 });
+
+// hire-starts-look PRD 32: a linked folder's Remember step shows the entry it
+// would save on the line under it, ticked or not.
+test('the Remember step shows the sentence it would save, ticked or not', () => {
+  const entry = 'What Stems is: The Stems folder holds one subfolder, Kick.';
+  const remember = chosen => ({
+    handle: 'remember-folder',
+    kind: 'remember-folder',
+    title: 'Remember what Stems is',
+    why: entry,
+    chosen
+  });
+  const card = chosen =>
+    renderFolderAgentReport(
+      folderAgentReportView(
+        reported({
+          link: 'l1',
+          candidates: [],
+          plan: {
+            digest: 'd',
+            runnable: true,
+            source: 'default',
+            selected: chosen ? ['remember-folder'] : [],
+            steps: [remember(chosen)],
+            lines: chosen
+              ? [
+                  {
+                    kind: 'remember-folder',
+                    name: 'Save what Stems is in Memory',
+                    outcome: 'Save what Stems is in Memory',
+                    detail: entry,
+                    step: 'remember-folder'
+                  }
+                ]
+              : []
+          }
+        })
+      ),
+      stubDocument()
+    );
+  for (const ticked of [true, false]) {
+    const row = card(ticked)
+      .querySelectorAll('.folder-agent-card__line')
+      .find(node => node.dataset.step === 'remember-folder');
+    assert.ok(row, `row drawn (ticked ${ticked})`);
+    assert.equal(row.dataset.chosen, ticked ? 'true' : 'false');
+    assert.deepEqual(
+      row.querySelectorAll('.folder-agent-card__line-detail').map(node => node.textContent),
+      [entry]
+    );
+    assert.equal(text(row, '.folder-agent-card__line-name'), 'Remember what Stems is');
+  }
+});

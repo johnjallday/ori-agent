@@ -54,6 +54,34 @@ test('the list view empty roster names the Command view offer and routes through
   }
 });
 
+// hire-starts-look PRD 4: the Details view's empty roster names the folder a
+// hire would look around, read from the folders' own payload. The full
+// workspace read (which does not carry it) never wipes it, and each folders'
+// read replaces it, so a hire's change shows.
+test('the list view names the linked folder from the folders payload', () => {
+  const page = emptyListPage();
+  page.isResourceRequestCurrent = () => true;
+  page.renderDirectories = () => {};
+  page.publishDirectorySnapshot(
+    { hire_look: [{ id: 'l1', name: 'Ori Music Demo' }], directory_references: [] },
+    { sequence: 1 }
+  );
+  page.publishWorkspaceSnapshot({ id: 'workspace-1', name: 'Ori Music Demo' }, { sequence: 2 });
+  page.renderAgentGroups();
+  assert.match(page.elements.agentsList.innerHTML, /Ori Music Demo is linked\./);
+  assert.match(page.elements.agentsList.innerHTML, /Hire a manager to look around it\./);
+  page.publishDirectorySnapshot(
+    { look_around: [{ id: 'l1', name: 'Ori Music Demo' }], directory_references: [] },
+    { sequence: 3 }
+  );
+  assert.deepEqual(page.linkedLookOffer, {
+    hire_look: [],
+    look_around: [{ id: 'l1', name: 'Ori Music Demo' }]
+  });
+  page.renderAgentGroups();
+  assert.match(page.elements.agentsList.innerHTML, /No one works here yet\./);
+});
+
 test('without the Command view the list view offers Hire an agent and opens Add Agent', () => {
   const page = emptyListPage();
   let opened = 0;

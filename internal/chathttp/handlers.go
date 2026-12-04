@@ -94,6 +94,7 @@ type Handler struct {
 	fileCuratorWelcome       fileCuratorWelcomeReader
 	filingHistory            filingHistoryReader
 	folderWelcome            folderWelcomeReader
+	hireLooks                hireLookReader
 
 	// Project-template tool dependencies (optional; see SetProjectTemplateDeps)
 	templatesRootResolver   func() string
