@@ -165,9 +165,28 @@ report, by the workspace's lead (`internal/folderagent/linked.go`,
   link it made read only, and only after the link is saved. A hook
   (`workspace.LinkedFolderLooks`) then creates the linked record, which holds the
   link id and the folder's physical identity (`directoryid.Witness`, read
-  without following a symlink). That record is the proof. A link made any other
-  way starts nothing; its Files row's **Look around** is a press on Ori's own
-  page (origin-guarded `POST …/links/{link}/look`).
+  without following a symlink). That record is the proof. A link made with no
+  lead (Home's **New workspace** form links its folder this way) gets its look
+  when a hire gives the workspace its lead (below). Any other link starts
+  nothing on its own; its Files row's **Look around**, its building on the Map
+  and the Next action bar offer one press on Ori's own page (origin-guarded
+  `POST …/links/{link}/look`).
+- **The hire's look (hire-starts-look).** Filling a role from Ori's page
+  (`PUT /api/workspaces/{id}/roles/{role}`) may carry `look: true`. It is
+  honoured only behind the same origin check as Look around, and only when
+  that fill gave the workspace a lead it did not have; the role is filled
+  either way. The request names no folder: the folder agent takes the
+  workspace's plain links in link order (never the anchor or a second link to
+  it, a folder inside the workspace's own folder, or one Filing holds), skips
+  any folder not found and any that already has a record of any kind, and
+  starts each through `StartLinked`, marking the record `started_by: "hire"`.
+  The same list is the workspace payload's `hire_look` (no lead yet: the empty
+  state and the hire dialog name it) or `look_around` (a lead: the Map offers
+  it). Other ways a lead arrives (a loose Add to Workspace, setup flows,
+  blueprints, plugins, a restore from the Trash) start no look. The hire holds
+  the lead's welcome only while it saves the role and creates the records, so
+  the welcome says it is looking (or looked); a linked look never holds the
+  welcome after that.
 - **The record.** One file per linked folder beside the workspace's own:
   `.ori/folder-agent-links/<link id>.json`, the same schema with `link` and
   `link_witness`. It is addressed by `(workspace, link)` and served under
@@ -183,10 +202,23 @@ report, by the workspace's lead (`internal/folderagent/linked.go`,
   line and offers nothing to set up.
 - **Nothing workspace-wide.** The turn offers only `folder_look`, so no pin is
   needed and none is made: the lead's Toolbox is never narrowed or released. A
-  linked look writes no memory entry, posts nothing to the Commander's
+  linked look itself writes no memory entry, posts nothing to the Commander's
   conversation, completes no quest and adds no first ticket or songs offer.
-- **One at a time.** Linked looks in one workspace queue in link order; a
-  waiting one is reported as `waiting` (**Waiting to look**). Unlinking cancels
+- **Remembering what the folder is.** The report offers one step, **Remember
+  what <folder> is** (`remember-folder`), ticked, when the lead's finished turn
+  left a "What it is" sentence that passes the fed note's checks (three
+  sentences at most, no path, Memory's line rules). Only **Set it up** with the
+  step ticked saves it: one ordinary Memory fact, "What <folder> is: …", with
+  provenance `linked_look/<link id>/<model>`. A second set-up of the same link
+  replaces that entry and no other; the fed folder's "What this folder is"
+  entry and an entry the person edited in the Memory station (provenance
+  `user`) are untouched. A Memory write that fails marks that step failed and
+  leaves the steps that ran. Unlinking leaves the entry. A place of its own
+  excludes the step, as it excludes every step.
+- **One at a time.** Linked looks in one workspace queue in the order they
+  were started (a hire starts them in link order); the place in line is taken
+  before the look's goroutine starts. A waiting one is reported as `waiting`
+  (**Waiting to look**). Unlinking cancels
   the look, closes its ticket and deletes the record, so a running look cannot
   write it back. A restart closes an interrupted linked look and its ticket.
 - **Steps.** The group and Home steps, and Home providers, are never offered or
