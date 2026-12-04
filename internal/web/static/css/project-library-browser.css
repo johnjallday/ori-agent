@@ -370,6 +370,41 @@ html:has(#projectLibraryPanel) {
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
 }
+/* The pane takes room beside the list only once a song is selected (B10), so
+   the names keep theirs; the table scrolls inside its region when narrow. */
+.project-library-songs .project-library-browser:not(.is-inspecting),
+.project-library-songs .project-library-browser.has-facts:not(.is-inspecting) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.project-library-songs .project-library-browser:not(.is-inspecting) .project-library-pane {
+  display: none;
+}
+@media (min-width: 601px) {
+  .project-library-songs .project-library-browser.has-facts .project-library-table {
+    min-width: 44rem;
+  }
+}
+/* Each row's Open or Set up (B9); a press elsewhere on a row opens its pane. */
+.project-library-songs .project-library-table th.project-library-action-column {
+  width: 8.5rem;
+}
+.project-library-songs .project-library-row-action {
+  text-align: right;
+}
+.project-library-songs .project-library-row-action .modern-btn {
+  white-space: nowrap;
+}
+.project-library-songs .project-library-table tbody tr {
+  cursor: pointer;
+}
+.project-library-search-hint {
+  margin: var(--space-1) 0 0;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+.project-library-search-hint[hidden] {
+  display: none;
+}
 .project-library-songs-unavailable {
   display: flex;
   flex-wrap: wrap;

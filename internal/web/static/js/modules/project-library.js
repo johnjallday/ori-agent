@@ -61,6 +61,8 @@ export {
 
 // How often the page looks again while a fill runs.
 const FILL_POLL_MS = 3000;
+// How long typing pauses before the Songs list asks again (B3).
+export const TYPING_PAUSE_MS = 250;
 
 function label(value) {
   return String(value == null || value === '' ? 'Unknown' : value).replaceAll('_', ' ');
@@ -261,7 +263,8 @@ export function libraryQuery({
   priority = '',
   sort = 'name',
   direction = 'asc',
-  cursor = ''
+  cursor = '',
+  folderSections = false
 } = {}) {
   const query = new URLSearchParams({ page_size: '25', sort, direction });
   for (const [key, value] of Object.entries({
@@ -280,7 +283,40 @@ export function libraryQuery({
   })) {
     if (value) query.set(key, value);
   }
+  // The owner's own read: it adds each set-up song's workspace and the Home's
+  // app, which a row's Open needs (the Songs dialog only).
+  if (folderSections) query.set('folder_sections', '1');
   return query.toString();
+}
+
+// songRowAction is a row's one main button in the Songs dialog: the same one
+// its row in Files has (workspace-files-tree.js songAction; B9). A set-up song
+// opens in the Home's app where the app opens its format; a song not set up is
+// set up where it was found at the last scan. Null on a read-only Home and for
+// every other row, which keeps its pane.
+export function songRowAction(row, { readOnly = true, app = null } = {}) {
+  if (!row?.id || readOnly) return null;
+  if (row.connection === 'connected') {
+    if (!row.workspace_id || !app?.name) return null;
+    if (row.format && app.format && row.format !== app.format) return null;
+    return { kind: 'open', label: `Open in ${app.name}`, app: app.name };
+  }
+  const found = ['available', 'ambiguous'].includes(row.last_observed_availability);
+  if (row.connection === 'catalog_only' && found) return { kind: 'setup', label: 'Set up' };
+  return null;
+}
+
+// songRowBlocked says why a row has no main button, for Enter on it (B4).
+export function songRowBlocked(row, { readOnly = true, app = null } = {}) {
+  const name = String(row?.name || 'This one');
+  if (readOnly) return 'This Home is read-only right now, so nothing can be opened or set up here.';
+  if (row?.connection === 'needs_review')
+    return `${name} has a link to review first. Its pane says what changed.`;
+  if (row?.connection === 'connected')
+    return app?.name
+      ? `${name} is not in a format ${app.name} opens, so it cannot be opened from here.`
+      : `This Home has no app to open ${name} in.`;
+  return `${name} was not found at the last scan, so it cannot be set up now.`;
 }
 
 const DIGEST_SETUP_NOTES = {
@@ -1141,7 +1177,21 @@ export class ProjectLibraryPanel {
     document.getElementById('projectLibrarySort')?.addEventListener('change', event => {
       const direction = document.getElementById('projectLibraryDirection');
       if (event.currentTarget.value === 'last_saved' && direction) direction.value = 'desc';
+      // The Songs dialog has no Find button: a new order applies at once.
+      if (this.surface === 'songs') void this.search(false);
     });
+    if (this.surface === 'songs') {
+      document
+        .getElementById('projectLibraryDirection')
+        ?.addEventListener('change', () => void this.search(false));
+      const box = document.getElementById('projectLibrarySearch');
+      box?.addEventListener('input', () => this.scheduleTypingSearch());
+      box?.addEventListener('keydown', event => {
+        if (event.key !== 'Enter' || event.isComposing) return;
+        event.preventDefault(); // Enter opens; it never submits the filters.
+        void this.openFirstRow();
+      });
+    }
     document
       .getElementById('projectLibraryMore')
       ?.addEventListener('click', () => void this.search(true));
@@ -2839,6 +2889,8 @@ export class ProjectLibraryPanel {
       beside: trigger,
       shelfRoute,
       mount: this.dialog,
+      // The Home page's palette, which a sheet mounted outside it lacks.
+      tokensFrom: this.dialog ? document.querySelector?.('.ws-cmd') || null : null,
       onDone: () => void this.refresh()
     });
   }
@@ -3080,7 +3132,15 @@ export class ProjectLibraryPanel {
       );
   }
 
-  async search(more, { restoring = false } = {}) {
+  // A fresh search is remembered, so Enter can wait for the answer to what was
+  // typed (B4); a newer one supersedes it, and a late answer is dropped.
+  search(more, options = {}) {
+    const pending = this.runSearch(more, options);
+    if (!more) this.currentSearch = pending;
+    return pending;
+  }
+
+  async runSearch(more, { restoring = false, typing = false } = {}) {
     const tbody = document.getElementById('projectLibraryRows');
     if (!this.hasSongs || (!more && !tbody)) return false; // Team and settings has no list.
     if (more && (this.searchInFlight || !this.cursor)) return;
@@ -3097,7 +3157,8 @@ export class ProjectLibraryPanel {
         this.clearBrowserSelection('Selection cleared because the result scope changed.');
         this.browser.clear();
       }
-      tbody.replaceChildren();
+      // While someone types, the rows stay until the answer replaces them.
+      if (!typing) tbody.replaceChildren();
     }
     const generation = this.searchGeneration;
     const moreButton = document.getElementById('projectLibraryMore');
@@ -3108,13 +3169,23 @@ export class ProjectLibraryPanel {
     const query = this.browserQuery();
     const collectionRevision =
       this.collectionScope?.id === query.collectionID ? this.collectionScope.revision : '';
-    const params = libraryQuery({ ...query, collectionRevision, cursor: more ? this.cursor : '' });
+    const params = libraryQuery({
+      ...query,
+      collectionRevision,
+      cursor: more ? this.cursor : '',
+      folderSections: this.surface === 'songs'
+    });
     this.renderAppliedFilters(query);
     this.status('Loading saved projects…');
     try {
       const page = await this.request(`/projects?${params}`, { signal: turn.signal });
       if (generation !== this.searchGeneration || !turn.current()) return;
       if (this.state) this.state.provider_read_only = page.provider_read_only;
+      if (this.surface === 'songs') {
+        this.projectApp = page.project_app || null;
+        const hint = document.getElementById('projectLibrarySearchHint');
+        if (hint) hint.hidden = page.provider_read_only !== false;
+      }
       if (this.readOnly)
         this.clearBrowserSelection('Selection cleared because this library is read-only.');
       this.collectionScope = page.collection || null;
@@ -3252,10 +3323,106 @@ export class ProjectLibraryPanel {
         return cell;
       });
       const cells = [pick, name, stage, saved, ...read];
+      if (this.surface === 'songs') {
+        // The Songs dialog: the row's own Open or Set up (B9), and a press
+        // anywhere else on the row opens its pane (B10).
+        cells.push(this.rowActionCell(row));
+        tr.addEventListener('click', event => {
+          if (event.target?.closest?.('button, a, input, label, select')) return;
+          void this.details(row.id, inspect);
+        });
+      }
       for (const cell of cells) cell.setAttribute('role', 'cell');
       tr.append(...cells);
       tbody.append(tr);
     }
+  }
+
+  rowActionOptions() {
+    return { readOnly: this.readOnly, app: this.projectApp };
+  }
+
+  rowActionCell(row) {
+    const cell = node('td', 'project-library-row-action');
+    const action = songRowAction(row, this.rowActionOptions());
+    if (!action) return cell;
+    const button = node(
+      'button',
+      `modern-btn ${action.kind === 'open' ? 'modern-btn-primary' : 'modern-btn-secondary'}`,
+      action.label
+    );
+    button.type = 'button';
+    button.dataset.libraryRowAction = row.id;
+    button.setAttribute('aria-label', `${action.label}: ${row.name || 'this project'}`);
+    button.addEventListener('click', () => void this.runRowAction(row, button));
+    cell.append(button);
+    return cell;
+  }
+
+  // A row's main button: Open asks the Home to open the song in its app, with
+  // every check the one-press open makes; Set up starts the existing review,
+  // which sets nothing up until the owner confirms it.
+  async runRowAction(row, trigger = null) {
+    const action = songRowAction(row, this.rowActionOptions());
+    if (!action) {
+      this.status(songRowBlocked(row, this.rowActionOptions()));
+      return;
+    }
+    if (action.kind === 'setup') {
+      this.openSetupSheet(trigger, row.id);
+      return;
+    }
+    if (this.opening) return;
+    this.opening = true;
+    if (trigger) trigger.disabled = true;
+    this.status(openSongChecking(action.app));
+    try {
+      this.status(
+        await openSongInApp(this, {
+          entryId: row.id,
+          workspaceId: row.workspace_id,
+          app: action.app
+        })
+      );
+    } finally {
+      this.opening = false;
+      if (trigger?.isConnected) trigger.disabled = false;
+    }
+  }
+
+  // Enter in the search box (B4): what the first row's main button does, on the
+  // answer to what was typed. A pending search is finished first; a row with no
+  // main button says why and nothing happens.
+  async openFirstRow() {
+    if (this.typingTimer) {
+      clearTimeout(this.typingTimer);
+      this.typingTimer = null;
+      this.search(false, { typing: true });
+    }
+    let pending;
+    do {
+      pending = this.currentSearch;
+      await pending;
+    } while (pending !== this.currentSearch);
+    const row = this.rows[0];
+    if (!row) {
+      this.status('Nothing matches, so there is nothing to open.');
+      return;
+    }
+    const button = [...(document.querySelectorAll?.('[data-library-row-action]') || [])].find(
+      item => item.dataset.libraryRowAction === row.id
+    );
+    await this.runRowAction(row, button || null);
+  }
+
+  // The list narrows as the owner types (B3): one request once typing pauses,
+  // not one per keystroke.
+  scheduleTypingSearch() {
+    clearTimeout(this.typingTimer);
+    this.typingTimer = setTimeout(() => {
+      this.typingTimer = null;
+      void this.search(false, { typing: true });
+    }, TYPING_PAUSE_MS);
   }
 
   // Open one song in one click: its workspace is made (or the one it has is

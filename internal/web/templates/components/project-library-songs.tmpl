@@ -29,11 +29,13 @@
         <input id="projectLibraryView" type="hidden" value="all"><input id="projectLibraryCollection" type="hidden" value="">
         <label for="projectLibrarySearch">Search projects</label>
         <div class="project-library-toolbar-row">
-          <input id="projectLibrarySearch" class="form-control" type="search" maxlength="120" autocomplete="off" placeholder="Project name or next action">
-          <select id="projectLibrarySort" class="form-select" aria-label="Sort projects"><option value="name">Name</option><option value="last_saved">Last saved</option><option value="status">Status</option><option value="priority">Priority</option><option value="next_action">Next action</option><option value="sourced_activity">Saved-note activity</option><option value="scanned_at">Last scan</option></select>
-          <select id="projectLibraryDirection" class="form-select" aria-label="Sort direction"><option value="asc">Ascending</option><option value="desc">Descending</option></select>
-          <button class="modern-btn modern-btn-secondary" type="submit">Find</button>
+          <!-- The list narrows as you type; Enter does what the first row's
+               main button does (B3, B4). There is no Find button. -->
+          <input id="projectLibrarySearch" class="form-control" type="search" maxlength="120" autocomplete="off" placeholder="Project name or next action" aria-describedby="projectLibrarySearchHint">
+          <select id="projectLibrarySort" class="form-select" aria-label="Sort projects"><option value="name">Name</option><option value="last_saved" selected>Last saved</option><option value="status">Status</option><option value="priority">Priority</option><option value="next_action">Next action</option><option value="sourced_activity">Saved-note activity</option><option value="scanned_at">Last scan</option></select>
+          <select id="projectLibraryDirection" class="form-select" aria-label="Sort direction"><option value="asc">Ascending</option><option value="desc" selected>Descending</option></select>
         </div>
+        <p id="projectLibrarySearchHint" class="project-library-search-hint">Press Enter to open the first one.</p>
         <details class="project-library-filters"><summary>Filters</summary><div class="project-library-toolbar-row">
           <select id="projectLibraryStage" class="form-select" aria-label="Production stage"><option value="">All stages</option><option value="unknown">Stage unknown</option><option value="idea">Idea</option><option value="writing">Writing</option><option value="recording">Recording</option><option value="editing">Editing</option><option value="mixing">Mixing</option><option value="mastering">Mastering</option></select>
           <select id="projectLibraryFormat" class="form-select" aria-label="Observed project format"><option value="">All formats</option></select>
@@ -68,7 +70,7 @@
       <div id="projectLibraryBrowser" class="project-library-browser">
         <section id="projectLibraryResults" class="project-library-results" aria-label="Project results">
           <div id="projectLibraryListScroll" class="project-library-table-wrap" role="region" tabindex="0" aria-label="Project library results" aria-describedby="projectLibraryStatus">
-            <table class="project-library-table" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col"><span class="visually-hidden">Select for bulk actions</span></th><th role="columnheader" scope="col">Project</th><th id="projectLibraryStageColumn" role="columnheader" scope="col">Stage</th><th id="projectLibrarySavedColumn" role="columnheader" scope="col">Last saved</th><th id="projectLibraryTempoColumn" role="columnheader" scope="col" hidden>Tempo</th><th id="projectLibraryLengthColumn" role="columnheader" scope="col" hidden>Length</th><th id="projectLibraryTracksColumn" role="columnheader" scope="col" hidden>Tracks</th></tr></thead><tbody id="projectLibraryRows" role="rowgroup"></tbody></table>
+            <table class="project-library-table" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader" scope="col"><span class="visually-hidden">Select for bulk actions</span></th><th role="columnheader" scope="col">Project</th><th id="projectLibraryStageColumn" role="columnheader" scope="col">Stage</th><th id="projectLibrarySavedColumn" role="columnheader" scope="col">Last saved</th><th id="projectLibraryTempoColumn" role="columnheader" scope="col" hidden>Tempo</th><th id="projectLibraryLengthColumn" role="columnheader" scope="col" hidden>Length</th><th id="projectLibraryTracksColumn" role="columnheader" scope="col" hidden>Tracks</th><th class="project-library-action-column" role="columnheader" scope="col"><span class="visually-hidden">Open or set up</span></th></tr></thead><tbody id="projectLibraryRows" role="rowgroup"></tbody></table>
           </div>
           <p id="projectLibraryEmpty" class="project-library-empty" hidden>No projects match. Change your search or clear filters to return to the catalog.</p>
           <div class="project-library-footer"><span id="projectLibraryCount"></span><button id="projectLibraryMore" class="modern-btn modern-btn-secondary" type="button" hidden>More projects</button></div>

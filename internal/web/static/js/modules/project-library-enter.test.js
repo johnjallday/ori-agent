@@ -1,0 +1,224 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  ProjectLibraryPanel,
+  TYPING_PAUSE_MS,
+  libraryQuery,
+  songRowAction,
+  songRowBlocked
+} from './project-library.js';
+
+// Type a name and press Enter to open a song (home-songs-list B3, B4, B9).
+
+const app = { name: 'Studio', format: 'studio' };
+const setUp = {
+  id: 'a',
+  name: 'Night Drive',
+  connection: 'connected',
+  workspace_id: 'ws-a',
+  format: 'studio'
+};
+const notSetUp = {
+  id: 'b',
+  name: 'Glass Hours',
+  connection: 'catalog_only',
+  last_observed_availability: 'available'
+};
+
+test('a row offers the Open or Set up its row in Files offers', () => {
+  const writable = { readOnly: false, app };
+  assert.deepEqual(songRowAction(setUp, writable), {
+    kind: 'open',
+    label: 'Open in Studio',
+    app: 'Studio'
+  });
+  assert.deepEqual(songRowAction(notSetUp, writable), { kind: 'setup', label: 'Set up' });
+  assert.deepEqual(
+    songRowAction({ ...notSetUp, last_observed_availability: 'ambiguous' }, writable),
+    { kind: 'setup', label: 'Set up' },
+    'a folder with two project files is set up, which asks which one'
+  );
+  // No button: read-only, no app or another format, a link to review, not found.
+  assert.equal(songRowAction(setUp, { readOnly: true, app }), null);
+  assert.equal(songRowAction(notSetUp, { readOnly: true, app }), null);
+  assert.equal(songRowAction(setUp, { readOnly: false, app: null }), null);
+  assert.equal(songRowAction({ ...setUp, format: 'other' }, writable), null);
+  assert.equal(songRowAction({ ...setUp, workspace_id: '' }, writable), null);
+  assert.equal(songRowAction({ ...setUp, connection: 'needs_review' }, writable), null);
+  assert.equal(
+    songRowAction({ ...notSetUp, last_observed_availability: 'unavailable' }, writable),
+    null
+  );
+});
+
+test('a row with no button says why', () => {
+  assert.match(songRowBlocked(setUp, { readOnly: true, app }), /read-only/);
+  assert.match(
+    songRowBlocked({ ...setUp, connection: 'needs_review' }, { readOnly: false, app }),
+    /review/
+  );
+  assert.match(
+    songRowBlocked({ ...setUp, format: 'other' }, { readOnly: false, app }),
+    /format Studio/
+  );
+  assert.match(songRowBlocked(setUp, { readOnly: false, app: null }), /no app/);
+  assert.match(
+    songRowBlocked(
+      { ...notSetUp, last_observed_availability: 'unavailable' },
+      { readOnly: false, app }
+    ),
+    /not found at the last scan/
+  );
+});
+
+test('only the Songs dialog asks for the owner’s read with each song’s workspace', () => {
+  assert.equal(new URLSearchParams(libraryQuery({})).has('folder_sections'), false);
+  assert.equal(
+    new URLSearchParams(libraryQuery({ folderSections: true })).get('folder_sections'),
+    '1'
+  );
+});
+
+function songsPanel() {
+  globalThis.document = {
+    getElementById: () => null,
+    querySelector: () => null,
+    querySelectorAll: () => []
+  };
+  const panel = new ProjectLibraryPanel({
+    workspaceId: 'home',
+    workspaceSlug: 'h',
+    surface: 'songs'
+  });
+  panel.status = text => panel.messages.push(text);
+  panel.messages = [];
+  return panel;
+}
+
+test('typing sends one request when it pauses, not one per keystroke', async t => {
+  const prior = globalThis.document;
+  t.after(() => {
+    globalThis.document = prior;
+  });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const panel = songsPanel();
+  const searches = [];
+  panel.runSearch = async (more, options) => {
+    searches.push(options);
+    return true;
+  };
+  for (let i = 0; i < 5; i++) {
+    panel.scheduleTypingSearch();
+    t.mock.timers.tick(TYPING_PAUSE_MS - 10);
+  }
+  assert.equal(searches.length, 0);
+  t.mock.timers.tick(20);
+  assert.deepEqual(searches, [{ typing: true }]);
+});
+
+test('a late answer never replaces a newer one', async t => {
+  const prior = globalThis.document;
+  t.after(() => {
+    globalThis.document = prior;
+  });
+  const tbody = { replaceChildren() {}, append() {} };
+  const more = { hidden: false, disabled: false };
+  const count = { textContent: '' };
+  globalThis.document = {
+    getElementById: id =>
+      ({ projectLibraryRows: tbody, projectLibraryMore: more, projectLibraryCount: count })[id] ||
+      null,
+    querySelector: () => null,
+    querySelectorAll: () => []
+  };
+  const panel = new ProjectLibraryPanel({ workspaceId: 'home', surface: 'songs' });
+  panel.status = () => {};
+  panel.renderAppliedFilters = () => {};
+  panel.renderRows = () => {};
+  panel.saveBrowserNavigation = () => {};
+  const answers = [];
+  panel.request = (path, { signal }) =>
+    new Promise((resolve, reject) => {
+      answers.push({ path, resolve });
+      signal.addEventListener('abort', () =>
+        reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+      );
+    });
+  const slow = panel.search(false, { typing: true });
+  const fast = panel.search(false, { typing: true });
+  answers[1].resolve({ rows: [{ id: 'newer' }], total: 1, provider_read_only: false });
+  await fast;
+  answers[0].resolve({ rows: [{ id: 'older' }], total: 1, provider_read_only: false });
+  await slow.catch(() => {});
+  assert.deepEqual(
+    panel.rows.map(row => row.id),
+    ['newer']
+  );
+  assert.match(answers[0].path, /folder_sections=1/);
+});
+
+test('Enter waits for the answer to what was typed, then does what the first row offers', async t => {
+  const prior = globalThis.document;
+  t.after(() => {
+    globalThis.document = prior;
+  });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const panel = songsPanel();
+  panel.state = { provider_read_only: false };
+  panel.projectApp = app;
+  let release;
+  panel.runSearch = () =>
+    new Promise(resolve => {
+      release = () => {
+        panel.rows = [setUp, notSetUp];
+        resolve(true);
+      };
+    });
+  const opened = [];
+  panel.post = async (path, body) => {
+    opened.push({ path, body });
+    return { suppressed: true };
+  };
+  panel.scheduleTypingSearch(); // typed, not yet asked
+  const enter = panel.openFirstRow();
+  await Promise.resolve();
+  assert.deepEqual(opened, [], 'nothing opens before the answer');
+  release();
+  await enter;
+  assert.deepEqual(opened, [{ path: '/projects/a/open-in-app', body: { workspace_id: 'ws-a' } }]);
+  assert.match(panel.messages.at(-1), /Desktop launches are disabled/);
+});
+
+test('Enter on a song not set up starts the review and sets nothing up', async t => {
+  const prior = globalThis.document;
+  t.after(() => {
+    globalThis.document = prior;
+  });
+  const panel = songsPanel();
+  panel.state = { provider_read_only: false };
+  panel.projectApp = app;
+  panel.rows = [notSetUp];
+  const reviews = [];
+  panel.openSetupSheet = (trigger, entry) => reviews.push(entry);
+  panel.post = async () => assert.fail('Enter must not set anything up');
+  await panel.openFirstRow();
+  assert.deepEqual(reviews, ['b']);
+});
+
+test('Enter on a row that cannot be opened does nothing and says why; no match says so', async t => {
+  const prior = globalThis.document;
+  t.after(() => {
+    globalThis.document = prior;
+  });
+  const panel = songsPanel();
+  panel.state = { provider_read_only: true };
+  panel.projectApp = app;
+  panel.rows = [setUp];
+  panel.post = async () => assert.fail('a read-only Home opens nothing');
+  panel.openSetupSheet = () => assert.fail('a read-only Home sets nothing up');
+  await panel.openFirstRow();
+  assert.match(panel.messages.at(-1), /read-only/);
+  panel.rows = [];
+  await panel.openFirstRow();
+  assert.match(panel.messages.at(-1), /Nothing matches/);
+});

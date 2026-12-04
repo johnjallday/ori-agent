@@ -140,3 +140,81 @@ test('1.0 in a narrow window the dialog fills it and the pane replaces the list,
   await back.click();
   await expect(dialog.locator('#projectLibraryResults')).toBeVisible();
 });
+
+const rowNames = (page: Page) =>
+  dialogOf(page).locator('#projectLibraryRows > tr .project-library-name').allTextContents();
+
+async function openSongs(page: Page) {
+  await page.goto(home);
+  await songsButton(page).click();
+  await expect(dialogOf(page).locator('#projectLibraryRows > tr')).toHaveCount(8);
+}
+
+test('2.0 type a name and press Enter: the song opens in its app', async ({ page }) => {
+  const searches: string[] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (
+      url.pathname.endsWith('/assistant-program/library/projects') &&
+      url.searchParams.get('text')
+    )
+      searches.push(url.searchParams.get('text') || '');
+  });
+  await openSongs(page);
+  const dialog = dialogOf(page);
+  // Newest save first, and no Find button (B3, B5).
+  expect((await rowNames(page))[0]).toBe('Night Drive');
+  await expect(dialog.getByRole('button', { name: 'Find' })).toHaveCount(0);
+  // Each row has its Open or Set up (B9).
+  await expect(dialog.getByRole('button', { name: 'Open in REAPER: Night Drive' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Set up: Glass Hours' })).toBeVisible();
+  await shot(page, '2-row-buttons');
+  // The list narrows as you type, with one request when typing pauses.
+  await dialog.locator('#projectLibrarySearch').pressSequentially('pap', { delay: 40 });
+  await expect(dialog.locator('#projectLibraryRows > tr')).toHaveCount(1);
+  expect(await rowNames(page)).toEqual(['Paper Moons']);
+  expect(searches).toEqual(['pap']);
+  await shot(page, '2-typed');
+  await page.keyboard.press('Enter');
+  await expect(dialog.locator('#projectLibraryStatus')).toHaveText(
+    'Request verified. Desktop launches are disabled in this sandbox.'
+  );
+  await shot(page, '2-enter-opened');
+});
+
+test('2.0 Enter on a song not set up starts the review and sets nothing up', async ({ page }) => {
+  const writes = libraryWrites(page);
+  await openSongs(page);
+  const dialog = dialogOf(page);
+  await dialog.locator('#projectLibrarySearch').fill('glass');
+  await expect(dialog.locator('#projectLibraryRows > tr')).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  // The existing review, reachable inside the dialog.
+  const sheet = dialog.locator('[data-library-sheet]');
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole('heading', { level: 2 })).toContainText('Set up projects from');
+  await shot(page, '2-enter-review');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  expect(writes).toEqual([]);
+});
+
+test('2.0 a press on a row outside its button opens its pane; Enter with no match says so', async ({
+  page
+}) => {
+  await openSongs(page);
+  const dialog = dialogOf(page);
+  await dialog
+    .locator('#projectLibraryRows > tr', { hasText: 'Static Bloom' })
+    .locator('td')
+    .nth(3)
+    .click();
+  await expect(dialog.locator('#projectLibraryPaneTitle')).toHaveText('Static Bloom');
+  await dialog.locator('#projectLibrarySearch').fill('no such song');
+  await expect(dialog.locator('#projectLibraryEmpty')).toBeVisible();
+  await dialog.locator('#projectLibrarySearch').press('Enter');
+  await expect(dialog.locator('#projectLibraryStatus')).toHaveText(
+    'Nothing matches, so there is nothing to open.'
+  );
+});
