@@ -421,6 +421,81 @@ th[aria-sort="descending"] .project-library-sort::after {
   display: block;
   color: var(--text-secondary);
 }
+/* Group by and the list's headings (home-songs-group). A heading is a native
+   button across the row that says whether it is open; its count is the whole
+   filtered list's. */
+.project-library-group-by {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+.project-library-group-by label {
+  margin: 0;
+  color: var(--text-secondary);
+}
+.project-library-songs .project-library-table tbody tr.project-library-heading-row {
+  cursor: default;
+}
+.project-library-heading-cell {
+  padding: var(--space-3) 0 var(--space-1);
+  border-bottom: 1px solid var(--border-color);
+  background: var(--surface-solid);
+}
+/* Inline parts with real spaces between them (not a flex row), so the
+   button's accessible name keeps its words apart. */
+.project-library-heading {
+  display: block;
+  width: 100%;
+  border: 0;
+  padding: var(--space-1) var(--space-2);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.project-library-heading:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+/* The chevron is seen, not read: aria-expanded says it. */
+.project-library-heading::before {
+  content: "▸" / "";
+  display: inline-block;
+  width: 1ch;
+  margin-right: var(--space-2);
+  color: var(--text-secondary);
+}
+.project-library-heading-place,
+.project-library-heading-count {
+  margin-left: var(--space-2);
+}
+.project-library-heading[aria-expanded="true"]::before {
+  content: "▾" / "";
+}
+.project-library-heading-label {
+  font-weight: 600;
+  font-size: 1.0625rem;
+}
+.project-library-heading-count {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+/* The linked folder of a folder heading that shares its name, as in Files. */
+.project-library-heading-place {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+.project-library-heading[aria-busy="true"] .project-library-heading-count::after {
+  content: " · loading…" / "";
+}
+.project-library-songs .project-library-table tbody tr.project-library-heading-more {
+  cursor: default;
+}
+.project-library-heading-more td {
+  padding: var(--space-2) 0 var(--space-3);
+}
 /* A lowest and highest value for each number column (B8). */
 .project-library-ranges {
   display: flex;
@@ -456,6 +531,20 @@ th[aria-sort="descending"] .project-library-sort::after {
   width: 6.5rem;
 }
 @media (max-width: 600px) {
+  /* A heading and a heading's More span the whole stacked row. */
+  .project-library-browser .project-library-table tbody tr.project-library-heading-row,
+  .project-library-browser .project-library-table tbody tr.project-library-heading-more {
+    display: block;
+    padding: 0;
+  }
+  .project-library-browser .project-library-table tr.project-library-heading-row th,
+  .project-library-browser .project-library-table tr.project-library-heading-more td {
+    display: block;
+    width: 100%;
+  }
+  .project-library-browser .project-library-table tr.project-library-heading-more td::before {
+    content: none;
+  }
   .project-library-songs .project-library-table td.project-library-row-action::before {
     content: none;
   }

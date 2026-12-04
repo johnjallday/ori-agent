@@ -13,7 +13,10 @@ export const LIBRARY_FILTERS = {
   availability: 'projectLibraryAvailability',
   priority: 'projectLibraryPriority',
   sort: 'projectLibrarySort',
-  direction: 'projectLibraryDirection'
+  direction: 'projectLibraryDirection',
+  // The Songs dialog's "Group by" (home-songs-group): an arrangement like the
+  // sort, never one of the filters the applied line names or Clear empties.
+  group: 'projectLibraryGroup'
 };
 const id = value => typeof value === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/.test(value);
 export const LIBRARY_VIEWS = {
@@ -38,7 +41,8 @@ const choices = {
     'sourced_activity',
     'scanned_at'
   ],
-  direction: ['asc', 'desc']
+  direction: ['asc', 'desc'],
+  group: ['', 'year', 'folder']
 };
 
 // A Home's declared column, by its ID: the server checks the Home declares it.

@@ -42,6 +42,17 @@ type Search struct {
 	Ranges   []ColumnRange `json:"ranges,omitempty"`
 	PageSize int           `json:"page_size,omitempty"`
 	Cursor   string        `json:"cursor,omitempty"`
+	// Group puts the list under headings (GroupYear); Heading names the one
+	// whose songs a page carries. Both are part of the query, so a page cursor
+	// carries them. TimeZone is the viewer's IANA zone a year is read in.
+	// Only the owner's own read groups (QueryFolderSections).
+	Group    string `json:"group,omitempty"`
+	Heading  string `json:"heading,omitempty"`
+	TimeZone string `json:"time_zone,omitempty"`
+	// Song asks a grouped first page for the heading that holds this entry,
+	// running on to the page that shows it. Like Cursor it places a page and
+	// is not part of the query.
+	Song string `json:"song,omitempty"`
 }
 
 // ColumnRange is one number column's lowest and highest value, inclusive.
@@ -143,6 +154,13 @@ type SearchPage struct {
 	Revision         int64           `json:"revision"`
 	NextCursor       string          `json:"next_cursor,omitempty"`
 	ProviderReadOnly bool            `json:"provider_read_only"`
+	// A grouped answer (home-songs-group): its grouping, every heading of the
+	// whole filtered list with its count, and the heading whose songs Rows
+	// are (empty when the named heading holds none now). Total is still the
+	// whole list, so the counts add up to it.
+	Group   string        `json:"group,omitempty"`
+	Groups  []SearchGroup `json:"groups,omitempty"`
+	Heading string        `json:"heading,omitempty"`
 }
 
 // Detail deliberately excludes absolute grant paths, child workspace state,
@@ -358,6 +376,9 @@ func (q *Search) normalize(doc Document) error {
 	if err := normalizeRanges(q); err != nil {
 		return err
 	}
+	if err := normalizeGroup(q); err != nil {
+		return err
+	}
 	switch q.Stage {
 	case "", "unknown", "idea", "writing", "recording", "editing", "mixing", "mastering":
 	default:
@@ -448,7 +469,7 @@ func normalizeRanges(q *Search) error {
 }
 
 func queryDigest(q Search) string {
-	q.Cursor = ""
+	q.Cursor, q.Song = "", ""
 	encoded, _ := json.Marshal(q) // Pure typed value with no custom marshalers.
 	value := sha256.Sum256(encoded)
 	return hex.EncodeToString(value[:])
@@ -492,10 +513,17 @@ func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage,
 	if err := query.normalize(doc); err != nil {
 		return SearchPage{}, err
 	}
-	digest := queryDigest(query)
-	if withSections {
-		digest = "sections:" + digest
+	// An agent's search never groups: grouping is the owner's list only.
+	if query.Group != "" && !withSections {
+		return SearchPage{}, ErrConflict
 	}
+	digestOf := func(q Search) string {
+		if withSections {
+			return "sections:" + queryDigest(q)
+		}
+		return queryDigest(q)
+	}
+	digest := digestOf(query)
 	var cursor pageCursor
 	if query.Cursor != "" {
 		cursor, err = decodeCursor(query.Cursor, doc.Revision, digest)
@@ -536,6 +564,11 @@ func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage,
 	newest := newestCompleteScans(doc)
 	rows := make([]SearchRow, 0, len(doc.Entries))
 	index := doc.readingIndex()
+	// Each song's folder heading, by entry ID, when grouped by folder.
+	var folders map[string]*FolderSection
+	if query.Group == GroupFolder {
+		folders = map[string]*FolderSection{}
+	}
 	for _, entry := range doc.Entries {
 		if (members != nil && !members[entry.ID]) || index.leftOut(entry) {
 			continue
@@ -562,11 +595,34 @@ func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage,
 		row.Moved = moveNote(entry, newest, roots, inactive, query.RootID)
 		if query.matches(row, entry) {
 			rows = append(rows, row)
+			if folders != nil {
+				if section := sourceSection(folderHeadingSource(entry, roots, inactive, query.RootID), roots, index); section != nil {
+					folders[entry.ID] = section
+				}
+			}
 		}
 	}
 	sort.Slice(rows, func(i, j int) bool { return searchLess(rows[i], rows[j], query.Sort, query.Direction) })
-	page := SearchPage{Collection: collection, Rows: make([]SearchRow, 0, query.PageSize), Total: len(rows),
+	page := SearchPage{Collection: collection, Rows: []SearchRow{}, Total: len(rows),
 		Revision: doc.Revision, ProviderReadOnly: !state.PluginAvailable}
+	if query.Group != "" {
+		if err := groupedPage(&page, rows, query, cursor, digestOf, folders); err != nil {
+			return SearchPage{}, err
+		}
+		return page, nil
+	}
+	page.Rows, page.NextCursor, err = pageOf(rows, query, cursor, digest, doc.Revision, -1)
+	if err != nil {
+		return SearchPage{}, err
+	}
+	return page, nil
+}
+
+// pageOf is one page of sorted rows: the PageSize rows after the cursor's row
+// (a cursor whose row is gone is refused), and the cursor for the next page
+// under digest. through, when not negative, is the index of a row a first page
+// runs on to show, by whole pages and for at most maxThroughPages of them.
+func pageOf(rows []SearchRow, query Search, cursor pageCursor, digest string, revision int64, through int) ([]SearchRow, string, error) {
 	start := 0
 	if cursor.LastID != "" {
 		start = -1
@@ -577,23 +633,23 @@ func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage,
 			}
 		}
 		if start < 0 {
-			return SearchPage{}, ErrConflict
+			return nil, "", ErrConflict
 		}
 	}
-	end := start + query.PageSize
-	if end > len(rows) {
-		end = len(rows)
+	end := min(start+query.PageSize, len(rows))
+	if start == 0 && through >= end && through < maxThroughPages*query.PageSize {
+		end = min((through/query.PageSize+1)*query.PageSize, len(rows))
 	}
-	page.Rows = append(page.Rows, rows[start:end]...)
-	if end < len(rows) {
-		encoded, err := json.Marshal(pageCursor{Revision: doc.Revision, Query: digest, LastID: rows[end-1].ID,
-			LastKey: searchKey(rows[end-1], query.Sort)})
-		if err != nil {
-			return SearchPage{}, ErrCorrupt
-		}
-		page.NextCursor = base64.RawURLEncoding.EncodeToString(encoded)
+	shown := append(make([]SearchRow, 0, end-start), rows[start:end]...)
+	if end == len(rows) {
+		return shown, "", nil
 	}
-	return page, nil
+	encoded, err := json.Marshal(pageCursor{Revision: revision, Query: digest, LastID: rows[end-1].ID,
+		LastKey: searchKey(rows[end-1], query.Sort)})
+	if err != nil {
+		return nil, "", ErrCorrupt
+	}
+	return shown, base64.RawURLEncoding.EncodeToString(encoded), nil
 }
 
 // setGroup names the row's group from the reading of its one usable source.

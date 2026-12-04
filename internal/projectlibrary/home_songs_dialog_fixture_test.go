@@ -15,8 +15,10 @@ import (
 )
 
 // homeSongsDialogFixtureSongs are the Songs dialog demo's songs
-// (home-songs-list): two albums under one linked folder, staggered saves, the
-// numbers learned for all but one, and two songs set up.
+// (home-songs-list, home-songs-group): two albums of six under one linked
+// folder and two songs loose in it (no group), saves staggered over at least
+// three years (400 and 750 days back), the numbers learned for all but one,
+// and three songs set up, one of them saved a year or more ago.
 var homeSongsDialogFixtureSongs = []struct {
 	group, name            string
 	tempo, length          float64
@@ -31,6 +33,14 @@ var homeSongsDialogFixtureSongs = []struct {
 	{group: "Album Two", name: "Late Signal", tempo: 140, length: 176, tracks: 9, daysAgo: 30},
 	{group: "Album Two", name: "Rough Sketch", daysAgo: 45, noFacts: true},
 	{group: "Album One", name: "Second Wind", tempo: 105, length: 3725, tracks: 27, daysAgo: 90},
+	{group: "Album One", name: "Harbor Lights", tempo: 118, length: 204, tracks: 24, daysAgo: 400, setUp: true},
+	{group: "Album Two", name: "Neon Rain", tempo: 126, length: 233, tracks: 30, daysAgo: 410},
+	{group: "Album One", name: "Old Radio", tempo: 92, length: 198, tracks: 16, daysAgo: 750},
+	{group: "Album Two", name: "Dust Motes", tempo: 101, length: 262, tracks: 20, daysAgo: 760},
+	// Both loose songs are below 100 BPM, so a Tempo range of 100 to 130
+	// leaves "Not in a folder" with none (home-songs-group acceptance step 7).
+	{name: "Loose Idea", tempo: 96, length: 95, tracks: 6, daysAgo: 2},
+	{name: "Voice Memo", tempo: 84, length: 61, tracks: 3, daysAgo: 420},
 }
 
 // TestExportHomeSongsDialogFixture exports a Music Production Home for the
@@ -122,6 +132,9 @@ func TestExportHomeSongsDialogFixture(t *testing.T) {
 	var linked []string
 	for i, song := range homeSongsDialogFixtureSongs {
 		rel := filepath.Join("Albums", song.group, song.name)
+		if song.group == "" {
+			rel = song.name // loose in the linked folder, under no album
+		}
 		dir := filepath.Join(source, rel)
 		file := song.name + ".rpp"
 		if err = os.MkdirAll(dir, 0o750); err != nil {

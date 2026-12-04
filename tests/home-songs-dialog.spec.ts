@@ -11,7 +11,13 @@ import { mkdirSync } from 'node:fs';
 // Model-free. Screenshots go to the feature's evidence folder.
 
 const sandbox = process.env.ORI_HOME_SONGS_DIALOG_SANDBOX || '';
-const evidence = 'tasks/evidence-home-songs-list';
+const evidence = 'tasks/evidence-home-songs-group/spec';
+// The fixture's songs (TestExportHomeSongsDialogFixture): six in each of two
+// albums and two loose, last saved in three years.
+const SONGS = 14;
+// An Open checks the project and the app's signature before the sandbox
+// suppresses the launch: several seconds, more with parallel workers.
+const OPEN_CHECK = { timeout: 20_000 };
 const home = '/workspaces/music-production-home';
 test.skip(!sandbox, 'Requires the seeded Songs demo (scripts/home-songs-demo.sh)');
 test.beforeAll(() => mkdirSync(evidence, { recursive: true }));
@@ -41,7 +47,7 @@ test('1.0 the Songs button is on every tab and opens the whole list in a dialog'
   const writes = libraryWrites(page);
   await page.goto(home);
   const button = songsButton(page);
-  await expect(button).toHaveText(/^\s*Songs\s*8\s*$/);
+  await expect(button).toHaveText(/^\s*Songs\s*14\s*$/);
   for (const tab of ['Overview', 'Map', 'Tickets', 'Files']) {
     await page
       .locator(`[data-cmd-view-mode]`, { hasText: new RegExp(`^${tab}`) })
@@ -54,8 +60,8 @@ test('1.0 the Songs button is on every tab and opens the whole list in a dialog'
   await button.click();
   const dialog = dialogOf(page);
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator('#projectLibraryTitle')).toHaveText(/^\s*Songs\s*8\s*$/);
-  await expect(dialog.locator('#projectLibraryRows > tr')).toHaveCount(8);
+  await expect(dialog.locator('#projectLibraryTitle')).toHaveText(/^\s*Songs\s*14\s*$/);
+  await expect(dialog.locator('#projectLibraryRows > tr')).toHaveCount(SONGS);
   await expect(dialog.locator('#projectLibrarySearch')).toBeFocused();
   // What moved with the list: views, Collections, filters, selection.
   await expect(dialog.getByRole('group', { name: 'Project views' })).toBeVisible();
@@ -127,7 +133,7 @@ test('1.0 in a narrow window the dialog fills it and the pane replaces the list,
   await page.goto(home);
   await songsButton(page).click();
   const dialog = dialogOf(page);
-  await expect(dialog.locator('#projectLibraryRows > tr')).toHaveCount(8);
+  await expect(dialog.locator('#projectLibraryRows > tr')).toHaveCount(SONGS);
   const box = await dialog.boundingBox();
   expect(box?.width).toBeGreaterThanOrEqual(388);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
@@ -147,7 +153,7 @@ const rowNames = (page: Page) =>
 async function openSongs(page: Page) {
   await page.goto(home);
   await songsButton(page).click();
-  await expect(dialogOf(page).locator('#projectLibraryRows > tr')).toHaveCount(8);
+  await expect(dialogOf(page).locator('#projectLibraryRows > tr')).toHaveCount(SONGS);
 }
 
 test('2.0 type a name and press Enter: the song opens in its app', async ({ page }) => {
@@ -177,7 +183,8 @@ test('2.0 type a name and press Enter: the song opens in its app', async ({ page
   await shot(page, '2-typed');
   await page.keyboard.press('Enter');
   await expect(dialog.locator('#projectLibraryStatus')).toHaveText(
-    'Request verified. Desktop launches are disabled in this sandbox.'
+    'Request verified. Desktop launches are disabled in this sandbox.',
+    OPEN_CHECK
   );
   await shot(page, '2-enter-opened');
 });
@@ -246,11 +253,17 @@ test('3.0 the columns are Name and the Home’s own; a heading sorts, and again 
   await expect
     .poll(() => rowNames(page))
     .toEqual([
+      'Voice Memo',
       'Static Bloom',
+      'Old Radio',
+      'Loose Idea',
       'Glass Hours',
+      'Dust Motes',
       'Second Wind',
       'Low Tide',
+      'Harbor Lights',
       'Night Drive',
+      'Neon Rain',
       'Paper Moons',
       'Late Signal',
       'Rough Sketch'
@@ -263,11 +276,17 @@ test('3.0 the columns are Name and the Home’s own; a heading sorts, and again 
     .toEqual([
       'Late Signal',
       'Paper Moons',
+      'Neon Rain',
       'Night Drive',
+      'Harbor Lights',
       'Low Tide',
       'Second Wind',
+      'Dust Motes',
       'Glass Hours',
+      'Loose Idea',
+      'Old Radio',
       'Static Bloom',
+      'Voice Memo',
       'Rough Sketch'
     ]);
   await expect(
@@ -288,13 +307,21 @@ test('3.0 a lowest and a highest Tempo keep only the songs in that range, and ar
   await dialog.getByRole('textbox', { name: 'Lowest Tempo' }).fill('100');
   await dialog.getByRole('textbox', { name: 'Highest Tempo' }).fill('130');
   await dialog.getByRole('button', { name: 'Apply filters' }).click();
-  await expect.poll(() => rowNames(page)).toEqual(['Night Drive', 'Low Tide', 'Second Wind']);
+  const inRange = [
+    'Night Drive',
+    'Low Tide',
+    'Second Wind',
+    'Harbor Lights',
+    'Neon Rain',
+    'Dust Motes'
+  ];
+  await expect.poll(() => rowNames(page)).toEqual(inRange);
   await expect(dialog.locator('#projectLibraryApplied')).toHaveText('Tempo 100–130');
   await shot(page, '3-tempo-range');
   // Remembered across a reload, like the other filters (B11).
   await page.reload();
   await songsButton(page).click();
-  await expect.poll(() => rowNames(page)).toEqual(['Night Drive', 'Low Tide', 'Second Wind']);
+  await expect.poll(() => rowNames(page)).toEqual(inRange);
   await expect(rangeInput(page, 'tempo_bpm', 'min')).toHaveValue('100');
   await expect(rangeInput(page, 'tempo_bpm', 'max')).toHaveValue('130');
 });
@@ -347,7 +374,7 @@ test('3.0 a lowest above the highest says so and asks for nothing', async ({ pag
     'The lowest Tempo is above the highest.'
   );
   await expect(dialog.getByRole('textbox', { name: 'Lowest Tempo' })).toBeFocused();
-  await expect(dialog.locator('#projectLibraryRows > tr')).toHaveCount(8);
+  await expect(dialog.locator('#projectLibraryRows > tr')).toHaveCount(SONGS);
   expect(searches).toEqual([]);
 });
 
@@ -386,4 +413,272 @@ test('4.0 a link to a folder control still lands on Team and settings', async ({
   await page.goto(`${home}/assistant#projectLibrarySongDetails`);
   await expect(page.locator('#projectLibrarySongDetailsTitle')).toBeFocused();
   await expect(dialogOf(page)).toHaveCount(0);
+});
+
+// Group by (tasks/tasks-home-songs-group.md). The years depend on when the
+// fixture was seeded, so the year tests check the order and the counts, not
+// which years; the folders are fixed.
+const headings = (page: Page) => dialogOf(page).locator('[data-library-heading]');
+const headingButton = (page: Page, id: string) =>
+  dialogOf(page).locator(`[data-library-heading="${id}"]`);
+const songRows = (page: Page) =>
+  dialogOf(page).locator('#projectLibraryRows > tr:not(.project-library-heading-row)');
+const headingIDs = (page: Page) =>
+  headings(page).evaluateAll(buttons =>
+    buttons.map(button => button.getAttribute('data-library-heading') || '')
+  );
+const headingCounts = async (page: Page) =>
+  (await dialogOf(page).locator('.project-library-heading-count').allTextContents()).map(text =>
+    Number.parseInt(text, 10)
+  );
+const headingLabels = (page: Page) =>
+  dialogOf(page).locator('.project-library-heading-label').allTextContents();
+const groupBy = (page: Page, value: '' | 'year' | 'folder') =>
+  dialogOf(page).getByLabel('Group by').selectOption(value);
+const libraryAPI = '/api/workspaces/songs-home/assistant-program/library';
+
+// One song's saved status and fields revision, read the way the page reads it.
+async function songFields(page: Page, entry: string) {
+  return page.evaluate(
+    async ([api, id]) => {
+      const body = await (await fetch(`${api}/projects/${id}`)).json();
+      const row = (body.data || body).row;
+      return { status: row.status as string, revision: row.fields_revision as number };
+    },
+    [libraryAPI, entry]
+  );
+}
+
+// A status edit from outside the list, as another tab or the manager makes one.
+async function setStatusFromOutside(page: Page, entry: string, status: string) {
+  const { revision } = await songFields(page, entry);
+  const code = await page.evaluate(
+    async ([api, id, value, at]) =>
+      (
+        await fetch(`${api}/projects/fields/bulk`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            entries: [{ entry_id: id, if_fields_revision: Number(at) }],
+            patch: { status: value },
+            idempotency_key: `spec-${id}-${Date.now()}`
+          })
+        })
+      ).status,
+    [libraryAPI, entry, status, String(revision)]
+  );
+  expect(code).toBe(200);
+}
+
+test('5.0 Group by Year: a heading per year, newest first and open, counts adding up', async ({
+  page
+}) => {
+  const writes = libraryWrites(page);
+  await openSongs(page);
+  const dialog = dialogOf(page);
+  await expect(dialog.getByLabel('Group by')).toHaveValue('');
+  await expect(headings(page)).toHaveCount(0);
+  await groupBy(page, 'year');
+  await expect(headings(page)).toHaveCount(3);
+  const ids = await headingIDs(page);
+  expect(ids.map(Number)).toEqual(ids.map(Number).sort((a, b) => b - a));
+  const counts = await headingCounts(page);
+  expect(counts.reduce((sum, n) => sum + n, 0)).toBe(SONGS);
+  await expect(headingButton(page, ids[0])).toHaveAttribute('aria-expanded', 'true');
+  for (const id of ids.slice(1))
+    await expect(headingButton(page, id)).toHaveAttribute('aria-expanded', 'false');
+  // A heading's name says its year and count.
+  await expect(headingButton(page, ids[0])).toHaveAccessibleName(`${ids[0]} ${counts[0]} songs`);
+  await expect(songRows(page)).toHaveCount(counts[0]);
+  await expect(dialog.locator('#projectLibraryCount')).toHaveText(
+    `${counts[0]} of ${SONGS} projects`
+  );
+  await shot(page, '5-year');
+  // Opening another heading reads its songs; closing it forgets them.
+  await headingButton(page, ids[2]).click();
+  await expect(headingButton(page, ids[2])).toHaveAttribute('aria-expanded', 'true');
+  await expect(songRows(page)).toHaveCount(counts[0] + counts[2]);
+  await headingButton(page, ids[2]).click();
+  await expect(songRows(page)).toHaveCount(counts[0]);
+  expect(writes).toEqual([]);
+});
+
+test('5.0 a link to a song opens its year with the row shown, and Open works under it', async ({
+  page
+}) => {
+  await openSongs(page);
+  await groupBy(page, 'year');
+  await expect(headings(page)).toHaveCount(3);
+  await page.goto(`${home}?panel=songs&song=harbor-lights`);
+  const dialog = dialogOf(page);
+  await expect(dialog.locator('#projectLibraryPaneTitle')).toHaveText('Harbor Lights');
+  await expect(dialog.getByLabel('Group by')).toHaveValue('year');
+  await expect(dialog.locator('[data-library-heading][aria-expanded="true"]')).toHaveCount(1);
+  await expect(songRows(page).filter({ hasText: 'Harbor Lights' })).toBeVisible();
+  await shot(page, '5-link-heading');
+  await dialog.getByRole('button', { name: 'Open in REAPER: Harbor Lights' }).click();
+  await expect(dialog.locator('#projectLibraryStatus')).toHaveText(
+    'Request verified. Desktop launches are disabled in this sandbox.',
+    OPEN_CHECK
+  );
+});
+
+test('5.0 songs ticked under two headings take one status edit, and Undo puts both back', async ({
+  page
+}) => {
+  await openSongs(page);
+  const dialog = dialogOf(page);
+  await groupBy(page, 'year');
+  await expect(headings(page)).toHaveCount(3);
+  for (const id of (await headingIDs(page)).slice(1)) await headingButton(page, id).click();
+  await expect(dialog.locator('[data-library-heading][aria-expanded="true"]')).toHaveCount(3);
+  await dialog.getByRole('checkbox', { name: 'Select Night Drive' }).check();
+  await dialog.getByRole('checkbox', { name: 'Select Harbor Lights' }).check();
+  await dialog.locator('#projectLibraryBulkStatus').selectOption('complete');
+  await expect(dialog.locator('#projectLibraryBulkResultText')).toHaveText(
+    'Set status to Complete for 2 songs'
+  );
+  // The re-read keeps every heading open.
+  await expect(dialog.locator('[data-library-heading][aria-expanded="true"]')).toHaveCount(3);
+  expect((await songFields(page, 'night-drive')).status).toBe('complete');
+  expect((await songFields(page, 'harbor-lights')).status).toBe('complete');
+  await shot(page, '5-bulk-two-headings');
+  await dialog.locator('#projectLibraryBulkUndo').click();
+  await expect(dialog.locator('#projectLibraryBulkResultText')).toHaveText(
+    'Undid: restored 2 songs'
+  );
+  expect((await songFields(page, 'night-drive')).status).toBe('unknown');
+  expect((await songFields(page, 'harbor-lights')).status).toBe('unknown');
+});
+
+test('5.0 typing makes the list flat and Enter opens; clearing brings the headings back', async ({
+  page
+}) => {
+  await openSongs(page);
+  const dialog = dialogOf(page);
+  await groupBy(page, 'year');
+  await expect(headings(page)).toHaveCount(3);
+  await dialog.locator('#projectLibrarySearch').pressSequentially('harbor', { delay: 30 });
+  await expect(headings(page)).toHaveCount(0);
+  await expect(songRows(page)).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(dialog.locator('#projectLibraryStatus')).toHaveText(
+    'Request verified. Desktop launches are disabled in this sandbox.',
+    OPEN_CHECK
+  );
+  await dialog.locator('#projectLibrarySearch').fill('');
+  await expect(headings(page)).toHaveCount(3);
+});
+
+test('5.0 Group by Folder: the folders Files shows, by name, then the loose songs', async ({
+  page
+}) => {
+  await openSongs(page);
+  const dialog = dialogOf(page);
+  await groupBy(page, 'folder');
+  await expect
+    .poll(() => headingLabels(page))
+    .toEqual(['Album One', 'Album Two', 'Not in a folder']);
+  expect(await headingCounts(page)).toEqual([6, 6, 2]);
+  await expect(dialog.locator('.project-library-heading-place')).toHaveCount(0);
+  await shot(page, '5-folder');
+  // A Tempo range: the counts shrink, and the loose songs' heading is gone.
+  await dialog.locator('.project-library-filters > summary').click();
+  await dialog.getByRole('textbox', { name: 'Lowest Tempo' }).fill('100');
+  await dialog.getByRole('textbox', { name: 'Highest Tempo' }).fill('130');
+  await dialog.getByRole('button', { name: 'Apply filters' }).click();
+  await expect.poll(() => headingLabels(page)).toEqual(['Album One', 'Album Two']);
+  expect(await headingCounts(page)).toEqual([4, 2]);
+  await expect(dialog.locator('#projectLibraryApplied')).toHaveText('Tempo 100–130');
+  await shot(page, '5-folder-tempo');
+  // Closed and opened again: Folder is still chosen, its first heading open.
+  await page.keyboard.press('Escape');
+  await songsButton(page).click();
+  await expect(dialog.getByLabel('Group by')).toHaveValue('folder');
+  await expect.poll(() => headingLabels(page)).toEqual(['Album One', 'Album Two']);
+  await expect(dialog.locator('[data-library-heading][aria-expanded="true"]')).toHaveCount(1);
+});
+
+test('5.0 by keyboard alone a heading opens and closes and keeps focus', async ({ page }) => {
+  await openSongs(page);
+  await groupBy(page, 'year');
+  await expect(headings(page)).toHaveCount(3);
+  const second = headings(page).nth(1);
+  await second.focus();
+  await page.keyboard.press('Enter');
+  await expect(second).toHaveAttribute('aria-expanded', 'true');
+  await expect(headings(page).nth(1)).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(headings(page).nth(1)).toHaveAttribute('aria-expanded', 'false');
+  await expect(headings(page).nth(1)).toBeFocused();
+});
+
+test('5.0 in a narrow window the headings span the list and nothing scrolls sideways', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openSongs(page);
+  await groupBy(page, 'folder');
+  await expect(headings(page)).toHaveCount(3);
+  const box = await headings(page).first().boundingBox();
+  expect(box?.width).toBeGreaterThan(300);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await shot(page, '5-narrow-folder');
+});
+
+test('5.0 when the list changed after its headings were counted, it is read again', async ({
+  page
+}) => {
+  await openSongs(page);
+  const dialog = dialogOf(page);
+  await groupBy(page, 'year');
+  await expect(headings(page)).toHaveCount(3);
+  const oldest = (await headingIDs(page))[2];
+  await setStatusFromOutside(page, 'dust-motes', 'active');
+  try {
+    await headingButton(page, oldest).click();
+    await expect(dialog.locator('#projectLibraryStatus')).toHaveText(
+      'The list changed while it was open, so it was read again.'
+    );
+    await expect(headingButton(page, oldest)).toHaveAttribute('aria-expanded', 'true');
+    await expect(headingButton(page, oldest)).toBeFocused();
+    await expect(songRows(page).filter({ hasText: 'Dust Motes' })).toBeVisible();
+  } finally {
+    await setStatusFromOutside(page, 'dust-motes', '');
+  }
+});
+
+test('5.0 nothing matches: the empty line and no headings', async ({ page }) => {
+  await openSongs(page);
+  const dialog = dialogOf(page);
+  await groupBy(page, 'year');
+  await expect(headings(page)).toHaveCount(3);
+  await dialog.locator('.project-library-filters > summary').click();
+  await dialog.getByRole('textbox', { name: 'Lowest Tempo' }).fill('300');
+  await dialog.getByRole('button', { name: 'Apply filters' }).click();
+  await expect(dialog.locator('#projectLibraryEmpty')).toBeVisible();
+  await expect(headings(page)).toHaveCount(0);
+});
+
+test('5.0 a Home that cannot be written still groups, with no tick boxes', async ({ page }) => {
+  const readOnly = async (route: import('@playwright/test').Route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const data = body.data || body;
+    data.provider_read_only = true;
+    await route.fulfill({ response, json: body });
+  };
+  await page.route(/\/assistant-program\/library\/projects\?/, readOnly);
+  await page.route(/\/assistant-program\/library\/roots(\?|$)/, readOnly);
+  await page.goto(home);
+  await songsButton(page).click();
+  const dialog = dialogOf(page);
+  await expect(songRows(page)).toHaveCount(SONGS);
+  await groupBy(page, 'year');
+  await expect(headings(page)).toHaveCount(3);
+  await headings(page).nth(1).click();
+  await expect(headings(page).nth(1)).toHaveAttribute('aria-expanded', 'true');
+  await expect(dialog.locator('#projectLibraryRows input[type=checkbox]')).toHaveCount(0);
+  await expect(dialog.locator('#projectLibraryBulk')).toBeHidden();
+  await shot(page, '5-read-only');
 });
