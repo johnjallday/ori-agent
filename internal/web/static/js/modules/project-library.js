@@ -38,6 +38,7 @@ import {
   ReadEpoch,
   LIBRARY_FILTERS,
   LIBRARY_VIEWS,
+  rangesIntent,
   readNavigation,
   saveNavigation,
   rowException,
@@ -264,9 +265,11 @@ export function libraryQuery({
   sort = 'name',
   direction = 'asc',
   cursor = '',
-  folderSections = false
+  folderSections = false,
+  rangeParams = {}
 } = {}) {
   const query = new URLSearchParams({ page_size: '25', sort, direction });
+  for (const [key, value] of Object.entries(rangeParams)) query.set(key, value);
   for (const [key, value] of Object.entries({
     view,
     collection_id: collectionID,
@@ -287,6 +290,72 @@ export function libraryQuery({
   // app, which a row's Open needs (the Songs dialog only).
   if (folderSections) query.set('folder_sections', '1');
   return query.toString();
+}
+
+// The kinds of a Home's column that hold a number its list sorts and ranges by
+// (home-songs-list B6–B8). The column's ID and label come from the Home's
+// declared tree; Ori names none of them.
+const NUMBER_KINDS = new Set(['tempo', 'length', 'track_count']);
+export const isNumberColumn = column => NUMBER_KINDS.has(column?.kind);
+// The column a Home without a declared tree shows after Name.
+export const LAST_SAVED_COLUMN = Object.freeze({
+  id: 'last_saved',
+  label: 'Last saved',
+  kind: 'last_saved'
+});
+
+// rangeValue reads one typed end of a range: a number, or for a length m:ss,
+// h:mm:ss or a number of minutes, in seconds. null for an empty end, NaN for
+// one it cannot read.
+export function rangeValue(text, kind) {
+  const value = String(text ?? '').trim();
+  if (!value) return null;
+  const number = /^\d+(\.\d+)?$/;
+  if (kind === 'length') {
+    const parts = value.split(':');
+    if (parts.length > 3 || !parts.every(part => number.test(part))) return NaN;
+    if (parts.length === 1) return Number(parts[0]) * 60;
+    return parts.reduce((total, part) => total * 60 + Number(part), 0);
+  }
+  return number.test(value) ? Number(value) : NaN;
+}
+
+// rangeParams turns the typed ranges of the Home's number columns into the
+// request's lowest and highest values (min_<id>, max_<id>). error says which
+// column cannot be read or has its lowest above its highest; nothing is sent
+// then.
+export function rangeParams(ranges, columns) {
+  const params = {};
+  for (const column of (columns || []).filter(isNumberColumn)) {
+    const typed = ranges?.[column.id];
+    if (!typed) continue;
+    const min = rangeValue(typed.min, column.kind);
+    const max = rangeValue(typed.max, column.kind);
+    if (Number.isNaN(min) || Number.isNaN(max))
+      return {
+        params: {},
+        column: column.id,
+        error: `${column.label}: enter a number${column.kind === 'length' ? ' or m:ss' : ''}.`
+      };
+    if (min !== null && max !== null && min > max)
+      return {
+        params: {},
+        column: column.id,
+        error: `The lowest ${column.label} is above the highest.`
+      };
+    if (min !== null) params[`min_${column.id}`] = String(min);
+    if (max !== null) params[`max_${column.id}`] = String(max);
+  }
+  return { params, column: '', error: '' };
+}
+
+// rangeLabel is a range as the applied filters line says it.
+export function rangeLabel(column, typed) {
+  const min = String(typed?.min || '').trim();
+  const max = String(typed?.max || '').trim();
+  if (min && max) return `${column.label} ${min}–${max}`;
+  if (min) return `${column.label} from ${min}`;
+  return max ? `${column.label} up to ${max}` : '';
 }
 
 // songRowAction is a row's one main button in the Songs dialog: the same one
@@ -961,6 +1030,10 @@ export class ProjectLibraryPanel {
     // The Songs dialog, when the list lives in one: pop-ups the list opens
     // mount inside it, or a modal dialog would leave them unreachable.
     this.dialog = dialog;
+    // The Songs dialog's columns after Name (the Home's declared tree, from
+    // the roots read) and the ranges typed for its number columns.
+    this.columns = [LAST_SAVED_COLUMN];
+    this.ranges = {};
     this.program = program || {};
     this.fetchImpl = (...args) => fetchImpl(...args);
     this.state = null;
@@ -1171,8 +1244,18 @@ export class ProjectLibraryPanel {
       ?.addEventListener('click', event => void this.addFolder(event.currentTarget));
     document.getElementById('projectLibrarySearchForm')?.addEventListener('submit', event => {
       event.preventDefault();
+      // A range that cannot be read, or whose lowest is above its highest,
+      // says so and asks for nothing (home-songs-list B8).
+      if (this.surface === 'songs' && !this.readRanges()) return;
       void this.search(false);
     });
+    if (this.surface === 'songs') {
+      // A heading sorts by its column; pressing it again reverses (B6).
+      document.getElementById('projectLibraryHeadRow')?.addEventListener('click', event => {
+        const button = event.target?.closest?.('[data-library-sort]');
+        if (button) this.sortBy(button.dataset.librarySort);
+      });
+    }
     // "Last saved" means newest first; the direction stays the person's to change.
     document.getElementById('projectLibrarySort')?.addEventListener('change', event => {
       const direction = document.getElementById('projectLibraryDirection');
@@ -1317,6 +1400,175 @@ export class ProjectLibraryPanel {
       link.textContent = `Open ${words.noun_plural}`;
       row.hidden = !this.state?.initialized;
     }
+  }
+
+  // The Songs dialog's columns (home-songs-list B6–B8), from the roots read:
+  // the headings after Name, the sort choices and the ranges of the number
+  // columns. With the Home's song details off the number columns are absent,
+  // and a line says so; nothing is read to fill them.
+  renderColumns() {
+    if (this.surface !== 'songs') return;
+    const declared = (Array.isArray(this.state?.columns) ? this.state.columns : []).filter(
+      column => column && typeof column.id === 'string' && typeof column.label === 'string'
+    );
+    this.columns = declared.length ? declared : [LAST_SAVED_COLUMN];
+    const numbers = this.columns.filter(isNumberColumn);
+    const head = document.getElementById('projectLibraryHeadRow');
+    if (head) {
+      for (const old of head.querySelectorAll('[data-library-column]')) old.remove();
+      const action = head.querySelector('.project-library-action-column');
+      for (const column of this.columns) {
+        const th = node(
+          'th',
+          isNumberColumn(column)
+            ? 'project-library-col-number'
+            : `project-library-col-${column.kind}`
+        );
+        th.setAttribute('role', 'columnheader');
+        th.setAttribute('scope', 'col');
+        th.setAttribute('aria-sort', 'none');
+        th.dataset.libraryColumn = column.id;
+        const button = node('button', 'project-library-sort', column.label);
+        button.type = 'button';
+        button.dataset.librarySort = column.id;
+        th.append(button);
+        head.insertBefore(th, action || null);
+      }
+    }
+    const sort = document.getElementById('projectLibrarySort');
+    if (sort) {
+      const kept = sort.value; // a reopened dialog keeps its order
+      for (const old of sort.querySelectorAll('option[data-column-option]')) old.remove();
+      const before = sort.querySelector('option[value="status"]');
+      for (const column of numbers) {
+        const option = node('option', '', column.label);
+        option.value = column.id;
+        option.dataset.columnOption = '';
+        sort.insertBefore(option, before || null);
+      }
+      sort.value = kept;
+    }
+    // Ranges kept only for the columns shown now.
+    this.ranges = Object.fromEntries(
+      Object.entries(this.ranges).filter(([id]) => numbers.some(column => column.id === id))
+    );
+    this.renderRanges(numbers);
+    document
+      .getElementById('projectLibraryBrowser')
+      ?.classList.toggle('has-facts', numbers.length > 0);
+    const off = document.getElementById('projectLibraryColumnsOff');
+    if (off) off.hidden = this.state?.song_details?.state !== 'off';
+    const link = document.getElementById('projectLibraryColumnsOffLink');
+    if (link && this.workspaceSlug)
+      link.href = workspacePageURL(this.workspaceSlug, ['assistant'], {
+        hash: 'projectLibrarySongDetails'
+      });
+  }
+
+  // A lowest and a highest value for each number column (B8).
+  renderRanges(numbers = this.columns.filter(isNumberColumn)) {
+    const box = document.getElementById('projectLibraryRanges');
+    if (!box) return;
+    box.replaceChildren();
+    for (const column of numbers) {
+      const group = node('fieldset', 'project-library-range');
+      group.append(node('legend', '', column.label));
+      for (const [end, words] of [
+        ['min', 'Lowest'],
+        ['max', 'Highest']
+      ]) {
+        const label = node('label', '', `${words} `);
+        const input = node('input', 'form-control');
+        input.type = 'text';
+        input.inputMode = column.kind === 'length' ? 'text' : 'decimal';
+        input.autocomplete = 'off';
+        input.maxLength = 16;
+        input.placeholder = column.kind === 'length' ? 'm:ss' : '';
+        input.dataset.rangeColumn = column.id;
+        input.dataset.rangeEnd = end;
+        input.value = this.ranges[column.id]?.[end] || '';
+        input.setAttribute('aria-label', `${words} ${column.label}`);
+        input.addEventListener('input', () => {
+          if (!this.selectedProjects.size) return;
+          this.clearBrowserSelection(
+            'Selection cleared. Apply the filters to refresh the results.'
+          );
+          this.renderRows();
+          this.renderQueueControls();
+        });
+        label.append(input);
+        group.append(label);
+      }
+      box.append(group);
+    }
+  }
+
+  // The typed ranges, checked: true and kept when every one can be read and no
+  // lowest is above its highest; otherwise the status line says why, focus goes
+  // to that column's lowest, and nothing is kept.
+  readRanges() {
+    const typed = {};
+    for (const input of document.querySelectorAll?.('[data-range-column]') || []) {
+      const value = String(input.value || '').trim();
+      if (!value) continue;
+      (typed[input.dataset.rangeColumn] ||= {})[input.dataset.rangeEnd] = value;
+    }
+    const checked = rangeParams(typed, this.columns);
+    if (checked.error) {
+      this.status(checked.error);
+      [...(document.querySelectorAll?.('[data-range-column]') || [])]
+        .find(input => input.dataset.rangeColumn === checked.column)
+        ?.focus?.();
+      return false;
+    }
+    this.ranges = typed;
+    return true;
+  }
+
+  // A heading's press: its column, newest first for the last save and lowest
+  // first for the others; the same heading again reverses the order (B6).
+  sortBy(column) {
+    const sort = document.getElementById('projectLibrarySort');
+    const direction = document.getElementById('projectLibraryDirection');
+    if (!sort || !direction || sort.disabled) return;
+    if (sort.value === column) direction.value = direction.value === 'asc' ? 'desc' : 'asc';
+    else {
+      sort.value = column;
+      direction.value = column === 'last_saved' ? 'desc' : 'asc';
+    }
+    if (sort.value !== column) return; // not a choice on this Home
+    void this.search(false);
+  }
+
+  renderSortHeaders(query) {
+    for (const button of document.querySelectorAll?.('[data-library-sort]') || []) {
+      const th = button.closest?.('th');
+      const sorted = query.sort === button.dataset.librarySort;
+      th?.setAttribute(
+        'aria-sort',
+        sorted ? (query.direction === 'desc' ? 'descending' : 'ascending') : 'none'
+      );
+      button.disabled = query.view === 'recently_saved';
+    }
+  }
+
+  // One cell of a declared column: its saved value, or a dash that says it is
+  // not known.
+  columnCell(row, column) {
+    const number = isNumberColumn(column);
+    const value = number
+      ? factCell(row.facts, column.kind)
+      : column.kind === 'last_saved'
+        ? lastSavedLabel(row.last_saved_at)
+        : '';
+    const cell = node(
+      'td',
+      number ? 'project-library-fact' : 'project-library-saved',
+      value || '—'
+    );
+    if (!value) cell.setAttribute('aria-label', `${column.label} not known`);
+    cell.dataset.columnLabel = column.label;
+    return cell;
   }
 
   // The Home's switch for its shared assistant, and the one action that fixes
@@ -1694,7 +1946,10 @@ export class ProjectLibraryPanel {
         return;
       }
       if (this.hasFolders) this.renderArrangementPlanning();
-      if (this.hasSongs) this.renderFormats();
+      if (this.hasSongs) {
+        this.renderFormats();
+        this.renderColumns(); // before the remembered sort and ranges come back
+      }
       this.renderRoots();
       if (this.hasFolders) {
         this.renderSharing();
@@ -3173,7 +3428,8 @@ export class ProjectLibraryPanel {
       ...query,
       collectionRevision,
       cursor: more ? this.cursor : '',
-      folderSections: this.surface === 'songs'
+      folderSections: this.surface === 'songs',
+      rangeParams: this.surface === 'songs' ? rangeParams(query.ranges, this.columns).params : {}
     });
     this.renderAppliedFilters(query);
     this.status('Loading saved projects…');
@@ -3254,7 +3510,8 @@ export class ProjectLibraryPanel {
   renderRows() {
     const tbody = document.getElementById('projectLibraryRows');
     if (!tbody) return;
-    const facts = this.factColumns();
+    // The Songs dialog draws its own columns (renderColumns).
+    const facts = this.surface === 'songs' ? [] : this.factColumns();
     tbody.replaceChildren();
     for (const row of this.rows) {
       const tr = node('tr');
@@ -3302,6 +3559,9 @@ export class ProjectLibraryPanel {
       inspect.addEventListener('click', () => void this.details(row.id, inspect));
       tr.className = this.browser.selected === row.id ? 'is-selected' : '';
       name.append(inspect);
+      // The Songs dialog shows the song's group under its name (B6).
+      if (this.surface === 'songs' && row.group)
+        name.append(node('small', 'project-library-group', row.group));
       const moved = movedNoteNode(row.moved, this.state?.roots);
       if (moved) name.append(moved);
       if (row.next_action) name.append(node('small', '', row.next_action));
@@ -3322,7 +3582,11 @@ export class ProjectLibraryPanel {
         cell.dataset.columnLabel = document.getElementById(column)?.textContent || '';
         return cell;
       });
-      const cells = [pick, name, stage, saved, ...read];
+      // The Songs dialog's columns are Name and the Home's declared ones (B6).
+      const cells =
+        this.surface === 'songs'
+          ? [pick, name, ...this.columns.map(column => this.columnCell(row, column))]
+          : [pick, name, stage, saved, ...read];
       if (this.surface === 'songs') {
         // The Songs dialog: the row's own Open or Set up (B9), and a press
         // anywhere else on the row opens its pane (B10).
@@ -4753,6 +5017,13 @@ export class ProjectLibraryPanel {
       query.sort = 'last_saved';
       query.direction = 'desc';
     }
+    // A remembered sort by a column this Home no longer shows opens on the
+    // last save, newest first, instead (B6).
+    if (this.surface === 'songs' && !query.sort) {
+      query.sort = 'last_saved';
+      query.direction = 'desc';
+    }
+    if (this.surface === 'songs' && Object.keys(this.ranges).length) query.ranges = this.ranges;
     return query;
   }
 
@@ -4832,8 +5103,25 @@ export class ProjectLibraryPanel {
     this.collectionScope = null; // Return/reload resolves fresh membership; no stored revision is authority.
     try {
       for (const [field, value] of Object.entries(intent.query || {})) {
-        const input = document.getElementById(LIBRARY_FILTERS[field]);
+        const input = LIBRARY_FILTERS[field] && document.getElementById(LIBRARY_FILTERS[field]);
         if (input) input.value = value;
+      }
+      if (this.surface === 'songs') {
+        // Ranges for the columns shown now; a sort by a column the Home no
+        // longer declares falls back to the last save, newest first (B6).
+        if (intent.query) {
+          const shown = this.columns.filter(isNumberColumn).map(column => column.id);
+          this.ranges = Object.fromEntries(
+            Object.entries(rangesIntent(intent.query.ranges)).filter(([id]) => shown.includes(id))
+          );
+          this.renderRanges();
+        }
+        const sort = document.getElementById('projectLibrarySort');
+        const direction = document.getElementById('projectLibraryDirection');
+        if (sort && direction && !sort.value) {
+          sort.value = 'last_saved';
+          direction.value = 'desc';
+        }
       }
       if (!(await this.search(false, { restoring: true }))) return false;
       if (!turn.current()) return;
@@ -4930,6 +5218,8 @@ export class ProjectLibraryPanel {
         const input = document.getElementById(id);
         if (input) input.value = '';
       }
+      this.ranges = {};
+      this.renderRanges();
       void this.search(false);
     });
     document
@@ -4999,6 +5289,13 @@ export class ProjectLibraryPanel {
               ? 'Within selected collection'
               : input?.selectedOptions?.[0]?.textContent || label(query[field])
       );
+    }
+    if (this.surface === 'songs') {
+      for (const column of this.columns.filter(isNumberColumn)) {
+        const text = rangeLabel(column, query.ranges?.[column.id]);
+        if (text) labels.push(text);
+      }
+      this.renderSortHeaders(query);
     }
     const summary = document.getElementById('projectLibraryApplied');
     if (summary) summary.textContent = labels.join(' · ');

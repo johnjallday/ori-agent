@@ -482,7 +482,19 @@ func (h *Handler) ListAssistantLibraryRoots(w http.ResponseWriter, r *http.Reque
 		"picker_available": h.assistantLibraryRoots.PickerAvailable(),
 		// The shared-assistant and song-details switches ride this read: no
 		// extra fetch on load.
-		"sharing": h.librarySharing(scope, station), "song_details": h.librarySongDetailsFor(station)})
+		"sharing": h.librarySharing(scope, station), "song_details": h.librarySongDetailsFor(station),
+		"columns": h.libraryColumns(station)})
+}
+
+// libraryColumns are the columns a Home's Songs list shows after Name
+// (home-songs-list B6): its declared tree's, in their declared order and as
+// Files shows them now (the number columns only while song details are on),
+// or Last saved alone for a Home that declares no tree.
+func (h *Handler) libraryColumns(home *workspace.Workspace) []filesTreeColumn {
+	if tree := h.homeFileTree(home); tree != nil && len(tree.Columns) > 0 {
+		return tree.Columns
+	}
+	return []filesTreeColumn{{ID: plugin.TreeColumnLastSaved, Label: "Last saved", Kind: plugin.TreeColumnLastSaved}}
 }
 
 // ListAssistantLibraryScanScopes is a read-only, revision-bound page of
@@ -566,17 +578,53 @@ func (h *Handler) SearchAssistantLibrary(w http.ResponseWriter, r *http.Request)
 		"connection": true, "availability": true, "root_id": true, "priority": true,
 		"sort": true, "direction": true, "page_size": true, "cursor": true,
 		"view": true, "collection_id": true, "collection_revision": true, "folder_sections": true}
+	// The number columns the Home's declared tree shows now (home-songs-list
+	// B6–B8): only these sort the list or take a range. Ori names none of them;
+	// the library reads each by its declared ID.
+	tree := h.homeFileTree(station)
+	shown := map[string]bool{}
+	if tree != nil {
+		for _, column := range tree.Columns {
+			if projectlibrary.NumberColumn(column.ID) {
+				shown[column.ID] = true
+			}
+		}
+	}
+	ranges := map[string]*projectlibrary.ColumnRange{}
 	for name, values := range values {
+		if column, end, ok := rangeParam(name); ok && shown[column] && len(values) == 1 {
+			value, err := strconv.ParseFloat(values[0], 64)
+			if err != nil {
+				_ = orihttp.RespondBadRequest(w, "Invalid library range")
+				return
+			}
+			if ranges[column] == nil {
+				ranges[column] = &projectlibrary.ColumnRange{Column: column}
+			}
+			if end == "min" {
+				ranges[column].Min = &value
+			} else {
+				ranges[column].Max = &value
+			}
+			continue
+		}
 		if !allowed[name] || len(values) != 1 {
 			_ = orihttp.RespondBadRequest(w, "Invalid library search")
 			return
 		}
+	}
+	if sort := values.Get("sort"); projectlibrary.NumberColumn(sort) && !shown[sort] {
+		_ = orihttp.RespondBadRequest(w, "This Home's list has no such column")
+		return
 	}
 	query := projectlibrary.Search{View: values.Get("view"), CollectionID: values.Get("collection_id"),
 		Text: values.Get("text"), Stage: values.Get("stage"),
 		Status: values.Get("status"), Format: values.Get("format"), Connection: values.Get("connection"),
 		Availability: values.Get("availability"), RootID: values.Get("root_id"), Sort: values.Get("sort"),
 		Direction: values.Get("direction"), Cursor: values.Get("cursor")}
+	for _, r := range ranges {
+		query.Ranges = append(query.Ranges, *r)
+	}
 	if raw, present := values["collection_revision"]; present {
 		value, err := strconv.ParseInt(raw[0], 10, 64)
 		if err != nil || value < 1 {
@@ -624,6 +672,17 @@ func (h *Handler) SearchAssistantLibrary(w http.ResponseWriter, r *http.Request)
 		projectlibrary.SearchPage
 		ProjectApp *projectAppDisplay `json:"project_app,omitempty"`
 	}{page, app})
+}
+
+// rangeParam reads a range parameter's column and end: "min_tempo_bpm" is the
+// lowest Tempo. The caller checks that the Home shows that column.
+func rangeParam(name string) (column, end string, ok bool) {
+	for _, prefix := range []string{"min_", "max_"} {
+		if rest, found := strings.CutPrefix(name, prefix); found && rest != "" {
+			return rest, prefix[:3], true
+		}
+	}
+	return "", "", false
 }
 
 // markOpenableRows sets CanOpen from one read of the installed project

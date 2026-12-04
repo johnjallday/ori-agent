@@ -312,7 +312,9 @@ test('navigation allowlist is bounded and drops content, paths, tokens and unkno
     query: {
       text: '/private/project',
       rootID: '/private/root',
-      sort: 'bogus',
+      // A column ID is a valid remembered sort (home-songs-list B6), checked
+      // against the Home's columns on restore; a malformed one is dropped.
+      sort: 'Bogus/../sort',
       stage: 'writing',
       token: 'secret'
     },

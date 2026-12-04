@@ -5,6 +5,8 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"math"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -30,11 +32,27 @@ type Search struct {
 	Availability       string `json:"availability,omitempty"`
 	RootID             string `json:"root_id,omitempty"`
 	Priority           *int   `json:"priority,omitempty"`
-	Sort               string `json:"sort,omitempty"`
-	Direction          string `json:"direction,omitempty"`
-	PageSize           int    `json:"page_size,omitempty"`
-	Cursor             string `json:"cursor,omitempty"`
+	// Sort is one of the list's own orders or a number column by its declared
+	// sheet ID (NumberColumn); the caller checks that the Home declares it.
+	Sort      string `json:"sort,omitempty"`
+	Direction string `json:"direction,omitempty"`
+	// Ranges keep the rows whose saved number for a column lies within its
+	// lowest and highest (either may be absent); a row with no value never
+	// matches. They are part of the query, so a page cursor carries them.
+	Ranges   []ColumnRange `json:"ranges,omitempty"`
+	PageSize int           `json:"page_size,omitempty"`
+	Cursor   string        `json:"cursor,omitempty"`
 }
+
+// ColumnRange is one number column's lowest and highest value, inclusive.
+type ColumnRange struct {
+	Column string   `json:"column"`
+	Min    *float64 `json:"min,omitempty"`
+	Max    *float64 `json:"max,omitempty"`
+}
+
+// maxColumnRanges bounds the ranges in one query: one per number column.
+const maxColumnRanges = 3
 
 type SearchRow struct {
 	FolderSection *FolderSection `json:"folder_section,omitempty"`
@@ -333,7 +351,12 @@ func (q *Search) normalize(doc Document) error {
 	switch q.Sort {
 	case "name", "status", "priority", "next_action", "sourced_activity", "scanned_at", "last_saved":
 	default:
-		return ErrConflict
+		if !NumberColumn(q.Sort) {
+			return ErrConflict
+		}
+	}
+	if err := normalizeRanges(q); err != nil {
+		return err
 	}
 	switch q.Stage {
 	case "", "unknown", "idea", "writing", "recording", "editing", "mixing", "mastering":
@@ -394,6 +417,33 @@ func (q *Search) normalize(doc Document) error {
 		}
 		return ErrConflict
 	}
+	return nil
+}
+
+// normalizeRanges refuses a range on a column that is not a number column, a
+// second range on one column, one with neither end, a value that is not a
+// finite non-negative number, and a lowest above the highest. The ranges are
+// put in column order, so the same filters always make the same cursor.
+func normalizeRanges(q *Search) error {
+	if len(q.Ranges) > maxColumnRanges {
+		return ErrLimit
+	}
+	seen := map[string]bool{}
+	for _, r := range q.Ranges {
+		if !NumberColumn(r.Column) || seen[r.Column] || (r.Min == nil && r.Max == nil) {
+			return ErrConflict
+		}
+		seen[r.Column] = true
+		for _, end := range []*float64{r.Min, r.Max} {
+			if end != nil && (math.IsNaN(*end) || math.IsInf(*end, 0) || *end < 0) {
+				return ErrConflict
+			}
+		}
+		if r.Min != nil && r.Max != nil && *r.Min > *r.Max {
+			return ErrConflict
+		}
+	}
+	sort.Slice(q.Ranges, func(i, j int) bool { return q.Ranges[i].Column < q.Ranges[j].Column })
 	return nil
 }
 
@@ -720,6 +770,12 @@ func (q Search) matches(row SearchRow, entry Entry) bool {
 	if q.Priority != nil && (row.Priority == nil || *q.Priority != *row.Priority) {
 		return false
 	}
+	for _, r := range q.Ranges {
+		value, ok := rowColumnValue(row, r.Column)
+		if !ok || (r.Min != nil && value < *r.Min) || (r.Max != nil && value > *r.Max) {
+			return false
+		}
+	}
 	if q.RootID != "" {
 		found := false
 		for _, observation := range entry.Observations {
@@ -741,6 +797,15 @@ func (q Search) matches(row SearchRow, entry Entry) bool {
 const searchTimestampLayout = "2006-01-02T15:04:05.000000000Z"
 
 func searchKey(row SearchRow, sortField string) string {
+	if NumberColumn(sortField) {
+		value, ok := rowColumnValue(row, sortField)
+		if !ok {
+			return ""
+		}
+		// Fixed width: text order is number order for the non-negative values
+		// the library keeps (a length is at most 360,000 seconds).
+		return fmt.Sprintf("%020.4f", value)
+	}
 	switch sortField {
 	case "status":
 		return row.Status
@@ -767,9 +832,19 @@ func searchKey(row SearchRow, sortField string) string {
 	}
 }
 
+// emptyLast says a row with no value for this order comes last in both
+// directions: the last save and the number columns a Home's list shows
+// (home-songs-list B6).
+func emptyLast(sortField string) bool {
+	return sortField == "last_saved" || NumberColumn(sortField)
+}
+
 func searchLess(a, b SearchRow, sortField, direction string) bool {
 	left, right := searchKey(a, sortField), searchKey(b, sortField)
 	if left != right {
+		if emptyLast(sortField) && (left == "" || right == "") {
+			return right == ""
+		}
 		if direction == "desc" {
 			return left > right
 		}

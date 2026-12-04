@@ -36,6 +36,32 @@ const (
 // columnSaved says the library has a saved field of this column's type.
 func columnSaved(column homesheet.Column) bool { return kept.Saved(column) }
 
+// NumberColumn says a sheet column, by its declared ID, is a number the library
+// keeps for each song: one a list can sort by and filter to a range of
+// (home-songs-list B7, B8). The caller still checks that the Home declares it.
+func NumberColumn(id string) bool {
+	return id == columnTempo || id == columnLength || id == columnTracks
+}
+
+// rowColumnValue is a row's saved number for a number column, and false when it
+// has none: the value is unknown, or the Home's details switch is off and the
+// row carries no facts. The list's sort and ranges read a column only here.
+func rowColumnValue(row SearchRow, id string) (float64, bool) {
+	if row.Facts == nil {
+		return 0, false
+	}
+	var value float64
+	switch id {
+	case columnTempo:
+		value = row.Facts.TempoBPM
+	case columnLength:
+		value = row.Facts.LengthSeconds
+	case columnTracks:
+		value = float64(row.Facts.TrackCount)
+	}
+	return value, value > 0
+}
+
 // maxFillFileBytes is the largest project file a filler is asked to read.
 const maxFillFileBytes = maxSongFileBytes
 

@@ -41,11 +41,32 @@ const choices = {
   direction: ['asc', 'desc']
 };
 
+// A Home's declared column, by its ID: the server checks the Home declares it.
+const COLUMN_ID = /^[a-z][a-z0-9_]{0,63}$/;
+const RANGE_END = /^[0-9][0-9.:]{0,15}$/;
+
+/** Stored ranges, { column: { min, max } } as typed; anything else is dropped. */
+export function rangesIntent(value) {
+  const ranges = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return ranges;
+  for (const [column, range] of Object.entries(value).slice(0, 3)) {
+    if (!COLUMN_ID.test(column) || !range || typeof range !== 'object') continue;
+    const kept = {};
+    for (const end of ['min', 'max'])
+      if (typeof range[end] === 'string' && RANGE_END.test(range[end])) kept[end] = range[end];
+    if (kept.min || kept.max) ranges[column] = kept;
+  }
+  return ranges;
+}
+
 export function navigationIntent(value = {}) {
   const query = {};
   for (const field of Object.keys(LIBRARY_FILTERS)) {
     const entry = value.query?.[field];
-    if (field === 'text') {
+    if (field === 'sort' && typeof entry === 'string' && COLUMN_ID.test(entry)) {
+      // One of the list's own orders, or a Home's column (home-songs-list B6).
+      query.sort = entry;
+    } else if (field === 'text') {
       // Search is intent, not a place to retain source paths. Bound UTF-8, not
       // JavaScript character count; malformed storage never supplies authority.
       if (
@@ -61,6 +82,8 @@ export function navigationIntent(value = {}) {
   }
   query.sort ||= 'name';
   query.direction ||= 'asc';
+  const ranges = rangesIntent(value.query?.ranges);
+  if (Object.keys(ranges).length) query.ranges = ranges;
   return {
     version: 1,
     query,

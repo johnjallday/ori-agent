@@ -218,3 +218,135 @@ test('2.0 a press on a row outside its button opens its pane; Enter with no matc
     'Nothing matches, so there is nothing to open.'
   );
 });
+
+const heading = (page: Page, name: string) =>
+  dialogOf(page).locator('#projectLibraryHeadRow th', {
+    has: page.getByRole('button', { name, exact: true })
+  });
+const rangeInput = (page: Page, column: string, end: 'min' | 'max') =>
+  dialogOf(page).locator(`[data-range-column="${column}"][data-range-end="${end}"]`);
+
+test('3.0 the columns are Name and the Home’s own; a heading sorts, and again reverses', async ({
+  page
+}) => {
+  await openSongs(page);
+  const dialog = dialogOf(page);
+  expect(
+    await dialog.locator('#projectLibraryHeadRow .project-library-sort').allTextContents()
+  ).toEqual(['Name', 'Last saved', 'Tempo', 'Length', 'Tracks']);
+  // The song's group sits under its name (B6).
+  await expect(
+    dialog
+      .locator('#projectLibraryRows > tr', { hasText: 'Night Drive' })
+      .locator('.project-library-group')
+  ).toHaveText('Album One');
+  await expect(heading(page, 'Last saved')).toHaveAttribute('aria-sort', 'descending');
+  await heading(page, 'Tempo').getByRole('button').click();
+  await expect(heading(page, 'Tempo')).toHaveAttribute('aria-sort', 'ascending');
+  await expect
+    .poll(() => rowNames(page))
+    .toEqual([
+      'Static Bloom',
+      'Glass Hours',
+      'Second Wind',
+      'Low Tide',
+      'Night Drive',
+      'Paper Moons',
+      'Late Signal',
+      'Rough Sketch'
+    ]);
+  await heading(page, 'Tempo').getByRole('button').click();
+  await expect(heading(page, 'Tempo')).toHaveAttribute('aria-sort', 'descending');
+  // A song with no tempo is last both times.
+  await expect
+    .poll(() => rowNames(page))
+    .toEqual([
+      'Late Signal',
+      'Paper Moons',
+      'Night Drive',
+      'Low Tide',
+      'Second Wind',
+      'Glass Hours',
+      'Static Bloom',
+      'Rough Sketch'
+    ]);
+  await expect(
+    dialog
+      .locator('#projectLibraryRows > tr', { hasText: 'Rough Sketch' })
+      .locator('td.project-library-fact')
+      .first()
+  ).toHaveText('—');
+  await shot(page, '3-tempo-descending');
+});
+
+test('3.0 a lowest and a highest Tempo keep only the songs in that range, and are remembered', async ({
+  page
+}) => {
+  await openSongs(page);
+  const dialog = dialogOf(page);
+  await dialog.locator('.project-library-filters > summary').click();
+  await dialog.getByRole('textbox', { name: 'Lowest Tempo' }).fill('100');
+  await dialog.getByRole('textbox', { name: 'Highest Tempo' }).fill('130');
+  await dialog.getByRole('button', { name: 'Apply filters' }).click();
+  await expect.poll(() => rowNames(page)).toEqual(['Night Drive', 'Low Tide', 'Second Wind']);
+  await expect(dialog.locator('#projectLibraryApplied')).toHaveText('Tempo 100–130');
+  await shot(page, '3-tempo-range');
+  // Remembered across a reload, like the other filters (B11).
+  await page.reload();
+  await songsButton(page).click();
+  await expect.poll(() => rowNames(page)).toEqual(['Night Drive', 'Low Tide', 'Second Wind']);
+  await expect(rangeInput(page, 'tempo_bpm', 'min')).toHaveValue('100');
+  await expect(rangeInput(page, 'tempo_bpm', 'max')).toHaveValue('130');
+});
+
+test('3.0 with song details off only Last saved shows, and a sort by Tempo falls back to it', async ({
+  page
+}) => {
+  await openSongs(page);
+  const dialog = dialogOf(page);
+  await heading(page, 'Tempo').getByRole('button').click();
+  await expect(heading(page, 'Tempo')).toHaveAttribute('aria-sort', 'ascending');
+  await page.keyboard.press('Escape');
+  // The Home now answers as it does with its switch off: its tree shows Last
+  // saved alone. (The real switch is not flipped: turning it back on can start
+  // reading project files.)
+  await page.route('**/assistant-program/library/roots*', async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.columns = [{ id: 'last_saved', label: 'Last saved', kind: 'last_saved' }];
+    body.song_details = { ...(body.song_details || {}), state: 'off' };
+    await route.fulfill({ response, json: body });
+  });
+  await songsButton(page).click();
+  await expect(dialog.locator('#projectLibraryHeadRow .project-library-sort')).toHaveText([
+    'Name',
+    'Last saved'
+  ]);
+  await expect(dialog.locator('#projectLibraryColumnsOff')).toBeVisible();
+  await expect(
+    dialog.getByRole('link', { name: 'Turn them on in Team and settings' })
+  ).toHaveAttribute('href', `${home}/assistant#projectLibrarySongDetails`);
+  await expect(heading(page, 'Last saved')).toHaveAttribute('aria-sort', 'descending');
+  expect((await rowNames(page))[0]).toBe('Night Drive');
+  await shot(page, '3-details-off');
+});
+
+test('3.0 a lowest above the highest says so and asks for nothing', async ({ page }) => {
+  await openSongs(page);
+  const dialog = dialogOf(page);
+  const searches: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.endsWith('/assistant-program/library/projects'))
+      searches.push(request.url());
+  });
+  await dialog.locator('.project-library-filters > summary').click();
+  await dialog.getByRole('textbox', { name: 'Lowest Tempo' }).fill('140');
+  await dialog.getByRole('textbox', { name: 'Highest Tempo' }).fill('100');
+  await dialog.getByRole('button', { name: 'Apply filters' }).click();
+  await expect(dialog.locator('#projectLibraryStatus')).toHaveText(
+    'The lowest Tempo is above the highest.'
+  );
+  await expect(dialog.getByRole('textbox', { name: 'Lowest Tempo' })).toBeFocused();
+  await expect(dialog.locator('#projectLibraryRows > tr')).toHaveCount(8);
+  expect(searches).toEqual([]);
+});
