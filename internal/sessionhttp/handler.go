@@ -37,6 +37,9 @@ import (
 
 // Handler handles session-related HTTP requests.
 type Handler struct {
+	// linkedFolderSelections signs a song's row and a group's row for a move
+	// in Files (home-songs-move). Optional: without it they offer none.
+	linkedFolderSelections  LinkedFolderSelections
 	folderManager           *folderagent.Service
 	folderSearch            *filesearch.Service
 	folderSearchAllowed     func(*http.Request, string) bool

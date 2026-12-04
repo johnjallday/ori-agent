@@ -16,6 +16,11 @@ type FolderSection struct {
 	RootLabel  string `json:"root_label"`
 	Label      string `json:"label"`
 	Breadcrumb string `json:"breadcrumb,omitempty"`
+	// rootID and folder are the group's folder on disk: the root it is in and
+	// its path below it, in slash form. Server-only: Files turns them into a
+	// place it may drop a song on (home-songs-move C16), never shown.
+	rootID string
+	folder string
 }
 
 func uniqueFolderSource(entry Entry, roots map[string]Root, inactive map[string]bool, inRoot string) *Observation {
@@ -73,14 +78,16 @@ func sourceSection(source *Observation, roots map[string]Root, index readingInde
 			}
 		}
 		id := sha256.Sum256([]byte(source.RootID + "\x00" + group))
-		return &FolderSection{ID: hex.EncodeToString(id[:]), RootLabel: folderRootLabel(roots[source.RootID]), Label: name, Breadcrumb: strings.ReplaceAll(crumb, "/", " / ")}
+		return &FolderSection{ID: hex.EncodeToString(id[:]), RootLabel: folderRootLabel(roots[source.RootID]), Label: name, Breadcrumb: strings.ReplaceAll(crumb, "/", " / "),
+			rootID: source.RootID, folder: group}
 	}
 	label, crumb := foldermap.ProjectSection(filepath.ToSlash(source.RelativeFolder))
 	if label == "" {
 		return nil
 	}
 	id := sha256.Sum256([]byte(source.RootID + "\x00" + label))
-	return &FolderSection{ID: hex.EncodeToString(id[:]), RootLabel: folderRootLabel(roots[source.RootID]), Label: label, Breadcrumb: strings.ReplaceAll(crumb, "/", " / ")}
+	return &FolderSection{ID: hex.EncodeToString(id[:]), RootLabel: folderRootLabel(roots[source.RootID]), Label: label, Breadcrumb: strings.ReplaceAll(crumb, "/", " / "),
+		rootID: source.RootID, folder: label}
 }
 
 func folderRootLabel(root Root) string {

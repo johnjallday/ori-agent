@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/johnjallday/ori-agent/internal/directoryid"
 	"golang.org/x/sys/unix"
 )
 
@@ -32,6 +33,26 @@ func trashLinkedItem(parent *os.Root, name string, version SourceVersion, folder
 	}
 	defer func() { _ = trash.Close() }()
 	return renameLinkedItem(parent, name, trash, version, folder, true)
+}
+
+// removeEmptyFolder removes a folder a move made, but only that very folder
+// and only while it is empty: something put in it since keeps it. The removal
+// is a directory-only unlink on the held parent, so a file put in the
+// folder's place between the check and the call is never removed.
+func removeEmptyFolder(parent *os.Root, name, witness string) error {
+	info, err := parent.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() || directoryid.Witness(info) != witness {
+		return ErrSourceChanged
+	}
+	dir, err := parent.Open(".")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dir.Close() }()
+	return unix.Unlinkat(int(dir.Fd()), name, unix.AT_REMOVEDIR) // #nosec G115 -- open Darwin descriptor
 }
 
 func moveLinkedItem(parent *os.Root, name string, destination *os.Root, version SourceVersion, folder bool) error {

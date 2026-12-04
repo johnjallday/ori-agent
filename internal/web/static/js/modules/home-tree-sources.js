@@ -764,7 +764,9 @@ export async function loadFilesLayout(owner, { fetchImpl } = {}) {
     local: data.local_mac === true,
     folders: data.folders
       .map(ref => ({ ...linkedRoot(ref.workspace_id, ref), inside: ref.inside }))
-      .sort(byName)
+      .sort(byName),
+    // The newest move in these folders that can still be undone (home-songs-move C7).
+    lastMove: data.last_move?.move_id ? data.last_move : null
   };
 }
 

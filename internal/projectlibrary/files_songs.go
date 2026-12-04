@@ -81,6 +81,11 @@ type FilesSongGroup struct {
 	SharedName  bool       `json:"shared_name,omitempty"`
 	Songs       int        `json:"songs"`
 	LastSavedAt *time.Time `json:"last_saved_at,omitempty"`
+	// Folder is the group's folder in a linked folder, where a song can be
+	// dropped (home-songs-move C16); DestinationSelection is the listing's own
+	// selection for it, added by the Files read on the local Mac.
+	Folder               *FilesSongPlace `json:"folder,omitempty"`
+	DestinationSelection string          `json:"destination_selection,omitempty"`
 }
 
 // FilesSong is one kept song. Connection is the shelf's own word: connected (it
@@ -96,6 +101,12 @@ type FilesSong struct {
 	State       string          `json:"state"`
 	Place       *FilesSongPlace `json:"place,omitempty"`
 	Values      RowValues       `json:"values"`
+	// Move is where Files moves the song's folder from: its place in the
+	// linked folder it was found in, set only for an available song on a Home
+	// that can record the move (home-songs-move C12, C16). MoveSelection is the
+	// listing's own selection for it, added by the Files read on the local Mac.
+	Move          *FilesSongPlace `json:"move,omitempty"`
+	MoveSelection string          `json:"move_selection,omitempty"`
 }
 
 // FilesSongPlace is where Files lists a song's folder: a workspace's directory
@@ -137,7 +148,7 @@ func (s *Store) FilesSongs(scope Scope, home *workspace.Workspace, query FilesSo
 	if err != nil || !inactiveRootsValid(state, doc) {
 		return page, ErrCorrupt
 	}
-	items := filesSongLevel(s.filesSongRows(scope, state, members, doc), query.Group)
+	items := filesSongLevel(s.filesSongRows(scope, state, members, doc, s.providerWritable(scope, home)), query.Group)
 	sortFilesSongItems(items, query.Sort, query.Direction)
 	return filesSongsPageOf(items, query, doc.Revision)
 }
@@ -170,10 +181,12 @@ func filesSongsPageOf(items []filesSongItem, query FilesSongsQuery, revision int
 	return page, nil
 }
 
-// filesSongRow is a song with the group it sits under (nil: none).
+// filesSongRow is a song with the group it sits under (nil: none) and that
+// group's folder in a linked folder, when Files can list it.
 type filesSongRow struct {
-	song  FilesSong
-	group *FolderSection
+	song        FilesSong
+	group       *FolderSection
+	groupFolder *FilesSongPlace
 }
 
 // feedPlace is the station a connected root is the anchor of.
@@ -190,9 +203,11 @@ type filesSongInputs struct {
 	feeds    map[string]feedPlace
 	songDirs map[string]string
 	shelf    func(Entry, map[string]Root, map[string]bool) SearchRow
+	// movable says the Home can record a move, so a song's row may offer one.
+	movable bool
 }
 
-func (s *Store) filesSongRows(scope Scope, state *workspace.AssistantProgramState, members map[string]*workspace.Workspace, doc Document) []filesSongRow {
+func (s *Store) filesSongRows(scope Scope, state *workspace.AssistantProgramState, members map[string]*workspace.Workspace, doc Document, movable bool) []filesSongRow {
 	inactive := make(map[string]bool, len(state.ProjectLibraryInactiveRoots))
 	for _, id := range state.ProjectLibraryInactiveRoots {
 		inactive[id] = true
@@ -222,7 +237,7 @@ func (s *Store) filesSongRows(scope Scope, state *workspace.AssistantProgramStat
 		}
 	}
 	factsOn := state.GetSongDetailsConsent().Active()
-	return filesSongRowsFrom(doc, state, filesSongInputs{feeds: feeds, songDirs: songDirs,
+	return filesSongRowsFrom(doc, state, filesSongInputs{feeds: feeds, songDirs: songDirs, movable: movable,
 		shelf: func(entry Entry, roots map[string]Root, inactive map[string]bool) SearchRow {
 			return s.projectSearchRow(scope, entry, roots, linked, inactive, factsOn)
 		}})
@@ -267,6 +282,10 @@ func filesSongRowsFrom(doc Document, state *workspace.AssistantProgramState, in 
 		default:
 			song.State = SongAvailable
 			song.Place = place
+			if in.movable && browse != nil {
+				feed := in.feeds[browse.RootID]
+				song.Move = &FilesSongPlace{WorkspaceID: feed.workspaceID, DirID: feed.dirID, Path: filepath.ToSlash(browse.RelativeFolder)}
+			}
 		}
 		observed := newestSaved(entry, roots, inactive, "")
 		groupSource := source
@@ -281,12 +300,21 @@ func filesSongRowsFrom(doc Document, state *workspace.AssistantProgramState, in 
 			saved := observed.FileModifiedAt.UTC()
 			song.Values = RowValues{EntryID: entry.ID, Format: observed.Format, LastSavedAt: &saved, Facts: shownFacts(*observed, factsOn)}
 		}
-		rows = append(rows, filesSongRow{song: song, group: sourceSection(groupSource, roots, index)})
+		row := filesSongRow{song: song, group: sourceSection(groupSource, roots, index)}
+		if row.group != nil && row.group.folder != "" {
+			if feed, fed := in.feeds[row.group.rootID]; fed && feed.dirID != "" && !feed.missing {
+				if clean, err := workspace.ContainedRelativePath(row.group.folder); err == nil && clean == row.group.folder {
+					row.groupFolder = &FilesSongPlace{WorkspaceID: feed.workspaceID, DirID: feed.dirID, Path: row.group.folder}
+				}
+			}
+		}
+		rows = append(rows, row)
 	}
 	for i := range rows {
 		if id := rows[i].song.WorkspaceID; id != "" && claims[id] > 1 {
 			rows[i].song.Claimed = true
 			rows[i].song.Values = RowValues{EntryID: rows[i].song.EntryID}
+			rows[i].song.Move = nil
 		}
 	}
 	return rows
@@ -402,6 +430,10 @@ func filesSongLevel(rows []filesSongRow, group string) []filesSongItem {
 			g = &FilesSongGroup{ID: row.group.ID, Label: row.group.Label, FolderLabel: row.group.RootLabel}
 			groups[row.group.ID] = g
 			order = append(order, row.group.ID)
+		}
+		if g.Folder == nil && row.groupFolder != nil {
+			folder := *row.groupFolder
+			g.Folder = &folder
 		}
 		g.Songs++
 		if saved := song.Values.LastSavedAt; saved != nil && (g.LastSavedAt == nil || saved.After(*g.LastSavedAt)) {

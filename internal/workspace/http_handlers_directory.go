@@ -349,6 +349,10 @@ func (h *HTTPHandler) DeleteDirectory(w http.ResponseWriter, r *http.Request) {
 	if h.linkedFolderLooks != nil {
 		h.linkedFolderLooks.Unlinked(workspaceID, dirID)
 	}
+	// Unlinking drops the folder's last move: its Undo goes with the link.
+	if err := h.linkedMoves.Forget(workspaceID, dirID); err != nil {
+		logger.Warn("Could not forget the unlinked folder's last move", logger.Fields{"workspace_id": workspaceID, "error": err.Error()})
+	}
 
 	if h.eventBus != nil {
 		h.eventBus.Publish(Event{

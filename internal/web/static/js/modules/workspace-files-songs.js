@@ -51,8 +51,11 @@ export async function readSongsPage(homeId, { sort, group = '', cursor = '' }, f
 
 // groupRow is a group heading: a branch with no numbers, never a workspace and
 // never dragged (A4). Two groups of one name each name their linked folder.
+// A group whose folder Files can list is a place to drop a song on: `drop` is
+// that folder in its linked folder, with the listing's own selection
+// (home-songs-move C16).
 export function groupRow(rootId, group) {
-  return {
+  const row = {
     id: songGroupKey(rootId, group.id),
     kind: 'songGroup',
     label: group.label || 'Folder',
@@ -62,6 +65,19 @@ export function groupRow(rootId, group) {
       folderLabel: group.shared_name ? group.folder_label || '' : ''
     }
   };
+  const folder = group.folder;
+  if (folder?.workspace_id && folder.dir_id && folder.path && group.destination_selection)
+    row.drop = {
+      workspaceId: folder.workspace_id,
+      kind: 'linkedFolder',
+      meta: {
+        dirId: folder.dir_id,
+        dirName: group.folder_label || '',
+        path: folder.path,
+        destinationSelection: group.destination_selection
+      }
+    };
+  return row;
 }
 
 // songRow is one song (A5, A6). A song set up has its workspace (`song`), one
@@ -95,6 +111,14 @@ export function songRow(rootId, song) {
     };
   if (workspaceId) row.song = workspaceId;
   else if (song.connection === 'catalog_only') row.project = song.entry_id;
+  // A song that is here, on a Home that can record a move, moves its folder
+  // from the place it was found in its linked folder (C12, C16). It never
+  // offers Trash.
+  const move = song.move;
+  if (place && move?.workspace_id && move.dir_id && move.path && song.move_selection) {
+    row.move = { workspaceId: move.workspace_id, dirId: move.dir_id, path: move.path };
+    row.meta.moveSelection = song.move_selection;
+  }
   return row;
 }
 

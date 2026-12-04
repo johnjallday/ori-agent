@@ -406,7 +406,8 @@ test('color and move linked folders and files in Contents, then trash a whole fo
   await expect(review.locator('li')).toHaveText([`${src}/`, 'cover.txt']);
   await expect(review.getByRole('combobox')).toHaveValue(/\d+/);
   await review.getByRole('button', { name: 'Move here' }).click();
-  await expect(reader(page)).toContainText('2 items moved to Downloads / Projects.');
+  // One confirmation is one move, said once in its Undo line (home-songs-move C5).
+  await expect(reader(page).locator('.wf-undo-line')).toContainText('Moved 2 items to Projects');
   expect(readdirSync(root)).toEqual([dst]);
   await row(page, dst).click();
   await expect(row(page, src)).toHaveAttribute('data-folder-color', 'Purple');
@@ -430,7 +431,7 @@ test('color and move linked folders and files in Contents, then trash a whole fo
   const picker = page.getByRole('dialog', { name: 'Move 1 file' });
   await picker.getByRole('combobox').selectOption({ label: 'Downloads' });
   await picker.getByRole('button', { name: 'Move here' }).click();
-  await expect(reader(page)).toContainText('cover.txt moved to Downloads.');
+  await expect(reader(page).locator('.wf-undo-line')).toContainText('Moved 1 item to Downloads');
   expect(readFileSync(join(root, 'cover.txt'), 'utf8')).toBe('cover');
   await row(page, src).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Folder color…' }).click();

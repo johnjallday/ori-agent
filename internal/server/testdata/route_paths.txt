@@ -462,6 +462,10 @@
 /api/workspaces/x/directories/x/files/y
 /api/workspaces/x/directories/x/entries
 /api/workspaces/x/directories/x/open
+# a move in Files: one request per confirmation, its review, and its Undo (home-songs-move)
+/api/workspaces/x/directories/x/move-items
+/api/workspaces/x/directories/x/move-review
+/api/workspaces/x/directories/x/undo-move
 /api/workspaces/x/agents/x
 /api/workspaces/x/runtime-capabilities
 /api/workspaces/x/runtime-capabilities/mode
