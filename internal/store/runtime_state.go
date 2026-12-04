@@ -106,6 +106,40 @@ func (r *RuntimeStateStore) Rename(oldName, newName string) error {
 	return err
 }
 
+// parkedPath is where a parked manager's state waits while its workspace is in
+// the Trash. The dot-folder keeps it out of the way of every live agent's file.
+func (r *RuntimeStateStore) parkedPath(workspaceID, name string) string {
+	return filepath.Join(r.dir, parkedDirName, workspaceID, name+".json")
+}
+
+// Park moves an agent's state aside with its parked manager, so a new agent
+// that later takes the same name starts with no statistics. A missing state
+// file is not an error.
+func (r *RuntimeStateStore) Park(name, workspaceID string) error {
+	target := r.parkedPath(workspaceID, name)
+	if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
+		return err
+	}
+	err := os.Rename(r.path(name), target)
+	if errors.Is(err, os.ErrNotExist) {
+		removeEmptyParkedDirs(filepath.Dir(target))
+		return nil
+	}
+	return err
+}
+
+// Unpark returns a parked manager's state under name, which differs from
+// parkedName when the manager comes back under the next free name.
+func (r *RuntimeStateStore) Unpark(workspaceID, parkedName, name string) error {
+	source := r.parkedPath(workspaceID, parkedName)
+	err := os.Rename(source, r.path(name))
+	if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	removeEmptyParkedDirs(filepath.Dir(source))
+	return err
+}
+
 // Delete removes an agent's state.
 func (r *RuntimeStateStore) Delete(name string) error {
 	err := os.Remove(r.path(name))

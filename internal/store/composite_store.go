@@ -347,6 +347,11 @@ func (c *CompositeStore) CreateAgent(name string, cfg *CreateAgentConfig) error 
 
 func (c *CompositeStore) SetAgent(name string, ag *agent.Agent) error {
 	if c.owner(name) == nil {
+		// A chat turn that finishes after its workspace went to the Trash
+		// must not write the parked manager back into the live store.
+		if ag != nil && ag.WorkspaceManager != nil && c.hasParkedManager(ag.WorkspaceManager.WorkspaceID) {
+			return fmt.Errorf("%w: %s", ErrManagerParked, name)
+		}
 		if err := c.unreadableError(name); err != nil {
 			return err
 		}

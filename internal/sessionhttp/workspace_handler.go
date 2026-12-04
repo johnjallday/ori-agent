@@ -2524,6 +2524,16 @@ func (h *Handler) deleteWorkspace(w http.ResponseWriter, r *http.Request, id str
 	}
 
 	deleteSessions := r.URL.Query().Get("delete_sessions") == "true"
+	// A move to the Trash takes the folder and the workspace's own manager
+	// away, so it waits for running tickets like the group-only delete does.
+	// Checked before a Required review token is consumed. The permanent
+	// delete is unchanged.
+	if !deleteSessions && h.workspaceStore != nil && platform.TrashSupported() {
+		if blocker, blockErr := h.firstActiveWorkBlocker(ctx, id); blockErr != nil || blocker != "" {
+			respondActiveWorkBlocksTrash(w, ws.ID, ws.Kind == session.WorkspaceKindGroup, blocker, blockErr)
+			return
+		}
+	}
 	var requiredDeletionClaim *grouprequirements.DeletionClaim
 	if h.workspaceStore != nil {
 		if canonical, canonicalErr := h.workspaceStore.Get(id); canonicalErr == nil && canonical != nil {
@@ -2585,6 +2595,11 @@ func (h *Handler) deleteWorkspace(w http.ResponseWriter, r *http.Request, id str
 			}
 			if trashErr != nil {
 				logger.Error("Failed to move workspace to trash", logger.Fields{"id": id, "error": trashErr})
+				var parkErr *managerParkError
+				if errors.As(trashErr, &parkErr) {
+					_ = orihttp.RespondInternalError(w, parkErr.Error())
+					return
+				}
 				_ = orihttp.RespondInternalError(w, "Failed to move workspace to trash")
 				return
 			}

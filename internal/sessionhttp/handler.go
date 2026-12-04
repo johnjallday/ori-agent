@@ -129,9 +129,13 @@ type Handler struct {
 	// deletes an agent definition.
 	assistantRoleUnstaffer assistantRoleUnstaffer
 	agentStore             store.Store
-	systemModelReader      SystemModelReader
-	workspaceAllowlist     *workspace.Allowlist
-	eventBus               *workspace.EventBus // optional, for project.created events
+	// agentNameFollowers carry the best-effort records keyed by an agent's
+	// name (Agent Map position, activity log) when a manager is parked,
+	// returned, or returned under a new name.
+	agentNameFollowers []AgentNameFollower
+	systemModelReader  SystemModelReader
+	workspaceAllowlist *workspace.Allowlist
+	eventBus           *workspace.EventBus // optional, for project.created events
 	// applyTemplateTools binds a template's declared default tools onto a newly
 	// created workspace (apply-if-present), returning the applied and skipped
 	// names. Injected by the server, which holds the tool registries and binds

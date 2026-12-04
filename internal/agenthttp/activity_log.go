@@ -230,6 +230,41 @@ func (al *ActivityLogger) DeleteAgentLogs(agentName string) error {
 	return nil
 }
 
+// RenameAgentLogs moves an agent's activity log to another name, as when a
+// workspace's manager is parked with its trashed workspace and later returned.
+// A log already under the new name keeps its entries, with the moved ones
+// appended. Nothing to move is not an error.
+func (al *ActivityLogger) RenameAgentLogs(from, to string) error {
+	al.mu.Lock()
+	defer al.mu.Unlock()
+	source, target := al.getLogFilePath(from), al.getLogFilePath(to)
+	if source == target {
+		return nil
+	}
+	data, err := os.ReadFile(source) // #nosec G304 -- a sanitized agent name inside the logger's own directory
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, statErr := os.Stat(target); os.IsNotExist(statErr) {
+		return os.Rename(source, target)
+	}
+	file, err := os.OpenFile(target, os.O_APPEND|os.O_WRONLY, 0o600) // #nosec G304 -- a sanitized agent name inside the logger's own directory
+	if err != nil {
+		return err
+	}
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return os.Remove(source)
+}
+
 // getLogFilePath returns the path to the log file for a specific agent
 func (al *ActivityLogger) getLogFilePath(agentName string) string {
 	// Sanitize agent name for filename

@@ -207,6 +207,24 @@ func (b *ServerBuilder) initializeHandlers() {
 			return resolveTemplatesRoot(b.configManager)
 		})
 		b.sessionHandler.SetAgentStore(b.st)
+		// A manager parked with its trashed workspace takes its Agent Map
+		// position and activity log with it, so a new agent with the same name
+		// starts without them. Both are read when used: the map store is wired
+		// in a later phase.
+		b.sessionHandler.SetAgentNameFollowers(
+			func(ctx context.Context, from, to string) error {
+				if b.agentMapStore == nil {
+					return nil
+				}
+				return b.agentMapStore.RenamePosition(ctx, from, to)
+			},
+			func(_ context.Context, from, to string) error {
+				if b.activityLogger == nil {
+					return nil
+				}
+				return b.activityLogger.RenameAgentLogs(from, to)
+			},
+		)
 		// "Turn into a note" asks the conversation's agent, on its own model, to
 		// organize the reply; resolved per press.
 		b.sessionHandler.SetReplyNoteModel(b.replyNoteModel)

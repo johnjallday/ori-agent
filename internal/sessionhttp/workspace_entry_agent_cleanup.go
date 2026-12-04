@@ -25,6 +25,61 @@ type entryAgentCleanup struct {
 	folderPath string // internal location evidence; never projected or logged
 }
 
+// rosterEntry is the part of a roster attachment that decides ownership.
+type rosterEntry struct {
+	Name       string
+	RoleSource string
+}
+
+// ownEntryAgentName returns the workspace's entry agent when every attachment
+// under that name records that this workspace's create operation made it. An
+// assigned holder, or a name with no attachment, is never this workspace's
+// own. The agent's provenance is still checked under the store's fence.
+func ownEntryAgentName(entry string, roster []rosterEntry) (string, bool) {
+	name := strings.TrimSpace(entry)
+	if name == "" {
+		return "", false
+	}
+	created := false
+	for _, instance := range roster {
+		if !strings.EqualFold(strings.TrimSpace(instance.Name), name) {
+			continue
+		}
+		if instance.RoleSource != workspace.RoleSourceCreated {
+			return "", false
+		}
+		created = true
+	}
+	return name, created
+}
+
+func folderRoster(ws *workspace.Workspace) []rosterEntry {
+	roster := make([]rosterEntry, 0, len(ws.AgentInstances))
+	for _, instance := range ws.AgentInstances {
+		roster = append(roster, rosterEntry{Name: instance.Name, RoleSource: instance.RoleSource})
+	}
+	return roster
+}
+
+// entryAgentAllowed is the still-used check both the permanent delete and
+// parking apply under the store's fence: owned must accept the definition, and
+// no other workspace row (live, missing or restorable) and no folder record
+// may still reference the name. Unknown coverage is "still used".
+func (h *Handler) entryAgentAllowed(ctx context.Context, name, workspaceID string, owned func(*agent.Agent) bool) func(*agent.Agent) bool {
+	return func(profile *agent.Agent) bool {
+		refs, verified := h.store.(session.AgentReferenceReader)
+		if !verified || h.workspaceStore == nil || !owned(profile) {
+			return false
+		}
+		referenced, err := refs.HasWorkspaceAgentReference(ctx, name, workspaceID)
+		if err != nil || referenced {
+			return false
+		}
+		referenced, err = h.workspaceStore.HasWorkspaceAgentReference(ctx, name, workspaceID)
+		return err == nil && !referenced
+	}
+}
+
 func (h *Handler) prepareEntryAgentCleanup(ctx context.Context, workspaceID string) *entryAgentCleanup {
 	if h.workspaceStore == nil || h.agentStore == nil {
 		return nil
@@ -33,21 +88,8 @@ func (h *Handler) prepareEntryAgentCleanup(ctx context.Context, workspaceID stri
 	if err != nil || ws == nil {
 		return nil
 	}
-	name := strings.TrimSpace(ws.EntryAgentName())
-	if name == "" {
-		return nil
-	}
-	created := false
-	for _, instance := range ws.AgentInstances {
-		if !strings.EqualFold(strings.TrimSpace(instance.Name), name) {
-			continue
-		}
-		if instance.RoleSource != workspace.RoleSourceCreated {
-			return nil
-		}
-		created = true
-	}
-	if !created {
+	name, owned := ownEntryAgentName(ws.EntryAgentName(), folderRoster(ws))
+	if !owned {
 		return nil
 	}
 	folder, err := h.workspaceStore.GetFolderPath(workspaceID)
@@ -90,26 +132,17 @@ func (h *Handler) cleanupEntryAgent(ctx context.Context, candidate *entryAgentCl
 		return
 	}
 	guard, guarded := h.agentStore.(agentstore.StaffingSourceGuard)
-	refs, verified := h.store.(session.AgentReferenceReader)
+	_, verified := h.store.(session.AgentReferenceReader)
 	if !guarded || !verified || h.workspaceStore == nil {
 		return
 	}
-	_, err := guard.DeleteStaffingProfile(ctx, candidate.selection, func(profile *agent.Agent) bool {
-		switch {
-		case candidate.managerOf != "":
-			if !profile.WorkspaceManager.ManagesWorkspace(candidate.managerOf) {
-				return false
-			}
-		case profile.AssistantSetup == nil || profile.AssistantSetup.ID == "" || profile.AssistantSetup.ConfigDigest == "" || profile.AssistantSetup.OperationID != candidate.operationID:
-			return false
+	_, err := guard.DeleteStaffingProfile(ctx, candidate.selection, h.entryAgentAllowed(ctx, candidate.selection.Name, workspaceID, func(profile *agent.Agent) bool {
+		if candidate.managerOf != "" {
+			return profile.WorkspaceManager.ManagesWorkspace(candidate.managerOf)
 		}
-		referenced, err := refs.HasWorkspaceAgentReference(ctx, candidate.selection.Name, workspaceID)
-		if err != nil || referenced {
-			return false
-		}
-		referenced, err = h.workspaceStore.HasWorkspaceAgentReference(ctx, candidate.selection.Name, workspaceID)
-		return err == nil && !referenced
-	}, func() {
+		return profile.AssistantSetup != nil && profile.AssistantSetup.ID != "" && profile.AssistantSetup.ConfigDigest != "" &&
+			profile.AssistantSetup.OperationID == candidate.operationID
+	}), func() {
 		if _, err := h.store.DeleteSessionsByAgent(ctx, candidate.selection.Name); err != nil {
 			logger.Warn("Could not purge sessions for deleted workspace-owned entry agent", logger.Fields{"workspace_id": workspaceID})
 		}
