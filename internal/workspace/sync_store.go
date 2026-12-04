@@ -102,6 +102,13 @@ func (s *SyncStore) TrashSupported() bool {
 // It returns ErrTrashUnsupported when there is no folder store or the platform
 // has no trash, so callers can fall back to a permanent Delete.
 func (s *SyncStore) Trash(id string) error {
+	return s.TrashReviewedHome(id, nil)
+}
+
+// TrashReviewedHome checks the reviewed subtree under the folder lock and
+// commits the matching primary rows together. A database conflict restores
+// the folder rather than acknowledging a half-trashed Home.
+func (s *SyncStore) TrashReviewedHome(id string, members []string) error {
 	if s == nil {
 		return ErrTrashUnsupported
 	}
@@ -134,7 +141,13 @@ func (s *SyncStore) Trash(id string) error {
 		return fmt.Errorf("workspace %s is already in the trash", id)
 	}
 
-	originalPath, trashedPath, err := s.fileSync.Trash(id)
+	tree, hasTree := s.primary.(interface {
+		RecordHomeTrash(id string, version int64, members []string, originalPath, trashedPath string) error
+	})
+	if len(members) != 0 && !hasTree {
+		return ErrAssistantTopologyConflict
+	}
+	originalPath, trashedPath, err := s.fileSync.trashWorkspaceFolder(id, "", "", members)
 	if err != nil {
 		return err
 	}
@@ -146,7 +159,12 @@ func (s *SyncStore) Trash(id string) error {
 	ws.Status = StatusTrashed
 	// Save skips the folder mirror for a trashed workspace, so this only
 	// touches the primary record; the folder is already in the Trash.
-	if err := s.Save(ws); err != nil {
+	if members != nil && hasTree {
+		err = tree.RecordHomeTrash(id, ws.Version, members, originalPath, trashedPath)
+	} else {
+		err = s.Save(ws)
+	}
+	if err != nil {
 		// Roll the folder back out of the Trash so the workspace isn't stranded.
 		if _, restoreErr := s.fileSync.RestoreFromTrash(originalPath, trashedPath); restoreErr != nil {
 			return fmt.Errorf("failed to record trashed workspace: %w (folder rollback failed: %v)", err, restoreErr)

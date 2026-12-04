@@ -26,7 +26,7 @@ func (s *FileStore) TrashReviewedManaged(id, path string) (string, string, error
 	if path == "" {
 		return "", "", ErrManagedTrashUnavailable
 	}
-	return s.trashWorkspaceFolder(id, "", path)
+	return s.trashWorkspaceFolder(id, "", path, nil)
 }
 
 func (s *FileStore) managedTrashPathLocked(id string) (string, error) {

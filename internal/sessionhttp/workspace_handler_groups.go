@@ -561,14 +561,45 @@ func (h *Handler) restoreWorkspace(w http.ResponseWriter, r *http.Request, id st
 		return
 	}
 	restoreCandidates := []*session.Workspace{ws}
+	meta, _ := ws.SharedData[workspaceTrashSharedDataKey].(map[string]any)
+	raw, reviewed := meta["member_ids"]
 	if ws.Kind == session.WorkspaceKindGroup {
-		if descendantIDs, err := h.store.GetSubworkspaceIDs(ctx, ws.ID); err == nil {
-			for _, memberID := range descendantIDs {
-				member, getErr := h.store.GetWorkspace(ctx, memberID)
-				if getErr == nil && member.Status == session.WorkspaceStatusTrashed {
-					restoreCandidates = append(restoreCandidates, member)
-				}
+		descendantIDs, err := h.store.GetSubworkspaceIDs(ctx, ws.ID)
+		if err != nil {
+			_ = orihttp.RespondInternalError(w, "Failed to check nested workspaces before restore")
+			return
+		}
+		// A reviewed Home records the exact members that moved with its folder.
+		// Previously trashed siblings still have parent_id but must stay trashed.
+		members := map[string]bool{}
+		if reviewed {
+			list, ok := raw.([]any)
+			if !ok {
+				_ = orihttp.RespondConflict(w, "Invalid Home restore record")
+				return
 			}
+			for _, entry := range list {
+				memberID, _ := entry.(string)
+				members[memberID] = true
+			}
+		}
+		for _, memberID := range descendantIDs {
+			if reviewed && !members[memberID] {
+				continue
+			}
+			member, err := h.store.GetWorkspace(ctx, memberID)
+			if err != nil {
+				_ = orihttp.RespondInternalError(w, "Failed to check nested workspace before restore")
+				return
+			}
+			if member.Status == session.WorkspaceStatusTrashed {
+				restoreCandidates = append(restoreCandidates, member)
+				delete(members, memberID)
+			}
+		}
+		if len(members) != 0 {
+			_ = orihttp.RespondConflict(w, "Nested workspaces changed since this Home moved to Trash")
+			return
 		}
 	}
 	for _, candidate := range restoreCandidates {
@@ -616,44 +647,35 @@ func (h *Handler) restoreWorkspace(w http.ResponseWriter, r *http.Request, id st
 		return
 	}
 
-	recordedManagers := map[string]string{ws.ID: session.ParkedManagerName(ws.SharedData)}
-	ws.Status = session.WorkspaceStatusActive
-	delete(ws.SharedData, workspaceTrashSharedDataKey)
-	delete(ws.SharedData, session.ParkedManagerSharedDataKey)
-	if err := h.store.UpdateWorkspace(ctx, ws); err != nil {
-		logger.Error("Failed to reactivate restored workspace", logger.Fields{"id": id, "error": err})
-		_ = orihttp.RespondInternalError(w, "Failed to restore workspace")
-		return
-	}
-	restoredNames := map[string]string{ws.ID: ws.Name}
-	restoredOrder := []string{ws.ID}
-
-	// Restoring a group's folder tree brings its nested members' folders back
-	// with it, so flip every descendant row from trashed to active to make the
-	// whole group reappear. Member rows kept their parent_id while trashed, so
-	// the subtree query still resolves them.
-	if ws.Kind == session.WorkspaceKindGroup {
-		descendants, derr := h.store.GetSubworkspaceIDs(ctx, ws.ID)
-		if derr != nil {
-			logger.Warn("Failed to load group descendants for restore", logger.Fields{"id": id, "error": derr})
+	if reviewed {
+		if err := session.NewSQLiteStore(h.store.DB()).RestoreReviewedHomeRows(ctx, ws, restoreCandidates[1:]); err != nil {
+			logger.Error("Failed to reactivate reviewed Home and members", logger.Fields{"id": id, "error": err})
+			_ = orihttp.RespondInternalError(w, "Failed to restore Home and nested workspaces")
+			return
 		}
-		for _, memberID := range descendants {
-			member, mErr := h.store.GetWorkspace(ctx, memberID)
-			if mErr != nil || member.Status != session.WorkspaceStatusTrashed {
-				continue
-			}
-			recorded := session.ParkedManagerName(member.SharedData)
+	}
+	recordedManagers := make(map[string]string, len(restoreCandidates))
+	restoredNames := make(map[string]string, len(restoreCandidates))
+	restoredOrder := make([]string, 0, len(restoreCandidates))
+	for _, member := range restoreCandidates {
+		memberID := member.ID
+		recorded := session.ParkedManagerName(member.SharedData)
+		if !reviewed {
 			member.Status = session.WorkspaceStatusActive
 			delete(member.SharedData, workspaceTrashSharedDataKey)
 			delete(member.SharedData, session.ParkedManagerSharedDataKey)
 			if err := h.store.UpdateWorkspace(ctx, member); err != nil {
+				if memberID == id {
+					_ = orihttp.RespondInternalError(w, "Failed to restore workspace")
+					return
+				}
 				logger.Warn("Failed to reactivate restored group member", logger.Fields{"id": memberID, "error": err})
 				continue
 			}
-			recordedManagers[memberID] = recorded
-			restoredNames[memberID] = member.Name
-			restoredOrder = append(restoredOrder, memberID)
 		}
+		recordedManagers[memberID] = recorded
+		restoredNames[memberID] = member.Name
+		restoredOrder = append(restoredOrder, memberID)
 	}
 
 	// Each restored workspace's parked manager comes back to Your Agents and

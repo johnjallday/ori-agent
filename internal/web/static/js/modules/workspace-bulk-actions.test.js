@@ -606,6 +606,7 @@ const json = data => ({ ok: true, status: 200, json: async () => data });
 // review, `trashed` in the receipt); a platform with no trash deletes it.
 function homeResponses({
   linked = 2,
+  nested = 0,
   roles = 1,
   impact = ['Projects stay.', 'Folders stay.'],
   trashes = true,
@@ -621,6 +622,7 @@ function homeResponses({
     'POST /api/workspaces/home/assistant-program/remove-home/review': json({
       token: 'tok-1',
       linked_project_count: linked,
+      nested_count: nested,
       home_role_count: roles,
       impact,
       trashes
@@ -716,6 +718,23 @@ test('an empty Home reads like a plain delete', async () => {
   const [shown] = h.stepsOf('review');
   assert.match(shown.summary, /no linked projects, so removing it affects only the group\./);
   assert.deepEqual(shown.impact, [], 'nothing to preserve, so no preservation notes');
+});
+
+test('a Home with an unlinked folder shows its Trash impact even without linked projects', async () => {
+  const impact = ['Ori Music Demo moves to Trash with the Home.'];
+  const h = ctxFor({
+    rows: HOME_ROWS,
+    answers: [{ mode: 'group_only' }, false],
+    responses: {
+      'DELETE /api/workspaces/home': reviewRequired(),
+      ...homeResponses({ linked: 0, nested: 1, impact })
+    }
+  });
+  assert.equal(await deleteWorkspace('home', h.ctx), false);
+  const [shown] = h.stepsOf('review');
+  assert.doesNotMatch(shown.summary, /affects only the group/);
+  assert.deepEqual(shown.impact, impact);
+  assert.ok(!h.calls.some(c => c.url.endsWith('/remove-home/commit')));
 });
 
 test('an empty Home with roles says the roles go with it', async () => {

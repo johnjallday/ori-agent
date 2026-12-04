@@ -110,6 +110,7 @@ type AssistantHomeRemovalReview struct {
 	StationWorkspaceID string    `json:"station_workspace_id"`
 	StateRevision      int64     `json:"state_revision"`
 	LinkedProjectCount int       `json:"linked_project_count"`
+	NestedCount        int       `json:"nested_count,omitempty"`
 	HomeRoleCount      int       `json:"home_role_count"`
 	HasSampleLibrary   bool      `json:"has_sample_library"`
 	Impact             []string  `json:"impact"`
@@ -484,7 +485,14 @@ func (service *AssistantProgramStore) ReviewHomeRemoval(stationID string, expect
 		return nil, ErrAssistantTopologyConflict
 	}
 	now := service.now().UTC()
-	digest := assistantHomeRemovalInputDigest(station.ID, state)
+	members, names, err := service.homeRemovalMembers(station, state.LinkedProjectIDs)
+	if err != nil {
+		return nil, err
+	}
+	if len(members) > 0 && !service.homeRemovalTrashes() {
+		return nil, fmt.Errorf("%w: move nested workspaces out before permanently removing this Home", ErrAssistantTopologyConflict)
+	}
+	digest := assistantHomeRemovalInputDigest(station.ID, state, members)
 	receipt := AssistantTopologyReviewReceipt{Token: uuid.NewString(), Action: AssistantTopologyRemoveHome, StateRevision: state.StateRevision, InputDigest: digest, ExpiresAt: now.Add(assistantTopologyReviewTTL)}
 	if err := service.store.Update(station.ID, func(current *Workspace) error {
 		currentState := current.GetAssistantProgramState()
@@ -500,7 +508,7 @@ func (service *AssistantProgramStore) ReviewHomeRemoval(stationID string, expect
 	trashes := service.homeRemovalTrashes()
 	removal := "The Home, its Home-scoped roles, portfolio rollup, and optional add-on state will be removed."
 	if trashes {
-		removal = "The Home moves to the Trash. Undo brings it back as an empty Home with its Home-scoped roles; its portfolio rollup and optional add-on state are not restored."
+		removal = "The Home moves to the Trash. Undo brings it back with its Home-scoped roles but without its former project links, portfolio rollup, or optional add-on state."
 	}
 	if len(state.ProjectLibrary) != 0 {
 		removal = "The managed project library and its Home metadata will be removed from Ori; no external project files will move."
@@ -513,6 +521,9 @@ func (service *AssistantProgramStore) ReviewHomeRemoval(stationID string, expect
 		"Every linked project, project-scoped team, task, file, and confirmed copied asset will be preserved as a standalone workspace.",
 		"External project and sample folders will not be moved, changed, or deleted.",
 	}
+	if len(names) > 0 {
+		impact = append(impact, "These nested workspaces move to Trash with the Home and return with Undo: "+strings.Join(names, ", ")+".")
+	}
 	for _, projectID := range state.LinkedProjectIDs {
 		if project, projectErr := service.store.Get(projectID); projectErr == nil && service.hasRequiredGroupRequirement(project) {
 			impact = append(impact, "Required template group contracts remain recorded and become unfulfilled until reviewed reconnect or transition.")
@@ -522,12 +533,18 @@ func (service *AssistantProgramStore) ReviewHomeRemoval(stationID string, expect
 	return &AssistantHomeRemovalReview{
 		Token: receipt.Token, ExpiresAt: receipt.ExpiresAt, StationWorkspaceID: station.ID,
 		StateRevision: state.StateRevision, LinkedProjectCount: len(state.LinkedProjectIDs),
-		HomeRoleCount: len(state.HomeBindings.Bindings), HasSampleLibrary: station.HasInstalledCapability(CapabilitySampleLibrary),
+		NestedCount: len(members), HomeRoleCount: len(state.HomeBindings.Bindings), HasSampleLibrary: station.HasInstalledCapability(CapabilitySampleLibrary),
 		Impact: impact, Trashes: trashes,
 	}, nil
 }
 
 func (service *AssistantProgramStore) CommitHomeRemoval(stationID, token string) (*AssistantHomeRemovalReceipt, error) {
+	return service.CommitHomeRemovalWithParking(stationID, token, nil)
+}
+
+// CommitHomeRemovalWithParking lets the host park only managers whose workspaces
+// will actually move to Trash, after checking the same token and membership.
+func (service *AssistantProgramStore) CommitHomeRemovalWithParking(stationID, token string, park func([]string) error) (*AssistantHomeRemovalReceipt, error) {
 	assistantTopologyMu.Lock()
 	defer assistantTopologyMu.Unlock()
 	token = strings.TrimSpace(token)
@@ -568,7 +585,11 @@ func (service *AssistantProgramStore) CommitHomeRemoval(stationID, token string)
 	if review == nil || review.Action != AssistantTopologyRemoveHome || review.ConsumedAt != nil || !now.Before(review.ExpiresAt) {
 		return nil, ErrAssistantTopologyReviewExpired
 	}
-	if state.StateRevision != review.StateRevision || assistantHomeRemovalInputDigest(station.ID, state) != review.InputDigest {
+	members, _, err := service.homeRemovalMembers(station, state.LinkedProjectIDs)
+	if err != nil {
+		return nil, err
+	}
+	if state.StateRevision != review.StateRevision || assistantHomeRemovalInputDigest(station.ID, state, members) != review.InputDigest {
 		return nil, ErrAssistantTopologyConflict
 	}
 	retained := make([]assistantRetainedLink, 0, len(state.LinkedProjectIDs))
@@ -582,6 +603,11 @@ func (service *AssistantProgramStore) CommitHomeRemoval(stationID, token string)
 			return nil, ErrAssistantTopologyConflict
 		}
 		retained = append(retained, assistantRetainedLink{projectID: project.ID, parentID: project.ParentID, link: link})
+	}
+	if park != nil && service.homeRemovalTrashes() {
+		if err := park(append([]string{station.ID}, members...)); err != nil {
+			return nil, err
+		}
 	}
 	for index, item := range retained {
 		if updateErr := service.store.Update(item.projectID, func(current *Workspace) error {
@@ -616,7 +642,7 @@ func (service *AssistantProgramStore) CommitHomeRemoval(stationID, token string)
 		service.restoreRemovedHomeProjects(station.ID, retained)
 		return nil, err
 	}
-	trashed, err := service.removeHomeStation(station.ID)
+	trashed, err := service.removeHomeStation(station.ID, members)
 	if err != nil {
 		station.SetAssistantProgramState(state)
 		delete(station.SharedData, RemovedAssistantProgramStateKey)
@@ -688,7 +714,14 @@ func (service *AssistantProgramStore) homeRemovalTrashes() bool {
 // removeHomeStation takes a Home whose program state was already cleared out
 // of the store: to the Trash when the store can, otherwise by deleting it. It
 // reports whether the Home was trashed, i.e. whether a restore can undo this.
-func (service *AssistantProgramStore) removeHomeStation(stationID string) (bool, error) {
+func (service *AssistantProgramStore) removeHomeStation(stationID string, members []string) (bool, error) {
+	if tree, ok := service.store.(reviewedHomeTrasher); ok && service.homeRemovalTrashes() {
+		err := tree.TrashReviewedHome(stationID, members)
+		return err == nil, err
+	}
+	if len(members) != 0 {
+		return false, ErrAssistantTopologyConflict
+	}
 	if trasher, ok := service.store.(WorkspaceTrasher); ok {
 		err := trasher.Trash(stationID)
 		if err == nil {
@@ -838,8 +871,12 @@ func (service *AssistantProgramStore) restoreRemovedHomeProjects(_ string, retai
 	}
 }
 
-func assistantHomeRemovalInputDigest(stationID string, state *AssistantProgramState) string {
+func assistantHomeRemovalInputDigest(stationID string, state *AssistantProgramState, members []string) string {
 	base := assistantHomeRemovalDigest(stationID, state.StateRevision, state.LinkedProjectIDs)
+	if len(members) > 0 {
+		value := sha256.Sum256([]byte(base + "\x00nested\x00" + strings.Join(members, "\x00")))
+		base = hex.EncodeToString(value[:])
+	}
 	if len(state.ProjectLibrary) == 0 {
 		return base // Preserve the existing receipt shape for legacy Homes.
 	}
