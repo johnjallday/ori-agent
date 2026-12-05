@@ -52,28 +52,34 @@ const (
 	DefaultDailyEnergyTokens int64 = 1_000_000
 )
 
-// CraftPerStarterQuest is what one onboarding quest pays.
-//
-// Only the five visible starter missions pay Craft. Retired quests still
-// record the user's actions, but no longer mint rewards from hidden objectives.
-// Five missions at 7 each pay 35, which covers a first Farm's 25 Craft cost.
+// CraftPerStarterQuest is what one of the five larger firsts pays: the ones
+// that set up the assistant, a folder, a source and the Daily Brief.
 const CraftPerStarterQuest int64 = 7
 
-// starterQuests are the onboarding quests that pay Craft, by quest id.
+// CraftPerSmallQuest is what every other first in the Quests list pays.
+const CraftPerSmallQuest int64 = 3
+
+// starterQuests are the quests that pay Craft, by quest id: every first in
+// the Quests list's "Things to try" section pays once (quests-one-list D9).
 //
-// A brand-new install earns nothing from first-run backfill; the five
-// user-visible missions now cover a first Farm without rewarding any of the
-// retired built-in quests. Meet your assistant is the first visible reward.
+// A brand-new install earns nothing from first-run backfill, and a quest
+// already done when it started paying is never paid for the past. Retired
+// quests still record the user's actions, but mint nothing. The total stays
+// above a first Farm's price (see the tests).
 //
 // Ids are the durable identifiers from internal/progression/quests.go. A quest
 // this map does not name simply pays nothing, so a renamed or retired quest
 // degrades to silence rather than to a crash.
 var starterQuests = map[string]int64{
-	"pa-meet-assistant":    CraftPerStarterQuest,
-	"pa-show-folder":       CraftPerStarterQuest,
-	"pa-folder-first-look": CraftPerStarterQuest,
-	"pa-connect-source":    CraftPerStarterQuest,
-	"pa-first-brief":       CraftPerStarterQuest,
+	"pa-meet-assistant":     CraftPerStarterQuest,
+	"pa-second-brain":       CraftPerSmallQuest,
+	"pa-show-folder":        CraftPerStarterQuest,
+	"pa-folder-first-look":  CraftPerStarterQuest,
+	"pa-connect-source":     CraftPerStarterQuest,
+	"pa-first-brief":        CraftPerStarterQuest,
+	"pa-capture-first-note": CraftPerSmallQuest,
+	"pa-save-first-journal": CraftPerSmallQuest,
+	"pa-give-project":       CraftPerSmallQuest,
 }
 
 // StarterQuestCraft reports what completing a quest pays, and whether it pays at

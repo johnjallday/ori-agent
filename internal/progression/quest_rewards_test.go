@@ -112,10 +112,13 @@ func completedByDirectCall(questID string) bool {
 		// Starter missions complete from server hooks: the hire (or its
 		// repair), a folder offer's outcome or the File Janitor wizard reaching
 		// ready, a folder's first look finishing with a result, a source
-		// connecting, and Today serving a brief.
+		// connecting, and Today serving a brief. The notes quests complete from
+		// the second brain's connect and write hooks.
 		progression.MeetAssistantQuestID,
 		progression.ShowFolderQuestID, progression.FolderFirstLookQuestID,
-		progression.ConnectSourceQuestID, progression.FirstBriefQuestID:
+		progression.ConnectSourceQuestID, progression.FirstBriefQuestID,
+		progression.SecondBrainQuestID, progression.CaptureFirstNoteQuestID,
+		progression.SaveFirstJournalQuestID, progression.GiveProjectQuestID:
 		return true
 	default:
 		return false
@@ -133,6 +136,8 @@ func rewardedQuestIDs() []string {
 		progression.ShowFolderQuestID, progression.TidyDownloadsQuestID,
 		progression.FolderFirstLookQuestID,
 		progression.ConnectSourceQuestID, progression.FirstBriefQuestID,
+		progression.SecondBrainQuestID, progression.CaptureFirstNoteQuestID,
+		progression.SaveFirstJournalQuestID, progression.GiveProjectQuestID,
 		"t3-second-agent", "t3-delegate", "t4-enable-skill",
 		"t5-create-trigger", "t6-memory",
 	}

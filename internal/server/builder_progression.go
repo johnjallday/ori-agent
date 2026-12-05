@@ -114,35 +114,6 @@ const folderFirstLookReconcileKey = "folder-first-look-v1"
 // pass.
 const secondBrainFirstWeekReconcileKey = "second-brain-first-week-v1"
 
-// skipFirstWeekMissions resolves the first-week missions for a user whose second
-// brain Ori will not write to. Skipping is idempotent and never undoes a
-// completion.
-func skipFirstWeekMissions(engine *progression.Engine) {
-	for _, id := range progression.SecondBrainFirstWeekQuestIDs() {
-		if err := engine.Skip(id); err != nil {
-			logger.Debug("First-week mission not skipped", logger.Fields{"quest": id, "error": err.Error()})
-		}
-	}
-}
-
-// skipFirstWeekWithoutASecondBrainOriWrites is the same, for an install that
-// already declined the ask or connected its own vault when the missions arrived.
-func (b *ServerBuilder) skipFirstWeekWithoutASecondBrainOriWrites(engine *progression.Engine) {
-	if b.personalAssistantSecondBrain == nil {
-		return
-	}
-	view, err := b.personalAssistantSecondBrain.Status(context.Background(), userprofile.LocalUserID)
-	if err != nil {
-		return
-	}
-	switch {
-	case view.Status == personalassistant.SecondBrainNotConnected && view.Ask.State == secondbrain.AskDeclined:
-		skipFirstWeekMissions(engine)
-	case view.Source != nil && view.Source.Origin != secondbrain.OriginCreatedByOri:
-		skipFirstWeekMissions(engine)
-	}
-}
-
 // completeProgressionWiring installs the progression hooks whose owners are
 // built in initializeDailyBrief, then runs the one-time backfill and the
 // startup reconcile. Call it after that phase. Safe when progression was not
@@ -196,25 +167,18 @@ func (b *ServerBuilder) completeProgressionWiring() {
 			}
 		})
 	}
-	// Connect your second brain: a connected notes folder completes it and
-	// "I don't keep notes" skips it, both observed on the server (FR8, FR34).
+	// Set up your notes: a connected notes folder completes it, observed on the
+	// server (FR8, FR34). "I don't keep notes" records nothing here: the notes
+	// quests then cannot apply, which the mission context reads on every status
+	// (starterMissionContext), so the list leaves them out rather than showing
+	// them put off (quests-one-list FR5, FR6). The same read leaves out the
+	// first-week quests for a vault the user connected, which Ori never writes to.
 	if b.personalAssistantSecondBrain != nil {
 		if b.personalAssistantToday != nil {
 			b.personalAssistantToday.SetSecondBrainReader(b.personalAssistantSecondBrain)
 		}
-		b.personalAssistantSecondBrain.OnConnected(func(_ context.Context, _ string, source secondbrain.Source) {
+		b.personalAssistantSecondBrain.OnConnected(func(context.Context, string, secondbrain.Source) {
 			engine.Complete(progression.SecondBrainQuestID)
-			// A vault the user connected is never written to, so the missions that
-			// ask Ori to write would wait for nothing.
-			if !source.CreatedByOri() {
-				skipFirstWeekMissions(engine)
-			}
-		})
-		b.personalAssistantSecondBrain.OnDeclined(func(context.Context, string) {
-			if err := engine.Skip(progression.SecondBrainQuestID); err != nil {
-				logger.Debug("Second-brain mission not skipped", logger.Fields{"error": err.Error()})
-			}
-			skipFirstWeekMissions(engine)
 		})
 		// The first-week missions complete from what Ori wrote, observed here.
 		b.personalAssistantSecondBrain.OnWritten(func(_ context.Context, _ string, kinds map[string]int) {
@@ -318,7 +282,6 @@ func (b *ServerBuilder) completeProgressionWiring() {
 	} else if marked > 0 {
 		logger.Info("Second brain first-week missions grandfathered", logger.Fields{"quests": marked})
 	}
-	b.skipFirstWeekWithoutASecondBrainOriWrites(engine)
 
 	// One-time backfill so established installs are grandfathered silently.
 	if err := engine.Backfill(scanner); err != nil {

@@ -1,9 +1,11 @@
 // progression-widget.js — the Quests flyout content, driven by Progression.
 //
-// Fetches GET /api/progression, renders the current tier's quests + progress,
-// and shows a toast when a quest (or a whole tier) newly completes. Lets an
-// optional quest be Skipped (POST /api/progression/skip) without disturbing
-// the rest. Purely additive: no-op on pages without the #questLog element.
+// Fetches GET /api/progression and draws Home's Quests flyout: the "Next up"
+// card, then the list's sections ("Things to try" in PR 1) from quest-list.js,
+// the same functions Personal HQ's Quests panel draws from. Shows a toast when
+// a quest newly completes, and lets the card's optional quest be put off
+// (POST /api/progression/skip, "Do this later"). Purely additive: no-op on
+// pages without the #questLog element (tasks/prd-quests-one-list.md).
 //
 // Issue #334: the compact #cockpitQuestsToggle header button is this
 // widget's own always-available entry point — home-workspace-cockpit.js owns
@@ -23,10 +25,11 @@
 // required, and none is added).
 //
 // Pure helpers are exported (loaded as type="module") so progression-widget.test.js
-// can exercise the compact-summary, optional/skipped-quest rendering, and
-// toast-suppression decisions without a DOM.
+// can exercise the compact-summary, card, row and toast decisions without a
+// DOM.
 
 import { loadOnboardingStatus, onboardingGateDecision } from './onboarding-gate.js';
+import { doneLineText, questRowView, questSections, questsSummary } from './quest-list.js';
 import {
   confirmFilingExpansion,
   filingExpansionView,
@@ -42,160 +45,56 @@ import {
   renderSetupLines
 } from './personal-assistant-folder.js';
 
-export function currentTier(status) {
-  return (
-    (status.tiers || []).find(tier => tier.tier === status.current_tier) ||
-    (status.tiers || [])[0] ||
-    null
-  );
-}
-
-export function completedCount(tier) {
-  return (tier?.quests || []).filter(quest => quest.status === 'completed').length;
-}
-
-// resolvedCount includes skipped optional quests alongside completed ones, so
-// the meter/progress count advances past a skip without the skipped quest
-// ever being labeled "complete" in its own row (task 3.4/3.8).
-export function resolvedCount(tier) {
-  return (tier?.quests || []).filter(
-    quest => quest.status === 'completed' || quest.status === 'skipped'
-  ).length;
-}
-
-export function tierInsignia(tier) {
-  const value = Number(tier);
-  return Number.isFinite(value) && value > 0 ? String(value).padStart(2, '0') : '—';
-}
-
 /**
  * The compact summary shown on the always-available Quests header button
- * (FR27-FR28, Issue #334).
+ * (Issue #334; tasks/prd-quests-one-list.md FR14): "Quests · N/M", or
+ * "Quests · All complete". The "Quests" label is the button's own; this is the
+ * text beside it.
  *
  * `visible: false` means there is nothing truthful to show yet (onboarding
  * gate not open, fetch not landed, or a malformed/empty response) — the
  * caller keeps the trigger hidden rather than showing an empty summary.
- * Deliberately a tier/resolved-count reading distinct in both shape and
- * wording from the Updates attention badge's bare number, so achievement
- * progress and items-needing-attention can never be confused (FR28).
+ * Deliberately a done/total reading distinct in both shape and wording from
+ * the Updates attention badge's bare number, so achievement progress and
+ * items-needing-attention can never be confused (FR28 of #334).
  */
 export function compactSummaryView(status) {
-  if (!status) return { visible: false, text: '' };
-  if (status.all_complete) {
-    return { visible: true, allComplete: true, text: 'All complete' };
-  }
-  const current = currentTier(status);
-  if (!current) return { visible: false, text: '' };
-  const resolved = resolvedCount(current);
-  const total = (current.quests || []).length;
-  return {
-    visible: true,
-    allComplete: false,
-    tier: status.current_tier,
-    resolved,
-    total,
-    text: missionMode(status)
-      ? `Missions · ${resolved}/${total}`
-      : `Tier ${status.current_tier} · ${resolved}/${total}`
-  };
+  return questsSummary(status);
 }
 
-// missionMode says the board is a mission board, whatever its tiers are called:
-// the server sends featured missions. Tiers there are named sections, never
-// numbered ones ("Tier 1 of 2" never appears).
-export function missionMode(status) {
-  return (
-    status?.total_tiers === 1 || (Array.isArray(status?.missions) && status.missions.length > 0)
-  );
-}
-
-// missionHeaderText is the flyout header: "Missions · Starter" for the current
-// tier's name, "Missions" when it has none, and "Missions complete" at the end.
-export function missionHeaderText(status) {
-  if (status?.all_complete) return 'Missions complete';
-  const name = String(currentTier(status || {})?.name || '').trim();
-  return name ? `Missions · ${name}` : 'Missions';
-}
-
-// missionGroups splits the missions the list shows into sections: the current
-// tier's other missions first, then each later tier under its own name, so the
-// user sees what comes next without being able to start it (the server marks
-// those rows locked). The mission the card shows is never repeated.
-export function missionGroups(status, shownMissionID) {
-  const missions = (status?.missions || []).filter(
-    quest => !shownMissionID || quest.id !== shownMissionID
-  );
-  const current = Number(status?.current_tier) || 1;
-  const names = {};
-  (status?.tiers || []).forEach(tier => {
-    names[tier.tier] = String(tier.name || '').trim();
-  });
-  const groups = [];
-  const tiers = [...new Set(missions.map(quest => Number(quest.tier) || current))].sort(
-    (a, b) => a - b
-  );
-  for (const tier of tiers) {
-    // Tiers behind the current one hold only resolved missions: they stay in the
-    // first section, with no heading, as the single-tier list always showed them.
-    const upcoming = tier > current;
-    groups.push({
-      heading: upcoming ? names[tier] || '' : '',
-      rows: missions.filter(quest => (Number(quest.tier) || current) === tier)
-    });
-  }
-  return groups.filter(group => group.rows.length);
-}
-
-// missionKicker names a mission by its server-supplied order ("Mission 02").
-export function missionKicker(order) {
-  const value = Number(order);
-  return Number.isFinite(value) && value > 0 ? `Mission ${String(value).padStart(2, '0')}` : '';
-}
-
-// The featured card is driven entirely by `status.missions`: the server's
-// featured quests, already in order and resolved for this user (copy, action,
-// and whether the mission is in progress). This module knows no quest IDs.
-//
-// The card shows the first mission that is neither completed nor skipped, so a
-// deferred mission never blocks the next one. Once every mission is resolved
-// the card rests on the last one. If that last one was only deferred, the card
-// keeps its Resume action, because the checklist beneath never repeats the
-// mission on the card and it would otherwise be unreachable.
 // FIRST_LOOK_ACTION_URL is the prefix of the server-supplied action that runs in
 // place (Start first look, Try again) instead of navigating.
 export const FIRST_LOOK_ACTION_URL = '/?quest=folder-first-look';
 
+/**
+ * The "Next up" card (FR16). The server picks the quest (`next_quest`): the
+ * first open one in list order that can be started; one put off only when no
+ * other can be (FR6); and, when nothing can be started, the first lock with a
+ * fix, which the card offers. The card shows that quest as the list resolves
+ * it, with its reward, its reason, its action and, for an optional quest not
+ * yet put off, "Do this later". No quest open: no card. This module knows no
+ * quest IDs.
+ */
 export function firstMissionView(status) {
+  const pick = status?.next_quest;
+  if (!pick?.id) return { visible: false };
   const missions = Array.isArray(status?.missions) ? status.missions : [];
-  if (!missions.length || status?.all_complete) return { visible: false };
+  const quest = missions.find(mission => mission?.id === pick.id) || pick;
+  if (quest.status === 'completed') return { visible: false };
 
-  const isResolved = mission => mission.status === 'completed' || mission.status === 'skipped';
-  // A mission waiting on another has nothing to press, so the card passes it by,
-  // unless the server names the one button that opens its lock: then the card
-  // shows it locked, with that button, rather than hiding why it cannot start.
-  const showable = mission => !isResolved(mission) && (!mission.locked || !!mission.locked_action);
-  const quest =
-    missions.find(showable) ||
-    // Nothing can be pressed: rest on the first one still open (shown locked,
-    // with its reason) or, with all resolved, on the last.
-    missions.find(mission => !isResolved(mission)) ||
-    missions[missions.length - 1];
-
-  const completed = quest.status === 'completed';
-  const skipped = quest.status === 'skipped';
-  // Held back by the server. With a named fix the card offers it; without one
-  // (the card only rests here when nothing else can be pressed) it just says why.
-  const held = !completed && !skipped && quest.locked === true;
-  const locked = held && !!quest.locked_action;
-  const inProgress = !completed && !skipped && !held && !!quest.in_progress;
+  const putOff = quest.status === 'skipped';
+  const locked = quest.locked === true && !!quest.locked_action;
+  const held = quest.locked === true && !locked;
+  const inProgress = !locked && !held && !!quest.in_progress;
   const actionURL = locked ? '/?panel=today' : held ? '' : quest.action_url || '';
+  const reward = Number(quest.reward_craft || 0);
 
   return {
     visible: true,
     questID: quest.id,
-    kicker: missionKicker(quest.order),
-    completed,
-    skipped,
+    kicker: 'Next up',
+    completed: false,
+    skipped: putOff,
     inProgress,
     locked,
     // What opens the lock, as the server names it: {kind, label}.
@@ -207,31 +106,20 @@ export function firstMissionView(status) {
       : null,
     title: quest.title,
     why:
-      locked && quest.locked_action.kind === 'hq_card'
-        ? 'Your assistant keeps what it learns about your folders in its HQ. Build it first.'
-        : held && !locked
-          ? [quest.why, quest.locked_reason].filter(Boolean).join(' ')
-          : quest.why || '',
-    statusLabel: completed
-      ? 'Complete'
-      : skipped
-        ? 'Saved for later'
-        : held
-          ? 'Locked'
-          : inProgress
-            ? 'In progress'
-            : 'Ready',
+      locked || held ? [quest.why, quest.locked_reason].filter(Boolean).join(' ') : quest.why || '',
+    rewardText: reward > 0 ? `+${reward} Craft` : '',
+    // Only a state worth a word: the reward chip already says the rest.
+    statusLabel: locked || held ? 'Locked' : inProgress ? 'In progress' : '',
     actionLabel: locked
       ? String(quest.locked_action.label || '').trim() || 'Open'
-      : skipped
-        ? 'Resume quest'
-        : quest.action_label || 'Start',
+      : quest.action_label || 'Start',
     actionURL,
     // An action the card performs itself, with no page change.
-    inPlace: !completed && !skipped && actionURL.indexOf(FIRST_LOOK_ACTION_URL) === 0,
-    showAction: !completed && !!actionURL,
-    // A locked card offers one action only: no Skip.
-    showSkip: !!quest.optional && !completed && !skipped && !held
+    inPlace: actionURL.indexOf(FIRST_LOOK_ACTION_URL) === 0,
+    showAction: !!actionURL,
+    // A locked card offers one action only, and a quest already put off is not
+    // put off again.
+    showSkip: !!quest.optional && !putOff && !locked && !held
   };
 }
 
@@ -264,167 +152,183 @@ export function firstMissionOfferView(view, offer, confirm = '') {
   };
 }
 
-// The tier list under the card omits exactly the mission the card shows, so no
-// mission ever appears twice and every other mission stays reachable with its
-// usual mark, Skip, or Resume.
-export function tierQuestRows(tier, shownMissionID) {
-  return (tier?.quests || []).filter(quest => !shownMissionID || quest.id !== shownMissionID);
+// LOCK_PATH draws the lock mark of a locked row (the reason under the title
+// says the same in words, so the mark is decoration).
+const LOCK_PATH = 'M8 11V8a4 4 0 0 1 8 0v3M6 11h12v9H6z';
+
+function lockMark(doc) {
+  if (typeof doc.createElementNS !== 'function') return null;
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = doc.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '12');
+  svg.setAttribute('height', '12');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  const path = doc.createElementNS(ns, 'path');
+  path.setAttribute('d', LOCK_PATH);
+  svg.appendChild(path);
+  return svg;
 }
 
-// One visible tier has no tier-navigation list. These are the other featured
-// missions, in server order; a mission shown in the card is not repeated.
-export function missionRows(status, shownMissionID) {
-  return (status?.missions || []).filter(quest => !shownMissionID || quest.id !== shownMissionID);
-}
-
-// questRowState derives the pure per-row rendering decision for one quest:
-// which mark/affordances to show. Kept side-effect-free so it can be unit
-// tested without constructing DOM nodes.
-export function questRowState(quest) {
-  const done = quest.status === 'completed';
-  const skipped = quest.status === 'skipped';
-  const resolved = done || skipped;
-  // The server decides locking (a mission waiting on Mission 01); the widget
-  // only shows it. A locked row is a promise of what comes next, not a
-  // destination, so it offers no link, Skip, or Resume.
-  const locked = !resolved && quest.locked === true;
-  return {
-    done,
-    skipped,
-    resolved,
-    locked,
-    lockedReason: locked ? String(quest.locked_reason || '').trim() : '',
-    mark: done ? '✓' : skipped ? '⏭' : locked ? '🔒' : '○',
-    // A quest renders as a clickable link only while unresolved and it has
-    // a destination; a resolved quest (done or skipped) never does — the
-    // skipped case gets its own separate "Resume" affordance instead.
-    showLink: !resolved && !locked && !!quest.action_url,
-    // Skipped quests keep a Resume affordance so they stay reachable
-    // without being a blocking interruption (never shown once truly done).
-    showResume: skipped && !!quest.action_url,
-    // The Skip control appears only for an optional quest that has not yet
-    // resolved either way, and is not waiting on another.
-    showSkip: !resolved && !locked && !!quest.optional
-  };
-}
-
-// renderQuestRow builds one checklist row from questRowState. options.doc is
-// the document to build in (a test passes a stub); options.onSkip(questID,
-// button) is called when an optional quest's Skip is pressed.
-export function renderQuestRow(q, { doc = document, onSkip = () => {} } = {}) {
-  const state = questRowState(q);
+/**
+ * Builds one row of the Quests list from quest-list.js's questRowView: the
+ * mark, the title (a link to the quest's action while it can be started), a
+ * second line only for a lock's reason, the lock's fix when the server names
+ * one, and the reward on every row not yet done.
+ *
+ * options.doc is the document to build in (a test passes a stub);
+ * options.onFix(fix, button) runs a lock's fix.
+ */
+export function renderQuestRow(q, { doc = document, onFix = () => {} } = {}) {
+  const view = questRowView(q);
   const li = doc.createElement('li');
   li.className =
     'quest-item' +
-    (state.done ? ' quest-item-done' : '') +
-    (state.skipped ? ' quest-item-skipped' : '') +
-    (state.locked ? ' quest-item-locked' : '');
+    (view.done ? ' quest-item-done' : '') +
+    (view.locked ? ' quest-item-locked' : '');
+  li.dataset.questId = view.id;
 
   const mark = doc.createElement('span');
   mark.className = 'quest-mark';
-  mark.textContent = state.mark; // Distinct glyph per state, not color alone.
   mark.setAttribute('aria-hidden', 'true');
+  // Distinct mark per state, never colour alone.
+  const lock = view.locked ? lockMark(doc) : null;
+  if (lock) mark.appendChild(lock);
+  else mark.textContent = view.locked ? '🔒' : view.mark;
 
-  const title = doc.createElement(state.showLink ? 'a' : 'span');
-  if (state.showLink) {
-    title.href = q.action_url;
-    title.title = q.action_label || q.title;
+  const copy = doc.createElement('span');
+  copy.className = 'quest-copy';
+  const title = doc.createElement(view.href ? 'a' : 'span');
+  if (view.href) {
+    title.href = view.href;
+    if (view.actionLabel && view.actionLabel !== view.title) title.title = view.actionLabel;
   }
   title.className = 'quest-title';
-  title.textContent = q.title;
+  if (view.stateWord) {
+    const word = doc.createElement('span');
+    word.className = 'visually-hidden';
+    word.textContent = `${view.stateWord}: `;
+    title.append(word);
+  }
+  title.append(view.title);
+  copy.append(title);
+  if (view.note) {
+    const note = doc.createElement('small');
+    note.className = 'quest-note';
+    note.textContent = view.note;
+    copy.append(note);
+  }
+  li.append(mark, copy);
 
-  li.append(mark, title);
-
-  // What this quest pays (city-economy Group 7). Shown on quests that are
-  // still open — once one is done the reward is already in the balance, and
-  // a lingering "+5 Craft" would read as something still owed.
-  const reward = Number(q.reward_craft || 0);
-  if (state.locked) {
-    // The reason stands where the actions would, so the row says why it
-    // cannot be started rather than just looking disabled.
-    const reason = doc.createElement('span');
-    reason.className = 'quest-status quest-status-locked';
-    reason.textContent = state.lockedReason || 'Locked';
-    li.append(reason);
-  } else if (reward > 0 && !state.done && !state.skipped) {
+  if (view.fix) {
+    const fix = doc.createElement('button');
+    fix.type = 'button';
+    fix.className = 'quest-fix';
+    fix.textContent = view.fix.label;
+    fix.addEventListener('click', () => onFix(view.fix, fix));
+    li.append(fix);
+  }
+  if (view.rewardText) {
     const badge = doc.createElement('span');
-    badge.className = 'quest-reward';
-    badge.textContent = `+${reward} Craft`;
+    badge.className = 'quest-reward' + (view.locked ? ' quest-reward-locked' : '');
+    badge.textContent = view.rewardText;
     badge.title = 'Finishing this earns Craft, which builds Farms';
     li.append(badge);
   }
-
-  if (state.skipped) {
-    const label = doc.createElement('span');
-    label.className = 'quest-status quest-status-skipped';
-    label.textContent = 'Skipped';
-    li.append(label);
-  }
-  if (state.showResume) {
-    const resume = doc.createElement('a');
-    resume.className = 'quest-resume';
-    resume.href = q.action_url;
-    resume.textContent = q.action_label || 'Resume';
-    li.append(resume);
-  }
-  if (state.showSkip) {
-    const skipBtn = doc.createElement('button');
-    skipBtn.type = 'button';
-    skipBtn.className = 'quest-skip';
-    skipBtn.textContent = 'Skip';
-    skipBtn.setAttribute('aria-label', `Skip: ${q.title}`);
-    skipBtn.addEventListener('click', () => onSkip(q.id, skipBtn));
-    li.append(skipBtn);
-  }
-
   return li;
 }
 
 // diffAnnouncements is the pure diff between the previously known state and
-// an incoming status: which quests newly completed and which tiers newly
-// became complete, driving what announceChanges() below actually toasts.
-//
-// A skip must never itself produce a "quest complete" toast (it is not a
-// completion), and a tier is only reported as newly complete here when at
-// least one quest in it actually completed this round — a tier that became
-// complete solely because its last open quest was skipped must not toast,
-// since skipping the optional HQ objective should not read as an
-// achievement.
-export function diffAnnouncements(status, knownCompleted, knownTierComplete, quietActionURLs = []) {
-  const completedNow = new Set();
-  (status.tiers || []).forEach(t => {
-    (t.quests || []).forEach(q => {
-      if (q.status === 'completed') completedNow.add(q.id);
-    });
-  });
-
+// an incoming status: which quests newly completed, driving what
+// announceChanges() below actually toasts. A quest put off is not a
+// completion and never toasts.
+export function diffAnnouncements(status, knownCompleted, quietActionURLs = []) {
+  const quests = Array.isArray(status?.missions) ? status.missions : [];
+  const completedNow = new Set(quests.filter(q => q.status === 'completed').map(q => q.id));
   const newCompletions = [];
-  const newTierCompletions = [];
   if (knownCompleted !== null) {
-    (status.tiers || []).forEach(t => {
-      let tierHasNewCompletion = false;
-      (t.quests || []).forEach(q => {
-        if (
-          q.status === 'completed' &&
-          !knownCompleted.has(q.id) &&
-          !quietActionURLs.includes(q.action_url)
-        ) {
-          newCompletions.push({ id: q.id, title: q.title });
-          tierHasNewCompletion = true;
-        }
-      });
-      if (t.complete && !knownTierComplete[t.tier] && tierHasNewCompletion) {
-        newTierCompletions.push({ tier: t.tier, name: t.name });
+    quests.forEach(q => {
+      if (
+        q.status === 'completed' &&
+        !knownCompleted.has(q.id) &&
+        !quietActionURLs.includes(q.action_url)
+      ) {
+        newCompletions.push({ id: q.id, title: q.title });
       }
     });
   }
+  return { completedNow, newCompletions };
+}
 
-  const nextKnownTierComplete = {};
-  (status.tiers || []).forEach(t => {
-    nextKnownTierComplete[t.tier] = !!t.complete;
-  });
+// showDoneRows is whether "N done · Show" has been pressed. It lives only as
+// long as the page (FR7: the choice is not remembered between visits).
+let showDoneRows = false;
 
-  return { completedNow, nextKnownTierComplete, newCompletions, newTierCompletions };
+/**
+ * Builds the list's sections (FR15, FR17): each one's heading with "N of M
+ * done", its open rows in list order without the quest on the "Next up" card,
+ * and its finished quests folded into one "N done · Show" line that opens them
+ * in place (FR7). options.onFix runs a lock's fix; options.onToggleDone re-draws
+ * after Show or Hide.
+ */
+export function renderQuestSections(
+  container,
+  status,
+  { doc = document, omitID = '', onFix = () => {}, onToggleDone = () => {} } = {}
+) {
+  container.replaceChildren();
+  for (const section of questSections(status, { omitID })) {
+    const box = doc.createElement('section');
+    box.className = 'quest-section';
+    box.dataset.section = section.id;
+    const headingID = `questSection-${section.id}`;
+    box.setAttribute('aria-labelledby', headingID);
+
+    const head = doc.createElement('div');
+    head.className = 'quest-section-head';
+    const heading = doc.createElement('h3');
+    heading.id = headingID;
+    heading.className = 'quest-section-title';
+    heading.textContent = section.title;
+    const count = doc.createElement('span');
+    count.className = 'quest-section-count';
+    count.textContent = section.countText;
+    head.append(heading, count);
+
+    const list = doc.createElement('ul');
+    list.className = 'quest-log-list';
+    list.dataset.role = 'quests';
+    section.open.forEach(q => list.appendChild(renderQuestRow(q, { doc, onFix })));
+    if (section.doneRows.length) {
+      const line = doc.createElement('li');
+      line.className = 'quest-item quest-done-line';
+      const mark = doc.createElement('span');
+      mark.className = 'quest-mark';
+      mark.setAttribute('aria-hidden', 'true');
+      mark.textContent = '✓';
+      const text = doc.createElement('span');
+      text.className = 'quest-done-count';
+      text.textContent = doneLineText(section);
+      const toggle = doc.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'quest-done-toggle';
+      toggle.textContent = showDoneRows ? 'Hide' : 'Show';
+      toggle.setAttribute('aria-expanded', showDoneRows ? 'true' : 'false');
+      toggle.addEventListener('click', () => {
+        showDoneRows = !showDoneRows;
+        onToggleDone();
+      });
+      line.append(mark, text, toggle);
+      list.appendChild(line);
+      if (showDoneRows) {
+        section.doneRows.forEach(q => list.appendChild(renderQuestRow(q, { doc, onFix })));
+      }
+    }
+    box.append(head, list);
+    container.appendChild(box);
+  }
 }
 
 (function () {
@@ -436,7 +340,6 @@ export function diffAnnouncements(status, knownCompleted, knownTierComplete, qui
   let restore = null;
   let trigger = null; // #cockpitQuestsToggle — the always-available compact entry point.
   let knownCompleted = null; // Set of completed quest IDs; null until first load.
-  let knownTierComplete = {}; // tier number -> bool, from the previous render.
   let statusRevision = 0;
 
   function el(role) {
@@ -452,14 +355,39 @@ export function diffAnnouncements(status, knownCompleted, knownTierComplete, qui
    * either).
    */
   function updateTrigger(status) {
-    if (!trigger) return;
     const view = compactSummaryView(status);
+    if (!trigger) return view;
     trigger.hidden = !view.visible;
     // All-complete keeps its text but quiets in the header (CSS keys off this),
     // so a finished quest log stops competing with work still to do.
     trigger.dataset.complete = view.visible && view.allComplete ? 'true' : 'false';
     const summary = trigger.querySelector('[data-role="quests-summary"]');
     if (summary) summary.textContent = view.visible ? view.text : '';
+    trigger.setAttribute(
+      'aria-label',
+      view.visible
+        ? `Show Quests, ${view.allComplete ? 'all complete' : `${view.done} of ${view.total} done`}`
+        : 'Show Quests'
+    );
+    return view;
+  }
+
+  // The list's sections under the card. The quest on the card is not repeated.
+  function renderList(status, shownID) {
+    const container = el('sections');
+    if (!container) return;
+    renderQuestSections(container, status, {
+      omitID: shownID,
+      onFix: fix => openLockedAction(fix),
+      onToggleDone: () => {
+        if (!lastStatus) return;
+        renderList(
+          lastStatus,
+          firstMissionView(lastStatus).visible ? firstMissionView(lastStatus).questID : ''
+        );
+        container.querySelector('.quest-done-toggle')?.focus();
+      }
+    });
   }
 
   async function fetchStatus() {
@@ -498,39 +426,10 @@ export function diffAnnouncements(status, knownCompleted, knownTierComplete, qui
     const diff = diffAnnouncements(
       status,
       knownCompleted,
-      knownTierComplete,
       hqOwnsResult ? ['/?quest=build-hq', '/?quest=second-brain'] : []
     );
     diff.newCompletions.forEach(q => toast(q.title, 'Quest complete'));
-    diff.newTierCompletions.forEach(t =>
-      toast(t.name ? `${t.name} complete` : 'Tier complete', t.name ? 'Missions' : 'Tier complete')
-    );
-
     knownCompleted = diff.completedNow;
-    knownTierComplete = diff.nextKnownTierComplete;
-  }
-
-  // A later tier's missions follow under its own name, as locked rows.
-  function renderMissionGroups(list, groups) {
-    groups.forEach(group => {
-      if (group.heading) {
-        const heading = document.createElement('li');
-        heading.className = 'quest-list-heading';
-        heading.setAttribute('role', 'presentation');
-        heading.textContent = group.heading;
-        list.appendChild(heading);
-      }
-      group.rows.forEach(q => list.appendChild(renderQuestRow(q, { onSkip: skipQuest })));
-    });
-  }
-
-  function setMeter(bar, resolved, total) {
-    if (!bar) return;
-    const percent = total > 0 ? Math.round((resolved / total) * 100) : 0;
-    bar.style.width = `${Math.max(0, Math.min(100, percent))}%`;
-
-    const meter = bar.closest('[role="progressbar"]');
-    if (meter) meter.setAttribute('aria-valuenow', String(Math.max(0, Math.min(100, percent))));
   }
 
   async function skipQuest(questID, button) {
@@ -578,9 +477,8 @@ export function diffAnnouncements(status, knownCompleted, knownTierComplete, qui
       return;
     }
 
-    mission.classList.toggle('is-complete', view.completed);
-    mission.classList.toggle('is-paused', view.skipped);
     mission.classList.toggle('is-in-progress', view.inProgress);
+    mission.classList.toggle('is-locked', view.locked);
     const kicker = el('first-mission-kicker');
     if (kicker && view.kicker) {
       // Keep the signal dot; replace only the text beside it.
@@ -592,13 +490,21 @@ export function diffAnnouncements(status, knownCompleted, knownTierComplete, qui
     const title = el('first-mission-title');
     const why = el('first-mission-why');
     const state = el('first-mission-status');
+    const reward = el('first-mission-reward');
     const action = el('first-mission-action');
     const actionLabel = el('first-mission-action-label');
     const skip = el('first-mission-skip');
 
     if (title) title.textContent = view.title;
     if (why) why.textContent = view.why;
-    if (state) state.textContent = view.statusLabel;
+    if (state) {
+      state.textContent = view.statusLabel;
+      state.hidden = !view.statusLabel;
+    }
+    if (reward) {
+      reward.textContent = view.rewardText;
+      reward.hidden = !view.rewardText;
+    }
     if (action) {
       action.hidden = !view.showAction;
       action.href = view.actionURL;
@@ -871,40 +777,18 @@ export function diffAnnouncements(status, knownCompleted, knownTierComplete, qui
     lastStatus = status;
     renderExpansion();
 
-    const current = currentTier(status);
-
     // The compact trigger's visibility/summary is driven by the SAME status
-    // every branch below renders from — Issue #334 retired `dismissed` as a
-    // gate on either (FR31-FR34): the flyout's open/closed state now lives
-    // entirely in home-workspace-cockpit.js's panel state, so this widget
-    // only ever decides whether it HAS truthful content to show.
-    updateTrigger(status);
+    // the flyout renders from — Issue #334 retired `dismissed` as a gate on
+    // either (FR31-FR34): the flyout's open/closed state now lives entirely in
+    // home-workspace-cockpit.js's panel state, so this widget only ever decides
+    // whether it HAS truthful content to show.
+    const summary = updateTrigger(status);
     // #questLogRestore is retired UI (Issue #334) — kept in the template only
     // for id stability, never shown.
     if (restore) restore.hidden = true;
 
-    const oneTier = missionMode(status);
-    el('progress-label').hidden = oneTier;
-    const list = el('quests');
-    list.setAttribute('aria-label', oneTier ? 'Missions' : 'Quests');
-    list.dataset.mode = oneTier ? 'missions' : 'tiers';
-
-    // All quests complete: compact congratulatory state.
-    if (status.all_complete) {
-      renderFirstMission(status);
-      el('tier-name').textContent = oneTier ? missionHeaderText(status) : 'All quests complete';
-      el('tier-insignia').textContent = '✓';
-      el('progress-label').textContent = oneTier ? '' : 'Tier complete';
-      el('progress-count').textContent = `${status.total_count}/${status.total_count}`;
-      setMeter(el('progress-bar'), status.total_count, status.total_count);
-      list.replaceChildren();
-      if (oneTier) renderMissionGroups(list, missionGroups(status, ''));
-      el('why').textContent = "You've mastered the basics — Ori is all yours.";
-      widget.hidden = false;
-      return;
-    }
-
-    if (!current) {
+    // No quest applies to this person: nothing truthful to list.
+    if (!summary.visible) {
       renderFirstMission(status);
       widget.hidden = true;
       return;
@@ -912,29 +796,7 @@ export function diffAnnouncements(status, knownCompleted, knownTierComplete, qui
 
     renderFirstMission(status);
     const shownMission = firstMissionView(status);
-
-    el('tier-name').textContent = oneTier ? missionHeaderText(status) : current.name;
-    el('tier-insignia').textContent = oneTier ? '✓' : tierInsignia(status.current_tier);
-    el('progress-label').textContent = oneTier
-      ? ''
-      : `Tier ${status.current_tier} of ${status.total_tiers}`;
-    const resolved = resolvedCount(current);
-    const total = current.quests.length;
-    el('progress-count').textContent = `${resolved}/${total}`;
-    setMeter(el('progress-bar'), resolved, total);
-
-    list.replaceChildren();
-    const shownID = shownMission.visible ? shownMission.questID : '';
-    if (oneTier) renderMissionGroups(list, missionGroups(status, shownID));
-    else
-      tierQuestRows(current, shownID).forEach(q =>
-        list.appendChild(renderQuestRow(q, { onSkip: skipQuest }))
-      );
-
-    // The card already states why its mission matters; never say it twice.
-    const why = el('why');
-    const next = status.next_quest;
-    why.textContent = next && next.id !== shownMission.questID ? next.why : '';
+    renderList(status, shownMission.visible ? shownMission.questID : '');
 
     widget.hidden = false;
   }

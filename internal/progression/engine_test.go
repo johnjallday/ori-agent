@@ -53,7 +53,7 @@ func TestPersonalAssistantQuests_PlanFirstDayIsABranchNotAQuest(t *testing.T) {
 		t.Fatal("the cohort graph still contains the retired first-day quest")
 	}
 	connect := questView(paf, ConnectSourceQuestID)
-	if connect == nil || connect.Tier != 2 || !connect.Optional || connect.ActionURL != PlanFirstDayActionURL {
+	if connect == nil || connect.Tier != 1 || !connect.Optional || connect.ActionURL != PlanFirstDayActionURL {
 		t.Fatalf("unexpected Connect one source mission: %+v", connect)
 	}
 	if paf.Status().TotalCount != 9 {
@@ -649,30 +649,38 @@ func TestBuildHQQuestDoesNotAffectCreateWorkspaceQuest(t *testing.T) {
 	}
 }
 
-// TestAllComplete_TreatsSkipAsResolved proves a skipped optional quest can
-// still reach the "all complete" celebratory state without ever being
-// recorded as an actual completion.
-func TestAllComplete_TreatsSkipAsResolved(t *testing.T) {
+// TestAllComplete_WaitsForAPutOffQuest proves a quest put off is still open:
+// it resolves its tier, but "all complete" waits until it is really done
+// (quests-one-list FR6, FR14).
+func TestAllComplete_WaitsForAPutOffQuest(t *testing.T) {
 	e := New(&fakeStore{})
+	var putOff []string
 	for _, q := range BuiltinQuests() {
 		if q.Optional {
 			if err := e.Skip(q.ID); err != nil {
 				t.Fatalf("Skip(%s): %v", q.ID, err)
 			}
+			putOff = append(putOff, q.ID)
 			continue
 		}
 		e.Complete(q.ID)
 	}
 
 	st := e.Status()
-	if !st.AllComplete {
-		t.Fatalf("expected AllComplete once every quest is completed or skipped, got %+v", st)
+	if st.AllComplete {
+		t.Fatalf("AllComplete with a quest put off: %+v", st)
 	}
 	if st.ResolvedCount != st.TotalCount {
 		t.Fatalf("ResolvedCount should equal TotalCount, got %d/%d", st.ResolvedCount, st.TotalCount)
 	}
 	if st.CompletedCount >= st.TotalCount {
 		t.Fatalf("CompletedCount must stay below TotalCount when a quest was skipped, got %d/%d", st.CompletedCount, st.TotalCount)
+	}
+	for _, id := range putOff {
+		e.Complete(id)
+	}
+	if st := e.Status(); !st.AllComplete || st.CompletedCount != st.TotalCount {
+		t.Fatalf("AllComplete once every quest is done: %+v", st)
 	}
 }
 

@@ -2837,14 +2837,134 @@ a.personal-assistant-today__action {
   animation: none;
 }
 
-.quest-log-list {
+.quest-log-first-mission-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.quest-log-first-mission-tags [hidden] {
+  display: none;
+}
+
+.quest-log-first-mission.is-locked {
+  border-color: var(--hc-line-bright);
+}
+
+/* The Next up card's reason is short, and its last words are what matter on a
+   locked quest ("After you build your HQ"), so it is never clamped. */
+.quest-log-first-mission[data-role="first-mission"] .quest-log-first-mission-why {
+  display: block;
+  -webkit-line-clamp: unset;
+}
+
+/* The list's sections (quests-one-list FR15): a heading with "N of M done",
+   then its rows. */
+.quest-log-sections {
   min-height: 0;
-  margin: 12px 0 0;
-  padding-right: 3px;
-  gap: 4px;
   overflow: auto;
   scrollbar-color: var(--hc-line-bright) transparent;
   scrollbar-width: thin;
+}
+
+.quest-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--hc-line);
+}
+
+.quest-section-title {
+  margin: 0;
+  color: var(--hc-ink);
+  font-family: "Chakra Petch", system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+
+.quest-section-count {
+  color: var(--hc-ink-dim);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 9px;
+  white-space: nowrap;
+}
+
+.quest-log-list {
+  min-height: 0;
+  margin: 0;
+  padding-right: 3px;
+  gap: 0;
+}
+
+.quest-log-sections .quest-item {
+  min-height: 34px;
+}
+
+.quest-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+/* The one second line a row may have: why it is locked. */
+.quest-note {
+  margin-top: 2px;
+  color: var(--hc-ink-dim);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 9px;
+  line-height: 1.35;
+}
+
+.quest-item .quest-reward {
+  flex: none;
+}
+
+.quest-reward-locked {
+  border: 1px solid var(--hc-line);
+  background: transparent;
+  color: var(--hc-ink-dim);
+}
+
+.quest-fix,
+.quest-done-toggle {
+  flex: none;
+  padding: 2px 6px;
+  border: 1px solid var(--hc-line);
+  border-radius: 0;
+  background: transparent;
+  color: var(--hc-ink-dim);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 9px;
+}
+
+.quest-done-toggle {
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.quest-fix:hover,
+.quest-fix:focus-visible,
+.quest-done-toggle:hover,
+.quest-done-toggle:focus-visible {
+  border-color: var(--hc-signal);
+  color: var(--hc-signal);
+  outline: 0;
+}
+
+.quest-done-line .quest-mark {
+  color: var(--hc-signal);
+}
+
+.quest-done-count {
+  color: var(--hc-ink-dim);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 10px;
 }
 
 .quest-item {

@@ -10,16 +10,28 @@ export const FIRST_VISIT_MISSIONS = Object.freeze({
   notes: 'pa-second-brain'
 });
 
-function missionState(mission) {
-  if (mission?.status === 'completed' || mission?.completed_at) return 'completed';
-  if (mission?.status === 'skipped' || mission?.skipped_at) return 'skipped';
+// The note step's quest is the only one the server can leave out of a loaded
+// list: it cannot apply to someone who keeps no notes, or whose notes are their
+// own vault Ori never writes to. Then there is nothing left to do for it:
+// 'not_applicable'. The folder and brief quests always apply.
+function missionState(mission, { missions, key } = {}) {
+  if (!mission) {
+    const loaded = Array.isArray(missions) && missions.length > 0;
+    return loaded && key === 'note' ? 'not_applicable' : 'open';
+  }
+  if (mission.status === 'completed' || mission.completed_at) return 'completed';
+  if (mission.status === 'skipped' || mission.skipped_at) return 'skipped';
   return 'open';
 }
 
+function stepState(missions, key) {
+  const mission = (missions || []).find(m => m.id === FIRST_VISIT_MISSIONS[key]);
+  return missionState(mission, { missions, key });
+}
+
 export function firstVisitResolved(missions) {
-  return ['note', 'brief', 'folder'].every(key =>
-    (missions || []).some(m => m.id === FIRST_VISIT_MISSIONS[key] && missionState(m) !== 'open')
-  );
+  if (!Array.isArray(missions)) return false;
+  return ['note', 'brief', 'folder'].every(key => stepState(missions, key) !== 'open');
 }
 
 /**
@@ -93,7 +105,7 @@ export function firstVisitView({
     { key: 'brief', title: L.firstBriefTitle, hint: L.firstBriefHint, action: 'brief' },
     { key: 'note', title: L.firstNoteTitle, hint: L.firstNoteHint, action: 'note' }
   ].map(step => {
-    const status = missionState(missions?.find(m => m.id === FIRST_VISIT_MISSIONS[step.key]));
+    const status = loading ? 'open' : stepState(missions, step.key);
     return { ...step, state: status, resolved: status !== 'open', disabled: loading };
   });
   const [folder, brief, note] = steps;

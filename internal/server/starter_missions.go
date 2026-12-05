@@ -9,6 +9,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/hostquests"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
 	"github.com/johnjallday/ori-agent/internal/progression"
+	"github.com/johnjallday/ori-agent/internal/secondbrain"
 	"github.com/johnjallday/ori-agent/internal/setupjourney"
 	"github.com/johnjallday/ori-agent/internal/setupwizard"
 	"github.com/johnjallday/ori-agent/internal/userprofile"
@@ -88,17 +89,35 @@ func (b *ServerBuilder) starterMissionContext() progression.MissionContext {
 		mission.FolderFirstTask = b.missionFirstTask(ctx)
 	}
 
-	// Connect your second brain names the vault Ori found (FR34). Detection is
-	// cached for five minutes, so the widget's polling costs one sidecar read.
-	if b.personalAssistantSecondBrain != nil &&
-		(b.progressionEngine == nil || b.progressionEngine.MissionUnresolved(progression.SecondBrainQuestID)) {
-		if view, err := b.personalAssistantSecondBrain.Status(ctx, userprofile.LocalUserID); err == nil &&
-			view.Status == personalassistant.SecondBrainNotConnected && len(view.Detected) > 0 {
-			mission.SecondBrainVault = view.Detected[0].Name
+	if b.personalAssistantSecondBrain != nil {
+		// Whether the notes quests can apply at all (quests-one-list FR5). The
+		// connection read is the record and one stat of the folder: no vault
+		// discovery and no note reads, so it is cheap enough for every poll.
+		if view, err := b.personalAssistantSecondBrain.ConnectionStatus(ctx, userprofile.LocalUserID); err == nil {
+			mission.NotesDeclined, mission.NotesNotOris = notesApplicability(view)
+		}
+		// Set up your notes names the vault Ori found (FR34). Detection is cached
+		// for five minutes, so the widget's polling costs one sidecar read.
+		if !mission.NotesDeclined &&
+			(b.progressionEngine == nil || b.progressionEngine.MissionUnresolved(progression.SecondBrainQuestID)) {
+			if view, err := b.personalAssistantSecondBrain.Status(ctx, userprofile.LocalUserID); err == nil &&
+				view.Status == personalassistant.SecondBrainNotConnected && len(view.Detected) > 0 {
+				mission.SecondBrainVault = view.Detected[0].Name
+			}
 		}
 	}
 
 	return mission
+}
+
+// notesApplicability reads, from the notes connection, whether the person said
+// they keep no notes (and connected none since), and whether the notes they
+// connected are their own vault, which Ori never writes to.
+func notesApplicability(view personalassistant.SecondBrainView) (declined, notOris bool) {
+	if view.Source != nil {
+		return false, view.Source.Origin != secondbrain.OriginCreatedByOri
+	}
+	return view.Status == personalassistant.SecondBrainNotConnected && view.Ask.State == secondbrain.AskDeclined, false
 }
 
 // missionFirstTask is where the first look of the user's most recent folder

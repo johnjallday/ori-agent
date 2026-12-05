@@ -92,19 +92,24 @@ func TestGetStatus_IncludesResolvedMissions(t *testing.T) {
 		if locked != (i > 0) {
 			t.Fatalf("missions[%d].locked = %v", i, mission["locked"])
 		}
-		// See what your assistant found waits on the folder, not on the hire.
-		wantReason := "Starter first"
+		// Each says what it really waits on (quests-one-list FR4), and every
+		// mission is a first (FR2).
+		if mission["section"] != "firsts" {
+			t.Fatalf("missions[%d].section = %v", i, mission["section"])
+		}
+		wantReason := ""
 		switch mission["id"] {
-		case progression.SecondBrainQuestID, progression.ShowFolderQuestID:
-			wantReason = "Build your HQ first"
+		case progression.SecondBrainQuestID, progression.ShowFolderQuestID,
+			progression.ConnectSourceQuestID, progression.FirstBriefQuestID:
+			wantReason = "After you build your HQ"
 			action, _ := mission["locked_action"].(map[string]any)
 			if action["kind"] != "hq_card" || action["label"] != "Build My HQ" {
 				t.Fatalf("locked_action = %v", mission["locked_action"])
 			}
 		case progression.FolderFirstLookQuestID:
-			wantReason = "Show your assistant a folder first"
+			wantReason = "After you show a folder"
 		case progression.CaptureFirstNoteQuestID, progression.SaveFirstJournalQuestID, progression.GiveProjectQuestID:
-			wantReason = "Set up your notes first"
+			wantReason = "After you set up your notes"
 		}
 		if i > 0 && mission["locked_reason"] != wantReason {
 			t.Fatalf("missions[%d].locked_reason = %v, want %q", i, mission["locked_reason"], wantReason)

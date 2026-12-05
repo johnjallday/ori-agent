@@ -64,27 +64,21 @@ func TestMeetAssistant_RealBuilderCompletesTheMissionFromTheHireOnce(t *testing.
 	for _, mission := range engine.Status().Missions {
 		switch mission.ID {
 		case progression.FolderFirstLookQuestID:
-			if !mission.Locked || mission.LockedReason != "Show your assistant a folder first" {
+			if !mission.Locked || mission.LockedReason != "After you show a folder" {
 				t.Fatalf("the first look must wait on the folder: %+v", mission)
 			}
 			continue
-		case progression.ShowFolderQuestID, progression.SecondBrainQuestID:
-			// Showing a folder or connecting notes needs the HQ, which the hire
-			// does not build.
-			if !mission.Locked || mission.LockedReason != "Build your HQ first" {
+		case progression.ShowFolderQuestID, progression.SecondBrainQuestID,
+			progression.ConnectSourceQuestID, progression.FirstBriefQuestID:
+			// These need the HQ, which the hire does not build.
+			if !mission.Locked || mission.LockedReason != "After you build your HQ" {
 				t.Fatalf("%s must wait on the HQ: %+v", mission.ID, mission)
-			}
-			continue
-		case progression.ConnectSourceQuestID, progression.FirstBriefQuestID:
-			// The Daily loop waits for Starter, not for the hire.
-			if !mission.Locked || mission.LockedReason != "Starter first" {
-				t.Fatalf("the Daily loop must wait for Starter: %+v", mission)
 			}
 			continue
 		case progression.CaptureFirstNoteQuestID, progression.SaveFirstJournalQuestID, progression.GiveProjectQuestID:
 			// The first-week missions are about the notes, so they wait for the
 			// second brain, not for the hire.
-			if !mission.Locked || mission.LockedReason != "Set up your notes first" {
+			if !mission.Locked || mission.LockedReason != "After you set up your notes" {
 				t.Fatalf("%s must wait for the second brain: %+v", mission.ID, mission)
 			}
 			continue
