@@ -1,10 +1,14 @@
 name: macOS Build Check
 
-# Runs the same macOS binary build as the Release workflow's "Build macOS DMG"
-# job, without a tag, a draft release or any publishing. Use it to test a
-# dependency bump (or any branch) before it can break a release:
+# Runs the same macOS build as the Release workflow's "Build macOS DMG" job,
+# DMGs included, without a tag, a draft release or any publishing. Use it to
+# test a dependency bump (or any branch) before it can break a release:
 #
 #   gh workflow run macos-build-check.yml --ref <branch>
+#
+# It never reads the stored signing certificate. It signs both DMGs with a
+# throwaway certificate made inside the job, the way a release signs with the
+# stored one, so the signing path is proven on a GitHub machine first.
 
 on:
   workflow_dispatch:
@@ -15,6 +19,7 @@ on:
       - go.mod
       - go.sum
       - .goreleaser.yaml
+      - build/macos/**
       - cmd/menubar/**
       - cmd/server/**
 
@@ -41,6 +46,9 @@ jobs:
         uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+
+      - name: Signing script tests
+        run: make test-macos-signing
 
       - name: Build folder picker app
         run: ./scripts/build-folder-picker.sh
@@ -78,6 +86,33 @@ jobs:
           GORELEASER_CURRENT_TAG: v0.0.0-build-check
           GOTOOLCHAIN: local
         run: goreleaser build --clean --skip=before --snapshot --timeout 90m --parallelism 1 --id=server-macos --id=menubar
+
+      - name: Make a throwaway signing certificate
+        run: ./build/macos/make-signing-certificate.sh "$RUNNER_TEMP/throwaway-signing"
+
+      # The same entry point, inputs and checks as a signed release, with the
+      # throwaway certificate standing in for the stored one.
+      - name: Create both DMGs, signed with it
+        run: |
+          cert_dir="$RUNNER_TEMP/throwaway-signing"
+          ORI_MACOS_SIGNING_IDENTITY="$(/usr/bin/openssl x509 -in "$cert_dir/ori-macos-signing-certificate.pem" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')"
+          ORI_MACOS_SIGNING_P12_BASE64="$(base64 -i "$cert_dir/ori-macos-signing.p12")"
+          ORI_MACOS_SIGNING_P12_PASSWORD="$(cat "$cert_dir/ori-macos-signing-password.txt")"
+          export ORI_MACOS_SIGNING_IDENTITY ORI_MACOS_SIGNING_P12_BASE64 ORI_MACOS_SIGNING_P12_PASSWORD
+          keychains_before="$(security list-keychains -d user)"
+          ./build/macos/create-dmgs.sh 0.0.0-build-check dist
+          if [ "$(security list-keychains -d user)" != "$keychains_before" ]; then
+            echo "::error::Signing left the keychain search list changed"
+            exit 1
+          fi
+
+      - name: Remove the signing certificate from this machine
+        if: always()
+        run: |
+          rm -rf "$RUNNER_TEMP/throwaway-signing"
+          if [ -x ./build/macos/signing.sh ]; then
+            ./build/macos/signing.sh cleanup
+          fi
 
       - name: Build monitor log
         if: always()

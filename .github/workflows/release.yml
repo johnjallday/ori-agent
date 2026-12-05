@@ -141,44 +141,37 @@ jobs:
           # Build both server and menubar binaries in a single goreleaser run
           goreleaser build --clean --skip=before --timeout 90m --parallelism 1 --id=server-macos --id=menubar
 
+      # Signing is on when the variable MACOS_SIGNING_IDENTITY holds the
+      # certificate's SHA-1 (docs/MACOS_SIGNING.md); the stored certificate is
+      # passed to the step only then. Off, or in a fork, the DMGs are signed ad
+      # hoc with a warning. On, nothing falls back to ad hoc: a missing or
+      # broken certificate, or a DMG that fails the signature check, fails
+      # this step and nothing is uploaded.
       - name: Create macOS DMG installers
         env:
           VERSION: ${{ needs.release.outputs.version }}
+          ORI_MACOS_SIGNING_IDENTITY: ${{ vars.MACOS_SIGNING_IDENTITY }}
+          ORI_MACOS_SIGNING_P12_BASE64: ${{ vars.MACOS_SIGNING_IDENTITY != '' && secrets.MACOS_SIGNING_P12_BASE64 || '' }}
+          ORI_MACOS_SIGNING_P12_PASSWORD: ${{ vars.MACOS_SIGNING_IDENTITY != '' && secrets.MACOS_SIGNING_P12_PASSWORD || '' }}
+          SIGNING_CERTIFICATE_STORED: ${{ secrets.MACOS_SIGNING_P12_BASE64 != '' }}
         run: |
-          SHORT_VERSION="${VERSION#v}"
+          if [ -n "$ORI_MACOS_SIGNING_IDENTITY" ]; then
+            if [ -z "$ORI_MACOS_SIGNING_P12_BASE64" ] || [ -z "$ORI_MACOS_SIGNING_P12_PASSWORD" ]; then
+              echo "::error::Signing is on (variable MACOS_SIGNING_IDENTITY) but the secret MACOS_SIGNING_P12_BASE64 or MACOS_SIGNING_P12_PASSWORD is empty. See docs/MACOS_SIGNING.md."
+              exit 1
+            fi
+          elif [ "$SIGNING_CERTIFICATE_STORED" = true ]; then
+            echo "::warning::A signing certificate is stored, but signing stays off until the variable MACOS_SIGNING_IDENTITY is set to its SHA-1 (docs/MACOS_SIGNING.md)."
+          fi
+          ./build/macos/create-dmgs.sh "${VERSION#v}" dist
 
-          echo "Creating DMGs for version $SHORT_VERSION..."
-
-          # Create DMG for Intel Macs
-          ./build/macos/create-dmg.sh "$SHORT_VERSION" darwin amd64 dist || echo "Warning: amd64 DMG creation failed"
-
-          # Eject any mounted DMG volumes and wait for resources to be released
-          echo "Cleaning up before next DMG..."
-          hdiutil info | grep -E "^/dev/" | awk '{print $1}' | while read dev; do
-            hdiutil detach "$dev" -force 2>/dev/null || true
-          done
-          # diskimages-help can keep holding the previous DMG's resources for a
-          # while after hdiutil create/detach return, which causes the next
-          # hdiutil create to fail with "Resource busy". Wait for it to clear
-          # instead of a fixed sleep (observed hanging past 3s on CI runners).
-          for i in $(seq 1 30); do
-            pgrep -x diskimages-help >/dev/null 2>&1 || break
-            sleep 1
-          done
-          sleep 2
-
-          # Create DMG for Apple Silicon
-          ./build/macos/create-dmg.sh "$SHORT_VERSION" darwin arm64 dist || echo "Warning: arm64 DMG creation failed"
-
-          # List created DMGs
-          echo "Created DMGs:"
-          ls -la dist/*.dmg 2>/dev/null || echo "No DMGs found"
-
-      - name: Upload DMGs without publishing the draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: gh release upload "$TAG" dist/*.dmg --clobber
+      # Runs even when the build failed or was cancelled.
+      - name: Remove the signing certificate from this machine
+        if: always()
+        run: |
+          if [ -x ./build/macos/signing.sh ]; then
+            ./build/macos/signing.sh cleanup
+          fi
 
       - name: Verify both DMG architectures were built
         run: |
@@ -190,6 +183,12 @@ jobs:
             fi
           done
           exit $missing
+
+      - name: Upload DMGs without publishing the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" dist/*.dmg --clobber
 
   # Windows MSI build job
   build-msi:

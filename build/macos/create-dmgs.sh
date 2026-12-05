@@ -88,6 +88,15 @@ if ! "$SCRIPT_DIR/create-dmg.sh" "$VERSION" darwin arm64 "$DIST_DIR"; then
     status=1
 fi
 
+# create-dmg.sh skips, successfully, an architecture whose programs are not in
+# dist; here both are required.
+for arch in amd64 arm64; do
+    if [ ! -s "$DIST_DIR/OriAgent-${VERSION}-${arch}.dmg" ]; then
+        error "OriAgent-${VERSION}-${arch}.dmg is missing"
+        status=1
+    fi
+done
+
 echo "Created DMGs:"
 ls -la "$DIST_DIR"/*.dmg 2>/dev/null || echo "No DMGs found"
 exit "$status"

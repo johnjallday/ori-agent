@@ -101,8 +101,10 @@ With `MACOS_SIGNING_IDENTITY` set, the Build macOS DMG job:
    is exactly `identifier "com.ori.ori-agent" and certificate leaf =
    H"<SHA-1>"`, and every program inside names the same certificate and no code
    hash.
-5. Does the same for the second architecture, then takes the temporary
-   keychain off the search list and deletes it with the decoded file.
+5. Takes the temporary keychain off the search list and deletes it as soon as
+   that architecture is signed, whether or not signing worked, then does the
+   same for the other architecture with a keychain of its own, and deletes
+   the decoded file.
 6. Uploads the DMGs only if both were made and both passed. A failed DMG is
    deleted, never uploaded, and the release stays a draft.
 
