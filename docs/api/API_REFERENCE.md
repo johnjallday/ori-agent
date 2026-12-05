@@ -2497,6 +2497,8 @@ Edits contain only name/provider/model: role, instructions, skills, access, path
 
 **Defaults.** A step marked `default` is in Ori's own plan: the project's tools; a group whenever several projects sit in their own folders and no Home takes them (so a first folder of songs becomes a place with its songs inside, listed first); an existing Home for a portfolio; add-ons the agent ranked. A Home the owner does not have yet is offered, never built by default; the agent may recommend it.
 
+**Two shapes.** Where a folder of many projects can become a group or go on a Home's shelf, the two steps exclude one another and each carries `gist`, what it makes in a few words ("One workspace per song", "One shelf for every song"). The card draws them as one choice above the plan, the one not chosen listed in `plan.alternatives` with its `tradeoff`. A plan line that makes or includes one member of a group carries `member`, the workspace's name the card draws its tile with. `gist` and `member` are display only: like `step` and `outcome`, neither is part of the digest. Once the run is over the members as they were made (a taken name gets a number) are `setup.receipt.members`.
+
 A look with pending layout suggestions adds a `keep-rules` step and `plan.rule_choices` (`id`, `text`). When previewing a selection, keep the step handle and add `omit-rule:<id>` for each unchecked choice. Confirm the returned digest and selection normally. A linked folder's `place` step excludes this step as well. Keeping the folder without setup approves nothing.
 
 What Set it up runs depends on `stage`, which follows the chosen steps:

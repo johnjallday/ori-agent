@@ -3984,16 +3984,31 @@ button.folder-agent-card__who-face:focus-visible {
   display: none;
 }
 
-/* A linked folder of many projects, drawn (linked-folder-becomes-place): the
-   folder and its projects as hollow dots, an arrow, and where they go with the
-   dots filled. The host's sentence is the figure's hidden caption. */
+/* A linked folder's place as one picture (linked-folder-becomes-place): the
+   step's title once, then the workspace as it is now, holding the folder as a
+   link with its projects hollow, an arrow, and the workspace after, with the
+   folder its own and the projects filled. The host's sentence is the figure's
+   hidden caption. */
+.folder-agent-card__place-panel {
+  display: grid;
+  gap: 8px;
+}
+
+.folder-agent-card__place-title {
+  margin: 0;
+  color: var(--hc-ink, var(--cozy-ink));
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
 .folder-agent-card__place {
-  margin: 4px 0 10px;
+  margin: 0;
 }
 
 .folder-agent-card__place-tiles {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   gap: 8px;
 }
 
@@ -4001,9 +4016,9 @@ button.folder-agent-card__who-face:focus-visible {
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
-  padding: 8px 10px;
+  padding: 8px 10px 10px;
   border: 1px solid var(--hc-line, var(--border-color));
   border-radius: 8px;
   background: var(--hc-panel-deep, transparent);
@@ -4014,20 +4029,71 @@ button.folder-agent-card__who-face:focus-visible {
   background: color-mix(in srgb, var(--hc-amber, var(--primary-color)) 9%, transparent);
 }
 
-.folder-agent-card__place-name {
+/* "Now" and "After" above each workspace. */
+.folder-agent-card__place-when {
+  color: var(--hc-ink-dim, var(--cozy-ink-dim));
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* Accent words fall back to the moss that follows the theme: outside Home the
+   primary green is too dark to read on a dark card. */
+.folder-agent-card__place-tile.is-to .folder-agent-card__place-when {
+  color: var(--hc-amber, var(--cozy-moss, var(--primary-color)));
+}
+
+.folder-agent-card__place-name,
+.folder-agent-card__place-lead,
+.folder-agent-card__place-folder-name {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
+}
+
+.folder-agent-card__place-name {
   color: var(--hc-ink, var(--cozy-ink));
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
 }
 
-.folder-agent-card__place-name > span:last-child {
+.folder-agent-card__place-lead {
+  color: var(--hc-ink-dim, var(--cozy-ink-dim));
+  font-size: 11.5px;
+}
+
+.folder-agent-card__place-name > span:last-child,
+.folder-agent-card__place-lead > span:last-child,
+.folder-agent-card__place-folder-name > span:last-child {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The folder inside the workspace: a dashed outline while it is only linked,
+   a solid one once it is the workspace's own. */
+.folder-agent-card__place-folder {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 1px dashed var(--hc-line-bright, var(--hc-line, var(--border-color)));
+  border-radius: 6px;
+}
+
+.folder-agent-card__place-folder.is-own {
+  border: 1px solid color-mix(in srgb, var(--hc-amber, var(--primary-color)) 60%, transparent);
+  background: color-mix(in srgb, var(--hc-amber, var(--primary-color)) 10%, transparent);
+}
+
+.folder-agent-card__place-folder-name {
+  color: var(--hc-ink, var(--cozy-ink));
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .folder-agent-card__place-label,
@@ -4061,16 +4127,31 @@ button.folder-agent-card__who-face:focus-visible {
 
 .folder-agent-card__place-arrow {
   flex: 0 0 auto;
-  color: var(--hc-amber, var(--primary-color));
+  align-self: center;
+  color: var(--hc-amber, var(--cozy-moss, var(--primary-color)));
 }
 
-.folder-agent-card__place-kept {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin-top: 6px;
-  color: var(--hc-ink-dim, var(--cozy-ink-dim));
-  font-size: 11px;
+/* The picture plays once as it is drawn: the after tile settles in, then its
+   projects fill one after another. */
+.folder-agent-card__place-tile.is-to {
+  animation: folder-agent-settle 320ms ease-out backwards;
+  animation-delay: 120ms;
+}
+
+.folder-agent-card__place-dot.is-lit {
+  animation: folder-agent-fill 240ms ease-out backwards;
+  animation-delay: calc(360ms + var(--i, 0) * 60ms);
+}
+
+@keyframes folder-agent-settle {
+  from {
+    transform: translateX(-6px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
 }
 
 .folder-agent-card__glyph {
@@ -4109,31 +4190,20 @@ button.folder-agent-card__who-face:focus-visible {
   line-height: 1.6;
 }
 
+/* The rename tick: the after tile above shows the names it gives. */
 .folder-agent-card__become-rename {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 4px 6px;
-  margin-top: 6px;
-  font-size: 12px;
+  gap: 6px;
+  margin: 0;
+  font-size: 12.5px;
 }
 
 .folder-agent-card__rename-word {
   color: var(--hc-ink, var(--cozy-ink));
 }
 
-.folder-agent-card__rename-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 7px;
-  border-radius: 6px;
-  background: var(--hc-panel-deep, rgba(127, 127, 127, 0.12));
-  color: var(--hc-ink-dim, var(--cozy-ink-dim));
-}
-
-.folder-agent-card__rename-pill strong {
-  color: var(--hc-ink, var(--cozy-ink));
+.folder-agent-card__rename-word strong {
   font-weight: 600;
 }
 
@@ -4146,6 +4216,266 @@ button.folder-agent-card__who-face:focus-visible {
   .folder-agent-card__place-arrow {
     align-self: center;
     transform: rotate(90deg);
+  }
+}
+
+/* A group being built: the workspace as a group with its lead, and one tile
+   per member workspace under its own name. Before Set it up the tiles arrive
+   one after another; during the run each follows its own line. */
+.folder-agent-card__group {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 2px;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--hc-line, var(--border-color));
+  border-radius: 8px;
+  background: var(--hc-panel-deep, transparent);
+}
+
+.folder-agent-card__group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.folder-agent-card__group-name,
+.folder-agent-card__group-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.folder-agent-card__group-name {
+  color: var(--hc-ink, var(--cozy-ink));
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.folder-agent-card__group-label {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(
+    in srgb,
+    var(--hc-amber, var(--cozy-moss, var(--primary-color))) 16%,
+    transparent
+  );
+  color: var(--hc-amber, var(--cozy-moss, var(--primary-color)));
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.7;
+}
+
+.folder-agent-card__group-lead {
+  margin-left: auto;
+  color: var(--hc-ink-dim, var(--cozy-ink-dim));
+  font-size: 11.5px;
+}
+
+.folder-agent-card__group-members {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 5px;
+}
+
+.folder-agent-card__group-member {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 4px 7px;
+  border: 1px solid color-mix(in srgb, var(--hc-amber, var(--primary-color)) 45%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--hc-amber, var(--primary-color)) 8%, transparent);
+  color: var(--hc-ink, var(--cozy-ink));
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.folder-agent-card__group-member > span:nth-child(2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A workspace that already exists joins the group as it is. */
+.folder-agent-card__group-member[data-existing="true"] {
+  border-style: double;
+}
+
+/* During the run: not reached yet, in hand, made, did not finish. */
+.folder-agent-card__group-member[data-state="waiting"] {
+  border-style: dashed;
+  border-color: var(--hc-line-bright, var(--hc-line, var(--border-color)));
+  background: none;
+  color: var(--hc-ink-dim, var(--cozy-ink-dim));
+}
+
+.folder-agent-card__group-member[data-state="working"] {
+  border-color: var(--hc-amber, var(--primary-color));
+  animation: folder-agent-pulse 1.1s ease-in-out infinite;
+}
+
+.folder-agent-card__group-member[data-state="done"] {
+  border-color: color-mix(in srgb, var(--hc-signal, var(--cozy-moss)) 60%, transparent);
+  background: color-mix(in srgb, var(--hc-signal, var(--cozy-moss)) 14%, transparent);
+}
+
+.folder-agent-card__group-member[data-state="done"] .folder-agent-card__glyph {
+  color: var(--hc-signal, var(--cozy-moss));
+}
+
+.folder-agent-card__group-member[data-state="failed"] {
+  border-color: color-mix(in srgb, var(--hc-alert, var(--cozy-clay)) 65%, transparent);
+  background: color-mix(in srgb, var(--hc-alert, var(--cozy-clay)) 12%, transparent);
+}
+
+/* After the run a tile is the way into its workspace. */
+.folder-agent-card__group-seat {
+  display: grid;
+  min-width: 0;
+}
+
+a.folder-agent-card__group-member {
+  text-decoration: none;
+}
+
+a.folder-agent-card__group-member:hover {
+  border-color: var(--hc-signal, var(--cozy-moss));
+  background: color-mix(in srgb, var(--hc-signal, var(--cozy-moss)) 22%, transparent);
+}
+
+a.folder-agent-card__group-member:focus-visible {
+  outline: 2px solid var(--hc-amber, var(--primary-color));
+  outline-offset: 2px;
+}
+
+/* The tiles arrive one after another the first time the plan is shown, and a
+   tile lights up once when its workspace is made: one after another when a
+   quick run made several between two looks. */
+.folder-agent-card__group[data-build="true"] .folder-agent-card__group-member {
+  animation: folder-agent-arrive 280ms ease-out backwards;
+  animation-delay: calc(140ms + var(--i, 0) * 70ms);
+}
+
+.folder-agent-card__group-member[data-fresh="true"] {
+  animation: folder-agent-made 380ms ease-out backwards;
+  animation-delay: calc(var(--made, 0) * var(--made-step, 0ms));
+}
+
+@keyframes folder-agent-arrive {
+  from {
+    transform: translateY(5px) scale(0.92);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@keyframes folder-agent-made {
+  from {
+    transform: scale(0.94);
+    opacity: 0.35;
+    filter: grayscale(1);
+  }
+  60% {
+    transform: scale(1.05);
+    opacity: 1;
+    filter: none;
+  }
+  to {
+    transform: none;
+  }
+}
+
+.folder-agent-card__group-note {
+  color: var(--hc-ink-dim, var(--cozy-ink-dim));
+  font-size: 11.5px;
+}
+
+/* Two shapes for one folder, side by side above the plan: the chosen one
+   marked, the other one press away. */
+.folder-agent-card__shapes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+  margin: 2px 0 10px;
+}
+
+.folder-agent-card__shape {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--hc-line, var(--border-color));
+  border-radius: 8px;
+  background: none;
+  color: var(--hc-ink, var(--cozy-ink));
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.folder-agent-card__shape:hover:not(.is-chosen):not(:disabled) {
+  border-color: var(--hc-line-bright, var(--cozy-line-strong));
+  background: var(--hc-panel-deep, rgba(127, 127, 127, 0.08));
+}
+
+.folder-agent-card__shape:focus-visible {
+  outline: 2px solid var(--hc-amber, var(--primary-color));
+  outline-offset: 2px;
+}
+
+.folder-agent-card__shape.is-chosen {
+  border-color: color-mix(in srgb, var(--hc-amber, var(--primary-color)) 60%, transparent);
+  background: color-mix(in srgb, var(--hc-amber, var(--primary-color)) 9%, transparent);
+  cursor: default;
+}
+
+.folder-agent-card__shape:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.folder-agent-card__shape-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* The radio mark: a ring, filled for the chosen shape. */
+.folder-agent-card__shape-mark {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid var(--hc-line-bright, var(--cozy-line-strong));
+  border-radius: 50%;
+}
+
+.folder-agent-card__shape.is-chosen .folder-agent-card__shape-mark {
+  border: 3.5px solid var(--hc-amber, var(--primary-color));
+}
+
+.folder-agent-card__shape-gist {
+  padding-left: 18px;
+  color: var(--hc-ink-dim, var(--cozy-ink-dim));
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .folder-agent-card__place-tile.is-to,
+  .folder-agent-card__place-dot.is-lit,
+  .folder-agent-card__group-member {
+    animation: none !important;
   }
 }
 

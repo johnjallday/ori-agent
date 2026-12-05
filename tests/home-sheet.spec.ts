@@ -119,10 +119,8 @@ test('feed the fixture library and set it up', async ({ page, request }) => {
   const card = page.locator('.folder-agent-card--report:visible').last();
   const home = card.locator('input[data-step-handle="music-production-home"]');
   if (await home.count()) await home.check();
-  else {
-    await card.locator('.folder-agent-card__alternatives-toggle').click();
-    await card.locator('[data-alt-step="music-production-home"]').click();
-  }
+  // The Home is the other shape in the choice above the plan.
+  else await card.locator('[data-alt-step="music-production-home"]').click();
   await card.screenshot({ path: join(evidence, '01-set-up-card.png') });
   await card.locator('[data-folder-agent-action="set_up"]').click();
   await expect

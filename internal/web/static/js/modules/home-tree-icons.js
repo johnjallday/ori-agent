@@ -42,7 +42,11 @@ const PATHS = {
   lock: 'M4.5 7.5h7v6h-7zM6 7.5V5.3a2 2 0 0 1 4 0v2.2',
   pencil: 'M3 13l.9-3.1 6.7-6.7 2.2 2.2-6.7 6.7zM9.6 4.2l2.2 2.2',
   eye: 'M1.5 8s2.4-4.2 6.5-4.2S14.5 8 14.5 8s-2.4 4.2-6.5 4.2S1.5 8 1.5 8zM8 9.8a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6z',
-  arrowRight: 'M2.5 8h10.5M9.5 4.5 13 8l-3.5 3.5'
+  arrowRight: 'M2.5 8h10.5M9.5 4.5 13 8l-3.5 3.5',
+  // The setup card's pictures: a shelf with things standing on it (a Home),
+  // and the tick a member's tile gets once its workspace exists.
+  homeShelf: 'M2 7h12M2 13h12M4 3.2V7M6.6 3.2V7M9.2 4l1.6 3M5 9.4V13M8 9.4V13M11 9.4V13',
+  checkMark: 'M3.6 8.5l2.8 2.8 6-6.6'
 };
 
 const SECTION_ICONS = {

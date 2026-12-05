@@ -181,12 +181,15 @@ a linked folder):
   allow it there. **Projects inside** lists the project folders found, each with
   **Set up <name>**, which opens its own hire card.
 - **Many projects, the workspace's only folder:** **Make this workspace
-  <folder>'s place**, ticked by default. Its line says "<lead> stays in charge.
-  Nothing in <folder> is moved, copied or read." and ends with what agents can
-  do there ("Agents can still change files in it." or "Agents can still only
-  read it."). Under it, **Rename it <folder>** (", and <Manager> to <folder>
-  Manager" when the lead is the workspace's own Manager with its default name),
-  ticked, shown only when the names differ. The button is **Make <workspace>
+  <folder>'s place**, chosen by default and shown as one picture instead of a
+  list: the workspace **Now** (its name, its lead, and the folder inside it as
+  a linked folder) and **After** (the folder as its own). Under the picture,
+  **Rename it <folder>**, ticked, shown only when the names differ; the After
+  side shows the names the tick gives (the workspace's, and "<folder> Manager"
+  when the lead is the workspace's own Manager with its default name) and
+  follows the tick. Three marks say "<lead> stays in charge", "Nothing moved,
+  copied or read" and what agents can do there ("Agents can still change
+  files" or "Agents can still only read it"). The button is **Make <workspace>
   its place**: the folder becomes this workspace's anchored folder, the
   workspace keeps its notes, tickets, conversations, Memory, stored files,
   lead and the access its link had, nothing is created or looked at again, and
@@ -195,7 +198,13 @@ a linked folder):
   rename ticked the address follows the new name; a rename that fails is said
   in one sentence and the folder stays the place. **Set it up** then runs the
   group or Home step in this workspace; while one of its tickets runs or waits
-  for a choice, the report names it and the step does not start.
+  for a choice, the report names it and the step does not start. Where both are
+  offered, the two shapes sit side by side above the plan (**A group**, "One
+  workspace per song", and the Home, "One shelf for every song"), the chosen
+  one marked and the other one press away; choosing the Home adds its plugin
+  to the install list. The group step is drawn as the group with one tile per
+  workspace it makes; during the run each tile follows its own workspace, and
+  once it is over the tiles stay, each one opening the workspace it made.
 - **Many projects, the workspace links other folders** (or chosen under
   **Other ways to set this up**): **Give <folder> a place of its own**, whose
   line is "Creates a workspace named <name>. You choose its manager next." The
