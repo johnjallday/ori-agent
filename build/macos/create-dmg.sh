@@ -256,6 +256,12 @@ if ! SIGNED_SHA1="$("${SCRIPT_DIR}/signing.sh" sign "${DMG_STAGING}/OriAgent.app
   echo "❌ Error: OriAgent.app could not be signed with the certificate; no DMG is made" >&2
   exit 1
 fi
+# Asked for a certificate, the check inside the DMG must not be skipped.
+if [ -n "${ORI_MACOS_SIGNING_IDENTITY:-}${ORI_MACOS_SIGNING_P12:-}" ] &&
+  ! [[ "$SIGNED_SHA1" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+  echo "❌ Error: signing reported no certificate SHA-1 (\"${SIGNED_SHA1}\"); no DMG is made" >&2
+  exit 1
+fi
 
 # Create Applications symlink (remove if exists)
 rm -f "${DMG_STAGING}/Applications"

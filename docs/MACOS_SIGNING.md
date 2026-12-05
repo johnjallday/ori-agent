@@ -34,15 +34,22 @@ installed anywhere; it only has to be in the signature.
 
 | What | Where | Secret? |
 |---|---|---|
-| The certificate and its private key, as a password-protected `.p12`, base64 encoded | Repository secret `MACOS_SIGNING_P12_BASE64` | Yes |
-| The `.p12` password | Repository secret `MACOS_SIGNING_P12_PASSWORD` | Yes |
+| The certificate and its private key, as a password-protected `.p12`, base64 encoded | Secret `MACOS_SIGNING_P12_BASE64` in the `macos-signing` environment | Yes |
+| The `.p12` password | Secret `MACOS_SIGNING_P12_PASSWORD` in the `macos-signing` environment | Yes |
 | The certificate's SHA-1. **Setting it switches signing on** | Repository variable `MACOS_SIGNING_IDENTITY` | No |
 | The backup of the first two | The maintainer's password manager (or an encrypted disk kept apart) | Yes |
 
-Only the **Build macOS DMG** job of `.github/workflows/release.yml` reads them,
-and that workflow runs only for a pushed release tag. No pull-request workflow
-reads them. The certificate itself is public: every signed app carries it, and
-its SHA-1 is in every signed app's requirement.
+Only the **Build macOS DMG** job of `.github/workflows/release.yml` reads the
+secrets. It runs only for a pushed release tag, and it is the only job that
+names the `macos-signing` environment, whose deployment rule admits only
+`v*.*.*` tags. That rule is what keeps the secrets from any other run: a
+pull-request run from a branch of this repository can read *repository*
+secrets, even with workflow YAML it edited itself, but not the secrets of an
+environment its ref may not deploy to. So store them in the environment, never
+as repository secrets.
+
+The certificate itself is public: every signed app carries it, and its SHA-1
+is in every signed app's requirement.
 
 ## One-time setup
 
@@ -59,11 +66,25 @@ Run these on your Mac, not in an agent session.
    below with the real paths. It never prints the key or the password, and it
    refuses to overwrite a certificate that is already there. It does not touch
    your keychains. It is valid for 20 years.
-2. Store the two secrets:
+2. Create the `macos-signing` environment and let only release tags use it,
+   either in **Settings › Environments › New environment** (name
+   `macos-signing`; *Deployment branches and tags*: **Selected branches and
+   tags**, add a **tag** rule `v*.*.*`; no required reviewer, or every release
+   waits for one) or from the checkout:
 
    ```bash
-   base64 -i ~/ori-signing/ori-macos-signing.p12 | gh secret set MACOS_SIGNING_P12_BASE64
-   gh secret set MACOS_SIGNING_P12_PASSWORD < ~/ori-signing/ori-macos-signing-password.txt
+   gh api -X PUT 'repos/{owner}/{repo}/environments/macos-signing' \
+     -F 'deployment_branch_policy[protected_branches]=false' \
+     -F 'deployment_branch_policy[custom_branch_policies]=true'
+   gh api -X POST 'repos/{owner}/{repo}/environments/macos-signing/deployment-branch-policies' \
+     -f name='v*.*.*' -f type=tag
+   ```
+
+   Then store the two secrets there:
+
+   ```bash
+   base64 -i ~/ori-signing/ori-macos-signing.p12 | gh secret set MACOS_SIGNING_P12_BASE64 --env macos-signing
+   gh secret set MACOS_SIGNING_P12_PASSWORD --env macos-signing < ~/ori-signing/ori-macos-signing-password.txt
    ```
 
 3. Back up `ori-macos-signing.p12` and `ori-macos-signing-password.txt`
@@ -87,7 +108,8 @@ the build warns about that too.
 
 With `MACOS_SIGNING_IDENTITY` set, the Build macOS DMG job:
 
-1. Fails at once, with an error naming the secret, if either secret is empty.
+1. Fails at once, with an error, if the variable is not a 40-character SHA-1
+   or either secret is empty.
 2. Decodes the `.p12` into a private temporary folder and imports it into a
    temporary keychain with its own random password. That keychain is put on
    the keychain search list for signing, because codesign looks for identities

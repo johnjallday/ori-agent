@@ -44,10 +44,19 @@ out="$1"
 [ "$(uname -s)" = "Darwin" ] || fail "run this on a Mac: it makes a macOS code-signing certificate"
 [ -x "$OPENSSL" ] || fail "$OPENSSL is missing"
 
-# Inside a git checkout a later `git add -A` could commit the key.
+# Inside a git checkout a later `git add -A` could commit the key. Look for a
+# .git entry up the tree first, so a git that cannot answer (the Command Line
+# Tools stub, "dubious ownership", a ceiling) still refuses; then ask git.
 inside_git_checkout() {
+    local dir
+    dir="$(cd "$1" && pwd -P)" || return 0
+    while :; do
+        [ -e "$dir/.git" ] && return 0
+        [ "$dir" = "/" ] && break
+        dir="$(dirname "$dir")"
+    done
     command -v git >/dev/null 2>&1 || return 1
-    env -u GIT_DIR -u GIT_WORK_TREE git -C "$1" rev-parse --git-dir >/dev/null 2>&1
+    env -u GIT_DIR -u GIT_WORK_TREE -u GIT_CEILING_DIRECTORIES git -C "$1" rev-parse --git-dir >/dev/null 2>&1
 }
 
 if [ -e "$out" ] && [ ! -d "$out" ]; then
@@ -135,10 +144,13 @@ Made the Ori Mac release signing certificate in $out
   SHA-1:        $sha1
   Valid until:  $not_after
 
-1. Store it in GitHub, from this Mac (Settings > Secrets and variables > Actions):
+1. Store it in GitHub, from this Mac, in the macos-signing environment that
+   only release tags may use (Settings > Environments > macos-signing >
+   Deployment branches and tags: Selected, tag rule v*.*.*; the commands are
+   in docs/MACOS_SIGNING.md), never as repository secrets:
 
-   base64 -i "$out/$P12_FILE" | gh secret set MACOS_SIGNING_P12_BASE64
-   gh secret set MACOS_SIGNING_P12_PASSWORD < "$out/$PASSWORD_FILE"
+   base64 -i "$out/$P12_FILE" | gh secret set MACOS_SIGNING_P12_BASE64 --env macos-signing
+   gh secret set MACOS_SIGNING_P12_PASSWORD --env macos-signing < "$out/$PASSWORD_FILE"
 
 2. Back up these two files together, somewhere private that is not only this
    Mac (a password manager, or an encrypted disk kept apart):

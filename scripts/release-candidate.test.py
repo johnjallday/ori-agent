@@ -6,6 +6,7 @@ import importlib.util
 import io
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -936,17 +937,25 @@ class EntryPointTests(unittest.TestCase):
         release = (workflows / "release.yml").read_text()
         check = (workflows / "macos-build-check.yml").read_text()
         smoke = (workflows / "smoke-tests.yml").read_text()
-        # The stored certificate is read only by the tag-triggered release, in its Mac job.
+        # The stored certificate is read only by the tag-triggered release, in its
+        # Mac job, whose environment only release tags may use. No other workflow
+        # names it in any spelling, and none passes every secret along.
+        signing_secret = re.compile(r"secrets\s*(\.\s*|\[\s*['\"])MACOS_SIGNING")
+        every_secret = re.compile(r"toJSON\(\s*secrets\s*\)|secrets:\s*inherit")
         for path in workflows.glob("*.yml"):
+            text = path.read_text()
+            self.assertIsNone(every_secret.search(text), path.name)
             if path.name != "release.yml":
-                self.assertNotIn("secrets.MACOS_SIGNING", path.read_text(), path.name)
+                self.assertIsNone(signing_secret.search(text), path.name)
         triggers = release.split("\njobs:", 1)[0]
         self.assertIn("on:\n  push:\n    tags:\n", triggers)
         self.assertNotIn("pull_request", triggers)
         self.assertNotIn("workflow_dispatch", triggers)
         dmg_job = release.split("\n  build-dmg:", 1)[1].split("\n  build-msi:", 1)[0]
-        self.assertGreater(dmg_job.count("secrets.MACOS_SIGNING"), 0)
-        self.assertEqual(release.count("secrets.MACOS_SIGNING"), dmg_job.count("secrets.MACOS_SIGNING"))
+        self.assertIn("\n    environment: macos-signing\n", dmg_job)
+        self.assertGreater(len(signing_secret.findall(dmg_job)), 0)
+        self.assertEqual(len(signing_secret.findall(release)), len(signing_secret.findall(dmg_job)))
+        self.assertIn("^[0-9A-Fa-f]{40}$", dmg_job)
         # The certificate reaches the step only when signing is switched on.
         for secret in ("MACOS_SIGNING_P12_BASE64", "MACOS_SIGNING_P12_PASSWORD"):
             self.assertIn(f"vars.MACOS_SIGNING_IDENTITY != '' && secrets.{secret} || ''", dmg_job)
@@ -959,6 +968,10 @@ class EntryPointTests(unittest.TestCase):
         self.assertEqual(order, sorted(order))
         cleanup = dmg_job.split("- name: Remove the signing certificate", 1)[1].split("- name:", 1)[0]
         self.assertIn("if: always()", cleanup)
+        # Verify and upload run only after every earlier step succeeded.
+        for name in ("Verify both DMG architectures were built", "Upload DMGs without publishing the draft"):
+            step = dmg_job.split(f"- name: {name}", 1)[1].split("- name:", 1)[0]
+            self.assertNotIn("if:", step, name)
         # The pull-request build check signs both DMGs with a throwaway certificate
         # through the same entry point, and never sees a stored value.
         self.assertNotIn("secrets.", check)

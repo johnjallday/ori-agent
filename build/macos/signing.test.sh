@@ -229,6 +229,73 @@ if [ "$sha1" = "$cert_sha1" ]; then ok "a rerun over a killed run's leftovers st
 expect "cleanup removes the killed run's keychain" test $? -eq 0
 after_run "cleanup"
 
+echo "create-dmg.sh and create-dmgs.sh"
+
+# A GoReleaser-shaped dist with tiny programs, and a folder picker, in a
+# working folder of its own: create-dmg.sh reads bin/ and writes build-dmg-*
+# relative to where it runs. It uploads when GITHUB_TOKEN is set; never here.
+unset GITHUB_TOKEN GH_TOKEN
+dmgwork="$work/dmg"
+mkdir -p "$dmgwork/bin"
+build_app "$dmgwork/bin/ori-folder-picker.app" picker
+for arch in amd64 arm64; do
+    mkdir -p "$dmgwork/dist/menubar_darwin_${arch}_v1" "$dmgwork/dist/server-macos_darwin_${arch}_v1"
+    clang -DBUILD="\"menubar-$arch\"" -o "$dmgwork/dist/menubar_darwin_${arch}_v1/ori-menubar" "$work/prog.c"
+    clang -DBUILD="\"server-$arch\"" -o "$dmgwork/dist/server-macos_darwin_${arch}_v1/ori-agent" "$work/prog.c"
+done
+expect_or_show() { # expect_or_show <output-file> <description> <command...>
+    local out="$1" what="$2"
+    shift 2
+    if "$@"; then ok "$what"; else bad "$what" "$(tail -n 12 "$out")"; fi
+}
+dmg() { (cd "$dmgwork" && "$here/create-dmg.sh" "$1" darwin arm64 dist); }
+dmgs() { (cd "$dmgwork" && "$here/create-dmgs.sh" "$1" dist); }
+
+ORI_MACOS_SIGNING_P12="$p12" dmg 1.0.1 >"$work/dmg.out" 2>&1
+expect_or_show "$work/dmg.out" "create-dmg.sh with the .p12 makes a DMG" test $? -eq 0 -a -s "$dmgwork/dist/OriAgent-1.0.1-arm64.dmg"
+expect "and checks the app before and inside the DMG" test "$(grep -c 'every program is signed' "$work/dmg.out")" = 2
+after_run "create-dmg.sh signed"
+
+echo "stale" >"$dmgwork/dist/OriAgent-1.0.2-arm64.dmg"
+ORI_MACOS_SIGNING_P12="$p12" ORI_MACOS_SIGNING_IDENTITY="No Such Certificate" dmg 1.0.2 >/dev/null 2>&1
+expect "an unknown identity fails and leaves no DMG, not even an older one" test $? -ne 0 -a ! -e "$dmgwork/dist/OriAgent-1.0.2-arm64.dmg"
+after_run "create-dmg.sh unknown identity"
+
+# The DMG is made, then its check cannot run: it must be deleted.
+mkdir -p "$work/fakehdiutil"
+cat >"$work/fakehdiutil/hdiutil" <<'FAKE'
+#!/bin/sh
+if [ "$1" = attach ]; then
+    echo "fake hdiutil: attach refused" >&2
+    exit 1
+fi
+exec /usr/bin/hdiutil "$@"
+FAKE
+chmod +x "$work/fakehdiutil/hdiutil"
+PATH="$work/fakehdiutil:$PATH" ORI_MACOS_SIGNING_P12="$p12" dmg 1.0.3 >"$work/dmg.out" 2>&1
+expect "a DMG whose signature check fails is deleted" test $? -ne 0 -a ! -e "$dmgwork/dist/OriAgent-1.0.3-arm64.dmg"
+expect "and it says the DMG was not made" grep -q "OriAgent-1.0.3-arm64.dmg was not made" "$work/dmg.out"
+after_run "create-dmg.sh check fails"
+
+dmg 1.0.4 >"$work/dmg.out" 2>&1
+expect "create-dmg.sh with no certificate makes an ad hoc DMG" test $? -eq 0 -a -s "$dmgwork/dist/OriAgent-1.0.4-arm64.dmg"
+expect "and says so in one line" test "$(grep -c 'ad hoc' "$work/dmg.out")" = 1
+
+ORI_MACOS_SIGNING_IDENTITY="$cert_sha1" ORI_MACOS_SIGNING_P12_BASE64="$(base64 -i "$p12")" dmgs 1.0.5 >"$work/dmgs.out" 2>&1
+expect_or_show "$work/dmgs.out" "create-dmgs.sh signs both architectures from a base64 certificate" test $? -eq 0 -a -s "$dmgwork/dist/OriAgent-1.0.5-amd64.dmg" -a -s "$dmgwork/dist/OriAgent-1.0.5-arm64.dmg"
+expect "checking each one before and inside its DMG" test "$(grep -c 'every program is signed' "$work/dmgs.out")" = 4
+after_run "create-dmgs.sh both"
+
+ORI_MACOS_SIGNING_IDENTITY="$cert_sha1" ORI_MACOS_SIGNING_P12_BASE64="$(head -c 3000 /dev/urandom | base64)" dmgs 1.0.6 >/dev/null 2>&1
+expect "a damaged base64 certificate fails both, with no DMG" test $? -ne 0 -a -z "$(ls "$dmgwork/dist"/OriAgent-1.0.6-* 2>/dev/null)"
+after_run "create-dmgs.sh damaged certificate"
+
+rm -rf "$dmgwork/dist/menubar_darwin_arm64_v1"
+ORI_MACOS_SIGNING_IDENTITY="$cert_sha1" ORI_MACOS_SIGNING_P12_BASE64="$(base64 -i "$p12")" dmgs 1.0.7 >"$work/dmgs.out" 2>&1
+expect_or_show "$work/dmgs.out" "Intel signed but Apple silicon missing fails the whole run" test $? -ne 0 -a -s "$dmgwork/dist/OriAgent-1.0.7-amd64.dmg"
+expect "and names the missing DMG" grep -q "OriAgent-1.0.7-arm64.dmg is missing" "$work/dmgs.out"
+after_run "create-dmgs.sh one architecture"
+
 echo
 echo "$passed passed, $failed failed"
 [ "$failed" -eq 0 ]

@@ -48,13 +48,27 @@ search_list() {
     security list-keychains -d user | sed -e 's/^[[:space:]]*"//' -e 's/"[[:space:]]*$//'
 }
 
-# Sets the search list to the paths read from stdin, one per line.
+# The current search list, or failure when it cannot be read or is empty: a
+# list written back from a failed read would drop the login keychain.
+read_search_list() {
+    local list
+    list="$(search_list)" || return 1
+    [ -n "$list" ] || return 1
+    printf '%s\n' "$list"
+}
+
+# Sets the search list to the paths read from stdin, one per line. Refuses an
+# empty list rather than leave the user with none.
 set_search_list() {
     local paths=() line
     while IFS= read -r line; do
         [ -n "$line" ] && paths+=("$line")
     done
-    security list-keychains -d user -s ${paths[@]+"${paths[@]}"}
+    if [ "${#paths[@]}" -eq 0 ]; then
+        echo "❌ signing: refusing to set an empty keychain search list" >&2
+        return 1
+    fi
+    security list-keychains -d user -s "${paths[@]}"
 }
 
 # Is $1 one of this script's temporary keychains?
@@ -65,27 +79,29 @@ is_signing_keychain() {
     esac
 }
 
-signing_keychain_on_list() {
-    local path
-    search_list | while IFS= read -r path; do
-        if is_signing_keychain "$path"; then echo found; fi
-    done | grep -q found
+# The search list's lines ending in $1. Captured, not piped to `grep -q`,
+# which under pipefail can report a match as a failure.
+list_entries_ending_in() {
+    local list
+    list="$(read_search_list)" || return 1
+    printf '%s\n' "$list" | awk -v tail="$1" 'substr($0, length($0) - length(tail) + 1) == tail'
 }
 
 # Takes keychain $1 off the search list and deletes it. Matches on the
 # keychain's unique folder name, since the list may spell /var as /private/var.
 remove_keychain() {
-    local keychain="$1" tail
+    local keychain="$1" tail list
     tail="/$(basename "$(dirname "$keychain")")/$KEYCHAIN_FILE"
-    search_list | awk -v tail="$tail" 'substr($0, length($0) - length(tail) + 1) != tail' | set_search_list
+    list="$(read_search_list)" || return 1
+    if [ -n "$(printf '%s\n' "$list" | awk -v tail="$tail" 'substr($0, length($0) - length(tail) + 1) == tail')" ]; then
+        printf '%s\n' "$list" | awk -v tail="$tail" 'substr($0, length($0) - length(tail) + 1) != tail' |
+            set_search_list || return 1
+    fi
     if [ -f "$keychain" ]; then
         security delete-keychain "$keychain" 2>/dev/null || true
     fi
     rm -rf "$(dirname "$keychain")"
-    if search_list | grep -qF "$tail"; then
-        return 1
-    fi
-    [ ! -e "$keychain" ]
+    [ -z "$(list_entries_ending_in "$tail")" ] && [ ! -e "$keychain" ]
 }
 
 teardown() {
@@ -105,7 +121,8 @@ teardown() {
 # Imports the .p12 into a new keychain on the search list. Its password is
 # random and lives only in this process.
 setup_keychain() {
-    local p12="$1" p12_password="$2" keychain_password
+    local p12="$1" p12_password="$2" keychain_password list
+    list="$(read_search_list)" || fail "could not read the keychain search list"
     KEYCHAIN_DIR="$(mktemp -d "$(temp_root)/${KEYCHAIN_DIR_PREFIX}XXXXXX")" || fail "could not make a temporary folder in $(temp_root)"
     [ -d "$KEYCHAIN_DIR" ] || fail "could not make a temporary folder in $(temp_root)"
     KEYCHAIN_DIR="$(cd "$KEYCHAIN_DIR" && pwd -P)"
@@ -127,7 +144,10 @@ setup_keychain() {
     # Lets codesign use the key without a dialog.
     security set-key-partition-list -S apple-tool:,apple: -s -k "$keychain_password" "$KEYCHAIN" >/dev/null 2>&1 ||
         fail "could not allow codesign to use the imported key"
-    { echo "$KEYCHAIN"; search_list; } | awk '!seen[$0]++' | set_search_list
+    # Ours first, then the list as it was. create-keychain may have added ours
+    # already; it is listed once, and nothing else in the list changes.
+    { echo "$KEYCHAIN"; printf '%s\n' "$list" | awk -v k="$KEYCHAIN" '$0 != k'; } | set_search_list ||
+        fail "could not put the temporary keychain on the search list"
 }
 
 # Prints "<SHA-1> <name>" for each code-signing identity in $KEYCHAIN, or on
@@ -243,18 +263,18 @@ sign_with_certificate() {
         fail "codesign cannot use certificate $sha1"
     rm -f "$probe"
 
-    # Inside out: nested apps, then loose programs, then the app, which seals
-    # everything inside it.
-    while IFS= read -r -d '' path; do
-        run_codesign --force --sign "$sha1" ${keychain_args[@]+"${keychain_args[@]}"} --timestamp=none "$path" ||
-            fail "could not sign ${path#"$app"/}"
-    done < <(nested_bundles "$app")
-    while IFS= read -r -d '' path; do
-        run_codesign --force --sign "$sha1" ${keychain_args[@]+"${keychain_args[@]}"} --timestamp=none "$path" ||
-            fail "could not sign ${path#"$app"/}"
-    done < <(loose_programs "$app")
-    run_codesign --force --sign "$sha1" ${keychain_args[@]+"${keychain_args[@]}"} --timestamp=none "$app" ||
-        fail "could not sign $(basename "$app")"
+    # Inside out: each nested app, innermost first, and then the app itself,
+    # each after the loose programs inside it (codesign without --deep signs
+    # none of them). Signing a bundle seals everything inside it.
+    local bundle
+    while IFS= read -r -d '' bundle; do
+        while IFS= read -r -d '' path; do
+            run_codesign --force --sign "$sha1" ${keychain_args[@]+"${keychain_args[@]}"} --timestamp=none "$path" ||
+                fail "could not sign ${path#"$app"/}"
+        done < <(loose_programs "$bundle")
+        run_codesign --force --sign "$sha1" ${keychain_args[@]+"${keychain_args[@]}"} --timestamp=none "$bundle" ||
+            fail "could not sign ${bundle#"$app"/}"
+    done < <(nested_bundles "$app"; printf '%s\0' "$app")
 
     check_app "$app" "$sha1"
     echo "$sha1" >&3
@@ -331,19 +351,34 @@ cmd_check() {
     check_app "$1" "$2"
 }
 
-# Removes every temporary signing keychain this script made and a killed run
-# left behind: off the search list, deleted, its folder gone. Run it only when
-# no signing is in progress on this machine.
+# Is $1 a temporary signing keychain this cleanup may remove: one under this
+# TMPDIR, or one whose file is already gone (a dangling list entry)?
+is_ours_to_clean() {
+    local root="$1" physical_root="$2"
+    is_signing_keychain "$3" || return 1
+    case "$3" in
+    "$root"/* | "$physical_root"/*) return 0 ;;
+    esac
+    [ ! -e "$3" ]
+}
+
+# Removes the temporary signing keychains and decoded certificates a killed
+# run left under this TMPDIR: off the search list, deleted, folders gone. A
+# run under another TMPDIR is left alone unless its keychain file is already
+# gone. Run it only when no signing is in progress under this TMPDIR.
 cmd_cleanup() {
-    local path found=0
+    local path found=0 root physical_root list
+    root="$(temp_root)"
+    physical_root="$(cd "$root" 2>/dev/null && pwd -P)" || physical_root="$root"
+    list="$(read_search_list)" || fail "could not read the keychain search list"
     while IFS= read -r path; do
-        if is_signing_keychain "$path"; then
+        if is_ours_to_clean "$root" "$physical_root" "$path"; then
             found=1
             remove_keychain "$path" || fail "could not remove $path"
             log "Removed leftover signing keychain $path"
         fi
-    done < <(search_list)
-    for path in "$(temp_root)/$KEYCHAIN_DIR_PREFIX"*; do
+    done <<<"$list"
+    for path in "$root/$KEYCHAIN_DIR_PREFIX"*; do
         [ -e "$path" ] || continue
         found=1
         if [ -f "$path/$KEYCHAIN_FILE" ]; then
@@ -353,9 +388,12 @@ cmd_cleanup() {
         fi
         log "Removed leftover signing folder $path"
     done
-    if signing_keychain_on_list; then
-        fail "a temporary signing keychain is still on the search list"
-    fi
+    list="$(read_search_list)" || fail "could not read the keychain search list"
+    while IFS= read -r path; do
+        if is_ours_to_clean "$root" "$physical_root" "$path"; then
+            fail "temporary signing keychain $path is still on the search list"
+        fi
+    done <<<"$list"
     [ "$found" -eq 1 ] || log "No signing leftovers on this machine."
 }
 

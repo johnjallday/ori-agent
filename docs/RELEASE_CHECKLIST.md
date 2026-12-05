@@ -65,8 +65,9 @@ part of this first RC workflow.
 8. Clear the hold only when ready to enable candidate creation. No live GitHub
    setting, release, tag, or branch is changed merely by running local tests.
 9. Mac signing: create the signing certificate, store it as the
-   `MACOS_SIGNING_P12_BASE64` and `MACOS_SIGNING_P12_PASSWORD` secrets, back
-   it up, and switch signing on with the `MACOS_SIGNING_IDENTITY` variable, as
+   `MACOS_SIGNING_P12_BASE64` and `MACOS_SIGNING_P12_PASSWORD` secrets of the
+   tag-only `macos-signing` environment, back it up, and switch signing on
+   with the `MACOS_SIGNING_IDENTITY` variable, as
    [MACOS_SIGNING.md](MACOS_SIGNING.md) describes. Until then Mac DMGs are
    signed ad hoc and each Mac build warns so.
 
