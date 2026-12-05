@@ -151,6 +151,11 @@ type FolderPlanLine struct {
 	// AgentName is display identity for a named hire line. It lets the card
 	// resolve a canonical face without parsing narration; never authority.
 	AgentName string `json:"agent_name,omitempty"`
+	// Member is display identity for a line that makes or includes one member
+	// of a group: the workspace's name. It lets the card draw the group being
+	// built, one tile per workspace, without parsing narration; never
+	// authority, and like Step and Outcome not part of the plan's identity.
+	Member string `json:"member,omitempty"`
 	// Progress is the runner's live words for this line ("Downloading <plugin>
 	// <version>" while working, the receipt words once done). Like
 	// State and the timestamps it is not part of the plan's identity.
@@ -196,7 +201,7 @@ func ValidateFolderPlanLine(line FolderPlanLine) error {
 	if line.Kind == "" {
 		return fmt.Errorf("%w: setup line", errFolderDigestInvalid)
 	}
-	for _, text := range []string{line.Name, line.Detail, line.Outcome, line.Progress, line.AgentName} {
+	for _, text := range []string{line.Name, line.Detail, line.Outcome, line.Progress, line.AgentName, line.Member} {
 		if len(text) > folderSetupMaxText || strings.ContainsAny(text, "\x00\r\n") || looksLikeFilesystemPath(text) {
 			return fmt.Errorf("%w: setup line", errFolderDigestInvalid)
 		}

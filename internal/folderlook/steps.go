@@ -56,6 +56,11 @@ type Step struct {
 	// instead of the one it excludes, in the host's words with the tables'
 	// nouns. Only a step with an Excludes has one.
 	Tradeoff string `json:"tradeoff,omitempty"`
+	// Gist says in a few of the host's words what the step makes of the
+	// folder ("One workspace per song"). Only the steps that decide the
+	// workspace's shape (a group, a Home's shelf) have one: where both are
+	// offered the card draws them as a choice, each under its gist.
+	Gist string `json:"gist,omitempty"`
 	// Chosen is set on a plan's catalog when the step is in the plan.
 	Chosen bool `json:"chosen,omitempty"`
 }
@@ -80,10 +85,13 @@ func Steps(folderName string, facts foldermap.Facts, candidates []Candidate) []S
 			step.Kind = StepHome
 			songs := 0
 			noun := "projects"
+			one := "project"
 			if facts.Portfolio != nil {
 				songs = facts.Portfolio.Count
 				noun = foldermap.ShapeNoun(facts.Portfolio.Shape, songs)
+				one = foldermap.ShapeNoun(facts.Portfolio.Shape, 1)
 			}
+			step.Gist = "One shelf for every " + one
 			// A Home the owner already has is joined by default; a new Home is
 			// offered, for the agent to recommend, never built from a first
 			// folder on its own.
@@ -148,6 +156,7 @@ func Steps(folderName string, facts foldermap.Facts, candidates []Candidate) []S
 			Handle: HandleGroup, Kind: StepGroup, Name: "a group", Default: stage == foldermap.StageGroup || !homeDefault,
 			Title: fmt.Sprintf("Turn %s into a group with one workspace per %s (%d)", folderName, noun, n),
 			Why:   fmt.Sprintf("%d %s sit in their own folders here.", n, foldermap.ShapeNoun(memberShape(facts), n)),
+			Gist:  "One workspace per " + noun,
 		}
 		if homeHandle != "" {
 			step.Excludes = homeHandle

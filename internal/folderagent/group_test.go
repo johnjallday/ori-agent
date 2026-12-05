@@ -22,9 +22,17 @@ func TestGroupStage_PlanIncludesExistingMembersAndCreatesTheRest(t *testing.T) {
 	if report.Stage != foldermap.StageGroup || !report.Plan.Runnable {
 		t.Fatalf("stage %q runnable %v", report.Stage, report.Plan.Runnable)
 	}
-	var lines []string
+	var lines, members []string
 	for _, l := range report.Plan.Lines {
 		lines = append(lines, l.Name+"|"+l.Detail)
+		// Each line that makes or includes a member names its workspace, so
+		// the card can draw the group without reading the line's words.
+		if l.Member != "" {
+			members = append(members, l.Kind+"="+l.Member)
+		}
+	}
+	if got := strings.Join(members, ","); got != "member=Night Train,existing_member=ws-existing,member=The Orchard" {
+		t.Fatalf("members = %q", got)
 	}
 	want := []string{
 		"Turns Ori Music Demo into a group|Same workspace, same place on the map; Ori Music Demo Manager becomes its Group Manager.",

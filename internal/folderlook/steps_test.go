@@ -61,6 +61,14 @@ func TestSteps_CatalogAcrossStagesWithReadableHandles(t *testing.T) {
 		group.Title != "Turn Albums into a group with one workspace per "+song+" (6)" || group.Why != "6 "+songs+" sit in their own folders here." {
 		t.Fatalf("group step = %+v", group)
 	}
+	// The two shapes say what each makes of the folder in a few words, for the
+	// card's choice between them; no other step has such a line.
+	if steps[0].Gist != "One shelf for every "+song || group.Gist != "One workspace per "+song {
+		t.Fatalf("gists = %q, %q", steps[0].Gist, group.Gist)
+	}
+	if steps[1].Gist != "" || steps[2].Gist != "" {
+		t.Fatalf("a step that is not a shape has a gist: %q, %q", steps[1].Gist, steps[2].Gist)
+	}
 	if got := StepHandles(steps); len(got) != 5 || !got["group"] {
 		t.Fatalf("handles set = %v", got)
 	}
