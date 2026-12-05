@@ -245,6 +245,12 @@ func (s *Store) claimFill(scope Scope, request FillRequest, digest string) (Fill
 		if err != nil {
 			return FillRequest{}, false, err
 		}
+		// The request working now answers a key that made none. Nothing is written
+		// for that, so it does not lose to the fill's own writes of its rows. A
+		// Home that cannot be written is refused below, as it was.
+		if working, found := workingFill(doc, key, request.Boot); found && s.writable(scope) {
+			return working, false, nil
+		}
 		var answer FillRequest
 		receipt, replay, err := s.mutateWithHomePolicy(scope, doc.Revision, operation{key: key, action: "fill_claim", digest: digest}, nil,
 			func(current *Document) (string, error) {
@@ -286,6 +292,20 @@ func (s *Store) claimFill(scope Scope, request FillRequest, digest string) (Fill
 		}
 		return FillRequest{}, false, ErrConflict // Its receipt has aged out; never claim an outcome.
 	}
+}
+
+// workingFill is this process's request that has not ended, for a key that made
+// no request of its own.
+func workingFill(doc Document, key, boot string) (FillRequest, bool) {
+	if slices.ContainsFunc(doc.Operations, func(prior OperationReceipt) bool { return prior.Key == key }) {
+		return FillRequest{}, false
+	}
+	for _, existing := range doc.FillRequests {
+		if !existing.Ended() && existing.Boot == boot {
+			return existing, true
+		}
+	}
+	return FillRequest{}, false
 }
 
 // writeFill changes one request that has not ended.

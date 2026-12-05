@@ -97,20 +97,28 @@ type FillRunner struct {
 	// Ended, when set, is told of every request that ran to an end.
 	Ended func(scope Scope, request FillRequest)
 
-	// claiming makes recording a request and running it one step for the others.
+	// claiming makes recording a request and running it one step for the others,
+	// and so is a fill's end: no request is recorded while one ends.
 	claiming sync.Mutex
 	mu       sync.Mutex
 	running  map[string]*fillJob // by Home
 	// unwritten is how a Home's newest request ended when its receipt could not be
 	// written. It is written before the next request, and shown until then.
 	unwritten map[string]FillRequest
+	// ends counts the fills that ended, by Home. A request surveyed before one
+	// ended is surveyed again: its rows may be filled now.
+	ends map[string]int
 }
 
 // errFillOff is why Stop cancels a fill.
 var errFillOff = errors.New("the Home's details were switched off")
 
+// errFillEnded says a fill ended between a request's survey and its record.
+var errFillEnded = errors.New("a fill ended while the request was being made")
+
 func NewFillRunner(roots *Roots, host FillHost) *FillRunner {
-	return &FillRunner{roots: roots, host: host, boot: currentFillBoot, running: map[string]*fillJob{}, unwritten: map[string]FillRequest{}}
+	return &FillRunner{roots: roots, host: host, boot: currentFillBoot, running: map[string]*fillJob{}, unwritten: map[string]FillRequest{},
+		ends: map[string]int{}}
 }
 
 // Stop cancels the fill running for a Home whose consent was switched off.
@@ -263,6 +271,19 @@ func (r *FillRunner) begin(ctx context.Context, scope Scope, ask FillAsk) (FillR
 		len(ask.Columns) > homesheet.MaxColumns || len(ask.Rows) > maxFillRowIDs || !validText(ask.StarterName, 160) {
 		return FillRequest{}, nil, fillRefusal{"the request is not valid"}
 	}
+	// Each turn is another fill's end, so this ends.
+	for {
+		request, job, err := r.decide(ctx, scope, ask)
+		if !errors.Is(err, errFillEnded) {
+			return request, job, err
+		}
+	}
+}
+
+// decide is begin from what is to fill now. It is errFillEnded when a fill of
+// the Home ended after the survey: what it filled is not asked for again.
+func (r *FillRunner) decide(ctx context.Context, scope Scope, ask FillAsk) (FillRequest, *fillJob, error) {
+	ended := r.endsOf(scope.HomeID)
 	plan, doc, err := r.survey(scope, ask.Columns)
 	if err != nil {
 		return FillRequest{}, nil, err
@@ -301,6 +322,9 @@ func (r *FillRunner) begin(ctx context.Context, scope Scope, ask FillAsk) (FillR
 	}
 	r.claiming.Lock()
 	defer r.claiming.Unlock()
+	if r.endsOf(scope.HomeID) != ended {
+		return FillRequest{}, nil, errFillEnded
+	}
 	if err := r.writeUnwritten(scope); err != nil {
 		return FillRequest{}, nil, err
 	}
@@ -315,6 +339,13 @@ func (r *FillRunner) begin(ctx context.Context, scope Scope, ask FillAsk) (FillR
 	r.running[scope.HomeID] = job
 	r.mu.Unlock()
 	return saved, job, nil
+}
+
+// endsOf is how many of a Home's fills have ended.
+func (r *FillRunner) endsOf(homeID string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.ends[homeID]
 }
 
 // presented is a request as it is now, with the end it had when that could not be
@@ -468,6 +499,9 @@ func (j *fillJob) run(parent context.Context) FillRequest {
 	}
 	final := j.request
 	final.State, final.Reason, final.Counts, final.FailedRows = state, reason, j.counts(), j.failures()
+	// The end is one step for a request being made: it is recorded before this
+	// fill ended and answered with it, or surveyed again after.
+	r.claiming.Lock()
 	saved, err := r.roots.library.finishFill(j.scope, final)
 	if err != nil {
 		logger.Warn("Could not finish a fill receipt", logger.Fields{"home_id": j.scope.HomeID, "error": err.Error()})
@@ -485,7 +519,9 @@ func (j *fillJob) run(parent context.Context) FillRequest {
 	if r.running[j.scope.HomeID] == j {
 		delete(r.running, j.scope.HomeID)
 	}
+	r.ends[j.scope.HomeID]++
 	r.mu.Unlock()
+	r.claiming.Unlock()
 	j.final = saved
 	close(j.done)
 	if r.Ended != nil {
