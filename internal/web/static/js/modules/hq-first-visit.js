@@ -2,6 +2,7 @@
 // eligibility/dismissal. Opening the suggestions is ephemeral, never stored.
 import { HQ_LABELS as L } from './hq-labels.js';
 import { STATE_WORDS } from './hq-stations-grid.js';
+import { questRowView } from './quest-list.js';
 
 export const FIRST_VISIT_MISSIONS = Object.freeze({
   note: 'pa-capture-first-note',
@@ -9,6 +10,42 @@ export const FIRST_VISIT_MISSIONS = Object.freeze({
   folder: 'pa-show-folder',
   notes: 'pa-second-brain'
 });
+
+// How the HQ's Quests panel starts a quest it can run without leaving HQ, by
+// the owner this page already has (quests-one-list FR21): the folder goes to
+// Home with a guided return, so the result shows back here (FR22); notes, a
+// note and the brief open in place. Every other quest follows the server's own
+// action. This names behaviours, not a list of quests: the list is the server's.
+const HQ_QUEST_RUNS = Object.freeze({
+  [FIRST_VISIT_MISSIONS.folder]: 'workspace',
+  [FIRST_VISIT_MISSIONS.notes]: 'notes',
+  [FIRST_VISIT_MISSIONS.note]: 'note',
+  [FIRST_VISIT_MISSIONS.brief]: 'brief'
+});
+
+function homeURL(href) {
+  return href === '/' || href.startsWith('/?') || href.startsWith('/#');
+}
+
+/**
+ * One row of the HQ's Quests panel: quest-list.js's row view, plus how
+ * pressing it starts the quest from HQ. `run` names an action the panel
+ * performs itself ('workspace', 'email', 'notes', 'note', 'brief'); otherwise
+ * `href` is where the row leads. `note` is the one line under the title: a
+ * lock's reason, or where the quest leads when that is not HQ (FR21).
+ */
+export function hqQuestView(quest) {
+  const row = questRowView(quest);
+  if (row.done || row.locked) return { ...row, run: '', href: '', fix: null };
+  let run = HQ_QUEST_RUNS[row.id] || '';
+  // Connect a source, as the email setup: the HQ's own email path keeps the
+  // mailbox's state and the guided return.
+  if (!run && /^\/\?(.*&)?setup=email(&|$)/.test(row.href)) run = 'email';
+  const href = run ? '' : row.href;
+  const note =
+    run === 'workspace' ? L.questOnHomeFolder : href && homeURL(href) ? L.questOnHome : '';
+  return { ...row, run, href, note };
+}
 
 // The note step's quest is the only one the server can leave out of a loaded
 // list: it cannot apply to someone who keeps no notes, or whose notes are their

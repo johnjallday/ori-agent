@@ -1,7 +1,7 @@
 // The assistant's greeting on a first visit to the Personal HQ, first thing in
 // an empty conversation in the drawer: one short message, host-written from
-// what the page says is running and what is off (no model call), with the three
-// existing "Things to try" choices under it. It is a card, never a saved
+// what the page says is running and what is off (no model call), with three
+// choices under it that are also quests in the HQ's Quests panel. It is a card, never a saved
 // message, and it is not the assistant speaking in the thread: it sits outside
 // the conversation, so it never counts as one and never hides itself.
 //

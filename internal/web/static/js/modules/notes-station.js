@@ -641,7 +641,9 @@ export function checklistHTML(checklist, hidden = false) {
     '<div data-notes-checklist-host' +
     (hidden ? ' hidden' : '') +
     '>' +
-    '<p class="ws-notes-line">Three things to try this week:</p><ul class="ws-notes-checklist" data-notes-checklist>' +
+    // Not "things to try" or "this week": those name sections of Quests,
+    // where these three rows also are (quests-one-list FR25).
+    '<p class="ws-notes-line">Start with these three:</p><ul class="ws-notes-checklist" data-notes-checklist>' +
     rows +
     '</ul></div>'
   );

@@ -57,6 +57,20 @@ test('no label contains a tactical term', () => {
   }
 });
 
+// The HQ button and panel are "Quests", the same list as Home's (quests-one-list
+// FR19, FR24, FR27): never "Things to try" as their name, never the singular
+// "Quest", never a numbered "Mission 0N".
+test('the HQ names the list Quests and never a single Quest or a Mission number', () => {
+  assert.equal(HQ_LABELS.firstVisitTitle, 'Quests');
+  assert.equal(HQ_LABELS.firstVisitHeading, 'What would you like to do next?');
+  assert.equal(HQ_LABELS.firstVisitLead, 'Pick one whenever it feels useful.');
+  assert.equal(HQ_LABELS.greetingFooter, 'Or just ask me. These stay under Quests.');
+  for (const [key, label] of Object.entries(HQ_LABELS)) {
+    assert.doesNotMatch(label, /\bQuest\b/, key);
+    assert.doesNotMatch(label, /Mission \d|\bMissions?\b|Things to try/, key);
+  }
+});
+
 test('the map cannot be changed at runtime', () => {
   assert.ok(Object.isFrozen(HQ_LABELS));
   assert.ok(Object.isFrozen(TACTICAL_TERMS));
