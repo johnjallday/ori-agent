@@ -498,15 +498,28 @@ func (h *Handler) CommitAssistantLibraryBulkFields(w http.ResponseWriter, r *htt
 		_ = orihttp.RespondBadRequest(w, "Choose between 1 and 100 songs")
 		return
 	}
-	if !projectlibrary.BulkPatchAllowed(request.Patch) {
+	// A tagging round's press gives each song its own tags or passes it
+	// (home-songs-tagging); every other bulk edit shares one patch.
+	perSong := projectlibrary.BulkPerSong(request.Entries)
+	if !perSong && !projectlibrary.BulkPatchAllowed(request.Patch) {
 		_ = orihttp.RespondBadRequest(w, "A bulk edit sets only stage, status, priority or the Home's tags")
 		return
 	}
 	// A tags patch names the Home's own tags field, as its words declare it
-	// now: a Home without one, or whose package is turned off, has none to set.
+	// now: a Home without one, or whose package is turned off, has none to set
+	// and no round to pass a song in.
 	words := h.projectCardWords(station)
-	if request.Patch.Tags != nil {
-		if tags, declared := words.TagsField(); !declared || tags.ID != request.Patch.Tags.ID {
+	tags, declared := words.TagsField()
+	if (request.Patch.Tags != nil || perSong) && !declared {
+		_ = orihttp.RespondBadRequest(w, "This Home has no such field to set")
+		return
+	}
+	if request.Patch.Tags != nil && tags.ID != request.Patch.Tags.ID {
+		_ = orihttp.RespondBadRequest(w, "This Home has no such field to set")
+		return
+	}
+	for _, entry := range request.Entries {
+		if entry.Tags != nil && entry.Tags.ID != tags.ID {
 			_ = orihttp.RespondBadRequest(w, "This Home has no such field to set")
 			return
 		}

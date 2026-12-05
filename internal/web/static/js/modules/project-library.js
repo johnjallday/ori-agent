@@ -11,6 +11,7 @@ import {
   lowerNoun,
   openSongChecking,
   openSongInApp,
+  openSongInAppOutcome,
   projectWords,
   readLibraryPayload as payload,
   RECENT_SONGS_QUERY,
@@ -75,6 +76,13 @@ import {
   tagsField,
   typedTags
 } from './project-library-tags.js';
+import {
+  TagRoundView,
+  asksForTags,
+  renderTagAsk,
+  tagsLineView,
+  typedError
+} from './project-library-tag-round.js';
 
 export { libraryFreshness, STALE_SCAN_MS } from './library-freshness.js';
 
@@ -1324,6 +1332,11 @@ export class ProjectLibraryPanel {
     document
       .getElementById('projectLibraryReadingAsk')
       ?.addEventListener('click', event => void this.askReading('', event.currentTarget));
+    // The tags line's button opens a round of the songs with no tags
+    // (home-songs-tagging).
+    document
+      .getElementById('projectLibraryTagsStart')
+      ?.addEventListener('click', () => void this.startTagRound());
     // A reviewed package upgrade may bring the package's words for the
     // shelf's facts and plugin fields (PRD #792 FR10): read them again
     // without a reload. The name is assistant-program.js's
@@ -1506,6 +1519,15 @@ export class ProjectLibraryPanel {
       : null;
     // The grouping is kept; which headings were open is not (home-songs-group).
     this.grouped = null;
+    // A round left open when the dialog closed is not reopened: the list is,
+    // and a question left unanswered waits for the song's next Open.
+    this.hideTagAsk();
+    if (this.tagRound?.open) {
+      this.tagRound.open = false;
+      this.tagRound.clearUndo();
+      this.tagRoundReturn = null;
+      this.showTagRound(false);
+    }
     await this.refresh({ waitForResume: false });
     await this.resumeFromIntegration();
   }
@@ -1692,13 +1714,18 @@ export class ProjectLibraryPanel {
 
   // One cell of a declared column: its saved value, or a dash that says it is
   // not known.
-  columnCell(row, column) {
-    const number = isNumberColumn(column);
-    const value = number
+  // What a row shows under one of the Songs dialog's columns, or "".
+  columnValue(row, column) {
+    return isNumberColumn(column)
       ? factCell(row.facts, column.kind)
       : column.kind === 'last_saved'
         ? lastSavedLabel(row.last_saved_at)
         : '';
+  }
+
+  columnCell(row, column) {
+    const number = isNumberColumn(column);
+    const value = this.columnValue(row, column);
     const cell = node(
       'td',
       number ? 'project-library-fact' : 'project-library-saved',
@@ -2061,7 +2088,8 @@ export class ProjectLibraryPanel {
       this.state = await this.request('/roots');
       const initialized = this.state.initialized === true;
       hide('projectLibrarySetup', initialized);
-      hide('projectLibraryContent', !initialized);
+      // A tagging round open over the list keeps it aside (home-songs-tagging).
+      hide('projectLibraryContent', !initialized || Boolean(this.tagRound?.open));
       const add = document.getElementById('projectLibraryAdd');
       if (add) {
         add.hidden = !initialized || this.readOnly;
@@ -2101,6 +2129,7 @@ export class ProjectLibraryPanel {
       await this.loadSummary();
       this.renderSongsWords();
       this.renderReadingLine();
+      this.renderTagsLine();
       if (this.hasFolders) {
         await this.renderReading();
         await this.renderRecent();
@@ -2611,7 +2640,8 @@ export class ProjectLibraryPanel {
       asking: this.readingAsking,
       message: this.readingLineMessage
     });
-    row.hidden = !view.visible;
+    // While a tagging round is open the list's lines step aside with it.
+    row.hidden = !view.visible || Boolean(this.tagRound?.open);
     row.dataset.busy = String(Boolean(view.busy));
     const words = document.getElementById('projectLibraryReadingLineText');
     if (words) words.textContent = view.text || '';
@@ -2625,6 +2655,78 @@ export class ProjectLibraryPanel {
       open.hidden = !view.open || !this.readingReviewURL();
       open.href = this.readingReviewURL() || '#';
     }
+  }
+
+  // renderTagsLine draws the Songs list's line about the songs with no tags
+  // (home-songs-tagging): how many, with the button that opens a round. It
+  // sits with the reading line as a plain line; none on a Home without tags,
+  // a read-only one, or while the round is open.
+  renderTagsLine() {
+    if (this.surface !== 'songs') return;
+    const row = document.getElementById('projectLibraryTagsLine');
+    if (!row) return;
+    const content = document.getElementById('projectLibraryContent');
+    const view = tagsLineView(this.untagged, {
+      field: tagsField(this.projectWords()),
+      words: this.summary?.words,
+      readOnly: this.readOnly,
+      open: Boolean(this.tagRound?.open)
+    });
+    row.hidden = !view.visible || Boolean(content?.hidden);
+    const words = document.getElementById('projectLibraryTagsLineText');
+    if (words) words.textContent = view.text || '';
+    const start = document.getElementById('projectLibraryTagsStart');
+    if (start) start.textContent = view.button || '';
+  }
+
+  // The round is a view of the Songs dialog: the list steps aside while it is
+  // open and comes back where it was, read again, when it closes.
+  async startTagRound() {
+    const section = document.getElementById('projectLibraryTagRound');
+    if (!section || this.tagRound?.open || !tagsField(this.projectWords()) || this.readOnly) return;
+    this.hideTagAsk();
+    this.tagRoundReturn = this.browserIntent();
+    this.tagRound ||= new TagRoundView({
+      request: path => this.request(path),
+      post: (path, body) => this.post(path, body),
+      field: () => tagsField(this.projectWords()),
+      words: () => this.summary?.words,
+      readOnly: () => this.readOnly,
+      facts: row =>
+        this.columns.map(column => ({ label: column.label, value: this.columnValue(row, column) })),
+      section: () => document.getElementById('projectLibraryTagRound'),
+      timeZone: () => viewerTimeZone(),
+      closed: message => void this.closeTagRound(message)
+    });
+    this.showTagRound(true);
+    await this.tagRound.begin();
+  }
+
+  showTagRound(open) {
+    const section = document.getElementById('projectLibraryTagRound');
+    const content = document.getElementById('projectLibraryContent');
+    if (section) {
+      section.hidden = !open;
+      if (!open) section.replaceChildren();
+    }
+    if (content) content.hidden = open || this.state?.initialized !== true;
+    const reading = document.getElementById('projectLibraryReadingLine');
+    if (reading && open) reading.hidden = true;
+    if (!open) this.renderReadingLine();
+    this.renderTagsLine();
+  }
+
+  // Leaving the round: the list as it was (filters, open headings, scroll),
+  // read again so Group by and the tags are fresh, and the line counts again.
+  async closeTagRound(message = '') {
+    this.showTagRound(false);
+    if (this.tagRoundReturn) this.pendingBrowserIntent = this.tagRoundReturn;
+    this.tagRoundReturn = null;
+    await this.restoreBrowserResults({ metadataOnly: true });
+    if (message) this.status(message);
+    const start = document.getElementById('projectLibraryTagsStart');
+    const line = document.getElementById('projectLibraryTagsLine');
+    (line && !line.hidden ? start : document.getElementById('projectLibrarySearch'))?.focus?.();
   }
 
   // askReading asks the Home's manager to read the linked folders now: the
@@ -3492,8 +3594,101 @@ export class ProjectLibraryPanel {
       mount: this.dialog,
       // The Home page's palette, which a sheet mounted outside it lacks.
       tokensFrom: this.dialog ? document.querySelector?.('.ws-cmd') || null : null,
-      onDone: () => void this.refresh()
+      onDone: () => void this.setUpDone(entryID)
     });
+  }
+
+  // A Set up from the Songs list finished: the list is read again, and the
+  // line says so and asks for the song's tags (home-songs-tagging).
+  async setUpDone(entryID) {
+    await this.refresh();
+    if (this.surface !== 'songs') return;
+    const row = this.rows.find(candidate => candidate.id === entryID);
+    if (!row || row.connection !== 'connected') return;
+    this.status(`${row.name || 'The project'} is set up.`);
+    this.askTags(row);
+  }
+
+  // The question after an Open or a Set up (home-songs-tagging 4.0): only in
+  // the Songs dialog, for a song with no tags that was not passed, never a
+  // dialog or a notification. A later Open asks about its own song instead.
+  askTags(row) {
+    const container = document.getElementById('projectLibraryTagAsk');
+    const field = tagsField(this.projectWords());
+    if (
+      this.surface !== 'songs' ||
+      !container ||
+      this.tagRound?.open ||
+      !asksForTags(row, { field, readOnly: this.readOnly })
+    ) {
+      this.hideTagAsk();
+      return;
+    }
+    this.tagAsk = row;
+    const draw = () =>
+      renderTagAsk(
+        container,
+        { row, field, uses: this.tagUses, busy: this.busy },
+        {
+          add: (tags, trigger) => void this.answerTagAsk(row, { tags }, trigger),
+          typed: (raw, trigger) => {
+            const typed = typedTags(raw);
+            if (typed.error) return typedError(field, typed.error);
+            void this.answerTagAsk(row, { tags: typed.tags }, trigger.querySelector('button'));
+            return '';
+          },
+          notNow: trigger => void this.answerTagAsk(row, { pass: true }, trigger)
+        }
+      );
+    draw();
+    container.hidden = false;
+  }
+
+  hideTagAsk() {
+    this.tagAsk = null;
+    const container = document.getElementById('projectLibraryTagAsk');
+    if (!container) return;
+    container.hidden = true;
+    container.replaceChildren();
+  }
+
+  // The answer is written at once: a tag through the one-press tag write, Not
+  // now as a pass with the same check, so the song is not asked about again
+  // and leaves the round's count.
+  async answerTagAsk(row, { tags = [], pass = false }, trigger) {
+    const field = tagsField(this.projectWords());
+    if (!field || this.busy || this.readOnly || this.tagAsk !== row) return;
+    const entry = { entry_id: row.id, if_fields_revision: row.fields_revision };
+    let outcome = null;
+    await this.run(trigger, 'Saving…', async () => {
+      outcome = await this.post('/projects/fields/bulk', {
+        entries: [pass ? { ...entry, pass: true } : entry],
+        ...(pass ? {} : { patch: addTagsPatch(field, tags) }),
+        idempotency_key: operationKey(pass ? 'tags-not-now' : 'tags-ask')
+      });
+      this.applyBulkOutcome(outcome);
+      this.hideTagAsk();
+      await this.refreshBrowserMetadata();
+    });
+    if (!outcome) return;
+    const updated = Array.isArray(outcome.updated) ? outcome.updated[0] : null;
+    const song = row.name || 'This project';
+    if (!updated) {
+      this.status(
+        tagSkippedText(field, outcome.skipped?.[0]?.reason, lowerNoun(this.projectWords()))
+      );
+    } else if (pass) {
+      this.status(`${song} won’t be asked about again.`);
+    } else {
+      const spelled = tags.map(
+        tag =>
+          storedTagValues(updated.fields, field).find(
+            held => held.toLowerCase() === tag.toLowerCase()
+          ) || tag
+      );
+      this.status(`${tagSavedText(spelled, []).replace(/\.$/, '')} to ${song}.`);
+    }
+    document.getElementById('projectLibraryStatus')?.focus?.();
   }
 
   renderMusicHandoff(container, [lead, ...others]) {
@@ -3814,8 +4009,13 @@ export class ProjectLibraryPanel {
       }
       if (this.readOnly)
         this.clearBrowserSelection('Selection cleared because this library is read-only.');
-      // The Home's tags in use, counted over every song (home-songs-style).
-      if (this.surface === 'songs') this.tagUses = tagUses(page);
+      // The Home's tags in use, counted over every song (home-songs-style),
+      // and how many songs have none and were not passed (home-songs-tagging).
+      if (this.surface === 'songs') {
+        this.tagUses = tagUses(page);
+        this.untagged = Number.isInteger(page.untagged) ? page.untagged : 0;
+        this.renderTagsLine();
+      }
       this.collectionScope = page.collection || null;
       this.renderAppliedFilters(query);
       if (list) {
@@ -4297,21 +4497,25 @@ export class ProjectLibraryPanel {
       return;
     }
     if (action.kind === 'setup') {
+      this.hideTagAsk();
       this.openSetupSheet(trigger, row.id);
       return;
     }
     if (this.opening) return;
     this.opening = true;
     if (trigger) trigger.disabled = true;
+    this.hideTagAsk();
     this.status(openSongChecking(action.app));
     try {
-      this.status(
-        await openSongInApp(this, {
-          entryId: row.id,
-          workspaceId: row.workspace_id,
-          app: action.app
-        })
-      );
+      const outcome = await openSongInAppOutcome(this, {
+        entryId: row.id,
+        workspaceId: row.workspace_id,
+        app: action.app
+      });
+      this.status(outcome.text);
+      // An Open that went through asks for a song's tags in the same line;
+      // the song is already opening, so the question never holds it up.
+      if (outcome.opened) this.askTags(row);
     } finally {
       this.opening = false;
       if (trigger?.isConnected) trigger.disabled = false;

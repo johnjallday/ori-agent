@@ -145,6 +145,24 @@ func TestExportHomeSongsHabitsFixture(t *testing.T) {
 		t.Skip("disposable Music Home demo only")
 	}
 	scale, _ := strconv.Atoi(os.Getenv("ORI_HOME_SONGS_HABITS_SCALE"))
+	songs, _ := habitsLibrary(scale)
+	exportSongsHomeFixture(t, raw, "home-songs-habits-fixture", songs, func(doc Document, at time.Time) []FolderReading {
+		if os.Getenv("ORI_HOME_SONGS_HABITS_SUGGEST") != "1" {
+			return nil
+		}
+		return []FolderReading{{SchemaVersion: readingSchemaVersion, RootID: "songs", Revision: 1,
+			Suggestion: habitsSuggestion(doc, "songs", at)}}
+	})
+}
+
+// exportSongsHomeFixture writes a Music Production Home ("songs-home") whose
+// one linked folder holds songs, under the sandbox's folder dirName, as
+// ordinary portable workspaces for the real import API. readings, when set,
+// gives the library its readings. Nothing reads a project file and no model
+// is called.
+func exportSongsHomeFixture(t *testing.T, raw, dirName string, songs []habitsSong,
+	readings func(Document, time.Time) []FolderReading) {
+	t.Helper()
 	owner, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
@@ -153,7 +171,7 @@ func TestExportHomeSongsHabitsFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	root := filepath.Join(sandbox, "home-songs-habits-fixture")
+	root := filepath.Join(sandbox, dirName)
 	if err = os.Mkdir(root, 0o750); err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +236,6 @@ func TestExportHomeSongsHabitsFixture(t *testing.T) {
 	doc.Roots = []Root{{ID: "songs", Path: source, FileIdentity: identity(source), Revision: 1, ApprovedAt: now}}
 	doc.Scans = []Scan{{ID: "listed", RootID: "songs", RootRevision: 1, RootDigest: strings.Repeat("0", 64),
 		ResultDigest: strings.Repeat("0", 64), Status: "complete", StartedAt: now, FinishedAt: &now}}
-	songs, _ := habitsLibrary(scale)
 	var linked []string
 	for i, song := range songs {
 		dir := filepath.Join(source, filepath.FromSlash(song.rel))
@@ -256,9 +273,8 @@ func TestExportHomeSongsHabitsFixture(t *testing.T) {
 		}
 		doc.Entries = append(doc.Entries, entry)
 	}
-	if os.Getenv("ORI_HOME_SONGS_HABITS_SUGGEST") == "1" {
-		doc.Readings = []FolderReading{{SchemaVersion: readingSchemaVersion, RootID: "songs", Revision: 1,
-			Suggestion: habitsSuggestion(doc, "songs", now)}}
+	if readings != nil {
+		doc.Readings = readings(doc, now)
 	}
 	doc.Revision++
 	if !doc.valid(scope) {

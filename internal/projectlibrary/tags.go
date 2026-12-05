@@ -91,22 +91,54 @@ func (tally tagTally) uses() []TagUse {
 	return uses
 }
 
-// keptTagSpellings are the values a write stores for tags: each one in the
-// spelling the Home's other songs already hold for the same tag, or as given
-// when none do. Songs the write changes do not count, so changing every song
-// that holds a tag can also change its capitals.
-func keptTagSpellings(doc Document, fieldID string, tags []string, changing map[string]bool) []string {
+// writesTags reports a tags patch that adds or sets some tag.
+func writesTags(tags *TagsPatch) bool {
+	return tags != nil && (len(tags.Add) > 0 || tags.Set != nil && len(*tags.Set) > 0)
+}
+
+// tagSpeller decides the values one write stores for tags: each one in the
+// spelling the Home's other songs already hold for the same tag, or else in
+// the first spelling the write gives it, so one write never stores two
+// spellings of a tag that is new to the Home. Songs the write changes do not
+// count, so changing every song that holds a tag can also change its
+// capitals.
+type tagSpeller struct {
+	tally tagTally
+	given map[string]string
+}
+
+func newTagSpeller(doc Document, fieldID string, changing map[string]bool) *tagSpeller {
+	return &tagSpeller{tally: tallyTags(doc.KeptEntries(), fieldID, func(entry Entry) bool { return !changing[entry.ID] }),
+		given: map[string]string{}}
+}
+
+func (s *tagSpeller) spell(tags []string) []string {
 	if len(tags) == 0 {
 		return tags
 	}
-	tally := tallyTags(doc.KeptEntries(), fieldID, func(entry Entry) bool { return !changing[entry.ID] })
 	kept := make([]string, 0, len(tags))
 	for _, tag := range tags {
-		if spelled, count := tally.spelling(TagKey(tag)); count > 0 {
+		key := TagKey(tag)
+		if spelled, count := s.tally.spelling(key); count > 0 {
 			kept = append(kept, spelled)
 			continue
 		}
+		if first, ok := s.given[key]; ok {
+			kept = append(kept, first)
+			continue
+		}
+		s.given[key] = tag
 		kept = append(kept, tag)
 	}
 	return kept
+}
+
+// patch is a tags patch with its added or set tags spelled.
+func (s *tagSpeller) patch(tags TagsPatch) *TagsPatch {
+	tags.Add = s.spell(tags.Add)
+	if tags.Set != nil {
+		set := s.spell(*tags.Set)
+		tags.Set = &set
+	}
+	return &tags
 }

@@ -1,0 +1,82 @@
+package sessionhttp
+
+import (
+	"net/http"
+
+	orihttp "github.com/johnjallday/ori-agent/internal/http"
+	"github.com/johnjallday/ori-agent/internal/projectlibrary"
+)
+
+// A tagging round in the Songs dialog (home-songs-tagging): the songs with no
+// tags, a batch at a time. Its saves are the one tag write
+// (CommitAssistantLibraryBulkFields with a patch per song); these two routes
+// read the round and take its passes back. A Home whose words declare no tags
+// field (none declared, or its package turned off) has no round.
+
+// GetAssistantLibraryTagRound answers the round as it stands now: how many
+// songs are left and passed, the next batch, the tags in use, and whether the
+// Home can be changed now. It never scans or writes.
+func (h *Handler) GetAssistantLibraryTagRound(w http.ResponseWriter, r *http.Request) {
+	scope, station, ok := h.assistantLibraryScope(w, r)
+	if !ok {
+		return
+	}
+	values := r.URL.Query()
+	for name, list := range values {
+		if name != "time_zone" || len(list) != 1 {
+			_ = orihttp.RespondBadRequest(w, "Invalid tagging round request")
+			return
+		}
+	}
+	tags, declared := h.projectCardWords(station).TagsField()
+	if !declared {
+		_ = orihttp.RespondConflict(w, "This Home has no tags to add")
+		return
+	}
+	round, err := h.assistantLibraryStore().TagRound(scope, tags.ID, values.Get("time_zone"))
+	if err != nil {
+		respondLibraryReadError(w, err)
+		return
+	}
+	if round.Batch != nil && round.Batch.Rows == nil {
+		round.Batch.Rows = []projectlibrary.TagRoundRow{}
+	}
+	_ = orihttp.RespondSuccess(w, struct {
+		projectlibrary.TagRound
+		ReadOnly bool `json:"read_only"`
+	}{round, !h.assistantLibraryProviderEvidence(scope, station)})
+}
+
+type libraryTagRoundAgainRequest struct {
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+// AgainAssistantLibraryTagRound takes back the passes of the songs that still
+// have no tags, so the round goes through them again (the owner's press on the
+// round's last screen).
+func (h *Handler) AgainAssistantLibraryTagRound(w http.ResponseWriter, r *http.Request) {
+	scope, station, ok := h.assistantLibraryScope(w, r)
+	if !ok {
+		return
+	}
+	var request libraryTagRoundAgainRequest
+	if !decodeLibraryAction(w, r, &request) {
+		return
+	}
+	if request.IdempotencyKey == "" || len(request.IdempotencyKey) > 160 {
+		_ = orihttp.RespondBadRequest(w, "Invalid library request")
+		return
+	}
+	tags, declared := h.projectCardWords(station).TagsField()
+	if !declared {
+		_ = orihttp.RespondBadRequest(w, "This Home has no such field to set")
+		return
+	}
+	cleared, replay, err := h.assistantLibraryStore().AgainTagRound(scope, tags.ID, request.IdempotencyKey,
+		scope.OwnerUserID)
+	if err != nil {
+		respondLibraryActionError(w, err)
+		return
+	}
+	_ = orihttp.RespondSuccess(w, map[string]any{"cleared": cleared, "replay": replay})
+}
