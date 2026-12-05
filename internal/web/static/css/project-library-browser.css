@@ -502,6 +502,121 @@ th[aria-sort="descending"] .project-library-sort::after {
   min-width: 0;
   max-width: 24rem;
 }
+/* The tagging round (home-songs-tagging): a view of the Songs dialog, eight
+   songs at a time. Every row wraps at a narrow width; a tag that is on reads
+   as pressed by its fill and weight, not by colour alone. */
+.project-library-tag-round {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.tag-round-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.tag-round-head h3 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.project-library-tag-round p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.tag-round-progress,
+.tag-round-note,
+.tag-round-all-label,
+.tag-round-will,
+.tag-round-facts {
+  color: var(--text-secondary);
+}
+.tag-round-all {
+  display: grid;
+  gap: var(--space-2);
+}
+.tag-round-all-label {
+  align-self: center;
+}
+.tag-round-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tag-round-row {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--border-color);
+}
+.tag-round-song {
+  overflow-wrap: anywhere;
+}
+.tag-round-facts {
+  font-size: 0.9em;
+  font-variant-numeric: tabular-nums;
+}
+.tag-round-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.tag-round-chip {
+  min-height: 2rem;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+.tag-round-chip[aria-pressed="true"] {
+  border-color: var(--text-primary);
+  background: var(--bg-secondary);
+  font-weight: 600;
+}
+.tag-round-chip[aria-pressed="true"]::before {
+  content: "✓";
+  margin-inline-end: 0.3em;
+}
+.tag-round-chip:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.tag-round-chip:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.tag-round-from-name {
+  color: var(--text-secondary);
+  font-size: 0.8em;
+  font-weight: 400;
+}
+.tag-round-new {
+  flex: 1 1 14rem;
+}
+.tag-round-will {
+  font-size: 0.9em;
+}
+.tag-round-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+/* The question after an Open or a Set up: part of the status line's place,
+   plain and wrapping, never a banner. */
+.project-library-tag-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: calc(-1 * var(--space-1)) 0 var(--space-3);
+  color: var(--text-secondary);
+}
+.project-library-tag-ask .tag-round-new {
+  flex: 0 1 16rem;
+}
 /* Group by and the list's headings (home-songs-group). A heading is a native
    button across the row that says whether it is open; its count is the whole
    filtered list's. */

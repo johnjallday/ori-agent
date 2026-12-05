@@ -11,6 +11,10 @@
       <button id="projectLibraryDialogClose" class="modern-btn modern-btn-secondary" type="button">Close</button>
     </div>
     <p id="projectLibraryStatus" class="project-library-status" role="status" aria-live="polite" tabindex="-1">Loading saved projects…</p>
+    <!-- After an Open or a Set up of a song with no tags, the line that says
+         what happened also asks for them (home-songs-tagging): the tags in
+         use, a field and Not now. Drawn by the page; never a dialog. -->
+    <div id="projectLibraryTagAsk" class="project-library-tag-ask" role="group" hidden></div>
     <p id="projectLibraryUnavailable" class="project-library-songs-unavailable" hidden>
       <button id="projectLibraryRetry" class="modern-btn modern-btn-primary" type="button">Retry</button>
       <a id="projectLibraryFoldersLink" class="modern-btn modern-btn-secondary" href="#" hidden>Open Team and settings</a>
@@ -19,6 +23,12 @@
          Suggest groups; while a review waits it opens it (home-songs-habits).
          Never a notification, a badge or a dialog. -->
     <p id="projectLibraryReadingLine" class="project-library-reading-line" hidden><span id="projectLibraryReadingLineText" role="status"></span> <button id="projectLibraryReadingAsk" class="modern-btn modern-btn-secondary modern-btn-sm" type="button" hidden>Suggest groups</button><a id="projectLibraryReadingOpen" class="modern-btn modern-btn-secondary modern-btn-sm" href="#" hidden>Open the review</a></p>
+    <!-- One quiet line while songs have no tags, with the button that opens a
+         round of them, eight at a time (home-songs-tagging). It sits with the
+         reading line as a plain line; the page names it from the Home's
+         declared tags. The round is a view of this dialog, drawn below. -->
+    <p id="projectLibraryTagsLine" class="project-library-reading-line" hidden><span id="projectLibraryTagsLineText" role="status"></span> <button id="projectLibraryTagsStart" class="modern-btn modern-btn-secondary modern-btn-sm" type="button">Add tags</button></p>
+    <section id="projectLibraryTagRound" class="project-library-tag-round" aria-labelledby="projectLibraryTagRoundTitle" hidden></section>
     <div id="projectLibraryContent" hidden>
       <div class="project-library-scopes" role="group" aria-label="Project views">
         <button type="button" class="modern-btn modern-btn-secondary" data-library-view="all" aria-pressed="true">All</button>

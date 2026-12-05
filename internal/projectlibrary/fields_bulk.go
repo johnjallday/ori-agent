@@ -31,11 +31,40 @@ const (
 type BulkFieldsEntry struct {
 	EntryID          string `json:"entry_id"`
 	IfFieldsRevision int64  `json:"if_fields_revision"`
+	// Tags is this song's own tags patch, and Pass passes it in a tagging round
+	// (true) or takes that back (false): a tagging round's one press saves a
+	// batch whose songs get different tags, and its Undo puts each back
+	// (home-songs-tagging). A request whose songs carry these has no shared
+	// patch, and every one of its songs carries one or both.
+	Tags *TagsPatch `json:"tags,omitempty"`
+	Pass *bool      `json:"pass,omitempty"`
 }
 
 type BulkFieldsUpdated struct {
 	EntryID string `json:"entry_id"`
 	Fields  Fields `json:"fields"`
+	// TagsPassed is whether the song is passed after the write.
+	TagsPassed bool `json:"tags_passed,omitempty"`
+}
+
+// BulkPerSong reports whether a bulk request's songs carry their own tags
+// patch or pass (a tagging round's save or its Undo) rather than sharing one
+// patch.
+func BulkPerSong(entries []BulkFieldsEntry) bool {
+	for _, entry := range entries {
+		if entry.Tags != nil || entry.Pass != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// empty reports a patch that names nothing.
+func (p FieldsPatch) empty() bool {
+	return p.DisplayName == nil && p.Purpose == nil && p.Stage == nil && p.Status == nil && p.NextAction == nil &&
+		p.Priority == nil && !p.ClearPriority && p.SessionDate == nil && p.ReleaseDate == nil &&
+		p.Milestones == nil && p.Blockers == nil && p.Deliverables == nil && p.ArchiveReviewState == nil &&
+		p.Extra == nil && p.Tags == nil
 }
 
 type BulkFieldsSkipped struct {
@@ -166,28 +195,56 @@ func bulkFieldsDigest(scope Scope, entries []BulkFieldsEntry, patch FieldsPatch,
 // based on their old revision go stale the same way. A retry with the same
 // key returns the first outcome (with each song's current fields). It is also
 // the selected song's one-press tag edit: one entry. A tag is written in the
-// spelling the Home's other songs already hold for it (keptTagSpellings),
+// spelling the Home's other songs already hold for it (tagSpeller),
 // decided inside the fenced write.
+//
+// A request whose songs each carry their own tags patch or pass (BulkPerSong)
+// is a tagging round's one press (home-songs-tagging): every song gets its own
+// tags under the same rules, checks, skips, receipt and replay, in the same
+// one write, and a tag new to the Home is kept in the first spelling the
+// request gives it. A pass changes neither revision.
 func (s *Store) CommitBulkFields(scope Scope, entries []BulkFieldsEntry, patch FieldsPatch, key, author string) (BulkFieldsResult, error) {
+	perSong := BulkPerSong(entries)
 	if s == nil || key == "" || !validText(key, 160) || len(entries) == 0 || len(entries) > MaxBulkEntries ||
-		!BulkPatchAllowed(patch) {
+		(perSong && !patch.empty()) || (!perSong && !BulkPatchAllowed(patch)) {
 		return BulkFieldsResult{}, ErrConflict
 	}
 	patch, ok := normalizedBulkTags(patch)
 	if !ok {
 		return BulkFieldsResult{}, ErrConflict
 	}
+	entries = append([]BulkFieldsEntry(nil), entries...)
 	seen := make(map[string]bool, len(entries))
-	for _, entry := range entries {
-		if entry.EntryID == "" || !validText(entry.EntryID, 160) || entry.IfFieldsRevision < 0 || seen[entry.EntryID] {
+	fieldID := ""
+	for i, entry := range entries {
+		if entry.EntryID == "" || !validText(entry.EntryID, 160) || entry.IfFieldsRevision < 0 || seen[entry.EntryID] ||
+			(perSong && entry.Tags == nil && entry.Pass == nil) {
 			return BulkFieldsResult{}, ErrConflict
 		}
 		seen[entry.EntryID] = true
+		if entry.Tags == nil {
+			continue
+		}
+		// One Home has one tags field: every song's patch names the same one.
+		if fieldID != "" && entry.Tags.ID != fieldID {
+			return BulkFieldsResult{}, ErrConflict
+		}
+		fieldID = entry.Tags.ID
+		own, ok := normalizedBulkTags(FieldsPatch{Tags: entry.Tags})
+		if !ok {
+			return BulkFieldsResult{}, ErrConflict
+		}
+		entries[i].Tags = own.Tags
+		if _, err := own.apply(Fields{}, author, s.now().UTC()); err != nil {
+			return BulkFieldsResult{}, err
+		}
 	}
 	// An invalid value (an unknown stage, a priority out of range) refuses the
 	// whole request before anything is written.
-	if _, err := patch.apply(Fields{}, author, s.now().UTC()); err != nil {
-		return BulkFieldsResult{}, err
+	if !perSong {
+		if _, err := patch.apply(Fields{}, author, s.now().UTC()); err != nil {
+			return BulkFieldsResult{}, err
+		}
 	}
 	digest, err := bulkFieldsDigest(scope, entries, patch, author)
 	if err != nil {
@@ -206,12 +263,21 @@ func (s *Store) CommitBulkFields(scope Scope, entries []BulkFieldsEntry, patch F
 			receipt := BulkFieldReceipt{Key: key}
 			now := s.now().UTC()
 			patch := patch
-			if patch.Tags != nil && (len(patch.Tags.Add) > 0 || patch.Tags.Set != nil && len(*patch.Tags.Set) > 0) {
+			// Each song's own patch, in a per-song request.
+			own := make([]*TagsPatch, len(entries))
+			for i := range entries {
+				own[i] = entries[i].Tags
+			}
+			if writesTags(patch.Tags) || perSong {
 				// Only the songs this write really changes are left out of the
-				// count; a skipped song keeps its tags and its say.
+				// count; a skipped song, or one only passed, keeps its tags and
+				// its say.
 				changing := make(map[string]bool, len(entries))
 				kept := current.KeptEntries()
-				for _, requested := range entries {
+				for i, requested := range entries {
+					if perSong && !writesTags(own[i]) {
+						continue
+					}
 					for _, entry := range kept {
 						if entry.ID == requested.EntryID && entry.Fields.Revision == requested.IfFieldsRevision {
 							changing[entry.ID] = true
@@ -219,15 +285,18 @@ func (s *Store) CommitBulkFields(scope Scope, entries []BulkFieldsEntry, patch F
 						}
 					}
 				}
-				tags := *patch.Tags
-				tags.Add = keptTagSpellings(*current, tags.ID, tags.Add, changing)
-				if tags.Set != nil {
-					set := keptTagSpellings(*current, tags.ID, *tags.Set, changing)
-					tags.Set = &set
+				if perSong {
+					speller := newTagSpeller(*current, fieldID, changing)
+					for i, tags := range own {
+						if tags != nil {
+							own[i] = speller.patch(*tags)
+						}
+					}
+				} else {
+					patch.Tags = newTagSpeller(*current, patch.Tags.ID, changing).patch(*patch.Tags)
 				}
-				patch.Tags = &tags
 			}
-			for _, requested := range entries {
+			for i, requested := range entries {
 				index := -1
 				for i := range current.Entries {
 					if current.Entries[i].ID == requested.EntryID && !current.LeftOut(current.Entries[i]) {
@@ -249,18 +318,35 @@ func (s *Store) CommitBulkFields(scope Scope, entries []BulkFieldsEntry, patch F
 					continue
 				}
 				entry := &current.Entries[index]
-				fields, applyErr := patch.apply(entry.Fields, author, now)
-				if errors.Is(applyErr, ErrTooManyTags) {
-					skipped := BulkFieldsSkipped{EntryID: requested.EntryID, Reason: BulkSkipTooManyTags}
-					result.Skipped = append(result.Skipped, skipped)
-					receipt.Skipped = append(receipt.Skipped, skipped)
-					continue
+				songPatch := patch
+				if perSong {
+					songPatch = FieldsPatch{Tags: own[i]}
 				}
-				if applyErr != nil {
-					return "", applyErr
+				if !songPatch.empty() {
+					fields, applyErr := songPatch.apply(entry.Fields, author, now)
+					if errors.Is(applyErr, ErrTooManyTags) {
+						skipped := BulkFieldsSkipped{EntryID: requested.EntryID, Reason: BulkSkipTooManyTags}
+						result.Skipped = append(result.Skipped, skipped)
+						receipt.Skipped = append(receipt.Skipped, skipped)
+						continue
+					}
+					if applyErr != nil {
+						return "", applyErr
+					}
+					entry.Fields, entry.Revision = fields, entry.Revision+1
 				}
-				entry.Fields, entry.Revision = fields, entry.Revision+1
-				result.Updated = append(result.Updated, BulkFieldsUpdated{EntryID: entry.ID, Fields: fields})
+				// A pass is kept with the song and changes nothing else about it.
+				if requested.Pass != nil {
+					switch {
+					case !*requested.Pass:
+						entry.TagsPassedAt = nil
+					case entry.TagsPassedAt == nil:
+						at := now
+						entry.TagsPassedAt = &at
+					}
+				}
+				result.Updated = append(result.Updated, BulkFieldsUpdated{EntryID: entry.ID, Fields: entry.Fields,
+					TagsPassed: entry.TagsPassedAt != nil})
 				receipt.Updated = append(receipt.Updated, entry.ID)
 			}
 			current.BulkFieldReceipts = append(current.BulkFieldReceipts, receipt)
@@ -294,7 +380,8 @@ func (s *Store) replayBulkFields(scope Scope, key string) (BulkFieldsResult, err
 		for _, id := range receipt.Updated {
 			for _, entry := range doc.Entries {
 				if entry.ID == id {
-					result.Updated = append(result.Updated, BulkFieldsUpdated{EntryID: id, Fields: entry.Fields})
+					result.Updated = append(result.Updated, BulkFieldsUpdated{EntryID: id, Fields: entry.Fields,
+						TagsPassed: entry.TagsPassedAt != nil})
 					break
 				}
 			}

@@ -26,16 +26,27 @@ export function openSongChecking(app) {
 // the status line, in the words the Home's open action has always used. The
 // server repeats every check; a refusal comes back as its own sentence.
 // `client` is a library client (library-setup.js createLibraryClient).
-export async function openSongInApp(client, { entryId, workspaceId, app }) {
+export async function openSongInApp(client, args) {
+  return (await openSongInAppOutcome(client, args)).text;
+}
+
+// openSongInAppOutcome is the same open with whether it went through: opened
+// is true when the Home accepted it, a sandbox's skipped launch included, and
+// false when it was refused or found no app. The Songs dialog asks for a
+// song's tags only after an open that went through (home-songs-tagging).
+export async function openSongInAppOutcome(client, { entryId, workspaceId, app }) {
   try {
     const result = await client.post(`/projects/${encodeURIComponent(entryId)}/open-in-app`, {
       workspace_id: workspaceId
     });
-    return result?.suppressed
-      ? 'Request verified. Desktop launches are disabled in this sandbox.'
-      : `Open requested in ${app}.`;
+    return {
+      opened: true,
+      text: result?.suppressed
+        ? 'Request verified. Desktop launches are disabled in this sandbox.'
+        : `Open requested in ${app}.`
+    };
   } catch (error) {
-    return error?.message || 'This project could not be verified.';
+    return { opened: false, text: error?.message || 'This project could not be verified.' };
   }
 }
 

@@ -110,6 +110,79 @@ func TestLibraryTagsHTTP_AddRemoveShownAndOfferedOnTheOwnersList(t *testing.T) {
 	}
 }
 
+type tagRoundAnswer struct {
+	projectlibrary.TagRound
+	ReadOnly bool `json:"read_only"`
+}
+
+func tagRound(t *testing.T, handler *Handler, homeID, query string) (int, tagRoundAnswer, string) {
+	t.Helper()
+	response := httptest.NewRecorder()
+	handler.GetAssistantLibraryTagRound(response, assistantProgramRequest(http.MethodGet, "/library/tags/round"+query, homeID, ""))
+	var answer tagRoundAnswer
+	_ = json.Unmarshal(response.Body.Bytes(), &answer)
+	return response.Code, answer, response.Body.String()
+}
+
+// The tagging round (home-songs-tagging): read over the whole Home, saved by
+// one per-song press of the tag write, passes taken back by "again"; none of
+// it on a Home without tags or with its package turned off.
+func TestLibraryTagRoundHTTP_ReadSavePassAndAgain(t *testing.T) {
+	handler, station, installed := tagsHome(t, true)
+	code, round, body := tagRound(t, handler, station.ID, "?time_zone=UTC")
+	if code != http.StatusOK || round.Left != 3 || round.Batch == nil || len(round.Batch.Rows) != 3 || round.ReadOnly {
+		t.Fatalf("round: %d %s", code, body)
+	}
+	if strings.Contains(body, "tags_passed_at") || strings.Contains(body, "/") && strings.Contains(body, `"path"`) {
+		t.Fatalf("the round names a path or the stored pass: %s", body)
+	}
+	// One press: one song gets a tag, the others are passed.
+	code, body = tagsBulk(t, handler, station.ID,
+		`{"entries":[{"entry_id":"slow","if_fields_revision":0,"tags":{"id":"tags","add":["ambient"]}},`+
+			`{"entry_id":"fast","if_fields_revision":0,"pass":true},{"entry_id":"unread","if_fields_revision":0,"pass":true}],`+
+			`"idempotency_key":"round-1"}`)
+	if code != http.StatusOK || strings.Count(body, `"tags_passed":true`) != 2 || !strings.Contains(body, `"tags":["ambient"]`) {
+		t.Fatalf("press: %d %s", code, body)
+	}
+	page := tagsList(t, handler, station.ID)
+	if page.Untagged != 0 || !reflect.DeepEqual(rowTags(page, "slow"), []string{"ambient"}) {
+		t.Fatalf("list after the press: untagged %d rows %+v", page.Untagged, page.Rows)
+	}
+	if _, round, _ = tagRound(t, handler, station.ID, ""); round.Left != 0 || round.Passed != 2 || round.Batch != nil {
+		t.Fatalf("all done: %+v", round)
+	}
+	response := httptest.NewRecorder()
+	handler.AgainAssistantLibraryTagRound(response, assistantProgramRequest(http.MethodPost, "/library/tags/round/again", station.ID,
+		`{"idempotency_key":"again-1"}`))
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"cleared":2`) {
+		t.Fatalf("again: %d %s", response.Code, response.Body)
+	}
+	if page := tagsList(t, handler, station.ID); page.Untagged != 2 {
+		t.Fatalf("again: untagged %d", page.Untagged)
+	}
+
+	// Refusals: another field id on a song, an unknown query, a Home whose
+	// package is turned off.
+	if code, body := tagsBulk(t, handler, station.ID,
+		`{"entries":[{"entry_id":"fast","if_fields_revision":0,"tags":{"id":"key","add":["F"]}}],"idempotency_key":"round-key"}`); code != http.StatusBadRequest {
+		t.Fatalf("another field: %d %s", code, body)
+	}
+	if code, _, _ := tagRound(t, handler, station.ID, "?heading=x"); code != http.StatusBadRequest {
+		t.Fatalf("unknown query: %d", code)
+	}
+	(*installed)[0].Enabled = false
+	if code, _, _ := tagRound(t, handler, station.ID, ""); code != http.StatusConflict {
+		t.Fatalf("turned off: %d", code)
+	}
+	if code, body := tagsBulk(t, handler, station.ID,
+		`{"entries":[{"entry_id":"fast","if_fields_revision":0,"pass":true}],"idempotency_key":"round-off"}`); code != http.StatusBadRequest {
+		t.Fatalf("pass while off: %d %s", code, body)
+	}
+	if page := tagsList(t, handler, station.ID); page.Untagged != 0 {
+		t.Fatalf("turned off: untagged %d", page.Untagged)
+	}
+}
+
 // A Home whose card declares no tags field has none to set; other bulk edits
 // work.
 func TestLibraryTagsHTTP_AHomeWithoutTagsRefusesThem(t *testing.T) {
@@ -123,7 +196,14 @@ func TestLibraryTagsHTTP_AHomeWithoutTagsRefusesThem(t *testing.T) {
 		`{"entries":[{"entry_id":"slow","if_fields_revision":0}],"patch":{"status":"active"},"idempotency_key":"status"}`); code != http.StatusOK {
 		t.Fatalf("status: %d %s", code, body)
 	}
-	if page := tagsList(t, handler, station.ID); page.Tags != nil {
-		t.Fatalf("tags without a tags field: %+v", page.Tags)
+	if page := tagsList(t, handler, station.ID); page.Tags != nil || page.Untagged != 0 {
+		t.Fatalf("tags without a tags field: %+v %d", page.Tags, page.Untagged)
+	}
+	if code, _, _ := tagRound(t, handler, station.ID, ""); code != http.StatusConflict {
+		t.Fatalf("a round without tags: %d", code)
+	}
+	if code, body := tagsBulk(t, handler, station.ID,
+		`{"entries":[{"entry_id":"slow","if_fields_revision":1,"pass":true}],"idempotency_key":"no-tags-pass"}`); code != http.StatusBadRequest {
+		t.Fatalf("a pass without tags: %d %s", code, body)
 	}
 }

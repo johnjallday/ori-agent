@@ -1058,6 +1058,10 @@ func registerSessionRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/projects/{entryID}/fields/review", s.Handlers.Session.ReviewAssistantLibraryFields)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/projects/{entryID}/fields/commit", s.Handlers.Session.CommitAssistantLibraryFields)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/projects/fields/bulk", s.Handlers.Session.CommitAssistantLibraryBulkFields)
+		// The Songs dialog's tagging round (home-songs-tagging): read it, and
+		// take its passes back. Its saves are the bulk write above.
+		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/library/tags/round", s.Handlers.Session.GetAssistantLibraryTagRound)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/tags/round/again", s.Handlers.Session.AgainAssistantLibraryTagRound)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/portfolio", s.Handlers.Session.GetAssistantPortfolio)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/portfolio/review", s.Handlers.Session.ReviewAssistantPortfolio)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/portfolio/commit", s.Handlers.Session.CommitAssistantPortfolio)

@@ -114,6 +114,10 @@ type SearchRow struct {
 	// Tags are the song's tags in the Home's tags field, in the owner's own
 	// words (untrusted text); only the owner's read sets them.
 	Tags []string `json:"tags,omitempty"`
+	// TagsPassed says a tagging round passed the song (Entry.TagsPassedAt), so
+	// the Songs list does not ask for its tags after an Open. Only the owner's
+	// read with the Home's tags field sets it; it is never a tag.
+	TagsPassed bool `json:"tags_passed,omitempty"`
 }
 
 type RowMove struct {
@@ -174,6 +178,10 @@ type SearchPage struct {
 	// (home-songs-style). Only the owner's read with the Home's tags field
 	// carries them.
 	Tags []TagUse `json:"tags,omitempty"`
+	// Untagged is how many songs the Home keeps have no tags and were not
+	// passed in a tagging round: the Songs list's line (home-songs-tagging).
+	// Counted with Tags, over every song, never only this page.
+	Untagged int `json:"untagged,omitempty"`
 }
 
 // Detail deliberately excludes absolute grant paths, child workspace state,
@@ -593,17 +601,7 @@ func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage,
 		source := uniqueFolderSource(entry, roots, inactive, query.RootID)
 		row.setGroup(source, index)
 		if withSections {
-			if source != nil {
-				row.FolderSection = sourceSection(source, roots, index)
-				row.FolderLabel = folderRootLabel(roots[source.RootID])
-				if source.RelativeFolder != "" {
-					row.FolderLabel += " / " + strings.ReplaceAll(filepath.ToSlash(source.RelativeFolder), "/", " / ")
-				}
-			}
-			if row.Connection == "connected" {
-				row.WorkspaceID = entry.Link.WorkspaceID
-			}
-			row.Tags = storedTagValues(entry, query.TagsField)
+			row.ownerPlace(entry, source, roots, index, query.TagsField)
 		}
 		row.applySessionActivity(sessionActivity[entry.ID])
 		row.Moved = moveNote(entry, newest, roots, inactive, query.RootID)
@@ -621,6 +619,7 @@ func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage,
 		Revision: doc.Revision, ProviderReadOnly: !state.PluginAvailable}
 	if withSections {
 		page.Tags = doc.TagUses(query.TagsField)
+		page.Untagged = doc.songsToTag(query.TagsField)
 	}
 	if query.Group != "" {
 		if err := groupedPage(&page, rows, query, cursor, digestOf, folders); err != nil {
@@ -667,6 +666,24 @@ func pageOf(rows []SearchRow, query Search, cursor pageCursor, digest string, re
 		return nil, "", ErrCorrupt
 	}
 	return shown, base64.RawURLEncoding.EncodeToString(encoded), nil
+}
+
+// ownerPlace adds what only the owner's own list shows: the folder section and
+// label of the row's one usable source, its workspace, and with the Home's
+// tags field its tags and whether a tagging round passed it.
+func (row *SearchRow) ownerPlace(entry Entry, source *Observation, roots map[string]Root, index readingIndex, tagsField string) {
+	if source != nil {
+		row.FolderSection = sourceSection(source, roots, index)
+		row.FolderLabel = folderRootLabel(roots[source.RootID])
+		if source.RelativeFolder != "" {
+			row.FolderLabel += " / " + strings.ReplaceAll(filepath.ToSlash(source.RelativeFolder), "/", " / ")
+		}
+	}
+	if row.Connection == "connected" {
+		row.WorkspaceID = entry.Link.WorkspaceID
+	}
+	row.Tags = storedTagValues(entry, tagsField)
+	row.TagsPassed = tagsField != "" && entry.TagsPassedAt != nil
 }
 
 // setGroup names the row's group from the reading of its one usable source.

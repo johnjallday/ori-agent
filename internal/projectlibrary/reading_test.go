@@ -509,6 +509,8 @@ func TestEveryRawEntryReadIsAccountedFor(t *testing.T) {
 		// Use the reading's index themselves.
 		"projectlibrary/reading.go": 5, "projectlibrary/reading_write.go": 7, "projectlibrary/reading_review.go": 4, "projectlibrary/reading_pairs.go": 3, "projectlibrary/query.go": 3,
 		"projectlibrary/digest.go": 2, "projectlibrary/outline.go": 1,
+		// Going through passed songs again skips a left-out one (home-songs-tagging).
+		"projectlibrary/tag_round.go": 2,
 		// Outside the package: a saved entry's own fields, format or link.
 		"sessionhttp/assistant_library_open.go": 3, "sessionhttp/assistant_library_actions.go": 1,
 		"sessionhttp/project_card_words.go": 1,

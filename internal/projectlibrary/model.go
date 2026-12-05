@@ -294,6 +294,13 @@ type Entry struct {
 	Observations []Observation `json:"observations,omitempty"`
 	Link         *ExactLink    `json:"link,omitempty"` // Current authority is always rechecked against the project.
 	Fields       Fields        `json:"fields"`
+	// TagsPassedAt is when the owner passed this song in a tagging round
+	// (Skip, a save that left it without a tag, or Not now after an Open):
+	// the round and the Songs list's line then leave it out
+	// (home-songs-tagging). It is the owner's choice only: not a tag, never
+	// shown as one, never projected to a model, and it changes neither
+	// revision. Absent until set.
+	TagsPassedAt *time.Time `json:"tags_passed_at,omitempty"`
 }
 
 type ScanScope struct {
@@ -531,7 +538,8 @@ func (d Document) valid(scope Scope) bool {
 	entries := make(map[string]bool, len(d.Entries))
 	for _, e := range d.Entries {
 		if e.ID == "" || entries[e.ID] || e.Revision < 1 || !e.Fields.valid() ||
-			(len(e.Observations) == 0 && e.Link == nil) || len(e.Observations) > maxRoots {
+			(len(e.Observations) == 0 && e.Link == nil) || len(e.Observations) > maxRoots ||
+			(e.TagsPassedAt != nil && e.TagsPassedAt.IsZero()) {
 			return false
 		}
 		entries[e.ID] = true
