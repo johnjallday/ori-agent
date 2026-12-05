@@ -474,10 +474,11 @@ export function renderTagRound(section, view, on) {
   } else {
     section.append(node('p', 'tag-round-sentence', batchSentence(batch, words)));
     // Add to all of them: the tags in play as one-press toggles, and a field.
+    // A batch of one song has only its own row.
     const all = node('div', 'tag-round-all');
     const allLabel = `Add to all ${countWord(draft.rows.length)}`;
     const offered = draft.offered();
-    if (offered.length) {
+    if (offered.length && draft.rows.length > 1) {
       const group = node('div', 'project-library-tag-offers');
       group.setAttribute('role', 'group');
       group.setAttribute('aria-label', `${allLabel}: ${name} in use`);
@@ -498,15 +499,17 @@ export function renderTagRound(section, view, on) {
       }
       all.append(group);
     }
-    all.append(
-      typedForm(
-        offered.length ? `Or a new one for all` : `${allLabel}`,
-        'Add to all',
-        'all-new',
-        raw => on.typed(raw, '')
-      )
-    );
-    section.append(all);
+    if (draft.rows.length > 1) {
+      all.append(
+        typedForm(
+          offered.length ? `Or a new one for all` : `${allLabel}`,
+          'Add to all',
+          'all-new',
+          raw => on.typed(raw, '')
+        )
+      );
+      section.append(all);
+    }
     const list = node('ul', 'tag-round-rows');
     list.setAttribute('aria-label', `The ${noun(words, 2)} of this batch`);
     for (const row of draft.rows) {

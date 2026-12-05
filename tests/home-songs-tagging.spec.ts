@@ -166,6 +166,8 @@ test('the round opens on the one song left; that was all; again; changed elsewhe
   await page.locator('#projectLibraryTagsStart').click();
   await expect(rows(page)).toHaveCount(1);
   await expect(rowOf(page, 'Dust Motes')).toBeVisible();
+  // One song has only its own row: no "for all" bar.
+  await expect(round(page).locator('.tag-round-all')).toHaveCount(0);
   await round(page).getByRole('button', { name: 'Skip this one' }).click();
   const end = round(page).locator('.tag-round-end');
   await expect(end).toContainText('That was all. 11 songs still have no tags');
