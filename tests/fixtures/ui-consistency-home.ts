@@ -191,24 +191,31 @@ export async function homeReads(
     }
   });
   await readFixture(page, '**/api/personal-assistant/setup/file-janitor', { setup: { run: null } });
+  // The Quests list as the server resolves it: one list of firsts, no tiers, and
+  // `next_quest` the first open quest that can start (the "Next up" card).
+  const readOne = {
+    id: 'ui-read-one',
+    title: 'Inspect the fictional workspace',
+    status: 'completed',
+    section: 'firsts',
+    order: 1,
+    reward_craft: 3,
+    optional: false
+  };
+  const readTwo = {
+    id: 'ui-read-two',
+    title: 'Read the shared library',
+    status: 'available',
+    section: 'firsts',
+    order: 2,
+    reward_craft: 3,
+    optional: false
+  };
   await readFixture(page, '**/api/progression', {
-    current_tier: 1,
-    total_tiers: 1,
+    total_count: 2,
+    completed_count: 1,
     all_complete: false,
-    tiers: [
-      {
-        tier: 1,
-        name: 'Getting Started',
-        quests: [
-          {
-            id: 'ui-read-one',
-            title: 'Inspect the fictional workspace',
-            status: 'completed',
-            order: 1
-          },
-          { id: 'ui-read-two', title: 'Read the shared library', status: 'available', order: 2 }
-        ]
-      }
-    ]
+    next_quest: readTwo,
+    missions: [readOne, readTwo]
   });
 }

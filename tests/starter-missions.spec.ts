@@ -1,34 +1,40 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 
 /**
- * The mission board, golden path (tasks/prd-starter-missions.md, reshaped by
- * tasks/prd-mission-quest-folder-refocus.md).
+ * The Quests list, golden path (tasks/prd-starter-missions.md, reshaped by
+ * tasks/prd-mission-quest-folder-refocus.md and tasks/prd-quests-one-list.md).
  *
- * Starter = Meet your assistant, Show your assistant a folder, See what your
- * assistant found. Daily loop = Connect one source, Read your first Daily Brief.
+ * There are no tiers: one list, "Things to try", behind Home's Quests button. A
+ * "Next up" card shows the server's pick, and the rest are rows beneath it. In
+ * list order the firsts are Meet your assistant, Set up your notes, Show your
+ * assistant a folder, See what your assistant found, Plan my first day, Read
+ * your first Daily Brief, the notes' first week, and the two the host may leave
+ * out (Scan recent apps, Add weather).
  *
  * Run against a FRESH isolated sandbox, serially:
  *   ./scripts/smoke.sh serve 8947 starter-e2e      (in another terminal)
  *   ./scripts/e2e.sh --port 8947 tests/starter-missions.spec.ts -- --workers=1
  *
- * A sandbox that already hired an assistant or finished a mission cannot show
+ * A sandbox that already hired an assistant or finished a quest cannot show
  * the path from the start, so the first test refuses a used sandbox rather
  * than passing on stale state.
  *
  * What only a browser proves, and so what is here:
- *   - Mission 02 is Locked behind the HQ (also after Not now), with one action,
- *     Build My HQ, that opens the HQ card in the drawer.
- *   - A built HQ opens it; Start opens the one-card chooser (not the chat
- *     chooser) and scrubs the quest parameter.
- *   - The Daily loop is listed locked beneath Starter, and opens once Starter is
- *     resolved.
+ *   - With no HQ, Next up is the first quest that has a fix for its lock (Set up
+ *     your notes, also after Not now): it says Locked, and its one action,
+ *     Build My HQ, opens the HQ card in the drawer.
+ *   - A built HQ opens it, and the list beneath names what else can start, what
+ *     still waits (and why) and, folded under "N done", what is finished.
+ *   - Do this later moves Next up on; a put-off quest is an ordinary open row.
+ *     Show your assistant a folder's Start opens the one-card chooser (not the
+ *     chat chooser) and scrubs the quest parameter.
  *   - The first-day plan completes Connect one source; the brief completes
  *     Read your first Daily Brief.
- * Mission 01 (Meet your assistant) is the hire, made here through the API;
+ * Meet your assistant is the hire, made here through the API;
  * tests/personal-assistant-foundation.spec.ts drives it in the browser. The rest
- * of Mission 02 and Mission 03 (a scan, an offer, a workspace, the first look)
- * need folders under the server's own HOME and a model, which
- * `scripts/smoke.sh showfolder` seeds and drives and
+ * of Show your assistant a folder and See what your assistant found (a scan, an
+ * offer, a workspace, the first look) need folders under the server's own HOME
+ * and a model, which `scripts/smoke.sh showfolder` seeds and drives and
  * tests/one-card-folder-setup.spec.ts covers.
  */
 
@@ -57,7 +63,14 @@ function watchErrors(page: Page): string[] {
   return errors;
 }
 
-type Mission = { id: string; order: number; status: string; title: string; in_progress?: boolean };
+type Mission = {
+  id: string;
+  order: number;
+  status: string;
+  title: string;
+  section?: string;
+  in_progress?: boolean;
+};
 
 async function missions(request: APIRequestContext): Promise<Mission[]> {
   const res = await request.get('/api/progression');
@@ -69,10 +82,56 @@ async function missionStatus(request: APIRequestContext, id: string): Promise<st
   return (await missions(request)).find(mission => mission.id === id)?.status || '';
 }
 
+// The Quests button's summary beside its label, as the server's own list says
+// it: "· N/M" over the firsts, or "· All complete". M is read from the server
+// because the last two firsts are left out when the host cannot report recent
+// apps or has no weather provider.
+async function expectedSummary(request: APIRequestContext): Promise<string> {
+  const firsts = (await missions(request)).filter(
+    mission => (mission.section || 'firsts') === 'firsts'
+  );
+  const done = firsts.filter(mission => mission.status === 'completed').length;
+  return done === firsts.length ? '· All complete' : `· ${done}/${firsts.length}`;
+}
+
+async function firstsCount(request: APIRequestContext): Promise<number> {
+  return (await missions(request)).filter(mission => (mission.section || 'firsts') === 'firsts')
+    .length;
+}
+
+async function expectSummary(page: Page, request: APIRequestContext) {
+  const trigger = page.locator('#cockpitQuestsToggle');
+  await expect(trigger).toContainText('Quests');
+  await expect(trigger.locator('[data-role="quests-summary"]')).toHaveText(
+    await expectedSummary(request)
+  );
+}
+
+// No tier chrome anywhere in the flyout: no tier name, progress line, meter,
+// Collapse control or "Mission 0N" kicker, and none of the old tier words.
+async function expectNoTierChrome(page: Page) {
+  for (const role of ['tier-name', 'progress-label', 'progress-count', 'dismiss']) {
+    await expect(page.locator(`#questLog [data-role="${role}"]`)).toHaveCount(0);
+  }
+  await expect(page.locator('#questLog')).not.toContainText(
+    /Mission 0\d|Tier \d|Getting Started|Daily loop|Starter/
+  );
+}
+
+function questRows(page: Page) {
+  return page.locator(
+    '[data-section="firsts"] [data-role="quests"] .quest-item:not(.quest-done-line)'
+  );
+}
+
 async function openQuests(page: Page) {
   await page.goto('/');
   const toggle = page.locator('#cockpitQuestsToggle');
   await expect(toggle).toBeVisible({ timeout: 20000 });
+  // The assistant drawer reopens from tab storage and can sit over the header;
+  // close it so the Quests toggle is what the click reaches.
+  const drawerClose = page.locator('#personalAssistantClose');
+  if (await drawerClose.isVisible().catch(() => false)) await drawerClose.click();
   if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
   const card = page.locator('[data-role="first-mission"]');
   await expect(card).toBeVisible({ timeout: 15000 });
@@ -87,10 +146,12 @@ async function expectNoHorizontalScroll(page: Page) {
   expect(width.page).toBeLessThanOrEqual(width.viewport + 1);
 }
 
-// Mission 01 completes from the hire. Show a folder needs the HQ: with none
-// built the card says Locked and offers Build My HQ, never the chooser, and
-// pressing it opens the drawer on the HQ card, even after Not now (FR21, FR22).
-test('a fresh hire sees Mission 02 locked behind the HQ, and Build My HQ opens its card', async ({
+// Meet your assistant completes from the hire. The notes, the folder and the
+// plan need the HQ: with none built, Next up is the first of them that has a
+// fix, Set up your notes. The card says Locked and offers Build My HQ, never
+// the chooser, and pressing it opens the drawer on the HQ card, even after Not
+// now (FR21, FR22).
+test('a fresh hire sees Set up your notes locked behind the HQ, and Build My HQ opens its card', async ({
   page,
   request
 }) => {
@@ -114,22 +175,33 @@ test('a fresh hire sees Mission 02 locked behind the HQ, and Build My HQ opens i
   });
   expect(hire.ok(), await hire.text()).toBeTruthy();
 
-  // Not now on the HQ card defers it. The folder mission stays locked.
+  // Not now on the HQ card defers it. The quests that need it stay locked.
   await page.goto('/?panel=today');
   await expect(page.locator('#personalAssistantHQCard')).toBeVisible({ timeout: 20000 });
   await page.locator('#personalAssistantHQNotNow').click();
 
   const card = await openQuests(page);
-  await expect(card.locator('[data-role="first-mission-title"]')).toHaveText(
-    'Show your assistant a folder'
-  );
+  await expect(card.locator('[data-role="first-mission-kicker"]')).toHaveText('Next up');
+  await expect(card.locator('[data-role="first-mission-title"]')).toHaveText('Set up your notes');
   await expect(card.locator('[data-role="first-mission-status"]')).toHaveText('Locked');
+  await expect(card.locator('[data-role="first-mission-reward"]')).toHaveText('+3 Craft');
+  await expect(card.locator('[data-role="first-mission-why"]')).toContainText(
+    'After you build your HQ'
+  );
   await expect(card.locator('[data-role="first-mission-skip"]')).toBeHidden();
   const fix = card.locator('[data-role="first-mission-action"]');
   await expect(fix).toContainText('Build My HQ');
-  // Locked, so Starter is still the current tier and the Daily loop waits.
-  await expect(page.locator('[data-role="tier-name"]')).toHaveText('Missions · Starter');
-  await expect(page.locator('[data-role="progress-label"]')).toBeHidden();
+  // One list, no tiers: the button says how many firsts are done, and the
+  // quests that wait on the HQ are listed beneath with the reason and the fix.
+  await expectSummary(page, request);
+  await expectNoTierChrome(page);
+  const section = page.locator('[data-section="firsts"]');
+  await expect(section.locator('.quest-section-title')).toHaveText('Things to try');
+  const folderRow = questRows(page).filter({ hasText: 'Show your assistant a folder' });
+  await expect(folderRow).toHaveClass(/quest-item-locked/);
+  await expect(folderRow).toContainText('After you build your HQ');
+  await expect(folderRow.locator('.quest-fix')).toHaveText('Build My HQ');
+  await expect(folderRow.locator('a')).toHaveCount(0);
 
   await fix.click();
   await expect(page.locator('#personalAssistantHQCard')).toBeVisible({ timeout: 15000 });
@@ -143,7 +215,7 @@ test('a fresh hire sees Mission 02 locked behind the HQ, and Build My HQ opens i
   expect(errors).toEqual([]);
 });
 
-test('a built HQ opens Mission 02 and lists the Daily loop locked beneath Starter', async ({
+test('a built HQ opens the firsts, and the list beneath says what waits and what is done', async ({
   page,
   request
 }) => {
@@ -162,42 +234,74 @@ test('a built HQ opens Mission 02 and lists the Daily loop locked beneath Starte
   });
   expect(hq.ok(), await hq.text()).toBeTruthy();
 
+  // The HQ is built, so the notes can start: Next up is Set up your notes, with
+  // no state word (it is neither locked nor under way) and what it pays.
   const card = await openQuests(page);
-  await expect(card.locator('[data-role="first-mission-kicker"]')).toHaveText('Mission 02');
-  await expect(card.locator('[data-role="first-mission-status"]')).toHaveText('Ready');
+  await expect(card.locator('[data-role="first-mission-kicker"]')).toHaveText('Next up');
+  await expect(card.locator('[data-role="first-mission-title"]')).toHaveText('Set up your notes');
+  await expect(card.locator('[data-role="first-mission-status"]')).toBeHidden();
+  await expect(card.locator('[data-role="first-mission-reward"]')).toHaveText('+3 Craft');
   await expect(card.locator('[data-role="first-mission-action"]')).toHaveAttribute(
     'href',
-    '/?quest=show-folder'
+    '/?quest=second-brain'
   );
+  await expect(card.locator('[data-role="first-mission-skip"]')).toHaveText('Do this later');
   // No offer yet, so the card carries no inline question.
   await expect(card.locator('[data-role="first-mission-offer"]')).toBeHidden();
 
-  // The header and the compact button say the tier's name, never "Tier 1 of 2".
-  await expect(page.locator('[data-role="tier-name"]')).toHaveText('Missions · Starter');
-  await expect(page.locator('#cockpitQuestsToggle')).toContainText('Missions · 1/3');
-  await expect(page.locator('#questLog')).not.toContainText(/Tier \d/);
+  // The button says how many firsts are done, never a tier's name.
+  await expectSummary(page, request);
+  await expectNoTierChrome(page);
 
-  // Beneath the card: the other Starter missions (the hire, done, and the look,
-  // locked), then the Daily loop, locked.
-  const rows = page.locator('[data-role="quests"] .quest-item');
-  await expect(rows).toHaveCount(4);
-  await expect(rows.filter({ hasText: 'Meet your assistant' })).toHaveClass(/quest-item-done/);
-  await expect(page.locator('[data-role="quests"] .quest-list-heading')).toHaveText('Daily loop');
-  await expect(rows.filter({ hasText: 'See what your assistant found' })).toContainText(
-    'Show your assistant a folder first'
+  // Beneath the card: the section, its count, and the open quests in list order.
+  const section = page.locator('[data-section="firsts"]');
+  await expect(section.locator('.quest-section-title')).toHaveText('Things to try');
+  await expect(section.locator('.quest-section-count')).toHaveText(
+    `1 of ${await firstsCount(request)} done`
   );
-  for (const title of ['Plan my first day', 'Read your first Daily Brief']) {
+  const rows = questRows(page);
+  // The quests that can start are links, each with what it pays.
+  for (const [title, href] of [
+    ['Show your assistant a folder', '/?quest=show-folder'],
+    ['Plan my first day', '/?quest=plan-first-day'],
+    ['Read your first Daily Brief', /^\/workspaces\/[a-z0-9-]+\?station=daily-brief$/]
+  ] as const) {
     const row = rows.filter({ hasText: title });
-    await expect(row).toContainText('Starter first');
+    await expect(row).toHaveCount(1);
+    await expect(row).not.toHaveClass(/quest-item-locked/);
+    await expect(row.locator('.quest-reward')).toHaveText('+7 Craft');
+    await expect(row.locator('a.quest-title')).toHaveAttribute('href', href);
+  }
+  // The ones that wait say what they wait for, and a locked row offers no link,
+  // no fix (the lock's fix, the HQ, is done) and no Skip.
+  for (const [title, reason] of [
+    ['See what your assistant found', 'After you show a folder'],
+    ['Capture your first note', 'After you set up your notes'],
+    ['Save your first Journal', 'After you set up your notes'],
+    ['Give Ori a project', 'After you set up your notes']
+  ] as const) {
+    const row = rows.filter({ hasText: title });
+    await expect(row).toContainText(reason);
     await expect(row).toHaveClass(/quest-item-locked/);
-    // A locked row offers no link and no Skip.
     await expect(row.locator('a, button')).toHaveCount(0);
   }
   await expect(rows.filter({ hasText: 'Build My HQ' })).toHaveCount(0);
-  // The card's mission is not repeated beneath it.
-  await expect(
-    rows.locator('.quest-title', { hasText: /^Show your assistant a folder$/ })
-  ).toHaveCount(0);
+  // Rows carry no Skip: putting a quest off is the card's "Do this later".
+  await expect(rows.getByRole('button')).toHaveCount(0);
+  // The card's quest is not repeated beneath it.
+  await expect(rows.locator('.quest-title', { hasText: /^Set up your notes$/ })).toHaveCount(0);
+
+  // The finished quest, Meet your assistant, is folded into one "✓ 1 done" row.
+  await expect(rows.filter({ hasText: 'Meet your assistant' })).toHaveCount(0);
+  const doneLine = section.locator('.quest-done-line');
+  await expect(doneLine).toContainText('1 done');
+  await doneLine.locator('.quest-done-toggle').click();
+  const doneRow = section.locator('.quest-item-done');
+  await expect(doneRow).toHaveCount(1);
+  await expect(doneRow).toContainText('Meet your assistant');
+  await expect(doneRow.locator('.quest-reward')).toHaveCount(0);
+  await doneLine.locator('.quest-done-toggle').click();
+  await expect(section.locator('.quest-item-done')).toHaveCount(0);
 
   await page.setViewportSize({ width: 400, height: 860 });
   await expect(card).toBeVisible();
@@ -205,7 +309,7 @@ test('a built HQ opens Mission 02 and lists the Daily loop locked beneath Starte
   expect(errors).toEqual([]);
 });
 
-test('Mission 02: Start opens the one-card chooser in the assistant panel', async ({
+test('Do this later moves Next up on, and Show your assistant a folder opens the one-card chooser', async ({
   page,
   request
 }) => {
@@ -215,6 +319,22 @@ test('Mission 02: Start opens the one-card chooser in the assistant panel', asyn
   );
   const errors = watchErrors(page);
   const card = await openQuests(page);
+  await expect(card.locator('[data-role="first-mission-title"]')).toHaveText('Set up your notes');
+
+  // Putting the notes off moves Next up to the next quest that can start.
+  await card.locator('[data-role="first-mission-skip"]').click();
+  await expect(card.locator('[data-role="first-mission-title"]')).toHaveText(
+    'Show your assistant a folder'
+  );
+  await expect(card.locator('[data-role="first-mission-kicker"]')).toHaveText('Next up');
+  await expect(card.locator('[data-role="first-mission-reward"]')).toHaveText('+7 Craft');
+  await expect(card.locator('[data-role="first-mission-action-label"]')).toHaveText('Start');
+  expect(await missionStatus(request, 'pa-second-brain')).toBe('skipped');
+  expect(await missionStatus(request, 'pa-show-folder')).toBe('available');
+  await expect(card.locator('[data-role="first-mission-action"]')).toHaveAttribute(
+    'href',
+    '/?quest=show-folder'
+  );
   await card.locator('[data-role="first-mission-action"]').click();
 
   // The drawer opens on the assistant's own chooser (chips and picker, then a
@@ -237,7 +357,10 @@ test('Mission 02: Start opens the one-card chooser in the assistant panel', asyn
   expect(errors).toEqual([]);
 });
 
-test('deferring Mission 02 opens the Daily loop on Mission 04', async ({ page, request }) => {
+test('putting off the folder moves Next up to Plan my first day, and put-off quests stay ordinary rows', async ({
+  page,
+  request
+}) => {
   test.skip(
     (await missionStatus(request, 'pa-show-folder')) !== 'available',
     'needs the HQ from the earlier test'
@@ -249,22 +372,41 @@ test('deferring Mission 02 opens the Daily loop on Mission 04', async ({ page, r
   expect(skipped.ok(), await skipped.text()).toBeTruthy();
 
   const card = await openQuests(page);
-  await expect(card.locator('[data-role="first-mission-kicker"]')).toHaveText('Mission 04');
-  await expect(page.locator('[data-role="tier-name"]')).toHaveText('Missions · Daily loop');
-  const rows = page.locator('[data-role="quests"] .quest-item');
-  await expect(
-    rows.filter({
-      has: page.locator('.quest-title', { hasText: /^Show your assistant a folder$/ })
-    })
-  ).toContainText('Skipped');
-  // The first look cannot start without a folder, but it no longer holds Starter.
-  await expect(rows.filter({ hasText: 'See what your assistant found' })).toHaveClass(
-    /quest-item-locked/
-  );
+  await expect(card.locator('[data-role="first-mission-kicker"]')).toHaveText('Next up');
+  await expect(card.locator('[data-role="first-mission-title"]')).toHaveText('Plan my first day');
+  await expectSummary(page, request);
+
+  // A quest put off is an open row like any other: no "Skipped" label, no
+  // Resume, no Skip, and still a link that starts it.
+  const rows = questRows(page);
+  for (const [title, href] of [
+    ['Set up your notes', '/?quest=second-brain'],
+    ['Show your assistant a folder', '/?quest=show-folder']
+  ] as const) {
+    const row = rows.filter({
+      has: page.locator('.quest-title', { hasText: new RegExp(`^${title}$`) })
+    });
+    await expect(row).toHaveCount(1);
+    await expect(row).not.toContainText('Skipped');
+    await expect(row).not.toHaveClass(/quest-item-locked|quest-item-done/);
+    await expect(row.locator('.quest-resume')).toHaveCount(0);
+    await expect(row.getByRole('button')).toHaveCount(0);
+    await expect(row.locator('a.quest-title')).toHaveAttribute('href', href);
+    await expect(row.locator('.quest-reward')).toBeVisible();
+  }
+  // The first look cannot start without a folder: still locked, and the lock's
+  // words are the same after Do this later.
+  const look = rows.filter({ hasText: 'See what your assistant found' });
+  await expect(look).toHaveClass(/quest-item-locked/);
+  await expect(look).toContainText('After you show a folder');
+  await expect(page.locator('#questLog')).not.toContainText('Skipped');
   expect(errors).toEqual([]);
 });
 
-test('Mission 04, plan branch: the first-day plan completes it', async ({ page, request }) => {
+test('Plan my first day, plan branch: the first-day plan completes it', async ({
+  page,
+  request
+}) => {
   test.skip(
     !['completed', 'skipped'].includes(await missionStatus(request, 'pa-show-folder')),
     'needs Mission 02 resolved by the earlier test'
@@ -273,6 +415,7 @@ test('Mission 04, plan branch: the first-day plan completes it', async ({ page, 
 
   const card = await openQuests(page);
   await expect(card.locator('[data-role="first-mission-title"]')).toHaveText('Plan my first day');
+  await expect(card.locator('[data-role="first-mission-kicker"]')).toHaveText('Next up');
   await card.locator('[data-role="first-mission-action"]').click();
 
   await expect(page.locator('#onboardingPersonalAssistantAssignment')).toBeVisible({
@@ -302,13 +445,13 @@ test('Mission 04, plan branch: the first-day plan completes it', async ({ page, 
 // The brief is read in the Daily Brief station in My HQ. Opening Home, which
 // loads the assistant's Today, does not count as reading it; the station's
 // panel showing the brief does.
-test('Mission 05: Open Daily Brief goes to the station, and the panel showing a brief completes it', async ({
+test('Read your first Daily Brief: Open Daily Brief goes to the station, and the panel showing a brief completes it', async ({
   page,
   request
 }) => {
   test.skip(
     (await missionStatus(request, 'pa-connect-source')) !== 'completed',
-    'needs Mission 04 completed by the earlier test'
+    'needs Plan my first day completed by the earlier test'
   );
   const errors = watchErrors(page);
 
@@ -332,13 +475,24 @@ test('Mission 05: Open Daily Brief goes to the station, and the panel showing a 
     .poll(() => missionStatus(request, 'pa-first-brief'), { timeout: 15000 })
     .toBe('completed');
 
+  // Three firsts are done now (the hire, the plan and the brief), the button
+  // says so, and the finished ones are folded under "✓ 3 done" until Show.
   await page.goto('/');
   await page.locator('#cockpitQuestsToggle').click();
-  await expect(page.locator('#questLog')).toContainText('Missions complete');
-  await expect(
-    page
-      .locator('[data-role="quests"] .quest-item')
-      .filter({ hasText: 'Read your first Daily Brief' })
-  ).toBeVisible();
+  await expect(page.locator('[data-section="firsts"] .quest-done-line')).toContainText('3 done', {
+    timeout: 15000
+  });
+  await expectSummary(page, request);
+  expect(await expectedSummary(request)).toMatch(/^· 3\/\d+$/);
+  await expect(page.locator('[data-role="first-mission-title"]')).not.toHaveText(
+    'Read your first Daily Brief'
+  );
+  const doneRows = page.locator('[data-section="firsts"] .quest-item-done');
+  await expect(doneRows).toHaveCount(0);
+  await page.locator('[data-section="firsts"] .quest-done-toggle').click();
+  await expect(doneRows).toHaveCount(3);
+  await expect(doneRows.filter({ hasText: 'Read your first Daily Brief' })).toBeVisible();
+  await expect(doneRows.filter({ hasText: 'Plan my first day' })).toBeVisible();
+  await expect(doneRows.filter({ hasText: 'Meet your assistant' })).toBeVisible();
   expect(errors).toEqual([]);
 });

@@ -73,7 +73,7 @@ async function hqMap(page: Page) {
   }
   expect(hqSlug).toBeTruthy();
   await page.goto(`/workspaces/${hqSlug}?mode=map`);
-  // The HQ's first-visit "Things to try" sheet can sit over the map.
+  // The HQ's first-visit Quests panel can sit over the map.
   const later = page.getByRole('button', { name: 'Maybe later' });
   if (await later.isVisible().catch(() => false)) await later.click();
 }

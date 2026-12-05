@@ -79,7 +79,7 @@ from Ori's routes. The normal app needs no extra account or integration setup.
 
 ### Manual journey
 
-1. Open **Missions** and expand **Learning** below finite Getting Started.
+1. Open **Quests** and expand **Learning** below the Quests list.
    Ordinary Tickets must remain usable without enrolling.
 2. Request a generic practice offer in the fixture workspace. Reads, refresh and
    generic proposals must make no design call. Review its goal and fixed criteria.

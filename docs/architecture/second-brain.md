@@ -619,10 +619,11 @@ a setup from before), then the project question.
    offer under the first-week checklist since Issue 776) and offers the folders the server's own `/choices` list
    names, so a folder this machine does not have is never offered. The offer
    stays until a first look succeeds, through a reload or a failed attempt. Three
-   Tier 2 missions follow from what Ori writes (**Capture your first note**,
+   first-week quests follow from what Ori writes (**Capture your first note**,
    **Save your first Journal**, **Give Ori a project**); they are optional, locked
-   behind **Set up your notes** ("Set up your notes first"), and skipped, never failed, for a user who
-   declined the ask or connected a vault Ori does not write to.
+   behind **Set up your notes** ("After you set up your notes"), and left out of
+   the Quests list (cannot apply, never failed or skipped) for a user who declined
+   the ask or connected a vault Ori does not write to.
 2. **Downloads teaches Ori.** After the user approves files for filing, the
    `approved_files` producer reads the File Janitor action journal's file *names*
    (the base name without its extension, for moves that are approved, applied and

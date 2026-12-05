@@ -7,7 +7,7 @@ Run `ORI_DEMO_SPLIT_PROFILE=1 ./scripts/demo-server.sh 19861` from this branch. 
 3. Choose **Write a note**. Title it **Track list** and enter `Track list: Northbound, Side B`. Wait for **Saved**, reload the workspace, then open **Files → Notes → Track list**. The text is still there.
 4. Back on Home, try **Album release** again. The name stays editable and the older workspace does not open. After an uncertain confirmation, use **Check status**: it reads the original request, not a new attempt.
 5. Configure a Personal Assistant and build its HQ. In Album release, choose **Ask your assistant** and send **Help me organize incoming files here.** The offer is **Add Filing** to Album release. Choose **Not now**: it must not create a workspace, install Filing, or hire anyone.
-6. In Personal HQ, choose **Create a workspace from Documents → Go to Home** (under **Things to try** on return visits). The focused **Add folder** button opens folder setup, not the name form. Cancel before committing. The guided button disappears when used or dismissed. There is no arrow beside **New Workspace**. The Files toolbar’s **Import Folder** and **Create Group**, and blueprint-specific links, keep their separate reviews.
+6. In Personal HQ, open **Quests** at the top and press **Show your assistant a folder** (the panel opens by itself on a first visit). The focused **Add folder** button opens folder setup, not the name form. Cancel before committing. The guided button disappears when used or dismissed. There is no arrow beside **New Workspace**. The Files toolbar’s **Import Folder** and **Create Group**, and blueprint-specific links, keep their separate reviews.
 
 ## Optional files or folder
 
