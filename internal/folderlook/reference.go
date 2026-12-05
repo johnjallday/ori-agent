@@ -66,8 +66,14 @@ func BuildReference(in ReferenceInput) string {
 			if s.Default {
 				notes += " · in Ori's default plan"
 			}
-			if s.Excludes != "" {
-				notes += " · cannot run together with [" + s.Excludes + "]"
+			var excluded []string
+			for _, h := range append([]string{s.Excludes}, s.ExcludesAlso...) {
+				if h != "" {
+					excluded = append(excluded, "["+h+"]")
+				}
+			}
+			if len(excluded) > 0 {
+				notes += " · cannot run together with " + strings.Join(excluded, ", ")
 			}
 			fmt.Fprintf(&b, "- [%s] · %s · %s%s\n", s.Handle, clean(s.Title), clean(s.Why), notes)
 		}

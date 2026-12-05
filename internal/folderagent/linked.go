@@ -291,9 +291,32 @@ func withoutHomeProviders(candidates []folderlook.Candidate) []folderlook.Candid
 func (rec *Record) steps(facts foldermap.Facts, candidates []folderlook.Candidate) []folderlook.Step {
 	steps := folderlook.StepsForPolicy(rec.RootPolicy, rec.FolderName, facts, candidates)
 	if !rec.Linked() {
+		if rec.NoGroup {
+			steps = withoutGroupStep(steps)
+		}
 		return steps
 	}
 	return linkedSteps(rec, facts, steps)
+}
+
+// withoutGroupStep drops the group step from a catalog, for a workspace nested
+// too deep to hold members (linked-folder-becomes-place PRD 18).
+func withoutGroupStep(steps []folderlook.Step) []folderlook.Step {
+	dropped := ""
+	out := make([]folderlook.Step, 0, len(steps))
+	for _, step := range steps {
+		if step.Kind == folderlook.StepGroup {
+			dropped = step.Handle
+			continue
+		}
+		out = append(out, step)
+	}
+	for i := range out {
+		if dropped != "" && out[i].Excludes == dropped {
+			out[i].Excludes, out[i].Tradeoff = "", ""
+		}
+	}
+	return out
 }
 
 // linkedStage keeps a linked folder's stage from naming the group or Home the
@@ -309,8 +332,9 @@ func linkedStage(stage foldermap.Stage) foldermap.Stage {
 // one built from an old report or a forged selection: no group or Home stage,
 // step or provider.
 func linkedPlanAllowed(plan Plan) bool {
-	// A place of its own is the hire card's to make, never a setup run's.
-	if plan.Stage == foldermap.StageGroup || plan.Stage == foldermap.StageHome || plan.Handoff == HandoffPlace {
+	// A place of its own is the hire card's to make, and becoming one the
+	// become press's, never a setup run's.
+	if plan.Stage == foldermap.StageGroup || plan.Stage == foldermap.StageHome || plan.Handoff == HandoffPlace || plan.Handoff == HandoffBecome {
 		return false
 	}
 	for _, c := range plan.Candidates {
@@ -319,7 +343,7 @@ func linkedPlanAllowed(plan Plan) bool {
 		}
 	}
 	for _, step := range plan.Steps {
-		if step.Chosen && (step.Kind == folderlook.StepGroup || step.Kind == folderlook.StepHome || step.Kind == StepPlace) {
+		if step.Chosen && (step.Kind == folderlook.StepGroup || step.Kind == folderlook.StepHome || step.Kind == StepPlace || step.Kind == StepBecome) {
 			return false
 		}
 	}
@@ -390,7 +414,7 @@ func (s *Service) linkedViewOf(rec *Record) View {
 			plan.Handoff = ""
 			plan.Words, plan.WordsRaw = "", ""
 			v.Plan = planViewOf(plan)
-			v.StageLine = rec.FolderName + " has a place of its own."
+			v.StageLine = rec.FolderName + " has a workspace of its own."
 			return v
 		}
 	}

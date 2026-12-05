@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/folderlook"
 	"github.com/johnjallday/ori-agent/internal/foldermap"
@@ -62,12 +63,14 @@ func linkedCandidates(candidates []folderlook.Candidate, facts foldermap.Facts, 
 	return append(out, tools)
 }
 
-// linkedSteps is a linked folder's catalog: never the group or Home step, and
-// for a folder of many projects the place of its own first and ticked, every
-// other step its alternative.
+// linkedSteps is a linked folder's catalog: never the group or Home step. For
+// a folder of many projects, the workspace becoming its place when it is the
+// workspace's only folder, else a place of its own, comes first and ticked; the
+// other of the two waits under Other ways, and those two and every other step
+// exclude one another (linked-folder-becomes-place PRD 2–4).
 func linkedSteps(rec *Record, facts foldermap.Facts, steps []folderlook.Step) []folderlook.Step {
 	dropped := map[string]bool{}
-	out := make([]folderlook.Step, 0, len(steps)+1)
+	out := make([]folderlook.Step, 0, len(steps)+2)
 	for _, step := range steps {
 		if step.Kind == folderlook.StepGroup || step.Kind == folderlook.StepHome {
 			dropped[step.Handle] = true
@@ -84,6 +87,60 @@ func linkedSteps(rec *Record, facts foldermap.Facts, steps []folderlook.Step) []
 		return out
 	}
 	folder, workspace := rec.FolderName, rec.WorkspaceName
+	_, noun := placeCount(facts)
+	place := folderlook.Step{
+		Handle: HandlePlace, Kind: StepPlace, Name: "a place of its own", Default: !rec.BecomeOffered,
+		Title: fmt.Sprintf("Give %s a place of its own", folder),
+		Why:   handOffLine(*rec),
+	}
+	lead := []folderlook.Step{place}
+	if rec.BecomeOffered {
+		become := folderlook.Step{
+			Handle: HandleBecome, Kind: StepBecome, Name: "this workspace as its place", Default: true,
+			Title:    fmt.Sprintf("Make this workspace %s's place", folder),
+			Why:      becomeLine(*rec),
+			Excludes: HandlePlace,
+			Tradeoff: fmt.Sprintf("%s becomes %s's place; %s stays in charge.", workspace, folder, rec.AgentName),
+		}
+		lead[0].Excludes = HandleBecome
+		lead[0].Tradeoff = fmt.Sprintf("%s gets its own workspace and lead; %s keeps a read-only link to it.", folder, workspace)
+		lead = []folderlook.Step{become, lead[0]}
+	}
+	handles := make([]string, 0, len(lead)+len(out))
+	for _, step := range lead {
+		handles = append(handles, step.Handle)
+	}
+	for i := range out {
+		out[i].Default = false
+		if out[i].Kind == folderlook.StepIntegration && lead[len(lead)-1].Excludes == "" {
+			lead[len(lead)-1].Excludes = out[i].Handle
+			lead[len(lead)-1].Tradeoff = fmt.Sprintf("%s gets its own workspace and lead; %s keeps a read-only link to it.", folder, workspace)
+		}
+		handles = append(handles, out[i].Handle)
+		out[i].Excludes = lead[0].Handle
+		out[i].ExcludesAlso = handlesBut(handles[:len(lead)], lead[0].Handle)
+		out[i].Tradeoff = fmt.Sprintf("%s stays a linked folder of %s; its %s get no workspace of their own.", folder, workspace, noun)
+	}
+	// Becoming and a place of its own each exclude every other step.
+	for i := range lead {
+		lead[i].ExcludesAlso = handlesBut(handles, lead[i].Handle, lead[i].Excludes)
+	}
+	return append(lead, out...)
+}
+
+// handlesBut is handles without the ones named, in order; nil when none is left.
+func handlesBut(handles []string, but ...string) []string {
+	var out []string
+	for _, h := range handles {
+		if h != "" && !slices.Contains(but, h) {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// placeCount is how many projects the folder holds and their noun.
+func placeCount(facts foldermap.Facts) (int, string) {
 	n := len(facts.Members)
 	noun := "projects"
 	if facts.Portfolio != nil {
@@ -91,52 +148,99 @@ func linkedSteps(rec *Record, facts foldermap.Facts, steps []folderlook.Step) []
 	} else if n > 0 {
 		noun = folderlook.MemberNoun(facts) + "s"
 	}
-	place := folderlook.Step{
-		Handle: HandlePlace, Kind: StepPlace, Name: "a place of its own", Default: true,
-		Title: fmt.Sprintf("Give %s a place of its own", folder),
-		Why: fmt.Sprintf("%d %s sit in their own folders here. The hire card makes %s a workspace of its own; %s keeps its link.",
-			n, noun, folder, workspace),
-	}
-	for i := range out {
-		out[i].Default = false
-		if out[i].Kind == folderlook.StepIntegration && place.Excludes == "" {
-			place.Excludes = out[i].Handle
-			place.Tradeoff = fmt.Sprintf("%s gets its own workspace and lead; %s keeps its link to it.", folder, workspace)
-		}
-		out[i].Excludes = HandlePlace
-		out[i].Tradeoff = fmt.Sprintf("%s stays a linked folder of %s; its %s get no workspace of their own.", folder, workspace, noun)
-	}
-	return append([]folderlook.Step{place}, out...)
+	return n, noun
 }
 
-// linkedAgentPlanKept says the agent's plan stands for a linked folder: always,
-// unless the catalog offers a place of its own and the agent chose another way.
+// placeReason is the one host-written line under the lead agent's sentence
+// for a folder of many projects, whether or not the agent's plan is kept
+// (PRD 31).
+func placeReason(rec Record) string {
+	n, noun := placeCount(rec.Facts)
+	how := "In a workspace of its own, they can."
+	if rec.BecomeOffered {
+		how = "As this workspace's own folder, they can."
+	}
+	return fmt.Sprintf("As a linked folder, its %d %s get no workspaces of their own. %s", n, noun, how)
+}
+
+// handOffLine is what a place of its own does, on one line (PRD 32).
+func handOffLine(rec Record) string {
+	name := rec.PlaceName
+	if name == "" {
+		name = rec.FolderName
+	}
+	return fmt.Sprintf("Creates a workspace named %s. You choose its manager next.", name)
+}
+
+// agentSteps is the catalog the lead is shown for its turn. Where the
+// workspace may become the folder's place, the lead is told of that step only,
+// not of a workspace of its own, so its words never recommend a new workspace
+// when the step on offer keeps this one (PRD 33). The person still finds the
+// hand-off under Other ways.
+func agentSteps(rec *Record, steps []folderlook.Step) []folderlook.Step {
+	if !rec.Linked() || !rec.BecomeOffered {
+		return steps
+	}
+	out := make([]folderlook.Step, 0, len(steps))
+	for _, step := range steps {
+		if step.Kind == StepPlace {
+			continue
+		}
+		if step.Excludes == HandlePlace {
+			step.Excludes = ""
+		}
+		step.ExcludesAlso = handlesBut(step.ExcludesAlso, HandlePlace)
+		if step.Excludes == "" && len(step.ExcludesAlso) > 0 {
+			step.Excludes, step.ExcludesAlso = step.ExcludesAlso[0], step.ExcludesAlso[1:]
+		}
+		out = append(out, step)
+	}
+	return out
+}
+
+// linkedAgentPlanKept says the agent's plan stands for a linked folder:
+// always, unless the catalog offers becoming or a place of its own and the
+// agent's plan does not lead with the one on offer first (PRD 33). An agent
+// that names that step only to say it left it out, or puts the tools first,
+// gets Ori's default plan instead; its words are not shown over it.
 func linkedAgentPlanKept(steps []folderlook.Step, agentOrder []string) bool {
-	if len(agentOrder) == 0 || !slices.ContainsFunc(steps, func(s folderlook.Step) bool { return s.Kind == StepPlace }) {
+	if len(agentOrder) == 0 {
 		return true
 	}
-	return slices.Contains(agentOrder, HandlePlace)
+	for _, step := range steps {
+		if step.Kind == StepBecome || step.Kind == StepPlace {
+			return agentOrder[0] == step.Handle
+		}
+	}
+	return true
 }
 
-// linkedOrder keeps a place of its own alone in a plan: it excludes every
-// other step in the report (PRD 25).
+// linkedOrder keeps becoming, else a place of its own, alone in a plan: each
+// excludes every other step in the report (PRD 4).
 func linkedOrder(order []string) []string {
-	if slices.Contains(order, HandlePlace) {
-		return []string{HandlePlace}
+	for _, alone := range []string{HandleBecome, HandlePlace} {
+		if slices.Contains(order, alone) {
+			return []string{alone}
+		}
 	}
 	return order
 }
 
 // placeLine is what the place step does, on one line.
 func placeLine(rec Record) personalassistant.FolderPlanLine {
-	name := "Opens the hire card for " + rec.FolderName
-	return personalassistant.FolderPlanLine{Kind: FolderPlanOwnPlace, Name: name, Outcome: name,
-		Detail: "Nothing is created until Hire & build. " + rec.WorkspaceName + " keeps its link."}
+	name := handOffLine(rec)
+	return personalassistant.FolderPlanLine{Kind: FolderPlanOwnPlace, Name: name, Outcome: name}
+}
+
+// becomePlanLine is what the become step does, on one line.
+func becomePlanLine(rec Record) personalassistant.FolderPlanLine {
+	name := becomeLine(rec)
+	return personalassistant.FolderPlanLine{Kind: FolderPlanBecome, Name: name, Outcome: name}
 }
 
 // linkedHandoff is what the main button does for the steps a linked plan
-// chose: the hire card for a place of its own, Filing's review for Filing
-// alone, else Set it up ("").
+// chose: the become press, the hire card for a place of its own, Filing's
+// review for Filing alone, else Set it up ("").
 func linkedHandoff(steps []folderlook.Step) string {
 	chosen, filing := 0, 0
 	for _, step := range steps {
@@ -145,6 +249,8 @@ func linkedHandoff(steps []folderlook.Step) string {
 		}
 		chosen++
 		switch step.Kind {
+		case StepBecome:
+			return HandoffBecome
 		case StepPlace:
 			return HandoffPlace
 		case folderlook.StepFileCurator:
@@ -183,12 +289,27 @@ func (s *Service) ChooseLinkedPlace(ctx context.Context, owner string, key Recor
 		return nil, &Refusal{Code: "folder_unavailable", Status: http.StatusConflict,
 			Message: "This folder could not be verified. Look further to check it again. Nothing was created."}
 	}
-	return s.choosePath(ctx, owner, root, choice{linkedFrom: key}), nil
+	held := choice{linkedFrom: key, writeOffered: rec.LinkWritable}
+	card := s.choosePath(ctx, owner, root, held)
+	// The current lead stays with the workspace that keeps its work: it is
+	// listed among the owner's agents, never preselected (PRD 21).
+	if card.Hire != nil && strings.EqualFold(card.Hire.Existing, rec.AgentName) {
+		card.Hire.Existing = ""
+	}
+	if rec.LinkWritable {
+		card.Write = &WriteOffer{Folder: rec.FolderName,
+			Line: "Let its agents change files in " + rec.FolderName,
+			Off:  "After this, no agent can change files in " + rec.FolderName + "."}
+	}
+	return card, nil
 }
 
 // handedOff turns a linked folder's report into its receipt once Hire & build
-// made the folder a workspace's own (PRD 28). The link itself is untouched.
-func (s *Service) handedOff(key RecordKey, created Created) {
+// made the folder a workspace's own (link-folder-look PRD 28), and makes the
+// link read only: no workspace keeps write access to a folder another
+// workspace is anchored on (linked-folder-becomes-place PRD 23–25). A link
+// that cannot be narrowed stays, and the receipt says it is still writable.
+func (s *Service) handedOff(ctx context.Context, key RecordKey, created Created) {
 	if key.Link == "" || s.deps.Store == nil {
 		return
 	}
@@ -197,17 +318,25 @@ func (s *Service) handedOff(key RecordKey, created Created) {
 	if s.deps.Workspaces != nil {
 		place.Route = s.deps.Workspaces.Route(created.ID)
 	}
+	rec, err := s.deps.Store.ReadAt(key)
+	if err != nil || (rec.State != StateReported && rec.State != StateKept) {
+		return
+	}
+	link := PlaceLinkWritable
+	if s.deps.Places != nil && s.deps.Places.NarrowLink(ctx, rec.OwnerUserID, key.WorkspaceID, key.Link) {
+		link = PlaceLinkReadOnly
+	}
 	_, _ = s.deps.Store.UpdateAt(key, func(r *Record) error {
 		if r.State != StateReported && r.State != StateKept {
 			return ErrWrongState
 		}
 		line := personalassistant.FolderPlanLine{Kind: FolderPlanOwnPlace, Step: HandlePlace,
-			Name: r.FolderName + " has a place of its own", State: personalassistant.FolderLineDone}
+			Name: r.FolderName + " has a workspace of its own", State: personalassistant.FolderLineDone}
 		line.Mark(personalassistant.FolderLineDone, "", now)
 		r.State = StateSetUp
 		r.Setup = &Setup{Stage: StagePlace, Selected: []string{HandlePlace}, Lines: []personalassistant.FolderPlanLine{line},
 			Status: personalassistant.FolderSetupDone, StartedAt: now, FinishedAt: now,
-			Receipt: (&SetupReceipt{Place: place}).Clean()}
+			Receipt: (&SetupReceipt{Place: place, PlaceLink: link}).Clean()}
 		return nil
 	})
 }

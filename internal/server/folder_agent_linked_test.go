@@ -132,6 +132,46 @@ func TestLinkedLookLinks_PlainLinksInLinkOrderOnly(t *testing.T) {
 	}
 }
 
+// After a hand-off the link that looked becomes read only
+// (linked-folder-becomes-place PRD 23); another owner's narrows nothing.
+func TestFolderAgentPlaces_NarrowLinkMakesTheHandedOffLinkReadOnly(t *testing.T) {
+	b, store, dirs := linkedLookBuilder(t)
+	// A grant opens only the folder itself, never a path through a symlink.
+	night, err := filepath.EvalSymlinks(dirs["Night Drive"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs["Night Drive"] = night
+	if err := store.Update("studio", func(ws *workspace.Workspace) error {
+		for i := range ws.DirectoryReferences {
+			if ws.DirectoryReferences[i].ID == "night" {
+				ws.DirectoryReferences[i].Path = night
+			}
+		}
+		ws.MCPBindings = []workspace.MCPBinding{{ID: "files", ServerName: "filesystem", Alias: workspace.WorkspaceFilesBindingAlias, Enabled: true,
+			Config: map[string]any{"linked_folders": map[string]any{"night": map[string]any{"path": night}}}}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if ws, _ := store.Get("studio"); !ws.AgentsCanChangeFolder(dirs["Night Drive"]) {
+		t.Fatal("the fixture's link is not writable")
+	}
+	places := folderAgentPlaces{builder: b}
+	if places.NarrowLink(t.Context(), "someone else", "studio", "night") {
+		t.Fatal("another owner narrowed the link")
+	}
+	if !places.NarrowLink(t.Context(), userprofile.LocalUserID, "studio", "night") {
+		t.Fatal("the link is still writable")
+	}
+	if ws, _ := store.Get("studio"); ws.AgentsCanChangeFolder(dirs["Night Drive"]) || ws.HasLinkedFolderWrite("night") {
+		t.Fatal("the narrowed link still grants write access")
+	}
+	if _, err := store.Get("studio"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLinkedLookFolder_OnlyAnOrdinaryLinkAndItsIdentity(t *testing.T) {
 	b, _, dirs := linkedLookBuilder(t)
 	owner := userprofile.LocalUserID

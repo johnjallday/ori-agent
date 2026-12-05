@@ -43,13 +43,17 @@ func rebaseWorkspaceFolderReferences(
 		return refs, bindings, false
 	}
 
-	// The moved folder is only Ori's sidecar. In particular, do not use the
-	// name-keyed fallback: an anchor often has the same basename as its sidecar.
+	normalizedOld := cleanWorkspaceSyncPath(oldPath)
+	// An anchored workspace's moved folder is Ori's sidecar: never use the
+	// name-keyed fallback (an anchor often has the same basename as its
+	// sidecar) and never add a default reference or connection. A workspace
+	// that became a linked folder's place still keeps its own folder there
+	// (linked-folder-becomes-place PRD 9): what points inside the moved folder
+	// follows it, and the anchor, outside it, is untouched.
 	if id.isAnchored {
+		rebaseInsideMovedFolder(refs, bindings, normalizedOld, normalizedNew, now)
 		return refs, bindings, true
 	}
-
-	normalizedOld := cleanWorkspaceSyncPath(oldPath)
 	folderSlug := strings.TrimSpace(id.folderSlug)
 	newBaseName := filepath.Base(normalizedNew)
 	// Groups keep their linked folder and MCP roots scoped to their own content
@@ -127,6 +131,33 @@ func rebaseWorkspaceFolderReferences(
 	}
 
 	return refs, bindings, true
+}
+
+// rebaseInsideMovedFolder moves the references and filesystem roots at or
+// inside oldPath to the same place under newPath, in place, and leaves every
+// other reference, root and grant as it was.
+func rebaseInsideMovedFolder(refs []agentworkspace.DirectoryReference, bindings []agentworkspace.MCPBinding, oldPath, newPath string, now time.Time) {
+	if oldPath == "" || newPath == "" {
+		return
+	}
+	for i := range refs {
+		if rewritten, ok := rewriteWorkspaceContentPath(cleanWorkspaceSyncPath(refs[i].Path), oldPath, newPath); ok {
+			refs[i].Path, refs[i].UpdatedAt = rewritten, now
+		}
+	}
+	for i := range bindings {
+		roots := workspaceMCPBindingRoots(bindings[i])
+		changed := false
+		for j, root := range roots {
+			if rewritten, ok := rewriteWorkspaceContentPath(cleanWorkspaceSyncPath(root), oldPath, newPath); ok {
+				roots[j], changed = rewritten, true
+			}
+		}
+		if changed {
+			bindings[i].Config["roots"] = roots
+			bindings[i].UpdatedAt = now
+		}
+	}
 }
 
 // workspaceReferenceNameFor picks the display name for a directory reference:

@@ -24,6 +24,10 @@ type LinkedSetupCandidate struct {
 	ReferenceID string `json:"reference_id"`
 	Name        string `json:"name"`
 	Path        string `json:"path"`
+	// AgentsChange says the workspace's agents can change files in the folder
+	// now. Setting Filing up there ends that, and the review says so
+	// (linked-folder-becomes-place PRD 42).
+	AgentsChange bool `json:"agents_change,omitempty"`
 }
 
 type LinkedSetupReview struct {
@@ -217,7 +221,7 @@ func (s *Service) reviewSetup(workspaceID, ownerUserID, referenceID, selectedPat
 			continue
 		}
 		review.Candidates = append(review.Candidates, LinkedSetupCandidate{
-			ReferenceID: ref.ID, Name: ref.Name, Path: candidatePath,
+			ReferenceID: ref.ID, Name: ref.Name, Path: candidatePath, AgentsChange: ws.AgentsCanChangeFolder(candidatePath),
 		})
 	}
 	if selectedPath != "" {

@@ -150,8 +150,12 @@ type SetupReceipt struct {
 	// Hired are the agents the run hired, by name.
 	Hired []string `json:"hired,omitempty"`
 	// Place is the workspace a linked folder became the own folder of, through
-	// the hire card (link-folder-look); the link that looked stays as it was.
-	Place *WorkspaceRef `json:"place,omitempty"`
+	// the hire card (link-folder-look). PlaceLink is what became of the link
+	// that looked: PlaceLinkReadOnly, or PlaceLinkWritable when it could not be
+	// made read only (linked-folder-becomes-place PRD 23–25); empty on an
+	// earlier hand-off's receipt, whose link stayed as it was (PRD 35).
+	Place     *WorkspaceRef `json:"place,omitempty"`
+	PlaceLink string        `json:"place_link,omitempty"`
 	// Listed songs on the Home's shelf, the noun for them, and the folders
 	// holding songs no listing reached.
 	LibraryRootID  string `json:"library_root_id,omitempty"`
@@ -160,6 +164,12 @@ type SetupReceipt struct {
 	ListedNoun     string `json:"listed_noun,omitempty"`
 	Unreached      int    `json:"unreached,omitempty"`
 }
+
+// What became of the link a folder was handed off from.
+const (
+	PlaceLinkReadOnly = "read_only"
+	PlaceLinkWritable = "writable"
+)
 
 // Bounds of a receipt: a run installs a few plugins and hires a few agents;
 // a group has at most GroupMaxMembers members.
@@ -211,6 +221,9 @@ func (r *SetupReceipt) Clean() *SetupReceipt {
 	if r.Place != nil {
 		if place, ok := ref(*r.Place); ok {
 			out.Place = &place
+			if r.PlaceLink == PlaceLinkReadOnly || r.PlaceLink == PlaceLinkWritable {
+				out.PlaceLink = r.PlaceLink
+			}
 		}
 	}
 	for _, m := range r.Members {
@@ -260,6 +273,38 @@ type Record struct {
 	// PlaceOffered says a linked folder of many projects may be handed to the
 	// hire card for a place of its own right now. Read each time, never stored.
 	PlaceOffered bool `json:"-"`
+	// BecomeOffered says the workspace itself may become that folder's place
+	// right now: it is its only folder (linked-folder-becomes-place PRD 2).
+	// LinkWritable says agents can change files in the folder through its link.
+	// PlaceName is the name a workspace of its own would get. RenameTo,
+	// ManagerFrom and ManagerTo are the rename tick under the become step ("" when
+	// it is not offered). All read each time, never stored.
+	BecomeOffered bool `json:"-"`
+	// NoGroup: the workspace may not become a group (its members would nest
+	// too deep), so the group step is not offered. Read each time.
+	NoGroup      bool   `json:"-"`
+	LinkWritable bool   `json:"-"`
+	PlaceName    string `json:"-"`
+	RenameTo     string `json:"-"`
+	ManagerFrom  string `json:"-"`
+	ManagerTo    string `json:"-"`
+	// BecameFrom names the link this workspace's own record was a linked
+	// folder's report under, until the workspace became that folder's place;
+	// LinkWitness then holds the folder's identity at that press, rechecked
+	// before every walk and setup. It grants nothing.
+	BecameFrom string `json:"became_from,omitempty"`
+	// SeededFrom is the look a hand-off's record was carried over from: the
+	// first workspace and the agent that looked there (PRD 27, 28).
+	SeededFrom *LookSource `json:"seeded_from,omitempty"`
+	// CarriedOver says the report is the first look's, carried over by becoming
+	// or a hand-off: Ori's default plan is shown and nobody waits for a model
+	// until Look further, which clears it (PRD 15, 17, 29).
+	CarriedOver bool `json:"carried_over,omitempty"`
+	// KeepsToolbox: Set it up and Look further never pin or release the lead's
+	// first-look Toolbox, so write access the folder has is never narrowed as a
+	// side effect (PRD 43). Set for a workspace that became a folder's place and
+	// for a hand-off made with write access.
+	KeepsToolbox bool `json:"keeps_toolbox,omitempty"`
 	// Current trusted identity is projected at runtime, never persisted.
 	RootPolicy    folderlook.RootPolicy `json:"-"`
 	PolicyBinding string                `json:"-"`
@@ -592,6 +637,21 @@ func (s *Store) Delete(key RecordKey) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	path, err := s.path(key)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// removeOwn removes the workspace's own record: only a became record whose
+// press did not commit (linked-folder-becomes-place).
+func (s *Store) removeOwn(workspaceID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	path, err := s.path(RecordKey{WorkspaceID: workspaceID})
 	if err != nil {
 		return err
 	}

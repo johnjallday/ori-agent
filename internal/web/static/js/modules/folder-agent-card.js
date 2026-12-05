@@ -67,7 +67,20 @@ export function folderAgentCardView(card) {
     action: String(card.action || 'Hire & build'),
     actionExisting: String(card.action_existing || 'Assign & build'),
     note: String(card.note || ''),
-    hire: folderAgentHireView(card.hire, card.folder_name)
+    hire: folderAgentHireView(card.hire, card.folder_name),
+    // A hand-off from a link agents could change: one line, ticked, that
+    // gives the new workspace the same access (linked-folder-becomes-place
+    // PRD 44). null when the first link was read only.
+    write: card.write?.folder
+      ? {
+          folder: String(card.write.folder),
+          line: String(card.write.line || `Let its agents change files in ${card.write.folder}`),
+          off: String(
+            card.write.off || `After this, no agent can change files in ${card.write.folder}.`
+          ),
+          checked: card.write.checked !== false
+        }
+      : null
   };
 }
 
@@ -223,6 +236,11 @@ export function folderAgentReportView(view) {
     modelSentence: String(view.model_sentence || ''),
     nextFolders: Array.isArray(view.next_folders) ? view.next_folders.map(String) : [],
     failure: String(view.failure || ''),
+    // The ticket that keeps the group and Home steps from starting, said before
+    // the press (linked-folder-becomes-place PRD 18).
+    ticketOpen: String(view.ticket_open || ''),
+    // Whose look a hand-off's report was carried over from (PRD 28).
+    lookedIn: String(view.looked_in || ''),
     actions: [],
     plan: null,
     setup: null,
@@ -316,10 +334,18 @@ export function folderAgentReportView(view) {
     out.title = `${agent} could not finish looking around ${folder}`;
   } else if (out.state === 'setting_up') {
     out.title = `Setting up ${out.workspace}`;
+  } else if (out.state === 'set_up' && out.link && view.setup?.receipt?.place) {
+    // A linked folder handed to a workspace of its own: its receipt is about
+    // the folder, not the workspace it is linked to (PRD 24).
+    out.title = `${folder} has a workspace of its own`;
   } else if (out.state === 'set_up') {
     out.title = view.filing_permission_required
       ? `${agent} is hired. One step left: allow filing.`
       : `${out.workspace} is set up`;
+  } else if (view.looked_in) {
+    // A hand-off's report, carried over from the first workspace's look: it
+    // never says this lead looked (linked-folder-becomes-place PRD 28).
+    out.title = String(view.looked_in);
   } else {
     out.title = `${agent} looked around ${folder}`;
   }
@@ -407,8 +433,11 @@ function receiptView(receipt) {
   const strings = list => (Array.isArray(list) ? list.map(String).filter(Boolean) : []);
   return {
     installed: strings(receipt.installed),
-    // The workspace a linked folder became the own folder of (link-folder-look).
+    // The workspace a linked folder became the own folder of (link-folder-look),
+    // and what became of the link that looked: "read_only" or "writable"
+    // (linked-folder-becomes-place PRD 23–25); '' for an earlier hand-off.
     place: refView(receipt.place),
+    placeLink: ['read_only', 'writable'].includes(receipt.place_link) ? receipt.place_link : '',
     home: refView(receipt.home),
     homeCreated: Boolean(receipt.home_created),
     group: Boolean(receipt.group),
@@ -455,11 +484,19 @@ export function folderAgentReceiptRows(view) {
     row('Listed', words.join(' · '));
   }
   if (receipt.place) {
-    // A linked folder handed to the hire card: it has a place of its own, and
-    // the workspace it is linked to keeps its link (PRD 28).
+    // A linked folder handed to a workspace of its own: the receipt says so,
+    // and what the link that looked can do now (linked-folder-becomes-place
+    // PRD 24, 25). An earlier hand-off's receipt left its link as it was and
+    // says nothing about it (PRD 35).
+    const link =
+      receipt.placeLink === 'read_only'
+        ? ' This link is now read only.'
+        : receipt.placeLink === 'writable'
+          ? ' This link is still writable.'
+          : '';
     row(
       'Placed',
-      `${view.folder} has a place of its own: ${receipt.place.name}`,
+      `${view.folder} has a workspace of its own: ${receipt.place.name}.${link}`,
       receipt.place.route ? { text: `Open ${receipt.place.name}`, href: receipt.place.route } : null
     );
     return rows;
@@ -1139,14 +1176,33 @@ export function renderFolderAgentCard(
   const actions = el(doc, 'div', 'folder-agent-card__actions');
   start.type = 'button';
   start.dataset.folderAgentAction = 'start';
-  start.addEventListener('click', () =>
-    onStart?.(String(input.value || ''), start, folderAgentHireChoice(view.hire))
-  );
+  start.addEventListener('click', () => {
+    const choice = folderAgentHireChoice(view.hire) || {};
+    if (view.write) choice.write = view.write.checked;
+    onStart?.(String(input.value || ''), start, choice);
+  });
   actions.append(start);
   card.append(title);
   if (view.purpose) card.append(el(doc, 'p', 'folder-agent-card__purpose', view.purpose));
   card.append(label);
   if (hire) card.append(hire);
+  if (view.write) {
+    // Ticked: the new workspace's agents can change files there, as the first
+    // link's could. Unticked, the card says nobody can afterwards.
+    const write = el(doc, 'label', 'folder-agent-card__write');
+    const box = doc.createElement('input');
+    box.type = 'checkbox';
+    box.checked = view.write.checked;
+    box.dataset.handoffWrite = 'true';
+    const off = el(doc, 'p', 'folder-agent-card__note', view.write.off);
+    off.hidden = view.write.checked;
+    box.addEventListener('change', () => {
+      view.write.checked = box.checked;
+      off.hidden = box.checked;
+    });
+    write.append(box, el(doc, 'span', '', ` ${view.write.line}`));
+    card.append(write, off);
+  }
   card.append(note, actions);
   if (error) {
     const alert = el(doc, 'p', 'folder-agent-card__error', error);
@@ -1442,15 +1498,23 @@ function renderPlan(
         };
   if (plan) {
     section.dataset.planSource = plan.source;
+    // A linked folder of many projects: one host line on why it gets a place,
+    // under the agent's sentence, whoever chose the steps (PRD 31).
+    const placeReason =
+      phase === 'plan' && plan.placeReason
+        ? el(doc, 'p', 'folder-agent-card__degraded', plan.placeReason)
+        : null;
     if (plan.source === 'agent' && plan.words) {
       const verb = phase === 'plan' ? 'recommends' : 'recommended';
       section.append(el(doc, 'h4', 'folder-agent-card__heading', `${view.agent} ${verb}`));
+      if (placeReason) section.append(placeReason);
       section.append(renderWords(doc, plan));
       // Ori ran the tools ahead of the agent's order; its words stand as written.
       if (plan.reorderNote)
         section.append(el(doc, 'p', 'folder-agent-card__degraded', plan.reorderNote));
     } else if (phase === 'plan') {
       section.append(el(doc, 'h4', 'folder-agent-card__heading', 'Steps'));
+      if (placeReason) section.append(placeReason);
       if (plan.defaultReason)
         section.append(el(doc, 'p', 'folder-agent-card__degraded', plan.defaultReason));
       if (plan.words) section.append(renderWords(doc, plan));
@@ -1631,6 +1695,28 @@ function renderPlan(
     if (phase === 'plan' && isChosen && row.handle === 'remember-folder') {
       const entry = (plan?.steps || []).find(step => step.handle === 'remember-folder')?.why;
       if (entry) body.append(el(doc, 'span', 'folder-agent-card__line-detail', entry));
+    }
+    // Becoming a linked folder's place: one tick under the step, while it is
+    // ticked and only when the names differ, ticked by default
+    // (linked-folder-becomes-place PRD 8). The names are the host's; the press
+    // sends only whether to rename. The choice outlives the card's redraws.
+    if (phase === 'plan' && isChosen && row.handle === 'become' && plan.become?.renameTo) {
+      const become = plan.become;
+      const label = el(doc, 'label', 'folder-agent-card__become-rename');
+      const box = doc.createElement('input');
+      box.type = 'checkbox';
+      box.checked = view.becomeRename !== false;
+      box.disabled = !selecting;
+      box.dataset.becomeRename = 'true';
+      box.addEventListener('change', () => {
+        view.becomeRename = box.checked;
+      });
+      const words =
+        become.managerFrom && become.managerTo
+          ? `Rename it ${become.renameTo}, and ${become.managerFrom} to ${become.managerTo}`
+          : `Rename it ${become.renameTo}`;
+      label.append(box, el(doc, 'span', '', ` ${words}`));
+      body.append(label);
     }
     if (row.label) body.append(el(doc, 'span', 'folder-agent-card__tool-label', row.label));
     const installing = isChosen ? installsOf.get(row.handle) || 0 : 0;
@@ -2579,8 +2665,13 @@ export function renderFolderAgentReport(
   const onTick = (handle, checked, excludes) => {
     if (checked) {
       selected.add(handle);
-      // The owner's latest tick wins over a step it cannot run with.
-      if (excludes) selected.delete(excludes);
+      // The owner's latest tick wins over every step it cannot run with: the
+      // one it is the alternative of, and, where three exclude one another (a
+      // linked folder's place, its hand-off and its tools), the others too.
+      const step = (view.plan?.steps || []).find(item => item.handle === handle);
+      [excludes, ...(step?.excludesAlso || [])].forEach(other => {
+        if (other) selected.delete(other);
+      });
     } else selected.delete(handle);
     return refreshPlan();
   };
@@ -2639,6 +2730,10 @@ export function renderFolderAgentReport(
     }
   };
   if (!compact) card.append(el(doc, 'h3', 'folder-agent-card__title', view.title));
+  // In the balloon the header names the speaker, the new lead: a report
+  // carried over from another workspace's look still says whose look it was
+  // (linked-folder-becomes-place PRD 28).
+  else if (view.lookedIn) card.append(el(doc, 'p', 'folder-agent-card__degraded', view.lookedIn));
   if (view.state === 'looking' && compact) {
     card.append(el(doc, 'p', 'folder-agent-card__workspace', `Workspace ${view.workspace}`));
     if (view.nested) card.append(el(doc, 'p', 'folder-agent-card__note', view.nested));
@@ -3000,6 +3095,11 @@ export function renderFolderAgentReport(
     );
   if (view.songsOffer) card.append(songsOfferSection(doc, view.songsOffer, onAction));
   if (view.goalOffer) card.append(goalOfferSection(doc, view.goalOffer, onAction));
+  // A running or waiting ticket keeps the group and Home steps from starting:
+  // said above the button, before the press (linked-folder-becomes-place
+  // PRD 18).
+  if (view.ticketOpen && view.actions.some(action => action.id === 'set_up'))
+    card.append(el(doc, 'p', 'folder-agent-card__degraded', view.ticketOpen));
   if (view.actions.length) {
     const actions = el(doc, 'div', 'folder-agent-card__actions');
     view.actions.forEach((action, index) => {
@@ -3449,18 +3549,20 @@ function safeSourceURL(value) {
   return /^https:\/\/[^\s"'<>\\]+$/.test(url) ? url : '';
 }
 
-// HANDOFF_LABELS are a linked folder's main button when its plan hands the
-// folder to another surface instead of a setup run (link-folder-look).
+// HANDOFF_LABELS are a linked folder's main button when its plan does
+// something other than a setup run (link-folder-look): each names its result
+// (linked-folder-becomes-place PRD 7, 21, 30).
 const HANDOFF_LABELS = {
-  place: 'Continue to the hire card',
-  filing: 'Review station build'
+  become: plan => `Make ${plan?.become?.workspace || 'this workspace'} its place`,
+  place: () => 'Create its own workspace…',
+  filing: () => 'Review station build'
 };
 
 // folderAgentSetUpLabel is the primary button's words for a plan (PRD FR20):
 // "Install plugins & set up" while the ticked steps install plugins, else
 // "Set it up". Every surface that offers the action uses it.
 export function folderAgentSetUpLabel(plan) {
-  if (HANDOFF_LABELS[plan?.handoff]) return HANDOFF_LABELS[plan.handoff];
+  if (HANDOFF_LABELS[plan?.handoff]) return HANDOFF_LABELS[plan.handoff](plan);
   const n = plan?.installs?.length || 0;
   return n > 0 ? 'Install plugins & set up' : ACTION_LABELS.set_up;
 }
@@ -3538,9 +3640,23 @@ function planView(plan) {
         why: String(step.why || ''),
         label: String(step.label || ''),
         chosen: Boolean(step.chosen),
-        excludes: String(step.excludes || '')
+        excludes: String(step.excludes || ''),
+        excludesAlso: (Array.isArray(step.excludes_also) ? step.excludes_also : []).map(String)
       }))
-      .filter(step => step.handle)
+      .filter(step => step.handle),
+    // The host's one line on why a linked folder of many projects gets a place
+    // (linked-folder-becomes-place PRD 31), shown whoever chose the steps.
+    placeReason: String(plan.place_reason || ''),
+    // What becoming changes while it is offered: the workspace the button
+    // names, and the rename tick under the step.
+    become: plan.become
+      ? {
+          workspace: String(plan.become.workspace || ''),
+          renameTo: String(plan.become.rename_to || ''),
+          managerFrom: String(plan.become.manager_from || ''),
+          managerTo: String(plan.become.manager_to || '')
+        }
+      : null
   };
 }
 
@@ -3922,7 +4038,12 @@ export async function mountWorkspaceFolderAgent(
     openPlace = true,
     navigate,
     openDelayMs,
-    presenter
+    presenter,
+    // onOwnPage: the host is on this workspace's own page, where the card
+    // offers no "Open" of the workspace it is already in
+    // (linked-folder-becomes-place PRD 34). A run watched to its end still
+    // opens the place.
+    onOwnPage = false
   } = {}
 ) {
   if (!host || !workspaceID) return null;
@@ -4010,6 +4131,7 @@ export async function mountWorkspaceFolderAgent(
     if (staleView(current)) return;
     latestRaw = current;
     const view = folderAgentReportView(current);
+    if (onOwnPage && view && view.workspaceID === workspaceID) view.route = '';
     const onAction = async (action, button, extra) => {
       // One write at a time for the workspace: a second press while one is in
       // flight (a double click, or a card redrawn under the first) is dropped.

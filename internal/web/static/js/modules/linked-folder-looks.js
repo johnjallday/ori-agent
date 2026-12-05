@@ -6,10 +6,12 @@
 import {
   FOLDER_AGENT_ENDPOINT,
   folderAgentLive,
+  folderAgentOpeningLine,
   folderAgentRecordPath,
   folderAgentReportView,
   followFolderAgent,
   mountFolderAgentChoice,
+  openFolderAgentPlace,
   postFolderAgentAction,
   renderFolderAgentReport
 } from './folder-agent-card.js';
@@ -130,8 +132,14 @@ export function linkedLooksRecommendFiling(views) {
   );
 }
 
-/** The building's sign while its folder's look has something to say, or ''. */
+/**
+ * The building's sign while its folder's look has something to say, or once
+ * the folder has a workspace of its own ("Has its own workspace",
+ * linked-folder-becomes-place PRD 24), or ''.
+ */
 export function linkedLookSign(view) {
+  if (view?.link && view.state === 'set_up' && view.setup?.receipt?.place)
+    return 'Has its own workspace';
   return linkedLookWords(view)?.sign || '';
 }
 
@@ -300,24 +308,61 @@ export async function fetchPlaceCard(view, fetchImpl = globalThis.fetch) {
     });
     const payload = await response.json().catch(() => ({}));
     if (response.ok && payload?.card) return { card: payload.card };
-    return { error: String(payload?.error || 'The hire card could not be opened.') };
+    return {
+      error: String(
+        payload?.error || 'Its own workspace could not be prepared. Nothing was created.'
+      )
+    };
   } catch {
-    return { error: 'The hire card could not be opened right now.' };
+    return { error: 'Its own workspace could not be prepared right now. Nothing was created.' };
+  }
+}
+
+/**
+ * Makes the workspace the linked folder's place (linked-folder-becomes-place
+ * PRD 7). The request names the report and whether to rename; the folder and
+ * the names are the host's. {view} is the workspace's own report on success;
+ * {error, view} on a refusal, with the report as it now is when the host sent
+ * one (a second folder linked since: redrawn with the hand-off, PRD 5).
+ */
+export async function postBecomePlace(view, { rename = false } = {}, fetchImpl = globalThis.fetch) {
+  try {
+    const response = await fetchImpl(`${folderAgentRecordPath(view)}/become`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ rename: Boolean(rename) })
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (response.ok && payload?.folder_agent) return { view: payload.folder_agent };
+    return {
+      error: String(payload?.error || 'This workspace could not become its place.'),
+      view: payload?.folder_agent || null
+    };
+  } catch {
+    return { error: 'This workspace could not become its place right now.' };
   }
 }
 
 /**
  * Opens one linked folder's report card over the Map: the same card the fed
  * path shows, its actions posted to the folder's own report. A run it starts
- * is followed in place. A plan that hands the folder elsewhere does that
- * instead of a setup run: a place of its own opens the existing hire card
- * here (PRD 26), Filing opens Filing's own review through onFiling(link,
- * trigger) (PRD 24). onChange runs after each action and when a followed run
- * ends. Returns the dialog.
+ * is followed in place. A plan that does something other than a setup run
+ * does that instead: becoming the folder's place turns this card into the
+ * workspace's own report (linked-folder-becomes-place PRD 15), a place of its
+ * own opens the existing hire card here (PRD 26), Filing opens Filing's own
+ * review through onFiling(link, trigger) (PRD 24). onChange runs after each
+ * action and when a followed run ends. Returns the dialog.
  */
 export function openLinkedReport(
   raw,
-  { doc = document, trigger, onChange, onFiling, fetchImpl } = {}
+  {
+    doc = document,
+    trigger,
+    onChange,
+    onFiling,
+    fetchImpl,
+    openPlace = view => openFolderAgentPlace(view)
+  } = {}
 ) {
   const fetcher = fetchImpl || globalThis.fetch;
   doc.querySelector?.('dialog.linked-look-report')?.remove();
@@ -352,7 +397,9 @@ export function openLinkedReport(
     let active = true;
     const intro = doc.createElement('p');
     intro.className = 'folder-agent-card__note';
-    intro.textContent = `Hire & build gives ${view.folder} a workspace of its own. ${view.workspace} keeps its link.`;
+    // What the press does, never which screen comes next
+    // (linked-folder-becomes-place PRD 22, 30).
+    intro.textContent = `Hire & build gives ${view.folder} a workspace of its own. ${view.workspace} keeps a read-only link to it.`;
     const hireHost = doc.createElement('div');
     const back = doc.createElement('button');
     back.type = 'button';
@@ -371,16 +418,46 @@ export function openLinkedReport(
       onStarting: busy => {
         back.disabled = busy;
       },
-      onStarted: () => {
-        // The folder has a place of its own: this report is now its receipt.
+      onStarted: created => {
+        // The folder has a place of its own: this report is now its receipt,
+        // and the person goes to the new workspace at once, its report ready
+        // (linked-folder-becomes-place PRD 26).
+        active = false;
         back.remove();
         onChange?.();
+        const opening = doc.createElement('p');
+        opening.className = 'folder-agent-card__opening';
+        opening.setAttribute('role', 'status');
+        opening.textContent = folderAgentOpeningLine(created);
+        host.replaceChildren(opening);
+        openPlace(created);
       }
     });
     hireHost.querySelector?.('.folder-agent-card__brief')?.focus?.();
     if (button?.isConnected) button.disabled = false;
   };
+  // Becoming the folder's place: the same card then shows the workspace's own
+  // report, at once; nothing is looked at again (PRD 15–17).
+  const become = async (view, current, button) => {
+    const rename = Boolean(host.querySelector?.('[data-become-rename]')?.checked);
+    const result = await postBecomePlace(view, { rename }, fetcher);
+    if (!dialog.isConnected) return;
+    if (result.error) {
+      draw(result.view || current, result.error);
+      if (button?.isConnected) button.disabled = false;
+      onChange?.();
+      return;
+    }
+    const next = result.view;
+    dialog.dataset.linkedLook = '';
+    // A rename that did not happen is said in one sentence; the folder is the
+    // place either way (PRD 14).
+    draw(next, String(next?.notice || ''));
+    follow(next);
+    onChange?.(next);
+  };
   const handOff = async (view, current, button) => {
+    if (view.plan?.handoff === 'become') return become(view, current, button);
     if (view.plan?.handoff === 'place') return showPlace(view, current, button);
     // Filing's review is where the person allows Filing; this report stays.
     dialog.close();
@@ -391,6 +468,10 @@ export function openLinkedReport(
   const draw = (current, error = '') => {
     const view = folderAgentReportView(current);
     if (!view) return;
+    // The report is over this workspace's own Map: it offers no "Open" of the
+    // workspace it is already in (linked-folder-becomes-place PRD 34). A
+    // hand-off's receipt still opens the new workspace.
+    view.route = '';
     host.replaceChildren(
       renderFolderAgentReport(view, doc, {
         error,

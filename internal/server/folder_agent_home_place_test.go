@@ -40,7 +40,7 @@ func TestPlaceFolderWorkspaceInHome_PromotesInPlace(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(anchored, "Album-1.rpp"), []byte("project"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := placeFolderWorkspaceInHome(store, folder.ID, home.ID); err != nil {
+	if err := placeFolderWorkspaceInHome(store, folder.ID, home.ID, nil); err != nil {
 		t.Fatal(err)
 	}
 	placed, err := store.Get(folder.ID)
@@ -57,7 +57,7 @@ func TestPlaceFolderWorkspaceInHome_PromotesInPlace(t *testing.T) {
 		t.Fatalf("promotion touched the anchored folder: %v %v", entries, err)
 	}
 	// A second run of the same step is a no-op.
-	if err := placeFolderWorkspaceInHome(store, folder.ID, home.ID); err != nil {
+	if err := placeFolderWorkspaceInHome(store, folder.ID, home.ID, nil); err != nil {
 		t.Fatalf("placing again: %v", err)
 	}
 }
@@ -72,7 +72,7 @@ func TestPlaceFolderWorkspaceInHome_RefusedPromotionStillPlaces(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := placeFolderWorkspaceInHome(store, folder.ID, home.ID); err != nil {
+	if err := placeFolderWorkspaceInHome(store, folder.ID, home.ID, nil); err != nil {
 		t.Fatalf("a refused promotion failed the Home step: %v", err)
 	}
 	placed, err := store.Get(folder.ID)

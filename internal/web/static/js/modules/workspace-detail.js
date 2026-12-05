@@ -686,7 +686,7 @@ export class WorkspaceDetailPage {
     mountWorkspaceFolderAgent(
       document.getElementById('workspaceFolderAgentReport'),
       this.workspaceId,
-      { isActive: () => !this._destroyed, presenter: this.commanderPresenter }
+      { isActive: () => !this._destroyed, presenter: this.commanderPresenter, onOwnPage: true }
     );
     this.watchLinkedLooks();
     // Give work… on the Agents page arrives here with the agent named; its
@@ -789,12 +789,36 @@ export class WorkspaceDetailPage {
       trigger: trigger || document.activeElement,
       // The Filing step opens Filing's own review for this folder (PRD 24).
       onFiling: (dirId, opener) => window.workspaceCommand?.buildFilingFor?.(dirId, opener),
-      onChange: () => {
+      onChange: next => {
         void this.linkedLooks?.refresh();
         void this.loadTasks?.();
+        // The workspace became the folder's place: its own report now speaks
+        // where a fed workspace's does (linked-folder-becomes-place PRD 20).
+        if (next?.workspace_id === this.workspaceId && !next.link) this.followFolderPlace(next);
       }
     });
     return true;
+  }
+
+  // followFolderPlace brings the page to a workspace that just became a linked
+  // folder's place: its address (a rename moves it, PRD 13), its folder shape,
+  // and its own report on the Map, the Commander card and Next action.
+  followFolderPlace(view) {
+    const route = String(view?.route || '');
+    if (route.startsWith('/workspaces/') && window.location?.pathname !== route) {
+      window.history?.replaceState?.(
+        window.history.state,
+        '',
+        route + (window.location?.search || '')
+      );
+    }
+    void this.loadWorkspace();
+    void this.loadDirectories?.();
+    mountWorkspaceFolderAgent(
+      document.getElementById('workspaceFolderAgentReport'),
+      this.workspaceId,
+      { isActive: () => !this._destroyed, presenter: this.commanderPresenter, onOwnPage: true }
+    );
   }
 
   // noteFolderAgentView hears each view of the folder agent the page already
@@ -17224,7 +17248,14 @@ export class WorkspaceDetailPage {
       heading: 'Relink anchored folder',
       workspaceId,
       title: 'Relink anchored folder',
-      copy: 'Choose the folder at its new location. Ori’s notes and settings stay in their separate folder. Access is not widened. If Filing manages this folder, old pending approvals are cleared and monitoring needs a fresh decision.',
+      copy:
+        'Choose the folder at its new location. Ori’s notes and settings stay in their separate folder. Access is not widened. If Filing manages this folder, old pending approvals are cleared and monitoring needs a fresh decision.' +
+        // A workspace that became a linked folder's place may still let agents
+        // change files in it; relinking ends that (linked-folder-becomes-place
+        // PRD 42).
+        (directory.access === 'write'
+          ? ` After this, agents can no longer change files in ${directory.name || 'this folder'}.`
+          : ''),
       onSelect: select,
       onChoose: async () => {
         const response = await fetch('/api/folder-picker/select-path', {

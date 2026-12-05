@@ -132,7 +132,9 @@ func (s *Service) effectiveRecord(rec *Record) *Record {
 		// A linked folder never joins or becomes a Home (link-folder-look); a
 		// folder of many projects may be handed to the hire card instead.
 		copy.Candidates = withoutHomeProviders(copy.Candidates)
-		copy.PlaceOffered = s.placeOffered(&copy, copy.Facts)
+		s.projectPlace(context.Background(), &copy)
+	} else if s.deps.GroupAllowed != nil {
+		copy.NoGroup = !s.deps.GroupAllowed(rec.WorkspaceID)
 	}
 	// Read on the copy only, on every plan build, so the card, the digest it
 	// carries and the check just before the run all see the same model.

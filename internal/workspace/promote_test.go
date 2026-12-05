@@ -60,6 +60,60 @@ func TestPromoteWorkspaceToGroup_InPlaceAndIdempotent(t *testing.T) {
 	}
 }
 
+// A workspace that became a linked folder's place keeps its own folder and its
+// write access when it becomes a group: its own file connection and reference
+// reach files/ and notes/ (never sub-workspaces/), and the grant on its
+// anchored folder stands (linked-folder-becomes-place PRD 18, 43).
+func TestPromoteWorkspaceToGroup_ScopesAManagedFolderAndKeepsTheAnchorWritable(t *testing.T) {
+	st, err := NewFileStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	saveWorkspaceUnder(t, st, "test", "test", "")
+	folder := mustFolderPath(t, st, "test")
+	anchor := filepath.Join(t.TempDir(), "Ori Music Demo")
+	if err := os.MkdirAll(anchor, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	anchor, _ = filepath.EvalSymlinks(anchor)
+	if err := st.Update("test", func(ws *Workspace) error {
+		ws.AgentInstances = []AgentInstance{{ID: "i-1", Name: "test Manager", NodeID: "n-1", EntryPoint: true}}
+		ws.MCPBindings = []MCPBinding{{ID: "files", ServerName: "filesystem", Alias: WorkspaceFilesBindingAlias, Enabled: true,
+			Config: map[string]any{"roots": []string{folder}}}}
+		ws.DirectoryReferences = []DirectoryReference{{ID: "own", WorkspaceID: "test", Name: "test", Path: folder}}
+		if _, err := ws.linkFolderForWriting(DirectoryReference{ID: "albums", WorkspaceID: "test", Name: "Ori Music Demo", Path: anchor}); err != nil {
+			return err
+		}
+		ws.SetSharedData(AnchorDirectoryReferenceIDKey, "albums")
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if ws, _ := st.Get("test"); !ws.AgentsCanChangeFolder(anchor) {
+		t.Fatal("the fixture's anchor is not writable")
+	}
+	if _, err := PromoteWorkspaceToGroup(st, "test"); err != nil {
+		t.Fatal(err)
+	}
+	ws, _ := st.Get("test")
+	files, notes := filepath.Join(folder, FilesDir), filepath.Join(folder, NotesDir)
+	roots := extractFilesystemRootsFromBinding(ws.MCPBindings[0])
+	if len(roots) != 2 || roots[0] != files || roots[1] != notes {
+		t.Fatalf("roots = %v", roots)
+	}
+	if !ws.AgentsCanChangeFolder(anchor) || !ws.HasLinkedFolderWrite("albums") {
+		t.Fatal("promotion took the anchored folder's write access")
+	}
+	if ws.AgentsCanChangeFolder(filepath.Join(folder, SubWorkspacesDir)) {
+		t.Fatal("the group's agents can change its members' folders")
+	}
+	own, _ := ws.GetDirectoryReference("own")
+	anchorRef, _ := ws.GetDirectoryReference("albums")
+	if own.Path != files || anchorRef.Path != anchor {
+		t.Fatalf("references: own %q anchor %q", own.Path, anchorRef.Path)
+	}
+}
+
 // failingUpdate simulates a crash between making sub-workspaces/ and the
 // kind change.
 type failingUpdate struct {

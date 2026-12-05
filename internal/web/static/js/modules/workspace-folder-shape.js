@@ -107,9 +107,28 @@ export function filesystemBindingSubtitle(item, workspace = {}) {
   const parts = [item.alias, shortenWorkspacePath(item.roots?.[0], workspace)].filter(Boolean);
   // Missing/null is legacy all-tools, never read-only. Unknown future tools
   // also cannot acquire a read-only label just because they aren't on a denylist.
-  if (Array.isArray(item.allowedTools) && item.allowedTools.every(tool => readTools.has(tool)))
+  // The anchored folder's own reading connection is not called read-only when
+  // agents can change files there through another (a folder handed off with
+  // write access; linked-folder-becomes-place PRD 40).
+  if (
+    Array.isArray(item.allowedTools) &&
+    item.allowedTools.every(tool => readTools.has(tool)) &&
+    !(item.alias === 'anchor-folder' && anchorWritable(workspace))
+  )
     parts.push('read-only');
   return parts.join(' · ');
+}
+
+// anchorWritable says agents can change files in the workspace's anchored
+// folder (its reference's access, as the host projects it).
+export function anchorWritable(workspace = {}) {
+  const id =
+    workspace?.anchor?.directory_reference_id ||
+    workspace?.shared_data?.anchor_directory_reference_id ||
+    '';
+  if (!id) return false;
+  const ref = (workspace.directory_references || []).find(entry => entry?.id === id);
+  return ref?.access === 'write';
 }
 
 export function anchoredDeletionCopy(workspace = {}) {

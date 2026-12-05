@@ -46,8 +46,12 @@ type Step struct {
 	// Default marks the steps of Ori's own plan, used when the agent names
 	// no step or has no model.
 	Default bool `json:"default,omitempty"`
-	// Excludes is the handle this step cannot run together with.
-	Excludes string `json:"excludes,omitempty"`
+	// Excludes is the handle this step cannot run together with: the step it
+	// is offered as the alternative of. ExcludesAlso names the other steps it
+	// cannot run with, where more than two exclude one another (a linked
+	// folder's place, its hand-off and its tools).
+	Excludes     string   `json:"excludes,omitempty"`
+	ExcludesAlso []string `json:"excludes_also,omitempty"`
 	// Tradeoff says in one line what the owner gives up by taking this step
 	// instead of the one it excludes, in the host's words with the tables'
 	// nouns. Only a step with an Excludes has one.

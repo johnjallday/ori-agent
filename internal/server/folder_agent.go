@@ -70,6 +70,18 @@ func (b *ServerBuilder) wireFolderAgent() {
 		LinkedLead:   b.linkedLookLead,
 		LinkedFolder: b.linkedLookFolder,
 		LinkedLinks:  b.linkedLookLinks,
+		Places:       folderAgentPlaces{builder: b},
+		OpenTicket: func(id string) (string, bool, bool) {
+			ws, err := b.workspaceStore.Get(id)
+			if err != nil {
+				return "", false, false
+			}
+			return workspace.OpenTicket(ws)
+		},
+		GroupAllowed: func(id string) bool {
+			store, ok := b.workspaceStore.(workspace.PromoteStore)
+			return !ok || workspace.CanBecomeGroup(store, id)
+		},
 		ReleasedAdviceReceipt: func(ctx context.Context, owner, id, agent, link string) bool {
 			return b.sessionHandler != nil && b.sessionHandler.ReleasedDocumentsAdviceReceipt(ctx, owner, id, agent, link)
 		},
@@ -243,6 +255,11 @@ func (b *ServerBuilder) folderAgentTodayItems(ctx context.Context, userID string
 			working = append(working, item)
 		case folderagent.StateReported:
 			item.Kind, item.State, item.Title = "folder_agent_report", "finished", view.AgentName+" looked around "+view.FolderName
+			if view.LookedIn != "" {
+				// Carried over from another workspace's look: never says this
+				// lead looked (linked-folder-becomes-place PRD 28).
+				item.Title = view.LookedIn
+			}
 			item.Detail, item.Actions = view.FactsLine, view.Actions
 			needs = append(needs, item)
 		case folderagent.StateFailed:

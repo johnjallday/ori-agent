@@ -103,6 +103,10 @@ type Hire struct {
 	Model     string
 	Mandate   string
 	Character string
+	// Write is the hand-off card's "Let its agents change files in <folder>"
+	// tick; honoured only where the card showed it and the link that looked
+	// can still change files (linked-folder-becomes-place PRD 44).
+	Write bool
 }
 
 // Hiring is the server side of the Hire section.

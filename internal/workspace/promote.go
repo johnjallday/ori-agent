@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
+	"time"
 )
 
 // ErrPromoteActiveWork refuses to promote a workspace while one of its
@@ -69,6 +71,7 @@ func PromoteWorkspaceToGroup(store PromoteStore, id string) (PromoteResult, erro
 			return ErrPromoteActiveWork
 		}
 		w.Kind = groupWorkspaceKind
+		scopeOwnFolderToGroup(w, folder)
 		promoted = true
 		return nil
 	})
@@ -76,6 +79,74 @@ func PromoteWorkspaceToGroup(store PromoteStore, id string) (PromoteResult, erro
 		return PromoteResult{}, err
 	}
 	return PromoteResult{Promoted: promoted}, nil
+}
+
+// scopeOwnFolderToGroup keeps a promoted workspace's own folder as a group
+// keeps it: the file connection Ori made over the whole folder, and the
+// reference to it, now reach the group's own files/ and notes/, never the
+// sub-workspaces/ its members live in. The connection's grants for linked
+// folders, the anchored one included, are kept as they are
+// (linked-folder-becomes-place PRD 43). A connection or reference the person
+// pointed elsewhere is left alone; an anchored workspace created as such has
+// neither.
+func scopeOwnFolderToGroup(w *Workspace, folder string) {
+	files, notes := filepath.Join(folder, FilesDir), filepath.Join(folder, NotesDir)
+	for _, dir := range []string{files, notes} {
+		if err := os.MkdirAll(dir, 0o750); err != nil {
+			return
+		}
+	}
+	for i := range w.MCPBindings {
+		b := &w.MCPBindings[i]
+		if !isBuiltinWorkspaceFilesBinding(*b) {
+			continue
+		}
+		if roots := extractFilesystemRootsFromBinding(*b); len(roots) != 1 || !SameFolder(roots[0], folder) {
+			continue
+		}
+		if b.Config == nil {
+			b.Config = map[string]any{}
+		}
+		b.Config["roots"] = []string{files, notes}
+		b.UpdatedAt = time.Now()
+	}
+	for i := range w.DirectoryReferences {
+		ref := &w.DirectoryReferences[i]
+		if strings.TrimSpace(ref.Purpose) == "" && ref.ID != AnchorIDFromSharedData(w.SharedData) && SameFolder(ref.Path, folder) {
+			ref.Path = files
+			ref.UpdatedAt = time.Now()
+		}
+	}
+}
+
+// CanBecomeGroup says the workspace may be promoted in place without nesting
+// its members deeper than MaxNestingDepth. A group already is one.
+func CanBecomeGroup(store PromoteStore, id string) bool {
+	if store == nil || id == "" {
+		return false
+	}
+	ws, err := store.Get(id)
+	if err != nil || ws == nil {
+		return false
+	}
+	return ws.Kind == groupWorkspaceKind || promoteDepth(store, ws)+1 <= MaxNestingDepth
+}
+
+// OpenTicket names a ticket of the workspace that runs or waits for a choice:
+// the one the regroup, delete and promote guards refuse over.
+func OpenTicket(ws *Workspace) (title string, waiting, ok bool) {
+	if ws == nil {
+		return "", false, false
+	}
+	for _, task := range ws.Tasks {
+		switch task.Status {
+		case TaskStatusInProgress:
+			return task.Description, false, true
+		case TaskStatusWaitingForChoice:
+			return task.Description, true, true
+		}
+	}
+	return "", false, false
 }
 
 // hasActiveTicket is the active-work rule the regroup and delete guards use:

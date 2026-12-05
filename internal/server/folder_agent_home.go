@@ -331,7 +331,9 @@ func (b *ServerBuilder) runFolderAgentHome(ctx context.Context, rec folderagent.
 			return stop(personalassistant.FolderStopPlanChanged, errors.New("the folder's Home changed"))
 		}
 		promoteFolderInHome(store, rec.WorkspaceID, homeID)
-	} else if err := placeFolderWorkspaceInHome(store, rec.WorkspaceID, homeID); err != nil {
+	} else if err := placeFolderWorkspaceInHome(store, rec.WorkspaceID, homeID, func(moved []workspace.MovedWorkspace) {
+		b.sessionHandler.FollowMovedWorkspaces(ctx, moved)
+	}); err != nil {
 		setLine(placeLine, personalassistant.FolderLineFailed, "")
 		return stop(personalassistant.FolderStopFailed, err)
 	}
