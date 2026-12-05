@@ -35,6 +35,9 @@ type LinkedMovedEntry struct {
 	To      string `json:"to"`
 	Folder  bool   `json:"folder,omitempty"`
 	Witness string `json:"witness"`
+	// Home is what the Home kept of this item's move, given back on Undo
+	// (home-songs-folders). Omitted when there is none.
+	Home json.RawMessage `json:"home,omitempty"`
 }
 
 // LinkedMoveOutcome is what happened to one item of a move or an Undo.

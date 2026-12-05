@@ -29,6 +29,10 @@
          declared tags. The round is a view of this dialog, drawn below. -->
     <p id="projectLibraryTagsLine" class="project-library-reading-line" hidden><span id="projectLibraryTagsLineText" role="status"></span> <button id="projectLibraryTagsStart" class="modern-btn modern-btn-secondary modern-btn-sm" type="button">Add tags</button></p>
     <section id="projectLibraryTagRound" class="project-library-tag-round" aria-labelledby="projectLibraryTagRoundTitle" hidden></section>
+    <!-- The picture of a linked folder after its folders follow the list's
+         groups (home-songs-folders): a view of this dialog, as the tag round
+         is. The list steps aside while it is open. -->
+    <section id="projectLibraryFolders" class="project-library-folders" aria-labelledby="projectLibraryFoldersTitle" hidden></section>
     <div id="projectLibraryContent" hidden>
       <div class="project-library-scopes" role="group" aria-label="Project views">
         <button type="button" class="modern-btn modern-btn-secondary" data-library-view="all" aria-pressed="true">All</button>
@@ -102,6 +106,10 @@
           </div>
           <p id="projectLibraryEmpty" class="project-library-empty" hidden>No projects match. Change your search or clear filters to return to the catalog.</p>
           <div class="project-library-footer"><span id="projectLibraryCount"></span><button id="projectLibraryMore" class="modern-btn modern-btn-secondary" type="button" hidden>More projects</button></div>
+          <!-- At the foot of a list grouped by Year or by Folder, apart from
+               the quiet lines above it: the folders on this Mac can follow
+               these groups (home-songs-folders). Nothing moves from here. -->
+          <div id="projectLibraryFoldersLine" class="project-library-folders-line" hidden><p><span id="projectLibraryFoldersLineText"></span> <button id="projectLibraryFoldersStart" class="modern-btn modern-btn-secondary modern-btn-sm" type="button" aria-describedby="projectLibraryFoldersLineWhy">Make the folders match</button></p><p id="projectLibraryFoldersLineWhy" class="project-library-folders-why" hidden></p></div>
         </section>
         <section id="projectLibraryPane" class="project-library-pane" aria-label="Selected project">
           <div class="project-library-pane-head"><button id="projectLibraryBack" type="button" class="modern-btn modern-btn-secondary" hidden>Back to projects</button><h3 id="projectLibraryPaneTitle" tabindex="-1">Select a project</h3></div>

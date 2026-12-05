@@ -1,5 +1,7 @@
 package workspace
 
+import "encoding/json"
+
 // A move Files makes in a linked folder may take songs with it: folders a
 // Home's song list records, some of them set up with a workspace of their own
 // that links the folder (home-songs-move C1, C2, C15). The workspace package
@@ -39,6 +41,12 @@ type LinkedMoveItem struct {
 	From   string
 	To     string
 	Folder bool
+	// Home is the Home's own note for this item: on the way out, what the Home
+	// asked to have done with it (home-songs-folders); on Undo, what the Home
+	// kept of its move (LinkedMoveFollowed.Home). Opaque here.
+	Home json.RawMessage
+	// Undo says this is the way back of an earlier move.
+	Undo bool
 }
 
 // LinkedMoveReview is what a move would take with it.
@@ -87,4 +95,7 @@ type LinkedMoveFollowed struct {
 	// Err is set when the Home could not be written at all; the caller puts the
 	// item back.
 	Err error
+	// Home is what the Home kept of this item's move, saved on the move's
+	// record and given back on Undo; nil for none.
+	Home json.RawMessage
 }

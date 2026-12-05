@@ -124,6 +124,7 @@ export default defineConfig([
       'internal/web/static/js/modules/project-library-groups.js',
       'internal/web/static/js/modules/project-library-tags.js',
       'internal/web/static/js/modules/project-library-tag-round.js',
+      'internal/web/static/js/modules/project-library-folders.js',
       'internal/web/static/js/modules/home-songs.js',
       'internal/web/static/js/modules/panel-numbers.js',
       'internal/web/static/js/modules/workspace-arrangement.js',

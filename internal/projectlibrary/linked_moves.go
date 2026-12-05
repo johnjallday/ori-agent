@@ -326,7 +326,29 @@ func (m *LinkedMoves) FollowLinkedMove(req workspace.LinkedMoveRequest, item wor
 		_, _, err = m.store.mutate(scope, doc.Revision, operation{key: key, action: "linked_move_follow",
 			digest: hex.EncodeToString(sum[:]), unrecorded: true},
 			func(current *Document) (string, error) {
-				followed = applyLinkedMove(current, songs, candidates, m.now().UTC())
+				now := m.now().UTC()
+				// A picture's move: the Home's choices follow the folder in this
+				// same write (home-songs-folders 3.0).
+				note, from, to, picture := foldersChoicesFor(*current, req.Link, item)
+				was := map[string]bool{}
+				if picture {
+					was = current.leftOutByID()
+				}
+				followed = applyLinkedMove(current, songs, candidates, now)
+				if !picture {
+					return key, nil
+				}
+				if item.Undo {
+					if err := current.undoFoldersChoices(note, was, now); err != nil {
+						return "", err
+					}
+					return key, nil
+				}
+				done, err := current.followFoldersChoices(note, from, to, was, now)
+				if err != nil {
+					return "", err
+				}
+				followed.Home, _ = json.Marshal(done)
 				return key, nil
 			})
 		if err == nil {

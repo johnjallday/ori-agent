@@ -88,6 +88,12 @@ type linkedMovePlanItem struct {
 	folder  bool
 	witness string
 	songs   []LinkedMoveSong
+	// into is the folder this item goes into when a move has several
+	// (home-songs-folders); "" goes into the plan's one target.
+	into string
+	// home is the Home's own note for this item, kept on the record and given
+	// back to it on Undo.
+	home json.RawMessage
 }
 
 // carriedSong is one occupant the move carries, with what proves its stamp.
@@ -138,6 +144,15 @@ func (p *linkedMovePlan) target() string {
 		return p.dest
 	}
 	return path.Join(p.dest, p.newFolder)
+}
+
+// targetOf is where item i goes: its own folder in a move with several, or the
+// plan's one target.
+func (p *linkedMovePlan) targetOf(i int) string {
+	if p.items[i].into != "" {
+		return p.items[i].into
+	}
+	return p.target()
 }
 
 // moveRefusal is a refusal before anything moved.
@@ -511,8 +526,8 @@ func (h *HTTPHandler) linkOccupants(folders []string) (map[string][]DirectoryRef
 func (h *HTTPHandler) reviewMoveSongs(plan *linkedMovePlan) error {
 	var folders []string
 	request := LinkedMoveRequest{MoveID: uuid.NewString(), Owner: plan.ref.WorkspaceID, Link: plan.ref}
-	for _, item := range plan.items {
-		request.Items = append(request.Items, LinkedMoveItem{From: item.rel, To: path.Join(plan.target(), item.name), Folder: item.folder})
+	for i, item := range plan.items {
+		request.Items = append(request.Items, LinkedMoveItem{From: item.rel, To: path.Join(plan.targetOf(i), item.name), Folder: item.folder, Home: item.home})
 		if item.folder {
 			folders = append(folders, filepath.Join(plan.ref.Path, filepath.FromSlash(item.rel)))
 		}
@@ -546,7 +561,6 @@ func (h *HTTPHandler) reviewMoveSongs(plan *linkedMovePlan) error {
 			canonical[i] = canonicalWorkspaceRoot(filepath.Join(plan.ref.Path, filepath.FromSlash(item.rel)))
 		}
 	}
-	targetAbs := canonicalWorkspaceRoot(filepath.Join(plan.ref.Path, filepath.FromSlash(plan.target())))
 	for wsID, refs := range occupants {
 		carry, ok := plan.review.Carried[wsID]
 		if !ok {
@@ -576,6 +590,7 @@ func (h *HTTPHandler) reviewMoveSongs(plan *linkedMovePlan) error {
 				}
 				// Checked again in the write that moves the grant, against the
 				// folder that is then there.
+				targetAbs := canonicalWorkspaceRoot(filepath.Join(plan.ref.Path, filepath.FromSlash(plan.targetOf(link.item))))
 				predicted := filepath.Join(targetAbs, plan.items[link.item].name, link.tail)
 				if refusalForOverlap(predicted, restrictedFolders(ws, true, ref.ID)) != nil || refusalForOverlap(predicted, song.elsewhere) != nil {
 					return &moveRefusal{status: http.StatusForbidden, code: "songs_refused",
@@ -670,36 +685,50 @@ func (h *HTTPHandler) runLinkedMove(plan *linkedMovePlan, requestID string) (Lin
 		record.CreatedFolders = []LinkedMovedEntry{{Name: plan.newFolder, To: plan.target(), Folder: true, Witness: witness}}
 	}
 	answer := LinkedMoveAnswer{MoveID: record.ID, Total: len(plan.items), DestinationLabel: plan.label, Outcomes: []LinkedMoveOutcome{}}
-	for i, item := range plan.items {
-		outcome := LinkedMoveOutcome{Name: item.name, Path: item.rel}
-		step := h.moveOneItem(plan, i, root, into)
-		outcome.Message = step.message
-		if !step.moved {
-			outcome.Result = "stayed"
-		} else {
-			// An item that moved is recorded even when what it holds could not
-			// all follow: it is at the new place, and Undo must reach it.
-			outcome.Result = "moved"
-			answer.Moved++
-			answer.SongsFollowed += step.followed
-			answer.Unmatched = append(answer.Unmatched, step.unmatched...)
-			record.Items = append(record.Items, LinkedMovedEntry{Name: item.name, From: item.rel,
-				To: path.Join(plan.target(), item.name), Folder: item.folder, Witness: item.witness})
-			if h.linkedMoves != nil {
-				// Saved after each item, so a move that stops part-way can still
-				// be undone for the items that moved (C9).
-				_, _ = h.linkedMoves.Update(plan.ref, func(LinkedMoveRecord, bool) (LinkedMoveRecord, bool, error) {
-					return record, true, nil
-				})
-			}
-		}
-		answer.Outcomes = append(answer.Outcomes, outcome)
+	for i := range plan.items {
+		h.moveAndRecord(plan, i, root, into, &record, &answer)
 	}
 	if answer.Moved == 0 && plan.newFolder != "" {
 		// A move in which nothing moved leaves no folder behind (C4).
 		_ = removeEmptyFolder(destDir, plan.newFolder, record.CreatedFolders[0].Witness)
 		record.CreatedFolders = nil
 	}
+	return h.finishMove(plan, record, answer), nil
+}
+
+// moveAndRecord moves item i into into and records it. An item that moved is
+// recorded even when what it holds could not all follow: it is at the new
+// place, and Undo must reach it. It says whether the item moved.
+func (h *HTTPHandler) moveAndRecord(plan *linkedMovePlan, i int, root, into *os.Root, record *LinkedMoveRecord, answer *LinkedMoveAnswer) bool {
+	item := plan.items[i]
+	outcome := LinkedMoveOutcome{Name: item.name, Path: item.rel}
+	step := h.moveOneItem(plan, i, root, into)
+	outcome.Message = step.message
+	if !step.moved {
+		outcome.Result = "stayed"
+	} else {
+		outcome.Result = "moved"
+		answer.Moved++
+		answer.SongsFollowed += step.followed
+		answer.Unmatched = append(answer.Unmatched, step.unmatched...)
+		record.Items = append(record.Items, LinkedMovedEntry{Name: item.name, From: item.rel,
+			To: path.Join(plan.targetOf(i), item.name), Folder: item.folder, Witness: item.witness, Home: step.home})
+		if h.linkedMoves != nil {
+			// Saved after each item, so a move that stops part-way can still be
+			// undone for the items that moved (C9).
+			saved := *record
+			_, _ = h.linkedMoves.Update(plan.ref, func(LinkedMoveRecord, bool) (LinkedMoveRecord, bool, error) {
+				return saved, true, nil
+			})
+		}
+	}
+	answer.Outcomes = append(answer.Outcomes, outcome)
+	return step.moved
+}
+
+// finishMove words the answer and keeps the record with it, so a retry gets
+// this answer and the Undo line names this move.
+func (h *HTTPHandler) finishMove(plan *linkedMovePlan, record LinkedMoveRecord, answer LinkedMoveAnswer) LinkedMoveAnswer {
 	answer.Message = moveMessage(answer)
 	if answer.Moved > 0 && h.linkedMoves != nil {
 		record.Answer = answer
@@ -711,7 +740,7 @@ func (h *HTTPHandler) runLinkedMove(plan *linkedMovePlan, requestID string) (Lin
 			answer.Undo = saved.Line()
 		}
 	}
-	return answer, nil
+	return answer
 }
 
 func moveMessage(answer LinkedMoveAnswer) string {
@@ -747,6 +776,8 @@ type itemStep struct {
 	// message says why the item stayed, or, for one that moved, what could not
 	// follow it.
 	message string
+	// home is what the Home kept of this item's move, for its Undo.
+	home json.RawMessage
 }
 
 func itoaCount(n int) string {
@@ -773,7 +804,7 @@ func (h *HTTPHandler) moveOneItem(plan *linkedMovePlan, index int, root, into *o
 		return itemStep{message: "It changed since it was listed."}
 	}
 	defer release()
-	to := path.Join(plan.target(), item.name)
+	to := path.Join(plan.targetOf(index), item.name)
 	if !linkedParentStillHere(plan.ref.Path, plan.rootID, item.rel, parent) || !linkedParentStillHere(plan.ref.Path, plan.rootID, to, into) {
 		return itemStep{message: "It changed since it was listed."}
 	}
@@ -790,10 +821,10 @@ func (h *HTTPHandler) moveOneItem(plan *linkedMovePlan, index int, root, into *o
 		}
 		return itemStep{moved: true, message: "It moved, but Ori could not update “" + songName + "”’s workspace or put the folder back. Relink that song’s folder from its workspace."}
 	}
-	if len(item.songs) == 0 || h.linkedMoveSongs == nil || plan.review.Unrecorded {
+	if (len(item.songs) == 0 && item.home == nil) || h.linkedMoveSongs == nil || plan.review.Unrecorded {
 		return itemStep{moved: true}
 	}
-	followed := h.linkedMoveSongs.FollowLinkedMove(plan.request, LinkedMoveItem{From: item.rel, To: to, Folder: item.folder})
+	followed := h.linkedMoveSongs.FollowLinkedMove(plan.request, LinkedMoveItem{From: item.rel, To: to, Folder: item.folder, Home: item.home})
 	if followed.Err != nil {
 		if putBack() {
 			restore()
@@ -801,7 +832,7 @@ func (h *HTTPHandler) moveOneItem(plan *linkedMovePlan, index int, root, into *o
 		}
 		return itemStep{moved: true, message: "It moved, but Ori could not record it in " + homeName(plan) + " or put it back. A Rescan will find what it holds."}
 	}
-	return itemStep{moved: true, followed: followed.Followed, unmatched: followed.Unmatched}
+	return itemStep{moved: true, followed: followed.Followed, unmatched: followed.Unmatched, home: followed.Home}
 }
 
 // returnItem moves an item back from where it just went, but only the very
@@ -1048,7 +1079,7 @@ func (h *HTTPHandler) runLinkedUndo(ref DirectoryReference, root *os.Root, recor
 		}
 		if removeEmptyFolder(parent, name, made.Witness) != nil {
 			answer.Outcomes = append(answer.Outcomes, LinkedMoveOutcome{Name: made.Name, Path: made.To, Result: "kept",
-				Message: "The new folder stays because something else is in it now."})
+				Message: "The new folder “" + made.Name + "” stays because something else is in it now."})
 		}
 		release()
 	}
@@ -1154,10 +1185,11 @@ func (h *HTTPHandler) undoOneItem(ref DirectoryReference, root *os.Root, record 
 		}
 		return itemStep{moved: true, message: "It went back, but Ori could not update “" + songName + "”’s workspace. Relink that song’s folder from its workspace."}
 	}
-	if len(plan.items[0].songs) == 0 || h.linkedMoveSongs == nil || plan.review.Unrecorded {
+	if (len(plan.items[0].songs) == 0 && item.Home == nil) || h.linkedMoveSongs == nil || plan.review.Unrecorded {
 		return itemStep{moved: true}
 	}
-	followed := h.linkedMoveSongs.FollowLinkedMove(plan.request, LinkedMoveItem{From: item.To, To: item.From, Folder: item.Folder})
+	followed := h.linkedMoveSongs.FollowLinkedMove(plan.request, LinkedMoveItem{From: item.To, To: item.From, Folder: item.Folder,
+		Home: item.Home, Undo: true})
 	if followed.Err != nil {
 		if putForward() {
 			restore()

@@ -1026,6 +1026,8 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 		b.workspaceHandler.SetLinkedMoveSongs(projectlibrary.NewLinkedMoves(
 			projectlibrary.NewStore(b.workspaceStore).WithProviderEvidence(b.sessionHandler.AssistantLibraryProviderEvidence)))
 		b.sessionHandler.SetLinkedFolderSelections(b.workspaceHandler)
+		// The Songs list's picture moves folders through the same mover.
+		b.sessionHandler.SetLinkedFolderMover(b.workspaceHandler)
 	}
 	// The Workshop editor's read sources: the agent's learned collection, Ori's
 	// global capability library, and stage capacity (PRD FR-43, FR-55).

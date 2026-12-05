@@ -39,7 +39,10 @@ import (
 type Handler struct {
 	// linkedFolderSelections signs a song's row and a group's row for a move
 	// in Files (home-songs-move). Optional: without it they offer none.
-	linkedFolderSelections  LinkedFolderSelections
+	linkedFolderSelections LinkedFolderSelections
+	// linkedFolderMover moves the folders a picture names (home-songs-folders).
+	// Optional: without it no folder moves from the Songs list.
+	linkedFolderMover       LinkedFolderMover
 	folderManager           *folderagent.Service
 	folderSearch            *filesearch.Service
 	folderSearchAllowed     func(*http.Request, string) bool
