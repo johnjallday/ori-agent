@@ -83,6 +83,7 @@ import {
   tagsLineView,
   typedError
 } from './project-library-tag-round.js';
+import { FoldersView, foldersLineView } from './project-library-folders.js';
 
 export { libraryFreshness, STALE_SCAN_MS } from './library-freshness.js';
 
@@ -1337,6 +1338,11 @@ export class ProjectLibraryPanel {
     document
       .getElementById('projectLibraryTagsStart')
       ?.addEventListener('click', () => void this.startTagRound());
+    // The foot line's link opens the picture of the folders after they follow
+    // the groups (home-songs-folders).
+    document
+      .getElementById('projectLibraryFoldersStart')
+      ?.addEventListener('click', () => void this.startFolders());
     // A reviewed package upgrade may bring the package's words for the
     // shelf's facts and plugin fields (PRD #792 FR10): read them again
     // without a reload. The name is assistant-program.js's
@@ -1527,6 +1533,12 @@ export class ProjectLibraryPanel {
       this.tagRound.clearUndo();
       this.tagRoundReturn = null;
       this.showTagRound(false);
+    }
+    // So is a picture of the folders (home-songs-folders).
+    if (this.folders?.open) {
+      this.folders.open = false;
+      this.foldersReturn = null;
+      this.showFolders(false);
     }
     await this.refresh({ waitForResume: false });
     await this.resumeFromIntegration();
@@ -2088,8 +2100,9 @@ export class ProjectLibraryPanel {
       this.state = await this.request('/roots');
       const initialized = this.state.initialized === true;
       hide('projectLibrarySetup', initialized);
-      // A tagging round open over the list keeps it aside (home-songs-tagging).
-      hide('projectLibraryContent', !initialized || Boolean(this.tagRound?.open));
+      // A tagging round open over the list keeps it aside (home-songs-tagging),
+      // and so does a picture of the folders (home-songs-folders).
+      hide('projectLibraryContent', !initialized || this.listAside());
       const add = document.getElementById('projectLibraryAdd');
       if (add) {
         add.hidden = !initialized || this.readOnly;
@@ -2640,8 +2653,9 @@ export class ProjectLibraryPanel {
       asking: this.readingAsking,
       message: this.readingLineMessage
     });
-    // While a tagging round is open the list's lines step aside with it.
-    row.hidden = !view.visible || Boolean(this.tagRound?.open);
+    // While a tagging round or a picture of the folders is open the list's
+    // lines step aside with it.
+    row.hidden = !view.visible || this.listAside();
     row.dataset.busy = String(Boolean(view.busy));
     const words = document.getElementById('projectLibraryReadingLineText');
     if (words) words.textContent = view.text || '';
@@ -2670,7 +2684,7 @@ export class ProjectLibraryPanel {
       field: tagsField(this.projectWords()),
       words: this.summary?.words,
       readOnly: this.readOnly,
-      open: Boolean(this.tagRound?.open)
+      open: this.listAside()
     });
     row.hidden = !view.visible || Boolean(content?.hidden);
     const words = document.getElementById('projectLibraryTagsLineText');
@@ -2683,7 +2697,7 @@ export class ProjectLibraryPanel {
   // open and comes back where it was, read again, when it closes.
   async startTagRound() {
     const section = document.getElementById('projectLibraryTagRound');
-    if (!section || this.tagRound?.open || !tagsField(this.projectWords()) || this.readOnly) return;
+    if (!section || this.listAside() || !tagsField(this.projectWords()) || this.readOnly) return;
     this.hideTagAsk();
     this.tagRoundReturn = this.browserIntent();
     this.tagRound ||= new TagRoundView({
@@ -2727,6 +2741,121 @@ export class ProjectLibraryPanel {
     const start = document.getElementById('projectLibraryTagsStart');
     const line = document.getElementById('projectLibraryTagsLine');
     (line && !line.hidden ? start : document.getElementById('projectLibrarySearch'))?.focus?.();
+  }
+
+  // Whether a view of the Songs dialog has the list aside: the tagging round
+  // (home-songs-tagging) or the picture of the folders (home-songs-folders).
+  listAside() {
+    return Boolean(this.tagRound?.open || this.folders?.open);
+  }
+
+  // renderFoldersLine draws the line at the foot of a list grouped by Year or
+  // by Folder (home-songs-folders): the folders on this Mac can follow these
+  // groups, with the link that opens the picture, disabled with one line that
+  // says why when no linked folder can move from here. It reads which linked
+  // folders have something to move; it moves nothing.
+  async renderFoldersLine(grouping = '') {
+    if (this.surface !== 'songs') return;
+    const row = document.getElementById('projectLibraryFoldersLine');
+    if (!row) return;
+    const read = (this.foldersLineRead = (this.foldersLineRead || 0) + 1);
+    let answer = null;
+    if (['year', 'folder'].includes(grouping) && !this.listAside()) {
+      try {
+        const query = new URLSearchParams({ time_zone: viewerTimeZone() || 'UTC' });
+        answer = await this.request(`/folders/match?${query}`);
+      } catch (_) {
+        answer = null; // No line rather than a wrong one; the list is unchanged.
+      }
+    }
+    if (read !== this.foldersLineRead) return;
+    this.foldersAnswer = answer;
+    const view = foldersLineView(answer, { grouping, open: this.listAside() });
+    row.hidden = !view.visible;
+    const words = document.getElementById('projectLibraryFoldersLineText');
+    if (words) words.textContent = view.text || '';
+    const start = document.getElementById('projectLibraryFoldersStart');
+    if (start) {
+      start.textContent = view.button || 'Make the folders match';
+      start.disabled = Boolean(view.disabled);
+    }
+    const why = document.getElementById('projectLibraryFoldersLineWhy');
+    if (why) {
+      why.hidden = !view.reason;
+      why.textContent = view.reason || '';
+    }
+  }
+
+  // The picture is a view of the Songs dialog, as the tagging round is: the
+  // list steps aside while it is open and comes back where it was.
+  async startFolders() {
+    const section = document.getElementById('projectLibraryFolders');
+    const view = foldersLineView(this.foldersAnswer, {
+      grouping: activeGrouping(this.browserQuery(), {
+        tags: Boolean(tagsField(this.projectWords()))
+      })
+    });
+    if (!section || this.listAside() || !view.visible || view.disabled) return;
+    this.hideTagAsk();
+    this.foldersReturn = this.browserIntent();
+    this.folders ||= new FoldersView({
+      request: path => this.request(path),
+      post: (path, body) => this.post(path, body),
+      words: () => this.summary?.words,
+      app: () => this.projectApp?.name || '',
+      timeZone: () => viewerTimeZone(),
+      section: () => document.getElementById('projectLibraryFolders'),
+      reviewURL: () => this.readingReviewURL(),
+      // Undo all is the Undo Files offers for the same move.
+      undoMove: async line => {
+        const response = await this.fetchImpl(
+          `/api/workspaces/${encodeURIComponent(line.workspace_id)}/directories/${encodeURIComponent(line.dir_id)}/undo-move`,
+          {
+            method: 'POST',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ move_id: line.move_id })
+          }
+        );
+        const result = await payload(response);
+        if (!response.ok) throw libraryRequestError(response, result);
+        return result;
+      },
+      closed: (message, changed) => void this.closeFolders(message, changed)
+    });
+    this.showFolders(true);
+    // The list's own status line speaks of the list, which is aside now.
+    this.status('');
+    await this.folders.begin(view.folders);
+  }
+
+  showFolders(open) {
+    const section = document.getElementById('projectLibraryFolders');
+    const content = document.getElementById('projectLibraryContent');
+    if (section) {
+      section.hidden = !open;
+      if (!open) section.replaceChildren();
+    }
+    if (content) content.hidden = open || this.state?.initialized !== true;
+    const reading = document.getElementById('projectLibraryReadingLine');
+    if (reading && open) reading.hidden = true;
+    if (!open) this.renderReadingLine();
+    this.renderTagsLine();
+  }
+
+  // Leaving the picture: the list as it was (filters, open headings, scroll),
+  // read again, so a move shows at once with no Rescan.
+  async closeFolders(message = '') {
+    this.showFolders(false);
+    if (this.foldersReturn) this.pendingBrowserIntent = this.foldersReturn;
+    this.foldersReturn = null;
+    await this.restoreBrowserResults({ metadataOnly: true });
+    if (message) this.status(message);
+    const start = document.getElementById('projectLibraryFoldersStart');
+    const line = document.getElementById('projectLibraryFoldersLine');
+    (line && !line.hidden && !start?.disabled
+      ? start
+      : document.getElementById('projectLibrarySearch')
+    )?.focus?.();
   }
 
   // askReading asks the Home's manager to read the linked folders now: the
@@ -3618,7 +3747,7 @@ export class ProjectLibraryPanel {
     if (
       this.surface !== 'songs' ||
       !container ||
-      this.tagRound?.open ||
+      this.listAside() ||
       !asksForTags(row, { field, readOnly: this.readOnly })
     ) {
       this.hideTagAsk();
@@ -4036,6 +4165,8 @@ export class ProjectLibraryPanel {
       if (empty) empty.hidden = page.total !== 0;
       if (!restoring) this.saveBrowserNavigation();
       this.renderListCount(page.total);
+      // The foot of a list grouped by Year or by Folder (home-songs-folders).
+      if (this.surface === 'songs' && !more) void this.renderFoldersLine(grouping);
       this.status(
         this.readOnly
           ? 'Saved records are readable; the Home provider is unavailable for new changes.'
@@ -4062,6 +4193,7 @@ export class ProjectLibraryPanel {
       }
       this.cursor = '';
       moreButton.hidden = true;
+      if (this.surface === 'songs' && !more) void this.renderFoldersLine('');
       if (grouping && !query.collectionID) {
         // Never another grouping's (or an older list's) songs under a heading.
         this.rows = [];

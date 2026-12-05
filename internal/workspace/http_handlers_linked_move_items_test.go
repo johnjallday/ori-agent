@@ -275,7 +275,8 @@ func TestLinkedMoveItems_UndoKeepsANewFolderSomethingElseWasPutIn(t *testing.T) 
 		t.Fatal(err)
 	}
 	_, result := f.send(t, f.h.UndoLinkedMove, map[string]string{"move_id": answer["undo"].(map[string]any)["move_id"].(string)})
-	if result["back"] != float64(1) || !exists(t, filepath.Join(made, "mine.txt")) || !strings.Contains(result["message"].(string), "The new folder stays") {
+	if result["back"] != float64(1) || !exists(t, filepath.Join(made, "mine.txt")) ||
+		!strings.Contains(result["message"].(string), "The new folder “Older versions” stays because something else is in it now.") {
 		t.Fatalf("undo: %v", result)
 	}
 }
@@ -350,7 +351,8 @@ func (f *fakeMoveSongs) FollowLinkedMove(req LinkedMoveRequest, item LinkedMoveI
 	if f.err != nil {
 		return LinkedMoveFollowed{Err: f.err}
 	}
-	return LinkedMoveFollowed{Followed: 1}
+	// A Home that was handed a note keeps it for the Undo (home-songs-folders).
+	return LinkedMoveFollowed{Followed: 1, Home: item.Home}
 }
 
 // songFixture links a song folder from a second workspace, with its Open stamp.

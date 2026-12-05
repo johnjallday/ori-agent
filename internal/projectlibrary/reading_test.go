@@ -511,6 +511,12 @@ func TestEveryRawEntryReadIsAccountedFor(t *testing.T) {
 		"projectlibrary/digest.go": 2, "projectlibrary/outline.go": 1,
 		// Going through passed songs again skips a left-out one (home-songs-tagging).
 		"projectlibrary/tag_round.go": 2,
+		// The folders that follow the groups (home-songs-folders): a picture
+		// weighs every loose folder, an older version left out included, by the
+		// reading's index, and knows where every folder is now by its identity
+		// (a scan's listing may predate a move); the choices that follow a moved folder keep each
+		// song's place on the list, read from the same index.
+		"projectlibrary/folders_match.go": 4, "projectlibrary/folders_choices.go": 4,
 		// Outside the package: a saved entry's own fields, format or link.
 		"sessionhttp/assistant_library_open.go": 3, "sessionhttp/assistant_library_actions.go": 1,
 		"sessionhttp/project_card_words.go": 1,

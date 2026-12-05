@@ -606,6 +606,131 @@ th[aria-sort="descending"] .project-library-sort::after {
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+/* The folders after they follow the list's groups (home-songs-folders): a
+   view of the Songs dialog, Now beside After, one column at a narrow width.
+   A folder the move would make or fill has a native tick; an unticked one
+   reads as off by its words and its weight, not by colour alone. */
+.project-library-folders {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.project-library-folders p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.folders-head h3 {
+  margin: 0;
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+}
+.folders-picture {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: var(--space-3);
+}
+@media (max-width: 640px) {
+  .folders-picture {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.folders-column {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md, 8px);
+  min-width: 0;
+}
+.folders-column h4,
+.folders-loose h5 {
+  margin: 0;
+  font-size: 1rem;
+}
+.folders-list,
+.folders-songs,
+.folders-choices {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.folders-row {
+  overflow-wrap: anywhere;
+}
+.folders-stays {
+  color: var(--text-secondary);
+}
+.folders-dest {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  column-gap: var(--space-2);
+}
+.folders-dest input {
+  margin-top: 0.3em;
+  width: 1.1rem;
+  height: 1.1rem;
+}
+.folders-dest-label {
+  margin: 0;
+  font-weight: 600;
+  cursor: pointer;
+}
+.folders-dest.is-off .folders-dest-label {
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+.folders-dest-songs {
+  grid-column: 2;
+  color: var(--text-secondary);
+}
+.folders-songs {
+  padding: var(--space-1) 0 0 var(--space-3);
+}
+.folders-loose {
+  display: grid;
+  gap: var(--space-1);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-color);
+}
+.folders-note,
+.folders-plan,
+.project-library-folders-why {
+  color: var(--text-secondary);
+}
+.folders-plan {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.folders-unable {
+  font-weight: 600;
+}
+.folders-actions,
+.folders-receipt-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.folders-receipt {
+  display: grid;
+  gap: var(--space-2);
+}
+/* The foot line of a grouped list: plain and wrapping, below the count. */
+.project-library-folders-line {
+  display: grid;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-color);
+}
+.project-library-folders-line p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
 /* The question after an Open or a Set up: part of the status line's place,
    plain and wrapping, never a banner. */
 .project-library-tag-ask {

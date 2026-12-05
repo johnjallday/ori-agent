@@ -1062,6 +1062,12 @@ func registerSessionRoutes(mux *http.ServeMux, s *Server) {
 		// take its passes back. Its saves are the bulk write above.
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/library/tags/round", s.Handlers.Session.GetAssistantLibraryTagRound)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/tags/round/again", s.Handlers.Session.AgainAssistantLibraryTagRound)
+		// The folders on this Mac follow the Songs list's groups
+		// (home-songs-folders): which linked folders have something to move,
+		// and the picture of one after the move.
+		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/library/folders/match", s.Handlers.Session.GetAssistantLibraryFoldersMatch)
+		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/library/folders/match/picture", s.Handlers.Session.GetAssistantLibraryFoldersPicture)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/folders/match", s.Handlers.Session.PressAssistantLibraryFoldersMatch)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/portfolio", s.Handlers.Session.GetAssistantPortfolio)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/portfolio/review", s.Handlers.Session.ReviewAssistantPortfolio)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/portfolio/commit", s.Handlers.Session.CommitAssistantPortfolio)

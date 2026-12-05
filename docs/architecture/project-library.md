@@ -762,6 +762,70 @@ work on fixture plugins and the plugin candidate; Ori against the candidate;
 the plugin's PR and owner-tagged release; verification; the floor as the last
 Ori product commit; the Ori PR.
 
+## The folders follow the groups (home-songs-folders)
+
+The owner of a Home can make one linked folder's folders match how the Songs
+list groups its songs. No model and no manager is part of it; only the owner's
+press moves anything, and it moves only project folders directly inside the
+linked folder.
+
+- **The picture** (`GET …/library/folders/match` for the list's foot,
+  `GET …/library/folders/match/picture?root=&time_zone=` for one linked folder)
+  is drawn from the Home's saved list (`Store.FoldersPictures`): it lists no
+  folder and stats only the station's anchor, as Files' marks do. A loose song
+  is an entry with a folder directly inside the linked folder; it goes into the
+  year Group by Year shows for it (in the viewer's zone). An older version is a
+  loose folder left out by a confirmed ruling at exactly that folder with reason
+  `backup_or_older_version`; they go into **Older versions**. Folders that hold
+  songs stay. A song stays, with a reason, when it is away, has no save date, is
+  one of an open `versionPairs` pair (the picture links to the review), its year
+  folder's name is a project folder's, or its name is already taken in the year
+  folder (the songs' folders and the newest whole-folder scan's `KnownScopes`
+  say what is there; any letter case). Folders left out for another reason are
+  counted, not moved. One move takes at most 500 folders; the rest stay, named.
+  The picture's `id` is a digest of what a press acts on (linked folder, its
+  identity and revision, the zone, each moving folder's entry, place, identity,
+  destination and set-up, each staying song and why); a destination's `id` is
+  opaque. No path is sent.
+- **The press** (`POST …/library/folders/match` with `root_id`, `picture`,
+  `time_zone`, `unticked`) is refused on a Home that cannot be written. It
+  draws the plan (`FoldersPlanFor`) and hands Files' mover
+  (`HTTPHandler.MoveLinkedFolders`) the station's anchor link, the linked
+  folder's approved identity, a request ID derived from the picture and the
+  ticks, and a `draw` callback the mover calls under the linked folder's lock:
+  a list that draws another picture there (`ErrFoldersPictureChanged`, 409
+  `picture_changed`) moves nothing, and the page shows the new picture. A
+  second press, tab or retry of the same picture and ticks is answered from the
+  record. Each folder is proven by the identity the Home's scan recorded for it,
+  checked against a no-follow `Lstat` at its place, and must not be protected;
+  a destination is made just before the first folder goes in (removed if none
+  did), used when it is a folder, and blocks its folders when something else
+  has its name. It is then the move Files makes (exclusive rename, set-up songs'
+  workspaces carried, the Home's record following each folder, the one record
+  per linked folder, `undo-move`), with each plan item's own target; a folder
+  that fails stays and is named while the others move.
+- **The choices follow** (`folders_choices.go`), in the same write that has the
+  Home's record follow each folder (`FollowLinkedMove`, the item's `Home` note):
+  every choice at or below the folder is re-keyed to its new place, except an
+  exact ruling the destination's ruling now says (an older version's), which is
+  dropped; the destination gets a confirmed ruling (`SuggestedBy: "Ori"`: kept
+  for a year, left out with reason backup for Older versions) unless the owner
+  decided on it or cleared the reading; a song under it whose place on the list
+  would change gets an exact choice that keeps it. What the write did is kept
+  on the move's record item (`linked_folder_moves.json`, `items[].home`,
+  omitempty) and given back on Undo, which removes what the move added while it
+  is unchanged, carries every choice at or below the new place back (an owner's
+  Put back after the move goes home with the folder), and restores dropped
+  rulings. Measured on a Mac against a running server: a picture of 500 loose
+  songs in 15 ms; their move in 33 s and its Undo in 33 s, one write of the
+  Home's document per folder (batching them would break the choices following
+  each folder in step), so the page says a long move can take a minute.
+- **Demo.** `scripts/home-songs-folders-demo.sh seed` imports the acceptance
+  library onto disk (Music Projects: three albums, two clients' folders,
+  thirteen loose songs over 2023 to 2025, one set up, six older versions
+  confirmed) or `--scale N` loose songs, into a sandbox `reaper-demo.sh serve`
+  prepared.
+
 ## Tagging the songs that have none (home-songs-tagging)
 
 The owner of a Home whose package declares tags goes through the songs with no
