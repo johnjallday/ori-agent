@@ -761,3 +761,64 @@ or `scripts/reaper-demo.sh serve --music-source`. Order: this contract; host
 work on fixture plugins and the plugin candidate; Ori against the candidate;
 the plugin's PR and owner-tagged release; verification; the floor as the last
 Ori product commit; the Ori PR.
+
+## Tagging the songs that have none (home-songs-tagging)
+
+The owner of a Home whose package declares tags goes through the songs with no
+tags, eight at a time, in the Songs dialog, and stops whenever they like. No
+model and no manager is part of it: Ori goes by folders, save dates and the
+facts it read (it does not hear the audio), and only the owner's press writes.
+
+- **The line.** While songs have no tags and were not passed, the Songs list
+  has one quiet line beside the reading line: "20 songs have no tags." with
+  Add tags. The count is the owner's list answer's `untagged`, counted over
+  every song the Home keeps like `tags`. A read-only Home, a package turned
+  off or one that declares no tags has no line and no round.
+- **The round** is a view of the Songs dialog: the list steps aside and comes
+  back where it was (filters, open headings, scroll), read again so Group by
+  is fresh. The server draws it on every read (`GET …/library/tags/round`) from
+  every song the Home keeps, so the place is never stored: the first batch is
+  up to eight songs with no tags of one folder (as Group by Folder and Files
+  name it), or for songs in no folder of one year saved; folders and years run
+  newest first by the newest save of any song in them (tagged or not, so
+  tagging part of a folder never moves it), songs newest first. One sentence
+  says what a batch shares (the folder, and the month when all were saved in
+  one; the year for songs in no folder) and how many more come after. Each row
+  shows the song's name and the facts the list shows.
+- **Tags.** The owner turns a tag on or off for every song of the batch or for
+  one, from the tags in use (one-press, the most used first) or one they type.
+  A tag in use that the song's own name or its folder's name holds as whole
+  words starts on, marked "From the name" (`from_name`; capitals and
+  punctuation aside, never inside a longer word: "lo fi" is in "lo-fi idea 3",
+  "beat" is not in "heartbeat"). It is only ever a suggestion: Save writes it,
+  and the line above Save says everything Save will write.
+- **One press.** Save is the one tag write (`CommitBulkFields`) with a patch per
+  song: each song gets its own tags in one fenced write under one request key,
+  updated or skipped on its own (a song changed or removed elsewhere is named
+  with why and stays to be tagged), with the tag write's rules, and a tag new
+  to the Home kept in the first spelling the press gives it. Undo (thirty
+  seconds) sets each song's tags back and takes its pass back, and the round
+  shows that batch again.
+- **Passed.** A song left without a tag in a saved batch, a batch skipped, and
+  Not now after an Open are passed: `entries[].tags_passed_at`, written only by
+  the same write's per-song `pass`, kept with the song in the Home's library
+  (not the browser) and never shown as a tag or sent to a model. It changes no
+  field and neither revision, so nothing about the song goes stale, and is
+  checked against the fields revision like a tag edit. Coming back on this or
+  another computer opens the first batch not tagged or passed. When only
+  passed songs are left, the last screen says how many still have no tags and
+  offers to go through them again (`POST …/library/tags/round/again` takes
+  back the passes of songs still without tags). Like the fields #981 and #985
+  added, it is omitted until set, and an older Ori refuses a library that holds
+  it.
+- **After an Open or a Set up.** When the owner presses Open, or finishes Set
+  up, on a song with no tags in the Songs list, the line that reports it also
+  asks for its tags: the tags in use as one-press buttons, a field, Not now. A
+  tag is written at once; Not now passes the song, so it is not asked again and
+  leaves the count. An Open that is refused or finds no app asks nothing; a
+  sandbox's skipped launch counts as an Open. Files, Recent Projects and the
+  finder open a song as before.
+- **Demo.** `scripts/home-songs-tagging-demo.sh seed` imports the acceptance
+  library (twenty songs, none with tags: six in Album One, eleven in Sketches,
+  three in no folder set up a year earlier) or `--scale N`, into a sandbox
+  `reaper-demo.sh serve` prepared on music 0.9.0 or newer.
