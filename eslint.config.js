@@ -108,6 +108,8 @@ export default defineConfig([
       'internal/web/static/js/modules/library-freshness.js',
       'internal/web/static/js/modules/library-fill.js',
       'internal/web/static/js/modules/library-reading.js',
+      'internal/web/static/js/modules/library-reading-review.js',
+      'internal/web/static/js/modules/library-reading-line.js',
       'internal/web/static/js/modules/library-setup.js',
       'internal/web/static/js/modules/map-library-sheet.js',
       'internal/web/static/js/modules/music-recent-projects.js',

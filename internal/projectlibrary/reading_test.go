@@ -507,7 +507,7 @@ func TestEveryRawEntryReadIsAccountedFor(t *testing.T) {
 		"projectlibrary/portfolio_bridge.go": 5, "projectlibrary/workspace_folders.go": 2,
 		"projectlibrary/collection_candidates.go": 1,
 		// Use the reading's index themselves.
-		"projectlibrary/reading.go": 5, "projectlibrary/reading_write.go": 5, "projectlibrary/query.go": 3,
+		"projectlibrary/reading.go": 5, "projectlibrary/reading_write.go": 7, "projectlibrary/reading_review.go": 4, "projectlibrary/reading_pairs.go": 3, "projectlibrary/query.go": 3,
 		"projectlibrary/digest.go": 2, "projectlibrary/outline.go": 1,
 		// Outside the package: a saved entry's own fields, format or link.
 		"sessionhttp/assistant_library_open.go": 3, "sessionhttp/assistant_library_actions.go": 1,

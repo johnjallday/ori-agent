@@ -205,7 +205,14 @@ func (s *MemoryStore) AcceptRuleProposals(ws, revision, source, sourceID string,
 	if err != nil {
 		return err
 	}
-	before := q
+	_, err = s.acceptLocked(ws, revision, source, sourceID, q, q, path, ids, edited)
+	return err
+}
+
+// acceptLocked claims ids from q and commits them as one approval, putting the
+// queue back to before on any failure. Callers hold proposalsMu. It returns
+// the texts committed.
+func (s *MemoryStore) acceptLocked(ws, revision, source, sourceID string, q, before ruleQueue, path string, ids []string, edited *string) ([]string, error) {
 	q.Pending = slices.Clone(q.Pending)
 	var texts []string
 	var review *RuleProposal
@@ -214,11 +221,11 @@ func (s *MemoryStore) AcceptRuleProposals(ws, revision, source, sourceID string,
 			return p.ID == id && (source == "" || (p.Kind == "add" && p.Source == source && p.SourceID == sourceID))
 		})
 		if i < 0 {
-			return ErrProposalGone
+			return nil, ErrProposalGone
 		}
 		if p := q.Pending[i]; p.Kind != "add" {
 			if edited != nil || len(ids) != 1 || p.Source != ProposalFromReview {
-				return ErrProposalGone
+				return nil, ErrProposalGone
 			}
 			review = &p
 		}
@@ -232,15 +239,138 @@ func (s *MemoryStore) AcceptRuleProposals(ws, revision, source, sourceID string,
 	// Claim the immutable IDs before committing the approval. A queue write
 	// failure must never leave an edited suggestion available for replay.
 	if err := q.save(path); err != nil {
-		return err
+		return nil, err
 	}
+	var err error
 	if review != nil {
 		err = s.applyReview(ws, revision, *review)
 	} else {
 		err = s.addRules(ws, revision, texts)
 	}
 	if err != nil {
-		return errors.Join(err, before.save(path))
+		return nil, errors.Join(err, before.save(path))
 	}
-	return nil
+	return texts, nil
+}
+
+// ProposalFromReading marks sentences the owner saved from the review of how
+// a Home's folders are organised.
+const ProposalFromReading = "Folder review"
+
+// readingSentenceReason is the reason a saved sentence's suggestion carries.
+const readingSentenceReason = "Saved by the owner from the review of how this Home's folders are organised."
+
+// ErrTooManySentences refuses more sentences than one accept takes.
+var ErrTooManySentences = errors.New("at most 10 sentences can be saved as rules at once")
+
+// RefusedSentence is a sentence that failed a rule check, with the reason in
+// words for the owner.
+type RefusedSentence struct {
+	Text   string `json:"text"`
+	Reason string `json:"reason"`
+}
+
+// RuleSentences is what one save of the owner's sentences did.
+type RuleSentences struct {
+	// Saved were added as approved rules, in order.
+	Saved []string `json:"saved"`
+	// Already are approved rules already, or rule lines waiting for approval on
+	// this computer: none is added twice.
+	Already []string          `json:"already,omitempty"`
+	Refused []RefusedSentence `json:"refused,omitempty"`
+	// Approved is how many approved rules the workspace has after the save.
+	Approved int `json:"approved"`
+}
+
+// RuleRefusalSentence is a rule check's refusal in words for the owner.
+func RuleRefusalSentence(err error) string {
+	var invalid *RuleTextError
+	switch {
+	case errors.Is(err, ErrRuleTooLong):
+		return "It is longer than 300 characters. Shorten it and save it again."
+	case errors.As(err, &invalid):
+		return invalid.Message
+	}
+	return "It cannot be a rule."
+}
+
+// AcceptRuleSentences saves sentences the owner pressed Save on as approved
+// rules, through the suggested-rules queue: each is suggested under source and
+// sourceID and they are accepted together, as a group action is, so none is
+// ever left waiting in Memory's suggestions: on any failure the queue is put
+// back as it was. A sentence that fails a rule check is refused and the others
+// go on. One that is already a rule, or a rule line waiting for approval on
+// this computer, is not added twice. The owner's press is their yes: a
+// suggestion of the same words waiting in Memory is the one accepted, and an
+// earlier dismissal of them no longer stands. Too many rules
+// (ErrRulesFull), or a revision that is not the file's (ErrMemoryConflict),
+// saves none.
+func (s *MemoryStore) AcceptRuleSentences(ws, revision, source, sourceID string, sentences []string) (RuleSentences, error) {
+	out := RuleSentences{Saved: []string{}}
+	if len(sentences) > MaxPendingRules {
+		return out, ErrTooManySentences
+	}
+	if s.resolver == nil || s.ruleApprovals() == nil {
+		return out, ErrRuleApprovalsUnavailable
+	}
+	proposalsMu.Lock()
+	defer proposalsMu.Unlock()
+	q, path, err := s.proposalQueue(ws)
+	if err != nil {
+		return out, err
+	}
+	view, err := s.RuleView(ws)
+	if err != nil {
+		return out, err
+	}
+	out.Approved = view.Approved
+	if strings.TrimSpace(revision) == "" || view.Revision != revision {
+		return out, ErrMemoryConflict
+	}
+	inFile := func(text string) bool {
+		for i, status := range view.Statuses {
+			if status.Rule && strings.EqualFold(view.Entries[i].Text, text) {
+				return true
+			}
+		}
+		return false
+	}
+	before := q
+	q.Pending, q.Dismissed = slices.Clone(q.Pending), slices.Clone(q.Dismissed)
+	seen := map[string]bool{}
+	var ids []string
+	for _, raw := range sentences {
+		clean, err := ValidateRuleText(raw)
+		if err != nil {
+			out.Refused = append(out.Refused, RefusedSentence{Text: raw, Reason: RuleRefusalSentence(err)})
+			continue
+		}
+		if seen[strings.ToLower(clean)] {
+			continue
+		}
+		seen[strings.ToLower(clean)] = true
+		if inFile(clean) {
+			out.Already = append(out.Already, clean)
+			continue
+		}
+		p := RuleProposal{RuleDraft: RuleDraft{Text: clean, Reason: readingSentenceReason}, Kind: "add", Source: source, SourceID: sourceID}
+		if i := slices.IndexFunc(q.Pending, func(o RuleProposal) bool { return o.Kind == "add" && o.key() == p.key() }); i >= 0 {
+			ids = append(ids, q.Pending[i].ID)
+			continue
+		}
+		q.Dismissed = slices.DeleteFunc(q.Dismissed, func(key string) bool { return key == p.key() })
+		p.ID = uuid.NewString()
+		q.Pending = append(q.Pending, p)
+		ids = append(ids, p.ID)
+	}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	saved, err := s.acceptLocked(ws, revision, "", "", q, before, path, ids, nil)
+	if err != nil {
+		return out, err
+	}
+	out.Saved = saved
+	out.Approved += len(saved)
+	return out, nil
 }

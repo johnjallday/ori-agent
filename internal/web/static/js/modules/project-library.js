@@ -31,7 +31,8 @@ import { mountHomeArrangementPlanner } from './home-arrangement.js';
 import { mountCollectionReview } from './home-collection-review.js';
 import { mountHomeCollections } from './home-collections.js';
 import { libraryFreshness } from './library-freshness.js';
-import { confirmMessage, renderReadings } from './library-reading.js';
+import { confirmMessage, renderReadings, rulesMessage } from './library-reading.js';
+import { askedEndWords, readingLineView } from './library-reading-line.js';
 import { fillRunning, libraryFillOfferView, libraryFillView } from './library-fill.js';
 import {
   LibraryBrowserState,
@@ -90,6 +91,10 @@ export {
 
 // How often the page looks again while a fill runs.
 const FILL_POLL_MS = 3000;
+// An asked read is polled this often, for at most this long: the turn itself
+// ends within a minute (home-songs-habits).
+const READING_POLL_MS = 2000;
+const READING_WATCH_MS = 120000;
 // How long typing pauses before the Songs list asks again (B3).
 export const TYPING_PAUSE_MS = 250;
 // Team and settings' status line until its folders are read.
@@ -1316,6 +1321,9 @@ export class ProjectLibraryPanel {
     document
       .getElementById('projectLibraryRetry')
       ?.addEventListener('click', () => void this.refresh({ waitForResume: false }));
+    document
+      .getElementById('projectLibraryReadingAsk')
+      ?.addEventListener('click', event => void this.askReading('', event.currentTarget));
     // A reviewed package upgrade may bring the package's words for the
     // shelf's facts and plugin fields (PRD #792 FR10): read them again
     // without a reload. The name is assistant-program.js's
@@ -2092,6 +2100,7 @@ export class ProjectLibraryPanel {
       }
       await this.loadSummary();
       this.renderSongsWords();
+      this.renderReadingLine();
       if (this.hasFolders) {
         await this.renderReading();
         await this.renderRecent();
@@ -2218,6 +2227,13 @@ export class ProjectLibraryPanel {
       heading =
         next && !next.hidden
           ? document.getElementById('projectSetupNextTitle')
+          : document.getElementById('projectLibraryTitle');
+    } else if (hash === '#projectLibraryReading') {
+      // The Songs list's line opens the review of how the songs are kept.
+      const section = document.getElementById('projectLibraryReading');
+      heading =
+        section && !section.hidden
+          ? document.getElementById('projectLibraryReadingTitle')
           : document.getElementById('projectLibraryTitle');
     } else if (hash === '#projectLibrarySongDetails' || hash === '#projectLibrarySharing') {
       // A song card or Map vacancy links to an existing control, never an
@@ -2543,7 +2559,10 @@ export class ProjectLibraryPanel {
     const title = document.getElementById('projectLibraryReadingTitle');
     const body = document.getElementById('projectLibraryReadingBody');
     if (!section || !title || !body) return;
-    if (!this.summary?.reading) {
+    // Sentences a save could not make rules stay on screen until they are
+    // saved or left (home-songs-habits); so does what the last save did.
+    this.pendingRules ||= new Map();
+    if (!this.summary?.reading && !this.pendingRules.size && !this.readingNotice) {
       section.hidden = true;
       body.replaceChildren();
       return;
@@ -2554,13 +2573,132 @@ export class ProjectLibraryPanel {
     } catch (_) {
       view = null; // Nothing to act on; the shelf itself is unaffected.
     }
+    // Reviews put off with Not now stay put off while this page is open.
+    this.readingsLater ||= new Set();
     renderReadings(section, title, body, view, {
       words: this.summary?.words,
       readOnly: this.readOnly,
-      onConfirm: (...args) => void this.confirmReading(...args),
+      later: this.readingsLater,
+      notice: this.readingNotice,
+      pendingRules: this.pendingRules,
+      onSave: (...args) => void this.saveReview(...args),
+      onSaveRules: (...args) => void this.saveReviewRules(...args),
+      onAskAgain: this.readOnly ? null : (note, trigger) => void this.askReading(note, trigger),
+      onDropRules: rootID => {
+        this.pendingRules.delete(rootID);
+        void this.renderReading();
+      },
       onPutBack: (...args) => void this.putBackReading(...args),
       onClear: (...args) => void this.clearReading(...args)
     });
+  }
+
+  // The review on Team and settings, where the line's Open the review goes.
+  readingReviewURL() {
+    return this.workspaceSlug
+      ? workspacePageURL(this.workspaceSlug, ['assistant'], { hash: 'projectLibraryReading' })
+      : '';
+  }
+
+  // renderReadingLine draws the Songs list's one line about the reading.
+  renderReadingLine() {
+    if (this.surface !== 'songs') return;
+    const row = document.getElementById('projectLibraryReadingLine');
+    if (!row) return;
+    const view = readingLineView(this.summary?.reading, {
+      words: this.summary?.words,
+      readOnly: this.readOnly,
+      asking: this.readingAsking,
+      message: this.readingLineMessage
+    });
+    row.hidden = !view.visible;
+    row.dataset.busy = String(Boolean(view.busy));
+    const words = document.getElementById('projectLibraryReadingLineText');
+    if (words) words.textContent = view.text || '';
+    const ask = document.getElementById('projectLibraryReadingAsk');
+    if (ask) {
+      ask.hidden = !view.ask;
+      ask.disabled = Boolean(this.readingAsking);
+    }
+    const open = document.getElementById('projectLibraryReadingOpen');
+    if (open) {
+      open.hidden = !view.open || !this.readingReviewURL();
+      open.href = this.readingReviewURL() || '#';
+    }
+  }
+
+  // askReading asks the Home's manager to read the linked folders now: the
+  // line says it is reading, and when the read ends the review opens. note is
+  // what the owner typed in the review (Ask again). One read at a time: the
+  // server refuses a second.
+  async askReading(note = '', trigger = null) {
+    if (this.readingAsking || this.readOnly) return;
+    this.readingLineMessage = '';
+    this.readingNotice = '';
+    this.readingAsking = true;
+    if (trigger) trigger.disabled = true;
+    this.renderReadingLine();
+    try {
+      await this.post('/reading/ask', { note, idempotency_key: operationKey('ask') });
+    } catch (error) {
+      this.readingAsking = false;
+      if (trigger) trigger.disabled = false;
+      this.readingLineMessage = error.message || 'Your manager could not be asked just now.';
+      if (this.surface === 'songs') this.renderReadingLine();
+      else {
+        this.readingNotice = this.readingLineMessage;
+        await this.renderReading();
+        this.status(this.readingLineMessage);
+      }
+      return;
+    }
+    if (this.surface !== 'songs') {
+      this.readingNotice = 'Your manager is reading your folders…';
+      await this.renderReading();
+    }
+    await this.watchReading();
+  }
+
+  // watchReading waits for the asked read's receipt to end, then opens the
+  // review (the Songs list goes to it; Team and settings draws it again).
+  async watchReading() {
+    const deadline = Date.now() + READING_WATCH_MS;
+    while (Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, READING_POLL_MS));
+      await this.loadSummary();
+      const asked = this.summary?.reading?.asked;
+      if (asked && asked.status !== 'started') break;
+    }
+    this.readingAsking = false;
+    const reading = this.summary?.reading;
+    const waiting = Number.isInteger(reading?.waiting) && reading.waiting > 0;
+    const ended =
+      askedEndWords(reading?.asked) ||
+      (waiting ? '' : 'Your manager read your folders and found nothing new to suggest.');
+    if (this.surface === 'songs') {
+      this.readingLineMessage = ended;
+      this.renderReadingLine();
+      if (waiting && this.readingReviewURL())
+        globalThis.location?.assign?.(this.readingReviewURL());
+      return;
+    }
+    this.readingNotice = ended;
+    await this.refresh();
+  }
+
+  // keepRulesOutcome remembers what a save did to the Home's rules: the
+  // sentences it could not save wait on screen, with the save they belong to.
+  keepRulesOutcome(rootID, confirmKey, rules) {
+    this.pendingRules ||= new Map();
+    const notSaved = Array.isArray(rules?.not_saved) ? rules.not_saved : [];
+    if (notSaved.length && confirmKey)
+      this.pendingRules.set(rootID, {
+        confirmKey,
+        sentences: notSaved,
+        refused: Array.isArray(rules.refused) ? rules.refused : [],
+        message: rulesMessage(rules)
+      });
+    else this.pendingRules.delete(rootID);
   }
 
   // The idempotency key survives a lost reply, so pressing again replays.
@@ -2573,19 +2711,45 @@ export class ProjectLibraryPanel {
     return result;
   }
 
-  async confirmReading(rootID, suggestionID, rulingIDs, trigger) {
+  // saveReview saves one linked folder's review: the ticked pictures, the
+  // loose songs it drew, then its ticked sentences as the Home's rules. The
+  // same press retried replays the first answer; the reading stands whatever
+  // happens to the rules.
+  async saveReview(rootID, payload, trigger) {
     await this.run(trigger, 'Saving what you confirmed…', async () => {
       const result = await this.postReading(
-        `confirm:${suggestionID}:${rulingIDs.join(',')}`,
+        `confirm:${rootID}:${JSON.stringify(payload)}`,
         `/roots/${encodeURIComponent(rootID)}/reading/confirm`,
-        { suggestion_id: suggestionID, ruling_ids: rulingIDs, confirm: true }
+        { ...payload, confirm: true }
       );
+      this.keepRulesOutcome(rootID, result?.confirm_key, result?.rules);
+      const said = [confirmMessage(result, this.summary?.words), rulesMessage(result?.rules)];
+      this.readingNotice = said.filter(Boolean).join(' ');
       await this.refresh();
-      this.status(confirmMessage(result));
+      this.status(this.readingNotice);
+      document.getElementById('projectLibraryReading')?.scrollIntoView?.({ block: 'start' });
+    });
+  }
+
+  // saveReviewRules saves again the sentences a saved review could not make
+  // rules. The server takes them only for that save.
+  async saveReviewRules(rootID, confirmKey, sentences, trigger) {
+    await this.run(trigger, 'Saving the sentences as rules…', async () => {
+      const view = await this.request('/readings');
+      const result = await this.post(`/roots/${encodeURIComponent(rootID)}/reading/rules`, {
+        confirm_key: confirmKey,
+        revision: view?.rules?.revision || '',
+        sentences
+      });
+      this.keepRulesOutcome(rootID, confirmKey, result);
+      this.readingNotice = rulesMessage(result);
+      await this.renderReading();
+      this.status(this.readingNotice);
     });
   }
 
   async putBackReading(rootID, id, name, trigger) {
+    this.readingNotice = '';
     await this.run(trigger, 'Putting it back…', async () => {
       await this.postReading(
         `put-back:${rootID}:${id}`,
@@ -2598,6 +2762,7 @@ export class ProjectLibraryPanel {
   }
 
   async clearReading(rootID, folder, trigger) {
+    this.readingNotice = '';
     await this.run(trigger, 'Checking this reading…', async () => {
       const many = lowerNoun(this.summary?.words, { plural: true });
       const confirmed = await this.confirm(

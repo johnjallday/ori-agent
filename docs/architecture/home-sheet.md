@@ -145,6 +145,127 @@ brief is still written. It is offered only when:
   pinned package's. The judgement is the package's, so without it there is no
   reading.
 
+## The review: pictures, older versions and the Home's rules
+
+**Built by home-songs-habits** (`internal/projectlibrary/reading_review.go`,
+`reading_pairs.go`, `reading_ask.go`, `library-reading-review.js`,
+`library-reading-line.js`).
+
+A linked folder's waiting reading is reviewed as pictures on Team and
+settings, in place of the ticked list. The readings view carries, per linked
+folder, `review: {suggestion_id?, suggested_by?, created_at?, shown, count,
+loose_digest?, pictures}` and, for the Home, `asked?` and `rules: {approved,
+max, revision}`. Every song of the review sits in exactly one picture, in this
+order of precedence: a suggested `left_out` branch, an older version of a
+pair, a suggested `kept` branch, the loose songs. So the bar's parts add up to
+`count`.
+
+| Picture | `kind` | What it holds | Its tick |
+| --- | --- | --- | --- |
+| One a suggested kept branch | `groups` | `tiles`: the folders at its `group_level`, each with a count (one tile, the branch, with no level) | confirms the ruling |
+| One a reason | `left_out` | `folders`: the suggested branches left out for it, with counts and `stays` | confirms its rulings; unticked, each branch is kept by the owner's choice (today's meaning) |
+| Older versions | `pairs` | `pairs`: see below | applies each pair's choice; unticked, every pair is kept whole |
+| Loose songs | `loose` | `saved`: each loose song's last save; the page reads the year in the owner's zone | saves its sentence only |
+
+`leaves`, `returns` and `kept_back` on a picture are the entries that would
+leave the list, come back, or come back if it stayed unticked, worked out on
+the saved listing for that picture alone; `shown` is the summary's `kept`. The
+page says "Afterwards the list will show N songs" from them. An entry with its
+own workspace never leaves. Nothing a model wrote is drawn but the checked
+rulings and their notes; names are folder names from disk, set as text; no
+path leaves the server.
+
+**Older versions are Ori's, not a model's.** A pair is two or more candidate
+folders in one parent whose names, lowercased, are the same once version marks
+are taken off the end: a version word (`v2`, `ver 3`, `version 3`, `rev 2`,
+`old`, `older`, `backup`, `bak`, `copy`, `copy 2`, `archive`, `autosave`), a
+bracket (`(2)`, `[old]`), a date (`2024-05-01`, `20240501`), or a plain number
+beside the same name without one. A number after a sequence word ("Part 2",
+"Movement 3", "Vol 2", "Take 2") is part of the name; "Beat 1" and "Beat 2",
+or two names that differ only by case, are not a pair. The words are the
+host's, the same for every Home, with no music word. The later save stays
+(`keep`); within a minute of each other, with no save time, with three or more
+folders, or when the older one has its own workspace, every folder stays until
+the owner chooses and `why` says which (`same_time`, `several`, `set_up`).
+Pairs are worked out from the listing on every read, never stored; a pair's ID
+digests its folders, their identities and save times. A pair is shown while a
+folder of it that could leave has no exact pin or ruling, and only inside a
+review: a folder that looks like an older version after a later scan stays
+listed, uncovered, and waits for the next review. A folder a suggested branch
+leaves out is that picture's, not a pair's. Measured on the scale fixture,
+Ori finds 22 of 22 pairs among 200 songs and 55 of 55 among 500 in under a
+millisecond, where the manager could name at most 16 in a suggestion and, at
+500, would need more tool calls than its turn has to page the folder.
+
+**Saving** (`POST …/roots/{rootID}/reading/confirm`) is two saves, the
+reading first:
+
+1. The reading, in one fenced write (`SaveReview`): the ticked rulings and the
+   others' pins as before; each pair's choice, the folder that leaves getting
+   a `left_out` ruling (reason `backup_or_older_version`, `suggested_by: Ori`,
+   its pin dropped, so Put back and Clear work on it) and the folders that stay
+   a `kept` pin, so the pair is not asked again; and every loose song the
+   review drew, when `loose_digest` still names the listing, a `kept` pin, so
+   it counts as read and no later scan asks about it. A pair or a loose set
+   that changed since it was drawn is not touched and is counted. Pins stop at
+   512 and the rest stay unread; a save that would hold more than 256 rulings
+   is refused whole (`reason: reading_full`). `last_confirm` gains omitempty
+   counts (`seen`, `unread`, `loose_out_of_date`, `pairs_left`, `pairs_kept`,
+   `pairs_out_of_date`); a review with no suggestion records `suggestion_id:
+   "ori"`.
+2. The sentences, after it stands (`rules: {revision, sentences}`): each ticked
+   picture's sentence as the page showed it in full, and the one typed under
+   "Anything it got wrong?". A picture's sentence is the manager's note for
+   what it suggested (one plain sentence under 120 characters, asked for in the
+   reading prompt), or Ori's for pairs and loose songs; an unticked picture's
+   is not sent. They go through the suggested-rules queue and its accept-several
+   write (`MemoryStore.AcceptRuleSentences`): suggested under source
+   `Folder review` and the save's key, accepted together, never left waiting
+   in Memory's suggestions; the owner's press outweighs an earlier dismissal,
+   and a waiting suggestion of the same words is the one accepted. Every rule
+   check applies (300 characters, secrets, control characters); a refused
+   sentence is listed and the rest are saved. One already an approved rule, or
+   a rule line waiting for approval on this computer, is not added twice. A
+   full Home or a Memory revision the page did not see saves none. Whatever
+   happens, the reading stands, and the response's `rules.not_saved` can be
+   saved again with `POST …/roots/{rootID}/reading/rules {confirm_key,
+   revision, sentences}`, which answers only to that linked folder's last saved
+   review: never rules without the reading.
+
+**The reading prompt** asks for a note per ruling as that sentence and says Ori
+finds older copies of single folders itself. The package's skill is unchanged.
+
+## A read the owner asks for
+
+`POST …/library/reading/ask {note?}` starts the reading part of the manager's
+turn after a scan, now, on the saved listing (no scan, no disk). It answers
+`202` once the read has started; it is `409` with `reason` `no_manager`,
+`no_model`, `no_guidance`, `busy`, `nothing` or `unavailable` otherwise.
+
+- Same runner, caps and rules: `ManagerRunner.AskReading` runs `turn` with the
+  reading's tools, at most 3 model calls within the turn's 12 tool calls,
+  20,000 tokens and 60 s, and the Home's approved rules. The prompt differs
+  only in its first line and, for Ask again, quotes what the owner typed (at
+  most 300 characters) as their own words.
+- Same receipt: a `proposal_runs` entry with `mode: "read"` and a scan ID of
+  `read-` plus its own ID, which names no scan (the validator accepts exactly
+  that pairing), closed by `finishProposalRun` and swept by the startup sweep
+  like any other.
+- One at a time: a press while any of the Home's manager turns is started
+  (an asked read or a scan's own turn) is `busy`, and a scan's turn does not
+  start its reading while an asked read runs.
+- A Home whose package declares no sheet, with no bound manager, with no
+  tool-capable model, or whose manager's skill cannot be read, cannot be asked.
+  A cleared reading has nothing to read, as before.
+
+The summary's `reading` gains `uncovered` (listed candidates of connected,
+active linked folders no reading or choice reaches; zero while a clear stands)
+and `asked` (`{status, reason, agent_name, started_at, finished_at}` of the
+newest asked read). A review waits for a linked folder when a suggestion waits,
+or when an asked read ended after its last saved review and there is something
+to see: the review then shows what Ori found, and says the manager suggested
+nothing, or that its read stopped at its limit.
+
 ## `project_sheet`: the sheet's columns (schema 1)
 
 **Built in group 3.** A Home whose package declares no sheet gets none of the
@@ -339,14 +460,15 @@ announcements until it is done (`HoldScanEvents`).
 | Column types, limits, declaration check, cell check, text cleaning | `internal/homesheet` |
 | `sheet_fill` declaration and call | `internal/plugin/sheet_fill.go` |
 | `project_sheet` declaration | `internal/projecttemplates/assistant_program_home.go` |
-| Reading, outline | `internal/projectlibrary/reading*.go`, `outline.go` |
+| Reading, outline, review pictures, older versions, asked read | `internal/projectlibrary/reading*.go`, `outline.go` |
 | Request and receipt, run and tool, call and check, what a Home shows | `internal/projectlibrary/sheet_{request,run,call,status}.go` |
 | The one map from a column ID to a saved field | `internal/projectlibrary/sheet_columns.go` |
 | Wiring: team, assistant, model, skill, call | `internal/server/sheet_fill_host.go` |
+| The review on the page, the Songs list's line | `library-reading.js`, `library-reading-review.js`, `library-reading-line.js` |
 | The owner's route and page | `internal/sessionhttp/assistant_library_fill.go`, `library-fill.js` |
 
 An audit test refuses an application name, a file extension, a column name or a
-noun for a project in all of them except the last.
+noun for a project in all of them except the last two, which take the Home's own words.
 
 ## Retiring the old path
 

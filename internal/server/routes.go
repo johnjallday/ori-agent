@@ -949,6 +949,8 @@ func registerSessionRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/roots/{rootID}/reading/confirm", s.Handlers.Session.ConfirmAssistantLibraryReading)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/roots/{rootID}/reading/put-back", s.Handlers.Session.PutBackAssistantLibraryReading)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/roots/{rootID}/reading/clear", s.Handlers.Session.ClearAssistantLibraryReading)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/roots/{rootID}/reading/rules", s.Handlers.Session.SaveAssistantLibraryReadingRules)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/reading/ask", s.Handlers.Session.AskAssistantLibraryReading)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/library/roster", s.Handlers.Session.GetAssistantLibraryRoster)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/song-card", s.Handlers.Session.GetSongCard)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/library/arrangements/context", s.Handlers.Session.GetAssistantLibraryArrangementContext)

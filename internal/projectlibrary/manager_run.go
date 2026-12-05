@@ -121,10 +121,11 @@ func proposalRunsValid(runs []ProposalRun, scans map[string]bool) bool {
 	}
 	seen := make(map[string]bool, len(runs))
 	for _, run := range runs {
-		if run.ScanID == "" || !validText(run.ScanID, 160) || seen[run.ScanID] || !scans[run.ScanID] ||
+		if run.ScanID == "" || !validText(run.ScanID, 160) || seen[run.ScanID] || (!scans[run.ScanID] && !readRun(run)) ||
 			!validText(run.AgentName, 160) || !validText(run.Model, 160) || run.Proposals < 0 ||
 			run.Proposals > maxRunProposals || run.Tokens < 0 || !validRuleCount(run.Rules) || run.StartedAt.IsZero() ||
-			(run.Mode != "" && run.Mode != RunModeBrief) || !run.AfterFill.valid() ||
+			(run.Mode != "" && run.Mode != RunModeBrief && run.Mode != RunModeRead) || (run.Mode == RunModeRead) != readRun(run) ||
+			!run.AfterFill.valid() ||
 			(run.FinishedAt != nil && run.FinishedAt.Before(run.StartedAt)) {
 			return false
 		}
@@ -248,15 +249,25 @@ func (s *Store) claimProposalRun(scope Scope, run ProposalRun) (ProposalRun, boo
 				if _, ok := findProposalRun(*current, run.ScanID); ok {
 					return "", ErrConflict
 				}
-				known := false
-				for _, scan := range current.Scans {
-					known = known || scan.ID == run.ScanID
-				}
-				if !known {
-					return "", ErrConflict
+				if readRun(run) {
+					// An asked read names no scan, and starts only while no other
+					// turn of the Manager runs.
+					for _, other := range current.ProposalRuns {
+						if s.presentRun(other).Status == runStarted {
+							return "", ErrReadBusy
+						}
+					}
+				} else {
+					known := false
+					for _, scan := range current.Scans {
+						known = known || scan.ID == run.ScanID
+					}
+					if !known {
+						return "", ErrConflict
+					}
 				}
 				candidate := run
-				if candidate.Status == runStarted && (current.Digest == nil || current.Digest.ScanID != run.ScanID) {
+				if candidate.Status == runStarted && !readRun(run) && (current.Digest == nil || current.Digest.ScanID != run.ScanID) {
 					at := s.now().UTC()
 					candidate.Status, candidate.Reason, candidate.FinishedAt = runSkipped, "superseded", &at
 				}
@@ -566,7 +577,9 @@ func (r *ManagerRunner) Run(ctx context.Context, homeID, scanID string) (Proposa
 	if mode == RunModeBrief {
 		unfilled = r.fillToOffer(scope)
 	}
-	offerReading := r.readingOffered(scope, doc)
+	// An asked read running for this Home is the one reading; this turn does
+	// not start another.
+	offerReading := r.readingOffered(scope, doc) && !r.library.askedReadLive(doc)
 	// A listing may be many scans in a row: only the last one of a batch, which
 	// sees the whole picture, suggests a reading or asks for a fill.
 	if (offerReading || unfilled > 0) && !r.settled(ctx, scope, doc) {
