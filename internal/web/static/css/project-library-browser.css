@@ -617,7 +617,12 @@ th[aria-sort="descending"] .project-library-sort::after {
   color: var(--text-secondary);
 }
 .project-library-tag-ask .tag-round-new {
-  flex: 0 1 16rem;
+  flex: 0 1 auto;
+  flex-wrap: nowrap;
+}
+.project-library-tag-ask .tag-round-new input {
+  flex: 0 1 10rem;
+  min-width: 6rem;
 }
 /* Group by and the list's headings (home-songs-group). A heading is a native
    button across the row that says whether it is open; its count is the whole
