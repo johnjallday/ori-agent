@@ -2,8 +2,16 @@
 # Automated DMG creator for GoReleaser
 # This script is called by GoReleaser to create macOS DMG installers
 # Usage: ./build/macos/create-dmg.sh <version> <os> <architecture> <dist-dir>
+#
+# Signing: with ORI_MACOS_SIGNING_IDENTITY and/or ORI_MACOS_SIGNING_P12 (and
+# ORI_MACOS_SIGNING_P12_PASSWORD) set, the app is signed with that certificate
+# and checked again inside the finished DMG; any failure exits non-zero and
+# leaves no DMG. Without them it is signed ad hoc, as before. See
+# build/macos/signing.sh and docs/MACOS_SIGNING.md.
 
 set -e
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 VERSION=$1
 OS=$2
@@ -58,6 +66,28 @@ BUILD_DIR="build-dmg-${ARCH}"
 
 echo "🚀 Creating macOS DMG for ${APP_NAME} v${VERSION} (${ARCH})"
 echo "=========================================================="
+
+# A run that fails leaves no DMG behind, so nothing half-checked can be
+# uploaded. A mounted DMG from the signature check is detached first.
+CHECK_MOUNT=""
+detach_check_mount() {
+    if [ -n "$CHECK_MOUNT" ]; then
+        hdiutil detach "$CHECK_MOUNT" -quiet >/dev/null 2>&1 ||
+            hdiutil detach "$CHECK_MOUNT" -force -quiet >/dev/null 2>&1 || true
+        rmdir "$CHECK_MOUNT" 2>/dev/null || true
+        CHECK_MOUNT=""
+    fi
+}
+on_exit() {
+    local status=$?
+    detach_check_mount
+    if [ "$status" -ne 0 ]; then
+        rm -f "${DIST_DIR}/${DMG_NAME}"
+        echo "❌ ${DMG_NAME} was not made (exit ${status})" >&2
+    fi
+    exit "$status"
+}
+trap on_exit EXIT
 
 # Clean up previous builds
 echo "🧹 Cleaning up..."
@@ -218,12 +248,13 @@ mkdir -p "${DMG_STAGING}"
 echo "📋 Copying .app to staging area..."
 ditto "${APP_PATH}" "${DMG_STAGING}/OriAgent.app"
 
-# Ad-hoc code signing (better than nothing for GitHub releases)
-echo "🔐 Applying ad-hoc code signature..."
-if codesign -s - --force --deep "${DMG_STAGING}/OriAgent.app" 2>/dev/null; then
-  echo "  ✓ Ad-hoc signature applied"
-else
-  echo "  ⚠️  Ad-hoc signing failed (continuing anyway)"
+# Sign the app as it will ship: nothing changes it after this. With a
+# certificate, signing.sh fails rather than fall back to ad hoc, and prints the
+# certificate's SHA-1; ad hoc, it prints nothing.
+echo "🔐 Signing OriAgent.app..."
+if ! SIGNED_SHA1="$("${SCRIPT_DIR}/signing.sh" sign "${DMG_STAGING}/OriAgent.app")"; then
+  echo "❌ Error: OriAgent.app could not be signed with the certificate; no DMG is made" >&2
+  exit 1
 fi
 
 # Create Applications symlink (remove if exists)
@@ -284,10 +315,13 @@ rm -f "${DIST_DIR}/${DMG_NAME}"
 
 # Detach any leftover disk images that could hold hdiutil resources busy.
 # This is the most common cause of "hdiutil: create failed - Resource busy"
-# on shared/CI runners.
-hdiutil info | awk '/^image-path/ {print $NF}' | while read -r path; do
-  hdiutil detach -force "$path" >/dev/null 2>&1 || true
-done
+# on shared/CI runners. Only on a build machine: on a person's Mac the
+# attached images are theirs.
+if [ "${CI:-}" = "true" ]; then
+  hdiutil info | awk '/^image-path/ {print $NF}' | while read -r path; do
+    hdiutil detach -force "$path" >/dev/null 2>&1 || true
+  done
+fi
 
 # hdiutil on shared CI runners flakes intermittently with "Resource busy".
 # Retry up to 3 times with backoff.
@@ -310,6 +344,22 @@ for attempt in 1 2 3; do
   rm -f "${DIST_DIR}/${DMG_NAME}"
   sleep $((attempt * 15))
 done
+
+# Check the signature again on the copy inside the DMG, which is what users get.
+if [ -n "$SIGNED_SHA1" ]; then
+  echo ""
+  echo "🔍 Checking the signature inside ${DMG_NAME}..."
+  CHECK_MOUNT="$(mktemp -d "${TMPDIR:-/tmp}/ori-dmg-check.XXXXXX")"
+  if ! hdiutil attach "${DIST_DIR}/${DMG_NAME}" -readonly -nobrowse -noautoopen -mountpoint "$CHECK_MOUNT" -quiet; then
+    echo "❌ Error: could not mount ${DMG_NAME} to check its signature" >&2
+    exit 1
+  fi
+  if ! "${SCRIPT_DIR}/signing.sh" check "${CHECK_MOUNT}/OriAgent.app" "$SIGNED_SHA1"; then
+    echo "❌ Error: the app inside ${DMG_NAME} fails the signature check" >&2
+    exit 1
+  fi
+  detach_check_mount
+fi
 
 # Clean up
 rm -rf "${BUILD_DIR}"

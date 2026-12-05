@@ -128,6 +128,107 @@ expect "refuses a folder whose parent is missing" test $? -ne 0 -a ! -e "$work/n
 "$make_cert" >/dev/null 2>&1
 expect "refuses to run without a folder" test $? -eq 2
 
+echo "signing.sh"
+
+export ORI_MACOS_SIGNING_P12_PASSWORD="$password"
+
+app="$work/a/Fake.app"
+build_app "$app" one
+sha1="$(ORI_MACOS_SIGNING_P12="$p12" "$signing" sign "$app" 2>"$work/sign.err")"
+status=$?
+if [ "$status" -eq 0 ] && [ "$sha1" = "$cert_sha1" ]; then ok "signs with the .p12 and prints its SHA-1"; else bad "signs with the .p12" "exit $status, stdout '$sha1'" "$(cat "$work/sign.err")"; fi
+lower="$(echo "$cert_sha1" | tr '[:upper:]' '[:lower:]')"
+expect "the app's designated requirement names the certificate" test "$(designated "$app")" = "identifier \"com.ori.signing-test\" and certificate leaf = H\"$lower\""
+expect "the loose program is signed by it" grep -q "certificate leaf = H\"$lower\"" <<<"$(designated "$app/Contents/Resources/helper")"
+expect "the nested app is signed by it" grep -q "certificate leaf = H\"$lower\"" <<<"$(designated "$app/Contents/Resources/Nested.app")"
+expect "check passes" "$signing" check "$app" "$cert_sha1" 2>/dev/null
+after_run "signed"
+
+app2="$work/b/Fake.app"
+build_app "$app2" two
+sha1="$(ORI_MACOS_SIGNING_P12="$p12" ORI_MACOS_SIGNING_IDENTITY="$lower" "$signing" sign "$app2" 2>/dev/null)"
+expect "a second build, different code, same identity by SHA-1" test "$sha1" = "$cert_sha1"
+expect "both builds have the same designated requirement" test "$(designated "$app2")" = "$(designated "$app")"
+expect "while their code differs" test "$(codesign -dvvv "$app" 2>&1 | grep ^CDHash=)" != "$(codesign -dvvv "$app2" 2>&1 | grep ^CDHash=)"
+after_run "second build"
+
+sha1="$(ORI_MACOS_SIGNING_P12="$p12" ORI_MACOS_SIGNING_IDENTITY="Ori Agent Release Signing" "$signing" sign "$app2" 2>/dev/null)"
+expect "re-signs an already signed app, identity by name" test "$sha1" = "$cert_sha1"
+after_run "re-signed"
+
+app3="$work/c/Fake.app"
+build_app "$app3" three
+sha1="$(ORI_MACOS_SIGNING_P12="$p12" ORI_MACOS_SIGNING_IDENTITY="No Such Certificate" "$signing" sign "$app3" 2>"$work/sign.err")"
+expect "an identity that is not in the .p12 fails" test $? -ne 0 -a -z "$sha1"
+expect "and says it was not found" grep -q 'no code-signing identity "No Such Certificate" found' "$work/sign.err"
+expect "and leaves the app not signed by a certificate" sh -c "! '$signing' check '$app3' '$cert_sha1' 2>/dev/null"
+after_run "unknown identity"
+
+ORI_MACOS_SIGNING_P12="$p12" ORI_MACOS_SIGNING_P12_PASSWORD="wrong" "$signing" sign "$app3" >/dev/null 2>"$work/sign.err"
+expect "a wrong password fails" test $? -ne 0
+expect "and says why" grep -q "could not import" "$work/sign.err"
+after_run "wrong password"
+
+head -c 2000 /dev/urandom >"$work/damaged.p12"
+ORI_MACOS_SIGNING_P12="$work/damaged.p12" "$signing" sign "$app3" >/dev/null 2>&1
+expect "a damaged .p12 fails" test $? -ne 0
+after_run "damaged .p12"
+
+ORI_MACOS_SIGNING_P12="$work/missing.p12" "$signing" sign "$app3" >/dev/null 2>&1
+expect "a missing .p12 fails" test $? -ne 0
+ORI_MACOS_SIGNING_P12="$p12" ORI_MACOS_SIGNING_P12_PASSWORD="" "$signing" sign "$app3" >/dev/null 2>&1
+expect "a .p12 with no password fails" test $? -ne 0
+ORI_MACOS_SIGNING_IDENTITY="$cert_sha1" "$signing" sign "$app3" >/dev/null 2>"$work/sign.err"
+expect "an identity with no .p12 and not in any keychain fails" test $? -ne 0
+expect "and says where it looked" grep -q "keychain search list" "$work/sign.err"
+after_run "no .p12"
+
+adhoc="$work/d/Fake.app"
+build_app "$adhoc" four
+sha1="$("$signing" sign "$adhoc" 2>"$work/adhoc.err")"
+expect "with no certificate it signs ad hoc and succeeds" test $? -eq 0 -a -z "$sha1"
+expect "and prints exactly one line saying so" test "$(wc -l <"$work/adhoc.err" | tr -d ' ')" = 1 -a -n "$(grep 'ad hoc' "$work/adhoc.err")"
+expect "an ad hoc app is known by its code hash" grep -q cdhash <<<"$(codesign -d -r- "$adhoc" 2>&1)"
+expect "check refuses an ad hoc app" sh -c "! '$signing' check '$adhoc' '$cert_sha1' 2>/dev/null"
+GITHUB_ACTIONS=true "$signing" sign "$adhoc" 2>"$work/adhoc.err" >/dev/null
+expect "on GitHub that line is a warning annotation" grep -q '^::warning::Signing Fake.app ad hoc' "$work/adhoc.err"
+
+echo "changed after signing" >>"$app/Contents/Resources/data.txt"
+expect "check refuses an app changed after signing" sh -c "! '$signing' check '$app' '$cert_sha1' 2>/dev/null"
+expect "check refuses another certificate" sh -c "! '$signing' check '$app2' 0000000000000000000000000000000000000000 2>/dev/null"
+
+# A key that waits for a dialog: codesign never answers.
+cat >"$work/fakebin/codesign" <<'FAKE'
+#!/bin/sh
+exec sleep 60
+FAKE
+chmod +x "$work/fakebin/codesign"
+started=$(date +%s)
+PATH="$work/fakebin:$PATH" ORI_MACOS_SIGNING_TIMEOUT=2 ORI_MACOS_SIGNING_P12="$p12" "$signing" sign "$app3" >/dev/null 2>"$work/sign.err"
+status=$?
+elapsed=$(($(date +%s) - started))
+expect "a key that waits for a dialog fails instead of hanging (${elapsed}s)" test "$status" -ne 0 -a "$elapsed" -lt 30
+expect "and says a dialog is waiting" grep -q "dialog" "$work/sign.err"
+after_run "dialog"
+
+# A run killed outright leaves its keychain on the list. The next run must
+# still sign, and cleanup must remove what was left.
+PATH="$work/fakebin:$PATH" ORI_MACOS_SIGNING_TIMEOUT=600 ORI_MACOS_SIGNING_P12="$p12" "$signing" sign "$app3" >/dev/null 2>&1 &
+victim=$!
+for _ in $(seq 1 100); do
+    security list-keychains -d user | grep -q "$TMPDIR" && break
+    sleep 0.2
+done
+# Its stand-in codesign (a sleep, its output on /dev/null) ends by itself.
+kill -9 "$victim" 2>/dev/null
+wait "$victim" 2>/dev/null
+expect "a killed run leaves its keychain on the list (the case being tested)" sh -c "security list-keychains -d user | grep -q '$TMPDIR'"
+sha1="$(ORI_MACOS_SIGNING_P12="$p12" ORI_MACOS_SIGNING_IDENTITY="$cert_sha1" "$signing" sign "$app3" 2>"$work/sign.err")"
+if [ "$sha1" = "$cert_sha1" ]; then ok "a rerun over a killed run's leftovers still signs"; else bad "a rerun over leftovers still signs" "$(cat "$work/sign.err")"; fi
+"$signing" cleanup >/dev/null 2>&1
+expect "cleanup removes the killed run's keychain" test $? -eq 0
+after_run "cleanup"
+
 echo
 echo "$passed passed, $failed failed"
 [ "$failed" -eq 0 ]
