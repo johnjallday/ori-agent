@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/johnjallday/ori-agent/internal/dailybrief"
 	"github.com/johnjallday/ori-agent/internal/economy"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
@@ -114,33 +115,41 @@ const folderFirstLookReconcileKey = "folder-first-look-v1"
 // pass.
 const secondBrainFirstWeekReconcileKey = "second-brain-first-week-v1"
 
-// skipFirstWeekMissions resolves the first-week missions for a user whose second
-// brain Ori will not write to. Skipping is idempotent and never undoes a
-// completion.
-func skipFirstWeekMissions(engine *progression.Engine) {
-	for _, id := range progression.SecondBrainFirstWeekQuestIDs() {
-		if err := engine.Skip(id); err != nil {
-			logger.Debug("First-week mission not skipped", logger.Fields{"quest": id, "error": err.Error()})
-		}
+// briefWeatherReconcileKey names the one-time grandfathering pass for Add
+// weather to your Daily Brief (quests-one-list FR9). Never change it: a new key
+// re-runs the pass.
+const briefWeatherReconcileKey = "brief-weather-v1"
+
+// recompleteBuiltHQ marks the hidden Build My HQ quest done while the local
+// user has a valid Personal HQ. Reset Getting Started clears it, and a
+// designation that already happened will not happen again, so without this
+// every quest that waits on the HQ would stay locked behind "Build My HQ"
+// for someone who has one (quests-one-list FR4, FR28). Idempotent; the quest
+// is retired from the list and pays nothing.
+func (b *ServerBuilder) recompleteBuiltHQ(ctx context.Context, engine *progression.Engine) {
+	if engine == nil || b.personalHQService == nil {
+		return
+	}
+	if status, err := b.personalHQService.Status(ctx, userprofile.LocalUserID); err == nil && status.Valid {
+		engine.Complete(progression.BuildHQQuestID)
 	}
 }
 
-// skipFirstWeekWithoutASecondBrainOriWrites is the same, for an install that
-// already declined the ask or connected its own vault when the missions arrived.
-func (b *ServerBuilder) skipFirstWeekWithoutASecondBrainOriWrites(engine *progression.Engine) {
-	if b.personalAssistantSecondBrain == nil {
-		return
+// hqBriefWeather reads the Personal HQ brief's weather choice, or nil when
+// there is no HQ or it cannot be read.
+func (b *ServerBuilder) hqBriefWeather(ctx context.Context) *dailybrief.WeatherConfig {
+	if b.dailyBriefService == nil || b.personalHQService == nil {
+		return nil
 	}
-	view, err := b.personalAssistantSecondBrain.Status(context.Background(), userprofile.LocalUserID)
+	status, err := b.personalHQService.Status(ctx, userprofile.LocalUserID)
+	if err != nil || !status.Valid || status.WorkspaceID == "" {
+		return nil
+	}
+	weather, err := b.dailyBriefService.GetWeather(ctx, status.WorkspaceID)
 	if err != nil {
-		return
+		return nil
 	}
-	switch {
-	case view.Status == personalassistant.SecondBrainNotConnected && view.Ask.State == secondbrain.AskDeclined:
-		skipFirstWeekMissions(engine)
-	case view.Source != nil && view.Source.Origin != secondbrain.OriginCreatedByOri:
-		skipFirstWeekMissions(engine)
-	}
+	return weather
 }
 
 // completeProgressionWiring installs the progression hooks whose owners are
@@ -196,26 +205,41 @@ func (b *ServerBuilder) completeProgressionWiring() {
 			}
 		})
 	}
-	// Connect your second brain: a connected notes folder completes it and
-	// "I don't keep notes" skips it, both observed on the server (FR8, FR34).
+	// Set up your notes: a connected notes folder completes it, observed on the
+	// server (FR8, FR34). "I don't keep notes" records nothing here: the notes
+	// quests then cannot apply, which the mission context reads on every status
+	// (starterMissionContext), so the list leaves them out rather than showing
+	// them put off (quests-one-list FR5, FR6). The same read leaves out the
+	// first-week quests for a vault the user connected, which Ori never writes to.
 	if b.personalAssistantSecondBrain != nil {
 		if b.personalAssistantToday != nil {
 			b.personalAssistantToday.SetSecondBrainReader(b.personalAssistantSecondBrain)
 		}
-		b.personalAssistantSecondBrain.OnConnected(func(_ context.Context, _ string, source secondbrain.Source) {
+		b.personalAssistantSecondBrain.OnConnected(func(context.Context, string, secondbrain.Source) {
 			engine.Complete(progression.SecondBrainQuestID)
-			// A vault the user connected is never written to, so the missions that
-			// ask Ori to write would wait for nothing.
-			if !source.CreatedByOri() {
-				skipFirstWeekMissions(engine)
+		})
+	}
+	// Scan recent apps (quests-one-list FR11): the choice reviewed in the HQ's
+	// Quests panel saved, "Save none" and a scan that found nothing included.
+	if b.smartOnboardingHandler != nil {
+		b.smartOnboardingHandler.SetOnRecentAppsReviewed(func() {
+			engine.Complete(progression.ScanRecentAppsQuestID)
+		})
+	}
+	// Add weather to your Daily Brief (FR12): weather turned on in the brief,
+	// from the panel or the brief's settings. "Not now" on the invitation puts
+	// the quest off (FR6). The brief service exists from initializeDailyBrief.
+	if b.dailyBriefService != nil {
+		b.dailyBriefService.SetOnWeatherEnabled(func(string) {
+			engine.Complete(progression.AddWeatherQuestID)
+		})
+		b.dailyBriefService.SetOnWeatherInvitationDismissed(func(string) {
+			if err := engine.Skip(progression.AddWeatherQuestID); err != nil {
+				logger.Debug("Weather quest not put off", logger.Fields{"error": err.Error()})
 			}
 		})
-		b.personalAssistantSecondBrain.OnDeclined(func(context.Context, string) {
-			if err := engine.Skip(progression.SecondBrainQuestID); err != nil {
-				logger.Debug("Second-brain mission not skipped", logger.Fields{"error": err.Error()})
-			}
-			skipFirstWeekMissions(engine)
-		})
+	}
+	if b.personalAssistantSecondBrain != nil {
 		// The first-week missions complete from what Ori wrote, observed here.
 		b.personalAssistantSecondBrain.OnWritten(func(_ context.Context, _ string, kinds map[string]int) {
 			if kinds[secondbrain.NoteKindCapture] > 0 {
@@ -243,21 +267,39 @@ func (b *ServerBuilder) completeProgressionWiring() {
 		if b.personalAssistantSecondBrain != nil {
 			b.personalAssistantFolderDigest.SetFirstPromptOwned(b.personalAssistantSecondBrain.OwnsFirstPrompt)
 		}
-		if b.progressionHandler != nil {
-			// SetAfterReset holds one callback: Reset Getting Started re-arms
-			// both first-message receipts, never the notes connection.
-			b.progressionHandler.SetAfterReset(func(ctx context.Context) error {
-				if err := b.personalAssistantFolderDigest.ClearFirstPrompt(ctx, userprofile.LocalUserID); err != nil {
-					return err
-				}
-				if b.personalAssistantSecondBrain != nil {
-					return b.personalAssistantSecondBrain.ResetAsk(ctx, userprofile.LocalUserID)
-				}
-				return nil
-			})
-		}
 		b.personalAssistantFolderDigest.SetOnOutcome(func(context.Context, string, personalassistant.FolderOffer) {
 			engine.Complete(progression.ShowFolderQuestID)
+		})
+	}
+	if b.progressionHandler != nil {
+		// SetAfterReset holds one callback: Reset Getting Started re-arms both
+		// first-message receipts, never the notes connection, and marks the HQ
+		// built again when it still is.
+		b.progressionHandler.SetAfterReset(func(ctx context.Context) error {
+			b.recompleteBuiltHQ(ctx, engine)
+			if b.personalAssistantFolderDigest == nil {
+				return nil
+			}
+			if err := b.personalAssistantFolderDigest.ClearFirstPrompt(ctx, userprofile.LocalUserID); err != nil {
+				return err
+			}
+			if b.personalAssistantSecondBrain != nil {
+				return b.personalAssistantSecondBrain.ResetAsk(ctx, userprofile.LocalUserID)
+			}
+			return nil
+		})
+	}
+	// Show your assistant a folder also completes when the person links a
+	// folder of theirs as a workspace through Home's Add folder, which is where
+	// the HQ's Quests panel sends them for this quest (quests-one-list FR21).
+	// That create carries no folder-offer marker, so the engine's own Match
+	// never sees it; the linked folder is the same evidence the startup scan
+	// already grandfathers the quest with.
+	if b.eventBus != nil {
+		b.eventBus.SubscribeToEventType(workspace.EventWorkspaceCreated, func(ev workspace.Event) {
+			if workspaceLinksAFolder(b.starterWorkspaces(), b.workspaceFolderPath, ev.WorkspaceID) {
+				engine.Complete(progression.ShowFolderQuestID)
+			}
 		})
 	}
 	// See what your assistant found (Mission 03): the first look of a folder
@@ -318,7 +360,20 @@ func (b *ServerBuilder) completeProgressionWiring() {
 	} else if marked > 0 {
 		logger.Info("Second brain first-week missions grandfathered", logger.Fields{"quests": marked})
 	}
-	b.skipFirstWeekWithoutASecondBrainOriWrites(engine)
+	// Installs whose brief already has weather see Add weather to your Daily
+	// Brief done, silently and without Craft (quests-one-list FR9).
+	if marked, err := engine.ReconcileOnce(briefWeatherReconcileKey, scanner, progression.AddWeatherQuestID); err != nil {
+		logger.Warn("Brief weather reconcile failed", logger.Fields{"error": err})
+	} else if marked > 0 {
+		logger.Info("Brief weather quest grandfathered", logger.Fields{"quests": marked})
+	}
+	// "Not now" said on the weather invitation before it was a quest is that
+	// quest put off (FR12). Skip is idempotent and never undoes a completion.
+	if weather := b.hqBriefWeather(context.Background()); weather != nil && weather.InvitationDismissed && !weather.Enabled {
+		if err := engine.Skip(progression.AddWeatherQuestID); err != nil {
+			logger.Debug("Weather quest not put off", logger.Fields{"error": err.Error()})
+		}
+	}
 
 	// One-time backfill so established installs are grandfathered silently.
 	if err := engine.Backfill(scanner); err != nil {
@@ -333,6 +388,10 @@ func (b *ServerBuilder) completeProgressionWiring() {
 	if b.assistantHired() {
 		engine.Complete(progression.MeetAssistantQuestID)
 	}
+	// The same holds for the HQ: every quest that needs it waits on the
+	// (hidden) Build My HQ quest, and only a designation completes that. An
+	// install reset before this pass existed gets its HQ quests back here.
+	b.recompleteBuiltHQ(context.Background(), engine)
 	// Reconcile installs whose one-time progression backfill predates this quest.
 	// Complete is idempotent, and the widget suppresses announcements on its first
 	// status load, so a restart cannot replay the first-day flow or toast old work.
@@ -412,6 +471,10 @@ func (b *ServerBuilder) scanProgression() progression.Snapshot {
 	if b.dailyBriefService != nil {
 		snap.HasBriefRevision = briefRevisionExists(b.dailyBriefService, hqWorkspaceID)
 	}
+	// Add weather to your Daily Brief: the HQ's brief already has weather on.
+	if weather := b.hqBriefWeather(context.Background()); weather != nil {
+		snap.BriefWeatherOn = weather.Enabled
+	}
 
 	// Connect your second brain: a notes folder is already connected.
 	if b.personalAssistantSecondBrain != nil {
@@ -486,6 +549,37 @@ func linkedProjectWorkspaces(src starterWorkspaceSource, folderPath func(workspa
 		count++
 	}
 	return count
+}
+
+// workspaceLinksAFolder reports whether the workspace links a folder of the
+// user's: it is anchored to an outside folder, or its primary project
+// directory points outside its own folder. That is showing Ori a folder, the
+// same evidence linkedProjectWorkspaces grandfathers Show your assistant a
+// folder with.
+func workspaceLinksAFolder(src starterWorkspaceSource, folderPath func(workspaceID string) string, workspaceID string) bool {
+	if src == nil || strings.TrimSpace(workspaceID) == "" {
+		return false
+	}
+	ws, err := src.Get(workspaceID)
+	if err != nil || ws == nil || ws.GetStatus() != workspace.StatusActive {
+		return false
+	}
+	if ws.IsAnchored() {
+		return true
+	}
+	primary, _ := ws.SharedData[projecttemplates.PrimaryDirectoryIDKey].(string)
+	if strings.TrimSpace(primary) == "" {
+		return false
+	}
+	ref, err := ws.GetDirectoryReference(strings.TrimSpace(primary))
+	if err != nil || ref == nil || strings.TrimSpace(ref.Path) == "" {
+		return false
+	}
+	own := ""
+	if folderPath != nil {
+		own = folderPath(workspaceID)
+	}
+	return own == "" || !pathInsideFolder(ref.Path, own)
 }
 
 // pathInsideFolder reports whether path sits under folder (or is it). Both

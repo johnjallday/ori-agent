@@ -492,7 +492,6 @@ test.describe('Map (Flow), narrow', () => {
 
 const panel = (page: Page) => page.locator('#personalAssistantPanel');
 const greeting = (page: Page) => page.locator('#personalAssistantHQGreeting');
-const choice = (page: Page, name: string) => page.locator(`[data-hq-firstvisit-action="${name}"]`);
 
 // The drawer remembers it was open across a reload in the same tab, and then its
 // launcher is not shown: open it only when it is not open already.
@@ -561,7 +560,7 @@ test.describe('Drawer greeting', () => {
     // the pane would lose its top. Reproduced at a 640px-tall window.
     await page.setViewportSize({ width: 1280, height: 640 });
     await page.goto(overviewPath);
-    await page.getByRole('button', { name: 'Things to try' }).click();
+    await page.getByRole('button', { name: 'Quests', exact: true }).click();
     await expect(page.locator('#hq-suggestions-title')).toBeInViewport();
     await expect(page.getByRole('button', { name: 'Maybe later' })).toBeInViewport();
     // It did not take focus by being scrolled to.
@@ -610,10 +609,14 @@ test.describe('Drawer greeting', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(overviewPath);
     await expect(page.locator('.ws-hq-tip-mark')).toHaveCount(4);
-    await page.getByRole('button', { name: 'Things to try' }).click();
+    await page.getByRole('button', { name: 'Quests', exact: true }).click();
     expect(await sideways(page)).toBeLessThanOrEqual(0);
-    for (const name of ['workspace', 'email', 'apps']) {
-      const box = (await choice(page, name).boundingBox())!;
+    // Every quest that can be pressed is a full touch target inside the sheet.
+    const rows = page.locator('[data-hq-firstvisit-action="quest"]');
+    await expect(rows.first()).toBeVisible();
+    for (const row of await rows.all()) {
+      const box = (await row.boundingBox())!;
+      const name = (await row.textContent()) || 'quest';
       expect(box.height, name).toBeGreaterThanOrEqual(44);
       expect(box.x + box.width, name + ' inside the screen').toBeLessThanOrEqual(390);
     }
@@ -628,7 +631,7 @@ test.describe('Drawer greeting', () => {
         value => document.documentElement.setAttribute('data-bs-theme', value),
         theme
       );
-      await page.getByRole('button', { name: 'Things to try' }).click();
+      await page.getByRole('button', { name: 'Quests', exact: true }).click();
       await accessible(page, ['#hq-suggestions']);
     });
   }

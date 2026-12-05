@@ -77,10 +77,15 @@ export const HQ_LABELS = Object.freeze({
   // "New task" in the PRD; work is a ticket on the HQ page.
   newTask: WORK_LABELS.newTicket,
 
-  // On-demand first-visit suggestions. Existing surfaces own every action.
-  firstVisitTitle: 'Things to try',
-  firstVisitLead: 'Whenever something feels useful.',
-  firstVisitClose: 'Close suggestions',
+  // The Quests panel: the same list as Home's Quests button, opened from the
+  // HQ header (quests-one-list FR19-FR21). Existing surfaces own every action.
+  // "Quests" names the list; a single one is a "quest" or its title, never
+  // "Quest" alone (FR27).
+  firstVisitTitle: 'Quests',
+  firstVisitHeading: 'What would you like to do next?',
+  firstVisitLead: 'Pick one whenever it feels useful.',
+  firstVisitReopen: 'Come back anytime: open {title} at the top of Personal HQ.',
+  firstVisitClose: 'Close Quests',
   firstNoteTitle: 'Save an idea',
   firstNoteHint: 'A quick note in your Inbox.',
   firstNoteDone: 'Your first note is in your Inbox.',
@@ -98,7 +103,10 @@ export const HQ_LABELS = Object.freeze({
   firstVisitHide: 'Hide suggestions',
   firstVisitCompleted: 'Completed',
   firstVisitSkipped: 'Skipped',
-  firstVisitLoading: 'Loading suggestions…',
+  firstVisitLoading: 'Loading quests…',
+  // Where a quest pressed on HQ leads, when that is not HQ itself (FR21).
+  questOnHomeFolder: 'On Home, choose Add folder.',
+  questOnHome: 'Opens on Home.',
   firstVisitLoadError: 'Your progress could not be loaded. Try again.',
   firstVisitRetry: 'Try again',
   firstNoteEmpty: 'Write something to save, or go back.',
@@ -136,7 +144,7 @@ export const HQ_LABELS = Object.freeze({
   greetingOffMany: '{names} are off until you set them up.',
   greetingOffOne: '{name} is off until you set it up.',
   greetingAsk: 'Where would you like to start?',
-  greetingFooter: 'Or just ask me. These stay under Things to try.',
+  greetingFooter: 'Or just ask me. These stay under Quests.',
   tipWhatIs: 'What is {part}?',
   tipMapHintClose: 'Close',
   tipMapHintCloseName: 'Close the hint',

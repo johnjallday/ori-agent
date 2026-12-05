@@ -375,7 +375,9 @@ test('new hosts preserve the finite onboarding owner and make execution review v
     new URL('../../../templates/pages/workspace-task.tmpl', import.meta.url),
     'utf8'
   );
-  assert.match(home, /Getting Started/);
+  // The finite onboarding owner is the Quests list ("Next up" and its
+  // sections), which learning missions sit beside, never replace.
+  assert.match(home, />Next up</);
   assert.equal((home.match(/id="learningMissions"/g) || []).length, 1);
   assert.match(home, /id="questLog"/);
   assert.ok(

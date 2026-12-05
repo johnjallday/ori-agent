@@ -463,15 +463,31 @@ func (e *Engine) waivedLocked(q Quest) bool {
 	return gateSkipped && !gateDone
 }
 
+// shownLocked reports whether a quest belongs in the status view: it is not
+// retired, and it can apply to this person (FR5). A quest that cannot apply is
+// neither shown nor counted, unless it was already done: a completion is never
+// hidden. Caller must hold the lock.
+func (e *Engine) shownLocked(q Quest, mission MissionContext) bool {
+	if q.Retired {
+		return false
+	}
+	if q.Applies == nil || q.Applies(mission) {
+		return true
+	}
+	_, done := e.state.CompletedQuests[q.ID]
+	return done
+}
+
 // currentTierLocked returns the lowest tier that is not fully resolved
 // (completed or, for optional quests, skipped), or the graph's tier count when
 // everything is done. A skipped optional quest never keeps a later tier
-// locked, and neither does a quest waiting on one. Caller must hold the lock.
-func (e *Engine) currentTierLocked() int {
+// locked, and neither does a quest waiting on one or one that cannot apply.
+// Caller must hold the lock.
+func (e *Engine) currentTierLocked(mission MissionContext) int {
 	lastVisibleTier := 0
 	for tier := 1; tier <= e.totalTiers; tier++ {
 		for _, q := range e.quests {
-			if q.Retired || q.Tier != tier {
+			if q.Tier != tier || !e.shownLocked(q, mission) {
 				continue
 			}
 			lastVisibleTier = tier
@@ -486,17 +502,17 @@ func (e *Engine) currentTierLocked() int {
 // statusLocked builds the API view, resolving featured missions from mission.
 // Caller must hold the lock.
 func (e *Engine) statusLocked(mission MissionContext) Status {
-	current := e.currentTierLocked()
+	current := e.currentTierLocked(mission)
 
 	byTier := map[int]*TierView{}
 	order := []int{}
 	completedCount := 0
 	resolvedCount := 0
-	var next *QuestView
+	shown := []QuestView{}
 	missions := []QuestView{}
 
 	for _, q := range e.quests {
-		if q.Retired {
+		if !e.shownLocked(q, mission) {
 			continue
 		}
 		completedAt, done := e.state.CompletedQuests[q.ID]
@@ -520,12 +536,18 @@ func (e *Engine) statusLocked(mission MissionContext) Status {
 			resolvedCount++
 		}
 
+		section := q.Section
+		if section == "" && q.Featured {
+			section = SectionFirsts
+		}
 		qv := QuestView{
 			ID: q.ID, Tier: q.Tier, Title: q.Title, Why: q.Why, Status: status,
 			ActionURL: q.ActionURL, ActionLabel: q.ActionLabel, Optional: q.Optional,
-			Featured: q.Featured, Order: q.Order,
+			Featured: q.Featured, Order: q.Order, Section: section,
 		}
-		if !resolved {
+		// A quest put off is still an open quest (FR6): it keeps its lock, and
+		// its advice, like any other quest not yet done.
+		if !done {
 			qv.Locked, qv.LockedReason = e.lockLocked(q)
 			// A mission in a tier that is not current yet waits for the tier
 			// before it: "Starter first". A quest's own gate says it better.
@@ -539,7 +561,7 @@ func (e *Engine) statusLocked(mission MissionContext) Status {
 		if q.Resolve != nil {
 			// A locked mission cannot be acted on yet, so advice about acting
 			// on it (the hint, "in progress") waits with it.
-			applyPresentation(&qv, q.Resolve(mission), resolved || qv.Locked)
+			applyPresentation(&qv, q.Resolve(mission), done || qv.Locked)
 		}
 		if e.rewards != nil {
 			if amount, ok := e.rewards(q.ID); ok {
@@ -569,11 +591,7 @@ func (e *Engine) statusLocked(mission MissionContext) Status {
 			tv.Complete = false
 		}
 		tv.Quests = append(tv.Quests, qv)
-
-		if next == nil && status == StatusAvailable && !qv.Locked {
-			nq := qv
-			next = &nq
-		}
+		shown = append(shown, qv)
 	}
 
 	tiers := make([]TierView, 0, len(order))
@@ -584,10 +602,14 @@ func (e *Engine) statusLocked(mission MissionContext) Status {
 	// Stable, so two missions that share an Order keep their graph order.
 	sort.SliceStable(missions, func(i, j int) bool { return missions[i].Order < missions[j].Order })
 
-	total := 0
-	for _, tier := range tiers {
-		total += len(tier.Quests)
+	// "Next up" follows the list the person sees: the missions in their order,
+	// or every shown quest in graph order for a graph without missions.
+	candidates := shown
+	if len(missions) > 0 {
+		candidates = missions
 	}
+
+	total := len(shown)
 	return Status{
 		Tiers:          tiers,
 		CurrentTier:    current,
@@ -595,11 +617,38 @@ func (e *Engine) statusLocked(mission MissionContext) Status {
 		CompletedCount: completedCount,
 		ResolvedCount:  resolvedCount,
 		TotalCount:     total,
-		AllComplete:    resolvedCount == total,
-		Dismissed:      e.state.Dismissed,
-		NextQuest:      next,
-		Missions:       missions,
+		// Done means done: a quest put off is still open (FR6, FR14).
+		AllComplete: total > 0 && completedCount == total,
+		Dismissed:   e.state.Dismissed,
+		NextQuest:   nextQuest(candidates),
+		Missions:    missions,
 	}
+}
+
+// nextQuest picks the quest the "Next up" card offers from views, in their
+// order (FR16): the first open one that can be started. One the person put off
+// comes back only when no other can be started (FR6). When nothing can be
+// started, it is the first locked one whose lock has a fix, so the fix is what
+// the card offers. Nil when none of those exists.
+func nextQuest(views []QuestView) *QuestView {
+	pick := func(ok func(QuestView) bool) *QuestView {
+		for i := range views {
+			if ok(views[i]) {
+				v := views[i]
+				return &v
+			}
+		}
+		return nil
+	}
+	if v := pick(func(q QuestView) bool { return q.Status == StatusAvailable && !q.Locked }); v != nil {
+		return v
+	}
+	if v := pick(func(q QuestView) bool { return q.Status == StatusSkipped && !q.Locked }); v != nil {
+		return v
+	}
+	return pick(func(q QuestView) bool {
+		return q.Status != StatusCompleted && q.Locked && q.LockedAction != nil
+	})
 }
 
 // lockLocked reports whether q waits on its LockedUntil quest and, if so, the

@@ -28,11 +28,11 @@ function fixture() {
   return { owner, card: owner.firstVisit };
 }
 
-test('the header offers one closed door; no suggestions occupy the main column', () => {
+test('the header offers one closed door named Quests; no list occupies the main column', () => {
   const { owner, card } = fixture();
-  assert.match(card.headerHTML(), /Things to try/);
+  assert.match(card.headerHTML(), />Quests<\/button>/);
   assert.match(card.headerHTML(), /aria-expanded="false"/);
-  assert.doesNotMatch(card.headerHTML(), /badge|\d of|role="dialog"/);
+  assert.doesNotMatch(card.headerHTML(), /badge|\d of|role="dialog"|Things to try/);
   owner.hqNeedsYouHTML = () => '';
   owner.renderHQGitHubHost = () => '';
   owner.renderFollowUpsHost = () => '';
@@ -41,36 +41,156 @@ test('the header offers one closed door; no suggestions occupy the main column',
   assert.doesNotMatch(owner.renderHQDetails(), /Things to try|data-hq-firstvisit/);
   assert.match(owner.renderHQDetails(), /data-cmd-hq-host="notes"/);
   card.state = 'done';
-  assert.match(card.headerHTML(), /Things to try/);
+  assert.match(card.headerHTML(), />Quests<\/button>/);
   owner.isPersonalHQ = () => false;
   assert.equal(card.headerHTML(), '');
 });
 
-test('compact choices use real handoffs, with no duplicate editor, quota, avatar or ticket footer', async () => {
+// The quests as the server lists them for a person with an HQ: the same rows,
+// ticks, locks and rewards Home shows.
+const questBoard = () => [
+  {
+    id: 'pa-meet-assistant',
+    title: 'Meet your assistant',
+    status: 'completed',
+    reward_craft: 7,
+    section: 'firsts'
+  },
+  {
+    id: FIRST_VISIT_MISSIONS.folder,
+    title: 'Show your assistant a folder',
+    status: 'available',
+    action_url: '/?quest=show-folder',
+    reward_craft: 7,
+    section: 'firsts'
+  },
+  {
+    id: 'pa-folder-first-look',
+    title: 'See what your assistant found',
+    status: 'available',
+    locked: true,
+    locked_reason: 'After you show a folder',
+    reward_craft: 7,
+    section: 'firsts'
+  },
+  {
+    id: 'pa-connect-source',
+    title: 'Set up email',
+    status: 'skipped',
+    action_url: '/?setup=email',
+    reward_craft: 7,
+    section: 'firsts'
+  },
+  {
+    id: FIRST_VISIT_MISSIONS.brief,
+    title: 'Read your first Daily Brief',
+    status: 'available',
+    action_url: '/workspaces/my-hq?station=daily-brief',
+    reward_craft: 7,
+    section: 'firsts'
+  },
+  {
+    id: 'pa-save-first-journal',
+    title: 'Save your first Journal',
+    status: 'available',
+    action_url: '/?panel=today',
+    reward_craft: 3,
+    section: 'firsts'
+  }
+];
+
+test('the panel lists the same quests as Home, with no explain-first page (FR20, D8)', async () => {
   const { owner, card } = fixture();
   owner.stationJSON = async path => {
     assert.equal(path, '/api/progression');
-    return { missions: missionRows() };
+    return { missions: questBoard() };
   };
-  assert.doesNotMatch(card.html(), /disabled/);
+  assert.match(card.html(), /Loading quests…/, 'a list not loaded yet says so');
   await card.load();
   writeNoteDraft({ text: 'Home draft survives', requestId: 'existing', sourceId: 'notes' });
   const before = readNoteDraft();
   const html = card.html();
   assert.match(html, /role="dialog"/);
-  assert.match(html, /Create a workspace from Documents/);
-  assert.match(html, /Connect email/);
-  assert.match(html, /Scan recent apps/);
-  assert.doesNotMatch(html, /href=/);
-  await card.act('workspace');
-  assert.match(card.html(), /Go to Home/);
-  assert.doesNotMatch(card.html(), /panel=today|folder=guide/);
-  assert.doesNotMatch(card.html(), /suggest=documents/);
-  assert.doesNotMatch(html, /textarea|<input|avatar|Tickets|of 3|aria-modal/);
+  assert.match(html, /Your assistant · Quests/);
+  assert.match(html, /<h2 id="hq-suggestions-title">What would you like to do next\?<\/h2>/);
+  assert.match(html, /Pick one whenever it feels useful\./);
+  assert.match(
+    html,
+    /Come back anytime: open <strong>Quests<\/strong> at the top of Personal HQ\./
+  );
+  assert.match(html, />Maybe later</);
+  assert.doesNotMatch(html, /Nothing starts here|Create a workspace from Documents|Next up/);
+  assert.match(html, /<h3 id="hq-quests-firsts">Things to try<\/h3><span>1 of 6 done<\/span>/);
+  // Open rows in list order, each with its reward; the done one folded.
+  const order = [...html.matchAll(/data-hq-quest="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(order, [
+    FIRST_VISIT_MISSIONS.folder,
+    'pa-folder-first-look',
+    'pa-connect-source',
+    FIRST_VISIT_MISSIONS.brief,
+    'pa-save-first-journal'
+  ]);
+  assert.match(
+    html,
+    /Show your assistant a folder<\/strong><small>On Home, choose Add folder\.<\/small>/
+  );
+  assert.match(
+    html,
+    /Locked: <\/span>See what your assistant found<\/strong><small>After you show a folder/
+  );
+  assert.match(html, /ws-hq-quest-reward is-locked">\+7 Craft/);
+  assert.match(
+    html,
+    /Set up email<\/strong><\/span><span class="ws-hq-quest-reward">\+7 Craft/,
+    'put off is an open row'
+  );
+  assert.match(html, /href="\/\?panel=today"[^>]*>[\s\S]*Opens on Home\./);
+  assert.match(
+    html,
+    /1 done<\/span><button type="button" data-hq-firstvisit-action="toggle-done" aria-expanded="false">Show/
+  );
+  assert.doesNotMatch(html, /Meet your assistant/);
+  await card.act('toggle-done');
+  assert.match(card.html(), /Done: <\/span>Meet your assistant/);
+  assert.doesNotMatch(html, /textarea|<input|avatar|Tickets|aria-modal/);
   assert.match(html, /aria-describedby="hq-suggestions-hint"/);
   card.sheet = true;
   assert.match(card.html(), /aria-modal="true"/);
   assert.deepEqual(readNoteDraft(), before, 'presentation never consumes a Home draft');
+});
+
+test('pressing a quest goes straight to it: the folder to Home with a guided return', async () => {
+  const { owner, card } = fixture();
+  card.missions = questBoard();
+  const previousWindow = globalThis.window;
+  const previousStorage = globalThis.sessionStorage;
+  const store = new Map();
+  globalThis.sessionStorage = {
+    getItem: key => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, value),
+    removeItem: key => store.delete(key)
+  };
+  const assigned = [];
+  globalThis.window = { location: { assign: url => assigned.push(url) } };
+  const opened = [];
+  owner.openDailyBriefPanel = trigger => opened.push(['brief', trigger]);
+  card.door = () => 'door';
+  card.close = () => opened.push(['close']);
+  try {
+    const press = id => card.act('quest', { getAttribute: () => id });
+    await press(FIRST_VISIT_MISSIONS.folder);
+    assert.equal(assigned.length, 1);
+    assert.match(assigned[0], /^\/\?hq=hq&guided=workspace&attempt=[\w-]+$/);
+    await press(FIRST_VISIT_MISSIONS.brief);
+    assert.deepEqual(opened.slice(-2), [['close'], ['brief', 'door']]);
+    // A locked quest has nothing to press.
+    await press('pa-folder-first-look');
+    assert.equal(assigned.length, 1);
+    assert.equal(opened.length, 3);
+  } finally {
+    globalThis.window = previousWindow;
+    globalThis.sessionStorage = previousStorage;
+  }
 });
 
 test('a missing Email building offers a choice before any setup or readiness request', async () => {
@@ -143,7 +263,7 @@ test('all resolved on arrival finishes silently; failure leaves a closed usable 
     ok = true;
     await card.finish();
     assert.equal(card.state, 'done');
-    assert.match(card.headerHTML(), /Things to try/);
+    assert.match(card.headerHTML(), />Quests<\/button>/);
   } finally {
     globalThis.fetch = previous;
   }
@@ -169,37 +289,86 @@ test('finishing the existing visit never writes mission progress', async () => {
   }
 });
 
-test('the weather invitation is offered until it is dismissed, and marks itself done once added', async () => {
-  const { owner, card } = fixture();
-  let reply = {
-    weather: { enabled: false, invitation_dismissed: false },
-    available: true
+// Scan recent apps and Add weather are quests in the list now (FR11-FR13): the
+// server says whether each applies and whether it is done, and pressing one
+// runs it inside the panel. No row of the panel's own invents either of them.
+test('the scan and the weather are quests that run inside the panel', async () => {
+  const { card } = fixture();
+  const scan = {
+    id: 'pa-scan-recent-apps',
+    title: 'Scan recent apps',
+    status: 'available',
+    action_url: '/workspaces/hq?mode=details&quests=apps',
+    reward_craft: 3,
+    section: 'firsts'
   };
-  const reads = [];
-  owner.stationJSON = async (path, optional) => {
-    reads.push([path, optional]);
-    return reply;
+  const weather = {
+    id: 'pa-add-weather',
+    title: 'Add weather to your Daily Brief',
+    status: 'skipped',
+    action_url: '/workspaces/hq?mode=details&quests=weather',
+    reward_craft: 3,
+    section: 'firsts'
   };
-  assert.doesNotMatch(card.html(), /Make my morning brief useful/, 'not offered before it is read');
-  await card.loadWeather();
-  assert.deepEqual(reads, [['/api/personal-hq/brief/weather', true]]);
+  card.missions = [...questBoard(), scan, weather];
+  const html = card.html();
+  assert.match(html, /data-hq-firstvisit-action="quest" data-hq-quest="pa-scan-recent-apps"/);
   assert.match(
-    card.html(),
-    /data-hq-firstvisit-action="weather"[\s\S]*Make my morning brief useful/
+    html,
+    /Scan recent apps<\/strong><\/span><span class="ws-hq-quest-reward">\+3 Craft/
   );
-  assert.match(card.html(), /Add weather to your Daily Brief\./);
+  assert.match(
+    html,
+    /data-hq-quest="pa-add-weather">[\s\S]*Add weather to your Daily Brief<\/strong><\/span><span class="ws-hq-quest-reward">\+3 Craft/,
+    'Not now puts it off: still an open row'
+  );
+  assert.doesNotMatch(html, /Make my morning brief useful|Completed · |ws-hq-quest-extras/);
+  const press = id => card.act('quest', { getAttribute: () => id });
+  await press('pa-add-weather');
+  assert.equal(card.path, 'weather');
+  assert.match(card.html(), /<h2 id="hq-suggestions-title">Make my morning brief useful<\/h2>/);
+  card.path = '';
+  await press('pa-scan-recent-apps');
+  assert.equal(card.path, 'apps');
+  assert.match(card.html(), /<h2 id="hq-suggestions-title">Scan recent apps<\/h2>/);
+  // Without the server listing them, neither is offered.
+  card.path = '';
+  card.missions = questBoard();
+  assert.doesNotMatch(card.html(), /Scan recent apps|weather/i);
+});
 
-  reply = { weather: { enabled: true, invitation_dismissed: false }, available: true };
-  await card.loadWeather();
-  assert.match(card.html(), /Completed · Weather is in your brief\./);
-
-  reply = { weather: { enabled: false, invitation_dismissed: true }, available: true };
-  await card.loadWeather();
-  assert.doesNotMatch(card.html(), /Make my morning brief useful/, 'Not now is remembered');
-
-  reply = { weather: { enabled: false, invitation_dismissed: false }, available: false };
-  await card.loadWeather();
-  assert.doesNotMatch(card.html(), /Make my morning brief useful/, 'no provider, no invitation');
+test('a link from Home opens the panel on its quest once, and drops the parameter', () => {
+  const { card } = fixture();
+  const previousWindow = globalThis.window;
+  const replaced = [];
+  globalThis.window = {
+    location: {
+      search: '?mode=details&quests=apps',
+      href: 'https://ori.test/workspaces/hq?mode=details&quests=apps'
+    },
+    history: { state: null, replaceState: (_s, _t, url) => replaced.push(url) }
+  };
+  try {
+    const calls = [];
+    card.door = () => ({});
+    card.available = () => true;
+    card.open = () => calls.push('open');
+    card.act = path => calls.push(path);
+    assert.equal(card.openLinkedQuest(), true);
+    assert.deepEqual(calls, ['open', 'apps']);
+    assert.deepEqual(replaced, ['/workspaces/hq?mode=details']);
+    assert.equal(card.openLinkedQuest(), false, 'only once');
+    const other = fixture().card;
+    other.door = () => ({});
+    other.available = () => true;
+    globalThis.window.location = {
+      search: '?quests=elsewhere',
+      href: 'https://ori.test/x?quests=elsewhere'
+    };
+    assert.equal(other.openLinkedQuest(), false, 'an unknown path opens nothing');
+  } finally {
+    globalThis.window = previousWindow;
+  }
 });
 
 test('Not now on the weather invitation dismisses it with no lookup and closes', async () => {
@@ -224,24 +393,33 @@ test('Not now on the weather invitation dismisses it with no lookup and closes',
     let closed = 0;
     card.close = () => closed++;
     await card.act('weather-not-now');
+    // The server records it and puts the weather quest off (FR12).
     assert.deepEqual(calls, [['/api/personal-hq/brief/weather/invitation', 'POST']]);
-    assert.equal(card.weatherInfo.invitation_dismissed, true);
     assert.equal(closed, 1);
   } finally {
     globalThis.fetch = previous;
   }
 });
 
-test('failed progression reads do not invent progress or block voluntary choices', async () => {
+test('a failed list read invents no progress and offers to try again', async () => {
   const { owner, card } = fixture();
+  let fail = true;
   owner.stationJSON = async () => {
-    throw Error('offline');
+    if (fail) throw Error('offline');
+    return { missions: questBoard() };
   };
   await card.load();
   assert.equal(card.missions, null);
   assert.equal(card.node, null);
   assert.equal(card.view().count, 0);
-  assert.match(card.html(), /Create a workspace from Documents/);
+  const html = card.html();
+  assert.match(html, /Your progress could not be loaded\. Try again\./);
+  assert.match(html, /data-hq-firstvisit-action="retry">Try again</);
+  assert.doesNotMatch(html, /data-hq-quest=|\d of \d done/);
+  fail = false;
+  card.state = 'done';
+  await card.act('retry');
+  assert.match(card.html(), /1 of 6 done/, 'a retry reads the list even after the first visit');
 });
 
 test('page departure and BFCache return keep suggestions closed without losing canonical refresh', () => {

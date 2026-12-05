@@ -49,6 +49,42 @@ async function installActivePersonalAssistant(page: Page) {
   );
 }
 
+// The Quests list as GET /api/progression resolves it: one list of firsts, no
+// tiers. A quest is open by default (status "available"); give it status
+// "completed" or "skipped" (put off), or `locked: true` with a `locked_reason`
+// (and a `locked_action` when the lock has a fix). `next_quest` follows the
+// server's rule: the first open quest that can start; one put off only when none
+// can; else the first lock that has a fix.
+type QuestStub = { id: string; title: string; [field: string]: unknown };
+
+function questsPayload(quests: QuestStub[], extra: Record<string, unknown> = {}) {
+  const missions: any[] = quests.map((quest, index) => ({
+    order: index + 1,
+    section: 'firsts',
+    status: 'available',
+    optional: true,
+    reward_craft: 3,
+    action_url: '/profile',
+    action_label: 'Start',
+    ...quest
+  }));
+  const completed = missions.filter(quest => quest.status === 'completed').length;
+  const nextQuest =
+    missions.find(quest => quest.status === 'available' && !quest.locked) ??
+    missions.find(quest => quest.status === 'skipped' && !quest.locked) ??
+    missions.find(quest => quest.status !== 'completed' && quest.locked && quest.locked_action) ??
+    null;
+  return {
+    total_count: missions.length,
+    completed_count: completed,
+    all_complete: missions.length > 0 && completed === missions.length,
+    dismissed: false,
+    next_quest: nextQuest,
+    missions,
+    ...extra
+  };
+}
+
 // The drawer is one view: opening it puts focus in the composer.
 async function openPersonalAssistantAsk(page: Page) {
   await page.locator('#personalAssistantLauncher').click();
@@ -605,7 +641,7 @@ test.describe('Home First Run', () => {
     expect(errors, `404 responses: ${failedResources.join(', ')}`).toEqual([]);
   });
 
-  test('surfaces Mission 01 from the server-supplied starter missions', async ({ page }) => {
+  test('surfaces Next up from the server-supplied quest list', async ({ page }) => {
     await page.route('**/api/onboarding/status', async route => {
       await route.fulfill({
         status: 200,
@@ -614,79 +650,78 @@ test.describe('Home First Run', () => {
       });
     });
     await page.route('**/api/progression', async route => {
-      const buildHQ = {
-        id: 't2-build-hq',
-        tier: 1,
-        order: 1,
-        featured: true,
-        title: 'Build My HQ',
-        why: 'Give Ori a home base for your daily brief and follow-ups.',
-        status: 'available',
-        action_url: '/?quest=build-hq',
-        action_label: 'Build My HQ',
-        optional: true
-      };
-      const tidy = {
-        id: 'pa-show-folder',
-        tier: 1,
-        order: 2,
-        featured: true,
-        title: 'Show your assistant a folder',
-        why: 'Point Ori at a folder and it will tell you what it can do with it.',
-        status: 'available',
-        action_url: '/?quest=show-folder',
-        action_label: 'Start',
-        optional: true
-      };
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({
-          current_tier: 1,
-          total_tiers: 6,
-          total_count: 3,
-          completed_count: 0,
-          resolved_count: 0,
-          dismissed: false,
-          all_complete: false,
-          next_quest: buildHQ,
-          missions: [buildHQ, tidy],
-          tiers: [
-            { tier: 1, name: 'Starter', complete: false, quests: [buildHQ, tidy] },
+        body: JSON.stringify(
+          questsPayload([
             {
-              tier: 2,
-              name: 'Daily loop',
-              complete: false,
-              quests: [{ id: 't1-first-message', title: 'Say hello to Ori', status: 'locked-tier' }]
+              id: 'pa-second-brain',
+              title: 'Set up your notes',
+              why: 'Ori keeps what it learns in plain Markdown you own.',
+              action_url: '/?quest=second-brain'
+            },
+            {
+              id: 'pa-show-folder',
+              title: 'Show your assistant a folder',
+              why: 'Point Ori at a folder and it will tell you what it can do with it.',
+              reward_craft: 7,
+              action_url: '/?quest=show-folder'
+            },
+            {
+              id: 'pa-folder-first-look',
+              title: 'See what your assistant found',
+              reward_craft: 7,
+              locked: true,
+              locked_reason: 'After you show a folder'
             }
-          ]
-        })
+          ])
+        )
       });
     });
 
     await page.goto('/');
 
     // Issue #334: Progression is compact-only until the Quests trigger is
-    // activated — Mission 01 lives inside that flyout now, not an
+    // activated — Next up lives inside that flyout now, not an
     // auto-opened rail.
     const questsTrigger = page.locator('#cockpitQuestsToggle');
     await expect(questsTrigger).toBeVisible();
     await expect(questsTrigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(questsTrigger.locator('[data-role="quests-summary"]')).toHaveText('· 0/3');
     await questsTrigger.click();
 
+    // The card shows the quest the server named, with what it pays, and says
+    // neither "Mission 0N" nor a state word for a quest that can simply start.
     const mission = page.locator('[data-role="first-mission"]');
     await expect(mission).toBeVisible();
-    await expect(mission).toContainText('Mission 01');
-    await expect(mission).toContainText('Build My HQ');
-    await expect(mission.locator('[data-role="first-mission-status"]')).toHaveText('Ready');
+    await expect(mission.locator('[data-role="first-mission-kicker"]')).toHaveText('Next up');
+    await expect(mission).not.toContainText(/Mission 0\d/);
+    await expect(mission.locator('[data-role="first-mission-title"]')).toHaveText(
+      'Set up your notes'
+    );
+    await expect(mission.locator('[data-role="first-mission-reward"]')).toHaveText('+3 Craft');
+    await expect(mission.locator('[data-role="first-mission-status"]')).toBeHidden();
     await expect(mission.locator('[data-role="first-mission-action"]')).toHaveAttribute(
       'href',
-      '/?quest=build-hq'
+      '/?quest=second-brain'
     );
-    // The mission on the card is the only one the checklist omits.
+    // The quest on the card is the only open one the list omits; a locked row
+    // says what it waits for, offers no link, and the section counts all three.
+    await expect(page.locator('[data-section="firsts"] .quest-section-title')).toHaveText(
+      'Things to try'
+    );
+    await expect(page.locator('[data-section="firsts"] .quest-section-count')).toHaveText(
+      '0 of 3 done'
+    );
     const rows = page.locator('[data-role="quests"] .quest-item');
-    await expect(rows).toHaveCount(1);
+    await expect(rows).toHaveCount(2);
     await expect(rows.first()).toContainText('Show your assistant a folder');
+    await expect(rows.first().locator('.quest-reward')).toHaveText('+7 Craft');
+    await expect(rows.last()).toContainText('See what your assistant found');
+    await expect(rows.last()).toHaveClass(/quest-item-locked/);
+    await expect(rows.last()).toContainText('After you show a folder');
+    await expect(rows.last().locator('a')).toHaveCount(0);
 
     await page.setViewportSize({ width: 720, height: 800 });
     await expect(mission).toBeVisible();
@@ -763,30 +798,13 @@ test.describe('Home First Run', () => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({
-          current_tier: 1,
-          total_tiers: 3,
-          total_count: 3,
-          completed_count: 1,
-          dismissed: false,
-          all_complete: false,
-          tiers: [
-            {
-              tier: 1,
-              name: 'First contact',
-              quests: [
-                { id: 'bridge-q1', title: 'Establish a workspace', status: 'completed' },
-                {
-                  id: 'bridge-q2',
-                  title: 'Plan an operation',
-                  status: 'pending',
-                  action_url: '/workspaces'
-                },
-                { id: 'bridge-q3', title: 'Run a review', status: 'pending', action_url: '/review' }
-              ]
-            }
-          ]
-        })
+        body: JSON.stringify(
+          questsPayload([
+            { id: 'bridge-q1', title: 'Establish a workspace', status: 'completed' },
+            { id: 'bridge-q2', title: 'Plan an operation', action_url: '/workspaces' },
+            { id: 'bridge-q3', title: 'Run a review', action_url: '/review' }
+          ])
+        )
       });
     });
 
@@ -829,7 +847,7 @@ test.describe('Home First Run', () => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ current_tier: 1, total_tiers: 1, tiers: [] })
+        body: JSON.stringify(questsPayload([]))
       });
     });
 
@@ -985,28 +1003,10 @@ test.describe('Home First Run', () => {
   test('Quests starts compact and opens/collapses without persisting an open state (Issue #334)', async ({
     page
   }) => {
-    const status = {
-      current_tier: 1,
-      total_tiers: 3,
-      total_count: 2,
-      completed_count: 1,
-      all_complete: false,
-      tiers: [
-        {
-          tier: 1,
-          name: 'First contact',
-          quests: [
-            { id: 'collapse-q1', title: 'Say hello to Ori', status: 'completed' },
-            {
-              id: 'collapse-q2',
-              title: 'Personalize Ori',
-              status: 'pending',
-              action_url: '/profile'
-            }
-          ]
-        }
-      ]
-    };
+    const status = questsPayload([
+      { id: 'collapse-q1', title: 'Say hello to Ori', status: 'completed' },
+      { id: 'collapse-q2', title: 'Personalize Ori', action_url: '/profile' }
+    ]);
     await page.route('**/api/onboarding/status', async route => {
       await route.fulfill({
         status: 200,
@@ -1024,25 +1024,30 @@ test.describe('Home First Run', () => {
 
     await page.goto('/');
 
-    // FR27/FR32: compact-only on a fresh load, with a real tier/count summary.
+    // FR27/FR32: compact-only on a fresh load, with a real done/total summary
+    // ("Quests · 1/2"): no tier name.
     const trigger = page.locator('#cockpitQuestsToggle');
     await expect(trigger).toBeVisible();
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    await expect(trigger).toContainText('Tier 1');
-    await expect(trigger).toContainText('1/2');
+    await expect(trigger.locator('.cockpit-flyout-toggle__label')).toHaveText('Quests');
+    await expect(trigger.locator('[data-role="quests-summary"]')).toHaveText('· 1/2');
+    await expect(trigger).toHaveAttribute('aria-label', 'Show Quests, 1 of 2 done');
+    await expect(trigger).not.toContainText('Tier');
     await expect(page.locator('#cockpitQuestsFlyout')).toBeHidden();
 
     await trigger.click();
     await expect(page.locator('#cockpitQuestsFlyout')).toBeVisible();
     await expect(page.locator('#questLog')).toBeVisible();
-    await expect(page.locator('[data-role="progress-count"]')).toHaveText('1/2');
+    await expect(page.locator('[data-section="firsts"] .quest-section-count')).toHaveText(
+      '1 of 2 done'
+    );
 
-    // FR31: the quest log's own Collapse control closes the flyout and
-    // returns focus to the compact trigger — it no longer persists a
-    // dismissed preference server-side.
-    const collapse = page.locator('[data-role="dismiss"]');
-    await collapse.focus();
-    await expect(collapse).toBeFocused();
+    // FR31: the flyout's own close control closes it and returns focus to the
+    // compact trigger — it no longer persists a dismissed preference
+    // server-side. (The quest log's Collapse button is gone with the tiers.)
+    const close = page.locator('#cockpitQuestsFlyout [data-cockpit-flyout-close]');
+    await close.focus();
+    await expect(close).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(page.locator('#cockpitQuestsFlyout')).toBeHidden();
     await expect(trigger).toBeFocused();
@@ -1050,7 +1055,9 @@ test.describe('Home First Run', () => {
 
     // Reopening shows the exact same real content again — nothing was lost.
     await trigger.click();
-    await expect(page.locator('[data-role="progress-count"]')).toHaveText('1/2');
+    await expect(page.locator('[data-section="firsts"] .quest-section-count')).toHaveText(
+      '1 of 2 done'
+    );
   });
 
   test('a prior server-side dismissed value never hides the compact Quests trigger (FR33)', async ({
@@ -1067,19 +1074,7 @@ test.describe('Home First Run', () => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({
-          current_tier: 1,
-          total_tiers: 2,
-          total_count: 1,
-          dismissed: true,
-          tiers: [
-            {
-              tier: 1,
-              name: 'First contact',
-              quests: [{ id: 'q1', title: 'Say hello', status: 'pending' }]
-            }
-          ]
-        })
+        body: JSON.stringify(questsPayload([{ id: 'q1', title: 'Say hello' }], { dismissed: true }))
       });
     });
 
@@ -1093,18 +1088,24 @@ test.describe('Home First Run', () => {
     await expect(page.locator('#questLogRestore')).toBeHidden();
   });
 
-  test('Skip resolves an optional quest and offers Resume without dismissing the flyout', async ({
+  test('Do this later puts an optional quest off as an ordinary open row, without dismissing the flyout', async ({
     page
   }) => {
     let skipped = false;
-    const questBase = {
-      id: 'skip-hq',
-      title: 'Build My HQ',
-      status: 'available',
-      optional: true,
-      action_url: '/workspaces?view=map&focus=personal-hq',
-      action_label: 'Build My HQ'
+    let skipBody: unknown = null;
+    const notes = {
+      id: 'skip-notes',
+      title: 'Set up your notes',
+      action_url: '/?quest=second-brain',
+      action_label: 'Start'
     };
+    const folder = {
+      id: 'skip-folder',
+      title: 'Show your assistant a folder',
+      action_url: '/?quest=show-folder',
+      action_label: 'Start'
+    };
+    const list = () => questsPayload([skipped ? { ...notes, status: 'skipped' } : notes, folder]);
     await page.route('**/api/onboarding/status', async route => {
       await route.fulfill({
         status: 200,
@@ -1114,48 +1115,53 @@ test.describe('Home First Run', () => {
     });
     await page.route('**/api/progression/skip', async route => {
       skipped = true;
+      skipBody = route.request().postDataJSON();
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({
-          current_tier: 2,
-          total_tiers: 2,
-          total_count: 1,
-          tiers: [
-            { tier: 2, name: 'Establish a Base', quests: [{ ...questBase, status: 'skipped' }] }
-          ]
-        })
+        body: JSON.stringify(list())
       });
     });
     await page.route('**/api/progression', async route => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({
-          current_tier: 2,
-          total_tiers: 2,
-          total_count: 1,
-          tiers: [
-            {
-              tier: 2,
-              name: 'Establish a Base',
-              quests: [skipped ? { ...questBase, status: 'skipped' } : questBase]
-            }
-          ]
-        })
+        body: JSON.stringify(list())
       });
     });
 
     await page.goto('/');
     await page.locator('#cockpitQuestsToggle').click();
-    const row = page.locator('.quest-item', { hasText: 'Build My HQ' });
-    await row.getByRole('button', { name: /^Skip/ }).click();
+    const card = page.locator('[data-role="first-mission"]');
+    await expect(card.locator('[data-role="first-mission-title"]')).toHaveText('Set up your notes');
+    // Rows carry no Skip: "Do this later" is the card's, for an optional quest
+    // not yet put off.
+    await expect(page.locator('[data-role="quests"] .quest-item').getByRole('button')).toHaveCount(
+      0
+    );
+    await card.locator('[data-role="first-mission-skip"]').click();
+    expect(skipBody).toEqual({ quest_id: 'skip-notes' });
 
-    await expect(row).toContainText('Skipped');
-    await expect(row.getByRole('link', { name: 'Build My HQ' })).toBeVisible();
-    await expect(row.getByRole('button', { name: /^Skip/ })).toHaveCount(0);
-    // A skip is a resolution, not a dismissal — the flyout stays open.
+    // Next up moves on to the folder; the quest put off is an ordinary open row
+    // beneath it: no "Skipped" label, no Resume, no Skip, still a link.
+    await expect(card.locator('[data-role="first-mission-title"]')).toHaveText(
+      'Show your assistant a folder'
+    );
+    const row = page.locator('.quest-item', { hasText: 'Set up your notes' });
+    await expect(row).toHaveCount(1);
+    await expect(row).not.toContainText('Skipped');
+    await expect(row.getByRole('button')).toHaveCount(0);
+    await expect(row.locator('.quest-resume')).toHaveCount(0);
+    await expect(row.getByRole('link', { name: 'Set up your notes' })).toHaveAttribute(
+      'href',
+      '/?quest=second-brain'
+    );
+    // Putting a quest off is not a dismissal, and not a completion: the flyout
+    // stays open and the section still counts 0 of 2 done.
     await expect(page.locator('#cockpitQuestsFlyout')).toBeVisible();
+    await expect(page.locator('[data-section="firsts"] .quest-section-count')).toHaveText(
+      '0 of 2 done'
+    );
   });
 
   test('the all-complete state shows a compact congratulatory summary and expands to the real content', async ({
@@ -1172,26 +1178,35 @@ test.describe('Home First Run', () => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({
-          current_tier: 6,
-          total_tiers: 6,
-          total_count: 9,
-          resolved_count: 9,
-          all_complete: true,
-          tiers: []
-        })
+        body: JSON.stringify(
+          questsPayload([
+            { id: 'done-q1', title: 'Meet your assistant', status: 'completed' },
+            { id: 'done-q2', title: 'Set up your notes', status: 'completed' },
+            { id: 'done-q3', title: 'Show your assistant a folder', status: 'completed' }
+          ])
+        )
       });
     });
 
     await page.goto('/');
 
     const trigger = page.locator('#cockpitQuestsToggle');
-    await expect(trigger).toContainText('All complete');
+    await expect(trigger).toContainText('Quests');
+    await expect(trigger.locator('[data-role="quests-summary"]')).toHaveText('· All complete');
     await expect(trigger).not.toHaveText(/^\d+$/);
 
+    // Expanded, there is nothing left to do: no Next up card, the section
+    // counts every quest done, and they are folded under "✓ 3 done" until Show.
     await trigger.click();
-    await expect(page.locator('[data-role="tier-name"]')).toHaveText('All quests complete');
-    await expect(page.locator('[data-role="progress-count"]')).toHaveText('9/9');
+    await expect(page.locator('[data-role="first-mission"]')).toBeHidden();
+    await expect(page.locator('[data-section="firsts"] .quest-section-count')).toHaveText(
+      '3 of 3 done'
+    );
+    const section = page.locator('[data-section="firsts"]');
+    await expect(section.locator('.quest-done-line')).toContainText('3 done');
+    await expect(section.locator('.quest-item-done')).toHaveCount(0);
+    await section.locator('.quest-done-toggle').click();
+    await expect(section.locator('.quest-item-done')).toHaveCount(3);
   });
 
   test('a failed Progression response fails quietly and leaves Updates/Map fully usable (FR39)', async ({
@@ -1253,18 +1268,11 @@ test.describe('Home First Run', () => {
   test('a poll refresh updates the compact summary and an open flyout in place, toasts once, and never duplicates the trigger', async ({
     page
   }) => {
-    const tierOf = quests => ({
-      current_tier: 1,
-      total_tiers: 2,
-      total_count: 2,
-      all_complete: false,
-      tiers: [{ tier: 1, name: 'First contact', quests }]
-    });
-    const pending = tierOf([
+    const pending = questsPayload([
       { id: 'poll-q1', title: 'Say hello to Ori', status: 'completed' },
-      { id: 'poll-q2', title: 'Create a workspace', status: 'pending' }
+      { id: 'poll-q2', title: 'Create a workspace' }
     ]);
-    const bothDone = tierOf([
+    const bothDone = questsPayload([
       { id: 'poll-q1', title: 'Say hello to Ori', status: 'completed' },
       { id: 'poll-q2', title: 'Create a workspace', status: 'completed' }
     ]);
@@ -1290,21 +1298,28 @@ test.describe('Home First Run', () => {
 
     await page.goto('/');
     const trigger = page.locator('#cockpitQuestsToggle');
-    await expect(trigger).toContainText('1/2');
+    await expect(trigger.locator('[data-role="quests-summary"]')).toHaveText('· 1/2');
     await expect(page.locator('#toastContainer .toast')).toHaveCount(0);
 
     await trigger.click();
     await expect(page.locator('#cockpitQuestsFlyout')).toBeVisible();
+    await expect(page.locator('[data-role="first-mission-title"]')).toHaveText(
+      'Create a workspace'
+    );
 
     // Force the next poll (20s is too slow for a test) via the same
     // visibilitychange hook the module already listens for.
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await expect(page.locator('#toastContainer .toast-title')).toHaveText('Quest complete');
     await expect(page.locator('#toastContainer .toast-message')).toHaveText('Create a workspace');
-    // The refresh updated content in place — the flyout stayed open and the
-    // summary now reflects both quests resolved.
+    // The refresh updated content in place — the flyout stayed open, the
+    // summary now says both quests are done, and Next up has nothing left.
     await expect(page.locator('#cockpitQuestsFlyout')).toBeVisible();
-    await expect(trigger).toContainText('2/2');
+    await expect(trigger.locator('[data-role="quests-summary"]')).toHaveText('· All complete');
+    await expect(page.locator('[data-section="firsts"] .quest-section-count')).toHaveText(
+      '2 of 2 done'
+    );
+    await expect(page.locator('[data-role="first-mission"]')).toBeHidden();
 
     // A cockpit-level refresh (e.g. after a workspace mutation) must not
     // duplicate the trigger/flyout or re-toast an already-known completion.
@@ -1328,24 +1343,12 @@ test.describe('Home First Run', () => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({
-          current_tier: 1,
-          total_tiers: 3,
-          total_count: 2,
-          completed_count: 0,
-          dismissed: false,
-          all_complete: false,
-          tiers: [
-            {
-              tier: 1,
-              name: 'First contact',
-              quests: [
-                { id: 'responsive-q1', title: 'Say hello to Ori', status: 'pending' },
-                { id: 'responsive-q2', title: 'Create a workspace', status: 'pending' }
-              ]
-            }
-          ]
-        })
+        body: JSON.stringify(
+          questsPayload([
+            { id: 'responsive-q1', title: 'Say hello to Ori' },
+            { id: 'responsive-q2', title: 'Create a workspace' }
+          ])
+        )
       });
     });
 

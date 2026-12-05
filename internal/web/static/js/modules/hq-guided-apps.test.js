@@ -28,7 +28,16 @@ test('verified selected preferences, not inventory, survive return; cancel does 
     const h = beginHQAttempt('hq', 'apps');
     const read = async () => ({ success: true, profile: { preferred_tools: ['Fixture'] } });
     const noPost = () => assert.fail('unexpected write');
-    await saveReviewedTools(h, [], noPost);
+    // "Save none" is still a saved review: the server hears it, with no names,
+    // and that finishes the Scan recent apps quest (quests-one-list FR11).
+    const posts = [];
+    await saveReviewedTools(h, [], async (url, body) => {
+      posts.push([url, body]);
+      return { preferred_tools: ['Fixture'] };
+    });
+    assert.deepEqual(posts, [
+      ['/api/onboarding/preferred-tools', { names: [], review: 'recent-use' }]
+    ]);
     assert.match((await toolsReceipt(h, read)).text, /No tools saved/);
     await assert.rejects(saveReviewedTools(h, ['Fixture'], async () => ({ preferred_tools: [] })));
     await saveReviewedTools(h, ['Fixture'], async () => ({ preferred_tools: ['Fixture'] }));

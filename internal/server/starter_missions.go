@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"net/url"
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/dailybrief"
@@ -9,6 +10,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/hostquests"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
 	"github.com/johnjallday/ori-agent/internal/progression"
+	"github.com/johnjallday/ori-agent/internal/secondbrain"
 	"github.com/johnjallday/ori-agent/internal/setupjourney"
 	"github.com/johnjallday/ori-agent/internal/setupwizard"
 	"github.com/johnjallday/ori-agent/internal/userprofile"
@@ -78,8 +80,17 @@ func (b *ServerBuilder) starterMissionContext() progression.MissionContext {
 		mission.EmailQuestStarted = b.emailSetupStarted()
 	}
 
-	// Read your first Daily Brief opens the station where the brief is read.
-	mission.DailyBriefURL = b.dailyBriefStationURL(ctx)
+	// Read your first Daily Brief opens the station where the brief is read;
+	// Scan recent apps and Add weather open the HQ's Quests panel on themselves.
+	if slug := b.personalHQSlug(ctx); slug != "" {
+		mission.DailyBriefURL = dailybrief.StationURL(slug)
+		mission.HQQuestsURL = "/workspaces/" + url.PathEscape(slug) + "?mode=details"
+	}
+
+	// Whether the two quests that need this computer or a provider can apply
+	// (quests-one-list FR5): both reads are local settings and memory.
+	mission.RecentAppsUnavailable = b.smartOnboardingHandler == nil || b.smartOnboardingHandler.RecentAppsUnavailable()
+	mission.WeatherUnavailable = !(briefWeatherProvider{configManager: b.configManager}).Available()
 
 	// See what your assistant found resolves from the latest folder workspace's
 	// first look. It is read only while the mission is open: once it is done or
@@ -88,17 +99,35 @@ func (b *ServerBuilder) starterMissionContext() progression.MissionContext {
 		mission.FolderFirstTask = b.missionFirstTask(ctx)
 	}
 
-	// Connect your second brain names the vault Ori found (FR34). Detection is
-	// cached for five minutes, so the widget's polling costs one sidecar read.
-	if b.personalAssistantSecondBrain != nil &&
-		(b.progressionEngine == nil || b.progressionEngine.MissionUnresolved(progression.SecondBrainQuestID)) {
-		if view, err := b.personalAssistantSecondBrain.Status(ctx, userprofile.LocalUserID); err == nil &&
-			view.Status == personalassistant.SecondBrainNotConnected && len(view.Detected) > 0 {
-			mission.SecondBrainVault = view.Detected[0].Name
+	if b.personalAssistantSecondBrain != nil {
+		// Whether the notes quests can apply at all (quests-one-list FR5). The
+		// connection read is the record and one stat of the folder: no vault
+		// discovery and no note reads, so it is cheap enough for every poll.
+		if view, err := b.personalAssistantSecondBrain.ConnectionStatus(ctx, userprofile.LocalUserID); err == nil {
+			mission.NotesDeclined, mission.NotesNotOris = notesApplicability(view)
+		}
+		// Set up your notes names the vault Ori found (FR34). Detection is cached
+		// for five minutes, so the widget's polling costs one sidecar read.
+		if !mission.NotesDeclined &&
+			(b.progressionEngine == nil || b.progressionEngine.MissionUnresolved(progression.SecondBrainQuestID)) {
+			if view, err := b.personalAssistantSecondBrain.Status(ctx, userprofile.LocalUserID); err == nil &&
+				view.Status == personalassistant.SecondBrainNotConnected && len(view.Detected) > 0 {
+				mission.SecondBrainVault = view.Detected[0].Name
+			}
 		}
 	}
 
 	return mission
+}
+
+// notesApplicability reads, from the notes connection, whether the person said
+// they keep no notes (and connected none since), and whether the notes they
+// connected are their own vault, which Ori never writes to.
+func notesApplicability(view personalassistant.SecondBrainView) (declined, notOris bool) {
+	if view.Source != nil {
+		return false, view.Source.Origin != secondbrain.OriginCreatedByOri
+	}
+	return view.Status == personalassistant.SecondBrainNotConnected && view.Ask.State == secondbrain.AskDeclined, false
 }
 
 // missionFirstTask is where the first look of the user's most recent folder
@@ -246,9 +275,10 @@ func anyFolderFirstTaskFinished(src starterWorkspaceSource) bool {
 	return false
 }
 
-// dailyBriefStationURL is the link that opens the Daily Brief station's panel
-// in the local user's Personal HQ, or "" when no valid HQ is designated.
-func (b *ServerBuilder) dailyBriefStationURL(ctx context.Context) string {
+// personalHQSlug is the local user's valid Personal HQ's folder slug, or ""
+// when no valid HQ is designated. The Daily Brief station's link and the HQ's
+// Quests panel link are built from it.
+func (b *ServerBuilder) personalHQSlug(ctx context.Context) string {
 	if b == nil || b.personalHQService == nil {
 		return ""
 	}
@@ -256,7 +286,7 @@ func (b *ServerBuilder) dailyBriefStationURL(ctx context.Context) string {
 	if err != nil || !status.Valid || status.Workspace == nil {
 		return ""
 	}
-	return dailybrief.StationURL(status.Workspace.FolderSlug)
+	return strings.TrimSpace(status.Workspace.FolderSlug)
 }
 
 // briefStationURLFor is the Daily Brief station link for the workspace a brief

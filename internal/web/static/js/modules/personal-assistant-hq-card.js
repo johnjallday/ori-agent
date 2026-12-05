@@ -499,7 +499,7 @@ function render() {
   renderFirst(view, resultActive);
   announceResult(resultActive && !card.hidden && !plan.compact && !currentHQIntent());
   if (!view.visible) return;
-  el('Eyebrow').textContent = state.justHired ? '✓ Mission 01 complete' : 'Personal HQ';
+  el('Eyebrow').textContent = state.justHired ? '✓ Meet your assistant' : 'Personal HQ';
   el('Headline').textContent = view.receipt
     ? 'Your HQ is ready'
     : view.collapsed

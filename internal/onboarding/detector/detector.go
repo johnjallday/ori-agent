@@ -53,6 +53,18 @@ func DefaultConfig() Config {
 	}
 }
 
+// RecentUseSupported reports whether this platform has a recent-use detector
+// at all. A supported platform can still find the evidence unavailable when
+// scanned (ErrUsageUnavailable).
+func RecentUseSupported() bool {
+	switch runtime.GOOS {
+	case "darwin", "windows", "linux":
+		return true
+	default:
+		return false
+	}
+}
+
 // New creates a new Detector for the current platform.
 func New(cfg Config) (Detector, error) {
 	switch runtime.GOOS {

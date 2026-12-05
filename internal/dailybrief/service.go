@@ -72,6 +72,12 @@ type Service struct {
 	// activityPublisher tells the map a generation started and how it ended
 	// (tasks/prd-task-run-show.md FR9). Set before the scheduler starts.
 	activityPublisher ActivityPublisher
+
+	// onWeatherEnabled fires (outside any lock) after a save leaves weather
+	// turned on in a brief; onWeatherInvitationDismissed after "Not now" on the
+	// guide's weather invitation is recorded. Set at wiring time; nil is a no-op.
+	onWeatherEnabled             func(workspaceID string)
+	onWeatherInvitationDismissed func(workspaceID string)
 }
 
 // NewService constructs a Daily Brief service.

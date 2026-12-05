@@ -236,7 +236,7 @@ an existing agent by name. A created manager is bound to its workspace by
 
 ### Guided Documents
 
-Only the **Create a workspace from Documents** suggestion starts a Blank draft
+Only the HQ Quests panel's **Show your assistant a folder** quest starts a Blank draft
 with `guided_purpose: "documents"`. It proposes a free **Documents Manager**
 name and a document-focused prompt, using the same `manager` role, plan revision,
 creation operation and workspace-ID binding as any Blank workspace. Neither

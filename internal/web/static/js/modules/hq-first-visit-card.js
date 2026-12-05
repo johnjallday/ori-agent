@@ -1,8 +1,12 @@
-// One automatic invitation; the header remains a voluntary door. The overlay
-// survives HQ repaints and hands every action to its existing owner.
+// The HQ's Quests panel: the same list as Home's Quests button, from
+// GET /api/progression (tasks/prd-quests-one-list.md FR19-FR23). One automatic
+// invitation on a new HQ; the header remains a voluntary door. The overlay
+// survives HQ repaints and hands every action to its existing owner: pressing a
+// quest goes straight to it (D8).
 import { offerOnEntry, offerKey } from './hq-guided-entry.js';
 import { HQ_LABELS as L } from './hq-labels.js';
-import { firstVisitView, firstVisitResolved } from './hq-first-visit.js';
+import { firstVisitView, firstVisitResolved, hqQuestView, hqQuestsPath } from './hq-first-visit.js';
+import { doneLineText, questSections } from './quest-list.js';
 import { reviewNames, saveReviewedTools, toolsReceipt } from './hq-guided-apps.js';
 import { buildHQStation, builtHQStations } from './hq-station-catalog.js';
 import { emailNextStep } from './hq-guided-email.js';
@@ -16,7 +20,6 @@ import {
   guidedReturnURL,
   handoffURL
 } from './hq-guided-attempt.js';
-import { hasWorkspaceVisit } from './hq-workspace-outcome.js';
 import { folderReceipt } from './hq-guided-folder.js';
 import { workspaceOverlayCoordinator } from './workspace-overlay-coordinator.js';
 import { BriefWeatherSetup } from './brief-weather-setup.js';
@@ -29,9 +32,54 @@ const escape = value =>
 const DOOR = '[data-hq-firstvisit-action="open"]';
 const OVERLAY = 'hq-suggestions';
 const guideMark = `<svg class="ws-hq-guide-mark" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="m16.5 7.5-3 6-6 3 3-6z"/></svg>`;
+const lockMark =
+  '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><path d="M8 11V8a4 4 0 0 1 8 0v3M6 11h12v9H6z"/></svg>';
 
+/**
+ * One row of the Quests panel, from hq-first-visit.js's hqQuestView. An open
+ * quest is a button when the panel runs it and a link when it leads elsewhere;
+ * a locked or done quest has nothing to press. Done and locked rows say so in
+ * words too, not only by their mark.
+ */
+export function hqQuestRowHTML(quest) {
+  const view = hqQuestView(quest);
+  const word = view.stateWord
+    ? `<span class="visually-hidden">${escape(view.stateWord)}: </span>`
+    : '';
+  const copy = `<span class="ws-hq-quest-copy"><strong>${word}${escape(view.title)}</strong>${view.note ? `<small>${escape(view.note)}</small>` : ''}</span>`;
+  const mark = `<span class="ws-hq-quest-mark" aria-hidden="true">${view.done ? '✓' : view.locked ? lockMark : '○'}</span>`;
+  const chip = view.rewardText
+    ? `<span class="ws-hq-quest-reward${view.locked ? ' is-locked' : ''}">${escape(view.rewardText)}</span>`
+    : '';
+  const id = escape(view.id);
+  if (view.run)
+    return `<li><button type="button" class="ws-hq-quest" data-hq-firstvisit-action="quest" data-hq-quest="${id}">${mark}${copy}${chip}</button></li>`;
+  if (view.href)
+    return `<li><a class="ws-hq-quest" data-hq-firstvisit-action="continue" data-hq-quest="${id}" href="${escape(view.href)}">${mark}${copy}${chip}</a></li>`;
+  return `<li><div class="ws-hq-quest${view.locked ? ' is-locked' : ''}${view.done ? ' is-done' : ''}" data-hq-quest="${id}">${mark}${copy}${chip}</div></li>`;
+}
+
+/**
+ * The panel's list: each section that holds a quest, its "N of M done", its
+ * open rows in list order and its done ones folded under "N done · Show"
+ * (FR7, FR20). The same sections, order, ticks, locks and rewards as Home's.
+ */
+export function hqQuestListHTML(missions, { showDone = false } = {}) {
+  return questSections({ missions })
+    .map(section => {
+      const open = section.open.map(hqQuestRowHTML).join('');
+      const doneLine = section.doneRows.length
+        ? `<li class="ws-hq-quest-done-line"><span class="ws-hq-quest-mark" aria-hidden="true">✓</span><span>${escape(doneLineText(section))}</span><button type="button" data-hq-firstvisit-action="toggle-done" aria-expanded="${showDone}">${showDone ? 'Hide' : 'Show'}</button></li>` +
+          (showDone ? section.doneRows.map(hqQuestRowHTML).join('') : '')
+        : '';
+      return `<section class="ws-hq-quest-section" data-section="${escape(section.id)}" aria-labelledby="hq-quests-${escape(section.id)}"><div class="ws-hq-quest-head"><h3 id="hq-quests-${escape(section.id)}">${escape(section.title)}</h3><span>${escape(section.countText)}</span></div><ul>${open}${doneLine}</ul></section>`;
+    })
+    .join('');
+}
+
+// The panel's own steps for the actions that run inside it: the mailbox's
+// state for email, and the recent-apps review.
 const choices = Object.freeze({
-  workspace: [L.firstFolderDocuments, 'Learn where to start a workspace.', L.firstFolderHint],
   email: [
     'Connect email',
     'Bring your mailbox into Email Ops.',
@@ -103,8 +151,10 @@ export class HQFirstVisitCard {
     void this.load();
   }
 
-  async load() {
-    if (this.loading || this.state !== 'pending') return;
+  // Reads the list. A first visit reads it on its own; the open panel reads it
+  // whenever it opens (force), so a returning visitor's ticks are current.
+  async load({ force = false } = {}) {
+    if (this.loading || (!force && this.state !== 'pending')) return;
     const id = this.owner.workspaceId();
     this.loading = true;
     this.error = '';
@@ -242,19 +292,6 @@ export class HQFirstVisitCard {
       : weather
         ? WEATHER_CHOICE
         : choices[this.path];
-    const visited = hasWorkspaceVisit(this.owner.workspaceId());
-    const row = (key, [label, hint]) =>
-      `<li><button type="button" class="ws-hq-suggestion" data-hq-firstvisit-action="${key}"><span class="ws-hq-suggestion-icon" aria-hidden="true"><i class="bi bi-${{ workspace: 'folder2', email: 'envelope', apps: 'grid', weather: 'cloud-sun' }[key]}"></i></span><span><strong>${label}</strong><small>${key === 'workspace' && visited ? 'Completed · You opened your chosen workspace.' : hint}</small></span><span aria-hidden="true">→</span></button></li>`;
-    // Offered once it is known to be wanted: not dismissed, and a weather
-    // provider is there to check the forecast.
-    const info = this.weatherInfo;
-    const weatherRow =
-      info && this.weatherAvailable && (info.enabled || !info.invitation_dismissed)
-        ? row('weather', [
-            WEATHER_CHOICE[0],
-            info.enabled ? 'Completed · Weather is in your brief.' : WEATHER_CHOICE[1]
-          ])
-        : '';
     const weatherDone = weather && this.weatherSetup?.state.step === 'done';
     const [footerLabel, footerAction] = weather
       ? weatherDone
@@ -265,26 +302,38 @@ export class HQFirstVisitCard {
       `<li><a class="ws-hq-suggestion" data-hq-firstvisit-action="continue" href="${escape(handoffURL(url, this.attempt))}">${label}</a></li>`;
     const steps = offer
       ? `<li><button type="button" class="ws-hq-suggestion" data-hq-firstvisit-action="build-email"${this.buildingEmail ? ' disabled' : ''}>${this.buildingEmail ? 'Building…' : 'Build station'}</button></li>`
-      : this.path === 'workspace'
-        ? link('/', 'Go to Home')
-        : this.path === 'email'
-          ? this.email?.setup
-            ? '<li><button type="button" class="ws-hq-suggestion" data-hq-firstvisit-action="setup">Review mailbox setup</button></li>'
-            : this.email?.href
-              ? link(this.email.href, this.email.label)
-              : ''
-          : this.path === 'apps'
-            ? this.appSteps()
-            : weather
-              ? '<li class="ws-hq-weather-host" data-weather-host></li>'
-              : Object.entries(choices)
-                  .map(([key, value]) => row(key, value))
-                  .join('') + weatherRow;
+      : this.path === 'email'
+        ? this.email?.setup
+          ? '<li><button type="button" class="ws-hq-suggestion" data-hq-firstvisit-action="setup">Review mailbox setup</button></li>'
+          : this.email?.href
+            ? link(this.email.href, this.email.label)
+            : ''
+        : this.path === 'apps'
+          ? this.appSteps()
+          : weather
+            ? '<li class="ws-hq-weather-host" data-weather-host></li>'
+            : '';
+    const body = this.path ? `<ul>${steps}</ul>` : this.questListHTML();
+    const reopen = L.firstVisitReopen.replace(
+      '{title}',
+      `<strong>${escape(L.firstVisitTitle)}</strong>`
+    );
     return `<section id="${OVERLAY}" class="ws-hq-suggestions" data-hq-firstvisit role="dialog"${this.sheet ? ' aria-modal="true"' : ''} aria-labelledby="hq-suggestions-title" aria-describedby="hq-suggestions-hint" tabindex="-1">
-      <header><div><small class="ws-hq-guide-label">${guideMark}Your assistant · ${escape(L.firstVisitTitle)}</small><h2 id="hq-suggestions-title">${choice ? choice[0] : 'What would you like to do next?'}</h2><p id="hq-suggestions-hint">${choice ? choice[2] : 'Pick one to see how it works. Nothing starts here.'}</p></div><button type="button" data-hq-firstvisit-action="close" aria-label="${escape(L.firstVisitClose)}">×</button></header>
-      ${this.path === 'email' || (offer && this.email?.text) ? `<p role="status">${escape(this.email?.text || 'Checking Email Ops…')}</p>` : ''}<ul>${steps}</ul>
-      <footer><p id="hq-suggestions-reopen">${weather ? 'You can also set this up later in Daily Brief settings, under <strong>Weather</strong>.' : `Come back anytime: open <strong>${escape(L.firstVisitTitle)}</strong> at the top of Personal HQ.`}</p><button type="button" data-hq-firstvisit-action="${footerAction}" aria-describedby="hq-suggestions-reopen"${(offer && this.buildingEmail) || (weather && this.weatherBusy) ? ' disabled' : ''}>${footerLabel}</button></footer>
+      <header><div><small class="ws-hq-guide-label">${guideMark}Your assistant · ${escape(L.firstVisitTitle)}</small><h2 id="hq-suggestions-title">${choice ? choice[0] : escape(L.firstVisitHeading)}</h2><p id="hq-suggestions-hint">${choice ? choice[2] : escape(L.firstVisitLead)}</p></div><button type="button" data-hq-firstvisit-action="close" aria-label="${escape(L.firstVisitClose)}">×</button></header>
+      ${this.path === 'email' || (offer && this.email?.text) ? `<p role="status">${escape(this.email?.text || 'Checking Email Ops…')}</p>` : ''}${body}
+      <footer><p id="hq-suggestions-reopen">${weather ? 'You can also set this up later in Daily Brief settings, under <strong>Weather</strong>.' : reopen}</p><button type="button" data-hq-firstvisit-action="${footerAction}" aria-describedby="hq-suggestions-reopen"${(offer && this.buildingEmail) || (weather && this.weatherBusy) ? ' disabled' : ''}>${footerLabel}</button></footer>
     </section>`;
+  }
+
+  // The list as the panel shows it: loading, failed with a retry, or the
+  // sections of quests (FR20).
+  questListHTML() {
+    if (!Array.isArray(this.missions)) {
+      return this.error
+        ? `<div class="ws-hq-quests-status"><p role="status">${escape(this.error)}</p><button type="button" class="ws-cmd-nav-btn" data-hq-firstvisit-action="retry">${escape(L.firstVisitRetry)}</button></div>`
+        : `<p class="ws-hq-quests-status" role="status">${escape(L.firstVisitLoading)}</p>`;
+    }
+    return `<div class="ws-hq-quests">${hqQuestListHTML(this.missions, { showDone: this.showDone })}</div>`;
   }
 
   appSteps() {
@@ -506,6 +555,7 @@ export class HQFirstVisitCard {
     }
     this.door()?.addEventListener?.('click', () => (this.node ? this.close() : this.open()));
     this.paint();
+    if (this.openLinkedQuest()) return;
     if (!this.door() || this.entryChecked || this.state !== 'pending' || !this.owner.active) return;
     this.entryChecked = true;
     if (
@@ -529,28 +579,35 @@ export class HQFirstVisitCard {
     this.open();
   }
 
-  // What the brief says about the weather now, for the invitation row. Read
-  // when the suggestions open; never a lookup or a forecast.
-  async loadWeather() {
-    if (this.weatherLoading) return;
-    this.weatherLoading = true;
+  // A link from Home's Quests list to a quest that runs here
+  // (`?quests=apps` or `?quests=weather`) opens the panel on that quest, once
+  // (FR13). The parameter is removed so a reload does not open it again, and
+  // the link stands in for the automatic first-visit invitation.
+  openLinkedQuest() {
+    if (this.linkHandled || typeof window === 'undefined' || !window.location) return false;
+    const path = hqQuestsPath(window.location.search);
+    if (!path || !this.door() || !this.owner.active || !this.available()) return false;
+    this.linkHandled = true;
+    this.entryChecked = true;
     try {
-      const data = await this.owner.stationJSON('/api/personal-hq/brief/weather', true);
-      this.weatherInfo = data?.weather || null;
-      this.weatherAvailable = data?.available === true;
+      const url = new URL(window.location.href);
+      url.searchParams.delete('quests');
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
     } catch (_) {
-      this.weatherInfo = null;
-    } finally {
-      this.weatherLoading = false;
+      /* the panel still opens */
     }
-    this.paint();
+    this.open();
+    void this.act(path);
+    return true;
   }
 
   open() {
     if (this.node || !this.available()) return;
     this.path = '';
     this.weatherSetup = null;
-    void this.loadWeather();
+    // "N done · Show" is not remembered between visits (FR7).
+    this.showDone = false;
+    void this.load({ force: true });
     this.id = this.owner.workspaceId();
     this.sheet = window.matchMedia('(max-width: 600px)').matches;
     this.owner.hqTipLayer?.hide?.('scope');
@@ -566,7 +623,7 @@ export class HQFirstVisitCard {
         // Let the browser own links (including modifier-click); no folder work
         // starts here. The existing Home consent card owns the next action.
         if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) this.close(false);
-      } else void this.act(action);
+      } else void this.act(action, control);
     });
     this.node.addEventListener('change', event => {
       const input = event.target.closest('[data-tool-index]');
@@ -694,15 +751,56 @@ export class HQFirstVisitCard {
     workspaceOverlayCoordinator().close(OVERLAY);
   }
 
-  async act(action) {
+  // Starts a quest pressed in the list, straight away (D8, FR21). The folder
+  // goes to Home with a guided return, so its result shows here on the way
+  // back (FR22); email takes the HQ's own mailbox path; notes, a note and the
+  // brief open in place.
+  async runQuest(id) {
+    const mission = (this.missions || []).find(quest => quest?.id === id);
+    const view = mission ? hqQuestView(mission) : null;
+    if (!view?.run) return;
+    // Email, the recent-apps scan and the weather setup run inside the panel.
+    if (['email', 'apps', 'weather'].includes(view.run)) {
+      // Pressing the email quest goes straight to mailbox setup when there is
+      // nothing to decide first (D8).
+      this.setupOnArrival = view.run === 'email';
+      return this.act(view.run);
+    }
+    if (view.run === 'workspace') {
+      const attempt = beginHQAttempt(this.owner.workspaceId(), 'workspace');
+      this.close(false);
+      window.location.assign(handoffURL('/', attempt));
+      return;
+    }
+    const trigger = this.door();
+    this.close(false);
+    if (view.run === 'notes') this.owner.openNotesStation?.(trigger);
+    else if (view.run === 'brief') this.owner.openDailyBriefPanel?.(trigger);
+    else if (view.run === 'note') {
+      // The Inbox capture lives on Details; the panel opens on every HQ view.
+      if (this.owner.viewMode !== 'details')
+        this.owner.setCommandViewMode('details', { focus: false });
+      this.owner.focusHQNoteCapture?.(trigger);
+    }
+  }
+
+  async act(action, control) {
+    if (action === 'quest') return this.runQuest(control?.getAttribute?.('data-hq-quest') || '');
+    if (action === 'toggle-done') {
+      this.showDone = !this.showDone;
+      this.paint();
+      return;
+    }
+    if (action === 'retry') {
+      await this.load({ force: true });
+      this.paint();
+      return;
+    }
     if (action === 'weather') {
       this.path = 'weather';
-      this.weatherSetup = new BriefWeatherSetup({
-        onDone: weather => {
-          this.weatherInfo = weather;
-          this.paint();
-        }
-      });
+      // Weather turned on finishes the quest on the server; the list shows the
+      // tick the next time it is read.
+      this.weatherSetup = new BriefWeatherSetup({ onDone: () => this.paint() });
       this.paint();
       this.node?.querySelector('[role="dialog"]')?.focus({ preventScroll: true });
       return;
@@ -720,7 +818,7 @@ export class HQFirstVisitCard {
           body: '{}'
         });
         if (!response.ok) throw new Error('not saved');
-        this.weatherInfo = (await response.json()).weather || this.weatherInfo;
+        // The server puts the weather quest off (FR12); it stays in the list.
         this.weatherBusy = false;
         if (this.node === node) this.close();
       } catch (_) {
@@ -739,6 +837,9 @@ export class HQFirstVisitCard {
       builtHQStations(this.owner.page?.workspace)?.includes('email') === false
     ) {
       this.path = 'offer-email';
+      // Building the station is its own decision, never consent to go on to
+      // the mailbox: the setup then waits for its own button.
+      this.setupOnArrival = false;
       this.email = null;
       this.paint();
       this.node?.querySelector('[role="dialog"]')?.focus({ preventScroll: true });
@@ -793,6 +894,12 @@ export class HQFirstVisitCard {
           this.email = { text: 'Mailbox readiness could not be verified. Reopen to try again.' };
         }
         this.paint();
+        // A quest pressed with nothing to decide first goes straight to the
+        // mailbox setup (D8). A mailbox that needs a repair, or a station just
+        // built, keeps its one step here instead.
+        const straight = this.setupOnArrival;
+        this.setupOnArrival = false;
+        if (straight && this.attempt === hint && this.email?.setup) return this.act('setup');
       }
       return;
     }

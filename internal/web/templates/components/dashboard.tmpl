@@ -371,34 +371,25 @@
           </button>
         </header>
         <div class="cockpit-flyout-body">
-          <!-- Populated by progression-widget.js from GET /api/progression. -->
-          <!-- Not aria-live: render() rewrites tier-name/progress-count/quest
-               rows on every 20s poll even when nothing changed, and a live
-               region announces a textContent rewrite regardless of whether
-               the string actually differs — which would reannounce this
-               whole panel every poll while it is open (FR54). Real
-               completions still announce, through the existing toast. -->
+          <!-- Populated by progression-widget.js from GET /api/progression:
+               the "Next up" card, then the list's sections, drawn by the same
+               quest-list.js functions as Personal HQ's Quests panel
+               (tasks/prd-quests-one-list.md FR15). -->
+          <!-- Not aria-live: render() rewrites the card and the rows on every
+               20s poll even when nothing changed, and a live region announces
+               a textContent rewrite regardless of whether the string actually
+               differs — which would reannounce this whole panel every poll
+               while it is open (FR54). Real completions still announce,
+               through the existing toast. -->
           <div id="questLog" class="quest-log" hidden>
             <div class="quest-log-inner">
-              <header class="quest-log-header">
-                <span class="quest-log-insignia" data-role="tier-insignia" aria-hidden="true">01</span>
-                <div class="quest-log-heading">
-                  <span class="quest-log-eyebrow">Getting Started</span>
-                  <h2 class="quest-log-tier" data-role="tier-name">Quest log</h2>
-                </div>
-                <div class="quest-log-progress">
-                  <span class="quest-log-progress-label" data-role="progress-label"></span>
-                  <span class="quest-log-progress-count" data-role="progress-count"></span>
-                  <button type="button" class="quest-log-dismiss" data-role="dismiss" aria-label="Collapse quest log" title="Collapse quest log">Collapse</button>
-                </div>
-              </header>
-              <div class="quest-log-meter" role="progressbar" aria-label="Current tier progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-                <span class="quest-log-meter-fill" data-role="progress-bar"></span>
-              </div>
               <section class="quest-log-first-mission" data-role="first-mission" aria-labelledby="questFirstMissionTitle" hidden>
                 <div class="quest-log-first-mission-meta">
-                  <span class="quest-log-first-mission-kicker" data-role="first-mission-kicker"><span class="quest-log-first-mission-signal" aria-hidden="true"></span>Mission 01</span>
-                  <span class="quest-log-first-mission-status" data-role="first-mission-status">Ready</span>
+                  <span class="quest-log-first-mission-kicker" data-role="first-mission-kicker"><span class="quest-log-first-mission-signal" aria-hidden="true"></span>Next up</span>
+                  <span class="quest-log-first-mission-tags">
+                    <span class="quest-log-first-mission-status" data-role="first-mission-status" hidden></span>
+                    <span class="quest-reward" data-role="first-mission-reward" title="Finishing this earns Craft, which builds Farms" hidden></span>
+                  </span>
                 </div>
                 <div class="quest-log-first-mission-body">
                   <div class="quest-log-first-mission-copy">
@@ -453,8 +444,9 @@
                 <a data-role="expansion-earn" hidden></a>
                 <a data-role="expansion-free" href="/?quest=show-folder">Show a folder for free</a>
               </section>
-              <ul class="quest-log-list" data-role="quests"></ul>
-              <p class="quest-log-why" data-role="why"></p>
+              <!-- One <section> per kind of quest that has one ("Things to try";
+                   "This week" and "Milestones" once they hold a quest, FR17). -->
+              <div class="quest-log-sections" data-role="sections"></div>
             </div>
           </div>
           <section id="learningMissions" class="learning-panel" aria-label="Learning missions"></section>
@@ -483,7 +475,7 @@
           <div id="questLogRestore" class="quest-log-restore" hidden>
             <button type="button" class="quest-log-restore-btn" data-role="restore" aria-label="Expand quest log">
               <span class="quest-log-restore-insignia" data-role="restore-insignia" aria-hidden="true">01</span>
-              <span class="quest-log-restore-copy"><span data-role="restore-tier">Tier 1</span><span data-role="restore-progress">0/0</span></span>
+              <span class="quest-log-restore-copy"><span data-role="restore-tier"></span><span data-role="restore-progress">0/0</span></span>
               <span class="quest-log-restore-meter" aria-hidden="true"><span data-role="restore-meter"></span></span>
             </button>
           </div>

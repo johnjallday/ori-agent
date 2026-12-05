@@ -561,57 +561,66 @@ marker: if it survives without its relationship row, the bounded recovery path
 runs instead of offering a duplicate hire. No parallel legacy adoption wizard
 is maintained.
 
-## Starter missions
+## Starter missions: the Quests list
 
 Source: `tasks/prd-starter-missions.md`,
-`tasks/prd-meet-your-assistant-mission.md` and
-`tasks/prd-mission-quest-folder-refocus.md`. The personal-assistant graph
-(`progression.PersonalAssistantGraph`) has two named tiers, never numbered in
-the UI ("Missions · Starter", "Missions · Daily loop"). **Starter** is the folder
-story: Mission 01 hires the assistant (the only required mission), Mission 02
-shows it a folder, Mission 03 is what it found. **Daily loop** is Missions 04
-and 05 plus the three second-brain first-week missions (06 to 08, below), listed
-locked ("Starter first") beneath Starter and open once every Starter mission is
-resolved, completed or skipped. Starter also holds the
-unnumbered, optional **Set up your notes** between Mission 01 and
-Mission 02 (see [Connect your second brain](#connect-your-second-brain)). All
-nine are featured, the others are optional, and each ends with Ori visibly
-doing something.
+`tasks/prd-meet-your-assistant-mission.md`,
+`tasks/prd-mission-quest-folder-refocus.md` and `tasks/prd-quests-one-list.md`.
+The personal-assistant graph (`progression.PersonalAssistantGraph`) is the
+**Quests** list behind both buttons (Home's header and Personal HQ's header).
+Every quest in it carries a `section`; today all are `firsts`, shown as
+**Things to try**. The eleven firsts share one tier, so tier order locks
+nothing, and the UI never numbers them ("Mission 0N") or names a tier. Meet
+your assistant is the only required one. Home shows a **Next up** card (the
+server's `next_quest`) above the list; HQ shows the list alone. Both draw it
+with `quest-list.js`, so they cannot disagree.
+
+A quest that **cannot apply** to this person is left out of the list and its
+counts, worked out on every read from per-user state (`Quest.Applies` against
+`MissionContext`), never stored: the notes quests after "I don't keep notes",
+the first-week quests for a vault Ori does not write to, Scan recent apps on a
+computer that cannot report recent apps, Add weather without a weather
+provider. A completed quest is always shown. The persisted skipped state means
+only **put off** ("Do this later", or "Not now" on the weather invitation): the
+quest stays an open row and keeps "All complete" false, and Next up passes it
+while another quest can start.
 
 Locking is presentation only: `Match`, `Complete`, and backfill still run for a
-locked quest. The status view marks a locked mission `locked` with a
-`locked_reason`, and the widget renders it with a lock and no Start, Skip, or
-Resume. A lock comes from a quest's `LockedUntil` (with an optional
-`LockedReason` override and `LockedAction`, the one button that opens it) or
-from its tier not being current yet. A visible gate that was **skipped** waives
-its dependents for tier completion only: they stay locked, but they cannot hold
-Starter, so deferring Mission 02 does not strand Mission 03 or the Daily loop.
-The retired HQ quest does not waive (below).
+locked quest. A quest is locked only by what it really needs (`LockedUntil`):
+the HQ ("After you build your HQ", with the **Build My HQ** fix), the notes
+folder ("After you set up your notes") or a shown folder ("After you show a
+folder"). Next up is the first open quest that can start, else a put-off one,
+else the first lock with a fix.
 
 Build My HQ (`t2-build-hq`), the older tier steps, and the built-in Tier 3–6
 steps are presentation-retired, not deleted. Their IDs still match and their
-completions survive backfill and Reset, but none appears in tiers, mission
-counts or the next mission, and none pays Craft. The five visible missions each
-pay 7 Craft (35 in total, enough for the first Farm). `t1-plan-first-day` and
-`t2-create-workspace` are not in this graph; their persisted completions stay in
-place, and a `t1-plan-first-day` completion counts as evidence for Mission 04.
+completions survive backfill and Reset, but none appears in the list, its counts
+or Next up, and none pays Craft. Every first pays Craft once: 7 for the five
+larger ones, 3 for the other six (53 in total, enough for the first Farm); a
+quest already done when it started paying is never paid for the past.
+`t1-plan-first-day` and `t2-create-workspace` are not in this graph; their
+persisted completions stay in place, and a `t1-plan-first-day` completion counts
+as evidence for Connect a source.
 
 | Order | ID | Card | Completes when |
 | --- | --- | --- | --- |
 | 01 | `pa-meet-assistant` | Meet your assistant, `/?quest=meet-assistant` | the request that makes a hire durable (`HireResult.NewlyHired`), or a repair that leaves the relationship hired; never a replay |
-| — | `pa-second-brain` | Set up your notes ("Ori keeps what it learns, people, projects and your journal, in plain Markdown you own."), `/?quest=second-brain`, which opens the drawer on the ask while it is unanswered, otherwise the chooser or the connection card; names a detected vault ("Found: Second Brain"). **Locked until the HQ is built**, like Mission 02 | a notes folder connected to the HQ (`SecondBrainService.OnConnected`); Don't ask again (decision `none`) skips it; an existing connection grandfathers it |
-| 02 | `pa-show-folder` | Show your assistant a folder, `/?quest=show-folder`, which opens the one-card chooser; while an offer is pending, the offer itself renders on the card with its own buttons. **Locked until the HQ is built** ("Build your HQ first", action **Build My HQ**) | the folder offer's outcome — a workspace linked to the shown folder or a tidy prepared for it (`FolderDigestService.SetOnOutcome`), a `workspace.created` whose `entry_point` is `folder_digest`, or a `file-janitor` (or retired `downloads-janitor`) workspace's setup wizard first reaching ready |
+| — | `pa-second-brain` | Set up your notes ("Ori keeps what it learns, people, projects and your journal, in plain Markdown you own."), `/?quest=second-brain`, which opens the drawer on the ask while it is unanswered, otherwise the chooser or the connection card; names a detected vault ("Found: Second Brain"). **Locked until the HQ is built**, like 02 | a notes folder connected to the HQ (`SecondBrainService.OnConnected`); Don't ask again (decision `none`) makes it, and 06 to 08, unable to apply, so they leave the list; an existing connection grandfathers it |
+| 02 | `pa-show-folder` | Show your assistant a folder, `/?quest=show-folder`, which opens the one-card chooser; while an offer is pending, the offer itself renders on the card with its own buttons. **Locked until the HQ is built** ("After you build your HQ", action **Build My HQ**) | the folder offer's outcome — a workspace linked to the shown folder or a tidy prepared for it (`FolderDigestService.SetOnOutcome`), a `workspace.created` whose `entry_point` is `folder_digest`, or a `file-janitor` (or retired `downloads-janitor`) workspace's setup wizard first reaching ready |
 | 03 | `pa-folder-first-look` | See what your assistant found; locked until Mission 02 is **completed**. Its card follows the latest folder workspace's first look (below) | a folder first task finishing with a non-empty result, observed from `task.completed` (`folderFirstTaskFinished`), wherever it was started |
 | 04 | `pa-connect-source` | resolved from the hire's focus areas (below) | any branch's signal, not only the one offered |
 | 05 | `pa-first-brief` | Read your first Daily Brief, **Open Daily Brief** → `/workspaces/<hq-slug>?station=daily-brief` (`/?panel=today` while no Personal HQ slug is known); while open and with no model configured, adds "Add a model in Settings to generate one." | the Daily Brief panel in My HQ first shows a brief for a hired assistant (`POST /api/personal-hq/brief/seen`, sent by the panel). Home preparing the brief in the background, or Today being read, does not complete it |
-| 06 | `pa-capture-first-note` | Capture your first note, **Capture a note** → `/?quest=second-brain` (the connection card's capture box). Optional; **locked until Set up your notes** ("Set up your notes first") | a `capture` note written to a second brain Ori set up (`SecondBrainService.OnWritten`); an existing install is grandfathered from the notes on disk |
+| 06 | `pa-capture-first-note` | Capture your first note, **Capture a note** → `/?quest=second-brain` (the connection card's capture box). Optional; **locked until Set up your notes** ("After you set up your notes") | a `capture` note written to a second brain Ori set up (`SecondBrainService.OnWritten`); an existing install is grandfathered from the notes on disk |
 | 07 | `pa-save-first-journal` | Save your first Journal, **Open Today** → `/?panel=today`. Optional; locked like 06 | a saved Journal copied to `Daily/<date>.md` (`DailyMirrored`); an existing `journal` note grandfathers it |
 | 08 | `pa-give-project` | Give Ori a project, **Tell Ori your project** → `/?quest=second-brain-project`, which opens the drawer on the project question. Optional; locked like 06 | a `project` note exists, written by the sync for a workspace or for the project the user told the assistant about; an existing one grandfathers it |
+| 09 | `pa-scan-recent-apps` | Scan recent apps → the HQ with its Quests panel on the scan (`?quests=apps`). Runs in the panel. Locked until the HQ is built; left out where this computer cannot report recent apps | the reviewed choice saved (`POST /api/onboarding/preferred-tools` with `review: "recent-use"`), "Save none" included. No grandfathering: nothing on record says a review was saved before |
+| 10 | `pa-add-weather` | Add weather to your Daily Brief → the HQ with its Quests panel on the weather setup (`?quests=weather`). Runs in the panel. Locked until the HQ is built; left out without a weather provider | weather turned on in the HQ brief (`dailybrief.Service.SetOnWeatherEnabled`), from the panel or the brief's settings; "Not now" puts it off; a brief that already has weather grandfathers it (`brief-weather-v1`) |
 
-Missions 06 to 08 complete from what Ori wrote, observed on the server, never from
-a browser claim. They are skipped for a user who declined the second brain and for
-one who connected a vault of their own, which Ori never writes to, so they cannot
-hold the Daily loop open. Their reconcile key is `second-brain-first-week-v1`.
+The table's order numbers are the list order, not names: the UI never shows them.
+Quests 06 to 08 complete from what Ori wrote, observed on the server, never from
+a browser claim. They cannot apply for a user who declined the second brain or
+connected a vault of their own, which Ori never writes to, so they are left out
+of the list. Their reconcile key is `second-brain-first-week-v1`.
 
 ### The HQ gate
 

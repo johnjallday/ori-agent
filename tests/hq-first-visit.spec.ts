@@ -1,4 +1,4 @@
-import { test, expect, type Locator } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -12,6 +12,26 @@ async function capture(control: Locator, path: string) {
     await control.screenshot({ path, animations: 'disabled', timeout: 1500 });
   }).toPass({ timeout: 6000 });
 }
+
+// The HQ header's Quests button. Exact, so the panel's own "Close Quests" never
+// matches it.
+const questsDoor = { name: 'Quests', exact: true } as const;
+
+// Lists exactly these quests in the Quests panel, so a test that drives one
+// quest's flow does not depend on what earlier tests already finished.
+async function listQuests(page: Page, missions: Record<string, unknown>[]) {
+  await page.route('**/api/progression', route =>
+    route.request().method() === 'GET' ? route.fulfill({ json: { missions } }) : route.fallback()
+  );
+}
+const quest = (id: string, title: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  title,
+  status: 'available',
+  section: 'firsts',
+  reward_craft: 3,
+  ...extra
+});
 
 let base: string;
 let other: string;
@@ -54,13 +74,13 @@ for (const mode of ['details', 'map'])
     await expect(card).toBeFocused();
     await expect(page.locator('#personalAssistantPanel')).toBeHidden();
     const dismiss = card.getByRole('button', { name: 'Maybe later' });
-    await expect(dismiss).toHaveAccessibleDescription(
-      /open Things to try at the top of Personal HQ/
-    );
+    await expect(dismiss).toHaveAccessibleDescription(/open Quests at the top of Personal HQ/);
     await expect(card.locator('#hq-suggestions-reopen')).toBeInViewport();
+    // The same list as Home's Quests button (quests-one-list FR20).
+    await expect(card.getByRole('heading', { name: 'Things to try' })).toBeVisible();
     await page.screenshot({ path: info.outputPath('offer.png'), animations: 'disabled' });
     await dismiss.click();
-    const door = page.getByRole('button', { name: 'Things to try' });
+    const door = page.getByRole('button', questsDoor);
     await expect(door).toBeFocused();
     await expect(door).toBeInViewport();
     await expect(door).toHaveAttribute('aria-expanded', 'false');
@@ -76,10 +96,17 @@ for (const mode of ['details', 'map'])
       animations: 'disabled'
     });
     await door.click();
-    await card.getByRole('button', { name: /Create a workspace from Documents/ }).press('Enter');
-    const home = card.getByRole('link', { name: 'Go to Home' });
-    const url = await home.getAttribute('href');
-    await home.press('Enter');
+    // Pressing the folder quest goes straight to Home's Add folder with a guided
+    // return (D8, FR21); Home then strips the guided query from the address.
+    const folderQuest = card.getByRole('button', { name: /Show your assistant a folder/ });
+    await expect(folderQuest).toContainText('On Home, choose Add folder.');
+    let url = '';
+    const guided = (frame: { url(): string }) => {
+      const at = new URL(frame.url());
+      if (at.searchParams.get('guided') === 'workspace') url = at.pathname + at.search;
+    };
+    page.on('framenavigated', guided);
+    await folderQuest.press('Enter');
     const button = page.locator('#cockpitCreateWorkspaceBtn');
     await expect(button).toHaveAccessibleName('Add folder');
     await expect(button).toBeFocused();
@@ -101,7 +128,9 @@ for (const mode of ['details', 'map'])
     else await page.getByRole('button', { name: 'Dismiss hint' }).click();
     await expect(button).toHaveCSS('animation-name', 'none');
     await expect(page.locator('#hqWorkspaceHint')).toBeHidden();
-    await page.goto(url!);
+    page.off('framenavigated', guided);
+    expect(url).toMatch(/^\/\?hq=[^&]+&guided=workspace&attempt=/);
+    await page.goto(url);
     await expect(page.locator('#hqWorkspaceHint')).toBeHidden();
     await page.goto('/');
     // A normal Home visit may show Atlas's short entry ring, not the guide.
@@ -203,7 +232,7 @@ test('Documents review can return without a hire, then open its actual reported 
   expect(starts).toEqual([]);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.getByRole('button', { name: 'Things to try' }).click();
+  await page.getByRole('button', questsDoor).click();
   await doc(true);
   expect(choices).toEqual(['POST', 'POST']);
   expect(starts).toEqual([]);
@@ -272,18 +301,29 @@ test('mailbox cancel, explicit setup and Settings return recheck only the bound 
     state = 'ready';
     return r.fulfill({ json: { result: { account_id: 'fixture-account', workspace } } });
   });
+  // Connect a source as its email branch ("Set up email"), the HQ's email quest.
+  await listQuests(page, [
+    quest('pa-connect-source', 'Set up email', { action_url: '/?setup=email', reward_craft: 7 })
+  ]);
   await page.goto(base + '?mode=details');
   const card = page.locator('[data-hq-firstvisit]'),
     modal = page.locator('#emailSetupModal'),
     receipt = page.locator('[data-guided-receipt]');
   const enter = async () => {
-    await card.getByRole('button', { name: /Connect email/ }).click();
+    await card.getByRole('button', { name: /Set up email/ }).click();
   };
+  // With the station there and no mailbox to decide about, pressing the quest
+  // goes straight to the mailbox setup (D8). Building the station first is its
+  // own decision, so setup then waits for "Review mailbox setup".
   const setup = async () => {
     await enter();
-    if (state === 'new' && (await card.getByRole('button', { name: 'Build station' }).isVisible()))
+    if (
+      state === 'new' &&
+      (await card.getByRole('button', { name: 'Build station' }).isVisible())
+    ) {
       await card.getByRole('button', { name: 'Build station' }).click();
-    await card.getByRole('button', { name: 'Review mailbox setup' }).click();
+      await card.getByRole('button', { name: 'Review mailbox setup' }).click();
+    }
     await expect(modal).toBeVisible();
   };
   await setup();
@@ -291,7 +331,7 @@ test('mailbox cancel, explicit setup and Settings return recheck only the bound 
   await expect(receipt).toContainText('No mailbox is ready');
   await capture(receipt, info.outputPath('email-cancelled.png'));
   expect(writes).toBe(0);
-  await page.getByRole('button', { name: 'Things to try' }).click();
+  await page.getByRole('button', questsDoor).click();
   await setup();
   await modal.locator('[name=address]').fill('example@example.test');
   await modal.getByRole('button', { name: 'Continue' }).click();
@@ -305,13 +345,13 @@ test('mailbox cancel, explicit setup and Settings return recheck only the bound 
   await page.reload();
   await expect(receipt).toContainText('ready mailbox');
   await capture(receipt, info.outputPath('email-receipt.png'));
-  await page.getByRole('button', { name: 'Things to try' }).click();
+  await page.getByRole('button', questsDoor).click();
   await enter();
   await card.getByRole('link', { name: 'Review email in Email Ops' }).click();
   await expect(page.locator('body')).toHaveAttribute('data-workspace-id', workspace.id);
   await page.goto(base + '?mode=details');
   state = 'repair';
-  await page.getByRole('button', { name: 'Things to try' }).click();
+  await page.getByRole('button', questsDoor).click();
   await enter();
   await card.getByRole('link', { name: 'Review Google Account' }).click();
   await page.locator('nav [data-guided-return]').click();
@@ -332,6 +372,9 @@ test('explicit app review saves only chosen tools and never scans on return', as
   });
   const read = async () =>
     (await (await request.get('/api/onboarding/user-profile')).json()).profile;
+  // The scan stays listed here even after the first save finishes it, so the
+  // second pass can test "Save none".
+  await listQuests(page, [quest('pa-scan-recent-apps', 'Scan recent apps')]);
   await page.goto(base + '?mode=map');
   const card = page.locator('[data-hq-firstvisit]');
   const receipt = page.locator('[data-guided-receipt]');
@@ -357,12 +400,12 @@ test('explicit app review saves only chosen tools and never scans on return', as
   await page.goBack();
   await receipt.getByRole('button', { name: 'Dismiss' }).click();
   await expect(receipt).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Things to try' })).toBeFocused();
+  await expect(page.getByRole('button', questsDoor)).toBeFocused();
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Things to try' })).toBeVisible();
+  await expect(page.getByRole('button', questsDoor)).toBeVisible();
   await expect(receipt).toHaveCount(0);
   expect(await read()).toEqual(saved);
-  await page.getByRole('button', { name: 'Things to try' }).click();
+  await page.getByRole('button', questsDoor).click();
   await scan();
   await card.getByRole('button', { name: 'Save none' }).click();
   await expect(receipt).toContainText('No tools saved');
@@ -382,9 +425,10 @@ test('no invitation on an explicit station link; detector denial is not an empty
       ? route.fulfill({ status: 503, json: { error: 'unavailable' } })
       : route.fulfill({ json: { names: [] } })
   );
+  await listQuests(page, [quest('pa-scan-recent-apps', 'Scan recent apps')]);
   await page.goto(base + '?mode=details#notes');
   const card = page.locator('[data-hq-firstvisit]');
-  const door = page.getByRole('button', { name: 'Things to try' });
+  const door = page.getByRole('button', questsDoor);
   await expect(door).toBeVisible();
   await expect(card).toHaveCount(0);
   await door.click();

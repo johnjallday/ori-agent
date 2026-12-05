@@ -36,8 +36,8 @@ test('ask about the saved Documents report without starting another look', async
   await installLocalCdn(page);
   await page.goto(hq + '?mode=details');
   const suggestion = page.locator('[data-hq-firstvisit]');
-  await suggestion.getByRole('button', { name: /Create a workspace from Documents/ }).click();
-  await suggestion.getByRole('link', { name: 'Go to Home' }).click();
+  // The Quests panel's folder quest goes straight to Home's Add folder.
+  await suggestion.getByRole('button', { name: /Show your assistant a folder/ }).click();
   await expect(page.locator('#cockpitCreateWorkspaceBtn')).toBeFocused();
   await page.locator('#cockpitCreateWorkspaceBtn').press('Enter');
   await expect(page.locator('#workspaceAnchorPath')).toHaveValue(root);

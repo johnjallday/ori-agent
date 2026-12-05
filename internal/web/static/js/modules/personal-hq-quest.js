@@ -320,9 +320,11 @@
     }
     var craft = Number(mission && mission.reward_craft) || 0;
     spotlight.showBriefing({
-      done: meet && meet.status === 'completed' ? '✓ Mission 01 complete' : '',
+      // Quests name a quest by its title, never by a number or a tier
+      // (quests-one-list FR26).
+      done: meet && meet.status === 'completed' ? '✓ ' + (meet.title || 'Meet your assistant') : '',
       greeting: HAND_OVER_LINE,
-      kicker: 'Starter · Mission 02',
+      kicker: 'Next up',
       reward: craft > 0 ? '+' + craft + ' Craft' : '',
       title: String((mission && mission.title) || '').trim() || 'Build My HQ',
       why:
@@ -330,7 +332,7 @@
         'Give ' + (state.assistantName || 'your assistant') + ' a home base on the Map.',
       steps: STEP_LABELS.slice(),
       note: 'Nothing is created until you confirm.',
-      startLabel: 'Start mission',
+      startLabel: 'Start',
       laterLabel: 'Do this later',
       onStart: function () {
         if (state.active) present(STEP_SELECT_SITE);

@@ -2909,7 +2909,27 @@ server-owned HQ activation may offer `pending`, and only from `""`.
 The three welcome steps read canonical `missions[]` from `GET /api/progression`
 (`pa-capture-first-note`, `pa-first-brief`, `pa-show-folder`). This field does not
 store or alter mission completion. "Show everything" is a browser preference,
-not a server state.
+not a server state. A welcome step whose quest the list leaves out (it cannot
+apply, e.g. the first note for someone who keeps no notes) has nothing to do.
+
+## Quests (`GET /api/progression`)
+
+`missions[]` is the Quests list behind Home's and Personal HQ's **Quests**
+buttons (`tasks/prd-quests-one-list.md`), in list order. Each entry carries
+`section` (`firsts` today, shown as "Things to try"), `status` (`completed`,
+`available`, or `skipped` for a quest put off with "Do this later"; a put-off
+quest is an open quest), `locked` with `locked_reason` and an optional
+`locked_action` (`{kind, label}`, e.g. `hq_card` / "Build My HQ"), and
+`reward_craft`. A quest that cannot apply to this person is absent, and is not
+counted in `total_count`. `completed_count` counts shown, completed quests;
+`all_complete` is true only when every shown quest is completed. `next_quest`
+is what Home's "Next up" card offers: the first open quest that can start, else
+a put-off one, else the first lock with a fix; absent when nothing is open.
+
+`POST /api/onboarding/preferred-tools` takes an optional `review`; with
+`"recent-use"` it records the choice reviewed from a recent-apps scan (an empty
+`names` list is "Save none") and completes Scan recent apps. Any other `review`
+value is `400`.
 
 ## HQ Filing expansion
 

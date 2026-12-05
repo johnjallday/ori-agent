@@ -55,6 +55,26 @@ test('canonical completion and Skip resolve suggestions without claiming a compl
   assert.equal(firstVisitResolved([]), false);
 });
 
+// The server leaves the first-note quest out for someone who keeps no notes, or
+// whose notes are their own vault (quests-one-list FR5): that step has nothing
+// left to do, and the greeting can still finish. The folder and brief always
+// apply, so their absence never resolves them.
+test('a note quest the list leaves out cannot apply, so its step is resolved', () => {
+  const withoutNote = missions('open', 'completed', 'completed').filter(
+    m => m.id !== FIRST_VISIT_MISSIONS.note
+  );
+  const own = { status: 'connected', source: { origin: 'connected' } };
+  const result = view({ missions: withoutNote, notes: own });
+  assert.equal(result.steps[2].state, 'not_applicable');
+  assert.equal(result.steps[2].resolved, true);
+  assert.equal(result.card, 'finished');
+  assert.equal(firstVisitResolved(withoutNote), true);
+  const withoutBrief = missions('completed', 'open', 'completed').filter(
+    m => m.id !== FIRST_VISIT_MISSIONS.brief
+  );
+  assert.equal(firstVisitResolved(withoutBrief), false);
+});
+
 test('old browser presentation preferences cannot open suggestions or enroll existing HQs', () => {
   assert.equal(view({ showAll: true }).card, 'full', 'obsolete bar preference is ignored');
   for (const state of ['', 'done']) {

@@ -301,6 +301,7 @@ export default defineConfig([
       'internal/web/static/js/modules/home-workspace-tree.js',
       'internal/web/static/js/modules/plugin-init-banner.js',
       'internal/web/static/js/modules/progression-widget.js',
+      'internal/web/static/js/modules/quest-list.js',
       'internal/web/static/js/modules/learning-missions.js',
       'internal/web/static/js/modules/learning-mission-review.js',
       'internal/web/static/js/modules/search-palette.js',
