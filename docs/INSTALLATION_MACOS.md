@@ -167,9 +167,14 @@ tail -f ~/Library/Logs/ori-menubar.log
 ## Why the Gatekeeper Warning?
 
 macOS shows this warning because:
-- The app is not signed with an Apple Developer certificate ($99/year)
+- The app is not signed with an Apple Developer certificate ($99/year) and is not notarized by Apple
 - This is common for free/open-source macOS apps
 - The app is safe - you can verify the source code on GitHub
+
+A release signed with Ori's own certificate keeps the permissions you gave
+Ori (such as access to a folder) when you install an update over it. That
+signature does not come from Apple, so it does not remove this warning: the
+first launch still needs the steps above.
 
 **Building from source** avoids this warning entirely, as macOS trusts apps you build yourself.
 

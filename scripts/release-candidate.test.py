@@ -6,6 +6,7 @@ import importlib.util
 import io
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -930,6 +931,63 @@ class EntryPointTests(unittest.TestCase):
         self.assertIn("macos-15", smoke)
         self.assertIn("head_branch", (ROOT / "scripts/release-candidate.py").read_text())
         self.assertIn("$ProductVersion", (ROOT / "build/windows/create-msi.ps1").read_text())
+
+    def test_macos_signing_workflow_contracts(self):
+        workflows = ROOT / ".github/workflows"
+        release = (workflows / "release.yml").read_text()
+        check = (workflows / "macos-build-check.yml").read_text()
+        smoke = (workflows / "smoke-tests.yml").read_text()
+        # The stored certificate is read only by the tag-triggered release, in its
+        # Mac job, whose environment only release tags may use. No other workflow
+        # names it in any spelling, and none passes every secret along.
+        signing_secret = re.compile(r"secrets\s*(\.\s*|\[\s*['\"])MACOS_SIGNING")
+        every_secret = re.compile(r"toJSON\(\s*secrets\s*\)|secrets:\s*inherit")
+        for path in workflows.glob("*.yml"):
+            text = path.read_text()
+            self.assertIsNone(every_secret.search(text), path.name)
+            if path.name != "release.yml":
+                self.assertIsNone(signing_secret.search(text), path.name)
+        triggers = release.split("\njobs:", 1)[0]
+        self.assertIn("on:\n  push:\n    tags:\n", triggers)
+        self.assertNotIn("pull_request", triggers)
+        self.assertNotIn("workflow_dispatch", triggers)
+        dmg_job = release.split("\n  build-dmg:", 1)[1].split("\n  build-msi:", 1)[0]
+        self.assertIn("\n    environment: macos-signing\n", dmg_job)
+        self.assertGreater(len(signing_secret.findall(dmg_job)), 0)
+        self.assertEqual(len(signing_secret.findall(release)), len(signing_secret.findall(dmg_job)))
+        self.assertIn("^[0-9A-Fa-f]{40}$", dmg_job)
+        # The certificate reaches the step only when signing is switched on.
+        for secret in ("MACOS_SIGNING_P12_BASE64", "MACOS_SIGNING_P12_PASSWORD"):
+            self.assertIn(f"vars.MACOS_SIGNING_IDENTITY != '' && secrets.{secret} || ''", dmg_job)
+        # A failed DMG fails the job; nothing turns it into a warning. The upload
+        # comes after the build, the cleanup and the both-architectures check.
+        self.assertNotIn("|| echo", dmg_job)
+        self.assertNotIn("continue-on-error", dmg_job)
+        order = [dmg_job.index(s) for s in ("./build/macos/create-dmgs.sh", "signing.sh cleanup",
+                                            "Verify both DMG architectures", "gh release upload")]
+        self.assertEqual(order, sorted(order))
+        cleanup = dmg_job.split("- name: Remove the signing certificate", 1)[1].split("- name:", 1)[0]
+        self.assertIn("if: always()", cleanup)
+        # Verify and upload run only after every earlier step succeeded.
+        for name in ("Verify both DMG architectures were built", "Upload DMGs without publishing the draft"):
+            step = dmg_job.split(f"- name: {name}", 1)[1].split("- name:", 1)[0]
+            self.assertNotIn("if:", step, name)
+        # The pull-request build check signs both DMGs with a throwaway certificate
+        # through the same entry point, and never sees a stored value.
+        self.assertNotIn("secrets.", check)
+        self.assertIn("build/macos/**", check)
+        for needle in ("make test-macos-signing", "make-signing-certificate.sh", "./build/macos/create-dmgs.sh"):
+            self.assertIn(needle, check)
+        cleanup = check.split("- name: Remove the signing certificate", 1)[1].split("- name:", 1)[0]
+        self.assertIn("if: always()", cleanup)
+        # The DMGs users download are checked against the same certificate.
+        self.assertIn('signing.sh check "$mount/OriAgent.app" "$SIGNING_IDENTITY"', smoke)
+        self.assertIn("SIGNING_IDENTITY: ${{ vars.MACOS_SIGNING_IDENTITY }}", smoke)
+        # The DMG script no longer hides a failed codesign.
+        dmg_script = (ROOT / "build/macos/create-dmg.sh").read_text()
+        self.assertNotIn("continuing anyway", dmg_script)
+        self.assertIn('signing.sh" sign', dmg_script)
+        self.assertIn('signing.sh" check', dmg_script)
 
 
 if __name__ == "__main__":

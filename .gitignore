@@ -109,6 +109,7 @@ build/
 /cmd/folder-picker/build/darwin/*
 !/cmd/folder-picker/build/darwin/Info.plist
 build-dmg/
+build-dmg-*/
 release/
 releases/
 
