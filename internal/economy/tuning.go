@@ -80,6 +80,8 @@ var starterQuests = map[string]int64{
 	"pa-capture-first-note": CraftPerSmallQuest,
 	"pa-save-first-journal": CraftPerSmallQuest,
 	"pa-give-project":       CraftPerSmallQuest,
+	"pa-scan-recent-apps":   CraftPerSmallQuest,
+	"pa-add-weather":        CraftPerSmallQuest,
 }
 
 // StarterQuestCraft reports what completing a quest pays, and whether it pays at

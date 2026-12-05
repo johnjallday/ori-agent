@@ -289,38 +289,86 @@ test('finishing the existing visit never writes mission progress', async () => {
   }
 });
 
-test('the weather invitation is offered until it is dismissed, and marks itself done once added', async () => {
-  const { owner, card } = fixture();
-  let reply = {
-    weather: { enabled: false, invitation_dismissed: false },
-    available: true
+// Scan recent apps and Add weather are quests in the list now (FR11-FR13): the
+// server says whether each applies and whether it is done, and pressing one
+// runs it inside the panel. No row of the panel's own invents either of them.
+test('the scan and the weather are quests that run inside the panel', async () => {
+  const { card } = fixture();
+  const scan = {
+    id: 'pa-scan-recent-apps',
+    title: 'Scan recent apps',
+    status: 'available',
+    action_url: '/workspaces/hq?mode=details&quests=apps',
+    reward_craft: 3,
+    section: 'firsts'
   };
-  const reads = [];
-  owner.stationJSON = async (path, optional) => {
-    reads.push([path, optional]);
-    return reply;
+  const weather = {
+    id: 'pa-add-weather',
+    title: 'Add weather to your Daily Brief',
+    status: 'skipped',
+    action_url: '/workspaces/hq?mode=details&quests=weather',
+    reward_craft: 3,
+    section: 'firsts'
   };
-  card.missions = questBoard();
-  assert.doesNotMatch(card.html(), /Make my morning brief useful/, 'not offered before it is read');
-  await card.loadWeather();
-  assert.deepEqual(reads, [['/api/personal-hq/brief/weather', true]]);
+  card.missions = [...questBoard(), scan, weather];
+  const html = card.html();
+  assert.match(html, /data-hq-firstvisit-action="quest" data-hq-quest="pa-scan-recent-apps"/);
   assert.match(
-    card.html(),
-    /data-hq-firstvisit-action="weather"[\s\S]*Make my morning brief useful/
+    html,
+    /Scan recent apps<\/strong><\/span><span class="ws-hq-quest-reward">\+3 Craft/
   );
-  assert.match(card.html(), /Add weather to your Daily Brief\./);
+  assert.match(
+    html,
+    /data-hq-quest="pa-add-weather">[\s\S]*Add weather to your Daily Brief<\/strong><\/span><span class="ws-hq-quest-reward">\+3 Craft/,
+    'Not now puts it off: still an open row'
+  );
+  assert.doesNotMatch(html, /Make my morning brief useful|Completed · |ws-hq-quest-extras/);
+  const press = id => card.act('quest', { getAttribute: () => id });
+  await press('pa-add-weather');
+  assert.equal(card.path, 'weather');
+  assert.match(card.html(), /<h2 id="hq-suggestions-title">Make my morning brief useful<\/h2>/);
+  card.path = '';
+  await press('pa-scan-recent-apps');
+  assert.equal(card.path, 'apps');
+  assert.match(card.html(), /<h2 id="hq-suggestions-title">Scan recent apps<\/h2>/);
+  // Without the server listing them, neither is offered.
+  card.path = '';
+  card.missions = questBoard();
+  assert.doesNotMatch(card.html(), /Scan recent apps|weather/i);
+});
 
-  reply = { weather: { enabled: true, invitation_dismissed: false }, available: true };
-  await card.loadWeather();
-  assert.match(card.html(), /Completed · Weather is in your brief\./);
-
-  reply = { weather: { enabled: false, invitation_dismissed: true }, available: true };
-  await card.loadWeather();
-  assert.doesNotMatch(card.html(), /Make my morning brief useful/, 'Not now is remembered');
-
-  reply = { weather: { enabled: false, invitation_dismissed: false }, available: false };
-  await card.loadWeather();
-  assert.doesNotMatch(card.html(), /Make my morning brief useful/, 'no provider, no invitation');
+test('a link from Home opens the panel on its quest once, and drops the parameter', () => {
+  const { card } = fixture();
+  const previousWindow = globalThis.window;
+  const replaced = [];
+  globalThis.window = {
+    location: {
+      search: '?mode=details&quests=apps',
+      href: 'https://ori.test/workspaces/hq?mode=details&quests=apps'
+    },
+    history: { state: null, replaceState: (_s, _t, url) => replaced.push(url) }
+  };
+  try {
+    const calls = [];
+    card.door = () => ({});
+    card.available = () => true;
+    card.open = () => calls.push('open');
+    card.act = path => calls.push(path);
+    assert.equal(card.openLinkedQuest(), true);
+    assert.deepEqual(calls, ['open', 'apps']);
+    assert.deepEqual(replaced, ['/workspaces/hq?mode=details']);
+    assert.equal(card.openLinkedQuest(), false, 'only once');
+    const other = fixture().card;
+    other.door = () => ({});
+    other.available = () => true;
+    globalThis.window.location = {
+      search: '?quests=elsewhere',
+      href: 'https://ori.test/x?quests=elsewhere'
+    };
+    assert.equal(other.openLinkedQuest(), false, 'an unknown path opens nothing');
+  } finally {
+    globalThis.window = previousWindow;
+  }
 });
 
 test('Not now on the weather invitation dismisses it with no lookup and closes', async () => {
@@ -345,8 +393,8 @@ test('Not now on the weather invitation dismisses it with no lookup and closes',
     let closed = 0;
     card.close = () => closed++;
     await card.act('weather-not-now');
+    // The server records it and puts the weather quest off (FR12).
     assert.deepEqual(calls, [['/api/personal-hq/brief/weather/invitation', 'POST']]);
-    assert.equal(card.weatherInfo.invitation_dismissed, true);
     assert.equal(closed, 1);
   } finally {
     globalThis.fetch = previous;

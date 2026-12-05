@@ -61,6 +61,21 @@ const (
 	CaptureFirstNoteQuestID = "pa-capture-first-note"
 	SaveFirstJournalQuestID = "pa-save-first-journal"
 	GiveProjectQuestID      = "pa-give-project"
+	// ScanRecentAppsQuestID is Scan recent apps: done when the person saves the
+	// choice they reviewed in the HQ's Quests panel, "Save none" included,
+	// observed by the server that saves it (quests-one-list FR11).
+	ScanRecentAppsQuestID = "pa-scan-recent-apps"
+	// AddWeatherQuestID is Add weather to your Daily Brief: done when weather is
+	// turned on in the brief, observed where the brief's weather is saved
+	// (FR12). "Not now" on the weather invitation puts it off.
+	AddWeatherQuestID = "pa-add-weather"
+)
+
+// The Quests panel paths a link to the HQ can open (FR13): the HQ page reads
+// them from its `quests` query parameter.
+const (
+	HQQuestsPathApps    = "apps"
+	HQQuestsPathWeather = "weather"
 )
 
 // SecondBrainFirstWeekQuestIDs are the first-week missions, for the code that
@@ -133,6 +148,30 @@ type MissionContext struct {
 	// brought, which Ori never writes to. The first-week quests complete from
 	// what Ori writes there, so they cannot apply.
 	NotesNotOris bool
+	// RecentAppsUnavailable is true when this computer cannot report recently
+	// used apps (an unsupported platform, or a scan that found the evidence
+	// unavailable). Scan recent apps cannot apply then (FR5).
+	RecentAppsUnavailable bool
+	// WeatherUnavailable is true when no weather provider is available, so Add
+	// weather to your Daily Brief cannot apply (FR5).
+	WeatherUnavailable bool
+	// HQQuestsURL opens the user's Personal HQ, where the quests that run in its
+	// Quests panel start; "" when there is no HQ. The server passes it in so
+	// this package does not need to know how a workspace route is built.
+	HQQuestsURL string
+}
+
+// hqQuestsLink opens the HQ's Quests panel on path, or is "" without an HQ.
+func hqQuestsLink(ctx MissionContext, path string) string {
+	base := strings.TrimSpace(ctx.HQQuestsURL)
+	if base == "" {
+		return ""
+	}
+	separator := "?"
+	if strings.Contains(base, "?") {
+		separator = "&"
+	}
+	return base + separator + "quests=" + path
 }
 
 // notesApply reports whether the notes quests apply: the person did not say
@@ -565,6 +604,39 @@ func PersonalAssistantGraph() Graph {
 			ActionURL:    SecondBrainProjectActionURL,
 			ActionLabel:  "Tell Ori your project",
 			Satisfied:    func(s Snapshot) bool { return s.SecondBrainProject },
+		},
+		{
+			// Runs inside the HQ's Quests panel, so it waits for the HQ; from Home
+			// its link opens the HQ with the panel on the scan (FR13). No Satisfied:
+			// nothing on record says a review was ever saved before this quest.
+			ID: ScanRecentAppsQuestID, Tier: 1, Featured: true, Order: 10, Optional: true,
+			Section:      SectionFirsts,
+			Applies:      func(ctx MissionContext) bool { return !ctx.RecentAppsUnavailable },
+			LockedUntil:  BuildHQQuestID,
+			LockedReason: lockedAfterHQ,
+			LockedAction: buildHQFix(),
+			Title:        "Scan recent apps",
+			Why:          "Ori lists the apps you used this week on this computer, and you choose which to keep in your profile.",
+			ActionLabel:  "Start",
+			Resolve: func(ctx MissionContext) MissionPresentation {
+				return MissionPresentation{ActionURL: hqQuestsLink(ctx, HQQuestsPathApps)}
+			},
+		},
+		{
+			ID: AddWeatherQuestID, Tier: 1, Featured: true, Order: 11, Optional: true,
+			Section:      SectionFirsts,
+			Applies:      func(ctx MissionContext) bool { return !ctx.WeatherUnavailable },
+			LockedUntil:  BuildHQQuestID,
+			LockedReason: lockedAfterHQ,
+			LockedAction: buildHQFix(),
+			Title:        "Add weather to your Daily Brief",
+			Why:          "A daily forecast, or a heads-up when rain is due while you're out.",
+			ActionLabel:  "Start",
+			// An install whose brief already has weather is grandfathered.
+			Satisfied: func(s Snapshot) bool { return s.BriefWeatherOn },
+			Resolve: func(ctx MissionContext) MissionPresentation {
+				return MissionPresentation{ActionURL: hqQuestsLink(ctx, HQQuestsPathWeather)}
+			},
 		},
 		// Retired objectives sit on tier 3 or later, so they never affect the
 		// visible tier.

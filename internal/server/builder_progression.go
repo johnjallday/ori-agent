@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/johnjallday/ori-agent/internal/dailybrief"
 	"github.com/johnjallday/ori-agent/internal/economy"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
@@ -114,6 +115,28 @@ const folderFirstLookReconcileKey = "folder-first-look-v1"
 // pass.
 const secondBrainFirstWeekReconcileKey = "second-brain-first-week-v1"
 
+// briefWeatherReconcileKey names the one-time grandfathering pass for Add
+// weather to your Daily Brief (quests-one-list FR9). Never change it: a new key
+// re-runs the pass.
+const briefWeatherReconcileKey = "brief-weather-v1"
+
+// hqBriefWeather reads the Personal HQ brief's weather choice, or nil when
+// there is no HQ or it cannot be read.
+func (b *ServerBuilder) hqBriefWeather(ctx context.Context) *dailybrief.WeatherConfig {
+	if b.dailyBriefService == nil || b.personalHQService == nil {
+		return nil
+	}
+	status, err := b.personalHQService.Status(ctx, userprofile.LocalUserID)
+	if err != nil || !status.Valid || status.WorkspaceID == "" {
+		return nil
+	}
+	weather, err := b.dailyBriefService.GetWeather(ctx, status.WorkspaceID)
+	if err != nil {
+		return nil
+	}
+	return weather
+}
+
 // completeProgressionWiring installs the progression hooks whose owners are
 // built in initializeDailyBrief, then runs the one-time backfill and the
 // startup reconcile. Call it after that phase. Safe when progression was not
@@ -180,6 +203,28 @@ func (b *ServerBuilder) completeProgressionWiring() {
 		b.personalAssistantSecondBrain.OnConnected(func(context.Context, string, secondbrain.Source) {
 			engine.Complete(progression.SecondBrainQuestID)
 		})
+	}
+	// Scan recent apps (quests-one-list FR11): the choice reviewed in the HQ's
+	// Quests panel saved, "Save none" and a scan that found nothing included.
+	if b.smartOnboardingHandler != nil {
+		b.smartOnboardingHandler.SetOnRecentAppsReviewed(func() {
+			engine.Complete(progression.ScanRecentAppsQuestID)
+		})
+	}
+	// Add weather to your Daily Brief (FR12): weather turned on in the brief,
+	// from the panel or the brief's settings. "Not now" on the invitation puts
+	// the quest off (FR6). The brief service exists from initializeDailyBrief.
+	if b.dailyBriefService != nil {
+		b.dailyBriefService.SetOnWeatherEnabled(func(string) {
+			engine.Complete(progression.AddWeatherQuestID)
+		})
+		b.dailyBriefService.SetOnWeatherInvitationDismissed(func(string) {
+			if err := engine.Skip(progression.AddWeatherQuestID); err != nil {
+				logger.Debug("Weather quest not put off", logger.Fields{"error": err.Error()})
+			}
+		})
+	}
+	if b.personalAssistantSecondBrain != nil {
 		// The first-week missions complete from what Ori wrote, observed here.
 		b.personalAssistantSecondBrain.OnWritten(func(_ context.Context, _ string, kinds map[string]int) {
 			if kinds[secondbrain.NoteKindCapture] > 0 {
@@ -282,6 +327,20 @@ func (b *ServerBuilder) completeProgressionWiring() {
 	} else if marked > 0 {
 		logger.Info("Second brain first-week missions grandfathered", logger.Fields{"quests": marked})
 	}
+	// Installs whose brief already has weather see Add weather to your Daily
+	// Brief done, silently and without Craft (quests-one-list FR9).
+	if marked, err := engine.ReconcileOnce(briefWeatherReconcileKey, scanner, progression.AddWeatherQuestID); err != nil {
+		logger.Warn("Brief weather reconcile failed", logger.Fields{"error": err})
+	} else if marked > 0 {
+		logger.Info("Brief weather quest grandfathered", logger.Fields{"quests": marked})
+	}
+	// "Not now" said on the weather invitation before it was a quest is that
+	// quest put off (FR12). Skip is idempotent and never undoes a completion.
+	if weather := b.hqBriefWeather(context.Background()); weather != nil && weather.InvitationDismissed && !weather.Enabled {
+		if err := engine.Skip(progression.AddWeatherQuestID); err != nil {
+			logger.Debug("Weather quest not put off", logger.Fields{"error": err.Error()})
+		}
+	}
 
 	// One-time backfill so established installs are grandfathered silently.
 	if err := engine.Backfill(scanner); err != nil {
@@ -374,6 +433,10 @@ func (b *ServerBuilder) scanProgression() progression.Snapshot {
 	// Mission 05: HQ already has a Daily Brief revision.
 	if b.dailyBriefService != nil {
 		snap.HasBriefRevision = briefRevisionExists(b.dailyBriefService, hqWorkspaceID)
+	}
+	// Add weather to your Daily Brief: the HQ's brief already has weather on.
+	if weather := b.hqBriefWeather(context.Background()); weather != nil {
+		snap.BriefWeatherOn = weather.Enabled
 	}
 
 	// Connect your second brain: a notes folder is already connected.

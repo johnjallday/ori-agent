@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
@@ -33,12 +34,39 @@ type SmartOnboardingHandler struct {
 	// onPersonalized is an optional hook invoked after the user saves their
 	// profile, used to complete the onboarding "personalize" quest. May be nil.
 	onPersonalized func()
+	// onRecentAppsReviewed is an optional hook invoked after the user saves the
+	// choice they reviewed from a recent-apps scan, an empty one included, used
+	// to complete the Scan recent apps quest. May be nil.
+	onRecentAppsReviewed func()
+	// recentUseUnavailable records that a recent-apps scan on this host found
+	// the evidence unsupported or unavailable, so the quest that offers the scan
+	// cannot apply here. In memory only: a restart tries again.
+	recentUseUnavailable atomic.Bool
 }
+
+// RecentAppsReview is the `review` value of a preferred-tools save that
+// records the choice from a recent-apps scan.
+const RecentAppsReview = "recent-use"
 
 // SetOnPersonalized registers a hook invoked after the user saves their
 // personalization profile.
 func (h *SmartOnboardingHandler) SetOnPersonalized(fn func()) {
 	h.onPersonalized = fn
+}
+
+// SetOnRecentAppsReviewed registers a hook invoked after the user saves the
+// choice they reviewed from a recent-apps scan, "Save none" included.
+func (h *SmartOnboardingHandler) SetOnRecentAppsReviewed(fn func()) {
+	h.onRecentAppsReviewed = fn
+}
+
+// RecentAppsUnavailable reports whether this host cannot report recently used
+// apps: an unsupported platform, or a scan that found the evidence unavailable.
+func (h *SmartOnboardingHandler) RecentAppsUnavailable() bool {
+	if h == nil {
+		return false
+	}
+	return !detector.RecentUseSupported() || h.recentUseUnavailable.Load()
 }
 
 // NewSmartOnboardingHandler creates a new smart onboarding handler.
@@ -113,12 +141,16 @@ func (h *SmartOnboardingHandler) Detect(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if cfg.UsageOnly && det.Platform() != "darwin" && det.Platform() != "linux" && det.Platform() != "windows" {
+		h.recentUseUnavailable.Store(true)
 		orihttp.ServiceUnavailable(w, "Recent app evidence is unsupported on this platform")
 		return
 	}
 	apps, err := det.DetectApps(ctx)
 	if err != nil {
 		if errors.Is(err, detector.ErrUsageUnavailable) || errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
+			if cfg.UsageOnly {
+				h.recentUseUnavailable.Store(true)
+			}
 			orihttp.ServiceUnavailable(w, "Recent app evidence is unavailable on this host")
 		} else {
 			orihttp.InternalError(w, "Could not read recent app evidence")
@@ -518,8 +550,15 @@ func (h *SmartOnboardingHandler) AddPreferredTools(w http.ResponseWriter, r *htt
 	}
 	var req struct {
 		Names []string `json:"names"`
+		// Review is RecentAppsReview when this saves the choice reviewed from a
+		// recent-apps scan; then an empty list is a real answer ("Save none").
+		Review string `json:"review,omitempty"`
 	}
 	if !orihttp.ParseJSONBody(w, r, &req) {
+		return
+	}
+	if req.Review != "" && req.Review != RecentAppsReview {
+		orihttp.BadRequest(w, "Unknown review")
 		return
 	}
 	if len(req.Names) > 256 {
@@ -540,6 +579,11 @@ func (h *SmartOnboardingHandler) AddPreferredTools(w http.ResponseWriter, r *htt
 	if err != nil {
 		orihttp.InternalError(w, "Could not save preferred tools")
 		return
+	}
+	// The reviewed choice is saved, whatever it holds: that is the Scan recent
+	// apps quest done (quests-one-list FR11).
+	if req.Review == RecentAppsReview && h.onRecentAppsReviewed != nil {
+		h.onRecentAppsReviewed()
 	}
 	h.sendJSON(w, map[string]any{"preferred_tools": tools})
 }

@@ -82,6 +82,9 @@ type Snapshot struct {
 	// LegacyFirstDayCompleted is true when the retired Plan my first day quest
 	// was completed before the starter missions replaced it.
 	LegacyFirstDayCompleted bool
+	// BriefWeatherOn is true when the HQ's Daily Brief already has weather
+	// turned on, which grandfathers Add weather to your Daily Brief.
+	BriefWeatherOn bool
 }
 
 // Scanner produces a Snapshot of existing state for the backfill scan. The

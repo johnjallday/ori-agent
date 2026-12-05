@@ -5,7 +5,7 @@
 // quest goes straight to it (D8).
 import { offerOnEntry, offerKey } from './hq-guided-entry.js';
 import { HQ_LABELS as L } from './hq-labels.js';
-import { firstVisitView, firstVisitResolved, hqQuestView } from './hq-first-visit.js';
+import { firstVisitView, firstVisitResolved, hqQuestView, hqQuestsPath } from './hq-first-visit.js';
 import { doneLineText, questSections } from './quest-list.js';
 import { reviewNames, saveReviewedTools, toolsReceipt } from './hq-guided-apps.js';
 import { buildHQStation, builtHQStations } from './hq-station-catalog.js';
@@ -333,25 +333,7 @@ export class HQFirstVisitCard {
         ? `<div class="ws-hq-quests-status"><p role="status">${escape(this.error)}</p><button type="button" class="ws-cmd-nav-btn" data-hq-firstvisit-action="retry">${escape(L.firstVisitRetry)}</button></div>`
         : `<p class="ws-hq-quests-status" role="status">${escape(L.firstVisitLoading)}</p>`;
     }
-    return `<div class="ws-hq-quests">${hqQuestListHTML(this.missions, { showDone: this.showDone })}${this.extraRowsHTML()}</div>`;
-  }
-
-  // Scan recent apps and the weather invitation still run here before they
-  // are quests in the list. Offered as today: the weather once it is wanted
-  // (not dismissed) and a provider is there to check the forecast.
-  extraRowsHTML() {
-    const row = (key, label, hint) =>
-      `<li><button type="button" class="ws-hq-quest" data-hq-firstvisit-action="${key}"><span class="ws-hq-quest-mark" aria-hidden="true">○</span><span class="ws-hq-quest-copy"><strong>${escape(label)}</strong><small>${escape(hint)}</small></span></button></li>`;
-    const info = this.weatherInfo;
-    const weather =
-      info && this.weatherAvailable && (info.enabled || !info.invitation_dismissed)
-        ? row(
-            'weather',
-            WEATHER_CHOICE[0],
-            info.enabled ? 'Completed · Weather is in your brief.' : WEATHER_CHOICE[1]
-          )
-        : '';
-    return `<ul class="ws-hq-quest-extras">${row('apps', choices.apps[0], choices.apps[1])}${weather}</ul>`;
+    return `<div class="ws-hq-quests">${hqQuestListHTML(this.missions, { showDone: this.showDone })}</div>`;
   }
 
   appSteps() {
@@ -573,6 +555,7 @@ export class HQFirstVisitCard {
     }
     this.door()?.addEventListener?.('click', () => (this.node ? this.close() : this.open()));
     this.paint();
+    if (this.openLinkedQuest()) return;
     if (!this.door() || this.entryChecked || this.state !== 'pending' || !this.owner.active) return;
     this.entryChecked = true;
     if (
@@ -596,21 +579,26 @@ export class HQFirstVisitCard {
     this.open();
   }
 
-  // What the brief says about the weather now, for the invitation row. Read
-  // when the suggestions open; never a lookup or a forecast.
-  async loadWeather() {
-    if (this.weatherLoading) return;
-    this.weatherLoading = true;
+  // A link from Home's Quests list to a quest that runs here
+  // (`?quests=apps` or `?quests=weather`) opens the panel on that quest, once
+  // (FR13). The parameter is removed so a reload does not open it again, and
+  // the link stands in for the automatic first-visit invitation.
+  openLinkedQuest() {
+    if (this.linkHandled || typeof window === 'undefined' || !window.location) return false;
+    const path = hqQuestsPath(window.location.search);
+    if (!path || !this.door() || !this.owner.active || !this.available()) return false;
+    this.linkHandled = true;
+    this.entryChecked = true;
     try {
-      const data = await this.owner.stationJSON('/api/personal-hq/brief/weather', true);
-      this.weatherInfo = data?.weather || null;
-      this.weatherAvailable = data?.available === true;
+      const url = new URL(window.location.href);
+      url.searchParams.delete('quests');
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
     } catch (_) {
-      this.weatherInfo = null;
-    } finally {
-      this.weatherLoading = false;
+      /* the panel still opens */
     }
-    this.paint();
+    this.open();
+    void this.act(path);
+    return true;
   }
 
   open() {
@@ -620,7 +608,6 @@ export class HQFirstVisitCard {
     // "N done · Show" is not remembered between visits (FR7).
     this.showDone = false;
     void this.load({ force: true });
-    void this.loadWeather();
     this.id = this.owner.workspaceId();
     this.sheet = window.matchMedia('(max-width: 600px)').matches;
     this.owner.hqTipLayer?.hide?.('scope');
@@ -772,7 +759,8 @@ export class HQFirstVisitCard {
     const mission = (this.missions || []).find(quest => quest?.id === id);
     const view = mission ? hqQuestView(mission) : null;
     if (!view?.run) return;
-    if (view.run === 'email') return this.act('email');
+    // Email, the recent-apps scan and the weather setup run inside the panel.
+    if (['email', 'apps', 'weather'].includes(view.run)) return this.act(view.run);
     if (view.run === 'workspace') {
       const attempt = beginHQAttempt(this.owner.workspaceId(), 'workspace');
       this.close(false);
@@ -805,12 +793,9 @@ export class HQFirstVisitCard {
     }
     if (action === 'weather') {
       this.path = 'weather';
-      this.weatherSetup = new BriefWeatherSetup({
-        onDone: weather => {
-          this.weatherInfo = weather;
-          this.paint();
-        }
-      });
+      // Weather turned on finishes the quest on the server; the list shows the
+      // tick the next time it is read.
+      this.weatherSetup = new BriefWeatherSetup({ onDone: () => this.paint() });
       this.paint();
       this.node?.querySelector('[role="dialog"]')?.focus({ preventScroll: true });
       return;
@@ -828,7 +813,7 @@ export class HQFirstVisitCard {
           body: '{}'
         });
         if (!response.ok) throw new Error('not saved');
-        this.weatherInfo = (await response.json()).weather || this.weatherInfo;
+        // The server puts the weather quest off (FR12); it stays in the list.
         this.weatherBusy = false;
         if (this.node === node) this.close();
       } catch (_) {

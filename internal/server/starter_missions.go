@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"net/url"
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/dailybrief"
@@ -79,8 +80,17 @@ func (b *ServerBuilder) starterMissionContext() progression.MissionContext {
 		mission.EmailQuestStarted = b.emailSetupStarted()
 	}
 
-	// Read your first Daily Brief opens the station where the brief is read.
-	mission.DailyBriefURL = b.dailyBriefStationURL(ctx)
+	// Read your first Daily Brief opens the station where the brief is read;
+	// Scan recent apps and Add weather open the HQ's Quests panel on themselves.
+	if slug := b.personalHQSlug(ctx); slug != "" {
+		mission.DailyBriefURL = dailybrief.StationURL(slug)
+		mission.HQQuestsURL = "/workspaces/" + url.PathEscape(slug) + "?mode=details"
+	}
+
+	// Whether the two quests that need this computer or a provider can apply
+	// (quests-one-list FR5): both reads are local settings and memory.
+	mission.RecentAppsUnavailable = b.smartOnboardingHandler == nil || b.smartOnboardingHandler.RecentAppsUnavailable()
+	mission.WeatherUnavailable = !(briefWeatherProvider{configManager: b.configManager}).Available()
 
 	// See what your assistant found resolves from the latest folder workspace's
 	// first look. It is read only while the mission is open: once it is done or
@@ -265,9 +275,10 @@ func anyFolderFirstTaskFinished(src starterWorkspaceSource) bool {
 	return false
 }
 
-// dailyBriefStationURL is the link that opens the Daily Brief station's panel
-// in the local user's Personal HQ, or "" when no valid HQ is designated.
-func (b *ServerBuilder) dailyBriefStationURL(ctx context.Context) string {
+// personalHQSlug is the local user's valid Personal HQ's folder slug, or ""
+// when no valid HQ is designated. The Daily Brief station's link and the HQ's
+// Quests panel link are built from it.
+func (b *ServerBuilder) personalHQSlug(ctx context.Context) string {
 	if b == nil || b.personalHQService == nil {
 		return ""
 	}
@@ -275,7 +286,7 @@ func (b *ServerBuilder) dailyBriefStationURL(ctx context.Context) string {
 	if err != nil || !status.Valid || status.Workspace == nil {
 		return ""
 	}
-	return dailybrief.StationURL(status.Workspace.FolderSlug)
+	return strings.TrimSpace(status.Workspace.FolderSlug)
 }
 
 // briefStationURLFor is the Daily Brief station link for the workspace a brief

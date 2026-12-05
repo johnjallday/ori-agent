@@ -69,7 +69,8 @@ func TestMeetAssistant_RealBuilderCompletesTheMissionFromTheHireOnce(t *testing.
 			}
 			continue
 		case progression.ShowFolderQuestID, progression.SecondBrainQuestID,
-			progression.ConnectSourceQuestID, progression.FirstBriefQuestID:
+			progression.ConnectSourceQuestID, progression.FirstBriefQuestID,
+			progression.ScanRecentAppsQuestID, progression.AddWeatherQuestID:
 			// These need the HQ, which the hire does not build.
 			if !mission.Locked || mission.LockedReason != "After you build your HQ" {
 				t.Fatalf("%s must wait on the HQ: %+v", mission.ID, mission)

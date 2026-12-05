@@ -14,14 +14,28 @@ export const FIRST_VISIT_MISSIONS = Object.freeze({
 // How the HQ's Quests panel starts a quest it can run without leaving HQ, by
 // the owner this page already has (quests-one-list FR21): the folder goes to
 // Home with a guided return, so the result shows back here (FR22); notes, a
-// note and the brief open in place. Every other quest follows the server's own
-// action. This names behaviours, not a list of quests: the list is the server's.
+// note and the brief open in place; the recent-apps scan and the weather setup
+// run inside the panel itself (FR13). Every other quest follows the server's
+// own action. This names behaviours, not a list of quests: the list is the
+// server's.
 const HQ_QUEST_RUNS = Object.freeze({
   [FIRST_VISIT_MISSIONS.folder]: 'workspace',
   [FIRST_VISIT_MISSIONS.notes]: 'notes',
   [FIRST_VISIT_MISSIONS.note]: 'note',
-  [FIRST_VISIT_MISSIONS.brief]: 'brief'
+  [FIRST_VISIT_MISSIONS.brief]: 'brief',
+  'pa-scan-recent-apps': 'apps',
+  'pa-add-weather': 'weather'
 });
+
+// The panel paths a link into the HQ may ask for with `?quests=` (FR13): Home's
+// rows for the two quests that run in the panel lead here.
+export const HQ_QUESTS_PATHS = Object.freeze(['apps', 'weather']);
+
+/** The panel path a `?quests=` link asks for, or '' for none or an unknown one. */
+export function hqQuestsPath(search) {
+  const path = new URLSearchParams(search || '').get('quests') || '';
+  return HQ_QUESTS_PATHS.includes(path) ? path : '';
+}
 
 function homeURL(href) {
   return href === '/' || href.startsWith('/?') || href.startsWith('/#');

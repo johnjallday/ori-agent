@@ -118,7 +118,9 @@ func completedByDirectCall(questID string) bool {
 		progression.ShowFolderQuestID, progression.FolderFirstLookQuestID,
 		progression.ConnectSourceQuestID, progression.FirstBriefQuestID,
 		progression.SecondBrainQuestID, progression.CaptureFirstNoteQuestID,
-		progression.SaveFirstJournalQuestID, progression.GiveProjectQuestID:
+		progression.SaveFirstJournalQuestID, progression.GiveProjectQuestID,
+		// The recent-apps review's save and the brief's weather save.
+		progression.ScanRecentAppsQuestID, progression.AddWeatherQuestID:
 		return true
 	default:
 		return false
@@ -138,6 +140,7 @@ func rewardedQuestIDs() []string {
 		progression.ConnectSourceQuestID, progression.FirstBriefQuestID,
 		progression.SecondBrainQuestID, progression.CaptureFirstNoteQuestID,
 		progression.SaveFirstJournalQuestID, progression.GiveProjectQuestID,
+		progression.ScanRecentAppsQuestID, progression.AddWeatherQuestID,
 		"t3-second-agent", "t3-delegate", "t4-enable-skill",
 		"t5-create-trigger", "t6-memory",
 	}

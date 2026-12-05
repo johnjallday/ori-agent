@@ -75,9 +75,10 @@ func TestGetStatus_IncludesResolvedMissions(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	// Six to start, then the three optional missions of the second brain's first week.
-	if len(raw.Missions) != 9 {
-		t.Fatalf("missions = %d, want 9 (body=%s)", len(raw.Missions), rec.Body.String())
+	// Six to start, the three optional missions of the second brain's first
+	// week, then the two that run in the HQ's Quests panel.
+	if len(raw.Missions) != 11 {
+		t.Fatalf("missions = %d, want 11 (body=%s)", len(raw.Missions), rec.Body.String())
 	}
 	for i, mission := range raw.Missions {
 		if order, _ := mission["order"].(float64); int(order) != i+1 {
@@ -100,7 +101,8 @@ func TestGetStatus_IncludesResolvedMissions(t *testing.T) {
 		wantReason := ""
 		switch mission["id"] {
 		case progression.SecondBrainQuestID, progression.ShowFolderQuestID,
-			progression.ConnectSourceQuestID, progression.FirstBriefQuestID:
+			progression.ConnectSourceQuestID, progression.FirstBriefQuestID,
+			progression.ScanRecentAppsQuestID, progression.AddWeatherQuestID:
 			wantReason = "After you build your HQ"
 			action, _ := mission["locked_action"].(map[string]any)
 			if action["kind"] != "hq_card" || action["label"] != "Build My HQ" {

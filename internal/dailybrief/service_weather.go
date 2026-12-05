@@ -10,6 +10,16 @@ import (
 // SetWeatherStore wires the weather choice's storage. Initialization only.
 func (s *Service) SetWeatherStore(store WeatherStore) { s.weather = store }
 
+// SetOnWeatherEnabled registers a callback fired after a save leaves weather
+// turned on in a brief, from the guide or from the brief's settings alike.
+func (s *Service) SetOnWeatherEnabled(fn func(workspaceID string)) { s.onWeatherEnabled = fn }
+
+// SetOnWeatherInvitationDismissed registers a callback fired after "Not now"
+// on the guide's weather invitation is recorded.
+func (s *Service) SetOnWeatherInvitationDismissed(fn func(workspaceID string)) {
+	s.onWeatherInvitationDismissed = fn
+}
+
 // GetWeather returns the HQ brief's weather choice (disabled when none).
 func (s *Service) GetWeather(ctx context.Context, workspaceID string) (*WeatherConfig, error) {
 	if s.weather == nil {
@@ -41,7 +51,12 @@ func (s *Service) SaveWeather(ctx context.Context, choice WeatherConfig) (*Weath
 	if err := s.weather.UpsertWeather(ctx, &normalized); err != nil {
 		return nil, err
 	}
-	return s.weather.GetWeather(ctx, normalized.WorkspaceID)
+	saved, err := s.weather.GetWeather(ctx, normalized.WorkspaceID)
+	if err == nil && saved != nil && saved.Enabled && s.onWeatherEnabled != nil {
+		// After the store's own write; the hook only records progress elsewhere.
+		s.onWeatherEnabled(saved.WorkspaceID)
+	}
+	return saved, err
 }
 
 // TurnOffWeather removes weather from the brief and forgets the town and the
@@ -55,11 +70,15 @@ func (s *Service) TurnOffWeather(ctx context.Context, workspaceID string) (*Weat
 // DismissWeatherInvitation records "Not now" on the guide's invitation. It
 // changes nothing about the brief and makes no lookup.
 func (s *Service) DismissWeatherInvitation(ctx context.Context, workspaceID string) (*WeatherConfig, error) {
-	return s.updateWeather(ctx, workspaceID, func(current *WeatherConfig) *WeatherConfig {
+	saved, err := s.updateWeather(ctx, workspaceID, func(current *WeatherConfig) *WeatherConfig {
 		next := *current
 		next.InvitationDismissed = true
 		return &next
 	})
+	if err == nil && s.onWeatherInvitationDismissed != nil {
+		s.onWeatherInvitationDismissed(strings.TrimSpace(workspaceID))
+	}
+	return saved, err
 }
 
 func (s *Service) updateWeather(ctx context.Context, workspaceID string, change func(*WeatherConfig) *WeatherConfig) (*WeatherConfig, error) {

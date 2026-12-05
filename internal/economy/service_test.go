@@ -611,9 +611,9 @@ func TestStarterQuestsCoverAFirstFarm(t *testing.T) {
 //
 // Folder-first simplification retires the built-in quests from presentation
 // and payout. quests-one-list makes every first in the Quests list pay (D9):
-// five at 7 Craft and four at 3 total 47, enough for a first Farm.
+// five at 7 Craft and six at 3 total 53, enough for a first Farm.
 func TestStarterQuestTotalIsPinned(t *testing.T) {
-	const want int64 = 47
+	const want int64 = 53
 	if got := StarterQuestTotal(); got != want {
 		t.Fatalf("starter quests pay %d in total, pinned at %d; if this change is "+
 			"deliberate, update the pin and say why here", got, want)

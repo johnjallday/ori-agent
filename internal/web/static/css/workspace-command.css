@@ -10426,9 +10426,11 @@ button.ws-cmd-rpg-class-card:focus-visible {
   gap: 0.6rem;
   margin-top: 1rem;
 }
+/* One width for the Quests list and for a quest's own steps, so opening a
+   quest does not make the panel jump narrower. */
 .ws-hq-suggestions {
   position: absolute;
-  width: min(360px, calc(100vw - 24px));
+  width: min(420px, calc(100vw - 24px));
   max-height: calc(100dvh - 24px);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -10610,9 +10612,6 @@ button.ws-cmd-rpg-class-card:focus-visible {
 /* The Quests list (quests-one-list FR20): a heading with "N of M done" per
    section, then plain rows, a title and a reward each, with a second line only
    for a lock's reason or a destination that is not HQ. */
-.ws-hq-suggestions:has(.ws-hq-quests) {
-  width: min(420px, calc(100vw - 24px));
-}
 .ws-hq-quests-status {
   padding: 4px 8px 12px;
 }
@@ -10721,9 +10720,6 @@ button.ws-cmd-rpg-class-card:focus-visible {
   font-size: 13px;
   text-decoration: underline;
   text-underline-offset: 2px;
-}
-.ws-hq-quest-extras {
-  border-top: 1px solid var(--ws-line);
 }
 .ws-cmd.ws-hq-suggestions-layer.is-sheet {
   background: rgb(0 0 0 / 30%);

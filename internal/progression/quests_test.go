@@ -65,6 +65,7 @@ func TestPersonalAssistantGraph_Shape(t *testing.T) {
 		BuildHQQuestID:       1, SecondBrainQuestID: 1, ShowFolderQuestID: 1, FolderFirstLookQuestID: 1,
 		ConnectSourceQuestID: 1, FirstBriefQuestID: 1,
 		CaptureFirstNoteQuestID: 1, SaveFirstJournalQuestID: 1, GiveProjectQuestID: 1,
+		ScanRecentAppsQuestID: 1, AddWeatherQuestID: 1,
 		"t1-first-message": 3, "t1-personalize": 3, "t2-create-note": 3, "t2-run-task": 3,
 		"t3-second-agent": 3, "t3-delegate": 3, "t3-agent-task-done": 3,
 		"t4-enable-skill": 4, "t4-connect-mcp": 4, "t4-tool-task": 4,
@@ -201,7 +202,7 @@ func TestPersonalAssistantGraph_RetiredQuestsKeepHistoryWithoutMissionsOrRewards
 			visible = append(visible, q.ID)
 		}
 	}
-	want := []string{MeetAssistantQuestID, SecondBrainQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID, CaptureFirstNoteQuestID, SaveFirstJournalQuestID, GiveProjectQuestID}
+	want := []string{MeetAssistantQuestID, SecondBrainQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID, CaptureFirstNoteQuestID, SaveFirstJournalQuestID, GiveProjectQuestID, ScanRecentAppsQuestID, AddWeatherQuestID}
 	if strings.Join(visible, ",") != strings.Join(want, ",") {
 		t.Fatalf("visible quests = %v, want %v", visible, want)
 	}
@@ -212,24 +213,24 @@ func TestPersonalAssistantGraph_RetiredQuestsKeepHistoryWithoutMissionsOrRewards
 	if !e.HasCompleted("t1-first-message") {
 		t.Fatal("a retired quest stopped recording real events")
 	}
-	if after := e.Status(); after.CompletedCount != before.CompletedCount || after.TotalCount != 9 || after.TotalTiers != 1 || after.NextQuest.ID != MeetAssistantQuestID {
+	if after := e.Status(); after.CompletedCount != before.CompletedCount || after.TotalCount != 11 || after.TotalTiers != 1 || after.NextQuest.ID != MeetAssistantQuestID {
 		t.Fatalf("retired completion changed the mission board: %+v", after)
 	}
 	if err := e.Reset(); err != nil {
 		t.Fatal(err)
 	}
-	if e.HasCompleted("t1-first-message") || e.Status().TotalCount != 9 {
+	if e.HasCompleted("t1-first-message") || e.Status().TotalCount != 11 {
 		t.Fatal("reset did not clear retired history while preserving the visible graph")
 	}
 }
 
-// The cohort graph is one section of firsts: one tier holding all nine, each
+// The cohort graph is one section of firsts: one tier holding all eleven, each
 // marked with its section, and "All complete" only once every one is done. A
 // quest put off is still open (FR6, FR14).
 func TestStatus_OneSectionOfFirsts(t *testing.T) {
 	e := New(&fakeStore{}, WithGraph(PersonalAssistantGraph()))
 	st := e.Status()
-	if len(st.Tiers) != 1 || st.TotalTiers != 1 || st.CurrentTier != 1 || st.TotalCount != 9 {
+	if len(st.Tiers) != 1 || st.TotalTiers != 1 || st.CurrentTier != 1 || st.TotalCount != 11 {
 		t.Fatalf("tiers = %d/%d current %d total %d", len(st.Tiers), st.TotalTiers, st.CurrentTier, st.TotalCount)
 	}
 	for _, m := range st.Missions {
@@ -240,7 +241,7 @@ func TestStatus_OneSectionOfFirsts(t *testing.T) {
 
 	e.Complete(MeetAssistantQuestID)
 	e.Complete(BuildHQQuestID)
-	for _, id := range []string{SecondBrainQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID} {
+	for _, id := range []string{SecondBrainQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID, ScanRecentAppsQuestID, AddWeatherQuestID} {
 		e.Complete(id)
 	}
 	for _, id := range SecondBrainFirstWeekQuestIDs() {
@@ -248,15 +249,15 @@ func TestStatus_OneSectionOfFirsts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Three put off: done is six of nine, and the list is not complete.
-	if st := e.Status(); st.AllComplete || st.CompletedCount != 6 || st.TotalCount != 9 {
+	// Three put off: done is eight of eleven, and the list is not complete.
+	if st := e.Status(); st.AllComplete || st.CompletedCount != 8 || st.TotalCount != 11 {
 		t.Fatalf("with three put off: all %t, %d of %d", st.AllComplete, st.CompletedCount, st.TotalCount)
 	}
 	for _, id := range SecondBrainFirstWeekQuestIDs() {
 		e.Complete(id)
 	}
-	if st := e.Status(); !st.AllComplete || st.CompletedCount != 9 || st.NextQuest != nil {
-		t.Fatalf("status after nine firsts = %+v", st)
+	if st := e.Status(); !st.AllComplete || st.CompletedCount != 11 || st.NextQuest != nil {
+		t.Fatalf("status after eleven firsts = %+v", st)
 	}
 }
 
@@ -344,7 +345,7 @@ func TestNextQuest_FollowsTheListAndPassesPutOffQuests(t *testing.T) {
 	if got := next(); got != ShowFolderQuestID {
 		t.Fatalf("next after putting off the notes = %q", got)
 	}
-	for _, id := range []string{ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID} {
+	for _, id := range []string{ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID, ScanRecentAppsQuestID, AddWeatherQuestID} {
 		e.Complete(id)
 	}
 	// Only the notes quest (put off) can be started now; the first-week quests
@@ -369,7 +370,13 @@ func TestStatus_LeavesOutQuestsThatCannotApply(t *testing.T) {
 		return strings.Join(out, ",")
 	}
 
-	ctx = MissionContext{NotesDeclined: true}
+	// This computer cannot report recent apps and there is no weather provider,
+	// so the notes quests are the only ones in question here.
+	noScanNoWeather := func(c MissionContext) MissionContext {
+		c.RecentAppsUnavailable, c.WeatherUnavailable = true, true
+		return c
+	}
+	ctx = noScanNoWeather(MissionContext{NotesDeclined: true})
 	want := strings.Join([]string{MeetAssistantQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID}, ",")
 	if got := ids(); got != want {
 		t.Fatalf("declined notes: %s", got)
@@ -378,7 +385,7 @@ func TestStatus_LeavesOutQuestsThatCannotApply(t *testing.T) {
 		t.Fatalf("declined notes counts %d", st.TotalCount)
 	}
 
-	ctx = MissionContext{NotesNotOris: true}
+	ctx = noScanNoWeather(MissionContext{NotesNotOris: true})
 	e.Complete(CaptureFirstNoteQuestID)
 	want = strings.Join([]string{MeetAssistantQuestID, SecondBrainQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID, CaptureFirstNoteQuestID}, ",")
 	if got := ids(); got != want {
@@ -387,13 +394,74 @@ func TestStatus_LeavesOutQuestsThatCannotApply(t *testing.T) {
 
 	// All the five that apply done: the list is complete, whatever the hidden
 	// ones hold.
-	ctx = MissionContext{NotesDeclined: true}
+	ctx = noScanNoWeather(MissionContext{NotesDeclined: true})
 	e.Complete(BuildHQQuestID)
 	for _, id := range []string{MeetAssistantQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID} {
 		e.Complete(id)
 	}
 	if st := e.Status(); !st.AllComplete || st.CompletedCount != 6 || st.TotalCount != 6 {
 		t.Fatalf("declined notes, all done: all %t %d/%d", st.AllComplete, st.CompletedCount, st.TotalCount)
+	}
+}
+
+// Scan recent apps and Add weather to your Daily Brief (FR11-FR13): each
+// applies only where it can be done, waits on the HQ like the other HQ quests,
+// and from anywhere leads to the HQ with its quest open in the Quests panel.
+func TestHQPanelQuests_ApplyLockAndLeadToTheHQ(t *testing.T) {
+	ctx := MissionContext{HQQuestsURL: "/workspaces/my-hq?mode=details"}
+	e := New(&fakeStore{}, WithGraph(PersonalAssistantGraph()),
+		WithMissionContext(func() MissionContext { return ctx }))
+	e.Complete(MeetAssistantQuestID)
+	for _, id := range []string{ScanRecentAppsQuestID, AddWeatherQuestID} {
+		view := questView(e, id)
+		if view == nil || !view.Locked || view.LockedReason != "After you build your HQ" || view.LockedAction == nil {
+			t.Fatalf("%s before the HQ: %+v", id, view)
+		}
+	}
+	e.Complete(BuildHQQuestID)
+	if v := questView(e, ScanRecentAppsQuestID); v == nil || v.Locked || v.Title != "Scan recent apps" ||
+		v.ActionURL != "/workspaces/my-hq?mode=details&quests=apps" {
+		t.Fatalf("scan with an HQ: %+v", v)
+	}
+	if v := questView(e, AddWeatherQuestID); v == nil || v.Locked || v.Title != "Add weather to your Daily Brief" ||
+		v.ActionURL != "/workspaces/my-hq?mode=details&quests=weather" {
+		t.Fatalf("weather with an HQ: %+v", v)
+	}
+
+	ctx.RecentAppsUnavailable = true
+	if questView(e, ScanRecentAppsQuestID) != nil || questView(e, AddWeatherQuestID) == nil {
+		t.Fatal("a computer that cannot report recent apps still lists the scan, or lost the weather")
+	}
+	ctx.RecentAppsUnavailable, ctx.WeatherUnavailable = false, true
+	if questView(e, AddWeatherQuestID) != nil || e.Status().TotalCount != 10 {
+		t.Fatalf("no weather provider still lists the weather quest: %d", e.Status().TotalCount)
+	}
+	// Done before the provider went away: still shown, still counted.
+	e.Complete(AddWeatherQuestID)
+	if v := questView(e, AddWeatherQuestID); v == nil || v.Status != StatusCompleted {
+		t.Fatalf("a done weather quest was hidden: %+v", v)
+	}
+
+	// A brief that already has weather grandfathers the quest; nothing else
+	// does, and nothing grandfathers the scan.
+	var weather, scan Quest
+	for _, q := range PersonalAssistantGraph().Quests {
+		switch q.ID {
+		case AddWeatherQuestID:
+			weather = q
+		case ScanRecentAppsQuestID:
+			scan = q
+		}
+	}
+	if !weather.Satisfied(Snapshot{BriefWeatherOn: true}) || weather.Satisfied(Snapshot{}) || scan.Satisfied != nil {
+		t.Fatal("weather grandfathering is wrong, or the scan claims evidence it has none of")
+	}
+	// Without an HQ link the quests keep no destination of their own.
+	if got := hqQuestsLink(MissionContext{}, HQQuestsPathApps); got != "" {
+		t.Fatalf("no HQ link = %q", got)
+	}
+	if got := hqQuestsLink(MissionContext{HQQuestsURL: "/workspaces/hq"}, HQQuestsPathWeather); got != "/workspaces/hq?quests=weather" {
+		t.Fatalf("HQ link without a query = %q", got)
 	}
 }
 
@@ -988,8 +1056,8 @@ func TestPersonalAssistantGraph_LaterMissionsLockUntilTheHire(t *testing.T) {
 	e := New(&fakeStore{}, WithGraph(PersonalAssistantGraph()))
 
 	st := e.Status()
-	if len(st.Missions) != 9 || st.Missions[0].ID != MeetAssistantQuestID {
-		t.Fatalf("missions = %v, want nine with Meet your assistant first", missionLocks(e))
+	if len(st.Missions) != 11 || st.Missions[0].ID != MeetAssistantQuestID {
+		t.Fatalf("missions = %v, want eleven with Meet your assistant first", missionLocks(e))
 	}
 	wantLocked := []string{
 		MeetAssistantQuestID + ":false:",
@@ -1001,6 +1069,8 @@ func TestPersonalAssistantGraph_LaterMissionsLockUntilTheHire(t *testing.T) {
 		CaptureFirstNoteQuestID + ":true:After you set up your notes",
 		SaveFirstJournalQuestID + ":true:After you set up your notes",
 		GiveProjectQuestID + ":true:After you set up your notes",
+		ScanRecentAppsQuestID + ":true:After you build your HQ",
+		AddWeatherQuestID + ":true:After you build your HQ",
 	}
 	if got := missionLocks(e); strings.Join(got, " ") != strings.Join(wantLocked, " ") {
 		t.Fatalf("before the hire = %v, want %v", got, wantLocked)
@@ -1284,13 +1354,13 @@ func TestMeetAssistant_IsRequired(t *testing.T) {
 	if err := e.Skip(MeetAssistantQuestID); !errors.Is(err, ErrQuestNotOptional) {
 		t.Fatalf("Skip(Meet your assistant) = %v, want ErrQuestNotOptional", err)
 	}
-	for _, id := range append([]string{BuildHQQuestID, SecondBrainQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID}, SecondBrainFirstWeekQuestIDs()...) {
+	for _, id := range append([]string{BuildHQQuestID, SecondBrainQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID, ScanRecentAppsQuestID, AddWeatherQuestID}, SecondBrainFirstWeekQuestIDs()...) {
 		if err := e.Skip(id); err != nil {
 			t.Fatal(err)
 		}
 	}
 	e.Complete(MeetAssistantQuestID)
-	if st := e.Status(); st.AllComplete || st.CompletedCount != 1 || st.TotalCount != 9 {
+	if st := e.Status(); st.AllComplete || st.CompletedCount != 1 || st.TotalCount != 11 {
 		t.Fatalf("status after the hire = %+v", st)
 	}
 }
