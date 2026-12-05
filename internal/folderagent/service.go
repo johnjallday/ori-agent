@@ -217,11 +217,21 @@ type Deps struct {
 	// (hire-starts-look): plain links LinkedFolder resolves, never a folder
 	// inside the workspace's own folder or one Filing holds. Lead or not.
 	LinkedLinks func(owner, workspaceID string) []string
-	Folders     Folders
-	Workspaces  Workspaces
-	Tickets     Tickets
-	Setups      Setups
-	Homes       Homes
+	// Places is the host's side of a linked folder becoming its workspace's
+	// place (linked-folder-becomes-place). Nil offers the hand-off only.
+	Places LinkedPlaces
+	// OpenTicket names a ticket in the workspace that is running or waiting
+	// for a choice; ok is false when none is. The group and Home steps never
+	// start while one is (linked-folder-becomes-place PRD 18). Nil checks none.
+	OpenTicket func(workspaceID string) (title string, waiting, ok bool)
+	// GroupAllowed says the workspace may become a group: its members would not
+	// nest too deep. Nil allows it.
+	GroupAllowed func(workspaceID string) bool
+	Folders      Folders
+	Workspaces   Workspaces
+	Tickets      Tickets
+	Setups       Setups
+	Homes        Homes
 	// ActiveHQ resolves the signed-in owner's current active assistant relationship.
 	ActiveHQ          func(context.Context, string) string
 	DocumentsScope    func(context.Context, string) (DocumentsScope, error)
@@ -289,7 +299,9 @@ type Service struct {
 	// hiring counts hires that asked for the look and are between saving
 	// their role and creating their looks' records (see BeginHire).
 	hiring map[string]int
-	wg     sync.WaitGroup
+	// becoming marks the workspaces a become press is running in.
+	becoming map[string]bool
+	wg       sync.WaitGroup
 	// starting counts Start calls between "about to create the workspace" and
 	// "the record is written". In that span the workspace exists (its welcome is
 	// enrolled and its worker woken) and the record does not; see FolderWelcome.
@@ -313,6 +325,9 @@ type choice struct {
 	// (a place of its own); Start turns it into a receipt once it created the
 	// workspace. Never authority over the folder: the path is the host's.
 	linkedFrom RecordKey
+	// writeOffered: the card showed the line that carries the link's write
+	// access over to the new workspace (linked-folder-becomes-place PRD 44).
+	writeOffered bool
 }
 
 // Homes tells which reviewed Home provider a workspace is a Home of, for the
@@ -350,6 +365,17 @@ type Chosen struct {
 	Note           string `json:"note"`
 	// Hire is who the owner hires before anything is created.
 	Hire *HireOptions `json:"hire"`
+	// Write is the hand-off's one line when the link it came from let agents
+	// change files there (linked-folder-becomes-place PRD 44); nil otherwise.
+	Write *WriteOffer `json:"write,omitempty"`
+}
+
+// WriteOffer is the hire card's "Let its agents change files in <folder>",
+// ticked by default, and what the card says when it is unticked.
+type WriteOffer struct {
+	Folder string `json:"folder"`
+	Line   string `json:"line"`
+	Off    string `json:"off"`
 }
 
 // Choose resolves the folder and issues a token for Start. Nothing is
@@ -534,14 +560,28 @@ func (s *Service) Start(ctx context.Context, userID, token, brief string, hire H
 		return View{}, err
 	}
 	s.dropChoice(token)
-	ticketID, err := s.deps.Tickets.Open(created.ID, "Look around "+folder, created.AgentName)
-	if err != nil {
-		logger.Warn("Folder agent could not open its first ticket", logger.Fields{"workspace_id": created.ID, "error": err.Error()})
+	// A hand-off from a link agents could change, with the card's line ticked:
+	// the new workspace's agents get the same access (PRD 44). Unticked, or
+	// from a read-only link, it is an ordinary fed workspace.
+	keepsToolbox := false
+	if held.writeOffered && hire.Write && s.handOffLinkWritable(userID, held.linkedFrom) {
+		if err := s.deps.Places.GrantAnchorWrite(ctx, userID, created.ID); err != nil {
+			logger.Warn("A handed-off folder's new workspace did not get write access", logger.Fields{"workspace_id": created.ID, "error": err.Error()})
+		} else {
+			keepsToolbox = true
+		}
 	}
-	rec := &Record{
-		WorkspaceID: created.ID, OwnerUserID: userID, FolderName: folder, WorkspaceName: created.Name,
-		AgentName: created.AgentName, TicketID: ticketID, Brief: brief, State: StateLooking,
-		AsksPremise: true, FedFromHome: held.fedFromHome, OriginHomeID: held.originHomeID, InOriginHome: held.inHome, GuidedReturn: held.guidedReturn,
+	rec := s.seedHandOff(ctx, held, created, path, userID, brief, keepsToolbox)
+	if rec == nil {
+		ticketID, err := s.deps.Tickets.Open(created.ID, "Look around "+folder, created.AgentName)
+		if err != nil {
+			logger.Warn("Folder agent could not open its first ticket", logger.Fields{"workspace_id": created.ID, "error": err.Error()})
+		}
+		rec = &Record{
+			WorkspaceID: created.ID, OwnerUserID: userID, FolderName: folder, WorkspaceName: created.Name,
+			AgentName: created.AgentName, TicketID: ticketID, Brief: brief, State: StateLooking, KeepsToolbox: keepsToolbox,
+			AsksPremise: true, FedFromHome: held.fedFromHome, OriginHomeID: held.originHomeID, InOriginHome: held.inHome, GuidedReturn: held.guidedReturn,
+		}
 	}
 	err = s.deps.Store.Create(rec)
 	endStarting() // only now: the record is written (or never will be)
@@ -552,14 +592,31 @@ func (s *Service) Start(ctx context.Context, userID, token, brief string, hire H
 		s.deps.Store.notifyRelease(created.ID)
 		return View{}, err
 	}
-	s.pin(created.ID, created.AgentName, false)
-	s.startLook(rec.Key(), nil)
-	// A linked folder handed to this hire card now has a place of its own: its
-	// report there becomes the receipt; its link stays as it was.
-	s.handedOff(held.linkedFrom, created)
+	if rec.State == StateLooking {
+		if !keepsToolbox {
+			s.pin(created.ID, created.AgentName, false)
+		}
+		s.startLook(rec.Key(), nil)
+	} else {
+		// Carried over from the first look: what it learned goes where a fed
+		// look puts it; nothing is looked at again.
+		s.remember(rec)
+	}
+	// A linked folder handed to this hire card now has a workspace of its own:
+	// its report there becomes the receipt, and its link becomes read only.
+	s.handedOff(ctx, held.linkedFrom, created)
 	view := s.viewOf(ctx, rec)
 	view.Nested = created.Nested
 	return view, nil
+}
+
+// handOffLinkWritable says the link a hand-off came from still lets agents
+// change files there, checked again when the person presses Hire & build.
+func (s *Service) handOffLinkWritable(owner string, key RecordKey) bool {
+	if key.Link == "" || s.deps.Places == nil {
+		return false
+	}
+	return s.deps.Places.PlaceCheck(owner, key.WorkspaceID, key.Link, "").Writable
 }
 
 // pin applies the Toolbox pin; a failure is logged, never fatal: the binding
@@ -761,6 +818,9 @@ func (s *Service) rootCurrent(ctx context.Context, rec *Record, root string) boo
 		current, err := s.linkedRoot(rec)
 		return err == nil && current == root
 	}
+	if !becameRootCurrent(rec, root) {
+		return false
+	}
 	return rec.AssignedLink == "" || s.assignedRootCurrent(ctx, rec, root)
 }
 
@@ -814,6 +874,10 @@ func (s *Service) look(ctx context.Context, key RecordKey, first []string) {
 		}
 		if err != nil || root == "" {
 			fail("The folder is no longer where it was.", err)
+			return
+		}
+		if !becameRootCurrent(rec, root) {
+			fail("The folder changed since it was looked at. Nothing was scanned.", nil)
 			return
 		}
 	}
@@ -881,7 +945,11 @@ func (s *Service) look(ctx context.Context, key RecordKey, first []string) {
 	identity := s.rootIdentity(rec)
 	rec.RootPolicy, rec.PolicyBinding = identity.Policy, identity.Binding
 	facts := foldermap.FactsFrom(m)
-	rec.PlaceOffered = s.placeOffered(rec, facts)
+	// The agent is shown which way to a place is on offer (becoming or a
+	// workspace of its own), so its plan never argues for the other
+	// (linked-folder-becomes-place PRD 33). rec is this look's own copy.
+	rec.Facts = facts
+	s.projectPlace(ctx, rec)
 	candidates := rec.setupCandidates(facts, ready)
 	model := s.resolveModel(ctx, rec)
 	// Source (d), the marketplace search, runs only for a turn that can rank
@@ -1117,7 +1185,7 @@ func (s *Service) runTurn(ctx context.Context, rec *Record, root string, m *fold
 	chat, model := resolved.chat, resolved.name
 	s.narrate(rec.Key(), "")
 	ask := folderlook.AskAllowed(facts)
-	steps := rec.steps(facts, candidates)
+	steps := agentSteps(rec, rec.steps(facts, candidates))
 	reference := folderlook.BuildReference(folderlook.ReferenceInput{
 		FolderName: rec.FolderName, Brief: rec.Brief, Map: m, Facts: facts,
 		StageLine: folderlook.DefaultLine(steps), Steps: steps, Candidates: candidates,
@@ -1289,6 +1357,11 @@ func (s *Service) RecordAt(userID string, key RecordKey) (*Record, error) {
 		}
 		return s.effectiveRecord(rec), nil
 	}
+	if s.staleBecame(rec) {
+		// A become press that never committed: the workspace is not the
+		// folder's place, and its linked report still stands.
+		return nil, ErrNoRecord
+	}
 	// A report from a previous anchor or assignment is not authority for
 	// subsequent setup on a different folder or by a removed manager.
 	if rec.AssignedLink != "" {
@@ -1344,7 +1417,7 @@ func (s *Service) List(ctx context.Context, userID string) []View {
 	var out []View
 	for _, id := range ids {
 		rec, err := s.deps.Store.Read(id)
-		if err != nil || rec.OwnerUserID != userID {
+		if err != nil || rec.OwnerUserID != userID || s.staleBecame(rec) {
 			continue
 		}
 		// A completed guided recommendation may now be a receipt only. The
@@ -1426,12 +1499,14 @@ func (s *Service) LookFurtherAt(ctx context.Context, userID string, key RecordKe
 		r.State, r.Failure, r.Hint = StateLooking, "", hint
 		r.HireFaces, r.HireEdits = nil, nil
 		r.Progress.Turn, r.Progress.Folder = false, ""
+		// The lead now looks itself: the report is no longer the carried one.
+		r.CarriedOver = false
 		return nil
 	})
 	if err != nil {
 		return View{}, err
 	}
-	if !rec.Linked() {
+	if !rec.Linked() && !rec.KeepsToolbox {
 		s.pin(key.WorkspaceID, rec.AgentName, true)
 	}
 	s.startLook(key, first)
@@ -1474,6 +1549,11 @@ func (s *Service) SetUpAt(ctx context.Context, userID string, key RecordKey, req
 		if _, err := s.linkedRoot(current); err != nil {
 			return View{}, personalassistant.ErrFolderPlanChanged
 		}
+	} else if current.BecameFrom != "" {
+		// The place's folder must still be the one that was looked at.
+		if root, err := s.recordRoot(current); err != nil || !becameRootCurrent(current, root) {
+			return View{}, personalassistant.ErrFolderPlanChanged
+		}
 	}
 	selected, planDigest := req.Selected, req.PlanDigest
 	edits, err := s.checkedHireEdits(ctx, *current, selected, req.HireEdits)
@@ -1509,6 +1589,11 @@ func (s *Service) SetUpAt(ctx context.Context, userID string, key RecordKey, req
 	// their words followed it (PRD FR6).
 	if premiseOwed(current) || premiseWithdrawn(current) {
 		return View{}, ErrPremiseOwed
+	}
+	// The group and Home steps reshape or move the workspace: never while one
+	// of its tickets runs or waits for a choice (PRD 18).
+	if sentence := s.ticketOpen(workspaceID, plan); !linked && sentence != "" {
+		return View{}, &Refusal{Code: "ticket_open", Status: http.StatusConflict, Message: sentence}
 	}
 	if !plan.Runnable {
 		if current.RootPolicy != folderlook.RootOrdinary {
@@ -1570,8 +1655,10 @@ func (s *Service) SetUpAt(ctx context.Context, userID string, key RecordKey, req
 	}
 	// Recommending a station is not authority to widen OR release the
 	// first-look pin. Leave the manager exactly as the owner had it. A linked
-	// folder's lead was never pinned.
-	if !adviceOnly && !linked {
+	// folder's lead was never pinned, and neither is the lead of a place that
+	// keeps its write access (linked-folder-becomes-place PRD 43).
+	keepsToolbox := linked || current.KeepsToolbox
+	if !adviceOnly && !keepsToolbox {
 		s.pin(workspaceID, rec.AgentName, true)
 	}
 	s.wg.Add(1)
@@ -1596,7 +1683,7 @@ func (s *Service) SetUpAt(ctx context.Context, userID string, key RecordKey, req
 			nextID = s.createNextTicket(s.effectiveRecord(rec))
 			// The first look is over: the agent works with the workspace's
 			// tools, including any the run just added.
-			if s.deps.Pins != nil {
+			if s.deps.Pins != nil && !keepsToolbox {
 				if err := s.deps.Pins.Release(workspaceID, rec.AgentName); err != nil {
 					logger.Warn("Folder agent could not release its first-look pin", logger.Fields{"workspace_id": workspaceID, "error": err.Error()})
 				}

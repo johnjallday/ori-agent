@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -113,6 +114,17 @@ type View struct {
 	// Chat is where the latest report was posted in the Commander's
 	// conversation (workspace chat sync); nil when none was.
 	Chat *ChatRef `json:"chat,omitempty"`
+	// Notice is one sentence about the press that answered with this view:
+	// what kept its old name after becoming a folder's place
+	// (linked-folder-becomes-place PRD 14). Never stored.
+	Notice string `json:"notice,omitempty"`
+	// TicketOpen names the ticket that keeps the group and Home steps from
+	// starting, while one runs or waits for a choice (PRD 18); "" otherwise.
+	TicketOpen string `json:"ticket_open,omitempty"`
+	// LookedIn heads a hand-off's report carried over from the first
+	// workspace's look: "This is what Ori found when <agent> looked in
+	// <workspace>." (PRD 28); "" otherwise.
+	LookedIn string `json:"looked_in,omitempty"`
 }
 
 // GoalOfferView is the sentence the offer shows; MaxRunes bounds an edit.
@@ -228,8 +240,18 @@ type PlanView struct {
 	// offered under "Other ways to set this up".
 	Alternatives []Alternative `json:"alternatives"`
 	// Handoff is what a linked folder's main button does instead of Set it up
-	// ("place": Continue to the hire card; "filing": Review station build).
+	// ("become": Make <workspace> its place; "place": Create its own
+	// workspace…; "filing": Review station build).
 	Handoff string `json:"handoff,omitempty"`
+	// PlaceReason is the host's one line under the agent's sentence for a
+	// linked folder of many projects, shown whether or not the agent's plan is
+	// kept (linked-folder-becomes-place PRD 31).
+	PlaceReason string `json:"place_reason,omitempty"`
+	// Picture draws the place: the folder and its projects, and where they go.
+	Picture *PlacePicture `json:"picture,omitempty"`
+	// Become is what the become step changes, while it is offered: the
+	// workspace the button names and the rename tick under the step.
+	Become *BecomeOffer `json:"become,omitempty"`
 }
 
 func planViewOf(plan Plan) *PlanView {
@@ -253,7 +275,7 @@ func planViewOf(plan Plan) *PlanView {
 		Unavailable: plan.Unavailable, Selected: plan.Selected, Source: plan.Source, Words: plan.Words,
 		WordsRaw: plan.WordsRaw, Steps: steps, Excluded: plan.Excluded, DefaultReason: plan.DefaultReason,
 		ReorderNote: plan.ReorderNote, Installs: installs, Hires: hires, HiresNote: plan.HiresNote, Assurance: plan.Assurance,
-		Alternatives: alternatives, HireModels: plan.HireModels, Handoff: plan.Handoff}
+		Alternatives: alternatives, HireModels: plan.HireModels, Handoff: plan.Handoff, PlaceReason: plan.PlaceReason, Picture: plan.Picture, Become: plan.Become}
 }
 
 func (s *Service) viewOf(ctx context.Context, rec *Record) View {
@@ -310,6 +332,11 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 	v.Candidates = rec.Candidates
 	v.NextFolders = nextFolders(rec.Facts)
 	v.ModelSentence = modelSentence(rec)
+	if v.LookedIn = lookedIn(rec); v.LookedIn != "" {
+		// The look was another workspace's lead's: no sentence here says this
+		// lead looked, or could not (linked-folder-becomes-place PRD 28).
+		v.ModelSentence = ""
+	}
 	sectionsInto(&v, rec)
 	if rec.RootPolicy == folderlook.RootOrdinary && (rec.Turn == nil || rec.Turn.Status != TurnFinished) {
 		v.ToolsSentence = "Search for more tools needs a model"
@@ -339,6 +366,10 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 		}
 	}
 	v.Plan = planViewOf(plan)
+	if setUpAllowed(rec) {
+		// Said on the report before the press, as the press would refuse it.
+		v.TicketOpen = s.ticketOpen(rec.WorkspaceID, plan)
+	}
 	v.Landing = landingOf(rec, plan)
 	v.SongsOffer = s.songsOffer(ctx, rec)
 	v.Learning = learningViewWith(rec, s.songsReaders())
@@ -562,8 +593,14 @@ type Plan struct {
 	// new selection, and a new selection is a new plan.
 	Alternatives []Alternative
 	// Handoff names what a linked folder's main button does instead of Set
-	// it up: HandoffPlace (the hire card) or HandoffFiling (Filing's review).
+	// it up: HandoffBecome (the become press), HandoffPlace (the hire card) or
+	// HandoffFiling (Filing's review).
 	Handoff string
+	// PlaceReason, Picture and Become: see PlanView. None is part of the
+	// digest; a become press checks the workspace again itself.
+	PlaceReason string
+	Picture     *PlacePicture
+	Become      *BecomeOffer
 }
 
 // Alternative is a step offered instead of the one the plan has chosen, for
@@ -583,7 +620,10 @@ type Alternative struct {
 func alternativesOf(steps []folderlook.Step, chosen map[string]bool) []Alternative {
 	var out []Alternative
 	for _, step := range steps {
-		if step.Chosen || step.Excludes == "" || !chosen[step.Excludes] {
+		if step.Chosen || step.Excludes == "" {
+			continue
+		}
+		if !chosen[step.Excludes] && !slices.ContainsFunc(step.ExcludesAlso, func(h string) bool { return chosen[h] }) {
 			continue
 		}
 		tradeoff := step.Tradeoff
@@ -804,7 +844,14 @@ func BuildPlan(rec Record, selected []string) Plan {
 			plan.DefaultReason = "Choose the suggested rules you want agents to follow in this workspace."
 		}
 		if placeByDefault {
-			plan.DefaultReason = "A folder of many projects gets a place of its own first. The other ways are below."
+			// The place reason below says why; the agent's plan for another way
+			// waits under Other ways.
+			plan.DefaultReason = ""
+		}
+		if rec.CarriedOver {
+			// The first look's report, carried over: nobody waits for a model
+			// unless they ask (linked-folder-becomes-place PRD 17, 29).
+			plan.DefaultReason = "This is Ori's default plan. Look further asks " + rec.AgentName + " for its own."
 		}
 	}
 	order := base
@@ -907,6 +954,10 @@ func BuildPlan(rec Record, selected []string) Plan {
 		}
 		if step.Kind == StepPlace && rec.Linked() {
 			plan.Lines = append(plan.Lines, placeLine(rec))
+			continue
+		}
+		if step.Kind == StepBecome && rec.Linked() {
+			plan.Lines = append(plan.Lines, becomePlanLine(rec))
 			continue
 		}
 		c, ok := candidates[step.CandidateID]
@@ -1042,6 +1093,22 @@ func BuildPlan(rec Record, selected []string) Plan {
 	sort.Strings(plan.Selected)
 	if rec.Linked() {
 		plan.Handoff = linkedHandoff(plan.Steps)
+		if slices.ContainsFunc(steps, func(s folderlook.Step) bool { return s.Kind == StepBecome || s.Kind == StepPlace }) {
+			plan.PlaceReason = placeReason(rec)
+			plan.Picture = placePicture(rec)
+		}
+		if rec.BecomeOffered {
+			plan.Become = &BecomeOffer{Workspace: rec.WorkspaceName, RenameTo: rec.RenameTo, ManagerFrom: rec.ManagerFrom, ManagerTo: rec.ManagerTo,
+				Lead: rec.AgentName, Writable: rec.LinkWritable}
+		}
+		if plan.Handoff == HandoffBecome || plan.Handoff == HandoffPlace {
+			// A place excludes every other step, remembering the folder and
+			// keeping the look's rules too, so neither is listed beside it:
+			// becoming writes the entry itself and its own report offers the
+			// rules again, and a workspace of its own carries the look over.
+			// Choosing another way brings both back.
+			plan.Steps = slices.DeleteFunc(plan.Steps, func(s folderlook.Step) bool { return s.Kind == StepRemember || s.Kind == StepRules })
+		}
 	}
 	plan.Digest = planDigest(plan)
 	return plan

@@ -65,7 +65,30 @@ its allowlist is explicit:
 No write, edit, create, move, delete or copy tool is included. Users can explicitly
 add other bindings through Add Tool. Removing or disabling the default does not
 restore access: runtime synthesis, frontend synthesis, Janitor's legacy access
-pin and folder-rebase scaffolding all exclude anchored workspaces.
+pin and folder-rebase scaffolding all exclude anchored workspaces (a rebase of
+an anchored workspace moves only what points inside its moved folder).
+
+An anchored folder is writable to agents in exactly two cases, both given by
+the person and never inferred (linked-folder-becomes-place):
+
+- **A workspace that became a linked folder's place** keeps the access its
+  link had. The link's directory reference became the anchor with its ID, so
+  the grant keyed by that ID under `linked_folders` on the workspace's own
+  `workspace-files` connection stays live. A read-only link stays read only.
+  Becoming, a look, and the group, Home and tools steps never pin or narrow the
+  lead's Toolbox (`keeps_toolbox`), and promotion to a group keeps the grant
+  while it scopes the connection's own roots to `files/` and `notes/`.
+- **A folder handed off to a workspace of its own** from a link agents could
+  change, with **Let its agents change files in <folder>** ticked: the new
+  workspace gets the same grant on its anchor's reference
+  (`Workspace.GrantAnchorWrite`), on a `workspace-files` connection with no
+  roots of its own, beside the creation's `anchor-folder` connection over the
+  same folder.
+
+Relinking the anchored folder and setting Filing up on it still end that
+access (`NarrowLinkedFolders`), and their confirmations say so. Other links over
+the folder, in this workspace or another, stay read only as for every anchored
+folder.
 
 For a new File Janitor hire, its metadata-only `downloads_janitor_root` grant
 **replaces** the creation default in the same workspace update that records
@@ -225,13 +248,36 @@ report, by the workspace's lead (`internal/folderagent/linked.go`,
   run for a linked folder (the catalog, the candidates, the plan check and the
   setup runner all refuse them). A folder of loose files is offered Filing only,
   whose button opens Filing's own review for that folder; its projects are
-  listed with their own hire cards. A folder of many projects is offered **Give
-  <folder> a place of its own** (default) or its app's tools here, never both.
-  The place opens the existing hire card from the host's path
-  (`POST …/links/{link}/place`); only after **Hire & build** creates the
-  workspace does the linked report become a receipt (`receipt.place`). The
-  linking workspace's link is not narrowed. The place is offered only while the
-  owner's Personal HQ is active.
+  listed with their own hire cards. A folder of many projects is offered a
+  place, or its app's tools here, never both, and only while the owner's
+  Personal HQ is active:
+  - **Becoming** (linked-folder-becomes-place), when the folder is the
+    workspace's only plain, non-internal link, the workspace is ordinary and
+    unanchored, and the folder passes creation's `validateAnchorPath` where it
+    stands: `POST …/links/{link}/become` makes the link's own directory
+    reference the anchor (`anchor_directory_reference_id` and
+    `primary_directory_id`), under `projectconnection.LockAttachCommit`, after
+    rechecking the link's path and physical identity and the lead. This is the
+    one way an existing workspace acquires an anchor; relink and every other
+    path still refuse to change a workspace's shape. The reference keeps its
+    ID, so its write grant (if any) stays live. The linked record becomes the
+    workspace's own (`became_from`, `carried_over`, `keeps_toolbox`), with the
+    look's map, facts, turn and words and Ori's default plan; no ticket, walk,
+    turn or pin follows, and the premise is not asked (the linked report already
+    said what the folder holds). No `anchor-folder` connection is added: two
+    filesystem connections on one folder shadow each other's tool names. The
+    optional rename uses Settings' rename and the agent rename (own
+    default-named Manager only), and never undoes the commit.
+  - **A place of its own** otherwise (and under Other ways): `POST
+    …/links/{link}/place` opens the existing hire card from the host's path;
+    only **Hire & build** creates the workspace. When the folder is still the
+    one that was looked at, the new workspace's report is seeded from that look
+    (`seeded_from`, `carried_over`): no walk, ticket or turn. Then the linking
+    workspace's links over the folder are narrowed (`NarrowLinkedFolders`) and
+    running file connections refreshed; the linked report becomes a receipt
+    (`receipt.place`, `receipt.place_link`: `read_only`, or `writable` when it
+    could not be narrowed). An earlier hand-off's receipt has no `place_link`
+    and its link is not changed.
 
 A workspace created with **Use an existing folder** starts its anchored first
 look as soon as the creation finishes with a lead, with the pin **Look around**

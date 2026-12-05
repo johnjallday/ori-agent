@@ -21,10 +21,18 @@ type folderHomePlacementStore interface {
 // Only the move can fail the step. A refused promotion (running work, the
 // nesting limit) leaves the workspace a plain workspace inside the Home, as
 // before; a later song set-up promotes it then, or falls back to the Home.
-func placeFolderWorkspaceInHome(store folderHomePlacementStore, workspaceID, homeID string) error {
+//
+// follow, when set, points the moved workspaces' references at their new
+// folders: a workspace that became a linked folder's place keeps its own folder
+// and file connection, which move with it.
+func placeFolderWorkspaceInHome(store folderHomePlacementStore, workspaceID, homeID string, follow func([]workspace.MovedWorkspace)) error {
 	if current, err := store.Get(workspaceID); err == nil && current != nil && current.ParentID != homeID {
-		if _, err := store.MoveWorkspaceFolder(workspaceID, homeID); err != nil {
+		moved, err := store.MoveWorkspaceFolder(workspaceID, homeID)
+		if err != nil {
 			return err
+		}
+		if follow != nil {
+			follow(moved)
 		}
 	}
 	promoteFolderInHome(store, workspaceID, homeID)

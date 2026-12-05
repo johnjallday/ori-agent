@@ -10,10 +10,12 @@ import {
   linkedLookSign,
   linkedLookStatus,
   linkedLookWords,
-  linkedReportSentence
+  linkedReportSentence,
+  postBecomePlace
 } from './linked-folder-looks.js';
 import {
   folderAgentActionPath,
+  folderAgentCardView,
   folderAgentReceiptRows,
   folderAgentRecordPath,
   folderAgentReportView,
@@ -211,10 +213,14 @@ test('reports are read from the workspace’s links, and a failed read is not an
   );
 });
 
-test('the main button says where a linked plan hands the folder', () => {
+test('the main button names the result of a linked plan, never the hire card', () => {
   assert.equal(
     folderAgentSetUpLabel({ handoff: 'place', installs: [] }),
-    'Continue to the hire card'
+    'Create its own workspace…'
+  );
+  assert.equal(
+    folderAgentSetUpLabel({ handoff: 'become', become: { workspace: 'test' }, installs: [] }),
+    'Make test its place'
   );
   assert.equal(folderAgentSetUpLabel({ handoff: 'filing', installs: [] }), 'Review station build');
   // A plan that runs here keeps the fed path's words.
@@ -222,35 +228,147 @@ test('the main button says where a linked plan hands the folder', () => {
   assert.equal(folderAgentSetUpLabel({ installs: [] }), 'Set it up');
   const view = folderAgentReportView(
     reported('albums', 'Albums', {
-      plan: { handoff: 'place', runnable: true, steps: [], lines: [], installs: [], hires: [] },
+      plan: {
+        handoff: 'become',
+        runnable: true,
+        place_reason:
+          'As a linked folder, its 8 songs get no workspaces of their own. As this workspace’s own folder, they can.',
+        become: {
+          workspace: 'test',
+          rename_to: 'Albums',
+          manager_from: 'test Manager',
+          manager_to: 'Albums Manager'
+        },
+        steps: [
+          {
+            handle: 'become',
+            kind: 'become',
+            title: 'Make this workspace Albums’s place',
+            chosen: true,
+            excludes: 'place',
+            excludes_also: ['reaper-tools']
+          },
+          {
+            handle: 'place',
+            kind: 'place',
+            title: 'Give Albums a place of its own',
+            excludes: 'become',
+            excludes_also: ['reaper-tools']
+          }
+        ],
+        lines: [],
+        installs: [],
+        hires: []
+      },
       actions: ['set_up', 'keep', 'look_further']
     })
   );
-  assert.equal(
-    view.actions.find(action => action.id === 'set_up').label,
-    'Continue to the hire card'
-  );
+  assert.equal(view.actions.find(action => action.id === 'set_up').label, 'Make test its place');
+  assert.deepEqual(view.plan.become, {
+    workspace: 'test',
+    renameTo: 'Albums',
+    managerFrom: 'test Manager',
+    managerTo: 'Albums Manager',
+    lead: '',
+    writable: false
+  });
+  assert.match(view.plan.placeReason, /^As a linked folder, its 8 songs/);
+  assert.deepEqual(view.plan.steps[0].excludesAlso, ['reaper-tools']);
+  assert.ok(!JSON.stringify(view.actions).toLowerCase().includes('hire card'));
 });
 
-test('a hand-off receipt says the folder has a place of its own and opens it', () => {
-  const view = folderAgentReportView(
+test('becoming names only the report and whether to rename', async () => {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push([url, init.method, init.body]);
+    return new Response(
+      JSON.stringify({ folder_agent: { workspace_id: 'ws', state: 'reported' } }),
+      {
+        status: 200
+      }
+    );
+  };
+  const done = await postBecomePlace(
+    { workspace_id: 'ws', link: 'albums' },
+    { rename: true },
+    fetchImpl
+  );
+  assert.deepEqual(calls, [
+    ['/api/personal-assistant/folder-agent/ws/links/albums/become', 'POST', '{"rename":true}']
+  ]);
+  assert.equal(done.view.workspace_id, 'ws');
+  // A second folder linked since: the report comes back redrawn, nothing changed.
+  const changed = await postBecomePlace(
+    { workspace_id: 'ws', link: 'albums' },
+    {},
+    async () =>
+      new Response(
+        JSON.stringify({
+          error: 'This workspace links other folders now.',
+          code: 'become_changed',
+          folder_agent: { workspace_id: 'ws', link: 'albums', plan: { handoff: 'place' } }
+        }),
+        { status: 409 }
+      )
+  );
+  assert.equal(changed.error, 'This workspace links other folders now.');
+  assert.equal(changed.view.plan.handoff, 'place');
+});
+
+test('a hand-off receipt says the folder has a workspace of its own, what became of the link, and opens it', () => {
+  const receiptOf = placeLink =>
     reported('albums', 'Albums', {
       state: 'set_up',
       workspace_name: 'Studio',
       setup: {
         status: 'done',
         lines: [],
-        receipt: { place: { id: 'w2', name: 'Albums', route: '/workspaces/albums' } }
+        receipt: {
+          place: { id: 'w2', name: 'Albums', route: '/workspaces/albums' },
+          ...(placeLink ? { place_link: placeLink } : {})
+        }
       }
-    })
-  );
-  assert.deepEqual(folderAgentReceiptRows(view), [
+    });
+  const rows = placeLink => folderAgentReceiptRows(folderAgentReportView(receiptOf(placeLink)));
+  assert.deepEqual(rows('read_only'), [
     {
       label: 'Placed',
-      words: 'Albums has a place of its own: Albums',
+      words: 'Albums has a workspace of its own: Albums. This link is now read only.',
       link: { text: 'Open Albums', href: '/workspaces/albums' }
     }
   ]);
+  assert.equal(
+    rows('writable')[0].words,
+    'Albums has a workspace of its own: Albums. This link is still writable.'
+  );
+  // An earlier hand-off's receipt left its link as it was and says nothing of it.
+  assert.equal(rows('')[0].words, 'Albums has a workspace of its own: Albums.');
+  // The folder's building says so (PRD 24), and the receipt is about the
+  // folder, not the workspace it is linked to.
+  assert.equal(linkedLookSign(receiptOf('read_only')), 'Has its own workspace');
+  assert.equal(
+    folderAgentReportView(receiptOf('read_only')).title,
+    'Albums has a workspace of its own'
+  );
+  assert.ok(!JSON.stringify(rows('read_only')).toLowerCase().includes('hire card'));
+});
+
+test('the hand-off card offers the write line, ticked, and sends it with the hire', () => {
+  const card = folderAgentCardView({
+    choice_token: 't',
+    folder_name: 'Second Library',
+    write: {
+      folder: 'Second Library',
+      line: 'Let its agents change files in Second Library',
+      off: 'After this, no agent can change files in Second Library.'
+    },
+    hire: { agent_name: 'Second Library Manager', agents: [{ name: 'test Manager' }] }
+  });
+  assert.equal(card.write.checked, true);
+  assert.equal(card.write.line, 'Let its agents change files in Second Library');
+  // The current lead is listed, never preselected.
+  assert.equal(card.hire.existing, '');
+  assert.equal(folderAgentCardView({ choice_token: 't', folder_name: 'X' }).write, null);
 });
 
 test('the Filing plot follows a report that recommends Filing, not a bare link', () => {

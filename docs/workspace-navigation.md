@@ -180,15 +180,38 @@ a linked folder):
   Filing's own review for that folder; nothing is scanned or moved until you
   allow it there. **Projects inside** lists the project folders found, each with
   **Set up <name>**, which opens its own hire card.
-- **Many projects:** **Give <folder> a place of its own**, ticked by default,
-  or **Install <app> tools and connect them to <folder>** when an app's tools
-  apply; choosing one sets the other aside. With the place chosen the button is
-  **Continue to the hire card**: the existing hire card opens for that folder,
-  with this workspace's lead among your agents, and nothing is created until
-  **Hire & build**, which creates the folder's own workspace as feeding it does.
-  This workspace's link stays as it was, write access included, and its report
-  becomes a receipt with **Open <workspace>**. Where the hire card is not
-  available, the place is not offered.
+- **Many projects, the workspace's only folder:** **Make this workspace
+  <folder>'s place**, ticked by default. Its line says "<lead> stays in charge.
+  Nothing in <folder> is moved, copied or read." and ends with what agents can
+  do there ("Agents can still change files in it." or "Agents can still only
+  read it."). Under it, **Rename it <folder>** (", and <Manager> to <folder>
+  Manager" when the lead is the workspace's own Manager with its default name),
+  ticked, shown only when the names differ. The button is **Make <workspace>
+  its place**: the folder becomes this workspace's anchored folder, the
+  workspace keeps its notes, tickets, conversations, Memory, stored files,
+  lead and the access its link had, nothing is created or looked at again, and
+  the same card shows the workspace's own report with Ori's default plan ("This
+  is Ori's default plan. **Look further** asks <lead> for its own."). With the
+  rename ticked the address follows the new name; a rename that fails is said
+  in one sentence and the folder stays the place. **Set it up** then runs the
+  group or Home step in this workspace; while one of its tickets runs or waits
+  for a choice, the report names it and the step does not start.
+- **Many projects, the workspace links other folders** (or chosen under
+  **Other ways to set this up**): **Give <folder> a place of its own**, whose
+  line is "Creates a workspace named <name>. You choose its manager next." The
+  button is **Create its own workspace…**, which opens the hire card ("Hire &
+  build gives <folder> a workspace of its own. <workspace> keeps a read-only
+  link to it."), with this workspace's lead listed among your agents, not
+  chosen. When the link let agents change files, the card also shows **Let its
+  agents change files in <folder>**, ticked. **Hire & build** creates the
+  folder's own workspace and opens it ("Opening <name>…"); its report is the
+  first look's ("This is what Ori found when <lead> looked in <workspace>."),
+  with nothing looked at again. This workspace's link becomes read only, its
+  building reads **Has its own workspace**, and its report becomes a receipt
+  with **Open <name>**.
+- Becoming, a place of its own and an app's tools here exclude one another;
+  choosing one sets the others aside. Where the hire card is not available (no
+  Personal HQ), neither place is offered.
 
 Every report whose look left a sentence about the folder also offers
 **Remember what <folder> is**, ticked, with the sentence under it. **Set it

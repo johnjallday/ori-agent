@@ -6,12 +6,15 @@ package server
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/directoryid"
+	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/sessionhttp"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -104,6 +107,95 @@ func (b *ServerBuilder) linkedLookLinks(owner, workspaceID string) []string {
 		out = append(out, ref.ID)
 	}
 	return out
+}
+
+// folderAgentPlaces is the host's side of a linked folder becoming its
+// workspace's place (linked-folder-becomes-place).
+type folderAgentPlaces struct{ builder *ServerBuilder }
+
+func (p folderAgentPlaces) PlaceCheck(owner, workspaceID, link, renameTo string) folderagent.PlaceCheck {
+	if p.builder == nil || p.builder.sessionHandler == nil {
+		return folderagent.PlaceCheck{}
+	}
+	check := p.builder.sessionHandler.LinkedPlaceCheck(owner, workspaceID, link, renameTo)
+	return folderagent.PlaceCheck{Become: check.Become, Writable: check.Writable, ManagerFrom: check.ManagerFrom, ManagerTo: check.ManagerTo}
+}
+
+func (p folderAgentPlaces) Become(ctx context.Context, req folderagent.BecomeRequest) error {
+	if p.builder == nil || p.builder.sessionHandler == nil {
+		return folderagent.ErrUnavailable
+	}
+	err := p.builder.sessionHandler.BecomeLinkedFolderPlace(ctx, req.Owner, req.WorkspaceID, req.Link, req.Root, req.Witness, req.Lead)
+	var refusal *sessionhttp.FolderAgentRefusal
+	if errors.As(err, &refusal) {
+		out := &folderagent.Refusal{Code: refusal.Code, Message: refusal.Message, Status: refusal.Status}
+		if refusal.Duplicate != nil {
+			out.Duplicate = &folderagent.WorkspaceRef{ID: refusal.Duplicate.WorkspaceID, Name: refusal.Duplicate.Name, Route: workspaceRoute(refusal.Duplicate.Slug)}
+		}
+		return out
+	}
+	return err
+}
+
+func (p folderAgentPlaces) Rename(ctx context.Context, req folderagent.RenameRequest) folderagent.RenameResult {
+	if p.builder == nil || p.builder.sessionHandler == nil {
+		return folderagent.RenameResult{Failed: "Nothing was renamed."}
+	}
+	name, manager, failed := p.builder.sessionHandler.RenameBecamePlace(ctx, req.Owner, req.WorkspaceID, req.Name, req.ManagerFrom, req.ManagerTo)
+	return folderagent.RenameResult{WorkspaceName: name, ManagerName: manager, Failed: failed}
+}
+
+func (p folderAgentPlaces) GrantAnchorWrite(_ context.Context, owner, workspaceID string) error {
+	b := p.builder
+	if b == nil || b.workspaceStore == nil {
+		return folderagent.ErrUnavailable
+	}
+	return b.workspaceStore.Update(workspaceID, func(ws *workspace.Workspace) error {
+		if sessionhttp.LinkedLookOwner(ws) != owner {
+			return folderagent.ErrNotOwner
+		}
+		return ws.GrantAnchorWrite()
+	})
+}
+
+// NarrowLink takes the write access away from the link a folder was handed off
+// from, and from every other link of that workspace over the same folder, then
+// brings running file connections in line at once.
+func (p folderAgentPlaces) NarrowLink(_ context.Context, owner, workspaceID, link string) bool {
+	b := p.builder
+	if b == nil || b.workspaceStore == nil {
+		return false
+	}
+	var before, after *workspace.Workspace
+	folder := ""
+	err := b.workspaceStore.Update(workspaceID, func(ws *workspace.Workspace) error {
+		if sessionhttp.LinkedLookOwner(ws) != owner {
+			return folderagent.ErrNotOwner
+		}
+		ref, err := ws.GetDirectoryReference(link)
+		if err != nil || ref == nil {
+			return err
+		}
+		folder = ref.Path
+		before = &workspace.Workspace{ID: ws.ID, MCPBindings: ws.GetMCPBindings()}
+		ws.NarrowLinkedFolders(folder)
+		after = ws
+		return nil
+	})
+	if err != nil || after == nil {
+		logger.Warn("A handed-off folder's link could not be made read only", logger.Fields{"workspace_id": workspaceID, "link": link, "error": fmt.Sprint(err)})
+		return false
+	}
+	if b.runtimeResolver != nil {
+		if err := b.runtimeResolver.RefreshFilesystemConnections(before, after); err != nil {
+			logger.Warn("Running file connections did not follow a narrowed link", logger.Fields{"workspace_id": workspaceID, "error": err.Error()})
+		}
+	}
+	if after.AgentsCanChangeFolder(folder) {
+		logger.Warn("A handed-off folder's link is still writable", logger.Fields{"workspace_id": workspaceID, "link": link})
+		return false
+	}
+	return true
 }
 
 // folderAgentLinkedLooks is the hook the workspace handler calls when a door

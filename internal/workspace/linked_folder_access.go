@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -316,6 +317,28 @@ func (w *Workspace) removeLinkedFolderGrantLocked(dirID string) bool {
 	return removed
 }
 
+// GrantAnchorWrite lets the workspace's agents change files in its anchored
+// folder, the way a link made writable does: one grant, keyed by the anchor's
+// own reference, on the file connection agents write through (made here when
+// the workspace has none). It is the hand-off's ticked line only: a folder
+// handed to a workspace of its own from a link its agents could change
+// (linked-folder-becomes-place PRD 44). The read-only connection creation made
+// over the anchor stays; it reaches the same one folder.
+func (w *Workspace) GrantAnchorWrite() error {
+	if w == nil {
+		return errors.New("no workspace")
+	}
+	ref, err := w.GetDirectoryReference(w.AnchorDirectoryReferenceID())
+	if err != nil || ref == nil || !filepath.IsAbs(ref.Path) || strings.TrimSpace(ref.Purpose) != "" {
+		return errors.New("the workspace has no anchored folder")
+	}
+	conn, refusal := w.linkedFolderConnection()
+	if refusal != nil {
+		return errors.New(refusal.Reason)
+	}
+	return w.grantLinkedFolder(conn, *ref)
+}
+
 // NarrowLinkedFolders takes write access away from every link that overlaps
 // folder, and names those links. A folder that becomes managed on purpose
 // (Filing, an anchor) is never left writable by an earlier link.
@@ -602,8 +625,15 @@ func restrictedFolders(w *Workspace, own bool, except string) []restrictedFolder
 			}
 		}
 	}
-	add(refPath(w.AnchorDirectoryReferenceID()), LinkedFolderRefusedAnchored,
-		"It overlaps "+whose+" anchored folder, which agents can only read.")
+	// A workspace that became a linked folder's place keeps the write access
+	// its link had (linked-folder-becomes-place PRD 37): its anchored folder is
+	// still closed to new links, but never called read-only (PRD 40).
+	anchored := refPath(w.AnchorDirectoryReferenceID())
+	anchoredReason := "It overlaps " + whose + " anchored folder, which agents can only read."
+	if anchored != "" && w.connectionsChangeFolder(anchored, func(MCPBinding) bool { return true }) {
+		anchoredReason = "It overlaps " + whose + " anchored folder."
+	}
+	add(anchored, LinkedFolderRefusedAnchored, anchoredReason)
 	for _, b := range w.GetMCPBindings() {
 		// The builtin connection narrowed or switched off says nothing about a
 		// particular folder; linkedFolderConnection answers for it.

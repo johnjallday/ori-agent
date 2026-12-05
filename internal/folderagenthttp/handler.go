@@ -186,6 +186,47 @@ func (h *Handler) Place(w http.ResponseWriter, r *http.Request) {
 	orihttp.Success(w, map[string]any{"card": card})
 }
 
+type becomeRequest struct {
+	// Rename is the rename tick under the become step. The new names are the
+	// host's; the browser names only the report and whether to rename.
+	Rename bool `json:"rename"`
+}
+
+// Become makes the workspace the linked folder's place (linked-folder-becomes-
+// place PRD 7): the folder becomes its anchored folder, and the report becomes
+// the workspace's own. A workspace that can no longer become the place (a
+// second folder was linked) changes nothing and gets its report back, redrawn
+// with the hand-off (PRD 5).
+func (h *Handler) Become(w http.ResponseWriter, r *http.Request) {
+	if connectionshttp.NewOriginGuard().Check(r) != nil {
+		fail(w, http.StatusForbidden, "Local access required")
+		return
+	}
+	userID, ok := h.user(w, r)
+	if !ok {
+		return
+	}
+	var req becomeRequest
+	if !decode(w, r, &req) {
+		return
+	}
+	view, err := h.service.BecomeLinkedPlace(r.Context(), userID, key(r), req.Rename)
+	if errors.Is(err, folderagent.ErrBecomeChanged) {
+		current, _ := h.service.ViewAt(r.Context(), userID, key(r))
+		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
+			"error":        "This workspace links other folders now, so " + current.FolderName + " gets a workspace of its own instead. Nothing was changed.",
+			"code":         "become_changed",
+			"folder_agent": current,
+		})
+		return
+	}
+	if err != nil {
+		writeError(w, err)
+		return
+	}
+	orihttp.Success(w, map[string]any{"folder_agent": view})
+}
+
 type startRequest struct {
 	ChoiceToken string       `json:"choice_token"`
 	Brief       string       `json:"brief"`
@@ -201,6 +242,8 @@ type hireRequest struct {
 	Model     string `json:"model"`
 	Mandate   string `json:"mandate"`
 	Character string `json:"character"`
+	// Write is the hand-off card's write line (linked-folder-becomes-place).
+	Write bool `json:"write"`
 }
 
 // Start hires the agent the card names, creates the workspace with it and its
@@ -217,7 +260,7 @@ func (h *Handler) Start(w http.ResponseWriter, r *http.Request) {
 	var hire folderagent.Hire
 	if req.Hire != nil {
 		hire = folderagent.Hire{Existing: req.Hire.Existing, Name: req.Hire.Name, Provider: req.Hire.Provider,
-			Model: req.Hire.Model, Mandate: req.Hire.Mandate, Character: req.Hire.Character}
+			Model: req.Hire.Model, Mandate: req.Hire.Mandate, Character: req.Hire.Character, Write: req.Hire.Write}
 	}
 	view, err := h.service.Start(r.Context(), userID, req.ChoiceToken, req.Brief, hire)
 	if err != nil {
@@ -250,9 +293,9 @@ func key(r *http.Request) folderagent.RecordKey {
 // RegisterLinked serves a linked folder's report under
 // <base>/{workspaceID}/links: the list, one report, and keep, look further,
 // plan, set up, the hire card for one of the projects inside, the hire card
-// for a place of its own, and Look around for a link that has had no look. No
-// premise, goal, songs, first ticket or chat route exists for a linked folder,
-// so none is registered.
+// for a place of its own, becoming that place, and Look around for a link that
+// has had no look. No premise, goal, songs, first ticket or chat route exists
+// for a linked folder, so none is registered.
 func (h *Handler) RegisterLinked(mux *http.ServeMux, base string) {
 	links := base + "/{workspaceID}/links"
 	mux.HandleFunc("GET "+links, h.Linked)
@@ -263,6 +306,7 @@ func (h *Handler) RegisterLinked(mux *http.ServeMux, base string) {
 	mux.HandleFunc("POST "+links+"/{linkID}/setup", h.SetUp)
 	mux.HandleFunc("POST "+links+"/{linkID}/project-holder", h.ProjectHolder)
 	mux.HandleFunc("POST "+links+"/{linkID}/place", h.Place)
+	mux.HandleFunc("POST "+links+"/{linkID}/become", h.Become)
 	mux.HandleFunc("POST "+links+"/{linkID}/look", h.LookAround)
 }
 

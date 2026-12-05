@@ -37,7 +37,12 @@ const PATHS = {
   rescan: 'M13 8a5 5 0 1 1-1.6-3.7M13 2.6v2.9h-2.9',
   settings: 'M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6M10 3v3M6 10v3',
   undo: 'M5.5 3.5 2.5 6.5l3 3M2.8 6.5h6.4a3.3 3.3 0 0 1 0 6.6H6.5',
-  search: 'M7 11.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM10.3 10.3 13.8 13.8'
+  search: 'M7 11.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM10.3 10.3 13.8 13.8',
+  // A linked folder's place on its report card (linked-folder-becomes-place).
+  lock: 'M4.5 7.5h7v6h-7zM6 7.5V5.3a2 2 0 0 1 4 0v2.2',
+  pencil: 'M3 13l.9-3.1 6.7-6.7 2.2 2.2-6.7 6.7zM9.6 4.2l2.2 2.2',
+  eye: 'M1.5 8s2.4-4.2 6.5-4.2S14.5 8 14.5 8s-2.4 4.2-6.5 4.2S1.5 8 1.5 8zM8 9.8a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6z',
+  arrowRight: 'M2.5 8h10.5M9.5 4.5 13 8l-3.5 3.5'
 };
 
 const SECTION_ICONS = {

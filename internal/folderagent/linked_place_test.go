@@ -53,8 +53,17 @@ func TestLinkedPlace_ManyProjectsOfferTwoExclusiveSteps(t *testing.T) {
 	if got := chosenViewHandles(view.Plan); !slices.Equal(got, []string{HandlePlace}) || view.Plan.Handoff != HandoffPlace || !view.Plan.Runnable {
 		t.Fatalf("default plan chose %v handoff %q", got, view.Plan.Handoff)
 	}
-	if len(view.Plan.Lines) == 0 || view.Plan.Lines[0].Kind != FolderPlanOwnPlace || view.Plan.Lines[0].Name != "Opens the hire card for Ori Music Demo" {
+	if len(view.Plan.Lines) == 0 || view.Plan.Lines[0].Kind != FolderPlanOwnPlace ||
+		view.Plan.Lines[0].Name != "Creates a workspace named Ori Music Demo. You choose its manager next." {
 		t.Fatalf("lines = %+v", view.Plan.Lines)
+	}
+	// The hand-off alone: no become step, and the reason line says why.
+	if _, ok := stepOfKind(view.Plan, StepBecome); ok || view.Plan.Become != nil ||
+		view.Plan.PlaceReason != "As a linked folder, its 8 songs get no workspaces of their own. In a workspace of its own, they can." {
+		t.Fatalf("become %+v reason %q", view.Plan.Become, view.Plan.PlaceReason)
+	}
+	if len(tools.ExcludesAlso) != 0 || len(place.ExcludesAlso) != 0 {
+		t.Fatalf("excludes also: place %v tools %v", place.ExcludesAlso, tools.ExcludesAlso)
 	}
 	// A place of its own excludes every other step, whatever else is ticked.
 	both, err := l.svc.PlanWithHiresAt(t.Context(), "me", key, []string{tools.Handle, HandlePlace}, nil)
@@ -98,8 +107,8 @@ func TestLinkedPlace_StaysTickedWhenTheAgentPlannedTheTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := chosenViewHandles(view.Plan); !slices.Equal(got, []string{HandlePlace}) || view.Plan.Words != "" || view.Plan.Source != PlanByOri ||
-		!strings.HasPrefix(view.Plan.DefaultReason, "A folder of many projects gets a place of its own first.") {
-		t.Fatalf("plan = %v words %q source %q reason %q", got, view.Plan.Words, view.Plan.Source, view.Plan.DefaultReason)
+		view.Plan.DefaultReason != "" || !strings.HasPrefix(view.Plan.PlaceReason, "As a linked folder, its ") {
+		t.Fatalf("plan = %v words %q source %q reason %q / %q", got, view.Plan.Words, view.Plan.Source, view.Plan.DefaultReason, view.Plan.PlaceReason)
 	}
 	// An agent that planned the place keeps its words.
 	if _, err := l.svc.deps.Store.UpdateAt(key, func(r *Record) error {
@@ -183,7 +192,7 @@ func TestLinkedPlace_HireAndBuildMakesTheReportAReceiptAndKeepsTheLink(t *testin
 	}
 	if view.State != StateSetUp || view.Setup == nil || view.Setup.Receipt == nil || view.Setup.Receipt.Place == nil ||
 		view.Setup.Receipt.Place.ID != created.WorkspaceID || view.Setup.Receipt.Place.Route != "/workspaces/"+created.WorkspaceID ||
-		view.StageLine != "Ori Music Demo has a place of its own." || len(view.Actions) != 0 ||
+		view.StageLine != "Ori Music Demo has a workspace of its own." || len(view.Actions) != 0 ||
 		view.Plan.Words != "" || view.Plan.WordsRaw != "" {
 		t.Fatalf("receipt view = %+v receipt %+v plan words %q", view, view.Setup, view.Plan.WordsRaw)
 	}

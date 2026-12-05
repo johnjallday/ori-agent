@@ -99,8 +99,11 @@ func (h *Handler) handleWorkspaceAnchorRelink(w http.ResponseWriter, r *http.Req
 				binding.Config["roots"] = []string{path}
 				binding.UpdatedAt = time.Now()
 			}
-			// The anchored folder is read-only to agents; an earlier link over its
-			// new place does not make it writable.
+			// The anchored folder at its new place is read-only to agents: an
+			// earlier link over it does not make it writable, and a workspace
+			// that became a linked folder's place loses the write access its
+			// link had (linked-folder-becomes-place PRD 42; the relink dialog
+			// says so).
 			current.NarrowLinkedFolders(path)
 			return nil
 		})

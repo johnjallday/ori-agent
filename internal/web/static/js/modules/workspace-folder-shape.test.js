@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   anchorFolder,
+  anchorWritable,
   shortenWorkspacePath,
   filesystemBindingSubtitle,
   anchoredDeletionCopy
@@ -44,6 +45,15 @@ test('filesystem labels distinguish roots and never call unrestricted or unknown
       /read-only/
     );
   assert.match(filesystemBindingSubtitle({ ...item, allowedTools: [] }, workspace), /read-only/);
+  // An anchored folder agents can change (a folder handed off with write
+  // access) is never called read-only (linked-folder-becomes-place PRD 40).
+  const writable = {
+    ...workspace,
+    directory_references: [{ ...workspace.directory_references[0], access: 'write' }]
+  };
+  assert.equal(anchorWritable(writable), true);
+  assert.equal(anchorWritable(workspace), false);
+  assert.equal(filesystemBindingSubtitle(item, writable), 'anchor-folder · ~/Client');
 });
 
 test('anchor deletion names only the sidecar as removed, not the work folder', () => {

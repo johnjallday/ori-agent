@@ -7334,8 +7334,15 @@
       'Scan top-level file names, types, sizes, and dates once. No file contents are opened.',
       review.build_station
         ? 'Nothing moves until you press File. You can undo a filing. Reading inside a file always needs separate approval.'
-        : 'Nothing is moved or sent to Trash in this preview. Both require separate approval.'
-    ].forEach(line => disclosure.appendChild(el('li', 'fj-disclosure-item', line)));
+        : 'Nothing is moved or sent to Trash in this preview. Both require separate approval.',
+      // Filing ends the write access agents had there (linked-folder-becomes-
+      // place PRD 42).
+      selectedFolder?.agents_change
+        ? 'After this, agents can no longer change files in ' + safeName(selectedFolder.name) + '.'
+        : ''
+    ]
+      .filter(Boolean)
+      .forEach(line => disclosure.appendChild(el('li', 'fj-disclosure-item', line)));
     card.appendChild(disclosure);
     const monitorLabel = el('label', 'fj-setup-monitor');
     const monitor = el('input');

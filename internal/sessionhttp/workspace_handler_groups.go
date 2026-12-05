@@ -160,6 +160,18 @@ func (h *Handler) applyMoveReferenceUpdates(ctx context.Context, self *session.W
 	}
 }
 
+// FollowMovedWorkspaces points each moved workspace's path-keyed references at
+// its new folder, as a move made from the page does. The Home step's placement
+// moves a workspace through the store directly; a workspace that became a
+// linked folder's place keeps its own folder there, and its connection must
+// follow it (linked-folder-becomes-place PRD 18, 43).
+func (h *Handler) FollowMovedWorkspaces(ctx context.Context, moved []agentworkspace.MovedWorkspace) {
+	if h == nil || h.store == nil || len(moved) == 0 {
+		return
+	}
+	h.applyMoveReferenceUpdates(ctx, nil, moved)
+}
+
 // rewriteWorkspaceProjectPath adjusts a workspace's project_path after its folder
 // moved from oldPath to newPath. Only an absolute project_path that pointed
 // *inside* the old workspace folder is rewritten to the new location; relative
