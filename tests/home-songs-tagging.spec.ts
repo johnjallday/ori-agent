@@ -138,6 +138,8 @@ test('after an Open the line asks for tags; Not now is remembered; a tag is writ
   );
   await expect(ask).toBeVisible();
   await expect(ask).toContainText('Add tags for Voice Memo?');
+  // The status line and its question, in view together.
+  await page.locator('#projectLibraryStatus').scrollIntoViewIfNeeded();
   await shot(page, '06-question');
   await ask.getByRole('button', { name: 'Not now' }).click();
   await expect(ask).toBeHidden();

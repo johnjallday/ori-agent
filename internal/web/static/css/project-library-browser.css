@@ -589,6 +589,8 @@ th[aria-sort="descending"] .project-library-sort::after {
   opacity: 0.6;
 }
 .tag-round-from-name {
+  /* A chip is a flex row, which drops the space before this label. */
+  margin-inline-start: 0.4em;
   color: var(--text-secondary);
   font-size: 0.8em;
   font-weight: 400;
