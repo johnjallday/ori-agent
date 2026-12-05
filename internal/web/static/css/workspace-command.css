@@ -10573,13 +10573,19 @@ button.ws-cmd-rpg-class-card:focus-visible {
   margin: -8px 0 0 32px;
   text-underline-offset: 3px;
 }
+/* The footer stays at the bottom of the scrolling panel, so "Maybe later" is
+   always in reach however long the Quests list is. */
 .ws-hq-suggestions > footer {
+  position: sticky;
+  bottom: -8px;
+  z-index: 1;
   display: flex;
   gap: 8px;
   align-items: center;
   justify-content: space-between;
   border-top: 1px solid var(--ws-line);
-  padding: 10px 8px 4px;
+  padding: 10px 8px 12px;
+  background: var(--ws-panel);
 }
 .ws-hq-suggestions > footer p strong {
   color: var(--ws-ink);

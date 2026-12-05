@@ -109,6 +109,38 @@ func TestAddWeather_RealBuilderCompletesFromTheSavedWeather(t *testing.T) {
 	}
 }
 
+// Reset Getting Started clears every quest, but a person who still has their
+// HQ must not find every HQ quest locked behind "Build My HQ" (FR4, FR28): the
+// reset marks the HQ built again. Settings' own check still sees nothing done.
+func TestReset_KeepsTheHQQuestsOpenForAnHQThatExists(t *testing.T) {
+	builder, handler := newDailyBriefTestServer(t)
+	if rec := postMeetAssistantHire(t, handler); rec.Code != http.StatusCreated {
+		t.Fatalf("hire status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	activateTestRelationshipWithHQ(t, builder, handler, userprofile.LocalUserID)
+	engine := builder.progressionEngine
+	if !engine.HasCompleted(progression.BuildHQQuestID) {
+		t.Fatal("precondition: the HQ build completed its quest")
+	}
+
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/progression/reset", strings.NewReader("{}")))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("reset status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), `"completed_count":0`) || !strings.Contains(rec.Body.String(), `"resolved_count":0`) {
+		t.Fatalf("Settings' reset check would fail: %s", rec.Body.String())
+	}
+	if !engine.HasCompleted(progression.BuildHQQuestID) {
+		t.Fatal("the reset left the HQ unbuilt for its quests")
+	}
+	for _, mission := range engine.Status().Missions {
+		if mission.ID == progression.ShowFolderQuestID && mission.Locked {
+			t.Fatalf("Show your assistant a folder is locked after a reset with an HQ: %+v", mission)
+		}
+	}
+}
+
 // An install whose brief already had weather on when the quest arrived is
 // grandfathered silently (FR9): the startup snapshot reads the HQ's brief.
 func TestAddWeather_SnapshotReadsTheHQBrief(t *testing.T) {

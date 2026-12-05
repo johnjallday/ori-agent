@@ -120,6 +120,21 @@ const secondBrainFirstWeekReconcileKey = "second-brain-first-week-v1"
 // re-runs the pass.
 const briefWeatherReconcileKey = "brief-weather-v1"
 
+// recompleteBuiltHQ marks the hidden Build My HQ quest done while the local
+// user has a valid Personal HQ. Reset Getting Started clears it, and a
+// designation that already happened will not happen again, so without this
+// every quest that waits on the HQ would stay locked behind "Build My HQ"
+// for someone who has one (quests-one-list FR4, FR28). Idempotent; the quest
+// is retired from the list and pays nothing.
+func (b *ServerBuilder) recompleteBuiltHQ(ctx context.Context, engine *progression.Engine) {
+	if engine == nil || b.personalHQService == nil {
+		return
+	}
+	if status, err := b.personalHQService.Status(ctx, userprofile.LocalUserID); err == nil && status.Valid {
+		engine.Complete(progression.BuildHQQuestID)
+	}
+}
+
 // hqBriefWeather reads the Personal HQ brief's weather choice, or nil when
 // there is no HQ or it cannot be read.
 func (b *ServerBuilder) hqBriefWeather(ctx context.Context) *dailybrief.WeatherConfig {
@@ -252,21 +267,39 @@ func (b *ServerBuilder) completeProgressionWiring() {
 		if b.personalAssistantSecondBrain != nil {
 			b.personalAssistantFolderDigest.SetFirstPromptOwned(b.personalAssistantSecondBrain.OwnsFirstPrompt)
 		}
-		if b.progressionHandler != nil {
-			// SetAfterReset holds one callback: Reset Getting Started re-arms
-			// both first-message receipts, never the notes connection.
-			b.progressionHandler.SetAfterReset(func(ctx context.Context) error {
-				if err := b.personalAssistantFolderDigest.ClearFirstPrompt(ctx, userprofile.LocalUserID); err != nil {
-					return err
-				}
-				if b.personalAssistantSecondBrain != nil {
-					return b.personalAssistantSecondBrain.ResetAsk(ctx, userprofile.LocalUserID)
-				}
-				return nil
-			})
-		}
 		b.personalAssistantFolderDigest.SetOnOutcome(func(context.Context, string, personalassistant.FolderOffer) {
 			engine.Complete(progression.ShowFolderQuestID)
+		})
+	}
+	if b.progressionHandler != nil {
+		// SetAfterReset holds one callback: Reset Getting Started re-arms both
+		// first-message receipts, never the notes connection, and marks the HQ
+		// built again when it still is.
+		b.progressionHandler.SetAfterReset(func(ctx context.Context) error {
+			b.recompleteBuiltHQ(ctx, engine)
+			if b.personalAssistantFolderDigest == nil {
+				return nil
+			}
+			if err := b.personalAssistantFolderDigest.ClearFirstPrompt(ctx, userprofile.LocalUserID); err != nil {
+				return err
+			}
+			if b.personalAssistantSecondBrain != nil {
+				return b.personalAssistantSecondBrain.ResetAsk(ctx, userprofile.LocalUserID)
+			}
+			return nil
+		})
+	}
+	// Show your assistant a folder also completes when the person links a
+	// folder of theirs as a workspace through Home's Add folder, which is where
+	// the HQ's Quests panel sends them for this quest (quests-one-list FR21).
+	// That create carries no folder-offer marker, so the engine's own Match
+	// never sees it; the linked folder is the same evidence the startup scan
+	// already grandfathers the quest with.
+	if b.eventBus != nil {
+		b.eventBus.SubscribeToEventType(workspace.EventWorkspaceCreated, func(ev workspace.Event) {
+			if workspaceLinksAFolder(b.starterWorkspaces(), b.workspaceFolderPath, ev.WorkspaceID) {
+				engine.Complete(progression.ShowFolderQuestID)
+			}
 		})
 	}
 	// See what your assistant found (Mission 03): the first look of a folder
@@ -355,6 +388,10 @@ func (b *ServerBuilder) completeProgressionWiring() {
 	if b.assistantHired() {
 		engine.Complete(progression.MeetAssistantQuestID)
 	}
+	// The same holds for the HQ: every quest that needs it waits on the
+	// (hidden) Build My HQ quest, and only a designation completes that. An
+	// install reset before this pass existed gets its HQ quests back here.
+	b.recompleteBuiltHQ(context.Background(), engine)
 	// Reconcile installs whose one-time progression backfill predates this quest.
 	// Complete is idempotent, and the widget suppresses announcements on its first
 	// status load, so a restart cannot replay the first-day flow or toast old work.
@@ -512,6 +549,37 @@ func linkedProjectWorkspaces(src starterWorkspaceSource, folderPath func(workspa
 		count++
 	}
 	return count
+}
+
+// workspaceLinksAFolder reports whether the workspace links a folder of the
+// user's: it is anchored to an outside folder, or its primary project
+// directory points outside its own folder. That is showing Ori a folder, the
+// same evidence linkedProjectWorkspaces grandfathers Show your assistant a
+// folder with.
+func workspaceLinksAFolder(src starterWorkspaceSource, folderPath func(workspaceID string) string, workspaceID string) bool {
+	if src == nil || strings.TrimSpace(workspaceID) == "" {
+		return false
+	}
+	ws, err := src.Get(workspaceID)
+	if err != nil || ws == nil || ws.GetStatus() != workspace.StatusActive {
+		return false
+	}
+	if ws.IsAnchored() {
+		return true
+	}
+	primary, _ := ws.SharedData[projecttemplates.PrimaryDirectoryIDKey].(string)
+	if strings.TrimSpace(primary) == "" {
+		return false
+	}
+	ref, err := ws.GetDirectoryReference(strings.TrimSpace(primary))
+	if err != nil || ref == nil || strings.TrimSpace(ref.Path) == "" {
+		return false
+	}
+	own := ""
+	if folderPath != nil {
+		own = folderPath(workspaceID)
+	}
+	return own == "" || !pathInsideFolder(ref.Path, own)
 }
 
 // pathInsideFolder reports whether path sits under folder (or is it). Both

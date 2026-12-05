@@ -760,7 +760,12 @@ export class HQFirstVisitCard {
     const view = mission ? hqQuestView(mission) : null;
     if (!view?.run) return;
     // Email, the recent-apps scan and the weather setup run inside the panel.
-    if (['email', 'apps', 'weather'].includes(view.run)) return this.act(view.run);
+    if (['email', 'apps', 'weather'].includes(view.run)) {
+      // Pressing the email quest goes straight to mailbox setup when there is
+      // nothing to decide first (D8).
+      this.setupOnArrival = view.run === 'email';
+      return this.act(view.run);
+    }
     if (view.run === 'workspace') {
       const attempt = beginHQAttempt(this.owner.workspaceId(), 'workspace');
       this.close(false);
@@ -832,6 +837,9 @@ export class HQFirstVisitCard {
       builtHQStations(this.owner.page?.workspace)?.includes('email') === false
     ) {
       this.path = 'offer-email';
+      // Building the station is its own decision, never consent to go on to
+      // the mailbox: the setup then waits for its own button.
+      this.setupOnArrival = false;
       this.email = null;
       this.paint();
       this.node?.querySelector('[role="dialog"]')?.focus({ preventScroll: true });
@@ -886,9 +894,12 @@ export class HQFirstVisitCard {
           this.email = { text: 'Mailbox readiness could not be verified. Reopen to try again.' };
         }
         this.paint();
-        // Nothing to decide first: go straight to the mailbox setup (D8). A
-        // mailbox that needs a repair keeps its one step here instead.
-        if (this.attempt === hint && this.email?.setup) return this.act('setup');
+        // A quest pressed with nothing to decide first goes straight to the
+        // mailbox setup (D8). A mailbox that needs a repair, or a station just
+        // built, keeps its one step here instead.
+        const straight = this.setupOnArrival;
+        this.setupOnArrival = false;
+        if (straight && this.attempt === hint && this.email?.setup) return this.act('setup');
       }
       return;
     }

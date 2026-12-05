@@ -262,6 +262,28 @@ func TestLinkedProjectWorkspaces_CountsOnlyOutsidePrimaryFolders(t *testing.T) {
 	if got := linkedProjectWorkspaces(nil, b.workspaceFolderPath); got != 0 {
 		t.Fatalf("no store counted %d", got)
 	}
+
+	// The same evidence, one workspace at a time, for the live completion of
+	// Show your assistant a folder after Home's Add folder (quests-one-list
+	// FR21). An anchored workspace links its folder too.
+	anchored := s.add("ws-anchored", "Documents", "", "", nil)
+	if anchored.SharedData == nil {
+		anchored.SharedData = map[string]any{}
+	}
+	anchored.SharedData[workspace.AnchorDirectoryReferenceIDKey] = "dir-anchor"
+	if err := s.store.Save(anchored); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]bool{
+		linked.ID: true, anchored.ID: true, scaffold.ID: false, plain.ID: false, trashed.ID: false, "missing": false,
+	} {
+		if got := workspaceLinksAFolder(s.store, b.workspaceFolderPath, id); got != want {
+			t.Fatalf("workspaceLinksAFolder(%s) = %t, want %t", id, got, want)
+		}
+	}
+	if workspaceLinksAFolder(nil, b.workspaceFolderPath, linked.ID) {
+		t.Fatal("no store linked a folder")
+	}
 }
 
 // The one-time show-folder pass (FR43): a completed Tidy your Downloads or an
