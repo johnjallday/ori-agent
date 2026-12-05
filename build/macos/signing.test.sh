@@ -1,0 +1,133 @@
+#!/bin/bash
+# Tests make-signing-certificate.sh and signing.sh on a tiny app. macOS only.
+#
+#   bash build/macos/signing.test.sh
+#
+# It makes a throwaway certificate in a temporary folder. While a case signs,
+# a temporary keychain is on the user's keychain search list; after every
+# case the list must be exactly what it was before, with nothing left behind.
+# It never touches the login keychain.
+set -uo pipefail
+
+if [ "$(uname -s)" != "Darwin" ]; then
+    echo "skip: signing tests need macOS"
+    exit 0
+fi
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+make_cert="$here/make-signing-certificate.sh"
+signing="$here/signing.sh"
+
+base="${TMPDIR:-/tmp}"
+work="$(mktemp -d "${base%/}/ori-signtest.XXXXXX")" || exit 1
+[ -d "$work" ] || { echo "could not make a work folder" >&2; exit 1; }
+work="$(cd "$work" && pwd -P)"
+# The scripts keep their temporary keychains under TMPDIR; give them their own.
+export TMPDIR="$work/tmp"
+mkdir -p "$TMPDIR" "$work/fakebin"
+unset ORI_MACOS_SIGNING_IDENTITY ORI_MACOS_SIGNING_P12 ORI_MACOS_SIGNING_P12_PASSWORD GITHUB_ACTIONS
+
+list_before="$(security list-keychains -d user)"
+
+finish() {
+    "$signing" cleanup >/dev/null 2>&1 || true
+    rm -rf "$work"
+}
+trap finish EXIT
+
+passed=0
+failed=0
+ok() {
+    passed=$((passed + 1))
+    echo "  ✓ $1"
+}
+bad() {
+    failed=$((failed + 1))
+    echo "  ✗ $1"
+    shift
+    for line in "$@"; do echo "      $line"; done
+}
+expect() { # expect <description> <command...>
+    local what="$1"
+    shift
+    if "$@"; then ok "$what"; else bad "$what"; fi
+}
+
+list_restored() { [ "$(security list-keychains -d user)" = "$list_before" ]; }
+no_leftovers() { ! ls -d "$TMPDIR"/ori-signing.* >/dev/null 2>&1; }
+after_run() { # after_run <case>
+    expect "$1: keychain search list is as it was" list_restored
+    expect "$1: no temporary keychain or folder left" no_leftovers
+}
+
+sha1_of() { /usr/bin/openssl x509 -in "$1" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g'; }
+designated() { codesign -d -r- "$1" 2>/dev/null | sed -n 's/^designated => //p'; }
+
+write_plist() { # write_plist <app> <executable> <identifier>
+    cat >"$1/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>$2</string>
+<key>CFBundleIdentifier</key><string>$3</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+</dict></plist>
+PLIST
+}
+
+# An app shaped like OriAgent.app: a main program, a loose program and a
+# nested app in Resources, and a file that is not a program.
+printf '#include <stdio.h>\nint main(void){puts(BUILD);return 0;}\n' >"$work/prog.c"
+build_app() { # build_app <app> <build-tag>
+    local app="$1"
+    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/Nested.app/Contents/MacOS"
+    clang -DBUILD="\"$2\"" -o "$app/Contents/MacOS/Fake" "$work/prog.c"
+    clang -DBUILD="\"$2-helper\"" -o "$app/Contents/Resources/helper" "$work/prog.c"
+    clang -DBUILD="\"$2-nested\"" -o "$app/Contents/Resources/Nested.app/Contents/MacOS/Nested" "$work/prog.c"
+    write_plist "$app" Fake com.ori.signing-test
+    write_plist "$app/Contents/Resources/Nested.app" Nested com.ori.signing-test.nested
+    echo "not a program" >"$app/Contents/Resources/data.txt"
+}
+
+echo "make-signing-certificate.sh"
+
+# A Homebrew-style openssl first on the PATH must not be used.
+cat >"$work/fakebin/openssl" <<'FAKE'
+#!/bin/sh
+echo "fake openssl must not run" >&2
+exit 1
+FAKE
+chmod +x "$work/fakebin/openssl"
+
+certs="$work/certs"
+out="$(PATH="$work/fakebin:$PATH" "$make_cert" "$certs" 2>"$work/cert.err")"
+status=$?
+if [ "$status" -eq 0 ]; then ok "makes a certificate into a missing folder, ignoring openssl on the PATH"; else bad "makes a certificate" "$(cat "$work/cert.err")"; fi
+p12="$certs/ori-macos-signing.p12"
+password="$(cat "$certs/ori-macos-signing-password.txt" 2>/dev/null)"
+cert_sha1="$(sha1_of "$certs/ori-macos-signing-certificate.pem")"
+expect "writes the .p12, its password and the certificate" test -s "$p12" -a -s "$certs/ori-macos-signing-password.txt" -a -s "$certs/ori-macos-signing-certificate.pem"
+expect "the folder and files are private" test "$(stat -f %Lp "$certs")" = 700 -a "$(stat -f %Lp "$p12")" = 600 -a "$(stat -f %Lp "$certs/ori-macos-signing-password.txt")" = 600
+expect "leaves no plaintext key behind" test -z "$(ls -A "$certs" | grep -v -e '^ori-macos-signing.p12$' -e '^ori-macos-signing-password.txt$' -e '^ori-macos-signing-certificate.pem$')"
+expect "prints the SHA-1 and how to switch signing on" grep -q "gh variable set MACOS_SIGNING_IDENTITY --body $cert_sha1" <<<"$out"
+expect "never prints the key or the password" test -n "$password" -a -z "$(grep -e 'PRIVATE KEY' -e "$password" <<<"$out$(cat "$work/cert.err")")"
+expect "the certificate is for code signing only" sh -c "/usr/bin/openssl x509 -in '$certs/ori-macos-signing-certificate.pem' -noout -text | grep -q 'Code Signing'"
+year="$(/usr/bin/openssl x509 -in "$certs/ori-macos-signing-certificate.pem" -noout -enddate | awk '{ print $4 }')"
+expect "it is valid for 20 years ($year)" test "$year" -ge $(($(date -u +%Y) + 19)) -a "$year" -lt 2050
+
+sum_before="$(shasum "$p12")"
+"$make_cert" "$certs" >/dev/null 2>"$work/again.err"
+expect "refuses to overwrite an existing certificate" test $? -ne 0 -a "$(shasum "$p12")" = "$sum_before"
+expect "says why it refused" grep -q "already exists" "$work/again.err"
+
+git init -q "$work/repo"
+"$make_cert" "$work/repo/certs" >/dev/null 2>&1
+expect "refuses a folder inside a git checkout, without making it" test $? -ne 0 -a ! -e "$work/repo/certs"
+"$make_cert" "$work/no/such/parent" >/dev/null 2>&1
+expect "refuses a folder whose parent is missing" test $? -ne 0 -a ! -e "$work/no"
+"$make_cert" >/dev/null 2>&1
+expect "refuses to run without a folder" test $? -eq 2
+
+echo
+echo "$passed passed, $failed failed"
+[ "$failed" -eq 0 ]

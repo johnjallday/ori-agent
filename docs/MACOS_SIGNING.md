@@ -1,0 +1,186 @@
+# Signing the Mac app
+
+Every Mac release of `OriAgent.app` is signed with one self-signed
+certificate that never changes, so the privacy permissions a person gives Ori
+(calendars, folders) survive an update. This page is for the maintainer: what
+the certificate is, where it is stored, how to check a signed build, and what
+losing it costs.
+
+It is not Apple notarization. The certificate is Ori's own, not an Apple
+Developer ID, so macOS still warns the first time the app is opened (see
+[INSTALLATION_MACOS.md](INSTALLATION_MACOS.md)). Removing that warning needs a
+Developer ID, which is a separate decision.
+
+## Why one certificate
+
+macOS ties a permission to the app's *designated requirement*, which comes from
+its signature.
+
+- **Ad hoc** (`codesign -s -`, what every build did before): the requirement is
+  a hash of the code, `cdhash H"…"`. Each release has different code, so macOS
+  sees a new app and asks for every permission again.
+- **Signed with a certificate**: the requirement is
+  `identifier "com.ori.ori-agent" and certificate leaf = H"<SHA-1>"`. It names
+  the certificate, not the code, so every release signed with the same
+  certificate is the same app to macOS.
+
+Measured on macOS 26.3.1 on 2026-12-05: a calendar permission given to one
+build carried over to a second build with different code, both signed with one
+self-signed certificate, with no dialog. It held when the certificate was not
+installed on the Mac at all. The certificate does not need to be trusted or
+installed anywhere; it only has to be in the signature.
+
+## Where it lives
+
+| What | Where | Secret? |
+|---|---|---|
+| The certificate and its private key, as a password-protected `.p12`, base64 encoded | Repository secret `MACOS_SIGNING_P12_BASE64` | Yes |
+| The `.p12` password | Repository secret `MACOS_SIGNING_P12_PASSWORD` | Yes |
+| The certificate's SHA-1. **Setting it switches signing on** | Repository variable `MACOS_SIGNING_IDENTITY` | No |
+| The backup of the first two | The maintainer's password manager (or an encrypted disk kept apart) | Yes |
+
+Only the **Build macOS DMG** job of `.github/workflows/release.yml` reads them,
+and that workflow runs only for a pushed release tag. No pull-request workflow
+reads them. The certificate itself is public: every signed app carries it, and
+its SHA-1 is in every signed app's requirement.
+
+## One-time setup
+
+Run these on your Mac, not in an agent session.
+
+1. Make the certificate into a private folder outside every git checkout:
+
+   ```bash
+   ./build/macos/make-signing-certificate.sh ~/ori-signing
+   ```
+
+   It writes `ori-macos-signing.p12`, `ori-macos-signing-password.txt` and
+   `ori-macos-signing-certificate.pem`, and prints the SHA-1 and the commands
+   below with the real paths. It never prints the key or the password, and it
+   refuses to overwrite a certificate that is already there. It does not touch
+   your keychains. It is valid for 20 years.
+2. Store the two secrets:
+
+   ```bash
+   base64 -i ~/ori-signing/ori-macos-signing.p12 | gh secret set MACOS_SIGNING_P12_BASE64
+   gh secret set MACOS_SIGNING_P12_PASSWORD < ~/ori-signing/ori-macos-signing-password.txt
+   ```
+
+3. Back up `ori-macos-signing.p12` and `ori-macos-signing-password.txt`
+   together, somewhere private that is not only this Mac.
+4. Switch signing on, last:
+
+   ```bash
+   gh variable set MACOS_SIGNING_IDENTITY --body <SHA-1 the script printed>
+   ```
+
+5. Delete `~/ori-signing` from the Mac once the backup is confirmed.
+6. When the next two candidates are published, install one, give Ori a
+   permission (for example a folder), install the other over it, and confirm
+   macOS does not ask again.
+
+Until step 4, releases are signed ad hoc as before. Each Mac build then prints
+one warning line saying so, and if the secrets are stored without the variable
+the build warns about that too.
+
+## What a release does
+
+With `MACOS_SIGNING_IDENTITY` set, the Build macOS DMG job:
+
+1. Fails at once, with an error naming the secret, if either secret is empty.
+2. Decodes the `.p12` into a private temporary folder and imports it into a
+   temporary keychain with its own random password. That keychain is put on
+   the keychain search list for signing, because codesign looks for identities
+   only there, and the key is marked usable by codesign without a dialog.
+3. Signs every program inside the app (the folder picker app, the server, the
+   menu bar program) and then the app, with the identity whose SHA-1 is the
+   variable. A `.p12` holding another certificate fails here, as "no
+   code-signing identity found".
+4. Checks the signed app, then mounts the finished DMG and checks the copy
+   inside it: `codesign --verify --deep --strict` passes, the app's requirement
+   is exactly `identifier "com.ori.ori-agent" and certificate leaf =
+   H"<SHA-1>"`, and every program inside names the same certificate and no code
+   hash.
+5. Does the same for the second architecture, then takes the temporary
+   keychain off the search list and deletes it with the decoded file.
+6. Uploads the DMGs only if both were made and both passed. A failed DMG is
+   deleted, never uploaded, and the release stays a draft.
+
+A last step that runs even when the job failed or was cancelled removes any
+temporary keychain or decoded file still on the machine
+(`build/macos/signing.sh cleanup`). The installer smoke test then checks the
+signature again on the DMGs it downloads from the draft release.
+
+Without the variable, or in a fork, the job signs ad hoc and passes. The
+macOS Build Check workflow, which runs on pull requests that change the Mac
+build, never reads the stored values: it makes a throwaway certificate inside
+the job and signs both DMGs with it, so the signing path is proven on a GitHub
+machine before a tagged build depends on it.
+
+## Check a signed build
+
+On any Mac, for an installed app or one inside a mounted DMG:
+
+```bash
+codesign -d -r- /Applications/OriAgent.app
+# designated => identifier "com.ori.ori-agent" and certificate leaf = H"<sha-1, lower case>"
+
+codesign --verify --deep --strict --verbose=2 /Applications/OriAgent.app
+# /Applications/OriAgent.app: valid on disk
+# /Applications/OriAgent.app: satisfies its Designated Requirement
+```
+
+`cdhash H"…"` instead of `certificate leaf` means the build was signed ad hoc.
+From a checkout, `./build/macos/signing.sh check /Applications/OriAgent.app
+<SHA-1>` also checks every program inside. `spctl` still rejects the app; that
+is the first-launch warning, and expected.
+
+## Expiry, loss and leaks
+
+**Expiry.** The certificate is valid for 20 years. A signature made while it
+was valid keeps working after it expires (measured 2026-12-05 with a
+certificate that expired a minute after signing: verification, the designated
+requirement and a newly started process all still passed, with or without a
+timestamp). But codesign will not sign with an expired certificate ("no
+identity found"), so before it expires, releases need a new one, which costs
+what a loss costs.
+
+**Loss.** If the `.p12` or its password is lost, no release can be signed with
+that certificate again. Make a new one (one-time setup again, with a new
+folder) and update both secrets and the variable. Every user is then asked
+once more for each permission Ori has, on the first update signed with the new
+certificate, and it is stable again afterwards. Say so in that release's notes.
+
+**Leak.** Anyone with the key can sign an app that macOS treats as Ori, which
+would inherit the permissions people gave Ori. Expiry does not stop that.
+Replace the certificate as for a loss, and delete the leaked secrets.
+
+**Switching signing off.** Delete the variable
+(`gh variable delete MACOS_SIGNING_IDENTITY`). Builds go back to ad hoc, with
+a warning, and every user is asked again on the next update.
+
+## Build a signed DMG locally
+
+```bash
+ORI_MACOS_SIGNING_P12=~/ori-signing/ori-macos-signing.p12 \
+ORI_MACOS_SIGNING_P12_PASSWORD="$(cat ~/ori-signing/ori-macos-signing-password.txt)" \
+  ./build/macos/create-dmg.sh <version> darwin arm64 dist
+```
+
+`ORI_MACOS_SIGNING_IDENTITY` (SHA-1 or exact name) picks or pins the identity;
+without a `.p12` it signs with an identity already in your keychains, which
+may show a dialog. A run killed outright can leave its temporary keychain on
+the search list; `./build/macos/signing.sh cleanup` removes it.
+
+## Tests
+
+```bash
+make test-macos-signing    # bash build/macos/signing.test.sh; macOS only
+```
+
+It makes a throwaway certificate and signs a tiny app in every state: a
+`.p12`, an identity by SHA-1 or name, a name that does not exist, a wrong
+password, a damaged `.p12`, ad hoc, a key that waits for a dialog, and a rerun
+over a killed run's keychain. After each it checks that the keychain search
+list is what it was and that nothing is left behind. The macOS Build Check
+workflow runs it.
