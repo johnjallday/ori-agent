@@ -268,7 +268,9 @@ test('the main button names the result of a linked plan, never the hire card', (
     workspace: 'test',
     renameTo: 'Albums',
     managerFrom: 'test Manager',
-    managerTo: 'Albums Manager'
+    managerTo: 'Albums Manager',
+    lead: '',
+    writable: false
   });
   assert.match(view.plan.placeReason, /^As a linked folder, its 8 songs/);
   assert.deepEqual(view.plan.steps[0].excludesAlso, ['reaper-tools']);

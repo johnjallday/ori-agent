@@ -1401,13 +1401,81 @@ test('becoming a place shows its rename tick under the step, ticked, with the ho
   assert.equal(box.checked, true);
   assert.equal(box.dataset.becomeRename, 'true');
   assert.equal(
-    tick.children[1].textContent,
-    ' Rename it Ori Music Demo, and test Manager to Ori Music Demo Manager'
+    box.attributes['aria-label'],
+    'Rename it Ori Music Demo, and test Manager to Ori Music Demo Manager'
   );
+  // "Rename" and the names it changes, old → new.
+  const pills = tick.querySelectorAll('.folder-agent-card__rename-pill');
+  assert.deepEqual(
+    pills.map(pill => [pill.children[0].textContent, pill.children[2].textContent]),
+    [
+      ['test', 'Ori Music Demo'],
+      ['test Manager', 'Ori Music Demo Manager']
+    ]
+  );
+  // Without the host's picture the reason stays a line of words.
   assert.equal(
     text(card, '.folder-agent-card__degraded'),
     'As a linked folder, its 4 songs get no workspaces of their own. As this workspace’s own folder, they can.'
   );
+  // With it, the card draws the place: the folder, linked, its songs as
+  // hollow dots, and this workspace with them filled; the sentence is the
+  // figure's hidden caption. The step reads as three marks, and the note that
+  // repeats "nothing is moved" is not drawn.
+  const drawn = becomeReport(
+    {
+      workspace: 'test',
+      rename_to: 'Ori Music Demo',
+      lead: 'test Manager',
+      writable: true
+    },
+    {
+      picture: {
+        folder: 'Ori Music Demo',
+        count: 4,
+        noun: 'songs',
+        workspace: 'test',
+        becomes: true,
+        new_name: 'Ori Music Demo'
+      },
+      lines: [
+        {
+          kind: 'become_place',
+          step: 'become',
+          name: 'test Manager stays in charge. Nothing in Ori Music Demo is moved, copied or read. Agents can still change files in it.',
+          outcome:
+            'test Manager stays in charge. Nothing in Ori Music Demo is moved, copied or read. Agents can still change files in it.'
+        },
+        { kind: 'folder', name: 'Nothing in Ori Music Demo is moved, copied or read.' }
+      ]
+    }
+  );
+  const pictured = renderFolderAgentReport(drawn, stubDocument(), { onAction: () => {} });
+  const figure = pictured.querySelector('.folder-agent-card__place');
+  assert.ok(figure, 'the place is drawn');
+  assert.equal(figure.querySelectorAll('.folder-agent-card__place-dot').length, 8);
+  assert.equal(
+    figure
+      .querySelectorAll('.folder-agent-card__place-dot')
+      .filter(d => d.className.includes('is-lit')).length,
+    4
+  );
+  assert.equal(
+    text(figure, '.folder-agent-card__place-caption'),
+    'As a linked folder, its 4 songs get no workspaces of their own. As this workspace’s own folder, they can.'
+  );
+  assert.deepEqual(
+    pictured
+      .querySelectorAll('.folder-agent-card__place-chip')
+      .map(chip => chip.children[1].textContent),
+    [
+      'test Manager stays in charge',
+      'Nothing moved, copied or read',
+      'Agents can still change files'
+    ]
+  );
+  assert.equal(pictured.querySelector('.folder-agent-card__outcomes'), null);
+  assert.equal(pictured.querySelector('.folder-agent-card__line--note'), null);
   // Without a new name (the names are already equal) there is no tick.
   const same = renderFolderAgentReport(
     becomeReport({ workspace: 'Ori Music Demo' }),

@@ -16,6 +16,7 @@ import {
   chatSetupOf
 } from './folder-agent-chat-flow.js';
 import { fetchWorkspaceProtection, protectionFactView } from './workspace-protection.js';
+import { iconHTML } from './home-tree-icons.js';
 
 export const FOLDER_AGENT_ENDPOINT = '/api/personal-assistant/folder-agent';
 // How many times the workspace page asks again for the report's message after
@@ -1401,6 +1402,104 @@ function outcomeItems(actions) {
   return items;
 }
 
+// glyph is one of the shared tree icons, drawn beside its words, never alone.
+function glyph(doc, name, size = 14) {
+  const span = el(doc, 'span', 'folder-agent-card__glyph');
+  span.setAttribute('aria-hidden', 'true');
+  span.innerHTML = iconHTML(name, { size, className: 'folder-agent-card__icon' });
+  return span;
+}
+
+// MAX_PLACE_DOTS bounds the dots a place's picture draws for its projects.
+const MAX_PLACE_DOTS = 12;
+
+// renderPlacePicture draws a linked folder of many projects and where they go
+// (linked-folder-becomes-place PRD 31), in place of the reason line's words:
+// the folder, linked, its projects as hollow dots (no workspaces of their
+// own), an arrow, and this workspace with the folder as its own (or a new
+// workspace) with the dots filled (each can get one). The host's sentence
+// stays for screen readers.
+function renderPlacePicture(doc, picture, sentence) {
+  const figure = el(doc, 'figure', 'folder-agent-card__place');
+  figure.dataset.place = picture.becomes ? 'become' : 'handoff';
+  const dots = lit => {
+    const row = el(doc, 'span', 'folder-agent-card__place-dots');
+    row.setAttribute(
+      'title',
+      lit ? 'Each can get a workspace of its own' : 'No workspaces of their own'
+    );
+    for (let i = 0; i < Math.min(picture.count, MAX_PLACE_DOTS); i++)
+      row.append(el(doc, 'span', 'folder-agent-card__place-dot' + (lit ? ' is-lit' : '')));
+    row.append(
+      el(doc, 'span', 'folder-agent-card__place-count', `${picture.count} ${picture.noun}`)
+    );
+    return row;
+  };
+  const tile = (icon, name, label, lit) => {
+    const box = el(doc, 'span', 'folder-agent-card__place-tile' + (lit ? ' is-to' : ''));
+    const head = el(doc, 'span', 'folder-agent-card__place-name');
+    head.append(glyph(doc, icon, 16), el(doc, 'span', '', name));
+    box.append(head, el(doc, 'span', 'folder-agent-card__place-label', label), dots(lit));
+    return box;
+  };
+  const arrow = glyph(doc, 'arrowRight', 18);
+  arrow.className += ' folder-agent-card__place-arrow';
+  const tiles = el(doc, 'span', 'folder-agent-card__place-tiles');
+  tiles.setAttribute('aria-hidden', 'true');
+  tiles.append(
+    tile('linked', picture.folder, 'Linked folder', false),
+    arrow,
+    picture.becomes
+      ? tile('workspace', picture.workspace, 'Its own folder', true)
+      : tile('newWorkspace', picture.newName, 'A workspace of its own', true)
+  );
+  figure.append(tiles);
+  if (!picture.becomes && picture.workspace) {
+    const kept = el(doc, 'span', 'folder-agent-card__place-kept');
+    kept.append(
+      glyph(doc, 'lock'),
+      el(doc, 'span', '', `${picture.workspace} keeps a read-only link`)
+    );
+    figure.append(kept);
+  }
+  figure.append(
+    el(doc, 'figcaption', 'folder-agent-card__place-caption visually-hidden', sentence)
+  );
+  return figure;
+}
+
+// placeChips is a chosen place step's outcome as short marks in place of its
+// sentence (PRD 32, 39): who stays in charge, that nothing is touched, and
+// what agents can do in the folder; or, for a workspace of its own, what it
+// creates and what comes next. null for every other step.
+function placeChips(doc, row, plan) {
+  const picture = plan?.picture;
+  if (!picture) return null;
+  let chips = null;
+  if (row.handle === 'become' && plan.become) {
+    chips = [
+      ['agent', `${plan.become.lead || 'The lead'} stays in charge`],
+      ['lock', 'Nothing moved, copied or read'],
+      plan.become.writable
+        ? ['pencil', 'Agents can still change files']
+        : ['eye', 'Agents can still only read it']
+    ];
+  } else if (row.handle === 'place') {
+    chips = [
+      ['newWorkspace', `Creates ${picture.newName}`],
+      ['agent', 'You choose its manager next']
+    ];
+  }
+  if (!chips) return null;
+  const list = el(doc, 'ul', 'folder-agent-card__place-chips');
+  chips.forEach(([icon, words]) => {
+    const item = el(doc, 'li', 'folder-agent-card__place-chip');
+    item.append(glyph(doc, icon), el(doc, 'span', '', words));
+    list.append(item);
+  });
+  return list;
+}
+
 // Steps whose actions the owner opened stay open when the card redraws (a tick
 // box or a swap re-plans); keyed by workspace and step.
 const openActionLists = new Set();
@@ -1500,9 +1599,13 @@ function renderPlan(
     section.dataset.planSource = plan.source;
     // A linked folder of many projects: one host line on why it gets a place,
     // under the agent's sentence, whoever chose the steps (PRD 31).
+    // Drawn, not told: the folder, where its projects go, and the host's
+    // sentence kept for screen readers (linked-folder-becomes-place PRD 31).
     const placeReason =
       phase === 'plan' && plan.placeReason
-        ? el(doc, 'p', 'folder-agent-card__degraded', plan.placeReason)
+        ? plan.picture
+          ? renderPlacePicture(doc, plan.picture, plan.placeReason)
+          : el(doc, 'p', 'folder-agent-card__degraded', plan.placeReason)
         : null;
     if (plan.source === 'agent' && plan.words) {
       const verb = phase === 'plan' ? 'recommends' : 'recommended';
@@ -1700,6 +1803,7 @@ function renderPlan(
     // ticked and only when the names differ, ticked by default
     // (linked-folder-becomes-place PRD 8). The names are the host's; the press
     // sends only whether to rename. The choice outlives the card's redraws.
+    let renameTick = null;
     if (phase === 'plan' && isChosen && row.handle === 'become' && plan.become?.renameTo) {
       const become = plan.become;
       const label = el(doc, 'label', 'folder-agent-card__become-rename');
@@ -1715,8 +1819,25 @@ function renderPlan(
         become.managerFrom && become.managerTo
           ? `Rename it ${become.renameTo}, and ${become.managerFrom} to ${become.managerTo}`
           : `Rename it ${become.renameTo}`;
-      label.append(box, el(doc, 'span', '', ` ${words}`));
-      body.append(label);
+      box.setAttribute('aria-label', words);
+      // "Rename" and the names it changes, old → new, as short pills.
+      const pill = (from, to) => {
+        const item = el(doc, 'span', 'folder-agent-card__rename-pill');
+        item.append(
+          el(doc, 'span', '', from),
+          glyph(doc, 'arrowRight', 12),
+          el(doc, 'strong', '', to)
+        );
+        return item;
+      };
+      label.append(
+        box,
+        el(doc, 'span', 'folder-agent-card__rename-word', 'Rename'),
+        pill(become.workspace, become.renameTo)
+      );
+      if (become.managerFrom && become.managerTo)
+        label.append(pill(become.managerFrom, become.managerTo));
+      renameTick = label;
     }
     if (row.label) body.append(el(doc, 'span', 'folder-agent-card__tool-label', row.label));
     const installing = isChosen ? installsOf.get(row.handle) || 0 : 0;
@@ -1737,7 +1858,13 @@ function renderPlan(
       ? shown.filter(action => !['hire', 'assistant'].includes(action.kind))
       : shown;
     const outcomes = phase === 'plan' && isChosen ? outcomeItems(summaryActions) : [];
-    if (outcomes.length) {
+    // A chosen place step reads as short marks, not its sentence.
+    const chips = phase === 'plan' && isChosen ? placeChips(doc, row, plan) : null;
+    if (renameTick && !chips) body.append(renameTick);
+    if (chips) {
+      body.append(chips);
+      if (renameTick) body.append(renameTick);
+    } else if (outcomes.length) {
       body.append(...renderOutcomes(doc, view, row, shown, outcomes, now));
     } else if (shown.length) {
       const actions = el(doc, 'span', 'folder-agent-card__actions-line');
@@ -1842,7 +1969,8 @@ function renderPlan(
     if (hires) section.append(hires);
   }
   if (installs.length) section.append(renderInstalls(doc, installs, lines, phase));
-  notes.forEach(line => {
+  // A place's picture and chips already say nothing in the folder is touched.
+  (phase === 'plan' && plan?.picture ? [] : notes).forEach(line => {
     const note = el(doc, 'p', 'folder-agent-card__line folder-agent-card__line--note');
     note.dataset.state = line.state || 'waiting';
     note.dataset.kind = NOTE_LINE_KIND;
@@ -3654,7 +3782,20 @@ function planView(plan) {
           workspace: String(plan.become.workspace || ''),
           renameTo: String(plan.become.rename_to || ''),
           managerFrom: String(plan.become.manager_from || ''),
-          managerTo: String(plan.become.manager_to || '')
+          managerTo: String(plan.become.manager_to || ''),
+          lead: String(plan.become.lead || ''),
+          writable: Boolean(plan.become.writable)
+        }
+      : null,
+    // The place, drawn: the folder and its projects, and where they go.
+    picture: plan.picture?.folder
+      ? {
+          folder: String(plan.picture.folder),
+          count: Math.max(0, Number(plan.picture.count) || 0),
+          noun: String(plan.picture.noun || 'projects'),
+          workspace: String(plan.picture.workspace || ''),
+          becomes: Boolean(plan.picture.becomes),
+          newName: String(plan.picture.new_name || plan.picture.folder)
         }
       : null
   };

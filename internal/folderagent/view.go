@@ -247,6 +247,8 @@ type PlanView struct {
 	// linked folder of many projects, shown whether or not the agent's plan is
 	// kept (linked-folder-becomes-place PRD 31).
 	PlaceReason string `json:"place_reason,omitempty"`
+	// Picture draws the place: the folder and its projects, and where they go.
+	Picture *PlacePicture `json:"picture,omitempty"`
 	// Become is what the become step changes, while it is offered: the
 	// workspace the button names and the rename tick under the step.
 	Become *BecomeOffer `json:"become,omitempty"`
@@ -273,7 +275,7 @@ func planViewOf(plan Plan) *PlanView {
 		Unavailable: plan.Unavailable, Selected: plan.Selected, Source: plan.Source, Words: plan.Words,
 		WordsRaw: plan.WordsRaw, Steps: steps, Excluded: plan.Excluded, DefaultReason: plan.DefaultReason,
 		ReorderNote: plan.ReorderNote, Installs: installs, Hires: hires, HiresNote: plan.HiresNote, Assurance: plan.Assurance,
-		Alternatives: alternatives, HireModels: plan.HireModels, Handoff: plan.Handoff, PlaceReason: plan.PlaceReason, Become: plan.Become}
+		Alternatives: alternatives, HireModels: plan.HireModels, Handoff: plan.Handoff, PlaceReason: plan.PlaceReason, Picture: plan.Picture, Become: plan.Become}
 }
 
 func (s *Service) viewOf(ctx context.Context, rec *Record) View {
@@ -594,9 +596,10 @@ type Plan struct {
 	// it up: HandoffBecome (the become press), HandoffPlace (the hire card) or
 	// HandoffFiling (Filing's review).
 	Handoff string
-	// PlaceReason and Become: see PlanView. Neither is part of the digest; a
-	// become press checks the workspace again itself.
+	// PlaceReason, Picture and Become: see PlanView. None is part of the
+	// digest; a become press checks the workspace again itself.
 	PlaceReason string
+	Picture     *PlacePicture
 	Become      *BecomeOffer
 }
 
@@ -1092,9 +1095,19 @@ func BuildPlan(rec Record, selected []string) Plan {
 		plan.Handoff = linkedHandoff(plan.Steps)
 		if slices.ContainsFunc(steps, func(s folderlook.Step) bool { return s.Kind == StepBecome || s.Kind == StepPlace }) {
 			plan.PlaceReason = placeReason(rec)
+			plan.Picture = placePicture(rec)
 		}
 		if rec.BecomeOffered {
-			plan.Become = &BecomeOffer{Workspace: rec.WorkspaceName, RenameTo: rec.RenameTo, ManagerFrom: rec.ManagerFrom, ManagerTo: rec.ManagerTo}
+			plan.Become = &BecomeOffer{Workspace: rec.WorkspaceName, RenameTo: rec.RenameTo, ManagerFrom: rec.ManagerFrom, ManagerTo: rec.ManagerTo,
+				Lead: rec.AgentName, Writable: rec.LinkWritable}
+		}
+		if plan.Handoff == HandoffBecome || plan.Handoff == HandoffPlace {
+			// A place excludes every other step, remembering the folder and
+			// keeping the look's rules too, so neither is listed beside it:
+			// becoming writes the entry itself and its own report offers the
+			// rules again, and a workspace of its own carries the look over.
+			// Choosing another way brings both back.
+			plan.Steps = slices.DeleteFunc(plan.Steps, func(s folderlook.Step) bool { return s.Kind == StepRemember || s.Kind == StepRules })
 		}
 	}
 	plan.Digest = planDigest(plan)

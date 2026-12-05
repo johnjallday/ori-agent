@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/johnjallday/ori-agent/internal/folderlook"
 	"github.com/johnjallday/ori-agent/internal/foldermap"
 	"github.com/johnjallday/ori-agent/internal/llm"
 )
@@ -128,12 +129,20 @@ func TestRemember_NotOfferedWithoutAGoodSentence(t *testing.T) {
 	}
 }
 
-// PRD 39: a place of its own excludes the step, as it excludes every step;
-// the fed folder's own report never offers it (PRD 44).
+// PRD 39: a place of its own excludes the step, as it excludes every step:
+// while the place is chosen the step is not listed at all
+// (linked-folder-becomes-place: the workspace of its own carries the look
+// over), and choosing another way brings it back. The fed folder's own report
+// never offers it (PRD 44).
 func TestRemember_APlaceOfItsOwnExcludesItAndAFedFolderNeverHasIt(t *testing.T) {
 	l, key, view := lookWithWords(t, demo(t), "Albums and picker songs, mostly REAPER.")
-	if offered, chosen, _ := rememberStepOf(view); !offered || chosen {
+	if offered, chosen, _ := rememberStepOf(view); offered || chosen {
 		t.Fatalf("with a place of its own ticked by default: offered %v chosen %v", offered, chosen)
+	}
+	tools, _ := stepOfKind(view.Plan, folderlook.StepIntegration)
+	other, err := l.svc.PlanWithHiresAt(t.Context(), "me", key, []string{tools.Handle}, nil)
+	if err != nil || !slices.ContainsFunc(other.Steps, func(s folderlook.Step) bool { return s.Kind == StepRemember }) {
+		t.Fatalf("the tools instead: remember offered = %v (%v)", other.Steps, err)
 	}
 	both := BuildPlan(*mustRecord(t, l, key), []string{HandlePlace, StepRemember})
 	if both.RememberText != "" || !slices.Equal(both.Selected, []string{HandlePlace}) {

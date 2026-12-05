@@ -169,12 +169,40 @@ func becomeLine(rec Record) string {
 }
 
 // BecomeOffer is what the become step changes, for the card: the workspace
-// the button names, and the rename tick under the step.
+// the button names, the rename tick under the step, and the lead and access
+// its chips show.
 type BecomeOffer struct {
 	Workspace   string `json:"workspace"`
 	RenameTo    string `json:"rename_to,omitempty"`
 	ManagerFrom string `json:"manager_from,omitempty"`
 	ManagerTo   string `json:"manager_to,omitempty"`
+	Lead        string `json:"lead"`
+	Writable    bool   `json:"writable,omitempty"`
+}
+
+// PlacePicture is what the card draws for a linked folder of many projects
+// in place of the reason line's words: the folder and its projects, and where
+// they go (this workspace, or a new one named NewName). Reason stays the
+// accessible sentence (PRD 31).
+type PlacePicture struct {
+	Folder    string `json:"folder"`
+	Count     int    `json:"count"`
+	Noun      string `json:"noun"`
+	Workspace string `json:"workspace"`
+	Becomes   bool   `json:"becomes,omitempty"`
+	NewName   string `json:"new_name,omitempty"`
+}
+
+// placePicture is the card's picture for a linked plan whose catalog offers a
+// place.
+func placePicture(rec Record) *PlacePicture {
+	n, noun := placeCount(rec.Facts)
+	name := rec.PlaceName
+	if name == "" {
+		name = rec.FolderName
+	}
+	return &PlacePicture{Folder: rec.FolderName, Count: n, Noun: noun, Workspace: rec.WorkspaceName,
+		Becomes: rec.BecomeOffered, NewName: name}
 }
 
 // BecomeLinkedPlace is the become press (PRD 7–17). It checks the folder, the

@@ -3984,6 +3984,171 @@ button.folder-agent-card__who-face:focus-visible {
   display: none;
 }
 
+/* A linked folder of many projects, drawn (linked-folder-becomes-place): the
+   folder and its projects as hollow dots, an arrow, and where they go with the
+   dots filled. The host's sentence is the figure's hidden caption. */
+.folder-agent-card__place {
+  margin: 4px 0 10px;
+}
+
+.folder-agent-card__place-tiles {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.folder-agent-card__place-tile {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--hc-line, var(--border-color));
+  border-radius: 8px;
+  background: var(--hc-panel-deep, transparent);
+}
+
+.folder-agent-card__place-tile.is-to {
+  border-color: color-mix(in srgb, var(--hc-amber, var(--primary-color)) 55%, transparent);
+  background: color-mix(in srgb, var(--hc-amber, var(--primary-color)) 9%, transparent);
+}
+
+.folder-agent-card__place-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--hc-ink, var(--cozy-ink));
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.folder-agent-card__place-name > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-agent-card__place-label,
+.folder-agent-card__place-count {
+  color: var(--hc-ink-dim, var(--cozy-ink-dim));
+  font-size: 11px;
+}
+
+.folder-agent-card__place-dots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+}
+
+.folder-agent-card__place-dot {
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--hc-ink-faint, var(--hc-ink-dim, currentColor));
+  border-radius: 2px;
+}
+
+.folder-agent-card__place-dot.is-lit {
+  border-color: var(--hc-amber, var(--primary-color));
+  background: var(--hc-amber, var(--primary-color));
+}
+
+.folder-agent-card__place-count {
+  margin-left: 4px;
+}
+
+.folder-agent-card__place-arrow {
+  flex: 0 0 auto;
+  color: var(--hc-amber, var(--primary-color));
+}
+
+.folder-agent-card__place-kept {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  color: var(--hc-ink-dim, var(--cozy-ink-dim));
+  font-size: 11px;
+}
+
+.folder-agent-card__glyph {
+  display: inline-flex;
+  flex: 0 0 auto;
+  line-height: 0;
+}
+
+.folder-agent-card__icon {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* A chosen place step's outcome as short marks, not a sentence. */
+.folder-agent-card__place-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.folder-agent-card__place-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--hc-line, var(--border-color));
+  border-radius: 999px;
+  color: var(--hc-ink, var(--cozy-ink));
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.folder-agent-card__become-rename {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.folder-agent-card__rename-word {
+  color: var(--hc-ink, var(--cozy-ink));
+}
+
+.folder-agent-card__rename-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--hc-panel-deep, rgba(127, 127, 127, 0.12));
+  color: var(--hc-ink-dim, var(--cozy-ink-dim));
+}
+
+.folder-agent-card__rename-pill strong {
+  color: var(--hc-ink, var(--cozy-ink));
+  font-weight: 600;
+}
+
+@media (max-width: 520px) {
+  .folder-agent-card__place-tiles {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .folder-agent-card__place-arrow {
+    align-self: center;
+    transform: rotate(90deg);
+  }
+}
+
 .folder-agent-card__details-toggle {
   padding: 0;
   border: 0;

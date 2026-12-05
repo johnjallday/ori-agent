@@ -812,13 +812,29 @@ export class WorkspaceDetailPage {
         route + (window.location?.search || '')
       );
     }
-    void this.loadWorkspace();
-    void this.loadDirectories?.();
-    mountWorkspaceFolderAgent(
-      document.getElementById('workspaceFolderAgentReport'),
-      this.workspaceId,
-      { isActive: () => !this._destroyed, presenter: this.commanderPresenter, onOwnPage: true }
-    );
+    const id = this.workspaceId;
+    // The workspace first, then its folders: only the folders' read carries the
+    // anchor (the full read does not), and a newer full read would win over an
+    // older folders' read and leave the page without it.
+    void (async () => {
+      await this.loadWorkspace();
+      await this.loadDirectories?.();
+    })().then(() => {
+      if (this._destroyed || this.workspaceId !== id) return;
+      // The Files tree keeps its own layout: the folder is now the anchored
+      // folder, not a linked one, and its row must say so without a reload.
+      const command = window.workspaceCommand;
+      command?.syncFilesView?.();
+      if (command?.filesView?.controller) {
+        command.filesView.refreshLinks(id);
+        void command.filesView.readLayout();
+      }
+    });
+    mountWorkspaceFolderAgent(document.getElementById('workspaceFolderAgentReport'), id, {
+      isActive: () => !this._destroyed,
+      presenter: this.commanderPresenter,
+      onOwnPage: true
+    });
   }
 
   // noteFolderAgentView hears each view of the folder agent the page already

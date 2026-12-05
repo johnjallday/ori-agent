@@ -140,8 +140,12 @@ func TestBecome_OnlyFolderOffersBecomeFirstWithTheHandOffUnderOtherWays(t *testi
 		t.Fatalf("reason = %q", view.Plan.PlaceReason)
 	}
 	if view.Plan.Become == nil || *view.Plan.Become != (BecomeOffer{Workspace: "Studio", RenameTo: "Ori Music Demo",
-		ManagerFrom: "Studio Manager", ManagerTo: "Ori Music Demo Manager"}) {
+		ManagerFrom: "Studio Manager", ManagerTo: "Ori Music Demo Manager", Lead: "Studio Manager", Writable: true}) {
 		t.Fatalf("become offer = %+v", view.Plan.Become)
+	}
+	if p := view.Plan.Picture; p == nil || *p != (PlacePicture{Folder: "Ori Music Demo", Count: 8, Noun: "songs", Workspace: "Studio",
+		Becomes: true, NewName: "Ori Music Demo"}) {
+		t.Fatalf("picture = %+v", view.Plan.Picture)
 	}
 	alternatives := make([]string, 0, len(view.Plan.Alternatives))
 	for _, a := range view.Plan.Alternatives {
