@@ -57,6 +57,11 @@ func planHomeDisconnect(w *Workspace, t HomeConversionTarget, own string) ([]Dir
 	if _, _, busy := OpenTicket(w); busy {
 		return nil, nil, ErrPromoteActiveWork
 	}
+	// An installation-only binding slot can restore private connection settings.
+	// A review of the visible folder is not consent to drop or carry that slot.
+	if w.WorkspaceLocalConfigID != "" {
+		return nil, nil, ErrHomeConversionAccess
+	}
 	if w.Kind == groupWorkspaceKind || w.ParentID != "" || w.GetStatus() != StatusActive || w.Designation != "" || w.GetAssistantProgramState() != nil || w.GetAssistantProjectLink() != nil || w.Shape() == ShapeImported || w.ProjectPath != "" || w.AllowNativeMCPCLI || w.MissionEnabled || len(w.ScheduledTasks) > 0 || len(w.InstalledCapabilities) > 0 || w.RuntimeState != nil || len(w.SkillBindings) > 0 || len(w.Folders) > 0 || w.SetupWizardProgress != nil || w.PendingPlan != nil || len(w.DynamicAgentRequests) != 0 {
 		return nil, nil, ErrHomeConversionAccess
 	}

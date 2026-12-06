@@ -89,7 +89,7 @@ func TestHomeConversionRefusesUnreviewedState(t *testing.T) {
 		edit func(*Workspace)
 	}{{"running", func(w *Workspace) { w.Tasks[0].Status = TaskStatusInProgress }}, {"waiting", func(w *Workspace) { w.Tasks[0].Status = TaskStatusWaitingForChoice }}, {"extra folder", func(w *Workspace) {
 		w.DirectoryReferences = append(w.DirectoryReferences, DirectoryReference{WorkspaceID: w.ID, ID: "keep", Path: "/unrelated"})
-	}}, {"custom roots", func(w *Workspace) { w.MCPBindings[0].Config["roots"] = []string{"/unrelated"} }}, {"unknown grant", func(w *Workspace) {
+	}}, {"private binding settings", func(w *Workspace) { w.WorkspaceLocalConfigID = "private" }}, {"custom roots", func(w *Workspace) { w.MCPBindings[0].Config["roots"] = []string{"/unrelated"} }}, {"unknown grant", func(w *Workspace) {
 		w.MCPBindings[0].Config[linkedFoldersConfigKey] = map[string]any{"songs": map[string]string{"path": w.DirectoryReferences[1].Path}, "other": map[string]string{"path": ""}}
 	}}, {"changed manager", func(w *Workspace) { w.AgentInstances[0].ID = "new" }}, {"stale version", func(w *Workspace) { w.Version++ }}} {
 		t.Run(tc.name, func(t *testing.T) {
