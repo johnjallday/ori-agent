@@ -72,7 +72,7 @@ func TestPersonalAssistantGraph_Shape(t *testing.T) {
 		"t5-create-trigger": 5, "t5-unattended-run": 5,
 		"t6-orchestrate": 6, "t6-memory": 6,
 		// A weekly quest is in no tier (quests-this-week).
-		FinishTwoTicketsQuestID: 0,
+		ReadThreeBriefsQuestID: 0, FinishTwoTicketsQuestID: 0, ReviewFarmResultsQuestID: 0,
 	}
 	if len(graph.Quests) != len(wantTiers) {
 		t.Fatalf("cohort graph has %d quests, want %d", len(graph.Quests), len(wantTiers))
@@ -212,7 +212,7 @@ func TestPersonalAssistantGraph_RetiredQuestsKeepHistoryWithoutMissionsOrRewards
 			visible = append(visible, q.ID)
 		}
 	}
-	want := []string{MeetAssistantQuestID, SecondBrainQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID, CaptureFirstNoteQuestID, SaveFirstJournalQuestID, GiveProjectQuestID, ScanRecentAppsQuestID, AddWeatherQuestID, FinishTwoTicketsQuestID}
+	want := []string{MeetAssistantQuestID, SecondBrainQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID, CaptureFirstNoteQuestID, SaveFirstJournalQuestID, GiveProjectQuestID, ScanRecentAppsQuestID, AddWeatherQuestID, ReadThreeBriefsQuestID, FinishTwoTicketsQuestID, ReviewFarmResultsQuestID}
 	if strings.Join(visible, ",") != strings.Join(want, ",") {
 		t.Fatalf("visible quests = %v, want %v", visible, want)
 	}

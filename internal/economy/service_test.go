@@ -724,9 +724,52 @@ func TestQuestCraftCoversBothKinds(t *testing.T) {
 // The weekly payout is pinned so a change to it is always a decision (D11: 5
 // Craft each, at most 15 a week once all three ship).
 func TestWeeklyQuestTotalIsPinned(t *testing.T) {
-	const want int64 = 5
+	const want int64 = 15
 	if got := WeeklyQuestTotal(); got != want {
 		t.Fatalf("weekly quests pay %d a week, pinned at %d", got, want)
+	}
+}
+
+// Opening a Farm's result that collects new runs is a review of its results;
+// opening it again, with nothing new, is not (quests-this-week FR33, FR37).
+func TestOnlyANewCollectionIsAFarmReview(t *testing.T) {
+	ctx := context.Background()
+	service, _, tasks := newService(t)
+	tasks.farms = []FarmTask{{WorkspaceID: "ws1", TaskID: "task-1", Name: "Inbox triage",
+		Schedule:        &workspace.ScheduleConfig{Type: workspace.ScheduleDaily, TimeOfDay: "09:00"},
+		ScheduleEnabled: true}}
+	var reviews []string
+	service.SetOnHarvestBanked(func(workspaceID, taskID string, banked int) {
+		reviews = append(reviews, workspaceID+"/"+taskID)
+		if banked != 2 {
+			t.Errorf("banked = %d, want 2", banked)
+		}
+	})
+
+	if _, err := service.BankPendingForTask(ctx, "ws1", "task-1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(reviews) != 0 {
+		t.Fatalf("a Farm with nothing new to open was a review: %v", reviews)
+	}
+	service.HandleEvent(taskCompleted("run-1", true))
+	service.HandleEvent(taskCompleted("run-2", true))
+	farms, err := service.Farms(ctx)
+	if err != nil || len(farms) != 1 || farms[0].PendingHarvest != 2 {
+		t.Fatalf("farms = %+v, %v; want one Farm with two runs to open", farms, err)
+	}
+	for range 2 {
+		if _, err := service.BankPendingForTask(ctx, "ws1", "task-1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(reviews) != 1 || reviews[0] != "ws1/task-1" {
+		t.Fatalf("reviews = %v, want the one collection", reviews)
+	}
+	var off *Service
+	off.SetOnHarvestBanked(func(string, string, int) {})
+	if _, err := off.Farms(ctx); err == nil {
+		t.Fatal("a nil service listed Farms")
 	}
 }
 

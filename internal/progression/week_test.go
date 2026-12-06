@@ -315,6 +315,72 @@ func TestWeeklyQuest_ShownOnlyWhereItApplies(t *testing.T) {
 	}
 }
 
+// The three weekly quests (D11): each shown only to someone who can do it, in
+// the mockup's order, with its own target and link (FR37, FR38).
+func TestWeeklyQuests_TheThreeAndWhoTheyApplyTo(t *testing.T) {
+	clock := &weekClock{at: time.Date(2026, 12, 2, 10, 0, 0, 0, time.Local)}
+	mission := MissionContext{}
+	engine := New(&fakeStore{},
+		WithGraph(PersonalAssistantGraph()),
+		WithClock(clock.now),
+		WithMissionContext(func() MissionContext { return mission }),
+	)
+	weeklyIDs := func() []string {
+		var ids []string
+		for _, q := range engine.Status().Missions {
+			if q.Section == SectionThisWeek {
+				ids = append(ids, q.ID)
+			}
+		}
+		return ids
+	}
+	if ids := weeklyIDs(); len(ids) != 0 || engine.Status().Week != nil {
+		t.Fatalf("no HQ, no workspace, no Farm: weekly quests %v", ids)
+	}
+
+	// An HQ: only the brief quest, linked to the Daily Brief station.
+	mission.DailyBriefURL = "/workspaces/hq?station=daily-brief"
+	if ids := weeklyIDs(); len(ids) != 1 || ids[0] != ReadThreeBriefsQuestID {
+		t.Fatalf("with an HQ: %v", ids)
+	}
+	briefs := weeklyView(t, engine, ReadThreeBriefsQuestID)
+	if briefs.Target != 3 || briefs.ActionURL != mission.DailyBriefURL || briefs.Title != "Read three Daily Briefs" {
+		t.Fatalf("brief quest = %+v", briefs)
+	}
+
+	// A Farm with nothing new to open: the quest shows, with nothing to press.
+	mission.HasFarm, mission.CanRunTickets = true, true
+	if ids := weeklyIDs(); len(ids) != 3 || ids[0] != ReadThreeBriefsQuestID || ids[1] != FinishTwoTicketsQuestID || ids[2] != ReviewFarmResultsQuestID {
+		t.Fatalf("everything applies: %v", ids)
+	}
+	farm := weeklyView(t, engine, ReviewFarmResultsQuestID)
+	if farm.Target != 1 || farm.ActionURL != "" {
+		t.Fatalf("a Farm with nothing new = %+v", farm)
+	}
+	mission.FarmResultURL = "/workspaces/news?result=1&task=t1"
+	if farm := weeklyView(t, engine, ReviewFarmResultsQuestID); farm.ActionURL != mission.FarmResultURL {
+		t.Fatalf("a Farm with new results links %q", farm.ActionURL)
+	}
+	if week := engine.Status().Week; week == nil || week.Total != 3 || week.Earned != 0 {
+		t.Fatalf("week = %+v", week)
+	}
+
+	// One review finishes the Farm quest; three different briefs the brief one.
+	engine.RecordWeeklyAct(ReviewFarmResultsQuestID, "t1@1")
+	for _, day := range []string{"hq/2026-11-30", "hq/2026-12-01", "hq/2026-12-01", "hq/2026-12-02"} {
+		engine.RecordWeeklyAct(ReadThreeBriefsQuestID, day)
+	}
+	if farm := weeklyView(t, engine, ReviewFarmResultsQuestID); farm.Status != StatusCompleted || farm.Progress != 1 {
+		t.Fatalf("a reviewed Farm = %+v", farm)
+	}
+	if briefs := weeklyView(t, engine, ReadThreeBriefsQuestID); briefs.Status != StatusCompleted || briefs.Progress != 3 {
+		t.Fatalf("three different briefs = %+v", briefs)
+	}
+	if week := engine.Status().Week; week.Earned != 2 || week.Total != 3 {
+		t.Fatalf("week = %+v", week)
+	}
+}
+
 // Reset Getting Started reopens the firsts but keeps this week's acts: the
 // Craft paid for the week is kept, so a reopened row could never pay again.
 func TestWeeklyQuest_ResetKeepsTheWeek(t *testing.T) {

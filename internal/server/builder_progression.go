@@ -4,8 +4,10 @@ import (
 	"context"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/dailybrief"
+	"github.com/johnjallday/ori-agent/internal/dailybriefhttp"
 	"github.com/johnjallday/ori-agent/internal/economy"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
@@ -122,6 +124,31 @@ func countHandRunTicket(engine *progression.Engine, ev workspace.Event) bool {
 	return ok && engine.RecordWeeklyAct(progression.FinishTwoTicketsQuestID, taskID)
 }
 
+// countBriefRead records a brief shown in the HQ's Daily Brief panel toward
+// Read three Daily Briefs. The act is the brief, named by its HQ and the day it
+// is for, so reading one day's brief again counts nothing more (FR33).
+func countBriefRead(engine *progression.Engine, seen dailybriefhttp.BriefSeen) bool {
+	day := strings.TrimSpace(seen.LocalDate)
+	if day == "" {
+		day = strings.TrimSpace(seen.RevisionID)
+	}
+	if day == "" {
+		return false
+	}
+	return engine.RecordWeeklyAct(progression.ReadThreeBriefsQuestID, strings.TrimSpace(seen.WorkspaceID)+"/"+day)
+}
+
+// countFarmReview records a Farm's new results opened toward Review a Farm's
+// results. Each collection is its own review: what it collected cannot be
+// collected again.
+func countFarmReview(engine *progression.Engine, taskID string, at time.Time) bool {
+	taskID = strings.TrimSpace(taskID)
+	if taskID == "" {
+		return false
+	}
+	return engine.RecordWeeklyAct(progression.ReviewFarmResultsQuestID, taskID+"@"+at.UTC().Format(time.RFC3339Nano))
+}
+
 // starterMissionsReconcileKey names the one-time grandfathering pass for the
 // starter missions. Never change it: a new key re-runs the pass.
 const starterMissionsReconcileKey = "starter-missions-v1"
@@ -226,11 +253,25 @@ func (b *ServerBuilder) completeProgressionWiring() {
 	// is not displayed there. A hired assistant is still required, as it was
 	// when Today was the trigger: a brief in an HQ with no assistant must not
 	// complete a mission that is locked until the hire.
+	//
+	// The same report counts the brief toward Read three Daily Briefs, by the
+	// day it is for, so one day's brief read again counts once
+	// (quests-this-week FR33, FR37).
 	if b.dailyBriefHandler != nil {
-		b.dailyBriefHandler.SetOnBriefSeen(func(string) {
+		b.dailyBriefHandler.SetOnBriefSeen(func(seen dailybriefhttp.BriefSeen) {
 			if b.assistantHired() {
 				engine.Complete(progression.FirstBriefQuestID)
 			}
+			countBriefRead(engine, seen)
+		})
+	}
+	// Review a Farm's results: opening a Farm's result that collected new runs
+	// (FR37). A result with nothing new to collect is not a review, and the
+	// economy does not report it.
+	if b.economyService != nil {
+		b.economyService.SetOnHarvestBanked(func(_, taskID string, _ int) {
+			b.weeklyFarms.forget()
+			countFarmReview(engine, taskID, time.Now())
 		})
 	}
 	// Set up your notes: a connected notes folder completes it, observed on the

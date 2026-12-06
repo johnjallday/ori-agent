@@ -95,6 +95,9 @@ func (b *ServerBuilder) starterMissionContext() progression.MissionContext {
 	// Finish two tickets applies to someone with a workspace where a ticket can
 	// be run (quests-this-week FR38), read from the folder store's cache.
 	mission.CanRunTickets = canRunTickets(b.starterWorkspaces())
+	// Review a Farm's results applies to someone with a Farm, and links to the
+	// one with new results to open.
+	mission.HasFarm, mission.FarmResultURL = b.weeklyFarmContext(ctx)
 
 	// See what your assistant found resolves from the latest folder workspace's
 	// first look. It is read only while the mission is open: once it is done or

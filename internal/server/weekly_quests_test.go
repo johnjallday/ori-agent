@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/dailybriefhttp"
 	"github.com/johnjallday/ori-agent/internal/economy"
 	"github.com/johnjallday/ori-agent/internal/progression"
+	"github.com/johnjallday/ori-agent/internal/userprofile"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -190,6 +193,135 @@ func TestWeeklyQuests_OnlyHandRunTicketsCount(t *testing.T) {
 	}
 	if countHandRunTicket(engine, handRun("task-a", "run-2", false)) {
 		t.Fatal("the same ticket counted twice in a week")
+	}
+}
+
+// Read three Daily Briefs counts briefs by the day each is for: the same day's
+// brief read again counts once, and three different days finish it (FR33).
+func TestWeeklyQuests_BriefReadsCountOncePerDay(t *testing.T) {
+	engine := progression.New(nil, progression.WithGraph(progression.PersonalAssistantGraph()))
+	seen := func(day, revision string) dailybriefhttp.BriefSeen {
+		return dailybriefhttp.BriefSeen{UserID: "local", WorkspaceID: "hq", RevisionID: revision, LocalDate: day}
+	}
+	if !countBriefRead(engine, seen("2026-12-01", "rev-1")) {
+		t.Fatal("the first brief did not count")
+	}
+	// The same day's brief, opened again or regenerated, is the same brief.
+	if countBriefRead(engine, seen("2026-12-01", "rev-1")) || countBriefRead(engine, seen("2026-12-01", "rev-2")) {
+		t.Fatal("one day's brief counted twice")
+	}
+	if countBriefRead(engine, seen("", "")) {
+		t.Fatal("a report naming no brief counted")
+	}
+	// With no date, the revision names the brief.
+	if !countBriefRead(engine, seen("", "rev-9")) {
+		t.Fatal("a brief named only by its revision did not count")
+	}
+	if !countBriefRead(engine, seen("2026-12-02", "rev-3")) {
+		t.Fatal("a second day's brief did not count")
+	}
+}
+
+// The panel's report counts toward Read three Daily Briefs on the real server,
+// once per brief, and still finishes Read your first Daily Brief exactly as
+// before (quests-this-week 2.0 boundary).
+func TestWeeklyQuests_RealServerCountsABriefAndKeepsTheFirst(t *testing.T) {
+	builder, handler := newDailyBriefTestServer(t)
+	engine := builder.progressionEngine
+	if rec := postMeetAssistantHire(t, handler); rec.Code != http.StatusCreated {
+		t.Fatalf("hire status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	state := activateTestRelationshipWithHQ(t, builder, handler, userprofile.LocalUserID)
+	quest := missionIn(getProgression(t, handler), progression.ReadThreeBriefsQuestID)
+	if quest == nil || quest.Progress != 0 || quest.Target != 3 || quest.ActionURL == "" {
+		t.Fatalf("with an HQ the brief quest = %+v", quest)
+	}
+	generateTestBrief(t, builder, state.HQWorkspaceID)
+	before := craftBalance(t, builder)
+
+	for range 2 {
+		if !postBriefSeen(t, handler) {
+			t.Fatal("the panel's report was refused")
+		}
+	}
+	if !engine.HasCompleted(progression.FirstBriefQuestID) {
+		t.Fatal("Read your first Daily Brief no longer completes from the panel")
+	}
+	if got := craftBalance(t, builder) - before; got != economy.CraftPerStarterQuest {
+		t.Fatalf("the brief paid %d Craft, want the first's %d alone", got, economy.CraftPerStarterQuest)
+	}
+	if quest := missionIn(getProgression(t, handler), progression.ReadThreeBriefsQuestID); quest == nil || quest.Progress != 1 || quest.Status != progression.StatusAvailable {
+		t.Fatalf("one brief shown twice = %+v, want 1 of 3", quest)
+	}
+}
+
+// Review a Farm's results on the real server: shown only with a Farm, linked
+// to the Farm with new results, finished by opening them through the harvest
+// endpoint, and not by opening a result with nothing new (FR33, FR37, FR38).
+func TestWeeklyQuests_RealServerReviewsAFarm(t *testing.T) {
+	builder, handler := newDailyBriefTestServer(t)
+	ctx := context.Background()
+	if quest := missionIn(getProgression(t, handler), progression.ReviewFarmResultsQuestID); quest != nil {
+		t.Fatalf("a profile with no Farm shows the Farm quest: %+v", quest)
+	}
+
+	farmWS := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "News"})
+	farmWS.ID, farmWS.FolderSlug, farmWS.OwnerUserID = "news", "news", "local"
+	farmWS.Tasks = []workspace.Task{{
+		ID: "digest", WorkspaceID: "news", Description: "Morning digest", Status: workspace.TaskStatusPending,
+		Schedule:        &workspace.ScheduleConfig{Type: workspace.ScheduleDaily, TimeOfDay: "08:00"},
+		ScheduleEnabled: true,
+	}}
+	if err := builder.workspaceStore.Save(farmWS); err != nil {
+		t.Fatalf("save Farm workspace: %v", err)
+	}
+	builder.weeklyFarms.forget()
+	quest := missionIn(getProgression(t, handler), progression.ReviewFarmResultsQuestID)
+	if quest == nil || quest.Target != 1 || quest.ActionURL != "" || quest.Status != progression.StatusAvailable {
+		t.Fatalf("a Farm with nothing new to open = %+v", quest)
+	}
+
+	harvest := func() int {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/economy/harvest", strings.NewReader(`{"workspace_id":"news","task_id":"digest"}`))
+		req.Header.Set("Content-Type", "application/json")
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("harvest status=%d body=%s", rec.Code, rec.Body.String())
+		}
+		var got struct {
+			Banked int `json:"banked"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &got)
+		return got.Banked
+	}
+	// Nothing new to open: not a review.
+	if banked := harvest(); banked != 0 {
+		t.Fatalf("banked %d with nothing pending", banked)
+	}
+	if quest := missionIn(getProgression(t, handler), progression.ReviewFarmResultsQuestID); quest.Status != progression.StatusAvailable {
+		t.Fatalf("opening a Farm with nothing new finished the quest: %+v", quest)
+	}
+
+	if _, err := builder.economyStore.AddPending(ctx, economy.PendingRun{TaskID: "digest", WorkspaceID: "news", RunKey: "run-1"}); err != nil {
+		t.Fatalf("add pending run: %v", err)
+	}
+	builder.weeklyFarms.forget()
+	quest = missionIn(getProgression(t, handler), progression.ReviewFarmResultsQuestID)
+	if quest.ActionURL != "/workspaces/news?result=1&task=digest" {
+		t.Fatalf("the Farm quest links %q, want the Farm's result", quest.ActionURL)
+	}
+	before := craftBalance(t, builder)
+	if banked := harvest(); banked != 1 {
+		t.Fatalf("banked %d, want the one new run", banked)
+	}
+	quest = missionIn(getProgression(t, handler), progression.ReviewFarmResultsQuestID)
+	if quest.Status != progression.StatusCompleted || quest.Progress != 1 {
+		t.Fatalf("after opening new results: %+v", quest)
+	}
+	harvest()
+	if got := craftBalance(t, builder) - before; got != economy.CraftPerWeeklyQuest {
+		t.Fatalf("the review paid %d Craft, want %d once", got, economy.CraftPerWeeklyQuest)
 	}
 }
 

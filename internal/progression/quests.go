@@ -162,6 +162,12 @@ type MissionContext struct {
 	// CanRunTickets is true when the person has a workspace with an agent, where
 	// a ticket can be run. Finish two tickets cannot apply without one (FR38).
 	CanRunTickets bool
+	// HasFarm is true when the person has at least one Farm. Review a Farm's
+	// results cannot apply without one (FR38).
+	HasFarm bool
+	// FarmResultURL opens the results of a Farm that has something new to open,
+	// or is "" when no Farm has. The server builds it from the Farm's workspace.
+	FarmResultURL string
 }
 
 // hqQuestsLink opens the HQ's Quests panel on path, or is "" without an HQ.
@@ -646,14 +652,39 @@ func PersonalAssistantGraph() Graph {
 			},
 		},
 		// This week (quests-this-week FR30-FR38): each can be finished once a
-		// week, pays once that week, and is open again on Monday.
+		// week, pays once that week, and is open again on Monday. Each is shown
+		// only to someone who can do it (FR38). Order follows the mockup.
+		{
+			// Counted where the Daily Brief panel reports a brief shown, by the
+			// day the brief is for. The brief is read in the HQ, so it needs one.
+			ID: ReadThreeBriefsQuestID, Order: 1, Weekly: &WeeklyGoal{Target: 3},
+			Applies:     func(ctx MissionContext) bool { return strings.TrimSpace(ctx.DailyBriefURL) != "" },
+			Title:       "Read three Daily Briefs",
+			Why:         "Three different days' briefs, read in your HQ this week.",
+			ActionLabel: "Open Daily Brief",
+			Resolve: func(ctx MissionContext) MissionPresentation {
+				return MissionPresentation{ActionURL: strings.TrimSpace(ctx.DailyBriefURL)}
+			},
+		},
 		{
 			// Counted where the economy pays a hand-run ticket's Craft: the
 			// server records each such ticket here, and a Farm's run is not one.
-			ID: FinishTwoTicketsQuestID, Order: 1, Weekly: &WeeklyGoal{Target: 2},
+			ID: FinishTwoTicketsQuestID, Order: 2, Weekly: &WeeklyGoal{Target: 2},
 			Applies: func(ctx MissionContext) bool { return ctx.CanRunTickets },
 			Title:   "Finish two tickets",
 			Why:     "Two different tickets you start yourself, finished this week. A Farm's runs do not count.",
+		},
+		{
+			// Counted where opening a Farm's result collects its Harvest: only a
+			// result with something new to collect is a review.
+			ID: ReviewFarmResultsQuestID, Order: 3, Weekly: &WeeklyGoal{Target: 1},
+			Applies:     func(ctx MissionContext) bool { return ctx.HasFarm },
+			Title:       "Review a Farm's results",
+			Why:         "Open a Farm's new results this week.",
+			ActionLabel: "Open results",
+			Resolve: func(ctx MissionContext) MissionPresentation {
+				return MissionPresentation{ActionURL: strings.TrimSpace(ctx.FarmResultURL)}
+			},
 		},
 		// Retired objectives sit on tier 3 or later, so they never affect the
 		// visible tier.

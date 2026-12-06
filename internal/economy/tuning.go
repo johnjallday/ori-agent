@@ -101,7 +101,9 @@ const CraftPerWeeklyQuest int64 = 5
 // internal/progression/week.go. They are paid by AwardWeeklyQuestCraft, never
 // by AwardQuestCraft, which pays a quest once for ever.
 var weeklyQuests = map[string]int64{
-	"week-finish-two-tickets": CraftPerWeeklyQuest,
+	"week-read-three-briefs":   CraftPerWeeklyQuest,
+	"week-finish-two-tickets":  CraftPerWeeklyQuest,
+	"week-review-farm-results": CraftPerWeeklyQuest,
 }
 
 // WeeklyQuestCraft reports what a weekly quest pays in a week, and whether it

@@ -292,7 +292,10 @@ type ServerBuilder struct {
 	progressionHandler *progressionhttp.Handler
 	// progressionNow is the quest engine's clock, which says what week the
 	// weekly quests are in. Nil is time.Now; tests set it before Build.
-	progressionNow          func() time.Time
+	progressionNow func() time.Time
+	// weeklyFarms keeps, briefly, what Review a Farm's results read about the
+	// person's Farms (weekly_farms.go).
+	weeklyFarms             weeklyFarms
 	learningMissions        *learningmissions.Service
 	learningMissionsHandler *learningMissionHandler
 

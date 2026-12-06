@@ -17,6 +17,14 @@ const (
 	// person started by hand, finished in the same week (FR37). A Farm's run
 	// does not count.
 	FinishTwoTicketsQuestID = "week-finish-two-tickets"
+	// ReadThreeBriefsQuestID is "Read three Daily Briefs": three different
+	// days' briefs shown in the HQ's Daily Brief station in the same week
+	// (FR37). The same day's brief read again counts once.
+	ReadThreeBriefsQuestID = "week-read-three-briefs"
+	// ReviewFarmResultsQuestID is "Review a Farm's results": a Farm's new
+	// results opened, which is what collects their Harvest. Opening one with
+	// nothing new does not count (FR33).
+	ReviewFarmResultsQuestID = "week-review-farm-results"
 )
 
 // WeeklyGoal makes a quest one that can be finished once a week: it is done for
