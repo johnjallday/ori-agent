@@ -1,0 +1,221 @@
+import { expect, test, type APIResponse } from '@playwright/test';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync, readdirSync, realpathSync, mkdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { tmpdir } from 'node:os';
+import { installLocalCdn } from './helpers/offline-cdn';
+
+const sandbox = process.env.ORI_HOME_FIRST_SANDBOX;
+test.skip(!sandbox, 'requires a fresh isolated demo with the reviewed Music and REAPER providers');
+const evidence = 'tasks/evidence-music-home-first';
+async function ok(response: APIResponse) {
+  expect(response.ok(), await response.text()).toBeTruthy();
+  return response.json();
+}
+function manifest(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true })
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .flatMap(f =>
+      f.isDirectory()
+        ? manifest(join(dir, f.name)).map(n => f.name + '/' + n)
+        : [
+            f.name +
+              ':' +
+              createHash('sha256')
+                .update(readFileSync(join(dir, f.name)))
+                .digest('hex')
+          ]
+    );
+}
+
+test('review the same workspace, list the songs, and give just one a workspace', async ({
+  page,
+  request
+}) => {
+  test.setTimeout(240_000);
+  page.setDefaultTimeout(15_000);
+  const root = realpathSync(sandbox!);
+  expect(relative(realpathSync(tmpdir()), root)).toMatch(/^ori-home-first\.[^/]+$/);
+  mkdirSync(evidence, { recursive: true });
+  const path = join(root, 'fixture', 'Ori Music Demo');
+  const before = manifest(path);
+  const post = async (url: string, data: unknown = {}) => ok(await request.post(url, { data }));
+  const get = async (url: string) => ok(await request.get(url));
+  const intake = async (name: string, folder = path) => {
+    const a = '/api/personal-assistant/folder-agent';
+    const picked = await post('/api/folder-picker/select-path', { path: folder });
+    const { card } = await post(a + '/choose', { selection_token: picked.selection_token });
+    const { folder_agent: started } = await post(a + '/start', {
+      choice_token: card.choice_token,
+      hire: {
+        name,
+        provider: 'claude',
+        model: process.env.ORI_HOME_FIRST_MODEL || 'claude-sonnet-4-6'
+      }
+    });
+    const base = `${a}/${started.workspace_id}`;
+    await expect
+      .poll(async () => (await get(base)).folder_agent.state, { timeout: 100_000 })
+      .toBe('reported');
+    const report = (await get(base)).folder_agent;
+    if (report.premise?.state === 'asked') await post(base + '/premise', { answer: 'confirmed' });
+    return { id: started.workspace_id, route: started.route || report.route, base };
+  };
+  const home = await intake('Demo Manager');
+  const notes = `/api/workspaces/${home.id}/notes`;
+  const { note } = await post(notes, {
+    name: 'Mix notes',
+    content: 'Keep the original drum take.'
+  });
+  const program = `/api/workspaces/${home.id}/assistant-program`;
+  const library = program + '/library';
+  await installLocalCdn(page);
+  await page.goto(home.route);
+  let review = page.getByRole('button', { name: 'Review Home setup', exact: true }).last();
+  if (!(await review.isVisible())) {
+    const close = page.getByRole('button', { name: 'Close personal assistant', exact: true });
+    if (await close.isVisible()) await close.click();
+    await page.getByRole('button', { name: 'Open in chat', exact: true }).click();
+  }
+  review = page
+    .locator('.folder-agent-card:visible')
+    .getByRole('button', { name: 'Review Home setup', exact: true })
+    .last();
+  await review.waitFor();
+  const card = page
+    .locator(`article.folder-agent-card--report[data-workspace-id="${home.id}"]:visible`)
+    .last();
+  await card.getByRole('button', { name: 'Not now', exact: true }).click();
+  expect((await get(program)).is_station).not.toBe(true);
+  await review.click();
+  await expect(card).toContainText('Disconnect');
+  await card.screenshot({ path: join(evidence, 'review-home.png') });
+  const confirmed = page.waitForResponse(r => r.url().endsWith('/music-home/confirm'));
+  await card.getByRole('button', { name: 'Disconnect folder and set up Home' }).click();
+  const response = await confirmed;
+  expect(response.ok()).toBe(true);
+  const token = response.request().postDataJSON().review_token;
+  expect((await post(home.base + '/music-home/confirm', { review_token: token })).route).toBe(
+    home.route
+  );
+  await expect(page.locator('[data-shelf-view="songs"]')).toBeVisible();
+  expect((await get(program)).is_station).toBe(true);
+  expect(
+    (await get(`${notes}/${note.id}`)).content ?? (await get(`${notes}/${note.id}`)).note?.content
+  ).toContain('original drum');
+  expect((await get(library + '/roots')).initialized).toBe(false);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Music Production Home' })).toBeVisible();
+  const init = await post(library + '/initialize/review');
+  await post(library + '/initialize/commit', {
+    review_token: init.token,
+    idempotency_key: randomUUID(),
+    confirm: true
+  });
+  const href = await page
+    .getByRole('link', { name: 'Review library folders' })
+    .getAttribute('href');
+  const offer = new URL(href!, page.url()).searchParams.get('folder_offer_id');
+  expect(offer).toBeTruthy();
+  const pick = await post(library + '/roots/pick-offer', { offer_id: offer });
+  const rootReview = await post(library + '/roots/review', {
+    selection_token: pick.selection_token,
+    if_revision: (await get(library + '/roots')).revision
+  });
+  expect(realpathSync(rootReview.root_path)).toBe(path);
+  expect(rootReview.includes_scan).toBe(false);
+  await post(library + '/roots/commit', {
+    review_token: rootReview.token,
+    idempotency_key: randomUUID(),
+    confirm: true
+  });
+  const roots = await get(library + '/roots');
+  const scanner = library + '/roots/' + roots.roots[0].id;
+  expect(roots.roots[0].last_scan).toBeFalsy();
+  const list = async (branch = '') => {
+    let reviewed: any;
+    await expect(async () => {
+      const { revision } = await get(library + '/roots');
+      const scope = branch
+        ? (await get(scanner + '/scopes?if_revision=' + revision)).rows.find(
+            (r: any) => r.relative_folder === branch
+          )?.id
+        : '';
+      if (branch) expect(scope).toBeTruthy();
+      const extra = scope ? { scope_id: scope } : {};
+      reviewed = await post(scanner + '/scans/review', { if_revision: revision, ...extra });
+      expect(reviewed.includes_scan).toBe(true);
+      const receipt = await post(scanner + '/scans/commit', {
+        review_token: reviewed.token,
+        confirm: true,
+        idempotency_key: randomUUID(),
+        ...extra
+      });
+      expect(receipt.status).toBe('complete');
+    }).toPass({ timeout: 20_000 });
+  };
+  await list();
+  await list('Albums');
+  await list('Picker Songs');
+  await page.goto(home.route);
+  await expect(page.locator('[data-shelf-count]')).toHaveText('8 songs · 0 song workspaces');
+  await page.locator('[data-library-row-action]').first().waitFor();
+  await page.screenshot({ path: join(evidence, 'shelf-before.png') });
+  const counts = await get(library + '/projects?folder_sections=1&group=folder&page_size=25');
+  expect(counts.groups.map((r: any) => [r.label, r.count])).toEqual([
+    ['Albums', 6],
+    ['Picker Songs', 2]
+  ]);
+  const setup = page.getByRole('button', { name: 'Set up workspace: Album-1', exact: true });
+  await setup.click();
+  const sheet = page.locator(`[data-library-sheet="${home.id}"]`);
+  await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
+  expect((await get(library + '/projects?connection=connected&page_size=1')).total).toBe(0);
+  await setup.click();
+  await sheet.getByRole('button', { name: /Put 1 on the map/ }).click();
+  await sheet.screenshot({ path: join(evidence, 'review-one-song.png') });
+  await sheet.getByRole('button', { name: 'Put on the map', exact: true }).click();
+  await expect(sheet.locator('[data-sheet-result].is-complete')).toHaveCount(1, {
+    timeout: 60_000
+  });
+  await page.reload();
+  await expect(page.locator('[data-shelf-count]')).toHaveText('8 songs · 1 song workspace');
+  await page.screenshot({ path: join(evidence, 'shelf-after.png') });
+  await page.getByRole('button', { name: 'Open workspace: Album-1', exact: true }).click();
+  await expect(page).not.toHaveURL(new RegExp(home.route + '$'));
+  const linked = await get(library + '/projects?connection=connected&page_size=8');
+  expect(linked.rows.map((r: any) => r.name)).toEqual(['Album-1']);
+  await expect(page.locator('body')).toHaveAttribute(
+    'data-workspace-id',
+    linked.rows[0].workspace_id
+  );
+  await page.goto(home.route);
+  await page.getByRole('link', { name: 'Workspaces', exact: true }).click();
+  await expect(
+    page.getByRole('button', { name: 'Open workspace: Album-1', exact: true })
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: /Set up workspace:/ })).toHaveCount(0);
+  // A second recognized folder goes to this existing Home by root review
+  // only. Its workspace and manager stay put; none of its songs are listed.
+  const other = await intake('Second Manager', join(root, 'second', 'Ori Music Demo'));
+  const reviewAdd = await post(other.base + '/music-home/review');
+  expect(reviewAdd.action).toBe('Add folder to existing Home');
+  await post(other.base + '/music-home/confirm', { review_token: reviewAdd.token });
+  expect((await get(`/api/workspaces/${other.id}/assistant-program`)).is_station).not.toBe(true);
+  const savedOther = JSON.parse(
+    readFileSync(
+      join(root, 'workspace-staging', other.route.split('/').pop()!, 'workspace.json'),
+      'utf8'
+    )
+  );
+  expect(savedOther.id).toBe(other.id);
+  expect(savedOther.parent_id || '').toBe('');
+  expect(savedOther.shared_data.entry_agent_name).toBe('Second Manager');
+  const added = (await get(library + '/roots')).roots.find(
+    (r: any) => r.path === join(root, 'second', 'Ori Music Demo')
+  );
+  expect(added).toBeTruthy();
+  expect(added.last_scan).toBeFalsy();
+  expect((await get(library + '/summary')).kept).toBe(8);
+  expect(manifest(path)).toEqual(before);
+});
