@@ -4,8 +4,6 @@ import (
 	"testing"
 	"time"
 	_ "time/tzdata" // the daylight-saving cases need real zones on any machine
-
-	"github.com/johnjallday/ori-agent/internal/types"
 )
 
 // weekClock is a movable clock for the weekly tests.
@@ -431,5 +429,4 @@ func TestWeeklyQuest_PrunesOldWeeks(t *testing.T) {
 	if want := weeklyActKey(FinishTwoTicketsQuestID, "2026-11-30", "new"); len(keys) != 1 || keys[0] != want {
 		t.Fatalf("saved acts = %v, want only %s", keys, want)
 	}
-	var _ types.ProgressionState = store.state
 }
