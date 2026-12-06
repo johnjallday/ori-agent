@@ -52,7 +52,8 @@ test(
     const card = page.locator('.folder-agent-card--report:visible').last();
     const home = card.locator('input[data-step-handle="music-production-home"]');
     if (await home.count()) await home.check();
-    // The Home is the other shape in the choice above the plan.
+    // Ori's own plan chooses the Home; an agent's plan that chose the group
+    // leaves it as the other shape above the plan.
     else await card.locator('[data-alt-step="music-production-home"]').click();
     const branches = card.getByRole('group', { name: 'Folders to review' });
     await expect(branches.getByRole('checkbox', { name: /Albums/ })).toBeChecked();
