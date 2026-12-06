@@ -1408,8 +1408,8 @@ function outcomeItems(actions) {
 }
 
 // restatesTitle is a line that only says its step's title over again, as the
-// words of a step's one action do ("Connects REAPER tools to X" under "Connect
-// REAPER tools to X"): the same words but for the verb's ending.
+// words of a step's one action do ("Connects the tools to X" under "Connect
+// the tools to X"): the same words but for the verb's ending.
 function restatesTitle(title, line) {
   const words = value =>
     String(value || '')
