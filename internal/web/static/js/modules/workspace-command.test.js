@@ -5850,6 +5850,179 @@ test('Calendar Ops panel offers setup/finish-setup/open actions and shows a part
   assert.match(html, /data-cmd-modal-action="refresh-calendar-ops"/);
 });
 
+// The station's own connection to the calendars on this Mac (FR23-FR30).
+function macStationFetch(routes) {
+  const calls = [];
+  const fetch = async (url, init = {}) => {
+    const method = init.method || 'GET';
+    calls.push(method + ' ' + url + (init.body && init.body !== '{}' ? ' ' + init.body : ''));
+    const handler = routes[method + ' ' + url];
+    const body = typeof handler === 'function' ? handler(init) : handler;
+    if (body === undefined) return { ok: false, status: 404, json: async () => ({}) };
+    return { ok: true, status: 200, json: async () => body };
+  };
+  return { calls, fetch };
+}
+
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+function macPortal(overrides = {}) {
+  return {
+    workspaceID: 'hq-1',
+    status: 'ready',
+    hasWorkspace: false,
+    calendarWorkspaceID: '',
+    calendarWorkspaceSlug: '',
+    source: '',
+    macOffered: true,
+    state: '',
+    nextMeeting: null,
+    eventCount: 0,
+    conflictCount: 0,
+    dataGap: false,
+    error: '',
+    ...overrides
+  };
+}
+
+test('Calendar station on a Mac: Connect calendar asks once, shows the card, and Use these saves the ticks', async () => {
+  const originalFetch = globalThis.fetch;
+  let summary = { has_workspace: false, mac_offered: true, event_count: 0, conflict_count: 0 };
+  const stub = macStationFetch({
+    'POST /api/calendar-ops/setup/mac-access': { access: 'allowed' },
+    'GET /api/calendar-ops/mac-calendars': {
+      access: 'allowed',
+      connected: false,
+      calendars: [
+        { id: 'home', name: 'Home', account_name: 'iCloud', ticked: true },
+        { id: 'bdays', name: 'Birthdays', account_name: 'iCloud', birthdays: true, ticked: false },
+        { id: 'work', name: 'Meetings', account_name: 'Work', ticked: true }
+      ]
+    },
+    'PUT /api/calendar-ops/mac-connection': () => {
+      summary = {
+        source: 'mac',
+        state: 'ready',
+        event_count: 3,
+        conflict_count: 1,
+        next_meeting: { title: 'Standup', start_time: '2026-12-07T09:00:00Z' }
+      };
+      return { connected: true };
+    },
+    'GET /api/calendar-ops/home-portal-summary': () => summary
+  });
+  globalThis.fetch = stub.fetch;
+  try {
+    const hq = makeHQCommandView({ id: 'hq-1' });
+    hq.statModalSection = 'calendar-ops';
+    hq.renderStatModalBody = () => {};
+    hq._calendarOpsPortal = macPortal();
+
+    let html = hq.calendarOpsPanelHTML();
+    assert.match(html, /<h3 class="ws-cmd-modal-title">Calendar<\/h3>/);
+    assert.match(html, /calendar-connect">Connect calendar</);
+    assert.doesNotMatch(html, /Calendar Ops/);
+    assert.equal(hq.hqStationRegistry().find(s => s.key === 'calendar-ops').label, 'Calendar');
+
+    hq.handleStatModalAction('calendar-connect');
+    hq.handleStatModalAction('calendar-connect');
+    assert.match(hq.calendarOpsPanelHTML(), /Waiting for your answer in the macOS dialog\./);
+    assert.equal(hq.hqCalendarOpsStationState().value, 'Waiting for macOS');
+    await settle();
+    await settle();
+    assert.equal(
+      stub.calls.filter(c => c.startsWith('POST /api/calendar-ops/setup/mac-access')).length,
+      1,
+      'pressed twice, asked once'
+    );
+
+    html = hq.calendarOpsPanelHTML();
+    assert.match(html, /Ori found these calendars on this Mac\./);
+    assert.match(html, /data-cmd-id="home" checked/);
+    assert.doesNotMatch(html, /data-cmd-id="bdays" checked/);
+
+    hq.handleStatModalAction('calendar-tick', 'home');
+    hq.handleStatModalAction('calendar-use-these');
+    await settle();
+    await settle();
+    await settle();
+    assert.ok(
+      stub.calls.includes('PUT /api/calendar-ops/mac-connection {"calendar_ids":["work"]}'),
+      stub.calls.join('\n')
+    );
+    const state = hq.calendarOpsPortalState();
+    assert.equal(state.source, 'mac');
+    html = hq.calendarOpsPanelHTML();
+    assert.match(html, /Standup/);
+    assert.match(html, /calendar-choose">Calendars</);
+    assert.match(html, /calendar-disconnect">Disconnect</);
+    assert.doesNotMatch(html, /Open Calendar Ops/);
+    assert.equal(hq.hqCalendarOpsStationState().value, 'Standup');
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Calendar station on a Mac: Disconnect says what macOS keeps and offers Connect calendar again', async () => {
+  const originalFetch = globalThis.fetch;
+  const stub = macStationFetch({
+    'DELETE /api/calendar-ops/mac-connection': { connected: false },
+    'GET /api/calendar-ops/home-portal-summary': {
+      has_workspace: false,
+      mac_offered: true,
+      event_count: 0,
+      conflict_count: 0
+    }
+  });
+  globalThis.fetch = stub.fetch;
+  try {
+    const hq = makeHQCommandView({ id: 'hq-1' });
+    hq.statModalSection = 'calendar-ops';
+    hq.renderStatModalBody = () => {};
+    hq._calendarOpsPortal = macPortal({
+      source: 'mac',
+      macOffered: false,
+      state: 'ready',
+      eventCount: 2
+    });
+    hq.handleStatModalAction('calendar-disconnect');
+    await settle();
+    await settle();
+    await settle();
+    assert.deepEqual(stub.calls, [
+      'DELETE /api/calendar-ops/mac-connection',
+      'GET /api/calendar-ops/home-portal-summary'
+    ]);
+    const html = hq.calendarOpsPanelHTML();
+    assert.match(html, /Connect calendar/);
+    assert.match(html, /macOS still lists Ori under Privacy &amp; Security › Calendars/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Calendar station keeps today’s panel where the Mac connection cannot work and for Calendar Ops', () => {
+  const hq = makeHQCommandView({ id: 'hq-1' });
+  hq._calendarOpsPortal = macPortal({ macOffered: false });
+  let html = hq.calendarOpsPanelHTML();
+  assert.match(html, /<h3 class="ws-cmd-modal-title">Calendar Ops<\/h3>/);
+  assert.match(html, /calendar-ops-setup">Connect calendar</);
+  assert.doesNotMatch(html, /calendar-connect"/);
+  assert.equal(hq.hqStationRegistry().find(s => s.key === 'calendar-ops').label, 'Calendar Ops');
+
+  // A ready Calendar Ops workspace wins even on a Mac: every surface as before.
+  hq._calendarOpsPortal = macPortal({
+    source: 'calendar_ops',
+    hasWorkspace: true,
+    calendarWorkspaceSlug: 'calendar-ops',
+    state: 'ready',
+    eventCount: 1
+  });
+  html = hq.calendarOpsPanelHTML();
+  assert.match(html, /Open Calendar Ops/);
+  assert.doesNotMatch(html, /calendar-disconnect/);
+});
+
 test('Calendar Ops open action navigates to the resolved workspace with panel=calendar', () => {
   const originalWindow = globalThis.window;
   const opened = [];

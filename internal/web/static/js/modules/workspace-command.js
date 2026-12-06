@@ -155,6 +155,17 @@ import {
   dailyBriefStationState,
   dailyBriefStatus
 } from './daily-brief-station.js';
+import {
+  calendarStationTitle,
+  isMacStation,
+  macCalendarCardHTML,
+  macConnectHTML,
+  macConnectedHTML,
+  macStationTile,
+  macUnavailableHTML,
+  macWaitingHTML,
+  tickedIDs
+} from './calendar-station.js';
 import { stationFromSearch } from './workspace-station-link.js';
 import { groupReviewedKnowledge } from './personal-hq-knowledge.js';
 import {
@@ -3986,7 +3997,7 @@ export class WorkspaceCommandView {
       case 'watchtower':
         return { title: 'Watchtower', addLabel: '' };
       case 'calendar-ops':
-        return { title: 'Calendar Ops', addLabel: '' };
+        return { title: calendarStationTitle(this.calendarOpsPortalState()), addLabel: '' };
       case DAILY_BRIEF_STATION:
         return { title: 'Daily Brief', addLabel: '' };
       case MEMORY_STATION:
@@ -5429,10 +5440,38 @@ export class WorkspaceCommandView {
       this.renderStatModalBody();
       return;
     }
-    if (a === 'calendar-ops-setup' && section === 'calendar-ops') {
+    if (
+      (a === 'calendar-ops-setup' || a === 'calendar-other-service') &&
+      section === 'calendar-ops'
+    ) {
       this.closeStatModal();
       this.openCalendarOpsConstruct();
       return;
+    }
+    if (section === 'calendar-ops' && a.startsWith('calendar-')) {
+      switch (a) {
+        case 'calendar-connect':
+          this.startCalendarMacConnect();
+          return;
+        case 'calendar-tick':
+          this.toggleCalendarMacTick(id);
+          return;
+        case 'calendar-use-these':
+          this.saveCalendarMacCard();
+          return;
+        case 'calendar-choose':
+          this.loadCalendarMacCard('change');
+          return;
+        case 'calendar-card-cancel':
+          this.calendarMacFlow().step = '';
+          this.renderStatModalBody();
+          return;
+        case 'calendar-disconnect':
+          this.disconnectCalendarMac();
+          return;
+        default:
+          break;
+      }
     }
     if (a === 'calendar-ops-open' && section === 'calendar-ops') {
       const workspaceSlug = String(
@@ -9180,7 +9219,9 @@ export class WorkspaceCommandView {
       },
       {
         key: 'calendar-ops',
-        label: 'Calendar Ops',
+        // "Calendar" on the Mac path: a Mac connection is never called
+        // Calendar Ops (FR29). Elsewhere the name it always had.
+        label: calendarStationTitle(this.calendarOpsPortalState()),
         icon: 'bi-calendar-check',
         visualVariant: 'calendar',
         state: () => this.hqCalendarOpsStationState(),
@@ -9635,15 +9676,40 @@ export class WorkspaceCommandView {
         hasWorkspace: false,
         calendarWorkspaceID: '',
         calendarWorkspaceSlug: '',
+        // source: where the calendar comes from ('calendar_ops', 'mac', or
+        // '' for nothing connected); macOffered: nothing is connected and
+        // the calendars on this Mac can be connected here.
+        source: '',
+        macOffered: false,
         state: '',
         nextMeeting: null,
         eventCount: 0,
         conflictCount: 0,
         dataGap: false,
-        error: ''
+        error: '',
+        macFlow: null,
+        disconnected: false
       };
     }
     return this._calendarOpsPortal;
+  }
+
+  // The station's own connect flow (calendar-station.js): '' (none),
+  // 'asking' (the macOS dialog is up), 'card' (choosing calendars). Kept on
+  // the per-HQ state, so closing and reopening the panel keeps its place.
+  calendarMacFlow() {
+    const state = this.calendarOpsPortalState();
+    if (!state.macFlow) {
+      state.macFlow = {
+        step: '',
+        mode: 'connect',
+        calendars: [],
+        ticked: new Set(),
+        saving: false,
+        error: ''
+      };
+    }
+    return state.macFlow;
   }
 
   hqCalendarOpsStationState() {
@@ -9666,7 +9732,11 @@ export class WorkspaceCommandView {
   }
 
   calendarOpsStationReadyState(state) {
-    if (!state.hasWorkspace) {
+    if (isMacStation(state)) {
+      const tile = macStationTile(state);
+      if (tile) return tile;
+    }
+    if (!state.hasWorkspace && state.source !== 'mac') {
       return {
         value: 'Connect calendar',
         description: 'Calendar Ops is not set up yet',
@@ -9730,6 +9800,8 @@ export class WorkspaceCommandView {
         current.hasWorkspace = !!(payload && payload.has_workspace);
         current.calendarWorkspaceID = String((payload && payload.workspace_id) || '');
         current.calendarWorkspaceSlug = String((payload && payload.workspace_slug) || '');
+        current.source = String((payload && payload.source) || '');
+        current.macOffered = !!(payload && payload.mac_offered);
         current.state = String((payload && payload.state) || '');
         current.nextMeeting = (payload && payload.next_meeting) || null;
         current.eventCount = Number((payload && payload.event_count) || 0);
@@ -10053,10 +10125,47 @@ export class WorkspaceCommandView {
     });
   }
 
+  // The station on the Mac path (calendar-station.js): a Mac connection, or
+  // nothing connected where the calendars on this Mac can be connected.
+  calendarMacPanelContent(state) {
+    const flow = this.calendarMacFlow();
+    if (flow.step === 'asking') return macWaitingHTML();
+    if (flow.step === 'card') {
+      return macCalendarCardHTML({
+        calendars: flow.calendars,
+        ticked: flow.ticked,
+        mode: flow.mode,
+        saving: flow.saving,
+        error: flow.error
+      });
+    }
+    if (!state.source) {
+      return macConnectHTML({
+        unfinished: !!state.hasWorkspace,
+        disconnected: !!state.disconnected,
+        error: flow.error
+      });
+    }
+    if (state.state === 'ready') {
+      return macConnectedHTML({
+        nextMeeting: state.nextMeeting,
+        timeLabel: state.nextMeeting ? calendarOpsMeetingTimeLabel(state.nextMeeting) : '',
+        eventCount: state.eventCount,
+        conflictCount: state.conflictCount,
+        dataGap: state.dataGap,
+        error: flow.error
+      });
+    }
+    return macUnavailableHTML();
+  }
+
   calendarOpsPanelHTML() {
     const state = this.calendarOpsPortalState();
+    const title = calendarStationTitle(state);
     let content = '';
-    if (state.status === 'loading' || state.status === 'idle') {
+    if (state.status === 'ready' && isMacStation(state)) {
+      content = this.calendarMacPanelContent(state);
+    } else if (state.status === 'loading' || state.status === 'idle') {
       content = this.modalEmptyHTML('Loading your calendar summary…');
     } else if (state.status === 'error') {
       content =
@@ -10092,10 +10201,174 @@ export class WorkspaceCommandView {
         '<button type="button" data-cmd-modal-action="calendar-ops-open">Open Calendar Ops</button>';
     }
     return (
-      '<header class="ws-cmd-modal-head"><div><h3 class="ws-cmd-modal-title">Calendar Ops</h3></div><div class="ws-cmd-modal-head-actions"><button type="button" class="ws-cmd-modal-close" data-cmd-modal-action="close" aria-label="Close Calendar Ops">×</button></div></header><div class="ws-cmd-modal-body">' +
+      '<header class="ws-cmd-modal-head"><div><h3 class="ws-cmd-modal-title">' +
+      escapeHtml(title) +
+      '</h3></div><div class="ws-cmd-modal-head-actions"><button type="button" class="ws-cmd-modal-close" data-cmd-modal-action="close" aria-label="Close ' +
+      escapeHtml(title) +
+      '">×</button></div></header><div class="ws-cmd-modal-body">' +
       content +
       '</div>'
     );
+  }
+
+  // --- the station's own connection to the calendars on this Mac -----------
+
+  // Connect calendar (FR25): asks macOS through the server's existing
+  // mac-access action, which shows the dialog only when macOS has not asked
+  // yet and joins a request already waiting, so pressing twice asks once.
+  // Allowed goes straight to the card; any other answer is the summary's to
+  // say.
+  startCalendarMacConnect() {
+    const flow = this.calendarMacFlow();
+    if (flow.step === 'asking' || typeof fetch !== 'function') return;
+    const state = this.calendarOpsPortalState();
+    state.disconnected = false;
+    flow.step = 'asking';
+    flow.error = '';
+    this.refreshCalendarOpsPortalSurface();
+    Promise.resolve(
+      fetch('/api/calendar-ops/setup/mac-access', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}'
+      })
+    )
+      .then(async response => {
+        const payload =
+          response && typeof response.json === 'function' ? await response.json() : null;
+        if (!response || !response.ok) throw new Error('mac-access failed');
+        return payload;
+      })
+      .then(payload => {
+        if (this.calendarOpsPortalState() !== state) return;
+        if (String((payload && payload.access) || '') === 'allowed') {
+          this.loadCalendarMacCard('connect');
+          return;
+        }
+        flow.step = '';
+        this.requestCalendarOpsPortalData(true);
+        this.refreshCalendarOpsPortalSurface();
+      })
+      .catch(() => {
+        if (this.calendarOpsPortalState() !== state) return;
+        flow.step = '';
+        flow.error = 'Ori could not ask macOS for access. Try again.';
+        this.refreshCalendarOpsPortalSurface();
+      });
+  }
+
+  // The card (FR26): the calendars on this Mac with their ticks, from the
+  // server, which lists nothing until access is allowed and never asks.
+  loadCalendarMacCard(mode) {
+    const flow = this.calendarMacFlow();
+    const state = this.calendarOpsPortalState();
+    if (typeof fetch !== 'function') return;
+    Promise.resolve(fetch('/api/calendar-ops/mac-calendars'))
+      .then(async response => {
+        if (!response || !response.ok) throw new Error('mac-calendars failed');
+        return response.json();
+      })
+      .then(payload => {
+        if (this.calendarOpsPortalState() !== state) return;
+        const calendars = Array.isArray(payload && payload.calendars) ? payload.calendars : [];
+        if (String((payload && payload.access) || '') !== 'allowed') {
+          flow.step = '';
+          this.requestCalendarOpsPortalData(true);
+          this.refreshCalendarOpsPortalSurface();
+          return;
+        }
+        flow.calendars = calendars;
+        flow.ticked = new Set(calendars.filter(c => c && c.ticked).map(c => String(c.id)));
+        flow.mode = mode === 'change' ? 'change' : 'connect';
+        flow.saving = false;
+        flow.error = '';
+        flow.step = 'card';
+        this.refreshCalendarOpsPortalSurface();
+      })
+      .catch(() => {
+        if (this.calendarOpsPortalState() !== state) return;
+        flow.step = '';
+        flow.error = 'Ori could not read the calendars on this Mac. Try again.';
+        this.refreshCalendarOpsPortalSurface();
+      });
+  }
+
+  // A tick changes only the card's state and its Use these button, not the
+  // whole panel, so keyboard focus stays on the tick box.
+  toggleCalendarMacTick(id) {
+    const flow = this.calendarMacFlow();
+    const key = String(id || '');
+    if (flow.step !== 'card' || !key) return;
+    if (flow.ticked.has(key)) flow.ticked.delete(key);
+    else flow.ticked.add(key);
+    const count = tickedIDs(flow.calendars, flow.ticked).length;
+    const el = this.statModalEl;
+    if (!el || typeof el.querySelector !== 'function') return;
+    const use = el.querySelector('[data-cmd-modal-action="calendar-use-these"]');
+    if (use) use.disabled = !count || flow.saving;
+    const hint = el.querySelector('[data-calendar-hint]');
+    if (hint) {
+      hint.classList?.toggle('is-hidden', count > 0);
+      if (count > 0) hint.setAttribute?.('aria-hidden', 'true');
+      else hint.removeAttribute?.('aria-hidden');
+    }
+  }
+
+  // Use these (FR26): saves which calendars Ori reads. At least one stays
+  // ticked; the server refuses anything else.
+  saveCalendarMacCard() {
+    const flow = this.calendarMacFlow();
+    const state = this.calendarOpsPortalState();
+    const ids = tickedIDs(flow.calendars, flow.ticked);
+    if (flow.step !== 'card' || flow.saving || !ids.length || typeof fetch !== 'function') return;
+    flow.saving = true;
+    flow.error = '';
+    this.refreshCalendarOpsPortalSurface();
+    Promise.resolve(
+      fetch('/api/calendar-ops/mac-connection', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ calendar_ids: ids })
+      })
+    )
+      .then(response => {
+        if (!response || !response.ok) throw new Error('save failed');
+        if (this.calendarOpsPortalState() !== state) return;
+        flow.step = '';
+        flow.saving = false;
+        flow.calendars = [];
+        this.requestCalendarOpsPortalData(true);
+        this.refreshCalendarOpsPortalSurface();
+      })
+      .catch(() => {
+        if (this.calendarOpsPortalState() !== state) return;
+        flow.saving = false;
+        flow.error = 'Ori could not save your calendars. Try again.';
+        this.refreshCalendarOpsPortalSurface();
+      });
+  }
+
+  // Disconnect (FR30): removes Ori's connection; the station then says what
+  // macOS still keeps and offers Connect calendar again.
+  disconnectCalendarMac() {
+    const state = this.calendarOpsPortalState();
+    const flow = this.calendarMacFlow();
+    if (typeof fetch !== 'function') return;
+    Promise.resolve(fetch('/api/calendar-ops/mac-connection', { method: 'DELETE' }))
+      .then(response => {
+        if (!response || !response.ok) throw new Error('disconnect failed');
+        if (this.calendarOpsPortalState() !== state) return;
+        state.disconnected = true;
+        flow.step = '';
+        flow.error = '';
+        this.requestCalendarOpsPortalData(true);
+        this.refreshCalendarOpsPortalSurface();
+      })
+      .catch(() => {
+        if (this.calendarOpsPortalState() !== state) return;
+        flow.error = 'Ori could not disconnect your calendar. Try again.';
+        this.refreshCalendarOpsPortalSurface();
+      });
   }
 
   watchtowerRelativeTime(timestamp) {

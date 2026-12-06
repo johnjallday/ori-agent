@@ -1,0 +1,310 @@
+// calendar-station.js — the HQ Calendar station's own connection to the
+// calendars on this Mac: what its panel and its map tile say in each state.
+// Pure helpers only (no DOM, no network): workspace-command.js owns the
+// requests and the panel, and calendar-station.test.js exercises this under
+// plain Node.
+//
+// The flow (PRD FR23-FR30): "Connect calendar" asks macOS (the server's
+// existing mac-access action), a card lists the calendars found under their
+// account names, and "Use these" saves which ones Ori reads. No workspace and
+// no agent is involved, so nothing here ever says "Calendar Ops".
+
+import { stationLink } from './workspace-station-link.js';
+
+export const CALENDAR_STATION = 'calendar-ops';
+
+// The workspace creator with Calendar Ops preselected: "Use another calendar
+// service", and every door where the Mac connection cannot work (FR24).
+export const CALENDAR_CREATOR_URL = '/?create=1&blueprint=calendar-ops';
+
+// calendarStationLink opens the Personal HQ with the Calendar station's panel
+// open; '' for an unusable slug.
+export function calendarStationLink(slug) {
+  return stationLink(slug, CALENDAR_STATION);
+}
+
+// The one sentence on the card about where the information goes (FR27). The
+// Daily Brief gives its model, per meeting, only the title, place, times and a
+// few flags (internal/dailybrief/calendar_ops_boundary_test.go pins that);
+// notes and attendees never leave Ori.
+export const CALENDAR_PRIVACY_SENTENCE =
+  'Ori reads the calendars you tick on this Mac. Today’s meeting titles, times and places appear in Today and your Daily Brief, so the AI model that writes the brief sees them. Notes and guest lists stay on this Mac.';
+
+// What Disconnect leaves behind (FR30): Ori cannot switch off a macOS
+// permission, only the person can.
+export const CALENDAR_DISCONNECTED_NOTE =
+  'Ori no longer reads your calendars. macOS still lists Ori under Privacy & Security › Calendars; only you can switch that off there.';
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+// A colour goes into a style attribute only in the #RRGGBB form.
+function safeColor(value) {
+  const color = String(value || '').trim();
+  return /^#[0-9A-Fa-f]{6}$/.test(color) ? color : '';
+}
+
+// isMacStation reports whether the station is on the Mac path: a Mac
+// connection, or nothing connected where the calendars on this Mac can be
+// connected. Elsewhere (a Calendar Ops workspace, another platform, macOS 13)
+// the station is exactly what it was before (FR24, D7).
+export function isMacStation(state) {
+  if (!state) return false;
+  if (state.source === 'mac') return true;
+  return !state.source && !!state.macOffered;
+}
+
+// calendarStationTitle is the station's name: "Calendar" on the Mac path,
+// "Calendar Ops" otherwise, as before.
+export function calendarStationTitle(state) {
+  return isMacStation(state) ? 'Calendar' : 'Calendar Ops';
+}
+
+// groupCalendars puts the calendars under their account names, keeping the
+// order the server listed them in (account, then name). One list, account
+// headings: not a card per account.
+export function groupCalendars(calendars) {
+  const groups = [];
+  const byAccount = new Map();
+  for (const calendar of Array.isArray(calendars) ? calendars : []) {
+    if (!calendar || !calendar.id) continue;
+    const account = String(calendar.account_name || '').trim() || 'Other';
+    let group = byAccount.get(account);
+    if (!group) {
+      group = { account, calendars: [] };
+      byAccount.set(account, group);
+      groups.push(group);
+    }
+    group.calendars.push(calendar);
+  }
+  return groups;
+}
+
+// tickedIDs are the ticked calendars in the order the card lists them, which
+// is what "Use these" saves.
+export function tickedIDs(calendars, ticked) {
+  const set = ticked instanceof Set ? ticked : new Set(ticked || []);
+  return (Array.isArray(calendars) ? calendars : [])
+    .map(calendar => String(calendar?.id || ''))
+    .filter(id => id && set.has(id));
+}
+
+function calendarRowHTML(calendar, ticked) {
+  const id = String(calendar.id);
+  const name = String(calendar.name || '').trim();
+  const color = safeColor(calendar.color);
+  const tag = calendar.birthdays ? 'Birthdays' : calendar.subscribed ? 'Subscribed' : '';
+  return (
+    '<li class="ws-cmd-calendar-row">' +
+    '<label class="ws-cmd-calendar-choice">' +
+    '<input type="checkbox" data-cmd-modal-action="calendar-tick" data-cmd-id="' +
+    escapeHtml(id) +
+    '"' +
+    (ticked.has(id) ? ' checked' : '') +
+    '>' +
+    '<span class="ws-cmd-calendar-dot" aria-hidden="true"' +
+    (color ? ' style="--calendar-color:' + color + '"' : '') +
+    '></span>' +
+    '<span class="ws-cmd-calendar-name' +
+    (name ? '' : ' is-untitled') +
+    '">' +
+    escapeHtml(name || 'Untitled calendar') +
+    '</span>' +
+    (tag ? '<span class="ws-cmd-calendar-tag">' + tag + '</span>' : '') +
+    '</label>' +
+    '</li>'
+  );
+}
+
+// macCalendarCardHTML is the card of calendars found (FR26, FR27): one list
+// under account headings, each with its colour and a tick box, and one "Use
+// these". mode 'change' is the same card reopened from "Calendars".
+export function macCalendarCardHTML({
+  calendars,
+  ticked,
+  mode = 'connect',
+  saving = false,
+  error = ''
+} = {}) {
+  const set = ticked instanceof Set ? ticked : new Set(ticked || []);
+  const groups = groupCalendars(calendars);
+  const count = tickedIDs(calendars, set).length;
+  const heading =
+    mode === 'change'
+      ? 'Choose the calendars Ori reads.'
+      : 'Ori found these calendars on this Mac.';
+  const list = groups
+    .map(
+      group =>
+        '<li class="ws-cmd-calendar-account"><h4>' +
+        escapeHtml(group.account) +
+        '</h4><ul>' +
+        group.calendars.map(calendar => calendarRowHTML(calendar, set)).join('') +
+        '</ul></li>'
+    )
+    .join('');
+  return (
+    '<section class="ws-cmd-calendar-card" aria-label="Calendars on this Mac">' +
+    '<p class="ws-cmd-calendar-card-lead">' +
+    heading +
+    '</p>' +
+    '<ul class="ws-cmd-calendar-list">' +
+    list +
+    '</ul>' +
+    '<p class="ws-cmd-calendar-privacy">' +
+    escapeHtml(CALENDAR_PRIVACY_SENTENCE) +
+    '</p>' +
+    (error ? '<p class="ws-cmd-calendar-error" role="alert">' + escapeHtml(error) + '</p>' : '') +
+    // The hint keeps its line while hidden, so the card does not move under
+    // the pointer when the last tick goes or comes back.
+    '<p class="ws-cmd-calendar-hint' +
+    (count ? ' is-hidden' : '') +
+    '" data-calendar-hint' +
+    (count ? ' aria-hidden="true"' : '') +
+    '>Tick at least one calendar.</p>' +
+    '<div class="ws-cmd-calendar-actions">' +
+    '<button type="button" class="ws-cmd-calendar-primary" data-cmd-modal-action="calendar-use-these"' +
+    (count && !saving ? '' : ' disabled') +
+    '>' +
+    (saving ? 'Saving…' : 'Use these') +
+    '</button>' +
+    (mode === 'change'
+      ? '<button type="button" class="ws-cmd-calendar-quiet" data-cmd-modal-action="calendar-card-cancel">Cancel</button>'
+      : '') +
+    '</div>' +
+    '</section>'
+  );
+}
+
+// macConnectHTML is the station with nothing connected where the calendars on
+// this Mac can be connected (FR23): one Connect calendar and a smaller way to
+// today's creator; with a Calendar Ops workspace that was never finished, a
+// smaller way back to it (FR22).
+export function macConnectHTML({ unfinished = false, disconnected = false, error = '' } = {}) {
+  return (
+    '<div class="ws-cmd-watchtower-all-clear ws-cmd-calendar-connect">' +
+    '<i class="bi bi-calendar-plus" aria-hidden="true"></i>' +
+    '<strong>See what’s coming up.</strong>' +
+    (disconnected
+      ? '<span class="ws-cmd-calendar-note" role="status">' +
+        escapeHtml(CALENDAR_DISCONNECTED_NOTE) +
+        '</span>'
+      : '') +
+    (error
+      ? '<span class="ws-cmd-calendar-error" role="alert">' + escapeHtml(error) + '</span>'
+      : '') +
+    '<button type="button" class="ws-cmd-calendar-primary" data-cmd-modal-action="calendar-connect">Connect calendar</button>' +
+    '<button type="button" class="ws-cmd-calendar-quiet" data-cmd-modal-action="calendar-other-service">Use another calendar service</button>' +
+    (unfinished
+      ? '<button type="button" class="ws-cmd-calendar-quiet" data-cmd-modal-action="calendar-ops-open">Finish Calendar Ops setup</button>'
+      : '') +
+    '</div>'
+  );
+}
+
+// macWaitingHTML is the station while macOS shows its dialog (FR25).
+export function macWaitingHTML() {
+  return (
+    '<div class="ws-cmd-watchtower-all-clear ws-cmd-calendar-waiting" role="status">' +
+    '<i class="bi bi-hourglass-split" aria-hidden="true"></i>' +
+    '<strong>Waiting for your answer in the macOS dialog.</strong>' +
+    '</div>'
+  );
+}
+
+// macConnectedHTML is the station once connected (FR28, FR29): what it shows
+// for a ready calendar, plus "Calendars" and "Disconnect". No "Open Calendar
+// Ops": there is no workspace.
+export function macConnectedHTML({
+  nextMeeting,
+  timeLabel = '',
+  eventCount = 0,
+  conflictCount = 0,
+  dataGap = false,
+  error = ''
+} = {}) {
+  const meeting =
+    nextMeeting && nextMeeting.title
+      ? '<div class="ws-cmd-calendar-ops-next"><strong>' +
+        escapeHtml(nextMeeting.title) +
+        '</strong><span>' +
+        escapeHtml(timeLabel) +
+        '</span></div>'
+      : '<div class="ws-cmd-calendar-ops-next"><strong>No more meetings today</strong></div>';
+  return (
+    meeting +
+    '<div class="ws-cmd-calendar-ops-stats"><span>' +
+    eventCount +
+    (eventCount === 1 ? ' event today' : ' events today') +
+    '</span><span>' +
+    conflictCount +
+    (conflictCount === 1 ? ' conflict' : ' conflicts') +
+    '</span></div>' +
+    (dataGap
+      ? '<aside class="ws-cmd-watchtower-gaps" role="status"><strong>Partial signal</strong><span>Some calendars could not be read.</span></aside>'
+      : '') +
+    (error ? '<p class="ws-cmd-calendar-error" role="alert">' + escapeHtml(error) + '</p>' : '') +
+    '<div class="ws-cmd-calendar-actions">' +
+    '<button type="button" data-cmd-modal-action="calendar-choose">Calendars</button>' +
+    '<button type="button" class="ws-cmd-calendar-quiet" data-cmd-modal-action="calendar-disconnect">Disconnect</button>' +
+    '</div>'
+  );
+}
+
+// macUnavailableHTML: the helper is missing, crashed or too slow (FR19):
+// temporarily unavailable with a retry, never an empty day.
+export function macUnavailableHTML() {
+  return (
+    '<div class="ws-cmd-watchtower-degraded" role="status"><i class="bi bi-exclamation-diamond" aria-hidden="true"></i>' +
+    '<p>Your calendar is temporarily unavailable.</p>' +
+    '<button type="button" data-cmd-modal-action="refresh-calendar-ops">Retry</button></div>'
+  );
+}
+
+// macStationTile is the map tile's state on the Mac path. ready is computed by
+// the caller from the summary, as for a Calendar Ops calendar. sign is the
+// short word under the building on the map, which has room for about a dozen
+// letters.
+export function macStationTile(state) {
+  const flow = (state && state.macFlow) || {};
+  if (flow.step === 'asking') {
+    return {
+      value: 'Waiting for macOS',
+      description: 'answer the macOS dialog',
+      tone: 'loading',
+      sign: 'Waiting…'
+    };
+  }
+  if (flow.step === 'card' && state.source !== 'mac') {
+    return {
+      value: 'Choose calendars',
+      description: 'pick the calendars Ori reads',
+      tone: 'attention',
+      sign: 'Setup needed'
+    };
+  }
+  if (!state.source) {
+    // "not set up" files the station with the others not set up yet
+    // (hq-stations-grid.js), as before; it does not need the person.
+    return {
+      value: 'Connect calendar',
+      description: 'calendar is not set up yet',
+      tone: 'attention',
+      sign: 'Setup needed'
+    };
+  }
+  if (state.state === 'degraded') {
+    return {
+      value: 'Unavailable',
+      description: 'calendar temporarily unavailable',
+      tone: 'degraded'
+    };
+  }
+  return null;
+}
