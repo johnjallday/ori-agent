@@ -68,6 +68,70 @@ test('the HQ panel shows "This week · resets Monday" after the firsts, earned r
   assert.doesNotMatch(weekHTML, /toggle-done/);
 });
 
+// --- Milestones (quests-milestones FR42) ---------------------------------------
+
+const milestoneRows = () => [
+  { id: 'a', title: 'Meet your assistant', status: 'completed', section: 'firsts' },
+  { id: 'b', title: 'Show your assistant a folder', status: 'available', section: 'firsts' },
+  weeklyRow(),
+  {
+    id: 'm1',
+    title: 'Finish 10 tickets',
+    status: 'available',
+    section: 'milestones',
+    reward_craft: 10,
+    progress: 4,
+    target: 10
+  },
+  {
+    id: 'm2',
+    title: 'Add a second agent',
+    status: 'available',
+    section: 'milestones',
+    reward_craft: 5
+  },
+  {
+    id: 'm3',
+    title: 'Enable a skill',
+    status: 'completed',
+    section: 'milestones',
+    reward_craft: 5,
+    earned_craft: 5
+  }
+];
+
+test('the HQ panel shows "Milestones · N reached" last, the counted row with its bar', () => {
+  const html = hqQuestListHTML(milestoneRows());
+  const week = html.indexOf('data-section="this_week"');
+  const milestones = html.indexOf('data-section="milestones"');
+  assert.ok(week >= 0 && milestones > week, 'Milestones follow This week');
+  const section = html.slice(milestones);
+  assert.match(section, />Milestones<\/h3><span>1 reached<\/span>/);
+  assert.match(section, /Finish 10 tickets<\/strong><small>4 of 10<\/small>/);
+  assert.match(section, /ws-hq-quest-progress" aria-hidden="true"><i style="width: 40%">/);
+  assert.match(section, /ws-hq-quest-reward">\+10 Craft</);
+  assert.match(
+    section,
+    /Add a second agent<\/strong><\/span><span class="ws-hq-quest-reward">\+5 Craft/
+  );
+  // The reached one is folded, as finished firsts are.
+  assert.match(
+    section,
+    /1 reached<\/span><button type="button" data-hq-firstvisit-action="toggle-done" data-hq-section="milestones" aria-expanded="false">Show/
+  );
+  assert.doesNotMatch(section, /Enable a skill/);
+});
+
+test('Show opens one section: the reached milestones, not the finished firsts', () => {
+  const html = hqQuestListHTML(milestoneRows(), { showDone: new Set(['milestones']) });
+  const milestones = html.slice(html.indexOf('data-section="milestones"'));
+  assert.match(milestones, /visually-hidden">Reached: <\/span>Enable a skill/);
+  assert.match(milestones, /ws-hq-quest-earned">Earned \+5</);
+  const firsts = html.slice(0, html.indexOf('data-section="this_week"'));
+  assert.match(firsts, /data-hq-section="firsts" aria-expanded="false">Show/);
+  assert.doesNotMatch(firsts, /Meet your assistant/);
+});
+
 test('with no weekly quest the HQ panel has no "This week" heading (FR17)', () => {
   const html = hqQuestListHTML([
     { id: 'a', title: 'Meet', status: 'available', section: 'firsts' }
@@ -216,10 +280,12 @@ test('the panel lists the same quests as Home, with no explain-first page (FR20,
   assert.match(html, /href="\/\?panel=today"[^>]*>[\s\S]*Opens on Home\./);
   assert.match(
     html,
-    /1 done<\/span><button type="button" data-hq-firstvisit-action="toggle-done" aria-expanded="false">Show/
+    /1 done<\/span><button type="button" data-hq-firstvisit-action="toggle-done" data-hq-section="firsts" aria-expanded="false">Show/
   );
   assert.doesNotMatch(html, /Meet your assistant/);
-  await card.act('toggle-done');
+  await card.act('toggle-done', {
+    getAttribute: name => (name === 'data-hq-section' ? 'firsts' : null)
+  });
   assert.match(card.html(), /Done: <\/span>Meet your assistant/);
   assert.doesNotMatch(html, /textarea|<input|avatar|Tickets|aria-modal/);
   assert.match(html, /aria-describedby="hq-suggestions-hint"/);

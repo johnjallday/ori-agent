@@ -376,6 +376,9 @@ func (e *Engine) SetDismissed(dismissed bool) error {
 // This week's acts stay too. The Craft a weekly quest paid this week is kept,
 // and paid once per week, so a reset that reopened the row would show a reward
 // that finishing it again could never pay.
+//
+// So does every milestone reached, for the same reason and because a milestone
+// never resets (quests-milestones FR40): it is paid once for ever.
 func (e *Engine) Reset() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -391,8 +394,14 @@ func (e *Engine) Reset() error {
 			weeklyActs[key] = at
 		}
 	}
+	completed := map[string]time.Time{}
+	for id, at := range previous.CompletedQuests {
+		if e.isMilestone(id) {
+			completed[id] = at
+		}
+	}
 	e.state = types.ProgressionState{
-		CompletedQuests: map[string]time.Time{},
+		CompletedQuests: completed,
 		SkippedQuests:   map[string]time.Time{},
 		BackfilledAt:    e.now(),
 		Reconciled:      reconciled,
@@ -521,7 +530,7 @@ func (e *Engine) currentTierLocked(mission MissionContext) int {
 	lastVisibleTier := 0
 	for tier := 1; tier <= e.totalTiers; tier++ {
 		for _, q := range e.quests {
-			if q.Weekly != nil || q.Tier != tier || !e.shownLocked(q, mission) {
+			if q.Weekly != nil || q.Milestone != nil || q.Tier != tier || !e.shownLocked(q, mission) {
 				continue
 			}
 			lastVisibleTier = tier
@@ -545,6 +554,7 @@ func (e *Engine) statusLocked(mission MissionContext) Status {
 	shown := []QuestView{}
 	missions := []QuestView{}
 	weekly := []QuestView{}
+	milestones := []QuestView{}
 	week := WeekOf(e.now())
 
 	for _, q := range e.quests {
@@ -553,6 +563,14 @@ func (e *Engine) statusLocked(mission MissionContext) Status {
 			// counts and "Next up" (FR31, FR34).
 			if e.weeklyShownLocked(q, mission, week) {
 				weekly = append(weekly, e.weeklyViewLocked(q, mission, week))
+			}
+			continue
+		}
+		if q.Milestone != nil {
+			// So is a milestone (quests-milestones FR41): reached or not, it
+			// never holds a tier, counts as a first or is "Next up".
+			if e.shownLocked(q, mission) {
+				milestones = append(milestones, e.milestoneViewLocked(q, mission))
 			}
 			continue
 		}
@@ -666,6 +684,9 @@ func (e *Engine) statusLocked(mission MissionContext) Status {
 		}
 		missions = append(missions, weekly...)
 	}
+	// The milestones follow, in their own order.
+	sort.SliceStable(milestones, func(i, j int) bool { return milestones[i].Order < milestones[j].Order })
+	missions = append(missions, milestones...)
 
 	total := len(shown)
 	return Status{

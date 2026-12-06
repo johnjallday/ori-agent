@@ -33,6 +33,8 @@ type Handler struct {
 	contextFiles *workspace.MemoryContextWriter
 	reviewModel  ReviewModel
 	latestLook   func(string) time.Time
+	// onEntryAdded runs after AddEntry saves an entry; see SetOnEntryAdded.
+	onEntryAdded func(workspaceID string)
 }
 
 // SetContextFiles wires the context-file writer behind the Memory station's
@@ -40,6 +42,15 @@ type Handler struct {
 func (h *Handler) SetContextFiles(writer *workspace.MemoryContextWriter) {
 	if h != nil {
 		h.contextFiles = writer
+	}
+}
+
+// SetOnEntryAdded registers what runs after an entry is saved in a workspace's
+// Memory station: the Quests list's Write to workspace memory milestone. It runs
+// only for a saved entry, never a refused or failed one.
+func (h *Handler) SetOnEntryAdded(fn func(workspaceID string)) {
+	if h != nil {
+		h.onEntryAdded = fn
 	}
 }
 
@@ -197,6 +208,9 @@ func (h *Handler) AddEntry(w http.ResponseWriter, r *http.Request) {
 	if err := h.memory.Append(workspaceID, entry); err != nil {
 		_ = orihttp.RespondInternalError(w, "Failed to save memory entry: "+err.Error())
 		return
+	}
+	if h.onEntryAdded != nil {
+		h.onEntryAdded(workspaceID)
 	}
 	h.writeMemoryResponse(w, r, workspaceID)
 }

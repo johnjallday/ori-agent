@@ -85,6 +85,13 @@ type Snapshot struct {
 	// BriefWeatherOn is true when the HQ's Daily Brief already has weather
 	// turned on, which grandfathers Add weather to your Daily Brief.
 	BriefWeatherOn bool
+	// FinishedTickets counts the tickets already finished in every active
+	// workspace. Ten or more marks Finish 10 tickets reached without paying
+	// (quests-milestones D14).
+	FinishedTickets int
+	// TeamWorkspaces counts active workspaces, not groups, that hold two or more
+	// agents: Add a second agent already reached.
+	TeamWorkspaces int
 }
 
 // Scanner produces a Snapshot of existing state for the backfill scan. The
@@ -169,9 +176,15 @@ type QuestView struct {
 	// LockedAction is the one button that opens the lock, when there is one.
 	LockedAction *LockedActionView `json:"locked_action,omitempty"`
 	// Progress and Target are a weekly quest's count for this week, "1 of 3"
-	// (FR31). Progress never exceeds Target. Both are 0 on any other quest.
+	// (FR31), or a counted milestone's, "4 of 10" (quests-milestones FR41).
+	// Progress never exceeds Target. Both are 0 on any other quest, and on a
+	// counted milestone whose count could not be read.
 	Progress int `json:"progress,omitempty"`
 	Target   int `json:"target,omitempty"`
+	// EarnedCraft is the Craft a reached milestone actually paid, shown as
+	// "Earned +N". 0 when it paid nothing, as for one reached before milestones
+	// paid (D14).
+	EarnedCraft int64 `json:"earned_craft,omitempty"`
 }
 
 // WeekView is the "This week" section's week as the panels need it.
@@ -225,11 +238,12 @@ type Status struct {
 	// nothing is open.
 	NextQuest *QuestView `json:"next_quest,omitempty"`
 	// Missions are the graph's featured quests in Order, then its weekly quests
-	// in Order, resolved for the current user. The Quests card renders from
-	// this, never from quest IDs it knows. Empty for a graph with neither.
+	// in Order, then its milestones in Order, resolved for the current user. The
+	// Quests card renders from this, never from quest IDs it knows. Empty for a
+	// graph with none of them.
 	//
 	// The counts above, AllComplete and NextQuest are the firsts' alone: a
-	// weekly quest is counted in Week.
+	// weekly quest is counted in Week, and a milestone by its own row.
 	Missions []QuestView `json:"missions"`
 	// Week is this week's "This week" section, or nil when no weekly quest
 	// applies to this person (FR38).

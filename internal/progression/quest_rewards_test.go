@@ -118,6 +118,36 @@ func TestEveryWeeklyQuestPaysByTheWeek(t *testing.T) {
 	}
 }
 
+// Every milestone pays once when reached and every milestone reward names a
+// milestone (quests-milestones D13), so the table cannot outlive its quests.
+func TestEveryMilestonePaysOnce(t *testing.T) {
+	var total int64
+	for _, quest := range progression.PersonalAssistantQuests() {
+		amount, paid := economy.MilestoneCraft(quest.ID)
+		if quest.Milestone == nil {
+			if paid {
+				t.Fatalf("%s is paid as a milestone but is not one", quest.ID)
+			}
+			continue
+		}
+		if !paid || amount <= 0 {
+			t.Fatalf("milestone %s pays %d, %v", quest.ID, amount, paid)
+		}
+		if _, once := economy.StarterQuestCraft(quest.ID); once {
+			t.Fatalf("milestone %s is also paid as a first", quest.ID)
+		}
+		// A milestone can be reached by doing something: an event, a server
+		// hook, or a count; one only the backfill could mark would never pay.
+		if quest.Match == nil && !quest.Milestone.CountsUp() && !completedByDirectCall(quest.ID) {
+			t.Fatalf("milestone %s has no live way to be reached", quest.ID)
+		}
+		total += amount
+	}
+	if total != economy.MilestoneTotal() {
+		t.Fatalf("the milestones pay %d, the reward table %d: an id there names no milestone", total, economy.MilestoneTotal())
+	}
+}
+
 // A rewarded quest has to be reachable by doing something. One that can only be
 // backfilled would never pay, because backfill deliberately does not fire the
 // completion callback.

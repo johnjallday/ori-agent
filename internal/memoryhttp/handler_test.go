@@ -144,6 +144,26 @@ func TestAddEntry_Validation(t *testing.T) {
 	}
 }
 
+// The Quests list's Write to workspace memory hears of an entry saved in the
+// Memory station, and of nothing refused (quests-milestones).
+func TestAddEntry_ReportsASavedEntryOnly(t *testing.T) {
+	h, _ := newTestHandler(t)
+	var saved []string
+	h.SetOnEntryAdded(func(workspaceID string) { saved = append(saved, workspaceID) })
+
+	serve(h, http.MethodPost, "/api/workspaces/ws1/memory/entries", `{"text":"  "}`)
+	serve(h, http.MethodPost, "/api/workspaces/ws1/memory/entries", `{"text":"key is sk-abcdefgh12345678"}`)
+	if len(saved) != 0 {
+		t.Fatalf("a refused entry was reported: %v", saved)
+	}
+	if rec := serve(h, http.MethodPost, "/api/workspaces/ws1/memory/entries", `{"text":"staging is at stage.example.com"}`); rec.Code != http.StatusOK {
+		t.Fatalf("POST entry: status %d", rec.Code)
+	}
+	if strings.Join(saved, ",") != "ws1" {
+		t.Fatalf("saved entries reported = %v, want ws1 once", saved)
+	}
+}
+
 func TestUpdateAndDeleteEntry(t *testing.T) {
 	h, _ := newTestHandler(t)
 	serve(h, http.MethodPost, "/api/workspaces/ws1/memory/entries", `{"text":"first"}`)

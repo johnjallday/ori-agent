@@ -76,11 +76,19 @@ func TestGetStatus_IncludesResolvedMissions(t *testing.T) {
 		t.Fatalf("decode: %v", err)
 	}
 	// Six to start, the three optional missions of the second brain's first
-	// week, then the two that run in the HQ's Quests panel.
-	if len(raw.Missions) != 11 {
-		t.Fatalf("missions = %d, want 11 (body=%s)", len(raw.Missions), rec.Body.String())
+	// week, then the two that run in the HQ's Quests panel. The milestones
+	// follow in their own section (quests-milestones).
+	var firsts []map[string]any
+	for _, mission := range raw.Missions {
+		if mission["section"] == "milestones" {
+			continue
+		}
+		firsts = append(firsts, mission)
 	}
-	for i, mission := range raw.Missions {
+	if len(firsts) != 11 || len(raw.Missions) == len(firsts) {
+		t.Fatalf("missions = %d with %d firsts, want 11 firsts then the milestones (body=%s)", len(raw.Missions), len(firsts), rec.Body.String())
+	}
+	for i, mission := range firsts {
 		if order, _ := mission["order"].(float64); int(order) != i+1 {
 			t.Fatalf("missions[%d].order = %v, want %d", i, mission["order"], i+1)
 		}

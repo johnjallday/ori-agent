@@ -168,6 +168,16 @@ type MissionContext struct {
 	// FarmResultURL opens the results of a Farm that has something new to open,
 	// or is "" when no Farm has. The server builds it from the Farm's workspace.
 	FarmResultURL string
+	// FinishedTickets is how many tickets are finished, across every active
+	// workspace, for Finish 10 tickets; FinishedTicketsKnown is false when the
+	// count could not be read, and the row then shows no count. The server
+	// keeps the count rather than reading every workspace on each poll, and
+	// skips it once the milestone is reached.
+	FinishedTickets      int
+	FinishedTicketsKnown bool
+	// MilestoneEarned is the Craft each reached milestone actually paid, by
+	// quest ID. A milestone reached before milestones paid is absent (D14).
+	MilestoneEarned map[string]int64
 }
 
 // hqQuestsLink opens the HQ's Quests panel on path, or is "" without an HQ.
@@ -339,6 +349,11 @@ type Quest struct {
 	// the "This week" section: its acts are recorded with RecordWeeklyAct and it
 	// never enters CompletedQuests. It is never locked, skipped or tiered.
 	Weekly *WeeklyGoal
+	// Milestone, when set, makes this a quest that is reached once and stays
+	// reached, in the "Milestones" section (quests-milestones FR40). Reaching it
+	// is a completion, so it pays once; a reset keeps it. It is never locked,
+	// skipped or tiered.
+	Milestone *MilestoneGoal
 }
 
 // LockedAction names what opens a lock: Kind is a stable word the browser maps
@@ -686,6 +701,9 @@ func PersonalAssistantGraph() Graph {
 				return MissionPresentation{ActionURL: strings.TrimSpace(ctx.FarmResultURL)}
 			},
 		},
+		// Milestones (quests-milestones FR40-FR45): reached once and kept, each
+		// paying once. Finish 10 tickets counts what Ori already records.
+		finishTenTickets(),
 		// Retired objectives sit on tier 3 or later, so they never affect the
 		// visible tier.
 		retier("t1-first-message", 3),
@@ -693,11 +711,33 @@ func PersonalAssistantGraph() Graph {
 		retier("t2-create-note", 3),
 		retier("t2-run-task", 3),
 	}
+	// The later tiers' objectives that Ori still records are milestones now
+	// (quests-milestones FR43), under their own IDs, so a completion recorded
+	// before shows reached and is never paid for the past (D14). The rest stay
+	// retired: they record, but are not shown.
+	milestoneOrder := map[string]int{}
+	for i, id := range RecordedMilestoneIDs() {
+		milestoneOrder[id] = i + 2 // after Finish 10 tickets
+	}
 	for _, q := range BuiltinQuests() {
-		if q.Tier >= 3 {
-			q.Retired = true
-			quests = append(quests, q)
+		if q.Tier < 3 {
+			continue
 		}
+		if order, ok := milestoneOrder[q.ID]; ok {
+			q.Milestone = &MilestoneGoal{}
+			q.Section = SectionMilestones
+			q.Order = order
+			if q.ID == SecondAgentQuestID {
+				// A team, not a count of agent profiles: the assistant and a
+				// workspace's own manager are agents too, and a fresh profile
+				// has those without adding anyone.
+				q.Why = "Two agents in one workspace, so each brings its own strengths."
+				q.Satisfied = func(s Snapshot) bool { return s.TeamWorkspaces > 0 }
+			}
+		} else {
+			q.Retired = true
+		}
+		quests = append(quests, q)
 	}
 
 	names := builtinTierNames()
@@ -1051,9 +1091,13 @@ func BuiltinQuests() []Quest {
 		},
 		{
 			ID: "t3-delegate", Tier: 3,
-			Title:     ws.LabelGiveAnAgentATicket,
-			Why:       "Delegation is where Ori starts saving you real time.",
-			Match:     onEvent(ws.EventTaskAssigned),
+			Title: ws.LabelGiveAnAgentATicket,
+			Why:   "Delegation is where Ori starts saving you real time.",
+			// A ticket assigned to an agent. A ticket created with its agent is
+			// observed by the server, which reads the ticket (quests-milestones).
+			Match: func(ev ws.Event) bool {
+				return ev.Type == ws.EventTaskAssigned || isTicketAssigned(ev)
+			},
 			Satisfied: func(s Snapshot) bool { return s.AgentTasksDone > 0 },
 		},
 		{
@@ -1091,8 +1135,11 @@ func BuiltinQuests() []Quest {
 		// ---- Tier 5 — Automate ----
 		{
 			ID: "t5-create-trigger", Tier: 5,
-			Title:     "Set up a trigger or schedule",
-			Why:       "Let Ori act on its own — on a schedule or when something happens.",
+			Title: "Set up a trigger or schedule",
+			Why:   "Let Ori act on its own — on a schedule or when something happens.",
+			// A schedule turned on for a ticket. A ticket created with one is
+			// observed by the server, which reads the ticket (quests-milestones).
+			Match:     isTicketScheduleEnabled,
 			Satisfied: func(s Snapshot) bool { return s.Triggers > 0 || s.ScheduledTasks > 0 },
 		},
 		{
@@ -1105,15 +1152,22 @@ func BuiltinQuests() []Quest {
 		// ---- Tier 6 — Command ----
 		{
 			ID: "t6-orchestrate", Tier: 6,
-			Title:     "Run a multi-agent orchestration",
-			Why:       "Coordinate several agents on one goal — the deep end of what Ori does.",
-			Match:     onEvent(ws.EventWorkflowStarted, ws.EventDelegationStarted),
+			Title: "Run a multi-agent orchestration",
+			Why:   "Coordinate several agents on one goal — the deep end of what Ori does.",
+			// The planner choosing a multi-agent run, or a coordinator handing
+			// part of a ticket to another agent (quests-milestones).
+			Match: func(ev ws.Event) bool {
+				return onEvent(ws.EventWorkflowStarted, ws.EventDelegationStarted)(ev) || isMultiAgentRun(ev)
+			},
 			Satisfied: func(s Snapshot) bool { return s.OrchestrationRuns > 0 },
 		},
 		{
 			ID: "t6-memory", Tier: 6,
-			Title:     "Write to workspace memory",
-			Why:       "Give Ori lasting context it carries across every run in the workspace.",
+			Title: "Write to workspace memory",
+			Why:   "Give Ori lasting context it carries across every run in the workspace.",
+			// An agent's memory write in a ticket run. An entry saved in the
+			// Memory station is observed by the server (quests-milestones).
+			Match:     isMemoryWritten,
 			Satisfied: func(s Snapshot) bool { return s.MemoryWrites > 0 },
 		},
 	}

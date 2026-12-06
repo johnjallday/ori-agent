@@ -29,7 +29,13 @@
 // DOM.
 
 import { loadOnboardingStatus, onboardingGateDecision } from './onboarding-gate.js';
-import { doneLineText, questRowView, questSections, questsSummary } from './quest-list.js';
+import {
+  doneLineText,
+  questIsMilestone,
+  questRowView,
+  questSections,
+  questsSummary
+} from './quest-list.js';
 import {
   confirmFilingExpansion,
   filingExpansionView,
@@ -278,16 +284,18 @@ export function diffAnnouncements(status, knownCompleted, quietActionURLs = []) 
         !knownCompleted.has(q.id) &&
         !quietActionURLs.includes(q.action_url)
       ) {
-        newCompletions.push({ id: q.id, title: q.title });
+        newCompletions.push({ id: q.id, title: q.title, milestone: questIsMilestone(q) });
       }
     });
   }
   return { completedNow, newCompletions };
 }
 
-// showDoneRows is whether "N done · Show" has been pressed. It lives only as
-// long as the page (FR7: the choice is not remembered between visits).
-let showDoneRows = false;
+// showDoneRows holds the sections whose "N done · Show" has been pressed: each
+// section opens on its own, so showing the finished firsts does not also open
+// every reached milestone. It lives only as long as the page (FR7: the choice
+// is not remembered between visits).
+const showDoneRows = new Set();
 
 /**
  * Builds the list's sections (FR15, FR17): each one's heading with "N of M
@@ -334,18 +342,20 @@ export function renderQuestSections(
       const text = doc.createElement('span');
       text.className = 'quest-done-count';
       text.textContent = doneLineText(section);
+      const shown = showDoneRows.has(section.id);
       const toggle = doc.createElement('button');
       toggle.type = 'button';
       toggle.className = 'quest-done-toggle';
-      toggle.textContent = showDoneRows ? 'Hide' : 'Show';
-      toggle.setAttribute('aria-expanded', showDoneRows ? 'true' : 'false');
+      toggle.textContent = shown ? 'Hide' : 'Show';
+      toggle.setAttribute('aria-expanded', shown ? 'true' : 'false');
       toggle.addEventListener('click', () => {
-        showDoneRows = !showDoneRows;
-        onToggleDone();
+        if (shown) showDoneRows.delete(section.id);
+        else showDoneRows.add(section.id);
+        onToggleDone(section.id);
       });
       line.append(mark, text, toggle);
       list.appendChild(line);
-      if (showDoneRows) {
+      if (shown) {
         section.doneRows.forEach(q => list.appendChild(renderQuestRow(q, { doc, onFix })));
       }
     }
@@ -397,13 +407,17 @@ export function renderQuestSections(
     renderQuestSections(container, status, {
       omitID: shownID,
       onFix: fix => openLockedAction(fix),
-      onToggleDone: () => {
+      onToggleDone: sectionID => {
         if (!lastStatus) return;
         renderList(
           lastStatus,
           firstMissionView(lastStatus).visible ? firstMissionView(lastStatus).questID : ''
         );
-        container.querySelector('.quest-done-toggle')?.focus();
+        // Focus returns to the button that was pressed, in its own section, so
+        // the flyout stays where the person was reading.
+        container
+          .querySelector(`[data-section="${sectionID}"] .quest-done-toggle`)
+          ?.focus({ preventScroll: true });
       }
     });
   }
@@ -446,7 +460,9 @@ export function renderQuestSections(
       knownCompleted,
       hqOwnsResult ? ['/?quest=build-hq', '/?quest=second-brain'] : []
     );
-    diff.newCompletions.forEach(q => toast(q.title, 'Quest complete'));
+    diff.newCompletions.forEach(q =>
+      toast(q.title, q.milestone ? 'Milestone reached' : 'Quest complete')
+    );
     knownCompleted = diff.completedNow;
   }
 

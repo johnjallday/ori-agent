@@ -21,6 +21,7 @@ export const QUEST_SECTIONS = Object.freeze([
 
 const FIRSTS = 'firsts';
 const THIS_WEEK = 'this_week';
+const MILESTONES = 'milestones';
 
 function questsOf(status) {
   return Array.isArray(status?.missions) ? status.missions.filter(Boolean) : [];
@@ -44,6 +45,10 @@ export function questDone(quest) {
  * "This week" is the exception (quests-this-week FR31): its heading says when it
  * resets, and a quest earned this week keeps its place in the list, showing
  * "Earned +N", until Monday. Nothing there is folded away.
+ *
+ * "Milestones" counts what is reached, "N reached" (quests-milestones FR41), and
+ * folds the reached ones under "N reached · Show" the way finished firsts are,
+ * so a long list stays readable.
  *
  * @param {object} status GET /api/progression
  * @param {{omitID?: string}} [options]
@@ -69,7 +74,10 @@ export function questSections(status, { omitID = '' } = {}) {
       title: section.title,
       done: done.length,
       total: inSection.length,
-      countText: `${done.length} of ${inSection.length} done`,
+      countText:
+        section.id === MILESTONES
+          ? `${done.length} reached`
+          : `${done.length} of ${inSection.length} done`,
       open: inSection.filter(quest => !questDone(quest) && (!omitID || quest.id !== omitID)),
       doneRows: done
     };
@@ -157,11 +165,16 @@ export function questRowView(quest) {
   const locked = !done && quest?.locked === true;
   const reward = Number(quest?.reward_craft || 0);
   const weekly = sectionOf(quest) === THIS_WEEK;
-  // A weekly quest counted in steps shows "1 of 3" and, while open, a bar
-  // (FR31). One finished by a single act has no count to show.
+  const milestone = sectionOf(quest) === MILESTONES;
+  // A weekly quest or a milestone counted in steps shows "1 of 3" and, while
+  // open, a bar (FR31, quests-milestones FR41). One finished by a single act has
+  // no count to show, and neither has a count the server could not read.
   const target = Number(quest?.target || 0);
   const progress = Math.min(Math.max(Number(quest?.progress || 0), 0), target);
-  const counted = weekly && target > 1;
+  const counted = (weekly || milestone) && target > 1;
+  // What a reached milestone actually paid. One reached before milestones paid
+  // shows its tick and no amount (quests-milestones D14).
+  const earned = milestone ? Number(quest?.earned_craft || 0) : weekly ? reward : 0;
   const fix =
     locked && quest?.locked_action
       ? {
@@ -176,14 +189,15 @@ export function questRowView(quest) {
     locked,
     putOff: !done && quest?.status === 'skipped',
     mark: done ? '✓' : locked ? 'lock' : '○',
-    stateWord: done ? 'Done' : locked ? 'Locked' : '',
+    stateWord: done ? (milestone ? 'Reached' : 'Done') : locked ? 'Locked' : '',
     note: locked ? String(quest?.locked_reason || '').trim() : '',
     href: !done && !locked && quest?.action_url ? String(quest.action_url) : '',
     actionLabel: String(quest?.action_label || '').trim(),
     rewardText: !done && reward > 0 ? `+${reward} Craft` : '',
     // What a weekly quest earned this week, shown in place of its reward until
-    // it resets. Words, so "earned" never rests on the mark's colour.
-    earnedText: weekly && done && reward > 0 ? `Earned +${reward}` : '',
+    // it resets, or what reaching a milestone paid. Words, so "earned" never
+    // rests on the mark's colour.
+    earnedText: done && earned > 0 ? `Earned +${earned}` : '',
     progressText: counted ? `${progress} of ${target}` : '',
     // The bar's fill, 0–100, or null when the row has no bar.
     progressPercent: counted && !done ? Math.round((progress / target) * 100) : null,
@@ -191,7 +205,16 @@ export function questRowView(quest) {
   };
 }
 
-/** "N done" for the folded line of a section's finished quests (FR7). */
+/**
+ * "N done" for the folded line of a section's finished quests (FR7); "N
+ * reached" for the milestones.
+ */
 export function doneLineText(section) {
-  return `${section?.doneRows?.length || 0} done`;
+  const count = section?.doneRows?.length || 0;
+  return section?.id === MILESTONES ? `${count} reached` : `${count} done`;
+}
+
+/** Whether a quest is a milestone, for the toast that says it was reached. */
+export function questIsMilestone(quest) {
+  return sectionOf(quest) === MILESTONES;
 }

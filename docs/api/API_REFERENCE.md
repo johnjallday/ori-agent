@@ -2920,8 +2920,8 @@ apply, e.g. the first note for someone who keeps no notes) has nothing to do.
 
 `missions[]` is the Quests list behind Home's and Personal HQ's **Quests**
 buttons (`tasks/prd-quests-one-list.md`), in list order. Each entry carries
-`section` (`firsts`, shown as "Things to try", or `this_week`, shown as "This
-week"), `status` (`completed`,
+`section` (`firsts`, shown as "Things to try", `this_week`, shown as "This
+week", or `milestones`, shown as "Milestones"), `status` (`completed`,
 `available`, or `skipped` for a quest put off with "Do this later"; a put-off
 quest is an open quest), `locked` with `locked_reason` and an optional
 `locked_action` (`{kind, label}`, e.g. `hq_card` / "Build My HQ"), and
@@ -2947,6 +2947,26 @@ weekly quest pays once per week: the ledger reference is
 a week: a ticket run by hand (not a Farm's run), one day's brief shown in the
 HQ's Daily Brief panel, a Farm's new results opened. Reset Getting Started
 leaves this week's progress as it is.
+
+The `milestones` (`tasks/prd-quests-milestones.md`) come last. Each is reached
+once and stays reached: `status` is `completed` when reached, `available`
+otherwise; a milestone is never locked or put off, and is not counted with the
+firsts. Finish 10 tickets (`ms-finish-ten-tickets`, 10 Craft) carries
+`progress` and `target` ("4 of 10") from the tickets whose status is completed
+in every active workspace; both are absent when that count cannot be read, and
+a reached one shows `10` of `10` whatever the count later is. The other ten
+keep their tier IDs and pay 5 Craft each: Add a second agent
+(`t3-second-agent`, a workspace holding two agents), Give an agent a ticket
+(`t3-delegate`), See an agent finish a ticket (`t3-agent-task-done`), Enable a
+skill (`t4-enable-skill`), Connect an MCP server (`t4-connect-mcp`), Run a
+ticket that uses a tool (`t4-tool-task`), Set up a trigger or schedule
+(`t5-create-trigger`, a ticket's schedule turned on), Get your first unattended
+result (`t5-unattended-run`), Run a multi-agent orchestration
+(`t6-orchestrate`) and Write to workspace memory (`t6-memory`). A milestone
+pays once (ledger reference `<quest id>`, reason `milestone`), and
+`earned_craft` on a reached one says what it paid; one reached before
+milestones paid shows no `earned_craft` and is never paid. Reset Getting Started
+keeps every milestone reached.
 
 `POST /api/onboarding/preferred-tools` takes an optional `review`; with
 `"recent-use"` it records the choice reviewed from a recent-apps scan (an empty
