@@ -690,10 +690,9 @@ func scanMapPrompt(doc Document) (managerTurnPrompt, bool) {
 		return managerTurnPrompt{}, false
 	}
 	ids := make([]string, 0, 12)
-	index := doc.readingIndex()
-	for _, e := range doc.Entries {
+	for _, e := range doc.KeptEntries() {
 		o := observationFor(e, d.RootID)
-		if o != nil && o.ScanID == d.ScanID && e.Link == nil && !index.leftOut(e) {
+		if o != nil && o.ScanID == d.ScanID && e.Link == nil {
 			ids = append(ids, e.ID)
 			if len(ids) == cap(ids) {
 				break
