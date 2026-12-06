@@ -1,4 +1,5 @@
 import { HomeSongs } from './home-songs.js';
+import { readFolderOffer } from './music-home-folder-offer.js';
 import { workspacePageURL } from './workspace-routes.js';
 
 /** Declaration-owned destinations. The host is independent of secondary links. */
@@ -35,6 +36,17 @@ export class AssistantProgramEntry {
         program: this.program,
         fetchImpl: this.fetchImpl
       });
+      const mapOffer = document.getElementById?.('musicHomeMapFolder');
+      if (mapOffer && readFolderOffer(this.workspaceId)) {
+        const { workspaceId, workspaceSlug, program, fetchImpl } = this;
+        void import('./music-home-map.js')
+          .then(({ mountMapFolderReview }) =>
+            mountMapFolderReview({ workspaceId, workspaceSlug, program, fetchImpl }, mapOffer)
+          )
+          .catch(() => {
+            /* The shelf remains available. */
+          });
+      }
       await this.songs.init();
     }
   }

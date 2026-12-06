@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { coverageLine, shelfFolderOffer } from './music-home-shelf.js';
+import { coverageLine } from './music-home-shelf.js';
+import { shelfFolderOffer } from './music-home-folder-offer.js';
 import { ProjectLibraryPanel, songRowAction } from './project-library.js';
 
 test('only an unexpired conversion hint can offer the folder; a path cannot', () => {

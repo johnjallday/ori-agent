@@ -128,6 +128,8 @@ export default defineConfig([
       'internal/web/static/js/modules/project-library-folders.js',
       'internal/web/static/js/modules/home-songs.js',
       'internal/web/static/js/modules/music-home-shelf.js',
+      'internal/web/static/js/modules/music-home-map.js',
+      'internal/web/static/js/modules/music-home-folder-offer.js',
       'internal/web/static/js/modules/panel-numbers.js',
       'internal/web/static/js/modules/workspace-arrangement.js',
       'internal/web/static/js/modules/workspace-arrangement-consent.js',

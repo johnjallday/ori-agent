@@ -55,7 +55,7 @@ export function withoutSongsLink({ pathname = '', search = '', hash = '' } = {})
 
 // The list's stylesheets, added once and awaited so the dialog never shows
 // unstyled. A sheet that fails or is slow still lets the dialog open.
-function ensureStyles(doc, hrefs = STYLES, timeoutMs = 3000) {
+export function ensureSongListStyles(doc, hrefs = STYLES, timeoutMs = 3000) {
   const head = doc?.head;
   if (!head || typeof doc.createElement !== 'function') return Promise.resolve();
   return Promise.all(
@@ -235,7 +235,7 @@ export class HomeSongs {
     if (this.opening) return this.opening;
     this.opening = (async () => {
       try {
-        await ensureStyles(this.doc);
+        await ensureSongListStyles(this.doc);
         const dialog = this.ensureDialog();
         if (!dialog) return;
         this.renderTitle();

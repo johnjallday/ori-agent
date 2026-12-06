@@ -261,7 +261,7 @@ func (c *musicHomeChoices) Review(ctx context.Context, owner string, key foldera
 			v.Lines = append(v.Lines, hire.Name+" — "+hire.Description)
 		}
 		v.Lines = append(v.Lines, "The Home team keeps this workspace’s notes, tickets and history. If it has a built-in workspace files connection, it will be limited to Ori’s files and notes, not child workspaces.")
-		v.Lines = append(v.Lines, "The Home opens on its Map. Choose Song shelf there to review adding your folder. No songs are listed, tools installed or song workspaces created by this step.")
+		v.Lines = append(v.Lines, "The Home opens on its Map, where you can review adding this folder to your song shelf or choose Not now. No songs are listed, tools installed or song workspaces created by this step.")
 		v.Action = "Disconnect folder and set up Home"
 	}
 	if err != nil {

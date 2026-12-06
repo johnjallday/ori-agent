@@ -144,8 +144,7 @@ test('review the same workspace, then set up one song or the eligible shelf toge
   ).toContain('original drum');
   expect((await get(ticketURL)).state_history).toEqual(history);
   expect((await get(library + '/roots')).initialized).toBe(false);
-  await page.getByRole('link', { name: 'Browse the song shelf' }).click();
-  await expect(page.locator('[data-shelf-view="songs"]')).toBeVisible();
+  await expect(page).toHaveURL(url => url.searchParams.get('mode') === 'map');
   const folderPrompt = page.getByRole('dialog', { name: 'Add Ori Music Demo to your song shelf?' });
   await expect(folderPrompt).toBeVisible();
   await folderPrompt.screenshot({ path: join(evidence, 'add-folder.png') });
@@ -155,8 +154,15 @@ test('review the same workspace, then set up one song or the eligible shelf toge
   await expect(reviewFolder).toBeVisible();
   await expect(folderPrompt).toHaveCount(0);
   expect((await get(library + '/roots')).initialized).toBe(false);
+  // The shelf shares the dismissal, but the review can be resumed on the Map.
+  await page.getByRole('link', { name: 'Browse the song shelf' }).click();
+  await expect(reviewFolder).toBeVisible();
+  await expect(folderPrompt).toHaveCount(0);
+  await page.getByRole('link', { name: 'Map', exact: true }).click();
   await reviewFolder.click();
-  await page.getByRole('button', { name: 'Start library', exact: true }).click();
+  const initialize = page.getByRole('dialog', { name: 'Start a Home project library?' });
+  await expect(page).toHaveURL(url => url.searchParams.get('mode') === 'map');
+  await initialize.getByRole('button', { name: 'Start library', exact: true }).click();
   const connect = page.getByRole('dialog', { name: 'Connect this discovery folder?' });
   await expect(connect).toContainText(path);
   await connect.getByRole('button', { name: 'Connect folder' }).click();
@@ -166,6 +172,8 @@ test('review the same workspace, then set up one song or the eligible shelf toge
     .click();
   const roots = await get(library + '/roots');
   expect(roots.roots[0].last_scan).toBeFalsy();
+  await page.getByRole('link', { name: 'Browse the song shelf' }).click();
+  await expect(reviewFolder).toHaveCount(0);
   await page.getByRole('button', { name: /Find songs in .*Ori Music Demo and subfolders/ }).click();
   await page
     .getByRole('dialog', { name: 'Find projects in this folder and its subfolders?' })

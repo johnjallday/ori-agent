@@ -3756,7 +3756,7 @@ export class ProjectLibraryPanel {
       mount: this.dialog,
       // The Home page's palette, which a sheet mounted outside it lacks.
       tokensFrom: this.dialog ? document.querySelector?.('.ws-cmd') || null : null,
-      onDone: () => void this.setUpDone(entryID)
+      onDone: ({ workspaceIds } = {}) => void this.setUpDone(entryID, workspaceIds)
     });
   }
 

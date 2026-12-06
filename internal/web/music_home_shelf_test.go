@@ -5,6 +5,24 @@ import (
 	"testing"
 )
 
+func TestMapFolderOfferMountBelongsOnlyToConvertedHome(t *testing.T) {
+	renderer := NewTemplateRenderer()
+	if err := renderer.LoadTemplates(); err != nil {
+		t.Fatal(err)
+	}
+	for _, converted := range []bool{false, true} {
+		data := GetDefaultData()
+		data.Extra = map[string]any{"WorkspaceSlug": "demo", "WorkspaceID": "ws", "SongShelf": converted}
+		html, err := renderer.RenderTemplate("workspace-detail", data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(html, `id="musicHomeMapFolder" hidden`); got != converted {
+			t.Fatalf("converted=%t: hidden Map folder offer mount present=%t", converted, got)
+		}
+	}
+}
+
 func TestConvertedHomeLandingUsesOneCatalogAndKeepsExplicitMapAndSettings(t *testing.T) {
 	renderer := NewTemplateRenderer()
 	if err := renderer.LoadTemplates(); err != nil {
