@@ -36,12 +36,25 @@ func (b *ServerBuilder) initializeProgression() {
 	engine := progression.New(
 		b.onboardingMgr,
 		progression.WithGraph(progression.PersonalAssistantGraph()),
+		// The week a weekly quest counts in is read from this clock, in its time
+		// zone: this computer's (quests-this-week FR30).
+		progression.WithClock(b.progressionNow),
 		// The starter missions resolve their card from per-user state read at
 		// status time (focus areas, File Janitor setup, email setup, model).
 		progression.WithMissionContext(b.starterMissionContext),
-		// What each quest pays, for the quest log to display. The amounts live
-		// in the economy's own tuning file; progression only renders them.
-		progression.WithRewards(economy.StarterQuestCraft),
+		// What each quest pays, for the quest log to display: a first once, a
+		// weekly quest once a week. The amounts live in the economy's own
+		// tuning file; progression only renders them.
+		progression.WithRewards(economy.QuestCraft),
+		// A weekly quest pays when an act brings it to its target for the week
+		// (quests-this-week FR30). The economy pays once per quest and week, so
+		// the engine may call this again for the same week without paying
+		// twice. Read late for the same reason as the economy below.
+		progression.WithOnWeeklyEarned(func(q progression.Quest, week progression.Week) {
+			if awarded, ok := b.economyService.AwardWeeklyQuestCraft(context.Background(), q.ID, week.Key); ok {
+				logger.Info("Weekly quest reward paid", logger.Fields{"quest": q.ID, "week": week.Key, "craft": awarded})
+			}
+		}),
 		progression.WithOnComplete(func(q progression.Quest) {
 			logger.Info("Onboarding quest completed", logger.Fields{"quest": q.ID, "tier": q.Tier})
 			// The early quests pay Craft, which is what makes the City Economy
@@ -69,6 +82,14 @@ func (b *ServerBuilder) initializeProgression() {
 		engine.HandleEvent(ev)
 	}, nil)
 
+	// Finish two tickets counts each ticket the person ran by hand, by the rule
+	// the economy pays that ticket's Craft by, so a Farm's run never counts
+	// (quests-this-week FR37). The ticket is the act: finishing it again this
+	// week counts nothing more (FR33).
+	b.eventBus.SubscribeToEventType(workspace.EventTaskCompleted, func(ev workspace.Event) {
+		countHandRunTicket(engine, ev)
+	})
+
 	// Filling out the profile is not an event; complete the quest directly.
 	if b.smartOnboardingHandler != nil {
 		b.smartOnboardingHandler.SetOnPersonalized(func() {
@@ -92,6 +113,13 @@ func (b *ServerBuilder) initializeProgression() {
 
 	b.progressionHandler = progressionhttp.NewHandler(engine)
 	b.progressionHandler.SetFilingExpansion(b.filingExpansionQuote)
+}
+
+// countHandRunTicket records a finished ticket toward Finish two tickets when
+// the person ran it by hand, and reports whether it was a new act this week.
+func countHandRunTicket(engine *progression.Engine, ev workspace.Event) bool {
+	taskID, ok := economy.HandRunTicket(ev)
+	return ok && engine.RecordWeeklyAct(progression.FinishTwoTicketsQuestID, taskID)
 }
 
 // starterMissionsReconcileKey names the one-time grandfathering pass for the
@@ -404,6 +432,10 @@ func (b *ServerBuilder) completeProgressionWiring() {
 	// that wiring). Like the durable hire above, this must not require another
 	// paid look. Complete is idempotent and never reopens a skipped mission.
 	b.reconcileFolderAgentMissions(context.Background())
+	// Pay a weekly quest earned this week whose payment a crash interrupted.
+	// The economy pays once per quest and week, so this pays nothing already
+	// paid; it is not a timer and grants nothing that was not earned.
+	engine.SettleWeekly()
 }
 
 // scanProgression gathers a best-effort Snapshot of existing state for the

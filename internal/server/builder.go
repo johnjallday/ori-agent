@@ -288,8 +288,11 @@ type ServerBuilder struct {
 	noteHandler *notehttp.Handler
 
 	// Onboarding progression (quest log)
-	progressionEngine       *progression.Engine
-	progressionHandler      *progressionhttp.Handler
+	progressionEngine  *progression.Engine
+	progressionHandler *progressionhttp.Handler
+	// progressionNow is the quest engine's clock, which says what week the
+	// weekly quests are in. Nil is time.Now; tests set it before Build.
+	progressionNow          func() time.Time
 	learningMissions        *learningmissions.Service
 	learningMissionsHandler *learningMissionHandler
 

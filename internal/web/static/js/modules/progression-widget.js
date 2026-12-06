@@ -220,6 +220,23 @@ export function renderQuestRow(q, { doc = document, onFix = () => {} } = {}) {
     note.textContent = view.note;
     copy.append(note);
   }
+  // A weekly quest's count, "1 of 3", and its bar while open. The words say
+  // the count; the bar only draws it.
+  if (view.progressText) {
+    const count = doc.createElement('small');
+    count.className = 'quest-note quest-progress-text';
+    count.textContent = view.progressText;
+    copy.append(count);
+  }
+  if (view.progressPercent !== null) {
+    const bar = doc.createElement('span');
+    bar.className = 'quest-progress';
+    bar.setAttribute('aria-hidden', 'true');
+    const fill = doc.createElement('i');
+    fill.style.width = `${view.progressPercent}%`;
+    bar.append(fill);
+    copy.append(bar);
+  }
   li.append(mark, copy);
 
   if (view.fix) {
@@ -236,6 +253,12 @@ export function renderQuestRow(q, { doc = document, onFix = () => {} } = {}) {
     badge.textContent = view.rewardText;
     badge.title = 'Finishing this earns Craft, which builds Farms';
     li.append(badge);
+  }
+  if (view.earnedText) {
+    const earned = doc.createElement('span');
+    earned.className = 'quest-earned';
+    earned.textContent = view.earnedText;
+    li.append(earned);
   }
   return li;
 }

@@ -92,6 +92,43 @@ func StarterQuestCraft(questID string) (int64, bool) {
 	return amount, ok
 }
 
+// CraftPerWeeklyQuest is what each quest in the Quests list's "This week"
+// section pays, once per week (quests-this-week D11).
+const CraftPerWeeklyQuest int64 = 5
+
+// weeklyQuests are the quests that can be finished once a week, by quest id,
+// and what each pays that week. Ids are the durable identifiers from
+// internal/progression/week.go. They are paid by AwardWeeklyQuestCraft, never
+// by AwardQuestCraft, which pays a quest once for ever.
+var weeklyQuests = map[string]int64{
+	"week-finish-two-tickets": CraftPerWeeklyQuest,
+}
+
+// WeeklyQuestCraft reports what a weekly quest pays in a week, and whether it
+// is one.
+func WeeklyQuestCraft(questID string) (int64, bool) {
+	amount, ok := weeklyQuests[strings.TrimSpace(questID)]
+	return amount, ok
+}
+
+// WeeklyQuestTotal is the most the weekly quests can pay in one week.
+func WeeklyQuestTotal() int64 {
+	var total int64
+	for _, amount := range weeklyQuests {
+		total += amount
+	}
+	return total
+}
+
+// QuestCraft reports what any quest in the Quests list pays when finished: a
+// first once, a weekly quest once a week. The list shows it; it pays nothing.
+func QuestCraft(questID string) (int64, bool) {
+	if amount, ok := StarterQuestCraft(questID); ok {
+		return amount, true
+	}
+	return WeeklyQuestCraft(questID)
+}
+
 // StarterQuestTotal is what a user who finishes every paying quest earns. Used
 // by the tests that keep this table honest against the cost of a first Farm.
 func StarterQuestTotal() int64 {

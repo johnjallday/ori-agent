@@ -2920,6 +2920,31 @@ a.personal-assistant-today__action {
   line-height: 1.35;
 }
 
+/* A weekly quest's count bar (quests-this-week FR31). The "1 of 3" above it
+   says the same in words. */
+.quest-progress {
+  display: block;
+  height: 4px;
+  margin-top: 4px;
+  border: 1px solid var(--hc-line);
+  background: transparent;
+}
+
+.quest-progress i {
+  display: block;
+  height: 100%;
+  background: var(--hc-signal);
+}
+
+/* "Earned +5" on a weekly quest done this week, in place of its reward. */
+.quest-earned {
+  flex: none;
+  color: var(--hc-ink-dim);
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 10px;
+  white-space: nowrap;
+}
+
 .quest-item .quest-reward {
   flex: none;
 }

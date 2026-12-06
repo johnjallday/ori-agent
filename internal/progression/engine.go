@@ -43,6 +43,9 @@ type Engine struct {
 	// onComplete is called (outside the lock) when a quest completes live
 	// (not during backfill). Optional — used for logging/notifications.
 	onComplete func(Quest)
+	// onWeeklyEarned is called (outside the lock) when an act leaves a weekly
+	// quest at its target for the week. See RecordWeeklyAct.
+	onWeeklyEarned func(Quest, Week)
 
 	now func() time.Time
 }
@@ -78,6 +81,23 @@ type Option func(*Engine)
 // WithOnComplete registers a callback fired when a quest completes live.
 func WithOnComplete(fn func(Quest)) Option {
 	return func(e *Engine) { e.onComplete = fn }
+}
+
+// WithOnWeeklyEarned registers the callback that pays a weekly quest earned in
+// a week. It may run more than once for the same quest and week (see
+// RecordWeeklyAct and SettleWeekly), so it must pay at most once per pair.
+func WithOnWeeklyEarned(fn func(Quest, Week)) Option {
+	return func(e *Engine) { e.onWeeklyEarned = fn }
+}
+
+// WithClock replaces the engine's clock. The week a weekly quest counts in is
+// read from it, in its time zone. Nil keeps time.Now. Startup and tests only.
+func WithClock(now func() time.Time) Option {
+	return func(e *Engine) {
+		if now != nil {
+			e.now = now
+		}
+	}
 }
 
 // WithRewards registers what each quest pays, so the quest log can show it.
@@ -180,7 +200,9 @@ func (e *Engine) HandleEvent(ev ws.Event) {
 // call repeatedly — completion is idempotent.
 func (e *Engine) Complete(questID string) bool {
 	q, ok := e.questByID(questID)
-	if !ok {
+	// A weekly quest is never done for ever: its week's acts finish it
+	// (RecordWeeklyAct).
+	if !ok || q.Weekly != nil {
 		return false
 	}
 
@@ -350,6 +372,10 @@ func (e *Engine) SetDismissed(dismissed bool) error {
 // quests via the startup backfill. Live events still complete quests going
 // forward. Reconcile passes that already ran stay recorded for the same
 // reason: a reset must not be undone by a grandfathering pass on restart.
+//
+// This week's acts stay too. The Craft a weekly quest paid this week is kept,
+// and paid once per week, so a reset that reopened the row would show a reward
+// that finishing it again could never pay.
 func (e *Engine) Reset() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -358,11 +384,19 @@ func (e *Engine) Reset() error {
 	for key, at := range previous.Reconciled {
 		reconciled[key] = at
 	}
+	var weeklyActs map[string]time.Time
+	if len(previous.WeeklyActs) > 0 {
+		weeklyActs = make(map[string]time.Time, len(previous.WeeklyActs))
+		for key, at := range previous.WeeklyActs {
+			weeklyActs[key] = at
+		}
+	}
 	e.state = types.ProgressionState{
 		CompletedQuests: map[string]time.Time{},
 		SkippedQuests:   map[string]time.Time{},
 		BackfilledAt:    e.now(),
 		Reconciled:      reconciled,
+		WeeklyActs:      weeklyActs,
 	}
 	if err := e.persistLocked(); err != nil {
 		e.state = previous
@@ -487,7 +521,7 @@ func (e *Engine) currentTierLocked(mission MissionContext) int {
 	lastVisibleTier := 0
 	for tier := 1; tier <= e.totalTiers; tier++ {
 		for _, q := range e.quests {
-			if q.Tier != tier || !e.shownLocked(q, mission) {
+			if q.Weekly != nil || q.Tier != tier || !e.shownLocked(q, mission) {
 				continue
 			}
 			lastVisibleTier = tier
@@ -510,8 +544,18 @@ func (e *Engine) statusLocked(mission MissionContext) Status {
 	resolvedCount := 0
 	shown := []QuestView{}
 	missions := []QuestView{}
+	weekly := []QuestView{}
+	week := WeekOf(e.now())
 
 	for _, q := range e.quests {
+		if q.Weekly != nil {
+			// A weekly quest is its own section, outside the tiers, the firsts'
+			// counts and "Next up" (FR31, FR34).
+			if e.weeklyShownLocked(q, mission, week) {
+				weekly = append(weekly, e.weeklyViewLocked(q, mission, week))
+			}
+			continue
+		}
 		if !e.shownLocked(q, mission) {
 			continue
 		}
@@ -608,6 +652,20 @@ func (e *Engine) statusLocked(mission MissionContext) Status {
 	if len(missions) > 0 {
 		candidates = missions
 	}
+	next := nextQuest(candidates)
+
+	// The weekly rows follow the firsts, in their own order.
+	sort.SliceStable(weekly, func(i, j int) bool { return weekly[i].Order < weekly[j].Order })
+	var weekView *WeekView
+	if len(weekly) > 0 {
+		weekView = &WeekView{Key: week.Key, ResetsAt: week.End, Total: len(weekly)}
+		for _, qv := range weekly {
+			if qv.Status == StatusCompleted {
+				weekView.Earned++
+			}
+		}
+		missions = append(missions, weekly...)
+	}
 
 	total := len(shown)
 	return Status{
@@ -620,8 +678,9 @@ func (e *Engine) statusLocked(mission MissionContext) Status {
 		// Done means done: a quest put off is still open (FR6, FR14).
 		AllComplete: total > 0 && completedCount == total,
 		Dismissed:   e.state.Dismissed,
-		NextQuest:   nextQuest(candidates),
+		NextQuest:   next,
 		Missions:    missions,
+		Week:        weekView,
 	}
 }
 

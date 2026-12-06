@@ -159,6 +159,9 @@ type MissionContext struct {
 	// Quests panel start; "" when there is no HQ. The server passes it in so
 	// this package does not need to know how a workspace route is built.
 	HQQuestsURL string
+	// CanRunTickets is true when the person has a workspace with an agent, where
+	// a ticket can be run. Finish two tickets cannot apply without one (FR38).
+	CanRunTickets bool
 }
 
 // hqQuestsLink opens the HQ's Quests panel on path, or is "" without an HQ.
@@ -326,6 +329,10 @@ type Quest struct {
 	// This is never stored: "cannot apply" is worked out on every read, and
 	// the persisted skipped state means only "put off" (FR6).
 	Applies func(MissionContext) bool
+	// Weekly, when set, makes this a quest that can be finished once a week, in
+	// the "This week" section: its acts are recorded with RecordWeeklyAct and it
+	// never enters CompletedQuests. It is never locked, skipped or tiered.
+	Weekly *WeeklyGoal
 }
 
 // LockedAction names what opens a lock: Kind is a stable word the browser maps
@@ -637,6 +644,16 @@ func PersonalAssistantGraph() Graph {
 			Resolve: func(ctx MissionContext) MissionPresentation {
 				return MissionPresentation{ActionURL: hqQuestsLink(ctx, HQQuestsPathWeather)}
 			},
+		},
+		// This week (quests-this-week FR30-FR38): each can be finished once a
+		// week, pays once that week, and is open again on Monday.
+		{
+			// Counted where the economy pays a hand-run ticket's Craft: the
+			// server records each such ticket here, and a Farm's run is not one.
+			ID: FinishTwoTicketsQuestID, Order: 1, Weekly: &WeeklyGoal{Target: 2},
+			Applies: func(ctx MissionContext) bool { return ctx.CanRunTickets },
+			Title:   "Finish two tickets",
+			Why:     "Two different tickets you start yourself, finished this week. A Farm's runs do not count.",
 		},
 		// Retired objectives sit on tier 3 or later, so they never affect the
 		// visible tier.

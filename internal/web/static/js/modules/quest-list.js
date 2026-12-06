@@ -20,6 +20,7 @@ export const QUEST_SECTIONS = Object.freeze([
 ]);
 
 const FIRSTS = 'firsts';
+const THIS_WEEK = 'this_week';
 
 function questsOf(status) {
   return Array.isArray(status?.missions) ? status.missions.filter(Boolean) : [];
@@ -40,6 +41,10 @@ export function questDone(quest) {
  * panels fold under "N done · Show" (FR7). `done` and `total` count every quest
  * in the section, including one shown elsewhere.
  *
+ * "This week" is the exception (quests-this-week FR31): its heading says when it
+ * resets, and a quest earned this week keeps its place in the list, showing
+ * "Earned +N", until Monday. Nothing there is folded away.
+ *
  * @param {object} status GET /api/progression
  * @param {{omitID?: string}} [options]
  */
@@ -48,6 +53,17 @@ export function questSections(status, { omitID = '' } = {}) {
   return QUEST_SECTIONS.map(section => {
     const inSection = quests.filter(quest => sectionOf(quest) === section.id);
     const done = inSection.filter(questDone);
+    if (section.id === THIS_WEEK) {
+      return {
+        id: section.id,
+        title: section.title,
+        done: done.length,
+        total: inSection.length,
+        countText: 'resets Monday',
+        open: inSection.filter(quest => !omitID || quest.id !== omitID),
+        doneRows: []
+      };
+    }
     return {
       id: section.id,
       title: section.title,
@@ -96,6 +112,12 @@ export function questRowView(quest) {
   const done = questDone(quest);
   const locked = !done && quest?.locked === true;
   const reward = Number(quest?.reward_craft || 0);
+  const weekly = sectionOf(quest) === THIS_WEEK;
+  // A weekly quest counted in steps shows "1 of 3" and, while open, a bar
+  // (FR31). One finished by a single act has no count to show.
+  const target = Number(quest?.target || 0);
+  const progress = Math.min(Math.max(Number(quest?.progress || 0), 0), target);
+  const counted = weekly && target > 1;
   const fix =
     locked && quest?.locked_action
       ? {
@@ -115,6 +137,12 @@ export function questRowView(quest) {
     href: !done && !locked && quest?.action_url ? String(quest.action_url) : '',
     actionLabel: String(quest?.action_label || '').trim(),
     rewardText: !done && reward > 0 ? `+${reward} Craft` : '',
+    // What a weekly quest earned this week, shown in place of its reward until
+    // it resets. Words, so "earned" never rests on the mark's colour.
+    earnedText: weekly && done && reward > 0 ? `Earned +${reward}` : '',
+    progressText: counted ? `${progress} of ${target}` : '',
+    // The bar's fill, 0–100, or null when the row has no bar.
+    progressPercent: counted && !done ? Math.round((progress / target) * 100) : null,
     fix
   };
 }

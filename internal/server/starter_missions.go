@@ -92,6 +92,10 @@ func (b *ServerBuilder) starterMissionContext() progression.MissionContext {
 	mission.RecentAppsUnavailable = b.smartOnboardingHandler == nil || b.smartOnboardingHandler.RecentAppsUnavailable()
 	mission.WeatherUnavailable = !(briefWeatherProvider{configManager: b.configManager}).Available()
 
+	// Finish two tickets applies to someone with a workspace where a ticket can
+	// be run (quests-this-week FR38), read from the folder store's cache.
+	mission.CanRunTickets = canRunTickets(b.starterWorkspaces())
+
 	// See what your assistant found resolves from the latest folder workspace's
 	// first look. It is read only while the mission is open: once it is done or
 	// skipped the card no longer shows it.
@@ -413,6 +417,21 @@ func wizardReady(ws *workspace.Workspace) bool {
 // checked against the local user. A ready one wins, because any ready workspace
 // completes the mission; among equals the most recently updated wins. ok is
 // false when none exists.
+// canRunTickets reports whether any active workspace, not a group, has an agent:
+// somewhere a ticket can be run, so Finish two tickets can apply
+// (quests-this-week FR38). The cached copies are enough; nothing is re-read.
+func canRunTickets(src starterWorkspaceSource) bool {
+	if src == nil {
+		return false
+	}
+	for _, ws := range src.CachedWorkspaces() {
+		if ws != nil && ws.Kind != "group" && ws.GetStatus() == workspace.StatusActive && len(ws.AgentInstances) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func findJanitorWorkspace(src starterWorkspaceSource) (slug string, ready bool, ok bool) {
 	if src == nil {
 		return "", false, false

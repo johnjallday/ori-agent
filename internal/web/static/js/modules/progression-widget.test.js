@@ -216,6 +216,7 @@ function stubDocument() {
     textContent: '',
     attributes: {},
     dataset: {},
+    style: {},
     children: [],
     listeners: {},
     setAttribute(k, v) {
@@ -308,6 +309,94 @@ test('renderQuestRow: a done row has a tick, no link and no reward', () => {
   assert.equal(copy.children[0].tag, 'span');
   assert.equal(text(copy.children[0]), 'Done: Quest');
   assert.deepEqual(rest, []);
+});
+
+// --- This week (quests-this-week FR31) ----------------------------------------
+
+function weekly(overrides) {
+  return quest({ section: 'this_week', reward_craft: 5, target: 2, progress: 0, ...overrides });
+}
+
+test('renderQuestRow: an open weekly quest shows "1 of 3", a bar and its reward', () => {
+  const li = renderQuestRow(
+    weekly({ title: 'Read three Daily Briefs', target: 3, progress: 1, action_url: '/brief' }),
+    { doc: stubDocument() }
+  );
+  const [mark, copy, reward] = li.children;
+  assert.equal(mark.textContent, '○');
+  const [title, count, bar] = copy.children;
+  assert.equal(title.tag, 'a');
+  assert.equal(count.textContent, '1 of 3', 'the count is said in words');
+  assert.equal(bar.className, 'quest-progress');
+  assert.equal(bar.attributes['aria-hidden'], 'true');
+  assert.equal(bar.children[0].style.width, '33%');
+  assert.equal(reward.textContent, '+5 Craft');
+  assert.equal(li.children.length, 3);
+});
+
+test('renderQuestRow: a weekly quest earned this week keeps its count and says "Earned +5"', () => {
+  const li = renderQuestRow(
+    weekly({ title: 'Finish two tickets', status: 'completed', progress: 2 }),
+    {
+      doc: stubDocument()
+    }
+  );
+  const [mark, copy, earned, ...rest] = li.children;
+  assert.equal(mark.textContent, '✓');
+  assert.equal(text(copy.children[0]), 'Done: Finish two tickets');
+  assert.equal(copy.children[0].tag, 'span', 'nothing left to start this week');
+  assert.equal(copy.children[1].textContent, '2 of 2');
+  assert.equal(copy.children.length, 2, 'no bar once earned');
+  assert.equal(earned.className, 'quest-earned');
+  assert.equal(earned.textContent, 'Earned +5');
+  assert.deepEqual(rest, [], 'no reward chip beside it');
+});
+
+test('renderQuestRow: a weekly quest finished by one act has no count to show', () => {
+  const li = renderQuestRow(weekly({ title: "Review a Farm's results", target: 1 }), {
+    doc: stubDocument()
+  });
+  const [, copy, reward] = li.children;
+  assert.equal(copy.children.length, 1);
+  assert.equal(reward.textContent, '+5 Craft');
+});
+
+test('renderQuestSections: "This week · resets Monday" follows the firsts, earned rows in place', () => {
+  const doc = stubDocument();
+  const container = doc.createElement('div');
+  const status = firstsBoard();
+  status.missions.push(
+    weekly({ id: 'w1', title: 'Read three Daily Briefs', target: 3, progress: 1 }),
+    weekly({ id: 'w2', title: 'Finish two tickets', status: 'completed', progress: 2 })
+  );
+  renderQuestSections(container, status, { doc, omitID: 'c' });
+  assert.deepEqual(
+    container.children.map(section => section.dataset.section),
+    ['firsts', 'this_week']
+  );
+  const [head, list] = container.children[1].children;
+  assert.equal(text(head.children[0]), 'This week');
+  assert.equal(text(head.children[1]), 'resets Monday');
+  assert.deepEqual(
+    list.children.map(row => row.dataset.questId),
+    ['w1', 'w2'],
+    'an earned weekly quest is not folded away'
+  );
+  assert.equal(
+    text(container.children[0].children[0].children[1]),
+    '3 of 6 done',
+    'firsts count alone'
+  );
+});
+
+test('renderQuestSections: no "This week" heading when no weekly quest applies (FR17)', () => {
+  const doc = stubDocument();
+  const container = doc.createElement('div');
+  renderQuestSections(container, firstsBoard(), { doc });
+  assert.deepEqual(
+    container.children.map(section => section.dataset.section),
+    ['firsts']
+  );
 });
 
 test('renderQuestSections: "Things to try" with its count, open rows, and the done ones folded', () => {

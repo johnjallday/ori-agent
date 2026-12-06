@@ -89,6 +89,35 @@ func TestEveryRewardedQuestExists(t *testing.T) {
 	}
 }
 
+// Every weekly quest pays by the week and every weekly reward names a weekly
+// quest (quests-this-week D11), and no weekly quest is paid once for ever.
+func TestEveryWeeklyQuestPaysByTheWeek(t *testing.T) {
+	weekly := map[string]bool{}
+	for _, quest := range progression.PersonalAssistantQuests() {
+		if quest.Weekly == nil {
+			if _, paid := economy.WeeklyQuestCraft(quest.ID); paid {
+				t.Fatalf("%s is paid by the week but is not a weekly quest", quest.ID)
+			}
+			continue
+		}
+		weekly[quest.ID] = true
+		if amount, ok := economy.WeeklyQuestCraft(quest.ID); !ok || amount != economy.CraftPerWeeklyQuest {
+			t.Fatalf("weekly quest %s pays %d, %v", quest.ID, amount, ok)
+		}
+		if _, once := economy.StarterQuestCraft(quest.ID); once {
+			t.Fatalf("weekly quest %s is also paid once for ever", quest.ID)
+		}
+	}
+	var total int64
+	for id := range weekly {
+		amount, _ := economy.WeeklyQuestCraft(id)
+		total += amount
+	}
+	if total != economy.WeeklyQuestTotal() {
+		t.Fatalf("the weekly quests pay %d, the reward table %d: an id there names no quest", total, economy.WeeklyQuestTotal())
+	}
+}
+
 // A rewarded quest has to be reachable by doing something. One that can only be
 // backfilled would never pay, because backfill deliberately does not fire the
 // completion callback.

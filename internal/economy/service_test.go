@@ -651,6 +651,106 @@ func TestQuestRewardLookupIsTheOneSourceOfTheAmount(t *testing.T) {
 	}
 }
 
+// ---------------------------------------------------------------------------
+// Weekly quests (quests-this-week)
+// ---------------------------------------------------------------------------
+
+// A weekly quest pays once per week: never twice in one week, again in the
+// next, and the Craft of an earlier week stays (FR30, FR33).
+func TestAWeeklyQuestPaysOncePerWeek(t *testing.T) {
+	ctx := context.Background()
+	service, _, _ := newService(t)
+
+	awarded, ok := service.AwardWeeklyQuestCraft(ctx, "week-finish-two-tickets", "2026-11-30")
+	if !ok || awarded != CraftPerWeeklyQuest {
+		t.Fatalf("first award = %d ok=%v, want %d", awarded, ok, CraftPerWeeklyQuest)
+	}
+	if awarded, ok := service.AwardWeeklyQuestCraft(ctx, "week-finish-two-tickets", "2026-11-30"); ok || awarded != 0 {
+		t.Fatalf("second award in the same week = %d ok=%v, want nothing", awarded, ok)
+	}
+	if _, ok := service.AwardWeeklyQuestCraft(ctx, "week-finish-two-tickets", "2026-12-07"); !ok {
+		t.Fatal("the next week did not pay")
+	}
+	if got := balancesOf(t, service).Craft; got != 2*CraftPerWeeklyQuest {
+		t.Fatalf("craft = %d, want %d", got, 2*CraftPerWeeklyQuest)
+	}
+}
+
+// Only a weekly quest is paid by the week, and never without a week. A first
+// paid this way would pay again every week.
+func TestOnlyWeeklyQuestsPayByTheWeek(t *testing.T) {
+	ctx := context.Background()
+	service, _, _ := newService(t)
+	for _, tc := range []struct{ quest, week string }{
+		{"pa-meet-assistant", "2026-11-30"},
+		{"made-up", "2026-11-30"},
+		{"week-finish-two-tickets", "  "},
+	} {
+		if awarded, ok := service.AwardWeeklyQuestCraft(ctx, tc.quest, tc.week); ok || awarded != 0 {
+			t.Fatalf("%+v paid %d", tc, awarded)
+		}
+	}
+	if _, ok := service.AwardQuestCraft(ctx, "week-finish-two-tickets"); ok {
+		t.Fatal("a weekly quest was paid once for ever")
+	}
+	if got := balancesOf(t, service).Craft; got != 0 {
+		t.Fatalf("craft = %d, want 0", got)
+	}
+	var nilService *Service
+	if _, ok := nilService.AwardWeeklyQuestCraft(ctx, "week-finish-two-tickets", "2026-11-30"); ok {
+		t.Fatal("a nil service paid")
+	}
+}
+
+// What the list shows is what is paid: a first's amount once, a weekly
+// quest's once a week, nothing for anything else.
+func TestQuestCraftCoversBothKinds(t *testing.T) {
+	if amount, ok := QuestCraft("pa-meet-assistant"); !ok || amount != CraftPerStarterQuest {
+		t.Fatalf("a first shows %d, %v", amount, ok)
+	}
+	if amount, ok := QuestCraft(" week-finish-two-tickets "); !ok || amount != CraftPerWeeklyQuest {
+		t.Fatalf("a weekly quest shows %d, %v", amount, ok)
+	}
+	if _, ok := QuestCraft("t4-enable-skill"); ok {
+		t.Fatal("a retired quest shows a reward")
+	}
+	for questID := range weeklyQuests {
+		if _, starter := starterQuests[questID]; starter {
+			t.Fatalf("%s is both a first and a weekly quest", questID)
+		}
+	}
+}
+
+// The weekly payout is pinned so a change to it is always a decision (D11: 5
+// Craft each, at most 15 a week once all three ship).
+func TestWeeklyQuestTotalIsPinned(t *testing.T) {
+	const want int64 = 5
+	if got := WeeklyQuestTotal(); got != want {
+		t.Fatalf("weekly quests pay %d a week, pinned at %d", got, want)
+	}
+}
+
+// One rule decides a hand-run ticket, for its Craft and for Finish two
+// tickets: a finished task whose run was not a Farm's.
+func TestHandRunTicketIsTheEconomysRule(t *testing.T) {
+	if taskID, ok := HandRunTicket(taskCompleted("run-1", false)); !ok || taskID != "task-1" {
+		t.Fatalf("a hand-run completion = %q, %v", taskID, ok)
+	}
+	if _, ok := HandRunTicket(taskCompleted("run-1", true)); ok {
+		t.Fatal("a Farm's run counted as hand-run")
+	}
+	failed := taskCompleted("run-1", false)
+	failed.Type = workspace.EventTaskFailed
+	if _, ok := HandRunTicket(failed); ok {
+		t.Fatal("a failed run counted")
+	}
+	noID := taskCompleted("run-1", false)
+	delete(noID.Data, "task_id")
+	if _, ok := HandRunTicket(noID); ok {
+		t.Fatal("a completion with no task counted")
+	}
+}
+
 // A nil service is the "economy switched off" state at every call site.
 func TestNilServiceDoesNothing(t *testing.T) {
 	var service *Service

@@ -71,6 +71,8 @@ func TestPersonalAssistantGraph_Shape(t *testing.T) {
 		"t4-enable-skill": 4, "t4-connect-mcp": 4, "t4-tool-task": 4,
 		"t5-create-trigger": 5, "t5-unattended-run": 5,
 		"t6-orchestrate": 6, "t6-memory": 6,
+		// A weekly quest is in no tier (quests-this-week).
+		FinishTwoTicketsQuestID: 0,
 	}
 	if len(graph.Quests) != len(wantTiers) {
 		t.Fatalf("cohort graph has %d quests, want %d", len(graph.Quests), len(wantTiers))
@@ -151,8 +153,16 @@ func TestPersonalAssistantGraph_Shape(t *testing.T) {
 	for _, q := range graph.Quests {
 		if q.Featured {
 			// Every first says it is a first (FR2).
-			if q.Section != SectionFirsts {
-				t.Fatalf("first %s section = %q", q.ID, q.Section)
+			if q.Section != SectionFirsts || q.Weekly != nil {
+				t.Fatalf("first %s section = %q weekly %v", q.ID, q.Section, q.Weekly)
+			}
+			continue
+		}
+		if q.Weekly != nil {
+			// A weekly quest is shown in its own section, never locked or
+			// completed by an event or a backfill (quests-this-week FR30).
+			if q.Retired || q.Order < 1 || q.LockedUntil != "" || q.Optional || q.Match != nil || q.Satisfied != nil || q.Applies == nil {
+				t.Fatalf("weekly quest %s = %+v", q.ID, q)
 			}
 			continue
 		}
@@ -202,7 +212,7 @@ func TestPersonalAssistantGraph_RetiredQuestsKeepHistoryWithoutMissionsOrRewards
 			visible = append(visible, q.ID)
 		}
 	}
-	want := []string{MeetAssistantQuestID, SecondBrainQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID, CaptureFirstNoteQuestID, SaveFirstJournalQuestID, GiveProjectQuestID, ScanRecentAppsQuestID, AddWeatherQuestID}
+	want := []string{MeetAssistantQuestID, SecondBrainQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID, CaptureFirstNoteQuestID, SaveFirstJournalQuestID, GiveProjectQuestID, ScanRecentAppsQuestID, AddWeatherQuestID, FinishTwoTicketsQuestID}
 	if strings.Join(visible, ",") != strings.Join(want, ",") {
 		t.Fatalf("visible quests = %v, want %v", visible, want)
 	}
