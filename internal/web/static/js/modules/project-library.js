@@ -419,8 +419,21 @@ export function rangeLabel(column, typed) {
 // opens in the Home's app where the app opens its format; a song not set up is
 // set up where it was found at the last scan. Null on a read-only Home and for
 // every other row, which keeps its pane.
-export function songRowAction(row, { readOnly = true, app = null } = {}) {
-  if (!row?.id || readOnly) return null;
+export function songRowAction(row, { readOnly = true, app = null, shelf = false } = {}) {
+  if (!row?.id) return null;
+  if (shelf) {
+    if (row.connection === 'connected' && row.workspace_id)
+      return { kind: 'workspace', label: 'Open workspace' };
+    if (
+      !readOnly &&
+      row.connection === 'catalog_only' &&
+      row.can_open &&
+      ['available', 'ambiguous'].includes(row.last_observed_availability)
+    )
+      return { kind: 'setup', label: 'Set up workspace' };
+    return null;
+  }
+  if (readOnly) return null;
   if (row.connection === 'connected') {
     if (!row.workspace_id || !app?.name) return null;
     if (row.format && app.format && row.format !== app.format) return null;
@@ -1101,6 +1114,7 @@ export class ProjectLibraryPanel {
     workspaceSlug = '',
     program,
     surface = '',
+    shelfView = '',
     dialog = null,
     fetchImpl = globalThis.fetch
   } = {}) {
@@ -1114,6 +1128,7 @@ export class ProjectLibraryPanel {
     // The Songs dialog, when the list lives in one: pop-ups the list opens
     // mount inside it, or a modal dialog would leave them unreachable.
     this.dialog = dialog;
+    this.shelfView = shelfView;
     // The Songs dialog's columns after Name (the Home's declared tree, from
     // the roots read) and the ranges typed for its number columns.
     this.columns = [LAST_SAVED_COLUMN];
@@ -2119,6 +2134,7 @@ export class ProjectLibraryPanel {
               : 'No library yet. Review the saved project links before choosing a folder.'
         );
         if (!this.hasFolders) this.showUnavailable({ retry: false });
+        if (this.onShelfRead) await this.onShelfRead();
         // Arriving on an uninitialized Home used to skip both of these.
         if (this.hasFolders) this.renderSetupNext();
         this.focusArrival();
@@ -2140,6 +2156,7 @@ export class ProjectLibraryPanel {
         this.renderQueueControls();
       }
       await this.loadSummary();
+      if (this.onShelfRead) await this.onShelfRead();
       this.renderSongsWords();
       this.renderReadingLine();
       this.renderTagsLine();
@@ -2225,7 +2242,9 @@ export class ProjectLibraryPanel {
   // one, else the shelf heading. Only the first render counts, so later
   // refreshes never take the user's focus back.
   focusArrival() {
-    if (this.arrivalHandled) return;
+    // A normal page arrival is not the Songs dialog opening. Leave focus at
+    // the page heading rather than expanding the search and filter disclosure.
+    if (this.arrivalHandled || this.shelfView) return;
     if (this.surface === 'songs') {
       // The Songs dialog: a link's song lands on its pane; otherwise the
       // cursor is in the search box (B3); with no list, on Retry.
@@ -3717,6 +3736,7 @@ export class ProjectLibraryPanel {
       homeID: this.workspaceId,
       homeName: String(this.program?.declaration?.station_name || '').trim() || 'this Home',
       entryID,
+      placementFirst: Boolean(this.shelfView),
       anchor: trigger,
       beside: trigger,
       shelfRoute,
@@ -4599,7 +4619,7 @@ export class ProjectLibraryPanel {
   }
 
   rowActionOptions() {
-    return { readOnly: this.readOnly, app: this.projectApp };
+    return { readOnly: this.readOnly, app: this.projectApp, shelf: Boolean(this.shelfView) };
   }
 
   rowActionCell(row) {
@@ -4628,6 +4648,8 @@ export class ProjectLibraryPanel {
       this.status(songRowBlocked(row, this.rowActionOptions()));
       return;
     }
+    if (action.kind === 'workspace')
+      return this.openLinkedWorkspace(trigger, row.id, row.workspace_id);
     if (action.kind === 'setup') {
       this.hideTagAsk();
       this.openSetupSheet(trigger, row.id);
@@ -6141,6 +6163,7 @@ export class ProjectLibraryPanel {
         document.getElementById(id)?.value || ''
       ])
     );
+    if (this.shelfView === 'workspaces') query.connection = 'connected';
     if (query.view === 'recently_saved') {
       query.sort = 'last_saved';
       query.direction = 'desc';
@@ -6169,7 +6192,7 @@ export class ProjectLibraryPanel {
   }
 
   saveBrowserNavigation() {
-    if (this.restoringBrowser) return;
+    if (this.restoringBrowser || this.shelfView === 'workspaces') return;
     try {
       saveNavigation(
         globalThis.sessionStorage,
@@ -6183,6 +6206,7 @@ export class ProjectLibraryPanel {
   }
 
   async restoreBrowserNavigation() {
+    if (this.shelfView === 'workspaces') return;
     try {
       const response = await this.fetchImpl('/api/user/profile', {
         headers: { Accept: 'application/json' }
@@ -6380,7 +6404,8 @@ export class ProjectLibraryPanel {
     globalThis.addEventListener?.('pageshow', event => {
       // A BFCache image is not fresh authority. A closed Songs dialog reads
       // the Home again when it next opens.
-      if (event.persisted && (this.surface !== 'songs' || this.dialog?.open)) void this.refresh();
+      if (event.persisted && (this.shelfView || this.surface !== 'songs' || this.dialog?.open))
+        void this.refresh();
     });
   }
 

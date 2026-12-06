@@ -64,6 +64,8 @@ export class AssistantProgramEntry {
         `Open ${homeName} team and settings`
       );
     else this.addLink(host, 'assistantProgramEntry', 'assistant', homeName, `Open ${homeName}`);
+    if (document.body?.dataset?.songShelfHome)
+      this.addLink(host, 'songShelfEntry', '', 'Song shelf', 'Browse the song shelf');
     this.songs?.render();
     if (this.program?.resource_workspace) {
       this.addLink(
@@ -82,7 +84,7 @@ export class AssistantProgramEntry {
     const link = document.createElement('a');
     link.className = 'ws-cmd-view-btn ws-cmd-view-link';
     link.dataset[key] = '';
-    link.href = workspacePageURL(this.workspaceSlug, [route]);
+    link.href = workspacePageURL(this.workspaceSlug, route ? [route] : []);
     // Literal text: these names belong to a declaration, not to this renderer.
     link.textContent = label;
     link.setAttribute('aria-label', accessibleName);

@@ -504,6 +504,7 @@ export function openLibrarySheet({
   homeName = 'this Home',
   intakeRootID = '',
   entryID = '',
+  placementFirst = false,
   anchor = null,
   beside = null,
   tokensFrom = null,
@@ -537,7 +538,7 @@ export function openLibrarySheet({
     // The Home's plan for the assistant, read with the rows (inert), and the
     // person's choice on the confirmation.
     staffingPlan: null,
-    staffingChoice: 'staff',
+    staffingChoice: placementFirst ? 'placement' : 'staff',
     // Connected rows: each one's assistant (inert reads) and the ones the
     // person ticked to get the shared assistant (never ticked by default).
     rowStaffing: {},
