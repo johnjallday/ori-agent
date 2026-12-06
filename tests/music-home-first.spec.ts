@@ -61,6 +61,12 @@ test('review the same workspace, list the songs, and give just one a workspace',
     if (report.premise?.state === 'asked') await post(base + '/premise', { answer: 'confirmed' });
     return { id: started.workspace_id, route: started.route || report.route, base };
   };
+  const testDownload = process.env.ORI_HOME_FIRST_DOWNLOAD === '1';
+  if (testDownload) {
+    // The script started this fresh, disposable plugin store with REAPER.
+    // Remove that fixture so the shelf exercises the missing-tools path.
+    expect((await request.delete('/api/plugins/reaper-plugin')).ok()).toBe(true);
+  }
   const home = await intake('Demo Manager');
   const notes = `/api/workspaces/${home.id}/notes`;
   const { note } = await post(notes, {
@@ -98,7 +104,7 @@ test('review the same workspace, list the songs, and give just one a workspace',
   await card.getByRole('button', { name: 'Not now', exact: true }).click();
   expect((await get(program)).is_station).not.toBe(true);
   await review.click();
-  if (process.env.ORI_HOME_FIRST_DOWNLOAD === '1') {
+  if (testDownload) {
     const plugin = async () =>
       (await get('/api/plugins')).plugins.find(
         (p: { name: string }) => p.name === 'music-project-management'
@@ -135,31 +141,24 @@ test('review the same workspace, list the songs, and give just one a workspace',
   ).toContain('original drum');
   expect((await get(ticketURL)).state_history).toEqual(history);
   expect((await get(library + '/roots')).initialized).toBe(false);
+  const folderPrompt = page.getByRole('dialog', { name: 'Add Ori Music Demo to your song shelf?' });
+  await expect(folderPrompt).toBeVisible();
+  await folderPrompt.screenshot({ path: join(evidence, 'add-folder.png') });
+  await folderPrompt.getByRole('button', { name: 'Not now' }).click();
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Music Production Home' })).toBeVisible();
-  const init = await post(library + '/initialize/review');
-  await post(library + '/initialize/commit', {
-    review_token: init.token,
-    idempotency_key: randomUUID(),
-    confirm: true
-  });
-  const href = await page
-    .getByRole('link', { name: 'Review library folders' })
-    .getAttribute('href');
-  const offer = new URL(href!, page.url()).searchParams.get('folder_offer_id');
-  expect(offer).toBeTruthy();
-  const pick = await post(library + '/roots/pick-offer', { offer_id: offer });
-  const rootReview = await post(library + '/roots/review', {
-    selection_token: pick.selection_token,
-    if_revision: (await get(library + '/roots')).revision
-  });
-  expect(realpathSync(rootReview.root_path)).toBe(path);
-  expect(rootReview.includes_scan).toBe(false);
-  await post(library + '/roots/commit', {
-    review_token: rootReview.token,
-    idempotency_key: randomUUID(),
-    confirm: true
-  });
+  const reviewFolder = page.getByRole('button', { name: 'Review folder: Ori Music Demo' });
+  await expect(reviewFolder).toBeVisible();
+  await expect(folderPrompt).toHaveCount(0);
+  expect((await get(library + '/roots')).initialized).toBe(false);
+  await reviewFolder.click();
+  await page.getByRole('button', { name: 'Start library', exact: true }).click();
+  const connect = page.getByRole('dialog', { name: 'Connect this discovery folder?' });
+  await expect(connect).toContainText(path);
+  await connect.getByRole('button', { name: 'Connect folder' }).click();
+  await page
+    .getByRole('dialog', { name: 'Scan this discovery folder once?' })
+    .getByRole('button', { name: 'Cancel' })
+    .click();
   const roots = await get(library + '/roots');
   const scanner = library + '/roots/' + roots.roots[0].id;
   expect(roots.roots[0].last_scan).toBeFalsy();
@@ -199,6 +198,26 @@ test('review the same workspace, list the songs, and give just one a workspace',
   ]);
   const setup = page.getByRole('button', { name: 'Set up workspace: Album-1', exact: true });
   await setup.click();
+  if (testDownload) {
+    const modal = page.locator('#specialistSetupJourneyModal');
+    const install = modal.getByRole('button', { name: 'Install', exact: true });
+    await expect(install).toBeVisible({ timeout: 30000 });
+    expect(new URL(page.url()).pathname).toBe(home.route);
+    await modal.screenshot({ path: join(evidence, 'song-tools.png') });
+    await modal.locator('#specialistSetupJourneyClose').click();
+    await expect(modal).toBeHidden();
+    expect(
+      (await get('/api/plugins')).plugins.some((p: { name: string }) => p.name === 'reaper-plugin')
+    ).toBe(false);
+    await setup.click();
+    await install.click();
+    const enable = modal.getByRole('button', { name: 'Enable', exact: true });
+    await enable.click({ timeout: 30000 });
+    await modal.getByRole('button', { name: 'Back to your song' }).click({ timeout: 30000 });
+    await expect(modal).toBeHidden();
+    expect((await get(library + '/projects?connection=connected&page_size=1')).total).toBe(0);
+    await setup.click();
+  }
   const sheet = page.locator(`[data-library-sheet="${home.id}"]`);
   await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect((await get(library + '/projects?connection=connected&page_size=1')).total).toBe(0);

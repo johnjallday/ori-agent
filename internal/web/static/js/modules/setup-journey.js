@@ -101,6 +101,9 @@ const state = {
   stepReview: null,
   pendingCommit: null,
   returnFocus: null,
+  // An integration review opened on the shelf returns by closing this modal,
+  // never by opening the plugin's unrelated workspace creator.
+  shelfQuestID: '',
   busy: false,
   commitLocked: false,
   modal: null,
@@ -416,6 +419,7 @@ function hideJourneyPresentation() {
     elements.root.classList.remove('show');
     elements.root.style.display = 'none';
     elements.root.setAttribute('aria-hidden', 'true');
+    if (returningToShelf()) elements.root.dispatchEvent(new Event('hidden.bs.modal'));
   }
   state.returnFocus?.focus?.();
 }
@@ -1466,7 +1470,7 @@ function renderActions(step) {
     if (opening && action.id === opening.id) return;
     const back =
       action.id === 'continue_integration_setup' || action.id === 'open_plugins'
-        ? libraryReturnTarget(String(state.journey?.journey?.id || ''))
+        ? returningToShelf() || libraryReturnTarget(String(state.journey?.journey?.id || ''))
         : '';
     // Both actions lead back to the same song; one button says so once.
     if (back && returnOffered) return;
@@ -2050,6 +2054,15 @@ function renderReview() {
   } else {
     if (integrationPresentation) {
       container.appendChild(makeText('p', '', integrationPresentation.description));
+      if (returningToShelf()) {
+        container.appendChild(
+          makeText(
+            'p',
+            'setup-journey__scope-note',
+            'This is Ori’s REAPER plugin, not the REAPER desktop app. Setting up the song workspace is a separate step.'
+          )
+        );
+      }
     }
     // The card stands in for the step, so what the step had to say about the
     // release it will install is said here too.
@@ -2320,6 +2333,10 @@ async function workspaceRoute(workspaceID, suffix = '') {
   }
 }
 
+function returningToShelf() {
+  return Boolean(state.shelfQuestID && state.journey?.journey?.id === state.shelfQuestID);
+}
+
 async function navigateAction(actionID) {
   const receipts = state.journey?.receipts || {};
   const homeWorkspaceID =
@@ -2334,6 +2351,10 @@ async function navigateAction(actionID) {
       // From a saved song: return to it. This never opens the plugin's own
       // project creator, which is unrelated to that song and would be a second
       // way to create a workspace for it.
+      if (returningToShelf()) {
+        hideJourneyPresentation();
+        return;
+      }
       const back = libraryReturnTarget(String(state.journey?.journey?.id || ''));
       if (back) {
         window.location.assign(back);
@@ -2590,6 +2611,8 @@ export async function openSpecialistSetupJourney(requested = null) {
     const endpoint = requestedRunID ? `${root}/runs/${encodeURIComponent(requestedRunID)}` : root;
     let payload = await request(endpoint);
     state.journey = payload?.setup_journey;
+    state.shelfQuestID =
+      selection.fromSongShelf && selection.source === 'host' ? selection.quest_id : '';
     state.groupTemplate = null;
     state.providerRecovery = null;
     // Opening setup is a new visit: its provider install is disclosed afresh.

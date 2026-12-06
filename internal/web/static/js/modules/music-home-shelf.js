@@ -16,22 +16,30 @@ export function coverageLine(state) {
   return 'Saved listing · Only reviewed folders are included.';
 }
 
+// This tab hint can suggest the reported folder, never authorize a path or a
+// scan. The server rechecks the owner, conversion receipt and folder witness.
+export function shelfFolderOffer(raw, now = Date.now()) {
+  try {
+    const hint = JSON.parse(raw);
+    if (hint?.expires > now && /^music-source-[0-9a-f-]{36}$/.test(hint.id)) return hint;
+  } catch (_) {
+    /* A fresh folder selection is always available in settings. */
+  }
+  return null;
+}
+
 async function mount(root) {
   const id = document.body.dataset.workspaceId;
   const name = document.body.dataset.workspaceSlug;
   const counts = root.querySelector('[data-shelf-count]');
   const coverage = root.querySelector('[data-shelf-coverage]');
   const workspaces = root.dataset.shelfView === 'workspaces';
+  const key = `music-folder:${id}`;
+  let hint;
   try {
-    const hint = JSON.parse(sessionStorage.getItem(`music-folder:${id}`) || 'null');
-    if (hint?.expires > Date.now() && /^music-source-[0-9a-f-]{36}$/.test(hint.id)) {
-      const link = root.querySelector('footer a');
-      const url = new URL(link.href);
-      url.searchParams.set('folder_offer_id', hint.id);
-      link.href = url.href;
-    }
+    hint = shelfFolderOffer(sessionStorage.getItem(key));
   } catch (_) {
-    /* Without a recent selection Team and settings uses a fresh picker. */
+    /* Storage is optional. */
   }
   try {
     const response = await fetch(`/api/workspaces/${encodeURIComponent(id)}/assistant-program`);
@@ -75,6 +83,47 @@ async function mount(root) {
     };
     await panel.init();
     await panel.open();
+    if (!hint || workspaces || panel.readOnly) return;
+    const button = root.querySelector('[data-shelf-folder]');
+    const folder = hint.folder || 'this folder';
+    button.textContent = `Review folder: ${folder}`;
+    button.hidden = false;
+    panel.onOfferConsumed = offer => {
+      if (offer !== hint.id) return;
+      button.hidden = true;
+      try {
+        sessionStorage.removeItem(key);
+      } catch (_) {
+        /* Optional hint. */
+      }
+    };
+    const reviewFolder = async () => {
+      if (panel.busy || panel.readOnly) return;
+      panel.offerID = hint.id;
+      if (panel.state.initialized) await panel.addFolder(button);
+      else await panel.initialize(button);
+    };
+    button.addEventListener('click', reviewFolder);
+    if (!hint.prompted) {
+      try {
+        sessionStorage.setItem(key, JSON.stringify({ ...hint, prompted: true }));
+      } catch (_) {
+        /* Optional hint. */
+      }
+      if (
+        await panel.confirm(
+          `Add ${folder} to your song shelf?`,
+          [
+            'Your workspace no longer gives agents access to this folder. Review connecting it to the Home’s library instead.',
+            'You’ll choose what to list separately. No files move and no song workspaces are created.'
+          ],
+          'Review folder',
+          button,
+          { cancelLabel: 'Not now' }
+        )
+      )
+        await reviewFolder();
+    }
   } catch (_) {
     counts.textContent = 'The shelf could not be loaded. Reload to check again.';
   }

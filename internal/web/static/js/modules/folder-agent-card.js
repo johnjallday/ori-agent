@@ -3204,7 +3204,11 @@ export function renderFolderAgentReport(
         try {
           cardWindow(doc)?.sessionStorage?.setItem(
             `music-folder:${view.workspaceID}`,
-            JSON.stringify({ id: payload.folder_offer, expires: Date.now() + 9 * 60000 })
+            JSON.stringify({
+              id: payload.folder_offer,
+              folder: view.folder,
+              expires: Date.now() + 9 * 60000
+            })
           );
         } catch (_) {
           /* The native folder picker is always the fallback. */
