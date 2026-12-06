@@ -4471,6 +4471,83 @@ a.folder-agent-card__group-member:focus-visible {
   line-height: 1.4;
 }
 
+/* The shape in Ori's own plan, whichever is chosen: under its words, so the
+   name keeps the tile's whole width. */
+.folder-agent-card__shape-badge {
+  justify-self: start;
+  margin: 2px 0 0 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(
+    in srgb,
+    var(--hc-amber, var(--cozy-moss, var(--primary-color))) 16%,
+    transparent
+  );
+  color: var(--hc-amber, var(--cozy-moss, var(--primary-color)));
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.7;
+}
+
+/* The other shape drawn: a Home and, on its shelf, the folder with a mark per
+   project it lists. Beside the group picture, in the same frame. */
+.folder-agent-card__shelf {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 2px;
+  padding: 8px 10px 10px;
+  border: 1px solid var(--hc-line, var(--border-color));
+  border-radius: 8px;
+  background: var(--hc-panel-deep, transparent);
+}
+
+.folder-agent-card__shelf-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid color-mix(in srgb, var(--hc-amber, var(--primary-color)) 60%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--hc-amber, var(--primary-color)) 10%, transparent);
+}
+
+.folder-agent-card__shelf-folder {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--hc-ink, var(--cozy-ink));
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.folder-agent-card__shelf-folder > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* One plan under one press (a linked folder that becomes the work folder,
+   then is set up): why it comes first, in sight above the plan. */
+.folder-agent-card__place-why {
+  margin: 0;
+  color: var(--hc-ink-dim, var(--cozy-ink-dim));
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+/* Its first step, always in: the rename tick and the short marks sit under
+   the step's title, inside the row. */
+.folder-agent-card__line--become .folder-agent-card__become-rename {
+  margin-top: 4px;
+}
+
+.folder-agent-card__line--become .folder-agent-card__place-chips {
+  margin-top: 6px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .folder-agent-card__place-tile.is-to,
   .folder-agent-card__place-dot.is-lit,
@@ -5060,11 +5137,26 @@ a.folder-agent-card__group-member:focus-visible {
   min-width: 0;
   margin-block: 0.75rem;
 }
+/* A part of the plan, in the plan's own sizes: not a page heading and body
+   text inside the card. */
+.folder-agent-card__branches legend {
+  margin: 0 0 2px;
+  color: var(--hc-ink, var(--cozy-ink));
+  font-size: 13px;
+  font-weight: 600;
+}
+.folder-agent-card__branches p {
+  margin: 0 0 4px;
+  color: var(--hc-ink-dim, var(--cozy-ink-dim));
+  font-size: 12px;
+  line-height: 1.45;
+}
 .folder-agent-card__branches label {
   display: inline-flex;
   align-items: baseline;
   gap: 0.5rem;
-  padding-block: 0.25rem;
+  padding-block: 0.15rem;
+  font-size: 12.5px;
   overflow-wrap: anywhere;
 }
 

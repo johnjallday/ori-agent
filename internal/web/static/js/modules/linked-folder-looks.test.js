@@ -220,7 +220,22 @@ test('the main button names the result of a linked plan, never the hire card', (
   );
   assert.equal(
     folderAgentSetUpLabel({ handoff: 'become', become: { workspace: 'test' }, installs: [] }),
-    'Make test its place'
+    "Make it test's work folder"
+  );
+  // With the plan that follows it in hand one press does both, and the button
+  // says what that plan's own button would.
+  assert.equal(
+    folderAgentSetUpLabel({
+      handoff: 'become',
+      become: { workspace: 'test' },
+      installs: [],
+      after: { handoff: '', installs: [{}, {}] }
+    }),
+    'Install plugins & set up'
+  );
+  assert.equal(
+    folderAgentSetUpLabel({ handoff: 'become', installs: [], after: { installs: [] } }),
+    'Set it up'
   );
   assert.equal(folderAgentSetUpLabel({ handoff: 'filing', installs: [] }), 'Review station build');
   // A plan that runs here keeps the fed path's words.
@@ -232,7 +247,7 @@ test('the main button names the result of a linked plan, never the hire card', (
         handoff: 'become',
         runnable: true,
         place_reason:
-          'As a linked folder, its 8 songs get no workspaces of their own. As this workspace’s own folder, they can.',
+          'As a linked folder, its 8 songs get no workspaces of their own. As this workspace’s work folder, they can.',
         become: {
           workspace: 'test',
           rename_to: 'Albums',
@@ -243,7 +258,7 @@ test('the main button names the result of a linked plan, never the hire card', (
           {
             handle: 'become',
             kind: 'become',
-            title: 'Make this workspace Albums’s place',
+            title: 'Make Albums this workspace’s work folder',
             chosen: true,
             excludes: 'place',
             excludes_also: ['reaper-tools']
@@ -251,7 +266,7 @@ test('the main button names the result of a linked plan, never the hire card', (
           {
             handle: 'place',
             kind: 'place',
-            title: 'Give Albums a place of its own',
+            title: 'Give Albums a workspace of its own',
             excludes: 'become',
             excludes_also: ['reaper-tools']
           }
@@ -263,7 +278,10 @@ test('the main button names the result of a linked plan, never the hire card', (
       actions: ['set_up', 'keep', 'look_further']
     })
   );
-  assert.equal(view.actions.find(action => action.id === 'set_up').label, 'Make test its place');
+  assert.equal(
+    view.actions.find(action => action.id === 'set_up').label,
+    "Make it test's work folder"
+  );
   assert.deepEqual(view.plan.become, {
     workspace: 'test',
     renameTo: 'Albums',
@@ -313,6 +331,70 @@ test('becoming names only the report and whether to rename', async () => {
   );
   assert.equal(changed.error, 'This workspace links other folders now.');
   assert.equal(changed.view.plan.handoff, 'place');
+});
+
+test('one press carries the plan that follows becoming, and a changed plan is redrawn on the owner’s own choice', async () => {
+  const calls = [];
+  const then = {
+    plan_digest: 'd-after',
+    selected: ['group', 'reaper-tools'],
+    hire_faces: {},
+    hire_edits: { 'home/manager': { name: 'Aster' } }
+  };
+  const started = await postBecomePlace(
+    { workspace_id: 'ws', link: 'albums' },
+    { rename: false, then },
+    async (url, init) => {
+      calls.push([url, JSON.parse(init.body)]);
+      return new Response(
+        JSON.stringify({ folder_agent: { workspace_id: 'ws', state: 'setting_up' } }),
+        { status: 200 }
+      );
+    }
+  );
+  // One request: the press and the plan it confirms. No second call sets up.
+  assert.deepEqual(calls, [
+    ['/api/personal-assistant/folder-agent/ws/links/albums/become', { rename: false, then }]
+  ]);
+  assert.equal(started.view.state, 'setting_up');
+
+  // The plan changed since it was shown: nothing was changed, and the report
+  // comes back with the plan after it asked again for the steps the owner had
+  // ticked, their planned agents and their rename tick.
+  calls.length = 0;
+  const refused = await postBecomePlace(
+    { workspace_id: 'ws', link: 'albums' },
+    { rename: false, then },
+    async (url, init) => {
+      calls.push([url, JSON.parse(init.body)]);
+      if (url.endsWith('/become'))
+        return new Response(
+          JSON.stringify({
+            error: 'The plan changed since it was shown. Review it again. Nothing was changed.',
+            plan_changed: true,
+            folder_agent: {
+              workspace_id: 'ws',
+              link: 'albums',
+              plan: { handoff: 'become', digest: 'd-linked', after: { digest: 'd-default' } }
+            }
+          }),
+          { status: 409 }
+        );
+      return new Response(JSON.stringify({ plan: { digest: 'd-own-choice' } }), { status: 200 });
+    }
+  );
+  assert.deepEqual(calls[1], [
+    '/api/personal-assistant/folder-agent/ws/links/albums/plan',
+    {
+      after: true,
+      rename: false,
+      selected: ['group', 'reaper-tools'],
+      hire_edits: { 'home/manager': { name: 'Aster' } }
+    }
+  ]);
+  assert.match(refused.error, /Nothing was changed\.$/);
+  assert.equal(refused.view.plan.digest, 'd-linked');
+  assert.equal(refused.view.plan.after.digest, 'd-own-choice');
 });
 
 test('a hand-off receipt says the folder has a workspace of its own, what became of the link, and opens it', () => {

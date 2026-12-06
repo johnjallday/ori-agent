@@ -319,27 +319,54 @@ export async function fetchPlaceCard(view, fetchImpl = globalThis.fetch) {
 }
 
 /**
- * Makes the workspace the linked folder's place (linked-folder-becomes-place
- * PRD 7). The request names the report and whether to rename; the folder and
- * the names are the host's. {view} is the workspace's own report on success;
- * {error, view} on a refusal, with the report as it now is when the host sent
- * one (a second folder linked since: redrawn with the hand-off, PRD 5).
+ * Makes the linked folder the workspace's work folder (linked-folder-becomes-
+ * place PRD 7). The request names the report and whether to rename; the folder
+ * and the names are the host's. With `then` (the plan the card showed for the
+ * workspace after it: its digest, the steps left ticked, the faces and the
+ * agents as edited) the same press starts that plan. {view} is the workspace's
+ * own report on success; {error, view} on a refusal, with the report as it now
+ * is when the host sent one (a second folder linked since: redrawn with the
+ * hand-off, PRD 5). A plan that changed since it was shown changes nothing
+ * and is redrawn on the owner's own choice of steps, not on Ori's default.
  */
-export async function postBecomePlace(view, { rename = false } = {}, fetchImpl = globalThis.fetch) {
+export async function postBecomePlace(
+  view,
+  { rename = false, then = null } = {},
+  fetchImpl = globalThis.fetch
+) {
   try {
     const response = await fetchImpl(`${folderAgentRecordPath(view)}/become`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ rename: Boolean(rename) })
+      body: JSON.stringify({ rename: Boolean(rename), ...(then ? { then } : {}) })
     });
     const payload = await response.json().catch(() => ({}));
     if (response.ok && payload?.folder_agent) return { view: payload.folder_agent };
+    const refused = payload?.folder_agent || null;
+    if (payload?.plan_changed && then && Array.isArray(then.selected) && refused?.plan?.after) {
+      try {
+        const again = await fetchImpl(`${folderAgentRecordPath(view)}/plan`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            after: true,
+            rename: Boolean(rename),
+            selected: then.selected,
+            ...(then.hire_edits ? { hire_edits: then.hire_edits } : {})
+          })
+        });
+        const replanned = await again.json().catch(() => ({}));
+        if (again.ok && replanned?.plan) refused.plan = { ...refused.plan, after: replanned.plan };
+      } catch {
+        // keep the host's view
+      }
+    }
     return {
-      error: String(payload?.error || 'This workspace could not become its place.'),
-      view: payload?.folder_agent || null
+      error: String(payload?.error || 'This folder could not become the work folder.'),
+      view: refused
     };
   } catch {
-    return { error: 'This workspace could not become its place right now.' };
+    return { error: 'This folder could not become the work folder right now.' };
   }
 }
 
@@ -436,28 +463,39 @@ export function openLinkedReport(
     hireHost.querySelector?.('.folder-agent-card__brief')?.focus?.();
     if (button?.isConnected) button.disabled = false;
   };
-  // Becoming the folder's place: the same card then shows the workspace's own
-  // report, at once; nothing is looked at again (PRD 15–17).
-  const become = async (view, current, button) => {
+  // The folder becomes the work folder: the same card then shows the
+  // workspace's own report, at once; nothing is looked at again (PRD 15–17).
+  // With the plan that follows it in hand (extra.then) the same press starts
+  // that plan, and the card follows the run.
+  const become = async (view, current, button, extra) => {
     const rename = Boolean(host.querySelector?.('[data-become-rename]')?.checked);
-    const result = await postBecomePlace(view, { rename }, fetcher);
+    const result = await postBecomePlace(view, { rename, then: extra?.then || null }, fetcher);
     if (!dialog.isConnected) return;
     if (result.error) {
-      draw(result.view || current, result.error);
+      const refused = result.view || current;
+      // The same report, redrawn, keeps the owner's faces and planned agents.
+      // So does the rename tick as they left it.
+      if (result.view && result.view.link) {
+        if (view.hireFaces instanceof Map) refused.hireFaces = view.hireFaces;
+        if (view.hireDrafts instanceof Map) refused.hireDrafts = view.hireDrafts;
+        if (!rename && result.view.plan?.become?.rename_to) refused.becomeRename = false;
+      }
+      draw(refused, result.error);
       if (button?.isConnected) button.disabled = false;
       onChange?.();
       return;
     }
     const next = result.view;
     dialog.dataset.linkedLook = '';
-    // A rename that did not happen is said in one sentence; the folder is the
-    // place either way (PRD 14).
+    // A rename that did not happen, or a plan that could not start after all,
+    // is said in one sentence; the folder is the work folder either way
+    // (PRD 14).
     draw(next, String(next?.notice || ''));
     follow(next);
     onChange?.(next);
   };
-  const handOff = async (view, current, button) => {
-    if (view.plan?.handoff === 'become') return become(view, current, button);
+  const handOff = async (view, current, button, extra) => {
+    if (view.plan?.handoff === 'become') return become(view, current, button, extra);
     if (view.plan?.handoff === 'place') return showPlace(view, current, button);
     // Filing's review is where the person allows Filing; this report stays.
     dialog.close();
@@ -481,7 +519,7 @@ export function openLinkedReport(
             acting = true;
             if (button) button.disabled = true;
             try {
-              await handOff(view, current, button);
+              await handOff(view, current, button, extra);
             } finally {
               acting = false;
             }

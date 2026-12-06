@@ -1347,7 +1347,7 @@ test('the receipt shows the progress line while the agent looks', () => {
   assert.equal(folderAgentTileLine({ state: 'reported' }), '');
 });
 
-test('becoming a place is one picture: the workspace now and after, with the rename tick under it', () => {
+test('without the plan that follows it, becoming the work folder is one picture: the workspace now and after, with the rename tick under it', () => {
   const becomeReport = (become, extra = {}) =>
     folderAgentReportView({
       workspace_id: 'ws',
@@ -1363,16 +1363,16 @@ test('becoming a place is one picture: the workspace now and after, with the ren
         selected: ['become'],
         become,
         place_reason:
-          'As a linked folder, its 4 songs get no workspaces of their own. As this workspace’s own folder, they can.',
+          'As a linked folder, its 4 songs get no workspaces of their own. As this workspace’s work folder, they can.',
         steps: [
           {
             handle: 'become',
             kind: 'become',
-            title: 'Make this workspace Ori Music Demo’s place',
+            title: 'Make Ori Music Demo this workspace’s work folder',
             chosen: true,
             excludes: 'place'
           },
-          { handle: 'place', kind: 'place', title: 'Give Ori Music Demo a place of its own' }
+          { handle: 'place', kind: 'place', title: 'Give Ori Music Demo a workspace of its own' }
         ],
         lines: [
           {
@@ -1414,7 +1414,7 @@ test('becoming a place is one picture: the workspace now and after, with the ren
   // "Plan · 1 step", no one-row list and no box to untick the only step.
   assert.equal(
     text(card, '.folder-agent-card__place-title'),
-    'Make this workspace Ori Music Demo’s place'
+    'Make Ori Music Demo this workspace’s work folder'
   );
   assert.equal(card.querySelector('.folder-agent-card__plan'), null);
   assert.equal(card.querySelector('.folder-agent-card__run-head'), null);
@@ -1423,7 +1423,7 @@ test('becoming a place is one picture: the workspace now and after, with the ren
   // Without the host's picture the reason stays a line of words.
   assert.equal(
     text(card, '.folder-agent-card__degraded'),
-    'As a linked folder, its 4 songs get no workspaces of their own. As this workspace’s own folder, they can.'
+    'As a linked folder, its 4 songs get no workspaces of their own. As this workspace’s work folder, they can.'
   );
   // With it, the card draws what happens to the workspace: as it is now,
   // holding the folder as a link with its songs hollow, and after, under the
@@ -1524,7 +1524,7 @@ test('becoming a place is one picture: the workspace now and after, with the ren
   );
   assert.equal(
     text(figure, '.folder-agent-card__place-caption'),
-    'As a linked folder, its 4 songs get no workspaces of their own. As this workspace’s own folder, they can.'
+    'As a linked folder, its 4 songs get no workspaces of their own. As this workspace’s work folder, they can.'
   );
   assert.deepEqual(
     pictured
@@ -1549,7 +1549,7 @@ test('becoming a place is one picture: the workspace now and after, with the ren
   assert.equal(same.querySelector('.folder-agent-card__become-rename'), null);
 });
 
-test('a place of its own draws this workspace now and the new one; another way keeps the reason as words', () => {
+test('a workspace of its own draws this workspace now and the new one; another way keeps the reason as words', () => {
   const reason =
     'As a linked folder, its 4 songs get no workspaces of their own. In a workspace of its own, they can.';
   const linkedReport = plan =>
@@ -1579,7 +1579,7 @@ test('a place of its own draws this workspace now and the new one; another way k
   const place = {
     handle: 'place',
     kind: 'place',
-    title: 'Give Ori Music Demo a place of its own',
+    title: 'Give Ori Music Demo a workspace of its own',
     excludes: 'reaper-tools'
   };
   const tools = {
@@ -1661,6 +1661,56 @@ test('a place of its own draws this workspace now and the new one; another way k
   assert.equal(stays.querySelector('.folder-agent-card__place-panel'), null);
   assert.equal(text(stays, '.folder-agent-card__degraded'), reason);
   assert.ok(stays.querySelector('.folder-agent-card__plan'));
+  // The step's one action says its title over again, so the row says it once.
+  assert.equal(stays.querySelector('.folder-agent-card__outcomes'), null);
+  assert.equal(stays.querySelector('.folder-agent-card__action'), null);
+  // With a detail, the line under the title is the detail.
+  const detailed = renderFolderAgentReport(
+    linkedReport({
+      handoff: '',
+      selected: ['reaper-tools'],
+      steps: [place, { ...tools, chosen: true }],
+      alternatives: [],
+      lines: [
+        {
+          kind: 'workspace',
+          step: 'reaper-tools',
+          name: 'Connects REAPER tools to Studio',
+          outcome: 'Connects REAPER tools to Studio',
+          detail: 'Studio Manager can use them in this workspace.'
+        }
+      ]
+    }),
+    stubDocument(),
+    { onAction: () => {} }
+  );
+  assert.equal(
+    text(detailed, '.folder-agent-card__outcomes'),
+    'Studio Manager can use them in this workspace.'
+  );
+  // A line that says more than the title stays.
+  const says = renderFolderAgentReport(
+    linkedReport({
+      handoff: '',
+      selected: ['reaper-tools'],
+      steps: [place, { ...tools, chosen: true }],
+      alternatives: [],
+      lines: [
+        {
+          kind: 'workspace',
+          step: 'reaper-tools',
+          name: 'Connects REAPER tools to Studio',
+          outcome: 'Connects the REAPER tools you already have'
+        }
+      ]
+    }),
+    stubDocument(),
+    { onAction: () => {} }
+  );
+  assert.equal(
+    text(says, '.folder-agent-card__outcomes'),
+    'Connects the REAPER tools you already have'
+  );
 });
 
 test('a report carried over from another workspace’s look says whose look it was, in the card and the balloon', () => {
@@ -4911,7 +4961,7 @@ const swapPlan = chosen => ({
 });
 // A way that is not a shape: a linked folder whose tools are chosen, with a
 // place of its own offered instead.
-const PLACE_TITLE = 'Give Ori Music Demo a place of its own';
+const PLACE_TITLE = 'Give Ori Music Demo a workspace of its own';
 const placeTradeoff = 'Ori Music Demo gets its own workspace and lead.';
 const otherWayPlan = () => ({
   digest: 'other-way',
@@ -5170,6 +5220,446 @@ test('"Use this instead" takes a way that is not a shape through the same re-pla
     .listeners.click();
   // The way taken is ticked and the step it excludes is dropped.
   assert.deepEqual(requests, [{ selected: ['place'] }]);
+});
+
+// One card, one press: a linked folder whose report carries, beside the become
+// step, the plan Set it up runs once the folder is the work folder.
+const BECOME_TITLE = 'Make Ori Music Demo this workspace’s work folder';
+const linkedToolsTitle = 'Connect REAPER tools to Ori Music Demo';
+const combinedReason =
+  'As a linked folder, its 8 songs get no workspaces of their own. As this workspace’s work folder, they can.';
+const afterPlan = (chosen, tag = '') => {
+  const plan = swapPlan(chosen);
+  plan.digest = `after-${chosen}${tag}`;
+  // The Home is Ori's own plan for a folder of songs, whichever is chosen.
+  plan.steps.find(step => step.handle === HOME).default = true;
+  plan.default_reason = 'This is Ori’s default plan. Look further asks test Manager for its own.';
+  if (chosen === HOME)
+    plan.shelf = {
+      home: 'Music Production Home',
+      folder: 'Ori Music Demo',
+      count: 8,
+      noun: 'songs',
+      new: true
+    };
+  return plan;
+};
+const combinedPlan = (chosen = HOME, extra = {}) => ({
+  handoff: 'become',
+  digest: 'linked',
+  runnable: true,
+  source: 'default',
+  selected: ['become'],
+  place_reason: combinedReason,
+  become: {
+    workspace: 'test',
+    rename_to: 'Ori Music Demo',
+    manager_from: 'test Manager',
+    manager_to: 'Ori Music Demo Manager',
+    lead: 'test Manager'
+  },
+  picture: {
+    folder: 'Ori Music Demo',
+    count: 8,
+    noun: 'songs',
+    workspace: 'test',
+    becomes: true,
+    new_name: 'Ori Music Demo'
+  },
+  steps: [
+    {
+      handle: 'become',
+      kind: 'become',
+      title: BECOME_TITLE,
+      chosen: true,
+      default: true,
+      excludes: 'place',
+      excludes_also: ['reaper-tools']
+    },
+    {
+      handle: 'place',
+      kind: 'place',
+      title: PLACE_TITLE,
+      excludes: 'become',
+      excludes_also: ['reaper-tools']
+    },
+    {
+      handle: 'reaper-tools',
+      kind: 'integration',
+      name: 'REAPER tools',
+      title: linkedToolsTitle,
+      excludes: 'become',
+      excludes_also: ['place']
+    }
+  ],
+  alternatives: [
+    { step: 'place', title: PLACE_TITLE, tradeoff: placeTradeoff },
+    { step: 'reaper-tools', title: linkedToolsTitle, tradeoff: 'Its songs get no workspace.' }
+  ],
+  lines: [
+    {
+      kind: 'become_place',
+      step: 'become',
+      name: 'test Manager stays in charge. Nothing in Ori Music Demo is moved, copied or read. Agents can still only read it.',
+      outcome:
+        'test Manager stays in charge. Nothing in Ori Music Demo is moved, copied or read. Agents can still only read it.'
+    }
+  ],
+  installs: [],
+  hires: [],
+  after: afterPlan(chosen),
+  ...extra
+});
+const combinedReport = (plan = combinedPlan(), report = {}) =>
+  folderAgentReportView(
+    reported({
+      workspace_id: 'ws',
+      link: 'albums',
+      workspace_name: 'test',
+      agent_name: 'test Manager',
+      model_sentence: '',
+      tools_sentence: '',
+      actions: ['set_up', 'keep', 'look_further'],
+      plan,
+      ...report
+    })
+  );
+const setUpButtonOf = card =>
+  card.querySelectorAll('button').find(b => b.dataset.folderAgentAction === 'set_up');
+const renameBoxOf = card =>
+  card.querySelectorAll('input').find(box => box.dataset.becomeRename === 'true');
+
+test('a linked folder that becomes the work folder and is set up is one plan under one button', () => {
+  const view = combinedReport();
+  const card = renderFolderAgentReport(view, stubDocument(), { onAction: () => {} });
+  const run = card.querySelector('.folder-agent-card__run');
+  assert.equal(run.dataset.place, 'become');
+  assert.equal(run.dataset.combined, 'true');
+  // What is being set up, and why the folder becomes the work folder first, in
+  // sight; the now-and-after picture, which shows two tiles alike once the
+  // names match, is not drawn.
+  assert.equal(
+    text(card, '.folder-agent-card__place-title'),
+    'Set up the 8 songs in Ori Music Demo'
+  );
+  assert.equal(text(card, '.folder-agent-card__place-why'), combinedReason);
+  assert.equal(card.querySelector('.folder-agent-card__place'), null);
+  assert.equal(card.querySelector('.folder-agent-card__place-panel'), null);
+  // The two shapes are a choice, the one in Ori's own plan marked.
+  assert.deepEqual(
+    shapesOf(card).map(shape => [shape.step, shape.checked]),
+    [
+      [GROUP, 'false'],
+      [HOME, 'true']
+    ]
+  );
+  assert.deepEqual(
+    card
+      .querySelectorAll('.folder-agent-card__shape')
+      .map(option => [option.dataset.shapeStep, text(option, '.folder-agent-card__shape-badge')]),
+    [
+      [GROUP, null],
+      [HOME, 'Recommended']
+    ]
+  );
+  // One list, in the order one press runs it: the folder becomes the work
+  // folder, then the plan that follows, numbered on from it.
+  assert.deepEqual(stepRows(card), [
+    ['become', 'true'],
+    [HOME, 'true']
+  ]);
+  assert.deepEqual(
+    card
+      .querySelectorAll('.folder-agent-card__line')
+      .filter(row => row.dataset.step)
+      .map(row => text(row, '.folder-agent-card__line-mark')),
+    ['1', '2']
+  );
+  assert.equal(text(card, '.folder-agent-card__run-head'), 'Plan · 2 steps');
+  const [first] = card.querySelectorAll('.folder-agent-card__line');
+  assert.equal(text(first, '.folder-agent-card__line-name'), BECOME_TITLE);
+  // The first step is always in: its box is ticked and locked.
+  const lock = first.querySelector('input');
+  assert.equal(lock.checked, true);
+  assert.equal(lock.disabled, true);
+  assert.equal(lock.dataset.stepHandle, undefined);
+  // Its rename tick names the workspace and its manager, and its marks name
+  // the lead as the tick leaves it.
+  const tick = first.querySelector('.folder-agent-card__become-rename');
+  assert.deepEqual(
+    tick.children[1].children.map(part => part.textContent),
+    ['Rename this workspace ', 'Ori Music Demo', ' and its manager ', 'Ori Music Demo Manager']
+  );
+  assert.deepEqual(
+    first
+      .querySelectorAll('.folder-agent-card__place-chip')
+      .map(chip => chip.children[1].textContent),
+    ['Ori Music Demo Manager stays in charge', 'Agents can still only read it']
+  );
+  // That nothing in the folder is touched is said once, by the note the plan
+  // ends on, not by a mark on its first step as well.
+  assert.deepEqual(
+    card
+      .querySelectorAll('.folder-agent-card__line--note')
+      .map(note => text(note, '.folder-agent-card__line-name')),
+    ['Nothing in Ori Music Demo is moved, copied or read.']
+  );
+  const unnoted = combinedPlan();
+  unnoted.after.lines = unnoted.after.lines.filter(line => line.kind !== 'folder');
+  assert.deepEqual(
+    renderFolderAgentReport(combinedReport(unnoted), stubDocument(), { onAction: () => {} })
+      .querySelectorAll('.folder-agent-card__place-chip')
+      .map(chip => chip.children[1].textContent),
+    [
+      'Ori Music Demo Manager stays in charge',
+      'Nothing moved, copied or read',
+      'Agents can still only read it'
+    ]
+  );
+  // The Home step is drawn as the group step is: the Home, and the folder on
+  // its shelf with a mark per song. The picture is its outcome, so the line
+  // that would say it again is not drawn; the way to every action stays.
+  assert.equal(outcomeText(card), null);
+  assert.equal(detailsToggle(card).textContent, 'Show all 6 actions');
+  // The badge sits under the shape's words, never beside its name.
+  const recommended = card
+    .querySelectorAll('.folder-agent-card__shape')
+    .find(option => option.dataset.recommended === 'true');
+  assert.deepEqual(
+    recommended.children.map(child => child.className),
+    [
+      'folder-agent-card__shape-name',
+      'folder-agent-card__shape-gist',
+      'folder-agent-card__shape-badge'
+    ]
+  );
+  const shelf = card.querySelector('.folder-agent-card__shelf');
+  assert.equal(
+    shelf.querySelector('.folder-agent-card__group-name').children[1].textContent,
+    'Music Production Home'
+  );
+  assert.equal(text(shelf, '.folder-agent-card__group-label'), 'New Home');
+  assert.equal(
+    shelf.querySelector('.folder-agent-card__shelf-folder').children[1].textContent,
+    'Ori Music Demo'
+  );
+  assert.equal(shelf.querySelectorAll('.folder-agent-card__place-dot').length, 8);
+  assert.equal(text(shelf, '.folder-agent-card__place-count'), '8 songs on its shelf');
+  // The plan that follows brings its team and its installs, and the button
+  // says what that plan's own button would.
+  assert.equal(hiresBlock(card).querySelectorAll('.folder-agent-card__hire').length, 1);
+  assert.equal(card.querySelectorAll('.folder-agent-card__install').length, 1);
+  const setUp = setUpButtonOf(card);
+  assert.equal(setUp.textContent, 'Install plugins & set up');
+  assert.equal(setUp.disabled, false);
+  // The linked folder's other ways wait under the plan, once.
+  const ways = card.querySelectorAll('.folder-agent-card__alternative');
+  assert.deepEqual(
+    ways.map(way => way.dataset.step),
+    ['place', 'reaper-tools']
+  );
+  assert.equal(card.querySelectorAll('.folder-agent-card__alternatives').length, 1);
+  // No heading "Steps" over a plan the title already heads.
+  assert.ok(!card.querySelectorAll('h4').some(heading => heading.textContent === 'Steps'));
+  // A ticket that keeps the group or Home step from starting is said above the
+  // button, before the press.
+  const held = renderFolderAgentReport(
+    combinedReport(combinedPlan(), { ticket_open: '“Mix” is still running in this workspace.' }),
+    stubDocument(),
+    { onAction: () => {} }
+  );
+  assert.ok(
+    held
+      .querySelectorAll('.folder-agent-card__degraded')
+      .some(line => line.textContent === '“Mix” is still running in this workspace.')
+  );
+});
+
+test('the one press carries the plan that follows: its digest, the steps left ticked and the faces', async () => {
+  const requests = [];
+  const fetchImpl = async (url, init) => {
+    const body = JSON.parse(init.body);
+    requests.push([url, body]);
+    const chosen = body.selected.includes(GROUP) ? GROUP : HOME;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ plan: afterPlan(chosen, body.rename ? '' : '-unrenamed') })
+    };
+  };
+  const presses = [];
+  const view = combinedReport();
+  const card = renderFolderAgentReport(view, stubDocument(), {
+    fetchImpl,
+    onAction: (action, _button, extra) => presses.push([action, extra])
+  });
+  setUpButtonOf(card).listeners.click();
+  assert.deepEqual(presses, [
+    [
+      'set_up',
+      {
+        then: {
+          plan_digest: `after-${HOME}`,
+          selected: [HOME],
+          hire_faces: { 'Portfolio Manager': '' }
+        }
+      }
+    ]
+  ]);
+
+  // The other shape: the plan after becoming is asked for it, never the linked
+  // report's own plan, and the become step stays first.
+  const otherShape = () =>
+    card
+      .querySelectorAll('.folder-agent-card__shape')
+      .find(option => option.attributes['aria-checked'] === 'false');
+  await otherShape().listeners.click();
+  assert.deepEqual(requests, [
+    [
+      '/api/personal-assistant/folder-agent/ws/links/albums/plan',
+      { selected: [GROUP], after: true, rename: true }
+    ]
+  ]);
+  assert.deepEqual(stepRows(card), [
+    ['become', 'true'],
+    [GROUP, 'true']
+  ]);
+  assert.equal(view.plan.handoff, 'become');
+  assert.equal(view.plan.after.digest, `after-${GROUP}`);
+  // The group is drawn under the workspace's name as the rename tick leaves it,
+  // and the Home, still Ori's own plan, keeps its mark as the other shape.
+  assert.equal(
+    card.querySelector('.folder-agent-card__group-name').children[1].textContent,
+    'Ori Music Demo'
+  );
+  assert.equal(card.querySelector('.folder-agent-card__shelf'), null);
+  assert.equal(text(otherShape(), '.folder-agent-card__shape-badge'), 'Recommended');
+  assert.equal(setUpButtonOf(card).textContent, 'Set it up');
+
+  // The rename tick changes the names the plan is written with, so the plan
+  // is asked for again and the press confirms that one.
+  const box = renameBoxOf(card);
+  box.checked = false;
+  await box.listeners.change();
+  assert.deepEqual(requests[1], [
+    '/api/personal-assistant/folder-agent/ws/links/albums/plan',
+    { selected: [GROUP], after: true, rename: false }
+  ]);
+  assert.equal(view.becomeRename, false);
+  assert.equal(renameBoxOf(card).checked, false);
+  assert.equal(
+    card.querySelector('.folder-agent-card__group-name').children[1].textContent,
+    'test'
+  );
+  assert.equal(
+    card.querySelectorAll('.folder-agent-card__place-chip')[0].children[1].textContent,
+    'test Manager stays in charge'
+  );
+  presses.length = 0;
+  setUpButtonOf(card).listeners.click();
+  assert.deepEqual(presses[0][1], {
+    then: { plan_digest: `after-${GROUP}-unrenamed`, selected: [GROUP], hire_faces: {} }
+  });
+});
+
+test('another way for the linked folder leaves the one plan, and coming back brings it again', async () => {
+  const requests = [];
+  const handOff = () => {
+    const plan = combinedPlan();
+    delete plan.after;
+    plan.handoff = 'place';
+    plan.selected = ['place'];
+    plan.steps.forEach(step => {
+      step.chosen = step.handle === 'place';
+    });
+    plan.alternatives = [
+      {
+        step: 'become',
+        title: BECOME_TITLE,
+        tradeoff: 'Ori Music Demo becomes test’s work folder.'
+      }
+    ];
+    plan.lines = [];
+    return plan;
+  };
+  const fetchImpl = async (_url, init) => {
+    const body = JSON.parse(init.body);
+    requests.push(body);
+    const plan = body.selected.includes('become') ? combinedPlan() : handOff();
+    return { ok: true, status: 200, json: async () => ({ plan }) };
+  };
+  const presses = [];
+  const view = combinedReport();
+  view.becomeRename = false;
+  const card = renderFolderAgentReport(view, stubDocument(), {
+    fetchImpl,
+    onAction: (action, _button, extra) => presses.push([action, extra])
+  });
+  // "Use this instead" on the hand-off asks the linked report's own plan for
+  // that way alone: not the plan after becoming, and not its ticked steps.
+  const use = step =>
+    card
+      .querySelectorAll('.folder-agent-card__alternative-use')
+      .find(button => button.dataset.altStep === step);
+  await use('place').listeners.click();
+  assert.deepEqual(requests, [{ selected: ['place'] }]);
+  assert.equal(view.plan.handoff, 'place');
+  assert.equal(card.querySelector('.folder-agent-card__run').dataset.combined, undefined);
+  assert.ok(
+    card.querySelector('.folder-agent-card__place-panel'),
+    'the hand-off is its own picture'
+  );
+  assert.equal(setUpButtonOf(card).textContent, 'Create its own workspace…');
+  setUpButtonOf(card).listeners.click();
+  assert.deepEqual(presses[0], ['set_up', { selected: ['place'], hire_faces: {} }]);
+
+  // Back on becoming: the plan that follows comes with it, its rename tick
+  // ticked again, as the host wrote that plan.
+  await use('become').listeners.click();
+  assert.deepEqual(requests[1], { selected: ['become'] });
+  assert.equal(card.querySelector('.folder-agent-card__run').dataset.combined, 'true');
+  assert.equal(view.becomeRename, undefined);
+  assert.equal(renameBoxOf(card).checked, true);
+  assert.deepEqual(stepRows(card), [
+    ['become', 'true'],
+    [HOME, 'true']
+  ]);
+  presses.length = 0;
+  setUpButtonOf(card).listeners.click();
+  assert.equal(presses[0][1].then.plan_digest, `after-${HOME}`);
+
+  // The linked folder's tools share a handle with a step of the plan that
+  // follows; taken as another way they are the linked report's, alone.
+  await use('reaper-tools').listeners.click();
+  assert.deepEqual(requests[2], { selected: ['reaper-tools'] });
+});
+
+test('"Recommended" marks the shape in Ori’s own plan, and never over an agent’s plan', () => {
+  const own = swapPlan(GROUP);
+  own.steps.find(step => step.handle === HOME).default = true;
+  const badges = plan =>
+    renderFolderAgentReport(
+      folderAgentReportView(reported({ model_sentence: '', tools_sentence: '', plan })),
+      stubDocument(),
+      {}
+    )
+      .querySelectorAll('.folder-agent-card__shape')
+      .map(option => [option.dataset.shapeStep, option.dataset.recommended || '']);
+  // The owner took the group; the Home is still marked as the one Ori would.
+  assert.deepEqual(badges(own), [
+    [GROUP, ''],
+    [HOME, 'true']
+  ]);
+  // The agent says what it recommends in its own words.
+  assert.deepEqual(badges({ ...own, source: 'agent', words: 'Start with [group].' }), [
+    [GROUP, ''],
+    [HOME, '']
+  ]);
+  // A plan from before the host marked its defaults has no mark.
+  assert.deepEqual(badges(swapPlan(HOME)), [
+    [GROUP, ''],
+    [HOME, '']
+  ]);
 });
 
 // The group step is drawn, before the run and during it: the workspace as a
