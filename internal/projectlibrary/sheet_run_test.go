@@ -1302,6 +1302,123 @@ func TestFill_TwoCallersAtOnceBothSeeTheEnd(t *testing.T) {
 	}
 }
 
+// A request surveyed while a fill works, and recorded after that fill ended, is
+// surveyed again: it is not made over the rows the fill has just filled.
+func TestFill_ARequestSurveyedBeforeAFillEndedIsNotMadeOverItsRows(t *testing.T) {
+	f := newFillFixture(t, 2)
+	f.chat.responses = []*llm.ChatResponse{fills("")}
+	inside, release := make(chan struct{}), make(chan struct{})
+	f.filler.during = func(call int, _ fillInput) {
+		if call == 1 {
+			close(inside)
+			<-release
+		}
+	}
+	// A request asks for its model after its survey and before it is recorded:
+	// the second one is held there until the first fill has ended.
+	armed, surveyed, ended := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	model := f.runner.host.Model
+	f.runner.host.Model = func(ctx context.Context, homeID, name string) (ManagerChat, string, error) {
+		select {
+		case <-armed:
+			once.Do(func() {
+				close(surveyed)
+				<-ended
+			})
+		default:
+		}
+		return model(ctx, homeID, name)
+	}
+	first, err := f.runner.Request(context.Background(), f.scope, FillAsk{StartedBy: FillByOwner, RequestKey: "one"})
+	if err != nil || first.State != FillSubmitted || first.Rows != 2 {
+		t.Fatalf("first = %+v, %v", first, err)
+	}
+	<-inside
+	close(armed)
+	second := make(chan FillRequest, 1)
+	go func() {
+		request, err := f.runner.RequestAndWait(context.Background(), f.scope, FillAsk{StartedBy: FillByOwner, RequestKey: "two"})
+		if err != nil {
+			t.Error(err)
+		}
+		second <- request
+	}()
+	<-surveyed
+	close(release)
+	if request := <-f.ended; request.ID != first.ID || request.Counts.Filled != 2 {
+		t.Fatalf("the fill ended as %+v", request)
+	}
+	close(ended)
+	if request := <-second; request.ID != "" || request.State != FillCompleted {
+		t.Fatalf("the second request = %+v", request)
+	}
+	if receipts := f.doc(t).FillRequests; len(receipts) != 1 || len(f.filler.calls) != 1 || len(f.chat.requests) != 1 {
+		t.Fatalf("%d receipts, %d filler calls, %d model calls", len(receipts), len(f.filler.calls), len(f.chat.requests))
+	}
+}
+
+// writesFirst is a Home store where another write lands before each update, as a
+// working fill's saves do to a request made beside it.
+type writesFirst struct {
+	workspace.Store
+	write func()
+}
+
+func (s *writesFirst) Update(id string, fn func(*workspace.Workspace) error) error {
+	if write := s.write; write != nil {
+		s.write = nil // The other write is an update too.
+		write()
+		s.write = write
+	}
+	return s.Store.Update(id, fn)
+}
+
+// A request made while a fill works is answered with it and writes nothing, so it
+// cannot lose to the Home being written under it.
+func TestFill_ARequestWhileOneWorksIsAnsweredWithoutAWrite(t *testing.T) {
+	f := newFillFixture(t, 2)
+	f.chat.responses = []*llm.ChatResponse{fills("")}
+	inside, release := make(chan struct{}), make(chan struct{})
+	f.filler.during = func(call int, _ fillInput) {
+		if call == 1 {
+			close(inside)
+			<-release
+		}
+	}
+	first, err := f.runner.Request(context.Background(), f.scope, FillAsk{StartedBy: FillByManager, RequestKey: "one"})
+	if err != nil || first.State != FillSubmitted {
+		t.Fatalf("first = %+v, %v", first, err)
+	}
+	<-inside
+	// The fill is in its call and writes nothing: every write from here is the
+	// second request's, and each would find the document moved.
+	plain, writes := NewStore(f.file), 0
+	f.r.library.workspaces = &writesFirst{Store: f.file, write: func() {
+		writes++
+		if err := plain.writeFill(f.scope, fmt.Sprintf("another-write:%d", writes), "fill_start", first.ID, func(*FillRequest) {}); err != nil {
+			t.Error(err)
+		}
+	}}
+	second, err := f.runner.Request(context.Background(), f.scope, FillAsk{StartedBy: FillByOwner, RequestKey: "two"})
+	if err != nil || second.ID != first.ID || second.State != FillWorking || writes != 0 {
+		t.Fatalf("a request while one works = %+v, %v, after %d writes", second, err, writes)
+	}
+	// Its own key still answers with it, and a key used for something else is
+	// still a conflict.
+	if replayed, err := f.runner.Request(context.Background(), f.scope, FillAsk{StartedBy: FillByManager, RequestKey: "one"}); err != nil || replayed.ID != first.ID {
+		t.Fatalf("replayed while working = %+v, %v", replayed, err)
+	}
+	if _, err := f.runner.Request(context.Background(), f.scope, FillAsk{StartedBy: FillByManager, RequestKey: "one", Columns: []string{columnTempo}}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a reused key while working = %v", err)
+	}
+	f.r.library.workspaces = f.file
+	close(release)
+	if ended := <-f.ended; ended.ID != first.ID || ended.State != FillCompleted || ended.Counts.Filled != 2 || len(f.doc(t).FillRequests) != 1 {
+		t.Fatalf("ended = %+v", ended)
+	}
+}
+
 // A song whose numbers were kept, and that gives no names, is not asked for again;
 // its numbers stay.
 func TestFill_ARefusalUnderNamesKeepsTheNumbersAndIsNotAskedAgain(t *testing.T) {

@@ -179,7 +179,7 @@ test: ## Run all tests (unit + integration; excludes node_modules)
 	$(TEST_RUNNER) $(GOTEST) -v $$(go list ./... | grep -v '/node_modules/')
 	@echo "$(GREEN)✓ All tests passed$(NC)"
 
-.PHONY: test-release test-devtools
+.PHONY: test-release test-devtools test-macos-signing
 # Application-owned contracts: fake tools only, never fetch/install a companion.
 test-devtools: ## Test workflow wrappers and Ori project adapters offline
 	@python3 scripts/devtools-wrappers.test.py
@@ -195,6 +195,9 @@ test-release: ## Test RC lifecycle and installer probes offline (temporary Git r
 	@python3 scripts/release-candidate.test.py
 	@python3 scripts/rc-test-report.test.py
 	@python3 scripts/smoke-installed.test.py
+
+test-macos-signing: ## Test the Mac signing scripts on a tiny app (macOS; a temporary keychain joins the search list while it runs)
+	@bash build/macos/signing.test.sh
 
 
 test-unit: ## Run unit tests only (concise; see test-unit-verbose for -v)

@@ -71,6 +71,8 @@ This directory contains detailed documentation for Ori Agent.
 ### Release & Deployment
 
 - [Release Checklist](./RELEASE_CHECKLIST.md) - Pre-release validation checklist
+- [Mac App Signing](./MACOS_SIGNING.md) - The certificate every Mac release is signed with:
+  where it is stored, how to check a build, what losing it costs
 - [RC Testing Protocol](./RC_TEST_PROTOCOL.md) - Core and change-specific checks for every
   exact release candidate before stable promotion
 - [CI Triage Runbook](./CI_TRIAGE.md) - Turning red CI on dev or a release branch green at the root, through PRs
@@ -227,6 +229,7 @@ docs/
 ├── BUILD_MSI.md                        # Windows MSI build guide
 ├── TESTING_INSTALLERS.md               # Manual installer testing guide
 ├── RELEASE_CHECKLIST.md                # Pre-release validation checklist
+├── MACOS_SIGNING.md                    # Mac release signing certificate
 ├── RC_TEST_PROTOCOL.md                 # Release-candidate testing protocol
 ├── CI_TRIAGE.md                        # Red-CI runbook shared by agents and people
 ├── DEPENDENCY_MANAGEMENT.md            # Go dependency management guide
