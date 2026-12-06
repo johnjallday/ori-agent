@@ -55,8 +55,11 @@ func ScanScopeKnown(scope string, readsSongFacts bool) bool {
 	return scope == ScanScopeSongDetails || scope == ScanScopeSongNames
 }
 
-func scanDigest(scope Scope, root Root, expected int64, selected *ScanScope) string {
+func scanDigest(scope Scope, root Root, expected int64, selected *ScanScope, tree bool) string {
 	action := "scan_root:" + strconv.FormatInt(expected, 10)
+	if tree {
+		action += ":tree-v1"
+	}
 	if selected != nil {
 		action += ":scope:" + selected.ID + ":" + selected.RelativeFolder + ":" + selected.FileIdentity
 	}
@@ -158,7 +161,12 @@ func (r *Roots) ListScanScopes(scope Scope, rootID string, expected int64, offse
 }
 
 func (r *Roots) ReviewScan(scope Scope, rootID string, expected int64) (ScanReview, error) {
-	return r.reviewScan(scope, rootID, "", expected)
+	return r.reviewScan(scope, rootID, "", expected, false)
+}
+
+// ReviewTreeScan discloses a bounded, one-time listing of nested folders.
+func (r *Roots) ReviewTreeScan(scope Scope, rootID string, expected int64) (ScanReview, error) {
+	return r.reviewScan(scope, rootID, "", expected, true)
 }
 
 // ReviewScopedScan accepts only a durable server-issued scope ID from a prior
@@ -167,10 +175,10 @@ func (r *Roots) ReviewScopedScan(scope Scope, rootID, scopeID string, expected i
 	if scopeID == "" {
 		return ScanReview{}, ErrConflict
 	}
-	return r.reviewScan(scope, rootID, scopeID, expected)
+	return r.reviewScan(scope, rootID, scopeID, expected, false)
 }
 
-func (r *Roots) reviewScan(scope Scope, rootID, scopeID string, expected int64) (ScanReview, error) {
+func (r *Roots) reviewScan(scope Scope, rootID, scopeID string, expected int64, tree bool) (ScanReview, error) {
 	doc, err := r.writable(scope)
 	if err != nil {
 		return ScanReview{}, err
@@ -194,11 +202,14 @@ func (r *Roots) reviewScan(scope Scope, rootID, scopeID string, expected int64) 
 	at := r.library.now().UTC()
 	action := "scan_root"
 	relative := ""
+	if tree {
+		action = "scan_tree"
+	}
 	if selected != nil {
 		action = "scan_scope"
 		relative = selected.RelativeFolder
 	}
-	review := ReviewReceipt{Token: newID(), Action: action, Digest: scanDigest(scope, root, expected, selected),
+	review := ReviewReceipt{Token: newID(), Action: action, Digest: scanDigest(scope, root, expected, selected, tree),
 		Revision: expected + 1, ProviderRevision: providerRevision, ExpiresAt: at.Add(10 * time.Minute)}
 	_, _, err = r.library.mutateWithPolicy(scope, expected,
 		operation{key: review.Token, action: "review_scan", digest: review.Digest},
@@ -224,6 +235,9 @@ func (r *Roots) reviewScan(scope Scope, rootID, scopeID string, expected int64) 
 			disclosed.Scope = ScanScopeSongNames
 		}
 	}
+	if tree {
+		disclosed.Scope = strings.Replace(disclosed.Scope, "selected folder and immediate child", "selected folder and subfolders (up to "+strconv.Itoa(treeDepthLimit)+" levels; skips hidden folders, backups and links):", 1)
+	}
 	return disclosed, nil
 }
 
@@ -232,22 +246,29 @@ func (r *Roots) reviewScan(scope Scope, rootID, scopeID string, expected int64) 
 // visible running record, never a falsely complete inventory. A retry of the
 // same operation key returns that record without silently scanning again.
 func (r *Roots) CommitScan(ctx context.Context, scope Scope, rootID, token, key string) (Scan, bool, error) {
-	return r.commitScan(ctx, scope, rootID, "", token, key)
+	return r.commitScan(ctx, scope, rootID, "", token, key, false)
+}
+
+func (r *Roots) CommitTreeScan(ctx context.Context, scope Scope, rootID, token, key string) (Scan, bool, error) {
+	return r.commitScan(ctx, scope, rootID, "", token, key, true)
 }
 
 func (r *Roots) CommitScopedScan(ctx context.Context, scope Scope, rootID, scopeID, token, key string) (Scan, bool, error) {
 	if scopeID == "" {
 		return Scan{}, false, ErrConflict
 	}
-	return r.commitScan(ctx, scope, rootID, scopeID, token, key)
+	return r.commitScan(ctx, scope, rootID, scopeID, token, key, false)
 }
 
-func (r *Roots) commitScan(ctx context.Context, scope Scope, rootID, scopeID, token, key string) (Scan, bool, error) {
+func (r *Roots) commitScan(ctx context.Context, scope Scope, rootID, scopeID, token, key string, tree bool) (Scan, bool, error) {
 	doc, err := r.writable(scope)
 	if err != nil {
 		return Scan{}, false, err
 	}
 	action := "scan_root"
+	if tree {
+		action = "scan_tree"
+	}
 	if scopeID != "" {
 		action = "scan_scope"
 	}
@@ -279,7 +300,7 @@ func (r *Roots) commitScan(ctx context.Context, scope Scope, rootID, scopeID, to
 	selected, found := findScanScope(doc, rootID, scopeID, root.Revision)
 	if !found || review.ConsumedAt != nil ||
 		!review.ExpiresAt.After(r.library.now().UTC()) || review.Revision != doc.Revision ||
-		review.Digest != scanDigest(scope, root, review.Revision-1, selected) {
+		review.Digest != scanDigest(scope, root, review.Revision-1, selected, tree) {
 		return Scan{}, false, ErrConflict
 	}
 	if selected != nil {
@@ -292,7 +313,7 @@ func (r *Roots) commitScan(ctx context.Context, scope Scope, rootID, scopeID, to
 	if err != nil || providerRevision != review.ProviderRevision {
 		return Scan{}, false, ErrConflict
 	}
-	scan := Scan{ID: newID(), RootID: rootID, RootRevision: root.Revision,
+	scan := Scan{ID: newID(), IncludeSubfolders: tree, RootID: rootID, RootRevision: root.Revision,
 		RootDigest:       rootDigest(scope, "scan_source", root.Path, root.FileIdentity, root.Revision),
 		ProviderRevision: providerRevision, Status: "running", StartedAt: r.library.now().UTC()}
 	if selected != nil {
@@ -356,7 +377,9 @@ func (r *Roots) commitScan(ctx context.Context, scope Scope, rootID, scopeID, to
 	}
 	var observed Discovery
 	var scanErr error
-	if selected == nil {
+	if tree {
+		observed, scanErr = r.discoverTree(ctx, scope, root)
+	} else if selected == nil {
 		observed, scanErr = r.Discover(ctx, scope, rootID)
 	} else {
 		observed, scanErr = r.discoverAt(ctx, scope, root, selected.RelativeFolder, selected.FileIdentity)

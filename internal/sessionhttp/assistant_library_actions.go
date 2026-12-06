@@ -326,11 +326,13 @@ func (h *Handler) CommitAssistantLibraryRoot(w http.ResponseWriter, r *http.Requ
 }
 
 type libraryScanReviewRequest struct {
-	IfRevision int64  `json:"if_revision"`
-	ScopeID    string `json:"scope_id,omitempty"`
+	IncludeSubfolders bool   `json:"include_subfolders,omitempty"`
+	IfRevision        int64  `json:"if_revision"`
+	ScopeID           string `json:"scope_id,omitempty"`
 }
 
 type libraryScanCommitRequest struct {
+	IncludeSubfolders bool `json:"include_subfolders,omitempty"`
 	libraryCommitRequest
 	ScopeID string `json:"scope_id,omitempty"`
 }
@@ -354,7 +356,12 @@ func (h *Handler) ReviewAssistantLibraryScan(w http.ResponseWriter, r *http.Requ
 	}
 	var review projectlibrary.ScanReview
 	var err error
-	if request.ScopeID == "" {
+	if request.IncludeSubfolders && request.ScopeID != "" {
+		_ = orihttp.RespondBadRequest(w, "Choose either the folder tree or one smaller folder")
+		return
+	} else if request.IncludeSubfolders {
+		review, err = h.assistantLibraryRoots.ReviewTreeScan(scope, rootID, request.IfRevision)
+	} else if request.ScopeID == "" {
 		review, err = h.assistantLibraryRoots.ReviewScan(scope, rootID, request.IfRevision)
 	} else {
 		review, err = h.assistantLibraryRoots.ReviewScopedScan(scope, rootID, request.ScopeID, request.IfRevision)
@@ -390,7 +397,12 @@ func (h *Handler) CommitAssistantLibraryScan(w http.ResponseWriter, r *http.Requ
 	var scan projectlibrary.Scan
 	var replay bool
 	var err error
-	if request.ScopeID == "" {
+	if request.IncludeSubfolders && request.ScopeID != "" {
+		_ = orihttp.RespondBadRequest(w, "Choose either the folder tree or one smaller folder")
+		return
+	} else if request.IncludeSubfolders {
+		scan, replay, err = h.assistantLibraryRoots.CommitTreeScan(r.Context(), scope, rootID, request.ReviewToken, request.IdempotencyKey)
+	} else if request.ScopeID == "" {
 		scan, replay, err = h.assistantLibraryRoots.CommitScan(r.Context(), scope, rootID, request.ReviewToken, request.IdempotencyKey)
 	} else {
 		scan, replay, err = h.assistantLibraryRoots.CommitScopedScan(r.Context(), scope, rootID, request.ScopeID, request.ReviewToken, request.IdempotencyKey)

@@ -1,5 +1,5 @@
 import { expect, test, type APIResponse } from '@playwright/test';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, realpathSync, mkdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -156,37 +156,20 @@ test('review the same workspace, then set up one song or the eligible shelf toge
   await expect(connect).toContainText(path);
   await connect.getByRole('button', { name: 'Connect folder' }).click();
   await page
-    .getByRole('dialog', { name: 'Scan this discovery folder once?' })
+    .getByRole('dialog', { name: 'Find projects in this folder and its subfolders?' })
     .getByRole('button', { name: 'Cancel' })
     .click();
   const roots = await get(library + '/roots');
-  const scanner = library + '/roots/' + roots.roots[0].id;
   expect(roots.roots[0].last_scan).toBeFalsy();
-  const list = async (branch = '') => {
-    let reviewed: any;
-    await expect(async () => {
-      const { revision } = await get(library + '/roots');
-      const scope = branch
-        ? (await get(scanner + '/scopes?if_revision=' + revision)).rows.find(
-            (r: any) => r.relative_folder === branch
-          )?.id
-        : '';
-      if (branch) expect(scope).toBeTruthy();
-      const extra = scope ? { scope_id: scope } : {};
-      reviewed = await post(scanner + '/scans/review', { if_revision: revision, ...extra });
-      expect(reviewed.includes_scan).toBe(true);
-      const receipt = await post(scanner + '/scans/commit', {
-        review_token: reviewed.token,
-        confirm: true,
-        idempotency_key: randomUUID(),
-        ...extra
-      });
-      expect(receipt.status).toBe('complete');
-    }).toPass({ timeout: 20_000 });
-  };
-  await list();
-  await list('Albums');
-  await list('Picker Songs');
+  await page.getByRole('button', { name: /Find songs in .*Ori Music Demo and subfolders/ }).click();
+  await page
+    .getByRole('dialog', { name: 'Find projects in this folder and its subfolders?' })
+    .getByRole('button', { name: 'Scan folder and subfolders' })
+    .click();
+  const sheet = page.locator(`[data-library-sheet="${home.id}"]`);
+  await expect(sheet).toContainText('Manager’s Map suggestions');
+  await expect(sheet).toContainText('8 on the shelf');
+  await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.goto(home.route);
   await expect(page.locator('[data-shelf-count]')).toHaveText('8 songs · 0 song workspaces');
   await page.locator('[data-library-row-action]').first().waitFor();
@@ -197,7 +180,6 @@ test('review the same workspace, then set up one song or the eligible shelf toge
     ['Picker Songs', 2]
   ]);
   const batch = page.getByRole('button', { name: 'Set up song workspaces', exact: true });
-  const sheet = page.locator(`[data-library-sheet="${home.id}"]`);
   const setup = page.getByRole('button', { name: 'Set up workspace: Album-1', exact: true });
   await setup.click();
   if (testDownload) {

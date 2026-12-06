@@ -10,6 +10,7 @@
 // Only the view model is pure (sheetView, confirmLines). openLibrarySheet
 // mounts DOM and is covered by the demo.
 
+import { mapSongSuggestions, songSuggestionReader } from './map-song-suggestions.js';
 import {
   SETUP_KINDS,
   createLibraryClient,
@@ -572,6 +573,12 @@ export function openLibrarySheet({
   header.append(titleWrap, closeButton);
 
   const body = el(doc, 'div', `${SHEET_CLASS}-body`);
+  const advice = el(doc, 'section', `${SHEET_CLASS}-staffing`);
+  const manager = onBatchTools
+    ? songSuggestionReader(api, () => {
+        if (state.phase === 'list') renderAdvice(sheetView(state.rows, state));
+      })
+    : null;
   const consent = el(doc, 'p', `${SHEET_CLASS}-consent`, CONSENT_LINE);
   const status = el(doc, 'p', `${SHEET_CLASS}-status`);
   status.setAttribute('role', 'status');
@@ -618,6 +625,7 @@ export function openLibrarySheet({
   function close({ restoreFocus = true } = {}) {
     if (current !== handle) return;
     doc.removeEventListener('keydown', onKeydown, true);
+    manager?.close();
     root.remove();
     current = null;
     if (restoreFocus && anchor && typeof anchor.focus === 'function' && anchor.isConnected)
@@ -632,8 +640,40 @@ export function openLibrarySheet({
     close();
   }
 
+  function renderAdvice(view) {
+    if (!manager) return;
+    const picks = mapSongSuggestions(manager.data.page, view.items);
+    advice.replaceChildren(el(doc, 'strong', null, 'Manager’s Map suggestions'));
+    if (!picks.length) {
+      advice.append(el(doc, 'p', `${SHEET_CLASS}-hint`, manager.data.message));
+      return;
+    }
+    const list = el(doc, 'ul');
+    for (const pick of picks)
+      list.append(
+        el(
+          doc,
+          'li',
+          null,
+          `${pick.name} — ${pick.agent}: ${pick.reason || 'Suggested for workspace review.'}${pick.file ? '' : ' Choose a project file below.'}`
+        )
+      );
+    advice.append(list);
+    const use = el(doc, 'button', 'modern-btn modern-btn-secondary', 'Select suggested songs');
+    use.type = 'button';
+    use.disabled = !picks.some(pick => pick.file && !state.ticked.has(pick.id));
+    use.addEventListener('click', () => {
+      for (const pick of picks) if (pick.file) state.ticked.add(pick.id);
+      render();
+      focus();
+    });
+    advice.append(use);
+  }
+
   function renderBatchActions(view) {
     if (!onBatchTools || state.readOnly || state.phase !== 'list') return;
+    renderAdvice(view);
+    body.append(advice);
     const eligible = view.items.filter(item => item.checkable && item.file);
     const select = el(
       doc,
@@ -1343,6 +1383,7 @@ export function openLibrarySheet({
   render();
   focus();
   void load().then(() => focus());
+  if (manager) void manager.read();
   return handle;
 }
 

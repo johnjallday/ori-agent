@@ -13,7 +13,9 @@ export function coverageLine(state) {
     )
   )
     return 'Partial listing · Only saved songs from reviewed folders are shown.';
-  return 'Saved listing · Only reviewed folders are included.';
+  if (roots.some(root => !root.last_scan?.include_subfolders))
+    return 'Top level scanned · Review the folder and its subfolders to find nested songs.';
+  return 'Saved listing · Reviewed folders and their subfolders are included.';
 }
 
 // This tab hint can suggest the reported folder, never authorize a path or a
@@ -72,6 +74,24 @@ async function mount(root) {
       const state = panel.state;
       batch.hidden = true;
       coverage.textContent = coverageLine(state);
+      const scans = root.querySelector('[data-shelf-scans]');
+      scans.replaceChildren();
+      for (const source of state.roots || []) {
+        if (
+          workspaces ||
+          panel.readOnly ||
+          source.revoked_at ||
+          source.needs_review ||
+          (source.last_scan?.include_subfolders && source.last_scan.status === 'complete')
+        )
+          continue;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'modern-btn modern-btn-secondary';
+        button.textContent = `Find songs in ${source.path} and subfolders`;
+        button.addEventListener('click', () => panel.scanRoot(source, button));
+        scans.append(button);
+      }
       if (!state.initialized) {
         counts.textContent = 'Song shelf not yet started';
         return;

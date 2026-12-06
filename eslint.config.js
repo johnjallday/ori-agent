@@ -112,6 +112,7 @@ export default defineConfig([
       'internal/web/static/js/modules/library-reading-line.js',
       'internal/web/static/js/modules/library-setup.js',
       'internal/web/static/js/modules/map-library-sheet.js',
+      'internal/web/static/js/modules/map-song-suggestions.js',
       'internal/web/static/js/modules/music-recent-projects.js',
       'internal/web/static/js/modules/music-folder-map.js',
       'internal/web/static/js/modules/music-map-finder.js',

@@ -424,6 +424,17 @@ func (h *Handler) ListAssistantLibraryRoots(w http.ResponseWriter, r *http.Reque
 		respondLibraryReadError(w, err)
 		return
 	}
+	type scanCard struct {
+		IncludeSubfolders bool      `json:"include_subfolders,omitempty"`
+		ID                string    `json:"id"`
+		Status            string    `json:"status"`
+		StartedAt         time.Time `json:"started_at"`
+		Scope             string    `json:"scope,omitempty"`
+		PartialReason     string    `json:"partial_reason,omitempty"`
+		Entries           int       `json:"entries_seen"`
+		Skipped           int       `json:"skipped_entries"`
+		Projects          *int      `json:"projects_found,omitempty"`
+	}
 	type rootCard struct {
 		ID          string     `json:"id"`
 		Path        string     `json:"path"`
@@ -431,15 +442,7 @@ func (h *Handler) ListAssistantLibraryRoots(w http.ResponseWriter, r *http.Reque
 		RevokedAt   *time.Time `json:"revoked_at,omitempty"`
 		NeedsReview bool       `json:"needs_review,omitempty"`
 		HasScopes   bool       `json:"has_scopes,omitempty"`
-		LastScan    *struct {
-			ID            string    `json:"id"`
-			Status        string    `json:"status"`
-			StartedAt     time.Time `json:"started_at"`
-			Scope         string    `json:"scope,omitempty"`
-			PartialReason string    `json:"partial_reason,omitempty"`
-			Entries       int       `json:"entries_seen"`
-			Skipped       int       `json:"skipped_entries"`
-		} `json:"last_scan,omitempty"`
+		LastScan    *scanCard  `json:"last_scan,omitempty"`
 	}
 	rows := make([]rootCard, 0, 20)
 	for i := offset; i < len(doc.Roots) && i < offset+20; i++ {
@@ -463,15 +466,11 @@ func (h *Handler) ListAssistantLibraryRoots(w http.ResponseWriter, r *http.Reque
 				continue
 			}
 			scan := doc.Scans[j]
-			row.LastScan = &struct {
-				ID            string    `json:"id"`
-				Status        string    `json:"status"`
-				StartedAt     time.Time `json:"started_at"`
-				Scope         string    `json:"scope,omitempty"`
-				PartialReason string    `json:"partial_reason,omitempty"`
-				Entries       int       `json:"entries_seen"`
-				Skipped       int       `json:"skipped_entries"`
-			}{scan.ID, scan.Status, scan.StartedAt, scan.Scope, scan.PartialReason, scan.EntriesSeen, scan.SkippedLinks + scan.SkippedOther}
+			row.LastScan = &scanCard{IncludeSubfolders: scan.IncludeSubfolders, ID: scan.ID, Status: scan.Status, StartedAt: scan.StartedAt, Scope: scan.Scope, PartialReason: scan.PartialReason, Entries: scan.EntriesSeen, Skipped: scan.SkippedLinks + scan.SkippedOther}
+			if doc.Digest != nil && doc.Digest.ScanID == scan.ID {
+				found := doc.Digest.Projects + doc.Digest.LeftOut
+				row.LastScan.Projects = &found
+			}
 			break
 		}
 		rows = append(rows, row)

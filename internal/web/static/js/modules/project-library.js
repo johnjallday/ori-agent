@@ -3602,7 +3602,7 @@ export class ProjectLibraryPanel {
 
   get musicHandoff() {
     return (
-      this.program.is_station === true &&
+      this.program?.is_station === true &&
       this.program.home_provider_id === 'music-project-management' &&
       this.program.declaration?.id === 'music-producer-assistant'
     );
@@ -3728,7 +3728,8 @@ export class ProjectLibraryPanel {
     item.append(buttons, status);
   }
 
-  openSetupSheet(trigger, entryID) {
+  openSetupSheet(trigger, entryID, rootID = '') {
+    const batch = !entryID && (this.shelfView || this.musicHandoff);
     // From the Songs dialog the suggestions shelf is on another page, and the
     // sheet must sit inside the dialog to be reachable.
     const shelfRoute =
@@ -3739,16 +3740,16 @@ export class ProjectLibraryPanel {
       homeID: this.workspaceId,
       homeName: String(this.program?.declaration?.station_name || '').trim() || 'this Home',
       entryID,
-      placementFirst: Boolean(this.shelfView),
-      onBatchTools:
-        this.shelfView && !entryID
-          ? row =>
-              this.run(trigger, 'Reviewing REAPER tools…', () =>
-                this.reviewShelfIntegration(row, row.integration, trigger, () =>
-                  this.openSetupSheet(trigger)
-                )
+      intakeRootID: rootID,
+      placementFirst: Boolean(this.shelfView || batch),
+      onBatchTools: batch
+        ? row =>
+            this.run(trigger, 'Reviewing REAPER tools…', () =>
+              this.reviewShelfIntegration(row, row.integration, trigger, () =>
+                this.openSetupSheet(trigger, '', rootID)
               )
-          : null,
+            )
+        : null,
       anchor: trigger,
       beside: trigger,
       shelfRoute,
@@ -4044,16 +4045,39 @@ export class ProjectLibraryPanel {
             : root.needs_review
               ? 'Restore requires a new reviewed folder grant'
               : root.last_scan
-                ? `${label(root.last_scan.status)} · ${root.last_scan.scope || 'root'} · ${root.last_scan.entries_seen} names checked · ${root.last_scan.skipped_entries} skipped${root.last_scan.partial_reason ? ` · ${label(root.last_scan.partial_reason)}` : ''}`
+                ? `${label(root.last_scan.status)} · ${root.last_scan.scope || (root.last_scan.include_subfolders ? 'folder and subfolders' : 'top level only')}${Number.isInteger(root.last_scan.projects_found) ? ` · ${root.last_scan.projects_found} projects found` : ''} · ${root.last_scan.entries_seen} names checked · ${root.last_scan.skipped_entries} skipped${root.last_scan.partial_reason ? ` · ${label(root.last_scan.partial_reason)}` : ''}`
                 : 'Connected · not scanned yet'
         )
       );
       const actions = node('div', 'project-library-root-actions');
       if (!root.revoked_at && !root.needs_review && !this.readOnly) {
+        if (this.musicHandoff) {
+          const tree = node(
+            'button',
+            'modern-btn modern-btn-secondary',
+            'Scan folder and subfolders'
+          );
+          tree.type = 'button';
+          tree.addEventListener(
+            'click',
+            () => void this.scanRoot(root, tree, '', { includeSubfolders: true })
+          );
+          actions.append(tree);
+        }
         const scan = node('button', 'modern-btn modern-btn-secondary', 'Review scan');
         scan.type = 'button';
         scan.addEventListener('click', () => void this.scanRoot(root, scan));
         actions.append(scan);
+        if (this.musicHandoff && root.last_scan?.include_subfolders) {
+          const review = node(
+            'button',
+            'modern-btn modern-btn-secondary',
+            'Review Map suggestions'
+          );
+          review.type = 'button';
+          review.addEventListener('click', () => this.openSetupSheet(review, '', root.id));
+          actions.append(review);
+        }
         if (root.has_scopes) {
           const narrower = node(
             'button',
@@ -5954,9 +5978,9 @@ export class ProjectLibraryPanel {
     });
   }
 
-  async scanRoot(root, trigger, scopeID = '') {
+  async scanRoot(root, trigger, scopeID = '', options) {
     await this.run(trigger, 'Preparing a one-time metadata scan review…', () =>
-      this.scanRootFlow(root.id, trigger, scopeID)
+      this.scanRootFlow(root.id, trigger, scopeID, options)
     );
   }
 
@@ -6018,14 +6042,23 @@ export class ProjectLibraryPanel {
     button.disabled = this.busy || !!progress;
   }
 
-  async scanRootFlow(rootID, trigger, scopeID = '', { confirmed = false } = {}) {
+  async scanRootFlow(
+    rootID,
+    trigger,
+    scopeID = '',
+    { confirmed = false, includeSubfolders = Boolean(this.shelfView && this.musicHandoff) } = {}
+  ) {
+    // The one-click Rescan keeps its shallow consent. Nested discovery always
+    // has its own server-bound review; a narrower choice stays narrow.
+    const tree = !scopeID && !confirmed && includeSubfolders;
+    const selection = scopeID ? { scope_id: scopeID } : tree ? { include_subfolders: true } : {};
     const recordedScan = () =>
       (this.state?.roots || []).find(item => item.id === rootID)?.last_scan || null;
     const priorScanID = recordedScan()?.id || '';
     const askReview = () =>
       this.post(`/roots/${encodeURIComponent(rootID)}/scans/review`, {
         if_revision: this.state.revision,
-        ...(scopeID ? { scope_id: scopeID } : {})
+        ...selection
       });
     // Work that follows a scan (the Manager's turn, the song-facts pass) can
     // advance the Home revision after the shelf re-read it. Rescan has no page
@@ -6052,17 +6085,26 @@ export class ProjectLibraryPanel {
     if (
       !confirmed &&
       !(await this.confirm(
-        scopeID ? 'Scan this selected folder once?' : 'Scan this discovery folder once?',
+        tree
+          ? 'Find projects in this folder and its subfolders?'
+          : scopeID
+            ? 'Scan this selected folder once?'
+            : 'Scan this discovery folder once?',
         [
           review.root_path,
           ...(scopeID ? [review.relative_folder] : []),
           review.scope,
+          ...(tree
+            ? [
+                'Your Home manager can recommend songs for the Map. You choose which get workspaces; the scan creates none.'
+              ]
+            : []),
           `At most ${review.max_entries} entries. Partial or skipped coverage will remain visible.`,
           ...(review.interrupts_prior_scan
             ? ['This also marks an interrupted prior scan as interrupted.']
             : [])
         ],
-        'Scan metadata',
+        tree ? 'Scan folder and subfolders' : 'Scan metadata',
         trigger
       ))
     ) {
@@ -6076,7 +6118,7 @@ export class ProjectLibraryPanel {
         review_token: review.token,
         idempotency_key: idempotencyKey,
         confirm: true,
-        ...(scopeID ? { scope_id: scopeID } : {})
+        ...selection
       });
     let receipt;
     try {
@@ -6105,6 +6147,8 @@ export class ProjectLibraryPanel {
     this.status(
       `${label(receipt.status)} scan · ${receipt.entries_seen} entries seen · ${receipt.skipped_links + receipt.skipped_other} skipped${receipt.partial_reason ? ` · ${receipt.partial_reason}` : ''}.`
     );
+    if (tree && (receipt.status === 'complete' || receipt.status === 'partial'))
+      this.openSetupSheet(trigger, '', rootID);
     return receipt;
   }
 
