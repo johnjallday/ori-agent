@@ -3196,6 +3196,7 @@ export function renderFolderAgentReport(
         throw new Error(payload?.error || 'Home setup could not be verified. Review it again.');
       actions.replaceChildren();
       copy.replaceChildren();
+      status.textContent = '';
       title.textContent = payload.title || 'Music Production Home';
       for (const line of payload.lines || []) copy.append(el(doc, 'p', '', line));
       if (payload.notice) status.textContent = payload.notice;
@@ -3220,8 +3221,34 @@ export function renderFolderAgentReport(
         link.href = payload.route;
         actions.append(link);
       }
+      if (payload.plugin_disclosure) {
+        const draw = cardWindow(doc)?.PluginLifecycle?.renderTrustReport;
+        if (typeof draw !== 'function') {
+          button('Back', redraw);
+          throw new Error('The plugin review could not load. Reopen Home setup to try again.');
+        }
+        copy.append(draw(payload.plugin_disclosure));
+      }
       if (payload.token && payload.action)
-        button(payload.action, () => review(payload.token), true);
+        button(
+          payload.action,
+          async () => {
+            if (payload.plugin_disclosure)
+              status.textContent = 'Preparing Music Project Management…';
+            try {
+              await review(payload.token);
+            } catch (err) {
+              // Confirmation tokens are single-use. Retry with a fresh review,
+              // never by resending the download or workspace confirmation.
+              actions.replaceChildren();
+              const retry = button('Review again', () => review(''), true);
+              button('Not now', redraw);
+              retry.focus();
+              throw err;
+            }
+          },
+          true
+        );
       button('Not now', redraw);
       title.focus();
     };

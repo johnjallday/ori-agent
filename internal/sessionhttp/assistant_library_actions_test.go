@@ -110,6 +110,18 @@ func TestAssistantLibraryActions_ExactInstalledProviderAndReviewedConsent(t *tes
 		},
 	}
 	handler.SetInstalledPluginLister(assistantInstalledPluginLister{installed: []plugin.InstalledPlugin{installed}})
+	t.Run("converted workspace can use a newly installed plugin but not a later reinstall", func(t *testing.T) {
+		converted := workspace.AssistantProgramState{HomeProvider: &owner, ConversionReceipt: strings.Repeat("c", 64), ConvertedAt: station.CreatedAt.Add(time.Hour)}
+		candidate := installed
+		candidate.InstalledAt = station.CreatedAt.Add(time.Minute)
+		if !libraryInstallationMatches(station, &converted, &owner, []plugin.InstalledPlugin{candidate}) {
+			t.Fatal("installation reviewed before conversion rejected")
+		}
+		candidate.InstalledAt = converted.ConvertedAt.Add(time.Second)
+		if libraryInstallationMatches(station, &converted, &owner, []plugin.InstalledPlugin{candidate}) {
+			t.Fatal("reinstall inherited converted Home's library access")
+		}
+	})
 	// A real pre-library reviewed Home handoff leaves a receipt; it does not
 	// grant the initialized library access to the private child Ticket.
 	linkedProject, err := store.Get(project.ID)

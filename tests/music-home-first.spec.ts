@@ -98,6 +98,26 @@ test('review the same workspace, list the songs, and give just one a workspace',
   await card.getByRole('button', { name: 'Not now', exact: true }).click();
   expect((await get(program)).is_station).not.toBe(true);
   await review.click();
+  if (process.env.ORI_HOME_FIRST_DOWNLOAD === '1') {
+    const plugin = async () =>
+      (await get('/api/plugins')).plugins.find(
+        (p: { name: string }) => p.name === 'music-project-management'
+      );
+    const download = card.getByRole('button', {
+      name: 'Download and enable Music Project Management',
+      exact: true
+    });
+    await expect(download).toBeVisible({ timeout: 30_000 });
+    await expect(card.locator('.plugin-trust-report')).toBeVisible();
+    await card.screenshot({ path: join(evidence, 'review-plugin.png') });
+    await card.getByRole('button', { name: 'Not now', exact: true }).click();
+    expect(await plugin()).toBeUndefined();
+    await review.click();
+    await download.click();
+    await expect(card).toContainText('Music Project Management is ready', { timeout: 60_000 });
+    expect((await plugin()).enabled).toBe(true);
+    expect((await get(program)).is_station).not.toBe(true);
+  }
   await expect(card).toContainText('Disconnect');
   await card.screenshot({ path: join(evidence, 'review-home.png') });
   const confirmed = page.waitForResponse(r => r.url().endsWith('/music-home/confirm'));

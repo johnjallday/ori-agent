@@ -50,6 +50,7 @@ function stubDocument() {
       hidden: false,
       disabled: false,
       value: '',
+      focus() {},
       setAttribute(name, value) {
         node.attributes[name] = value;
       },
@@ -166,6 +167,53 @@ test('a recognized existing Home offers folder review, not workspace conversion'
   const card = renderFolderAgentReport(view, stubDocument());
   assert.match(text(card, 'h3'), /Add this folder/);
   assert.ok(card.querySelectorAll('button').some(b => b.textContent === 'Review adding folder'));
+});
+
+test('plugin confirmation shows disclosure and retries from review, never by repeating the download', async () => {
+  const doc = stubDocument();
+  const report = { Name: 'music-project-management', Version: '0.9.0' };
+  doc.defaultView = {
+    PluginLifecycle: {
+      renderTrustReport(value) {
+        assert.deepEqual(value, report);
+        return doc.createElement('details');
+      }
+    }
+  };
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    calls.push([url.split('/').pop(), JSON.parse(options.body)]);
+    const ok = url.endsWith('/review');
+    return {
+      ok,
+      json: async () =>
+        ok
+          ? {
+              token: 'abc',
+              action: 'Download and enable Music Project Management',
+              plugin_disclosure: report
+            }
+          : { error: 'Plugin unavailable' }
+    };
+  };
+  const card = renderFolderAgentReport(folderAgentReportView(reported({ home_first: true })), doc, {
+    fetchImpl
+  });
+  const click = label =>
+    card
+      .querySelectorAll('button')
+      .find(b => b.textContent === label)
+      .listeners.click();
+  await click('Review Home setup');
+  assert.ok(card.querySelector('details'));
+  await click('Download and enable Music Project Management');
+  assert.equal(text(card, '.folder-agent-card__note'), 'Plugin unavailable');
+  await click('Review again');
+  assert.deepEqual(calls, [
+    ['review', {}],
+    ['confirm', { review_token: 'abc' }],
+    ['review', {}]
+  ]);
 });
 
 const reported = (overrides = {}) => ({

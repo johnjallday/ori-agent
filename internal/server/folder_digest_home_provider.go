@@ -173,6 +173,16 @@ func (s folderHomeProviderSetup) Install(ctx context.Context, key, reviewedVersi
 	if err != nil || preview.Ready {
 		return preview, err
 	}
+	if preview.Version == "" || preview.Version != reviewedVersion {
+		return personalassistanthttp.FolderHomeProviderPreview{}, personalassistant.ErrFolderWorkspaceRefused
+	}
+	return s.installPreview(ctx, key, preview)
+}
+
+// installPreview applies a freshly verified, host-owned preview. A caller that
+// binds its own review token can apply the exact confirmed source rather than
+// resolving a potentially different release again before downloading it.
+func (s folderHomeProviderSetup) installPreview(ctx context.Context, key string, preview personalassistanthttp.FolderHomeProviderPreview) (personalassistanthttp.FolderHomeProviderPreview, error) {
 	manager := s.builder.pluginHandler.Manager()
 	var sourceFormat plugin.SourceFormat
 	for _, entry := range reviewedintegration.HomeProviders() {
@@ -181,17 +191,19 @@ func (s folderHomeProviderSetup) Install(ctx context.Context, key, reviewedVersi
 			break
 		}
 	}
+	reviewed, ok := preview.Disclosure.(plugin.TrustReport)
+	if !ok || reviewed.Fingerprint == "" || preview.Source == "" || sourceFormat == "" {
+		return personalassistanthttp.FolderHomeProviderPreview{}, personalassistant.ErrFolderWorkspaceRefused
+	}
+	confirm := func(report plugin.TrustReport) bool {
+		return report.Name == preview.PluginID && report.Format == sourceFormat && report.Fingerprint == reviewed.Fingerprint
+	}
 	if preview.Installed && preview.Update {
-		if preview.Version == "" || preview.Version != reviewedVersion || preview.Source == "" {
-			return personalassistanthttp.FolderHomeProviderPreview{}, personalassistant.ErrFolderWorkspaceRefused
-		}
 		if home := preview.HomeUpgrade; home != nil {
 			// The guard would refuse it after the download; refuse it before.
 			return personalassistanthttp.FolderHomeProviderPreview{}, &plugin.HomeUpgradeRequiredError{HomeName: home.Name, HomePath: home.Route}
 		}
-		if _, err := manager.UpdateFromSource(preview.PluginID, preview.Source, sourceFormat, func(report plugin.TrustReport) bool {
-			return report.Name == preview.PluginID && report.Format == sourceFormat
-		}); err != nil {
+		if _, err := manager.UpdateFromSource(preview.PluginID, preview.Source, sourceFormat, confirm); err != nil {
 			if errors.Is(err, plugin.ErrHomeUpgradeRequired) {
 				return personalassistanthttp.FolderHomeProviderPreview{}, err
 			}
@@ -207,21 +219,13 @@ func (s folderHomeProviderSetup) Install(ctx context.Context, key, reviewedVersi
 		return verified, nil
 	}
 	if preview.Installed {
-		if reviewedVersion != preview.Version {
-			return personalassistanthttp.FolderHomeProviderPreview{}, personalassistant.ErrFolderWorkspaceRefused
-		}
 		if err := manager.SetEnabled(preview.PluginID, true); err != nil {
 			return personalassistanthttp.FolderHomeProviderPreview{}, personalassistant.ErrFolderOutcomeUnavailable
 		}
 		preview.Ready = true
 		return preview, nil
 	}
-	if preview.Version == "" || preview.Version != reviewedVersion || preview.Source == "" {
-		return personalassistanthttp.FolderHomeProviderPreview{}, personalassistant.ErrFolderWorkspaceRefused
-	}
-	installed, err := manager.Install(preview.Source, sourceFormat, func(report plugin.TrustReport) bool {
-		return report.Name == preview.PluginID && report.Format == sourceFormat
-	})
+	installed, err := manager.Install(preview.Source, sourceFormat, confirm)
 	if err != nil || installed.Name != preview.PluginID {
 		return personalassistanthttp.FolderHomeProviderPreview{}, personalassistant.ErrFolderOutcomeUnavailable
 	}

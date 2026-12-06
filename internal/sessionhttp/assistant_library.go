@@ -61,6 +61,10 @@ func libraryInstallationMatches(home *workspace.Workspace, state *workspace.Assi
 	created := home.CreatedAt
 	if state.GroupTemplate != nil && !state.GroupTemplate.CreatedAt.IsZero() {
 		created = state.GroupTemplate.CreatedAt
+	} else if state.ConversionReceipt != "" && !state.ConvertedAt.IsZero() {
+		// A converted workspace may have installed the plugin as a reviewed
+		// prerequisite. Reject reinstalls after Home setup, not that first install.
+		created = state.ConvertedAt
 	}
 	// Installation generations restart at one after an uninstall. A byte-for-
 	// byte reinstall can match the pinned fingerprint and generation, but it

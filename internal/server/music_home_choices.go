@@ -17,6 +17,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/folderagenthttp"
 	"github.com/johnjallday/ori-agent/internal/foldersetup"
+	"github.com/johnjallday/ori-agent/internal/personalassistanthttp"
 	"github.com/johnjallday/ori-agent/internal/projectconnection"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
@@ -42,6 +43,7 @@ type musicHomeIntent struct {
 	Agents                    string
 	Pin                       workspace.AssistantProgramHomeOwner
 	Hires                     []homeHire
+	PluginReview              *personalassistanthttp.FolderHomeProviderPreview
 }
 type musicHomeReview struct {
 	musicHomeIntent
@@ -172,7 +174,11 @@ func (c *musicHomeChoices) intent(ctx context.Context, owner string, key foldera
 	}
 	p.Version = preview.Version
 	if !preview.Ready {
-		return p, nil, homeChoiceRefusal("Install or enable the reviewed Music Project Management plugin (" + p.Version + ") on the Plugins page. Then review Home setup here. No workspace changes have been made.")
+		if preview.HomeUpgrade != nil {
+			return p, nil, homeChoiceRefusal("An existing Home uses the installed plugin. Review its upgrade in Team and settings before setting up this Home.")
+		}
+		p.Action, p.PluginReview = "prepare-plugin", &preview
+		return p, nil, nil
 	}
 	installed, err := b.pluginHandler.Manager().List()
 	if err != nil {
@@ -217,6 +223,8 @@ func (c *musicHomeChoices) Review(ctx context.Context, owner string, key foldera
 	r := musicHomeReview{musicHomeIntent: p, expires: time.Now().Add(10 * time.Minute)}
 	h := c.b.sessionHandler
 	switch p.Action {
+	case "prepare-plugin":
+		v = musicPluginChoice(*p.PluginReview)
 	case "open":
 		v.Title = "Folder already connected"
 		v.Lines = []string{p.Folder + " is already connected to your Home. This workspace stays where it is."}
@@ -267,6 +275,23 @@ func (c *musicHomeChoices) Review(ctx context.Context, owner string, key foldera
 	c.pending[v.Token] = r
 	return v, nil
 }
+
+// This confirmation only changes the Ori installation. A later, separately
+// tokened review is needed to change the workspace or disconnect its folder.
+func musicPluginChoice(preview personalassistanthttp.FolderHomeProviderPreview) folderagenthttp.HomeChoice {
+	const name = "Music Project Management"
+	action := "Download and enable " + name
+	line := name + " " + preview.Version + " is required for this Home."
+	if preview.Update {
+		action = "Update and enable " + name
+		line = "Update the installed plugin from " + preview.InstalledVersion + " to " + preview.Version + "."
+	} else if preview.Installed {
+		action = "Enable " + name
+		line = name + " " + preview.Version + " is installed but turned off. No download is needed."
+	}
+	return folderagenthttp.HomeChoice{Title: "Music Production Home needs a plugin", Lines: []string{line, "Reviewed source: " + preview.Source, "This changes only the plugin in Ori. You’ll review the workspace and its folder separately."}, Action: action, PluginDisclosure: preview.Disclosure}
+}
+
 func (c *musicHomeChoices) Confirm(ctx context.Context, owner string, key folderagent.RecordKey, token string) (folderagenthttp.HomeChoice, error) {
 	var v folderagenthttp.HomeChoice
 	receipt := conversionReceipt(token)
@@ -293,6 +318,22 @@ func (c *musicHomeChoices) Confirm(ctx context.Context, owner string, key folder
 		return v, homeChoiceRefusal("The workspace, team or provider changed. Review Home setup again.")
 	}
 	switch p.Action {
+	case "prepare-plugin":
+		provider, ok := reviewedintegration.HomeProviderFor(p.PluginReview.PluginID)
+		if !ok {
+			return v, folderagent.ErrUnavailable
+		}
+		ready, err := (folderHomeProviderSetup{b}).installPreview(ctx, provider.Key, *p.PluginReview)
+		if err != nil || !ready.Ready {
+			return v, homeChoiceRefusal("Music Project Management could not be prepared. Review its current status and try again. Your workspace has not changed.")
+		}
+		b.folderSetupHost.forgetAll()
+		next, err := c.Review(ctx, owner, key)
+		if err != nil {
+			return v, homeChoiceRefusal("Music Project Management is ready. Review Home setup again. Your workspace has not changed.")
+		}
+		next.Notice = "Music Project Management is ready. Your workspace has not changed."
+		return next, nil
 	case "initialize":
 		if err = b.sessionHandler.CommitPortfolioLibrary(owner, p.HomeID, r.libraryToken, token); err != nil {
 			return v, err

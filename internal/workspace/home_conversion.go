@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/diridentity"
 	"github.com/johnjallday/ori-agent/internal/mcp"
@@ -232,7 +233,7 @@ func (s *AssistantProgramStore) ConvertIndependentHome(t HomeConversionTarget, d
 			delete(w.SharedData, PrimaryDirectoryIDKey)
 		}
 		w.Kind = groupWorkspaceKind
-		w.SetAssistantProgramState(&AssistantProgramState{SchemaVersion: AssistantProgramStateSchemaVersion, StateRevision: 1, Key: key, Declaration: CloneAssistantProgramDeclaration(declaration), PluginAvailable: true, HomeProvider: &owner, ProjectCardWords: projectCardWordsForPin(&owner, words), ConversionReceipt: receipt})
+		w.SetAssistantProgramState(&AssistantProgramState{SchemaVersion: AssistantProgramStateSchemaVersion, StateRevision: 1, Key: key, Declaration: CloneAssistantProgramDeclaration(declaration), PluginAvailable: true, HomeProvider: &owner, ProjectCardWords: projectCardWordsForPin(&owner, words), ConversionReceipt: receipt, ConvertedAt: time.Now().UTC()})
 		return nil
 	})
 	if err != nil {

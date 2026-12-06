@@ -10,13 +10,14 @@ import (
 )
 
 type HomeChoice struct {
-	FolderOffer string   `json:"folder_offer,omitempty"`
-	Title       string   `json:"title"`
-	Lines       []string `json:"lines"`
-	Action      string   `json:"action,omitempty"`
-	Token       string   `json:"token,omitempty"`
-	Route       string   `json:"route,omitempty"`
-	Notice      string   `json:"notice,omitempty"`
+	PluginDisclosure any      `json:"plugin_disclosure,omitempty"`
+	FolderOffer      string   `json:"folder_offer,omitempty"`
+	Title            string   `json:"title"`
+	Lines            []string `json:"lines"`
+	Action           string   `json:"action,omitempty"`
+	Token            string   `json:"token,omitempty"`
+	Route            string   `json:"route,omitempty"`
+	Notice           string   `json:"notice,omitempty"`
 }
 type HomeChoices interface {
 	Review(context.Context, string, folderagent.RecordKey) (HomeChoice, error)
