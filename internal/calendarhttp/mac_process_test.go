@@ -2,6 +2,7 @@ package calendarhttp
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -9,7 +10,9 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/calendar"
+	"github.com/johnjallday/ori-agent/internal/connections"
 	"github.com/johnjallday/ori-agent/internal/maccalendar"
+	"github.com/johnjallday/ori-agent/internal/mcp"
 )
 
 // macHelperProcessEnv turns this test binary into a stand-in helper: started
@@ -82,6 +85,72 @@ func newMacProcessHandler(t *testing.T, mode string) (*Handler, string) {
 		t.Fatal(err)
 	}
 	return h, "/api/calendar-ops/events?workspace_id=" + ws.ID + "&start=2026-12-07T00:00:00Z&end=2026-12-08T00:00:00Z"
+}
+
+// newStationProcessHandler is a handler whose station Mac connection reads
+// through a real helper process (this test binary, misbehaving as mode says)
+// in the station's private registry.
+func newStationProcessHandler(t *testing.T, mode string) *Handler {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(macHelperProcessEnv, mode)
+	t.Setenv(macHelperMarkerEnv, filepath.Join(t.TempDir(), "crashed"))
+	restore := nowUTC
+	nowUTC = func() time.Time { return time.Date(2026, 12, 7, 6, 0, 0, 0, time.UTC) }
+	t.Cleanup(func() { nowUTC = restore })
+
+	host := newMacHost(maccalendar.AccessAllowed)
+	host.path = exe
+	h, _, _ := newMacSetupHandler(t, host)
+	h.lister = &fakeWorkspaceLister{}
+	h.localZone = func() string { return "UTC" }
+	h.background = func(func()) {}
+	conns := connections.NewMacCalendarStore(t.TempDir())
+	h.SetMacConnections(conns)
+	t.Cleanup(func() { _ = h.StopMacConnection() })
+	if _, err := conns.Save("local", []string{"work", "home"}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+// The station's Mac connection runs the helper in a registry of its own: it
+// needs no entry in Ori's MCP config, and it adds none, so no agent can list
+// the helper or attach it to a workspace (D2, D6).
+func TestStationMacConnection_ReadsThroughItsOwnHelperAndRegistersNothing(t *testing.T) {
+	h := newStationProcessHandler(t, "ok")
+	w := doJSONRequest(t, h.PortalSummary, http.MethodGet, "/api/calendar-ops/home-portal-summary", nil)
+	resp := decodeSuccess[portalSummaryResponse](t, w)
+	if resp.Source != string(SourceMac) || resp.State != calendar.SetupReady || resp.EventCount == 0 {
+		t.Fatalf("summary through the station's helper: %+v (%s)", resp, w.Body.String())
+	}
+	for _, name := range []string{calendar.MacCalendarsServerName, macConnectionServerName} {
+		if _, err := h.config.GetServer(name); err == nil {
+			t.Fatalf("the station wrote %q into Ori's MCP config", name)
+		}
+		if _, err := h.registry.GetServer(name); err == nil {
+			t.Fatalf("the station registered %q in the shared registry", name)
+		}
+	}
+	if len(h.registry.ListServers()) != 0 {
+		t.Fatalf("shared registry: %+v", h.registry.ListServers())
+	}
+	// Disconnect stops it.
+	doJSONRequest(t, h.DeleteMacConnection, http.MethodDelete, "/api/calendar-ops/mac-connection", nil)
+	if status, err := h.station.registry.GetServerStatus(macConnectionServerName); err == nil && status == mcp.StatusRunning {
+		t.Fatal("the helper still runs after Disconnect")
+	}
+}
+
+func TestStationMacConnection_AHelperThatKeepsCrashingIsTemporarilyUnavailable(t *testing.T) {
+	h := newStationProcessHandler(t, "crash-always")
+	agenda, err := h.TodayAgenda(context.Background(), "local", "UTC", 10)
+	if !errors.Is(err, ErrTodayAgendaUnreadable) {
+		t.Fatalf("a crashing helper is a failed read, never an empty day: %+v %v", agenda, err)
+	}
 }
 
 func TestMacHelper_CrashMidReadIsRestartedAndTheDayIsComplete(t *testing.T) {

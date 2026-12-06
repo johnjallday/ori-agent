@@ -332,6 +332,7 @@ func TestStartFreshAppliesEveryEnumeratedOwnerAndPreservesProtectedBytes(t *test
 	owners.FreshTargets = fixtureFreshTargets(root)
 	for _, relative := range []string{
 		"data/model_categories.json", "data/locations.json", "data/connections/google.json", "data/connections/consent.json",
+		"data/connections/mac-calendars.json",
 		"data/mcp_search_sources.json", "data/mcp_search_cache.json",
 		"data/plugins/src/plugin/file", "data/plugins/state/plugin/file", "data/plugins/artifacts/plugin/file",
 		"data/plugins/preview/plugin/file", "data/templates/custom/file", "data/workflow_templates/custom.json", "data/usage_data/usage_records.json",

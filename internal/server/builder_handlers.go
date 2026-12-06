@@ -960,6 +960,11 @@ func (b *ServerBuilder) wireCalendarOpsSetup() {
 	if b.macCalendarHost != nil {
 		b.calendarOpsHandler.SetMacCalendars(b.macCalendarHost)
 	}
+	// Each user's connection to the calendars on this Mac lives in the data
+	// dir, never in a workspace: its calendar IDs and permission belong to
+	// this Mac. Settings reset removes it with the other local integrations.
+	b.macCalendarConnections = connections.NewMacCalendarStore(config.DefaultDataDir())
+	b.calendarOpsHandler.SetMacConnections(b.macCalendarConnections)
 	if b.meetingPrepStore != nil {
 		b.calendarOpsHandler.SetMeetingPreps(b.meetingPrepStore)
 	}

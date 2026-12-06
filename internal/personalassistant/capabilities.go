@@ -7,6 +7,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/dailybrief"
 	"github.com/johnjallday/ori-agent/internal/emailsetup"
+	"github.com/johnjallday/ori-agent/internal/progression"
 	"github.com/johnjallday/ori-agent/internal/specialist"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -68,12 +69,58 @@ type EmailCapabilityReader interface {
 	EmailCapability(ctx context.Context, workspaceID string) EmailCapabilityStatus
 }
 
+// Calendar sources, mirroring calendarhttp.SourceKind.
+const (
+	CalendarSourceCalendarOps = "calendar_ops"
+	CalendarSourceMac         = "mac"
+)
+
+// CalendarStationKey is the Personal HQ's Calendar station: a link to
+// workspace.StationURL(<HQ slug>, CalendarStationKey) opens its panel.
+const CalendarStationKey = "calendar-ops"
+
+// CalendarCapabilityStatus is the Calendar card's answer, read from the one
+// calendar resolver (calendarhttp.Handler.CalendarSource) without starting
+// anything.
+type CalendarCapabilityStatus struct {
+	// Source is CalendarSourceCalendarOps, CalendarSourceMac, or empty when
+	// nothing is connected.
+	Source string
+	// State is the source's state as the resolver last saw it.
+	State string
+	// WorkspaceSlug is the Calendar Ops workspace's: the one that answers, or
+	// one that was never finished.
+	WorkspaceSlug string
+	// Unfinished: nothing is connected and a Calendar Ops workspace exists
+	// that was never finished.
+	Unfinished bool
+	// MacOffered: nothing is connected and the calendars on this Mac can be
+	// connected here.
+	MacOffered bool
+}
+
+// CalendarCapabilityReader answers "where does the user's calendar come
+// from?" for the Calendar card. It must not start a helper or a connector:
+// the card is read on every page load.
+type CalendarCapabilityReader interface {
+	CalendarCapability(ctx context.Context, userID string) (CalendarCapabilityStatus, error)
+}
+
 type CapabilityService struct {
 	relationships    *Service
 	workspaces       workspace.Store
 	email            EmailCapabilityReader
+	calendar         CalendarCapabilityReader
 	backups          dailybrief.BackupSource
 	backupWorkspaces dailybrief.WorkspaceSource
+}
+
+// SetCalendarReader gives the Calendar card the calendar resolver. Unset, the
+// card reads as unavailable. Startup wiring only.
+func (s *CapabilityService) SetCalendarReader(reader CalendarCapabilityReader) {
+	if s != nil {
+		s.calendar = reader
+	}
 }
 
 func NewCapabilityService(relationships *Service, workspaces workspace.Store, email EmailCapabilityReader) *CapabilityService {
@@ -96,7 +143,9 @@ func (s *CapabilityService) Get(ctx context.Context, userID string) (*Capability
 	entry, hasSpecialist := specialist.Get(relationship.SpecialistSlug)
 	emailCard := emailCapabilityCard(ctx, s.email, relationship.HQWorkspaceID)
 	cards := []CapabilityCard{emailCard}
-	workspaceCards, domainWorkspaceExists := s.workspaceCapabilityCards(userID, relationship.HQWorkspaceID, entry, hasSpecialist)
+	workspaceCards, domainWorkspaceExists, hqSlug := s.workspaceCapabilityCards(userID, relationship.HQWorkspaceID, entry, hasSpecialist)
+	calendarCard := s.calendarCapabilityCard(ctx, userID, hqSlug)
+	cards = append(cards, calendarCard)
 	cards = append(cards, workspaceCards...)
 	if s.backups != nil {
 		cards = append(cards, s.backupCapabilityCard(ctx, userID, relationship))
@@ -179,20 +228,63 @@ func emailCapabilityCard(ctx context.Context, reader EmailCapabilityReader, hqID
 	return card
 }
 
-// workspaceCapabilityCards returns the three workspace-backed cards and, when
-// a specialist is set, whether a workspace built from its suggested blueprint
-// already exists — a suggestion to create something the user already created
-// is noise.
-func (s *CapabilityService) workspaceCapabilityCards(userID, hqID string, entry specialist.Entry, hasSpecialist bool) ([]CapabilityCard, bool) {
-	calendar := CapabilityCard{
+// calendarCapabilityCard is the Calendar card, answered by the one calendar
+// resolver: it never looks at workspaces itself.
+func (s *CapabilityService) calendarCapabilityCard(ctx context.Context, userID, hqSlug string) CapabilityCard {
+	card := CapabilityCard{
 		Key: "calendar", Label: "Calendar", Status: CapabilityNotConfigured,
 		CanRead:              "Events exposed by an existing Calendar Ops connection.",
 		CanPropose:           "Meeting preparation and internal follow-up records.",
 		RequiresConfirmation: "No external calendar write is mapped in Personal Assistant v1.",
 		// The unified creator's deep link with Calendar Ops preselected. The old
 		// /construct?template= route no longer existed anywhere.
-		MappedWrite: false, ActionLabel: "Set up Calendar Ops", ActionRoute: "/?create=1&blueprint=calendar-ops",
+		MappedWrite: false, ActionLabel: "Set up Calendar Ops", ActionRoute: progression.CalendarOpsCreateURL,
 	}
+	if s.calendar == nil {
+		card.Status, card.Reason = CapabilityUnavailable, "source_unavailable"
+		return card
+	}
+	status, err := s.calendar.CalendarCapability(ctx, userID)
+	if err != nil {
+		card.Status, card.Reason = CapabilityUnavailable, "read_failed"
+		return card
+	}
+	workspaceRoute := ""
+	if safeWorkspaceCapabilitySlug(status.WorkspaceSlug) {
+		workspaceRoute = "/workspaces/" + status.WorkspaceSlug
+	}
+	switch {
+	case status.Source == CalendarSourceCalendarOps:
+		card.Status, card.ActionLabel = CapabilityAvailable, "Open Calendar Ops"
+		if workspaceRoute != "" {
+			card.ActionRoute = workspaceRoute
+		}
+	case status.Source == CalendarSourceMac:
+		card.Status, card.ActionLabel = CapabilityAvailable, "Open Calendar"
+		card.ActionRoute = calendarStationRoute(hqSlug)
+	case status.Unfinished:
+		card.Reason, card.ActionLabel = "connection_not_ready", "Finish Calendar Ops setup"
+		if workspaceRoute != "" {
+			card.ActionRoute = workspaceRoute
+		}
+	}
+	return card
+}
+
+// calendarStationRoute opens the Personal HQ with its Calendar station's
+// panel open, or Home when there is no HQ to open.
+func calendarStationRoute(hqSlug string) string {
+	if route := workspace.StationURL(hqSlug, CalendarStationKey); route != "" {
+		return route
+	}
+	return "/"
+}
+
+// workspaceCapabilityCards returns the two workspace-backed cards, the HQ's
+// slug and, when a specialist is set, whether a workspace built from its
+// suggested blueprint already exists — a suggestion to create something the
+// user already created is noise.
+func (s *CapabilityService) workspaceCapabilityCards(userID, hqID string, entry specialist.Entry, hasSpecialist bool) ([]CapabilityCard, bool, string) {
 	projects := CapabilityCard{
 		Key: "projects", Label: "Projects and workspaces", Status: CapabilityHealthyEmpty,
 		CanRead:              "Bounded task, result, and activity summaries from your existing workspaces.",
@@ -208,43 +300,34 @@ func (s *CapabilityService) workspaceCapabilityCards(userID, hqID string, entry 
 		MappedWrite:          false, ActionLabel: "Review workspace access", ActionRoute: "/",
 	}
 	if s.workspaces == nil {
-		calendar.Status, projects.Status, folders.Status = CapabilityUnavailable, CapabilityUnavailable, CapabilityUnavailable
-		calendar.Reason, projects.Reason, folders.Reason = "source_unavailable", "source_unavailable", "source_unavailable"
+		projects.Status, folders.Status = CapabilityUnavailable, CapabilityUnavailable
+		projects.Reason, folders.Reason = "source_unavailable", "source_unavailable"
 		// The workspace read failed, so whether the domain workspace exists is
 		// unknown. Claiming it does not exist would push a create suggestion at
 		// a user who may already have one; report it as present instead.
-		return []CapabilityCard{calendar, projects, folders}, true
+		return []CapabilityCard{projects, folders}, true, ""
 	}
 	workspaces, err := s.workspaces.ListActive()
 	if err != nil {
-		calendar.Status, projects.Status, folders.Status = CapabilityUnavailable, CapabilityUnavailable, CapabilityUnavailable
-		calendar.Reason, projects.Reason, folders.Reason = "read_failed", "read_failed", "read_failed"
-		return []CapabilityCard{calendar, projects, folders}, true
+		projects.Status, folders.Status = CapabilityUnavailable, CapabilityUnavailable
+		projects.Reason, folders.Reason = "read_failed", "read_failed"
+		return []CapabilityCard{projects, folders}, true, ""
 	}
 	projectCount := 0
 	folderCount := 0
 	domainWorkspaceExists := false
+	hqSlug := ""
 	for _, ws := range workspaces {
 		if ws == nil || (strings.TrimSpace(ws.OwnerUserID) != "" && strings.TrimSpace(ws.OwnerUserID) != strings.TrimSpace(userID)) {
 			continue
 		}
 		if ws.ID != hqID {
 			projectCount++
+		} else {
+			hqSlug = ws.FolderSlug
 		}
 		if hasSpecialist && ws.TemplateProvenance != nil && entry.MatchesTemplate(ws.TemplateProvenance.TemplateID) {
 			domainWorkspaceExists = true
-		}
-		if ws.TemplateProvenance != nil && ws.TemplateProvenance.TemplateID == "calendar-ops" {
-			if HasReadyCalendarBinding(ws) {
-				calendar.Status = CapabilityAvailable
-				calendar.ActionLabel = "Open Calendar Ops"
-			} else {
-				calendar.Reason = "connection_not_ready"
-				calendar.ActionLabel = "Finish Calendar Ops setup"
-			}
-			if safeWorkspaceCapabilitySlug(ws.FolderSlug) {
-				calendar.ActionRoute = "/workspaces/" + ws.FolderSlug
-			}
 		}
 		if len(ws.DirectoryReferences) > 0 {
 			folderCount += len(ws.DirectoryReferences)
@@ -262,32 +345,7 @@ func (s *CapabilityService) workspaceCapabilityCards(userID, hqID string, entry 
 		folders.Status = CapabilityAvailable
 		folders.ActionLabel = "Review approved folders"
 	}
-	return []CapabilityCard{calendar, projects, folders}, domainWorkspaceExists
-}
-
-// HasReadyCalendarBinding reports whether a workspace has an enabled MCP
-// binding that can list calendars and events: the one definition of "Calendar
-// Ops is connected", shared by the capability card and the starter missions.
-func HasReadyCalendarBinding(ws *workspace.Workspace) bool {
-	if ws == nil {
-		return false
-	}
-	for _, binding := range ws.GetMCPBindings() {
-		if !binding.Enabled {
-			continue
-		}
-		mapping, ok := binding.FindCapabilityMapping("calendar")
-		if !ok {
-			continue
-		}
-		if _, calendars := mapping.Operation("list_calendars"); !calendars {
-			continue
-		}
-		if _, events := mapping.Operation("list_events"); events {
-			return true
-		}
-	}
-	return false
+	return []CapabilityCard{projects, folders}, domainWorkspaceExists, hqSlug
 }
 
 func safeCapabilityRoute(route string) bool {

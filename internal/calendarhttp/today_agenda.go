@@ -22,6 +22,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/calendar"
 	"github.com/johnjallday/ori-agent/internal/meetingprep"
+	agentworkspace "github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 // TodayAgenda states.
@@ -81,11 +82,17 @@ type TodayMeeting struct {
 
 // TodayAgenda is the result of Handler.TodayAgenda.
 type TodayAgenda struct {
-	State         string              `json:"state"`
-	SetupState    calendar.SetupState `json:"setup_state,omitempty"`
-	WorkspaceID   string              `json:"workspace_id,omitempty"`
-	WorkspaceSlug string              `json:"workspace_slug,omitempty"`
-	WorkspaceName string              `json:"workspace_name,omitempty"`
+	State      string              `json:"state"`
+	SetupState calendar.SetupState `json:"setup_state,omitempty"`
+	// Source is where the calendar comes from (SourceKind): "calendar_ops",
+	// "mac", or empty when nothing is connected.
+	Source string `json:"source,omitempty"`
+	// WorkspaceID is the Calendar Ops workspace that owns the connection, or
+	// MacSourceID for the connection to the calendars on this Mac, which has
+	// no workspace (and so no slug, no name and no meeting prep).
+	WorkspaceID   string `json:"workspace_id,omitempty"`
+	WorkspaceSlug string `json:"workspace_slug,omitempty"`
+	WorkspaceName string `json:"workspace_name,omitempty"`
 	// TimeZone is the zone "today" was computed in: the binding's display
 	// timezone, else the caller's fallback, else UTC.
 	TimeZone string         `json:"time_zone,omitempty"`
@@ -122,14 +129,15 @@ func (h *Handler) TodayAgenda(ctx context.Context, userID, fallbackTZ string, li
 		limit = maxTodayAgendaMeetings
 	}
 
-	ws, ok := h.ActiveWorkspace(ctx, userID)
-	if !ok {
-		return out, ctx.Err()
+	src, err := h.CalendarSource(ctx, userID, SourceRead)
+	if err != nil {
+		return out, err
 	}
-	out.WorkspaceID, out.WorkspaceSlug, out.WorkspaceName = ws.ID, ws.FolderSlug, ws.Name
+	out.Source = string(src.Kind)
 
-	gw, gerr := h.resolveGateway(ctx, ws.ID)
-	if gerr != nil {
+	// A Calendar Ops workspace, finished or not, answers exactly as before.
+	workspaceRefusal := func(ws *agentworkspace.Workspace, gerr *gatewayError) (TodayAgenda, error) {
+		out.WorkspaceID, out.WorkspaceSlug, out.WorkspaceName = ws.ID, ws.FolderSlug, ws.Name
 		switch gerr.status {
 		case http.StatusConflict, http.StatusServiceUnavailable:
 			out.State = TodayAgendaNeedsSetup
@@ -142,6 +150,38 @@ func (h *Handler) TodayAgenda(ctx context.Context, userID, fallbackTZ string, li
 			return out, gerr
 		}
 	}
+
+	switch src.Kind {
+	case SourceNone:
+		if src.Unfinished != nil && src.unfinishedErr != nil {
+			return workspaceRefusal(src.Unfinished, src.unfinishedErr)
+		}
+		return out, ctx.Err()
+	case SourceCalendarOps:
+		if src.gwErr != nil {
+			return workspaceRefusal(src.Workspace, src.gwErr)
+		}
+		out.WorkspaceID, out.WorkspaceSlug, out.WorkspaceName = src.Workspace.ID, src.Workspace.FolderSlug, src.Workspace.Name
+	case SourceMac:
+		// The Mac connection has no workspace: its meetings are grounded and
+		// referenced under MacSourceID.
+		out.WorkspaceID = MacSourceID
+		switch src.State {
+		case string(calendar.SetupReady):
+		case string(calendar.SetupDegraded):
+			// The helper is missing, crashed or too slow: temporarily
+			// unavailable, never an empty day and never "not connected".
+			if err := ctx.Err(); err != nil {
+				return out, err
+			}
+			return out, ErrTodayAgendaUnreadable
+		default:
+			out.State = TodayAgendaNeedsSetup
+			out.SetupState = calendar.SetupState(src.State)
+			return out, nil
+		}
+	}
+	gw := src.gw
 	out.State = TodayAgendaReady
 
 	settings := calendar.ReadBindingSettings(gw.Binding.Config)
@@ -246,7 +286,9 @@ func (h *Handler) TodayAgenda(ctx context.Context, userID, fallbackTZ string, li
 // Prepare keys it. A missing store, a lookup error, or no link all read as ""
 // (not started): a prep lookup must never fail the agenda.
 func (h *Handler) todayPrepStatus(ctx context.Context, gw *gatewayContext, evt calendar.Event) (status, noteID string) {
-	if h.meetingPreps == nil {
+	// Meeting prep belongs to a Calendar Ops workspace; a Mac connection has
+	// none (FR38).
+	if h.meetingPreps == nil || gw.Workspace == nil {
 		return "", ""
 	}
 	key := meetingprep.Key{

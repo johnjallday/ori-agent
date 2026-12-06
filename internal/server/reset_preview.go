@@ -82,6 +82,9 @@ func (b *ServerBuilder) resetFreshOwners() ([]settingsreset.FreshTarget, func(co
 	if b.consentLog != nil {
 		add(settingsreset.CategoryIntegrations, "connection_consent", b.consentLog.PersistencePath(), "Remove local connection consent history for the fresh identity.")
 	}
+	if b.macCalendarConnections != nil {
+		add(settingsreset.CategoryIntegrations, "mac_calendar_connections", b.macCalendarConnections.PersistencePath(), "Remove Ori's connection to the calendars on this Mac; macOS keeps listing Ori under Privacy & Security › Calendars until you switch it off there.")
+	}
 	if b.mcpConfigManager != nil {
 		add(settingsreset.CategoryIntegrations, "mcp_registry", b.mcpConfigManager.PersistencePath(), "Remove global MCP registrations; external CLI configuration remains unchanged.")
 	}

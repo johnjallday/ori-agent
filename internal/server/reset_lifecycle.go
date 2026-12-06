@@ -75,6 +75,10 @@ func (l *serverResetLifecycle) Drain(ctx context.Context) error {
 	if l.server.Integration != nil && l.server.Integration.MCPRegistry != nil {
 		drainErr = errors.Join(drainErr, l.server.Integration.MCPRegistry.StopAll())
 	}
+	// The HQ Calendar station's helper runs in its own registry.
+	if l.server.Handlers != nil && l.server.Handlers.CalendarOps != nil {
+		drainErr = errors.Join(drainErr, l.server.Handlers.CalendarOps.StopMacConnection())
+	}
 
 	l.server.resetCloseOnce.Do(func() {
 		// Stop the folder workspace owner before closing the shared SQLite

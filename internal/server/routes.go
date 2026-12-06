@@ -789,6 +789,14 @@ func registerMCPRoutes(mux *http.ServeMux, s *Server) {
 	// resolved for the current user rather than a caller-supplied workspace id.
 	mux.HandleFunc("GET /api/calendar-ops/home-portal-summary", s.Handlers.CalendarOps.PortalSummary)
 
+	// The HQ Calendar station's own connection to the calendars on this Mac:
+	// no workspace, no agent (FR20, FR23-FR30). Asking macOS for access is
+	// setup/mac-access above, on the person's click.
+	mux.HandleFunc("GET /api/calendar-ops/mac-calendars", s.Handlers.CalendarOps.MacCalendars)
+	mux.HandleFunc("GET /api/calendar-ops/mac-connection", s.Handlers.CalendarOps.GetMacConnection)
+	mux.HandleFunc("PUT /api/calendar-ops/mac-connection", s.Handlers.CalendarOps.SaveMacConnection)
+	mux.HandleFunc("DELETE /api/calendar-ops/mac-connection", s.Handlers.CalendarOps.DeleteMacConnection)
+
 	mux.HandleFunc("POST /api/mcp/import", s.Handlers.MCP.ImportServersHandler)
 	mux.HandleFunc("GET /api/mcp/marketplace", s.Handlers.MCP.GetMarketplaceServersHandler)
 	mux.HandleFunc("GET /api/mcp/search", s.Handlers.MCP.SearchServersHandler)

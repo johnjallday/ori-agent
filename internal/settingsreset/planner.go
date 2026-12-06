@@ -651,6 +651,19 @@ func inspectCategory(ctx context.Context, owners Owners, id CategoryID, category
 				category.Facts[len(category.Facts)-1].UnavailableReason = "Count unavailable; the reviewed target remains explicit."
 			}
 		}
+		// An optional kind is removed when its owner names it; an owner that
+		// does not (an older or narrower installation) blocks nothing.
+		for _, kind := range optionalTargetKinds(id) {
+			item, ok := provided[kind]
+			if !ok || strings.TrimSpace(item.Path) == "" {
+				continue
+			}
+			reason := item.Reason
+			if reason == "" {
+				reason = "Remove this enumerated Ori-owned state; preserve unknown and external files."
+			}
+			target(kind, item.Path, reason)
+		}
 	}
 }
 

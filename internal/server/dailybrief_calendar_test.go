@@ -30,6 +30,30 @@ func (f *fakeCalendarAgenda) TodayAgenda(ctx context.Context, userID, fallbackTZ
 	return f.agenda, f.err
 }
 
+// A Mac connection has no workspace: its meetings reach Today and the brief
+// under MacSourceID, with no slug and no prep.
+func TestDailyBriefCalendarSource_AMacConnectionsMeetingsCarryItsSourceID(t *testing.T) {
+	start := time.Date(2026, 12, 7, 9, 0, 0, 0, time.UTC)
+	agenda := &fakeCalendarAgenda{agenda: calendarhttp.TodayAgenda{
+		State: calendarhttp.TodayAgendaReady, Source: string(calendarhttp.SourceMac), WorkspaceID: calendarhttp.MacSourceID,
+		TimeZone: "UTC", Total: 1,
+		Meetings: []calendarhttp.TodayMeeting{{ID: "standup#20261207T090000Z", CalendarID: "work", Title: "Standup", StartTime: start, EndTime: start.Add(15 * time.Minute)}},
+	}}
+	source := newDailyBriefCalendarSource(agenda)
+
+	events, err := source.BriefCalendarEvents(context.Background(), "local", "UTC")
+	if err != nil || len(events) != 1 {
+		t.Fatalf("brief: %+v %v", events, err)
+	}
+	if ref := events[0].Ref; ref.WorkspaceID != calendarhttp.MacSourceID || ref.WorkspaceSlug != "" || ref.CalendarID != "work" || events[0].PrepStatus != "" {
+		t.Fatalf("a Mac meeting's reference: %+v", events[0])
+	}
+	today, err := source.TodayMeetings(context.Background(), "local", "UTC")
+	if err != nil || today.WorkspaceID != calendarhttp.MacSourceID || today.WorkspaceSlug != "" || len(today.Meetings) != 1 {
+		t.Fatalf("today: %+v %v", today, err)
+	}
+}
+
 func TestDailyBriefCalendarSource_TodayWithoutAHandlerIsNotConnected(t *testing.T) {
 	for _, source := range []*dailyBriefCalendarSource{nil, newDailyBriefCalendarSource(nil)} {
 		got, err := source.TodayMeetings(context.Background(), "local", "UTC")

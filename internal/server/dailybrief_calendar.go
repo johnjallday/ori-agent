@@ -129,6 +129,39 @@ func (s *dailyBriefCalendarSource) TodayMeetings(ctx context.Context, userID, fa
 	return todayMeetingsReadFromAgenda(agenda), nil
 }
 
+// calendarSourceReader is the one calendar resolver. *calendarhttp.Handler
+// satisfies it.
+type calendarSourceReader interface {
+	CalendarSource(ctx context.Context, userID string, depth calendarhttp.SourceDepth) (calendarhttp.CalendarSource, error)
+}
+
+// calendarCapabilitySource answers the assistant's Calendar card from the one
+// calendar resolver, at the depth that starts nothing: the card is read on
+// every page load.
+type calendarCapabilitySource struct {
+	handler calendarSourceReader
+}
+
+var _ personalassistant.CalendarCapabilityReader = calendarCapabilitySource{}
+
+func (s calendarCapabilitySource) CalendarCapability(ctx context.Context, userID string) (personalassistant.CalendarCapabilityStatus, error) {
+	if s.handler == nil {
+		return personalassistant.CalendarCapabilityStatus{}, errors.New("calendar resolver is not wired")
+	}
+	src, err := s.handler.CalendarSource(ctx, userID, calendarhttp.SourceProbe)
+	if err != nil {
+		return personalassistant.CalendarCapabilityStatus{}, err
+	}
+	out := personalassistant.CalendarCapabilityStatus{Source: string(src.Kind), State: src.State, MacOffered: src.MacOffered}
+	switch {
+	case src.Workspace != nil:
+		out.WorkspaceSlug = src.Workspace.FolderSlug
+	case src.Unfinished != nil && src.Kind == calendarhttp.SourceNone:
+		out.WorkspaceSlug, out.Unfinished = src.Unfinished.FolderSlug, true
+	}
+	return out, nil
+}
+
 func todayMeetingsReadFromAgenda(agenda calendarhttp.TodayAgenda) personalassistant.TodayMeetingsRead {
 	out := personalassistant.TodayMeetingsRead{
 		State: agenda.State, SetupState: string(agenda.SetupState),

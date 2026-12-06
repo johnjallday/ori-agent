@@ -7,10 +7,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/calendarhttp"
+	"github.com/johnjallday/ori-agent/internal/connections"
 	"github.com/johnjallday/ori-agent/internal/hostquests"
 	"github.com/johnjallday/ori-agent/internal/onboarding"
 	"github.com/johnjallday/ori-agent/internal/progression"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
+	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/setupjourney"
 	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/userprofile"
@@ -372,6 +375,30 @@ func TestScanProgression_FileJanitorReady(t *testing.T) {
 
 // connectCalendar gives a workspace an enabled binding that can list calendars
 // and events, which is what "Calendar Ops is connected" means.
+// starterWorkspaceLister lists the starter store's workspaces the way the
+// session store does for the calendar resolver.
+type starterWorkspaceLister struct{ store *workspace.FileStore }
+
+func (l starterWorkspaceLister) ListWorkspaces(context.Context) ([]session.Workspace, error) {
+	var out []session.Workspace
+	for id, ws := range l.store.CachedWorkspaces() {
+		if ws == nil {
+			continue
+		}
+		out = append(out, session.Workspace{ID: id, Name: ws.Name, OwnerUserID: ws.OwnerUserID, Status: session.WorkspaceStatus(ws.GetStatus())})
+	}
+	return out, nil
+}
+
+// newStarterCalendarHandler is the calendar resolver over the starter store,
+// with a Mac connection store in a temp dir.
+func newStarterCalendarHandler(t *testing.T, s *starterStore) *calendarhttp.Handler {
+	t.Helper()
+	h := calendarhttp.NewHandler(s.store, starterWorkspaceLister{store: s.store}, nil, nil, nil)
+	h.SetMacConnections(connections.NewMacCalendarStore(t.TempDir()))
+	return h
+}
+
 func connectCalendar(t *testing.T, ws *workspace.Workspace) {
 	t.Helper()
 	if err := ws.UpsertMCPBinding(workspace.MCPBinding{
@@ -501,22 +528,27 @@ func TestScanStarterWorkspaces_CountsProjectsAndCalendarReadiness(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	calendarReady, projects := scanStarterWorkspaces(s.store, "ws-hq")
-	if calendarReady || projects != 2 {
-		t.Fatalf("calendarReady=%t projects=%d, want false and 2 (blank + content)", calendarReady, projects)
+	if projects := scanStarterWorkspaces(s.store, "ws-hq"); projects != 2 {
+		t.Fatalf("projects=%d, want 2 (blank + content)", projects)
 	}
 
+	// Calendar readiness is the calendar resolver's answer, read without
+	// starting anything: an unfinished Calendar Ops workspace does not count,
+	// a finished one does, and so does a saved Mac connection (FR48).
+	b := &ServerBuilder{calendarOpsHandler: newStarterCalendarHandler(t, s)}
 	calendar := s.add("ws-calendar", "Calendar Ops", "calendar-ops", "", nil)
-	if ready, _ := scanStarterWorkspaces(s.store, "ws-hq"); ready {
+	if b.calendarConnected(context.Background()) {
 		t.Fatal("an unconnected Calendar Ops workspace counted as ready")
 	}
 	connectCalendar(t, calendar)
 	if err := s.store.Save(calendar); err != nil {
 		t.Fatal(err)
 	}
-	calendarReady, projects = scanStarterWorkspaces(s.store, "ws-hq")
-	if !calendarReady || projects != 2 {
-		t.Fatalf("calendarReady=%t projects=%d, want true and still 2", calendarReady, projects)
+	if !b.calendarConnected(context.Background()) {
+		t.Fatal("a connected Calendar Ops workspace did not count")
+	}
+	if projects := scanStarterWorkspaces(s.store, "ws-hq"); projects != 2 {
+		t.Fatalf("projects=%d, want still 2", projects)
 	}
 }
 

@@ -71,10 +71,21 @@ func gwSetupState(state calendar.SetupState, message string) *gatewayError {
 // gatewayContext is the resolved, readiness-checked target of a gateway
 // request.
 type gatewayContext struct {
-	UserID    string
+	UserID string
+	// Source is SourceMac for the user's connection to the calendars on this
+	// Mac, which has no Workspace; otherwise a Calendar Ops workspace's.
+	Source    SourceKind
 	Workspace *agentworkspace.Workspace
 	Binding   *agentworkspace.MCPBinding
 	Mapping   agentworkspace.CapabilityMapping
+}
+
+// workspaceID is the owning workspace's ID, empty for a Mac connection.
+func (gw *gatewayContext) workspaceID() string {
+	if gw == nil || gw.Workspace == nil {
+		return ""
+	}
+	return gw.Workspace.ID
 }
 
 // resolveGateway performs the FR25 checkpoint: the workspace exists and is
@@ -130,5 +141,5 @@ func (h *Handler) resolveGateway(ctx context.Context, workspaceID string) (*gate
 		return nil, gwSetupState(calendar.SetupAuthRequired, "calendar connector needs to be reconnected")
 	}
 
-	return &gatewayContext{UserID: userID, Workspace: ws, Binding: binding, Mapping: mapping}, nil
+	return &gatewayContext{UserID: userID, Source: SourceCalendarOps, Workspace: ws, Binding: binding, Mapping: mapping}, nil
 }
