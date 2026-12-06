@@ -19,12 +19,18 @@ async function fingerprint(hint, name) {
   );
   return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, '0')).join('');
 }
+// Every reviewed choice is saved on the server, "Save none" included: the save
+// is what finishes the Scan recent apps quest (quests-one-list FR11), and an
+// empty one changes no tools.
 export async function saveReviewedTools(hint, selected, post) {
   if (!hint || !currentHQAttempt(hint.hq, 'apps', hint.attempt))
     throw Error('Reopen the app review to continue.');
   let hashes = [];
+  const saved = await post('/api/onboarding/preferred-tools', {
+    names: selected,
+    review: 'recent-use'
+  });
   if (selected.length) {
-    const saved = await post('/api/onboarding/preferred-tools', { names: selected });
     const persisted = reviewNames(saved?.preferred_tools).map(norm);
     if (!selected.every(name => persisted.includes(norm(name))))
       throw Error('The selected tools could not be verified. Check Profile.');

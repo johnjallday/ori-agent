@@ -473,7 +473,7 @@ async function resumeRetainedFolderReview(page: Page, fake: FakeBuild) {
   if (!(await review.isVisible())) await returned.click();
 }
 
-test('the Things to try Documents guide opens Add folder without choosing a folder', async ({
+test('the Quests folder quest opens Add folder without choosing a folder', async ({
   page,
   request
 }) => {
@@ -484,16 +484,15 @@ test('the Things to try Documents guide opens Add folder without choosing a fold
     if (/\/anchor\/check\?known=|\/folder-agent\/(choose|start)$/.test(req.url()))
       picks.push(req.url());
   });
-  // A returning visitor uses the Things to try button, not the automatic invitation.
+  // A returning visitor uses the Quests button, not the automatic invitation.
   await page.addInitScript(
     id => localStorage.setItem(`ori.hq.guidedOffered.${id}`, '1'),
     status.workspace_id
   );
   await page.goto(`/workspaces/${encodeURIComponent(status.workspace.folder_slug)}?mode=details`);
   const suggestions = page.locator('[data-hq-firstvisit]');
-  await page.getByRole('button', { name: 'Things to try' }).click();
-  await suggestions.getByRole('button', { name: /Create a workspace from Documents/ }).click();
-  await suggestions.getByRole('link', { name: 'Go to Home' }).click();
+  await page.getByRole('button', { name: 'Quests', exact: true }).click();
+  await suggestions.getByRole('button', { name: /Show your assistant a folder/ }).click();
   const button = page.locator('#cockpitCreateWorkspaceBtn');
   await expect(button).toBeFocused();
   expect(fake.creates).toHaveLength(0);

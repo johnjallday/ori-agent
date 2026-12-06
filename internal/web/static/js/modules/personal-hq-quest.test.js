@@ -528,7 +528,7 @@ const MISSION_BOARD = {
 const withBoard = () => ({ ...eligibleResponses(), '/api/progression': MISSION_BOARD });
 const layerSteps = calls => calls.layer.map(entry => `${entry.kind}:${entry.index || ''}`);
 
-test('straight from the hire: Ori’s Mission 02 briefing, in the centre, before step 1', async () => {
+test('straight from the hire: Ori’s Next up briefing, in the centre, before step 1', async () => {
   const loaded = load({ search: '?quest=build-hq', layer: true, responses: withBoard() });
   loaded.sandbox.window.sessionStorage = sessionWith({ 'ori:assistant-just-hired': '1' });
   await settle();
@@ -536,14 +536,14 @@ test('straight from the hire: Ori’s Mission 02 briefing, in the centre, before
 
   assert.deepEqual(layerSteps(loaded.calls), ['briefing:']);
   const briefing = loaded.calls.layer[0];
-  assert.equal(briefing.done, '✓ Mission 01 complete');
+  assert.equal(briefing.done, '✓ Meet your assistant');
   assert.equal(briefing.greeting, 'That’s your assistant. Now let’s give them a home.');
-  assert.equal(briefing.kicker, 'Starter · Mission 02');
+  assert.equal(briefing.kicker, 'Next up');
   assert.equal(briefing.reward, '+5 Craft');
   assert.equal(briefing.title, 'Build My HQ');
   assert.equal(briefing.why, 'Give your assistant a home base.');
   assert.deepEqual([...briefing.steps], ['Select the site', 'Open Build My HQ', 'Confirm']);
-  assert.equal(briefing.startLabel, 'Start mission');
+  assert.equal(briefing.startLabel, 'Start');
   assert.equal(briefing.laterLabel, 'Do this later');
   // Nothing in Ori's panel, and the panel stays shut.
   assert.equal(loaded.calls.opened, 0);

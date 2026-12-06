@@ -216,13 +216,17 @@ test.describe.serial('Personal HQ onboarding and Daily Brief', () => {
     await page.goto('/');
     await expect(page).toHaveURL(/\/$/);
     await expect(page.locator('#homeHQResume')).toHaveCount(0);
-    // HQ is retired from the mission board. The hired assistant still offers
-    // its next mission without hiding the unbuilt Map site. Since notes became
-    // the primary onboarding journey (f37966fbd, #784) that mission is notes.
-    await expect(page.locator('[data-role="first-mission-kicker"]')).toHaveText('Mission 02');
+    // HQ is not a quest on the list, only the lock on the ones that need it. The
+    // hired assistant still offers its Next up without hiding the unbuilt Map
+    // site. Since notes became the primary onboarding journey (f37966fbd, #784)
+    // that quest is notes, locked until the HQ is built.
+    await expect(page.locator('[data-role="first-mission-kicker"]')).toHaveText('Next up');
     await expect(page.locator('[data-role="first-mission-title"]')).toHaveText('Set up your notes');
+    await expect(page.locator('[data-role="first-mission-status"]')).toHaveText('Locked');
     await expect(
-      page.locator('[data-role="quests"] .quest-item').filter({ hasText: 'Build My HQ' })
+      page
+        .locator('[data-role="quests"] .quest-item .quest-title')
+        .filter({ hasText: /Build My HQ/ })
     ).toHaveCount(0);
 
     // With no HQ there is no Daily Brief to link to, so the drawer has no row

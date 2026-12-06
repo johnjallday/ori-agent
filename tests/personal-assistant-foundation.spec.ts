@@ -224,47 +224,40 @@ test.describe('Personal Assistant Foundation first value', () => {
       });
     });
     await page.route('**/api/progression', route => {
-      // The starter missions, as the server resolves them. Mission 01 is the
-      // hire; the server locks the rest until it is done. Mission 03 is
+      // The Quests list, as the server resolves it: one list of firsts, no
+      // tiers. Meet your assistant is the hire. The HQ is a lock, not a quest:
+      // until it is built, what needs it waits "After you build your HQ" and
+      // carries the fix the server names. "Show your assistant a folder" is
       // already done here so this journey stays about the plan branch of
-      // Mission 04, which is what a plan-focused hire gets.
-      const lock = hired() ? {} : { locked: true, locked_reason: 'Meet your assistant first' };
-      const missions = [
+      // "Plan my first day", which is what a plan-focused hire gets.
+      const lock = active()
+        ? {}
+        : {
+            locked: true,
+            locked_reason: 'After you build your HQ',
+            locked_action: { kind: 'hq_card', label: 'Build My HQ' }
+          };
+      const missions: any[] = [
         {
           id: 'pa-meet-assistant',
-          tier: 1,
           order: 1,
-          featured: true,
+          section: 'firsts',
           title: 'Meet your assistant',
           why: 'Your assistant is the one agent that owns your ongoing work. Make them yours.',
           status: hired() ? 'completed' : 'available',
+          reward_craft: 7,
           action_url: '/?quest=meet-assistant',
           action_label: 'Start',
           optional: false
         },
         {
-          id: 't2-build-hq',
-          tier: 1,
-          order: 2,
-          featured: true,
-          title: 'Build My HQ',
-          why: 'Give your assistant a home base.',
-          // Only a real designation completes this — never hiring,
-          // opening the quest, or selecting the site.
-          status: active() ? 'completed' : hqQuestDeferred ? 'skipped' : 'available',
-          action_url: '/?quest=build-hq',
-          action_label: 'Build My HQ',
-          optional: true,
-          ...lock
-        },
-        {
           id: 'pa-show-folder',
-          tier: 1,
-          order: 3,
-          featured: true,
+          order: 2,
+          section: 'firsts',
           title: 'Show your assistant a folder',
           why: 'Point Ori at a folder and it will tell you what it can do with it.',
           status: active() ? 'completed' : 'available',
+          reward_craft: 7,
           action_url: '/?quest=show-folder',
           action_label: 'Start',
           optional: true,
@@ -272,9 +265,8 @@ test.describe('Personal Assistant Foundation first value', () => {
         },
         {
           id: 'pa-connect-source',
-          tier: 1,
-          order: 4,
-          featured: true,
+          order: 3,
+          section: 'firsts',
           title: 'Plan my first day',
           why: 'Prepare a useful Daily Brief.',
           status: firstAssignmentCompleted
@@ -282,6 +274,7 @@ test.describe('Personal Assistant Foundation first value', () => {
             : firstQuestDeferred
               ? 'skipped'
               : 'available',
+          reward_craft: 7,
           action_url: '/?quest=plan-first-day',
           action_label: 'Start',
           optional: true,
@@ -289,55 +282,42 @@ test.describe('Personal Assistant Foundation first value', () => {
         },
         {
           id: 'pa-first-brief',
-          tier: 1,
-          order: 5,
-          featured: true,
+          order: 4,
+          section: 'firsts',
           title: 'Read your first Daily Brief',
           why: 'Ori pulls your priorities into one morning brief.',
           status: 'available',
+          reward_craft: 7,
           action_url: '/?panel=today',
           action_label: 'Open Daily Brief',
           optional: true,
           ...lock
         }
       ];
+      // Next up, by the server's rule: the first open quest that can start; one
+      // put off only when none can; else the first lock that has a fix.
+      const nextQuest =
+        missions.find(m => m.status === 'available' && !m.locked) ??
+        missions.find(m => m.status === 'skipped' && !m.locked) ??
+        missions.find(m => m.status !== 'completed' && m.locked && m.locked_action) ??
+        null;
+      const completed = missions.filter(m => m.status === 'completed').length;
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          current_tier: 1,
-          total_tiers: 6,
-          total_count: 19,
-          completed_count: missions.filter(m => m.status === 'completed').length,
-          resolved_count: missions.filter(m => m.status !== 'available').length,
-          all_complete: false,
+          total_count: missions.length,
+          completed_count: completed,
+          all_complete: completed === missions.length,
           dismissed: false,
-          next_quest: missions.find(m => m.status === 'available'),
-          missions,
-          tiers: [
-            { tier: 1, name: 'Starter', complete: false, quests: missions },
-            {
-              tier: 2,
-              name: 'Daily loop',
-              complete: false,
-              quests: [
-                {
-                  id: 't1-first-message',
-                  tier: 2,
-                  title: 'Send your first request',
-                  why: 'Ask for something.',
-                  status: 'locked-tier'
-                }
-              ]
-            }
-          ]
+          next_quest: nextQuest,
+          missions
         })
       });
     });
     await page.route('**/api/progression/skip', async route => {
       const body = route.request().postDataJSON();
-      if (body && body.quest_id === 't2-build-hq') hqQuestDeferred = true;
-      else if (body && body.quest_id === 'pa-connect-source') firstQuestDeferred = true;
+      if (body && body.quest_id === 'pa-connect-source') firstQuestDeferred = true;
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -579,7 +559,9 @@ test.describe('Personal Assistant Foundation first value', () => {
     await expect(page.locator('#cockpitQuestsToggle')).toBeVisible();
     await page.locator('#cockpitQuestsToggle').click();
     await expect(page.locator('[data-role="first-mission-title"]')).toHaveText('Plan my first day');
-    await expect(page.locator('[data-role="first-mission-kicker"]')).toHaveText('Mission 04');
+    await expect(page.locator('[data-role="first-mission-kicker"]')).toHaveText('Next up');
+    // The hire and the folder are done; the plan and the brief are open.
+    await expect(page.locator('#cockpitQuestsToggle')).toContainText('· 2/4');
     await page.locator('[data-role="first-mission-action"]').click();
 
     await expect(page.locator('#onboardingPersonalAssistantAssignment')).toBeVisible();
@@ -593,15 +575,26 @@ test.describe('Personal Assistant Foundation first value', () => {
     await page.locator('#pafAssignmentBackBtn').click();
     await expect(page.locator('#onboardingModal')).toBeHidden();
     await page.locator('#cockpitQuestsToggle').click();
-    // A deferred mission never blocks the next one: the card moves on to
-    // Mission 05, and the deferred plan stays resumable from the list beneath.
-    await expect(page.locator('[data-role="first-mission-kicker"]')).toHaveText('Mission 05');
-    await expect(page.locator('[data-role="first-mission-status"]')).toHaveText('Ready');
+    // A deferred quest never blocks the next one: Next up moves on to the
+    // brief, and the deferred plan is an ordinary open row beneath, still a link
+    // that starts it (no "Skipped" label, no Resume, no Skip).
+    await expect(page.locator('[data-role="first-mission-kicker"]')).toHaveText('Next up');
+    await expect(page.locator('[data-role="first-mission-title"]')).toHaveText(
+      'Read your first Daily Brief'
+    );
+    await expect(page.locator('[data-role="first-mission-status"]')).toBeHidden();
     const deferredRow = page
       .locator('[data-role="quests"] .quest-item')
       .filter({ hasText: 'Plan my first day' });
-    await expect(deferredRow).toContainText('Skipped');
-    await deferredRow.locator('.quest-resume').click();
+    await expect(deferredRow).toHaveCount(1);
+    await expect(deferredRow).not.toContainText('Skipped');
+    await expect(deferredRow.locator('.quest-resume')).toHaveCount(0);
+    await expect(deferredRow.getByRole('button')).toHaveCount(0);
+    await expect(deferredRow.locator('a.quest-title')).toHaveAttribute(
+      'href',
+      '/?quest=plan-first-day'
+    );
+    await deferredRow.locator('a.quest-title').click();
     await expect(page.locator('#onboardingPersonalAssistantAssignment')).toBeVisible();
     await page.locator('#pafPriorityRows [data-field="title"]').first().fill('Review the launch');
     await page.locator('#pafPreviewAssignmentBtn').click();

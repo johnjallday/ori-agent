@@ -38,7 +38,7 @@ ticket; backlog is where a ticket waits.
 
 ## Not covered by this rule
 
-- The setup checklist's own framing: "Mission 01", "Quests", "Quest complete"
+- The setup checklist's own framing: "Quests", "Quest complete", a quest's title
   and the game economy (Craft, Harvest, Energy, XP, Tier).
 - Home surface names (Needs you, Activity, Today), agent role words, and
   container words (Workspace, Group, HQ).

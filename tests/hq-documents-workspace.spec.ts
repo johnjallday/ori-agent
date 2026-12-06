@@ -46,16 +46,15 @@ test('Documents workspace wizard reviews only on activation and resets on cancel
   page.on('request', r => {
     if (r.url().includes('/anchor/check?known=')) checks.push(r.url());
   });
-  async function start(repeatActivation = false, returning = false) {
+  async function start(repeatActivation = false) {
     await page.goto(base + '?mode=details');
     const card = page.locator('[data-hq-firstvisit]');
-    if (checks.length) await page.getByRole('button', { name: 'Things to try' }).click();
-    const suggestion = card.getByRole('button', { name: /Create a workspace from Documents/ });
-    if (returning) await expect(suggestion).toContainText('Completed');
-    else await expect(suggestion).not.toContainText('Completed');
-    await suggestion.click();
+    if (checks.length) await page.getByRole('button', { name: 'Quests', exact: true }).click();
+    // The Quests panel's folder quest goes straight to Home's Add folder (D8).
+    const suggestion = card.getByRole('button', { name: /Show your assistant a folder/ });
+    await expect(suggestion).toContainText('On Home, choose Add folder.');
     const count = checks.length;
-    await card.getByRole('link', { name: 'Go to Home' }).click();
+    await suggestion.click();
     await expect(button).toBeFocused();
     expect(checks).toHaveLength(count);
     if (repeatActivation) {
@@ -154,7 +153,18 @@ test('Documents workspace wizard reviews only on activation and resets on cancel
   await page.screenshot({ path: info.outputPath('manager-chat.png') });
   await page.locator('#personalAssistantClose').click();
   await expect(page.locator('#personalAssistantPanel')).toBeHidden();
-  await start(false, true);
+  // Linking Documents as a workspace is showing Ori a folder: the quest is done
+  // on the server and folded under "done" in both panels (quests-one-list FR21).
+  await page.goto(base + '?mode=details');
+  await page.getByRole('button', { name: 'Quests', exact: true }).click();
+  const panel = page.locator('[data-hq-firstvisit]');
+  await expect(panel.getByRole('button', { name: /Show your assistant a folder/ })).toHaveCount(0);
+  await panel.locator('[data-hq-firstvisit-action="toggle-done"]').click();
+  await expect(panel).toContainText('Done: Show your assistant a folder');
+  // A returning visit through the guide still finds the existing workspace. The
+  // quest is listed open here only to reach the guide again.
+  await listFolderQuestOpen(page);
+  await start(false);
   await expect(modal.locator('#workspaceAnchorOpenExisting')).toBeVisible();
   await expect(path).toHaveValue(docs);
   expect(checks).toHaveLength(4);
@@ -163,6 +173,30 @@ test('Documents workspace wizard reviews only on activation and resets on cancel
   expect((await current()).agent_instances).toEqual(ws.agent_instances);
   expect(await readdir(docs)).toEqual([]);
 });
+
+// Lists the folder quest as open in the Quests panel. Tests here share one
+// server, and an earlier one finishes the quest by linking Documents; these
+// tests drive the guide the quest leads to, not the quest's own state.
+async function listFolderQuestOpen(page: Page) {
+  await page.route('**/api/progression', route =>
+    route.request().method() === 'GET'
+      ? route.fulfill({
+          json: {
+            missions: [
+              {
+                id: 'pa-show-folder',
+                title: 'Show your assistant a folder',
+                status: 'available',
+                section: 'firsts',
+                action_url: '/?quest=show-folder',
+                reward_craft: 7
+              }
+            ]
+          }
+        })
+      : route.fallback()
+  );
+}
 
 async function assertVisited(page: Page, id: string, info: TestInfo) {
   await expect(page.locator('body')).toHaveAttribute('data-workspace-id', id);
@@ -176,10 +210,13 @@ async function assertVisited(page: Page, id: string, info: TestInfo) {
   await page.screenshot({ path: info.outputPath('actual-workspace.png'), animations: 'disabled' });
   await page.goto(base + '?mode=details');
   await page.reload();
-  await page.getByRole('button', { name: 'Things to try' }).click();
-  await expect(
-    page.getByRole('button', { name: /Create a workspace from Documents/ })
-  ).toContainText('You opened your chosen workspace');
+  await page.getByRole('button', { name: 'Quests', exact: true }).click();
+  // No browser flag decides a quest is done any more (quests-one-list FR1): the
+  // panel shows the server's list, which says nothing about this visit.
+  await expect(page.locator('[data-hq-firstvisit]')).toContainText('Things to try');
+  await expect(page.locator('[data-hq-firstvisit]')).not.toContainText(
+    'You opened your chosen workspace'
+  );
   await expect(page.locator('[data-guided-receipt]')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('completed.png'), animations: 'disabled' });
 }
@@ -216,10 +253,11 @@ for (const staffed of [false, true]) {
       )
         implicit.push(path);
     });
+    await listFolderQuestOpen(page);
     await page.goto(base + '?mode=details');
     const card = page.locator('[data-hq-firstvisit]');
-    await card.getByRole('button', { name: /Create a workspace from Documents/ }).click();
-    await card.getByRole('link', { name: 'Go to Home' }).click();
+    // The Quests panel's folder quest goes straight to Home's Add folder.
+    await card.getByRole('button', { name: /Show your assistant a folder/ }).click();
     const button = page.locator('#cockpitCreateWorkspaceBtn');
     await expect(button).toBeFocused();
     await page.screenshot({ path: info.outputPath('hint.png') });

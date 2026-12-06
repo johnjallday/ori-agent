@@ -59,11 +59,13 @@ func TestBuiltinGraph_IsUnchanged(t *testing.T) {
 func TestPersonalAssistantGraph_Shape(t *testing.T) {
 	graph := PersonalAssistantGraph()
 
+	// Every first shares tier 1, so tier order never locks one (FR4).
 	wantTiers := map[string]int{
 		MeetAssistantQuestID: 1,
 		BuildHQQuestID:       1, SecondBrainQuestID: 1, ShowFolderQuestID: 1, FolderFirstLookQuestID: 1,
-		ConnectSourceQuestID: 2, FirstBriefQuestID: 2,
-		CaptureFirstNoteQuestID: 2, SaveFirstJournalQuestID: 2, GiveProjectQuestID: 2,
+		ConnectSourceQuestID: 1, FirstBriefQuestID: 1,
+		CaptureFirstNoteQuestID: 1, SaveFirstJournalQuestID: 1, GiveProjectQuestID: 1,
+		ScanRecentAppsQuestID: 1, AddWeatherQuestID: 1,
 		"t1-first-message": 3, "t1-personalize": 3, "t2-create-note": 3, "t2-run-task": 3,
 		"t3-second-agent": 3, "t3-delegate": 3, "t3-agent-task-done": 3,
 		"t4-enable-skill": 4, "t4-connect-mcp": 4, "t4-tool-task": 4,
@@ -106,8 +108,8 @@ func TestPersonalAssistantGraph_Shape(t *testing.T) {
 		// The static action is the no-folder fallback; Resolve replaces it once
 		// a folder workspace has a first look.
 		{FolderFirstLookQuestID, "See what your assistant found", ShowFolderActionURL, "Show a folder", true, ShowFolderQuestID},
-		{ConnectSourceQuestID, "Plan my first day", PlanFirstDayActionURL, "Start", true, ""},
-		{FirstBriefQuestID, "Read your first Daily Brief", FirstBriefFallbackURL, "Open Daily Brief", true, ""},
+		{ConnectSourceQuestID, "Plan my first day", PlanFirstDayActionURL, "Start", true, BuildHQQuestID},
+		{FirstBriefQuestID, "Read your first Daily Brief", FirstBriefFallbackURL, "Open Daily Brief", true, BuildHQQuestID},
 	}
 	for i, want := range wantMissions {
 		q := graph.Quests[i]
@@ -148,6 +150,10 @@ func TestPersonalAssistantGraph_Shape(t *testing.T) {
 	}
 	for _, q := range graph.Quests {
 		if q.Featured {
+			// Every first says it is a first (FR2).
+			if q.Section != SectionFirsts {
+				t.Fatalf("first %s section = %q", q.ID, q.Section)
+			}
 			continue
 		}
 		if !q.Retired || q.Order != 0 {
@@ -158,14 +164,8 @@ func TestPersonalAssistantGraph_Shape(t *testing.T) {
 		t.Fatalf("HQ quest must keep its Map action but not its mission slot: %+v", q)
 	}
 
-	names := []string{"Starter", "Daily loop", "Recruit", "Equip", "Automate", "Command"}
-	for i, name := range names {
-		if graph.TierNames[i+1] != name {
-			t.Fatalf("cohort tier %d = %q, want %q", i+1, graph.TierNames[i+1], name)
-		}
-	}
-	if graph.TotalTiers != 2 {
-		t.Fatalf("cohort total tiers = %d", graph.TotalTiers)
+	if graph.TierNames[1] != "Things to try" || graph.TotalTiers != 1 {
+		t.Fatalf("cohort tier 1 = %q of %d", graph.TierNames[1], graph.TotalTiers)
 	}
 	// Renaming the cohort's tiers must not leak into the built-in names.
 	if TierName(1) != "First Contact" {
@@ -202,7 +202,7 @@ func TestPersonalAssistantGraph_RetiredQuestsKeepHistoryWithoutMissionsOrRewards
 			visible = append(visible, q.ID)
 		}
 	}
-	want := []string{MeetAssistantQuestID, SecondBrainQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID, CaptureFirstNoteQuestID, SaveFirstJournalQuestID, GiveProjectQuestID}
+	want := []string{MeetAssistantQuestID, SecondBrainQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID, CaptureFirstNoteQuestID, SaveFirstJournalQuestID, GiveProjectQuestID, ScanRecentAppsQuestID, AddWeatherQuestID}
 	if strings.Join(visible, ",") != strings.Join(want, ",") {
 		t.Fatalf("visible quests = %v, want %v", visible, want)
 	}
@@ -213,152 +213,255 @@ func TestPersonalAssistantGraph_RetiredQuestsKeepHistoryWithoutMissionsOrRewards
 	if !e.HasCompleted("t1-first-message") {
 		t.Fatal("a retired quest stopped recording real events")
 	}
-	if after := e.Status(); after.CompletedCount != before.CompletedCount || after.TotalCount != 9 || after.TotalTiers != 2 || after.NextQuest.ID != MeetAssistantQuestID {
+	if after := e.Status(); after.CompletedCount != before.CompletedCount || after.TotalCount != 11 || after.TotalTiers != 1 || after.NextQuest.ID != MeetAssistantQuestID {
 		t.Fatalf("retired completion changed the mission board: %+v", after)
 	}
 	if err := e.Reset(); err != nil {
 		t.Fatal(err)
 	}
-	if e.HasCompleted("t1-first-message") || e.Status().TotalCount != 9 {
+	if e.HasCompleted("t1-first-message") || e.Status().TotalCount != 11 {
 		t.Fatal("reset did not clear retired history while preserving the visible graph")
 	}
 }
 
-func TestStatus_UsesTheGraphsTierNames(t *testing.T) {
+// The cohort graph is one section of firsts: one tier holding all eleven, each
+// marked with its section, and "All complete" only once every one is done. A
+// quest put off is still open (FR6, FR14).
+func TestStatus_OneSectionOfFirsts(t *testing.T) {
 	e := New(&fakeStore{}, WithGraph(PersonalAssistantGraph()))
 	st := e.Status()
-	if len(st.Tiers) != 2 || st.Tiers[0].Name != "Starter" || st.Tiers[1].Name != "Daily loop" {
-		t.Fatalf("visible tiers = %+v", st.Tiers)
+	if len(st.Tiers) != 1 || st.TotalTiers != 1 || st.CurrentTier != 1 || st.TotalCount != 11 {
+		t.Fatalf("tiers = %d/%d current %d total %d", len(st.Tiers), st.TotalTiers, st.CurrentTier, st.TotalCount)
 	}
-	if st.TotalTiers != 2 || st.CurrentTier != 1 {
-		t.Fatalf("total/current = %d/%d", st.TotalTiers, st.CurrentTier)
-	}
-	names := func(tier TierView) string {
-		ids := []string{}
-		for _, q := range tier.Quests {
-			ids = append(ids, q.ID)
+	for _, m := range st.Missions {
+		if m.Section != SectionFirsts {
+			t.Fatalf("mission %s section = %q", m.ID, m.Section)
 		}
-		return strings.Join(ids, ",")
-	}
-	if got := names(st.Tiers[0]); got != strings.Join([]string{MeetAssistantQuestID, SecondBrainQuestID, ShowFolderQuestID, FolderFirstLookQuestID}, ",") {
-		t.Fatalf("Starter holds %s", got)
-	}
-	if got := names(st.Tiers[1]); got != strings.Join([]string{ConnectSourceQuestID, FirstBriefQuestID, CaptureFirstNoteQuestID, SaveFirstJournalQuestID, GiveProjectQuestID}, ",") {
-		t.Fatalf("Daily loop holds %s", got)
 	}
 
-	// Tier 2 opens only when every Starter mission is resolved, and a skip counts
-	// as resolved (FR3).
 	e.Complete(MeetAssistantQuestID)
-	e.Complete(SecondBrainQuestID)
-	e.Complete(ShowFolderQuestID)
-	if st := e.Status(); st.CurrentTier != 1 {
-		t.Fatalf("current tier = %d with the first look still open", st.CurrentTier)
-	}
-	if err := e.Skip(FolderFirstLookQuestID); err != nil {
-		t.Fatal(err)
-	}
-	if st := e.Status(); st.CurrentTier != 2 || st.AllComplete {
-		t.Fatalf("Starter resolved: current %d, all complete %t", st.CurrentTier, st.AllComplete)
-	}
-
-	// Resolving the Daily loop completes the board. Completing the retired HQ
-	// objective does not affect its status or the meter.
 	e.Complete(BuildHQQuestID)
-	e.Complete(ConnectSourceQuestID)
-	if err := e.Skip(FirstBriefQuestID); err != nil {
-		t.Fatal(err)
-	}
-	// The first-week missions are part of the Daily loop: until they are done or
-	// skipped (the server skips them when Ori will not write to the notes), the
-	// board is not complete.
-	if st := e.Status(); st.AllComplete {
-		t.Fatalf("the board completed with the first-week missions open: %+v", st)
+	for _, id := range []string{SecondBrainQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID, ScanRecentAppsQuestID, AddWeatherQuestID} {
+		e.Complete(id)
 	}
 	for _, id := range SecondBrainFirstWeekQuestIDs() {
 		if err := e.Skip(id); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if st := e.Status(); st.CurrentTier != 2 || !st.AllComplete || st.TotalCount != 9 {
-		t.Fatalf("status after nine missions = %+v", st)
+	// Three put off: done is eight of eleven, and the list is not complete.
+	if st := e.Status(); st.AllComplete || st.CompletedCount != 8 || st.TotalCount != 11 {
+		t.Fatalf("with three put off: all %t, %d of %d", st.AllComplete, st.CompletedCount, st.TotalCount)
+	}
+	for _, id := range SecondBrainFirstWeekQuestIDs() {
+		e.Complete(id)
+	}
+	if st := e.Status(); !st.AllComplete || st.CompletedCount != 11 || st.NextQuest != nil {
+		t.Fatalf("status after eleven firsts = %+v", st)
 	}
 }
 
-// Deferring Show a folder must not strand the missions after it: See what your
-// assistant found stays locked (nothing to look at) but no longer holds Starter,
-// so the Daily loop opens. Resuming the folder opens the look again.
-func TestSkippedGateDoesNotStrandTheTier(t *testing.T) {
+// Putting off Show a folder keeps it an ordinary open row, and See what your
+// assistant found stays locked behind it (nothing to look at). Doing the folder
+// later opens the look.
+func TestPutOffGateKeepsItsDependentLocked(t *testing.T) {
 	e := New(&fakeStore{}, WithGraph(PersonalAssistantGraph()))
 	e.Complete(MeetAssistantQuestID)
-	if err := e.Skip(SecondBrainQuestID); err != nil {
-		t.Fatal(err)
-	}
+	e.Complete(BuildHQQuestID)
 	if err := e.Skip(ShowFolderQuestID); err != nil {
 		t.Fatal(err)
 	}
-	st := e.Status()
-	if st.CurrentTier != 2 {
-		t.Fatalf("current tier = %d, want the Daily loop open", st.CurrentTier)
+	folder := questView(e, ShowFolderQuestID)
+	if folder == nil || folder.Status != StatusSkipped || folder.Locked {
+		t.Fatalf("the folder quest put off: %+v", folder)
 	}
 	look := questView(e, FolderFirstLookQuestID)
-	if look == nil || !look.Locked || look.Status == StatusCompleted {
+	if look == nil || !look.Locked || look.LockedReason != "After you show a folder" {
 		t.Fatalf("the look must stay locked: %+v", look)
 	}
-	if view := questView(e, ConnectSourceQuestID); view == nil || view.Locked {
-		t.Fatalf("Daily loop did not open: %+v", view)
+	if e.Status().AllComplete {
+		t.Fatal("a quest put off counted as done")
 	}
-	if err := e.Skip(ConnectSourceQuestID); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.Skip(FirstBriefQuestID); err != nil {
-		t.Fatal(err)
-	}
-	if !e.Status().AllComplete {
-		t.Fatal("a waived mission kept the board from completing")
-	}
-	// Doing the folder later completes it for real and unlocks the look.
-	e.Complete(BuildHQQuestID)
 	e.Complete(ShowFolderQuestID)
 	if view := questView(e, FolderFirstLookQuestID); view == nil || view.Locked {
 		t.Fatalf("showing the folder did not open the look: %+v", view)
 	}
-	if e.Status().AllComplete {
-		t.Fatal("the look counted as resolved once it could be done")
-	}
 }
 
-// Daily loop missions wait for Starter with the tier's own name (FR5), and open
-// once every Starter mission is resolved.
-func TestDailyLoop_WaitsForStarter(t *testing.T) {
+// A first is locked only by what it really needs (FR4): no tier holds one back.
+// After the hire and before the HQ, the HQ quests say so and name the fix; once
+// the HQ is built they open, though the folder quests are still open.
+func TestFirsts_LockOnlyOnRealDependencies(t *testing.T) {
 	e := New(&fakeStore{}, WithGraph(PersonalAssistantGraph()))
 	e.Complete(MeetAssistantQuestID)
 	for _, id := range []string{ConnectSourceQuestID, FirstBriefQuestID} {
 		view := questView(e, id)
-		if view == nil || !view.Locked || view.LockedReason != "Starter first" || view.Status != StatusLocked {
-			t.Fatalf("%s before Starter is done: %+v", id, view)
+		if view == nil || !view.Locked || view.LockedReason != "After you build your HQ" {
+			t.Fatalf("%s before the HQ: %+v", id, view)
 		}
-		if view.LockedAction != nil {
-			t.Fatalf("a tier lock names a fix: %+v", view)
+		if view.LockedAction == nil || view.LockedAction.Label != "Build My HQ" {
+			t.Fatalf("%s names no fix: %+v", id, view.LockedAction)
 		}
-	}
-	// The next quest never points at a locked one.
-	if next := e.Status().NextQuest; next != nil && next.Locked {
-		t.Fatalf("next quest = %+v", next)
 	}
 	// Work done early still counts: the lock is presentation only.
 	if !e.Complete(FirstBriefQuestID) {
-		t.Fatal("a tier-locked mission refused a real completion")
+		t.Fatal("a locked first refused a real completion")
 	}
 
-	e.Complete(SecondBrainQuestID)
-	e.Complete(ShowFolderQuestID)
-	if err := e.Skip(FolderFirstLookQuestID); err != nil {
-		t.Fatal(err)
-	}
+	e.Complete(BuildHQQuestID)
 	view := questView(e, ConnectSourceQuestID)
 	if view == nil || view.Locked || view.Status != StatusAvailable {
-		t.Fatalf("Daily loop did not open: %+v", view)
+		t.Fatalf("the HQ did not open Connect a source: %+v", view)
+	}
+}
+
+// Next up is the first open quest in list order that can be started (FR16). A
+// quest put off is passed by while another can be started, and offered again
+// when none can (FR6). When nothing can be started, it is a locked quest's fix.
+func TestNextQuest_FollowsTheListAndPassesPutOffQuests(t *testing.T) {
+	e := New(&fakeStore{}, WithGraph(PersonalAssistantGraph()))
+	next := func() string {
+		if n := e.Status().NextQuest; n != nil {
+			return n.ID
+		}
+		return ""
+	}
+	if got := next(); got != MeetAssistantQuestID {
+		t.Fatalf("fresh next = %q", got)
+	}
+	// Hired, no HQ: every other first waits on the HQ, so the card offers the
+	// first one's fix.
+	e.Complete(MeetAssistantQuestID)
+	if n := e.Status().NextQuest; n == nil || n.ID != SecondBrainQuestID || !n.Locked || n.LockedAction == nil {
+		t.Fatalf("next without an HQ = %+v", n)
+	}
+	e.Complete(BuildHQQuestID)
+	if got := next(); got != SecondBrainQuestID {
+		t.Fatalf("next with an HQ = %q", got)
+	}
+	if err := e.Skip(SecondBrainQuestID); err != nil {
+		t.Fatal(err)
+	}
+	if got := next(); got != ShowFolderQuestID {
+		t.Fatalf("next after putting off the notes = %q", got)
+	}
+	for _, id := range []string{ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID, ScanRecentAppsQuestID, AddWeatherQuestID} {
+		e.Complete(id)
+	}
+	// Only the notes quest (put off) can be started now; the first-week quests
+	// wait on it. It comes back.
+	if got := next(); got != SecondBrainQuestID {
+		t.Fatalf("next with only a put-off quest left = %q", got)
+	}
+}
+
+// A quest that cannot apply is neither shown nor counted (FR5): the notes
+// quests for someone who said they keep no notes, and the first-week quests
+// for a vault Ori never writes to. A completion is never hidden.
+func TestStatus_LeavesOutQuestsThatCannotApply(t *testing.T) {
+	ctx := MissionContext{}
+	e := New(&fakeStore{}, WithGraph(PersonalAssistantGraph()),
+		WithMissionContext(func() MissionContext { return ctx }))
+	ids := func() string {
+		out := []string{}
+		for _, m := range e.Status().Missions {
+			out = append(out, m.ID)
+		}
+		return strings.Join(out, ",")
+	}
+
+	// This computer cannot report recent apps and there is no weather provider,
+	// so the notes quests are the only ones in question here.
+	noScanNoWeather := func(c MissionContext) MissionContext {
+		c.RecentAppsUnavailable, c.WeatherUnavailable = true, true
+		return c
+	}
+	ctx = noScanNoWeather(MissionContext{NotesDeclined: true})
+	want := strings.Join([]string{MeetAssistantQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID}, ",")
+	if got := ids(); got != want {
+		t.Fatalf("declined notes: %s", got)
+	}
+	if st := e.Status(); st.TotalCount != 5 || len(st.Tiers[0].Quests) != 5 {
+		t.Fatalf("declined notes counts %d", st.TotalCount)
+	}
+
+	ctx = noScanNoWeather(MissionContext{NotesNotOris: true})
+	e.Complete(CaptureFirstNoteQuestID)
+	want = strings.Join([]string{MeetAssistantQuestID, SecondBrainQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID, CaptureFirstNoteQuestID}, ",")
+	if got := ids(); got != want {
+		t.Fatalf("a vault Ori never writes to: %s", got)
+	}
+
+	// All the five that apply done: the list is complete, whatever the hidden
+	// ones hold.
+	ctx = noScanNoWeather(MissionContext{NotesDeclined: true})
+	e.Complete(BuildHQQuestID)
+	for _, id := range []string{MeetAssistantQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID} {
+		e.Complete(id)
+	}
+	if st := e.Status(); !st.AllComplete || st.CompletedCount != 6 || st.TotalCount != 6 {
+		t.Fatalf("declined notes, all done: all %t %d/%d", st.AllComplete, st.CompletedCount, st.TotalCount)
+	}
+}
+
+// Scan recent apps and Add weather to your Daily Brief (FR11-FR13): each
+// applies only where it can be done, waits on the HQ like the other HQ quests,
+// and from anywhere leads to the HQ with its quest open in the Quests panel.
+func TestHQPanelQuests_ApplyLockAndLeadToTheHQ(t *testing.T) {
+	ctx := MissionContext{HQQuestsURL: "/workspaces/my-hq?mode=details"}
+	e := New(&fakeStore{}, WithGraph(PersonalAssistantGraph()),
+		WithMissionContext(func() MissionContext { return ctx }))
+	e.Complete(MeetAssistantQuestID)
+	for _, id := range []string{ScanRecentAppsQuestID, AddWeatherQuestID} {
+		view := questView(e, id)
+		if view == nil || !view.Locked || view.LockedReason != "After you build your HQ" || view.LockedAction == nil {
+			t.Fatalf("%s before the HQ: %+v", id, view)
+		}
+	}
+	e.Complete(BuildHQQuestID)
+	if v := questView(e, ScanRecentAppsQuestID); v == nil || v.Locked || v.Title != "Scan recent apps" ||
+		v.ActionURL != "/workspaces/my-hq?mode=details&quests=apps" {
+		t.Fatalf("scan with an HQ: %+v", v)
+	}
+	if v := questView(e, AddWeatherQuestID); v == nil || v.Locked || v.Title != "Add weather to your Daily Brief" ||
+		v.ActionURL != "/workspaces/my-hq?mode=details&quests=weather" {
+		t.Fatalf("weather with an HQ: %+v", v)
+	}
+
+	ctx.RecentAppsUnavailable = true
+	if questView(e, ScanRecentAppsQuestID) != nil || questView(e, AddWeatherQuestID) == nil {
+		t.Fatal("a computer that cannot report recent apps still lists the scan, or lost the weather")
+	}
+	ctx.RecentAppsUnavailable, ctx.WeatherUnavailable = false, true
+	if questView(e, AddWeatherQuestID) != nil || e.Status().TotalCount != 10 {
+		t.Fatalf("no weather provider still lists the weather quest: %d", e.Status().TotalCount)
+	}
+	// Done before the provider went away: still shown, still counted.
+	e.Complete(AddWeatherQuestID)
+	if v := questView(e, AddWeatherQuestID); v == nil || v.Status != StatusCompleted {
+		t.Fatalf("a done weather quest was hidden: %+v", v)
+	}
+
+	// A brief that already has weather grandfathers the quest; nothing else
+	// does, and nothing grandfathers the scan.
+	var weather, scan Quest
+	for _, q := range PersonalAssistantGraph().Quests {
+		switch q.ID {
+		case AddWeatherQuestID:
+			weather = q
+		case ScanRecentAppsQuestID:
+			scan = q
+		}
+	}
+	if !weather.Satisfied(Snapshot{BriefWeatherOn: true}) || weather.Satisfied(Snapshot{}) || scan.Satisfied != nil {
+		t.Fatal("weather grandfathering is wrong, or the scan claims evidence it has none of")
+	}
+	// Without an HQ link the quests keep no destination of their own.
+	if got := hqQuestsLink(MissionContext{}, HQQuestsPathApps); got != "" {
+		t.Fatalf("no HQ link = %q", got)
+	}
+	if got := hqQuestsLink(MissionContext{HQQuestsURL: "/workspaces/hq"}, HQQuestsPathWeather); got != "/workspaces/hq?quests=weather" {
+		t.Fatalf("HQ link without a query = %q", got)
 	}
 }
 
@@ -693,16 +796,12 @@ func TestResolveFirstBrief_AsksForAModelOnlyWhenNoneIsConfigured(t *testing.T) {
 	if why := brief().Why; why != firstBriefWhy {
 		t.Fatalf("locked Mission 05 why = %q", why)
 	}
-	// Still locked once only the hire is done: the Daily loop waits for Starter.
+	// Still locked once only the hire is done: the brief waits for the HQ.
 	e.Complete(MeetAssistantQuestID)
 	if why := brief().Why; why != firstBriefWhy {
-		t.Fatalf("Mission 05 advised while Starter was open: %q", why)
+		t.Fatalf("Mission 05 advised before the HQ: %q", why)
 	}
-	e.Complete(SecondBrainQuestID)
-	e.Complete(ShowFolderQuestID)
-	if err := e.Skip(FolderFirstLookQuestID); err != nil {
-		t.Fatal(err)
-	}
+	e.Complete(BuildHQQuestID)
 	if why := brief().Why; why != firstBriefWhy+" Add a model in Settings to generate one." {
 		t.Fatalf("open Mission 05 why = %q", why)
 	}
@@ -957,19 +1056,21 @@ func TestPersonalAssistantGraph_LaterMissionsLockUntilTheHire(t *testing.T) {
 	e := New(&fakeStore{}, WithGraph(PersonalAssistantGraph()))
 
 	st := e.Status()
-	if len(st.Missions) != 9 || st.Missions[0].ID != MeetAssistantQuestID {
-		t.Fatalf("missions = %v, want nine with Meet your assistant first", missionLocks(e))
+	if len(st.Missions) != 11 || st.Missions[0].ID != MeetAssistantQuestID {
+		t.Fatalf("missions = %v, want eleven with Meet your assistant first", missionLocks(e))
 	}
 	wantLocked := []string{
 		MeetAssistantQuestID + ":false:",
-		SecondBrainQuestID + ":true:Build your HQ first",
-		ShowFolderQuestID + ":true:Build your HQ first",
-		FolderFirstLookQuestID + ":true:Show your assistant a folder first",
-		ConnectSourceQuestID + ":true:Starter first",
-		FirstBriefQuestID + ":true:Starter first",
-		CaptureFirstNoteQuestID + ":true:Set up your notes first",
-		SaveFirstJournalQuestID + ":true:Set up your notes first",
-		GiveProjectQuestID + ":true:Set up your notes first",
+		SecondBrainQuestID + ":true:After you build your HQ",
+		ShowFolderQuestID + ":true:After you build your HQ",
+		FolderFirstLookQuestID + ":true:After you show a folder",
+		ConnectSourceQuestID + ":true:After you build your HQ",
+		FirstBriefQuestID + ":true:After you build your HQ",
+		CaptureFirstNoteQuestID + ":true:After you set up your notes",
+		SaveFirstJournalQuestID + ":true:After you set up your notes",
+		GiveProjectQuestID + ":true:After you set up your notes",
+		ScanRecentAppsQuestID + ":true:After you build your HQ",
+		AddWeatherQuestID + ":true:After you build your HQ",
 	}
 	if got := missionLocks(e); strings.Join(got, " ") != strings.Join(wantLocked, " ") {
 		t.Fatalf("before the hire = %v, want %v", got, wantLocked)
@@ -986,18 +1087,18 @@ func TestPersonalAssistantGraph_LaterMissionsLockUntilTheHire(t *testing.T) {
 	if !e.Complete(MeetAssistantQuestID) {
 		t.Fatal("Complete(Meet your assistant) was not newly recorded")
 	}
-	// The hire opens only itself: the folder missions wait on the HQ and then on
-	// the folder, and the Daily loop waits for Starter.
+	// The hire opens only itself: every other first waits on the HQ, the notes
+	// or a folder.
 	for _, m := range e.Status().Missions {
 		wantLock := m.ID != MeetAssistantQuestID
 		if m.Locked != wantLock {
 			t.Fatalf("mission %s locked = %t after the hire: %+v", m.ID, m.Locked, m)
 		}
 	}
-	// Nothing is actionable from the quest list yet: the card shows Show a
-	// folder locked, with its fix, instead.
-	if next := e.Status().NextQuest; next != nil {
-		t.Fatalf("next quest after the hire = %+v, want none while everything waits", next)
+	// Nothing can be started yet: Next up is the first lock with a fix, so the
+	// card offers Build My HQ.
+	if next := e.Status().NextQuest; next == nil || next.ID != SecondBrainQuestID || next.LockedAction == nil {
+		t.Fatalf("next quest after the hire = %+v, want the first lock's fix", next)
 	}
 }
 
@@ -1009,20 +1110,16 @@ func TestShowFolder_LockedUntilTheHQIsBuilt(t *testing.T) {
 	e.Complete(MeetAssistantQuestID)
 
 	view := questView(e, ShowFolderQuestID)
-	if view == nil || !view.Locked || view.LockedReason != "Build your HQ first" {
+	if view == nil || !view.Locked || view.LockedReason != "After you build your HQ" {
 		t.Fatalf("before the HQ: %+v", view)
 	}
 	if view.LockedAction == nil || view.LockedAction.Kind != "hq_card" || view.LockedAction.Label != "Build My HQ" {
 		t.Fatalf("the lock names no fix: %+v", view.LockedAction)
 	}
 
-	// Not now skips the HQ quest. Only a completion unlocks, and Starter stays
-	// open: a deferred HQ is not a resolved folder mission.
+	// Not now skips the HQ quest. Only a completion unlocks.
 	if err := e.Skip(BuildHQQuestID); err != nil {
 		t.Fatal(err)
-	}
-	if st := e.Status(); st.CurrentTier != 1 {
-		t.Fatalf("a deferred HQ opened the Daily loop: tier %d", st.CurrentTier)
 	}
 	if view := questView(e, ShowFolderQuestID); view == nil || !view.Locked || view.LockedAction == nil {
 		t.Fatalf("a deferred HQ opened the folder mission: %+v", view)
@@ -1034,14 +1131,9 @@ func TestShowFolder_LockedUntilTheHQIsBuilt(t *testing.T) {
 		t.Fatalf("a built HQ did not open the folder mission: %+v", view)
 	}
 
-	// The lock is gone once the mission resolves, and a quest with no override
-	// keeps the plain sentence.
-	if other := questView(e, ConnectSourceQuestID); other == nil || other.LockedAction != nil {
-		t.Fatalf("an unrelated mission carries a lock action: %+v", other)
-	}
-	plain := New(&fakeStore{}, WithGraph(PersonalAssistantGraph()))
-	if other := questView(plain, ConnectSourceQuestID); other == nil || other.LockedReason != "Starter first" {
-		t.Fatalf("the default lock sentence changed: %+v", other)
+	// The same build opens every quest that waited on it.
+	if other := questView(e, ConnectSourceQuestID); other == nil || other.Locked || other.LockedAction != nil {
+		t.Fatalf("Connect a source still waits on the HQ: %+v", other)
 	}
 }
 
@@ -1053,7 +1145,7 @@ func TestFolderFirstLook_LockedUntilAFolderIsShown(t *testing.T) {
 	e.Complete(MeetAssistantQuestID)
 
 	view := questView(e, FolderFirstLookQuestID)
-	if view == nil || !view.Locked || view.LockedReason != "Show your assistant a folder first" {
+	if view == nil || !view.Locked || view.LockedReason != "After you show a folder" {
 		t.Fatalf("before a folder is shown: %+v", view)
 	}
 	// A locked mission carries no advice about acting on it.
@@ -1235,9 +1327,8 @@ func TestPersonalAssistantGraph_LockedMissionsStillComplete(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, m := range e.Status().Missions {
-		resolved := m.Status == StatusCompleted || m.Status == StatusSkipped
-		if resolved && m.Locked {
-			t.Fatalf("resolved mission %s is shown locked", m.ID)
+		if m.Status == StatusCompleted && m.Locked {
+			t.Fatalf("completed mission %s is shown locked", m.ID)
 		}
 	}
 	// The HQ was built above, so Show a folder is open; the first look still
@@ -1256,25 +1347,20 @@ func TestPersonalAssistantGraph_LockedMissionsStillComplete(t *testing.T) {
 	}
 }
 
-// The one required mission keeps the Starter tier current even when every
-// optional mission is resolved, and it cannot be skipped around.
-func TestMeetAssistant_IsRequiredAndHoldsTheStarterTier(t *testing.T) {
+// The one required mission cannot be put off, and putting off every other one
+// never completes the list.
+func TestMeetAssistant_IsRequired(t *testing.T) {
 	e := New(&fakeStore{}, WithGraph(PersonalAssistantGraph()))
 	if err := e.Skip(MeetAssistantQuestID); !errors.Is(err, ErrQuestNotOptional) {
 		t.Fatalf("Skip(Meet your assistant) = %v, want ErrQuestNotOptional", err)
 	}
-	for _, id := range append([]string{BuildHQQuestID, SecondBrainQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID}, SecondBrainFirstWeekQuestIDs()...) {
+	for _, id := range append([]string{BuildHQQuestID, SecondBrainQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID, ScanRecentAppsQuestID, AddWeatherQuestID}, SecondBrainFirstWeekQuestIDs()...) {
 		if err := e.Skip(id); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got := e.Status().CurrentTier; got != 1 {
-		t.Fatalf("current tier = %d, want 1 until the assistant is hired", got)
-	}
 	e.Complete(MeetAssistantQuestID)
-	// Everything else was skipped, so the hire resolves Starter, opens the Daily
-	// loop (also skipped), and completes the board.
-	if st := e.Status(); st.CurrentTier != 2 || !st.AllComplete || st.TotalCount != 9 {
+	if st := e.Status(); st.AllComplete || st.CompletedCount != 1 || st.TotalCount != 11 {
 		t.Fatalf("status after the hire = %+v", st)
 	}
 }

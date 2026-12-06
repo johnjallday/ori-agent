@@ -1108,24 +1108,29 @@ test.describe('Home workspace cockpit', () => {
 test.describe('Header disclosure coordination', () => {
   test.beforeEach(async ({ page }) => {
     await skipOnboarding(page);
+    // Two open firsts, as the server resolves a list: Next up is the first.
+    const missions = [
+      { id: 'coord-q1', title: 'Say hello to Ori', order: 1 },
+      { id: 'coord-q2', title: 'Create a workspace', order: 2 }
+    ].map(quest => ({
+      ...quest,
+      section: 'firsts',
+      status: 'available',
+      reward_craft: 3,
+      optional: true,
+      action_url: '/profile',
+      action_label: 'Start'
+    }));
     await page.route('**/api/progression', route =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          current_tier: 1,
-          total_tiers: 3,
           total_count: 2,
-          tiers: [
-            {
-              tier: 1,
-              name: 'First contact',
-              quests: [
-                { id: 'coord-q1', title: 'Say hello to Ori', status: 'pending' },
-                { id: 'coord-q2', title: 'Create a workspace', status: 'pending' }
-              ]
-            }
-          ]
+          completed_count: 0,
+          all_complete: false,
+          next_quest: missions[0],
+          missions
         })
       })
     );
@@ -1242,7 +1247,9 @@ test.describe('Header disclosure coordination', () => {
     await goToFiles(page);
     await expect(page.locator('#cockpitTree')).toBeVisible();
     await expect(page.locator('#cockpitQuestsFlyout')).toBeVisible();
-    await expect(page.locator('[data-role="progress-count"]')).toHaveText('0/2');
+    await expect(page.locator('[data-section="firsts"] .quest-section-count')).toHaveText(
+      '0 of 2 done'
+    );
 
     await goToMap(page);
     await expect(page.locator('#cockpitMap')).toBeVisible();
@@ -1285,7 +1292,9 @@ test.describe('Header disclosure coordination', () => {
     await page.locator('#cockpitQuestsToggle').waitFor({ state: 'visible' });
     await page.locator('#cockpitQuestsToggle').click();
     await expect(page.locator('#cockpitQuestsFlyout')).toBeVisible();
-    await expect(page.locator('[data-role="progress-count"]')).toHaveText('0/2');
+    await expect(page.locator('[data-section="firsts"] .quest-section-count')).toHaveText(
+      '0 of 2 done'
+    );
 
     await page.locator('#cockpitRailToggle').click();
     await page.getByRole('button', { name: 'View summary' }).click();
@@ -1293,7 +1302,12 @@ test.describe('Header disclosure coordination', () => {
     await expect(page.locator('#cockpitQuestsFlyout')).toBeHidden();
     await page.keyboard.press('Escape');
     await page.locator('#cockpitQuestsToggle').click();
-    await expect(page.locator('[data-role="progress-count"]')).toHaveText('0/2');
+    await expect(page.locator('[data-section="firsts"] .quest-section-count')).toHaveText(
+      '0 of 2 done'
+    );
+    await expect(page.locator('#cockpitQuestsToggle [data-role="quests-summary"]')).toHaveText(
+      '· 0/2'
+    );
   });
 
   test('a background workspace refresh updates Updates in place without moving focus or closing it', async ({
@@ -1737,18 +1751,33 @@ test.describe('Header hierarchy', () => {
   });
 
   test('completed Quests keep their text but quiet down', async ({ page }) => {
+    const missions = ['done-1', 'done-2'].map((id, index) => ({
+      id,
+      title: `Finished quest ${index + 1}`,
+      order: index + 1,
+      section: 'firsts',
+      status: 'completed',
+      optional: true
+    }));
     await page.route('**/api/progression', route =>
       route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ current_tier: 3, total_tiers: 3, all_complete: true, tiers: [] })
+        body: JSON.stringify({
+          total_count: 2,
+          completed_count: 2,
+          all_complete: true,
+          next_quest: null,
+          missions
+        })
       })
     );
     await ensureWorkspace(page);
     await page.goto('/');
     const quests = page.locator('#cockpitQuestsToggle');
     await expect(quests).toBeVisible();
-    await expect(quests).toContainText('All complete');
+    await expect(quests).toContainText('Quests');
+    await expect(quests.locator('[data-role="quests-summary"]')).toHaveText('· All complete');
     await expect(quests).toHaveAttribute('data-complete', 'true');
   });
 
@@ -1760,24 +1789,31 @@ test.describe('Header hierarchy', () => {
     test(`at ${viewport.width}px the header wraps without overflow and overlays never move the map`, async ({
       page
     }) => {
+      // Twelve firsts, three done, the Next up quest with a long title: the
+      // header's widest honest label ("Quests · 3/12") and a long list and card
+      // in the flyout must never clip or overflow.
+      const missions = Array.from({ length: 12 }, (_, i) => ({
+        id: `long-${i}`,
+        title:
+          i === 3 ? 'A very long quest title that should never clip a flyout card' : `Quest ${i}`,
+        order: i + 1,
+        section: 'firsts',
+        status: i < 3 ? 'completed' : 'available',
+        reward_craft: 3,
+        optional: true,
+        action_url: '/profile',
+        action_label: 'Start'
+      }));
       await page.route('**/api/progression', route =>
         route.fulfill({
           status: 200,
           contentType: 'application/json',
           body: JSON.stringify({
-            current_tier: 10,
-            total_tiers: 12,
-            tiers: [
-              {
-                tier: 10,
-                name: 'A very long tier name that should never clip a header label',
-                quests: Array.from({ length: 12 }, (_, i) => ({
-                  id: `long-${i}`,
-                  title: `Quest ${i}`,
-                  status: i < 3 ? 'completed' : 'pending'
-                }))
-              }
-            ]
+            total_count: 12,
+            completed_count: 3,
+            all_complete: false,
+            next_quest: missions[3],
+            missions
           })
         })
       );
@@ -1785,7 +1821,10 @@ test.describe('Header hierarchy', () => {
       await ensureWorkspace(page);
       await page.goto('/');
       await page.locator('.ws-map-tile[data-ws-id]').first().waitFor();
-      await expect(page.locator('#cockpitQuestsToggle')).toContainText('Tier 10 · 3/12');
+      await expect(page.locator('#cockpitQuestsToggle')).toContainText('Quests');
+      await expect(page.locator('#cockpitQuestsToggle [data-role="quests-summary"]')).toHaveText(
+        '· 3/12'
+      );
       await settledHomeGeometry(page);
 
       const geometry = await headerGeometry(page);

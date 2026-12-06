@@ -56,5 +56,10 @@ and anything that exposes a stored API key or vault record.
   server. Ori does not authenticate local processes.
 - **What you install.** MCP servers and plugins run as programs on your
   computer with your permissions. Install only ones you trust.
-- **Unsigned installers.** The installers are not code-signed or notarized yet.
-  Check a download against `checksums.txt` on its release page.
+- **Installers your system does not trust.** No installer is notarized or
+  signed with a certificate macOS or Windows trusts, so both warn the first
+  time Ori opens. A Mac release may carry Ori's own self-signed signature
+  ([docs/MACOS_SIGNING.md](docs/MACOS_SIGNING.md)); it only lets macOS
+  recognize an update as the same app, so permissions you gave Ori carry over,
+  and it is not a check by Apple. Check a download against `checksums.txt` on
+  its release page.

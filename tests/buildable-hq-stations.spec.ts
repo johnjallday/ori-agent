@@ -95,11 +95,31 @@ test('build a useful HQ without granting access', async ({ request, page }) => {
     )
       writes.push(new URL(r.url()).pathname);
   });
-  const door = page.getByRole('button', { name: 'Things to try' });
+  // The HQ's email quest: Connect a source as its email branch, listed exactly
+  // so this test does not depend on the hire's focus areas.
+  await page.route('**/api/progression', route =>
+    route.request().method() === 'GET'
+      ? route.fulfill({
+          json: {
+            missions: [
+              {
+                id: 'pa-connect-source',
+                title: 'Set up email',
+                status: 'available',
+                section: 'firsts',
+                action_url: '/?setup=email',
+                reward_craft: 7
+              }
+            ]
+          }
+        })
+      : route.fallback()
+  );
+  const door = page.getByRole('button', { name: 'Quests', exact: true });
   const guide = page.locator('[data-hq-firstvisit]');
   const emailIntent = async () => {
     await door.press('Enter');
-    await guide.getByRole('button', { name: /Connect email/ }).press('Enter');
+    await guide.getByRole('button', { name: /Set up email/ }).press('Enter');
   };
   await emailIntent();
   await expect(guide).toContainText('Connecting a mailbox is a separate step');
@@ -114,11 +134,14 @@ test('build a useful HQ without granting access', async ({ request, page }) => {
   await expect(guide.getByRole('button', { name: 'Review mailbox setup' })).toBeVisible();
   await guide.getByRole('button', { name: 'Maybe later' }).press('Enter');
   await expect(page.locator('[data-cmd-hq-card="email"]')).toHaveCount(1);
+  // With the station there, pressing the quest goes straight to the mailbox
+  // setup (D8). Opening it writes nothing.
   await emailIntent();
-  await expect(guide.getByRole('button', { name: 'Review mailbox setup' })).toBeVisible();
-  await expect(guide.getByRole('button', { name: 'Build station' })).toHaveCount(0);
+  const mailbox = page.locator('#emailSetupModal');
+  await expect(mailbox).toBeVisible();
   expect(writes).toEqual(['/api/personal-hq/stations']);
-  await guide.getByRole('button', { name: 'Maybe later' }).press('Enter');
+  await mailbox.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(mailbox).toBeHidden();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('#darkModeToggle').click();
   await add.press('Enter');

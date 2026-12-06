@@ -82,6 +82,10 @@ jobs:
           name: installer-dmg-${{ matrix.arch }}
           path: artifacts
       - name: Mount, copy and probe the installed application
+        env:
+          # Set when releases are signed (docs/MACOS_SIGNING.md): the app a
+          # user downloads must then be signed by exactly that certificate.
+          SIGNING_IDENTITY: ${{ vars.MACOS_SIGNING_IDENTITY }}
         run: |
           set -euo pipefail
           mount="$RUNNER_TEMP/ori-dmg"
@@ -90,6 +94,11 @@ jobs:
           hdiutil attach artifacts/*.dmg -mountpoint "$mount" -nobrowse -quiet
           trap 'hdiutil detach "$mount" -quiet || true' EXIT
           test -x "$mount/OriAgent.app/Contents/MacOS/OriAgent"
+          if [ -n "$SIGNING_IDENTITY" ]; then
+            ./build/macos/signing.sh check "$mount/OriAgent.app" "$SIGNING_IDENTITY"
+          else
+            echo "Signing is off (no MACOS_SIGNING_IDENTITY variable): this DMG is signed ad hoc."
+          fi
           cp -R "$mount/OriAgent.app" "$app"
           hdiutil detach "$mount" -quiet
           trap - EXIT

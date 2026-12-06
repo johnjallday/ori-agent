@@ -84,6 +84,35 @@ func TestService_WeatherAddDismissAndTurnOff(t *testing.T) {
 	}
 }
 
+// The quest hooks (quests-one-list FR12): a save that leaves weather on says so,
+// "Not now" says so, and a refused save or a turn-off says nothing.
+func TestService_WeatherHooksFollowWhatWasSaved(t *testing.T) {
+	svc, _ := newWeatherService(t)
+	ctx := context.Background()
+	var enabled, dismissed []string
+	svc.SetOnWeatherEnabled(func(id string) { enabled = append(enabled, id) })
+	svc.SetOnWeatherInvitationDismissed(func(id string) { dismissed = append(dismissed, id) })
+
+	if _, err := svc.DismissWeatherInvitation(ctx, " hq "); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SaveWeather(ctx, WeatherConfig{WorkspaceID: "hq", Mode: WeatherModeDaily}); !errors.Is(err, ErrInvalidWeather) {
+		t.Fatalf("a choice without a town = %v", err)
+	}
+	if len(enabled) != 0 {
+		t.Fatalf("a refused save reported weather on: %v", enabled)
+	}
+	if _, err := svc.SaveWeather(ctx, *tuesdayRide()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.TurnOffWeather(ctx, "hq"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(enabled, ",") != "hq" || strings.Join(dismissed, ",") != "hq" {
+		t.Fatalf("enabled %v, dismissed %v", enabled, dismissed)
+	}
+}
+
 func TestService_WeatherUnwiredIsUnavailable(t *testing.T) {
 	svc := NewService(newTestStore(t), nil)
 	if _, err := svc.GetWeather(context.Background(), "hq"); !errors.Is(err, ErrWeatherUnavailable) {

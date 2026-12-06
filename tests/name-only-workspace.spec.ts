@@ -163,8 +163,8 @@ test('Map and Files: cancel, create once after a lost reply, and edit a conflict
   await mkdir(documents, { mode: 0o750, recursive: true });
   await page.goto(hq + '?mode=details');
   const card = page.locator('[data-hq-firstvisit]');
-  await card.getByRole('button', { name: /Create a workspace from Documents/ }).click();
-  await card.getByRole('link', { name: 'Go to Home' }).click();
+  // The Quests panel's folder quest goes straight to Home's Add folder.
+  await card.getByRole('button', { name: /Show your assistant a folder/ }).click();
   const folder = page.getByRole('button', { name: 'Add folder', exact: true });
   await expect(folder).toBeFocused();
   await folder.press('Enter');

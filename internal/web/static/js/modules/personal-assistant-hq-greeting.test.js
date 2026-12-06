@@ -62,7 +62,7 @@ test('the lines: one name, several, none; the pointing line only follows a runni
   assert.equal(many.point, "Point at one on the page and I'll tell you what it does.");
   assert.equal(many.off, 'Email and Calendar Ops are off until you set them up.');
   assert.equal(many.ask, 'Where would you like to start?');
-  assert.equal(many.footer, 'Or just ask me. These stay under Things to try.');
+  assert.equal(many.footer, 'Or just ask me. These stay under Quests.');
 
   const one = lines({ running: ['Memory'], off: ['Email'] });
   assert.equal(one.running, 'Memory is already running.');
@@ -283,7 +283,7 @@ test('it draws the card with its lines, its author and the three choices, and ne
   assert.match(words, /Point at one on the page and I'll tell you what it does\./);
   assert.match(words, /Email and Calendar Ops are off until you set them up\./);
   assert.match(words, /Where would you like to start\?/);
-  assert.match(words, /Or just ask me\. These stay under Things to try\./);
+  assert.match(words, /Or just ask me\. These stay under Quests\./);
   const choices = mount.queryAll('[data-hq-greeting-choice]');
   assert.deepEqual(
     choices.map(choice => choice.getAttribute('data-hq-greeting-choice')),

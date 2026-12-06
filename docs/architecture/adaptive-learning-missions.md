@@ -484,8 +484,8 @@ unavailable/foreign, 409 stale/unknown/replayed-different-content, 429 quota,
   earned practice receipt and its exact available canonical sources. No new
   review nonce, decision, credit, enrollment or model call.
 
-The existing Missions flyout contains **Getting Started** (existing finite
-fraction/percentage and all optional starters) and **Learning** (one active
+The Quests flyout contains the finite Quests list ("Things to try", with
+its "N of M done") and **Learning** (one active
 contract, else at most one featured recommendation). Learning is requestable
 with an eligible existing workspace even if optional onboarding is incomplete.
 No extra mission board, duplicate Home recommendation or changing denominator.

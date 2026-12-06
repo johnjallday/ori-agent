@@ -442,7 +442,7 @@ export function showBriefing(opts = {}) {
   if (opts.unlocks) mission.append(el('p', 'ori-spotlight__unlocks', opts.unlocks));
 
   const actions = el('div', 'ori-spotlight__actions');
-  const start = el('button', 'ori-spotlight__start', opts.startLabel || 'Start mission');
+  const start = el('button', 'ori-spotlight__start', opts.startLabel || 'Start');
   start.type = 'button';
   start.dataset.oriSpotlight = 'start';
   const notNow = el('button', 'ori-spotlight__later', opts.laterLabel || 'Not now');

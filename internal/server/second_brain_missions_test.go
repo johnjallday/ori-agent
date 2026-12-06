@@ -137,50 +137,73 @@ func TestFirstWeekMissions_TheSnapshotReadsTheNotesOnDisk(t *testing.T) {
 	}
 }
 
-// A vault the user connected is never written to, and a declined ask has no
-// folder at all: the missions that ask Ori to write are resolved for them.
-func TestFirstWeekMissions_AreSkippedWhereOriWillNotWrite(t *testing.T) {
+// "I don't keep notes" takes every notes quest out of the Quests list and its
+// count, read on the running server's own status, and records no skip: the
+// quests cannot apply, which is not the same as put off (quests-one-list FR5,
+// FR6).
+func TestNotesQuests_ADeclinedAskLeavesThemOutOfTheList(t *testing.T) {
 	f := newDraftServerFixture(t)
 	engine := f.builder.progressionEngine
-	for _, id := range progression.SecondBrainFirstWeekQuestIDs() {
-		if firstWeekResolved(f.builder, id) {
-			t.Fatalf("%s starts resolved", id)
-		}
-	}
-	skipFirstWeekMissions(engine)
-	for _, id := range progression.SecondBrainFirstWeekQuestIDs() {
-		if !firstWeekResolved(f.builder, id) || engine.HasCompleted(id) {
-			t.Fatalf("%s: resolved %t, completed %t", id, firstWeekResolved(f.builder, id), engine.HasCompleted(id))
-		}
-	}
-}
-
-// The startup pass reads the status view: no decision on record resolves nothing,
-// and a declined ask resolves all three. (A connected vault takes the same path
-// through its origin, which the OnConnected hook and the pass both read.)
-func TestFirstWeekMissions_ADeclinedAskResolvesThemAtStartup(t *testing.T) {
-	f := newDraftServerFixture(t)
-	engine := f.builder.progressionEngine
-	view, err := f.builder.personalAssistantSecondBrain.Status(t.Context(), "local")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if view.Source != nil {
-		t.Fatalf("nothing is connected yet: %+v", view.Source)
-	}
-	f.builder.skipFirstWeekWithoutASecondBrainOriWrites(engine)
-	for _, id := range progression.SecondBrainFirstWeekQuestIDs() {
-		if firstWeekResolved(f.builder, id) {
-			t.Fatalf("%s was resolved with no decision on record", id)
+	notesQuests := append([]string{progression.SecondBrainQuestID}, progression.SecondBrainFirstWeekQuestIDs()...)
+	before := engine.Status()
+	for _, id := range notesQuests {
+		if !firstWeekListed(before, id) {
+			t.Fatalf("%s is missing before any decision", id)
 		}
 	}
 	if _, err := f.builder.personalAssistantSecondBrain.DecideAsk(t.Context(), "local", secondbrain.DecisionNone, "ask-none"); err != nil {
 		t.Fatal(err)
 	}
-	f.builder.skipFirstWeekWithoutASecondBrainOriWrites(engine)
-	for _, id := range progression.SecondBrainFirstWeekQuestIDs() {
-		if !firstWeekResolved(f.builder, id) {
-			t.Fatalf("%s was not resolved after declining", id)
+	after := engine.Status()
+	for _, id := range notesQuests {
+		if firstWeekListed(after, id) {
+			t.Fatalf("%s is still listed after declining", id)
+		}
+		if firstWeekResolved(f.builder, id) {
+			t.Fatalf("%s was recorded as resolved", id)
+		}
+	}
+	if after.TotalCount != before.TotalCount-len(notesQuests) {
+		t.Fatalf("count after declining = %d, before %d", after.TotalCount, before.TotalCount)
+	}
+}
+
+func firstWeekListed(status progression.Status, id string) bool {
+	for _, mission := range status.Missions {
+		if mission.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// Which notes quests can apply, from the notes connection alone: a declined ask
+// with nothing connected rules them all out, a vault the person connected rules
+// out only the ones that wait on Ori's writes, and a folder Ori set up rules
+// out none, whatever the ask once said.
+func TestNotesApplicability(t *testing.T) {
+	cases := []struct {
+		name             string
+		view             personalassistant.SecondBrainView
+		declined, notOri bool
+	}{
+		{"nothing decided", personalassistant.SecondBrainView{Status: personalassistant.SecondBrainNotConnected}, false, false},
+		{"declined", personalassistant.SecondBrainView{
+			Status: personalassistant.SecondBrainNotConnected, Ask: personalassistant.SecondBrainAskView{State: secondbrain.AskDeclined},
+		}, true, false},
+		{"own vault", personalassistant.SecondBrainView{
+			Status: personalassistant.SecondBrainConnected,
+			Source: &personalassistant.SecondBrainSourceView{Origin: secondbrain.OriginConnected},
+		}, false, true},
+		{"Ori's folder after a decline", personalassistant.SecondBrainView{
+			Status: personalassistant.SecondBrainConnected, Ask: personalassistant.SecondBrainAskView{State: secondbrain.AskDeclined},
+			Source: &personalassistant.SecondBrainSourceView{Origin: secondbrain.OriginCreatedByOri},
+		}, false, false},
+	}
+	for _, tc := range cases {
+		declined, notOri := notesApplicability(tc.view)
+		if declined != tc.declined || notOri != tc.notOri {
+			t.Fatalf("%s: declined %t notOri %t", tc.name, declined, notOri)
 		}
 	}
 }

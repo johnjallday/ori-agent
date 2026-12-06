@@ -61,6 +61,21 @@ const (
 	CaptureFirstNoteQuestID = "pa-capture-first-note"
 	SaveFirstJournalQuestID = "pa-save-first-journal"
 	GiveProjectQuestID      = "pa-give-project"
+	// ScanRecentAppsQuestID is Scan recent apps: done when the person saves the
+	// choice they reviewed in the HQ's Quests panel, "Save none" included,
+	// observed by the server that saves it (quests-one-list FR11).
+	ScanRecentAppsQuestID = "pa-scan-recent-apps"
+	// AddWeatherQuestID is Add weather to your Daily Brief: done when weather is
+	// turned on in the brief, observed where the brief's weather is saved
+	// (FR12). "Not now" on the weather invitation puts it off.
+	AddWeatherQuestID = "pa-add-weather"
+)
+
+// The Quests panel paths a link to the HQ can open (FR13): the HQ page reads
+// them from its `quests` query parameter.
+const (
+	HQQuestsPathApps    = "apps"
+	HQQuestsPathWeather = "weather"
 )
 
 // SecondBrainFirstWeekQuestIDs are the first-week missions, for the code that
@@ -126,7 +141,46 @@ type MissionContext struct {
 	// SecondBrainVault names the Obsidian vault Ori found, for the second-brain
 	// mission's card ("Found: Second Brain"); "" when none was found.
 	SecondBrainVault string
+	// NotesDeclined is true when the person answered that they keep no notes
+	// and has connected none since. No notes quest applies to them (FR5).
+	NotesDeclined bool
+	// NotesNotOris is true when the connected notes folder is one the person
+	// brought, which Ori never writes to. The first-week quests complete from
+	// what Ori writes there, so they cannot apply.
+	NotesNotOris bool
+	// RecentAppsUnavailable is true when this computer cannot report recently
+	// used apps (an unsupported platform, or a scan that found the evidence
+	// unavailable). Scan recent apps cannot apply then (FR5).
+	RecentAppsUnavailable bool
+	// WeatherUnavailable is true when no weather provider is available, so Add
+	// weather to your Daily Brief cannot apply (FR5).
+	WeatherUnavailable bool
+	// HQQuestsURL opens the user's Personal HQ, where the quests that run in its
+	// Quests panel start; "" when there is no HQ. The server passes it in so
+	// this package does not need to know how a workspace route is built.
+	HQQuestsURL string
 }
+
+// hqQuestsLink opens the HQ's Quests panel on path, or is "" without an HQ.
+func hqQuestsLink(ctx MissionContext, path string) string {
+	base := strings.TrimSpace(ctx.HQQuestsURL)
+	if base == "" {
+		return ""
+	}
+	separator := "?"
+	if strings.Contains(base, "?") {
+		separator = "&"
+	}
+	return base + separator + "quests=" + path
+}
+
+// notesApply reports whether the notes quests apply: the person did not say
+// they keep no notes.
+func notesApply(ctx MissionContext) bool { return !ctx.NotesDeclined }
+
+// notesWritableApply reports whether the first-week quests apply: notes apply,
+// and they are in a folder Ori writes to.
+func notesWritableApply(ctx MissionContext) bool { return notesApply(ctx) && !ctx.NotesNotOris }
 
 // MissionWorkspace identifies a workspace a mission points at.
 type MissionWorkspace struct {
@@ -263,6 +317,15 @@ type Quest struct {
 	// Resolve, when set, fills the card's title, why, and action from per-user
 	// state at status time. See MissionContext.
 	Resolve func(MissionContext) MissionPresentation
+	// Section is the part of the Quests list the quest is shown in. Empty on a
+	// featured quest means SectionFirsts.
+	Section QuestSection
+	// Applies, when set, reports whether the quest can apply to this person at
+	// all, from per-user state read at status time. One that cannot is left out
+	// of the list and its counts (FR5) until it can, unless it is already done.
+	// This is never stored: "cannot apply" is worked out on every read, and
+	// the persisted skipped state means only "put off" (FR6).
+	Applies func(MissionContext) bool
 }
 
 // LockedAction names what opens a lock: Kind is a stable word the browser maps
@@ -338,19 +401,31 @@ const GuidedBuildHQActionURL = "/?quest=build-hq"
 // PersonalAssistantGraph.
 func PersonalAssistantQuests() []Quest { return PersonalAssistantGraph().Quests }
 
-// PersonalAssistantGraph returns the personal-assistant cohort's graph.
+// The lock reasons the Quests list shows under a locked row (FR4).
+const (
+	lockedAfterHQ     = "After you build your HQ"
+	lockedAfterNotes  = "After you set up your notes"
+	lockedAfterFolder = "After you show a folder"
+)
+
+// buildHQFix is the one button that opens the HQ lock.
+func buildHQFix() *LockedAction {
+	return &LockedAction{Kind: LockedActionHQCard, Label: "Build My HQ"}
+}
+
+// PersonalAssistantGraph returns the personal-assistant cohort's graph: the
+// Quests list's "Things to try" section.
 //
-// Two tiers present five missions. "Starter" is the folder story: Meet your
-// assistant, Show your assistant a folder, See what your assistant found.
-// "Daily loop" follows once Starter is resolved: Connect one source, Read your
-// first Daily Brief. Every other quest is retired from presentation, but
-// still detects and records real actions and backfill, preserving existing
-// installs' history.
+// One tier holds every first, in list order, so no quest waits on another's
+// tier: a first is locked only by what it really needs (FR4), the hire, the
+// HQ, the notes folder or a shown folder. Every other quest is retired from
+// presentation, but still detects and records real actions and backfill,
+// preserving existing installs' history.
 //
 // Two built-in quests are dropped from this graph only. Plan my first day is
 // now one branch of Connect one source, and Create your first workspace is
-// what Mission 02 does. Their persisted completions stay harmlessly in place.
-// BuiltinGraph is unchanged for any non-cohort caller.
+// what Show your assistant a folder does. Their persisted completions stay
+// harmlessly in place. BuiltinGraph is unchanged for any non-cohort caller.
 func PersonalAssistantGraph() Graph {
 	builtin := map[string]Quest{}
 	for _, q := range BuiltinQuests() {
@@ -374,6 +449,7 @@ func PersonalAssistantGraph() Graph {
 	quests := []Quest{
 		{
 			ID: MeetAssistantQuestID, Tier: 1, Featured: true, Order: 1, Optional: false,
+			Section:     SectionFirsts,
 			Title:       "Meet your assistant",
 			Why:         "Your assistant is the one agent that owns your ongoing work. Make them yours.",
 			ActionURL:   MeetAssistantActionURL,
@@ -385,10 +461,13 @@ func PersonalAssistantGraph() Graph {
 		buildHQ,
 		{
 			ID: SecondBrainQuestID, Tier: 1, Featured: true, Order: 2, Optional: true,
+			Section: SectionFirsts,
+			// Someone who said they keep no notes is not asked again (FR5).
+			Applies: notesApply,
 			// The notes are read into the HQ, so the HQ comes first.
 			LockedUntil:  BuildHQQuestID,
-			LockedReason: "Build your HQ first",
-			LockedAction: &LockedAction{Kind: LockedActionHQCard, Label: "Build My HQ"},
+			LockedReason: lockedAfterHQ,
+			LockedAction: buildHQFix(),
 			Title:        "Set up your notes",
 			Why:          "Ori keeps what it learns, people, projects and your journal, in plain Markdown you own.",
 			ActionURL:    SecondBrainActionURL,
@@ -401,13 +480,14 @@ func PersonalAssistantGraph() Graph {
 		},
 		{
 			ID: ShowFolderQuestID, Tier: 1, Featured: true, Order: 3, Optional: true,
+			Section: SectionFirsts,
 			// Every folder path needs the user's HQ (the assistant keeps what it
 			// learns there), and only a real build opens the lock: deferring the
 			// HQ card with Not now leaves it. Building the HQ needs the hire, so
 			// this also covers waiting for Meet your assistant.
 			LockedUntil:  BuildHQQuestID,
-			LockedReason: "Build your HQ first",
-			LockedAction: &LockedAction{Kind: LockedActionHQCard, Label: "Build My HQ"},
+			LockedReason: lockedAfterHQ,
+			LockedAction: buildHQFix(),
 			Title:        "Show your assistant a folder",
 			Why:          "Point Ori at a folder and it will tell you what it can do with it.",
 			ActionURL:    ShowFolderActionURL,
@@ -426,11 +506,13 @@ func PersonalAssistantGraph() Graph {
 		},
 		{
 			ID: FolderFirstLookQuestID, Tier: 1, Featured: true, Order: 4, Optional: true,
+			Section: SectionFirsts,
 			// Waits on the folder itself: there is nothing to look at before
 			// one is shown. A skipped Show a folder keeps it locked.
-			LockedUntil: ShowFolderQuestID,
-			Title:       "See what your assistant found",
-			Why:         folderFirstLookWhy,
+			LockedUntil:  ShowFolderQuestID,
+			LockedReason: lockedAfterFolder,
+			Title:        "See what your assistant found",
+			Why:          folderFirstLookWhy,
 			// The static action is the fallback for a user with no folder
 			// workspace yet (a tidy completes Show a folder without one):
 			// showing a project folder is what seeds a first look.
@@ -443,9 +525,13 @@ func PersonalAssistantGraph() Graph {
 			Resolve:   resolveFolderFirstLook,
 		},
 		{
-			// The Daily loop tier: it opens once every Starter mission is
-			// resolved, which is also what waiting for the hire means.
-			ID: ConnectSourceQuestID, Tier: 2, Featured: true, Order: 5, Optional: true,
+			// Every branch feeds the Daily Brief in the HQ, and the plan branch
+			// opens only for an assistant whose HQ is built.
+			ID: ConnectSourceQuestID, Tier: 1, Featured: true, Order: 5, Optional: true,
+			Section:      SectionFirsts,
+			LockedUntil:  BuildHQQuestID,
+			LockedReason: lockedAfterHQ,
+			LockedAction: buildHQFix(),
 			// The static copy is the plan branch, the fallback for every focus.
 			Title:       "Plan my first day",
 			Why:         "Give your assistant today's priorities and commitments so it can prepare a useful Daily Brief.",
@@ -462,9 +548,14 @@ func PersonalAssistantGraph() Graph {
 			Resolve: resolveConnectSource,
 		},
 		{
-			ID: FirstBriefQuestID, Tier: 2, Featured: true, Order: 6, Optional: true,
-			Title: "Read your first Daily Brief",
-			Why:   firstBriefWhy,
+			ID: FirstBriefQuestID, Tier: 1, Featured: true, Order: 6, Optional: true,
+			Section: SectionFirsts,
+			// The brief is read in the HQ's Daily Brief station.
+			LockedUntil:  BuildHQQuestID,
+			LockedReason: lockedAfterHQ,
+			LockedAction: buildHQFix(),
+			Title:        "Read your first Daily Brief",
+			Why:          firstBriefWhy,
 			// The static link is the fallback for a user with no Personal HQ:
 			// the assistant drawer, where building one starts. With an HQ,
 			// Resolve points the button at the Daily Brief station.
@@ -477,12 +568,13 @@ func PersonalAssistantGraph() Graph {
 		},
 		{
 			// The second brain's first week. All three are optional and wait for the
-			// notes folder; one that cannot be reached (a declined ask, or a vault
-			// the user connected, which Ori never writes to) is skipped by the
-			// server, so it never keeps the tier open.
-			ID: CaptureFirstNoteQuestID, Tier: 2, Featured: true, Order: 7, Optional: true,
+			// notes folder. They cannot apply after a declined ask, or to a vault
+			// the user connected, which Ori never writes to (FR5).
+			ID: CaptureFirstNoteQuestID, Tier: 1, Featured: true, Order: 7, Optional: true,
+			Section:      SectionFirsts,
+			Applies:      notesWritableApply,
 			LockedUntil:  SecondBrainQuestID,
-			LockedReason: "Set up your notes first",
+			LockedReason: lockedAfterNotes,
 			Title:        "Capture your first note",
 			Why:          "Tell your assistant something to remember and it lands in your Inbox, a note you can open in Obsidian.",
 			ActionURL:    SecondBrainActionURL,
@@ -490,9 +582,11 @@ func PersonalAssistantGraph() Graph {
 			Satisfied:    func(s Snapshot) bool { return s.SecondBrainCaptured },
 		},
 		{
-			ID: SaveFirstJournalQuestID, Tier: 2, Featured: true, Order: 8, Optional: true,
+			ID: SaveFirstJournalQuestID, Tier: 1, Featured: true, Order: 8, Optional: true,
+			Section:      SectionFirsts,
+			Applies:      notesWritableApply,
 			LockedUntil:  SecondBrainQuestID,
-			LockedReason: "Set up your notes first",
+			LockedReason: lockedAfterNotes,
 			Title:        "Save your first Journal",
 			Why:          "A saved Journal is copied to today's note in your notes folder.",
 			ActionURL:    FirstBriefFallbackURL,
@@ -500,17 +594,52 @@ func PersonalAssistantGraph() Graph {
 			Satisfied:    func(s Snapshot) bool { return s.SecondBrainJournaled },
 		},
 		{
-			ID: GiveProjectQuestID, Tier: 2, Featured: true, Order: 9, Optional: true,
+			ID: GiveProjectQuestID, Tier: 1, Featured: true, Order: 9, Optional: true,
+			Section:      SectionFirsts,
+			Applies:      notesWritableApply,
 			LockedUntil:  SecondBrainQuestID,
-			LockedReason: "Set up your notes first",
+			LockedReason: lockedAfterNotes,
 			Title:        "Give Ori a project",
 			Why:          "A workspace, or the project you tell Ori about, becomes a note in Projects that you can turn into a workspace.",
 			ActionURL:    SecondBrainProjectActionURL,
 			ActionLabel:  "Tell Ori your project",
 			Satisfied:    func(s Snapshot) bool { return s.SecondBrainProject },
 		},
-		// Retired objectives sit on tier 3 or later, so they never affect which
-		// of the two visible tiers is current.
+		{
+			// Runs inside the HQ's Quests panel, so it waits for the HQ; from Home
+			// its link opens the HQ with the panel on the scan (FR13). No Satisfied:
+			// nothing on record says a review was ever saved before this quest.
+			ID: ScanRecentAppsQuestID, Tier: 1, Featured: true, Order: 10, Optional: true,
+			Section:      SectionFirsts,
+			Applies:      func(ctx MissionContext) bool { return !ctx.RecentAppsUnavailable },
+			LockedUntil:  BuildHQQuestID,
+			LockedReason: lockedAfterHQ,
+			LockedAction: buildHQFix(),
+			Title:        "Scan recent apps",
+			Why:          "Ori lists the apps you used this week on this computer, and you choose which to keep in your profile.",
+			ActionLabel:  "Start",
+			Resolve: func(ctx MissionContext) MissionPresentation {
+				return MissionPresentation{ActionURL: hqQuestsLink(ctx, HQQuestsPathApps)}
+			},
+		},
+		{
+			ID: AddWeatherQuestID, Tier: 1, Featured: true, Order: 11, Optional: true,
+			Section:      SectionFirsts,
+			Applies:      func(ctx MissionContext) bool { return !ctx.WeatherUnavailable },
+			LockedUntil:  BuildHQQuestID,
+			LockedReason: lockedAfterHQ,
+			LockedAction: buildHQFix(),
+			Title:        "Add weather to your Daily Brief",
+			Why:          "A daily forecast, or a heads-up when rain is due while you're out.",
+			ActionLabel:  "Start",
+			// An install whose brief already has weather is grandfathered.
+			Satisfied: func(s Snapshot) bool { return s.BriefWeatherOn },
+			Resolve: func(ctx MissionContext) MissionPresentation {
+				return MissionPresentation{ActionURL: hqQuestsLink(ctx, HQQuestsPathWeather)}
+			},
+		},
+		// Retired objectives sit on tier 3 or later, so they never affect the
+		// visible tier.
 		retier("t1-first-message", 3),
 		retier("t1-personalize", 3),
 		retier("t2-create-note", 3),
@@ -524,9 +653,8 @@ func PersonalAssistantGraph() Graph {
 	}
 
 	names := builtinTierNames()
-	names[1] = "Starter"
-	names[2] = "Daily loop"
-	return Graph{Quests: quests, TierNames: names, TotalTiers: 2}
+	names[1] = "Things to try"
+	return Graph{Quests: quests, TierNames: names, TotalTiers: 1}
 }
 
 // resolveSecondBrain names the vault Ori found on the mission card (FR34).
