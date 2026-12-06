@@ -180,33 +180,50 @@ a linked folder):
   Filing's own review for that folder; nothing is scanned or moved until you
   allow it there. **Projects inside** lists the project folders found, each with
   **Set up <name>**, which opens its own hire card.
-- **Many projects, the workspace's only folder:** **Make this workspace
-  <folder>'s place**, chosen by default and shown as one picture instead of a
-  list: the workspace **Now** (its name, its lead, and the folder inside it as
-  a linked folder) and **After** (the folder as its own). Under the picture,
-  **Rename it <folder>**, ticked, shown only when the names differ; the After
-  side shows the names the tick gives (the workspace's, and "<folder> Manager"
-  when the lead is the workspace's own Manager with its default name) and
-  follows the tick. Three marks say "<lead> stays in charge", "Nothing moved,
-  copied or read" and what agents can do there ("Agents can still change
-  files" or "Agents can still only read it"). The button is **Make <workspace>
-  its place**: the folder becomes this workspace's anchored folder, the
-  workspace keeps its notes, tickets, conversations, Memory, stored files,
-  lead and the access its link had, nothing is created or looked at again, and
-  the same card shows the workspace's own report with Ori's default plan ("This
-  is Ori's default plan. **Look further** asks <lead> for its own."). With the
-  rename ticked the address follows the new name; a rename that fails is said
-  in one sentence and the folder stays the place. **Set it up** then runs the
-  group or Home step in this workspace; while one of its tickets runs or waits
-  for a choice, the report names it and the step does not start. Where both are
-  offered, the two shapes sit side by side above the plan (**A group**, "One
+- **Many projects, the workspace's only folder:** one plan under one button,
+  headed **Set up the <count> <projects> in <folder>** with the reason in sight
+  ("As a linked folder, its 8 songs get no workspaces of their own. As this
+  workspace's work folder, they can."). Its first step is **Make <folder> this
+  workspace's work folder**, always in (its box is ticked and locked): the
+  folder becomes this workspace's anchored folder, the workspace keeps its
+  notes, tickets, conversations, Memory, stored files, lead and the access its
+  link had, and nothing is created or looked at again. Under it, **Rename this
+  workspace <folder> and its manager <folder> Manager**, ticked, shown only
+  when the names differ (the manager only when the lead is the workspace's own
+  Manager with its default name), and two marks: "<lead> stays in charge" and
+  what agents can do there ("Agents can still change files" or "Agents can
+  still only read it"). The steps after it are the plan Ori would show for the
+  workspace once the folder is its own, numbered on from 2 in the order they
+  run: the app's tools are installed and connected, then the group or Home is
+  built. Above the list the two shapes sit side by side (**A group**, "One
   workspace per song", and the Home, "One shelf for every song"), the chosen
-  one marked and the other one press away; choosing the Home adds its plugin
-  to the install list. The group step is drawn as the group with one tile per
-  workspace it makes; during the run each tile follows its own workspace, and
-  once it is over the tiles stay, each one opening the workspace it made.
+  one marked and the other one press away; the one in Ori's own plan carries
+  **Recommended** whichever is chosen. For a folder of an app's projects that
+  is the Home, whether or not you have one yet; its plugins join the install
+  list. Each shape is drawn in its step: the group with one tile per workspace
+  it makes, the Home with the folder on its shelf and a mark per project it
+  lists ("8 songs on its shelf"). The plan ends on one note, "Nothing in
+  <folder> is moved, copied or read." Unticking the rename, taking the other
+  shape or unticking a step asks for the plan again, so the names in it and the
+  button ("Install plugins & set up", or "Set it up" when nothing is installed)
+  are always those of the plan the press confirms.
+  One press does both: the folder becomes the work folder and the plan starts,
+  and the card follows the run on the workspace's own report (at the new
+  address when it was renamed). What can be known beforehand is checked before
+  anything changes: a plan that changed since it was shown, or one of the
+  workspace's tickets running or waiting for a choice while the plan holds the
+  group or Home step (the report names it above the button), refuses the press
+  with the folder still linked. Once the folder is the work folder nothing is
+  undone: if the rename fails, or setting up cannot start after all, the same
+  card shows the workspace's own report with the plan to confirm, on the steps
+  you had ticked, and one sentence saying where things stand. During the run
+  each group tile follows its own workspace, and once it is over the tiles
+  stay, each one opening the workspace it made.
+  A report from before this plan was sent with it shows the earlier card: the
+  step alone as one picture (the workspace **Now** and **After**), the button
+  **Make it <workspace>'s work folder**, and **Set it up** as a second press.
 - **Many projects, the workspace links other folders** (or chosen under
-  **Other ways to set this up**): **Give <folder> a place of its own**, whose
+  **Other ways to set this up**): **Give <folder> a workspace of its own**, whose
   line is "Creates a workspace named <name>. You choose its manager next." The
   button is **Create its own workspace…**, which opens the hire card ("Hire &
   build gives <folder> a workspace of its own. <workspace> keeps a read-only
@@ -218,9 +235,11 @@ a linked folder):
   with nothing looked at again. This workspace's link becomes read only, its
   building reads **Has its own workspace**, and its report becomes a receipt
   with **Open <name>**.
-- Becoming, a place of its own and an app's tools here exclude one another;
-  choosing one sets the others aside. Where the hire card is not available (no
-  Personal HQ), neither place is offered.
+- Becoming the work folder, a workspace of its own and an app's tools for the
+  folder as a link exclude one another; choosing one under **Other ways to set
+  this up** sets the others aside, and the plan that follows becoming with
+  them. Where the hire card is not available (no Personal HQ), neither is
+  offered.
 
 Every report whose look left a sentence about the folder also offers
 **Remember what <folder> is**, ticked, with the sentence under it. **Set it
