@@ -28,6 +28,7 @@ const (
 // View is what the card, Needs you, the tile and the workspace page show.
 // Every string names folders by name and never by path.
 type View struct {
+	HomeFirst   bool   `json:"home_first,omitempty"`
 	WorkspaceID string `json:"workspace_id"`
 	// Link names the linked folder this report is for; empty for the
 	// workspace's own folder. A card is identified by both.
@@ -293,6 +294,7 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 		return s.linkedViewOf(ctx, rec)
 	}
 	v := View{
+		HomeFirst:   s.musicHomeFirst(rec),
 		WorkspaceID: rec.WorkspaceID, OriginHomeID: rec.OriginHomeID, WorkspaceName: rec.WorkspaceName, FolderName: rec.FolderName,
 		AgentName: rec.AgentName, TicketID: rec.TicketID, Brief: rec.Brief, State: rec.State,
 		Progress: rec.Progress, Setup: rec.Setup, Failure: rec.Failure, UpdatedAt: rec.UpdatedAt,

@@ -1384,6 +1384,9 @@ func registerPersonalAssistantRoutes(mux *http.ServeMux, s *Server) {
 		// Hire an agent for <folder>: a server-held choice token, never a path.
 		if s.Handlers.FolderAgent != nil {
 			const folderAgent = "/api/personal-assistant/folder-agent"
+			for _, suffix := range []string{"/{workspaceID}", "/{workspaceID}/links/{linkID}"} {
+				mux.HandleFunc("POST "+folderAgent+suffix+"/music-home/{decision}", s.Handlers.FolderAgent.HomeChoice)
+			}
 			mux.HandleFunc("GET "+folderAgent, s.Handlers.FolderAgent.List)
 			mux.HandleFunc("POST "+folderAgent+"/choose", s.Handlers.FolderAgent.Choose)
 			mux.HandleFunc("POST "+folderAgent+"/start", s.Handlers.FolderAgent.Start)

@@ -454,7 +454,7 @@ func (s *Service) BecomeThenSetUp(ctx context.Context, owner string, key RecordK
 			}
 			preview.HireEdits = edits
 			plan := BuildPlan(preview, req.Selected)
-			if plan.Digest != req.PlanDigest {
+			if s.legacyHomeChoice(rec, plan) || plan.Digest != req.PlanDigest {
 				return View{}, personalassistant.ErrFolderPlanChanged
 			}
 			if sentence := s.ticketOpen(key.WorkspaceID, plan); sentence != "" {

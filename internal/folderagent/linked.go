@@ -355,6 +355,7 @@ func linkedPlanAllowed(plan Plan) bool {
 // premise, songs or goal offer, station offer, landing or first ticket.
 func (s *Service) linkedViewOf(ctx context.Context, rec *Record) View {
 	v := View{
+		HomeFirst:   s.musicHomeFirst(rec),
 		WorkspaceID: rec.WorkspaceID, Link: rec.Link, WorkspaceName: rec.WorkspaceName, FolderName: rec.FolderName,
 		AgentName: rec.AgentName, TicketID: rec.TicketID, Brief: rec.Brief, State: rec.State,
 		Progress: rec.Progress, Setup: rec.Setup, Failure: rec.Failure, UpdatedAt: rec.UpdatedAt,

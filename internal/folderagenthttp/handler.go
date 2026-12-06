@@ -29,6 +29,7 @@ func fail(w http.ResponseWriter, status int, sentence string) {
 
 // Handler serves the folder agent endpoints.
 type Handler struct {
+	homeChoices HomeChoices
 	service     *folderagent.Service
 	currentUser func(ctx context.Context) (string, error)
 }
