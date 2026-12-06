@@ -175,7 +175,9 @@ func (b *ServerBuilder) scanMilestoneEvidence() milestoneEvidence {
 					evidence.agentDone++
 				}
 			}
-			if task.ScheduleEnabled && task.Schedule != nil {
+			// A schedule set up before, on or off now: a one-time schedule
+			// turns itself off once it has run.
+			if task.Schedule != nil {
 				evidence.scheduled++
 			}
 		}

@@ -281,15 +281,16 @@ func TestRecordedMilestones_RealServerReachesWhatPublishesNoEvent(t *testing.T) 
 // An existing profile that had already done the recorded actions shows them
 // reached when milestones ship and is paid nothing for them (D14, FR44): two
 // agents in a workspace, a ticket an agent finished, a scheduled ticket and a
-// memory entry, all found by the one-time startup pass.
+// memory entry, all found by the one-time startup pass. The schedule is a
+// one-time one that already ran, which turns itself off: it was still set up.
 func TestRecordedMilestones_RealServerUpgradeShowsThePastReachedUnpaid(t *testing.T) {
 	builder, _ := newDailyBriefTestServer(t)
 	saveTeam(t, builder, "team", []string{"Lead", "Writer"},
 		workspace.Task{ID: "done", Description: "Finished", To: "Writer", Status: workspace.TaskStatusCompleted},
 		workspace.Task{
 			ID: "digest", Description: "Morning digest", To: "Writer", Status: workspace.TaskStatusPending,
-			Schedule:        &workspace.ScheduleConfig{Type: workspace.ScheduleDaily, TimeOfDay: "08:00"},
-			ScheduleEnabled: true,
+			Schedule:        &workspace.ScheduleConfig{Type: workspace.ScheduleOnce},
+			ScheduleEnabled: false, ExecutionCount: 1,
 		})
 	if err := workspace.NewMemoryStore(builder.workspaceFileStore).Append("team", workspace.MemoryEntry{
 		Type: "fact", Date: "2026-11-02", Provenance: "user", Text: "Reviews go out on Fridays",
