@@ -5,6 +5,7 @@
 // tools); this module only lays them out.
 
 import { filingStationOffer, hasStationContext, stationPile } from './filing-station-offer.js';
+import { renderHomeChoice } from './music-home-review.js';
 import { documentsOrganizationOffer } from './documents-organization.js';
 
 import { renderHireDraftEditor } from './folder-agent-hire-editor.js';
@@ -3198,8 +3199,13 @@ export function renderFolderAgentReport(
       copy.replaceChildren();
       status.textContent = '';
       title.textContent = payload.title || 'Music Production Home';
-      for (const line of payload.lines || []) copy.append(el(doc, 'p', '', line));
-      if (payload.notice) status.textContent = payload.notice;
+      try {
+        renderHomeChoice(doc, copy, payload, cardWindow(doc)?.PluginLifecycle);
+      } catch (error) {
+        button('Back', redraw);
+        throw error;
+      }
+      if (payload.notice && !payload.sections) status.textContent = payload.notice;
       if (/^music-source-[0-9a-f-]{36}$/.test(payload.folder_offer || '')) {
         try {
           cardWindow(doc)?.sessionStorage?.setItem(
@@ -3224,14 +3230,6 @@ export function renderFolderAgentReport(
         const link = el(doc, 'a', 'btn btn-primary btn-sm', 'Open Home');
         link.href = payload.route;
         actions.append(link);
-      }
-      if (payload.plugin_disclosure) {
-        const draw = cardWindow(doc)?.PluginLifecycle?.renderTrustReport;
-        if (typeof draw !== 'function') {
-          button('Back', redraw);
-          throw new Error('The plugin review could not load. Reopen Home setup to try again.');
-        }
-        copy.append(draw(payload.plugin_disclosure));
       }
       if (payload.token && payload.action)
         button(
@@ -3272,14 +3270,12 @@ export function renderFolderAgentReport(
         doc,
         'p',
         'folder-agent-card__note',
-        'No song workspaces will be created. Your music files stay where they are.'
+        existing
+          ? 'Your music files stay where they are.'
+          : 'You’ll see what changes before you confirm.'
       )
     );
-    const start = button(
-      existing ? 'Review adding folder' : 'Review Home setup',
-      () => review(''),
-      true
-    );
+    const start = button(existing ? 'Review adding folder' : 'Start setup', () => review(''), true);
     button('Not now', () => {
       copy.textContent = 'No changes made. You can review Home setup later.';
       actions.replaceChildren(start);

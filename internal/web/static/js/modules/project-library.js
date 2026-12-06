@@ -113,7 +113,7 @@ function label(value) {
   return String(value == null || value === '' ? 'Unknown' : value).replaceAll('_', ' ');
 }
 
-function operationKey(action) {
+export function operationKey(action) {
   return `library-${action}-${globalThis.crypto.randomUUID()}`;
 }
 
@@ -6025,7 +6025,12 @@ export class ProjectLibraryPanel {
     rootID,
     trigger,
     scopeID = '',
-    { confirmed = false, includeSubfolders = Boolean(this.shelfView && this.musicHandoff) } = {}
+    {
+      confirmed = false,
+      includeSubfolders = Boolean(this.shelfView && this.musicHandoff),
+      reviewTree,
+      openPicker = true
+    } = {}
   ) {
     // The one-click Rescan keeps its shallow consent. Nested discovery always
     // has its own server-bound review; a narrower choice stays narrow.
@@ -6063,29 +6068,31 @@ export class ProjectLibraryPanel {
     }
     if (
       !confirmed &&
-      !(await this.confirm(
-        tree
-          ? 'Find projects in this folder and its subfolders?'
-          : scopeID
-            ? 'Scan this selected folder once?'
-            : 'Scan this discovery folder once?',
-        [
-          review.root_path,
-          ...(scopeID ? [review.relative_folder] : []),
-          review.scope,
-          ...(tree
-            ? [
-                'Your Home manager can recommend songs for the Map. You choose which get workspaces; the scan creates none.'
-              ]
-            : []),
-          `At most ${review.max_entries} entries. Partial or skipped coverage will remain visible.`,
-          ...(review.interrupts_prior_scan
-            ? ['This also marks an interrupted prior scan as interrupted.']
-            : [])
-        ],
-        tree ? 'Scan folder and subfolders' : 'Scan metadata',
-        trigger
-      ))
+      !(tree && reviewTree
+        ? await reviewTree(review)
+        : await this.confirm(
+            tree
+              ? 'Find projects in this folder and its subfolders?'
+              : scopeID
+                ? 'Scan this selected folder once?'
+                : 'Scan this discovery folder once?',
+            [
+              review.root_path,
+              ...(scopeID ? [review.relative_folder] : []),
+              review.scope,
+              ...(tree
+                ? [
+                    'Your Home manager can recommend songs for the Map. You choose which get workspaces; the scan creates none.'
+                  ]
+                : []),
+              `At most ${review.max_entries} entries. Partial or skipped coverage will remain visible.`,
+              ...(review.interrupts_prior_scan
+                ? ['This also marks an interrupted prior scan as interrupted.']
+                : [])
+            ],
+            tree ? 'Scan folder and subfolders' : 'Scan metadata',
+            trigger
+          ))
     ) {
       await this.refresh(); // The inert review still advances the Home document revision.
       this.status('Scan canceled. The folder was not read.');
@@ -6126,7 +6133,7 @@ export class ProjectLibraryPanel {
     this.status(
       `${label(receipt.status)} scan · ${receipt.entries_seen} entries seen · ${receipt.skipped_links + receipt.skipped_other} skipped${receipt.partial_reason ? ` · ${receipt.partial_reason}` : ''}.`
     );
-    if (tree && (receipt.status === 'complete' || receipt.status === 'partial'))
+    if (tree && openPicker && (receipt.status === 'complete' || receipt.status === 'partial'))
       this.openSetupSheet(trigger, '', rootID);
     return receipt;
   }

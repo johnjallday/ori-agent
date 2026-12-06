@@ -48,10 +48,18 @@
              mounts say. Every module keeps running; other pages are untouched. -->
         <div id="workspaceTopMounts" class="workspace-top-mounts">
         {{if .Extra.SongShelf}}
-        <div id="musicHomeMapFolder" hidden>
-          <button type="button" class="modern-btn modern-btn-secondary" aria-haspopup="dialog" hidden>Review folder</button>
-          <span role="status" tabindex="-1"></span>
-        </div>
+        <section id="musicHomeMapFolder" hidden aria-labelledby="musicFolderTitle">
+          <small>Music Production Home · Song shelf</small>
+          <h2 id="musicFolderTitle" tabindex="-1"></h2>
+          <p data-folder-path></p><p data-folder-copy></p>
+          <details hidden><summary>Scan details</summary><p data-folder-details></p></details>
+          <div class="music-folder-actions">
+            <button type="button" data-folder-later class="modern-btn modern-btn-secondary">Not now</button>
+            <button type="button" data-folder-action class="modern-btn modern-btn-primary"></button>
+            <a href="/workspaces/{{.Extra.WorkspaceSlug}}" data-folder-shelf class="modern-btn modern-btn-primary" hidden>View song shelf</a>
+          </div>
+          <p role="status"></p>
+        </section>
         {{end}}
         {{if .Extra.FolderSearchReady}}
         <nav id="workspaceSearchLocations" aria-label="Search linked folders in Files" hidden></nav>

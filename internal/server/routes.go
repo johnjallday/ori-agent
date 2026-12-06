@@ -973,6 +973,7 @@ func registerSessionRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/initialize/review", s.Handlers.Session.ReviewAssistantLibraryInitialize)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/initialize/commit", s.Handlers.Session.CommitAssistantLibraryInitialize)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/roots/pick", s.Handlers.Session.PickAssistantLibraryRoot)
+		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/library/folder-offers/{offerID}", s.Handlers.Session.ShowConvertedFolderOffer)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/roots/pick-offer", s.Handlers.Session.PickAssistantLibraryOfferRoot)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/roots/review", s.Handlers.Session.ReviewAssistantLibraryRoot)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/roots/commit", s.Handlers.Session.CommitAssistantLibraryRoot)

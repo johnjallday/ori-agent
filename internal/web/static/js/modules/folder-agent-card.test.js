@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { renderHomeChoice } from './music-home-review.js';
 import { documentsOrganizationOffer } from './documents-organization.js';
 
 import {
@@ -190,7 +191,7 @@ test('plugin confirmation shows disclosure and retries from review, never by rep
         ok
           ? {
               token: 'abc',
-              action: 'Download and enable Music Project Management',
+              action: 'Install plugin',
               plugin_disclosure: report
             }
           : { error: 'Plugin unavailable' }
@@ -204,9 +205,9 @@ test('plugin confirmation shows disclosure and retries from review, never by rep
       .querySelectorAll('button')
       .find(b => b.textContent === label)
       .listeners.click();
-  await click('Review Home setup');
+  await click('Start setup');
   assert.ok(card.querySelector('details'));
-  await click('Download and enable Music Project Management');
+  await click('Install plugin');
   assert.equal(text(card, '.folder-agent-card__note'), 'Plugin unavailable');
   await click('Review again');
   assert.deepEqual(calls, [
@@ -214,6 +215,43 @@ test('plugin confirmation shows disclosure and retries from review, never by rep
     ['confirm', { review_token: 'abc' }],
     ['review', {}]
   ]);
+});
+
+test('song sheet preview is illustrative; permissions and warnings stay outside Plugin details', () => {
+  const doc = stubDocument();
+  const plain = {
+    dashboard: { fileTree: { columns: ['Tempo', 'Tracks'] } },
+    mcpCommands: [],
+    services: [],
+    artifacts: [],
+    scopes: [],
+    unsupported: [],
+    warnings: [],
+    surfaces: [],
+    capabilities: []
+  };
+  for (const warning of [false, true]) {
+    const copy = doc.createElement('div');
+    const report = doc.createElement('aside');
+    const choice = {
+      plugin_disclosure: {},
+      source: 'https://github.com/example/music#sha=reviewed',
+      version: '1.2.3'
+    };
+    renderHomeChoice(doc, copy, choice, {
+      trustModel: () => ({ ...plain, warnings: warning ? ['Review access'] : [] }),
+      renderTrustReport: () => report
+    });
+    assert.ok(copy.querySelector('table'));
+    assert.ok(copy.all().some(n => n.textContent === 'Example song'));
+    assert.ok(
+      copy
+        .querySelector('details')
+        .all()
+        .some(n => n.textContent.includes(choice.source))
+    );
+    assert.equal(report.parentElement, warning ? copy : copy.querySelector('details'));
+  }
 });
 
 const reported = (overrides = {}) => ({

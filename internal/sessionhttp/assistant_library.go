@@ -475,7 +475,9 @@ func (h *Handler) ListAssistantLibraryRoots(w http.ResponseWriter, r *http.Reque
 		}
 		rows = append(rows, row)
 	}
+	treeScope, treeLimit := projectlibrary.TreeScanDisclosure(station.GetAssistantProgramState().GetSongDetailsConsent())
 	_ = orihttp.RespondSuccess(w, map[string]any{"initialized": true, "revision": doc.Revision,
+		"tree_scan_scope": treeScope, "tree_scan_limit": treeLimit,
 		"total_roots": len(doc.Roots), "roots": rows, "formats": folderdigest.ProjectFormatOptions(), "next_offset": func() int {
 			if offset+len(rows) < len(doc.Roots) {
 				return offset + len(rows)

@@ -46,6 +46,22 @@ const (
 	ScanScopeSongNames   = "selected folder and immediate child names/project markers, and each project's tempo, length, track count, track names, markers and regions (no other file contents)"
 )
 
+func scanReadScope(consent *workspace.SongDetailsConsent) string {
+	if consent.CoversNames() {
+		return ScanScopeSongNames
+	}
+	if consent.Active() {
+		return ScanScopeSongDetails
+	}
+	return ScanScopeNamesOnly
+}
+
+// TreeScanDisclosure describes the same review before the owner presses Find songs.
+// Reading it is inert. Only the fresh review token can authorize a scan.
+func TreeScanDisclosure(consent *workspace.SongDetailsConsent) (string, int) {
+	return strings.Replace(scanReadScope(consent), "selected folder and immediate child", "selected folder and subfolders (up to "+strconv.Itoa(treeDepthLimit)+" levels; skips hidden folders, backups and links):", 1), scanEntryLimit
+}
+
 // ScanScopeKnown says a review's disclosed scope is one of the three the host
 // words, and agrees with whether the scan reads song details.
 func ScanScopeKnown(scope string, readsSongFacts bool) bool {
@@ -229,14 +245,14 @@ func (r *Roots) reviewScan(scope Scope, rootID, scopeID string, expected int64, 
 		RelativeFolder: relative, Scope: ScanScopeNamesOnly,
 		MaxEntries: scanEntryLimit, IncludesScan: true, InterruptsPriorScan: interrupts,
 		ExpiresAt: review.ExpiresAt, Revision: review.Revision}
-	if _, state, err := r.library.readSnapshot(scope); err == nil && state.GetSongDetailsConsent().Active() {
-		disclosed.Scope, disclosed.ReadsSongFacts = ScanScopeSongDetails, true
-		if state.GetSongDetailsConsent().CoversNames() {
-			disclosed.Scope = ScanScopeSongNames
-		}
+	_, state, err := r.library.readSnapshot(scope)
+	if err != nil {
+		return ScanReview{}, err
 	}
+	consent := state.GetSongDetailsConsent()
+	disclosed.Scope, disclosed.ReadsSongFacts = scanReadScope(consent), consent.Active()
 	if tree {
-		disclosed.Scope = strings.Replace(disclosed.Scope, "selected folder and immediate child", "selected folder and subfolders (up to "+strconv.Itoa(treeDepthLimit)+" levels; skips hidden folders, backups and links):", 1)
+		disclosed.Scope, disclosed.MaxEntries = TreeScanDisclosure(consent)
 	}
 	return disclosed, nil
 }

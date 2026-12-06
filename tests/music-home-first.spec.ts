@@ -87,7 +87,7 @@ test('review the same workspace, then set up one song or the eligible shelf toge
   const library = program + '/library';
   await installLocalCdn(page);
   await page.goto(home.route);
-  let review = page.getByRole('button', { name: 'Review Home setup', exact: true }).last();
+  let review = page.getByRole('button', { name: 'Start setup', exact: true }).last();
   if (!(await review.isVisible())) {
     const close = page.getByRole('button', { name: 'Close personal assistant', exact: true });
     if (await close.isVisible()) await close.click();
@@ -95,7 +95,7 @@ test('review the same workspace, then set up one song or the eligible shelf toge
   }
   review = page
     .locator('.folder-agent-card:visible')
-    .getByRole('button', { name: 'Review Home setup', exact: true })
+    .getByRole('button', { name: 'Start setup', exact: true })
     .last();
   await review.waitFor();
   const card = page
@@ -110,24 +110,27 @@ test('review the same workspace, then set up one song or the eligible shelf toge
         (p: { name: string }) => p.name === 'music-project-management'
       );
     const download = card.getByRole('button', {
-      name: 'Download and enable Music Project Management',
+      name: 'Install plugin',
       exact: true
     });
     await expect(download).toBeVisible({ timeout: 30_000 });
+    await expect(card.getByText('Example song', { exact: true })).toBeVisible();
+    await card.getByText('Plugin details', { exact: true }).click();
     await expect(card.locator('.plugin-trust-report')).toBeVisible();
+    await card.getByText('Plugin details', { exact: true }).click();
     await card.screenshot({ path: join(evidence, 'review-plugin.png') });
     await card.getByRole('button', { name: 'Not now', exact: true }).click();
     expect(await plugin()).toBeUndefined();
     await review.click();
     await download.click();
-    await expect(card).toContainText('Music Project Management is ready', { timeout: 60_000 });
+    await expect(card).toContainText('Plugin ready', { timeout: 60_000 });
     expect((await plugin()).enabled).toBe(true);
     expect((await get(program)).is_station).not.toBe(true);
   }
-  await expect(card).toContainText('Disconnect');
+  await expect(card).toContainText('Folder access will change');
   await card.screenshot({ path: join(evidence, 'review-home.png') });
   const confirmed = page.waitForResponse(r => r.url().endsWith('/music-home/confirm'));
-  await card.getByRole('button', { name: 'Disconnect folder and set up Home' }).click();
+  await card.getByRole('button', { name: 'Set up Home', exact: true }).click();
   const response = await confirmed;
   expect(response.ok()).toBe(true);
   const token = response.request().postDataJSON().review_token;
@@ -145,40 +148,28 @@ test('review the same workspace, then set up one song or the eligible shelf toge
   expect((await get(ticketURL)).state_history).toEqual(history);
   expect((await get(library + '/roots')).initialized).toBe(false);
   await expect(page).toHaveURL(url => url.searchParams.get('mode') === 'map');
-  const folderPrompt = page.getByRole('dialog', { name: 'Add Ori Music Demo to your song shelf?' });
-  await expect(folderPrompt).toBeVisible();
-  await folderPrompt.screenshot({ path: join(evidence, 'add-folder.png') });
-  await folderPrompt.getByRole('button', { name: 'Not now' }).click();
+  const folderCard = page.locator('#musicHomeMapFolder');
+  const step = (name: string) => folderCard.getByRole('button', { name, exact: true });
+  await expect(step('Start song shelf')).toBeVisible();
+  await folderCard.screenshot({ path: join(evidence, 'add-folder.png') });
+  await step('Not now').click();
   await page.reload();
-  const reviewFolder = page.getByRole('button', { name: 'Review folder: Ori Music Demo' });
-  await expect(reviewFolder).toBeVisible();
-  await expect(folderPrompt).toHaveCount(0);
+  await expect(step('Resume folder setup')).toBeVisible();
   expect((await get(library + '/roots')).initialized).toBe(false);
-  // The shelf shares the dismissal, but the review can be resumed on the Map.
   await page.getByRole('link', { name: 'Browse the song shelf' }).click();
-  await expect(reviewFolder).toBeVisible();
-  await expect(folderPrompt).toHaveCount(0);
-  await page.getByRole('link', { name: 'Map', exact: true }).click();
-  await reviewFolder.click();
-  const initialize = page.getByRole('dialog', { name: 'Start a Home project library?' });
-  await expect(page).toHaveURL(url => url.searchParams.get('mode') === 'map');
-  await initialize.getByRole('button', { name: 'Start library', exact: true }).click();
-  const connect = page.getByRole('dialog', { name: 'Connect this discovery folder?' });
-  await expect(connect).toContainText(path);
-  await connect.getByRole('button', { name: 'Connect folder' }).click();
-  await page
-    .getByRole('dialog', { name: 'Find projects in this folder and its subfolders?' })
-    .getByRole('button', { name: 'Cancel' })
-    .click();
-  const roots = await get(library + '/roots');
-  expect(roots.roots[0].last_scan).toBeFalsy();
-  await page.getByRole('link', { name: 'Browse the song shelf' }).click();
-  await expect(reviewFolder).toHaveCount(0);
-  await page.getByRole('button', { name: /Find songs in .*Ori Music Demo and subfolders/ }).click();
-  await page
-    .getByRole('dialog', { name: 'Find projects in this folder and its subfolders?' })
-    .getByRole('button', { name: 'Scan folder and subfolders' })
-    .click();
+  await page.getByRole('link', { name: 'Continue folder setup on the Map' }).click();
+  await step('Resume folder setup').click();
+  await step('Start song shelf').click();
+  await expect(folderCard).toContainText(path);
+  await step('Connect folder').click();
+  await step('Later').click();
+  expect((await get(library + '/roots')).roots[0].last_scan).toBeFalsy();
+  await page.reload();
+  await step('Resume folder setup').click();
+  await step('Find songs').click();
+  await expect(folderCard).toContainText('8 songs found');
+  await folderCard.getByRole('link', { name: 'View song shelf' }).click();
+  await page.getByRole('button', { name: 'Set up song workspaces', exact: true }).click();
   const sheet = page.locator(`[data-library-sheet="${home.id}"]`);
   const modal = page.locator('#specialistSetupJourneyModal');
   const install = modal.getByRole('button', { name: 'Install', exact: true });

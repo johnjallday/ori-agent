@@ -9,15 +9,33 @@ import (
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 )
 
+// HomeReviewSection groups human-readable consequences without encoding markup in API copy.
+type HomeReviewSection struct {
+	Heading string             `json:"heading"`
+	Lines   []string           `json:"lines,omitempty"`
+	People  []HomeReviewPerson `json:"people,omitempty"`
+}
+
+type HomeReviewPerson struct {
+	Name   string `json:"name"`
+	Change string `json:"change"`
+	Lead   bool   `json:"lead,omitempty"`
+}
+
 type HomeChoice struct {
-	PluginDisclosure any      `json:"plugin_disclosure,omitempty"`
-	FolderOffer      string   `json:"folder_offer,omitempty"`
-	Title            string   `json:"title"`
-	Lines            []string `json:"lines"`
-	Action           string   `json:"action,omitempty"`
-	Token            string   `json:"token,omitempty"`
-	Route            string   `json:"route,omitempty"`
-	Notice           string   `json:"notice,omitempty"`
+	Sections         []HomeReviewSection `json:"sections,omitempty"`
+	Details          []string            `json:"details,omitempty"`
+	Source           string              `json:"source,omitempty"`
+	Version          string              `json:"version,omitempty"`
+	Next             string              `json:"next,omitempty"`
+	PluginDisclosure any                 `json:"plugin_disclosure,omitempty"`
+	FolderOffer      string              `json:"folder_offer,omitempty"`
+	Title            string              `json:"title"`
+	Lines            []string            `json:"lines"`
+	Action           string              `json:"action,omitempty"`
+	Token            string              `json:"token,omitempty"`
+	Route            string              `json:"route,omitempty"`
+	Notice           string              `json:"notice,omitempty"`
 }
 type HomeChoices interface {
 	Review(context.Context, string, folderagent.RecordKey) (HomeChoice, error)

@@ -1,5 +1,5 @@
 import { ProjectLibraryPanel } from './project-library.js';
-import { bindFolderOffer } from './music-home-folder-offer.js';
+import { readFolderOffer } from './music-home-folder-offer.js';
 
 export function coverageLine(state) {
   if (!state?.initialized)
@@ -98,7 +98,8 @@ async function mount(root) {
     };
     await panel.init();
     await panel.open();
-    if (!workspaces) await bindFolderOffer(panel, root.querySelector('[data-shelf-folder]'));
+    root.querySelector('[data-shelf-folder]').hidden =
+      workspaces || panel.readOnly || !readFolderOffer(id);
   } catch (_) {
     counts.textContent = 'The shelf could not be loaded. Reload to check again.';
   }

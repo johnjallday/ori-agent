@@ -224,7 +224,7 @@ func (c *musicHomeChoices) intent(ctx context.Context, owner string, key foldera
 }
 func (c *musicHomeChoices) Review(ctx context.Context, owner string, key folderagent.RecordKey) (folderagenthttp.HomeChoice, error) {
 	var v folderagenthttp.HomeChoice
-	p, _, err := c.intent(ctx, owner, key)
+	p, tpl, err := c.intent(ctx, owner, key)
 	if err != nil {
 		return v, err
 	}
@@ -256,13 +256,25 @@ func (c *musicHomeChoices) Review(ctx context.Context, owner string, key foldera
 		v.Lines = []string{path, "Connect this folder for discovery only. Listing it takes a separate review. Your workspace, its manager and its files stay where they are."}
 		v.Action = "Add folder to existing Home"
 	case "convert":
-		v.Lines = []string{"Turn “" + p.Workspace + "” into Music Production Home. Its address, notes, tickets and history stay here.", fmt.Sprintf("Disconnect %s. These agents lose their workspace connection to that folder: %s. No source files change.", p.Target.Source, p.Agents), p.Target.Lead + " stays on the team. The primary Home role becomes the workspace lead.", "Music Project Management " + p.Version + " provides the Home. Required hires (" + p.Model + "):"}
+		v.Title = "Make this workspace your Music Production Home?"
+		v.Lines = []string{"“" + p.Workspace + "” keeps its address, notes, tickets and history."}
+		team := folderagenthttp.HomeReviewSection{Heading: "Team"}
+		v.Details = []string{"Music Project Management " + p.Version + " · Staffing model: " + p.Model}
 		for _, hire := range p.Hires {
-			v.Lines = append(v.Lines, hire.Name+" — "+hire.Description)
+			person := folderagenthttp.HomeReviewPerson{Name: hire.Name, Change: "New hire"}
+			for _, role := range tpl.AssistantProgram.Roles {
+				if role.ID == hire.RoleID && role.Primary {
+					person.Change, person.Lead = "Hired as the new lead", true
+				}
+			}
+			team.People = append(team.People, person)
+			v.Details = append(v.Details, hire.Name+" — "+hire.Description)
 		}
-		v.Lines = append(v.Lines, "The Home team keeps this workspace’s notes, tickets and history. If it has a built-in workspace files connection, it will be limited to Ori’s files and notes, not child workspaces.")
-		v.Lines = append(v.Lines, "The Home opens on its Map, where you can review adding this folder to your song shelf or choose Not now. No songs are listed, tools installed or song workspaces created by this step.")
-		v.Action = "Disconnect folder and set up Home"
+		team.People = append(team.People, folderagenthttp.HomeReviewPerson{Name: p.Target.Lead, Change: "Stays on the team"})
+		v.Sections = []folderagenthttp.HomeReviewSection{{Heading: "Folder access will change", Lines: []string{p.Target.Source, "Workspace access to this folder ends for: " + p.Agents + ". Your files stay where they are."}}, team}
+		v.Details = append(v.Details, "The Home’s built-in workspace files connection, if present, covers Ori’s files and notes, not child workspaces.")
+		v.Next = "Your Home opens on the Map. You can add this folder to your song shelf there. Nothing is scanned now."
+		v.Action = "Set up Home"
 	}
 	if err != nil {
 		return folderagenthttp.HomeChoice{}, err
@@ -289,16 +301,16 @@ func (c *musicHomeChoices) Review(ctx context.Context, owner string, key foldera
 // tokened review is needed to change the workspace or disconnect its folder.
 func musicPluginChoice(preview personalassistanthttp.FolderHomeProviderPreview) folderagenthttp.HomeChoice {
 	const name = "Music Project Management"
-	action := "Download and enable " + name
-	line := name + " " + preview.Version + " is required for this Home."
+	action, title := "Install plugin", "Install "+name+"?"
+	line := "This installs and enables the plugin in Ori."
 	if preview.Update {
-		action = "Update and enable " + name
-		line = "Update the installed plugin from " + preview.InstalledVersion + " to " + preview.Version + "."
+		action, title = "Update and enable plugin", "Update "+name+"?"
+		line = "This updates the installed plugin from " + preview.InstalledVersion + " to " + preview.Version + " and enables it."
 	} else if preview.Installed {
-		action = "Enable " + name
-		line = name + " " + preview.Version + " is installed but turned off. No download is needed."
+		action, title = "Enable plugin", "Enable "+name+"?"
+		line = "The plugin is installed but turned off. No download is needed."
 	}
-	return folderagenthttp.HomeChoice{Title: "Music Production Home needs a plugin", Lines: []string{line, "Reviewed source: " + preview.Source, "This changes only the plugin in Ori. You’ll review the workspace and its folder separately."}, Action: action, PluginDisclosure: preview.Disclosure}
+	return folderagenthttp.HomeChoice{Title: title, Version: preview.Version, Source: preview.Source, Next: line + " Your workspace won’t change and no music files will be read.", Action: action, PluginDisclosure: preview.Disclosure}
 }
 
 func (c *musicHomeChoices) Confirm(ctx context.Context, owner string, key folderagent.RecordKey, token string) (folderagenthttp.HomeChoice, error) {
@@ -341,7 +353,7 @@ func (c *musicHomeChoices) Confirm(ctx context.Context, owner string, key folder
 		if err != nil {
 			return v, homeChoiceRefusal("Music Project Management is ready. Review Home setup again. Your workspace has not changed.")
 		}
-		next.Notice = "Music Project Management is ready. Your workspace has not changed."
+		next.Notice = "Plugin ready"
 		return next, nil
 	case "initialize":
 		if err = b.sessionHandler.CommitPortfolioLibrary(owner, p.HomeID, r.libraryToken, token); err != nil {
