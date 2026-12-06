@@ -263,9 +263,7 @@ func (s *CapabilityService) calendarCapabilityCard(ctx context.Context, userID, 
 		// A read-only connection with no workspace and no agent: what the
 		// card says the assistant can read and propose must be true of it
 		// (FR39). Every state opens the station, which says what is wrong.
-		card.CanRead = "Today's meetings from the calendars you ticked on this Mac: titles, times and places."
-		card.CanPropose = "Nothing on your calendar: this connection only reads. Meeting prep needs Calendar Ops."
-		card.RequiresConfirmation = "Ori cannot change this calendar."
+		macCalendarCardWords(&card)
 		card.ActionLabel = "Open Calendar"
 		card.ActionRoute = calendarStationRoute(hqSlug)
 		switch status.State {
@@ -280,6 +278,8 @@ func (s *CapabilityService) calendarCapabilityCard(ctx context.Context, userID, 
 		// Nothing finished, and the calendars on this Mac can be connected
 		// here: the door is the station, not the creator (FR39, FR48). The
 		// station also offers to finish an unfinished Calendar Ops workspace.
+		// The card says what that connection would give, not Calendar Ops'.
+		macCalendarCardWords(&card)
 		card.ActionLabel = "Connect calendar"
 		card.ActionRoute = calendarStationRoute(hqSlug)
 		if status.Unfinished {
@@ -292,6 +292,14 @@ func (s *CapabilityService) calendarCapabilityCard(ctx context.Context, userID, 
 		}
 	}
 	return card
+}
+
+// macCalendarCardWords says what the assistant can read and propose through
+// the calendars on this Mac: a read-only connection.
+func macCalendarCardWords(card *CapabilityCard) {
+	card.CanRead = "Today's meetings from the calendars you tick on this Mac: titles, times and places."
+	card.CanPropose = "Nothing on your calendar: this connection only reads. Meeting prep needs Calendar Ops."
+	card.RequiresConfirmation = "Ori cannot change this calendar."
 }
 
 // calendarStationRoute opens the Personal HQ with its Calendar station's

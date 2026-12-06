@@ -212,7 +212,7 @@ func TestCapabilityService_CalendarCardAsksTheCalendarResolver(t *testing.T) {
 			if card.Status != tc.wantStatus || card.Reason != tc.wantReason || card.ActionLabel != tc.wantLabel || card.ActionRoute != tc.wantRoute {
 				t.Fatalf("calendar card = %+v", card)
 			}
-			if tc.reader.status.Source == CalendarSourceMac &&
+			if (tc.reader.status.Source == CalendarSourceMac || tc.reader.status.MacOffered) &&
 				(strings.Contains(card.CanRead, "Calendar Ops connection") || !strings.Contains(card.CanPropose, "only reads")) {
 				t.Fatalf("a Mac connection's card must describe a read-only connection: %+v", card)
 			}
