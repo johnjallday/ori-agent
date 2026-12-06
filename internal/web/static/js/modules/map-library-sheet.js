@@ -505,6 +505,7 @@ export function openLibrarySheet({
   intakeRootID = '',
   entryID = '',
   placementFirst = false,
+  onBatchTools = null,
   anchor = null,
   beside = null,
   tokensFrom = null,
@@ -629,6 +630,44 @@ export function openLibrarySheet({
     event.preventDefault();
     event.stopPropagation();
     close();
+  }
+
+  function renderBatchActions(view) {
+    if (!onBatchTools || state.readOnly || state.phase !== 'list') return;
+    const eligible = view.items.filter(item => item.checkable && item.file);
+    const select = el(
+      doc,
+      'button',
+      'modern-btn modern-btn-secondary',
+      'Select all eligible songs'
+    );
+    select.type = 'button';
+    select.disabled = !!state.nextCursor || !eligible.some(item => !item.checked);
+    select.addEventListener('click', () => {
+      for (const item of eligible) state.ticked.add(item.id);
+      render();
+      focus();
+    });
+    body.append(select);
+    if (state.nextCursor)
+      body.append(
+        el(doc, 'p', `${SHEET_CLASS}-hint`, 'Load all songs before selecting the whole shelf.')
+      );
+    const missing = state.rows.find(
+      row =>
+        row.state === 'project_provider_unavailable' &&
+        row.integration?.key === 'ori_reaper' &&
+        row.integration.quest_id
+    );
+    if (missing) {
+      const tools = el(doc, 'button', 'modern-btn modern-btn-secondary', 'Review REAPER tools');
+      tools.type = 'button';
+      tools.addEventListener('click', () => {
+        close({ restoreFocus: false });
+        onBatchTools(missing);
+      });
+      body.append(tools);
+    }
   }
 
   function renderRows(view) {
@@ -1161,6 +1200,7 @@ export function openLibrarySheet({
           )
         );
       } else {
+        renderBatchActions(view);
         body.append(renderRows(view));
         if (state.nextCursor) {
           const more = el(
@@ -1256,6 +1296,7 @@ export function openLibrarySheet({
       // single-file rows the first time.
       if (
         !state.initialized &&
+        !onBatchTools &&
         !intakeRootID &&
         !state.nextCursor &&
         !state.rows.some(row => row.section)

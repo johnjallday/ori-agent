@@ -104,6 +104,7 @@ const state = {
   // An integration review opened on the shelf returns by closing this modal,
   // never by opening the plugin's unrelated workspace creator.
   shelfQuestID: '',
+  shelfReturnLabel: 'Back to your song',
   busy: false,
   commitLocked: false,
   modal: null,
@@ -1478,7 +1479,11 @@ function renderActions(step) {
     const button = makeText(
       'button',
       'setup-journey__action',
-      back ? 'Back to your song' : setupJourneyActionLabel(step, action)
+      back
+        ? returningToShelf()
+          ? state.shelfReturnLabel
+          : 'Back to your song'
+        : setupJourneyActionLabel(step, action)
     );
     button.type = 'button';
     button.dataset.effect = action.effect || '';
@@ -2613,6 +2618,8 @@ export async function openSpecialistSetupJourney(requested = null) {
     state.journey = payload?.setup_journey;
     state.shelfQuestID =
       selection.fromSongShelf && selection.source === 'host' ? selection.quest_id : '';
+    state.shelfReturnLabel =
+      selection.fromSongShelf === 'batch' ? 'Back to song workspace setup' : 'Back to your song';
     state.groupTemplate = null;
     state.providerRecovery = null;
     // Opening setup is a new visit: its provider install is disclosed afresh.

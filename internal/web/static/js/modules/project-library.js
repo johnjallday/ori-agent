@@ -3740,6 +3740,15 @@ export class ProjectLibraryPanel {
       homeName: String(this.program?.declaration?.station_name || '').trim() || 'this Home',
       entryID,
       placementFirst: Boolean(this.shelfView),
+      onBatchTools:
+        this.shelfView && !entryID
+          ? row =>
+              this.run(trigger, 'Reviewing REAPER tools…', () =>
+                this.reviewShelfIntegration(row, row.integration, trigger, () =>
+                  this.openSetupSheet(trigger)
+                )
+              )
+          : null,
       anchor: trigger,
       beside: trigger,
       shelfRoute,
@@ -6129,7 +6138,7 @@ export class ProjectLibraryPanel {
     });
   }
 
-  async reviewShelfIntegration(row, offer, trigger) {
+  async reviewShelfIntegration(row, offer, trigger, returnToBatch = null) {
     // Only the host's live remedy for this song can select the install quest.
     if (offer.key !== 'ori_reaper' || !offer.quest_id) {
       this.status('There is no reviewed REAPER integration for this song.');
@@ -6139,7 +6148,7 @@ export class ProjectLibraryPanel {
     const opened = await openSpecialistSetupJourney({
       source: 'host',
       quest_id: offer.quest_id,
-      fromSongShelf: true
+      fromSongShelf: returnToBatch ? 'batch' : true
     });
     if (!opened) {
       this.status('The REAPER tools review could not open. Nothing was installed.');
@@ -6149,6 +6158,10 @@ export class ProjectLibraryPanel {
       'hidden.bs.modal',
       async () => {
         await this.refresh();
+        if (returnToBatch) {
+          returnToBatch(); // Re-read eligibility; never resume a selection or a commit.
+          return;
+        }
         const current = Array.from(document.querySelectorAll('[data-library-row-action]')).find(
           b => b.dataset.libraryRowAction === row.id
         );

@@ -28,7 +28,7 @@ function manifest(dir: string): string[] {
     );
 }
 
-test('review the same workspace, list the songs, and give just one a workspace', async ({
+test('review the same workspace, then set up one song or the eligible shelf together', async ({
   page,
   request
 }) => {
@@ -196,6 +196,8 @@ test('review the same workspace, list the songs, and give just one a workspace',
     ['Albums', 6],
     ['Picker Songs', 2]
   ]);
+  const batch = page.getByRole('button', { name: 'Set up song workspaces', exact: true });
+  const sheet = page.locator(`[data-library-sheet="${home.id}"]`);
   const setup = page.getByRole('button', { name: 'Set up workspace: Album-1', exact: true });
   await setup.click();
   if (testDownload) {
@@ -209,16 +211,20 @@ test('review the same workspace, list the songs, and give just one a workspace',
     expect(
       (await get('/api/plugins')).plugins.some((p: { name: string }) => p.name === 'reaper-plugin')
     ).toBe(false);
-    await setup.click();
+    await batch.click();
+    await sheet.getByRole('button', { name: 'Review REAPER tools' }).click();
     await install.click();
     const enable = modal.getByRole('button', { name: 'Enable', exact: true });
     await enable.click({ timeout: 30000 });
-    await modal.getByRole('button', { name: 'Back to your song' }).click({ timeout: 30000 });
+    await modal
+      .getByRole('button', { name: 'Back to song workspace setup' })
+      .click({ timeout: 30000 });
     await expect(modal).toBeHidden();
+    await expect(sheet.getByRole('button', { name: 'Select all eligible songs' })).toBeEnabled();
     expect((await get(library + '/projects?connection=connected&page_size=1')).total).toBe(0);
+    await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
     await setup.click();
   }
-  const sheet = page.locator(`[data-library-sheet="${home.id}"]`);
   await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect((await get(library + '/projects?connection=connected&page_size=1')).total).toBe(0);
   await setup.click();
@@ -233,7 +239,10 @@ test('review the same workspace, list the songs, and give just one a workspace',
   await page.screenshot({ path: join(evidence, 'shelf-after.png') });
   await page.getByRole('button', { name: 'Open workspace: Album-1', exact: true }).click();
   await expect(page).not.toHaveURL(new RegExp(home.route + '$'));
-  const linked = await get(library + '/projects?connection=connected&page_size=8');
+  const linked = await get(
+    library + '/projects?connection=connected&folder_sections=1&page_size=8'
+  );
+  expect(linked.rows[0].workspace_id).toBeTruthy();
   expect(linked.rows.map((r: any) => r.name)).toEqual(['Album-1']);
   await expect(page.locator('body')).toHaveAttribute(
     'data-workspace-id',
@@ -245,6 +254,45 @@ test('review the same workspace, list the songs, and give just one a workspace',
     page.getByRole('button', { name: 'Open workspace: Album-1', exact: true })
   ).toBeVisible();
   await expect(page.getByRole('button', { name: /Set up workspace:/ })).toHaveCount(0);
+  // The Home offers a batch review, never an automatic fan-out on scan. Album-1
+  // already has a workspace; Album-5 needs a file; Logic Sketch has no provider.
+  await batch.click();
+  const selectAll = sheet.getByRole('button', { name: 'Select all eligible songs' });
+  await selectAll.click();
+  await expect(sheet.getByRole('button', { name: 'Put 5 on the map', exact: true })).toBeEnabled();
+  const chooseFile = () =>
+    sheet
+      .getByRole('radiogroup', { name: 'Project file for Album-5' })
+      .getByRole('radio', { name: 'Song.rpp', exact: true })
+      .check();
+  await chooseFile();
+  await sheet.getByRole('button', { name: 'Put 6 on the map', exact: true }).click();
+  await expect(sheet).toContainText('1 already on the map');
+  await expect(sheet).toContainText('1 library only');
+  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  expect((await get(library + '/projects?connection=connected&page_size=1')).total).toBe(1);
+  await batch.click();
+  await selectAll.click();
+  await chooseFile();
+  await sheet.getByRole('button', { name: 'Put 6 on the map', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Put on the map', exact: true }).click();
+  await expect(sheet.locator('[data-sheet-result].is-complete')).toHaveCount(6, {
+    timeout: 60_000
+  });
+  await page.reload();
+  await expect(page.locator('[data-shelf-count]')).toHaveText('8 songs · 7 song workspaces');
+  const after = await get(
+    library + '/projects?connection=connected&folder_sections=1&page_size=25'
+  );
+  expect(after.rows.find((r: any) => r.name === 'Album-1').workspace_id).toBe(
+    linked.rows[0].workspace_id
+  );
+  await page.getByRole('link', { name: 'Map', exact: true }).click();
+  for (const song of after.rows)
+    await expect(
+      page.locator(`.ws-map-tile[data-ws-id="${song.workspace_id}"]`).first()
+    ).toBeAttached();
+  await page.screenshot({ path: join(evidence, 'batch-map.png') });
   // A second recognized folder goes to this existing Home by root review
   // only. Its workspace and manager stay put; none of its songs are listed.
   const other = await intake('Second Manager', join(root, 'second', 'Ori Music Demo'));

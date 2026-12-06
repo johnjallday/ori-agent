@@ -63,8 +63,14 @@ async function mount(root) {
       connection.value = 'connected';
       connection.disabled = true;
     }
+    const batch = root.querySelector('[data-shelf-batch]');
+    const review = batch.querySelector('[data-shelf-batch-review]');
+    review.addEventListener('click', () => {
+      if (!panel.busy && !panel.readOnly) panel.openSetupSheet(review);
+    });
     panel.onShelfRead = async () => {
       const state = panel.state;
+      batch.hidden = true;
       coverage.textContent = coverageLine(state);
       if (!state.initialized) {
         counts.textContent = 'Song shelf not yet started';
@@ -75,8 +81,10 @@ async function mount(root) {
         const linked = await panel.request('/projects?connection=connected&page_size=1');
         if (!Number.isInteger(linked.total) || !Number.isInteger(panel.summary?.kept))
           throw new Error('missing count');
-        if (panel.state === state)
+        if (panel.state === state) {
           counts.textContent = `${panel.summary.kept} ${panel.summary.kept === 1 ? 'song' : 'songs'} · ${linked.total} song ${linked.total === 1 ? 'workspace' : 'workspaces'}`;
+          batch.hidden = panel.readOnly || panel.summary.kept <= linked.total;
+        }
       } catch (_) {
         counts.textContent = 'Shelf totals unavailable';
       }
