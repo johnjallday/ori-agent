@@ -4,9 +4,27 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/personalassistanthttp"
 	"github.com/johnjallday/ori-agent/internal/plugin"
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
+
+func TestMusicHomeSetupReplayOpensSameWorkspaceMap(t *testing.T) {
+	store, home, _, _ := newPlacementFixture(t)
+	const token = "reviewed-home-setup"
+	if err := store.Update(home.ID, func(ws *workspace.Workspace) error {
+		ws.SetAssistantProgramState(&workspace.AssistantProgramState{ConversionReceipt: conversionReceipt(token)})
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	choices := musicHomeChoices{b: &ServerBuilder{workspaceStore: store}}
+	got, err := choices.Confirm(t.Context(), home.OwnerUserID, folderagent.RecordKey{WorkspaceID: home.ID}, token)
+	if err != nil || got.Route != "/workspaces/production-home?mode=map" || got.FolderOffer != "" {
+		t.Fatalf("replayed setup should only navigate to the converted Home's Map: %+v, %v", got, err)
+	}
+}
 
 func TestMusicPluginChoiceNamesOnlyTheReviewedPluginChange(t *testing.T) {
 	for _, tc := range []struct {

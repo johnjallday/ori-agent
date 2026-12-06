@@ -131,16 +131,21 @@ test('review the same workspace, then set up one song or the eligible shelf toge
   const response = await confirmed;
   expect(response.ok()).toBe(true);
   const token = response.request().postDataJSON().review_token;
+  const mapRoute = `${home.route}?mode=map`;
+  expect((await response.json()).route).toBe(mapRoute);
   expect((await post(home.base + '/music-home/confirm', { review_token: token })).route).toBe(
-    home.route
+    mapRoute
   );
-  await expect(page.locator('[data-shelf-view="songs"]')).toBeVisible();
+  await expect(page.locator('[data-cmd-view-mode="map"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('body')).toHaveAttribute('data-workspace-id', home.id);
   expect((await get(program)).is_station).toBe(true);
   expect(
     (await get(`${notes}/${note.id}`)).content ?? (await get(`${notes}/${note.id}`)).note?.content
   ).toContain('original drum');
   expect((await get(ticketURL)).state_history).toEqual(history);
   expect((await get(library + '/roots')).initialized).toBe(false);
+  await page.getByRole('link', { name: 'Browse the song shelf' }).click();
+  await expect(page.locator('[data-shelf-view="songs"]')).toBeVisible();
   const folderPrompt = page.getByRole('dialog', { name: 'Add Ori Music Demo to your song shelf?' });
   await expect(folderPrompt).toBeVisible();
   await folderPrompt.screenshot({ path: join(evidence, 'add-folder.png') });

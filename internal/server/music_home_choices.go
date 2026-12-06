@@ -91,6 +91,15 @@ func (c *musicHomeChoices) PortfolioRoot(ctx context.Context, owner, offer, home
 func homeChoiceRefusal(line string) error {
 	return &folderagent.Refusal{Code: "home_review_required", Message: line, Status: 409}
 }
+
+// Setup opens the Map; the persisted workspace reference and shelf keep their canonical URL.
+func musicHomeSetupRoute(slug string) string {
+	if route := workspaceRoute(slug); route != "" {
+		return route + "?mode=map"
+	}
+	return ""
+}
+
 func conversionReceipt(token string) string {
 	sum := sha256.Sum256([]byte("convert-home/v1:" + token))
 	return hex.EncodeToString(sum[:])
@@ -252,7 +261,7 @@ func (c *musicHomeChoices) Review(ctx context.Context, owner string, key foldera
 			v.Lines = append(v.Lines, hire.Name+" — "+hire.Description)
 		}
 		v.Lines = append(v.Lines, "The Home team keeps this workspace’s notes, tickets and history. If it has a built-in workspace files connection, it will be limited to Ori’s files and notes, not child workspaces.")
-		v.Lines = append(v.Lines, "No folder is connected to the library, no songs are listed and no project tools or song workspaces are added.")
+		v.Lines = append(v.Lines, "The Home opens on its Map. Choose Song shelf there to review adding your folder. No songs are listed, tools installed or song workspaces created by this step.")
 		v.Action = "Disconnect folder and set up Home"
 	}
 	if err != nil {
@@ -304,7 +313,7 @@ func (c *musicHomeChoices) Confirm(ctx context.Context, owner string, key folder
 	c.mu.Unlock()
 	if ws, e := b.workspaceStore.Get(key.WorkspaceID); e == nil && ws != nil && ws.OwnerUserID == owner && ws.GetStatus() == workspace.StatusActive {
 		if st := ws.GetAssistantProgramState(); st != nil && st.ConversionReceipt == receipt {
-			return folderagenthttp.HomeChoice{Route: workspaceRoute(ws.FolderSlug)}, nil
+			return folderagenthttp.HomeChoice{Route: musicHomeSetupRoute(ws.FolderSlug)}, nil
 		}
 	}
 	if !ok || r.Key != key || r.Target.Owner != owner || time.Now().After(r.expires) {
@@ -377,7 +386,7 @@ func (c *musicHomeChoices) Confirm(ctx context.Context, owner string, key folder
 		if err != nil {
 			return v, err
 		}
-		v.Route = workspaceRoute(ws.FolderSlug)
+		v.Route = musicHomeSetupRoute(ws.FolderSlug)
 		r.Action, r.libraryToken = "pick-folder", receipt
 		v.FolderOffer = "music-source-" + uuid.NewString()
 		c.mu.Lock()
