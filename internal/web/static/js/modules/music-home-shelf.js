@@ -85,7 +85,12 @@ async function mount(root) {
           throw new Error('missing count');
         if (panel.state === state) {
           counts.textContent = `${panel.summary.kept} ${panel.summary.kept === 1 ? 'song' : 'songs'} · ${linked.total} song ${linked.total === 1 ? 'workspace' : 'workspaces'}`;
-          batch.hidden = panel.readOnly || panel.summary.kept <= linked.total;
+          const onlyLinked = panel.summary.kept === linked.total && linked.total > 0;
+          const assistants = workspaces && onlyLinked;
+          batch.hidden = panel.readOnly || (panel.summary.kept <= linked.total && !assistants);
+          review.textContent = assistants
+            ? 'Review workspace assistants'
+            : 'Set up song workspaces';
         }
       } catch (_) {
         counts.textContent = 'Shelf totals unavailable';

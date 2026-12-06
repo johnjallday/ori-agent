@@ -234,6 +234,9 @@ test('review the same workspace, then set up one song or the eligible shelf toge
   expect((await get(library + '/projects?connection=connected&page_size=1')).total).toBe(0);
   await setup.click();
   await sheet.getByRole('button', { name: /Put 1 on the map/ }).click();
+  await sheet.getByRole('button', { name: 'Review assistant sharing', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Not now', exact: true }).click();
+  expect((await get(library + '/staffing')).sharing.state).toBe('none');
   await sheet.screenshot({ path: join(evidence, 'review-one-song.png') });
   await sheet.getByRole('button', { name: 'Put on the map', exact: true }).click();
   await expect(sheet.locator('[data-sheet-result].is-complete')).toHaveCount(1, {
@@ -280,7 +283,16 @@ test('review the same workspace, then set up one song or the eligible shelf toge
   await selectAll.click();
   await chooseFile();
   await sheet.getByRole('button', { name: 'Put 6 on the map', exact: true }).click();
-  await sheet.getByRole('button', { name: 'Put on the map', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Review assistant sharing', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Allow sharing for this Home', exact: true }).click();
+  await expect(sheet.locator('[data-sheet-staffing-choice="staff"]')).toBeChecked();
+  const approved = await get(library + '/staffing');
+  expect(approved.plan).toBe('create');
+  expect(approved.sharing.hired).not.toBe(true);
+  expect((await get(library + '/projects?connection=connected&page_size=1')).total).toBe(1);
+  await sheet
+    .getByRole('button', { name: 'Put on the map and add the assistant', exact: true })
+    .click();
   await expect(sheet.locator('[data-sheet-result].is-complete')).toHaveCount(6, {
     timeout: 60_000
   });
@@ -292,6 +304,16 @@ test('review the same workspace, then set up one song or the eligible shelf toge
   expect(after.rows.find((r: any) => r.name === 'Album-1').workspace_id).toBe(
     linked.rows[0].workspace_id
   );
+  const shared = (await get(library + '/staffing')).sharing;
+  expect(shared.hired).toBe(true);
+  for (const song of after.rows) {
+    const roster = await get(`${library}/projects/${song.id}/staffing`);
+    if (song.name === 'Album-1') expect(roster.filled).toBe(false);
+    else {
+      expect(roster.shared).toBe(true);
+      expect(roster.agent_name).toBe(shared.agent_name);
+    }
+  }
   await page.getByRole('link', { name: 'Map', exact: true }).click();
   for (const song of after.rows)
     await expect(

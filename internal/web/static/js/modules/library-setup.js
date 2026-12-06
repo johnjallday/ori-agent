@@ -263,7 +263,11 @@ export async function loadStaffingPlan(client) {
       agentName: String(plan?.agent_name || ''),
       roleLabel: String(plan?.role_label || ''),
       message: String(plan?.message || ''),
-      teamDigest: String(plan?.sharing?.team_digest || '')
+      teamDigest: String(plan?.sharing?.team_digest || ''),
+      canReviewSharing:
+        plan?.can_review_sharing === true &&
+        plan?.sharing?.state === 'none' &&
+        plan?.plan === 'none'
     };
   } catch (error) {
     return {

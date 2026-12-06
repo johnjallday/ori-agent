@@ -839,7 +839,10 @@ export function openLibrarySheet({
             el(doc, 'span', `${SHEET_CLASS}-state is-connected`, where)
           );
         }
-        if (assistant.blocked) {
+        if (
+          assistant.blocked &&
+          !(canReviewSharing() && state.rowStaffing[item.id]?.plan === 'none')
+        ) {
           const why = el(doc, 'span', `${SHEET_CLASS}-hint`, assistant.blocked);
           row.append(why);
           if (shelfRoute) {
@@ -869,11 +872,129 @@ export function openLibrarySheet({
     return list;
   }
 
-  // The assistant part of the confirmation: what it does (or why it cannot),
-  // and a plain choice to only put the projects on the map.
-  function renderStaffingChoice(staffing) {
+  // Turning on standing Home sharing and staffing these songs are separate
+  // confirmations. Neither opening the review nor visiting a song grants it.
+  function canReviewSharing() {
+    const plan = state.staffingPlan;
+    return (
+      songSetup && !state.readOnly && plan?.canReviewSharing && plan.teamDigest && plan.roleLabel
+    );
+  }
+
+  function sharingReviewButton(returnPhase) {
+    const button = el(doc, 'button', 'modern-btn modern-btn-secondary', 'Review assistant sharing');
+    button.type = 'button';
+    button.addEventListener('click', () => {
+      state.sharingReturn = returnPhase;
+      state.phase = 'sharing';
+      status.textContent = '';
+      render();
+      title.tabIndex = -1;
+      title.focus();
+    });
+    return button;
+  }
+
+  function renderSharingReview() {
+    const { roleLabel, teamDigest } = state.staffingPlan;
+    title.textContent = `Share one ${roleLabel}?`;
+    subtitle.textContent = homeName;
+    consent.hidden = true;
+    body.append(
+      el(
+        doc,
+        'p',
+        `${SHEET_CLASS}-confirm-intro`,
+        `Turn on sharing for this Home. The first song you staff gets a new ${roleLabel}. The other songs you staff use that same assistant.`
+      ),
+      el(
+        doc,
+        'p',
+        null,
+        'The assistant can also join songs you open from this Home later. Sharing stays on even if you cancel workspace setup. Turn it off in Team and settings.'
+      ),
+      el(
+        doc,
+        'p',
+        `${SHEET_CLASS}-hint`,
+        'Allowing sharing does not hire anyone, create a workspace, or change an existing song’s team. You’ll confirm which workspaces get the assistant next.'
+      )
+    );
+    const back = el(doc, 'button', 'modern-btn modern-btn-secondary', 'Not now');
+    back.type = 'button';
+    back.addEventListener('click', () => {
+      state.phase = state.sharingReturn;
+      render();
+      focus();
+    });
+    const allow = el(doc, 'button', 'modern-btn modern-btn-primary', 'Allow sharing for this Home');
+    allow.type = 'button';
+    allow.addEventListener('click', async () => {
+      if (allow.disabled) return;
+      allow.disabled = back.disabled = true;
+      status.textContent = 'Saving your sharing choice…';
+      let saved = false;
+      try {
+        const result = await api.post('/sharing', {
+          enabled: true,
+          first_approval: true,
+          team_digest: teamDigest,
+          request_id: `sharing-${globalThis.crypto.randomUUID()}`
+        });
+        saved = result?.sharing?.state === 'on' && result.sharing.team_digest === teamDigest;
+      } catch (_) {
+        // Do not repeat a grant on an uncertain reply. Show the live plan again.
+      }
+      if (current !== handle) return;
+      const [plan, rowStaffing] = await Promise.all([
+        loadStaffingPlan(api),
+        loadConnectedStaffing(api, state.rows)
+      ]);
+      if (current !== handle) return;
+      state.staffingPlan = plan;
+      state.rowStaffing = rowStaffing;
+      state.phase = state.sharingReturn;
+      state.staffingChoice =
+        saved &&
+        state.phase === 'confirm' &&
+        plan.teamDigest === teamDigest &&
+        confirmStaffing(plan, 1, 'staff').canStaff
+          ? 'staff'
+          : 'placement';
+      status.textContent = saved
+        ? 'Sharing approved. No workspaces or assistants were added by this step.'
+        : 'Sharing could not be confirmed. Review the current assistant choice before continuing.';
+      render();
+      focus();
+    });
+    footer.append(allow, back);
+  }
+
+  function renderStaffingChoice(staffing, count) {
     const box = el(doc, 'div', `${SHEET_CLASS}-staffing`);
     box.setAttribute('data-sheet-staffing', staffing.canStaff ? 'available' : 'unavailable');
+    if (songSetup && (staffing.canStaff || canReviewSharing())) {
+      box.append(
+        el(
+          doc,
+          'strong',
+          null,
+          `Add ${state.staffingPlan.roleLabel || 'an assistant'} to ${count === 1 ? 'this workspace' : `these ${count} workspaces`}?`
+        )
+      );
+    }
+    if (canReviewSharing()) {
+      box.append(
+        el(
+          doc,
+          'p',
+          `${SHEET_CLASS}-hint`,
+          'Put the songs on the Map without an assistant, or review sharing to add one assistant across the selected workspaces.'
+        ),
+        sharingReviewButton('confirm')
+      );
+      return box;
+    }
     if (staffing.canStaff) {
       const group = el(doc, 'div', `${SHEET_CLASS}-choices`);
       group.setAttribute('role', 'radiogroup');
@@ -909,11 +1030,19 @@ export function openLibrarySheet({
   // The repair of projects already on the map: re-read the plan, then the same
   // finish per project, in order, stopping at the first that fails. Nothing is
   // connected again.
-  async function confirmRepair(items, staffing) {
+  async function confirmRepair(items, staffing, button) {
+    if (button.disabled) return;
+    button.disabled = true;
     state.lastRun = null;
     const fresh = await loadStaffingPlan(api);
+    if (current !== handle || !root.contains(button)) return;
     const again = confirmStaffing(fresh, items.length, 'staff');
-    if (!again.staff || again.teamDigest !== staffing.teamDigest) {
+    if (
+      !again.staff ||
+      again.teamDigest !== staffing.teamDigest ||
+      fresh.plan !== state.staffingPlan?.plan ||
+      fresh.agentName !== state.staffingPlan?.agentName
+    ) {
       state.staffingPlan = fresh;
       status.textContent = 'What adding the assistant does changed. Review it and confirm again.';
       render();
@@ -1091,14 +1220,18 @@ export function openLibrarySheet({
   // Confirmed: re-read the assistant plan first. A plan that changed since the
   // person looked is shown again instead of being run (and a placement-only
   // confirmation never gains an assistant just because one became available).
-  async function confirmRun(selected, staffing) {
+  async function confirmRun(selected, staffing, button) {
+    if (button.disabled) return;
+    button.disabled = true;
     if (staffing.staff) {
       const fresh = await loadStaffingPlan(api);
+      if (current !== handle || !root.contains(button)) return;
       const again = confirmStaffing(fresh, selected.length, state.staffingChoice);
       if (
         !again.staff ||
         again.teamDigest !== staffing.teamDigest ||
-        fresh.plan !== state.staffingPlan?.plan
+        fresh.plan !== state.staffingPlan?.plan ||
+        fresh.agentName !== state.staffingPlan?.agentName
       ) {
         state.staffingPlan = fresh;
         status.textContent =
@@ -1123,6 +1256,8 @@ export function openLibrarySheet({
     if (state.phase === 'loading') {
       subtitle.textContent = 'Reading the last scan…';
       body.append(el(doc, 'p', `${SHEET_CLASS}-empty`, 'One moment.'));
+    } else if (state.phase === 'sharing') {
+      renderSharingReview();
     } else if (state.phase === 'confirm') {
       subtitle.textContent = view.subtitle;
       const intro = el(
@@ -1152,10 +1287,10 @@ export function openLibrarySheet({
         state.staffingChoice
       );
       if (state.outside) body.append(el(doc, 'p', `${SHEET_CLASS}-hint`, state.outside));
-      body.append(renderStaffingChoice(staffing));
+      body.append(renderStaffingChoice(staffing, view.selected.length));
       const go = el(doc, 'button', 'modern-btn modern-btn-primary', staffing.buttonLabel);
       go.type = 'button';
-      go.addEventListener('click', () => void confirmRun(view.selected, staffing));
+      go.addEventListener('click', () => void confirmRun(view.selected, staffing, go));
       const back = el(doc, 'button', 'modern-btn modern-btn-secondary', 'Back');
       back.type = 'button';
       back.addEventListener('click', () => {
@@ -1230,7 +1365,7 @@ export function openLibrarySheet({
       const go = el(doc, 'button', 'modern-btn modern-btn-primary', 'Add the assistant');
       go.type = 'button';
       go.disabled = !staffing.canStaff || count === 0;
-      go.addEventListener('click', () => void confirmRepair(view.repairing, staffing));
+      go.addEventListener('click', () => void confirmRepair(view.repairing, staffing, go));
       const back = el(doc, 'button', 'modern-btn modern-btn-secondary', 'Back');
       back.type = 'button';
       back.addEventListener('click', () => {
@@ -1255,6 +1390,27 @@ export function openLibrarySheet({
       } else {
         renderBatchActions(view);
         body.append(renderRows(view));
+        if (
+          state.phase === 'list' &&
+          canReviewSharing() &&
+          view.items.some(
+            item =>
+              item.kind === SETUP_KINDS.CONNECTED && state.rowStaffing[item.id]?.plan === 'none'
+          )
+        ) {
+          const box = el(doc, 'section', `${SHEET_CLASS}-staffing`);
+          box.append(
+            el(doc, 'strong', null, 'Assistants for existing workspaces'),
+            el(
+              doc,
+              'p',
+              `${SHEET_CLASS}-hint`,
+              `Review sharing once, then choose which workspaces get your ${state.staffingPlan.roleLabel}.`
+            ),
+            sharingReviewButton('list')
+          );
+          body.append(box);
+        }
         if (state.nextCursor) {
           const more = el(
             doc,
@@ -1273,6 +1429,7 @@ export function openLibrarySheet({
       go.disabled = view.buttonDisabled || state.phase === 'running';
       go.addEventListener('click', () => {
         state.outside = excludedSummary(view.items, state.total);
+        if (songSetup) state.staffingChoice = 'placement'; // A new selection is a new staffing decision.
         state.phase = 'confirm';
         // The last run's status line is about that run, not this confirmation.
         state.message = '';

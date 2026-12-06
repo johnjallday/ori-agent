@@ -360,11 +360,12 @@ func teamLabels(team projectlibrary.ProjectTeam) []string {
 // librarySetupPlan is what confirming setup would do about the assistant for a
 // song that is not connected yet. It reserves nothing and writes nothing.
 type librarySetupPlan struct {
-	Sharing   librarySharingView `json:"sharing"`
-	Plan      string             `json:"plan"`
-	AgentName string             `json:"agent_name,omitempty"`
-	RoleLabel string             `json:"role_label,omitempty"`
-	Message   string             `json:"message,omitempty"`
+	CanReviewSharing bool               `json:"can_review_sharing,omitempty"`
+	Sharing          librarySharingView `json:"sharing"`
+	Plan             string             `json:"plan"`
+	AgentName        string             `json:"agent_name,omitempty"`
+	RoleLabel        string             `json:"role_label,omitempty"`
+	Message          string             `json:"message,omitempty"`
 }
 
 func (h *Handler) homeStaffingPlan(scope projectlibrary.Scope, home *workspace.Workspace) librarySetupPlan {
@@ -383,13 +384,22 @@ func (h *Handler) homeStaffingPlan(scope projectlibrary.Scope, home *workspace.W
 	if !h.assistantLibraryProviderEvidenceOrOverride(scope, home) {
 		return finish(staffingReadOnly)
 	}
-	if _, err := h.projectStaffing.Consents().Read(home.ID); err != nil {
+	consent, err := h.projectStaffing.Consents().Read(home.ID)
+	if err != nil {
 		return finish(staffingInvalid)
 	}
 	switch view.State {
 	case sharingUnavailable:
 		return finish(staffingUnavailable)
 	case sharingNone:
+		// Inline approval is only for a first grant, never a replacement or
+		// recovery. The sharing write checks this preview again under the Home lock.
+		if consent == nil && view.TeamDigest != "" && view.RoleLabel != "" {
+			if h.staffingModelReady != nil && !h.staffingModelReady() {
+				return finish(staffingNeedsModel)
+			}
+			plan.CanReviewSharing = true
+		}
 		return finish(openStaffingNone)
 	case sharingOff:
 		return finish(openStaffingOff)
