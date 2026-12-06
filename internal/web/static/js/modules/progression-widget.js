@@ -386,12 +386,7 @@ export function renderQuestSections(
     trigger.dataset.complete = view.visible && view.allComplete ? 'true' : 'false';
     const summary = trigger.querySelector('[data-role="quests-summary"]');
     if (summary) summary.textContent = view.visible ? view.text : '';
-    trigger.setAttribute(
-      'aria-label',
-      view.visible
-        ? `Show Quests, ${view.allComplete ? 'all complete' : `${view.done} of ${view.total} done`}`
-        : 'Show Quests'
-    );
+    trigger.setAttribute('aria-label', view.visible ? `Show Quests, ${view.label}` : 'Show Quests');
     return view;
   }
 

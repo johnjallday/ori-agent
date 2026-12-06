@@ -9,6 +9,7 @@ import {
   renderQuestSections,
   diffAnnouncements
 } from './progression-widget.js';
+import { weekResetDelay } from './quest-list.js';
 
 function quest(overrides) {
   return {
@@ -316,6 +317,50 @@ test('renderQuestRow: a done row has a tick, no link and no reward', () => {
 function weekly(overrides) {
   return quest({ section: 'this_week', reward_craft: 5, target: 2, progress: 0, ...overrides });
 }
+
+test('compactSummaryView counts the week once a weekly quest applies (FR34)', () => {
+  const status = firstsBoard();
+  status.missions.push(
+    weekly({ id: 'w1', status: 'completed', progress: 2 }),
+    weekly({ id: 'w2' }),
+    weekly({ id: 'w3', target: 1 })
+  );
+  const view = compactSummaryView(status);
+  assert.equal(view.visible, true);
+  assert.equal(view.text, '· 1/3 this week');
+  assert.equal(view.label, '1 of 3 done this week');
+  assert.equal(view.allComplete, false);
+});
+
+test('compactSummaryView: everything earned this week reads "3/3 this week"', () => {
+  const status = firstsBoard();
+  status.missions.push(
+    weekly({ id: 'w1', status: 'completed' }),
+    weekly({ id: 'w2', status: 'completed' }),
+    weekly({ id: 'w3', status: 'completed' })
+  );
+  const view = compactSummaryView(status);
+  assert.equal(view.text, '· 3/3 this week');
+  assert.equal(view.allComplete, true);
+});
+
+test('compactSummaryView keeps the firsts count with no weekly quest (FR38)', () => {
+  const view = compactSummaryView(firstsBoard());
+  assert.equal(view.text, '· 3/6');
+  assert.equal(view.label, '3 of 6 done');
+});
+
+test('weekResetDelay: a panel left open re-reads just after the week turns', () => {
+  const now = Date.parse('2026-12-06T23:59:00Z');
+  const status = { week: { resets_at: '2026-12-07T00:00:00Z' } };
+  assert.equal(weekResetDelay(status, now), 61000);
+  assert.equal(weekResetDelay({}, now), null, 'no weekly quest, no timer');
+  assert.equal(weekResetDelay({ week: { resets_at: 'soon' } }, now), null);
+  // A browser clock that disagrees with the server's sets no timer, so a
+  // re-read cannot loop on the same week.
+  assert.equal(weekResetDelay(status, Date.parse('2026-12-07T00:00:01Z')), null);
+  assert.equal(weekResetDelay(status, Date.parse('2026-11-20T00:00:00Z')), null);
+});
 
 test('renderQuestRow: an open weekly quest shows "1 of 3", a bar and its reward', () => {
   const li = renderQuestRow(

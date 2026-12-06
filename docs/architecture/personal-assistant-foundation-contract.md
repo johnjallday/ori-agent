@@ -622,6 +622,29 @@ a browser claim. They cannot apply for a user who declined the second brain or
 connected a vault of their own, which Ori never writes to, so they are left out
 of the list. Their reconcile key is `second-brain-first-week-v1`.
 
+### This week
+
+Source: `tasks/prd-quests-this-week.md`. After the firsts, the list holds the
+quests that can be finished once a week, section `this_week`, shown as **This
+week · resets Monday**. Each pays 5 Craft once per week (`economy.WeeklyQuestCraft`,
+ledger reference `<id>@<Monday>`, reason `weekly_quest`) and is open again from
+Monday 00:00 on the server's clock (`progression.WeekOf`). Nothing grants or
+resets on a timer: the week is read from the clock on every status read.
+
+| ID | Row | Counts | Shown when |
+| --- | --- | --- | --- |
+| `week-read-three-briefs` | Read three Daily Briefs, 1 of 3, → the Daily Brief station | each day's brief shown in the HQ's Daily Brief panel, once (`dailybriefhttp.BriefSeen`, by HQ and `local_date`) | the person has an HQ |
+| `week-finish-two-tickets` | Finish two tickets, 1 of 2 | each ticket finished by hand, once a week (`economy.HandRunTicket`: a `task.completed` without `scheduled`); a Farm's run never counts | a workspace has an agent |
+| `week-review-farm-results` | Review a Farm's results, → the Farm with new results (`?task=<id>&result=1`) | opening a Farm's result that collects new runs (`economy.Service.SetOnHarvestBanked`, only when something was banked) | the person has a Farm |
+
+The engine records each act with its time in `ProgressionState.WeeklyActs`
+(`quest|week|act`), so the same act counts once a week and a restart keeps it.
+A weekly quest is never in a tier, the firsts' counts, `all_complete` or Next up,
+and `Complete`/`Skip` refuse it. Reset Getting Started keeps this week's acts:
+the week's Craft is kept and paid once, so a reopened row could never pay again.
+Home's button reads "Quests · N/M this week" once one applies (`status.week`);
+without one it keeps the firsts' count.
+
 ### The HQ gate
 
 Every folder path needs the user's HQ (the assistant keeps what it learns about

@@ -86,10 +86,16 @@ async function missionStatus(request: APIRequestContext, id: string): Promise<st
 // it: "· N/M" over the firsts, or "· All complete". M is read from the server
 // because the last two firsts are left out when the host cannot report recent
 // apps or has no weather provider.
+// The button counts the week once a weekly quest applies (quests-this-week
+// FR34), and the firsts otherwise.
 async function expectedSummary(request: APIRequestContext): Promise<string> {
-  const firsts = (await missions(request)).filter(
-    mission => (mission.section || 'firsts') === 'firsts'
-  );
+  const list = await missions(request);
+  const weekly = list.filter(mission => mission.section === 'this_week');
+  if (weekly.length) {
+    const earned = weekly.filter(mission => mission.status === 'completed').length;
+    return `· ${earned}/${weekly.length} this week`;
+  }
+  const firsts = list.filter(mission => (mission.section || 'firsts') === 'firsts');
   const done = firsts.filter(mission => mission.status === 'completed').length;
   return done === firsts.length ? '· All complete' : `· ${done}/${firsts.length}`;
 }

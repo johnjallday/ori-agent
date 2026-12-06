@@ -81,23 +81,67 @@ export function questSections(status, { omitID = '' } = {}) {
  * is the firsts that apply to this person and N how many are done, or
  * "· All complete" once every one is done. `visible: false` while there is
  * nothing truthful to say (no status yet, or no first applies).
+ *
+ * Once a weekly quest applies, the button counts the week instead
+ * (quests-this-week FR34): "· 1/3 this week", the weekly quests earned this
+ * week of those shown. With none applying it keeps the firsts' count (FR38).
+ * `label` is the same in words, for the button's accessible name.
  */
 export function questsSummary(status) {
   if (!status) return { visible: false, allComplete: false, text: '' };
+  const weekly = questsOf(status).filter(quest => sectionOf(quest) === THIS_WEEK);
+  if (weekly.length) {
+    const earned = weekly.filter(questDone).length;
+    return {
+      visible: true,
+      weekly: true,
+      allComplete: earned === weekly.length,
+      done: earned,
+      total: weekly.length,
+      text: `· ${earned}/${weekly.length} this week`,
+      label: `${earned} of ${weekly.length} done this week`
+    };
+  }
   const firsts = questsOf(status).filter(quest => sectionOf(quest) === FIRSTS);
   if (!firsts.length) return { visible: false, allComplete: false, text: '' };
   const done = firsts.filter(questDone).length;
   if (done === firsts.length) {
-    return { visible: true, allComplete: true, done, total: firsts.length, text: '· All complete' };
+    return {
+      visible: true,
+      allComplete: true,
+      done,
+      total: firsts.length,
+      text: '· All complete',
+      label: 'all complete'
+    };
   }
   return {
     visible: true,
     allComplete: false,
     done,
     total: firsts.length,
-    text: `· ${done}/${firsts.length}`
+    text: `· ${done}/${firsts.length}`,
+    label: `${done} of ${firsts.length} done`
   };
 }
+
+/**
+ * How long until this week's quests open again, in milliseconds, for a panel
+ * that stays open across Monday 00:00 (quests-this-week FR36): the server says
+ * when (`week.resets_at`), and the panel reads the list again a second after.
+ * Null when no weekly quest applies, the time is unreadable, or this browser's
+ * clock disagrees with the server's (the reset already passed here, or is more
+ * than a week away): a re-read then would only find the same week again.
+ */
+export function weekResetDelay(status, now = Date.now()) {
+  const at = Date.parse(String(status?.week?.resets_at || ''));
+  if (!Number.isFinite(at) || at <= now || at - now > WEEK_MS) return null;
+  return at - now + 1000;
+}
+
+// A week and a day: the longest a week can still have to run, with room for a
+// daylight-saving hour.
+const WEEK_MS = 8 * 24 * 60 * 60 * 1000;
 
 /**
  * One row's rendering decision, side-effect free.
