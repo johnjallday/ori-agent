@@ -18,8 +18,9 @@ func mustLoad(name string) *time.Location {
 	return loc
 }
 
-func at(y int, m time.Month, d, hh, mm int) time.Time {
-	return time.Date(y, m, d, hh, mm, 0, 0, newYork)
+// dec is hh:mm on a day of December 2026, in New York.
+func dec(d, hh, mm int) time.Time {
+	return time.Date(2026, time.December, d, hh, mm, 0, 0, newYork)
 }
 
 func window(start, end time.Time) ListEventsInput {
@@ -37,7 +38,7 @@ func TestService_ReadsRefuseWithoutAccessInsteadOfReturningNothing(t *testing.T)
 			if _, err := svc.ListCalendars(); !errors.As(err, &accessErr) || accessErr.Status.Access != access {
 				t.Fatalf("ListCalendars error = %v, want AccessError for %s", err, access)
 			}
-			if _, err := svc.ListEvents(window(at(2026, 12, 5, 0, 0), at(2026, 12, 6, 0, 0))); !errors.As(err, &accessErr) {
+			if _, err := svc.ListEvents(window(dec(5, 0, 0), dec(6, 0, 0))); !errors.As(err, &accessErr) {
 				t.Fatalf("ListEvents error = %v, want AccessError", err)
 			}
 			if _, err := svc.GetEvent(GetEventInput{ID: "x"}); !errors.As(err, &accessErr) {
@@ -125,8 +126,8 @@ func TestService_ListEvents_EachOccurrenceHasItsOwnStableID(t *testing.T) {
 	for day := 1; day <= 3; day++ {
 		store.events = append(store.events, RawEvent{
 			Identifier: "SERIES:1", CalendarID: "work", Title: "Standup",
-			Start: at(2026, 12, day, 9, 0), End: at(2026, 12, day, 9, 15),
-			OccurrenceDate: at(2026, 12, day, 9, 0), Recurring: true,
+			Start: dec(day, 9, 0), End: dec(day, 9, 15),
+			OccurrenceDate: dec(day, 9, 0), Recurring: true,
 		})
 	}
 	// The framework can hand the same occurrence back twice (an event shared
@@ -134,7 +135,7 @@ func TestService_ListEvents_EachOccurrenceHasItsOwnStableID(t *testing.T) {
 	store.events = append(store.events, store.events[1])
 	svc := NewService(store, newYork)
 
-	events, err := svc.ListEvents(window(at(2026, 12, 1, 0, 0), at(2026, 12, 4, 0, 0)))
+	events, err := svc.ListEvents(window(dec(1, 0, 0), dec(4, 0, 0)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +153,7 @@ func TestService_ListEvents_EachOccurrenceHasItsOwnStableID(t *testing.T) {
 		}
 	}
 	// Reading again gives the same ids.
-	again, _ := svc.ListEvents(window(at(2026, 12, 1, 0, 0), at(2026, 12, 4, 0, 0)))
+	again, _ := svc.ListEvents(window(dec(1, 0, 0), dec(4, 0, 0)))
 	for i := range again {
 		if again[i].ID != events[i].ID {
 			t.Fatalf("ids changed between reads: %q vs %q", again[i].ID, events[i].ID)
@@ -170,18 +171,18 @@ func TestService_ListEvents_EachOccurrenceHasItsOwnStableID(t *testing.T) {
 func TestService_GetEvent_FindsAMovedOccurrenceByTheDateItWasScheduledFor(t *testing.T) {
 	store := newFakeStore(AccessAllowed)
 	store.calendars = []RawCalendar{{ID: "work"}}
-	scheduled := at(2026, 12, 2, 9, 0)
+	scheduled := dec(2, 9, 0)
 	store.events = []RawEvent{
-		{Identifier: "S", CalendarID: "work", Start: at(2026, 12, 1, 9, 0), End: at(2026, 12, 1, 10, 0), OccurrenceDate: at(2026, 12, 1, 9, 0), Recurring: true},
+		{Identifier: "S", CalendarID: "work", Start: dec(1, 9, 0), End: dec(1, 10, 0), OccurrenceDate: dec(1, 9, 0), Recurring: true},
 		// Moved to the afternoon of the next day; still the 2 December occurrence.
-		{Identifier: "S", CalendarID: "work", Title: "moved", Start: at(2026, 12, 3, 15, 0), End: at(2026, 12, 3, 16, 0), OccurrenceDate: scheduled, Recurring: true},
+		{Identifier: "S", CalendarID: "work", Title: "moved", Start: dec(3, 15, 0), End: dec(3, 16, 0), OccurrenceDate: scheduled, Recurring: true},
 	}
 	svc := NewService(store, newYork)
 	got, err := svc.GetEvent(GetEventInput{ID: OccurrenceID("S", scheduled), CalendarID: "work"})
 	if err != nil || got.Title != "moved" {
 		t.Fatalf("GetEvent = %+v, %v; want the moved occurrence", got, err)
 	}
-	if _, err := svc.GetEvent(GetEventInput{ID: OccurrenceID("S", at(2026, 12, 9, 9, 0))}); !errors.Is(err, ErrEventNotFound) {
+	if _, err := svc.GetEvent(GetEventInput{ID: OccurrenceID("S", dec(9, 9, 0))}); !errors.Is(err, ErrEventNotFound) {
 		t.Fatalf("an occurrence that does not exist: err=%v, want ErrEventNotFound", err)
 	}
 }
@@ -189,9 +190,9 @@ func TestService_GetEvent_FindsAMovedOccurrenceByTheDateItWasScheduledFor(t *tes
 func TestService_GetEvent_OneOffEvents(t *testing.T) {
 	store := newFakeStore(AccessAllowed)
 	store.events = []RawEvent{
-		{Identifier: "ONE", Title: "Dentist", Start: at(2026, 12, 5, 14, 0), End: at(2026, 12, 5, 15, 0)},
+		{Identifier: "ONE", Title: "Dentist", Start: dec(5, 14, 0), End: dec(5, 15, 0)},
 		// A single lookup of a repeating event returns its first occurrence.
-		{Identifier: "NOW-REPEATING", Start: at(2026, 12, 5, 8, 0), End: at(2026, 12, 5, 9, 0), OccurrenceDate: at(2026, 12, 5, 8, 0), Recurring: true},
+		{Identifier: "NOW-REPEATING", Start: dec(5, 8, 0), End: dec(5, 9, 0), OccurrenceDate: dec(5, 8, 0), Recurring: true},
 	}
 	svc := NewService(store, newYork)
 	if got, err := svc.GetEvent(GetEventInput{ID: "ONE"}); err != nil || got.Title != "Dentist" {
@@ -214,14 +215,14 @@ func TestService_AllDayEventsKeepFullTimestamps(t *testing.T) {
 	store := newFakeStore(AccessAllowed)
 	store.events = []RawEvent{
 		// EventKit's own shape: midnight to 23:59:59 of the last day.
-		{Identifier: "one-day", AllDay: true, Start: at(2026, 12, 5, 0, 0), End: at(2026, 12, 5, 23, 59).Add(59 * time.Second)},
-		{Identifier: "two-days", AllDay: true, Start: at(2026, 12, 5, 0, 0), End: at(2026, 12, 6, 23, 59).Add(59 * time.Second)},
+		{Identifier: "one-day", AllDay: true, Start: dec(5, 0, 0), End: dec(5, 23, 59).Add(59 * time.Second)},
+		{Identifier: "two-days", AllDay: true, Start: dec(5, 0, 0), End: dec(6, 23, 59).Add(59 * time.Second)},
 		// Some sources end exactly at the next midnight.
-		{Identifier: "midnight-end", AllDay: true, Start: at(2026, 12, 5, 0, 0), End: at(2026, 12, 6, 0, 0)},
+		{Identifier: "midnight-end", AllDay: true, Start: dec(5, 0, 0), End: dec(6, 0, 0)},
 		// Some end where they start.
-		{Identifier: "zero-length", AllDay: true, Start: at(2026, 12, 5, 0, 0), End: at(2026, 12, 5, 0, 0)},
+		{Identifier: "zero-length", AllDay: true, Start: dec(5, 0, 0), End: dec(5, 0, 0)},
 	}
-	events, err := NewService(store, newYork).ListEvents(window(at(2026, 12, 5, 0, 0), at(2026, 12, 8, 0, 0)))
+	events, err := NewService(store, newYork).ListEvents(window(dec(5, 0, 0), dec(8, 0, 0)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +266,7 @@ func TestService_ListEvents_Window(t *testing.T) {
 func TestService_ListEvents_UnknownCalendarIsAnErrorNotAnEmptyDay(t *testing.T) {
 	store := newFakeStore(AccessAllowed)
 	store.calendars = []RawCalendar{{ID: "home"}}
-	in := window(at(2026, 12, 5, 0, 0), at(2026, 12, 6, 0, 0))
+	in := window(dec(5, 0, 0), dec(6, 0, 0))
 	in.CalendarID = "removed-account"
 	if _, err := NewService(store, newYork).ListEvents(in); !errors.Is(err, ErrUnknownCalendar) {
 		t.Fatalf("err=%v, want ErrUnknownCalendar", err)
@@ -276,11 +277,11 @@ func TestService_ListEvents_OnlyTheNamedCalendar(t *testing.T) {
 	store := newFakeStore(AccessAllowed)
 	store.calendars = []RawCalendar{{ID: "home"}, {ID: "work"}}
 	store.events = []RawEvent{
-		{Identifier: "h1", CalendarID: "home", Start: at(2026, 12, 5, 9, 0), End: at(2026, 12, 5, 10, 0)},
-		{Identifier: "w1", CalendarID: "work", Start: at(2026, 12, 5, 8, 0), End: at(2026, 12, 5, 9, 0)},
+		{Identifier: "h1", CalendarID: "home", Start: dec(5, 9, 0), End: dec(5, 10, 0)},
+		{Identifier: "w1", CalendarID: "work", Start: dec(5, 8, 0), End: dec(5, 9, 0)},
 	}
 	svc := NewService(store, newYork)
-	in := window(at(2026, 12, 5, 0, 0), at(2026, 12, 6, 0, 0))
+	in := window(dec(5, 0, 0), dec(6, 0, 0))
 	all, _ := svc.ListEvents(in)
 	if len(all) != 2 || all[0].ID != "w1" {
 		t.Fatalf("all calendars, by start: %+v", all)
@@ -297,7 +298,7 @@ func TestService_EventFields(t *testing.T) {
 	store.events = []RawEvent{{
 		Identifier: "E", CalendarID: "work", Title: " Design review ", Notes: "agenda", Location: "Room 4",
 		URL:   "javascript:alert(1)",
-		Start: at(2026, 12, 5, 11, 0), End: at(2026, 12, 5, 12, 0), TimeZone: "America/New_York",
+		Start: dec(5, 11, 0), End: dec(5, 12, 0), TimeZone: "America/New_York",
 		Canceled: true, Organizer: "mailto:grace@example.test",
 		Attendees: []RawAttendee{
 			{Name: "Ada", URL: "mailto:ada@example.test", Status: "accepted", Self: true},
@@ -305,9 +306,9 @@ func TestService_EventFields(t *testing.T) {
 			{Name: "", URL: "https://not-an-address", Status: "declined"},
 		},
 	}, {
-		Identifier: "L", Start: at(2026, 12, 5, 13, 0), End: at(2026, 12, 5, 12, 0), URL: "https://meet.example.test/x",
+		Identifier: "L", Start: dec(5, 13, 0), End: dec(5, 12, 0), URL: "https://meet.example.test/x",
 	}}
-	events, err := NewService(store, newYork).ListEvents(window(at(2026, 12, 5, 0, 0), at(2026, 12, 6, 0, 0)))
+	events, err := NewService(store, newYork).ListEvents(window(dec(5, 0, 0), dec(6, 0, 0)))
 	if err != nil {
 		t.Fatal(err)
 	}
