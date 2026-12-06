@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -13,25 +14,26 @@ import (
 // a confirmation token, an activation, a child handoff or a source grant.
 // Only an owner can request a separate canonical field review/commit.
 type ManagerProposal struct {
-	ID               string     `json:"id"`
-	Kind             string     `json:"kind,omitempty"` // empty: next_action; *_review: navigation; session_goal/session_recap: drafts
-	EntryID          string     `json:"entry_id"`
-	EntryRevision    int64      `json:"entry_revision,omitempty"`
-	FieldsRevision   int64      `json:"fields_revision"`
-	BindingRevision  int64      `json:"binding_revision"`
-	AgentInstanceID  string     `json:"agent_instance_id"`
-	AgentName        string     `json:"agent_name"`
-	NextAction       string     `json:"next_action"`
-	Goal             *GoalInput `json:"goal,omitempty"`
-	GoalSessionCount int        `json:"goal_session_count,omitempty"`
-	SessionID        string     `json:"session_id,omitempty"`
-	SessionRevision  int64      `json:"session_revision,omitempty"`
-	Recap            string     `json:"recap,omitempty"`
-	RootSetDigest    string     `json:"root_set_digest,omitempty"`
-	Reason           string     `json:"reason,omitempty"`
-	Digest           string     `json:"digest"`
-	CreatedAt        time.Time  `json:"created_at"`
-	ExpiresAt        time.Time  `json:"expires_at"`
+	ID               string          `json:"id"`
+	Kind             string          `json:"kind,omitempty"` // empty: next_action; *_review: navigation; session_goal/session_recap: drafts
+	EntryID          string          `json:"entry_id"`
+	EntryRevision    int64           `json:"entry_revision,omitempty"`
+	FieldsRevision   int64           `json:"fields_revision"`
+	BindingRevision  int64           `json:"binding_revision"`
+	AgentInstanceID  string          `json:"agent_instance_id"`
+	AgentName        string          `json:"agent_name"`
+	GroupAdvice      *MapGroupAdvice `json:"group_advice,omitempty"`
+	NextAction       string          `json:"next_action"`
+	Goal             *GoalInput      `json:"goal,omitempty"`
+	GoalSessionCount int             `json:"goal_session_count,omitempty"`
+	SessionID        string          `json:"session_id,omitempty"`
+	SessionRevision  int64           `json:"session_revision,omitempty"`
+	Recap            string          `json:"recap,omitempty"`
+	RootSetDigest    string          `json:"root_set_digest,omitempty"`
+	Reason           string          `json:"reason,omitempty"`
+	Digest           string          `json:"digest"`
+	CreatedAt        time.Time       `json:"created_at"`
+	ExpiresAt        time.Time       `json:"expires_at"`
 	// Provenance, set only by a scan-review turn and excluded from Digest.
 	// A chat-created proposal leaves all three empty.
 	ScanID string `json:"scan_id,omitempty"`
@@ -295,7 +297,13 @@ func rootReviewProposalDigest(scope Scope, authority ManagerAuthority, reason, r
 // reads a source, issues an activation review or grants creator permission.
 func (s *Store) ProposeProjectReview(authority ManagerAuthority, entryID string, entryRevision int64,
 	reason, requestKey string) (ManagerProposal, bool, error) {
-	if entryID == "" || !validText(entryID, 160) || entryRevision < 1 ||
+	return s.ProposeMapReview(authority, entryID, entryRevision, reason, "", requestKey)
+}
+
+// ProposeMapReview optionally advises grouping peers in the same observed
+// section. The manager supplies a reason, not a destination or grant.
+func (s *Store) ProposeMapReview(authority ManagerAuthority, entryID string, entryRevision int64, reason, groupReason, requestKey string) (ManagerProposal, bool, error) {
+	if entryID == "" || !validText(entryID, 160) || entryRevision < 1 || !validText(groupReason, 300) ||
 		!validText(reason, 500) || requestKey == "" || !validText(requestKey, 160) {
 		return ManagerProposal{}, false, ErrConflict
 	}
@@ -312,7 +320,20 @@ func (s *Store) ProposeProjectReview(authority ManagerAuthority, entryID string,
 		return ManagerProposal{}, false, ErrConflict
 	}
 	bindingRev := state.HomeBindings.StateRevision
-	digest := projectReviewProposalDigest(scope, authority, entryID, reason, entryRevision, bindingRev)
+	var advice *MapGroupAdvice
+	if groupReason != "" {
+		cohorts := scanGroupPeers(doc, authority.Run.ScanID)
+		for section, ids := range cohorts {
+			if slices.Contains(ids, entryID) {
+				advice = &MapGroupAdvice{Section: section, Reason: groupReason}
+				break
+			}
+		}
+		if advice == nil {
+			return ManagerProposal{}, false, ErrConflict
+		}
+	}
+	digest := projectReviewProposalDigest(scope, authority, entryID, reason, entryRevision, bindingRev, advice)
 	for _, receipt := range doc.Operations {
 		if receipt.Key != requestKey {
 			continue
@@ -328,7 +349,7 @@ func (s *Store) ProposeProjectReview(authority ManagerAuthority, entryID string,
 		return ManagerProposal{}, false, ErrConflict
 	}
 	at := s.now().UTC()
-	proposal := ManagerProposal{ID: newID(), Kind: "project_review", EntryID: entryID, EntryRevision: entryRevision,
+	proposal := ManagerProposal{ID: newID(), Kind: "project_review", EntryID: entryID, EntryRevision: entryRevision, GroupAdvice: advice,
 		BindingRevision: bindingRev, AgentInstanceID: authority.AgentInstanceID, AgentName: authority.AgentName,
 		Reason: reason, Digest: digest, CreatedAt: at, ExpiresAt: at.Add(24 * time.Hour)}
 	receipt, replay, err := s.mutateWithHomePolicy(scope, doc.Revision,
@@ -615,15 +636,16 @@ func sessionGoalProposalDigest(scope Scope, authority ManagerAuthority, entryID 
 	return hex.EncodeToString(sum[:])
 }
 
-func projectReviewProposalDigest(scope Scope, authority ManagerAuthority, entryID, reason string, entryRev, bindingRev int64) string {
+func projectReviewProposalDigest(scope Scope, authority ManagerAuthority, entryID, reason string, entryRev, bindingRev int64, advice *MapGroupAdvice) string {
 	data, _ := json.Marshal(struct {
-		Scope      Scope            `json:"scope"`
-		Authority  ManagerAuthority `json:"authority"`
-		EntryID    string           `json:"entry_id"`
-		EntryRev   int64            `json:"entry_rev"`
-		BindingRev int64            `json:"binding_rev"`
-		Reason     string           `json:"reason"`
-	}{scope, authority, entryID, entryRev, bindingRev, reason})
+		Scope       Scope            `json:"scope"`
+		Authority   ManagerAuthority `json:"authority"`
+		EntryID     string           `json:"entry_id"`
+		EntryRev    int64            `json:"entry_rev"`
+		BindingRev  int64            `json:"binding_rev"`
+		Reason      string           `json:"reason"`
+		GroupAdvice *MapGroupAdvice  `json:"group_advice,omitempty"`
+	}{scope, authority, entryID, entryRev, bindingRev, reason, advice})
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
@@ -690,7 +712,7 @@ func (s *Store) managerProposalStatus(scope Scope, doc Document, proposal Manage
 		}
 	} else if proposal.Kind == "project_review" {
 		if proposal.Digest != projectReviewProposalDigest(scope, authority, proposal.EntryID,
-			proposal.Reason, proposal.EntryRevision, proposal.BindingRevision) {
+			proposal.Reason, proposal.EntryRevision, proposal.BindingRevision, proposal.GroupAdvice) {
 			return "stale"
 		}
 	} else if proposal.Kind == "session_recap" {

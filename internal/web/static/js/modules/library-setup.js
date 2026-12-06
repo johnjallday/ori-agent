@@ -161,6 +161,9 @@ export async function loadSetupRows(
         // and the eligibility answer names the exact linked workspace.
         const eligibility = await client.request(`${entryPath(row.id)}/activation`);
         bucket = bucketProject(row, eligibility);
+        if (eligibility.map_move) bucket.mapMove = eligibility.map_move;
+        if (Array.isArray(eligibility.map_groups) && eligibility.map_groups.length)
+          bucket.mapGroups = eligibility.map_groups;
       } catch (error) {
         bucket = {
           kind: SETUP_KINDS.DASHBOARD,
@@ -382,11 +385,14 @@ export async function runSetup({
         const review = await client.post(`${path}/activation/review`, {
           workspace_name: String(detail?.row?.name || item.name || '').slice(0, 128),
           project_file: item.file,
-          if_revision: detail?.revision
+          if_revision: detail?.revision,
+          ...(item.mapChoice ? { map_choice: item.mapChoice } : {})
         });
         if (review?.project_file !== item.file) {
           throw new Error('its reviewed file differs from the one you confirmed');
         }
+        if (item.mapChoice && review?.map_choice !== item.mapChoice)
+          throw new Error('its reviewed Map group differs from the one you confirmed');
         const committed = await client.post(`${path}/activation/commit`, {
           review_token: review.token,
           idempotency_key: operationKey('batch-activation'),

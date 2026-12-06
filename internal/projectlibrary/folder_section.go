@@ -90,6 +90,12 @@ func sourceSection(source *Observation, roots map[string]Root, index readingInde
 		rootID: source.RootID, folder: label}
 }
 
+// placementSection uses the same confirmed reading as the shelf. Its ID is a
+// display correlation, not authority to create a group or read a folder.
+func (d Document) placementSection(o Observation, root Root) *FolderSection {
+	return sourceSection(&o, map[string]Root{root.ID: root}, d.readingIndex())
+}
+
 func folderRootLabel(root Root) string {
 	rootName := filepath.Base(root.Path)
 	if !validText(rootName, 255) || rootName == "." || rootName == string(filepath.Separator) {

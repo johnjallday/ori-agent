@@ -4750,6 +4750,15 @@
   gap: 8px;
   margin-top: 12px;
 }
+.ws-map-library-placement label {
+  display: grid;
+  gap: 0.3rem;
+  overflow-wrap: anywhere;
+}
+.ws-map-library-placement select {
+  max-width: 100%;
+  min-width: 0;
+}
 .ws-map-library-sheet-staffing .ws-map-library-sheet-choices {
   display: grid;
   gap: 6px;

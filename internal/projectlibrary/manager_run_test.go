@@ -108,12 +108,13 @@ func runTestTools(store *Store, forbiddenRan *atomic.Bool) func(ManagerAuthority
 					EntryID       string `json:"entry_id"`
 					EntryRevision int64  `json:"entry_revision"`
 					Reason        string `json:"reason"`
+					GroupReason   string `json:"group_reason"`
 					RequestKey    string `json:"request_key"`
 				}
 				if err := json.Unmarshal([]byte(raw), &in); err != nil {
 					return "", err
 				}
-				return proposalReply(store.ProposeProjectReview(authority, in.EntryID, in.EntryRevision, in.Reason,
+				return proposalReply(store.ProposeMapReview(authority, in.EntryID, in.EntryRevision, in.Reason, in.GroupReason,
 					in.RequestKey))
 			}},
 			runTestTool{"home_library_propose_root_review", func(_ context.Context, raw string) (string, error) {

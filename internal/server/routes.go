@@ -1000,6 +1000,7 @@ func registerSessionRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/projects/{entryID}/forget/commit", s.Handlers.Session.CommitAssistantLibraryForget)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/library/projects/{entryID}/activation", s.Handlers.Session.GetAssistantLibraryActivation)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/projects/{entryID}/open-in-app", s.Handlers.Session.OpenAssistantLibraryApp)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/projects/{entryID}/map-group", s.Handlers.Session.MoveAssistantLibraryMapSong)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/projects/{entryID}/activation/review", s.Handlers.Session.ReviewAssistantLibraryActivation)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/projects/{entryID}/activation/commit", s.Handlers.Session.CommitAssistantLibraryActivation)
 		// One click: the reviewed activation, the Home's shared assistant under its

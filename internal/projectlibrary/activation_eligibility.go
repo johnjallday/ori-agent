@@ -20,15 +20,17 @@ type InstalledPluginSource interface {
 }
 
 type ActivationEligibility struct {
-	EntryID           string   `json:"entry_id"`
-	RootID            string   `json:"root_id,omitempty"` // Owner-only metadata, never a grant.
-	RelativeFolder    string   `json:"relative_folder,omitempty"`
-	State             string   `json:"state"`
-	Reason            string   `json:"reason"`
-	ProjectFiles      []string `json:"project_files,omitempty"`
-	ProjectRoleLabels []string `json:"project_role_labels,omitempty"`
-	BlueprintID       string   `json:"blueprint_id,omitempty"`
-	WorkspaceID       string   `json:"workspace_id,omitempty"`
+	MapMove           *MapMoveOffer                      `json:"map_move,omitempty"`
+	MapGroups         []projectconnection.MapGroupOption `json:"map_groups,omitempty"`
+	EntryID           string                             `json:"entry_id"`
+	RootID            string                             `json:"root_id,omitempty"` // Owner-only metadata, never a grant.
+	RelativeFolder    string                             `json:"relative_folder,omitempty"`
+	State             string                             `json:"state"`
+	Reason            string                             `json:"reason"`
+	ProjectFiles      []string                           `json:"project_files,omitempty"`
+	ProjectRoleLabels []string                           `json:"project_role_labels,omitempty"`
+	BlueprintID       string                             `json:"blueprint_id,omitempty"`
+	WorkspaceID       string                             `json:"workspace_id,omitempty"`
 	// ObservedFormat is the catalog format of the first available observation,
 	// set only with project_provider_unavailable. It is one of discovery's own
 	// format identifiers, never a path, and lets the host decide whether a
@@ -52,6 +54,16 @@ func NewActivationInspector(library *Store, roots *Roots, installed InstalledPlu
 // mode only from a currently installed, reciprocally allowed blueprint. A
 // positive result is guidance for a separate, freshly reviewed creator flow.
 func (a *ActivationInspector) Eligibility(ctx context.Context, scope Scope, entryID string) (ActivationEligibility, error) {
+	return a.eligibility(ctx, scope, entryID, false)
+}
+
+// OwnerMapEligibility additionally reads placement options for the owner's setup
+// sheet. Background eligibility checks never need to enumerate groups.
+func (a *ActivationInspector) OwnerMapEligibility(ctx context.Context, scope Scope, entryID string) (ActivationEligibility, error) {
+	return a.eligibility(ctx, scope, entryID, true)
+}
+
+func (a *ActivationInspector) eligibility(ctx context.Context, scope Scope, entryID string, withGroups bool) (ActivationEligibility, error) {
 	if a == nil || a.library == nil || a.roots == nil || a.installed == nil || a.owners == nil ||
 		a.library.providerEvidence == nil || !validText(entryID, 160) || entryID == "" {
 		return ActivationEligibility{}, ErrUnavailable
@@ -74,6 +86,9 @@ func (a *ActivationInspector) Eligibility(ctx context.Context, scope Scope, entr
 		if row.Connection != "connected" {
 			result.State, result.Reason = "link_needs_review", "The saved project link needs review; no new workspace will be created."
 			return result, nil
+		}
+		if withGroups {
+			result.MapMove = a.existingMapMove(scope, doc, state, entry)
 		}
 		result.State, result.Reason, result.WorkspaceID = "connected", "This exact project is already linked to this Home.", entry.Link.WorkspaceID
 		return result, nil
@@ -204,6 +219,13 @@ func (a *ActivationInspector) Eligibility(ctx context.Context, scope Scope, entr
 			result.State, result.Reason = "folder_owned", "This folder already belongs to a workspace; review its exact ownership before linking."
 			result.WorkspaceID = "" // Never reveal a foreign workspace in this projection.
 			return result, nil
+		}
+		if withGroups {
+			var sectionID, label string
+			if section := doc.placementSection(observed, root); section != nil {
+				sectionID, label = section.ID, section.Label
+			}
+			result.MapGroups, _ = projectconnection.MapGroupOptions(a.owners, scope.HomeID, scope.OwnerUserID, folder, sectionID, label)
 		}
 		result.ProjectFiles = verified
 		result.RootID = root.ID

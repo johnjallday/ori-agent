@@ -38,6 +38,7 @@ func NewActivationService(inspector *ActivationInspector, creator ActivationCrea
 }
 
 type ActivationReview struct {
+	MapChoice         string    `json:"map_choice,omitempty"`
 	Token             string    `json:"token"`
 	EntryID           string    `json:"entry_id"`
 	WorkspaceName     string    `json:"workspace_name"`
@@ -122,6 +123,10 @@ type activationResolver struct {
 	ctx       context.Context
 }
 
+func (r activationResolver) MapPlacement() (string, string, string, string) {
+	return r.scope.HomeID, r.binding.MapChoice, r.binding.MapSection, r.binding.MapLabel
+}
+
 func (r activationResolver) Resolve(token string) (string, error) {
 	if token == "" || token != r.token || r.inspector == nil || r.ctx.Err() != nil {
 		return "", projectconnection.ErrUnavailable
@@ -176,13 +181,22 @@ func (s *ActivationService) Review(ctx context.Context, scope Scope, entryID str
 // bound into the review and the creator's input digest, so its commit creates
 // exactly that goal and a replay carrying another one is refused.
 func (s *ActivationService) ReviewWithGoal(ctx context.Context, scope Scope, entryID string, expected int64, selectedFile, workspaceName, goal string) (ActivationReview, error) {
+	return s.reviewPlacement(ctx, scope, entryID, expected, selectedFile, workspaceName, goal, "")
+}
+
+// ReviewPlacement binds an owner-chosen destination as well as the exact file.
+func (s *ActivationService) ReviewPlacement(ctx context.Context, scope Scope, entryID string, expected int64, selectedFile, workspaceName, choice string) (ActivationReview, error) {
+	return s.reviewPlacement(ctx, scope, entryID, expected, selectedFile, workspaceName, "", choice)
+}
+
+func (s *ActivationService) reviewPlacement(ctx context.Context, scope Scope, entryID string, expected int64, selectedFile, workspaceName, goal, choice string) (ActivationReview, error) {
 	goal = normalizeActivationGoal(goal)
 	if s == nil || s.inspector == nil || s.creator == nil || expected < 1 || entryID == "" || !validText(entryID, 160) ||
 		!validText(selectedFile, 255) || !validText(workspaceName, 128) || workspaceName == "" || !validActivationGoal(goal) {
 		return ActivationReview{}, ErrUnavailable
 	}
 	a := s.inspector
-	eligible, err := a.Eligibility(ctx, scope, entryID)
+	eligible, err := a.eligibility(ctx, scope, entryID, choice != "")
 	if err != nil || (eligible.State != "review_available" && eligible.State != "file_choice_required") || eligible.RootID == "" {
 		return ActivationReview{}, ErrUnavailable
 	}
@@ -246,6 +260,15 @@ func (s *ActivationService) ReviewWithGoal(ctx context.Context, scope Scope, ent
 		FolderIdentity: observed.FileIdentity, ProjectFile: selectedFile, ProjectFileIdentity: fileIdentity, WorkspaceName: workspaceName,
 		BlueprintID: eligible.BlueprintID, ProviderFingerprint: provider.ComponentFingerprint,
 		ProviderGeneration: provider.EvidenceGeneration(), ProviderInstalledAt: provider.InstalledAt, Goal: goal}
+	if choice != "" {
+		if choice != "home" && !slices.ContainsFunc(eligible.MapGroups, func(g projectconnection.MapGroupOption) bool { return g.AcceptsChoice(choice) }) {
+			return ActivationReview{}, ErrConflict
+		}
+		binding.MapChoice = choice
+		if section := doc.placementSection(*observed, root); section != nil {
+			binding.MapSection, binding.MapLabel = section.ID, section.Label
+		}
+	}
 	resolver := activationResolver{inspector: a, scope: scope, token: token, binding: binding, ctx: ctx}
 	creator := s.creator(resolver)
 	if creator == nil {
@@ -283,7 +306,7 @@ func (s *ActivationService) ReviewWithGoal(ctx context.Context, scope Scope, ent
 	if err != nil {
 		return ActivationReview{}, err
 	}
-	return ActivationReview{Token: token, EntryID: entryID, WorkspaceName: workspaceName,
+	return ActivationReview{MapChoice: choice, Token: token, EntryID: entryID, WorkspaceName: workspaceName,
 		ProjectFile: selectedFile, BlueprintID: eligible.BlueprintID, ProjectRoleLabels: eligible.ProjectRoleLabels,
 		Statement: "Creates one exact linked project in this Home through reviewed existing-file setup. Starts File-only: source files are not changed, no app is launched and no live access is granted. Project-role staffing and live access require separate reviews.",
 		ExpiresAt: review.ExpiresAt}, nil

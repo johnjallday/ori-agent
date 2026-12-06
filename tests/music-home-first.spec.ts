@@ -277,12 +277,22 @@ test('review the same workspace, then set up one song or the eligible shelf toge
   await sheet.getByRole('button', { name: 'Put 6 on the map', exact: true }).click();
   await expect(sheet).toContainText('1 already on the map');
   await expect(sheet).toContainText('1 library only');
+  const albumsGroup = () =>
+    sheet
+      .getByRole('combobox')
+      .filter({ has: page.locator('option').filter({ hasText: 'Create group: Albums' }) });
+  const chooseAlbums = async () => {
+    const option = albumsGroup().locator('option').filter({ hasText: 'Create group: Albums' });
+    await albumsGroup().selectOption((await option.getAttribute('value')) as string);
+  };
+  await chooseAlbums();
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
   expect((await get(library + '/projects?connection=connected&page_size=1')).total).toBe(1);
   await batch.click();
   await selectAll.click();
   await chooseFile();
   await sheet.getByRole('button', { name: 'Put 6 on the map', exact: true }).click();
+  await chooseAlbums();
   await sheet.getByRole('button', { name: 'Review assistant sharing', exact: true }).click();
   await sheet.getByRole('button', { name: 'Allow sharing for this Home', exact: true }).click();
   await expect(sheet.locator('[data-sheet-staffing-choice="staff"]')).toBeChecked();
@@ -304,6 +314,22 @@ test('review the same workspace, then set up one song or the eligible shelf toge
   expect(after.rows.find((r: any) => r.name === 'Album-1').workspace_id).toBe(
     linked.rows[0].workspace_id
   );
+  const parentOf = async (name: string) =>
+    (await get('/api/workspaces/' + after.rows.find((r: any) => r.name === name).workspace_id))
+      .parent_id;
+  const albumsID = await parentOf('Album-2');
+  expect((await get('/api/workspaces/' + albumsID)).parent_id).toBe(home.id);
+  expect(await parentOf('Album-1')).toBe(home.id);
+  expect(await parentOf('Album-5')).toBe(albumsID);
+  await batch.click();
+  const move = sheet.getByRole('button', { name: 'Review moving 1 into Albums' });
+  await move.click();
+  await sheet.getByRole('button', { name: 'Cancel move' }).click();
+  expect(await parentOf('Album-1')).toBe(home.id);
+  await move.click();
+  await sheet.getByRole('button', { name: 'Confirm move' }).click();
+  await expect.poll(() => parentOf('Album-1')).toBe(albumsID);
+  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
   const shared = (await get(library + '/staffing')).sharing;
   expect(shared.hired).toBe(true);
   for (const song of after.rows) {
@@ -315,10 +341,16 @@ test('review the same workspace, then set up one song or the eligible shelf toge
     }
   }
   await page.getByRole('link', { name: 'Map', exact: true }).click();
-  for (const song of after.rows)
-    await expect(
-      page.locator(`.ws-map-tile[data-ws-id="${song.workspace_id}"]`).first()
-    ).toBeAttached();
+  // A collapsed group can hide its songs. Assert canonical membership, not
+  // seven top-level markers when some of the workspaces are nested.
+  for (const song of after.rows) {
+    const parent = await parentOf(song.name);
+    expect(parent).toBe(song.folder_section?.label === 'Albums' ? albumsID : home.id);
+    if (parent === home.id)
+      await expect(
+        page.locator(`.ws-map-tile[data-ws-id="${song.workspace_id}"]`).first()
+      ).toBeAttached();
+  }
   await page.screenshot({ path: join(evidence, 'batch-map.png') });
   // A second recognized folder goes to this existing Home by root review
   // only. Its workspace and manager stay put; none of its songs are listed.

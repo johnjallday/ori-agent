@@ -196,7 +196,10 @@ func (s *SyncStore) GetFolderWorkspace(workspaceID string) (*Workspace, error) {
 // the primary parent projection. Typed domain links, not physical nesting,
 // remain authoritative for membership.
 func (s *SyncStore) MoveWorkspaceFolder(workspaceID, parentID string) ([]MovedWorkspace, error) {
-	if s == nil {
+	return s.moveWorkspaceFolder(workspaceID, parentID, nil)
+}
+func (s *SyncStore) moveWorkspaceFolder(workspaceID, parentID string, review *ReviewedSongMove) ([]MovedWorkspace, error) {
+	if s == nil || s.fileSync == nil {
 		return nil, fmt.Errorf("workspace folder storage is unavailable")
 	}
 	release, workErr := s.fileSync.enterContinuityWork()
@@ -212,12 +215,15 @@ func (s *SyncStore) MoveWorkspaceFolder(workspaceID, parentID string) ([]MovedWo
 		return nil, currentErr
 	}
 	healingExactLink := AssistantLinkHealingMove(s.primary.Get, current, current.ParentID, parentID)
-	if protected, checkErr := storeContainsProtectedAssistantProgram(s.primary, workspaceID); checkErr != nil {
-		return nil, checkErr
-	} else if protected && !healingExactLink {
+	if review != nil && !review.permits(s.primary.Get, current, parentID) {
 		return nil, ErrAssistantProgramProtected
 	}
-	moved, err := s.fileSync.MoveWorkspaceFolder(workspaceID, parentID)
+	if protected, checkErr := storeContainsProtectedAssistantProgram(s.primary, workspaceID); checkErr != nil {
+		return nil, checkErr
+	} else if protected && !healingExactLink && review == nil {
+		return nil, ErrAssistantProgramProtected
+	}
+	moved, err := s.fileSync.moveWorkspaceFolder(workspaceID, parentID, review)
 	if err != nil {
 		return nil, err
 	}

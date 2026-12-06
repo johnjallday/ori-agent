@@ -372,6 +372,9 @@ type ActivationBinding struct {
 	ProviderInstalledAt time.Time `json:"provider_installed_at,omitempty"`
 	CreatorInputDigest  string    `json:"creator_input_digest"`
 	CreatorOwnerDigest  string    `json:"creator_owner_digest"`
+	MapChoice           string    `json:"map_choice,omitempty"`
+	MapSection          string    `json:"map_section,omitempty"`
+	MapLabel            string    `json:"map_label,omitempty"`
 	// Goal is the normalized goal the project is created with, part of the
 	// creator's reviewed input; empty creates it without one, as before.
 	Goal string `json:"goal,omitempty"`
@@ -391,7 +394,7 @@ func validActivationGoal(goal string) bool {
 }
 
 func (b ActivationBinding) valid() bool {
-	return validActivationGoal(b.Goal) && b.EntryID != "" && validText(b.EntryID, 160) && b.EntryRevision > 0 &&
+	return (b.MapChoice == "" || b.MapChoice == "home" || validDigest(b.MapChoice)) && (b.MapSection == "" || validDigest(b.MapSection)) && validText(b.MapLabel, 255) && validActivationGoal(b.Goal) && b.EntryID != "" && validText(b.EntryID, 160) && b.EntryRevision > 0 &&
 		b.RootID != "" && validText(b.RootID, 160) && b.RootRevision > 0 &&
 		validRelative(b.RelativeFolder) && b.FolderIdentity != "" && validText(b.FolderIdentity, 160) &&
 		b.ProjectFile != "" && len(b.ProjectFile) <= 255 && validText(b.ProjectFile, 255) &&
@@ -680,6 +683,9 @@ func (d Document) valid(scope Scope) bool {
 			proposal.CreatedAt.IsZero() || !proposal.ExpiresAt.After(proposal.CreatedAt) ||
 			!proposal.provenanceValid() ||
 			(proposal.DismissedAt != nil && proposal.DismissedAt.Before(proposal.CreatedAt)) {
+			return false
+		}
+		if a := proposal.GroupAdvice; a != nil && (proposal.Kind != "project_review" || proposal.ScanID == "" || !validDigest(a.Section) || a.Reason == "" || !validText(a.Reason, 300)) {
 			return false
 		}
 		if proposal.Kind != ProposalKindFields && (proposal.ProposedFields != nil || proposal.ProposerKind != "" ||

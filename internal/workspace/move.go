@@ -45,6 +45,9 @@ type MovedWorkspace struct {
 // filesystem mutation, and uses an atomic rename with a cross-device
 // copy-then-delete fallback so a workspace is never left partially moved.
 func (s *FileStore) MoveWorkspaceFolder(id, newParentID string) ([]MovedWorkspace, error) {
+	return s.moveWorkspaceFolder(id, newParentID, nil)
+}
+func (s *FileStore) moveWorkspaceFolder(id, newParentID string, review *ReviewedSongMove) ([]MovedWorkspace, error) {
 	release, workErr := s.enterContinuityWork()
 	if workErr != nil {
 		return nil, workErr
@@ -59,7 +62,7 @@ func (s *FileStore) MoveWorkspaceFolder(id, newParentID string) ([]MovedWorkspac
 	}
 	current := s.cache[id]
 	healingExactLink := current != nil && AssistantLinkHealingMove(LookupInWorkspaceMap(s.cache), current, current.ParentID, newParentID)
-	if !healingExactLink && protectedAssistantProgramSubtree(s.cache, id) {
+	if review == nil && !healingExactLink && protectedAssistantProgramSubtree(s.cache, id) {
 		return nil, ErrAssistantProgramProtected
 	}
 	if current != nil && current.AssistantProjectLink == nil && HasRequiredGroupRequirement(current) &&
@@ -103,6 +106,9 @@ func (s *FileStore) MoveWorkspaceFolder(id, newParentID string) ([]MovedWorkspac
 	fullWorkspace, err := s.workspaceForRead(oldFolderPath, data, id)
 	if err != nil || fullWorkspace == nil || fullWorkspace.ID != id {
 		return nil, fmt.Errorf("failed to load workspace before move")
+	}
+	if review != nil && (len(descendants) != 0 || filepath.IsAbs(oldRelPath) || !review.permits(LookupInWorkspaceMap(s.cache), fullWorkspace, newParentID)) {
+		return nil, ErrAssistantProgramProtected
 	}
 	slug := filepath.Base(oldFolderPath)
 

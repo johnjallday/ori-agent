@@ -700,6 +700,7 @@ func scanMapPrompt(doc Document) (managerTurnPrompt, bool) {
 		}
 	}
 	user := managerRunUserPrompt(*d) + " The owner asked which of the newly listed songs to put on the Map as workspaces. Use detail on candidates from this listing, then home_library_propose_project_review with the current entry revision and a short reason. Do not choose between alternate files. Candidate entry IDs (at most twelve): " + strings.Join(ids, ", ")
+	user += scanGroupingPrompt(doc, d.ScanID)
 	return managerTurnPrompt{system: managerRunSystemPrompt, user: user, tools: map[string]bool{"home_library_propose_project_review": true}, steps: 3}, true
 }
 

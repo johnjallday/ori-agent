@@ -371,7 +371,7 @@ func (h *Handler) GetAssistantLibraryActivation(w http.ResponseWriter, r *http.R
 	var owners projectconnection.FolderOwnerStore = libraryFolderOwners{Store: h.workspaceTaskStore, folders: h.workspaceStore}
 	inspector := projectlibrary.NewActivationInspector(h.assistantLibraryStore(), h.assistantLibraryRoots,
 		h.installedPluginLister, owners)
-	result, err := inspector.Eligibility(r.Context(), scope, r.PathValue("entryID"))
+	result, err := inspector.OwnerMapEligibility(r.Context(), scope, r.PathValue("entryID"))
 	if err != nil {
 		if errors.Is(err, projectlibrary.ErrConflict) {
 			_ = orihttp.RespondNotFound(w, "Library project not found")

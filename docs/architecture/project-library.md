@@ -256,6 +256,14 @@ The statements above that project staffing is "separate" from activation still h
 - **The switch.** `GET …/library/roots` carries `sharing` (`none|on|off|stale|unavailable`). `POST …/library/sharing` `{request_id, enabled, team_digest}` turns it off (`revoked_at`) or on (a fresh consent, `source: home_switch`); `POST …/library/sharing/assistant` re-arms the consent after its profile was deleted. Off, Open still makes the File-only workspace and adds no agent.
 - Never: a live mode, live REAPER access, or staffing a project that already has its own profile (D5, D8).
 
+## Reviewed Map grouping
+
+Shelf headings are not Map groups. In the post-scan turn the Home manager can attach an optional `group_reason` to a project-review suggestion when at least two current scan candidates share a source section. The manager receives bounded sets of opaque entry IDs, not paths or a group creator. Only a ready, matching proposal supplies an attributed reason. Without one the owner can still group by folder.
+
+After selecting songs and exact files, the placement sheet offers a matching group, another ordinary group in this Home, or **Keep directly in Home**, before assistant sharing. A new group is opt-in for multiple selected songs from one source section. The creator verifies the selected destination at review and commit. A new ordinary group is keyed by Home and source-section identity, not its name. Later songs reuse it. It gets no source-folder reference or assistant. The existing covering-folder rule remains the default for callers that do not ask for a Map choice.
+
+Already-linked songs are excluded from placement. Eligible songs directly under the Home have a separate **Review moving …** action, with exact named workspaces and a cancelable confirmation. It moves only Ori’s managed workspace folders, not the music. The move rechecks source, provider, exact link, workspace version, original parent, destination and active work. A custom hierarchy is not reorganized, and the generic protection against dragging a linked workspace out of its Home is unchanged. Scanning, advice and browsing never perform these moves.
+
 ## Shared assistant on confirmed setup and repair (library-setup-staffing, 2026-11-05)
 
 Bulk setup (the map sheet and the dashboard's **Connect selected**) used to run activation only, so a Home whose standing consent covered the project role still left every placed song offering **Hire**. This section is the contract that fixes it. It adds a **staffing-only finish** next to activation; it does not change activation, Open's other effects, or any consent rule.

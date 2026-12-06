@@ -10,6 +10,8 @@
 // Only the view model is pure (sheetView, confirmLines). openLibrarySheet
 // mounts DOM and is covered by the demo.
 
+import { existingGroupMoves, renderMoveReview } from './map-move-review.js';
+import { placementChoices, placementReason, renderMapPlacement } from './map-group-choice.js';
 import { mapSongSuggestions, songSuggestionReader } from './map-song-suggestions.js';
 import {
   SETUP_KINDS,
@@ -71,6 +73,7 @@ export function sheetView(
     return {
       id: row.id,
       ...(row.section ? { section: row.section } : {}),
+      ...(row.mapGroups ? { mapGroups: row.mapGroups } : {}),
       name: row.name,
       kind,
       label: setupLabel(kind),
@@ -549,6 +552,7 @@ export function openLibrarySheet({
   const api = client || createLibraryClient(homeID, fetchImpl);
   const batch = songSetup && !entryID;
   const checkedTools = new Set();
+  const mapChoices = new Map();
   let readingSuggestions = false;
   const state = {
     phase: 'loading', // loading | list | confirm | running | failed
@@ -601,6 +605,14 @@ export function openLibrarySheet({
   const manager = batch
     ? songSuggestionReader(api, () => {
         if (state.phase === 'list') renderAdvice(sheetView(state.rows, state));
+        if (state.phase === 'confirm')
+          for (const group of placementChoices(
+            sheetView(state.rows, state).selected,
+            manager.data.page
+          )) {
+            const hint = root.querySelector(`[data-placement-reason="${CSS.escape(group.id)}"]`);
+            if (hint && group.match) hint.textContent = placementReason(group.match, group.advice);
+          }
       })
     : null;
   const consent = el(doc, 'p', `${SHEET_CLASS}-consent`, CONSENT_LINE);
@@ -1256,6 +1268,20 @@ export function openLibrarySheet({
     if (state.phase === 'loading') {
       subtitle.textContent = 'Reading the last scan…';
       body.append(el(doc, 'p', `${SHEET_CLASS}-empty`, 'One moment.'));
+    } else if (state.phase === 'move') {
+      subtitle.textContent = 'Review Map grouping';
+      body.append(
+        renderMoveReview(doc, el, state.moveOffer, {
+          back: () => {
+            state.phase = 'list';
+            render();
+            focus();
+          },
+          apply: moveExisting
+        })
+      );
+    } else if (state.phase === 'moving') {
+      body.append(el(doc, 'p', null, 'Moving the confirmed workspaces…'));
     } else if (state.phase === 'sharing') {
       renderSharingReview();
     } else if (state.phase === 'confirm') {
@@ -1281,6 +1307,9 @@ export function openLibrarySheet({
       } else
         for (const line of confirmLines(view.selected)) lines.append(el(doc, 'li', null, line));
       body.append(intro, lines);
+      const placements = songSetup ? placementChoices(view.selected, manager?.data.page) : [];
+      if (placements.length)
+        body.append(renderMapPlacement(doc, el, placements, mapChoices, homeName));
       const staffing = confirmStaffing(
         state.staffingPlan,
         view.selected.length,
@@ -1290,7 +1319,11 @@ export function openLibrarySheet({
       body.append(renderStaffingChoice(staffing, view.selected.length));
       const go = el(doc, 'button', 'modern-btn modern-btn-primary', staffing.buttonLabel);
       go.type = 'button';
-      go.addEventListener('click', () => void confirmRun(view.selected, staffing, go));
+      go.addEventListener('click', () => {
+        for (const { id, songs } of placements)
+          for (const song of songs) song.mapChoice = mapChoices.get(id);
+        void confirmRun(view.selected, staffing, go);
+      });
       const back = el(doc, 'button', 'modern-btn modern-btn-secondary', 'Back');
       back.type = 'button';
       back.addEventListener('click', () => {
@@ -1390,6 +1423,23 @@ export function openLibrarySheet({
       } else {
         renderBatchActions(view);
         body.append(renderRows(view));
+        if (songSetup && !state.readOnly && state.phase === 'list')
+          for (const offer of existingGroupMoves(state.rows)) {
+            const review = el(
+              doc,
+              'button',
+              'modern-btn modern-btn-secondary',
+              `Review moving ${offer.rows.length} into ${offer.group.label}`
+            );
+            review.type = 'button';
+            review.addEventListener('click', () => {
+              state.moveOffer = offer;
+              state.phase = 'move';
+              render();
+              focus();
+            });
+            body.append(review);
+          }
         if (
           state.phase === 'list' &&
           canReviewSharing() &&
@@ -1429,6 +1479,7 @@ export function openLibrarySheet({
       go.disabled = view.buttonDisabled || state.phase === 'running';
       go.addEventListener('click', () => {
         state.outside = excludedSummary(view.items, state.total);
+        mapChoices.clear();
         if (songSetup) state.staffingChoice = 'placement'; // A new selection is a new staffing decision.
         state.phase = 'confirm';
         // The last run's status line is about that run, not this confirmation.
@@ -1558,6 +1609,31 @@ export function openLibrarySheet({
     render();
   }
 
+  async function moveExisting(rows) {
+    state.phase = 'moving';
+    render();
+    let count = 0;
+    let problem = '';
+    for (const row of rows) {
+      if (current !== handle) break;
+      try {
+        await api.post(`/projects/${encodeURIComponent(row.id)}/map-group`, {
+          confirm: true,
+          review: row.mapMove.review
+        });
+        count++;
+      } catch (err) {
+        problem = err?.message || 'Review the remaining moves again.';
+        break;
+      }
+    }
+    if (count) onDone({ workspaceIds: rows.slice(0, count).map(row => row.workspaceId) });
+    if (current !== handle) return;
+    await load();
+    status.textContent = `${count} moved. ${problem}`.trim();
+    focus();
+  }
+
   async function run(selected, staffing = null) {
     state.lastRun = null;
     await execute(
@@ -1565,6 +1641,7 @@ export function openLibrarySheet({
         id: item.id,
         name: item.name,
         file: item.file,
+        ...(item.mapChoice ? { mapChoice: item.mapChoice } : {}),
         ...(item.section ? { section: { ...item.section } } : {})
       })),
       staffing,
