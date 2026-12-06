@@ -165,6 +165,7 @@ func (s calendarCapabilitySource) CalendarCapability(ctx context.Context, userID
 func todayMeetingsReadFromAgenda(agenda calendarhttp.TodayAgenda) personalassistant.TodayMeetingsRead {
 	out := personalassistant.TodayMeetingsRead{
 		State: agenda.State, SetupState: string(agenda.SetupState),
+		Source: agenda.Source, MacOffered: agenda.MacOffered,
 		WorkspaceID: agenda.WorkspaceID, WorkspaceSlug: agenda.WorkspaceSlug, WorkspaceName: agenda.WorkspaceName,
 		TimeZone: agenda.TimeZone, Total: agenda.Total, Partial: agenda.Partial,
 		Meetings: make([]personalassistant.TodayMeeting, 0, len(agenda.Meetings)),

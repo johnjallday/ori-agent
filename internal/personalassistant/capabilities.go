@@ -260,8 +260,31 @@ func (s *CapabilityService) calendarCapabilityCard(ctx context.Context, userID, 
 			card.ActionRoute = workspaceRoute
 		}
 	case status.Source == CalendarSourceMac:
-		card.Status, card.ActionLabel = CapabilityAvailable, "Open Calendar"
+		// A read-only connection with no workspace and no agent: what the
+		// card says the assistant can read and propose must be true of it
+		// (FR39). Every state opens the station, which says what is wrong.
+		card.CanRead = "Today's meetings from the calendars you ticked on this Mac: titles, times and places."
+		card.CanPropose = "Nothing on your calendar: this connection only reads. Meeting prep needs Calendar Ops."
+		card.RequiresConfirmation = "Ori cannot change this calendar."
+		card.ActionLabel = "Open Calendar"
 		card.ActionRoute = calendarStationRoute(hqSlug)
+		switch status.State {
+		case "ready":
+			card.Status = CapabilityAvailable
+		case "degraded":
+			card.Status, card.Reason = CapabilityUnavailable, "temporarily_unavailable"
+		default:
+			card.Reason = status.State
+		}
+	case status.MacOffered && workspace.StationURL(hqSlug, CalendarStationKey) != "":
+		// Nothing finished, and the calendars on this Mac can be connected
+		// here: the door is the station, not the creator (FR39, FR48). The
+		// station also offers to finish an unfinished Calendar Ops workspace.
+		card.ActionLabel = "Connect calendar"
+		card.ActionRoute = calendarStationRoute(hqSlug)
+		if status.Unfinished {
+			card.Reason = "connection_not_ready"
+		}
 	case status.Unfinished:
 		card.Reason, card.ActionLabel = "connection_not_ready", "Finish Calendar Ops setup"
 		if workspaceRoute != "" {

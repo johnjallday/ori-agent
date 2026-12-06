@@ -34,7 +34,10 @@ type portalSummaryResponse struct {
 	MacOffered bool `json:"mac_offered,omitempty"`
 	// MacAccess is the macOS permission when MacOffered: "not_asked",
 	// "denied", "restricted", "add_only", "allowed", or "unavailable".
-	MacAccess     string          `json:"mac_access,omitempty"`
+	MacAccess string `json:"mac_access,omitempty"`
+	// StationURL opens the Personal HQ's Calendar station, the one door to a
+	// Mac connection (FR48); empty with no Personal HQ.
+	StationURL    string          `json:"station_url,omitempty"`
 	NextMeeting   *calendar.Event `json:"next_meeting,omitempty"`
 	EventCount    int             `json:"event_count"`
 	ConflictCount int             `json:"conflict_count"`
@@ -62,6 +65,9 @@ func (h *Handler) PortalSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp := portalSummaryResponse{Source: string(src.Kind), MacOffered: src.MacOffered, MacAccess: src.MacAccess}
+	if src.Kind == SourceMac || src.MacOffered {
+		resp.StationURL = h.calendarStationURL(ctx)
+	}
 	switch src.Kind {
 	case SourceNone:
 		if src.Unfinished != nil {

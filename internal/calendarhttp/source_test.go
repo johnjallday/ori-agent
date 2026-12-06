@@ -398,6 +398,26 @@ func TestCalendarSource_AFinishedWorkspaceWinsOverANewerUnfinishedOne(t *testing
 	}
 }
 
+// The summary names the HQ's Calendar station as the door wherever the Mac
+// path applies (the Home portal's button, FR48), and nowhere else.
+func TestPortalSummary_NamesTheCalendarStationOnTheMacPath(t *testing.T) {
+	const station = "/workspaces/my-hq?station=calendar-ops"
+	f := newSourceFixture(t, maccalendar.AccessNotAsked)
+	f.h.SetCalendarStationURL(func(context.Context) string { return station })
+	if resp := f.summary(t); resp.StationURL != station {
+		t.Fatalf("nothing connected on a Mac: %+v", resp)
+	}
+	f.host.set(maccalendar.AccessAllowed, nil)
+	f.save(t, "work")
+	if resp := f.summary(t); resp.Source != string(SourceMac) || resp.StationURL != station {
+		t.Fatalf("a Mac connection: %+v", resp)
+	}
+	f.readyCalendarOps(t)
+	if resp := f.summary(t); resp.Source != string(SourceCalendarOps) || resp.StationURL != "" {
+		t.Fatalf("a Calendar Ops workspace keeps its own console: %+v", resp)
+	}
+}
+
 func TestCalendarSource_AnotherUserSeesNoConnectionTheyDidNotMake(t *testing.T) {
 	f := newSourceFixture(t, maccalendar.AccessAllowed)
 	f.save(t, "work")

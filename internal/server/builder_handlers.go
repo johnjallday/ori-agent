@@ -965,6 +965,10 @@ func (b *ServerBuilder) wireCalendarOpsSetup() {
 	// this Mac. Settings reset removes it with the other local integrations.
 	b.macCalendarConnections = connections.NewMacCalendarStore(config.DefaultDataDir())
 	b.calendarOpsHandler.SetMacConnections(b.macCalendarConnections)
+	// The Home portal's door to a Mac connection is the HQ's Calendar station.
+	b.calendarOpsHandler.SetCalendarStationURL(func(ctx context.Context) string {
+		return workspace.StationURL(b.personalHQSlug(ctx), calendarStationKey)
+	})
 	if b.meetingPrepStore != nil {
 		b.calendarOpsHandler.SetMeetingPreps(b.meetingPrepStore)
 	}

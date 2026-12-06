@@ -132,6 +132,9 @@ type Handler struct {
 	// one. onMacConnected is told when one is saved.
 	macConnections MacConnectionStore
 	onMacConnected func(userID string)
+	// stationURL finds the Personal HQ's Calendar station link (see
+	// SetCalendarStationURL).
+	stationURL func(ctx context.Context) string
 	// station runs the helper behind the Mac connection in a registry of its
 	// own (see stationMacProcess).
 	station stationMac

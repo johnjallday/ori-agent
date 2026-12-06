@@ -26,6 +26,10 @@ const fileJanitorBlueprintID = "file-janitor"
 // calendarOpsBlueprintID is the Calendar Ops blueprint's template ID.
 const calendarOpsBlueprintID = "calendar-ops"
 
+// calendarStationKey is the Personal HQ's Calendar station, the door to a
+// connection to the calendars on this Mac.
+const calendarStationKey = personalassistant.CalendarStationKey
+
 // starterWorkspaceSource is the provenance-hydrated workspace read the starter
 // missions use. The SQLite-primary list does not carry TemplateProvenance, so
 // every "which blueprint is this" check reads the folder store instead.
@@ -86,6 +90,12 @@ func (b *ServerBuilder) starterMissionContext() progression.MissionContext {
 	if slug := b.personalHQSlug(ctx); slug != "" {
 		mission.DailyBriefURL = dailybrief.StationURL(slug)
 		mission.HQQuestsURL = "/workspaces/" + url.PathEscape(slug) + "?mode=details"
+		// "Connect your calendar" opens the Calendar station where the
+		// calendars on this Mac can be connected (FR48), read without
+		// starting the helper; elsewhere today's creator path.
+		if progression.ChooseConnectSourceBranch(mission.FocusAreas) == progression.BranchCalendar && b.calendarMacOffered(ctx) {
+			mission.CalendarConnectURL = workspace.StationURL(slug, calendarStationKey)
+		}
 	}
 
 	// Whether the two quests that need this computer or a provider can apply
@@ -389,6 +399,16 @@ func (b *ServerBuilder) calendarConnected(ctx context.Context) bool {
 	}
 	src, err := b.calendarOpsHandler.CalendarSource(ctx, userprofile.LocalUserID, calendarhttp.SourceProbe)
 	return err == nil && src.Connected()
+}
+
+// calendarMacOffered reports, from the calendar resolver's probe, that nothing
+// is connected and the calendars on this Mac can be connected here.
+func (b *ServerBuilder) calendarMacOffered(ctx context.Context) bool {
+	if b == nil || b.calendarOpsHandler == nil {
+		return false
+	}
+	src, err := b.calendarOpsHandler.CalendarSource(ctx, userprofile.LocalUserID, calendarhttp.SourceProbe)
+	return err == nil && !src.Connected() && src.MacOffered
 }
 
 // scanStarterWorkspaces reads the project backfill evidence for Mission 03

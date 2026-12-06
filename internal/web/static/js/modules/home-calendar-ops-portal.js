@@ -15,6 +15,8 @@
 // exercise them under plain Node with no DOM/network.
 
 import { loadOnboardingStatus, onboardingGateDecision } from './onboarding-gate.js';
+import { CALENDAR_STATION, MAC_PROBLEM_WORDS, macProblem } from './calendar-station.js';
+import { isStationLink } from './workspace-station-link.js';
 
 export function escapeHtml(value) {
   return String(value == null ? '' : value)
@@ -41,7 +43,43 @@ export function setupStateLabel(state) {
 // payload into a small, render-ready view model. Kept separate from
 // renderBodyHTML so tests can assert on the decision independent of markup.
 export function computePortalView(payload) {
+  // The HQ's Calendar station, where the calendars on this Mac are connected
+  // and read; only an address of exactly that shape is followed.
+  const stationUrl =
+    payload && isStationLink(payload.station_url, CALENDAR_STATION) ? payload.station_url : '';
+  if (payload && payload.source === 'mac') {
+    const state = String(payload.state || '');
+    if (state !== 'ready') {
+      return {
+        kind: 'mac_problem',
+        problem: macProblem({ source: 'mac', state }) || 'unavailable',
+        stationUrl
+      };
+    }
+    return {
+      kind: 'ready',
+      mac: true,
+      stationUrl,
+      nextMeeting: payload.next_meeting || null,
+      eventCount: Number(payload.event_count || 0),
+      conflictCount: Number(payload.conflict_count || 0),
+      dataGap: !!payload.data_gap
+    };
+  }
   if (!payload || !payload.has_workspace) {
+    // Nothing connected where the calendars on this Mac can be connected:
+    // the door is the station (FR48). With no Personal HQ yet there is no
+    // station, and the door leads where it always did.
+    if (payload && payload.mac_offered && stationUrl) {
+      const problem = macProblem({
+        source: '',
+        macOffered: true,
+        macAccess: String(payload.mac_access || '')
+      });
+      return problem
+        ? { kind: 'mac_problem', problem, stationUrl }
+        : { kind: 'mac_connect', stationUrl };
+    }
     return { kind: 'no_workspace' };
   }
   const state = String(payload.state || '');
@@ -73,6 +111,23 @@ export function nextMeetingTimeLabel(evt) {
 
 export function renderBodyHTML(view) {
   if (!view) return '';
+  if (view.kind === 'mac_connect') {
+    return (
+      '<div class="home-daily-brief-placeholder">See what’s coming up.</div>' +
+      '<button type="button" class="modern-btn modern-btn-primary modern-btn-sm" data-role="station">Connect calendar</button>'
+    );
+  }
+  if (view.kind === 'mac_problem') {
+    const words = MAC_PROBLEM_WORDS[view.problem] || MAC_PROBLEM_WORDS.unavailable;
+    return (
+      '<div class="home-daily-brief-placeholder">' +
+      escapeHtml(words.short) +
+      '.</div>' +
+      (view.stationUrl
+        ? '<button type="button" class="modern-btn modern-btn-primary modern-btn-sm" data-role="station">Open Calendar</button>'
+        : '')
+    );
+  }
   if (view.kind === 'no_workspace') {
     return (
       '<div class="home-daily-brief-placeholder">Connect a calendar to see your day at a glance.</div>' +
@@ -136,9 +191,17 @@ export function renderBodyHTML(view) {
     section.dataset.state = view.kind;
     section.dataset.workspaceId = view.workspaceId || '';
     section.dataset.workspaceSlug = view.workspaceSlug || '';
+    section.dataset.stationUrl = view.stationUrl || '';
     if (openLink) {
-      if (view.kind === 'ready' && view.workspaceSlug) {
+      if (view.kind === 'ready' && view.mac && view.stationUrl) {
+        // A Mac connection has no Calendar Ops console: Open goes to the
+        // station.
+        openLink.href = view.stationUrl;
+        openLink.textContent = 'Open Calendar';
+        openLink.hidden = false;
+      } else if (view.kind === 'ready' && !view.mac && view.workspaceSlug) {
         openLink.href = `/workspaces/${encodeURIComponent(view.workspaceSlug)}?panel=calendar`;
+        openLink.textContent = 'Open Calendar Ops';
         openLink.hidden = false;
       } else {
         openLink.hidden = true;
@@ -153,6 +216,11 @@ export function renderBodyHTML(view) {
       const btn = event.target.closest('[data-role]');
       if (!btn) return;
       const role = btn.getAttribute('data-role');
+      if (role === 'station') {
+        const stationUrl = section.dataset.stationUrl || '';
+        if (isStationLink(stationUrl, CALENDAR_STATION)) window.location.href = stationUrl;
+        return;
+      }
       if (role === 'setup') {
         window.location.href = '/workspaces?create=1&blueprint=calendar-ops';
         return;

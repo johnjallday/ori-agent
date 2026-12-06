@@ -180,6 +180,14 @@ func TestCapabilityService_CalendarCardAsksTheCalendarResolver(t *testing.T) {
 			CapabilityAvailable, "", "Open Calendar Ops", "/workspaces/calendar-ops"},
 		{"mac", &capabilityCalendar{status: CalendarCapabilityStatus{Source: CalendarSourceMac, State: "ready"}},
 			CapabilityAvailable, "", "Open Calendar", "/workspaces/personal-hq?station=calendar-ops"},
+		{"mac with access off", &capabilityCalendar{status: CalendarCapabilityStatus{Source: CalendarSourceMac, State: "access_denied"}},
+			CapabilityNotConfigured, "access_denied", "Open Calendar", "/workspaces/personal-hq?station=calendar-ops"},
+		{"mac temporarily unavailable", &capabilityCalendar{status: CalendarCapabilityStatus{Source: CalendarSourceMac, State: "degraded"}},
+			CapabilityUnavailable, "temporarily_unavailable", "Open Calendar", "/workspaces/personal-hq?station=calendar-ops"},
+		{"nothing connected on a Mac", &capabilityCalendar{status: CalendarCapabilityStatus{MacOffered: true}},
+			CapabilityNotConfigured, "", "Connect calendar", "/workspaces/personal-hq?station=calendar-ops"},
+		{"unfinished calendar ops on a Mac", &capabilityCalendar{status: CalendarCapabilityStatus{MacOffered: true, Unfinished: true, WorkspaceSlug: "calendar-ops"}},
+			CapabilityNotConfigured, "connection_not_ready", "Connect calendar", "/workspaces/personal-hq?station=calendar-ops"},
 		{"unfinished calendar ops", &capabilityCalendar{status: CalendarCapabilityStatus{Unfinished: true, WorkspaceSlug: "calendar-ops"}},
 			CapabilityNotConfigured, "connection_not_ready", "Finish Calendar Ops setup", "/workspaces/calendar-ops"},
 		{"nothing connected", &capabilityCalendar{},
@@ -204,13 +212,32 @@ func TestCapabilityService_CalendarCardAsksTheCalendarResolver(t *testing.T) {
 			if card.Status != tc.wantStatus || card.Reason != tc.wantReason || card.ActionLabel != tc.wantLabel || card.ActionRoute != tc.wantRoute {
 				t.Fatalf("calendar card = %+v", card)
 			}
+			if tc.reader.status.Source == CalendarSourceMac &&
+				(strings.Contains(card.CanRead, "Calendar Ops connection") || !strings.Contains(card.CanPropose, "only reads")) {
+				t.Fatalf("a Mac connection's card must describe a read-only connection: %+v", card)
+			}
 			if len(tc.reader.users) != 1 || tc.reader.users[0] != "local" {
 				t.Fatalf("the card asks the resolver once for the user: %v", tc.reader.users)
 			}
 		})
 	}
 
-	projection, err := NewCapabilityService(service, workspaces, nil).Get(context.Background(), "local")
+	// No Personal HQ to open: the door leads where it always did.
+	noHQ := workspace.NewInMemoryStore()
+	if err := noHQ.Save(stale); err != nil {
+		t.Fatal(err)
+	}
+	capabilities := NewCapabilityService(service, noHQ, nil)
+	capabilities.SetCalendarReader(&capabilityCalendar{status: CalendarCapabilityStatus{MacOffered: true}})
+	projection, err := capabilities.Get(context.Background(), "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if card := projection.Cards[1]; card.ActionLabel != "Set up Calendar Ops" || card.ActionRoute != "/?create=1&blueprint=calendar-ops" {
+		t.Fatalf("with no HQ the card keeps today's creator: %+v", card)
+	}
+
+	projection, err = NewCapabilityService(service, workspaces, nil).Get(context.Background(), "local")
 	if err != nil {
 		t.Fatal(err)
 	}

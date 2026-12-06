@@ -12,6 +12,11 @@
 
 import { workspaceOverlayCoordinator } from './workspace-overlay-coordinator.js';
 import { BRIEF_CONFIG_CHANGED, mountWeatherSettings } from './brief-weather-setup.js';
+import { CALENDAR_STATION } from './calendar-station.js';
+
+// The source a meeting read from the calendars on this Mac carries where a
+// Calendar Ops meeting carries its workspace (calendarhttp.MacSourceID).
+const MAC_CALENDAR_SOURCE_ID = 'mac-calendars';
 
 // parseContent safely decodes a Revision's ContentJSON. Returns {} (never
 // throws) on missing/invalid JSON so a corrupt revision degrades to an
@@ -66,6 +71,11 @@ export function hrefForRef(ref) {
   // A meeting opens in its Calendar Ops workspace's console, on today, with
   // that meeting's drawer (and meeting prep) open — the same link Today uses.
   if (ref.entity_type === 'calendar_event') {
+    // A meeting read from the calendars on this Mac has no workspace and no
+    // console: it opens the Calendar station of the HQ the brief is read in.
+    if (String(ref.workspace_id || '') === MAC_CALENDAR_SOURCE_ID && !ref.workspace_slug) {
+      return '?station=' + CALENDAR_STATION;
+    }
     const workspaceSlug = String(ref.workspace_slug || '');
     const eventId = String(ref.entity_id || '');
     const calendarId = String(ref.calendar_id || '');

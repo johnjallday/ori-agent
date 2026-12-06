@@ -132,6 +132,63 @@ func TestTodayMeetings_NeedsSetupRoutesToTheWorkspaceToFinish(t *testing.T) {
 	}
 }
 
+// A Mac connection: the meetings with no prep status and no prep action, every
+// link opening the HQ's Calendar station, and each state in the station's
+// words (FR38, FR39, success metric 6).
+func TestTodayMeetings_AMacConnectionHasNoPrepAndOpensTheStation(t *testing.T) {
+	const station = "/workspaces/personal-hq?station=calendar-ops"
+	read := TodayMeetingsRead{
+		State: TodayMeetingsReady, Source: CalendarSourceMac, WorkspaceID: "mac-calendars", TimeZone: "UTC", Total: 2,
+		Meetings: []TodayMeeting{
+			{ID: "standup", CalendarID: "work", Title: "Standup", StartTime: meetingAt("09:00"), EndTime: meetingAt("09:15")},
+			{ID: "review", CalendarID: "work", Title: "Review", StartTime: meetingAt("11:00"), EndTime: meetingAt("12:00"), Conflict: true},
+		},
+	}
+	service := newMeetingsTodayService(t, baseTodayProjection(), stubTodayMeetings{read: read}, nil)
+	got, err := service.Get(context.Background(), "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := got.Meetings
+	if m == nil || m.State != TodayMeetingsReady || m.Route != station || m.NeedsPrepCount != 0 || len(m.Items) != 2 {
+		t.Fatalf("Mac meetings: %+v", m)
+	}
+	if m.Items[0].State != "" || m.Items[0].Route != station || m.Items[0].Ref.WorkspaceID != "mac-calendars" {
+		t.Fatalf("a Mac meeting has no prep state and opens the station: %+v", m.Items[0])
+	}
+	if m.Items[1].State != TodayMeetingConflict {
+		t.Fatalf("a conflict still shows: %+v", m.Items[1])
+	}
+
+	for state, label := range map[string]string{
+		"access_denied":  "Calendar access is off for Ori",
+		"no_calendars":   "No calendars found on this Mac",
+		"calendars_gone": "Choose your calendars again",
+	} {
+		setup := TodayMeetingsRead{State: TodayMeetingsNeedsSetup, SetupState: state, Source: CalendarSourceMac, WorkspaceID: "mac-calendars"}
+		service := newMeetingsTodayService(t, baseTodayProjection(), stubTodayMeetings{read: setup}, nil)
+		got, _ := service.Get(context.Background(), "local")
+		if got.Meetings == nil || got.Meetings.SetupLabel != label || got.Meetings.SetupRoute != station {
+			t.Fatalf("%s: %+v", state, got.Meetings)
+		}
+	}
+}
+
+// With nothing connected, the nudge opens the station where the calendars on
+// this Mac can be connected (FR48), and today's creator elsewhere.
+func TestTodayMeetings_NotConnectedNudgeOpensTheStationOnAMac(t *testing.T) {
+	projection := baseTodayProjection()
+	projection.FocusAreas = []FocusArea{FocusPrepareForMeetings}
+	service := newMeetingsTodayService(t, projection, stubTodayMeetings{read: TodayMeetingsRead{State: TodayMeetingsNotConnected, MacOffered: true}}, nil)
+	got, err := service.Get(context.Background(), "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Meetings == nil || got.Meetings.SetupRoute != "/workspaces/personal-hq?station=calendar-ops" || got.Meetings.SetupLabel != "Connect your calendar" {
+		t.Fatalf("nudge on a Mac: %+v", got.Meetings)
+	}
+}
+
 func TestTodayMeetings_ReadyRendersRowsStatesRoutesAndRefs(t *testing.T) {
 	read := readyMeetings(
 		TodayMeeting{ID: "standup", CalendarID: "primary", Title: "Standup", Location: "Room 2", StartTime: meetingAt("09:00"), EndTime: meetingAt("09:30")},

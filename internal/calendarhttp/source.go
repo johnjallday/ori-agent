@@ -147,6 +147,20 @@ func (h *Handler) SetMacConnections(store MacConnectionStore) {
 	h.macConnections = store
 }
 
+// SetCalendarStationURL tells the handler how to find the Personal HQ's
+// Calendar station link, which surfaces outside the HQ (the Home portal) use
+// as their door. It is read on each summary, so an HQ built later is found.
+func (h *Handler) SetCalendarStationURL(fn func(ctx context.Context) string) {
+	h.stationURL = fn
+}
+
+func (h *Handler) calendarStationURL(ctx context.Context) string {
+	if h == nil || h.stationURL == nil {
+		return ""
+	}
+	return h.stationURL(ctx)
+}
+
 // SetOnMacConnected is told each time a user saves a Mac connection, the first
 // time and every change of ticks. The "Connect your calendar" mission
 // completes from it (FR48).

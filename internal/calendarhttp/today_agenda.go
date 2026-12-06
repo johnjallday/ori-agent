@@ -87,6 +87,9 @@ type TodayAgenda struct {
 	// Source is where the calendar comes from (SourceKind): "calendar_ops",
 	// "mac", or empty when nothing is connected.
 	Source string `json:"source,omitempty"`
+	// MacOffered: nothing is connected and the calendars on this Mac can be
+	// connected here, so a door that offers to connect opens the station.
+	MacOffered bool `json:"mac_offered,omitempty"`
 	// WorkspaceID is the Calendar Ops workspace that owns the connection, or
 	// MacSourceID for the connection to the calendars on this Mac, which has
 	// no workspace (and so no slug, no name and no meeting prep).
@@ -133,7 +136,7 @@ func (h *Handler) TodayAgenda(ctx context.Context, userID, fallbackTZ string, li
 	if err != nil {
 		return out, err
 	}
-	out.Source = string(src.Kind)
+	out.Source, out.MacOffered = string(src.Kind), src.MacOffered
 
 	// A Calendar Ops workspace, finished or not, answers exactly as before.
 	workspaceRefusal := func(ws *agentworkspace.Workspace, gerr *gatewayError) (TodayAgenda, error) {

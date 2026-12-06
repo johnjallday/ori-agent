@@ -453,6 +453,18 @@ test('hrefForRef opens a meeting in its Calendar Ops console with the drawer dee
   }
 });
 
+test('hrefForRef opens a meeting from the calendars on this Mac in the HQ’s Calendar station', () => {
+  const mac = meetingRef('standup#20261207T090000Z', {
+    workspace_id: 'mac-calendars',
+    workspace_slug: '',
+    calendar_id: 'work'
+  });
+  assert.equal(hrefForRef(mac), '?station=calendar-ops');
+  // Only a Mac meeting with no slug takes the station link; anything else
+  // keeps the Calendar Ops rules above.
+  assert.equal(hrefForRef(meetingRef('x', { workspace_id: 'other', workspace_slug: '' })), '#');
+});
+
 test('humanizeReason names the calendar attention reasons', () => {
   assert.equal(humanizeReason('calendar_conflict'), 'Overlaps another meeting');
   assert.equal(humanizeReason('meeting_needs_prep'), 'No prep note yet');
