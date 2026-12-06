@@ -6001,6 +6001,119 @@ test('Calendar station on a Mac: Disconnect says what macOS keeps and offers Con
   }
 });
 
+test('Calendar station: when every ticked calendar is gone it says so and opens the card', async () => {
+  const originalFetch = globalThis.fetch;
+  const stub = macStationFetch({
+    'GET /api/calendar-ops/mac-calendars': {
+      access: 'allowed',
+      connected: true,
+      calendars: [{ id: 'work', name: 'Meetings', account_name: 'Work', ticked: true }]
+    }
+  });
+  globalThis.fetch = stub.fetch;
+  try {
+    const hq = makeHQCommandView({ id: 'hq-1' });
+    hq.statModalSection = 'calendar-ops';
+    hq.renderStatModalBody = () => {};
+    hq._calendarOpsPortal = macPortal({
+      source: 'mac',
+      macOffered: false,
+      state: 'calendars_gone'
+    });
+    assert.match(
+      hq.calendarOpsPanelHTML(),
+      /None of the calendars you chose are on this Mac any more\./
+    );
+    hq.calendarOpsPanelHTML();
+    await settle();
+    await settle();
+    await settle();
+    assert.equal(
+      stub.calls.filter(c => c === 'GET /api/calendar-ops/mac-calendars').length,
+      1,
+      'opened once'
+    );
+    const html = hq.calendarOpsPanelHTML();
+    assert.match(html, /None of the calendars you chose are on this Mac any more\./);
+    assert.match(html, /Choose the calendars Ori reads\./);
+    assert.match(html, /calendar-use-these/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Calendar station: allowed with no calendar found says so instead of an empty card', async () => {
+  const originalFetch = globalThis.fetch;
+  const stub = macStationFetch({
+    'POST /api/calendar-ops/setup/mac-access': { access: 'allowed' },
+    'GET /api/calendar-ops/mac-calendars': { access: 'allowed', connected: false, calendars: [] }
+  });
+  globalThis.fetch = stub.fetch;
+  try {
+    const hq = makeHQCommandView({ id: 'hq-1' });
+    hq.statModalSection = 'calendar-ops';
+    hq.renderStatModalBody = () => {};
+    hq._calendarOpsPortal = macPortal();
+    hq.handleStatModalAction('calendar-connect');
+    await settle();
+    await settle();
+    await settle();
+    const html = hq.calendarOpsPanelHTML();
+    assert.match(html, /No calendars were found on this Mac\./);
+    assert.match(html, /calendar-other-service/);
+    assert.doesNotMatch(html, /calendar-use-these/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Calendar station: Allow access on a saved connection reads the station again, no card', async () => {
+  const originalFetch = globalThis.fetch;
+  const stub = macStationFetch({
+    'POST /api/calendar-ops/setup/mac-access': { access: 'allowed' },
+    'GET /api/calendar-ops/home-portal-summary': {
+      source: 'mac',
+      state: 'ready',
+      event_count: 2,
+      conflict_count: 0,
+      next_meeting: { title: 'Standup', start_time: '2026-12-07T09:00:00Z' }
+    }
+  });
+  globalThis.fetch = stub.fetch;
+  try {
+    const hq = makeHQCommandView({ id: 'hq-1' });
+    hq.statModalSection = 'calendar-ops';
+    hq.renderStatModalBody = () => {};
+    hq._calendarOpsPortal = macPortal({
+      source: 'mac',
+      macOffered: false,
+      state: 'access_not_asked'
+    });
+    assert.match(hq.calendarOpsPanelHTML(), /Ori needs calendar access again\./);
+    hq.handleStatModalAction('calendar-reallow');
+    await settle();
+    await settle();
+    await settle();
+    assert.deepEqual(stub.calls, [
+      'POST /api/calendar-ops/setup/mac-access',
+      'GET /api/calendar-ops/home-portal-summary'
+    ]);
+    assert.match(hq.calendarOpsPanelHTML(), /Standup/);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Calendar station: access denied before connecting offers Privacy settings, not Connect calendar', () => {
+  const hq = makeHQCommandView({ id: 'hq-1' });
+  hq._calendarOpsPortal = macPortal({ macAccess: 'denied' });
+  const html = hq.calendarOpsPanelHTML();
+  assert.match(html, /Calendar access is off for Ori\./);
+  assert.match(html, /href="x-apple\.systempreferences:[^"]*Privacy_Calendars"/);
+  assert.doesNotMatch(html, /data-cmd-modal-action="calendar-connect"/);
+  assert.equal(hq.hqCalendarOpsStationState().sign, 'Access off');
+});
+
 test('Calendar station keeps today’s panel where the Mac connection cannot work and for Calendar Ops', () => {
   const hq = makeHQCommandView({ id: 'hq-1' });
   hq._calendarOpsPortal = macPortal({ macOffered: false });

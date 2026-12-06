@@ -31,7 +31,10 @@ type portalSummaryResponse struct {
 	State calendar.SetupState `json:"state,omitempty"`
 	// MacOffered: nothing is connected and the calendars on this Mac can be
 	// connected here, so "Connect calendar" starts the station's own flow.
-	MacOffered    bool            `json:"mac_offered,omitempty"`
+	MacOffered bool `json:"mac_offered,omitempty"`
+	// MacAccess is the macOS permission when MacOffered: "not_asked",
+	// "denied", "restricted", "add_only", "allowed", or "unavailable".
+	MacAccess     string          `json:"mac_access,omitempty"`
 	NextMeeting   *calendar.Event `json:"next_meeting,omitempty"`
 	EventCount    int             `json:"event_count"`
 	ConflictCount int             `json:"conflict_count"`
@@ -58,7 +61,7 @@ func (h *Handler) PortalSummary(w http.ResponseWriter, r *http.Request) {
 		orihttp.InternalError(w, "failed to read the calendar connection")
 		return
 	}
-	resp := portalSummaryResponse{Source: string(src.Kind), MacOffered: src.MacOffered}
+	resp := portalSummaryResponse{Source: string(src.Kind), MacOffered: src.MacOffered, MacAccess: src.MacAccess}
 	switch src.Kind {
 	case SourceNone:
 		if src.Unfinished != nil {

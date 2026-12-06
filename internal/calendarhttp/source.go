@@ -113,6 +113,9 @@ type CalendarSource struct {
 	// "Connect calendar" starts the station's own flow rather than the
 	// workspace creator. Reported only when nothing is connected.
 	MacOffered bool
+	// MacAccess is the macOS permission (maccalendar.Access values, or
+	// "unavailable") when nothing is connected and MacOffered, at SourceRead.
+	MacAccess string
 
 	// gw is what reads go through, set at SourceRead when State is ready.
 	gw *gatewayContext
@@ -214,9 +217,29 @@ func (h *Handler) CalendarSource(ctx context.Context, userID string, depth Sourc
 	if depth == SourceProbe {
 		out.MacOffered = h.macOfferedProbe()
 	} else {
-		out.MacOffered = h.macOffered(ctx)
+		out.MacOffered, out.MacAccess = h.macOfferedWithAccess(ctx)
 	}
 	return out, nil
+}
+
+// macOfferedWithAccess is macOffered plus the permission it read: with nothing
+// connected the station still says "access is off" after a "Don't Allow"
+// (FR31-FR33). The access is "unavailable" when the helper did not answer.
+func (h *Handler) macOfferedWithAccess(ctx context.Context) (bool, string) {
+	if h.mac == nil || h.mac.Locate().Path == "" {
+		return false, ""
+	}
+	ctx, cancel := context.WithTimeout(ctx, macStatusBudget)
+	defer cancel()
+	status, err := h.mac.Status(ctx)
+	if err != nil {
+		return true, macAccessUnavailable
+	}
+	h.rememberMacSupport(status)
+	if status.Access == maccalendar.AccessUnsupported {
+		return false, ""
+	}
+	return true, string(status.Access)
 }
 
 // CalendarOpsFinished reports whether a Calendar Ops workspace's setup was

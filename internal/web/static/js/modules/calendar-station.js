@@ -130,7 +130,8 @@ export function macCalendarCardHTML({
   ticked,
   mode = 'connect',
   saving = false,
-  error = ''
+  error = '',
+  notice = ''
 } = {}) {
   const set = ticked instanceof Set ? ticked : new Set(ticked || []);
   const groups = groupCalendars(calendars);
@@ -151,6 +152,9 @@ export function macCalendarCardHTML({
     .join('');
   return (
     '<section class="ws-cmd-calendar-card" aria-label="Calendars on this Mac">' +
+    (notice
+      ? '<p class="ws-cmd-calendar-error" role="status">' + escapeHtml(notice) + '</p>'
+      : '') +
     '<p class="ws-cmd-calendar-card-lead">' +
     heading +
     '</p>' +
@@ -267,6 +271,177 @@ export function macUnavailableHTML() {
   );
 }
 
+// System Settings › Privacy & Security › Calendars: the only place a refused
+// permission can be switched back on. A plain link the person follows, as the
+// backup console links Full Disk Access; Ori opens nothing itself.
+export const MAC_PRIVACY_CALENDARS_URL =
+  'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Calendars';
+
+// macProblem names what stands between the station and the calendar, from the
+// summary (FR31-FR36): with nothing connected the macOS permission
+// (mac_access), with a Mac connection its state. '' when there is none, and on
+// any other path.
+export function macProblem(state) {
+  if (!isMacStation(state)) return '';
+  if (state.source === 'mac') {
+    switch (state.state) {
+      case 'access_denied':
+        return 'denied';
+      case 'access_restricted':
+        return 'restricted';
+      case 'access_add_only':
+        return 'add_only';
+      case 'access_not_asked':
+        return 'not_asked_again';
+      case 'no_calendars':
+        return 'no_calendars';
+      case 'calendars_gone':
+        return 'calendars_gone';
+      case 'ready':
+        return '';
+      default:
+        return 'unavailable';
+    }
+  }
+  switch (state.macAccess) {
+    case 'denied':
+      return 'denied';
+    case 'restricted':
+      return 'restricted';
+    case 'add_only':
+      return 'add_only';
+    case 'unavailable':
+      return 'unavailable';
+    default:
+      return '';
+  }
+}
+
+// Each problem's words: the panel's heading and line, the map tile, and Today's
+// and the Home portal's short label. One table, so every surface says the same
+// (success metric 6).
+export const MAC_PROBLEM_WORDS = Object.freeze({
+  denied: {
+    heading: 'Calendar access is off for Ori.',
+    line: 'macOS asks only once. Switch Ori on under Privacy & Security › Calendars, then come back here.',
+    short: 'Calendar access is off for Ori',
+    sign: 'Access off'
+  },
+  restricted: {
+    heading: 'Calendar access is not allowed on this Mac.',
+    line: 'Its administrator does not let apps read calendars.',
+    short: 'Calendar access is not allowed on this Mac',
+    sign: 'Not allowed'
+  },
+  add_only: {
+    heading: 'Ori can add to your calendars but not read them.',
+    line: 'Ori needs full calendar access to show what’s coming up.',
+    short: 'Ori needs full calendar access',
+    sign: 'Needs access'
+  },
+  not_asked_again: {
+    heading: 'Ori needs calendar access again.',
+    line: 'Your calendars stay chosen.',
+    short: 'Ori needs calendar access again',
+    sign: 'Needs access'
+  },
+  no_calendars: {
+    heading: 'No calendars were found on this Mac.',
+    line: '',
+    short: 'No calendars found on this Mac',
+    sign: 'No calendars'
+  },
+  calendars_gone: {
+    heading: 'None of the calendars you chose are on this Mac any more.',
+    line: 'Choose the calendars Ori reads.',
+    short: 'Choose your calendars again',
+    sign: 'Choose again'
+  },
+  unavailable: {
+    heading: 'Your calendar is temporarily unavailable.',
+    line: '',
+    short: 'Calendar temporarily unavailable',
+    sign: 'Unavailable'
+  }
+});
+
+// The settings link is the main way forward unless a button already is; then
+// it is the smaller second way (add-only, before asking).
+function settingsLinkHTML(quiet = false) {
+  return (
+    '<a class="ws-cmd-calendar-settings' +
+    (quiet ? ' is-quiet' : '') +
+    '" href="' +
+    MAC_PRIVACY_CALENDARS_URL +
+    '" rel="noopener">Open Privacy settings</a>'
+  );
+}
+
+// macProblemHTML is the station for one problem, with its one way forward.
+// After "Don't Allow" macOS never shows its dialog again, so the denied and
+// restricted states offer no button that would pretend to ask. connected adds
+// Disconnect. addOnlyAsked: Allow full access was pressed and macOS left
+// add-only access as it was.
+export function macProblemHTML(
+  problem,
+  { connected = false, addOnlyAsked = false, error = '' } = {}
+) {
+  const words = MAC_PROBLEM_WORDS[problem];
+  if (!words) return '';
+  if (problem === 'unavailable') return macUnavailableHTML();
+  const actions = [];
+  switch (problem) {
+    case 'denied':
+      actions.push(settingsLinkHTML());
+      break;
+    case 'add_only':
+      if (!addOnlyAsked) {
+        actions.push(
+          '<button type="button" class="ws-cmd-calendar-primary" data-cmd-modal-action="' +
+            (connected ? 'calendar-reallow' : 'calendar-connect') +
+            '">Allow full access</button>'
+        );
+      }
+      actions.push(settingsLinkHTML(!addOnlyAsked));
+      break;
+    case 'not_asked_again':
+      actions.push(
+        '<button type="button" class="ws-cmd-calendar-primary" data-cmd-modal-action="calendar-reallow">Allow access</button>'
+      );
+      break;
+    default:
+      break;
+  }
+  if (!connected || problem === 'restricted' || problem === 'no_calendars') {
+    actions.push(
+      '<button type="button" class="ws-cmd-calendar-quiet" data-cmd-modal-action="calendar-other-service">Use another calendar service</button>'
+    );
+  }
+  if (connected) {
+    actions.push(
+      '<button type="button" class="ws-cmd-calendar-quiet" data-cmd-modal-action="calendar-disconnect">Disconnect</button>'
+    );
+  }
+  return (
+    '<div class="ws-cmd-watchtower-all-clear ws-cmd-calendar-connect ws-cmd-calendar-problem" data-calendar-problem="' +
+    problem +
+    '">' +
+    '<i class="bi bi-calendar-x" aria-hidden="true"></i>' +
+    '<strong>' +
+    escapeHtml(words.heading) +
+    '</strong>' +
+    (words.line ? '<span>' + escapeHtml(words.line) + '</span>' : '') +
+    (addOnlyAsked
+      ? '<span class="ws-cmd-calendar-note" role="status">macOS left it as it was. Choose Full Access for Ori under Privacy &amp; Security › Calendars.</span>'
+      : '') +
+    (error
+      ? '<span class="ws-cmd-calendar-error" role="alert">' + escapeHtml(error) + '</span>'
+      : '') +
+    actions.join('') +
+    '</div>'
+  );
+}
+
 // macStationTile is the map tile's state on the Mac path. ready is computed by
 // the caller from the summary, as for a Calendar Ops calendar. sign is the
 // short word under the building on the map, which has room for about a dozen
@@ -289,6 +464,25 @@ export function macStationTile(state) {
       sign: 'Setup needed'
     };
   }
+  const problem = macProblem(state);
+  if (problem === 'unavailable') {
+    return {
+      value: 'Unavailable',
+      description: 'calendar temporarily unavailable',
+      tone: 'degraded'
+    };
+  }
+  if (problem) {
+    const words = MAC_PROBLEM_WORDS[problem];
+    return {
+      value: words.sign,
+      // Nothing connected stays "not set up" on the stations grid; a
+      // connection that stopped working needs the person.
+      description: state.source ? words.short : 'calendar is not set up: ' + words.short,
+      tone: 'attention',
+      sign: words.sign
+    };
+  }
   if (!state.source) {
     // "not set up" files the station with the others not set up yet
     // (hq-stations-grid.js), as before; it does not need the person.
@@ -297,13 +491,6 @@ export function macStationTile(state) {
       description: 'calendar is not set up yet',
       tone: 'attention',
       sign: 'Setup needed'
-    };
-  }
-  if (state.state === 'degraded') {
-    return {
-      value: 'Unavailable',
-      description: 'calendar temporarily unavailable',
-      tone: 'degraded'
     };
   }
   return null;

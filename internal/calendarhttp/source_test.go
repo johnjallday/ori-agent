@@ -182,9 +182,28 @@ func (f *sourceFixture) readyCalendarOps(t *testing.T) *agentworkspace.Workspace
 func TestCalendarSource_NothingConnectedOffersTheMacWhereItCanWork(t *testing.T) {
 	f := newSourceFixture(t, maccalendar.AccessNotAsked)
 	resp := f.summary(t)
-	if resp.Source != "" || resp.HasWorkspace || !resp.MacOffered {
+	if resp.Source != "" || resp.HasWorkspace || !resp.MacOffered || resp.MacAccess != "not_asked" {
 		t.Fatalf("nothing connected on a Mac with the helper: %+v", resp)
 	}
+	// After "Don't Allow" with nothing saved, the station still learns that
+	// access is off (FR31); likewise restricted, add-only, and a helper that
+	// does not answer.
+	for _, tc := range []struct {
+		access maccalendar.Access
+		err    error
+		want   string
+	}{
+		{maccalendar.AccessDenied, nil, "denied"},
+		{maccalendar.AccessRestricted, nil, "restricted"},
+		{maccalendar.AccessAddOnly, nil, "add_only"},
+		{maccalendar.AccessAllowed, &maccalendar.UnavailableError{Reason: maccalendar.ReasonHelperMissing}, "unavailable"},
+	} {
+		f.host.set(tc.access, tc.err)
+		if resp := f.summary(t); resp.Source != "" || !resp.MacOffered || resp.MacAccess != tc.want {
+			t.Fatalf("%s: %+v", tc.want, resp)
+		}
+	}
+	f.host.set(maccalendar.AccessNotAsked, nil)
 	src, err := f.h.CalendarSource(context.Background(), "local", SourceProbe)
 	if err != nil || src.Connected() || src.State != SourceStateNotConnected || !src.MacOffered {
 		t.Fatalf("probe: %+v %v", src, err)

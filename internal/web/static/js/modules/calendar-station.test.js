@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import {
   CALENDAR_CREATOR_URL,
   CALENDAR_PRIVACY_SENTENCE,
+  MAC_PRIVACY_CALENDARS_URL,
+  MAC_PROBLEM_WORDS,
   calendarStationLink,
   calendarStationTitle,
   groupCalendars,
@@ -11,6 +13,8 @@ import {
   macCalendarCardHTML,
   macConnectHTML,
   macConnectedHTML,
+  macProblem,
+  macProblemHTML,
   macStationTile,
   macWaitingHTML,
   tickedIDs
@@ -183,4 +187,106 @@ test('the tile follows the flow', () => {
     'changing ticks keeps the meeting on the tile'
   );
   assert.equal(macStationTile({ source: 'mac', state: 'ready' }), null);
+});
+
+// FR31-FR36: one problem name per state, from the permission while nothing is
+// connected and from the connection's state once connected.
+test('each state is one problem, the same from the permission and the connection', () => {
+  const none = access => ({ source: '', macOffered: true, macAccess: access });
+  const mac = state => ({ source: 'mac', state });
+  const cases = [
+    [none('not_asked'), ''],
+    [none('allowed'), ''],
+    [none('denied'), 'denied'],
+    [none('restricted'), 'restricted'],
+    [none('add_only'), 'add_only'],
+    [none('unavailable'), 'unavailable'],
+    [mac('ready'), ''],
+    [mac('access_denied'), 'denied'],
+    [mac('access_restricted'), 'restricted'],
+    [mac('access_add_only'), 'add_only'],
+    [mac('access_not_asked'), 'not_asked_again'],
+    [mac('no_calendars'), 'no_calendars'],
+    [mac('calendars_gone'), 'calendars_gone'],
+    [mac('degraded'), 'unavailable'],
+    [{ source: 'calendar_ops', state: 'auth_required', macAccess: 'denied' }, ''],
+    [{ source: '', macOffered: false, macAccess: 'denied' }, '']
+  ];
+  for (const [state, want] of cases) {
+    assert.equal(macProblem(state), want, JSON.stringify(state));
+  }
+});
+
+test('access off says so and links to Privacy settings, never a button that pretends to ask', () => {
+  for (const connected of [false, true]) {
+    const html = macProblemHTML('denied', { connected });
+    assert.match(html, /Calendar access is off for Ori\./);
+    assert.ok(
+      html.includes(`href="${MAC_PRIVACY_CALENDARS_URL}"`),
+      'a plain link to System Settings'
+    );
+    assert.equal(
+      MAC_PRIVACY_CALENDARS_URL,
+      'x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Calendars'
+    );
+    assert.match(html, />Open Privacy settings</);
+    assert.doesNotMatch(html, /action="calendar-(connect|reallow)"/);
+    assert.equal(/calendar-disconnect/.test(html), connected);
+  }
+  const restricted = macProblemHTML('restricted');
+  assert.match(restricted, /Calendar access is not allowed on this Mac\./);
+  assert.match(restricted, /calendar-other-service">Use another calendar service</);
+  assert.doesNotMatch(restricted, /action="calendar-(connect|reallow)"|Privacy settings/);
+});
+
+test('add-only asks for full access once, then keeps only the settings link', () => {
+  let html = macProblemHTML('add_only');
+  assert.match(html, /calendar-connect">Allow full access</);
+  assert.match(
+    html,
+    /ws-cmd-calendar-settings is-quiet[^>]*>Open Privacy settings/,
+    'the second way is the smaller one'
+  );
+  assert.doesNotMatch(
+    macProblemHTML('denied'),
+    /is-quiet/,
+    'the only way forward stays the main one'
+  );
+  html = macProblemHTML('add_only', { connected: true });
+  assert.match(html, /calendar-reallow">Allow full access</);
+  html = macProblemHTML('add_only', { addOnlyAsked: true });
+  assert.doesNotMatch(html, /Allow full access/);
+  assert.match(html, /macOS left it as it was/);
+  assert.match(html, /Open Privacy settings/);
+});
+
+test('a saved connection that needs access again keeps its ticks; no calendars offers another service', () => {
+  const again = macProblemHTML('not_asked_again', { connected: true });
+  assert.match(again, /Ori needs calendar access again\./);
+  assert.match(again, /Your calendars stay chosen\./);
+  assert.match(again, /calendar-reallow">Allow access</);
+  assert.match(again, /calendar-disconnect/);
+
+  const none = macProblemHTML('no_calendars');
+  assert.match(none, /No calendars were found on this Mac\./);
+  assert.match(none, /calendar-other-service/);
+  assert.doesNotMatch(none, /action="calendar-connect"/);
+  assert.match(macProblemHTML('unavailable'), /temporarily unavailable[\s\S]*Retry/);
+});
+
+test('the tile says each state in a word that fits, and nothing connected stays not set up', () => {
+  const tile = macStationTile({ source: '', macOffered: true, macAccess: 'denied' });
+  assert.equal(tile.sign, 'Access off');
+  assert.equal(stationStateWord(tile), HQ_LABELS.notSetUp);
+  const broken = macStationTile({ source: 'mac', state: 'access_denied' });
+  assert.equal(broken.sign, 'Access off');
+  assert.notEqual(
+    stationStateWord(broken),
+    HQ_LABELS.notSetUp,
+    'a connection that stopped working needs you'
+  );
+  for (const words of Object.values(MAC_PROBLEM_WORDS)) {
+    assert.ok(words.sign.length <= 12, `${words.sign} fits under the building`);
+  }
+  assert.equal(macStationTile({ source: 'mac', state: 'degraded' }).tone, 'degraded');
 });
