@@ -176,8 +176,10 @@ func TestFinishTenTickets_RealServerUpgradePastTenPaysNothing(t *testing.T) {
 	}
 }
 
-// saveTeam saves a workspace holding the named agents and the given tickets.
-func saveTeam(t *testing.T, builder *ServerBuilder, id string, agents []string, tasks ...workspace.Task) {
+// saveTeam saves the workspace "team" holding the named agents and the given
+// tickets.
+func saveTeam(t *testing.T, builder *ServerBuilder, agents []string, tasks ...workspace.Task) {
+	const id = "team"
 	t.Helper()
 	ws := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: id})
 	ws.ID, ws.FolderSlug, ws.OwnerUserID = id, id, "local"
@@ -224,13 +226,13 @@ func TestRecordedMilestones_RealServerReachesWhatPublishesNoEvent(t *testing.T) 
 	builder, handler := newDailyBriefTestServer(t)
 
 	// One agent in a workspace is not a team.
-	saveTeam(t, builder, "team", []string{"Lead"})
+	saveTeam(t, builder, []string{"Lead"})
 	if row := missionIn(getProgression(t, handler), progression.SecondAgentQuestID); row == nil || row.Status != progression.StatusAvailable ||
 		row.RewardCraft != economy.CraftPerMilestone || row.Section != progression.SectionMilestones {
 		t.Fatalf("with one agent: %+v", row)
 	}
 	// A second agent: the next list read sees it, reaches it and shows what it paid.
-	saveTeam(t, builder, "team", []string{"Lead", "Writer"})
+	saveTeam(t, builder, []string{"Lead", "Writer"})
 	row := missionIn(getProgression(t, handler), progression.SecondAgentQuestID)
 	if row == nil || row.Status != progression.StatusCompleted || row.EarnedCraft != economy.CraftPerMilestone {
 		t.Fatalf("with two agents: %+v", row)
@@ -241,7 +243,7 @@ func TestRecordedMilestones_RealServerReachesWhatPublishesNoEvent(t *testing.T) 
 	}
 
 	// A ticket the ticket service created with its agent and its schedule.
-	saveTeam(t, builder, "team", []string{"Lead", "Writer"}, workspace.Task{
+	saveTeam(t, builder, []string{"Lead", "Writer"}, workspace.Task{
 		ID: "digest", Description: "Morning digest", To: "Writer", Status: workspace.TaskStatusPending,
 		Schedule:        &workspace.ScheduleConfig{Type: workspace.ScheduleDaily, TimeOfDay: "08:00"},
 		ScheduleEnabled: true,
@@ -285,7 +287,7 @@ func TestRecordedMilestones_RealServerReachesWhatPublishesNoEvent(t *testing.T) 
 // one-time one that already ran, which turns itself off: it was still set up.
 func TestRecordedMilestones_RealServerUpgradeShowsThePastReachedUnpaid(t *testing.T) {
 	builder, _ := newDailyBriefTestServer(t)
-	saveTeam(t, builder, "team", []string{"Lead", "Writer"},
+	saveTeam(t, builder, []string{"Lead", "Writer"},
 		workspace.Task{ID: "done", Description: "Finished", To: "Writer", Status: workspace.TaskStatusCompleted},
 		workspace.Task{
 			ID: "digest", Description: "Morning digest", To: "Writer", Status: workspace.TaskStatusPending,
