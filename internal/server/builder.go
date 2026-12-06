@@ -59,6 +59,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/location"
 	"github.com/johnjallday/ori-agent/internal/locationhttp"
 	"github.com/johnjallday/ori-agent/internal/logger"
+	"github.com/johnjallday/ori-agent/internal/maccalendar"
 	"github.com/johnjallday/ori-agent/internal/macwake"
 	"github.com/johnjallday/ori-agent/internal/mapactivity"
 	"github.com/johnjallday/ori-agent/internal/mapactivityhttp"
@@ -245,6 +246,7 @@ type ServerBuilder struct {
 	mcpRegistry              *mcp.Registry
 	mcpCatalogStore          *mcpregistry.Store
 	mcpConfigManager         *mcp.ConfigManager
+	macCalendarHost          *maccalendar.Host
 	calendarOpsHandler       *calendarhttp.Handler
 	meetingPrepStore         *meetingprep.SQLiteStore
 	locationManager          *location.Manager

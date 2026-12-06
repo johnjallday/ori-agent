@@ -26,6 +26,11 @@ type bindingView struct {
 	MappingValid bool     `json:"mapping_valid"`
 	AllowedTools []string `json:"allowed_tools"`
 	MappedOps    []string `json:"mapped_operations"`
+	// Kind is "mac" for Calendars on this Mac.
+	Kind string `json:"kind,omitempty"`
+	// BuiltInMapping is true when Ori ships the connector's mapping, so the
+	// page shows no mapping editor for it.
+	BuiltInMapping bool `json:"built_in_mapping,omitempty"`
 }
 
 type settingsView struct {
@@ -122,10 +127,20 @@ func (h *Handler) Connector(w http.ResponseWriter, r *http.Request) {
 	}
 
 	serverName := strings.TrimSpace(req.ServerName)
-	if presetID := strings.TrimSpace(req.PresetID); presetID != "" {
+	presetID := strings.TrimSpace(req.PresetID)
+	if presetID == "" && isMacConnector(serverName) {
+		// Calendars on this Mac is a preset however it is named, so it gets the
+		// same availability check and the same entry in the MCP config.
+		presetID = calendar.MacCalendarsPresetID
+	}
+	if presetID != "" {
 		preset, found := calendar.FindPreset(presetID)
 		if !found {
 			orihttp.BadRequest(w, "unknown connector preset: "+presetID)
+			return
+		}
+		if preset.Local && !h.macOffered(r.Context()) {
+			orihttp.BadRequest(w, "Calendars on this Mac are not available here")
 			return
 		}
 		if err := h.ensurePresetServer(preset); err != nil {
@@ -155,8 +170,13 @@ func (h *Handler) Connector(w http.ResponseWriter, r *http.Request) {
 			Config: calendar.WriteBindingSettings(nil, calendar.BindingSettings{}),
 		}
 	} else {
-		binding.ServerName = serverName
-		binding.Enabled = true
+		repointBinding(binding, serverName)
+	}
+	// A connector whose tools Ori ships has its mapping from the start: there
+	// is nothing for the person to map, and the state moves straight on to
+	// access and the connection test.
+	if builtIn, ok := calendar.BuiltInMapping(serverName); ok {
+		binding.CapabilityMappings = []agentworkspace.CapabilityMapping{builtIn}
 	}
 	if err := ws.UpsertMCPBinding(*binding); err != nil {
 		orihttp.BadRequest(w, err.Error())
@@ -268,6 +288,9 @@ func (h *Handler) Validate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if builtIn, ok := calendar.BuiltInMapping(binding.ServerName); ok {
+		req.Mapping = builtIn
+	}
 	mapping := agentworkspace.NormalizeCapabilityMappings([]agentworkspace.CapabilityMapping{req.Mapping})
 	resp := validateResponse{}
 	if len(mapping) == 0 {
@@ -294,10 +317,47 @@ func (h *Handler) Validate(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			resp.CalendarsError = err.Error()
 		} else {
-			resp.Calendars = cals
+			resp.Calendars = sanitizeCalendars(cals)
 		}
 	}
 	_ = orihttp.RespondSuccess(w, resp)
+}
+
+// sanitizeCalendars bounds connector-provided calendar text before it reaches
+// the page (FR12): names and account names are untrusted.
+func sanitizeCalendars(in []calendar.Calendar) []calendar.Calendar {
+	out := make([]calendar.Calendar, 0, len(in))
+	for _, c := range in {
+		if c = calendar.SanitizeCalendar(c); c.ID != "" {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// repointBinding moves an existing calendar binding to another connector.
+// Moving to or from a connector whose tools Ori ships drops what belonged to
+// the old one: its mapping, its tool allowlist, its chosen calendars, and its
+// passed test say nothing about the new connector. Moving between other
+// connectors keeps them, as it always has.
+func repointBinding(binding *agentworkspace.MCPBinding, serverName string) {
+	binding.Enabled = true
+	if binding.ServerName == serverName {
+		return
+	}
+	_, fromBuiltIn := calendar.BuiltInMapping(binding.ServerName)
+	_, toBuiltIn := calendar.BuiltInMapping(serverName)
+	binding.ServerName = serverName
+	if !fromBuiltIn && !toBuiltIn {
+		return
+	}
+	settings := calendar.ReadBindingSettings(binding.Config)
+	settings.SelectedCalendarIDs = nil
+	settings.Validated = false
+	binding.Config = calendar.WriteBindingSettings(binding.Config, settings)
+	binding.CapabilityMappings = nil
+	binding.AllowedTools = []string{}
+	binding.ToolOverrides = nil
 }
 
 // saveRequest is the final setup submission.

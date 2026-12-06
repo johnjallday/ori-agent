@@ -957,6 +957,9 @@ func (b *ServerBuilder) wireCalendarOpsSetup() {
 	b.calendarOpsHandler = calendarhttp.NewHandler(folders, b.sessionStore, b.mcpRegistry, b.mcpConfigManager, b.userProvider)
 	b.calendarOpsHandler.SetAdmissionGate(b.resetWork)
 	b.calendarOpsHandler.SetNotes(b.sessionStore)
+	if b.macCalendarHost != nil {
+		b.calendarOpsHandler.SetMacCalendars(b.macCalendarHost)
+	}
 	if b.meetingPrepStore != nil {
 		b.calendarOpsHandler.SetMeetingPreps(b.meetingPrepStore)
 	}

@@ -14,6 +14,13 @@ type Calendar struct {
 	Primary  bool   `json:"primary,omitempty"`
 	TimeZone string `json:"time_zone,omitempty"`
 	Color    string `json:"color,omitempty"`
+	// AccountName is the account the calendar belongs to ("iCloud", an email
+	// address), for connectors that hold several accounts' calendars.
+	AccountName string `json:"account_name,omitempty"`
+	// Subscribed marks a calendar subscribed to from a web address.
+	Subscribed bool `json:"subscribed,omitempty"`
+	// Birthdays marks a calendar built from contacts' birthdays.
+	Birthdays bool `json:"birthdays,omitempty"`
 }
 
 // Attendee is a canonical event participant.
@@ -128,7 +135,9 @@ var eventReadFields = struct {
 var operationContracts = map[string]operationContract{
 	OpListCalendars: {
 		RequiredFields: []string{"id", "name"},
-		OptionalFields: []string{"primary", "time_zone", "color"},
+		// account_name, subscribed and birthdays are optional, so a mapping
+		// saved before they existed stays valid.
+		OptionalFields: []string{"primary", "time_zone", "color", "account_name", "subscribed", "birthdays"},
 		IsCollection:   true,
 	},
 	OpListEvents: {

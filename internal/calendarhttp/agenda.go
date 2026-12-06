@@ -196,11 +196,13 @@ func (h *Handler) Events(w http.ResponseWriter, r *http.Request) {
 
 	startStr, endStr := start.Format(time.RFC3339), end.Format(time.RFC3339)
 	events := make([]calendar.Event, 0, maxAgendaEvents)
+	attempted, failed := 0, 0
 	for _, calID := range calendarIDs {
 		calID = strings.TrimSpace(calID)
 		if calID == "" {
 			continue
 		}
+		attempted++
 		input := map[string]any{
 			"calendar_id": calID,
 			"start_time":  startStr,
@@ -211,6 +213,7 @@ func (h *Handler) Events(w http.ResponseWriter, r *http.Request) {
 		}
 		args, err := calendar.BuildArguments(input, op)
 		if err != nil {
+			failed++
 			continue
 		}
 		raw, cached := h.cachedCall(r.Context(), gw, calendar.OpListEvents, args, func(ctx context.Context, call calendar.ToolCaller, op agentworkspace.OperationMapping) (any, error) {
@@ -219,6 +222,7 @@ func (h *Handler) Events(w http.ResponseWriter, r *http.Request) {
 		if cached.err != nil {
 			// One calendar failing (e.g. connector-side per-calendar
 			// permission issue) must not blank the whole agenda; skip it.
+			failed++
 			continue
 		}
 		calEvents, _ := raw.([]calendar.Event)
@@ -227,6 +231,12 @@ func (h *Handler) Events(w http.ResponseWriter, r *http.Request) {
 			events = events[:maxAgendaEvents]
 			break
 		}
+	}
+	// Every calendar failing is a failed read, not an empty range: answered
+	// with no events it would read as a free day (FR19).
+	if attempted > 0 && failed == attempted {
+		writeGatewayError(w, gwSetupState(calendar.SetupDegraded, "calendar connector is temporarily unavailable"))
+		return
 	}
 
 	_ = orihttp.RespondSuccess(w, eventsResponse{Events: events, StartTime: startStr, EndTime: endStr, TimeZone: timeZone})

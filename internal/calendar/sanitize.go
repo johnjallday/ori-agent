@@ -50,11 +50,14 @@ func SanitizeEvent(e Event) Event {
 // SanitizeCalendar returns a copy of c with connector-provided strings bounded.
 func SanitizeCalendar(c Calendar) Calendar {
 	return Calendar{
-		ID:       sanitizeID(c.ID),
-		Name:     sanitizeText(c.Name, maxNameLen),
-		Primary:  c.Primary,
-		TimeZone: sanitizeText(c.TimeZone, maxNameLen),
-		Color:    sanitizeText(c.Color, maxNameLen),
+		ID:          sanitizeID(c.ID),
+		Name:        sanitizeText(c.Name, maxNameLen),
+		Primary:     c.Primary,
+		TimeZone:    sanitizeText(c.TimeZone, maxNameLen),
+		Color:       sanitizeText(c.Color, maxNameLen),
+		AccountName: sanitizeText(c.AccountName, maxNameLen),
+		Subscribed:  c.Subscribed,
+		Birthdays:   c.Birthdays,
 	}
 }
 

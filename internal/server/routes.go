@@ -766,6 +766,10 @@ func registerMCPRoutes(mux *http.ServeMux, s *Server) {
 	mux.HandleFunc("POST /api/calendar-ops/setup/suggest-mappings", s.Handlers.CalendarOps.SuggestMappings)
 	mux.HandleFunc("POST /api/calendar-ops/setup/validate", s.Handlers.CalendarOps.Validate)
 	mux.HandleFunc("POST /api/calendar-ops/setup/save", s.Handlers.CalendarOps.Save)
+	// Calendars on this Mac: Allow access is a person's click on this page,
+	// never an agent's tool; the second opens System Settings after a refusal.
+	mux.HandleFunc("POST /api/calendar-ops/setup/mac-access", s.Handlers.CalendarOps.MacAccess)
+	mux.HandleFunc("POST /api/calendar-ops/setup/mac-privacy-settings", s.Handlers.CalendarOps.MacPrivacySettings)
 
 	// Calendar Ops safe gateway: normalized reads (cached, bounded) and the
 	// two-step mutation preview/confirm boundary. Every route resolves

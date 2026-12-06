@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/johnjallday/ori-agent/internal/calendar"
+	"github.com/johnjallday/ori-agent/internal/maccalendar"
 	"github.com/johnjallday/ori-agent/internal/setupwizard"
 	agentworkspace "github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -60,7 +61,13 @@ func (a *SetupAdapter) Evaluate(_ context.Context, req setupwizard.StepRequest) 
 			ErrorCategory: setupwizard.ErrorCategoryDomainError,
 		}, nil
 	}
-	state := a.handler.deriveSetupState(ws).state
+	derived := a.handler.deriveSetupState(ws)
+	state := derived.state
+	if derived.connector != nil && derived.connector.Kind == connectorKindMac {
+		if readiness, ok := macReadiness(req.Step.Kind, state, derived.connector.Access); ok {
+			return readiness, nil
+		}
+	}
 	switch req.Step.Kind {
 	case agentworkspace.SetupStepKindCapabilityConnect:
 		return connectReadiness(state), nil
@@ -83,6 +90,38 @@ func (a *SetupAdapter) Confirm(ctx context.Context, req setupwizard.StepRequest,
 		return setupwizard.StepReadiness{}, fmt.Errorf("calendar setup is unavailable")
 	}
 	return a.Evaluate(ctx, req)
+}
+
+// macReadiness says the Calendars on this Mac states in its own words: the
+// state is the same derivation, but there is no sign-in, only the macOS
+// permission. ok is false where the generic wording already fits.
+func macReadiness(kind string, state calendar.SetupState, access string) (setupwizard.StepReadiness, bool) {
+	if state != calendar.SetupAuthRequired && state != calendar.SetupDegraded {
+		return setupwizard.StepReadiness{}, false
+	}
+	var summary string
+	category := setupwizard.ErrorCategoryPermissionRequired
+	blocked := false
+	switch access {
+	case string(maccalendar.AccessNotAsked), string(maccalendar.AccessAddOnly):
+		summary = "Ori needs your permission to read the calendars on this Mac."
+	case string(maccalendar.AccessDenied):
+		summary = "Calendar access is off for Ori. Switch it on in System Settings › Privacy & Security › Calendars."
+	case string(maccalendar.AccessRestricted):
+		summary, blocked = "This Mac does not allow apps to read its calendars.", true
+	case string(maccalendar.AccessUnsupported):
+		summary, blocked = "Calendars on this Mac needs macOS 14 or later.", true
+	default:
+		summary, blocked = "The calendars on this Mac are temporarily unavailable. Try again shortly.", true
+		category = setupwizard.ErrorCategoryDomainError
+	}
+	if kind == agentworkspace.SetupStepKindCapabilityConfigure {
+		summary = "Allow Ori to read the calendars on this Mac first."
+		if access == macAccessUnavailable {
+			summary = "The calendars on this Mac are temporarily unavailable, so the connection cannot be checked."
+		}
+	}
+	return setupwizard.StepReadiness{Blocked: blocked, Summary: summary, ErrorCategory: category}, true
 }
 
 // connectReadiness maps the state onto "is there a working connection?".
