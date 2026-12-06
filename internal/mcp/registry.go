@@ -15,13 +15,45 @@ type Registry struct {
 	admissionGate *resetstate.WorkGate
 	servers       map[string]*Server // server name -> server instance
 	mu            sync.RWMutex
+
+	// builtinMu guards builtinCommands, which resolve an "ori:" command (a
+	// program Ori ships, named rather than located) to the path to start.
+	builtinMu       sync.RWMutex
+	builtinCommands map[string]func() (string, error)
 }
 
 // NewRegistry creates a new MCP server registry
 func NewRegistry() *Registry {
 	return &Registry{
-		servers: make(map[string]*Server),
+		servers:         make(map[string]*Server),
+		builtinCommands: make(map[string]func() (string, error)),
 	}
+}
+
+// SetBuiltinCommand registers how to find a program Ori ships, for servers
+// whose stored command is that name (BuiltinCommandPrefix plus a word) rather
+// than a path. resolve runs each time such a server starts, so the path is
+// found when it is needed and is never stored where a moved or updated app
+// would leave it stale. It applies to servers added before and after it.
+func (r *Registry) SetBuiltinCommand(command string, resolve func() (string, error)) {
+	r.builtinMu.Lock()
+	defer r.builtinMu.Unlock()
+	if resolve == nil {
+		delete(r.builtinCommands, command)
+		return
+	}
+	r.builtinCommands[command] = resolve
+}
+
+// resolveBuiltinCommand finds the path for a built-in command name.
+func (r *Registry) resolveBuiltinCommand(command string) (string, error) {
+	r.builtinMu.RLock()
+	resolve, ok := r.builtinCommands[command]
+	r.builtinMu.RUnlock()
+	if !ok {
+		return "", fmt.Errorf("this build does not provide %q", command)
+	}
+	return resolve()
 }
 
 // SetAdmissionGate configures one host gate for existing and future servers.
@@ -54,6 +86,7 @@ func (r *Registry) AddServer(config ServerConfig) error {
 
 	server := NewServer(config)
 	server.SetAdmissionGate(r.admissionGate)
+	server.resolveBuiltin = r.resolveBuiltinCommand
 	r.servers[config.Name] = server
 
 	return nil

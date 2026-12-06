@@ -168,6 +168,20 @@ type Server struct {
 	mu             sync.RWMutex
 	status         ServerStatus
 	authorizeURL   string // set while status == StatusAuthRequired; browser URL to open
+	// resolveBuiltin finds the path for a built-in command (see
+	// IsBuiltinCommand). The registry sets it; a server made outside a
+	// registry cannot start one.
+	resolveBuiltin func(command string) (string, error)
+}
+
+// BuiltinCommandPrefix marks a stored stdio command that names a program Ori
+// ships instead of giving its path, such as "ori:mac-calendars". The registry
+// resolves it each time the server starts (Registry.SetBuiltinCommand).
+const BuiltinCommandPrefix = "ori:"
+
+// IsBuiltinCommand reports whether command names a program Ori ships.
+func IsBuiltinCommand(command string) bool {
+	return strings.HasPrefix(strings.TrimSpace(command), BuiltinCommandPrefix)
 }
 
 // ServerStatus represents the current status of a server
@@ -281,13 +295,27 @@ func (s *Server) startStdio() error {
 		env = append(env, fmt.Sprintf("%s=%s", k, v))
 	}
 
-	// Check if command exists in PATH
-	if _, err := exec.LookPath(s.config.Command); err != nil {
-		s.setStatus(StatusError)
-		return fmt.Errorf("command %q not found in PATH: %w. Please ensure the required runtime (e.g., Node.js/npm for npx commands) is installed and available in your PATH", s.config.Command, err)
+	command := s.config.Command
+	if IsBuiltinCommand(command) {
+		if s.resolveBuiltin == nil {
+			s.setStatus(StatusError)
+			return fmt.Errorf("built-in command %q can only be started through the MCP registry", command)
+		}
+		resolved, err := s.resolveBuiltin(strings.TrimSpace(command))
+		if err != nil {
+			s.setStatus(StatusError)
+			return fmt.Errorf("built-in command %q is not available here: %w", command, err)
+		}
+		command = resolved
 	}
 
-	cmd := exec.CommandContext(s.ctx, s.config.Command, s.config.Args...)
+	// Check if command exists in PATH
+	if _, err := exec.LookPath(command); err != nil {
+		s.setStatus(StatusError)
+		return fmt.Errorf("command %q not found in PATH: %w. Please ensure the required runtime (e.g., Node.js/npm for npx commands) is installed and available in your PATH", command, err)
+	}
+
+	cmd := exec.CommandContext(s.ctx, command, s.config.Args...)
 	cmd.Env = env
 	cmd.Stderr = os.Stderr
 
