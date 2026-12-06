@@ -5895,3 +5895,79 @@ test('the Remember step shows the sentence it would save, ticked or not', () => 
     assert.equal(text(row, '.folder-agent-card__line-name'), 'Remember what Stems is');
   }
 });
+
+test('the pictures stand still for reduced motion, stack on a phone and keep their accent words readable', () => {
+  const css = readFileSync(new URL('../../css/home-command.css', import.meta.url), 'utf8').replace(
+    /\/\*[\s\S]*?\*\//g,
+    ''
+  );
+  // The part of a picture a selector ends on: its last place-* or group-* class.
+  const part = selector =>
+    [...selector.matchAll(/\.(folder-agent-card__(?:place|group)-[a-z-]+)/g)].pop()?.[1];
+  const partsOf = (rules, wanted) => {
+    const found = new Set();
+    for (const [, selectors, body] of rules.matchAll(/([^{}@]+)\{([^{}]*)\}/g))
+      if (wanted.test(body))
+        selectors
+          .split(',')
+          .map(part)
+          .filter(Boolean)
+          .forEach(name => found.add(name));
+    return found;
+  };
+  // Every part of the two pictures that moves is named by the rule that turns
+  // the movement off, so a new animation cannot be added without it.
+  const moving = partsOf(css, /\banimation:\s*folder-agent-/);
+  assert.deepEqual([...moving].sort(), [
+    'folder-agent-card__group-member',
+    'folder-agent-card__place-dot',
+    'folder-agent-card__place-tile'
+  ]);
+  const reduced = [
+    ...css.matchAll(/@media \(prefers-reduced-motion: reduce\)\s*\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)
+  ]
+    .map(match => match[1])
+    .join('\n');
+  const still = partsOf(reduced, /animation:\s*none\s*!important/);
+  for (const name of moving) assert.ok(still.has(name), `${name} stands still for reduced motion`);
+  assert.doesNotMatch(
+    css.match(/\.folder-agent-card__(?:place|group|shape)[^{]*\{[^}]*\}/g).join('\n'),
+    /\btransition:/
+  );
+
+  // On a phone the two sides stack and the arrow points down; the tiles and the
+  // shapes are grids that drop to fewer columns, and a long name is cut.
+  const narrow =
+    css.match(/@media \(max-width: 520px\)\s*\{((?:[^{}]*\{[^{}]*\})*)\s*\}/)?.[1] || '';
+  assert.match(narrow, /\.folder-agent-card__place-tiles\s*\{[^}]*flex-direction: column/);
+  assert.match(narrow, /\.folder-agent-card__place-arrow\s*\{[^}]*transform: rotate\(90deg\)/);
+  assert.match(css, /\.folder-agent-card__place-tile\s*\{[^}]*min-width: 0/);
+  assert.match(
+    css,
+    /\.folder-agent-card__group-members\s*\{[^}]*grid-template-columns: repeat\(auto-fill, minmax\(/
+  );
+  assert.match(
+    css,
+    /\.folder-agent-card__shapes\s*\{[^}]*grid-template-columns: repeat\(auto-fit, minmax\(/
+  );
+  assert.match(
+    css,
+    /\.folder-agent-card__group-member > span:nth-child\(2\)\s*\{[^}]*text-overflow: ellipsis/
+  );
+
+  // Accent words use the token that follows the theme where Home's is not set:
+  // the primary green alone is too dark to read on a dark card.
+  for (const selector of [
+    'place-tile\\.is-to \\.folder-agent-card__place-when',
+    'place-arrow',
+    'group-label'
+  ]) {
+    const rule =
+      css.match(new RegExp(`\\.folder-agent-card__${selector}\\s*\\{([^}]*)\\}`))?.[1] || '';
+    assert.match(
+      rule,
+      /color: var\(--hc-amber, var\(--cozy-moss, var\(--primary-color\)\)\)/,
+      selector
+    );
+  }
+});
