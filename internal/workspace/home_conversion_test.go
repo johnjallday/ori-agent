@@ -62,7 +62,7 @@ func TestHomeConversionRetiresReviewedGrantInPlace(t *testing.T) {
 	retire := func(before *Workspace) error {
 		calls++
 		if !before.HasLinkedFolderWrite(target.Reference) {
-			t.Fatal("retired wrong connection")
+			return errors.New("retired wrong connection")
 		}
 		return nil
 	}

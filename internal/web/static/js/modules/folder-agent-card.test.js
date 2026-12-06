@@ -154,6 +154,20 @@ test('moving between saved Documents views uses both revisions and still opens t
   ]);
 });
 
+test('a recognized existing Home offers folder review, not workspace conversion', () => {
+  const view = folderAgentReportView(
+    reported({
+      home_first: true,
+      candidates: [
+        { id: 'home:music_project_management', action: 'already_here', home: { home_exists: true } }
+      ]
+    })
+  );
+  const card = renderFolderAgentReport(view, stubDocument());
+  assert.match(text(card, 'h3'), /Add this folder/);
+  assert.ok(card.querySelectorAll('button').some(b => b.textContent === 'Review adding folder'));
+});
+
 const reported = (overrides = {}) => ({
   workspace_id: 'ws-1',
   workspace_name: 'Ori Music Demo',

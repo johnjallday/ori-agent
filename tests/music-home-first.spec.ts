@@ -67,6 +67,16 @@ test('review the same workspace, list the songs, and give just one a workspace',
     name: 'Mix notes',
     content: 'Keep the original drum take.'
   });
+  const ticketBase = `/api/workspaces/${home.id}/tickets`;
+  const ticket = await post(ticketBase, { state: 'ready', title: 'Check the drum take' });
+  const ticketURL = `${ticketBase}/${ticket.id}`;
+  await post(ticketURL + '/transition', { to: 'in_progress' });
+  const blocked = await request.post(home.base + '/music-home/review', { data: {} });
+  expect(blocked.status()).toBe(409);
+  expect(await blocked.text()).toMatch(/ticket/);
+  await post(ticketURL + '/transition', { to: 'review' });
+  await post(ticketURL + '/transition', { to: 'done' });
+  const history = (await get(ticketURL)).state_history;
   const program = `/api/workspaces/${home.id}/assistant-program`;
   const library = program + '/library';
   await installLocalCdn(page);
@@ -103,6 +113,7 @@ test('review the same workspace, list the songs, and give just one a workspace',
   expect(
     (await get(`${notes}/${note.id}`)).content ?? (await get(`${notes}/${note.id}`)).note?.content
   ).toContain('original drum');
+  expect((await get(ticketURL)).state_history).toEqual(history);
   expect((await get(library + '/roots')).initialized).toBe(false);
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Music Production Home' })).toBeVisible();

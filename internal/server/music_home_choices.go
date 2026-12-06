@@ -155,6 +155,9 @@ func (c *musicHomeChoices) intent(ctx context.Context, owner string, key foldera
 		return p, nil, err
 	}
 	if err = workspace.ReviewHomeDisconnect(ws, p.Target, own); err != nil {
+		if errors.Is(err, workspace.ErrPromoteActiveWork) {
+			return p, nil, homeChoiceRefusal("Finish or stop the running or waiting ticket before converting this workspace.")
+		}
 		return p, nil, homeChoiceRefusal(err.Error())
 	}
 	var names []string
@@ -240,6 +243,7 @@ func (c *musicHomeChoices) Review(ctx context.Context, owner string, key foldera
 		for _, hire := range p.Hires {
 			v.Lines = append(v.Lines, hire.Name+" — "+hire.Description)
 		}
+		v.Lines = append(v.Lines, "The Home team keeps this workspace’s notes, tickets and history. If it has a built-in workspace files connection, it will be limited to Ori’s files and notes, not child workspaces.")
 		v.Lines = append(v.Lines, "No folder is connected to the library, no songs are listed and no project tools or song workspaces are added.")
 		v.Action = "Disconnect folder and set up Home"
 	}

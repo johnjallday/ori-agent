@@ -355,6 +355,11 @@ export function folderAgentReportView(view) {
     out.title = `${agent} looked around ${folder}`;
   }
   const candidates = Array.isArray(view.candidates) ? view.candidates : [];
+  out.existingMusicHome = candidates.some(
+    c =>
+      c.id === 'home:music_project_management' &&
+      (c.home?.home_exists || c.action === 'already_here')
+  );
   out.tools = [...candidates.filter(c => c.required), ...candidates.filter(c => !c.required)].map(
     toolView
   );
@@ -3133,7 +3138,15 @@ export function renderFolderAgentReport(
   if (view.homeFirst && !view.showGroupPlan) {
     const options = { onAction, error, fetchImpl, opening, now, compact };
     const redraw = () => card.replaceWith(renderFolderAgentReport(view, doc, options));
-    const title = el(doc, 'h3', '', 'Make this workspace your Music Production Home?');
+    const existing = view.existingMusicHome;
+    const title = el(
+      doc,
+      'h3',
+      '',
+      existing
+        ? 'Add this folder to your Music Production Home?'
+        : 'Make this workspace your Music Production Home?'
+    );
     title.tabIndex = -1;
     const copy = el(doc, 'div', 'folder-agent-card__home-copy');
     const actions = el(doc, 'div', 'folder-agent-card__actions');
@@ -3217,7 +3230,9 @@ export function renderFolderAgentReport(
         doc,
         'p',
         '',
-        `Browse songs from ${view.folder} here. Give a song its own workspace when you’re ready to work on it.`
+        existing
+          ? `Review adding ${view.folder} to your existing Home. This workspace stays here with its manager.`
+          : `Browse songs from ${view.folder} here. Give a song its own workspace when you’re ready to work on it.`
       )
     );
     if (view.facts) copy.append(el(doc, 'p', 'folder-agent-card__facts', view.facts));
@@ -3229,7 +3244,11 @@ export function renderFolderAgentReport(
         'No song workspaces will be created. Your music files stay where they are.'
       )
     );
-    const start = button('Review Home setup', () => review(''), true);
+    const start = button(
+      existing ? 'Review adding folder' : 'Review Home setup',
+      () => review(''),
+      true
+    );
     button('Not now', () => {
       copy.textContent = 'No changes made. You can review Home setup later.';
       actions.replaceChildren(start);

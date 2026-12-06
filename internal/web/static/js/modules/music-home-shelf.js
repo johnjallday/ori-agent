@@ -48,6 +48,8 @@ async function mount(root) {
     const heading = document.getElementById('projectLibraryTitle');
     heading.textContent = workspaces ? 'Song workspaces' : 'Songs by folder';
     document.getElementById('projectLibraryGroup').value = 'folder';
+    document.getElementById('projectLibrarySort').value = 'name';
+    document.getElementById('projectLibraryDirection').value = 'asc';
     if (workspaces) {
       const connection = document.getElementById('projectLibraryConnection');
       connection.value = 'connected';
