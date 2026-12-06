@@ -388,12 +388,20 @@ func (s *Service) dropPendingForDeletedTask(ctx context.Context, ev workspace.Ev
 // onComplete callback, which is what stops this from re-paying for history the
 // economy's own backfill already accounted for. The ledger reference is the
 // quest id, so even a double-delivered completion pays once.
+//
+// A milestone reached is paid the same way, once for ever, under its own
+// reason (quests-milestones D13).
 func (s *Service) AwardQuestCraft(ctx context.Context, questID string) (int64, bool) {
 	if !s.Available() {
 		return 0, false
 	}
 	questID = strings.TrimSpace(questID)
+	reason := ReasonQuest
 	amount, rewarded := StarterQuestCraft(questID)
+	if !rewarded {
+		amount, rewarded = MilestoneCraft(questID)
+		reason = ReasonMilestone
+	}
 	if !rewarded {
 		return 0, false
 	}
@@ -401,7 +409,7 @@ func (s *Service) AwardQuestCraft(ctx context.Context, questID string) (int64, b
 	inserted, err := s.store.Credit(ctx, Entry{
 		Resource: ResourceCraft,
 		Amount:   amount,
-		Reason:   ReasonQuest,
+		Reason:   reason,
 		RefKind:  RefKindQuest,
 		RefID:    questID,
 	}, s.clock())
@@ -415,6 +423,24 @@ func (s *Service) AwardQuestCraft(ctx context.Context, questID string) (int64, b
 		return 0, false
 	}
 	logger.Info("Quest Craft awarded", logger.Fields{"quest": questID, "craft": amount})
+	return amount, true
+}
+
+// QuestCraftPaid reports the Craft a quest paid once for ever, 0 when it paid
+// nothing: what the Quests list shows as "Earned +N" on a reached milestone. A
+// milestone reached before milestones paid has no entry (D14). read is false
+// when the ledger could not be read, so a caller keeps no answer from it.
+func (s *Service) QuestCraftPaid(ctx context.Context, questID string) (paid int64, read bool) {
+	if !s.Available() {
+		return 0, false
+	}
+	amount, found, err := s.store.EntryAmount(ctx, ResourceCraft, RefKindQuest, strings.TrimSpace(questID))
+	if err != nil {
+		return 0, false
+	}
+	if !found || amount <= 0 {
+		return 0, true
+	}
 	return amount, true
 }
 

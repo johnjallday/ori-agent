@@ -159,7 +159,9 @@ test('Documents workspace wizard reviews only on activation and resets on cancel
   await page.getByRole('button', { name: 'Quests', exact: true }).click();
   const panel = page.locator('[data-hq-firstvisit]');
   await expect(panel.getByRole('button', { name: /Show your assistant a folder/ })).toHaveCount(0);
-  await panel.locator('[data-hq-firstvisit-action="toggle-done"]').click();
+  await panel
+    .locator('[data-hq-firstvisit-action="toggle-done"][data-hq-section="firsts"]')
+    .click();
   await expect(panel).toContainText('Done: Show your assistant a folder');
   // A returning visit through the guide still finds the existing workspace. The
   // quest is listed open here only to reach the guide again.

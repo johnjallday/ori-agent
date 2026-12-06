@@ -71,8 +71,10 @@ func TestPersonalAssistantGraph_Shape(t *testing.T) {
 		"t4-enable-skill": 4, "t4-connect-mcp": 4, "t4-tool-task": 4,
 		"t5-create-trigger": 5, "t5-unattended-run": 5,
 		"t6-orchestrate": 6, "t6-memory": 6,
-		// A weekly quest is in no tier (quests-this-week).
+		// A weekly quest is in no tier (quests-this-week), nor is a milestone
+		// that was never a tier's (quests-milestones).
 		ReadThreeBriefsQuestID: 0, FinishTwoTicketsQuestID: 0, ReviewFarmResultsQuestID: 0,
+		FinishTenTicketsQuestID: 0,
 	}
 	if len(graph.Quests) != len(wantTiers) {
 		t.Fatalf("cohort graph has %d quests, want %d", len(graph.Quests), len(wantTiers))
@@ -166,6 +168,16 @@ func TestPersonalAssistantGraph_Shape(t *testing.T) {
 			}
 			continue
 		}
+		if q.Milestone != nil {
+			// A milestone is shown in its own section, never locked, put off or
+			// weekly, and an install that already reached it is marked from the
+			// snapshot (quests-milestones FR40, D14).
+			if q.Retired || q.Order < 1 || q.LockedUntil != "" || q.Optional || q.Weekly != nil ||
+				(q.Milestone.CountsUp() && q.Satisfied == nil) || q.Section != SectionMilestones {
+				t.Fatalf("milestone %s = %+v", q.ID, q)
+			}
+			continue
+		}
 		if !q.Retired || q.Order != 0 {
 			t.Fatalf("non-mission quest %s is not retired or has order %d", q.ID, q.Order)
 		}
@@ -212,7 +224,8 @@ func TestPersonalAssistantGraph_RetiredQuestsKeepHistoryWithoutMissionsOrRewards
 			visible = append(visible, q.ID)
 		}
 	}
-	want := []string{MeetAssistantQuestID, SecondBrainQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID, CaptureFirstNoteQuestID, SaveFirstJournalQuestID, GiveProjectQuestID, ScanRecentAppsQuestID, AddWeatherQuestID, ReadThreeBriefsQuestID, FinishTwoTicketsQuestID, ReviewFarmResultsQuestID}
+	want := []string{MeetAssistantQuestID, SecondBrainQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID, CaptureFirstNoteQuestID, SaveFirstJournalQuestID, GiveProjectQuestID, ScanRecentAppsQuestID, AddWeatherQuestID, ReadThreeBriefsQuestID, FinishTwoTicketsQuestID, ReviewFarmResultsQuestID, FinishTenTicketsQuestID}
+	want = append(want, RecordedMilestoneIDs()...)
 	if strings.Join(visible, ",") != strings.Join(want, ",") {
 		t.Fatalf("visible quests = %v, want %v", visible, want)
 	}
@@ -244,7 +257,8 @@ func TestStatus_OneSectionOfFirsts(t *testing.T) {
 		t.Fatalf("tiers = %d/%d current %d total %d", len(st.Tiers), st.TotalTiers, st.CurrentTier, st.TotalCount)
 	}
 	for _, m := range st.Missions {
-		if m.Section != SectionFirsts {
+		// The milestones follow in their own section (quests-milestones).
+		if m.Section != SectionFirsts && m.Section != SectionMilestones {
 			t.Fatalf("mission %s section = %q", m.ID, m.Section)
 		}
 	}
@@ -375,7 +389,9 @@ func TestStatus_LeavesOutQuestsThatCannotApply(t *testing.T) {
 	ids := func() string {
 		out := []string{}
 		for _, m := range e.Status().Missions {
-			out = append(out, m.ID)
+			if m.Section == SectionFirsts {
+				out = append(out, m.ID)
+			}
 		}
 		return strings.Join(out, ",")
 	}
@@ -1035,9 +1051,13 @@ func TestPersonalAssistantGraph_BackfillEvidence(t *testing.T) {
 }
 
 // missionLocks renders each featured mission as "id:locked:reason" in Order.
+// missionLocks lists each first's lock; milestones are never locked.
 func missionLocks(e *Engine) []string {
 	var got []string
 	for _, m := range e.Status().Missions {
+		if m.Section != SectionFirsts {
+			continue
+		}
 		got = append(got, fmt.Sprintf("%s:%t:%s", m.ID, m.Locked, m.LockedReason))
 	}
 	return got
@@ -1066,7 +1086,7 @@ func TestPersonalAssistantGraph_LaterMissionsLockUntilTheHire(t *testing.T) {
 	e := New(&fakeStore{}, WithGraph(PersonalAssistantGraph()))
 
 	st := e.Status()
-	if len(st.Missions) != 11 || st.Missions[0].ID != MeetAssistantQuestID {
+	if len(missionLocks(e)) != 11 || st.Missions[0].ID != MeetAssistantQuestID {
 		t.Fatalf("missions = %v, want eleven with Meet your assistant first", missionLocks(e))
 	}
 	wantLocked := []string{
@@ -1100,7 +1120,8 @@ func TestPersonalAssistantGraph_LaterMissionsLockUntilTheHire(t *testing.T) {
 	// The hire opens only itself: every other first waits on the HQ, the notes
 	// or a folder.
 	for _, m := range e.Status().Missions {
-		wantLock := m.ID != MeetAssistantQuestID
+		// A milestone is never locked (quests-milestones).
+		wantLock := m.ID != MeetAssistantQuestID && m.Section == SectionFirsts
 		if m.Locked != wantLock {
 			t.Fatalf("mission %s locked = %t after the hire: %+v", m.ID, m.Locked, m)
 		}

@@ -73,6 +73,10 @@ func (b *ServerBuilder) initializeProgression() {
 			// already counted.
 			if awarded, ok := b.economyService.AwardQuestCraft(context.Background(), q.ID); ok {
 				logger.Info("Quest reward paid", logger.Fields{"quest": q.ID, "craft": awarded})
+				// A milestone's row says what reaching it paid (quests-milestones).
+				if q.Milestone != nil {
+					b.milestoneEarned.record(q.ID, awarded)
+				}
 			}
 		}),
 	)
@@ -174,6 +178,11 @@ const secondBrainFirstWeekReconcileKey = "second-brain-first-week-v1"
 // weather to your Daily Brief (quests-one-list FR9). Never change it: a new key
 // re-runs the pass.
 const briefWeatherReconcileKey = "brief-weather-v1"
+
+// milestonesReconcileKey names the one-time pass that marks the milestones an
+// install had already reached when they started paying (quests-milestones
+// D14). Never change it: a new key re-runs the pass.
+const milestonesReconcileKey = "milestones-v1"
 
 // recompleteBuiltHQ marks the hidden Build My HQ quest done while the local
 // user has a valid Personal HQ. Reset Getting Started clears it, and a
@@ -436,6 +445,15 @@ func (b *ServerBuilder) completeProgressionWiring() {
 	} else if marked > 0 {
 		logger.Info("Brief weather quest grandfathered", logger.Fields{"quests": marked})
 	}
+	// Milestones an install had already reached when milestones started paying
+	// show reached, silently and without Craft (quests-milestones D14, FR44):
+	// ten finished tickets already on disk, and the recorded actions the
+	// snapshot can see.
+	if marked, err := engine.ReconcileOnce(milestonesReconcileKey, scanner, engine.MilestoneIDs()...); err != nil {
+		logger.Warn("Milestones reconcile failed", logger.Fields{"error": err})
+	} else if marked > 0 {
+		logger.Info("Milestones grandfathered", logger.Fields{"quests": marked})
+	}
 	// "Not now" said on the weather invitation before it was a quest is that
 	// quest put off (FR12). Skip is idempotent and never undoes a completion.
 	if weather := b.hqBriefWeather(context.Background()); weather != nil && weather.InvitationDismissed && !weather.Enabled {
@@ -477,6 +495,17 @@ func (b *ServerBuilder) completeProgressionWiring() {
 	// The economy pays once per quest and week, so this pays nothing already
 	// paid; it is not a timer and grants nothing that was not earned.
 	engine.SettleWeekly()
+
+	// The milestones the server observes are reached from here on, now that the
+	// passes above have marked what an install had already reached without
+	// paying it (quests-milestones D14): Finish 10 tickets from the count, which
+	// each ticket finished or deleted counts again; Give an agent a ticket and
+	// Set up a trigger or schedule from the ticket an event names; Add a second
+	// agent from the workspaces the list reads, here and on every read.
+	b.milestonesArmed.Store(true)
+	b.watchFinishedTickets()
+	b.watchTicketMilestones()
+	b.observeTeamWorkspace()
 }
 
 // scanProgression gathers a best-effort Snapshot of existing state for the
@@ -548,6 +577,18 @@ func (b *ServerBuilder) scanProgression() progression.Snapshot {
 	if weather := b.hqBriefWeather(context.Background()); weather != nil {
 		snap.BriefWeatherOn = weather.Enabled
 	}
+
+	// The milestones already reached (quests-milestones D14): finished tickets,
+	// tickets an agent finished, scheduled tickets and workspace memory. This
+	// reads every workspace's tickets and memory, which is why it is here, in
+	// the one-time passes, and never on the list's poll. Two agents in one
+	// workspace come from the cached workspaces.
+	evidence := b.scanMilestoneEvidence()
+	snap.FinishedTickets = evidence.finished
+	snap.AgentTasksDone = evidence.agentDone
+	snap.ScheduledTasks = evidence.scheduled
+	snap.MemoryWrites = evidence.memory
+	snap.TeamWorkspaces = teamWorkspaces(b.starterWorkspaces())
 
 	// Connect your second brain: a notes folder is already connected.
 	if b.personalAssistantSecondBrain != nil {

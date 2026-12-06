@@ -99,6 +99,18 @@ func (b *ServerBuilder) starterMissionContext() progression.MissionContext {
 	// one with new results to open.
 	mission.HasFarm, mission.FarmResultURL = b.weeklyFarmContext(ctx)
 
+	// Finish 10 tickets shows its count until it is reached, from the count the
+	// server keeps (quests-milestones FR41); a reached one is never counted.
+	if b.finishTenTicketsOpen() {
+		mission.FinishedTickets, mission.FinishedTicketsKnown = b.finishedTicketCount()
+	}
+	// Add a second agent is seen here: adding an agent to a workspace publishes
+	// nothing, and the cached workspaces say it. Before the "Earned" read below,
+	// so a milestone reached now shows what it paid.
+	b.observeTeamWorkspace()
+	// What each reached milestone paid, for "Earned +N" on its row.
+	mission.MilestoneEarned = b.milestoneEarnedContext(ctx)
+
 	// See what your assistant found resolves from the latest folder workspace's
 	// first look. It is read only while the mission is open: once it is done or
 	// skipped the card no longer shows it.

@@ -71,15 +71,19 @@ export function hqQuestRowHTML(quest) {
 /**
  * The panel's list: each section that holds a quest, its "N of M done", its
  * open rows in list order and its done ones folded under "N done · Show"
- * (FR7, FR20). The same sections, order, ticks, locks and rewards as Home's.
+ * (FR7, FR20), or "N reached · Show" for the milestones. The same sections,
+ * order, ticks, locks and rewards as Home's. `showDone` names the sections whose
+ * Show was pressed (a Set of section ids), or `true` for every section.
  */
 export function hqQuestListHTML(missions, { showDone = false } = {}) {
+  const shown = id => showDone === true || (showDone instanceof Set && showDone.has(id));
   return questSections({ missions })
     .map(section => {
       const open = section.open.map(hqQuestRowHTML).join('');
+      const expanded = shown(section.id);
       const doneLine = section.doneRows.length
-        ? `<li class="ws-hq-quest-done-line"><span class="ws-hq-quest-mark" aria-hidden="true">✓</span><span>${escape(doneLineText(section))}</span><button type="button" data-hq-firstvisit-action="toggle-done" aria-expanded="${showDone}">${showDone ? 'Hide' : 'Show'}</button></li>` +
-          (showDone ? section.doneRows.map(hqQuestRowHTML).join('') : '')
+        ? `<li class="ws-hq-quest-done-line"><span class="ws-hq-quest-mark" aria-hidden="true">✓</span><span>${escape(doneLineText(section))}</span><button type="button" data-hq-firstvisit-action="toggle-done" data-hq-section="${escape(section.id)}" aria-expanded="${expanded}">${expanded ? 'Hide' : 'Show'}</button></li>` +
+          (expanded ? section.doneRows.map(hqQuestRowHTML).join('') : '')
         : '';
       return `<section class="ws-hq-quest-section" data-section="${escape(section.id)}" aria-labelledby="hq-quests-${escape(section.id)}"><div class="ws-hq-quest-head"><h3 id="hq-quests-${escape(section.id)}">${escape(section.title)}</h3><span>${escape(section.countText)}</span></div><ul>${open}${doneLine}</ul></section>`;
     })
@@ -629,8 +633,9 @@ export class HQFirstVisitCard {
     if (this.node || !this.available()) return;
     this.path = '';
     this.weatherSetup = null;
-    // "N done · Show" is not remembered between visits (FR7).
-    this.showDone = false;
+    // "N done · Show" is not remembered between visits (FR7). Each section
+    // opens on its own.
+    this.showDone = new Set();
     void this.load({ force: true });
     this.id = this.owner.workspaceId();
     this.sheet = window.matchMedia('(max-width: 600px)').matches;
@@ -734,14 +739,24 @@ export class HQFirstVisitCard {
       const focused = this.node.contains(active);
       const action = focused && active?.getAttribute('data-hq-firstvisit-action');
       const index = focused && active?.getAttribute('data-tool-index');
+      // A section's Show returns focus to that section's button, not the first.
+      const section = focused && active?.getAttribute('data-hq-section');
       const selector =
         typeof index === 'string' && /^\d+$/.test(index)
           ? `[data-tool-index="${index}"]`
           : action
-            ? `[data-hq-firstvisit-action="${action}"]`
+            ? `[data-hq-firstvisit-action="${action}"]${section ? `[data-hq-section="${section}"]` : ''}`
             : '[role="dialog"]';
+      // The panel scrolls as a whole and is drawn again here, so on the same
+      // view its place is kept: Show on the last section must not jump back to
+      // the top. A different view (a quest's steps) starts at the top.
+      const scroller = this.node.querySelector('[data-hq-firstvisit]');
+      const scrollTop = scroller && this.paintedPath === this.path ? scroller.scrollTop : 0;
       this.node.innerHTML = html;
       this.lastHTML = html;
+      this.paintedPath = this.path;
+      const redrawn = this.node.querySelector('[data-hq-firstvisit]');
+      if (redrawn && scrollTop) redrawn.scrollTop = scrollTop;
       if (focused)
         (this.node.querySelector(selector) || this.node.querySelector('[role="dialog"]')).focus({
           preventScroll: true
@@ -813,7 +828,10 @@ export class HQFirstVisitCard {
   async act(action, control) {
     if (action === 'quest') return this.runQuest(control?.getAttribute?.('data-hq-quest') || '');
     if (action === 'toggle-done') {
-      this.showDone = !this.showDone;
+      const section = control?.getAttribute?.('data-hq-section') || '';
+      if (!(this.showDone instanceof Set)) this.showDone = new Set();
+      if (this.showDone.has(section)) this.showDone.delete(section);
+      else this.showDone.add(section);
       this.paint();
       return;
     }

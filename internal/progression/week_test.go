@@ -260,9 +260,15 @@ func TestWeeklyQuest_StaysOutOfTheFirsts(t *testing.T) {
 	if before.NextQuest == nil || before.NextQuest.Section != SectionFirsts {
 		t.Fatalf("next up = %+v, want a first", before.NextQuest)
 	}
-	last := before.Missions[len(before.Missions)-1]
-	if last.ID != FinishTwoTicketsQuestID {
-		t.Fatalf("the weekly quest is not after the firsts: last mission %s", last.ID)
+	// The weekly quest follows the firsts; only the milestones come after it.
+	var lastBeforeMilestones QuestView
+	for _, m := range before.Missions {
+		if m.Section != SectionMilestones {
+			lastBeforeMilestones = m
+		}
+	}
+	if lastBeforeMilestones.ID != FinishTwoTicketsQuestID {
+		t.Fatalf("the weekly quest is not after the firsts: last before the milestones is %s", lastBeforeMilestones.ID)
 	}
 
 	engine.RecordWeeklyAct(FinishTwoTicketsQuestID, "task-a")

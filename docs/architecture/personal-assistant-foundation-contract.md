@@ -645,6 +645,33 @@ the week's Craft is kept and paid once, so a reopened row could never pay again.
 Home's button reads "Quests · N/M this week" once one applies (`status.week`);
 without one it keeps the firsts' count.
 
+### Milestones
+
+Source: `tasks/prd-quests-milestones.md`. Last in the list, section
+`milestones`, shown as **Milestones · N reached**, with reached ones folded under
+"N reached · Show". A milestone is reached once and stays reached: it is a
+completion in `CompletedQuests`, paid once by `AwardQuestCraft` (ledger reference
+`<id>`, reason `milestone`; `economy.MilestoneCraft`), never locked, put off,
+tiered or counted with the firsts, and kept by Reset Getting Started. A reached
+row shows "Earned +N" only for Craft actually paid (`earned_craft`, read once
+from the ledger and kept by the server). Milestones an install had already
+reached are marked by the one-time pass `milestones-v1` (or the first Backfill)
+and paid nothing; the server's own observers are armed only after those passes.
+
+| ID | Row | Reached by |
+| --- | --- | --- |
+| `ms-finish-ten-tickets` | Finish 10 tickets, 4 of 10, +10 | ten tickets whose status is completed in active workspaces; the server keeps the count and counts again only after `task.completed` or `task.deleted`, never on a poll, and not at all once reached |
+| `t3-second-agent` | Add a second agent, +5 | a workspace (not a group) holding two agents, read from the folder store's cache on each list read (adding an agent publishes nothing) |
+| `t3-delegate` | Give an agent a ticket, +5 | a ticket created or saved with an agent (`task.created`, `ticket.created`, `ticket.updated`, read from the store) or assigned through the ticket update |
+| `t3-agent-task-done` | See an agent finish a ticket, +5 | `task.completed` with an agent (a run, not "mark complete") |
+| `t4-enable-skill` | Enable a skill, +5 | `skill_binding_created` |
+| `t4-connect-mcp` | Connect an MCP server, +5 | `mcp_binding_created` |
+| `t4-tool-task` | Run a ticket that uses a tool, +5 | `task.tool_call` in a ticket run |
+| `t5-create-trigger` | Set up a trigger or schedule, +5 | a ticket's schedule turned on (the ticket update's `schedule_enabled`, or a ticket created with one); event triggers are not observed |
+| `t5-unattended-run` | Get your first unattended result, +5 | `scheduled_task.triggered` |
+| `t6-orchestrate` | Run a multi-agent orchestration, +5 | `planner.decision` with `multi_agent`, or a `delegate_task` tool call |
+| `t6-memory` | Write to workspace memory, +5 | an entry saved in the Memory station (`memoryhttp.SetOnEntryAdded`) or a successful `memory_write` tool result |
+
 ### The HQ gate
 
 Every folder path needs the user's HQ (the assistant keeps what it learns about
