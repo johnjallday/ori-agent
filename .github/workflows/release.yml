@@ -142,8 +142,8 @@ jobs:
 
       - name: Build macOS binaries
         run: |
-          # Build both server and menubar binaries in a single goreleaser run
-          goreleaser build --clean --skip=before --timeout 90m --parallelism 1 --id=server-macos --id=menubar
+          # Build the server, menubar and calendar helper binaries in a single goreleaser run
+          goreleaser build --clean --skip=before --timeout 90m --parallelism 1 --id=server-macos --id=menubar --id=calendar-helper
 
       # Signing is on when the variable MACOS_SIGNING_IDENTITY holds the
       # certificate's SHA-1 (docs/MACOS_SIGNING.md); the stored certificate is

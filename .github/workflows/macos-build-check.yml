@@ -22,6 +22,8 @@ on:
       - build/macos/**
       - cmd/menubar/**
       - cmd/server/**
+      - cmd/calendar-helper/**
+      - internal/maccalendar/**
 
 permissions:
   contents: read
@@ -85,7 +87,7 @@ jobs:
         env:
           GORELEASER_CURRENT_TAG: v0.0.0-build-check
           GOTOOLCHAIN: local
-        run: goreleaser build --clean --skip=before --snapshot --timeout 90m --parallelism 1 --id=server-macos --id=menubar
+        run: goreleaser build --clean --skip=before --snapshot --timeout 90m --parallelism 1 --id=server-macos --id=menubar --id=calendar-helper
 
       - name: Make a throwaway signing certificate
         run: ./build/macos/make-signing-certificate.sh "$RUNNER_TEMP/throwaway-signing"

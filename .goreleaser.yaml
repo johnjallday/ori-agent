@@ -95,6 +95,27 @@ builds:
       - amd64
       - arm64
 
+  # Calendar helper (macOS only): reads the calendars on this Mac through
+  # EventKit for the "Calendars on this Mac" connector. Like the menu bar app it
+  # needs CGO, so it is built only on macOS runners; create-dmg.sh copies it
+  # into OriAgent.app/Contents/Resources beside the server.
+  - id: calendar-helper
+    skip: '{{ ne .Runtime.Goos "darwin" }}'
+    main: ./cmd/calendar-helper
+    binary: ori-calendar-helper
+    env:
+      - CGO_ENABLED=1  # Required for EventKit
+    ldflags:
+      - -s -w
+      - -X 'github.com/johnjallday/ori-agent/internal/version.Version={{.Version}}'
+      - -X 'github.com/johnjallday/ori-agent/internal/version.GitCommit={{.ShortCommit}}'
+      - -X 'github.com/johnjallday/ori-agent/internal/version.BuildDate={{.Date}}'
+    goos:
+      - darwin
+    goarch:
+      - amd64
+      - arm64
+
 # Archives configuration
 # macOS archives excluded - users should download DMG installers instead
 # Linux and Windows get .tar.gz/.zip archives

@@ -1,4 +1,4 @@
-.PHONY: help build run test test-unit test-unit-verbose test-integration test-e2e test-all test-coverage test-watch test-js test-clean-test-artifacts test-prune-test-cache test-run-test-command test-reset-dev test-list-unit-packages test-unit-tools test-test-maintenance ci-local ci-local-quick test-ci-local lint lint-fix lint-new lint-js lint-js-fix fmt fmt-js check-js check-wails-modes vet clean clean-test-artifacts prune-test-cache cache-report reset-dev server menubar run-menubar deps docker-build docker-run check-env merge-dependabot readme-audit readme-capture readme-propose readme-check readme-accept herdr-devflow test-herdr-devflow test-herdr-devflow-cross
+.PHONY: help build run test test-unit test-unit-verbose test-integration test-e2e test-all test-coverage test-watch test-js test-clean-test-artifacts test-prune-test-cache test-run-test-command test-reset-dev test-list-unit-packages test-unit-tools test-test-maintenance ci-local ci-local-quick test-ci-local lint lint-fix lint-new lint-js lint-js-fix fmt fmt-js check-js check-wails-modes vet clean clean-test-artifacts prune-test-cache cache-report reset-dev server menubar calendar-helper run-menubar deps docker-build docker-run check-env merge-dependabot readme-audit readme-capture readme-propose readme-check readme-accept herdr-devflow test-herdr-devflow test-herdr-devflow-cross
 
 # Default target
 .DEFAULT_GOAL := help
@@ -6,6 +6,7 @@
 # Variables
 BINARY_NAME=ori-agent
 MENUBAR_BINARY_NAME=ori-menubar
+CALENDAR_HELPER_BINARY_NAME=ori-calendar-helper
 BUILD_DIR=bin
 COVERAGE_DIR=coverage
 GO=go
@@ -91,6 +92,11 @@ menubar: ## Build the menu bar app
 	$(GOBUILD) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(MENUBAR_BINARY_NAME) ./cmd/menubar
 	@echo "$(GREEN)✓ Build complete: $(BUILD_DIR)/$(MENUBAR_BINARY_NAME)$(NC)"
 
+calendar-helper: ## Build the helper that reads this Mac's calendars (bin/, beside the server)
+	@echo "$(BLUE)Building calendar helper...$(NC)"
+	$(GOBUILD) -ldflags "$(LDFLAGS)" -o $(BUILD_DIR)/$(CALENDAR_HELPER_BINARY_NAME) ./cmd/calendar-helper
+	@echo "$(GREEN)✓ Build complete: $(BUILD_DIR)/$(CALENDAR_HELPER_BINARY_NAME)$(NC)"
+
 herdr-devflow: ## Explicitly build the selected external toolbox (not an app dependency)
 	@bash scripts/devtools-make.sh build
 
@@ -101,7 +107,7 @@ icons: ## Generate menubar and app icons from SVG
 	@./scripts/generate-app-icon.sh
 	@echo "$(GREEN)✓ Icons generated$(NC)"
 
-all: deps build menubar ## Build everything (server + menubar)
+all: deps build menubar calendar-helper ## Build everything (server + menubar + calendar helper)
 	@echo "$(GREEN)✓ Build complete$(NC)"
 
 build-all: all ## Alias for 'all' - Build everything
