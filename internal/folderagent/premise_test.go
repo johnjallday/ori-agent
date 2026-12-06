@@ -125,16 +125,16 @@ func TestPremise_AskedForAPortfolioAndSetUpWaitsOnIt(t *testing.T) {
 	if len(p.Names) != 3 || p.NamesMore != 5 {
 		t.Fatalf("names = %v and %d more, want 3 and 5 more", p.Names, p.NamesMore)
 	}
-	// It says what the plan under it holds: with no model the default plan is
-	// the group (a new Home is only offered), so the Home is not promised.
+	// It says what the plan under it holds: with no model the default plan for
+	// a folder of songs is the Home, new or not, so the Home is what it names.
 	if p.NothingYet != "Nothing is installed or created until you approve the plan." {
 		t.Fatalf("nothing yet = %q", p.NothingYet)
 	}
-	if p.Outcome != "I'll plan turning Ori Music Demo into a group: a workspace for each song." {
+	if p.Outcome != "I'll plan a Music Production Home for Ori Music Demo: a card for each song, and agents to keep track of them." {
 		t.Fatalf("outcome = %q", p.Outcome)
 	}
-	if strings.Contains(p.Outcome, "Home") {
-		t.Fatalf("the outcome names a Home the plan does not choose: %q", p.Outcome)
+	if strings.Contains(p.Outcome, "group") {
+		t.Fatalf("the outcome names a group the plan does not choose: %q", p.Outcome)
 	}
 	if report.Plan == nil || !report.Plan.Runnable {
 		t.Fatalf("the plan is prepared while asked: %+v", report.Plan)
@@ -291,11 +291,22 @@ func TestPremiseOutcome_FollowsTheChosenSteps(t *testing.T) {
 		})
 	}
 
-	t.Run("a new Home that is offered but not chosen is never named (the live case)", func(t *testing.T) {
+	t.Run("a new Home is Ori's default and is named (the live case)", func(t *testing.T) {
 		rec := homeStageRecord(&folderlook.HomeFacts{RolesKnown: true, MissingRoles: []string{"Library Manager"}})
 		plan := BuildPlan(rec, nil)
+		if kinds := chosenKinds(plan); !kinds[folderlook.StepHome] || kinds[folderlook.StepGroup] {
+			t.Fatalf("fixture error: a new Home is chosen by default: %v", kinds)
+		}
+		got := premiseOutcome(&rec, plan)
+		if got != "I'll plan a Music Production Home for Albums: a card for each song, and agents to keep track of them." {
+			t.Fatalf("outcome = %q", got)
+		}
+	})
+	t.Run("the group chosen over a new Home never names the Home", func(t *testing.T) {
+		rec := homeStageRecord(&folderlook.HomeFacts{RolesKnown: true, MissingRoles: []string{"Library Manager"}})
+		plan := chosenGroup(rec)
 		if kinds := chosenKinds(plan); kinds[folderlook.StepHome] || !kinds[folderlook.StepGroup] {
-			t.Fatalf("fixture error: a new Home is offered, not chosen, by default: %v", kinds)
+			t.Fatalf("fixture error: %v", kinds)
 		}
 		got := premiseOutcome(&rec, plan)
 		if got != "I'll plan turning Albums into a group: a workspace for each song." {

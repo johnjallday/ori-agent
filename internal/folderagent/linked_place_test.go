@@ -46,7 +46,7 @@ func TestLinkedPlace_ManyProjectsOfferTwoExclusiveSteps(t *testing.T) {
 	if !ok || !hasTools || view.Plan.Steps[0].Handle != HandlePlace {
 		t.Fatalf("steps = %+v", view.Plan.Steps)
 	}
-	if place.Title != "Give Ori Music Demo a place of its own" || !place.Default || place.Excludes != tools.Handle ||
+	if place.Title != "Give Ori Music Demo a workspace of its own" || place.Name != "a workspace of its own" || !place.Default || place.Excludes != tools.Handle ||
 		tools.Default || tools.Excludes != HandlePlace || tools.Title != "Install REAPER tools and connect them to Ori Music Demo" {
 		t.Fatalf("place %+v tools %+v", place, tools)
 	}

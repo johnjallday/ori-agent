@@ -254,6 +254,23 @@ func homeName(home folderlook.Candidate) string {
 	return home.Name
 }
 
+// ShelfPicture is what the card draws for a chosen Home step, beside the group
+// picture the other shape gets: the Home, the folder on its shelf and how many
+// projects it lists there. New says the plan creates the Home.
+type ShelfPicture struct {
+	Home   string `json:"home"`
+	Folder string `json:"folder"`
+	Count  int    `json:"count"`
+	Noun   string `json:"noun"`
+	New    bool   `json:"new,omitempty"`
+}
+
+// shelfPicture is the picture of the Home step the plan chose.
+func shelfPicture(rec Record, home folderlook.Candidate) *ShelfPicture {
+	n, noun := placeCount(rec.Facts)
+	return &ShelfPicture{Home: homeName(home), Folder: rec.FolderName, Count: n, Noun: noun, New: createsHome(home)}
+}
+
 func shapeOf(rec Record) string {
 	if rec.Facts.Portfolio != nil {
 		return string(rec.Facts.Portfolio.Shape)

@@ -76,18 +76,27 @@ func TestSteps_CatalogAcrossStagesWithReadableHandles(t *testing.T) {
 		t.Fatalf("default line = %q", line)
 	}
 
-	// Without the Home yet, the folder becomes a group by default and the Home
-	// is offered for the agent to recommend.
+	// Without the Home yet, creating it is still Ori's default for a folder of
+	// its projects, and the group is the alternative, listed last.
 	fresh := append([]Candidate(nil), candidates...)
 	fresh[0].Action = ActionInstall
 	offered := Steps("Albums", portfolioFacts(), fresh)
-	// The group leads the plan; the Home is offered after it.
-	if offered[0].Handle != "group" || !offered[0].Default || offered[1].Default ||
-		offered[1].Title != "Create your Music Production Home and put Albums on its shelf (6 "+songs+")" {
-		t.Fatalf("no-home steps = %+v / %+v", offered[0], offered[1])
+	last := offered[len(offered)-1]
+	if offered[0].Kind != StepHome || !offered[0].Default || offered[0].Excludes != "group" ||
+		offered[0].Title != "Create your Music Production Home and put Albums on its shelf (6 "+songs+")" ||
+		offered[0].Why != "Keeps every song here on one shelf, at any depth. One shelf for every "+song+" across your folders." {
+		t.Fatalf("no-home Home step = %+v", offered[0])
 	}
-	if line := DefaultLine(offered); line != "Set it up: "+offered[0].Title+" · "+offered[2].Title+" · "+offered[3].Title {
+	if last.Handle != "group" || last.Default || last.Excludes != "music-production-home" {
+		t.Fatalf("no-home group step = %+v", last)
+	}
+	if line := DefaultLine(offered); line != "Set it up: "+offered[0].Title+" · "+offered[1].Title+" · "+offered[2].Title {
 		t.Fatalf("no-home default line = %q", line)
+	}
+	// A folder of projects with no Home to take them still becomes a group.
+	plain := Steps("Albums", portfolioFacts(), candidates[1:2])
+	if plain[0].Handle != "group" || !plain[0].Default || plain[0].Excludes != "" {
+		t.Fatalf("group without a Home = %+v", plain[0])
 	}
 	if line := DefaultLine(nil); line != "Nothing to set up yet: Ori found no project it knows here." {
 		t.Fatalf("empty default line = %q", line)

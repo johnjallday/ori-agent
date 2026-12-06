@@ -127,6 +127,14 @@ func (s *Service) effectiveRecord(rec *Record) *Record {
 	if completed(rec) {
 		return rec
 	}
+	return s.effectiveWith(rec, s.rootIdentity(rec))
+}
+
+// effectiveWith is effectiveRecord's projection of a pending report, for the
+// folder identity the caller resolved: the record's own (effectiveRecord), or
+// the linked folder's for the report a workspace would have once that folder
+// is its work folder, before it has an anchor to read it from (afterBecome).
+func (s *Service) effectiveWith(rec *Record, identity RootIdentity) *Record {
 	copy := *rec
 	if rec.Linked() {
 		// A linked folder never joins or becomes a Home (link-folder-look); a
@@ -154,7 +162,6 @@ func (s *Service) effectiveRecord(rec *Record) *Record {
 		}
 		copy.HomeHireCharacters = suggester.HomeHireCharacters(count)
 	}
-	identity := s.rootIdentity(rec)
 	copy.RootPolicy, copy.PolicyBinding = identity.Policy, identity.Binding
 	s.readRuleChoices(&copy)
 	if identity.Policy != folderlook.RootOrdinary {

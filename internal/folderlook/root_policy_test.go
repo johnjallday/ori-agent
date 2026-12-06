@@ -19,11 +19,9 @@ func TestRootPolicy_CatalogAndReferenceAgreeWithAndWithoutExistingHome(t *testin
 				if strings.Contains(line, "required, already") {
 					t.Fatal(line)
 				}
-				want := "optional, not selected by default"
-				if exists {
-					want = "in Ori's default plan"
-				}
-				if !strings.Contains(line, want) {
+				// The Home is Ori's default for a folder of its projects whether
+				// the owner has one yet or not.
+				if want := "in Ori's default plan"; !strings.Contains(line, want) {
 					t.Fatalf("%v %s", exists, line)
 				}
 			}

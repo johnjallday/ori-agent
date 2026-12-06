@@ -289,8 +289,8 @@ func TestStart_DemoFolderCreatesWorkspaceAgentTicketAndReport(t *testing.T) {
 	if report.FactsLine != "7 REAPER songs · 1 Logic Pro song · 2 folders with songs · 1 empty folder" {
 		t.Fatalf("facts line = %q", report.FactsLine)
 	}
-	// No Home yet: the folder becomes a place by default; the Home is offered.
-	if report.StageLine != "Set it up: Turn Ori Music Demo into a group with one workspace per song (8) · Install REAPER tools and connect them to Ori Music Demo" {
+	// No Home yet: creating it is still Ori's default for a folder of songs.
+	if report.StageLine != "Set it up: Create your Music Production Home and put Ori Music Demo on its shelf (8 songs) · Install REAPER tools and connect them to Ori Music Demo" {
 		t.Fatalf("stage line = %q", report.StageLine)
 	}
 	if report.ModelSentence != "Ori Music Demo Manager could not look itself: No model is set for Ori Music Demo Manager. "+
@@ -394,31 +394,51 @@ func TestStart_EveryStagePlanIsWorded(t *testing.T) {
 	if len(h.setups.runs) != 1 || h.setups.runs[0].Candidates[0].Kind != folderlook.KindFileCurator {
 		t.Fatalf("runs = %+v", h.setups.runs)
 	}
-	// A portfolio without a Home yet becomes a place by default: a group of
-	// its songs, with its tools. The Home is offered, not chosen.
+	// A portfolio without a Home yet gets one by default: its songs on the
+	// Home's shelf, with its tools. The group is offered, not chosen.
 	home := newHarness(t, demo(t))
 	hv := home.start(t, "")
 	hr, _ := home.svc.View(context.Background(), "u1", hv.WorkspaceID)
-	var lines []string
-	for _, l := range hr.Plan.Lines {
-		lines = append(lines, l.Name)
+	lineNames := func(plan *PlanView) string {
+		var names []string
+		for _, l := range plan.Lines {
+			names = append(names, l.Name)
+		}
+		return strings.Join(names, "|")
 	}
-	want := []string{"Turns Ori Music Demo into a group",
+	want := []string{"Installs REAPER tools", "Connects REAPER tools to Ori Music Demo",
+		"Creates your Music Production Home", "Adds Ori Music Demo to your Music Production Home", "Lists 8 songs on its shelf",
+		"Looks into 2 folders for songs", "Places Ori Music Demo inside your Music Production Home",
+		"Nothing in Ori Music Demo is moved, copied or read. Ori adds 1 plugin, Music Production Home, and its agents."}
+	if !hr.Plan.Runnable || hr.Plan.Stage != foldermap.StageHome || lineNames(hr.Plan) != strings.Join(want, "|") {
+		t.Fatalf("default plan stage=%q runnable=%v lines=%v", hr.Plan.Stage, hr.Plan.Runnable, lineNames(hr.Plan))
+	}
+	chosenHome, offeredGroup := false, false
+	for _, s := range hr.Plan.Steps {
+		switch s.Kind {
+		case folderlook.StepHome:
+			chosenHome = s.Chosen && s.Default
+		case folderlook.StepGroup:
+			offeredGroup = !s.Chosen && !s.Default
+		}
+	}
+	if !chosenHome || !offeredGroup {
+		t.Fatalf("the Home must be chosen and the group offered, unchosen: %+v", hr.Plan.Steps)
+	}
+	// The group is one tick away: a workspace per song, with the same tools,
+	// installed before the group is built as they are before the Home.
+	grouped, err := home.svc.PlanWithHires(context.Background(), "u1", hv.WorkspaceID, []string{folderlook.HandleGroup, "reaper-tools"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantGroup := []string{"Installs REAPER tools", "Connects REAPER tools to Ori Music Demo",
+		"Turns Ori Music Demo into a group",
 		"Creates Album-1, linked to its own folder", "Creates Album-2, linked to its own folder", "Creates Album-3, linked to its own folder",
 		"Creates Album-4, linked to its own folder", "Creates Album-5, linked to its own folder", "Creates Logic Sketch, linked to its own folder",
 		"Creates Track-1, linked to its own folder", "Creates Track-2, linked to its own folder",
-		"Installs REAPER tools", "Connects REAPER tools to Ori Music Demo", "Nothing in Ori Music Demo is moved, copied or read. Ori adds 1 plugin."}
-	if !hr.Plan.Runnable || hr.Plan.Stage != foldermap.StageGroup || strings.Join(lines, "|") != strings.Join(want, "|") {
-		t.Fatalf("default plan stage=%q runnable=%v lines=%v", hr.Plan.Stage, hr.Plan.Runnable, lines)
-	}
-	offeredHome := false
-	for _, s := range hr.Plan.Steps {
-		if s.Kind == folderlook.StepHome {
-			offeredHome = !s.Chosen && !s.Default
-		}
-	}
-	if !offeredHome {
-		t.Fatalf("the Home must be offered, unchosen: %+v", hr.Plan.Steps)
+		"Nothing in Ori Music Demo is moved, copied or read. Ori adds 1 plugin."}
+	if !grouped.Runnable || grouped.Stage != foldermap.StageGroup || lineNames(&grouped) != strings.Join(wantGroup, "|") {
+		t.Fatalf("group plan stage=%q runnable=%v lines=%v", grouped.Stage, grouped.Runnable, lineNames(&grouped))
 	}
 	empty := newHarness(t, build(t, "notes.txt"))
 	ev := empty.start(t, "")

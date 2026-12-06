@@ -79,3 +79,35 @@ func TestLinkedRoutes_ServeOnlyTheLinkedRecordAndItsOwnActions(t *testing.T) {
 		}
 	}
 }
+
+// The one press and the plan after it travel as fields of the become and plan
+// requests. Both reach the service, which refuses them for a look in progress
+// in its own words: neither is a malformed request, and neither changes
+// anything.
+func TestLinkedRoutes_TheOnePressAndThePlanAfterItReachTheService(t *testing.T) {
+	mux, store := linkedMux(t)
+	if err := store.Create(&folderagent.Record{WorkspaceID: "ws-1", Link: "night", LinkWitness: "1:1", OwnerUserID: "u1",
+		AgentName: "Studio Manager", FolderName: "Night Drive", State: folderagent.StateLooking}); err != nil {
+		t.Fatal(err)
+	}
+	night := linkedBase + "/ws-1/links/night"
+	after := serve(mux, http.MethodPost, night+"/plan", `{"after":true,"rename":true,"selected":["group"],"hire_edits":{}}`)
+	if after.Code != http.StatusConflict || !strings.Contains(after.Body.String(), "The report has moved on") {
+		t.Fatalf("plan after: %d %s", after.Code, after.Body)
+	}
+	press := httptest.NewRequest(http.MethodPost, "http://localhost"+night+"/become",
+		strings.NewReader(`{"rename":true,"then":{"plan_digest":"d","selected":["group"],"hire_faces":{"k":""},"hire_edits":{}}}`))
+	press.Header.Set("Origin", "http://localhost")
+	answered := httptest.NewRecorder()
+	mux.ServeHTTP(answered, press)
+	if answered.Code == http.StatusBadRequest || answered.Code == http.StatusOK || answered.Code == http.StatusForbidden {
+		t.Fatalf("one press: %d %s", answered.Code, answered.Body)
+	}
+	if rec, err := store.ReadAt(folderagent.RecordKey{WorkspaceID: "ws-1", Link: "night"}); err != nil || rec.State != folderagent.StateLooking {
+		t.Fatalf("linked record after the refusals: %+v %v", rec, err)
+	}
+	// A field neither request knows is still a malformed request.
+	if rec := serve(mux, http.MethodPost, night+"/plan", `{"after":true,"path":"/tmp"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown plan field: %d %s", rec.Code, rec.Body)
+	}
+}

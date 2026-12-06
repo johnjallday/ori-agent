@@ -92,15 +92,17 @@ func Steps(folderName string, facts foldermap.Facts, candidates []Candidate) []S
 				one = foldermap.ShapeNoun(facts.Portfolio.Shape, 1)
 			}
 			step.Gist = "One shelf for every " + one
-			// A Home the owner already has is joined by default; a new Home is
-			// offered, for the agent to recommend, never built from a first
-			// folder on its own.
-			step.Default = c.Action == ActionAlreadyHere
+			// The Home is Ori's default for a folder of its projects, whether
+			// the owner has one yet or not: it is where they are listed, tagged
+			// and opened, and a group of plain workspaces has none of that. The
+			// plan names the plugin and the agents it adds, and nothing is
+			// installed or created before the owner confirms it.
+			step.Default = true
 			if c.Action == ActionAlreadyHere {
 				step.Title = fmt.Sprintf("Add %s to your %s and list its %d %s on the shelf", folderName, c.Name, songs, noun)
 			} else {
 				step.Title = fmt.Sprintf("Create your %s and put %s on its shelf (%d %s)", c.Name, folderName, songs, noun)
-				step.Why = strings.TrimSpace(step.Why + " One shelf for every " + foldermap.ShapeNoun(facts.Portfolio.Shape, 1) + " across your folders; worth it once there are several.")
+				step.Why = strings.TrimSpace(step.Why + " One shelf for every " + foldermap.ShapeNoun(facts.Portfolio.Shape, 1) + " across your folders.")
 			}
 			homeDefault = step.Default
 		case KindIntegration:
