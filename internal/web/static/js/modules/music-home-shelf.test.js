@@ -38,8 +38,9 @@ test('the shelf offers setup only for supported rows and opens the linked worksp
   assert.equal(songRowAction({ ...song, can_open: false }, options), null);
   assert.equal(songRowAction({ ...song, format: 'logic', can_open: false }, options), null);
   assert.equal(
-    songRowAction({ ...song, format: 'reaper', can_open: false }, options).kind,
-    'check-tools'
+    songRowAction({ ...song, format: 'reaper', can_open: false, can_check_tools: true }, options)
+      .kind,
+    'setup'
   );
   assert.equal(
     songRowAction({ ...song, format: 'reaper', can_open: false }, { ...options, readOnly: true }),
@@ -56,37 +57,14 @@ test('the shelf offers setup only for supported rows and opens the linked worksp
   });
 });
 
-test('a saved REAPER format alone never opens the installer: the exact song needs a live host offer', async () => {
+test('a saved format alone cannot even offer the tools check', () => {
   const song = {
-    id: 'entry-1',
-    name: 'Album',
+    id: 'e',
     format: 'reaper',
-    can_open: false,
     connection: 'catalog_only',
     last_observed_availability: 'available'
   };
-  let reply = { state: 'revoked_source', reason: 'Ended' };
-  const offers = [];
-  const checks = [];
-  const panel = {
-    rowActionOptions: () => ({ shelf: true, readOnly: false }),
-    run: (_, __, work) => work(),
-    request: path => {
-      checks.push(path);
-      return reply;
-    },
-    status() {},
-    reviewShelfIntegration: (row, offer) => offers.push([row.id, offer.quest_id])
-  };
-  await ProjectLibraryPanel.prototype.runRowAction.call(panel, song);
-  assert.deepEqual(offers, []);
-  reply = {
-    state: 'project_provider_unavailable',
-    integration_offer: { key: 'ori_reaper', quest_id: 'install_ori_reaper' }
-  };
-  await ProjectLibraryPanel.prototype.runRowAction.call(panel, song);
-  assert.deepEqual(offers, [['entry-1', 'install_ori_reaper']]);
-  assert.deepEqual(checks, Array(2).fill('/projects/entry-1/activation'));
+  assert.equal(songRowAction(song, { shelf: true, readOnly: false }), null);
 });
 
 test('clicks dispatch one exact entry to the existing review or verified workspace link', async () => {

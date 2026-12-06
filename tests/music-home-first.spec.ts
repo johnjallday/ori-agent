@@ -180,9 +180,20 @@ test('review the same workspace, then set up one song or the eligible shelf toge
     .getByRole('button', { name: 'Scan folder and subfolders' })
     .click();
   const sheet = page.locator(`[data-library-sheet="${home.id}"]`);
-  await expect(sheet).toContainText('Manager’s Map suggestions');
-  await expect(sheet).toContainText('8 on the shelf');
-  await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
+  const modal = page.locator('#specialistSetupJourneyModal');
+  const install = modal.getByRole('button', { name: 'Install', exact: true });
+  if (testDownload) {
+    await expect(install).toBeVisible({ timeout: 30000 });
+    await expect(sheet).toHaveCount(0);
+    await modal.locator('#specialistSetupJourneyClose').click();
+    await expect(modal).toBeHidden();
+    await expect(sheet).toHaveCount(0);
+  } else {
+    await expect(sheet).toContainText('Manager’s Map suggestions');
+    await expect(sheet).toContainText('8 on the shelf');
+    await expect(modal).toBeHidden();
+    await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
+  }
   await page.goto(home.route);
   await expect(page.locator('[data-shelf-count]')).toHaveText('8 songs · 0 song workspaces');
   await page.locator('[data-library-row-action]').first().waitFor();
@@ -196,8 +207,6 @@ test('review the same workspace, then set up one song or the eligible shelf toge
   const setup = page.getByRole('button', { name: 'Set up workspace: Album-1', exact: true });
   await setup.click();
   if (testDownload) {
-    const modal = page.locator('#specialistSetupJourneyModal');
-    const install = modal.getByRole('button', { name: 'Install', exact: true });
     await expect(install).toBeVisible({ timeout: 30000 });
     expect(new URL(page.url()).pathname).toBe(home.route);
     await modal.screenshot({ path: join(evidence, 'song-tools.png') });
@@ -207,12 +216,13 @@ test('review the same workspace, then set up one song or the eligible shelf toge
       (await get('/api/plugins')).plugins.some((p: { name: string }) => p.name === 'reaper-plugin')
     ).toBe(false);
     await batch.click();
-    await sheet.getByRole('button', { name: 'Review REAPER tools' }).click();
+    await expect(install).toBeVisible();
+    await expect(sheet).toHaveCount(0);
     await install.click();
     const enable = modal.getByRole('button', { name: 'Enable', exact: true });
     await enable.click({ timeout: 30000 });
     await modal
-      .getByRole('button', { name: 'Back to song workspace setup' })
+      .getByRole('button', { name: 'Continue to song selection' })
       .click({ timeout: 30000 });
     await expect(modal).toBeHidden();
     await expect(sheet.getByRole('button', { name: 'Select all eligible songs' })).toBeEnabled();

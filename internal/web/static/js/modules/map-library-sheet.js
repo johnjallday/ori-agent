@@ -480,6 +480,24 @@ function copyMapTokens(target, source) {
   }
 }
 
+// A format or an error alone is never grounds for opening an installer. Only
+// the live activation response for an entry in this scope can name the quest.
+export function songToolsPrerequisite(rows, { readOnly, nextCursor }, checked = new Set()) {
+  if (readOnly) return null;
+  const offer = rows.find(
+    row =>
+      row.state === 'project_provider_unavailable' &&
+      row.integration?.key &&
+      row.integration.quest_id &&
+      !checked.has(row.integration.quest_id)
+  )?.integration;
+  if (!offer) return null;
+  return {
+    offer,
+    canSkip: Boolean(nextCursor || rows.some(row => row.kind !== SETUP_KINDS.DASHBOARD))
+  };
+}
+
 function el(doc, tag, className, text) {
   const node = doc.createElement(tag);
   if (className) node.className = className;
@@ -506,7 +524,10 @@ export function openLibrarySheet({
   intakeRootID = '',
   entryID = '',
   placementFirst = false,
-  onBatchTools = null,
+  songSetup = false,
+  reviewTools = async (offer, options) =>
+    (await import('./setup-journey.js')).reviewSongWorkspaceTools(offer, options),
+  onToolsClosed = null,
   anchor = null,
   beside = null,
   tokensFrom = null,
@@ -526,6 +547,9 @@ export function openLibrarySheet({
     current.close({ restoreFocus: false });
   }
   const api = client || createLibraryClient(homeID, fetchImpl);
+  const batch = songSetup && !entryID;
+  const checkedTools = new Set();
+  let readingSuggestions = false;
   const state = {
     phase: 'loading', // loading | list | confirm | running | failed
     rows: [],
@@ -562,7 +586,7 @@ export function openLibrarySheet({
 
   const header = el(doc, 'div', `${SHEET_CLASS}-header`);
   const titleWrap = el(doc, 'div');
-  const title = el(doc, 'h2', `${SHEET_CLASS}-title`, `Set up projects from ${homeName}`);
+  const title = el(doc, 'h2', `${SHEET_CLASS}-title`);
   title.id = titleId;
   const subtitle = el(doc, 'p', `${SHEET_CLASS}-subtitle`, 'Reading the last scan…');
   subtitle.setAttribute('aria-live', 'polite');
@@ -574,7 +598,7 @@ export function openLibrarySheet({
 
   const body = el(doc, 'div', `${SHEET_CLASS}-body`);
   const advice = el(doc, 'section', `${SHEET_CLASS}-staffing`);
-  const manager = onBatchTools
+  const manager = batch
     ? songSuggestionReader(api, () => {
         if (state.phase === 'list') renderAdvice(sheetView(state.rows, state));
       })
@@ -633,7 +657,7 @@ export function openLibrarySheet({
   }
 
   function onKeydown(event) {
-    if (event.key !== 'Escape') return;
+    if (event.key !== 'Escape' || root.isConnected === false) return;
     if (!root.contains(doc.activeElement) && doc.activeElement !== doc.body) return;
     event.preventDefault();
     event.stopPropagation();
@@ -671,7 +695,7 @@ export function openLibrarySheet({
   }
 
   function renderBatchActions(view) {
-    if (!onBatchTools || state.readOnly || state.phase !== 'list') return;
+    if (!batch || state.readOnly || state.phase !== 'list') return;
     renderAdvice(view);
     body.append(advice);
     const eligible = view.items.filter(item => item.checkable && item.file);
@@ -688,26 +712,11 @@ export function openLibrarySheet({
       render();
       focus();
     });
-    body.append(select);
+    if (view.items.some(item => item.checkable)) body.append(select);
     if (state.nextCursor)
       body.append(
         el(doc, 'p', `${SHEET_CLASS}-hint`, 'Load all songs before selecting the whole shelf.')
       );
-    const missing = state.rows.find(
-      row =>
-        row.state === 'project_provider_unavailable' &&
-        row.integration?.key === 'ori_reaper' &&
-        row.integration.quest_id
-    );
-    if (missing) {
-      const tools = el(doc, 'button', 'modern-btn modern-btn-secondary', 'Review REAPER tools');
-      tools.type = 'button';
-      tools.addEventListener('click', () => {
-        close({ restoreFocus: false });
-        onBatchTools(missing);
-      });
-      body.append(tools);
-    }
   }
 
   function renderRows(view) {
@@ -1106,6 +1115,10 @@ export function openLibrarySheet({
     const view = sheetView(state.rows, state);
     body.replaceChildren();
     footer.replaceChildren();
+    title.textContent =
+      songSetup && state.phase === 'loading'
+        ? 'Checking song workspace tools…'
+        : `Set up projects from ${homeName}`;
     consent.hidden = state.phase === 'loading';
     if (state.phase === 'loading') {
       subtitle.textContent = 'Reading the last scan…';
@@ -1275,7 +1288,7 @@ export function openLibrarySheet({
       // map" beside the real action is just noise.
       const nothingToPlace =
         (view.repairing.length && view.selected.length === 0) ||
-        view.allConnected ||
+        !view.items.some(item => item.checkable) ||
         state.phase === 'running';
       if (!nothingToPlace) footer.append(go);
       if (view.repairing.length) {
@@ -1316,6 +1329,7 @@ export function openLibrarySheet({
         }),
         loadStaffingPlan(api)
       ]);
+      if (current !== handle) return;
       if (more && result.revision !== state.revision)
         throw new Error('The shelf changed. Reopen the sheet to review current projects.');
       state.rows = more ? [...state.rows, ...result.rows] : result.rows;
@@ -1324,6 +1338,30 @@ export function openLibrarySheet({
       state.revision = result.revision;
       state.readOnly = result.readOnly;
       state.staffingPlan = plan;
+      const tools = songSetup && songToolsPrerequisite(state.rows, state, checkedTools);
+      if (tools) {
+        // Only the installer is on screen. It has its own consent; closing it
+        // ends setup. Continue and skip both re-read the shelf, never a scan.
+        root.remove();
+        let outcome;
+        try {
+          outcome = await reviewTools(tools.offer, { canSkip: tools.canSkip });
+          await onToolsClosed?.();
+        } finally {
+          if (current === handle) host.append(root);
+        }
+        if (current !== handle) return;
+        if (outcome !== 'continue' && outcome !== 'skip') {
+          close();
+          return;
+        }
+        checkedTools.add(tools.offer.quest_id);
+        state.ticked.clear();
+        state.chosen = {};
+        state.repair.clear();
+        state.initialized = false;
+        return load();
+      }
       const pageStaffing = await loadConnectedStaffing(api, result.rows);
       state.rowStaffing = more ? { ...state.rowStaffing, ...pageStaffing } : pageStaffing;
       for (const id of [...state.repair]) {
@@ -1336,7 +1374,7 @@ export function openLibrarySheet({
       // single-file rows the first time.
       if (
         !state.initialized &&
-        !onBatchTools &&
+        !batch &&
         !intakeRootID &&
         !state.nextCursor &&
         !state.rows.some(row => row.section)
@@ -1348,6 +1386,10 @@ export function openLibrarySheet({
           state.ticked.delete(id);
       }
       state.phase = 'list';
+      if (manager && !readingSuggestions && current === handle) {
+        readingSuggestions = true;
+        void manager.read();
+      }
     } catch (error) {
       state.rows = [];
       state.nextCursor = '';
@@ -1379,11 +1421,13 @@ export function openLibrarySheet({
   doc.addEventListener('keydown', onKeydown, true);
   // A sheet opened from inside a modal dialog mounts in it: anything outside
   // an open modal dialog cannot be reached.
-  (mount && typeof mount.append === 'function' ? mount : doc.body).append(root);
+  const host = mount && typeof mount.append === 'function' ? mount : doc.body;
+  host.append(root);
   render();
   focus();
-  void load().then(() => focus());
-  if (manager) void manager.read();
+  void load().then(() => {
+    if (current === handle) focus();
+  });
   return handle;
 }
 

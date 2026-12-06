@@ -36,7 +36,11 @@ func libraryIntegrationOfferFor(result projectlibrary.ActivationEligibility, pla
 	if result.State != "project_provider_unavailable" || result.ObservedFormat == "" {
 		return nil
 	}
-	key, ok := folderdigest.IntegrationKeyForProjectFormat(result.ObservedFormat)
+	return libraryFormatOffer(result.ObservedFormat, platform)
+}
+
+func libraryFormatOffer(format, platform string) *libraryIntegrationOffer {
+	key, ok := folderdigest.IntegrationKeyForProjectFormat(format)
 	if !ok {
 		return nil
 	}

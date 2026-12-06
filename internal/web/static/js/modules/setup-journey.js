@@ -104,7 +104,6 @@ const state = {
   // An integration review opened on the shelf returns by closing this modal,
   // never by opening the plugin's unrelated workspace creator.
   shelfQuestID: '',
-  shelfReturnLabel: 'Back to your song',
   busy: false,
   commitLocked: false,
   modal: null,
@@ -1481,7 +1480,7 @@ function renderActions(step) {
       'setup-journey__action',
       back
         ? returningToShelf()
-          ? state.shelfReturnLabel
+          ? 'Continue to song selection'
           : 'Back to your song'
         : setupJourneyActionLabel(step, action)
     );
@@ -2064,7 +2063,7 @@ function renderReview() {
           makeText(
             'p',
             'setup-journey__scope-note',
-            'This is Ori’s REAPER plugin, not the REAPER desktop app. Setting up the song workspace is a separate step.'
+            'These tools are for Ori. They do not install or open the desktop music app. You’ll choose songs for the Map separately.'
           )
         );
       }
@@ -2357,6 +2356,7 @@ async function navigateAction(actionID) {
       // project creator, which is unrelated to that song and would be a second
       // way to create a workspace for it.
       if (returningToShelf()) {
+        ui()?.root.dispatchEvent(new Event('ori:choose-setup-songs'));
         hideJourneyPresentation();
         return;
       }
@@ -2590,6 +2590,50 @@ async function dismissJourney() {
   }
 }
 
+// A live shelf eligibility offer opens only the host install/enable review.
+// Closing it is not consent to continue. The caller re-reads eligibility
+// after either explicit choice and owns the separate workspace confirmation.
+export async function reviewSongWorkspaceTools(offer, { canSkip = false } = {}) {
+  if (!offer?.key || !offer.quest_id)
+    throw new Error('No reviewed tools are available for this song.');
+  const opened = await openSpecialistSetupJourney({
+    source: 'host',
+    quest_id: offer.quest_id,
+    fromSongShelf: true
+  });
+  const elements = ui();
+  if (!opened || !elements)
+    throw new Error('The tools review could not open. Nothing was installed.');
+  return new Promise(resolve => {
+    let outcome = 'cancel';
+    const choose = () => {
+      outcome = 'continue';
+    };
+    elements.root.addEventListener('ori:choose-setup-songs', choose);
+    const skip = canSkip
+      ? makeText('button', 'btn btn-outline-secondary', 'Choose available songs instead')
+      : null;
+    if (skip) {
+      skip.type = 'button';
+      skip.addEventListener('click', () => {
+        if (state.busy) return;
+        outcome = 'skip';
+        hideJourneyPresentation();
+      });
+      elements.later.before(skip);
+    }
+    elements.root.addEventListener(
+      'hidden.bs.modal',
+      () => {
+        elements.root.removeEventListener('ori:choose-setup-songs', choose);
+        skip?.remove();
+        resolve(outcome);
+      },
+      { once: true }
+    );
+  });
+}
+
 export async function openSpecialistSetupJourney(requested = null) {
   const intent = String(requested?.detail?.intent || requested?.intent || 'review');
   const requestedRunID = String(requested?.detail?.run_id || requested?.run_id || '');
@@ -2618,8 +2662,6 @@ export async function openSpecialistSetupJourney(requested = null) {
     state.journey = payload?.setup_journey;
     state.shelfQuestID =
       selection.fromSongShelf && selection.source === 'host' ? selection.quest_id : '';
-    state.shelfReturnLabel =
-      selection.fromSongShelf === 'batch' ? 'Back to song workspace setup' : 'Back to your song';
     state.groupTemplate = null;
     state.providerRecovery = null;
     // Opening setup is a new visit: its provider install is disclosed afresh.

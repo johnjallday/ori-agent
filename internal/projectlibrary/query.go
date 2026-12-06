@@ -106,6 +106,8 @@ type SearchRow struct {
 	// it is catalog-only with an available source in a format the installed
 	// project blueprint opens. The open action repeats every check.
 	CanOpen bool `json:"can_open,omitempty"`
+	// CanCheckTools offers an eligibility check, not an installation or a grant.
+	CanCheckTools bool `json:"can_check_tools,omitempty"`
 	// Moved is the shelf's "found at a new place" note for a song a scan
 	// relinked (library-upkeep FR12). Relative folders under approved roots
 	// only, shown until the next complete scan of that root; the Manager's

@@ -429,10 +429,9 @@ export function songRowAction(row, { readOnly = true, app = null, shelf = false 
       row.connection === 'catalog_only' &&
       ['available', 'ambiguous'].includes(row.last_observed_availability)
     ) {
-      if (row.can_open) return { kind: 'setup', label: 'Set up workspace' };
-      // A saved format is reason to check this song, not proof that installing
-      // an integration will fix it. Only live eligibility may offer the quest.
-      if (row.format === 'reaper') return { kind: 'check-tools', label: 'Set up workspace' };
+      // The metadata-only hint offers a setup check, never an installer.
+      // The setup sheet resolves current eligibility even for a single row.
+      if (row.can_open || row.can_check_tools) return { kind: 'setup', label: 'Set up workspace' };
     }
     return null;
   }
@@ -3742,14 +3741,8 @@ export class ProjectLibraryPanel {
       entryID,
       intakeRootID: rootID,
       placementFirst: Boolean(this.shelfView || batch),
-      onBatchTools: batch
-        ? row =>
-            this.run(trigger, 'Reviewing REAPER tools…', () =>
-              this.reviewShelfIntegration(row, row.integration, trigger, () =>
-                this.openSetupSheet(trigger, '', rootID)
-              )
-            )
-        : null,
+      songSetup: Boolean(this.shelfView || batch),
+      onToolsClosed: () => this.refresh(),
       anchor: trigger,
       beside: trigger,
       shelfRoute,
@@ -4686,20 +4679,6 @@ export class ProjectLibraryPanel {
     }
     if (action.kind === 'workspace')
       return this.openLinkedWorkspace(trigger, row.id, row.workspace_id);
-    if (action.kind === 'check-tools') {
-      return this.run(trigger, 'Checking setup for this song…', async () => {
-        const result = await this.request(`/projects/${encodeURIComponent(row.id)}/activation`);
-        if (result.state === 'review_available' || result.state === 'file_choice_required') {
-          this.openSetupSheet(trigger, row.id);
-        } else if (result.state === 'project_provider_unavailable' && result.integration_offer) {
-          await this.reviewShelfIntegration(row, result.integration_offer, trigger);
-        } else {
-          this.status(
-            result.reason || 'This song cannot be set up right now. Nothing was changed.'
-          );
-        }
-      });
-    }
     if (action.kind === 'setup') {
       this.hideTagAsk();
       this.openSetupSheet(trigger, row.id);
@@ -6180,42 +6159,6 @@ export class ProjectLibraryPanel {
       });
       await this.refresh();
     });
-  }
-
-  async reviewShelfIntegration(row, offer, trigger, returnToBatch = null) {
-    // Only the host's live remedy for this song can select the install quest.
-    if (offer.key !== 'ori_reaper' || !offer.quest_id) {
-      this.status('There is no reviewed REAPER integration for this song.');
-      return;
-    }
-    const { openSpecialistSetupJourney } = await import('./setup-journey.js');
-    const opened = await openSpecialistSetupJourney({
-      source: 'host',
-      quest_id: offer.quest_id,
-      fromSongShelf: returnToBatch ? 'batch' : true
-    });
-    if (!opened) {
-      this.status('The REAPER tools review could not open. Nothing was installed.');
-      return;
-    }
-    document.getElementById('specialistSetupJourneyModal')?.addEventListener(
-      'hidden.bs.modal',
-      async () => {
-        await this.refresh();
-        if (returnToBatch) {
-          returnToBatch(); // Re-read eligibility; never resume a selection or a commit.
-          return;
-        }
-        const current = Array.from(document.querySelectorAll('[data-library-row-action]')).find(
-          b => b.dataset.libraryRowAction === row.id
-        );
-        (current || trigger)?.focus?.();
-        this.status(
-          `Back on the shelf. Choose Set up workspace on ${row.name || 'the song'} to check its setup again.`
-        );
-      },
-      { once: true }
-    );
   }
 
   // Sends the person to the host's reviewed install quest for this song's

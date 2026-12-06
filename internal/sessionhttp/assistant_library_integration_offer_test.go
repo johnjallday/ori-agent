@@ -45,6 +45,21 @@ func TestLibraryIntegrationOffer_OnlyWhenTheIntegrationIsTheHonestRemedy(t *test
 	}
 }
 
+func TestLibraryShelfOffersOnlyAMetadataCheckForUnsupportedRows(t *testing.T) {
+	rows := []projectlibrary.SearchRow{
+		{Connection: "catalog_only", Format: "reaper", Availability: "available"},
+		{Connection: "catalog_only", Format: "logic", Availability: "available"},
+		{Connection: "catalog_only", Format: "reaper", Availability: "unavailable"},
+		{Connection: "connected", Format: "reaper", Availability: "available"},
+	}
+	(&Handler{}).markOpenableRows(projectlibrary.Scope{}, nil, rows)
+	for i, row := range rows {
+		if row.CanOpen != (i == 3) || row.CanCheckTools != (i == 0 && hostPlatform() == "darwin/arm64") {
+			t.Fatalf("row %d: can open=%t, can check tools=%t", i, row.CanOpen, row.CanCheckTools)
+		}
+	}
+}
+
 func TestLibraryActivationResponse_KeepsEligibilityFieldsAndAddsTheOfferOnlyWhenPresent(t *testing.T) {
 	with, err := json.Marshal(libraryActivationResponse{
 		ActivationEligibility: eligibility("project_provider_unavailable", "reaper"),

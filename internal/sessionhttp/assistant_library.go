@@ -722,7 +722,9 @@ func (h *Handler) markOpenableRows(scope projectlibrary.Scope, station *workspac
 		case "connected":
 			row.CanOpen = true
 		case "catalog_only":
-			row.CanOpen = opens[row.Format] && (row.Availability == "available" || row.Availability == "ambiguous")
+			available := row.Availability == "available" || row.Availability == "ambiguous"
+			row.CanOpen = opens[row.Format] && available
+			row.CanCheckTools = available && !row.CanOpen && libraryFormatOffer(row.Format, hostPlatform()) != nil
 		}
 	}
 }
