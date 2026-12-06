@@ -69,7 +69,7 @@ function findByText(node, pattern) {
   return null;
 }
 
-function load({ setupWizard, state, routes = {} } = {}) {
+function load({ setupWizard, state, routes = {}, fetchImpl } = {}) {
   const elements = {};
   for (const id of [
     'calendarOpsSetupCard',
@@ -105,10 +105,13 @@ function load({ setupWizard, state, routes = {} } = {}) {
     window,
     document,
     setTimeout,
-    fetch: async url => {
-      const match = Object.keys(routes).find(key => String(url).includes(key));
-      return { ok: true, json: async () => (match ? routes[match] : {}) };
-    }
+    Intl,
+    fetch:
+      fetchImpl ||
+      (async url => {
+        const match = Object.keys(routes).find(key => String(url).includes(key));
+        return { ok: true, json: async () => (match ? routes[match] : {}) };
+      })
   };
   vm.runInNewContext(source, context, { filename: 'calendar-ops-setup.js' });
   const api = window.CalendarOpsSetup;
@@ -331,4 +334,318 @@ test('the workspace id comes from the URL, not a global set later', () => {
   // The module must not depend on window.currentWorkspaceId, which a later
   // module script sets.
   assert.ok(api, 'module loaded without a workspace global');
+});
+
+// --- Calendars on this Mac ---------------------------------------------------
+
+const macPreset = {
+  id: 'mac-calendars',
+  display_name: 'Calendars on this Mac',
+  description: 'The calendars already in the Calendar app on this Mac.',
+  local: true
+};
+
+function macState(access, state = 'auth_required') {
+  return {
+    applicable: true,
+    state,
+    binding: {
+      id: 'b1',
+      server_name: 'mac-calendars',
+      kind: 'mac',
+      built_in_mapping: true,
+      mapping_valid: true
+    },
+    connector: { kind: 'mac', access },
+    settings: {},
+    context_workspace_candidates: [{ id: 'ws-notes', name: 'Notes' }]
+  };
+}
+
+// Google's wording: none of it may appear on this connector's steps.
+const googleWording =
+  /OAuth|client id|client secret|Developer Preview|Google Cloud|needs authorization|Discover tools|Mapping/i;
+
+const twoAccounts = {
+  mapping_valid: true,
+  all_succeeded: true,
+  validation_results: [
+    { operation: 'list_calendars', success: true },
+    { operation: 'list_events', success: true }
+  ],
+  calendars: [
+    { id: 'home', name: 'Home', account_name: 'iCloud', color: '#3478F6' },
+    { id: 'bdays', name: 'Birthdays', account_name: 'iCloud', birthdays: true },
+    { id: 'work', name: 'Meetings', account_name: 'Work', color: 'red;background:url(x)' },
+    { id: 'untitled', name: '', account_name: 'Work' },
+    { id: 'hol', name: 'Holidays', account_name: 'Work', subscribed: true }
+  ]
+};
+
+test('the Mac connector is offered first, beside an unchanged Google card', () => {
+  const { api } = load({
+    setupWizard: wizardActive,
+    state: { ...connectorMissing, presets: [...connectorMissing.presets, macPreset] }
+  });
+  const container = new FakeElement('div');
+  api._setupSteps.connect.render(container, stepCtx('capability_connect'));
+  const text = container.textContent;
+  assert.ok(
+    text.indexOf('Calendars on this Mac') < text.indexOf('Google Calendar'),
+    'the connector on this machine comes first'
+  );
+  assert.match(text, /Use the calendars on this Mac/);
+  // The Google card keeps its own wording.
+  assert.match(text, /Developer Preview — requires your Google account to be enrolled/);
+  assert.match(text, /A Google Cloud project/);
+});
+
+test('choosing the Mac shows one Allow access button in place of the sign-in', () => {
+  const { api } = load({ setupWizard: wizardActive, state: macState('not_asked') });
+  const container = new FakeElement('div');
+  api._setupSteps.connect.render(container, stepCtx('capability_connect'));
+  assert.match(container.textContent, /Allow access/);
+  assert.match(container.textContent, /macOS asks you once/);
+  assert.doesNotMatch(container.textContent, googleWording);
+  assert.equal(api._setupSteps.connect.primaryLabel(stepCtx('capability_connect')), 'Check again');
+});
+
+test('Allow access asks once and says it is waiting for the macOS dialog meanwhile', async () => {
+  const posted = [];
+  let answer;
+  const answered = new Promise(resolve => {
+    answer = resolve;
+  });
+  const { api } = load({
+    setupWizard: wizardActive,
+    state: macState('not_asked'),
+    fetchImpl: async (url, opts = {}) => {
+      if (opts.method === 'POST') posted.push(String(url));
+      if (String(url).includes('/mac-access')) await answered;
+      return {
+        ok: true,
+        json: async () =>
+          String(url).includes('/mac-access')
+            ? { access: 'allowed' }
+            : macState('allowed', 'validation_failed')
+      };
+    }
+  });
+  const busy = [];
+  const ctx = stepCtx('capability_connect', { setBusy: (on, label) => busy.push([on, label]) });
+  const container = new FakeElement('div');
+  api._setupSteps.connect.render(container, ctx);
+  findByText(container, /^Allow access$/).click();
+
+  const waiting = new FakeElement('div');
+  api._setupSteps.connect.render(waiting, ctx);
+  assert.match(waiting.textContent, /Waiting for your answer in the macOS dialog/);
+  assert.equal(
+    findByText(waiting, /^Allow access$/),
+    null,
+    'no second press while the dialog is open'
+  );
+  assert.deepEqual(busy[0], [true, 'Waiting for your answer in the macOS dialog.']);
+
+  answer();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(posted.filter(u => u.includes('/mac-access')).length, 1);
+  const after = new FakeElement('div');
+  api._setupSteps.connect.render(after, ctx);
+  assert.match(after.textContent, /Ori can read the calendars on this Mac/);
+});
+
+test('denied says access is off and offers the Privacy settings, not a second ask', async () => {
+  const posted = [];
+  const { api } = load({
+    setupWizard: wizardActive,
+    state: macState('denied'),
+    fetchImpl: async (url, opts = {}) => {
+      if (opts.method === 'POST') posted.push(String(url));
+      const body = opts.method === 'POST' ? { opened: false } : macState('denied');
+      return { ok: true, json: async () => body };
+    }
+  });
+  const container = new FakeElement('div');
+  api._setupSteps.connect.render(container, stepCtx('capability_connect'));
+  assert.match(container.textContent, /Calendar access is off for Ori/);
+  assert.match(container.textContent, /Privacy & Security › Calendars/);
+  assert.equal(findByText(container, /^Allow access$/), null, 'macOS will not ask twice');
+  findByText(container, /^Open Privacy settings$/).click();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(posted, ['/api/calendar-ops/setup/mac-privacy-settings']);
+  const after = new FakeElement('div');
+  api._setupSteps.connect.render(after, stepCtx('capability_connect'));
+  assert.match(
+    after.textContent,
+    /Open System Settings yourself/,
+    'a sandbox that cannot open it says how'
+  );
+});
+
+test('restricted, unsupported, unavailable and add-only each say what is true', () => {
+  const cases = [
+    ['restricted', /does not allow apps to read its calendars/, null],
+    ['unsupported', /macOS 14 or later/, null],
+    ['unavailable', /temporarily unavailable/, /^Retry$/],
+    ['add_only', /add events on this Mac but not read them/, /^Allow access$/]
+  ];
+  for (const [access, said, action] of cases) {
+    const { api } = load({ setupWizard: wizardActive, state: macState(access) });
+    const container = new FakeElement('div');
+    api._setupSteps.connect.render(container, stepCtx('capability_connect'));
+    assert.match(container.textContent, said, access);
+    assert.doesNotMatch(container.textContent, googleWording, access);
+    if (action) assert.ok(findByText(container, action), access + ' offers its action');
+    if (!action)
+      assert.equal(findByText(container, /^Allow access$/), null, access + ' cannot ask');
+  }
+});
+
+test('the configure step lists the calendars by account, with no mapping editor', async () => {
+  const { api } = load({
+    setupWizard: wizardActive,
+    state: macState('allowed', 'validation_failed'),
+    routes: {
+      '/validate': twoAccounts,
+      '/setup?workspace_id': macState('allowed', 'validation_failed')
+    }
+  });
+  const first = new FakeElement('div');
+  api._setupSteps.configure.render(first, stepCtx('capability_configure'));
+  assert.match(first.textContent, /Reading the calendars on this Mac/);
+  await new Promise(resolve => setTimeout(resolve, 20));
+
+  const container = new FakeElement('div');
+  api._setupSteps.configure.render(container, stepCtx('capability_configure'));
+  const text = container.textContent;
+  assert.doesNotMatch(text, googleWording);
+  assert.ok(
+    text.indexOf('iCloud') < text.indexOf('Home') && text.indexOf('Work') < text.indexOf('Meetings')
+  );
+  assert.match(text, /Birthdays · birthdays/);
+  assert.match(text, /Holidays · subscribed/);
+  assert.match(text, /Untitled calendar/);
+  // Outcome order: calendars, time zone, context workspaces, then the test and Save.
+  const order = [
+    'Meetings',
+    'Display timezone',
+    'Meeting Prep may read',
+    'Run the connection test',
+    'Save'
+  ].map(s => text.indexOf(s));
+  assert.deepEqual(
+    order,
+    order.slice().sort((a, b) => a - b),
+    'sections in order: ' + order
+  );
+  // A colour lands in a style only in the #RRGGBB form.
+  const swatches = [];
+  (function walk(node) {
+    if (node.className === 'calendar-ops-swatch') swatches.push(node.style.cssText);
+    (node.children || []).forEach(walk);
+  })(container);
+  assert.equal(swatches.length, 1);
+  assert.match(swatches[0], /#3478F6/);
+});
+
+test('allowed with no calendars says so', async () => {
+  const { api } = load({
+    setupWizard: wizardActive,
+    state: macState('allowed', 'validation_failed'),
+    routes: {
+      '/validate': { ...twoAccounts, calendars: [] },
+      '/setup?workspace_id': macState('allowed', 'validation_failed')
+    }
+  });
+  api._setupSteps.configure.render(new FakeElement('div'), stepCtx('capability_configure'));
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const container = new FakeElement('div');
+  api._setupSteps.configure.render(container, stepCtx('capability_configure'));
+  assert.match(container.textContent, /no calendars were found on this Mac/);
+  assert.equal(findByText(container, /^Save$/), null);
+});
+
+test('the helper failing part-way is temporarily unavailable with a retry', async () => {
+  const { api } = load({
+    setupWizard: wizardActive,
+    state: macState('allowed', 'validation_failed'),
+    routes: {
+      '/validate': { mapping_valid: true, all_succeeded: false },
+      '/setup?workspace_id': macState('allowed', 'validation_failed')
+    }
+  });
+  api._setupSteps.configure.render(new FakeElement('div'), stepCtx('capability_configure'));
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const container = new FakeElement('div');
+  api._setupSteps.configure.render(container, stepCtx('capability_configure'));
+  assert.match(container.textContent, /temporarily unavailable/);
+  assert.ok(findByText(container, /^Retry$/));
+
+  // And a degraded connection on the configure step offers the same retry.
+  const degraded = load({ setupWizard: wizardActive, state: macState('unavailable', 'degraded') });
+  const box = new FakeElement('div');
+  degraded.api._setupSteps.configure.render(box, stepCtx('capability_configure'));
+  assert.match(box.textContent, /temporarily unavailable/);
+  assert.ok(findByText(box, /^Retry$/));
+});
+
+test('Save records the ticked calendars with Ori’s own mapping and needs one tick', async () => {
+  const saved = [];
+  const { api } = load({
+    setupWizard: wizardActive,
+    state: macState('allowed', 'validation_failed'),
+    fetchImpl: async (url, opts = {}) => {
+      const u = String(url);
+      if (u.includes('/save')) saved.push(JSON.parse(opts.body));
+      return {
+        ok: true,
+        json: async () => (u.includes('/validate') ? twoAccounts : macState('allowed', 'ready'))
+      };
+    }
+  });
+  api._setupSteps.configure.render(new FakeElement('div'), stepCtx('capability_configure'));
+  await new Promise(resolve => setTimeout(resolve, 20));
+  let container = new FakeElement('div');
+  api._setupSteps.configure.render(container, stepCtx('capability_configure'));
+  findByText(container, /^Save$/).click();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(saved.length, 0, 'nothing ticked, nothing saved');
+  assert.match(container.textContent, /Tick at least one calendar/);
+
+  container = new FakeElement('div');
+  api._setupSteps.configure.render(container, stepCtx('capability_configure'));
+  const checkboxes = [];
+  (function walk(node) {
+    if (node.tagName === 'INPUT' && node.attributes.type === 'checkbox') checkboxes.push(node);
+    (node.children || []).forEach(walk);
+  })(container);
+  checkboxes[0].checked = true;
+  checkboxes[0].listeners.change[0]();
+  findByText(container, /^Save$/).click();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(saved.length, 1);
+  assert.deepEqual(saved[0].mapping, {});
+  assert.equal(saved[0].selected_calendar_ids.length, 1);
+  // Saving redraws the step; the confirmation is still there afterwards.
+  const redrawn = new FakeElement('div');
+  api._setupSteps.configure.render(redrawn, stepCtx('capability_configure'));
+  assert.match(redrawn.textContent, /Saved\./);
+});
+
+test('a card without the wizard shows the same Mac steps', () => {
+  const { api, elements } = load({ setupWizard: undefined });
+  api.render(macState('denied'));
+  assert.match(elements.calendarOpsSetupBody.textContent, /Calendar access is off for Ori/);
+  assert.doesNotMatch(elements.calendarOpsSetupBody.textContent, googleWording);
+  // Without the wizard's footer, the card carries its own way to check again.
+  assert.ok(findByText(elements.calendarOpsSetupBody, /^Check again$/));
+});
+
+test('inside the wizard the denied step leaves Check again to the wizard footer', () => {
+  const { api } = load({ setupWizard: wizardActive, state: macState('denied') });
+  const container = new FakeElement('div');
+  api._setupSteps.connect.render(container, stepCtx('capability_connect'));
+  assert.equal(findByText(container, /^Check again$/), null);
+  assert.equal(api._setupSteps.connect.primaryLabel(stepCtx('capability_connect')), 'Check again');
 });

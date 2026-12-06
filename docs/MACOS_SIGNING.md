@@ -115,8 +115,8 @@ With `MACOS_SIGNING_IDENTITY` set, the Build macOS DMG job:
    the keychain search list for signing, because codesign looks for identities
    only there, and the key is marked usable by codesign without a dialog.
 3. Signs every program inside the app (the folder picker app, the server, the
-   menu bar program) and then the app, with the identity whose SHA-1 is the
-   variable. A `.p12` holding another certificate fails here, as "no
+   calendar helper, the menu bar program) and then the app, with the identity
+   whose SHA-1 is the variable. A `.p12` holding another certificate fails here, as "no
    code-signing identity found".
 4. Checks the signed app, then mounts the finished DMG and checks the copy
    inside it: `codesign --verify --deep --strict` passes, the app's requirement

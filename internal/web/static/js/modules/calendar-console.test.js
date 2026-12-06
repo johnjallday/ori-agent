@@ -625,6 +625,24 @@ test('renderErrorState surfaces the stable message for each gateway error code',
   }
 });
 
+test('a temporarily unavailable calendar offers Retry; setup states do not', () => {
+  const doc = setup();
+  const retryButtons = () =>
+    collectByTag(doc.getElementById('calendarConsoleBody'), 'BUTTON').filter(b =>
+      /Retry/.test(b.textContent)
+    );
+  for (const code of ['connector_missing', 'auth_required', 'mapping_required']) {
+    const err = new Error('x');
+    err.code = code;
+    mod._internal.renderErrorState(err);
+    assert.equal(retryButtons().length, 0, code + ' is finished in setup, not retried');
+  }
+  const err = new Error('x');
+  err.code = 'degraded';
+  mod._internal.renderErrorState(err);
+  assert.equal(retryButtons().length, 1, 'degraded (FR19) offers one Retry');
+});
+
 test('renderErrorState falls back to the raw error message for an unrecognized code', () => {
   const doc = setup();
   mod._internal.renderErrorState(new Error('connector timed out'));

@@ -9,6 +9,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/config"
 	"github.com/johnjallday/ori-agent/internal/logger"
+	"github.com/johnjallday/ori-agent/internal/maccalendar"
 	"github.com/johnjallday/ori-agent/internal/mcp"
 	"github.com/johnjallday/ori-agent/internal/mcp/mcpregistry"
 )
@@ -30,6 +31,12 @@ func (b *ServerBuilder) initializeMCP() {
 
 	b.mcpRegistry = mcp.NewRegistry()
 	b.mcpRegistry.SetAdmissionGate(b.resetWork)
+	// Calendars on this Mac: its saved MCP entry names the helper
+	// ("ori:mac-calendars") and the registry finds it each time it starts
+	// it, so a moved or updated app never leaves a stale path. The host
+	// never runs the real helper in a sandboxed server (internal/platform).
+	b.macCalendarHost = maccalendar.NewHost()
+	b.mcpRegistry.SetBuiltinCommand(maccalendar.BuiltinCommand, b.macCalendarHost.ResolveCommand)
 	b.mcpConfigManager = mcp.NewConfigManager(".")
 
 	if err := b.mcpConfigManager.InitializeDefaultServers(); err != nil {

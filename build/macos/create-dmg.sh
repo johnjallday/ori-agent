@@ -138,6 +138,10 @@ cat >"${APP_PATH}/Contents/Info.plist" <<PLIST
     <true/>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Ori reads your calendars to show what is coming up.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>Ori reads your calendars to show what is coming up.</string>
 </dict>
 </plist>
 PLIST
@@ -195,6 +199,23 @@ else
     exit 1
 fi
 
+# Find the calendar helper (goreleaser creates calendar-helper_darwin_*
+# directories). It goes beside the server, which looks for it there; macOS
+# files its calendar permission under the app.
+CALENDAR_HELPER_PATH=$(find "${DIST_DIR}" -path "*/calendar-helper_darwin_${ARCH}*/ori-calendar-helper" -type f | head -1)
+if [ -f "$CALENDAR_HELPER_PATH" ]; then
+    if cp "$CALENDAR_HELPER_PATH" "${APP_PATH}/Contents/Resources/ori-calendar-helper"; then
+        echo "  ✓ Copied calendar helper from: $CALENDAR_HELPER_PATH"
+    else
+        echo "❌ Error: Failed to copy ori-calendar-helper"
+        exit 1
+    fi
+else
+    echo "❌ Error: ori-calendar-helper binary not found for architecture ${ARCH}"
+    echo "  Searched in: ${DIST_DIR}/calendar-helper_darwin_${ARCH}*/"
+    exit 1
+fi
+
 # Find the folder picker app (built via scripts/build-folder-picker.sh)
 FOLDER_PICKER_PATH=""
 if [ -d "bin/ori-folder-picker.app" ]; then
@@ -227,6 +248,11 @@ if [ ! -f "${APP_PATH}/Contents/MacOS/OriAgent" ]; then
 fi
 if [ ! -f "${APP_PATH}/Contents/Resources/ori-agent" ]; then
     echo "❌ Error: ori-agent not found in .app bundle"
+    ls -la "${APP_PATH}/Contents/Resources/" || true
+    exit 1
+fi
+if [ ! -f "${APP_PATH}/Contents/Resources/ori-calendar-helper" ]; then
+    echo "❌ Error: ori-calendar-helper not found in .app bundle"
     ls -la "${APP_PATH}/Contents/Resources/" || true
     exit 1
 fi

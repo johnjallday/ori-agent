@@ -5,7 +5,7 @@
   "tagline": "Your calendar command center.",
   "behavior_profile": "general",
   "builtin": true,
-  "builtin_version": 4,
+  "builtin_version": 5,
   "goal": "Surface scheduling conflicts and preparation gaps, and propose calendar changes for approval.",
   "tags": [
     "calendar",
@@ -67,8 +67,8 @@
         "adapter": "calendar_ops",
         "required": true,
         "title": "Connect your calendar",
-        "description": "Choose a calendar connector, or add the one Ori ships with, and sign in.",
-        "disclosure": "Signing in happens with your calendar provider, not with Ori. Ori stores the connection for this workspace and uses it to read your calendars and events. Nothing is created, changed, or cancelled unless you map and approve those operations yourself."
+        "description": "Choose a calendar connector and connect it.",
+        "disclosure": "Ori never sees a password: you sign in with your calendar provider, or, for the calendars on a Mac, allow access in macOS's own dialog. Ori stores the connection for this workspace and uses it to read your calendars and events. Nothing is created, changed, or cancelled unless you map and approve those operations yourself."
       },
       {
         "id": "configure",
@@ -76,8 +76,8 @@
         "requirement_key": "calendar",
         "adapter": "calendar_ops",
         "required": true,
-        "title": "Map and test the operations",
-        "description": "Ori needs to know which of the connector's tools list your calendars and your events, then tests them.",
+        "title": "Choose calendars and test",
+        "description": "Choose the calendars Ori may read, then test the connection. For a connector Ori does not ship, you first tell Ori which of its tools list your calendars and your events.",
         "disclosure": "Listing calendars and listing events are required. Anything that creates, changes, or cancels an event stays unmapped unless you map it deliberately — an unmapped operation is one this workspace's agents cannot perform at all."
       },
       {

@@ -68,3 +68,56 @@ func TestShippedPresets_AllCredentialFree(t *testing.T) {
 		}
 	}
 }
+
+func TestMacCalendarsPreset_NamesTheHelperAndCarriesAValidMapping(t *testing.T) {
+	p, ok := FindPreset(MacCalendarsPresetID)
+	if !ok || !p.Local || p.DeveloperPreview || len(p.Prerequisites) != 0 || p.URL != "" {
+		t.Fatalf("Mac preset: %+v", p)
+	}
+	if p.Command != "ori:mac-calendars" || strings.Contains(p.Command, "/") || strings.Join(p.Args, " ") != "mcp" {
+		t.Fatalf("the preset must name the helper, never locate it: %q %v", p.Command, p.Args)
+	}
+	data, _ := json.Marshal(p)
+	if strings.Contains(string(data), "ori:mac-calendars") || strings.Contains(strings.ToLower(string(data)), "oauth") {
+		t.Fatalf("the page needs neither the command nor any OAuth wording: %s", data)
+	}
+
+	mapping, ok := BuiltInMapping(p.ServerName)
+	if !ok {
+		t.Fatal("the Mac connector ships its mapping")
+	}
+	if err := ValidateMapping(mapping); err != nil {
+		t.Fatalf("shipped mapping: %v", err)
+	}
+	for _, name := range []string{OpCreateEvent, OpUpdateEvent, OpConnectAccount} {
+		if _, mapped := mapping.Operation(name); mapped {
+			t.Fatalf("the Mac connector maps %s; it must never write", name)
+		}
+	}
+	if got := strings.Join(ReadOnlyAllowedTools(mapping), ","); got != "get_event,list_calendars,list_events" {
+		t.Fatalf("read-only allowlist = %s", got)
+	}
+	if _, ok := BuiltInMapping(GoogleCalendarServerName); ok {
+		t.Fatal("Google's mapping is the person's, not built in")
+	}
+}
+
+// The account name and the two markers are optional, so a mapping saved
+// before they existed is still valid and still applies.
+func TestListCalendarsMapping_AccountNameAndMarkersAreOptional(t *testing.T) {
+	old := MacCalendarsMapping()
+	op := old.Operations[OpListCalendars]
+	op.Fields = map[string]string{"id": "/id", "name": "/name"}
+	old.Operations[OpListCalendars] = op
+	if err := ValidateMapping(old); err != nil {
+		t.Fatalf("a mapping without the new fields: %v", err)
+	}
+	full := ApplyCalendar(map[string]any{"id": "c", "name": "Work", "account_name": "iCloud", "subscribed": true, "birthdays": false},
+		MacCalendarsMapping().Operations[OpListCalendars])
+	if full.AccountName != "iCloud" || !full.Subscribed || full.Birthdays {
+		t.Fatalf("applied: %+v", full)
+	}
+	if got := SanitizeCalendar(Calendar{ID: "c", AccountName: "Work\x00 "}); got.AccountName != "Work" {
+		t.Fatalf("account names pass through the sanitising: %q", got.AccountName)
+	}
+}

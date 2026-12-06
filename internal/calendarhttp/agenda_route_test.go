@@ -154,7 +154,10 @@ func TestEvents_PassesExplicitTimeZoneFromWorkspaceSettings(t *testing.T) {
 }
 
 func TestEvents_DefaultsTimeZoneToWorkspaceDisplaySetting(t *testing.T) {
-	h, ws, _ := newMutableGatewayHandler(t, "local")
+	h, ws, rec := newMutableGatewayHandler(t, "local")
+	rec.resultFn = func(string, map[string]any) (any, error) {
+		return map[string]any{"items": []any{}}, nil
+	}
 	binding, _ := findCalendarBinding(ws)
 	settings := calendar.ReadBindingSettings(binding.Config)
 	settings.DisplayTimeZone = "Europe/London"

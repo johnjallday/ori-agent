@@ -129,7 +129,7 @@ func (h *Handler) buildStateResponse(ctx context.Context, ws *agentworkspace.Wor
 			RequiredOperations: calendar.RequiredOperations(),
 			OptionalOperations: calendar.OptionalOperations(),
 		},
-		Presets: calendar.ShippedPresets(),
+		Presets: h.offeredPresets(ctx),
 	}
 
 	presetAdded := make(map[string]bool, len(resp.Presets))
@@ -150,6 +150,10 @@ func (h *Handler) buildStateResponse(ctx context.Context, ws *agentworkspace.Wor
 			AllowedTools: derived.binding.AllowedTools,
 			MappedOps:    mappedOperationNames(derived.binding),
 		}
+		if isMacConnector(derived.binding.ServerName) {
+			resp.Binding.Kind = connectorKindMac
+		}
+		_, resp.Binding.BuiltInMapping = calendar.BuiltInMapping(derived.binding.ServerName)
 	}
 	settings := derived.settings
 	resp.State = derived.state
@@ -199,6 +203,11 @@ func (h *Handler) existingConnectors() []existingConnectorView {
 	}
 	out := make([]existingConnectorView, 0, len(cfg.Servers))
 	for _, s := range cfg.Servers {
+		// Calendars on this Mac has its own card, and is offered only where it
+		// can work; listing it again here would bypass both.
+		if isMacConnector(s.Name) {
+			continue
+		}
 		out = append(out, existingConnectorView{
 			Name:      s.Name,
 			Transport: s.Transport,
@@ -263,6 +272,13 @@ func (h *Handler) ensurePresetServer(preset calendar.ConnectorPreset) error {
 		Transport: preset.Transport,
 		URL:       preset.URL,
 		Enabled:   true,
+	}
+	if preset.Local {
+		// The stored command names the program; the registry finds it each
+		// time it starts it (mcp.Registry.SetBuiltinCommand).
+		cfg.URL = ""
+		cfg.Command = preset.Command
+		cfg.Args = append([]string(nil), preset.Args...)
 	}
 	if err := h.config.AddServer(cfg); err != nil {
 		return err
@@ -357,6 +373,11 @@ func (h *Handler) applySave(ctx context.Context, ws *agentworkspace.Workspace, u
 		return fmt.Errorf("no calendar connector is selected yet")
 	}
 
+	// A connector whose tools Ori ships is saved with Ori's own mapping,
+	// whatever the request carries.
+	if builtIn, ok := calendar.BuiltInMapping(binding.ServerName); ok {
+		req.Mapping = builtIn
+	}
 	mappings := agentworkspace.NormalizeCapabilityMappings([]agentworkspace.CapabilityMapping{req.Mapping})
 	if len(mappings) == 0 {
 		return fmt.Errorf("mapping has no calendar operations")

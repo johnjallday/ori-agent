@@ -64,8 +64,15 @@ func (h *Handler) PortalSummary(w http.ResponseWriter, r *http.Request) {
 	}
 	resp.State = calendar.SetupReady
 
-	events, dataGap := h.loadTodayEvents(ctx, gw)
-	resp.DataGap = dataGap
+	events, failed, attempted := h.loadTodayEvents(ctx, gw)
+	resp.DataGap = failed > 0
+	if attempted > 0 && failed == attempted {
+		// No selected calendar could be read: that is a connector that is
+		// temporarily unavailable, not a day with no meetings (FR19).
+		resp.State = calendar.SetupDegraded
+		_ = orihttp.RespondSuccess(w, resp)
+		return
+	}
 	resp.EventCount = len(events)
 	resp.ConflictCount = calendar.CountConflicts(events)
 	resp.NextMeeting = calendar.NextMeeting(events, nowUTC())
@@ -75,14 +82,13 @@ func (h *Handler) PortalSummary(w http.ResponseWriter, r *http.Request) {
 // loadTodayEvents fetches today's events (in the workspace's display
 // timezone, else UTC) across the user's selected calendars, isolating
 // per-calendar failures exactly like Events() does: one bad calendar must
-// never blank the whole summary. dataGap reports whether any calendar
-// failed, so the caller can show partial data with an honest caveat rather
-// than either hiding it or presenting it as complete.
-func (h *Handler) loadTodayEvents(ctx context.Context, gw *gatewayContext) (events []calendar.Event, dataGap bool) {
+// never blank the whole summary. failed and attempted let the caller show
+// partial data with an honest caveat, and tell "none could be read" from an
+// empty day.
+func (h *Handler) loadTodayEvents(ctx context.Context, gw *gatewayContext) (events []calendar.Event, failed, attempted int) {
 	settings := calendar.ReadBindingSettings(gw.Binding.Config)
 	start, end := todayWindow(settings.DisplayTimeZone, nowUTC())
-	events, failed, _ := h.loadWindowEvents(ctx, gw, start, end)
-	return events, failed > 0
+	return h.loadWindowEvents(ctx, gw, start, end)
 }
 
 // loadWindowEvents is the selected-calendars loop behind loadTodayEvents, and

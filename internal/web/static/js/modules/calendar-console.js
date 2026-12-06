@@ -306,6 +306,12 @@
     return node;
   }
 
+  // calendarLabel names a calendar for a person. A calendar can have no name
+  // (the Calendar app allows it); its id is no name to show anyone.
+  function calendarLabel(cal) {
+    return (cal && cal.name) || 'Untitled calendar';
+  }
+
   function button(label, opts = {}) {
     return el('button', {
       className: 'modern-btn ' + (opts.primary ? 'modern-btn-primary' : 'modern-btn-secondary'),
@@ -560,6 +566,17 @@
     if (body) {
       body.textContent = '';
       body.appendChild(el('div', { className: 'calendar-console-empty', text: message }));
+      // A connector that is temporarily unavailable gets a way to try again
+      // here, rather than a day that silently looks empty (FR19).
+      if (err && err.code === 'degraded') {
+        body.appendChild(
+          button('Retry', {
+            onClick: () => {
+              void checkApplicability().then(() => renderOpenState());
+            }
+          })
+        );
+      }
     }
   }
 
@@ -662,7 +679,7 @@
           void loadEventsAndRender();
         });
         label.appendChild(checkbox);
-        label.appendChild(document.createTextNode(' ' + (cal.name || cal.id)));
+        label.appendChild(document.createTextNode(' ' + calendarLabel(cal)));
         filters.appendChild(label);
       });
       toolbar.appendChild(filters);
@@ -1129,7 +1146,7 @@
     titleInput.value = seed.title || '';
     const calendarSelect = el('select', { className: 'form-select' });
     allCalendars.forEach(cal => {
-      const opt = el('option', { text: cal.name || cal.id, attrs: { value: cal.id } });
+      const opt = el('option', { text: calendarLabel(cal), attrs: { value: cal.id } });
       if (cal.id === seed.calendar_id) opt.setAttribute('selected', 'selected');
       calendarSelect.appendChild(opt);
     });

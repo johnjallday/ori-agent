@@ -15,11 +15,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/johnjallday/ori-agent/internal/calendar"
 	"github.com/johnjallday/ori-agent/internal/mcp"
+	"github.com/johnjallday/ori-agent/internal/platform"
 	"github.com/johnjallday/ori-agent/internal/resetstate"
 	"github.com/johnjallday/ori-agent/internal/session"
 	"github.com/johnjallday/ori-agent/internal/userprofile"
@@ -70,6 +73,15 @@ type connectorStatus struct {
 	Degraded     bool             `json:"degraded"`
 	Transport    string           `json:"transport,omitempty"`
 	URL          string           `json:"url,omitempty"`
+	// Kind is "mac" for Calendars on this Mac, empty for an MCP connector.
+	Kind string `json:"kind,omitempty"`
+	// Access is the macOS calendar permission behind a "mac" connector
+	// (maccalendar.Access values, or "unavailable" when the helper cannot be
+	// run). AuthRequired/Connected/Degraded above are derived from it, so the
+	// setup state stays the one derivation; Access only lets the page say the
+	// right thing.
+	Access       string `json:"access,omitempty"`
+	AccessReason string `json:"access_reason,omitempty"`
 }
 
 // Handler serves the Calendar Ops setup API.
@@ -102,6 +114,18 @@ type Handler struct {
 	notes        NoteStore
 	meetingPreps MeetingPrepStore
 	taskExecutor TaskExecutor
+
+	// mac runs the Calendars on this Mac helper (see mac.go); nil until
+	// SetMacCalendars, and then the connector is not offered. macMu
+	// serializes starting its MCP server.
+	mac   MacCalendarHost
+	macMu sync.Mutex
+	// macAsideUntil (unix nanoseconds): after the helper failed twice or
+	// timed out, reads fail at once until then (see macToolCaller).
+	macAsideUntil atomic.Int64
+	// goos and openURL back MacPrivacySettings; seams for tests.
+	goos    string
+	openURL func(string) error
 }
 
 // NewHandler constructs a Calendar Ops setup handler. registry and config may be
@@ -118,8 +142,10 @@ func NewHandler(folders FolderStore, lister WorkspaceLister, registry *mcp.Regis
 		config:   config,
 		provider: provider,
 	}
-	h.connectorStatusFn = h.registryConnectorStatus
-	h.toolCallerFor = h.registryToolCaller
+	h.connectorStatusFn = h.liveConnectorStatus
+	h.toolCallerFor = h.liveToolCaller
+	h.goos = defaultGOOS
+	h.openURL = platform.OpenURL
 	h.cache = newReadCache(readCacheTTL)
 	h.confirmations = newConfirmationStore(confirmationTTL)
 	return h

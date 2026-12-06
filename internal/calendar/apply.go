@@ -71,11 +71,14 @@ func ApplyEvent(item any, op workspace.OperationMapping) Event {
 func ApplyCalendar(item any, op workspace.OperationMapping) Calendar {
 	values := FieldValues(item, op)
 	return Calendar{
-		ID:       stringField(values, "id"),
-		Name:     stringField(values, "name"),
-		Primary:  boolField(values, "primary"),
-		TimeZone: stringField(values, "time_zone"),
-		Color:    stringField(values, "color"),
+		ID:          stringField(values, "id"),
+		Name:        stringField(values, "name"),
+		Primary:     boolField(values, "primary"),
+		TimeZone:    stringField(values, "time_zone"),
+		Color:       stringField(values, "color"),
+		AccountName: stringField(values, "account_name"),
+		Subscribed:  boolField(values, "subscribed"),
+		Birthdays:   boolField(values, "birthdays"),
 	}
 }
 

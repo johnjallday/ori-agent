@@ -87,6 +87,30 @@ After installation:
 3. Visit http://localhost:8765
 4. Complete the onboarding wizard
 
+## Calendars on this Mac
+
+Calendar Ops can read the calendars already in the Calendar app (iCloud,
+Google, Exchange and any other account added in **System Settings → Internet
+Accounts**) on macOS 14 or later. Choose **Calendars on this Mac** in its setup
+and press **Allow access**: macOS asks once, in its own dialog, with the
+sentence "Ori reads your calendars to show what is coming up." Ori only reads;
+it never creates, changes or deletes an event through this connection.
+
+If you pressed **Don't Allow**, macOS does not ask again. Switch Ori on under
+**System Settings → Privacy & Security → Calendars** (the setup page has a
+button that opens it), then choose **Check again**. That is also where you take
+the permission away. To clear it completely:
+
+```bash
+tccutil reset Calendar com.ori.ori-agent
+```
+
+The reading is done by a small program inside the app,
+`OriAgent.app/Contents/Resources/ori-calendar-helper`. When Ori runs from a
+terminal (`make run`, `go run ./cmd/server`) macOS holds the terminal
+responsible, so the dialog names the terminal instead; build the helper with
+`make calendar-helper` for that case.
+
 ## Restart after a reset
 
 Keep the **Reset & Recovery** status tab open. A supported Ori app opened from
