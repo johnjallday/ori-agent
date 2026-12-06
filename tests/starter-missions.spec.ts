@@ -70,6 +70,7 @@ type Mission = {
   title: string;
   section?: string;
   in_progress?: boolean;
+  progress?: number;
 };
 
 async function missions(request: APIRequestContext): Promise<Mission[]> {
@@ -86,10 +87,16 @@ async function missionStatus(request: APIRequestContext, id: string): Promise<st
 // it: "· N/M" over the firsts, or "· All complete". M is read from the server
 // because the last two firsts are left out when the host cannot report recent
 // apps or has no weather provider.
+// The button counts the week once a weekly quest applies (quests-this-week
+// FR34), and the firsts otherwise.
 async function expectedSummary(request: APIRequestContext): Promise<string> {
-  const firsts = (await missions(request)).filter(
-    mission => (mission.section || 'firsts') === 'firsts'
-  );
+  const list = await missions(request);
+  const weekly = list.filter(mission => mission.section === 'this_week');
+  if (weekly.length) {
+    const earned = weekly.filter(mission => mission.status === 'completed').length;
+    return `· ${earned}/${weekly.length} this week`;
+  }
+  const firsts = list.filter(mission => (mission.section || 'firsts') === 'firsts');
   const done = firsts.filter(mission => mission.status === 'completed').length;
   return done === firsts.length ? '· All complete' : `· ${done}/${firsts.length}`;
 }
@@ -475,15 +482,23 @@ test('Read your first Daily Brief: Open Daily Brief goes to the station, and the
     .poll(() => missionStatus(request, 'pa-first-brief'), { timeout: 15000 })
     .toBe('completed');
 
-  // Three firsts are done now (the hire, the plan and the brief), the button
-  // says so, and the finished ones are folded under "✓ 3 done" until Show.
+  // Three firsts are done now (the hire, the plan and the brief), "Things to
+  // try" says so, and the finished ones are folded under "✓ 3 done" until Show.
+  // With an HQ the weekly quests apply, so the button counts the week instead
+  // (quests-this-week FR34), and the brief just shown is one of three.
   await page.goto('/');
   await page.locator('#cockpitQuestsToggle').click();
   await expect(page.locator('[data-section="firsts"] .quest-done-line')).toContainText('3 done', {
     timeout: 15000
   });
+  await expect(page.locator('[data-section="firsts"] .quest-section-count')).toHaveText(
+    /^3 of \d+ done$/
+  );
   await expectSummary(page, request);
-  expect(await expectedSummary(request)).toMatch(/^· 3\/\d+$/);
+  expect(await expectedSummary(request)).toMatch(/^· \d+\/\d+ this week$/);
+  expect(
+    (await missions(request)).find(mission => mission.id === 'week-read-three-briefs')?.progress
+  ).toBe(1);
   await expect(page.locator('[data-role="first-mission-title"]')).not.toHaveText(
     'Read your first Daily Brief'
   );

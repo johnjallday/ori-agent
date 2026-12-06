@@ -5,6 +5,75 @@ import { FIRST_VISIT_MISSIONS } from './hq-first-visit.js';
 import { readNoteDraft, writeNoteDraft } from './hq-first-note.js';
 import { offerOnEntry } from './hq-guided-entry.js';
 import { HQQuickCapture } from './hq-quick-capture.js';
+import { hqQuestListHTML, hqQuestRowHTML } from './hq-first-visit-card.js';
+
+// --- This week on Personal HQ (quests-this-week FR31, FR35) ------------------
+
+const weeklyRow = overrides => ({
+  id: 'w1',
+  title: 'Read three Daily Briefs',
+  status: 'available',
+  section: 'this_week',
+  reward_craft: 5,
+  progress: 1,
+  target: 3,
+  action_url: '/workspaces/hq?station=daily-brief',
+  ...overrides
+});
+
+test('an open weekly quest on HQ shows "1 of 3", a bar and its reward, and links to it', () => {
+  const html = hqQuestRowHTML(weeklyRow());
+  assert.match(html, /<a class="ws-hq-quest"[^>]*href="\/workspaces\/hq\?station=daily-brief"/);
+  assert.match(html, /<small>1 of 3<\/small>/);
+  assert.match(html, /class="ws-hq-quest-progress" aria-hidden="true"><i style="width: 33%">/);
+  assert.match(html, /ws-hq-quest-reward">\+5 Craft</);
+});
+
+test('a weekly quest earned this week on HQ keeps its count and says "Earned +5"', () => {
+  const html = hqQuestRowHTML(
+    weeklyRow({
+      id: 'w2',
+      title: 'Finish two tickets',
+      status: 'completed',
+      progress: 2,
+      target: 2
+    })
+  );
+  assert.match(html, /<div class="ws-hq-quest is-done"/, 'nothing to press once earned');
+  assert.match(html, /visually-hidden">Done: <\/span>Finish two tickets/);
+  assert.match(html, /<small>2 of 2<\/small>/);
+  assert.match(html, /ws-hq-quest-earned">Earned \+5</);
+  assert.doesNotMatch(html, /ws-hq-quest-progress|ws-hq-quest-reward/);
+});
+
+test('the HQ panel shows "This week · resets Monday" after the firsts, earned rows in place', () => {
+  const html = hqQuestListHTML([
+    { id: 'a', title: 'Meet your assistant', status: 'completed', section: 'firsts' },
+    { id: 'b', title: 'Show your assistant a folder', status: 'available', section: 'firsts' },
+    weeklyRow(),
+    weeklyRow({
+      id: 'w2',
+      title: 'Finish two tickets',
+      status: 'completed',
+      progress: 2,
+      target: 2
+    })
+  ]);
+  const firsts = html.indexOf('data-section="firsts"');
+  const week = html.indexOf('data-section="this_week"');
+  assert.ok(firsts >= 0 && week > firsts, 'This week follows Things to try');
+  const weekHTML = html.slice(week);
+  assert.match(weekHTML, />This week<\/h3><span>resets Monday<\/span>/);
+  assert.match(weekHTML, /Earned \+5/, 'the earned row is not folded under "N done"');
+  assert.doesNotMatch(weekHTML, /toggle-done/);
+});
+
+test('with no weekly quest the HQ panel has no "This week" heading (FR17)', () => {
+  const html = hqQuestListHTML([
+    { id: 'a', title: 'Meet', status: 'available', section: 'firsts' }
+  ]);
+  assert.doesNotMatch(html, /This week/);
+});
 
 const missionRows = (note = 'open') =>
   Object.entries(FIRST_VISIT_MISSIONS).map(([key, id]) => ({

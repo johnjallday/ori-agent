@@ -39,7 +39,7 @@ type Handler struct {
 
 	// onBriefSeen fires each time a user's Daily Brief panel reports that it
 	// is showing a brief.
-	onBriefSeen func(userID string)
+	onBriefSeen func(BriefSeen)
 
 	// weatherPlaces looks up the brief's town (weather.go). Nil means no
 	// weather provider is wired.
@@ -58,12 +58,22 @@ func NewHandler(service *dailybrief.Service, personalHQ *personalhq.Service, pro
 // SetAdmissionGate is initialization-only, before serving requests.
 func (h *Handler) SetAdmissionGate(gate *resetstate.WorkGate) { h.admissionGate = gate }
 
+// BriefSeen is one report from the Daily Brief panel: whose HQ showed which
+// brief. LocalDate is the day the brief is for, so one day's brief read twice
+// is the same brief.
+type BriefSeen struct {
+	UserID      string
+	WorkspaceID string
+	RevisionID  string
+	LocalDate   string
+}
+
 // SetOnBriefSeen installs the callback fired when the Daily Brief panel in My
 // HQ reports that it is showing a brief (MarkSeen). It fires on every such
 // report, outside any lock, so the consumer must be idempotent: the panel
 // reports each brief it shows, and a restart forgets nothing on its behalf.
 // Startup wiring only.
-func (h *Handler) SetOnBriefSeen(fn func(userID string)) {
+func (h *Handler) SetOnBriefSeen(fn func(BriefSeen)) {
 	if h != nil {
 		h.onBriefSeen = fn
 	}
@@ -268,7 +278,7 @@ func (h *Handler) MarkSeen(w http.ResponseWriter, r *http.Request) {
 		respondHQError(w, err)
 		return
 	}
-	_, err = h.service.GetCurrent(r.Context(), workspaceID)
+	rev, err := h.service.GetCurrent(r.Context(), workspaceID)
 	if errors.Is(err, dailybrief.ErrRevisionNotFound) {
 		orihttp.Success(w, map[string]any{"seen": false})
 		return
@@ -278,7 +288,11 @@ func (h *Handler) MarkSeen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.onBriefSeen != nil {
-		h.onBriefSeen(userID)
+		seen := BriefSeen{UserID: userID, WorkspaceID: workspaceID}
+		if rev != nil {
+			seen.RevisionID, seen.LocalDate = rev.ID, rev.LocalDate
+		}
+		h.onBriefSeen(seen)
 	}
 	orihttp.Success(w, map[string]any{"seen": true})
 }

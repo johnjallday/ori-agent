@@ -4,8 +4,10 @@ import (
 	"context"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/dailybrief"
+	"github.com/johnjallday/ori-agent/internal/dailybriefhttp"
 	"github.com/johnjallday/ori-agent/internal/economy"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
@@ -36,12 +38,25 @@ func (b *ServerBuilder) initializeProgression() {
 	engine := progression.New(
 		b.onboardingMgr,
 		progression.WithGraph(progression.PersonalAssistantGraph()),
+		// The week a weekly quest counts in is read from this clock, in its time
+		// zone: this computer's (quests-this-week FR30).
+		progression.WithClock(b.progressionNow),
 		// The starter missions resolve their card from per-user state read at
 		// status time (focus areas, File Janitor setup, email setup, model).
 		progression.WithMissionContext(b.starterMissionContext),
-		// What each quest pays, for the quest log to display. The amounts live
-		// in the economy's own tuning file; progression only renders them.
-		progression.WithRewards(economy.StarterQuestCraft),
+		// What each quest pays, for the quest log to display: a first once, a
+		// weekly quest once a week. The amounts live in the economy's own
+		// tuning file; progression only renders them.
+		progression.WithRewards(economy.QuestCraft),
+		// A weekly quest pays when an act brings it to its target for the week
+		// (quests-this-week FR30). The economy pays once per quest and week, so
+		// the engine may call this again for the same week without paying
+		// twice. Read late for the same reason as the economy below.
+		progression.WithOnWeeklyEarned(func(q progression.Quest, week progression.Week) {
+			if awarded, ok := b.economyService.AwardWeeklyQuestCraft(context.Background(), q.ID, week.Key); ok {
+				logger.Info("Weekly quest reward paid", logger.Fields{"quest": q.ID, "week": week.Key, "craft": awarded})
+			}
+		}),
 		progression.WithOnComplete(func(q progression.Quest) {
 			logger.Info("Onboarding quest completed", logger.Fields{"quest": q.ID, "tier": q.Tier})
 			// The early quests pay Craft, which is what makes the City Economy
@@ -69,6 +84,14 @@ func (b *ServerBuilder) initializeProgression() {
 		engine.HandleEvent(ev)
 	}, nil)
 
+	// Finish two tickets counts each ticket the person ran by hand, by the rule
+	// the economy pays that ticket's Craft by, so a Farm's run never counts
+	// (quests-this-week FR37). The ticket is the act: finishing it again this
+	// week counts nothing more (FR33).
+	b.eventBus.SubscribeToEventType(workspace.EventTaskCompleted, func(ev workspace.Event) {
+		countHandRunTicket(engine, ev)
+	})
+
 	// Filling out the profile is not an event; complete the quest directly.
 	if b.smartOnboardingHandler != nil {
 		b.smartOnboardingHandler.SetOnPersonalized(func() {
@@ -92,6 +115,38 @@ func (b *ServerBuilder) initializeProgression() {
 
 	b.progressionHandler = progressionhttp.NewHandler(engine)
 	b.progressionHandler.SetFilingExpansion(b.filingExpansionQuote)
+}
+
+// countHandRunTicket records a finished ticket toward Finish two tickets when
+// the person ran it by hand, and reports whether it was a new act this week.
+func countHandRunTicket(engine *progression.Engine, ev workspace.Event) bool {
+	taskID, ok := economy.HandRunTicket(ev)
+	return ok && engine.RecordWeeklyAct(progression.FinishTwoTicketsQuestID, taskID)
+}
+
+// countBriefRead records a brief shown in the HQ's Daily Brief panel toward
+// Read three Daily Briefs. The act is the brief, named by its HQ and the day it
+// is for, so reading one day's brief again counts nothing more (FR33).
+func countBriefRead(engine *progression.Engine, seen dailybriefhttp.BriefSeen) bool {
+	day := strings.TrimSpace(seen.LocalDate)
+	if day == "" {
+		day = strings.TrimSpace(seen.RevisionID)
+	}
+	if day == "" {
+		return false
+	}
+	return engine.RecordWeeklyAct(progression.ReadThreeBriefsQuestID, strings.TrimSpace(seen.WorkspaceID)+"/"+day)
+}
+
+// countFarmReview records a Farm's new results opened toward Review a Farm's
+// results. Each collection is its own review: what it collected cannot be
+// collected again.
+func countFarmReview(engine *progression.Engine, taskID string, at time.Time) bool {
+	taskID = strings.TrimSpace(taskID)
+	if taskID == "" {
+		return false
+	}
+	return engine.RecordWeeklyAct(progression.ReviewFarmResultsQuestID, taskID+"@"+at.UTC().Format(time.RFC3339Nano))
 }
 
 // starterMissionsReconcileKey names the one-time grandfathering pass for the
@@ -198,11 +253,25 @@ func (b *ServerBuilder) completeProgressionWiring() {
 	// is not displayed there. A hired assistant is still required, as it was
 	// when Today was the trigger: a brief in an HQ with no assistant must not
 	// complete a mission that is locked until the hire.
+	//
+	// The same report counts the brief toward Read three Daily Briefs, by the
+	// day it is for, so one day's brief read again counts once
+	// (quests-this-week FR33, FR37).
 	if b.dailyBriefHandler != nil {
-		b.dailyBriefHandler.SetOnBriefSeen(func(string) {
+		b.dailyBriefHandler.SetOnBriefSeen(func(seen dailybriefhttp.BriefSeen) {
 			if b.assistantHired() {
 				engine.Complete(progression.FirstBriefQuestID)
 			}
+			countBriefRead(engine, seen)
+		})
+	}
+	// Review a Farm's results: opening a Farm's result that collected new runs
+	// (FR37). A result with nothing new to collect is not a review, and the
+	// economy does not report it.
+	if b.economyService != nil {
+		b.economyService.SetOnHarvestBanked(func(_, taskID string, _ int) {
+			b.weeklyFarms.forget()
+			countFarmReview(engine, taskID, time.Now())
 		})
 	}
 	// Set up your notes: a connected notes folder completes it, observed on the
@@ -404,6 +473,10 @@ func (b *ServerBuilder) completeProgressionWiring() {
 	// that wiring). Like the durable hire above, this must not require another
 	// paid look. Complete is idempotent and never reopens a skipped mission.
 	b.reconcileFolderAgentMissions(context.Background())
+	// Pay a weekly quest earned this week whose payment a crash interrupted.
+	// The economy pays once per quest and week, so this pays nothing already
+	// paid; it is not a timer and grants nothing that was not earned.
+	engine.SettleWeekly()
 }
 
 // scanProgression gathers a best-effort Snapshot of existing state for the

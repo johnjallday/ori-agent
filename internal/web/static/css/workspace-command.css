@@ -10434,6 +10434,9 @@ button.ws-cmd-rpg-class-card:focus-visible {
   max-height: calc(100dvh - 24px);
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* A row reached by Tab scrolls clear of the sticky footer below, not under
+     it: the list's last rows (This week) would otherwise be focused unseen. */
+  scroll-padding-bottom: 96px;
   pointer-events: auto;
   color: var(--ws-ink);
   background: var(--ws-panel);
@@ -10704,6 +10707,28 @@ button.ws-cmd-rpg-class-card:focus-visible {
   border-color: var(--ws-line-bright);
   background: transparent;
   color: var(--ws-ink-dim);
+}
+/* A weekly quest's count bar (quests-this-week FR31); "1 of 3" above it says
+   the same in words. */
+.ws-hq-quest-progress {
+  display: block;
+  height: 5px;
+  margin-top: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--ws-ink-dim) 22%, var(--ws-panel));
+  overflow: hidden;
+}
+.ws-hq-quest-progress i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--ws-faction);
+}
+/* "Earned +5" on a weekly quest done this week, in place of its reward. */
+.ws-hq-quest-earned {
+  color: var(--ws-ink-dim);
+  font-size: 12px;
+  white-space: nowrap;
 }
 .ws-hq-suggestions .ws-hq-quest-done-line {
   display: flex;

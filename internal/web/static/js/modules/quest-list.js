@@ -20,6 +20,7 @@ export const QUEST_SECTIONS = Object.freeze([
 ]);
 
 const FIRSTS = 'firsts';
+const THIS_WEEK = 'this_week';
 
 function questsOf(status) {
   return Array.isArray(status?.missions) ? status.missions.filter(Boolean) : [];
@@ -40,6 +41,10 @@ export function questDone(quest) {
  * panels fold under "N done · Show" (FR7). `done` and `total` count every quest
  * in the section, including one shown elsewhere.
  *
+ * "This week" is the exception (quests-this-week FR31): its heading says when it
+ * resets, and a quest earned this week keeps its place in the list, showing
+ * "Earned +N", until Monday. Nothing there is folded away.
+ *
  * @param {object} status GET /api/progression
  * @param {{omitID?: string}} [options]
  */
@@ -48,6 +53,17 @@ export function questSections(status, { omitID = '' } = {}) {
   return QUEST_SECTIONS.map(section => {
     const inSection = quests.filter(quest => sectionOf(quest) === section.id);
     const done = inSection.filter(questDone);
+    if (section.id === THIS_WEEK) {
+      return {
+        id: section.id,
+        title: section.title,
+        done: done.length,
+        total: inSection.length,
+        countText: 'resets Monday',
+        open: inSection.filter(quest => !omitID || quest.id !== omitID),
+        doneRows: []
+      };
+    }
     return {
       id: section.id,
       title: section.title,
@@ -65,23 +81,67 @@ export function questSections(status, { omitID = '' } = {}) {
  * is the firsts that apply to this person and N how many are done, or
  * "· All complete" once every one is done. `visible: false` while there is
  * nothing truthful to say (no status yet, or no first applies).
+ *
+ * Once a weekly quest applies, the button counts the week instead
+ * (quests-this-week FR34): "· 1/3 this week", the weekly quests earned this
+ * week of those shown. With none applying it keeps the firsts' count (FR38).
+ * `label` is the same in words, for the button's accessible name.
  */
 export function questsSummary(status) {
   if (!status) return { visible: false, allComplete: false, text: '' };
+  const weekly = questsOf(status).filter(quest => sectionOf(quest) === THIS_WEEK);
+  if (weekly.length) {
+    const earned = weekly.filter(questDone).length;
+    return {
+      visible: true,
+      weekly: true,
+      allComplete: earned === weekly.length,
+      done: earned,
+      total: weekly.length,
+      text: `· ${earned}/${weekly.length} this week`,
+      label: `${earned} of ${weekly.length} done this week`
+    };
+  }
   const firsts = questsOf(status).filter(quest => sectionOf(quest) === FIRSTS);
   if (!firsts.length) return { visible: false, allComplete: false, text: '' };
   const done = firsts.filter(questDone).length;
   if (done === firsts.length) {
-    return { visible: true, allComplete: true, done, total: firsts.length, text: '· All complete' };
+    return {
+      visible: true,
+      allComplete: true,
+      done,
+      total: firsts.length,
+      text: '· All complete',
+      label: 'all complete'
+    };
   }
   return {
     visible: true,
     allComplete: false,
     done,
     total: firsts.length,
-    text: `· ${done}/${firsts.length}`
+    text: `· ${done}/${firsts.length}`,
+    label: `${done} of ${firsts.length} done`
   };
 }
+
+/**
+ * How long until this week's quests open again, in milliseconds, for a panel
+ * that stays open across Monday 00:00 (quests-this-week FR36): the server says
+ * when (`week.resets_at`), and the panel reads the list again a second after.
+ * Null when no weekly quest applies, the time is unreadable, or this browser's
+ * clock disagrees with the server's (the reset already passed here, or is more
+ * than a week away): a re-read then would only find the same week again.
+ */
+export function weekResetDelay(status, now = Date.now()) {
+  const at = Date.parse(String(status?.week?.resets_at || ''));
+  if (!Number.isFinite(at) || at <= now || at - now > WEEK_MS) return null;
+  return at - now + 1000;
+}
+
+// A week and a day: the longest a week can still have to run, with room for a
+// daylight-saving hour.
+const WEEK_MS = 8 * 24 * 60 * 60 * 1000;
 
 /**
  * One row's rendering decision, side-effect free.
@@ -96,6 +156,12 @@ export function questRowView(quest) {
   const done = questDone(quest);
   const locked = !done && quest?.locked === true;
   const reward = Number(quest?.reward_craft || 0);
+  const weekly = sectionOf(quest) === THIS_WEEK;
+  // A weekly quest counted in steps shows "1 of 3" and, while open, a bar
+  // (FR31). One finished by a single act has no count to show.
+  const target = Number(quest?.target || 0);
+  const progress = Math.min(Math.max(Number(quest?.progress || 0), 0), target);
+  const counted = weekly && target > 1;
   const fix =
     locked && quest?.locked_action
       ? {
@@ -115,6 +181,12 @@ export function questRowView(quest) {
     href: !done && !locked && quest?.action_url ? String(quest.action_url) : '',
     actionLabel: String(quest?.action_label || '').trim(),
     rewardText: !done && reward > 0 ? `+${reward} Craft` : '',
+    // What a weekly quest earned this week, shown in place of its reward until
+    // it resets. Words, so "earned" never rests on the mark's colour.
+    earnedText: weekly && done && reward > 0 ? `Earned +${reward}` : '',
+    progressText: counted ? `${progress} of ${target}` : '',
+    // The bar's fill, 0–100, or null when the row has no bar.
+    progressPercent: counted && !done ? Math.round((progress / target) * 100) : null,
     fix
   };
 }

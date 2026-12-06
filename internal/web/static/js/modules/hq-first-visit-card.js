@@ -6,7 +6,7 @@
 import { offerOnEntry, offerKey } from './hq-guided-entry.js';
 import { HQ_LABELS as L } from './hq-labels.js';
 import { firstVisitView, firstVisitResolved, hqQuestView, hqQuestsPath } from './hq-first-visit.js';
-import { doneLineText, questSections } from './quest-list.js';
+import { doneLineText, questSections, weekResetDelay } from './quest-list.js';
 import { reviewNames, saveReviewedTools, toolsReceipt } from './hq-guided-apps.js';
 import { buildHQStation, builtHQStations } from './hq-station-catalog.js';
 import { emailNextStep } from './hq-guided-email.js';
@@ -46,11 +46,20 @@ export function hqQuestRowHTML(quest) {
   const word = view.stateWord
     ? `<span class="visually-hidden">${escape(view.stateWord)}: </span>`
     : '';
-  const copy = `<span class="ws-hq-quest-copy"><strong>${word}${escape(view.title)}</strong>${view.note ? `<small>${escape(view.note)}</small>` : ''}</span>`;
+  // A weekly quest's count in words, and its bar while open (quests-this-week
+  // FR31); the bar only draws what the words say.
+  const progress = view.progressText ? `<small>${escape(view.progressText)}</small>` : '';
+  const bar =
+    view.progressPercent !== null
+      ? `<span class="ws-hq-quest-progress" aria-hidden="true"><i style="width: ${Number(view.progressPercent)}%"></i></span>`
+      : '';
+  const copy = `<span class="ws-hq-quest-copy"><strong>${word}${escape(view.title)}</strong>${view.note ? `<small>${escape(view.note)}</small>` : ''}${progress}${bar}</span>`;
   const mark = `<span class="ws-hq-quest-mark" aria-hidden="true">${view.done ? '✓' : view.locked ? lockMark : '○'}</span>`;
   const chip = view.rewardText
     ? `<span class="ws-hq-quest-reward${view.locked ? ' is-locked' : ''}">${escape(view.rewardText)}</span>`
-    : '';
+    : view.earnedText
+      ? `<span class="ws-hq-quest-earned">${escape(view.earnedText)}</span>`
+      : '';
   const id = escape(view.id);
   if (view.run)
     return `<li><button type="button" class="ws-hq-quest" data-hq-firstvisit-action="quest" data-hq-quest="${id}">${mark}${copy}${chip}</button></li>`;
@@ -164,6 +173,7 @@ export class HQFirstVisitCard {
       if (!Array.isArray(payload?.missions)) throw new Error('missing missions');
       if (this.resolvedOnLoad === null) this.resolvedOnLoad = firstVisitResolved(payload.missions);
       this.missions = payload.missions;
+      this.armWeekReset(payload);
     } catch (_) {
       this.error = L.firstVisitLoadError;
     } finally {
@@ -174,6 +184,20 @@ export class HQFirstVisitCard {
     this.paint();
     // The missions are what the assistant's greeting waits for.
     this.owner.notifyHQGreeting?.();
+  }
+
+  // A panel left open across Monday 00:00 reads the list again then, so its
+  // weekly rows open again without a reload (quests-this-week FR36). Only an
+  // open panel keeps the timer; closing it clears the timer.
+  armWeekReset(status) {
+    clearTimeout(this.weekTimer);
+    this.weekTimer = null;
+    const delay = weekResetDelay(status);
+    if (!this.node || delay === null) return;
+    this.weekTimer = setTimeout(() => {
+      this.weekTimer = null;
+      if (this.node) void this.load({ force: true });
+    }, delay);
   }
 
   available() {
@@ -730,6 +754,8 @@ export class HQFirstVisitCard {
   }
 
   cleanup() {
+    clearTimeout(this.weekTimer);
+    this.weekTimer = null;
     document.removeEventListener('pointerdown', this.outside, true);
     window.removeEventListener('resize', this.resize);
     window.removeEventListener('scroll', this.resize, true);

@@ -2916,7 +2916,8 @@ apply, e.g. the first note for someone who keeps no notes) has nothing to do.
 
 `missions[]` is the Quests list behind Home's and Personal HQ's **Quests**
 buttons (`tasks/prd-quests-one-list.md`), in list order. Each entry carries
-`section` (`firsts` today, shown as "Things to try"), `status` (`completed`,
+`section` (`firsts`, shown as "Things to try", or `this_week`, shown as "This
+week"), `status` (`completed`,
 `available`, or `skipped` for a quest put off with "Do this later"; a put-off
 quest is an open quest), `locked` with `locked_reason` and an optional
 `locked_action` (`{kind, label}`, e.g. `hq_card` / "Build My HQ"), and
@@ -2925,6 +2926,23 @@ counted in `total_count`. `completed_count` counts shown, completed quests;
 `all_complete` is true only when every shown quest is completed. `next_quest`
 is what Home's "Next up" card offers: the first open quest that can start, else
 a put-off one, else the first lock with a fix; absent when nothing is open.
+These counts, `all_complete` and `next_quest` are the firsts' alone.
+
+The `this_week` quests (`tasks/prd-quests-this-week.md`) follow the firsts:
+Read three Daily Briefs (`week-read-three-briefs`), Finish two tickets
+(`week-finish-two-tickets`) and Review a Farm's results
+(`week-review-farm-results`), 5 Craft each. Each carries `progress` and
+`target` ("1 of 3"); `status` is `completed` once `progress` reaches `target`
+this week, and `available` otherwise. The week runs from Monday 00:00 to the
+next Monday 00:00 on the server's clock and is worked out on every read.
+`week` is `{key, resets_at, earned, total}`: the Monday's date, the next
+Monday 00:00, and how many shown weekly quests are done this week; it is absent
+when no weekly quest applies (no HQ, no workspace with an agent, no Farm). A
+weekly quest pays once per week: the ledger reference is
+`<quest id>@<key>`, reason `weekly_quest`. Progress counts only acts, each once
+a week: a ticket run by hand (not a Farm's run), one day's brief shown in the
+HQ's Daily Brief panel, a Farm's new results opened. Reset Getting Started
+leaves this week's progress as it is.
 
 `POST /api/onboarding/preferred-tools` takes an optional `review`; with
 `"recent-use"` it records the choice reviewed from a recent-apps scan (an empty

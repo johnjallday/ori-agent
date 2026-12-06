@@ -243,6 +243,11 @@ type ProgressionState struct {
 	// added after an install's backfill already ran (for example the starter
 	// missions), so each pass runs at most once. A reset keeps it.
 	Reconciled map[string]time.Time `json:"reconciled,omitempty"`
+	// WeeklyActs records, by "quest|week|act", when each act toward a weekly
+	// quest was done: a ticket finished by hand, a brief read. The same act in
+	// the same week is one key, so it counts once. Only the current week is ever
+	// counted; old weeks are pruned. A reset keeps it.
+	WeeklyActs map[string]time.Time `json:"weekly_acts,omitempty"`
 	UpdatedAt  time.Time            `json:"updated_at,omitempty"`
 }
 

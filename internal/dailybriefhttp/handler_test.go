@@ -238,8 +238,12 @@ func TestMarkSeen_TellsTheListenerWhenTheHQHasABrief(t *testing.T) {
 		t.Fatalf("RequestGenerationNow: %v", err)
 	}
 
-	var told []string
-	handler.SetOnBriefSeen(func(userID string) { told = append(told, userID) })
+	current, err := handler.service.GetCurrent(ctx, "ws-hq")
+	if err != nil {
+		t.Fatalf("GetCurrent: %v", err)
+	}
+	var told []BriefSeen
+	handler.SetOnBriefSeen(func(seen BriefSeen) { told = append(told, seen) })
 
 	for attempt := range 2 {
 		code, seen := markSeen(t, handler)
@@ -247,8 +251,11 @@ func TestMarkSeen_TellsTheListenerWhenTheHQHasABrief(t *testing.T) {
 			t.Fatalf("attempt %d: status=%d seen=%t, want 200 and seen", attempt, code, seen)
 		}
 	}
-	if len(told) != 2 || told[0] != userprofile.LocalUserID {
-		t.Fatalf("listener told %v, want the local user on each report", told)
+	// Each report names the brief shown, so a listener can count one day's
+	// brief once (quests-this-week FR33).
+	want := BriefSeen{UserID: userprofile.LocalUserID, WorkspaceID: "ws-hq", RevisionID: current.ID, LocalDate: current.LocalDate}
+	if len(told) != 2 || told[0] != want || told[1] != want || want.LocalDate == "" {
+		t.Fatalf("listener told %+v, want %+v on each report", told, want)
 	}
 }
 
@@ -257,7 +264,7 @@ func TestMarkSeen_TellsTheListenerWhenTheHQHasABrief(t *testing.T) {
 func TestMarkSeen_TellsNoOneWithoutABrief(t *testing.T) {
 	handler, hq, workspaces := newTestHandler(t)
 	fires := 0
-	handler.SetOnBriefSeen(func(string) { fires++ })
+	handler.SetOnBriefSeen(func(BriefSeen) { fires++ })
 
 	if code, _ := markSeen(t, handler); code != http.StatusNotFound {
 		t.Fatalf("no HQ: status = %d, want 404", code)

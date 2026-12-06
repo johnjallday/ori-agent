@@ -70,6 +70,10 @@ type Service struct {
 	mu            sync.Mutex
 	recentMessage recentMessage
 	chatHour      hourlyBucket
+
+	// onHarvestBanked is told when opening a Farm's result collected new runs.
+	// See SetOnHarvestBanked.
+	onHarvestBanked func(workspaceID, taskID string, banked int)
 }
 
 // recentMessage and hourlyBucket mirror the evolution service's anti-gaming
@@ -125,6 +129,17 @@ func (s *Service) SetSettingsSource(settings SettingsSource) {
 		return
 	}
 	s.settings = settings
+}
+
+// SetOnHarvestBanked installs the callback told when opening a Farm's result
+// collected runs nobody had opened yet: a review of that Farm's results
+// (quests-this-week FR37). Opening a result with nothing new to collect does
+// not call it. Startup wiring only.
+func (s *Service) SetOnHarvestBanked(fn func(workspaceID, taskID string, banked int)) {
+	if s == nil {
+		return
+	}
+	s.onHarvestBanked = fn
 }
 
 // SetClock overrides the clock. Tests only.
@@ -285,7 +300,7 @@ func (s *Service) recordCompletedTask(ctx context.Context, ev workspace.Event) {
 	now := s.clock()
 	runKey := RunKey(ev, now)
 
-	if !eventBool(ev, "scheduled") {
+	if _, handRun := HandRunTicket(ev); handRun {
 		if _, err := s.store.Credit(ctx, Entry{
 			Resource:    ResourceCraft,
 			Amount:      CraftPerManualTask,
@@ -308,6 +323,21 @@ func (s *Service) recordCompletedTask(ctx context.Context, ev workspace.Event) {
 	}); err != nil {
 		logger.Warn("Failed to record pending Harvest", logger.Fields{"task_id": taskID, "error": err})
 	}
+}
+
+// HandRunTicket reports whether a finished-task event is a ticket run by hand,
+// and which ticket: a task.completed whose run was not a Farm's. This is the
+// one rule for both the Craft such a run earns and whether it counts toward
+// "Finish two tickets" (quests-this-week FR37), so the two cannot disagree.
+func HandRunTicket(ev workspace.Event) (string, bool) {
+	if ev.Type != workspace.EventTaskCompleted {
+		return "", false
+	}
+	taskID := eventString(ev, "task_id")
+	if taskID == "" || eventBool(ev, "scheduled") {
+		return "", false
+	}
+	return taskID, true
 }
 
 // RunKey identifies one run. The run's own id is preferred; a completion with no
@@ -388,6 +418,43 @@ func (s *Service) AwardQuestCraft(ctx context.Context, questID string) (int64, b
 	return amount, true
 }
 
+// AwardWeeklyQuestCraft pays for a weekly quest finished in the week weekKey
+// names (its Monday, "2006-01-02"), once for that quest and week (FR30, FR33).
+//
+// The ledger reference is the quest id and the week together, so the same
+// quest pays again in a later week but never twice in one: not when the act
+// that finished it is followed by more, not after a restart, and not when the
+// clock is moved back into a week already paid. A quest that is not weekly, or
+// an empty week, returns false and writes nothing. Craft earned in an earlier
+// week stays in the balance; nothing here ever removes it.
+func (s *Service) AwardWeeklyQuestCraft(ctx context.Context, questID, weekKey string) (int64, bool) {
+	if !s.Available() {
+		return 0, false
+	}
+	questID = strings.TrimSpace(questID)
+	weekKey = strings.TrimSpace(weekKey)
+	amount, weekly := WeeklyQuestCraft(questID)
+	if !weekly || weekKey == "" {
+		return 0, false
+	}
+	inserted, err := s.store.Credit(ctx, Entry{
+		Resource: ResourceCraft,
+		Amount:   amount,
+		Reason:   ReasonWeeklyQuest,
+		RefKind:  RefKindQuest,
+		RefID:    questID + "@" + weekKey,
+	}, s.clock())
+	if err != nil {
+		logger.Warn("Failed to credit weekly quest Craft", logger.Fields{"quest": questID, "week": weekKey, "error": err})
+		return 0, false
+	}
+	if !inserted {
+		return 0, false
+	}
+	logger.Info("Weekly quest Craft awarded", logger.Fields{"quest": questID, "week": weekKey, "craft": amount})
+	return amount, true
+}
+
 // BankResult is what a harvest returns: how many runs were collected, and the
 // balances afterwards, so the HUD can update from one response.
 type BankResult struct {
@@ -408,6 +475,9 @@ func (s *Service) BankPendingForTask(ctx context.Context, workspaceID, taskID st
 	banked, err := s.store.BankPending(ctx, workspaceID, taskID, s.clock())
 	if err != nil {
 		return BankResult{}, err
+	}
+	if banked > 0 && s.onHarvestBanked != nil {
+		s.onHarvestBanked(strings.TrimSpace(workspaceID), strings.TrimSpace(taskID), banked)
 	}
 	balances, err := s.store.Balances(ctx)
 	if err != nil {
@@ -478,6 +548,21 @@ func (s *Service) Overview(ctx context.Context) (Overview, error) {
 		overview.PendingByWorkspace = map[string]int{}
 	}
 	return overview, nil
+}
+
+// Farms lists every Farm with its unopened runs, most pending first: whether
+// the person has a Farm at all, and which one has results to review
+// (quests-this-week FR38). It reads what Overview reads for its Farms, without
+// the balances.
+func (s *Service) Farms(ctx context.Context) ([]FarmView, error) {
+	if !s.Available() {
+		return nil, ErrStoreUnavailable
+	}
+	pendingByTask, err := s.store.PendingByTask(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.farmViews(pendingByTask), nil
 }
 
 func (s *Service) energySnapshot() Energy {

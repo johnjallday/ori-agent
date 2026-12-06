@@ -651,6 +651,149 @@ func TestQuestRewardLookupIsTheOneSourceOfTheAmount(t *testing.T) {
 	}
 }
 
+// ---------------------------------------------------------------------------
+// Weekly quests (quests-this-week)
+// ---------------------------------------------------------------------------
+
+// A weekly quest pays once per week: never twice in one week, again in the
+// next, and the Craft of an earlier week stays (FR30, FR33).
+func TestAWeeklyQuestPaysOncePerWeek(t *testing.T) {
+	ctx := context.Background()
+	service, _, _ := newService(t)
+
+	awarded, ok := service.AwardWeeklyQuestCraft(ctx, "week-finish-two-tickets", "2026-11-30")
+	if !ok || awarded != CraftPerWeeklyQuest {
+		t.Fatalf("first award = %d ok=%v, want %d", awarded, ok, CraftPerWeeklyQuest)
+	}
+	if awarded, ok := service.AwardWeeklyQuestCraft(ctx, "week-finish-two-tickets", "2026-11-30"); ok || awarded != 0 {
+		t.Fatalf("second award in the same week = %d ok=%v, want nothing", awarded, ok)
+	}
+	if _, ok := service.AwardWeeklyQuestCraft(ctx, "week-finish-two-tickets", "2026-12-07"); !ok {
+		t.Fatal("the next week did not pay")
+	}
+	if got := balancesOf(t, service).Craft; got != 2*CraftPerWeeklyQuest {
+		t.Fatalf("craft = %d, want %d", got, 2*CraftPerWeeklyQuest)
+	}
+}
+
+// Only a weekly quest is paid by the week, and never without a week. A first
+// paid this way would pay again every week.
+func TestOnlyWeeklyQuestsPayByTheWeek(t *testing.T) {
+	ctx := context.Background()
+	service, _, _ := newService(t)
+	for _, tc := range []struct{ quest, week string }{
+		{"pa-meet-assistant", "2026-11-30"},
+		{"made-up", "2026-11-30"},
+		{"week-finish-two-tickets", "  "},
+	} {
+		if awarded, ok := service.AwardWeeklyQuestCraft(ctx, tc.quest, tc.week); ok || awarded != 0 {
+			t.Fatalf("%+v paid %d", tc, awarded)
+		}
+	}
+	if _, ok := service.AwardQuestCraft(ctx, "week-finish-two-tickets"); ok {
+		t.Fatal("a weekly quest was paid once for ever")
+	}
+	if got := balancesOf(t, service).Craft; got != 0 {
+		t.Fatalf("craft = %d, want 0", got)
+	}
+	var nilService *Service
+	if _, ok := nilService.AwardWeeklyQuestCraft(ctx, "week-finish-two-tickets", "2026-11-30"); ok {
+		t.Fatal("a nil service paid")
+	}
+}
+
+// What the list shows is what is paid: a first's amount once, a weekly
+// quest's once a week, nothing for anything else.
+func TestQuestCraftCoversBothKinds(t *testing.T) {
+	if amount, ok := QuestCraft("pa-meet-assistant"); !ok || amount != CraftPerStarterQuest {
+		t.Fatalf("a first shows %d, %v", amount, ok)
+	}
+	if amount, ok := QuestCraft(" week-finish-two-tickets "); !ok || amount != CraftPerWeeklyQuest {
+		t.Fatalf("a weekly quest shows %d, %v", amount, ok)
+	}
+	if _, ok := QuestCraft("t4-enable-skill"); ok {
+		t.Fatal("a retired quest shows a reward")
+	}
+	for questID := range weeklyQuests {
+		if _, starter := starterQuests[questID]; starter {
+			t.Fatalf("%s is both a first and a weekly quest", questID)
+		}
+	}
+}
+
+// The weekly payout is pinned so a change to it is always a decision (D11: 5
+// Craft each, at most 15 a week once all three ship).
+func TestWeeklyQuestTotalIsPinned(t *testing.T) {
+	const want int64 = 15
+	if got := WeeklyQuestTotal(); got != want {
+		t.Fatalf("weekly quests pay %d a week, pinned at %d", got, want)
+	}
+}
+
+// Opening a Farm's result that collects new runs is a review of its results;
+// opening it again, with nothing new, is not (quests-this-week FR33, FR37).
+func TestOnlyANewCollectionIsAFarmReview(t *testing.T) {
+	ctx := context.Background()
+	service, _, tasks := newService(t)
+	tasks.farms = []FarmTask{{WorkspaceID: "ws1", TaskID: "task-1", Name: "Inbox triage",
+		Schedule:        &workspace.ScheduleConfig{Type: workspace.ScheduleDaily, TimeOfDay: "09:00"},
+		ScheduleEnabled: true}}
+	var reviews []string
+	service.SetOnHarvestBanked(func(workspaceID, taskID string, banked int) {
+		reviews = append(reviews, workspaceID+"/"+taskID)
+		if banked != 2 {
+			t.Errorf("banked = %d, want 2", banked)
+		}
+	})
+
+	if _, err := service.BankPendingForTask(ctx, "ws1", "task-1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(reviews) != 0 {
+		t.Fatalf("a Farm with nothing new to open was a review: %v", reviews)
+	}
+	service.HandleEvent(taskCompleted("run-1", true))
+	service.HandleEvent(taskCompleted("run-2", true))
+	farms, err := service.Farms(ctx)
+	if err != nil || len(farms) != 1 || farms[0].PendingHarvest != 2 {
+		t.Fatalf("farms = %+v, %v; want one Farm with two runs to open", farms, err)
+	}
+	for range 2 {
+		if _, err := service.BankPendingForTask(ctx, "ws1", "task-1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(reviews) != 1 || reviews[0] != "ws1/task-1" {
+		t.Fatalf("reviews = %v, want the one collection", reviews)
+	}
+	var off *Service
+	off.SetOnHarvestBanked(func(string, string, int) {})
+	if _, err := off.Farms(ctx); err == nil {
+		t.Fatal("a nil service listed Farms")
+	}
+}
+
+// One rule decides a hand-run ticket, for its Craft and for Finish two
+// tickets: a finished task whose run was not a Farm's.
+func TestHandRunTicketIsTheEconomysRule(t *testing.T) {
+	if taskID, ok := HandRunTicket(taskCompleted("run-1", false)); !ok || taskID != "task-1" {
+		t.Fatalf("a hand-run completion = %q, %v", taskID, ok)
+	}
+	if _, ok := HandRunTicket(taskCompleted("run-1", true)); ok {
+		t.Fatal("a Farm's run counted as hand-run")
+	}
+	failed := taskCompleted("run-1", false)
+	failed.Type = workspace.EventTaskFailed
+	if _, ok := HandRunTicket(failed); ok {
+		t.Fatal("a failed run counted")
+	}
+	noID := taskCompleted("run-1", false)
+	delete(noID.Data, "task_id")
+	if _, ok := HandRunTicket(noID); ok {
+		t.Fatal("a completion with no task counted")
+	}
+}
+
 // A nil service is the "economy switched off" state at every call site.
 func TestNilServiceDoesNothing(t *testing.T) {
 	var service *Service

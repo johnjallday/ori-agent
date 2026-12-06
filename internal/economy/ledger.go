@@ -24,6 +24,7 @@ const (
 	ReasonChat          = "chat"          // a chat message the user sent
 	ReasonManualTask    = "manual_task"   // a task the user ran by hand
 	ReasonQuest         = "quest"         // an onboarding quest the user finished
+	ReasonWeeklyQuest   = "weekly_quest"  // a weekly quest the user finished, once per week
 	ReasonHarvest       = "harvest"       // Farm runs the user opened and banked
 	ReasonBuild         = "build"         // turning a task into a Farm
 	ReasonUpgrade       = "upgrade"       // speeding a Farm's cadence up

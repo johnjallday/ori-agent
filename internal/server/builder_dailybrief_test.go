@@ -43,7 +43,10 @@ func newDailyBriefTestServer(t *testing.T) (*ServerBuilder, http.Handler) {
 	return newDailyBriefTestServerWithHome(t, "")
 }
 
-func newDailyBriefTestServerWithHome(t *testing.T, home string) (*ServerBuilder, http.Handler) {
+// newDailyBriefTestServerWithHome builds the real server. Each configure runs on
+// the builder before Build, for a seam that must be in place when the server
+// is built (a clock).
+func newDailyBriefTestServerWithHome(t *testing.T, home string, configure ...func(*ServerBuilder)) (*ServerBuilder, http.Handler) {
 	t.Helper()
 	originalWD, err := os.Getwd()
 	if err != nil {
@@ -69,6 +72,9 @@ func newDailyBriefTestServerWithHome(t *testing.T, home string) (*ServerBuilder,
 	// Folder previews can check plugins even when the tests never request an
 	// install. Keep the shared fixture off GitHub and retain the real readers.
 	builder.integrationReleases = noReviewedTestReleases{}
+	for _, fn := range configure {
+		fn(builder)
+	}
 	srv, err := builder.Build()
 	if err != nil {
 		t.Fatalf("Build failed: %v", err)

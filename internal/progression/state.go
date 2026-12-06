@@ -168,6 +168,22 @@ type QuestView struct {
 	LockedReason string `json:"locked_reason,omitempty"`
 	// LockedAction is the one button that opens the lock, when there is one.
 	LockedAction *LockedActionView `json:"locked_action,omitempty"`
+	// Progress and Target are a weekly quest's count for this week, "1 of 3"
+	// (FR31). Progress never exceeds Target. Both are 0 on any other quest.
+	Progress int `json:"progress,omitempty"`
+	Target   int `json:"target,omitempty"`
+}
+
+// WeekView is the "This week" section's week as the panels need it.
+type WeekView struct {
+	// Key names the week by its Monday's date, "2006-01-02".
+	Key string `json:"key"`
+	// ResetsAt is the next Monday's 00:00 on this computer's clock, when every
+	// weekly quest opens again.
+	ResetsAt time.Time `json:"resets_at"`
+	// Earned counts the weekly quests done this week, of Total shown (FR34).
+	Earned int `json:"earned"`
+	Total  int `json:"total"`
 }
 
 // LockedActionView is a lock's fix as the browser sees it.
@@ -208,8 +224,14 @@ type Status struct {
 	// NextQuest is what the "Next up" card offers (see nextQuest), or nil when
 	// nothing is open.
 	NextQuest *QuestView `json:"next_quest,omitempty"`
-	// Missions are the graph's featured quests in Order, resolved for the
-	// current user. The Quests card renders from this, never from quest IDs it
-	// knows. Empty for a graph with no featured quests.
+	// Missions are the graph's featured quests in Order, then its weekly quests
+	// in Order, resolved for the current user. The Quests card renders from
+	// this, never from quest IDs it knows. Empty for a graph with neither.
+	//
+	// The counts above, AllComplete and NextQuest are the firsts' alone: a
+	// weekly quest is counted in Week.
 	Missions []QuestView `json:"missions"`
+	// Week is this week's "This week" section, or nil when no weekly quest
+	// applies to this person (FR38).
+	Week *WeekView `json:"week,omitempty"`
 }
