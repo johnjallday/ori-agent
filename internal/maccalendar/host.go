@@ -228,6 +228,10 @@ func (h *Host) RequestAccess(ctx context.Context) (Status, error) {
 	if req == nil {
 		req = &accessRequest{done: make(chan struct{})}
 		h.inflight = req
+		// #nosec G118 -- deliberately detached from the caller's request: a
+		// person leaving the page while the macOS dialog is up must not kill
+		// the helper waiting for their answer. runRequest bounds it with its
+		// own timeout (the helper's plus requestGrace).
 		go h.runRequest(loc.Path, req)
 	}
 	h.mu.Unlock()

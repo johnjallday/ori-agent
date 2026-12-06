@@ -315,6 +315,9 @@ func (s *Server) startStdio() error {
 		return fmt.Errorf("command %q not found in PATH: %w. Please ensure the required runtime (e.g., Node.js/npm for npx commands) is installed and available in your PATH", command, err)
 	}
 
+	// #nosec G204 -- command is the MCP server the user (or a plugin they
+	// installed) configured, or the path the registry resolved for a program
+	// Ori ships; launching it is this function's whole purpose.
 	cmd := exec.CommandContext(s.ctx, command, s.config.Args...)
 	cmd.Env = env
 	cmd.Stderr = os.Stderr
