@@ -240,8 +240,8 @@ type PlanView struct {
 	// offered under "Other ways to set this up".
 	Alternatives []Alternative `json:"alternatives"`
 	// Handoff is what a linked folder's main button does instead of Set it up
-	// ("become": Make <workspace> its place; "place": Create its own
-	// workspace…; "filing": Review station build).
+	// ("become": the folder becomes the workspace's work folder; "place":
+	// Create its own workspace…; "filing": Review station build).
 	Handoff string `json:"handoff,omitempty"`
 	// PlaceReason is the host's one line under the agent's sentence for a
 	// linked folder of many projects, shown whether or not the agent's plan is
@@ -249,9 +249,18 @@ type PlanView struct {
 	PlaceReason string `json:"place_reason,omitempty"`
 	// Picture draws the place: the folder and its projects, and where they go.
 	Picture *PlacePicture `json:"picture,omitempty"`
+	// Shelf draws what a chosen Home step makes: the Home, the folder on its
+	// shelf and how many projects it lists. Nil when no Home step is chosen.
+	Shelf *ShelfPicture `json:"shelf,omitempty"`
 	// Become is what the become step changes, while it is offered: the
 	// workspace the button names and the rename tick under the step.
 	Become *BecomeOffer `json:"become,omitempty"`
+	// After is the plan Set it up runs once the linked folder is the
+	// workspace's work folder, on a plan whose handoff is "become": the card
+	// shows both as one plan and one press does both. Its digest is the one the
+	// press confirms. Nil when the host could not work it out; the card then
+	// offers the become press alone.
+	After *PlanView `json:"after,omitempty"`
 }
 
 func planViewOf(plan Plan) *PlanView {
@@ -275,13 +284,13 @@ func planViewOf(plan Plan) *PlanView {
 		Unavailable: plan.Unavailable, Selected: plan.Selected, Source: plan.Source, Words: plan.Words,
 		WordsRaw: plan.WordsRaw, Steps: steps, Excluded: plan.Excluded, DefaultReason: plan.DefaultReason,
 		ReorderNote: plan.ReorderNote, Installs: installs, Hires: hires, HiresNote: plan.HiresNote, Assurance: plan.Assurance,
-		Alternatives: alternatives, HireModels: plan.HireModels, Handoff: plan.Handoff, PlaceReason: plan.PlaceReason, Picture: plan.Picture, Become: plan.Become}
+		Alternatives: alternatives, HireModels: plan.HireModels, Handoff: plan.Handoff, PlaceReason: plan.PlaceReason, Picture: plan.Picture, Become: plan.Become, Shelf: plan.Shelf}
 }
 
 func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 	rec = s.effectiveRecord(rec)
 	if rec.Linked() {
-		return s.linkedViewOf(rec)
+		return s.linkedViewOf(ctx, rec)
 	}
 	v := View{
 		WorkspaceID: rec.WorkspaceID, OriginHomeID: rec.OriginHomeID, WorkspaceName: rec.WorkspaceName, FolderName: rec.FolderName,
@@ -601,6 +610,9 @@ type Plan struct {
 	PlaceReason string
 	Picture     *PlacePicture
 	Become      *BecomeOffer
+	// Shelf: see PlanView. Not part of the digest: it draws what the chosen
+	// Home step's own lines already say.
+	Shelf *ShelfPicture
 }
 
 // Alternative is a step offered instead of the one the plan has chosen, for
@@ -988,6 +1000,7 @@ func BuildPlan(rec Record, selected []string) Plan {
 			})
 		case folderlook.KindHomeProvider:
 			listing := rec
+			plan.Shelf = shelfPicture(rec, c)
 			if c.HomeProviderKey == "music_project_management" && rec.RootPolicy == folderlook.RootOrdinary {
 				listing.Facts = bindHomeBranches(rec, &plan, selected)
 			}

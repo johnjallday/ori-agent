@@ -353,7 +353,7 @@ func linkedPlanAllowed(plan Plan) bool {
 // linkedViewOf is the report for a linked folder: the common header, the
 // look's facts and words, the plan and its actions. It has no chat message,
 // premise, songs or goal offer, station offer, landing or first ticket.
-func (s *Service) linkedViewOf(rec *Record) View {
+func (s *Service) linkedViewOf(ctx context.Context, rec *Record) View {
 	v := View{
 		WorkspaceID: rec.WorkspaceID, Link: rec.Link, WorkspaceName: rec.WorkspaceName, FolderName: rec.FolderName,
 		AgentName: rec.AgentName, TicketID: rec.TicketID, Brief: rec.Brief, State: rec.State,
@@ -419,6 +419,16 @@ func (s *Service) linkedViewOf(rec *Record) View {
 		}
 	}
 	v.Plan = planViewOf(plan)
+	if plan.Handoff == HandoffBecome && rootErr == nil && (rec.State == StateReported || rec.State == StateKept) {
+		// One card, one press: the plan Set it up runs once the folder is the
+		// work folder is shown before the press, with the names the rename tick
+		// gives. A ticket that would keep its group or Home step from starting is
+		// named here too.
+		if after := s.planAfter(ctx, rec, rec.RenameTo != ""); after != nil {
+			v.Plan.After = planViewOf(*after)
+			v.TicketOpen = s.ticketOpen(rec.WorkspaceID, *after)
+		}
+	}
 	switch rec.State {
 	case StateReported:
 		v.Actions = []string{ActionSetUp, ActionKeep, ActionLookFurther}

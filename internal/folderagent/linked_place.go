@@ -89,18 +89,18 @@ func linkedSteps(rec *Record, facts foldermap.Facts, steps []folderlook.Step) []
 	folder, workspace := rec.FolderName, rec.WorkspaceName
 	_, noun := placeCount(facts)
 	place := folderlook.Step{
-		Handle: HandlePlace, Kind: StepPlace, Name: "a place of its own", Default: !rec.BecomeOffered,
-		Title: fmt.Sprintf("Give %s a place of its own", folder),
+		Handle: HandlePlace, Kind: StepPlace, Name: "a workspace of its own", Default: !rec.BecomeOffered,
+		Title: fmt.Sprintf("Give %s a workspace of its own", folder),
 		Why:   handOffLine(*rec),
 	}
 	lead := []folderlook.Step{place}
 	if rec.BecomeOffered {
 		become := folderlook.Step{
-			Handle: HandleBecome, Kind: StepBecome, Name: "this workspace as its place", Default: true,
-			Title:    fmt.Sprintf("Make this workspace %s's place", folder),
+			Handle: HandleBecome, Kind: StepBecome, Name: "this workspace's work folder", Default: true,
+			Title:    fmt.Sprintf("Make %s this workspace's work folder", folder),
 			Why:      becomeLine(*rec),
 			Excludes: HandlePlace,
-			Tradeoff: fmt.Sprintf("%s becomes %s's place; %s stays in charge.", workspace, folder, rec.AgentName),
+			Tradeoff: fmt.Sprintf("%s becomes %s's work folder; %s stays in charge.", folder, workspace, rec.AgentName),
 		}
 		lead[0].Excludes = HandleBecome
 		lead[0].Tradeoff = fmt.Sprintf("%s gets its own workspace and lead; %s keeps a read-only link to it.", folder, workspace)
@@ -158,7 +158,7 @@ func placeReason(rec Record) string {
 	n, noun := placeCount(rec.Facts)
 	how := "In a workspace of its own, they can."
 	if rec.BecomeOffered {
-		how = "As this workspace's own folder, they can."
+		how = "As this workspace's work folder, they can."
 	}
 	return fmt.Sprintf("As a linked folder, its %d %s get no workspaces of their own. %s", n, noun, how)
 }

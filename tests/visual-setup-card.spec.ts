@@ -71,10 +71,9 @@ test('the suggested faces on the real plan are the agents hired by Set it up', a
   const card = page.locator('.folder-agent-card--report:visible').last();
   const home = card.locator('input[data-step-handle="music-production-home"]');
   if (await home.count()) await home.check();
-  else {
-    await card.locator('.folder-agent-card__alternatives-toggle').click();
-    await card.locator('[data-alt-step="music-production-home"]').click();
-  }
+  // Ori's own plan chooses the Home; an agent's plan that chose the group
+  // leaves it as the other shape above the plan.
+  else await card.locator('[data-alt-step="music-production-home"]').click();
   await expect(card.locator('.folder-agent-card__hire')).toHaveCount(2);
   const portraits = card.locator('.folder-agent-card__hire-face [data-aa-character]');
   await expect(portraits).toHaveCount(2);

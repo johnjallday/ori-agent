@@ -17,6 +17,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/folderlook"
 	"github.com/johnjallday/ori-agent/internal/foldermap"
 	"github.com/johnjallday/ori-agent/internal/logger"
+	"github.com/johnjallday/ori-agent/internal/personalassistant"
 )
 
 const (
@@ -345,6 +346,188 @@ func (s *Service) becameRecord(ctx context.Context, linked *Record, root string)
 	carryLook(&own, linked, s.readiness(ctx, own.OwnerUserID))
 	own.ExistingMembers = s.existingMembers(own.WorkspaceID, root, own.Stage, own.Facts)
 	return &own
+}
+
+// afterBecome is the workspace's own record as the become press would write
+// it, without writing anything: what the card plans from before the press, so
+// one press can make the folder the work folder and set it up. linked is the
+// effective linked record. rename gives the record the names the rename tick
+// would: a plan's lines name the workspace and its lead, so the plan shown has
+// to be the one built after the rename. false when the workspace may not become
+// the folder's or the folder cannot be verified.
+func (s *Service) afterBecome(ctx context.Context, linked *Record, rename bool) (*Record, bool) {
+	if s.deps.Store == nil || linked == nil || !linked.Linked() || !linked.BecomeOffered {
+		return nil, false
+	}
+	root, err := s.linkedRoot(linked)
+	if err != nil {
+		return nil, false
+	}
+	stored, err := s.deps.Store.ReadAt(linked.Key())
+	if err != nil {
+		return nil, false
+	}
+	own := s.becameRecord(ctx, stored, root)
+	if rename && linked.RenameTo != "" {
+		if linked.ManagerTo != "" && own.AgentName == linked.ManagerFrom {
+			own.AgentName = linked.ManagerTo
+		}
+		own.WorkspaceName = linked.RenameTo
+	}
+	// The workspace has no anchor to read the folder's identity from yet: it is
+	// the linked folder's, which the press anchors it on.
+	return s.effectiveWith(own, ResolveRootIdentity(root, s.deps.KnownFolderRoot)), true
+}
+
+// planAfter is Ori's default plan for the workspace once linked is its work
+// folder, with the names the rename tick gives when rename is set; nil when
+// the workspace may not become the folder's.
+func (s *Service) planAfter(ctx context.Context, linked *Record, rename bool) *Plan {
+	own, ok := s.afterBecome(ctx, linked, rename)
+	if !ok {
+		return nil
+	}
+	plan := BuildPlan(*own, nil)
+	return &plan
+}
+
+// PlanAfterBecomeAt is the plan Set it up runs once the linked folder at key
+// is the workspace's work folder, for the owner's own choice among its steps
+// and their pending hire edits. Nothing is stored or changed: the digest it
+// carries is checked again after the press, on the record the press writes.
+func (s *Service) PlanAfterBecomeAt(ctx context.Context, userID string, key RecordKey, selected []string, edits map[string]HireEdit, rename bool) (PlanView, error) {
+	if key.Link == "" {
+		return PlanView{}, ErrWrongState
+	}
+	rec, err := s.RecordAt(userID, key)
+	if err != nil {
+		return PlanView{}, err
+	}
+	if rec.State != StateReported && rec.State != StateKept {
+		return PlanView{}, ErrWrongState
+	}
+	own, ok := s.afterBecome(ctx, rec, rename)
+	if !ok {
+		return PlanView{}, ErrWrongState
+	}
+	preview := *own
+	if preview.HireEdits, err = s.checkedHireEdits(ctx, preview, selected, edits); err != nil {
+		return PlanView{}, err
+	}
+	return *planViewOf(BuildPlan(preview, selected)), nil
+}
+
+// BecomeThenSetUp is the one press of a linked folder's report that shows both
+// steps as one plan: it makes the folder the workspace's work folder
+// (BecomeLinkedPlace), then starts the plan the card showed for the workspace
+// after it (PlanView.After), which req confirms by its digest.
+//
+// What the host can know beforehand is checked before anything changes: a plan
+// that is no longer the one shown, a planned agent that cannot be hired as
+// edited, or a ticket that keeps the group or Home step from starting refuses
+// the press with the folder still linked. Once the folder is the work folder
+// nothing is undone: if setting up then cannot start (a rename that failed
+// changed the names the plan uses), the workspace's own report comes back with
+// the plan to confirm, on the steps the owner had ticked, and one sentence in
+// Notice saying why.
+//
+// Becoming writes what the folder is to the workspace's Memory, which moves the
+// revision a plan that saves rules is stamped with. That is this press's own
+// write, not a change to what the owner confirmed: the plan built after it is
+// started when it is the plan shown in everything but that stamp.
+func (s *Service) BecomeThenSetUp(ctx context.Context, owner string, key RecordKey, rename bool, req SetUpRequest) (View, error) {
+	if s == nil || s.deps.Store == nil {
+		return View{}, ErrUnavailable
+	}
+	if key.Link == "" {
+		return View{}, ErrWrongState
+	}
+	// A report that cannot be read or may not become the folder's is refused by
+	// the become press below, in its own words.
+	shown := ""
+	if rec, err := s.RecordAt(owner, key); err == nil && (rec.State == StateReported || rec.State == StateKept) {
+		if own, ok := s.afterBecome(ctx, rec, rename); ok {
+			preview := *own
+			edits, err := s.checkedHireEdits(ctx, preview, req.Selected, req.HireEdits)
+			if err != nil {
+				return View{}, err
+			}
+			preview.HireEdits = edits
+			plan := BuildPlan(preview, req.Selected)
+			if plan.Digest != req.PlanDigest {
+				return View{}, personalassistant.ErrFolderPlanChanged
+			}
+			if sentence := s.ticketOpen(key.WorkspaceID, plan); sentence != "" {
+				return View{}, &Refusal{Code: "ticket_open", Status: http.StatusConflict, Message: sentence}
+			}
+			if !plan.Runnable {
+				return View{}, ErrNothingToSet
+			}
+			shown = planDigestBeforeMemory(plan)
+		}
+	}
+	became, err := s.BecomeLinkedPlace(ctx, owner, key, rename)
+	if err != nil {
+		return View{}, err
+	}
+	if became.State != StateReported {
+		// A second press, after the first one started the run.
+		return became, nil
+	}
+	ownKey := RecordKey{WorkspaceID: key.WorkspaceID}
+	confirm := req
+	if written, ok := s.planWritten(ctx, owner, ownKey, req); ok && shown != "" && planDigestBeforeMemory(written) == shown {
+		confirm.PlanDigest = written.Digest
+	}
+	started, err := s.SetUpAt(ctx, owner, ownKey, confirm)
+	if err == nil {
+		started.Notice = became.Notice
+		return started, nil
+	}
+	held := "Setting up did not start: review the plan, then press Set it up."
+	var refusal *Refusal
+	switch {
+	case errors.As(err, &refusal) && refusal.Message != "":
+		held = refusal.Message
+	case errors.Is(err, personalassistant.ErrFolderPlanChanged):
+		held = "The plan changed since it was shown: review it, then press Set it up."
+	}
+	view := became
+	if current, viewErr := s.View(ctx, owner, key.WorkspaceID); viewErr == nil {
+		view = current
+	}
+	// The plan to confirm is the owner's own choice of steps, not Ori's default.
+	if own, planErr := s.PlanWithHiresAt(ctx, owner, ownKey, req.Selected, req.HireEdits); planErr == nil && len(req.Selected) > 0 {
+		view.Plan = &own
+	}
+	view.Notice = strings.TrimSpace(fmt.Sprintf("%s %s is this workspace's work folder now. %s", became.Notice, became.FolderName, held))
+	return view, nil
+}
+
+// planWritten is the plan Set it up would build for req on the record at key,
+// as it stands now; false when the record cannot be read or req's hire edits
+// are refused, which Set it up then says in its own words.
+func (s *Service) planWritten(ctx context.Context, owner string, key RecordKey, req SetUpRequest) (Plan, bool) {
+	current, err := s.RecordAt(owner, key)
+	if err != nil {
+		return Plan{}, false
+	}
+	edits, err := s.checkedHireEdits(ctx, *current, req.Selected, req.HireEdits)
+	if err != nil {
+		return Plan{}, false
+	}
+	written := *current
+	written.HireEdits = edits
+	return BuildPlan(written, req.Selected), true
+}
+
+// planDigestBeforeMemory is a plan's digest without the Memory revision its
+// rules are stamped with: equal for two plans that confirm the same lines,
+// installs, hires, steps and rules, whatever was written to Memory between
+// them.
+func planDigestBeforeMemory(plan Plan) string {
+	plan.RuleRevision = ""
+	return planDigest(plan)
 }
 
 // carryLook turns a linked look's catalog into the fed path's: the stage the

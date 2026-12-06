@@ -66,7 +66,7 @@ func groupLines(rec Record) []personalassistant.FolderPlanLine {
 	for _, m := range members {
 		if m.Existing != nil {
 			lines = append(lines, personalassistant.FolderPlanLine{Kind: FolderPlanExisting, Name: m.Existing.Name,
-				Detail: "already a workspace · included as a member"})
+				Member: m.Existing.Name, Detail: "already a workspace · included as a member"})
 			continue
 		}
 		detail := "linked to its own folder"
@@ -74,7 +74,7 @@ func groupLines(rec Record) []personalassistant.FolderPlanLine {
 			software++
 		}
 		lines = append(lines, personalassistant.FolderPlanLine{Kind: personalassistant.FolderPlanMember,
-			Name: "Creates " + m.Name + ", " + detail, Outcome: creates})
+			Name: "Creates " + m.Name + ", " + detail, Member: m.Name, Outcome: creates})
 	}
 	if software > 0 {
 		lines = append(lines, personalassistant.FolderPlanLine{Kind: FolderPlanSoftware,

@@ -190,6 +190,12 @@ type becomeRequest struct {
 	// Rename is the rename tick under the become step. The new names are the
 	// host's; the browser names only the report and whether to rename.
 	Rename bool `json:"rename"`
+	// Then is the plan the card showed for the workspace once the folder is its
+	// work folder (PlanView.After): the digest it showed, the steps left ticked
+	// and the planned agents as edited. When set, Set it up starts at once on the
+	// workspace's own report; a plan that no longer matches, or a step that may
+	// not start, leaves the folder the work folder and the plan to confirm.
+	Then *setUpRequest `json:"then"`
 }
 
 // Become makes the workspace the linked folder's place (linked-folder-becomes-
@@ -210,7 +216,22 @@ func (h *Handler) Become(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &req) {
 		return
 	}
-	view, err := h.service.BecomeLinkedPlace(r.Context(), userID, key(r), req.Rename)
+	var view folderagent.View
+	var err error
+	if req.Then != nil {
+		view, err = h.service.BecomeThenSetUp(r.Context(), userID, key(r), req.Rename, setUpOf(*req.Then))
+	} else {
+		view, err = h.service.BecomeLinkedPlace(r.Context(), userID, key(r), req.Rename)
+	}
+	if errors.Is(err, personalassistant.ErrFolderPlanChanged) {
+		// The plan after it is no longer the one the card showed: nothing was
+		// changed, and the report comes back with the plan as it is now.
+		current, _ := h.service.ViewAt(r.Context(), userID, key(r))
+		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
+			"error": "The plan changed since it was shown. Review it again. Nothing was changed.", "plan_changed": true, "folder_agent": current,
+		})
+		return
+	}
 	if errors.Is(err, folderagent.ErrBecomeChanged) {
 		current, _ := h.service.ViewAt(r.Context(), userID, key(r))
 		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
@@ -573,6 +594,11 @@ func (h *Handler) Songs(w http.ResponseWriter, r *http.Request) {
 type planRequest struct {
 	Selected  []string                        `json:"selected"`
 	HireEdits map[string]folderagent.HireEdit `json:"hire_edits"`
+	// After asks, on a linked folder's report, for the plan Set it up runs once
+	// the folder is the workspace's work folder; Rename is the rename tick, whose
+	// names that plan's lines use.
+	After  bool `json:"after"`
+	Rename bool `json:"rename"`
 }
 
 // Plan returns the plan card for the optional candidates the owner left
@@ -589,7 +615,13 @@ func (h *Handler) Plan(w http.ResponseWriter, r *http.Request) {
 	if req.Selected == nil {
 		req.Selected = []string{}
 	}
-	plan, err := h.service.PlanWithHiresAt(r.Context(), userID, key(r), req.Selected, req.HireEdits)
+	var plan folderagent.PlanView
+	var err error
+	if req.After {
+		plan, err = h.service.PlanAfterBecomeAt(r.Context(), userID, key(r), req.Selected, req.HireEdits, req.Rename)
+	} else {
+		plan, err = h.service.PlanWithHiresAt(r.Context(), userID, key(r), req.Selected, req.HireEdits)
+	}
 	if err != nil {
 		writeError(w, err)
 		return

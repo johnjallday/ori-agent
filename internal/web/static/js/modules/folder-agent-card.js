@@ -319,6 +319,9 @@ export function folderAgentReportView(view) {
   // picks still belong to this card. Keep the same by-name choice state.
   if (view.hireFaces instanceof Map) out.hireFaces = view.hireFaces;
   if (view.hireDrafts instanceof Map) out.hireDrafts = view.hireDrafts;
+  // So does a rename tick left off: the plan redrawn under it was written for
+  // the names as they are.
+  if (view.becomeRename === false) out.becomeRename = false;
   if (out.state === 'status_unavailable') {
     out.title = 'Folder status unavailable';
     return out;
@@ -601,6 +604,8 @@ function lineView(line, defaultState = '') {
     // for a detail. The card never works it out from the words.
     outcome: String(line.outcome || ''),
     agentName: String(line.agent_name || ''),
+    // The workspace a group's line makes or includes, for its tile.
+    member: String(line.member || ''),
     state: String(line.state || defaultState),
     progress: String(line.progress || ''),
     startedAt: timeOf(line.started_at),
@@ -1402,6 +1407,21 @@ function outcomeItems(actions) {
   return items;
 }
 
+// restatesTitle is a line that only says its step's title over again, as the
+// words of a step's one action do ("Connects the tools to X" under "Connect
+// the tools to X"): the same words but for the verb's ending.
+function restatesTitle(title, line) {
+  const words = value =>
+    String(value || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[.…]+$/, '')
+      .split(/\s+/);
+  const [said, again] = [words(title), words(line)];
+  if (!said[0] || said.length !== again.length) return false;
+  return said.every((word, k) => word === again[k] || (k === 0 && `${word}s` === again[k]));
+}
+
 // glyph is one of the shared tree icons, drawn beside its words, never alone.
 function glyph(doc, name, size = 14) {
   const span = el(doc, 'span', 'folder-agent-card__glyph');
@@ -1413,13 +1433,18 @@ function glyph(doc, name, size = 14) {
 // MAX_PLACE_DOTS bounds the dots a place's picture draws for its projects.
 const MAX_PLACE_DOTS = 12;
 
-// renderPlacePicture draws a linked folder of many projects and where they go
-// (linked-folder-becomes-place PRD 31), in place of the reason line's words:
-// the folder, linked, its projects as hollow dots (no workspaces of their
-// own), an arrow, and this workspace with the folder as its own (or a new
-// workspace) with the dots filled (each can get one). The host's sentence
+// renderPlacePicture draws what happens to this workspace when a linked folder
+// of many projects gets a place (linked-folder-becomes-place PRD 31), in place
+// of the reason line's words. Both tiles are a workspace, never the folder on
+// its own, so the picture reads the way the change does: the workspace as it
+// is now, holding the folder as a link with its projects hollow (no workspaces
+// of their own), an arrow, and what there is after. Becoming: the same
+// workspace under the name the rename tick gives it, with its lead and the
+// folder as its own, the projects filled (each can get a workspace). A
+// hand-off: a new workspace named after the folder. The after tile follows
+// the rename tick through setRenamed, without a redraw. The host's sentence
 // stays for screen readers.
-function renderPlacePicture(doc, picture, sentence) {
+function renderPlacePicture(doc, picture, sentence, become, renamed) {
   const figure = el(doc, 'figure', 'folder-agent-card__place');
   figure.dataset.place = picture.becomes ? 'become' : 'handoff';
   const dots = lit => {
@@ -1428,67 +1453,96 @@ function renderPlacePicture(doc, picture, sentence) {
       'title',
       lit ? 'Each can get a workspace of its own' : 'No workspaces of their own'
     );
-    for (let i = 0; i < Math.min(picture.count, MAX_PLACE_DOTS); i++)
-      row.append(el(doc, 'span', 'folder-agent-card__place-dot' + (lit ? ' is-lit' : '')));
+    for (let i = 0; i < Math.min(picture.count, MAX_PLACE_DOTS); i++) {
+      const dot = el(doc, 'span', 'folder-agent-card__place-dot' + (lit ? ' is-lit' : ''));
+      // The filled dots arrive one after another (CSS).
+      dot.setAttribute('style', `--i:${i}`);
+      row.append(dot);
+    }
     row.append(
       el(doc, 'span', 'folder-agent-card__place-count', `${picture.count} ${picture.noun}`)
     );
     return row;
   };
-  const tile = (icon, name, label, lit) => {
-    const box = el(doc, 'span', 'folder-agent-card__place-tile' + (lit ? ' is-to' : ''));
-    const head = el(doc, 'span', 'folder-agent-card__place-name');
-    head.append(glyph(doc, icon, 16), el(doc, 'span', '', name));
-    box.append(head, el(doc, 'span', 'folder-agent-card__place-label', label), dots(lit));
+  // An icon and a name on one line; the name is returned so the rename tick
+  // can change it.
+  const named = (icon, className, name) => {
+    const head = el(doc, 'span', className);
+    const words = el(doc, 'span', '', name);
+    head.append(glyph(doc, icon, 15), words);
+    return { head, words };
+  };
+  const folder = lit => {
+    const box = el(doc, 'span', 'folder-agent-card__place-folder' + (lit ? ' is-own' : ''));
+    box.append(
+      named(lit ? 'folder' : 'linked', 'folder-agent-card__place-folder-name', picture.folder).head,
+      el(doc, 'span', 'folder-agent-card__place-label', lit ? 'Its own folder' : 'Linked folder'),
+      dots(lit)
+    );
     return box;
   };
+  const tile = (when, icon, name, lead, lit) => {
+    const box = el(doc, 'span', 'folder-agent-card__place-tile' + (lit ? ' is-to' : ''));
+    const title = named(icon, 'folder-agent-card__place-name', name);
+    box.append(el(doc, 'span', 'folder-agent-card__place-when', when), title.head);
+    let who = null;
+    if (lead) {
+      who = named('agent', 'folder-agent-card__place-lead', lead);
+      box.append(who.head);
+    }
+    box.append(folder(lit));
+    return { box, name: title.words, lead: who?.words || null };
+  };
+  const lead = picture.becomes ? become?.lead || become?.managerFrom || '' : '';
+  const now = tile('Now', 'workspace', picture.workspace, lead, false);
+  const after = picture.becomes
+    ? tile('After', 'workspace', picture.workspace, lead, true)
+    : tile('New workspace', 'newWorkspace', picture.newName, '', true);
+  const setRenamed = on => {
+    if (!picture.becomes) return;
+    const to = on && become?.renameTo ? become.renameTo : picture.workspace;
+    after.name.textContent = to;
+    if (after.lead)
+      after.lead.textContent =
+        on && become?.renameTo && become.managerTo && lead === become.managerFrom
+          ? become.managerTo
+          : lead;
+    figure.dataset.renamed = to === picture.workspace ? 'false' : 'true';
+  };
+  setRenamed(renamed);
   const arrow = glyph(doc, 'arrowRight', 18);
   arrow.className += ' folder-agent-card__place-arrow';
   const tiles = el(doc, 'span', 'folder-agent-card__place-tiles');
   tiles.setAttribute('aria-hidden', 'true');
-  tiles.append(
-    tile('linked', picture.folder, 'Linked folder', false),
-    arrow,
-    picture.becomes
-      ? tile('workspace', picture.workspace, 'Its own folder', true)
-      : tile('newWorkspace', picture.newName, 'A workspace of its own', true)
-  );
-  figure.append(tiles);
-  if (!picture.becomes && picture.workspace) {
-    const kept = el(doc, 'span', 'folder-agent-card__place-kept');
-    kept.append(
-      glyph(doc, 'lock'),
-      el(doc, 'span', '', `${picture.workspace} keeps a read-only link`)
-    );
-    figure.append(kept);
-  }
+  tiles.append(now.box, arrow, after.box);
   figure.append(
+    tiles,
     el(doc, 'figcaption', 'folder-agent-card__place-caption visually-hidden', sentence)
   );
-  return figure;
+  return { figure, setRenamed };
 }
 
 // placeChips is a chosen place step's outcome as short marks in place of its
 // sentence (PRD 32, 39): who stays in charge, that nothing is touched, and
-// what agents can do in the folder; or, for a workspace of its own, what it
-// creates and what comes next. null for every other step.
-function placeChips(doc, row, plan) {
+// what agents can do in the folder; or, for a workspace of its own, what
+// comes next and what this workspace keeps. The picture already names the
+// workspaces. null for every other step. untouchedSaid leaves out the mark
+// that nothing is touched, where the plan's closing note says it for every
+// step at once.
+function placeChips(doc, handle, plan, leadName = '', untouchedSaid = false) {
   const picture = plan?.picture;
-  if (!picture) return null;
   let chips = null;
-  if (row.handle === 'become' && plan.become) {
+  if (handle === 'become' && plan?.become) {
     chips = [
-      ['agent', `${plan.become.lead || 'The lead'} stays in charge`],
-      ['lock', 'Nothing moved, copied or read'],
+      ['agent', `${leadName || plan.become.lead || 'The lead'} stays in charge`],
+      ...(untouchedSaid ? [] : [['lock', 'Nothing moved, copied or read']]),
       plan.become.writable
         ? ['pencil', 'Agents can still change files']
         : ['eye', 'Agents can still only read it']
     ];
-  } else if (row.handle === 'place') {
-    chips = [
-      ['newWorkspace', `Creates ${picture.newName}`],
-      ['agent', 'You choose its manager next']
-    ];
+  } else if (handle === 'place') {
+    chips = [['agent', 'You choose its manager next']];
+    if (picture?.workspace) chips.push(['lock', `${picture.workspace} keeps a read-only link`]);
   }
   if (!chips) return null;
   const list = el(doc, 'ul', 'folder-agent-card__place-chips');
@@ -1500,6 +1554,390 @@ function placeChips(doc, row, plan) {
   return list;
 }
 
+// PLACE_HANDOFFS are the plans that give a linked folder a place: one step,
+// alone, whose main button is not a setup run.
+const PLACE_HANDOFFS = new Set(['become', 'place']);
+
+// renderPlacePanel is a linked folder's place as one picture instead of a
+// one-row list: the step's title once, the workspace now and after, the
+// rename tick (the after tile shows the names it gives), and the short marks.
+// The step has no box: it is the plan, and the other ways wait under it.
+function renderPlacePanel(doc, view, plan, step, selecting) {
+  const panel = el(doc, 'div', 'folder-agent-card__place-panel');
+  panel.dataset.step = step.handle;
+  panel.append(el(doc, 'h4', 'folder-agent-card__place-title', step.title));
+  if (plan.defaultReason)
+    panel.append(el(doc, 'p', 'folder-agent-card__degraded', plan.defaultReason));
+  const become = step.handle === 'become' ? plan.become : null;
+  // Without the host's picture the reason stays a line of words.
+  const picture = plan.picture
+    ? renderPlacePicture(doc, plan.picture, plan.placeReason, become, view.becomeRename !== false)
+    : null;
+  if (picture) panel.append(picture.figure);
+  else if (plan.placeReason)
+    panel.append(el(doc, 'p', 'folder-agent-card__degraded', plan.placeReason));
+  const tick = renameTick(doc, view, become, selecting, checked => picture?.setRenamed(checked));
+  if (tick) panel.append(tick);
+  const chips = placeChips(doc, step.handle, plan);
+  if (chips) panel.append(chips);
+  return panel;
+}
+
+// renameTick is the one tick under a become step, while the names differ,
+// ticked by default (linked-folder-becomes-place PRD 8). The names are the
+// host's; the press sends only whether to rename. The choice outlives the
+// card's redraws. full names the workspace and its manager in the words too,
+// where no picture beside the tick shows them. null when nothing is renamed.
+function renameTick(doc, view, become, selecting, onChange, full = false) {
+  if (!become?.renameTo) return null;
+  const manager = Boolean(become.managerFrom && become.managerTo);
+  const label = el(doc, 'label', 'folder-agent-card__become-rename');
+  const box = doc.createElement('input');
+  box.type = 'checkbox';
+  box.checked = view.becomeRename !== false;
+  box.disabled = !selecting;
+  box.dataset.becomeRename = 'true';
+  box.addEventListener('change', () => {
+    view.becomeRename = box.checked;
+    return onChange?.(box.checked);
+  });
+  box.setAttribute(
+    'aria-label',
+    manager
+      ? `Rename it ${become.renameTo}, and ${become.managerFrom} to ${become.managerTo}`
+      : `Rename it ${become.renameTo}`
+  );
+  const words = el(doc, 'span', 'folder-agent-card__rename-word');
+  if (full) {
+    words.append(
+      el(doc, 'span', '', 'Rename this workspace '),
+      el(doc, 'strong', '', become.renameTo)
+    );
+    if (manager)
+      words.append(
+        el(doc, 'span', '', ' and its manager '),
+        el(doc, 'strong', '', become.managerTo)
+      );
+  } else words.append(el(doc, 'span', '', 'Rename it '), el(doc, 'strong', '', become.renameTo));
+  label.append(box, words);
+  return label;
+}
+
+// renderCombined is a linked folder's become step and the plan that follows it
+// as one plan under one button: what is being set up and why it takes the
+// folder becoming the work folder, then the steps in the order one press runs
+// them. The become step is the first row, always in: the steps after it need
+// the folder to be the workspace's own. The rows after it are the plan the
+// host worked out for the workspace once it is, drawn by renderPlan as it
+// draws that plan on the workspace's own report: the two shapes as a choice,
+// the installs, the hires, the picture of what is built.
+function renderCombined(doc, view, plan, step, options) {
+  const { selecting, onRename } = options;
+  const become = plan.become;
+  const renamed = Boolean(become?.renameTo) && view.becomeRename !== false;
+  const lead = become?.lead || view.agent;
+  const leadAfter =
+    renamed && become.managerTo && lead === become.managerFrom ? become.managerTo : lead;
+  const picture = plan.picture;
+  const nodes = [
+    el(
+      doc,
+      'h4',
+      'folder-agent-card__place-title',
+      // No possessive: a folder named "Night Songs" would read "Songs's".
+      picture ? `Set up the ${picture.count} ${picture.noun} in ${picture.folder}` : step.title
+    )
+  ];
+  // Why the folder becomes the work folder first, in sight: it is what the
+  // rest of the plan stands on.
+  if (plan.placeReason) nodes.push(el(doc, 'p', 'folder-agent-card__place-why', plan.placeReason));
+  const item = el(doc, 'li', 'folder-agent-card__line folder-agent-card__line--become');
+  item.dataset.state = 'waiting';
+  item.dataset.chosen = 'true';
+  item.dataset.step = step.handle;
+  item.setAttribute('style', '--step:0');
+  if (selecting) {
+    // The other rows carry a box; this one's is ticked and locked.
+    item.className += ' folder-agent-card__line--pick';
+    const box = doc.createElement('input');
+    box.type = 'checkbox';
+    box.className = 'folder-agent-card__tool-pick';
+    box.checked = true;
+    box.disabled = true;
+    box.setAttribute('aria-label', `Always first: ${step.title}`);
+    item.append(box);
+  }
+  const mark = el(doc, 'span', 'folder-agent-card__line-mark', '1');
+  mark.setAttribute('aria-hidden', 'true');
+  const body = el(doc, 'span', 'folder-agent-card__line-body');
+  body.append(el(doc, 'span', 'folder-agent-card__line-name', step.title));
+  const tick = renameTick(doc, view, become, selecting, onRename, true);
+  if (tick) body.append(tick);
+  // The plan that follows ends on the note that nothing in the folder is moved,
+  // copied or read: said once, there, for this step too.
+  const noted = (plan.after.lines || []).some(line => line.kind === NOTE_LINE_KIND);
+  const chips = placeChips(doc, step.handle, plan, leadAfter, noted);
+  if (chips) body.append(chips);
+  item.append(mark, body);
+  // The plan after it names the workspace and its lead as the tick leaves them.
+  const after = renderPlan(
+    doc,
+    {
+      ...view,
+      workspace: renamed ? become.renameTo : become?.workspace || view.workspace,
+      agent: leadAfter,
+      toolsSentence: ''
+    },
+    plan.after,
+    plan.after.lines,
+    'plan',
+    { ...options, lead: item }
+  );
+  after.className += ' folder-agent-card__run--after';
+  nodes.push(after);
+  return nodes;
+}
+
+// The first time a workspace's plan shows a picture that builds (a group's
+// members arriving one after another), and for a moment after, the picture
+// plays; a redraw later (a tick, a swap back) shows it already built.
+const BUILD_WINDOW_MS = 1500;
+const firstBuilt = new Map();
+
+function buildsNow(key, now = Date.now()) {
+  if (!firstBuilt.has(key)) firstBuilt.set(key, now);
+  return now - firstBuilt.get(key) < BUILD_WINDOW_MS;
+}
+
+// What each member's tile last showed and when a redraw first found its
+// workspace made, so a tile lights up once: on that redraw, and on any other
+// drawing of the same card within the moment after (a dialog and the page
+// behind it draw one report each).
+const memberStates = new Map();
+const madeAt = new Map();
+const MADE_WINDOW_MS = 1500;
+// Tiles made between two looks light one after another, this far apart, and
+// the last one starts within the span.
+const MADE_STEP_MS = 110;
+const MADE_SPAN_MS = 480;
+
+const MEMBER_LINE_KINDS = new Set(['member', 'existing_member']);
+
+// groupMembersOf are a step's lines that make or include a member the host
+// named; none for any other step, or for a run saved before the host did.
+function groupMembersOf(row) {
+  return row.actions.filter(action => MEMBER_LINE_KINDS.has(action.kind) && action.member);
+}
+
+// renderGroupPicture draws the group a step builds: the workspace as a group
+// with its lead, and one tile per member workspace under its own name. Before
+// Set it up the tiles arrive one after another; during the run each follows
+// its own line (waiting, working, made, did not finish), so the picture is
+// the run's progress; after it the picture is what was built, each tile the
+// way into its workspace. It is a list of names, read as one.
+function renderGroupPicture(doc, view, row, phase, now = Date.now()) {
+  const members = groupMembersOf(row);
+  const figure = el(doc, 'span', 'folder-agent-card__group');
+  figure.dataset.phase = phase;
+  const key = `${view.workspaceID || ''}:${row.handle}`;
+  if (phase === 'plan' && buildsNow(`${key}:${members.length}`, now)) figure.dataset.build = 'true';
+  const promote = row.actions.find(action => action.kind === 'promote');
+  const head = el(doc, 'span', 'folder-agent-card__group-head');
+  head.dataset.state = phase === 'plan' ? 'planned' : promote?.state || 'waiting';
+  const name = el(doc, 'span', 'folder-agent-card__group-name');
+  name.append(glyph(doc, 'group', 15), el(doc, 'span', '', view.workspace || 'This workspace'));
+  head.append(name, el(doc, 'span', 'folder-agent-card__group-label', 'Group'));
+  if (view.agent) {
+    const lead = el(doc, 'span', 'folder-agent-card__group-lead');
+    lead.append(glyph(doc, 'agent', 13), el(doc, 'span', '', view.agent));
+    head.append(lead);
+  }
+  const list = el(doc, 'span', 'folder-agent-card__group-members');
+  list.setAttribute('role', 'list');
+  // Once the run is over the tiles are the group's members as the host's
+  // receipt names them, each the way into its workspace: a name that was taken
+  // got another one when its workspace was made, and the receipt has it. A run
+  // saved before the receipt named them keeps its lines' names, as words.
+  const receipt = phase === 'done' ? view.setup?.receipt : null;
+  const built = receipt?.group ? receipt.members : [];
+  const shown = built.length
+    ? built.map(ref => ({
+        kind: 'member',
+        state: 'done',
+        member: ref.name,
+        name: ref.name,
+        route: ref.route
+      }))
+    : members;
+  // A run quicker than the eye makes every workspace between two looks; the
+  // tiles made since the last one still light up one after another.
+  let lit = 0;
+  shown.forEach((member, i) => {
+    const state = phase === 'plan' ? 'planned' : member.state || 'waiting';
+    const route = member.route || '';
+    const tile = el(doc, route ? 'a' : 'span', 'folder-agent-card__group-member');
+    if (route) tile.href = route;
+    const item = route ? el(doc, 'span', 'folder-agent-card__group-seat') : tile;
+    if (route) item.append(tile);
+    item.setAttribute('role', 'listitem');
+    tile.dataset.state = state;
+    if (member.kind === 'existing_member') tile.dataset.existing = 'true';
+    const seen = `${key}:${i}`;
+    if (state === 'done' && memberStates.has(seen) && memberStates.get(seen) !== 'done')
+      madeAt.set(seen, now);
+    if (phase !== 'plan') memberStates.set(seen, state);
+    const fresh = state === 'done' && now - (madeAt.get(seen) ?? -Infinity) < MADE_WINDOW_MS;
+    if (fresh) tile.dataset.fresh = 'true';
+    tile.setAttribute('style', fresh ? `--i:${i};--made:${lit++}` : `--i:${i}`);
+    tile.setAttribute('title', member.kind === 'existing_member' ? member.detail : member.name);
+    tile.append(
+      glyph(doc, state === 'done' ? 'checkMark' : 'workspace', 13),
+      el(doc, 'span', '', member.member)
+    );
+    // The tile's colour and mark carry its state for the eye; the words stay
+    // for screen readers.
+    const words =
+      member.kind === 'existing_member' && phase === 'plan'
+        ? 'already a workspace'
+        : LINE_STATE_WORDS[state];
+    if (words) tile.append(el(doc, 'span', 'visually-hidden', `, ${words}`));
+    list.append(item);
+  });
+  // The whole row lights within the beat a watched run holds its finished
+  // card before it opens the place (openFolderAgentPlace), however many.
+  if (lit > 1)
+    figure.setAttribute(
+      'style',
+      `--made-step:${Math.min(MADE_STEP_MS, Math.round(MADE_SPAN_MS / (lit - 1)))}ms`
+    );
+  figure.append(head, list);
+  // What the picture leaves out, in the host's words: more projects than one
+  // run makes, software set up when opened.
+  row.actions
+    .filter(action => action.kind === 'more_members' || action.kind === 'software_members')
+    .forEach(action =>
+      figure.append(el(doc, 'span', 'folder-agent-card__group-note', action.name))
+    );
+  return figure;
+}
+
+// renderShelfPicture draws what a chosen Home step makes, beside the group
+// picture the other shape gets: the Home and, on its shelf, the folder with a
+// mark per project it lists there. The Home's agents are in the hires block
+// under the plan. It reads as one line of words.
+function renderShelfPicture(doc, shelf) {
+  const figure = el(doc, 'span', 'folder-agent-card__shelf');
+  const head = el(doc, 'span', 'folder-agent-card__group-head');
+  const name = el(doc, 'span', 'folder-agent-card__group-name');
+  name.append(glyph(doc, SHAPE_ICONS.home, 15), el(doc, 'span', '', shelf.home));
+  head.append(
+    name,
+    el(doc, 'span', 'folder-agent-card__group-label', shelf.isNew ? 'New Home' : 'Your Home')
+  );
+  const row = el(doc, 'span', 'folder-agent-card__shelf-row');
+  const folder = el(doc, 'span', 'folder-agent-card__shelf-folder');
+  folder.append(glyph(doc, 'folder', 14), el(doc, 'span', '', shelf.folder));
+  const dots = el(doc, 'span', 'folder-agent-card__place-dots');
+  for (let i = 0; i < Math.min(shelf.count, MAX_PLACE_DOTS); i++) {
+    const dot = el(doc, 'span', 'folder-agent-card__place-dot is-lit');
+    dot.setAttribute('style', `--i:${i}`);
+    dot.setAttribute('aria-hidden', 'true');
+    dots.append(dot);
+  }
+  dots.append(
+    el(doc, 'span', 'folder-agent-card__place-count', `${shelf.count} ${shelf.noun} on its shelf`)
+  );
+  row.append(folder, dots);
+  figure.append(head, row);
+  return figure;
+}
+
+// SHAPE_KINDS are the steps that decide what the folder's workspace becomes:
+// a group with a workspace per project, or a root on a Home's shelf. Where
+// both are offered they exclude one another.
+const SHAPE_ORDER = ['group', 'home'];
+const SHAPE_KINDS = new Set(SHAPE_ORDER);
+const SHAPE_ICONS = { group: 'group', home: 'homeShelf' };
+
+// shapeChoiceOf is the pair the card draws as a choice: the chosen shape step
+// and the shape steps offered instead of it. null when the plan offers one
+// shape, or none.
+function shapeChoiceOf(steps, alternatives) {
+  const chosen = steps.find(step => step.chosen && SHAPE_KINDS.has(step.kind));
+  if (!chosen) return null;
+  const others = alternatives
+    .map(alternative => ({
+      alternative,
+      step: steps.find(step => step.handle === alternative.step)
+    }))
+    .filter(entry => entry.step && SHAPE_KINDS.has(entry.step.kind));
+  return others.length ? { chosen, others } : null;
+}
+
+// renderShapes draws the two shapes a folder of many projects can take side
+// by side, the chosen one marked, so the other is seen without opening
+// anything: each with its icon, its name and what it makes in a few words;
+// the host's line on what it gives up is its description. Pressing the other
+// takes the same path as "Use this instead": the re-plan puts it in place of
+// the chosen one and every part of the card follows. With recommend, the shape
+// in Ori's own plan carries "Recommended" whichever is chosen, so the owner
+// who tries the other still sees which one Ori would take; an agent's plan
+// says what it recommends in its own words above, so it gets no mark.
+function renderShapes(doc, choice, steps, onTick, recommend = false) {
+  const group = el(doc, 'div', 'folder-agent-card__shapes');
+  group.setAttribute('role', 'radiogroup');
+  group.setAttribute('aria-label', 'What this folder becomes');
+  const upper = words => (words ? words[0].toUpperCase() + words.slice(1) : '');
+  const option = (step, tradeoff, isChosen) => {
+    const box = el(doc, 'button', 'folder-agent-card__shape' + (isChosen ? ' is-chosen' : ''));
+    box.type = 'button';
+    box.setAttribute('role', 'radio');
+    box.setAttribute('aria-checked', isChosen ? 'true' : 'false');
+    box.dataset.shapeStep = step.handle;
+    box.dataset.shapeKind = step.kind;
+    const head = el(doc, 'span', 'folder-agent-card__shape-name');
+    head.append(
+      el(doc, 'span', 'folder-agent-card__shape-mark'),
+      glyph(doc, SHAPE_ICONS[step.kind], 16),
+      el(doc, 'span', '', upper(step.name) || step.title)
+    );
+    box.append(head);
+    const gist = step.gist || tradeoff;
+    if (gist) box.append(el(doc, 'span', 'folder-agent-card__shape-gist', gist));
+    // Under the words, so the name keeps the tile's whole width.
+    if (recommend && step.isDefault) {
+      box.dataset.recommended = 'true';
+      box.append(el(doc, 'span', 'folder-agent-card__shape-badge', 'Recommended'));
+    }
+    if (tradeoff && step.gist) box.setAttribute('title', tradeoff);
+    if (isChosen) return box;
+    // The same hook "Use this instead" carries, so whatever looks for the way
+    // to another shape finds it here.
+    box.dataset.altStep = step.handle;
+    if (onTick) box.addEventListener('click', () => onTick(step.handle, true, step.excludes));
+    else box.disabled = true;
+    return box;
+  };
+  // Each shape keeps its seat whichever is chosen, so pressing one moves the
+  // mark and not the boxes: the group first, then a Home.
+  const seat = step => [SHAPE_ORDER.indexOf(step.kind), step.handle];
+  [
+    { step: choice.chosen, tradeoff: choice.chosen.tradeoff, isChosen: true },
+    ...choice.others.map(({ alternative, step }) => ({
+      step,
+      tradeoff: alternative.tradeoff || step.tradeoff,
+      isChosen: false
+    }))
+  ]
+    .sort((a, b) => {
+      const [rankA, handleA] = seat(a.step);
+      const [rankB, handleB] = seat(b.step);
+      return rankA - rankB || handleA.localeCompare(handleB);
+    })
+    .forEach(entry => group.append(option(entry.step, entry.tradeoff, entry.isChosen)));
+  return group;
+}
+
 // Steps whose actions the owner opened stay open when the card redraws (a tick
 // box or a swap re-plans); keyed by workspace and step.
 const openActionLists = new Set();
@@ -1508,14 +1946,16 @@ let actionsSeq = 0;
 // renderOutcomes is a chosen step before Set it up: its outcome line, and
 // while some of its actions are not in it, a button that swaps the line for
 // every action in run order (FR1, FR3). Closed by default.
-function renderOutcomes(doc, view, row, shown, items, now) {
+function renderOutcomes(doc, view, row, shown, items, now, pictured = false) {
   const summary = el(doc, 'span', 'folder-agent-card__outcomes', items.join(' · '));
   // The line and its button share one row, the button wrapping below only
   // when the line leaves no room; a row of its own keeps the Home drawer's
   // broader "li > span" rule from running them into the step title.
   const line = el(doc, 'span', 'folder-agent-card__outcome-row');
-  line.append(summary);
-  if (shown.length <= items.length) return [line];
+  // A picture above the line already says the outcome: only the way to every
+  // action stays under it.
+  if (!pictured) line.append(summary);
+  if (shown.length <= items.length) return pictured ? [] : [line];
   const all = el(doc, 'span', 'folder-agent-card__actions-line');
   shown.forEach((action, k) => {
     if (k) all.append(el(doc, 'span', 'folder-agent-card__action-sep', ' · '));
@@ -1562,14 +2002,23 @@ function renderPlan(
     onTick,
     onPickFace,
     onEditHire,
+    onRename,
+    // Takes another way for a linked folder from under the one plan; the
+    // ticks (onTick) are then the plan's that follows becoming.
+    onWay,
     agentRecords,
     now = Date.now(),
-    headFirst = false
+    headFirst = false,
+    // A row drawn by the caller that runs before this plan's own steps (a
+    // linked folder becoming the work folder, renderCombined): it leads the
+    // list as step 1, and the plan's steps count on from it.
+    lead = null
   } = {}
 ) {
   const section = el(doc, 'section', 'folder-agent-card__run');
   section.dataset.phase = phase;
   const steps = plan?.steps || [];
+  const offset = lead ? 1 : 0;
   const faceForAction =
     phase === 'plan'
       ? null
@@ -1597,15 +2046,56 @@ function renderPlan(
         };
   if (plan) {
     section.dataset.planSource = plan.source;
-    // A linked folder of many projects: one host line on why it gets a place,
-    // under the agent's sentence, whoever chose the steps (PRD 31).
-    // Drawn, not told: the folder, where its projects go, and the host's
-    // sentence kept for screen readers (linked-folder-becomes-place PRD 31).
+    // A linked folder of many projects whose plan gives it a place: drawn,
+    // not told (linked-folder-becomes-place PRD 31). That step runs alone, so
+    // the picture is the whole plan: the step's title once, the workspace now
+    // and after, the rename tick and the short marks, with no one-row list and
+    // no count of steps under it. The other ways wait below it as before.
+    const placeStep =
+      phase === 'plan' && PLACE_HANDOFFS.has(plan.handoff)
+        ? steps.find(step => step.chosen && step.handle === plan.handoff)
+        : null;
+    if (placeStep) {
+      section.dataset.place = plan.handoff;
+      if (plan.source === 'agent' && plan.words) {
+        section.append(
+          el(doc, 'h4', 'folder-agent-card__heading', `${view.agent} recommends`),
+          renderWords(doc, plan)
+        );
+        if (plan.reorderNote)
+          section.append(el(doc, 'p', 'folder-agent-card__degraded', plan.reorderNote));
+      }
+      const combined = plan.handoff === 'become' && Boolean(plan.after);
+      if (combined) {
+        // One card, one press: becoming the work folder is the first step of
+        // the plan that follows it, not a card of its own.
+        section.dataset.combined = 'true';
+        section.append(
+          ...renderCombined(doc, view, plan, placeStep, {
+            selecting,
+            onTick,
+            onPickFace,
+            onEditHire,
+            onRename,
+            now
+          })
+        );
+      } else section.append(renderPlacePanel(doc, view, plan, placeStep, selecting));
+      if (plan.alternatives?.length) {
+        const take = combined ? onWay || onTick : onTick;
+        section.append(renderAlternatives(doc, plan.alternatives, steps, selecting ? take : null));
+      }
+      if (plan.excluded) section.append(el(doc, 'p', 'folder-agent-card__degraded', plan.excluded));
+      if (view.toolsSentence)
+        section.append(el(doc, 'p', 'folder-agent-card__degraded', view.toolsSentence));
+      return section;
+    }
+    // Another way chosen (the tools here): the host's line on why the folder
+    // would get a place stays, as words; a picture of the step that is not
+    // chosen would say the opposite of the plan under it.
     const placeReason =
       phase === 'plan' && plan.placeReason
-        ? plan.picture
-          ? renderPlacePicture(doc, plan.picture, plan.placeReason)
-          : el(doc, 'p', 'folder-agent-card__degraded', plan.placeReason)
+        ? el(doc, 'p', 'folder-agent-card__degraded', plan.placeReason)
         : null;
     if (plan.source === 'agent' && plan.words) {
       const verb = phase === 'plan' ? 'recommends' : 'recommended';
@@ -1616,7 +2106,8 @@ function renderPlan(
       if (plan.reorderNote)
         section.append(el(doc, 'p', 'folder-agent-card__degraded', plan.reorderNote));
     } else if (phase === 'plan') {
-      section.append(el(doc, 'h4', 'folder-agent-card__heading', 'Steps'));
+      // A plan that follows a caller's first step is headed by the caller.
+      if (!lead) section.append(el(doc, 'h4', 'folder-agent-card__heading', 'Steps'));
       if (placeReason) section.append(placeReason);
       if (plan.defaultReason)
         section.append(el(doc, 'p', 'folder-agent-card__degraded', plan.defaultReason));
@@ -1655,6 +2146,15 @@ function renderPlan(
   // optional row: it waits under "Other ways to set this up".
   const alternatives = phase === 'plan' ? plan?.alternatives || [] : [];
   const alternativeHandles = new Set(alternatives.map(alternative => alternative.step));
+  // Two shapes offered for one folder (a group, or a Home's shelf) are drawn
+  // as a choice above the plan, both in sight; only the other ways that are
+  // not a shape stay under the collapsed control.
+  const shapes = phase === 'plan' ? shapeChoiceOf(steps, alternatives) : null;
+  const otherWays = shapes
+    ? alternatives.filter(
+        alternative => !shapes.others.some(other => other.alternative === alternative)
+      )
+    : alternatives;
   const offered =
     phase === 'plan'
       ? steps.filter(step => !chosen.has(step.handle) && !alternativeHandles.has(step.handle))
@@ -1704,11 +2204,15 @@ function renderPlan(
     if (headFirst && typeof section.prepend === 'function') section.prepend(head, bar);
     startRunClock(section);
   } else {
-    let words = runHeadline(phase, done, failedAt, rows.length);
+    let words = runHeadline(phase, done, failedAt, rows.length + offset);
     const setup = view.setup;
     if (phase === 'done' && setup?.startedAt && setup?.finishedAt)
       words += ` · ${formatFolderAgentDuration(setup.finishedAt - setup.startedAt)}`;
     head.textContent = words;
+    if (shapes)
+      section.append(
+        renderShapes(doc, shapes, steps, selecting ? onTick : null, plan?.source !== 'agent')
+      );
     section.append(head);
     if (headFirst && phase !== 'plan' && typeof section.prepend === 'function')
       section.prepend(head);
@@ -1739,7 +2243,12 @@ function renderPlan(
       box.addEventListener('change', () => onTick?.(row.handle, box.checked, row.excludes));
       item.append(box);
     }
-    const mark = el(doc, 'span', 'folder-agent-card__line-mark', isChosen ? String(index + 1) : '');
+    const mark = el(
+      doc,
+      'span',
+      'folder-agent-card__line-mark',
+      isChosen ? String(index + 1 + offset) : ''
+    );
     mark.setAttribute('aria-hidden', 'true');
     const body = el(doc, 'span', 'folder-agent-card__line-body');
     // A finished run's steps collapse to their titles with their time; a
@@ -1799,46 +2308,6 @@ function renderPlan(
       const entry = (plan?.steps || []).find(step => step.handle === 'remember-folder')?.why;
       if (entry) body.append(el(doc, 'span', 'folder-agent-card__line-detail', entry));
     }
-    // Becoming a linked folder's place: one tick under the step, while it is
-    // ticked and only when the names differ, ticked by default
-    // (linked-folder-becomes-place PRD 8). The names are the host's; the press
-    // sends only whether to rename. The choice outlives the card's redraws.
-    let renameTick = null;
-    if (phase === 'plan' && isChosen && row.handle === 'become' && plan.become?.renameTo) {
-      const become = plan.become;
-      const label = el(doc, 'label', 'folder-agent-card__become-rename');
-      const box = doc.createElement('input');
-      box.type = 'checkbox';
-      box.checked = view.becomeRename !== false;
-      box.disabled = !selecting;
-      box.dataset.becomeRename = 'true';
-      box.addEventListener('change', () => {
-        view.becomeRename = box.checked;
-      });
-      const words =
-        become.managerFrom && become.managerTo
-          ? `Rename it ${become.renameTo}, and ${become.managerFrom} to ${become.managerTo}`
-          : `Rename it ${become.renameTo}`;
-      box.setAttribute('aria-label', words);
-      // "Rename" and the names it changes, old → new, as short pills.
-      const pill = (from, to) => {
-        const item = el(doc, 'span', 'folder-agent-card__rename-pill');
-        item.append(
-          el(doc, 'span', '', from),
-          glyph(doc, 'arrowRight', 12),
-          el(doc, 'strong', '', to)
-        );
-        return item;
-      };
-      label.append(
-        box,
-        el(doc, 'span', 'folder-agent-card__rename-word', 'Rename'),
-        pill(become.workspace, become.renameTo)
-      );
-      if (become.managerFrom && become.managerTo)
-        label.append(pill(become.managerFrom, become.managerTo));
-      renameTick = label;
-    }
     if (row.label) body.append(el(doc, 'span', 'folder-agent-card__tool-label', row.label));
     const installing = isChosen ? installsOf.get(row.handle) || 0 : 0;
     if (installing) {
@@ -1858,14 +2327,43 @@ function renderPlan(
       ? shown.filter(action => !['hire', 'assistant'].includes(action.kind))
       : shown;
     const outcomes = phase === 'plan' && isChosen ? outcomeItems(summaryActions) : [];
-    // A chosen place step reads as short marks, not its sentence.
-    const chips = phase === 'plan' && isChosen ? placeChips(doc, row, plan) : null;
-    if (renameTick && !chips) body.append(renameTick);
-    if (chips) {
-      body.append(chips);
-      if (renameTick) body.append(renameTick);
+    // A step that builds a group is drawn: the group and a tile per member,
+    // arriving before Set it up, following the run's lines during it, and
+    // staying as what was built after it. A run that ended keeps its lines
+    // under the picture: what failed for one that stopped, what each step
+    // did (closed) for one that finished.
+    const pictured =
+      isChosen && groupMembersOf(row).length
+        ? renderGroupPicture(doc, view, row, phase, now)
+        : null;
+    if (pictured) body.append(pictured);
+    // The other shape, drawn too while it is the plan: the Home and the folder
+    // on its shelf. The picture is the step's outcome; the way to every action
+    // stays under it, since the Home step does more than the picture shows.
+    const shelved =
+      isChosen &&
+      phase === 'plan' &&
+      Boolean(plan?.shelf) &&
+      steps.find(step => step.handle === row.handle)?.kind === 'home';
+    if (shelved) body.append(renderShelfPicture(doc, plan.shelf));
+    // Before Set it up, a step of one action whose words are its title over
+    // again is said once: the line under the title is the action's detail,
+    // which says something the title does not, or nothing.
+    const echo =
+      phase === 'plan' &&
+      shown.length === 1 &&
+      outcomes.length <= 1 &&
+      restatesTitle(row.title, outcomes[0] || shown[0].name);
+    if (pictured && (phase === 'plan' || phase === 'running')) {
+      // The picture is the step's outcome and its progress.
+    } else if (echo) {
+      if (shown[0].detail) {
+        const line = el(doc, 'span', 'folder-agent-card__outcome-row');
+        line.append(el(doc, 'span', 'folder-agent-card__outcomes', shown[0].detail));
+        body.append(line);
+      }
     } else if (outcomes.length) {
-      body.append(...renderOutcomes(doc, view, row, shown, outcomes, now));
+      body.append(...renderOutcomes(doc, view, row, shown, outcomes, now, shelved));
     } else if (shown.length) {
       const actions = el(doc, 'span', 'folder-agent-card__actions-line');
       shown.forEach((action, k) => {
@@ -1891,6 +2389,7 @@ function renderPlan(
     if (words) item.append(el(doc, 'span', 'folder-agent-card__line-state', words));
     return item;
   };
+  if (lead) list.append(lead);
   rows.forEach((row, index) => list.append(renderRow(row, index, true)));
   offered.forEach(step =>
     list.append(
@@ -1917,7 +2416,7 @@ function renderPlan(
         doc,
         'p',
         '',
-        'The Home gets access to the fed folder and lists it one level down. These choices limit only the deeper listings in this setup; existing access and shelf entries stay unchanged.'
+        `The Home gets access to ${view?.folder || 'this folder'} and lists it one level down. These choices limit only the deeper listings in this setup; existing access and shelf entries stay unchanged.`
       )
     );
     for (const branch of plan.branches) {
@@ -1954,8 +2453,8 @@ function renderPlan(
     section.append(branches);
   }
   // After the plan and before the install block: the other ways in, collapsed.
-  if (alternatives.length)
-    section.append(renderAlternatives(doc, alternatives, steps, selecting ? onTick : null));
+  if (otherWays.length)
+    section.append(renderAlternatives(doc, otherWays, steps, selecting ? onTick : null));
   // Before confirmation the team leads the plugins. Run/receipt ordering is
   // unchanged: the run's own lines say who was hired.
   if (phase === 'plan') {
@@ -1969,8 +2468,7 @@ function renderPlan(
     if (hires) section.append(hires);
   }
   if (installs.length) section.append(renderInstalls(doc, installs, lines, phase));
-  // A place's picture and chips already say nothing in the folder is touched.
-  (phase === 'plan' && plan?.picture ? [] : notes).forEach(line => {
+  notes.forEach(line => {
     const note = el(doc, 'p', 'folder-agent-card__line folder-agent-card__line--note');
     note.dataset.state = line.state || 'waiting';
     note.dataset.kind = NOTE_LINE_KIND;
@@ -2634,7 +3132,13 @@ export function renderFolderAgentReport(
   // The steps left ticked, and the plan they make: a tick asks the server
   // for the plan (and digest) with that choice.
   const selecting = Boolean(view.plan?.steps?.length) && view.actions.some(a => a.id === 'set_up');
-  const selected = new Set(view.plan?.selected || []);
+  // A linked folder whose plan makes it the work folder, with the plan that
+  // follows it in hand, is one plan under one press: the steps the owner
+  // ticks, the agents they edit and what the press confirms are that plan's.
+  // The become step is its first row and is always in.
+  const combined = () => view.plan?.handoff === 'become' && Boolean(view.plan.after);
+  const activePlan = () => (combined() ? view.plan.after : view.plan);
+  const selected = new Set(activePlan()?.selected || []);
   let planHost = null;
   let setUpButton = null;
   let planRequest = 0;
@@ -2656,7 +3160,7 @@ export function renderFolderAgentReport(
       if (faces.has(key)) entry.character = faces.get(key).character;
     });
   };
-  applyFaces(view.plan);
+  applyFaces(activePlan());
   const win = cardWindow(doc);
   let recordsReady = null;
   const agentRecords = () => (recordsReady ||= fetchAgentRecords(fetchImpl));
@@ -2676,7 +3180,7 @@ export function renderFolderAgentReport(
               .filter(record => record.appearance?.mode === 'character')
               .map(record => record.appearance.character?.catalog_id)
               .filter(Boolean);
-            (view.plan?.hires || []).forEach(other => {
+            (activePlan()?.hires || []).forEach(other => {
               if (other.name !== entry.name && other.character) taken.push(other.character);
             });
             doc.addEventListener?.('focusin', pickerFocus, true);
@@ -2734,21 +3238,26 @@ export function renderFolderAgentReport(
               .filter(record => record.appearance?.mode === 'character')
               .map(record => record.appearance.character?.catalog_id)
               .filter(Boolean);
-            (view.plan?.hires || []).forEach(other => {
+            (activePlan()?.hires || []).forEach(other => {
               if ((other.key || other.name) !== entry.key && other.character)
                 taken.push(other.character);
             });
             editor = renderHireDraftEditor(doc, {
               entry,
-              models: view.plan.hireModels,
+              models: activePlan().hireModels,
               taken: [...new Set(taken)],
               onCancel: close,
               onSave: async (choice, character) => {
                 const pending = new Map(drafts);
                 pending.set(entry.key, { ...choice, step: entry.step });
+                const asAfter = combined();
                 const { ok, payload } = await post(
                   `${folderAgentRecordPath(view)}/plan`,
-                  { selected: [...selected], ...hireDraftPayload(pending, [...selected]) },
+                  {
+                    selected: [...selected],
+                    ...hireDraftPayload(pending, [...selected]),
+                    ...(asAfter ? { after: true, rename: view.becomeRename !== false } : {})
+                  },
                   fetchImpl
                 );
                 if (!ok || !payload?.plan)
@@ -2769,7 +3278,7 @@ export function renderFolderAgentReport(
                 });
                 faces.set(entry.key, { character, step: entry.step });
                 close(false);
-                acceptPlan(plan);
+                acceptPlan(plan, asAfter);
                 Array.from(planHost?.querySelectorAll('button') || [])
                   .find(button => button.dataset.hireEdit === entry.key)
                   ?.focus?.({ preventScroll: true });
@@ -2796,52 +3305,82 @@ export function renderFolderAgentReport(
       // The owner's latest tick wins over every step it cannot run with: the
       // one it is the alternative of, and, where three exclude one another (a
       // linked folder's place, its hand-off and its tools), the others too.
-      const step = (view.plan?.steps || []).find(item => item.handle === handle);
+      const step = (activePlan()?.steps || []).find(item => item.handle === handle);
       [excludes, ...(step?.excludesAlso || [])].forEach(other => {
         if (other) selected.delete(other);
       });
     } else selected.delete(handle);
     return refreshPlan();
   };
-  const refreshPlan = async () => {
+  // Another way for a linked folder, taken from under the one plan (a
+  // workspace of its own, the tools on the folder as a link): the linked
+  // report's own plan for that way alone. Its handle may also name a step of
+  // the plan that follows becoming (the tools), so it never goes through the
+  // ticks above.
+  const onWay = (handle, checked) => (checked ? refreshPlan([handle]) : undefined);
+  // The rename tick changes the names the plan after becoming is written
+  // with, and so what the press confirms.
+  const onRename = () => (combined() ? refreshPlan() : undefined);
+  const refreshPlan = async way => {
     const request = ++planRequest;
-    const edits = hireDraftPayload(drafts, [...selected]).hire_edits;
+    const asAfter = !way && combined();
+    const chosen = way || [...selected];
+    const edits = way ? undefined : hireDraftPayload(drafts, chosen).hire_edits;
     const plan = await fetchFolderAgentPlan(
       view.workspaceID,
-      [...selected],
+      chosen,
       fetchImpl,
       edits,
-      view.link
+      view.link,
+      asAfter ? { after: true, rename: view.becomeRename !== false } : undefined
     );
     if (!plan || request !== planRequest) return;
-    acceptPlan(plan);
+    acceptPlan(plan, asAfter);
   };
-  const acceptPlan = plan => {
-    applyFaces(plan);
-    view.plan = plan;
+  const acceptPlan = (plan, asAfter = false) => {
+    if (asAfter && view.plan) view.plan = { ...view.plan, after: plan };
+    else {
+      view.plan = plan;
+      // Back on the become way: the plan that came with it was written for
+      // the rename tick ticked, which is how the tick starts.
+      if (plan.after) view.becomeRename = undefined;
+    }
+    const active = activePlan();
+    applyFaces(active);
     // The server may have set a step aside (two that cannot run together):
     // the boxes follow its choice.
     selected.clear();
-    plan.selected.forEach(handle => selected.add(handle));
+    active.selected.forEach(handle => selected.add(handle));
     if (planHost) {
       // The box the owner just ticked keeps focus through the redraw (a
       // keyboard user would otherwise be dropped on the page body).
       const focused = doc.activeElement?.dataset?.stepHandle || '';
+      const renaming = Boolean(doc.activeElement?.dataset?.becomeRename);
       // "Use this instead" is gone after the swap; focus goes to the control
       // that now holds the way the owner just left.
       const swapped = Boolean(doc.activeElement?.dataset?.altStep);
+      const swappedShape = Boolean(doc.activeElement?.dataset?.shapeStep);
       planHost.replaceChildren(
-        renderPlan(doc, view, plan, plan.lines, 'plan', {
+        renderPlan(doc, view, view.plan, view.plan.lines, 'plan', {
           selecting,
           onTick,
+          onWay,
+          onRename,
           onPickFace,
           onEditHire
         })
       );
-      if (swapped)
-        planHost
-          .querySelector?.('.folder-agent-card__alternatives-toggle')
+      if (renaming)
+        Array.from(planHost.querySelectorAll?.('input[type="checkbox"]') || [])
+          .find(box => box.dataset?.becomeRename)
           ?.focus?.({ preventScroll: true });
+      // A shape taken from the choice above the plan keeps focus on the choice,
+      // on the shape now chosen.
+      if (swapped)
+        (
+          (swappedShape && planHost.querySelector?.('.folder-agent-card__shape.is-chosen')) ||
+          planHost.querySelector?.('.folder-agent-card__alternatives-toggle')
+        )?.focus?.({ preventScroll: true });
       if (focused) {
         const again = Array.from(planHost.querySelectorAll?.('input[type="checkbox"]') || []).find(
           box => box.dataset?.stepHandle === focused
@@ -2852,10 +3391,24 @@ export function renderFolderAgentReport(
       }
     }
     if (setUpButton) {
-      setUpButton.disabled = !plan.runnable;
+      setUpButton.disabled = !active.runnable;
       // The label follows the install block (PRD FR16, FR21).
-      setUpButton.textContent = folderAgentSetUpLabel(plan);
+      setUpButton.textContent = folderAgentSetUpLabel(view.plan);
     }
+  };
+  // What Set it up carries: only the steps the owner left selected, the faces
+  // and the agents as edited. Under the one plan it is the become press that
+  // carries it, with the digest of the plan that follows.
+  const setUpExtra = () => {
+    const active = activePlan();
+    const choice = {
+      selected: [...selected],
+      hire_faces: Object.fromEntries(
+        (active?.hires || []).map(entry => [entry.key || entry.name, entry.character || ''])
+      ),
+      ...hireDraftPayload(drafts, [...selected])
+    };
+    return combined() ? { then: { plan_digest: active.digest, ...choice } } : choice;
   };
   if (!compact) card.append(el(doc, 'h3', 'folder-agent-card__title', view.title));
   // In the balloon the header names the speaker, the new lead: a report
@@ -3109,8 +3662,11 @@ export function renderFolderAgentReport(
       renderPlan(doc, view, view.plan, view.plan.lines, 'plan', {
         selecting,
         onTick,
+        onWay,
+        onRename,
         onPickFace,
-        onEditHire
+        onEditHire,
+        now
       })
     );
     card.append(planHost);
@@ -3248,25 +3804,11 @@ export function renderFolderAgentReport(
       button.dataset.folderAgentAction = action.id;
       if (action.id === 'set_up') {
         setUpButton = button;
-        button.disabled = !view.plan?.runnable;
+        button.disabled = !activePlan()?.runnable;
       }
-      button.addEventListener('click', () => {
-        // Set it up carries only the steps the owner left selected.
-        const extra =
-          action.id === 'set_up'
-            ? {
-                selected: [...selected],
-                hire_faces: Object.fromEntries(
-                  (view.plan?.hires || []).map(entry => [
-                    entry.key || entry.name,
-                    entry.character || ''
-                  ])
-                ),
-                ...hireDraftPayload(drafts, [...selected])
-              }
-            : undefined;
-        return onAction?.(action.id, button, extra);
-      });
+      button.addEventListener('click', () =>
+        onAction?.(action.id, button, action.id === 'set_up' ? setUpExtra() : undefined)
+      );
       actions.append(button);
     });
     card.append(actions);
@@ -3681,7 +4223,12 @@ function safeSourceURL(value) {
 // something other than a setup run (link-folder-look): each names its result
 // (linked-folder-becomes-place PRD 7, 21, 30).
 const HANDOFF_LABELS = {
-  become: plan => `Make ${plan?.become?.workspace || 'this workspace'} its place`,
+  // With the plan that follows it in hand, one press does both, and the button
+  // says what that plan's own button would.
+  become: plan =>
+    plan?.after
+      ? folderAgentSetUpLabel(plan.after)
+      : `Make it ${plan?.become?.workspace || 'this workspace'}'s work folder`,
   place: () => 'Create its own workspace…',
   filing: () => 'Review station build'
 };
@@ -3768,8 +4315,15 @@ function planView(plan) {
         why: String(step.why || ''),
         label: String(step.label || ''),
         chosen: Boolean(step.chosen),
+        // In Ori's own plan for the folder, whoever chose the steps shown.
+        isDefault: Boolean(step.default),
         excludes: String(step.excludes || ''),
-        excludesAlso: (Array.isArray(step.excludes_also) ? step.excludes_also : []).map(String)
+        excludesAlso: (Array.isArray(step.excludes_also) ? step.excludes_also : []).map(String),
+        // What the step makes of the folder in a few words, and what taking it
+        // gives up: the shape choice shows the first and keeps the second as
+        // its description.
+        gist: String(step.gist || ''),
+        tradeoff: String(step.tradeoff || '')
       }))
       .filter(step => step.handle),
     // The host's one line on why a linked folder of many projects gets a place
@@ -3797,7 +4351,20 @@ function planView(plan) {
           becomes: Boolean(plan.picture.becomes),
           newName: String(plan.picture.new_name || plan.picture.folder)
         }
-      : null
+      : null,
+    // A Home's shelf, drawn: the Home, the folder on it and its projects.
+    shelf: plan.shelf?.home
+      ? {
+          home: String(plan.shelf.home),
+          folder: String(plan.shelf.folder || ''),
+          count: Math.max(0, Number(plan.shelf.count) || 0),
+          noun: String(plan.shelf.noun || 'projects'),
+          isNew: Boolean(plan.shelf.new)
+        }
+      : null,
+    // The plan Set it up runs once a linked folder is the workspace's work
+    // folder: shown with the become step as one plan, confirmed by one press.
+    after: plan.after && typeof plan.after === 'object' ? planView(plan.after) : null
   };
 }
 
@@ -3807,7 +4374,10 @@ export async function fetchFolderAgentPlan(
   selected,
   fetchImpl = globalThis.fetch,
   hireEdits,
-  link = ''
+  link = '',
+  // after: the plan that follows a linked folder becoming the work folder,
+  // with the names the rename tick gives.
+  { after = false, rename = false } = {}
 ) {
   if (!workspaceID || typeof fetchImpl !== 'function') return null;
   try {
@@ -3815,7 +4385,8 @@ export async function fetchFolderAgentPlan(
       `${folderRecordBase(workspaceID, link)}/plan`,
       {
         selected,
-        ...(hireEdits && Object.keys(hireEdits).length ? { hire_edits: hireEdits } : {})
+        ...(hireEdits && Object.keys(hireEdits).length ? { hire_edits: hireEdits } : {}),
+        ...(after ? { after: true, rename: Boolean(rename) } : {})
       },
       fetchImpl
     );

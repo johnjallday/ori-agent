@@ -194,6 +194,16 @@ func (s *Service) PlanWithHiresAt(ctx context.Context, userID string, key Record
 	if err != nil {
 		return PlanView{}, err
 	}
+	state := copy.State
 	copy.State = StateReported
-	return *planViewOf(BuildPlan(copy, selected)), nil
+	view := planViewOf(BuildPlan(copy, selected))
+	if rec.Linked() && view.Handoff == HandoffBecome && (state == StateReported || state == StateKept) {
+		// Back on the become way from another: the plan that follows it comes
+		// along, as the report's own plan carries it, with the rename tick's
+		// names (the tick starts ticked whenever this way is chosen).
+		if after := s.planAfter(ctx, rec, rec.RenameTo != ""); after != nil {
+			view.After = planViewOf(*after)
+		}
+	}
+	return *view, nil
 }
