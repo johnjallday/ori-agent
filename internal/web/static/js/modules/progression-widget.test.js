@@ -549,6 +549,21 @@ test('renderQuestSections: "Milestones · N reached" comes last, the reached one
   milestoneRows[2].children[2].listeners.click();
 });
 
+test('renderQuestSections: every milestone reached leaves only "N reached · Show"', () => {
+  const doc = stubDocument();
+  const container = doc.createElement('div');
+  const status = firstsBoard();
+  status.missions.push(
+    milestone({ id: 'm1', status: 'completed', earned_craft: 10, target: 10, progress: 10 }),
+    milestone({ id: 'm2', status: 'completed' })
+  );
+  renderQuestSections(container, status, { doc, omitID: 'c' });
+  const [head, list] = container.children[1].children;
+  assert.equal(text(head.children[1]), '2 reached');
+  assert.equal(list.children.length, 1, 'no open row, only the folded line');
+  assert.equal(text(list.children[0].children[1]), '2 reached');
+});
+
 test('diffAnnouncements marks a milestone so its toast says it was reached', () => {
   const status = board([milestone({ id: 'm1', status: 'completed', title: 'Finish 10 tickets' })]);
   assert.deepEqual(diffAnnouncements(status, new Set()).newCompletions, [

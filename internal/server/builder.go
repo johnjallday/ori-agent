@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"sync/atomic"
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/actioncenterhttp"
@@ -298,8 +299,11 @@ type ServerBuilder struct {
 	weeklyFarms weeklyFarms
 	// finishedTickets keeps the count Finish 10 tickets shows, and
 	// milestoneEarned what each reached milestone paid (milestones.go).
+	// milestonesArmed is set once the startup passes have run: only then does
+	// a milestone the server observes get reached, and paid.
 	finishedTickets         finishedTickets
 	milestoneEarned         milestoneEarned
+	milestonesArmed         atomic.Bool
 	learningMissions        *learningmissions.Service
 	learningMissionsHandler *learningMissionHandler
 
@@ -876,6 +880,9 @@ func (b *ServerBuilder) createDomainFacades() {
 		handlers.WorkspaceMemory.SetRuleReview(b.reviewWorkspaceRules, b.latestReviewLook)
 		handlers.WorkspaceMemory.SetGlobalMemory(builderGlobalMemory{b: b})
 		handlers.WorkspaceMemory.SetContextFiles(b.server.memoryContext)
+		// An entry saved in the Memory station reaches Write to workspace
+		// memory (quests-milestones); the engine is read when it happens.
+		handlers.WorkspaceMemory.SetOnEntryAdded(b.memoryEntrySaved)
 	}
 	b.server.Handlers = handlers
 	b.server.workspaceSurfaceServices = b.workspaceSurfaceServices

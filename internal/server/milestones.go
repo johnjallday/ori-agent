@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"strings"
 	"sync"
 
 	"github.com/johnjallday/ori-agent/internal/economy"
@@ -20,10 +21,6 @@ type finishedTickets struct {
 	counted bool
 	count   int
 	known   bool
-	// armed is set once the startup passes have run. Before that, a count that
-	// reaches the target is left to them, so a ticket finishing during startup
-	// never pays for history (D14).
-	armed bool
 }
 
 // forget drops the kept count, so the next read counts again.
@@ -33,11 +30,162 @@ func (f *finishedTickets) forget() {
 	f.mu.Unlock()
 }
 
-// arm lets a count that reaches the target reach the milestone.
-func (f *finishedTickets) arm() {
-	f.mu.Lock()
-	f.armed = true
-	f.mu.Unlock()
+// reachMilestone completes a milestone the server observed, once the startup
+// passes have run (b.milestonesArmed). Before that, what is already there is
+// left to those passes, which mark it without paying, so a ticket finishing or
+// a list read during startup never pays for history (D14). Completing one
+// already reached does nothing.
+func (b *ServerBuilder) reachMilestone(questID string) {
+	engine := b.progressionEngine
+	if engine == nil || !b.milestonesArmed.Load() || engine.HasCompleted(questID) {
+		return
+	}
+	if engine.Complete(questID) {
+		logger.Info("Milestone reached", logger.Fields{"quest": questID})
+	}
+}
+
+// milestoneOpen reports whether a milestone is still to reach, so an observer
+// skips its reads once it is.
+func (b *ServerBuilder) milestoneOpen(questID string) bool {
+	return b.progressionEngine != nil && !b.progressionEngine.HasCompleted(questID)
+}
+
+// teamWorkspaces counts the active workspaces, not groups, holding two or more
+// agents: Add a second agent (quests-milestones). The folder store's cached
+// copies carry each workspace's agents, so nothing is read from disk.
+func teamWorkspaces(src starterWorkspaceSource) int {
+	if src == nil {
+		return 0
+	}
+	teams := 0
+	for _, ws := range src.CachedWorkspaces() {
+		if ws != nil && ws.Kind != "group" && ws.GetStatus() == workspace.StatusActive && len(ws.AgentInstances) >= 2 {
+			teams++
+		}
+	}
+	return teams
+}
+
+// observeTeamWorkspace reaches Add a second agent when a workspace holds two
+// agents. Adding an agent to a workspace publishes no event, so the list read,
+// which already reads the cached workspaces, is where it is seen.
+func (b *ServerBuilder) observeTeamWorkspace() {
+	if b.milestoneOpen(progression.SecondAgentQuestID) && teamWorkspaces(b.starterWorkspaces()) > 0 {
+		b.reachMilestone(progression.SecondAgentQuestID)
+	}
+}
+
+// watchTicketMilestones reads a ticket when one is created or saved, while Give
+// an agent a ticket or Set up a trigger or schedule is still open: a ticket
+// with an agent reaches the first, one with its schedule on the second. The
+// events name the ticket but not its agent or schedule, so the folder store,
+// which recorded both, is read for them.
+func (b *ServerBuilder) watchTicketMilestones() {
+	if b.eventBus == nil {
+		return
+	}
+	observe := func(ev workspace.Event) {
+		delegate := b.milestoneOpen(progression.DelegateQuestID)
+		trigger := b.milestoneOpen(progression.CreateTriggerQuestID)
+		if !delegate && !trigger {
+			return
+		}
+		task := b.eventTicket(ev)
+		if task == nil {
+			return
+		}
+		if delegate && progression.IsAgentAssignee(task.To) {
+			b.reachMilestone(progression.DelegateQuestID)
+		}
+		if trigger && task.ScheduleEnabled && task.Schedule != nil {
+			b.reachMilestone(progression.CreateTriggerQuestID)
+		}
+	}
+	for _, eventType := range []workspace.EventType{workspace.EventTaskCreated, workspace.EventTicketCreated, workspace.EventTicketUpdated} {
+		b.eventBus.SubscribeToEventType(eventType, observe)
+	}
+}
+
+// eventTicket reads the ticket an event names from the folder store, or nil.
+func (b *ServerBuilder) eventTicket(ev workspace.Event) *workspace.Task {
+	src := b.starterWorkspaces()
+	if src == nil || strings.TrimSpace(ev.WorkspaceID) == "" {
+		return nil
+	}
+	taskID, _ := ev.Data["task_id"].(string)
+	if strings.TrimSpace(taskID) == "" {
+		taskID, _ = ev.Data["ticket_id"].(string)
+	}
+	if strings.TrimSpace(taskID) == "" {
+		return nil
+	}
+	ws, err := src.Get(ev.WorkspaceID)
+	if err != nil || ws == nil {
+		return nil
+	}
+	task, err := ws.GetTask(strings.TrimSpace(taskID))
+	if err != nil {
+		return nil
+	}
+	return task
+}
+
+// memoryEntrySaved reaches Write to workspace memory when an entry is saved in
+// a workspace's Memory station. An agent's memory write in a ticket run is
+// matched by the engine from its tool result.
+func (b *ServerBuilder) memoryEntrySaved(string) {
+	b.reachMilestone(progression.MemoryQuestID)
+}
+
+// milestoneEvidence is what the startup passes read to mark the milestones an
+// install had already reached when milestones started paying, without paying
+// them (D14, FR44). It reads every workspace's tickets and memory from disk,
+// once, in the one-time passes.
+type milestoneEvidence struct {
+	finished, agentDone, scheduled, memory int
+}
+
+func (b *ServerBuilder) scanMilestoneEvidence() milestoneEvidence {
+	var evidence milestoneEvidence
+	if b == nil || b.workspaceStore == nil {
+		return evidence
+	}
+	active, err := b.workspaceStore.ListActive()
+	if err != nil {
+		return evidence
+	}
+	var memory *workspace.MemoryStore
+	if b.workspaceFileStore != nil {
+		memory = workspace.NewMemoryStore(b.workspaceFileStore)
+	}
+	for _, lean := range active {
+		if lean == nil {
+			continue
+		}
+		ws, err := b.workspaceStore.Get(lean.ID)
+		if err != nil || ws == nil {
+			continue
+		}
+		for i := range ws.Tasks {
+			task := &ws.Tasks[i]
+			if task.Status == workspace.TaskStatusCompleted {
+				evidence.finished++
+				if progression.IsAgentAssignee(task.To) {
+					evidence.agentDone++
+				}
+			}
+			if task.ScheduleEnabled && task.Schedule != nil {
+				evidence.scheduled++
+			}
+		}
+		if memory != nil {
+			if doc, err := memory.Read(ws.ID); err == nil && len(doc.Entries()) > 0 {
+				evidence.memory++
+			}
+		}
+	}
+	return evidence
 }
 
 // countFinishedTickets counts the tickets whose status is completed in every
@@ -70,10 +218,9 @@ func (b *ServerBuilder) finishedTicketCount() (int, bool) {
 	}
 	count, known := b.countFinishedTickets()
 	f.count, f.known, f.counted = count, known, true
-	armed := f.armed
 	f.mu.Unlock()
 
-	if armed && known && b.progressionEngine != nil {
+	if b.milestonesArmed.Load() && known && b.progressionEngine != nil {
 		if b.progressionEngine.ReachMilestone(progression.FinishTenTicketsQuestID, count) {
 			logger.Info("Milestone reached", logger.Fields{"quest": progression.FinishTenTicketsQuestID, "tickets": count})
 		}

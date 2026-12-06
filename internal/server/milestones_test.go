@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -172,6 +173,161 @@ func TestFinishTenTickets_RealServerUpgradePastTenPaysNothing(t *testing.T) {
 	}
 	if got := craftBalance(t, builder); got != before {
 		t.Fatalf("Craft moved from %d to %d", before, got)
+	}
+}
+
+// saveTeam saves a workspace holding the named agents and the given tickets.
+func saveTeam(t *testing.T, builder *ServerBuilder, id string, agents []string, tasks ...workspace.Task) {
+	t.Helper()
+	ws := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: id})
+	ws.ID, ws.FolderSlug, ws.OwnerUserID = id, id, "local"
+	for i, name := range agents {
+		ws.AgentInstances = append(ws.AgentInstances, workspace.AgentInstance{ID: name, Name: name, NodeID: name, EntryPoint: i == 0})
+	}
+	for i := range tasks {
+		tasks[i].WorkspaceID = id
+	}
+	ws.Tasks = tasks
+	if err := builder.workspaceStore.Save(ws); err != nil {
+		t.Fatalf("save workspace: %v", err)
+	}
+}
+
+func waitForReached(t *testing.T, builder *ServerBuilder, questID string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !builder.progressionEngine.HasCompleted(questID) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s was never reached", questID)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func paidFor(t *testing.T, builder *ServerBuilder, questID string) int64 {
+	t.Helper()
+	amount, ok, err := builder.economyStore.EntryAmount(context.Background(), economy.ResourceCraft, economy.RefKindQuest, questID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok {
+		return 0
+	}
+	return amount
+}
+
+// The recorded milestones whose action publishes no event of their own are
+// reached on the real server from what Ori records (quests-milestones 2.0):
+// two agents in one workspace, a ticket created with its agent or its schedule,
+// an entry saved in the Memory station. Each pays 5 Craft once.
+func TestRecordedMilestones_RealServerReachesWhatPublishesNoEvent(t *testing.T) {
+	builder, handler := newDailyBriefTestServer(t)
+
+	// One agent in a workspace is not a team.
+	saveTeam(t, builder, "team", []string{"Lead"})
+	if row := missionIn(getProgression(t, handler), progression.SecondAgentQuestID); row == nil || row.Status != progression.StatusAvailable ||
+		row.RewardCraft != economy.CraftPerMilestone || row.Section != progression.SectionMilestones {
+		t.Fatalf("with one agent: %+v", row)
+	}
+	// A second agent: the next list read sees it, reaches it and shows what it paid.
+	saveTeam(t, builder, "team", []string{"Lead", "Writer"})
+	row := missionIn(getProgression(t, handler), progression.SecondAgentQuestID)
+	if row == nil || row.Status != progression.StatusCompleted || row.EarnedCraft != economy.CraftPerMilestone {
+		t.Fatalf("with two agents: %+v", row)
+	}
+	getProgression(t, handler)
+	if got := paidFor(t, builder, progression.SecondAgentQuestID); got != economy.CraftPerMilestone {
+		t.Fatalf("Add a second agent paid %d", got)
+	}
+
+	// A ticket the ticket service created with its agent and its schedule.
+	saveTeam(t, builder, "team", []string{"Lead", "Writer"}, workspace.Task{
+		ID: "digest", Description: "Morning digest", To: "Writer", Status: workspace.TaskStatusPending,
+		Schedule:        &workspace.ScheduleConfig{Type: workspace.ScheduleDaily, TimeOfDay: "08:00"},
+		ScheduleEnabled: true,
+	})
+	builder.eventBus.Publish(workspace.NewTaskEvent(workspace.EventTicketCreated, "team", "digest", "", map[string]any{"ticket_id": "digest"}))
+	waitForReached(t, builder, progression.DelegateQuestID)
+	waitForReached(t, builder, progression.CreateTriggerQuestID)
+
+	// An entry saved in the Memory station.
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/workspaces/team/memory/entries", strings.NewReader(`{"text":"Reviews go out on Fridays","type":"fact"}`))
+	req.Header.Set("Content-Type", "application/json")
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("memory entry = %d %s", rec.Code, rec.Body.String())
+	}
+	if !builder.progressionEngine.HasCompleted(progression.MemoryQuestID) {
+		t.Fatal("an entry saved in the Memory station did not reach Write to workspace memory")
+	}
+	for _, id := range []string{progression.DelegateQuestID, progression.CreateTriggerQuestID, progression.MemoryQuestID} {
+		if got := paidFor(t, builder, id); got != economy.CraftPerMilestone {
+			t.Fatalf("%s paid %d, want %d", id, got, economy.CraftPerMilestone)
+		}
+	}
+
+	// Doing them again pays nothing more.
+	before := craftBalance(t, builder)
+	builder.eventBus.Publish(workspace.NewTaskEvent(workspace.EventTicketUpdated, "team", "digest", "", nil))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/workspaces/team/memory/entries", strings.NewReader(`{"text":"A second fact"}`)))
+	time.Sleep(100 * time.Millisecond)
+	getProgression(t, handler)
+	if got := craftBalance(t, builder); got != before {
+		t.Fatalf("repeating reached milestones moved Craft from %d to %d", before, got)
+	}
+}
+
+// An existing profile that had already done the recorded actions shows them
+// reached when milestones ship and is paid nothing for them (D14, FR44): two
+// agents in a workspace, a ticket an agent finished, a scheduled ticket and a
+// memory entry, all found by the one-time startup pass.
+func TestRecordedMilestones_RealServerUpgradeShowsThePastReachedUnpaid(t *testing.T) {
+	builder, _ := newDailyBriefTestServer(t)
+	saveTeam(t, builder, "team", []string{"Lead", "Writer"},
+		workspace.Task{ID: "done", Description: "Finished", To: "Writer", Status: workspace.TaskStatusCompleted},
+		workspace.Task{
+			ID: "digest", Description: "Morning digest", To: "Writer", Status: workspace.TaskStatusPending,
+			Schedule:        &workspace.ScheduleConfig{Type: workspace.ScheduleDaily, TimeOfDay: "08:00"},
+			ScheduleEnabled: true,
+		})
+	if err := workspace.NewMemoryStore(builder.workspaceFileStore).Append("team", workspace.MemoryEntry{
+		Type: "fact", Date: "2026-11-02", Provenance: "user", Text: "Reviews go out on Fridays",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// The install as it was before this shipped.
+	state := builder.onboardingMgr.GetProgression()
+	delete(state.Reconciled, milestonesReconcileKey)
+	for _, id := range progression.RecordedMilestoneIDs() {
+		delete(state.CompletedQuests, id)
+	}
+	if err := builder.onboardingMgr.SetProgression(state); err != nil {
+		t.Fatal(err)
+	}
+	before := craftBalance(t, builder)
+
+	builder.milestonesArmed.Store(false)
+	builder.finishedTickets = finishedTickets{}
+	builder.initializeProgression()
+	builder.completeProgressionWiring()
+
+	reached := []string{progression.SecondAgentQuestID, progression.DelegateQuestID, "t3-agent-task-done", progression.CreateTriggerQuestID, progression.MemoryQuestID}
+	for _, id := range reached {
+		if !builder.progressionEngine.HasCompleted(id) {
+			t.Fatalf("%s was not marked reached from what the install already had", id)
+		}
+		if got := paidFor(t, builder, id); got != 0 {
+			t.Fatalf("%s was paid %d for the past", id, got)
+		}
+	}
+	// What the install had not done stays open.
+	if builder.progressionEngine.HasCompleted("t4-enable-skill") {
+		t.Fatal("Enable a skill was marked with no skill bound")
+	}
+	if got := craftBalance(t, builder); got != before {
+		t.Fatalf("the upgrade moved Craft from %d to %d", before, got)
 	}
 }
 

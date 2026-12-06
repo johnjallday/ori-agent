@@ -89,6 +89,9 @@ type Snapshot struct {
 	// workspace. Ten or more marks Finish 10 tickets reached without paying
 	// (quests-milestones D14).
 	FinishedTickets int
+	// TeamWorkspaces counts active workspaces, not groups, that hold two or more
+	// agents: Add a second agent already reached.
+	TeamWorkspaces int
 }
 
 // Scanner produces a Snapshot of existing state for the backfill scan. The

@@ -1,5 +1,11 @@
 package progression
 
+import (
+	"strings"
+
+	ws "github.com/johnjallday/ori-agent/internal/workspace"
+)
+
 // SectionMilestones holds the quests that are reached once and stay reached:
 // "Milestones" (quests-milestones FR40, FR41).
 const SectionMilestones QuestSection = "milestones"
@@ -8,6 +14,89 @@ const SectionMilestones QuestSection = "milestones"
 // finished tickets, counted from what Ori already records about them (D13).
 // Never change it once shipped: its completion and its Craft are keyed on it.
 const FinishTenTicketsQuestID = "ms-finish-ten-tickets"
+
+// RecordedMilestoneIDs are the later tiers' objectives shown as milestones, in
+// list order: actions Ori already records, each reached once (D13, FR43). They
+// keep their tier IDs, so a completion recorded before milestones existed
+// shows them reached.
+func RecordedMilestoneIDs() []string {
+	return []string{
+		"t3-second-agent", "t3-delegate", "t3-agent-task-done",
+		"t4-enable-skill", "t4-connect-mcp", "t4-tool-task",
+		"t5-create-trigger", "t5-unattended-run",
+		"t6-orchestrate", "t6-memory",
+	}
+}
+
+// SecondAgentQuestID is Add a second agent: a workspace holding two agents, a
+// team rather than a soloist. Adding an agent to a workspace publishes no
+// event, so the server observes it from the workspaces it already keeps.
+const SecondAgentQuestID = "t3-second-agent"
+
+// DelegateQuestID is Give an agent a ticket, and CreateTriggerQuestID is Set up
+// a trigger or schedule. A ticket created with its agent or its schedule is
+// observed by the server, which reads the ticket the event names.
+const (
+	DelegateQuestID      = "t3-delegate"
+	CreateTriggerQuestID = "t5-create-trigger"
+	// MemoryQuestID is Write to workspace memory. An entry saved in the Memory
+	// station is observed by the server where it is saved.
+	MemoryQuestID = "t6-memory"
+)
+
+// dataBool reads a boolean field from an event's data payload.
+func dataBool(ev ws.Event, key string) bool {
+	if ev.Data == nil {
+		return false
+	}
+	v, _ := ev.Data[key].(bool)
+	return v
+}
+
+// isTaskUpdate reports whether an event is a ticket's fields saved through the
+// ticket update endpoint: a workspace.updated whose update_type is task_update.
+func isTaskUpdate(ev ws.Event) bool {
+	return ev.Type == ws.EventWorkspaceUpdated && dataString(ev, "update_type") == "task_update"
+}
+
+// IsAgentAssignee reports whether a ticket's "to" names an agent: not empty and
+// not the "unassigned" placeholder.
+func IsAgentAssignee(to string) bool {
+	to = strings.TrimSpace(to)
+	return to != "" && !strings.EqualFold(to, "unassigned")
+}
+
+// isTicketAssigned reports whether an event is a ticket given to an agent
+// through the ticket update endpoint.
+func isTicketAssigned(ev ws.Event) bool {
+	return isTaskUpdate(ev) && IsAgentAssignee(dataString(ev, "to"))
+}
+
+// isTicketScheduleEnabled reports whether an event is a schedule turned on for
+// a ticket through the ticket update endpoint.
+func isTicketScheduleEnabled(ev ws.Event) bool {
+	return isTaskUpdate(ev) && dataBool(ev, "schedule_enabled")
+}
+
+// isMultiAgentRun reports whether an event is the planner choosing a
+// multi-agent run, or a coordinator delegating part of a ticket to another
+// agent with its delegate_task tool.
+func isMultiAgentRun(ev ws.Event) bool {
+	switch ev.Type {
+	case ws.EventPlannerDecision:
+		return dataBool(ev, "multi_agent")
+	case ws.EventTaskToolCall:
+		return dataString(ev, "tool_name") == "delegate_task"
+	default:
+		return false
+	}
+}
+
+// isMemoryWritten reports whether an event is an agent's successful
+// memory_write in a ticket run.
+func isMemoryWritten(ev ws.Event) bool {
+	return ev.Type == ws.EventTaskToolResult && dataString(ev, "tool_name") == "memory_write" && dataBool(ev, "success")
+}
 
 // FinishTenTicketsTarget is how many finished tickets reach Finish 10 tickets.
 // One threshold in this version (D15).
@@ -41,7 +130,7 @@ func finishedTicketsCount(ctx MissionContext) (int, bool) {
 // finishTenTickets is the counted milestone's quest.
 func finishTenTickets() Quest {
 	return Quest{
-		ID: FinishTenTicketsQuestID, Order: 1,
+		ID: FinishTenTicketsQuestID, Order: 1, Section: SectionMilestones,
 		Milestone: &MilestoneGoal{Target: FinishTenTicketsTarget, Count: finishedTicketsCount},
 		Title:     "Finish 10 tickets",
 		Why:       "Ten tickets finished, in any workspace.",

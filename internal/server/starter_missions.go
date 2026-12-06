@@ -104,6 +104,10 @@ func (b *ServerBuilder) starterMissionContext() progression.MissionContext {
 	if b.finishTenTicketsOpen() {
 		mission.FinishedTickets, mission.FinishedTicketsKnown = b.finishedTicketCount()
 	}
+	// Add a second agent is seen here: adding an agent to a workspace publishes
+	// nothing, and the cached workspaces say it. Before the "Earned" read below,
+	// so a milestone reached now shows what it paid.
+	b.observeTeamWorkspace()
 	// What each reached milestone paid, for "Earned +N" on its row.
 	mission.MilestoneEarned = b.milestoneEarnedContext(ctx)
 

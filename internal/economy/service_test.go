@@ -579,13 +579,13 @@ func TestAStarterQuestPaysOnlyOnce(t *testing.T) {
 	}
 }
 
-// Only the early quests pay. Later tiers are past the cold-start wall and the
-// user is earning normally by then.
-func TestOnlyEarlyQuestsPay(t *testing.T) {
+// Only a quest in the Quests list pays: a first or a milestone. The retired
+// early objectives still record what the user did, but mint nothing.
+func TestOnlyQuestsInTheListPay(t *testing.T) {
 	ctx := context.Background()
 	service, _, _ := newService(t)
 
-	for _, questID := range []string{"t3-second-agent", "t5-create-trigger", "t6-memory", "", "made-up"} {
+	for _, questID := range []string{"t1-first-message", "t2-run-task", "t2-create-note", "", "made-up"} {
 		awarded, ok := service.AwardQuestCraft(ctx, questID)
 		if ok || awarded != 0 {
 			t.Fatalf("quest %q awarded %d, want nothing", questID, awarded)
@@ -711,7 +711,7 @@ func TestQuestCraftCoversBothKinds(t *testing.T) {
 	if amount, ok := QuestCraft(" week-finish-two-tickets "); !ok || amount != CraftPerWeeklyQuest {
 		t.Fatalf("a weekly quest shows %d, %v", amount, ok)
 	}
-	if _, ok := QuestCraft("t4-enable-skill"); ok {
+	if _, ok := QuestCraft("t1-first-message"); ok {
 		t.Fatal("a retired quest shows a reward")
 	}
 	for questID := range weeklyQuests {
@@ -763,6 +763,9 @@ func TestQuestCraftCoversMilestones(t *testing.T) {
 	if amount, ok := QuestCraft("ms-finish-ten-tickets"); !ok || amount != CraftPerCountedMilestone {
 		t.Fatalf("the counted milestone shows %d, %v", amount, ok)
 	}
+	if amount, ok := QuestCraft("t3-second-agent"); !ok || amount != CraftPerMilestone {
+		t.Fatalf("a recorded milestone shows %d, %v", amount, ok)
+	}
 	for questID := range milestones {
 		if _, starter := starterQuests[questID]; starter {
 			t.Fatalf("%s is both a first and a milestone", questID)
@@ -770,6 +773,15 @@ func TestQuestCraftCoversMilestones(t *testing.T) {
 		if _, weekly := weeklyQuests[questID]; weekly {
 			t.Fatalf("%s is both a weekly quest and a milestone", questID)
 		}
+	}
+}
+
+// The milestones' payout is pinned so a change to it is always a decision (D13:
+// ten recorded actions at 5 Craft and Finish 10 tickets at 10, 60 in all).
+func TestMilestoneTotalIsPinned(t *testing.T) {
+	const want int64 = 60
+	if got := MilestoneTotal(); got != want {
+		t.Fatalf("milestones pay %d in all, pinned at %d", got, want)
 	}
 }
 

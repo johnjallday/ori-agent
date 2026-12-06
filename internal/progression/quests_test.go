@@ -172,7 +172,8 @@ func TestPersonalAssistantGraph_Shape(t *testing.T) {
 			// A milestone is shown in its own section, never locked, put off or
 			// weekly, and an install that already reached it is marked from the
 			// snapshot (quests-milestones FR40, D14).
-			if q.Retired || q.Order < 1 || q.LockedUntil != "" || q.Optional || q.Weekly != nil || q.Satisfied == nil {
+			if q.Retired || q.Order < 1 || q.LockedUntil != "" || q.Optional || q.Weekly != nil ||
+				(q.Milestone.CountsUp() && q.Satisfied == nil) || q.Section != SectionMilestones {
 				t.Fatalf("milestone %s = %+v", q.ID, q)
 			}
 			continue
@@ -224,6 +225,7 @@ func TestPersonalAssistantGraph_RetiredQuestsKeepHistoryWithoutMissionsOrRewards
 		}
 	}
 	want := []string{MeetAssistantQuestID, SecondBrainQuestID, ShowFolderQuestID, FolderFirstLookQuestID, ConnectSourceQuestID, FirstBriefQuestID, CaptureFirstNoteQuestID, SaveFirstJournalQuestID, GiveProjectQuestID, ScanRecentAppsQuestID, AddWeatherQuestID, ReadThreeBriefsQuestID, FinishTwoTicketsQuestID, ReviewFarmResultsQuestID, FinishTenTicketsQuestID}
+	want = append(want, RecordedMilestoneIDs()...)
 	if strings.Join(visible, ",") != strings.Join(want, ",") {
 		t.Fatalf("visible quests = %v, want %v", visible, want)
 	}

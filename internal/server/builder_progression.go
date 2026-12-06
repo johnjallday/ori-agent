@@ -496,11 +496,16 @@ func (b *ServerBuilder) completeProgressionWiring() {
 	// paid; it is not a timer and grants nothing that was not earned.
 	engine.SettleWeekly()
 
-	// Finish 10 tickets is reached from the count from here on, now that the
-	// passes above have marked an install already past ten without paying it
-	// (quests-milestones D14). Each ticket finished or deleted counts again.
-	b.finishedTickets.arm()
+	// The milestones the server observes are reached from here on, now that the
+	// passes above have marked what an install had already reached without
+	// paying it (quests-milestones D14): Finish 10 tickets from the count, which
+	// each ticket finished or deleted counts again; Give an agent a ticket and
+	// Set up a trigger or schedule from the ticket an event names; Add a second
+	// agent from the workspaces the list reads, here and on every read.
+	b.milestonesArmed.Store(true)
 	b.watchFinishedTickets()
+	b.watchTicketMilestones()
+	b.observeTeamWorkspace()
 }
 
 // scanProgression gathers a best-effort Snapshot of existing state for the
@@ -573,10 +578,17 @@ func (b *ServerBuilder) scanProgression() progression.Snapshot {
 		snap.BriefWeatherOn = weather.Enabled
 	}
 
-	// Finish 10 tickets: the tickets already finished. This reads every
-	// workspace's tickets, which is why it is here, in the one-time passes,
-	// and kept rather than repeated on the list's poll.
-	snap.FinishedTickets, _ = b.countFinishedTickets()
+	// The milestones already reached (quests-milestones D14): finished tickets,
+	// tickets an agent finished, scheduled tickets and workspace memory. This
+	// reads every workspace's tickets and memory, which is why it is here, in
+	// the one-time passes, and never on the list's poll. Two agents in one
+	// workspace come from the cached workspaces.
+	evidence := b.scanMilestoneEvidence()
+	snap.FinishedTickets = evidence.finished
+	snap.AgentTasksDone = evidence.agentDone
+	snap.ScheduledTasks = evidence.scheduled
+	snap.MemoryWrites = evidence.memory
+	snap.TeamWorkspaces = teamWorkspaces(b.starterWorkspaces())
 
 	// Connect your second brain: a notes folder is already connected.
 	if b.personalAssistantSecondBrain != nil {

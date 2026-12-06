@@ -1,8 +1,11 @@
 package progression
 
 import (
+	"strings"
 	"testing"
 	"time"
+
+	ws "github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 // milestoneEngine is the personal-assistant graph with the finished-ticket count
@@ -177,6 +180,124 @@ func TestMilestones_ShowWhatTheyPaid(t *testing.T) {
 	earned[FinishTenTicketsQuestID] = 10
 	if row := milestoneRow(t, engine.Status(), FinishTenTicketsQuestID); row.EarnedCraft != 10 {
 		t.Fatalf("a paid milestone shows earned %d", row.EarnedCraft)
+	}
+}
+
+// The ten actions Ori records for its retired tiers are milestones, in list
+// order after Finish 10 tickets, under their own IDs (FR43).
+func TestRecordedMilestones_FollowFinishTenTicketsInOrder(t *testing.T) {
+	tickets, unknown := 0, false
+	engine, _ := milestoneEngine(t, &fakeStore{}, &tickets, &unknown, nil)
+	var got []string
+	for _, q := range engine.Status().Missions {
+		if q.Section == SectionMilestones {
+			got = append(got, q.ID)
+			if q.Status != StatusAvailable || q.Locked || q.Target != 0 && q.ID != FinishTenTicketsQuestID {
+				t.Fatalf("milestone %s on a fresh install = %+v", q.ID, q)
+			}
+		}
+	}
+	want := append([]string{FinishTenTicketsQuestID}, RecordedMilestoneIDs()...)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("milestones = %v, want %v", got, want)
+	}
+}
+
+// A recorded milestone completed before milestones shipped shows reached and is
+// never paid: the engine fires nothing for a completion it already has (D14).
+// One reached from now on fires the completion once, however often the action
+// is repeated (FR40).
+func TestRecordedMilestones_PastShowsReachedAndOnlyNewPaysOnce(t *testing.T) {
+	store := &fakeStore{}
+	store.state.CompletedQuests = map[string]time.Time{"t4-enable-skill": time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)}
+	tickets, unknown := 0, false
+	engine, completed := milestoneEngine(t, store, &tickets, &unknown, nil)
+
+	skill := ws.Event{Type: ws.EventWorkspaceUpdated, Data: map[string]any{"action": "skill_binding_created"}}
+	mcp := ws.Event{Type: ws.EventWorkspaceUpdated, Data: map[string]any{"action": "mcp_binding_created"}}
+	for range 2 {
+		engine.HandleEvent(skill)
+		engine.HandleEvent(mcp)
+	}
+	if strings.Join(*completed, ",") != "t4-connect-mcp" {
+		t.Fatalf("live completions = %v, want only the new milestone, once", *completed)
+	}
+	status := engine.Status()
+	for _, id := range []string{"t4-enable-skill", "t4-connect-mcp"} {
+		if row := milestoneRow(t, status, id); row.Status != StatusCompleted {
+			t.Fatalf("%s = %+v, want reached", id, row)
+		}
+	}
+	// Neither counts as a first.
+	if status.CompletedCount != 0 {
+		t.Fatalf("firsts completed = %d", status.CompletedCount)
+	}
+}
+
+// The repaired matches read only signals Ori already publishes: a ticket given
+// an agent or a schedule through the ticket update, the planner choosing a
+// multi-agent run or a coordinator's delegate_task, and an agent's successful
+// memory_write.
+func TestRecordedMilestones_RepairedMatches(t *testing.T) {
+	update := func(data map[string]any) ws.Event {
+		data["update_type"] = "task_update"
+		return ws.Event{Type: ws.EventWorkspaceUpdated, Data: data}
+	}
+	cases := []struct {
+		name  string
+		match func(ws.Event) bool
+		yes   []ws.Event
+		no    []ws.Event
+	}{
+		{"assigned", isTicketAssigned,
+			[]ws.Event{update(map[string]any{"to": "Writer"})},
+			[]ws.Event{update(map[string]any{"to": ""}), update(map[string]any{"to": "unassigned"}), update(map[string]any{"priority": 2}),
+				{Type: ws.EventWorkspaceUpdated, Data: map[string]any{"to": "Writer"}}}},
+		{"scheduled", isTicketScheduleEnabled,
+			[]ws.Event{update(map[string]any{"schedule_enabled": true})},
+			[]ws.Event{update(map[string]any{"schedule_enabled": false}), update(map[string]any{"schedule_enabled": "true"})}},
+		{"multi-agent", isMultiAgentRun,
+			[]ws.Event{{Type: ws.EventPlannerDecision, Data: map[string]any{"multi_agent": true}},
+				{Type: ws.EventTaskToolCall, Data: map[string]any{"tool_name": "delegate_task"}}},
+			[]ws.Event{{Type: ws.EventPlannerDecision, Data: map[string]any{"multi_agent": false}},
+				{Type: ws.EventTaskToolCall, Data: map[string]any{"tool_name": "read_notes"}}}},
+		{"memory", isMemoryWritten,
+			[]ws.Event{{Type: ws.EventTaskToolResult, Data: map[string]any{"tool_name": "memory_write", "success": true}}},
+			[]ws.Event{{Type: ws.EventTaskToolResult, Data: map[string]any{"tool_name": "memory_write", "success": false}},
+				{Type: ws.EventTaskToolCall, Data: map[string]any{"tool_name": "memory_write"}}}},
+	}
+	for _, tc := range cases {
+		for i, ev := range tc.yes {
+			if !tc.match(ev) {
+				t.Fatalf("%s: case %d did not match %+v", tc.name, i, ev)
+			}
+		}
+		for i, ev := range tc.no {
+			if tc.match(ev) {
+				t.Fatalf("%s: refused case %d matched %+v", tc.name, i, ev)
+			}
+		}
+	}
+}
+
+// Add a second agent means two agents in one workspace, not two agent
+// profiles: the assistant and a workspace's manager are profiles a fresh
+// install has without adding anyone.
+func TestSecondAgent_IsATeamNotAProfileCount(t *testing.T) {
+	var second Quest
+	for _, q := range PersonalAssistantGraph().Quests {
+		if q.ID == SecondAgentQuestID {
+			second = q
+		}
+	}
+	if second.Milestone == nil || second.Satisfied == nil {
+		t.Fatalf("Add a second agent = %+v", second)
+	}
+	if second.Satisfied(Snapshot{Agents: 5}) {
+		t.Fatal("five agent profiles reached it with no workspace holding two")
+	}
+	if !second.Satisfied(Snapshot{TeamWorkspaces: 1}) {
+		t.Fatal("a workspace with two agents did not reach it")
 	}
 }
 

@@ -126,6 +126,10 @@ func WeeklyQuestTotal() int64 {
 // (quests-milestones D13).
 const CraftPerCountedMilestone int64 = 10
 
+// CraftPerMilestone is what every other milestone pays when reached, once: one
+// of the actions Ori already records (D13).
+const CraftPerMilestone int64 = 5
+
 // milestones are the quests in the Quests list's "Milestones" section, by quest
 // id, and what each pays when reached, once for ever (D13). A milestone
 // reached before it paid is never paid for the past (D14): the progression
@@ -133,6 +137,16 @@ const CraftPerCountedMilestone int64 = 10
 // internal/progression.
 var milestones = map[string]int64{
 	"ms-finish-ten-tickets": CraftPerCountedMilestone,
+	"t3-second-agent":       CraftPerMilestone,
+	"t3-delegate":           CraftPerMilestone,
+	"t3-agent-task-done":    CraftPerMilestone,
+	"t4-enable-skill":       CraftPerMilestone,
+	"t4-connect-mcp":        CraftPerMilestone,
+	"t4-tool-task":          CraftPerMilestone,
+	"t5-create-trigger":     CraftPerMilestone,
+	"t5-unattended-run":     CraftPerMilestone,
+	"t6-orchestrate":        CraftPerMilestone,
+	"t6-memory":             CraftPerMilestone,
 }
 
 // MilestoneCraft reports what reaching a milestone pays, and whether it is one.
