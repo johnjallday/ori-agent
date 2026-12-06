@@ -295,7 +295,11 @@ type ServerBuilder struct {
 	progressionNow func() time.Time
 	// weeklyFarms keeps, briefly, what Review a Farm's results read about the
 	// person's Farms (weekly_farms.go).
-	weeklyFarms             weeklyFarms
+	weeklyFarms weeklyFarms
+	// finishedTickets keeps the count Finish 10 tickets shows, and
+	// milestoneEarned what each reached milestone paid (milestones.go).
+	finishedTickets         finishedTickets
+	milestoneEarned         milestoneEarned
 	learningMissions        *learningmissions.Service
 	learningMissionsHandler *learningMissionHandler
 

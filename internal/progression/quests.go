@@ -168,6 +168,16 @@ type MissionContext struct {
 	// FarmResultURL opens the results of a Farm that has something new to open,
 	// or is "" when no Farm has. The server builds it from the Farm's workspace.
 	FarmResultURL string
+	// FinishedTickets is how many tickets are finished, across every active
+	// workspace, for Finish 10 tickets; FinishedTicketsKnown is false when the
+	// count could not be read, and the row then shows no count. The server
+	// keeps the count rather than reading every workspace on each poll, and
+	// skips it once the milestone is reached.
+	FinishedTickets      int
+	FinishedTicketsKnown bool
+	// MilestoneEarned is the Craft each reached milestone actually paid, by
+	// quest ID. A milestone reached before milestones paid is absent (D14).
+	MilestoneEarned map[string]int64
 }
 
 // hqQuestsLink opens the HQ's Quests panel on path, or is "" without an HQ.
@@ -339,6 +349,11 @@ type Quest struct {
 	// the "This week" section: its acts are recorded with RecordWeeklyAct and it
 	// never enters CompletedQuests. It is never locked, skipped or tiered.
 	Weekly *WeeklyGoal
+	// Milestone, when set, makes this a quest that is reached once and stays
+	// reached, in the "Milestones" section (quests-milestones FR40). Reaching it
+	// is a completion, so it pays once; a reset keeps it. It is never locked,
+	// skipped or tiered.
+	Milestone *MilestoneGoal
 }
 
 // LockedAction names what opens a lock: Kind is a stable word the browser maps
@@ -686,6 +701,9 @@ func PersonalAssistantGraph() Graph {
 				return MissionPresentation{ActionURL: strings.TrimSpace(ctx.FarmResultURL)}
 			},
 		},
+		// Milestones (quests-milestones FR40-FR45): reached once and kept, each
+		// paying once. Finish 10 tickets counts what Ori already records.
+		finishTenTickets(),
 		// Retired objectives sit on tier 3 or later, so they never affect the
 		// visible tier.
 		retier("t1-first-message", 3),

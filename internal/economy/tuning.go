@@ -122,10 +122,42 @@ func WeeklyQuestTotal() int64 {
 	return total
 }
 
+// CraftPerCountedMilestone is what a counted milestone pays when reached, once
+// (quests-milestones D13).
+const CraftPerCountedMilestone int64 = 10
+
+// milestones are the quests in the Quests list's "Milestones" section, by quest
+// id, and what each pays when reached, once for ever (D13). A milestone
+// reached before it paid is never paid for the past (D14): the progression
+// engine marks those silently. Ids are the durable identifiers from
+// internal/progression.
+var milestones = map[string]int64{
+	"ms-finish-ten-tickets": CraftPerCountedMilestone,
+}
+
+// MilestoneCraft reports what reaching a milestone pays, and whether it is one.
+func MilestoneCraft(questID string) (int64, bool) {
+	amount, ok := milestones[strings.TrimSpace(questID)]
+	return amount, ok
+}
+
+// MilestoneTotal is what reaching every milestone pays.
+func MilestoneTotal() int64 {
+	var total int64
+	for _, amount := range milestones {
+		total += amount
+	}
+	return total
+}
+
 // QuestCraft reports what any quest in the Quests list pays when finished: a
-// first once, a weekly quest once a week. The list shows it; it pays nothing.
+// first once, a weekly quest once a week, a milestone once. The list shows it;
+// it pays nothing.
 func QuestCraft(questID string) (int64, bool) {
 	if amount, ok := StarterQuestCraft(questID); ok {
+		return amount, true
+	}
+	if amount, ok := MilestoneCraft(questID); ok {
 		return amount, true
 	}
 	return WeeklyQuestCraft(questID)

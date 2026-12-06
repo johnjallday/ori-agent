@@ -721,6 +721,58 @@ func TestQuestCraftCoversBothKinds(t *testing.T) {
 	}
 }
 
+// ---------------------------------------------------------------------------
+// Milestones (quests-milestones)
+// ---------------------------------------------------------------------------
+
+// A milestone pays once for ever, under its own reason, and says what it paid
+// for its "Earned +N" (D13, D14).
+func TestAMilestonePaysOnceAndSaysWhatItPaid(t *testing.T) {
+	ctx := context.Background()
+	store := newLedger(t)
+	service := NewService(store, &fakeTasks{}, nil, nil)
+
+	if paid, read := service.QuestCraftPaid(ctx, "ms-finish-ten-tickets"); !read || paid != 0 {
+		t.Fatalf("before it is reached: paid %d read %v, want 0 and read", paid, read)
+	}
+	awarded, ok := service.AwardQuestCraft(ctx, "ms-finish-ten-tickets")
+	if !ok || awarded != CraftPerCountedMilestone {
+		t.Fatalf("awarded %d ok=%v, want %d", awarded, ok, CraftPerCountedMilestone)
+	}
+	if awarded, ok := service.AwardQuestCraft(ctx, "ms-finish-ten-tickets"); ok || awarded != 0 {
+		t.Fatalf("second award = %d ok=%v, want nothing", awarded, ok)
+	}
+	if got := balancesOf(t, service).Craft; got != CraftPerCountedMilestone {
+		t.Fatalf("craft = %d, want %d", got, CraftPerCountedMilestone)
+	}
+	if paid, read := service.QuestCraftPaid(ctx, " ms-finish-ten-tickets "); !read || paid != CraftPerCountedMilestone {
+		t.Fatalf("after it paid: %d read %v", paid, read)
+	}
+	if has, err := store.HasReason(ctx, ReasonMilestone); err != nil || !has {
+		t.Fatalf("the payment's reason is not %q: %v %v", ReasonMilestone, has, err)
+	}
+	var nilService *Service
+	if _, read := nilService.QuestCraftPaid(ctx, "ms-finish-ten-tickets"); read {
+		t.Fatal("a nil service read the ledger")
+	}
+}
+
+// What the list shows for a milestone is what reaching it pays, and no quest
+// is both a milestone and another kind.
+func TestQuestCraftCoversMilestones(t *testing.T) {
+	if amount, ok := QuestCraft("ms-finish-ten-tickets"); !ok || amount != CraftPerCountedMilestone {
+		t.Fatalf("the counted milestone shows %d, %v", amount, ok)
+	}
+	for questID := range milestones {
+		if _, starter := starterQuests[questID]; starter {
+			t.Fatalf("%s is both a first and a milestone", questID)
+		}
+		if _, weekly := weeklyQuests[questID]; weekly {
+			t.Fatalf("%s is both a weekly quest and a milestone", questID)
+		}
+	}
+}
+
 // The weekly payout is pinned so a change to it is always a decision (D11: 5
 // Craft each, at most 15 a week once all three ship).
 func TestWeeklyQuestTotalIsPinned(t *testing.T) {

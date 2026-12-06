@@ -444,6 +444,118 @@ test('renderQuestSections: no "This week" heading when no weekly quest applies (
   );
 });
 
+// --- Milestones (quests-milestones FR41) ---------------------------------------
+
+function milestone(overrides) {
+  return quest({ section: 'milestones', reward_craft: 5, ...overrides });
+}
+
+test('renderQuestRow: an open counted milestone shows "4 of 10", a bar and its reward', () => {
+  const li = renderQuestRow(
+    milestone({ title: 'Finish 10 tickets', reward_craft: 10, target: 10, progress: 4 }),
+    { doc: stubDocument() }
+  );
+  const [mark, copy, reward] = li.children;
+  assert.equal(mark.textContent, '○');
+  const [title, count, bar] = copy.children;
+  assert.equal(title.tag, 'span', 'a milestone with no action is not a link');
+  assert.equal(count.textContent, '4 of 10');
+  assert.equal(bar.children[0].style.width, '40%');
+  assert.equal(reward.textContent, '+10 Craft');
+});
+
+test('renderQuestRow: a counted milestone whose count is unknown shows no count', () => {
+  const li = renderQuestRow(milestone({ title: 'Finish 10 tickets', reward_craft: 10 }), {
+    doc: stubDocument()
+  });
+  const [, copy, reward] = li.children;
+  assert.equal(copy.children.length, 1, 'no count and no bar');
+  assert.equal(reward.textContent, '+10 Craft');
+});
+
+test('renderQuestRow: a reached milestone says "Reached" and what it paid, if anything', () => {
+  const paid = renderQuestRow(
+    milestone({
+      title: 'Finish 10 tickets',
+      status: 'completed',
+      reward_craft: 10,
+      earned_craft: 10,
+      target: 10,
+      progress: 10
+    }),
+    { doc: stubDocument() }
+  );
+  const [mark, copy, earned, ...rest] = paid.children;
+  assert.equal(mark.textContent, '✓');
+  assert.equal(text(copy.children[0]), 'Reached: Finish 10 tickets');
+  assert.equal(copy.children[1].textContent, '10 of 10');
+  assert.equal(copy.children.length, 2, 'no bar once reached');
+  assert.equal(earned.textContent, 'Earned +10');
+  assert.deepEqual(rest, []);
+
+  // Reached before milestones paid: a tick, and no amount it never earned (D14).
+  const unpaid = renderQuestRow(milestone({ title: 'Add a second agent', status: 'completed' }), {
+    doc: stubDocument()
+  });
+  assert.equal(unpaid.children.length, 2, 'no reward chip and no "Earned"');
+});
+
+test('renderQuestSections: "Milestones · N reached" comes last, the reached ones folded on their own', () => {
+  const doc = stubDocument();
+  const container = doc.createElement('div');
+  const status = firstsBoard();
+  status.missions.push(
+    weekly({ id: 'w1', title: 'Finish two tickets' }),
+    milestone({ id: 'm1', title: 'Finish 10 tickets', reward_craft: 10, target: 10, progress: 4 }),
+    milestone({ id: 'm2', title: 'Add a second agent' }),
+    milestone({ id: 'm3', title: 'Enable a skill', status: 'completed', earned_craft: 5 })
+  );
+  const toggled = [];
+  const draw = () =>
+    renderQuestSections(container, status, {
+      doc,
+      omitID: 'c',
+      onToggleDone: id => toggled.push(id)
+    });
+  draw();
+  assert.deepEqual(
+    container.children.map(section => section.dataset.section),
+    ['firsts', 'this_week', 'milestones']
+  );
+  const [head, list] = container.children[2].children;
+  assert.equal(text(head.children[0]), 'Milestones');
+  assert.equal(text(head.children[1]), '1 reached');
+  const rows = list.children;
+  assert.deepEqual(
+    rows.slice(0, 2).map(row => row.dataset.questId),
+    ['m1', 'm2']
+  );
+  const doneLine = rows[2];
+  assert.equal(text(doneLine.children[1]), '1 reached');
+  assert.equal(rows.length, 3, 'the reached one is folded');
+
+  // Showing the reached milestones leaves the finished firsts folded.
+  doneLine.children[2].listeners.click();
+  assert.deepEqual(toggled, ['milestones'], 'the redraw is told which section to focus');
+  draw();
+  const milestoneRows = container.children[2].children[1].children;
+  assert.deepEqual(milestoneRows.map(row => row.dataset.questId).filter(Boolean), [
+    'm1',
+    'm2',
+    'm3'
+  ]);
+  const firstsRows = container.children[0].children[1].children;
+  assert.equal(firstsRows[firstsRows.length - 1].children[2].textContent, 'Show');
+  milestoneRows[2].children[2].listeners.click();
+});
+
+test('diffAnnouncements marks a milestone so its toast says it was reached', () => {
+  const status = board([milestone({ id: 'm1', status: 'completed', title: 'Finish 10 tickets' })]);
+  assert.deepEqual(diffAnnouncements(status, new Set()).newCompletions, [
+    { id: 'm1', title: 'Finish 10 tickets', milestone: true }
+  ]);
+});
+
 test('renderQuestSections: "Things to try" with its count, open rows, and the done ones folded', () => {
   const doc = stubDocument();
   const container = doc.createElement('div');
@@ -661,7 +773,7 @@ test('diffAnnouncements is silent on the very first load (knownCompleted === nul
 test('diffAnnouncements reports a newly completed quest by its title', () => {
   const status = board([quest({ id: 'a', status: 'completed', title: 'Scan recent apps' })]);
   const diff = diffAnnouncements(status, new Set());
-  assert.deepEqual(diff.newCompletions, [{ id: 'a', title: 'Scan recent apps' }]);
+  assert.deepEqual(diff.newCompletions, [{ id: 'a', title: 'Scan recent apps', milestone: false }]);
 });
 
 test('HQ-owned completions stay recorded without duplicate toasts or a later replay', () => {
@@ -673,7 +785,9 @@ test('HQ-owned completions stay recorded without duplicate toasts or a later rep
   ]);
   const diff = diffAnnouncements(status, new Set(), routes);
   assert.deepEqual([...diff.completedNow], ['hq', 'notes', 'other']);
-  assert.deepEqual(diff.newCompletions, [{ id: 'other', title: 'Another result' }]);
+  assert.deepEqual(diff.newCompletions, [
+    { id: 'other', title: 'Another result', milestone: false }
+  ]);
   assert.deepEqual(diffAnnouncements(status, diff.completedNow).newCompletions, []);
 });
 
