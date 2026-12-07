@@ -43,7 +43,7 @@ test('the list view empty roster names the Command view offer and routes through
     page.renderAgentGroups();
     const html = page.elements.agentsList.innerHTML;
     assert.match(html, /No one works here yet\./);
-    assert.match(html, /Hire someone for this workspace\./);
+    assert.doesNotMatch(html, /Hire someone for this workspace\./);
     assert.doesNotMatch(html, /No agents yet/);
     assert.match(html, /hireForEmptyRoster\('dev%20assistant'\)">Hire for Development Assistant</);
 

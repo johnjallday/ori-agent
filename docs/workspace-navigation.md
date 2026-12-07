@@ -140,7 +140,7 @@ HQ, no look starts.
 workspace** form and a folder opens with nobody in it, and its empty state (on
 the Map and in Overview's team card) reads "<folder> is linked." and "Hire a
 manager to look around it." (with several: "<n> folders are linked." and "…look
-around them."). The hire dialog (**Hire for Manager**, or putting one of your
+around them."). The hire dialog (**Hire a manager**, or putting one of your
 agents in the role) then says "The manager looks around <folder> first and
 suggests what to set up. It reads names only. Nothing is opened, moved or
 installed." Confirming the hire starts the look at every linked folder that has

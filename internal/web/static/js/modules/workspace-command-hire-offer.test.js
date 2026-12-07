@@ -72,7 +72,7 @@ test('empty roster with an open blueprint role names that role and opens its Cre
 
   for (const html of [view.renderGarrison(), view.renderMapAgentUnits([])]) {
     assert.match(html, /No one works here yet\./);
-    assert.match(html, /Hire someone for this workspace\./);
+    assert.doesNotMatch(html, /Hire someone for this workspace\.|<span><\/span>/);
     assert.doesNotMatch(html, /No agents/);
     // The required role sorts first, as the roster lists it.
     assert.deepEqual(hireButton(html), {
@@ -120,7 +120,7 @@ test('a role filled since the offer was drawn falls back to Add Agent', () => {
 test('the agents panel offers the same hire and its action routes through requestHire', () => {
   const { view, calls } = makeView({ roles: [role()] });
   const html = view.agentRowsHTML();
-  assert.match(html, /No one works here yet\. Hire someone for this workspace\./);
+  assert.match(html, /<p>No one works here yet\.<\/p>/);
   assert.match(
     html,
     /data-cmd-modal-action="hire" data-cmd-id="dev-assistant">Hire for Development Assistant</
@@ -195,7 +195,7 @@ test('an empty roster names the linked folder a hire would look around', () => {
     assert.match(html, /Ori Music Demo is linked\./);
     assert.match(html, /Hire a manager to look around it\./);
     assert.doesNotMatch(html, /No one works here yet/);
-    assert.match(html, /Hire for Manager/);
+    assert.match(html, />Hire a manager<\/button>/);
   }
   assert.match(view.flowLeadHTML(null, []), /Hire a manager to look around it\./);
   view.page.linkedLookOffer = {
