@@ -362,6 +362,44 @@ test('Contents supports right-click, individual picks and a range without includ
   expect(readdirSync(folder)).toEqual([]);
 });
 
+async function sortingFixture(page: Page) {
+  const ws = await workspace(page, `Sorting desk ${randomUUID().slice(0, 8)}`);
+  await files(page, ws.id);
+  const root = mkdtempSync(join(realpathSync(process.env.ORI_SANDBOX!), 'sort-'));
+  for (const dir of ['Data/Inside', 'Cabinet/Letters', 'Documents', 'Conflict'])
+    mkdirSync(join(root, 'Filed', dir), { recursive: true });
+  for (const name of ['test.csv', 'summary.csv']) writeFileSync(join(root, 'Filed/Data', name), name);
+  writeFileSync(join(root, 'Filed/Conflict/test.csv'), 'original');
+  await linkedFixture(page, ws.id, 'Documents', root);
+  await page.goto(`/workspaces/${ws.folder_slug}?mode=files`);
+  await ready(page);
+  const source = reader(page).locator('.wf-index');
+  const item = (name: string) => source.getByRole('treeitem', { name, exact: true });
+  await item('Filed').press('Enter');
+  await item('Data').press('Enter');
+  await item('summary.csv').press('Control+Space');
+  await item('test.csv').press('Control+Shift+Space');
+  return { root, source, item, pane: reader(page).getByRole('region', { name: 'Move destination' }) };
+}
+
+for (const phone of [false, true])
+  test(`split destination browser keeps the source on Cancel (${phone ? 'phone' : 'desktop'})`, async ({ page }) => {
+    test.skip(process.platform !== 'darwin', 'local move selections require macOS');
+    await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1360, height: 1000 });
+    const { root, source, pane, item } = await sortingFixture(page);
+    await source.getByRole('button', { name: 'Move to…' }).press('Enter');
+    if (phone) await expect(source).toBeHidden();
+    for (const name of ['Filed', 'Cabinet', 'Letters'])
+      await pane.getByRole('button', { name, exact: true }).press('Enter');
+    await expect(pane.locator('[data-from]')).toContainText('Documents/Filed/Data/test.csv');
+    await expect(pane.locator('[data-to]')).toHaveText('Documents/Filed/Cabinet/Letters');
+    await reader(page).screenshot({ path: `tasks/evidence-linked-folder-split-move/browse-${phone ? 'phone' : 'desktop'}.png` });
+    await pane.getByRole('button', { name: 'Cancel' }).press('Enter');
+    await expect(item('Cabinet')).toHaveAttribute('aria-expanded', 'false');
+    await expect(source.locator('[aria-selected=true]')).toHaveCount(2);
+    expect(readdirSync(join(root, 'Filed/Data')).sort()).toEqual(['Inside', 'summary.csv', 'test.csv']);
+  });
+
 test('color and move linked folders and files in Contents, then trash a whole folder', async ({
   page
 }) => {

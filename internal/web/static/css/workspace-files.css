@@ -389,6 +389,65 @@
   padding: clamp(1.2rem, 4vw, 3rem);
   overflow-wrap: anywhere;
 }
+.workspace-files.wf-moving .wf-preview,
+.workspace-files.wf-searching .wf-move-pane {
+  display: none;
+}
+.wf-move-pane {
+  min-width: 0;
+  padding: clamp(1rem, 2.5vw, 2rem);
+  overflow-wrap: anywhere;
+}
+.wf-move-paths {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  gap: 0.35rem 1rem;
+  margin-block: 1rem;
+  padding-block: 0.75rem;
+  border-block: 1px solid var(--border-color);
+}
+.wf-move-paths dt,
+.wf-move-pane [data-list-status] {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+.wf-move-paths dd {
+  margin: 0;
+  white-space: pre-line;
+  font: 0.85rem/1.5 var(--font-mono, monospace);
+}
+.wf-destinations {
+  overflow: auto;
+  max-height: 40vh;
+}
+.wf-destinations ul {
+  list-style: none;
+  padding-inline-start: 1rem;
+  margin: 0;
+}
+.wf-destinations > ul {
+  padding: 0;
+}
+.wf-destinations button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.wf-destinations button:is(:hover, [aria-pressed="true"]) {
+  background: var(--bg-tertiary);
+}
+.wf-destinations button[aria-pressed="true"] {
+  box-shadow: inset 3px 0 var(--focus-color);
+}
 .wf-crumb {
   font-size: 0.8rem;
   color: var(--text-secondary);

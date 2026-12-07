@@ -35,6 +35,7 @@ import {
 import { openRowMenu, closeRowMenu } from './home-tree-menu.js';
 import { escapeHtml as esc, renderMarkdown } from './note-editor.js';
 
+import { mountMovePane } from './workspace-move-folders.js';
 import { mountWorkspaceFilesSearch } from './workspace-files-search.js';
 import { supportsFolderCopy, copyFolderLabel, openCopyFolder } from './workspace-folder-copy.js';
 import { linkedFolderSign } from './workspace-link-folder.js';
@@ -652,7 +653,9 @@ export class WorkspaceFilesView {
     this.previewVersion++;
     this.selected = this.value = this.error = null;
     this.showPreview = false;
-    this.host.classList?.remove?.('wf-columned');
+    if (this.movePane) this.movePane.browser.turn++;
+    this.movePane = null;
+    this.host.classList?.remove?.('wf-columned', 'wf-moving', 'wf-reading');
     this.host.replaceChildren();
     this.tree = this.article = this.columnsHead = null;
   }
@@ -1108,6 +1111,16 @@ export class WorkspaceFilesView {
   }
 
   escapePanel(event) {
+    if (
+      event.key === 'Escape' &&
+      this.movePane &&
+      !this.trashing &&
+      !event.target.closest?.('dialog, [role="menu"]')
+    ) {
+      event.preventDefault();
+      this.movePane.close();
+      return;
+    }
     if (event.key !== 'Escape' || !treeColumns(this.marks) || !this.showPreview) return;
     if (event.target.closest?.('dialog, [role="menu"]')) return;
     event.preventDefault();
@@ -2043,7 +2056,7 @@ export class WorkspaceFilesView {
     this.value = this.error = null;
     this.paintTree();
     this.paintPreview();
-    if (!restore && globalThis.window?.matchMedia('(max-width: 700px)').matches) {
+    if (!this.movePane && !restore && globalThis.window?.matchMedia('(max-width: 700px)').matches) {
       this.article.querySelector('h2').focus({ preventScroll: true });
       this.host.scrollIntoView({ behavior: 'instant', block: 'start' });
     }
@@ -2224,6 +2237,25 @@ export class WorkspaceFilesView {
       status.textContent = 'Selection unavailable. Select the items again.';
       return;
     }
+    if (!dropped) {
+      const root =
+        this.layout?.folders.find(
+          r => r.workspaceId === first.workspaceId && r.meta.dirId === first.dirId
+        ) ||
+        this.rows.find(
+          r =>
+            r.kind === 'linked' &&
+            r.workspaceId === first.workspaceId &&
+            r.meta.dirId === first.dirId
+        );
+      if (!root) {
+        status.textContent = 'Linked folder unavailable. Refresh Files and select the items again.';
+        return;
+      }
+      this.movePane?.close();
+      this.movePane = mountMovePane(this, root, rows);
+      return;
+    }
     // Where they can go, and (Move to… only) the folder they are in, for a new
     // folder made there. One entry per folder.
     const seen = new Set();
@@ -2395,7 +2427,7 @@ export class WorkspaceFilesView {
 
   paintPreview() {
     const row = this.selected;
-    this.host.classList.toggle('wf-reading', !!row && !!this.showPreview);
+    this.host.classList.toggle('wf-reading', !!this.movePane || (!!row && !!this.showPreview));
     const owner =
       row?.workspaceId === this.root.id ? this.root.name : this.members.get(row?.workspaceId)?.name;
     this.article.querySelector('.wf-crumb').textContent = !row
