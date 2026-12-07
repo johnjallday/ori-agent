@@ -2084,3 +2084,87 @@ select:is(.modern-input, .form-input, .form-select):is([multiple], [size]:not([s
     flex: 1 1 100%;
   }
 }
+
+/* Which file to open, for a project with several project files
+   (library-open.js chooseSongFile). Every "Open in <app>" shows it, from the
+   Home's list and from Files, so it is styled here and not in the library's
+   own sheets, which load only with the list. One press on a file opens it. */
+.library-open-files {
+  width: min(30rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: 1.15rem 1.25rem 1rem;
+  overflow: auto;
+  background: var(--surface-solid);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--modal-border-radius);
+  box-shadow: var(--shadow-xl);
+}
+
+.library-open-files::backdrop {
+  background: rgb(10 12 14 / 55%);
+}
+
+.library-open-files-title {
+  margin: 0 0 0.35rem;
+  font-size: 1.1rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.library-open-files-lead {
+  margin: 0 0 0.85rem;
+  color: var(--text-muted, var(--bs-secondary-color));
+  font-size: 0.92rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.library-open-files-list {
+  display: grid;
+  gap: 0.4rem;
+  max-height: 50dvh;
+  margin: 0 0 1rem;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
+.library-open-file {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.library-open-file:hover,
+.library-open-file:focus-visible {
+  border-color: var(--accent-text);
+}
+
+.library-open-file-name {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.library-open-file-saved {
+  flex: none;
+  color: var(--text-muted, var(--bs-secondary-color));
+  font-size: 0.85rem;
+}
+
+.library-open-files-actions {
+  display: flex;
+  justify-content: flex-end;
+}

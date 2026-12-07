@@ -70,6 +70,30 @@ test('single-file rows are ticked by default; a file-choice row needs a file fir
   assert.equal(view.allConnected, false);
 });
 
+test('a song with several files of one app is ticked like any other, with its newest file named', () => {
+  const several = {
+    id: 'e7',
+    name: 'Album-7',
+    kind: 'setup',
+    files: ['Album-7.rpp', 'Album-7 v2.rpp', 'Album-7 v3.rpp'],
+    file: 'Album-7 v2.rpp'
+  };
+  assert.deepEqual([...defaultTicked([several, rows[2]])], ['e7']);
+  const view = sheetView([several, rows[0]], { ticked: defaultTicked([several, rows[0]]) });
+  assert.deepEqual(
+    view.items.map(item => [item.id, item.checked, item.file, item.fileNote, item.files]),
+    [
+      ['e7', true, 'Album-7 v2.rpp', 'newest of 3 project files', []],
+      ['e1', true, 'Album-1.rpp', '', []]
+    ]
+  );
+  assert.equal(view.buttonLabel, 'Put 2 on the map');
+  assert.deepEqual(confirmLines(view.selected), [
+    'Album-7 — Album-7 v2.rpp',
+    'Album-1 — Album-1.rpp'
+  ]);
+});
+
 test("rows are ordered: to set up, then file choice, then on the map, then can't be set up here", () => {
   const shuffled = [rows[4], rows[3], rows[2], rows[1], rows[0]];
   assert.deepEqual(

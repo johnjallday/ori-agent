@@ -40,7 +40,7 @@ import { supportsFolderCopy, copyFolderLabel, openCopyFolder } from './workspace
 import { linkedFolderSign } from './workspace-link-folder.js';
 import { workspacePageURL } from './workspace-routes.js';
 import { diskLayout, placedEntries } from './workspace-files-layout.js';
-import { factCell, lastSavedLabel, openSongChecking } from './library-open.js';
+import { factCell, lastSavedLabel, openSongChecking, unheldFocus } from './library-open.js';
 import {
   NAME_COLUMN,
   filling,
@@ -1081,11 +1081,17 @@ export class WorkspaceFilesView {
     if (trigger) trigger.disabled = true;
     this.say(openSongChecking(action.app));
     try {
-      const message = await openInApp(this.root.id, action, this.scopedFetch());
+      const message = await openInApp(this.root.id, action, this.scopedFetch(), row.label);
       if (this.controller) this.say(message);
     } finally {
       this.opening.delete(row.id);
-      if (trigger) trigger.disabled = false;
+      if (trigger) {
+        trigger.disabled = false;
+        // A song with several project files asked which one in a dialog; the
+        // button was disabled meanwhile, so the browser could not hand it the
+        // focus back.
+        if (trigger.isConnected && unheldFocus(trigger.ownerDocument)) trigger.focus();
+      }
     }
   }
 

@@ -390,7 +390,7 @@ func applyLinkedMove(doc *Document, songs []moveSong, candidates map[string][]Ca
 				ScanID:     prior.ScanID, ScannedAt: prior.ScannedAt, LastCheckedAt: now,
 				FileModifiedAt: candidate.FileModifiedAt.UTC(), Availability: "available"}
 			if candidate.Ambiguous {
-				observation.Availability = "ambiguous"
+				observation.Availability, observation.MixedFormats = "ambiguous", true
 			}
 			keepFacts(&observation, prior, candidate)
 			entry.Observations[source.observation] = observation

@@ -8,6 +8,7 @@ import {
   loadSetupRows,
   loadStaffingPlan,
   runSetup,
+  setupFile,
   setupLabel,
   setupSubtitle,
   plainSetupReason,
@@ -28,7 +29,7 @@ test('bucketProject puts every eligibility state in one of four buckets', () => 
     bucketProject({ id: 'a' }, { state: 'review_available', project_files: ['x.rpp', 'y.rpp'] })
       .kind,
     SETUP_KINDS.FILE_CHOICE,
-    'several files is a choice even when the server says review_available'
+    'several files with none named to take is still a choice'
   );
   const connected = bucketProject({ id: 'a' }, { state: 'connected', workspace_id: 'ws-4' });
   assert.equal(connected.kind, SETUP_KINDS.CONNECTED);
@@ -71,6 +72,31 @@ test('bucketProject puts every eligibility state in one of four buckets', () => 
     'review_available with no file cannot be set up here'
   );
   assert.equal(bucketProject(null, null).kind, SETUP_KINDS.DASHBOARD);
+});
+
+test('a project with several files of one app is set up with the file the server names, unasked', () => {
+  const several = {
+    state: 'review_available',
+    project_files: ['Song.rpp', 'Song v2.rpp', 'Song v3.rpp'],
+    project_file: 'Song v3.rpp'
+  };
+  const bucket = bucketProject({ id: 'a' }, several);
+  assert.equal(bucket.kind, SETUP_KINDS.SETUP);
+  assert.equal(bucket.file, 'Song v3.rpp');
+  assert.deepEqual(bucket.files, ['Song.rpp', 'Song v2.rpp', 'Song v3.rpp']);
+  assert.equal(setupFile(several), 'Song v3.rpp');
+  // One file needs no name from the server.
+  assert.equal(setupFile(one), 'Album-1.rpp');
+  assert.equal(bucketProject({ id: 'a' }, one).file, 'Album-1.rpp');
+  // A name the list does not hold is not taken: the person is asked.
+  const stray = { ...several, project_file: 'Elsewhere.rpp' };
+  assert.equal(setupFile(stray), '');
+  assert.equal(bucketProject({ id: 'a' }, stray).kind, SETUP_KINDS.FILE_CHOICE);
+  // Files of more than one app are the person's question, whatever is named.
+  const mixed = { ...several, state: 'file_choice_required' };
+  assert.equal(setupFile(mixed), '');
+  assert.equal(bucketProject({ id: 'a' }, mixed).kind, SETUP_KINDS.FILE_CHOICE);
+  assert.equal(setupFile(null), '');
 });
 
 test('labels never say "ready"', () => {

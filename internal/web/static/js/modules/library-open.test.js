@@ -1,16 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  chooseSongFile,
   lastSavedLabel,
   libraryOpenedMessage,
+  libraryRequestError,
   lowerNoun,
   NEUTRAL_WORDS,
+  openInAppChoices,
   openLibrarySong,
+  openSongInAppOutcome,
   projectWords,
   RECENT_SONGS_QUERY,
   recentSongs,
   songFactsLabel,
-  songLineText
+  songLineText,
+  unheldFocus
 } from './library-open.js';
 import * as library from './project-library.js';
 
@@ -267,6 +272,248 @@ test('an opened song without its assistant is never called ready', () => {
     assert.doesNotMatch(message, /\bready\b/, staffing);
     assert.match(message, /^Album-1 is open/, staffing);
   }
+});
+
+// A song with several project files: every open asks which one.
+const severalFiles = (files, extra = {}) =>
+  libraryRequestError(
+    { status: 409 },
+    {
+      error: 'This project has several project files. Choose the one to open.',
+      reason: 'needs_choice',
+      needs_choice: true,
+      project_files: files.map(file => file.name),
+      files,
+      ...extra
+    }
+  );
+
+// A Home that answers an open with its files until one of them is named.
+function severalFilesClient(files, second = { suppressed: true }) {
+  const posts = [];
+  return {
+    posts,
+    post: async (path, body) => {
+      posts.push([path, body]);
+      if (!body.selected_file) throw severalFiles(files);
+      if (second instanceof Error) throw second;
+      return second;
+    }
+  };
+}
+
+test('the files to open come from the Home’s answer, in its order, by their exact names', () => {
+  const files = [
+    { name: 'Song v3.rpp', saved_at: ago(0) },
+    { name: ' Song v2.rpp', saved_at: ago(3) },
+    { name: 'Song.rpp', saved_at: '0001-01-01T00:00:00Z' }
+  ];
+  assert.deepEqual(openInAppChoices(severalFiles(files)), [
+    { name: 'Song v3.rpp', savedAt: ago(0) },
+    { name: ' Song v2.rpp', savedAt: ago(3) },
+    { name: 'Song.rpp', savedAt: '0001-01-01T00:00:00Z' }
+  ]);
+  // An answer with names only still asks.
+  assert.deepEqual(
+    openInAppChoices(severalFiles(files, { files: undefined })).map(file => file.name),
+    ['Song v3.rpp', ' Song v2.rpp', 'Song.rpp']
+  );
+  // A name that is not a plain file name, or comes twice, is not offered.
+  assert.deepEqual(
+    openInAppChoices(
+      severalFiles([
+        { name: '../Elsewhere.rpp' },
+        { name: 'sub\\Other.rpp' },
+        { name: '' },
+        { name: 7 },
+        { name: 'Song.rpp' },
+        { name: 'Song.rpp' }
+      ])
+    ).map(file => file.name),
+    ['Song.rpp']
+  );
+  // Any other refusal offers nothing.
+  const refusal = libraryRequestError({ status: 409 }, { error: 'No.', files });
+  assert.deepEqual(openInAppChoices(refusal), []);
+  assert.deepEqual(openInAppChoices(null), []);
+});
+
+test('a song with several project files asks which one, then opens the one picked', async () => {
+  const files = [
+    { name: 'Song v2.rpp', saved_at: ago(0) },
+    { name: 'Song.rpp', saved_at: ago(9) }
+  ];
+  const args = { entryId: 'song 1', workspaceId: 'ws-1', app: 'REAPER', name: 'Night Drive' };
+  const asked = [];
+  const client = severalFilesClient(files);
+  const outcome = await openSongInAppOutcome(client, {
+    ...args,
+    choose: async ask => {
+      asked.push(ask);
+      return 'Song.rpp';
+    }
+  });
+  assert.deepEqual(outcome, {
+    opened: true,
+    asked: true,
+    text: 'Request verified. Desktop launches are disabled in this sandbox.'
+  });
+  assert.deepEqual(client.posts, [
+    ['/projects/song%201/open-in-app', { workspace_id: 'ws-1' }],
+    ['/projects/song%201/open-in-app', { workspace_id: 'ws-1', selected_file: 'Song.rpp' }]
+  ]);
+  assert.deepEqual(asked, [
+    {
+      files: [
+        { name: 'Song v2.rpp', savedAt: ago(0) },
+        { name: 'Song.rpp', savedAt: ago(9) }
+      ],
+      name: 'Night Drive',
+      app: 'REAPER'
+    }
+  ]);
+
+  // Closing the chooser opens nothing and sends nothing more.
+  const closed = severalFilesClient(files);
+  assert.deepEqual(await openSongInAppOutcome(closed, { ...args, choose: async () => '' }), {
+    opened: false,
+    asked: true,
+    text: 'Nothing was opened.'
+  });
+  assert.equal(closed.posts.length, 1);
+
+  // A file that went away between the list and the press is the Home's own refusal.
+  const gone = severalFilesClient(files, new Error('That project file is no longer there.'));
+  assert.deepEqual(await openSongInAppOutcome(gone, { ...args, choose: async () => 'Song.rpp' }), {
+    opened: false,
+    asked: true,
+    text: 'That project file is no longer there.'
+  });
+
+  // A song with one project file never asks.
+  const one = {
+    post: async () => ({})
+  };
+  const never = async () => assert.fail('a song with one file was asked about');
+  assert.deepEqual(await openSongInAppOutcome(one, { ...args, choose: never }), {
+    opened: true,
+    text: 'Open requested in REAPER.'
+  });
+});
+
+// The least of a document the chooser needs.
+function chooserDocument() {
+  const doc = { focused: null };
+  const within = element => element.children.flatMap(child => [child, ...within(child)]);
+  doc.createElement = tag => {
+    const element = {
+      tag,
+      children: [],
+      dataset: {},
+      attributes: {},
+      listeners: {},
+      className: '',
+      textContent: '',
+      append(...nodes) {
+        for (const node of nodes) {
+          node.parent = element;
+          element.children.push(node);
+        }
+      },
+      remove() {
+        element.parent.children = element.parent.children.filter(child => child !== element);
+      },
+      setAttribute(name, value) {
+        element.attributes[name] = String(value);
+      },
+      addEventListener(type, listener) {
+        (element.listeners[type] ||= []).push(listener);
+      },
+      fire(type) {
+        for (const listener of element.listeners[type] || []) listener({ type });
+      },
+      focus() {
+        doc.focused = element;
+      },
+      querySelector: selector => within(element).find(node => node.tag === selector) || null,
+      all: selector => within(element).filter(node => node.tag === selector)
+    };
+    if (tag === 'dialog') {
+      element.showModal = () => {
+        element.open = true;
+      };
+      element.close = () => {
+        element.open = false;
+        element.fire('close');
+      };
+    }
+    return element;
+  };
+  doc.body = doc.createElement('body');
+  return doc;
+}
+
+test('the file chooser lists the files newest first and one press picks', async () => {
+  const files = [
+    { name: 'Song v2.rpp', savedAt: ago(0) },
+    { name: 'Song.rpp', savedAt: ago(9) },
+    { name: 'Undated.rpp', savedAt: '0001-01-01T00:00:00Z' }
+  ];
+  const doc = chooserDocument();
+  const picked = chooseSongFile({ files, name: 'Night Drive', app: 'REAPER', doc, now });
+  const dialog = doc.body.children[0];
+  assert.equal(dialog.tag, 'dialog');
+  assert.equal(dialog.open, true);
+  const [title, lead] = dialog.children;
+  assert.equal(title.textContent, 'Open which file?');
+  assert.equal(dialog.attributes['aria-labelledby'], title.id);
+  assert.equal(
+    lead.textContent,
+    'Night Drive has 3 project files. Pick the one to open in REAPER.'
+  );
+  const buttons = dialog.all('button');
+  assert.deepEqual(
+    buttons.map(button => [
+      button.dataset.openFile || button.textContent,
+      button.children.map(child => child.textContent)
+    ]),
+    [
+      ['Song v2.rpp', ['Song v2.rpp', 'Saved today']],
+      ['Song.rpp', ['Song.rpp', 'Saved 9 days ago']],
+      ['Undated.rpp', ['Undated.rpp']],
+      ['Cancel', []]
+    ]
+  );
+  assert.equal(doc.focused, buttons[0], 'the newest saved file has the focus');
+  buttons[1].fire('click');
+  assert.equal(await picked, 'Song.rpp');
+  assert.deepEqual(doc.body.children, [], 'the chooser leaves the page when it closes');
+
+  // Cancel, or Escape (the dialog's own close), picks nothing.
+  const cancelled = chooseSongFile({ files, doc, now });
+  doc.body.children[0].all('button').at(-1).fire('click');
+  assert.equal(await cancelled, '');
+  const escaped = chooseSongFile({ files, doc, now });
+  assert.match(doc.body.children[0].children[1].textContent, /^This project has 3 project files/);
+  doc.body.children[0].close();
+  assert.equal(await escaped, '');
+
+  // Nowhere to show it, or nothing to show: nothing is picked.
+  assert.equal(await chooseSongFile({ files, doc: null }), '');
+  assert.equal(await chooseSongFile({ files: [], doc }), '');
+  assert.deepEqual(doc.body.children, []);
+});
+
+test('focus is unheld on the page or on a dialog as a whole, never on a control', () => {
+  const body = { tagName: 'BODY' };
+  const html = { tagName: 'HTML' };
+  const doc = element => ({ body, documentElement: html, activeElement: element });
+  assert.equal(unheldFocus(doc(body)), true);
+  assert.equal(unheldFocus(doc(html)), true);
+  assert.equal(unheldFocus(doc(null)), true);
+  assert.equal(unheldFocus(doc({ tagName: 'DIALOG' })), true);
+  assert.equal(unheldFocus(doc({ tagName: 'INPUT' })), false);
+  assert.equal(unheldFocus(doc({ tagName: 'BUTTON' })), false);
 });
 
 // assistant-reads-projects FR18: a Home never asked says so and where to fix it,

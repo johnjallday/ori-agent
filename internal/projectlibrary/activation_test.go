@@ -28,6 +28,9 @@ type activationCreatorTest struct {
 	// A real creator refuses to preview a newly created project as an empty
 	// folder; simulate that to catch a recovery path that re-previews first.
 	refusePreviewAfterCommit bool
+	// The one folder and project file this creator previews; Single and its
+	// Song.rpp when unset.
+	folder, entry string
 }
 
 func (c *activationCreatorTest) HomePreparation(projectconnection.Scope) (projectconnection.HomePreparation, error) {
@@ -41,7 +44,11 @@ func (c *activationCreatorTest) Preview(_ context.Context, _ projectconnection.S
 	if err != nil {
 		return projectconnection.Preview{}, err
 	}
-	if filepath.Base(path) != "Single" || request.EntryName != "Song.rpp" || request.GroupComposition != "grouped" {
+	folder, entry := "Single", "Song.rpp"
+	if c.folder != "" {
+		folder, entry = c.folder, c.entry
+	}
+	if filepath.Base(path) != folder || request.EntryName != entry || request.GroupComposition != "grouped" {
 		return projectconnection.Preview{}, projectconnection.ErrInvalid
 	}
 	return projectconnection.Preview{
@@ -96,8 +103,8 @@ func TestActivation_ReviewedSelectionAndCanonicalReceiptNeverUseBrowserPath(t *t
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.Review(t.Context(), scope, "alternates", doc.Revision, "", "Take A"); !errors.Is(err, ErrConflict) {
-		t.Fatalf("ambiguous file auto-selected: %v", err)
+	if _, err := service.Review(t.Context(), scope, "alternates", doc.Revision, "Take C.rpp", "Take C"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a file the song does not hold was reviewed: %v", err)
 	}
 	if _, err := service.Review(t.Context(), scope, "single", doc.Revision, "../Song.rpp", "Song"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("browser-supplied path was used: %v", err)
@@ -125,6 +132,45 @@ func TestActivation_ReviewedSelectionAndCanonicalReceiptNeverUseBrowserPath(t *t
 	if err != nil || len(saved.Entries) != 3 || sessionEntry(saved, "single").Link == nil ||
 		fileDigest(t, filepath.Join(tree.single, "Song.rpp")) != before {
 		t.Fatalf("catalog association or source changed: %+v %v", saved, err)
+	}
+}
+
+// A song with several project files of one app is reviewed without naming a
+// file: the review binds the newest saved, and says which. Naming another of
+// its files still reviews that one. A folder that also holds another app's
+// project file is not guessed at.
+func TestActivation_SeveralFilesOfOneAppReviewTheNewestSavedWhenNoneIsNamed(t *testing.T) {
+	a, scope, _, file, tree, _ := activationFixture(t)
+	saved := time.Date(2026, time.March, 1, 9, 0, 0, 0, time.UTC)
+	setSaved(t, filepath.Join(tree.alternate, "Take A.rpp"), saved)
+	setSaved(t, filepath.Join(tree.alternate, "Take B.RPP"), saved.Add(time.Hour))
+	commits := 0
+	reviewWith := func(entry, named string) (ActivationReview, error) {
+		t.Helper()
+		service := NewActivationService(a, func(resolver projectconnection.SelectionResolver) ActivationCreator {
+			return &activationCreatorTest{store: file, resolver: resolver, homeID: scope.HomeID, commits: &commits,
+				folder: "Alternates", entry: entry}
+		})
+		doc, err := a.library.Read(scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return service.Review(t.Context(), scope, "alternates", doc.Revision, named, "Takes")
+	}
+	if review, err := reviewWith("Take B.RPP", ""); err != nil || review.ProjectFile != "Take B.RPP" || commits != 0 {
+		t.Fatalf("no file named: %+v commits=%d err=%v", review, commits, err)
+	}
+	if review, err := reviewWith("Take A.rpp", "Take A.rpp"); err != nil || review.ProjectFile != "Take A.rpp" || commits != 0 {
+		t.Fatalf("the older file named: %+v commits=%d err=%v", review, commits, err)
+	}
+	if err := os.WriteFile(filepath.Join(tree.alternate, "Arrangement.als"), []byte("another app"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reviewWith("Take B.RPP", ""); !errors.Is(err, ErrConflict) {
+		t.Fatalf("a file was taken for a folder of two apps: %v", err)
+	}
+	if review, err := reviewWith("Take A.rpp", "Take A.rpp"); err != nil || review.ProjectFile != "Take A.rpp" {
+		t.Fatalf("a named file in a folder of two apps: %+v %v", review, err)
 	}
 }
 

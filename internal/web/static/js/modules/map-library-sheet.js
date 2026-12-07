@@ -59,9 +59,11 @@ export function sheetView(
     .map(entry => entry.row);
   const items = list.map(row => {
     const kind = row.kind;
+    // A row to set up carries the file set-up takes: its only file, or the
+    // newest saved of several files of one app. Nobody is asked to pick.
     const file =
       kind === SETUP_KINDS.SETUP
-        ? row.files[0]
+        ? row.file || row.files[0]
         : kind === SETUP_KINDS.FILE_CHOICE && row.files.includes(chosen[row.id])
           ? chosen[row.id]
           : '';
@@ -78,6 +80,10 @@ export function sheetView(
       kind,
       label: setupLabel(kind),
       file,
+      fileNote:
+        kind === SETUP_KINDS.SETUP && row.files.length > 1
+          ? `newest of ${row.files.length} project files`
+          : '',
       files: kind === SETUP_KINDS.FILE_CHOICE ? row.files.slice() : [],
       checkable,
       checked,
@@ -787,7 +793,14 @@ export function openLibrarySheet({
         const name = el(doc, 'span', `${SHEET_CLASS}-name`, item.name);
         label.append(box, name);
         if (item.kind === SETUP_KINDS.SETUP) {
-          label.append(el(doc, 'span', `${SHEET_CLASS}-file`, item.file));
+          label.append(
+            el(
+              doc,
+              'span',
+              `${SHEET_CLASS}-file`,
+              item.fileNote ? `${item.file} · ${item.fileNote}` : item.file
+            )
+          );
         } else {
           label.append(
             el(doc, 'span', `${SHEET_CLASS}-state is-choice`, setupLabel(SETUP_KINDS.FILE_CHOICE))

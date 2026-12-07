@@ -172,7 +172,9 @@ func (r activationResolver) Resolve(token string) (string, error) {
 
 // Review previews the *same* creator later used to commit one song. Its only
 // write is a short-lived Home review; no selection grant, child, link, role or
-// source file is created. An ambiguous folder requires an explicit file name.
+// source file is created. Several files of one app need no file name: the
+// newest saved is taken. Several in a folder that also holds another app's
+// project file require one.
 func (s *ActivationService) Review(ctx context.Context, scope Scope, entryID string, expected int64, selectedFile, workspaceName string) (ActivationReview, error) {
 	return s.ReviewWithGoal(ctx, scope, entryID, expected, selectedFile, workspaceName, "")
 }
@@ -199,6 +201,11 @@ func (s *ActivationService) reviewPlacement(ctx context.Context, scope Scope, en
 	eligible, err := a.eligibility(ctx, scope, entryID, choice != "")
 	if err != nil || (eligible.State != "review_available" && eligible.State != "file_choice_required") || eligible.RootID == "" {
 		return ActivationReview{}, ErrUnavailable
+	}
+	// No file named: the one set-up takes for a project with several files of
+	// one app (the newest saved), or the only file there is.
+	if selectedFile == "" {
+		selectedFile = eligible.ProjectFile
 	}
 	if selectedFile == "" && len(eligible.ProjectFiles) == 1 {
 		selectedFile = eligible.ProjectFiles[0]

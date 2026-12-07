@@ -20,17 +20,22 @@ type InstalledPluginSource interface {
 }
 
 type ActivationEligibility struct {
-	MapMove           *MapMoveOffer                      `json:"map_move,omitempty"`
-	MapGroups         []projectconnection.MapGroupOption `json:"map_groups,omitempty"`
-	EntryID           string                             `json:"entry_id"`
-	RootID            string                             `json:"root_id,omitempty"` // Owner-only metadata, never a grant.
-	RelativeFolder    string                             `json:"relative_folder,omitempty"`
-	State             string                             `json:"state"`
-	Reason            string                             `json:"reason"`
-	ProjectFiles      []string                           `json:"project_files,omitempty"`
-	ProjectRoleLabels []string                           `json:"project_role_labels,omitempty"`
-	BlueprintID       string                             `json:"blueprint_id,omitempty"`
-	WorkspaceID       string                             `json:"workspace_id,omitempty"`
+	MapMove        *MapMoveOffer                      `json:"map_move,omitempty"`
+	MapGroups      []projectconnection.MapGroupOption `json:"map_groups,omitempty"`
+	EntryID        string                             `json:"entry_id"`
+	RootID         string                             `json:"root_id,omitempty"` // Owner-only metadata, never a grant.
+	RelativeFolder string                             `json:"relative_folder,omitempty"`
+	State          string                             `json:"state"`
+	Reason         string                             `json:"reason"`
+	ProjectFiles   []string                           `json:"project_files,omitempty"`
+	// ProjectFile is the one of ProjectFiles a set-up that names no file takes:
+	// the newest saved, the first by name when two were saved at one moment
+	// (the file the scan dates the project by). Set with review_available;
+	// empty where the owner has to choose (file_choice_required).
+	ProjectFile       string   `json:"project_file,omitempty"`
+	ProjectRoleLabels []string `json:"project_role_labels,omitempty"`
+	BlueprintID       string   `json:"blueprint_id,omitempty"`
+	WorkspaceID       string   `json:"workspace_id,omitempty"`
 	// ObservedFormat is the catalog format of the first available observation,
 	// set only with project_provider_unavailable. It is one of discovery's own
 	// format identifiers, never a path, and lets the host decide whether a
@@ -196,9 +201,14 @@ func (a *ActivationInspector) eligibility(ctx context.Context, scope Scope, entr
 			continue
 		}
 		verified := make([]string, 0, len(usable))
+		var newest DirectoryRow
 		for _, name := range usable {
 			for _, row := range rows {
 				if row.Name == name && !row.IsDir && !row.IsLink && !row.Unreadable {
+					if len(verified) == 0 || row.ModifiedAt.After(newest.ModifiedAt) ||
+						(row.ModifiedAt.Equal(newest.ModifiedAt) && row.Name < newest.Name) {
+						newest = row
+					}
 					verified = append(verified, name)
 					break
 				}
@@ -230,10 +240,20 @@ func (a *ActivationInspector) eligibility(ctx context.Context, scope Scope, entr
 		result.ProjectFiles = verified
 		result.RootID = root.ID
 		result.RelativeFolder = observed.RelativeFolder
-		if len(verified) != 1 || observed.Availability == "ambiguous" {
-			result.State, result.Reason = "file_choice_required", "Choose the authoritative project file in a separate reviewed setup."
+		// Project files of more than one app are the owner's question. The
+		// folder as it is now is asked as well as the last scan, which may be
+		// older than a second app's file (or than this rule).
+		mixed := observed.Availability == "ambiguous"
+		if live, recognized := recognizedProject(observed.RelativeFolder, observed.FileIdentity, rows); recognized {
+			mixed = mixed || live.Ambiguous
+		}
+		if mixed {
+			result.State, result.Reason = "file_choice_required", "This folder holds project files of more than one app. Choose the project file in a separate reviewed setup."
 		} else {
+			// Several files of one app are one project: set-up takes the newest
+			// saved and asks nothing.
 			result.State, result.Reason = "review_available", "Review this one project's existing-file setup; no workspace or grant was created."
+			result.ProjectFile = newest.Name
 		}
 		return result, nil
 	}

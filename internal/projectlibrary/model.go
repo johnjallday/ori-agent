@@ -151,7 +151,13 @@ type Observation struct {
 	ScannedAt      time.Time `json:"scanned_at"`
 	LastCheckedAt  time.Time `json:"last_checked_at,omitempty"`
 	FileModifiedAt time.Time `json:"file_modified_at,omitempty"`
-	Availability   string    `json:"availability"`
+	// Availability "ambiguous" is a folder that holds project files of more
+	// than one app, which set-up asks about. MixedFormats is set with it.
+	Availability string `json:"availability"`
+	// MixedFormats says this "ambiguous" was written under that rule. Earlier
+	// scans also wrote "ambiguous" for several files of one app, which is no
+	// longer a question; decodeDocument reads those as available.
+	MixedFormats bool `json:"mixed_formats,omitempty"`
 	// Facts are the song's tempo, length and track count, and, under a consent
 	// that covers names, its track names, markers and regions, read by a
 	// consenting Home's fact pass from the file that dates the song. Nil: not read.
@@ -566,6 +572,9 @@ func (d Document) valid(scope Scope) bool {
 			default:
 				return false
 			}
+			if o.MixedFormats && o.Availability != "ambiguous" {
+				return false
+			}
 			seenRoots[o.RootID] = true
 			for _, alternate := range o.Alternates {
 				if alternate == "" || filepath.Base(alternate) != alternate || !validText(alternate, 240) {
@@ -789,5 +798,30 @@ func decodeDocument(raw json.RawMessage, scope Scope) (Document, error) {
 	if err := decoder.Decode(&tail); !errors.Is(err, io.EOF) {
 		return Document{}, ErrCorrupt
 	}
+	doc.readEarlierAmbiguity()
 	return doc, nil
+}
+
+// readEarlierAmbiguity reads an "ambiguous" observation stored before several
+// project files of one app stopped being a question. With several files it was
+// almost always that, so it reads as available. With one file it can only have
+// been a folder of more than one app, which is what "ambiguous" still means.
+// (A folder of both kinds reads as available until its next scan; set-up looks
+// at the folder itself and still asks.) Nothing is written here: the next write
+// of the document stores what was read.
+func (d *Document) readEarlierAmbiguity() {
+	for e := range d.Entries {
+		observations := d.Entries[e].Observations
+		for o := range observations {
+			observed := &observations[o]
+			if observed.Availability != "ambiguous" || observed.MixedFormats {
+				continue
+			}
+			if len(observed.Alternates) > 1 {
+				observed.Availability = "available"
+			} else {
+				observed.MixedFormats = true
+			}
+		}
+	}
 }
