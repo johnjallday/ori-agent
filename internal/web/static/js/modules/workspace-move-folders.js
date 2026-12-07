@@ -101,10 +101,19 @@ export function mountMovePane(view, root, rows) {
   const pane = document.createElement('section');
   pane.className = 'wf-move-pane';
   pane.setAttribute('aria-label', 'Move destination');
-  pane.innerHTML = `<span class="wf-kicker">Organize originals</span><h2 tabindex="-1">Choose a destination</h2><dl class="wf-move-paths"><dt>From</dt><dd data-from></dd><dt>To</dt><dd data-to></dd></dl><div class="wf-destinations" role="group" aria-label="Destination folders"></div><p data-list-status role="status"></p><button type="button" class="wf-action" data-refresh-move hidden>Refresh folders</button><div class="wf-actions"><button type="button" class="wf-action" data-new-folder>New folder…</button><label hidden>New folder name <input type="text" maxlength="255" autocomplete="off"></label></div><p data-warning></p><p data-review role="status"></p><div class="wf-actions"><button type="button" class="wf-action" data-confirm disabled>Move</button><button type="button" class="wf-action" data-end>Cancel</button><button type="button" class="wf-action" data-pick-more hidden>Choose files</button></div>`;
+  pane.innerHTML = `
+    <button type="button" class="wf-back" data-back>${iconHTML('back')}Back to files</button>
+    <span class="wf-kicker">Organize originals</span><h2 tabindex="-1">Choose a destination</h2>
+    <dl class="wf-move-paths"><dt>From</dt><dd data-from></dd><dt>To</dt><dd data-to></dd></dl>
+    <div class="wf-destinations" role="group" aria-label="Destination folders"></div>
+    <p data-list-status role="status"></p><button type="button" class="wf-action" data-refresh-move hidden>Refresh folders</button>
+    <div class="wf-actions"><button type="button" class="wf-action" data-new-folder>New folder…</button><label hidden>New folder name <input type="text" maxlength="255" autocomplete="off"></label></div>
+    <p data-warning></p><p data-review role="status"></p>
+    <div class="wf-actions"><button type="button" class="wf-action" data-confirm disabled>Move</button><button type="button" class="wf-action" data-end>Cancel</button><button type="button" class="wf-action" data-pick-more hidden>Choose files</button></div>`;
   view.article.after(pane);
   const q = s => pane.querySelector(s);
   const tree = q('.wf-destinations');
+  let sourceScroll = view.tree.offsetHeight ? view.tree.scrollTop : view.previewScroll || 0;
   let rendered = [];
   const browser = new MoveFolders(
     root,
@@ -175,7 +184,7 @@ export function mountMovePane(view, root, rows) {
     const add = q('[data-new-folder]');
     add.disabled = !dest?.destinationSelection || view.trashing;
     name.disabled = !!view.trashing;
-    q('[data-end]').disabled = !!view.trashing;
+    q('[data-back]').disabled = q('[data-end]').disabled = !!view.trashing;
     q('[data-to]').textContent = dest
       ? pathLabel([dest.meta.path, newFolder].filter(Boolean).join('/'))
       : 'Choose a folder below.';
@@ -233,6 +242,7 @@ export function mountMovePane(view, root, rows) {
   }
 
   function showDestination() {
+    if (view.tree.offsetHeight) sourceScroll = view.tree.scrollTop;
     state.selectingSource = false;
     view.host.classList.remove('wf-picking-sources');
     view.host.classList.add('wf-reading');
@@ -268,6 +278,7 @@ export function mountMovePane(view, root, rows) {
   }
   function close() {
     browser.turn++;
+    if (view.tree.offsetHeight) sourceScroll = view.tree.scrollTop;
     marker.replaceWith(liveStatus, undo);
     pane.remove();
     view.movePane = null;
@@ -275,6 +286,7 @@ export function mountMovePane(view, root, rows) {
     view.showPreview = !window.matchMedia('(max-width: 700px)').matches && !!view.selected;
     view.paintPreview();
     view.focusRow(view.focusKey);
+    view.tree.scrollTop = sourceScroll;
   }
   tree.onclick = event => {
     const button = event.target.closest('[data-dest]');
@@ -334,7 +346,7 @@ export function mountMovePane(view, root, rows) {
     view.focusRow(view.focusKey);
   };
   q('[data-refresh-move]').onclick = () => view.refreshLinks(link.workspaceId);
-  q('[data-end]').onclick = close;
+  q('[data-back]').onclick = q('[data-end]').onclick = close;
   view.host.classList.add('wf-moving', 'wf-reading');
   setRows(rows);
   void browser.refresh();

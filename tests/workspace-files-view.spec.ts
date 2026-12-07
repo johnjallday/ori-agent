@@ -399,6 +399,14 @@ for (const phone of [false, true])
       phone ? 'dark' : 'light'
     );
     const { root, source, pane, item } = await sortingFixture(page);
+    const contents = source.getByRole('tree');
+    const scroll = await contents.evaluate(el => {
+      el.style.minHeight = '120px';
+      el.style.height = '120px';
+      el.scrollTop = 65;
+      return el.scrollTop;
+    });
+    expect(scroll).toBeGreaterThan(0);
     await source.getByRole('button', { name: 'Move to…' }).press('Enter');
     if (phone) await expect(source).toBeHidden();
     for (const name of ['Filed', 'Cabinet', 'Letters'])
@@ -409,6 +417,7 @@ for (const phone of [false, true])
       path: `tasks/evidence-linked-folder-split-move/browse-${phone ? 'phone' : 'desktop'}.png`
     });
     await pane.getByRole('button', { name: 'Cancel' }).press('Enter');
+    expect(await contents.evaluate(el => el.scrollTop)).toBe(scroll);
     await expect(item('Cabinet')).toHaveAttribute('aria-expanded', 'false');
     await expect(source.locator('[aria-selected=true]')).toHaveCount(2);
     expect(readdirSync(join(root, 'Filed/Data')).sort()).toEqual([
@@ -568,6 +577,16 @@ test('color and move linked folders and files in Contents, then trash a whole fo
   writeFileSync(join(root, 'cover.txt'), 'cover');
   const ref = await linkedFixture(page, ws.id, 'Downloads', root);
   const linkedRoot = keyed(page, `${ws.id}/l/${ref}`);
+  // Let the directory watcher's debounced setup/rename notifications settle
+  // before taking the next selection. Never retry a confirmation or a write.
+  let lastListing = Date.now();
+  page.on('response', r => {
+    if (r.url().includes(`/directories/${ref}/entries`)) lastListing = Date.now();
+  });
+  const settled = async () => {
+    lastListing = Date.now();
+    await expect.poll(() => Date.now() - lastListing).toBeGreaterThan(1200);
+  };
   const visit = async () => {
     await page.goto(`/workspaces/${ws.folder_slug}?mode=files`);
     await ready(page);
@@ -590,6 +609,7 @@ test('color and move linked folders and files in Contents, then trash a whole fo
     .getByRole('button', { name: 'Cancel' })
     .click();
   expect(readdirSync(join(root, dst))).toEqual([]);
+  await settled();
   await row(page, src).click();
   await row(page, 'cover.txt').click({ modifiers: ['Meta'] });
   await row(page, src).dragTo(row(page, dst));
@@ -618,6 +638,7 @@ test('color and move linked folders and files in Contents, then trash a whole fo
     )
       await choose();
   };
+  await settled();
   await chooseCurrent('cover.txt', 'Move to…');
   const picker = reader(page).getByRole('region', { name: 'Move destination' });
   await picker.getByRole('button', { name: 'Downloads', exact: true }).click();
@@ -625,6 +646,8 @@ test('color and move linked folders and files in Contents, then trash a whole fo
   await picker.getByRole('button', { name: 'Done' }).click();
   await expect(reader(page).locator('.wf-undo-line')).toContainText('Moved 1 item to Downloads');
   expect(readFileSync(join(root, 'cover.txt'), 'utf8')).toBe('cover');
+  await expect(keyed(page, `${ws.id}/lf/${ref}/cover.txt`)).toBeVisible();
+  await settled();
   await row(page, src).click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Folder color…' }).click();
   await page.getByRole('button', { name: 'Clear color' }).click();
@@ -992,11 +1015,12 @@ test('ordinary workspace previews nested Markdown and an owned note without open
   await row(page, 'Files').click();
   await row(page, 'Sessions').click();
   await row(page, 'Mix notes.md').click();
-  await expect(reader(page).locator('.wf-body')).toContainText('Keep the vocal close.');
+  const preview = reader(page).getByRole('article', { name: 'Item preview' });
+  await expect(preview).toContainText('Keep the vocal close.');
   await shot(page, 'ordinary-file');
   await row(page, 'Notes').click();
   await row(page, 'Session log').click();
-  await expect(reader(page).locator('.wf-body')).toContainText('Two takes.');
+  await expect(preview).toContainText('Two takes.');
   await shot(page, 'ordinary-note');
   await row(page, 'Mix v03.wav').click();
   await expect(reader(page)).toContainText('No preview available');
