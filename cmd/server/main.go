@@ -52,7 +52,7 @@ func main() {
 	if supervisor == nil {
 		// Resolve launch environment once, before entering the canonical data
 		// directory. Managed children must not read a different .env there.
-		environ.LoadDotEnv(".")
+		environ.LoadDotEnv(environ.DotEnvDir())
 		environ.ExpandPath()
 	}
 

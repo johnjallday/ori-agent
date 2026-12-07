@@ -4,11 +4,13 @@
 # person: the real macOS calendar dialog, and this Mac's real calendars.
 #
 # Every automated test and every demo uses a stand-in. This assembles an app
-# the way the release does (the helper beside the server in
-# Contents/Resources, the calendar usage sentences in Info.plist, signed
-# through build/macos/signing.sh), registers it with LaunchServices so System
-# Settings can list it and tccutil can reset it, and opens it the normal way,
-# so macOS holds the app responsible rather than the terminal.
+# the way the release does (scripts/mac-app-bundle.sh: the helper beside the
+# server in Contents/Resources, the calendar usage sentences in Info.plist,
+# signed through build/macos/signing.sh, registered with LaunchServices so
+# System Settings can list it and tccutil can reset it), and opens it the
+# normal way, so macOS holds the app responsible rather than the terminal.
+# For a branch you are working on, `ORI_BRANCH_MAC_APP=1 go run ./cmd/server`
+# runs the branch server the same way (scripts/branch-server.sh).
 #
 # Usage (macOS):
 #   ./scripts/mac-calendar-check.sh build          assemble the check app
@@ -53,45 +55,8 @@ tmp_root="${TMPDIR:-/tmp}"
 tmp_root="${tmp_root%/}"
 
 build() {
-	rm -rf "$app"
-	mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-	# The server as the app's executable, so it is what LaunchServices starts;
-	# it finds the helper in ../Resources exactly as it does in the release app.
-	(cd "$repo_root" && CGO_ENABLED=0 go build -o "$app/Contents/MacOS/ori-agent" ./cmd/server)
-	(cd "$repo_root" && go build -o "$app/Contents/Resources/ori-calendar-helper" ./cmd/calendar-helper)
-	cat >"$app/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleExecutable</key>
-    <string>ori-agent</string>
-    <key>CFBundleIdentifier</key>
-    <string>${bundle_id}</string>
-    <key>CFBundleName</key>
-    <string>OriAgent</string>
-    <key>CFBundleDisplayName</key>
-    <string>OriAgent</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>CFBundleShortVersionString</key>
-    <string>0.0.0</string>
-    <key>CFBundleVersion</key>
-    <string>0.0.0</string>
-    <key>LSMinimumSystemVersion</key>
-    <string>13.0</string>
-    <key>LSUIElement</key>
-    <true/>
-    <key>NSCalendarsFullAccessUsageDescription</key>
-    <string>Ori reads your calendars to show what is coming up.</string>
-    <key>NSCalendarsUsageDescription</key>
-    <string>Ori reads your calendars to show what is coming up.</string>
-</dict>
-</plist>
-PLIST
 	# Ad hoc unless a signing certificate is configured, as in a local release.
-	"$repo_root/build/macos/signing.sh" sign "$app" >/dev/null
-	"$lsregister" -f "$app"
+	"$repo_root/scripts/mac-app-bundle.sh" "$app" "$bundle_id" OriAgent
 	echo "APP=$app"
 }
 
