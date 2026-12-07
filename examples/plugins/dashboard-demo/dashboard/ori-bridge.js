@@ -39,18 +39,26 @@ window.Ori = (function () {
   });
 
   function send(type, requestId, payload) {
+    const message = {
+      protocol_version: PROTOCOL_VERSION,
+      bridge_id: bridgeId,
+      type: type,
+      request_id: String(requestId),
+      payload: payload || {}
+    };
     // A sandboxed document has an opaque origin and cannot name the host's
     // origin as targetOrigin. The host validates bridge_id on its side.
-    hostWindow.postMessage(
-      {
-        protocol_version: PROTOCOL_VERSION,
-        bridge_id: bridgeId,
-        type: type,
-        request_id: String(requestId),
-        payload: payload || {}
-      },
-      '*'
-    );
+    //
+    // includeUserActivation asks the browser to tell Ori, with the message,
+    // whether the person has just pressed something on this page. Ori shows
+    // one of its own screens (a declared `screens` entry) only then, and in a
+    // browser that keeps this record it refuses a page that does not send it.
+    try {
+      hostWindow.postMessage(message, { targetOrigin: '*', includeUserActivation: true });
+    } catch (_err) {
+      // A browser without the options form.
+      hostWindow.postMessage(message, '*');
+    }
   }
 
   function refusal(error, fallback) {

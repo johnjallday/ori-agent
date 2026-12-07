@@ -971,11 +971,12 @@ function showingDashboard(context, answer = { id: 'song-1' }) {
   context.host.fetch = async (path, options = {}) => {
     if (path === '/api/workspace-surfaces/operations') {
       const request = JSON.parse(options.body);
-      if (request.operation_id === 'home.project.show') {
+      const list = request.operation_id === 'home.project_list.show';
+      if (list || request.operation_id === 'home.project.show') {
         sent.push(request.input);
         return state.refusal
           ? response(409, { code: state.refusal, message: 'Refused for the test.' })
-          : response(200, { output: state.answer });
+          : response(200, { output: list ? {} : state.answer });
       }
     }
     return base(path, options);
@@ -986,6 +987,12 @@ function showingDashboard(context, answer = { id: 'song-1' }) {
       type: 'ori.surface.operation.invoke',
       payload: { operation_id: 'home.project.show', input: { id } }
     });
+  // The same ask for Ori's list itself (the home.project_list screen).
+  const showList = () =>
+    plugin.bridge.options.onRequest({
+      type: 'ori.surface.operation.invoke',
+      payload: { operation_id: 'home.project_list.show', input: {} }
+    });
   const opened = () =>
     context.document.dispatchedEvents
       .filter(event => event.type === 'ori:open-songs')
@@ -993,7 +1000,7 @@ function showingDashboard(context, answer = { id: 'song-1' }) {
   context.host.setInlineVisible(PLUGIN_DASHBOARD_KEY);
   // The person is in the page: they just pressed something on it.
   context.document.activeElement = plugin.frame;
-  return { sent, state, show, opened, plugin };
+  return { sent, state, show, showList, opened, plugin };
 }
 
 test("a dashboard on screen has Ori's own song screen opened for a project the server found", async () => {
@@ -1167,6 +1174,173 @@ test("closing Ori's song screen tells the page that asked for it to read again, 
   host.setInlineVisible(DASHBOARD_KEY);
   host._boundScreenClosed();
   assert.equal(plugin.bridge.visibilityValues.at(-1), false);
+});
+
+// A dashboard that declared the list screen may ask for Ori's own list of the
+// Home's projects, under the same rules as for one project.
+test("a dashboard on screen has Ori's own list opened, and is told nothing about it", async () => {
+  const context = await twoDashboards();
+  const { sent, showList, opened } = showingDashboard(context);
+  const result = await showList();
+  assert.deepEqual(result, { ok: true, result: {} });
+  assert.deepEqual(sent, [{}]);
+  assert.deepEqual(opened(), [{}], 'the list, at no song');
+});
+
+test('a Home with no list yet, or a list the server refuses, opens nothing', async () => {
+  const context = await twoDashboards();
+  const { state, showList, opened } = showingDashboard(context);
+  state.refusal = 'list_not_started';
+  const result = await showList();
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'list_not_started');
+  assert.deepEqual(opened(), []);
+});
+
+test('the list is refused in the same order as one project, and reaches no server', async () => {
+  const context = await twoDashboards();
+  const { host, document } = context;
+  const { sent, showList, opened, plugin } = showingDashboard(context);
+  host.window.navigator = { userActivation: { isActive: true } };
+
+  host.setInlineVisible(DASHBOARD_KEY);
+  assert.equal((await showList()).error?.code, 'tab_not_open');
+  host.setInlineVisible(PLUGIN_DASHBOARD_KEY);
+
+  // No press on the page is said before an open dialog is.
+  document.querySelector = selector =>
+    selector.includes('dialog[open]') ? new NodeFake('dialog') : null;
+  document.activeElement = document.body;
+  assert.equal((await showList()).error?.code, 'press_required');
+  document.activeElement = plugin.frame;
+  assert.equal((await showList()).error?.code, 'screen_busy');
+  document.querySelector = () => null;
+
+  host.window.navigator = { userActivation: { isActive: false } };
+  assert.equal((await showList()).error?.code, 'press_required');
+  assert.deepEqual(sent, [], 'a refused ask reached the server');
+  assert.deepEqual(opened(), []);
+
+  // The person left the page while the server answered.
+  host.window.navigator = { userActivation: { isActive: true } };
+  const base = host.fetch;
+  host.fetch = async (path, options = {}) => {
+    const answer = await base(path, options);
+    if (path === '/api/workspace-surfaces/operations') document.activeElement = document.body;
+    return answer;
+  };
+  assert.equal((await showList()).error?.code, 'press_required');
+  assert.deepEqual(opened(), []);
+});
+
+test("closing Ori's list tells the page that asked for it to read again", async () => {
+  const context = await twoDashboards();
+  const { host } = context;
+  const { showList, plugin } = showingDashboard(context);
+  assert.equal((await showList()).ok, true);
+  const before = plugin.bridge.visibilityValues.length;
+  host._boundScreenClosed();
+  assert.equal(plugin.bridge.visibilityValues.length, before + 1);
+  assert.equal(plugin.bridge.visibilityValues.at(-1), true);
+});
+
+// A page's frame can take the browser's focus for itself, so focus alone does
+// not say the person pressed something on the page. The press that closes
+// Ori's list is a press on Ori's page; a page that takes the focus back and
+// asks again must not have the list reopened off it, every time it is closed.
+
+// A browser that records presses per frame says, with each message, whether
+// the person had just pressed something in the frame that sent it.
+test('where the browser says which page was pressed, only a press on that page counts', async () => {
+  const context = await twoDashboards();
+  const { host } = context;
+  const { sent, opened, plugin } = showingDashboard(context);
+  host.window.MessageEvent = class {
+    get userActivation() {
+      return null;
+    }
+  };
+  // The window's own record is fresh: the person just pressed Close in Ori's
+  // list. The focus is in the page's frame (the page took it).
+  host.window.navigator = { userActivation: { isActive: true } };
+  const ask = pressed =>
+    plugin.bridge.options.onRequest({
+      type: 'ori.surface.operation.invoke',
+      payload: { operation_id: 'home.project_list.show', input: {} },
+      pressed
+    });
+  assert.equal((await ask(false)).error?.code, 'press_required', 'nobody pressed in the frame');
+  // A page whose bridge does not ask the browser to say is not heard, and
+  // nothing but the browser's own yes will do.
+  for (const unsaid of [null, undefined, 'true', 1]) {
+    assert.equal((await ask(unsaid)).error?.code, 'press_required');
+  }
+  assert.deepEqual(sent, [], 'a refused ask reached the server');
+  assert.deepEqual(opened(), []);
+
+  assert.deepEqual(await ask(true), { ok: true, result: {} });
+  assert.deepEqual(opened(), [{}]);
+});
+
+// Elsewhere there is only the window's record, which a press anywhere sets.
+test('where the browser cannot say, a press made in one of Ori’s dialogs is not a press on a page', async () => {
+  const context = await twoDashboards();
+  const { host, document } = context;
+  const { showList, opened, plugin } = showingDashboard(context);
+  host.window.navigator = { userActivation: { isActive: true } };
+  let clock = 1000;
+  host.now = () => clock;
+  assert.equal((await showList()).ok, true);
+
+  // The list is open and the person presses Close in it.
+  document.querySelector = selector =>
+    selector.includes('dialog[open]') ? new NodeFake('dialog') : null;
+  host._boundDialogPress();
+  document.querySelector = () => null;
+  host._boundScreenClosed();
+
+  // The page takes the focus back and asks at once, and again later: the
+  // window still counts the Close press as fresh, and the focus is in the
+  // frame, yet nobody pressed anything on the page.
+  document.activeElement = plugin.frame;
+  assert.equal((await showList()).error?.code, 'press_required');
+  clock += 4999;
+  assert.equal((await showList()).error?.code, 'press_required');
+  assert.equal(opened().length, 1, 'the list was reopened off the press that closed it');
+
+  // Once that press is stale, a fresh one is the person's own, on the page.
+  clock += 1;
+  assert.equal((await showList()).ok, true);
+  assert.equal(opened().length, 2);
+
+  // A press on Ori's page with no dialog open (a tab, say) starts no wait:
+  // the person goes from the tab straight to a song on the page.
+  host._boundDialogPress();
+  assert.equal((await showList()).ok, true);
+  assert.equal(opened().length, 3);
+});
+
+test('the catalog says when it has first answered, whether or not it could be read', async () => {
+  const context = await twoDashboards();
+  await context.host.catalogReady;
+  assert.equal(context.host.catalogLoaded, true);
+
+  const failing = new WorkspaceSurfaceHost({
+    workspaceId: 'workspace-1',
+    document: context.document,
+    window: context.host.window,
+    fetch: async () => response(500, { code: 'unavailable' })
+  });
+  let ready = false;
+  void failing.catalogReady.then(() => {
+    ready = true;
+  });
+  await Promise.resolve();
+  assert.equal(ready, false, 'not before the catalog was asked');
+  await failing.loadCatalog();
+  await failing.catalogReady;
+  assert.equal(failing.catalogLoaded, true);
+  assert.deepEqual(failing.surfaces, []);
 });
 
 // Plugin dashboards PRD 31 and 34: a request whose key is missing or whose

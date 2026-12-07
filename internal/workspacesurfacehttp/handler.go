@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -39,6 +40,49 @@ const CodeScreenNotDeclared = "screen_not_declared"
 func isPluginDashboard(surface workspacesurface.RegisteredSurface) bool {
 	return surface.Owner.Kind == workspacesurface.OwnerPlugin &&
 		surface.Surface.Placement == workspacesurface.PlacementWorkspaceView
+}
+
+// declaredScreens names the screens of Ori's own a plugin dashboard's page
+// declared, read from the operations its registration granted, in the order
+// it declared them. No other surface has any.
+func declaredScreens(surface workspacesurface.RegisteredSurface) []string {
+	if !isPluginDashboard(surface) {
+		return nil
+	}
+	var screens []string
+	for _, operationID := range surface.Surface.OperationIDs {
+		if screen, isScreen := workspacedashboard.ScreenForOperation(operationID); isScreen {
+			screens = append(screens, screen)
+		}
+	}
+	return screens
+}
+
+// standsInForProjectList reports the plugin dashboard page that takes the
+// place of Ori's own button for a Home's project list: it declared the
+// home.project_list screen and its plugin is that Home's provider. Another
+// plugin's page on the Home may ask for the list too; Ori's button then stays.
+func standsInForProjectList(ws *workspace.Workspace, surface workspacesurface.RegisteredSurface) bool {
+	provider := ws.HomeProviderPluginID()
+	return provider != "" && isPluginDashboard(surface) &&
+		workspace.NormalizeCapabilityID(surface.Owner.ID) == provider &&
+		slices.Contains(declaredScreens(surface), workspacedashboard.ScreenHomeProjectList)
+}
+
+// HasProjectListEntry reports that this workspace has a page standing in for
+// Ori's own project-list button. It asks no surface for its status, so the
+// workspace page can be marked with it as it is drawn: the catalog waits for
+// every station's status, and the button must not wait with it.
+func (h *Handler) HasProjectListEntry(ctx context.Context, ws *workspace.Workspace) bool {
+	if h == nil || h.registry == nil || h.attachments == nil || ws == nil {
+		return false
+	}
+	for _, surface := range h.registry.Surfaces() {
+		if surface.Available && standsInForProjectList(ws, surface) && h.attachments.Attached(ctx, ws.ID, surface) {
+			return true
+		}
+	}
+	return false
 }
 
 // WorkspaceStore is the canonical workspace read surface required for ownership
@@ -194,6 +238,10 @@ type catalogSurface struct {
 	Unavailable  string                         `json:"unavailable_code,omitempty"`
 	Polling      workspacesurface.Polling       `json:"polling"`
 	Features     catalogFeatures                `json:"features"`
+	// ProjectListEntry marks the page that stands in for Ori's own button for
+	// this Home's project list (standsInForProjectList). The workspace page
+	// leaves that button out while this entry is available.
+	ProjectListEntry bool `json:"project_list_entry,omitempty"`
 }
 
 type catalogFeatures struct {
@@ -223,8 +271,12 @@ func (h *Handler) Catalog(w http.ResponseWriter, r *http.Request) {
 	}
 
 	response := catalogResponse{Surfaces: []catalogSurface{}}
+	// Owned, so it exists; a read that fails now marks no entry.
+	ws, _ := h.workspaces.Get(workspaceID)
 	for _, entry := range h.composedSurfaces(r.Context(), workspaceID) {
-		response.Surfaces = append(response.Surfaces, h.catalogItem(r.Context(), workspaceID, entry.surface, entry.binding))
+		item := h.catalogItem(r.Context(), workspaceID, entry.surface, entry.binding)
+		item.ProjectListEntry = ws != nil && standsInForProjectList(ws, entry.surface)
+		response.Surfaces = append(response.Surfaces, item)
 	}
 	_ = orihttp.RespondSuccess(w, response)
 }

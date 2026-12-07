@@ -44,7 +44,8 @@
           "project_card_tags_field_v1",
           "plugin_dashboard_page_and_tree_v1",
           "plugin_dashboard_home_labels_v1",
-          "plugin_dashboard_screens_v1"
+          "plugin_dashboard_screens_v1",
+          "plugin_dashboard_list_screen_v1"
         ]
       }
     },
@@ -170,12 +171,12 @@
           }
         },
         "screens": {
-          "description": "The screens of Ori's own the page may ask Ori to show. The page changes nothing through one. Anything else is refused with screen_not_declared. Requires plugin_dashboard_screens_v1.",
+          "description": "The screens of Ori's own the page may ask Ori to show. The page changes nothing through one. Anything else is refused with screen_not_declared. Requires plugin_dashboard_screens_v1; home.project_list also requires plugin_dashboard_list_screen_v1, and on a Home the plugin itself declared, a page that declares it takes the place of Ori's own button for the Home's project list.",
           "type": "array",
-          "maxItems": 1,
+          "maxItems": 2,
           "uniqueItems": true,
           "items": {
-            "enum": ["home.project"]
+            "enum": ["home.project", "home.project_list"]
           }
         },
         "service_id": { "$ref": "#/$defs/id" },

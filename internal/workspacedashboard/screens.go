@@ -31,6 +31,19 @@ const OpHomeProjectShow = "home.project.show"
 // forgotten since the page read its list.
 const CodeProjectNotFound = "project_not_found"
 
+// ScreenHomeProjectList is Ori's own list of a Home's projects, opened at the
+// list rather than at one project: where the owner tags, groups and sets up
+// many at once. A page that may ask for it is the Home's way into that list,
+// so the workspace page does not also draw Ori's own button for it.
+const ScreenHomeProjectList = "home.project_list"
+
+// OpHomeProjectListShow is the home.project_list screen's one operation.
+const OpHomeProjectListShow = "home.project_list.show"
+
+// CodeListNotStarted is the fixed refusal for a Home that has no project list
+// yet: there is no list of Ori's to show.
+const CodeListNotStarted = "list_not_started"
+
 // Screen is one screen of Ori's own a page may ask for.
 type Screen struct {
 	ID string
@@ -47,6 +60,7 @@ type Screen struct {
 
 var screens = []Screen{
 	{ID: ScreenHomeProject, Label: "A project", Detail: "on a Home: Ori's own screen for the project you pick on the page", Operation: OpHomeProjectShow, HomeOnly: true},
+	{ID: ScreenHomeProjectList, Label: "The project list", Detail: "on a Home: Ori's own list of its projects, when you ask for it on the page. On this plugin's own Home, the page's tab takes the place of Ori's own button for that list", Operation: OpHomeProjectListShow, HomeOnly: true},
 }
 
 // Screens returns every screen a plugin dashboard may declare, in the order
@@ -104,10 +118,14 @@ const (
 	maxProjectIDText  = "160"
 )
 
+// nothing is the closed, empty object: an ask that takes no input, or an
+// answer that says only that Ori's screen was asked for.
+const nothing = `{"type":"object","properties":{},"additionalProperties":false}`
+
 // screenOperations declares the screen asks. Each is read-only on the server:
-// it looks one project up and answers its id. The input is closed, so no
-// workspace or Home id can be supplied; the Home is the one the page is open
-// on.
+// it looks one project up and answers its id, or checks the Home has a list
+// and answers nothing. The input is closed, so no workspace or Home id can be
+// supplied; the Home is the one the page is open on.
 func screenOperations() map[string]workspacesurface.Operation {
 	return map[string]workspacesurface.Operation{
 		OpHomeProjectShow: readOnly(OpHomeProjectShow,
@@ -117,6 +135,8 @@ func screenOperations() map[string]workspacesurface.Operation {
 			json.RawMessage(`{"type":"object","properties":{`+
 				`"id":`+text+
 				`},"required":["id"],"additionalProperties":false}`)),
+		OpHomeProjectListShow: readOnly(OpHomeProjectListShow,
+			json.RawMessage(nothing), json.RawMessage(nothing)),
 	}
 }
 
@@ -167,4 +187,29 @@ func (r *Runtime) homeProjectShow(ctx context.Context, workspaceID string, input
 		return projectShowResponse{}, notFound
 	}
 	return projectShowResponse{ID: id}, nil
+}
+
+// homeProjectListShow is nil when this Home has a project list of Ori's to
+// show, or the fixed list_not_started refusal. It reads one row at most and
+// changes nothing: showing the list is the browser host's part, and only
+// after this answer.
+func (r *Runtime) homeProjectListShow(ctx context.Context, workspaceID string) error {
+	home, err := r.homeWorkspace(workspaceID)
+	if err != nil {
+		return err
+	}
+	notStarted := &workspacesurface.OperationRefusal{
+		Code: CodeListNotStarted, Message: "This Home has no project list yet.",
+	}
+	if r.home == nil {
+		return notStarted
+	}
+	page, err := r.home.Projects(ctx, home, HomePage{Limit: 1})
+	if err != nil {
+		return fmt.Errorf("workspace dashboard could not look up the Home's project list: %w", err)
+	}
+	if !page.Initialized {
+		return notStarted
+	}
+	return nil
 }

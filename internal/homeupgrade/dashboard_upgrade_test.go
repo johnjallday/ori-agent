@@ -211,3 +211,37 @@ func TestTheScreensFeatureIsAcceptedOnlyWithAScreen(t *testing.T) {
 		t.Fatalf("adding a screen = %q, want %q", got, DashboardChanged)
 	}
 }
+
+// plugin_dashboard_list_screen_v1 may start being required only by a release
+// whose page may ask for Ori's own list of the Home's projects (the page's tab
+// then takes the place of Ori's button, which the review says). The feature
+// with one project's screen alone is still beyond guidance, and a page that
+// starts asking for the list has changed.
+func TestTheListScreenFeatureIsAcceptedOnlyWithTheListScreen(t *testing.T) {
+	page := func(screens ...string) *plugin.ContributedDashboard {
+		return &plugin.ContributedDashboard{Label: "Songs", EntryAsset: "dashboard/index.html",
+			Reads: []string{"home.projects"}, Screens: screens}
+	}
+	review := func(screens ...string) (Review, error) {
+		h := newHarness(t)
+		next := h.plugins.next.WorkspaceSurfaces
+		next.RequiresHostFeatures = append(next.RequiresHostFeatures,
+			plugin.HostFeaturePluginDashboardV1, plugin.HostFeaturePluginDashboardScreensV1,
+			plugin.HostFeaturePluginDashboardListScreenV1)
+		next.Dashboard = page(screens...)
+		return h.service.Review(t.Context(), "local", testPlugin)
+	}
+	reviewed, err := review("home.project", "home.project_list")
+	if err != nil {
+		t.Fatalf("a page that may ask for the list was refused: %v", err)
+	}
+	if reviewed.Plan.DashboardPageChange != DashboardAdded {
+		t.Fatalf("page change = %q", reviewed.Plan.DashboardPageChange)
+	}
+	if _, err := review("home.project"); !errors.Is(err, ErrNotGuidanceOnly) {
+		t.Fatalf("the list feature without the list screen was accepted: %v", err)
+	}
+	if got := dashboardChange(page("home.project"), page("home.project", "home.project_list")); got != DashboardChanged {
+		t.Fatalf("adding the list screen = %q, want %q", got, DashboardChanged)
+	}
+}

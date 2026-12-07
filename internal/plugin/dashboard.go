@@ -123,6 +123,14 @@ func (d *ContributedDashboard) AsksForScreens() bool {
 	return d != nil && len(d.Screens) > 0
 }
 
+// AsksForProjectList reports a dashboard whose page may ask Ori to show Ori's
+// own list of a Home's projects (home.project_list), the one screen with a
+// host feature of its own: on a Home the plugin declared, the page's tab takes
+// the place of Ori's own button for that list.
+func (d *ContributedDashboard) AsksForProjectList() bool {
+	return d != nil && slices.Contains(d.Screens, workspacedashboard.ScreenHomeProjectList)
+}
+
 // OutsideKeys returns the declared keys as the outside-request service takes
 // them.
 func (d ContributedDashboard) OutsideKeys() []outsidefetch.Key {
@@ -346,7 +354,7 @@ func DashboardAttachedTo(ws *workspace.Workspace, pluginID string) bool {
 	if ws == nil || pluginID == "" {
 		return false
 	}
-	if homeProviderPlugin(ws) == pluginID {
+	if ws.HomeProviderPluginID() == pluginID {
 		return true
 	}
 	for _, record := range ws.GetInstalledCapabilities() {
@@ -355,22 +363,6 @@ func DashboardAttachedTo(ws *workspace.Workspace, pluginID string) bool {
 		}
 	}
 	return false
-}
-
-// homeProviderPlugin is the plugin that declared this workspace's Home, or ""
-// when it is not a Home. A project linked to a Home is not itself a Home.
-func homeProviderPlugin(ws *workspace.Workspace) string {
-	if ws.GetAssistantProjectLink() != nil {
-		return ""
-	}
-	state := ws.GetAssistantProgramState()
-	if state == nil {
-		return ""
-	}
-	if state.HomeProvider != nil {
-		return workspace.NormalizeCapabilityID(state.HomeProvider.PluginID)
-	}
-	return workspace.NormalizeCapabilityID(state.Key.PluginID)
 }
 
 // ErrDashboardOperationUnknown is returned for an operation the dashboard did

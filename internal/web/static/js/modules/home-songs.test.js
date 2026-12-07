@@ -4,6 +4,7 @@ import {
   HomeSongs,
   OPEN_SONGS_EVENT,
   SONGS_CLOSED_EVENT,
+  listEntryPage,
   songsButtonView,
   songsLinkRequest,
   withoutSongsLink
@@ -23,6 +24,12 @@ function fakeElement(doc, tag) {
     focused: 0,
     setAttribute(name, value) {
       this.attributes[name] = String(value);
+    },
+    getAttribute(name) {
+      return name in this.attributes ? this.attributes[name] : null;
+    },
+    blur() {
+      if (doc.activeElement === this) doc.activeElement = doc.body;
     },
     addEventListener(type, handler) {
       (this.listeners[type] ||= []).push(handler);
@@ -103,12 +110,19 @@ function fakeDocument() {
       cloneNode() {
         const dialog = doc.createElement('dialog');
         dialog.open = false;
+        // As a browser does it: opening remembers what had the focus, closing
+        // hands the focus back to it at once, and the close event comes
+        // after. `doc.closeLater` makes "after" a later turn, as it is in a
+        // browser; a test then sees what a page's message would see between.
         dialog.showModal = () => {
+          dialog.returnTo = doc.activeElement;
           dialog.open = true;
         };
         dialog.close = () => {
           dialog.open = false;
-          dialog.dispatch('close');
+          doc.activeElement = dialog.returnTo;
+          if (doc.closeLater) queueMicrotask(() => dialog.dispatch('close'));
+          else dialog.dispatch('close');
         };
         const close = doc.createElement('button');
         const noun = doc.createElement('span');
@@ -133,9 +147,14 @@ function json(status, body) {
 function songs({
   summary = json(200, { initialized: true, kept: 42 }),
   search = '',
-  doc = fakeDocument()
+  doc = fakeDocument(),
+  surfaceHost,
+  // The server's mark on the workspace page: a plugin page stands in for the
+  // button.
+  marked = false
 } = {}) {
-  const calls = { fetch: [], replace: [], replaced: [], panels: [], opens: [] };
+  if (marked) doc.body.dataset.projectListEntry = '1';
+  const calls = { fetch: [], replace: [], replaced: [], panels: [], opens: [], timers: [] };
   const win = {
     location: {
       pathname: '/workspaces/music-home',
@@ -143,8 +162,11 @@ function songs({
       hash: '',
       replace: route => calls.replace.push(route)
     },
-    history: { state: null, replaceState: (_state, _title, url) => calls.replaced.push(url) }
+    history: { state: null, replaceState: (_state, _title, url) => calls.replaced.push(url) },
+    // Kept, not run: the button is never drawn off a timer.
+    setTimeout: (callback, delay) => calls.timers.push({ callback, delay })
   };
+  if (surfaceHost) win.WorkspaceSurfaceHost = surfaceHost;
   class FakePanel {
     constructor(options) {
       this.options = options;
@@ -431,4 +453,246 @@ test('another module on the page opens the dialog with an event', async () => {
     handler({ detail: { song: 's-2', tab: 'files' } });
   await home.opening;
   assert.deepEqual(calls.opens.at(-1), { song: 's-2', tab: 'files' });
+});
+
+// One way in, not two: a plugin page that may ask for the list.
+
+const listPage = (overrides = {}) => ({
+  key: 'plugin:music:dashboard:main',
+  placement: 'workspace_view',
+  plugin: { id: 'music', kind: 'plugin' },
+  available: true,
+  project_list_entry: true,
+  ...overrides
+});
+
+// The workspace's surface host as the button reads it. `answer` is the
+// catalog answering for the first time.
+function surfaceHost(surfaces, { loaded = true } = {}) {
+  const host = { surfaces, catalogLoaded: loaded };
+  host.catalogReady = new Promise(resolve => {
+    host.answer = () => {
+      host.catalogLoaded = true;
+      resolve();
+    };
+  });
+  return host;
+}
+
+const changed = doc => {
+  for (const handler of doc.listeners['ori:workspace-surfaces-changed'] || []) handler({});
+};
+
+test('only the page Ori’s server marked stands in for the button, and only while it can open', () => {
+  assert.equal(listEntryPage([listPage()])?.key, 'plugin:music:dashboard:main');
+  assert.equal(
+    listEntryPage([listPage({ project_list_entry: undefined })]),
+    null,
+    'another plugin’s page, or one that may ask for one song only: the server did not mark it'
+  );
+  assert.equal(listEntryPage([listPage({ project_list_entry: 'true' })]), null);
+  assert.equal(listEntryPage([listPage({ available: false })]), null, 'a page that cannot open');
+  assert.equal(listEntryPage(undefined), null);
+  assert.equal(listEntryPage([]), null);
+});
+
+test('a plugin page that may ask for the list takes the button’s place; the list still opens', async () => {
+  const { home, doc, calls } = songs({ surfaceHost: surfaceHost([listPage()]) });
+  await home.init();
+  assert.equal(button(doc), null, 'one Songs entry: the page’s tab');
+  // The page, a link or the Map’s folder card asks: the same dialog.
+  for (const handler of doc.listeners[OPEN_SONGS_EVENT]) handler({ detail: {} });
+  await home.opening;
+  assert.equal(doc.getElementById('projectLibraryDialog').open, true);
+  assert.deepEqual(calls.opens, [{ song: '', tab: '' }]);
+  assert.equal(doc.querySelectorAll('[data-songs-count]')[0].textContent, '42');
+});
+
+test('a link still opens the list on a Home whose page took the button’s place', async () => {
+  const { home, doc, calls } = songs({
+    search: '?panel=songs&song=entry-1',
+    surfaceHost: surfaceHost([listPage()])
+  });
+  await home.init();
+  assert.equal(button(doc), null);
+  assert.deepEqual(calls.opens, [{ song: 'entry-1', tab: '' }]);
+  assert.deepEqual(calls.replace, [], 'not sent to Team and settings: the Home has a list');
+});
+
+// The workspace's tabs take seconds to read on a Home with stations (each is
+// asked for its status). These hold the button to the page's own mark until
+// then: `drawn` counts how often a Songs button was added to the bar.
+function slowTabs({ marked }) {
+  const host = surfaceHost([], { loaded: false });
+  const made = songs({ surfaceHost: host, marked });
+  let drawn = 0;
+  const insert = made.doc.host.insertBefore.bind(made.doc.host);
+  made.doc.host.insertBefore = (node, before) => {
+    if ('homeSongs' in node.dataset) drawn++;
+    return insert(node, before);
+  };
+  const answer = async surfaces => {
+    host.surfaces = surfaces;
+    host.answer();
+    await host.catalogReady;
+    await Promise.resolve();
+  };
+  return { ...made, host, answer, drawn: () => drawn };
+}
+
+test('a Home with no page in the button’s place has its button before the tabs are read', async () => {
+  const { home, doc, calls, answer, drawn } = slowTabs({ marked: false });
+  await home.init();
+  assert.equal(label(doc), 'Songs 42', 'at once: the slow read of the tabs is not waited for');
+  home.render();
+  await answer([]);
+  assert.equal(label(doc), 'Songs 42');
+  assert.equal(drawn(), 1, 'drawn once and left alone');
+  assert.equal(calls.timers.length, 0, 'nothing is drawn off a timer');
+});
+
+test('a Home whose page stands in never shows the button while the tabs are read', async () => {
+  const { home, doc, calls, answer, drawn } = slowTabs({ marked: true });
+  await home.init();
+  home.render();
+  home.render();
+  assert.equal(button(doc), null, 'the page’s mark answers until the tabs do');
+  await answer([listPage()]);
+  assert.equal(button(doc), null);
+  assert.equal(drawn(), 0, 'never drawn, so it never shows and then leaves');
+  assert.equal(calls.timers.length, 0);
+});
+
+test('the button is back when the tabs say the marked page cannot open, or cannot be read', async () => {
+  // The plugin was turned off, or its page failed, after the page was drawn.
+  const gone = slowTabs({ marked: true });
+  await gone.home.init();
+  assert.equal(button(gone.doc), null);
+  await gone.answer([listPage({ available: false })]);
+  assert.equal(label(gone.doc), 'Songs 42');
+
+  // A read that fails settles too, with no tabs: no page took the place.
+  const failed = slowTabs({ marked: true });
+  await failed.home.init();
+  await failed.answer([]);
+  assert.equal(label(failed.doc), 'Songs 42');
+});
+
+test('a page that arrives after the workspace page was drawn takes the button’s place then', async () => {
+  // The plugin was turned on between the page being drawn and its tabs read.
+  const { home, doc, answer } = slowTabs({ marked: false });
+  await home.init();
+  assert.equal(label(doc), 'Songs 42');
+  await answer([listPage()]);
+  assert.equal(button(doc), null);
+});
+
+test('the button comes back when the page’s plugin is turned off, and leaves when it is on', async () => {
+  const host = surfaceHost([listPage()]);
+  const { home, doc } = songs({ surfaceHost: host });
+  await home.init();
+  assert.equal(button(doc), null);
+  host.surfaces = [];
+  changed(doc);
+  assert.equal(label(doc), 'Songs 42');
+  // A page that is listed but cannot open has not taken the button’s place.
+  host.surfaces = [listPage({ available: false })];
+  changed(doc);
+  assert.equal(label(doc), 'Songs 42');
+  host.surfaces = [listPage()];
+  changed(doc);
+  assert.equal(button(doc), null);
+});
+
+// The page’s own tab in Ori’s bar, the More menu’s button and the page’s frame.
+function pageChrome(doc, { tabHidden = false, more = false } = {}) {
+  const other = doc.createElement('button');
+  other.dataset.cmdPluginDashboard = '';
+  other.setAttribute('aria-pressed', 'false');
+  const tab = doc.createElement('button');
+  tab.dataset.cmdPluginDashboard = '';
+  tab.setAttribute('aria-pressed', 'true');
+  tab.hidden = tabHidden;
+  const frame = doc.createElement('iframe');
+  doc.body.append(other, tab, frame);
+  let moreButton = null;
+  if (more) {
+    moreButton = doc.createElement('button');
+    moreButton.dataset.cmdPluginMore = '';
+    doc.body.append(moreButton);
+  }
+  return { tab, frame, moreButton };
+}
+
+// The list is opened with the focus in `target` (the page's frame when the
+// page asked) and then closed. The close event comes a turn after the dialog
+// closes, as in a browser, so `atClose` is what a page's message handled in
+// between would find focused, before any of this module's close handling ran.
+async function openAndClose(target, chrome = {}) {
+  const made = songs({ surfaceHost: surfaceHost([listPage()]) });
+  made.doc.closeLater = true;
+  const parts = pageChrome(made.doc, chrome);
+  await made.home.init();
+  made.doc.activeElement = target === 'frame' ? parts.frame : target;
+  await made.home.open();
+  const dialog = made.doc.getElementById('projectLibraryDialog');
+  const whileOpen = dialog.returnTo;
+  dialog.close();
+  const atClose = made.doc.activeElement;
+  assert.equal(made.home.closing, undefined, 'the close event has not been handled yet');
+  await Promise.resolve();
+  await made.home.closing;
+  return { ...made, ...parts, dialog, whileOpen, atClose };
+}
+
+test('a page’s ask moves the focus to the page’s tab before the list opens, so it returns there', async () => {
+  const { whileOpen, atClose, tab, frame, doc } = await openAndClose('frame');
+  assert.equal(whileOpen, tab, 'out of the frame before the dialog remembers where to return');
+  assert.equal(atClose, tab, 'at once when it closes, before the close is handled');
+  assert.notEqual(doc.activeElement, frame);
+});
+
+test('a page’s tab in the More menu sends focus to that menu’s button; with neither, to nothing', async () => {
+  const menu = await openAndClose('frame', { tabHidden: true, more: true });
+  assert.equal(menu.whileOpen, menu.moreButton);
+  assert.equal(menu.atClose, menu.moreButton);
+  const none = await openAndClose('frame', { tabHidden: true });
+  assert.equal(none.whileOpen, none.doc.body, 'the frame is blurred');
+  assert.notEqual(none.doc.activeElement, none.frame);
+});
+
+test('the list stepping aside for a review hands the focus to the tab, not back to the page', async () => {
+  const made = songs({ surfaceHost: surfaceHost([listPage()]) });
+  made.doc.closeLater = true;
+  const { tab, frame } = pageChrome(made.doc);
+  await made.home.init();
+  made.doc.activeElement = frame;
+  await made.home.open();
+  const dialog = made.doc.getElementById('projectLibraryDialog');
+  dialog.dataset.steppedAside = '1';
+  dialog.close();
+  await Promise.resolve();
+  assert.equal(made.doc.activeElement, tab, 'no close handling runs for a step aside');
+  assert.equal(made.home.closing, undefined);
+});
+
+test('a browser that hands the focus back to the page’s frame anyway has it taken out again', async () => {
+  const made = songs({ surfaceHost: surfaceHost([listPage()]) });
+  const { tab, frame } = pageChrome(made.doc);
+  await made.home.init();
+  await made.home.open();
+  const dialog = made.doc.getElementById('projectLibraryDialog');
+  dialog.returnTo = frame;
+  dialog.close();
+  assert.equal(made.doc.activeElement, tab);
+  await made.home.closing;
+});
+
+test('focus that is not in a page’s frame is left alone, opening and closing', async () => {
+  // The Map’s folder card opened the list: focus goes back to its button.
+  const card = { tagName: 'BUTTON' };
+  const { whileOpen, atClose, tab } = await openAndClose(card);
+  assert.equal(whileOpen, card);
+  assert.equal(atClose, card);
+  assert.equal(tab.focused, 0);
 });
