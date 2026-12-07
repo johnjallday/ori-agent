@@ -58,7 +58,7 @@ func TestExportHomeSongsFixture(t *testing.T) {
 		}
 	}
 	if music == nil || music.WorkspaceSurfaces == nil || len(music.WorkspaceSurfaces.AssistantProgramHomes) != 1 ||
-		!music.WorkspaceSurfaces.Dashboard.IsFileTree() {
+		!music.WorkspaceSurfaces.Dashboard.HasFileTree() {
 		t.Fatal("stage a Music package that declares a file tree first")
 	}
 	decl := music.WorkspaceSurfaces.AssistantProgramHomes[0]

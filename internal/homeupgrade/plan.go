@@ -48,13 +48,15 @@ func (s *Service) derivePlan(ctx context.Context, ownerID, pluginID string) (Pla
 	if err != nil {
 		return Plan{}, Target{}, err
 	}
+	currentDashboard, nextDashboard := installed.WorkspaceSurfaces.Dashboard, target.Inspection.Descriptor.WorkspaceSurfaces.Dashboard
+	pageChange, treeChange := dashboardPartChanges(currentDashboard, nextDashboard)
 	plan := Plan{
 		OwnerID: ownerID, PluginID: installed.Name,
 		FromVersion: installed.Version, FromFingerprint: installed.ComponentFingerprint, FromGeneration: installed.EvidenceGeneration(),
 		ToVersion: target.Inspection.Descriptor.Version, ToFingerprint: target.Inspection.Fingerprint,
 		Programs: programs, TrashedHomes: trashed,
-		DashboardChange: dashboardChange(installed.WorkspaceSurfaces.Dashboard, target.Inspection.Descriptor.WorkspaceSurfaces.Dashboard),
-		FromFileTree:    installed.WorkspaceSurfaces.Dashboard.IsFileTree(),
+		DashboardChange:     dashboardChange(currentDashboard, nextDashboard),
+		DashboardPageChange: pageChange, DashboardTreeChange: treeChange,
 	}
 	homeIDs := make([]string, 0, len(homes))
 	for _, home := range homes {
@@ -252,10 +254,24 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 	if next.WorkspaceSurfaces.Dashboard != nil && !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeaturePluginDashboardV1) {
 		setAside = append(setAside, plugin.HostFeaturePluginDashboardV1)
 	}
-	// plugin_dashboard_tree_v1 likewise only with a release whose dashboard is
-	// a declared file tree (home-song-tree R7).
-	if next.WorkspaceSurfaces.Dashboard.IsFileTree() && !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeaturePluginDashboardTreeV1) {
+	// plugin_dashboard_tree_v1 likewise only with a release whose dashboard
+	// declares a file tree (home-song-tree R7).
+	if next.WorkspaceSurfaces.Dashboard.HasFileTree() && !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeaturePluginDashboardTreeV1) {
 		setAside = append(setAside, plugin.HostFeaturePluginDashboardTreeV1)
+	}
+	// plugin_dashboard_page_and_tree_v1 likewise only with a release whose
+	// dashboard declares both a page and a file tree; the review names the tab,
+	// lists what it reads and names the tree's columns.
+	if next.WorkspaceSurfaces.Dashboard.HasFileTree() && next.WorkspaceSurfaces.Dashboard.HasPage() &&
+		!slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeaturePluginDashboardPageAndTreeV1) {
+		setAside = append(setAside, plugin.HostFeaturePluginDashboardPageAndTreeV1)
+	}
+	// plugin_dashboard_home_labels_v1 likewise only with a release whose page
+	// reads the Home's tags and groups; the review lists that read in its own
+	// words.
+	if next.WorkspaceSurfaces.Dashboard.ReadsHomeLabels() &&
+		!slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeaturePluginDashboardHomeLabelsV1) {
+		setAside = append(setAside, plugin.HostFeaturePluginDashboardHomeLabelsV1)
 	}
 	// plugin_dashboard_hosts_v1 likewise only with a release whose dashboard
 	// declares outside hosts; the review lists each host and its reason.
@@ -288,9 +304,46 @@ func dashboardChange(current, next *plugin.ContributedDashboard) string {
 	case next == nil:
 		return DashboardRemoved
 	}
-	before, beforeErr := json.Marshal(current)
-	after, afterErr := json.Marshal(next)
-	if beforeErr != nil || afterErr != nil || !bytes.Equal(before, after) {
+	return partChange(true, true, current, next)
+}
+
+// dashboardPartChanges compares each part a dashboard may declare on its own:
+// its page (everything but the tree) and its file tree. A release that adds a
+// page beside a tree it already had changes the page and leaves the tree.
+func dashboardPartChanges(current, next *plugin.ContributedDashboard) (page, tree string) {
+	pageOf := func(dashboard *plugin.ContributedDashboard) *plugin.ContributedDashboard {
+		if !dashboard.HasPage() {
+			return nil
+		}
+		only := *dashboard
+		only.FileTree = nil
+		return &only
+	}
+	treeOf := func(dashboard *plugin.ContributedDashboard) *plugin.DashboardFileTree {
+		if dashboard == nil {
+			return nil
+		}
+		return dashboard.FileTree
+	}
+	page = partChange(current.HasPage(), next.HasPage(), pageOf(current), pageOf(next))
+	tree = partChange(current.HasFileTree(), next.HasFileTree(), treeOf(current), treeOf(next))
+	return page, tree
+}
+
+// partChange is the change kind for one declaration that was or was not there
+// before and is or is not there now.
+func partChange(had, has bool, before, after any) string {
+	switch {
+	case !had && !has:
+		return ""
+	case !had:
+		return DashboardAdded
+	case !has:
+		return DashboardRemoved
+	}
+	encodedBefore, beforeErr := json.Marshal(before)
+	encodedAfter, afterErr := json.Marshal(after)
+	if beforeErr != nil || afterErr != nil || !bytes.Equal(encodedBefore, encodedAfter) {
 		return DashboardChanged
 	}
 	return ""

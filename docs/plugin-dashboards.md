@@ -11,6 +11,8 @@ does. The page never sees a key.
 A plugin that provides a Home can instead declare a **file tree**: columns
 that Ori adds to the Files tab on that Home, drawn by Ori with no page and no
 code of the plugin's own. See [A declared file tree](#a-declared-file-tree).
+It can also declare both: see
+[A page beside a file tree](#a-page-beside-a-file-tree).
 
 This guide is for plugin authors. The wire contract is in
 [Workspace Surface Protocol v1](architecture/plugin-workspace-surfaces-v1.md#dashboard-plugin_dashboard_v1);
@@ -76,8 +78,8 @@ In `.ori-plugin/plugin.json`:
 
 The manifest must require `plugin_dashboard_v1`. An Ori without it refuses the
 whole manifest, the same way it refuses any host feature it does not have. A
-plugin declares at most one dashboard, and may not also declare a capability
-with the id `dashboard`.
+plugin declares at most one `dashboard`, with at most one page in it, and may
+not also declare a capability with the id `dashboard`.
 
 ## A declared file tree
 
@@ -114,10 +116,13 @@ the person's folders is sent to the plugin.
   `plugin_dashboard_v1`, which gates a page, though requiring both is allowed.
   An Ori without the tree feature refuses the whole manifest, so its resolver
   steps down to your previous release.
-- **A tree is all your dashboard is.** With `file_tree` there is no `label`,
-  `entry_asset`, `reads`, `service_id`, `operations`, `hosts` or `keys`; a
-  manifest that combines them is refused with `contribution_invalid`. A
-  manifest with a tree must declare a Home.
+- **A tree alone has nothing of a page.** No `label`, `entry_asset`, `reads`,
+  `service_id`, `operations`, `hosts` or `keys`. A `label` and an
+  `entry_asset` together make it
+  [a page beside a file tree](#a-page-beside-a-file-tree), which has its own
+  host feature; without that feature the manifest is refused with
+  `host_feature_unsupported`. Page fields that make no page are refused
+  (`contribution_invalid`). A manifest with a tree must declare a Home.
 - **Refused columns.** A flag such as `tempo_varies` (Ori writes it inside
   Tempo, as "92, varies"), a list such as `track_names` or `markers`, a column
   your sheet does not declare, or one Ori keeps no value for is refused with
@@ -149,6 +154,58 @@ Validate a copy of it the way install does:
 ```bash
 go test ./internal/plugin -run TestFileTreeExamplePluginValidates
 ```
+
+## A page beside a file tree
+
+A plugin that provides a Home can declare both in its one `dashboard`: the
+columns on the Home's Files tab, and a page of its own as one more tab.
+
+```json
+{
+  "requires_host_features": [
+    "independent_program_homes_v1",
+    "home_sheet_v1",
+    "plugin_dashboard_tree_v1",
+    "plugin_dashboard_v1",
+    "plugin_dashboard_page_and_tree_v1"
+  ],
+  "dashboard": {
+    "label": "Songs",
+    "entry_asset": "dashboard/index.html",
+    "reads": ["home.projects", "home.sheet"],
+    "file_tree": {
+      "columns": [
+        { "id": "last_saved", "label": "Last saved" },
+        { "id": "tempo_bpm", "label": "Tempo" }
+      ],
+      "sort": { "column": "last_saved", "direction": "desc" }
+    }
+  }
+}
+```
+
+- **Require all three features**: the tree's, the page's, and
+  `plugin_dashboard_page_and_tree_v1` for the pair. The third is what lets an
+  older Ori step down to your previous release. Such an Ori knows the first two
+  and would refuse a page field beside a tree as an invalid manifest, which
+  stops its resolver; it refuses a feature name it does not know before it
+  reads anything else, and then tries your previous release. A manifest may
+  require up to 16 features (8 on an Ori from before this one).
+- **Each part follows its own rules, unchanged.** The page is checked as a
+  page alone is (a `label` and an `entry_asset` are required as soon as any
+  page field is set), and the tree as a tree alone is. `hosts` and `keys`
+  still need their own features.
+- **The two do not touch.** Ori still draws the tree, runs no code of yours in
+  it and sends you nothing through it, and the Home still opens on Files. Your
+  page is still one tab in the sandboxed frame, reads only the groups it
+  declared, and never becomes the opening view. The page's tab shows where a
+  page's tab always shows (see [Where the tab appears](#where-the-tab-appears));
+  the tree shows only on your own Home.
+- **Install and updates say both.** The install prompt and your plugin's row
+  list the columns first and then the tab with everything it reads, each in
+  the words it has alone. The Home upgrade review words each part by what the
+  release does to it: a release that adds a tab beside columns the Home
+  already had says it adds the tab, and says nothing of the columns.
 
 ## Writing the page
 
@@ -201,6 +258,7 @@ the group's plain words; a page receives only the groups its manifest declares.
 | `workspace.files` | `workspace.files.list` | files folder: name, size, is_dir, modified time | Files — names, sizes and dates, not their contents |
 | `home.projects` | `home.projects.list` | projects: id, name, stage, status, next action, priority, connection, last saved | Projects — on a Home |
 | `home.sheet` | `home.sheet.rows` | sheet columns and per-project number/flag cells | Sheet rows — on a Home |
+| `home.labels` | `home.labels.rows` | per project: id, name, its tags and the name of its group | Tags and groups — on a Home: the tags you gave each project and the name of the folder it is grouped under |
 
 The six `workspace.*` operations are exactly the ones a user dashboard has;
 their shapes are documented in
@@ -208,9 +266,13 @@ their shapes are documented in
 
 ### The Home groups
 
-`home.projects.list` and `home.sheet.rows` answer only on a Home; anywhere else
-they are refused with `not_a_home`. Both take `{ "limit": 1-50, "cursor": "…" }`
-and return `initialized` and, when there is more, `next_cursor`.
+`home.projects.list`, `home.sheet.rows` and `home.labels.rows` answer only on a
+Home; anywhere else they are refused with `not_a_home`. Each takes
+`{ "limit": 1-50, "cursor": "…" }` and returns `initialized` and, when there is
+more, `next_cursor`. The three list the same projects in the same order, so a
+page can join them by `id`. Walk each list to its end with its own cursor
+first: one call may return fewer rows than another asked for the same `limit`
+(see [Limits](#limits)), so the pages do not line up row for row.
 
 - **Projects** are the Home's project library — the rows its shelf lists.
   Until the owner sets up a library, they are the project workspaces linked
@@ -227,6 +289,28 @@ and return `initialized` and, when there is more, `next_cursor`.
   "initialized": true
 }
 ```
+
+- **Tags and groups** are the owner's own words: the tags they gave each
+  project (at most eight, in the Home's tags field) and the name of the one
+  folder a confirmed reading groups it under. A project with neither still has
+  a row, with `tags: []` and no `group`; a Home with no library yet has no
+  rows (`initialized: false`). Only that one folder name is sent:
+  never a path, the folders above or below it, or a workspace id. Tags leave
+  the answer while the Home's package is turned off, as they leave Ori's own
+  screens.
+
+```json
+{
+  "rows": [{ "id": "…", "name": "First Song", "tags": ["demo", "live"], "group": "Albums" }],
+  "initialized": true
+}
+```
+
+Treat both as text to show, never as markup. Reading `home.labels` needs its
+own host feature, `plugin_dashboard_home_labels_v1`, beside
+`plugin_dashboard_v1`. An Ori from before it refuses the feature's name, so its
+resolver steps down to your previous release; a manifest that reads the group
+without requiring the feature is refused with `host_feature_unsupported`.
 
 ### Limits
 

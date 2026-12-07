@@ -175,6 +175,78 @@ test('the plugin row lists keys with their state and the request record', async 
   assert.match(html, /<summary>Outside requests<\/summary>/);
 });
 
+// A plugin may declare a page beside its file tree. Its row then says both,
+// the columns first; a plugin with one part says only that part.
+test('the plugin row lists the Files columns and the tab when a plugin declares both', async () => {
+  const list = { ...element(), contains: () => false };
+  const tree = { fileTree: { columns: ['Last saved', '<b>Tempo'] } };
+  const page = {
+    label: 'Songs',
+    reads: [{ label: 'Projects', detail: 'each project’s name' }],
+    operations: [],
+    hosts: [],
+    sendsReads: false,
+    keys: []
+  };
+  let dashboard;
+  const sandbox = vm.createContext({
+    document: {
+      activeElement: null,
+      addEventListener() {},
+      getElementById: id => (id === 'pluginList' ? list : null)
+    },
+    window: {
+      PluginLifecycle: {
+        request: async () => ({
+          ok: true,
+          data: {
+            plugins: [{ name: 'music', version: '1', format: 'claude', enabled: true, dashboard }]
+          }
+        }),
+        dashboardModel: raw => raw,
+        FILE_TREE_SUMMARY: 'Ori draws it.',
+        capitalize: value => value,
+        LIFECYCLE_LABELS: { ENABLED: 'enabled', DISABLED: 'disabled' }
+      },
+      PluginUpdateNotifications: {
+        escapeHTML: value => String(value).replace(/</g, '&lt;'),
+        indexUpdates: () => new Map(),
+        pluginNotice: () => null,
+        createController() {
+          return { refresh() {}, start() {}, stop() {} };
+        }
+      }
+    }
+  });
+  vm.runInContext(PLUGINS_PAGE_SOURCE, sandbox, { filename: 'plugins.js' });
+  const row = async declared => {
+    dashboard = declared;
+    await sandbox.window.loadPlugins();
+    return list.innerHTML;
+  };
+  const columns =
+    /data-plugin-file-tree>.*Adds columns to the Files tab on its Home: Last saved, &lt;b>Tempo.*Ori draws it\./s;
+  const tab =
+    /data-plugin-page>.*Adds a full-page tab: “Songs”.*Reads from the workspace it is opened in.*Projects<\/span> — each project’s name/s;
+
+  const both = await row({ ...page, ...tree });
+  assert.match(both, columns);
+  assert.match(both, tab);
+  assert.ok(
+    both.indexOf('data-plugin-file-tree') < both.indexOf('data-plugin-page'),
+    'the columns come before the tab'
+  );
+  assert.equal(both.split('data-plugin-dashboard ').length - 1, 2);
+
+  const treeAlone = await row(tree);
+  assert.match(treeAlone, columns);
+  assert.doesNotMatch(treeAlone, /data-plugin-page|full-page tab/);
+
+  const pageAlone = await row(page);
+  assert.match(pageAlone, tab);
+  assert.doesNotMatch(pageAlone, /data-plugin-file-tree|columns to the Files tab/);
+});
+
 function element() {
   return {
     dataset: {},

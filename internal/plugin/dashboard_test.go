@@ -155,7 +155,8 @@ func TestSchemaDescribesTheDashboardAndEveryHostFeature(t *testing.T) {
 	var schema struct {
 		Properties struct {
 			RequiresHostFeatures struct {
-				Items struct {
+				MaxItems int `json:"maxItems"`
+				Items    struct {
 					Enum []string `json:"enum"`
 				} `json:"items"`
 			} `json:"requires_host_features"`
@@ -172,6 +173,9 @@ func TestSchemaDescribesTheDashboardAndEveryHostFeature(t *testing.T) {
 	}
 	if got, want := schema.Properties.RequiresHostFeatures.Items.Enum, HostFeatures(); !slices.Equal(got, want) {
 		t.Fatalf("schema host features = %v, host = %v", got, want)
+	}
+	if got := schema.Properties.RequiresHostFeatures.MaxItems; got != maxRequiredHostFeatures {
+		t.Fatalf("schema allows %d required features, host %d", got, maxRequiredHostFeatures)
 	}
 	if schema.Properties.Dashboard == nil {
 		t.Fatal("schema has no top-level dashboard property")
@@ -207,7 +211,8 @@ func TestSchemaDescribesTheDashboardAndEveryHostFeature(t *testing.T) {
 			t.Fatalf("dashboard definition has no %q", field)
 		}
 	}
-	// A dashboard is a page or a declared file tree, never both.
+	// A dashboard is a page, which may carry a file tree beside it, or a file
+	// tree alone. Both shapes use the one tree definition.
 	refs, _ := json.Marshal(schema.Properties.Dashboard["oneOf"])
 	if string(refs) != `[{"$ref":"#/$defs/dashboard"},{"$ref":"#/$defs/dashboardFileTree"}]` {
 		t.Fatalf("schema dashboard = %s", refs)
@@ -215,6 +220,16 @@ func TestSchemaDescribesTheDashboardAndEveryHostFeature(t *testing.T) {
 	tree, ok := schema.Defs["dashboardFileTree"]
 	if !ok || tree.AdditionalProperties == nil || *tree.AdditionalProperties || !slices.Equal(tree.Required, []string{"file_tree"}) {
 		t.Fatalf("file tree definition is missing or open: %+v", tree)
+	}
+	shared, ok := schema.Defs["fileTree"]
+	if !ok || shared.AdditionalProperties == nil || *shared.AdditionalProperties || !slices.Equal(shared.Required, []string{"columns"}) {
+		t.Fatalf("shared tree definition is missing or open: %+v", shared)
+	}
+	for name, properties := range map[string]map[string]any{"a page": def.Properties, "a tree alone": tree.Properties} {
+		reference, _ := json.Marshal(properties["file_tree"])
+		if !strings.Contains(string(reference), `"$ref":"#/$defs/fileTree"`) || slices.Contains(def.Required, "file_tree") {
+			t.Fatalf("%s: file_tree = %s", name, reference)
+		}
 	}
 }
 

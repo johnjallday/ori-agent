@@ -252,6 +252,24 @@ test('song sheet preview is illustrative; permissions and warnings stay outside 
     );
     assert.equal(report.parentElement, warning ? copy : copy.querySelector('details'));
   }
+  // A plugin that also adds a page of its own reads workspace data: the song
+  // sheet preview still shows, and the report is never folded away.
+  const copy = doc.createElement('div');
+  const report = doc.createElement('aside');
+  renderHomeChoice(
+    doc,
+    copy,
+    { plugin_disclosure: {}, source: 'https://github.com/example/music', version: '1.3.0' },
+    {
+      trustModel: () => ({
+        ...plain,
+        dashboard: { ...plain.dashboard, label: 'Songs', reads: [{ id: 'home.projects' }] }
+      }),
+      renderTrustReport: () => report
+    }
+  );
+  assert.ok(copy.querySelector('table'));
+  assert.equal(report.parentElement, copy);
 });
 
 const reported = (overrides = {}) => ({

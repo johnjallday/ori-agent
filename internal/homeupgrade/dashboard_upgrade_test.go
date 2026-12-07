@@ -156,3 +156,27 @@ func TestDashboardUpgradeDoesNotLoosenTheRest(t *testing.T) {
 		t.Fatalf("a capability slipped in beside a dashboard: %v", err)
 	}
 }
+
+// plugin_dashboard_home_labels_v1 may start being required only by a release
+// whose page reads the Home's tags and groups. The page's own change then says
+// what it reads now; the feature without the read is still beyond guidance.
+func TestTheHomeLabelsFeatureIsAcceptedOnlyWithTheRead(t *testing.T) {
+	review := func(reads ...string) (Review, error) {
+		h := newHarness(t)
+		next := h.plugins.next.WorkspaceSurfaces
+		next.RequiresHostFeatures = append(next.RequiresHostFeatures,
+			plugin.HostFeaturePluginDashboardV1, plugin.HostFeaturePluginDashboardHomeLabelsV1)
+		next.Dashboard = &plugin.ContributedDashboard{Label: "Songs", EntryAsset: "dashboard/index.html", Reads: reads}
+		return h.service.Review(t.Context(), "local", testPlugin)
+	}
+	reviewed, err := review("home.projects", "home.labels")
+	if err != nil {
+		t.Fatalf("a page that reads the Home's tags was refused: %v", err)
+	}
+	if reviewed.Plan.DashboardPageChange != DashboardAdded {
+		t.Fatalf("page change = %q", reviewed.Plan.DashboardPageChange)
+	}
+	if _, err := review("home.projects"); !errors.Is(err, ErrNotGuidanceOnly) {
+		t.Fatalf("the feature without the read was accepted: %v", err)
+	}
+}

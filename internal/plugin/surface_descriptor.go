@@ -115,7 +115,26 @@ const (
 	// the list by. Only the owner sets them. An older host rejects the whole
 	// package before decoding it.
 	HostFeatureProjectCardTagsFieldV1 = "project_card_tags_field_v1"
+	// HostFeaturePluginDashboardPageAndTreeV1 gates a dashboard that declares
+	// both kinds: a page of its own and a `file_tree`. It is required in
+	// addition to plugin_dashboard_v1 and plugin_dashboard_tree_v1. A host that
+	// knows those two but not this one refuses the pair as invalid, so a release
+	// that declares both requires this feature and its resolver steps down.
+	HostFeaturePluginDashboardPageAndTreeV1 = "plugin_dashboard_page_and_tree_v1"
+	// HostFeaturePluginDashboardHomeLabelsV1 gates a dashboard page that reads
+	// `home.labels`: each project's tags and the name of the folder it is
+	// grouped under, the owner's own words. A host without the feature does not
+	// know the data group and refuses it as unknown, so a release that reads it
+	// requires this feature and its resolver steps down.
+	HostFeaturePluginDashboardHomeLabelsV1 = "plugin_dashboard_home_labels_v1"
 )
+
+// maxRequiredHostFeatures bounds a manifest's requires_host_features. It was 8
+// until the reviewed music Home package required exactly 8, which left it no
+// room for the next feature. A manifest over the bound is refused as
+// host_feature_unsupported, so a host with the older bound steps down from a
+// release that needs more, as it does from one naming a feature it lacks.
+const maxRequiredHostFeatures = 16
 
 // hostFeatures is what this build advertises. It is the one list: a second copy
 // somewhere else drifts the moment a feature is added, and a plugin requiring
@@ -141,6 +160,8 @@ var hostFeatures = []string{
 	HostFeaturePluginDashboardKeysV1,
 	HostFeaturePluginDashboardTreeV1,
 	HostFeatureProjectCardTagsFieldV1,
+	HostFeaturePluginDashboardPageAndTreeV1,
+	HostFeaturePluginDashboardHomeLabelsV1,
 }
 
 // HostFeatures returns the features this build advertises, newest last.
@@ -522,7 +543,7 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 	if protocolVersion < 1 || c.Protocol.Min > protocolVersion || maximum < protocolVersion {
 		return contributionError(CodeProtocolIncompatible, "manifest", "protocol", "protocol range does not include the host version", nil)
 	}
-	if len(c.RequiresHostFeatures) > 8 {
+	if len(c.RequiresHostFeatures) > maxRequiredHostFeatures {
 		return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "too many host features are required", nil)
 	}
 	availableHostFeatures := make(map[string]struct{}, len(hostFeatures))
@@ -609,14 +630,27 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "resource workspace declarations require resource_workspaces_v1", nil)
 		}
 	}
-	// A declared tree needs only its own feature. Its page fields must be empty,
-	// which validateDashboard reports as contribution_invalid, so a tree that
-	// also declares hosts is refused for that and not for a missing feature.
-	if c.Dashboard.IsFileTree() {
+	// A declared tree alone needs only its own feature, and a page alone only
+	// the page's. A dashboard that declares both needs both and the feature for
+	// the pair, which is checked first so the refusal names it.
+	if c.Dashboard.HasFileTree() && c.Dashboard.HasPage() {
+		if _, declared := seenHostFeatures[HostFeaturePluginDashboardPageAndTreeV1]; !declared {
+			// Page fields that make no page are a malformed tree on every host.
+			// That stays contribution_invalid, as it was before a page could sit
+			// beside a tree, so a release resolver rejects the release rather
+			// than stepping down from it as one that needs a newer host.
+			if c.Dashboard.Label == "" || c.Dashboard.EntryAsset == "" {
+				return contributionError(CodeContributionInvalid, "dashboard", "file_tree", "a file tree takes a label, entry asset, data groups, operations, hosts or keys only as a whole page beside it", nil)
+			}
+			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "a dashboard with both a page and a file_tree requires plugin_dashboard_page_and_tree_v1", nil)
+		}
+	}
+	if c.Dashboard.HasFileTree() {
 		if _, declared := seenHostFeatures[HostFeaturePluginDashboardTreeV1]; !declared {
 			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "a dashboard file_tree requires plugin_dashboard_tree_v1", nil)
 		}
-	} else if c.Dashboard != nil {
+	}
+	if c.Dashboard.HasPage() {
 		if _, declared := seenHostFeatures[HostFeaturePluginDashboardV1]; !declared {
 			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "dashboard requires plugin_dashboard_v1", nil)
 		}
@@ -628,6 +662,11 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 		if len(c.Dashboard.Keys) > 0 {
 			if _, declared := seenHostFeatures[HostFeaturePluginDashboardKeysV1]; !declared {
 				return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "dashboard keys require plugin_dashboard_keys_v1", nil)
+			}
+		}
+		if c.Dashboard.ReadsHomeLabels() {
+			if _, declared := seenHostFeatures[HostFeaturePluginDashboardHomeLabelsV1]; !declared {
+				return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "a dashboard that reads home.labels requires plugin_dashboard_home_labels_v1", nil)
 			}
 		}
 	}

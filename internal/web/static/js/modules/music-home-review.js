@@ -73,9 +73,11 @@ export function renderHomeChoice(doc, copy, choice, lifecycle) {
     const more = details('Plugin details');
     if (choice.source) more.append(make('p', `Reviewed source: ${choice.source}`));
     const report = lifecycle.renderTrustReport(choice.plugin_disclosure, { summary: false });
+    // A page of the plugin's own reads workspace data, so its disclosure is
+    // never folded away, with or without the song sheet's columns beside it.
     const plain =
       model &&
-      (!model.dashboard || columns) &&
+      (!model.dashboard || (columns && !model.dashboard.label)) &&
       [
         'mcpCommands',
         'services',

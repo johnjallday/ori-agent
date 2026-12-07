@@ -176,6 +176,8 @@ func (r *Runtime) dispatch(ctx context.Context, invocation workspacesurface.Invo
 		return r.homeProjects(ctx, workspaceID, input)
 	case OpHomeSheetRows:
 		return r.homeSheet(ctx, workspaceID, input)
+	case OpHomeLabelsRows:
+		return r.homeLabels(ctx, workspaceID, input)
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrOperationUnknown, invocation.Operation)
 	}

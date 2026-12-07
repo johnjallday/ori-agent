@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -32,19 +33,20 @@ const (
 	dashboardIconToken = "grid"
 )
 
-// ContributedDashboard is either a plugin's own page, shown as an extra
-// workspace tab in the same sandboxed frame a user dashboard uses, or a declared
-// file tree (FileTree), which Ori draws as columns on its Files tab. It is inert
+// ContributedDashboard is a plugin's own page, shown as an extra workspace tab
+// in the same sandboxed frame a user dashboard uses; a declared file tree
+// (FileTree), which Ori draws as columns on its Files tab; or both. It is inert
 // manifest data: a page's entry file is resolved against the trusted install
 // directory by the lifecycle, never by the browser.
 type ContributedDashboard struct {
-	// Label is the tab's visible name. A file tree has none.
+	// Label is the tab's visible name. A file tree alone has none.
 	Label string `json:"label,omitempty"`
 	// EntryAsset is the dashboard's HTML file, relative to the plugin folder.
-	// A file tree has none.
+	// A file tree alone has none.
 	EntryAsset string `json:"entry_asset,omitempty"`
-	// FileTree declares a file tree instead of a page. It requires
-	// plugin_dashboard_tree_v1 and none of the page's fields.
+	// FileTree declares a file tree. It requires plugin_dashboard_tree_v1.
+	// Alone it takes none of the page's fields; beside a whole page it also
+	// requires plugin_dashboard_page_and_tree_v1.
 	FileTree *DashboardFileTree `json:"file_tree,omitempty"`
 	// Reads names the workspace data groups the page may read
 	// (workspacedashboard.DataGroups). Anything else is refused.
@@ -102,6 +104,12 @@ func (d ContributedDashboard) Public() PublicDashboard {
 	}
 }
 
+// ReadsHomeLabels reports a dashboard whose page reads the Home's tags and
+// groups (home.labels), the one data group with a host feature of its own.
+func (d *ContributedDashboard) ReadsHomeLabels() bool {
+	return d != nil && slices.Contains(d.Reads, workspacedashboard.GroupHomeLabels)
+}
+
 // OutsideKeys returns the declared keys as the outside-request service takes
 // them.
 func (d ContributedDashboard) OutsideKeys() []outsidefetch.Key {
@@ -135,8 +143,13 @@ func validateDashboard(c *SurfaceContribution) error {
 			return contributionError(CodeComponentDuplicate, component, "capabilities", "a manifest with a dashboard cannot also declare a capability named dashboard", nil)
 		}
 	}
-	if dashboard.FileTree != nil {
-		return validateDashboardFileTree(c)
+	if dashboard.HasFileTree() {
+		if err := validateDashboardFileTree(c); err != nil {
+			return err
+		}
+		if !dashboard.HasPage() {
+			return nil
+		}
 	}
 	if invalidText(dashboard.Label, 120, false) || utf8.RuneCountInString(dashboard.Label) > maxDashboardLabelRunes {
 		return contributionError(CodeContributionInvalid, component, "label", "dashboard label must be 1-40 characters of plain text", nil)

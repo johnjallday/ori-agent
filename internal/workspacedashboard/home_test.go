@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -64,8 +65,14 @@ func TestDataGroupsGrantReadOnlyOperations(t *testing.T) {
 type fakeHomeReader struct {
 	projects HomeProjectsPage
 	sheet    HomeSheetPage
+	labels   HomeLabelsPage
 	err      error
 	pages    []HomePage
+}
+
+func (f *fakeHomeReader) Labels(_ context.Context, _ *workspace.Workspace, page HomePage) (HomeLabelsPage, error) {
+	f.pages = append(f.pages, page)
+	return f.labels, f.err
 }
 
 func (f *fakeHomeReader) Projects(_ context.Context, _ *workspace.Workspace, page HomePage) (HomeProjectsPage, error) {
@@ -121,7 +128,7 @@ func TestHomeReadsRefuseAWorkspaceThatIsNotAHome(t *testing.T) {
 	runtime := NewRuntime(homeFixture(), nil, nil)
 	runtime.SetHomeReader(reader)
 	for _, workspaceID := range []string{"plain", "project-a"} {
-		for _, operation := range []string{OpHomeProjectsList, OpHomeSheetRows} {
+		for _, operation := range []string{OpHomeProjectsList, OpHomeSheetRows, OpHomeLabelsRows} {
 			_, err := invokeHome(t, runtime, workspaceID, operation, `{}`)
 			var refusal *workspacesurface.OperationRefusal
 			if !errors.As(err, &refusal) || refusal.Code != CodeNotAHome {
@@ -258,6 +265,75 @@ func TestHomeSheetRowsKeepOnlyDeclaredColumnsAndFiniteValues(t *testing.T) {
 	}
 }
 
+// The tags and group are the owner's own words. Each row carries them clipped
+// and bounded: at most eight tags, none empty or twice, and one group name. A
+// row with no id or name is dropped; a row with neither tags nor a group still
+// answers, so a page can tell "no tags" from "no such project".
+func TestHomeLabelsCarryBoundedTagsAndOneGroup(t *testing.T) {
+	many := []string{"demo", " demo ", "", "live", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10"}
+	reader := &fakeHomeReader{labels: HomeLabelsPage{
+		Initialized: true, NextCursor: "next",
+		Rows: []HomeLabelRow{
+			{ID: "e1", Name: "First song", Tags: many, Group: "  Albums  "},
+			{ID: "e2", Name: "Second song"},
+			{ID: "e3", Name: "Long", Tags: []string{strings.Repeat("t", 900)}, Group: strings.Repeat("g", 900)},
+			{ID: "", Name: "No id", Tags: []string{"lost"}},
+		},
+	}}
+	runtime := NewRuntime(homeFixture(), nil, nil)
+	runtime.SetHomeReader(reader)
+	output, err := invokeHome(t, runtime, "home-1", OpHomeLabelsRows, `{"limit":20,"cursor":"abc"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var page struct {
+		Rows        []labelRowEntry `json:"rows"`
+		Initialized bool            `json:"initialized"`
+		NextCursor  string          `json:"next_cursor"`
+	}
+	if err := json.Unmarshal(output, &page); err != nil {
+		t.Fatal(err)
+	}
+	if !page.Initialized || page.NextCursor != "next" || len(page.Rows) != 3 {
+		t.Fatalf("page = %s", output)
+	}
+	first := page.Rows[0]
+	if first.Group != "Albums" || strings.Join(first.Tags, ",") != "demo,live,t3,t4,t5,t6,t7,t8" {
+		t.Fatalf("first row = %+v", first)
+	}
+	// The limit the rows are cut to is the one the output schema declares.
+	if len(first.Tags) != MaxLabelTags || strconv.Itoa(MaxLabelTags) != maxLabelTagsText ||
+		!strings.Contains(labelRowSchema, `"tags":{"type":"array","maxItems":`+maxLabelTagsText+`,`) {
+		t.Fatalf("tag limit: rows carry %d, MaxLabelTags = %d, schema text = %q", len(first.Tags), MaxLabelTags, maxLabelTagsText)
+	}
+	if second := page.Rows[1]; second.Tags == nil || len(second.Tags) != 0 || second.Group != "" {
+		t.Fatalf("second row = %+v", second)
+	}
+	if long := page.Rows[2]; len(long.Tags) != 1 || len(long.Tags[0]) != maxTextBytes || len(long.Group) != maxTextBytes {
+		t.Fatalf("long row was not clipped: %d %d", len(long.Tags[0]), len(long.Group))
+	}
+	if !strings.Contains(string(output), `{"id":"e2","name":"Second song","tags":[]}`) {
+		t.Fatalf("a row without tags or a group = %s", output)
+	}
+	if len(reader.pages) != 1 || reader.pages[0] != (HomePage{Limit: 20, Cursor: "abc"}) {
+		t.Fatalf("library page = %+v", reader.pages)
+	}
+	// What was sent passes the operation's own closed output schema.
+	if err := workspacesurface.ValidateOperationOutput(allOperations()[OpHomeLabelsRows], output); err != nil {
+		t.Fatalf("output does not match its schema: %v", err)
+	}
+
+	// An uninitialized Home, or no reader at all, has an empty, honest answer.
+	reader.labels = HomeLabelsPage{}
+	for _, home := range []HomeReader{reader, nil} {
+		runtime.SetHomeReader(home)
+		output, err = invokeHome(t, runtime, "home-1", OpHomeLabelsRows, `{}`)
+		if err != nil || string(output) != `{"rows":[],"initialized":false}` {
+			t.Fatalf("uninitialized labels = %s, %v", output, err)
+		}
+	}
+}
+
 // The workspace comes from the trusted context only; a Home id in the input
 // is refused by the closed schema before any runtime sees it.
 func TestHomeReadInputCannotNameAWorkspace(t *testing.T) {
@@ -275,5 +351,8 @@ func TestHomeReadFailureIsAnErrorNotAnEmptyList(t *testing.T) {
 	runtime.SetHomeReader(&fakeHomeReader{err: errors.New("mirror diverged")})
 	if _, err := invokeHome(t, runtime, "home-1", OpHomeSheetRows, `{}`); err == nil {
 		t.Fatal("a failed sheet read answered as data")
+	}
+	if _, err := invokeHome(t, runtime, "home-1", OpHomeLabelsRows, `{}`); err == nil {
+		t.Fatal("a failed tags read answered as data")
 	}
 }

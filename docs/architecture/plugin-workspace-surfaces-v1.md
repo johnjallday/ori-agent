@@ -166,8 +166,8 @@ Fields:
 ### Dashboard (`plugin_dashboard_v1`)
 
 A contribution MAY declare one top-level `dashboard`: the plugin's own page,
-shown as an extra workspace tab, or a declared file tree (below). It needs no
-service. The rest of this section is the page.
+shown as an extra workspace tab, a declared file tree (below), or both. It
+needs no service. The rest of this section is the page.
 
 ```json
 {
@@ -187,9 +187,18 @@ service. The rest of this section is the page.
 - `reads` lists data groups from the closed vocabulary in
   `internal/workspacedashboard/groups.go` (`workspace.summary`,
   `workspace.tickets`, `workspace.notes`, `workspace.agents`,
-  `workspace.sessions`, `workspace.files`, `home.projects`, `home.sheet`).
-  Each grants a fixed set of read-only operations. Unknown or repeated groups
-  are refused.
+  `workspace.sessions`, `workspace.files`, `home.projects`, `home.sheet`,
+  `home.labels`). Each grants a fixed set of read-only operations. Unknown or
+  repeated groups are refused.
+- `home.labels` carries the owner's own words (each project's tags and the name
+  of the one folder it is grouped under), so it has a host feature of its own:
+  a manifest that reads it MUST require `plugin_dashboard_home_labels_v1`, and
+  one that does not is refused with `host_feature_unsupported`. The host reads
+  the tags with the tags field of the Home's own enabled package; a row
+  carries no path, no other folder name and no workspace id. A Home package
+  upgrade MAY start requiring the feature only in a release whose page reads
+  `home.labels`; the feature without the read is a change beyond guidance and
+  is refused.
 - `service_id` and `operations` are optional together: the page MAY call the
   named service's own operations, under the same policy, timeout and
   confirmation rules as a pop-up screen. An operation id MUST NOT equal a data
@@ -298,9 +307,10 @@ to the Files tab on the plugin's own Home.
 - The manifest MUST require `plugin_dashboard_tree_v1`. It need not require
   `plugin_dashboard_v1`, which gates the page; requiring both is allowed. A
   host without the tree feature refuses the manifest before decoding it.
-- With `file_tree`, every page field (`label`, `entry_asset`, `reads`,
-  `service_id`, `operations`, `hosts`, `keys`) MUST be absent; otherwise
-  `contribution_invalid`. The manifest MUST declare at least one Home.
+- A tree alone has every page field (`label`, `entry_asset`, `reads`,
+  `service_id`, `operations`, `hosts`, `keys`) absent. With any of them set
+  the dashboard is a page beside a tree (below). The manifest MUST declare at
+  least one Home.
 - `columns` has 1–8 entries with unique ids and a `label` of 1–32 characters of
   plain text. An id is `last_saved` (the host's own) or a column that every
   Home of the manifest declares in its `project_sheet`, in the `details` group,
@@ -320,6 +330,38 @@ to the Files tab on the plugin's own Home.
   values only then.
 - The reviewed Home upgrade accepts a release that adds, changes or removes a
   tree, setting `plugin_dashboard_tree_v1` aside like the page features.
+
+#### A page beside a file tree (`plugin_dashboard_page_and_tree_v1`)
+
+One `dashboard` MAY hold both a page and `file_tree`.
+
+- The manifest MUST require `plugin_dashboard_tree_v1`, `plugin_dashboard_v1`
+  and `plugin_dashboard_page_and_tree_v1`. A dashboard with `file_tree`, a
+  `label` and an `entry_asset`, in a manifest that does not require the third,
+  is refused with `host_feature_unsupported`. With `file_tree` and page fields
+  that lack either of those two it is `contribution_invalid`, as it was before
+  this feature. The third feature exists for hosts
+  released before it: they advertise the first two and refuse the pair as
+  `contribution_invalid`, which a release resolver does not step down from,
+  whereas an unknown feature name is refused before decoding and is.
+- A manifest MAY require at most 16 host features. The bound was 8 on hosts
+  released before this feature; more than the bound is
+  `host_feature_unsupported`, like a feature the host lacks.
+- The page MUST be a whole page: every rule of the page section applies, and
+  `hosts` and `keys` still need their own features. The tree MUST be a whole
+  tree: every rule of the tree section applies.
+- The two are independent at run time. The page registers the one
+  `plugin:<plugin>:dashboard:main` surface with the operations of its declared
+  groups, and its files are in the asset digest, exactly as alone. The tree
+  registers nothing, and the host's Files tab draws it on the plugin's own
+  Home, which still opens on that tab. The page still never becomes the
+  opening view.
+- The install disclosure carries both: the tree's column headings and the
+  page's label, groups, hosts, keys and operations.
+- The reviewed Home upgrade sets the pair's feature aside only for a release
+  whose dashboard declares both, and records the change to each part on its
+  own (`dashboard_page_change`, `dashboard_tree_change`), so its review words
+  only the part a release adds, changes or removes.
 
 See [Plugin dashboards](../plugin-dashboards.md) for the author guide.
 

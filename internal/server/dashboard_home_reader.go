@@ -11,16 +11,44 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspacedashboard"
 )
 
-// dashboardHomeReader answers a plugin dashboard's two Home reads from the
-// Home's project library: the same rows the Home's shelf lists, and the same
-// numbers its sheet holds. It only ever calls the library's bounded,
-// metadata-only Query, so no path, folder name, file content or track name
-// reaches a dashboard, and the Home's details switch still governs the
-// numbers (Query leaves them out while it is off).
+// dashboardHomeReader answers a plugin dashboard's Home reads from the Home's
+// project library: the same rows the Home's shelf lists, the same numbers its
+// sheet holds, and, for the group that asks for them, each project's tags and
+// the name of the folder it is grouped under.
+//
+// Projects and SheetRows only ever call the library's bounded, metadata-only
+// Query, so no path, folder name, file content or track name reaches a
+// dashboard through them, and the Home's details switch still governs the
+// numbers (Query leaves them out while it is off). Labels is the one read that
+// carries the owner's own words: it copies exactly the tags and the one group
+// name out of each row and nothing else the row holds.
 type dashboardHomeReader struct {
 	library *projectlibrary.Store
 	// sheet is the installed package's sheet declaration for a Home, or nil.
 	sheet func(projectlibrary.Scope) *homesheet.Declaration
+	// tagsField is the id of the tags field the Home's installed, enabled
+	// package declares, or "" when it has none.
+	tagsField func(projectlibrary.Scope) string
+}
+
+// homePackageWords is what the reader asks of a Home's installed package: its
+// sheet declaration and the id of its tags field. The session handler answers
+// both from the Home's pinned, enabled package.
+type homePackageWords interface {
+	HomeSheet(projectlibrary.Scope) *homesheet.Declaration
+	HomeTagsField(projectlibrary.Scope) string
+}
+
+// newDashboardHomeReader builds the reader the server installs. Without the
+// package's words (no session handler) it still lists projects, with no sheet
+// values and no tags.
+func newDashboardHomeReader(library *projectlibrary.Store, words homePackageWords) dashboardHomeReader {
+	reader := dashboardHomeReader{library: library}
+	if words != nil {
+		reader.sheet = words.HomeSheet
+		reader.tagsField = words.HomeTagsField
+	}
+	return reader
 }
 
 func (r dashboardHomeReader) page(home *workspace.Workspace, page workspacedashboard.HomePage) (projectlibrary.Scope, projectlibrary.SearchPage, bool, error) {
@@ -95,6 +123,39 @@ func (r dashboardHomeReader) SheetRows(_ context.Context, home *workspace.Worksp
 			}
 		}
 		out.Rows = append(out.Rows, sheetRow)
+	}
+	return out, nil
+}
+
+// Labels answers each project's tags and group, in the same order and pages as
+// Projects. It runs the library's QueryLabels with the Home's own tags field,
+// so a row carries its tags and the group Query already names; the folder
+// label, section, workspace id and everything else stay behind. A Home whose
+// package declares no tags field answers rows without tags.
+func (r dashboardHomeReader) Labels(_ context.Context, home *workspace.Workspace, page workspacedashboard.HomePage) (workspacedashboard.HomeLabelsPage, error) {
+	if r.library == nil {
+		return workspacedashboard.HomeLabelsPage{}, nil
+	}
+	scope, ok := projectlibrary.HomeScope(home)
+	if !ok {
+		return workspacedashboard.HomeLabelsPage{}, nil
+	}
+	query := projectlibrary.Search{PageSize: page.Limit, Cursor: page.Cursor}
+	if r.tagsField != nil {
+		query.TagsField = r.tagsField(scope)
+	}
+	result, err := r.library.QueryLabels(scope, query)
+	if errors.Is(err, projectlibrary.ErrNotInitialized) {
+		return workspacedashboard.HomeLabelsPage{}, nil
+	}
+	if err != nil {
+		return workspacedashboard.HomeLabelsPage{}, err
+	}
+	out := workspacedashboard.HomeLabelsPage{Initialized: true, NextCursor: result.NextCursor}
+	for _, row := range result.Rows {
+		out.Rows = append(out.Rows, workspacedashboard.HomeLabelRow{
+			ID: row.ID, Name: row.Name, Tags: append([]string(nil), row.Tags...), Group: row.Group,
+		})
 	}
 	return out, nil
 }
