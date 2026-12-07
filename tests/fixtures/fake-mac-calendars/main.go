@@ -13,20 +13,36 @@
 //	FAKE_MAC_CALENDARS_ACCESS  starting permission: not_asked (default),
 //	                           allowed, denied, restricted, add_only, unsupported
 //	FAKE_MAC_CALENDARS_ANSWER  what "the dialog" answers: allowed (default) or denied
-//	FAKE_MAC_CALENDARS_SET     two_accounts (default) or none
+//	FAKE_MAC_CALENDARS_SET     starting calendars: two_accounts (default), none,
+//	                           special (only Birthdays and a subscribed Holidays),
+//	                           one (an iCloud Home calendar beside those two) or
+//	                           broken (every list of calendars fails)
 //	FAKE_MAC_CALENDARS_FAULT   none (default), slow (list_events takes a minute)
 //	                           or crash (list_events kills the process)
-//	FAKE_MAC_CALENDARS_STATE   file that remembers the answer; default: one per
-//	                           parent process in the temp folder, so a restarted
-//	                           server starts again from FAKE_MAC_CALENDARS_ACCESS
+//	FAKE_MAC_CALENDARS_STATE   file that remembers the answer and the calendars;
+//	                           default: one per parent process in the temp
+//	                           folder, so a restarted server starts again from
+//	                           FAKE_MAC_CALENDARS_ACCESS and FAKE_MAC_CALENDARS_SET
 //
 // Allow access waits FAKE_MAC_CALENDARS_DIALOG_SECONDS (default 2) before it
 // answers, so the page's "waiting for your answer" state can be seen.
+//
+// The calendars can change while the server runs, as when a person adds an
+// account in System Settings: with FAKE_MAC_CALENDARS_STATE set to the same
+// file the server was started with,
+//
+//	FAKE_MAC_CALENDARS_STATE=<file> fake-mac-calendars set-calendars two_accounts
+//
+// makes every later list (status, the MCP server) answer with that set. The
+// server keeps a list for fifteen seconds, so the page sees it within that.
+// `set-access denied` (or allowed, restricted, add_only, not_asked) changes
+// the permission the same way, as when Ori is switched off in System Settings.
 package main
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -46,7 +62,86 @@ func main() {
 func run() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if len(os.Args) > 1 && os.Args[1] == commandSetCalendars {
+		return setCalendars(os.Args[2:], os.Stderr)
+	}
+	if len(os.Args) > 1 && os.Args[1] == commandSetAccess {
+		return setAccess(os.Args[2:], os.Stderr)
+	}
 	return maccalendar.Run(ctx, os.Args[1:], newStore(), maccalendar.RunOptions{Version: "stand-in"}, os.Stdout, os.Stderr)
+}
+
+// commandSetCalendars is the stand-in's own subcommand (the real helper has
+// none): it changes the calendars a running server sees.
+const commandSetCalendars = "set-calendars"
+
+// The calendar sets the stand-in knows. broken is not a set of calendars: every
+// list fails, as when the calendar store does not answer, so a page can show
+// that "could not look" is never "no calendars".
+const (
+	setTwoAccounts = "two_accounts"
+	setNone        = "none"
+	setSpecial     = "special"
+	setOne         = "one"
+	setBroken      = "broken"
+)
+
+func knownSet(name string) bool {
+	switch name {
+	case setTwoAccounts, setNone, setSpecial, setOne, setBroken:
+		return true
+	}
+	return false
+}
+
+// commandSetAccess changes the permission a running server sees, as when the
+// person switches Ori off (or on) in System Settings.
+const commandSetAccess = "set-access"
+
+func knownAccess(a maccalendar.Access) bool {
+	switch a {
+	case maccalendar.AccessNotAsked, maccalendar.AccessAllowed, maccalendar.AccessDenied,
+		maccalendar.AccessRestricted, maccalendar.AccessAddOnly:
+		return true
+	}
+	return false
+}
+
+// setCalendars writes the set into the state file named by
+// FAKE_MAC_CALENDARS_STATE, keeping the permission already stored there. The
+// file must be named: the default one is keyed by the server's process, which
+// a shell does not share.
+func setCalendars(args []string, stderr *os.File) int {
+	if len(args) != 1 || !knownSet(args[0]) {
+		_, _ = fmt.Fprintf(stderr, "usage: %s %s two_accounts|none|special|one|broken\n", filepath.Base(os.Args[0]), commandSetCalendars)
+		return 2
+	}
+	return updateState(stderr, func(saved *savedState) { saved.Set = args[0] })
+}
+
+// setAccess writes the permission into the same state file, keeping its set.
+func setAccess(args []string, stderr *os.File) int {
+	if len(args) != 1 || !knownAccess(maccalendar.Access(args[0])) {
+		_, _ = fmt.Fprintf(stderr, "usage: %s %s allowed|denied|restricted|add_only|not_asked\n", filepath.Base(os.Args[0]), commandSetAccess)
+		return 2
+	}
+	return updateState(stderr, func(saved *savedState) { saved.Access = maccalendar.Access(args[0]) })
+}
+
+func updateState(stderr *os.File, change func(*savedState)) int {
+	path := strings.TrimSpace(os.Getenv("FAKE_MAC_CALENDARS_STATE"))
+	if path == "" {
+		_, _ = fmt.Fprintln(stderr, "set FAKE_MAC_CALENDARS_STATE to the file the server was started with")
+		return 2
+	}
+	s := newStore()
+	saved := s.saved()
+	change(&saved)
+	if err := s.write(saved); err != nil {
+		_, _ = fmt.Fprintf(stderr, "could not write %s: %v\n", path, err)
+		return 1
+	}
+	return 0
 }
 
 type store struct {
@@ -84,16 +179,41 @@ func envOr(key, fallback string) string {
 }
 
 type savedState struct {
-	Access maccalendar.Access `json:"access"`
+	Access maccalendar.Access `json:"access,omitempty"`
+	Set    string             `json:"set,omitempty"`
+}
+
+// saved is what the state file holds; empty fields fall back to the server's
+// environment.
+func (s *store) saved() savedState {
+	var saved savedState
+	if data, err := os.ReadFile(s.statePath); err == nil {
+		_ = json.Unmarshal(data, &saved)
+	}
+	return saved
+}
+
+func (s *store) write(saved savedState) error {
+	data, err := json.Marshal(saved)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(s.statePath, data, 0o600)
+}
+
+// calendarSet is the set the stand-in answers with now: the state file's,
+// else the one the server was started with.
+func (s *store) calendarSet() string {
+	if set := s.saved().Set; knownSet(set) {
+		return set
+	}
+	return s.set
 }
 
 func (s *store) Access() maccalendar.Status {
 	access := s.initial
-	if data, err := os.ReadFile(s.statePath); err == nil {
-		var saved savedState
-		if json.Unmarshal(data, &saved) == nil && saved.Access != "" {
-			access = saved.Access
-		}
+	if saved := s.saved(); saved.Access != "" {
+		access = saved.Access
 	}
 	if access == maccalendar.AccessUnsupported {
 		return maccalendar.Status{Access: access, Reason: maccalendar.ReasonMacOSVersion}
@@ -114,26 +234,33 @@ func (s *store) RequestFullAccess(ctx context.Context) error {
 	case <-ctx.Done():
 		return nil
 	}
-	data, err := json.Marshal(savedState{Access: s.answer})
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(s.statePath, data, 0o600)
+	saved := s.saved()
+	saved.Access = s.answer
+	return s.write(saved)
 }
 
+var (
+	calHome      = maccalendar.RawCalendar{ID: "fake-home", Title: "Home", AccountName: "iCloud", Color: "#3478F6"}
+	calFamily    = maccalendar.RawCalendar{ID: "fake-family", Title: "Family", AccountName: "iCloud", Color: "#34C759"}
+	calBirthdays = maccalendar.RawCalendar{ID: "fake-birthdays", Title: "Birthdays", AccountName: "iCloud", Color: "#8E8E93", Birthdays: true}
+	calHolidays  = maccalendar.RawCalendar{ID: "fake-holidays", Title: "Holidays", AccountName: "iCloud", Color: "#FF2D55", Subscribed: true}
+	calMeetings  = maccalendar.RawCalendar{ID: "fake-meetings", Title: "Meetings", AccountName: "Work", Color: "#FF9500"}
+	calProjects  = maccalendar.RawCalendar{ID: "fake-projects", Title: "Projects", AccountName: "Work", Color: "#AF52DE"}
+	calUntitled  = maccalendar.RawCalendar{ID: "fake-untitled", Title: "", AccountName: "Work", Color: "#A2845E"}
+)
+
 func (s *store) Calendars() ([]maccalendar.RawCalendar, error) {
-	if s.set == "none" {
+	switch s.calendarSet() {
+	case setBroken:
+		return nil, errors.New("the calendar store did not answer")
+	case setNone:
 		return nil, nil
+	case setSpecial:
+		return []maccalendar.RawCalendar{calBirthdays, calHolidays}, nil
+	case setOne:
+		return []maccalendar.RawCalendar{calHome, calBirthdays, calHolidays}, nil
 	}
-	return []maccalendar.RawCalendar{
-		{ID: "fake-home", Title: "Home", AccountName: "iCloud", Color: "#3478F6"},
-		{ID: "fake-family", Title: "Family", AccountName: "iCloud", Color: "#34C759"},
-		{ID: "fake-birthdays", Title: "Birthdays", AccountName: "iCloud", Color: "#8E8E93", Birthdays: true},
-		{ID: "fake-holidays", Title: "Holidays", AccountName: "iCloud", Color: "#FF2D55", Subscribed: true},
-		{ID: "fake-meetings", Title: "Meetings", AccountName: "Work", Color: "#FF9500"},
-		{ID: "fake-projects", Title: "Projects", AccountName: "Work", Color: "#AF52DE"},
-		{ID: "fake-untitled", Title: "", AccountName: "Work", Color: "#A2845E"},
-	}, nil
+	return []maccalendar.RawCalendar{calHome, calFamily, calBirthdays, calHolidays, calMeetings, calProjects, calUntitled}, nil
 }
 
 func (s *store) Events(start, end time.Time, calendarIDs []string) ([]maccalendar.RawEvent, error) {
@@ -157,7 +284,8 @@ func (s *store) Events(start, end time.Time, calendarIDs []string) ([]maccalenda
 	}
 	var out []maccalendar.RawEvent
 	for _, e := range s.allEvents() {
-		if len(want) > 0 && !want[e.CalendarID] {
+		// Only the calendars this set has, and of those the ones asked for.
+		if !known[e.CalendarID] || (len(want) > 0 && !want[e.CalendarID]) {
 			continue
 		}
 		if !e.End.After(start) || !e.Start.Before(end) {
@@ -171,8 +299,13 @@ func (s *store) Events(start, end time.Time, calendarIDs []string) ([]maccalenda
 // Event returns what a single lookup returns: for a repeating event, its
 // first occurrence.
 func (s *store) Event(identifier string) (maccalendar.RawEvent, bool, error) {
+	cals, _ := s.Calendars()
+	known := map[string]bool{}
+	for _, c := range cals {
+		known[c.ID] = true
+	}
 	for _, e := range s.allEvents() {
-		if e.Identifier == identifier {
+		if e.Identifier == identifier && known[e.CalendarID] {
 			return e, true, nil
 		}
 	}
@@ -183,10 +316,8 @@ func (s *store) Event(identifier string) (maccalendar.RawEvent, bool, error) {
 // so whatever day a demo runs there is something to show. It covers what the
 // reader has to get right: a repeating meeting (one event, many
 // occurrences), an all-day event, two meetings that overlap, and attendees.
+// Events and Event keep only those of the calendars the current set has.
 func (s *store) allEvents() []maccalendar.RawEvent {
-	if s.set == "none" {
-		return nil
-	}
 	now := time.Now()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)
 	at := func(dayOffset, hour, minute int) time.Time {

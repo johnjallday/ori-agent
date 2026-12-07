@@ -6042,29 +6042,442 @@ test('Calendar station: when every ticked calendar is gone it says so and opens 
   }
 });
 
-test('Calendar station: allowed with no calendar found says so instead of an empty card', async () => {
-  const originalFetch = globalThis.fetch;
+// --- where do you keep your calendars? (FR43-FR47) -------------------------
+
+// A clock the test moves by hand, for the station's looking.
+function lookClock() {
+  let now = 0;
+  let next = 1;
+  const timers = new Map();
+  return {
+    options: {
+      setTimer(fn, ms) {
+        const id = next++;
+        timers.set(id, { fn, at: now + ms });
+        return id;
+      },
+      clearTimer(id) {
+        timers.delete(id);
+      }
+    },
+    pending: () => timers.size,
+    async advance(ms) {
+      now += ms;
+      for (const [id, t] of [...timers]) {
+        if (t.at <= now) {
+          timers.delete(id);
+          t.fn();
+        }
+      }
+      for (let i = 0; i < 4; i++) await settle();
+    }
+  };
+}
+
+const LOOK = 5000;
+const QUESTION = /I don’t see any calendars on this Mac\. Where do you keep yours\?/;
+const looksAt = stub => stub.calls.filter(c => c === 'GET /api/calendar-ops/mac-calendars').length;
+
+// An HQ on a Mac where nothing is connected, with the panel open, whose
+// stand-in lists `list.calendars` (change it to add a calendar) and answers
+// with `list.access`.
+function guideStation(initial = [], extraRoutes = {}) {
+  const list = { access: 'allowed', calendars: initial, fail: false };
   const stub = macStationFetch({
     'POST /api/calendar-ops/setup/mac-access': { access: 'allowed' },
-    'GET /api/calendar-ops/mac-calendars': { access: 'allowed', connected: false, calendars: [] }
+    'GET /api/calendar-ops/mac-calendars': () =>
+      list.fail ? undefined : { access: list.access, connected: false, calendars: list.calendars },
+    ...extraRoutes
   });
+  const clock = lookClock();
+  const hq = makeHQCommandView({ id: 'hq-1' });
+  hq.statModalSection = 'calendar-ops';
+  hq.renderStatModalBody = () => {};
+  hq.calendarLookerOptions = clock.options;
+  hq._calendarOpsPortal = macPortal({ macAccess: 'allowed' });
+  return { list, stub, clock, hq };
+}
+
+async function connectToQuestion(hq) {
+  hq.handleStatModalAction('calendar-connect');
+  for (let i = 0; i < 4; i++) await settle();
+}
+
+async function withFetch(stub, fn) {
+  const originalFetch = globalThis.fetch;
   globalThis.fetch = stub.fetch;
   try {
-    const hq = makeHQCommandView({ id: 'hq-1' });
-    hq.statModalSection = 'calendar-ops';
-    hq.renderStatModalBody = () => {};
-    hq._calendarOpsPortal = macPortal();
-    hq.handleStatModalAction('calendar-connect');
-    await settle();
-    await settle();
-    await settle();
-    const html = hq.calendarOpsPanelHTML();
-    assert.match(html, /No calendars were found on this Mac\./);
-    assert.match(html, /calendar-other-service/);
-    assert.doesNotMatch(html, /calendar-use-these/);
+    await fn();
   } finally {
     globalThis.fetch = originalFetch;
   }
+}
+
+test('Calendar station: with no calendar on this Mac it asks where they are kept and shows how to add one', async () => {
+  const { list, stub, clock, hq } = guideStation([]);
+  await withFetch(stub, async () => {
+    await connectToQuestion(hq);
+    let html = hq.calendarOpsPanelHTML();
+    assert.match(html, QUESTION);
+    assert.match(html, /calendar-service" data-cmd-id="google"/);
+    assert.match(html, /calendar-service" data-cmd-id="elsewhere"/);
+    assert.match(html, /Ori looks again every few seconds/);
+    assert.doesNotMatch(html, /calendar-use-these/);
+    assert.doesNotMatch(html, /calendar-guide-back/, 'nothing to go back to');
+    assert.equal(looksAt(stub), 1, 'the card’s read; the first look waits one interval');
+    await clock.advance(LOOK);
+    assert.equal(looksAt(stub), 2);
+
+    hq.handleStatModalAction('calendar-service', 'google');
+    html = hq.calendarOpsPanelHTML();
+    assert.match(html, /data-cmd-id="google" aria-pressed="true"/);
+    assert.match(
+      html,
+      /href="x-apple\.systempreferences:com\.apple\.Internet-Accounts-Settings\.extension"/
+    );
+
+    await clock.advance(LOOK);
+    assert.equal(looksAt(stub), 3, 'it looks again at a steady pace');
+    await clock.advance(LOOK - 1);
+    assert.equal(looksAt(stub), 3, 'never sooner than the interval');
+    assert.match(hq.calendarOpsPanelHTML(), /aria-pressed="true"/, 'the steps stay open');
+
+    // The person adds the account: the card arrives by itself.
+    list.calendars = [{ id: 'home', name: 'Home', account_name: 'Google', ticked: true }];
+    await clock.advance(1);
+    html = hq.calendarOpsPanelHTML();
+    assert.match(html, /card-lead" role="status">Ori found these calendars on this Mac\./);
+    assert.match(html, /data-cmd-id="home" checked/);
+    assert.doesNotMatch(html, QUESTION);
+  });
+});
+
+test('Calendar station: a Mac with calendars never sees the question and looks no further', async () => {
+  const { stub, clock, hq } = guideStation([
+    { id: 'home', name: 'Home', account_name: 'iCloud', ticked: true }
+  ]);
+  await withFetch(stub, async () => {
+    await connectToQuestion(hq);
+    const html = hq.calendarOpsPanelHTML();
+    assert.match(html, /Ori found these calendars on this Mac\./);
+    assert.doesNotMatch(html, QUESTION);
+    await clock.advance(LOOK * 10);
+    assert.equal(looksAt(stub), 1, 'only the card’s own read');
+    assert.equal(clock.pending(), 0);
+  });
+});
+
+test('Calendar station: with only Birthdays and subscribed calendars the question appears and the card is still there', async () => {
+  const { stub, hq } = guideStation(
+    [
+      { id: 'bdays', name: 'Birthdays', account_name: 'iCloud', birthdays: true, ticked: false },
+      { id: 'holidays', name: 'Holidays', account_name: 'iCloud', subscribed: true, ticked: false }
+    ],
+    {
+      'PUT /api/calendar-ops/mac-connection': { connected: true },
+      'GET /api/calendar-ops/home-portal-summary': { source: 'mac', state: 'ready' }
+    }
+  );
+  await withFetch(stub, async () => {
+    await connectToQuestion(hq);
+    let html = hq.calendarOpsPanelHTML();
+    assert.match(html, QUESTION);
+    assert.match(html, /calendar-guide-back">See the calendars Ori found</);
+
+    hq.handleStatModalAction('calendar-guide-back');
+    html = hq.calendarOpsPanelHTML();
+    assert.match(html, /Ori found these calendars on this Mac\./);
+    assert.doesNotMatch(html, /data-cmd-id="bdays" checked/);
+    assert.match(html, /calendar-guide-open">Don’t see a calendar\?</);
+    assert.equal(hq._calendarLooker.running, false, 'the card does not look');
+
+    hq.handleStatModalAction('calendar-tick', 'bdays');
+    hq.handleStatModalAction('calendar-use-these');
+    for (let i = 0; i < 4; i++) await settle();
+    assert.ok(
+      stub.calls.includes('PUT /api/calendar-ops/mac-connection {"calendar_ids":["bdays"]}'),
+      stub.calls.join('\n')
+    );
+  });
+});
+
+test('Calendar station: a new Birthdays or subscribed calendar does not move the question on', async () => {
+  const { list, stub, clock, hq } = guideStation([]);
+  await withFetch(stub, async () => {
+    await connectToQuestion(hq);
+    list.calendars = [{ id: 'bdays', name: 'Birthdays', account_name: 'iCloud', birthdays: true }];
+    await clock.advance(LOOK);
+    let html = hq.calendarOpsPanelHTML();
+    assert.match(html, QUESTION);
+    assert.match(html, /calendar-guide-back/, 'it can be ticked on the card now');
+    assert.equal(hq._calendarLooker.running, true, 'still looking');
+
+    list.calendars = [
+      ...list.calendars,
+      { id: 'news', name: 'News', account_name: 'Subscribed', subscribed: true }
+    ];
+    await clock.advance(LOOK);
+    assert.match(hq.calendarOpsPanelHTML(), QUESTION);
+
+    list.calendars = [...list.calendars, { id: 'work', name: 'Work', account_name: 'Exchange' }];
+    await clock.advance(LOOK);
+    html = hq.calendarOpsPanelHTML();
+    assert.match(html, /Ori found these calendars on this Mac\./);
+    assert.match(html, /data-cmd-id="work" checked/);
+    assert.doesNotMatch(html, /data-cmd-id="bdays" checked/);
+    assert.doesNotMatch(html, /data-cmd-id="news" checked/);
+  });
+});
+
+test('Calendar station: from the card, Don’t see a calendar? waits for a new calendar and keeps the ticks', async () => {
+  const { list, stub, clock, hq } = guideStation([
+    { id: 'home', name: 'Home', account_name: 'iCloud', ticked: true },
+    { id: 'work', name: 'Work', account_name: 'Exchange', ticked: true }
+  ]);
+  await withFetch(stub, async () => {
+    await connectToQuestion(hq);
+    hq.handleStatModalAction('calendar-tick', 'work');
+    hq.handleStatModalAction('calendar-guide-open');
+    let html = hq.calendarOpsPanelHTML();
+    assert.match(html, /Where do you keep the calendar you don’t see\?/);
+    assert.match(html, /calendar-guide-back">Back to your calendars</);
+
+    await clock.advance(LOOK * 3);
+    assert.match(hq.calendarOpsPanelHTML(), /calendar you don’t see/, 'nothing new, nothing moves');
+
+    list.calendars = [...list.calendars, { id: 'family', name: 'Family', account_name: 'Google' }];
+    await clock.advance(LOOK);
+    html = hq.calendarOpsPanelHTML();
+    assert.match(html, /Ori found these calendars on this Mac\./);
+    assert.match(html, /data-cmd-id="home" checked/);
+    assert.match(html, /data-cmd-id="family" checked/);
+    assert.doesNotMatch(html, /data-cmd-id="work" checked/, 'the person’s untick stays');
+
+    // And the way back, without a new calendar.
+    hq.handleStatModalAction('calendar-guide-open');
+    hq.handleStatModalAction('calendar-guide-back');
+    assert.match(hq.calendarOpsPanelHTML(), /Ori found these calendars on this Mac\./);
+    assert.equal(hq._calendarLooker.running, false);
+  });
+});
+
+test('Calendar station: calendars that arrive one after another all reach the card', async () => {
+  const { list, stub, clock, hq } = guideStation([]);
+  await withFetch(stub, async () => {
+    await connectToQuestion(hq);
+    list.calendars = [{ id: 'one', name: 'One', account_name: 'Google' }];
+    await clock.advance(LOOK);
+    assert.match(hq.calendarOpsPanelHTML(), /data-cmd-id="one" checked/);
+    list.calendars = [...list.calendars, { id: 'two', name: 'Two', account_name: 'Google' }];
+    await clock.advance(LOOK);
+    const html = hq.calendarOpsPanelHTML();
+    assert.match(html, /data-cmd-id="one" checked/);
+    assert.match(html, /data-cmd-id="two" checked/);
+
+    const before = looksAt(stub);
+    for (let i = 0; i < 40; i++) await clock.advance(LOOK);
+    assert.ok(looksAt(stub) - before <= 12, 'the card stops filling after a minute');
+    assert.equal(clock.pending(), 0);
+    assert.equal(hq._calendarLooker.running, false);
+    assert.match(hq.calendarOpsPanelHTML(), /data-cmd-id="two" checked/, 'the card stays');
+  });
+});
+
+test('Calendar station: closing the panel stops the looking; reopening looks again with nothing chosen', async () => {
+  const { stub, clock, hq } = guideStation([], {
+    'GET /api/calendar-ops/home-portal-summary': {
+      mac_offered: true,
+      mac_access: 'allowed',
+      event_count: 0,
+      conflict_count: 0
+    }
+  });
+  await withFetch(stub, async () => {
+    await connectToQuestion(hq);
+    hq.handleStatModalAction('calendar-service', 'icloud');
+    const station = hq.hqStationRegistry().find(s => s.key === 'calendar-ops');
+    hq.statModalSection = '';
+    station.onPanelClosed();
+    const closedAt = looksAt(stub);
+    await clock.advance(LOOK * 20);
+    assert.equal(looksAt(stub), closedAt, 'the server receives no looks while the panel is closed');
+    assert.equal(clock.pending(), 0);
+
+    hq.openCalendarOpsPanel(null);
+    for (let i = 0; i < 4; i++) await settle();
+    assert.equal(looksAt(stub), closedAt + 1, 'opened again, it looks at once');
+    const html = hq.calendarOpsPanelHTML();
+    assert.match(html, QUESTION);
+    assert.doesNotMatch(html, /aria-pressed="true"/, 'the chosen answer was not kept');
+  });
+});
+
+test('Calendar station: access lost while the question is open shows “access is off”, not the question', async () => {
+  const { list, stub, clock, hq } = guideStation([], {
+    'GET /api/calendar-ops/home-portal-summary': () => ({
+      mac_offered: true,
+      mac_access: list.access,
+      event_count: 0,
+      conflict_count: 0
+    })
+  });
+  await withFetch(stub, async () => {
+    await connectToQuestion(hq);
+    list.access = 'denied';
+    await clock.advance(LOOK);
+    const html = hq.calendarOpsPanelHTML();
+    assert.match(html, /Calendar access is off for Ori\./);
+    assert.doesNotMatch(html, QUESTION);
+    const after = looksAt(stub);
+    await clock.advance(LOOK * 5);
+    assert.equal(looksAt(stub), after, 'no more looks');
+    assert.equal(clock.pending(), 0);
+  });
+});
+
+test('Calendar station: a summary that says access is off ends the question', async () => {
+  const { stub, hq } = guideStation([]);
+  await withFetch(stub, async () => {
+    await connectToQuestion(hq);
+    hq._calendarOpsPortal.macAccess = 'denied';
+    const html = hq.calendarOpsPanelHTML();
+    assert.match(html, /Calendar access is off for Ori\./);
+    assert.equal(hq._calendarLooker.running, false);
+  });
+});
+
+test('Calendar station: a look that fails is “temporarily unavailable”, never the question; Retry looks again', async () => {
+  const { list, stub, clock, hq } = guideStation([]);
+  await withFetch(stub, async () => {
+    await connectToQuestion(hq);
+    list.fail = true;
+    await clock.advance(LOOK);
+    let html = hq.calendarOpsPanelHTML();
+    assert.match(html, /Your calendar is temporarily unavailable\./);
+    assert.match(html, /calendar-look-again">Retry/);
+    assert.doesNotMatch(html, QUESTION);
+    assert.doesNotMatch(html, /calendar-use-these/);
+    const failedAt = looksAt(stub);
+    await clock.advance(LOOK * 5);
+    assert.equal(looksAt(stub), failedAt, 'a failed look stops the looking');
+    assert.equal(clock.pending(), 0);
+
+    list.fail = false;
+    hq.handleStatModalAction('calendar-look-again');
+    for (let i = 0; i < 4; i++) await settle();
+    assert.equal(looksAt(stub), failedAt + 1);
+    html = hq.calendarOpsPanelHTML();
+    assert.match(html, QUESTION);
+  });
+});
+
+test('Calendar station: when the first read fails the station says so, never the question', async () => {
+  const { list, stub, hq } = guideStation([]);
+  list.fail = true;
+  await withFetch(stub, async () => {
+    await connectToQuestion(hq);
+    const html = hq.calendarOpsPanelHTML();
+    assert.match(html, /Ori could not read the calendars on this Mac\. Try again\./);
+    assert.doesNotMatch(html, QUESTION);
+  });
+});
+
+test('Calendar station: after the time limit Ori stops looking and Look again looks again', async () => {
+  const { stub, clock, hq } = guideStation([]);
+  hq.calendarLookerOptions = { ...clock.options, limit: 3 };
+  await withFetch(stub, async () => {
+    await connectToQuestion(hq);
+    await clock.advance(LOOK);
+    await clock.advance(LOOK);
+    await clock.advance(LOOK);
+    let html = hq.calendarOpsPanelHTML();
+    assert.match(html, /Ori stopped looking for new calendars\./);
+    assert.match(html, /calendar-look-again">Look again</);
+    assert.doesNotMatch(html, /looks again every few seconds/);
+    const stoppedAt = looksAt(stub);
+    assert.equal(stoppedAt, 1 + 3, 'the card’s read plus the limit');
+    await clock.advance(LOOK * 10);
+    assert.equal(looksAt(stub), stoppedAt);
+
+    hq.handleStatModalAction('calendar-look-again');
+    for (let i = 0; i < 4; i++) await settle();
+    assert.equal(looksAt(stub), stoppedAt + 1);
+    html = hq.calendarOpsPanelHTML();
+    assert.match(html, /looks again every few seconds/);
+    assert.doesNotMatch(html, /calendar-look-again/);
+  });
+});
+
+test('Calendar station: a saved connection whose calendars left the Mac asks the question, with Disconnect', async () => {
+  const { stub, clock, hq } = guideStation([]);
+  hq._calendarOpsPortal = macPortal({ source: 'mac', macOffered: false, state: 'no_calendars' });
+  await withFetch(stub, async () => {
+    const html = hq.calendarOpsPanelHTML();
+    assert.match(html, QUESTION);
+    assert.match(html, /calendar-disconnect">Disconnect</);
+    for (let i = 0; i < 4; i++) await settle();
+    assert.equal(hq._calendarLooker.running, true, 'it looks once the panel is drawn');
+    assert.equal(looksAt(stub), 0, 'the summary was just read: the first look waits');
+    await clock.advance(LOOK);
+    assert.equal(looksAt(stub), 1);
+  });
+});
+
+test('Calendar station: a card that arrives by itself drops the “none of your calendars” notice', async () => {
+  const { list, stub, clock, hq } = guideStation([
+    { id: 'bdays', name: 'Birthdays', account_name: 'iCloud', birthdays: true, ticked: false }
+  ]);
+  hq._calendarOpsPortal = macPortal({ source: 'mac', macOffered: false, state: 'calendars_gone' });
+  await withFetch(stub, async () => {
+    hq.calendarOpsPanelHTML();
+    for (let i = 0; i < 4; i++) await settle();
+    assert.match(hq.calendarOpsPanelHTML(), QUESTION);
+    // Back to the card first: there the notice is true.
+    hq.handleStatModalAction('calendar-guide-back');
+    assert.match(
+      hq.calendarOpsPanelHTML(),
+      /None of the calendars you chose are on this Mac any more\./
+    );
+
+    // From the card's link the first look is at once: the account is added
+    // just before it.
+    list.calendars = [...list.calendars, { id: 'home', name: 'Home', account_name: 'iCloud' }];
+    hq.handleStatModalAction('calendar-guide-open');
+    await clock.advance(1);
+    const html = hq.calendarOpsPanelHTML();
+    assert.match(html, /Choose the calendars Ori reads\./);
+    assert.match(html, /data-cmd-id="home" checked/);
+    assert.doesNotMatch(html, /None of the calendars you chose/);
+  });
+});
+
+test('Calendar station: every ticked calendar gone and only Birthdays left asks the question', async () => {
+  const { stub, hq } = guideStation([
+    { id: 'bdays', name: 'Birthdays', account_name: 'iCloud', birthdays: true, ticked: false }
+  ]);
+  hq._calendarOpsPortal = macPortal({ source: 'mac', macOffered: false, state: 'calendars_gone' });
+  await withFetch(stub, async () => {
+    hq.calendarOpsPanelHTML();
+    for (let i = 0; i < 4; i++) await settle();
+    const html = hq.calendarOpsPanelHTML();
+    assert.match(html, QUESTION);
+    assert.match(html, /calendar-guide-back">See the calendars Ori found</);
+  });
+});
+
+test('Calendar station: Calendars on a connection that reads only Birthdays shows the card', async () => {
+  const { stub, hq } = guideStation([
+    { id: 'bdays', name: 'Birthdays', account_name: 'iCloud', birthdays: true, ticked: true }
+  ]);
+  hq._calendarOpsPortal = macPortal({ source: 'mac', macOffered: false, state: 'ready' });
+  await withFetch(stub, async () => {
+    hq.handleStatModalAction('calendar-choose');
+    for (let i = 0; i < 4; i++) await settle();
+    const html = hq.calendarOpsPanelHTML();
+    assert.match(html, /Choose the calendars Ori reads\./);
+    assert.match(html, /data-cmd-id="bdays" checked/);
+    assert.doesNotMatch(html, QUESTION);
+  });
 });
 
 test('Calendar station: Allow access on a saved connection reads the station again, no card', async () => {
