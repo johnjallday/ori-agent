@@ -51,6 +51,13 @@ static int oriRequestFullAccess(double timeoutSeconds) {
 	return 0;
 }
 
+// oriBool boxes a truth value as a JSON true or false. A C comparison or
+// logical operator has type int, so @(a == b) boxes a number and is written as
+// 1 or 0, which Go will not decode into a bool: every flag goes through here.
+static NSNumber *oriBool(BOOL value) {
+	return value ? @YES : @NO;
+}
+
 static char *oriJSON(id object) {
 	NSError *error = nil;
 	NSData *data = [NSJSONSerialization dataWithJSONObject:object options:0 error:&error];
@@ -64,6 +71,18 @@ static char *oriJSON(id object) {
 	memcpy(out, data.bytes, data.length);
 	out[data.length] = 0;
 	return out;
+}
+
+// oriBoolProbe writes oriBool's answers for the expression shapes the reads
+// below use, so a test can pin them as JSON booleans without calendar access.
+static char *oriBoolProbe(void) {
+	int kind = 2;
+	BOOL flag = NO;
+	return oriJSON(@{
+		@"comparison" : oriBool(kind == 2),
+		@"logical_or" : oriBool(flag || kind == 3),
+		@"property" : oriBool(flag),
+	});
 }
 
 static NSString *oriHexColor(CGColorRef color) {
@@ -110,7 +129,7 @@ static NSDictionary *oriEvent(EKEvent *e) {
 			@"name" : p.name ?: @"",
 			@"url" : p.URL.absoluteString ?: @"",
 			@"status" : oriParticipantStatus(p.participantStatus),
-			@"self" : @(p.isCurrentUser),
+			@"self" : oriBool(p.isCurrentUser),
 		}];
 	}
 	return @{
@@ -124,9 +143,9 @@ static NSDictionary *oriEvent(EKEvent *e) {
 		@"end" : @(e.endDate.timeIntervalSince1970),
 		@"occurrence" : e.occurrenceDate ? @(e.occurrenceDate.timeIntervalSince1970) : @0,
 		@"time_zone" : e.timeZone.name ?: @"",
-		@"all_day" : @(e.allDay),
-		@"recurring" : @(e.hasRecurrenceRules || e.isDetached),
-		@"canceled" : @(e.status == EKEventStatusCanceled),
+		@"all_day" : oriBool(e.allDay),
+		@"recurring" : oriBool(e.hasRecurrenceRules || e.isDetached),
+		@"canceled" : oriBool(e.status == EKEventStatusCanceled),
 		@"organizer" : e.organizer.URL.absoluteString ?: @"",
 		@"attendees" : attendees,
 	};
@@ -150,8 +169,8 @@ static char *oriCalendars(void) {
 				@"title" : c.title ?: @"",
 				@"account_name" : c.source.title ?: @"",
 				@"color" : oriHexColor(c.CGColor),
-				@"subscribed" : @(c.type == EKCalendarTypeSubscription),
-				@"birthdays" : @(c.type == EKCalendarTypeBirthday),
+				@"subscribed" : oriBool(c.type == EKCalendarTypeSubscription),
+				@"birthdays" : oriBool(c.type == EKCalendarTypeBirthday),
 			}];
 		}
 		return oriJSON(@{@"calendars" : out});
@@ -387,6 +406,9 @@ func fromUnixSeconds(s float64) time.Time {
 	whole := math.Floor(s)
 	return time.Unix(int64(whole), int64((s-whole)*1e9))
 }
+
+// boolProbe is oriBoolProbe's JSON: how the reads above write their flags.
+func boolProbe() []byte { return takeCString(C.oriBoolProbe()) }
 
 // takeCString copies and frees a malloc'd C string. Nil means the C side
 // returned NULL.
