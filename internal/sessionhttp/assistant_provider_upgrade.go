@@ -97,74 +97,68 @@ type providerUpgradeReviewView struct {
 	Additions []string `json:"additions,omitempty"`
 	// Dashboard is the newer release's full-page tab and everything it reads,
 	// listed in full so the owner approves the changed list (plugin
-	// dashboards PRD 39). It is the same disclosure the install prompt shows.
+	// dashboards PRD 39), and the columns it adds to the Files tab. It is the
+	// same disclosure the install prompt shows.
 	Dashboard *plugin.DashboardDisclosure `json:"dashboard,omitempty"`
 }
 
-// providerUpgradeDashboardAddition is the review's line for a release that
-// adds, changes or removes the plugin's full-page tab or its declared file
-// tree. fromTree says the installed release's dashboard is a tree.
-func providerUpgradeDashboardAddition(change string, fromTree bool, dashboard *plugin.DashboardDisclosure) string {
-	if line, worded := providerUpgradeFileTreeLine(change, fromTree, dashboard); worded {
-		return line
-	}
-	label := ""
+// providerUpgradeDashboardAdditions are the review's lines for a release that
+// adds, changes or removes the plugin's full-page tab, the columns it adds to
+// the Files tab, or both. page and tree are the plan's change to each part
+// ("added", "changed", "removed" or ""), so a part the release leaves alone is
+// not mentioned: a release that adds a tab beside columns it already had says
+// only that it adds the tab. One part taking the other's place is one line.
+func providerUpgradeDashboardAdditions(page, tree string, dashboard *plugin.DashboardDisclosure) []string {
+	label, columns := "", ""
 	listed := "Everything it reads is listed below."
 	if dashboard != nil {
 		label = strings.TrimSpace(dashboard.Label)
 		if len(dashboard.Hosts) > 0 {
 			listed = "Everything it reads and every outside service it contacts is listed below."
 		}
-	}
-	switch change {
-	case homeupgrade.DashboardAdded:
-		if label == "" {
-			return "Adds a full-page tab to this Home. " + listed
+		if dashboard.FileTree != nil {
+			columns = strings.Join(dashboard.FileTree.Columns, ", ")
 		}
-		return "Adds a full-page tab, “" + label + "”, to this Home. " + listed
-	case homeupgrade.DashboardChanged:
-		if label == "" {
-			return "Changes its full-page tab. " + listed
+	}
+	// named puts the tab's name after its mention, and the closing comma only
+	// when the sentence goes on.
+	named := func(mention, rest string) string {
+		switch {
+		case label == "":
+			return mention + rest
+		case strings.HasPrefix(rest, "."):
+			return mention + ", “" + label + "”" + rest
+		default:
+			return mention + ", “" + label + "”," + rest
 		}
-		return "Changes its full-page tab, “" + label + "”. " + listed
-	case homeupgrade.DashboardRemoved:
-		return "Removes its full-page tab."
-	default:
-		return ""
-	}
-}
-
-// providerUpgradeFileTreeLine words a change that involves a declared file tree
-// (home-song-tree R6, R7): the column headings it adds to the Files tab, that
-// the Home opens on that tab, and that Ori draws it. worded is false when
-// neither release's dashboard is a tree.
-func providerUpgradeFileTreeLine(change string, fromTree bool, dashboard *plugin.DashboardDisclosure) (string, bool) {
-	var tree *plugin.FileTreeDisclosure
-	if dashboard != nil {
-		tree = dashboard.FileTree
-	}
-	if tree == nil && !fromTree {
-		return "", false
-	}
-	columns := ""
-	if tree != nil {
-		columns = strings.Join(tree.Columns, ", ")
 	}
 	switch {
-	case change == homeupgrade.DashboardRemoved:
-		return "Removes its columns from the Files tab. The tab stays.", true
-	case tree == nil:
-		// A tree replaced by a page: the page's own words follow in its section.
-		return "Replaces its columns on the Files tab with a full-page tab, “" + strings.TrimSpace(dashboard.Label) + "”, on this Home. Everything it reads is listed below.", true
-	case change == homeupgrade.DashboardAdded:
-		return "Adds columns to the Files tab on this Home: " + columns + ". " + plugin.FileTreeDisclosureSummary, true
-	case change == homeupgrade.DashboardChanged && !fromTree:
-		return "Replaces its full-page tab with columns on the Files tab on this Home: " + columns + ". " + plugin.FileTreeDisclosureSummary, true
-	case change == homeupgrade.DashboardChanged:
-		return "Changes the columns it adds to the Files tab on this Home: " + columns + ". " + plugin.FileTreeDisclosureSummary, true
-	default:
-		return "", true
+	case tree == homeupgrade.DashboardRemoved && page == homeupgrade.DashboardAdded:
+		// The page's own words follow in its section.
+		return []string{named("Replaces its columns on the Files tab with a full-page tab", " on this Home. ") + listed}
+	case page == homeupgrade.DashboardRemoved && tree == homeupgrade.DashboardAdded:
+		return []string{"Replaces its full-page tab with columns on the Files tab on this Home: " + columns + ". " + plugin.FileTreeDisclosureSummary}
 	}
+	var lines []string
+	// The columns are worded with their headings, that the Home opens on that
+	// tab, and that Ori draws it (home-song-tree R6, R7).
+	switch tree {
+	case homeupgrade.DashboardAdded:
+		lines = append(lines, "Adds columns to the Files tab on this Home: "+columns+". "+plugin.FileTreeDisclosureSummary)
+	case homeupgrade.DashboardChanged:
+		lines = append(lines, "Changes the columns it adds to the Files tab on this Home: "+columns+". "+plugin.FileTreeDisclosureSummary)
+	case homeupgrade.DashboardRemoved:
+		lines = append(lines, "Removes its columns from the Files tab. The tab stays.")
+	}
+	switch page {
+	case homeupgrade.DashboardAdded:
+		lines = append(lines, named("Adds a full-page tab", " to this Home. ")+listed)
+	case homeupgrade.DashboardChanged:
+		lines = append(lines, named("Changes its full-page tab", ". ")+listed)
+	case homeupgrade.DashboardRemoved:
+		lines = append(lines, "Removes its full-page tab.")
+	}
+	return lines
 }
 
 // providerUpgradeProfileAddition is the review's line for a release that adds
@@ -396,11 +390,11 @@ func (h *Handler) respondProviderUpgradeReview(w http.ResponseWriter, r *http.Re
 			view.Additions = append(view.Additions, providerUpgradeResourceAddition(attachment.Label))
 		}
 	}
-	// The tab is plugin-level, so it is one line for the whole release; the
-	// "Full-page tab" section lists what it reads in full.
-	if line := providerUpgradeDashboardAddition(plan.DashboardChange, plan.FromFileTree, review.Trust.Dashboard); line != "" {
-		view.Additions = append(view.Additions, line)
-	}
+	// The tab and the Files columns are plugin-level, so each is one line for
+	// the whole release; the "Full-page tab" section lists what the tab reads
+	// in full.
+	view.Additions = append(view.Additions,
+		providerUpgradeDashboardAdditions(plan.DashboardPageChange, plan.DashboardTreeChange, review.Trust.Dashboard)...)
 	for _, home := range plan.Homes {
 		projects := make([]string, 0, len(home.Projects))
 		for _, project := range home.Projects {

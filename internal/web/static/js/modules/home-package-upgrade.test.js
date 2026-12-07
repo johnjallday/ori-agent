@@ -409,6 +409,30 @@ test('the review words a declared file tree as columns on Files, not a tab', () 
   assert.doesNotMatch(content, /Reads (nothing )?from the workspace/);
 });
 
+// A release that adds a page beside the columns it already had: the server's
+// line names the tab, and the tab's own section lists everything it reads.
+test('the review lists a tab that a release adds beside its file tree', () => {
+  const doc = fakeDocument();
+  const line = 'Adds a full-page tab, “Songs”, to this Home. Everything it reads is listed below.';
+  const content = renderUpgradeReview(
+    {
+      ...REVIEW,
+      additions: [line],
+      dashboard: {
+        FileTree: { Columns: ['Last saved', 'Tempo', 'Length', 'Tracks'] },
+        Label: 'Songs',
+        Reads: [{ ID: 'home.projects', Label: 'Projects', Detail: 'names and stages' }]
+      }
+    },
+    doc
+  ).textContent;
+  assert.ok(content.includes(line));
+  assert.match(content, /Adds a full-page tab: “Songs”/);
+  assert.match(content, /Reads from the workspace it is opened in/);
+  assert.match(content, /Projects — names and stages/);
+  assert.doesNotMatch(content, /Replaces/);
+});
+
 // PRD 39: an update that adds an outside host is reviewed with every host and
 // its reason, and the plain warning when the page also reads workspace data.
 test('the review lists the release’s outside hosts and says reads can be sent', () => {

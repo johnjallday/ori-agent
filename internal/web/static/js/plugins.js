@@ -780,10 +780,10 @@
     const dashboard = pluginDashboardModel(p.dashboard);
     if (!dashboard) return '';
     // A declared file tree: columns on the Files tab of the plugin's Home,
-    // drawn by Ori. It reads, fetches and runs nothing of its own.
-    if (dashboard.fileTree)
-      return (
-        '<div class="small mt-2 plugin-dashboard-disclosure" data-plugin-dashboard data-plugin-file-tree>' +
+    // drawn by Ori. It reads, fetches and runs nothing of its own. A plugin
+    // that also declares a page gets the page's own row after it.
+    const tree = dashboard.fileTree
+      ? '<div class="small mt-2 plugin-dashboard-disclosure" data-plugin-dashboard data-plugin-file-tree>' +
         '<div class="fw-semibold">Adds columns to the Files tab on its Home: ' +
         esc(dashboard.fileTree.columns.join(', ')) +
         '</div>' +
@@ -791,7 +791,8 @@
         esc(window.PluginLifecycle.FILE_TREE_SUMMARY) +
         '</div>' +
         '</div>'
-      );
+      : '';
+    if (!dashboard.label) return tree;
     const reads = dashboard.reads.length
       ? '<ul class="plugin-dashboard-reads mb-0">' +
         dashboard.reads
@@ -807,7 +808,8 @@
         '</ul>'
       : '';
     return (
-      '<div class="small mt-2 plugin-dashboard-disclosure" data-plugin-dashboard>' +
+      tree +
+      '<div class="small mt-2 plugin-dashboard-disclosure" data-plugin-dashboard data-plugin-page>' +
       '<div class="fw-semibold">Adds a full-page tab: “' +
       esc(dashboard.label) +
       '”</div>' +

@@ -80,7 +80,7 @@ func (h *Handler) HomeDeclaresFileTree(ws *workspace.Workspace) bool {
 // off, so only Name and Last saved show (R14).
 func (h *Handler) homeFileTree(home *workspace.Workspace) *filesTreeView {
 	installed, declaration, ok := h.homeProfilePinned(home)
-	if !ok || !installed.Enabled || installed.WorkspaceSurfaces == nil || !installed.WorkspaceSurfaces.Dashboard.IsFileTree() {
+	if !ok || !installed.Enabled || installed.WorkspaceSurfaces == nil || !installed.WorkspaceSurfaces.Dashboard.HasFileTree() {
 		return nil
 	}
 	tree := installed.WorkspaceSurfaces.Dashboard.FileTree

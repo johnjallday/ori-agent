@@ -308,6 +308,59 @@ test('the disclosure words a declared file tree as columns on Files', () => {
   assert.equal(PL.dashboardModel({ FileTree: { Columns: [] } }), null);
 });
 
+// A plugin may declare a page beside its file tree. The disclosure says both,
+// each in the words it has alone: the columns Ori draws first, then the tab
+// and everything it reads.
+test('the disclosure words a tab beside a file tree as both', () => {
+  const PL = load(async () => jsonResponse(200, {}));
+  const report = {
+    Dashboard: {
+      FileTree: { Columns: ['Last saved', 'Tempo'] },
+      Label: '<b>Songs</b>',
+      Reads: [{ ID: 'home.projects', Label: 'Projects', Detail: "each project's name and stage" }]
+    }
+  };
+  const model = PL.trustModel(report);
+  assert.equal(PL.isEmptyTrust(model), false);
+  assert.equal(PL.trustSummary(model), 'columns on Files · 1 full-page tab');
+  const root = PL.renderTrustReport(report);
+  const text = root.textContent;
+  const columns = text.indexOf('Adds columns to the Files tab on its Home: Last saved, Tempo');
+  const tab = text.indexOf('Adds a full-page tab: “<b>Songs</b>”');
+  assert.ok(columns >= 0 && tab > columns, 'the columns come before the tab');
+  assert.match(text, /The Home opens on that tab\. Ori draws it/);
+  assert.match(text, /Reads from the workspace it is opened in/);
+  assert.match(text, /Projects — each project's name and stage/);
+  assert.ok(!root.descendants().some(node => node.tagName === 'B'));
+  const section = root
+    .descendants()
+    .find(
+      node =>
+        node.tagName === 'DETAILS' && /columns to Files and a full-page tab/.test(node.textContent)
+    );
+  assert.equal(section.open, true, 'what the page reads starts open');
+  // The installed record's lower-case shape carries both too.
+  assert.equal(
+    JSON.stringify(
+      PL.dashboardModel({ label: 'Songs', reads: [], file_tree: { columns: ['Tempo'] } })
+    ),
+    JSON.stringify({
+      label: 'Songs',
+      reads: [],
+      operations: [],
+      hosts: [],
+      sendsReads: false,
+      keys: [],
+      fileTree: { columns: ['Tempo'] }
+    })
+  );
+  // A tree with no columns beside a page is just the page.
+  assert.equal(
+    PL.dashboardModel({ Label: 'Songs', FileTree: { Columns: [] } }).fileTree,
+    undefined
+  );
+});
+
 // Plugin dashboards PRD 14: the prompt says the plugin adds a full-page tab,
 // names it, and lists each data group in plain words; the section starts open
 // because what a page reads is access being granted.

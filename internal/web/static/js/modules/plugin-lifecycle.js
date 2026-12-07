@@ -153,18 +153,20 @@ function plDashboardModel(raw) {
     return '';
   };
   // A declared file tree: the column headings Ori adds to the Files tab on the
-  // plugin's own Home. It has nothing of a page.
+  // plugin's own Home. Alone it has nothing of a page; a plugin may also
+  // declare a page beside it, and then the model carries both.
   const tree = raw.FileTree || raw.file_tree;
+  let fileTree = null;
   if (tree && typeof tree === 'object') {
     const columns = (
       Array.isArray(tree.Columns || tree.columns) ? tree.Columns || tree.columns : []
     )
       .map(String)
       .filter(Boolean);
-    return columns.length ? { fileTree: { columns } } : null;
+    if (columns.length) fileTree = { columns };
   }
   const label = text(raw, 'Label', 'label');
-  if (!label) return null;
+  if (!label) return fileTree ? { fileTree } : null;
   const reads = (Array.isArray(raw.Reads || raw.reads) ? raw.Reads || raw.reads : [])
     .filter(entry => entry && typeof entry === 'object')
     .map(entry => ({
@@ -193,7 +195,8 @@ function plDashboardModel(raw) {
       header: text(entry, 'Header', 'header')
     }))
     .filter(entry => entry.id && entry.host);
-  return { label, reads, operations, hosts, sendsReads, keys };
+  const page = { label, reads, operations, hosts, sendsReads, keys };
+  return fileTree ? { ...page, fileTree } : page;
 }
 
 const PL_SENDS_READS_NOTICE = 'This plugin can send what it reads to these services.';
@@ -204,8 +207,10 @@ const PL_FILE_TREE_SUMMARY =
 /**
  * renderDashboardDisclosure lists a plugin dashboard in plain words: that it
  * adds a full-page tab, the tab's name, and each kind of workspace data it
- * reads; or, for a declared file tree, the columns it adds to the Files tab
- * on its Home. The install prompt and the plugin's details page both call it.
+ * reads; for a declared file tree, the columns it adds to the Files tab on
+ * its Home; and for a plugin that declares both, the columns and then the
+ * tab, each in the words it has alone. The install prompt and the plugin's
+ * details page both call it.
  */
 function plRenderDashboardDisclosure(dashboard) {
   const section = plCreate('div', 'plugin-trust-dashboard');
@@ -217,7 +222,7 @@ function plRenderDashboardDisclosure(dashboard) {
     const treeNotice = plCreate('p', 'plugin-trust-dashboard-notice');
     treeNotice.textContent = PL_FILE_TREE_SUMMARY;
     section.appendChild(treeNotice);
-    return section;
+    if (!dashboard.label) return section;
   }
   const title = plCreate('p', 'plugin-trust-dashboard-title');
   title.textContent = `Adds a full-page tab: “${dashboard.label}”`;
@@ -359,7 +364,7 @@ function plTrustSummary(model) {
       return `${items.length} ${items.length === 1 ? label : plural}`;
     });
   if (model.dashboard?.fileTree) parts.push('columns on Files');
-  else if (model.dashboard) parts.push('1 full-page tab');
+  if (model.dashboard?.label) parts.push('1 full-page tab');
   return parts.length ? parts.join(' · ') : 'Nothing disclosed';
 }
 
@@ -486,11 +491,11 @@ function plRenderTrustReport(report, options) {
   if (model.dashboard) {
     // What the page reads is access the user is agreeing to, so it starts
     // open like the permission sections above.
-    const section = plSection(
-      model.dashboard.fileTree ? 'Adds columns to Files' : 'Adds a full-page tab',
-      'plugin-trust-section',
-      true
-    );
+    const { fileTree, label } = model.dashboard;
+    let title = 'Adds a full-page tab';
+    if (fileTree)
+      title = label ? 'Adds columns to Files and a full-page tab' : 'Adds columns to Files';
+    const section = plSection(title, 'plugin-trust-section', true);
     section.appendChild(plRenderDashboardDisclosure(model.dashboard));
     root.appendChild(section);
   }

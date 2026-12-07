@@ -148,6 +148,37 @@ func TestHomeDeclaresFileTree_OnlyTheTreesOwnHome(t *testing.T) {
 	}
 }
 
+// A release that declares a page beside its tree keeps the tree exactly as it
+// is alone: the same columns on Files, and the Home still opens on Files. The
+// page is another tab; it never takes the tree's place.
+func TestFilesMarks_APageBesideTheTreeLeavesTheTreeAsItWas(t *testing.T) {
+	withPage := func(installed *plugin.InstalledPlugin) {
+		surfaces := installed.WorkspaceSurfaces
+		surfaces.RequiresHostFeatures = append(surfaces.RequiresHostFeatures, plugin.HostFeaturePluginDashboardV1, plugin.HostFeaturePluginDashboardPageAndTreeV1)
+		surfaces.Dashboard.Label, surfaces.Dashboard.EntryAsset = "Songs", "dashboard/index.html"
+		surfaces.Dashboard.Reads = []string{"home.projects", "home.sheet"}
+	}
+	handler, store, station := fileTreeHome(t, withPage)
+	if err := workspace.NewSongDetailsConsents(store).Grant(station.ID, "offer"); err != nil {
+		t.Fatal(err)
+	}
+	response, body := readFilesMarks(t, handler, station.ID)
+	if response.Code != http.StatusOK {
+		t.Fatalf("%d %s", response.Code, response.Body)
+	}
+	if got := strings.Join(treeColumnIDs(t, body), ","); got != "last_saved=last_saved,tempo_bpm=tempo,length_seconds=length,track_count=track_count" {
+		t.Fatalf("columns = %s", got)
+	}
+	sort := body["tree"].(map[string]any)["sort"].(map[string]any)
+	if sort["column"] != "last_saved" || sort["direction"] != "desc" {
+		t.Fatalf("sort = %v", sort)
+	}
+	home, err := store.Get(station.ID)
+	if err != nil || !handler.HomeDeclaresFileTree(home) {
+		t.Fatalf("the Home no longer opens on Files: %v", err)
+	}
+}
+
 // R8, R41 and Files elsewhere: a disabled release, a release with no tree, or
 // a Home pinned to an older release gets exactly today's answer.
 func TestFilesMarks_NoTreeIsTodaysAnswer(t *testing.T) {

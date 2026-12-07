@@ -37,7 +37,8 @@ type TrustReport struct {
 }
 
 // DashboardDisclosure is the install prompt's account of a plugin dashboard.
-// A declared file tree sets FileTree and nothing else.
+// A declared file tree sets FileTree; a page sets Label and what follows it. A
+// dashboard that declares both sets both, and each is worded as it is alone.
 type DashboardDisclosure struct {
 	// FileTree is a declared tree: the column headings it adds to the Files tab
 	// on the plugin's own Home, in order.
@@ -57,6 +58,12 @@ type DashboardDisclosure struct {
 	// Keys are the keys the user is asked to give Ori, each with the one host
 	// it is sent to (PRD 36).
 	Keys []KeyDisclosure
+}
+
+// HasPage reports a disclosure that describes a page of the plugin's own: one
+// with no tree, or a tree beside a named tab.
+func (d *DashboardDisclosure) HasPage() bool {
+	return d != nil && (d.FileTree == nil || d.Label != "")
 }
 
 // FileTreeDisclosure is a declared tree in the install prompt: the headings of
@@ -104,13 +111,15 @@ func BuildDashboardDisclosure(contribution *SurfaceContribution) *DashboardDiscl
 		return nil
 	}
 	dashboard := contribution.Dashboard
-	if dashboard.IsFileTree() {
-		return &DashboardDisclosure{FileTree: &FileTreeDisclosure{Columns: dashboard.FileTree.Labels()}}
+	disclosure := &DashboardDisclosure{}
+	if dashboard.HasFileTree() {
+		disclosure.FileTree = &FileTreeDisclosure{Columns: dashboard.FileTree.Labels()}
 	}
-	disclosure := &DashboardDisclosure{
-		Label: dashboard.Label, ServiceID: dashboard.ServiceID,
-		Operations: append([]string(nil), dashboard.Operations...),
+	if !dashboard.HasPage() {
+		return disclosure
 	}
+	disclosure.Label, disclosure.ServiceID = dashboard.Label, dashboard.ServiceID
+	disclosure.Operations = append([]string(nil), dashboard.Operations...)
 	for _, id := range dashboard.Reads {
 		group, ok := workspacedashboard.LookupDataGroup(id)
 		if !ok {
@@ -302,7 +311,8 @@ func (r TrustReport) String() string {
 	if d := r.Dashboard; d != nil && d.FileTree != nil {
 		fmt.Fprintf(&b, "  Adds columns to the Files tab on its Home: %s\n", strings.Join(d.FileTree.Columns, ", "))
 		fmt.Fprintf(&b, "    %s\n", FileTreeDisclosureSummary)
-	} else if d != nil {
+	}
+	if d := r.Dashboard; d.HasPage() {
 		fmt.Fprintf(&b, "  Adds a full-page tab: %q\n", d.Label)
 		if len(d.Reads) > 0 {
 			b.WriteString("    Reads from the workspace it is opened in:\n")

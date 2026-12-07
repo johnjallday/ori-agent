@@ -26,9 +26,12 @@ func TestProjectCardTagsFieldIsAccepted(t *testing.T) {
 		!card.DeclaresTagsField() {
 		t.Fatalf("card fields = %+v", card.Fields)
 	}
+	// It is advertised after the tree feature it shipped after. Later features
+	// follow it.
 	features := HostFeatures()
-	if features[len(features)-1] != HostFeatureProjectCardTagsFieldV1 || !HostSupportsFeatures(contribution.RequiresHostFeatures) {
-		t.Fatalf("this build does not advertise %s last: %v", HostFeatureProjectCardTagsFieldV1, features)
+	if slices.Index(features, HostFeatureProjectCardTagsFieldV1) <= slices.Index(features, HostFeaturePluginDashboardTreeV1) ||
+		!HostSupportsFeatures(contribution.RequiresHostFeatures) {
+		t.Fatalf("this build does not advertise %s after the tree feature: %v", HostFeatureProjectCardTagsFieldV1, features)
 	}
 	// Every feature advertised before is still advertised.
 	for _, feature := range []string{HostFeatureProjectCardWordsV1, HostFeatureHomeSheetV1, HostFeaturePluginDashboardTreeV1,
