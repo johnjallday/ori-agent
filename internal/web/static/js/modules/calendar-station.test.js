@@ -3,20 +3,30 @@ import assert from 'node:assert/strict';
 
 import {
   CALENDAR_CREATOR_URL,
+  CALENDAR_GUIDE_QUESTION,
   CALENDAR_PRIVACY_SENTENCE,
+  CALENDAR_SERVICES,
+  MAC_APPLE_ACCOUNT_URL,
+  MAC_INTERNET_ACCOUNTS_URL,
   MAC_PRIVACY_CALENDARS_URL,
   MAC_PROBLEM_WORDS,
+  calendarLookOutcome,
   calendarStationLink,
   calendarStationTitle,
   groupCalendars,
+  hasUsableCalendar,
   isMacStation,
+  isUsableCalendar,
   macCalendarCardHTML,
   macConnectHTML,
   macConnectedHTML,
+  macGuidanceHTML,
   macProblem,
   macProblemHTML,
   macStationTile,
+  macUnavailableHTML,
   macWaitingHTML,
+  mergeCalendarTicks,
   tickedIDs
 } from './calendar-station.js';
 import { stationStateWord } from './hq-stations-grid.js';
@@ -289,4 +299,176 @@ test('the tile says each state in a word that fits, and nothing connected stays 
     assert.ok(words.sign.length <= 12, `${words.sign} fits under the building`);
   }
   assert.equal(macStationTile({ source: 'mac', state: 'degraded' }).tone, 'degraded');
+});
+
+// --- where do you keep your calendars? (FR43-FR47) -------------------------
+
+test('a calendar the person keeps is one that is neither Birthdays nor subscribed', () => {
+  assert.equal(isUsableCalendar({ id: 'home' }), true);
+  assert.equal(isUsableCalendar({ id: 'bdays', birthdays: true }), false);
+  assert.equal(isUsableCalendar({ id: 'holidays', subscribed: true }), false);
+  assert.equal(isUsableCalendar({ name: 'no id' }), false);
+  assert.equal(isUsableCalendar(null), false);
+  assert.equal(hasUsableCalendar(calendars), true);
+  assert.equal(
+    hasUsableCalendar(calendars.filter(c => c.birthdays || c.subscribed)),
+    false,
+    'only Birthdays and subscribed calendars: still no calendar'
+  );
+  assert.equal(hasUsableCalendar([]), false);
+  assert.equal(hasUsableCalendar(undefined), false);
+});
+
+test('the question offers four answers as one list and shows no steps until one is chosen', () => {
+  const html = macGuidanceHTML({ looking: true });
+  assert.match(html, new RegExp(CALENDAR_GUIDE_QUESTION.replace(/[.?]/g, '\\$&')));
+  assert.equal((html.match(/class="ws-cmd-calendar-services"/g) || []).length, 1, 'one list');
+  const answers = [
+    ...html.matchAll(/data-cmd-modal-action="calendar-service" data-cmd-id="([a-z]+)"/g)
+  ];
+  assert.deepEqual(
+    answers.map(m => m[1]),
+    ['google', 'icloud', 'exchange', 'elsewhere']
+  );
+  assert.match(html, />Google</);
+  assert.match(html, />iCloud</);
+  assert.match(html, />Outlook or Exchange</);
+  assert.match(html, />Somewhere else</);
+  assert.doesNotMatch(html, /aria-pressed="true"/);
+  assert.doesNotMatch(html, /ws-cmd-calendar-steps/);
+  assert.doesNotMatch(html, /x-apple\.systempreferences/);
+  assert.match(html, /role="status">Ori looks again every few seconds/);
+  // Ori signs in to nothing and asks for no address or password.
+  assert.doesNotMatch(html, /<input|<form|password/i);
+});
+
+test('Google and Exchange show two steps and Internet Accounts; iCloud shows its Apple account pane', () => {
+  for (const id of ['google', 'exchange']) {
+    const html = macGuidanceHTML({ service: id });
+    assert.match(html, new RegExp('data-cmd-id="' + id + '" aria-pressed="true"'));
+    assert.equal((html.match(/<li>/g) || []).length, 2, id + ' has two steps');
+    assert.match(html, /Add Account…/);
+    assert.match(html, /Calendars is switched on/);
+    assert.ok(
+      html.includes('href="' + MAC_INTERNET_ACCOUNTS_URL + '"'),
+      id + ' links Internet Accounts'
+    );
+    assert.equal((html.match(/x-apple\.systempreferences/g) || []).length, 1, 'one button');
+  }
+  assert.equal(
+    MAC_INTERNET_ACCOUNTS_URL,
+    'x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension'
+  );
+
+  const icloud = macGuidanceHTML({ service: 'icloud' });
+  assert.equal((icloud.match(/<li>/g) || []).length, 2);
+  assert.match(icloud, /Apple account/);
+  assert.ok(icloud.includes('href="' + MAC_APPLE_ACCOUNT_URL + '"'));
+  assert.equal(
+    MAC_APPLE_ACCOUNT_URL,
+    'x-apple.systempreferences:com.apple.systempreferences.AppleIDSettings'
+  );
+  assert.match(icloud, />Open System Settings</);
+  for (const service of CALENDAR_SERVICES) {
+    if (service.id === 'elsewhere') continue;
+    assert.equal(service.steps.length, 2, service.id);
+  }
+});
+
+test('Somewhere else says Ori reads through this Mac and offers another calendar service', () => {
+  const html = macGuidanceHTML({ service: 'elsewhere' });
+  assert.match(html, /Ori reads calendars through this Mac/);
+  assert.match(
+    html,
+    /data-cmd-modal-action="calendar-other-service">Use another calendar service</
+  );
+  assert.doesNotMatch(html, /x-apple\.systempreferences/);
+  assert.doesNotMatch(html, /ws-cmd-calendar-steps/);
+  assert.equal(macGuidanceHTML({ service: 'nonsense' }).includes('aria-pressed="true"'), false);
+});
+
+test('the guidance is never a dead end: back to the card, Look again, Disconnect', () => {
+  const plain = macGuidanceHTML({});
+  assert.doesNotMatch(plain, /calendar-guide-back|calendar-look-again|calendar-disconnect/);
+
+  const special = macGuidanceHTML({ hasCalendars: true });
+  assert.match(special, /calendar-guide-back">See the calendars Ori found</);
+
+  const missing = macGuidanceHTML({ missing: true, hasCalendars: true });
+  assert.match(missing, /Where do you keep the calendar you don’t see\?/);
+  assert.doesNotMatch(missing, /I don’t see any calendars/);
+  assert.match(missing, /calendar-guide-back">Back to your calendars</);
+
+  const stopped = macGuidanceHTML({ stopped: true });
+  assert.match(stopped, /Ori stopped looking for new calendars\./);
+  assert.match(stopped, /calendar-look-again">Look again</);
+  assert.doesNotMatch(stopped, /looks again every few seconds/);
+
+  assert.match(macGuidanceHTML({ connected: true }), /calendar-disconnect">Disconnect</);
+});
+
+test('the card offers the guidance and announces itself when it arrived by itself', () => {
+  const card = macCalendarCardHTML({ calendars, ticked: ['home'] });
+  assert.match(card, /data-cmd-modal-action="calendar-guide-open">Don’t see a calendar\?</);
+  assert.doesNotMatch(card, /card-lead" role="status"/);
+  assert.match(
+    macCalendarCardHTML({ calendars, ticked: ['home'], found: true }),
+    /card-lead" role="status"/
+  );
+  assert.match(
+    macCalendarCardHTML({ calendars, ticked: [], mode: 'change' }),
+    /calendar-guide-open/
+  );
+});
+
+test('a look moves on only for a calendar the person keeps that was not there before', () => {
+  const special = [
+    { id: 'bdays', birthdays: true },
+    { id: 'holidays', subscribed: true }
+  ];
+  assert.equal(calendarLookOutcome({ access: 'allowed', calendars: [] }, []), 'waiting');
+  assert.equal(calendarLookOutcome({ access: 'allowed', calendars: special }, []), 'waiting');
+  assert.equal(
+    calendarLookOutcome({ access: 'allowed', calendars: [...special, { id: 'home' }] }, ['bdays']),
+    'appeared'
+  );
+  // From the card's link: the calendars already there move nothing.
+  assert.equal(
+    calendarLookOutcome({ access: 'allowed', calendars: [{ id: 'home' }] }, new Set(['home'])),
+    'waiting'
+  );
+  assert.equal(
+    calendarLookOutcome(
+      { access: 'allowed', calendars: [{ id: 'home' }, { id: 'work' }] },
+      new Set(['home'])
+    ),
+    'appeared'
+  );
+  // Access off, or not answered: the station's own state, never "no calendars".
+  assert.equal(calendarLookOutcome({ access: 'denied', calendars: [] }, []), 'access');
+  assert.equal(calendarLookOutcome({ calendars: [{ id: 'home' }] }, []), 'access');
+  assert.equal(calendarLookOutcome(null, []), 'access');
+});
+
+test('new calendars join the card ticked; the person’s own ticks stay', () => {
+  const next = [
+    { id: 'home' },
+    { id: 'bdays', birthdays: true },
+    { id: 'work' },
+    { id: 'news', subscribed: true }
+  ];
+  // home was listed and unticked by the person; bdays was listed and ticked.
+  const ticked = mergeCalendarTicks(next, new Set(['bdays']), new Set(['home', 'bdays']));
+  assert.deepEqual([...ticked].sort(), ['bdays', 'work']);
+  // A calendar that went away loses its tick.
+  assert.deepEqual([...mergeCalendarTicks([{ id: 'a' }], ['a', 'gone'], ['a', 'gone'])], ['a']);
+});
+
+test('a failed look offers Retry that looks again', () => {
+  assert.match(macUnavailableHTML(), /data-cmd-modal-action="refresh-calendar-ops">Retry/);
+  assert.match(
+    macUnavailableHTML({ retryAction: 'calendar-look-again' }),
+    /data-cmd-modal-action="calendar-look-again">Retry/
+  );
+  assert.match(macUnavailableHTML({ retryAction: 'x" onclick="y' }), /refresh-calendar-ops/);
 });

@@ -288,6 +288,7 @@ export default defineConfig([
       'internal/web/static/js/modules/brief-weather-setup.js',
       'internal/web/static/js/modules/daily-brief-station.js',
       'internal/web/static/js/modules/calendar-station.js',
+      'internal/web/static/js/modules/calendar-station-looking.js',
       'internal/web/static/js/modules/memory-station.js',
       'internal/web/static/js/modules/workspace-station-link.js',
       'internal/web/static/js/modules/home-library-badges.js',
