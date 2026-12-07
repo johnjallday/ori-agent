@@ -90,7 +90,7 @@ func (d *ContributedDashboard) HasPage() bool {
 		return false
 	}
 	return d.FileTree == nil || d.Label != "" || d.EntryAsset != "" || len(d.Reads) > 0 || d.ServiceID != "" ||
-		len(d.Operations) > 0 || len(d.Hosts) > 0 || len(d.Keys) > 0
+		len(d.Operations) > 0 || len(d.Hosts) > 0 || len(d.Keys) > 0 || len(d.Screens) > 0
 }
 
 // validateDashboardFileTree checks a declared tree (home-song-tree R1, R2).

@@ -961,6 +961,214 @@ test('a hidden dashboard cannot ask for an outside request', async () => {
   assert.notEqual(result.error?.code, 'tab_not_open');
 });
 
+// A dashboard that declared a screen may ask Ori to show its own screen for one
+// project. The server only says the project is in this Home's list; the host
+// then opens Ori's song list at it, and tells the page nothing but the id.
+function showingDashboard(context, answer = { id: 'song-1' }) {
+  const base = context.host.fetch;
+  const sent = [];
+  const state = { answer, refusal: '' };
+  context.host.fetch = async (path, options = {}) => {
+    if (path === '/api/workspace-surfaces/operations') {
+      const request = JSON.parse(options.body);
+      if (request.operation_id === 'home.project.show') {
+        sent.push(request.input);
+        return state.refusal
+          ? response(409, { code: state.refusal, message: 'Refused for the test.' })
+          : response(200, { output: state.answer });
+      }
+    }
+    return base(path, options);
+  };
+  const plugin = context.host.inlineMounts.get(PLUGIN_DASHBOARD_KEY);
+  const show = (id = 'song-1') =>
+    plugin.bridge.options.onRequest({
+      type: 'ori.surface.operation.invoke',
+      payload: { operation_id: 'home.project.show', input: { id } }
+    });
+  const opened = () =>
+    context.document.dispatchedEvents
+      .filter(event => event.type === 'ori:open-songs')
+      .map(event => event.detail);
+  context.host.setInlineVisible(PLUGIN_DASHBOARD_KEY);
+  // The person is in the page: they just pressed something on it.
+  context.document.activeElement = plugin.frame;
+  return { sent, state, show, opened, plugin };
+}
+
+test("a dashboard on screen has Ori's own song screen opened for a project the server found", async () => {
+  const context = await twoDashboards();
+  const { sent, show, opened } = showingDashboard(context);
+  const result = await show('song-1');
+  assert.deepEqual(result, { ok: true, result: { id: 'song-1' } });
+  assert.deepEqual(sent, [{ id: 'song-1' }]);
+  // Ori's own list is asked for that one song, and nothing else of the page's.
+  assert.deepEqual(opened(), [{ song: 'song-1' }]);
+});
+
+test('a project the server refuses opens nothing', async () => {
+  const context = await twoDashboards();
+  const { state, show, opened } = showingDashboard(context);
+  state.refusal = 'project_not_found';
+  let result = await show('made-up');
+  assert.equal(result.ok, false);
+  assert.equal(result.error.code, 'project_not_found');
+  assert.deepEqual(opened(), []);
+
+  // An answer that is not an id of Ori's is not passed on either.
+  state.refusal = '';
+  state.answer = { id: '../other?panel=x' };
+  result = await show('song-1');
+  assert.equal(result.error?.code, 'project_not_found');
+  assert.deepEqual(opened(), []);
+});
+
+test('a hidden dashboard, an open dialog or no press gets no screen and reaches no server', async () => {
+  const context = await twoDashboards();
+  const { host, document } = context;
+  const { sent, show, opened, plugin } = showingDashboard(context);
+
+  host.setInlineVisible(DASHBOARD_KEY);
+  let result = await show();
+  assert.equal(result.error?.code, 'tab_not_open');
+
+  host.setInlineVisible(PLUGIN_DASHBOARD_KEY);
+
+  // A dialog the person is already in is not moved by a page: a native
+  // dialog, or the song list while it steps aside for a review.
+  let dialogOpen = 'dialog[open]';
+  document.querySelector = selector =>
+    dialogOpen && selector.includes(dialogOpen) ? new NodeFake('dialog') : null;
+  result = await show();
+  assert.equal(result.error?.code, 'screen_busy');
+  dialogOpen = '[data-stepped-aside]';
+  result = await show();
+  assert.equal(result.error?.code, 'screen_busy');
+
+  // A press is a press on this page. One made elsewhere in Ori leaves the
+  // browser's focus outside the page's frame, and counts for nothing here,
+  // however fresh the browser says it is. The page is not told a dialog is
+  // open either: it learns nothing of Ori's screens by asking.
+  host.window.navigator = { userActivation: { isActive: true } };
+  for (const elsewhere of [null, document.body, host.inlineMounts.get(DASHBOARD_KEY).frame]) {
+    document.activeElement = elsewhere;
+    result = await show();
+    assert.equal(result.error?.code, 'press_required');
+  }
+  document.activeElement = plugin.frame;
+  document.hasFocus = () => false; // another window is in front
+  result = await show();
+  assert.equal(result.error?.code, 'press_required');
+  document.hasFocus = () => true;
+  dialogOpen = '';
+
+  // Where the browser can say, the person must have just pressed something.
+  host.window.navigator = { userActivation: { isActive: false } };
+  result = await show();
+  assert.equal(result.error?.code, 'press_required');
+  assert.deepEqual(sent, [], 'a refused ask reached the server');
+  assert.deepEqual(opened(), []);
+
+  host.window.navigator = { userActivation: { isActive: true } };
+  result = await show();
+  assert.equal(result.ok, true);
+  assert.deepEqual(opened(), [{ song: 'song-1' }]);
+
+  // A hidden browser tab is not an open tab, press or no press.
+  host.setDocumentVisible(false);
+  result = await show();
+  assert.equal(result.error?.code, 'tab_not_open');
+  assert.equal(sent.length, 1);
+  assert.equal(opened().length, 1);
+});
+
+test('a dashboard that left the screen while the server answered gets no screen', async () => {
+  const context = await twoDashboards();
+  const { host } = context;
+  const { show, opened } = showingDashboard(context);
+  const base = host.fetch;
+  host.fetch = async (path, options = {}) => {
+    const answer = await base(path, options);
+    if (path === '/api/workspace-surfaces/operations') host.setInlineVisible(DASHBOARD_KEY);
+    return answer;
+  };
+  const result = await show();
+  assert.equal(result.error?.code, 'tab_not_open');
+  assert.deepEqual(opened(), []);
+});
+
+test('a person who left the page, or a dialog that opened, while the server answered gets no screen', async () => {
+  const context = await twoDashboards();
+  const { host, document } = context;
+  const { show, opened, plugin } = showingDashboard(context);
+  const base = host.fetch;
+  let meanwhile = () => {};
+  host.fetch = async (path, options = {}) => {
+    const answer = await base(path, options);
+    if (path === '/api/workspace-surfaces/operations') meanwhile();
+    return answer;
+  };
+
+  meanwhile = () => {
+    document.activeElement = document.body;
+  };
+  let result = await show();
+  assert.equal(result.error?.code, 'press_required');
+
+  document.activeElement = plugin.frame;
+  meanwhile = () => {
+    document.querySelector = selector =>
+      selector.includes('dialog[open]') ? new NodeFake('dialog') : null;
+  };
+  result = await show();
+  assert.equal(result.error?.code, 'screen_busy');
+  assert.deepEqual(opened(), []);
+});
+
+// Closing the song list returns the browser's focus to Ori's Songs button, so
+// a page told the list closed cannot ask for it again off that same press.
+test('the press that closed the song list is not a press on the page', async () => {
+  const context = await twoDashboards();
+  const { host, document } = context;
+  const { show, opened } = showingDashboard(context);
+  host.window.navigator = { userActivation: { isActive: true } };
+  assert.equal((await show()).ok, true);
+  document.activeElement = new NodeFake('button'); // Ori's Songs button
+  host._boundScreenClosed();
+  const again = await show();
+  assert.equal(again.error?.code, 'press_required');
+  assert.equal(opened().length, 1);
+});
+
+test("closing Ori's song screen tells the page that asked for it to read again, once", async () => {
+  const context = await twoDashboards();
+  const { host } = context;
+  const { show } = showingDashboard(context);
+  const plugin = host.inlineMounts.get(PLUGIN_DASHBOARD_KEY);
+  const other = host.inlineMounts.get(DASHBOARD_KEY);
+  const told = () => [plugin.bridge.visibilityValues.length, other.bridge.visibilityValues.length];
+
+  // The song list closing on its own (opened from Ori's Songs button) is no
+  // news to a page.
+  let before = told();
+  host._boundScreenClosed();
+  assert.deepEqual(told(), before);
+
+  assert.equal((await show()).ok, true);
+  before = told();
+  host._boundScreenClosed();
+  assert.deepEqual(told(), [before[0] + 1, before[1]], 'only the page that asked is told');
+  assert.equal(plugin.bridge.visibilityValues.at(-1), true);
+  host._boundScreenClosed();
+  assert.deepEqual(told(), [before[0] + 1, before[1]], 'and only once');
+
+  // A page no longer on screen when the list closes is told so.
+  assert.equal((await show()).ok, true);
+  host.setInlineVisible(DASHBOARD_KEY);
+  host._boundScreenClosed();
+  assert.equal(plugin.bridge.visibilityValues.at(-1), false);
+});
+
 // Plugin dashboards PRD 31 and 34: a request whose key is missing or whose
 // vault is locked gets Ori's own banner above the page, outside the frame.
 // Resolving it on Ori's screen reloads only the page's frame, which then

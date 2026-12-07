@@ -24,6 +24,10 @@ type HomeReader interface {
 	Projects(ctx context.Context, home *workspace.Workspace, page HomePage) (HomeProjectsPage, error)
 	SheetRows(ctx context.Context, home *workspace.Workspace, page HomePage) (HomeSheetPage, error)
 	Labels(ctx context.Context, home *workspace.Workspace, page HomePage) (HomeLabelsPage, error)
+	// HasProject reports whether the Home's own list holds a project with this
+	// id: the same test Ori's screen for the project applies. A Home with no
+	// library yet holds none.
+	HasProject(ctx context.Context, home *workspace.Workspace, id string) (bool, error)
 }
 
 // HomePage is one page request: a size already bounded to 1–50 and the

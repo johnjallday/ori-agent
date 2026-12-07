@@ -16,6 +16,10 @@ export const SONGS_PANEL = 'songs';
 // Another module on the page asks for the dialog with this event; its detail
 // may name { song, tab }.
 export const OPEN_SONGS_EVENT = 'ori:open-songs';
+// The dialog says the person closed it with this event, once the count has
+// been read again: a module that asked for the dialog can then show what
+// changed in it.
+export const SONGS_CLOSED_EVENT = 'ori:songs-closed';
 const ENTRY = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/;
 const TABS = ['overview', 'files', 'sessions'];
 const STYLES = ['/css/assistant-program.css', '/css/project-library-browser.css'];
@@ -278,7 +282,9 @@ export class HomeSongs {
 
   // Escape or Close: focus goes back to the button at once, a set-up sheet
   // left open inside the dialog closes (without taking focus), and the count
-  // is read again, since the list may have changed while it was open.
+  // is read again, since the list may have changed while it was open. The
+  // page is then told the dialog closed, whether or not the count could be
+  // read.
   async closed() {
     this.doc.querySelector?.('[data-home-songs]')?.focus?.();
     try {
@@ -288,7 +294,13 @@ export class HomeSongs {
     } catch (_) {
       // No sheet.
     }
-    await this.loadSummary();
-    this.render();
+    try {
+      await this.loadSummary();
+      this.render();
+    } finally {
+      const EventCtor = this.win?.CustomEvent || globalThis.CustomEvent;
+      if (typeof EventCtor === 'function')
+        this.doc.dispatchEvent?.(new EventCtor(SONGS_CLOSED_EVENT));
+    }
   }
 }

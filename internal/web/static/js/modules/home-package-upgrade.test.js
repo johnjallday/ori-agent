@@ -14,6 +14,7 @@ import {
   providerUpgradeSummary,
   renderUpgradeReview,
   safeHomeLink,
+  upgradeDashboard,
   upgradeRequest
 } from './home-package-upgrade.js';
 
@@ -486,6 +487,28 @@ test('the review lists each key the release asks for and its host', () => {
   ).textContent;
   assert.match(content, /Asks for these keys/);
   assert.match(content, /Example API key — sent to api\.example\.com/);
+});
+
+// An update whose page may ask Ori to show a screen of Ori's own is reviewed
+// with each screen, in the install prompt's words.
+test("the review lists the screens of Ori's own the release's page may ask for", () => {
+  const doc = fakeDocument();
+  const review = {
+    ...REVIEW,
+    dashboard: {
+      Label: 'Songs',
+      Reads: [{ ID: 'home.projects', Label: 'Projects', Detail: 'each project’s name' }],
+      Screens: [{ ID: 'home.project', Label: 'A project', Detail: 'on a Home: Ori’s own screen' }]
+    }
+  };
+  assert.deepEqual(upgradeDashboard(review).screens, ['A project — on a Home: Ori’s own screen']);
+  const content = renderUpgradeReview(review, doc).textContent;
+  assert.match(
+    content,
+    /Projects — each project’s name.*Can ask Ori to show.*A project — on a Home: Ori’s own screen.*Ori draws that screen\. The page changes nothing through it\./s
+  );
+  const none = renderUpgradeReview({ ...REVIEW, dashboard: { Label: 'Songs', Reads: [] } }, doc);
+  assert.doesNotMatch(none.textContent, /Can ask Ori to show/);
 });
 
 test('names, prompts and warnings are shown as text, never as markup', () => {

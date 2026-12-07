@@ -174,6 +174,15 @@ function plDashboardModel(raw) {
       label: text(entry, 'Label', 'label') || text(entry, 'ID', 'id'),
       detail: text(entry, 'Detail', 'detail')
     }));
+  // The screens of Ori's own the page may ask Ori to show, in Ori's words.
+  const screens = (Array.isArray(raw.Screens || raw.screens) ? raw.Screens || raw.screens : [])
+    .filter(entry => entry && typeof entry === 'object')
+    .map(entry => ({
+      id: text(entry, 'ID', 'id'),
+      label: text(entry, 'Label', 'label') || text(entry, 'ID', 'id'),
+      detail: text(entry, 'Detail', 'detail')
+    }))
+    .filter(entry => entry.label);
   const operations = (
     Array.isArray(raw.Operations || raw.operations) ? raw.Operations || raw.operations : []
   ).map(String);
@@ -195,11 +204,15 @@ function plDashboardModel(raw) {
       header: text(entry, 'Header', 'header')
     }))
     .filter(entry => entry.id && entry.host);
-  const page = { label, reads, operations, hosts, sendsReads, keys };
+  const page = { label, reads, screens, operations, hosts, sendsReads, keys };
   return fileTree ? { ...page, fileTree } : page;
 }
 
 const PL_SENDS_READS_NOTICE = 'This plugin can send what it reads to these services.';
+// The same words as the server's plugin.DashboardScreensHeading and
+// plugin.DashboardScreensNotice.
+const PL_SCREENS_HEADING = 'Can ask Ori to show';
+const PL_SCREENS_NOTICE = 'Ori draws that screen. The page changes nothing through it.';
 // The same sentence as the server's plugin.FileTreeDisclosureSummary.
 const PL_FILE_TREE_SUMMARY =
   'The Home opens on that tab. Ori draws it: the plugin runs no code in it and nothing is sent to the plugin.';
@@ -247,6 +260,30 @@ function plRenderDashboardDisclosure(dashboard) {
       list.appendChild(item);
     });
     section.appendChild(list);
+  }
+  const screens = Array.isArray(dashboard.screens) ? dashboard.screens : [];
+  if (screens.length) {
+    const screensHeading = plCreate('p', 'plugin-trust-dashboard-heading');
+    screensHeading.textContent = PL_SCREENS_HEADING;
+    section.appendChild(screensHeading);
+    const screenList = plCreate('ul', 'plugin-trust-list');
+    screenList.setAttribute('data-plugin-trust-screens', '');
+    screens.forEach(screen => {
+      const item = plCreate('li', '');
+      const name = plCreate('strong', '');
+      name.textContent = screen.label;
+      item.appendChild(name);
+      if (screen.detail) {
+        const detail = plCreate('span', 'plugin-trust-dashboard-detail');
+        detail.textContent = ` — ${screen.detail}`;
+        item.appendChild(detail);
+      }
+      screenList.appendChild(item);
+    });
+    section.appendChild(screenList);
+    const screensNotice = plCreate('p', 'plugin-trust-dashboard-notice');
+    screensNotice.textContent = PL_SCREENS_NOTICE;
+    section.appendChild(screensNotice);
   }
   const hosts = Array.isArray(dashboard.hosts) ? dashboard.hosts : [];
   if (hosts.length) {
@@ -723,6 +760,8 @@ window.PluginLifecycle = {
   renderTrustReport: plRenderTrustReport,
   dashboardModel: plDashboardModel,
   FILE_TREE_SUMMARY: PL_FILE_TREE_SUMMARY,
+  SCREENS_HEADING: PL_SCREENS_HEADING,
+  SCREENS_NOTICE: PL_SCREENS_NOTICE,
   renderDashboardDisclosure: plRenderDashboardDisclosure,
   reviewedFingerprint: plReviewedFingerprint,
   announceChanged: plAnnounceChanged,

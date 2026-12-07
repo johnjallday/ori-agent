@@ -537,6 +537,33 @@
     }
   };
 
+  // The screens of Ori's own the page may ask Ori to show, in Ori's words, and
+  // that the page changes nothing through them.
+  function screensRows(dashboard) {
+    const screens = Array.isArray(dashboard.screens) ? dashboard.screens : [];
+    if (!screens.length) return '';
+    return (
+      '<div class="text-muted">' +
+      esc(window.PluginLifecycle.SCREENS_HEADING) +
+      '</div>' +
+      '<ul class="plugin-dashboard-reads mb-0" data-plugin-dashboard-screens>' +
+      screens
+        .map(
+          screen =>
+            '<li><span class="fw-semibold">' +
+            esc(screen.label) +
+            '</span>' +
+            (screen.detail ? ' — ' + esc(screen.detail) : '') +
+            '</li>'
+        )
+        .join('') +
+      '</ul>' +
+      '<div class="plugin-trust-dashboard-notice">' +
+      esc(window.PluginLifecycle.SCREENS_NOTICE) +
+      '</div>'
+    );
+  }
+
   // The outside services the page may ask Ori to fetch from, with the
   // author's reasons, and the plain warning when it also reads workspace data.
   function hostsRows(dashboard) {
@@ -819,6 +846,7 @@
         : 'Reads nothing from the workspace it is opened in') +
       '</div>' +
       reads +
+      screensRows(dashboard) +
       hostsRows(dashboard) +
       keysRows(p, dashboard) +
       requestsRow(p, dashboard) +

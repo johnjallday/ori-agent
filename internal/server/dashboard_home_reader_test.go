@@ -178,6 +178,44 @@ func TestDashboardHomeReaderLabelsReadTagsWithTheHomesOwnField(t *testing.T) {
 	}
 }
 
+// HasProject is the test Ori's own screen for a project applies: the Home's
+// library holds it. An id from nowhere, one that is not an id at all, a Home
+// with no library yet and a reader with no library each hold nothing, and none
+// of them is an error.
+func TestDashboardHomeReaderHasOnlyTheProjectsTheHomeLists(t *testing.T) {
+	store, home := labelsHome(t)
+	reader := dashboardHomeReader{library: projectlibrary.NewStore(store)}
+	for id, want := range map[string]bool{
+		"slow": true, "fast": true,
+		"forgotten": false, "": false, "../slow": false, "slow ": false, "Slow": false,
+	} {
+		found, err := reader.HasProject(context.Background(), home, id)
+		if err != nil || found != want {
+			t.Fatalf("HasProject(%q) = %v, %v; want %v", id, found, err, want)
+		}
+	}
+	// A Home whose library has not been set up holds no project.
+	bare := &workspace.Workspace{ID: "home-2", OwnerUserID: "local", Kind: "group"}
+	bare.SetAssistantProgramState(&workspace.AssistantProgramState{
+		Key: workspace.AssistantProgramKey{OwnerUserID: "local", PluginID: "dashboard-demo", ProgramID: "demo-home"},
+	})
+	if found, err := reader.HasProject(context.Background(), bare, "slow"); err != nil || found {
+		t.Fatalf("a Home with no library = %v, %v", found, err)
+	}
+	if found, err := (dashboardHomeReader{}).HasProject(context.Background(), home, "slow"); err != nil || found {
+		t.Fatalf("a reader with no library = %v, %v", found, err)
+	}
+	// Looking a project up changes nothing.
+	before, _ := store.Get(home.ID)
+	if _, err := reader.HasProject(context.Background(), home, "slow"); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := store.Get(home.ID)
+	if string(before.GetAssistantProgramState().ProjectLibrary) != string(after.GetAssistantProgramState().ProjectLibrary) {
+		t.Fatal("looking a project up changed the library")
+	}
+}
+
 // fakePackageWords answers as a Home's installed package would.
 type fakePackageWords struct{ field string }
 

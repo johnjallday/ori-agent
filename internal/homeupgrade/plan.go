@@ -273,6 +273,12 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		!slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeaturePluginDashboardHomeLabelsV1) {
 		setAside = append(setAside, plugin.HostFeaturePluginDashboardHomeLabelsV1)
 	}
+	// plugin_dashboard_screens_v1 likewise only with a release whose page may
+	// ask Ori to show a screen of Ori's own; the review lists each screen.
+	if next.WorkspaceSurfaces.Dashboard.AsksForScreens() &&
+		!slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeaturePluginDashboardScreensV1) {
+		setAside = append(setAside, plugin.HostFeaturePluginDashboardScreensV1)
+	}
 	// plugin_dashboard_hosts_v1 likewise only with a release whose dashboard
 	// declares outside hosts; the review lists each host and its reason.
 	if next.WorkspaceSurfaces.Dashboard != nil && len(next.WorkspaceSurfaces.Dashboard.Hosts) > 0 &&

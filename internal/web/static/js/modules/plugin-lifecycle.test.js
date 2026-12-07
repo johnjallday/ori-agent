@@ -347,6 +347,7 @@ test('the disclosure words a tab beside a file tree as both', () => {
     JSON.stringify({
       label: 'Songs',
       reads: [],
+      screens: [],
       operations: [],
       hosts: [],
       sendsReads: false,
@@ -401,6 +402,7 @@ test('the disclosure lists a dashboard tab and each group it reads in plain word
     JSON.stringify({
       label: 'Releases',
       reads: [{ id: 'workspace.files', label: 'Files', detail: '' }],
+      screens: [],
       operations: [],
       hosts: [],
       sendsReads: false,
@@ -408,6 +410,53 @@ test('the disclosure lists a dashboard tab and each group it reads in plain word
     })
   );
   assert.equal(PL.dashboardModel({ Label: '' }), null);
+});
+
+// A page that may ask Ori to show a screen of Ori's own: the prompt names each
+// screen in Ori's words, after what the page reads, and says the page changes
+// nothing through it. A page that declares none says nothing about screens.
+test("the disclosure lists the screens of Ori's own a page may ask for", () => {
+  const PL = load(async () => jsonResponse(200, {}));
+  const report = {
+    Dashboard: {
+      Label: 'Songs',
+      Reads: [{ ID: 'home.projects', Label: 'Projects', Detail: "each project's name and stage" }],
+      Screens: [
+        {
+          ID: 'home.project',
+          Label: '<i>A project</i>',
+          Detail: "on a Home: Ori's own screen for the project you pick on the page"
+        }
+      ]
+    }
+  };
+  const root = PL.renderTrustReport(report);
+  const text = root.textContent;
+  const reads = text.indexOf('Reads from the workspace it is opened in');
+  const heading = text.indexOf('Can ask Ori to show');
+  assert.ok(reads >= 0 && heading > reads, 'the screens come after what the page reads');
+  assert.match(
+    text,
+    /<i>A project<\/i> — on a Home: Ori's own screen for the project you pick on the page/
+  );
+  assert.match(text, /Ori draws that screen\. The page changes nothing through it\./);
+  assert.ok(!root.descendants().some(node => node.tagName === 'I'), 'a label is text, not markup');
+  assert.equal(PL.SCREENS_HEADING, 'Can ask Ori to show');
+  assert.equal(PL.SCREENS_NOTICE, 'Ori draws that screen. The page changes nothing through it.');
+  // The installed record's lower-case shape normalizes the same way.
+  assert.deepEqual(
+    JSON.parse(
+      JSON.stringify(
+        PL.dashboardModel({
+          label: 'Songs',
+          screens: [{ id: 'home.project', label: 'A project', detail: 'on a Home' }, null, {}]
+        }).screens
+      )
+    ),
+    [{ id: 'home.project', label: 'A project', detail: 'on a Home' }]
+  );
+  const none = PL.renderTrustReport({ Dashboard: { Label: 'Board', Reads: [] } });
+  assert.doesNotMatch(none.textContent, /Can ask Ori to show/);
 });
 
 // Plugin dashboards PRD 28 and 29: every outside host is listed with its

@@ -127,6 +127,12 @@ const (
 	// know the data group and refuses it as unknown, so a release that reads it
 	// requires this feature and its resolver steps down.
 	HostFeaturePluginDashboardHomeLabelsV1 = "plugin_dashboard_home_labels_v1"
+	// HostFeaturePluginDashboardScreensV1 gates a dashboard's `screens`: the
+	// screens of Ori's own its page may ask Ori to show, such as Ori's screen
+	// for one project. A host without the feature decodes the key strictly and
+	// rejects the whole package, so a release that declares any requires this
+	// feature and its resolver steps down.
+	HostFeaturePluginDashboardScreensV1 = "plugin_dashboard_screens_v1"
 )
 
 // maxRequiredHostFeatures bounds a manifest's requires_host_features. It was 8
@@ -162,6 +168,7 @@ var hostFeatures = []string{
 	HostFeatureProjectCardTagsFieldV1,
 	HostFeaturePluginDashboardPageAndTreeV1,
 	HostFeaturePluginDashboardHomeLabelsV1,
+	HostFeaturePluginDashboardScreensV1,
 }
 
 // HostFeatures returns the features this build advertises, newest last.
@@ -667,6 +674,11 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 		if c.Dashboard.ReadsHomeLabels() {
 			if _, declared := seenHostFeatures[HostFeaturePluginDashboardHomeLabelsV1]; !declared {
 				return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "a dashboard that reads home.labels requires plugin_dashboard_home_labels_v1", nil)
+			}
+		}
+		if c.Dashboard.AsksForScreens() {
+			if _, declared := seenHostFeatures[HostFeaturePluginDashboardScreensV1]; !declared {
+				return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "dashboard screens require plugin_dashboard_screens_v1", nil)
 			}
 		}
 	}

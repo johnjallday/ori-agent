@@ -45,6 +45,9 @@ type DashboardDisclosure struct {
 	FileTree *FileTreeDisclosure `json:",omitempty"`
 	Label    string
 	Reads    []DataGroupDisclosure
+	// Screens are the screens of Ori's own the page may ask Ori to show, in
+	// the plain words of workspacedashboard.Screens.
+	Screens []ScreenDisclosure `json:",omitempty"`
 	// ServiceID and Operations are set when the page may call the plugin's
 	// own operations through its background program.
 	ServiceID  string
@@ -103,6 +106,20 @@ type DataGroupDisclosure struct {
 	Detail string
 }
 
+// ScreenDisclosure is one screen of Ori's own in plain words.
+type ScreenDisclosure struct {
+	ID     string
+	Label  string
+	Detail string
+}
+
+// DashboardScreensHeading and DashboardScreensNotice are what every screen
+// that describes a page's `screens` says before and after the list.
+const (
+	DashboardScreensHeading = "Can ask Ori to show"
+	DashboardScreensNotice  = "Ori draws that screen. The page changes nothing through it."
+)
+
 // BuildDashboardDisclosure describes a contribution's dashboard, or returns
 // nil when it has none. The install prompt and the plugin's details page both
 // use it, so they always show the same list.
@@ -126,6 +143,13 @@ func BuildDashboardDisclosure(contribution *SurfaceContribution) *DashboardDiscl
 			continue
 		}
 		disclosure.Reads = append(disclosure.Reads, DataGroupDisclosure{ID: group.ID, Label: group.Label, Detail: group.Detail})
+	}
+	for _, id := range dashboard.Screens {
+		screen, ok := workspacedashboard.LookupScreen(id)
+		if !ok {
+			continue
+		}
+		disclosure.Screens = append(disclosure.Screens, ScreenDisclosure{ID: screen.ID, Label: screen.Label, Detail: screen.Detail})
 	}
 	for _, host := range dashboard.Hosts {
 		disclosure.Hosts = append(disclosure.Hosts, HostDisclosure(host))
@@ -319,6 +343,13 @@ func (r TrustReport) String() string {
 			for _, group := range d.Reads {
 				fmt.Fprintf(&b, "      - %s — %s\n", group.Label, group.Detail)
 			}
+		}
+		if len(d.Screens) > 0 {
+			fmt.Fprintf(&b, "    %s:\n", DashboardScreensHeading)
+			for _, screen := range d.Screens {
+				fmt.Fprintf(&b, "      - %s — %s\n", screen.Label, screen.Detail)
+			}
+			fmt.Fprintf(&b, "      %s\n", DashboardScreensNotice)
 		}
 		if len(d.Hosts) > 0 {
 			b.WriteString("    Contacts these outside services:\n")

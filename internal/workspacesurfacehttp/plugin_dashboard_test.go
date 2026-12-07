@@ -261,6 +261,21 @@ func TestPluginDashboardHomeReadOffAHomeIsNotAHome(t *testing.T) {
 	}
 }
 
+// A page that did not declare a screen of Ori's own cannot ask for it: the ask
+// is refused with its own fixed code before anything is looked up, so an
+// author can tell "you did not declare this" from "there is no such operation".
+func TestPluginDashboardCannotAskForAnUndeclaredScreen(t *testing.T) {
+	fixture, runtime := readingDashboardFixture(t)
+	session, _ := openFrame(t, fixture, pluginDashboardKey)
+	code, refusal, body := invokeDashboard(fixture, session.Session, workspacedashboard.OpHomeProjectShow, `{"id":"song-1"}`)
+	if code != http.StatusForbidden || refusal.Code != CodeScreenNotDeclared || strings.Contains(body, "output") {
+		t.Fatalf("undeclared screen = %d %s", code, body)
+	}
+	if len(runtime.calls) != 0 {
+		t.Fatalf("an undeclared screen reached the runtime: %v", runtime.calls)
+	}
+}
+
 // PRD 13: a page calling its plugin's own operation goes through Ori's
 // confirmation step exactly as a pop-up screen does.
 func TestPluginDashboardOperationsKeepTheConfirmationStep(t *testing.T) {

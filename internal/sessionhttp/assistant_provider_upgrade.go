@@ -113,8 +113,13 @@ func providerUpgradeDashboardAdditions(page, tree string, dashboard *plugin.Dash
 	listed := "Everything it reads is listed below."
 	if dashboard != nil {
 		label = strings.TrimSpace(dashboard.Label)
-		if len(dashboard.Hosts) > 0 {
+		switch hosts, screens := len(dashboard.Hosts) > 0, len(dashboard.Screens) > 0; {
+		case hosts && screens:
+			listed = "Everything it reads, every outside service it contacts and every screen of Ori's it may ask for is listed below."
+		case hosts:
 			listed = "Everything it reads and every outside service it contacts is listed below."
+		case screens:
+			listed = "Everything it reads and every screen of Ori's it may ask for is listed below."
 		}
 		if dashboard.FileTree != nil {
 			columns = strings.Join(dashboard.FileTree.Columns, ", ")

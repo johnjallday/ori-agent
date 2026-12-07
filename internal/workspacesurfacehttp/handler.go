@@ -29,6 +29,11 @@ const maxBrokerBodyBytes = workspacesurface.MaxOperationInputBytes + (8 << 10)
 // its manifest did not declare. It is part of the author-facing contract.
 const CodeDataGroupNotDeclared = "data_group_not_declared"
 
+// CodeScreenNotDeclared refuses a plugin dashboard's ask for a screen of
+// Ori's own its manifest did not declare. It is part of the author-facing
+// contract.
+const CodeScreenNotDeclared = "screen_not_declared"
+
 // isPluginDashboard reports a plugin's full-page dashboard. Capability
 // surfaces cannot use the workspace_view placement, so the pair identifies it.
 func isPluginDashboard(surface workspacesurface.RegisteredSurface) bool {
@@ -467,6 +472,12 @@ func (h *Handler) InvokeOperation(w http.ResponseWriter, r *http.Request) {
 		if isPluginDashboard(surface) {
 			if _, isDataGroup := workspacedashboard.GroupForOperation(operationID); isDataGroup {
 				respondError(w, http.StatusForbidden, CodeDataGroupNotDeclared, "This page did not declare that data, so Ori does not send it.")
+				return
+			}
+			// Nor is one of Ori's own screens shown for a page that did not
+			// declare it. Nothing is looked up.
+			if _, isScreen := workspacedashboard.ScreenForOperation(operationID); isScreen {
+				respondError(w, http.StatusForbidden, CodeScreenNotDeclared, "This page did not declare that screen, so Ori does not show it.")
 				return
 			}
 			// A page that declared no outside hosts may not fetch at all.
