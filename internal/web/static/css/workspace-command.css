@@ -3159,6 +3159,23 @@ button.ws-cmd-rpg-class-card:focus-visible {
   color: var(--ws-ink);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .ws-cmd-map-empty .is-hire-cued {
+    animation: ws-hire-cue 1.5s ease-in-out var(--ws-hire-cue-delay, 0ms) 2;
+  }
+  @keyframes ws-hire-cue {
+    50% {
+      border-color: var(--ws-faction);
+      box-shadow: 0 0 0 2px color-mix(in srgb, var(--ws-faction) 24%, transparent);
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ws-cmd-map-empty.is-agent-empty [data-cmd-add-agent] {
+    border-color: var(--ws-faction);
+  }
+}
+
 /* ---------- layout (garrison + rail scaffold; filled in Phase 2-3) ---------- */
 .ws-cmd-layout {
   display: grid;

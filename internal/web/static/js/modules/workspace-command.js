@@ -62,8 +62,7 @@ import {
   linkedLookStatus,
   linkedLookWords
 } from './linked-folder-looks.js';
-// What an empty roster says, wherever it is drawn (see hireOffer()): today's
-// words, or the linked folder a hire would look around (hire-starts-look).
+import { observeMapHireCue } from './map-hire-cue.js';
 import {
   emptyRosterWords,
   lookAroundNextAction,
@@ -3550,7 +3549,20 @@ export class WorkspaceCommandView {
         .querySelector('[data-hq-add-station]')
         ?.addEventListener('click', () => openStationCatalog(this));
     }
+    this.mapHireObserver?.disconnect();
     if (this.viewMode === 'map') {
+      // Wait for the workspace and its roles: a loading roster isn't a vacancy.
+      if (
+        this.page?.workspace &&
+        this.roleRoster &&
+        !this.isGroupWorkspace() &&
+        !this.isPersonalHQ()
+      ) {
+        this.mapHireObserver = observeMapHireCue(
+          this.container.querySelector('.is-agent-empty [data-cmd-add-agent]'),
+          this.workspaceId()
+        );
+      }
       this.bindOperationsMap();
       this.paintMapActivity();
       this.announceMapRendered();
@@ -5236,10 +5248,9 @@ export class WorkspaceCommandView {
     const groups = this.agentRowData();
     if (!groups.length) {
       const offer = this.hireOffer();
-      const words = this.emptyRosterWords();
       return (
         '<div class="ws-cmd-modal-empty"><p>' +
-        escapeHtml(words.heading + ' ' + words.line) +
+        escapeHtml(this.emptyRosterText()) +
         '</p>' +
         this.sharedAssistantOfferHTML('ws-cmd-agent-action is-primary') +
         '<button type="button" class="ws-cmd-agent-action is-primary" data-cmd-modal-action="hire" data-cmd-id="' +
@@ -7219,9 +7230,11 @@ export class WorkspaceCommandView {
 
   hireOffer() {
     const role = this.firstOpenRole();
-    return role
-      ? { roleId: role.roleId, label: 'Hire for ' + role.label }
-      : { roleId: '', label: 'Hire an agent' };
+    if (!role) return { roleId: '', label: 'Hire an agent' };
+    return {
+      roleId: role.roleId,
+      label: role.label === 'Manager' ? 'Hire a manager' : 'Hire for ' + role.label
+    };
   }
 
   // A role that has been filled or removed since the offer was drawn falls
@@ -7311,10 +7324,15 @@ export class WorkspaceCommandView {
 
   // Keeps data-cmd-add-agent so every existing click path still reaches it;
   // data-cmd-hire-role tells that path which role the offer named.
-  // The empty roster's two lines for this workspace, from the server's answer
+  // The heading and optional folder guidance, from the server's answer
   // (hire-starts-look PRD 1 to 4). The Details page asks for them here too.
   emptyRosterWords() {
     return emptyRosterWords(this.page?.linkedLookOffer);
+  }
+
+  emptyRosterText() {
+    const { heading, line } = this.emptyRosterWords();
+    return line ? `${heading} ${line}` : heading;
   }
 
   emptyRosterHireHTML() {
@@ -7324,9 +7342,7 @@ export class WorkspaceCommandView {
       '<strong>' +
       escapeHtml(words.heading) +
       '</strong>' +
-      '<span>' +
-      escapeHtml(words.line) +
-      '</span>' +
+      (words.line ? '<span>' + escapeHtml(words.line) + '</span>' : '') +
       this.sharedAssistantOfferHTML('ws-cmd-agent-action is-primary') +
       '<button type="button" class="ws-cmd-agent-action' +
       this.secondaryActionClass() +
@@ -14339,7 +14355,7 @@ export class WorkspaceCommandView {
 
   flowLeadHTML(lead, agents) {
     if (!lead) {
-      const line = this.emptyRosterWords().line;
+      const line = this.emptyRosterWords().line || this.hireOffer().label;
       return (
         '<button type="button" class="ws-cmd-flow-lead is-empty" data-cmd-flow-node="lead" aria-label="' +
         escapeHtml('No lead yet. ' + line) +
@@ -17736,7 +17752,7 @@ export class WorkspaceCommandView {
       (rows
         ? '<ul class="ws-hq-team-list">' + rows + '</ul>'
         : '<p class="ws-hq-empty">' +
-          escapeHtml(this.emptyRosterWords().heading + ' ' + this.emptyRosterWords().line) +
+          escapeHtml(this.emptyRosterText()) +
           '</p>' +
           '<button type="button" class="ws-cmd-agent-action" data-cmd-hq-rail="agents">Hire</button>') +
       '</section>'

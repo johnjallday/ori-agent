@@ -1,8 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  EMPTY_ROSTER_HEADING,
-  EMPTY_ROSTER_LINE,
   emptyRosterWords,
   hireLookFolders,
   hireLookSentence,
@@ -20,9 +18,7 @@ const two = {
   ]
 };
 
-// PRD 1 to 3: the empty state names the folder a hire would look around, or
-// is today's, word for word.
-test('the empty state names one folder, counts several, or is today', () => {
+test('the empty state adds a supporting line only for a linked folder', () => {
   assert.deepEqual(emptyRosterWords(one), {
     heading: 'Ori Music Demo is linked.',
     line: 'Hire a manager to look around it.'
@@ -34,10 +30,8 @@ test('the empty state names one folder, counts several, or is today', () => {
   for (const workspace of [{}, null, { hire_look: [] }, { look_around: one.hire_look }])
     assert.deepEqual(emptyRosterWords(workspace), {
       heading: 'No one works here yet.',
-      line: 'Hire someone for this workspace.'
+      line: ''
     });
-  assert.equal(EMPTY_ROSTER_HEADING, 'No one works here yet.');
-  assert.equal(EMPTY_ROSTER_LINE, 'Hire someone for this workspace.');
 });
 
 // PRD 8: the dialog's one sentence, only where a look will start.

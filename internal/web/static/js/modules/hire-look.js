@@ -4,9 +4,6 @@
 // them), `look_around` once someone does (the Map offers Look around). These
 // words come only from that answer, never from the page's own folder list.
 
-export const EMPTY_ROSTER_HEADING = 'No one works here yet.';
-export const EMPTY_ROSTER_LINE = 'Hire someone for this workspace.';
-
 const NAMES_ONLY = 'It reads names only. Nothing is opened, moved or installed.';
 
 function foldersFrom(list) {
@@ -67,9 +64,8 @@ export function lookAroundNextAction(workspace, views, workspaceId, agentName) {
 }
 
 /**
- * The empty state's two lines: the folder a hire would look around, or today's
- * words when there is none (PRD 1 to 3). Every place that shows the empty
- * state uses these.
+ * Name the folders a hire would look around. Otherwise the button explains
+ * the action on its own; no supporting line is needed.
  */
 export function emptyRosterWords(workspace) {
   const folders = hireLookFolders(workspace);
@@ -80,7 +76,7 @@ export function emptyRosterWords(workspace) {
       heading: `${folders.length} folders are linked.`,
       line: 'Hire a manager to look around them.'
     };
-  return { heading: EMPTY_ROSTER_HEADING, line: EMPTY_ROSTER_LINE };
+  return { heading: 'No one works here yet.', line: '' };
 }
 
 /**
