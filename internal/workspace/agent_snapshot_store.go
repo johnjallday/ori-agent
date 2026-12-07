@@ -69,6 +69,18 @@ func (s *AgentSnapshotStore) MoveWorkspaceFolder(id, newParentID string) ([]Move
 	return mover.MoveWorkspaceFolder(id, newParentID)
 }
 
+// MoveReviewedHomeSong preserves the reviewed move through the production
+// decorator. Never substitute the generic move or discard its review witness.
+func (s *AgentSnapshotStore) MoveReviewedHomeSong(w ReviewedSongMove) ([]MovedWorkspace, error) {
+	mover, ok := s.Store.(interface {
+		MoveReviewedHomeSong(ReviewedSongMove) ([]MovedWorkspace, error)
+	})
+	if !ok {
+		return nil, ErrAssistantProgramProtected
+	}
+	return mover.MoveReviewedHomeSong(w)
+}
+
 // TrashSupported forwards the optional soft-delete capability, so a reviewed
 // Home removal running through this decorator can still ask whether the Trash
 // is available before promising an undo.

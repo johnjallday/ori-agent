@@ -29,7 +29,8 @@ func TestReviewedMapGroupsPreserveExactLinksAndMoveOnlyConfirmedLeaves(t *testin
 	if err = primary.Save(home); err != nil {
 		t.Fatal(err)
 	}
-	store := workspace.NewSyncStore(primary, file)
+	// The session handler receives the snapshot decorator, not the bare SyncStore.
+	store := workspace.NewAgentSnapshotStore(workspace.NewSyncStore(primary, file), nil)
 	a.library = NewStore(store).WithProviderEvidence(a.library.providerEvidence)
 	roots.library, a.owners = a.library, store
 	service := NewActivationService(a, realActivationCreator(t, scope, store, installed))

@@ -135,7 +135,9 @@ test('review the same workspace, then set up one song or the eligible shelf toge
   expect(response.ok()).toBe(true);
   const token = response.request().postDataJSON().review_token;
   const mapRoute = `${home.route}?mode=map`;
-  expect((await response.json()).route).toBe(mapRoute);
+  // The confirmation navigates immediately. Chromium may release the old
+  // document's response body; assert the actual destination and the API replay.
+  await expect(page).toHaveURL(url => url.pathname + url.search === mapRoute);
   expect((await post(home.base + '/music-home/confirm', { review_token: token })).route).toBe(
     mapRoute
   );
