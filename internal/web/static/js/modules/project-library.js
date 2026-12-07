@@ -17,9 +17,10 @@ import {
   RECENT_SONGS_QUERY,
   recentSongs,
   songFactsLabel,
-  songLineText
+  songLineText,
+  unheldFocus
 } from './library-open.js';
-import { loadStaffingPlan, runSetup, staffingDisclosure } from './library-setup.js';
+import { loadStaffingPlan, runSetup, setupFile, staffingDisclosure } from './library-setup.js';
 import { mountRecentProjects } from './music-recent-projects.js';
 import { previewBlocker } from './music-map-finder.js';
 import { openLibrarySheet } from './map-library-sheet.js';
@@ -3765,7 +3766,8 @@ export class ProjectLibraryPanel {
           status.textContent = await openSongInApp(this, {
             entryId: row.id,
             workspaceId: row.workspace_id,
-            app: app.name
+            app: app.name,
+            name: row.name
           });
         });
     } else
@@ -4780,7 +4782,8 @@ export class ProjectLibraryPanel {
       const outcome = await openSongInAppOutcome(this, {
         entryId: row.id,
         workspaceId: row.workspace_id,
-        app: action.app
+        app: action.app,
+        name: row.name
       });
       this.status(outcome.text);
       // An Open that went through asks for a song's tags in the same line;
@@ -4788,7 +4791,13 @@ export class ProjectLibraryPanel {
       if (outcome.opened) this.askTags(row);
     } finally {
       this.opening = false;
-      if (trigger?.isConnected) trigger.disabled = false;
+      if (trigger?.isConnected) {
+        trigger.disabled = false;
+        // A song with several project files asked which one in a dialog; the
+        // button was disabled meanwhile, so the browser could not hand it the
+        // focus back. A tag question that took the focus keeps it.
+        if (unheldFocus(trigger.ownerDocument)) trigger.focus();
+      }
     }
   }
 
@@ -4970,13 +4979,15 @@ export class ProjectLibraryPanel {
           continue;
         }
         const eligibility = await this.request(`${path}/activation`);
-        const files = eligibility.project_files || [];
-        if (eligibility.state === 'review_available' && files.length === 1) {
+        // The file set-up takes: the only one, or the newest saved of several
+        // files of one app. Only files of more than one app are a question.
+        const file = setupFile(eligibility);
+        if (file) {
           ready.push({
             id,
             path,
             name: detail.row.name,
-            file: files[0],
+            file,
             roles: eligibility.project_role_labels || []
           });
         } else {
@@ -7451,7 +7462,11 @@ export class ProjectLibraryPanel {
       fields.append(nameLabel);
       const choice = node('select', 'form-select');
       choice.required = true;
-      if ((eligibility.project_files || []).length !== 1) {
+      // The file set-up takes is already chosen (the only one, or the newest
+      // saved of several files of one app); the person may pick another. Only
+      // a folder with project files of more than one app starts unchosen.
+      const taken = setupFile(eligibility);
+      if (!taken) {
         const placeholder = node('option', '', 'Choose the authoritative file…');
         placeholder.value = '';
         placeholder.disabled = true;
@@ -7461,6 +7476,7 @@ export class ProjectLibraryPanel {
       for (const filename of eligibility.project_files || []) {
         const option = node('option', '', filename);
         option.value = filename;
+        option.selected = filename === taken;
         choice.append(option);
       }
       const fileLabel = node('label', '', 'Authoritative project file');

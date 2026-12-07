@@ -17,8 +17,8 @@ import { RECENT_SONGS_QUERY, libraryRequestError, readLibraryPayload } from './l
 
 /** The four buckets a scanned project can be in, from the sheet's point of view. */
 export const SETUP_KINDS = Object.freeze({
-  SETUP: 'setup', // one file, can be reviewed and committed now
-  FILE_CHOICE: 'file_choice', // several candidate files, person picks one
+  SETUP: 'setup', // can be reviewed and committed now, with the file set-up takes
+  FILE_CHOICE: 'file_choice', // project files of more than one app, person picks one
   CONNECTED: 'connected', // already a workspace
   DASHBOARD: 'dashboard' // can't be set up from the sheet; the shelf says why
 });
@@ -62,13 +62,29 @@ function fileList(eligibility) {
 }
 
 /**
+ * The project file a set-up takes when the person is not asked for one: the
+ * only file, or, for a project with several files of one app, the one the
+ * server names (`project_file`, the newest saved). '' when the person has to
+ * choose. Pure.
+ */
+export function setupFile(eligibility) {
+  if (String(eligibility?.state || '') !== 'review_available') return '';
+  const files = fileList(eligibility);
+  const named = String(eligibility?.project_file || '');
+  if (files.includes(named)) return named;
+  return files.length === 1 ? files[0] : '';
+}
+
+/**
  * Which bucket one project is in, from its list row (or detail row) and its
  * eligibility answer. Pure.
  *
  * - connected: the row says so, or the eligibility does.
- * - setup: `review_available` with exactly one project file.
- * - file_choice: `file_choice_required`, or `review_available` with several
- *   files. The person must choose before the row can be set up.
+ * - setup: `review_available` with a file to take (setupFile): one project
+ *   file, or several of one app. `file` is that file, `files` all of them.
+ * - file_choice: several files and none to take: `file_choice_required` (a
+ *   folder with project files of more than one app), or an answer that names
+ *   no file. The person must choose before the row can be set up.
  * - dashboard: everything else, with the server's own reason kept for display.
  */
 export function bucketProject(row, eligibility) {
@@ -82,8 +98,9 @@ export function bucketProject(row, eligibility) {
       reason: ''
     };
   }
-  if (state === 'review_available' && files.length === 1) {
-    return { kind: SETUP_KINDS.SETUP, files, workspaceId: '', reason: '' };
+  const file = setupFile(eligibility);
+  if (file) {
+    return { kind: SETUP_KINDS.SETUP, files, file, workspaceId: '', reason: '' };
   }
   if ((state === 'file_choice_required' || state === 'review_available') && files.length > 1) {
     return { kind: SETUP_KINDS.FILE_CHOICE, files, workspaceId: '', reason: '' };

@@ -5,8 +5,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
@@ -133,9 +135,8 @@ func TestActivationEligibility_UsesCurrentBlueprintAndNeverCreatesOrReadsProject
 		len(result.ProjectFiles) != 1 || result.ProjectFiles[0] != "Song.rpp" {
 		t.Fatalf("eligible: %+v %v", result, err)
 	}
-	alternates, err := a.Eligibility(t.Context(), scope, "alternates")
-	if err != nil || alternates.State != "file_choice_required" || len(alternates.ProjectFiles) != 2 {
-		t.Fatalf("ambiguous: %+v %v", alternates, err)
+	if result.ProjectFile != "Song.rpp" {
+		t.Fatalf("the one file is not the file set-up takes: %+v", result)
 	}
 	unsupported, err := a.Eligibility(t.Context(), scope, "unsupported")
 	if err != nil || unsupported.State != "unsupported_format" || len(unsupported.ProjectFiles) != 0 {
@@ -144,6 +145,57 @@ func TestActivationEligibility_UsesCurrentBlueprintAndNeverCreatesOrReadsProject
 	ids, err := file.List()
 	if err != nil || len(ids) != 1 || ids[0] != scope.HomeID || fileDigest(t, filepath.Join(tree.single, "Song.rpp")) != before {
 		t.Fatalf("eligibility wrote outside Home: ids=%v err=%v", ids, err)
+	}
+}
+
+// A song with several project files of one app is set up without a question:
+// every file is offered, and the one a set-up that names none takes is the
+// newest saved (the first by name when two were saved at one moment). The
+// fixture's row was stored as "ambiguous", as scans wrote it before this rule.
+func TestActivationEligibility_SeveralFilesOfOneAppAreNotAQuestion(t *testing.T) {
+	a, scope, _, _, tree, _ := activationFixture(t)
+	older := time.Date(2026, time.March, 1, 9, 0, 0, 0, time.UTC)
+	takeA, takeB := filepath.Join(tree.alternate, "Take A.rpp"), filepath.Join(tree.alternate, "Take B.RPP")
+	for _, tc := range []struct {
+		name         string
+		a, b         time.Time
+		wantNewest   string
+		wantFileList []string
+	}{
+		{"the second was saved last", older, older.Add(time.Hour), "Take B.RPP", []string{"Take A.rpp", "Take B.RPP"}},
+		{"the first was saved last", older.Add(2 * time.Hour), older, "Take A.rpp", []string{"Take A.rpp", "Take B.RPP"}},
+		{"saved at one moment", older, older, "Take A.rpp", []string{"Take A.rpp", "Take B.RPP"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setSaved(t, takeA, tc.a)
+			setSaved(t, takeB, tc.b)
+			got, err := a.Eligibility(t.Context(), scope, "alternates")
+			if err != nil || got.State != "review_available" || !slices.Equal(got.ProjectFiles, tc.wantFileList) ||
+				got.ProjectFile != tc.wantNewest {
+				t.Fatalf("several files: %+v %v", got, err)
+			}
+		})
+	}
+}
+
+// Project files of more than one app stay the owner's question, whether the
+// last scan saw the second app's file or it arrived since. No file is taken
+// for them.
+func TestActivationEligibility_FilesOfMoreThanOneAppAreAQuestion(t *testing.T) {
+	a, scope, _, _, tree, _ := activationFixture(t)
+	if err := os.WriteFile(filepath.Join(tree.alternate, "Arrangement.als"), []byte("another app"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	several, err := a.Eligibility(t.Context(), scope, "alternates")
+	if err != nil || several.State != "file_choice_required" || len(several.ProjectFiles) != 2 || several.ProjectFile != "" {
+		t.Fatalf("two apps, several files: %+v %v", several, err)
+	}
+	if err := os.WriteFile(filepath.Join(tree.single, "Arrangement.als"), []byte("another app"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	one, err := a.Eligibility(t.Context(), scope, "single")
+	if err != nil || one.State != "file_choice_required" || len(one.ProjectFiles) != 1 || one.ProjectFile != "" {
+		t.Fatalf("two apps, one file: %+v %v", one, err)
 	}
 }
 

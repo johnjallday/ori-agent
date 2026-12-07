@@ -490,8 +490,9 @@ func TestReadingRefusesWhatItCannotMean(t *testing.T) {
 // reconciles, links, validates, forgets or stores, then raise the count here.
 func TestEveryRawEntryReadIsAccountedFor(t *testing.T) {
 	want := map[string]int{
-		// Reconcile, link, validate, store, forget.
-		"projectlibrary/reconcile.go": 20, "projectlibrary/link_association.go": 7, "projectlibrary/model.go": 4,
+		// Reconcile, link, validate, store, forget. model.go also reads every
+		// stored observation's earlier "ambiguous" as it is decoded.
+		"projectlibrary/reconcile.go": 20, "projectlibrary/link_association.go": 7, "projectlibrary/model.go": 6,
 		"projectlibrary/scans.go": 7, "projectlibrary/forget.go": 5,
 		"projectlibrary/arrangements.go": 1, "projectlibrary/collection_effects.go": 3,
 		"projectlibrary/collection_correction.go": 2, "projectlibrary/collection_review_page.go": 2,

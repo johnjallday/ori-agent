@@ -3,9 +3,12 @@ package workspace
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/directoryid"
 )
@@ -58,6 +61,66 @@ func AttachedFileWitnesses(folder, entry string) (directoryID, fileID string, ok
 	}
 	directoryID, fileID = directoryid.Witness(rootInfo), directoryid.Witness(fileInfo)
 	return directoryID, fileID, directoryID != "" && fileID != ""
+}
+
+// AttachedFolderFile is one regular file directly inside an attached folder:
+// its name and when it was last saved, never anything read from inside it.
+type AttachedFolderFile struct {
+	Name       string
+	ModifiedAt time.Time
+}
+
+// maxAttachedFolderEntries bounds one listing of an attached folder.
+const maxAttachedFolderEntries = 5000
+
+// AttachedFolderFiles lists the regular files directly inside the pinned
+// folder whose names accept takes, with the folder's identity as read through
+// the handle the names came from, so a caller can hold the list to the folder
+// a stamp witnessed. Folders, links, names that start with a dot and anything
+// else that is not a regular file are left out; nothing below the folder is
+// read. ok is false when the folder is missing or replaced by a link, cannot
+// be read, or holds more entries than one listing reads.
+func AttachedFolderFiles(folder string, accept func(name string) bool) (directoryID string, files []AttachedFolderFile, ok bool) {
+	if accept == nil || !filepath.IsAbs(folder) || filepath.Clean(folder) != folder {
+		return "", nil, false
+	}
+	info, err := os.Lstat(folder) // #nosec G304 G703 -- exact persisted project folder; reject symlinks before comparing identities.
+	if err != nil || !info.IsDir() {
+		return "", nil, false
+	}
+	dir, err := os.OpenRoot(folder) // #nosec G304 G703 -- same checked reference; stat the pinned root again below.
+	if err != nil {
+		return "", nil, false
+	}
+	defer func() { _ = dir.Close() }()
+	rootInfo, err := dir.Stat(".")
+	if err != nil || !os.SameFile(rootInfo, info) {
+		return "", nil, false
+	}
+	handle, err := dir.Open(".")
+	if err != nil {
+		return "", nil, false
+	}
+	defer func() { _ = handle.Close() }()
+	entries, err := handle.ReadDir(maxAttachedFolderEntries + 1)
+	if (err != nil && !errors.Is(err, io.EOF)) || len(entries) > maxAttachedFolderEntries {
+		return "", nil, false
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if name == "" || strings.HasPrefix(name, ".") || strings.ContainsAny(name, "/\\\x00") || !accept(name) {
+			continue
+		}
+		// The no-follow stat is the answer, not the listing's type: a link put
+		// in a file's place since the listing is left out.
+		fileInfo, err := dir.Lstat(name)
+		if err != nil || !fileInfo.Mode().IsRegular() {
+			continue
+		}
+		files = append(files, AttachedFolderFile{Name: name, ModifiedAt: fileInfo.ModTime().UTC()})
+	}
+	directoryID = directoryid.Witness(rootInfo)
+	return directoryID, files, directoryID != ""
 }
 
 // CurrentAttachedFileStamp inspects only metadata, relative to the pinned

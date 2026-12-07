@@ -175,8 +175,8 @@ func TestExportMapFinderFixture(t *testing.T) {
 		name := "Night Drive"
 		format, availability := "reaper", "available"
 		if v == "Demo" {
+			// Two project files of one app: one song with two files, no question.
 			files = append(files, "Alternate.rpp")
-			availability = "ambiguous"
 		}
 		if v == "Unsupported" {
 			name = "Other format"

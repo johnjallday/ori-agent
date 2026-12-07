@@ -46,7 +46,8 @@ func TestDiscover_RecognizesOneFolderPerProjectWithoutReadingContents(t *testing
 		len(byFolder["Single"].Alternates) != 1 || byFolder["Single"].Alternates[0] != "Song.rpp" {
 		t.Fatalf("single song: %+v", byFolder["Single"])
 	}
-	if byFolder["Alternates"].Format != "reaper" || !byFolder["Alternates"].Ambiguous ||
+	// Two project files of one app are one song with two files, not a question.
+	if byFolder["Alternates"].Format != "reaper" || byFolder["Alternates"].Ambiguous ||
 		len(byFolder["Alternates"].Alternates) != 2 {
 		t.Fatalf("alternates or backup was misidentified: %+v", byFolder["Alternates"])
 	}
@@ -97,6 +98,32 @@ func TestDiscover_BundleAndBackupsAreNotAdditionalProjects(t *testing.T) {
 		if ok {
 			t.Fatalf("backup/unreadable/hidden/cloud placeholder became a song: %+v", candidate)
 		}
+	}
+}
+
+// Several project files of one app are one project with several files. Which
+// app a folder's project belongs to, when it holds files of more than one, is
+// the only question left for the owner.
+func TestRecognizedProject_OnlyFilesOfMoreThanOneAppAreAQuestion(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		rows     []DirectoryRow
+		files    int
+		question bool
+	}{
+		{"one file", []DirectoryRow{{Name: "Song.rpp"}}, 1, false},
+		{"several files of one app", []DirectoryRow{{Name: "Song.rpp"}, {Name: "Song v2.rpp"}, {Name: "Song v3.RPP"}}, 3, false},
+		{"one file each of two apps", []DirectoryRow{{Name: "Song.rpp"}, {Name: "Song.als"}}, 1, true},
+		{"several files of one app and one of another", []DirectoryRow{
+			{Name: "Song.rpp"}, {Name: "Song v2.rpp"}, {Name: "Song.logicx", IsDir: true}}, 2, true},
+		{"a backup beside the project is not a second app", []DirectoryRow{{Name: "Song.rpp"}, {Name: "Song.rpp-bak"}}, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			candidate, ok := recognizedProject("Song", "identity", tc.rows)
+			if !ok || candidate.Format != "reaper" || len(candidate.Alternates) != tc.files || candidate.Ambiguous != tc.question {
+				t.Fatalf("candidate %+v, want %d files, a question: %v", candidate, tc.files, tc.question)
+			}
+		})
 	}
 }
 

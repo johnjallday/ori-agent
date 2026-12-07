@@ -205,8 +205,9 @@ only when the root's recorded last scan differs from the one before the review.
 - **Target:** the scan's own coverage record.
 - **Implemented counts:** the persisted scan digest carries `projects`, `new`,
   `connected` (songs already holding an exact project link), `activatable` (can be
-  set up), `needs_file_choice` (the part of `activatable` whose folder holds several
-  candidate files), `unsupported_format`, `unavailable`, and `coverage`. Each song
+  set up), `needs_file_choice` (the part of `activatable` whose folder holds
+  project files of more than one app; several files of one app are one song and
+  are not counted here), `unsupported_format`, `unavailable`, and `coverage`. Each song
   is in exactly one of connected / can be set up / unsupported, and a file choice
   is a subset of "can be set up", so the parts never exceed the projects found;
   digests stored before these fields read them as zero and stay valid.
@@ -449,10 +450,23 @@ folder agent's plan card and its Home step. The reading itself is in
 - **Owner:** `ActivationService` (review `Review`/`Commit`) over the canonical
   `projectconnection.Service`. Review receipt lives 10 minutes.
 - **Target:** one entry → one folder → one authoritative `.rpp` file → one child
-  workspace/link. A folder with `Song.rpp` and `Alternate.rpp` is one candidate
-  with an explicit file choice; no newest-file guess, no duplicate workspace.
-- **Next action:** "Review project setup" → confirm connect. A single observed
-  file is pre-filled but still disclosed.
+  workspace/link. A folder with `Song.rpp` and `Alternate.rpp` is one song with
+  two files and no duplicate workspace: set-up asks nothing and attaches the
+  newest saved (the first by name when two were saved at one moment), which
+  eligibility names as `project_file` and the review discloses. The person may
+  still name another of the listed files. Only a folder with project files of
+  more than one app (`Song.rpp` beside `Song.als`) is a question:
+  `file_choice_required`, no `project_file`, and set-up waits for the choice.
+  The scan stores that case as availability `ambiguous` with `mixed_formats`;
+  an `ambiguous` row stored before this rule is read as `available` when it
+  lists several files, with no rescan. Eligibility also looks at the folder as
+  it is now, so a second app's file added since the scan is still asked about.
+- **Next action:** "Review project setup" → confirm connect. The file set-up
+  takes is pre-filled but still disclosed.
+- **Opening afterwards:** **Open in REAPER** on a song whose folder holds
+  several `.rpp` files shows them, newest saved first, on every press, and
+  opens the one picked; a song with one file opens straight away. See
+  `docs/reaper-integration.md`.
 - **Cancel:** no child, link, or mode change.
 - **Recovery:** the deterministic child ID makes a repeated commit idempotent; an
   uncertain reply resumes from the exact receipt.

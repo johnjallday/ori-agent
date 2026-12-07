@@ -171,9 +171,12 @@ func createScopedBrowserFixture(t *testing.T, root string, scope Scope) (*Store,
 			entry.Fields.Stage = "writing"
 		}
 		if i == 5 {
-			entry.Observations[0].Availability = "ambiguous"
+			// The one row that asks for a file: its folder holds project files
+			// of two apps (two of the first, so there is a choice to show).
+			entry.Observations[0].Availability, entry.Observations[0].MixedFormats = "ambiguous", true
 			entry.Observations[0].Alternates = append(entry.Observations[0].Alternates, "Alternate.rpp")
 			write(filepath.Join(folder, "Alternate.rpp"), "another fixture")
+			write(filepath.Join(folder, "Sketch.als"), "another app's fixture")
 		}
 		if i == 4 {
 			entry.Observations[0].Availability = "unavailable"

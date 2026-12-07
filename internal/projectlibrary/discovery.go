@@ -15,6 +15,10 @@ import (
 // Alternatives are basename-only evidence. Nothing here activates a project.
 // FileModifiedAt is the newest save time among the Alternates, taken from the
 // listing's own stat; it is never read from inside a project file.
+//
+// Ambiguous is a folder that holds project files of more than one app: which
+// app the project belongs to is the owner's answer. Several files of one app
+// are one project with several files and are not a question.
 type Candidate struct {
 	RelativeFolder string    `json:"relative_folder"`
 	FileIdentity   string    `json:"file_identity"`
@@ -207,9 +211,9 @@ func recognizedProject(relative, identity string, rows []DirectoryRow) (Candidat
 	}
 	candidate := Candidate{RelativeFolder: relative, FileIdentity: identity}
 	// Marker table order is the host's deterministic choice of a primary
-	// format. Alternatives and mixed formats remain explicit ambiguity, not
-	// implicit permission to connect through a particular plugin. Only the
-	// primary format's files date the song.
+	// format. Mixed formats remain explicit ambiguity, not implicit permission
+	// to connect through a particular plugin. Only the primary format's files
+	// date the song.
 	for _, marker := range folderdigest.Markers {
 		if choices := groups[marker.ProjectFormat]; len(choices) > 0 {
 			candidate.Format, candidate.Alternates = marker.ProjectFormat, choices
@@ -226,6 +230,6 @@ func recognizedProject(relative, identity string, rows []DirectoryRow) (Candidat
 		return Candidate{}, false
 	}
 	sort.Strings(candidate.Alternates)
-	candidate.Ambiguous = len(candidate.Alternates) > 1 || len(groups) > 1
+	candidate.Ambiguous = len(groups) > 1
 	return candidate, true
 }

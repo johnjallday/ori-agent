@@ -94,7 +94,7 @@ func reconcileCandidates(doc *Document, scan Scan, observed Discovery, root Root
 			ScanID:     scan.ID, ScannedAt: observed.StartedAt, LastCheckedAt: observed.StartedAt,
 			FileModifiedAt: candidate.FileModifiedAt.UTC(), Availability: "available"}
 		if candidate.Ambiguous {
-			observation.Availability = "ambiguous"
+			observation.Availability, observation.MixedFormats = "ambiguous", true
 		}
 		entryIndex, observationIndex, err := findExactObservation(*doc, observation)
 		if err != nil {

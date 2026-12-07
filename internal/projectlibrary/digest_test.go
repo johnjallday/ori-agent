@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -86,9 +87,9 @@ func TestDigest_CompletedScanPublishesOncePerScanWithPersistedCounts(t *testing.
 		digest.SetupNote != "" || digest.New+digest.Updated > digest.Projects || digest.New < 1 {
 		t.Fatalf("digest counts: %+v", digest)
 	}
-	// The Alternates folder holds two candidate .rpp files: it can be set up, but
-	// only after an explicit file choice, and nothing is connected yet.
-	if digest.NeedsFileChoice != 1 || digest.Connected != 0 {
+	// The Alternates folder holds two .rpp files: one song with two files, set
+	// up without a question. Nothing is connected yet.
+	if digest.NeedsFileChoice != 0 || digest.Connected != 0 {
 		t.Fatalf("file-choice / connected counts: %+v", digest)
 	}
 	published := events.all()
@@ -291,9 +292,9 @@ func TestSummary_CountsWhatCanBeSetUpWithTheToolsInstalledNow(t *testing.T) {
 	if err != nil || after.ToSetUp == nil || after.NeedsFileChoice == nil {
 		t.Fatalf("with the tools: %+v %v", after, err)
 	}
-	// Single and Alternates carry .rpp files; Alternates needs a file choice.
-	if *after.ToSetUp != 2 || *after.NeedsFileChoice != 1 {
-		t.Fatalf("to set up = %d (file choice %d), want 2 (1)", *after.ToSetUp, *after.NeedsFileChoice)
+	// Single and Alternates carry .rpp files; two .rpp files are no question.
+	if *after.ToSetUp != 2 || *after.NeedsFileChoice != 0 {
+		t.Fatalf("to set up = %d (file choice %d), want 2 (0)", *after.ToSetUp, *after.NeedsFileChoice)
 	}
 	if after.Digest == nil || after.Digest.SetupNote != setupNoteProjectProviderMissing || after.Revision != before.Revision {
 		t.Fatalf("the summary changed the stored digest or the Home: %+v", after)
@@ -303,6 +304,42 @@ func TestSummary_CountsWhatCanBeSetUpWithTheToolsInstalledNow(t *testing.T) {
 	if unchecked, err := NewStore(file).WithProviderEvidence(alwaysProviderEvidence).Summary(scope); err != nil ||
 		unchecked.ToSetUp != nil || unchecked.NeedsFileChoice != nil {
 		t.Fatalf("unchecked: %+v %v", unchecked, err)
+	}
+}
+
+// Project files of more than one app in one folder are the only file choice a
+// scan still counts, and the scan says so on the row it stores: "ambiguous"
+// with MixedFormats. Several files of one app stay "available".
+func TestDigest_OnlyFilesOfMoreThanOneAppNeedAFileChoice(t *testing.T) {
+	_, scope, roots, file, tree, installed := activationFixture(t)
+	roots.library = NewStore(file).WithProviderEvidence(alwaysProviderEvidence).WithInstalledPlugins(installed)
+	if err := os.WriteFile(filepath.Join(tree.single, "Arrangement.als"), []byte("another app's fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := roots.library.Read(scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scanRoot(t, roots, scope, doc.Roots[0].ID, "mixed-folder-scan")
+	stored, err := roots.library.Read(scope)
+	if err != nil || stored.Digest == nil || stored.Digest.Activatable != 2 || stored.Digest.NeedsFileChoice != 1 {
+		t.Fatalf("digest after a mixed folder: %+v %v", stored.Digest, err)
+	}
+	seen := map[string]Observation{}
+	for _, entry := range stored.Entries {
+		for _, observed := range entry.Observations {
+			seen[observed.RelativeFolder] = observed
+		}
+	}
+	if mixed := seen["Single"]; mixed.Availability != "ambiguous" || !mixed.MixedFormats {
+		t.Fatalf("a folder with two apps' files: %+v", mixed)
+	}
+	if several := seen["Alternates"]; several.Availability != "available" || several.MixedFormats || len(several.Alternates) != 2 {
+		t.Fatalf("a folder with two files of one app: %+v", several)
+	}
+	summary, err := roots.library.Summary(scope)
+	if err != nil || summary.ToSetUp == nil || summary.NeedsFileChoice == nil || *summary.ToSetUp != 2 || *summary.NeedsFileChoice != 1 {
+		t.Fatalf("summary after a mixed folder: %+v %v", summary, err)
 	}
 }
 

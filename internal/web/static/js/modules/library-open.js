@@ -32,22 +32,146 @@ export async function openSongInApp(client, args) {
 
 // openSongInAppOutcome is the same open with whether it went through: opened
 // is true when the Home accepted it, a sandbox's skipped launch included, and
-// false when it was refused or found no app. The Songs dialog asks for a
-// song's tags only after an open that went through (home-songs-tagging).
-export async function openSongInAppOutcome(client, { entryId, workspaceId, app }) {
+// false when it was refused, found no app or was left unchosen. The Songs
+// dialog asks for a song's tags only after an open that went through
+// (home-songs-tagging).
+//
+// A song with several project files is asked about on every open: the Home
+// answers the first request with its files and opens nothing, `choose` shows
+// them, and the second request names the one that was picked. `asked` says the
+// chooser was shown, so a caller can put the focus back on its own button. A
+// song with one project file opens on the first request, as it always has.
+export async function openSongInAppOutcome(
+  client,
+  { entryId, workspaceId, app, name = '', choose = chooseSongFile }
+) {
+  const path = `/projects/${encodeURIComponent(entryId)}/open-in-app`;
+  const went = result => ({
+    opened: true,
+    text: result?.suppressed
+      ? 'Request verified. Desktop launches are disabled in this sandbox.'
+      : `Open requested in ${app}.`
+  });
+  const refused = error => ({
+    opened: false,
+    text: error?.message || 'This project could not be verified.'
+  });
   try {
-    const result = await client.post(`/projects/${encodeURIComponent(entryId)}/open-in-app`, {
-      workspace_id: workspaceId
-    });
-    return {
-      opened: true,
-      text: result?.suppressed
-        ? 'Request verified. Desktop launches are disabled in this sandbox.'
-        : `Open requested in ${app}.`
-    };
+    return went(await client.post(path, { workspace_id: workspaceId }));
   } catch (error) {
-    return { opened: false, text: error?.message || 'This project could not be verified.' };
+    const files = openInAppChoices(error);
+    if (!files.length) return refused(error);
+    const file = await choose({ files, name, app });
+    if (!file) return { opened: false, asked: true, text: 'Nothing was opened.' };
+    try {
+      const result = await client.post(path, { workspace_id: workspaceId, selected_file: file });
+      return { ...went(result), asked: true };
+    } catch (again) {
+      return { ...refused(again), asked: true };
+    }
   }
+}
+
+// unheldFocus says nothing holds the focus: it is on the page itself or on a
+// dialog as a whole, not on anything in it. That is where the browser leaves
+// it when the file chooser closes and the button that asked was disabled
+// meanwhile, so that button's owner puts the focus back on it.
+export function unheldFocus(doc = globalThis.document) {
+  const active = doc?.activeElement;
+  return (
+    !active || active === doc.body || active === doc.documentElement || active.tagName === 'DIALOG'
+  );
+}
+
+// The files a song with several project files can be opened with, from the
+// Home's needs_choice answer to an open: [{ name, savedAt }] in the Home's
+// order, newest saved first. A name is kept exactly as sent, since it is what
+// the second request names; one that is not a plain file name is dropped.
+export function openInAppChoices(error) {
+  if (error?.reason !== 'needs_choice') return [];
+  const payload = error?.payload || {};
+  const listed =
+    Array.isArray(payload.files) && payload.files.length
+      ? payload.files
+      : (Array.isArray(payload.project_files) ? payload.project_files : []).map(name => ({ name }));
+  const seen = new Set();
+  const files = [];
+  for (const file of listed) {
+    const name = typeof file?.name === 'string' ? file.name : '';
+    if (!name || /[/\\]/.test(name) || seen.has(name)) continue;
+    seen.add(name);
+    files.push({ name, savedAt: typeof file.saved_at === 'string' ? file.saved_at : '' });
+  }
+  return files;
+}
+
+// chooseSongFile shows a song's project files and resolves to the name of the
+// one that was pressed, or '' when the person closed it (Cancel, Escape). One
+// press opens: there is no second "Open" to confirm. The newest saved file is
+// first and has the focus. Nothing is remembered: the next open asks again.
+export function chooseSongFile({
+  files,
+  name = '',
+  app = '',
+  doc = globalThis.document,
+  now = new Date()
+}) {
+  return new Promise(resolve => {
+    const list = Array.isArray(files) ? files.filter(file => file?.name) : [];
+    const make = (tag, className, text) => {
+      const element = doc.createElement(tag);
+      if (className) element.className = className;
+      if (text) element.textContent = text;
+      return element;
+    };
+    const dialog = doc?.body && list.length ? make('dialog', 'library-open-files') : null;
+    if (typeof dialog?.showModal !== 'function') {
+      resolve('');
+      return;
+    }
+    const title = make('h2', 'library-open-files-title', 'Open which file?');
+    title.id = `library-open-files-${Math.random().toString(36).slice(2)}`;
+    dialog.setAttribute('aria-labelledby', title.id);
+    const lead = make(
+      'p',
+      'library-open-files-lead',
+      `${name || 'This project'} has ${list.length} project files. Pick the one to open${app ? ` in ${app}` : ''}.`
+    );
+    const items = make('ul', 'library-open-files-list');
+    let chosen = '';
+    for (const file of list) {
+      const button = make('button', 'library-open-file');
+      button.type = 'button';
+      button.dataset.openFile = file.name;
+      button.append(make('span', 'library-open-file-name', file.name));
+      const saved = lastSavedLabel(file.savedAt, now);
+      if (saved) button.append(make('span', 'library-open-file-saved', saved));
+      button.addEventListener('click', () => {
+        chosen = file.name;
+        dialog.close();
+      });
+      const item = make('li');
+      item.append(button);
+      items.append(item);
+    }
+    const actions = make('div', 'library-open-files-actions');
+    const cancel = make('button', 'modern-btn modern-btn-secondary', 'Cancel');
+    cancel.type = 'button';
+    cancel.addEventListener('click', () => dialog.close());
+    actions.append(cancel);
+    dialog.append(title, lead, items, actions);
+    dialog.addEventListener(
+      'close',
+      () => {
+        dialog.remove();
+        resolve(chosen);
+      },
+      { once: true }
+    );
+    doc.body.append(dialog);
+    dialog.showModal();
+    items.querySelector('button')?.focus();
+  });
 }
 
 // The error a failed library request throws: the server's own message, its

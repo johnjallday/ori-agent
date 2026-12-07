@@ -4,6 +4,8 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/projectconnection"
@@ -15,13 +17,37 @@ var (
 	ErrProjectLinkChanged = errors.New("the saved workspace link has changed; review the connection on the project shelf")
 	ErrNoVerifiedFile     = errors.New("there is no verified project file for this application; review the workspace attachment")
 	ErrAttachmentChanged  = errors.New("the attached project file or its folder is missing or has been replaced; nothing was opened")
+	ErrAppFileNotOffered  = errors.New("that project file is no longer in this project's folder; nothing was opened")
 )
 
+// AppFile is one project file the owner can open in the project's app: its
+// name inside the project's own folder and when it was last saved.
+type AppFile struct {
+	Name    string    `json:"name"`
+	SavedAt time.Time `json:"saved_at"`
+}
+
+// AppFileChoice is ResolveLinkedAppFile's answer for a project whose folder
+// holds several files its app opens, when the owner has not said which one:
+// nothing is opened, and the files are named, newest saved first, for the
+// owner to choose from. It is asked on every open; no choice is remembered.
+type AppFileChoice struct{ Files []AppFile }
+
+func (*AppFileChoice) Error() string {
+	return "This project has several project files. Choose the one to open."
+}
+
 // ResolveLinkedAppFile is called on an explicit owner action, immediately before
-// targeted open. The discovery library is not an open-file grant: only the
-// independently attached child reference and its selected regular file qualify.
+// targeted open. The discovery library is not an open-file grant: what
+// qualifies is the independently attached child reference, its selected regular
+// file, and the other regular files of the same app directly inside that
+// attached folder. Those others open only by the name the owner picked
+// (selected) from the list this function gave, and only while the folder is
+// still the one the attachment's stamp witnessed: a linked file, a folder, a
+// hidden name, another app's file or anything below the folder never
+// qualifies. With several files and no name, the answer is an *AppFileChoice.
 // The path is process-local; never serialize or log it.
-func (s *Store) ResolveLinkedAppFile(scope Scope, entryID, expectedWorkspace string) (string, error) {
+func (s *Store) ResolveLinkedAppFile(scope Scope, entryID, expectedWorkspace, selected string) (string, error) {
 	app, ok := folderdigest.ProjectAppForHome(scope.ProviderID, scope.ProgramID)
 	if !ok {
 		return "", ErrNoVerifiedFile
@@ -53,10 +79,52 @@ func (s *Store) ResolveLinkedAppFile(scope Scope, entryID, expectedWorkspace str
 	if stamp == "" {
 		return "", ErrNoVerifiedFile
 	}
-	if projectconnection.CurrentAttachedFileStamp(ref, file) != stamp {
+	directoryID, fileID, witnessed := workspace.AttachedFileWitnesses(ref.Path, file)
+	if !witnessed || projectconnection.AttachedFileStamp(ref, file, directoryID, fileID) != stamp {
 		return "", ErrAttachmentChanged
 	}
+	files, err := appFilesBeside(ref.Path, file, directoryID, app)
+	if err != nil {
+		return "", err
+	}
+	if selected != "" {
+		if !slices.ContainsFunc(files, func(f AppFile) bool { return f.Name == selected }) {
+			return "", ErrAppFileNotOffered
+		}
+		return filepath.Join(ref.Path, selected), nil
+	}
+	if len(files) > 1 {
+		return "", &AppFileChoice{Files: files}
+	}
 	return filepath.Join(ref.Path, file), nil
+}
+
+// appFilesBeside lists the app's project files directly inside the attached
+// folder, the attached file among them, newest saved first and by name where
+// two were saved at one moment. directoryID is the folder identity the
+// attachment's stamp was just checked against: a folder that is another one by
+// the time it is listed opens nothing. A folder too large to list is not
+// searched for other files, so its attached file opens as it always has.
+func appFilesBeside(folder, attached, directoryID string, app folderdigest.ProjectApp) ([]AppFile, error) {
+	listedID, listed, ok := workspace.AttachedFolderFiles(folder, app.AcceptsFile)
+	if ok && listedID != directoryID {
+		return nil, ErrAttachmentChanged
+	}
+	files, present := make([]AppFile, 0, len(listed)+1), false
+	for _, file := range listed {
+		files = append(files, AppFile{Name: file.Name, SavedAt: file.ModifiedAt})
+		present = present || file.Name == attached
+	}
+	if !present {
+		files = append(files, AppFile{Name: attached})
+	}
+	slices.SortFunc(files, func(a, b AppFile) int {
+		if order := b.SavedAt.Compare(a.SavedAt); order != 0 {
+			return order
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+	return files, nil
 }
 
 func committedAttachmentStamp(doc Document, state *workspace.AssistantProgramState, entryID string, ref workspace.DirectoryReference, file string) string {
