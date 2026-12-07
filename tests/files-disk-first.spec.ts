@@ -118,7 +118,7 @@ test('a fed folder previews the originals, opens its song and sets up just the c
   await expect(files.locator('pre')).toHaveText('Loose text');
   await mapped.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Move to…' }).click();
-  const move = page.getByRole('dialog', { name: 'Move 1 folder' });
+  const move = files.getByRole('region', { name: 'Move destination' });
   await expect(move).toContainText('song on the map');
   await move.getByRole('button', { name: 'Cancel' }).click();
   await mapped.click({ button: 'right' });

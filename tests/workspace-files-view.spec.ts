@@ -368,7 +368,8 @@ async function sortingFixture(page: Page) {
   const root = mkdtempSync(join(realpathSync(process.env.ORI_SANDBOX!), 'sort-'));
   for (const dir of ['Data/Inside', 'Cabinet/Letters', 'Documents', 'Conflict'])
     mkdirSync(join(root, 'Filed', dir), { recursive: true });
-  for (const name of ['test.csv', 'summary.csv']) writeFileSync(join(root, 'Filed/Data', name), name);
+  for (const name of ['test.csv', 'summary.csv'])
+    writeFileSync(join(root, 'Filed/Data', name), name);
   writeFileSync(join(root, 'Filed/Conflict/test.csv'), 'original');
   await linkedFixture(page, ws.id, 'Documents', root);
   await page.goto(`/workspaces/${ws.folder_slug}?mode=files`);
@@ -379,13 +380,24 @@ async function sortingFixture(page: Page) {
   await item('Data').press('Enter');
   await item('summary.csv').press('Control+Space');
   await item('test.csv').press('Control+Shift+Space');
-  return { root, source, item, pane: reader(page).getByRole('region', { name: 'Move destination' }) };
+  return {
+    root,
+    source,
+    item,
+    pane: reader(page).getByRole('region', { name: 'Move destination' })
+  };
 }
 
 for (const phone of [false, true])
-  test(`split destination browser keeps the source on Cancel (${phone ? 'phone' : 'desktop'})`, async ({ page }) => {
+  test(`split destination browser keeps the source on Cancel (${phone ? 'phone' : 'desktop'})`, async ({
+    page
+  }) => {
     test.skip(process.platform !== 'darwin', 'local move selections require macOS');
     await page.setViewportSize(phone ? { width: 390, height: 844 } : { width: 1360, height: 1000 });
+    await page.addInitScript(
+      theme => localStorage.setItem('ori-theme', theme),
+      phone ? 'dark' : 'light'
+    );
     const { root, source, pane, item } = await sortingFixture(page);
     await source.getByRole('button', { name: 'Move to…' }).press('Enter');
     if (phone) await expect(source).toBeHidden();
@@ -393,12 +405,152 @@ for (const phone of [false, true])
       await pane.getByRole('button', { name, exact: true }).press('Enter');
     await expect(pane.locator('[data-from]')).toContainText('Documents/Filed/Data/test.csv');
     await expect(pane.locator('[data-to]')).toHaveText('Documents/Filed/Cabinet/Letters');
-    await reader(page).screenshot({ path: `tasks/evidence-linked-folder-split-move/browse-${phone ? 'phone' : 'desktop'}.png` });
+    await reader(page).screenshot({
+      path: `tasks/evidence-linked-folder-split-move/browse-${phone ? 'phone' : 'desktop'}.png`
+    });
     await pane.getByRole('button', { name: 'Cancel' }).press('Enter');
     await expect(item('Cabinet')).toHaveAttribute('aria-expanded', 'false');
     await expect(source.locator('[aria-selected=true]')).toHaveCount(2);
-    expect(readdirSync(join(root, 'Filed/Data')).sort()).toEqual(['Inside', 'summary.csv', 'test.csv']);
+    expect(readdirSync(join(root, 'Filed/Data')).sort()).toEqual([
+      'Inside',
+      'summary.csv',
+      'test.csv'
+    ]);
   });
+
+test('split review cannot confirm a late answer or a stale source token', async ({ page }) => {
+  test.skip(process.platform !== 'darwin', 'local move selections require macOS');
+  const { source, pane, root, item } = await sortingFixture(page);
+  const button = (name: string) => pane.getByRole('button', { name, exact: true });
+  await source.getByRole('button', { name: 'Move to…' }).click();
+  await button('Filed').click();
+  await button('Data').click();
+  await expect(pane.locator('[data-review]')).toContainText('Already in this folder');
+  await button('New folder…').click();
+  const input = pane.getByRole('textbox', { name: 'New folder name' });
+  const refresh = '**/directories/*/move-review';
+  let release!: () => void;
+  const delayed = new Promise<void>(ok => {
+    release = ok;
+  });
+  await page.route(refresh, async route => {
+    const response = await route.fetch();
+    if (route.request().postDataJSON().new_folder === 'Allowed') await delayed;
+    await route.fulfill({ response });
+  });
+  const started = page.waitForRequest(
+    req => req.url().endsWith('/move-review') && req.postDataJSON().new_folder === 'Allowed'
+  );
+  await input.fill('Allowed');
+  await started;
+  await input.fill('Inside');
+  await expect(pane.locator('[data-review]')).toContainText('already there');
+  const answered = page.waitForResponse(
+    res =>
+      res.url().endsWith('/move-review') && res.request().postDataJSON().new_folder === 'Allowed'
+  );
+  release();
+  await answered;
+  await expect(button('Move 2 files')).toBeDisabled();
+  await expect(pane.locator('[data-review]')).toContainText('already there');
+  await page.unroute(refresh);
+  await input.fill('New batch');
+  await item('test.csv').click();
+  await expect(button('Move 1 file')).toBeEnabled();
+  await button('Move 1 file').click();
+  await expect(item('New batch')).toBeVisible();
+  await expect(button('Done')).toBeVisible();
+  await expect(pane.locator('[data-to]')).toHaveText('Documents/Filed/Data/New batch');
+  expect(readdirSync(join(root, 'Filed/Data/New batch'))).toEqual(['test.csv']);
+  await item('summary.csv').click();
+  await expect(button('Move 1 file')).toBeEnabled();
+  writeFileSync(join(root, 'Filed/Data/summary.csv'), 'changed after review');
+  await button('Move 1 file').click();
+  await expect(pane).toContainText(/selection changed/i);
+  expect(readdirSync(join(root, 'Filed/Data/New batch'))).toEqual(['test.csv']);
+  expect(readFileSync(join(root, 'Filed/Data/summary.csv'), 'utf8')).toBe('changed after review');
+});
+
+test('split phone move reports partial success and offers the destination for the next batch', async ({
+  page
+}) => {
+  test.skip(process.platform !== 'darwin', 'local move selections require macOS');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { source, pane, root, item } = await sortingFixture(page);
+  const button = (name: string) => pane.getByRole('button', { name, exact: true });
+  await source.getByRole('button', { name: 'Move to…' }).click();
+  await button('Filed').click();
+  await button('Conflict').click();
+  await button('Move 2 files').click();
+  await expect(pane.locator('.wf-trash-status')).toContainText('Moved 1 of 2 items');
+  await expect(pane.locator('.wf-trash-status')).toContainText('test.csv” stayed');
+  expect(readFileSync(join(root, 'Filed/Conflict/test.csv'), 'utf8')).toBe('original');
+  expect(readdirSync(join(root, 'Filed/Data')).sort()).toEqual(['Inside', 'test.csv']);
+  await button('Choose files').click();
+  await item('test.csv').click();
+  await source.getByRole('button', { name: 'Move to…' }).click();
+  await expect(pane.locator('[data-to]')).toHaveText('Documents/Filed/Conflict');
+  await expect(button('Move 1 file')).toBeEnabled();
+  await button('Cancel').click();
+  await expect(item('test.csv')).toHaveAttribute('aria-selected', 'true');
+});
+
+test('review a split move, keep sorting, and undo the batch', async ({ page }) => {
+  test.skip(process.platform !== 'darwin', 'local move selections require macOS');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const { root, source, pane, item } = await sortingFixture(page);
+  const button = (name: string) => pane.getByRole('button', { name, exact: true });
+  const writes: any[] = [];
+  page.on('request', r => {
+    if (r.url().endsWith('/move-items')) writes.push(r.postDataJSON());
+  });
+  const src = join(root, 'Filed/Data'),
+    dst = join(root, 'Filed/Documents');
+  await source.getByRole('button', { name: 'Move to…' }).press('Enter');
+  await button('Filed').press('Enter');
+  await button('Conflict').click();
+  await expect(pane.locator('[data-review]')).toContainText(/already|same name|taken/i);
+  await expect(button('Move 2 files')).toBeEnabled();
+  expect(readFileSync(join(root, 'Filed/Conflict/test.csv'), 'utf8')).toBe('original');
+  const destination = pane.getByTitle('Documents/Filed/Documents', { exact: true });
+  await item('test.csv').dragTo(destination, { steps: 16 });
+  await expect(button('Move 2 files')).toBeEnabled();
+  expect(writes).toHaveLength(0);
+  await expect(pane.locator('[data-to]')).toHaveText('Documents/Filed/Documents');
+  await button('Cancel').click();
+  expect(readdirSync(dst)).toEqual([]);
+  expect(readdirSync(src).sort()).toEqual(['Inside', 'summary.csv', 'test.csv']);
+  await source.getByRole('button', { name: 'Move to…' }).press('Enter');
+  await button('Filed').press('Enter');
+  await destination.press('Enter');
+  await expect(pane.locator('[data-to]')).toHaveText('Documents/Filed/Documents');
+  await expect(button('Move 2 files')).toBeEnabled();
+  await reader(page).screenshot({ path: 'tasks/evidence-linked-folder-split-move/review.png' });
+  await button('Move 2 files').press('Enter');
+  await expect(pane.locator('.wf-undo-line')).toContainText('Moved 2 items');
+  await expect(pane.locator('[data-list-status]')).toContainText('2 files');
+  await expect(pane.locator('[data-to]')).toHaveText('Documents/Filed/Documents');
+  await expect(item('test.csv')).toHaveCount(0);
+  expect(readdirSync(src)).toEqual(['Inside']);
+  expect(readdirSync(dst).sort()).toEqual(['summary.csv', 'test.csv']);
+  expect(writes).toHaveLength(1);
+  await reader(page).screenshot({ path: 'tasks/evidence-linked-folder-split-move/moved.png' });
+  await button('Undo').press('Enter');
+  await expect(item('test.csv')).toBeVisible();
+  await expect(pane.locator('[data-list-status]')).toContainText('0 files');
+  expect(readdirSync(dst)).toEqual([]);
+  for (const name of ['test.csv', 'summary.csv'])
+    expect(readFileSync(join(src, name), 'utf8')).toBe(name);
+  await button('Done').press('Enter');
+  await item('test.csv').press('Enter');
+  await expect(reader(page).getByRole('article')).toContainText('test.csv');
+  await item('Data').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move to…' }).click();
+  for (const name of ['Filed', 'Data', 'Inside']) await button(name).click();
+  await expect(pane.locator('[data-review]')).toContainText('itself');
+  await expect(button('Move 1 folder')).toBeDisabled();
+  expect(writes).toHaveLength(1);
+});
 
 test('color and move linked folders and files in Contents, then trash a whole folder', async ({
   page
@@ -414,11 +566,12 @@ test('color and move linked folders and files in Contents, then trash a whole fo
   mkdirSync(join(root, dst));
   writeFileSync(join(root, src, 'notes.txt'), 'keep this');
   writeFileSync(join(root, 'cover.txt'), 'cover');
-  await linkedFixture(page, ws.id, 'Downloads', root);
+  const ref = await linkedFixture(page, ws.id, 'Downloads', root);
+  const linkedRoot = keyed(page, `${ws.id}/l/${ref}`);
   const visit = async () => {
     await page.goto(`/workspaces/${ws.folder_slug}?mode=files`);
     await ready(page);
-    await expect(row(page, 'Downloads Linked folder')).toHaveAttribute('aria-expanded', 'true');
+    await expect(linkedRoot).toHaveAttribute('aria-expanded', 'true');
   };
   await visit();
   await row(page, src).click({ button: 'right' });
@@ -466,9 +619,10 @@ test('color and move linked folders and files in Contents, then trash a whole fo
       await choose();
   };
   await chooseCurrent('cover.txt', 'Move to…');
-  const picker = page.getByRole('dialog', { name: 'Move 1 file' });
-  await picker.getByRole('combobox').selectOption({ label: 'Downloads' });
-  await picker.getByRole('button', { name: 'Move here' }).click();
+  const picker = reader(page).getByRole('region', { name: 'Move destination' });
+  await picker.getByRole('button', { name: 'Downloads', exact: true }).click();
+  await picker.getByRole('button', { name: 'Move 1 file' }).click();
+  await picker.getByRole('button', { name: 'Done' }).click();
   await expect(reader(page).locator('.wf-undo-line')).toContainText('Moved 1 item to Downloads');
   expect(readFileSync(join(root, 'cover.txt'), 'utf8')).toBe('cover');
   await row(page, src).click({ button: 'right' });
@@ -476,7 +630,7 @@ test('color and move linked folders and files in Contents, then trash a whole fo
   await page.getByRole('button', { name: 'Clear color' }).click();
   await expect(row(page, src)).not.toHaveAttribute('data-folder-color', 'Purple');
   // The linked root can be colored, never trashed.
-  await row(page, 'Downloads Linked folder').click({ button: 'right' });
+  await linkedRoot.click({ button: 'right' });
   await expect(page.getByRole('menuitem', { name: 'Move to Trash…' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   let warning = '';

@@ -21,7 +21,6 @@ import { chooseFolderColor, folderColor } from './workspace-folder-colors.js';
 import {
   canDrop,
   countItems,
-  holdsAlready,
   isFolder,
   movable,
   moveLines,
@@ -273,6 +272,12 @@ export class WorkspaceFilesView {
     this.layout = result;
     this.layoutFailed = !result;
     if (result) this.lastMove = result.lastMove || null;
+    if (
+      this.movePane &&
+      result &&
+      !result.folders.some(r => r.id === this.movePane.browser.root.id)
+    )
+      this.movePane.close();
     this.paintUndoLine();
     if (this.root.kind === 'group' && result?.folders.length && !this.membershipStatus)
       void this.loadMembers();
@@ -655,7 +660,7 @@ export class WorkspaceFilesView {
     this.showPreview = false;
     if (this.movePane) this.movePane.browser.turn++;
     this.movePane = null;
-    this.host.classList?.remove?.('wf-columned', 'wf-moving', 'wf-reading');
+    this.host.classList?.remove?.('wf-columned', 'wf-moving', 'wf-reading', 'wf-picking-sources');
     this.host.replaceChildren();
     this.tree = this.article = this.columnsHead = null;
   }
@@ -673,6 +678,7 @@ export class WorkspaceFilesView {
       this.expanded.add(this.storedKey);
     }
     this.members = new Map((ok ? flattenTree([group]) : []).map(node => [node.id, node]));
+    if (this.movePane && !allowed(this.movePane.browser.root.id)) this.movePane.close();
     const allowed = key => {
       const owner = key.split('/')[0];
       return owner === rootId || this.members.has(owner);
@@ -955,7 +961,8 @@ export class WorkspaceFilesView {
     this.host.querySelector('[data-color-picked]').hidden =
       !picks.length || !picks.every(r => r.meta?.colorKey);
     const move = this.host.querySelector('[data-move-picked]');
-    move.hidden = !many || notes || !picks.every(r => r.meta.moveSelection);
+    move.hidden =
+      !(this.movePane?.selectingSource ? picks.length : many) || notes || !picks.every(movable);
     move.disabled = !!this.trashing;
     bulk.disabled = !!this.trashing;
     this.host.querySelector('.wf-select-hint').hidden = !live.size;
@@ -987,6 +994,7 @@ export class WorkspaceFilesView {
       .join('');
     if (focused) this.focusRow(this.focusKey);
     this.restoreProjectFocus();
+    this.movePane?.check();
   }
 
   // --- A declared tree's columns (home-song-tree R9 to R14) ----------------
@@ -1564,6 +1572,7 @@ export class WorkspaceFilesView {
     this.paintTree();
     this.paintPreview();
     this.focusRow(row.id);
+    this.movePane?.setRows([...this.picked.values()]);
   }
 
   destination(row, source) {
@@ -1605,7 +1614,8 @@ export class WorkspaceFilesView {
       this.dragRows = null;
       return;
     }
-    if (!event.dataTransfer?.types.includes('application/x-ori-tree-selection')) return;
+    if (this.movePane || !event.dataTransfer?.types.includes('application/x-ori-tree-selection'))
+      return;
     const dest = this.destination(row, this.dragRows[0]);
     if (!canDrop(this.dragRows, dest)) return;
     if (event.type === 'dragover') {
@@ -1824,6 +1834,7 @@ export class WorkspaceFilesView {
     }
     this.paintTree();
     this.syncExpanded();
+    this.movePane?.setRows([...this.picked.values()]);
   }
 
   /** Show the linked folders: "More folders" on the map lands here. */
@@ -1957,6 +1968,7 @@ export class WorkspaceFilesView {
 
   refreshLinks(owner) {
     if (!this.controller) return;
+    if (this.movePane?.browser.root.workspaceId === owner) this.movePane.relist();
     for (const key of this.sections.keys()) {
       if (
         key === sectionKey(owner, 'files') ||
@@ -2046,6 +2058,7 @@ export class WorkspaceFilesView {
       this.pickAnchor = row;
       this.picked.set(row.id, row);
     }
+    this.movePane?.setRows([...this.picked.values()]);
     this.openResult = null;
     if (row.kind === 'linkedFile') this.watchLink(row.workspaceId);
     this.branchSelection = null;
@@ -2210,30 +2223,31 @@ export class WorkspaceFilesView {
     };
   }
 
+  moveRowsLive(rows, link) {
+    return (
+      !!this.controller &&
+      rows.length > 0 &&
+      rows.every(row => {
+        const place = movePlace(row);
+        return (
+          movable(row) &&
+          !this.opening.has(row.id) &&
+          row.parent === rows[0].parent &&
+          place.workspaceId === link.workspaceId &&
+          place.dirId === link.dirId &&
+          (place.workspaceId === this.root.id || this.members.has(place.workspaceId)) &&
+          this.rows.some(r => r.id === row.id && r.meta?.moveSelection === row.meta.moveSelection)
+        );
+      })
+    );
+  }
+
   async moveItems(rows, dropped = null) {
     const controller = this.controller;
-    const live = row => {
-      const place = movePlace(row);
-      return (
-        controller === this.controller &&
-        movable(row) &&
-        !this.opening.has(row.id) &&
-        (place.workspaceId === this.root.id || this.members.has(place.workspaceId)) &&
-        this.rows.some(r => r.id === row.id && r.meta?.moveSelection === row.meta.moveSelection)
-      );
-    };
     if (!controller || this.trashing || !rows.length) return;
     const status = this.host.querySelector('.wf-trash-status');
     const first = movePlace(rows[0]);
-    if (
-      !rows.every(
-        r =>
-          live(r) &&
-          r.parent === rows[0].parent &&
-          movePlace(r).workspaceId === first.workspaceId &&
-          movePlace(r).dirId === first.dirId
-      )
-    ) {
+    if (!this.moveRowsLive(rows, first)) {
       status.textContent = 'Selection unavailable. Select the items again.';
       return;
     }
@@ -2252,42 +2266,39 @@ export class WorkspaceFilesView {
         status.textContent = 'Linked folder unavailable. Refresh Files and select the items again.';
         return;
       }
+      if (this.movePane?.browser.root.id === root.id) {
+        this.movePane.setRows(rows);
+        this.movePane.showDestination();
+        return;
+      }
       this.movePane?.close();
       this.movePane = mountMovePane(this, root, rows);
       return;
     }
-    // Where they can go, and (Move to… only) the folder they are in, for a new
-    // folder made there. One entry per folder.
-    const seen = new Set();
+    // Ordinary single-tree drops keep their existing modal review.
     const destinations = this.rows
       .map(r => this.destination(r, rows[0]))
-      .filter(d => d && (canDrop(rows, d) || (!dropped && holdsAlready(rows, d))))
-      .map(d => (canDrop(rows, d) ? d : { ...d, here: true }))
-      .filter(d => {
-        const key = `${d.workspaceId}/${d.meta.dirId}/${d.meta.path}`;
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-    if (!destinations.some(d => !d.here || !dropped)) {
-      status.textContent =
-        'Expand another folder in this linked tree to choose it as a destination.';
+      .filter(d => canDrop(rows, d));
+    if (
+      !destinations.some(
+        d => d.id === dropped.id && d.destinationSelection === dropped.destinationSelection
+      )
+    )
       return;
-    }
     this.trashing = true;
     const base = this.moveBase(rows[0]);
     const items = rows.map(r => ({ path: movePlace(r).path, selection: r.meta.moveSelection }));
-    let answer = null;
     try {
       const reviewRows = rows.map(row => this.rows.find(r => r.id === row.id) || row);
-      const choice = await reviewMove(reviewRows, controller.signal, destinations, dropped, {
-        describe: (destination, newFolder) =>
-          this.describeMove(base, items, destination, newFolder),
-        newFolder: !dropped
-      });
-      if (!choice) return;
-      const destination = choice.destination;
-      if (!rows.every(live))
+      const destination = await reviewMove(
+        reviewRows,
+        controller.signal,
+        destinations,
+        dropped,
+        d => this.describeMove(base, items, d, null)
+      );
+      if (!destination) return;
+      if (controller !== this.controller || !this.moveRowsLive(rows, first))
         throw new Error('The selection changed. Refresh Files and select again.');
       if (
         !this.rows.some(
@@ -2297,16 +2308,30 @@ export class WorkspaceFilesView {
         )
       )
         throw new Error('The destination changed. Select it again.');
-      const target =
-        choice.newFolder ||
-        [destination.meta.dirName, destination.meta.path].filter(Boolean).join(' / ');
-      status.textContent = `Moving ${countItems(rows)} to ${target}…`;
+      await this.commitMove(rows, items, destination, null);
+    } catch (err) {
+      if (controller === this.controller) status.textContent = err.message;
+    } finally {
+      this.trashing = false;
+      if (controller === this.controller) this.paintTree();
+    }
+  }
+
+  async commitMove(rows, items, destination, newFolder) {
+    const controller = this.controller;
+    const first = movePlace(rows[0]);
+    const base = this.moveBase(rows[0]);
+    const status = this.host.querySelector('.wf-trash-status');
+    this.trashing = true;
+    let answer;
+    try {
+      status.textContent = `Moving ${countItems(rows)}…`;
       answer = await this.postMove(`${base}/move-items`, {
         request_id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`,
         items,
         destination: destination.meta.path,
         destination_selection: destination.destinationSelection,
-        ...(choice.newFolder == null ? {} : { new_folder: choice.newFolder })
+        ...(newFolder == null ? {} : { new_folder: newFolder })
       });
       if (controller !== this.controller) return;
       // A clean move says itself in the Undo line; the status line only adds
@@ -2314,14 +2339,20 @@ export class WorkspaceFilesView {
       const clean = answer.undo && answer.message === `${answer.undo.text}.`;
       status.textContent = clean ? '' : answer.message || '';
       if (answer.undo) this.lastMove = answer.undo;
+      if (answer.moved) this.movePane?.finished(destination, newFolder);
     } catch (err) {
       if (controller === this.controller)
-        status.textContent = `Nothing was moved: ${err.message || 'Could not confirm the move.'}`;
+        status.textContent = `Move not confirmed. ${err.message || 'Refresh Files to check the originals.'}`;
     } finally {
       this.trashing = false;
       if (controller === this.controller) {
-        if (answer?.moved) this.afterMove(first.workspaceId, rows);
-        else this.paintTree();
+        if (answer?.moved) {
+          const moved = new Set(answer.outcomes.filter(o => o.result === 'moved').map(o => o.path));
+          this.afterMove(
+            first.workspaceId,
+            rows.filter(r => moved.has(movePlace(r).path))
+          );
+        } else this.paintTree();
         this.paintUndoLine();
       }
     }
@@ -2427,7 +2458,10 @@ export class WorkspaceFilesView {
 
   paintPreview() {
     const row = this.selected;
-    this.host.classList.toggle('wf-reading', !!this.movePane || (!!row && !!this.showPreview));
+    this.host.classList.toggle(
+      'wf-reading',
+      this.movePane ? !this.movePane.selectingSource : !!row && !!this.showPreview
+    );
     const owner =
       row?.workspaceId === this.root.id ? this.root.name : this.members.get(row?.workspaceId)?.name;
     this.article.querySelector('.wf-crumb').textContent = !row

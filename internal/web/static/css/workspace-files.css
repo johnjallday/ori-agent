@@ -448,6 +448,33 @@
 .wf-destinations button[aria-pressed="true"] {
   box-shadow: inset 3px 0 var(--focus-color);
 }
+.wf-move-pane [data-confirm]:not(:disabled) {
+  background: var(--text-primary);
+  color: var(--bg-primary);
+}
+.wf-move-pane [data-warning],
+.wf-move-pane [data-review] {
+  font-size: 0.9rem;
+}
+.wf-move-pane input {
+  max-width: 100%;
+  color: inherit;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-color);
+  padding: 0.4rem;
+}
+.wf-move-pane [data-pick-more],
+.wf-moving :is([data-trash-picked], [data-color-picked]) {
+  display: none;
+}
+@media (max-width: 700px) {
+  .wf-move-pane [data-pick-more]:not([hidden]) {
+    display: inline-block;
+  }
+  .wf-picking-sources .wf-move-pane {
+    display: none;
+  }
+}
 .wf-crumb {
   font-size: 0.8rem;
   color: var(--text-secondary);
