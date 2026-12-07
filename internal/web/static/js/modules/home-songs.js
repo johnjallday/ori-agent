@@ -55,7 +55,7 @@ export function withoutSongsLink({ pathname = '', search = '', hash = '' } = {})
 
 // The list's stylesheets, added once and awaited so the dialog never shows
 // unstyled. A sheet that fails or is slow still lets the dialog open.
-export function ensureSongListStyles(doc, hrefs = STYLES, timeoutMs = 3000) {
+function ensureStyles(doc, hrefs = STYLES, timeoutMs = 3000) {
   const head = doc?.head;
   if (!head || typeof doc.createElement !== 'function') return Promise.resolve();
   return Promise.all(
@@ -149,6 +149,14 @@ export class HomeSongs {
     return songsButtonView({ noun: this.noun, summary: this.summary });
   }
 
+  // The list was started or added to from elsewhere on the page (the Map's
+  // folder card): read the count again and redraw the button.
+  async refresh() {
+    if (!this.active) return;
+    await this.loadSummary();
+    this.render();
+  }
+
   // Drawn into the command bar's destinations, before "Team and settings".
   // Called again whenever the bar is redrawn, so it changes nothing that is
   // already right.
@@ -205,6 +213,10 @@ export class HomeSongs {
     if (!dialog) return null;
     // Kept, so a caller (or a test) can wait for the close to finish.
     dialog.addEventListener('close', () => {
+      // The list steps aside for a page-level review and comes straight back
+      // (project-library.js reviewToolsBesideDialog): nobody closed it, and
+      // the set-up sheet inside it is still at work.
+      if (dialog.dataset.steppedAside) return;
       this.closing = this.closed();
     });
     this.doc
@@ -221,6 +233,9 @@ export class HomeSongs {
       workspaceSlug: this.workspaceSlug,
       program: this.program,
       surface: 'songs',
+      // The page's mark for a Home whose songs are set up through the full
+      // review (tools, place on the Map, assistant), one song or many.
+      songSetup: Boolean(this.doc?.body?.dataset?.songSetupHome),
       dialog
     });
     await panel.init();
@@ -231,11 +246,15 @@ export class HomeSongs {
   // Opens the dialog, then reads the list into it (the list says it is
   // loading meanwhile). A second press while it opens joins the first.
   open({ song = '', tab = '' } = {}) {
-    if (!this.active || !this.view().visible) return Promise.resolve();
+    if (!this.active) return Promise.resolve();
     if (this.opening) return this.opening;
     this.opening = (async () => {
       try {
-        await ensureSongListStyles(this.doc);
+        // A list started since the page loaded is not in the summary read
+        // then: read it once more before deciding there is nothing to open.
+        if (!this.view().visible) await this.refresh();
+        if (!this.view().visible) return;
+        await ensureStyles(this.doc);
         const dialog = this.ensureDialog();
         if (!dialog) return;
         this.renderTitle();

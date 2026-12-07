@@ -5,10 +5,6 @@
      and project-library.js binds it as the "songs" surface. The folder
      controls stay on Team and settings (workspace-assistant.tmpl). -->
 <dialog id="projectLibraryDialog" class="project-library-songs-dialog" aria-labelledby="projectLibraryTitle">
-  {{template "song-list-content" .}}
-</dialog>
-{{end}}
-{{define "song-list-content"}}
   <section id="projectLibraryPanel" class="project-library-panel project-library-songs" aria-labelledby="projectLibraryTitle">
     <div class="project-library-songs-head">
       <h2 id="projectLibraryTitle" tabindex="-1"><span data-songs-noun>Projects</span> <span class="project-library-songs-count" data-songs-count></span></h2>
@@ -32,13 +28,16 @@
          reading line as a plain line; the page names it from the Home's
          declared tags. The round is a view of this dialog, drawn below. -->
     <p id="projectLibraryTagsLine" class="project-library-reading-line" hidden><span id="projectLibraryTagsLineText" role="status"></span> <button id="projectLibraryTagsStart" class="modern-btn modern-btn-secondary modern-btn-sm" type="button">Add tags</button></p>
+    <!-- How many of the Home's songs have a workspace on the Map, with the
+         one button that reviews setting up the rest together. This is the
+         Home's only list of songs: there is no second page of them. -->
+    <p id="projectLibrarySetupLine" class="project-library-reading-line" hidden><span id="projectLibrarySetupLineText" role="status"></span> <button id="projectLibrarySetupStart" class="modern-btn modern-btn-secondary modern-btn-sm" type="button" hidden></button></p>
     <section id="projectLibraryTagRound" class="project-library-tag-round" aria-labelledby="projectLibraryTagRoundTitle" hidden></section>
     <!-- The picture of a linked folder after its folders follow the list's
          groups (home-songs-folders): a view of this dialog, as the tag round
          is. The list steps aside while it is open. -->
     <section id="projectLibraryFolders" class="project-library-folders" aria-labelledby="projectLibraryFoldersTitle" hidden></section>
     <div id="projectLibraryContent" hidden>
-      {{if .Extra.ShelfLanding}}<details class="music-shelf-refine"><summary>Search and filter songs</summary>{{end}}
       <div class="project-library-scopes" role="group" aria-label="Project views">
         <button type="button" class="modern-btn modern-btn-secondary" data-library-view="all" aria-pressed="true">All</button>
         <button type="button" class="modern-btn modern-btn-secondary" data-library-view="recently_saved" aria-pressed="false">Recently saved</button>
@@ -79,7 +78,6 @@
         </div></details>
         <div class="project-library-applied"><span id="projectLibraryApplied" role="status"></span><button id="projectLibraryClear" type="button" class="modern-btn modern-btn-secondary" hidden>Clear filters</button></div>
       </form>
-      {{if .Extra.ShelfLanding}}</details>{{end}}
       <div class="project-library-selection-tools"><button id="projectLibrarySelectAll" class="modern-btn modern-btn-secondary" type="button" disabled>Select loaded projects</button><span id="projectLibrarySelectionNotice" role="status"></span></div>
       <div id="projectLibraryQueueActions" class="project-library-queue" role="group" aria-label="Selected project setup queue" hidden>
         <span id="projectLibraryQueueStatus" role="status" aria-live="polite">Choose catalog-only projects to review one at a time.</span>
@@ -129,4 +127,5 @@
       </div>
     </div>
   </section>
+</dialog>
 {{end}}

@@ -419,23 +419,8 @@ export function rangeLabel(column, typed) {
 // opens in the Home's app where the app opens its format; a song not set up is
 // set up where it was found at the last scan. Null on a read-only Home and for
 // every other row, which keeps its pane.
-export function songRowAction(row, { readOnly = true, app = null, shelf = false } = {}) {
-  if (!row?.id) return null;
-  if (shelf) {
-    if (row.connection === 'connected' && row.workspace_id)
-      return { kind: 'workspace', label: 'Open workspace' };
-    if (
-      !readOnly &&
-      row.connection === 'catalog_only' &&
-      ['available', 'ambiguous'].includes(row.last_observed_availability)
-    ) {
-      // The metadata-only hint offers a setup check, never an installer.
-      // The setup sheet resolves current eligibility even for a single row.
-      if (row.can_open || row.can_check_tools) return { kind: 'setup', label: 'Set up workspace' };
-    }
-    return null;
-  }
-  if (readOnly) return null;
+export function songRowAction(row, { readOnly = true, app = null } = {}) {
+  if (!row?.id || readOnly) return null;
   if (row.connection === 'connected') {
     if (!row.workspace_id || !app?.name) return null;
     if (row.format && app.format && row.format !== app.format) return null;
@@ -457,6 +442,30 @@ export function songRowBlocked(row, { readOnly = true, app = null } = {}) {
       ? `${name} is not in a format ${app.name} opens, so it cannot be opened from here.`
       : `This Home has no app to open ${name} in.`;
   return `${name} was not found at the last scan, so it cannot be set up now.`;
+}
+
+// setupLineView is the Songs dialog's one line about workspaces: how many of
+// the songs the Home keeps are on the map, with the button that reviews
+// setting up the rest together. When every song is on the map the button
+// reviews their assistants instead. A read-only Home keeps the count and has
+// no button. Hidden until both counts are known and there is a song to count.
+export function setupLineView({ kept, linked, readOnly = false } = {}) {
+  if (!Number.isInteger(kept) || !Number.isInteger(linked) || kept <= 0 || linked < 0)
+    return { visible: false, text: '', button: '' };
+  const all = linked >= kept;
+  return {
+    visible: true,
+    text: all ? `All ${kept} on the map.` : `${linked} of ${kept} on the map.`,
+    button: readOnly ? '' : all ? 'Review workspace assistants' : 'Set up song workspaces'
+  };
+}
+
+// songSetupReview says whether a set-up from the list runs the full review:
+// tools first, then the place on the Map and the assistant. Several songs of a
+// music Home always do; one song does on a Home whose page carries the song
+// setup mark, and keeps the plain review everywhere else.
+export function songSetupReview({ entryID = '', songSetup = false, musicHandoff = false } = {}) {
+  return Boolean(songSetup || (!entryID && musicHandoff));
 }
 
 const DIGEST_SETUP_NOTES = {
@@ -1116,7 +1125,7 @@ export class ProjectLibraryPanel {
     workspaceSlug = '',
     program,
     surface = '',
-    shelfView = '',
+    songSetup = false,
     dialog = null,
     fetchImpl = globalThis.fetch
   } = {}) {
@@ -1130,7 +1139,12 @@ export class ProjectLibraryPanel {
     // The Songs dialog, when the list lives in one: pop-ups the list opens
     // mount inside it, or a modal dialog would leave them unreachable.
     this.dialog = dialog;
-    this.shelfView = shelfView;
+    // A Home whose page carries the song setup mark: setting up even one song
+    // from its list reviews tools, the place on the Map and the assistant.
+    this.songSetup = Boolean(songSetup);
+    // How many of the Home's songs have a workspace, for the dialog's set-up
+    // line; null until read, and after a read that failed.
+    this.linkedCount = null;
     // The Songs dialog's columns after Name (the Home's declared tree, from
     // the roots read) and the ranges typed for its number columns.
     this.columns = [LAST_SAVED_COLUMN];
@@ -1355,6 +1369,12 @@ export class ProjectLibraryPanel {
     document
       .getElementById('projectLibraryTagsStart')
       ?.addEventListener('click', () => void this.startTagRound());
+    // The set-up line's button reviews setting up the Home's songs together.
+    document.getElementById('projectLibrarySetupStart')?.addEventListener('click', event => {
+      if (this.busy || this.readOnly) return;
+      this.hideTagAsk();
+      this.openSetupSheet(event.currentTarget);
+    });
     // The foot line's link opens the picture of the folders after they follow
     // the groups (home-songs-folders).
     document
@@ -2136,7 +2156,8 @@ export class ProjectLibraryPanel {
               : 'No library yet. Review the saved project links before choosing a folder.'
         );
         if (!this.hasFolders) this.showUnavailable({ retry: false });
-        if (this.onShelfRead) await this.onShelfRead();
+        this.linkedCount = null;
+        this.renderSetupLine();
         // Arriving on an uninitialized Home used to skip both of these.
         if (this.hasFolders) this.renderSetupNext();
         this.focusArrival();
@@ -2158,7 +2179,8 @@ export class ProjectLibraryPanel {
         this.renderQueueControls();
       }
       await this.loadSummary();
-      if (this.onShelfRead) await this.onShelfRead();
+      await this.loadLinkedCount();
+      this.renderSetupLine();
       this.renderSongsWords();
       this.renderReadingLine();
       this.renderTagsLine();
@@ -2244,9 +2266,7 @@ export class ProjectLibraryPanel {
   // one, else the shelf heading. Only the first render counts, so later
   // refreshes never take the user's focus back.
   focusArrival() {
-    // A normal page arrival is not the Songs dialog opening. Leave focus at
-    // the page heading rather than expanding the search and filter disclosure.
-    if (this.arrivalHandled || this.shelfView) return;
+    if (this.arrivalHandled) return;
     if (this.surface === 'songs') {
       // The Songs dialog: a link's song lands on its pane; otherwise the
       // cursor is in the search box (B3); with no list, on Retry.
@@ -2714,6 +2734,44 @@ export class ProjectLibraryPanel {
     if (start) start.textContent = view.button || '';
   }
 
+  // How many of the Home's songs have a workspace, for the set-up line. Read
+  // only where the line is drawn: the Songs dialog of a Home whose songs are
+  // set up together. A failed read leaves the line hidden.
+  async loadLinkedCount() {
+    this.linkedCount = null;
+    if (this.surface !== 'songs' || !this.musicHandoff) return;
+    if (!document.getElementById('projectLibrarySetupLine')) return;
+    try {
+      const linked = await this.request('/projects?connection=connected&page_size=1');
+      if (Number.isInteger(linked?.total)) this.linkedCount = linked.total;
+    } catch (_) {
+      // The list itself is unaffected.
+    }
+  }
+
+  // renderSetupLine draws the Songs list's line about workspaces: how many of
+  // the Home's songs are on the map, with the button that reviews setting up
+  // the rest together. It steps aside with the list's other lines.
+  renderSetupLine() {
+    if (this.surface !== 'songs') return;
+    const row = document.getElementById('projectLibrarySetupLine');
+    if (!row) return;
+    const content = document.getElementById('projectLibraryContent');
+    const view = setupLineView({
+      kept: this.summary?.kept,
+      linked: this.linkedCount,
+      readOnly: this.readOnly
+    });
+    row.hidden = !view.visible || this.listAside() || Boolean(content?.hidden);
+    const words = document.getElementById('projectLibrarySetupLineText');
+    if (words) words.textContent = view.text;
+    const start = document.getElementById('projectLibrarySetupStart');
+    if (start) {
+      start.textContent = view.button;
+      start.hidden = !view.button;
+    }
+  }
+
   // The round is a view of the Songs dialog: the list steps aside while it is
   // open and comes back where it was, read again, when it closes.
   async startTagRound() {
@@ -2749,6 +2807,7 @@ export class ProjectLibraryPanel {
     if (reading && open) reading.hidden = true;
     if (!open) this.renderReadingLine();
     this.renderTagsLine();
+    this.renderSetupLine();
   }
 
   // Leaving the round: the list as it was (filters, open headings, scroll),
@@ -2861,6 +2920,7 @@ export class ProjectLibraryPanel {
     if (reading && open) reading.hidden = true;
     if (!open) this.renderReadingLine();
     this.renderTagsLine();
+    this.renderSetupLine();
   }
 
   // Leaving the picture: the list as it was (filters, open headings, scroll),
@@ -3728,7 +3788,11 @@ export class ProjectLibraryPanel {
   }
 
   openSetupSheet(trigger, entryID, rootID = '') {
-    const batch = !entryID && (this.shelfView || this.musicHandoff);
+    const fullReview = songSetupReview({
+      entryID,
+      songSetup: this.songSetup,
+      musicHandoff: this.musicHandoff
+    });
     // From the Songs dialog the suggestions shelf is on another page, and the
     // sheet must sit inside the dialog to be reachable.
     const shelfRoute =
@@ -3740,8 +3804,11 @@ export class ProjectLibraryPanel {
       homeName: String(this.program?.declaration?.station_name || '').trim() || 'this Home',
       entryID,
       intakeRootID: rootID,
-      placementFirst: Boolean(this.shelfView || batch),
-      songSetup: Boolean(this.shelfView || batch),
+      placementFirst: fullReview,
+      songSetup: fullReview,
+      ...(this.dialog
+        ? { reviewTools: (offer, options) => this.reviewToolsBesideDialog(offer, options) }
+        : {}),
       onToolsClosed: () => this.refresh(),
       anchor: trigger,
       beside: trigger,
@@ -3751,6 +3818,28 @@ export class ProjectLibraryPanel {
       tokensFrom: this.dialog ? document.querySelector?.('.ws-cmd') || null : null,
       onDone: ({ workspaceIds } = {}) => void this.setUpDone(entryID, workspaceIds)
     });
+  }
+
+  // The tools review is a page-level pop-up, and a modal dialog keeps the rest
+  // of the page out of reach. So the Songs dialog steps aside while the review
+  // is open and comes back, modal again, when it closes. The mark tells the
+  // dialog's owner this is not the person closing the list (home-songs.js).
+  async reviewToolsBesideDialog(offer, options, review = null) {
+    const dialog = this.dialog;
+    const wasOpen = Boolean(dialog?.open);
+    if (wasOpen) {
+      dialog.dataset.steppedAside = '1';
+      dialog.close();
+    }
+    try {
+      const run = review || (await import('./setup-journey.js')).reviewSongWorkspaceTools;
+      return await run(offer, options);
+    } finally {
+      if (wasOpen) {
+        if (!dialog.open) dialog.showModal();
+        delete dialog.dataset.steppedAside;
+      }
+    }
   }
 
   // A Set up from the Songs list finished: the list is read again, and the
@@ -4648,7 +4737,7 @@ export class ProjectLibraryPanel {
   }
 
   rowActionOptions() {
-    return { readOnly: this.readOnly, app: this.projectApp, shelf: Boolean(this.shelfView) };
+    return { readOnly: this.readOnly, app: this.projectApp };
   }
 
   rowActionCell(row) {
@@ -4677,8 +4766,6 @@ export class ProjectLibraryPanel {
       this.status(songRowBlocked(row, this.rowActionOptions()));
       return;
     }
-    if (action.kind === 'workspace')
-      return this.openLinkedWorkspace(trigger, row.id, row.workspace_id);
     if (action.kind === 'setup') {
       this.hideTagAsk();
       this.openSetupSheet(trigger, row.id);
@@ -6025,12 +6112,7 @@ export class ProjectLibraryPanel {
     rootID,
     trigger,
     scopeID = '',
-    {
-      confirmed = false,
-      includeSubfolders = Boolean(this.shelfView && this.musicHandoff),
-      reviewTree,
-      openPicker = true
-    } = {}
+    { confirmed = false, includeSubfolders = false, reviewTree, openPicker = true } = {}
   ) {
     // The one-click Rescan keeps its shallow consent. Nested discovery always
     // has its own server-bound review; a narrower choice stays narrow.
@@ -6226,7 +6308,6 @@ export class ProjectLibraryPanel {
         document.getElementById(id)?.value || ''
       ])
     );
-    if (this.shelfView === 'workspaces') query.connection = 'connected';
     if (query.view === 'recently_saved') {
       query.sort = 'last_saved';
       query.direction = 'desc';
@@ -6255,7 +6336,7 @@ export class ProjectLibraryPanel {
   }
 
   saveBrowserNavigation() {
-    if (this.restoringBrowser || this.shelfView === 'workspaces') return;
+    if (this.restoringBrowser) return;
     try {
       saveNavigation(
         globalThis.sessionStorage,
@@ -6269,7 +6350,6 @@ export class ProjectLibraryPanel {
   }
 
   async restoreBrowserNavigation() {
-    if (this.shelfView === 'workspaces') return;
     try {
       const response = await this.fetchImpl('/api/user/profile', {
         headers: { Accept: 'application/json' }
@@ -6467,8 +6547,7 @@ export class ProjectLibraryPanel {
     globalThis.addEventListener?.('pageshow', event => {
       // A BFCache image is not fresh authority. A closed Songs dialog reads
       // the Home again when it next opens.
-      if (event.persisted && (this.shelfView || this.surface !== 'songs' || this.dialog?.open))
-        void this.refresh();
+      if (event.persisted && (this.surface !== 'songs' || this.dialog?.open)) void this.refresh();
     });
   }
 

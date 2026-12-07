@@ -1,5 +1,5 @@
 // Tab-scoped navigation only. A hint is never a folder selection or grant.
-export function shelfFolderOffer(raw, now = Date.now()) {
+export function folderOfferHint(raw, now = Date.now()) {
   try {
     const hint = JSON.parse(raw);
     if (hint?.expires > now && /^music-source-[0-9a-f-]{36}$/.test(hint.id)) return hint;
@@ -24,7 +24,7 @@ export function saveFolderHint(homeID, key, value) {
   }
 }
 export function readFolderOffer(homeID) {
-  return shelfFolderOffer(folderHintValue(homeID, 'folder'));
+  return folderOfferHint(folderHintValue(homeID, 'folder'));
 }
 export function hasMapFolderSetup(homeID) {
   return Boolean(readFolderOffer(homeID) || folderHintValue(homeID, 'connected-root'));
