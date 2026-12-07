@@ -266,6 +266,13 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		!slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeaturePluginDashboardPageAndTreeV1) {
 		setAside = append(setAside, plugin.HostFeaturePluginDashboardPageAndTreeV1)
 	}
+	// plugin_dashboard_home_labels_v1 likewise only with a release whose page
+	// reads the Home's tags and groups; the review lists that read in its own
+	// words.
+	if next.WorkspaceSurfaces.Dashboard.ReadsHomeLabels() &&
+		!slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeaturePluginDashboardHomeLabelsV1) {
+		setAside = append(setAside, plugin.HostFeaturePluginDashboardHomeLabelsV1)
+	}
 	// plugin_dashboard_hosts_v1 likewise only with a release whose dashboard
 	// declares outside hosts; the review lists each host and its reason.
 	if next.WorkspaceSurfaces.Dashboard != nil && len(next.WorkspaceSurfaces.Dashboard.Hosts) > 0 &&

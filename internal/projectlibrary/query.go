@@ -55,9 +55,13 @@ type Search struct {
 	Song string `json:"song,omitempty"`
 	// TagsField is the id of the Home's declared tags field, set by the owner's
 	// own read from the Home's words (home-songs-style): each row then carries
-	// its tags and the page the tags in use. It is the Home's, not the caller's
-	// choice, so it is not part of the query.
+	// its tags and the page the tags in use. QueryLabels uses it for the rows'
+	// tags alone; a plain Query ignores it. It is the Home's, not the caller's
+	// choice, so it is not part of the query and is never decoded from a
+	// request.
 	TagsField string `json:"-"`
+	// rowTags is set by QueryLabels alone.
+	rowTags bool
 }
 
 // ColumnRange is one number column's lowest and highest value, inclusive.
@@ -114,7 +118,9 @@ type SearchRow struct {
 	// projections drop it.
 	Moved *RowMove `json:"moved,omitempty"`
 	// Tags are the song's tags in the Home's tags field, in the owner's own
-	// words (untrusted text); only the owner's read sets them.
+	// words (untrusted text). Only the owner's read sets them, and QueryLabels
+	// for a plugin page the owner granted the Home's tags; an agent's Query
+	// never does.
 	Tags []string `json:"tags,omitempty"`
 	// TagsPassed says a tagging round passed the song (Entry.TagsPassedAt), so
 	// the Songs list does not ask for its tags after an Open. Only the owner's
@@ -528,6 +534,17 @@ func (s *Store) QueryFolderSections(scope Scope, query Search) (SearchPage, erro
 	return s.query(scope, query, true)
 }
 
+// QueryLabels is for a plugin page the Home's owner granted the Home's tags
+// and groups. It is Query, in the same order and pages, with each row's tags in
+// the Home's tags field added. The group a row names is already Query's. No
+// folder label, section, workspace id or tags-in-use count travels with it, and
+// it never groups. The caller copies out the tags and the group and nothing
+// else.
+func (s *Store) QueryLabels(scope Scope, query Search) (SearchPage, error) {
+	query.rowTags = true
+	return s.query(scope, query, false)
+}
+
 func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage, error) {
 	doc, state, err := s.readSnapshot(scope)
 	if err != nil {
@@ -604,6 +621,10 @@ func (s *Store) query(scope Scope, query Search, withSections bool) (SearchPage,
 		row.setGroup(source, index)
 		if withSections {
 			row.ownerPlace(entry, source, roots, index, query.TagsField)
+		} else if query.rowTags && query.TagsField != "" {
+			// QueryLabels: each row's tags and nothing else of the owner's read,
+			// so no folder label, section or workspace id.
+			row.Tags = storedTagValues(entry, query.TagsField)
 		}
 		row.applySessionActivity(sessionActivity[entry.ID])
 		row.Moved = moveNote(entry, newest, roots, inactive, query.RootID)

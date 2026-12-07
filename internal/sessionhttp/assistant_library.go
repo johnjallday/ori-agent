@@ -263,6 +263,31 @@ func (h *Handler) HomeSheet(scope projectlibrary.Scope) *homesheet.Declaration {
 	return declaration.ProjectSheet
 }
 
+// HomeTagsField is the id of the tags field the Home's pinned installed package
+// declares, or "" when it declares none, the package is turned off, or the
+// scope is not this Home's own.
+func (h *Handler) HomeTagsField(scope projectlibrary.Scope) string {
+	if h == nil || h.workspaceTaskStore == nil {
+		return ""
+	}
+	home, err := h.workspaceTaskStore.Get(scope.HomeID)
+	if err != nil || home == nil || home.ID != scope.HomeID {
+		return ""
+	}
+	state := home.GetAssistantProgramState()
+	if state == nil {
+		return ""
+	}
+	if key := state.Key.Normalize(); key.PluginID != scope.ProviderID || key.ProgramID != scope.ProgramID {
+		return ""
+	}
+	tags, declared := h.projectCardWords(home).TagsField()
+	if !declared {
+		return ""
+	}
+	return tags.ID
+}
+
 // HomeDeclaresSheet reports whether there is one.
 func (h *Handler) HomeDeclaresSheet(scope projectlibrary.Scope) bool {
 	return h.HomeSheet(scope) != nil

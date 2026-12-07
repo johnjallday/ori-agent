@@ -42,7 +42,8 @@
           "plugin_dashboard_keys_v1",
           "plugin_dashboard_tree_v1",
           "project_card_tags_field_v1",
-          "plugin_dashboard_page_and_tree_v1"
+          "plugin_dashboard_page_and_tree_v1",
+          "plugin_dashboard_home_labels_v1"
         ]
       }
     },
@@ -149,9 +150,9 @@
           "$ref": "#/$defs/fileTree"
         },
         "reads": {
-          "description": "The workspace data groups the page may read. Anything else is refused with data_group_not_declared.",
+          "description": "The workspace data groups the page may read. Anything else is refused with data_group_not_declared. home.labels also needs plugin_dashboard_home_labels_v1.",
           "type": "array",
-          "maxItems": 8,
+          "maxItems": 9,
           "uniqueItems": true,
           "items": {
             "enum": [
@@ -162,7 +163,8 @@
               "workspace.sessions",
               "workspace.files",
               "home.projects",
-              "home.sheet"
+              "home.sheet",
+              "home.labels"
             ]
           }
         },

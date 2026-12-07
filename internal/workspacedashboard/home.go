@@ -17,12 +17,13 @@ import (
 // workspace (attached there through one of the plugin's capabilities).
 const CodeNotAHome = "not_a_home"
 
-// HomeReader reads a Home's project library for the two Home groups. The
-// server supplies it, so this package never imports the library. Both methods
-// are reads; neither may create, scan or change anything.
+// HomeReader reads a Home's project library for the Home groups. The server
+// supplies it, so this package never imports the library. Every method is a
+// read; none may create, scan or change anything.
 type HomeReader interface {
 	Projects(ctx context.Context, home *workspace.Workspace, page HomePage) (HomeProjectsPage, error)
 	SheetRows(ctx context.Context, home *workspace.Workspace, page HomePage) (HomeSheetPage, error)
+	Labels(ctx context.Context, home *workspace.Workspace, page HomePage) (HomeLabelsPage, error)
 }
 
 // HomePage is one page request: a size already bounded to 1–50 and the
@@ -78,6 +79,23 @@ type HomeSheetPage struct {
 	Initialized bool
 	Columns     []SheetColumn
 	Rows        []SheetRow
+	NextCursor  string
+}
+
+// HomeLabelRow is one project's filing in the owner's own words: the tags the
+// owner gave it and the name of the folder it is grouped under. No path, no
+// folder above or below that one, and no workspace id is carried.
+type HomeLabelRow struct {
+	ID    string
+	Name  string
+	Tags  []string
+	Group string
+}
+
+// HomeLabelsPage is one page of a Home's tags and groups.
+type HomeLabelsPage struct {
+	Initialized bool
+	Rows        []HomeLabelRow
 	NextCursor  string
 }
 
@@ -212,6 +230,64 @@ func (r *Runtime) linkedProjects(home *workspace.Workspace, page HomePage) HomeP
 		out.NextCursor = linkedProjectCursor + strconv.Itoa(index)
 	}
 	return out
+}
+
+type labelRowEntry struct {
+	ID    string   `json:"id"`
+	Name  string   `json:"name"`
+	Tags  []string `json:"tags"`
+	Group string   `json:"group,omitempty"`
+}
+
+type homeLabelsResponse struct {
+	Rows        []labelRowEntry `json:"rows"`
+	Initialized bool            `json:"initialized"`
+	NextCursor  string          `json:"next_cursor,omitempty"`
+}
+
+// MaxLabelTags is the most tags one labels row carries. It equals the project
+// library's own limit on a project's tags; this package does not import the
+// library, so the server's tests hold the two together. maxLabelTagsText is
+// the same number as the output schema writes it.
+const (
+	MaxLabelTags     = 8
+	maxLabelTagsText = "8"
+)
+
+// homeLabels answers each project's tags and group. They are the owner's own
+// typing and folder name: text for the page to show, never markup, a path or
+// an instruction. A tag that is empty or listed twice is dropped.
+func (r *Runtime) homeLabels(ctx context.Context, workspaceID string, input listInput) (homeLabelsResponse, error) {
+	home, err := r.homeWorkspace(workspaceID)
+	if err != nil {
+		return homeLabelsResponse{}, err
+	}
+	out := homeLabelsResponse{Rows: []labelRowEntry{}}
+	if r.home == nil {
+		return out, nil
+	}
+	page, err := r.home.Labels(ctx, home, homePageOf(input))
+	if err != nil {
+		return homeLabelsResponse{}, fmt.Errorf("workspace dashboard could not read the Home's tags and groups: %w", err)
+	}
+	out.Initialized, out.NextCursor = page.Initialized, cursorOut(page.NextCursor)
+	for _, row := range page.Rows[:min(len(page.Rows), maxHomePageSize)] {
+		entry := labelRowEntry{ID: clip(row.ID), Name: clip(row.Name), Tags: []string{}, Group: clip(row.Group)}
+		if entry.ID == "" || entry.Name == "" {
+			continue
+		}
+		seen := map[string]bool{}
+		for _, tag := range row.Tags {
+			tag = clip(tag)
+			if tag == "" || seen[tag] || len(entry.Tags) >= MaxLabelTags {
+				continue
+			}
+			seen[tag] = true
+			entry.Tags = append(entry.Tags, tag)
+		}
+		out.Rows = append(out.Rows, entry)
+	}
+	return out, nil
 }
 
 type sheetColumnEntry struct {

@@ -219,9 +219,14 @@ const (
 		`"id":` + text + `,"name":` + text + `,` +
 		`"cells":{"type":"array","maxItems":16,"items":` + sheetCellSchema + `}` +
 		`},"required":["id","name","cells"],"additionalProperties":false}`
+
+	labelRowSchema = `{"type":"object","properties":{` +
+		`"id":` + text + `,"name":` + text + `,` +
+		`"tags":{"type":"array","maxItems":` + maxLabelTagsText + `,"items":` + text + `},"group":` + text +
+		`},"required":["id","name","tags"],"additionalProperties":false}`
 )
 
-// homeOperations declares the two Home reads. Each says whether the Home's
+// homeOperations declares the Home reads. Each says whether the Home's
 // project library has been set up, so an empty list is never ambiguous.
 func homeOperations() map[string]workspacesurface.Operation {
 	page := `"initialized":{"type":"boolean"},"next_cursor":{"type":"string","maxLength":512}`
@@ -235,6 +240,10 @@ func homeOperations() map[string]workspacesurface.Operation {
 				`"columns":{"type":"array","maxItems":16,"items":`+sheetColumnSchema+`},`+
 				`"rows":{"type":"array","maxItems":50,"items":`+sheetRowSchema+`},`+page+
 				`},"required":["columns","rows","initialized"],"additionalProperties":false}`)),
+		OpHomeLabelsRows: readOnly(OpHomeLabelsRows, homePageInputSchema,
+			json.RawMessage(`{"type":"object","properties":{`+
+				`"rows":{"type":"array","maxItems":50,"items":`+labelRowSchema+`},`+page+
+				`},"required":["rows","initialized"],"additionalProperties":false}`)),
 	}
 }
 

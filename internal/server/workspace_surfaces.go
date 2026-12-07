@@ -121,11 +121,12 @@ func (b *ServerBuilder) wireWorkspaceSurfaces() {
 		notes, sessions = adapter, adapter
 	}
 	dashboardData := workspacedashboard.NewRuntime(b.workspaceStore, notes, sessions)
-	homeReader := dashboardHomeReader{library: projectlibrary.NewStore(b.workspaceStore)}
+	// A nil handler must stay a nil interface, not a typed nil pointer.
+	var packageWords homePackageWords
 	if b.sessionHandler != nil {
-		homeReader.sheet = b.sessionHandler.HomeSheet
+		packageWords = b.sessionHandler
 	}
-	dashboardData.SetHomeReader(homeReader)
+	dashboardData.SetHomeReader(newDashboardHomeReader(projectlibrary.NewStore(b.workspaceStore), packageWords))
 
 	// User-authored dashboards resolve from each workspace's own folder. They
 	// never enter the registry above, so a workspace without one is unaffected.
