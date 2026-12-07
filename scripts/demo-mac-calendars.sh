@@ -27,8 +27,11 @@
 # Settings, start it with a named state file and change the set there:
 #
 #   export FAKE_MAC_CALENDARS_STATE="$TMPDIR/fake-mac-calendars-demo.json"
+#   rm -f "$FAKE_MAC_CALENDARS_STATE"              # a kept file wins over the env
 #   FAKE_MAC_CALENDARS_SET=none wt demo
 #   "$ORI_MAC_CALENDAR_HELPER" set-calendars one   # in another shell, same env
+#   "$ORI_MAC_CALENDAR_HELPER" set-calendars broken  # every list fails
+#   "$ORI_MAC_CALENDAR_HELPER" set-access denied   # Ori switched off in Settings
 #
 # Without ORI_MAC_CALENDAR_HELPER, a sandboxed server does not offer the
 # connector and starts no helper.

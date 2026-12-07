@@ -35,6 +35,8 @@
 //
 // makes every later list (status, the MCP server) answer with that set. The
 // server keeps a list for fifteen seconds, so the page sees it within that.
+// `set-access denied` (or allowed, restricted, add_only, not_asked) changes
+// the permission the same way, as when Ori is switched off in System Settings.
 package main
 
 import (
@@ -63,6 +65,9 @@ func run() int {
 	if len(os.Args) > 1 && os.Args[1] == commandSetCalendars {
 		return setCalendars(os.Args[2:], os.Stderr)
 	}
+	if len(os.Args) > 1 && os.Args[1] == commandSetAccess {
+		return setAccess(os.Args[2:], os.Stderr)
+	}
 	return maccalendar.Run(ctx, os.Args[1:], newStore(), maccalendar.RunOptions{Version: "stand-in"}, os.Stdout, os.Stderr)
 }
 
@@ -89,25 +94,51 @@ func knownSet(name string) bool {
 	return false
 }
 
+// commandSetAccess changes the permission a running server sees, as when the
+// person switches Ori off (or on) in System Settings.
+const commandSetAccess = "set-access"
+
+func knownAccess(a maccalendar.Access) bool {
+	switch a {
+	case maccalendar.AccessNotAsked, maccalendar.AccessAllowed, maccalendar.AccessDenied,
+		maccalendar.AccessRestricted, maccalendar.AccessAddOnly:
+		return true
+	}
+	return false
+}
+
 // setCalendars writes the set into the state file named by
 // FAKE_MAC_CALENDARS_STATE, keeping the permission already stored there. The
 // file must be named: the default one is keyed by the server's process, which
 // a shell does not share.
 func setCalendars(args []string, stderr *os.File) int {
 	if len(args) != 1 || !knownSet(args[0]) {
-		fmt.Fprintf(stderr, "usage: %s %s two_accounts|none|special|one|broken\n", filepath.Base(os.Args[0]), commandSetCalendars)
+		_, _ = fmt.Fprintf(stderr, "usage: %s %s two_accounts|none|special|one|broken\n", filepath.Base(os.Args[0]), commandSetCalendars)
 		return 2
 	}
+	return updateState(stderr, func(saved *savedState) { saved.Set = args[0] })
+}
+
+// setAccess writes the permission into the same state file, keeping its set.
+func setAccess(args []string, stderr *os.File) int {
+	if len(args) != 1 || !knownAccess(maccalendar.Access(args[0])) {
+		_, _ = fmt.Fprintf(stderr, "usage: %s %s allowed|denied|restricted|add_only|not_asked\n", filepath.Base(os.Args[0]), commandSetAccess)
+		return 2
+	}
+	return updateState(stderr, func(saved *savedState) { saved.Access = maccalendar.Access(args[0]) })
+}
+
+func updateState(stderr *os.File, change func(*savedState)) int {
 	path := strings.TrimSpace(os.Getenv("FAKE_MAC_CALENDARS_STATE"))
 	if path == "" {
-		fmt.Fprintln(stderr, "set FAKE_MAC_CALENDARS_STATE to the file the server was started with")
+		_, _ = fmt.Fprintln(stderr, "set FAKE_MAC_CALENDARS_STATE to the file the server was started with")
 		return 2
 	}
 	s := newStore()
 	saved := s.saved()
-	saved.Set = args[0]
+	change(&saved)
 	if err := s.write(saved); err != nil {
-		fmt.Fprintf(stderr, "could not write %s: %v\n", path, err)
+		_, _ = fmt.Fprintf(stderr, "could not write %s: %v\n", path, err)
 		return 1
 	}
 	return 0
