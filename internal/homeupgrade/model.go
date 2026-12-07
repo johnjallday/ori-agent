@@ -113,13 +113,17 @@ type Plan struct {
 	Homes           []PlanHome    `json:"homes"`
 	// TrashedHomes keep their old pin and stay read-only if restored.
 	TrashedHomes int `json:"trashed_homes"`
-	// DashboardChange says what the release does to the plugin's full-page
-	// tab: "added", "changed", "removed", or "" when it is the same. The
-	// review lists the new tab and everything it reads in full.
+	// DashboardChange says what the release does to the plugin's dashboard
+	// declaration as a whole: "added", "changed", "removed", or "" when it is
+	// the same.
 	DashboardChange string `json:"dashboard_change,omitempty"`
-	// FromFileTree says the installed release's dashboard is a declared file
-	// tree, so a change or removal is worded as the tree's columns, not a tab.
-	FromFileTree bool `json:"from_file_tree,omitempty"`
+	// DashboardPageChange and DashboardTreeChange say the same of each part a
+	// dashboard may declare: its full-page tab, and the columns it adds to the
+	// Files tab. The review words each part on its own, so a release that adds
+	// a tab beside columns it already had says only that. The review lists the
+	// new tab and everything it reads in full.
+	DashboardPageChange string `json:"dashboard_page_change,omitempty"`
+	DashboardTreeChange string `json:"dashboard_tree_change,omitempty"`
 }
 
 // Dashboard change kinds.

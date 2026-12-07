@@ -8,11 +8,16 @@ import (
 )
 
 // A declared file tree is the second kind of plugin dashboard
-// (plugin_dashboard_tree_v1). Instead of a page of its own, the plugin names
-// columns that Ori adds to the Files tab on the plugin's own Home. Ori draws
-// the tree with its own Files view: no plugin code runs, there is no frame, and
-// nothing about the person's folders is sent to the plugin. The declaration is
-// inert manifest data and registers no workspace surface.
+// (plugin_dashboard_tree_v1). The plugin names columns that Ori adds to the
+// Files tab on the plugin's own Home. Ori draws the tree with its own Files
+// view: no plugin code runs in it, it has no frame, and nothing about the
+// person's folders is sent to the plugin through it. The declaration is inert
+// manifest data and registers no workspace surface.
+//
+// A dashboard may declare a tree alone, or a tree beside a page of its own
+// (plugin_dashboard_page_and_tree_v1). The two do not touch: the tree is still
+// Ori's Files tab and the Home still opens on it, and the page is still one
+// extra tab in a sandboxed frame that reads only what it declares.
 const (
 	// TreeColumnLastSaved is Ori's own column: when the song's project file was
 	// last saved, as the Project shelf shows it.
@@ -70,22 +75,32 @@ func (t *DashboardFileTree) Labels() []string {
 	return labels
 }
 
-// IsFileTree reports a dashboard that is a declared file tree, not a page.
-func (d *ContributedDashboard) IsFileTree() bool { return d != nil && d.FileTree != nil }
+// HasFileTree reports a dashboard that declares a file tree, alone or beside
+// a page.
+func (d *ContributedDashboard) HasFileTree() bool { return d != nil && d.FileTree != nil }
 
-// validateDashboardFileTree checks a declared tree (home-song-tree R1 to R3).
-// A tree has nothing of a page: no label, entry file, data groups, operations,
-// hosts or keys. It is shown only on the plugin's own Home, so the manifest
-// must declare one, and every sheet column it names must be one the Project
-// shelf shows as a column, declared by every Home the manifest declares.
+// HasPage reports a dashboard that declares a page of its own. A dashboard
+// with no tree is a page. One with a tree is also a page as soon as anything
+// of a page is set, so a tree beside half a page is never read as a tree
+// alone: it is refused as contribution_invalid, by ValidateForHost when the
+// manifest does not require the pair's feature and by validateDashboard, for
+// what the page is missing, when it does.
+func (d *ContributedDashboard) HasPage() bool {
+	if d == nil {
+		return false
+	}
+	return d.FileTree == nil || d.Label != "" || d.EntryAsset != "" || len(d.Reads) > 0 || d.ServiceID != "" ||
+		len(d.Operations) > 0 || len(d.Hosts) > 0 || len(d.Keys) > 0
+}
+
+// validateDashboardFileTree checks a declared tree (home-song-tree R1, R2).
+// It is shown only on the plugin's own Home, so the manifest must declare one,
+// and every sheet column it names must be one the Project shelf shows as a
+// column, declared by every Home the manifest declares. A page declared beside
+// it is checked by validateDashboard.
 func validateDashboardFileTree(c *SurfaceContribution) error {
 	const component = "dashboard"
-	dashboard := c.Dashboard
-	tree := dashboard.FileTree
-	if dashboard.Label != "" || dashboard.EntryAsset != "" || len(dashboard.Reads) > 0 || dashboard.ServiceID != "" ||
-		len(dashboard.Operations) > 0 || len(dashboard.Hosts) > 0 || len(dashboard.Keys) > 0 {
-		return contributionError(CodeContributionInvalid, component, "file_tree", "a file tree has no label, entry asset, data groups, operations, hosts or keys", nil)
-	}
+	tree := c.Dashboard.FileTree
 	if len(c.AssistantProgramHomes) == 0 {
 		return contributionError(CodeContributionInvalid, component, "file_tree", "a file tree is shown on the plugin's own Home, so the manifest must declare one", nil)
 	}

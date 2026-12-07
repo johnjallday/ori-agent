@@ -357,8 +357,9 @@ func (l *SurfaceLifecycle) registration(installed InstalledPlugin) (workspacesur
 	// uninstall unregister it with everything else at the exact same generation
 	// fence, and an unavailable plugin publishes it without a binding. A
 	// declared file tree registers nothing: Ori's Files view draws it, so there
-	// is no tab, frame or session to register.
-	if contribution.Dashboard != nil && !contribution.Dashboard.IsFileTree() {
+	// is no tab, frame or session to register. A page declared beside a tree
+	// registers exactly as a page alone does.
+	if contribution.Dashboard.HasPage() {
 		var service *dashboardService
 		if serviceID := contribution.Dashboard.ServiceID; serviceID != "" && unavailable == "" {
 			// A page that calls its plugin's own operations needs that

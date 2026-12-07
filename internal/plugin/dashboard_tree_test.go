@@ -65,7 +65,7 @@ func TestFileTreeParsesWithItsOwnFeatureAlone(t *testing.T) {
 		t.Fatal("the fixture should not need plugin_dashboard_v1")
 	}
 	tree := contribution.Dashboard.FileTree
-	if !contribution.Dashboard.IsFileTree() || !slices.Equal(tree.Labels(), []string{"Last saved", "Tempo", "Length", "Tracks"}) ||
+	if !contribution.Dashboard.HasFileTree() || contribution.Dashboard.HasPage() || !slices.Equal(tree.Labels(), []string{"Last saved", "Tempo", "Length", "Tracks"}) ||
 		tree.Sort == nil || tree.Sort.Column != TreeColumnLastSaved || tree.Sort.Direction != TreeSortDescending {
 		t.Fatalf("tree = %+v", tree)
 	}
@@ -128,8 +128,13 @@ func TestFileTreeRequiresItsHostFeature(t *testing.T) {
 	}
 }
 
-// R3: a tree combined with anything of a page is refused as contribution_invalid.
-func TestFileTreeRefusesEveryPageField(t *testing.T) {
+// R3, as it stands since a page may sit beside a tree: a tree with page fields
+// that make no page is malformed, whichever field it set. It is refused as
+// contribution_invalid, with or without the pair's feature, so a tree is never
+// quietly read as a tree alone and a release resolver never steps down from it
+// as a release that only needs a newer host. A whole page beside the tree is
+// the pair: TestAPageBesideAFileTreeRequiresAllThreeFeatures.
+func TestFileTreeWithPageFieldsThatMakeNoPageIsRefused(t *testing.T) {
 	for name, field := range map[string]func(map[string]any){
 		"label":       func(d map[string]any) { d["label"] = "Songs" },
 		"entry asset": func(d map[string]any) { d["entry_asset"] = "dashboard/index.html" },
@@ -144,7 +149,19 @@ func TestFileTreeRefusesEveryPageField(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			manifest := treeContributionJSON(t, func(_, _, dashboard map[string]any) { field(dashboard) })
 			if _, err := ParseSurfaceContribution(manifest); !ContributionErrorIs(err, CodeContributionInvalid) {
-				t.Fatalf("error = %v", err)
+				t.Fatalf("without the pair's feature: error = %v", err)
+			}
+			// Requiring every dashboard feature does not make half a page a page.
+			manifest = treeContributionJSON(t, func(root, _, dashboard map[string]any) {
+				field(dashboard)
+				root["requires_host_features"] = append(root["requires_host_features"].([]any),
+					HostFeaturePluginDashboardV1, HostFeaturePluginDashboardHostsV1,
+					HostFeaturePluginDashboardKeysV1, HostFeaturePluginDashboardPageAndTreeV1)
+			})
+			// The page's own checks refuse it then, each for what is missing;
+			// none of them is the code a resolver steps down from.
+			if _, err := ParseSurfaceContribution(manifest); err == nil || ContributionErrorIs(err, CodeHostFeatureUnsupported) {
+				t.Fatalf("with the pair's feature: error = %v", err)
 			}
 		})
 	}
@@ -258,7 +275,7 @@ func TestFileTreeExamplePluginValidates(t *testing.T) {
 		t.Fatalf("resolve example: %v", err)
 	}
 	contribution := descriptor.WorkspaceSurfaces
-	if contribution == nil || !contribution.Dashboard.IsFileTree() || len(contribution.Services) != 0 ||
+	if contribution == nil || !contribution.Dashboard.HasFileTree() || contribution.Dashboard.HasPage() || len(contribution.Services) != 0 ||
 		len(contribution.Capabilities) != 0 || len(contribution.AssistantProgramHomes) != 1 || len(descriptor.ResolvedBlueprints) != 0 {
 		t.Fatalf("example components = %+v", descriptor)
 	}
