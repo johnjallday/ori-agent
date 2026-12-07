@@ -100,8 +100,34 @@ test('parent handshake binds the exact frame window and forwards a declared requ
   });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].payload.operation_id, 'greeting.create');
+  assert.equal(calls[0].pressed, null, 'the browser said nothing of a press');
   assert.equal(posted.at(-1).message.type, 'ori.surface.response');
   assert.deepEqual(posted.at(-1).message.payload.result, { message: 'Hello, Ori.' });
+
+  // Whether the person had just pressed something in the frame is the
+  // browser's word, attached to the message event. A frame cannot say it for
+  // itself: nothing in the message it wrote is read for it.
+  const ask = (event, id) =>
+    bridge.receive({
+      source: frame,
+      data: envelope(bridge.bridgeId, 'ori.surface.operation.invoke', id, {
+        operation_id: 'greeting.create',
+        input: {},
+        pressed: true,
+        userActivation: { isActive: true }
+      }),
+      ...event
+    });
+  await ask({ userActivation: { isActive: true, hasBeenActive: true } }, 'request-2');
+  assert.equal(calls.at(-1).pressed, true);
+  await ask({ userActivation: { isActive: false, hasBeenActive: true } }, 'request-3');
+  assert.equal(calls.at(-1).pressed, false);
+  await ask({ userActivation: null }, 'request-4');
+  assert.equal(calls.at(-1).pressed, null, 'the frame’s bridge did not ask the browser to say');
+  await ask({}, 'request-5');
+  assert.equal(calls.at(-1).pressed, null, 'a browser that keeps no such record');
+  await ask({ userActivation: { isActive: 'yes' } }, 'request-6');
+  assert.equal(calls.at(-1).pressed, null);
 });
 
 test('parent bridge ignores source mismatches, unknown messages, and oversized payloads', async () => {

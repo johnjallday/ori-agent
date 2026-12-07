@@ -695,7 +695,12 @@ type workspacePageIdentity struct {
 	SongSetup bool
 	// FileTree is a Home whose Files tab is a declared tree: the page opens
 	// on Files. It comes from the declaration, never a plugin's name.
-	FileTree             bool
+	FileTree bool
+	// ProjectListEntry is a Home where a page of its own plugin stands in for
+	// Ori's button for the project list: the page is drawn without the button
+	// instead of learning so from the surface catalog, which waits for every
+	// station's status.
+	ProjectListEntry     bool
 	ManagerSetupRequired bool
 	GroupManagerSetup    bool
 }
@@ -723,6 +728,9 @@ func (s *Server) resolveWorkspacePageIdentity(slug string) (workspacePageIdentit
 		identity.ManagerSetupRequired = s.Handlers.Session.NeedsManagerSetupForVisit(ws)
 		identity.GroupManagerSetup = identity.ManagerSetupRequired && ws.Kind == "group"
 		identity.FileTree = s.Handlers.Session.HomeDeclaresFileTree(ws)
+	}
+	if s.Handlers != nil {
+		identity.ProjectListEntry = s.Handlers.WorkspaceSurfaces.HasProjectListEntry(context.Background(), ws)
 	}
 	return identity, nil
 }
@@ -1006,6 +1014,7 @@ func (s *Server) serveWorkspaceDetail(w http.ResponseWriter, r *http.Request, id
 	data.Extra["WorkspaceID"] = workspaceID
 	data.Extra["WorkspaceSlug"] = workspaceSlug
 	data.Extra["FileTree"] = identity.FileTree
+	data.Extra["ProjectListEntry"] = identity.ProjectListEntry
 	data.Extra["SongSetup"] = identity.SongSetup
 	if !findArrival(w, r, &data, workspaceID) {
 		return

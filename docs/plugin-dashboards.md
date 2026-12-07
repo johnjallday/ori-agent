@@ -28,7 +28,9 @@ A copyable example lives in
   views (Overview or Details, Map, Files, Tickets) and after the user's own
   Dashboard. It never becomes the view a workspace opens on (only a
   [declared file tree](#a-declared-file-tree), which Ori draws, can be what
-  its Home opens on). When a workspace
+  its Home opens on). On a Home it can be the one way into Ori's own project
+  list, in place of Ori's button
+  (see [One way into the list](#one-way-into-the-list)). When a workspace
   has more tabs than fit, plugin tabs move into a **More** menu; Ori's views
   never do.
 - **No background program needed.** A content-only plugin can have a page.
@@ -72,7 +74,7 @@ In `.ori-plugin/plugin.json`:
 | `label` | 1–40 characters of plain text. The tab's name. |
 | `entry_asset` | Safe relative path ending in `.html`, inside your plugin. |
 | `reads` | Data groups from the table below. Optional; a page may read nothing. |
-| `screens` | Optional: screens of Ori's own your page may ask Ori to show. Requires `plugin_dashboard_screens_v1` as well (see [Asking Ori to show its own screen](#asking-ori-to-show-its-own-screen)). |
+| `screens` | Optional: screens of Ori's own your page may ask Ori to show. Requires `plugin_dashboard_screens_v1` as well; `home.project_list` also requires `plugin_dashboard_list_screen_v1` and, on a Home your plugin declared, puts your tab in the place of Ori's own button for that list (see [Asking Ori to show its own screen](#asking-ori-to-show-its-own-screen)). |
 | `service_id`, `operations` | Optional, together: your page may call these operations of this service (see [Calling your own operations](#calling-your-own-operations)). |
 | `hosts` | Optional: up to 8 outside services your page may ask Ori to fetch from, each `{ "host": …, "reason": … }`. Requires `plugin_dashboard_hosts_v1` as well (see [Outside services](#outside-services)). |
 | `keys` | Optional: up to 4 keys the user gives Ori for those services, each sent to one of your `hosts` in one header. Requires `plugin_dashboard_keys_v1` as well (see [Keys](#keys)). |
@@ -223,7 +225,10 @@ names are whatever someone typed.
 
 Copy [`dashboard/ori-bridge.js`](../examples/plugins/dashboard-demo/dashboard/ori-bridge.js)
 from the example into your page's folder unchanged and load it before your own
-script. It gives you a global `Ori`:
+script. (A copy from before Ori's screens could be asked for lacks one line
+those asks need; see
+[What counts as a press](#asking-ori-to-show-its-own-screen).) It gives you a
+global `Ori`:
 
 ```js
 await Ori.whenReady();
@@ -343,6 +348,7 @@ changes something happens there, with Ori's own buttons and reviews.
 | Screen | Operation | Ori shows | The user sees |
 | --- | --- | --- | --- |
 | `home.project` | `home.project.show` | the Home's own list, opened at that project | A project — on a Home: Ori's own screen for the project you pick on the page |
+| `home.project_list` | `home.project_list.show` | the Home's own list itself, where many projects are tagged, grouped and set up at once | The project list — on a Home: Ori's own list of its projects, when you ask for it on the page. On this plugin's own Home, the page's tab takes the place of Ori's own button for that list |
 
 ```js
 button.addEventListener('click', async () => {
@@ -352,11 +358,14 @@ button.addEventListener('click', async () => {
     /* branch on error.code */
   }
 });
+manage.addEventListener('click', () => Ori.invoke('home.project_list.show', {}).catch(report));
 ```
 
-`id` is a project's `id` from `home.projects.list`, of the Home the tab is open
-on. It is the only input. The answer is `{ "id": "…" }`: that the project was
-found and Ori's screen was asked for. Your page learns nothing of what the
+For `home.project.show`, `id` is a project's `id` from `home.projects.list`, of
+the Home the tab is open on. It is the only input. The answer is
+`{ "id": "…" }`: that the project was found and Ori's screen was asked for.
+`home.project_list.show` takes `{}` and answers `{}`: the Home has a list and
+Ori's screen was asked for. Either way your page learns nothing of what the
 person does there. When they close Ori's screen, Ori tells your page it is in
 view again (`Ori.onVisibility` with `true`): read your lists again then, since
 they may have changed something.
@@ -367,20 +376,80 @@ Ori shows the screen only when all of these hold, and refuses otherwise:
 | --- | --- |
 | `screen_not_declared` | Your manifest did not list the screen. Nothing is looked up. |
 | `not_a_home` | The tab is open on a workspace that is not a Home. |
-| `project_not_found` | The Home's list does not hold that id: forgotten since you read the list, from another Home, or not an id of Ori's. |
+| `project_not_found` | `home.project.show`: the Home's list does not hold that id: forgotten since you read the list, from another Home, or not an id of Ori's. |
+| `list_not_started` | `home.project_list.show`: the Home has no project list yet (`home.projects.list` answers `initialized: false`). |
 | `tab_not_open` | Your tab is not the one on screen, or the browser tab is hidden. |
-| `press_required` | The person did not just press something on your page: the browser's focus is not in your page, or the press is no longer fresh. Call it from a click or key handler, not on load, on a timer, or when Ori tells you the page is in view. A press somewhere else in Ori does not count. |
+| `press_required` | The person did not just press something on your page: the browser's focus is not in your page, or there is no fresh press on it. Call it from a click or key handler, not on load, on a timer, or when Ori tells you the page is in view. A press somewhere else in Ori does not count. |
 | `screen_busy` | The person pressed, but Ori is already showing a dialog. A page cannot move a screen the person is in. |
 
 Ori checks them in that order, so a page that asks without a press is told
 `press_required` whatever else Ori is showing.
+
+**What counts as a press on your page.** The browser's focus must be in your
+page, and the press must be fresh (browsers count one for about five seconds).
+Whose press it was is the browser's word, not your page's:
+
+- A browser that records presses per frame (Chrome, Edge and the other
+  Chromium browsers) tells Ori with each message whether the person had just
+  pressed something **in your page**. `ori-bridge.js` asks it to
+  (`postMessage` with `includeUserActivation: true`). There a press on Ori's
+  own page never counts for yours, and a page whose bridge does not send the
+  record is refused, so keep the bridge file current.
+- Other browsers record a press for the whole window. There Ori cannot tell a
+  press in one of its own dialogs (the one that closes it, say) from a press on
+  your page, so for about five seconds after such a press your page is told
+  `press_required`. A person who closes Ori's screen and at once presses
+  another project on your page meets it; the next press works.
+
+Taking the focus for your page from a script does not help: it is the press
+that is checked.
+
+Ask once for each press. The browser keeps a press for those five seconds and
+does not tell Ori whether it has been used, so Ori cannot refuse a second ask
+made off the same press. A page that asks again as soon as Ori's screen closes
+would open it again until the press is five seconds old, and no longer. Ori's
+own screens show nothing of your page and tell it nothing, so there is nothing
+to gain by it.
 
 Declaring a screen needs its own host feature, `plugin_dashboard_screens_v1`,
 beside `plugin_dashboard_v1`. An Ori from before it refuses the feature's name,
 so its resolver steps down to your previous release; a manifest that declares a
 screen without requiring the feature is refused with
 `host_feature_unsupported`. An operation of your own may not be named
-`home.project.show`.
+`home.project.show` or `home.project_list.show`.
+
+### One way into the list
+
+Ori's own list of a Home's projects has a button of Ori's beside "Team and
+settings", named with the Home's words ("Songs 42"). A page that declares
+`home.project_list` is a list of the same projects with its own way into
+Ori's, so on a Home your plugin declared **Ori does not draw its button**: your
+tab is the one entry, and the install prompt says so. The rules:
+
+- It needs its own host feature, `plugin_dashboard_list_screen_v1`, beside
+  `plugin_dashboard_screens_v1`. An Ori that has screens but not this one
+  refuses the feature's name and steps down to your previous release.
+- Only the Home's own plugin takes the button's place: the plugin that
+  declared the Home. A plugin added to someone else's Home may declare the
+  screen and ask for the list, and Ori's button stays.
+- Ori's button is left out only while your tab is listed and available. Ori
+  decides that as it draws the workspace page, so the button never shows and
+  then leaves, and again each time it reads the workspace's tabs. With your
+  plugin turned off or removed the button is back as soon as Ori's page hears
+  of it (at once on this machine); for a page that became unavailable, at the
+  next read of the tabs. "Available" is Ori's listing, not a test that your
+  page loads: a page that is listed but fails to load leaves the Home with
+  links and the Map's folder card as its ways into the list.
+- Nothing else of Ori's changes. The list, its bulk tools and every review are
+  Ori's own; links to the list and to one project, and the Map's folder card,
+  still open it.
+- Give the person a visible control for it. Without one, the only way to tag,
+  group or set up many projects is gone from the Home's bar. Declare
+  `home.project` as well, so a project on your page leads to its own screen.
+- When your page's ask opens the list, the browser's focus leaves your page
+  for your tab in Ori's bar (the More menu's button in a narrow window, and
+  nowhere when neither is there), and it returns there, not into your page,
+  when the list closes. The next ask needs a new press on your page.
 
 ## Calling your own operations
 
@@ -594,7 +663,7 @@ HTML shows, so render a useful state before your script runs.
 | --- | --- |
 | `data_group_not_declared` | The page asked for a data group its manifest did not declare. Nothing was read. |
 | `not_a_home` | A Home group or a Home screen on a workspace that is not a Home. |
-| `screen_not_declared`, `project_not_found`, `screen_busy`, `press_required` | A screen of Ori's own was not shown (see [Asking Ori to show its own screen](#asking-ori-to-show-its-own-screen)). `tab_not_open` applies there too. |
+| `screen_not_declared`, `project_not_found`, `list_not_started`, `screen_busy`, `press_required` | A screen of Ori's own was not shown (see [Asking Ori to show its own screen](#asking-ori-to-show-its-own-screen)). `tab_not_open` applies there too. |
 | `operation_unknown` | No such operation for this page. |
 | `input_invalid` | The input did not match the operation's schema (including any extra field). |
 | `session_invalidated`, `session_unknown` | The page was closed by Ori (plugin disabled, updated, detached). Stop. |
@@ -666,4 +735,6 @@ and sending data with `POST`, `PUT` or `DELETE` are not available: a key goes
 in a header, and requests only read. Images from outside services (responses
 are text or JSON only) and opening links are not available either. A page
 cannot change a project, open its file or start a set-up itself: it asks Ori to
-show Ori's own screen for the project, and the person does those there.
+show Ori's own screen for the project, or Ori's own list for work on many, and
+the person does those there. A page cannot replace that list or its reviews; it
+can only stand in front of them.

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/johnjallday/ori-agent/internal/workspace"
 	"github.com/johnjallday/ori-agent/internal/workspacedashboard"
 	"github.com/johnjallday/ori-agent/internal/workspacesurface"
 )
@@ -271,8 +272,123 @@ func TestPluginDashboardCannotAskForAnUndeclaredScreen(t *testing.T) {
 	if code != http.StatusForbidden || refusal.Code != CodeScreenNotDeclared || strings.Contains(body, "output") {
 		t.Fatalf("undeclared screen = %d %s", code, body)
 	}
+	// Ori's own list is a screen like the other.
+	code, refusal, body = invokeDashboard(fixture, session.Session, workspacedashboard.OpHomeProjectListShow, `{}`)
+	if code != http.StatusForbidden || refusal.Code != CodeScreenNotDeclared || strings.Contains(body, "output") {
+		t.Fatalf("undeclared list screen = %d %s", code, body)
+	}
 	if len(runtime.calls) != 0 {
 		t.Fatalf("an undeclared screen reached the runtime: %v", runtime.calls)
+	}
+}
+
+// The catalog marks the one page that stands in for Ori's own project-list
+// button: a plugin dashboard that declared the list screen, on a Home whose
+// provider is that plugin. Another plugin's page on the Home, the same page
+// off a Home, and the owner's own dashboard are not marked, so no plugin can
+// take the button away from a Home that is not its own. The workspace page is
+// marked from the same rule without asking any surface for its status.
+func TestCatalogMarksThePageThatStandsInForTheProjectList(t *testing.T) {
+	fixture := pluginDashboardFixture(t)
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "index.html"), []byte("<!doctype html>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const owner = "songs-demo"
+	screenIDs, operations := workspacedashboard.OperationsForScreens([]string{workspacedashboard.ScreenHomeProjectList, workspacedashboard.ScreenHomeProject})
+	groupIDs, groupOperations := workspacedashboard.OperationsForGroups([]string{workspacedashboard.GroupHomeProjects})
+	for id, operation := range groupOperations {
+		operations[id] = operation
+	}
+	surface := workspacesurface.Surface{
+		ID: "main", Label: "Songs", Icon: workspacesurface.Icon{Kind: "host", Value: "grid"},
+		Placement: workspacesurface.PlacementWorkspaceView, Modal: workspacesurface.Modal{Width: 1200, Height: 800},
+		Polling:      workspacesurface.Polling{MapSeconds: 60, OpenSeconds: 60},
+		OperationIDs: append(groupIDs, screenIDs...),
+	}
+	err := fixture.registry.RegisterTrusted(workspacesurface.Registration{
+		Owner: workspacesurface.Owner{Kind: workspacesurface.OwnerPlugin, ID: owner, Version: "0.1.0", Generation: 1, ProtocolMin: 1, ProtocolMax: 1},
+		Capabilities: []workspacesurface.Capability{{
+			ID: "dashboard", Version: 1, Display: workspacesurface.Display{Name: "Songs"},
+			Surfaces: []workspacesurface.Surface{surface},
+		}},
+		Bindings: []workspacesurface.Binding{{
+			CapabilityID: "dashboard", SurfaceID: "main", AssetRoot: root, AssetVersion: "plugin-v1",
+			EntryAsset: "index.html", Operations: operations, Runtime: &dashboardDataRuntime{},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	songsKey := "plugin:" + owner + ":dashboard:main"
+	attached := fixture.handler.attachments.(attachmentSet)
+	attached.values[fixture.workspaceID+"\x00"+songsKey] = true
+
+	ws, err := fixture.handler.workspaces.Get(fixture.workspaceID)
+	if err != nil || ws == nil {
+		t.Fatalf("fixture workspace: %v", err)
+	}
+	marked := func() bool {
+		t.Helper()
+		songs := catalogEntry(fixture.catalogFor(t, fixture.workspaceID), songsKey)
+		if songs == nil || !songs.Available {
+			t.Fatalf("the page with the list screen is not listed: %+v", songs)
+		}
+		return songs.ProjectListEntry
+	}
+	onPage := func() bool { return fixture.handler.HasProjectListEntry(context.Background(), ws) }
+
+	// Not a Home: the page is listed, and nothing stands in for a button.
+	if marked() || onPage() {
+		t.Fatal("a page stands in for the list on a workspace that is not a Home")
+	}
+
+	// A Home some other plugin declared: this page is a guest there.
+	ws.SetAssistantProgramState(&workspace.AssistantProgramState{Key: workspace.AssistantProgramKey{PluginID: "another-home"}})
+	if marked() || onPage() {
+		t.Fatal("a guest plugin's page took the Home's button")
+	}
+
+	// The Home's own plugin: its page stands in, named whatever its case.
+	ws.SetAssistantProgramState(&workspace.AssistantProgramState{Key: workspace.AssistantProgramKey{PluginID: "Songs-Demo"}})
+	if !marked() || !onPage() {
+		t.Fatal("the Home plugin's page does not stand in for the list")
+	}
+	catalog := fixture.catalogFor(t, fixture.workspaceID)
+	for _, key := range []string{pluginDashboardKey, stubDashboardKey} {
+		entry := catalogEntry(catalog, key)
+		if entry == nil || entry.ProjectListEntry {
+			t.Fatalf("%s stands in for a list it never declared: %+v", key, entry)
+		}
+		encoded, err := json.Marshal(entry)
+		if err != nil || strings.Contains(string(encoded), `"project_list_entry"`) {
+			t.Fatalf("%s sends the mark: %s, %v", key, encoded, err)
+		}
+	}
+
+	// A provider recorded by a reviewed conversion wins over the key.
+	ws.SetAssistantProgramState(&workspace.AssistantProgramState{
+		Key:          workspace.AssistantProgramKey{PluginID: "another-home"},
+		HomeProvider: &workspace.AssistantProgramHomeOwner{PluginID: owner},
+	})
+	if !marked() || !onPage() {
+		t.Fatal("the Home provider's page does not stand in for the list")
+	}
+
+	// Detached from this workspace, the page marks nothing.
+	delete(attached.values, fixture.workspaceID+"\x00"+songsKey)
+	if onPage() {
+		t.Fatal("a page that is not attached marks the workspace page")
+	}
+
+	// Only a plugin's own page counts: the same operation ids on any other
+	// surface are not read as screens.
+	other := workspacesurface.RegisteredSurface{
+		Owner:   workspacesurface.Owner{Kind: workspacesurface.OwnerUser, ID: owner},
+		Surface: workspacesurface.Surface{Placement: workspacesurface.PlacementWorkspaceView, OperationIDs: screenIDs},
+	}
+	if got := declaredScreens(other); got != nil || standsInForProjectList(ws, other) {
+		t.Fatalf("a user dashboard was given screens: %v", got)
 	}
 }
 

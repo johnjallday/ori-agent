@@ -200,21 +200,48 @@ needs no service. The rest of this section is the page.
   `home.labels`; the feature without the read is a change beyond guidance and
   is refused.
 - `screens` lists screens of the host's own from the closed vocabulary in
-  `internal/workspacedashboard/screens.go` (`home.project`). Each grants one
-  read-only operation (`home.project.show`, input `{ "id" }`, output
-  `{ "id" }`) through which the page asks the host to show that screen. A
-  manifest that declares any MUST require `plugin_dashboard_screens_v1`; one
-  that does not is refused with `host_feature_unsupported`. Unknown or
-  repeated screens are refused. The broker only confirms the project is in the
-  Home's own list (`project_not_found` otherwise, `not_a_home` off a Home).
+  `internal/workspacedashboard/screens.go` (`home.project`,
+  `home.project_list`). Each grants one read-only operation
+  (`home.project.show`, input `{ "id" }`, output `{ "id" }`;
+  `home.project_list.show`, input `{}`, output `{}`) through which the page
+  asks the host to show that screen. A manifest that declares any MUST require
+  `plugin_dashboard_screens_v1`, and one that declares `home.project_list`
+  MUST also require `plugin_dashboard_list_screen_v1`; one that does not is
+  refused with `host_feature_unsupported`. Unknown or repeated screens are
+  refused. The broker only confirms the project is in the Home's own list
+  (`project_not_found` otherwise), or that the Home has a list
+  (`list_not_started` otherwise); both answer `not_a_home` off a Home. A
+  dashboard that declares `home.project_list` and whose plugin is the Home's
+  provider stands in for the host's own button for that list; a dashboard of
+  any other plugin on the Home does not. The host decides this, never the
+  page: it marks the workspace page as it renders it
+  (`data-project-list-entry`, without asking any surface for its status) and
+  that dashboard's entry in the surface catalog (`project_list_entry`). While
+  the marked dashboard is available, the workspace page MUST NOT draw the
+  host's own button for the list; it MUST NOT hold the button back on any
+  other Home while the catalog loads; it MUST draw it again once the catalog
+  no longer lists that dashboard as available; and it MUST keep every other
+  way into the list working. Before the list opens for a page's ask the host
+  MUST move focus out of the page's frame (to that page's tab), so the browser
+  returns it there, not to the frame, when the list closes or steps aside.
   The surface host then opens its own screen, and MUST do so only for the
   dashboard on screen in a visible browser tab; only while the browser's
-  focus is in that page's frame and, where the browser reports user
-  activation, while it is active (`press_required` otherwise: activation
-  alone is window-wide and would count a press made anywhere in the host);
-  and only with no dialog open, the song list stepping aside for a review
-  included (`screen_busy`). The press is checked before the dialogs, and both
-  are checked again when the broker has answered. A plugin operation
+  focus is in that page's frame and the person has just pressed something in
+  it (`press_required` otherwise); and only with no dialog open, the song list
+  stepping aside for a review included (`screen_busy`). Focus alone is not a
+  press: a frame can take it for itself. Where the browser attaches the
+  sender's user activation to a message (`MessageEvent.userActivation`, which
+  the page's bridge asks for with `includeUserActivation`), the host MUST
+  require it to be active and MUST refuse a message without it: that record is
+  the frame's own, which a press on the host's page does not set. Elsewhere
+  the window's activation is all there is, and a press anywhere sets it, so
+  the host MUST also refuse while a press made in one of its own dialogs is
+  still fresh (five seconds): otherwise the press that closes the list would
+  let the page reopen it. The browser does not say whether a press has been
+  used: for as long as it keeps one (five seconds), a page can be heard more
+  than once off the same press, and that is the bound, not one screen per
+  press. The press is checked before the dialogs; focus and
+  dialogs are checked again when the broker has answered. A plugin operation
   registered under a screen's operation id MUST be dropped. The page
   MUST NOT be told anything but the id it named, and nothing it sends is shown
   on that screen. When the person closes the screen, the surface host sends
@@ -869,8 +896,9 @@ is read) and `not_a_home` (409, a Home-only group on a workspace that is not a
 Home). Only host runtimes produce a coded refusal; a plugin service cannot.
 
 A dashboard's screen ask adds `screen_not_declared` (403, the page asked for a
-screen its manifest did not declare; nothing is looked up) and
-`project_not_found` (409). The surface host answers `tab_not_open`,
+screen its manifest did not declare; nothing is looked up),
+`project_not_found` (409) and `list_not_started` (409). The surface host
+answers `tab_not_open`,
 `screen_busy` and `press_required` itself, without a broker request.
 
 A dashboard's `outside.fetch` adds `host_not_declared` (403 when the page

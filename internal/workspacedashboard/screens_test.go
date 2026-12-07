@@ -48,6 +48,15 @@ func TestScreensGrantOneReadOnlyOperationEach(t *testing.T) {
 	if !slices.Equal(ids, []string{OpHomeProjectShow}) || len(policies) != 1 || policies[OpHomeProjectShow].ID != OpHomeProjectShow {
 		t.Fatalf("OperationsForScreens = %v %v", ids, policies)
 	}
+	// Each screen grants its own operation and no other screen's.
+	ids, policies = OperationsForScreens([]string{ScreenHomeProjectList})
+	if !slices.Equal(ids, []string{OpHomeProjectListShow}) || len(policies) != 1 || policies[OpHomeProjectListShow].ID != OpHomeProjectListShow {
+		t.Fatalf("OperationsForScreens(list) = %v %v", ids, policies)
+	}
+	ids, _ = OperationsForScreens([]string{ScreenHomeProjectList, ScreenHomeProject})
+	if !slices.Equal(ids, []string{OpHomeProjectListShow, OpHomeProjectShow}) {
+		t.Fatalf("OperationsForScreens keeps declaration order: %v", ids)
+	}
 	if ids, policies := OperationsForScreens(nil); len(ids) != 0 || len(policies) != 0 {
 		t.Fatalf("no screens granted %v", ids)
 	}
@@ -142,6 +151,87 @@ func TestShowingAProjectIsRefusedOffAHome(t *testing.T) {
 	}
 	if len(reader.asked) != 0 {
 		t.Fatalf("a project was looked up off a Home: %v", reader.asked)
+	}
+}
+
+// The ask for Ori's own list takes nothing at all: no project, no workspace,
+// no Home, no paging.
+func TestShowingTheProjectListTakesNoInput(t *testing.T) {
+	operation := allOperations()[OpHomeProjectListShow]
+	if err := workspacesurface.ValidateOperationInput(operation, json.RawMessage(`{}`)); err != nil {
+		t.Fatalf("empty input refused: %v", err)
+	}
+	for _, invalid := range []string{
+		`{"id":"song-1"}`, `{"workspace_id":"other"}`, `{"home":"other"}`, `{"limit":5}`, `{"tab":"sessions"}`, `[]`, `"list"`,
+	} {
+		if err := workspacesurface.ValidateOperationInput(operation, json.RawMessage(invalid)); err == nil {
+			t.Fatalf("input %s was accepted", invalid)
+		}
+	}
+}
+
+// The ask answers nothing but that it was taken, and only on a Home that has a
+// project list of Ori's to show. It reads one row at most, whatever the list
+// holds, and tells the page nothing of it.
+func TestShowingTheProjectListAnswersOnlyThatTheHomeHasOne(t *testing.T) {
+	reader := &fakeHomeReader{projects: HomeProjectsPage{
+		Initialized: true,
+		Projects:    []HomeProject{{ID: "song-1", Name: "Kept quiet"}},
+		NextCursor:  "more",
+	}}
+	runtime := NewRuntime(homeFixture(), nil, nil)
+	runtime.SetHomeReader(reader)
+	output, err := invokeHome(t, runtime, "home-1", OpHomeProjectListShow, `{}`)
+	if err != nil || string(output) != `{}` {
+		t.Fatalf("show list = %s, %v", output, err)
+	}
+	if !slices.Equal(reader.pages, []HomePage{{Limit: 1}}) || len(reader.asked) != 0 {
+		t.Fatalf("the list was read as %+v, projects asked %v", reader.pages, reader.asked)
+	}
+	// A started list with nothing in it is still a list.
+	reader.projects = HomeProjectsPage{Initialized: true}
+	if output, err := invokeHome(t, runtime, "home-1", OpHomeProjectListShow, `{}`); err != nil || string(output) != `{}` {
+		t.Fatalf("show empty list = %s, %v", output, err)
+	}
+
+	notStarted := func(runtime *Runtime) {
+		t.Helper()
+		_, err := invokeHome(t, runtime, "home-1", OpHomeProjectListShow, `{}`)
+		var refusal *workspacesurface.OperationRefusal
+		if !errors.As(err, &refusal) || refusal.Code != CodeListNotStarted {
+			t.Fatalf("show list error = %v", err)
+		}
+		if code, message, ok := refusal.Public(); !ok || code != CodeListNotStarted || message == "" {
+			t.Fatalf("refusal is not publishable: %+v", refusal)
+		}
+	}
+	reader.projects = HomeProjectsPage{}
+	notStarted(runtime)
+	// A Home with nothing to ask has no list either.
+	notStarted(NewRuntime(homeFixture(), nil, nil))
+}
+
+// Off a Home the list ask is the fixed not_a_home refusal, with nothing read;
+// and a list that cannot be read is a failure, not "no list yet".
+func TestShowingTheProjectListIsRefusedOffAHomeAndFailsWhenUnreadable(t *testing.T) {
+	reader := &fakeHomeReader{projects: HomeProjectsPage{Initialized: true}}
+	runtime := NewRuntime(homeFixture(), nil, nil)
+	runtime.SetHomeReader(reader)
+	for _, workspaceID := range []string{"plain", "project-a"} {
+		_, err := invokeHome(t, runtime, workspaceID, OpHomeProjectListShow, `{}`)
+		var refusal *workspacesurface.OperationRefusal
+		if !errors.As(err, &refusal) || refusal.Code != CodeNotAHome {
+			t.Fatalf("show list on %s error = %v", workspaceID, err)
+		}
+	}
+	if len(reader.pages) != 0 {
+		t.Fatalf("a list was read off a Home: %+v", reader.pages)
+	}
+	reader.err = errors.New("mirror diverged")
+	_, err := invokeHome(t, runtime, "home-1", OpHomeProjectListShow, `{}`)
+	var refusal *workspacesurface.OperationRefusal
+	if err == nil || errors.As(err, &refusal) {
+		t.Fatalf("show list with an unreadable list = %v", err)
 	}
 }
 

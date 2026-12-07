@@ -75,6 +75,18 @@ function secureToken(cryptoImpl = globalThis.crypto) {
   return Array.from(bytes, value => value.toString(16).padStart(2, '0')).join('');
 }
 
+/**
+ * What the browser says of the frame at the moment it posted: whether the
+ * person had just pressed something in it. A browser that records this per
+ * frame attaches it to the message when the frame's bridge asks it to
+ * (`includeUserActivation`); it is the browser's word, never the frame's.
+ * null when the browser does not say or the frame did not ask.
+ */
+function senderPressed(event) {
+  const activation = event?.userActivation;
+  return activation && typeof activation.isActive === 'boolean' ? activation.isActive : null;
+}
+
 export class ParentSurfaceBridge {
   constructor(options = {}) {
     if (!options.frameWindow || typeof options.frameWindow.postMessage !== 'function') {
@@ -141,7 +153,8 @@ export class ParentSurfaceBridge {
       response = await this.onRequest({
         type: message.type,
         requestId: message.request_id,
-        payload: message.payload
+        payload: message.payload,
+        pressed: senderPressed(event)
       });
     } catch (_err) {
       response = {

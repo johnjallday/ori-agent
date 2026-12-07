@@ -64,6 +64,133 @@ func TestDashboardScreensRequireTheirFeature(t *testing.T) {
 	}
 }
 
+// listScreenManifest is that page asking for Ori's own list of the Home's
+// projects as well, with the features it was told to require.
+func listScreenManifest(features ...string) []byte {
+	return screensManifest(false, func(d map[string]any) {
+		d["dashboard"].(map[string]any)["screens"] = []string{workspacedashboard.ScreenHomeProject, workspacedashboard.ScreenHomeProjectList}
+		d["requires_host_features"] = features
+	})
+}
+
+// Ori's own project list is the one screen with a host feature of its own: a
+// page that declares it takes the place of Ori's button for that list. An Ori
+// that knows screens but not this one would call it an unknown screen, an
+// invalid manifest, so a release must require the feature; a host without it
+// refuses the feature's name and its resolver steps down.
+func TestTheProjectListScreenRequiresItsOwnFeature(t *testing.T) {
+	if !slices.Contains(HostFeatures(), HostFeaturePluginDashboardListScreenV1) {
+		t.Fatal("this build does not advertise the feature")
+	}
+	if last := HostFeatures()[len(HostFeatures())-1]; last != HostFeaturePluginDashboardListScreenV1 {
+		t.Fatalf("the newest feature is %q", last)
+	}
+	// With the screens feature alone the refusal names the missing one.
+	_, err := ParseSurfaceContribution(listScreenManifest(HostFeaturePluginDashboardV1, HostFeaturePluginDashboardScreensV1))
+	if !ContributionErrorIs(err, CodeHostFeatureUnsupported) || !strings.Contains(err.Error(), HostFeaturePluginDashboardListScreenV1) {
+		t.Fatalf("without the list feature: error = %v", err)
+	}
+	// With its own feature but not the screens one, that one is named first.
+	_, err = ParseSurfaceContribution(listScreenManifest(HostFeaturePluginDashboardV1, HostFeaturePluginDashboardListScreenV1))
+	if !ContributionErrorIs(err, CodeHostFeatureUnsupported) || !strings.Contains(err.Error(), HostFeaturePluginDashboardScreensV1) {
+		t.Fatalf("without the screens feature: error = %v", err)
+	}
+	contribution, err := ParseSurfaceContribution(listScreenManifest(
+		HostFeaturePluginDashboardV1, HostFeaturePluginDashboardScreensV1, HostFeaturePluginDashboardListScreenV1))
+	if err != nil {
+		t.Fatalf("with both features: %v", err)
+	}
+	if !contribution.Dashboard.AsksForProjectList() {
+		t.Fatalf("screens = %v", contribution.Dashboard.Screens)
+	}
+	// One project's screen alone needs no more than it did, and the feature
+	// alone asks for nothing.
+	plain, err := ParseSurfaceContribution(screensManifest(true, nil))
+	if err != nil || plain.Dashboard.AsksForProjectList() {
+		t.Fatalf("one project's screen: asks for the list = %v, err = %v", plain.Dashboard.AsksForProjectList(), err)
+	}
+	if _, err := ParseSurfaceContribution(screensManifest(false, func(d map[string]any) {
+		d["requires_host_features"] = []string{HostFeaturePluginDashboardV1, HostFeaturePluginDashboardScreensV1, HostFeaturePluginDashboardListScreenV1}
+	})); err != nil {
+		t.Fatalf("the list feature without the list screen: %v", err)
+	}
+	var none *ContributedDashboard
+	if none.AsksForProjectList() {
+		t.Fatal("no dashboard asks for the list")
+	}
+}
+
+// The list screen is granted and disclosed like any other, and the owner is
+// told what else it means: on the plugin's own Home, the page's tab takes the
+// place of Ori's own button.
+func TestTheProjectListScreenIsGrantedAndDisclosed(t *testing.T) {
+	contribution, err := ParseSurfaceContribution(listScreenManifest(
+		HostFeaturePluginDashboardV1, HostFeaturePluginDashboardScreensV1, HostFeaturePluginDashboardListScreenV1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed := installedDashboardPlugin(t, true)
+	installed.WorkspaceSurfaces = contribution
+	registry := workspacesurface.NewRegistry()
+	lifecycle := NewSurfaceLifecycle(registry, nil)
+	data := &recordingDataRuntime{}
+	lifecycle.SetDashboardDataRuntime(data)
+	if err := lifecycle.RegisterInstalled(installed); err != nil {
+		t.Fatal(err)
+	}
+	surface, _ := registry.Surface(DashboardKey("dashboard-demo"))
+	want := []string{workspacedashboard.OpHomeProjectsList, workspacedashboard.OpHomeProjectShow, workspacedashboard.OpHomeProjectListShow}
+	if !slices.Equal(surface.Surface.OperationIDs, want) || surface.Surface.ConfirmationEnabled {
+		t.Fatalf("surface operations = %v confirmation=%v", surface.Surface.OperationIDs, surface.Surface.ConfirmationEnabled)
+	}
+	binding, bound := registry.Binding(surface.Key)
+	if !bound {
+		t.Fatal("the dashboard has no binding")
+	}
+	operation, ok := binding.Operations[workspacedashboard.OpHomeProjectListShow]
+	if !ok || operation.Policy != workspacesurface.PolicyReadOnly {
+		t.Fatalf("list operation = %+v (bound %v)", operation, ok)
+	}
+	if _, err := binding.Runtime.Invoke(t.Context(), workspacesurface.Invocation{Operation: workspacedashboard.OpHomeProjectListShow}); err != nil || data.calls != 1 {
+		t.Fatalf("list ask: calls=%d err=%v", data.calls, err)
+	}
+
+	disclosure := BuildDashboardDisclosure(contribution)
+	if disclosure == nil || len(disclosure.Screens) != 2 {
+		t.Fatalf("disclosure = %+v", disclosure)
+	}
+	list := disclosure.Screens[1]
+	if list.ID != workspacedashboard.ScreenHomeProjectList || list.Label != "The project list" ||
+		!strings.Contains(list.Detail, "On this plugin's own Home, the page's tab takes the place of Ori's own button for that list") {
+		t.Fatalf("list disclosure = %+v", list)
+	}
+	report := TrustReport{Name: "dashboard-demo", Dashboard: disclosure}.String()
+	for _, line := range []string{
+		"      - A project — on a Home: Ori's own screen for the project you pick on the page\n",
+		"      - The project list — on a Home: Ori's own list of its projects, when you ask for it on the page. On this plugin's own Home, the page's tab takes the place of Ori's own button for that list\n",
+		"      " + DashboardScreensNotice + "\n",
+	} {
+		if !strings.Contains(report, line) {
+			t.Fatalf("the install prompt does not say %q:\n%s", line, report)
+		}
+	}
+	// A plugin operation may not wear the list ask's id either, at install or
+	// in an older record.
+	owned := &SurfaceContribution{
+		Services: []ContributedService{{ID: "svc", Operations: []ContributedOperation{{ID: workspacedashboard.OpHomeProjectListShow}}}},
+		Dashboard: &ContributedDashboard{
+			Label: "Songs", EntryAsset: "dashboard/index.html",
+			ServiceID: "svc", Operations: []string{workspacedashboard.OpHomeProjectListShow},
+		},
+	}
+	if err := validateDashboard(owned); !ContributionErrorIs(err, CodeComponentDuplicate) {
+		t.Fatalf("a plugin operation named like the list ask: error = %v", err)
+	}
+	if kept := dashboardPluginOperations(owned.Dashboard); len(kept) != 0 {
+		t.Fatalf("an older record keeps %v", kept)
+	}
+}
+
 // The vocabulary is closed: an unknown screen, a screen listed twice, and a
 // plugin operation named like a screen's are each refused.
 func TestDashboardScreensAreAClosedList(t *testing.T) {
