@@ -439,6 +439,9 @@ func (b *ServerBuilder) initializeDailyBrief() {
 	}
 	capabilities := personalassistant.NewCapabilityService(b.personalAssistantService, b.workspaceStore, emailCapability)
 	capabilities.SetBackupReader(dailyBriefBackupSource{reader: b.backupRecoveryService}, workspaceSource)
+	if b.calendarOpsHandler != nil {
+		capabilities.SetCalendarReader(calendarCapabilitySource{handler: b.calendarOpsHandler})
+	}
 	b.personalAssistantHandler.SetCapabilityService(capabilities)
 	b.personalAssistantHandler.SetSpecialistOfferService(
 		personalassistant.NewSpecialistOfferService(b.personalAssistantStore),

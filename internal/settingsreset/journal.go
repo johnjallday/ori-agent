@@ -300,10 +300,16 @@ func validateJournal(j *journal) error {
 // before the kind existed simply lacks it, and lacking it only ever means less
 // is removed.
 func optionalTargetKinds(id CategoryID) []string {
-	if id == CategoryAgents {
+	switch id {
+	case CategoryAgents:
 		return []string{"agent_state"}
+	case CategoryIntegrations:
+		// Each user's connection to the calendars on this Mac, added after
+		// receipts of this category were first written.
+		return []string{"mac_calendar_connections"}
+	default:
+		return nil
 	}
-	return nil
 }
 
 func targetKinds(id CategoryID) []string {

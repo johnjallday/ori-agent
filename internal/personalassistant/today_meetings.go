@@ -54,8 +54,14 @@ const (
 // TodayMeetingsRead is one bounded read of today's meetings. It carries no
 // description, attendee, or link: the reader never has them to give.
 type TodayMeetingsRead struct {
-	State         string
-	SetupState    string
+	State      string
+	SetupState string
+	// Source is where the calendar comes from: CalendarSourceCalendarOps,
+	// CalendarSourceMac, or empty when nothing is connected.
+	Source string
+	// MacOffered: nothing is connected and the calendars on this Mac can be
+	// connected here.
+	MacOffered    bool
 	WorkspaceID   string
 	WorkspaceSlug string
 	WorkspaceName string
@@ -137,7 +143,8 @@ func (s *TodayService) loadMeetings(ctx context.Context, userID string, relation
 		fallbackTZ = relationship.DailyBrief.Timezone
 	}
 	read, err := s.meetings.TodayMeetings(ctx, strings.TrimSpace(userID), fallbackTZ)
-	projection, grounded := todayMeetingsProjection(read, err, slices.Contains(relationship.FocusAreas, FocusPrepareForMeetings), now)
+	stationRoute := calendarStationRoute(out.HQWorkspaceSlug)
+	projection, grounded := todayMeetingsProjection(read, err, slices.Contains(relationship.FocusAreas, FocusPrepareForMeetings), now, stationRoute)
 	out.Meetings = projection
 
 	event := EventData{State: read.State}
@@ -152,10 +159,24 @@ func (s *TodayService) loadMeetings(ctx context.Context, userID string, relation
 	return grounded
 }
 
+// todayMeetingsMacSetupCopy says what a Mac connection needs, in the station's
+// words (FR31-FR36), so Today and the station agree (success metric 6).
+var todayMeetingsMacSetupCopy = map[string]string{
+	"access_denied":     "Calendar access is off for Ori",
+	"access_restricted": "Calendar access is not allowed on this Mac",
+	"access_add_only":   "Ori needs full calendar access",
+	"access_not_asked":  "Ori needs calendar access again",
+	"no_calendars":      "No calendars found on this Mac",
+	"calendars_gone":    "Choose your calendars again",
+}
+
 // todayMeetingsProjection maps one read to Today's section. Presence rules:
 // not connected is shown only as a nudge to users who asked to be prepared for
 // meetings, needs-setup is always shown, and neither makes Today "partial".
-func todayMeetingsProjection(read TodayMeetingsRead, err error, wantsMeetings bool, now time.Time) (*TodayMeetingsProjection, map[string]TodayItem) {
+// stationRoute opens the HQ's Calendar station: a Mac connection's meetings
+// and every Mac state link there, and so does the not-connected nudge where
+// the calendars on this Mac can be connected (FR39, FR48).
+func todayMeetingsProjection(read TodayMeetingsRead, err error, wantsMeetings bool, now time.Time, stationRoute string) (*TodayMeetingsProjection, map[string]TodayItem) {
 	if err != nil {
 		reason := "read_failed"
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -163,27 +184,45 @@ func todayMeetingsProjection(read TodayMeetingsRead, err error, wantsMeetings bo
 		}
 		return &TodayMeetingsProjection{Health: todayUnavailable(reason), State: todayMeetingsUnavailable, Items: []TodayItem{}}, nil
 	}
+	mac := read.Source == CalendarSourceMac
 	slug := strings.TrimSpace(read.WorkspaceSlug)
 	consoleRoute := ""
-	if todaySafeSlug.MatchString(slug) {
+	switch {
+	case mac:
+		// No workspace and no console: the station is where the calendar is.
+		consoleRoute, slug = stationRoute, ""
+	case todaySafeSlug.MatchString(slug):
 		consoleRoute = "/workspaces/" + url.PathEscape(slug) + "?panel=calendar"
 	}
 
 	switch read.State {
 	case TodayMeetingsNeedsSetup:
+		label := todayMeetingsSetupCopy
+		if mac {
+			label = todayMeetingsMacSetupCopy[read.SetupState]
+			if label == "" {
+				label = "Check your calendar"
+			}
+		}
 		return &TodayMeetingsProjection{
 			Health: TodaySourceHealth{Status: TodaySectionHealthyEmpty, Reason: "connection_not_ready"},
 			State:  TodayMeetingsNeedsSetup, WorkspaceName: truncateRunes(read.WorkspaceName, 100),
-			SetupRoute: consoleRoute, SetupLabel: todayMeetingsSetupCopy, Items: []TodayItem{},
+			SetupRoute: consoleRoute, SetupLabel: label, Items: []TodayItem{},
 		}, nil
 	case TodayMeetingsReady:
 	default:
 		if !wantsMeetings {
 			return nil, nil
 		}
+		// With no Personal HQ there is no station: the door leads where it
+		// always did.
+		setupRoute := progression.CalendarOpsCreateURL
+		if read.MacOffered && stationRoute != "/" {
+			setupRoute = stationRoute
+		}
 		return &TodayMeetingsProjection{
 			Health: TodaySourceHealth{Status: TodaySectionHealthyEmpty, Reason: "not_connected"},
-			State:  TodayMeetingsNotConnected, SetupRoute: progression.CalendarOpsCreateURL,
+			State:  TodayMeetingsNotConnected, SetupRoute: setupRoute,
 			SetupLabel: todayMeetingsConnect, Items: []TodayItem{},
 		}, nil
 	}
@@ -242,14 +281,18 @@ func todayMeetingItem(meeting TodayMeeting, read TodayMeetingsRead, slug, consol
 		detail += " · " + location
 	}
 
+	mac := read.Source == CalendarSourceMac
 	needsPrep := false
 	state := ""
-	switch meeting.PrepStatus {
-	case todayMeetingPrepReady:
+	switch {
+	case mac:
+		// Meeting prep belongs to Calendar Ops; a Mac connection has no prep
+		// status and no prep action (FR38).
+	case meeting.PrepStatus == todayMeetingPrepReady:
 		state = TodayMeetingPrepReady
-	case todayMeetingPrepPending:
+	case meeting.PrepStatus == todayMeetingPrepPending:
 		state = TodayMeetingPrepPending
-	case "", todayMeetingPrepStale, todayMeetingPrepFailed:
+	case meeting.PrepStatus == "", meeting.PrepStatus == todayMeetingPrepStale, meeting.PrepStatus == todayMeetingPrepFailed:
 		needsPrep = !meeting.Private && !meeting.AllDay && end.After(now)
 		if needsPrep {
 			state = TodayMeetingNeedsPrep
@@ -263,7 +306,11 @@ func todayMeetingItem(meeting TodayMeeting, read TodayMeetingsRead, slug, consol
 	}
 
 	route := ""
-	if consoleRoute != "" {
+	switch {
+	case mac:
+		// The station has no page per meeting: it opens on today.
+		route = consoleRoute
+	case consoleRoute != "":
 		values := url.Values{}
 		values.Set("panel", "calendar")
 		values.Set("event", meeting.ID)

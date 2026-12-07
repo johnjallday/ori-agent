@@ -13,6 +13,9 @@
 /api/agents/x/avatar
 /api/agents/x/reveal
 /api/api-key
+/api/calendar-ops/home-portal-summary
+/api/calendar-ops/mac-calendars
+/api/calendar-ops/mac-connection
 /api/chat
 /api/chat/model
 /api/chat/send

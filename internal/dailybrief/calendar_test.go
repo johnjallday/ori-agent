@@ -65,6 +65,18 @@ func TestBuildSnapshot_CalendarHealthyMeetingsNoGap(t *testing.T) {
 	}
 }
 
+// A meeting read from the calendars on this Mac has no Calendar Ops workspace:
+// its ref carries the connection's source ID and no slug, and the brief keeps
+// it like any other meeting.
+func TestBuildSnapshot_CalendarKeepsAMeetingWhoseSourceHasNoWorkspace(t *testing.T) {
+	evt := calendarEvent("standup", briefDay.Add(2*time.Hour), 15*time.Minute)
+	evt.Ref.WorkspaceID, evt.Ref.WorkspaceSlug = "mac-calendars", ""
+	snap := BuildSnapshot(context.Background(), calendarSources(fakeCalendar{events: []CalendarEventSnapshot{evt}}), Config{Scope: ScopeAll}, "local", briefDay)
+	if !snap.CalendarConnected || len(snap.CalendarEvents) != 1 || snap.CalendarEvents[0].Ref.WorkspaceID != "mac-calendars" {
+		t.Fatalf("a Mac meeting in the brief: %+v", snap.CalendarEvents)
+	}
+}
+
 func TestBuildSnapshot_CalendarNotConfiguredIsSilent(t *testing.T) {
 	snap := BuildSnapshot(context.Background(), calendarSources(fakeCalendar{err: ErrCalendarNotConfigured}),
 		Config{Scope: ScopeAll}, "local", briefDay)

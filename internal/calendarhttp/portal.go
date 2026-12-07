@@ -17,19 +17,37 @@ import (
 )
 
 type portalSummaryResponse struct {
-	HasWorkspace  bool                `json:"has_workspace"`
-	WorkspaceID   string              `json:"workspace_id,omitempty"`
-	WorkspaceSlug string              `json:"workspace_slug,omitempty"`
-	State         calendar.SetupState `json:"state,omitempty"`
-	NextMeeting   *calendar.Event     `json:"next_meeting,omitempty"`
-	EventCount    int                 `json:"event_count"`
-	ConflictCount int                 `json:"conflict_count"`
-	DataGap       bool                `json:"data_gap,omitempty"`
+	// HasWorkspace: a Calendar Ops workspace answers, or one exists that was
+	// never finished (FR22; then State is its setup state). WorkspaceID and
+	// WorkspaceSlug name it.
+	HasWorkspace  bool   `json:"has_workspace"`
+	WorkspaceID   string `json:"workspace_id,omitempty"`
+	WorkspaceSlug string `json:"workspace_slug,omitempty"`
+	// Source is where the calendar comes from: "calendar_ops", "mac", or
+	// empty when nothing is connected.
+	Source string `json:"source,omitempty"`
+	// State is the source's state: a calendar.SetupState for Calendar Ops, a
+	// Mac state (MacStateAccessDenied, ...) for a Mac connection.
+	State calendar.SetupState `json:"state,omitempty"`
+	// MacOffered: nothing is connected and the calendars on this Mac can be
+	// connected here, so "Connect calendar" starts the station's own flow.
+	MacOffered bool `json:"mac_offered,omitempty"`
+	// MacAccess is the macOS permission when MacOffered: "not_asked",
+	// "denied", "restricted", "add_only", "allowed", or "unavailable".
+	MacAccess string `json:"mac_access,omitempty"`
+	// StationURL opens the Personal HQ's Calendar station, the one door to a
+	// Mac connection (FR48); empty with no Personal HQ.
+	StationURL    string          `json:"station_url,omitempty"`
+	NextMeeting   *calendar.Event `json:"next_meeting,omitempty"`
+	EventCount    int             `json:"event_count"`
+	ConflictCount int             `json:"conflict_count"`
+	DataGap       bool            `json:"data_gap,omitempty"`
 }
 
 // PortalSummary handles GET /api/calendar-ops/home-portal-summary. Unlike
-// every other route in this package, it takes no workspace_id -- FR49's
-// shared resolver finds the current user's Calendar Ops workspace, if any.
+// every other route in this package, it takes no workspace_id: the one
+// resolver (CalendarSource) finds where the current user's calendar comes
+// from, if anywhere.
 func (h *Handler) PortalSummary(w http.ResponseWriter, r *http.Request) {
 	if !orihttp.RequireMethod(w, r, http.MethodGet) {
 		return
@@ -41,27 +59,48 @@ func (h *Handler) PortalSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ws, ok := h.ActiveWorkspace(ctx, userID)
-	if !ok {
-		_ = orihttp.RespondSuccess(w, portalSummaryResponse{HasWorkspace: false})
+	src, err := h.CalendarSource(ctx, userID, SourceRead)
+	if err != nil {
+		orihttp.InternalError(w, "failed to read the calendar connection")
 		return
 	}
-	resp := portalSummaryResponse{HasWorkspace: true, WorkspaceID: ws.ID, WorkspaceSlug: ws.FolderSlug}
-
-	gw, gerr := h.resolveGateway(ctx, ws.ID)
-	if gerr != nil {
-		if gerr.status == http.StatusConflict || gerr.status == http.StatusServiceUnavailable {
-			resp.State = calendar.SetupState(gerr.code)
-		} else {
-			// Ownership/not-found only happens on an ActiveWorkspace/
-			// resolveGateway race (workspace deleted/reassigned between the
-			// two reads); treat it as a transient gap rather than surfacing
-			// an internal error code typed as a SetupState.
-			resp.DataGap = true
+	resp := portalSummaryResponse{Source: string(src.Kind), MacOffered: src.MacOffered, MacAccess: src.MacAccess}
+	if src.Kind == SourceMac || src.MacOffered {
+		resp.StationURL = h.calendarStationURL(ctx)
+	}
+	switch src.Kind {
+	case SourceNone:
+		if src.Unfinished != nil {
+			resp.HasWorkspace, resp.WorkspaceID, resp.WorkspaceSlug = true, src.Unfinished.ID, src.Unfinished.FolderSlug
+			resp.State = src.UnfinishedState
+			// A lookup race (the workspace deleted or reassigned between the
+			// two reads) is a transient gap, not a setup state.
+			resp.DataGap = resp.State == ""
 		}
 		_ = orihttp.RespondSuccess(w, resp)
 		return
+	case SourceCalendarOps:
+		resp.HasWorkspace, resp.WorkspaceID, resp.WorkspaceSlug = true, src.Workspace.ID, src.Workspace.FolderSlug
+		if src.gwErr != nil {
+			if isSetupStateRefusal(src.gwErr) {
+				resp.State = calendar.SetupState(src.gwErr.code)
+			} else {
+				// Ownership/not-found only happens on a lookup race; a
+				// transient gap rather than an internal error code typed as
+				// a SetupState.
+				resp.DataGap = true
+			}
+			_ = orihttp.RespondSuccess(w, resp)
+			return
+		}
+	case SourceMac:
+		resp.State = calendar.SetupState(src.State)
+		if !src.Ready() {
+			_ = orihttp.RespondSuccess(w, resp)
+			return
+		}
 	}
+	gw := src.gw
 	resp.State = calendar.SetupReady
 
 	events, failed, attempted := h.loadTodayEvents(ctx, gw)

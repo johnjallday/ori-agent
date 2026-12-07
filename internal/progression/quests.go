@@ -134,6 +134,10 @@ type MissionContext struct {
 	// when there is no Personal HQ. The server passes it in so this package
 	// does not need to know how a workspace route is built.
 	DailyBriefURL string
+	// CalendarConnectURL is where "Connect your calendar" leads: the HQ's
+	// Calendar station where the calendars on this Mac can be connected, or
+	// empty for today's creator path (CalendarOpsCreateURL).
+	CalendarConnectURL string
 	// FolderFirstTask is the first look of the folder workspace the user most
 	// recently set up from the assistant's offer. The zero value means there is
 	// none.
@@ -950,10 +954,14 @@ func resolveConnectSource(ctx MissionContext) MissionPresentation {
 		}
 		return presentation
 	case BranchCalendar:
+		url := strings.TrimSpace(ctx.CalendarConnectURL)
+		if url == "" {
+			url = CalendarOpsCreateURL
+		}
 		return MissionPresentation{
 			Title:       "Connect your calendar",
 			Why:         "So your brief can prepare you for today's meetings.",
-			ActionURL:   CalendarOpsCreateURL,
+			ActionURL:   url,
 			ActionLabel: "Start",
 		}
 	case BranchProject:

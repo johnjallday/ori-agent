@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/johnjallday/ori-agent/internal/calendarhttp"
 	"github.com/johnjallday/ori-agent/internal/dailybrief"
 	"github.com/johnjallday/ori-agent/internal/filejanitor"
 	"github.com/johnjallday/ori-agent/internal/hostquests"
@@ -24,6 +25,10 @@ const fileJanitorBlueprintID = "file-janitor"
 
 // calendarOpsBlueprintID is the Calendar Ops blueprint's template ID.
 const calendarOpsBlueprintID = "calendar-ops"
+
+// calendarStationKey is the Personal HQ's Calendar station, the door to a
+// connection to the calendars on this Mac.
+const calendarStationKey = personalassistant.CalendarStationKey
 
 // starterWorkspaceSource is the provenance-hydrated workspace read the starter
 // missions use. The SQLite-primary list does not carry TemplateProvenance, so
@@ -85,6 +90,12 @@ func (b *ServerBuilder) starterMissionContext() progression.MissionContext {
 	if slug := b.personalHQSlug(ctx); slug != "" {
 		mission.DailyBriefURL = dailybrief.StationURL(slug)
 		mission.HQQuestsURL = "/workspaces/" + url.PathEscape(slug) + "?mode=details"
+		// "Connect your calendar" opens the Calendar station where the
+		// calendars on this Mac can be connected (FR48), read without
+		// starting the helper; elsewhere today's creator path.
+		if progression.ChooseConnectSourceBranch(mission.FocusAreas) == progression.BranchCalendar && b.calendarMacOffered(ctx) {
+			mission.CalendarConnectURL = workspace.StationURL(slug, calendarStationKey)
+		}
 	}
 
 	// Whether the two quests that need this computer or a provider can apply
@@ -364,7 +375,8 @@ func onEmailSetupFirstReady(engine *progression.Engine) func(userID string, key 
 // calendarBindingConnected reports whether a workspace.updated event is a new
 // MCP binding that leaves a Calendar Ops workspace connected, the calendar
 // branch of Mission 03. The event names only the workspace, so the folder store
-// supplies its provenance and bindings.
+// supplies its provenance and bindings; whether that counts as connected is the
+// calendar resolver's definition (calendarhttp.CalendarOpsFinished).
 func calendarBindingConnected(src starterWorkspaceSource, ev workspace.Event) bool {
 	if src == nil || ev.Type != workspace.EventWorkspaceUpdated || strings.TrimSpace(ev.WorkspaceID) == "" {
 		return false
@@ -374,16 +386,37 @@ func calendarBindingConnected(src starterWorkspaceSource, ev workspace.Event) bo
 	}
 	ws, err := src.Get(ev.WorkspaceID)
 	return err == nil && ws != nil && ws.IsFromTemplate(calendarOpsBlueprintID) &&
-		personalassistant.HasReadyCalendarBinding(ws)
+		calendarhttp.CalendarOpsFinished(ws)
 }
 
-// scanStarterWorkspaces reads the backfill evidence for Mission 03 from the
-// folder store: whether a Calendar Ops workspace is already connected, and how
-// many active workspaces are projects (not a group, not HQ, not a starter
-// blueprint).
-func scanStarterWorkspaces(src starterWorkspaceSource, hqWorkspaceID string) (calendarReady bool, projects int) {
+// calendarConnected is the missions' "calendar connected" check: the one
+// calendar resolver's answer, read without starting anything. A finished
+// Calendar Ops workspace or a saved connection to the calendars on this Mac
+// both count (FR48).
+func (b *ServerBuilder) calendarConnected(ctx context.Context) bool {
+	if b == nil || b.calendarOpsHandler == nil {
+		return false
+	}
+	src, err := b.calendarOpsHandler.CalendarSource(ctx, userprofile.LocalUserID, calendarhttp.SourceProbe)
+	return err == nil && src.Connected()
+}
+
+// calendarMacOffered reports, from the calendar resolver's probe, that nothing
+// is connected and the calendars on this Mac can be connected here.
+func (b *ServerBuilder) calendarMacOffered(ctx context.Context) bool {
+	if b == nil || b.calendarOpsHandler == nil {
+		return false
+	}
+	src, err := b.calendarOpsHandler.CalendarSource(ctx, userprofile.LocalUserID, calendarhttp.SourceProbe)
+	return err == nil && !src.Connected() && src.MacOffered
+}
+
+// scanStarterWorkspaces reads the project backfill evidence for Mission 03
+// from the folder store: how many active workspaces are projects (not a group,
+// not HQ, not a starter blueprint).
+func scanStarterWorkspaces(src starterWorkspaceSource, hqWorkspaceID string) (projects int) {
 	if src == nil {
-		return false, 0
+		return 0
 	}
 	for id, lean := range src.CachedWorkspaces() {
 		if lean == nil || lean.GetStatus() != workspace.StatusActive || !ownedBy(lean, userprofile.LocalUserID) {
@@ -393,17 +426,12 @@ func scanStarterWorkspaces(src starterWorkspaceSource, hqWorkspaceID string) (ca
 		if provenance := lean.GetTemplateProvenance(); provenance != nil {
 			templateID = provenance.TemplateID
 		}
-		if templateID == calendarOpsBlueprintID && !calendarReady {
-			if ws, err := src.Get(id); err == nil && personalassistant.HasReadyCalendarBinding(ws) {
-				calendarReady = true
-			}
-		}
 		if id == hqWorkspaceID || strings.EqualFold(lean.Kind, "group") || progression.IsStarterTemplateID(templateID) {
 			continue
 		}
 		projects++
 	}
-	return calendarReady, projects
+	return projects
 }
 
 // isFileJanitorWorkspace reports whether a workspace was created from the File

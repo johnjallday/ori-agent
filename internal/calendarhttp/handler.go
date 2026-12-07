@@ -126,6 +126,25 @@ type Handler struct {
 	// goos and openURL back MacPrivacySettings; seams for tests.
 	goos    string
 	openURL func(string) error
+
+	// macConnections keeps each user's connection to the calendars on this
+	// Mac (see source.go); nil until SetMacConnections, and then no user has
+	// one. onMacConnected is told when one is saved.
+	macConnections MacConnectionStore
+	onMacConnected func(userID string)
+	// stationURL finds the Personal HQ's Calendar station link (see
+	// SetCalendarStationURL).
+	stationURL func(ctx context.Context) string
+	// station runs the helper behind the Mac connection in a registry of its
+	// own (see stationMacProcess).
+	station stationMac
+	// memo is what the last full read of a Mac connection saw, for the
+	// readers that must not start the helper (see source.go).
+	memo macMemo
+	// localZone names this Mac's time zone; background runs work outside a
+	// request. Seams for tests.
+	localZone  func() string
+	background func(func())
 }
 
 // NewHandler constructs a Calendar Ops setup handler. registry and config may be
@@ -146,6 +165,7 @@ func NewHandler(folders FolderStore, lister WorkspaceLister, registry *mcp.Regis
 	h.toolCallerFor = h.liveToolCaller
 	h.goos = defaultGOOS
 	h.openURL = platform.OpenURL
+	h.localZone = localZoneName
 	h.cache = newReadCache(readCacheTTL)
 	h.confirmations = newConfirmationStore(confirmationTTL)
 	return h

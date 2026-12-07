@@ -248,6 +248,7 @@ type ServerBuilder struct {
 	mcpCatalogStore          *mcpregistry.Store
 	mcpConfigManager         *mcp.ConfigManager
 	macCalendarHost          *maccalendar.Host
+	macCalendarConnections   *connections.MacCalendarStore
 	calendarOpsHandler       *calendarhttp.Handler
 	meetingPrepStore         *meetingprep.SQLiteStore
 	locationManager          *location.Manager

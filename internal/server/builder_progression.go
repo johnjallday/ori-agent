@@ -247,13 +247,19 @@ func (b *ServerBuilder) completeProgressionWiring() {
 	if b.setupJourneyService != nil {
 		b.setupJourneyService.SetOnFirstReady(onEmailSetupFirstReady(engine))
 	}
-	// Calendar: a ready calendar binding on a Calendar Ops workspace. Project:
-	// the engine's own Match on workspace.created.
+	// Calendar: a ready calendar binding on a Calendar Ops workspace, or a
+	// saved connection to the calendars on this Mac (FR48). Project: the
+	// engine's own Match on workspace.created.
 	if b.eventBus != nil {
 		b.eventBus.SubscribeToEventType(workspace.EventWorkspaceUpdated, func(ev workspace.Event) {
 			if calendarBindingConnected(b.starterWorkspaces(), ev) {
 				engine.Complete(progression.ConnectSourceQuestID)
 			}
+		})
+	}
+	if b.calendarOpsHandler != nil {
+		b.calendarOpsHandler.SetOnMacConnected(func(string) {
+			engine.Complete(progression.ConnectSourceQuestID)
 		})
 	}
 
@@ -564,7 +570,8 @@ func (b *ServerBuilder) scanProgression() progression.Snapshot {
 
 	// Mission 04: any source already connected, on any branch.
 	snap.EmailOpsReady = b.emailSetupEverReady()
-	snap.CalendarReady, snap.ProjectWorkspaces = scanStarterWorkspaces(b.starterWorkspaces(), hqWorkspaceID)
+	snap.CalendarReady = b.calendarConnected(context.Background())
+	snap.ProjectWorkspaces = scanStarterWorkspaces(b.starterWorkspaces(), hqWorkspaceID)
 	if b.progressionEngine != nil {
 		snap.LegacyFirstDayCompleted = b.progressionEngine.HasCompleted(progression.PersonalAssistantFirstDayQuestID)
 	}

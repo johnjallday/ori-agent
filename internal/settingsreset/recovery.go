@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/config"
+	"github.com/johnjallday/ori-agent/internal/connections"
 	"github.com/johnjallday/ori-agent/internal/database"
 	"github.com/johnjallday/ori-agent/internal/onboarding"
 	"github.com/johnjallday/ori-agent/internal/plugin"
@@ -406,6 +407,7 @@ func independentlyResolvedTargets(root string) (map[string]string, error) {
 		"location_zones":                filepath.Join(root, "locations.json"),
 		"connection_metadata":           filepath.Join(root, "connections", "google.json"),
 		"connection_consent":            filepath.Join(root, "connections", "consent.json"),
+		"mac_calendar_connections":      filepath.Join(root, "connections", connections.MacCalendarsFileName),
 		"mcp_registry":                  filepath.Join(root, "mcp_registry.json"),
 		"mcp_search_sources":            filepath.Join(root, "mcp_search_sources.json"),
 		"mcp_search_cache":              filepath.Join(root, "mcp_search_cache.json"),
@@ -612,7 +614,15 @@ func removeFreshTargets(category CategoryID, targets map[string]string, installa
 		return err
 	}
 	defer func() { _ = ownedRoot.Close() }()
-	for _, kind := range targetKinds(category) {
+	kinds := targetKinds(category)
+	for _, kind := range optionalTargetKinds(category) {
+		// An optional kind a receipt does not name (written before it
+		// existed) means less is removed, never a guessed path.
+		if strings.TrimSpace(targets[kind]) != "" {
+			kinds = append(kinds, kind)
+		}
+	}
+	for _, kind := range kinds {
 		path := strings.TrimSpace(targets[kind])
 		relative, err := filepath.Rel(installationRoot, path)
 		if err != nil || !filepath.IsLocal(relative) || relative == "." {

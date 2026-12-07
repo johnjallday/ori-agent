@@ -906,6 +906,13 @@ func TestResolveConnectSource_PresentsTheChosenBranch(t *testing.T) {
 			MissionPresentation{Title: "Connect your calendar", Why: "So your brief can prepare you for today's meetings.", ActionURL: CalendarOpsCreateURL, ActionLabel: "Start"},
 		},
 		{
+			// Where the calendars on this Mac can be connected, the door is the
+			// HQ's Calendar station (FR48).
+			"calendar on a Mac opens the Calendar station",
+			MissionContext{FocusAreas: []string{"prepare_for_meetings"}, CalendarConnectURL: "/workspaces/my-hq?station=calendar-ops"},
+			MissionPresentation{Title: "Connect your calendar", Why: "So your brief can prepare you for today's meetings.", ActionURL: "/workspaces/my-hq?station=calendar-ops", ActionLabel: "Start"},
+		},
+		{
 			// Starting a project is what Show your assistant a folder does now,
 			// so the project focus keeps the plan's card (FR41).
 			"project keeps the static copy",

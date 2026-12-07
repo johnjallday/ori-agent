@@ -20,6 +20,8 @@ import (
 	"net/http"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -81,7 +83,11 @@ func (h *Handler) macOffered(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, macStatusBudget)
 	defer cancel()
 	status, err := h.mac.Status(ctx)
-	return err != nil || status.Access != maccalendar.AccessUnsupported
+	if err != nil {
+		return true
+	}
+	h.rememberMacSupport(status)
+	return status.Access != maccalendar.AccessUnsupported
 }
 
 // offeredPresets is ShippedPresets less what cannot work on this machine.
@@ -146,16 +152,111 @@ func (h *Handler) macConnectorStatus() connectorStatus {
 	return out
 }
 
-// liveToolCaller is the production toolCallerFor.
+// liveToolCaller is the production toolCallerFor. A Calendar Ops workspace
+// bound to Calendars on this Mac reads through the shared MCP registry, where
+// its setup registered the helper; the HQ station's own Mac connection reads
+// through a private registry no agent can list or attach (stationMacProcess).
 func (h *Handler) liveToolCaller(serverName string) calendar.ToolCaller {
-	if isMacConnector(serverName) {
-		return h.macToolCaller()
+	switch {
+	case serverName == macConnectionServerName:
+		return h.macToolCaller(h.stationMacProcess())
+	case isMacConnector(serverName):
+		return h.macToolCaller(h.workspaceMacProcess())
 	}
 	return h.registryToolCaller(serverName)
 }
 
-// macToolCaller calls the helper's tools through the MCP registry, starting
-// the helper when it is not running.
+// macConnectionServerName names the helper's MCP server for the station's own
+// Mac connection, in its private registry and on its read target.
+const macConnectionServerName = "mac-connection"
+
+// macProcess is one helper MCP server and the registry that runs it.
+type macProcess struct {
+	name     string
+	registry *mcp.Registry
+	// config is the server's entry, read when the registry does not have it.
+	config func() (*mcp.ServerConfig, error)
+	mu     *sync.Mutex
+	// aside (unix nanoseconds): after the helper failed twice or timed out,
+	// reads fail at once until then.
+	aside *atomic.Int64
+}
+
+// workspaceMacProcess is the helper a Calendar Ops workspace's binding reads
+// through: the shared registry, configured by the workspace's setup.
+func (h *Handler) workspaceMacProcess() macProcess {
+	return macProcess{
+		name:     calendar.MacCalendarsServerName,
+		registry: h.registry,
+		config: func() (*mcp.ServerConfig, error) {
+			if h.config == nil {
+				return nil, fmt.Errorf("mcp config is unavailable")
+			}
+			return h.config.GetServer(calendar.MacCalendarsServerName)
+		},
+		mu:    &h.macMu,
+		aside: &h.macAsideUntil,
+	}
+}
+
+// stationMac is the private helper process behind the station's own Mac
+// connection.
+type stationMac struct {
+	once     sync.Once
+	registry *mcp.Registry
+	mu       sync.Mutex
+	aside    atomic.Int64
+}
+
+// stationMacProcess is the helper the HQ station's own Mac connection reads
+// through. Its registry is private to this handler: the helper never appears
+// in Ori's MCP config, so no agent can list it or bind it to a workspace, and
+// connecting from the station writes nothing an agent reads (D2, D6).
+func (h *Handler) stationMacProcess() macProcess {
+	h.station.once.Do(func() {
+		reg := mcp.NewRegistry()
+		reg.SetAdmissionGate(h.admissionGate)
+		reg.SetBuiltinCommand(maccalendar.BuiltinCommand, func() (string, error) {
+			if h.mac == nil {
+				return "", &maccalendar.UnavailableError{Reason: maccalendar.ReasonHelperMissing}
+			}
+			loc := h.mac.Locate()
+			if loc.Path == "" {
+				return "", &maccalendar.UnavailableError{Reason: loc.Reason}
+			}
+			return loc.Path, nil
+		})
+		h.station.registry = reg
+	})
+	preset := calendar.MacCalendarsPreset()
+	return macProcess{
+		name:     macConnectionServerName,
+		registry: h.station.registry,
+		config: func() (*mcp.ServerConfig, error) {
+			return &mcp.ServerConfig{
+				Name:      macConnectionServerName,
+				Transport: preset.Transport,
+				Command:   preset.Command,
+				Args:      append([]string(nil), preset.Args...),
+				Enabled:   true,
+			}, nil
+		},
+		mu:    &h.station.mu,
+		aside: &h.station.aside,
+	}
+}
+
+// StopMacConnection stops the station's helper when it runs: on Disconnect,
+// and when a settings reset drains Ori's work.
+func (h *Handler) StopMacConnection() error {
+	if h == nil || h.station.registry == nil {
+		return nil
+	}
+	return h.station.registry.StopAll()
+}
+
+// macToolCaller calls the helper's tools through p's registry, starting the
+// helper when it is not running.
 //
 // A helper that crashed is restarted and the read tried once more, so one
 // crash costs a restart, not a calendar missing from the day: the gateway
@@ -164,21 +265,21 @@ func (h *Handler) liveToolCaller(serverName string) calendar.ToolCaller {
 // fails again, is stopped and set aside for a few seconds: every read in that
 // window fails at once, so the page reports the calendar as temporarily
 // unavailable (FR19) instead of waiting out the timeout once per calendar.
-func (h *Handler) macToolCaller() calendar.ToolCaller {
+func (h *Handler) macToolCaller(p macProcess) calendar.ToolCaller {
 	return func(ctx context.Context, toolName string, args map[string]any) (any, error) {
-		if h.registry == nil {
+		if p.registry == nil {
 			return nil, fmt.Errorf("mcp registry is unavailable")
 		}
-		if h.macSetAside() {
+		if p.setAside() {
 			return nil, errMacUnavailable
 		}
-		res, err := h.callMac(ctx, toolName, args)
+		res, err := p.call(ctx, toolName, args)
 		if err != nil && ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) {
-			res, err = h.callMac(ctx, toolName, args)
+			res, err = p.call(ctx, toolName, args)
 		}
 		if err != nil {
 			if ctx.Err() == nil {
-				h.setMacAside()
+				p.putAside()
 			}
 			return nil, fmt.Errorf("%w: %v", errMacUnavailable, err)
 		}
@@ -199,16 +300,15 @@ var errMacUnavailable = errors.New("calendars on this Mac are temporarily unavai
 // alone before the next read starts it again.
 const macSetAsideFor = 10 * time.Second
 
-// callMac makes one call, starting the helper first when it is not running.
-// A failed call stops the helper so the next call starts a fresh one.
-func (h *Handler) callMac(ctx context.Context, toolName string, args map[string]any) (*mcp.ToolCallResult, error) {
-	if err := h.ensureMacServerRunning(); err != nil {
+// call makes one call, starting the helper first when it is not running. A
+// failed call stops the helper so the next call starts a fresh one.
+func (p macProcess) call(ctx context.Context, toolName string, args map[string]any) (*mcp.ToolCallResult, error) {
+	if err := p.ensureRunning(); err != nil {
 		return nil, err
 	}
 	callCtx, cancel := context.WithTimeout(ctx, macCallTimeout)
 	defer cancel()
-	name := calendar.MacCalendarsServerName
-	res, err := h.registry.CallTool(callCtx, name, toolName, args)
+	res, err := p.registry.CallTool(callCtx, p.name, toolName, args)
 	switch {
 	case err == nil:
 		return res, nil
@@ -218,42 +318,38 @@ func (h *Handler) callMac(ctx context.Context, toolName string, args map[string]
 	case callCtx.Err() != nil:
 		// A hung helper takes seconds to stop. The read does not wait for
 		// that: it is set aside meanwhile, so nothing starts it again early.
-		go func() { _ = h.registry.StopServer(name) }()
+		go func() { _ = p.registry.StopServer(p.name) }()
 		return nil, fmt.Errorf("the helper did not answer in time: %w", context.DeadlineExceeded)
 	default:
-		_ = h.registry.StopServer(name)
+		_ = p.registry.StopServer(p.name)
 		return nil, err
 	}
 }
 
-func (h *Handler) macSetAside() bool {
-	return time.Now().UnixNano() < h.macAsideUntil.Load()
+func (p macProcess) setAside() bool {
+	return time.Now().UnixNano() < p.aside.Load()
 }
 
-func (h *Handler) setMacAside() {
-	h.macAsideUntil.Store(time.Now().Add(macSetAsideFor).UnixNano())
+func (p macProcess) putAside() {
+	p.aside.Store(time.Now().Add(macSetAsideFor).UnixNano())
 }
 
-// ensureMacServerRunning starts the helper's MCP server when it is not
-// running. The registry entry comes from the saved MCP config, whose command
-// names the helper rather than locating it; the registry finds it now.
-func (h *Handler) ensureMacServerRunning() error {
-	h.macMu.Lock()
-	defer h.macMu.Unlock()
-	name := calendar.MacCalendarsServerName
-	server, err := h.registry.GetServer(name)
+// ensureRunning starts the helper's MCP server when it is not running. The
+// entry's command names the helper rather than locating it; the registry finds
+// it now.
+func (p macProcess) ensureRunning() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	server, err := p.registry.GetServer(p.name)
 	if err != nil {
-		if h.config == nil {
-			return err
-		}
-		cfg, cfgErr := h.config.GetServer(name)
+		cfg, cfgErr := p.config()
 		if cfgErr != nil {
 			return fmt.Errorf("calendars on this Mac is not set up: %w", cfgErr)
 		}
-		if err := h.registry.AddServer(*cfg); err != nil {
+		if err := p.registry.AddServer(*cfg); err != nil {
 			return err
 		}
-		if server, err = h.registry.GetServer(name); err != nil {
+		if server, err = p.registry.GetServer(p.name); err != nil {
 			return err
 		}
 	}
@@ -261,9 +357,9 @@ func (h *Handler) ensureMacServerRunning() error {
 	case mcp.StatusRunning:
 		return nil
 	case mcp.StatusError:
-		_ = h.registry.StopServer(name)
+		_ = p.registry.StopServer(p.name)
 	}
-	if err := h.registry.StartServer(name); err != nil {
+	if err := p.registry.StartServer(p.name); err != nil {
 		if server.GetStatus() == mcp.StatusRunning {
 			return nil
 		}

@@ -480,7 +480,7 @@ func (h *Handler) cachedCall(
 
 	key := readCacheKey{
 		UserID:      gw.UserID,
-		WorkspaceID: gw.Workspace.ID,
+		WorkspaceID: gw.workspaceID(),
 		BindingID:   gw.Binding.ID,
 		Operation:   operation,
 		ArgsHash:    readCacheArgsHash(args),

@@ -65,6 +65,7 @@ func fixtureFreshTargets(root string) []FreshTarget {
 		{CategoryAppConfiguration, "location_zones", filepath.Join(root, "locations.json"), "", nil},
 		{CategoryIntegrations, "connection_metadata", filepath.Join(root, "connections", "google.json"), "", nil},
 		{CategoryIntegrations, "connection_consent", filepath.Join(root, "connections", "consent.json"), "", nil},
+		{CategoryIntegrations, "mac_calendar_connections", filepath.Join(root, "connections", "mac-calendars.json"), "", nil},
 		{CategoryIntegrations, "mcp_registry", filepath.Join(root, "mcp_registry.json"), "", nil},
 		{CategoryIntegrations, "mcp_search_sources", filepath.Join(root, "mcp_search_sources.json"), "", nil},
 		{CategoryIntegrations, "mcp_search_cache", filepath.Join(root, "mcp_search_cache.json"), "", nil},

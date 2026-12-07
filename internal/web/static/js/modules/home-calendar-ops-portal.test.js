@@ -13,6 +13,64 @@ test('computePortalView reports no_workspace when has_workspace is false', () =>
   assert.deepEqual(computePortalView(null), { kind: 'no_workspace' });
 });
 
+// The calendars on this Mac (FR37-FR39, FR48): Home's door opens the HQ's
+// Calendar station, a Mac connection shows its meetings with no console link,
+// and each state reads as it does on the station.
+test('computePortalView sends every Mac door to the Calendar station', () => {
+  const station = '/workspaces/my-hq?station=calendar-ops';
+  assert.deepEqual(
+    computePortalView({
+      has_workspace: false,
+      mac_offered: true,
+      mac_access: 'not_asked',
+      station_url: station
+    }),
+    { kind: 'mac_connect', stationUrl: station }
+  );
+  assert.deepEqual(
+    computePortalView({
+      has_workspace: false,
+      mac_offered: true,
+      mac_access: 'denied',
+      station_url: station
+    }),
+    { kind: 'mac_problem', problem: 'denied', stationUrl: station }
+  );
+  // No Personal HQ yet: no station, so the door leads where it always did.
+  assert.deepEqual(computePortalView({ has_workspace: false, mac_offered: true }), {
+    kind: 'no_workspace'
+  });
+  // An address of any other shape is never followed.
+  assert.deepEqual(
+    computePortalView({ has_workspace: false, mac_offered: true, station_url: '//evil.example' }),
+    { kind: 'no_workspace' }
+  );
+
+  const ready = computePortalView({
+    source: 'mac',
+    state: 'ready',
+    station_url: station,
+    event_count: 3,
+    conflict_count: 1,
+    next_meeting: { title: 'Standup' }
+  });
+  assert.equal(ready.kind, 'ready');
+  assert.equal(ready.mac, true);
+  assert.equal(ready.stationUrl, station);
+  assert.equal(ready.workspaceSlug, undefined, 'no Calendar Ops console');
+
+  const off = computePortalView({ source: 'mac', state: 'access_denied', station_url: station });
+  assert.deepEqual(off, { kind: 'mac_problem', problem: 'denied', stationUrl: station });
+  const html = renderBodyHTML(off);
+  assert.match(html, /Calendar access is off for Ori\./);
+  assert.match(html, /data-role="station">Open Calendar</);
+  assert.doesNotMatch(html, /Calendar Ops/);
+  assert.match(
+    renderBodyHTML({ kind: 'mac_connect', stationUrl: station }),
+    /data-role="station">Connect calendar</
+  );
+});
+
 test('computePortalView reports needs_setup for any non-ready state', () => {
   const view = computePortalView({
     has_workspace: true,

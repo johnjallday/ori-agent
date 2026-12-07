@@ -67,12 +67,13 @@ func (h *Handler) ActiveWorkspace(ctx context.Context, userID string) (*agentwor
 }
 
 // PreferredCalendarAgent reports the current user's Calendar Ops entry agent
-// name when their active Calendar Ops workspace has an effective, ready
-// calendar binding (FR53): Home calendar-intent routing uses this to prefer
-// the Scheduler over generic agent scoring for personal-calendar prompts.
-// ok=false means "no preference" -- the caller falls back to its existing
-// generic matching unchanged, whether because the user has no Calendar Ops
-// workspace yet or its setup/connector isn't ready.
+// name when their calendar comes from a Calendar Ops workspace whose binding
+// is effective and ready right now (FR53): Home calendar-intent routing uses
+// this to prefer the Scheduler over generic agent scoring for
+// personal-calendar prompts. ok=false means "no preference" -- the caller
+// falls back to its existing generic matching unchanged, whether because the
+// user has no Calendar Ops workspace, its setup/connector isn't ready, or the
+// calendar comes from this Mac, which has no Scheduler (FR40).
 func (h *Handler) PreferredCalendarAgent(ctx context.Context) (string, bool) {
 	if h == nil {
 		return "", false
@@ -81,11 +82,13 @@ func (h *Handler) PreferredCalendarAgent(ctx context.Context) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	ws, ok := h.ActiveWorkspace(ctx, userID)
-	if !ok {
+	// The probe names the source without starting anything; only a Calendar
+	// Ops source is then checked live, as it always was.
+	src, err := h.CalendarSource(ctx, userID, SourceProbe)
+	if err != nil || src.Kind != SourceCalendarOps {
 		return "", false
 	}
-	if _, gerr := h.resolveGateway(ctx, ws.ID); gerr != nil {
+	if _, gerr := h.resolveGateway(ctx, src.Workspace.ID); gerr != nil {
 		return "", false
 	}
 	return calendarOpsEntryAgentName, true

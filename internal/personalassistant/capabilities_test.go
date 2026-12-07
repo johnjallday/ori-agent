@@ -15,6 +15,18 @@ func (s capabilityEmail) EmailCapability(context.Context, string) EmailCapabilit
 	return s.status
 }
 
+// capabilityCalendar stands in for the calendar resolver.
+type capabilityCalendar struct {
+	status CalendarCapabilityStatus
+	err    error
+	users  []string
+}
+
+func (c *capabilityCalendar) CalendarCapability(_ context.Context, userID string) (CalendarCapabilityStatus, error) {
+	c.users = append(c.users, userID)
+	return c.status, c.err
+}
+
 func TestCapabilityService_ProjectsExistingSourcesWithoutGrantingAnything(t *testing.T) {
 	service, _, _, _, _ := serviceMatrixFixture(StatusActive)
 	workspaces := workspace.NewInMemoryStore()
@@ -46,9 +58,11 @@ func TestCapabilityService_ProjectsExistingSourcesWithoutGrantingAnything(t *tes
 			t.Fatal(err)
 		}
 	}
-	projection, err := NewCapabilityService(service, workspaces, capabilityEmail{status: EmailCapabilityStatus{
+	capabilities := NewCapabilityService(service, workspaces, capabilityEmail{status: EmailCapabilityStatus{
 		Status: CapabilityAvailable, Route: "https://evil.example/steal",
-	}}).Get(context.Background(), "local")
+	}})
+	capabilities.SetCalendarReader(&capabilityCalendar{status: CalendarCapabilityStatus{Source: CalendarSourceCalendarOps, State: "ready", WorkspaceSlug: "calendar-ops"}})
+	projection, err := capabilities.Get(context.Background(), "local")
 	if err != nil || len(projection.Cards) != 4 {
 		t.Fatalf("capabilities=%+v err=%v", projection, err)
 	}
@@ -73,9 +87,11 @@ func TestCapabilityService_DistinguishesEmptyRevokedAndPreHire(t *testing.T) {
 	if err := workspaces.Save(hq); err != nil {
 		t.Fatal(err)
 	}
-	projection, err := NewCapabilityService(service, workspaces, capabilityEmail{status: EmailCapabilityStatus{
+	capabilities := NewCapabilityService(service, workspaces, capabilityEmail{status: EmailCapabilityStatus{
 		Status: CapabilityRevoked, Reason: "credential_revoked", Route: "/settings#google-account",
-	}}).Get(context.Background(), "local")
+	}})
+	capabilities.SetCalendarReader(&capabilityCalendar{})
+	projection, err := capabilities.Get(context.Background(), "local")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,6 +148,101 @@ func TestCapabilityService_EmailCardRoutes(t *testing.T) {
 	projection, err := NewCapabilityService(service, workspaces, nil).Get(context.Background(), "local")
 	if err != nil || projection.Cards[0].ActionRoute != cardURL {
 		t.Fatalf("with no reader the card = %+v, %v; want the setup card", projection.Cards[0], err)
+	}
+}
+
+// The Calendar card asks the one calendar resolver and never scans workspaces
+// itself (FR21): a Calendar Ops workspace answers as before, a Mac connection
+// reads Available and opens the HQ's Calendar station.
+func TestCapabilityService_CalendarCardAsksTheCalendarResolver(t *testing.T) {
+	service, _, _, _, _ := serviceMatrixFixture(StatusActive)
+	workspaces := workspace.NewInMemoryStore()
+	hq := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Personal HQ"})
+	hq.ID, hq.FolderSlug, hq.OwnerUserID = "hq-local", "personal-hq", "local"
+	// A Calendar Ops workspace the card must not judge for itself.
+	stale := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Calendar Ops"})
+	stale.ID, stale.FolderSlug, stale.OwnerUserID = "calendar-1", "calendar-ops", "local"
+	stale.SetTemplateProvenance(&workspace.TemplateProvenance{TemplateID: "calendar-ops", Builtin: true})
+	for _, ws := range []*workspace.Workspace{hq, stale} {
+		if err := workspaces.Save(ws); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cases := []struct {
+		name       string
+		reader     *capabilityCalendar
+		wantStatus CapabilityStatus
+		wantReason string
+		wantLabel  string
+		wantRoute  string
+	}{
+		{"calendar ops", &capabilityCalendar{status: CalendarCapabilityStatus{Source: CalendarSourceCalendarOps, State: "auth_required", WorkspaceSlug: "calendar-ops"}},
+			CapabilityAvailable, "", "Open Calendar Ops", "/workspaces/calendar-ops"},
+		{"mac", &capabilityCalendar{status: CalendarCapabilityStatus{Source: CalendarSourceMac, State: "ready"}},
+			CapabilityAvailable, "", "Open Calendar", "/workspaces/personal-hq?station=calendar-ops"},
+		{"mac with access off", &capabilityCalendar{status: CalendarCapabilityStatus{Source: CalendarSourceMac, State: "access_denied"}},
+			CapabilityNotConfigured, "access_denied", "Open Calendar", "/workspaces/personal-hq?station=calendar-ops"},
+		{"mac temporarily unavailable", &capabilityCalendar{status: CalendarCapabilityStatus{Source: CalendarSourceMac, State: "degraded"}},
+			CapabilityUnavailable, "temporarily_unavailable", "Open Calendar", "/workspaces/personal-hq?station=calendar-ops"},
+		{"nothing connected on a Mac", &capabilityCalendar{status: CalendarCapabilityStatus{MacOffered: true}},
+			CapabilityNotConfigured, "", "Connect calendar", "/workspaces/personal-hq?station=calendar-ops"},
+		{"unfinished calendar ops on a Mac", &capabilityCalendar{status: CalendarCapabilityStatus{MacOffered: true, Unfinished: true, WorkspaceSlug: "calendar-ops"}},
+			CapabilityNotConfigured, "connection_not_ready", "Connect calendar", "/workspaces/personal-hq?station=calendar-ops"},
+		{"unfinished calendar ops", &capabilityCalendar{status: CalendarCapabilityStatus{Unfinished: true, WorkspaceSlug: "calendar-ops"}},
+			CapabilityNotConfigured, "connection_not_ready", "Finish Calendar Ops setup", "/workspaces/calendar-ops"},
+		{"nothing connected", &capabilityCalendar{},
+			CapabilityNotConfigured, "", "Set up Calendar Ops", "/?create=1&blueprint=calendar-ops"},
+		{"the resolver failed", &capabilityCalendar{err: context.DeadlineExceeded},
+			CapabilityUnavailable, "read_failed", "Set up Calendar Ops", "/?create=1&blueprint=calendar-ops"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			capabilities := NewCapabilityService(service, workspaces, nil)
+			capabilities.SetCalendarReader(tc.reader)
+			projection, err := capabilities.Get(context.Background(), "local")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var card CapabilityCard
+			for _, c := range projection.Cards {
+				if c.Key == "calendar" {
+					card = c
+				}
+			}
+			if card.Status != tc.wantStatus || card.Reason != tc.wantReason || card.ActionLabel != tc.wantLabel || card.ActionRoute != tc.wantRoute {
+				t.Fatalf("calendar card = %+v", card)
+			}
+			if (tc.reader.status.Source == CalendarSourceMac || tc.reader.status.MacOffered) &&
+				(strings.Contains(card.CanRead, "Calendar Ops connection") || !strings.Contains(card.CanPropose, "only reads")) {
+				t.Fatalf("a Mac connection's card must describe a read-only connection: %+v", card)
+			}
+			if len(tc.reader.users) != 1 || tc.reader.users[0] != "local" {
+				t.Fatalf("the card asks the resolver once for the user: %v", tc.reader.users)
+			}
+		})
+	}
+
+	// No Personal HQ to open: the door leads where it always did.
+	noHQ := workspace.NewInMemoryStore()
+	if err := noHQ.Save(stale); err != nil {
+		t.Fatal(err)
+	}
+	capabilities := NewCapabilityService(service, noHQ, nil)
+	capabilities.SetCalendarReader(&capabilityCalendar{status: CalendarCapabilityStatus{MacOffered: true}})
+	projection, err := capabilities.Get(context.Background(), "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if card := projection.Cards[1]; card.ActionLabel != "Set up Calendar Ops" || card.ActionRoute != "/?create=1&blueprint=calendar-ops" {
+		t.Fatalf("with no HQ the card keeps today's creator: %+v", card)
+	}
+
+	projection, err = NewCapabilityService(service, workspaces, nil).Get(context.Background(), "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if card := projection.Cards[1]; card.Key != "calendar" || card.Status != CapabilityUnavailable || card.Reason != "source_unavailable" {
+		t.Fatalf("with no resolver the card is unavailable, never guessed: %+v", card)
 	}
 }
 
