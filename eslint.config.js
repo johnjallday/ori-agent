@@ -394,6 +394,7 @@ export default defineConfig([
       'internal/web/static/js/modules/workspace-command-chrome.js',
       'internal/web/static/js/modules/workspace-files-view.js',
       'internal/web/static/js/modules/workspace-files-actions.js',
+      'internal/web/static/js/modules/workspace-move-folders.js',
       'internal/web/static/js/modules/workspace-files-layout.js',
       'internal/web/static/js/modules/workspace-files-tree.js',
       'internal/web/static/js/modules/workspace-files-songs.js',
