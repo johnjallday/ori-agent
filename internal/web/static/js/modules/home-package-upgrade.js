@@ -237,6 +237,14 @@ export function upgradeDashboard(review) {
       return name && detail ? `${name} — ${detail}` : name;
     })
     .filter(Boolean);
+  // Each screen of Ori's own the release's page may ask Ori to show.
+  const screens = (Array.isArray(raw?.Screens ?? raw?.screens) ? (raw.Screens ?? raw.screens) : [])
+    .map(screen => {
+      const name = text(screen?.Label ?? screen?.label).trim();
+      const detail = text(screen?.Detail ?? screen?.detail).trim();
+      return name && detail ? `${name} — ${detail}` : name;
+    })
+    .filter(Boolean);
   const hosts = (Array.isArray(raw?.Hosts ?? raw?.hosts) ? (raw.Hosts ?? raw.hosts) : [])
     .map(entry => {
       const host = text(entry?.Host ?? entry?.host).trim();
@@ -254,7 +262,7 @@ export function upgradeDashboard(review) {
       return name && host ? `${name} — sent to ${host}` : '';
     })
     .filter(Boolean);
-  return { label, reads, hosts, sendsReads, keys };
+  return { label, reads, screens, hosts, sendsReads, keys };
 }
 
 // renderUpgradeReview builds the review's sections. Every name, prompt and
@@ -324,6 +332,18 @@ export function renderUpgradeReview(review, doc = globalThis.document) {
           : 'Reads nothing from the workspace it is opened in'
       }),
       ...(dashboard.reads.length ? [list(dashboard.reads)] : []),
+      // The same words as the install prompt (plugin.DashboardScreensHeading
+      // and plugin.DashboardScreensNotice).
+      ...(dashboard.screens.length
+        ? [
+            element(doc, 'p', { text: 'Can ask Ori to show' }),
+            list(dashboard.screens),
+            element(doc, 'p', {
+              className: 'plugin-trust-dashboard-notice',
+              text: 'Ori draws that screen. The page changes nothing through it.'
+            })
+          ]
+        : []),
       ...(dashboard.hosts.length
         ? [
             element(doc, 'p', { text: 'Contacts these outside services' }),

@@ -160,6 +160,30 @@ func (r dashboardHomeReader) Labels(_ context.Context, home *workspace.Workspace
 	return out, nil
 }
 
+// HasProject reports whether the Home's own list holds this project. It asks
+// the library for the project as Ori's own screen for it does (Detail), so a
+// project Ori could not show is not found here either: one left out of the
+// list, forgotten, or never in this Home. Nothing of the project is returned.
+func (r dashboardHomeReader) HasProject(_ context.Context, home *workspace.Workspace, id string) (bool, error) {
+	if r.library == nil {
+		return false, nil
+	}
+	scope, ok := projectlibrary.HomeScope(home)
+	if !ok {
+		return false, nil
+	}
+	_, err := r.library.Detail(scope, id)
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, projectlibrary.ErrNotInitialized), errors.Is(err, projectlibrary.ErrConflict):
+		// The library's answer for an id it does not list.
+		return false, nil
+	default:
+		return false, err
+	}
+}
+
 // songFactCell maps one declared column onto the stored song facts. known is
 // false for a column the library does not keep a number or flag for; a known
 // column with no value yet returns an empty cell.

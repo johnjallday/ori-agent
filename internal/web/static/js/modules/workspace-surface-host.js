@@ -1,3 +1,4 @@
+import { OPEN_SONGS_EVENT, SONGS_CLOSED_EVENT } from './home-songs.js';
 import { ParentSurfaceBridge } from './workspace-surface-bridge.js';
 import { workspaceOverlayCoordinator } from './workspace-overlay-coordinator.js';
 import {
@@ -30,6 +31,17 @@ const INLINE_UNAVAILABLE_REQUESTS = new Set([
 // keeps running, so the host refuses on its behalf rather than letting it
 // fetch in the background.
 const OUTSIDE_FETCH_OPERATION = 'outside.fetch';
+
+// A plugin dashboard's ask for Ori's own screen for one project (a declared
+// `screens` entry). The server only confirms the project is in this Home's
+// list; opening the screen is done here, and only for the dashboard on screen,
+// right after the person pressed something on that page, with no other dialog
+// open. The page is told the project was found and nothing else.
+const SHOW_PROJECT_OPERATION = 'home.project.show';
+const PROJECT_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/;
+// A dialog the person is in: a native one, a Bootstrap one, or the song list
+// while it steps aside for a page-level review and is about to come back.
+const OPEN_DIALOGS = 'dialog[open], .modal.show, [data-stepped-aside]';
 
 // The Plugins page announces installs, updates, enables, disables and removals
 // on this channel (plugin-lifecycle.js announceChanged).
@@ -112,6 +124,17 @@ export class WorkspaceSurfaceHost {
       void this._recheckKeyBanners();
     };
     this.document?.addEventListener?.('ori:capabilities-changed', this._boundRefresh);
+    // The dashboard page Ori's own project screen was last shown for. When the
+    // person closes that screen the page is told it is in view once more: that
+    // is its cue to read again, since they may have changed something there.
+    this.screenShownFor = '';
+    this._boundScreenClosed = () => {
+      const key = this.screenShownFor;
+      this.screenShownFor = '';
+      const record = key ? this.inlineMounts.get(key) : null;
+      record?.bridge?.visibility(this.documentVisible && this._inlineShown(key));
+    };
+    this.document?.addEventListener?.(SONGS_CLOSED_EVENT, this._boundScreenClosed);
     const Channel = options.BroadcastChannel || this.window?.BroadcastChannel;
     if (typeof Channel === 'function') {
       try {
@@ -347,6 +370,69 @@ export class WorkspaceSurfaceHost {
   _outsideAllowed(mounted) {
     if (!mounted || !this.inlineMounts.has(text(mounted.surface?.key))) return false;
     return this.documentVisible && this._inlineShown(text(mounted.surface?.key));
+  }
+
+  /**
+   * Whether the person is in this page: the browser's focus is in the page's
+   * own frame, in a window that has focus. A press on the page puts it there;
+   * a press anywhere else in Ori, or one of Ori's own dialogs, takes it away.
+   * It is what ties "the person pressed something" to this page and no other
+   * part of Ori, which the browser's own press record cannot say.
+   */
+  _focusIn(mounted) {
+    const frame = mounted?.frame;
+    if (!frame || this.document?.activeElement !== frame) return false;
+    return this.document?.hasFocus?.() !== false;
+  }
+
+  /**
+   * Why a frame may not have one of Ori's own screens shown now, as a bridge
+   * error, or null when it may. Only the dashboard on screen may ask; only
+   * while the person is in that page and, where the browser can say, just
+   * pressed something (so a page cannot ask on load, on a timer, or off a
+   * press made elsewhere in Ori); and only while no dialog is open (a page
+   * must not move a screen the person is already in). The press is checked
+   * before the dialogs, so a page that asks without one learns nothing about
+   * what Ori is showing.
+   */
+  _screenRefusal(mounted, { pressed = true } = {}) {
+    if (!this._outsideAllowed(mounted)) {
+      return this._bridgeError(
+        'tab_not_open',
+        'Ori shows its own screens only while this tab is open.'
+      );
+    }
+    if (
+      !this._focusIn(mounted) ||
+      (pressed && this.window?.navigator?.userActivation?.isActive === false)
+    ) {
+      return this._bridgeError(
+        'press_required',
+        'Ori shows its own screen only when you press something on the page.'
+      );
+    }
+    if (this.active || this.document?.querySelector?.(OPEN_DIALOGS)) {
+      return this._bridgeError('screen_busy', 'Ori is already showing a screen. Close it first.');
+    }
+    return null;
+  }
+
+  /**
+   * Open Ori's own screen for a project the server found in this Home's list:
+   * the Home's song list, at that project. The reply took a moment, so that
+   * the page is on screen, the person is still in it and no dialog has opened
+   * is checked again first.
+   */
+  _showProject(mounted, result) {
+    const id = text(result?.result?.id);
+    if (!PROJECT_ID.test(id)) {
+      return this._bridgeError('project_not_found', "That project is not in this Home's list.");
+    }
+    const refusal = this._screenRefusal(mounted, { pressed: false });
+    if (refusal) return refusal;
+    this.screenShownFor = text(mounted.surface?.key);
+    this._dispatch(OPEN_SONGS_EVENT, { song: id });
+    return { ok: true, result: { id } };
   }
 
   _announceInlineVisibility() {
@@ -674,10 +760,18 @@ export class WorkspaceSurfaceHost {
             'Ori fetches from outside services only while this tab is open.'
           );
         }
+        // Only a dashboard can have declared a screen; a pop-up surface's own
+        // operation of the same name is left to its plugin.
+        const showsProject = Boolean(mounted) && operationId === SHOW_PROJECT_OPERATION;
+        if (showsProject) {
+          const refusal = this._screenRefusal(mounted);
+          if (refusal) return refusal;
+        }
         const result = await this._invokeOperation(operationId, payload.input || {}, active);
         if (operationId === OUTSIDE_FETCH_OPERATION && mounted) {
           this._noteOutsideResult(mounted, result, text(payload.input?.key));
         }
+        if (showsProject && result.ok) return this._showProject(mounted, result);
         return result;
       }
       case 'ori.surface.state.get':

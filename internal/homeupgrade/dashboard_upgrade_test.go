@@ -180,3 +180,34 @@ func TestTheHomeLabelsFeatureIsAcceptedOnlyWithTheRead(t *testing.T) {
 		t.Fatalf("the feature without the read was accepted: %v", err)
 	}
 }
+
+// plugin_dashboard_screens_v1 may start being required only by a release whose
+// page may ask Ori to show a screen of Ori's own. The feature without a screen
+// is still beyond guidance, and adding a screen to a page is a change to it.
+func TestTheScreensFeatureIsAcceptedOnlyWithAScreen(t *testing.T) {
+	page := func(screens ...string) *plugin.ContributedDashboard {
+		return &plugin.ContributedDashboard{Label: "Songs", EntryAsset: "dashboard/index.html",
+			Reads: []string{"home.projects"}, Screens: screens}
+	}
+	review := func(screens ...string) (Review, error) {
+		h := newHarness(t)
+		next := h.plugins.next.WorkspaceSurfaces
+		next.RequiresHostFeatures = append(next.RequiresHostFeatures,
+			plugin.HostFeaturePluginDashboardV1, plugin.HostFeaturePluginDashboardScreensV1)
+		next.Dashboard = page(screens...)
+		return h.service.Review(t.Context(), "local", testPlugin)
+	}
+	reviewed, err := review("home.project")
+	if err != nil {
+		t.Fatalf("a page that may ask for a screen was refused: %v", err)
+	}
+	if reviewed.Plan.DashboardPageChange != DashboardAdded {
+		t.Fatalf("page change = %q", reviewed.Plan.DashboardPageChange)
+	}
+	if _, err := review(); !errors.Is(err, ErrNotGuidanceOnly) {
+		t.Fatalf("the feature without a screen was accepted: %v", err)
+	}
+	if got := dashboardChange(page(), page("home.project")); got != DashboardChanged {
+		t.Fatalf("adding a screen = %q, want %q", got, DashboardChanged)
+	}
+}

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   HomeSongs,
   OPEN_SONGS_EVENT,
+  SONGS_CLOSED_EVENT,
   songsButtonView,
   songsLinkRequest,
   withoutSongsLink
@@ -314,6 +315,45 @@ test('a dialog that steps aside for a page-level review was not closed by the pe
   assert.equal(doc.activeElement, button(doc));
   await home.closing;
   assert.equal(calls.fetch.length, reads + 1);
+});
+
+test('a real close is announced to the page once, after the count is read; stepping aside is not', async () => {
+  let kept = 42;
+  const { home, doc } = songs({ summary: () => json(200, { initialized: true, kept }) });
+  const announced = [];
+  doc.dispatchEvent = event => announced.push(`${event.type} at ${label(doc)}`);
+  await home.init();
+  await home.open();
+  const dialog = doc.getElementById('projectLibraryDialog');
+  dialog.dataset.steppedAside = '1';
+  dialog.close();
+  await home.closing;
+  assert.deepEqual(announced, [], 'the list is coming straight back');
+  delete dialog.dataset.steppedAside;
+  dialog.open = true;
+  kept = 41;
+  dialog.close();
+  assert.deepEqual(announced, [], 'not before the count is read');
+  await home.closing;
+  assert.deepEqual(announced, [`${SONGS_CLOSED_EVENT} at Songs 41`]);
+});
+
+test('a close is announced even when the count cannot be read again', async () => {
+  let fail = false;
+  const { home, doc } = songs({
+    summary: () => {
+      if (fail) throw new Error('offline');
+      return json(200, { initialized: true, kept: 42 });
+    }
+  });
+  const announced = [];
+  doc.dispatchEvent = event => announced.push(event.type);
+  await home.init();
+  await home.open();
+  fail = true;
+  doc.getElementById('projectLibraryDialog').close();
+  await home.closing.catch(() => {});
+  assert.deepEqual(announced, [SONGS_CLOSED_EVENT]);
 });
 
 test('a link opens the dialog on its song and tab, then leaves the address', async () => {

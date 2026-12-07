@@ -199,10 +199,32 @@ needs no service. The rest of this section is the page.
   upgrade MAY start requiring the feature only in a release whose page reads
   `home.labels`; the feature without the read is a change beyond guidance and
   is refused.
+- `screens` lists screens of the host's own from the closed vocabulary in
+  `internal/workspacedashboard/screens.go` (`home.project`). Each grants one
+  read-only operation (`home.project.show`, input `{ "id" }`, output
+  `{ "id" }`) through which the page asks the host to show that screen. A
+  manifest that declares any MUST require `plugin_dashboard_screens_v1`; one
+  that does not is refused with `host_feature_unsupported`. Unknown or
+  repeated screens are refused. The broker only confirms the project is in the
+  Home's own list (`project_not_found` otherwise, `not_a_home` off a Home).
+  The surface host then opens its own screen, and MUST do so only for the
+  dashboard on screen in a visible browser tab; only while the browser's
+  focus is in that page's frame and, where the browser reports user
+  activation, while it is active (`press_required` otherwise: activation
+  alone is window-wide and would count a press made anywhere in the host);
+  and only with no dialog open, the song list stepping aside for a review
+  included (`screen_busy`). The press is checked before the dialogs, and both
+  are checked again when the broker has answered. A plugin operation
+  registered under a screen's operation id MUST be dropped. The page
+  MUST NOT be told anything but the id it named, and nothing it sends is shown
+  on that screen. When the person closes the screen, the surface host sends
+  the page that asked `ori.surface.host.visibility` with its current
+  visibility, once, as its cue to read again. A Home package upgrade MAY start
+  requiring the feature only in a release whose page declares a screen.
 - `service_id` and `operations` are optional together: the page MAY call the
   named service's own operations, under the same policy, timeout and
   confirmation rules as a pop-up screen. An operation id MUST NOT equal a data
-  group's operation id.
+  group's or a screen's operation id.
 - A manifest with a dashboard MUST NOT also declare a capability with id
   `dashboard`. The host registers the dashboard as capability `dashboard`,
   surface `main`, placement `workspace_view`, key
@@ -845,6 +867,11 @@ A plugin dashboard adds two fixed operation refusals: `data_group_not_declared`
 (403, the page asked for a data group its manifest did not declare; nothing
 is read) and `not_a_home` (409, a Home-only group on a workspace that is not a
 Home). Only host runtimes produce a coded refusal; a plugin service cannot.
+
+A dashboard's screen ask adds `screen_not_declared` (403, the page asked for a
+screen its manifest did not declare; nothing is looked up) and
+`project_not_found` (409). The surface host answers `tab_not_open`,
+`screen_busy` and `press_required` itself, without a broker request.
 
 A dashboard's `outside.fetch` adds `host_not_declared` (403 when the page
 declared no hosts, 409 otherwise), and 409 `blocked_address`,

@@ -72,6 +72,7 @@ In `.ori-plugin/plugin.json`:
 | `label` | 1–40 characters of plain text. The tab's name. |
 | `entry_asset` | Safe relative path ending in `.html`, inside your plugin. |
 | `reads` | Data groups from the table below. Optional; a page may read nothing. |
+| `screens` | Optional: screens of Ori's own your page may ask Ori to show. Requires `plugin_dashboard_screens_v1` as well (see [Asking Ori to show its own screen](#asking-ori-to-show-its-own-screen)). |
 | `service_id`, `operations` | Optional, together: your page may call these operations of this service (see [Calling your own operations](#calling-your-own-operations)). |
 | `hosts` | Optional: up to 8 outside services your page may ask Ori to fetch from, each `{ "host": …, "reason": … }`. Requires `plugin_dashboard_hosts_v1` as well (see [Outside services](#outside-services)). |
 | `keys` | Optional: up to 4 keys the user gives Ori for those services, each sent to one of your `hosts` in one header. Requires `plugin_dashboard_keys_v1` as well (see [Keys](#keys)). |
@@ -320,6 +321,67 @@ without requiring the feature is refused with `host_feature_unsupported`.
   that would be larger comes back smaller with `has_more` set.
 - Each read has a 3-second timeout.
 
+## Asking Ori to show its own screen
+
+A page shows; it does not change anything. When the person picks a project on
+your page and wants to work on it (open it, set it up, move it, tag it), your
+page asks Ori to show Ori's own screen for that project. Everything that
+changes something happens there, with Ori's own buttons and reviews.
+
+```json
+{
+  "requires_host_features": ["plugin_dashboard_v1", "plugin_dashboard_screens_v1"],
+  "dashboard": {
+    "label": "Songs",
+    "entry_asset": "dashboard/index.html",
+    "reads": ["home.projects"],
+    "screens": ["home.project"]
+  }
+}
+```
+
+| Screen | Operation | Ori shows | The user sees |
+| --- | --- | --- | --- |
+| `home.project` | `home.project.show` | the Home's own list, opened at that project | A project — on a Home: Ori's own screen for the project you pick on the page |
+
+```js
+button.addEventListener('click', async () => {
+  try {
+    await Ori.invoke('home.project.show', { id: project.id });
+  } catch (error) {
+    /* branch on error.code */
+  }
+});
+```
+
+`id` is a project's `id` from `home.projects.list`, of the Home the tab is open
+on. It is the only input. The answer is `{ "id": "…" }`: that the project was
+found and Ori's screen was asked for. Your page learns nothing of what the
+person does there. When they close Ori's screen, Ori tells your page it is in
+view again (`Ori.onVisibility` with `true`): read your lists again then, since
+they may have changed something.
+
+Ori shows the screen only when all of these hold, and refuses otherwise:
+
+| Refusal | When |
+| --- | --- |
+| `screen_not_declared` | Your manifest did not list the screen. Nothing is looked up. |
+| `not_a_home` | The tab is open on a workspace that is not a Home. |
+| `project_not_found` | The Home's list does not hold that id: forgotten since you read the list, from another Home, or not an id of Ori's. |
+| `tab_not_open` | Your tab is not the one on screen, or the browser tab is hidden. |
+| `press_required` | The person did not just press something on your page: the browser's focus is not in your page, or the press is no longer fresh. Call it from a click or key handler, not on load, on a timer, or when Ori tells you the page is in view. A press somewhere else in Ori does not count. |
+| `screen_busy` | The person pressed, but Ori is already showing a dialog. A page cannot move a screen the person is in. |
+
+Ori checks them in that order, so a page that asks without a press is told
+`press_required` whatever else Ori is showing.
+
+Declaring a screen needs its own host feature, `plugin_dashboard_screens_v1`,
+beside `plugin_dashboard_v1`. An Ori from before it refuses the feature's name,
+so its resolver steps down to your previous release; a manifest that declares a
+screen without requiring the feature is refused with
+`host_feature_unsupported`. An operation of your own may not be named
+`home.project.show`.
+
 ## Calling your own operations
 
 A plugin that ships a background program may let its page call some of its own
@@ -472,7 +534,9 @@ prompt says which host receives it; choose hosts that do not echo headers.
 ## Install, update and approval
 
 - **Install.** The install prompt shows that the plugin adds a full-page tab,
-  its label, each data group in plain words, and, under "Contacts these
+  its label, each data group in plain words, under "Can ask Ori to show" each
+  screen of Ori's own with "Ori draws that screen. The page changes nothing
+  through it.", and, under "Contacts these
   outside services", each host with your reason. When the page also reads
   workspace data, it adds "This plugin can send what it reads to these
   services." Under "Asks for these keys" it lists each key and the host it is
@@ -485,12 +549,12 @@ prompt says which host receives it; choose hosts that do not echo headers.
   `plugin_changed_since_review`, and the user reviews it again.
 - **Updates.** Your manifest and your page's files are part of the plugin's
   trusted fingerprint. A version that changes them — for example by adding a
-  data group, a host or a key, or moving a key to another host — shows the
+  data group, a screen, a host or a key, or moving a key to another host — shows the
   whole list again before it installs, and until the user accepts it the
   installed version, with its old list, is what runs. Any change asks again,
   including one that only removes access. A plugin that provides a Home
   updates through the Home upgrade review, which lists the tab, every group,
-  host and key the same way. Once an update is accepted, a stored key the new
+  screen, host and key the same way. Once an update is accepted, a stored key the new
   version no longer declares for the same host is deleted.
 - **Disable and uninstall** remove the tab and close any open page at once,
   including in other browser tabs. Uninstalling also deletes the plugin's keys
@@ -529,7 +593,8 @@ HTML shows, so render a useful state before your script runs.
 | Code | Meaning |
 | --- | --- |
 | `data_group_not_declared` | The page asked for a data group its manifest did not declare. Nothing was read. |
-| `not_a_home` | A Home group on a workspace that is not a Home. |
+| `not_a_home` | A Home group or a Home screen on a workspace that is not a Home. |
+| `screen_not_declared`, `project_not_found`, `screen_busy`, `press_required` | A screen of Ori's own was not shown (see [Asking Ori to show its own screen](#asking-ori-to-show-its-own-screen)). `tab_not_open` applies there too. |
 | `operation_unknown` | No such operation for this page. |
 | `input_invalid` | The input did not match the operation's schema (including any extra field). |
 | `session_invalidated`, `session_unknown` | The page was closed by Ori (plugin disabled, updated, detached). Stop. |
@@ -599,4 +664,6 @@ go test ./internal/plugin -run TestDashboardExamplePluginValidatesAndRegisters
 "Sign in with…" (OAuth) flows, a key placed in the URL instead of a header,
 and sending data with `POST`, `PUT` or `DELETE` are not available: a key goes
 in a header, and requests only read. Images from outside services (responses
-are text or JSON only) and opening links are not available either.
+are text or JSON only) and opening links are not available either. A page
+cannot change a project, open its file or start a set-up itself: it asks Ori to
+show Ori's own screen for the project, and the person does those there.

@@ -28,7 +28,8 @@ func TestUserDashboardKeepsItsSixOperations(t *testing.T) {
 }
 
 // Every group grants real, read-only operations, and every operation belongs
-// to exactly one group, so the broker can always name the group it refused.
+// to exactly one group or one screen, so the broker can always name what it
+// refused.
 func TestDataGroupsGrantReadOnlyOperations(t *testing.T) {
 	all := allOperations()
 	seen := map[string]string{}
@@ -50,8 +51,8 @@ func TestDataGroupsGrantReadOnlyOperations(t *testing.T) {
 			}
 		}
 	}
-	if len(seen) != len(all) {
-		t.Fatalf("%d operations, %d in groups", len(all), len(seen))
+	if len(seen)+len(Screens()) != len(all) {
+		t.Fatalf("%d operations, %d in groups and %d screens", len(all), len(seen), len(Screens()))
 	}
 	if _, ok := GroupForOperation("workspace.secrets.read"); ok {
 		t.Fatal("an unknown operation was given a group")
@@ -68,6 +69,14 @@ type fakeHomeReader struct {
 	labels   HomeLabelsPage
 	err      error
 	pages    []HomePage
+	// has are the project ids the Home's list holds; asked records each lookup.
+	has   map[string]bool
+	asked []string
+}
+
+func (f *fakeHomeReader) HasProject(_ context.Context, _ *workspace.Workspace, id string) (bool, error) {
+	f.asked = append(f.asked, id)
+	return f.has[id], f.err
 }
 
 func (f *fakeHomeReader) Labels(_ context.Context, _ *workspace.Workspace, page HomePage) (HomeLabelsPage, error) {

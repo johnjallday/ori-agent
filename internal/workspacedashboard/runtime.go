@@ -83,6 +83,9 @@ type listInput struct {
 	Status string `json:"status"`
 	// Cursor pages the Home reads, which page by cursor rather than offset.
 	Cursor string `json:"cursor"`
+	// ID names the one project a screen ask is about. Only that operation's
+	// closed input schema admits it.
+	ID string `json:"id"`
 }
 
 func (in listInput) bounds(total int) (limit, offset int) {
@@ -178,6 +181,8 @@ func (r *Runtime) dispatch(ctx context.Context, invocation workspacesurface.Invo
 		return r.homeSheet(ctx, workspaceID, input)
 	case OpHomeLabelsRows:
 		return r.homeLabels(ctx, workspaceID, input)
+	case OpHomeProjectShow:
+		return r.homeProjectShow(ctx, workspaceID, input)
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrOperationUnknown, invocation.Operation)
 	}

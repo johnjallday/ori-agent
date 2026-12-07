@@ -51,6 +51,11 @@ type ContributedDashboard struct {
 	// Reads names the workspace data groups the page may read
 	// (workspacedashboard.DataGroups). Anything else is refused.
 	Reads []string `json:"reads,omitempty"`
+	// Screens names the screens of Ori's own the page may ask Ori to show
+	// (workspacedashboard.Screens), such as Ori's screen for one project. The
+	// page changes nothing through one. Declaring any requires
+	// plugin_dashboard_screens_v1.
+	Screens []string `json:"screens,omitempty"`
 	// ServiceID and Operations let a plugin that ships a background program
 	// call its own operations from the page, under the same rules as its
 	// pop-up screens (PRD 13).
@@ -89,6 +94,7 @@ type DashboardKeySpec struct {
 type PublicDashboard struct {
 	Label    string             `json:"label,omitempty"`
 	Reads    []string           `json:"reads,omitempty"`
+	Screens  []string           `json:"screens,omitempty"`
 	Hosts    []DashboardHost    `json:"hosts,omitempty"`
 	Keys     []DashboardKeySpec `json:"keys,omitempty"`
 	FileTree *DashboardFileTree `json:"file_tree,omitempty"`
@@ -98,6 +104,7 @@ type PublicDashboard struct {
 func (d ContributedDashboard) Public() PublicDashboard {
 	return PublicDashboard{
 		Label: d.Label, Reads: append([]string(nil), d.Reads...),
+		Screens:  append([]string(nil), d.Screens...),
 		Hosts:    append([]DashboardHost(nil), d.Hosts...),
 		Keys:     append([]DashboardKeySpec(nil), d.Keys...),
 		FileTree: d.FileTree.Clone(),
@@ -108,6 +115,12 @@ func (d ContributedDashboard) Public() PublicDashboard {
 // groups (home.labels), the one data group with a host feature of its own.
 func (d *ContributedDashboard) ReadsHomeLabels() bool {
 	return d != nil && slices.Contains(d.Reads, workspacedashboard.GroupHomeLabels)
+}
+
+// AsksForScreens reports a dashboard whose page may ask Ori to show a screen
+// of Ori's own, which has a host feature of its own.
+func (d *ContributedDashboard) AsksForScreens() bool {
+	return d != nil && len(d.Screens) > 0
 }
 
 // OutsideKeys returns the declared keys as the outside-request service takes
@@ -167,6 +180,16 @@ func validateDashboard(c *SurfaceContribution) error {
 		}
 		seenGroups[group] = struct{}{}
 	}
+	seenScreens := make(map[string]struct{}, len(dashboard.Screens))
+	for _, screen := range dashboard.Screens {
+		if _, known := workspacedashboard.LookupScreen(screen); !known {
+			return contributionError(CodeComponentUnknown, component, "screens", "dashboard asks for an unknown screen", nil)
+		}
+		if _, duplicate := seenScreens[screen]; duplicate {
+			return contributionError(CodeComponentDuplicate, component, "screens", "dashboard screen is listed twice", nil)
+		}
+		seenScreens[screen] = struct{}{}
+	}
 	if err := validateDashboardHosts(dashboard.Hosts); err != nil {
 		return err
 	}
@@ -204,6 +227,11 @@ func validateDashboard(c *SurfaceContribution) error {
 		// never have to guess whether a call reads Ori data or runs the plugin.
 		if _, isGroupOperation := workspacedashboard.GroupForOperation(operationID); isGroupOperation {
 			return contributionError(CodeComponentDuplicate, component, "operations", "dashboard operation reuses a data group operation id", nil)
+		}
+		// Nor a screen's: a plugin operation named like one would make the
+		// browser host open Ori's screen on the plugin's own say-so.
+		if _, isScreenOperation := workspacedashboard.ScreenForOperation(operationID); isScreenOperation {
+			return contributionError(CodeComponentDuplicate, component, "operations", "dashboard operation reuses a screen operation id", nil)
 		}
 		if operationID == outsidefetch.OperationID {
 			return contributionError(CodeComponentDuplicate, component, "operations", "dashboard operation reuses Ori's outside.fetch id", nil)
@@ -449,21 +477,45 @@ type dashboardService struct {
 	operations map[string]ContributedOperation
 }
 
+// dashboardPluginOperations returns the plugin's own operations a dashboard
+// page may call. One named like a screen's ask is left out. Validation refuses
+// that name at install, but a record installed before screens existed was
+// never checked for it, and the page host opens Ori's screen on that id: it
+// must be answered by Ori's own lookup or by nothing, never by a plugin.
+func dashboardPluginOperations(dashboard *ContributedDashboard) []string {
+	kept := make([]string, 0, len(dashboard.Operations))
+	for _, id := range dashboard.Operations {
+		if _, reserved := workspacedashboard.ScreenForOperation(id); reserved {
+			continue
+		}
+		kept = append(kept, id)
+	}
+	return kept
+}
+
 // dashboardRegistration returns the inert capability and trusted binding for
 // an installed plugin's dashboard. The binding is omitted when the plugin's
 // registration is unavailable, exactly as for its capability surfaces.
 //
-// The surface's operations are the declared groups' reads, then outside.fetch
-// when the dashboard declared hosts, then the declared plugin operations. The
-// install prompt and this list are read from the same `dashboard` declaration.
+// The surface's operations are the declared groups' reads, then the declared
+// screens' asks, then outside.fetch when the dashboard declared hosts, then
+// the declared plugin operations. The install prompt and this list are read
+// from the same `dashboard` declaration.
 func dashboardRegistration(installed InstalledPlugin, includeBinding bool, data workspacesurface.Runtime, outside OutsideFetcher, service *dashboardService) (workspacesurface.Capability, *workspacesurface.Binding) {
 	dashboard := installed.WorkspaceSurfaces.Dashboard
 	groupOperationIDs, groupOperations := workspacedashboard.OperationsForGroups(dashboard.Reads)
-	operationIDs := append([]string(nil), groupOperationIDs...)
+	// A screen's ask is served by the same shared, read-only runtime as the
+	// reads: on the server it only looks one project up.
+	screenOperationIDs, screenOperations := workspacedashboard.OperationsForScreens(dashboard.Screens)
+	for id, operation := range screenOperations {
+		groupOperations[id] = operation
+	}
+	operationIDs := append(append([]string(nil), groupOperationIDs...), screenOperationIDs...)
 	if len(dashboard.Hosts) > 0 {
 		operationIDs = append(operationIDs, outsidefetch.OperationID)
 	}
-	operationIDs = append(operationIDs, dashboard.Operations...)
+	pluginOperationIDs := dashboardPluginOperations(dashboard)
+	operationIDs = append(operationIDs, pluginOperationIDs...)
 	operations := make(map[string]workspacesurface.Operation, len(operationIDs))
 	groupOps := make(map[string]struct{}, len(groupOperations))
 	for id, operation := range groupOperations {
@@ -475,7 +527,7 @@ func dashboardRegistration(installed InstalledPlugin, includeBinding bool, data 
 	}
 	confirmation := false
 	if service != nil {
-		for _, id := range dashboard.Operations {
+		for _, id := range pluginOperationIDs {
 			operation := service.operations[id]
 			operations[id] = runtimeOperation(operation)
 			confirmation = confirmation || operation.Policy == string(workspacesurface.PolicyConfirmationRequired)

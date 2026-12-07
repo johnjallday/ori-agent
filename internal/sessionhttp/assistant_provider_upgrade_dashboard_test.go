@@ -44,6 +44,17 @@ func TestProviderUpgradeDashboardAdditionsNameTheTab(t *testing.T) {
 	if got := providerUpgradeDashboardAdditions(changed, "", withHosts); !slices.Equal(got, []string{"Changes its full-page tab, “Releases”. Everything it reads and every outside service it contacts is listed below."}) {
 		t.Errorf("change with hosts = %q", got)
 	}
+	// A page that may ask Ori to show a screen of Ori's own says that list is
+	// below too, alone and beside outside services.
+	screens := []plugin.ScreenDisclosure{{ID: "home.project", Label: "A project", Detail: "on a Home"}}
+	withScreens := &plugin.DashboardDisclosure{Label: "Songs", Screens: screens}
+	if got := providerUpgradeDashboardAdditions(added, "", withScreens); !slices.Equal(got, []string{"Adds a full-page tab, “Songs”, to this Home. Everything it reads and every screen of Ori's it may ask for is listed below."}) {
+		t.Errorf("add with screens = %q", got)
+	}
+	withBoth := &plugin.DashboardDisclosure{Label: "Songs", Screens: screens, Hosts: withHosts.Hosts}
+	if got := providerUpgradeDashboardAdditions(changed, "", withBoth); !slices.Equal(got, []string{"Changes its full-page tab, “Songs”. Everything it reads, every outside service it contacts and every screen of Ori's it may ask for is listed below."}) {
+		t.Errorf("change with hosts and screens = %q", got)
+	}
 }
 
 // A declared file tree is worded as columns on the Files tab, with their

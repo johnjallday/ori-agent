@@ -205,6 +205,8 @@ test('the plugin row lists the Files columns and the tab when a plugin declares 
         }),
         dashboardModel: raw => raw,
         FILE_TREE_SUMMARY: 'Ori draws it.',
+        SCREENS_HEADING: 'Can ask Ori to show',
+        SCREENS_NOTICE: 'The page changes nothing.',
         capitalize: value => value,
         LIFECYCLE_LABELS: { ENABLED: 'enabled', DISABLED: 'disabled' }
       },
@@ -245,6 +247,18 @@ test('the plugin row lists the Files columns and the tab when a plugin declares 
   const pageAlone = await row(page);
   assert.match(pageAlone, tab);
   assert.doesNotMatch(pageAlone, /data-plugin-file-tree|columns to the Files tab/);
+  assert.doesNotMatch(pageAlone, /data-plugin-dashboard-screens|Can ask Ori to show/);
+
+  // A page that may ask Ori to show a screen of Ori's own lists it after what
+  // it reads, as text, with the sentence that the page changes nothing.
+  const asking = await row({
+    ...page,
+    screens: [{ id: 'home.project', label: 'A <b>project', detail: 'on a Home' }]
+  });
+  assert.match(
+    asking,
+    /Projects<\/span> — each project’s name.*Can ask Ori to show.*data-plugin-dashboard-screens>.*A &lt;b>project<\/span> — on a Home.*The page changes nothing\./s
+  );
 });
 
 function element() {

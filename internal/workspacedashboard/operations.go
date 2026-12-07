@@ -248,10 +248,14 @@ func homeOperations() map[string]workspacesurface.Operation {
 }
 
 // allOperations is every operation a dashboard of any kind can be granted:
-// the user dashboard's six plus the Home reads only plugin dashboards get.
+// the user dashboard's six plus the Home reads and the screen asks only plugin
+// dashboards get.
 func allOperations() map[string]workspacesurface.Operation {
 	all := operations()
 	for id, operation := range homeOperations() {
+		all[id] = operation
+	}
+	for id, operation := range screenOperations() {
 		all[id] = operation
 	}
 	return all

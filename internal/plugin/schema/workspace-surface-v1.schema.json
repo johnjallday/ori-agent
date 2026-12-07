@@ -43,7 +43,8 @@
           "plugin_dashboard_tree_v1",
           "project_card_tags_field_v1",
           "plugin_dashboard_page_and_tree_v1",
-          "plugin_dashboard_home_labels_v1"
+          "plugin_dashboard_home_labels_v1",
+          "plugin_dashboard_screens_v1"
         ]
       }
     },
@@ -166,6 +167,15 @@
               "home.sheet",
               "home.labels"
             ]
+          }
+        },
+        "screens": {
+          "description": "The screens of Ori's own the page may ask Ori to show. The page changes nothing through one. Anything else is refused with screen_not_declared. Requires plugin_dashboard_screens_v1.",
+          "type": "array",
+          "maxItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": ["home.project"]
           }
         },
         "service_id": { "$ref": "#/$defs/id" },
