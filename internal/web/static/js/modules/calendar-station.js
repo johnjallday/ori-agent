@@ -125,13 +125,15 @@ function calendarRowHTML(calendar, ticked) {
 // macCalendarCardHTML is the card of calendars found (FR26, FR27): one list
 // under account headings, each with its colour and a tick box, and one "Use
 // these". mode 'change' is the same card reopened from "Calendars".
+// "Don't see a calendar?" opens the guidance (FR47).
 export function macCalendarCardHTML({
   calendars,
   ticked,
   mode = 'connect',
   saving = false,
   error = '',
-  notice = ''
+  notice = '',
+  found = false
 } = {}) {
   const set = ticked instanceof Set ? ticked : new Set(ticked || []);
   const groups = groupCalendars(calendars);
@@ -155,7 +157,11 @@ export function macCalendarCardHTML({
     (notice
       ? '<p class="ws-cmd-calendar-error" role="status">' + escapeHtml(notice) + '</p>'
       : '') +
-    '<p class="ws-cmd-calendar-card-lead">' +
+    // found: the card arrived by itself from the guidance (FR45), so the
+    // lead is announced.
+    '<p class="ws-cmd-calendar-card-lead"' +
+    (found ? ' role="status"' : '') +
+    '>' +
     heading +
     '</p>' +
     '<ul class="ws-cmd-calendar-list">' +
@@ -181,7 +187,222 @@ export function macCalendarCardHTML({
     (mode === 'change'
       ? '<button type="button" class="ws-cmd-calendar-quiet" data-cmd-modal-action="calendar-card-cancel">Cancel</button>'
       : '') +
+    // FR47: the way to the guidance from a card that has calendars.
+    '<button type="button" class="ws-cmd-calendar-quiet" data-cmd-modal-action="calendar-guide-open">Don’t see a calendar?</button>' +
     '</div>' +
+    '</section>'
+  );
+}
+
+// --- where do you keep your calendars? (PRD FR43-FR47) ---------------------
+//
+// Ori reads calendars only through this Mac, so when it finds none it can do
+// one thing: show the person how to add the account to the Mac. It signs in to
+// nothing and asks for no address or password. The steps were checked against
+// System Settings on macOS 26.3.1 (its own strings: "Add Account…", the
+// "Calendars" switch, iCloud under the Apple account); where macOS 14 and 15
+// may name a control differently, the words stay general.
+
+// usable: a calendar the person keeps, not Birthdays (made from contacts) and
+// not a subscribed calendar (holidays and the like). With only those, the
+// station still asks where the calendars are (FR43).
+export function isUsableCalendar(calendar) {
+  return !!calendar && !!calendar.id && !calendar.birthdays && !calendar.subscribed;
+}
+
+export function hasUsableCalendar(calendars) {
+  return (Array.isArray(calendars) ? calendars : []).some(isUsableCalendar);
+}
+
+// System Settings › Internet Accounts, where Google and Exchange accounts are
+// added, and the Apple account pane, where iCloud's calendar is switched on (on
+// macOS 13 and later it is not under Internet Accounts). Plain links the
+// person follows, like MAC_PRIVACY_CALENDARS_URL; Ori opens nothing itself.
+export const MAC_INTERNET_ACCOUNTS_URL =
+  'x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension';
+export const MAC_APPLE_ACCOUNT_URL =
+  'x-apple.systempreferences:com.apple.systempreferences.AppleIDSettings';
+
+// The four answers to "Where do you keep yours?": one list, not a card per
+// service. The first three show two steps and one System Settings link.
+export const CALENDAR_SERVICES = Object.freeze([
+  Object.freeze({
+    id: 'google',
+    label: 'Google',
+    settingsURL: MAC_INTERNET_ACCOUNTS_URL,
+    steps: Object.freeze([
+      'In Internet Accounts, choose Add Account…, then Google, and sign in.',
+      'Make sure Calendars is switched on for that account.'
+    ])
+  }),
+  Object.freeze({
+    id: 'icloud',
+    label: 'iCloud',
+    settingsURL: MAC_APPLE_ACCOUNT_URL,
+    steps: Object.freeze([
+      'Sign in with the Apple account you use on your iPhone, if this Mac isn’t signed in yet.',
+      'Open iCloud there and make sure the calendar is switched on.'
+    ])
+  }),
+  Object.freeze({
+    id: 'exchange',
+    label: 'Outlook or Exchange',
+    settingsURL: MAC_INTERNET_ACCOUNTS_URL,
+    steps: Object.freeze([
+      'In Internet Accounts, choose Add Account…, then Exchange, and sign in with your Outlook or work account.',
+      'Make sure Calendars is switched on for that account.'
+    ])
+  }),
+  Object.freeze({
+    id: 'elsewhere',
+    label: 'Somewhere else',
+    settingsURL: '',
+    steps: Object.freeze([])
+  })
+]);
+
+export function calendarService(id) {
+  return CALENDAR_SERVICES.find(service => service.id === id) || null;
+}
+
+// The question (FR43). With no calendar the person keeps, it says so; opened
+// from a card that has calendars (FR47) it asks about the one that is missing.
+export const CALENDAR_GUIDE_QUESTION =
+  'I don’t see any calendars on this Mac. Where do you keep yours?';
+export const CALENDAR_GUIDE_MISSING_QUESTION = 'Where do you keep the calendar you don’t see?';
+
+// "Somewhere else" (FR46): why Ori cannot simply be told about it.
+export const CALENDAR_ELSEWHERE_LINE =
+  'Ori reads calendars through this Mac, so a calendar shows up here once this Mac’s Calendar app has it. If yours can’t be added to this Mac, connect it another way.';
+
+export const CALENDAR_LOOKING_LINE =
+  'Ori looks again every few seconds and moves on when a calendar appears.';
+export const CALENDAR_STOPPED_LINE = 'Ori stopped looking for new calendars.';
+
+// calendarLookOutcome is what one look found while the guidance is open:
+// 'access' (macOS no longer allows reading: the station's own state takes
+// over), 'appeared' (a calendar the person keeps that was not there when the
+// guidance opened), or 'waiting'. A look that failed never gets here: "could
+// not look" is never "no calendars".
+export function calendarLookOutcome(payload, baseline) {
+  if (String((payload && payload.access) || '') !== 'allowed') return 'access';
+  const seen = baseline instanceof Set ? baseline : new Set(baseline || []);
+  const calendars = Array.isArray(payload && payload.calendars) ? payload.calendars : [];
+  return calendars.some(c => isUsableCalendar(c) && !seen.has(String(c.id)))
+    ? 'appeared'
+    : 'waiting';
+}
+
+// mergeCalendarTicks: the card's ticks once the list of calendars changes. The
+// person's own ticks stay on the calendars still listed; a calendar the
+// person keeps that was not listed before arrives ticked, as on a new card;
+// Birthdays and subscribed calendars arrive unticked.
+export function mergeCalendarTicks(calendars, ticked, listedBefore) {
+  const kept = ticked instanceof Set ? ticked : new Set(ticked || []);
+  const before = listedBefore instanceof Set ? listedBefore : new Set(listedBefore || []);
+  const out = new Set();
+  for (const calendar of Array.isArray(calendars) ? calendars : []) {
+    const id = String((calendar && calendar.id) || '');
+    if (!id) continue;
+    if (kept.has(id) || (!before.has(id) && isUsableCalendar(calendar))) out.add(id);
+  }
+  return out;
+}
+
+function serviceChoiceHTML(service, chosen) {
+  const pressed = service.id === chosen;
+  let help = '';
+  if (pressed && service.id === 'elsewhere') {
+    help =
+      '<div class="ws-cmd-calendar-service-help" data-calendar-service="elsewhere">' +
+      '<p>' +
+      escapeHtml(CALENDAR_ELSEWHERE_LINE) +
+      '</p>' +
+      '<div class="ws-cmd-calendar-actions">' +
+      '<button type="button" data-cmd-modal-action="calendar-other-service">Use another calendar service</button>' +
+      '</div>' +
+      '</div>';
+  } else if (pressed) {
+    help =
+      '<div class="ws-cmd-calendar-service-help" data-calendar-service="' +
+      service.id +
+      '">' +
+      '<ol class="ws-cmd-calendar-steps">' +
+      service.steps.map(step => '<li>' + escapeHtml(step) + '</li>').join('') +
+      '</ol>' +
+      '<a class="ws-cmd-calendar-settings" href="' +
+      service.settingsURL +
+      '" rel="noopener">Open System Settings</a>' +
+      '</div>';
+  }
+  return (
+    '<li class="ws-cmd-calendar-service' +
+    (pressed ? ' is-chosen' : '') +
+    '">' +
+    '<button type="button" data-cmd-modal-action="calendar-service" data-cmd-id="' +
+    service.id +
+    '" aria-pressed="' +
+    (pressed ? 'true' : 'false') +
+    '">' +
+    escapeHtml(service.label) +
+    '</button>' +
+    help +
+    '</li>'
+  );
+}
+
+// macGuidanceHTML is the station when this Mac shows no calendar the person
+// keeps (FR43-FR47): the question, the four answers as one list, the chosen
+// answer's steps, whether Ori is still looking, and the way back to the card
+// when there are calendars to tick (Birthdays and subscribed ones included:
+// the guidance is never a dead end).
+//
+//   service:      the chosen answer's id, or '' (kept only while the panel is open)
+//   missing:      opened from a card that has calendars the person keeps
+//   hasCalendars: there are calendars to go back to
+//   looking:      Ori is looking again; stopped: it gave up (Look again)
+//   connected:    a saved connection (adds Disconnect)
+export function macGuidanceHTML({
+  service = '',
+  missing = false,
+  hasCalendars = false,
+  looking = false,
+  stopped = false,
+  connected = false
+} = {}) {
+  const chosen = calendarService(service) ? service : '';
+  const actions = [];
+  if (stopped) {
+    actions.push(
+      '<button type="button" class="ws-cmd-calendar-primary" data-cmd-modal-action="calendar-look-again">Look again</button>'
+    );
+  }
+  if (hasCalendars) {
+    actions.push(
+      '<button type="button" class="ws-cmd-calendar-quiet" data-cmd-modal-action="calendar-guide-back">' +
+        (missing ? 'Back to your calendars' : 'See the calendars Ori found') +
+        '</button>'
+    );
+  }
+  if (connected) {
+    actions.push(
+      '<button type="button" class="ws-cmd-calendar-quiet" data-cmd-modal-action="calendar-disconnect">Disconnect</button>'
+    );
+  }
+  return (
+    '<section class="ws-cmd-calendar-card ws-cmd-calendar-guide" aria-label="Add your calendar to this Mac">' +
+    '<p class="ws-cmd-calendar-card-lead">' +
+    escapeHtml(missing ? CALENDAR_GUIDE_MISSING_QUESTION : CALENDAR_GUIDE_QUESTION) +
+    '</p>' +
+    '<ul class="ws-cmd-calendar-services">' +
+    CALENDAR_SERVICES.map(item => serviceChoiceHTML(item, chosen)).join('') +
+    '</ul>' +
+    (looking || stopped
+      ? '<p class="ws-cmd-calendar-looking" role="status">' +
+        escapeHtml(looking ? CALENDAR_LOOKING_LINE : CALENDAR_STOPPED_LINE) +
+        '</p>'
+      : '') +
+    (actions.length ? '<div class="ws-cmd-calendar-actions">' + actions.join('') + '</div>' : '') +
     '</section>'
   );
 }
@@ -262,12 +483,16 @@ export function macConnectedHTML({
 }
 
 // macUnavailableHTML: the helper is missing, crashed or too slow (FR19):
-// temporarily unavailable with a retry, never an empty day.
-export function macUnavailableHTML() {
+// temporarily unavailable with a retry, never an empty day. retryAction: what
+// Retry does (reading the station again, or, from the guidance, looking again).
+export function macUnavailableHTML({ retryAction = 'refresh-calendar-ops' } = {}) {
+  const action = retryAction === 'calendar-look-again' ? retryAction : 'refresh-calendar-ops';
   return (
     '<div class="ws-cmd-watchtower-degraded" role="status"><i class="bi bi-exclamation-diamond" aria-hidden="true"></i>' +
     '<p>Your calendar is temporarily unavailable.</p>' +
-    '<button type="button" data-cmd-modal-action="refresh-calendar-ops">Retry</button></div>'
+    '<button type="button" data-cmd-modal-action="' +
+    action +
+    '">Retry</button></div>'
   );
 }
 

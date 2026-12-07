@@ -20,7 +20,15 @@
 #   export "$(./scripts/demo-mac-calendars.sh)"
 #   FAKE_MAC_CALENDARS_ACCESS=denied wt demo      # access already refused
 #   FAKE_MAC_CALENDARS_SET=none wt demo           # allowed, no calendars
+#   FAKE_MAC_CALENDARS_SET=special wt demo        # only Birthdays and a subscribed one
 #   FAKE_MAC_CALENDARS_ANSWER=denied wt demo      # "Don't Allow" in the dialog
+#
+# To give a running server a calendar, as when an account is added in System
+# Settings, start it with a named state file and change the set there:
+#
+#   export FAKE_MAC_CALENDARS_STATE="$TMPDIR/fake-mac-calendars-demo.json"
+#   FAKE_MAC_CALENDARS_SET=none wt demo
+#   "$ORI_MAC_CALENDAR_HELPER" set-calendars one   # in another shell, same env
 #
 # Without ORI_MAC_CALENDAR_HELPER, a sandboxed server does not offer the
 # connector and starts no helper.

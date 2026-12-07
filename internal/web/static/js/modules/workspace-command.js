@@ -157,18 +157,24 @@ import {
 } from './daily-brief-station.js';
 import {
   MAC_PROBLEM_WORDS,
+  calendarLookOutcome,
+  calendarService,
   calendarStationTitle,
+  hasUsableCalendar,
   isMacStation,
   macCalendarCardHTML,
   macConnectHTML,
   macConnectedHTML,
+  macGuidanceHTML,
   macProblem,
   macProblemHTML,
   macStationTile,
   macUnavailableHTML,
   macWaitingHTML,
+  mergeCalendarTicks,
   tickedIDs
 } from './calendar-station.js';
+import { createCalendarLooker } from './calendar-station-looking.js';
 import { stationFromSearch } from './workspace-station-link.js';
 import { groupReviewedKnowledge } from './personal-hq-knowledge.js';
 import {
@@ -396,6 +402,22 @@ function calendarOpsMeetingTimeLabel(evt) {
     return '';
   }
 }
+
+// The Calendar station's states that take over from its guidance ("where do
+// you keep your calendars?"): access is off, not allowed, add-only or needs
+// asking again, or the helper is unavailable (calendar-station.js macProblem).
+const CALENDAR_GUIDE_YIELDS_TO = new Set([
+  'denied',
+  'restricted',
+  'add_only',
+  'not_asked_again',
+  'unavailable'
+]);
+
+// After the card arrives by itself, Ori looks this many more times (a minute
+// at the looking's pace) so an account's calendars that arrive one after
+// another all reach the card.
+const CALENDAR_FOLLOW_LOOKS = 12;
 
 // Only the grounds use a short sign; panels, Flow and Overview keep the full state.
 function stationGroundsSign(state, review) {
@@ -5466,11 +5488,28 @@ export class WorkspaceCommandView {
           this.saveCalendarMacCard();
           return;
         case 'calendar-choose':
-          this.loadCalendarMacCard('change');
+          // The person asked for the card: it is shown even when only
+          // Birthdays or subscribed calendars are ticked.
+          this.loadCalendarMacCard('change', { guide: false });
           return;
         case 'calendar-card-cancel':
+          this.stopCalendarLooking();
           this.calendarMacFlow().step = '';
+          this.calendarMacFlow().following = 0;
           this.renderStatModalBody();
+          return;
+        case 'calendar-guide-open':
+          this.enterCalendarGuide();
+          return;
+        case 'calendar-guide-back':
+          this.leaveCalendarGuide({ toCard: true });
+          this.refreshCalendarOpsPortalSurface();
+          return;
+        case 'calendar-service':
+          this.chooseCalendarService(id);
+          return;
+        case 'calendar-look-again':
+          this.lookForCalendarsAgain();
           return;
         case 'calendar-disconnect':
           this.disconnectCalendarMac();
@@ -9231,7 +9270,8 @@ export class WorkspaceCommandView {
         icon: 'bi-calendar-check',
         visualVariant: 'calendar',
         state: () => this.hqCalendarOpsStationState(),
-        action: trigger => this.openCalendarOpsPanel(trigger)
+        action: trigger => this.openCalendarOpsPanel(trigger),
+        onPanelClosed: () => this.calendarPanelClosed()
       },
       {
         key: DAILY_BRIEF_STATION,
@@ -9705,8 +9745,18 @@ export class WorkspaceCommandView {
   }
 
   // The station's own connect flow (calendar-station.js): '' (none),
-  // 'asking' (the macOS dialog is up), 'card' (choosing calendars). Kept on
-  // the per-HQ state, so closing and reopening the panel keeps its place.
+  // 'asking' (the macOS dialog is up), 'card' (choosing calendars), 'guide'
+  // (no calendar the person keeps: where do you keep yours?). Kept on the
+  // per-HQ state, so closing and reopening the panel keeps its place.
+  //
+  // guide, while step is 'guide': the chosen answer (service, kept only while
+  // the panel is open), whether it was opened from a card that has calendars
+  // the person keeps (missing), the calendars there when it opened
+  // (baseline: only one that was not there moves the station on), and
+  // whether the looking gave up (stopped) or a look failed (failed).
+  // following: the card arrived by itself and Ori keeps looking a little
+  // longer, so an account whose calendars arrive one by one fills the card;
+  // found: that card's lead is announced.
   calendarMacFlow() {
     const state = this.calendarOpsPortalState();
     if (!state.macFlow) {
@@ -9716,7 +9766,10 @@ export class WorkspaceCommandView {
         calendars: [],
         ticked: new Set(),
         saving: false,
-        error: ''
+        error: '',
+        guide: null,
+        following: 0,
+        found: false
       };
     }
     return state.macFlow;
@@ -9846,9 +9899,27 @@ export class WorkspaceCommandView {
     // access switched on (or off) in System Settings while Ori is open shows
     // on reopening, with the saved ticks and no reconnecting.
     const mac = state.status === 'ready' && isMacStation(state);
-    if (mac && state.macFlow && state.macFlow.step === 'empty') state.macFlow.step = '';
     this.requestCalendarOpsPortalData(state.status === 'error' || mac);
     this.openStatModal('calendar-ops', trigger);
+    // The guidance was left open when the panel closed: it looks again from
+    // the start (FR45), with no answer chosen.
+    if (state.macFlow && state.macFlow.step === 'guide') this.startCalendarLooking();
+  }
+
+  // The panel closed: nothing looks for calendars while it is closed (FR45),
+  // and the chosen answer is forgotten. The step stays, so the panel opens
+  // where it was.
+  calendarPanelClosed() {
+    this.stopCalendarLooking();
+    const flow = this.calendarOpsPortalState().macFlow;
+    if (!flow) return;
+    flow.following = 0;
+    flow.found = false;
+    if (flow.guide) {
+      flow.guide.service = '';
+      flow.guide.stopped = false;
+      flow.guide.failed = false;
+    }
   }
 
   // Daily Brief station: where the brief is read, refreshed and configured.
@@ -10148,6 +10219,13 @@ export class WorkspaceCommandView {
     const problem = macProblem(state);
     if (problem !== 'add_only') flow.addOnlyAsked = false;
     if (flow.step === 'asking') return macWaitingHTML();
+    // Access lost, or the helper unavailable, while the guidance is open: the
+    // station's own state takes over, and "could not look" never reads as "no
+    // calendars".
+    if (flow.step === 'guide' && CALENDAR_GUIDE_YIELDS_TO.has(problem)) {
+      this.leaveCalendarGuide();
+    }
+    if (flow.step === 'guide') return this.calendarGuideHTML(state);
     if (flow.step === 'card') {
       return macCalendarCardHTML({
         calendars: flow.calendars,
@@ -10155,12 +10233,23 @@ export class WorkspaceCommandView {
         mode: flow.mode,
         saving: flow.saving,
         error: flow.error,
-        notice: problem === 'calendars_gone' ? MAC_PROBLEM_WORDS.calendars_gone.heading : ''
+        found: flow.found,
+        // A card that arrived by itself has a calendar the summary has not
+        // seen yet; "none of your calendars are here" would be stale on it.
+        notice:
+          problem === 'calendars_gone' && !flow.found
+            ? MAC_PROBLEM_WORDS.calendars_gone.heading
+            : ''
       });
     }
-    // Access allowed and nothing found (FR35): said, not an empty card.
-    if (flow.step === 'empty') {
-      return macProblemHTML('no_calendars', { connected: state.source === 'mac' });
+    // A saved connection with no calendar left on this Mac (FR35, now FR43):
+    // where do you keep yours? Ori looks again while it is open.
+    if (problem === 'no_calendars') {
+      flow.calendars = [];
+      flow.ticked = new Set();
+      flow.mode = 'change';
+      this.enterCalendarGuide({ fromRender: true });
+      return this.calendarGuideHTML(state);
     }
     // None of the ticked calendars exists any more (FR36): say so and open
     // the card, once per summary that says it.
@@ -10304,8 +10393,10 @@ export class WorkspaceCommandView {
   }
 
   // The card (FR26): the calendars on this Mac with their ticks, from the
-  // server, which lists nothing until access is allowed and never asks.
-  loadCalendarMacCard(mode) {
+  // server, which lists nothing until access is allowed and never asks. With
+  // no calendar at all, or (guide) none the person keeps, the station asks
+  // where the calendars are instead (FR43).
+  loadCalendarMacCard(mode, { guide = true } = {}) {
     const flow = this.calendarMacFlow();
     const state = this.calendarOpsPortalState();
     if (typeof fetch !== 'function') return;
@@ -10328,7 +10419,12 @@ export class WorkspaceCommandView {
         flow.mode = mode === 'change' ? 'change' : 'connect';
         flow.saving = false;
         flow.error = '';
-        flow.step = calendars.length ? 'card' : 'empty';
+        flow.found = false;
+        if (!calendars.length || (guide && !hasUsableCalendar(calendars))) {
+          this.enterCalendarGuide({ justRead: true });
+          return;
+        }
+        flow.step = 'card';
         this.refreshCalendarOpsPortalSurface();
       })
       .catch(() => {
@@ -10380,8 +10476,11 @@ export class WorkspaceCommandView {
       .then(response => {
         if (!response || !response.ok) throw new Error('save failed');
         if (this.calendarOpsPortalState() !== state) return;
+        this.stopCalendarLooking();
         flow.step = '';
         flow.saving = false;
+        flow.following = 0;
+        flow.found = false;
         flow.calendars = [];
         this.requestCalendarOpsPortalData(true);
         this.refreshCalendarOpsPortalSurface();
@@ -10404,7 +10503,10 @@ export class WorkspaceCommandView {
       .then(response => {
         if (!response || !response.ok) throw new Error('disconnect failed');
         if (this.calendarOpsPortalState() !== state) return;
+        this.stopCalendarLooking();
         state.disconnected = true;
+        flow.guide = null;
+        flow.following = 0;
         flow.step = '';
         flow.error = '';
         this.requestCalendarOpsPortalData(true);
@@ -10415,6 +10517,244 @@ export class WorkspaceCommandView {
         flow.error = 'Ori could not disconnect your calendar. Try again.';
         this.refreshCalendarOpsPortalSurface();
       });
+  }
+
+  // --- where do you keep your calendars? (FR43-FR47) ------------------------
+
+  // enterCalendarGuide opens the guidance over the calendars the flow holds
+  // (none, only Birthdays and subscribed ones, or, from the card's link, the
+  // card's own) and starts looking. Only a calendar the person keeps that is
+  // not among them moves the station on. fromRender: called while the panel
+  // is being drawn, so it neither redraws nor looks until that is done.
+  // justRead: the list (or the summary) was read a moment ago, so the first
+  // look waits one interval rather than asking for the same list again.
+  enterCalendarGuide({ fromRender = false, justRead = false } = {}) {
+    const flow = this.calendarMacFlow();
+    flow.guide = {
+      service: '',
+      missing: hasUsableCalendar(flow.calendars),
+      baseline: new Set(flow.calendars.map(c => String((c && c.id) || '')).filter(Boolean)),
+      stopped: false,
+      failed: false
+    };
+    flow.step = 'guide';
+    flow.following = 0;
+    flow.found = false;
+    flow.error = '';
+    const afterInterval = fromRender || justRead;
+    if (fromRender) {
+      Promise.resolve().then(() => {
+        if (this.calendarMacFlow() === flow && flow.step === 'guide') {
+          this.startCalendarLooking({ afterInterval });
+        }
+      });
+      return;
+    }
+    this.startCalendarLooking({ afterInterval });
+    this.refreshCalendarOpsPortalSurface();
+  }
+
+  // leaveCalendarGuide closes the guidance: to the card ("Back to your
+  // calendars"), or to whatever the station's state says.
+  leaveCalendarGuide({ toCard = false } = {}) {
+    const flow = this.calendarMacFlow();
+    this.stopCalendarLooking();
+    flow.guide = null;
+    flow.step = toCard && flow.calendars.length ? 'card' : '';
+  }
+
+  calendarGuideHTML(state) {
+    const flow = this.calendarMacFlow();
+    const guide = flow.guide || {};
+    // A look that failed is "temporarily unavailable", never "no calendars";
+    // its Retry looks again.
+    if (guide.failed) return macUnavailableHTML({ retryAction: 'calendar-look-again' });
+    return macGuidanceHTML({
+      service: guide.service,
+      missing: !!guide.missing,
+      hasCalendars: flow.calendars.length > 0,
+      looking: !!(this._calendarLooker && this._calendarLooker.running),
+      stopped: !!guide.stopped,
+      connected: state.source === 'mac'
+    });
+  }
+
+  chooseCalendarService(id) {
+    const flow = this.calendarMacFlow();
+    const service = calendarService(String(id || ''));
+    if (flow.step !== 'guide' || !flow.guide || !service) return;
+    flow.guide.service = service.id;
+    this.refreshCalendarPanelKeepingFocus();
+  }
+
+  lookForCalendarsAgain() {
+    const flow = this.calendarMacFlow();
+    if (flow.step !== 'guide' || !flow.guide) return;
+    flow.guide.stopped = false;
+    flow.guide.failed = false;
+    this.startCalendarLooking();
+    this.refreshCalendarPanelKeepingFocus();
+  }
+
+  // The looking (calendar-station-looking.js): one per page, bound to the HQ
+  // whose panel started it. calendarLookerOptions lets a test supply a clock.
+  calendarLooker() {
+    if (!this._calendarLooker) {
+      this._calendarLooker = createCalendarLooker({
+        look: () => this.lookForCalendars(),
+        onAnswer: payload => this.calendarLookAnswered(payload),
+        onFailure: () => this.calendarLookFailed(),
+        onGiveUp: () => this.calendarLookGaveUp(),
+        hidden: () =>
+          typeof document !== 'undefined' && !!document && document.visibilityState === 'hidden',
+        ...(this.calendarLookerOptions || {})
+      });
+    }
+    return this._calendarLooker;
+  }
+
+  // startCalendarLooking looks only while the station's panel is open.
+  startCalendarLooking({ afterInterval = false } = {}) {
+    if (this.statModalSection !== 'calendar-ops' || typeof fetch !== 'function') return;
+    this._calendarLookState = this.calendarOpsPortalState();
+    this.listenForCalendarVisibility(true);
+    this.calendarLooker().start({ afterInterval });
+  }
+
+  stopCalendarLooking() {
+    if (this._calendarLooker) this._calendarLooker.stop();
+    this.listenForCalendarVisibility(false);
+  }
+
+  // A hidden tab looks for nothing; shown again, it looks at once.
+  listenForCalendarVisibility(on) {
+    if (typeof document === 'undefined' || !document) return;
+    if (typeof document.addEventListener !== 'function') return;
+    if (!this._calendarVisibility) {
+      this._calendarVisibility = () => {
+        if (document.visibilityState !== 'hidden' && this._calendarLooker) {
+          this._calendarLooker.resume();
+        }
+      };
+    }
+    if (on && !this._calendarVisibilityOn) {
+      document.addEventListener('visibilitychange', this._calendarVisibility);
+      this._calendarVisibilityOn = true;
+    } else if (!on && this._calendarVisibilityOn) {
+      document.removeEventListener('visibilitychange', this._calendarVisibility);
+      this._calendarVisibilityOn = false;
+    }
+  }
+
+  // One look: the same list the card reads. It never asks macOS, so it can
+  // never cause a dialog; a helper that is missing, crashed or slow is a
+  // failed look (the server answers it with an error), never an empty list.
+  lookForCalendars() {
+    return Promise.resolve(fetch('/api/calendar-ops/mac-calendars')).then(async response => {
+      if (!response || !response.ok) throw new Error('mac-calendars failed');
+      return response.json();
+    });
+  }
+
+  // What a look found. true keeps looking.
+  calendarLookAnswered(payload) {
+    if (this.calendarOpsPortalState() !== this._calendarLookState) {
+      // Another HQ's page now: this look belongs to none of it.
+      this.stopCalendarLooking();
+      return false;
+    }
+    const flow = this.calendarMacFlow();
+    const following = flow.step === 'card' && flow.following > 0;
+    if (flow.step !== 'guide' && !following) return false;
+    const outcome = calendarLookOutcome(payload, flow.guide ? flow.guide.baseline : []);
+    if (outcome === 'access') {
+      // macOS no longer allows reading: the station says so (FR31-FR33).
+      this.leaveCalendarGuide();
+      flow.following = 0;
+      this.requestCalendarOpsPortalData(true);
+      this.refreshCalendarOpsPortalSurface();
+      return false;
+    }
+    const calendars = Array.isArray(payload && payload.calendars) ? payload.calendars : [];
+    const before = flow.calendars.map(c => String((c && c.id) || ''));
+    const now = calendars.map(c => String((c && c.id) || ''));
+    const changed = before.join('\n') !== now.join('\n');
+    if (changed) {
+      flow.ticked = mergeCalendarTicks(calendars, flow.ticked, new Set(before));
+      flow.calendars = calendars;
+    }
+    if (following) {
+      flow.following -= 1;
+      if (changed) this.refreshCalendarPanelKeepingFocus();
+      return flow.following > 0;
+    }
+    if (outcome === 'appeared') {
+      // A calendar the person keeps is here: the card, by itself (FR45).
+      // Ori keeps looking a little longer, so calendars that arrive one
+      // after another join it.
+      flow.guide = null;
+      flow.step = 'card';
+      flow.found = true;
+      flow.saving = false;
+      flow.error = '';
+      flow.following = CALENDAR_FOLLOW_LOOKS;
+      this.refreshCalendarPanelKeepingFocus();
+      return true;
+    }
+    // Still nothing the person keeps (perhaps a Birthdays or subscribed
+    // calendar arrived): keep looking; redraw only when the list changed.
+    if (changed) this.refreshCalendarPanelKeepingFocus();
+    return true;
+  }
+
+  calendarLookFailed() {
+    const flow = this.calendarMacFlow();
+    if (this.calendarOpsPortalState() !== this._calendarLookState) return false;
+    if (flow.step === 'guide' && flow.guide) {
+      flow.guide.failed = true;
+      this.refreshCalendarPanelKeepingFocus();
+    }
+    // Following a card that is already there: it simply stops filling.
+    flow.following = 0;
+    return false;
+  }
+
+  calendarLookGaveUp() {
+    const flow = this.calendarMacFlow();
+    if (this.calendarOpsPortalState() !== this._calendarLookState) return;
+    flow.following = 0;
+    if (flow.step === 'guide' && flow.guide) {
+      flow.guide.stopped = true;
+      this.refreshCalendarPanelKeepingFocus();
+    }
+  }
+
+  // Redraws the station and puts keyboard focus back on the control that had
+  // it (the chosen answer, Look again), which the redraw rebuilt.
+  refreshCalendarPanelKeepingFocus() {
+    const el = this.statModalEl;
+    let action = '';
+    let id = '';
+    if (el && typeof document !== 'undefined' && document && document.activeElement) {
+      const active = document.activeElement;
+      if (typeof el.contains === 'function' && el.contains(active)) {
+        action = String(active.getAttribute?.('data-cmd-modal-action') || '');
+        id = String(active.getAttribute?.('data-cmd-id') || '');
+      }
+    }
+    this.refreshCalendarOpsPortalSurface();
+    if (!action || !el || typeof el.querySelector !== 'function') return;
+    if (!/^[a-z-]+$/.test(action) || (id && !/^[A-Za-z0-9_-]+$/.test(id))) return;
+    const target = el.querySelector(
+      '[data-cmd-modal-action="' + action + '"]' + (id ? '[data-cmd-id="' + id + '"]' : '')
+    );
+    if (target && typeof target.focus === 'function' && target !== document.activeElement) {
+      try {
+        target.focus({ preventScroll: true });
+      } catch {
+        target.focus();
+      }
+    }
   }
 
   watchtowerRelativeTime(timestamp) {
