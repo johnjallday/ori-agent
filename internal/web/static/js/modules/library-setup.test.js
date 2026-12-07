@@ -449,7 +449,8 @@ test('loadStaffingPlan reads the plan and turns a failed read into a blocker', a
     agentName: 'REAPER Assistant',
     roleLabel: 'REAPER Assistant',
     message: '',
-    teamDigest: DIGEST
+    teamDigest: DIGEST,
+    canReviewSharing: false
   });
   const broken = await loadStaffingPlan(
     fakeClient({

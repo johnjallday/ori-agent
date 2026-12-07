@@ -310,23 +310,24 @@ type ScanScope struct {
 }
 
 type Scan struct {
-	ID               string      `json:"id"`
-	RootID           string      `json:"root_id"`
-	RootRevision     int64       `json:"root_revision"`
-	RootDigest       string      `json:"root_digest,omitempty"`
-	Scope            string      `json:"scope,omitempty"`
-	ScopeID          string      `json:"scope_id,omitempty"`
-	ScopeIdentity    string      `json:"scope_identity,omitempty"`
-	KnownScopes      []ScanScope `json:"known_scopes,omitempty"`
-	ProviderRevision int64       `json:"provider_revision,omitempty"`
-	ResultDigest     string      `json:"result_digest,omitempty"`
-	Status           string      `json:"status"`
-	StartedAt        time.Time   `json:"started_at"`
-	FinishedAt       *time.Time  `json:"finished_at,omitempty"`
-	EntriesSeen      int         `json:"entries_seen"`
-	SkippedLinks     int         `json:"skipped_links"`
-	SkippedOther     int         `json:"skipped_other"`
-	PartialReason    string      `json:"partial_reason,omitempty"`
+	IncludeSubfolders bool        `json:"include_subfolders,omitempty"`
+	ID                string      `json:"id"`
+	RootID            string      `json:"root_id"`
+	RootRevision      int64       `json:"root_revision"`
+	RootDigest        string      `json:"root_digest,omitempty"`
+	Scope             string      `json:"scope,omitempty"`
+	ScopeID           string      `json:"scope_id,omitempty"`
+	ScopeIdentity     string      `json:"scope_identity,omitempty"`
+	KnownScopes       []ScanScope `json:"known_scopes,omitempty"`
+	ProviderRevision  int64       `json:"provider_revision,omitempty"`
+	ResultDigest      string      `json:"result_digest,omitempty"`
+	Status            string      `json:"status"`
+	StartedAt         time.Time   `json:"started_at"`
+	FinishedAt        *time.Time  `json:"finished_at,omitempty"`
+	EntriesSeen       int         `json:"entries_seen"`
+	SkippedLinks      int         `json:"skipped_links"`
+	SkippedOther      int         `json:"skipped_other"`
+	PartialReason     string      `json:"partial_reason,omitempty"`
 }
 
 type StudioSession struct {
@@ -371,6 +372,9 @@ type ActivationBinding struct {
 	ProviderInstalledAt time.Time `json:"provider_installed_at,omitempty"`
 	CreatorInputDigest  string    `json:"creator_input_digest"`
 	CreatorOwnerDigest  string    `json:"creator_owner_digest"`
+	MapChoice           string    `json:"map_choice,omitempty"`
+	MapSection          string    `json:"map_section,omitempty"`
+	MapLabel            string    `json:"map_label,omitempty"`
 	// Goal is the normalized goal the project is created with, part of the
 	// creator's reviewed input; empty creates it without one, as before.
 	Goal string `json:"goal,omitempty"`
@@ -390,7 +394,7 @@ func validActivationGoal(goal string) bool {
 }
 
 func (b ActivationBinding) valid() bool {
-	return validActivationGoal(b.Goal) && b.EntryID != "" && validText(b.EntryID, 160) && b.EntryRevision > 0 &&
+	return (b.MapChoice == "" || b.MapChoice == "home" || validDigest(b.MapChoice)) && (b.MapSection == "" || validDigest(b.MapSection)) && validText(b.MapLabel, 255) && validActivationGoal(b.Goal) && b.EntryID != "" && validText(b.EntryID, 160) && b.EntryRevision > 0 &&
 		b.RootID != "" && validText(b.RootID, 160) && b.RootRevision > 0 &&
 		validRelative(b.RelativeFolder) && b.FolderIdentity != "" && validText(b.FolderIdentity, 160) &&
 		b.ProjectFile != "" && len(b.ProjectFile) <= 255 && validText(b.ProjectFile, 255) &&
@@ -573,7 +577,7 @@ func (d Document) valid(scope Scope) bool {
 	scans := map[string]bool{}
 	for _, scan := range d.Scans {
 		if scan.ID == "" || scans[scan.ID] || !roots[scan.RootID] || scan.RootRevision < 1 ||
-			!validRelative(scan.Scope) || (scan.Scope != "" && (scan.ScopeID == "" || scan.ScopeIdentity == "")) ||
+			!validRelative(scan.Scope) || (scan.Scope != "" && (scan.IncludeSubfolders || scan.ScopeID == "" || scan.ScopeIdentity == "")) ||
 			(scan.Scope == "" && (scan.ScopeID != "" || scan.ScopeIdentity != "")) ||
 			len(scan.KnownScopes) > maxKnownScopes || scan.StartedAt.IsZero() || scan.ProviderRevision < 0 ||
 			!validDigest(scan.RootDigest) || (scan.ResultDigest != "" && !validDigest(scan.ResultDigest)) ||
@@ -679,6 +683,9 @@ func (d Document) valid(scope Scope) bool {
 			proposal.CreatedAt.IsZero() || !proposal.ExpiresAt.After(proposal.CreatedAt) ||
 			!proposal.provenanceValid() ||
 			(proposal.DismissedAt != nil && proposal.DismissedAt.Before(proposal.CreatedAt)) {
+			return false
+		}
+		if a := proposal.GroupAdvice; a != nil && (proposal.Kind != "project_review" || proposal.ScanID == "" || !validDigest(a.Section) || a.Reason == "" || !validText(a.Reason, 300)) {
 			return false
 		}
 		if proposal.Kind != ProposalKindFields && (proposal.ProposedFields != nil || proposal.ProposerKind != "" ||

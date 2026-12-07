@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
@@ -242,6 +243,28 @@ func (h *Handler) PickAssistantLibraryRoot(w http.ResponseWriter, r *http.Reques
 	_ = orihttp.RespondSuccess(w, map[string]string{"selection_token": token})
 }
 
+// ShowConvertedFolderOffer shows the owner the exact source before Connect folder.
+// Resolve only the receipt-bound conversion hint; don't run a picker, save a
+// selection or create a library review when someone merely opens the Map.
+func (h *Handler) ShowConvertedFolderOffer(w http.ResponseWriter, r *http.Request) {
+	scope, station, ok := h.assistantLibraryScope(w, r)
+	if !ok {
+		return
+	}
+	offer := r.PathValue("offerID")
+	if len(offer) != len("music-source-")+36 || !strings.HasPrefix(offer, "music-source-") || h.assistantLibraryOfferResolver == nil || !h.assistantLibraryProviderEvidence(scope, station) {
+		_ = orihttp.RespondNotFound(w, "Folder offer is unavailable")
+		return
+	}
+	path, _, err := h.assistantLibraryOfferResolver.PortfolioRoot(r.Context(), scope.OwnerUserID, offer, scope.HomeID)
+	if err != nil || path == "" {
+		_ = orihttp.RespondNotFound(w, "Folder offer expired. Choose a folder in Team and settings.")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	_ = orihttp.RespondSuccess(w, map[string]string{"path": path})
+}
+
 type libraryOfferPickRequest struct {
 	OfferID string `json:"offer_id"`
 }
@@ -326,11 +349,13 @@ func (h *Handler) CommitAssistantLibraryRoot(w http.ResponseWriter, r *http.Requ
 }
 
 type libraryScanReviewRequest struct {
-	IfRevision int64  `json:"if_revision"`
-	ScopeID    string `json:"scope_id,omitempty"`
+	IncludeSubfolders bool   `json:"include_subfolders,omitempty"`
+	IfRevision        int64  `json:"if_revision"`
+	ScopeID           string `json:"scope_id,omitempty"`
 }
 
 type libraryScanCommitRequest struct {
+	IncludeSubfolders bool `json:"include_subfolders,omitempty"`
 	libraryCommitRequest
 	ScopeID string `json:"scope_id,omitempty"`
 }
@@ -354,7 +379,12 @@ func (h *Handler) ReviewAssistantLibraryScan(w http.ResponseWriter, r *http.Requ
 	}
 	var review projectlibrary.ScanReview
 	var err error
-	if request.ScopeID == "" {
+	if request.IncludeSubfolders && request.ScopeID != "" {
+		_ = orihttp.RespondBadRequest(w, "Choose either the folder tree or one smaller folder")
+		return
+	} else if request.IncludeSubfolders {
+		review, err = h.assistantLibraryRoots.ReviewTreeScan(scope, rootID, request.IfRevision)
+	} else if request.ScopeID == "" {
 		review, err = h.assistantLibraryRoots.ReviewScan(scope, rootID, request.IfRevision)
 	} else {
 		review, err = h.assistantLibraryRoots.ReviewScopedScan(scope, rootID, request.ScopeID, request.IfRevision)
@@ -390,7 +420,12 @@ func (h *Handler) CommitAssistantLibraryScan(w http.ResponseWriter, r *http.Requ
 	var scan projectlibrary.Scan
 	var replay bool
 	var err error
-	if request.ScopeID == "" {
+	if request.IncludeSubfolders && request.ScopeID != "" {
+		_ = orihttp.RespondBadRequest(w, "Choose either the folder tree or one smaller folder")
+		return
+	} else if request.IncludeSubfolders {
+		scan, replay, err = h.assistantLibraryRoots.CommitTreeScan(r.Context(), scope, rootID, request.ReviewToken, request.IdempotencyKey)
+	} else if request.ScopeID == "" {
 		scan, replay, err = h.assistantLibraryRoots.CommitScan(r.Context(), scope, rootID, request.ReviewToken, request.IdempotencyKey)
 	} else {
 		scan, replay, err = h.assistantLibraryRoots.CommitScopedScan(r.Context(), scope, rootID, request.ScopeID, request.ReviewToken, request.IdempotencyKey)

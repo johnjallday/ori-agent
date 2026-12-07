@@ -108,12 +108,13 @@ func runTestTools(store *Store, forbiddenRan *atomic.Bool) func(ManagerAuthority
 					EntryID       string `json:"entry_id"`
 					EntryRevision int64  `json:"entry_revision"`
 					Reason        string `json:"reason"`
+					GroupReason   string `json:"group_reason"`
 					RequestKey    string `json:"request_key"`
 				}
 				if err := json.Unmarshal([]byte(raw), &in); err != nil {
 					return "", err
 				}
-				return proposalReply(store.ProposeProjectReview(authority, in.EntryID, in.EntryRevision, in.Reason,
+				return proposalReply(store.ProposeMapReview(authority, in.EntryID, in.EntryRevision, in.Reason, in.GroupReason,
 					in.RequestKey))
 			}},
 			runTestTool{"home_library_propose_root_review", func(_ context.Context, raw string) (string, error) {
@@ -243,6 +244,43 @@ func runProposals(doc Document, scanID string) []ManagerProposal {
 }
 
 // --- tests -----------------------------------------------------------------
+
+func TestManagerRun_TreeScanRecommendsWorkspaceWithoutCreatingIt(t *testing.T) {
+	f := newRunFixture(t)
+	f.noSheet = true
+	doc := f.doc(t)
+	root := doc.Roots[0]
+	ctx := context.Background()
+	review, err := f.roots.ReviewTreeScan(f.scope, root.ID, doc.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scan, _, err := f.roots.CommitTreeScan(ctx, f.scope, root.ID, review.Token, "tree-for-manager")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := sessionEntry(f.doc(t), "alternates")
+	f.chat.steps = []func(context.Context, llm.ChatRequest) (*llm.ChatResponse, error){callTools(toolCall("1", "home_library_propose_project_review", map[string]any{"entry_id": entry.ID, "entry_revision": entry.Revision, "request_key": "scan-review-map", "reason": "Choose a take before making this workspace."}))}
+	before, err := f.file.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := f.runner.Run(ctx, f.scope.HomeID, scan.ID)
+	if err != nil || run.Proposals != 1 {
+		t.Fatalf("manager %+v %v", run, err)
+	}
+	if !strings.Contains(f.chat.requests[0].Messages[0].Content, "put on the Map") {
+		t.Fatal("tree scan did not request workspace suggestions")
+	}
+	page, err := f.library.ListManagerProposals(f.scope)
+	if err != nil || page.Total != 1 || page.Rows[0].Status != "ready" || page.Rows[0].Proposal.ScanID != scan.ID || page.Rows[0].Proposal.EntryID != entry.ID {
+		t.Fatalf("suggestions %+v %v", page, err)
+	}
+	after, err := f.file.List()
+	if err != nil || len(after) != len(before) || sessionEntry(f.doc(t), entry.ID).Link != nil {
+		t.Fatal("suggestion changed workspaces", err)
+	}
+}
 
 func TestManagerRun_FilesProvenanceCarryingProposalsOncePerScan(t *testing.T) {
 	f := newRunFixture(t)

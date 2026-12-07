@@ -61,6 +61,7 @@ func (b *ServerBuilder) wireFolderAgent() {
 	// workspace updates service when called; none yet is fine).
 	store.OnWelcomeRelease(func(string) { b.notifyWorkspaceWelcomeReady(context.Background(), "") })
 	service := folderagent.NewService(folderagent.Deps{
+		HomeFirst: true,
 		AssignedRoot: func(ctx context.Context, owner, id, agent, link string) (string, string, bool) {
 			if b.sessionHandler == nil {
 				return "", "", false
@@ -189,6 +190,12 @@ func (b *ServerBuilder) wireFolderAgent() {
 		}
 		return b.userProvider.CurrentUserID(ctx)
 	})
+	choices := &musicHomeChoices{b: b}
+	b.folderAgentHandler.SetHomeChoices(choices)
+	if b.sessionHandler != nil && b.personalAssistantFolderDigest != nil {
+		choices.fallback = b.personalAssistantFolderDigest
+		b.sessionHandler.SetAssistantLibraryPortfolioResolver(choices)
+	}
 	if closed := service.SweepInterrupted(); closed > 0 {
 		logger.Info("Closed interrupted folder agent looks", logger.Fields{"count": closed})
 	}

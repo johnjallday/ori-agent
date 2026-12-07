@@ -113,7 +113,7 @@ function label(value) {
   return String(value == null || value === '' ? 'Unknown' : value).replaceAll('_', ' ');
 }
 
-function operationKey(action) {
+export function operationKey(action) {
   return `library-${action}-${globalThis.crypto.randomUUID()}`;
 }
 
@@ -419,8 +419,23 @@ export function rangeLabel(column, typed) {
 // opens in the Home's app where the app opens its format; a song not set up is
 // set up where it was found at the last scan. Null on a read-only Home and for
 // every other row, which keeps its pane.
-export function songRowAction(row, { readOnly = true, app = null } = {}) {
-  if (!row?.id || readOnly) return null;
+export function songRowAction(row, { readOnly = true, app = null, shelf = false } = {}) {
+  if (!row?.id) return null;
+  if (shelf) {
+    if (row.connection === 'connected' && row.workspace_id)
+      return { kind: 'workspace', label: 'Open workspace' };
+    if (
+      !readOnly &&
+      row.connection === 'catalog_only' &&
+      ['available', 'ambiguous'].includes(row.last_observed_availability)
+    ) {
+      // The metadata-only hint offers a setup check, never an installer.
+      // The setup sheet resolves current eligibility even for a single row.
+      if (row.can_open || row.can_check_tools) return { kind: 'setup', label: 'Set up workspace' };
+    }
+    return null;
+  }
+  if (readOnly) return null;
   if (row.connection === 'connected') {
     if (!row.workspace_id || !app?.name) return null;
     if (row.format && app.format && row.format !== app.format) return null;
@@ -1101,6 +1116,7 @@ export class ProjectLibraryPanel {
     workspaceSlug = '',
     program,
     surface = '',
+    shelfView = '',
     dialog = null,
     fetchImpl = globalThis.fetch
   } = {}) {
@@ -1114,6 +1130,7 @@ export class ProjectLibraryPanel {
     // The Songs dialog, when the list lives in one: pop-ups the list opens
     // mount inside it, or a modal dialog would leave them unreachable.
     this.dialog = dialog;
+    this.shelfView = shelfView;
     // The Songs dialog's columns after Name (the Home's declared tree, from
     // the roots read) and the ranges typed for its number columns.
     this.columns = [LAST_SAVED_COLUMN];
@@ -2119,6 +2136,7 @@ export class ProjectLibraryPanel {
               : 'No library yet. Review the saved project links before choosing a folder.'
         );
         if (!this.hasFolders) this.showUnavailable({ retry: false });
+        if (this.onShelfRead) await this.onShelfRead();
         // Arriving on an uninitialized Home used to skip both of these.
         if (this.hasFolders) this.renderSetupNext();
         this.focusArrival();
@@ -2140,6 +2158,7 @@ export class ProjectLibraryPanel {
         this.renderQueueControls();
       }
       await this.loadSummary();
+      if (this.onShelfRead) await this.onShelfRead();
       this.renderSongsWords();
       this.renderReadingLine();
       this.renderTagsLine();
@@ -2225,7 +2244,9 @@ export class ProjectLibraryPanel {
   // one, else the shelf heading. Only the first render counts, so later
   // refreshes never take the user's focus back.
   focusArrival() {
-    if (this.arrivalHandled) return;
+    // A normal page arrival is not the Songs dialog opening. Leave focus at
+    // the page heading rather than expanding the search and filter disclosure.
+    if (this.arrivalHandled || this.shelfView) return;
     if (this.surface === 'songs') {
       // The Songs dialog: a link's song lands on its pane; otherwise the
       // cursor is in the search box (B3); with no list, on Retry.
@@ -3580,7 +3601,7 @@ export class ProjectLibraryPanel {
 
   get musicHandoff() {
     return (
-      this.program.is_station === true &&
+      this.program?.is_station === true &&
       this.program.home_provider_id === 'music-project-management' &&
       this.program.declaration?.id === 'music-producer-assistant'
     );
@@ -3706,7 +3727,8 @@ export class ProjectLibraryPanel {
     item.append(buttons, status);
   }
 
-  openSetupSheet(trigger, entryID) {
+  openSetupSheet(trigger, entryID, rootID = '') {
+    const batch = !entryID && (this.shelfView || this.musicHandoff);
     // From the Songs dialog the suggestions shelf is on another page, and the
     // sheet must sit inside the dialog to be reachable.
     const shelfRoute =
@@ -3717,13 +3739,17 @@ export class ProjectLibraryPanel {
       homeID: this.workspaceId,
       homeName: String(this.program?.declaration?.station_name || '').trim() || 'this Home',
       entryID,
+      intakeRootID: rootID,
+      placementFirst: Boolean(this.shelfView || batch),
+      songSetup: Boolean(this.shelfView || batch),
+      onToolsClosed: () => this.refresh(),
       anchor: trigger,
       beside: trigger,
       shelfRoute,
       mount: this.dialog,
       // The Home page's palette, which a sheet mounted outside it lacks.
       tokensFrom: this.dialog ? document.querySelector?.('.ws-cmd') || null : null,
-      onDone: () => void this.setUpDone(entryID)
+      onDone: ({ workspaceIds } = {}) => void this.setUpDone(entryID, workspaceIds)
     });
   }
 
@@ -4012,16 +4038,39 @@ export class ProjectLibraryPanel {
             : root.needs_review
               ? 'Restore requires a new reviewed folder grant'
               : root.last_scan
-                ? `${label(root.last_scan.status)} · ${root.last_scan.scope || 'root'} · ${root.last_scan.entries_seen} names checked · ${root.last_scan.skipped_entries} skipped${root.last_scan.partial_reason ? ` · ${label(root.last_scan.partial_reason)}` : ''}`
+                ? `${label(root.last_scan.status)} · ${root.last_scan.scope || (root.last_scan.include_subfolders ? 'folder and subfolders' : 'top level only')}${Number.isInteger(root.last_scan.projects_found) ? ` · ${root.last_scan.projects_found} projects found` : ''} · ${root.last_scan.entries_seen} names checked · ${root.last_scan.skipped_entries} skipped${root.last_scan.partial_reason ? ` · ${label(root.last_scan.partial_reason)}` : ''}`
                 : 'Connected · not scanned yet'
         )
       );
       const actions = node('div', 'project-library-root-actions');
       if (!root.revoked_at && !root.needs_review && !this.readOnly) {
+        if (this.musicHandoff) {
+          const tree = node(
+            'button',
+            'modern-btn modern-btn-secondary',
+            'Scan folder and subfolders'
+          );
+          tree.type = 'button';
+          tree.addEventListener(
+            'click',
+            () => void this.scanRoot(root, tree, '', { includeSubfolders: true })
+          );
+          actions.append(tree);
+        }
         const scan = node('button', 'modern-btn modern-btn-secondary', 'Review scan');
         scan.type = 'button';
         scan.addEventListener('click', () => void this.scanRoot(root, scan));
         actions.append(scan);
+        if (this.musicHandoff && root.last_scan?.include_subfolders) {
+          const review = node(
+            'button',
+            'modern-btn modern-btn-secondary',
+            'Review Map suggestions'
+          );
+          review.type = 'button';
+          review.addEventListener('click', () => this.openSetupSheet(review, '', root.id));
+          actions.append(review);
+        }
         if (root.has_scopes) {
           const narrower = node(
             'button',
@@ -4599,7 +4648,7 @@ export class ProjectLibraryPanel {
   }
 
   rowActionOptions() {
-    return { readOnly: this.readOnly, app: this.projectApp };
+    return { readOnly: this.readOnly, app: this.projectApp, shelf: Boolean(this.shelfView) };
   }
 
   rowActionCell(row) {
@@ -4628,6 +4677,8 @@ export class ProjectLibraryPanel {
       this.status(songRowBlocked(row, this.rowActionOptions()));
       return;
     }
+    if (action.kind === 'workspace')
+      return this.openLinkedWorkspace(trigger, row.id, row.workspace_id);
     if (action.kind === 'setup') {
       this.hideTagAsk();
       this.openSetupSheet(trigger, row.id);
@@ -5654,7 +5705,13 @@ export class ProjectLibraryPanel {
 
   // Resolves true for the primary action, false for Cancel and, when an
   // `alternative` label is given, 'alternative' for that second action.
-  confirm(title, lines, action, trigger, { destructive = false, alternative = '' } = {}) {
+  confirm(
+    title,
+    lines,
+    action,
+    trigger,
+    { destructive = false, alternative = '', cancelLabel = 'Cancel' } = {}
+  ) {
     return new Promise(resolve => {
       const dialog = node('dialog', 'assistant-program-hire-dialog project-library-dialog');
       const form = node('form');
@@ -5665,7 +5722,7 @@ export class ProjectLibraryPanel {
       const list = node('ul');
       for (const line of lines) list.append(node('li', '', line));
       const actions = node('div', 'assistant-program-dialog-actions');
-      const cancel = node('button', 'modern-btn modern-btn-secondary', 'Cancel');
+      const cancel = node('button', 'modern-btn modern-btn-secondary', cancelLabel);
       cancel.type = 'button';
       const accept = node(
         'button',
@@ -5741,6 +5798,7 @@ export class ProjectLibraryPanel {
   // so a reload does not offer it again.
   consumeOffer(offerID) {
     this.offerID = '';
+    this.onOfferConsumed?.(offerID);
     if (offerID && globalThis.history?.replaceState && globalThis.location?.href) {
       const url = new URL(globalThis.location.href);
       url.searchParams.delete('folder_offer_id');
@@ -5899,9 +5957,9 @@ export class ProjectLibraryPanel {
     });
   }
 
-  async scanRoot(root, trigger, scopeID = '') {
+  async scanRoot(root, trigger, scopeID = '', options) {
     await this.run(trigger, 'Preparing a one-time metadata scan review…', () =>
-      this.scanRootFlow(root.id, trigger, scopeID)
+      this.scanRootFlow(root.id, trigger, scopeID, options)
     );
   }
 
@@ -5963,14 +6021,28 @@ export class ProjectLibraryPanel {
     button.disabled = this.busy || !!progress;
   }
 
-  async scanRootFlow(rootID, trigger, scopeID = '', { confirmed = false } = {}) {
+  async scanRootFlow(
+    rootID,
+    trigger,
+    scopeID = '',
+    {
+      confirmed = false,
+      includeSubfolders = Boolean(this.shelfView && this.musicHandoff),
+      reviewTree,
+      openPicker = true
+    } = {}
+  ) {
+    // The one-click Rescan keeps its shallow consent. Nested discovery always
+    // has its own server-bound review; a narrower choice stays narrow.
+    const tree = !scopeID && !confirmed && includeSubfolders;
+    const selection = scopeID ? { scope_id: scopeID } : tree ? { include_subfolders: true } : {};
     const recordedScan = () =>
       (this.state?.roots || []).find(item => item.id === rootID)?.last_scan || null;
     const priorScanID = recordedScan()?.id || '';
     const askReview = () =>
       this.post(`/roots/${encodeURIComponent(rootID)}/scans/review`, {
         if_revision: this.state.revision,
-        ...(scopeID ? { scope_id: scopeID } : {})
+        ...selection
       });
     // Work that follows a scan (the Manager's turn, the song-facts pass) can
     // advance the Home revision after the shelf re-read it. Rescan has no page
@@ -5996,20 +6068,31 @@ export class ProjectLibraryPanel {
     }
     if (
       !confirmed &&
-      !(await this.confirm(
-        scopeID ? 'Scan this selected folder once?' : 'Scan this discovery folder once?',
-        [
-          review.root_path,
-          ...(scopeID ? [review.relative_folder] : []),
-          review.scope,
-          `At most ${review.max_entries} entries. Partial or skipped coverage will remain visible.`,
-          ...(review.interrupts_prior_scan
-            ? ['This also marks an interrupted prior scan as interrupted.']
-            : [])
-        ],
-        'Scan metadata',
-        trigger
-      ))
+      !(tree && reviewTree
+        ? await reviewTree(review)
+        : await this.confirm(
+            tree
+              ? 'Find projects in this folder and its subfolders?'
+              : scopeID
+                ? 'Scan this selected folder once?'
+                : 'Scan this discovery folder once?',
+            [
+              review.root_path,
+              ...(scopeID ? [review.relative_folder] : []),
+              review.scope,
+              ...(tree
+                ? [
+                    'Your Home manager can recommend songs for the Map. You choose which get workspaces; the scan creates none.'
+                  ]
+                : []),
+              `At most ${review.max_entries} entries. Partial or skipped coverage will remain visible.`,
+              ...(review.interrupts_prior_scan
+                ? ['This also marks an interrupted prior scan as interrupted.']
+                : [])
+            ],
+            tree ? 'Scan folder and subfolders' : 'Scan metadata',
+            trigger
+          ))
     ) {
       await this.refresh(); // The inert review still advances the Home document revision.
       this.status('Scan canceled. The folder was not read.');
@@ -6021,7 +6104,7 @@ export class ProjectLibraryPanel {
         review_token: review.token,
         idempotency_key: idempotencyKey,
         confirm: true,
-        ...(scopeID ? { scope_id: scopeID } : {})
+        ...selection
       });
     let receipt;
     try {
@@ -6050,6 +6133,8 @@ export class ProjectLibraryPanel {
     this.status(
       `${label(receipt.status)} scan · ${receipt.entries_seen} entries seen · ${receipt.skipped_links + receipt.skipped_other} skipped${receipt.partial_reason ? ` · ${receipt.partial_reason}` : ''}.`
     );
+    if (tree && openPicker && (receipt.status === 'complete' || receipt.status === 'partial'))
+      this.openSetupSheet(trigger, '', rootID);
     return receipt;
   }
 
@@ -6141,6 +6226,7 @@ export class ProjectLibraryPanel {
         document.getElementById(id)?.value || ''
       ])
     );
+    if (this.shelfView === 'workspaces') query.connection = 'connected';
     if (query.view === 'recently_saved') {
       query.sort = 'last_saved';
       query.direction = 'desc';
@@ -6169,7 +6255,7 @@ export class ProjectLibraryPanel {
   }
 
   saveBrowserNavigation() {
-    if (this.restoringBrowser) return;
+    if (this.restoringBrowser || this.shelfView === 'workspaces') return;
     try {
       saveNavigation(
         globalThis.sessionStorage,
@@ -6183,6 +6269,7 @@ export class ProjectLibraryPanel {
   }
 
   async restoreBrowserNavigation() {
+    if (this.shelfView === 'workspaces') return;
     try {
       const response = await this.fetchImpl('/api/user/profile', {
         headers: { Accept: 'application/json' }
@@ -6380,7 +6467,8 @@ export class ProjectLibraryPanel {
     globalThis.addEventListener?.('pageshow', event => {
       // A BFCache image is not fresh authority. A closed Songs dialog reads
       // the Home again when it next opens.
-      if (event.persisted && (this.surface !== 'songs' || this.dialog?.open)) void this.refresh();
+      if (event.persisted && (this.shelfView || this.surface !== 'songs' || this.dialog?.open))
+        void this.refresh();
     });
   }
 

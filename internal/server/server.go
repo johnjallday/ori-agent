@@ -690,6 +690,7 @@ type workspacePageIdentity struct {
 	ID, Slug string
 	// FileTree is a Home whose Files tab is a declared tree: the page opens
 	// on Files. It comes from the declaration, never a plugin's name.
+	SongShelf            bool // Only a Home created by a reviewed in-place conversion.
 	FileTree             bool
 	ManagerSetupRequired bool
 	GroupManagerSetup    bool
@@ -711,6 +712,9 @@ func (s *Server) resolveWorkspacePageIdentity(slug string) (workspacePageIdentit
 		return workspacePageIdentity{}, workspace.ErrWorkspaceSlugNotFound
 	}
 	identity := workspacePageIdentity{ID: ws.ID, Slug: ws.FolderSlug}
+	if state := ws.GetAssistantProgramState(); state != nil && state.HomeProvider != nil && state.HomeProvider.Valid() && state.ConversionReceipt != "" {
+		identity.SongShelf = true
+	}
 	if s.Handlers != nil && s.Handlers.Session != nil {
 		identity.ManagerSetupRequired = s.Handlers.Session.NeedsManagerSetupForVisit(ws)
 		identity.GroupManagerSetup = identity.ManagerSetupRequired && ws.Kind == "group"
@@ -998,6 +1002,14 @@ func (s *Server) serveWorkspaceDetail(w http.ResponseWriter, r *http.Request, id
 	data.Extra["WorkspaceID"] = workspaceID
 	data.Extra["WorkspaceSlug"] = workspaceSlug
 	data.Extra["FileTree"] = identity.FileTree
+	if identity.SongShelf && (r.URL.RawQuery == "" || r.URL.RawQuery == "shelf=workspaces") {
+		data.Extra["ShelfLanding"] = true
+		data.Extra["ShelfWorkspaces"] = r.URL.Query().Get("shelf") == "workspaces"
+		data.Title = "Music Production Home - Ori Agent"
+		s.renderAndWritePage(w, "music-home-shelf", data)
+		return
+	}
+	data.Extra["SongShelf"] = identity.SongShelf
 	if !findArrival(w, r, &data, workspaceID) {
 		return
 	}

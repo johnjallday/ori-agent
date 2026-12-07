@@ -310,6 +310,11 @@ type AssistantProgramState struct {
 	// means the legacy portfolio is still authoritative. Keep it in this same
 	// workspace envelope so the authority marker and data cannot split on save.
 	ProjectLibrary json.RawMessage `json:"project_library,omitempty"`
+	// ConversionReceipt identifies an explicit in-place Home setup, never a folder grant.
+	ConversionReceipt string `json:"conversion_receipt,omitempty"`
+	// ConvertedAt is when this workspace acquired its Home provider pin. The
+	// original workspace can predate the reviewed installation.
+	ConvertedAt time.Time `json:"converted_at,omitzero"`
 	// Initialization reviews live outside ProjectLibrary until the explicit
 	// commit; otherwise merely reviewing would switch metadata authority.
 	ProjectLibraryInitReviews []AssistantProjectLibraryInitReview `json:"project_library_init_reviews,omitempty"`

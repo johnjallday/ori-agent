@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { renderHomeChoice } from './music-home-review.js';
 import { documentsOrganizationOffer } from './documents-organization.js';
 
 import {
@@ -50,6 +51,7 @@ function stubDocument() {
       hidden: false,
       disabled: false,
       value: '',
+      focus() {},
       setAttribute(name, value) {
         node.attributes[name] = value;
       },
@@ -152,6 +154,104 @@ test('moving between saved Documents views uses both revisions and still opens t
     },
     { review: 'first', source: 'ref' }
   ]);
+});
+
+test('a recognized existing Home offers folder review, not workspace conversion', () => {
+  const view = folderAgentReportView(
+    reported({
+      home_first: true,
+      candidates: [
+        { id: 'home:music_project_management', action: 'already_here', home: { home_exists: true } }
+      ]
+    })
+  );
+  const card = renderFolderAgentReport(view, stubDocument());
+  assert.match(text(card, 'h3'), /Add this folder/);
+  assert.ok(card.querySelectorAll('button').some(b => b.textContent === 'Review adding folder'));
+});
+
+test('plugin confirmation shows disclosure and retries from review, never by repeating the download', async () => {
+  const doc = stubDocument();
+  const report = { Name: 'music-project-management', Version: '0.9.0' };
+  doc.defaultView = {
+    PluginLifecycle: {
+      renderTrustReport(value) {
+        assert.deepEqual(value, report);
+        return doc.createElement('details');
+      }
+    }
+  };
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    calls.push([url.split('/').pop(), JSON.parse(options.body)]);
+    const ok = url.endsWith('/review');
+    return {
+      ok,
+      json: async () =>
+        ok
+          ? {
+              token: 'abc',
+              action: 'Install plugin',
+              plugin_disclosure: report
+            }
+          : { error: 'Plugin unavailable' }
+    };
+  };
+  const card = renderFolderAgentReport(folderAgentReportView(reported({ home_first: true })), doc, {
+    fetchImpl
+  });
+  const click = label =>
+    card
+      .querySelectorAll('button')
+      .find(b => b.textContent === label)
+      .listeners.click();
+  await click('Start setup');
+  assert.ok(card.querySelector('details'));
+  await click('Install plugin');
+  assert.equal(text(card, '.folder-agent-card__note'), 'Plugin unavailable');
+  await click('Review again');
+  assert.deepEqual(calls, [
+    ['review', {}],
+    ['confirm', { review_token: 'abc' }],
+    ['review', {}]
+  ]);
+});
+
+test('song sheet preview is illustrative; permissions and warnings stay outside Plugin details', () => {
+  const doc = stubDocument();
+  const plain = {
+    dashboard: { fileTree: { columns: ['Tempo', 'Tracks'] } },
+    mcpCommands: [],
+    services: [],
+    artifacts: [],
+    scopes: [],
+    unsupported: [],
+    warnings: [],
+    surfaces: [],
+    capabilities: []
+  };
+  for (const warning of [false, true]) {
+    const copy = doc.createElement('div');
+    const report = doc.createElement('aside');
+    const choice = {
+      plugin_disclosure: {},
+      source: 'https://github.com/example/music#sha=reviewed',
+      version: '1.2.3'
+    };
+    renderHomeChoice(doc, copy, choice, {
+      trustModel: () => ({ ...plain, warnings: warning ? ['Review access'] : [] }),
+      renderTrustReport: () => report
+    });
+    assert.ok(copy.querySelector('table'));
+    assert.ok(copy.all().some(n => n.textContent === 'Example song'));
+    assert.ok(
+      copy
+        .querySelector('details')
+        .all()
+        .some(n => n.textContent.includes(choice.source))
+    );
+    assert.equal(report.parentElement, warning ? copy : copy.querySelector('details'));
+  }
 });
 
 const reported = (overrides = {}) => ({

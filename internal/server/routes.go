@@ -973,6 +973,7 @@ func registerSessionRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/initialize/review", s.Handlers.Session.ReviewAssistantLibraryInitialize)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/initialize/commit", s.Handlers.Session.CommitAssistantLibraryInitialize)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/roots/pick", s.Handlers.Session.PickAssistantLibraryRoot)
+		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/library/folder-offers/{offerID}", s.Handlers.Session.ShowConvertedFolderOffer)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/roots/pick-offer", s.Handlers.Session.PickAssistantLibraryOfferRoot)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/roots/review", s.Handlers.Session.ReviewAssistantLibraryRoot)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/roots/commit", s.Handlers.Session.CommitAssistantLibraryRoot)
@@ -1000,6 +1001,7 @@ func registerSessionRoutes(mux *http.ServeMux, s *Server) {
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/projects/{entryID}/forget/commit", s.Handlers.Session.CommitAssistantLibraryForget)
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/library/projects/{entryID}/activation", s.Handlers.Session.GetAssistantLibraryActivation)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/projects/{entryID}/open-in-app", s.Handlers.Session.OpenAssistantLibraryApp)
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/projects/{entryID}/map-group", s.Handlers.Session.MoveAssistantLibraryMapSong)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/projects/{entryID}/activation/review", s.Handlers.Session.ReviewAssistantLibraryActivation)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/projects/{entryID}/activation/commit", s.Handlers.Session.CommitAssistantLibraryActivation)
 		// One click: the reviewed activation, the Home's shared assistant under its
@@ -1384,6 +1386,9 @@ func registerPersonalAssistantRoutes(mux *http.ServeMux, s *Server) {
 		// Hire an agent for <folder>: a server-held choice token, never a path.
 		if s.Handlers.FolderAgent != nil {
 			const folderAgent = "/api/personal-assistant/folder-agent"
+			for _, suffix := range []string{"/{workspaceID}", "/{workspaceID}/links/{linkID}"} {
+				mux.HandleFunc("POST "+folderAgent+suffix+"/music-home/{decision}", s.Handlers.FolderAgent.HomeChoice)
+			}
 			mux.HandleFunc("GET "+folderAgent, s.Handlers.FolderAgent.List)
 			mux.HandleFunc("POST "+folderAgent+"/choose", s.Handlers.FolderAgent.Choose)
 			mux.HandleFunc("POST "+folderAgent+"/start", s.Handlers.FolderAgent.Start)

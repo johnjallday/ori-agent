@@ -181,6 +181,10 @@ func (r *AgentRuntimeResolver) ResolveAgentDefinition(agentName, workspaceID str
 }
 
 func (r *AgentRuntimeResolver) resolveAgentRuntime(agentName, workspaceID, nodeID string) (*ResolvedAgentRuntime, error) {
+	if workspaceID != "" {
+		unlock := homeRuntimeLocks.Lock(workspaceID)
+		defer unlock()
+	}
 	resolved, err := r.ResolveAgentDefinition(agentName, workspaceID)
 	if err != nil {
 		return nil, err
@@ -430,9 +434,20 @@ func (r *AgentRuntimeResolver) materializeWorkspaceBinding(ws *Workspace, bindin
 // away is gone now and not at the next turn. Servers that were never started
 // are left alone.
 func (r *AgentRuntimeResolver) RefreshFilesystemConnections(before, after *Workspace) error {
-	if r == nil || before == nil || after == nil {
+	if r == nil || before == nil || after == nil || r.workspaceStore == nil {
 		return nil
 	}
+	unlock := homeRuntimeLocks.Lock(after.ID)
+	defer unlock()
+	// A delayed refresh must not restore access removed by a subsequent edit.
+	live, err := r.workspaceStore.Get(after.ID)
+	if err != nil {
+		return err
+	}
+	return r.refreshFilesystemConnections(before, live)
+}
+
+func (r *AgentRuntimeResolver) refreshFilesystemConnections(before, after *Workspace) error {
 	registry, ok := r.mcpRegistry.(interface {
 		GetServer(name string) (*mcp.Server, error)
 		RemoveServer(name string) error

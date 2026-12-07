@@ -10,6 +10,9 @@
 // Only the view model is pure (sheetView, confirmLines). openLibrarySheet
 // mounts DOM and is covered by the demo.
 
+import { existingGroupMoves, renderMoveReview } from './map-move-review.js';
+import { placementChoices, placementReason, renderMapPlacement } from './map-group-choice.js';
+import { mapSongSuggestions, songSuggestionReader } from './map-song-suggestions.js';
 import {
   SETUP_KINDS,
   createLibraryClient,
@@ -70,6 +73,7 @@ export function sheetView(
     return {
       id: row.id,
       ...(row.section ? { section: row.section } : {}),
+      ...(row.mapGroups ? { mapGroups: row.mapGroups } : {}),
       name: row.name,
       kind,
       label: setupLabel(kind),
@@ -479,6 +483,24 @@ function copyMapTokens(target, source) {
   }
 }
 
+// A format or an error alone is never grounds for opening an installer. Only
+// the live activation response for an entry in this scope can name the quest.
+export function songToolsPrerequisite(rows, { readOnly, nextCursor }, checked = new Set()) {
+  if (readOnly) return null;
+  const offer = rows.find(
+    row =>
+      row.state === 'project_provider_unavailable' &&
+      row.integration?.key &&
+      row.integration.quest_id &&
+      !checked.has(row.integration.quest_id)
+  )?.integration;
+  if (!offer) return null;
+  return {
+    offer,
+    canSkip: Boolean(nextCursor || rows.some(row => row.kind !== SETUP_KINDS.DASHBOARD))
+  };
+}
+
 function el(doc, tag, className, text) {
   const node = doc.createElement(tag);
   if (className) node.className = className;
@@ -504,6 +526,11 @@ export function openLibrarySheet({
   homeName = 'this Home',
   intakeRootID = '',
   entryID = '',
+  placementFirst = false,
+  songSetup = false,
+  reviewTools = async (offer, options) =>
+    (await import('./setup-journey.js')).reviewSongWorkspaceTools(offer, options),
+  onToolsClosed = null,
   anchor = null,
   beside = null,
   tokensFrom = null,
@@ -523,6 +550,10 @@ export function openLibrarySheet({
     current.close({ restoreFocus: false });
   }
   const api = client || createLibraryClient(homeID, fetchImpl);
+  const batch = songSetup && !entryID;
+  const checkedTools = new Set();
+  const mapChoices = new Map();
+  let readingSuggestions = false;
   const state = {
     phase: 'loading', // loading | list | confirm | running | failed
     rows: [],
@@ -537,7 +568,7 @@ export function openLibrarySheet({
     // The Home's plan for the assistant, read with the rows (inert), and the
     // person's choice on the confirmation.
     staffingPlan: null,
-    staffingChoice: 'staff',
+    staffingChoice: placementFirst ? 'placement' : 'staff',
     // Connected rows: each one's assistant (inert reads) and the ones the
     // person ticked to get the shared assistant (never ticked by default).
     rowStaffing: {},
@@ -559,7 +590,7 @@ export function openLibrarySheet({
 
   const header = el(doc, 'div', `${SHEET_CLASS}-header`);
   const titleWrap = el(doc, 'div');
-  const title = el(doc, 'h2', `${SHEET_CLASS}-title`, `Set up projects from ${homeName}`);
+  const title = el(doc, 'h2', `${SHEET_CLASS}-title`);
   title.id = titleId;
   const subtitle = el(doc, 'p', `${SHEET_CLASS}-subtitle`, 'Reading the last scan…');
   subtitle.setAttribute('aria-live', 'polite');
@@ -570,6 +601,20 @@ export function openLibrarySheet({
   header.append(titleWrap, closeButton);
 
   const body = el(doc, 'div', `${SHEET_CLASS}-body`);
+  const advice = el(doc, 'section', `${SHEET_CLASS}-staffing`);
+  const manager = batch
+    ? songSuggestionReader(api, () => {
+        if (state.phase === 'list') renderAdvice(sheetView(state.rows, state));
+        if (state.phase === 'confirm')
+          for (const group of placementChoices(
+            sheetView(state.rows, state).selected,
+            manager.data.page
+          )) {
+            const hint = root.querySelector(`[data-placement-reason="${CSS.escape(group.id)}"]`);
+            if (hint && group.match) hint.textContent = placementReason(group.match, group.advice);
+          }
+      })
+    : null;
   const consent = el(doc, 'p', `${SHEET_CLASS}-consent`, CONSENT_LINE);
   const status = el(doc, 'p', `${SHEET_CLASS}-status`);
   status.setAttribute('role', 'status');
@@ -616,6 +661,7 @@ export function openLibrarySheet({
   function close({ restoreFocus = true } = {}) {
     if (current !== handle) return;
     doc.removeEventListener('keydown', onKeydown, true);
+    manager?.close();
     root.remove();
     current = null;
     if (restoreFocus && anchor && typeof anchor.focus === 'function' && anchor.isConnected)
@@ -623,11 +669,66 @@ export function openLibrarySheet({
   }
 
   function onKeydown(event) {
-    if (event.key !== 'Escape') return;
+    if (event.key !== 'Escape' || root.isConnected === false) return;
     if (!root.contains(doc.activeElement) && doc.activeElement !== doc.body) return;
     event.preventDefault();
     event.stopPropagation();
     close();
+  }
+
+  function renderAdvice(view) {
+    if (!manager) return;
+    const picks = mapSongSuggestions(manager.data.page, view.items);
+    advice.replaceChildren(el(doc, 'strong', null, 'Manager’s Map suggestions'));
+    if (!picks.length) {
+      advice.append(el(doc, 'p', `${SHEET_CLASS}-hint`, manager.data.message));
+      return;
+    }
+    const list = el(doc, 'ul');
+    for (const pick of picks)
+      list.append(
+        el(
+          doc,
+          'li',
+          null,
+          `${pick.name} — ${pick.agent}: ${pick.reason || 'Suggested for workspace review.'}${pick.file ? '' : ' Choose a project file below.'}`
+        )
+      );
+    advice.append(list);
+    const use = el(doc, 'button', 'modern-btn modern-btn-secondary', 'Select suggested songs');
+    use.type = 'button';
+    use.disabled = !picks.some(pick => pick.file && !state.ticked.has(pick.id));
+    use.addEventListener('click', () => {
+      for (const pick of picks) if (pick.file) state.ticked.add(pick.id);
+      render();
+      focus();
+    });
+    advice.append(use);
+  }
+
+  function renderBatchActions(view) {
+    if (!batch || state.readOnly || state.phase !== 'list') return;
+    renderAdvice(view);
+    body.append(advice);
+    const eligible = view.items.filter(item => item.checkable && item.file);
+    const select = el(
+      doc,
+      'button',
+      'modern-btn modern-btn-secondary',
+      'Select all eligible songs'
+    );
+    select.type = 'button';
+    select.disabled = !!state.nextCursor || !eligible.some(item => !item.checked);
+    select.addEventListener('click', () => {
+      for (const item of eligible) state.ticked.add(item.id);
+      render();
+      focus();
+    });
+    if (view.items.some(item => item.checkable)) body.append(select);
+    if (state.nextCursor)
+      body.append(
+        el(doc, 'p', `${SHEET_CLASS}-hint`, 'Load all songs before selecting the whole shelf.')
+      );
   }
 
   function renderRows(view) {
@@ -750,7 +851,10 @@ export function openLibrarySheet({
             el(doc, 'span', `${SHEET_CLASS}-state is-connected`, where)
           );
         }
-        if (assistant.blocked) {
+        if (
+          assistant.blocked &&
+          !(canReviewSharing() && state.rowStaffing[item.id]?.plan === 'none')
+        ) {
           const why = el(doc, 'span', `${SHEET_CLASS}-hint`, assistant.blocked);
           row.append(why);
           if (shelfRoute) {
@@ -780,11 +884,129 @@ export function openLibrarySheet({
     return list;
   }
 
-  // The assistant part of the confirmation: what it does (or why it cannot),
-  // and a plain choice to only put the projects on the map.
-  function renderStaffingChoice(staffing) {
+  // Turning on standing Home sharing and staffing these songs are separate
+  // confirmations. Neither opening the review nor visiting a song grants it.
+  function canReviewSharing() {
+    const plan = state.staffingPlan;
+    return (
+      songSetup && !state.readOnly && plan?.canReviewSharing && plan.teamDigest && plan.roleLabel
+    );
+  }
+
+  function sharingReviewButton(returnPhase) {
+    const button = el(doc, 'button', 'modern-btn modern-btn-secondary', 'Review assistant sharing');
+    button.type = 'button';
+    button.addEventListener('click', () => {
+      state.sharingReturn = returnPhase;
+      state.phase = 'sharing';
+      status.textContent = '';
+      render();
+      title.tabIndex = -1;
+      title.focus();
+    });
+    return button;
+  }
+
+  function renderSharingReview() {
+    const { roleLabel, teamDigest } = state.staffingPlan;
+    title.textContent = `Share one ${roleLabel}?`;
+    subtitle.textContent = homeName;
+    consent.hidden = true;
+    body.append(
+      el(
+        doc,
+        'p',
+        `${SHEET_CLASS}-confirm-intro`,
+        `Turn on sharing for this Home. The first song you staff gets a new ${roleLabel}. The other songs you staff use that same assistant.`
+      ),
+      el(
+        doc,
+        'p',
+        null,
+        'The assistant can also join songs you open from this Home later. Sharing stays on even if you cancel workspace setup. Turn it off in Team and settings.'
+      ),
+      el(
+        doc,
+        'p',
+        `${SHEET_CLASS}-hint`,
+        'Allowing sharing does not hire anyone, create a workspace, or change an existing song’s team. You’ll confirm which workspaces get the assistant next.'
+      )
+    );
+    const back = el(doc, 'button', 'modern-btn modern-btn-secondary', 'Not now');
+    back.type = 'button';
+    back.addEventListener('click', () => {
+      state.phase = state.sharingReturn;
+      render();
+      focus();
+    });
+    const allow = el(doc, 'button', 'modern-btn modern-btn-primary', 'Allow sharing for this Home');
+    allow.type = 'button';
+    allow.addEventListener('click', async () => {
+      if (allow.disabled) return;
+      allow.disabled = back.disabled = true;
+      status.textContent = 'Saving your sharing choice…';
+      let saved = false;
+      try {
+        const result = await api.post('/sharing', {
+          enabled: true,
+          first_approval: true,
+          team_digest: teamDigest,
+          request_id: `sharing-${globalThis.crypto.randomUUID()}`
+        });
+        saved = result?.sharing?.state === 'on' && result.sharing.team_digest === teamDigest;
+      } catch (_) {
+        // Do not repeat a grant on an uncertain reply. Show the live plan again.
+      }
+      if (current !== handle) return;
+      const [plan, rowStaffing] = await Promise.all([
+        loadStaffingPlan(api),
+        loadConnectedStaffing(api, state.rows)
+      ]);
+      if (current !== handle) return;
+      state.staffingPlan = plan;
+      state.rowStaffing = rowStaffing;
+      state.phase = state.sharingReturn;
+      state.staffingChoice =
+        saved &&
+        state.phase === 'confirm' &&
+        plan.teamDigest === teamDigest &&
+        confirmStaffing(plan, 1, 'staff').canStaff
+          ? 'staff'
+          : 'placement';
+      status.textContent = saved
+        ? 'Sharing approved. No workspaces or assistants were added by this step.'
+        : 'Sharing could not be confirmed. Review the current assistant choice before continuing.';
+      render();
+      focus();
+    });
+    footer.append(allow, back);
+  }
+
+  function renderStaffingChoice(staffing, count) {
     const box = el(doc, 'div', `${SHEET_CLASS}-staffing`);
     box.setAttribute('data-sheet-staffing', staffing.canStaff ? 'available' : 'unavailable');
+    if (songSetup && (staffing.canStaff || canReviewSharing())) {
+      box.append(
+        el(
+          doc,
+          'strong',
+          null,
+          `Add ${state.staffingPlan.roleLabel || 'an assistant'} to ${count === 1 ? 'this workspace' : `these ${count} workspaces`}?`
+        )
+      );
+    }
+    if (canReviewSharing()) {
+      box.append(
+        el(
+          doc,
+          'p',
+          `${SHEET_CLASS}-hint`,
+          'Put the songs on the Map without an assistant, or review sharing to add one assistant across the selected workspaces.'
+        ),
+        sharingReviewButton('confirm')
+      );
+      return box;
+    }
     if (staffing.canStaff) {
       const group = el(doc, 'div', `${SHEET_CLASS}-choices`);
       group.setAttribute('role', 'radiogroup');
@@ -820,11 +1042,19 @@ export function openLibrarySheet({
   // The repair of projects already on the map: re-read the plan, then the same
   // finish per project, in order, stopping at the first that fails. Nothing is
   // connected again.
-  async function confirmRepair(items, staffing) {
+  async function confirmRepair(items, staffing, button) {
+    if (button.disabled) return;
+    button.disabled = true;
     state.lastRun = null;
     const fresh = await loadStaffingPlan(api);
+    if (current !== handle || !root.contains(button)) return;
     const again = confirmStaffing(fresh, items.length, 'staff');
-    if (!again.staff || again.teamDigest !== staffing.teamDigest) {
+    if (
+      !again.staff ||
+      again.teamDigest !== staffing.teamDigest ||
+      fresh.plan !== state.staffingPlan?.plan ||
+      fresh.agentName !== state.staffingPlan?.agentName
+    ) {
       state.staffingPlan = fresh;
       status.textContent = 'What adding the assistant does changed. Review it and confirm again.';
       render();
@@ -1002,14 +1232,18 @@ export function openLibrarySheet({
   // Confirmed: re-read the assistant plan first. A plan that changed since the
   // person looked is shown again instead of being run (and a placement-only
   // confirmation never gains an assistant just because one became available).
-  async function confirmRun(selected, staffing) {
+  async function confirmRun(selected, staffing, button) {
+    if (button.disabled) return;
+    button.disabled = true;
     if (staffing.staff) {
       const fresh = await loadStaffingPlan(api);
+      if (current !== handle || !root.contains(button)) return;
       const again = confirmStaffing(fresh, selected.length, state.staffingChoice);
       if (
         !again.staff ||
         again.teamDigest !== staffing.teamDigest ||
-        fresh.plan !== state.staffingPlan?.plan
+        fresh.plan !== state.staffingPlan?.plan ||
+        fresh.agentName !== state.staffingPlan?.agentName
       ) {
         state.staffingPlan = fresh;
         status.textContent =
@@ -1026,10 +1260,30 @@ export function openLibrarySheet({
     const view = sheetView(state.rows, state);
     body.replaceChildren();
     footer.replaceChildren();
+    title.textContent =
+      songSetup && state.phase === 'loading'
+        ? 'Checking song workspace tools…'
+        : `Set up projects from ${homeName}`;
     consent.hidden = state.phase === 'loading';
     if (state.phase === 'loading') {
       subtitle.textContent = 'Reading the last scan…';
       body.append(el(doc, 'p', `${SHEET_CLASS}-empty`, 'One moment.'));
+    } else if (state.phase === 'move') {
+      subtitle.textContent = 'Review Map grouping';
+      body.append(
+        renderMoveReview(doc, el, state.moveOffer, {
+          back: () => {
+            state.phase = 'list';
+            render();
+            focus();
+          },
+          apply: moveExisting
+        })
+      );
+    } else if (state.phase === 'moving') {
+      body.append(el(doc, 'p', null, 'Moving the confirmed workspaces…'));
+    } else if (state.phase === 'sharing') {
+      renderSharingReview();
     } else if (state.phase === 'confirm') {
       subtitle.textContent = view.subtitle;
       const intro = el(
@@ -1053,16 +1307,23 @@ export function openLibrarySheet({
       } else
         for (const line of confirmLines(view.selected)) lines.append(el(doc, 'li', null, line));
       body.append(intro, lines);
+      const placements = songSetup ? placementChoices(view.selected, manager?.data.page) : [];
+      if (placements.length)
+        body.append(renderMapPlacement(doc, el, placements, mapChoices, homeName));
       const staffing = confirmStaffing(
         state.staffingPlan,
         view.selected.length,
         state.staffingChoice
       );
       if (state.outside) body.append(el(doc, 'p', `${SHEET_CLASS}-hint`, state.outside));
-      body.append(renderStaffingChoice(staffing));
+      body.append(renderStaffingChoice(staffing, view.selected.length));
       const go = el(doc, 'button', 'modern-btn modern-btn-primary', staffing.buttonLabel);
       go.type = 'button';
-      go.addEventListener('click', () => void confirmRun(view.selected, staffing));
+      go.addEventListener('click', () => {
+        for (const { id, songs } of placements)
+          for (const song of songs) song.mapChoice = mapChoices.get(id);
+        void confirmRun(view.selected, staffing, go);
+      });
       const back = el(doc, 'button', 'modern-btn modern-btn-secondary', 'Back');
       back.type = 'button';
       back.addEventListener('click', () => {
@@ -1137,7 +1398,7 @@ export function openLibrarySheet({
       const go = el(doc, 'button', 'modern-btn modern-btn-primary', 'Add the assistant');
       go.type = 'button';
       go.disabled = !staffing.canStaff || count === 0;
-      go.addEventListener('click', () => void confirmRepair(view.repairing, staffing));
+      go.addEventListener('click', () => void confirmRepair(view.repairing, staffing, go));
       const back = el(doc, 'button', 'modern-btn modern-btn-secondary', 'Back');
       back.type = 'button';
       back.addEventListener('click', () => {
@@ -1160,7 +1421,46 @@ export function openLibrarySheet({
           )
         );
       } else {
+        renderBatchActions(view);
         body.append(renderRows(view));
+        if (songSetup && !state.readOnly && state.phase === 'list')
+          for (const offer of existingGroupMoves(state.rows)) {
+            const review = el(
+              doc,
+              'button',
+              'modern-btn modern-btn-secondary',
+              `Review moving ${offer.rows.length} into ${offer.group.label}`
+            );
+            review.type = 'button';
+            review.addEventListener('click', () => {
+              state.moveOffer = offer;
+              state.phase = 'move';
+              render();
+              focus();
+            });
+            body.append(review);
+          }
+        if (
+          state.phase === 'list' &&
+          canReviewSharing() &&
+          view.items.some(
+            item =>
+              item.kind === SETUP_KINDS.CONNECTED && state.rowStaffing[item.id]?.plan === 'none'
+          )
+        ) {
+          const box = el(doc, 'section', `${SHEET_CLASS}-staffing`);
+          box.append(
+            el(doc, 'strong', null, 'Assistants for existing workspaces'),
+            el(
+              doc,
+              'p',
+              `${SHEET_CLASS}-hint`,
+              `Review sharing once, then choose which workspaces get your ${state.staffingPlan.roleLabel}.`
+            ),
+            sharingReviewButton('list')
+          );
+          body.append(box);
+        }
         if (state.nextCursor) {
           const more = el(
             doc,
@@ -1179,6 +1479,8 @@ export function openLibrarySheet({
       go.disabled = view.buttonDisabled || state.phase === 'running';
       go.addEventListener('click', () => {
         state.outside = excludedSummary(view.items, state.total);
+        mapChoices.clear();
+        if (songSetup) state.staffingChoice = 'placement'; // A new selection is a new staffing decision.
         state.phase = 'confirm';
         // The last run's status line is about that run, not this confirmation.
         state.message = '';
@@ -1194,7 +1496,7 @@ export function openLibrarySheet({
       // map" beside the real action is just noise.
       const nothingToPlace =
         (view.repairing.length && view.selected.length === 0) ||
-        view.allConnected ||
+        !view.items.some(item => item.checkable) ||
         state.phase === 'running';
       if (!nothingToPlace) footer.append(go);
       if (view.repairing.length) {
@@ -1235,6 +1537,7 @@ export function openLibrarySheet({
         }),
         loadStaffingPlan(api)
       ]);
+      if (current !== handle) return;
       if (more && result.revision !== state.revision)
         throw new Error('The shelf changed. Reopen the sheet to review current projects.');
       state.rows = more ? [...state.rows, ...result.rows] : result.rows;
@@ -1243,6 +1546,30 @@ export function openLibrarySheet({
       state.revision = result.revision;
       state.readOnly = result.readOnly;
       state.staffingPlan = plan;
+      const tools = songSetup && songToolsPrerequisite(state.rows, state, checkedTools);
+      if (tools) {
+        // Only the installer is on screen. It has its own consent; closing it
+        // ends setup. Continue and skip both re-read the shelf, never a scan.
+        root.remove();
+        let outcome;
+        try {
+          outcome = await reviewTools(tools.offer, { canSkip: tools.canSkip });
+          await onToolsClosed?.();
+        } finally {
+          if (current === handle) host.append(root);
+        }
+        if (current !== handle) return;
+        if (outcome !== 'continue' && outcome !== 'skip') {
+          close();
+          return;
+        }
+        checkedTools.add(tools.offer.quest_id);
+        state.ticked.clear();
+        state.chosen = {};
+        state.repair.clear();
+        state.initialized = false;
+        return load();
+      }
       const pageStaffing = await loadConnectedStaffing(api, result.rows);
       state.rowStaffing = more ? { ...state.rowStaffing, ...pageStaffing } : pageStaffing;
       for (const id of [...state.repair]) {
@@ -1255,6 +1582,7 @@ export function openLibrarySheet({
       // single-file rows the first time.
       if (
         !state.initialized &&
+        !batch &&
         !intakeRootID &&
         !state.nextCursor &&
         !state.rows.some(row => row.section)
@@ -1266,6 +1594,10 @@ export function openLibrarySheet({
           state.ticked.delete(id);
       }
       state.phase = 'list';
+      if (manager && !readingSuggestions && current === handle) {
+        readingSuggestions = true;
+        void manager.read();
+      }
     } catch (error) {
       state.rows = [];
       state.nextCursor = '';
@@ -1277,6 +1609,31 @@ export function openLibrarySheet({
     render();
   }
 
+  async function moveExisting(rows) {
+    state.phase = 'moving';
+    render();
+    let count = 0;
+    let problem = '';
+    for (const row of rows) {
+      if (current !== handle) break;
+      try {
+        await api.post(`/projects/${encodeURIComponent(row.id)}/map-group`, {
+          confirm: true,
+          review: row.mapMove.review
+        });
+        count++;
+      } catch (err) {
+        problem = err?.message || 'Review the remaining moves again.';
+        break;
+      }
+    }
+    if (count) onDone({ workspaceIds: rows.slice(0, count).map(row => row.workspaceId) });
+    if (current !== handle) return;
+    await load();
+    status.textContent = `${count} moved. ${problem}`.trim();
+    focus();
+  }
+
   async function run(selected, staffing = null) {
     state.lastRun = null;
     await execute(
@@ -1284,6 +1641,7 @@ export function openLibrarySheet({
         id: item.id,
         name: item.name,
         file: item.file,
+        ...(item.mapChoice ? { mapChoice: item.mapChoice } : {}),
         ...(item.section ? { section: { ...item.section } } : {})
       })),
       staffing,
@@ -1297,10 +1655,13 @@ export function openLibrarySheet({
   doc.addEventListener('keydown', onKeydown, true);
   // A sheet opened from inside a modal dialog mounts in it: anything outside
   // an open modal dialog cannot be reached.
-  (mount && typeof mount.append === 'function' ? mount : doc.body).append(root);
+  const host = mount && typeof mount.append === 'function' ? mount : doc.body;
+  host.append(root);
   render();
   focus();
-  void load().then(() => focus());
+  void load().then(() => {
+    if (current === handle) focus();
+  });
   return handle;
 }
 

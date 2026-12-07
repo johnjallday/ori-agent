@@ -129,6 +129,7 @@ type Preview struct {
 	// folder contains the selected song folder, chosen from server state.
 	// Empty means the song goes directly under the Home.
 	coveringParentID string
+	mapGroup         *MapGroupOption
 }
 
 type CommitResult struct {
@@ -263,7 +264,19 @@ func (s *Service) Preview(_ context.Context, scope Scope, request Request) (Prev
 		preview.Projection.EntryName = entry
 		preview.Projection.EntryCandidates = append([]string(nil), scan.Candidates...)
 		ownerParts := []string{templateIdentity(scope.Template), groupOwnerDigest, scan.Digest, entry}
-		if destinationHomeID != "" {
+		group, explicit, groupErr := s.reviewedMapGroup(scope, destinationHomeID, scan.Root)
+		if groupErr != nil {
+			return Preview{}, groupErr
+		}
+		if explicit {
+			preview.mapGroup = group
+			key := "home"
+			if group != nil {
+				key = group.Key
+				preview.Projection.ParentWorkspaceName = group.Label
+			}
+			ownerParts = append(ownerParts, "map-placement:"+key)
+		} else if destinationHomeID != "" {
 			// The reviewed destination is part of the review: a folder workspace
 			// that appears, leaves or moves before commit is a changed review.
 			// A song bound for the Home itself keeps today's exact digest.
@@ -353,7 +366,12 @@ func (s *Service) Commit(ctx context.Context, scope Scope, request Request, revi
 	parentID, placementNote := "", ""
 	if home != nil {
 		parentID = home.ID
-		if current.coveringParentID != "" {
+		if current.mapGroup != nil {
+			parentID, err = s.ensureMapGroup(scope, home.ID, *current.mapGroup)
+			if err != nil {
+				return CommitResult{}, err
+			}
+		} else if current.coveringParentID != "" {
 			parentID, placementNote = s.prepareCoveringParent(current.coveringParentID, home, request.WorkspaceName)
 		}
 	}

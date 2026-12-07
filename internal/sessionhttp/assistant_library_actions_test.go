@@ -110,6 +110,18 @@ func TestAssistantLibraryActions_ExactInstalledProviderAndReviewedConsent(t *tes
 		},
 	}
 	handler.SetInstalledPluginLister(assistantInstalledPluginLister{installed: []plugin.InstalledPlugin{installed}})
+	t.Run("converted workspace can use a newly installed plugin but not a later reinstall", func(t *testing.T) {
+		converted := workspace.AssistantProgramState{HomeProvider: &owner, ConversionReceipt: strings.Repeat("c", 64), ConvertedAt: station.CreatedAt.Add(time.Hour)}
+		candidate := installed
+		candidate.InstalledAt = station.CreatedAt.Add(time.Minute)
+		if !libraryInstallationMatches(station, &converted, &owner, []plugin.InstalledPlugin{candidate}) {
+			t.Fatal("installation reviewed before conversion rejected")
+		}
+		candidate.InstalledAt = converted.ConvertedAt.Add(time.Second)
+		if libraryInstallationMatches(station, &converted, &owner, []plugin.InstalledPlugin{candidate}) {
+			t.Fatal("reinstall inherited converted Home's library access")
+		}
+	})
 	// A real pre-library reviewed Home handoff leaves a receipt; it does not
 	// grant the initialized library access to the private child Ticket.
 	linkedProject, err := store.Get(project.ID)
@@ -156,8 +168,9 @@ func TestAssistantLibraryActions_ExactInstalledProviderAndReviewedConsent(t *tes
 	if handler.assistantLibraryRoots == nil {
 		t.Fatal("host failed to wire native picker")
 	}
+	const convertedOffer = "music-source-12345678-1234-1234-1234-123456789012"
 	handler.SetAssistantLibraryPortfolioResolver(libraryOfferResolverFunc(func(_ context.Context, user, offer, homeID string) (string, string, error) {
-		if user != station.OwnerUserID || homeID != station.ID || offer != "saved-offer" {
+		if user != station.OwnerUserID || homeID != station.ID || (offer != "saved-offer" && offer != convertedOffer) {
 			return "", "", projectlibrary.ErrUnavailable
 		}
 		info, err := os.Lstat(rootPath)
@@ -167,6 +180,29 @@ func TestAssistantLibraryActions_ExactInstalledProviderAndReviewedConsent(t *tes
 		identity, err := projectlibrary.DirectoryIdentity(info)
 		return rootPath, identity, err
 	}))
+	t.Run("offer display neither picks nor starts the shelf", func(t *testing.T) {
+		for _, tc := range []struct {
+			home, offer string
+			want        int
+		}{{station.ID, convertedOffer, 200}, {station.ID, "saved-offer", 404}, {project.ID, convertedOffer, 404}} {
+			req := assistantProgramRequest(http.MethodGet, "/folder-offers/", tc.home, "")
+			req.SetPathValue("offerID", tc.offer)
+			res := httptest.NewRecorder()
+			handler.ShowConvertedFolderOffer(res, req)
+			if res.Code != tc.want {
+				t.Fatalf("offer status %d, want %d", res.Code, tc.want)
+			}
+			if res.Code == 200 {
+				var body map[string]string
+				if json.Unmarshal(res.Body.Bytes(), &body) != nil || len(body) != 1 || body["path"] != rootPath || res.Header().Get("Cache-Control") != "no-store" {
+					t.Fatal("expected only the display path")
+				}
+			}
+		}
+		if _, err := projectlibrary.NewStore(store).Read(scope); !errors.Is(err, projectlibrary.ErrNotInitialized) {
+			t.Fatal("browsing initialized the shelf")
+		}
+	})
 	if status, _ := libraryAction(t, handler.ReviewAssistantLibraryInitialize, project.ID, "", `{}`); status != http.StatusNotFound {
 		t.Fatalf("linked project URL initialized owner catalog: %d", status)
 	}

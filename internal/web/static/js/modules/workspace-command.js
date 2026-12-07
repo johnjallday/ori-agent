@@ -15876,11 +15876,14 @@ export class WorkspaceCommandView {
     if (!homeID) return false;
     const host = this.ensureDetachmentHost();
     const slug = this.workspaceSlug();
+    const songSetup = Boolean(globalThis.document?.body?.dataset?.songShelfHome);
     const sheet = openLibrarySheet({
       homeID,
       intakeRootID,
       entryID,
       homeName: String(this.page?.workspace?.name || '').trim() || 'this Home',
+      songSetup,
+      placementFirst: songSetup,
       anchor: element || null,
       beside: beside || element || null,
       tokensFrom: (host && (host.querySelector('.ws-map') || host)) || null,

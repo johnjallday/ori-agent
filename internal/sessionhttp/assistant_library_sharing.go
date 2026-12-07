@@ -115,6 +115,9 @@ type librarySharingRequest struct {
 	// first song opened: the Home's offer to a Home set up before Homes hired
 	// it at setup (FR16).
 	Hire bool `json:"hire,omitempty"`
+	// FirstApproval is the song setup review: enable only if this Home still
+	// has no consent. It never re-enables an old grant or hires on the Home.
+	FirstApproval bool `json:"first_approval,omitempty"`
 }
 
 // SetAssistantLibrarySharing handles
@@ -132,7 +135,7 @@ func (h *Handler) SetAssistantLibrarySharing(w http.ResponseWriter, r *http.Requ
 	if !decodeLibraryAction(w, r, &request) {
 		return
 	}
-	if strings.TrimSpace(request.RequestID) == "" || len(request.RequestID) > 120 || len(request.TeamDigest) > 64 {
+	if strings.TrimSpace(request.RequestID) == "" || len(request.RequestID) > 120 || len(request.TeamDigest) > 64 || (request.FirstApproval && (!request.Enabled || request.Hire)) {
 		_ = orihttp.RespondBadRequest(w, "Invalid library request")
 		return
 	}
@@ -154,6 +157,21 @@ func (h *Handler) SetAssistantLibrarySharing(w http.ResponseWriter, r *http.Requ
 	}
 	unlock := h.lockHomeStaffing(home.ID)
 	defer unlock()
+	if request.FirstApproval {
+		// Recheck the owner, provider and Home setting under the same lock as
+		// other sharing decisions. Never fall back to the settings switch.
+		var freshOK bool
+		scope, home, freshOK = h.assistantLibraryScope(w, r)
+		if !freshOK {
+			return
+		}
+		plan := h.homeStaffingPlan(scope, home)
+		if !plan.CanReviewSharing || plan.Sharing.TeamDigest != request.TeamDigest {
+			_ = orihttp.RespondConflict(w, "Assistant sharing changed. Review the current choice again.")
+			return
+		}
+		current = plan.Sharing
+	}
 	if !request.Enabled {
 		if current.State == sharingOn || current.State == sharingStale {
 			if _, err := consents.Revoke(home.ID); err != nil {

@@ -5,6 +5,7 @@
 // tools); this module only lays them out.
 
 import { filingStationOffer, hasStationContext, stationPile } from './filing-station-offer.js';
+import { renderHomeChoice } from './music-home-review.js';
 import { documentsOrganizationOffer } from './documents-organization.js';
 
 import { renderHireDraftEditor } from './folder-agent-hire-editor.js';
@@ -198,6 +199,7 @@ export function folderAgentReportView(view) {
   const filingPile = stationPile(view.filing_pile);
   const out = {
     workspaceID: String(view.workspace_id),
+    homeFirst: view.home_first === true,
     // A linked folder's report (link-folder-look); '' for the workspace's own.
     link: String(view.link || ''),
     ticketID: String(view.ticket_id || ''),
@@ -354,6 +356,11 @@ export function folderAgentReportView(view) {
     out.title = `${agent} looked around ${folder}`;
   }
   const candidates = Array.isArray(view.candidates) ? view.candidates : [];
+  out.existingMusicHome = candidates.some(
+    c =>
+      c.id === 'home:music_project_management' &&
+      (c.home?.home_exists || c.action === 'already_here')
+  );
   out.tools = [...candidates.filter(c => c.required), ...candidates.filter(c => !c.required)].map(
     toolView
   );
@@ -3129,6 +3136,172 @@ export function renderFolderAgentReport(
     );
     return card;
   }
+  if (view.homeFirst && !view.showGroupPlan) {
+    const options = { onAction, error, fetchImpl, opening, now, compact };
+    const redraw = () => card.replaceWith(renderFolderAgentReport(view, doc, options));
+    const existing = view.existingMusicHome;
+    const title = el(
+      doc,
+      'h3',
+      '',
+      existing
+        ? 'Add this folder to your Music Production Home?'
+        : 'Make this workspace your Music Production Home?'
+    );
+    title.tabIndex = -1;
+    const copy = el(doc, 'div', 'folder-agent-card__home-copy');
+    const actions = el(doc, 'div', 'folder-agent-card__actions');
+    const status = el(doc, 'p', 'folder-agent-card__note');
+    status.setAttribute('role', 'status');
+    card.append(
+      el(doc, 'small', 'folder-agent-card__label', 'Workspace setup'),
+      title,
+      copy,
+      actions,
+      status
+    );
+    const button = (label, fn, primary = false) => {
+      const btn = el(
+        doc,
+        'button',
+        primary ? 'btn btn-sm btn-primary' : 'btn btn-sm folder-agent-card__secondary',
+        label
+      );
+      btn.type = 'button';
+      btn.addEventListener('click', async () => {
+        const controls = [...actions.querySelectorAll('button')];
+        controls.forEach(control => {
+          control.disabled = true;
+        });
+        status.textContent = '';
+        try {
+          await fn();
+        } catch (e) {
+          status.textContent = e.message || 'Reopen the report and try again.';
+        } finally {
+          controls.forEach(control => {
+            control.disabled = false;
+          });
+        }
+      });
+      actions.append(btn);
+      return btn;
+    };
+    const review = async token => {
+      const { ok, payload } = await post(
+        `${folderRecordBase(view.workspaceID, view.link)}/music-home/${token ? 'confirm' : 'review'}`,
+        token ? { review_token: token } : {},
+        fetchImpl
+      );
+      if (!ok)
+        throw new Error(payload?.error || 'Home setup could not be verified. Review it again.');
+      actions.replaceChildren();
+      copy.replaceChildren();
+      status.textContent = '';
+      title.textContent = payload.title || 'Music Production Home';
+      try {
+        renderHomeChoice(doc, copy, payload, cardWindow(doc)?.PluginLifecycle);
+      } catch (error) {
+        button('Back', redraw);
+        throw error;
+      }
+      if (payload.notice && !payload.sections) status.textContent = payload.notice;
+      if (/^music-source-[0-9a-f-]{36}$/.test(payload.folder_offer || '')) {
+        try {
+          cardWindow(doc)?.sessionStorage?.setItem(
+            `music-folder:${view.workspaceID}`,
+            JSON.stringify({
+              id: payload.folder_offer,
+              folder: view.folder,
+              expires: Date.now() + 9 * 60000
+            })
+          );
+        } catch (_) {
+          /* The native folder picker is always the fallback. */
+        }
+      }
+      if (payload.route?.startsWith('/workspaces/')) {
+        if (token && !payload.notice) {
+          const win = cardWindow(doc);
+          win?.PersonalAssistantPanel?.close?.({ restoreFocus: false });
+          win?.location.assign(payload.route);
+          return;
+        }
+        const link = el(doc, 'a', 'btn btn-primary btn-sm', 'Open Home');
+        link.href = payload.route;
+        actions.append(link);
+      }
+      if (payload.token && payload.action)
+        button(
+          payload.action,
+          async () => {
+            if (payload.plugin_disclosure)
+              status.textContent = 'Preparing Music Project Management…';
+            try {
+              await review(payload.token);
+            } catch (err) {
+              // Confirmation tokens are single-use. Retry with a fresh review,
+              // never by resending the download or workspace confirmation.
+              actions.replaceChildren();
+              const retry = button('Review again', () => review(''), true);
+              button('Not now', redraw);
+              retry.focus();
+              throw err;
+            }
+          },
+          true
+        );
+      button('Not now', redraw);
+      title.focus();
+    };
+    copy.append(
+      el(
+        doc,
+        'p',
+        '',
+        existing
+          ? `Review adding ${view.folder} to your existing Home. This workspace stays here with its manager.`
+          : `Browse songs from ${view.folder} here. Give a song its own workspace when you’re ready to work on it.`
+      )
+    );
+    if (view.facts) copy.append(el(doc, 'p', 'folder-agent-card__facts', view.facts));
+    copy.append(
+      el(
+        doc,
+        'p',
+        'folder-agent-card__note',
+        existing
+          ? 'Your music files stay where they are.'
+          : 'You’ll see what changes before you confirm.'
+      )
+    );
+    const start = button(existing ? 'Review adding folder' : 'Start setup', () => review(''), true);
+    button('Not now', () => {
+      copy.textContent = 'No changes made. You can review Home setup later.';
+      actions.replaceChildren(start);
+      start.focus();
+    });
+    const after = view.plan?.after;
+    const group = (after || view.plan)?.steps?.find(step => step.kind === 'group');
+    if (group)
+      button('A group', async () => {
+        const plan = await fetchFolderAgentPlan(
+          view.workspaceID,
+          [group.handle],
+          fetchImpl,
+          undefined,
+          view.link,
+          { after: Boolean(after), rename: true }
+        );
+        if (!plan?.steps.some(step => step.kind === 'group' && step.chosen))
+          throw new Error('The group plan has changed. Reopen the report.');
+        if (after) view.plan.after = plan;
+        else view.plan = plan;
+        view.showGroupPlan = true;
+        redraw();
+      });
+    return card;
+  }
   // The steps left ticked, and the plan they make: a tick asks the server
   // for the plan (and digest) with that choice.
   const selecting = Boolean(view.plan?.steps?.length) && view.actions.some(a => a.id === 'set_up');
@@ -3300,6 +3473,17 @@ export function renderFolderAgentReport(
         }
       : null;
   const onTick = (handle, checked, excludes) => {
+    if (
+      checked &&
+      view.homeFirst &&
+      activePlan()?.steps.some(step => step.handle === handle && step.kind === 'home')
+    ) {
+      view.showGroupPlan = false;
+      card.replaceWith(
+        renderFolderAgentReport(view, doc, { onAction, error, fetchImpl, opening, now, compact })
+      );
+      return;
+    }
     if (checked) {
       selected.add(handle);
       // The owner's latest tick wins over every step it cannot run with: the

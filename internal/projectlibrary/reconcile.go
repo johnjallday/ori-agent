@@ -155,7 +155,7 @@ func reconcileCandidates(doc *Document, scan Scan, observed Discovery, root Root
 	for i := range doc.Entries {
 		for j := range doc.Entries[i].Observations {
 			prior := &doc.Entries[i].Observations[j]
-			if prior.RootID != root.ID || !scanCoversFolder(scan.Scope, prior.RelativeFolder) ||
+			if prior.RootID != root.ID || !scan.covers(prior.RelativeFolder) ||
 				observedKeys[prior.RelativeFolder+"\x00"+prior.FileIdentity] {
 				continue
 			}
@@ -244,7 +244,7 @@ func relinkSources(doc Document, scan Scan, observed Discovery, root Root, candi
 				continue
 			}
 			gone := prior.Availability == "unavailable" ||
-				(prior.RootID == root.ID && complete && scanCoversFolder(scan.Scope, prior.RelativeFolder) &&
+				(prior.RootID == root.ID && complete && scan.covers(prior.RelativeFolder) &&
 					!observedKeys[prior.RelativeFolder+"\x00"+prior.FileIdentity]) ||
 				!directoryMatches(source, prior.RelativeFolder, prior.FileIdentity)
 			if gone {

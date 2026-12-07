@@ -185,6 +185,21 @@ func admitRunProposal(doc *Document, proposal *ManagerProposal, authority Manage
 	if !ok || receipt.Status != runStarted {
 		return ErrConflict // The turn ended (or was swept); nothing more may be filed under it.
 	}
+	if proposal.Kind == "project_review" {
+		for _, scan := range doc.Scans {
+			if scan.ID != run.ScanID || !scan.IncludeSubfolders {
+				continue
+			}
+			entry := sessionEntry(*doc, proposal.EntryID)
+			if entry == nil {
+				return ErrConflict
+			}
+			if o := observationFor(*entry, scan.RootID); o == nil || o.ScanID != scan.ID {
+				return ErrConflict
+			}
+			break
+		}
+	}
 	if runProposalCount(*doc, run.ScanID) >= maxRunProposals {
 		return ErrLimit
 	}
@@ -606,6 +621,16 @@ func (r *ManagerRunner) Run(ctx context.Context, homeID, scanID string) (Proposa
 		}
 		return run, err
 	}
+	mapPrompt, mapReview := scanMapPrompt(doc)
+	mapStatus, mapReason := runFinished, ""
+	if mapReview {
+		// Give the requested workspace recommendations a turn before other
+		// suggestions. Reads and inert proposals share the existing turn caps.
+		mapStatus, mapReason, _ = r.turn(turnCtx, authority, chat, model, mapPrompt, spent)
+		if mapReason == "time_limit" || mapReason == "model_error" || mapReason == "token_limit" {
+			return finish(mapStatus, mapReason)
+		}
+	}
 	if uncovered > 0 {
 		logger.Info("Library Manager is offered a reading", logger.Fields{"home_id": homeID, "scan_id": scanID, "candidates": uncovered})
 		status, reason, saved := r.turn(turnCtx, authority, chat, model, managerReadingPrompt(uncovered, guidance), spent)
@@ -615,6 +640,9 @@ func (r *ManagerRunner) Run(ctx context.Context, homeID, scanID string) (Proposa
 		if ended || (saved > 0 && mode != RunModeBrief) {
 			return finish(status, reason)
 		}
+	}
+	if mapReview && mode != RunModeBrief {
+		return finish(mapStatus, mapReason)
 	}
 	// With rows to fill, the brief waits for the fill: asking for it, or not, is
 	// the rest of this turn.
@@ -641,6 +669,39 @@ func (r *ManagerRunner) Run(ctx context.Context, homeID, scanID string) (Proposa
 	}
 	status, reason, _ := r.turn(turnCtx, authority, chat, model, prompt, spent)
 	return finish(status, reason)
+}
+
+// A tree listing asks about its own projects. Only opaque IDs for a bounded
+// sample of current unconnected entries enter the prompt, never folder paths.
+// Names/revisions come from the Manager's ordinary authorized detail tool.
+func scanMapPrompt(doc Document) (managerTurnPrompt, bool) {
+	d := doc.Digest
+	if d == nil {
+		return managerTurnPrompt{}, false
+	}
+	var tree bool
+	for _, s := range doc.Scans {
+		if s.ID == d.ScanID {
+			tree = s.IncludeSubfolders
+			break
+		}
+	}
+	if !tree {
+		return managerTurnPrompt{}, false
+	}
+	ids := make([]string, 0, 12)
+	for _, e := range doc.KeptEntries() {
+		o := observationFor(e, d.RootID)
+		if o != nil && o.ScanID == d.ScanID && e.Link == nil {
+			ids = append(ids, e.ID)
+			if len(ids) == cap(ids) {
+				break
+			}
+		}
+	}
+	user := managerRunUserPrompt(*d) + " The owner asked which of the newly listed songs to put on the Map as workspaces. Use detail on candidates from this listing, then home_library_propose_project_review with the current entry revision and a short reason. Do not choose between alternate files. Candidate entry IDs (at most twelve): " + strings.Join(ids, ", ")
+	user += scanGroupingPrompt(doc, d.ScanID)
+	return managerTurnPrompt{system: managerRunSystemPrompt, user: user, tools: map[string]bool{"home_library_propose_project_review": true}, steps: 3}, true
 }
 
 // liveTurn marks a first turn as running in this process until the returned

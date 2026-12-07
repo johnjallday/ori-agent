@@ -80,6 +80,47 @@ func TestLibrarySharing_TheSwitchTurnsTheSharedAssistantOnAndOff(t *testing.T) {
 	}
 }
 
+// A first sharing approval in song setup is a Home setting, not a hire.
+func TestLibrarySharing_FirstApprovalDefersHiringToSelectedWorkspaces(t *testing.T) {
+	f := newStaffingFixture(t, "previous")
+	body := `{"request_id":"inline","enabled":true,"first_approval":true,"team_digest":"` + openDigest + `"}`
+	if _, plan := f.read(t, "/staffing", f.handler.GetAssistantLibraryStaffing, ""); plan["can_review_sharing"] != true {
+		t.Fatalf("expected a first-time review: %v", plan)
+	}
+	set := f.handler.SetAssistantLibrarySharing
+	f.handler.staffingModelReady = func() bool { return false }
+	if code, _ := f.post(t, "/sharing", body, set); code != http.StatusConflict {
+		t.Fatalf("missing model accepted: %d", code)
+	}
+	f.handler.staffingModelReady = func() bool { return true }
+	if code, _ := f.post(t, "/sharing", strings.Replace(body, openDigest, strings.Repeat("c", 64), 1), set); code != http.StatusConflict {
+		t.Fatalf("different team accepted: %d", code)
+	}
+	if code, _ := f.post(t, "/sharing", strings.Replace(body, `"enabled":true`, `"enabled":true,"hire":true`, 1), set); code != http.StatusBadRequest {
+		t.Fatalf("an immediate hire was accepted: %d", code)
+	}
+	if code, payload := f.post(t, "/sharing", body, set); code != http.StatusOK || sharingState(payload) != sharingOn || len(f.sharedAgents()) != 0 {
+		t.Fatalf("sharing review should not hire: %d %v", code, payload)
+	}
+	for i, entry := range []string{"two", "three"} {
+		f.connect(t, entry)
+		code, payload := f.finish(t, openHomeID, entry, finishBody("setup-"+entry))
+		if code != http.StatusOK || staffingState(payload) != []string{openStaffingAdded, openStaffingJoined}[i] {
+			t.Fatalf("staff %s: %d %v", entry, code, payload)
+		}
+	}
+	previous, _ := f.store.Get("song-previous")
+	if len(f.sharedAgents()) != 1 || len(previous.GetAgentInstances()) != 0 {
+		t.Fatal("wanted one shared assistant and no retroactive staffing")
+	}
+	if code, _ := f.post(t, "/sharing", `{"request_id":"off","enabled":false}`, set); code != http.StatusOK {
+		t.Fatalf("disable: %d", code)
+	}
+	if code, _ := f.post(t, "/sharing", body, set); code != http.StatusConflict || f.sharing(t).State != sharingOff {
+		t.Fatalf("old first approval must not re-enable sharing: %d", code)
+	}
+}
+
 // D6: a plugin update changes the team. Open stops once and points at the
 // Home; the review renews the consent with the same assistant; songs already
 // open keep what they have.

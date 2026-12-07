@@ -195,13 +195,14 @@ type Matches interface {
 
 // Deps wires a Service.
 type Deps struct {
-	Rules   *workspace.MemoryStore
-	Hiring  Hiring
-	Matches Matches
-	Pins    Pins
-	Turns   Turns
-	Memory  Memory
-	Store   *Store
+	HomeFirst bool // The host provides the separately reviewed in-place Home operation.
+	Rules     *workspace.MemoryStore
+	Hiring    Hiring
+	Matches   Matches
+	Pins      Pins
+	Turns     Turns
+	Memory    Memory
+	Store     *Store
 	// AssignedRoot rechecks the owner, saved folder identity and current membership.
 	AssignedRoot func(ctx context.Context, owner, id, agent, link string) (root, workspaceName string, ok bool)
 	// LinkedLead names the lead of an active ordinary workspace (not a group,
@@ -1563,6 +1564,9 @@ func (s *Service) SetUpAt(ctx context.Context, userID string, key RecordKey, req
 	preview := *current
 	preview.HireEdits = edits
 	plan := BuildPlan(preview, selected)
+	if s.legacyHomeChoice(current, plan) {
+		return View{}, personalassistant.ErrFolderPlanChanged
+	}
 	if linked && !linkedPlanAllowed(plan) {
 		return View{}, personalassistant.ErrFolderPlanChanged
 	}

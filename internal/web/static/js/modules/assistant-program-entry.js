@@ -1,4 +1,5 @@
 import { HomeSongs } from './home-songs.js';
+import { hasMapFolderSetup } from './music-home-folder-offer.js';
 import { workspacePageURL } from './workspace-routes.js';
 
 /** Declaration-owned destinations. The host is independent of secondary links. */
@@ -35,6 +36,17 @@ export class AssistantProgramEntry {
         program: this.program,
         fetchImpl: this.fetchImpl
       });
+      const mapOffer = document.getElementById?.('musicHomeMapFolder');
+      if (mapOffer && hasMapFolderSetup(this.workspaceId)) {
+        const { workspaceId, workspaceSlug, program, fetchImpl } = this;
+        void import('./music-home-map.js')
+          .then(({ mountMapFolderReview }) =>
+            mountMapFolderReview({ workspaceId, workspaceSlug, program, fetchImpl }, mapOffer)
+          )
+          .catch(() => {
+            /* The shelf remains available. */
+          });
+      }
       await this.songs.init();
     }
   }
@@ -64,6 +76,8 @@ export class AssistantProgramEntry {
         `Open ${homeName} team and settings`
       );
     else this.addLink(host, 'assistantProgramEntry', 'assistant', homeName, `Open ${homeName}`);
+    if (document.body?.dataset?.songShelfHome)
+      this.addLink(host, 'songShelfEntry', '', 'Song shelf', 'Browse the song shelf');
     this.songs?.render();
     if (this.program?.resource_workspace) {
       this.addLink(
@@ -82,7 +96,7 @@ export class AssistantProgramEntry {
     const link = document.createElement('a');
     link.className = 'ws-cmd-view-btn ws-cmd-view-link';
     link.dataset[key] = '';
-    link.href = workspacePageURL(this.workspaceSlug, [route]);
+    link.href = workspacePageURL(this.workspaceSlug, route ? [route] : []);
     // Literal text: these names belong to a declaration, not to this renderer.
     link.textContent = label;
     link.setAttribute('aria-label', accessibleName);
