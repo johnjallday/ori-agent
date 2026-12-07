@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -101,6 +102,12 @@ func (d ContributedDashboard) Public() PublicDashboard {
 		Keys:     append([]DashboardKeySpec(nil), d.Keys...),
 		FileTree: d.FileTree.Clone(),
 	}
+}
+
+// ReadsHomeLabels reports a dashboard whose page reads the Home's tags and
+// groups (home.labels), the one data group with a host feature of its own.
+func (d *ContributedDashboard) ReadsHomeLabels() bool {
+	return d != nil && slices.Contains(d.Reads, workspacedashboard.GroupHomeLabels)
 }
 
 // OutsideKeys returns the declared keys as the outside-request service takes

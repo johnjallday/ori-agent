@@ -121,6 +121,12 @@ const (
 	// knows those two but not this one refuses the pair as invalid, so a release
 	// that declares both requires this feature and its resolver steps down.
 	HostFeaturePluginDashboardPageAndTreeV1 = "plugin_dashboard_page_and_tree_v1"
+	// HostFeaturePluginDashboardHomeLabelsV1 gates a dashboard page that reads
+	// `home.labels`: each project's tags and the name of the folder it is
+	// grouped under, the owner's own words. A host without the feature does not
+	// know the data group and refuses it as unknown, so a release that reads it
+	// requires this feature and its resolver steps down.
+	HostFeaturePluginDashboardHomeLabelsV1 = "plugin_dashboard_home_labels_v1"
 )
 
 // maxRequiredHostFeatures bounds a manifest's requires_host_features. It was 8
@@ -155,6 +161,7 @@ var hostFeatures = []string{
 	HostFeaturePluginDashboardTreeV1,
 	HostFeatureProjectCardTagsFieldV1,
 	HostFeaturePluginDashboardPageAndTreeV1,
+	HostFeaturePluginDashboardHomeLabelsV1,
 }
 
 // HostFeatures returns the features this build advertises, newest last.
@@ -655,6 +662,11 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 		if len(c.Dashboard.Keys) > 0 {
 			if _, declared := seenHostFeatures[HostFeaturePluginDashboardKeysV1]; !declared {
 				return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "dashboard keys require plugin_dashboard_keys_v1", nil)
+			}
+		}
+		if c.Dashboard.ReadsHomeLabels() {
+			if _, declared := seenHostFeatures[HostFeaturePluginDashboardHomeLabelsV1]; !declared {
+				return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "a dashboard that reads home.labels requires plugin_dashboard_home_labels_v1", nil)
 			}
 		}
 	}

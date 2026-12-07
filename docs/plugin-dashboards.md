@@ -258,6 +258,7 @@ the group's plain words; a page receives only the groups its manifest declares.
 | `workspace.files` | `workspace.files.list` | files folder: name, size, is_dir, modified time | Files — names, sizes and dates, not their contents |
 | `home.projects` | `home.projects.list` | projects: id, name, stage, status, next action, priority, connection, last saved | Projects — on a Home |
 | `home.sheet` | `home.sheet.rows` | sheet columns and per-project number/flag cells | Sheet rows — on a Home |
+| `home.labels` | `home.labels.rows` | per project: id, name, its tags and the name of its group | Tags and groups — on a Home: the tags you gave each project and the name of the folder it is grouped under |
 
 The six `workspace.*` operations are exactly the ones a user dashboard has;
 their shapes are documented in
@@ -265,9 +266,13 @@ their shapes are documented in
 
 ### The Home groups
 
-`home.projects.list` and `home.sheet.rows` answer only on a Home; anywhere else
-they are refused with `not_a_home`. Both take `{ "limit": 1-50, "cursor": "…" }`
-and return `initialized` and, when there is more, `next_cursor`.
+`home.projects.list`, `home.sheet.rows` and `home.labels.rows` answer only on a
+Home; anywhere else they are refused with `not_a_home`. Each takes
+`{ "limit": 1-50, "cursor": "…" }` and returns `initialized` and, when there is
+more, `next_cursor`. The three list the same projects in the same order, so a
+page can join them by `id`. Walk each list to its end with its own cursor
+first: one call may return fewer rows than another asked for the same `limit`
+(see [Limits](#limits)), so the pages do not line up row for row.
 
 - **Projects** are the Home's project library — the rows its shelf lists.
   Until the owner sets up a library, they are the project workspaces linked
@@ -284,6 +289,28 @@ and return `initialized` and, when there is more, `next_cursor`.
   "initialized": true
 }
 ```
+
+- **Tags and groups** are the owner's own words: the tags they gave each
+  project (at most eight, in the Home's tags field) and the name of the one
+  folder a confirmed reading groups it under. A project with neither still has
+  a row, with `tags: []` and no `group`; a Home with no library yet has no
+  rows (`initialized: false`). Only that one folder name is sent:
+  never a path, the folders above or below it, or a workspace id. Tags leave
+  the answer while the Home's package is turned off, as they leave Ori's own
+  screens.
+
+```json
+{
+  "rows": [{ "id": "…", "name": "First Song", "tags": ["demo", "live"], "group": "Albums" }],
+  "initialized": true
+}
+```
+
+Treat both as text to show, never as markup. Reading `home.labels` needs its
+own host feature, `plugin_dashboard_home_labels_v1`, beside
+`plugin_dashboard_v1`. An Ori from before it refuses the feature's name, so its
+resolver steps down to your previous release; a manifest that reads the group
+without requiring the feature is refused with `host_feature_unsupported`.
 
 ### Limits
 

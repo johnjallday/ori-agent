@@ -749,6 +749,13 @@ refused. With the pinned plugin turned off (installed, disabled) the tags leave
 every screen and the write is refused; values stay stored and return with the
 plugin. Read-only for any other reason shows the tags without editing.
 
+One reader outside the Songs dialog: a plugin dashboard page that declares the
+`home.labels` data group (and `plugin_dashboard_home_labels_v1`) reads each
+song's id, name, tags and the name of the folder it is grouped under, through
+`QueryLabels`, with the same tags field and the same turned-off rule. An
+agent's `Query` still never carries tags. See
+[plugin dashboards](../plugin-dashboards.md#the-home-groups).
+
 **Home upgrade.** A release may append fields after an existing card's
 fields, which must stay identical and in order, with the rest of the card
 byte-identical; a removed, renamed, reordered or re-kinded field, or a changed

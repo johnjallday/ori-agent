@@ -187,9 +187,18 @@ needs no service. The rest of this section is the page.
 - `reads` lists data groups from the closed vocabulary in
   `internal/workspacedashboard/groups.go` (`workspace.summary`,
   `workspace.tickets`, `workspace.notes`, `workspace.agents`,
-  `workspace.sessions`, `workspace.files`, `home.projects`, `home.sheet`).
-  Each grants a fixed set of read-only operations. Unknown or repeated groups
-  are refused.
+  `workspace.sessions`, `workspace.files`, `home.projects`, `home.sheet`,
+  `home.labels`). Each grants a fixed set of read-only operations. Unknown or
+  repeated groups are refused.
+- `home.labels` carries the owner's own words (each project's tags and the name
+  of the one folder it is grouped under), so it has a host feature of its own:
+  a manifest that reads it MUST require `plugin_dashboard_home_labels_v1`, and
+  one that does not is refused with `host_feature_unsupported`. The host reads
+  the tags with the tags field of the Home's own enabled package; a row
+  carries no path, no other folder name and no workspace id. A Home package
+  upgrade MAY start requiring the feature only in a release whose page reads
+  `home.labels`; the feature without the read is a change beyond guidance and
+  is refused.
 - `service_id` and `operations` are optional together: the page MAY call the
   named service's own operations, under the same policy, timeout and
   confirmation rules as a pop-up screen. An operation id MUST NOT equal a data
