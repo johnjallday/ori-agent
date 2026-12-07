@@ -41,9 +41,10 @@ export async function openSongInApp(client, args) {
 // them, and the second request names the one that was picked. `asked` says the
 // chooser was shown, so a caller can put the focus back on its own button. A
 // song with one project file opens on the first request, as it always has.
+// `words` are the Home's words, for the numbers the chooser shows beside a file.
 export async function openSongInAppOutcome(
   client,
-  { entryId, workspaceId, app, name = '', choose = chooseSongFile }
+  { entryId, workspaceId, app, name = '', words, choose = chooseSongFile }
 ) {
   const path = `/projects/${encodeURIComponent(entryId)}/open-in-app`;
   const went = result => ({
@@ -61,7 +62,7 @@ export async function openSongInAppOutcome(
   } catch (error) {
     const files = openInAppChoices(error);
     if (!files.length) return refused(error);
-    const file = await choose({ files, name, app });
+    const file = await choose(words ? { files, name, app, words } : { files, name, app });
     if (!file) return { opened: false, asked: true, text: 'Nothing was opened.' };
     try {
       const result = await client.post(path, { workspace_id: workspaceId, selected_file: file });
@@ -86,7 +87,9 @@ export function unheldFocus(doc = globalThis.document) {
 // The files a song with several project files can be opened with, from the
 // Home's needs_choice answer to an open: [{ name, savedAt }] in the Home's
 // order, newest saved first. A name is kept exactly as sent, since it is what
-// the second request names; one that is not a plain file name is dropped.
+// the second request names; one that is not a plain file name is dropped. A
+// file the Home holds numbers for (tempo, length, track count) carries them as
+// `facts`: what tells one version of a song from another.
 export function openInAppChoices(error) {
   if (error?.reason !== 'needs_choice') return [];
   const payload = error?.payload || {};
@@ -100,7 +103,11 @@ export function openInAppChoices(error) {
     const name = typeof file?.name === 'string' ? file.name : '';
     if (!name || /[/\\]/.test(name) || seen.has(name)) continue;
     seen.add(name);
-    files.push({ name, savedAt: typeof file.saved_at === 'string' ? file.saved_at : '' });
+    const choice = { name, savedAt: typeof file.saved_at === 'string' ? file.saved_at : '' };
+    if (file.facts && typeof file.facts === 'object' && !Array.isArray(file.facts)) {
+      choice.facts = file.facts;
+    }
+    files.push(choice);
   }
   return files;
 }
@@ -109,10 +116,14 @@ export function openInAppChoices(error) {
 // one that was pressed, or '' when the person closed it (Cancel, Escape). One
 // press opens: there is no second "Open" to confirm. The newest saved file is
 // first and has the focus. Nothing is remembered: the next open asks again.
+// Under a file's name are the numbers read from that file, in the Home's words
+// (`words`), when the Home holds them: two takes of one song are told apart by
+// their tempo, length and track count, not only by when they were saved.
 export function chooseSongFile({
   files,
   name = '',
   app = '',
+  words,
   doc = globalThis.document,
   now = new Date()
 }) {
@@ -146,6 +157,8 @@ export function chooseSongFile({
       button.append(make('span', 'library-open-file-name', file.name));
       const saved = lastSavedLabel(file.savedAt, now);
       if (saved) button.append(make('span', 'library-open-file-saved', saved));
+      const facts = songFactsLabel(file.facts, words);
+      if (facts) button.append(make('span', 'library-open-file-facts', facts));
       button.addEventListener('click', () => {
         chosen = file.name;
         dialog.close();

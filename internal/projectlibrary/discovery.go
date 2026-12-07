@@ -27,10 +27,18 @@ type Candidate struct {
 	Ambiguous      bool      `json:"ambiguous"`
 	FileModifiedAt time.Time `json:"file_modified_at,omitempty"`
 	// DatedFile is the primary format's newest project file, the one whose save
-	// time is FileModifiedAt. A consenting Home's fact pass reads this file and
-	// no other. Nil when that newest entry is a bundle, not a file.
+	// time is FileModifiedAt. Nil when that newest entry is a bundle, not a file.
 	DatedFile *FactsSource `json:"dated_file,omitempty"`
+	// Files are the primary format's project files that are files, not bundles:
+	// newest saved first, the first by name where two were saved at one moment,
+	// and at most maxSongFiles of them. DatedFile, when there is one, is the
+	// first. A consenting Home's fact pass reads these files and no others.
+	Files []FactsSource `json:"files,omitempty"`
 }
+
+// maxSongFiles is how many of one song's project files a fact pass reads: the
+// one that dates it and the newest of the others.
+const maxSongFiles = 1 + maxOtherFileFacts
 
 // ObservedScope is inert server-known directory evidence for a separately
 // reviewed narrower scan. Its path is relative and its identity is pinned.
@@ -193,6 +201,7 @@ func (r *Roots) discoverAt(ctx context.Context, scope Scope, root Root, relative
 func recognizedProject(relative, identity string, rows []DirectoryRow) (Candidate, bool) {
 	groups := map[string][]string{}
 	newest := map[string]DirectoryRow{}
+	files := map[string][]FactsSource{}
 	for _, row := range rows {
 		if row.IsLink || row.Unreadable || strings.HasPrefix(row.Name, ".") || strings.HasSuffix(row.Name, ".icloud") {
 			continue
@@ -200,6 +209,10 @@ func recognizedProject(relative, identity string, rows []DirectoryRow) (Candidat
 		marker, ok := folderdigest.MatchMarker(row.Name, row.IsDir)
 		if ok && marker.ProjectFormat != "" {
 			groups[marker.ProjectFormat] = append(groups[marker.ProjectFormat], row.Name)
+			if !row.IsDir && row.Identity != "" {
+				files[marker.ProjectFormat] = append(files[marker.ProjectFormat], FactsSource{File: row.Name,
+					Identity: row.Identity, Size: row.Size, ModifiedAt: row.ModifiedAt.UTC()})
+			}
 			// Equal save times pick the first name, so the dated file is the
 			// same on every listing of an unchanged folder.
 			prior, seen := newest[marker.ProjectFormat]
@@ -223,6 +236,7 @@ func recognizedProject(relative, identity string, rows []DirectoryRow) (Candidat
 				candidate.DatedFile = &FactsSource{File: dated.Name, Identity: dated.Identity,
 					Size: dated.Size, ModifiedAt: dated.ModifiedAt.UTC()}
 			}
+			candidate.Files = newestFiles(files[marker.ProjectFormat])
 			break
 		}
 	}
@@ -232,4 +246,19 @@ func recognizedProject(relative, identity string, rows []DirectoryRow) (Candidat
 	sort.Strings(candidate.Alternates)
 	candidate.Ambiguous = len(groups) > 1
 	return candidate, true
+}
+
+// newestFiles orders a song's project files by the rule that dates it (newest
+// saved first, then by name) and keeps the first maxSongFiles.
+func newestFiles(files []FactsSource) []FactsSource {
+	sort.SliceStable(files, func(i, j int) bool {
+		if !files[i].ModifiedAt.Equal(files[j].ModifiedAt) {
+			return files[i].ModifiedAt.After(files[j].ModifiedAt)
+		}
+		return files[i].File < files[j].File
+	})
+	if len(files) > maxSongFiles {
+		files = files[:maxSongFiles]
+	}
+	return files
 }

@@ -52,7 +52,8 @@ func writeSongProject(t *testing.T, path, content string, saved time.Time) {
 
 // factsMusicTree replaces the fixture's REAPER files with real projects:
 // Single is 92 BPM, 2 tracks, 3:41; Alternates is dated by Take B (96 BPM with
-// tempo changes); Take A is older and must never be read.
+// tempo changes); Take A is older (120 BPM, 1 track, 0:30) and is read as the
+// song's other file, for its numbers only.
 func factsMusicTree(t *testing.T, tree musicTree) time.Time {
 	t.Helper()
 	saved := time.Date(2026, time.September, 1, 10, 0, 0, 0, time.UTC)
@@ -106,8 +107,9 @@ func factsAt(t *testing.T, r *Roots, scope Scope, rootID, relative string) *Obse
 	return observation.Facts
 }
 
-// storedFacts counts the observations whose stored record holds facts, from
-// the Home's decoded library document.
+// storedFacts counts the observations whose stored record holds facts, of the
+// song's dated file or of another of its files, from the Home's decoded library
+// document.
 func storedFacts(t *testing.T, store workspace.Store, scope Scope) int {
 	t.Helper()
 	home, err := store.Get(scope.HomeID)
@@ -121,13 +123,18 @@ func storedFacts(t *testing.T, store workspace.Store, scope Scope) int {
 	count := 0
 	for _, entry := range doc.Entries {
 		for _, observation := range entry.Observations {
-			if observation.Facts != nil {
+			if observation.Facts != nil || len(observation.OtherFacts) > 0 {
 				count++
 			}
 		}
 	}
 	return count
 }
+
+// everySongFile is what a first fill of factsMusicTree reads, as fileReader.take
+// gives it: each song's dated file and the Alternates song's other file.
+var everySongFile = []string{filepath.Join("Alternates", "Take A.rpp"), filepath.Join("Alternates", "Take B.RPP"),
+	filepath.Join("Single", "Song.rpp")}
 
 func treeHashes(t *testing.T, tree musicTree) map[string][32]byte {
 	t.Helper()
@@ -144,15 +151,15 @@ func treeHashes(t *testing.T, tree musicTree) map[string][32]byte {
 	return hashes
 }
 
-func TestSongFacts_AConsentingHomesFillReadsEachSongsDatedFile(t *testing.T) {
+func TestSongFacts_AConsentingHomesFillReadsEverySongFile(t *testing.T) {
 	f, reader := newFileReadFixture(t)
 	before := treeHashes(t, f.tree)
 
 	if scan := f.scan(t, "facts-scan"); scan.Status != "complete" {
 		t.Fatalf("scan: %+v", scan)
 	}
-	if got := reader.take(); !slices.Equal(got, []string{filepath.Join("Alternates", "Take B.RPP"), filepath.Join("Single", "Song.rpp")}) {
-		t.Fatalf("the plugin was asked to read %v, want only each song's dated REAPER file", got)
+	if got := reader.take(); !slices.Equal(got, everySongFile) {
+		t.Fatalf("the plugin was asked to read %v, want every REAPER file of each song, once", got)
 	}
 	single := factsAt(t, f.r, f.scope, f.root.ID, "Single")
 	if single == nil || single.SongFacts != (SongFacts{TempoBPM: 92, LengthSeconds: 221, TrackCount: 2}) ||
@@ -253,8 +260,9 @@ func TestReconcile_FactsStayOnlyWhileTheDatedFileIsUnchanged(t *testing.T) {
 
 	// Re-saved: dropped until the next read picks up the new file.
 	writeSongProject(t, filepath.Join(tree.single, "Song.rpp"), rppProject("92", nil, nil), f.saved.Add(time.Hour))
-	// The dated file is gone: the older take dates the song now, and its facts
-	// were never read.
+	// The dated file is gone: the older take dates the song now. Its numbers
+	// were read as the song's other file and are its own, so they are the
+	// song's now; none of the removed file's facts stay.
 	if err := os.Remove(filepath.Join(tree.alternate, "Take B.RPP")); err != nil {
 		t.Fatal(err)
 	}
@@ -262,15 +270,20 @@ func TestReconcile_FactsStayOnlyWhileTheDatedFileIsUnchanged(t *testing.T) {
 	if facts := factsAt(t, r, scope, root.ID, "Single"); facts != nil {
 		t.Fatalf("a re-saved song kept old facts: %+v", facts)
 	}
-	if facts := factsAt(t, r, scope, root.ID, "Alternates"); facts != nil {
-		t.Fatalf("a song dated by another file kept old facts: %+v", facts)
+	doc, err := r.library.Read(scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, dated, _ := observationAt(doc, root.ID, "Alternates")
+	if dated.Facts == nil || dated.Facts.ReadFrom.File != "Take A.rpp" || dated.Facts.Names != nil ||
+		dated.Facts.SongFacts != (SongFacts{TempoBPM: 120, LengthSeconds: 30, TrackCount: 1}) || len(dated.OtherFacts) != 0 {
+		t.Fatalf("a song dated by its other file now: %+v, others %+v", dated.Facts, dated.OtherFacts)
 	}
 
 	// An appended observation (a second root over the same folder) starts
 	// without facts.
 	f.scan(t, "reread")
 	picker := r.picker.(*testRootPicker)
-	var err error
 	if picker.path, err = filepath.EvalSymlinks(tree.single); err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +291,7 @@ func TestReconcile_FactsStayOnlyWhileTheDatedFileIsUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc, err := r.library.Read(scope)
+	doc, err = r.library.Read(scope)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +389,7 @@ func TestSongFacts_ContentWithoutFactsIsRememberedUntilTheFileChanges(t *testing
 	writeSongProject(t, filepath.Join(f.tree.single, "Song.rpp"), "not a project\n", f.saved)
 	writeSongProject(t, filepath.Join(f.tree.alternate, "Take B.RPP"), "not a project either\n", f.saved.Add(-time.Hour))
 	f.scan(t, "first")
-	if got := reader.take(); len(got) != 2 {
+	if got := reader.take(); !slices.Equal(got, everySongFile) {
 		t.Fatalf("the plugin was asked to read %v", got)
 	}
 	if facts := factsAt(t, f.r, f.scope, f.root.ID, "Single"); facts == nil || !facts.empty() || facts.NotRead != NotReadUnreadable {
@@ -649,7 +662,7 @@ func TestSetSongDetails_OffClearsFactsAndOnReadsThemOnTheNextScan(t *testing.T) 
 		t.Fatalf("on again: %q %v", state, err)
 	}
 	f.scan(t, "back-on")
-	if got := reader.take(); len(got) != 2 || factsAt(t, r, scope, root.ID, "Single") == nil {
+	if got := reader.take(); !slices.Equal(got, everySongFile) || factsAt(t, r, scope, root.ID, "Single") == nil {
 		t.Fatalf("after turning on, the next scan asked the plugin to read %v", got)
 	}
 }

@@ -170,7 +170,7 @@ func (read rowRead) over(stored *ObservedFacts, facts SongFacts) SongFacts {
 // is unknown, "varies" needs a tempo.
 func (read rowRead) savedRead() songFactsRead {
 	saved := songFactsRead{songFactsTarget: songFactsTarget{Relative: read.Relative, FolderIdentity: read.FolderIdentity,
-		Format: read.Format, File: read.File}, NotRead: read.NotRead}
+		Format: read.Format, File: read.File}, NotRead: read.NotRead, Other: read.Other}
 	if read.NotRead != "" {
 		return saved
 	}
@@ -188,8 +188,8 @@ func (read rowRead) savedRead() songFactsRead {
 	if facts.valid() {
 		saved.Facts = facts
 	}
-	if !read.Names {
-		return saved
+	if !read.Names || read.Other {
+		return saved // Names are kept only for the file that dates the song.
 	}
 	names := &SongNames{TracksLeftOut: read.Cells[columnNames].LeftOut, MarkersLeftOut: read.Cells[columnMarkers].LeftOut}
 	if texts := read.Cells[columnNames].Texts; len(texts) > 0 {
@@ -224,7 +224,9 @@ func fillRowName(row fillRow) string {
 // so a retry is a replay. A Home whose consent went off, or no longer covers
 // what was read, takes none of it. A library too full for names keeps the
 // numbers. moved are the rows whose listing no longer names the file they were
-// read from; nothing of theirs is kept.
+// read from; nothing of theirs is kept. A song's other file that no longer
+// belongs is dropped without a word when the row has a dated file to speak for
+// it.
 func (r *Roots) saveRows(scope Scope, key string, reads []rowRead, grant fillGrant) (moved []string, err error) {
 	moved, err = r.saveRowsWith(scope, key, reads, grant, false)
 	if errors.Is(err, ErrLimit) && slices.ContainsFunc(reads, func(read rowRead) bool { return read.Names }) {
@@ -265,6 +267,15 @@ func (r *Roots) saveRowsWith(scope Scope, key string, reads []rowRead, grant fil
 				room := max(0, maxLibraryNamesBytes-libraryNamesSize(current))
 				for i, read := range converted {
 					observed := rowObservation(current, reads[i].fillRow)
+					if read.Other {
+						switch {
+						case observed != nil && otherFactsCanAttach(*observed, read.File):
+							wrote = keepOtherFacts(observed, read) || wrote
+						case !reads[i].Dated:
+							moved = append(moved, reads[i].EntryID)
+						}
+						continue
+					}
 					if observed == nil || !datedFileAttaches(*observed, read.File) {
 						moved = append(moved, reads[i].EntryID)
 						continue

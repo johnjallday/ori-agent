@@ -95,8 +95,8 @@ func TestSongFactsFill_ANamesConsentReadsNamesAndMarkersFromTheDatingFileOnly(t 
 	grantNames(t, file, scope)
 	f.scan(t, "names")
 
-	if got := reader.take(); !slices.Equal(got, []string{filepath.Join("Alternates", "Take B.RPP"), filepath.Join("Single", "Song.rpp")}) {
-		t.Fatalf("the plugin was asked to read %v, want each song's dated file only", got)
+	if got := reader.take(); !slices.Equal(got, everySongFile) {
+		t.Fatalf("the plugin was asked to read %v, want every file of each song, once", got)
 	}
 	single := storedFactsAt(t, r, scope, root.ID, "Single")
 	want := &SongNames{
@@ -111,8 +111,18 @@ func TestSongFactsFill_ANamesConsentReadsNamesAndMarkersFromTheDatingFileOnly(t 
 		!reflect.DeepEqual(alternates.Names.Markers, []SongMarker{{Name: "Bridge", At: 10}}) {
 		t.Fatalf("Alternates = %+v", alternates)
 	}
+	// The song's other file is read for its numbers only: its names are never
+	// asked for and never kept.
 	if strings.Contains(string(storedLibrary(t, file, scope)), "Older take, never read") {
-		t.Fatal("the older take was read")
+		t.Fatal("a name from the song's other file was kept")
+	}
+	doc, err := r.library.Read(scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, song, _ := observationAt(doc, root.ID, "Alternates"); len(song.OtherFacts) != 1 || song.OtherFacts[0].ReadFrom.File != "Take A.rpp" ||
+		song.OtherFacts[0].empty() {
+		t.Fatalf("the song's other file kept %+v, want its numbers", song.OtherFacts)
 	}
 	// Songs in a format no installed plugin reads are never sent or recorded.
 	for _, other := range []string{"Ableton", "Logic"} {

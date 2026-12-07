@@ -1081,7 +1081,13 @@ export class WorkspaceFilesView {
     if (trigger) trigger.disabled = true;
     this.say(openSongChecking(action.app));
     try {
-      const message = await openInApp(this.root.id, action, this.scopedFetch(), row.label);
+      const message = await openInApp(
+        this.root.id,
+        action,
+        this.scopedFetch(),
+        row.label,
+        this.marks?.words
+      );
       if (this.controller) this.say(message);
     } finally {
       this.opening.delete(row.id);

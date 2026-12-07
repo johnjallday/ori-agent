@@ -62,9 +62,10 @@ export function songAction(row, marks) {
 
 // openInApp asks the Home to open one song in its app and returns the status
 // line, through the shelf's own open action and words. A song with several
-// project files is asked about there, by the name given (the row's label).
-export function openInApp(homeID, action, fetchImpl, name = '') {
-  return openSongInApp(createLibraryClient(homeID, fetchImpl), { ...action, name });
+// project files is asked about there, by the name given (the row's label) and
+// with each file's numbers in the Home's words.
+export function openInApp(homeID, action, fetchImpl, name = '', words = undefined) {
+  return openSongInApp(createLibraryClient(homeID, fetchImpl), { ...action, name, words });
 }
 
 // learnLine is the one line under the tree (R29 to R31): the song details

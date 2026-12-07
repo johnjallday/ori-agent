@@ -167,6 +167,107 @@ func TestResolveLinkedAppFile_SeveralFilesAskEachTimeAndOpenOnlyAListedOne(t *te
 	}
 }
 
+// The list of files to open carries the numbers the Home holds for each file,
+// only while its song details are on and only for the very file they were read
+// from: a file saved since shows none.
+func TestResolveLinkedAppFile_TheFilesCarryTheNumbersHeldForThem(t *testing.T) {
+	s, scope, fixture := createScopedBrowserFixture(t, t.TempDir(), Scope{OwnerUserID: "local", HomeID: "browser-home", ProviderID: "music-project-management", ProgramID: "music-producer-assistant"})
+	folder := filepath.Join(fixture.SourceRoot, "active", "browser-000")
+	saved := time.Now().Add(-time.Hour).UTC().Truncate(time.Second)
+	place := func(name string, at time.Time) FactsSource {
+		t.Helper()
+		path := filepath.Join(folder, name)
+		if err := os.WriteFile(path, []byte("fixture "+name), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Lstat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return FactsSource{File: name, Identity: "id-" + name, Size: info.Size(), ModifiedAt: at}
+	}
+	// The attached file stays as it is (its stamp witnesses it); only its time
+	// moves, so it is the song's oldest file.
+	attachedAt := saved.Add(-48 * time.Hour)
+	if err := os.Chtimes(filepath.Join(folder, "Project.rpp"), attachedAt, attachedAt); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Lstat(filepath.Join(folder, "Project.rpp"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	attached := FactsSource{File: "Project.rpp", Identity: "id-attached", Size: info.Size(), ModifiedAt: attachedAt}
+	newest := place("Project v2.rpp", saved)
+	place("Project v1.rpp", saved.Add(-24*time.Hour)) // listed, never read
+	gave := place("Scratch.rpp", saved.Add(-36*time.Hour))
+
+	doc, err := s.Read(scope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.mutate(scope, doc.Revision, operation{key: "file-numbers", action: "fixture", digest: "fixture"}, func(doc *Document) (string, error) {
+		entry := sessionEntry(*doc, "browser-000")
+		observed := &entry.Observations[0]
+		observed.Alternates = []string{"Project v1.rpp", "Project v2.rpp", "Project.rpp", "Scratch.rpp"}
+		observed.FileModifiedAt = saved
+		observed.Facts = &ObservedFacts{SongFacts: SongFacts{TempoBPM: 96, TempoVaries: true, LengthSeconds: 75, TrackCount: 3}, ReadFrom: newest}
+		observed.OtherFacts = []FileFacts{
+			{SongFacts: SongFacts{TempoBPM: 120, LengthSeconds: 30, TrackCount: 1}, ReadFrom: attached},
+			// Read, and it gave nothing: no numbers to show.
+			{NotRead: NotReadUnreadable, ReadFrom: gave},
+		}
+		return "browser-000", nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	offered := func() map[string]*SongFacts {
+		t.Helper()
+		_, err := s.ResolveLinkedAppFile(scope, "browser-000", "browser-child-0", "")
+		var choice *AppFileChoice
+		if !errors.As(err, &choice) || len(choice.Files) != 4 || choice.Files[0].Name != "Project v2.rpp" {
+			t.Fatalf("several files and no name: %v %+v", err, choice)
+		}
+		facts := map[string]*SongFacts{}
+		for _, file := range choice.Files {
+			facts[file.Name] = file.Facts
+		}
+		return facts
+	}
+
+	// The Home never agreed to read inside its songs: names and times only.
+	for name, facts := range offered() {
+		if facts != nil {
+			t.Fatalf("%s carries %+v on a Home whose song details are not on", name, facts)
+		}
+	}
+	grantSongDetails(t, s.workspaces, scope)
+	got := offered()
+	if got["Project v2.rpp"] == nil || *got["Project v2.rpp"] != (SongFacts{TempoBPM: 96, TempoVaries: true, LengthSeconds: 75, TrackCount: 3}) {
+		t.Fatalf("the newest file carries %+v", got["Project v2.rpp"])
+	}
+	if got["Project.rpp"] == nil || *got["Project.rpp"] != (SongFacts{TempoBPM: 120, LengthSeconds: 30, TrackCount: 1}) {
+		t.Fatalf("an older file carries %+v, want the numbers read from it", got["Project.rpp"])
+	}
+	if got["Project v1.rpp"] != nil || got["Scratch.rpp"] != nil {
+		t.Fatalf("a file never read (%+v) or one that gave nothing (%+v) carries numbers", got["Project v1.rpp"], got["Scratch.rpp"])
+	}
+
+	// Saved again since it was read: the numbers held are another file's.
+	place("Project v2.rpp", saved.Add(time.Minute))
+	if got := offered(); got["Project v2.rpp"] != nil || got["Project.rpp"] == nil {
+		t.Fatalf("after a save: the saved file carries %+v, the untouched one %+v", got["Project v2.rpp"], got["Project.rpp"])
+	}
+	switchSongDetailsOff(t, s.workspaces, scope)
+	for name, facts := range offered() {
+		if facts != nil {
+			t.Fatalf("%s carries %+v with the song details switched off", name, facts)
+		}
+	}
+}
+
 func TestLegacyRPPOpenNeedsCommittedWitnessForSameAttachment(t *testing.T) {
 	ref := workspace.DirectoryReference{ID: "reference", WorkspaceID: "child", Path: "/library/song"}
 	at := time.Now().UTC()

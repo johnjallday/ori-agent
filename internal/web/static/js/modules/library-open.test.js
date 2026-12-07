@@ -504,6 +504,78 @@ test('the file chooser lists the files newest first and one press picks', async 
   assert.deepEqual(doc.body.children, []);
 });
 
+test('a file the Home holds numbers for shows them under its name, in the Home’s words', async () => {
+  const takeB = { tempo_bpm: 96, tempo_varies: true, length_seconds: 75, track_count: 3 };
+  const takeA = { tempo_bpm: 120, length_seconds: 30, track_count: 1 };
+  const answered = [
+    { name: 'Take B.rpp', saved_at: ago(0), facts: takeB },
+    { name: 'Take A.rpp', saved_at: ago(2), facts: takeA },
+    { name: 'Take 0.rpp', saved_at: ago(9) },
+    // Numbers that are not an object of numbers are not carried.
+    { name: 'Odd.rpp', saved_at: ago(10), facts: 'fast' },
+    { name: 'List.rpp', saved_at: ago(11), facts: [96] },
+    // An object that holds none of the three says nothing.
+    { name: 'Empty.rpp', saved_at: ago(12), facts: {} }
+  ];
+  const files = openInAppChoices(severalFiles(answered));
+  assert.deepEqual(files, [
+    { name: 'Take B.rpp', savedAt: ago(0), facts: takeB },
+    { name: 'Take A.rpp', savedAt: ago(2), facts: takeA },
+    { name: 'Take 0.rpp', savedAt: ago(9) },
+    { name: 'Odd.rpp', savedAt: ago(10) },
+    { name: 'List.rpp', savedAt: ago(11) },
+    { name: 'Empty.rpp', savedAt: ago(12), facts: {} }
+  ]);
+
+  // What each file's button holds: its name, when it was saved, its numbers.
+  const shown = async words => {
+    const doc = chooserDocument();
+    const picked = chooseSongFile({ files, name: 'Alternates', app: 'REAPER', words, doc, now });
+    const dialog = doc.body.children[0];
+    const rows = dialog
+      .all('button')
+      .slice(0, -1)
+      .map(button => button.children.map(child => [child.className, child.textContent]));
+    dialog.close();
+    assert.equal(await picked, '');
+    return rows;
+  };
+  const row = (name, saved, facts) => [
+    ['library-open-file-name', name],
+    ['library-open-file-saved', saved],
+    ...(facts ? [['library-open-file-facts', facts]] : [])
+  ];
+  assert.deepEqual(await shown(MUSIC_WORDS), [
+    row('Take B.rpp', 'Saved today', '3 tracks · 96 BPM, varies · 1:15'),
+    row('Take A.rpp', 'Saved 2 days ago', '1 track · 120 BPM · 0:30'),
+    row('Take 0.rpp', 'Saved 9 days ago'),
+    row('Odd.rpp', 'Saved 10 days ago'),
+    row('List.rpp', 'Saved 11 days ago'),
+    row('Empty.rpp', 'Saved 12 days ago')
+  ]);
+  // Without the Home's words, the host's own, which name no kind of work.
+  assert.deepEqual((await shown(undefined)).slice(0, 2), [
+    row('Take B.rpp', 'Saved today', 'Tracks 3 · Tempo 96, varies · 1:15'),
+    row('Take A.rpp', 'Saved 2 days ago', 'Tracks 1 · Tempo 120 · 0:30')
+  ]);
+
+  // The open hands the Home's words to the chooser with the files.
+  const asked = [];
+  const outcome = await openSongInAppOutcome(severalFilesClient(answered), {
+    entryId: 'song-1',
+    workspaceId: 'ws-1',
+    app: 'REAPER',
+    name: 'Alternates',
+    words: MUSIC_WORDS,
+    choose: async ask => {
+      asked.push(ask);
+      return 'Take A.rpp';
+    }
+  });
+  assert.equal(outcome.opened, true);
+  assert.deepEqual(asked, [{ files, name: 'Alternates', app: 'REAPER', words: MUSIC_WORDS }]);
+});
+
 test('focus is unheld on the page or on a dialog as a whole, never on a control', () => {
   const body = { tagName: 'BODY' };
   const html = { tagName: 'HTML' };

@@ -64,9 +64,11 @@ func AttachedFileWitnesses(folder, entry string) (directoryID, fileID string, ok
 }
 
 // AttachedFolderFile is one regular file directly inside an attached folder:
-// its name and when it was last saved, never anything read from inside it.
+// its name, its size and when it was last saved, never anything read from
+// inside it.
 type AttachedFolderFile struct {
 	Name       string
+	Size       int64
 	ModifiedAt time.Time
 }
 
@@ -117,7 +119,7 @@ func AttachedFolderFiles(folder string, accept func(name string) bool) (director
 		if err != nil || !fileInfo.Mode().IsRegular() {
 			continue
 		}
-		files = append(files, AttachedFolderFile{Name: name, ModifiedAt: fileInfo.ModTime().UTC()})
+		files = append(files, AttachedFolderFile{Name: name, Size: fileInfo.Size(), ModifiedAt: fileInfo.ModTime().UTC()})
 	}
 	directoryID = directoryid.Witness(rootInfo)
 	return directoryID, files, directoryID != ""

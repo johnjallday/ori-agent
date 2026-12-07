@@ -344,7 +344,8 @@ out: {"schema_version": 1, "files": [
   no value. A `read` result includes every requested list column, even empty;
   one that does not is a failed row.
 - A file is named by its absolute path, built only from the fed folder, the
-  row's folder and its dated file, with its listed size and format. Ori holds
+  row's folder and one of its project files (its dated file, or, in the fill's
+  second pass, another of them), with its listed size and format. Ori holds
   the file open through the call and afterwards checks the held file and a
   fresh open. The plugin opens it without following links, read-only, and
   requires the listed size.
@@ -400,7 +401,9 @@ document as `fill_requests`, at most 8, never pruning one that is working.
   neither applies to has no status, control or tool.
 - A row needs filling when it is a song, a filler covers its format, and for a
   requested column's consent group nothing is saved for the current dated file
-  and that file is not recorded as too large or unreadable.
+  and that file is not recorded as too large or unreadable. For the details
+  group it also needs filling while one of its other project files (the first
+  32 by save time) has no record yet.
 - Storage records a consent group as read, not a column, so a request for one
   column fills every fillable column of that column's group.
 - One fill a Home. A request while one is working returns the working one; a
@@ -430,6 +433,17 @@ one tool, `fill_rows`, built for that run and offered to no other agent or run.
 - A call that fails, or answers outside the contract, fails its rows and keeps
   nothing of them; the other calls go on. A details column a filler does not fill
   keeps what was saved for the same file.
+- A row with several project files is read in two passes. The first reads every
+  row's dated file, as above. The second reads the rows' other project files,
+  newest saved first, in calls of their own that ask for the details columns
+  only, and saves each file's values beside the row's own, keyed by the file
+  (`other_facts`); a list column is never asked of them. The second pass never
+  changes the outcome of a row whose dated file this fill read: another file
+  that fails, changed or is too large is left or recorded without touching the
+  row's count. A row with only other files left to read is counted by them. The
+  fill's size limit reached in the second pass ends the pass; the fill is
+  `stopped` (`time_limit`) only when it leaves a row that had only other files
+  to read, and `completed` when every row's dated file was read in it.
 - The Home's "Learn them" and "Try again" and the folder card's "Learn them" start one
   for every row that needs it, and list nothing.
 
