@@ -92,7 +92,7 @@ func homeChoiceRefusal(line string) error {
 	return &folderagent.Refusal{Code: "home_review_required", Message: line, Status: 409}
 }
 
-// Setup opens the Map; the persisted workspace reference and shelf keep their canonical URL.
+// Setup opens the Map; the persisted workspace reference keeps its canonical URL.
 func musicHomeSetupRoute(slug string) string {
 	if route := workspaceRoute(slug); route != "" {
 		return route + "?mode=map"
@@ -273,7 +273,7 @@ func (c *musicHomeChoices) Review(ctx context.Context, owner string, key foldera
 		team.People = append(team.People, folderagenthttp.HomeReviewPerson{Name: p.Target.Lead, Change: "Stays on the team"})
 		v.Sections = []folderagenthttp.HomeReviewSection{{Heading: "Folder access will change", Lines: []string{p.Target.Source, "Workspace access to this folder ends for: " + p.Agents + ". Your files stay where they are."}}, team}
 		v.Details = append(v.Details, "The Home’s built-in workspace files connection, if present, covers Ori’s files and notes, not child workspaces.")
-		v.Next = "Your Home opens on the Map. You can add this folder to your song shelf there. Nothing is scanned now."
+		v.Next = "Your Home opens on the Map. You can add this folder to your songs there. Nothing is scanned now."
 		v.Action = "Set up Home"
 	}
 	if err != nil {

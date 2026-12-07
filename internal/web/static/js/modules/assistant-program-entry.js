@@ -38,13 +38,20 @@ export class AssistantProgramEntry {
       });
       const mapOffer = document.getElementById?.('musicHomeMapFolder');
       if (mapOffer && hasMapFolderSetup(this.workspaceId)) {
-        const { workspaceId, workspaceSlug, program, fetchImpl } = this;
+        const { workspaceId, workspaceSlug, program, fetchImpl, songs } = this;
+        // The card's results are in the Home's one song list: it opens the
+        // Songs dialog and has the button count again after each step.
+        const openSongs = () => songs.open();
+        const onSongsChanged = () => songs.refresh();
         void import('./music-home-map.js')
           .then(({ mountMapFolderReview }) =>
-            mountMapFolderReview({ workspaceId, workspaceSlug, program, fetchImpl }, mapOffer)
+            mountMapFolderReview(
+              { workspaceId, workspaceSlug, program, fetchImpl, openSongs, onSongsChanged },
+              mapOffer
+            )
           )
           .catch(() => {
-            /* The shelf remains available. */
+            /* Songs and Team and settings remain available. */
           });
       }
       await this.songs.init();
@@ -76,8 +83,6 @@ export class AssistantProgramEntry {
         `Open ${homeName} team and settings`
       );
     else this.addLink(host, 'assistantProgramEntry', 'assistant', homeName, `Open ${homeName}`);
-    if (document.body?.dataset?.songShelfHome)
-      this.addLink(host, 'songShelfEntry', '', 'Song shelf', 'Browse the song shelf');
     this.songs?.render();
     if (this.program?.resource_workspace) {
       this.addLink(
@@ -96,7 +101,7 @@ export class AssistantProgramEntry {
     const link = document.createElement('a');
     link.className = 'ws-cmd-view-btn ws-cmd-view-link';
     link.dataset[key] = '';
-    link.href = workspacePageURL(this.workspaceSlug, route ? [route] : []);
+    link.href = workspacePageURL(this.workspaceSlug, [route]);
     // Literal text: these names belong to a declaration, not to this renderer.
     link.textContent = label;
     link.setAttribute('aria-label', accessibleName);

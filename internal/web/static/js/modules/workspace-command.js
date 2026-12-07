@@ -15876,7 +15876,7 @@ export class WorkspaceCommandView {
     if (!homeID) return false;
     const host = this.ensureDetachmentHost();
     const slug = this.workspaceSlug();
-    const songSetup = Boolean(globalThis.document?.body?.dataset?.songShelfHome);
+    const songSetup = Boolean(globalThis.document?.body?.dataset?.songSetupHome);
     const sheet = openLibrarySheet({
       homeID,
       intakeRootID,

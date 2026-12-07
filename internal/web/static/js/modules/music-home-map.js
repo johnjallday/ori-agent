@@ -16,9 +16,15 @@ class MapFolderCard extends ProjectLibraryPanel {
       scope: find('[data-folder-details]'),
       next: find('[data-folder-action]'),
       later: find('[data-folder-later]'),
-      shelf: find('[data-folder-shelf]'),
+      songs: find('[data-folder-songs]'),
       status: find('[role="status"]')
     };
+    // The Home's one song list is the Songs dialog. The page that mounts this
+    // card says how to open it and is told when a step here changed the list.
+    this.openSongs = typeof options.openSongs === 'function' ? options.openSongs : null;
+    this.songsChanged =
+      typeof options.onSongsChanged === 'function' ? options.onSongsChanged : null;
+    this.ui.songs.addEventListener('click', () => void this.openSongs?.());
     this.rootID = folderHintValue(this.workspaceId, 'connected-root');
     this.paused = Boolean(folderHintValue(this.workspaceId, 'folder-paused'));
     this.ui.next.addEventListener('click', () => this.advance());
@@ -87,7 +93,7 @@ class MapFolderCard extends ProjectLibraryPanel {
     ui.later.disabled = this.busy && !this.waiting;
     ui.scope.textContent = details;
     ui.details.hidden = !details;
-    ui.shelf.hidden = this.stage !== 'result';
+    ui.songs.hidden = this.stage !== 'result' || !this.openSongs;
   }
   render() {
     const hint = readFolderOffer(this.workspaceId);
@@ -111,15 +117,15 @@ class MapFolderCard extends ProjectLibraryPanel {
         found,
         folder,
         scan.status === 'partial'
-          ? 'Some folders weren’t checked. Your shelf shows the saved results.'
-          : 'The results are on your song shelf. You choose which songs get workspaces.',
+          ? 'Some folders weren’t checked. Songs shows the saved results.'
+          : 'The results are in Songs. You choose which songs get workspaces.',
         '',
         'Dismiss'
       );
     } else if (this.paused) {
       this.stage = 'resume';
       this.frame(
-        root ? 'Folder connected' : 'Your song shelf',
+        root ? 'Folder connected' : 'Your song list',
         folder,
         '',
         'Resume folder setup',
@@ -147,10 +153,10 @@ class MapFolderCard extends ProjectLibraryPanel {
     } else {
       this.stage = 'start';
       this.frame(
-        'Start your song shelf',
+        'Start your song list',
         folder,
-        'A place to list songs from this folder. Starting the shelf won’t connect or scan it.',
-        'Start song shelf'
+        'A place to list songs from this folder. Starting the list won’t connect or scan it.',
+        'Start song list'
       );
     }
   }
@@ -177,7 +183,7 @@ class MapFolderCard extends ProjectLibraryPanel {
       confirm: true
     });
   }
-  async startShelf() {
+  async startList() {
     const review = await this.post('/initialize/review');
     if (!Number.isInteger(review.linked_count))
       throw Error('The saved links could not be verified.');
@@ -186,8 +192,8 @@ class MapFolderCard extends ProjectLibraryPanel {
       !(await this.ask(
         'Include your linked songs?',
         '',
-        `The shelf will include ${review.linked_count} linked ${review.linked_count === 1 ? 'song' : 'songs'} and copy saved notes once. No project files change.`,
-        'Start song shelf'
+        `The list will include ${review.linked_count} linked ${review.linked_count === 1 ? 'song' : 'songs'} and copy saved notes once. No project files change.`,
+        'Start song list'
       ))
     )
       return;
@@ -243,7 +249,7 @@ class MapFolderCard extends ProjectLibraryPanel {
       // Do not repeat a completed step after a lost reply or another tab's work.
       await this.refresh();
       if (this.readOnly) return;
-      if (stage === 'start' && hint && !this.state.initialized) await this.startShelf();
+      if (stage === 'start' && hint && !this.state.initialized) await this.startList();
       if (stage === 'connect' && hint && this.state.initialized) await this.connect(hint);
       if (
         stage === 'scan' &&
@@ -277,9 +283,7 @@ class MapFolderCard extends ProjectLibraryPanel {
       this.status('');
       await this.refresh();
     } catch (error) {
-      this.status(
-        error.message || 'Could not verify this step. Open the Song shelf to check its status.'
-      );
+      this.status(error.message || 'Could not verify this step. Open Songs to check its status.');
       try {
         await this.refresh();
       } catch (_) {
@@ -288,7 +292,10 @@ class MapFolderCard extends ProjectLibraryPanel {
     } finally {
       this.busy = false;
       this.render();
-      if (!this.mount.hidden) (this.stage === 'result' ? this.ui.shelf : this.ui.next).focus();
+      // A step may have started the list or added songs to it.
+      void this.songsChanged?.();
+      if (!this.mount.hidden)
+        (this.stage === 'result' && !this.ui.songs.hidden ? this.ui.songs : this.ui.next).focus();
     }
   }
 }
@@ -311,9 +318,9 @@ export function mountMapFolderReview(options, mount) {
       mount.hidden = document.body.dataset.workspaceViewMode !== 'map';
       card.stage = 'result';
       card.frame(
-        'Song shelf unavailable',
+        'Songs unavailable',
         '',
-        'Open the shelf to check the saved library or reload the Map to try again.',
+        'Open Songs to check the saved list or reload the Map to try again.',
         '',
         ''
       );

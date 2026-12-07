@@ -28,7 +28,7 @@ function manifest(dir: string): string[] {
     );
 }
 
-test('review the same workspace, then set up one song or the eligible shelf together', async ({
+test('review the same workspace, then set up one song or the eligible songs together', async ({
   page,
   request
 }) => {
@@ -64,7 +64,7 @@ test('review the same workspace, then set up one song or the eligible shelf toge
   const testDownload = process.env.ORI_HOME_FIRST_DOWNLOAD === '1';
   if (testDownload) {
     // The script started this fresh, disposable plugin store with REAPER.
-    // Remove that fixture so the shelf exercises the missing-tools path.
+    // Remove that fixture so song setup exercises the missing-tools path.
     expect((await request.delete('/api/plugins/reaper-plugin')).ok()).toBe(true);
   }
   const home = await intake('Demo Manager');
@@ -152,16 +152,37 @@ test('review the same workspace, then set up one song or the eligible shelf toge
   await expect(page).toHaveURL(url => url.searchParams.get('mode') === 'map');
   const folderCard = page.locator('#musicHomeMapFolder');
   const step = (name: string) => folderCard.getByRole('button', { name, exact: true });
-  await expect(step('Start song shelf')).toBeVisible();
+  // The Home has one song list, the Songs dialog. Its button sits beside Team
+  // and settings once there is a list; the dialog says how many songs are on
+  // the map and holds the one button that sets several up together.
+  const songsButton = page.locator('[data-home-songs]');
+  const dialog = page.locator('#projectLibraryDialog');
+  const onTheMap = dialog.locator('#projectLibrarySetupLine');
+  const batch = dialog.getByRole('button', { name: 'Set up song workspaces', exact: true });
+  await expect(step('Start song list')).toBeVisible();
   await folderCard.screenshot({ path: join(evidence, 'add-folder.png') });
   await step('Not now').click();
   await page.reload();
   await expect(step('Resume folder setup')).toBeVisible();
   expect((await get(library + '/roots')).initialized).toBe(false);
-  await page.getByRole('link', { name: 'Browse the song shelf' }).click();
-  await page.getByRole('link', { name: 'Continue folder setup on the Map' }).click();
+  // The Home's plain address is the ordinary Home page: no page lists the
+  // songs a second time, and with no list yet there is no Songs button either.
+  // It opens as every Music Production Home does; an old shelf address is the
+  // same page. The folder setup left unfinished is still on the Map.
+  for (const address of [home.route, home.route + '?shelf=workspaces']) {
+    const summary = page.waitForResponse(r => r.url().endsWith('/library/summary'));
+    await page.goto(address);
+    await summary;
+    await expect(page.locator('body')).toHaveAttribute('data-song-setup-home', '1');
+    await expect(page.locator('[data-assistant-program-entry]')).toHaveText('Team and settings');
+    await expect(page.locator('.music-home-shelf')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: /song shelf/i })).toHaveCount(0);
+    await expect(songsButton).toHaveCount(0);
+    await expect(folderCard).toBeHidden();
+  }
+  await page.locator('[data-cmd-view-mode="map"]').click();
   await step('Resume folder setup').click();
-  await step('Start song shelf').click();
+  await step('Start song list').click();
   await expect(folderCard).toContainText(path);
   await step('Connect folder').click();
   await step('Later').click();
@@ -170,34 +191,42 @@ test('review the same workspace, then set up one song or the eligible shelf toge
   await step('Resume folder setup').click();
   await step('Find songs').click();
   await expect(folderCard).toContainText('8 songs found');
-  await folderCard.getByRole('link', { name: 'View song shelf' }).click();
-  await page.getByRole('button', { name: 'Set up song workspaces', exact: true }).click();
+  // The results are in Songs: the button counts them without a reload, and
+  // the card opens the dialog over the Map.
+  await expect(songsButton).toHaveText('Songs 8');
+  await folderCard.screenshot({ path: join(evidence, 'songs-found.png') });
+  await step('View songs').click();
+  await expect(dialog).toBeVisible();
+  await expect(onTheMap).toContainText('0 of 8 on the map.');
+  await batch.click();
   const sheet = page.locator(`[data-library-sheet="${home.id}"]`);
   const modal = page.locator('#specialistSetupJourneyModal');
   const install = modal.getByRole('button', { name: 'Install', exact: true });
   if (testDownload) {
     await expect(install).toBeVisible({ timeout: 30000 });
     await expect(sheet).toHaveCount(0);
+    // The tools review is a page-level pop-up: the dialog steps aside for it
+    // and comes back when it closes.
+    await expect(dialog).toBeHidden();
     await modal.locator('#specialistSetupJourneyClose').click();
     await expect(modal).toBeHidden();
     await expect(sheet).toHaveCount(0);
+    await expect(dialog).toBeVisible();
   } else {
     await expect(sheet).toContainText('Manager’s Map suggestions');
     await expect(sheet).toContainText('8 on the shelf');
     await expect(modal).toBeHidden();
     await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
   }
-  await page.goto(home.route);
-  await expect(page.locator('[data-shelf-count]')).toHaveText('8 songs · 0 song workspaces');
-  await page.locator('[data-library-row-action]').first().waitFor();
-  await page.screenshot({ path: join(evidence, 'shelf-before.png') });
+  await expect(onTheMap).toContainText('0 of 8 on the map.');
+  await dialog.locator('[data-library-row-action]').first().waitFor();
+  await page.screenshot({ path: join(evidence, 'songs-before.png') });
   const counts = await get(library + '/projects?folder_sections=1&group=folder&page_size=25');
   expect(counts.groups.map((r: any) => [r.label, r.count])).toEqual([
     ['Albums', 6],
     ['Picker Songs', 2]
   ]);
-  const batch = page.getByRole('button', { name: 'Set up song workspaces', exact: true });
-  const setup = page.getByRole('button', { name: 'Set up workspace: Album-1', exact: true });
+  const setup = dialog.getByRole('button', { name: 'Set up: Album-1', exact: true });
   await setup.click();
   if (testDownload) {
     await expect(install).toBeVisible({ timeout: 30000 });
@@ -236,25 +265,32 @@ test('review the same workspace, then set up one song or the eligible shelf toge
     timeout: 60_000
   });
   await page.reload();
-  await expect(page.locator('[data-shelf-count]')).toHaveText('8 songs · 1 song workspace');
-  await page.screenshot({ path: join(evidence, 'shelf-after.png') });
-  await page.getByRole('button', { name: 'Open workspace: Album-1', exact: true }).click();
-  await expect(page).not.toHaveURL(new RegExp(home.route + '$'));
+  await songsButton.click();
+  await expect(onTheMap).toContainText('1 of 8 on the map.');
+  await page.screenshot({ path: join(evidence, 'songs-after.png') });
   const linked = await get(
     library + '/projects?connection=connected&folder_sections=1&page_size=8'
   );
   expect(linked.rows[0].workspace_id).toBeTruthy();
   expect(linked.rows.map((r: any) => r.name)).toEqual(['Album-1']);
-  await expect(page.locator('body')).toHaveAttribute(
-    'data-workspace-id',
-    linked.rows[0].workspace_id
-  );
-  await page.goto(home.route);
-  await page.getByRole('link', { name: 'Workspaces', exact: true }).click();
+  // A set-up song's button opens it in its app, as on every Home. Its
+  // workspace is on the Map. The songs that have a workspace are a choice of
+  // the dialog's own filter, not another page.
+  const openAlbum1 = dialog.getByRole('button', { name: /^Open in .+: Album-1$/ });
+  await expect(openAlbum1).toBeVisible();
+  await dialog.locator('.project-library-filters > summary').click();
+  await dialog.locator('#projectLibraryConnection').selectOption('connected');
+  await dialog.getByRole('button', { name: 'Apply filters', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: /^Set up: / })).toHaveCount(0);
+  await expect(openAlbum1).toBeVisible();
+  await dialog.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await expect(setup).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: /^Set up: / }).first()).toBeVisible();
+  await dialog.locator('#projectLibraryDialogClose').click();
   await expect(
-    page.getByRole('button', { name: 'Open workspace: Album-1', exact: true })
-  ).toBeVisible();
-  await expect(page.getByRole('button', { name: /Set up workspace:/ })).toHaveCount(0);
+    page.locator(`.ws-map-tile[data-ws-id="${linked.rows[0].workspace_id}"]`).first()
+  ).toBeAttached();
+  await songsButton.click();
   // The Home offers a batch review, never an automatic fan-out on scan. Album-1
   // already has a workspace; Album-5 needs a file; Logic Sketch has no provider.
   await batch.click();
@@ -300,7 +336,8 @@ test('review the same workspace, then set up one song or the eligible shelf toge
     timeout: 60_000
   });
   await page.reload();
-  await expect(page.locator('[data-shelf-count]')).toHaveText('8 songs · 7 song workspaces');
+  await songsButton.click();
+  await expect(onTheMap).toContainText('7 of 8 on the map.');
   const after = await get(
     library + '/projects?connection=connected&folder_sections=1&page_size=25'
   );
@@ -333,7 +370,8 @@ test('review the same workspace, then set up one song or the eligible shelf toge
       expect(roster.agent_name).toBe(shared.agent_name);
     }
   }
-  await page.getByRole('link', { name: 'Map', exact: true }).click();
+  await dialog.locator('#projectLibraryDialogClose').click();
+  await page.goto(mapRoute);
   // A collapsed group can hide its songs. Assert canonical membership, not
   // seven top-level markers when some of the workspaces are nested.
   for (const song of after.rows) {

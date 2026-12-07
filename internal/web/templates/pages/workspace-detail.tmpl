@@ -6,7 +6,7 @@
      an agent's face is the same here as on /agents and Home (PRD FR-99). Its
      stylesheet and scripts come from head.tmpl, which every page shares. -->
 
-<body class="bg-light" {{if .Extra.SongShelf}}data-song-shelf-home="1" {{end}}data-workspace-id="{{.Extra.WorkspaceID}}" data-workspace-slug="{{.Extra.WorkspaceSlug}}"{{if .Extra.FileTree}} data-file-tree="1"{{end}}{{if .Extra.IsPersonalHQ}} data-guided-hq="{{.Extra.WorkspaceID}}" data-hq-details="1"{{if eq .Extra.HQFirstVisit "pending"}} data-hq-first-visit="pending"{{end}}{{end}}>
+<body class="bg-light" {{if .Extra.SongSetup}}data-song-setup-home="1" {{end}}data-workspace-id="{{.Extra.WorkspaceID}}" data-workspace-slug="{{.Extra.WorkspaceSlug}}"{{if .Extra.FileTree}} data-file-tree="1"{{end}}{{if .Extra.IsPersonalHQ}} data-guided-hq="{{.Extra.WorkspaceID}}" data-hq-details="1"{{if eq .Extra.HQFirstVisit "pending"}} data-hq-first-visit="pending"{{end}}{{end}}>
   {{if .Extra.ManagerSetupRequired}}
   <main class="container py-5">
     {{if .Extra.GroupManagerSetup}}
@@ -47,16 +47,16 @@
              view mode, and the HQ's attention strip and panels carry what the
              mounts say. Every module keeps running; other pages are untouched. -->
         <div id="workspaceTopMounts" class="workspace-top-mounts">
-        {{if .Extra.SongShelf}}
+        {{if .Extra.SongSetup}}
         <section id="musicHomeMapFolder" hidden aria-labelledby="musicFolderTitle">
-          <small>Music Production Home · Song shelf</small>
+          <small>Music Production Home · Songs</small>
           <h2 id="musicFolderTitle" tabindex="-1"></h2>
           <p data-folder-path></p><p data-folder-copy></p>
           <details hidden><summary>Scan details</summary><p data-folder-details></p></details>
           <div class="music-folder-actions">
             <button type="button" data-folder-later class="modern-btn modern-btn-secondary">Not now</button>
             <button type="button" data-folder-action class="modern-btn modern-btn-primary"></button>
-            <a href="/workspaces/{{.Extra.WorkspaceSlug}}" data-folder-shelf class="modern-btn modern-btn-primary" hidden>View song shelf</a>
+            <button type="button" data-folder-songs class="modern-btn modern-btn-primary" aria-haspopup="dialog" hidden>View songs</button>
           </div>
           <p role="status"></p>
         </section>

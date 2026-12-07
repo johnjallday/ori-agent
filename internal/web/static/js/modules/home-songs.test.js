@@ -295,6 +295,27 @@ test('closing returns focus to the button and reads the count again', async () =
   assert.equal(label(doc), 'Songs 41');
 });
 
+test('a dialog that steps aside for a page-level review was not closed by the person', async () => {
+  const { home, doc, calls } = songs();
+  await home.init();
+  await home.open();
+  const dialog = doc.getElementById('projectLibraryDialog');
+  const reads = calls.fetch.length;
+  doc.activeElement = null;
+  dialog.dataset.steppedAside = '1';
+  dialog.close();
+  await home.closing;
+  assert.equal(doc.activeElement, null, 'focus is not sent back to the Songs button');
+  assert.equal(calls.fetch.length, reads, 'and the count is not read again');
+  // The same dialog, closed by the person afterwards, is a real close.
+  delete dialog.dataset.steppedAside;
+  dialog.open = true;
+  dialog.close();
+  assert.equal(doc.activeElement, button(doc));
+  await home.closing;
+  assert.equal(calls.fetch.length, reads + 1);
+});
+
 test('a link opens the dialog on its song and tab, then leaves the address', async () => {
   const { home, calls } = songs({ search: '?panel=songs&song=entry-1&tab=sessions' });
   await home.init();
@@ -317,6 +338,50 @@ test('a link to an unreadable list still opens the dialog, which offers Retry', 
   const { home, calls } = songs({ search: '?panel=songs', summary: json(500, {}) });
   await home.init();
   assert.deepEqual(calls.opens, [{ song: '', tab: '' }]);
+});
+
+test('a list started after the page loaded gets its button and opens without a reload', async () => {
+  // The Map's folder card starts the list; the summary read with the page
+  // said there was none.
+  let summary = { initialized: false };
+  const { home, doc } = songs({ summary: () => json(200, summary) });
+  await home.init();
+  assert.equal(button(doc), null);
+  summary = { initialized: true, kept: 8 };
+  await home.refresh();
+  assert.equal(label(doc), 'Songs 8');
+
+  // Asked to open before anything told it: it reads once more first.
+  let later = { initialized: false };
+  const second = songs({ summary: () => json(200, later) });
+  await second.home.init();
+  later = { initialized: true, kept: 3 };
+  await second.home.open();
+  assert.equal(label(second.doc), 'Songs 3');
+  assert.deepEqual(second.calls.opens, [{ song: '', tab: '' }]);
+});
+
+test('a Home that still has no list opens nothing', async () => {
+  const { home, doc, calls } = songs({ summary: json(200, { initialized: false }) });
+  await home.init();
+  await home.open();
+  assert.equal(button(doc), null);
+  assert.deepEqual(calls.opens, []);
+  assert.equal(doc.getElementById('projectLibraryDialog'), null);
+});
+
+test('the page’s song setup mark reaches the list, and only when the page carries it', async () => {
+  const plain = songs();
+  await plain.home.init();
+  await plain.home.open();
+  assert.equal(plain.calls.panels[0].options.songSetup, false);
+
+  const doc = fakeDocument();
+  doc.body.dataset.songSetupHome = '1';
+  const marked = songs({ doc });
+  await marked.home.init();
+  await marked.home.open();
+  assert.equal(marked.calls.panels[0].options.songSetup, true);
 });
 
 test('another module on the page opens the dialog with an event', async () => {

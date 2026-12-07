@@ -5,7 +5,7 @@ import { hasMapFolderSetup } from './music-home-folder-offer.js';
 
 function fixture(
   t,
-  { readOnly = false, linked = 0, result = 'complete', changedScope = false } = {}
+  { readOnly = false, linked = 0, result = 'complete', changedScope = false, withSongs = true } = {}
 ) {
   const hint = {
     id: 'music-source-12345678-1234-1234-1234-123456789012',
@@ -105,16 +105,22 @@ function fixture(
     }
     return Response.json({});
   };
+  // The page's Songs dialog: the card opens it and reports each finished step.
+  const songs = { opened: 0, changed: 0 };
+  const page = withSongs
+    ? { openSongs: () => songs.opened++, onSongsChanged: () => songs.changed++ }
+    : {};
   const load = () =>
-    mountMapFolderReview({ workspaceId: 'home', workspaceSlug: 'home', fetchImpl }, mount);
-  return { get, next, later, load, mount, state, calls, storage };
+    mountMapFolderReview({ workspaceId: 'home', workspaceSlug: 'home', fetchImpl, ...page }, mount);
+  return { get, next, later, load, mount, state, calls, storage, songs };
 }
 
 for (const result of ['complete', 'partial'])
   test(`three explicit decisions, resumable after connect; ${result} receipt stays on the Map`, async t => {
     const f = fixture(t, { result });
     await f.load();
-    assert.equal(f.next.textContent, 'Start song shelf');
+    assert.equal(f.next.textContent, 'Start song list');
+    assert.equal(f.get('[data-folder-songs]').hidden, true);
     await f.later.click();
     await f.load();
     assert.equal(f.next.textContent, 'Resume folder setup');
@@ -134,7 +140,15 @@ for (const result of ['complete', 'partial'])
     await Promise.all([f.next.click(), f.next.click()]);
     await f.load();
     assert.equal(f.get('h2').textContent, '8 songs found');
-    assert.equal(f.get('[data-folder-shelf]').hidden, false);
+    // The results are in the Home's one song list: the card opens the Songs
+    // dialog in place, and each finished step had the Songs button count again.
+    const view = f.get('[data-folder-songs]');
+    assert.equal(view.hidden, false);
+    assert.equal(f.songs.opened, 0);
+    view.click();
+    assert.equal(f.songs.opened, 1);
+    assert.ok(f.songs.changed >= 3, 'start, connect and find each report the list');
+    assert.match(f.get('[data-folder-copy]').textContent, /Songs/);
     assert.equal(
       f.get('[data-folder-copy]').textContent.includes('weren’t checked'),
       result === 'partial'
@@ -146,6 +160,30 @@ for (const result of ['complete', 'partial'])
     await f.later.click();
     assert.equal(hasMapFolderSetup('home'), false);
   });
+
+test('no word on the card names a shelf, and without a Songs dialog it offers no way to one', async t => {
+  const f = fixture(t, { withSongs: false });
+  const said = [];
+  const read = () => {
+    for (const key of ['h2', '[data-folder-copy]', '[data-folder-action]', '[data-folder-later]'])
+      said.push(String(f.get(key).textContent || ''));
+  };
+  await f.load();
+  read();
+  await f.next.click(); // start the list
+  read();
+  await f.next.click(); // connect the folder
+  read();
+  await f.next.click(); // find songs
+  read();
+  assert.equal(f.get('h2').textContent, '8 songs found');
+  assert.equal(f.get('[data-folder-songs]').hidden, true);
+  assert.equal(
+    said.some(text => /shelf/i.test(text)),
+    false,
+    said.join(' | ')
+  );
+});
 
 test('nonzero linked songs and broader scan scopes require a fresh inline decision', async t => {
   const f = fixture(t, { linked: 2, changedScope: true });
