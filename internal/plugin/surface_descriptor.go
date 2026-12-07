@@ -133,6 +133,14 @@ const (
 	// rejects the whole package, so a release that declares any requires this
 	// feature and its resolver steps down.
 	HostFeaturePluginDashboardScreensV1 = "plugin_dashboard_screens_v1"
+	// HostFeaturePluginDashboardListScreenV1 gates the `home.project_list`
+	// screen: Ori's own list of a Home's projects, which a page that declares
+	// it stands in front of (the workspace page then leaves Ori's own button
+	// for that list out). It is required in addition to
+	// plugin_dashboard_screens_v1. A host that knows that feature but not this
+	// screen refuses the screen as unknown, so a release that declares it
+	// requires this feature and its resolver steps down.
+	HostFeaturePluginDashboardListScreenV1 = "plugin_dashboard_list_screen_v1"
 )
 
 // maxRequiredHostFeatures bounds a manifest's requires_host_features. It was 8
@@ -169,6 +177,7 @@ var hostFeatures = []string{
 	HostFeaturePluginDashboardPageAndTreeV1,
 	HostFeaturePluginDashboardHomeLabelsV1,
 	HostFeaturePluginDashboardScreensV1,
+	HostFeaturePluginDashboardListScreenV1,
 }
 
 // HostFeatures returns the features this build advertises, newest last.
@@ -679,6 +688,11 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 		if c.Dashboard.AsksForScreens() {
 			if _, declared := seenHostFeatures[HostFeaturePluginDashboardScreensV1]; !declared {
 				return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "dashboard screens require plugin_dashboard_screens_v1", nil)
+			}
+		}
+		if c.Dashboard.AsksForProjectList() {
+			if _, declared := seenHostFeatures[HostFeaturePluginDashboardListScreenV1]; !declared {
+				return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "the home.project_list screen requires plugin_dashboard_list_screen_v1", nil)
 			}
 		}
 	}

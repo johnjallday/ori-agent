@@ -585,6 +585,22 @@ func (w *Workspace) GetAssistantProgramState() *AssistantProgramState {
 	return CloneAssistantProgramState(w.AssistantProgramState)
 }
 
+// HomeProviderPluginID is the plugin that declared this workspace's Home, or
+// "" when it is not a Home. A project linked to a Home is not itself a Home.
+func (w *Workspace) HomeProviderPluginID() string {
+	if w == nil || w.GetAssistantProjectLink() != nil {
+		return ""
+	}
+	state := w.GetAssistantProgramState()
+	if state == nil {
+		return ""
+	}
+	if state.HomeProvider != nil {
+		return NormalizeCapabilityID(state.HomeProvider.PluginID)
+	}
+	return NormalizeCapabilityID(state.Key.PluginID)
+}
+
 func (w *Workspace) SetAssistantProgramState(state *AssistantProgramState) {
 	if w == nil {
 		return

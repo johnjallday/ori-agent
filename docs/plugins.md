@@ -465,7 +465,7 @@ Public errors are stable `{code,message}` objects, optionally with an opaque
 `blocked_address`, `redirect_not_allowed`, `too_large`, `timed_out`,
 `rate_limited`, `unsupported_content`, `network_error` and `tab_not_open`.
 Asking Ori to show a screen of its own adds `screen_not_declared`,
-`project_not_found`, `screen_busy` and `press_required`.
+`project_not_found`, `list_not_started`, `screen_busy` and `press_required`.
 Install/compatibility errors include
 `plugin_identity_mismatch`, `protocol_incompatible`, `platform_unsupported`,
 and strict contribution/schema error codes.

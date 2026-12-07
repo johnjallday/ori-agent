@@ -279,6 +279,14 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		!slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeaturePluginDashboardScreensV1) {
 		setAside = append(setAside, plugin.HostFeaturePluginDashboardScreensV1)
 	}
+	// plugin_dashboard_list_screen_v1 likewise only with a release whose page
+	// may ask for Ori's own list of the Home's projects; the review says the
+	// tab takes the place of Ori's own button for it on the plugin's own Home,
+	// which a Home package's Home is.
+	if next.WorkspaceSurfaces.Dashboard.AsksForProjectList() &&
+		!slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeaturePluginDashboardListScreenV1) {
+		setAside = append(setAside, plugin.HostFeaturePluginDashboardListScreenV1)
+	}
 	// plugin_dashboard_hosts_v1 likewise only with a release whose dashboard
 	// declares outside hosts; the review lists each host and its reason.
 	if next.WorkspaceSurfaces.Dashboard != nil && len(next.WorkspaceSurfaces.Dashboard.Hosts) > 0 &&

@@ -9,6 +9,15 @@
 // Nothing here changes a song or reads a project file. A link may ask for the
 // dialog (`?panel=songs`), one song's pane (`&song=<id>`) and one of its tabs
 // (`&tab=…`); arriving opens the dialog and shows that pane, nothing more.
+//
+// One way in, not two. When the plugin that declared the Home has a page that
+// may ask for this list (the `home.project_list` screen), that page's tab is
+// the Home's way into it and the button is not drawn. Ori's server decides
+// which page that is: it marks the workspace page as it draws it
+// (`data-project-list-entry`, so the button never waits for the tabs) and the
+// page's entry in the surface catalog (`project_list_entry`, which follows a
+// plugin turned off or on). The dialog is unchanged, and a link, the Map's
+// folder card and the page itself still open it.
 
 import { workspacePageURL } from './workspace-routes.js';
 
@@ -24,6 +33,19 @@ const ENTRY = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/;
 const TABS = ['overview', 'files', 'sessions'];
 const STYLES = ['/css/assistant-program.css', '/css/project-library-browser.css'];
 const NEUTRAL_NOUN = 'Projects';
+
+/**
+ * The plugin page that stands in for the button, from the workspace's surface
+ * catalog: the entry Ori's server marked, while it is available. A page that
+ * cannot open has not taken the button's place.
+ */
+export function listEntryPage(surfaces) {
+  return (
+    (Array.isArray(surfaces) ? surfaces : []).find(
+      surface => surface?.project_list_entry === true && surface?.available !== false
+    ) || null
+  );
+}
 
 /**
  * What the button shows. summary is undefined while it loads (the noun
@@ -100,6 +122,8 @@ export class HomeSongs {
     this.summary = undefined;
     this.panel = null;
     this.opening = null;
+    // Whether the first read of the workspace's tabs is being waited for.
+    this.tabsWatched = false;
   }
 
   get active() {
@@ -111,6 +135,9 @@ export class HomeSongs {
     const request = songsLinkRequest(this.win.location?.search);
     if (request) this.consumeLink();
     this.doc?.addEventListener?.(OPEN_SONGS_EVENT, event => void this.open(event?.detail || {}));
+    // A plugin turned off or on, here or on the Plugins page, changes whose
+    // way in the list has.
+    this.doc?.addEventListener?.('ori:workspace-surfaces-changed', () => this.render());
     await this.loadSummary();
     this.render();
     if (!request) return;
@@ -153,6 +180,26 @@ export class HomeSongs {
     return songsButtonView({ noun: this.noun, summary: this.summary });
   }
 
+  /**
+   * The plugin page that has taken the button's place: its catalog entry, or
+   * null when there is none. Until the workspace's tabs have been read once
+   * (which waits for every station's status and can take seconds), the page's
+   * own mark answers instead: undefined when a page stood in as Ori drew the
+   * workspace page, so the button never shows and then leaves when the tab
+   * arrives, and null otherwise, so every other Home has its button at once.
+   * The first read then settles it either way, a failed one included.
+   */
+  entryPage() {
+    const host = this.win?.WorkspaceSurfaceHost;
+    if (!host) return null;
+    if (host.catalogLoaded === true) return listEntryPage(host.surfaces);
+    if (!this.tabsWatched) {
+      this.tabsWatched = true;
+      Promise.resolve(host.catalogReady).then(() => this.render());
+    }
+    return this.doc?.body?.dataset?.projectListEntry === '1' ? undefined : null;
+  }
+
   // The list was started or added to from elsewhere on the page (the Map's
   // folder card): read the count again and redraw the button.
   async refresh() {
@@ -170,7 +217,8 @@ export class HomeSongs {
     if (!host) return;
     const view = this.view();
     let button = host.querySelector('[data-home-songs]');
-    if (!view.visible) {
+    // No list, or a page's tab in the button's place (or about to be).
+    if (!view.visible || this.entryPage() !== null) {
       button?.remove();
       return;
     }
@@ -262,7 +310,13 @@ export class HomeSongs {
         const dialog = this.ensureDialog();
         if (!dialog) return;
         this.renderTitle();
-        if (!dialog.open) dialog.showModal();
+        if (!dialog.open) {
+          // A plugin page asked: the focus is in its frame. It is taken out
+          // first, so the browser hands it back to the page's tab, not to the
+          // page, whenever this dialog closes or steps aside.
+          this.leaveFrame();
+          dialog.showModal();
+        }
         let panel;
         try {
           panel = await this.ensurePanel(dialog);
@@ -280,13 +334,39 @@ export class HomeSongs {
     return this.opening;
   }
 
-  // Escape or Close: focus goes back to the button at once, a set-up sheet
-  // left open inside the dialog closes (without taking focus), and the count
-  // is read again, since the list may have changed while it was open. The
-  // page is then told the dialog closed, whether or not the count could be
-  // read.
+  // Takes the focus out of a plugin page's frame: to that page's tab (the tab
+  // on screen is its own, since only that page may ask), to the More menu's
+  // button when a narrow window keeps the tab there, and otherwise to nothing.
+  // A page is heard only while the focus is in its frame
+  // (workspace-surface-host.js), so focus left there, or handed back there
+  // when the dialog closes, would let the page ask again unpressed.
+  leaveFrame() {
+    const inFrame = () => String(this.doc.activeElement?.tagName || '').toUpperCase() === 'IFRAME';
+    if (!inFrame()) return;
+    const frame = this.doc.activeElement;
+    const tabs = Array.from(this.doc.querySelectorAll?.('[data-cmd-plugin-dashboard]') || []);
+    tabs.find(tab => tab.getAttribute?.('aria-pressed') === 'true' && !tab.hidden)?.focus?.();
+    if (inFrame()) this.doc.querySelector?.('[data-cmd-plugin-more]')?.focus?.();
+    if (inFrame()) frame.blur?.();
+  }
+
+  // Where focus goes when the dialog closes: the button, when there is one.
+  // Without it the browser hands focus back to what had it when the dialog
+  // opened, which open() made sure is not a plugin page's frame; this looks
+  // once more, for a browser that hands it back to the frame anyway.
+  focusAfterClose() {
+    const button = this.doc.querySelector?.('[data-home-songs]');
+    if (button) button.focus?.();
+    else this.leaveFrame();
+  }
+
+  // Escape or Close: focus goes back to the button at once (or stays out of
+  // a plugin page, see focusAfterClose), a set-up sheet left open inside the
+  // dialog closes (without taking focus), and the count is read again, since
+  // the list may have changed while it was open. The page is then told the
+  // dialog closed, whether or not the count could be read.
   async closed() {
-    this.doc.querySelector?.('[data-home-songs]')?.focus?.();
+    this.focusAfterClose();
     try {
       (await import('./map-library-sheet.js'))
         .currentLibrarySheet()
