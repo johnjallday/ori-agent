@@ -702,6 +702,13 @@ func (b *ServerBuilder) initializeTaskExecution() {
 	if b.skillsManager != nil {
 		runtimeResolver.SetSkillResolver(newSkillResolverAdapter(b.skillsManager))
 	}
+	// "Use app default": an agent with no model of its own runs on Ori's
+	// default model in chat, tickets and every other runtime view of it.
+	runtimeResolver.SetDefaultModel(b.systemModel)
+	b.taskHandler.SetDefaultModel(b.systemModel)
+	if b.chatHandler != nil {
+		b.chatHandler.SetDefaultModel(b.systemModel)
+	}
 	b.runtimeResolver = runtimeResolver
 
 	// Make every existing agent's implicit capability set explicit before the

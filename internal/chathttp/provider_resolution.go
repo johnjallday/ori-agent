@@ -28,7 +28,9 @@ func resolveChatProviderName(agentName string, ag *resolvedChatAgent, factory *l
 
 	model := strings.TrimSpace(ag.Settings.Model)
 	if model == "" {
-		return "", fmt.Errorf("agent %q has no provider configured. Update the agent settings to select a provider explicitly", agentName)
+		// An agent without a model already carries Ori's default model here
+		// (resolveEffectiveAgent), so there is no default either.
+		return "", fmt.Errorf("%s has no model, and Ori has no default model yet. Choose one in Settings → Default model, or give %s a model on the Agents page", agentName, agentName)
 	}
 
 	lowerModel := strings.ToLower(model)

@@ -23,10 +23,13 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
-// loadDefaultSettings returns the default server settings configuration.
+// loadDefaultSettings returns the settings an agent is created with before its
+// own are applied. It names no model: an agent created without one has none of
+// its own and runs on Ori's default model (types.Settings.WithDefaultModel).
+// It used to name "gpt-5-nano" with no provider, which nobody had chosen and
+// which no provider resolved (types.LegacyPlaceholderModel).
 func loadDefaultSettings() types.Settings {
 	return types.Settings{
-		Model:        "gpt-5-nano",
 		Temperature:  1,
 		SystemPrompt: "You are a helpful assistant with access to various tools. When a user request can be fulfilled by using an available tool, use the tool instead of providing general information. Be concise and direct in your responses.",
 	}

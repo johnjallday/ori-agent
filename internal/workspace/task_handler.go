@@ -54,7 +54,8 @@ func classifyContextError(err error) string {
 type LLMTaskHandler struct {
 	agentStore       store.Store
 	llmFactory       *llm.Factory
-	workspaceStore   Store // Added to access workspace attachments
+	defaultModel     func() (provider, model string) // Ori's default model, for an agent with none (SetDefaultModel)
+	workspaceStore   Store                           // Added to access workspace attachments
 	contextStore     taskPromptContextStore
 	userProfileStore userprofile.UserStore
 	reviewedMemory   ReviewedMemoryReader
@@ -238,6 +239,16 @@ func (h *LLMTaskHandler) SetRuntimeResolver(resolver *AgentRuntimeResolver) {
 	h.runtimeResolver = resolver
 }
 
+// SetDefaultModel gives ticket runs Ori's default model (Settings → Default
+// model): an agent with no model of its own runs on it, read at each run so a
+// default set later applies at once. Without it such an agent's run is
+// blocked as having no model.
+func (h *LLMTaskHandler) SetDefaultModel(defaultModel func() (provider, model string)) {
+	if h != nil {
+		h.defaultModel = defaultModel
+	}
+}
+
 func (h *LLMTaskHandler) SetExecutionScopeResolver(resolver TaskExecutionScopeResolver) {
 	if h != nil {
 		h.executionScopeResolver = resolver
@@ -355,6 +366,18 @@ func (h *LLMTaskHandler) ExecuteTask(ctx context.Context, agentName string, task
 	// the whole task on the fallback provider — which re-resolves the context
 	// window, re-budgets the prompt, re-selects the prompt tier, and re-checks
 	// tool/structured-output support for that backend (WS8.33a).
+	// An agent without a model already carries Ori's default model
+	// (resolveExecutionAgent), so there is no default either. Say so instead of
+	// sending a request with no model to whichever provider the empty name
+	// would suggest.
+	if strings.TrimSpace(ag.Settings.Model) == "" {
+		return "", &TaskBlockedError{
+			ReasonCode: RecipeNoModel,
+			Reason:     strings.TrimSpace(agentName) + " has no model, and Ori has no default model yet. Nothing was sent.",
+			Question:   "Choose a default model in Settings, or a model for the assistant, then try again.",
+			Repair:     &TaskRepairAction{Code: "choose_agent_model", Label: "Choose a model", URL: agentsRoute},
+		}
+	}
 	primaryProviderName := h.getProviderForAgent(ag.Settings.Provider, ag.Settings.Model)
 	result, err := h.runTaskOnProvider(ctx, primaryProviderName, ag.Settings.Model, ag, agentName, task)
 	if err == nil || !isLocalProviderOfflineError(err) {

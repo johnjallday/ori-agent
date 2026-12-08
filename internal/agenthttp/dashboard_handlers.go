@@ -49,6 +49,30 @@ type DashboardHandler struct {
 	skillInventory func(agentName string) (map[string]bool, error)
 	// deletedWorkspaceManager: see Handler.deletedWorkspaceManager.
 	deletedWorkspaceManager func(context.Context, *agent.WorkspaceManagerProvenance) bool
+	// defaultModel is Ori's default model, which an agent with no model of its
+	// own runs on (SetDefaultModel).
+	defaultModel func() (provider, model string)
+}
+
+// SetDefaultModel lets the list and detail say which model an agent with no
+// model of its own runs on: Ori's default (default_provider/default_model).
+// Without it they report the agent's own (empty) model only.
+func (h *DashboardHandler) SetDefaultModel(defaultModel func() (provider, model string)) {
+	h.defaultModel = defaultModel
+}
+
+// runsOnDefault is Ori's default provider and model when the agent has no
+// model of its own and so runs on it; empty otherwise, and empty while Ori
+// has no default.
+func (h *DashboardHandler) runsOnDefault(settings types.Settings) (provider, model string) {
+	if h == nil || h.defaultModel == nil || !settings.UsesDefaultModel() {
+		return "", ""
+	}
+	applied := settings.WithDefaultModel(h.defaultModel())
+	if applied == settings {
+		return "", ""
+	}
+	return applied.Provider, applied.Model
 }
 
 // XPPerLevelReporter is the one thing the dashboard needs from the evolution
@@ -119,6 +143,11 @@ type AgentListItem struct {
 	Evolution      *types.AgentEvolution    `json:"evolution,omitempty"`
 	AllowWebSearch bool                     `json:"allow_web_search"`
 	Model          string                   `json:"model"`
+	// DefaultProvider and DefaultModel name Ori's default model when the agent
+	// has no model of its own and runs on it ("Use app default"); empty
+	// otherwise. Model stays the agent's own, so an edit never saves them.
+	DefaultProvider string `json:"default_provider,omitempty"`
+	DefaultModel    string `json:"default_model,omitempty"`
 	// Appearance is the complete canonical object, always present. The shared
 	// client renderer consumes it directly, so a list row and a detail page
 	// cannot disagree about what an agent looks like (FR-49/FR-80).
@@ -174,6 +203,9 @@ type AgentDetailResponse struct {
 	MaxOutputTokens int                    `json:"max_output_tokens,omitempty"`
 	SystemPrompt    string                 `json:"system_prompt"`
 	AllowWebSearch  bool                   `json:"allow_web_search"`
+	// DefaultProvider and DefaultModel: see AgentListItem.
+	DefaultProvider string `json:"default_provider,omitempty"`
+	DefaultModel    string `json:"default_model,omitempty"`
 	// Appearance is the complete canonical object, always present — including
 	// for read-only CLI/system agents, which render through the same resolver
 	// but expose no mutation controls (FR-44/FR-49).
@@ -276,6 +308,7 @@ func (h *DashboardHandler) ListAgentsWithStats(w http.ResponseWriter, r *http.Re
 			Appearance:     appearanceForAgent(ag),
 			Origin:         originFor(h.State, name),
 		}
+		item.DefaultProvider, item.DefaultModel = h.runsOnDefault(ag.Settings)
 
 		// Annotate workspace membership so the UI can group definitions by the
 		// workspaces they're attached to (PRD FR1). The entry-agent workspace,
@@ -474,6 +507,7 @@ func (h *DashboardHandler) GetAgentDetail(w http.ResponseWriter, r *http.Request
 		Appearance:      appearanceForAgent(ag),
 		Origin:          h.withoutCopiesInStep(agentName, originFor(h.State, agentName)),
 	}
+	response.DefaultProvider, response.DefaultModel = h.runsOnDefault(ag.Settings)
 	memberships := workspace.AgentWorkspaceMemberships(h.workspaceStore)
 	membership := memberships[strings.ToLower(agentName)]
 	response.PresentationRole = h.support.classify(r.Context(), agentName, membership.Workspaces)

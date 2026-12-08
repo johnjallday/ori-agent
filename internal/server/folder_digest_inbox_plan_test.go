@@ -58,11 +58,11 @@ func TestInboxPlan_LinesInTheCardsOrderWithNoModelAndNoDownload(t *testing.T) {
 	if again := f.plan(t); again.Digest != plan.Digest || len(plan.Digest) != 64 {
 		t.Fatalf("digest not stable: %q vs %q", plan.Digest, again.Digest)
 	}
-	// A role with no model of its own is saved with the agent store's default,
-	// and the card says so rather than "no model yet".
+	// A role with no model of its own is saved with none, and the card says
+	// "No model yet" rather than naming a model nobody chose.
 	f.team.plan.Roles[0].Model, f.team.plan.Roles[0].ModelConfigured = "", false
-	if got := f.plan(t).Hire.Model; got != loadDefaultSettings().Model {
-		t.Fatalf("default model = %q", got)
+	if got := f.plan(t).Hire.Model; got != "" {
+		t.Fatalf("default model = %q, want none", got)
 	}
 }
 
