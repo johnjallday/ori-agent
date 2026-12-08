@@ -204,7 +204,7 @@ export function acceptLines(review, suggestion, words) {
     );
   }
   if (suggestion?.reason) out.push(`Reason (untrusted note): ${suggestion.reason}`);
-  out.push('Only these Home notes change. No project file, ticket or agent is opened or changed.');
+  out.push('Only these Base notes change. No project file, ticket or agent is opened or changed.');
   return out;
 }
 

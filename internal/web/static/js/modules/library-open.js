@@ -241,13 +241,13 @@ export function libraryOpenedMessage(name, result) {
     case 'off':
       return `${song} is open. Adding your assistant is switched off, so no agent was added.`;
     case 'consent_stale':
-      return `${song} is open. Your assistant changed in a plugin update; review it on this Home to add it.`;
+      return `${song} is open. Your assistant changed in a plugin update; review it on this Base to add it.`;
     case 'assistant_missing':
       return `${song} is open. Your shared assistant is gone, so no agent was added.`;
     // A Home that was never asked (set up before Homes hired their assistant):
     // where to say yes is this Home's switch (assistant-reads-projects FR18).
     case 'none':
-      return `${song} is open. No assistant was added: this Home has not been asked yet. Turn on "Add my assistant to songs I open" on this Home to add one.`;
+      return `${song} is open. No assistant was added: this Base has not been asked yet. Turn on "Add my assistant to songs I open" on this Base to add one.`;
     case 'needs_model':
       return `${song} is open, but no assistant was added: set up a model first.`;
     case 'reconcile':

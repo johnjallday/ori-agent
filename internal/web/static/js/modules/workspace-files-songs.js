@@ -9,7 +9,7 @@ import { sectionKey } from './home-tree-sources.js';
 // The two sections after the songs (A1). Everything that sends a person to,
 // or names, a section of such a Home uses these words (A14).
 export const OTHER_FOLDERS = 'Other folders';
-export const HOME_FILES = 'Home files and notes';
+export const HOME_FILES = 'Base files and notes';
 
 export const songsKey = rootId => sectionKey(rootId, 'songs');
 export const songGroupKey = (rootId, groupId) => `${songsKey(rootId)}/g/${groupId}`;

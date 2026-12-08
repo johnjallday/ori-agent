@@ -39,7 +39,7 @@ func validateResourceWorkspaceTemplate(m manifest, requirement *GroupRequirement
 		}
 	}
 	if requirement == nil || requirement.Policy != GroupPolicyRequired || requirement.MissingHome != MissingHomeExistingOnly {
-		return fmt.Errorf("%w: a resource workspace requires an existing Home (policy required, missing_home existing_only)", ErrInvalidAssistantProgram)
+		return fmt.Errorf("%w: a resource workspace requires an existing Base (policy required, missing_home existing_only)", ErrInvalidAssistantProgram)
 	}
 	return nil
 }

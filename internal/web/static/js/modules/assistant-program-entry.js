@@ -70,7 +70,7 @@ export class AssistantProgramEntry {
     if (!this.visible) return;
     const host = document.querySelector('[data-cmd-program-destinations]');
     if (!host) return;
-    const homeName = String(this.program?.declaration?.station_name || '').trim() || 'Team Home';
+    const homeName = String(this.program?.declaration?.station_name || '').trim() || 'Team Base';
     // On a Home the link opens its page of sections, so it says what is there
     // (home-song-tree R36); on a song's own workspace it still names the Home
     // it belongs to (R39).

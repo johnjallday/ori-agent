@@ -102,11 +102,11 @@ func TestHireFolderAgentRoles_TheGenericLineNamesEachRoleAsItHires(t *testing.T)
 		func(foldersetup.HomeRole) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(run.final(), "\n"); got != "Fills the Home's roles: done Hired Portfolio Manager · Library Manager" {
+	if got := strings.Join(run.final(), "\n"); got != "Fills the Base's roles: done Hired Portfolio Manager · Library Manager" {
 		t.Fatalf("final = %s", got)
 	}
-	if run.moves[0] != "Fills the Home's roles → working Hiring Portfolio Manager" ||
-		run.moves[1] != "Fills the Home's roles → working Hiring Library Manager" {
+	if run.moves[0] != "Fills the Base's roles → working Hiring Portfolio Manager" ||
+		run.moves[1] != "Fills the Base's roles → working Hiring Library Manager" {
 		t.Fatalf("moves = %v", run.moves)
 	}
 }

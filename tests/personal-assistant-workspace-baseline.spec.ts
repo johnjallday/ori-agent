@@ -134,7 +134,7 @@ test('compatible baseline: Music Home, Album-1 and pending Album-5 review', asyn
     destination_name: 'Music Home fixture',
     destination_kind: 'home'
   });
-  await expect(card).toContainText('Destination: Home “Music Home fixture” · separate project.');
+  await expect(card).toContainText('Destination: Base “Music Home fixture” · separate project.');
   const controls = await card.locator('button').evaluateAll(buttons =>
     buttons.map(button => ({
       label: button.textContent,
@@ -177,7 +177,7 @@ test('compatible baseline: Music Home, Album-1 and pending Album-5 review', asyn
   if (!(await page.locator('#personalAssistantPanel').isVisible()))
     await page.locator('#personalAssistantLauncher').click();
   await expect(page.locator('#personalAssistantWorkspaceContext')).toContainText('Album-1 fixture');
-  await expect(card).toContainText('Destination: Home “Music Home fixture” · separate project.');
+  await expect(card).toContainText('Destination: Base “Music Home fixture” · separate project.');
   const navigated = await (
     await request.get(`/api/home-assistant/conversations/${current.conversationId}`)
   ).json();
@@ -204,7 +204,7 @@ test('compatible baseline: Music Home, Album-1 and pending Album-5 review', asyn
   await page.locator('#personalAssistantFolderSetupCandidate').selectOption(candidate!);
   await page.getByRole('button', { name: 'Review selection', exact: true }).click();
   await expect(card).toContainText(
-    'Destination: Home “Renamed Music Home fixture” · separate project.'
+    'Destination: Base “Renamed Music Home fixture” · separate project.'
   );
   const refreshed = await (
     await request.get(`/api/home-assistant/conversations/${current.conversationId}`)

@@ -157,7 +157,7 @@ test('each reason that needs the owner has one sentence and one action', () => {
     ],
     [
       'no_assistant',
-      'This Home has no App Assistant to fill in the songs yet.',
+      'This Base has no App Assistant to fill in the songs yet.',
       { id: 'assistant', label: 'Add your App Assistant' }
     ],
     [
@@ -169,7 +169,7 @@ test('each reason that needs the owner has one sentence and one action', () => {
     ['plugin_update', 'Update the plugin to read songs.', link('Update', '/plugins')],
     [
       'package_update',
-      'This Home needs its Some Package update to keep reading songs. Nothing saved is lost.',
+      'This Base needs its Some Package update to keep reading songs. Nothing saved is lost.',
       link('Review the update', '?upgrade=review'),
       'Some Package'
     ]

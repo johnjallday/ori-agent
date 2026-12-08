@@ -57,9 +57,9 @@ var dataGroups = []DataGroup{
 	{ID: GroupAgents, Label: "Agents", Detail: "names and roles, not their instructions", Operations: []string{OpAgentsList}},
 	{ID: GroupSessions, Label: "Conversations", Detail: "titles, agent names and times, not what was said", Operations: []string{OpSessionsList}},
 	{ID: GroupFiles, Label: "Files", Detail: "names, sizes and dates in the workspace's files folder, not their contents", Operations: []string{OpFilesList}},
-	{ID: GroupHomeProjects, Label: "Projects", Detail: "on a Home: each project's name, stage, status, next action and priority", Operations: []string{OpHomeProjectsList}, HomeOnly: true},
-	{ID: GroupHomeSheet, Label: "Sheet rows", Detail: "on a Home: the numbers its sheet holds for each project", Operations: []string{OpHomeSheetRows}, HomeOnly: true},
-	{ID: GroupHomeLabels, Label: "Tags and groups", Detail: "on a Home: the tags you gave each project and the name of the folder it is grouped under", Operations: []string{OpHomeLabelsRows}, HomeOnly: true},
+	{ID: GroupHomeProjects, Label: "Projects", Detail: "on a Base: each project's name, stage, status, next action and priority", Operations: []string{OpHomeProjectsList}, HomeOnly: true},
+	{ID: GroupHomeSheet, Label: "Sheet rows", Detail: "on a Base: the numbers its sheet holds for each project", Operations: []string{OpHomeSheetRows}, HomeOnly: true},
+	{ID: GroupHomeLabels, Label: "Tags and groups", Detail: "on a Base: the tags you gave each project and the name of the folder it is grouped under", Operations: []string{OpHomeLabelsRows}, HomeOnly: true},
 }
 
 // DataGroups returns every group a plugin dashboard may declare, in the order

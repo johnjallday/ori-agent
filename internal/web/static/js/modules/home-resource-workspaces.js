@@ -112,7 +112,7 @@ function resourceWorkspaceStateView(summary, homeId, { label, description, open,
       return {
         label,
         description,
-        note: "This Home's package is unavailable. What was saved stays readable.",
+        note: "This Base's package is unavailable. What was saved stays readable.",
         actions: open ? [open] : []
       };
     default:

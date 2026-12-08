@@ -309,8 +309,8 @@ test('a retained source reviews its Home half and requires an explicit team befo
     'Creates your Music Production'
   );
   expect(text).toContain('Creates your Music Production');
-  expect(text).toContain('Staff the Home with your reviewed team');
-  expect(text).toContain("Lists Desktop in the Home's library");
+  expect(text).toContain('Staff the Base with your reviewed team');
+  expect(text).toContain("Lists Desktop in the Base's library");
   expect(text).toContain('then suggests opening Desktop');
   // The source shows this press's Home effects, not a promise to open the song.
   expect(text).not.toMatch(

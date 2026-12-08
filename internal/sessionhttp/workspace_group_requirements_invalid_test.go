@@ -96,7 +96,7 @@ func TestInvalidRequiredContractReviewNamesTheHomeWhenStillConnected(t *testing.
 	defer cleanup()
 
 	key := agentworkspace.AssistantProgramKey{OwnerUserID: "local", PluginID: "neutral", ProgramID: "neutral-program"}.Normalize()
-	home := agentworkspace.NewWorkspace(agentworkspace.CreateWorkspaceParams{Name: "Music Home"})
+	home := agentworkspace.NewWorkspace(agentworkspace.CreateWorkspaceParams{Name: "Music Base"})
 	home.ID = "music-home-connected"
 	home.OwnerUserID = "local"
 	home.Kind = "group"
@@ -134,7 +134,7 @@ func TestInvalidRequiredContractReviewNamesTheHomeWhenStillConnected(t *testing.
 	reviewRequest.Header.Set("Content-Type", "application/json")
 	reviewResponse := httptest.NewRecorder()
 	handler.HandleWorkspaces(reviewResponse, reviewRequest)
-	if reviewResponse.Code != http.StatusConflict || !strings.Contains(reviewResponse.Body.String(), "still connected to an Assistant Program Home") {
+	if reviewResponse.Code != http.StatusConflict || !strings.Contains(reviewResponse.Body.String(), "still connected to an Assistant Program Base") {
 		t.Fatalf("connected review status=%d body=%s", reviewResponse.Code, reviewResponse.Body.String())
 	}
 	if _, err := store.Get(project.ID); err != nil {

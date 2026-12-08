@@ -18,14 +18,14 @@ test('split provider availability names only the affected owner', () => {
       home_provider_available: false,
       project_provider_available: true
     }),
-    /Home provider.*project-local/s
+    /Base provider.*project-local/s
   );
   assert.match(
     assistantProviderUnavailableMessage({
       home_provider_available: true,
       project_provider_available: false
     }),
-    /project provider.*Home remains available/s
+    /project provider.*Base remains available/s
   );
   assert.equal(
     assistantProviderUnavailableMessage({}, { disabled_message: 'Provider unavailable.' }),
@@ -76,10 +76,10 @@ test('completed Home removal returns to the workspace map instead of the deleted
 test('assistant route presents the declaration-named optional team home', () => {
   const page = new AssistantProgramPage({ workspaceId: 'workspace-uuid', workspaceSlug: 'song' });
   assert.equal(
-    page.homeName({ declaration: { station_name: 'Producer Home' }, primary_name: 'June' }),
-    'Producer Home'
+    page.homeName({ declaration: { station_name: 'Producer Base' }, primary_name: 'June' }),
+    'Producer Base'
   );
-  assert.equal(page.homeName({}), 'Team Home');
+  assert.equal(page.homeName({}), 'Team Base');
 });
 
 test('assistant page surfaces server conflict messages', async () => {
@@ -134,7 +134,7 @@ test('package upgrade card offers a review only for an available release', () =>
   assert.equal(available.state, 'available');
   assert.equal(available.reviewable, true);
   assert.match(available.title, /music-project-management 0\.1\.1 is available/);
-  assert.match(available.text, /uses 0\.1\.0.*moves every Home that uses this plugin/s);
+  assert.match(available.text, /uses 0\.1\.0.*moves every Base that uses this plugin/s);
   assert.doesNotMatch(available.text, /cannot update/);
 
   const attention = providerUpgradeCard({
@@ -204,7 +204,7 @@ test('the upgrade review says how much changes, and no more', () => {
   const guidance = { from_version: '0.1.0', to_version: '0.1.1' };
   assert.equal(
     providerUpgradeSummary(guidance),
-    'This Home and its linked projects move from 0.1.0 to 0.1.1. Only Home guidance changes.'
+    'This Base and its linked projects move from 0.1.0 to 0.1.1. Only Base guidance changes.'
   );
   assert.equal(
     providerUpgradeGuidanceNote(guidance),
@@ -216,18 +216,18 @@ test('the upgrade review says how much changes, and no more', () => {
     from_version: '0.1.1',
     to_version: '0.2.0',
     additions: [
-      'Adds a Your studio card to this Home. Nothing is detected or read until you open it.'
+      'Adds a Your studio card to this Base. Nothing is detected or read until you open it.'
     ]
   };
   assert.equal(
     providerUpgradeSummary(adds),
-    'This Home and its linked projects move from 0.1.1 to 0.2.0. It adds what is listed below. Nothing else changes.'
+    'This Base and its linked projects move from 0.1.1 to 0.2.0. It adds what is listed below. Nothing else changes.'
   );
   assert.equal(providerUpgradeGuidanceNote(adds), 'Role prompts are unchanged.');
   // A release that does both says both.
   assert.equal(
     providerUpgradeSummary({ ...adds, roles: [{ role_id: 'portfolio_manager' }] }),
-    'This Home and its linked projects move from 0.1.1 to 0.2.0. It changes Home guidance and adds what is listed below. Nothing else changes.'
+    'This Base and its linked projects move from 0.1.1 to 0.2.0. It changes Base guidance and adds what is listed below. Nothing else changes.'
   );
 });
 

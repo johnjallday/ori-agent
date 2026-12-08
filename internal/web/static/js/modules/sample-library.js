@@ -72,7 +72,7 @@ export class SampleLibraryPanel {
       document.getElementById('sampleLibraryCollectionForm')?.setAttribute('hidden', '');
       this.state = {};
       this.setStatus(
-        'Find samples from the active Home catalog. The project receives no library-folder access.'
+        'Find samples from the active Base catalog. The project receives no library-folder access.'
       );
       await this.search(null, false);
       return;

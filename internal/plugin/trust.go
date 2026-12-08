@@ -78,7 +78,7 @@ type FileTreeDisclosure struct {
 
 // FileTreeDisclosureSummary is the one sentence every screen that describes a
 // declared tree says after its column headings.
-const FileTreeDisclosureSummary = "The Home opens on that tab. Ori draws it: the plugin runs no code in it and nothing is sent to the plugin."
+const FileTreeDisclosureSummary = "The Base opens on that tab. Ori draws it: the plugin runs no code in it and nothing is sent to the plugin."
 
 // KeyDisclosure is one key in the install prompt: what it is called and the
 // host Ori sends it to, in which header.
@@ -330,10 +330,10 @@ func (r TrustReport) String() string {
 		fmt.Fprintf(&b, "  Workspace blueprints: %s\n", strings.Join(r.Blueprints, ", "))
 	}
 	if len(r.AssistantProgramHomes) > 0 {
-		fmt.Fprintf(&b, "  Independent Assistant Program Homes: %s\n", strings.Join(r.AssistantProgramHomes, ", "))
+		fmt.Fprintf(&b, "  Independent Assistant Program Bases: %s\n", strings.Join(r.AssistantProgramHomes, ", "))
 	}
 	if d := r.Dashboard; d != nil && d.FileTree != nil {
-		fmt.Fprintf(&b, "  Adds columns to the Files tab on its Home: %s\n", strings.Join(d.FileTree.Columns, ", "))
+		fmt.Fprintf(&b, "  Adds columns to the Files tab on its Base: %s\n", strings.Join(d.FileTree.Columns, ", "))
 		fmt.Fprintf(&b, "    %s\n", FileTreeDisclosureSummary)
 	}
 	if d := r.Dashboard; d.HasPage() {

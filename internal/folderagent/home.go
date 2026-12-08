@@ -119,11 +119,11 @@ func HomeReceiptLine(listed, unreached int, facts foldermap.Facts) string {
 
 // HomeRolesLine is the one hire line of a plan that cannot name the Home's
 // roles before the Home exists (PRD FR5); the run names each role as it hires.
-const HomeRolesLine = "Fills the Home's roles"
+const HomeRolesLine = "Fills the Base's roles"
 
 // HomeHiresOutcome is the outcome item for HomeRolesLine: the number of
 // agents is not known until the Home exists, so it is not stated.
-const HomeHiresOutcome = "Hires the Home's agents"
+const HomeHiresOutcome = "Hires the Base's agents"
 
 // createsOutcome is the outcome item for the line that creates the Home. The
 // outcome items are kept short so the line fits one row of the card: the run
@@ -203,7 +203,7 @@ func homeLines(rec Record, home folderlook.Candidate) []personalassistant.Folder
 	}
 	lines = append(lines, personalassistant.FolderPlanLine{Kind: FolderPlanPlace,
 		Name:   placement,
-		Detail: rec.AgentName + " stays its agent; the Home's Library Manager keeps the shelf up to date."})
+		Detail: rec.AgentName + " stays its agent; the Base's Library Manager keeps the shelf up to date."})
 	return lines
 }
 
@@ -235,13 +235,13 @@ func assistantLines(a *folderlook.HomeAssistant, hires string) []personalassista
 			Detail: AssistantJoins}}
 	case folderlook.AssistantOff:
 		return []personalassistant.FolderPlanLine{{Kind: FolderPlanAssistantNote, Name: notAdded,
-			Detail: "The Home's \"Add my " + a.Label + " to songs I open\" switch is off. Set up leaves it off; turn it on in the Home."}}
+			Detail: "The Base's \"Add my " + a.Label + " to songs I open\" switch is off. Set up leaves it off; turn it on in the Base."}}
 	case folderlook.AssistantStale:
 		return []personalassistant.FolderPlanLine{{Kind: FolderPlanAssistantNote, Name: notAdded,
-			Detail: "The Home agreed to it for an older version of its team. Review it in the Home."}}
+			Detail: "The Base agreed to it for an older version of its team. Review it in the Base."}}
 	case folderlook.AssistantHeld:
 		return []personalassistant.FolderPlanLine{{Kind: FolderPlanAssistantNote, Name: notAdded,
-			Detail: "An agent named " + a.Name + " already exists, and Ori did not make it for this Home. Decide in the Home."}}
+			Detail: "An agent named " + a.Name + " already exists, and Ori did not make it for this Base. Decide in the Base."}}
 	}
 	return nil
 }
@@ -249,7 +249,7 @@ func assistantLines(a *folderlook.HomeAssistant, hires string) []personalassista
 // homeName is the Home's name as the plan words it.
 func homeName(home folderlook.Candidate) string {
 	if home.Name == "" {
-		return "Home"
+		return "Base"
 	}
 	return home.Name
 }

@@ -59,8 +59,8 @@ type Screen struct {
 }
 
 var screens = []Screen{
-	{ID: ScreenHomeProject, Label: "A project", Detail: "on a Home: Ori's own screen for the project you pick on the page", Operation: OpHomeProjectShow, HomeOnly: true},
-	{ID: ScreenHomeProjectList, Label: "The project list", Detail: "on a Home: Ori's own list of its projects, when you ask for it on the page. On this plugin's own Home, the page's tab takes the place of Ori's own button for that list", Operation: OpHomeProjectListShow, HomeOnly: true},
+	{ID: ScreenHomeProject, Label: "A project", Detail: "on a Base: Ori's own screen for the project you pick on the page", Operation: OpHomeProjectShow, HomeOnly: true},
+	{ID: ScreenHomeProjectList, Label: "The project list", Detail: "on a Base: Ori's own list of its projects, when you ask for it on the page. On this plugin's own Base, the page's tab takes the place of Ori's own button for that list", Operation: OpHomeProjectListShow, HomeOnly: true},
 }
 
 // Screens returns every screen a plugin dashboard may declare, in the order
@@ -173,7 +173,7 @@ func (r *Runtime) homeProjectShow(ctx context.Context, workspaceID string, input
 		return projectShowResponse{}, err
 	}
 	notFound := &workspacesurface.OperationRefusal{
-		Code: CodeProjectNotFound, Message: "That project is not in this Home's list.",
+		Code: CodeProjectNotFound, Message: "That project is not in this Base's list.",
 	}
 	id := strings.TrimSpace(input.ID)
 	if r.home == nil || !validProjectID(id) {
@@ -181,7 +181,7 @@ func (r *Runtime) homeProjectShow(ctx context.Context, workspaceID string, input
 	}
 	found, err := r.home.HasProject(ctx, home, id)
 	if err != nil {
-		return projectShowResponse{}, fmt.Errorf("workspace dashboard could not look up the Home's project: %w", err)
+		return projectShowResponse{}, fmt.Errorf("workspace dashboard could not look up the Base's project: %w", err)
 	}
 	if !found {
 		return projectShowResponse{}, notFound
@@ -199,14 +199,14 @@ func (r *Runtime) homeProjectListShow(ctx context.Context, workspaceID string) e
 		return err
 	}
 	notStarted := &workspacesurface.OperationRefusal{
-		Code: CodeListNotStarted, Message: "This Home has no project list yet.",
+		Code: CodeListNotStarted, Message: "This Base has no project list yet.",
 	}
 	if r.home == nil {
 		return notStarted
 	}
 	page, err := r.home.Projects(ctx, home, HomePage{Limit: 1})
 	if err != nil {
-		return fmt.Errorf("workspace dashboard could not look up the Home's project list: %w", err)
+		return fmt.Errorf("workspace dashboard could not look up the Base's project list: %w", err)
 	}
 	if !page.Initialized {
 		return notStarted

@@ -51,7 +51,7 @@ func (h *Handler) OpenAssistantLibraryApp(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if _, reviewed := folderdigest.ProjectAppForHome(scope.ProviderID, scope.ProgramID); !reviewed || home.Kind != "group" || !h.assistantLibraryProviderEvidence(scope, home) {
-		_ = orihttp.RespondForbidden(w, "Opening a project application requires its available Home")
+		_ = orihttp.RespondForbidden(w, "Opening a project application requires its available Base")
 		return
 	}
 	suppressed, err := projectdesktop.RequestOpen(r.Context(), scope.ProviderID, scope.ProgramID, func() (string, error) {
@@ -74,7 +74,7 @@ func (h *Handler) OpenAssistantLibraryApp(w http.ResponseWriter, r *http.Request
 			errors.Is(err, projectdesktop.ErrUnsupported), errors.Is(err, projectdesktop.ErrApplication), errors.Is(err, projectdesktop.ErrAmbiguous), errors.Is(err, projectdesktop.ErrLaunch):
 			_ = orihttp.RespondConflict(w, err.Error())
 		default:
-			_ = orihttp.RespondConflict(w, "The Home or its project is no longer available")
+			_ = orihttp.RespondConflict(w, "The Base or its project is no longer available")
 		}
 		return
 	}

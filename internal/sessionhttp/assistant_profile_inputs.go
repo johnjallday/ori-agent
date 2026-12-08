@@ -68,7 +68,7 @@ func homeProfileInputDefaults(template projecttemplates.Template, home *workspac
 func homeProfileDefaultsNote(title string) string {
 	title = strings.TrimSpace(title)
 	if title == "" {
-		return "From this Home's defaults"
+		return "From this Base's defaults"
 	}
 	first, size := utf8.DecodeRuneInString(title)
 	return "From " + string(unicode.ToLower(first)) + title[size:] + " defaults"

@@ -116,7 +116,7 @@ func normalizeAndValidateAssistantProgramScopes(declaration *workspace.Assistant
 				return fmt.Errorf("%w: required role %q cannot be capability-optional", ErrInvalidAssistantProgram, role.ID)
 			}
 			if !role.Required && (role.Scope != workspace.AssistantRoleScopeHome || !assistantProgramIDPattern.MatchString(role.CapabilityID)) {
-				return fmt.Errorf("%w: optional role %q must be a Home capability role", ErrInvalidAssistantProgram, role.ID)
+				return fmt.Errorf("%w: optional role %q must be a Base capability role", ErrInvalidAssistantProgram, role.ID)
 			}
 			if role.Primary && !role.Required {
 				return fmt.Errorf("%w: primary role %q must be required", ErrInvalidAssistantProgram, role.ID)

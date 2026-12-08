@@ -74,7 +74,7 @@ func validateSheetFill(ref *SheetFillRef, services map[string]*ContributedServic
 		return refuse("skill", "the fill skill is not a canonical identifier")
 	}
 	if !canonicalIDValue(ref.Home.ProviderPluginID) || !canonicalIDValue(ref.Home.ProgramID) {
-		return refuse("home", "the Home is not a canonical identifier")
+		return refuse("home", "the Base is not a canonical identifier")
 	}
 	if ref.Home.SheetSchemaVersion != homesheet.SchemaVersion {
 		return refuse("home", "the sheet schema must be 1")

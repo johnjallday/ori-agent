@@ -123,7 +123,7 @@ test('the link is disabled with one line that says why when no linked folder can
   assert.equal(several.folders.length, 2);
   assert.equal(
     unableText('read_only'),
-    'This Home can’t be changed right now, so its folders can’t move.'
+    'This Base can’t be changed right now, so its folders can’t move.'
   );
   assert.equal(
     unableText('not_this_mac'),

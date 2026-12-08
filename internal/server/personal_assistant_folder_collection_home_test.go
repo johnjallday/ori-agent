@@ -26,11 +26,11 @@ func TestHomeFolderCollection_ChoosingTheHomeIsTheEarlierCollectionSetup(t *test
 	status, body = f.call(t, http.MethodPost, offers+"/structure",
 		map[string]any{"structure": map[string]any{"group_type": "library"}})
 	if status != http.StatusOK {
-		t.Fatalf("choosing the Home: %d %v", status, body)
+		t.Fatalf("choosing the Base: %d %v", status, body)
 	}
 	listed := body["offer"].(map[string]any)
 	group := listed["structure"].(map[string]any)["group"].(map[string]any)
-	if group["type"] != "library" || group["name"] != "Music Production Home" || listed["portfolio"] == nil || listed["capability"] == nil {
+	if group["type"] != "library" || group["name"] != "Music Production Base" || listed["portfolio"] == nil || listed["capability"] == nil {
 		t.Fatalf("the offer is not the collection setup: group %v, portfolio %v, capability %v", group, listed["portfolio"], listed["capability"])
 	}
 
@@ -43,7 +43,7 @@ func TestHomeFolderCollection_ChoosingTheHomeIsTheEarlierCollectionSetup(t *test
 		t.Fatalf("the collection's yes: %d %v", status, body)
 	}
 	if len(files.CachedWorkspaces()) != before {
-		t.Fatal("choosing the Home created a workspace")
+		t.Fatal("choosing the Base created a workspace")
 	}
 }
 

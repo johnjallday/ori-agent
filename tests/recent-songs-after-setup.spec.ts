@@ -261,7 +261,7 @@ test('kept open, setup ends on the songs saved most recently and opens one', asy
   );
   await opens.nth(1).click();
   await expect(card.locator('#personalAssistantFolderSongsNote')).toHaveText(
-    'Demo 02 could not be opened. Review it in the Home library.'
+    'Demo 02 could not be opened. Review it in the Base library.'
   );
   for (const button of await opens.all()) {
     await expect(button).toBeEnabled();

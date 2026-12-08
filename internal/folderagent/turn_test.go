@@ -160,7 +160,7 @@ func TestTurn_ReportCarriesTheAgentsWordsAndProvenance(t *testing.T) {
 func TestTurn_ThePlanInTheAgentsWordsNamesTheStepsOriRuns(t *testing.T) {
 	h := newHarness(t, demo(t))
 	reply := "What it is: Seven songs and a sketch.\n" +
-		"Plan: Put every song on the Music Production Home shelf [music-production-home] and connect REAPER tools [reaper-tools]. Keep the Logic sketch where it is.\n" +
+		"Plan: Put every song on the Music Production Base shelf [music-production-base] and connect REAPER tools [reaper-tools]. Keep the Logic sketch where it is.\n" +
 		"Suggested goal: Finish the album.\nSuggested first ticket: List the songs.\nBecause they are the work.\nNext: List the songs."
 	turns := &scriptedTurns{responses: []*llm.ChatResponse{{Content: reply}}}
 	withTurns(h, turns)
@@ -170,8 +170,8 @@ func TestTurn_ThePlanInTheAgentsWordsNamesTheStepsOriRuns(t *testing.T) {
 	if plan == nil || plan.Source != PlanByAgent || plan.DefaultReason != "" {
 		t.Fatalf("plan = %+v", plan)
 	}
-	if plan.Words != "Put every song on the Music Production Home shelf Music Production Home and connect REAPER tools REAPER tools. Keep the Logic sketch where it is." ||
-		!strings.Contains(plan.WordsRaw, "[music-production-home]") {
+	if plan.Words != "Put every song on the Music Production Base shelf Music Production Base and connect REAPER tools REAPER tools. Keep the Logic sketch where it is." ||
+		!strings.Contains(plan.WordsRaw, "[music-production-base]") {
 		t.Fatalf("words=%q raw=%q", plan.Words, plan.WordsRaw)
 	}
 	// The host's folder choices travel alongside (not as) model-named steps.
@@ -181,7 +181,7 @@ func TestTurn_ThePlanInTheAgentsWordsNamesTheStepsOriRuns(t *testing.T) {
 			selectedSteps = append(selectedSteps, handle)
 		}
 	}
-	if strings.Join(selectedSteps, ",") != "music-production-home,reaper-tools" {
+	if strings.Join(selectedSteps, ",") != "music-production-base,reaper-tools" {
 		t.Fatalf("selected = %v", plan.Selected)
 	}
 	// The group was offered (eight projects below), not chosen.
@@ -192,7 +192,7 @@ func TestTurn_ThePlanInTheAgentsWordsNamesTheStepsOriRuns(t *testing.T) {
 	if chosen, ok := offered["group"]; !ok || chosen {
 		t.Fatalf("group step: offered=%v chosen=%v (%+v)", ok, chosen, plan.Steps)
 	}
-	if ref := turns.references[0]; !strings.Contains(ref, "Steps Ori can run here") || !strings.Contains(ref, "[music-production-home]") ||
+	if ref := turns.references[0]; !strings.Contains(ref, "Steps Ori can run here") || !strings.Contains(ref, "[music-production-base]") ||
 		!strings.Contains(ref, "[group]") || !strings.Contains(ref, "Ori's default plan, used if you name no step") {
 		t.Fatalf("reference = %s", ref)
 	}

@@ -36,17 +36,17 @@ const (
 
 // Refusals. Code maps each to a stable API code.
 var (
-	ErrUnavailable     = errors.New("the Home package upgrade is unavailable")
-	ErrNoHomes         = errors.New("no Home uses this package")
+	ErrUnavailable     = errors.New("the Base package upgrade is unavailable")
+	ErrNoHomes         = errors.New("no Base uses this package")
 	ErrCurrent         = errors.New("no newer release of this package is available")
-	ErrNotGuidanceOnly = errors.New("the newer release changes more than Home guidance")
-	ErrOtherOwner      = errors.New("a Home that uses this package belongs to another owner")
-	ErrPinMismatch     = errors.New("a Home or linked project is not pinned to the installed release")
-	ErrMirrorsDisagree = errors.New("the saved copies of a Home or linked project disagree")
+	ErrNotGuidanceOnly = errors.New("the newer release changes more than Base guidance")
+	ErrOtherOwner      = errors.New("a Base that uses this package belongs to another owner")
+	ErrPinMismatch     = errors.New("a Base or linked project is not pinned to the installed release")
+	ErrMirrorsDisagree = errors.New("the saved copies of a Base or linked project disagree")
 	ErrRepairActive    = errors.New("a project role repair for a linked project is in progress")
 	ErrUpgradeActive   = errors.New("another upgrade of this package is in progress or needs reconciliation")
 	ErrReviewStale     = errors.New("the review expired or no longer matches; review the upgrade again")
-	ErrTooLarge        = errors.New("too many Homes or linked projects for one upgrade")
+	ErrTooLarge        = errors.New("too many Bases or linked projects for one upgrade")
 	// ErrReconcileRequired means the operation stopped with records it cannot
 	// account for; the affected Homes stay read-only until the owner reconciles.
 	ErrReconcileRequired = errors.New("the upgrade stopped and needs reconciliation")

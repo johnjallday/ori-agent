@@ -543,7 +543,7 @@ export function mountCollectionReview(
         onApplied();
         status.textContent = activation
           ? 'Metadata and activation-review selection saved. Resume the saved review queue to review each project independently; no files changed, workspaces were created, or projects activated.'
-          : 'Collection metadata saved to canonical Home history. No files changed or workspaces were created or reparented.';
+          : 'Collection metadata saved to canonical Base history. No files changed or workspaces were created or reparented.';
       } catch (_) {
         if (current() && run === generation) failed();
       } finally {

@@ -26,7 +26,7 @@ const PROVIDER_REASONS = {
   catalog_missing: 'The installed plugin no longer offers this catalog. Update it.',
   catalog_incompatible: "The installed plugin's catalog is newer than this version of Ori.",
   service_unavailable: "The plugin's service is unavailable on this computer.",
-  detached: 'This workspace is no longer attached to its Home.'
+  detached: 'This workspace is no longer attached to its Base.'
 };
 
 const SOURCE_STATES = {

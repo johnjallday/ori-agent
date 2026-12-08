@@ -10,7 +10,7 @@ const REASONS = {
   template: 'templates',
   backup_or_older_version: 'backups or older versions',
   duplicate: 'duplicates',
-  not_for_this_home: 'not for this Home',
+  not_for_this_home: 'not for this Base',
   other: 'other reasons'
 };
 
@@ -308,7 +308,7 @@ export function ruleSentences(review, ticked, sentences = new Map(), typed = '')
 export function rulesWords(rules, adding) {
   const max = count(rules?.max) || 20;
   const now = Number.isInteger(rules?.approved) ? rules.approved : 0;
-  const has = `This Home has ${now} of its ${max} rules.`;
+  const has = `This Base has ${now} of its ${max} rules.`;
   if (!adding) return `${has} No sentence is ticked, so saving adds none.`;
   const after = now + adding;
   if (after > max)
@@ -682,7 +682,7 @@ export function renderReview(
       'p',
       'project-library-reading-from',
       readOnly
-        ? `${intro} This Home can’t be changed here, so nothing can be saved.`
+        ? `${intro} This Base can’t be changed here, so nothing can be saved.`
         : `${intro} Tick each picture that is right. Nothing on disk is moved, renamed or deleted.`
     )
   );

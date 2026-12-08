@@ -84,7 +84,7 @@ func folderRecommendationPrompt(proposal personalassistant.FolderStructurePropos
 	}
 	switch value.Operation {
 	case personalassistant.FolderGroupLibrary:
-		value.Effect = "List the collection in the Home library. Listing creates no per-project workspace; supported project activation is a separate reviewed action."
+		value.Effect = "List the collection in the Base library. Listing creates no per-project workspace; supported project activation is a separate reviewed action."
 	case personalassistant.FolderGroupPlain:
 		value.Effect = "Create a plain group with a workspace for each selected member. Review the selected names and members before confirmation."
 	default:

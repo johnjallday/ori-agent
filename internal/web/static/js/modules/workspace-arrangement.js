@@ -628,7 +628,7 @@ export function mountArrangementHistory(
     button.disabled = true;
     button.setAttribute('aria-disabled', 'true');
     body.textContent =
-      'Context changed. Reopen saved history from the current conversation or Home.';
+      'Context changed. Reopen saved history from the current conversation or Base.';
   };
   const live = () => isCurrent() && container.isConnected !== false;
   async function act(task, trigger) {
@@ -700,7 +700,7 @@ export function mountArrangementHistory(
     } catch (_) {
       if (isCurrent() && container.isConnected !== false)
         body.textContent =
-          'Saved history is unavailable. Reopen this conversation or Home to try again. Nothing was applied.';
+          'Saved history is unavailable. Reopen this conversation or Base to try again. Nothing was applied.';
     } finally {
       pending = false;
       body.setAttribute('aria-busy', 'false');

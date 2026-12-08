@@ -72,7 +72,7 @@ export function renderHomeChoice(doc, copy, choice, lifecycle) {
     const model = lifecycle.trustModel?.(choice.plugin_disclosure);
     const columns = model?.dashboard?.fileTree?.columns;
     if (columns?.length) {
-      copy.append(make('p', 'Adds a song sheet to your Music Production Home.'));
+      copy.append(make('p', 'Adds a song sheet to your Music Production Base.'));
       const preview = make('div', '', 'music-choice-preview');
       const table = make('table');
       const header = make('tr');

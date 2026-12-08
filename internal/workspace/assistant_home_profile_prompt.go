@@ -68,7 +68,7 @@ func RenderHomeProfilePromptLines(profile *HomeProfile) []string {
 	}
 	title := homeProfilePromptText(profile.DeclaredBy.Title)
 	if title == "" {
-		title = "Home profile"
+		title = "Base profile"
 	}
 	lines = append(lines, fmt.Sprintf("- Detected values are hints. Confirmed values are the owner's instructions. "+
 		"Do not ask the owner for %q when it is confirmed. Never claim a template was applied or a file was read from this list.",

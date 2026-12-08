@@ -245,7 +245,7 @@ async function createGroupedSong(page: Page, request: APIRequestContext, index: 
   const review = creator.locator('#workspaceCreationReviewPanel');
   await expect(review).toContainText('Reaper Song');
   await expect(review).toContainText(`Tempo: ${118 + index} BPM`);
-  await expect(review).toContainText(`existing Home “${HOME_NAME}”`);
+  await expect(review).toContainText(`existing Base “${HOME_NAME}”`);
   await expect(review).toContainText(MANAGER_NAME);
   if (index === 0) await evidence(page, '04-grouped-song-review');
 
@@ -262,7 +262,7 @@ async function createGroupedSong(page: Page, request: APIRequestContext, index: 
   const body = await committed.json();
   expect(body.assistant_station_id).toBe(homeID);
   await expect(review.getByRole('heading', { name: 'Workspace created' })).toBeVisible();
-  await expect(review).toContainText(`Linked to Home “${HOME_NAME}”`);
+  await expect(review).toContainText(`Linked to Base “${HOME_NAME}”`);
   await review.getByRole('button', { name: 'Open workspace', exact: true }).click();
   await page.waitForURL(url => /^\/workspaces\/[^/]+$/.test(url.pathname));
 
@@ -671,7 +671,7 @@ test('a reviewed Home handoff creates one inert child-owned Ticket', async ({ re
     state: 'backlog',
     assignment: 'Unassigned in the child for explicit project-team triage',
     authority_boundary:
-      'Creates one child-owned Ticket only; the Home receives no child tools or project access.'
+      'Creates one child-owned Ticket only; the Base receives no child tools or project access.'
   });
   const receipt = await json(
     await request.post(`/api/workspaces/${homeID}/assistant-program/handoffs/commit`, {
@@ -1006,7 +1006,7 @@ test('REAPER alone creates only an explicit Home-free standalone variant', async
     'Standalone workspace'
   );
   await expect(creator.locator('#workspaceGroupDestinationCard')).toContainText(
-    'No program Home or membership'
+    'No program Base or membership'
   );
   await creator.locator('#wizardNextBtn').click();
   await expect(creator.locator('#wizardStep3')).toBeVisible();
@@ -1015,7 +1015,7 @@ test('REAPER alone creates only an explicit Home-free standalone variant', async
   await creator.locator('#wizardNextBtn').click();
   const review = creator.locator('#workspaceCreationReviewPanel');
   await expect(review).toContainText('Standalone project');
-  await expect(review).toContainText('No Home or program membership');
+  await expect(review).toContainText('No Base or program membership');
   await expect(review).toContainText('Tempo: 127 BPM');
   await evidence(page, '01-standalone-review');
 
@@ -1031,7 +1031,7 @@ test('REAPER alone creates only an explicit Home-free standalone variant', async
   expect(committed.ok(), await committed.text()).toBeTruthy();
   const body = await committed.json();
   await expect(review.getByRole('heading', { name: 'Workspace created' })).toBeVisible();
-  await expect(review).toContainText('Standalone: no Home link was made.');
+  await expect(review).toContainText('Standalone: no Base link was made.');
   await review.getByRole('button', { name: 'Open workspace', exact: true }).click();
   await page.waitForURL(url => /^\/workspaces\/[^/]+$/.test(url.pathname));
 

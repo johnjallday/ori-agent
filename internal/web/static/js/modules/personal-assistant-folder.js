@@ -293,16 +293,16 @@ const SETUP_STOP_COPY = {
   install_failed:
     'A required plugin could not be installed, updated or enabled. Completed work is kept. Review Plugins, then Try again continues from the saved run.',
   home_upgrade_required: (subject, setup) =>
-    `${homeUpgradeSubject(setup?.home_upgrade)} still uses the installed release, so the update was not made. Completed work is kept. Upgrade that Home first; its review shows what changes. Then Continue setup reviews the remaining steps against the upgraded Home.`,
+    `${homeUpgradeSubject(setup?.home_upgrade)} still uses the installed release, so the update was not made. Completed work is kept. Upgrade that Base first; its review shows what changes. Then Continue setup reviews the remaining steps against the upgraded Base.`,
   interrupted: 'Setup was interrupted before it finished.',
   consent_stale:
     'Your shared agent was approved for an older version of this blueprint. Completed work is kept; Continue setup to review staffing yourself.',
   assistant_missing:
-    'The shared agent this Home used is no longer available. Completed work is kept; Continue setup to choose the agent yourself.',
+    'The shared agent this Base used is no longer available. Completed work is kept; Continue setup to choose the agent yourself.',
   // A single song's Home is ready and lists it; its manager suggests opening
   // it, in the Home.
   handoff_ready: (subject, setup) =>
-    `${homeSuggestionLink(setup)?.name || String(setup?.destination?.name || '').trim() || 'Your Home'} is ready and lists ${subject}. ${handoffManager(setup)} suggests opening it there, with its own assistant.`,
+    `${homeSuggestionLink(setup)?.name || String(setup?.destination?.name || '').trim() || 'Your Base'} is ready and lists ${subject}. ${handoffManager(setup)} suggests opening it there, with its own assistant.`,
   failed: 'A step did not finish.'
 };
 
@@ -314,7 +314,7 @@ export function handoffFirstPressLabel(plan) {
   const at = lines.findIndex(line => line?.kind === 'handoff');
   if (at < 0) return '';
   const { home, song } = handoffNames(plan);
-  const homeName = home || 'the Home';
+  const homeName = home || 'the Base';
   const creates = lines.slice(0, at).some(line => line?.kind === 'home' || line?.kind === 'agents');
   return creates || !song ? `Set up ${homeName}` : `Add ${song} to ${homeName}`;
 }
@@ -348,7 +348,7 @@ function goToHomeAction(home) {
 // A collection's run stops in the same ways; only what is already true differs.
 const PORTFOLIO_STOP_COPY = {
   needs_model:
-    'What finished is kept. The Home needs a model before its agents can be added; nothing was listed yet.',
+    'What finished is kept. The Base needs a model before its agents can be added; nothing was listed yet.',
   needs_pick: (subject, setup) => folderPickCopy(subject, setup?.needs_pick_reason)
 };
 
@@ -409,11 +409,11 @@ const SETUP_STOP_ASK = {
   needs_choice: 'choose the project file',
   needs_model: 'set up a model',
   install_failed: 'check a plugin that did not install',
-  home_upgrade_required: 'upgrade its Home first',
+  home_upgrade_required: 'upgrade its Base first',
   interrupted: 'finish setup',
   consent_stale: 'review its shared agent',
   assistant_missing: 'choose its agent',
-  handoff_ready: 'open it in its Home',
+  handoff_ready: 'open it in its Base',
   member_failed: 'continue creating its workspaces',
   failed: 'retry a step that did not finish'
 };
@@ -465,7 +465,7 @@ const PLUGINS_URL = '/plugins';
 // homeUpgradeSubject names the Home a setup waits on, as a sentence starts.
 function homeUpgradeSubject(home) {
   const name = String(home?.name || '').trim();
-  return name ? `Home “${name}”` : 'A Home';
+  return name ? `Base “${name}”` : 'A Base';
 }
 
 // homeUpgradeAction opens the Home's package-upgrade review, which moves every
@@ -476,7 +476,7 @@ function homeUpgradeAction(home) {
   const route = String(home?.route || '').trim();
   return {
     id: 'upgrade-home',
-    label: name ? `Upgrade ${name}` : 'Upgrade the Home',
+    label: name ? `Upgrade ${name}` : 'Upgrade the Base',
     style: 'primary',
     href: HOME_UPGRADE_ROUTE.test(route) ? route : PLUGINS_URL
   };
@@ -643,7 +643,7 @@ const KEPT_NOUNS = {
   member: 'the workspaces',
   workspaces: 'the workspaces',
   group: 'the group',
-  home: 'the Home',
+  home: 'the Base',
   library: 'the library',
   folder: 'the folder link',
   agents: 'the agent',
@@ -785,7 +785,7 @@ function homeUpgradeFirstView(offer, view) {
     ...view,
     question:
       String(offer.setup_unavailable_message || '').trim() ||
-      `${homeUpgradeSubject(home)} still uses an older release of a plugin this setup needs. Upgrade that Home first; then Set up is offered here.`,
+      `${homeUpgradeSubject(home)} still uses an older release of a plugin this setup needs. Upgrade that Base first; then Set up is offered here.`,
     capabilityDetail: '',
     actions: [
       homeUpgradeAction(home),
@@ -1005,7 +1005,7 @@ export function folderSetupDestinationLabel(offer) {
         ? offer.setup.destination || offer.destination
         : offer?.destination || offer?.plan?.destination;
   if (!destination) return '';
-  if (destination.status === 'standalone') return 'Separate project without a parent Home.';
+  if (destination.status === 'standalone') return 'Separate project without a parent Base.';
   const name = String(destination.name || '').trim();
   if (!name || !['existing', 'new'].includes(destination.status)) return '';
   const operation =
@@ -1015,7 +1015,7 @@ export function folderSetupDestinationLabel(offer) {
         ? 'collection in its library'
         : 'separate project';
   const kind =
-    destination.kind === 'project' ? 'Project' : destination.kind === 'group' ? 'Group' : 'Home';
+    destination.kind === 'project' ? 'Project' : destination.kind === 'group' ? 'Group' : 'Base';
   return `Destination: ${destination.status === 'new' ? 'new ' : ''}${kind} “${name}” · ${operation}.`;
 }
 
@@ -1126,7 +1126,7 @@ function capabilityConfirmView(offer, base, subject) {
   let question = portfolio
     ? String(capability.question || `Set up a ${capability.workspace}?`)
     : handoff
-      ? `Set up ${handoffNames(offer.plan).home || 'its Home'} for ${subject}?`
+      ? `Set up ${handoffNames(offer.plan).home || 'its Base'} for ${subject}?`
       : `Set up ${subject} as a ${capability.workspace}?`;
   if (hasPlan) question += ' Here is everything Set up will do:';
   // A hire asks its one question in its own field; this line says what the
@@ -1384,7 +1384,7 @@ export function folderOfferView(offer, options = {}) {
   if (homeTeam && !offer?.setup && homeTeam.state !== 'ready') {
     view.actions = (view.actions || []).map(action =>
       action.oneCard || action.id === 'setup'
-        ? { ...action, disabled: true, label: 'Choose the Home team first' }
+        ? { ...action, disabled: true, label: 'Choose the Base team first' }
         : action
     );
   }
@@ -1561,7 +1561,7 @@ function folderOfferViewWithoutLead(offer, options = {}) {
       question: repairable
         ? offer.prerequisites_available
           ? 'Install the required Ori plugins below. Each has its own review and confirmation. This does not create a workspace or start an agent; your folder and draft stay here.'
-          : 'The required Home is not ready. Open Guided Setup in a separate tab to review its prerequisites, then return and check again. Opening it does not confirm installation or folder setup. Your draft stays here.'
+          : 'The required Base is not ready. Open Guided Setup in a separate tab to review its prerequisites, then return and check again. Opening it does not confirm installation or folder setup. Your draft stays here.'
         : `${destination ? `${destination} ` : ''}${
             offer.destination_status === 'changed'
               ? 'The reviewed destination has changed.'
@@ -1609,8 +1609,8 @@ function folderOfferViewWithoutLead(offer, options = {}) {
   if (view.visible && !structured && !view.setup && !view.plan && offer.setup_unavailable_reason) {
     const reasons = {
       integration_unavailable: 'integration readiness could not be verified',
-      home_provider_unavailable: 'Home-provider readiness could not be verified',
-      home_upgrade_required: 'a Home must be upgraded from its own page first',
+      home_provider_unavailable: 'Base-provider readiness could not be verified',
+      home_upgrade_required: 'a Base must be upgraded from its own page first',
       destination_unavailable: 'the destination could not be verified',
       setup_unavailable: 'its prerequisites could not be verified'
     };
@@ -2325,7 +2325,7 @@ export function folderLandingRoute(homeID, fallbackRoute, toSetUp) {
 export function homeWaitingNote(homeName, toSetUp) {
   const count = typeof toSetUp === 'number' && Number.isInteger(toSetUp) ? toSetUp : 0;
   if (count < 1) return '';
-  const name = String(homeName || '').trim() || 'your Home';
+  const name = String(homeName || '').trim() || 'your Base';
   return `${plural(count, 'project')} to set up. Put them on the map and each becomes its own workspace in ${name}; nothing in the folder changes.`;
 }
 
@@ -2898,7 +2898,7 @@ function homeReceiptView(offer) {
   const home = rows.find(row => row?.kind === 'home');
   const route = String(home?.route || '').trim();
   if (!home || !HOME_RECEIPT_ROUTE.test(route)) return { visible: false };
-  const homeName = String(home.name || '').trim() || 'your Home';
+  const homeName = String(home.name || '').trim() || 'your Base';
   // The Home's workspace ID, read from the server's outcome, never from the route.
   const homeID = String(offer?.outcome?.workspace_id || '').trim();
   return {
@@ -2939,8 +2939,8 @@ export function folderOutcomeNote(offer) {
         return 'Your group and its workspaces are ready. Nothing in the folder was moved or changed.';
       if (offer?.outcome?.kind === 'home') {
         return offer.outcome.existing
-          ? 'Your Music Production Home has this collection waiting in its library. Nothing was moved, linked, or scanned.'
-          : 'Music Production Home is ready. Your project folders were not moved or linked.';
+          ? 'Your Music Production Base has this collection waiting in its library. Nothing was moved, linked, or scanned.'
+          : 'Music Production Base is ready. Your project folders were not moved or linked.';
       }
       if (offer?.outcome?.kind === 'tidy') {
         return (
@@ -3108,7 +3108,7 @@ const RECEIPT_LABELS = {
   agent: ['Agent', '●'],
   task: ['First ticket', '✓'],
   batch: ['First batch', '▦'],
-  home: ['Home', '⌂'],
+  home: ['Base', '⌂'],
   library: ['Library', '☰'],
   assistant: ['Shared assistant', '●'],
   profile: ['Profile', '◎']
@@ -3343,7 +3343,7 @@ async function openRecentSong(song, selectedFile = '') {
     }
     runSongs.choices = null;
     runSongs.message = '';
-    runSongs.error = `${song.name} is ready. Open the Home library to open it.`;
+    runSongs.error = `${song.name} is ready. Open the Base library to open it.`;
   } catch (error) {
     if (!active()) return;
     const files = libraryOpenChoices(error);
@@ -3352,7 +3352,7 @@ async function openRecentSong(song, selectedFile = '') {
       runSongs.message = `${song.name} has more than one project file. Choose the one to open.`;
     } else {
       runSongs.message = '';
-      runSongs.error = `${song.name} could not be opened. Review it in the Home library.`;
+      runSongs.error = `${song.name} could not be opened. Review it in the Base library.`;
     }
   } finally {
     if (!navigating && ownsRequest()) {
@@ -4434,7 +4434,7 @@ function renderOffer(place) {
       const home = document.createElement('a');
       home.className = 'btn btn-sm btn-outline-secondary';
       home.href = receipt.homeRoute;
-      home.textContent = 'Review this link in the Home library';
+      home.textContent = 'Review this link in the Base library';
       els.actions.append(home);
     }
     if (rebuild && showView) {
@@ -5243,8 +5243,8 @@ function renderMusicSetupEntry(place) {
   musicSummary.firstElementChild.textContent = accepted
     ? `${name} · Setup status and saved results. Closing the review does not undo accepted work.`
     : musicSetupNeedsConfirmation(state.offer)
-      ? `${name} · Review its music setup before confirming. No Home or project is created by opening the review.`
-      : `${name} · Review the available setup options. Opening the review changes no Home or project.`;
+      ? `${name} · Review its music setup before confirming. No Base or project is created by opening the review.`
+      : `${name} · Review the available setup options. Opening the review changes no Base or project.`;
   musicSummary.querySelector('button').textContent = accepted
     ? 'View setup status'
     : 'Review setup';
@@ -5301,7 +5301,7 @@ async function navigateFolderHomeMap(homeID, action) {
     const payload = await response.json();
     if (!current()) return;
     if (!response.ok || folderHomeMapTarget(payload?.folder_digest?.offer) !== homeID)
-      throw new Error('The original Home is no longer available. Nothing was moved.');
+      throw new Error('The original Base is no longer available. Nothing was moved.');
     // Navigation deliberately ends this editor lifetime. A reload never claims
     // to retain a source draft or a candidate; only explicit Map movement follows.
     // Persist the drawer as closed, so navigation does not restore it over the
@@ -5503,13 +5503,13 @@ function renderSourceCreationReview() {
       subjectKind: review.home ? 'group' : undefined,
       resultTitle: review.home
         ? review.result
-          ? 'Home ready'
-          : 'Checking Home setup'
+          ? 'Base ready'
+          : 'Checking Base setup'
         : review.existing
           ? 'Existing workspace prepared'
           : undefined,
       openLabel: review.home
-        ? `Go to ${review.result?.name || 'Music Production Home'}`
+        ? `Go to ${review.result?.name || 'Music Production Base'}`
         : undefined,
       canShowOnMap: Boolean(review.home && review.result?.id),
       canMoveGroup: Boolean(review.home && review.result?.id),
@@ -5546,15 +5546,15 @@ function renderSourceCreationReview() {
   const firstPress = handoffFirstPressLabel(offer.plan);
   if (firstPress) review.actionLabel = firstPress;
   if (review.home) {
-    review.actionLabel = 'Set up Home';
-    projection.destination = `${offer.plan.destination.status === 'new' ? 'New' : 'Existing'} Home: ${offer.plan.destination.name}. Position changes no membership or access.`;
+    review.actionLabel = 'Set up Base';
+    projection.destination = `${offer.plan.destination.status === 'new' ? 'New' : 'Existing'} Base: ${offer.plan.destination.name}. Position changes no membership or access.`;
     const handoffAt = offer.plan.lines.findIndex(line => line.kind === 'handoff');
     const hireRow = projection.rows.find(row => row.kind === 'project-hire');
     if (handoffAt >= 0 && offer.plan.hire && hireRow) {
       // This is the deferred song's hire, not the Home's Portfolio Manager.
       hireRow.label = `Later project · ${hireRow.label}`;
       hireRow.detail +=
-        ' Assigned only when you explicitly open the project, not by this Home setup.';
+        ' Assigned only when you explicitly open the project, not by this Base setup.';
     }
     projection.facts = projection.facts.map((fact, index) => ({
       ...fact,
@@ -5564,8 +5564,8 @@ function renderSourceCreationReview() {
           : `This press · ${fact.label}`
     }));
     projection.later = handoffLineParts(offer.plan.lines)
-      ? 'The Portfolio Manager offers Open later. This press sets up the Home and lists the song; it does not open its workspace or start its ticket.'
-      : 'Library entries are not opened project workspaces. Open each project separately from the Home when you choose.';
+      ? 'The Portfolio Manager offers Open later. This press sets up the Base and lists the song; it does not open its workspace or start its ticket.'
+      : 'Library entries are not opened project workspaces. Open each project separately from the Base when you choose.';
   }
   review.panel.update({
     ...projection,
@@ -5587,7 +5587,7 @@ function renderSourceCreationReview() {
     placeLabel: review.home ? 'Place & set up on map' : undefined,
     title: review.home ? `Review ${offer.plan.destination.name}` : undefined,
     note: musicSetupOffer(offer)
-      ? 'Home identity and roles are fixed by this plan. Closing does not undo separately approved plugin changes.'
+      ? 'Base identity and roles are fixed by this plan. Closing does not undo separately approved plugin changes.'
       : undefined,
     canChangeBlueprint: false,
     detailsLabel: musicSetupOffer(offer)
@@ -5617,7 +5617,7 @@ async function readHomePlacementAuthority(review) {
     `${DIGEST_ENDPOINT}?offer_id=${encodeURIComponent(review.offerID)}`,
     { cache: 'no-store' }
   );
-  if (!response.ok) throw new Error('The Home could not be checked. No position was saved.');
+  if (!response.ok) throw new Error('The Base could not be checked. No position was saved.');
   const payload = await response.json();
   const home = sourceHomePlacementResult(payload?.folder_digest?.offer, review);
   if (
@@ -5628,7 +5628,7 @@ async function readHomePlacementAuthority(review) {
     home.layout_subject_new !== true
   ) {
     const error = new Error(
-      'The original Home no longer has verified placement authority. Read its saved status; no work was repeated.'
+      'The original Base no longer has verified placement authority. Read its saved status; no work was repeated.'
     );
     error.authorityLost = true;
     throw error;
@@ -5650,12 +5650,12 @@ async function retrySourceHomePosition(review) {
       refreshed !== true ||
       !(await map?.refreshLayout?.({ current: () => sourceReviewCurrent(review) }))
     )
-      throw new Error('Current map data is unavailable. The Home is kept; no position was saved.');
+      throw new Error('Current map data is unavailable. The Base is kept; no position was saved.');
     if (!sourceReviewCurrent(review)) return;
     const saved = map.getLayoutState().positions[review.result.id];
     if (saved && !sameSourcePoint(saved, review.candidate))
       throw new Error(
-        'The Home already has a different saved position. Use Move group to change it explicitly.'
+        'The Base already has a different saved position. Use Move group to change it explicitly.'
       );
     // A lost layout acknowledgement is observed, not written again.
     review.positionFailed =
@@ -5663,7 +5663,7 @@ async function retrySourceHomePosition(review) {
       (await map.retryPlacement(review.result.id, review.candidate, { kind: 'group' })) !== true;
     if (!sourceReviewCurrent(review)) return;
     review.message = review.positionFailed
-      ? 'The requested point is not available. The Home is kept. Use Move group; no setup work was repeated.'
+      ? 'The requested point is not available. The Base is kept. Use Move group; no setup work was repeated.'
       : 'The requested position is saved. No setup work was repeated.';
   } catch (error) {
     if (!sourceReviewCurrent(review)) return;
@@ -5867,7 +5867,7 @@ async function observeSourceCreationResult(review) {
   review.observing = true;
   try {
     if (review.home && (home?.state !== 'ready' || !home.home_id))
-      throw new Error('Home phase is not verified ready');
+      throw new Error('Base phase is not verified ready');
     const id = review.home ? home.home_id : outcome?.workspace_id;
     const response = await fetch(`/api/workspaces/${encodeURIComponent(id)}`, {
       cache: 'no-store'
@@ -5931,11 +5931,11 @@ async function observeSourceCreationResult(review) {
       review.positionFailed = result?.saved !== true;
     }
     review.message = review.positionFailed
-      ? `${review.home ? 'Home' : 'Workspace'} verified; requested position not saved. Automatic layout remains. Retry position only.`
+      ? `${review.home ? 'Base' : 'Workspace'} verified; requested position not saved. Automatic layout remains. Retry position only.`
       : review.positionUnproven
         ? 'Canonical source outcome verified. This setup does not prove the workspace is new here, so its requested position was not applied; automatic layout keeps it. No work was repeated.'
         : review.home
-          ? `${review.existing ? 'Existing Home kept in place.' : 'Home setup verified.'} Library entries are not project buildings. Open a project separately from the Home; no project was opened by placement.`
+          ? `${review.existing ? 'Existing Base kept in place.' : 'Base setup verified.'} Library entries are not project buildings. Open a project separately from the Base; no project was opened by placement.`
           : 'Canonical source outcome and current membership verified. No work was repeated.';
   } catch (error) {
     if (sourceReviewCurrent(review)) {
@@ -5972,7 +5972,7 @@ function presentSourceOutcome(review, { stopped = false } = {}) {
   transition.accept(handle);
   transition.settle(handle);
   review.onMap = false;
-  const kind = review.home ? 'Home' : 'Workspace';
+  const kind = review.home ? 'Base' : 'Workspace';
   const act = intent => async () => {
     await actOnSourceCreationReview(review, intent);
     if (sourceReviewCurrent(review) && transition.isCurrent(handle))
@@ -6637,7 +6637,7 @@ async function startExistingHomeCollection(offer) {
     if (result.payload?.needs_pick) showOfferFailure(result.payload);
     else
       showError(
-        'Your Music Production Home could not be read right now, so nothing was added. Open the Home and use Add folder there.'
+        'Your Music Production Base could not be read right now, so nothing was added. Open the Base and use Add folder there.'
       );
     return;
   }
@@ -6656,22 +6656,22 @@ async function startPortfolioSetup(offer) {
     });
     const body = await readJSON(response);
     if (!response.ok) {
-      throw new Error(body?.error || body?.message || 'The Home provider is unavailable.');
+      throw new Error(body?.error || body?.message || 'The Base provider is unavailable.');
     }
     return body.home_provider;
   };
   let provider = await post({});
   if (!current()) return;
-  if (!provider?.plugin_id) throw new Error('The reviewed Home provider is unavailable.');
+  if (!provider?.plugin_id) throw new Error('The reviewed Base provider is unavailable.');
   if (!provider.ready) {
     const disclosure = provider.disclosure || {};
     const action = portfolioProviderAction(provider);
     const parts = [
-      `Set up Music Production Home: ${action}?`,
+      `Set up Music Production Base: ${action}?`,
       `Plugin: ${provider.plugin_id} ${provider.version || ''}`,
       provider.source ? `Reviewed source: ${provider.source}` : '',
       (disclosure.AssistantProgramHomes || []).length
-        ? `Homes: ${disclosure.AssistantProgramHomes.join(', ')}`
+        ? `Bases: ${disclosure.AssistantProgramHomes.join(', ')}`
         : '',
       (disclosure.Skills || []).length ? `Skills: ${disclosure.Skills.join(', ')}` : '',
       'Only the reviewed provider is installed; project integrations and the native music apps are not installed.'
@@ -6679,44 +6679,44 @@ async function startPortfolioSetup(offer) {
     if (!window.confirm(parts.join('\n'))) return;
     provider = await post({ confirm: true, reviewed_version: provider.version });
     if (!current()) return;
-    if (!provider?.ready) throw new Error('The Home provider could not be enabled.');
+    if (!provider?.ready) throw new Error('The Base provider could not be enabled.');
   }
   const response = await fetch('/api/workspaces/group-templates', {
     headers: { Accept: 'application/json' }
   });
   const payload = await readJSON(response);
   if (!current()) return;
-  if (!response.ok) throw new Error('The Home setup templates are unavailable.');
+  if (!response.ok) throw new Error('The Base setup templates are unavailable.');
   const matches = (payload?.group_templates || []).filter(
     item => item.kind === 'managed_home' && item.provider?.plugin_id === provider.plugin_id
   );
-  if (matches.length !== 1) throw new Error('The reviewed Home template is missing or ambiguous.');
+  if (matches.length !== 1) throw new Error('The reviewed Base template is missing or ambiguous.');
   const template = matches[0];
   if (template.home?.state === 'exists' && template.home.workspace_id) {
     const result = await postOffer(offer.id, 'resolve', { home_id: template.home.workspace_id });
     if (!current()) return;
     if (!result.ok)
-      throw new Error('That Home was not created for this offer. Pick another collection.');
+      throw new Error('That Base was not created for this offer. Pick another collection.');
     render();
     continuePortfolioToLibrary(result.payload?.offer);
     return;
   }
   if (template.availability?.state !== 'creatable')
-    throw new Error('This Home cannot be prepared right now.');
+    throw new Error('This Base cannot be prepared right now.');
   const manager = window.sessionManager;
   const picker = window.GroupTemplateCreator;
   if (!manager?.showAddWorkspaceModal || !picker?.select)
-    throw new Error('The Home creator is unavailable.');
+    throw new Error('The Base creator is unavailable.');
   manager.showAddWorkspaceModal({
     kind: 'group',
     entryPoint: 'folder_digest_portfolio',
-    drafts: { group: { name: template.proposed_group_name || 'Music Production Home' } },
+    drafts: { group: { name: template.proposed_group_name || 'Music Production Base' } },
     onCreated: async ({ groupId }) => {
       const result = await postOffer(offer.id, 'resolve', { home_id: groupId });
       if (!current()) return;
       if (!result.ok)
         throw new Error(
-          'The Home was built, but its folder offer is still open. Continue setup to reconcile it.'
+          'The Base was built, but its folder offer is still open. Continue setup to reconcile it.'
         );
       render();
       // Returned, not navigated: the creator still staffs and navigates after
@@ -6731,7 +6731,7 @@ async function startPortfolioSetup(offer) {
   }
   if (!current()) return;
   if (manager.workspaceCreatorContext !== context || !picker.select(manager, template.id)) {
-    throw new Error('The exact Home template could not be selected. Nothing was created.');
+    throw new Error('The exact Base template could not be selected. Nothing was created.');
   }
 }
 
@@ -7385,7 +7385,7 @@ async function reviewFolderHomeStaffing(input, { signal } = {}) {
   const generation = state.reviewGeneration;
   const current = () => generation === state.reviewGeneration && state.offer?.id === offerID;
   if (!offerID || state.busy || input.action === 'prepare_staffing')
-    throw new Error('Reopen the current Home review before choosing its team.');
+    throw new Error('Reopen the current Base review before choosing its team.');
   const mutation = input.action !== 'recommend_staffing';
   if (mutation) {
     state.busy = true;
@@ -7408,7 +7408,7 @@ async function reviewFolderHomeStaffing(input, { signal } = {}) {
       if (current() && refreshed?.folder_digest?.offer?.id === offerID)
         state.offer = refreshed.folder_digest.offer;
       throw new Error(
-        payload?.error || 'The Home team changed. Check the current review and try again.'
+        payload?.error || 'The Base team changed. Check the current review and try again.'
       );
     }
     render();

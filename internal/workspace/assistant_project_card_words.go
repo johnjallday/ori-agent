@@ -115,7 +115,7 @@ func (w *ProjectCardWords) PromptNoun() (string, string) {
 // declares (PRD #792 FR9). Words are package display data, quoted.
 func RenderProjectCardWordsPromptLines(w *ProjectCardWords) []string {
 	noun, plural := w.PromptNoun()
-	lines := []string{fmt.Sprintf("- One project of this Home is called a %q (plural %q).", noun, plural)}
+	lines := []string{fmt.Sprintf("- One project of this Base is called a %q (plural %q).", noun, plural)}
 	if !w.Valid() {
 		return lines
 	}

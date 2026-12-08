@@ -587,7 +587,7 @@ func (h *Handler) restoreWorkspace(w http.ResponseWriter, r *http.Request, id st
 		if reviewed {
 			list, ok := raw.([]any)
 			if !ok {
-				_ = orihttp.RespondConflict(w, "Invalid Home restore record")
+				_ = orihttp.RespondConflict(w, "Invalid Base restore record")
 				return
 			}
 			for _, entry := range list {
@@ -610,7 +610,7 @@ func (h *Handler) restoreWorkspace(w http.ResponseWriter, r *http.Request, id st
 			}
 		}
 		if len(members) != 0 {
-			_ = orihttp.RespondConflict(w, "Nested workspaces changed since this Home moved to Trash")
+			_ = orihttp.RespondConflict(w, "Nested workspaces changed since this Base moved to Trash")
 			return
 		}
 	}
@@ -662,7 +662,7 @@ func (h *Handler) restoreWorkspace(w http.ResponseWriter, r *http.Request, id st
 	if reviewed {
 		if err := session.NewSQLiteStore(h.store.DB()).RestoreReviewedHomeRows(ctx, ws, restoreCandidates[1:]); err != nil {
 			logger.Error("Failed to reactivate reviewed Home and members", logger.Fields{"id": id, "error": err})
-			_ = orihttp.RespondInternalError(w, "Failed to restore Home and nested workspaces")
+			_ = orihttp.RespondInternalError(w, "Failed to restore Base and nested workspaces")
 			return
 		}
 	}

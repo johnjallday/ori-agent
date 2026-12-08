@@ -26,9 +26,9 @@ var (
 	// 404 without saying which part failed.
 	ErrNotFound = errors.New("home profile not found")
 	// ErrNotDeclared means the Home's installed package declares no profile.
-	ErrNotDeclared = errors.New("this Home's package declares no profile")
+	ErrNotDeclared = errors.New("this Base's package declares no profile")
 	// ErrReadOnly means the Home's provider is unavailable for changes.
-	ErrReadOnly = errors.New("the Home provider is unavailable for changes")
+	ErrReadOnly = errors.New("the Base provider is unavailable for changes")
 	// ErrChanged means the write named a revision that is no longer current.
 	ErrChanged = errors.New("home profile changed")
 	// ErrInvalid means the request itself is unacceptable: an application that
@@ -229,7 +229,7 @@ func (s *Service) write(ownerID, homeID, requestID, action string, ifRevision *i
 			return ErrNotFound
 		}
 		if providerTie(home) != tie {
-			return fmt.Errorf("%w: the Home's package changed", ErrChanged)
+			return fmt.Errorf("%w: the Base's package changed", ErrChanged)
 		}
 		if !isDeclared {
 			return ErrNotDeclared

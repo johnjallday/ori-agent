@@ -158,7 +158,7 @@ func TestFolderStructureAdjustment_ADeclinedDomainLeavesEveryChoiceInAConversati
 	// Choosing to list the collection in the Home is an explicit yes to it.
 	library, err := rootStructure(t, service, observation.ID, &FolderStructureAdjustment{GroupType: FolderGroupLibrary})
 	if err != nil || library.Validate() != nil || library.Group.Type != FolderGroupLibrary ||
-		library.Group.Name != "Music Production Home" || library.Group.Availability != "" || library.ProposesWorkspaces() {
+		library.Group.Name != "Music Production Base" || library.Group.Availability != "" || library.ProposesWorkspaces() {
 		t.Fatalf("library choice: %+v, %v", library, err)
 	}
 	// A workspace per folder inside the Home is the Home's own doing, one
@@ -166,7 +166,7 @@ func TestFolderStructureAdjustment_ADeclinedDomainLeavesEveryChoiceInAConversati
 	// rather than promised.
 	if _, err := rootStructure(t, service, observation.ID, &FolderStructureAdjustment{GroupType: FolderGroupHome}); !errors.Is(err, ErrFolderStructureAdjustment) ||
 		!strings.Contains(err.Error(), "is not available yet") {
-		t.Fatalf("a Home with a workspace per folder: %v", err)
+		t.Fatalf("a Base with a workspace per folder: %v", err)
 	}
 	// And a plain group can still be chosen over the Home.
 	plain, err := rootStructure(t, service, observation.ID, &FolderStructureAdjustment{GroupType: FolderGroupPlain})

@@ -397,7 +397,7 @@ func reviewStoppedControls(setup *personalassistant.FolderSetupView) []string {
 	case personalassistant.FolderStopNeedsModel:
 		return []string{"Set up a model", "Try again", continueSetup}
 	case personalassistant.FolderStopHomeUpgrade:
-		upgrade := "Upgrade the Home"
+		upgrade := "Upgrade the Base"
 		if setup.HomeUpgrade != nil {
 			if name := workspaceContextText(setup.HomeUpgrade.Name, 80); name != "" {
 				upgrade = "Upgrade " + name

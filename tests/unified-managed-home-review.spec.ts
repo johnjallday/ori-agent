@@ -179,7 +179,7 @@ test(`managed Home ${map ? 'map frame' : 'automatic'}${lost ? ' with lost real d
     const confirm = page.locator('[data-ws-map-placement-confirm]');
     await canvas.focus();
     for (let n = 0; n < 30 && !(await confirm.isEnabled()); n++) await canvas.press('ArrowDown');
-    await expect(confirm).toHaveText('Create & staff Home here');
+    await expect(confirm).toHaveText('Create & staff Base here');
     await expect(confirm).toBeEnabled();
     candidate = await frame.evaluate(element => ({
       x: Number.parseFloat((element as HTMLElement).style.left),

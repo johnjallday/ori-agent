@@ -130,7 +130,7 @@ func TestPremise_AskedForAPortfolioAndSetUpWaitsOnIt(t *testing.T) {
 	if p.NothingYet != "Nothing is installed or created until you approve the plan." {
 		t.Fatalf("nothing yet = %q", p.NothingYet)
 	}
-	if p.Outcome != "I'll plan a Music Production Home for Ori Music Demo: a card for each song, and agents to keep track of them." {
+	if p.Outcome != "I'll plan a Music Production Base for Ori Music Demo: a card for each song, and agents to keep track of them." {
 		t.Fatalf("outcome = %q", p.Outcome)
 	}
 	if strings.Contains(p.Outcome, "group") {
@@ -383,6 +383,22 @@ func TestPremiseOutcome_AnotherKindReadsRight(t *testing.T) {
 	}
 	if got := premiseOutcome(&rec, BuildPlan(rec, []string{folderlook.HandleGroup})); got != "I'll plan turning Albums into a group: a workspace for each manuscript." {
 		t.Fatalf("group outcome = %q", got)
+	}
+}
+
+// The kind word drops the Base word from Ori's own name for it and the Home
+// word that plugin text still uses, so both read as the same kind.
+func TestPremiseKind_DropsTheBaseOrHomeWord(t *testing.T) {
+	for name, want := range map[string]string{
+		"Music Production Base": "music production",
+		"Music Production Home": "music production",
+		"Writing Home":          "writing",
+		"Base":                  "project",
+		"":                      "project",
+	} {
+		if got := premiseKind(name); got != want {
+			t.Errorf("premiseKind(%q) = %q, want %q", name, got, want)
+		}
 	}
 }
 

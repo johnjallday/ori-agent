@@ -339,7 +339,7 @@ test('a withdrawn or changed Home plan returns to source review without stale te
   }
 });
 
-test('Home identity is not the source song name and its later goal is not a Home purpose', async () => {
+test('Base identity is not the source song name and its later goal is not a Base purpose', async () => {
   const c = controller();
   await c.startOneCardSetup({});
   c.state.workspaceName = 'The source song';
@@ -364,12 +364,12 @@ test('Home identity is not the source song name and its later goal is not a Home
   assert.equal(view.canEditGoal, false);
   c.state.offer.plan.brief_default = '';
   c.renderSourceCreationReview();
-  assert.equal(view.showGoal, false, 'a collection does not invent an empty Home-purpose question');
+  assert.equal(view.showGoal, false, 'a collection does not invent an empty Base-purpose question');
   c.state.offer.plan.lines = [{ kind: 'handoff', name: 'Open later' }];
   c.state.offer.plan.hire = { role_label: 'REAPER Assistant', mode: 'create' };
   c.renderSourceCreationReview();
   assert.equal(view.rows[0].label, 'Later project · REAPER Assistant');
-  assert.match(view.rows[0].detail, /not by this Home setup/);
+  assert.match(view.rows[0].detail, /not by this Base setup/);
   c.state.offer.plan.home_staffing = {
     roles: [{ role_id: 'manager', label: 'Portfolio Manager' }],
     choices: [
@@ -383,10 +383,10 @@ test('Home identity is not the source song name and its later goal is not a Home
     ]
   };
   c.renderSourceCreationReview();
-  assert.equal(view.rows[0].label, 'Home · Portfolio Manager');
+  assert.equal(view.rows[0].label, 'Base · Portfolio Manager');
   assert.doesNotMatch(view.rows[0].detail, /Assigned only when you explicitly open/);
   assert.equal(view.rows[1].label, 'Later project · REAPER Assistant');
-  assert.match(view.rows[1].detail, /not by this Home setup/);
+  assert.match(view.rows[1].detail, /not by this Base setup/);
 });
 
 test('enter, hover and Back retain review and candidate with no domain effects; final gesture dispatches once', async () => {

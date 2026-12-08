@@ -736,13 +736,13 @@ func (h *Handler) folderHomeQuery(w http.ResponseWriter, r *http.Request) (userI
 	query := r.URL.Query()
 	for key := range query {
 		if key != "home_id" {
-			orihttp.BadRequest(w, "Only a Home id is accepted")
+			orihttp.BadRequest(w, "Only a Base id is accepted")
 			return "", "", false
 		}
 	}
 	homeID = strings.TrimSpace(query.Get("home_id"))
 	if homeID == "" || len(homeID) > 128 {
-		orihttp.BadRequest(w, "A Home id is required")
+		orihttp.BadRequest(w, "A Base id is required")
 		return "", "", false
 	}
 	userID, ok = h.currentUserID(w, r)
@@ -799,7 +799,7 @@ func (h *Handler) SetupFolderHomeProvider(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if h == nil || h.folderDigest == nil || h.folderHomeProvider == nil {
-		orihttp.ServiceUnavailable(w, "Home setup is unavailable")
+		orihttp.ServiceUnavailable(w, "Base setup is unavailable")
 		return
 	}
 	var req folderHomeProviderRequest
@@ -830,14 +830,14 @@ func (h *Handler) SetupFolderHomeProvider(w http.ResponseWriter, r *http.Request
 		// A Home is pinned to the installed release: it is upgraded from that
 		// Home's page, which moves its projects and agents with it.
 		_ = orihttp.RespondAPIError(w, http.StatusConflict, orihttp.NewAPIError("home_upgrade_required",
-			"Your Home uses the installed release. Upgrade it from that Home first, then continue here.",
+			"Your Base uses the installed release. Upgrade it from that Base first, then continue here.",
 		).WithDetails(map[string]string{"home_name": homeUpgrade.HomeName, "home_path": homeUpgrade.HomePath}))
 		return
 	}
 	if errors.Is(err, personalassistant.ErrFolderOutcomeUnavailable) {
 		// The usual sentence for this error is about linking a folder; here it is
 		// the Home's provider that cannot be used.
-		orihttp.ServiceUnavailable(w, "The Home provider is unavailable right now")
+		orihttp.ServiceUnavailable(w, "The Base provider is unavailable right now")
 		return
 	}
 	if err != nil {
@@ -882,7 +882,7 @@ func (h *Handler) ResolveFolderDigest(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if proofs != 1 {
-		orihttp.BadRequest(w, "Provide one workspace, Home, or journey run")
+		orihttp.BadRequest(w, "Provide one workspace, Base, or journey run")
 		return
 	}
 	userID, ok := h.currentUserID(w, r)

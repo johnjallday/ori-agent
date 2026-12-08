@@ -161,13 +161,13 @@ func TestTheProjectListScreenIsGrantedAndDisclosed(t *testing.T) {
 	}
 	list := disclosure.Screens[1]
 	if list.ID != workspacedashboard.ScreenHomeProjectList || list.Label != "The project list" ||
-		!strings.Contains(list.Detail, "On this plugin's own Home, the page's tab takes the place of Ori's own button for that list") {
+		!strings.Contains(list.Detail, "On this plugin's own Base, the page's tab takes the place of Ori's own button for that list") {
 		t.Fatalf("list disclosure = %+v", list)
 	}
 	report := TrustReport{Name: "dashboard-demo", Dashboard: disclosure}.String()
 	for _, line := range []string{
-		"      - A project — on a Home: Ori's own screen for the project you pick on the page\n",
-		"      - The project list — on a Home: Ori's own list of its projects, when you ask for it on the page. On this plugin's own Home, the page's tab takes the place of Ori's own button for that list\n",
+		"      - A project — on a Base: Ori's own screen for the project you pick on the page\n",
+		"      - The project list — on a Base: Ori's own list of its projects, when you ask for it on the page. On this plugin's own Base, the page's tab takes the place of Ori's own button for that list\n",
 		"      " + DashboardScreensNotice + "\n",
 	} {
 		if !strings.Contains(report, line) {
@@ -328,7 +328,7 @@ func TestDashboardScreenIsGrantedAndDisclosed(t *testing.T) {
 	report := TrustReport{Name: "dashboard-demo", Dashboard: disclosure}.String()
 	for _, line := range []string{
 		"    " + DashboardScreensHeading + ":\n",
-		"      - A project — on a Home: Ori's own screen for the project you pick on the page\n",
+		"      - A project — on a Base: Ori's own screen for the project you pick on the page\n",
 		"      " + DashboardScreensNotice + "\n",
 	} {
 		if !strings.Contains(report, line) {

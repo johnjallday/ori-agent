@@ -22,7 +22,7 @@ type HomeProfileFactsRef struct {
 // ErrHomeProfileFactsUnavailable means the installed plugin has no usable
 // facts operation right now: it declares none, it is disabled, or its service
 // artifact is not available on this computer.
-var ErrHomeProfileFactsUnavailable = errors.New("plugin has no Home profile facts operation")
+var ErrHomeProfileFactsUnavailable = errors.New("plugin has no Base profile facts operation")
 
 // validateHomeProfileFacts requires the reference to name a declared service
 // and one of its read-only operations. A facts read never changes anything, so

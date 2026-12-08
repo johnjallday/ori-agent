@@ -1398,7 +1398,7 @@ function renderAction(doc, action, now, faceForAction = null) {
       'span',
       'folder-agent-card__action-name',
       receipt
-        ? action.progress === 'Already in your Home' && action.agentName
+        ? action.progress === 'Already in your Base' && action.agentName
           ? `${action.agentName} · ${action.progress}`
           : action.progress
         : action.name
@@ -1880,7 +1880,7 @@ function renderShelfPicture(doc, shelf) {
   name.append(glyph(doc, SHAPE_ICONS.home, 15), el(doc, 'span', '', shelf.home));
   head.append(
     name,
-    el(doc, 'span', 'folder-agent-card__group-label', shelf.isNew ? 'New Home' : 'Your Home')
+    el(doc, 'span', 'folder-agent-card__group-label', shelf.isNew ? 'New Base' : 'Your Base')
   );
   const row = el(doc, 'span', 'folder-agent-card__shelf-row');
   const folder = el(doc, 'span', 'folder-agent-card__shelf-folder');
@@ -2464,7 +2464,7 @@ function renderPlan(
         doc,
         'p',
         '',
-        `The Home gets access to ${view?.folder || 'this folder'} and lists it one level down. These choices limit only the deeper listings in this setup; existing access and shelf entries stay unchanged.`
+        `The Base gets access to ${view?.folder || 'this folder'} and lists it one level down. These choices limit only the deeper listings in this setup; existing access and shelf entries stay unchanged.`
       )
     );
     for (const branch of plan.branches) {
@@ -2884,7 +2884,7 @@ function learningStopActions(doc, learning, onAction, homeRoute) {
         link('Review the update', `${homeRoute}/assistant?upgrade=review`);
       break;
     case 'open_switch':
-      if (homeRoute) link("Open the Home's switch", homeRoute);
+      if (homeRoute) link("Open the Base's switch", homeRoute);
       break;
     case 'retry':
       retry();
@@ -3186,8 +3186,8 @@ export function renderFolderAgentReport(
       'h3',
       '',
       existing
-        ? 'Add this folder to your Music Production Home?'
-        : 'Make this workspace your Music Production Home?'
+        ? 'Add this folder to your Music Production Base?'
+        : 'Make this workspace your Music Production Base?'
     );
     title.tabIndex = -1;
     const copy = el(doc, 'div', 'folder-agent-card__home-copy');
@@ -3241,11 +3241,11 @@ export function renderFolderAgentReport(
         fetchImpl
       );
       if (!ok)
-        throw new Error(payload?.error || 'Home setup could not be verified. Review it again.');
+        throw new Error(payload?.error || 'Base setup could not be verified. Review it again.');
       actions.replaceChildren();
       copy.replaceChildren();
       status.textContent = '';
-      title.textContent = payload.title || 'Music Production Home';
+      title.textContent = payload.title || 'Music Production Base';
       let picks = null;
       try {
         picks = renderHomeChoice(doc, copy, payload, cardWindow(doc)?.PluginLifecycle);
@@ -3275,7 +3275,7 @@ export function renderFolderAgentReport(
           win?.location.assign(payload.route);
           return;
         }
-        const link = el(doc, 'a', 'btn btn-primary btn-sm', 'Open Home');
+        const link = el(doc, 'a', 'btn btn-primary btn-sm', 'Open Base');
         link.href = payload.route;
         actions.append(link);
       }
@@ -3323,7 +3323,7 @@ export function renderFolderAgentReport(
         'p',
         '',
         existing
-          ? `Review adding ${view.folder} to your existing Home. This workspace stays here with its manager.`
+          ? `Review adding ${view.folder} to your existing Base. This workspace stays here with its manager.`
           : `Browse songs from ${view.folder} here. Give a song its own workspace when you’re ready to work on it.`
       )
     );
@@ -3340,7 +3340,7 @@ export function renderFolderAgentReport(
     );
     const start = button(existing ? 'Review adding folder' : 'Start setup', () => review(''), true);
     button('Not now', () => {
-      copy.textContent = 'No changes made. You can review Home setup later.';
+      copy.textContent = 'No changes made. You can review Base setup later.';
       actions.replaceChildren(start);
       start.focus();
     });

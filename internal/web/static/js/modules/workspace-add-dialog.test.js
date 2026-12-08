@@ -45,13 +45,13 @@ test('the dialog names the commander, and only when they could change files', ()
 // home-songs-first: on a Home whose Files lists its songs first, a copy shows
 // under Home files and notes and a linked folder under Other folders, on any
 // device; everywhere else the words are today's.
-test('the dialog names the sections a songs-first Home’s Files has', () => {
+test('the dialog names the sections a songs-first Base’s Files has', () => {
   const songs = addDialogBodyHTML({ local: true, songsFirst: true });
-  assert.match(songs, /Shows under Home files and notes/);
+  assert.match(songs, /Shows under Base files and notes/);
   assert.match(songs, /Shows under Other folders/);
   assert.doesNotMatch(songs, /Stored in Ori|Folders on this Mac|Linked folders/);
   assert.deepEqual(addedWhere({ local: false, songsFirst: true }), {
-    copy: 'Home files and notes',
+    copy: 'Base files and notes',
     link: 'Other folders'
   });
   assert.deepEqual(addedWhere({ local: false, songsFirst: false }), {

@@ -285,7 +285,7 @@ type questHomeProviderSource struct {
 
 func (s questHomeProviderSource) HomeProviderState(_ context.Context, template projecttemplates.Template) (setupjourney.HomeProviderState, error) {
 	if template.AssistantProject == nil {
-		return setupjourney.HomeProviderState{}, errors.New("blueprint has no independent Home")
+		return setupjourney.HomeProviderState{}, errors.New("blueprint has no independent Base")
 	}
 	state := setupjourney.HomeProviderState{
 		Readiness: blueprintreadiness.Derive(template, recoveryReadinessSources(s.installed, s.catalog)),

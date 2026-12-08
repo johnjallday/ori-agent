@@ -25,9 +25,9 @@ func PolicyLine(policy RootPolicy) string {
 	case RootDownloads:
 		return "Downloads stays an inbox. Projects are listed for reference only. Filing needs separate folder access and your approval for every move."
 	case RootDesktop:
-		return "Desktop stays a workbench, not a Home or group. Project folders inside it can be set up on their own. Filing puts loose files into a Filed folder here; every move needs your approval."
+		return "Desktop stays a workbench, not a Base or group. Project folders inside it can be set up on their own. Filing puts loose files into a Filed folder here; every move needs your approval."
 	case RootDocuments:
-		return "Documents stays a folder with its agent. Filing is optional. Project folders inside it can be set up on their own; the whole folder does not become a Home or group."
+		return "Documents stays a folder with its agent. Filing is optional. Project folders inside it can be set up on their own; the whole folder does not become a Base or group."
 	case RootUnresolved:
 		return "Ori could not verify this folder. Check that it is available, then reopen this report before confirming setup. Nothing has been changed."
 	default:

@@ -16,10 +16,10 @@ func SampleLibraryDefinition() Definition {
 	return Definition{
 		ID: workspace.CapabilitySampleLibrary, Version: SampleLibraryDefinitionVersion,
 		Display: Display{
-			Name: "Sample Library", Tagline: "Curate approved sample folders from Home.",
+			Name: "Sample Library", Tagline: "Curate approved sample folders from your Base.",
 			Summary: "Builds a bounded catalog from folders you connect and indexes only when you explicitly ask.",
 			Highlights: []string{
-				"Installs only in an Assistant Program Home that offers the add-on.",
+				"Installs only in an Assistant Program Base that offers the add-on.",
 				"Connecting a folder does not scan or analyze it.",
 				"Metadata indexing and content analysis are separate decisions.",
 				"A project receives only an exact sample copy you approve, never access to a source root.",

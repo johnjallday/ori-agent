@@ -72,18 +72,18 @@ export function homeOfferPresentation({ resolution, views } = {}) {
 /** The manager's own words for one waiting song. */
 export function homeOfferMessage(view, homeName) {
   const assistant = text(view?.hire?.name) || 'its assistant';
-  const home = text(homeName) || 'this Home';
+  const home = text(homeName) || 'this Base';
   return `I listed ${view.song} in ${home}. Want me to open it and hire the ${assistant}? Tell me what it should do with it.`;
 }
 
 /** Not now: the song waits here, and on the Home's page. */
 export function waitsHereLine(view) {
-  return `${view.song} waits here. Open it from the Home’s page when you’re ready.`;
+  return `${view.song} waits here. Open it from the Base’s page when you’re ready.`;
 }
 
 /** The entry agent cannot be addressed: the song is opened from the Home's page. */
 export function unavailableLine(view) {
-  return `Open ${view.song} from the Home’s page`;
+  return `Open ${view.song} from the Base’s page`;
 }
 
 /**
@@ -329,7 +329,7 @@ export function createHomeOffer({
     article.append(words);
     if (state === 'notNow') {
       const line = element(doc, 'p', 'pa-home-offer__waits', `${waitsHereLine(view)} `);
-      const link = element(doc, 'a', '', 'Open the Home’s page');
+      const link = element(doc, 'a', '', 'Open the Base’s page');
       link.href = homePageRoute(pathname());
       line.append(link);
       article.append(line);

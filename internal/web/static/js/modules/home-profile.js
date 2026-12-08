@@ -7,7 +7,7 @@
 import { PROVIDER_UPGRADED_EVENT } from './assistant-program.js';
 
 export const READ_ONLY_NOTE =
-  'Saved values are readable; the Home provider is unavailable for changes.';
+  'Saved values are readable; the Base provider is unavailable for changes.';
 
 const KNOWN_KINDS = ['apps', 'main_app', 'templates', 'defaults'];
 
@@ -389,7 +389,7 @@ export function templatesView(view, { locale, timeZone } = {}) {
       return {
         ...base,
         state: 'unsupported',
-        note: `Templates cannot be listed for this Home yet.${kept}`
+        note: `Templates cannot be listed for this Base yet.${kept}`
       };
   }
 }
@@ -592,7 +592,7 @@ export class HomeProfilePanel {
     const jump = document.getElementById('homeProfileJump');
     if (jump) {
       jump.hidden = !card.visible;
-      jump.textContent = card.visible ? `${card.title || 'Home profile'} ↓` : '';
+      jump.textContent = card.visible ? `${card.title || 'Base profile'} ↓` : '';
     }
     if (!card.visible) return;
     document.getElementById('homeProfileTitle').textContent = card.title;

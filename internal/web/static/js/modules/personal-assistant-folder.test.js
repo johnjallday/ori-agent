@@ -397,7 +397,7 @@ test('a step that did not finish still says so on the last screen', () => {
   assert.equal(clean.count, '3 of 3 steps finished');
 });
 
-test('a finished Home setup lands on the map with the setup sheet when projects wait (folder-to-map-handoff FR-1, FR-2)', () => {
+test('a finished Base setup lands on the map with the setup sheet when projects wait (folder-to-map-handoff FR-1, FR-2)', () => {
   const library = '/workspaces/music-home/assistant#projectLibraryPanel';
   assert.equal(
     folderLandingRoute('home-1', library, 5),
@@ -426,7 +426,7 @@ test('a finished Home setup lands on the map with the setup sheet when projects 
   assert.equal(waiting.status, homeWaitingNote('Music Production Home', 5));
   assert.equal(homeWaitingNote('X', 0), '');
   assert.equal(homeWaitingNote('X', '2'), '');
-  assert.match(homeWaitingNote('', 1), /^1 project to set up\. .* in your Home;/);
+  assert.match(homeWaitingNote('', 1), /^1 project to set up\. .* in your Base;/);
   assert.doesNotMatch(homeWaitingNote('X', 3), /ready/i);
   const none = setupModalView(homeRunOffer(), { toSetUp: 0, songs: songRows(3), total: 3 });
   assert.equal(
@@ -1125,7 +1125,7 @@ test('an arranged group is its saved selection: Set up or Keep chatting, never A
   }
 });
 
-test('a resolved existing-Home outcome says nothing was created, moved, linked, or scanned', () => {
+test('a resolved existing-Base outcome says nothing was created, moved, linked, or scanned', () => {
   const added = folderOutcomeNote({
     status: 'resolved',
     folder: 'Albums',
@@ -1133,14 +1133,14 @@ test('a resolved existing-Home outcome says nothing was created, moved, linked, 
   });
   assert.match(added, /waiting in its library/);
   assert.match(added, /Nothing was moved, linked, or scanned/);
-  assert.doesNotMatch(added, /is ready\./, 'no new Home was made, so it must not say one is ready');
+  assert.doesNotMatch(added, /is ready\./, 'no new Base was made, so it must not say one is ready');
 
   const created = folderOutcomeNote({
     status: 'resolved',
     folder: 'Albums',
     outcome: { kind: 'home', workspace_id: 'home', route: '/workspaces/home' }
   });
-  assert.match(created, /Music Production Home is ready/);
+  assert.match(created, /Music Production Base is ready/);
 });
 
 test('adding a collection to an existing Home names no Home and sends no path', () => {
@@ -1412,7 +1412,7 @@ test('a stopped collection says what is true for a collection', () => {
     subject: { name: 'Songs' },
     portfolio: { projects: 30 }
   });
-  assert.match(view.question, /The Home needs a model before its agents can be added/);
+  assert.match(view.question, /The Base needs a model before its agents can be added/);
   assert.doesNotMatch(view.question, /workspace and folder are set up/);
   assert.deepEqual(
     view.actions.map(action => action.id),
@@ -1423,7 +1423,7 @@ test('a stopped collection says what is true for a collection', () => {
     subject: { name: 'Songs' },
     portfolio: { projects: 30 }
   });
-  assert.match(modal.status, /The Home needs a model/);
+  assert.match(modal.status, /The Base needs a model/);
 });
 
 test('a stopped setup offers the action that fixes its stop', () => {
@@ -1453,15 +1453,15 @@ const musicHome = {
   route: '/workspaces/music-production-home/assistant?upgrade=review'
 };
 
-test('a setup stopped by a Home on the installed release opens that Home’s upgrade', () => {
+test('a setup stopped by a Base on the installed release opens that Base’s upgrade', () => {
   const view = folderOfferView(stoppedOffer('home_upgrade_required', { home_upgrade: musicHome }));
   assert.match(view.question, /^1 of 3 steps finished\. /);
-  assert.match(view.question, /Home “Music Production Home” still uses the installed release/);
+  assert.match(view.question, /Base “Music Production Home” still uses the installed release/);
   // The upgrade changes the reviewed Home, so the rest is reviewed again rather
   // than resumed on the old plan: no Try again.
   assert.match(
     view.question,
-    /Upgrade that Home first.*Then Continue setup reviews the remaining steps/
+    /Upgrade that Base first.*Then Continue setup reviews the remaining steps/
   );
   assert.doesNotMatch(view.question, /Review Plugins|Try again/);
   assert.deepEqual(
@@ -1475,25 +1475,25 @@ test('a setup stopped by a Home on the installed release opens that Home’s upg
   // A Home with no page of its own (in the trash), or a link that is not a
   // Home's upgrade review, is upgraded from Plugins instead.
   for (const home of [
-    { name: 'Music Production Home' },
-    { name: 'Music Production Home', route: 'https://example.com/upgrade' }
+    { name: 'Music Production Base' },
+    { name: 'Music Production Base', route: 'https://example.com/upgrade' }
   ]) {
     const upgrade = folderOfferView(stoppedOffer('home_upgrade_required', { home_upgrade: home }))
       .actions[0];
     assert.equal(upgrade.href, '/plugins');
   }
   const unnamed = folderOfferView(stoppedOffer('home_upgrade_required'));
-  assert.equal(unnamed.actions[0].label, 'Upgrade the Home');
-  assert.match(unnamed.question, /A Home still uses the installed release/);
+  assert.equal(unnamed.actions[0].label, 'Upgrade the Base');
+  assert.match(unnamed.question, /A Base still uses the installed release/);
 });
 
-test('a project card whose Home must be upgraded first names it instead of offering Set up', () => {
+test('a project card whose Base must be upgraded first names it instead of offering Set up', () => {
   const offer = {
     ...oneCardOffer,
     plan: undefined,
     setup_unavailable_reason: 'home_upgrade_required',
     setup_unavailable_message:
-      'Home “Music Production Home” still uses Music Project Management 0.3.0, and this setup needs 0.4.0. Upgrade that Home first; its review shows what changes. Then Set up is offered here.',
+      'Base “Music Production Base” still uses Music Project Management 0.3.0, and this setup needs 0.4.0. Upgrade that Base first; its review shows what changes. Then Set up is offered here.',
     home_upgrade: musicHome
   };
   const view = folderOfferView(offer);
@@ -1516,7 +1516,7 @@ test('a project card whose Home must be upgraded first names it instead of offer
   );
   // Without a Home to name, the card says only that one-click setup is unavailable.
   const unnamed = folderOfferView({ ...offer, home_upgrade: undefined });
-  assert.match(unnamed.capabilityDetail, /a Home must be upgraded from its own page first/);
+  assert.match(unnamed.capabilityDetail, /a Base must be upgraded from its own page first/);
   assert.ok(!unnamed.actions.some(action => action.id === 'upgrade-home'));
 });
 

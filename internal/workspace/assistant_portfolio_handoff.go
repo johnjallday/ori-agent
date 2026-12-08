@@ -195,7 +195,7 @@ func (service *AssistantPortfolioService) handoffProjection(project *Workspace, 
 		ProjectWorkspaceID: project.ID, ProjectName: project.Name,
 		Title: input.Title, Description: input.Description, State: input.State,
 		Assignment:        "Unassigned in the child for explicit project-team triage",
-		AuthorityBoundary: "Creates one child-owned Ticket only; the Home receives no child tools or project access.",
+		AuthorityBoundary: "Creates one child-owned Ticket only; the Base receives no child tools or project access.",
 	}
 	var primaryRoleID string
 	projectRoles := state.Declaration.Roles

@@ -958,7 +958,7 @@ test('fixture update failure and retry keep one surface and the same reviewed pl
   expect(requests).toHaveLength(0);
   await confirmSourceSetup(page, card);
   await expect(card.locator('#personalAssistantFolderProgress')).toContainText(
-    'Home plugin · Did not finish'
+    'Base plugin · Did not finish'
   );
   await expect(card.locator('#personalAssistantFolderProgress')).toContainText(
     'Integration · Complete'
@@ -1007,7 +1007,7 @@ test('fixture update failure and retry keep one surface and the same reviewed pl
     'Integration · Complete'
   );
   await expect(card.locator('#personalAssistantFolderProgress')).toContainText(
-    'Home plugin · Complete'
+    'Base plugin · Complete'
   );
   expect(requests).toHaveLength(2); // Reopening is observational, not another setup.
   if (process.env.ORI_VISUAL_EVIDENCE)

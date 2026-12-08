@@ -36,23 +36,23 @@ func (v folderHandoffVerifier) VerifiedHandoff(ctx context.Context, userID, offe
 	home, err := b.workspaceStore.Get(homeID)
 	if err != nil || home == nil || home.OwnerUserID != userID || home.Kind != "group" ||
 		home.Status == workspace.StatusTrashed || home.Status == workspace.StatusMissing {
-		return refuse("the Home is not the owner's")
+		return refuse("the Base is not the owner's")
 	}
 	state := home.GetAssistantProgramState()
 	if state == nil || state.HomeProvider == nil || state.Key.Normalize().OwnerUserID != userID {
-		return refuse("the Home has no provider")
+		return refuse("the Base has no provider")
 	}
 	if _, reviewed := reviewedintegration.HomeProviderFor(state.HomeProvider.PluginID); !reviewed {
-		return refuse("the Home's provider is not reviewed")
+		return refuse("the Base's provider is not reviewed")
 	}
 	receipt, ok := state.SetupOpenReceipt(offerID)
 	if !ok || receipt.Validate() != nil || receipt.RecordedAt.Before(acceptedAfter) {
-		return refuse("the Home keeps no setup-open receipt for this offer")
+		return refuse("the Base keeps no setup-open receipt for this offer")
 	}
 	project, err := b.workspaceFileStore.Get(receipt.ProjectWorkspaceID)
 	if err != nil || project == nil || project.OwnerUserID != userID ||
 		!workspace.WorkspaceInsideStation(b.workspaceFileStore.Get, project, homeID) {
-		return refuse("the opened song is not inside the Home")
+		return refuse("the opened song is not inside the Base")
 	}
 	if !projectFolderIs(project, folderPath) {
 		return refuse("the opened song is not this folder's")
@@ -63,7 +63,7 @@ func (v folderHandoffVerifier) VerifiedHandoff(ctx context.Context, userID, offe
 	}
 	homeRoute := (folderJourneyVerifier{builder: b}).verifiedProjectHomeRoute(ctx, userID, project)
 	if homeRoute == "" {
-		return refuse("the Home and the song do not hold their reciprocal link")
+		return refuse("the Base and the song do not hold their reciprocal link")
 	}
 	row, err := b.sessionStore.GetWorkspace(ctx, project.ID)
 	if err != nil || row == nil || row.OwnerUserID != userID || row.IsGroup() || !workspace.IsCanonicalWorkspaceSlug(row.FolderSlug) {
@@ -71,7 +71,7 @@ func (v folderHandoffVerifier) VerifiedHandoff(ctx context.Context, userID, offe
 	}
 	parent, err := folderSetupHomeDestination(home)
 	if err != nil {
-		return refuse("the Home receipt is unavailable")
+		return refuse("the Base receipt is unavailable")
 	}
 	result := personalassistant.FolderCreateResult{WorkspaceID: project.ID, Route: "/workspaces/" + row.FolderSlug,
 		HomeRoute: homeRoute, Parent: parent, OpenedBy: managerName(home)}

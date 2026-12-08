@@ -45,7 +45,7 @@ func (s *portfolioRun) staffReviewedHome(ctx context.Context, team *rosterstaffi
 		valid := outcome == "already_present" || (role.Mode == "assign" && outcome == "assigned") || (role.Mode == "create" && outcome == "created")
 		if err != nil || !valid {
 			s.recordUnfinishedHomeRoles(roles[i:])
-			return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "a reviewed Home role could not be completed; review the remaining team"}
+			return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "a reviewed Base role could not be completed; review the remaining team"}
 		}
 		result := HomeRoleOutcome{RoleID: role.RoleID, Name: role.Name, Action: role.Mode, Outcome: outcome, ChoiceDigest: role.StepDigest(s.cfg.Plan.Digest, s.homeID)}
 		s.homeRoles = append(s.homeRoles, result)

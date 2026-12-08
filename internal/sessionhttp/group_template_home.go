@@ -70,7 +70,7 @@ func decodeGroupTemplateHomeRequest(w http.ResponseWriter, r *http.Request, comm
 	request.StaffingAdviceToken = strings.TrimSpace(request.StaffingAdviceToken)
 	if (request.RoleStaffing != nil && len(request.RoleStaffing) == 0) || len(request.RoleStaffing) > rosterstaffing.MaxRoles ||
 		(request.RecommendStaffing && (request.RoleStaffing != nil || request.StaffingAdviceToken != "")) {
-		_ = orihttp.RespondBadRequest(w, "choose a recommendation action or exact Home roles; omit role_staffing for a Home-only review")
+		_ = orihttp.RespondBadRequest(w, "choose a recommendation action or exact Base roles; omit role_staffing for a Base-only review")
 		return groupTemplateHomeRequest{}, false
 	}
 	if request.GroupTemplateID == "" || request.Revision == "" {
@@ -230,7 +230,7 @@ func (h *Handler) ReviewGroupTemplateHome(w http.ResponseWriter, r *http.Request
 		}
 	}
 	if input.HomeStaffing != nil {
-		result.Summary = "Prepare this group and apply only the exact Home team shown. Saved profiles keep their own configuration and receive no new skills or access. No project or first work is started."
+		result.Summary = "Prepare this group and apply only the exact Base team shown. Saved profiles keep their own configuration and receive no new skills or access. No project or first work is started."
 	}
 	_ = orihttp.RespondSuccess(w, map[string]any{"group_template_review": result})
 }
@@ -302,9 +302,9 @@ func (h *Handler) CommitGroupTemplateHome(w http.ResponseWriter, r *http.Request
 		staffing = h.applyGroupHomeTeam(r.Context(), home.ID, claim.Operation.ReviewDigest, team)
 	}
 	if staffing != nil {
-		summary = "The reviewed Home team was applied. No project or first work was started."
+		summary = "The reviewed Base team was applied. No project or first work was started."
 		if staffing.State != "staffed" {
-			summary = "The group is ready. Some reviewed Home roles need review; completed choices were kept."
+			summary = "The group is ready. Some reviewed Base roles need review; completed choices were kept."
 		}
 	}
 	w.Header().Set("X-Ori-Group-Commit-Phase", "succeeded")

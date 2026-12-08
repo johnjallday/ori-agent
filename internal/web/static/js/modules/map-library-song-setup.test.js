@@ -142,7 +142,7 @@ test('first-time sharing is reviewed after picking the file; approval is not pla
     await click('Not now');
     assert.deepEqual(writes, []);
     await click('Review assistant sharing');
-    await click('Allow sharing for this Home');
+    await click('Allow sharing for this Base');
     assert.deepEqual(writes, ['/sharing']);
     assert.match(doc.body.text(), /First song — Mix.rpp/);
     await click('Put on the map and add the assistant');
@@ -202,7 +202,7 @@ test('existing unstaffed workspaces share one approval and none are assigned by 
     await turn();
     assert.equal(doc.body.text().split('Review assistant sharing').length - 1, 1);
     doc.body.find(n => n.textContent === 'Review assistant sharing').events.click();
-    await doc.body.find(n => n.textContent === 'Allow sharing for this Home').events.click();
+    await doc.body.find(n => n.textContent === 'Allow sharing for this Base').events.click();
     assert.deepEqual(writes, ['/sharing']);
     assert.match(doc.body.text(), /no assistant yet/);
     assert.doesNotMatch(doc.body.text(), /Add the assistant to [1-9]/);
@@ -245,7 +245,7 @@ for (const outcome of ['cancel', 'continue', 'skip']) {
         doc,
         client,
         homeID: 'home',
-        homeName: 'Music Home',
+        homeName: 'Music Base',
         songSetup: true,
         reviewTools(received, opts) {
           assert.deepEqual(received, offer);

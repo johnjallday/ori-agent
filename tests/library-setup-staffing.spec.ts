@@ -395,7 +395,7 @@ test.describe('library setup staffing', () => {
     const staff = sheet.locator('[data-sheet-staffing-choice="staff"]');
     await expect(staff).toBeChecked();
     await expect(sheet.locator('[data-sheet-staffing="available"]')).toContainText(
-      'Creates your Home\'s shared REAPER Assistant ("REAPER Assistant") once'
+      'Creates your Base\'s shared REAPER Assistant ("REAPER Assistant") once'
     );
     await expect(sheet).toContainText('no ticket runs and no model is called');
     for (const name of ['Album-1', 'Album-2', 'Album-3', 'Album-4'])

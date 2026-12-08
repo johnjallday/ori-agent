@@ -258,7 +258,7 @@ func (h *Handler) finalizeCreateWorkspaceGroupRequirement(ctx context.Context, w
 		if err != nil {
 			return fmt.Errorf("establish required group link: %w", err)
 		}
-		return errors.New("required group link resolved to the wrong Home")
+		return errors.New("required group link resolved to the wrong Base")
 	}
 	project, err := h.workspaceTaskStore.Get(workspaceID)
 	if err != nil || project == nil {
@@ -420,7 +420,7 @@ func (h *Handler) prepareGroupRequirementHomeAction(
 		return grouprequirements.Input{}, false
 	}
 	if template.GroupRequirement == nil || template.GroupRequirement.Policy == projecttemplates.GroupPolicyNone {
-		_ = orihttp.RespondBadRequest(w, "this template does not declare a grouped Home")
+		_ = orihttp.RespondBadRequest(w, "this template does not declare a grouped Base")
 		return grouprequirements.Input{}, false
 	}
 	ownerUserID, err := h.currentUserID(ctx)
@@ -448,7 +448,7 @@ func (h *Handler) ReviewGroupRequirementHome(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	if strings.TrimSpace(request.GroupReviewToken) != "" || strings.TrimSpace(request.IdempotencyKey) != "" {
-		_ = orihttp.RespondBadRequest(w, "Home review does not accept commit fields")
+		_ = orihttp.RespondBadRequest(w, "Base review does not accept commit fields")
 		return
 	}
 	input, ok := h.prepareGroupRequirementHomeAction(r.Context(), w, request)
@@ -556,7 +556,7 @@ func respondRequiredGroupRequirementDeletionError(w http.ResponseWriter, err err
 	case errors.Is(err, grouprequirements.ErrLifecycleNotRequired):
 		_ = orihttp.RespondConflict(w, "This workspace has no Required template contract to review.")
 	case errors.Is(err, grouprequirements.ErrLifecycleConflict):
-		_ = orihttp.RespondConflict(w, "This workspace is still connected to an Assistant Program Home. Disconnect it from the Home, or remove the Home, and then delete it.")
+		_ = orihttp.RespondConflict(w, "This workspace is still connected to an Assistant Program Base. Disconnect it from the Base, or remove the Base, and then delete it.")
 	case errors.Is(err, grouprequirements.ErrLifecycleUnbindable):
 		_ = orihttp.RespondConflict(w, "The recorded template contract of this workspace has no operation record, so a deletion review cannot be bound to it. Recreate the workspace from its template, or remove its folder by hand.")
 	case errors.Is(err, grouprequirements.ErrReviewRequired), errors.Is(err, grouprequirements.ErrReviewStale):

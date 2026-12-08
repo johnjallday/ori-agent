@@ -71,7 +71,7 @@ function needsOwner(reason, { who, role, songs, update }) {
       };
     case 'no_assistant':
       return {
-        text: `This Home has no ${role} to fill in the ${songs} yet.`,
+        text: `This Base has no ${role} to fill in the ${songs} yet.`,
         action: { id: 'assistant', label: `Add your ${role}` }
       };
     case 'assistant_missing':
@@ -86,7 +86,7 @@ function needsOwner(reason, { who, role, songs, update }) {
       };
     case 'package_update':
       return {
-        text: `This Home needs its ${update ? `${update} ` : ''}update to keep reading ${songs}. Nothing saved is lost.`,
+        text: `This Base needs its ${update ? `${update} ` : ''}update to keep reading ${songs}. Nothing saved is lost.`,
         action: { id: 'link', label: 'Review the update', href: '?upgrade=review' }
       };
     default:

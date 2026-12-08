@@ -148,7 +148,7 @@
         "label": { "type": "string", "minLength": 1, "maxLength": 40 },
         "entry_asset": { "$ref": "#/$defs/relativePath" },
         "file_tree": {
-          "description": "Columns Ori adds to the Files tab on the plugin's own Home, beside this page. The two do not touch: Ori still draws the tree and the Home still opens on Files; the page is one more tab. Requires plugin_dashboard_tree_v1 and plugin_dashboard_page_and_tree_v1.",
+          "description": "Columns Ori adds to the Files tab on the plugin's own Base, beside this page. The two do not touch: Ori still draws the tree and the Base still opens on Files; the page is one more tab. Requires plugin_dashboard_tree_v1 and plugin_dashboard_page_and_tree_v1.",
           "$ref": "#/$defs/fileTree"
         },
         "reads": {
@@ -171,7 +171,7 @@
           }
         },
         "screens": {
-          "description": "The screens of Ori's own the page may ask Ori to show. The page changes nothing through one. Anything else is refused with screen_not_declared. Requires plugin_dashboard_screens_v1; home.project_list also requires plugin_dashboard_list_screen_v1, and on a Home the plugin itself declared, a page that declares it takes the place of Ori's own button for the Home's project list.",
+          "description": "The screens of Ori's own the page may ask Ori to show. The page changes nothing through one. Anything else is refused with screen_not_declared. Requires plugin_dashboard_screens_v1; home.project_list also requires plugin_dashboard_list_screen_v1, and on a Base the plugin itself declared, a page that declares it takes the place of Ori's own button for the Base's project list.",
           "type": "array",
           "maxItems": 2,
           "uniqueItems": true,
@@ -255,7 +255,7 @@
       }
     },
     "dashboardFileTree": {
-      "description": "A declared file tree with no page: columns Ori adds to the Files tab on the plugin's own Home. Ori draws it; no plugin code runs and nothing is sent to the plugin. Requires plugin_dashboard_tree_v1 and a Home whose project_sheet declares every sheet column it names.",
+      "description": "A declared file tree with no page: columns Ori adds to the Files tab on the plugin's own Base. Ori draws it; no plugin code runs and nothing is sent to the plugin. Requires plugin_dashboard_tree_v1 and a Base whose project_sheet declares every sheet column it names.",
       "type": "object",
       "additionalProperties": false,
       "required": ["file_tree"],
@@ -279,7 +279,7 @@
             "required": ["id", "label"],
             "properties": {
               "id": {
-                "description": "last_saved (Ori's own), or a details-group number or integer column of the Home's project_sheet that Ori shows as a number: tempo_bpm, length_seconds or track_count.",
+                "description": "last_saved (Ori's own), or a details-group number or integer column of the Base's project_sheet that Ori shows as a number: tempo_bpm, length_seconds or track_count.",
                 "$ref": "#/$defs/id"
               },
               "label": {
@@ -607,7 +607,7 @@
         "min_project_team_version": { "type": "integer", "minimum": 1 },
         "max_project_team_version": { "type": "integer", "minimum": 1 },
         "workspace_kind": {
-          "description": "project (the default) or resource. A resource entry requires the resource_workspaces_v1 host feature, a label and a description; at most one per Home.",
+          "description": "project (the default) or resource. A resource entry requires the resource_workspaces_v1 host feature, a label and a description; at most one per Base.",
           "enum": ["project", "resource"]
         },
         "label": { "type": "string", "minLength": 1, "maxLength": 60 },
@@ -635,7 +635,7 @@
         "station_name": { "$ref": "#/$defs/text120" },
         "default_home_name": {
           "$ref": "#/$defs/text120",
-          "description": "Suggested name only when creating a Home. Requires home_creation_name_v1. Never renames an existing group."
+          "description": "Suggested name only when creating a Base. Requires home_creation_name_v1. Never renames an existing group."
         },
         "station_description": { "type": "string", "maxLength": 1000 },
         "default_primary_name": { "$ref": "#/$defs/text120" },
@@ -672,7 +672,7 @@
       }
     },
     "projectSheet": {
-      "description": "The Home's sheet: the columns an app plugin's filler may fill for each project. Requires the home_sheet_v1 host feature. Column IDs are unique; at most two columns are lists; number and integer need min and max, flag takes no limits, text_list needs max_items and max_chars, timed_text_list also max_seconds.",
+      "description": "The Base's sheet: the columns an app plugin's filler may fill for each project. Requires the home_sheet_v1 host feature. Column IDs are unique; at most two columns are lists; number and integer need min and max, flag takes no limits, text_list needs max_items and max_chars, timed_text_list also max_seconds.",
       "type": "object",
       "additionalProperties": false,
       "required": ["schema_version", "columns"],
@@ -707,7 +707,7 @@
       }
     },
     "projectCard": {
-      "description": "The package's words for the Home's project card, roster and facts line: display words only. Requires the project_card_words_v1 host feature. Each fact kind may be declared once; length takes no unit.",
+      "description": "The package's words for the Base's project card, roster and facts line: display words only. Requires the project_card_words_v1 host feature. Each fact kind may be declared once; length takes no unit.",
       "type": "object",
       "additionalProperties": false,
       "required": ["schema_version", "noun", "noun_plural", "roster_title"],
@@ -749,7 +749,7 @@
       }
     },
     "homeProfile": {
-      "description": "The Home's profile card: display words only. Requires the home_profile_v1 host feature. Each kind may be declared once.",
+      "description": "The Base's profile card: display words only. Requires the home_profile_v1 host feature. Each kind may be declared once.",
       "type": "object",
       "additionalProperties": false,
       "required": ["schema_version", "title", "intro", "fields"],
@@ -775,7 +775,7 @@
       }
     },
     "homeProfileFacts": {
-      "description": "The one read_only service operation that reports facts about this plugin's own application for a Home profile. Requires the home_profile_v1 host feature.",
+      "description": "The one read_only service operation that reports facts about this plugin's own application for a Base profile. Requires the home_profile_v1 host feature.",
       "type": "object",
       "additionalProperties": false,
       "required": ["service_id", "operation"],
@@ -802,7 +802,7 @@
       }
     },
     "sheetFill": {
-      "description": "The one read_only service operation (timeout class long, at least 32768 output bytes, no scopes) that fills a Home's sheet from the project files the host names, the host's project format IDs it covers, the one Home whose sheet it fills, the column IDs it can fill there and the role skill a fill run is given. Requires the home_sheet_v1 host feature.",
+      "description": "The one read_only service operation (timeout class long, at least 32768 output bytes, no scopes) that fills a Base's sheet from the project files the host names, the host's project format IDs it covers, the one Base whose sheet it fills, the column IDs it can fill there and the role skill a fill run is given. Requires the home_sheet_v1 host feature.",
       "type": "object",
       "additionalProperties": false,
       "required": ["schema_version", "service_id", "operation", "formats", "skill", "home", "columns"],
@@ -899,7 +899,7 @@
                 }
               },
               "profile_row": {
-                "description": "The Home profile row this category stands for once it has evidence; on one category at most.",
+                "description": "The Base profile row this category stands for once it has evidence; on one category at most.",
                 "enum": ["templates"]
               }
             }

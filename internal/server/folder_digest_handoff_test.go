@@ -94,9 +94,9 @@ func TestFolderHandoff_PlanOnTheRealHost(t *testing.T) {
 	owner := workspace.AssistantProgramHomeOwner{PluginID: provider.PluginID, PluginVersion: "0.4.0", ProgramID: provider.ProgramID,
 		HomeSchemaVersion: 1, HomeVersion: 1, DeclarationDigest: strings.Repeat("a", 64), PluginGeneration: 2, ComponentFingerprint: strings.Repeat("b", 64)}
 	declaration := &workspace.AssistantProgramDeclaration{SchemaVersion: workspace.AssistantProgramSchemaVersion, ID: provider.ProgramID,
-		StationName: "Music Production Home", Roles: []workspace.AssistantProgramRoleSpec{{ID: "portfolio_manager", Label: "Portfolio Manager",
+		StationName: "Music Production Base", Roles: []workspace.AssistantProgramRoleSpec{{ID: "portfolio_manager", Label: "Portfolio Manager",
 			Scope: workspace.AssistantRoleScopeHome, Required: true, Primary: true, SystemPrompt: "Keep the catalog."}}}
-	template := projecttemplates.Template{ID: "plugin-home:" + provider.PluginID + ":" + provider.ProgramID, Name: "Music Production Home",
+	template := projecttemplates.Template{ID: "plugin-home:" + provider.PluginID + ":" + provider.ProgramID, Name: "Music Production Base",
 		AssistantProgram: declaration, ProgramHomeOwner: &owner, GroupRequirement: &projecttemplates.GroupRequirement{SchemaVersion: 1,
 			Policy: projecttemplates.GroupPolicyRequired, AssistantProgramID: provider.ProgramID, DefaultHomeName: declaration.StationName}}
 	f.builder.sessionHandler.SetGroupTemplateCatalog(func(string) ([]sessionhttp.GroupTemplateCatalogEntry, bool, error) {
@@ -125,10 +125,10 @@ func TestFolderHandoff_PlanOnTheRealHost(t *testing.T) {
 		kinds = append(kinds, line.Kind)
 	}
 	if got := strings.Join(kinds, ","); got != "integration,provider,home,agents,library,handoff,workspace,folder,mode,agents,task" {
-		t.Fatalf("new Home plan = %s", got)
+		t.Fatalf("new Base plan = %s", got)
 	}
 	if plan.Lines[5].Name != "Your Portfolio Manager then suggests opening Album-5" ||
-		plan.Lines[6].Name != "Creates a REAPER song workspace named Album-5 as a separate project in new Home “Music Production Home”" {
+		plan.Lines[6].Name != "Creates a REAPER song workspace named Album-5 as a separate project in new Base “Music Production Base”" {
 		t.Fatalf("lines = %+v", plan.Lines)
 	}
 	// A default for new agents is not a team selection or a saved agent's
@@ -146,12 +146,12 @@ func TestFolderHandoff_PlanOnTheRealHost(t *testing.T) {
 		t.Fatalf("the hire card lost its hire or brief: %+v %q", plan.Hire, plan.BriefDefault)
 	}
 	if err := host.checkFolderHomeTeam(t.Context(), personalassistant.FolderSetupRequest{Plan: plan}, nil); err == nil {
-		t.Fatal("undecided Home team was accepted")
+		t.Fatal("undecided Base team was accepted")
 	}
 	// With the Home there (not yet staffed), nothing is created for it and the
 	// song joins it.
 	key := workspace.AssistantProgramKey{OwnerUserID: "local", PluginID: provider.PluginID, ProgramID: provider.ProgramID}
-	if _, _, err := workspace.NewAssistantProgramStore(f.builder.workspaceStore).EnsureNamedIndependentStation(key, declaration, "Music Production Home", owner); err != nil {
+	if _, _, err := workspace.NewAssistantProgramStore(f.builder.workspaceStore).EnsureNamedIndependentStation(key, declaration, "Music Production Base", owner); err != nil {
 		t.Fatal(err)
 	}
 	existing, err := host.Plan(t.Context(), req)
@@ -163,20 +163,20 @@ func TestFolderHandoff_PlanOnTheRealHost(t *testing.T) {
 		kinds = append(kinds, line.Kind)
 	}
 	if got := strings.Join(kinds, ","); got != "integration,provider,agents,library,handoff,workspace,folder,mode,agents,task" {
-		t.Fatalf("existing Home plan = %s", got)
+		t.Fatalf("existing Base plan = %s", got)
 	}
 	if existing.Intent.CreatesHome || !existing.Intent.StaffsHome || existing.Destination == nil || existing.Destination.Status != "existing" ||
-		existing.Lines[5].Name != "Creates a REAPER song workspace named Album-5 as a separate project in Home “Music Production Home”" ||
+		existing.Lines[5].Name != "Creates a REAPER song workspace named Album-5 as a separate project in Base “Music Production Base”" ||
 		existing.Digest != "" || !existing.Intent.RequiresHomeStaffing || existing.HomeStaffing == nil {
-		t.Fatalf("existing Home = %+v %+v", existing.Intent, existing.Lines)
+		t.Fatalf("existing Base = %+v %+v", existing.Intent, existing.Lines)
 	}
 	// A Home not yet staffed is set up from the assistant's card; only a ready
 	// Home leads there instead.
 	if plan.SuggestedIn != nil || existing.SuggestedIn != nil {
-		t.Fatalf("a Home still to set up was offered as the place to open: %+v %+v", plan.SuggestedIn, existing.SuggestedIn)
+		t.Fatalf("a Base still to set up was offered as the place to open: %+v %+v", plan.SuggestedIn, existing.SuggestedIn)
 	}
 	if route, ok := homeSuggestionsRoute(&workspace.Workspace{FolderSlug: "music-production-home"}); !ok || route != "/workspaces/music-production-home?mode=map&panel=assistant" {
-		t.Fatalf("Home route = %q %v", route, ok)
+		t.Fatalf("Base route = %q %v", route, ok)
 	}
 	if _, ok := homeSuggestionsRoute(&workspace.Workspace{FolderSlug: "../x"}); ok {
 		t.Fatal("a non-canonical slug made a route")

@@ -219,18 +219,18 @@ function answers(...items) {
 
 const QUICK = [0, 1, 1, 1];
 
-test('the review names the Homes that move and says how much changes', () => {
+test('the review names the Bases that move and says how much changes', () => {
   assert.equal(
     providerUpgradeSummary(REVIEW),
-    'Portfolio Home and its linked projects move from 0.1.0 to 0.2.0. Only Home guidance changes.'
+    'Portfolio Home and its linked projects move from 0.1.0 to 0.2.0. Only Base guidance changes.'
   );
   assert.equal(
     providerUpgradeSummary({ ...REVIEW, homes: [{ name: 'A' }, { name: 'B' }] }),
-    '2 Homes and their linked projects move together from 0.1.0 to 0.2.0. Only Home guidance changes.'
+    '2 Bases and their linked projects move together from 0.1.0 to 0.2.0. Only Base guidance changes.'
   );
   assert.match(
     providerUpgradeSummary({ from_version: '1', to_version: '2' }),
-    /^This Home and its/
+    /^This Base and its/
   );
 });
 
@@ -244,15 +244,15 @@ test('an agent whose two copies are treated differently is said to be, both befo
   const keptProfile = { profile: 'keep', home_copy: 'replace' };
   assert.equal(
     providerUpgradeAgentLine(keptProfile),
-    'keeps your edited profile prompt; its Home copy gets the new guidance'
+    'keeps your edited profile prompt; its Base copy gets the new guidance'
   );
   assert.equal(
     providerUpgradeAgentLine(keptProfile, { done: true }),
-    'kept your edited profile prompt; its Home copy got the new guidance'
+    'kept your edited profile prompt; its Base copy got the new guidance'
   );
   assert.equal(
     providerUpgradeAgentLine({ profile: 'replace', home_copy: 'keep' }),
-    'gets the new guidance in its profile; its Home copy keeps your edits'
+    'gets the new guidance in its profile; its Base copy keeps your edits'
   );
   assert.equal(
     providerUpgradeAgentLine({ profile: 'keep', home_copy: 'keep' }, { done: true }),
@@ -263,7 +263,7 @@ test('an agent whose two copies are treated differently is said to be, both befo
 test('the review leads with the version change and its size, with accurate plurals', () => {
   assert.equal(
     providerUpgradeImpact({ homes: [{ name: 'A', projects: [], agents: [{}] }] }),
-    '1 Home, 0 linked projects and 1 staffed agent affected.'
+    '1 Base, 0 linked projects and 1 staffed agent affected.'
   );
   assert.equal(
     providerUpgradeImpact({
@@ -272,7 +272,7 @@ test('the review leads with the version change and its size, with accurate plura
         { name: 'B', projects: [], agents: [] }
       ]
     }),
-    '2 Homes, 1 linked project and 2 staffed agents affected.'
+    '2 Bases, 1 linked project and 2 staffed agents affected.'
   );
 
   const doc = fakeDocument();
@@ -281,7 +281,7 @@ test('the review leads with the version change and its size, with accurate plura
       ...REVIEW,
       warnings: ['This release runs a new command.'],
       additions: [
-        'Adds a Your studio card to this Home. Nothing is detected or read until you open it.'
+        'Adds a Your studio card to this Base. Nothing is detected or read until you open it.'
       ],
       homes: [
         {
@@ -322,7 +322,7 @@ test('the review leads with the version change and its size, with accurate plura
   assert.equal(overview.children[0].children[1].getAttribute('aria-hidden'), 'true');
   assert.equal(
     overview.children[1].textContent,
-    '2 Homes, 2 linked projects and 2 staffed agents affected.'
+    '2 Bases, 2 linked projects and 2 staffed agents affected.'
   );
   assert.deepEqual(
     content.all(node => node.tagName === 'H3').map(node => node.textContent),
@@ -330,14 +330,14 @@ test('the review leads with the version change and its size, with accurate plura
       'Before you confirm',
       'What this release adds',
       'Guidance changes',
-      'Homes and projects',
+      'Bases and projects',
       'Staffed agents',
       'What is cancelled',
       'What stays the same'
     ]
   );
   assert.match(content.textContent, /North Studio: 2 linked projects \(First Song, Second Song\)/);
-  assert.match(content.textContent, /2 Homes in the Trash keep the old release\./);
+  assert.match(content.textContent, /2 Bases in the Trash keep the old release\./);
   // With several Homes, each Home's agents are listed under its name.
   assert.deepEqual(
     content
@@ -347,7 +347,7 @@ test('the review leads with the version change and its size, with accurate plura
   );
   assert.match(
     content.textContent,
-    /South Manager \(Guide\): keeps your edited profile prompt; its Home copy gets the new guidance/
+    /South Manager \(Guide\): keeps your edited profile prompt; its Base copy gets the new guidance/
   );
   // What is cancelled is not presented as something that stays the same.
   const sections = content.all(node => node.tagName === 'SECTION');
@@ -355,13 +355,13 @@ test('the review leads with the version change and its size, with accurate plura
   const stays = sections.find(node => node.children[0].textContent === 'What stays the same');
   assert.match(
     cancelled.textContent,
-    /Pending library reviews and scans in these Homes are cancelled/
+    /Pending library reviews and scans in these Bases are cancelled/
   );
   assert.doesNotMatch(stays.textContent, /cancelled/);
   assert.match(stays.textContent, /Approved project library folders stay approved\./);
   assert.match(
     renderUpgradeReview({ ...REVIEW, trashed_homes: 1 }, doc).textContent,
-    /1 Home in the Trash keeps the old release\./
+    /1 Base in the Trash keeps the old release\./
   );
 });
 
@@ -867,7 +867,7 @@ test('Update of a plugin a Home uses opens the shared review in place; Cancel co
   assert.deepEqual(plugins.navigations, []);
 });
 
-test('a switch to the plugin list version stays refused while a Home uses the plugin', async () => {
+test('a switch to the plugin list version stays refused while a Base uses the plugin', async () => {
   const plugins = pluginsPage({ updateResponses: [HOME_UPGRADE_REQUIRED] });
   await plugins.page.pluginUpdate('studio-home', { fromList: true });
   await settle();
@@ -879,7 +879,7 @@ test('a switch to the plugin list version stays refused while a Home uses the pl
   assert.equal(plugins.toasts[0].type, 'warning');
   assert.match(
     plugins.toasts[0].message,
-    /plugin list's version while a Home uses it\. Nothing was changed\./
+    /plugin list's version while a Base uses it\. Nothing was changed\./
   );
   assert.equal(plugins.toasts[0].options?.action, undefined);
   assert.deepEqual(plugins.navigations, []);
@@ -944,7 +944,7 @@ const MULTI_HOME_REVIEW = {
   ]
 };
 
-test('a succeeded update shows what happened, links other Homes and guards leaving meanwhile', async () => {
+test('a succeeded update shows what happened, links other Bases and guards leaving meanwhile', async () => {
   const pending = deferred();
   const { doc, trigger, transport } = harness({
     review: MULTI_HOME_REVIEW,
@@ -985,7 +985,7 @@ test('a succeeded update shows what happened, links other Homes and guards leavi
   assert.equal(dialog.state, 'succeeded');
   assert.equal(listeners.has('beforeunload'), false);
   assert.equal(dialog.parts.heading.textContent, 'studio-home is updated to 0.2.0');
-  assert.match(element.textContent, /Homes now on 0\.2\.0/);
+  assert.match(element.textContent, /Bases now on 0\.2\.0/);
   assert.match(element.textContent, /North Manager \(Guide\): got the new guidance/);
   assert.match(element.textContent, /South Manager \(Label Manager\): kept your edited prompt/);
   assert.match(element.textContent, /Operation op-7/);
@@ -1306,7 +1306,7 @@ test('closing while the outcome is being checked stops checking', async () => {
   assert.equal(dialog.state, 'closed');
 });
 
-test('a plugin row names what its Homes are going through', () => {
+test('a plugin row names what its Bases are going through', () => {
   assert.equal(homeUpgradeRowNotice(null), null);
   assert.equal(homeUpgradeRowNotice({ homes: [] }), null);
   assert.deepEqual(homeUpgradeRowNotice({ homes: [{ name: 'North Studio' }] }), {
@@ -1322,7 +1322,7 @@ test('a plugin row names what its Homes are going through', () => {
       homes: [{ name: 'A' }],
       operation: { id: 'op-3', status: 'claimed', to_version: '0.2.0' }
     }),
-    { state: 'running', text: 'Home update to 0.2.0 is in progress (operation op-3).' }
+    { state: 'running', text: 'Base update to 0.2.0 is in progress (operation op-3).' }
   );
   // A finished operation is history: it does not hold the row.
   assert.equal(
@@ -1335,7 +1335,7 @@ test('a plugin row names what its Homes are going through', () => {
   assert.equal(homeUpgradeRowNotice({ status_unavailable: true }).state, 'unavailable');
 });
 
-test('a plugin row keeps an operation holding its Homes visible without an update badge', async () => {
+test('a plugin row keeps an operation holding its Bases visible without an update badge', async () => {
   const installed = name => ({
     name,
     version: '0.1.0',
@@ -1373,7 +1373,7 @@ test('a plugin row keeps an operation holding its Homes visible without an updat
       },
       'other-owners-home': {
         status: 404,
-        body: { code: 'not_found', message: 'This plugin has no Home package upgrade' }
+        body: { code: 'not_found', message: 'This plugin has no Base package upgrade' }
       },
       'unreadable-home': {
         status: 503,
@@ -1393,7 +1393,7 @@ test('a plugin row keeps an operation holding its Homes visible without an updat
   const html = plugins.pluginList.innerHTML;
   assert.match(
     html,
-    /data-plugin-home-upgrade="attention">Home update to 0\.2\.0 needs attention \(operation op-4\)\. The plugin replacement stopped partway\. Nothing is chosen automatically\./
+    /data-plugin-home-upgrade="attention">Base update to 0\.2\.0 needs attention \(operation op-4\)\. The plugin replacement stopped partway\. Nothing is chosen automatically\./
   );
   assert.match(
     html,
@@ -1401,7 +1401,7 @@ test('a plugin row keeps an operation holding its Homes visible without an updat
   );
   assert.match(
     html,
-    /data-plugin-home-upgrade="unavailable">Home update status is unavailable right now\./
+    /data-plugin-home-upgrade="unavailable">Base update status is unavailable right now\./
   );
   assert.equal((html.match(/data-plugin-home-upgrade=/g) || []).length, 3);
   // Only plugins that declare Homes are asked about.

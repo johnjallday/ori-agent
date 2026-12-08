@@ -99,12 +99,12 @@ func (b *ServerBuilder) runFolderAgentHome(ctx context.Context, rec folderagent.
 		}
 	}
 	if provider.Key == "" || (rec.InOriginHome && provider.Key != rec.FedFromHome) {
-		return stop(personalassistant.FolderStopPlanChanged, errors.New("unknown Home provider"))
+		return stop(personalassistant.FolderStopPlanChanged, errors.New("unknown Base provider"))
 	}
 	owner, key := rec.OwnerUserID, "folder-agent-"+rec.WorkspaceID
 	homeName := home.Name
 	if homeName == "" {
-		homeName = "Home"
+		homeName = "Base"
 	}
 	// first is the first of the named lines the plan has: an action whose own
 	// line a plan from before this build lacks reports on the next one.
@@ -168,7 +168,7 @@ func (b *ServerBuilder) runFolderAgentHome(ctx context.Context, rec folderagent.
 		return stop(personalassistant.FolderStopFailed, err)
 	}
 	if rec.InOriginHome && (station == nil || station.ID != rec.OriginHomeID || !b.mapFeedStillContained(rec)) {
-		return stop(personalassistant.FolderStopPlanChanged, errors.New("the folder's Home changed"))
+		return stop(personalassistant.FolderStopPlanChanged, errors.New("the folder's Base changed"))
 	}
 	homeID := ""
 	created := false
@@ -234,7 +234,7 @@ func (b *ServerBuilder) runFolderAgentHome(ctx context.Context, rec folderagent.
 	}
 	if !modelsReady || (assistant.creates() && !assistantModelReady) {
 		setLine(first(append(append(hireLines, assistant.line), rootLine)...), personalassistant.FolderLineFailed, "")
-		return stop(personalassistant.FolderStopNeedsModel, errors.New("the Home's agents need a model"))
+		return stop(personalassistant.FolderStopNeedsModel, errors.New("the Base's agents need a model"))
 	}
 	hired, err := hireFolderAgentRoles(missing, hireLines, rootLine, setLine, func(role foldersetup.HomeRole) error {
 		return staffing.Staff(ctx, homeID, role)
@@ -328,7 +328,7 @@ func (b *ServerBuilder) runFolderAgentHome(ctx context.Context, rec folderagent.
 	if rec.InOriginHome {
 		if !b.mapFeedStillContained(rec) {
 			setLine(placeLine, personalassistant.FolderLineFailed, "")
-			return stop(personalassistant.FolderStopPlanChanged, errors.New("the folder's Home changed"))
+			return stop(personalassistant.FolderStopPlanChanged, errors.New("the folder's Base changed"))
 		}
 		promoteFolderInHome(store, rec.WorkspaceID, homeID)
 	} else if err := placeFolderWorkspaceInHome(store, rec.WorkspaceID, homeID, func(moved []workspace.MovedWorkspace) {

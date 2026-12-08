@@ -298,7 +298,7 @@ func TestAssistantWorkspaceReaders_DeletedOrMovedNoteIsNotRead(t *testing.T) {
 // workspace, the same question is given the whole app.
 func TestAssistantWorkspaceTurn_AHomeQuestionIsGivenThatHomesProjectsNotTheWholeApp(t *testing.T) {
 	f := newWorkspaceReaderFixture(t)
-	home := placementWorkspace(t, f.draftServerFixture, "Music Production Home fixture", "group", "")
+	home := placementWorkspace(t, f.draftServerFixture, "Music Production Base fixture", "group", "")
 	placementWorkspace(t, f.draftServerFixture, "Inside Album fixture", "", home.ID)
 	const outside = "Outside Tax paperwork fixture"
 	placementWorkspace(t, f.draftServerFixture, outside, "", "")
@@ -317,7 +317,7 @@ func TestAssistantWorkspaceTurn_AHomeQuestionIsGivenThatHomesProjectsNotTheWhole
 
 	requests := ask(placementContext(home),
 		readerCall("home_workspaces", nil),
-		llm.ChatResponse{Content: "This Home holds Inside Album fixture.", Model: "sonnet", Provider: "claude_code"})
+		llm.ChatResponse{Content: "This Base holds Inside Album fixture.", Model: "sonnet", Provider: "claude_code"})
 	if len(requests) != 2 {
 		t.Fatalf("expected a listing round and an answer, got %d requests", len(requests))
 	}
@@ -326,18 +326,18 @@ func TestAssistantWorkspaceTurn_AHomeQuestionIsGivenThatHomesProjectsNotTheWhole
 	given := mustJSON(t, first.Messages)
 	if !strings.Contains(given, "Inside Album fixture") || strings.Contains(given, outside) || strings.Contains(given, "project_count") ||
 		!strings.Contains(given, "This turn is about the subject workspace") {
-		t.Fatalf("on a Home the model was given the wrong scope: %.1200s", given)
+		t.Fatalf("on a Base the model was given the wrong scope: %.1200s", given)
 	}
 	descriptions := map[string]string{}
 	for _, tool := range first.Tools {
 		descriptions[tool.Name] = tool.Description
 	}
-	if !strings.Contains(descriptions["home_workspaces"], "projects in the current Home") || !strings.Contains(descriptions["assistant_workspace_discovery"], "across the whole app") {
-		t.Fatalf("tool wording on a Home: %v", descriptions)
+	if !strings.Contains(descriptions["home_workspaces"], "projects in the current Base") || !strings.Contains(descriptions["assistant_workspace_discovery"], "across the whole app") {
+		t.Fatalf("tool wording on a Base: %v", descriptions)
 	}
 	listing := requests[1].Messages[len(requests[1].Messages)-1].Content
 	if !strings.Contains(listing, "Inside Album fixture") || strings.Contains(listing, outside) || !strings.Contains(listing, `"total":1`) {
-		t.Fatalf("the Home's workspace listing: %s", listing)
+		t.Fatalf("the Base's workspace listing: %s", listing)
 	}
 
 	// From a page outside any workspace the same question is about everything.

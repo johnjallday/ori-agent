@@ -851,7 +851,7 @@ func homeName(plan *linkedMovePlan) string {
 	if plan.review.Home != "" {
 		return plan.review.Home
 	}
-	return "the Home"
+	return "the Base"
 }
 
 func moveFailure(err error) string {

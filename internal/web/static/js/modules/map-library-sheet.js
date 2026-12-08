@@ -184,7 +184,7 @@ export function confirmStaffing(plan, count, choice = 'staff') {
     // Choosing placement only must not still say the approval is being used.
     note:
       disclosure.canStaff && !staff
-        ? 'No assistant is added now. You can add it later from the Home.'
+        ? 'No assistant is added now. You can add it later from the Base.'
         : disclosure.note,
     staff,
     teamDigest: staff ? String(plan?.teamDigest || '') : '',
@@ -258,11 +258,11 @@ export function summarizeRun(result, staffing, plan) {
 // Each points at the existing place that settles it; none decides anything.
 const STAFFING_RECOVERY = Object.freeze({
   needs_model: { kind: 'settings', label: 'Set up a model' },
-  none: { kind: 'sharing', label: 'Review sharing on the Home' },
-  off: { kind: 'sharing', label: 'Review sharing on the Home' },
+  none: { kind: 'sharing', label: 'Review sharing on the Base' },
+  off: { kind: 'sharing', label: 'Review sharing on the Base' },
   consent_stale: { kind: 'sharing', label: 'Review the updated assistant' },
-  invalid: { kind: 'sharing', label: 'Review sharing on the Home' },
-  unavailable: { kind: 'sharing', label: 'Review sharing on the Home' },
+  invalid: { kind: 'sharing', label: 'Review sharing on the Base' },
+  unavailable: { kind: 'sharing', label: 'Review sharing on the Base' },
   assistant_missing: { kind: 'sharing', label: 'Add the shared assistant again' },
   reconcile: { kind: 'agents', label: 'Open Agents' },
   sharing_changed: { kind: 'reload', label: 'Review again' },
@@ -529,7 +529,7 @@ function el(doc, tag, className, text) {
  */
 export function openLibrarySheet({
   homeID,
-  homeName = 'this Home',
+  homeName = 'this Base',
   intakeRootID = '',
   entryID = '',
   placementFirst = false,
@@ -930,13 +930,13 @@ export function openLibrarySheet({
         doc,
         'p',
         `${SHEET_CLASS}-confirm-intro`,
-        `Turn on sharing for this Home. The first song you staff gets a new ${roleLabel}. The other songs you staff use that same assistant.`
+        `Turn on sharing for this Base. The first song you staff gets a new ${roleLabel}. The other songs you staff use that same assistant.`
       ),
       el(
         doc,
         'p',
         null,
-        'The assistant can also join songs you open from this Home later. Sharing stays on even if you cancel workspace setup. Turn it off in Team and settings.'
+        'The assistant can also join songs you open from this Base later. Sharing stays on even if you cancel workspace setup. Turn it off in Team and settings.'
       ),
       el(
         doc,
@@ -952,7 +952,7 @@ export function openLibrarySheet({
       render();
       focus();
     });
-    const allow = el(doc, 'button', 'modern-btn modern-btn-primary', 'Allow sharing for this Home');
+    const allow = el(doc, 'button', 'modern-btn modern-btn-primary', 'Allow sharing for this Base');
     allow.type = 'button';
     allow.addEventListener('click', async () => {
       if (allow.disabled) return;
@@ -1589,7 +1589,7 @@ export function openLibrarySheet({
         if (!assistantState(state.rowStaffing[id]).repairable) state.repair.delete(id);
       }
       if (result.readOnly) {
-        state.message = 'This Home is read-only; projects can only be viewed here.';
+        state.message = 'This Base is read-only; projects can only be viewed here.';
       }
       // Keep ticks the person already made (a reload after a run); tick the
       // single-file rows the first time.

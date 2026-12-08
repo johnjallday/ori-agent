@@ -5146,7 +5146,7 @@ const sessionManager = {
         destination: grouped
           ? grouped.destination
           : review.owner === 'grouped'
-            ? 'The reviewed Home or standalone destination of the original grouped creation.'
+            ? 'The reviewed Base or standalone destination of the original grouped creation.'
             : group
               ? `New Group${parentID ? ` in ${parentName}` : ''} · Position does not select or move member workspaces.`
               : parentID
@@ -5519,25 +5519,25 @@ const sessionManager = {
         projection.home?.name ||
         projection.home?.proposed_name ||
         this.currentCreationBlueprint()?.group_requirement?.default_home_name ||
-        'its Home'
+        'its Base'
     );
     const roles = Array.isArray(projection.required_home_roles?.roles)
       ? projection.required_home_roles.roles
       : [];
     const homeRoles = roles.length
-      ? roles.map(role => `${role.label}: ${role.agent?.name || 'missing on the Home'}`).join(' · ')
-      : 'No Home roles are declared.';
+      ? roles.map(role => `${role.label}: ${role.agent?.name || 'missing on the Base'}`).join(' · ')
+      : 'No Base roles are declared.';
     const grouped = draft?.composition === 'grouped';
     const homeMissing = grouped && projection.home?.exists === false && !draft.preparedHome;
     let destination = 'Choose grouped or standalone placement in Details. Nothing is created yet.';
     let problem = '';
     if (grouped && homeMissing) {
-      destination = `Requires Home “${homeName}”, which does not exist yet.`;
+      destination = `Requires Base “${homeName}”, which does not exist yet.`;
       problem = `Prepare “${homeName}” in Details first. It has its own confirmation, creates no project, and stays if you cancel this project later.`;
     } else if (grouped) {
-      destination = `In ${draft.preparedHome ? 'prepared' : 'existing'} Home “${homeName}” · Its name, roster and position are unchanged. Position does not change membership.`;
+      destination = `In ${draft.preparedHome ? 'prepared' : 'existing'} Base “${homeName}” · Its name, roster and position are unchanged. Position does not change membership.`;
     } else if (draft?.composition === 'standalone') {
-      destination = `Standalone project${parentName ? ` in group ${parentName}` : ''} · No Home or program membership. Position does not join a district.`;
+      destination = `Standalone project${parentName ? ` in group ${parentName}` : ''} · No Base or program membership. Position does not join a district.`;
     }
     // Server refusals are clauses ("you already have…"); state them as a sentence.
     const refused = String(
@@ -5569,20 +5569,20 @@ const sessionManager = {
           ? 'Prepared earlier with its own confirmation; already persisted and not undone by Cancel.'
           : grouped
             ? homeMissing
-              ? 'Proposed Home · not created.'
-              : 'Existing Home · reused, not moved.'
+              ? 'Proposed Base · not created.'
+              : 'Existing Base · reused, not moved.'
             : 'Chosen in Details.',
         action: 'details',
-        actionLabel: homeMissing ? 'Prepare Home in Details' : 'Edit destination'
+        actionLabel: homeMissing ? 'Prepare Base in Details' : 'Edit destination'
       },
-      facts: grouped ? [{ label: 'Home roles', value: homeRoles }] : [],
+      facts: grouped ? [{ label: 'Base roles', value: homeRoles }] : [],
       now: grouped
-        ? `Create one project workspace inside “${homeName}” with the reviewed project team and link it to that Home. ${material.now.replace(firstSentence, '')}`
-        : `Create one standalone project workspace with the reviewed team and no Home link. ${material.now.replace(firstSentence, '')}`,
+        ? `Create one project workspace inside “${homeName}” with the reviewed project team and link it to that Base. ${material.now.replace(firstSentence, '')}`
+        : `Create one standalone project workspace with the reviewed team and no Base link. ${material.now.replace(firstSentence, '')}`,
       later: [
         material.later,
         grouped && roles.some(role => !role.agent?.name)
-          ? 'Empty Home roles stay with the Home’s own role setup.'
+          ? 'Empty Base roles stay with the Base’s own role setup.'
           : ''
       ]
         .filter(Boolean)
@@ -5986,8 +5986,8 @@ const sessionManager = {
       : 0;
     return [
       result?.assistant_station_id
-        ? `Linked to Home “${home?.name || 'its Home'}”; the Home was not changed or moved.`
-        : 'Standalone: no Home link was made.',
+        ? `Linked to Base “${home?.name || 'its Base'}”; the Base was not changed or moved.`
+        : 'Standalone: no Base link was made.',
       team && team.state !== 'complete'
         ? `Its team setup is ${team.state === 'unknown' ? 'not yet verified' : 'incomplete'}${missing ? ` (${missing} required role${missing === 1 ? '' : 's'} missing)` : ''}. Complete the existing workspace team; Ori will not create another workspace.`
         : ''
@@ -6167,7 +6167,7 @@ const sessionManager = {
             ? 'Its requested position was not saved; automatic layout is shown. Retry position only when that point is available.'
             : '',
           compositeUnsupported
-            ? 'A Home was created in the same operation, so this single position was not applied; automatic layout keeps the Home and project together.'
+            ? 'A Base was created in the same operation, so this single position was not applied; automatic layout keeps the Base and project together.'
             : ''
         ]
           .filter(Boolean)
@@ -6288,12 +6288,12 @@ const sessionManager = {
       groupHomeOwner: { reviewedKey },
       origin: { entryPoint: context.entryPoint },
       actionCopy: {
-        confirmLabel: 'Create & staff Home here',
-        pendingLabel: 'Preparing reviewed Home…',
+        confirmLabel: 'Create & staff Base here',
+        pendingLabel: 'Preparing reviewed Base…',
         instruction:
-          'Click open ground or press Enter to create this Home and staff its reviewed roles. No project, ticket, runtime access or application opening. Escape returns to review.',
-        pendingInstruction: 'Observing the original Home operation. This frame is locked.',
-        announcement: 'Home reviewed. Choose its Group frame; existing workspaces stay unchanged.'
+          'Click open ground or press Enter to create this Base and staff its reviewed roles. No project, ticket, runtime access or application opening. Escape returns to review.',
+        pendingInstruction: 'Observing the original Base operation. This frame is locked.',
+        announcement: 'Base reviewed. Choose its Group frame; existing workspaces stay unchanged.'
       }
     });
   },
@@ -6307,7 +6307,7 @@ const sessionManager = {
       return;
     this.completeWorkspaceMapPlacement(placement.token, ui.result.id);
     if (!ui.layoutSubjectNew) {
-      ui.message += ' The canonical Home was reused; its existing position was not changed.';
+      ui.message += ' The canonical Base was reused; its existing position was not changed.';
       return;
     }
     if (ui.positionAttempted) return;
@@ -6345,8 +6345,8 @@ const sessionManager = {
         this.presentMapOutcome(placement, {
           tone: ui.result && !ui.positionFailed ? 'success' : 'warning',
           title: ui.result
-            ? `Home ready · ${ui.result.name || ''}`.trim()
-            : 'Home setup is not confirmed',
+            ? `Base ready · ${ui.result.name || ''}`.trim()
+            : 'Base setup is not confirmed',
           detail: ui.message,
           canOpen: Boolean(ui.result),
           canRetry: Boolean(ui.result && ui.layoutSubjectNew && ui.positionFailed),
@@ -7197,7 +7197,7 @@ const sessionManager = {
         // The Home already has its one resource workspace: open it rather
         // than ask for a team for a second one.
         this.showWorkspaceCreateError(
-          `${String(data.group_requirement.summary || 'This Home already has it.')} Opening it…`
+          `${String(data.group_requirement.summary || 'This Base already has it.')} Opening it…`
         );
         if (await this.openExistingResourceWorkspace(data.group_requirement.existing_workspace_id))
           return;
@@ -8547,7 +8547,7 @@ const sessionManager = {
         ? roster.roles.find(role => String(role?.role_id || '') === roleID)
         : null;
       if (!canonicalRole || canonicalRole.scope !== 'home' || canonicalRole.read_only) {
-        throw new Error('The exact Home role is not editable on this group.');
+        throw new Error('The exact Base role is not editable on this group.');
       }
       if (canonicalRole.state === 'filled') {
         await this.refreshTemplateAgentPlan();
@@ -8586,7 +8586,7 @@ const sessionManager = {
     const contextTitle = document.getElementById('agentCreateDraftContextTitle');
     const contextText = document.getElementById('agentCreateDraftContextText');
     if (context) context.hidden = false;
-    if (contextTitle) contextTitle.textContent = `${operation.roleLabel} · Program Home only`;
+    if (contextTitle) contextTitle.textContent = `${operation.roleLabel} · Program Base only`;
     if (contextText) {
       contextText.textContent = canonicalRole.needs_clear
         ? 'This role still has an invalid prior assignment. Clear only that stale group binding before choosing another holder. No saved definition or project draft is deleted.'
@@ -8597,7 +8597,7 @@ const sessionManager = {
       summary.innerHTML = [
         ['Role', operation.roleLabel],
         ['Target', projection.home.name || 'Canonical group'],
-        ['Scope', 'Home only'],
+        ['Scope', 'Base only'],
         ['Project draft', 'Preserved, not submitted']
       ]
         .map(
@@ -8616,7 +8616,7 @@ const sessionManager = {
             {
               ...canonicalRole,
               read_only: true,
-              read_only_reason: 'This confirmed action changes this Home role only.'
+              read_only_reason: 'This confirmed action changes this Base role only.'
             }
           ],
           filled_count: 0,
@@ -10142,7 +10142,7 @@ const sessionManager = {
     let destinationClass = '';
     if (standalone) {
       destinationName = 'Standalone workspace';
-      destinationMeta = 'No program Home or membership';
+      destinationMeta = 'No program Base or membership';
     } else if (home?.exists === true) {
       destinationName = String(home.name || 'Canonical group');
       destinationMeta = 'Existing verified group';
@@ -10164,7 +10164,7 @@ const sessionManager = {
     if (route) {
       route.innerHTML = `
         <div class="workspace-group-destination-node${destinationClass}">
-          <span>${standalone ? 'Structure' : 'Program Home'}</span>
+          <span>${standalone ? 'Structure' : 'Program Base'}</span>
           <strong>${this.escapeHtml(destinationName)}</strong>
           <small>${this.escapeHtml(destinationMeta)}</small>
           ${templateMeta ? `<small class="workspace-group-destination-template">${this.escapeHtml(templateMeta)}</small>` : ''}
@@ -10709,17 +10709,17 @@ const sessionManager = {
       projection.home?.name ||
         projection.home?.proposed_name ||
         requirement.default_home_name ||
-        'the canonical Home'
+        'the canonical Base'
     );
     let reviewedStatus = 'A fresh destination review is required before creation.';
     if (draft.review?.review_token) {
       reviewedStatus = grouped
-        ? 'Final placement reviewed for this exact existing Home.'
-        : 'Final standalone placement reviewed with no Home membership.';
+        ? 'Final placement reviewed for this exact existing Base.'
+        : 'Final standalone placement reviewed with no Base membership.';
     } else if (grouped && projection.home?.exists === true) {
       reviewedStatus = draft.preparedHome
-        ? 'The Home already persisted during setup; no project workspace has been created yet.'
-        : 'The existing Home is verified; no new group will be created.';
+        ? 'The Base already persisted during setup; no project workspace has been created yet.'
+        : 'The existing Base is verified; no new group will be created.';
     } else if (grouped && projection.home?.exists === false) {
       reviewedStatus = 'This proposed group has not been created.';
     }
@@ -10774,7 +10774,7 @@ const sessionManager = {
             <div class="workspace-review-hierarchy-node is-project">
               <span>Standalone project · not created yet</span>
               <strong>${this.escapeHtml(projectName || 'Untitled workspace')}</strong>
-              <small>No Home or Assistant Program membership</small>
+              <small>No Base or Assistant Program membership</small>
             </div>
           </div>`;
     return `
@@ -10840,7 +10840,7 @@ const sessionManager = {
         const lines = [
           ...filledOnCreate.map(
             row =>
-              `${row.label} · ${row.agent_name} · ${row.outcome === 'existing' ? 'already on this Home' : 'created for you'}`
+              `${row.label} · ${row.agent_name} · ${row.outcome === 'existing' ? 'already on this Base' : 'created for you'}`
           ),
           ...later.map(row => `${row.label} · set up in the next step`)
         ];
@@ -10961,7 +10961,7 @@ const sessionManager = {
             : row.source === 'auto'
               ? `${row.tag.label} · created for you`
               : row.source === 'shared'
-                ? `${row.tag.label} · already on this Home`
+                ? `${row.tag.label} · already on this Base`
                 : `${row.tag.label} · new agent will be created`
           : row.tag.label;
       return [row.label, row.designation, state].join(' · ');
@@ -11066,7 +11066,7 @@ const sessionManager = {
       }
       if (autoShared) {
         consequences.push(
-          `${autoShared} agent${autoShared === 1 ? '' : 's'} already on this Home will be used`
+          `${autoShared} agent${autoShared === 1 ? '' : 's'} already on this Base will be used`
         );
       }
       if (optionalHomeOpen) {
@@ -11779,7 +11779,7 @@ const sessionManager = {
       step2Description.textContent = guidedCreator
         ? 'Name the group this setup creates. You can rename it later; an existing group is reused unchanged.'
         : kind === 'group'
-          ? 'Name the home for related workspaces, then review the agents that will be created with it.'
+          ? 'Name the Base for related workspaces, then review the agents that will be created with it.'
           : 'Name the space and add the context Ori should carry into its review.';
     }
     if (step3Name) step3Name.textContent = ordinaryGroup ? 'Group roster' : 'Team';
@@ -12551,7 +12551,7 @@ const sessionManager = {
       // of offering a second one.
       if (quiet) return false;
       this.showWorkspaceCreateError(
-        `${String(review.summary || 'This Home already has it.')} Opening it…`
+        `${String(review.summary || 'This Base already has it.')} Opening it…`
       );
       await this.openExistingResourceWorkspace(review.existing_workspace_id);
       return false;
@@ -16978,7 +16978,7 @@ const sessionManager = {
     const homeTeam = session.plan?.home_staffing;
     const prerequisite = homeTeam
       ? homeTeam.problem ||
-        'Choose the required Home roles below. Recommendations are optional; saved profiles stay unchanged.'
+        'Choose the required Base roles below. Recommendations are optional; saved profiles stay unchanged.'
       : session.plan?.unavailable_subject
         ? `${session.plan.unavailable_subject} is required before this recognized setup can run.`
         : 'Ori cannot prepare a supported setup plan yet. Review prerequisites or change folder.';
@@ -17071,7 +17071,7 @@ const sessionManager = {
                 choice =>
                   `${choice.name} · ${choice.mode === 'assign' ? 'Reuse saved agent' : 'Create new agent'}`
               )
-              .join(' · ') || 'Choose the Home team below. No agent is selected automatically.'
+              .join(' · ') || 'Choose the Base team below. No agent is selected automatically.'
           : 'The recognized setup defines the team; these roles cannot be replaced by a suggestion.'
         : team?.planStatus !== 'ready'
           ? 'Checking the effective team…'
@@ -19301,7 +19301,7 @@ const sessionManager = {
       build.readinessBusy ||
       build.session.setup
     )
-      throw new Error('Finish the current draft action before reviewing this Home team.');
+      throw new Error('Finish the current draft action before reviewing this Base team.');
     const sessionID = build.session.id;
     const generation = this.workspaceBuildGeneration;
     const current = () =>
@@ -19318,7 +19318,7 @@ const sessionManager = {
       if (!current()) throw new DOMException('The build changed', 'AbortError');
       if (build.draftError || build.draftConflict || build.draftUser !== undefined)
         throw new Error(
-          'Save the current draft before reviewing its Home team. Your choices are kept.'
+          'Save the current draft before reviewing its Base team. Your choices are kept.'
         );
       const result = await this.workspaceBuildApi().setup(
         sessionID,
@@ -19334,7 +19334,7 @@ const sessionManager = {
         if (result.status === 409) await this.reloadWorkspaceBuildSession();
         throw new Error(
           result.body?.error ||
-            'The Home team changed. Review it and try again; no setup was started.'
+            'The Base team changed. Review it and try again; no setup was started.'
         );
       }
       return build.session.plan?.home_staffing;
@@ -20849,11 +20849,11 @@ const sessionManager = {
                   confirmLabel: 'Create project here',
                   pendingLabel: 'Creating reviewed project…',
                   instruction: homeID
-                    ? `Click a valid position or press Enter to create this project in “${review.home_name || 'its Home'}”. Position never changes membership or moves the Home. Escape returns to review.`
+                    ? `Click a valid position or press Enter to create this project in “${review.home_name || 'its Base'}”. Position never changes membership or moves the Base. Escape returns to review.`
                     : 'Click open ground or press Enter to create this standalone project. Position joins no district. Escape returns to review.',
                   pendingInstruction: 'Creating the reviewed project. This position is locked.',
                   announcement:
-                    'Destination reviewed. Choose a position; the Home and its members stay unchanged.'
+                    'Destination reviewed. Choose a position; the Base and its members stay unchanged.'
                 }
               : undefined
         });
@@ -20965,7 +20965,7 @@ const sessionManager = {
           // Another request created the Home's one resource workspace first;
           // the server rolled this copy back. Open that one.
           this.showWorkspaceCreateError(
-            `${String(result.error || 'This Home already has it.')} Opening it…`
+            `${String(result.error || 'This Base already has it.')} Opening it…`
           );
           await this.openExistingResourceWorkspace(result.existing_workspace_id);
           return;
@@ -21703,7 +21703,7 @@ const sessionManager = {
     }
     return review.selected_composition === 'grouped'
       ? `Reviewed destination: ${review.home_name}.`
-      : 'Reviewed destination: standalone, with no Home membership.';
+      : 'Reviewed destination: standalone, with no Base membership.';
   },
 
   // Renders the server's own failure message on Review with a route back to the

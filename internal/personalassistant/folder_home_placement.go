@@ -24,11 +24,11 @@ type FolderSetupHomeOperation struct {
 
 func (w FolderSetupHomeOperation) Validate() error {
 	if w.Version != 1 || len(w.PlanDigest) != 64 {
-		return fmt.Errorf("%w: Home operation version/digest", errFolderDigestInvalid)
+		return fmt.Errorf("%w: Base operation version/digest", errFolderDigestInvalid)
 	}
 	for _, value := range []string{w.OfferID, w.RequestID, w.PlanDigest, w.GroupTemplateID, w.Revision, w.Name, w.ReviewToken, w.IdempotencyKey} {
 		if strings.TrimSpace(value) == "" || len(value) > 200 || strings.ContainsAny(value, "\x00\r\n/\\") {
-			return fmt.Errorf("%w: Home operation lookup", errFolderDigestInvalid)
+			return fmt.Errorf("%w: Base operation lookup", errFolderDigestInvalid)
 		}
 	}
 	return nil

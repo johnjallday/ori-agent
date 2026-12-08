@@ -1067,7 +1067,7 @@ func (h *Handler) DeleteAssistantLearning(w http.ResponseWriter, r *http.Request
 func (h *Handler) ReviewAssistantDisconnect(w http.ResponseWriter, r *http.Request) {
 	station, project, err := h.assistantProgramStation(strings.TrimSpace(r.PathValue("workspaceID")))
 	if err != nil || project != nil {
-		_ = orihttp.RespondNotFound(w, "Assistant Program Home not found")
+		_ = orihttp.RespondNotFound(w, "Assistant Program Base not found")
 		return
 	}
 	if station, ok := h.requireAssistantWritable(w, station); !ok {
@@ -1089,7 +1089,7 @@ func (h *Handler) ReviewAssistantDisconnect(w http.ResponseWriter, r *http.Reque
 func (h *Handler) CommitAssistantDisconnect(w http.ResponseWriter, r *http.Request) {
 	station, project, err := h.assistantProgramStation(strings.TrimSpace(r.PathValue("workspaceID")))
 	if err != nil || project != nil {
-		_ = orihttp.RespondNotFound(w, "Assistant Program Home not found")
+		_ = orihttp.RespondNotFound(w, "Assistant Program Base not found")
 		return
 	}
 	if station, ok := h.requireAssistantWritable(w, station); !ok {
@@ -1169,7 +1169,7 @@ func (h *Handler) requireAssistantReconnectWritable(w http.ResponseWriter, proje
 	}
 	station, err := h.workspaceTaskStore.Get(provenance.GroupRequirement.HomeWorkspaceID)
 	if err != nil || station == nil {
-		_ = orihttp.RespondConflict(w, "The recorded Assistant Program Home is unavailable; recreate or reconnect through guided setup")
+		_ = orihttp.RespondConflict(w, "The recorded Assistant Program Base is unavailable; recreate or reconnect through guided setup")
 		return false
 	}
 	_, ok := h.requireAssistantWritable(w, station)
@@ -1179,7 +1179,7 @@ func (h *Handler) requireAssistantReconnectWritable(w http.ResponseWriter, proje
 func (h *Handler) ReviewAssistantHomeRemoval(w http.ResponseWriter, r *http.Request) {
 	station, project, err := h.assistantProgramStation(strings.TrimSpace(r.PathValue("workspaceID")))
 	if err != nil || project != nil {
-		_ = orihttp.RespondNotFound(w, "Assistant Program Home not found")
+		_ = orihttp.RespondNotFound(w, "Assistant Program Base not found")
 		return
 	}
 	if station, ok := h.requireAssistantWritable(w, station); !ok {
@@ -1201,7 +1201,7 @@ func (h *Handler) ReviewAssistantHomeRemoval(w http.ResponseWriter, r *http.Requ
 func (h *Handler) CommitAssistantHomeRemoval(w http.ResponseWriter, r *http.Request) {
 	station, project, err := h.assistantProgramStation(strings.TrimSpace(r.PathValue("workspaceID")))
 	if err != nil || project != nil {
-		_ = orihttp.RespondNotFound(w, "Assistant Program Home not found")
+		_ = orihttp.RespondNotFound(w, "Assistant Program Base not found")
 		return
 	}
 	if station, ok := h.requireAssistantWritable(w, station); !ok {
@@ -1241,7 +1241,7 @@ func (h *Handler) CommitAssistantHomeRemoval(w http.ResponseWriter, r *http.Requ
 		}
 		if h.assistantHomeRemoved != nil {
 			if cleanupErr := h.assistantHomeRemoved(station.ID); cleanupErr != nil {
-				_ = orihttp.RespondInternalError(w, "Assistant Program Home was removed, but optional capability cleanup needs attention")
+				_ = orihttp.RespondInternalError(w, "Assistant Program Base was removed, but optional capability cleanup needs attention")
 				return
 			}
 		}
@@ -1252,7 +1252,7 @@ func (h *Handler) CommitAssistantHomeRemoval(w http.ResponseWriter, r *http.Requ
 func (h *Handler) ReviewAssistantMigration(w http.ResponseWriter, r *http.Request) {
 	station, _, err := h.assistantProgramStation(strings.TrimSpace(r.PathValue("workspaceID")))
 	if err != nil {
-		_ = orihttp.RespondNotFound(w, "Assistant Program Home not found")
+		_ = orihttp.RespondNotFound(w, "Assistant Program Base not found")
 		return
 	}
 	if station, ok := h.requireAssistantWritable(w, station); !ok {
@@ -1274,7 +1274,7 @@ func (h *Handler) ReviewAssistantMigration(w http.ResponseWriter, r *http.Reques
 func (h *Handler) CommitAssistantMigration(w http.ResponseWriter, r *http.Request) {
 	station, _, err := h.assistantProgramStation(strings.TrimSpace(r.PathValue("workspaceID")))
 	if err != nil {
-		_ = orihttp.RespondNotFound(w, "Assistant Program Home not found")
+		_ = orihttp.RespondNotFound(w, "Assistant Program Base not found")
 		return
 	}
 	if station, ok := h.requireAssistantWritable(w, station); !ok {
@@ -1302,7 +1302,7 @@ func respondAssistantMigrationError(w http.ResponseWriter, err error) {
 	case errors.Is(err, workspace.ErrAssistantMigrationNotRequired):
 		_ = orihttp.RespondConflict(w, "Assistant Program migration is not required")
 	default:
-		_ = orihttp.RespondNotFound(w, "Assistant Program Home not found")
+		_ = orihttp.RespondNotFound(w, "Assistant Program Base not found")
 	}
 }
 
@@ -1313,7 +1313,7 @@ func respondAssistantTopologyError(w http.ResponseWriter, err error) {
 	case errors.Is(err, workspace.ErrAssistantTopologyReviewExpired):
 		_ = orihttp.RespondConflict(w, "Assistant Program impact review expired")
 	case errors.Is(err, workspace.ErrAssistantStationNotFound):
-		_ = orihttp.RespondNotFound(w, "Assistant Program Home not found")
+		_ = orihttp.RespondNotFound(w, "Assistant Program Base not found")
 	default:
 		_ = orihttp.RespondBadRequest(w, "Invalid Assistant Program topology request")
 	}

@@ -451,7 +451,7 @@ func (s *Service) writableMapFeedProvider(owner, id string) string {
 }
 
 func homeUnavailable() error {
-	return &Refusal{Status: 409, Code: "home_unavailable", Message: "This Home is no longer available for adding a folder. Nothing was created."}
+	return &Refusal{Status: 409, Code: "home_unavailable", Message: "This Base is no longer available for adding a folder. Nothing was created."}
 }
 
 // choosePath issues a volatile hire card for an already host-validated path.
@@ -479,7 +479,7 @@ func (s *Service) choosePath(ctx context.Context, userID, path string, held choi
 	}
 	note := "Nothing is built until you hire. It looks before it touches anything, and you confirm every step after."
 	if held.inHome {
-		note = "Hiring creates this workspace inside your Home. You review the plan before anything is set up."
+		note = "Hiring creates this workspace inside your Base. You review the plan before anything is set up."
 	}
 	return &Chosen{
 		Token: token, FolderName: name, Title: "Hire an agent for " + name, Field: "What should it do?",

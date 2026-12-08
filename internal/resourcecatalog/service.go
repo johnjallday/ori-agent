@@ -19,7 +19,7 @@ var (
 	ErrNotFound = errors.New("resource workspace not found")
 	// ErrDetached is a Studio without a valid link to its Home: its saved
 	// catalog stays readable but nothing can be inspected or shared.
-	ErrDetached = errors.New("this resource workspace is not attached to its Home")
+	ErrDetached = errors.New("this resource workspace is not attached to its Base")
 	// ErrProviderUnavailable means the Studio's project plugin cannot serve its
 	// catalog now (missing, disabled, without the declaration, or newer).
 	ErrProviderUnavailable = errors.New("the resource catalog's plugin is unavailable")

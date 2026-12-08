@@ -347,7 +347,7 @@ test('first-time UI prepares and staffs the exact Home before one reviewed proje
   await homeCoordinatorRow.getByRole('button', { name: 'Set up Portfolio Coordinator' }).click();
   await expect(page.locator('#addAgentModal')).toBeVisible();
   await expect(page.locator('#workspaceGroupRoleMode')).toBeVisible();
-  await expect(page.locator('#agentCreateDraftContext')).toContainText('Home only');
+  await expect(page.locator('#agentCreateDraftContext')).toContainText('Base only');
   await expect(page.locator('#agentCreateDraftContextText')).toContainText(
     'does not create or change the project draft'
   );
@@ -444,7 +444,7 @@ test('first-time UI prepares and staffs the exact Home before one reviewed proje
   // the requirement receipt for this request is what makes it reviewed.
   const review = page.locator('#workspaceCreationReviewPanel');
   await expect(review).toBeVisible();
-  await expect(review).toContainText('existing Home “Research Program Home”');
+  await expect(review).toContainText('existing Base “Research Program Home”');
   await expect(review).toContainText('Its name, roster and position are unchanged');
   await expect(review).toContainText(`Portfolio Coordinator: ${HOME_COORDINATOR}`);
   await expect(review).toContainText(PROJECT_LEAD);
@@ -511,7 +511,7 @@ test('first-time UI prepares and staffs the exact Home before one reviewed proje
 
   // The canonical result names the observed Home link; it does not navigate.
   await expect(review.getByRole('heading', { name: 'Workspace created' })).toBeVisible();
-  await expect(review).toContainText('Linked to Home “Research Program Home”');
+  await expect(review).toContainText('Linked to Base “Research Program Home”');
   await page.screenshot({
     path: 'tasks/evidence-unified-workspace-placement/group-4/grouped-project-result.png'
   });
@@ -561,7 +561,7 @@ test('first-time UI prepares and staffs the exact Home before one reviewed proje
       response.request().method() === 'POST' &&
       Boolean(response.request().postDataJSON()?.group_review_token)
   );
-  await expect(review).toContainText('existing Home “Research Program Home”');
+  await expect(review).toContainText('existing Base “Research Program Home”');
   await confirmReviewedCreation(page);
   const secondCreate = await secondCreatePromise;
   expect(secondCreate.ok(), await secondCreate.text()).toBeTruthy();
@@ -642,7 +642,7 @@ test('a grouped project placed on the map keeps its Home, and a lost reply is on
   await expect(page.locator('#addAgentModal')).toBeHidden();
   await page.locator('#wizardNextBtn').click();
   const review = page.locator('#workspaceCreationReviewPanel');
-  await expect(review).toContainText('existing Home “Research Program Home”');
+  await expect(review).toContainText('existing Base “Research Program Home”');
   const place = review.getByRole('button', { name: 'Place & create on map', exact: true });
   await expect(place).toBeEnabled();
 
@@ -759,7 +759,7 @@ test('a source disabled after review refuses the final gesture, keeps edits and 
   await expect(page.locator('#addAgentModal')).toBeHidden();
   await page.locator('#wizardNextBtn').click();
   const review = page.locator('#workspaceCreationReviewPanel');
-  await expect(review).toContainText('existing Home “Research Program Home”');
+  await expect(review).toContainText('existing Base “Research Program Home”');
   await review.getByRole('button', { name: 'Use automatic placement', exact: true }).click();
   const create = review.getByRole('button', { name: 'Create workspace', exact: true });
   await expect(create).toBeEnabled();

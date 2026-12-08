@@ -82,7 +82,7 @@ func TestAssistantProviderUpgradeHTTP(t *testing.T) {
 			Programs: []homeupgrade.PlanProgram{{ProgramID: "portfolio-guide", RolePrompts: []projecttemplates.HomeRolePromptChange{
 				{RoleID: "guide", Label: "Guide", Old: "Coordinate.", New: "Coordinate the library."},
 			}}},
-			Homes: []homeupgrade.PlanHome{{HomeID: station.ID, Name: "Portfolio Home", Projects: []homeupgrade.PlanProject{{ID: "p1", Name: "Song One"}},
+			Homes: []homeupgrade.PlanHome{{HomeID: station.ID, Name: "Portfolio Base", Projects: []homeupgrade.PlanProject{{ID: "p1", Name: "Song One"}},
 				Agents: []homeupgrade.PlanAgent{{RoleID: "guide", RoleLabel: "Guide", AgentName: "Guide", Profile: homeupgrade.AgentReplace, HomeCopy: homeupgrade.AgentReplace}}}},
 		}, Trust: plugin.TrustReport{Skills: []string{"music-project-management"}}},
 		commit: homeupgrade.Operation{ID: "op-1", Status: homeupgrade.StatusSucceeded, Plan: homeupgrade.Plan{FromVersion: "0.1.0", ToVersion: "0.1.1"}},
@@ -100,7 +100,7 @@ func TestAssistantProviderUpgradeHTTP(t *testing.T) {
 	current, _ := store.Get(station.ID)
 	summary, err := handler.buildAssistantProgramSummary(current, nil)
 	if err != nil || summary.ProviderUpgrade == nil || !summary.ProviderUpgrade.Available {
-		t.Fatalf("Home summary lacks the upgrade: %#v, %v", summary.ProviderUpgrade, err)
+		t.Fatalf("Base summary lacks the upgrade: %#v, %v", summary.ProviderUpgrade, err)
 	}
 
 	rr = providerUpgradeRequest(t, handler.ReviewAssistantProviderUpgrade, http.MethodPost, station.ID, "/review", "{}")
@@ -121,19 +121,19 @@ func TestAssistantProviderUpgradeHTTP(t *testing.T) {
 	fake.review.Plan.Programs[0].AddsHomeProfile, fake.review.Plan.Programs[0].HomeProfileTitle = true, "Your studio"
 	rr = providerUpgradeRequest(t, handler.ReviewAssistantProviderUpgrade, http.MethodPost, station.ID, "/review", "{}")
 	if rr.Code != http.StatusOK || json.Unmarshal(rr.Body.Bytes(), &review) != nil || len(review.Additions) != 1 ||
-		review.Additions[0] != "Adds a Your studio card to this Home. Nothing is detected or read until you open it." {
+		review.Additions[0] != "Adds a Your studio card to this Base. Nothing is detected or read until you open it." {
 		t.Fatalf("additive review = %d %s", rr.Code, rr.Body.String())
 	}
 	fake.review.Plan.Programs[0].AddsHomeProfile, fake.review.Plan.Programs[0].HomeProfileTitle = false, ""
 	fake.review.Plan.Programs[0].AddedDefaultHomeName = "New studio"
 	rr = providerUpgradeRequest(t, handler.ReviewAssistantProviderUpgrade, http.MethodPost, station.ID, "/review", "{}")
 	if rr.Code != http.StatusOK || json.Unmarshal(rr.Body.Bytes(), &review) != nil || len(review.Additions) != 1 ||
-		review.Additions[0] != "Suggests “New studio” for new Homes. Existing names stay the same." {
+		review.Additions[0] != "Suggests “New studio” for new Bases. Existing names stay the same." {
 		t.Fatalf("creation default review = %d %s", rr.Code, rr.Body.String())
 	}
 	for title, want := range map[string]string{
-		"":         "Adds a profile card to this Home. Nothing is detected or read until you open it.",
-		"Our room": "Adds an Our room card to this Home. Nothing is detected or read until you open it.",
+		"":         "Adds a profile card to this Base. Nothing is detected or read until you open it.",
+		"Our room": "Adds an Our room card to this Base. Nothing is detected or read until you open it.",
 	} {
 		if got := providerUpgradeProfileAddition(title); got != want {
 			t.Fatalf("addition(%q) = %q", title, got)

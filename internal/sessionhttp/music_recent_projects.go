@@ -86,7 +86,7 @@ func (h *Handler) ConfigureRecentProjects(db *database.DB, read projectlibrary.R
 func (h *Handler) HomeRecentProjects(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !workspace.ExactLocalOrigin(r) {
-		_ = orihttp.RespondForbidden(w, "Recent Projects is available only in this local Home")
+		_ = orihttp.RespondForbidden(w, "Recent Projects is available only in this local Base")
 		return
 	}
 	if r.URL.RawQuery != "" {
@@ -133,9 +133,9 @@ func (h *Handler) HomeRecentProjects(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		if errors.Is(err, projectlibrary.ErrConflict) {
-			_ = orihttp.RespondConflict(w, "Recent Projects changed. Check this Home again.")
+			_ = orihttp.RespondConflict(w, "Recent Projects changed. Check this Base again.")
 		} else {
-			_ = orihttp.RespondNotFound(w, "Recent Projects is unavailable for this Home")
+			_ = orihttp.RespondNotFound(w, "Recent Projects is unavailable for this Base")
 		}
 		return
 	}

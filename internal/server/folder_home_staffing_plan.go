@@ -68,15 +68,15 @@ func (h *folderSetupHost) withFolderHomeStaffingReview(ctx context.Context, req 
 	}
 	switch {
 	case !sound:
-		view.State, view.Problem = "stale", "An existing Home role needs attention. Open the Home to review it before continuing."
+		view.State, view.Problem = "stale", "An existing Base role needs attention. Open the Base to review it before continuing."
 	case len(view.Roles) == 0:
-		view.State, view.Problem = "unavailable", "The Home declaration has no roles available for this review."
+		view.State, view.Problem = "unavailable", "The Base declaration has no roles available for this review."
 	case view.ContextDigest == "":
 		// A build's first preview has no stored offer yet. An explicit action
 		// establishes its existing canonical review owner, never a GET.
 		view.State = "needs_review"
 	case review != nil && review.Team != nil && review.ContextDigest != view.ContextDigest:
-		view.State, view.Problem = "stale", "The setup changed. Clear the pending choices and review this Home team again."
+		view.State, view.Problem = "stale", "The setup changed. Clear the pending choices and review this Base team again."
 	default:
 		chosen := map[string]bool{}
 		for _, choice := range view.Choices {
@@ -100,7 +100,7 @@ func (h *folderSetupHost) withFolderHomeStaffingReview(ctx context.Context, req 
 			}
 		}
 		if len(view.ChoiceProblems) > 0 {
-			view.State, view.Problem = "stale", "Review the marked Home roles before confirming."
+			view.State, view.Problem = "stale", "Review the marked Base roles before confirming."
 		}
 		if complete && len(view.Choices) == 0 {
 			// No required role is missing. Optional empty roles are not consent
@@ -109,7 +109,7 @@ func (h *folderSetupHost) withFolderHomeStaffingReview(ctx context.Context, req 
 			view.State = "ready"
 			for i := range base.Lines {
 				if base.Lines[i].Kind == personalassistant.FolderPlanAgents {
-					base.Lines[i].Name, base.Lines[i].Detail = "No Home agents selected", "Existing holders stay in place. No additional Home agents will be added."
+					base.Lines[i].Name, base.Lines[i].Detail = "No Base agents selected", "Existing holders stay in place. No additional Base agents will be added."
 					break
 				}
 			}

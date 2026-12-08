@@ -30,7 +30,7 @@ export async function confirmCreatorFinalAction(page: Page, { open = false } = {
   await expect(confirm).toBeEnabled();
   await confirm.click();
   await expect(
-    review.getByRole('heading', { name: /^(Workspace created|Group created|Home ready)$/ })
+    review.getByRole('heading', { name: /^(Workspace created|Group created|Base ready)$/ })
   ).toBeVisible({ timeout: 20_000 });
   if (open) await review.locator('[data-placement-action="open"]').click();
 }

@@ -214,7 +214,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
   // provider is installed. Missing packages retain the reviewed, step-by-step
   // path below; choosing a plain group would be a different operation.
   await expect(offerCard).toContainText('Observed 5 REAPER session folders.');
-  await expect(offerCard).toContainText('Set up one Music Production Home for these projects?');
+  await expect(offerCard).toContainText('Set up one Music Production Base for these projects?');
   await shot(page, '16-reviewed-release-offer');
   const disclosures: string[] = [];
   page.on('dialog', async dialog => {
@@ -824,7 +824,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
   // The handoff note is on Team and settings; it opens the Songs dialog.
   await page.goto(teamPath);
   await resume.getByRole('button', { name: 'View session notes', exact: true }).click();
-  await expect(pausedDetail).toContainText('Read-only: the Home provider is unavailable.');
+  await expect(pausedDetail).toContainText('Read-only: the Base provider is unavailable.');
   await expect(pausedDetail).toContainText('User recap: Kept the quieter chorus');
   await expect(pausedDetail.getByRole('button', { name: 'Plan a session' })).toHaveCount(0);
   expect(providerDisabledDuringNavigation).toBe(true);
@@ -846,7 +846,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
   // The list's status line is in the Songs dialog (home-songs-list).
   await expect(list.locator('#projectLibraryStatus')).toContainText('Saved records are readable');
   await expect(pausedDetail).toContainText('Catalog only');
-  await expect(pausedDetail).toContainText('Read-only: the Home provider is unavailable.');
+  await expect(pausedDetail).toContainText('Read-only: the Base provider is unavailable.');
   await expect(pausedDetail).toContainText('User recap: Kept the quieter chorus');
   await expect(pausedDetail.getByRole('button', { name: 'Plan a session' })).toHaveCount(0);
   await expect(pausedDetail.getByRole('button', { name: 'Wrap up session' })).toHaveCount(0);

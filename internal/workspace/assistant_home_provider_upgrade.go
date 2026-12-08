@@ -20,7 +20,7 @@ var (
 	// upgrade must stop for an owner-reviewed reconciliation; nothing guesses.
 	ErrHomeProviderPinUnexpected = errors.New("pinned to neither the reviewed old nor the new package evidence")
 	// ErrInvalidHomeProviderUpgrade is a malformed upgrade description.
-	ErrInvalidHomeProviderUpgrade = errors.New("invalid Home package upgrade")
+	ErrInvalidHomeProviderUpgrade = errors.New("invalid Base package upgrade")
 )
 
 const maxHomeProviderUpgradeReceipts = 16

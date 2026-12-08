@@ -144,7 +144,7 @@ func (h *Handler) GetAssistantLibraryFoldersPicture(w http.ResponseWriter, r *ht
 			Unable: h.foldersUnable(r, readOnly, place, fed)})
 		return
 	}
-	_ = orihttp.RespondNotFound(w, "That linked folder is not connected to this Home now")
+	_ = orihttp.RespondNotFound(w, "That linked folder is not connected to this Base now")
 }
 
 // foldersPress is the owner's press: the linked folder, the picture they saw,
@@ -179,7 +179,7 @@ func (h *Handler) PressAssistantLibraryFoldersMatch(w http.ResponseWriter, r *ht
 		return
 	}
 	if !h.assistantLibraryProviderEvidence(scope, home) {
-		respondFoldersRefusal(w, http.StatusConflict, FoldersReadOnly, "This Home can’t be changed right now, so its folders can’t move. Nothing was moved.")
+		respondFoldersRefusal(w, http.StatusConflict, FoldersReadOnly, "This Base can’t be changed right now, so its folders can’t move. Nothing was moved.")
 		return
 	}
 	if h.linkedFolderMover == nil {
@@ -223,7 +223,7 @@ func respondFoldersPlanError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, projectlibrary.ErrFoldersPictureChanged):
 		respondFoldersRefusal(w, http.StatusConflict, "picture_changed",
-			"The Home’s list changed since the picture was drawn, so nothing moved. Here is the picture as it is now.")
+			"The Base’s list changed since the picture was drawn, so nothing moved. Here is the picture as it is now.")
 	case errors.Is(err, projectlibrary.ErrUnavailable):
 		respondFoldersRefusal(w, http.StatusConflict, workspace.LinkedMoveNotBrowsable,
 			"Files can’t open that linked folder now, so nothing moved.")

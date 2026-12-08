@@ -263,12 +263,12 @@ func FolderAvailabilityCopy(reason, subject string) string {
 		return subject + " integration is not installed; it can be added later."
 	case FolderAvailabilityProviderNotInstalled:
 		if subject == "" {
-			subject = "The Home"
+			subject = "The Base"
 		}
 		return subject + " is not installed; a plain group is proposed instead."
 	case FolderAvailabilityProviderUnverified:
 		if subject == "" {
-			subject = "The Home"
+			subject = "The Base"
 		}
 		return subject + " could not be verified right now; a plain group is proposed instead."
 	case FolderAvailabilityPlanUnavailable:
@@ -399,7 +399,7 @@ func (s *FolderDigestService) structureFor(ctx context.Context, userID string, r
 			}
 		}
 	} else if wantsHome {
-		return nil, structureAdjustmentError("this folder has no Home to use")
+		return nil, structureAdjustmentError("this folder has no Base to use")
 	}
 	integrations := map[string]string{}
 	s.readStructureLinks(ctx, userID, result, structure)
@@ -542,7 +542,7 @@ func (s *FolderStructure) adjusted(adjustment *FolderStructureAdjustment, existi
 		}
 	case FolderGroupLibrary:
 		if !s.Group.HomeAvailable || s.Group.HomeName == "" {
-			return nil, structureAdjustmentError("this folder has no Home to use")
+			return nil, structureAdjustmentError("this folder has no Base to use")
 		}
 		next.Group.Type, next.Group.Name, next.Group.DestinationState = FolderGroupLibrary, s.Group.HomeName, "new"
 		if existingHome {

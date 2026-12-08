@@ -128,7 +128,7 @@ func (e *HomeUpgradeRequired) Error() string {
 	if e.Cause != nil {
 		return e.Cause.Error()
 	}
-	return "foldersetup: Home " + e.Home.Name + " must be upgraded before the provider is updated"
+	return "foldersetup: Base " + e.Home.Name + " must be upgraded before the provider is updated"
 }
 
 func (e *HomeUpgradeRequired) Unwrap() error { return e.Cause }
@@ -398,7 +398,7 @@ func (s *run) fillProfile(ctx context.Context, journey *setupjourney.JourneyProj
 			return nil
 		}
 		if (destination.Status == "existing" && homeID != destination.WorkspaceID) || (destination.Status == "new" && homeID != s.homeID) {
-			return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the Home to profile differs from the reviewed destination"}
+			return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the Base to profile differs from the reviewed destination"}
 		}
 	}
 	if s.ValidateDestination != nil {
@@ -625,7 +625,7 @@ func (s *run) installProvider(ctx context.Context, intent personalassistant.Fold
 		return nil
 	}
 	if intent.Provider == personalassistant.FolderInstallReady || preview.PluginID != intent.ProviderPlugin || preview.Version != intent.ProviderVersion {
-		return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the Home provider differs from the plan"}
+		return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the Base provider differs from the plan"}
 	}
 	if err := s.Providers.Install(ctx, preview.Version); err != nil {
 		var upgrade *HomeUpgradeRequired
@@ -638,7 +638,7 @@ func (s *run) installProvider(ctx context.Context, intent personalassistant.Fold
 		return &stop{reason: personalassistant.FolderStopInstallFailed, detail: err.Error()}
 	}
 	if verified, err := s.Providers.Preview(ctx); err != nil || !verified.Ready {
-		return &stop{reason: personalassistant.FolderStopInstallFailed, detail: "the Home provider was not ready after the install"}
+		return &stop{reason: personalassistant.FolderStopInstallFailed, detail: "the Base provider was not ready after the install"}
 	}
 	s.setKind(personalassistant.FolderPlanProvider, personalassistant.FolderLineDone)
 	return nil
@@ -721,13 +721,13 @@ func needsHome(step *setupjourney.StepProjection) bool {
 func (s *run) createHome(ctx context.Context, journey *setupjourney.JourneyProjection, step *setupjourney.StepProjection) error {
 	prep := step.Preparation
 	if !s.cfg.Plan.Intent.CreatesHome {
-		return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the blueprint now needs a Home the plan did not promise"}
+		return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the blueprint now needs a Base the plan did not promise"}
 	}
 	if !has(step, setupjourney.ActionReviewCreateGroup) {
-		return failed("the project step does not offer to create the required Home")
+		return failed("the project step does not offer to create the required Base")
 	}
 	if destination := s.cfg.Plan.Destination; destination != nil && destination.Status == "new" && prep.Name != destination.Name {
-		return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the new Home name differs from the review"}
+		return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the new Base name differs from the review"}
 	}
 	input, err := json.Marshal(struct {
 		Name string `json:"name"`
@@ -743,7 +743,7 @@ func (s *run) createHome(ctx context.Context, journey *setupjourney.JourneyProje
 	expected := s.cfg.Plan.Intent.HomeTemplate
 	if shown == nil || review.CommitAction != setupjourney.ActionCreateGroup || shown.Exists || shown.Name != prep.Name ||
 		shown.TemplateID != prep.TemplateID || (expected != "" && shown.TemplateID != expected) {
-		return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the Home review differs from the plan"}
+		return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the Base review differs from the plan"}
 	}
 	if err := s.commit(ctx, journey, review, input); err != nil {
 		return err
@@ -752,7 +752,7 @@ func (s *run) createHome(ctx context.Context, journey *setupjourney.JourneyProje
 	if destination := s.cfg.Plan.Destination; destination != nil && destination.Status == "new" {
 		fresh, err := s.journey.Read(ctx, s.runID)
 		if err != nil || fresh == nil {
-			return failed("the created Home receipt is unavailable")
+			return failed("the created Base receipt is unavailable")
 		}
 		for _, next := range fresh.Steps {
 			if next.Preparation != nil && next.Preparation.Exists && next.Preparation.HomeID != "" && next.Preparation.Name == destination.Name {
@@ -760,7 +760,7 @@ func (s *run) createHome(ctx context.Context, journey *setupjourney.JourneyProje
 			}
 		}
 		if s.homeID == "" {
-			return failed("the created Home receipt is unavailable")
+			return failed("the created Base receipt is unavailable")
 		}
 		if err := s.record(ctx, personalassistant.FolderSetupRunning, "", nil); err != nil {
 			return err
@@ -774,12 +774,12 @@ func (s *run) connectProject(ctx context.Context, journey *setupjourney.JourneyP
 	prep := step.Preparation
 	if destination := s.cfg.Plan.Destination; destination != nil && destination.Status == "existing" {
 		if prep == nil || !prep.Exists || prep.HomeID != destination.WorkspaceID || prep.Name != destination.Name {
-			return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the Home destination differs from the reviewed plan"}
+			return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the Base destination differs from the reviewed plan"}
 		}
 		s.homeID = prep.HomeID
 	}
 	if destination := s.cfg.Plan.Destination; destination != nil && destination.Status == "new" && prep != nil && prep.Exists && (s.homeID == "" || prep.HomeID != s.homeID || prep.Name != destination.Name) {
-		return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the resulting Home differs from this run's receipt"}
+		return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the resulting Base differs from this run's receipt"}
 	}
 	if needsHome(step) {
 		return s.createHome(ctx, journey, step)
@@ -834,7 +834,7 @@ func (s *run) connectProject(ctx context.Context, journey *setupjourney.JourneyP
 		return &stop{reason: personalassistant.FolderStopPlanChanged}
 	}
 	if destination := s.cfg.Plan.Destination; destination != nil && (destination.Status == "existing" || destination.Status == "new") && shown.ParentWorkspaceName != destination.Name {
-		return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the project review names a different Home"}
+		return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the project review names a different Base"}
 	}
 	if len(shown.EntryCandidates) > 64 {
 		return &stop{reason: personalassistant.FolderStopPlanChanged}

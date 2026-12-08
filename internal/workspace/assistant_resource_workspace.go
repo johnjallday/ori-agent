@@ -7,7 +7,7 @@ import (
 
 // ErrResourceWorkspaceExists means the Home already has an active resource
 // workspace for that attachment. v1 allows one per Home.
-var ErrResourceWorkspaceExists = errors.New("this Home already has that resource workspace")
+var ErrResourceWorkspaceExists = errors.New("this Base already has that resource workspace")
 
 // ResourceWorkspaceExistsError names the existing workspace, so a caller can
 // open it instead of creating a second one.

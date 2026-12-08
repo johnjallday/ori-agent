@@ -14,7 +14,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/workspacearrangement"
 )
 
-var ErrArrangementUpgradeRequired = errors.New("saving an arrangement upgrades this Home library; older Ori versions cannot open it")
+var ErrArrangementUpgradeRequired = errors.New("saving an arrangement upgrades this Base library; older Ori versions cannot open it")
 
 // Arrangement owns one inert record in the canonical Home envelope. SourceRevision
 // records the evidence seen by the planner; CatalogRevision pins the envelope

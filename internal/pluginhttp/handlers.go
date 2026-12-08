@@ -130,7 +130,7 @@ func respondHomeUpgradeRequired(w http.ResponseWriter, err error) bool {
 		}
 	}
 	if writeErr := orihttp.RespondAPIError(w, http.StatusConflict, orihttp.NewAPIError(HomeUpgradeRequiredCode,
-		"A Home uses this plugin, so its update is the reviewed Home upgrade: every Home that uses it, their linked projects and staffed agents move with it.",
+		"A Base uses this plugin, so its update is the reviewed Base upgrade: every Base that uses it, their linked projects and staffed agents move with it.",
 	).WithDetails(details)); writeErr != nil {
 		logger.Error("Failed to write response", logger.Fields{"error": writeErr})
 	}

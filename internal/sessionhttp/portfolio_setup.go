@@ -30,7 +30,7 @@ var ErrPortfolioSetupUnavailable = errors.New("collection setup is unavailable")
 // user can clear: the provider's Home template is not in the catalog, or its
 // source is not ready, which is what an uninstalled, disabled or unloadable
 // provider plugin looks like. A catalog that cannot be read at all is not it.
-var ErrPortfolioHomeTemplateNotReady = errors.New("the reviewed Home template is missing or not ready")
+var ErrPortfolioHomeTemplateNotReady = errors.New("the reviewed Base template is missing or not ready")
 
 // PortfolioHomeReview is what reviewing the provider's Home template disclosed.
 type PortfolioHomeReview struct {
@@ -61,7 +61,7 @@ func (h *Handler) portfolioHomeTemplate(ctx context.Context, providerPluginID st
 		return groupTemplateView{}, fmt.Errorf("%w: %w", ErrPortfolioSetupUnavailable, ErrPortfolioHomeTemplateNotReady)
 	}
 	if len(matches) != 1 || matches[0].Representative == nil {
-		return groupTemplateView{}, fmt.Errorf("%w: the reviewed Home template is ambiguous or has no representative", ErrPortfolioSetupUnavailable)
+		return groupTemplateView{}, fmt.Errorf("%w: the reviewed Base template is ambiguous or has no representative", ErrPortfolioSetupUnavailable)
 	}
 	return matches[0], nil
 }
@@ -131,7 +131,7 @@ func (h *Handler) CommitPortfolioHome(ctx context.Context, review PortfolioHomeR
 		return "", err
 	}
 	if !response.GroupTemplate.CreatedByThisOperation || strings.TrimSpace(response.GroupTemplate.HomeWorkspaceID) == "" {
-		return "", fmt.Errorf("%w: the Home commit did not create the reviewed Home", ErrPortfolioSetupUnavailable)
+		return "", fmt.Errorf("%w: the Base commit did not create the reviewed Base", ErrPortfolioSetupUnavailable)
 	}
 	return response.GroupTemplate.HomeWorkspaceID, nil
 }

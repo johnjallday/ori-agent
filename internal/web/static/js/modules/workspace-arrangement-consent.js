@@ -23,14 +23,14 @@ export function arrangementDisclosure(kind) {
     source:
       kind === 'attachment'
         ? 'Planning can share names, formats, counts, observed dates and bounded tree metadata already held for this attachment—not only the eight names and 8 KiB discussion summary. Clear any discussion focus first; this choice covers the full held attachment.'
-        : "Planning can share names, formats, observed dates, availability, connection metadata and logical collection membership from this Home's saved catalog with its currently bound Manager's configured model. When revising, it also shares the saved proposal's exact selections and any pending revision question.",
+        : "Planning can share names, formats, observed dates, availability, connection metadata and logical collection membership from this Base's saved catalog with its currently bound Manager's configured model. When revising, it also shares the saved proposal's exact selections and any pending revision question.",
     budget:
       'Up to 64 KiB of metadata evidence may be shared during one turn, across at most eight model requests and twelve tool calls. Prompts and conversation context are additional; earlier evidence may be sent again. The configured API model may be local or remote.',
     boundary:
       'No new scan, file-content read, native tool, install, workspace creation, activation or source-file change is approved. A saved plan or clarification is not permission to apply it.',
     upgrade:
       kind === 'home_library'
-        ? 'Saving a proposal or clarification upgrades a version-1 Home library to version 2. Older Ori versions cannot open the upgraded library. Reading history does not upgrade it.'
+        ? 'Saving a proposal or clarification upgrades a version-1 Base library to version 2. Older Ori versions cannot open the upgraded library. Reading history does not upgrade it.'
         : ''
   };
 }

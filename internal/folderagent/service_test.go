@@ -290,7 +290,7 @@ func TestStart_DemoFolderCreatesWorkspaceAgentTicketAndReport(t *testing.T) {
 		t.Fatalf("facts line = %q", report.FactsLine)
 	}
 	// No Home yet: creating it is still Ori's default for a folder of songs.
-	if report.StageLine != "Set it up: Create your Music Production Home and put Ori Music Demo on its shelf (8 songs) · Install REAPER tools and connect them to Ori Music Demo" {
+	if report.StageLine != "Set it up: Create your Music Production Base and put Ori Music Demo on its shelf (8 songs) · Install REAPER tools and connect them to Ori Music Demo" {
 		t.Fatalf("stage line = %q", report.StageLine)
 	}
 	if report.ModelSentence != "Ori Music Demo Manager could not look itself: No model is set for Ori Music Demo Manager. "+
@@ -407,9 +407,9 @@ func TestStart_EveryStagePlanIsWorded(t *testing.T) {
 		return strings.Join(names, "|")
 	}
 	want := []string{"Installs REAPER tools", "Connects REAPER tools to Ori Music Demo",
-		"Creates your Music Production Home", "Adds Ori Music Demo to your Music Production Home", "Lists 8 songs on its shelf",
-		"Looks into 2 folders for songs", "Places Ori Music Demo inside your Music Production Home",
-		"Nothing in Ori Music Demo is moved, copied or read. Ori adds 1 plugin, Music Production Home, and its agents."}
+		"Creates your Music Production Base", "Adds Ori Music Demo to your Music Production Base", "Lists 8 songs on its shelf",
+		"Looks into 2 folders for songs", "Places Ori Music Demo inside your Music Production Base",
+		"Nothing in Ori Music Demo is moved, copied or read. Ori adds 1 plugin, Music Production Base, and its agents."}
 	if !hr.Plan.Runnable || hr.Plan.Stage != foldermap.StageHome || lineNames(hr.Plan) != strings.Join(want, "|") {
 		t.Fatalf("default plan stage=%q runnable=%v lines=%v", hr.Plan.Stage, hr.Plan.Runnable, lineNames(hr.Plan))
 	}
@@ -423,7 +423,7 @@ func TestStart_EveryStagePlanIsWorded(t *testing.T) {
 		}
 	}
 	if !chosenHome || !offeredGroup {
-		t.Fatalf("the Home must be chosen and the group offered, unchosen: %+v", hr.Plan.Steps)
+		t.Fatalf("the Base must be chosen and the group offered, unchosen: %+v", hr.Plan.Steps)
 	}
 	// The group is one tick away: a workspace per song, with the same tools,
 	// installed before the group is built as they are before the Home.

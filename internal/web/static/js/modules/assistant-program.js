@@ -21,10 +21,10 @@ export const PROVIDER_UPGRADED_EVENT = 'assistant-program:provider-upgraded';
 
 export function assistantProviderUnavailableMessage(program = {}, declaration = {}) {
   if (program.home_provider_available === false && program.project_provider_available !== false) {
-    return 'The Home provider is unavailable. Home coordination is read-only; project-local data and provider behavior remain separate.';
+    return 'The Base provider is unavailable. Base coordination is read-only; project-local data and provider behavior remain separate.';
   }
   if (program.project_provider_available === false && program.home_provider_available !== false) {
-    return 'The project provider is unavailable. Project integration actions are paused; the independent Home remains available.';
+    return 'The project provider is unavailable. Project integration actions are paused; the independent Base remains available.';
   }
   return (
     declaration.disabled_message ||
@@ -78,7 +78,7 @@ export function providerUpgradeCard(upgrade, result = null) {
       hidden: false,
       state: 'running',
       title: 'Package upgrade in progress',
-      text: `Moving this Home to ${text(operation.to_version)}. Reload in a moment.`,
+      text: `Moving this Base to ${text(operation.to_version)}. Reload in a moment.`,
       reviewable: false
     };
   }
@@ -98,7 +98,7 @@ export function providerUpgradeCard(upgrade, result = null) {
       hidden: false,
       state: 'available',
       title: `${text(upgrade.plugin_id)} ${text(upgrade.available_version)} is available`,
-      text: `This Home uses ${text(upgrade.installed_version)}. Review what changes before updating; the update moves every Home that uses this plugin, from here or from the Plugins page.`,
+      text: `This Base uses ${text(upgrade.installed_version)}. Review what changes before updating; the update moves every Base that uses this plugin, from here or from the Plugins page.`,
       reviewable: true
     };
   }
@@ -166,7 +166,7 @@ export class AssistantProgramPage {
   }
 
   homeName(program = this.program) {
-    return text(program?.declaration?.station_name).trim() || 'Team Home';
+    return text(program?.declaration?.station_name).trim() || 'Team Base';
   }
 
   async init() {
@@ -323,7 +323,7 @@ export class AssistantProgramPage {
       this.render();
       if (!program.hired && Number(program.declaration?.schema_version || 1) < 2) this.openHire();
     } catch (error) {
-      this.showError(error.message || 'This assistant home is unavailable.');
+      this.showError(error.message || 'This Base is unavailable.');
     }
   }
 
@@ -468,7 +468,7 @@ export class AssistantProgramPage {
       const roleID = document.createElement('span');
       roleID.className = 'assistant-program-role-id';
       const scopeLabel = scopedProgram
-        ? `${rosterScope === 'home' ? 'Home' : 'This project'} / `
+        ? `${rosterScope === 'home' ? 'Base' : 'This project'} / `
         : '';
       roleID.textContent = role.primary
         ? `${scopeLabel}Primary / coordinator`
@@ -496,7 +496,7 @@ export class AssistantProgramPage {
       } else if (scopedProgram) {
         const unfinished = document.createElement('span');
         unfinished.className = 'assistant-program-role-readiness';
-        unfinished.textContent = `Not staffed in ${rosterScope === 'home' ? 'Home' : 'this project'}`;
+        unfinished.textContent = `Not staffed in ${rosterScope === 'home' ? 'Base' : 'this project'}`;
         card.append(unfinished);
       }
       root.append(card);
@@ -692,7 +692,7 @@ export class AssistantProgramPage {
   }
 
   async openHomeRemovalReview(trigger) {
-    const { dialog, close } = this.newActionDialog('Review Home removal', trigger);
+    const { dialog, close } = this.newActionDialog('Review Base removal', trigger);
     const heading = document.createElement('h3');
     heading.textContent = `Remove ${this.homeName()}?`;
     const progress = document.createElement('p');
@@ -724,15 +724,15 @@ export class AssistantProgramPage {
       const confirm = document.createElement('button');
       confirm.type = 'button';
       confirm.className = 'modern-btn modern-btn-danger';
-      confirm.textContent = 'Remove Home and retain projects';
+      confirm.textContent = 'Remove Base and retain projects';
       confirm.addEventListener('click', async () => {
         confirm.disabled = true;
         cancel.disabled = true;
-        progress.textContent = 'Removing Home…';
+        progress.textContent = 'Removing Base…';
         try {
           await this.commitHomeRemoval(review.token);
         } catch (error) {
-          progress.textContent = error.message || 'The Home could not be removed.';
+          progress.textContent = error.message || 'The Base could not be removed.';
           confirm.disabled = false;
           cancel.disabled = false;
         }
@@ -1118,7 +1118,7 @@ export class AssistantProgramPage {
               })
             });
             this.announceAction(
-              `Created child-owned Ticket #${receipt.ticket_number || receipt.ticket_id}. No project tools were granted to Home.`
+              `Created child-owned Ticket #${receipt.ticket_number || receipt.ticket_id}. No project tools were granted to the Base.`
             );
             await this.load();
           },

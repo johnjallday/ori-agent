@@ -105,7 +105,7 @@ func TestFillTurn_TheManagerAsksAndItsBriefWaitsForTheFill(t *testing.T) {
 	}
 	// One tool, a count, and no name.
 	first := f.chat.requests[0]
-	if offeredTools(first) != fillRequestTool || !strings.HasPrefix(first.Messages[0].Content, "7 of what this Home lists") ||
+	if offeredTools(first) != fillRequestTool || !strings.HasPrefix(first.Messages[0].Content, "7 of what this Base lists") ||
 		strings.Contains(first.SystemPrompt+first.Messages[0].Content, "Single") || strings.Contains(first.SystemPrompt, f.tree.root) {
 		t.Fatalf("first request = %s %+v", offeredTools(first), first.Messages)
 	}

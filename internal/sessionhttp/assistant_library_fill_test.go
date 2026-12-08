@@ -263,7 +263,7 @@ func TestHomeSheet_IsThePinnedPackagesOnly(t *testing.T) {
 }
 
 func TestProviderUpgradeProjectSheetAddition_SaysWhatItAddsAndThatItReadsNothing(t *testing.T) {
-	if got := providerUpgradeProjectSheetAddition(" Songs "); got != "Adds the details of your songs that this Home's manager can ask an app's plugin to fill in. This update reads nothing." {
+	if got := providerUpgradeProjectSheetAddition(" Songs "); got != "Adds the details of your songs that this Base's manager can ask an app's plugin to fill in. This update reads nothing." {
 		t.Fatal(got)
 	}
 	if got := providerUpgradeProjectSheetAddition(" "); !strings.Contains(got, "your projects") {

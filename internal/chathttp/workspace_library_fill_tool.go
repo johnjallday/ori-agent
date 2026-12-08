@@ -53,9 +53,9 @@ func (p *WorkspaceToolProvider) libraryFillEnabled() bool {
 func (p *WorkspaceToolProvider) libraryFillSheetTool() toolapi.Tool {
 	return &nativeUtilityTool{
 		definition: toolapi.ToolDefinition{Name: "home_library_fill_sheet",
-			Description: "Ask this Home's app assistant to fill in details that are not filled in yet. With no columns and no rows, everything that needs it; otherwise only the given column IDs, or only the given entry IDs from this Home's library tools. It runs in the background and returns at once with the request's ID, state and row count: never a row, a path or a value. One fill runs at a time, and asking while one runs returns that one. The owner's consent decides what may be read; this tool never grants or widens it. Restricted to this exact locally bound Home Manager.",
+			Description: "Ask this Base's app assistant to fill in details that are not filled in yet. With no columns and no rows, everything that needs it; otherwise only the given column IDs, or only the given entry IDs from this Base's library tools. It runs in the background and returns at once with the request's ID, state and row count: never a row, a path or a value. One fill runs at a time, and asking while one runs returns that one. The owner's consent decides what may be read; this tool never grants or widens it. Restricted to this exact locally bound Base Manager.",
 			Parameters: map[string]any{"type": "object", "properties": map[string]any{
-				"columns":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional column IDs of this Home's sheet."},
+				"columns":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional column IDs of this Base's sheet."},
 				"rows":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional entry IDs, at most 100."},
 				"request_key": map[string]any{"type": "string", "description": "Stable unique idempotency key for this request, up to 100 bytes."},
 			}, "required": []string{"request_key"}, "additionalProperties": false}},

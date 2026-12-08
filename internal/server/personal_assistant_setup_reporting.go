@@ -83,7 +83,7 @@ func (a *personalAssistantSetupReportingAdapter) GetSpecialistSetup(ctx context.
 	}
 	if home != nil {
 		if route, ok := setupWorkspaceRoute(home, true); ok {
-			out.Actions = append(out.Actions, personalassistant.TodaySpecialistSetupAction{ID: "open_home", Label: "Open Home", Route: route})
+			out.Actions = append(out.Actions, personalassistant.TodaySpecialistSetupAction{ID: "open_home", Label: "Open Base", Route: route})
 			label := "Add sample library"
 			if home.HasInstalledCapability(workspace.CapabilitySampleLibrary) {
 				label = "Manage sample library"
@@ -117,7 +117,7 @@ func (a *personalAssistantSetupReportingAdapter) linkedProjects(homeID string) (
 	}
 	home, err := a.workspaces.Get(homeID)
 	if err != nil || home == nil || home.Status == workspace.StatusTrashed || home.Status == workspace.StatusMissing || home.GetAssistantProgramState() == nil {
-		return []*workspace.Workspace{}, nil, errors.New("assistant program Home is unavailable")
+		return []*workspace.Workspace{}, nil, errors.New("assistant program Base is unavailable")
 	}
 	// "Connected projects" are songs; a resource workspace is not one.
 	projects, err := workspace.NewAssistantProgramStore(a.workspaces).LinkedSongProjects(home.ID)

@@ -137,7 +137,7 @@ test('a list grouped by tags that the server now refuses reads its words again a
   assert.equal(select.value, '');
   assert.equal(
     statuses.at(-1),
-    'Grouping by Tags is not available on this Home now, so the list is not grouped.'
+    'Grouping by Tags is not available on this Base now, so the list is not grouped.'
   );
 });
 

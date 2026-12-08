@@ -102,8 +102,8 @@ func (service *AssistantProgramStore) ReviewLegacyMigration(stationID string, ex
 		LegacyRosterCount: len(state.Roster), ProjectWorkspaceIDs: NormalizeAssistantProjectIDs(ids),
 		Impact: []string{
 			"The existing shared roster will remain readable as legacy state and will not be renamed, cloned, reassigned, or deleted.",
-			"Home and project role bindings will start empty and remain separate until each staffing action is reviewed.",
-			"Only exact linked managed-workspace projections may be nested under Home; external project folders will not move.",
+			"Base and project role bindings will start empty and remain separate until each staffing action is reviewed.",
+			"Only exact linked managed-workspace projections may be nested under Base; external project folders will not move.",
 		},
 	}, nil
 }

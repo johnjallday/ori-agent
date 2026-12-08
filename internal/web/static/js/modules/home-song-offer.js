@@ -15,7 +15,7 @@ export const STOP_COPY = {
   needs_choice: 'Choose which project file to open.',
   needs_pick: folderPickCopy('this song'),
   consent_stale: 'Its shared agent needs your review first.',
-  assistant_missing: 'The shared agent this Home used is gone. Choose its agent first.'
+  assistant_missing: 'The shared agent this Base used is gone. Choose its agent first.'
 };
 
 // The song's own workspace, as an opened outcome names it.
@@ -213,7 +213,7 @@ export function songOpenedView(view, outcome) {
   return {
     kicker: `${view.manager} opened it`,
     heading: `${view.song} is open`,
-    body: 'It has its own workspace and assistant, and stays in this Home’s library.',
+    body: 'It has its own workspace and assistant, and stays in this Base’s library.',
     route: SONG_ROUTE.test(route) ? route : '',
     openLabel: `Open ${view.song}`,
     workspaceID: text(outcome?.workspace_id),

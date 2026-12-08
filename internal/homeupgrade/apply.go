@@ -79,7 +79,7 @@ func (s *Service) rebindAndStaff(ctx context.Context, operation *Operation) erro
 	for _, planned := range plan.Homes {
 		upgrade, ok := plan.upgrade(planned.ProgramID, operation.ID, operation.TargetGeneration, s.now())
 		if !ok {
-			return s.reconcile(ctx, operation, StatusReplaced, "The recorded plan names an unknown Home declaration.", nil)
+			return s.reconcile(ctx, operation, StatusReplaced, "The recorded plan names an unknown Base declaration.", nil)
 		}
 		if !live[planned.HomeID] {
 			continue // A Home removed or trashed since the review keeps its old pin.
@@ -87,7 +87,7 @@ func (s *Service) rebindAndStaff(ctx context.Context, operation *Operation) erro
 		if err := s.update(planned.HomeID, func(current *workspace.Workspace) (bool, error) {
 			return upgrade.RebindHome(current)
 		}); err != nil {
-			return s.stop(ctx, operation, "Home "+planned.HomeID+" is pinned to neither release.", err)
+			return s.stop(ctx, operation, "Base "+planned.HomeID+" is pinned to neither release.", err)
 		}
 		upgrades[planned.HomeID] = upgrade
 		home, err := s.workspaces.Get(planned.HomeID)

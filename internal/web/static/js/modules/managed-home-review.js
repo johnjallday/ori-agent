@@ -64,7 +64,7 @@ export function managedHomeLookupRequest(request) {
     )
   ) {
     throw new Error(
-      'The saved Home reference is unreadable. Do not submit a replacement creation.'
+      'The saved Base reference is unreadable. Do not submit a replacement creation.'
     );
   }
   const lookup = Object.fromEntries(
@@ -93,7 +93,7 @@ export function managedHomeLookupRequest(request) {
       request.role_staffing.length > 16 ||
       JSON.stringify(request.role_staffing).length > 24 * 1024
     )
-      throw new Error('The saved Home team reference is unreadable. Reading it resumed nothing.');
+      throw new Error('The saved Base team reference is unreadable. Reading it resumed nothing.');
     lookup.role_staffing = request.role_staffing.map(role => {
       if (
         !role ||
@@ -102,10 +102,10 @@ export function managedHomeLookupRequest(request) {
         typeof role.role_id !== 'string' ||
         typeof role.name !== 'string'
       )
-        throw new Error('The saved Home team reference contains unsupported fields.');
+        throw new Error('The saved Base team reference contains unsupported fields.');
       for (const key of fields.filter(key => key !== 'appearance')) {
         if (role[key] !== undefined && (typeof role[key] !== 'string' || role[key].length > 512))
-          throw new Error('The saved Home team reference is unreadable.');
+          throw new Error('The saved Base team reference is unreadable.');
       }
       if (role.appearance) {
         const appearance = role.appearance;
@@ -132,7 +132,7 @@ export function managedHomeLookupRequest(request) {
                 (!Number.isSafeInteger(appearance.character.catalog_version) ||
                   appearance.character.catalog_version < 0))))
         )
-          throw new Error('The saved Home appearance reference is unreadable.');
+          throw new Error('The saved Base appearance reference is unreadable.');
       }
       return JSON.parse(JSON.stringify(role));
     });
@@ -159,7 +159,7 @@ function savedReference() {
 async function canonicalHome(result) {
   if (result?.state !== 'home_ready' || !result.home_workspace_id) {
     throw new Error(
-      'The original Home outcome is not complete. Reading status has resumed nothing.'
+      'The original Base outcome is not complete. Reading status has resumed nothing.'
     );
   }
   const response = await fetch(`/api/workspaces/${encodeURIComponent(result.home_workspace_id)}`, {
@@ -174,7 +174,7 @@ async function canonicalHome(result) {
     ['trashed', 'missing'].includes(home.status)
   ) {
     throw new Error(
-      'The original Home resource could not be verified. Nothing was recreated or repositioned.'
+      'The original Base resource could not be verified. Nothing was recreated or repositioned.'
     );
   }
   return home;
@@ -195,21 +195,21 @@ export async function readManagedHomeStatus(manager, creator) {
     if (response.status !== 200)
       throw new Error(
         result?.summary ||
-          'The original Home operation could not be observed. Do not confirm again.'
+          'The original Base operation could not be observed. Do not confirm again.'
       );
     const home = await canonicalHome(result);
     if (manager.workspaceCreatorContext !== context) return false;
     ui.result = home;
     ui.layoutSubjectNew = result.layout_subject_new === true;
     ui.message =
-      'The original Home is ready. Its actual agents are shown. Reading status did not resume staffing, setup, tickets or positioning. Open the group to review any unfinished roles.';
+      'The original Base is ready. Its actual agents are shown. Reading status did not resume staffing, setup, tickets or positioning. Open the group to review any unfinished roles.';
     if (ui.reference.candidate && ui.layoutSubjectNew) {
       const layoutResponse = await fetch('/api/workspace-map/layout', {
         headers: { Accept: 'application/json' }
       });
       if (!layoutResponse.ok)
         throw new Error(
-          'The Home is ready, but its position could not be observed. Nothing was moved. Read status again.'
+          'The Base is ready, but its position could not be observed. Nothing was moved. Read status again.'
         );
       const layout = (await layoutResponse.json()).layout;
       if (manager.workspaceCreatorContext !== context) return false;
@@ -266,7 +266,7 @@ export async function confirmManagedHomeReview(manager, creator, reviewedKey, pl
             ui.reference = prior;
             ui.accepted = true;
             throw new Error(
-              'Another confirmed Home operation is retained. Read its original status before confirming anything else.'
+              'Another confirmed Base operation is retained. Read its original status before confirming anything else.'
             );
           }
           window.localStorage.setItem(REFERENCE_KEY, JSON.stringify(reference));
@@ -333,8 +333,8 @@ async function act(manager, creator, context, intent) {
       );
       ui.positionFailed = saved !== true;
       ui.message = saved
-        ? 'The original Home Group position was saved. No creation, staffing, membership, setup or ticket was repeated.'
-        : 'The original point is unavailable or its save failed. The Home is unchanged; no creation or staffing was repeated.';
+        ? 'The original Base Group position was saved. No creation, staffing, membership, setup or ticket was repeated.'
+        : 'The original point is unavailable or its save failed. The Base is unchanged; no creation or staffing was repeated.';
     } finally {
       ui.busy = false;
       if (manager.workspaceCreatorContext === context) void syncManagedHomeReview(manager, creator);
@@ -424,7 +424,7 @@ export async function restoreManagedHomeReview(manager, creator) {
     state.items.push({
       id,
       kind: 'managed_home',
-      name: 'Confirmed Home operation',
+      name: 'Confirmed Base operation',
       availability: { state: 'unavailable' }
     });
   }
@@ -435,7 +435,7 @@ export async function restoreManagedHomeReview(manager, creator) {
   ui.reference = reference;
   ui.message =
     unreadable ||
-    'Read the original confirmed Home. Its source need not be enabled; reading status never resumes staffing or setup.';
+    'Read the original confirmed Base. Its source need not be enabled; reading status never resumes staffing or setup.';
   if (reference)
     state.pending = { request: reference.request, observationOnly: true, uncertain: true };
   await syncManagedHomeReview(manager, creator);
@@ -466,7 +466,7 @@ export async function syncManagedHomeReview(manager, creator) {
         // Restored bytes can only be observed, never submitted/staffed.
         state.pending = { request: reference.request, observationOnly: true, uncertain: true };
         ui.message =
-          'Read the original confirmed Home before starting another. Reading status never resumes staffing or setup.';
+          'Read the original confirmed Base before starting another. Reading status never resumes staffing or setup.';
       }
     } catch (error) {
       ui.accepted = true;
@@ -497,7 +497,7 @@ export async function syncManagedHomeReview(manager, creator) {
   const sourceProblem =
     !creator.isSelectable(entry) || state.catalogUnavailable
       ? state.error ||
-        'This Home source is unavailable. Your edits are kept. Refresh its source or explicitly choose another blueprint; nothing was created.'
+        'This Base source is unavailable. Your edits are kept. Refresh its source or explicitly choose another blueprint; nothing was created.'
       : '';
   const canPlace =
     !sourceProblem &&
@@ -509,30 +509,30 @@ export async function syncManagedHomeReview(manager, creator) {
     ownerKind: 'ordinary',
     subjectKind: 'group',
     name,
-    goal: entry.description || 'A separately owned program Home.',
+    goal: entry.description || 'A separately owned program Base.',
     canEditName: !reuse,
     canEditGoal: false,
     nameMaxLength: 120,
     title: reuse ? `Prepare existing ${name}` : `Make room for ${name || entry.name}`,
     destination: reuse
-      ? `Existing Home: ${name}. Name, members and position are preserved.`
-      : `New Home Group: ${name || entry.name}. No project workspace is created.`,
+      ? `Existing Base: ${name}. Name, members and position are preserved.`
+      : `New Base Group: ${name || entry.name}. No project workspace is created.`,
     rows: creationTeamReviewRows({}, rows),
     facts: [
       { label: 'Blueprint', value: creator.templateMeta(entry) },
       {
         label: 'Now',
-        value: `${reuse ? 'Reuse the existing Home' : 'Create one Home Group'}${staffing.length ? `, then staff ${staffing.map(item => item.label).join(', ')}` : '; no roles are staffed'}. No project, scan, schedule, ticket, tool access or application opening.`
+        value: `${reuse ? 'Reuse the existing Base' : 'Create one Base Group'}${staffing.length ? `, then staff ${staffing.map(item => item.label).join(', ')}` : '; no roles are staffed'}. No project, scan, schedule, ticket, tool access or application opening.`
       },
       {
         label: 'Team',
         value:
-          'Roles are staffed one at a time by the existing Home role owner. Partial staffing stays partial; existing holders are never replaced.'
+          'Roles are staffed one at a time by the existing Base role owner. Partial staffing stays partial; existing holders are never replaced.'
       },
       {
         label: 'Later',
         value:
-          'Projects, connections, Home profile and runtime setup keep their separate reviews. Required roles left empty still need setup.'
+          'Projects, connections, Base profile and runtime setup keep their separate reviews. Required roles left empty still need setup.'
       }
     ],
     canRefreshReview: Boolean(sourceProblem || state.review?.status === 'error'),
@@ -545,7 +545,7 @@ export async function syncManagedHomeReview(manager, creator) {
     accepted: ui.accepted,
     result: ui.result,
     positionFailed: ui.positionFailed,
-    resultTitle: ui.result ? 'Home ready' : 'Check confirmed Home',
+    resultTitle: ui.result ? 'Base ready' : 'Check confirmed Base',
     message:
       ui.message ||
       sourceProblem ||
@@ -553,7 +553,7 @@ export async function syncManagedHomeReview(manager, creator) {
       'Nothing is created or staffed until your final confirmation.',
     confirmLabel: creator.ctaLabel(manager),
     mapHint: reuse
-      ? 'A reused Home is never repositioned.'
+      ? 'A reused Base is never repositioned.'
       : 'Use automatic placement to finish here without a mounted Map.'
   });
 }

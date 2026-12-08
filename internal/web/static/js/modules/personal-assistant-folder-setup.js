@@ -210,7 +210,7 @@ export function reviewStatusView(context, elsewhere = null) {
     case 'setup_stopped':
       text =
         context.blocker === 'handoff_ready'
-          ? `${known ? name : 'Your Home'} is ready and lists ${subject}. Open it separately with the Home’s manager.`
+          ? `${known ? name : 'Your Base'} is ready and lists ${subject}. Open it separately with the Base’s manager.`
           : `Setup for ${subject}${place} stopped because ${STOPPED_BECAUSE[context.blocker] || 'a step did not finish'}. Use its card to continue.`;
       break;
     case 'reselection_needed':
@@ -219,7 +219,7 @@ export function reviewStatusView(context, elsewhere = null) {
     case 'setup_unavailable':
       text =
         context.blocker === 'home_prerequisites'
-          ? `Library setup for ${subject} needs its Home provider. Review the package requirements on its card, then choose Check again.`
+          ? `Library setup for ${subject} needs its Base provider. Review the package requirements on its card, then choose Check again.`
           : context.blocker === 'destination_changed'
             ? `The reviewed destination for ${subject} has changed. Use Review setup to refresh the review.`
             : context.blocker === 'destination_unavailable'
@@ -1096,7 +1096,7 @@ function renderSavedCompletion(slot, offer, receipt, completion) {
   );
   link(card, completion.href, completion.openLabel);
   if (receipt.batch) link(card, receipt.route, receipt.openLabel);
-  link(card, receipt.homeRoute, 'Review this link in the Home library');
+  link(card, receipt.homeRoute, 'Review this link in the Base library');
   const details = node('details', '', 'folder-setup-details');
   details.open = expanded;
   details.append(node('summary', 'Setup details'));

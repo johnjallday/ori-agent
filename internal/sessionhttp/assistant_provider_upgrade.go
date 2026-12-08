@@ -140,24 +140,24 @@ func providerUpgradeDashboardAdditions(page, tree string, dashboard *plugin.Dash
 	switch {
 	case tree == homeupgrade.DashboardRemoved && page == homeupgrade.DashboardAdded:
 		// The page's own words follow in its section.
-		return []string{named("Replaces its columns on the Files tab with a full-page tab", " on this Home. ") + listed}
+		return []string{named("Replaces its columns on the Files tab with a full-page tab", " on this Base. ") + listed}
 	case page == homeupgrade.DashboardRemoved && tree == homeupgrade.DashboardAdded:
-		return []string{"Replaces its full-page tab with columns on the Files tab on this Home: " + columns + ". " + plugin.FileTreeDisclosureSummary}
+		return []string{"Replaces its full-page tab with columns on the Files tab on this Base: " + columns + ". " + plugin.FileTreeDisclosureSummary}
 	}
 	var lines []string
 	// The columns are worded with their headings, that the Home opens on that
 	// tab, and that Ori draws it (home-song-tree R6, R7).
 	switch tree {
 	case homeupgrade.DashboardAdded:
-		lines = append(lines, "Adds columns to the Files tab on this Home: "+columns+". "+plugin.FileTreeDisclosureSummary)
+		lines = append(lines, "Adds columns to the Files tab on this Base: "+columns+". "+plugin.FileTreeDisclosureSummary)
 	case homeupgrade.DashboardChanged:
-		lines = append(lines, "Changes the columns it adds to the Files tab on this Home: "+columns+". "+plugin.FileTreeDisclosureSummary)
+		lines = append(lines, "Changes the columns it adds to the Files tab on this Base: "+columns+". "+plugin.FileTreeDisclosureSummary)
 	case homeupgrade.DashboardRemoved:
 		lines = append(lines, "Removes its columns from the Files tab. The tab stays.")
 	}
 	switch page {
 	case homeupgrade.DashboardAdded:
-		lines = append(lines, named("Adds a full-page tab", " to this Home. ")+listed)
+		lines = append(lines, named("Adds a full-page tab", " to this Base. ")+listed)
 	case homeupgrade.DashboardChanged:
 		lines = append(lines, named("Changes its full-page tab", ". ")+listed)
 	case homeupgrade.DashboardRemoved:
@@ -172,13 +172,13 @@ func providerUpgradeDashboardAdditions(page, tree string, dashboard *plugin.Dash
 func providerUpgradeProfileAddition(title string) string {
 	title = strings.TrimSpace(title)
 	if title == "" {
-		return "Adds a profile card to this Home. Nothing is detected or read until you open it."
+		return "Adds a profile card to this Base. Nothing is detected or read until you open it."
 	}
 	article := "a"
 	if strings.ContainsRune("AEIOUaeiou", rune(title[0])) {
 		article = "an"
 	}
-	return "Adds " + article + " " + title + " card to this Home. Nothing is detected or read until you open it."
+	return "Adds " + article + " " + title + " card to this Base. Nothing is detected or read until you open it."
 }
 
 // providerUpgradeProjectCardAddition is the review's line for a release that
@@ -215,7 +215,7 @@ func providerUpgradeProjectSheetAddition(plural string) string {
 	if plural == "" {
 		plural = "projects"
 	}
-	return "Adds the details of your " + plural + " that this Home's manager can ask an app's plugin to fill in. This update reads nothing."
+	return "Adds the details of your " + plural + " that this Base's manager can ask an app's plugin to fill in. This update reads nothing."
 }
 
 // providerUpgradeResourceAddition is the review's line for a release that lets
@@ -227,8 +227,8 @@ func providerUpgradeResourceAddition(label string) string {
 	if label == "" {
 		label = "a resource workspace"
 	}
-	return "Adds " + label + " to this Home. Nothing is created or read until you set it up. " +
-		"Once set up, assistants in this Home's projects can look up entries from sources you approve."
+	return "Adds " + label + " to this Base. Nothing is created or read until you set it up. " +
+		"Once set up, assistants in this Base's projects can look up entries from sources you approve."
 }
 
 type providerUpgradeCommitRequest struct {
@@ -246,7 +246,7 @@ type providerUpgradeAttemptView struct {
 // providerUpgradeScope resolves the owner's Home and the package its pin names.
 func (h *Handler) providerUpgradeScope(w http.ResponseWriter, r *http.Request) (string, *workspace.Workspace, bool) {
 	unavailable := func() (string, *workspace.Workspace, bool) {
-		_ = orihttp.RespondNotFound(w, "This Home has no package upgrade")
+		_ = orihttp.RespondNotFound(w, "This Base has no package upgrade")
 		return "", nil, false
 	}
 	if h == nil || h.workspaceTaskStore == nil || h.currentUserID == nil || h.homePackageUpgrades == nil {
@@ -377,7 +377,7 @@ func (h *Handler) respondProviderUpgradeReview(w http.ResponseWriter, r *http.Re
 			view.Roles = append(view.Roles, providerUpgradeRoleView{RoleID: change.RoleID, Label: change.Label, Old: change.Old, New: change.New})
 		}
 		if program.AddedDefaultHomeName != "" {
-			view.Additions = append(view.Additions, "Suggests “"+program.AddedDefaultHomeName+"” for new Homes. Existing names stay the same.")
+			view.Additions = append(view.Additions, "Suggests “"+program.AddedDefaultHomeName+"” for new Bases. Existing names stay the same.")
 		}
 		if program.AddsHomeProfile {
 			view.Additions = append(view.Additions, providerUpgradeProfileAddition(program.HomeProfileTitle))
@@ -480,16 +480,16 @@ func (h *Handler) respondProviderUpgradeAttempt(w http.ResponseWriter, r *http.R
 }
 
 var providerUpgradeMessages = map[string]string{
-	"home_upgrade_no_homes":           "No Home uses this plugin, so it can be updated from the Plugins page.",
+	"home_upgrade_no_homes":           "No Base uses this plugin, so it can be updated from the Plugins page.",
 	"home_upgrade_current":            "No newer release of this plugin is available.",
-	"home_upgrade_not_guidance_only":  "The newer release changes more than the Home's guidance, so it cannot be applied to existing Homes.",
-	"home_upgrade_other_owner":        "Another person's Home uses this plugin, so it cannot be upgraded here.",
-	"home_upgrade_pin_mismatch":       "A Home or linked project does not match the installed release. Nothing was changed.",
-	"home_upgrade_mirrors_disagree":   "A Home or linked project's saved copies disagree. Nothing was changed.",
+	"home_upgrade_not_guidance_only":  "The newer release changes more than the Base's guidance, so it cannot be applied to existing Bases.",
+	"home_upgrade_other_owner":        "Another person's Base uses this plugin, so it cannot be upgraded here.",
+	"home_upgrade_pin_mismatch":       "A Base or linked project does not match the installed release. Nothing was changed.",
+	"home_upgrade_mirrors_disagree":   "A Base or linked project's saved copies disagree. Nothing was changed.",
 	"home_upgrade_repair_active":      "A project role repair is in progress. Finish it, then review the upgrade again.",
 	"home_upgrade_active":             "Another upgrade of this plugin is in progress or needs attention.",
 	"home_upgrade_review_stale":       "The review expired or something changed since. Review the upgrade again.",
-	"home_upgrade_too_large":          "Too many Homes or linked projects to upgrade at once.",
+	"home_upgrade_too_large":          "Too many Bases or linked projects to upgrade at once.",
 	"home_upgrade_reconcile_required": "The upgrade stopped partway and needs attention. Nothing will be chosen automatically.",
 	"home_upgrade_unavailable":        "The upgrade could not be completed. Nothing was changed; try again.",
 }

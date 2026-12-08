@@ -25,7 +25,7 @@ import (
 // only other owners' Homes use all answer the same 404.
 func (h *Handler) pluginUpgradeScope(w http.ResponseWriter, r *http.Request) (string, plugin.InstalledPlugin, []*workspace.Workspace, bool) {
 	unavailable := func() (string, plugin.InstalledPlugin, []*workspace.Workspace, bool) {
-		_ = orihttp.RespondNotFound(w, "This plugin has no Home package upgrade")
+		_ = orihttp.RespondNotFound(w, "This plugin has no Base package upgrade")
 		return "", plugin.InstalledPlugin{}, nil, false
 	}
 	failed := func() (string, plugin.InstalledPlugin, []*workspace.Workspace, bool) {

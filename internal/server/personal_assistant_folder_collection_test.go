@@ -218,7 +218,7 @@ func TestAssistantFolderCollection_OneReviewOneRunCreatesTheGroupAndItsWorkspace
 		"workspaces: Creates 6 workspaces, each linked to its own folder",
 		"member: Album-1", "member: Album-2", "member: Album-3", "member: Album-4", "member: Album-5", "member: Logic Sketch",
 		"folder: Nothing is moved, copied or read",
-		"unavailable: Music Production Home is not installed; a plain group is proposed instead.",
+		"unavailable: Music Production Base is not installed; a plain group is proposed instead.",
 		"unavailable: REAPER integration is not installed; it can be added later.",
 		"task: No task is created or started",
 	}

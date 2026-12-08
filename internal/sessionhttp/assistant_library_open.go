@@ -299,7 +299,7 @@ func (h *Handler) openLibraryProject(ctx context.Context, scope projectlibrary.S
 		// is opened half-staffed.
 		if h.projectStaffing != nil && h.librarySharing(scope, home).State == sharingStale {
 			return LibraryOpenResult{}, &LibraryOpenStop{Reason: LibraryOpenConsentStale,
-				Message: "Your assistant changed in a plugin update. Review the updated assistant on this Home, then open the song."}
+				Message: "Your assistant changed in a plugin update. Review the updated assistant on this Base, then open the song."}
 		}
 		if eligible.State == "file_choice_required" && in.SelectedFile == "" {
 			return LibraryOpenResult{}, &LibraryOpenStop{Reason: LibraryOpenNeedsChoice,

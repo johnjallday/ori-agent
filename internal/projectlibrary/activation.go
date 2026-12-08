@@ -315,7 +315,7 @@ func (s *ActivationService) reviewPlacement(ctx context.Context, scope Scope, en
 	}
 	return ActivationReview{MapChoice: choice, Token: token, EntryID: entryID, WorkspaceName: workspaceName,
 		ProjectFile: selectedFile, BlueprintID: eligible.BlueprintID, ProjectRoleLabels: eligible.ProjectRoleLabels,
-		Statement: "Creates one exact linked project in this Home through reviewed existing-file setup. Starts File-only: source files are not changed, no app is launched and no live access is granted. Project-role staffing and live access require separate reviews.",
+		Statement: "Creates one exact linked project in this Base through reviewed existing-file setup. Starts File-only: source files are not changed, no app is launched and no live access is granted. Project-role staffing and live access require separate reviews.",
 		ExpiresAt: review.ExpiresAt}, nil
 }
 

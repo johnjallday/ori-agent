@@ -148,15 +148,15 @@ func TestFolderHoldingHomeSongs_RefusesRemovalInPlainWords(t *testing.T) {
 	}
 	recorder := f.request(t, http.MethodPatch, "/api/workspaces/"+f.albumsID, map[string]any{"parent_id": ""})
 	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), want) {
-		t.Fatalf("moving the folder out of the Home = %d %s", recorder.Code, recorder.Body.String())
+		t.Fatalf("moving the folder out of the Base = %d %s", recorder.Code, recorder.Body.String())
 	}
 	if albums, err := f.store.Get(f.albumsID); err != nil || albums.ParentID != f.homeID {
 		t.Fatalf("a refused move changed the folder: %+v %v", albums, err)
 	}
 	// The Home's own protection is unchanged.
 	recorder = f.request(t, http.MethodDelete, "/api/workspaces/"+f.homeID+"?confirm=true", nil)
-	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), "is an Assistant Home") {
-		t.Fatalf("deleting the Home = %d %s", recorder.Code, recorder.Body.String())
+	if recorder.Code != http.StatusConflict || !strings.Contains(recorder.Body.String(), "is an Assistant Base") {
+		t.Fatalf("deleting the Base = %d %s", recorder.Code, recorder.Body.String())
 	}
 }
 

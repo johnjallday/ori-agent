@@ -32,11 +32,11 @@ export function providerUpgradeAgentLine(agent = {}, { done = false } = {}) {
     case 'mixed':
       return agent.profile === 'keep'
         ? done
-          ? 'kept your edited profile prompt; its Home copy got the new guidance'
-          : 'keeps your edited profile prompt; its Home copy gets the new guidance'
+          ? 'kept your edited profile prompt; its Base copy got the new guidance'
+          : 'keeps your edited profile prompt; its Base copy gets the new guidance'
         : done
-          ? 'got the new guidance in its profile; its Home copy kept your edits'
-          : 'gets the new guidance in its profile; its Home copy keeps your edits';
+          ? 'got the new guidance in its profile; its Base copy kept your edits'
+          : 'gets the new guidance in its profile; its Base copy keeps your edits';
     default:
       return done
         ? 'had no saved profile; nothing was updated'
@@ -59,7 +59,7 @@ export function providerUpgradeImpact(review) {
     (total, home) => total + (Array.isArray(home.agents) ? home.agents.length : 0),
     0
   );
-  return `${plural(homes.length, 'Home')}, ${plural(projects, 'linked project')} and ${plural(
+  return `${plural(homes.length, 'Base')}, ${plural(projects, 'linked project')} and ${plural(
     agents,
     'staffed agent'
   )} affected.`;
@@ -93,17 +93,17 @@ function reviewHomes(review) {
 // a release that adds nothing.
 export function providerUpgradeSummary(review) {
   const homes = reviewHomes(review);
-  let subject = 'This Home and its linked projects move';
+  let subject = 'This Base and its linked projects move';
   if (homes.length === 1 && text(homes[0]?.name).trim()) {
     subject = `${text(homes[0].name).trim()} and its linked projects move`;
   } else if (homes.length > 1) {
-    subject = `${homes.length} Homes and their linked projects move together`;
+    subject = `${homes.length} Bases and their linked projects move together`;
   }
   const moves = `${subject} from ${text(review?.from_version)} to ${text(review?.to_version)}.`;
-  if (!providerUpgradeAdditions(review).length) return `${moves} Only Home guidance changes.`;
+  if (!providerUpgradeAdditions(review).length) return `${moves} Only Base guidance changes.`;
   const guidance = Array.isArray(review?.roles) && review.roles.length > 0;
   return guidance
-    ? `${moves} It changes Home guidance and adds what is listed below. Nothing else changes.`
+    ? `${moves} It changes Base guidance and adds what is listed below. Nothing else changes.`
     : `${moves} It adds what is listed below. Nothing else changes.`;
 }
 
@@ -122,7 +122,7 @@ function text(value) {
 function homesPhrase(review) {
   const homes = reviewHomes(review);
   if (homes.length === 1 && text(homes[0]?.name).trim()) return text(homes[0].name).trim();
-  return homes.length > 1 ? `${homes.length} Homes` : 'the Home';
+  return homes.length > 1 ? `${homes.length} Bases` : 'the Base';
 }
 
 function lostAnswer(message, cause = null) {
@@ -401,12 +401,12 @@ export function renderUpgradeReview(review, doc = globalThis.document) {
   });
   if (Number(review?.trashed_homes || 0) > 0) {
     homeLines.push(
-      `${plural(Number(review.trashed_homes), 'Home')} in the Trash ${
+      `${plural(Number(review.trashed_homes), 'Base')} in the Trash ${
         Number(review.trashed_homes) === 1 ? 'keeps' : 'keep'
       } the old release.`
     );
   }
-  section('Homes and projects', list(homeLines));
+  section('Bases and projects', list(homeLines));
 
   // Each staffed agent's outcome, grouped by Home when there are several.
   const agentLines = home =>
@@ -434,7 +434,7 @@ export function renderUpgradeReview(review, doc = globalThis.document) {
     'What is cancelled',
     list([
       `Pending library reviews and scans in ${
-        homes.length === 1 ? 'this Home' : 'these Homes'
+        homes.length === 1 ? 'this Base' : 'these Bases'
       } are cancelled; start them again afterwards.`
     ])
   );
@@ -480,7 +480,7 @@ export function renderUpgradeResult(
   if (Number(review?.trashed_homes || 0) > 0) {
     homes.push(item(`${review.trashed_homes} in the Trash keep the old release.`));
   }
-  section(`Homes now on ${text(operation?.to_version)}`, homes);
+  section(`Bases now on ${text(operation?.to_version)}`, homes);
 
   const labels = new Map(
     (Array.isArray(review?.roles) ? review.roles : []).map(role => [role.role_id, role.label])
@@ -539,7 +539,7 @@ export function operationHold(operation = {}) {
   }
   return {
     title: 'An update is in progress',
-    text: `Ori is still moving the Homes to ${to} (operation ${id}). Check again in a moment.`,
+    text: `Ori is still moving the Bases to ${to} (operation ${id}). Check again in a moment.`,
     retry: true
   };
 }
@@ -554,7 +554,7 @@ export function homeUpgradeRowNotice(view) {
     return {
       state: 'attention',
       text: [
-        `Home update to ${text(operation.to_version)} needs attention (operation ${text(operation.id)}).`,
+        `Base update to ${text(operation.to_version)} needs attention (operation ${text(operation.id)}).`,
         text(operation.reason).trim(),
         'Nothing is chosen automatically.'
       ]
@@ -565,11 +565,11 @@ export function homeUpgradeRowNotice(view) {
   if (operation?.status === 'claimed' || operation?.status === 'replaced') {
     return {
       state: 'running',
-      text: `Home update to ${text(operation.to_version)} is in progress (operation ${text(operation.id)}).`
+      text: `Base update to ${text(operation.to_version)} is in progress (operation ${text(operation.id)}).`
     };
   }
   if (view?.status_unavailable) {
-    return { state: 'unavailable', text: 'Home update status is unavailable right now.' };
+    return { state: 'unavailable', text: 'Base update status is unavailable right now.' };
   }
   const names = (Array.isArray(view?.homes) ? view.homes : [])
     .map(home => text(home?.name).trim())
@@ -720,7 +720,7 @@ export class HomePackageUpgradeDialog {
     });
     const heading = element(doc, 'h2', {
       className: 'home-package-upgrade__title',
-      text: 'Review the Home upgrade',
+      text: 'Review the Base upgrade',
       attributes: { id: `${id}Title`, tabindex: '-1' }
     });
     const status = element(doc, 'p', {
@@ -779,7 +779,7 @@ export class HomePackageUpgradeDialog {
     this.guardUnload(false);
     this.review = null;
     this.operation = null;
-    heading.textContent = 'Review the Home upgrade';
+    heading.textContent = 'Review the Base upgrade';
     status.textContent = 'Inspecting the new release…';
     error.textContent = '';
     body.replaceChildren();

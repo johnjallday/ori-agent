@@ -19,7 +19,7 @@ import (
 // Home template is missing or not ready, which is what an uninstalled or
 // disabled provider plugin looks like. It is still errSetupUnavailable to every
 // caller that only asks whether setup is possible.
-var errHomeTemplateNotReady = fmt.Errorf("%w: the provider's Home template is not ready", errSetupUnavailable)
+var errHomeTemplateNotReady = fmt.Errorf("%w: the provider's Base template is not ready", errSetupUnavailable)
 
 func (h *folderSetupHost) newHomeDestination(ctx context.Context, userID string, provider reviewedintegration.HomeProvider) (*personalassistant.FolderSetupDestination, error) {
 	if h == nil || h.builder == nil || h.builder.sessionHandler == nil {

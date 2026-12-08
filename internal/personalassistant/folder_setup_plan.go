@@ -914,7 +914,7 @@ func validateFolderSetupRun(run FolderSetupRun) error {
 			return err
 		}
 		if run.HomeOperation.PlanDigest != run.PlanDigest || !run.Intent.CreatesHome || !run.Intent.Portfolio {
-			return fmt.Errorf("%w: Home operation source", errFolderDigestInvalid)
+			return fmt.Errorf("%w: Base operation source", errFolderDigestInvalid)
 		}
 	}
 	if !validFolderHomeLink(run.HomeUpgrade) || !validFolderHomeLink(run.SuggestedIn) {

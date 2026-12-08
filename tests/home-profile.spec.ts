@@ -437,7 +437,7 @@ test('a read-only Home shows every value and disables every control', async ({ p
     expect(card.profile.main_app).toMatchObject({ id: 'reaper' });
     const panel = await openCard(page);
     await expect(page.locator('#homeProfileReadOnly')).toHaveText(
-      'Saved values are readable; the Home provider is unavailable for changes.'
+      'Saved values are readable; the Base provider is unavailable for changes.'
     );
     await expect(panel.locator('li[data-app-id="reaper"]')).toContainText('REAPER');
     for (const control of await panel.locator('button, select, input').all()) {

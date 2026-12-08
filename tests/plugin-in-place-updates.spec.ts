@@ -61,16 +61,16 @@ test.describe('in-place plugin update', () => {
       timeout: 30_000
     });
     await expect(dialog).toContainText(
-      `2 Homes and their linked projects move together from ${OLD_VERSION} to ${NEW_VERSION}`
+      `2 Bases and their linked projects move together from ${OLD_VERSION} to ${NEW_VERSION}`
     );
-    await expect(dialog).toContainText('Adds a Your studio card to this Home.');
+    await expect(dialog).toContainText('Adds a Your studio card to this Base.');
     await expect(dialog).toContainText(`${north.name}: 1 linked project (${seeded.song})`);
     await expect(dialog).toContainText(`${south.name}: no linked projects`);
     await expect(dialog).toContainText(`${north.manager} (Studio Manager): gets the new guidance`);
     // Only South Manager's profile was edited: its Home copy still matches the
     // old role prompt, so the two copies are treated, and said, differently.
     await expect(dialog).toContainText(
-      `${south.manager} (Label Manager): keeps your edited profile prompt; its Home copy gets the new guidance`
+      `${south.manager} (Label Manager): keeps your edited profile prompt; its Base copy gets the new guidance`
     );
     await expect(page.locator('.toast', { hasText: 'Open Home' })).toHaveCount(0);
     expect(new URL(page.url()).pathname).toBe('/plugins');
@@ -114,7 +114,7 @@ test.describe('in-place plugin update', () => {
     expect(await installedVersion(request)).toBe(NEW_VERSION);
     await expect(dialog).toContainText(`${north.manager} (Studio Manager): got the new guidance`);
     await expect(dialog).toContainText(
-      `${south.manager} (Label Manager): kept your edited profile prompt; its Home copy got the new guidance`
+      `${south.manager} (Label Manager): kept your edited profile prompt; its Base copy got the new guidance`
     );
     // Both Homes are named, each with its own page; neither is chosen for you.
     await expect(dialog.getByRole('link', { name: `Open ${north.name}` })).toHaveAttribute(

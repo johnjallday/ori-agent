@@ -52,7 +52,7 @@ func (h *Handler) portfolioService() *workspace.AssistantPortfolioService {
 func (h *Handler) GetAssistantPortfolio(w http.ResponseWriter, r *http.Request) {
 	station, _, err := h.assistantProgramStation(strings.TrimSpace(r.PathValue("workspaceID")))
 	if err != nil {
-		_ = orihttp.RespondNotFound(w, "Assistant Program Home not found")
+		_ = orihttp.RespondNotFound(w, "Assistant Program Base not found")
 		return
 	}
 	projects, err := h.portfolioService().List(station.ID)
@@ -70,7 +70,7 @@ func (h *Handler) ReviewAssistantPortfolio(w http.ResponseWriter, r *http.Reques
 	}
 	station, _, err := h.assistantProgramStation(strings.TrimSpace(r.PathValue("workspaceID")))
 	if err != nil {
-		_ = orihttp.RespondNotFound(w, "Assistant Program Home not found")
+		_ = orihttp.RespondNotFound(w, "Assistant Program Base not found")
 		return
 	}
 	if station, ok := h.requireAssistantWritable(w, station); !ok {
@@ -92,7 +92,7 @@ func (h *Handler) CommitAssistantPortfolio(w http.ResponseWriter, r *http.Reques
 	}
 	station, _, err := h.assistantProgramStation(strings.TrimSpace(r.PathValue("workspaceID")))
 	if err != nil {
-		_ = orihttp.RespondNotFound(w, "Assistant Program Home not found")
+		_ = orihttp.RespondNotFound(w, "Assistant Program Base not found")
 		return
 	}
 	if station, ok := h.requireAssistantWritable(w, station); !ok {
@@ -114,7 +114,7 @@ func (h *Handler) ReviewAssistantHandoff(w http.ResponseWriter, r *http.Request)
 	}
 	station, _, err := h.assistantProgramStation(strings.TrimSpace(r.PathValue("workspaceID")))
 	if err != nil {
-		_ = orihttp.RespondNotFound(w, "Assistant Program Home not found")
+		_ = orihttp.RespondNotFound(w, "Assistant Program Base not found")
 		return
 	}
 	if !h.requireAssistantHandoffWritable(w, station, strings.TrimSpace(request.LinkID)) {
@@ -137,7 +137,7 @@ func (h *Handler) CommitAssistantHandoff(w http.ResponseWriter, r *http.Request)
 	}
 	station, _, err := h.assistantProgramStation(strings.TrimSpace(r.PathValue("workspaceID")))
 	if err != nil {
-		_ = orihttp.RespondNotFound(w, "Assistant Program Home not found")
+		_ = orihttp.RespondNotFound(w, "Assistant Program Base not found")
 		return
 	}
 	linkID := ""
@@ -197,7 +197,7 @@ func (h *Handler) requireAssistantHandoffWritable(w http.ResponseWriter, station
 	}
 	installed, err := h.installedPluginLister.List()
 	if err != nil || !plugin.IndependentProviderEvidenceAvailable(installed, homeOwner, projectOwner) {
-		_ = orihttp.RespondConflict(w, "The project provider is unavailable; Home portfolio data remains available")
+		_ = orihttp.RespondConflict(w, "The project provider is unavailable; Base portfolio data remains available")
 		return false
 	}
 	return true
@@ -210,7 +210,7 @@ func respondAssistantPortfolioError(w http.ResponseWriter, err error) {
 	case errors.Is(err, workspace.ErrAssistantPortfolioLinkNotFound):
 		_ = orihttp.RespondConflict(w, "The selected project link changed; review it again")
 	case errors.Is(err, workspace.ErrAssistantPortfolioLibraryOwned):
-		_ = orihttp.RespondConflict(w, "Project library Home mirrors or ownership changed; repair before editing")
+		_ = orihttp.RespondConflict(w, "Project library Base mirrors or ownership changed; repair before editing")
 	case errors.Is(err, workspace.ErrAssistantPortfolioConflict),
 		errors.Is(err, workspace.ErrAssistantPortfolioReviewExpired),
 		errors.Is(err, workspace.ErrAssistantPortfolioIdempotency):

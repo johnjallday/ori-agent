@@ -5,7 +5,7 @@ const reasons = {
   ambiguous_candidates: 'Two library locations could not be told apart.',
   over_limit: 'This library has more than 256 exact path spellings. No partial check was made.',
   no_candidates: 'No eligible project files are available in this library.',
-  provider_unavailable: 'Compatible Home and project reader plugins are needed on this computer.',
+  provider_unavailable: 'Compatible Base and project reader plugins are needed on this computer.',
   library_changed: 'The compared library locations have changed.'
 };
 
@@ -83,10 +83,10 @@ export function mountRecentProjects(panel, client, renderRow) {
         controls.append(
           node(
             'p',
-            `Allow Ori to compare this Home’s library with ${name}’s last-written Recent Projects on this computer, now and when you return. Ori keeps one list of matches, not paths or an activity log. Nothing is shared with chat.`
+            `Allow Ori to compare this Base’s library with ${name}’s last-written Recent Projects on this computer, now and when you return. Ori keeps one list of matches, not paths or an activity log. Nothing is shared with chat.`
           )
         );
-        add('Allow for this Home', 'allow');
+        add('Allow for this Base', 'allow');
       }
     } else {
       controls.append(
@@ -102,7 +102,7 @@ export function mountRecentProjects(panel, client, renderRow) {
         controls.append(
           node(
             'p',
-            'Optional: share up to five catalog titles and IDs in list order, the result and the check time with the Portfolio Manager and its model provider in this Home’s chat. Forget stops future access; it doesn’t erase chat replies.'
+            'Optional: share up to five catalog titles and IDs in list order, the result and the check time with the Portfolio Manager and its model provider in this Base’s chat. Forget stops future access; it doesn’t erase chat replies.'
           )
         );
         add('Share with Manager', 'share');
@@ -133,7 +133,7 @@ export function mountRecentProjects(panel, client, renderRow) {
       if (!current()) return;
       // Never leave a previous tab's grant/rows visible after a conflict.
       rows.replaceChildren();
-      status.textContent = 'Recent Projects could not be loaded. Check this Home again.';
+      status.textContent = 'Recent Projects could not be loaded. Check this Base again.';
       controls.replaceChildren(
         button('Check local permission', () => void run('view', undefined, true))
       );

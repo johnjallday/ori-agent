@@ -836,7 +836,7 @@ test('templates name the application for every state that cannot be read', () =>
   );
   assert.equal(
     templatesView({ available: true }).note,
-    'Templates cannot be listed for this Home yet.'
+    'Templates cannot be listed for this Base yet.'
   );
   for (const state of [
     'other_app',
@@ -867,7 +867,7 @@ test('a stored list stays visible and forgettable when nothing can be read', () 
     ['other_app', 'Templates are read for REAPER only for now.'],
     ['plugin_missing', 'Install the REAPER plugin to read templates.'],
     ['update_plugin', 'Update the REAPER plugin to read templates.'],
-    ['unsupported', 'Templates cannot be listed for this Home yet.']
+    ['unsupported', 'Templates cannot be listed for this Base yet.']
   ]) {
     const view = templatesView(templatesCard(state, stored, {}, { consented: true }), DATE);
     assert.equal(view.note, note + kept, state);

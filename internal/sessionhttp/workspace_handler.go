@@ -1280,7 +1280,7 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 			// Legacy absence preserves the historical best-effort activation path.
 			station, _, err := agentworkspace.NewAssistantProgramStore(h.workspaceTaskStore).EnsureProjectStation(ws.ID)
 			if err != nil {
-				warning := "assistant home could not be linked; use Activate from the workspace after resolving storage"
+				warning := "the Base could not be linked; use Activate from the workspace after resolving storage"
 				if prov.projectWarning == "" {
 					prov.projectWarning = warning
 				} else {

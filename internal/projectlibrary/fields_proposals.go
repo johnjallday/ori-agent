@@ -24,7 +24,7 @@ const fieldsProposalExpiry = 24 * time.Hour
 
 // ErrUndeclaredField refuses a plugin field the Home's package does not
 // declare (FR17, FR25).
-var ErrUndeclaredField = errors.New("projectlibrary: field is not declared by the Home's package")
+var ErrUndeclaredField = errors.New("projectlibrary: field is not declared by the Base's package")
 
 // ErrOwnerOnlyField refuses a suggestion for the card's tags field: only the
 // owner sets tags, and no model run does (home-songs-style).

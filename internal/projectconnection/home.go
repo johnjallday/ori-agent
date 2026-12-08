@@ -13,7 +13,7 @@ import (
 // plugin that is not installed, switched off, or not compatible with this
 // project. HomePreparation still returns the partial preparation with it, so
 // a reader can name the group while it explains the provider.
-var ErrHomeProviderMissing = errors.New("project connection Home provider is missing")
+var ErrHomeProviderMissing = errors.New("project connection Base provider is missing")
 
 // HomePreparation is owner-read state, not a runtime grant or live verification.
 // Whether the group exists is the only readiness it reports; live-control

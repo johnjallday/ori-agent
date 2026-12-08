@@ -7,8 +7,8 @@ const bounded = value => {
 const effects = {
   workspace: 'Review one workspace and its placement.',
   home_library:
-    'Review a new Home and its collection library. Entries are not promised child workspaces.',
-  library: 'Review adding this collection to a Home library. Entries are not new workspaces.',
+    'Review a new Base and its collection library. Entries are not promised child workspaces.',
+  library: 'Review adding this collection to a Base library. Entries are not new workspaces.',
   supporting_folder:
     'Review linking this folder to the verified existing workspace. No new workspace.',
   structure:
@@ -58,16 +58,16 @@ export function recommendationView(structure) {
   const r = structure?.recommendation;
   if (!r || r.operation !== 'library') return null;
   const destination = r.destination || {};
-  const name = bounded(destination.name) || 'Music Production Home';
+  const name = bounded(destination.name) || 'Music Production Base';
   const notes = {
-    provider_missing: 'The Home provider needs to be installed through reviewed setup.',
-    provider_disabled: 'The Home provider needs to be enabled through reviewed setup.',
-    provider_outdated: 'The Home provider needs an update through reviewed setup.',
+    provider_missing: 'The Base provider needs to be installed through reviewed setup.',
+    provider_disabled: 'The Base provider needs to be enabled through reviewed setup.',
+    provider_outdated: 'The Base provider needs an update through reviewed setup.',
     destination_ambiguous:
-      'More than one Home matches. Resolve the destination before reviewing library setup.',
+      'More than one Base matches. Resolve the destination before reviewing library setup.',
     destination_incompatible:
-      'The Home is incompatible with this setup. Its destination needs review.',
-    unavailable: 'The destination could not be verified. No new Home is assumed.'
+      'The Base is incompatible with this setup. Its destination needs review.',
+    unavailable: 'The destination could not be verified. No new Base is assumed.'
   };
   return {
     kind: 'collection',

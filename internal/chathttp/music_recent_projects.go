@@ -75,7 +75,7 @@ func (h *Handler) recentProjectsOwnerGuidance(r *http.Request, ag *resolvedChatA
 	// The panel lives on the Home's page with its Project shelf (home-song-tree
 	// R34); the workspace page forwards an older link's anchor there.
 	route := "/workspaces/" + url.PathEscape(home.FolderSlug) + "/assistant#" + app.RecentPanelID()
-	return fmt.Sprintf("For questions about %[1]s Recent Projects, offer the owner [Refresh from %[1]s](%[2]s) in their Home. This is navigation, not a command. You cannot refresh, read sibling projects, or say what was opened from this project.", app.Name, route)
+	return fmt.Sprintf("For questions about %[1]s Recent Projects, offer the owner [Refresh from %[1]s](%[2]s) in their Base. This is navigation, not a command. You cannot refresh, read sibling projects, or say what was opened from this project.", app.Name, route)
 }
 
 // A nil disclosed set means this turn has not received even an empty view.

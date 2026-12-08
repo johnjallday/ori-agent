@@ -251,7 +251,7 @@ test('a role Ori fills on create says so in the user’s words and stays theirs 
         label: 'Producer',
         source: 'shared',
         auto: true,
-        agent: { name: 'Home Producer' }
+        agent: { name: 'Base Producer' }
       }),
       // An auto mark without an agent is an empty role, not a promise.
       role({ role_id: 'nobody', auto: true })
@@ -262,7 +262,7 @@ test('a role Ori fills on create says so in the user’s words and stays theirs 
     [
       ['nobody', 'empty', false, ''],
       ['mix-engineer', 'filled', true, 'Created for you'],
-      ['producer', 'filled', true, 'Already on this Home']
+      ['producer', 'filled', true, 'Already on this Base']
     ]
   );
   assert.equal(rows[1].tag.label, 'Song Assistant');

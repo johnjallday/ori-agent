@@ -472,7 +472,7 @@ export class WorkspaceSurfaceHost {
   _showProject(mounted, result) {
     const id = text(result?.result?.id);
     if (!PROJECT_ID.test(id)) {
-      return this._bridgeError('project_not_found', "That project is not in this Home's list.");
+      return this._bridgeError('project_not_found', "That project is not in this Base's list.");
     }
     const refusal = this._screenRefusal(mounted);
     if (refusal) return refusal;

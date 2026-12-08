@@ -111,7 +111,7 @@
     // Why a recognized folder has no plan, by the server's reason code.
     planUnavailable: (reason, subject) => {
       if (subject && reason === 'provider_not_installed') {
-        return `Set it up needs the ${subject} plugin installed first: Ori makes the Home from it. The form still works.`;
+        return `Set it up needs the ${subject} plugin installed first: Ori makes the Base from it. The form still works.`;
       }
       if (subject && reason === 'provider_unverified') {
         return `Set it up isn’t available: the installed ${subject} isn’t the reviewed release. The form still works.`;

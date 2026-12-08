@@ -143,11 +143,11 @@ export function moveLines(review, { noun = 'project', nouns = 'projects', app = 
   const leaving = songs.filter(song => song.leaves_list).map(song => song.name);
   if (leaving.length)
     lines.push(
-      `${quoted(leaving)} will leave the list there: ${review.home || 'the Home'}’s choices leave that folder out. Undo brings ${leaving.length === 1 ? 'it' : 'them'} back.`
+      `${quoted(leaving)} will leave the list there: ${review.home || 'the Base'}’s choices leave that folder out. Undo brings ${leaving.length === 1 ? 'it' : 'them'} back.`
     );
   if (review.unrecorded)
     lines.push(
-      `${review.home || 'The Home'} cannot record moves right now, so ${songs.length === 1 ? `this ${noun} shows` : `these ${nouns} show`} as not found until it can and is scanned.`
+      `${review.home || 'The Base'} cannot record moves right now, so ${songs.length === 1 ? `this ${noun} shows` : `these ${nouns} show`} as not found until it can and is scanned.`
     );
   return lines;
 }

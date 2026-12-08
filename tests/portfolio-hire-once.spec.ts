@@ -164,7 +164,7 @@ test('Adjust… opens the step-by-step Home setup and runs nothing', async ({ pa
     })
   );
   await card.getByRole('button', { name: 'Adjust…' }).click();
-  expect(await asked).toContain('Set up Music Production Home');
+  expect(await asked).toContain('Set up Music Production Base');
   expect(await pluginNames()).toEqual(before);
   expect(await songWorkspaces(request)).toEqual([]);
 

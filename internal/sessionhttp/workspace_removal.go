@@ -33,12 +33,12 @@ func (h *Handler) allowWorkspaceRemoval(w http.ResponseWriter, r *http.Request, 
 	}
 
 	homeID := blocked.ID
-	action := "Review Home removal"
-	message := fmt.Sprintf("%q is an Assistant Home. Use Review Home removal to preserve its linked projects.", blocked.Name)
+	action := "Review Base removal"
+	message := fmt.Sprintf("%q is an Assistant Base. Use Review Base removal to preserve its linked projects.", blocked.Name)
 	if state.State == nil && state.Link != nil {
 		homeID = state.Link.StationWorkspaceID
 		action = "Review disconnect"
-		message = fmt.Sprintf("%q is linked to an Assistant Home. Use Review disconnect in that Home before deleting the workspace.", blocked.Name)
+		message = fmt.Sprintf("%q is linked to an Assistant Base. Use Review disconnect in that Base before deleting the workspace.", blocked.Name)
 	}
 	if blocked.ID != root.ID {
 		message = fmt.Sprintf("Cannot delete %q while it contains protected assistant workspaces. %s", root.Name, message)
@@ -62,7 +62,7 @@ func (h *Handler) allowWorkspaceRemoval(w http.ResponseWriter, r *http.Request, 
 		case session.WorkspaceStatusTrashed:
 			message += fmt.Sprintf(" Restore %q from Trash first; its assistant relationship is still recorded.", home.Name)
 		case session.WorkspaceStatusMissing:
-			message += fmt.Sprintf(" Locate or restore the missing Home %q first.", home.Name)
+			message += fmt.Sprintf(" Locate or restore the missing Base %q first.", home.Name)
 		default:
 			message += fmt.Sprintf(" Open %q to review the impact; nothing has been deleted.", home.Name)
 			if workspace.IsCanonicalWorkspaceSlug(home.FolderSlug) {
@@ -70,7 +70,7 @@ func (h *Handler) allowWorkspaceRemoval(w http.ResponseWriter, r *http.Request, 
 			}
 		}
 	} else {
-		message += " The Assistant Home is unavailable; restore its registration before reviewing removal. Nothing has been deleted."
+		message += " The Assistant Base is unavailable; restore its registration before reviewing removal. Nothing has been deleted."
 	}
 	_ = orihttp.RespondAPIError(w, http.StatusConflict, orihttp.NewAPIError(assistantRemovalReviewRequired, message).WithDetails(details))
 	return false

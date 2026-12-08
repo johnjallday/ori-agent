@@ -6,7 +6,7 @@ import "errors"
 // package that existing Homes are pinned to. The owner moves those Homes
 // through the reviewed Home package upgrade on the Home page instead
 // (docs/architecture/independent-program-homes.md §6.1).
-var ErrHomeUpgradeRequired = errors.New("plugin replacement would strand existing Home; reviewed Home/child upgrade is required first")
+var ErrHomeUpgradeRequired = errors.New("plugin replacement would strand existing Base; reviewed Base/child upgrade is required first")
 
 // HomeUpgradeRequiredError names the Home where the owner reviews the upgrade.
 // HomePath is that Home's page route; it carries no workspace ID.

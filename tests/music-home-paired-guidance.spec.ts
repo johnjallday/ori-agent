@@ -649,7 +649,7 @@ test('only a distinct reviewed child staffing action fills the existing-file pro
   await recapForm
     .getByRole('textbox', { name: 'Your recap' })
     .fill('The bridge should stay quieter');
-  await recapForm.getByRole('checkbox', { name: /Mark this Home recap/ }).check();
+  await recapForm.getByRole('checkbox', { name: /Mark this Base recap/ }).check();
   await screenshot(page, 'guidance-existing-file-share-recap-choice');
   await recapForm.getByRole('button', { name: 'Review session' }).click();
   const shareReview = page.getByRole('dialog', { name: 'Save this recap?' });
@@ -670,7 +670,7 @@ test('only a distinct reviewed child staffing action fills the existing-file pro
   await freshForm
     .getByRole('textbox', { name: 'Your recap' })
     .fill('The bridge should stay quieter');
-  await freshForm.getByRole('checkbox', { name: /Mark this Home recap/ }).check();
+  await freshForm.getByRole('checkbox', { name: /Mark this Base recap/ }).check();
   await freshForm.getByRole('button', { name: 'Review session' }).click();
   await page
     .getByRole('dialog', { name: 'Save this recap?' })

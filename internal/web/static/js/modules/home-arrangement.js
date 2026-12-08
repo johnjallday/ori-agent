@@ -31,19 +31,19 @@ export function homeArrangementFailure(error, { readOnly = false } = {}) {
       'The bound Manager needs a supported API model. No provider was switched; manual setup remains available.',
     busy: 'A planning turn is already running. Wait before requesting another.',
     stale_context:
-      'The Home, catalog or runtime changed. Reopen saved history and refresh the planning context.',
+      'The Base, catalog or runtime changed. Reopen saved history and refresh the planning context.',
     cancelled: 'Planning was cancelled. Reopen saved history before sending again.',
     timed_out: 'Planning timed out. Reopen saved history, then consider a narrower goal.',
     limit_reached:
       'A planning or storage limit was reached. Keep your goal and narrow the request.',
     invalid_result: 'The result could not be accepted. No unsaved proposal is offered.',
     unavailable:
-      'Planning prerequisites are unavailable. Reopen this Home and check its installed package, bound Manager and trusted skill/Toolbox access. Saved history and manual setup remain available; nothing is initialized, trusted or installed automatically.'
+      'Planning prerequisites are unavailable. Reopen this Base and check its installed package, bound Manager and trusted skill/Toolbox access. Saved history and manual setup remain available; nothing is initialized, trusted or installed automatically.'
   };
   return Object.hasOwn(messages, code)
     ? messages[code]
     : readOnly
-      ? 'The current planning context could not be checked. No model was called or planning record saved. Reopen this Home and try again.'
+      ? 'The current planning context could not be checked. No model was called or planning record saved. Reopen this Base and try again.'
       : 'The request or its canonical save could not be confirmed. Reopen saved history before sending again.';
 }
 
@@ -124,7 +124,7 @@ export function mountHomeArrangementPlanner(
     context = null;
     consent.refresh();
     refresh.disabled = true;
-    status.textContent = 'Checking the exact Home Manager and saved catalog…';
+    status.textContent = 'Checking the exact Base Manager and saved catalog…';
     try {
       const next = await request('/arrangements/context', { cache: 'no-store' });
       if (run !== generation || !current()) return;
@@ -185,7 +185,7 @@ export function mountHomeArrangementPlanner(
         }
         renderArrangementHistory(resultBody, result);
         status.textContent =
-          'Saved to canonical Home history. Nothing was applied. Refresh the context before requesting another plan.';
+          'Saved to canonical Base history. Nothing was applied. Refresh the context before requesting another plan.';
         context = null; // Its successful save advanced the catalog revision.
         await onSaved();
         if (run !== generation || !current()) throw new Error('Context changed');

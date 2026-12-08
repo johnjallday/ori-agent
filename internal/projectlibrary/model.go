@@ -31,12 +31,12 @@ const (
 )
 
 var (
-	ErrUnavailable    = errors.New("project library Home is unavailable")
+	ErrUnavailable    = errors.New("project library Base is unavailable")
 	ErrNotInitialized = errors.New("project library has not been initialized")
 	ErrCorrupt        = errors.New("project library record is invalid")
 	ErrConflict       = errors.New("project library changed; review again")
 	ErrLimit          = errors.New("project library storage limit reached")
-	ErrMirrorDiverged = errors.New("project library Home mirrors disagree; repair before writing")
+	ErrMirrorDiverged = errors.New("project library Base mirrors disagree; repair before writing")
 	// ErrPickCanceled means the user dismissed the native chooser. It is an
 	// answer, not a failure: nothing was chosen and nothing changed.
 	ErrPickCanceled = errors.New("project library folder choice was canceled")

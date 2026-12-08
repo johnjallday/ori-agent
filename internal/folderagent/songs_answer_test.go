@@ -315,11 +315,11 @@ func TestLearningView_NamesTheReaderAndEachWayItStops(t *testing.T) {
 	}{
 		{LearningReasonNoModel, "REAPER Assistant has no model, so the songs were not read.", LearningActionChooseModel, Learning{}},
 		{LearningReasonAssistantMissing, "Your assistant is gone, so the songs were not read.", LearningActionAddAssistant, Learning{}},
-		{LearningReasonNoAssistant, "This Home has no assistant to read the songs yet.", LearningActionAddAssistant, Learning{}},
+		{LearningReasonNoAssistant, "This Base has no assistant to read the songs yet.", LearningActionAddAssistant, Learning{}},
 		{LearningReasonPluginUpdate, "The plugin cannot read songs yet. Update it to read them.", LearningActionUpdatePlugin, Learning{}},
 		{LearningReasonPluginFailed, "Reading stopped after 3 of 7 songs. Learned 3 of 7 songs.", LearningActionRetry, Learning{Done: 3, Read: 3}},
 		{LearningReasonTimeLimit, "Reading stopped after 0 of 7 songs.", LearningActionRetry, Learning{}},
-		{LearningReasonDetailsOff, "Song details are off for this Home.", LearningActionOpenSwitch, Learning{}},
+		{LearningReasonDetailsOff, "Song details are off for this Base.", LearningActionOpenSwitch, Learning{}},
 		{LearningReasonNoCall, "REAPER Assistant did not start the reading.", LearningActionRetry, Learning{}},
 		{LearningReasonModelError, "REAPER Assistant did not start the reading.", LearningActionRetry, Learning{}},
 	} {

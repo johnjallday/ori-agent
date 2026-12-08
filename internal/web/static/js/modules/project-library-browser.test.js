@@ -238,7 +238,7 @@ test('Sessions evidence wins over an earlier writable detail and a shared note n
   await panel.details('b', trigger, 'sessions');
   const text = element => [element.textContent, ...element.children.map(text)].join(' ');
   const pane = text(el.projectLibraryTabPanel);
-  assert.match(pane, /Read-only: the Home provider is unavailable/);
+  assert.match(pane, /Read-only: the Base provider is unavailable/);
   assert.match(pane, /Catalog only.*User-authored linked-project recap: Shared recap/);
   assert.match(pane, /Unfinished goal/);
   assert.doesNotMatch(pane, /Plan a session|Wrap up session|Connected workspace|Open .* workspace/);

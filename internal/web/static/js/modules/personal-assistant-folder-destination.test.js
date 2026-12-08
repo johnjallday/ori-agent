@@ -21,26 +21,26 @@ const offer = {
   plan
 };
 
-test('canonical Home and relationship are visible on the setup card', () => {
+test('canonical Base and relationship are visible on the setup card', () => {
   const view = folderOfferView(offer);
-  assert.match(view.question, /Destination: Home “Music Home” · separate project\./);
+  assert.match(view.question, /Destination: Base “Music Home” · separate project\./);
   assert.ok(!view.question.includes('home-a'));
   assert.match(
     folderSetupDestinationLabel({ ...offer, portfolio: {} }),
-    /Home “Music Home” · collection in its library/
+    /Base “Music Home” · collection in its library/
   );
 });
 
 test('a stopped run retains its reviewed destination instead of a fresh plan or page', () => {
   const changed = {
     ...offer,
-    current_workspace: { name: 'Other Home' },
-    plan: { ...plan, destination: { status: 'existing', name: 'Other Home' } },
+    current_workspace: { name: 'Other Base' },
+    plan: { ...plan, destination: { status: 'existing', name: 'Other Base' } },
     setup: { status: 'stopped', destination: plan.destination }
   };
   assert.equal(
     folderSetupDestinationLabel(changed),
-    'Destination: Home “Music Home” · separate project.'
+    'Destination: Base “Music Home” · separate project.'
   );
   assert.equal(folderSetupDestinationLabel({ ...changed, setup: { status: 'stopped' } }), '');
 });
@@ -53,7 +53,7 @@ test('changed and unavailable pinned destinations have a visible recovery and no
       destination: plan.destination,
       destination_status: status
     });
-    assert.match(view.question, /Home “Music Home”/);
+    assert.match(view.question, /Base “Music Home”/);
     assert.match(view.question, /Use Review workspace setup to refresh the review/);
     assert.match(view.question, /Your draft is unchanged/);
     assert.equal(view.actions.length, 0);
@@ -61,7 +61,7 @@ test('changed and unavailable pinned destinations have a visible recovery and no
   }
   assert.match(
     folderOfferView({ ...offer, plan: undefined, destination: plan.destination }).question,
-    /Home “Music Home”/
+    /Base “Music Home”/
   );
 });
 
@@ -143,15 +143,15 @@ test('reviewed supporting links disclose their grant without promising project r
   );
 });
 
-test('completed creation labels use the verified resulting parent not a new-Home promise', () => {
+test('completed creation labels use the verified resulting parent not a new-Base promise', () => {
   assert.equal(
     folderSetupDestinationLabel({
       ...offer,
       status: 'resolved',
-      destination: { status: 'new', name: 'Old planned Home', kind: 'home' },
-      outcome: { parent: { status: 'existing', name: 'Verified Home', kind: 'home' } }
+      destination: { status: 'new', name: 'Old planned Base', kind: 'home' },
+      outcome: { parent: { status: 'existing', name: 'Verified Base', kind: 'home' } }
     }),
-    'Destination: Home “Verified Home” · separate project.'
+    'Destination: Base “Verified Base” · separate project.'
   );
 });
 
@@ -160,12 +160,12 @@ test('legacy and incomplete destinations are not filled from navigation', () => 
   assert.equal(folderSetupDestinationLabel({ plan: { destination: { status: 'existing' } } }), '');
   assert.equal(
     folderSetupDestinationLabel({
-      plan: { destination: { status: 'unsupported', name: 'Fake Home' } }
+      plan: { destination: { status: 'unsupported', name: 'Fake Base' } }
     }),
     ''
   );
   assert.equal(
     folderSetupDestinationLabel({ plan: { destination: { status: 'standalone' } } }),
-    'Separate project without a parent Home.'
+    'Separate project without a parent Base.'
   );
 });

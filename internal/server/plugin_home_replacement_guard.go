@@ -53,11 +53,11 @@ func homeUpgradeBlocking(store workspace.Store, installed plugin.InstalledPlugin
 // cannot be read is an error: no Home is assumed unaffected.
 func strandedHome(store workspace.Store, pluginID string, stranded func(*workspace.AssistantProgramHomeOwner) bool) error {
 	if store == nil {
-		return fmt.Errorf("cannot verify existing program Homes before plugin replacement")
+		return fmt.Errorf("cannot verify existing program Bases before plugin replacement")
 	}
 	ids, err := store.List()
 	if err != nil {
-		return fmt.Errorf("cannot list program Homes before plugin replacement: %w", err)
+		return fmt.Errorf("cannot list program Bases before plugin replacement: %w", err)
 	}
 	for _, id := range ids {
 		candidate, err := store.Get(id)

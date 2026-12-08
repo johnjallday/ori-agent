@@ -285,7 +285,7 @@ func EvaluateUserSetupQuestEligibility(template Template) UserSetupQuestEligibil
 		template.AssistantProject.SchemaVersion == AssistantProjectSchemaVersion &&
 		template.AssistantProject.Home.HomeSchemaVersion == AssistantProgramHomeSchemaVersion
 	if !programOK || (!combinedProgramOK && !splitProgramOK) {
-		add("assistant_program_required", "Add a valid current Assistant Program Home target and project roles.")
+		add("assistant_program_required", "Add a valid current Assistant Program Base target and project roles.")
 	}
 	fileOnly := false
 	if template.RuntimeRequirements != nil && !template.HasInvalidRuntimeRequirements() {
@@ -521,12 +521,12 @@ func defaultUserSetupQuestDraft() UserSetupQuestDraft {
 	return UserSetupQuestDraft{
 		Title: "Set up this project", Description: "Connect a project and choose how Ori can help.", IntegrationKey: "reviewed_integration",
 		WorkspaceLaunch: &specialist.WorkspaceLaunchCopy{
-			GroupTitle: "Create a Home for these projects", GroupName: "My projects",
+			GroupTitle: "Create a Base for these projects", GroupName: "My projects",
 		},
 		Steps: []UserSetupQuestStepDraft{
 			{Kind: specialist.SetupStepProjectConnect, Title: "Connect a project", Description: "Choose an existing project or create a new one after reviewing the exact files."},
 			{Kind: specialist.SetupStepWorkspaceSetup, Title: "Choose how Ori works", Description: "Choose File-only or finish an available live setup in the project's Setup Wizard."},
-			{Kind: specialist.SetupStepAssistantProgramStaffing, Title: "Staff the project", Description: "Review separate Home and exact-project roles before creating or assigning agents."},
+			{Kind: specialist.SetupStepAssistantProgramStaffing, Title: "Staff the project", Description: "Review separate Base and exact-project roles before creating or assigning agents."},
 			{Kind: specialist.SetupStepSummary, Title: "Review setup", Description: "Review what is connected, staffed, selected, and still optional."},
 		},
 	}

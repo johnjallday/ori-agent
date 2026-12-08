@@ -638,9 +638,9 @@ test('import, post-create hires, assistant builds and Group creators keep their 
   assert.equal(manager.usesUnifiedOrdinaryReview(view), false);
 });
 
-test('grouped results state the observed Home link and keep partial staffing partial', () => {
+test('grouped results state the observed Base link and keep partial staffing partial', () => {
   const manager = loadSessionManager();
-  manager.folders = [{ id: 'home', name: 'Research Program Home' }];
+  manager.folders = [{ id: 'home', name: 'Research Program Base' }];
   assert.equal(
     manager.groupedCreationResultLine(
       {
@@ -649,11 +649,11 @@ test('grouped results state the observed Home link and keep partial staffing par
       },
       { parent_id: 'home' }
     ),
-    'Linked to Home “Research Program Home”; the Home was not changed or moved. Its team setup is incomplete (1 required role missing). Complete the existing workspace team; Ori will not create another workspace.'
+    'Linked to Base “Research Program Base”; the Base was not changed or moved. Its team setup is incomplete (1 required role missing). Complete the existing workspace team; Ori will not create another workspace.'
   );
   assert.equal(
     manager.groupedCreationResultLine({ team_completion: { state: 'complete' } }, {}),
-    'Standalone: no Home link was made.'
+    'Standalone: no Base link was made.'
   );
 });
 
@@ -715,7 +715,7 @@ test('a carried final receipt fences an older in-flight quiet review for another
   assert.equal(draft.review.review_token, 'reviewed', 'the late teamless reply is dropped');
 });
 
-test('grouped review is reviewed only by the receipt for the current request and never by a Home guess', () => {
+test('grouped review is reviewed only by the receipt for the current request and never by a Base guess', () => {
   const manager = loadSessionManager(
     undefined,
     {},
@@ -732,29 +732,29 @@ test('grouped review is reviewed only by the receipt for the current request and
   };
   manager.groupRequirementDraft = {
     composition: 'grouped',
-    projection: { home: { exists: false, proposed_name: 'Research Home' } }
+    projection: { home: { exists: false, proposed_name: 'Research Base' } }
   };
   let view = manager.groupedCreationReview(material);
   assert.equal(view.reviewed, false);
-  assert.match(view.problem, /Prepare “Research Home” in Details first/);
-  assert.equal(view.row.actionLabel, 'Prepare Home in Details');
+  assert.match(view.problem, /Prepare “Research Base” in Details first/);
+  assert.equal(view.row.actionLabel, 'Prepare Base in Details');
 
   const key = JSON.stringify({ ...request.payload, group_composition: 'grouped' });
   manager.groupRequirementDraft = {
     composition: 'grouped',
-    projection: { home: { exists: true, name: 'Research Home', workspace_id: 'home' } },
+    projection: { home: { exists: true, name: 'Research Base', workspace_id: 'home' } },
     review: {
       review_token: 'token',
       payloadKey: key,
-      home_name: 'Research Home',
+      home_name: 'Research Base',
       home_workspace_id: 'home'
     }
   };
   view = manager.groupedCreationReview(material);
   assert.equal(view.reviewed, true);
   assert.equal(view.homeWorkspaceID, 'home');
-  assert.match(view.destination, /existing Home “Research Home”.*position are unchanged/);
-  assert.match(view.now, /^Create one project workspace inside “Research Home”.* No scan\.$/);
+  assert.match(view.destination, /existing Base “Research Base”.*position are unchanged/);
+  assert.match(view.now, /^Create one project workspace inside “Research Base”.* No scan\.$/);
 
   manager.groupRequirementDraft.review.payloadKey = 'an older request';
   assert.equal(manager.groupedCreationReview(material).reviewed, false);
@@ -784,14 +784,14 @@ test('grouped review is reviewed only by the receipt for the current request and
   const standaloneKey = JSON.stringify({ ...request.payload, group_composition: 'standalone' });
   manager.groupRequirementDraft = {
     composition: 'standalone',
-    projection: { home: { exists: true, name: 'Research Home', workspace_id: 'home' } },
+    projection: { home: { exists: true, name: 'Research Base', workspace_id: 'home' } },
     review: { review_token: 'token', payloadKey: standaloneKey, selected_composition: 'standalone' }
   };
   view = manager.groupedCreationReview(material, 'Archive');
   assert.equal(view.reviewed, true);
-  assert.equal(view.homeWorkspaceID, '', 'a standalone project gets no Home preview parent');
-  assert.match(view.destination, /^Standalone project in group Archive · No Home/);
-  assert.match(view.now, /^Create one standalone project workspace .* no Home link\./);
+  assert.equal(view.homeWorkspaceID, '', 'a standalone project gets no Base preview parent');
+  assert.match(view.destination, /^Standalone project in group Archive · No Base/);
+  assert.match(view.now, /^Create one standalone project workspace .* no Base link\./);
 });
 
 test('ordinary result metadata is read-only, exact-operation-bound and editor-fenced', async () => {
@@ -3817,7 +3817,7 @@ test('the quest’s creator lists the team its create makes, and says so only wh
   const card = manager.renderWorkspaceReceiptTeam(null);
   assert.match(card, /data-connection-only-team/);
   assert.match(card, /Music Portfolio Manager · Portfolio Manager · created for you/);
-  assert.match(card, /Song Assistant · Song Assistant · already on this Home/);
+  assert.match(card, /Song Assistant · Song Assistant · already on this Base/);
   assert.doesNotMatch(card, /Set up in the next step|No agent or profile is created/);
 
   // Nothing Ori can fill (no model for a new agent): the old, exact statement.
@@ -3845,7 +3845,7 @@ test('the quest’s creator lists the team its create makes, and says so only wh
     agent_name: 'Portfolio Manager'
   });
   const partial = manager.renderWorkspaceReceiptTeam(null);
-  assert.match(partial, /Music Portfolio Manager · Portfolio Manager · already on this Home/);
+  assert.match(partial, /Music Portfolio Manager · Portfolio Manager · already on this Base/);
   assert.match(partial, /Song Assistant · set up in the next step/);
 });
 
@@ -4427,11 +4427,11 @@ test('the reviewed destination stays on the Review card through repaints', () =>
   manager.groupRequirementDraft.review = {
     review_token: 'receipt-1',
     selected_composition: 'grouped',
-    home_name: 'Music Production Home'
+    home_name: 'Music Production Base'
   };
   for (let repaint = 0; repaint < 3; repaint++) {
     manager.renderReviewReadiness();
-    assert.equal(host.textContent, 'Reviewed destination: Music Production Home.');
+    assert.equal(host.textContent, 'Reviewed destination: Music Production Base.');
     assert.equal(host.hidden, false);
   }
   // No second press is asked for anywhere in the line.
@@ -4440,7 +4440,7 @@ test('the reviewed destination stays on the Review card through repaints', () =>
   manager.groupRequirementDraft.review.selected_composition = 'standalone';
   assert.equal(
     manager.reviewedDestinationLine(),
-    'Reviewed destination: standalone, with no Home membership.'
+    'Reviewed destination: standalone, with no Base membership.'
   );
   manager.groupRequirementDraft.preparedHome = { home_created: true, home_name: 'Studio' };
   assert.match(manager.reviewedDestinationLine(), /^Created “Studio” as the required group\./);

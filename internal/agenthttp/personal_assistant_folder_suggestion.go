@@ -205,7 +205,7 @@ func folderStructureProposalPrompt(options []personalassistant.FolderReviewOptio
 	proposal.Group.Name, proposal.Group.Existing = p.DestinationName, p.DestinationState == "existing"
 	proposal.Group.Type = "plain group"
 	if p.GroupType == personalassistant.FolderGroupHome {
-		proposal.Group.Type = "Home"
+		proposal.Group.Type = "Base"
 	}
 	for _, item := range p.Members {
 		if !item.Included {

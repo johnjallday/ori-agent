@@ -411,39 +411,39 @@ test('the handoff line shows each state of the Portfolio Manager’s open', () =
   );
 });
 
-test('handoffNames reads the Home and the song from a plan, a run or a build plan', () => {
+test('handoffNames reads the Base and the song from a plan, a run or a build plan', () => {
   const { shared } = load();
   const plain = value => JSON.parse(JSON.stringify(value));
   const visual = { entity: { kind: 'workspace', name: 'Album-5' } };
   assert.deepEqual(
     plain(
-      shared.handoffNames({ destination: { status: 'new', name: 'Music Production Home' }, visual })
+      shared.handoffNames({ destination: { status: 'new', name: 'Music Production Base' }, visual })
     ),
-    { home: 'Music Production Home', song: 'Album-5' }
+    { home: 'Music Production Base', song: 'Album-5' }
   );
   // The build pane's plan names its Home under home.
   assert.deepEqual(
     plain(
-      shared.handoffNames({ home: { name: 'Music Production Home', status: 'existing' }, visual })
+      shared.handoffNames({ home: { name: 'Music Production Base', status: 'existing' }, visual })
     ),
-    { home: 'Music Production Home', song: 'Album-5' }
+    { home: 'Music Production Base', song: 'Album-5' }
   );
   assert.deepEqual(plain(shared.handoffNames(null)), { home: '', song: '' });
   // Without names the headings still read plainly.
   assert.equal(
     shared.handoffSections(handoffLines(shared), {}).heading,
-    'Your assistant sets up your Home'
+    'Your assistant sets up your Base'
   );
   // Home first: the picture is the Home, so the song is the handoff line's.
   const suggested = {
-    destination: { status: 'new', name: 'Music Production Home' },
-    visual: { entity: { kind: 'home', name: 'Music Production Home' } },
+    destination: { status: 'new', name: 'Music Production Base' },
+    visual: { entity: { kind: 'home', name: 'Music Production Base' } },
     lines: handoffLines(shared, {
       handoff: { name: 'Your Portfolio Manager then suggests opening Album-5' }
     })
   };
   assert.deepEqual(plain(shared.handoffNames(suggested)), {
-    home: 'Music Production Home',
+    home: 'Music Production Base',
     song: 'Album-5'
   });
   assert.deepEqual(plain(shared.handoffLineParts(suggested.lines)), {

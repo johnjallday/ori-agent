@@ -213,11 +213,11 @@ func (v folderJourneyVerifier) VerifiedProject(ctx context.Context, userID, runI
 	if result.HomeRoute != "" {
 		parent, err := b.workspaceStore.Get(project.ParentID)
 		if err != nil {
-			return refuse("the resulting Home receipt is unavailable")
+			return refuse("the resulting Base receipt is unavailable")
 		}
 		result.Parent, err = folderSetupHomeDestination(parent)
 		if err != nil {
-			return refuse("the resulting Home receipt is unavailable")
+			return refuse("the resulting Base receipt is unavailable")
 		}
 	}
 	// The receipt is what the card shows once the setup is proved. It is a

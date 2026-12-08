@@ -37,7 +37,7 @@ const PLAIN_REASONS = Object.freeze({
   unsupported_format: "Its project file is in a format the installed tools can't open.",
   project_provider_unavailable: 'The tools for this kind of project are not installed.',
   provider_ambiguous: 'More than one installed tool could open it. Choose one on the shelf.',
-  home_provider_unavailable: "The Home's own tools are not available right now.",
+  home_provider_unavailable: "The Base's own tools are not available right now.",
   unavailable: 'The last scan did not find its folder.',
   revoked_source: 'Ori no longer has permission to read its folder.',
   folder_owned: 'Its folder already belongs to another workspace.',
@@ -316,19 +316,19 @@ export function staffingDisclosure(plan, count) {
       staffLabel: `Also add the shared ${role}`,
       staffLine:
         n === 1
-          ? `Creates your Home's shared ${role} ("${name}") and adds it to this project.`
-          : `Creates your Home's shared ${role} ("${name}") once, for the first project, and adds that same assistant to ${each}.`,
+          ? `Creates your Base's shared ${role} ("${name}") and adds it to this project.`
+          : `Creates your Base's shared ${role} ("${name}") once, for the first project, and adds that same assistant to ${each}.`,
       placementLabel: 'Only put on the map (no assistant)',
-      note: `Uses the sharing you already approved on this Home. Nothing starts: no ticket runs and no model is called.`
+      note: `Uses the sharing you already approved on this Base. Nothing starts: no ticket runs and no model is called.`
     };
   }
   if (plan?.plan === STAFFING_PLANS.JOIN && plan.teamDigest) {
     return {
       canStaff: true,
       staffLabel: `Also add your shared ${role}`,
-      staffLine: `Adds your Home's existing shared ${role} ("${name}") to ${each}. No new agent is made.`,
+      staffLine: `Adds your Base's existing shared ${role} ("${name}") to ${each}. No new agent is made.`,
       placementLabel: 'Only put on the map (no assistant)',
-      note: `Uses the sharing you already approved on this Home. Nothing starts: no ticket runs and no model is called.`
+      note: `Uses the sharing you already approved on this Base. Nothing starts: no ticket runs and no model is called.`
     };
   }
   return {

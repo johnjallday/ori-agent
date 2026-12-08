@@ -10,11 +10,11 @@ import (
 
 // ErrSongDetailsNotGranted means the Home never agreed to song details (it was
 // set up before them, or step by step): it has no switch to turn on.
-var ErrSongDetailsNotGranted = errors.New("this Home never agreed to read song details")
+var ErrSongDetailsNotGranted = errors.New("this Base never agreed to read song details")
 
 // ErrSongDetailsSwitchedOff means the owner turned the Home's switch off: only
 // that switch turns it on again, never the offer.
-var ErrSongDetailsSwitchedOff = errors.New("this Home's song details are switched off")
+var ErrSongDetailsSwitchedOff = errors.New("this Base's song details are switched off")
 
 var errSongDetailsUnchanged = errors.New("song details unchanged")
 

@@ -30,7 +30,7 @@ var (
 	ErrAssistantPortfolioConflict      = errors.New("assistant portfolio state changed")
 	ErrAssistantPortfolioReviewExpired = errors.New("assistant portfolio review expired")
 	ErrAssistantPortfolioIdempotency   = errors.New("assistant portfolio idempotency conflict")
-	ErrAssistantPortfolioLibraryOwned  = errors.New("project library owns this Home's portfolio; legacy API cannot edit it")
+	ErrAssistantPortfolioLibraryOwned  = errors.New("project library owns this Base's portfolio; legacy API cannot edit it")
 	assistantPortfolioMu               sync.Mutex
 )
 

@@ -24,7 +24,7 @@ import (
 
 // portfolioHomeName is what the card calls a collection's Home before the
 // provider is installed to name it (the step-by-step card says the same).
-const portfolioHomeName = "Music Production Home"
+const portfolioHomeName = "Music Production Base"
 
 // portfolioTarget is what a collection offer resolves to.
 type portfolioTarget struct {
@@ -195,7 +195,7 @@ func (h *folderSetupHost) portfolioPlan(ctx context.Context, req personalassista
 			// from. Say that, rather than a bare "unavailable".
 			return personalassistant.FolderSetupPlan{}, folderSetupUnavailable{
 				reason: "home_provider_unavailable", availability: personalassistant.FolderAvailabilityProviderNotInstalled,
-				key: target.provider.Key, detail: "the provider's Home template is not ready",
+				key: target.provider.Key, detail: "the provider's Base template is not ready",
 			}
 		}
 		if err != nil || newHome == nil {
@@ -647,7 +647,7 @@ func (s portfolioSharing) Grant(_ context.Context, homeID string) error {
 	}
 	team, ok := s.host.projectTeam(home)
 	if !ok || team.BlueprintID != s.blueprintID {
-		return fmt.Errorf("%w: no installed project blueprint for this Home", errSetupUnavailable)
+		return fmt.Errorf("%w: no installed project blueprint for this Base", errSetupUnavailable)
 	}
 	grant := workspace.ProjectStaffingConsentGrant{
 		Source: workspace.ProjectStaffingConsentFolderOffer, OfferID: s.offerID,
@@ -690,7 +690,7 @@ func (r portfolioReceipts) Receipt(_ context.Context, homeID string, facts folde
 	if err != nil || home == nil || !workspace.IsCanonicalWorkspaceSlug(home.FolderSlug) {
 		return nil, errSetupUnavailable
 	}
-	detail, operation := "your Home", "reuse"
+	detail, operation := "your Base", "reuse"
 	if facts.HomeCreated {
 		detail, operation = "created", "create"
 	}

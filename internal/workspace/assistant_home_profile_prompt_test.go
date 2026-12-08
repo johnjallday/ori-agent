@@ -165,7 +165,7 @@ func TestRenderHomeProfilePromptLinesFallsBackToHostWordsWithoutLabels(t *testin
 	profile := promptProfile()
 	profile.DeclaredBy.Labels, profile.DeclaredBy.Title = nil, ""
 	text := strings.Join(RenderHomeProfilePromptLines(profile), "\n")
-	for _, want := range []string{"## Home profile", "- Main application: REAPER 7.28", "- New-project defaults: 120 BPM"} {
+	for _, want := range []string{"## Base profile", "- Main application: REAPER 7.28", "- New-project defaults: 120 BPM"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q:\n%s", want, text)
 		}

@@ -24,7 +24,7 @@ func (h *Handler) GetHomeMapFolders(w http.ResponseWriter, r *http.Request) {
 	}
 	state := home.GetAssistantProgramState()
 	if home.Kind != "group" || home.Status == workspace.StatusTrashed || home.Status == workspace.StatusMissing || state == nil || state.Declaration == nil {
-		_ = orihttp.RespondNotFound(w, "Home unavailable")
+		_ = orihttp.RespondNotFound(w, "Base unavailable")
 		return
 	}
 	if files {

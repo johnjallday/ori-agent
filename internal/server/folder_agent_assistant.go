@@ -69,7 +69,7 @@ func (b *ServerBuilder) hireFolderAgentAssistant(ctx context.Context, rec folder
 	if !a.teamOK {
 		// FR12: the song team cannot be read (its plugin is missing or disabled).
 		return fail(personalassistant.FolderStopAssistantUnavailable,
-			"Its plugin is not installed, so it could not be hired", errors.New("the Home's song team cannot be read"))
+			"Its plugin is not installed, so it could not be hired", errors.New("the Base's song team cannot be read"))
 	}
 	if a.edit != nil && a.plan.Role.ID != a.edit.roleID {
 		return fail(personalassistant.FolderStopPlanChanged, "", errors.New("the shared role changed after confirmation"))
@@ -105,20 +105,20 @@ func (b *ServerBuilder) hireFolderAgentAssistant(ctx context.Context, rec folder
 		return fills[0].Name, nil
 	case err == nil:
 		// Running Set up again: the Home already has it.
-		setLine(a.line, personalassistant.FolderLineDone, "Already in your Home")
+		setLine(a.line, personalassistant.FolderLineDone, "Already in your Base")
 		return "", nil
 	case errors.Is(err, projectstaffing.ErrNoConsent):
 		// The Home's switch was turned off after the card was drawn: Set up
 		// leaves it off.
-		setLine(a.line, personalassistant.FolderLineDone, "Not added: the Home's \"Add my "+label+" to songs I open\" switch is off")
+		setLine(a.line, personalassistant.FolderLineDone, "Not added: the Base's \"Add my "+label+" to songs I open\" switch is off")
 		return "", nil
 	case errors.Is(err, projectstaffing.ErrNoModel):
 		return fail(personalassistant.FolderStopNeedsModel, "", err)
 	case errors.Is(err, projectstaffing.ErrConsentStale):
-		return fail(personalassistant.FolderStopConsentStale, "The Home agreed to it for an older version of its team", err)
+		return fail(personalassistant.FolderStopConsentStale, "The Base agreed to it for an older version of its team", err)
 	case errors.Is(err, projectstaffing.ErrReservationHeld):
 		return fail(personalassistant.FolderStopAssistantUnavailable,
-			"An agent with its name already exists, and Ori did not make it for this Home", err)
+			"An agent with its name already exists, and Ori did not make it for this Base", err)
 	}
 	return fail(personalassistant.FolderStopFailed, "", err)
 }

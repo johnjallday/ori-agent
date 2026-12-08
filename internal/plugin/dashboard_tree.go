@@ -102,7 +102,7 @@ func validateDashboardFileTree(c *SurfaceContribution) error {
 	const component = "dashboard"
 	tree := c.Dashboard.FileTree
 	if len(c.AssistantProgramHomes) == 0 {
-		return contributionError(CodeContributionInvalid, component, "file_tree", "a file tree is shown on the plugin's own Home, so the manifest must declare one", nil)
+		return contributionError(CodeContributionInvalid, component, "file_tree", "a file tree is shown on the plugin's own Base, so the manifest must declare one", nil)
 	}
 	if len(tree.Columns) == 0 || len(tree.Columns) > maxTreeColumns {
 		return contributionError(CodeContributionInvalid, component, "file_tree.columns", "a file tree has 1-8 columns", nil)
@@ -123,7 +123,7 @@ func validateDashboardFileTree(c *SurfaceContribution) error {
 			declared, ok := c.AssistantProgramHomes[index].ProjectSheet.Column(column.ID)
 			if !ok || kept.ShelfKind(declared) == "" {
 				return contributionError(CodeComponentUnknown, component, "file_tree.columns",
-					"a column must be last_saved or a details column of the Home's sheet that Ori shows as a number", nil)
+					"a column must be last_saved or a details column of the Base's sheet that Ori shows as a number", nil)
 			}
 		}
 	}

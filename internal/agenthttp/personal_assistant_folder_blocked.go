@@ -61,7 +61,7 @@ func (h *HomeAssistantAskHandler) folderDestinationBlockedChoice(ctx context.Con
 		}
 	}
 	if provider, ok := homeProviderByKey(blocker.HomeProviderKey); ok {
-		return "Setting this folder up needs the Home that the " + provider.DisplayName + " plugin provides, and that plugin is not ready here. No setup has been prepared.", nil, true
+		return "Setting this folder up needs the Base that the " + provider.DisplayName + " plugin provides, and that plugin is not ready here. No setup has been prepared.", nil, true
 	}
 	return "", nil, false
 }

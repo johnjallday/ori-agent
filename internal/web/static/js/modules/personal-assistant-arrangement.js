@@ -89,7 +89,7 @@ function init() {
   // This is navigation only: the assistant shares nothing and plans nothing.
   const homes = document.createElement('section');
   homes.className = 'small';
-  homes.setAttribute('aria-label', 'Organize inside a Home instead');
+  homes.setAttribute('aria-label', 'Organize inside a Base instead');
   homes.hidden = true;
   details.append(title, hint, refreshButton, historyButton, status, body, homes);
   const scroll = document.getElementById('personalAssistantScroll');
@@ -232,10 +232,10 @@ function init() {
       if (run !== homesGeneration || !links.length) return;
       const heading = document.createElement('h4');
       heading.className = 'h6';
-      heading.textContent = 'Organize inside a Home instead';
+      heading.textContent = 'Organize inside a Base instead';
       const note = document.createElement('p');
       note.textContent =
-        "A Home's saved catalog is organized there, by that Home's own Manager, with its own disclosure. Opening a Home shares nothing from this conversation, plans nothing and changes nothing.";
+        "A Base's saved catalog is organized there, by that Base's own Manager, with its own disclosure. Opening a Base shares nothing from this conversation, plans nothing and changes nothing.";
       const list = document.createElement('ul');
       for (const link of links) {
         const item = document.createElement('li');

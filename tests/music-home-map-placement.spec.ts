@@ -431,7 +431,7 @@ test('single-song reviewed empty Home is positioned before any project Open', as
     await review.getByRole('button', { name: 'Read saved status', exact: true }).click();
   } else {
     // The verified result reports on the Map; Details is the full receipt.
-    await openMapReceiptDetails(page, /Home (ready|kept)/);
+    await openMapReceiptDetails(page, /Base (ready|kept)/);
   }
   await expect(review.getByRole('heading', { name: 'Home ready', exact: true })).toBeVisible({
     timeout: 60_000
@@ -443,11 +443,11 @@ test('single-song reviewed empty Home is positioned before any project Open', as
     const original = (await (await request.get('/api/personal-assistant/folder-digest')).json())
       .folder_digest.offer;
     await secondTab.keyboard.press('Enter');
-    await openMapReceiptDetails(secondTab, /Home (ready|kept)/);
+    await openMapReceiptDetails(secondTab, /Base (ready|kept)/);
     await expect(
       secondReview.getByRole('heading', { name: 'Home ready', exact: true })
     ).toBeVisible();
-    await expect(secondReview).toContainText('Existing Home kept in place');
+    await expect(secondReview).toContainText('Existing Base kept in place');
     expect(secondPosts).toBe(1);
     expect(secondWrites).toBe(0);
     expect(await resourceCounts(request, home.id)).toEqual(domainBefore);
@@ -1022,7 +1022,7 @@ test(`collection ${collectionOnMap ? 'map' : 'automatic'} setup finishes a Home 
   if (collectionOnMap) await page.locator('[data-ws-map-viewport]').press('Enter');
   else await review.getByRole('button', { name: 'Set up Home', exact: true }).click();
   const accepted = await (await acceptedResponse).json();
-  if (collectionOnMap) await openMapReceiptDetails(page, /Home (ready|kept)/);
+  if (collectionOnMap) await openMapReceiptDetails(page, /Base (ready|kept)/);
   await expect(review.getByRole('heading', { name: 'Home ready', exact: true })).toBeVisible({
     timeout: 60_000
   });

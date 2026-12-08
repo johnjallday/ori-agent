@@ -174,7 +174,7 @@ func landingOf(rec *Record, plan Plan) *Landing {
 	}
 	name := strings.TrimSpace(home.Name)
 	if name == "" {
-		name = "your Home"
+		name = "your Base"
 	}
 	query := url.Values{"mode": {"map"}, SetupProjectsParam: {"1"}}
 	if rootID := rec.Setup.Receipt.LibraryRootID; rootID != "" {
@@ -657,7 +657,7 @@ const (
 	// HiresUnnamed stands in for the hires block when the host cannot learn
 	// the Home's roles (the release cannot be read): the run names each agent
 	// as it hires it. It is the fallback, never the normal case.
-	HiresUnnamed = "Hires the Home's agents; each is named as it is hired"
+	HiresUnnamed = "Hires the Base's agents; each is named as it is hired"
 )
 
 // HireEntry is one agent a plan hires, for the card's hires block. The host
@@ -781,7 +781,7 @@ func installEntryOf(step string, c folderlook.Candidate) InstallEntry {
 
 // ReorderNote is the muted line under the agent's words when Ori runs the
 // tools ahead of the order the agent named them in.
-const ReorderNote = "Ori runs the tools first, so the Home can list what they can open."
+const ReorderNote = "Ori runs the tools first, so the Base can list what they can open."
 
 // BuildPlan lists every consequence of Set it up. The steps come from the
 // agent's plan (the handles it named, in its order), else from Ori's default

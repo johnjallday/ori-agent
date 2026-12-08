@@ -81,7 +81,7 @@ func (h *Handler) RecommendHomeStaffing(ctx context.Context, target HomeStaffing
 	}
 	result := rosterstaffing.Recommend(ctx, bounded, func(ctx context.Context, prompt string) ([]byte, error) {
 		response, err := readiness.model.Provider.Chat(ctx, llm.ChatRequest{Model: readiness.model.Model, SystemPrompt: prompt,
-			Messages: []llm.Message{{Role: "user", Content: "Recommend suitable saved profiles for the unoccupied Home roles."}}, Isolated: true, Temperature: 0.2, MaxTokens: 2000})
+			Messages: []llm.Message{{Role: "user", Content: "Recommend suitable saved profiles for the unoccupied Base roles."}}, Isolated: true, Temperature: 0.2, MaxTokens: 2000})
 		if err != nil {
 			return nil, err
 		}

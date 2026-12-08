@@ -120,7 +120,7 @@ func (r *Runtime) homeWorkspace(workspaceID string) (*workspace.Workspace, error
 	}
 	if ws.GetAssistantProgramState() == nil || ws.GetAssistantProjectLink() != nil {
 		return nil, &workspacesurface.OperationRefusal{
-			Code: CodeNotAHome, Message: "This data is only available on a Home.",
+			Code: CodeNotAHome, Message: "This data is only available on a Base.",
 		}
 	}
 	return ws, nil
@@ -170,7 +170,7 @@ func (r *Runtime) homeProjects(ctx context.Context, workspaceID string, input li
 	if r.home != nil && !strings.HasPrefix(strings.TrimSpace(input.Cursor), linkedProjectCursor) {
 		page, err = r.home.Projects(ctx, home, homePageOf(input))
 		if err != nil {
-			return homeProjectsResponse{}, fmt.Errorf("workspace dashboard could not list the Home's projects: %w", err)
+			return homeProjectsResponse{}, fmt.Errorf("workspace dashboard could not list the Base's projects: %w", err)
 		}
 	}
 	if !page.Initialized {
@@ -272,7 +272,7 @@ func (r *Runtime) homeLabels(ctx context.Context, workspaceID string, input list
 	}
 	page, err := r.home.Labels(ctx, home, homePageOf(input))
 	if err != nil {
-		return homeLabelsResponse{}, fmt.Errorf("workspace dashboard could not read the Home's tags and groups: %w", err)
+		return homeLabelsResponse{}, fmt.Errorf("workspace dashboard could not read the Base's tags and groups: %w", err)
 	}
 	out.Initialized, out.NextCursor = page.Initialized, cursorOut(page.NextCursor)
 	for _, row := range page.Rows[:min(len(page.Rows), maxHomePageSize)] {
@@ -332,7 +332,7 @@ func (r *Runtime) homeSheet(ctx context.Context, workspaceID string, input listI
 	}
 	page, err := r.home.SheetRows(ctx, home, homePageOf(input))
 	if err != nil {
-		return homeSheetResponse{}, fmt.Errorf("workspace dashboard could not read the Home's sheet: %w", err)
+		return homeSheetResponse{}, fmt.Errorf("workspace dashboard could not read the Base's sheet: %w", err)
 	}
 	out.Initialized, out.NextCursor = page.Initialized, cursorOut(page.NextCursor)
 	declared := map[string]bool{}

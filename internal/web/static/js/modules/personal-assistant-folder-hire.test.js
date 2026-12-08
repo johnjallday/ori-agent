@@ -90,32 +90,32 @@ const handoffStop = (extra = {}) => ({
   ...extra
 });
 
-test('a single song whose Home is ready leads to the Home', () => {
+test('a single song whose Base is ready leads to the Base', () => {
   const landing = '/workspaces/music-home?mode=map&panel=assistant';
   const view = setupRunView(
-    handoffStop({ suggested_in: { name: 'Music Production Home', route: landing } }),
+    handoffStop({ suggested_in: { name: 'Music Production Base', route: landing } }),
     'Album-5'
   );
   assert.deepEqual(
     view.actions.map(action => [action.id, action.label, action.href]),
     [
-      ['go-home', 'Go to Music Production Home', landing],
+      ['go-home', 'Go to Music Production Base', landing],
       ['remove', 'Remove', undefined]
     ]
   );
   // An older offer's stored link to the Home's dashboard page still leads there.
   const older = setupRunView(
     handoffStop({
-      suggested_in: { name: 'Music Production Home', route: '/workspaces/music-home/assistant' }
+      suggested_in: { name: 'Music Production Base', route: '/workspaces/music-home/assistant' }
     }),
     'Album-5'
   );
   assert.equal(older.actions[0].href, '/workspaces/music-home/assistant');
-  assert.equal(view.ask, 'open it in its Home');
+  assert.equal(view.ask, 'open it in its Base');
   // The Home's steps are all done, so no "2 of 4" count of the song's steps.
   assert.match(
     view.question,
-    /^Music Production Home is ready and lists Album-5\. Your Music Portfolio Manager suggests opening it there/
+    /^Music Production Base is ready and lists Album-5\. Your Music Portfolio Manager suggests opening it there/
   );
   assert.doesNotMatch(view.question, /handoff_ready/);
 });

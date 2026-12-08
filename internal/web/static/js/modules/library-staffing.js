@@ -49,7 +49,7 @@ export function projectStaffingOffer(view) {
   if (!view || !view.eligible || view.filled) return null;
   const role = String(view.role_label || 'assistant');
   const name = String(view.agent_name || role);
-  const home = String(view.home_name || 'your Home');
+  const home = String(view.home_name || 'your Base');
   if (view.plan === 'join') {
     return {
       canAdd: true,
@@ -62,7 +62,7 @@ export function projectStaffingOffer(view) {
     return {
       canAdd: true,
       label: `Add the shared ${role}`,
-      line: `Creates ${home}'s shared ${role} ("${name}") and adds it here; the Home's other projects can join the same one. No ticket runs and no model is called.`,
+      line: `Creates ${home}'s shared ${role} ("${name}") and adds it here; the Base's other projects can join the same one. No ticket runs and no model is called.`,
       blocked: ''
     };
   }

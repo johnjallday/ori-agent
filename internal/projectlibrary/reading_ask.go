@@ -30,12 +30,12 @@ const (
 var (
 	// ErrReadBusy: the Home's Manager is already in a turn (a read, or the turn
 	// after a scan). Nothing new starts.
-	ErrReadBusy = errors.New("the Home's manager is already reading")
+	ErrReadBusy = errors.New("the Base's manager is already reading")
 	// ErrNothingToRead: every listed candidate is covered by a reading or the
 	// owner's choice, or the owner cleared the reading.
 	ErrNothingToRead = errors.New("every listed folder is covered by a reading")
 	// ErrNoManager: the Home has no bound Manager to ask.
-	ErrNoManager = errors.New("the Home has no manager")
+	ErrNoManager = errors.New("the Base has no manager")
 	// ErrNoGuidance: the Manager's skill from its installed package could not
 	// be read, and the judgement of a reading is the package's.
 	ErrNoGuidance = errors.New("the manager's skill from its plugin could not be read")
@@ -194,8 +194,8 @@ func (r *ManagerRunner) readNow(scope Scope, authority ManagerAuthority, chat Ma
 // managerAskSystemPrompt is the reading's instructions for a read the owner
 // asked for: the same as after a scan but for its first line.
 var managerAskSystemPrompt = strings.Replace(managerReadingSystemPrompt,
-	"after a scan the owner just completed of a folder they fed to this Home.",
-	"and the owner asked you just now to read the folders they fed to this Home.", 1)
+	"after a scan the owner just completed of a folder they fed to this Base.",
+	"and the owner asked you just now to read the folders they fed to this Base.", 1)
 
 // managerAskPrompt is an asked read's phase: the reading's tools, its steps
 // and the package's guidance, with what the owner typed, quoted as theirs.

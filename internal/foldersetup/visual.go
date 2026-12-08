@@ -10,7 +10,7 @@ func PluginVisual(kind string, plugin Plugin) personalassistant.FolderSetupPlugi
 	case personalassistant.FolderPlanIntegration:
 		purpose = "Adds the project blueprint and integration tools to Ori."
 	case personalassistant.FolderPlanProvider:
-		purpose = "Provides the Home that organizes these project workspaces."
+		purpose = "Provides the Base that organizes these project workspaces."
 	}
 	return personalassistant.FolderSetupPlugin{
 		Kind: kind, Name: plugin.Name, Operation: plugin.State,

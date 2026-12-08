@@ -103,7 +103,7 @@ func TestFolderReviewOptions_ACollectionRootIsAStructureListedFirst(t *testing.T
 		}
 	}
 	wantNotes := []string{
-		"Music Production Home could not be verified right now; a plain group is proposed instead.",
+		"Music Production Base could not be verified right now; a plain group is proposed instead.",
 		"REAPER integration is not installed; it can be added later.",
 	}
 	if len(p.Members) != 6 || sessions != 5 || len(p.Notes) != 2 || p.Notes[0] != wantNotes[0] || p.Notes[1] != wantNotes[1] {
@@ -155,11 +155,11 @@ func TestFolderReviewOptions_ACollectionRootIsAStructureListedFirst(t *testing.T
 		options[0].Presentation.Kind != "structure" || options[0].WorkspaceType != "Group with 6 workspaces" ||
 		options[0].Structure.Group.Type != FolderGroupPlain || !options[0].Structure.Group.HomeAvailable ||
 		options[0].Structure.Group.Availability != "" {
-		t.Fatalf("collection with its Home in place: %+v / %+v", options[0], options[0].Presentation)
+		t.Fatalf("collection with its Base in place: %+v / %+v", options[0], options[0].Presentation)
 	}
 	if attached := service.Structure(ctx, target, observation.ID); attached.Structure == nil || attached.Structure.Group.Type != FolderGroupPlain ||
-		attached.Structure.Group.HomeName != "Music Production Home" || attached.Declined != nil || attached.Unavailable != "" {
-		t.Fatalf("a collection whose Home is in place was not proposed as a plain group on attach: %+v", attached)
+		attached.Structure.Group.HomeName != "Music Production Base" || attached.Declined != nil || attached.Unavailable != "" {
+		t.Fatalf("a collection whose Base is in place was not proposed as a plain group on attach: %+v", attached)
 	}
 	offer, err := service.prepareReviewOffer(ctx, service.selections[observation.ID], target, "candidate-0")
 	if err != nil || offer.Structure == nil || offer.Structure.Validate() != nil || offer.Structure.Group.Type != FolderGroupPlain ||
@@ -169,8 +169,8 @@ func TestFolderReviewOptions_ACollectionRootIsAStructureListedFirst(t *testing.T
 	// The Home is one choice in Adjust.
 	library, err := service.prepareReviewOffer(WithFolderStructureAdjustment(ctx, &FolderStructureAdjustment{GroupType: FolderGroupLibrary}),
 		service.selections[observation.ID], target, "candidate-0")
-	if err != nil || library.Structure.Group.Type != FolderGroupLibrary || library.Structure.Group.Name != "Music Production Home" {
-		t.Fatalf("Adjust → the Home: %+v, %v", library.Structure, err)
+	if err != nil || library.Structure.Group.Type != FolderGroupLibrary || library.Structure.Group.Name != "Music Production Base" {
+		t.Fatalf("Adjust → the Base: %+v, %v", library.Structure, err)
 	}
 	// The members a group would get are known all the same: each folder is
 	// witnessed, and none starts from a blueprint that lives in the Home.

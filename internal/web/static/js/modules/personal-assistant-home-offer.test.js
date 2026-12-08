@@ -245,7 +245,7 @@ test('the offer is shown only while the Home’s entry agent is the recipient', 
   );
 });
 
-test('a vacant or missing manager leaves one line to the Home’s page (FR3)', () => {
+test('a vacant or missing manager leaves one line to the Base’s page (FR3)', () => {
   const views = [songSuggestionView(suggestion('offer-5', 'Album-5'))];
   for (const entry of [
     { ...manager, name: '', available: false, vacant: true, disabled: true },
@@ -256,7 +256,7 @@ test('a vacant or missing manager leaves one line to the Home’s page (FR3)', (
       views
     });
     assert.equal(shown.kind, 'unavailable');
-    assert.equal(unavailableLine(shown.views[0]), 'Open Album-5 from the Home’s page');
+    assert.equal(unavailableLine(shown.views[0]), 'Open Album-5 from the Base’s page');
   }
   assert.equal(homePageRoute('/workspaces/music-home'), '/workspaces/music-home/assistant');
   assert.equal(
@@ -266,15 +266,15 @@ test('a vacant or missing manager leaves one line to the Home’s page (FR3)', (
   assert.equal(homePageRoute('/'), '');
 });
 
-test('the manager’s words name the song, the Home and the hire', () => {
+test('the manager’s words name the song, the Base and the hire', () => {
   const view = songSuggestionView(suggestion('offer-5', 'Album-5'));
   assert.equal(
-    homeOfferMessage(view, 'Music Production Home'),
-    'I listed Album-5 in Music Production Home. Want me to open it and hire the REAPER Assistant? Tell me what it should do with it.'
+    homeOfferMessage(view, 'Music Production Base'),
+    'I listed Album-5 in Music Production Base. Want me to open it and hire the REAPER Assistant? Tell me what it should do with it.'
   );
   assert.equal(
     waitsHereLine(view),
-    'Album-5 waits here. Open it from the Home’s page when you’re ready.'
+    'Album-5 waits here. Open it from the Base’s page when you’re ready.'
   );
 });
 
@@ -417,7 +417,7 @@ test('Not now collapses the card to one line, per tab, and tells the server noth
   assert.equal(article.dataset.state, 'notNow');
   assert.match(
     article.querySelector('.pa-home-offer__waits').textContent,
-    /^Album-5 waits here\. Open it from the Home’s page when you’re ready\./
+    /^Album-5 waits here\. Open it from the Base’s page when you’re ready\./
   );
   assert.equal(article.querySelector('a').href, '/workspaces/music-home/assistant');
   assert.equal(article.querySelector('button'), null);
@@ -632,7 +632,7 @@ test('a press that stops says nothing was opened or placed', async () => {
   assert.match(status, /Nothing was opened or placed yet\.$/);
 });
 
-test('a vacant manager renders only the line to the Home’s page', async () => {
+test('a vacant manager renders only the line to the Base’s page', async () => {
   const vacant = { ...manager, name: '', available: false, vacant: true, disabled: true };
   const { offer, mount } = harness({
     resolution: { current: personal, options: [vacant, personal], pickerVisible: true }
@@ -640,7 +640,7 @@ test('a vacant manager renders only the line to the Home’s page', async () => 
   await offer.refresh();
   assert.equal(mount.querySelector('.pa-home-offer'), null);
   const link = mount.querySelector('.pa-home-offer__unavailable').querySelector('a');
-  assert.equal(link.textContent, 'Open Album-5 from the Home’s page');
+  assert.equal(link.textContent, 'Open Album-5 from the Base’s page');
   assert.equal(link.href, '/workspaces/music-home/assistant');
 });
 

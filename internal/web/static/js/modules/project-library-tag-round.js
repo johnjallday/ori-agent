@@ -713,7 +713,7 @@ export class TagRoundView {
     } catch (error) {
       if (!this.open) return;
       if (error?.status === 409) {
-        this.close('This Home has no tags to add now, so the round was closed.');
+        this.close('This Base has no tags to add now, so the round was closed.');
         return;
       }
       this.message = error?.message || 'The round could not be read. Nothing was changed.';
@@ -737,7 +737,7 @@ export class TagRoundView {
     const field = this.host.field();
     if (!this.open || !section) return;
     if (!field) {
-      this.close('This Home has no tags to add now, so the round was closed.');
+      this.close('This Base has no tags to add now, so the round was closed.');
       return;
     }
     const words = this.host.words();
@@ -753,7 +753,7 @@ export class TagRoundView {
         busy: this.busy,
         message:
           this.message ||
-          (this.readOnly() ? 'This Home can’t be changed right now, so nothing can be saved.' : ''),
+          (this.readOnly() ? 'This Base can’t be changed right now, so nothing can be saved.' : ''),
         undo: Boolean(this.undo),
         restore: this.restore || '',
         facts: row => this.host.facts(row)

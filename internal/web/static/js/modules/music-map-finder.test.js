@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { previewBlocker, readFinderSelection, resultLabel } from './music-map-finder.js';
 const row = { id: 'e', workspace_id: 'w', connection: 'connected' };
-test('setup preview needs an openable catalog entry and a writable Home, not just a format', () => {
+test('setup preview needs an openable catalog entry and a writable Base, not just a format', () => {
   const detail = {
     row: {
       connection: 'catalog_only',
@@ -13,7 +13,7 @@ test('setup preview needs an openable catalog entry and a writable Home, not jus
     provider_read_only: false
   };
   assert.equal(previewBlocker(detail), '');
-  assert.match(previewBlocker({ ...detail, provider_read_only: true }), /Home/);
+  assert.match(previewBlocker({ ...detail, provider_read_only: true }), /Base/);
   for (const [field, value, reason] of [
     ['connection', 'needs_review', /link/],
     ['last_observed_availability', 'revoked_source', /permission/],

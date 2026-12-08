@@ -82,7 +82,7 @@ export function workspaceContextLabel(context, { historical = false } = {}) {
   const subject = context.subject;
   if (!subject) return 'App-wide';
   const parent = context.parent || context.overview?.parent;
-  const kind = subject.kind === 'home' ? 'Home' : subject.kind === 'group' ? 'Group' : 'Project';
+  const kind = subject.kind === 'home' ? 'Base' : subject.kind === 'group' ? 'Group' : 'Project';
   const parts = [kind + ': ' + String(subject.name || 'Unnamed workspace')];
   if (parent) parts.push(String(parent.name || 'Parent'));
   if (context.selected_task_id || context.overview?.selected_task) parts.push('Selected ticket');

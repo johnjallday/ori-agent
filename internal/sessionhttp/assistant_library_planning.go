@@ -172,16 +172,16 @@ func writeArrangementPlanningFailure(w http.ResponseWriter, err error) {
 }
 
 func writeArrangementFailure(w http.ResponseWriter, err error, readOnly bool) {
-	status, code, message := http.StatusConflict, "unavailable", "Home planning is unavailable. Keep your goal and use the existing manual setup."
+	status, code, message := http.StatusConflict, "unavailable", "Base planning is unavailable. Keep your goal and use the existing manual setup."
 	switch {
 	case errors.Is(err, projectlibrary.ErrArrangementUpgradeRequired):
-		code, message = "upgrade_required", "Saving this planning turn upgrades the Home library; older Ori versions cannot open it. Explicit upgrade consent is required."
+		code, message = "upgrade_required", "Saving this planning turn upgrades the Base library; older Ori versions cannot open it. Explicit upgrade consent is required."
 	case errors.Is(err, projectlibrary.ErrNoManagerModel):
-		code, message = "model_unavailable", "Choose a supported API model for this Home's bound Manager; no provider was switched."
+		code, message = "model_unavailable", "Choose a supported API model for this Base's bound Manager; no provider was switched."
 	case errors.Is(err, workspacearrangement.ErrBusy):
 		code, message = "busy", "A planning turn is already running. Wait or cancel it."
 	case errors.Is(err, workspacearrangement.ErrStale), errors.Is(err, projectlibrary.ErrConflict):
-		code, message = "stale_context", "The Home, catalog or runtime changed. Reopen history and request a fresh plan."
+		code, message = "stale_context", "The Base, catalog or runtime changed. Reopen history and request a fresh plan."
 	case errors.Is(err, context.Canceled):
 		code, message = "cancelled", "Planning was cancelled. Reopen saved history before retrying."
 	case errors.Is(err, context.DeadlineExceeded):
@@ -196,7 +196,7 @@ func writeArrangementFailure(w http.ResponseWriter, err error, readOnly bool) {
 		}
 	}
 	if readOnly {
-		message = "The current Home planning context could not be checked. No model was called, library initialized or upgraded, or planning record saved."
+		message = "The current Base planning context could not be checked. No model was called, library initialized or upgraded, or planning record saved."
 	} else {
 		message += " No arrangement was applied and no source files were changed."
 	}

@@ -177,7 +177,7 @@ for (const phase of ['running', 'done']) {
         line.kind === 'hire'
           ? `${running ? 'Hiring' : 'Hired'} Portfolio Manager`
           : line.kind === 'assistant'
-            ? 'Already in your Home'
+            ? 'Already in your Base'
             : ''
     }));
     const card = await mount(page, {
@@ -201,7 +201,7 @@ for (const phase of ['running', 'done']) {
       );
       const existing = card
         .locator('.folder-agent-card__action')
-        .filter({ hasText: 'Already in your Home' });
+        .filter({ hasText: 'Already in your Base' });
       await expect(existing.locator('[data-aa-character]')).toHaveAttribute(
         'data-aa-character',
         'automation-specialist'

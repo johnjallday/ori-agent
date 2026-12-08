@@ -28,7 +28,7 @@ const (
 // respondResourceWorkspaceExists answers a second create of a Home's one
 // resource workspace with the one that exists, so the caller opens it.
 func respondResourceWorkspaceExists(w http.ResponseWriter, workspaceID string) {
-	summary := "This Home already has it."
+	summary := "This Base already has it."
 	_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
 		"error": summary, "code": "resource_workspace_exists", "existing_workspace_id": workspaceID,
 		"group_requirement": map[string]any{
@@ -71,19 +71,19 @@ type resourceWorkspaceSummary struct {
 // it creates, inspects and calls nothing.
 func (h *Handler) GetAssistantResourceWorkspaces(w http.ResponseWriter, r *http.Request) {
 	if h == nil || h.workspaceTaskStore == nil || h.currentUserID == nil || h.installedPluginLister == nil {
-		_ = orihttp.RespondNotFound(w, "This Home is unavailable")
+		_ = orihttp.RespondNotFound(w, "This Base is unavailable")
 		return
 	}
 	owner, err := h.currentUserID(r.Context())
 	homeID := strings.TrimSpace(r.PathValue("workspaceID"))
 	if err != nil || strings.TrimSpace(owner) == "" || homeID == "" || r.URL.RawQuery != "" {
-		_ = orihttp.RespondNotFound(w, "This Home is unavailable")
+		_ = orihttp.RespondNotFound(w, "This Base is unavailable")
 		return
 	}
 	home, err := h.workspaceTaskStore.Get(homeID)
 	state := homeState(home, err)
 	if state == nil || state.Key.Normalize().OwnerUserID != (workspace.AssistantProgramKey{OwnerUserID: owner}).Normalize().OwnerUserID {
-		_ = orihttp.RespondNotFound(w, "This Home is unavailable")
+		_ = orihttp.RespondNotFound(w, "This Base is unavailable")
 		return
 	}
 	installed, err := h.installedPluginLister.List()
@@ -92,7 +92,7 @@ func (h *Handler) GetAssistantResourceWorkspaces(w http.ResponseWriter, r *http.
 	}
 	summaries, err := resourceWorkspaceSummaries(workspace.NewAssistantProgramStore(h.workspaceTaskStore), installed, home, state)
 	if err != nil {
-		_ = orihttp.RespondInternalError(w, "The Home's workspaces could not be read")
+		_ = orihttp.RespondInternalError(w, "The Base's workspaces could not be read")
 		return
 	}
 	if catalogs := h.ResourceCatalogs(); catalogs != nil {

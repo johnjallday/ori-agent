@@ -145,5 +145,5 @@ func respondGroupCreationObservation(w http.ResponseWriter, status int, state, s
 }
 
 func respondGroupCreationResourceUnavailable(w http.ResponseWriter) {
-	respondGroupCreationObservation(w, http.StatusConflict, "resource_unavailable", "The original workspace or its exact Home/link identity is no longer verifiable. Nothing was recreated, reparented or positioned.")
+	respondGroupCreationObservation(w, http.StatusConflict, "resource_unavailable", "The original workspace or its exact Base/link identity is no longer verifiable. Nothing was recreated, reparented or positioned.")
 }

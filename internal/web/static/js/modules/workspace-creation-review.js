@@ -135,7 +135,7 @@ export function setupCreationReviewMaterial(session = {}, brief = '') {
   for (const choice of plan.home_staffing?.choices || []) {
     const role = plan.home_staffing.roles?.find(item => item.role_id === choice.role_id);
     rows.push({
-      label: `Home · ${role?.label || choice.role_id}`,
+      label: `Base · ${role?.label || choice.role_id}`,
       value: `${choice.name} · ${choice.mode === 'assign' ? 'Reuse saved agent' : 'Create new agent'}`,
       detail:
         choice.mode === 'assign'
@@ -148,7 +148,7 @@ export function setupCreationReviewMaterial(session = {}, brief = '') {
   for (const role of plan.home_staffing?.roles || []) {
     if (role.held_name)
       rows.push({
-        label: `Home · ${role.label || role.role_id}`,
+        label: `Base · ${role.label || role.role_id}`,
         value: `${role.held_name} · Already present`,
         detail: 'This existing holder is not replaced.'
       });
@@ -181,7 +181,7 @@ export function setupCreationReviewMaterial(session = {}, brief = '') {
     rows,
     goal: brief,
     destination: plan.home?.name
-      ? `${plan.home.status === 'existing' ? 'Existing' : 'New'} Home: ${plan.home.name}. Geometry never changes this destination.`
+      ? `${plan.home.status === 'existing' ? 'Existing' : 'New'} Base: ${plan.home.name}. Geometry never changes this destination.`
       : 'Standalone workspace · Position does not join a district.',
     facts: (Array.isArray(plan.lines) ? plan.lines : []).map(line => ({
       label:
@@ -191,7 +191,7 @@ export function setupCreationReviewMaterial(session = {}, brief = '') {
           agents: 'Team',
           mode: 'Working mode',
           task: 'First ticket',
-          home: 'Home',
+          home: 'Base',
           placement: 'Placement'
         }[line.kind] || 'Setup step',
       value: [line.name, line.detail].filter(Boolean).join(' — ')

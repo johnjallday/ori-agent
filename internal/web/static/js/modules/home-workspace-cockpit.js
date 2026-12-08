@@ -6056,7 +6056,7 @@ import {
       libraryShelfRoute(route) || libraryShelfRoute(state.libraryBadges?.[id]?.route);
     const sheet = openLibrarySheet({
       homeID: id,
-      homeName: String(home.name || '').trim() || 'this Home',
+      homeName: String(home.name || '').trim() || 'this Base',
       anchor,
       // Beside the district, not over its header; wearing the map's palette.
       beside:

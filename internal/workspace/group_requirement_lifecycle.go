@@ -67,7 +67,7 @@ func EvaluateGroupRequirementLifecycle(project *Workspace, lookup func(string) (
 			return status
 		}
 		status.State = GroupRequirementStatusReadyStandalone
-		status.Summary = "This project is standalone and has no Assistant Program Home membership."
+		status.Summary = "This project is standalone and has no Assistant Program Base membership."
 		return status
 	}
 	link := project.GetAssistantProjectLink()
@@ -87,7 +87,7 @@ func EvaluateGroupRequirementLifecycle(project *Workspace, lookup func(string) (
 		return unfulfilledGroupRequirementStatus(status)
 	}
 	status.State = GroupRequirementStatusReadyGrouped
-	status.Summary = "This project is connected to its recorded Assistant Program Home."
+	status.Summary = "This project is connected to its recorded Assistant Program Base."
 	return status
 }
 

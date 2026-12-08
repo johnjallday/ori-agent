@@ -278,7 +278,7 @@
     if (fresh) parts.push(`${fresh} new`);
     if (ready) parts.push(`${ready} ready to set up`);
     if (review) parts.push(`${review} ${review === 1 ? 'suggestion' : 'suggestions'} to review`);
-    const name = String(card.home_name || '').trim() || 'Home';
+    const name = String(card.home_name || '').trim() || 'Base';
     const scanned = card.scanned_at ? ` · scanned ${fmtTime(card.scanned_at)}` : '';
     const partial = card.coverage === 'partial' ? ' · partial scan' : '';
     return `

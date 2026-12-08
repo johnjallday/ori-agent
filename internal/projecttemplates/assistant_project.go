@@ -90,7 +90,7 @@ func normalizeAssistantProject(raw json.RawMessage) (*AssistantProjectDeclaratio
 	if !assistantProgramIDPattern.MatchString(project.ID) || !assistantProgramIDPattern.MatchString(project.Home.ProviderPluginID) ||
 		!assistantProgramIDPattern.MatchString(project.Home.ProgramID) || project.Home.HomeSchemaVersion != AssistantProgramHomeSchemaVersion ||
 		project.Home.MinHomeVersion < 1 || project.Home.MaxHomeVersion < project.Home.MinHomeVersion {
-		return nil, fmt.Errorf("%w: assistant_project identity or Home range is invalid", ErrInvalidAssistantProgram)
+		return nil, fmt.Errorf("%w: assistant_project identity or Base range is invalid", ErrInvalidAssistantProgram)
 	}
 	if len(project.Roles) == 0 || len(project.Roles) > workspace.AssistantProgramMaxRoles {
 		return nil, fmt.Errorf("%w: assistant_project roles must contain 1-%d entries", ErrInvalidAssistantProgram, workspace.AssistantProgramMaxRoles)

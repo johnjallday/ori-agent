@@ -62,7 +62,7 @@ func (s *Service) FinishHomeChoice(owner string, key RecordKey, revision int, ap
 			return err
 		}
 		if home == nil {
-			return errors.New("missing Home receipt")
+			return errors.New("missing Base receipt")
 		}
 		now := s.deps.Now().UTC()
 		r.State = StateSetUp

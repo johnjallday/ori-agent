@@ -519,7 +519,7 @@ func (h *Handler) executeToolCallsCommonWithSession(
 			// Also keep follow-up queries for a matched song out of generic
 			// review/learning traces, including a rejected write's arguments.
 			results = append(results, ToolCallResult{Function: name, Success: err == nil, DurationMs: duration.Milliseconds(),
-				Result: "This Home lookup was limited to the current reply.", forThisReply: result})
+				Result: "This Base lookup was limited to the current reply.", forThisReply: result})
 			continue
 		}
 

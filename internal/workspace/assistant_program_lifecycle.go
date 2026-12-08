@@ -170,8 +170,8 @@ func (service *AssistantProgramStore) ReviewDisconnect(stationID, projectID stri
 		return nil, ErrAssistantTopologyConflict
 	}
 	impact := []string{
-		"The project will stop appearing in this Home's portfolio.",
-		"Home handoffs to this project will stop.",
+		"The project will stop appearing in this Base's portfolio.",
+		"Base handoffs to this project will stop.",
 		"The project workspace, project team, tasks, files, and copied assets will be preserved.",
 	}
 	if service.hasRequiredGroupRequirement(project) {
@@ -319,7 +319,7 @@ func (service *AssistantProgramStore) ReviewReconnect(projectID string) (*Assist
 		Token: receipt.Token, ExpiresAt: receipt.ExpiresAt, StationWorkspaceID: station.ID,
 		ProjectWorkspaceID: project.ID, LinkID: snapshot.ProjectLinkID, StateRevision: state.StateRevision,
 		Impact: []string{
-			"The project will return to its exact recorded Assistant Program Home.",
+			"The project will return to its exact recorded Assistant Program Base.",
 			"Reciprocal portfolio and handoff membership will be restored.",
 			"No project files, tasks, team definitions, or grants will be replaced.",
 		},
@@ -490,7 +490,7 @@ func (service *AssistantProgramStore) ReviewHomeRemoval(stationID string, expect
 		return nil, err
 	}
 	if len(members) > 0 && !service.homeRemovalTrashes() {
-		return nil, fmt.Errorf("%w: move nested workspaces out before permanently removing this Home", ErrAssistantTopologyConflict)
+		return nil, fmt.Errorf("%w: move nested workspaces out before permanently removing this Base", ErrAssistantTopologyConflict)
 	}
 	digest := assistantHomeRemovalInputDigest(station.ID, state, members)
 	receipt := AssistantTopologyReviewReceipt{Token: uuid.NewString(), Action: AssistantTopologyRemoveHome, StateRevision: state.StateRevision, InputDigest: digest, ExpiresAt: now.Add(assistantTopologyReviewTTL)}
@@ -506,14 +506,14 @@ func (service *AssistantProgramStore) ReviewHomeRemoval(stationID string, expect
 		return nil, ErrAssistantTopologyConflict
 	}
 	trashes := service.homeRemovalTrashes()
-	removal := "The Home, its Home-scoped roles, portfolio rollup, and optional add-on state will be removed."
+	removal := "The Base, its Base-scoped roles, portfolio rollup, and optional add-on state will be removed."
 	if trashes {
-		removal = "The Home moves to the Trash. Undo brings it back with its Home-scoped roles but without its former project links, portfolio rollup, or optional add-on state."
+		removal = "The Base moves to the Trash. Undo brings it back with its Base-scoped roles but without its former project links, portfolio rollup, or optional add-on state."
 	}
 	if len(state.ProjectLibrary) != 0 {
-		removal = "The managed project library and its Home metadata will be removed from Ori; no external project files will move."
+		removal = "The managed project library and its Base metadata will be removed from Ori; no external project files will move."
 		if trashes {
-			removal = "The Home moves to the Trash. Undo restores its historical project library and user notes, not its previously linked projects. Old discovery roots remain inactive until a fresh folder selection, review, and grant."
+			removal = "The Base moves to the Trash. Undo restores its historical project library and user notes, not its previously linked projects. Old discovery roots remain inactive until a fresh folder selection, review, and grant."
 		}
 	}
 	impact := []string{
@@ -522,7 +522,7 @@ func (service *AssistantProgramStore) ReviewHomeRemoval(stationID string, expect
 		"External project and sample folders will not be moved, changed, or deleted.",
 	}
 	if len(names) > 0 {
-		impact = append(impact, "These nested workspaces move to Trash with the Home and return with Undo: "+strings.Join(names, ", ")+".")
+		impact = append(impact, "These nested workspaces move to Trash with the Base and return with Undo: "+strings.Join(names, ", ")+".")
 	}
 	for _, projectID := range state.LinkedProjectIDs {
 		if project, projectErr := service.store.Get(projectID); projectErr == nil && service.hasRequiredGroupRequirement(project) {

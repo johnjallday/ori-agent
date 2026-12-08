@@ -403,7 +403,7 @@ test('review the same workspace, then set up one song or the eligible songs toge
   // only. Its workspace and manager stay put; none of its songs are listed.
   const other = await intake('Second Manager', join(root, 'second', 'Ori Music Demo'));
   const reviewAdd = await post(other.base + '/music-home/review');
-  expect(reviewAdd.action).toBe('Add folder to existing Home');
+  expect(reviewAdd.action).toBe('Add folder to existing Base');
   await post(other.base + '/music-home/confirm', { review_token: reviewAdd.token });
   expect((await get(`/api/workspaces/${other.id}/assistant-program`)).is_station).not.toBe(true);
   const savedOther = JSON.parse(

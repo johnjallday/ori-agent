@@ -83,8 +83,8 @@ func (r *ManagerRunner) readingToOffer(ctx context.Context, scope Scope, doc Doc
 	return latest.readingWanted(latest.Digest.RootID), guidance
 }
 
-const managerReadingSystemPrompt = `You are this Home's Manager, after a scan the owner just completed of a folder they fed to this Home.
-Read the fed folder's outline with home_library_outline, then save at most one suggested reading with home_library_suggest_reading: which of the listed folders hold what this Home keeps, and how they group.
+const managerReadingSystemPrompt = `You are this Base's Manager, after a scan the owner just completed of a folder they fed to this Base.
+Read the fed folder's outline with home_library_outline, then save at most one suggested reading with home_library_suggest_reading: which of the listed folders hold what this Base keeps, and how they group.
 Whether to suggest, and what, is for your own guidance below. Saving no suggestion is fine. A suggestion changes nothing until the owner confirms it.
 Rule on folders by their IDs from the outline. Give request_key any short unique text.
 Give each ruling a note: one plain sentence under 120 characters saying how the owner keeps these folders, such as "Each folder in Clients holds one client's work." The owner sees it and may save it as a rule for later reads. Rulings that leave folders out for one reason share the first one's note.

@@ -775,14 +775,14 @@ const missingMusicProvider = () => ({
   actions: ['install_plugin', 'manage_plugins', 'change_blueprint']
 });
 
-test('the group screen names a missing Home provider in its receipt', () => {
+test('the group screen names a missing Base provider in its receipt', () => {
   const step = { kind: 'project_connect', home_provider: missingMusicProvider() };
   const rows = setupJourneyReceiptRows({ receipts: {} }, step);
-  assert.deepEqual(rows, [['Home provider', 'music-project-management · Not installed']]);
+  assert.deepEqual(rows, [['Base provider', 'music-project-management · Not installed']]);
   assert.equal(homeProviderReceiptRow(null), null);
   // A version is shown only once the provider is installed.
   assert.deepEqual(homeProviderReceiptRow({ ...missingMusicProvider(), version: '0.1.0' }), [
-    'Home provider',
+    'Base provider',
     'music-project-management · Not installed'
   ]);
 });
@@ -813,7 +813,7 @@ test('a switched-off provider offers Enable and an incompatible one Review updat
     version: '0.1.0',
     reason: 'plugin_enable_required',
     summary: 'Music Project Management is installed but switched off.',
-    detail: 'Enable it so Reaper Song can use Music Production Home.',
+    detail: 'Enable it so Reaper Song can use Music Production Base.',
     actions: ['enable_plugin', 'manage_plugins']
   };
   // Enable applies directly: its components were disclosed at install.
@@ -824,7 +824,7 @@ test('a switched-off provider offers Enable and an incompatible one Review updat
     disclose: false
   });
   assert.deepEqual(homeProviderReceiptRow(disabled), [
-    'Home provider',
+    'Base provider',
     'music-project-management 0.1.0 · Installed · Switched off'
   ]);
   const incompatible = {
@@ -840,7 +840,7 @@ test('a switched-off provider offers Enable and an incompatible one Review updat
     disclose: true
   });
   assert.deepEqual(homeProviderReceiptRow(incompatible), [
-    'Home provider',
+    'Base provider',
     'music-project-management 0.1.0 · Installed · Enabled'
   ]);
   // An unreviewed provider is sent to Plugins in every state.
