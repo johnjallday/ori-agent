@@ -1,5 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import {
+  existsSync,
+  renameSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -160,10 +162,10 @@ test('editing a proposal on a phone changes only the preview', async ({ page }) 
   expect(readdirSync(dir).sort()).toEqual([...selected, 'Invoices', 'Installer.dmg'].sort());
 });
 
-test('configured agent previews only selected downloads', async ({ page }) => {
+test('one reviewed move and reload Undo cover both destinations', async ({ page }) => {
   test.skip(!model, 'requires a configured live or local fixture model');
   test.setTimeout(120000);
-  const { dir, start, panel } = await downloads(page, true);
+  const { dir, start, panel, host } = await downloads(page, true);
   await start.press('Enter');
   await expect(panel.getByRole('status')).not.toContainText('Asking', { timeout: 70000 });
   await expect(panel.getByRole('status')).toHaveText('4 will move · 1 will stay');
@@ -171,6 +173,58 @@ test('configured agent previews only selected downloads', async ({ page }) => {
   await expect(panel).toContainText('New folder');
   await expect(panel).not.toContainText('Installer');
   await panel.screenshot({ path: join(evidence, 'agent-preview.png') });
+  const leaveOne = async () => {
+    await panel.getByRole('button', { name: selected[3], exact: true }).press('Enter');
+    await panel
+      .getByRole('combobox', { name: `Destination for ${selected[3]}`, exact: true })
+      .selectOption({ label: 'Leave in Downloads' });
+    await expect(panel.getByRole('button', { name: 'Move 3 files' })).toBeEnabled();
+  };
+  await leaveOne();
   await panel.getByRole('button', { name: 'Cancel' }).press('Enter');
   expect(readdirSync(dir).sort()).toEqual([...selected, 'Invoices', 'Installer.dmg'].sort());
+  await expect(host.getByRole('treeitem', { selected: true })).toHaveCount(5);
+  await start.press('Enter');
+  await expect(panel.locator('[data-summary]')).not.toContainText('Asking', { timeout: 70000 });
+  await leaveOne();
+  const trip = await panel
+    .locator('.wf-proposed-group')
+    .filter({ hasText: selected[2] })
+    .locator('strong')
+    .innerText();
+  await panel.getByRole('button', { name: 'Move 3 files' }).press('Enter');
+  await expect(host.locator('.wf-undo-line')).toContainText('Moved 3 items');
+  expect(readdirSync(join(dir, 'Invoices')).sort()).toEqual(selected.slice(0, 2));
+  expect(readdirSync(join(dir, trip))).toEqual([selected[2]]);
+  expect(readdirSync(dir).sort()).toEqual(
+    ['Invoices', trip, ...selected.slice(3), 'Installer.dmg'].sort()
+  );
+  await host.screenshot({ path: join(evidence, 'applied.png') });
+  await page.reload();
+  await host.getByRole('button', { name: 'Undo', exact: true }).press('Enter');
+  await expect(host.locator('.wf-trash-status')).toContainText('Put back 3 items');
+  expect(readdirSync(dir).sort()).toEqual([...selected, 'Invoices', 'Installer.dmg'].sort());
+  expect(readdirSync(join(dir, 'Invoices'))).toEqual([]);
+  await host.screenshot({ path: join(evidence, 'undone.png') });
+});
+
+test('a collision and a replaced original stay behind', async ({ page }) => {
+  test.skip(!fixturePort, 'deterministic refusal pass');
+  const { dir, start, panel, host } = await downloads(page, true);
+  await start.press('Enter');
+  const apply = panel.getByRole('button', { name: 'Move 4 files' });
+  await expect(apply).toBeEnabled();
+  const original = join(dir, selected[2]);
+  renameSync(original, original + '.old');
+  writeFileSync(original, 'replacement');
+  writeFileSync(join(dir, 'Invoices', selected[0]), 'prior invoice');
+  await apply.click();
+  const status = host.locator('.wf-trash-status');
+  await expect(status).toContainText('Moved 2 of 5');
+  await expect(status).toContainText('Nothing was replaced');
+  await expect(status).toContainText('original changed');
+  expect(readFileSync(original, 'utf8')).toEqual('replacement');
+  expect(existsSync(join(dir, 'Kyoto trip', selected[2]))).toBe(false);
+  expect(readFileSync(join(dir, 'Invoices', selected[0]), 'utf8')).toEqual('prior invoice');
+  await host.screenshot({ path: join(evidence, 'refusals.png') });
 });

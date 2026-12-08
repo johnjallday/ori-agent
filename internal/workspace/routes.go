@@ -97,6 +97,7 @@ func RegisterRoutes(mux *http.ServeMux, h *HTTPHandler) {
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/directories/{dirId}/move-items", h.MoveLinkedItems)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/directories/{dirId}/move-review", h.ReviewLinkedMove)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/directories/{dirId}/suggest-folders", h.SuggestLinkedFolders)
+	mux.HandleFunc("POST /api/workspaces/{workspaceID}/directories/{dirId}/apply-folder-proposal", h.ApplyFolderProposal)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/directories/{dirId}/undo-move", h.UndoLinkedMove)
 	mux.HandleFunc("GET /api/workspaces/{workspaceID}/directories/{dirId}/entries", h.ListLinkedFilePage)
 	mux.HandleFunc("GET /api/workspaces/{workspaceID}/directories/{dirId}/files", h.ListDirectoryFiles)

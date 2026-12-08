@@ -2385,7 +2385,16 @@ export class WorkspaceFilesView {
     }
   }
 
-  async commitMove(rows, items, destination, newFolder) {
+  commitMove(rows, items, destination, newFolder) {
+    return this.sendMove(rows, 'move-items', {
+      items,
+      destination: destination.meta.path,
+      destination_selection: destination.destinationSelection,
+      ...(newFolder == null ? {} : { new_folder: newFolder })
+    });
+  }
+
+  async sendMove(rows, action, body) {
     const controller = this.controller;
     const first = movePlace(rows[0]);
     const base = this.moveBase(rows[0]);
@@ -2394,12 +2403,9 @@ export class WorkspaceFilesView {
     let answer;
     try {
       status.textContent = `Moving ${countItems(rows)}…`;
-      answer = await this.postMove(`${base}/move-items`, {
+      answer = await this.postMove(`${base}/${action}`, {
         request_id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`,
-        items,
-        destination: destination.meta.path,
-        destination_selection: destination.destinationSelection,
-        ...(newFolder == null ? {} : { new_folder: newFolder })
+        ...body
       });
       if (controller !== this.controller) return;
       // A clean move says itself in the Undo line; the status line only adds

@@ -660,40 +660,58 @@ func (h *HTTPHandler) runLinkedMove(plan *linkedMovePlan, requestID string) (Lin
 		return LinkedMoveAnswer{}, stale
 	}
 	defer func() { _ = root.Close() }()
+	record := newLinkedMoveRecord(plan, requestID)
+	answer := LinkedMoveAnswer{MoveID: record.ID, Total: len(plan.items), DestinationLabel: plan.label, Outcomes: []LinkedMoveOutcome{}}
+	if err := h.moveGroup(plan, root, &record, &answer); err != nil {
+		return LinkedMoveAnswer{}, err
+	}
+	return h.finishMove(plan, record, answer), nil
+}
+
+func newLinkedMoveRecord(plan *linkedMovePlan, requestID string) LinkedMoveRecord {
+	return LinkedMoveRecord{ID: plan.request.MoveID, RequestID: requestID, WorkspaceID: plan.ref.WorkspaceID,
+		LinkID: plan.ref.ID, LinkPath: plan.ref.Path, LinkCreated: plan.ref.CreatedAt.UnixNano(), RootIdentity: plan.rootID,
+		Destination: plan.target(), DestinationLabel: plan.label, CreatedAt: time.Now().UTC()}
+}
+
+// moveGroup appends one checked destination's successes to the confirmation's
+// journal. Ordinary moves have one group; a reviewed proposal can have several.
+func (h *HTTPHandler) moveGroup(plan *linkedMovePlan, root *os.Root, record *LinkedMoveRecord, answer *LinkedMoveAnswer) error {
 	destDir, releaseDest, err := openLinkedFolder(root, plan.dest)
 	if err != nil {
-		return LinkedMoveAnswer{}, refuse(http.StatusConflict, "Destination changed or expired. Refresh the folders and select again.")
+		return errSuggestionStale
 	}
 	defer releaseDest()
 	if info, err := destDir.Stat("."); err != nil || directoryid.Witness(info) != plan.destWitness {
-		return LinkedMoveAnswer{}, refuse(http.StatusConflict, "Destination changed or expired. Refresh the folders and select again.")
+		return errSuggestionStale
 	}
-	record := LinkedMoveRecord{ID: plan.request.MoveID, RequestID: requestID, WorkspaceID: plan.ref.WorkspaceID,
-		LinkID: plan.ref.ID, LinkPath: plan.ref.Path, LinkCreated: plan.ref.CreatedAt.UnixNano(), RootIdentity: plan.rootID,
-		Destination: plan.target(), DestinationLabel: plan.label, CreatedAt: time.Now().UTC()}
 	into := destDir
 	if plan.newFolder != "" {
+		if !linkedParentStillHere(plan.ref.Path, plan.rootID, plan.target(), destDir) {
+			return errSuggestionStale
+		}
 		made, witness, err := makeMoveFolder(destDir, plan.newFolder)
 		if err != nil {
 			if errors.Is(err, os.ErrExist) {
-				return LinkedMoveAnswer{}, refuse(http.StatusConflict, "A folder named “"+plan.newFolder+"” is already there. Choose another name.")
+				return refuse(http.StatusConflict, "A folder named “"+plan.newFolder+"” is already there. Choose another name.")
 			}
-			return LinkedMoveAnswer{}, refuse(http.StatusConflict, "Could not make the new folder. Check folder permissions. Nothing was moved.")
+			return refuse(http.StatusConflict, "Could not make the new folder. Check folder permissions.")
 		}
 		defer func() { _ = made.Close() }()
 		into = made
-		record.CreatedFolders = []LinkedMovedEntry{{Name: plan.newFolder, To: plan.target(), Folder: true, Witness: witness}}
+		record.CreatedFolders = append(record.CreatedFolders, LinkedMovedEntry{Name: plan.newFolder, To: plan.target(), Folder: true, Witness: witness})
 	}
-	answer := LinkedMoveAnswer{MoveID: record.ID, Total: len(plan.items), DestinationLabel: plan.label, Outcomes: []LinkedMoveOutcome{}}
+	before := answer.Moved
 	for i := range plan.items {
-		h.moveAndRecord(plan, i, root, into, &record, &answer)
+		h.moveAndRecord(plan, i, root, into, record, answer)
 	}
-	if answer.Moved == 0 && plan.newFolder != "" {
-		// A move in which nothing moved leaves no folder behind (C4).
-		_ = removeEmptyFolder(destDir, plan.newFolder, record.CreatedFolders[0].Witness)
-		record.CreatedFolders = nil
+	if answer.Moved == before && plan.newFolder != "" {
+		last := len(record.CreatedFolders) - 1
+		if removeEmptyFolder(destDir, plan.newFolder, record.CreatedFolders[last].Witness) == nil {
+			record.CreatedFolders = record.CreatedFolders[:last]
+		}
 	}
-	return h.finishMove(plan, record, answer), nil
+	return nil
 }
 
 // moveAndRecord moves item i into into and records it. An item that moved is

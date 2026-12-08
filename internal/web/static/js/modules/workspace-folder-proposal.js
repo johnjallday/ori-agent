@@ -46,6 +46,7 @@ export function mountFolderProposal(view, root, rows, trigger) {
     q('[data-summary]').textContent = `${moves} will move · ${rows.length - moves} will stay`;
     const apply = q('[data-apply]');
     apply.hidden = false;
+    apply.disabled = !moves;
     apply.textContent = `Move ${moves} ${moves === 1 ? 'file' : 'files'}`;
     q('[data-file-editor]').hidden = active < 0;
     if (active >= 0)
@@ -108,6 +109,19 @@ export function mountFolderProposal(view, root, rows, trigger) {
       else view.focusRow(view.focusKey);
     }
   }
+  q('[data-apply]').onclick = () => {
+    if (closed || !proposal || view.trashing || !proposal.choices.some(Boolean)) return;
+    const moving = rows.filter((_, i) => proposal.choices[i]);
+    const reviewed = items.map((item, i) => ({
+      ...item,
+      folder: proposal.folders.find(f => f.name === proposal.choices[i]) || { name: '' }
+    }));
+    close();
+    void view.sendMove(moving, 'apply-folder-proposal', {
+      items: reviewed,
+      parent_selection: proposal.parent_selection
+    });
+  };
   q('[data-cancel]').onclick = () => close();
   q('[data-manual]').onclick = () => {
     close(false);
