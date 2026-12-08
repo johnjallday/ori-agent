@@ -13,16 +13,22 @@ export function mountFolderProposal(view, root, rows, trigger) {
   panel.setAttribute('aria-label', 'Split view');
   panel.innerHTML = `<header class="wf-split-head"><div><span class="wf-kicker">Split view · Downloads</span><h2 tabindex="-1">Suggested folders</h2></div><button class="wf-action" type="button" data-cancel>Cancel</button></header>
     <p class="wf-split-guide">Review destinations before moving any originals.</p>
-    <div class="wf-split-pair"><section class="wf-split-pane" aria-label="Selected files"><header><strong>${rows.length} selected</strong></header><div class="wf-split-list"><ul data-originals></ul></div></section>
+    <div class="wf-split-pair"><section class="wf-split-pane" aria-label="Selected files"><header><strong>${rows.length} selected</strong></header><div class="wf-split-list"><ul data-originals></ul></div><footer data-file-editor hidden></footer></section>
     <section class="wf-split-pane" aria-label="Suggested destinations"><header><span class="wf-kicker">Preview only</span><strong>Destinations</strong></header><div class="wf-split-list" data-groups></div></section></div>
-    <footer class="wf-split-result"><span data-summary role="status">Asking your agent…</span> <button type="button" class="wf-action" data-manual hidden>Move to…</button></footer>`;
+    <footer class="wf-split-result"><span data-summary role="status">Asking your agent…</span> <button type="button" class="wf-action" data-manual hidden>Move to…</button><button type="button" class="wf-action" data-apply hidden disabled></button></footer>`;
   view.article.after(panel);
   view.host.classList.add('wf-splitting');
   const q = s => panel.querySelector(s);
   let closed = false;
   let proposal;
+  let active = -1;
+  let editing = null;
   const items = rows.map(r => ({ path: r.meta.path, selection: r.meta.moveSelection }));
   const base = view.moveBase(rows[0]);
+  const stay = 'Leave in Downloads';
+  function picker(label, current) {
+    return `<label>${esc(label)} <select data-choice>${['', ...proposal.folders.map(f => f.name)].map((name, i) => `<option value="${i}" ${name === current ? 'selected' : ''}>${esc(name || stay)}</option>`).join('')}</select></label>`;
+  }
   function draw() {
     const folders = new Map(proposal.folders.map(f => [f.name, f]));
     const groups = new Map();
@@ -33,14 +39,62 @@ export function mountFolderProposal(view, root, rows, trigger) {
     q('[data-groups]').innerHTML = [...groups]
       .map(
         ([name, indices]) =>
-          `<section class="wf-proposed-group"><strong>${esc(name || 'Leave in Downloads')}</strong> ${name ? `<small>${folders.get(name)?.selection ? 'Existing' : 'New folder'}</small>` : ''}<ul class="wf-split-branch">${indices.map(i => `<li>${esc(rows[i].label)}</li>`).join('')}</ul></section>`
+          `<section class="wf-proposed-group" data-group="${indices[0]}" ${indices.includes(active) ? 'data-highlight' : ''}><div class="wf-group-heading">${iconHTML(name ? 'folder' : 'file')}<strong>${esc(name || stay)}</strong> ${name ? `<small>${folders.get(name)?.selection ? 'Existing' : 'New folder'}</small>` : ''}<button type="button" class="wf-action" data-change="${indices[0]}" aria-expanded="${editing === name}" aria-label="Change folder for ${esc(name || stay)}">Change folder…</button></div>${editing === name ? picker('Destination for group', name) : ''}<ul class="wf-split-branch">${indices.map(i => `<li ${active === i ? 'aria-current="true"' : ''}>${esc(rows[i].label)}</li>`).join('')}</ul></section>`
       )
       .join('');
     const moves = proposal.choices.filter(Boolean).length;
     q('[data-summary]').textContent = `${moves} will move · ${rows.length - moves} will stay`;
+    const apply = q('[data-apply]');
+    apply.hidden = false;
+    apply.textContent = `Move ${moves} ${moves === 1 ? 'file' : 'files'}`;
+    q('[data-file-editor]').hidden = active < 0;
+    if (active >= 0)
+      q('[data-file-editor]').innerHTML = picker(
+        `Destination for ${rows[active].label}`,
+        proposal.choices[active]
+      );
+    panel
+      .querySelectorAll('[data-file]')
+      .forEach((el, i) => el.setAttribute('aria-pressed', String(i === active)));
   }
+  panel.onclick = e => {
+    if (!proposal) return;
+    const file = e.target.closest('[data-file]'),
+      change = e.target.closest('[data-change]');
+    if (file) {
+      active = Number(file.dataset.file);
+      editing = null;
+      draw();
+      q('[data-highlight]')?.scrollIntoView({ block: 'nearest' });
+    }
+    if (change) {
+      const name = proposal.choices[Number(change.dataset.change)];
+      editing = editing === name ? null : name;
+      draw();
+      (q('[data-groups] select') || q(`[data-change="${change.dataset.change}"]`))?.focus();
+    }
+  };
+  panel.onchange = e => {
+    if (!proposal || !e.target.matches('[data-choice]')) return;
+    const index = Number(e.target.value);
+    const next = index === 0 ? '' : proposal.folders[index - 1].name;
+    const group = e.target.closest('[data-group]');
+    if (group) {
+      const from = proposal.choices[Number(group.dataset.group)];
+      proposal.choices = proposal.choices.map(n => (n === from ? next : n));
+      editing = null;
+    } else proposal.choices[active] = next;
+    draw();
+    (group
+      ? q(`[data-change="${proposal.choices.indexOf(next)}"]`)
+      : q('[data-file-editor] select')
+    ).focus();
+  };
   q('[data-originals]').innerHTML = rows
-    .map(r => `<li class="wf-split-row">${iconHTML(rowIconName(r))}${esc(r.label)}</li>`)
+    .map(
+      (r, i) =>
+        `<li class="wf-split-row"><button type="button" data-file="${i}" aria-pressed="false">${iconHTML(rowIconName(r))}${esc(r.label)}</button></li>`
+    )
     .join('');
   q('h2').focus();
   function close(restore = true) {

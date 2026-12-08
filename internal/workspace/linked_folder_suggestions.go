@@ -159,6 +159,12 @@ func (h *HTTPHandler) previewFolders(ctx context.Context, ref DirectoryReference
 	defer cancel()
 	suggestions, err := h.folderSuggester(turn, ref.WorkspaceID, input)
 	if err != nil || suggestions == nil {
+		switch {
+		case errors.Is(err, ErrFolderSuggestionCall):
+			return out, refuse(http.StatusServiceUnavailable, "The agent’s provider could not complete the request. Your selection has not moved.")
+		case errors.Is(err, ErrFolderSuggestionReply):
+			return out, refuse(http.StatusBadGateway, "The agent did not return a usable folder proposal. Your selection has not moved.")
+		}
 		return out, unavailable
 	}
 	plan := &linkedMovePlan{ref: ref, dest: parent}
@@ -182,4 +188,8 @@ func (h *HTTPHandler) previewFolders(ctx context.Context, ref DirectoryReference
 	return out, nil
 }
 
-var ErrFolderSuggestionsUnavailable = errors.New("folder suggestions unavailable")
+var (
+	ErrFolderSuggestionsUnavailable = errors.New("folder suggestions unavailable")
+	ErrFolderSuggestionCall         = errors.New("folder suggestion provider failed")
+	ErrFolderSuggestionReply        = errors.New("invalid folder suggestion reply")
+)

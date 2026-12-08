@@ -76,7 +76,11 @@ async function downloads(page: Page, live = false) {
     `worktree=${realpathSync('.')}`
   );
   const name = `Sorter ${Date.now()}`;
-  if (live) await post('/api/agents', { name, model, provider: 'claude' });
+  if (live) {
+    // Establish the disposable workspace library before creating its first shared agent.
+    await post('/api/workspaces', { name: `Fixture library ${Date.now()}`, blank: true });
+    await post('/api/agents', { name, model, llm_provider: 'claude' });
+  }
   const { folder } = await post('/api/workspaces', {
     name: `Downloads desk ${Date.now()}`,
     ...(live ? { entry_agent_name: name } : { blank: true })
@@ -119,6 +123,41 @@ test('unavailable suggestion preserves the selected downloads for manual Move to
   await panel.getByRole('button', { name: 'Done' }).click();
   await expect(host.getByRole('heading', { name: '5 selected' })).toBeVisible();
   expect(readdirSync(join(dir, 'Invoices'))).toEqual([]);
+});
+
+test('editing a proposal on a phone changes only the preview', async ({ page }) => {
+  test.skip(!fixturePort, 'deterministic model fixture');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => localStorage.setItem('ori-theme', 'dark'));
+  const { dir, start, panel, host } = await downloads(page, true);
+  await start.press('Enter');
+  const file = panel.getByRole('button', { name: selected[3], exact: true });
+  await expect(panel.locator('[data-summary]')).toHaveText('4 will move · 1 will stay');
+  await file.press('Enter');
+  await expect(panel.locator('[data-highlight]')).toContainText('Kyoto trip');
+  await panel
+    .getByRole('combobox', { name: `Destination for ${selected[3]}`, exact: true })
+    .selectOption({ label: 'Leave in Downloads' });
+  await expect(panel.getByRole('button', { name: 'Move 3 files' })).toBeVisible();
+  const panes = panel.locator('.wf-split-pane');
+  const [left, right] = await panes.evaluateAll(nodes =>
+    nodes.map(n => n.getBoundingClientRect().toJSON())
+  );
+  expect(right.top).toBeGreaterThanOrEqual(left.bottom - 1);
+  await panel.screenshot({ path: join(evidence, 'adjusted-phone.png') });
+  await panel.locator('[data-groups]').dispatchEvent('drop');
+  for (const folder of ['Invoices', 'Kyoto trip']) {
+    await panel.getByRole('button', { name: `Change folder for ${folder}` }).press('Enter');
+    await panel
+      .getByRole('combobox', { name: 'Destination for group', exact: true })
+      .selectOption({ label: 'Leave in Downloads' });
+  }
+  await expect(panel.getByRole('button', { name: 'Move 0 files' })).toBeDisabled();
+  await expect(panel.locator('[data-summary]')).toHaveText('0 will move · 5 will stay');
+  await page.keyboard.press('Escape');
+  await expect(host.getByRole('treeitem', { selected: true })).toHaveCount(5);
+  await expect(start).toBeFocused();
+  expect(readdirSync(dir).sort()).toEqual([...selected, 'Invoices', 'Installer.dmg'].sort());
 });
 
 test('configured agent previews only selected downloads', async ({ page }) => {
