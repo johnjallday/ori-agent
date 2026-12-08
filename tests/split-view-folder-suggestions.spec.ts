@@ -1,0 +1,137 @@
+import { test, expect, type Page } from '@playwright/test';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  writeFileSync
+} from 'node:fs';
+import { createServer } from 'node:http';
+import { dirname, join, sep } from 'node:path';
+import { installLocalCdn } from './helpers/offline-cdn';
+
+const selected = [
+  'Acme invoice 101.pdf',
+  'Acme invoice 102.pdf',
+  'Kyoto trip itinerary.pdf',
+  'Kyoto trip tickets.pdf',
+  'scan-008.pdf'
+];
+const evidence = 'tasks/evidence-split-view-folder-suggestions';
+const fixturePort = Number(process.env.ORI_SUGGESTION_FIXTURE_PORT);
+const model = process.env.ORI_SUGGESTION_LIVE_MODEL || (fixturePort ? 'claude-fixture' : '');
+const fixture = createServer(async (req, res) => {
+  let body = '';
+  for await (const chunk of req) body += chunk;
+  if (!req.url?.startsWith('/v1/messages')) {
+    res.writeHead(404).end();
+    return;
+  }
+  const turn = JSON.parse(body);
+  const input = JSON.parse(turn.messages[0].content[0].text);
+  const valid =
+    !turn.tools?.length &&
+    JSON.stringify(input.files.map(f => f.name).sort()) === JSON.stringify([...selected].sort()) &&
+    input.existing_folders.includes('Invoices');
+  if (!valid) {
+    res.writeHead(400).end();
+    return;
+  }
+  const content = Object.fromEntries(
+    selected.map((file, i) => [file, i < 2 ? 'Invoices' : i < 4 ? 'Kyoto trip' : ''])
+  );
+  res.setHeader('Content-Type', 'application/json');
+  res.end(
+    JSON.stringify({
+      id: 'fixture',
+      type: 'message',
+      role: 'assistant',
+      model: 'claude-fixture',
+      content: [{ type: 'text', text: JSON.stringify(content) }],
+      stop_reason: 'end_turn',
+      usage: { input_tokens: 100, output_tokens: 50 }
+    })
+  );
+});
+test.beforeAll(async () => {
+  if (fixturePort) {
+    expect(process.env.ANTHROPIC_BASE_URL).toBe(`http://127.0.0.1:${fixturePort}`);
+    await new Promise<void>((ok, fail) =>
+      fixture.once('error', fail).listen(fixturePort, '127.0.0.1', ok)
+    );
+  }
+});
+test.afterAll(async () => {
+  if (fixture.listening) await new Promise<void>(ok => fixture.close(() => ok()));
+});
+async function downloads(page: Page, live = false) {
+  const post = async (url: string, data: unknown) => {
+    const res = await page.request.post(url, { data });
+    expect(res.ok(), `${url}: ${res.status()}`).toBe(true);
+    return res.json();
+  };
+  const sandbox = realpathSync(process.env.ORI_SANDBOX!);
+  expect(readFileSync(join(sandbox, '.ori-demo-owner'), 'utf8').trim()).toBe(
+    `worktree=${realpathSync('.')}`
+  );
+  const name = `Sorter ${Date.now()}`;
+  if (live) await post('/api/agents', { name, model, provider: 'claude' });
+  const { folder } = await post('/api/workspaces', {
+    name: `Downloads desk ${Date.now()}`,
+    ...(live ? { entry_agent_name: name } : { blank: true })
+  });
+  const { output_dir } = await (
+    await page.request.get(`/api/workspaces/${folder.id}/output-dir`)
+  ).json();
+  expect(realpathSync(dirname(output_dir)).startsWith(sandbox + sep)).toBe(true);
+  const dir = join(mkdtempSync(join(sandbox, 'desk-')), 'Downloads');
+  mkdirSync(join(dir, 'Invoices'), { recursive: true });
+  for (const file of [...selected, 'Installer.dmg']) writeFileSync(join(dir, file), file);
+  await post(`/api/workspaces/${folder.id}/directories`, { name: 'Downloads', path: dir });
+  await installLocalCdn(page);
+  await page.route('**/api/onboarding/status', route =>
+    route.fulfill({ json: { completed: true, skipped: true, needs_onboarding: false } })
+  );
+  await page.goto(`/workspaces/${folder.folder_slug}?mode=files`);
+  const host = page.locator('#workspace-files-view');
+  const select = async () => {
+    for (const file of selected)
+      await host.getByRole('treeitem', { name: file, exact: true }).press('Control+Space');
+  };
+  await select();
+  const start = host.locator('[data-suggest-picked]');
+  const panel = host.getByRole('region', { name: 'Split view', exact: true });
+  return { dir, host, start, panel, select };
+}
+
+test('unavailable suggestion preserves the selected downloads for manual Move to', async ({
+  page
+}) => {
+  const { dir, host, start, panel } = await downloads(page);
+  await start.press('Enter');
+  await expect(panel.getByRole('status')).toContainText('unavailable');
+  await panel.screenshot({ path: join(evidence, 'unavailable.png') });
+  await panel.getByRole('button', { name: 'Move to…' }).press('Enter');
+  await expect(
+    panel.getByRole('region', { name: 'Left pane' }).getByRole('checkbox', { checked: true })
+  ).toHaveCount(5);
+  await panel.getByRole('button', { name: 'Done' }).click();
+  await expect(host.getByRole('heading', { name: '5 selected' })).toBeVisible();
+  expect(readdirSync(join(dir, 'Invoices'))).toEqual([]);
+});
+
+test('configured agent previews only selected downloads', async ({ page }) => {
+  test.skip(!model, 'requires a configured live or local fixture model');
+  test.setTimeout(120000);
+  const { dir, start, panel } = await downloads(page, true);
+  await start.press('Enter');
+  await expect(panel.getByRole('status')).not.toContainText('Asking', { timeout: 70000 });
+  await expect(panel.getByRole('status')).toHaveText('4 will move · 1 will stay');
+  await expect(panel).toContainText('Invoices');
+  await expect(panel).toContainText('New folder');
+  await expect(panel).not.toContainText('Installer');
+  await panel.screenshot({ path: join(evidence, 'agent-preview.png') });
+  await panel.getByRole('button', { name: 'Cancel' }).press('Enter');
+  expect(readdirSync(dir).sort()).toEqual([...selected, 'Invoices', 'Installer.dmg'].sort());
+});
