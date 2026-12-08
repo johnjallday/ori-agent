@@ -34,7 +34,8 @@ import {
 import { openRowMenu, closeRowMenu } from './home-tree-menu.js';
 import { escapeHtml as esc, renderMarkdown } from './note-editor.js';
 
-import { mountMovePane } from './workspace-move-folders.js';
+import { mountSplitView } from './workspace-files-split.js';
+import { parentOf } from './workspace-split-directory.js';
 import { mountWorkspaceFilesSearch } from './workspace-files-search.js';
 import { supportsFolderCopy, copyFolderLabel, openCopyFolder } from './workspace-folder-copy.js';
 import { linkedFolderSign } from './workspace-link-folder.js';
@@ -246,6 +247,12 @@ export class WorkspaceFilesView {
     );
     this.watchPlugins(options);
     mountWorkspaceFilesSearch(this.host, root, { readPreview, previewHTML, ...options });
+    this.host
+      .querySelector('.wf-search-tools')
+      .insertAdjacentHTML(
+        'beforeend',
+        '<button type="button" data-split-view class="wf-action" hidden>Split view</button>'
+      );
     this.host.addEventListener('click', e => this.click(e), options);
     this.tree.addEventListener('keydown', e => this.keydown(e), options);
     this.tree.addEventListener('dblclick', e => this.doubleClick(e), options);
@@ -272,12 +279,8 @@ export class WorkspaceFilesView {
     this.layout = result;
     this.layoutFailed = !result;
     if (result) this.lastMove = result.lastMove || null;
-    if (
-      this.movePane &&
-      result &&
-      !result.folders.some(r => r.id === this.movePane.browser.root.id)
-    )
-      this.movePane.close();
+    if (this.split && !result?.folders.some(r => r.id === this.split.root.id)) this.split.close();
+    this.split?.syncRoots();
     this.paintUndoLine();
     if (this.root.kind === 'group' && result?.folders.length && !this.membershipStatus)
       void this.loadMembers();
@@ -658,9 +661,8 @@ export class WorkspaceFilesView {
     this.previewVersion++;
     this.selected = this.value = this.error = null;
     this.showPreview = false;
-    if (this.movePane) this.movePane.browser.turn++;
-    this.movePane = null;
-    this.host.classList?.remove?.('wf-columned', 'wf-moving', 'wf-reading', 'wf-picking-sources');
+    this.split?.close(false);
+    this.host.classList?.remove?.('wf-columned', 'wf-reading');
     this.host.replaceChildren();
     this.tree = this.article = this.columnsHead = null;
   }
@@ -678,7 +680,8 @@ export class WorkspaceFilesView {
       this.expanded.add(this.storedKey);
     }
     this.members = new Map((ok ? flattenTree([group]) : []).map(node => [node.id, node]));
-    if (this.movePane && !allowed(this.movePane.browser.root.id)) this.movePane.close();
+    if (this.split && !allowed(this.split.root.id)) this.split.close();
+    this.split?.syncRoots();
     const allowed = key => {
       const owner = key.split('/')[0];
       return owner === rootId || this.members.has(owner);
@@ -961,8 +964,9 @@ export class WorkspaceFilesView {
     this.host.querySelector('[data-color-picked]').hidden =
       !picks.length || !picks.every(r => r.meta?.colorKey);
     const move = this.host.querySelector('[data-move-picked]');
-    move.hidden =
-      !(this.movePane?.selectingSource ? picks.length : many) || notes || !picks.every(movable);
+    move.hidden = !many || notes || !picks.every(movable);
+    const split = this.host.querySelector('[data-split-view]');
+    if (split) split.hidden = !this.splitRoots().length;
     move.disabled = !!this.trashing;
     bulk.disabled = !!this.trashing;
     this.host.querySelector('.wf-select-hint').hidden = !live.size;
@@ -994,7 +998,6 @@ export class WorkspaceFilesView {
       .join('');
     if (focused) this.focusRow(this.focusKey);
     this.restoreProjectFocus();
-    this.movePane?.check();
   }
 
   // --- A declared tree's columns (home-song-tree R9 to R14) ----------------
@@ -1121,12 +1124,12 @@ export class WorkspaceFilesView {
   escapePanel(event) {
     if (
       event.key === 'Escape' &&
-      this.movePane &&
+      this.split &&
       !this.trashing &&
       !event.target.closest?.('dialog, [role="menu"]')
     ) {
       event.preventDefault();
-      this.movePane.close();
+      this.split.close();
       return;
     }
     if (event.key !== 'Escape' || !treeColumns(this.marks) || !this.showPreview) return;
@@ -1355,6 +1358,11 @@ export class WorkspaceFilesView {
   }
 
   click(event) {
+    const split = event.target.closest('[data-split-view]');
+    if (split) {
+      this.openSplit(null, [], split);
+      return;
+    }
     // A declared tree's own controls: a song row's button, the sort headings,
     // the line under the tree, the panel's Open and Close.
     const rowButton = event.target.closest(ROW_ACTION);
@@ -1572,7 +1580,6 @@ export class WorkspaceFilesView {
     this.paintTree();
     this.paintPreview();
     this.focusRow(row.id);
-    this.movePane?.setRows([...this.picked.values()]);
   }
 
   destination(row, source) {
@@ -1614,8 +1621,7 @@ export class WorkspaceFilesView {
       this.dragRows = null;
       return;
     }
-    if (this.movePane || !event.dataTransfer?.types.includes('application/x-ori-tree-selection'))
-      return;
+    if (!event.dataTransfer?.types.includes('application/x-ori-tree-selection')) return;
     const dest = this.destination(row, this.dragRows[0]);
     if (!canDrop(this.dragRows, dest)) return;
     if (event.type === 'dragover') {
@@ -1834,7 +1840,6 @@ export class WorkspaceFilesView {
     }
     this.paintTree();
     this.syncExpanded();
-    this.movePane?.setRows([...this.picked.values()]);
   }
 
   /** Show the linked folders: "More folders" on the map lands here. */
@@ -1968,7 +1973,7 @@ export class WorkspaceFilesView {
 
   refreshLinks(owner) {
     if (!this.controller) return;
-    if (this.movePane?.browser.root.workspaceId === owner) this.movePane.relist();
+    if (this.split?.root.workspaceId === owner) this.split.relist();
     for (const key of this.sections.keys()) {
       if (
         key === sectionKey(owner, 'files') ||
@@ -2058,7 +2063,6 @@ export class WorkspaceFilesView {
       this.pickAnchor = row;
       this.picked.set(row.id, row);
     }
-    this.movePane?.setRows([...this.picked.values()]);
     this.openResult = null;
     if (row.kind === 'linkedFile') this.watchLink(row.workspaceId);
     this.branchSelection = null;
@@ -2069,7 +2073,7 @@ export class WorkspaceFilesView {
     this.value = this.error = null;
     this.paintTree();
     this.paintPreview();
-    if (!this.movePane && !restore && globalThis.window?.matchMedia('(max-width: 700px)').matches) {
+    if (!this.split && !restore && globalThis.window?.matchMedia('(max-width: 700px)').matches) {
       this.article.querySelector('h2').focus({ preventScroll: true });
       this.host.scrollIntoView({ behavior: 'instant', block: 'start' });
     }
@@ -2242,6 +2246,47 @@ export class WorkspaceFilesView {
     );
   }
 
+  splitRoots() {
+    const roots = this.layout?.folders || this.rows?.filter(r => r.kind === 'linked') || [];
+    return roots.filter(
+      r => !r.meta.missing && (r.workspaceId === this.root.id || this.members.has(r.workspaceId))
+    );
+  }
+
+  openSplit(explicit = null, seeds = [], trigger = null) {
+    if (!this.controller || this.trashing || this.split) return;
+    const roots = this.splitRoots();
+    const selected =
+      seeds[0] ||
+      this.selected ||
+      this.picked.values().next().value ||
+      this.rows.find(r => r.id === (this.branchSelection || this.focusKey));
+    const place = movePlace(selected);
+    const current = roots.find(
+      r => r.workspaceId === place.workspaceId && r.meta.dirId === place.dirId
+    );
+    const root = explicit || current || (!seeds.length && roots[0]);
+    if (!root || !roots.some(r => r.id === root.id)) {
+      this.host.querySelector('.wf-trash-status').textContent =
+        'Linked folder unavailable. Refresh Files and select it again.';
+      return;
+    }
+    const path =
+      !explicit && current && place.path
+        ? !seeds.length && isFolder(selected)
+          ? place.path
+          : parentOf(place.path)
+        : '';
+    this.watchLink(root.workspaceId);
+    this.split = mountSplitView(
+      this,
+      root,
+      path,
+      seeds,
+      trigger || this.host.querySelector('[data-split-view]')
+    );
+  }
+
   async moveItems(rows, dropped = null) {
     const controller = this.controller;
     if (!controller || this.trashing || !rows.length) return;
@@ -2252,27 +2297,7 @@ export class WorkspaceFilesView {
       return;
     }
     if (!dropped) {
-      const root =
-        this.layout?.folders.find(
-          r => r.workspaceId === first.workspaceId && r.meta.dirId === first.dirId
-        ) ||
-        this.rows.find(
-          r =>
-            r.kind === 'linked' &&
-            r.workspaceId === first.workspaceId &&
-            r.meta.dirId === first.dirId
-        );
-      if (!root) {
-        status.textContent = 'Linked folder unavailable. Refresh Files and select the items again.';
-        return;
-      }
-      if (this.movePane?.browser.root.id === root.id) {
-        this.movePane.setRows(rows);
-        this.movePane.showDestination();
-        return;
-      }
-      this.movePane?.close();
-      this.movePane = mountMovePane(this, root, rows);
+      this.openSplit(null, rows);
       return;
     }
     // Ordinary single-tree drops keep their existing modal review.
@@ -2339,7 +2364,6 @@ export class WorkspaceFilesView {
       const clean = answer.undo && answer.message === `${answer.undo.text}.`;
       status.textContent = clean ? '' : answer.message || '';
       if (answer.undo) this.lastMove = answer.undo;
-      if (answer.moved) this.movePane?.finished(destination, newFolder);
     } catch (err) {
       if (controller === this.controller)
         status.textContent = `Move not confirmed. ${err.message || 'Refresh Files to check the originals.'}`;
@@ -2352,7 +2376,8 @@ export class WorkspaceFilesView {
             first.workspaceId,
             rows.filter(r => moved.has(movePlace(r).path))
           );
-        } else this.paintTree();
+        } else if (this.split) this.refreshLinks(first.workspaceId);
+        else this.paintTree();
         this.paintUndoLine();
       }
     }
@@ -2418,7 +2443,7 @@ export class WorkspaceFilesView {
         if (done) this.lastMove = null;
         this.paintUndoLine();
         this.afterMove(move.workspace_id);
-        this.focusRow(this.focusKey);
+        if (!this.split) this.focusRow(this.focusKey);
       }
     }
   }
@@ -2458,10 +2483,7 @@ export class WorkspaceFilesView {
 
   paintPreview() {
     const row = this.selected;
-    this.host.classList.toggle(
-      'wf-reading',
-      this.movePane ? !this.movePane.selectingSource : !!row && !!this.showPreview
-    );
+    this.host.classList.toggle('wf-reading', !!row && !!this.showPreview);
     const owner =
       row?.workspaceId === this.root.id ? this.root.name : this.members.get(row?.workspaceId)?.name;
     this.article.querySelector('.wf-crumb').textContent = !row
