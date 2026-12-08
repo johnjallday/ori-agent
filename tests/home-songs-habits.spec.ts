@@ -1,10 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
+import { openSongsList } from './helpers/music-home-songs';
 
 // The review of how the songs are organised (tasks/tasks-home-songs-habits.md),
 // against a demo seeded with the scripted suggestion, at a narrow width and by
 // keyboard only:
-//   ./scripts/reaper-demo.sh serve --music-source <music 0.8.0+> \
+//   ./scripts/reaper-demo.sh serve --music-source <music checkout> --music-ref v0.10.0 \
 //     --reaper-source <reaper> --sandbox "$TMPDIR/ori-demo.habits" --port 8940
 //   ./scripts/home-songs-habits-demo.sh seed http://127.0.0.1:8940 "$TMPDIR/ori-demo.habits" --suggest
 //   ./scripts/e2e.sh --port 8940 --env ORI_HOME_SONGS_HABITS_SANDBOX="$TMPDIR/ori-demo.habits" \
@@ -29,7 +30,7 @@ const review = (page: Page) => page.locator('#projectLibraryReading .reading-rev
 
 test('the Songs list says a review waits and opens it on Team and settings', async ({ page }) => {
   await page.goto(home);
-  await page.locator('[data-home-songs]').click();
+  await openSongsList(page);
   const line = page.locator('#projectLibraryReadingLine');
   await expect(line).toBeVisible();
   await expect(line).toContainText('A review of how your songs are organised is waiting.');
@@ -117,7 +118,7 @@ test('by keyboard only the owner unticks a picture, turns a pair round and saves
   expect((summary.data ?? summary).kept).toBe(35);
   // Every song is read: the Songs list has no line.
   await page.goto(home);
-  await page.locator('[data-home-songs]').click();
+  await openSongsList(page);
   await expect(page.locator('#projectLibraryRows > tr').first()).toBeVisible();
   await expect(page.locator('#projectLibraryReadingLine')).toBeHidden();
 });

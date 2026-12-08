@@ -3,6 +3,7 @@ import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { confirmCreatorFinalAction } from './helpers/confirm-reviewed-creation';
 import { goToFiles } from './helpers/home-destination';
+import { hasSongsPage, songsButton, songsTab } from './helpers/music-home-songs';
 
 // Reviewed Home package upgrade (docs/architecture/independent-program-homes.md
 // §6.1) between two exact Music candidates. Run only through
@@ -110,13 +111,24 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
       ? (upgradeCard.fields || []).slice((installedCard.fields || []).length)
       : [];
   const fieldNoun = String(upgradeCard?.noun || 'project').toLowerCase();
+  // A release may also add a page of its own (plugin dashboards): a tab on the
+  // Home, drawn by the package in Ori's frame. A page that may ask for Ori's
+  // project list takes the place of Ori's own button for that list.
+  const upgradeDashboard = packageManifest(UPGRADE_PATH).dashboard || {};
+  const pageLabel: string =
+    !packageManifest(PLUGIN_PATH).dashboard?.entry_asset && upgradeDashboard.entry_asset
+      ? String(upgradeDashboard.label || '')
+      : '';
+  const addsPage = pageLabel !== '';
+  const pageOffersList = addsPage && (upgradeDashboard.screens || []).includes('home.project_list');
   const adds =
     addsProfile ||
     addsWords ||
     Boolean(newHomeName) ||
     sheetNoun !== '' ||
     addsTree ||
-    addedFields.length > 0;
+    addedFields.length > 0 ||
+    addsPage;
   expect(promptChanged || adds).toBeTruthy();
   await json(await request.post('/api/onboarding/skip'));
 
@@ -244,7 +256,20 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
       await expect(dialog).toContainText(
         `Adds columns to the Files tab on this Home: ${treeColumns.join(', ')}. The Home opens on that tab. Ori draws it: the plugin runs no code in it and nothing is sent to the plugin.`
       );
-      await expect(dialog).not.toContainText('full-page tab');
+      if (!addsPage) await expect(dialog).not.toContainText('full-page tab');
+    }
+    if (addsPage) {
+      await expect(dialog).toContainText(
+        `Adds a full-page tab, “${pageLabel}”, to this Home. Everything it reads and every screen of Ori's it may ask for is listed below.`
+      );
+      await expect(dialog).toContainText(
+        'Ori draws that screen. The page changes nothing through it.'
+      );
+      if (pageOffersList) {
+        await expect(dialog).toContainText(
+          "On this plugin's own Home, the page's tab takes the place of Ori's own button for that list"
+        );
+      }
     }
     for (const field of addedFields) {
       await expect(dialog).toContainText(
@@ -339,6 +364,17 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
       'Team and settings'
     );
     await evidence(page, '05-home-opens-on-files');
+  }
+
+  if (addsPage) {
+    // The upgraded Home has the package's tab on its bar. Where the page may
+    // ask for the project list, Ori marks the Home and draws no button of its
+    // own for that list: the tab is the Home's one entry.
+    await page.goto(`/workspaces/${home.folder_slug}`);
+    await expect(songsTab(page)).toHaveText(pageLabel);
+    expect(await hasSongsPage(page)).toBe(pageOffersList);
+    if (pageOffersList) await expect(songsButton(page)).toHaveCount(0);
+    await evidence(page, '06-home-has-the-page-tab');
   }
 
   expect(await installedVersion(request)).toBe(UPGRADE_VERSION);
