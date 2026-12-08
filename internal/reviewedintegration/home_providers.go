@@ -12,6 +12,11 @@ import (
 // MaxHomeProviders bounds the built-in Home provider allowlist.
 const MaxHomeProviders = 16
 
+// MaxHomeProviderHostFeatures bounds the host features one reviewed floor
+// names. It is the most a package's own manifest may require (the plugin
+// loader's limit), so a floor can name every feature its release does.
+const MaxHomeProviderHostFeatures = 16
+
 // HomeProvider is one host-reviewed plugin that contributes an independent
 // Assistant Program Home and nothing a project runs: no blueprint, service,
 // MCP server, or platform artifact. A project blueprint names its Home provider
@@ -178,7 +183,7 @@ func normalizeHomeProvider(provider HomeProvider) (HomeProvider, error) {
 	if provider.ReleaseReady && provider.FallbackCommit == "" {
 		return HomeProvider{}, errors.New("release-ready reviewed Home provider has no fallback commit")
 	}
-	if len(provider.RequiredHostFeatures) == 0 || len(provider.RequiredHostFeatures) > 8 {
+	if len(provider.RequiredHostFeatures) == 0 || len(provider.RequiredHostFeatures) > MaxHomeProviderHostFeatures {
 		return HomeProvider{}, errors.New("reviewed Home provider compatibility bounds are invalid")
 	}
 	seen := make(map[string]struct{}, len(provider.RequiredHostFeatures))

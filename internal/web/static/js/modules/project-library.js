@@ -2290,6 +2290,13 @@ export class ProjectLibraryPanel {
               '#projectLibraryUnavailable:not([hidden]) a:not([hidden]), #projectLibraryUnavailable:not([hidden]) button:not([hidden])'
             ) || document.getElementById('projectLibraryTitle');
       target?.focus?.({ preventScroll: true });
+      if (pane && globalThis.matchMedia?.('(max-width: 900px)').matches) {
+        // A narrow dialog shows the pane under its own controls, which can
+        // fill the window: bring Back and the focused title to the top, as
+        // choosing a song there does (details).
+        const head = target?.closest?.('.project-library-pane-head') || target;
+        head?.scrollIntoView?.({ block: 'start', behavior: 'instant' });
+      }
       return;
     }
     const hash = globalThis.location?.hash;

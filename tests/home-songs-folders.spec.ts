@@ -1,12 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { openSongsList } from './helpers/music-home-songs';
 
 // The folders on this Mac follow the Songs list's groups
 // (tasks/tasks-home-songs-folders.md): the picture, a press with a folder
 // unticked, the list after it with no Rescan, Undo all, and the picture at a
 // narrow width and by keyboard only:
-//   ./scripts/reaper-demo.sh serve --music-source <music checkout> --music-ref v0.9.0 \
+//   ./scripts/reaper-demo.sh serve --music-source <music checkout> --music-ref v0.10.0 \
 //     --reaper-source <reaper> --sandbox "$TMPDIR/ori-demo.folders" --port 8938
 //   ./scripts/home-songs-folders-demo.sh seed http://127.0.0.1:8938 "$TMPDIR/ori-demo.folders"
 //   ./scripts/e2e.sh --port 8938 --env ORI_HOME_SONGS_FOLDERS_SANDBOX="$TMPDIR/ori-demo.folders" \
@@ -40,7 +41,7 @@ const LOOSE_2023 = [
 
 async function openSongs(page: Page, grouping = 'year') {
   await page.goto(home);
-  await page.locator('[data-home-songs]').click();
+  await openSongsList(page);
   await expect(page.locator('#projectLibraryRows > tr').first()).toBeVisible();
   await page.locator('#projectLibraryGroup').selectOption(grouping);
   await expect(page.locator('#projectLibraryFoldersLine')).toBeVisible();

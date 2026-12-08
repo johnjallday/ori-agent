@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { confirmCreatorFinalAction } from './helpers/confirm-reviewed-creation';
+import { openSongsList } from './helpers/music-home-songs';
 
 // Run only in a disposable HOME, with NO local provider preinstalled. The UI
 // must preview and install the published release using Ori's reviewed registry.
@@ -98,8 +99,10 @@ function watchHandoff(page: Page, base: string, { arrival = '' } = {}) {
   };
 }
 
-// home-songs-list: a Home's song list is a dialog on the Home's own page,
-// opened by its Songs button; the folder controls stay on Team and settings.
+// home-songs-list: a Home's song list is a dialog on the Home's own page; the
+// folder controls stay on Team and settings. The published package brings its
+// own Songs tab, whose Manage songs button opens the list
+// (helpers/music-home-songs.ts).
 function songsDialog(page: Page) {
   return page.locator('#projectLibraryDialog');
 }
@@ -108,8 +111,7 @@ async function openSongs(page: Page, homePage: string) {
   const dialog = songsDialog(page);
   if (await dialog.isVisible()) return dialog;
   if (new URL(page.url()).pathname !== homePage) await page.goto(homePage);
-  await page.locator('[data-home-songs]').click();
-  await expect(dialog).toBeVisible();
+  await openSongsList(page);
   await expect(dialog.locator('#projectLibraryContent')).toBeVisible();
   return dialog;
 }
@@ -1096,8 +1098,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
       const freshPage = await freshContext.newPage();
       // A new context has no base URL: the Home's own page, by its full address.
       await freshPage.goto(new URL(homePage, page.url()).toString());
-      await freshPage.locator('[data-home-songs]').click();
-      const freshList = songsDialog(freshPage);
+      const freshList = await openSongsList(freshPage);
       await expect(freshList.locator('#projectLibraryQueueStatus')).toContainText('1 skipped');
       await expect(freshList.locator('#projectLibraryQueueResume')).toBeVisible();
       const newHint = await freshPage.evaluate(

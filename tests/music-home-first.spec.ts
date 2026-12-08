@@ -4,6 +4,11 @@ import { readFileSync, readdirSync, realpathSync, mkdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { installLocalCdn } from './helpers/offline-cdn';
+import {
+  openSongsList,
+  songsButton as orisSongsButton,
+  songsTab
+} from './helpers/music-home-songs';
 
 const sandbox = process.env.ORI_HOME_FIRST_SANDBOX;
 test.skip(!sandbox, 'requires a fresh isolated demo with the reviewed Music and REAPER providers');
@@ -152,10 +157,12 @@ test('review the same workspace, then set up one song or the eligible songs toge
   await expect(page).toHaveURL(url => url.searchParams.get('mode') === 'map');
   const folderCard = page.locator('#musicHomeMapFolder');
   const step = (name: string) => folderCard.getByRole('button', { name, exact: true });
-  // The Home has one song list, the Songs dialog. Its button sits beside Team
-  // and settings once there is a list; the dialog says how many songs are on
-  // the map and holds the one button that sets several up together.
-  const songsButton = page.locator('[data-home-songs]');
+  // The Home has one song list, the Songs dialog, and one Songs entry on its
+  // bar: the reviewed package's own Songs tab, whose Manage songs button opens
+  // the dialog. Ori draws no Songs button of its own beside that tab. The
+  // dialog says how many songs are on the map and holds the one button that
+  // sets several up together.
+  const songsButton = orisSongsButton(page);
   const dialog = page.locator('#projectLibraryDialog');
   const onTheMap = dialog.locator('#projectLibrarySetupLine');
   const batch = dialog.getByRole('button', { name: 'Set up song workspaces', exact: true });
@@ -165,8 +172,8 @@ test('review the same workspace, then set up one song or the eligible songs toge
   await page.reload();
   await expect(step('Resume folder setup')).toBeVisible();
   expect((await get(library + '/roots')).initialized).toBe(false);
-  // The Home's plain address is the ordinary Home page: no page lists the
-  // songs a second time, and with no list yet there is no Songs button either.
+  // The Home's plain address is the ordinary Home page: no page of Ori's lists
+  // the songs a second time, and Ori has no Songs button of its own here.
   // It opens as every Music Production Home does; an old shelf address is the
   // same page. The folder setup left unfinished is still on the Map.
   for (const address of [home.route, home.route + '?shelf=workspaces']) {
@@ -191,9 +198,11 @@ test('review the same workspace, then set up one song or the eligible songs toge
   await step('Resume folder setup').click();
   await step('Find songs').click();
   await expect(folderCard).toContainText('8 songs found');
-  // The results are in Songs: the button counts them without a reload, and
-  // the card opens the dialog over the Map.
-  await expect(songsButton).toHaveText('Songs 8');
+  // The results are in Songs: the package's tab is the Home's one Songs entry,
+  // so no button of Ori's appears now that there is a list, and the card opens
+  // the dialog over the Map.
+  await expect(songsTab(page)).toHaveText('Songs');
+  await expect(songsButton).toHaveCount(0);
   await folderCard.screenshot({ path: join(evidence, 'songs-found.png') });
   await step('View songs').click();
   await expect(dialog).toBeVisible();
@@ -265,7 +274,8 @@ test('review the same workspace, then set up one song or the eligible songs toge
     timeout: 60_000
   });
   await page.reload();
-  await songsButton.click();
+  await openSongsList(page);
+  await expect(songsButton).toHaveCount(0);
   await expect(onTheMap).toContainText('1 of 8 on the map.');
   await page.screenshot({ path: join(evidence, 'songs-after.png') });
   const linked = await get(
@@ -287,23 +297,26 @@ test('review the same workspace, then set up one song or the eligible songs toge
   await expect(setup).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: /^Set up: / }).first()).toBeVisible();
   await dialog.locator('#projectLibraryDialogClose').click();
+  // The list was opened from the Songs tab, so the Map is one press away.
+  await page.locator('[data-cmd-view-mode="map"]').click();
   await expect(
     page.locator(`.ws-map-tile[data-ws-id="${linked.rows[0].workspace_id}"]`).first()
   ).toBeAttached();
-  await songsButton.click();
+  await openSongsList(page);
   // The Home offers a batch review, never an automatic fan-out on scan. Album-1
-  // already has a workspace; Album-5 needs a file; Logic Sketch has no provider.
+  // already has a workspace; Album-5 has two project files and asks for no
+  // choice (the review names the newest); Logic Sketch has no provider.
   await batch.click();
   const selectAll = sheet.getByRole('button', { name: 'Select all eligible songs' });
+  const putSix = sheet.getByRole('button', { name: 'Put 6 on the map', exact: true });
+  const noFileChoice = async () => {
+    await expect(putSix).toBeEnabled();
+    await expect(sheet.getByRole('radiogroup', { name: /^Project file for / })).toHaveCount(0);
+    await expect(sheet).toContainText('newest of 2 project files');
+  };
   await selectAll.click();
-  await expect(sheet.getByRole('button', { name: 'Put 5 on the map', exact: true })).toBeEnabled();
-  const chooseFile = () =>
-    sheet
-      .getByRole('radiogroup', { name: 'Project file for Album-5' })
-      .getByRole('radio', { name: 'Song.rpp', exact: true })
-      .check();
-  await chooseFile();
-  await sheet.getByRole('button', { name: 'Put 6 on the map', exact: true }).click();
+  await noFileChoice();
+  await putSix.click();
   await expect(sheet).toContainText('1 already on the map');
   await expect(sheet).toContainText('1 library only');
   const albumsGroup = () =>
@@ -319,8 +332,8 @@ test('review the same workspace, then set up one song or the eligible songs toge
   expect((await get(library + '/projects?connection=connected&page_size=1')).total).toBe(1);
   await batch.click();
   await selectAll.click();
-  await chooseFile();
-  await sheet.getByRole('button', { name: 'Put 6 on the map', exact: true }).click();
+  await noFileChoice();
+  await putSix.click();
   await chooseAlbums();
   await sheet.getByRole('button', { name: 'Review assistant sharing', exact: true }).click();
   await sheet.getByRole('button', { name: 'Allow sharing for this Home', exact: true }).click();
@@ -336,7 +349,7 @@ test('review the same workspace, then set up one song or the eligible songs toge
     timeout: 60_000
   });
   await page.reload();
-  await songsButton.click();
+  await openSongsList(page);
   await expect(onTheMap).toContainText('7 of 8 on the map.');
   const after = await get(
     library + '/projects?connection=connected&folder_sections=1&page_size=25'

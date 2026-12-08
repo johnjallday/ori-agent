@@ -107,11 +107,11 @@ func hiresBuilder(t *testing.T, releases *homeReleases, agents ...string) (*Serv
 	return b, files, plugins
 }
 
-// hireReleases publishes 0.8.0 and 0.7.0 of the provider; the Home it declares
+// hireReleases publishes 0.10.0 and 0.9.0 of the provider; the Home it declares
 // has a required primary role, a second required role and an optional one.
 func hireReleases(t *testing.T) *homeReleases {
 	t.Helper()
-	releases := newHomeReleases(t, "0.8.0", "0.7.0")
+	releases := newHomeReleases(t, "0.10.0", "0.9.0")
 	releases.primaryName = "Portfolio Manager"
 	releases.roles = []projecttemplates.AssistantProgramHomeRole{
 		{ID: "lead", Label: "Lead Role", Description: "Coordinates status and priorities, and explicit handoffs without inheriting project access.", Required: true, Primary: true, SystemPrompt: "SECRET PROMPT lead"},
@@ -128,7 +128,7 @@ func TestFolderAgentHomeFacts_RolesBeforeTheHome(t *testing.T) {
 	// Not installed, no Home: the roles come from the release the preview
 	// inspected, and nothing is installed or created to read them.
 	facts, ok := folderAgentHomeFacts(t.Context(), b, "local", provider.Key)
-	if !ok || facts.HomeExists || facts.ProviderReady || facts.ProviderVersion != "0.8.0" {
+	if !ok || facts.HomeExists || facts.ProviderReady || facts.ProviderVersion != "0.10.0" {
 		t.Fatalf("facts = %+v ok=%v", facts, ok)
 	}
 	if !facts.RolesKnown || !reflect.DeepEqual(facts.MissingRoles, []string{"Portfolio Manager"}) || len(facts.Hires) != 1 {
@@ -150,7 +150,7 @@ func TestFolderAgentHomeFacts_RolesBeforeTheHome(t *testing.T) {
 
 	// Installed at the reviewed release: the same roles, and the provider is ready.
 	store := plugin.NewStore(plugins)
-	if err := store.Put(plugin.InstalledPlugin{Name: provider.PluginID, Version: "0.8.0", Enabled: true,
+	if err := store.Put(plugin.InstalledPlugin{Name: provider.PluginID, Version: "0.10.0", Enabled: true,
 		Format: provider.SourceFormat, Source: releases.candidates[0].Source}); err != nil {
 		t.Fatal(err)
 	}
@@ -161,12 +161,12 @@ func TestFolderAgentHomeFacts_RolesBeforeTheHome(t *testing.T) {
 
 	// Installed at an older reviewed release: the run updates first, so the
 	// roles are the release's, and the provider is not ready yet.
-	if err := store.Put(plugin.InstalledPlugin{Name: provider.PluginID, Version: "0.7.0", Enabled: true,
+	if err := store.Put(plugin.InstalledPlugin{Name: provider.PluginID, Version: "0.9.0", Enabled: true,
 		Format: provider.SourceFormat, Source: releases.candidates[1].Source}); err != nil {
 		t.Fatal(err)
 	}
 	older, ok := folderAgentHomeFacts(t.Context(), b, "local", provider.Key)
-	if !ok || older.ProviderReady || older.ProviderVersion != "0.8.0" || !reflect.DeepEqual(older.Hires, facts.Hires) {
+	if !ok || older.ProviderReady || older.ProviderVersion != "0.10.0" || !reflect.DeepEqual(older.Hires, facts.Hires) {
 		t.Fatalf("older facts = %+v ok=%v", older, ok)
 	}
 }
@@ -195,7 +195,7 @@ func TestFolderAgentHomeFacts_AnUnreadableOrEmptyReleaseLeavesTheRolesUnknown(t 
 	}
 
 	// A release whose Home hires nobody names none, and does not invent a roster.
-	empty := newHomeReleases(t, "0.8.0", "0.7.0")
+	empty := newHomeReleases(t, "0.10.0", "0.9.0")
 	empty.roles = []projecttemplates.AssistantProgramHomeRole{{ID: "optional", Label: "Optional Role", SystemPrompt: "x"}}
 	b, _, _ = hiresBuilder(t, empty)
 	facts, ok := folderAgentHomeFacts(t.Context(), b, "local", empty.provider.Key)
@@ -208,7 +208,7 @@ func TestFolderAgentHomeFacts_AnExistingHomeReadsItsOwnDeclaration(t *testing.T)
 	releases := hireReleases(t)
 	provider := releases.provider
 	b, files, _ := hiresBuilder(t, releases)
-	owner := workspace.AssistantProgramHomeOwner{PluginID: provider.PluginID, PluginVersion: "0.8.0", ProgramID: provider.ProgramID,
+	owner := workspace.AssistantProgramHomeOwner{PluginID: provider.PluginID, PluginVersion: "0.10.0", ProgramID: provider.ProgramID,
 		HomeSchemaVersion: 1, HomeVersion: 1, DeclarationDigest: strings.Repeat("a", 64), PluginGeneration: 2, ComponentFingerprint: strings.Repeat("b", 64)}
 	decl := &workspace.AssistantProgramDeclaration{SchemaVersion: workspace.AssistantProgramSchemaVersion, ID: provider.ProgramID,
 		StationName: "My Home", DefaultPrimaryName: "Portfolio Manager",
@@ -240,7 +240,7 @@ func TestMissingStillNamesTheRolesTheRunHires(t *testing.T) {
 	releases := hireReleases(t)
 	provider := releases.provider
 	b, files, _ := hiresBuilder(t, releases, "Portfolio Manager")
-	owner := workspace.AssistantProgramHomeOwner{PluginID: provider.PluginID, PluginVersion: "0.8.0", ProgramID: provider.ProgramID,
+	owner := workspace.AssistantProgramHomeOwner{PluginID: provider.PluginID, PluginVersion: "0.10.0", ProgramID: provider.ProgramID,
 		HomeSchemaVersion: 1, HomeVersion: 1, DeclarationDigest: strings.Repeat("a", 64), PluginGeneration: 2, ComponentFingerprint: strings.Repeat("b", 64)}
 	decl := &workspace.AssistantProgramDeclaration{SchemaVersion: workspace.AssistantProgramSchemaVersion, ID: provider.ProgramID,
 		StationName: "My Home", DefaultPrimaryName: "Portfolio Manager",

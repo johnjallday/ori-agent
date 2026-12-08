@@ -560,18 +560,25 @@ just as a reviewed project integration does. A provider that is not on the list
 keeps the manual guidance: install it from the Plugins page, then return.
 
 The reviewed Home provider is Music Project Management with a floor of
-`0.8.0` and fallback commit `125e37c1755c923eb95938573ab7d1f682101280`.
-[Music v0.8.0](https://github.com/johnjallday/music-project-management/releases/tag/v0.8.0)
-declares its dashboard as a file tree on the Home's Files tab (columns Last
-saved, Tempo, Length and Tracks; see
-[A declared file tree](../plugin-dashboards.md#a-declared-file-tree)), so the
-Home opens on Files. Its Home declaration is byte-identical to `0.7.0`. It
-requires the first Ori release with `plugin_dashboard_tree_v1`, which joins
-`independent_program_homes_v1`, `home_profile_v1`, `resource_workspaces_v1`,
-`project_card_words_v1`, `home_creation_name_v1` and `home_sheet_v1`.
+`0.10.0` and fallback commit `bd3d4362bcf356397c1df6aea601c5366a930863`.
+[Music v0.10.0](https://github.com/johnjallday/music-project-management/releases/tag/v0.10.0)
+adds the package's own **Songs** page, a tab on the Home beside the file tree
+of `0.8.0` (see
+[A page beside a file tree](../plugin-dashboards.md#a-page-beside-a-file-tree)).
+The page may ask Ori to show Ori's own song list, so Ori leaves its own Songs
+button off that Home's bar and the tab is the Home's one Songs entry (see
+[One way into the list](../plugin-dashboards.md#one-way-into-the-list)). Its
+Home declaration is byte-identical to `0.9.0`. It requires the first Ori
+release with `plugin_dashboard_list_screen_v1` (`v0.0.140`):
+`plugin_dashboard_v1`, `plugin_dashboard_page_and_tree_v1`,
+`plugin_dashboard_home_labels_v1`, `plugin_dashboard_screens_v1` and
+`plugin_dashboard_list_screen_v1` join `project_card_tags_field_v1` (the card's
+Tags field, from `0.9.0`) and the seven features of the `0.8.0` floor. The floor
+names all thirteen, so a release without the page cannot pass as reviewed.
 
 Earlier floors:
 
+- `0.8.0` at `125e37c1755c923eb95938573ab7d1f682101280` (`v0.8.0`, 2026-12-03): the dashboard declared as a file tree on the Home's Files tab (columns Last saved, Tempo, Length and Tracks; see [A declared file tree](../plugin-dashboards.md#a-declared-file-tree)), so the Home opens on Files.
 - `0.7.0` at `d1f1fafd090d9e3ae53c5c10fb63a996eb35ca2a` (`v0.7.0`, 2026-12-01): the Home's sheet ([home-sheet.md](home-sheet.md)) and the manager's judgement for a suggested reading.
 
 - `0.6.0` at `2e98d840fe9c13debb55398b52703dcb543872de` (`v0.6.0`, 2026-11-30): Recent Projects guidance; a new Home is proposed as **Music Production**.
@@ -579,13 +586,15 @@ Earlier floors:
 - `0.3.0` at `2d5f01e6daa24c77327a84376d8feb75b965d575` (`v0.3.0`, 2026-10-18)
 - `0.1.0` at `5f748d2de4457ac9dd02ea1ec31e34e1493744cf` (`v0.1.0`, 2026-09-22)
 
-`0.4.0` was never a floor.
+`0.4.0` and `0.9.0` were never floors. `0.9.0` (`v0.9.0`, 2026-12-04, the
+card's Tags field) reached every build that could load it as the newest release
+above the `0.8.0` floor; the floor then moved straight to `0.10.0`.
 
 The content-only release has no platform binary. Its annotated tag
-`ad00a72a52abbe5328bdd1ec5781a9c69b3613c2` points to the fallback commit.
-The published archive (26,007 bytes) hashes to
-`ed6e51528949c66e75c420f2d434a04a3c6ca189cd0227b6ceb44e872b39fb49`;
-its tree matches the tested candidate `f4f5a4c` exactly. To load the fallback
+`81eb40920a7c0e9d15383f9344ea7b706ae5e8cc` points to the fallback commit.
+The published archive (51,348 bytes) hashes to
+`0a279297777271a120265de0599716f431338ec24e8d459ce7cd1dce01b1c8d3`;
+its tree matches the tested candidate `919197f` exactly. To load the fallback
 through Ori’s release check:
 
 ```bash

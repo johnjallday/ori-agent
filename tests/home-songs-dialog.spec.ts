@@ -1,9 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
+import { hasSongsPage, openSongsList, songsButton, songsTab } from './helpers/music-home-songs';
 
 // The Home's Songs dialog (tasks/prd-home-songs-list.md, Part B), against the
 // seeded demo:
-//   ./scripts/reaper-demo.sh serve --music-source <music 0.8.0> \
+//   ./scripts/reaper-demo.sh serve --music-source <music checkout> --music-ref v0.10.0 \
 //     --reaper-source <reaper> --sandbox "$TMPDIR/ori-demo.songs" --port 8936
 //   ./scripts/home-songs-demo.sh http://localhost:8936 "$TMPDIR/ori-demo.songs"
 //   ./scripts/e2e.sh --port 8936 --env ORI_HOME_SONGS_DIALOG_SANDBOX="$TMPDIR/ori-demo.songs" \
@@ -22,7 +23,6 @@ const home = '/workspaces/music-production-home';
 test.skip(!sandbox, 'Requires the seeded Songs demo (scripts/home-songs-demo.sh)');
 test.beforeAll(() => mkdirSync(evidence, { recursive: true }));
 
-const songsButton = (page: Page) => page.locator('[data-home-songs]');
 const dialogOf = (page: Page) => page.locator('#projectLibraryDialog');
 // Settled frames: CSS animations and transitions are finished first.
 const shot = (page: Page, name: string, fullPage = false) =>
@@ -41,25 +41,27 @@ function libraryWrites(page: Page) {
   return writes;
 }
 
-test('1.0 the Songs button is on every tab and opens the whole list in a dialog', async ({
+test('1.0 the Home has one Songs entry on every tab, and it opens the whole list in a dialog', async ({
   page
 }) => {
   const writes = libraryWrites(page);
   await page.goto(home);
-  const button = songsButton(page);
-  await expect(button).toHaveText(/^\s*Songs\s*14\s*$/);
+  // One entry, never two: the tab of a package that brings its own Songs page
+  // (music 0.10.0 and later), or else Ori's own button with the count.
+  const withPage = await hasSongsPage(page);
+  const entry = withPage ? songsTab(page) : songsButton(page);
+  await expect(entry).toHaveText(withPage ? /^\s*Songs\s*$/ : /^\s*Songs\s*14\s*$/);
   for (const tab of ['Overview', 'Map', 'Tickets', 'Files']) {
     await page
       .locator(`[data-cmd-view-mode]`, { hasText: new RegExp(`^${tab}`) })
       .first()
       .click();
-    await expect(button).toBeVisible();
+    await expect(entry).toBeVisible();
+    if (withPage) await expect(songsButton(page)).toHaveCount(0);
     await expect(page.locator('[data-assistant-program-entry]')).toHaveText('Team and settings');
   }
   await shot(page, '1-button-files-tab');
-  await button.click();
-  const dialog = dialogOf(page);
-  await expect(dialog).toBeVisible();
+  const dialog = await openSongsList(page);
   await expect(dialog.locator('#projectLibraryTitle')).toHaveText(/^\s*Songs\s*14\s*$/);
   await expect(dialog.locator('#projectLibraryRows > tr')).toHaveCount(SONGS);
   await expect(dialog.locator('#projectLibrarySearch')).toBeFocused();
@@ -78,7 +80,9 @@ test('1.0 the Songs button is on every tab and opens the whole list in a dialog'
   await shot(page, '1-pane');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
-  await expect(button).toBeFocused();
+  // Focus goes back to the Home's Songs entry: Ori's button, or the package's
+  // tab. Never into the page's frame, where the page could ask again unpressed.
+  await expect(entry).toBeFocused();
   expect(writes).toEqual([]);
 });
 
@@ -131,8 +135,7 @@ test('1.0 in a narrow window the dialog fills it and the pane replaces the list,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(home);
-  await songsButton(page).click();
-  const dialog = dialogOf(page);
+  const dialog = await openSongsList(page);
   await expect(dialog.locator('#projectLibraryRows > tr')).toHaveCount(SONGS);
   const box = await dialog.boundingBox();
   expect(box?.width).toBeGreaterThanOrEqual(388);
@@ -152,7 +155,7 @@ const rowNames = (page: Page) =>
 
 async function openSongs(page: Page) {
   await page.goto(home);
-  await songsButton(page).click();
+  await openSongsList(page);
   await expect(dialogOf(page).locator('#projectLibraryRows > tr')).toHaveCount(SONGS);
 }
 
@@ -320,7 +323,7 @@ test('3.0 a lowest and a highest Tempo keep only the songs in that range, and ar
   await shot(page, '3-tempo-range');
   // Remembered across a reload, like the other filters (B11).
   await page.reload();
-  await songsButton(page).click();
+  await openSongsList(page);
   await expect.poll(() => rowNames(page)).toEqual(inRange);
   await expect(rangeInput(page, 'tempo_bpm', 'min')).toHaveValue('100');
   await expect(rangeInput(page, 'tempo_bpm', 'max')).toHaveValue('130');
@@ -344,7 +347,7 @@ test('3.0 with song details off only Last saved shows, and a sort by Tempo falls
     body.song_details = { ...(body.song_details || {}), state: 'off' };
     await route.fulfill({ response, json: body });
   });
-  await songsButton(page).click();
+  await openSongsList(page);
   await expect(dialog.locator('#projectLibraryHeadRow .project-library-sort')).toHaveText([
     'Name',
     'Last saved'
@@ -593,7 +596,7 @@ test('5.0 Group by Folder: the folders Files shows, by name, then the loose song
   await shot(page, '5-folder-tempo');
   // Closed and opened again: Folder is still chosen, its first heading open.
   await page.keyboard.press('Escape');
-  await songsButton(page).click();
+  await openSongsList(page);
   await expect(dialog.getByLabel('Group by')).toHaveValue('folder');
   await expect.poll(() => headingLabels(page)).toEqual(['Album One', 'Album Two']);
   await expect(dialog.locator('[data-library-heading][aria-expanded="true"]')).toHaveCount(1);
@@ -671,8 +674,7 @@ test('5.0 a Home that cannot be written still groups, with no tick boxes', async
   await page.route(/\/assistant-program\/library\/projects\?/, readOnly);
   await page.route(/\/assistant-program\/library\/roots(\?|$)/, readOnly);
   await page.goto(home);
-  await songsButton(page).click();
-  const dialog = dialogOf(page);
+  const dialog = await openSongsList(page);
   await expect(songRows(page)).toHaveCount(SONGS);
   await groupBy(page, 'year');
   await expect(headings(page)).toHaveCount(3);

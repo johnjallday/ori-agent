@@ -1,10 +1,11 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
+import { openSongsList } from './helpers/music-home-songs';
 
 // The Songs dialog's tagging round (tasks/tasks-home-songs-tagging.md): the
 // acceptance demo end to end, then a song changed elsewhere before Save, Undo,
 // and the round at a narrow width and by keyboard only:
-//   ./scripts/reaper-demo.sh serve --music-source <music checkout> --music-ref v0.9.0 \
+//   ./scripts/reaper-demo.sh serve --music-source <music checkout> --music-ref v0.10.0 \
 //     --reaper-source <reaper> --sandbox "$TMPDIR/ori-demo.tagging" --port 8938
 //   ./scripts/home-songs-tagging-demo.sh seed http://127.0.0.1:8938 "$TMPDIR/ori-demo.tagging"
 //   ./scripts/e2e.sh --port 8938 --env ORI_HOME_SONGS_TAGGING_SANDBOX="$TMPDIR/ori-demo.tagging" \
@@ -32,7 +33,7 @@ const chip = (scope: Locator, tag: string) =>
 
 async function openSongs(page: Page) {
   await page.goto(home);
-  await page.locator('[data-home-songs]').click();
+  await openSongsList(page);
   await expect(page.locator('#projectLibraryRows > tr').first()).toBeVisible();
 }
 
