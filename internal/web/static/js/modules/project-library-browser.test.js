@@ -52,6 +52,66 @@ test('narrow inspection scrolls its focused heading below the navbar and honors 
   ]);
 });
 
+test('a link to a song in a narrow Songs dialog brings the pane’s head into view, once', t => {
+  const previousDocument = globalThis.document;
+  const previousMatchMedia = globalThis.matchMedia;
+  t.after(() => {
+    globalThis.document = previousDocument;
+    globalThis.matchMedia = previousMatchMedia;
+  });
+  const calls = [];
+  const header = { scrollIntoView: options => calls.push(['scroll-header', options]) };
+  const heading = {
+    focus: options => calls.push(['focus-title', options]),
+    closest: selector => {
+      assert.equal(selector, '.project-library-pane-head');
+      return header;
+    }
+  };
+  const search = { focus: options => calls.push(['focus-search', options]) };
+  globalThis.document = {
+    getElementById: id =>
+      ({
+        projectLibraryPaneTitle: heading,
+        projectLibrarySearch: search,
+        projectLibraryContent: { hidden: false }
+      })[id] || null,
+    querySelectorAll: () => []
+  };
+  const arrive = ({ narrow, linked = true }) => {
+    calls.length = 0;
+    globalThis.matchMedia = query => {
+      assert.equal(query, '(max-width: 900px)');
+      return { matches: narrow };
+    };
+    const panel = new ProjectLibraryPanel({ workspaceId: 'home', surface: 'songs' });
+    panel.browser.selected = 'song';
+    panel.handoffEntry = linked ? 'song' : '';
+    panel.focusPane = linked;
+    panel.focusArrival();
+    return panel;
+  };
+
+  // The dialog's own controls can fill a narrow window, with the pane under
+  // them: the focused title is scrolled to, never left below the fold.
+  const panel = arrive({ narrow: true });
+  assert.deepEqual(calls, [
+    ['focus-title', { preventScroll: true }],
+    ['scroll-header', { block: 'start', behavior: 'instant' }]
+  ]);
+  calls.length = 0;
+  panel.focusArrival();
+  assert.deepEqual(calls, [], 'a later refresh never scrolls or takes focus again');
+
+  // Beside the list in a wide dialog, the pane is already at the top.
+  arrive({ narrow: false });
+  assert.deepEqual(calls, [['focus-title', { preventScroll: true }]]);
+
+  // No linked song: the cursor is in the search box and nothing scrolls.
+  arrive({ narrow: true, linked: false });
+  assert.deepEqual(calls, [['focus-search', { preventScroll: true }]]);
+});
+
 function handoffBrowser(t) {
   const prior = globalThis.document;
   t.after(() => {
