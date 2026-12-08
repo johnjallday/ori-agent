@@ -67,3 +67,79 @@ test('selection shortcut carries original tokens without upgrading or silently s
   assert.equal(b.picked.size, 0);
   assert.match(b.error, /selection changed/i);
 });
+
+function nestedListing() {
+  const read = async row => ({
+    rows:
+      {
+        '': [entry('a'), entry('b')],
+        a: [entry('a/sub'), entry('a/1', 'linkedFile'), entry('a/2', 'linkedFile')],
+        'a/sub': [entry('a/sub/report', 'linkedFile')],
+        b: [entry('b/3', 'linkedFile')]
+      }[row.meta.path] || []
+  });
+  return new SplitDirectory(root, read, nothing);
+}
+
+test('disclosure keeps the pane location; a checked batch and Shift range stay within one actual parent', async () => {
+  const p = nestedListing();
+  await p.refresh();
+  const [a, b] = p.page.entries;
+  await p.expand(a);
+  await p.expand(b);
+  const [sub, one, two] = p.branches.get('a').entries;
+  p.pick(one);
+  p.pick(two, { range: true });
+  p.pick(p.branches.get('b').entries[0], { toggle: true });
+  assert.match(p.error, /one folder/);
+  assert.deepEqual([...p.picked], [one, two]);
+  p.pick(one, { toggle: true });
+  assert.deepEqual([...p.picked], [two]);
+  await p.expand(sub);
+  p.collapse(b);
+  assert.deepEqual([...p.picked], [two]);
+  p.collapse(a);
+  assert.equal(p.path, '');
+  assert.equal(p.picked.size, 0);
+  assert.equal(p.listed(two), false);
+  assert.equal(p.branches.size, 0);
+});
+
+test('refresh restores nested disclosures using fresh listings but never transfers their selection tokens', async () => {
+  const p = nestedListing();
+  await p.refresh();
+  await p.expand(p.page.entries[0]);
+  await p.expand(p.branches.get('a').entries[0]);
+  const old = p.branches.get('a/sub').entries[0];
+  p.pick(old);
+  await p.refresh();
+  assert.equal(p.path, '');
+  assert.equal(p.picked.size, 0);
+  assert.equal(p.listed(old), false);
+  assert.equal(p.branches.get('a/sub').entries[0].id, old.id);
+  await p.open(p.branches.get('a').entries[0]);
+  assert.equal(p.path, 'a/sub');
+  assert.equal(p.expanded.size, 0);
+});
+
+test('a collapsed branch cannot be reopened by an earlier in-flight listing', async () => {
+  let finish;
+  const p = new SplitDirectory(
+    root,
+    row =>
+      row === root
+        ? { rows: [entry('a')] }
+        : new Promise(ok => {
+            finish = ok;
+          }),
+    nothing
+  );
+  await p.refresh();
+  const a = p.page.entries[0];
+  const pending = p.expand(a);
+  p.collapse(a);
+  finish({ rows: [entry('a/not-visible', 'linkedFile')] });
+  await pending;
+  assert.equal(p.branches.size, 0);
+  assert.equal(p.expanded.size, 0);
+});

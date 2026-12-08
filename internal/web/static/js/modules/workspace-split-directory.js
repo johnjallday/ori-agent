@@ -1,8 +1,19 @@
-// One side of Split view. Paths restore navigation, never action authority:
-// a destination is either the signed root or an actual listed child.
+// One pane's open folder and inline disclosures. Paths remember which branches
+// to show; only live rows from a parent's listing carry action authority.
 import { isFolder, movable, movePlace } from './workspace-files-actions.js';
 
 export const parentOf = path => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+
+function children(page, folder) {
+  return {
+    entries: page.rows
+      .filter(
+        r => (r.kind === 'linkedFile' || isFolder(r)) && parentOf(r.meta.path) === folder.meta.path
+      )
+      .map(r => ({ ...r, parent: folder.id, destinationSelection: r.meta.destinationSelection })),
+    partial: page.rows.some(r => r.kind === 'status')
+  };
+}
 
 export class SplitDirectory {
   constructor(root, read, changed) {
@@ -12,6 +23,18 @@ export class SplitDirectory {
     this.path = '';
     this.turn = 0;
     this.picked = new Set();
+    this.expanded = new Set();
+    this.branches = new Map();
+  }
+
+  containing(row) {
+    if (!this.page || !row) return null;
+    const path = parentOf(row.meta.path);
+    return path === this.path ? this.page : this.branches.get(path);
+  }
+
+  listed(row) {
+    return !!this.containing(row)?.entries?.includes(row);
   }
 
   async refresh(path = this.path, seeds = []) {
@@ -19,11 +42,13 @@ export class SplitDirectory {
   }
 
   async open(row) {
-    if (isFolder(row) && this.page?.entries.includes(row)) return this.load(row, row.meta.path);
+    if (isFolder(row) && this.listed(row)) return this.load(row, row.meta.path);
   }
 
   async load(folder, path, seeds = []) {
     const turn = ++this.turn;
+    if (path !== this.path) this.expanded.clear();
+    this.branches.clear();
     this.path = path;
     this.page = this.anchor = null;
     this.error = '';
@@ -35,23 +60,14 @@ export class SplitDirectory {
         if (turn !== this.turn) return;
         if (folder === this.root)
           folder = { ...folder, destinationSelection: page.destinationSelection };
-        const entries = page.rows
-          .filter(
-            r =>
-              (r.kind === 'linkedFile' || isFolder(r)) && parentOf(r.meta.path) === folder.meta.path
-          )
-          .map(r => ({
-            ...r,
-            parent: folder.id,
-            destinationSelection: r.meta.destinationSelection
-          }));
+        const contents = children(page, folder);
         if (folder.meta.path === path) {
-          this.page = { folder, entries, partial: page.rows.some(r => r.kind === 'status') };
-          // Move to… carries the originally selected tokens across. A new
-          // listing must never silently upgrade a stale or incomplete batch.
+          this.page = { folder, ...contents };
+          // Carry the original selection tokens, never silently upgrade or
+          // shrink a batch when entering from Contents → Move to….
           if (seeds.length) {
             const matches = seeds.map(seed =>
-              entries.find(r => movable(r) && r.meta.path === movePlace(seed).path)
+              contents.entries.find(r => movable(r) && r.meta.path === movePlace(seed).path)
             );
             if (matches.every(Boolean))
               matches.forEach((r, i) => {
@@ -63,7 +79,7 @@ export class SplitDirectory {
           }
           break;
         }
-        folder = entries.find(
+        folder = contents.entries.find(
           r => isFolder(r) && (r.meta.path === path || path.startsWith(`${r.meta.path}/`))
         );
         if (!folder) throw new Error('Folder no longer listed. Go up or refresh.');
@@ -73,11 +89,62 @@ export class SplitDirectory {
       this.error = err.message || 'Folder unavailable.';
     }
     this.changed();
+    if (this.page) await this.restore(this.page.entries);
+  }
+
+  restore(entries) {
+    return Promise.all(
+      entries.filter(r => isFolder(r) && this.expanded.has(r.meta.path)).map(r => this.expand(r))
+    );
+  }
+
+  async expand(row) {
+    if (!isFolder(row) || !this.listed(row) || this.branches.has(row.meta.path)) return;
+    const path = row.meta.path,
+      turn = this.turn;
+    const branch = { folder: row };
+    this.expanded.add(path);
+    this.branches.set(path, branch);
+    this.changed();
+    try {
+      const page = await this.read(row);
+      if (turn !== this.turn || this.branches.get(path) !== branch) return;
+      Object.assign(branch, children(page, row));
+    } catch (err) {
+      if (turn !== this.turn || this.branches.get(path) !== branch) return;
+      branch.error = err.message || 'Folder unavailable.';
+    }
+    this.changed();
+    if (branch.entries) await this.restore(branch.entries);
+  }
+
+  collapse(row) {
+    if (!isFolder(row) || !this.listed(row)) return;
+    const path = row.meta.path;
+    for (const key of this.expanded)
+      if (key === path || key.startsWith(`${path}/`)) {
+        this.expanded.delete(key);
+        this.branches.delete(key);
+      }
+    for (const r of this.picked) if (!this.listed(r)) this.picked.delete(r);
+    if (!this.listed(this.anchor)) this.anchor = null;
+    this.error = '';
+    this.changed();
   }
 
   pick(row, { range = false, toggle = false } = {}) {
-    const entries = this.page?.entries;
-    if (!entries?.includes(row)) return;
+    if (!this.listed(row)) return;
+    if (
+      (range || toggle) &&
+      this.picked.size &&
+      !this.picked.has(row) &&
+      this.picked.values().next().value.parent !== row.parent
+    ) {
+      this.error = 'Select items from one folder at a time.';
+      return;
+    }
+    this.error = '';
+    const entries = this.containing(row).entries;
     if (range && entries.includes(this.anchor)) {
       const a = entries.indexOf(this.anchor),
         b = entries.indexOf(row);

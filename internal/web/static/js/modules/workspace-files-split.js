@@ -20,10 +20,36 @@ function refusal(rows, dest, newFolder) {
 function paneHTML(side) {
   const label = sideNames[side];
   return `<section class="wf-split-pane" data-side="${side}" aria-label="${label} pane">
-    <header><span class="wf-kicker">${label} pane</span><button type="button" class="wf-action" data-up aria-label="Up one folder">${iconHTML('back')} Up</button><strong data-path></strong></header>
-    <div class="wf-split-list" tabindex="-1" aria-label="Folder contents"></div>
-    <footer><div class="wf-split-selection"><span data-summary></span><label><input type="checkbox" data-multiple> Select multiple</label></div><div class="wf-actions"><button type="button" class="wf-action" data-move></button><button type="button" class="wf-action" data-new-folder aria-expanded="false">New folder…</button></div>
+    <header><span class="wf-kicker">${label} pane</span><button type="button" class="wf-action" data-up aria-label="Up one folder" title="Up one folder">${iconHTML('folderUp', { size: 20 })}</button><strong data-path></strong></header>
+    <div class="wf-split-list" role="group" tabindex="-1" aria-label="Folder contents"></div>
+    <footer><span data-summary role="status"></span><div class="wf-actions"><button type="button" class="wf-action" data-move></button><button type="button" class="wf-action" data-new-folder aria-expanded="false">New folder…</button></div>
     <label hidden>New folder name <input type="text" maxlength="255" autocomplete="off"></label></footer></section>`;
+}
+
+// Nested lists with disclosure buttons: expanding shows children in place;
+// opening a folder changes the pane location (and its background drop target).
+function treeHTML(pane, branch, rows) {
+  if (!branch.entries) return `<p>${esc(branch.error || 'Loading…')}</p>`;
+  if (!branch.entries.length && !branch.partial) return '<p>Empty folder</p>';
+  const items = branch.entries.map(r => {
+    const n = rows.push(r) - 1,
+      label = esc(r.label),
+      picked = pane.picked.has(r);
+    const folder = isFolder(r),
+      nested = folder && pane.branches.get(r.meta.path);
+    const toggle = nested ? 'Collapse' : 'Expand';
+    const disclosure = folder
+      ? `<button type="button" data-disclose aria-expanded="${!!nested}" aria-label="${toggle} ${label}" title="${toggle} folder">${iconHTML(nested ? 'caretDown' : 'caretRight', { size: 12 })}</button>`
+      : '<span class="wf-disclosure-space"></span>';
+    const open = folder
+      ? `<button type="button" data-open aria-label="Open ${label}" title="Open in this pane">${iconHTML('arrowRight')}</button>`
+      : '';
+    return `<li><div class="wf-split-row" data-index="${n}" ${movable(r) ? 'draggable="true"' : ''}>${disclosure}
+      <button type="button" data-pick aria-pressed="${picked}">${iconHTML(rowIconName(r))}<span>${label}</span></button>${open}
+      <label class="wf-row-check"><input type="checkbox" data-check aria-label="Select ${label}" ${picked ? 'checked' : ''}></label></div>
+      ${nested ? `<div class="wf-split-branch" data-owner="${n}">${treeHTML(pane, nested, rows)}</div>` : ''}</li>`;
+  });
+  return `<ul>${items.join('')}</ul>${branch.partial ? '<p>Partial listing — this folder has more entries.</p>' : ''}`;
 }
 
 // The Contents tree stays mounted behind two peer browsers. They share a
@@ -33,7 +59,7 @@ export function mountSplitView(view, root, path, seeds, trigger) {
   panel.className = 'wf-split';
   panel.setAttribute('aria-label', 'Split view');
   panel.innerHTML = `<header class="wf-split-head"><div><span class="wf-kicker">Workspace files</span><h2 tabindex="-1">Split view</h2></div><div class="wf-actions"><label hidden>Linked folder <select></select></label><button class="wf-action" type="button" data-refresh>Refresh</button><button class="wf-action" type="button" data-done>Done</button></div></header>
-    <p class="wf-split-guide">Drag files or folders to the other pane to move them. Drop on a folder to move inside it.</p>
+    <p class="wf-split-guide">Expand folders with the disclosure arrow. Check items from one folder, then drag them to the other pane to move them.</p>
     <div class="wf-split-pair">${paneHTML(0)}${paneHTML(1)}</div><div class="wf-split-result"></div>`;
   view.article.after(panel);
   const q = s => panel.querySelector(s);
@@ -54,6 +80,8 @@ export function mountSplitView(view, root, path, seeds, trigger) {
         () => draw(side)
       )
   );
+  const visible = [[], []];
+  const renderedPath = [null, null];
   let intent,
     drag,
     highlight,
@@ -69,13 +97,19 @@ export function mountSplitView(view, root, path, seeds, trigger) {
       const name = folderName(i);
       const move = el.querySelector('[data-move]');
       const reason = refusal(rows, dest, name);
-      el.querySelector('[data-summary]').textContent =
-        p.error ||
-        (!p.page
-          ? 'Loading…'
-          : rows.length
-            ? `${rows.length} selected${rows.some(r => r.song) ? ' · Includes a song on the map' : ''}${reason ? ` · ${reason}` : ''}`
-            : `${p.page.entries.length} items${p.page.partial ? ' · Partial listing' : ''}`);
+      const shown = visible[i].length;
+      const summary = rows.length
+        ? `${rows.length} selected`
+        : `${shown} ${shown === 1 ? 'item' : 'items'} shown`;
+      el.querySelector('[data-summary]').textContent = p.page
+        ? [
+            summary,
+            rows.some(r => r.song) && 'Includes a song on the map',
+            p.error || (rows.length > 0 && reason)
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : p.error || 'Loading…';
       move.textContent = `Move${rows.length ? ` ${countItems(rows)}` : ''} ${i ? '←' : '→'}`;
       move.disabled = !!(reason || intent || view.trashing);
       move.title =
@@ -97,23 +131,25 @@ export function mountSplitView(view, root, path, seeds, trigger) {
     const p = panes[side],
       el = elements[side],
       list = el.querySelector('.wf-split-list');
-    const focused = list.contains(document.activeElement);
+    const active = document.activeElement;
+    const focused = list.contains(active);
+    const focusedRow = visible[side][active?.closest('[data-index]')?.dataset.index];
+    const control = ['disclose', 'open', 'pick', 'check'].find(key =>
+      active?.hasAttribute(`data-${key}`)
+    );
+    const scroll = renderedPath[side] === p.path ? list.scrollTop : 0;
+    renderedPath[side] = p.path;
+    const rows = (visible[side] = []);
     el.querySelector('[data-path]').textContent = pathLabel(p.path);
     el.querySelector('[data-up]').disabled = !p.path;
-    list.innerHTML = p.page
-      ? p.page.entries
-          .map(
-            (
-              r,
-              i
-            ) => `<div class="wf-split-row" data-index="${i}" ${movable(r) ? 'draggable="true"' : ''}>
-      <button type="button" data-pick aria-pressed="${p.picked.has(r)}">${iconHTML(rowIconName(r))}<span>${esc(r.label)}</span></button>
-      ${isFolder(r) ? `<button type="button" data-open aria-label="Open ${esc(r.label)}" title="Open folder">${iconHTML('caretRight')}</button>` : ''}</div>`
-          )
-          .join('') || '<p>Empty folder</p>'
-      : `<p>${esc(p.error || 'Loading…')}</p>`;
-    list.scrollTop = 0;
-    if (focused) list.focus({ preventScroll: true });
+    list.innerHTML = p.page ? treeHTML(p, p.page, rows) : `<p>${esc(p.error || 'Loading…')}</p>`;
+    list.scrollTop = scroll;
+    if (focused) {
+      const index = rows.indexOf(focusedRow);
+      const next =
+        index >= 0 && control && list.querySelector(`[data-index="${index}"] [data-${control}]`);
+      (next || list).focus({ preventScroll: true });
+    }
     syncActions();
   }
   function clearHighlight() {
@@ -123,18 +159,15 @@ export function mountSplitView(view, root, path, seeds, trigger) {
   function pick(i, row, event = {}) {
     cancelReview();
     panes[i].pick(row, {
-      toggle:
-        event.metaKey || event.ctrlKey || elements[i].querySelector('[data-multiple]').checked,
+      toggle: event.metaKey || event.ctrlKey || !!event.target?.closest('[data-check]'),
       range: event.shiftKey
     });
     const p = panes[i];
-    elements[i]
-      .querySelectorAll('[data-index]')
-      .forEach(el =>
-        el
-          .querySelector('[data-pick]')
-          .setAttribute('aria-pressed', String(p.picked.has(p.page.entries[el.dataset.index])))
-      );
+    elements[i].querySelectorAll('[data-index]').forEach(el => {
+      const picked = p.picked.has(visible[i][el.dataset.index]);
+      el.querySelector('[data-pick]').setAttribute('aria-pressed', String(picked));
+      el.querySelector('[data-check]').checked = picked;
+    });
     syncActions();
   }
   function resetName(i) {
@@ -150,8 +183,8 @@ export function mountSplitView(view, root, path, seeds, trigger) {
     if (
       !from ||
       !to ||
-      !rows.every(r => from.entries.includes(r)) ||
-      !(dest === to.folder || to.entries.includes(dest))
+      !rows.every(r => panes[i].listed(r) && r.parent === rows[0].parent) ||
+      !(dest === to.folder || panes[1 - i].listed(dest))
     )
       return;
     const reason = refusal(rows, dest, name);
@@ -209,11 +242,14 @@ export function mountSplitView(view, root, path, seeds, trigger) {
   }
   for (const [i, el] of elements.entries()) {
     const p = panes[i];
-    const rowAt = node => p.page?.entries[node.closest('[data-index]')?.dataset.index];
+    const rowAt = node => visible[i][node.closest('[data-index]')?.dataset.index];
     el.onclick = e => {
       const row = rowAt(e.target);
-      if (e.target.closest('[data-pick]')) pick(i, row, e);
-      else if (e.target.closest('[data-open]')) void p.open(row);
+      if (e.target.closest('[data-pick], [data-check]')) pick(i, row, e);
+      else if (e.target.closest('[data-disclose]')) {
+        if (p.branches.has(row.meta.path)) p.collapse(row);
+        else void p.expand(row);
+      } else if (e.target.closest('[data-open]')) void p.open(row);
       else if (e.target.closest('[data-up]')) void p.refresh(parentOf(p.path));
       else if (e.target.closest('[data-move]'))
         void move(i, [...p.picked], panes[1 - i].page?.folder, folderName(i));
@@ -228,6 +264,36 @@ export function mountSplitView(view, root, path, seeds, trigger) {
         if (!input.parentElement.hidden) input.focus();
         syncActions();
       }
+    };
+    // The disclosure, checkbox and open-in-pane action are also native Tab
+    // stops. Arrow keys on names let a keyboard user walk the outline.
+    el.onkeydown = e => {
+      if (!e.target.closest('[data-pick]')) return;
+      const row = rowAt(e.target),
+        rows = visible[i],
+        index = rows.indexOf(row);
+      const branch = p.branches.get(row.meta.path);
+      let next;
+      switch (e.key) {
+        case 'ArrowDown':
+          next = rows[index + 1];
+          break;
+        case 'ArrowUp':
+          next = rows[index - 1];
+          break;
+        case 'ArrowRight':
+          if (!branch) void p.expand(row);
+          else next = branch.entries?.[0];
+          break;
+        case 'ArrowLeft':
+          if (branch) p.collapse(row);
+          else next = p.containing(row)?.folder;
+          break;
+        default:
+          return;
+      }
+      e.preventDefault();
+      if (next) el.querySelector(`[data-index="${rows.indexOf(next)}"] [data-pick]`)?.focus();
     };
     el.ondblclick = e => {
       if (e.target.closest('[data-pick]')) void p.open(rowAt(e.target));
@@ -268,7 +334,10 @@ export function mountSplitView(view, root, path, seeds, trigger) {
       )
         return null;
       const row = rowAt(e.target);
-      return isFolder(row) ? row : p.page.folder;
+      if (isFolder(row)) return row;
+      // Indented files and empty-branch space belong to the containing folder,
+      // not to the top-level folder in the pane header.
+      return visible[i][e.target.closest('[data-owner]')?.dataset.owner] || p.page.folder;
     }
     el.ondragover = e => {
       const dest = target(e);
@@ -278,7 +347,10 @@ export function mountSplitView(view, root, path, seeds, trigger) {
       const why = refusal(drag.rows, dest, null);
       e.dataTransfer.dropEffect = why ? 'none' : 'move';
       if (!why) {
-        highlight = dest === p.page.folder ? el : e.target.closest('[data-index]');
+        highlight =
+          dest === p.page.folder
+            ? el
+            : el.querySelector(`[data-index="${visible[i].indexOf(dest)}"]`);
         highlight.classList.add('wf-receiving');
       }
       status.textContent = why || `Drop to move to ${pathLabel(dest.meta.path)}`;

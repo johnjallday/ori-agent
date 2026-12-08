@@ -432,6 +432,57 @@ for (const phone of [false, true])
     ]);
   });
 
+test('split trees expand independently and move checked siblings into a nested destination', async ({
+  page
+}) => {
+  test.skip(process.platform !== 'darwin', 'local move selections require macOS');
+  const { root, left, right, pane, l, r } = await sortingFixture(page);
+  await expect(l('Up one folder')).toBeDisabled();
+  await l('Filed').press('ArrowRight');
+  await expect(l('Collapse Filed')).toHaveAttribute('aria-expanded', 'true');
+  await expect(r('Expand Filed')).toHaveAttribute('aria-expanded', 'false');
+  await l('Expand Data').click();
+  await l('summary.csv').click();
+  await l('test.csv').click({ modifiers: ['Shift'] });
+  const check = (name: string) =>
+    left.getByRole('checkbox', { name: `Select ${name}`, exact: true });
+  await expect(check('test.csv')).toBeChecked();
+  await expect(check('summary.csv')).toBeChecked();
+  await check('Documents').click();
+  await expect(check('Documents')).not.toBeChecked();
+  await expect(left).toContainText('Select items from one folder');
+  await check('test.csv').uncheck();
+  await check('test.csv').check();
+  for (const name of ['Filed', 'Cabinet', 'Letters']) await r('Expand ' + name).click();
+  await expect(right.getByText('Empty folder', { exact: true })).toBeVisible();
+  await expect(left.locator('[data-path]')).toHaveText('Documents');
+  await expect(right.locator('[data-path]')).toHaveText('Documents');
+  await reader(page).screenshot({
+    path: 'tasks/evidence-linked-folder-split-move/expanded-trees.png'
+  });
+  await l('test.csv').dragTo(r('Letters'), { steps: 16 });
+  await expect(r('test.csv')).toBeVisible();
+  await expect(r('summary.csv')).toBeVisible();
+  expect(readdirSync(join(root, 'Filed/Cabinet/Letters')).sort()).toEqual([
+    'summary.csv',
+    'test.csv'
+  ]);
+  expect(readdirSync(join(root, 'Filed/Data'))).toEqual(['Inside']);
+  await pane.getByRole('button', { name: 'Undo' }).click();
+  await expect(l('summary.csv')).toBeVisible();
+  await l('summary.csv').dragTo(right.getByText('Empty folder', { exact: true }), { steps: 16 });
+  await expect(r('summary.csv')).toBeVisible();
+  expect(readdirSync(join(root, 'Filed/Cabinet/Letters'))).toEqual(['summary.csv']);
+  await l('Data').press('ArrowLeft');
+  await expect(l('summary.csv')).toHaveCount(0);
+  await expect(r('Collapse Letters')).toBeVisible();
+  await r('Open Letters').click();
+  await expect(r('Up one folder')).toHaveAttribute('title', 'Up one folder');
+  await expect(r('Up one folder').locator('svg')).toBeVisible();
+  await r('Up one folder').click();
+  await expect(right.locator('[data-path]')).toHaveText('Documents/Filed/Cabinet');
+});
+
 test('split review cannot confirm a late answer or a stale source token', async ({ page }) => {
   test.skip(process.platform !== 'darwin', 'local move selections require macOS');
   const { pane, root, left, l, r } = await sortingFixture(page, true);
@@ -488,9 +539,8 @@ test('split phone move reports partial success and offers the destination for th
   const { pane, root, left, l, r } = await sortingFixture(page);
   await l('Open Filed').click();
   await l('Open Data').click();
-  await left.getByLabel('Select multiple').check();
-  await l('summary.csv').click();
-  await l('test.csv').click();
+  await left.getByRole('checkbox', { name: 'Select summary.csv', exact: true }).check();
+  await left.getByRole('checkbox', { name: 'Select test.csv', exact: true }).check();
   await r('Open Filed').click();
   await r('Open Conflict').click();
   await l('Move 2 files →').click();

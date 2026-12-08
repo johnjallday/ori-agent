@@ -446,8 +446,12 @@
   padding: 0.7rem 1rem;
   background: var(--bg-secondary);
 }
-.wf-split-pane header .wf-action {
+.wf-split-pane [data-up] {
   margin-inline-start: auto;
+  display: grid;
+  place-items: center;
+  min-width: 2.5rem;
+  min-height: 2.5rem;
 }
 .wf-split-pane [data-path] {
   width: 100%;
@@ -463,6 +467,16 @@
 .wf-split-list p {
   padding: 0.5rem;
   color: var(--text-secondary);
+}
+.wf-split-list ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.wf-split-branch {
+  margin-inline-start: 1rem;
+  padding-inline-start: 0.25rem;
+  border-inline-start: 1px solid var(--border-color);
 }
 .wf-split-row {
   display: flex;
@@ -487,6 +501,22 @@
 }
 .wf-split-row [data-pick] {
   flex: 1;
+  padding-inline: 0.25rem;
+}
+.wf-split-row [data-disclose],
+.wf-disclosure-space {
+  flex: 0 0 1.75rem;
+  justify-content: center;
+  padding: 0;
+}
+.wf-row-check {
+  display: grid;
+  place-items: center;
+  min-width: 2rem;
+  cursor: pointer;
+}
+.wf-row-check input {
+  accent-color: var(--focus-color);
 }
 .wf-split-row:hover {
   background: var(--bg-secondary);
@@ -499,13 +529,6 @@
 .wf-split-pane footer {
   margin-top: auto;
 }
-.wf-split-selection {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-.wf-split-selection label,
 .wf-split-pane [data-summary] {
   display: block;
   margin-bottom: 0.4rem;
