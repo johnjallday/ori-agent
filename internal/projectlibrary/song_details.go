@@ -191,8 +191,8 @@ func (s *Store) clearedFacts(scope Scope, state *workspace.AssistantProgramState
 	cleared := 0
 	for i := range doc.Entries {
 		for j := range doc.Entries[i].Observations {
-			if doc.Entries[i].Observations[j].Facts != nil {
-				doc.Entries[i].Observations[j].Facts = nil
+			if observed := &doc.Entries[i].Observations[j]; observed.Facts != nil || len(observed.OtherFacts) > 0 {
+				observed.Facts, observed.OtherFacts = nil, nil
 				cleared++
 			}
 		}

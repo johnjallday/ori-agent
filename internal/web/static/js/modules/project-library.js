@@ -3767,7 +3767,8 @@ export class ProjectLibraryPanel {
             entryId: row.id,
             workspaceId: row.workspace_id,
             app: app.name,
-            name: row.name
+            name: row.name,
+            words: this.projectWords()
           });
         });
     } else
@@ -4783,7 +4784,8 @@ export class ProjectLibraryPanel {
         entryId: row.id,
         workspaceId: row.workspace_id,
         app: action.app,
-        name: row.name
+        name: row.name,
+        words: this.projectWords()
       });
       this.status(outcome.text);
       // An Open that went through asks for a song's tags in the same line;

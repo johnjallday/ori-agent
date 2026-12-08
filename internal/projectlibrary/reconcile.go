@@ -169,10 +169,49 @@ func reconcileCandidates(doc *Document, scan Scan, observed Discovery, root Root
 	return result, nil
 }
 
+// keepFacts carries a prior observation's facts over to the one a listing just
+// made of the same folder, file by file: each stays only while its file is the
+// very file it was read from. A file that now dates the song takes the numbers
+// held for it as another file, and the reverse; names stay with the file they
+// were read from only while it dates the song, since no other file keeps them.
 func keepFacts(observation *Observation, prior Observation, candidate Candidate) {
-	if prior.Facts != nil && candidate.DatedFile != nil && prior.Facts.ReadFrom.sameFile(*candidate.DatedFile) &&
-		factsFile(candidate.Format, candidate.DatedFile.File) {
-		observation.Facts = prior.Facts.clone()
+	dated := candidate.DatedFile
+	if dated != nil && !factsFile(candidate.Format, dated.File) {
+		dated = nil
+	}
+	if dated != nil {
+		switch {
+		case prior.Facts != nil && prior.Facts.ReadFrom.sameFile(*dated):
+			observation.Facts = prior.Facts.clone()
+		default:
+			// Read before as one of the song's other files: the numbers are this
+			// file's, and its names are read when a consent covers them.
+			for _, other := range prior.OtherFacts {
+				if other.ReadFrom.sameFile(*dated) {
+					observation.Facts = &ObservedFacts{SongFacts: other.SongFacts, NotRead: other.NotRead, ReadFrom: other.ReadFrom}
+					break
+				}
+			}
+		}
+	}
+	for _, file := range candidate.Files {
+		if len(observation.OtherFacts) >= maxOtherFileFacts {
+			break
+		}
+		if (dated != nil && file.File == dated.File) || !factsFile(candidate.Format, file.File) {
+			continue
+		}
+		if prior.Facts != nil && prior.Facts.ReadFrom.sameFile(file) {
+			observation.OtherFacts = append(observation.OtherFacts,
+				FileFacts{SongFacts: prior.Facts.SongFacts, NotRead: prior.Facts.NotRead, ReadFrom: prior.Facts.ReadFrom})
+			continue
+		}
+		for _, other := range prior.OtherFacts {
+			if other.ReadFrom.sameFile(file) {
+				observation.OtherFacts = append(observation.OtherFacts, other)
+				break
+			}
+		}
 	}
 }
 

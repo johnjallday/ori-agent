@@ -101,7 +101,10 @@ func fillersFrom(installed []plugin.InstalledPlugin, scope Scope, sheet *homeshe
 }
 
 // fillRow is one row of a fill: an entry, the observation that dates it, and,
-// once resolved, its dated file.
+// once resolved, its dated file. An entry with several project files is still
+// one row: its dated file is read first, as the row; its other files are read
+// after every row's dated file, each standing in a call as a copy of the row
+// (Other).
 type fillRow struct {
 	EntryID        string
 	RootID         string
@@ -111,6 +114,15 @@ type fillRow struct {
 	Alternates     []string
 	SavedAt        time.Time
 	File           FactsSource
+	// Dated says the file that dates the row is to be read. Others says its
+	// other project files are; Held are those that already hold numbers, by
+	// name, which are not read again.
+	Dated, Others bool
+	Held          []string
+	// Other marks a copy of the row that stands for one of its other files:
+	// File is that file, and what it gives is kept beside the row's own facts,
+	// numbers only.
+	Other bool
 }
 
 // groups are the consent groups, of those given, this filler has a column in.
@@ -125,9 +137,10 @@ func (f filler) groups(sheet *homesheet.Declaration, of []string) []string {
 	return groups
 }
 
-// rowsToFill are the kept entries whose current dated file has no saved value
-// yet for one of the groups and whose format a filler of that group covers,
-// newest first. No folder is read.
+// rowsToFill are the kept entries with a project file that has no saved value
+// yet for one of the groups (the file that dates the entry, or, for the details
+// group, one of its other files) and whose format a filler of that group
+// covers, newest first. No folder is read.
 func rowsToFill(doc Document, inactive map[string]bool, fillers map[string]filler, sheet *homesheet.Declaration, groups []string) []fillRow {
 	roots := make(map[string]Root, len(doc.Roots))
 	for _, root := range doc.Roots {
@@ -153,12 +166,19 @@ func rowsToFill(doc Document, inactive map[string]bool, fillers map[string]fille
 		if !covered {
 			continue
 		}
-		if wanted := with.groups(sheet, groups); len(wanted) == 0 || !groupsWanted(*dated, wanted) {
+		wanted := with.groups(sheet, groups)
+		row := fillRow{EntryID: entry.ID, RootID: dated.RootID, Relative: dated.RelativeFolder,
+			FolderIdentity: dated.FileIdentity, Format: dated.Format, Alternates: slices.Clone(dated.Alternates),
+			SavedAt: dated.FileModifiedAt}
+		row.Dated = len(wanted) > 0 && groupsWanted(*dated, wanted)
+		row.Others = slices.Contains(wanted, homesheet.GroupDetails) && otherFilesWanted(*dated)
+		if !row.Dated && !row.Others {
 			continue
 		}
-		rows = append(rows, fillRow{EntryID: entry.ID, RootID: dated.RootID, Relative: dated.RelativeFolder,
-			FolderIdentity: dated.FileIdentity, Format: dated.Format, Alternates: slices.Clone(dated.Alternates),
-			SavedAt: dated.FileModifiedAt})
+		for _, held := range dated.OtherFacts {
+			row.Held = append(row.Held, held.ReadFrom.File)
+		}
+		rows = append(rows, row)
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		a, b := rows[i], rows[j]
@@ -173,21 +193,75 @@ func rowsToFill(doc Document, inactive map[string]bool, fillers map[string]fille
 	return rows
 }
 
+// otherFilesWanted says a usable, dated observation has another project file
+// with no numbers yet and room to keep them. It counts names only (no folder is
+// read): its project files less the one that dates it, against the files that
+// hold numbers. A file past the cap is never wanted.
+func otherFilesWanted(observed Observation) bool {
+	if !usableObservation(observed) || observed.FileModifiedAt.IsZero() || len(observed.OtherFacts) >= maxOtherFileFacts {
+		return false
+	}
+	files := 0
+	for _, name := range observed.Alternates {
+		if factsFile(observed.Format, name) {
+			files++
+		}
+	}
+	return files-1 > len(observed.OtherFacts)
+}
+
 // resolveRowNoGate finds a row's dated file again, by the listing's own rule in
 // the row's own folder, through the pinned walk. The caller holds the root gate.
 // false: the folder no longer holds what the listing saw.
 func resolveRowNoGate(ctx context.Context, root Root, row *fillRow) bool {
-	entries, partial, err := readPinnedDirectory(ctx, root, row.Relative, row.FolderIdentity, maxFillFolderEntries)
-	if err != nil || partial {
-		return false
-	}
-	found, ok := recognizedProject(row.Relative, row.FolderIdentity, entries)
-	if !ok || found.DatedFile == nil || found.Format != row.Format || !slices.Equal(found.Alternates, row.Alternates) ||
-		!found.FileModifiedAt.Equal(row.SavedAt) {
+	found, ok := relistRowNoGate(ctx, root, *row)
+	if !ok {
 		return false
 	}
 	row.File = *found.DatedFile
 	return true
+}
+
+// relistRowNoGate lists a row's folder again and answers only when it still
+// holds what the listing saw: the same format, the same project files and the
+// same save time, dated by a file.
+func relistRowNoGate(ctx context.Context, root Root, row fillRow) (Candidate, bool) {
+	entries, partial, err := readPinnedDirectory(ctx, root, row.Relative, row.FolderIdentity, maxFillFolderEntries)
+	if err != nil || partial {
+		return Candidate{}, false
+	}
+	found, ok := recognizedProject(row.Relative, row.FolderIdentity, entries)
+	if !ok || found.DatedFile == nil || found.Format != row.Format || !slices.Equal(found.Alternates, row.Alternates) ||
+		!found.FileModifiedAt.Equal(row.SavedAt) {
+		return Candidate{}, false
+	}
+	return found, true
+}
+
+// otherFilesNoGate are a row's other project files to read now, each as a copy
+// of the row: the listed files of its format less the one that dates it and
+// those that already hold numbers, newest saved first, as many as there is room
+// to keep. The caller holds the root gate. false: the folder no longer holds
+// what the listing saw.
+func otherFilesNoGate(ctx context.Context, root Root, row fillRow) ([]fillRow, bool) {
+	found, ok := relistRowNoGate(ctx, root, row)
+	if !ok {
+		return nil, false
+	}
+	room := maxOtherFileFacts - len(row.Held)
+	var others []fillRow
+	for _, file := range found.Files {
+		if len(others) >= room {
+			break
+		}
+		if file.File == found.DatedFile.File || slices.Contains(row.Held, file.File) || !factsFile(row.Format, file.File) {
+			continue
+		}
+		other := row
+		other.File, other.Other = file, true
+		others = append(others, other)
+	}
+	return others, true
 }
 
 type fillFileInput struct {

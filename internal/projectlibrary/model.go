@@ -162,6 +162,11 @@ type Observation struct {
 	// that covers names, its track names, markers and regions, read by a
 	// consenting Home's fact pass from the file that dates the song. Nil: not read.
 	Facts *ObservedFacts `json:"facts,omitempty"`
+	// OtherFacts are the same three numbers for the song's other project files
+	// of its format, each with the exact file it came from: a song with several
+	// project files is read file by file, not only the one that dates it. Names
+	// are never kept for these. At most maxOtherFileFacts, one for a file.
+	OtherFacts []FileFacts `json:"other_facts,omitempty"`
 	// MovedFrom says where this song was recorded before the scan that found
 	// its folder here (a relink, library-upkeep FR8). Nil: it did not move, or
 	// the observation was stored before relinks existed.
@@ -216,29 +221,66 @@ type FactsSource struct {
 	ModifiedAt time.Time `json:"modified_at"`
 }
 
+// FileFacts are the three numbers of one project file that does not date its
+// song, and the exact file they came from. NotRead is why the file gave none,
+// as in ObservedFacts.
+type FileFacts struct {
+	SongFacts
+	NotRead  string      `json:"not_read,omitempty"`
+	ReadFrom FactsSource `json:"read_from"`
+}
+
+// maxOtherFileFacts is how many of a song's other project files keep facts.
+const maxOtherFileFacts = 31
+
 // Facts are valid only for a project file of the observation's format, one of
 // the observation's listed files of that format.
 func (f *ObservedFacts) valid(o Observation) bool {
-	source := f.ReadFrom
-	// Only a file that was too large to read may be larger than the read cap.
-	sizeOK := source.Size >= 0 && (source.Size <= maxSongFileBytes || f.NotRead == NotReadTooLarge)
-	return f.SongFacts.valid() && f.notReadValid() && f.Names.valid() &&
-		source.File != "" && filepath.Base(source.File) == source.File && validText(source.File, 240) &&
-		factsFile(o.Format, source.File) && slices.Contains(o.Alternates, source.File) &&
-		source.Identity != "" && validText(source.Identity, 160) &&
-		sizeOK && !source.ModifiedAt.IsZero()
+	return f.SongFacts.valid() && notReadValid(f.NotRead, f.empty() && f.Names == nil) && f.Names.valid() &&
+		f.ReadFrom.validOn(o, f.NotRead)
+}
+
+// validOn says a source names one of the observation's listed files of its
+// format, by the listing's own values. Only a file that was too large to read
+// may be larger than the read cap.
+func (s FactsSource) validOn(o Observation, notRead string) bool {
+	sizeOK := s.Size >= 0 && (s.Size <= maxSongFileBytes || notRead == NotReadTooLarge)
+	return s.File != "" && filepath.Base(s.File) == s.File && validText(s.File, 240) &&
+		factsFile(o.Format, s.File) && slices.Contains(o.Alternates, s.File) &&
+		s.Identity != "" && validText(s.Identity, 160) &&
+		sizeOK && !s.ModifiedAt.IsZero()
 }
 
 // notReadValid: NotRead is empty or one of the two reasons, and a file that was
-// not read holds no numbers and no names.
-func (f *ObservedFacts) notReadValid() bool {
-	switch f.NotRead {
+// not read holds nothing (holdsNothing).
+func notReadValid(notRead string, holdsNothing bool) bool {
+	switch notRead {
 	case "":
 		return true
 	case NotReadTooLarge, NotReadUnreadable:
-		return f.empty() && f.Names == nil
+		return holdsNothing
 	}
 	return false
+}
+
+// otherFactsValid: each is a listed file's, no file twice, none the file the
+// song's own facts came from, and no more than the cap.
+func (o Observation) otherFactsValid() bool {
+	if len(o.OtherFacts) > maxOtherFileFacts {
+		return false
+	}
+	seen := make(map[string]bool, len(o.OtherFacts)+1)
+	if o.Facts != nil {
+		seen[o.Facts.ReadFrom.File] = true
+	}
+	for _, facts := range o.OtherFacts {
+		if seen[facts.ReadFrom.File] || !facts.valid() || !notReadValid(facts.NotRead, facts.empty()) ||
+			!facts.ReadFrom.validOn(o, facts.NotRead) {
+			return false
+		}
+		seen[facts.ReadFrom.File] = true
+	}
+	return true
 }
 
 func (s FactsSource) sameFile(other FactsSource) bool {
@@ -560,7 +602,7 @@ func (d Document) valid(scope Scope) bool {
 		for _, o := range e.Observations {
 			if !roots[o.RootID] || seenRoots[o.RootID] || !validRelative(o.RelativeFolder) ||
 				o.FileIdentity == "" || !validText(o.FileIdentity, 160) || o.ScanID == "" || o.ScannedAt.IsZero() ||
-				len(o.Alternates) > 64 || (o.Facts != nil && !o.Facts.valid(o)) ||
+				len(o.Alternates) > 64 || (o.Facts != nil && !o.Facts.valid(o)) || !o.otherFactsValid() ||
 				(o.MovedFrom != nil && !o.MovedFrom.valid(o)) {
 				return false
 			}

@@ -770,9 +770,13 @@ func (j *fillJob) failures() []FillFailure {
 }
 
 // fill resolves, calls, checks and saves rows, in batches of one fed folder and
-// one format. A batch whose call fails does not stop the others.
-func (j *fillJob) fill(ctx context.Context, rows []fillRow) {
+// one format. A batch whose call fails does not stop the others. Every row's
+// dated file is read first; the rows' other project files follow.
+func (j *fillJob) fill(ctx context.Context, all []fillRow) {
 	var unsaved []rowRead
+	// speaks says a read decides its row's outcome: the dated file's own read
+	// does, and so does another file's when the row has no dated file to read.
+	speaks := func(read rowRead) bool { return !read.Other || !read.Dated }
 	save := func() {
 		if len(unsaved) == 0 {
 			return
@@ -785,7 +789,9 @@ func (j *fillJob) fill(ctx context.Context, rows []fillRow) {
 		}
 		if err != nil {
 			for _, read := range unsaved {
-				j.status[read.EntryID] = RowFailed
+				if speaks(read) {
+					j.status[read.EntryID] = RowFailed
+				}
 			}
 			if !j.consented() {
 				j.halt(FillCanceled, FillDetailsOff)
@@ -803,6 +809,12 @@ func (j *fillJob) fill(ctx context.Context, rows []fillRow) {
 	if _, reason := j.runner.host.Assistant(j.scope.HomeID, j.plan.team); reason != "" {
 		j.halt(FillNeedsOwner, reason)
 		return
+	}
+	rows := make([]fillRow, 0, len(all))
+	for _, row := range all {
+		if row.Dated {
+			rows = append(rows, row)
+		}
 	}
 	for len(rows) > 0 && j.stopState == "" {
 		if ctx.Err() != nil {
@@ -862,13 +874,284 @@ func (j *fillJob) fill(ctx context.Context, rows []fillRow) {
 			save()
 		}
 	}
+	if j.stopState == "" {
+		j.fillOthers(ctx, all, func(read rowRead) {
+			unsaved = append(unsaved, read)
+			if len(unsaved) >= fillSaveEvery {
+				save()
+			}
+		})
+	}
 	if j.stopState != FillCanceled {
 		save()
 	}
 	// A canceled fill keeps nothing it has not saved.
 	for _, read := range unsaved {
-		delete(j.status, read.EntryID)
+		if speaks(read) {
+			delete(j.status, read.EntryID)
+		}
 	}
+}
+
+// othersDue says a row's other project files are read now: its dated file was
+// read, or recorded as not readable, in this fill, or it has none to read.
+func (j *fillJob) othersDue(row fillRow) bool {
+	if !row.Others {
+		return false
+	}
+	if !row.Dated {
+		return true
+	}
+	switch j.status[row.EntryID] {
+	case rowFilled, rowEmpty, RowTooLarge, RowUnreadable:
+		return true
+	}
+	return false
+}
+
+// fillOthers reads the rows' other project files, after every row's dated
+// file: the newest saved first, the details columns only, numbers with no
+// names. keep takes each read to be saved beside its row's own facts.
+// It never changes the outcome of a row whose dated file was read in this fill:
+// a file of such a row that fails or changes is left for the next fill. A row
+// with only other files to read ends as filled, changed or failed by them, or
+// is left when the fill's size limit is reached first.
+func (j *fillJob) fillOthers(ctx context.Context, rows []fillRow, keep func(rowRead)) {
+	run := otherRun{queued: map[string]int{}, worst: map[string]string{}}
+	full := false
+	for (run.index < len(rows) || len(run.queue) > 0) && j.stopState == "" && !full {
+		if ctx.Err() != nil {
+			j.noteContext(ctx)
+			break
+		}
+		outcomes, format, called, err := j.batchOthers(ctx, rows, &run)
+		switch {
+		case errors.Is(err, errFillBytes):
+			// Every row's own file was read within the fill's size limit; the
+			// other files it has no room for are left for the next fill.
+			full = true
+		case errors.Is(err, errFillAuthority):
+			// An off consent cancels the fill; a fed folder that went away only
+			// loses its files, which batchOthers has dropped.
+			if !j.consented() {
+				j.halt(FillCanceled, FillDetailsOff)
+			}
+			continue
+		case err != nil && ctx.Err() != nil:
+			j.noteContext(ctx)
+			continue
+		case err != nil && !j.fillerStands(format):
+			j.halt(FillStopped, FillPluginFailed)
+			continue
+		case err != nil:
+			j.callsFailed++
+			if errors.Is(err, plugin.ErrSheetFillUnavailable) && j.callsOK == 0 {
+				j.halt(FillStopped, FillPluginFailed)
+			}
+		case called:
+			j.callsOK++
+		}
+		for _, outcome := range outcomes {
+			run.note(outcome.row, outcome.reason)
+			if outcome.read != nil {
+				keep(*outcome.read)
+			}
+		}
+	}
+	// A row with no dated file to read is spoken for by its other files. One a
+	// save has already marked keeps that mark.
+	for _, row := range rows {
+		id := row.EntryID
+		if row.Dated || !run.seen(id) || j.status[id] != "" {
+			continue
+		}
+		switch {
+		case run.worst[id] != "":
+			j.status[id] = run.worst[id]
+		case run.queued[id] == 0:
+			j.status[id] = rowFilled
+		}
+	}
+	if !full {
+		return
+	}
+	// The size limit was reached. Rows whose dated file this fill read are
+	// counted already, so the pass just ends; a row that had only other files to
+	// read and still has some is left, and the fill says the limit stopped it.
+	for _, row := range rows {
+		if !row.Dated && j.status[row.EntryID] == "" {
+			j.halt(FillStopped, FillTimeLimit)
+			return
+		}
+	}
+}
+
+// otherRun is where one pass over the rows' other files has got to: the next
+// row to list, the listed files not called yet (all of one fed folder and
+// format), how many of each row's files are still waiting, and, for a row with
+// no dated file to read, the worst that happened to its files.
+type otherRun struct {
+	index  int
+	queue  []fillRow
+	queued map[string]int
+	worst  map[string]string
+}
+
+// see marks a row as reached by this pass; seen says it was.
+func (r *otherRun) see(id string) {
+	if !r.seen(id) {
+		r.queued[id] = 0
+	}
+}
+
+func (r *otherRun) seen(id string) bool { _, seen := r.queued[id]; return seen }
+
+// note records what happened to one file of a row that has no dated file to
+// read: a failure outranks a change.
+func (r *otherRun) note(row fillRow, reason string) {
+	if row.Dated {
+		return
+	}
+	if reason == RowFailed || (reason == RowChanged && r.worst[row.EntryID] != RowFailed) {
+		r.worst[row.EntryID] = reason
+	}
+}
+
+// take removes the first n files from the queue.
+func (r *otherRun) take(n int) {
+	for _, file := range r.queue[:n] {
+		r.queued[file.EntryID]--
+	}
+	r.queue = r.queue[n:]
+}
+
+// batchOthers reads the next other files of one fed folder and one format under
+// its gate: it lists the next rows' folders again until a call is full, then
+// makes one call. A file too large for a call is recorded without one. format is
+// the format it worked on. err with outcomes: those files were decided before
+// the call failed.
+func (j *fillJob) batchOthers(ctx context.Context, rows []fillRow, run *otherRun) (outcomes []rowOutcome, format string, called bool, err error) {
+	for len(run.queue) == 0 && run.index < len(rows) && !j.othersDue(rows[run.index]) {
+		run.index++
+	}
+	var first fillRow
+	switch {
+	case len(run.queue) > 0:
+		first = run.queue[0]
+	case run.index < len(rows):
+		first = rows[run.index]
+	default:
+		return nil, "", false, nil
+	}
+	with := j.plan.fillers[first.Format]
+	columns := j.detailColumnsOf(with)
+	// dropGroup leaves every remaining file and row of this fed folder (and, with
+	// format, of this format only) unread.
+	dropGroup := func(reason string, formatOnly bool) {
+		same := func(row fillRow) bool {
+			return row.RootID == first.RootID && (!formatOnly || row.Format == first.Format)
+		}
+		for _, file := range run.queue {
+			run.note(file, reason)
+		}
+		run.take(len(run.queue))
+		for run.index < len(rows) && same(rows[run.index]) {
+			if row := rows[run.index]; j.othersDue(row) {
+				run.see(row.EntryID)
+				run.note(row, reason)
+			}
+			run.index++
+		}
+	}
+	if len(columns) == 0 {
+		dropGroup("", true) // This filler gives no number for another file.
+		return nil, first.Format, false, nil
+	}
+	gate := rootAccessGate(j.scope)
+	gate.RLock()
+	defer gate.RUnlock()
+	root, _, rootErr := j.runner.roots.verifyConnectedRootStateNoGate(j.scope, first.RootID)
+	if rootErr != nil || !j.runner.roots.fillAuthorityNoGate(j.scope, root, j.plan.grant) {
+		dropGroup(RowChanged, false)
+		return nil, first.Format, false, errFillAuthority
+	}
+	for len(run.queue) < with.batch && run.index < len(rows) {
+		row := rows[run.index]
+		if row.RootID != first.RootID || row.Format != first.Format {
+			break
+		}
+		run.index++
+		if !j.othersDue(row) {
+			continue
+		}
+		run.see(row.EntryID)
+		if !row.Dated {
+			delete(j.status, row.EntryID) // Tried again: its files speak for it afresh.
+		}
+		others, ok := otherFilesNoGate(ctx, root, row)
+		if !ok {
+			if ctx.Err() != nil {
+				return nil, first.Format, false, ctx.Err()
+			}
+			run.note(row, RowChanged)
+			continue
+		}
+		run.queue = append(run.queue, others...)
+		run.queued[row.EntryID] += len(others)
+	}
+	var ready []fillRow
+	var size int64
+	taken := 0
+	for ; taken < len(run.queue) && len(ready) < with.batch; taken++ {
+		file := run.queue[taken]
+		if file.File.Size > maxFillFileBytes {
+			outcomes = append(outcomes, rowOutcome{row: file, reason: RowTooLarge, read: &rowRead{fillRow: file, NotRead: RowTooLarge}})
+			continue
+		}
+		if len(ready) > 0 && size+file.File.Size > maxFillCallBytes {
+			break
+		}
+		if j.bytes+size+file.File.Size > maxFillBytes {
+			if len(ready) == 0 {
+				run.take(taken)
+				return outcomes, first.Format, false, errFillBytes
+			}
+			break
+		}
+		size += file.File.Size
+		ready = append(ready, file)
+	}
+	run.take(taken)
+	if len(ready) == 0 {
+		return outcomes, first.Format, false, nil
+	}
+	j.bytes += size
+	filled, callErr := fillBatch(ctx, root, ready, with, j.plan.sheet, columns, j.plan.grant, j.runner.host.Call)
+	if callErr != nil {
+		for _, file := range ready {
+			run.note(file, RowFailed)
+		}
+		return outcomes, first.Format, true, callErr
+	}
+	if !j.runner.roots.fillAuthorityNoGate(j.scope, root, j.plan.grant) {
+		for _, file := range ready {
+			run.note(file, RowChanged)
+		}
+		return nil, first.Format, true, errFillAuthority
+	}
+	return append(outcomes, filled...), first.Format, true, nil
+}
+
+// detailColumnsOf are the requested details columns this filler fills: what is
+// asked of a row's other files, whose names are never read.
+func (j *fillJob) detailColumnsOf(with filler) []string {
+	var columns []string
+	for _, id := range j.columnsOf(with) {
+		if column, declared := j.plan.sheet.Column(id); declared && column.ConsentGroup == homesheet.GroupDetails {
+			columns = append(columns, id)
+		}
+	}
+	return columns
 }
 
 func (j *fillJob) report(attempted []fillRow) {

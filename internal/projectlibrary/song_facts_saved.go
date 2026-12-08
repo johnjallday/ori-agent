@@ -33,6 +33,9 @@ type songFactsRead struct {
 	// it is recorded, with the file's identity, so the same unchanged file is not
 	// read again.
 	NotRead string `json:"not_read,omitempty"`
+	// Other says the file is one of the song's other project files, not the one
+	// that dates it: its numbers are kept beside the song's own, without names.
+	Other bool `json:"other,omitempty"`
 }
 
 // songFactsGrant is what the Home's consent lets a fill read right now: the
@@ -83,6 +86,39 @@ func songFactsName(target songFactsTarget) string {
 func factsCanAttach(o Observation, file FactsSource) bool {
 	return factsFile(o.Format, file.File) && (o.Availability == "available" || o.Availability == "ambiguous") &&
 		slices.Contains(o.Alternates, file.File) && o.FileModifiedAt.Equal(file.ModifiedAt)
+}
+
+// otherFactsCanAttach says numbers read from file belong beside this
+// observation's own: a usable source of a facts-declaring format whose listing
+// named that file, saved no later than the file that dates the song, and not the
+// file the song's own facts came from.
+func otherFactsCanAttach(o Observation, file FactsSource) bool {
+	return factsFile(o.Format, file.File) && (o.Availability == "available" || o.Availability == "ambiguous") &&
+		slices.Contains(o.Alternates, file.File) && !o.FileModifiedAt.IsZero() && !file.ModifiedAt.After(o.FileModifiedAt) &&
+		(o.Facts == nil || o.Facts.ReadFrom.File != file.File)
+}
+
+// keepOtherFacts puts one other file's read beside the observation's own facts
+// and says whether it changed anything. The same file's record stays as it is;
+// an older record of that name is replaced; a new name is kept while there is
+// room.
+func keepOtherFacts(o *Observation, read songFactsRead) bool {
+	kept := FileFacts{SongFacts: read.Facts, NotRead: read.NotRead, ReadFrom: read.File}
+	for i, held := range o.OtherFacts {
+		if held.ReadFrom.File != read.File.File {
+			continue
+		}
+		if held.ReadFrom.sameFile(read.File) {
+			return false
+		}
+		o.OtherFacts[i] = kept
+		return true
+	}
+	if len(o.OtherFacts) >= maxOtherFileFacts {
+		return false
+	}
+	o.OtherFacts = append(o.OtherFacts, kept)
+	return true
 }
 
 // songFactsAuthorityNoGate is the read's authority: the root is still the

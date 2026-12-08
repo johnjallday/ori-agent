@@ -21,10 +21,15 @@ var (
 )
 
 // AppFile is one project file the owner can open in the project's app: its
-// name inside the project's own folder and when it was last saved.
+// name inside the project's own folder and when it was last saved. Facts are
+// the numbers the Home holds for that very file (same name, size and save
+// time), when its details are on: what tells one version of a song from
+// another.
 type AppFile struct {
-	Name    string    `json:"name"`
-	SavedAt time.Time `json:"saved_at"`
+	Name    string     `json:"name"`
+	SavedAt time.Time  `json:"saved_at"`
+	Facts   *SongFacts `json:"facts,omitempty"`
+	size    int64
 }
 
 // AppFileChoice is ResolveLinkedAppFile's answer for a project whose folder
@@ -94,9 +99,39 @@ func (s *Store) ResolveLinkedAppFile(scope Scope, entryID, expectedWorkspace, se
 		return filepath.Join(ref.Path, selected), nil
 	}
 	if len(files) > 1 {
+		if detailsOn(state) {
+			for i := range files {
+				files[i].Facts = heldFileFacts(*entry, files[i])
+			}
+		}
 		return "", &AppFileChoice{Files: files}
 	}
 	return filepath.Join(ref.Path, file), nil
+}
+
+// heldFileFacts are the numbers an entry holds for a listed file: read from a
+// file of that name, size and save time in one of its usable sources. Nil when
+// none is held or the file gave none.
+func heldFileFacts(entry Entry, file AppFile) *SongFacts {
+	same := func(source FactsSource) bool {
+		return source.File == file.Name && source.Size == file.size && source.ModifiedAt.Equal(file.SavedAt)
+	}
+	for _, observed := range entry.Observations {
+		if !usableObservation(observed) {
+			continue
+		}
+		if observed.Facts != nil && same(observed.Facts.ReadFrom) && !observed.Facts.empty() {
+			facts := observed.Facts.SongFacts
+			return &facts
+		}
+		for _, other := range observed.OtherFacts {
+			if same(other.ReadFrom) && !other.empty() {
+				facts := other.SongFacts
+				return &facts
+			}
+		}
+	}
+	return nil
 }
 
 // appFilesBeside lists the app's project files directly inside the attached
@@ -112,7 +147,7 @@ func appFilesBeside(folder, attached, directoryID string, app folderdigest.Proje
 	}
 	files, present := make([]AppFile, 0, len(listed)+1), false
 	for _, file := range listed {
-		files = append(files, AppFile{Name: file.Name, SavedAt: file.ModifiedAt})
+		files = append(files, AppFile{Name: file.Name, SavedAt: file.ModifiedAt, size: file.Size})
 		present = present || file.Name == attached
 	}
 	if !present {
