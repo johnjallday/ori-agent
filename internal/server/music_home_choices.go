@@ -95,6 +95,20 @@ func homeChoiceRefusal(line string) error {
 	return &folderagent.Refusal{Code: "home_review_required", Message: line, Status: 409}
 }
 
+// activeTicketRefusal names the ticket that keeps the workspace from being
+// converted, from workspace.OpenTicket's answer.
+func activeTicketRefusal(title string, waiting, open bool) string {
+	title = strings.TrimSpace(title)
+	if !open || title == "" {
+		return "Finish or stop the running or waiting ticket before converting this workspace."
+	}
+	state := "is running"
+	if waiting {
+		state = "is waiting for your choice"
+	}
+	return "The ticket “" + title + "” " + state + ". Finish or stop it before converting this workspace."
+}
+
 // Setup opens the Map; the persisted workspace reference keeps its canonical URL.
 func musicHomeSetupRoute(slug string) string {
 	if route := workspaceRoute(slug); route != "" {
@@ -176,7 +190,7 @@ func (c *musicHomeChoices) intent(ctx context.Context, owner string, key foldera
 	}
 	if err = workspace.ReviewHomeDisconnect(ws, p.Target, own); err != nil {
 		if errors.Is(err, workspace.ErrPromoteActiveWork) {
-			return p, nil, homeChoiceRefusal("Finish or stop the running or waiting ticket before converting this workspace.")
+			return p, nil, homeChoiceRefusal(activeTicketRefusal(workspace.OpenTicket(ws)))
 		}
 		return p, nil, homeChoiceRefusal(err.Error())
 	}
@@ -259,12 +273,40 @@ func (c *musicHomeChoices) installedHomeTemplate(pin workspace.AssistantProgramH
 	return found, nil
 }
 
-func (c *musicHomeChoices) Review(ctx context.Context, owner string, key folderagent.RecordKey) (folderagenthttp.HomeChoice, error) {
-	var v folderagenthttp.HomeChoice
+// Draw is the card's own first request, made as it is drawn: it must cost
+// nothing. A new Base's review already writes nothing; adding the folder to an
+// existing Base reviews library steps that write receipts, so the drawn card
+// only invites that review ("Review adding folder") and Review runs it.
+func (c *musicHomeChoices) Draw(ctx context.Context, owner string, key folderagent.RecordKey) (folderagenthttp.HomeChoice, error) {
 	p, decl, err := c.intent(ctx, owner, key)
 	if err != nil {
-		return v, err
+		return folderagenthttp.HomeChoice{}, err
 	}
+	switch p.Action {
+	case "initialize", "connect", "open":
+		return folderagenthttp.HomeChoice{
+			Title: "Add this folder to your Music Production Base?",
+			Lines: []string{
+				"Review adding " + p.Folder + " to your existing Base. This workspace stays here with its manager.",
+				"Your music files stay where they are.",
+			},
+			Action: "Review adding folder", Existing: true,
+		}, nil
+	}
+	return c.review(ctx, owner, key, p, decl)
+}
+
+func (c *musicHomeChoices) Review(ctx context.Context, owner string, key folderagent.RecordKey) (folderagenthttp.HomeChoice, error) {
+	p, decl, err := c.intent(ctx, owner, key)
+	if err != nil {
+		return folderagenthttp.HomeChoice{}, err
+	}
+	return c.review(ctx, owner, key, p, decl)
+}
+
+func (c *musicHomeChoices) review(ctx context.Context, owner string, key folderagent.RecordKey, p musicHomeIntent, decl *projecttemplates.AssistantProgramHome) (folderagenthttp.HomeChoice, error) {
+	var v folderagenthttp.HomeChoice
+	var err error
 	v.Title = "Review Base setup"
 	r := musicHomeReview{musicHomeIntent: p, expires: time.Now().Add(10 * time.Minute)}
 	h := c.b.sessionHandler

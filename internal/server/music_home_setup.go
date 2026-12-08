@@ -251,7 +251,7 @@ func (c *musicHomeChoices) press(ctx context.Context, owner string, key folderag
 			return folderagenthttp.HomeChoice{Route: musicHomeSetupRoute(ws.FolderSlug)}, nil
 		}
 	}
-	p, decl, err := c.intent(ctx, owner, key)
+	p, _, err := c.intent(ctx, owner, key)
 	if err != nil {
 		return v, err
 	}
@@ -272,7 +272,7 @@ func (c *musicHomeChoices) press(ctx context.Context, owner string, key folderag
 		if confirm.Digest != p.setupDigest() {
 			return v, homeChoiceRefusal("The workspace, its folder, team or plugin changed since this review. Nothing was set up. Review Base setup again.")
 		}
-		return c.setUp(ctx, owner, key, p, decl, receipt)
+		return c.setUp(ctx, owner, key, p, receipt)
 	}
 	return v, homeChoiceRefusal("This workspace changed since the review. Nothing was set up. Review Base setup again.")
 }
@@ -326,7 +326,7 @@ func pluginStepFailed(preview personalassistanthttp.FolderHomeProviderPreview) s
 
 // setUp runs the press's steps in order. A step that fails stops the steps
 // after it; none undoes the steps before it.
-func (c *musicHomeChoices) setUp(ctx context.Context, owner string, key folderagent.RecordKey, p musicHomeIntent, decl *projecttemplates.AssistantProgramHome, receipt string) (folderagenthttp.HomeChoice, error) {
+func (c *musicHomeChoices) setUp(ctx context.Context, owner string, key folderagent.RecordKey, p musicHomeIntent, receipt string) (folderagenthttp.HomeChoice, error) {
 	var v folderagenthttp.HomeChoice
 	b := c.b
 	done := ""

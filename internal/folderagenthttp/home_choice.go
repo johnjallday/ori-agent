@@ -49,6 +49,10 @@ type HomeChoice struct {
 	// Plan is the one-press set-up the card draws: every step the press runs,
 	// in order, and the change it makes. Nil for every other review.
 	Plan *HomeSetupPlan `json:"plan,omitempty"`
+	// Existing marks the drawn card for a folder whose Base already exists: it
+	// only invites the review that adds the folder, which writes; Action names
+	// that review and nothing is confirmed from it.
+	Existing bool `json:"existing,omitempty"`
 }
 
 // HomeSetupPlan is one press of Set up Base, as the press will run it.
@@ -123,6 +127,9 @@ type HomeConfirm struct {
 
 type HomeChoices interface {
 	Review(context.Context, string, folderagent.RecordKey) (HomeChoice, error)
+	// Draw is the card's own first request, made as it is drawn; it writes
+	// nothing.
+	Draw(context.Context, string, folderagent.RecordKey) (HomeChoice, error)
 	Confirm(context.Context, string, folderagent.RecordKey, HomeConfirm) (HomeChoice, error)
 }
 
@@ -166,6 +173,12 @@ func (h *Handler) HomeChoice(w http.ResponseWriter, r *http.Request) {
 	var result HomeChoice
 	var err error
 	switch r.PathValue("decision") {
+	case "draw":
+		if req.Token != "" || req.Digest != "" || req.Provider != "" || req.Model != "" {
+			fail(w, 400, "Review does not accept a confirmation")
+			return
+		}
+		result, err = h.homeChoices.Draw(r.Context(), owner, key(r))
 	case "review":
 		if req.Token != "" || req.Digest != "" || req.Provider != "" || req.Model != "" {
 			fail(w, 400, "Review does not accept a confirmation")

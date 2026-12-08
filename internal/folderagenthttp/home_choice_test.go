@@ -13,6 +13,7 @@ import (
 type choiceProbe struct {
 	key     folderagent.RecordKey
 	calls   int
+	drawn   int
 	confirm HomeConfirm
 }
 
@@ -23,6 +24,10 @@ func (p *choiceProbe) Review(_ context.Context, owner string, key folderagent.Re
 }
 func (p *choiceProbe) Confirm(ctx context.Context, owner string, key folderagent.RecordKey, confirm HomeConfirm) (HomeChoice, error) {
 	p.confirm = confirm
+	return p.Review(ctx, owner, key)
+}
+func (p *choiceProbe) Draw(ctx context.Context, owner string, key folderagent.RecordKey) (HomeChoice, error) {
+	p.drawn++
 	return p.Review(ctx, owner, key)
 }
 
@@ -51,6 +56,28 @@ func TestHomeChoiceConfirmCarriesThePickedModel(t *testing.T) {
 		}
 		if tc.status == 200 && (p.confirm != HomeConfirm{Token: token, Provider: "claude", Model: "claude-sonnet-5-5"}) {
 			t.Fatalf("confirm = %+v", p.confirm)
+		}
+	}
+}
+
+// The card's own first request is a draw: it takes no confirmation and goes to
+// Draw, never to Review or Confirm.
+func TestHomeChoiceDrawIsItsOwnDecision(t *testing.T) {
+	for _, tc := range []struct {
+		body   string
+		status int
+	}{{`{}`, 200}, {`{"plan_digest":"` + strings.Repeat("ab", 32) + `"}`, 400}, {`{"review_token":"0f2e4c1a-9b8d-4e7f-a6c5-1d2e3f4a5b6c"}`, 400}} {
+		p := &choiceProbe{}
+		h := handler()
+		h.SetHomeChoices(p)
+		req := httptest.NewRequest(http.MethodPost, "http://localhost/folder-agent/ws/music-home/draw", strings.NewReader(tc.body))
+		req.SetPathValue("workspaceID", "ws")
+		req.SetPathValue("decision", "draw")
+		req.Header.Set("Origin", "http://localhost")
+		resp := httptest.NewRecorder()
+		h.HomeChoice(resp, req)
+		if resp.Code != tc.status || (p.drawn == 1) != (tc.status == 200) || (p.confirm != HomeConfirm{}) {
+			t.Fatalf("%s: %d, drawn %d", tc.body, resp.Code, p.drawn)
 		}
 	}
 }

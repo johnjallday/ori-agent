@@ -3264,10 +3264,13 @@ function renderMusicBaseCard(card, view, doc, options) {
   // One decision: a review (empty body) or a confirmation (a held review's
   // token, or a drawn plan's digest). focus is false only for the review the
   // card asks for by itself, so drawing it never moves the reader's focus.
-  const decide = async (body, focus = true) => {
+  // The card's own first request is a draw: it writes nothing, so for a
+  // folder whose Base already exists it only invites the review.
+  const decide = async (body, focus = true, draw = false) => {
     const confirming = Boolean(body.review_token || body.plan_digest);
+    const decision = confirming ? 'confirm' : draw ? 'draw' : 'review';
     const { ok, payload } = await post(
-      `${folderRecordBase(view.workspaceID, view.link)}/music-home/${confirming ? 'confirm' : 'review'}`,
+      `${folderRecordBase(view.workspaceID, view.link)}/music-home/${decision}`,
       body,
       fetchImpl
     );
@@ -3377,6 +3380,9 @@ function renderMusicBaseCard(card, view, doc, options) {
       link.href = payload.settings;
       actions.append(link);
     }
+    // A folder whose Base already exists: the drawn card only invites the
+    // review that adds it, which is asked for by this press.
+    if (payload.existing && payload.action) button(payload.action, () => decide({}), true);
     const asksModel = Boolean(payload.models?.length);
     if (payload.action && (payload.token || payload.digest)) {
       const confirmButton = button(
@@ -3451,7 +3457,7 @@ function renderMusicBaseCard(card, view, doc, options) {
   card.dataset.baseSetup = 'reading';
   copy.append(el(doc, 'p', 'folder-agent-card__note', 'Reading what set-up would change…'));
   groupButton();
-  decide({}, false).catch(failure => stopped(failure, false));
+  decide({}, false, true).catch(failure => stopped(failure, false));
   return card;
 }
 

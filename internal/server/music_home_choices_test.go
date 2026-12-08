@@ -58,6 +58,23 @@ func TestMusicModelStepAsksBeforeAnythingIsInstalled(t *testing.T) {
 	}
 }
 
+// The refusal in place of the button names the ticket that holds it up.
+func TestActiveTicketRefusalNamesTheTicket(t *testing.T) {
+	for _, tc := range []struct {
+		title         string
+		waiting, open bool
+		want          string
+	}{
+		{"Check the drum take", false, true, "The ticket “Check the drum take” is running. Finish or stop it before converting this workspace."},
+		{"Pick a mix", true, true, "The ticket “Pick a mix” is waiting for your choice. Finish or stop it before converting this workspace."},
+		{"", false, true, "Finish or stop the running or waiting ticket before converting this workspace."},
+	} {
+		if got := activeTicketRefusal(tc.title, tc.waiting, tc.open); got != tc.want {
+			t.Fatalf("refusal = %q, want %q", got, tc.want)
+		}
+	}
+}
+
 func TestPluginReadyNoticeSaysWhatTheInstallDid(t *testing.T) {
 	for _, tc := range []struct {
 		preview personalassistanthttp.FolderHomeProviderPreview

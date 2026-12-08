@@ -214,7 +214,7 @@ test('the report card is the review: it draws the plan by itself and Not now cha
   assert.equal(buttonOf(card, 'Start setup'), undefined);
   assert.equal(card.dataset.baseSetup, 'reading');
   await flush();
-  assert.deepEqual(calls, [['review', {}]]);
+  assert.deepEqual(calls, [['draw', {}]]);
   assert.equal(card.dataset.baseSetup, 'plan');
   assert.equal(text(card, 'h3'), 'Turn this workspace into your Music Production Base?');
   const steps = card.querySelector('ol');
@@ -226,7 +226,7 @@ test('the report card is the review: it draws the plan by itself and Not now cha
   assert.ok(!card.all().some(n => /Your manager leads/.test(n.textContent)));
   assert.deepEqual(buttonsOf(card).slice(0, 2), ['Set up Base', 'Not now']);
   await buttonOf(card, 'Not now').listeners.click();
-  assert.deepEqual(calls, [['review', {}]], 'Not now sends nothing');
+  assert.deepEqual(calls, [['draw', {}]], 'Not now sends nothing');
   assert.equal(text(card, 'p'), 'No changes made. You can review Base setup later.');
   // Drawn again by its host, the declined card stays declined.
   const again = renderFolderAgentReport(view, doc, { fetchImpl });
@@ -243,7 +243,7 @@ test('one press confirms the drawn plan by its digest and opens the Base', async
   const fetchImpl = async (url, options) => {
     const body = JSON.parse(options.body);
     calls.push([url.split('/').pop(), body]);
-    const payload = url.endsWith('/review')
+    const payload = /\/(review|draw)$/.test(url)
       ? basePlan()
       : { title: '', lines: [], route: '/workspaces/ori-music-demo?mode=map' };
     return { ok: true, json: async () => payload };
@@ -254,7 +254,7 @@ test('one press confirms the drawn plan by its digest and opens the Base', async
   await flush();
   await buttonOf(card, 'Set up Base').listeners.click();
   assert.deepEqual(calls, [
-    ['review', {}],
+    ['draw', {}],
     ['confirm', { plan_digest: 'a'.repeat(64) }]
   ]);
   assert.deepEqual(assigned, ['/workspaces/ori-music-demo?mode=map']);
@@ -265,7 +265,7 @@ test('a press that stopped after the conversion says where, and opens the Base o
   const fetchImpl = async url => ({
     ok: true,
     json: async () =>
-      url.endsWith('/review')
+      /\/(review|draw)$/.test(url)
         ? basePlan()
         : {
             title: '',
@@ -303,7 +303,7 @@ test('the plugin step shows its permissions before the press; a failed press ret
   const calls = [];
   const fetchImpl = async (url, options) => {
     calls.push([url.split('/').pop(), JSON.parse(options.body)]);
-    const ok = url.endsWith('/review');
+    const ok = /\/(review|draw)$/.test(url);
     return {
       ok,
       json: async () =>
@@ -348,7 +348,7 @@ test('the plugin step shows its permissions before the press; a failed press ret
   assert.equal(buttonOf(card, 'Set up Base'), undefined, 'a press is never resent');
   await buttonOf(card, 'Review again').listeners.click();
   assert.deepEqual(calls, [
-    ['review', {}],
+    ['draw', {}],
     ['confirm', { plan_digest: 'a'.repeat(64) }],
     ['review', {}]
   ]);
@@ -449,6 +449,41 @@ test('the plan draws the change as the place picture: faces now and after, the f
   assert.ok(card.all().indexOf(figure) < card.all().indexOf(card.querySelector('ol')));
 });
 
+test('a folder whose Base exists: the drawn card only invites the review, which runs on the press', async () => {
+  const doc = stubDocument();
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    const decision = url.split('/').pop();
+    calls.push([decision, JSON.parse(options.body)]);
+    const payload =
+      decision === 'draw'
+        ? {
+            title: 'Add this folder to your Music Production Base?',
+            lines: ['Review adding Ori Music Demo to your existing Base.'],
+            action: 'Review adding folder',
+            existing: true
+          }
+        : {
+            title: 'Add folder to existing Base',
+            lines: ['/music/Ori Music Demo'],
+            action: 'Add folder to existing Base',
+            token: '0f2e4c1a-9b8d-4e7f-a6c5-1d2e3f4a5b6c'
+          };
+    return { ok: true, json: async () => payload };
+  };
+  const card = renderFolderAgentReport(folderAgentReportView(reported({ home_first: true })), doc, {
+    fetchImpl
+  });
+  await flush();
+  assert.deepEqual(calls, [['draw', {}]], 'drawing the card asks for nothing that writes');
+  assert.equal(text(card, 'h3'), 'Add this folder to your Music Production Base?');
+  assert.equal(card.querySelector('figure'), null);
+  await buttonOf(card, 'Review adding folder').listeners.click();
+  assert.deepEqual(calls.at(-1), ['review', {}]);
+  assert.equal(text(card, 'h3'), 'Add folder to existing Base');
+  assert.ok(buttonOf(card, 'Add folder to existing Base'));
+});
+
 test('a refusal (a running ticket) stands in place of the button', async () => {
   const doc = stubDocument();
   const fetchImpl = async () => ({
@@ -472,7 +507,7 @@ test('with no default model the card asks for one first, then shows the plan', a
   const fetchImpl = async (url, options) => {
     const body = JSON.parse(options.body);
     calls.push([url.split('/').pop(), body]);
-    const payload = url.endsWith('/review')
+    const payload = /\/(review|draw)$/.test(url)
       ? {
           title: 'Choose a model for your Base',
           lines: ["The Base's new manager runs on Ori's default model, and Ori has none yet."],
@@ -502,7 +537,7 @@ test('with no default model the card asks for one first, then shows the plan', a
   assert.equal(use.disabled, false);
   await use.listeners.click();
   assert.deepEqual(calls, [
-    ['review', {}],
+    ['draw', {}],
     ['confirm', { plan_digest: 'b'.repeat(64), provider: 'claude', model: 'claude-sonnet-5-5' }]
   ]);
   // The next review is the plan, with what the model step did said.
