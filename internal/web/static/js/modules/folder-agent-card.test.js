@@ -218,6 +218,93 @@ test('plugin confirmation shows disclosure and retries from review, never by rep
   ]);
 });
 
+test('with no default model set-up asks for one first, then shows the next review', async () => {
+  const doc = stubDocument();
+  doc.defaultView = { PluginLifecycle: { renderTrustReport: () => doc.createElement('details') } };
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    const body = JSON.parse(options.body);
+    calls.push([url.split('/').pop(), body]);
+    const payload = url.endsWith('/review')
+      ? {
+          title: 'Choose a model for your Home',
+          lines: ["The Home's new manager runs on Ori's default model, and Ori has none yet."],
+          models: [
+            { provider: 'claude', model: 'claude-sonnet-5-5', label: 'claude-sonnet-5-5 (claude)' },
+            { provider: 'openai', model: 'gpt-x', label: 'gpt-x (openai)' }
+          ],
+          next: 'Nothing is installed and your workspace does not change in this step.',
+          action: 'Use this model',
+          token: 'model-step'
+        }
+      : {
+          title: 'Install Music Project Management?',
+          lines: [],
+          action: 'Install plugin',
+          token: 'plugin-step',
+          plugin_disclosure: { Name: 'music-project-management' },
+          notice: 'Default model saved: claude-sonnet-5-5 (claude).'
+        };
+    return { ok: true, json: async () => payload };
+  };
+  const card = renderFolderAgentReport(folderAgentReportView(reported({ home_first: true })), doc, {
+    fetchImpl
+  });
+  const buttonNamed = label => card.querySelectorAll('button').find(b => b.textContent === label);
+  await buttonNamed('Start setup').listeners.click();
+  assert.equal(text(card, 'h3'), 'Choose a model for your Home');
+  const list = card.querySelector('select');
+  assert.equal(list.dataset.homeChoiceModel, 'true');
+  assert.equal(list.children[0].textContent, 'Choose a model');
+  assert.equal(list.children[0].disabled, true);
+  // Nothing can be confirmed until a model is picked.
+  const use = buttonNamed('Use this model');
+  assert.equal(use.disabled, true);
+  list.value = '0';
+  list.listeners.change();
+  assert.equal(use.disabled, false);
+  await use.listeners.click();
+  assert.deepEqual(calls, [
+    ['review', {}],
+    ['confirm', { review_token: 'model-step', provider: 'claude', model: 'claude-sonnet-5-5' }]
+  ]);
+  // The next review is the plugin step, with what the model step did said.
+  assert.equal(text(card, 'h3'), 'Install Music Project Management?');
+  assert.equal(
+    text(card, '.folder-agent-card__note'),
+    'Default model saved: claude-sonnet-5-5 (claude).'
+  );
+  assert.ok(buttonNamed('Install plugin'));
+});
+
+test('with nothing set-up may choose it links to Settings and offers no confirmation', async () => {
+  const doc = stubDocument();
+  const fetchImpl = async () => ({
+    ok: true,
+    json: async () => ({
+      title: 'Add a model first',
+      lines: [
+        "The Home's new manager needs a model, and none is set up.",
+        'Your workspace has not changed.'
+      ],
+      settings: '/settings#system-model'
+    })
+  });
+  const card = renderFolderAgentReport(folderAgentReportView(reported({ home_first: true })), doc, {
+    fetchImpl
+  });
+  await card
+    .querySelectorAll('button')
+    .find(b => b.textContent === 'Start setup')
+    .listeners.click();
+  const link = card.querySelectorAll('a').find(a => a.textContent === 'Open Settings');
+  assert.equal(link.href, '/settings#system-model');
+  assert.deepEqual(
+    card.querySelectorAll('button').map(b => b.textContent),
+    ['Not now']
+  );
+});
+
 test('song sheet preview is illustrative; permissions and warnings stay outside Plugin details', () => {
   const doc = stubDocument();
   const plain = {

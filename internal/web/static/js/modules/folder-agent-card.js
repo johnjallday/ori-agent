@@ -3228,10 +3228,16 @@ export function renderFolderAgentReport(
       actions.append(btn);
       return btn;
     };
-    const review = async token => {
+    // model is the one picked on the step that asks for Ori's default model.
+    const review = async (token, model = null) => {
+      const body = token ? { review_token: token } : {};
+      if (token && model?.model) {
+        body.provider = model.provider;
+        body.model = model.model;
+      }
       const { ok, payload } = await post(
         `${folderRecordBase(view.workspaceID, view.link)}/music-home/${token ? 'confirm' : 'review'}`,
-        token ? { review_token: token } : {},
+        body,
         fetchImpl
       );
       if (!ok)
@@ -3240,8 +3246,9 @@ export function renderFolderAgentReport(
       copy.replaceChildren();
       status.textContent = '';
       title.textContent = payload.title || 'Music Production Home';
+      let picks = null;
       try {
-        renderHomeChoice(doc, copy, payload, cardWindow(doc)?.PluginLifecycle);
+        picks = renderHomeChoice(doc, copy, payload, cardWindow(doc)?.PluginLifecycle);
       } catch (error) {
         button('Back', redraw);
         throw error;
@@ -3272,14 +3279,21 @@ export function renderFolderAgentReport(
         link.href = payload.route;
         actions.append(link);
       }
-      if (payload.token && payload.action)
-        button(
+      // Nothing set-up may choose here: it says where a model is added.
+      if (String(payload.settings || '').startsWith('/settings')) {
+        const link = el(doc, 'a', 'btn btn-primary btn-sm', 'Open Settings');
+        link.href = payload.settings;
+        actions.append(link);
+      }
+      const asksModel = Boolean(payload.models?.length);
+      if (payload.token && payload.action) {
+        const confirmButton = button(
           payload.action,
           async () => {
             if (payload.plugin_disclosure)
               status.textContent = 'Preparing Music Project Management…';
             try {
-              await review(payload.token);
+              await review(payload.token, asksModel ? picks?.pickedModel?.() : null);
             } catch (err) {
               // Confirmation tokens are single-use. Retry with a fresh review,
               // never by resending the download or workspace confirmation.
@@ -3292,6 +3306,14 @@ export function renderFolderAgentReport(
           },
           true
         );
+        // The step that asks for a model waits for one to be picked.
+        if (asksModel) {
+          confirmButton.disabled = !picks?.pickedModel?.();
+          picks?.onModelChange?.(model => {
+            confirmButton.disabled = !model;
+          });
+        }
+      }
       button('Not now', redraw);
       title.focus();
     };

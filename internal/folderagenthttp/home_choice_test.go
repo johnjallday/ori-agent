@@ -11,8 +11,9 @@ import (
 )
 
 type choiceProbe struct {
-	key   folderagent.RecordKey
-	calls int
+	key     folderagent.RecordKey
+	calls   int
+	confirm HomeConfirm
 }
 
 func (p *choiceProbe) Review(_ context.Context, owner string, key folderagent.RecordKey) (HomeChoice, error) {
@@ -20,8 +21,38 @@ func (p *choiceProbe) Review(_ context.Context, owner string, key folderagent.Re
 	p.key = key
 	return HomeChoice{Title: owner}, nil
 }
-func (p *choiceProbe) Confirm(ctx context.Context, owner string, key folderagent.RecordKey, _ string) (HomeChoice, error) {
+func (p *choiceProbe) Confirm(ctx context.Context, owner string, key folderagent.RecordKey, confirm HomeConfirm) (HomeChoice, error) {
+	p.confirm = confirm
 	return p.Review(ctx, owner, key)
+}
+
+// The step that asks for a model sends the one picked with its confirmation;
+// a review never carries one.
+func TestHomeChoiceConfirmCarriesThePickedModel(t *testing.T) {
+	const token = "0f2e4c1a-9b8d-4e7f-a6c5-1d2e3f4a5b6c"
+	for _, tc := range []struct {
+		action, body string
+		status       int
+	}{
+		{"confirm", `{"review_token":"` + token + `","provider":"claude","model":"claude-sonnet-5-5"}`, 200},
+		{"review", `{"provider":"claude","model":"claude-sonnet-5-5"}`, 400},
+	} {
+		p := &choiceProbe{}
+		h := handler()
+		h.SetHomeChoices(p)
+		req := httptest.NewRequest(http.MethodPost, "http://localhost/folder-agent/ws/music-home/"+tc.action, strings.NewReader(tc.body))
+		req.SetPathValue("workspaceID", "ws")
+		req.SetPathValue("decision", tc.action)
+		req.Header.Set("Origin", "http://localhost")
+		resp := httptest.NewRecorder()
+		h.HomeChoice(resp, req)
+		if resp.Code != tc.status {
+			t.Fatalf("%s: %d", tc.action, resp.Code)
+		}
+		if tc.status == 200 && (p.confirm != HomeConfirm{Token: token, Provider: "claude", Model: "claude-sonnet-5-5"}) {
+			t.Fatalf("confirm = %+v", p.confirm)
+		}
+	}
 }
 func TestHomeChoiceAcceptsOnlyLocalDecisionsOnTheAddressedReport(t *testing.T) {
 	for _, tc := range []struct {

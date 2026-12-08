@@ -1,11 +1,19 @@
 // A decision card, not a second trust report. Always keep the complete host
 // disclosure; only purely descriptive contributions may sit behind Details.
+// Answers the model the owner picked on the step that asks for one
+// (pickedModel, null until then) and lets the caller follow the pick.
 export function renderHomeChoice(doc, copy, choice, lifecycle) {
   const make = (tag, text, cls = '') => {
     const node = doc.createElement(tag);
     node.className = cls;
     node.textContent = text || '';
     return node;
+  };
+  let picked = null;
+  const followers = [];
+  const picks = {
+    pickedModel: () => picked,
+    onModelChange: fn => followers.push(fn)
   };
   const details = name => {
     const node = make('details', '', 'music-choice-details');
@@ -29,6 +37,30 @@ export function renderHomeChoice(doc, copy, choice, lifecycle) {
       row.append(member);
     }
     copy.append(row);
+  }
+  // Ori has no default model: the step asks for one, and the one picked
+  // becomes the default (hire-asks-for-model).
+  if (choice.models?.length) {
+    const field = make('label', '', 'music-choice-model');
+    field.append(make('span', 'Model'));
+    const list = make('select', '', 'form-select form-select-sm');
+    list.dataset.homeChoiceModel = 'true';
+    const none = make('option', 'Choose a model');
+    none.value = '';
+    none.disabled = true;
+    none.selected = true;
+    list.append(none);
+    choice.models.forEach((model, index) => {
+      const option = make('option', model.label || model.model);
+      option.value = String(index);
+      list.append(option);
+    });
+    list.addEventListener('change', () => {
+      picked = list.value === '' ? null : choice.models[Number(list.value)] || null;
+      followers.forEach(fn => fn(picked));
+    });
+    field.append(list);
+    copy.append(field);
   }
   if (choice.details?.length) {
     const more = details('Setup details');
@@ -91,4 +123,5 @@ export function renderHomeChoice(doc, copy, choice, lifecycle) {
     (plain ? more : copy).append(report);
   }
   if (choice.next) copy.append(make('p', choice.next, 'music-choice-next'));
+  return picks;
 }

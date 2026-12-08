@@ -128,7 +128,10 @@ test('review the same workspace, then set up one song or the eligible songs toge
     expect(await plugin()).toBeUndefined();
     await review.click();
     await download.click();
-    await expect(card).toContainText('Plugin ready', { timeout: 60_000 });
+    // The install says what it did and shows the next review in its place.
+    await expect(card).toContainText(/Music Project Management \S+ is installed\./, {
+      timeout: 60_000
+    });
     expect((await plugin()).enabled).toBe(true);
     expect((await get(program)).is_station).not.toBe(true);
   }
