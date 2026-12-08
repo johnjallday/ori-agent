@@ -92,71 +92,74 @@ test('review the same workspace, then set up one song or the eligible songs toge
   const library = program + '/library';
   await installLocalCdn(page);
   await page.goto(home.route);
-  let review = page.getByRole('button', { name: 'Start setup', exact: true }).last();
-  if (!(await review.isVisible())) {
+  // The manager's report is the review itself (base-setup-one-press): the card
+  // draws the plan by itself, with no Start setup before it.
+  const card = page
+    .locator(`article.folder-agent-card--report[data-workspace-id="${home.id}"]:visible`)
+    .last();
+  const press = card.getByRole('button', { name: 'Set up Base', exact: true });
+  if (!(await card.isVisible())) {
     const close = page.getByRole('button', { name: 'Close personal assistant', exact: true });
     if (await close.isVisible()) await close.click();
     await page.getByRole('button', { name: 'Open in chat', exact: true }).click();
   }
-  review = page
-    .locator('.folder-agent-card:visible')
-    .getByRole('button', { name: 'Start setup', exact: true })
-    .last();
-  await review.waitFor();
-  const card = page
-    .locator(`article.folder-agent-card--report[data-workspace-id="${home.id}"]:visible`)
-    .last();
+  await expect(press).toBeVisible({ timeout: 30_000 });
+  await expect(card.getByRole('button', { name: 'Start setup', exact: true })).toHaveCount(0);
+  await expect(card.locator('figure[data-place="base"]')).toBeVisible();
+  await expect(card).toContainText('List the songs in Ori Music Demo');
+  await expect(card).not.toContainText('Your manager leads');
+  const plugin = async () =>
+    (await get('/api/plugins')).plugins.find(
+      (p: { name: string }) => p.name === 'music-project-management'
+    );
+  if (testDownload) {
+    // The plugin step and what the plugin may do are in view before the press.
+    await expect(card.locator('[data-step="plugin"]')).toBeVisible();
+    await expect(card.getByText('Example song', { exact: true })).toBeVisible();
+    await expect(card.locator('.plugin-trust-report')).toBeVisible();
+    await card.screenshot({ path: join(evidence, 'review-plugin.png') });
+  }
+  await card.screenshot({ path: join(evidence, 'review-home.png') });
   await card.getByRole('button', { name: 'Not now', exact: true }).click();
   expect((await get(program)).is_station).not.toBe(true);
-  await review.click();
-  if (testDownload) {
-    const plugin = async () =>
-      (await get('/api/plugins')).plugins.find(
-        (p: { name: string }) => p.name === 'music-project-management'
-      );
-    const download = card.getByRole('button', {
-      name: 'Install plugin',
-      exact: true
-    });
-    await expect(download).toBeVisible({ timeout: 30_000 });
-    await expect(card.getByText('Example song', { exact: true })).toBeVisible();
-    await card.getByText('Plugin details', { exact: true }).click();
-    await expect(card.locator('.plugin-trust-report')).toBeVisible();
-    await card.getByText('Plugin details', { exact: true }).click();
-    await card.screenshot({ path: join(evidence, 'review-plugin.png') });
-    await card.getByRole('button', { name: 'Not now', exact: true }).click();
-    expect(await plugin()).toBeUndefined();
-    await review.click();
-    await download.click();
-    // The install says what it did and shows the next review in its place.
-    await expect(card).toContainText(/Music Project Management \S+ is installed\./, {
-      timeout: 60_000
-    });
-    expect((await plugin()).enabled).toBe(true);
-    expect((await get(program)).is_station).not.toBe(true);
-  }
-  await expect(card).toContainText('Folder access will change');
-  await card.screenshot({ path: join(evidence, 'review-home.png') });
+  if (testDownload) expect(await plugin()).toBeUndefined();
+  await card.getByRole('button', { name: 'Review Base setup', exact: true }).click();
+  // One press: install when needed, convert, hire, start the list, connect the
+  // folder and list its songs.
   const confirmed = page.waitForResponse(r => r.url().endsWith('/music-home/confirm'));
-  await card.getByRole('button', { name: 'Set up Home', exact: true }).click();
+  await press.click();
   const response = await confirmed;
   expect(response.ok()).toBe(true);
-  const token = response.request().postDataJSON().review_token;
+  const digest = response.request().postDataJSON().plan_digest;
+  expect(digest).toMatch(/^[0-9a-f]{64}$/);
   const mapRoute = `${home.route}?mode=map`;
   // The confirmation navigates immediately. Chromium may release the old
   // document's response body; assert the actual destination and the API replay.
-  await expect(page).toHaveURL(url => url.pathname + url.search === mapRoute);
-  expect((await post(home.base + '/music-home/confirm', { review_token: token })).route).toBe(
+  await expect(page).toHaveURL(url => url.pathname + url.search === mapRoute, {
+    timeout: 90_000
+  });
+  // A repeated press installs, hires, connects and lists nothing again.
+  expect((await post(home.base + '/music-home/confirm', { plan_digest: digest })).route).toBe(
     mapRoute
   );
   await expect(page.locator('[data-cmd-view-mode="map"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('body')).toHaveAttribute('data-workspace-id', home.id);
   expect((await get(program)).is_station).toBe(true);
+  expect((await plugin()).enabled).toBe(true);
   expect(
     (await get(`${notes}/${note.id}`)).content ?? (await get(`${notes}/${note.id}`)).note?.content
   ).toContain('original drum');
   expect((await get(ticketURL)).state_history).toEqual(history);
-  expect((await get(library + '/roots')).initialized).toBe(false);
+  const listed = await get(library + '/roots');
+  expect(listed.initialized).toBe(true);
+  expect(listed.roots.map((r: { path: string }) => r.path)).toEqual([path]);
+  expect(listed.roots[0].last_scan.include_subfolders).toBe(true);
+  expect(['complete', 'partial']).toContain(listed.roots[0].last_scan.status);
+  // The old manager's tools no longer reach the folder: the workspace holds no
+  // link to it; the Base reaches it only as its connected song folder.
+  expect(
+    JSON.stringify((await get(`/api/workspaces/${home.id}`)).directory_references ?? [])
+  ).not.toContain(path);
   await expect(page).toHaveURL(url => url.searchParams.get('mode') === 'map');
   const folderCard = page.locator('#musicHomeMapFolder');
   const step = (name: string) => folderCard.getByRole('button', { name, exact: true });
@@ -169,16 +172,16 @@ test('review the same workspace, then set up one song or the eligible songs toge
   const dialog = page.locator('#projectLibraryDialog');
   const onTheMap = dialog.locator('#projectLibrarySetupLine');
   const batch = dialog.getByRole('button', { name: 'Set up song workspaces', exact: true });
-  await expect(step('Start song list')).toBeVisible();
-  await folderCard.screenshot({ path: join(evidence, 'add-folder.png') });
-  await step('Not now').click();
+  // The Map shows the set-up's result from the server: the same after a
+  // reload, nothing left to press.
+  await expect(folderCard).toContainText('8 songs found');
+  await expect(step('Find songs')).toBeHidden();
   await page.reload();
-  await expect(step('Resume folder setup')).toBeVisible();
-  expect((await get(library + '/roots')).initialized).toBe(false);
+  await expect(folderCard).toContainText('8 songs found');
   // The Home's plain address is the ordinary Home page: no page of Ori's lists
   // the songs a second time, and Ori has no Songs button of its own here.
   // It opens as every Music Production Home does; an old shelf address is the
-  // same page. The folder setup left unfinished is still on the Map.
+  // same page. The set-up's card belongs to the Map.
   for (const address of [home.route, home.route + '?shelf=workspaces']) {
     const summary = page.waitForResponse(r => r.url().endsWith('/library/summary'));
     await page.goto(address);
@@ -191,24 +194,17 @@ test('review the same workspace, then set up one song or the eligible songs toge
     await expect(folderCard).toBeHidden();
   }
   await page.locator('[data-cmd-view-mode="map"]').click();
-  await step('Resume folder setup').click();
-  await step('Start song list').click();
-  await expect(folderCard).toContainText(path);
-  await step('Connect folder').click();
-  await step('Later').click();
-  expect((await get(library + '/roots')).roots[0].last_scan).toBeFalsy();
-  await page.reload();
-  await step('Resume folder setup').click();
-  await step('Find songs').click();
   await expect(folderCard).toContainText('8 songs found');
+  await expect(folderCard).toContainText(path);
   // The results are in Songs: the package's tab is the Home's one Songs entry,
   // so no button of Ori's appears now that there is a list, and the card opens
-  // the dialog over the Map.
+  // the dialog over the Map. Opening it finishes the set-up's card.
   await expect(songsTab(page)).toHaveText('Songs');
   await expect(songsButton).toHaveCount(0);
   await folderCard.screenshot({ path: join(evidence, 'songs-found.png') });
-  await step('View songs').click();
+  await step('Open Songs').click();
   await expect(dialog).toBeVisible();
+  await expect(folderCard).toBeHidden();
   await expect(onTheMap).toContainText('0 of 8 on the map.');
   await batch.click();
   const sheet = page.locator(`[data-library-sheet="${home.id}"]`);

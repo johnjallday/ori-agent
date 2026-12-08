@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strings"
 
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
@@ -241,28 +240,6 @@ func (h *Handler) PickAssistantLibraryRoot(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	_ = orihttp.RespondSuccess(w, map[string]string{"selection_token": token})
-}
-
-// ShowConvertedFolderOffer shows the owner the exact source before Connect folder.
-// Resolve only the receipt-bound conversion hint; don't run a picker, save a
-// selection or create a library review when someone merely opens the Map.
-func (h *Handler) ShowConvertedFolderOffer(w http.ResponseWriter, r *http.Request) {
-	scope, station, ok := h.assistantLibraryScope(w, r)
-	if !ok {
-		return
-	}
-	offer := r.PathValue("offerID")
-	if len(offer) != len("music-source-")+36 || !strings.HasPrefix(offer, "music-source-") || h.assistantLibraryOfferResolver == nil || !h.assistantLibraryProviderEvidence(scope, station) {
-		_ = orihttp.RespondNotFound(w, "Folder offer is unavailable")
-		return
-	}
-	path, _, err := h.assistantLibraryOfferResolver.PortfolioRoot(r.Context(), scope.OwnerUserID, offer, scope.HomeID)
-	if err != nil || path == "" {
-		_ = orihttp.RespondNotFound(w, "Folder offer expired. Choose a folder in Team and settings.")
-		return
-	}
-	w.Header().Set("Cache-Control", "no-store")
-	_ = orihttp.RespondSuccess(w, map[string]string{"path": path})
 }
 
 type libraryOfferPickRequest struct {

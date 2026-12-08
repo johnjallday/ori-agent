@@ -67,7 +67,7 @@ func TestHomeConversionRetiresReviewedGrantInPlace(t *testing.T) {
 		return nil
 	}
 	apply := func() (*Workspace, error) {
-		return programs.ConvertIndependentHome(target, splitHomeDeclaration(), owner, nil, strings.Repeat("a", 64), retire)
+		return programs.ConvertIndependentHome(target, splitHomeDeclaration(), owner, nil, strings.Repeat("a", 64), nil, retire)
 	}
 	home, err := apply()
 	if err != nil {
@@ -121,7 +121,7 @@ func TestHomeAppearingAfterReviewIsNotTransferred(t *testing.T) {
 	if err != nil || !created {
 		t.Fatal(err)
 	}
-	_, err = programs.ConvertIndependentHome(target, splitHomeDeclaration(), pin, nil, strings.Repeat("a", 64), func(*Workspace) error { t.Fatal("retired another Home's folder"); return nil })
+	_, err = programs.ConvertIndependentHome(target, splitHomeDeclaration(), pin, nil, strings.Repeat("a", 64), nil, func(*Workspace) error { t.Fatal("retired another Home's folder"); return nil })
 	if !errors.Is(err, ErrHomeConversionChanged) {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestHomeConversionStopsBeforeIdentityOnRuntimeFailure(t *testing.T) {
 	st, target, _ := conversionFixture(t)
 	owner, _ := splitProviderOwners()
 	stop := errors.New("not stopped")
-	_, err := NewAssistantProgramStore(st).ConvertIndependentHome(target, splitHomeDeclaration(), owner, nil, strings.Repeat("a", 64), func(*Workspace) error { return stop })
+	_, err := NewAssistantProgramStore(st).ConvertIndependentHome(target, splitHomeDeclaration(), owner, nil, strings.Repeat("a", 64), nil, func(*Workspace) error { return stop })
 	if !errors.Is(err, stop) {
 		t.Fatal(err)
 	}

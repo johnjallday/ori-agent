@@ -5,7 +5,7 @@
 // tools); this module only lays them out.
 
 import { filingStationOffer, hasStationContext, stationPile } from './filing-station-offer.js';
-import { renderHomeChoice } from './music-home-review.js';
+import { renderBaseSetupPlan, renderHomeChoice } from './music-home-review.js';
 import { documentsOrganizationOffer } from './documents-organization.js';
 
 import { renderHireDraftEditor } from './folder-agent-hire-editor.js';
@@ -1480,6 +1480,8 @@ function glyph(doc, name, size = 14) {
 
 // MAX_PLACE_DOTS bounds the dots a place's picture draws for its projects.
 const MAX_PLACE_DOTS = 12;
+// PLACE_FACE_SIZE is an agent's face on a Base set-up's picture.
+const PLACE_FACE_SIZE = 32;
 
 // renderPlacePicture draws what happens to this workspace when a linked folder
 // of many projects gets a place (linked-folder-becomes-place PRD 31), in place
@@ -1492,24 +1494,51 @@ const MAX_PLACE_DOTS = 12;
 // hand-off: a new workspace named after the folder. The after tile follows
 // the rename tick through setRenamed, without a redraw. The host's sentence
 // stays for screen readers.
-function renderPlacePicture(doc, picture, sentence, become, renamed) {
+//
+// A Base set-up (base-setup-one-press, picture.base) is the same picture with
+// the server's two sides: the workspace now with its agents and the linked
+// folder, and the Base after with its team and the folder as its song list.
+// Each agent is a face from the shared renderer, drawn from its saved role and
+// appearance as the Base's Map draws it.
+function renderPlacePicture(doc, picture, sentence, become, renamed, win = null) {
   const figure = el(doc, 'figure', 'folder-agent-card__place');
-  figure.dataset.place = picture.becomes ? 'become' : 'handoff';
-  const dots = lit => {
+  figure.dataset.place = picture.base ? 'base' : picture.becomes ? 'become' : 'handoff';
+  const dots = (lit, count = picture.count, noun = picture.noun) => {
     const row = el(doc, 'span', 'folder-agent-card__place-dots');
     row.setAttribute(
       'title',
       lit ? 'Each can get a workspace of its own' : 'No workspaces of their own'
     );
-    for (let i = 0; i < Math.min(picture.count, MAX_PLACE_DOTS); i++) {
+    for (let i = 0; i < Math.min(count, MAX_PLACE_DOTS); i++) {
       const dot = el(doc, 'span', 'folder-agent-card__place-dot' + (lit ? ' is-lit' : ''));
       // The filled dots arrive one after another (CSS).
       dot.setAttribute('style', `--i:${i}`);
       row.append(dot);
     }
-    row.append(
-      el(doc, 'span', 'folder-agent-card__place-count', `${picture.count} ${picture.noun}`)
+    row.append(el(doc, 'span', 'folder-agent-card__place-count', `${count} ${noun}`));
+    return row;
+  };
+  // One agent on a Base picture: its face, its name and what it does there.
+  const person = agent => {
+    const row = el(doc, 'span', 'folder-agent-card__place-person' + (agent.lead ? ' is-lead' : ''));
+    const face = el(doc, 'span', 'folder-agent-card__place-face');
+    const record = {
+      name: agent.name,
+      role: agent.agent_role || '',
+      appearance: agent.appearance || { mode: 'generated', generated: {} }
+    };
+    const markup = faceMarkup(
+      win,
+      agentFace({ name: agent.name }, record, win),
+      'folder-agent-card__place-avatar',
+      PLACE_FACE_SIZE
     );
+    if (markup) face.innerHTML = markup;
+    else face.textContent = (String(agent.name || '?')[0] || '?').toUpperCase();
+    const words = el(doc, 'span', 'folder-agent-card__place-person-words');
+    words.append(el(doc, 'b', '', agent.name));
+    if (agent.role) words.append(el(doc, 'small', '', agent.role));
+    row.append(face, words);
     return row;
   };
   // An icon and a name on one line; the name is returned so the rename tick
@@ -1520,32 +1549,43 @@ function renderPlacePicture(doc, picture, sentence, become, renamed) {
     head.append(glyph(doc, icon, 15), words);
     return { head, words };
   };
-  const folder = lit => {
+  const folder = (lit, side) => {
     const box = el(doc, 'span', 'folder-agent-card__place-folder' + (lit ? ' is-own' : ''));
+    const label = side?.folder?.detail || (lit ? 'Its own folder' : 'Linked folder');
+    const count = side ? Number(side.folder?.count) || 0 : picture.count;
     box.append(
-      named(lit ? 'folder' : 'linked', 'folder-agent-card__place-folder-name', picture.folder).head,
-      el(doc, 'span', 'folder-agent-card__place-label', lit ? 'Its own folder' : 'Linked folder'),
-      dots(lit)
+      named(
+        lit ? 'folder' : 'linked',
+        'folder-agent-card__place-folder-name',
+        side?.folder?.name || picture.folder
+      ).head,
+      el(doc, 'span', 'folder-agent-card__place-label', label)
     );
+    if (count > 0) box.append(dots(lit, count, side ? side.folder.noun || 'songs' : picture.noun));
     return box;
   };
-  const tile = (when, icon, name, lead, lit) => {
+  const tile = (when, icon, name, lead, lit, side = null) => {
     const box = el(doc, 'span', 'folder-agent-card__place-tile' + (lit ? ' is-to' : ''));
     const title = named(icon, 'folder-agent-card__place-name', name);
     box.append(el(doc, 'span', 'folder-agent-card__place-when', when), title.head);
     let who = null;
-    if (lead) {
+    if (side) (side.agents || []).forEach(agent => box.append(person(agent)));
+    else if (lead) {
       who = named('agent', 'folder-agent-card__place-lead', lead);
       box.append(who.head);
     }
-    box.append(folder(lit));
+    box.append(folder(lit, side));
     return { box, name: title.words, lead: who?.words || null };
   };
   const lead = picture.becomes ? become?.lead || become?.managerFrom || '' : '';
-  const now = tile('Now', 'workspace', picture.workspace, lead, false);
-  const after = picture.becomes
-    ? tile('After', 'workspace', picture.workspace, lead, true)
-    : tile('New workspace', 'newWorkspace', picture.newName, '', true);
+  const now = picture.base
+    ? tile('Now · workspace', 'workspace', picture.workspace, '', false, picture.now)
+    : tile('Now', 'workspace', picture.workspace, lead, false);
+  const after = picture.base
+    ? tile('After · Base', SHAPE_ICONS.home, picture.workspace, '', true, picture.after)
+    : picture.becomes
+      ? tile('After', 'workspace', picture.workspace, lead, true)
+      : tile('New workspace', 'newWorkspace', picture.newName, '', true);
   const setRenamed = on => {
     if (!picture.becomes) return;
     const to = on && become?.renameTo ? become.renameTo : picture.workspace;
@@ -3142,6 +3182,285 @@ function hireDraftPayload(drafts, selected) {
   return Object.keys(edits).length ? { hire_edits: edits } : {};
 }
 
+// The Base set-up card (base-setup-one-press). For a folder with no Base yet
+// the report card is the review: it asks the server for the plan as soon as
+// it is drawn (reading it writes nothing) and one press of Set up Base runs
+// every step. Adding the folder to an existing Base keeps its own first
+// press, because that review writes library receipts.
+function renderMusicBaseCard(card, view, doc, options) {
+  const { fetchImpl } = options;
+  const redraw = () => card.replaceWith(renderFolderAgentReport(view, doc, options));
+  const existing = view.existingMusicHome;
+  const question = existing
+    ? 'Add this folder to your Music Production Base?'
+    : 'Turn this workspace into your Music Production Base?';
+  const title = el(doc, 'h3', '', question);
+  title.tabIndex = -1;
+  const copy = el(doc, 'div', 'folder-agent-card__home-copy');
+  const actions = el(doc, 'div', 'folder-agent-card__actions');
+  const status = el(doc, 'p', 'folder-agent-card__note');
+  status.setAttribute('role', 'status');
+  card.append(
+    el(doc, 'small', 'folder-agent-card__label', existing ? 'Workspace setup' : 'Base setup'),
+    title,
+    copy,
+    actions,
+    status
+  );
+  const button = (label, fn, primary = false) => {
+    const btn = el(
+      doc,
+      'button',
+      primary ? 'btn btn-sm btn-primary' : 'btn btn-sm folder-agent-card__secondary',
+      label
+    );
+    btn.type = 'button';
+    btn.addEventListener('click', async () => {
+      const controls = [...actions.querySelectorAll('button')];
+      controls.forEach(control => {
+        control.disabled = true;
+      });
+      status.textContent = '';
+      try {
+        await fn();
+      } catch (e) {
+        status.textContent = e.message || 'Reopen the report and try again.';
+      } finally {
+        controls.forEach(control => {
+          control.disabled = false;
+        });
+      }
+    });
+    actions.append(btn);
+    return btn;
+  };
+  // "A group" stays a separate choice beside set-up.
+  const groupButton = () => {
+    const after = view.plan?.after;
+    const group = (after || view.plan)?.steps?.find(step => step.kind === 'group');
+    if (!group) return;
+    button('A group', async () => {
+      const plan = await fetchFolderAgentPlan(
+        view.workspaceID,
+        [group.handle],
+        fetchImpl,
+        undefined,
+        view.link,
+        { after: Boolean(after), rename: true }
+      );
+      if (!plan?.steps.some(step => step.kind === 'group' && step.chosen))
+        throw new Error('The group plan has changed. Reopen the report.');
+      if (after) view.plan.after = plan;
+      else view.plan = plan;
+      view.showGroupPlan = true;
+      redraw();
+    });
+  };
+  const clear = () => {
+    actions.replaceChildren();
+    copy.replaceChildren();
+    status.textContent = '';
+  };
+  // One decision: a review (empty body) or a confirmation (a held review's
+  // token, or a drawn plan's digest). focus is false only for the review the
+  // card asks for by itself, so drawing it never moves the reader's focus.
+  // The card's own first request is a draw: it writes nothing, so for a
+  // folder whose Base already exists it only invites the review.
+  const decide = async (body, focus = true, draw = false) => {
+    const confirming = Boolean(body.review_token || body.plan_digest);
+    const decision = confirming ? 'confirm' : draw ? 'draw' : 'review';
+    const { ok, payload } = await post(
+      `${folderRecordBase(view.workspaceID, view.link)}/music-home/${decision}`,
+      body,
+      fetchImpl
+    );
+    if (!ok)
+      throw new Error(payload?.error || 'Base setup could not be verified. Review it again.');
+    show(payload, confirming, focus);
+  };
+  const decline = (focus = true) => {
+    view.baseSetupDeclined = true;
+    clear();
+    delete card.dataset.baseSetup;
+    title.textContent = question;
+    copy.append(el(doc, 'p', '', 'No changes made. You can review Base setup later.'));
+    const again = button(
+      'Review Base setup',
+      () => {
+        view.baseSetupDeclined = false;
+        return decide({});
+      },
+      true
+    );
+    groupButton();
+    if (focus) again.focus();
+  };
+  const stopped = (failure, focus) => {
+    clear();
+    card.dataset.baseSetup = 'stopped';
+    title.textContent = question;
+    // A refusal stands in place of the button: nothing can be confirmed.
+    const line = el(doc, 'p', 'folder-agent-card__error', failure?.message || '');
+    line.setAttribute('role', 'alert');
+    copy.append(line);
+    const retry = button('Review again', () => decide({}), true);
+    button('Not now', existing ? redraw : decline);
+    groupButton();
+    if (focus) retry.focus();
+  };
+  // The plan's before → after picture: the #992 place picture, Base variant.
+  const basePicture = plan => {
+    const lead = (plan.after?.agents || []).find(agent => agent.lead)?.name;
+    const sentence = `Now ${plan.workspace} is a workspace whose agents can open the files in ${plan.folder}. After set-up it is your Base${lead ? `, led by ${lead}` : ''}, and ${plan.folder} is its song list, read by name only.`;
+    return renderPlacePicture(
+      doc,
+      {
+        base: true,
+        workspace: plan.workspace,
+        folder: plan.folder,
+        now: plan.now,
+        after: plan.after
+      },
+      sentence,
+      null,
+      false,
+      cardWindow(doc)
+    ).figure;
+  };
+  let shown = null;
+  let watching = false;
+  const show = (payload, confirmed, focus) => {
+    clear();
+    shown = payload;
+    title.textContent = payload.title || 'Music Production Base';
+    card.dataset.baseSetup = payload.plan ? 'plan' : 'step';
+    const lifecycle = cardWindow(doc)?.PluginLifecycle;
+    let picks = null;
+    try {
+      if (payload.plan) {
+        renderBaseSetupPlan(doc, copy, payload, lifecycle, { picture: basePicture(payload.plan) });
+        // A face is drawn in full once the role and character catalogs are
+        // here; the plan is drawn again then, never while a press runs.
+        if (!watching) {
+          watching = true;
+          watchFaces(
+            card,
+            cardWindow(doc),
+            () => {
+              if (card.dataset.baseSetup === 'plan' && shown?.plan) show(shown, false, false);
+            },
+            doc
+          );
+        }
+      } else picks = renderHomeChoice(doc, copy, payload, lifecycle);
+    } catch (failure) {
+      button('Back', redraw);
+      throw failure;
+    }
+    if (payload.notice && !payload.sections && !payload.plan) status.textContent = payload.notice;
+    if (payload.route?.startsWith('/workspaces/')) {
+      // A redraw of this report's own copy never asks for a review again.
+      if (confirmed) view.baseSetupDone = { route: payload.route, notice: payload.notice || '' };
+      if (confirmed && !payload.notice) {
+        const win = cardWindow(doc);
+        win?.PersonalAssistantPanel?.close?.({ restoreFocus: false });
+        win?.location.assign(payload.route);
+        return;
+      }
+      card.dataset.baseSetup = confirmed ? 'done' : 'step';
+      const link = el(doc, 'a', 'btn btn-primary btn-sm', 'Open Base');
+      link.href = payload.route;
+      actions.append(link);
+      if (focus) link.focus?.();
+      return;
+    }
+    // Nothing set-up may choose here: it says where a model is added.
+    if (String(payload.settings || '').startsWith('/settings')) {
+      const link = el(doc, 'a', 'btn btn-primary btn-sm', 'Open Settings');
+      link.href = payload.settings;
+      actions.append(link);
+    }
+    // A folder whose Base already exists: the drawn card only invites the
+    // review that adds it, which is asked for by this press.
+    if (payload.existing && payload.action) button(payload.action, () => decide({}), true);
+    const asksModel = Boolean(payload.models?.length);
+    if (payload.action && (payload.token || payload.digest)) {
+      const confirmButton = button(
+        payload.action,
+        async () => {
+          const body = payload.token
+            ? { review_token: payload.token }
+            : { plan_digest: payload.digest };
+          const model = asksModel ? picks?.pickedModel?.() : null;
+          if (model?.model) {
+            body.provider = model.provider;
+            body.model = model.model;
+          }
+          if (payload.plan) {
+            card.dataset.baseSetup = 'running';
+            status.textContent = 'Setting up your Base… Listing the songs can take a minute.';
+          }
+          try {
+            await decide(body);
+          } catch (failure) {
+            // A press is never resent: retry with a fresh review.
+            stopped(failure, true);
+          }
+        },
+        true
+      );
+      // The step that asks for a model waits for one to be picked.
+      if (asksModel) {
+        confirmButton.disabled = !picks?.pickedModel?.();
+        picks?.onModelChange?.(model => {
+          confirmButton.disabled = !model;
+        });
+      }
+    }
+    button('Not now', existing ? redraw : decline);
+    if (!existing) groupButton();
+    if (focus) title.focus();
+  };
+  if (existing) {
+    copy.append(
+      el(
+        doc,
+        'p',
+        '',
+        `Review adding ${view.folder} to your existing Base. This workspace stays here with its manager.`
+      )
+    );
+    if (view.facts) copy.append(el(doc, 'p', 'folder-agent-card__facts', view.facts));
+    copy.append(el(doc, 'p', 'folder-agent-card__note', 'Your music files stay where they are.'));
+    const start = button('Review adding folder', () => decide({}), true);
+    button('Not now', () => {
+      copy.textContent = 'No changes made. You can review Base setup later.';
+      actions.replaceChildren(start);
+      start.focus();
+    });
+    groupButton();
+    return card;
+  }
+  if (view.baseSetupDone) {
+    card.dataset.baseSetup = 'done';
+    title.textContent = 'Your workspace is now a Base';
+    if (view.baseSetupDone.notice) copy.append(el(doc, 'p', '', view.baseSetupDone.notice));
+    const link = el(doc, 'a', 'btn btn-primary btn-sm', 'Open Base');
+    link.href = view.baseSetupDone.route;
+    actions.append(link);
+    return card;
+  }
+  if (view.baseSetupDeclined) {
+    decline(false);
+    return card;
+  }
+  card.dataset.baseSetup = 'reading';
+  copy.append(el(doc, 'p', 'folder-agent-card__note', 'Reading what set-up would change…'));
+  groupButton();
+  decide({}, false, true).catch(failure => stopped(failure, false));
+  return card;
+}
+
 export function renderFolderAgentReport(
   view,
   doc = document,
@@ -3177,194 +3496,15 @@ export function renderFolderAgentReport(
     );
     return card;
   }
-  if (view.homeFirst && !view.showGroupPlan) {
-    const options = { onAction, error, fetchImpl, opening, now, compact };
-    const redraw = () => card.replaceWith(renderFolderAgentReport(view, doc, options));
-    const existing = view.existingMusicHome;
-    const title = el(
-      doc,
-      'h3',
-      '',
-      existing
-        ? 'Add this folder to your Music Production Base?'
-        : 'Make this workspace your Music Production Base?'
-    );
-    title.tabIndex = -1;
-    const copy = el(doc, 'div', 'folder-agent-card__home-copy');
-    const actions = el(doc, 'div', 'folder-agent-card__actions');
-    const status = el(doc, 'p', 'folder-agent-card__note');
-    status.setAttribute('role', 'status');
-    card.append(
-      el(doc, 'small', 'folder-agent-card__label', 'Workspace setup'),
-      title,
-      copy,
-      actions,
-      status
-    );
-    const button = (label, fn, primary = false) => {
-      const btn = el(
-        doc,
-        'button',
-        primary ? 'btn btn-sm btn-primary' : 'btn btn-sm folder-agent-card__secondary',
-        label
-      );
-      btn.type = 'button';
-      btn.addEventListener('click', async () => {
-        const controls = [...actions.querySelectorAll('button')];
-        controls.forEach(control => {
-          control.disabled = true;
-        });
-        status.textContent = '';
-        try {
-          await fn();
-        } catch (e) {
-          status.textContent = e.message || 'Reopen the report and try again.';
-        } finally {
-          controls.forEach(control => {
-            control.disabled = false;
-          });
-        }
-      });
-      actions.append(btn);
-      return btn;
-    };
-    // model is the one picked on the step that asks for Ori's default model.
-    const review = async (token, model = null) => {
-      const body = token ? { review_token: token } : {};
-      if (token && model?.model) {
-        body.provider = model.provider;
-        body.model = model.model;
-      }
-      const { ok, payload } = await post(
-        `${folderRecordBase(view.workspaceID, view.link)}/music-home/${token ? 'confirm' : 'review'}`,
-        body,
-        fetchImpl
-      );
-      if (!ok)
-        throw new Error(payload?.error || 'Base setup could not be verified. Review it again.');
-      actions.replaceChildren();
-      copy.replaceChildren();
-      status.textContent = '';
-      title.textContent = payload.title || 'Music Production Base';
-      let picks = null;
-      try {
-        picks = renderHomeChoice(doc, copy, payload, cardWindow(doc)?.PluginLifecycle);
-      } catch (error) {
-        button('Back', redraw);
-        throw error;
-      }
-      if (payload.notice && !payload.sections) status.textContent = payload.notice;
-      if (/^music-source-[0-9a-f-]{36}$/.test(payload.folder_offer || '')) {
-        try {
-          cardWindow(doc)?.sessionStorage?.setItem(
-            `music-folder:${view.workspaceID}`,
-            JSON.stringify({
-              id: payload.folder_offer,
-              folder: view.folder,
-              expires: Date.now() + 9 * 60000
-            })
-          );
-        } catch (_) {
-          /* The native folder picker is always the fallback. */
-        }
-      }
-      if (payload.route?.startsWith('/workspaces/')) {
-        if (token && !payload.notice) {
-          const win = cardWindow(doc);
-          win?.PersonalAssistantPanel?.close?.({ restoreFocus: false });
-          win?.location.assign(payload.route);
-          return;
-        }
-        const link = el(doc, 'a', 'btn btn-primary btn-sm', 'Open Base');
-        link.href = payload.route;
-        actions.append(link);
-      }
-      // Nothing set-up may choose here: it says where a model is added.
-      if (String(payload.settings || '').startsWith('/settings')) {
-        const link = el(doc, 'a', 'btn btn-primary btn-sm', 'Open Settings');
-        link.href = payload.settings;
-        actions.append(link);
-      }
-      const asksModel = Boolean(payload.models?.length);
-      if (payload.token && payload.action) {
-        const confirmButton = button(
-          payload.action,
-          async () => {
-            if (payload.plugin_disclosure)
-              status.textContent = 'Preparing Music Project Management…';
-            try {
-              await review(payload.token, asksModel ? picks?.pickedModel?.() : null);
-            } catch (err) {
-              // Confirmation tokens are single-use. Retry with a fresh review,
-              // never by resending the download or workspace confirmation.
-              actions.replaceChildren();
-              const retry = button('Review again', () => review(''), true);
-              button('Not now', redraw);
-              retry.focus();
-              throw err;
-            }
-          },
-          true
-        );
-        // The step that asks for a model waits for one to be picked.
-        if (asksModel) {
-          confirmButton.disabled = !picks?.pickedModel?.();
-          picks?.onModelChange?.(model => {
-            confirmButton.disabled = !model;
-          });
-        }
-      }
-      button('Not now', redraw);
-      title.focus();
-    };
-    copy.append(
-      el(
-        doc,
-        'p',
-        '',
-        existing
-          ? `Review adding ${view.folder} to your existing Base. This workspace stays here with its manager.`
-          : `Browse songs from ${view.folder} here. Give a song its own workspace when you’re ready to work on it.`
-      )
-    );
-    if (view.facts) copy.append(el(doc, 'p', 'folder-agent-card__facts', view.facts));
-    copy.append(
-      el(
-        doc,
-        'p',
-        'folder-agent-card__note',
-        existing
-          ? 'Your music files stay where they are.'
-          : 'You’ll see what changes before you confirm.'
-      )
-    );
-    const start = button(existing ? 'Review adding folder' : 'Start setup', () => review(''), true);
-    button('Not now', () => {
-      copy.textContent = 'No changes made. You can review Base setup later.';
-      actions.replaceChildren(start);
-      start.focus();
+  if (view.homeFirst && !view.showGroupPlan)
+    return renderMusicBaseCard(card, view, doc, {
+      onAction,
+      error,
+      fetchImpl,
+      opening,
+      now,
+      compact
     });
-    const after = view.plan?.after;
-    const group = (after || view.plan)?.steps?.find(step => step.kind === 'group');
-    if (group)
-      button('A group', async () => {
-        const plan = await fetchFolderAgentPlan(
-          view.workspaceID,
-          [group.handle],
-          fetchImpl,
-          undefined,
-          view.link,
-          { after: Boolean(after), rename: true }
-        );
-        if (!plan?.steps.some(step => step.kind === 'group' && step.chosen))
-          throw new Error('The group plan has changed. Reopen the report.');
-        if (after) view.plan.after = plan;
-        else view.plan = plan;
-        view.showGroupPlan = true;
-        redraw();
-      });
-    return card;
-  }
   // The steps left ticked, and the plan they make: a tick asks the server
   // for the plan (and digest) with that choice.
   const selecting = Boolean(view.plan?.steps?.length) && view.actions.some(a => a.id === 'set_up');

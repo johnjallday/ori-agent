@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -10,22 +12,29 @@ import (
 	"github.com/johnjallday/ori-agent/internal/folderagenthttp"
 	"github.com/johnjallday/ori-agent/internal/personalassistanthttp"
 	"github.com/johnjallday/ori-agent/internal/plugin"
+	"github.com/johnjallday/ori-agent/internal/projectlibrary"
+	"github.com/johnjallday/ori-agent/internal/projecttemplates"
+	"github.com/johnjallday/ori-agent/internal/sessionhttp"
+	"github.com/johnjallday/ori-agent/internal/store"
+	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
-func TestMusicHomeSetupReplayOpensSameWorkspaceMap(t *testing.T) {
+// A repeated press of the same plan finds its own conversion and only opens
+// the Base's Map: nothing is installed, hired, connected or listed again.
+func TestBaseSetupRepeatedPressOpensSameWorkspaceMap(t *testing.T) {
 	store, home, _, _ := newPlacementFixture(t)
-	const token = "reviewed-home-setup"
+	digest := strings.Repeat("ab", 32)
 	if err := store.Update(home.ID, func(ws *workspace.Workspace) error {
-		ws.SetAssistantProgramState(&workspace.AssistantProgramState{ConversionReceipt: conversionReceipt(token)})
+		ws.SetAssistantProgramState(&workspace.AssistantProgramState{ConversionReceipt: conversionReceipt(digest)})
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	choices := musicHomeChoices{b: &ServerBuilder{workspaceStore: store}}
-	got, err := choices.Confirm(t.Context(), home.OwnerUserID, folderagent.RecordKey{WorkspaceID: home.ID}, folderagenthttp.HomeConfirm{Token: token})
-	if err != nil || got.Route != "/workspaces/production-home?mode=map" || got.FolderOffer != "" {
-		t.Fatalf("replayed setup should only navigate to the converted Home's Map: %+v, %v", got, err)
+	choices := &musicHomeChoices{b: &ServerBuilder{workspaceStore: store}}
+	got, err := choices.Confirm(t.Context(), home.OwnerUserID, folderagent.RecordKey{WorkspaceID: home.ID}, folderagenthttp.HomeConfirm{Digest: digest})
+	if err != nil || got.Route != "/workspaces/production-home?mode=map" || got.Notice != "" {
+		t.Fatalf("a repeated press should only navigate to the converted Base's Map: %+v, %v", got, err)
 	}
 }
 
@@ -39,13 +48,30 @@ func TestMusicModelStepAsksBeforeAnythingIsInstalled(t *testing.T) {
 		t.Fatalf("model step = %+v", ask)
 	}
 	none := musicModelSettings("")
-	if none.Settings != "/settings#system-model" || none.Action != "" || none.Token != "" ||
+	if none.Settings != "/settings#system-model" || none.Action != "" || none.Token != "" || none.Digest != "" ||
 		!strings.Contains(none.Lines[0], "none is set up") || none.Lines[1] != "Your workspace has not changed." {
 		t.Fatalf("no model to choose = %+v", none)
 	}
 	broken := musicModelSettings("gpt-x (openai)")
 	if !strings.Contains(broken.Lines[0], "gpt-x (openai), which cannot be used right now") || broken.Action != "" {
 		t.Fatalf("a default that cannot run = %+v", broken)
+	}
+}
+
+// The refusal in place of the button names the ticket that holds it up.
+func TestActiveTicketRefusalNamesTheTicket(t *testing.T) {
+	for _, tc := range []struct {
+		title         string
+		waiting, open bool
+		want          string
+	}{
+		{"Check the drum take", false, true, "The ticket “Check the drum take” is running. Finish or stop it before converting this workspace."},
+		{"Pick a mix", true, true, "The ticket “Pick a mix” is waiting for your choice. Finish or stop it before converting this workspace."},
+		{"", false, true, "Finish or stop the running or waiting ticket before converting this workspace."},
+	} {
+		if got := activeTicketRefusal(tc.title, tc.waiting, tc.open); got != tc.want {
+			t.Fatalf("refusal = %q, want %q", got, tc.want)
+		}
 	}
 }
 
@@ -64,55 +90,294 @@ func TestPluginReadyNoticeSaysWhatTheInstallDid(t *testing.T) {
 	}
 }
 
-// The model step saves only a model it offered, as Ori's default, and keeps
-// the review open for another pick otherwise.
+// The model step saves only a model it offered, as Ori's default.
 func TestMusicHomeModelStepSavesOnlyAnOfferedModelAsTheDefault(t *testing.T) {
 	b, _ := hireDefaultBuilder(t)
 	store, home, _, _ := newPlacementFixture(t)
 	b.workspaceStore = store
 	key := folderagent.RecordKey{WorkspaceID: home.ID}
-	const token = "0f2e4c1a-9b8d-4e7f-a6c5-1d2e3f4a5b6c"
-	review := musicHomeReview{expires: time.Now().Add(time.Minute)}
-	review.Key, review.Action = key, "choose-model"
-	review.Target.Owner = home.OwnerUserID
-	review.Models = []folderagent.HireModel{{Provider: "claude", Model: "claude-sonnet-5-5", Label: "claude-sonnet-5-5 (claude)"}}
-	choices := &musicHomeChoices{b: b, pending: map[string]musicHomeReview{token: review}}
+	var p musicHomeIntent
+	p.Key, p.Action = key, "choose-model"
+	p.Target.Owner = home.OwnerUserID
+	p.Models = []folderagent.HireModel{{Provider: "claude", Model: "claude-sonnet-5-5", Label: "claude-sonnet-5-5 (claude)"}}
+	choices := &musicHomeChoices{b: b}
 
-	_, err := choices.Confirm(t.Context(), home.OwnerUserID, key, folderagenthttp.HomeConfirm{Token: token, Provider: "openai", Model: "gpt-x"})
+	_, err := choices.confirmModel(t.Context(), home.OwnerUserID, key, p, folderagenthttp.HomeConfirm{Digest: p.modelDigest(), Provider: "openai", Model: "gpt-x"})
 	var refusal *folderagent.Refusal
 	if !errors.As(err, &refusal) || refusal.Code != "home_model_required" || b.defaultModelSet() {
 		t.Fatalf("a model the step did not offer: err %v, default set %v", err, b.defaultModelSet())
 	}
-	if _, held := choices.pending[token]; !held {
-		t.Fatal("the review should stay open for another pick")
-	}
 	// The offered model becomes the default before set-up goes on. (The next
 	// review cannot be drawn on this bare builder, which is fine here.)
-	_, _ = choices.Confirm(t.Context(), home.OwnerUserID, key, folderagenthttp.HomeConfirm{Token: token, Provider: "claude", Model: "claude-sonnet-5-5"})
+	_, _ = choices.confirmModel(t.Context(), home.OwnerUserID, key, p, folderagenthttp.HomeConfirm{Digest: p.modelDigest(), Provider: "claude", Model: "claude-sonnet-5-5"})
 	if provider, model := b.configManager.GetSystemModel(); provider != "claude" || model != "claude-sonnet-5-5" {
 		t.Fatalf("default = %s/%s", provider, model)
 	}
 }
 
-func TestMusicPluginChoiceNamesOnlyTheReviewedPluginChange(t *testing.T) {
+func baseSetupIntent() (musicHomeIntent, *projecttemplates.AssistantProgramHome) {
+	var p musicHomeIntent
+	p.Key = folderagent.RecordKey{WorkspaceID: "ws", Link: "link"}
+	p.Revision, p.Folder, p.Workspace, p.Action = 3, "Ori Music Demo", "Music Production", "convert"
+	p.Version, p.Provider, p.Model, p.Agents = "0.10.0", "claude", "claude-sonnet-5-5", "Music Production Manager"
+	p.Songs, p.Noun = 8, "songs"
+	p.Target = workspace.HomeConversionTarget{WorkspaceID: "ws", Owner: "local", Lead: "Music Production Manager", LeadInstance: "i1",
+		Reference: "link", Source: "/music/Ori Music Demo", Witness: "dev:ino", AccessDigest: "access", Version: 7}
+	p.Pin = workspace.AssistantProgramHomeOwner{PluginID: "music-project-management", ProgramID: "music-production", PluginVersion: "0.10.0", DeclarationDigest: "decl"}
+	p.Hires = []homeHire{{RoleID: "portfolio_manager", Name: "Portfolio Manager", Base: "Portfolio Manager", Description: "Keeps the song list moving."}}
+	decl := &projecttemplates.AssistantProgramHome{Roles: []projecttemplates.AssistantProgramHomeRole{{ID: "portfolio_manager", Label: "Portfolio Manager", Required: true, Primary: true}}}
+	return p, decl
+}
+
+// The digest binds everything the card showed: any change is a new plan, and
+// a press of the old one is refused.
+func TestBaseSetupDigestBindsEveryFactTheCardShowed(t *testing.T) {
+	base, _ := baseSetupIntent()
+	report := plugin.TrustReport{Name: "music-project-management", Fingerprint: "reviewed"}
+	base.PluginReview = &personalassistanthttp.FolderHomeProviderPreview{PluginID: "music-project-management", Version: "0.10.0", Source: "src", Disclosure: report}
+	first := base.setupDigest()
+	if len(first) != 64 || first != base.setupDigest() {
+		t.Fatalf("digest is not a stable sha256: %q", first)
+	}
+	if base.modelDigest() == first {
+		t.Fatal("the model step and the set-up must not share a digest")
+	}
+	for name, change := range map[string]func(*musicHomeIntent){
+		"workspace version": func(p *musicHomeIntent) { p.Target.Version++ },
+		"folder path":       func(p *musicHomeIntent) { p.Target.Source = "/elsewhere" },
+		"folder identity":   func(p *musicHomeIntent) { p.Target.Witness = "dev:other" },
+		"access":            func(p *musicHomeIntent) { p.Target.AccessDigest = "wider" },
+		"report revision":   func(p *musicHomeIntent) { p.Revision++ },
+		"hire name": func(p *musicHomeIntent) {
+			p.Hires = []homeHire{{RoleID: "portfolio_manager", Name: "Portfolio Manager 2"}}
+		},
+		"model":  func(p *musicHomeIntent) { p.Model = "other" },
+		"agents": func(p *musicHomeIntent) { p.Agents += ", Helper" },
+		"pin":    func(p *musicHomeIntent) { p.Pin.DeclarationDigest = "other" },
+		"plugin release": func(p *musicHomeIntent) {
+			copy := *p.PluginReview
+			copy.Disclosure = plugin.TrustReport{Name: "music-project-management", Fingerprint: "another"}
+			p.PluginReview = &copy
+		},
+		"plugin step": func(p *musicHomeIntent) {
+			copy := *p.PluginReview
+			copy.Installed = true
+			p.PluginReview = &copy
+		},
+		"plugin ready": func(p *musicHomeIntent) { p.PluginReview = nil },
+	} {
+		p := base
+		p.Hires = append([]homeHire(nil), base.Hires...)
+		change(&p)
+		if p.setupDigest() == first {
+			t.Errorf("%s: the digest did not change", name)
+		}
+	}
+}
+
+// The card is the plan the press runs: the plugin step only when the plugin
+// needs one, then the conversion, the hire, the song list. The lead is a new
+// Portfolio Manager; the current manager stays (base-lead-is-your-manager is
+// a later change).
+func TestBaseSetupChoiceDrawsThePressStepsInOrder(t *testing.T) {
+	report := plugin.TrustReport{Name: "music-project-management", Fingerprint: "reviewed"}
 	for _, tc := range []struct {
-		name              string
-		installed, update bool
-		action, detail    string
+		name   string
+		review *personalassistanthttp.FolderHomeProviderPreview
+		kinds  string
+		first  string
 	}{
-		{"missing", false, false, "Install plugin", "installs and enables"},
-		{"disabled", true, false, "Enable plugin", "No download is needed"},
-		{"older", true, true, "Update and enable plugin", "from 0.8.0 to 0.9.0"},
+		{"missing", &personalassistanthttp.FolderHomeProviderPreview{Version: "0.10.0", Source: "src", Disclosure: report}, "plugin base lead songs", "Install Music Project Management"},
+		{"turned off", &personalassistanthttp.FolderHomeProviderPreview{Installed: true, Version: "0.10.0", Source: "src", Disclosure: report}, "plugin base lead songs", "Turn on Music Project Management"},
+		{"older", &personalassistanthttp.FolderHomeProviderPreview{Installed: true, Update: true, InstalledVersion: "0.9.0", Version: "0.10.0", Source: "src", Disclosure: report}, "plugin base lead songs", "Update Music Project Management"},
+		{"already on", nil, "base lead songs", "Make this workspace the Base"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			report := plugin.TrustReport{Name: "music-project-management", Fingerprint: "reviewed"}
-			preview := personalassistanthttp.FolderHomeProviderPreview{Installed: tc.installed, Update: tc.update, Version: "0.9.0", InstalledVersion: "0.8.0", Source: "reviewed-source", Disclosure: report}
-			got := musicPluginChoice(preview)
-			if got.Action != tc.action || !strings.Contains(got.Next, tc.detail) || got.Source != preview.Source || got.Version != preview.Version || !strings.Contains(got.Next, "workspace won’t change") || got.Route != "" || got.FolderOffer != "" {
-				t.Fatalf("review: %+v", got)
+			p, decl := baseSetupIntent()
+			p.PluginReview = tc.review
+			got := (&musicHomeChoices{}).setupChoice(p, decl)
+			if got.Token != "" || got.Digest != p.setupDigest() || got.Action != "Set up Base" || got.Plan == nil {
+				t.Fatalf("the card must carry the plan's digest and no token: %+v", got)
 			}
-			if got.PluginDisclosure.(plugin.TrustReport).Fingerprint != report.Fingerprint {
-				t.Fatal("missing reviewed disclosure")
+			var kinds []string
+			var all strings.Builder
+			for _, step := range got.Plan.Steps {
+				kinds = append(kinds, step.Kind)
+				all.WriteString(step.Title + " " + step.Detail + " ")
+			}
+			if strings.Join(kinds, " ") != tc.kinds || got.Plan.Steps[0].Title != tc.first {
+				t.Fatalf("steps = %v, first %q", kinds, got.Plan.Steps[0].Title)
+			}
+			text := all.String()
+			for _, want := range []string{"Hire Portfolio Manager to lead the Base", "Music Production Manager stays on the team", "List the songs in Ori Music Demo", "No song workspaces are made"} {
+				if !strings.Contains(text, want) {
+					t.Errorf("missing %q in %q", want, text)
+				}
+			}
+			if strings.Contains(text, "Your manager leads") || strings.Contains(strings.ToLower(text), "no download") {
+				t.Fatalf("the card promises what the press does not do: %q", text)
+			}
+			if (got.PluginDisclosure != nil) != (tc.review != nil) {
+				t.Fatalf("the plugin's permissions must show exactly when the press changes the plugin: %v", got.PluginDisclosure)
+			}
+			if got.Plan.Kept[0] != "Address" || !strings.Contains(got.Plan.Access, "stop opening the files in Ori Music Demo") || got.Plan.Path != p.Target.Source {
+				t.Fatalf("plan = %+v", got.Plan)
+			}
+			after := got.Plan.After.Agents
+			if len(after) != 2 || !after[0].Lead || !after[0].New || after[1].Name != "Music Production Manager" || after[1].Lead {
+				t.Fatalf("after = %+v", after)
+			}
+			if after[0].Role != "Leads the Base · new" || after[1].Role != "Stays on the team" || got.Plan.Now.Agents[0].Role != "Manager" || !got.Plan.Now.Agents[0].Lead {
+				t.Fatalf("roles: now %+v after %+v", got.Plan.Now.Agents, after)
+			}
+			if got.Plan.After.Folder.Count != 8 || got.Plan.After.Folder.Noun != "songs" || !got.Plan.After.Folder.Songs || got.Plan.Now.Folder.Songs {
+				t.Fatalf("folders: %+v → %+v", got.Plan.Now.Folder, got.Plan.After.Folder)
+			}
+		})
+	}
+}
+
+// N8: the picture draws the manager from its saved record (its character), as
+// the Base's Map will, whatever the page's own copy of the agent holds.
+func TestBaseSetupPictureDrawsAgentsFromTheirSavedLook(t *testing.T) {
+	dir := t.TempDir()
+	agents, err := store.NewFileStore(filepath.Join(dir, "agents.json"), types.Settings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := agents.CreateAgent("Music Production Manager", nil); err != nil {
+		t.Fatal(err)
+	}
+	saved, _ := agents.GetAgent("Music Production Manager")
+	saved.Role = "orchestrator"
+	saved.EnsureAppearance()
+	saved.Appearance.SetCharacter("project-coordinator", 1)
+	if err := agents.SetAgent("Music Production Manager", saved); err != nil {
+		t.Fatal(err)
+	}
+	p, decl := baseSetupIntent()
+	got := (&musicHomeChoices{b: &ServerBuilder{st: agents}}).setupChoice(p, decl)
+	for _, side := range []folderagenthttp.HomeSetupSide{got.Plan.Now, got.Plan.After} {
+		manager := side.Agents[len(side.Agents)-1]
+		look, ok := manager.Appearance.(*types.AgentAppearance)
+		if manager.Name != "Music Production Manager" || manager.AgentRole != "orchestrator" || !ok || look.Mode != types.AppearanceModeCharacter {
+			t.Fatalf("%s side draws the manager as %+v", side.Label, manager)
+		}
+	}
+	if hire := got.Plan.After.Agents[0]; hire.Appearance != nil || !hire.Lead || !hire.New {
+		t.Fatalf("a new hire is drawn with the face it is saved with (generated): %+v", hire)
+	}
+}
+
+// fakeSongLibrary records which commits ran.
+type fakeSongLibrary struct {
+	state   sessionhttp.PortfolioLibraryState
+	linked  int
+	path    string
+	scan    bool
+	review  sessionhttp.PortfolioTreeScanReview
+	outcome sessionhttp.PortfolioScanOutcome
+	rootErr error
+	commits []string
+}
+
+func (f *fakeSongLibrary) PortfolioLibraryState(string, string, string) (sessionhttp.PortfolioLibraryState, error) {
+	return f.state, nil
+}
+func (f *fakeSongLibrary) ReviewPortfolioLibrary(string, string) (string, int, error) {
+	return "init-token", f.linked, nil
+}
+func (f *fakeSongLibrary) CommitPortfolioLibrary(_, _, token, key string) error {
+	f.commits = append(f.commits, "start:"+token+":"+key)
+	return nil
+}
+func (f *fakeSongLibrary) ReviewPortfolioRoot(ctx context.Context, owner, homeID, offerID string, resolver projectlibrary.PortfolioRootResolver) (string, string, bool, error) {
+	if f.rootErr != nil {
+		return "", "", false, f.rootErr
+	}
+	path, witness, _ := resolver.PortfolioRoot(ctx, owner, offerID, homeID)
+	if witness == "" {
+		return "", "", false, errors.New("no witness")
+	}
+	if f.path != "" {
+		path = f.path
+	}
+	return "root-token", path, f.scan, nil
+}
+func (f *fakeSongLibrary) CommitPortfolioRoot(_, _, token, key string) (string, error) {
+	f.commits = append(f.commits, "connect:"+token+":"+key)
+	return "root-1", nil
+}
+func (f *fakeSongLibrary) ReviewPortfolioTreeScan(_, _, rootID string) (sessionhttp.PortfolioTreeScanReview, error) {
+	review := f.review
+	review.RootID = rootID
+	return review, nil
+}
+func (f *fakeSongLibrary) CommitPortfolioTreeScan(_ context.Context, _, _, _, token, key string) (sessionhttp.PortfolioScanOutcome, error) {
+	f.commits = append(f.commits, "list:"+token+":"+key)
+	return f.outcome, nil
+}
+
+// The press is bound to what the card showed: when a song-list step's own
+// review differs (saved links to import, another folder, a wider scope, a
+// scan to interrupt), it stops before that step and never widens.
+func TestListBaseSongsStopsBeforeAStepWhoseReviewDiffers(t *testing.T) {
+	p, _ := baseSetupIntent()
+	want := expectedBaseSongs()
+	fine := sessionhttp.PortfolioTreeScanReview{Token: "scan-token", RootPath: p.Target.Source, Scope: want.Scope, MaxEntries: want.MaxEntries, IncludesScan: true}
+	receipt := conversionReceipt(p.setupDigest())
+	for _, tc := range []struct {
+		name    string
+		lib     fakeSongLibrary
+		stop    string
+		commits []string
+	}{
+		{"every step as shown", fakeSongLibrary{review: fine, outcome: sessionhttp.PortfolioScanOutcome{Status: "complete", Listed: 8}}, "",
+			[]string{"start", "connect", "list"}},
+		{"cut short by its limits", fakeSongLibrary{review: fine, outcome: sessionhttp.PortfolioScanOutcome{Status: "partial", Listed: 3, Partial: true}}, "",
+			[]string{"start", "connect", "list"}},
+		{"saved links to import", fakeSongLibrary{linked: 2, review: fine}, "it would also bring in 2 saved links", nil},
+		{"another folder", fakeSongLibrary{path: "/music/Other", review: fine}, "its review differs", []string{"start"}},
+		{"folder gone", fakeSongLibrary{rootErr: projectlibrary.ErrUnavailable, review: fine}, "moved or changed", []string{"start"}},
+		{"connect would scan", fakeSongLibrary{scan: true, review: fine}, "its review differs", []string{"start"}},
+		{"a scan to interrupt", fakeSongLibrary{review: func() sessionhttp.PortfolioTreeScanReview { r := fine; r.InterruptsPriorScan = true; return r }()}, "the listing differs", []string{"start", "connect"}},
+		{"song details", fakeSongLibrary{review: func() sessionhttp.PortfolioTreeScanReview { r := fine; r.ReadsSongDetails = true; return r }()}, "the listing differs", []string{"start", "connect"}},
+		{"wider scope", fakeSongLibrary{review: func() sessionhttp.PortfolioTreeScanReview {
+			r := fine
+			r.Scope = projectlibrary.ScanScopeSongNames
+			return r
+		}()}, "the listing differs", []string{"start", "connect"}},
+		{"listing failed", fakeSongLibrary{review: fine, outcome: sessionhttp.PortfolioScanOutcome{Status: "failed"}}, "did not finish", []string{"start", "connect", "list"}},
+		{"already listed", fakeSongLibrary{state: sessionhttp.PortfolioLibraryState{Initialized: true, RootID: "root-1", Scanned: true}, review: fine}, "", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			store, home, _, _ := newPlacementFixture(t)
+			if err := store.Update(home.ID, func(ws *workspace.Workspace) error {
+				ws.SetAssistantProgramState(&workspace.AssistantProgramState{HomeSetup: workspace.NewHomeSetupProgress("Ori Music Demo", time.Now())})
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			lib := tc.lib
+			got := listBaseSongs(t.Context(), &lib, store, "local", home.ID, p, receipt)
+			if (tc.stop == "") != (got == "") || !strings.Contains(got, tc.stop) {
+				t.Fatalf("stop = %q, want %q", got, tc.stop)
+			}
+			var steps []string
+			for _, commit := range lib.commits {
+				parts := strings.Split(commit, ":")
+				steps = append(steps, parts[0])
+				if !strings.HasPrefix(strings.Join(parts[2:], ":"), "base-setup:"+receipt[:24]+":") {
+					t.Fatalf("commit %q is not keyed to this press", commit)
+				}
+			}
+			if strings.Join(steps, " ") != strings.Join(tc.commits, " ") {
+				t.Fatalf("commits = %v, want %v", steps, tc.commits)
+			}
+			saved, _ := store.Get(home.ID)
+			connected := saved.GetAssistantProgramState().GetHomeSetup().RootID == "root-1"
+			if wantRoot := len(tc.commits) >= 2 || tc.name == "already listed"; connected != wantRoot {
+				t.Fatalf("set-up record root = %q", saved.GetAssistantProgramState().GetHomeSetup().RootID)
 			}
 		})
 	}

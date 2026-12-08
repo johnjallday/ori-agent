@@ -443,6 +443,67 @@ func (h *Handler) ReviewPortfolioScan(ownerUserID, homeID, rootID string) (Portf
 			projectlibrary.ScanScopeKnown(review.Scope, review.ReadsSongFacts)}, nil
 }
 
+// PortfolioTreeScanReview is what one listing review of a root's whole folder
+// tree discloses (the Map's Find songs), for a caller that compares it with
+// what it already showed the owner before committing.
+type PortfolioTreeScanReview struct {
+	Token, RootID, RootPath, Scope, ScopeID string
+	MaxEntries                              int
+	IncludesScan, InterruptsPriorScan       bool
+	ReadsSongDetails                        bool
+}
+
+// ReviewPortfolioTreeScan reviews one listing of the root and its subfolders.
+func (h *Handler) ReviewPortfolioTreeScan(ownerUserID, homeID, rootID string) (PortfolioTreeScanReview, error) {
+	scope, err := h.portfolioLibraryScope(ownerUserID, homeID)
+	if err != nil || h.assistantLibraryRoots == nil {
+		return PortfolioTreeScanReview{}, ErrPortfolioSetupUnavailable
+	}
+	doc, err := h.assistantLibraryStore().Read(scope)
+	if err != nil {
+		return PortfolioTreeScanReview{}, err
+	}
+	review, err := h.assistantLibraryRoots.ReviewTreeScan(scope, rootID, doc.Revision)
+	if err != nil {
+		return PortfolioTreeScanReview{}, err
+	}
+	return PortfolioTreeScanReview{Token: review.Token, RootID: review.RootID, RootPath: review.RootPath, Scope: review.Scope,
+		ScopeID: review.ScopeID, MaxEntries: review.MaxEntries, IncludesScan: review.IncludesScan,
+		InterruptsPriorScan: review.InterruptsPriorScan, ReadsSongDetails: review.ReadsSongFacts}, nil
+}
+
+// PortfolioScanOutcome is how one listing ended: its status, how many projects
+// the library now holds under the root, and whether it may have missed some.
+type PortfolioScanOutcome struct {
+	Status  string
+	Listed  int
+	Partial bool
+}
+
+// CommitPortfolioTreeScan lists the root and its subfolders with a reviewed
+// token. A listing that ended without a result (failed, cancelled) is an
+// outcome, not an error: its record is what the Base's Map shows.
+func (h *Handler) CommitPortfolioTreeScan(ctx context.Context, ownerUserID, homeID, rootID, token, key string) (PortfolioScanOutcome, error) {
+	scope, err := h.portfolioLibraryScope(ownerUserID, homeID)
+	if err != nil || h.assistantLibraryRoots == nil {
+		return PortfolioScanOutcome{}, ErrPortfolioSetupUnavailable
+	}
+	scan, _, err := h.assistantLibraryRoots.CommitTreeScan(ctx, scope, rootID, token, key)
+	if err != nil {
+		return PortfolioScanOutcome{}, err
+	}
+	outcome := PortfolioScanOutcome{Status: scan.Status}
+	if scan.Status != "complete" && scan.Status != "partial" {
+		return outcome, nil
+	}
+	doc, err := h.assistantLibraryStore().Read(scope)
+	if err != nil {
+		return outcome, err
+	}
+	outcome.Listed, outcome.Partial = listedUnder(doc, rootID), listingPartial(scan)
+	return outcome, nil
+}
+
 // CommitPortfolioScan lists the root and reports how many projects the library
 // now holds under it and whether the listing may have missed some.
 func (h *Handler) CommitPortfolioScan(ctx context.Context, ownerUserID, homeID, rootID, token, key string) (int, bool, error) {

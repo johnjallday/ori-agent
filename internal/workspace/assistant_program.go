@@ -315,6 +315,9 @@ type AssistantProgramState struct {
 	// ConvertedAt is when this workspace acquired its Home provider pin. The
 	// original workspace can predate the reviewed installation.
 	ConvertedAt time.Time `json:"converted_at,omitzero"`
+	// HomeSetup is the one-press Base set-up's record, written in the
+	// conversion's own update (base-setup-one-press). Never a folder grant.
+	HomeSetup *HomeSetupProgress `json:"home_setup,omitempty"`
 	// Initialization reviews live outside ProjectLibrary until the explicit
 	// commit; otherwise merely reviewing would switch metadata authority.
 	ProjectLibraryInitReviews []AssistantProjectLibraryInitReview `json:"project_library_init_reviews,omitempty"`
@@ -393,6 +396,7 @@ func CloneAssistantProgramState(source *AssistantProgramState) *AssistantProgram
 	}
 	clone.SongDetailsConsent = source.SongDetailsConsent.Clone()
 	clone.HomeProfile = source.HomeProfile.Clone()
+	clone.HomeSetup = source.HomeSetup.Clone()
 	clone.ProjectCardWords = source.ProjectCardWords.Clone()
 	for i := range clone.ProjectLibraryInitReviews {
 		if source.ProjectLibraryInitReviews[i].ConsumedAt != nil {

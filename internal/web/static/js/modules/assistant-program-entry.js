@@ -1,5 +1,4 @@
 import { HomeSongs } from './home-songs.js';
-import { hasMapFolderSetup } from './music-home-folder-offer.js';
 import { workspacePageURL } from './workspace-routes.js';
 
 /** Declaration-owned destinations. The host is independent of secondary links. */
@@ -36,18 +35,21 @@ export class AssistantProgramEntry {
         program: this.program,
         fetchImpl: this.fetchImpl
       });
-      const mapOffer = document.getElementById?.('musicHomeMapFolder');
-      if (mapOffer && hasMapFolderSetup(this.workspaceId)) {
+      // What is left of a one-press set-up (base-setup-one-press) is the
+      // Base's own state: the card asks the server and stays hidden when the
+      // Base has none, in any tab and after a restart.
+      const mapCard = document.getElementById?.('musicHomeMapFolder');
+      if (mapCard) {
         const { workspaceId, workspaceSlug, program, fetchImpl, songs } = this;
-        // The card's results are in the Home's one song list: it opens the
+        // The card's results are in the Base's one song list: it opens the
         // Songs dialog and has the button count again after each step.
         const openSongs = () => songs.open();
         const onSongsChanged = () => songs.refresh();
         void import('./music-home-map.js')
-          .then(({ mountMapFolderReview }) =>
-            mountMapFolderReview(
+          .then(({ mountMapSetupCard }) =>
+            mountMapSetupCard(
               { workspaceId, workspaceSlug, program, fetchImpl, openSongs, onSongsChanged },
-              mapOffer
+              mapCard
             )
           )
           .catch(() => {

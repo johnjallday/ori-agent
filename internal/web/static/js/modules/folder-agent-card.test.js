@@ -171,110 +171,382 @@ test('a recognized existing Home offers folder review, not workspace conversion'
   assert.ok(card.querySelectorAll('button').some(b => b.textContent === 'Review adding folder'));
 });
 
-test('plugin confirmation shows disclosure and retries from review, never by repeating the download', async () => {
+// base-setup-one-press: the server's plan, as the card receives it.
+const basePlan = (overrides = {}) => ({
+  title: 'Turn this workspace into your Music Production Base?',
+  lines: [],
+  action: 'Set up Base',
+  digest: 'a'.repeat(64),
+  version: '0.10.0',
+  next: 'Your music files are not moved or changed.',
+  plan: {
+    workspace: 'Ori Music Demo',
+    folder: 'Ori Music Demo',
+    steps: [
+      { kind: 'base', title: 'Make this workspace the Base', detail: 'Same address.' },
+      { kind: 'lead', title: 'Hire Portfolio Manager to lead the Base', chip: 'claude-sonnet-5-5' },
+      {
+        kind: 'songs',
+        title: 'List the songs in Ori Music Demo',
+        detail: 'No song workspaces are made.'
+      }
+    ],
+    kept: ['Address', 'Notes', 'Tickets', 'History'],
+    access: 'After set-up none of them can.'
+  },
+  ...overrides
+});
+const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+const buttonsOf = card => card.querySelectorAll('button').map(b => b.textContent);
+const buttonOf = (card, label) =>
+  card.querySelectorAll('button').find(b => b.textContent === label);
+
+test('the report card is the review: it draws the plan by itself and Not now changes nothing', async () => {
   const doc = stubDocument();
-  const report = { Name: 'music-project-management', Version: '0.9.0' };
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    calls.push([url.split('/').pop(), JSON.parse(options.body)]);
+    return { ok: true, json: async () => basePlan() };
+  };
+  const view = folderAgentReportView(reported({ home_first: true }));
+  const card = renderFolderAgentReport(view, doc, { fetchImpl });
+  // No "Start setup" first: the card asks for the plan as it is drawn.
+  assert.equal(buttonOf(card, 'Start setup'), undefined);
+  assert.equal(card.dataset.baseSetup, 'reading');
+  await flush();
+  assert.deepEqual(calls, [['draw', {}]]);
+  assert.equal(card.dataset.baseSetup, 'plan');
+  assert.equal(text(card, 'h3'), 'Turn this workspace into your Music Production Base?');
+  const steps = card.querySelector('ol');
+  assert.deepEqual(
+    steps.children.map(step => step.dataset.step),
+    ['base', 'lead', 'songs']
+  );
+  assert.ok(card.all().some(n => n.textContent === 'Hire Portfolio Manager to lead the Base'));
+  assert.ok(!card.all().some(n => /Your manager leads/.test(n.textContent)));
+  assert.deepEqual(buttonsOf(card).slice(0, 2), ['Set up Base', 'Not now']);
+  await buttonOf(card, 'Not now').listeners.click();
+  assert.deepEqual(calls, [['draw', {}]], 'Not now sends nothing');
+  assert.equal(text(card, 'p'), 'No changes made. You can review Base setup later.');
+  // Drawn again by its host, the declined card stays declined.
+  const again = renderFolderAgentReport(view, doc, { fetchImpl });
+  await flush();
+  assert.equal(calls.length, 1);
+  assert.ok(buttonOf(again, 'Review Base setup'));
+});
+
+test('one press confirms the drawn plan by its digest and opens the Base', async () => {
+  const doc = stubDocument();
+  const assigned = [];
+  doc.defaultView = { location: { assign: route => assigned.push(route) } };
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    const body = JSON.parse(options.body);
+    calls.push([url.split('/').pop(), body]);
+    const payload = /\/(review|draw)$/.test(url)
+      ? basePlan()
+      : { title: '', lines: [], route: '/workspaces/ori-music-demo?mode=map' };
+    return { ok: true, json: async () => payload };
+  };
+  const card = renderFolderAgentReport(folderAgentReportView(reported({ home_first: true })), doc, {
+    fetchImpl
+  });
+  await flush();
+  await buttonOf(card, 'Set up Base').listeners.click();
+  assert.deepEqual(calls, [
+    ['draw', {}],
+    ['confirm', { plan_digest: 'a'.repeat(64) }]
+  ]);
+  assert.deepEqual(assigned, ['/workspaces/ori-music-demo?mode=map']);
+});
+
+test('a press that stopped after the conversion says where, and opens the Base on request', async () => {
+  const doc = stubDocument();
+  const fetchImpl = async url => ({
+    ok: true,
+    json: async () =>
+      /\/(review|draw)$/.test(url)
+        ? basePlan()
+        : {
+            title: '',
+            lines: [],
+            route: '/workspaces/ori-music-demo?mode=map',
+            notice:
+              'Your workspace is now a Base. Ori Music Demo was not connected: it moved or changed since the review. Choose it again from the Map.'
+          }
+  });
+  const card = renderFolderAgentReport(folderAgentReportView(reported({ home_first: true })), doc, {
+    fetchImpl
+  });
+  await flush();
+  await buttonOf(card, 'Set up Base').listeners.click();
+  assert.equal(card.dataset.baseSetup, 'done');
+  assert.match(text(card, '.folder-agent-card__note'), /was not connected/);
+  assert.equal(
+    card.querySelectorAll('a').find(a => a.textContent === 'Open Base').href,
+    '/workspaces/ori-music-demo?mode=map'
+  );
+  assert.equal(buttonOf(card, 'Set up Base'), undefined);
+});
+
+test('the plugin step shows its permissions before the press; a failed press retries from a fresh review', async () => {
+  const doc = stubDocument();
+  const report = { Name: 'music-project-management', Version: '0.10.0' };
   doc.defaultView = {
     PluginLifecycle: {
       renderTrustReport(value) {
         assert.deepEqual(value, report);
-        return doc.createElement('details');
+        return doc.createElement('aside');
       }
     }
   };
   const calls = [];
   const fetchImpl = async (url, options) => {
     calls.push([url.split('/').pop(), JSON.parse(options.body)]);
-    const ok = url.endsWith('/review');
+    const ok = /\/(review|draw)$/.test(url);
     return {
       ok,
       json: async () =>
         ok
-          ? {
-              token: 'abc',
-              action: 'Install plugin',
-              plugin_disclosure: report
+          ? basePlan({
+              plugin_disclosure: report,
+              source: 'https://github.com/johnjallday/music#sha=reviewed',
+              plan: {
+                ...basePlan().plan,
+                steps: [
+                  { kind: 'plugin', title: 'Install Music Project Management', chip: '0.10.0' },
+                  ...basePlan().plan.steps
+                ]
+              }
+            })
+          : {
+              error:
+                'Music Project Management could not be installed, so nothing was set up. Your workspace has not changed. Review Base setup again to retry.'
             }
-          : { error: 'Plugin unavailable' }
     };
   };
   const card = renderFolderAgentReport(folderAgentReportView(reported({ home_first: true })), doc, {
     fetchImpl
   });
-  const click = label =>
-    card
-      .querySelectorAll('button')
-      .find(b => b.textContent === label)
-      .listeners.click();
-  await click('Start setup');
-  assert.ok(card.querySelector('details'));
-  await click('Install plugin');
-  assert.equal(text(card, '.folder-agent-card__note'), 'Plugin unavailable');
-  await click('Review again');
+  await flush();
+  // The trust report is in view (not folded behind About this plugin).
+  assert.ok(card.querySelector('aside'));
+  // The plugin's facts are chips, with one About this plugin section.
+  const facts = card.all().find(n => n.dataset?.pluginFacts === 'true');
+  assert.deepEqual(
+    facts.children.map(chip => chip.textContent),
+    ['Version 0.10.0', 'by johnjallday on GitHub', 'Reviewed release']
+  );
+  assert.equal(
+    card.querySelectorAll('summary').filter(s => s.textContent === 'About this plugin').length,
+    1
+  );
+  assert.equal(card.querySelector('ol').children[0].dataset.step, 'plugin');
+  await buttonOf(card, 'Set up Base').listeners.click();
+  assert.equal(card.dataset.baseSetup, 'stopped');
+  assert.match(text(card, '.folder-agent-card__error'), /could not be installed/);
+  assert.equal(buttonOf(card, 'Set up Base'), undefined, 'a press is never resent');
+  await buttonOf(card, 'Review again').listeners.click();
   assert.deepEqual(calls, [
-    ['review', {}],
-    ['confirm', { review_token: 'abc' }],
+    ['draw', {}],
+    ['confirm', { plan_digest: 'a'.repeat(64) }],
     ['review', {}]
   ]);
 });
 
-test('with no default model set-up asks for one first, then shows the next review', async () => {
+test('the plan draws the change as the place picture: faces now and after, the folder as a song list', async () => {
   const doc = stubDocument();
-  doc.defaultView = { PluginLifecycle: { renderTrustReport: () => doc.createElement('details') } };
+  // The shared renderer, with catalogs loaded: a face says which source it drew.
+  doc.defaultView = {
+    AgentAvatar: {
+      markup: input =>
+        `face:${input.name}:${input.appearance?.mode || 'none'}:${input.appearance?.character?.catalog_id || ''}:${input.role || ''}`
+    },
+    RoleCatalog: { isLoaded: () => true, entry: () => null },
+    CharacterCatalog: { get: id => ({ id }) }
+  };
+  const plan = basePlan({
+    plan: {
+      ...basePlan().plan,
+      now: {
+        label: 'workspace',
+        agents: [
+          {
+            name: 'Demo Manager',
+            role: 'Manager',
+            lead: true,
+            agent_role: 'orchestrator',
+            appearance: { mode: 'character', character: { catalog_id: 'project-coordinator' } }
+          }
+        ],
+        folder: {
+          name: 'Ori Music Demo',
+          detail: 'Linked. Agents here can open its files.',
+          count: 8,
+          noun: 'songs'
+        }
+      },
+      after: {
+        label: 'Base',
+        agents: [
+          {
+            name: 'Portfolio Manager',
+            role: 'Leads the Base · new',
+            lead: true,
+            new: true,
+            agent_role: 'orchestrator'
+          },
+          {
+            name: 'Demo Manager',
+            role: 'Stays on the team',
+            agent_role: 'orchestrator',
+            appearance: { mode: 'character', character: { catalog_id: 'project-coordinator' } }
+          }
+        ],
+        folder: {
+          name: 'Ori Music Demo',
+          detail: 'Listed by name. Files are not opened.',
+          songs: true,
+          count: 8,
+          noun: 'songs'
+        }
+      }
+    }
+  });
+  const card = renderFolderAgentReport(folderAgentReportView(reported({ home_first: true })), doc, {
+    fetchImpl: async () => ({ ok: true, json: async () => plan })
+  });
+  await flush();
+  const figure = card.querySelector('figure');
+  assert.equal(figure.dataset.place, 'base');
+  const tiles = card.querySelectorAll('.folder-agent-card__place-tile');
+  assert.equal(tiles.length, 2);
+  const people = tile =>
+    tile
+      .querySelectorAll('.folder-agent-card__place-person')
+      .map(row => [row.children[0].innerHTML, row.className.includes('is-lead')]);
+  // The saved manager wears its character on both sides; the new lead is drawn
+  // with the generated face it is saved with, and wears the lead mark.
+  assert.deepEqual(people(tiles[0]), [
+    ['face:Demo Manager:character:project-coordinator:orchestrator', true]
+  ]);
+  assert.deepEqual(people(tiles[1]), [
+    ['face:Portfolio Manager:generated::orchestrator', true],
+    ['face:Demo Manager:character:project-coordinator:orchestrator', false]
+  ]);
+  assert.equal(
+    tiles[0].all().filter(n => n.className === 'folder-agent-card__place-dot').length,
+    8
+  );
+  assert.equal(
+    tiles[1].all().filter(n => n.className === 'folder-agent-card__place-dot is-lit').length,
+    8
+  );
+  assert.ok(tiles[1].all().some(n => n.textContent === 'Listed by name. Files are not opened.'));
+  assert.ok(tiles[1].all().some(n => n.textContent === 'After · Base'));
+  assert.match(text(card, 'figcaption'), /led by Portfolio Manager/);
+  // The picture sits above the steps the press runs.
+  assert.ok(card.all().indexOf(figure) < card.all().indexOf(card.querySelector('ol')));
+});
+
+test('a folder whose Base exists: the drawn card only invites the review, which runs on the press', async () => {
+  const doc = stubDocument();
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    const decision = url.split('/').pop();
+    calls.push([decision, JSON.parse(options.body)]);
+    const payload =
+      decision === 'draw'
+        ? {
+            title: 'Add this folder to your Music Production Base?',
+            lines: ['Review adding Ori Music Demo to your existing Base.'],
+            action: 'Review adding folder',
+            existing: true
+          }
+        : {
+            title: 'Add folder to existing Base',
+            lines: ['/music/Ori Music Demo'],
+            action: 'Add folder to existing Base',
+            token: '0f2e4c1a-9b8d-4e7f-a6c5-1d2e3f4a5b6c'
+          };
+    return { ok: true, json: async () => payload };
+  };
+  const card = renderFolderAgentReport(folderAgentReportView(reported({ home_first: true })), doc, {
+    fetchImpl
+  });
+  await flush();
+  assert.deepEqual(calls, [['draw', {}]], 'drawing the card asks for nothing that writes');
+  assert.equal(text(card, 'h3'), 'Add this folder to your Music Production Base?');
+  assert.equal(card.querySelector('figure'), null);
+  await buttonOf(card, 'Review adding folder').listeners.click();
+  assert.deepEqual(calls.at(-1), ['review', {}]);
+  assert.equal(text(card, 'h3'), 'Add folder to existing Base');
+  assert.ok(buttonOf(card, 'Add folder to existing Base'));
+});
+
+test('a refusal (a running ticket) stands in place of the button', async () => {
+  const doc = stubDocument();
+  const fetchImpl = async () => ({
+    ok: false,
+    json: async () => ({
+      error: 'Finish or stop the running or waiting ticket before converting this workspace.'
+    })
+  });
+  const card = renderFolderAgentReport(folderAgentReportView(reported({ home_first: true })), doc, {
+    fetchImpl
+  });
+  await flush();
+  assert.match(text(card, '.folder-agent-card__error'), /running or waiting ticket/);
+  assert.equal(buttonOf(card, 'Set up Base'), undefined);
+  assert.deepEqual(buttonsOf(card).slice(0, 2), ['Review again', 'Not now']);
+});
+
+test('with no default model the card asks for one first, then shows the plan', async () => {
+  const doc = stubDocument();
   const calls = [];
   const fetchImpl = async (url, options) => {
     const body = JSON.parse(options.body);
     calls.push([url.split('/').pop(), body]);
-    const payload = url.endsWith('/review')
+    const payload = /\/(review|draw)$/.test(url)
       ? {
-          title: 'Choose a model for your Home',
-          lines: ["The Home's new manager runs on Ori's default model, and Ori has none yet."],
+          title: 'Choose a model for your Base',
+          lines: ["The Base's new manager runs on Ori's default model, and Ori has none yet."],
           models: [
             { provider: 'claude', model: 'claude-sonnet-5-5', label: 'claude-sonnet-5-5 (claude)' },
             { provider: 'openai', model: 'gpt-x', label: 'gpt-x (openai)' }
           ],
           next: 'Nothing is installed and your workspace does not change in this step.',
           action: 'Use this model',
-          token: 'model-step'
+          digest: 'b'.repeat(64)
         }
-      : {
-          title: 'Install Music Project Management?',
-          lines: [],
-          action: 'Install plugin',
-          token: 'plugin-step',
-          plugin_disclosure: { Name: 'music-project-management' },
-          notice: 'Default model saved: claude-sonnet-5-5 (claude).'
-        };
+      : basePlan({ notice: 'Default model saved: claude-sonnet-5-5 (claude).' });
     return { ok: true, json: async () => payload };
   };
   const card = renderFolderAgentReport(folderAgentReportView(reported({ home_first: true })), doc, {
     fetchImpl
   });
-  const buttonNamed = label => card.querySelectorAll('button').find(b => b.textContent === label);
-  await buttonNamed('Start setup').listeners.click();
-  assert.equal(text(card, 'h3'), 'Choose a model for your Home');
+  await flush();
+  assert.equal(text(card, 'h3'), 'Choose a model for your Base');
   const list = card.querySelector('select');
   assert.equal(list.dataset.homeChoiceModel, 'true');
-  assert.equal(list.children[0].textContent, 'Choose a model');
-  assert.equal(list.children[0].disabled, true);
   // Nothing can be confirmed until a model is picked.
-  const use = buttonNamed('Use this model');
+  const use = buttonOf(card, 'Use this model');
   assert.equal(use.disabled, true);
   list.value = '0';
   list.listeners.change();
   assert.equal(use.disabled, false);
   await use.listeners.click();
   assert.deepEqual(calls, [
-    ['review', {}],
-    ['confirm', { review_token: 'model-step', provider: 'claude', model: 'claude-sonnet-5-5' }]
+    ['draw', {}],
+    ['confirm', { plan_digest: 'b'.repeat(64), provider: 'claude', model: 'claude-sonnet-5-5' }]
   ]);
-  // The next review is the plugin step, with what the model step did said.
-  assert.equal(text(card, 'h3'), 'Install Music Project Management?');
+  // The next review is the plan, with what the model step did said.
+  assert.equal(text(card, 'h3'), 'Turn this workspace into your Music Production Base?');
   assert.equal(
-    text(card, '.folder-agent-card__note'),
+    text(card, 'small.music-choice-ready') ?? text(card, '.music-choice-ready'),
     'Default model saved: claude-sonnet-5-5 (claude).'
   );
-  assert.ok(buttonNamed('Install plugin'));
+  assert.ok(buttonOf(card, 'Set up Base'));
 });
 
 test('with nothing set-up may choose it links to Settings and offers no confirmation', async () => {
@@ -284,7 +556,7 @@ test('with nothing set-up may choose it links to Settings and offers no confirma
     json: async () => ({
       title: 'Add a model first',
       lines: [
-        "The Home's new manager needs a model, and none is set up.",
+        "The Base's new manager needs a model, and none is set up.",
         'Your workspace has not changed.'
       ],
       settings: '/settings#system-model'
@@ -293,16 +565,10 @@ test('with nothing set-up may choose it links to Settings and offers no confirma
   const card = renderFolderAgentReport(folderAgentReportView(reported({ home_first: true })), doc, {
     fetchImpl
   });
-  await card
-    .querySelectorAll('button')
-    .find(b => b.textContent === 'Start setup')
-    .listeners.click();
+  await flush();
   const link = card.querySelectorAll('a').find(a => a.textContent === 'Open Settings');
   assert.equal(link.href, '/settings#system-model');
-  assert.deepEqual(
-    card.querySelectorAll('button').map(b => b.textContent),
-    ['Not now']
-  );
+  assert.deepEqual(buttonsOf(card), ['Not now']);
 });
 
 test('song sheet preview is illustrative; permissions and warnings stay outside Plugin details', () => {
