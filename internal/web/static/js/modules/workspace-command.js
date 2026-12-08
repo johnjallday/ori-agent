@@ -16638,7 +16638,7 @@ export class WorkspaceCommandView {
       homeID,
       intakeRootID,
       entryID,
-      homeName: String(this.page?.workspace?.name || '').trim() || 'this Home',
+      homeName: String(this.page?.workspace?.name || '').trim() || 'this Base',
       songSetup,
       placementFirst: songSetup,
       anchor: element || null,

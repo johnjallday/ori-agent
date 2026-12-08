@@ -28,7 +28,7 @@ func TestQuestHomeProviderSourceMatchesTheCreateWorkspaceCard(t *testing.T) {
 			name:    "not installed",
 			mutate:  func(installed []plugin.InstalledPlugin) []plugin.InstalledPlugin { return installed[1:] },
 			reason:  blueprintreadiness.ReasonPluginInstallRequired,
-			summary: "REAPER Song needs its Home, which comes from a separate plugin.",
+			summary: "REAPER Song needs its Base, which comes from a separate plugin.",
 			first:   blueprintreadiness.ActionInstallPlugin,
 		},
 		{

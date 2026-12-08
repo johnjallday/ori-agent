@@ -11,7 +11,7 @@ You can edit:
 - the quest title and description;
 - one integration selected from Ori's host-reviewed integration list;
 - titles and descriptions for the four fixed steps; and
-- the group title and group name used when building the Home.
+- the group title and group name used when building the Base.
 
 Every quest has exactly these steps, once and in this order:
 
@@ -35,7 +35,7 @@ Ori checks that the template has:
 - a valid project connection with at least one usable existing- or new-project path;
 - a real skeleton and matching project entry when the new-project path needs them;
 - either a current combined Assistant Program with separate scopes, or one valid
-  split project declaration that names an exact Assistant Program Home target and
+  split project declaration that names an exact Assistant Program Base target and
   owns the project roles;
 - a File-only runtime mode; and
 - a post-workspace Setup Wizard with a required runtime-mode step.
@@ -44,9 +44,9 @@ The editor reports these prerequisites as separate, actionable items. Built-in a
 
 ## Preview and save do not start setup
 
-**Preview** normalizes the same fields as save and shows the four steps. **Save** updates only the template manifest. Neither operation installs software, creates or connects a project, creates a workspace or Home, launches an application, changes runtime settings, staffs agents, or writes setup progress.
+**Preview** normalizes the same fields as save and shows the four steps. **Save** updates only the template manifest. Neither operation installs software, creates or connects a project, creates a workspace or Base, launches an application, changes runtime settings, staffs agents, or writes setup progress.
 
-Saving uses a revision check. If the template changed in another window, Ori refuses the stale save instead of overwriting it. Removing a quest deletes only its saved guidance; it does not delete or undo integration, project, workspace, Home, or agent state.
+Saving uses a revision check. If the template changed in another window, Ori refuses the stale save instead of overwriting it. Removing a quest deletes only its saved guidance; it does not delete or undo integration, project, workspace, Base, or agent state.
 
 ## Copy and template-folder import
 

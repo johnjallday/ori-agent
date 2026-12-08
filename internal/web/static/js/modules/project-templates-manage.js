@@ -696,7 +696,7 @@ function ptcGroupDependencyCopy(template) {
   if (!homeRoles.length || !projectRoles.length) return '';
 
   const destination = String(
-    requirement?.default_home_name || program.station_name || 'its program Home'
+    requirement?.default_home_name || program.station_name || 'its program Base'
   ).trim();
   let opening = `Creates a project workspace inside its exact ${destination}.`;
   if (policy === 'recommended') {

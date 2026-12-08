@@ -315,7 +315,7 @@ test('each ticked picture’s sentence is saved as written, with the owner’s o
   const fields = all(body, n => n.tagName === 'TEXTAREA');
   assert.match(
     body.textContent,
-    /This Home has 18 of its 20 rules\. Saving adds 2 sentences as rules/
+    /This Base has 18 of its 20 rules\. Saving adds 2 sentences as rules/
   );
   // The owner edits Clients' empty sentence and types one of their own.
   fields[1].value = '  Each client  has a folder. ';
@@ -340,7 +340,7 @@ test('each ticked picture’s sentence is saved as written, with the owner’s o
   });
 });
 
-test('with no sentence ticked Save says so, and a read-only Home shows each sentence as text', () => {
+test('with no sentence ticked Save says so, and a read-only Base shows each sentence as text', () => {
   const quiet = draw(reviewView([CLIENTS]));
   assert.equal(quiet.buttons.map(b => b.textContent)[0], 'Save');
   assert.match(quiet.body.textContent, /No sentence is ticked, so saving adds none/);
@@ -351,18 +351,18 @@ test('with no sentence ticked Save says so, and a read-only Home shows each sent
   assert.equal(pictureSentence(PAIRS, WORDS).startsWith('A folder named like another song'), true);
   assert.equal(
     rulesWords({ approved: 3, max: 20 }, 1),
-    'This Home has 3 of its 20 rules. Saving adds 1 sentence as a rule, each exactly as written above.'
+    'This Base has 3 of its 20 rules. Saving adds 1 sentence as a rule, each exactly as written above.'
   );
 });
 
 test('what a save did to the rules is said, and sentences it could not save wait with Save these again', () => {
   assert.equal(
     rulesMessage({ saved: ['a', 'b'], already: ['c'], approved: 9, max: 20 }),
-    'Saved 2 sentences as rules. 1 sentence was already in Memory, so not added twice. This Home now has 9 of its 20 rules.'
+    'Saved 2 sentences as rules. 1 sentence was already in Memory, so not added twice. This Base now has 9 of its 20 rules.'
   );
   assert.match(
-    rulesMessage({ error: 'This Home has 20 of its 20 rules.', approved: 20 }),
-    /^The reading is saved\. This Home has 20/
+    rulesMessage({ error: 'This Base has 20 of its 20 rules.', approved: 20 }),
+    /^The reading is saved\. This Base has 20/
   );
   const pendingRules = new Map([
     [

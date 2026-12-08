@@ -22,16 +22,16 @@ func (h *Handler) changeFolderHomeStaffing(w http.ResponseWriter, r *http.Reques
 	decoder := json.NewDecoder(bytes.NewReader(request.HomeStaffing))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&input) != nil || decoder.Decode(&struct{}{}) != io.EOF || input.RequestID != "" || request.WorkspaceName != nil || request.AssistantName != nil {
-		orihttp.BadRequest(w, "Home staffing accepts only an explicit public role choice or recommendation action")
+		orihttp.BadRequest(w, "Base staffing accepts only an explicit public role choice or recommendation action")
 		return
 	}
 	if (!adjust && input.Action != "recommend_staffing") || (adjust && input.Action != "choose_staffing" && input.Action != "clear_staffing") {
-		orihttp.BadRequest(w, "Use review to recommend, or adjust to choose or clear a Home role")
+		orihttp.BadRequest(w, "Use review to recommend, or adjust to choose or clear a Base role")
 		return
 	}
 	owner, ok := h.folderDigest.(folderHomeStaffingReviewer)
 	if !ok {
-		orihttp.ServiceUnavailable(w, "Home staffing review is unavailable")
+		orihttp.ServiceUnavailable(w, "Base staffing review is unavailable")
 		return
 	}
 	input.RequestID = request.RequestID

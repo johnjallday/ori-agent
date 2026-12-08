@@ -63,7 +63,7 @@ func TestBuildFolderStructure_ACollectionIsAGroupWithAWorkspacePerSubfolder(t *t
 		t.Fatal(err)
 	}
 	if plain.Group.Type != FolderGroupPlain || plain.Group.Name != "Albums" || plain.Group.DestinationState != "new" ||
-		plain.Group.HomeName != "Music Production Home" || plain.Group.HomeAvailable {
+		plain.Group.HomeName != "Music Production Base" || plain.Group.HomeAvailable {
 		t.Fatalf("plain group: %+v", plain.Group)
 	}
 	sessions, others := 0, 0
@@ -92,7 +92,7 @@ func TestBuildFolderStructure_ACollectionIsAGroupWithAWorkspacePerSubfolder(t *t
 
 	home := BuildFolderStructure(result, verdict, now, true)
 	if home == nil || home.Validate() != nil || home.Group.Type != FolderGroupHome ||
-		home.Group.Name != "Music Production Home" || !home.Group.HomeAvailable || len(home.Members) != 6 {
+		home.Group.Name != "Music Production Base" || !home.Group.HomeAvailable || len(home.Members) != 6 {
 		t.Fatalf("home group: %+v", home)
 	}
 }
@@ -109,7 +109,7 @@ func TestBuildFolderStructure_TheViewIsPathFreeAndSaysEachUnavailabilityOnce(t *
 	}
 	view := structure.view()
 	want := []string{
-		"Music Production Home could not be verified right now; a plain group is proposed instead.",
+		"Music Production Base could not be verified right now; a plain group is proposed instead.",
 		"REAPER integration is not installed; it can be added later.",
 	}
 	if len(view.Notes) != len(want) || view.Notes[0] != want[0] || view.Notes[1] != want[1] {

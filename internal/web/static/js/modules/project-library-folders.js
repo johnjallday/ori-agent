@@ -22,7 +22,7 @@ export function unableText(reason, label = '') {
   const folder = text(label) || 'This linked folder';
   switch (reason) {
     case 'read_only':
-      return 'This Home can’t be changed right now, so its folders can’t move.';
+      return 'This Base can’t be changed right now, so its folders can’t move.';
     case 'not_this_mac':
       return 'Folders move only from Ori on the Mac that holds them.';
     case 'not_browsable':
@@ -304,7 +304,7 @@ function renderAfter(picture, view, on) {
         node(
           'li',
           'folders-row',
-          `${folders(leftOut)} this Home leaves out ${leftOut === 1 ? 'stays' : 'stay'} as ${leftOut === 1 ? 'it is' : 'they are'}.`
+          `${folders(leftOut)} this Base leaves out ${leftOut === 1 ? 'stays' : 'stay'} as ${leftOut === 1 ? 'it is' : 'they are'}.`
         )
       );
     box.append(loose);

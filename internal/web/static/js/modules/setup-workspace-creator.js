@@ -99,7 +99,7 @@ function refreshReview() {
   }
   if (state.groupComposition === 'grouped' && !state.homeID) {
     reviewError(
-      'Grouped placement needs its exact Assistant Program Home. Return to setup to review and create the Home, then launch the workspace again.'
+      'Grouped placement needs its exact Assistant Program Base. Return to setup to review and create the Base, then launch the workspace again.'
     );
     return;
   }
@@ -156,7 +156,7 @@ function refreshReview() {
         box.appendChild(text('p', `Group: ${project.parent_workspace_name}`));
       } else {
         box.appendChild(
-          text('p', 'Placement: Standalone — no Assistant Program Home or membership is created.')
+          text('p', 'Placement: Standalone — no Assistant Program Base or membership is created.')
         );
       }
       box.appendChild(text('p', `Project file: ${project.entry_name}`));
@@ -323,7 +323,7 @@ function mountProjectChoice(state) {
     placement.append(
       new Option('Choose placement…', ''),
       new Option(`Grouped — ${state.groupName}`, 'grouped'),
-      new Option('Standalone — no Assistant Program Home', 'standalone')
+      new Option('Standalone — no Assistant Program Base', 'standalone')
     );
     placement.value = state.groupComposition;
     placement.addEventListener('change', () => {
@@ -337,7 +337,7 @@ function mountProjectChoice(state) {
   } else if (state.groupComposition === 'grouped') {
     box.appendChild(text('p', `Required placement: ${state.groupName}`));
   } else {
-    box.appendChild(text('p', 'Placement: Standalone — no Assistant Program Home'));
+    box.appendChild(text('p', 'Placement: Standalone — no Assistant Program Base'));
   }
   const label = text('label', 'Project');
   const select = document.createElement('select');

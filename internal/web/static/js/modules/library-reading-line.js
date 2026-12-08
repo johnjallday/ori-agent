@@ -46,6 +46,6 @@ export function readingLineView(
   const n = count(reading?.uncovered);
   if (!n) return { visible: false };
   const words_ = `${n} ${lowerNoun(words, { plural: n !== 1 })} ${n === 1 ? 'is' : 'are'} in folders no reading covers.`;
-  if (readOnly) return { visible: true, text: `${words_} This Home can’t be changed right now.` };
+  if (readOnly) return { visible: true, text: `${words_} This Base can’t be changed right now.` };
   return { visible: true, text: words_, ask: true };
 }

@@ -111,7 +111,7 @@ type FillRunner struct {
 }
 
 // errFillOff is why Stop cancels a fill.
-var errFillOff = errors.New("the Home's details were switched off")
+var errFillOff = errors.New("the Base's details were switched off")
 
 // errFillEnded says a fill ended between a request's survey and its record.
 var errFillEnded = errors.New("a fill ended while the request was being made")
@@ -169,7 +169,7 @@ func (r *FillRunner) survey(scope Scope, columns []string) (fillPlan, Document, 
 	}
 	grant, active := fillGrantOf(state)
 	if !active {
-		return plan, doc, fillRefusal{"this Home's details are off"}
+		return plan, doc, fillRefusal{"this Base's details are off"}
 	}
 	plan, err = r.surveyUnder(scope, doc, state, grant, columns)
 	return plan, doc, err
@@ -292,7 +292,7 @@ func (r *FillRunner) decide(ctx context.Context, scope Scope, ask FillAsk) (Fill
 		wanted := map[string]bool{}
 		for _, id := range ask.Rows {
 			if sessionEntry(doc, id) == nil {
-				return FillRequest{}, nil, fillRefusal{"a row is not in this Home"}
+				return FillRequest{}, nil, fillRefusal{"a row is not in this Base"}
 			}
 			wanted[id] = true
 		}
@@ -543,7 +543,7 @@ func (j *fillJob) prompt() (system, user string) {
 		column, _ := j.plan.sheet.Column(id)
 		columns = append(columns, id+" ("+strings.ReplaceAll(column.Type, "_", " ")+")")
 	}
-	return "You are " + label + ", this Home's project assistant. The owner approved reading these details and asked for them to be filled in. " +
+	return "You are " + label + ", this Base's project assistant. The owner approved reading these details and asked for them to be filled in. " +
 			"Your one tool is " + FillToolName + ". Call it with no argument first: the host fills every row and gives you counts and the rows that failed. " +
 			"Call it with one row's ID to try that row again. You never see a file, a name or a value, and you write none. Stop when nothing is left to retry.\n\nYour skill:\n" + j.plan.skill,
 		fmt.Sprintf("Columns: %s. Rows: %d.", strings.Join(columns, ", "), len(j.plan.rows))

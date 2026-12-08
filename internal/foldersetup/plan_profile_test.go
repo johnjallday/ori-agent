@@ -23,18 +23,18 @@ func TestPortfolioPlanProfileLineWordings(t *testing.T) {
 		"one application, nothing to list": {studioFacts("", "Logic Pro"), false,
 			"Logic Pro is your main DAW. Nothing is read.", false},
 		"several found": {studioFacts("REAPER", "REAPER", "Logic Pro"), false,
-			"Found REAPER and Logic Pro. Pick your main DAW on the Home after setup. Reads your REAPER templates folder; nothing is changed.", true},
+			"Found REAPER and Logic Pro. Pick your main DAW on the Base after setup. Reads your REAPER templates folder; nothing is changed.", true},
 		"several found, nothing to list": {studioFacts("", "Logic Pro", "Ableton Live"), false,
-			"Found Logic Pro and Ableton Live. Pick your main DAW on the Home after setup. Nothing is read.", false},
+			"Found Logic Pro and Ableton Live. Pick your main DAW on the Base after setup. Nothing is read.", false},
 		"three found": {studioFacts("REAPER", "REAPER", "Logic Pro", "Ableton Live"), false,
-			"Found REAPER, Logic Pro and Ableton Live. Pick your main DAW on the Home after setup. Reads your REAPER templates folder; nothing is changed.", true},
+			"Found REAPER, Logic Pro and Ableton Live. Pick your main DAW on the Base after setup. Reads your REAPER templates folder; nothing is changed.", true},
 		"none found": {studioFacts("REAPER"), false,
-			"No main DAW was found on this Mac. You can tell the Home later.", false},
+			"No main DAW was found on this Mac. You can tell the Base later.", false},
 		// An existing Home never gains the templates consent from a card.
-		"existing Home, one application": {studioFacts("REAPER", "REAPER"), true,
+		"existing Base, one application": {studioFacts("REAPER", "REAPER"), true,
 			"REAPER is your main DAW. Nothing is read.", false},
-		"existing Home, several": {studioFacts("REAPER", "REAPER", "Logic Pro"), true,
-			"Found REAPER and Logic Pro. Pick your main DAW on the Home after setup. Nothing is read.", false},
+		"existing Base, several": {studioFacts("REAPER", "REAPER", "Logic Pro"), true,
+			"Found REAPER and Logic Pro. Pick your main DAW on the Base after setup. Nothing is read.", false},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -161,7 +161,7 @@ func TestProfileLineFallsBackToHostWordsAndNamesNoPath(t *testing.T) {
 	facts := portfolioFacts()
 	facts.Profile = &ProfileFacts{Apps: []string{"REAPER"}}
 	got := line(BuildPortfolioPlan(facts), personalassistant.FolderPlanProfile)
-	if got.Name != "Home profile" || got.Detail != "REAPER is your main application. Nothing is read." {
+	if got.Name != "Base profile" || got.Detail != "REAPER is your main application. Nothing is read." {
 		t.Fatalf("line = %+v", got)
 	}
 	for _, text := range []string{got.Name, got.Detail} {

@@ -273,11 +273,11 @@ func providerPlugin(provider reviewedintegration.HomeProvider, preview personala
 		return plugin, folderSetupHomeUpgrade{
 			folderSetupUnavailable: folderSetupUnavailable{
 				reason: personalassistant.FolderStopHomeUpgrade, availability: personalassistant.FolderAvailabilityPlanUnavailable,
-				key: provider.Key, detail: "a Home still uses the installed release",
+				key: provider.Key, detail: "a Base still uses the installed release",
 			},
 			home: home,
-			message: "Home “" + home.Name + "” still uses " + provider.DisplayName + " " + preview.InstalledVersion +
-				", and this setup needs " + preview.Version + ". Upgrade that Home first; its review shows what changes. Then Set up is offered here.",
+			message: "Base “" + home.Name + "” still uses " + provider.DisplayName + " " + preview.InstalledVersion +
+				", and this setup needs " + preview.Version + ". Upgrade that Base first; its review shows what changes. Then Set up is offered here.",
 		}
 	case preview.Installed && preview.Update:
 		plugin.State, plugin.InstalledVersion = personalassistant.FolderInstallUpdate, preview.InstalledVersion

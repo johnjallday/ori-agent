@@ -261,7 +261,7 @@ func assistantProgramHomeOffersCapability(ws *workspace.Workspace, capabilityID 
 	return false
 }
 
-const ordinaryCapabilityWorkspaceMessage = "This capability requires an active ordinary workspace, not an Assistant Home or group."
+const ordinaryCapabilityWorkspaceMessage = "This capability requires an active ordinary workspace, not an Assistant Base or group."
 
 func isOrdinaryCapabilityWorkspace(ws *workspace.Workspace) bool {
 	if ws == nil || ws.GetStatus() != workspace.StatusActive || ws.GetAssistantProgramState() != nil {
@@ -302,7 +302,7 @@ func (s *Service) Install(req InstallRequest) (result InstallResult, resultErr e
 	if def.Requirements.AssistantProgramHomeOnly && !assistantProgramHomeOffersCapability(ws, def.ID) {
 		return InstallResult{}, &Error{
 			Code:    CodeCapabilityUnavailable,
-			Message: "This add-on is available only from an Assistant Program Home that explicitly offers it.",
+			Message: "This add-on is available only from an Assistant Program Base that explicitly offers it.",
 		}
 	}
 

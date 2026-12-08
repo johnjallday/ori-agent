@@ -608,7 +608,7 @@ func TestOpenPortfolioProject_StopsAreTypedAndMakeNothing(t *testing.T) {
 	}
 	team.Digest = strings.Repeat("c", 64)
 	if err := open(LibraryOpenInput{EntryID: "two"}); !errors.As(err, &stop) || stop.Reason != LibraryOpenConsentStale ||
-		!strings.Contains(stop.Message, "Review the updated assistant on this Home") {
+		!strings.Contains(stop.Message, "Review the updated assistant on this Base") {
 		t.Fatalf("stale consent = %v", err)
 	}
 	if len(f.opener.activations) != 0 {

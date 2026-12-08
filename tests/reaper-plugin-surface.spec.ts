@@ -209,7 +209,7 @@ test('Create Workspace builds and staffs the required Home before two project te
   const createReviewedProject = async (workspaceName: string, mapPlacement = false) => {
     // The shared review names the reviewed Home before the one final gesture.
     const review = page.locator('#workspaceCreationReviewPanel');
-    await expect(review).toContainText('existing Home “Music Production Home”');
+    await expect(review).toContainText('existing Base “Music Production Home”');
     if (mapPlacement) {
       // Entering placement creates nothing; confirming on the map creates.
       await review.getByRole('button', { name: 'Place & create on map', exact: true }).click();
@@ -245,7 +245,7 @@ test('Create Workspace builds and staffs the required Home before two project te
     const body = await create.json();
     // The verified result names the Home link; closing it is not undo.
     await expect(review.getByRole('heading', { name: 'Workspace created' })).toBeVisible();
-    await expect(review).toContainText('Linked to Home “Music Production Home”');
+    await expect(review).toContainText('Linked to Base “Music Production Home”');
     await review.getByRole('button', { name: 'Close', exact: true }).click();
     return body;
   };
@@ -322,7 +322,7 @@ test('Create Workspace builds and staffs the required Home before two project te
 
     await missingIssue.getByRole('button', { name: 'Set up Music Portfolio Manager' }).click();
     await expect(page.locator('#addAgentModal')).toBeVisible();
-    await expect(page.locator('#agentCreateDraftContext')).toContainText('Home only');
+    await expect(page.locator('#agentCreateDraftContext')).toContainText('Base only');
     await expect(page.locator('#workspaceGroupRoleRosterPreview')).toContainText(
       'Music Portfolio Manager'
     );

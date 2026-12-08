@@ -227,7 +227,7 @@ export function homeProviderReceiptRow(provider) {
     : provider.enabled
       ? 'Installed · Enabled'
       : 'Installed · Switched off';
-  return ['Home provider', `${[pluginID, version].filter(Boolean).join(' ')} · ${lifecycle}`];
+  return ['Base provider', `${[pluginID, version].filter(Boolean).join(' ')} · ${lifecycle}`];
 }
 
 // homeProviderOffer picks the one recovery the group screen offers for a Home
@@ -971,7 +971,7 @@ function renderWorkspaceLaunch(journey) {
           if (route) window.location.assign(route);
         });
     } else if (preparation?.group_policy === 'recommended') {
-      elements.stepDescription.textContent = `This template recommends ${copy.group_name}, but you can continue without creating a Home. The workspace creator will require an explicit grouped or standalone choice.`;
+      elements.stepDescription.textContent = `This template recommends ${copy.group_name}, but you can continue without creating a Base. The workspace creator will require an explicit grouped or standalone choice.`;
       button('Build Recommended Group', launchGroupBuilder, true);
       button('Choose Placement in Workspace Creator', () => {
         state.launchStage = 'workspace';
@@ -980,7 +980,7 @@ function renderWorkspaceLaunch(journey) {
       });
     } else if (preparation?.group_policy === 'none') {
       elements.stepDescription.textContent =
-        'This template is explicitly standalone. No Assistant Program Home will be created.';
+        'This template is explicitly standalone. No Assistant Program Base will be created.';
       button(
         'Continue',
         () => {
@@ -998,7 +998,7 @@ function renderWorkspaceLaunch(journey) {
   } else {
     if (preparation?.group_policy === 'none') {
       elements.stepDescription.textContent =
-        'Create a standalone workspace. No Assistant Program Home or membership will be added.';
+        'Create a standalone workspace. No Assistant Program Base or membership will be added.';
     } else if (preparation?.group_policy === 'recommended' && !preparation?.exists) {
       elements.stepDescription.textContent =
         'Choose grouped or standalone placement, then review the exact project changes in the workspace creator.';
@@ -1713,7 +1713,7 @@ function renderDraft(step) {
     select.name = 'project-placement';
     select.required = true;
     select.appendChild(new Option('Choose grouped or standalone', ''));
-    select.appendChild(new Option('Use the Assistant Program Home', 'grouped'));
+    select.appendChild(new Option('Use the Assistant Program Base', 'grouped'));
     select.appendChild(new Option('Create a standalone project', 'standalone'));
     select.value = state.draft.groupComposition || '';
     select.addEventListener('change', () => {
@@ -1726,7 +1726,7 @@ function renderDraft(step) {
       makeText(
         'small',
         '',
-        'Grouped placement uses the exact canonical Home. Standalone keeps project roles local and creates no Home membership.'
+        'Grouped placement uses the exact canonical Base. Standalone keeps project roles local and creates no Base membership.'
       )
     );
     form.appendChild(label);
@@ -1743,7 +1743,7 @@ function renderDraft(step) {
       makeText(
         'p',
         'setup-journey__scope-note',
-        'This template creates a standalone project with no Home membership.'
+        'This template creates a standalone project with no Base membership.'
       )
     );
   }
@@ -2025,7 +2025,7 @@ function renderReview() {
         [
           'Placement',
           project.group_composition === 'standalone'
-            ? 'Standalone — no Home membership'
+            ? 'Standalone — no Base membership'
             : project.group_composition === 'grouped'
               ? `Grouped in ${project.parent_workspace_name}`
               : project.parent_workspace_name
@@ -2033,10 +2033,10 @@ function renderReview() {
         ...(project.group_composition === 'standalone'
           ? []
           : [
-              ['Home', project.parent_workspace_name],
+              ['Base', project.parent_workspace_name],
               [
-                'Home setup',
-                project.home_will_be_created ? 'Create this Home' : 'Use your existing Home'
+                'Base setup',
+                project.home_will_be_created ? 'Create this Base' : 'Use your existing Base'
               ]
             ]),
         ['Project file', project.entry_name],
@@ -2176,12 +2176,12 @@ export function reviewRows(review) {
   if (project) {
     rows.push(['Workspace', project.workspace_name]);
     if (project.group_composition === 'standalone') {
-      rows.push(['Placement', 'Standalone — no Home membership']);
+      rows.push(['Placement', 'Standalone — no Base membership']);
     } else {
       rows.push(
         ['Parent', project.parent_workspace_name],
         [
-          'Home',
+          'Base',
           project.home_will_be_created ? 'Will be created if still missing' : 'Will be reused'
         ]
       );

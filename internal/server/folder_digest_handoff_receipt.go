@@ -29,7 +29,7 @@ func (r handoffReceipts) Receipt(_ context.Context, homeID string, facts folders
 	if err != nil || home == nil || !workspace.IsCanonicalWorkspaceSlug(home.FolderSlug) {
 		return nil, errSetupUnavailable
 	}
-	detail, operation := "your Home", "reuse"
+	detail, operation := "your Base", "reuse"
 	if facts.HomeCreated {
 		detail, operation = "created", "create"
 	}
@@ -54,7 +54,7 @@ func (r handoffReceipts) Receipt(_ context.Context, homeID string, facts folders
 		}
 		rows = append(rows, row)
 	}
-	rows = append(rows, personalassistant.FolderReceiptRow{Kind: "library", Name: r.song + " listed in the Home's library",
+	rows = append(rows, personalassistant.FolderReceiptRow{Kind: "library", Name: r.song + " listed in the Base's library",
 		Detail: "names and project files only"})
 	if consent := home.GetAssistantProgramState().GetSongDetailsConsent(); consent.Active() {
 		rows[len(rows)-1].Detail = "names, project files, and its tempo, length and track count"
@@ -85,9 +85,9 @@ func (r handoffReceipts) Receipt(_ context.Context, homeID string, facts folders
 				Detail: "already on it"}
 			switch opened.Staffing {
 			case "added":
-				row.Detail = "added, shared with the songs you open in this Home"
+				row.Detail = "added, shared with the songs you open in this Base"
 			case "joined":
-				row.Detail = "joined, shared with the songs you open in this Home"
+				row.Detail = "joined, shared with the songs you open in this Base"
 			}
 			if _, model, found := b.sessionHandler.SavedAgentModel(name); found {
 				row.Model = personalassistant.FolderReceiptModel(model)

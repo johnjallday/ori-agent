@@ -61,7 +61,7 @@ iCloud Drive) are not supported.
 ## Protect your folders: where to start
 
 When a folder you showed Ori (the folder a workspace was created from or
-connected to, or an active library root of a Home) has no backup Ori can see,
+connected to, or an active library root of a Base) has no backup Ori can see,
 Today shows **one** line, for example "3 project folders have no backup Ori can
 see", naming up to three workspaces. **Check protection** opens the **Protect
 your folders** chooser when no Backup & Recovery workspace exists, otherwise

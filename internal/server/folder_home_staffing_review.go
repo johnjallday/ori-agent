@@ -33,8 +33,8 @@ func homeStaffingBasePlan(plan personalassistant.FolderSetupPlan) personalassist
 			plan.Lines[i].Detail = strings.TrimSuffix(plan.Lines[i].Detail, modelSentence)
 		}
 		if first {
-			plan.Lines[i].Name = "Staff the Home with your reviewed team"
-			plan.Lines[i].Detail = "Choose the exact saved or new agent for each required Home role. Saved profiles stay unchanged."
+			plan.Lines[i].Name = "Staff the Base with your reviewed team"
+			plan.Lines[i].Detail = "Choose the exact saved or new agent for each required Base role. Saved profiles stay unchanged."
 			first = false
 		}
 	}

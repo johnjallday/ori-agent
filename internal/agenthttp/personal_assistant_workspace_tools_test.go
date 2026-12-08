@@ -70,16 +70,16 @@ func TestPanelWorkspaceTools_WorkspaceListingFollowsThePinnedWorkspace(t *testin
 		return tools
 	}
 	onHome := offered(&HomeAssistantRouteContext{WorkspaceID: home.ID, Origin: "personal_assistant_panel"})
-	if !strings.Contains(onHome["home_workspaces"], "projects in the current Home") || !strings.Contains(onHome["home_workspaces"], "does not list the rest of the app") ||
+	if !strings.Contains(onHome["home_workspaces"], "projects in the current Base") || !strings.Contains(onHome["home_workspaces"], "does not list the rest of the app") ||
 		!strings.Contains(onHome["assistant_workspace_discovery"], "across the whole app") || onHome["home_tasks"] == "" || onHome[readerTasks] == "" {
-		t.Fatalf("on a Home: %v", onHome)
+		t.Fatalf("on a Base: %v", onHome)
 	}
 	onProject := offered(&HomeAssistantRouteContext{WorkspaceID: alpha.ID, Origin: "personal_assistant_panel"})
 	if _, listed := onProject["home_workspaces"]; listed || !strings.Contains(onProject["assistant_workspace_discovery"], "across the whole app") || onProject["home_tasks"] == "" {
 		t.Fatalf("on a project: %v", onProject)
 	}
 	appWide := offered(&HomeAssistantRouteContext{PagePath: "/settings", Origin: "personal_assistant_panel"})
-	if strings.Contains(appWide["home_workspaces"], "current Home") || appWide["home_workspaces"] == "" || strings.Contains(appWide["assistant_workspace_discovery"], "beyond the current workspace") {
+	if strings.Contains(appWide["home_workspaces"], "current Base") || appWide["home_workspaces"] == "" || strings.Contains(appWide["assistant_workspace_discovery"], "beyond the current workspace") {
 		t.Fatalf("app-wide: %v", appWide)
 	}
 }

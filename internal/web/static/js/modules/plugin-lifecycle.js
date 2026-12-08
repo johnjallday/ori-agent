@@ -215,7 +215,7 @@ const PL_SCREENS_HEADING = 'Can ask Ori to show';
 const PL_SCREENS_NOTICE = 'Ori draws that screen. The page changes nothing through it.';
 // The same sentence as the server's plugin.FileTreeDisclosureSummary.
 const PL_FILE_TREE_SUMMARY =
-  'The Home opens on that tab. Ori draws it: the plugin runs no code in it and nothing is sent to the plugin.';
+  'The Base opens on that tab. Ori draws it: the plugin runs no code in it and nothing is sent to the plugin.';
 
 /**
  * renderDashboardDisclosure lists a plugin dashboard in plain words: that it
@@ -230,7 +230,7 @@ function plRenderDashboardDisclosure(dashboard) {
   if (dashboard.fileTree) {
     section.setAttribute('data-plugin-trust-file-tree', '');
     const treeTitle = plCreate('p', 'plugin-trust-dashboard-title');
-    treeTitle.textContent = `Adds columns to the Files tab on its Home: ${dashboard.fileTree.columns.join(', ')}`;
+    treeTitle.textContent = `Adds columns to the Files tab on its Base: ${dashboard.fileTree.columns.join(', ')}`;
     section.appendChild(treeTitle);
     const treeNotice = plCreate('p', 'plugin-trust-dashboard-notice');
     treeNotice.textContent = PL_FILE_TREE_SUMMARY;
@@ -389,7 +389,7 @@ function plTrustSummary(model) {
     [model.surfaces, 'screen'],
     [model.capabilities, 'capability'],
     [model.blueprints, 'blueprint'],
-    [model.homes, 'Home'],
+    [model.homes, 'Base'],
     [model.skills, 'skill'],
     [model.unsupported, 'skipped item'],
     [model.warnings, 'warning']
@@ -568,7 +568,7 @@ function plRenderTrustReport(report, options) {
   }
 
   if (model.homes.length > 0) {
-    const section = plSection('Adds these Homes', 'plugin-trust-section');
+    const section = plSection('Adds these Bases', 'plugin-trust-section');
     const value = plCreate('p', 'plugin-trust-value');
     value.textContent = model.homes.join(', ');
     section.appendChild(value);

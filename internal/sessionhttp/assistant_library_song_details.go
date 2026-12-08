@@ -177,13 +177,13 @@ func (h *Handler) respondSongDetailsError(w http.ResponseWriter, home *workspace
 	body := map[string]any{"song_details": h.librarySongDetailsFor(home)}
 	switch {
 	case errors.Is(err, projectlibrary.ErrSongDetailsNotGranted):
-		body["error"], body["reason"] = "This Home was not set up to read song details.", "song_details_not_granted"
+		body["error"], body["reason"] = "This Base was not set up to read song details.", "song_details_not_granted"
 	case errors.Is(err, projectlibrary.ErrSongDetailsSwitchedOff):
-		body["error"], body["reason"] = "Song details are switched off for this Home. Its switch turns them on again.", "song_details_off"
+		body["error"], body["reason"] = "Song details are switched off for this Base. Its switch turns them on again.", "song_details_off"
 	case errors.Is(err, projectlibrary.ErrUnavailable):
-		body["error"], body["reason"] = "This Home is read-only right now, so song details cannot be turned on.", "provider_unavailable"
+		body["error"], body["reason"] = "This Base is read-only right now, so song details cannot be turned on.", "provider_unavailable"
 	default:
-		body["error"], body["reason"] = "The Home's song details could not be changed. Reload and try again.", "song_details_unchanged"
+		body["error"], body["reason"] = "The Base's song details could not be changed. Reload and try again.", "song_details_unchanged"
 	}
 	_ = orihttp.RespondJSON(w, http.StatusConflict, body)
 }

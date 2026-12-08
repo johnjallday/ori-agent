@@ -13,7 +13,7 @@ import (
 // errIndependentProgramHomeUnavailable is an ambiguous or invalid join. The
 // Home provider states a user can repair (not installed, switched off, not
 // compatible) are reported with their own grouprequirements errors instead.
-var errIndependentProgramHomeUnavailable = fmt.Errorf("independent Assistant Program Home is unavailable: %w", grouprequirements.ErrIndependentHomeInvalid)
+var errIndependentProgramHomeUnavailable = fmt.Errorf("independent Assistant Program Base is unavailable: %w", grouprequirements.ErrIndependentHomeInvalid)
 
 // resolveIndependentProgramHome performs the reciprocal, two-provider trust
 // join for one already-trusted project template. It is read-only and never

@@ -52,13 +52,13 @@ func (h *Handler) postWorkspaceBuildHomeStaffing(w http.ResponseWriter, r *http.
 	decoder := json.NewDecoder(bytes.NewReader(request.HomeStaffing))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&input) != nil || decoder.Decode(&struct{}{}) != io.EOF || request.PlanDigest != "" || request.EntryName != "" || request.Brief != "" {
-		respondBuildSetupRefusal(w, http.StatusBadRequest, "staffing_input", "Choose a public Home staffing action, not setup execution or private source data.")
+		respondBuildSetupRefusal(w, http.StatusBadRequest, "staffing_input", "Choose a public Base staffing action, not setup execution or private source data.")
 		return
 	}
 	switch input.Action {
 	case "prepare_staffing", "recommend_staffing", "choose_staffing", "clear_staffing":
 	default:
-		respondBuildSetupRefusal(w, http.StatusBadRequest, "staffing_input", "Choose a Home staffing review action.")
+		respondBuildSetupRefusal(w, http.StatusBadRequest, "staffing_input", "Choose a Base staffing review action.")
 		return
 	}
 	ctx, userID := r.Context(), h.workspaceBuildUserID(r.Context())
@@ -105,7 +105,7 @@ func (h *Handler) postWorkspaceBuildHomeStaffing(w http.ResponseWriter, r *http.
 		if errors.Is(err, personalassistant.ErrValidation) {
 			status = http.StatusBadRequest
 		}
-		h.respondBuildSession(r.Context(), w, status, current, map[string]any{"code": "staffing_review_changed", "error": "The Home team could not be reviewed. Refresh the current plan; your saved choices are kept."})
+		h.respondBuildSession(r.Context(), w, status, current, map[string]any{"code": "staffing_review_changed", "error": "The Base team could not be reviewed. Refresh the current plan; your saved choices are kept."})
 		return
 	}
 	updated, err := deps.Store.Mutate(ctx, userID, func(doc *personalassistant.WorkspaceBuildDocument) error {

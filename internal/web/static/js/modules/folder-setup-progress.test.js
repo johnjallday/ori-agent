@@ -73,7 +73,7 @@ test('a legacy run never borrows a fresh plan identity or model', () => {
   const view = requirementsView({
     offer: { setup: { lines: [{ kind: 'provider', state: 'failed' }] }, plan: { visual } }
   });
-  assert.equal(view.rows[0].name, 'Home provider');
+  assert.equal(view.rows[0].name, 'Base provider');
   assert.equal(view.model, null);
   assert.equal(view.complete, false);
 });

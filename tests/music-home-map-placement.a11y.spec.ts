@@ -186,7 +186,7 @@ async function exercise(page: Page) {
   await expect(
     review.getByRole('heading', { name: 'Later project · REAPER Assistant', exact: true })
   ).toHaveCount(1);
-  await expect(review).toContainText('not by this Home setup');
+  await expect(review).toContainText('not by this Base setup');
   if (touch) {
     await expect(review).toContainText(path.basename(selectedSong));
     expect(await review.locator('img[src="x"], script').count()).toBe(0);
@@ -233,7 +233,7 @@ async function exercise(page: Page) {
     expect(setups).toBe(0);
     expect(writes).toBe(0);
     await canvas.press('Enter');
-    await openMapReceiptDetails(page, /Home (ready|kept)/);
+    await openMapReceiptDetails(page, /Base (ready|kept)/);
   } else {
     await expect(place).toBeDisabled();
     if (variant === 'tree') await expectDestination(page, 'files');

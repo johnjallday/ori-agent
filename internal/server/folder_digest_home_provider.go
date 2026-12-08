@@ -214,7 +214,7 @@ func (s folderHomeProviderSetup) installPreview(ctx context.Context, key string,
 		}
 		verified, err := s.Preview(ctx, key)
 		if err != nil || !verified.Ready {
-			return personalassistanthttp.FolderHomeProviderPreview{}, errors.New("reviewed Home provider was not ready after the update")
+			return personalassistanthttp.FolderHomeProviderPreview{}, errors.New("reviewed Base provider was not ready after the update")
 		}
 		return verified, nil
 	}
@@ -234,7 +234,7 @@ func (s folderHomeProviderSetup) installPreview(ctx context.Context, key string,
 	}
 	verified, err := s.Preview(ctx, key)
 	if err != nil || !verified.Ready {
-		return personalassistanthttp.FolderHomeProviderPreview{}, errors.New("reviewed Home provider was not ready after installation")
+		return personalassistanthttp.FolderHomeProviderPreview{}, errors.New("reviewed Base provider was not ready after installation")
 	}
 	return verified, nil
 }

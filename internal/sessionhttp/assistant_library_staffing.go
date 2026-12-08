@@ -56,19 +56,19 @@ func (o sharedStaffingOutcome) staffed() bool {
 }
 
 var staffingMessages = map[string]string{
-	openStaffingNone:          "This Home has no standing approval to add its shared assistant. Review sharing on the Home first.",
-	openStaffingOff:           "Adding the shared assistant is switched off on this Home.",
+	openStaffingNone:          "This Base has no standing approval to add its shared assistant. Review sharing on the Base first.",
+	openStaffingOff:           "Adding the shared assistant is switched off on this Base.",
 	openStaffingNotShare:      "This project's role is not filled by a shared assistant. Hire or assign one on the project.",
-	"consent_stale":           "The assistant changed in a plugin update. Review the updated assistant on the Home first.",
-	"assistant_missing":       "The shared assistant this Home created is gone. Add it again from the Home's sharing panel, then retry.",
+	"consent_stale":           "The assistant changed in a plugin update. Review the updated assistant on the Base first.",
+	"assistant_missing":       "The shared assistant this Base created is gone. Add it again from the Base's sharing panel, then retry.",
 	staffingFailed:            "The assistant could not be added. Nothing else changed; try again.",
 	staffingUnsettled:         "The assistant was added, but Ori could not record it as the shared one yet. Try again to finish.",
 	staffingReconcile:         "An agent already uses the name reserved for the shared assistant, and Ori cannot confirm it is that assistant. Rename or remove it on the Agents page, then retry.",
 	staffingNeedsModel:        "Set up a model so the new shared assistant has something to run on, then retry.",
-	staffingInvalid:           "This Home's sharing record cannot be read. Review sharing on the Home.",
-	staffingReadOnly:          "The Home's integration is unavailable, so its projects cannot be changed now.",
-	staffingUnavailable:       "No installed blueprint opens this Home's projects, so there is no assistant to add.",
-	staffingUnavailableTarget: "This project or its Home is not available for changes.",
+	staffingInvalid:           "This Base's sharing record cannot be read. Review sharing on the Base.",
+	staffingReadOnly:          "The Base's integration is unavailable, so its projects cannot be changed now.",
+	staffingUnavailable:       "No installed blueprint opens this Base's projects, so there is no assistant to add.",
+	staffingUnavailableTarget: "This project or its Base is not available for changes.",
 	staffingSharingChanged:    "The assistant changed while you were looking. Review it again.",
 }
 
@@ -670,7 +670,7 @@ func (h *Handler) FinishProjectLibraryStaffing(w http.ResponseWriter, r *http.Re
 	}
 	if !ok {
 		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
-			"error": "This workspace has no Home assistant to add.", "reason": "not_eligible",
+			"error": "This workspace has no Base assistant to add.", "reason": "not_eligible",
 		})
 		return
 	}

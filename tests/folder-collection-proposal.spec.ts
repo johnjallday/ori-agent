@@ -344,8 +344,8 @@ test.describe('[collection:home] the legacy collection explored from Home', () =
     // never the dead end of a review that cannot proceed.
     await card(page).getByRole('button', { name: 'Adjust…', exact: true }).click();
     const types = card(page).locator('[data-folder-adjust]').first();
-    await expect(types).toContainText('Add to Music Production Home instead');
-    await expect(types).toContainText('Music Production Home is not installed.');
+    await expect(types).toContainText('Add to Music Production Base instead');
+    await expect(types).toContainText('Music Production Base is not installed.');
     await expect(types.locator('input[type=radio][value=library]')).toBeDisabled();
     await expect(types.locator('input[type=radio][value=group]')).toBeChecked();
     await types.getByRole('button', { name: 'Cancel', exact: true }).click();

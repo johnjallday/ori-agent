@@ -40,8 +40,8 @@ func HomeConversionAccessDigest(w *Workspace) string {
 	return hex.EncodeToString(sum[:])
 }
 
-var ErrHomeConversionChanged = errors.New("the workspace, its work folder or its manager changed; review Home setup again")
-var ErrHomeConversionAccess = errors.New("this workspace has other access or active setup that cannot safely be carried into a Home")
+var ErrHomeConversionChanged = errors.New("the workspace, its work folder or its manager changed; review Base setup again")
+var ErrHomeConversionAccess = errors.New("this workspace has other access or active setup that cannot safely be carried into a Base")
 
 // planHomeDisconnect accepts only the ordinary source reference, the optional
 // reference to Ori's own directory, and their stock filesystem connections.

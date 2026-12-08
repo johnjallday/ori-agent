@@ -34,7 +34,7 @@ func folderHomeStaffingFallback(review *FolderHomeStaffingReview) *FolderHomeSta
 		return nil
 	}
 	view := &FolderHomeStaffingView{ContextDigest: review.ContextDigest, Revision: review.Revision, State: "unavailable",
-		Problem: "The Home declaration is unavailable. Your choices are kept; you can clear them or review again when it is available.", Choices: review.Team.Choices(), ChoiceProblems: map[string]string{}}
+		Problem: "The Base declaration is unavailable. Your choices are kept; you can clear them or review again when it is available.", Choices: review.Team.Choices(), ChoiceProblems: map[string]string{}}
 	for _, choice := range view.Choices {
 		view.Roles = append(view.Roles, FolderHomeRoleView{RoleID: choice.RoleID, Label: choice.RoleID})
 		view.ChoiceProblems[choice.RoleID] = "Review this role before confirming."

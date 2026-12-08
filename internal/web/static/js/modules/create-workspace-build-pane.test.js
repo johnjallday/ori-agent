@@ -1044,7 +1044,7 @@ test('a recognized folder’s plan is the host’s lines, with the reason behind
       { kind: 'provider', name: 'Installs the Music Project Management plugin' },
       {
         kind: 'home',
-        name: 'Creates Home “Music Production Home”',
+        name: 'Creates Base “Music Production Base”',
         detail: 'Your later projects of this kind join it.'
       },
       { kind: 'workspace', name: '  ' }
@@ -1058,7 +1058,7 @@ test('a recognized folder’s plan is the host’s lines, with the reason behind
   assert.equal(items[1].dataset.kind, 'home');
   assert.equal(
     items[1].textContent,
-    '•Creates Home “Music Production Home”Your later projects of this kind join it.'
+    '•Creates Base “Music Production Base”Your later projects of this kind join it.'
   );
   // The checklist leads each line with its kind's icon, hidden from assistive tech.
   assert.deepEqual(
@@ -1100,7 +1100,7 @@ test('a recognized folder’s plan is the host’s lines, with the reason behind
   // that Set it up is unavailable.
   assert.equal(
     pane.COPY.planUnavailable('provider_not_installed', 'Music Project Management'),
-    'Set it up needs the Music Project Management plugin installed first: Ori makes the Home from it. The form still works.'
+    'Set it up needs the Music Project Management plugin installed first: Ori makes the Base from it. The form still works.'
   );
   assert.equal(
     pane.COPY.planUnavailable('integration_not_installed', 'REAPER'),
@@ -1165,7 +1165,7 @@ test('legacy build plans keep full lines and parent facts without guessing a vis
     root.querySelectorAll(tag).filter(node => node.classList.contains(name));
   const lines = [
     { kind: 'integration', name: 'REAPER integration is installed' },
-    { kind: 'home', name: 'Creates Home “Music Production Home”' },
+    { kind: 'home', name: 'Creates Base “Music Production Base”' },
     { kind: 'workspace', name: 'Creates a REAPER song project workspace named Album-2' },
     { kind: 'folder', name: 'Links Album-2 where it is', detail: 'Nothing is moved or copied.' },
     { kind: 'mode', name: 'Uses File-only mode' },
@@ -1197,7 +1197,7 @@ test('legacy build plans keep full lines and parent facts without guessing a vis
     plan: {
       ready: true,
       digest: 'd',
-      home: { name: 'Music Production Home', status: 'new' },
+      home: { name: 'Music Production Base', status: 'new' },
       needs: [{ kind: 'integration', name: 'REAPER integration', state: 'ready' }],
       lines
     }
@@ -1224,7 +1224,7 @@ test('legacy build plans keep full lines and parent facts without guessing a vis
     ]
   );
   assert.equal(items[0].textContent, '✓REAPER integration is installed — Already in place');
-  assert.match(sketch().textContent, /Proposed new Home · Music Production Home/);
+  assert.match(sketch().textContent, /Proposed new Base · Music Production Base/);
   assert.match(sketch().textContent, /No destination proposed/);
   assert.doesNotMatch(sketch().textContent, /Confirmed member/);
 
@@ -1237,11 +1237,11 @@ test('legacy build plans keep full lines and parent facts without guessing a vis
     plan: {
       ready: true,
       digest: 'd',
-      home: { name: 'Music Production Home', status: 'existing' },
+      home: { name: 'Music Production Base', status: 'existing' },
       lines: lines.filter(line => line.kind !== 'task')
     }
   });
-  assert.match(sketch().textContent, /Existing Home · Music Production Home/);
+  assert.match(sketch().textContent, /Existing Base · Music Production Base/);
   assert.doesNotMatch(sketch().textContent, /Ori Music Demo/);
   pane.applySession({
     transcript: [],
@@ -1264,7 +1264,7 @@ test('legacy build plans keep full lines and parent facts without guessing a vis
     plan: {
       ready: true,
       digest: 'd',
-      home: { name: 'Music Production Home', status: 'new' },
+      home: { name: 'Music Production Base', status: 'new' },
       lines
     }
   });
@@ -1275,7 +1275,7 @@ test('legacy build plans keep full lines and parent facts without guessing a vis
     transcript: [],
     plan: { ready: true, digest: 'd', home: { name: ' ' }, lines }
   });
-  assert.doesNotMatch(sketch().textContent, /Existing Home|Proposed new Home/);
+  assert.doesNotMatch(sketch().textContent, /Existing Base|Proposed new Base/);
   pane.destroy();
   assert.equal(sketch(), undefined);
 });

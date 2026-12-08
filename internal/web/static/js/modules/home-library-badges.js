@@ -66,7 +66,7 @@ export function libraryToSetUp(summary) {
  * how old it is ("Scanned 3 days ago", library-upkeep FR3), with or without
  * the counts. The badge still only opens the shelf; the Rescan is there.
  */
-export function libraryBadgeView(summary, homeName = 'Home', now = Date.now()) {
+export function libraryBadgeView(summary, homeName = 'Base', now = Date.now()) {
   if (!summary || typeof summary !== 'object') return null;
   const ready = libraryToSetUp(summary);
   const review = count(summary.ready_proposals);
@@ -88,7 +88,7 @@ export function libraryBadgeView(summary, homeName = 'Home', now = Date.now()) {
     text.push(`${review} to review`);
     spoken.push(`${review} ${review === 1 ? 'suggestion' : 'suggestions'} to review`);
   }
-  const name = String(homeName || 'Home').trim() || 'Home';
+  const name = String(homeName || 'Base').trim() || 'Base';
   return {
     text: text.join(' · '),
     label: `${name} library: ${spoken.join(', ')}. Open the suggestions shelf.`,

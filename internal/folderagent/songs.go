@@ -112,17 +112,17 @@ func learningReasonWords(reason, reader string, done, total int) (sentence, acti
 	case LearningReasonAssistantMissing:
 		return "Your assistant is gone, so the songs were not read.", LearningActionAddAssistant
 	case LearningReasonNoAssistant:
-		return "This Home has no assistant to read the songs yet.", LearningActionAddAssistant
+		return "This Base has no assistant to read the songs yet.", LearningActionAddAssistant
 	case LearningReasonPluginUpdate:
 		return "The plugin cannot read songs yet. Update it to read them.", LearningActionUpdatePlugin
 	case LearningReasonPackageUpdate:
-		return "This Home needs its update to read the songs.", LearningActionUpdateHome
+		return "This Base needs its update to read the songs.", LearningActionUpdateHome
 	case LearningReasonPluginFailed, LearningReasonTimeLimit:
 		return fmt.Sprintf("Reading stopped after %d of %d songs.", min(done, total), total), LearningActionRetry
 	case LearningReasonRestarted:
 		return "Reading stopped when Ori restarted.", LearningActionRetry
 	case LearningReasonDetailsOff:
-		return "Song details are off for this Home.", LearningActionOpenSwitch
+		return "Song details are off for this Base.", LearningActionOpenSwitch
 	case LearningReasonNoCall, LearningReasonModelError:
 		return who + " did not start the reading.", LearningActionRetry
 	}

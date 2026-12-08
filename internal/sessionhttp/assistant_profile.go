@@ -246,7 +246,7 @@ func (h *Handler) homeProfileOwner(w http.ResponseWriter, r *http.Request) (stri
 }
 
 func respondHomeProfileNotFound(w http.ResponseWriter) {
-	_ = orihttp.RespondNotFound(w, "This Home has no profile")
+	_ = orihttp.RespondNotFound(w, "This Base has no profile")
 }
 
 func respondHomeProfileError(w http.ResponseWriter, err error) {
@@ -258,7 +258,7 @@ func respondHomeProfileError(w http.ResponseWriter, err error) {
 			"This profile changed somewhere else. Reload and try again."))
 	case errors.Is(err, homeprofile.ErrReadOnly):
 		_ = orihttp.RespondAPIError(w, http.StatusConflict, orihttp.NewAPIError("home_read_only",
-			"Saved values are readable; the Home provider is unavailable for changes."))
+			"Saved values are readable; the Base provider is unavailable for changes."))
 	case errors.Is(err, homeprofile.ErrOperationUnavailable):
 		_ = orihttp.RespondAPIError(w, http.StatusConflict, orihttp.NewAPIError("plugin_operation_unavailable",
 			"The installed project plugin cannot list templates. Update it, then try again."))

@@ -112,7 +112,7 @@ func normalizeGroupRequirement(raw json.RawMessage) (*GroupRequirement, error) {
 	switch requirement.Policy {
 	case GroupPolicyNone:
 		if requirement.MissingHome != "" || requirement.DefaultHomeName != "" || requirement.AssistantProgramID != "" {
-			return nil, fmt.Errorf("%w: policy none cannot declare a Home target", ErrInvalidGroupRequirement)
+			return nil, fmt.Errorf("%w: policy none cannot declare a Base target", ErrInvalidGroupRequirement)
 		}
 		if requirement.SchemaVersion == GroupRequirementSchemaVersion && requirement.AssistantProjectID != "" {
 			return nil, fmt.Errorf("%w: schema 1 policy none cannot declare a project team", ErrInvalidGroupRequirement)
@@ -199,7 +199,7 @@ func normalizeStandaloneComposition(raw json.RawMessage, program *workspace.Assi
 		return nil, fmt.Errorf("%w: a program-bearing source cannot also declare ordinary agents", ErrInvalidStandaloneComposition)
 	}
 	if runtime != nil && !hasStandaloneRuntimeMode(runtime) {
-		return nil, fmt.Errorf("%w: runtime requirements have no Home-free operating mode", ErrInvalidStandaloneComposition)
+		return nil, fmt.Errorf("%w: runtime requirements have no Base-free operating mode", ErrInvalidStandaloneComposition)
 	}
 
 	declared := make(map[string]StandaloneRole, len(composition.ProjectRoles))
@@ -232,7 +232,7 @@ func normalizeStandaloneComposition(raw json.RawMessage, program *workspace.Assi
 	for _, role := range projectRoles {
 		if role.Scope != workspace.AssistantRoleScopeProject {
 			if _, invalid := declared[role.ID]; invalid {
-				return nil, fmt.Errorf("%w: Home role %q cannot be adapted", ErrInvalidStandaloneComposition, role.ID)
+				return nil, fmt.Errorf("%w: Base role %q cannot be adapted", ErrInvalidStandaloneComposition, role.ID)
 			}
 			continue
 		}
@@ -379,7 +379,7 @@ func PreviewGroupRequirement(source Template, raw json.RawMessage) (GroupRequire
 	if err := validateGroupComposition(requirement, candidate.StandaloneComposition, candidate.AssistantProgram, candidate.AssistantProject); err != nil {
 		return GroupRequirementPreview{}, err
 	}
-	preview := GroupRequirementPreview{Label: "Preview — no workspace or Home created", Policy: requirement.Policy}
+	preview := GroupRequirementPreview{Label: "Preview — no workspace or Base created", Policy: requirement.Policy}
 	if requirement.IsGrouped() {
 		grouped := compositionProjection(candidate, false)
 		preview.Grouped = &grouped

@@ -127,19 +127,19 @@ use it to satisfy a project-scoped primary role.
 
 The non-circular recovery path is:
 
-1. The passive template-agent plan projects the exact existing Home or a
-   proposed, not-yet-created Home on Details. It reports required Home-role
+1. The passive template-agent plan projects the exact existing Base or a
+   proposed, not-yet-created Base on Details. It reports required Base-role
    progress only from current binding, instance, workspace snapshot, and saved
    definition evidence.
 2. If no canonical group exists and policy allows `offer_create`, Details offers
-   an inert Home-only review. Team's required-role blocker also offers **Build
-   <Home>…** and returns to that same review, so entering Team early is not a
+   an inert Base-only review. Team's required-role blocker also offers **Build
+   <Base>…** and returns to that same review, so entering Team early is not a
    dead end. A separate explicit commit creates or reuses only the canonical
    group; it does not create the project or either team. Required `existing_only`
    never receives this action.
 3. Refresh the plan and exact group roster. If a required group role is empty,
    **Set Up <role>** is available from both Team's blocker and the group-role row
-   and suspends the workspace creator for a bounded live Home-role
+   and suspends the workspace creator for a bounded live Base-role
    action. The canonical agent form may Create, or the user may explicitly
    Assign one saved definition. `GET /api/workspaces/{homeID}/roles` verifies
    the editable target and one role-specific `PUT` commits immediately. That
@@ -155,14 +155,14 @@ The non-circular recovery path is:
 5. Project placement receives its own fresh receipt and confirmation.
 
 The live staffing adapter derives authority from the route target. A genuine
-Assistant Program station can mutate only declaration-owned Home roles without
+Assistant Program station can mutate only declaration-owned Base roles without
 requiring a child link. A linked child can mutate only project roles; passing a
-Home role ID through a child or a project role ID through a station fails before
+Base role ID through a child or a project role ID through a station fails before
 creating an agent. Clear uses the same target rule. Create-name collisions,
 missing assigned definitions, malformed holders, and binding revision changes
 fail closed.
 
-Home creation and Home staffing survive creator cancellation because they were
+Base creation and Base staffing survive creator cancellation because they were
 separately confirmed durable consequences. Modal suspension itself is not
 cancellation: workspace name/details, tags/colour, source/composition, valid
 project fills, connection selection, and Map intent remain in memory. Neither
@@ -170,9 +170,9 @@ operation grants runtime readiness or project access.
 
 ## Roles the create fills
 
-On a scoped Assistant Program blueprint (declaration schema 2: Home roles and
+On a scoped Assistant Program blueprint (declaration schema 2: Base roles and
 project roles), the reviewed wizard create fills the required roles the user
-chose nobody for. Setting up a Home role first, and filling the project role by
+chose nobody for. Setting up a Base role first, and filling the project role by
 hand, are choices and no longer steps.
 
 - **What is shown.** `POST /api/workspaces/template-agent-plan` returns
@@ -180,34 +180,34 @@ hand, are choices and no longer steps.
   `{role_id, label, scope, outcome, agent_name, blocked?}`. `outcome` is
   `create` (a new agent is made for the user) or `existing` (an agent the group
   already has is used). Team shows these roles as filled, "Created for you" or
-  "Already on this Home"; Review lists them with the same words. Nothing exists
+  "Already on this Base"; Review lists them with the same words. Nothing exists
   until Create.
 - **What is sent.** Nothing. `role_staffing` carries only the user's own fills;
   a fill the user makes for a role replaces what the host would have done. The
-  server decides again when the workspace and its Home link exist.
-- **Names.** A Home role's agent takes the program's `default_primary_name`
+  server decides again when the workspace and its Base link exist.
+- **Names.** A Base role's agent takes the program's `default_primary_name`
   when the role is primary, otherwise the role label; a project role's agent
   takes the role label. A taken name gets the next free one ("Label 2"); an
   agent that merely shares the name is never adopted. `auto_staffing` is not
   part of the plan revision, so a name taken between review and Create changes
   the agent's name, not what was agreed.
-- **Hire once.** A split project blueprint's role follows the Home's standing
+- **Hire once.** A split project blueprint's role follows the Base's standing
   consent: the first project creates the agent and records it, every later
   project binds that same agent. The reviewed create is the consent (source
   `reviewed_create`). It also renews a consent given for an older team of the
-  same blueprint, and replaces a recorded agent that no longer exists. A Home
+  same blueprint, and replaces a recorded agent that no longer exists. A Base
   that shares another blueprint's agent keeps that consent, and this project
   gets its own agent.
 - **What blocks.** A role that needs a new agent while no Default model is set
   up is returned with `blocked`, and Team shows one blocker, "<Role>: <reason>."
   The server's `team_readiness` conflict carries the same sentence. Assigning a
-  saved agent needs no model and clears it. A Home role whose stored holder
+  saved agent needs no model and clears it. A Base role whose stored holder
   cannot be verified also still blocks.
 - **Who else gets this.** A setup quest's own project creator fills the same
   roles when it commits the project, and its Review lists them under "Team".
   Whatever it could not fill is still offered by the quest's staffing step.
   A create request without `team_intent` fills nothing by itself: the folder
-  setup, the guided blueprint setups and the Home library each staff after
+  setup, the guided blueprint setups and the Base library each staff after
   their own create.
 - **After the create.** The project role's agent is the workspace's entry
   agent, and starter tasks seeded before staffing are assigned to it.
@@ -322,27 +322,27 @@ new request-owned definitions may be compensated; saved/reused definitions are
 never edited or deleted. Folder/plugin/automation failures remain their own
 warnings and do not rewrite staffing truth.
 
-## The Home's shared project assistant is not a Create role
+## The Base's shared project assistant is not a Create role
 
 An application's song blueprint can declare a shared project agent (the
-**app assistant**) that one Home owns and each song binds on Open. It is not a
+**app assistant**) that one Base owns and each song binds on Open. It is not a
 role of this wizard: no `role_staffing` entry fills it, `team_staffed` neither
 counts nor requires it, and a strict Create request never hires it.
 
-It is hired outside Create, once per Home, under the Home's standing
+It is hired outside Create, once per Base, under the Base's standing
 project-staffing approval (`AssistantProgramState.project_staffing_consent`):
 
 - by the folder agent's Set up, which lists it as one more row of the plan's
   hires and records the approval and the agent in the same step; or
-- by the Home's one-time "Add your <assistant>" offer, for a Home set up before
+- by the Base's one-time "Add your <assistant>" offer, for a Base set up before
   that row existed (dismissing it is remembered; nothing is granted silently).
 
 The hire reserves a name, creates the agent with a marker carrying the
-reservation's ID and records it under the Home's lock; a sweep records an agent
+reservation's ID and records it under the Base's lock; a sweep records an agent
 whose marker matches a pending reservation, so running Set up again, or a stop
-between create and record, never makes a second assistant. A Home whose
+between create and record, never makes a second assistant. A Base whose
 "Add my … to songs I open" switch is off keeps it and the card says so. Reading
-a song's project file and being given its facts follow the Home's song-details
+a song's project file and being given its facts follow the Base's song-details
 approval, not this contract; see
 [project-library.md](architecture/project-library.md), "App-plugin readers and
 the app assistant's read".
@@ -389,8 +389,8 @@ The group-first implementation started from Ori feature HEAD and `origin/dev`
 `aa76b6e9ce3a569bc5514b71032a86ec7587ab4b`. A disposable, non-executable
 workspace-group plugin fixture now exercises the generic contract through the
 real server and browser. The clean first-time path proves passive Blueprint and
-Details reads are inert; explicit Home commit creates exactly one empty group;
-Home-role Create targets only that group; modal suspension preserves a staged
+Details reads are inert; explicit Base commit creates exactly one empty group;
+Base-role Create targets only that group; modal suspension preserves a staged
 project fill; Team shows separate group/project leadership and required
 progress; and final confirmation creates one exact linked child with only its
 project role. Crafted inverse-scope role IDs are rejected without agent or

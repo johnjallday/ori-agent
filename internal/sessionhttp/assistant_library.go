@@ -647,7 +647,7 @@ func (h *Handler) SearchAssistantLibrary(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	if sort := values.Get("sort"); projectlibrary.NumberColumn(sort) && !shown[sort] {
-		_ = orihttp.RespondBadRequest(w, "This Home's list has no such column")
+		_ = orihttp.RespondBadRequest(w, "This Base's list has no such column")
 		return
 	}
 	query := projectlibrary.Search{View: values.Get("view"), CollectionID: values.Get("collection_id"),

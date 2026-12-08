@@ -86,7 +86,7 @@ test('a local-only provider cannot resolve a portfolio offer or grant a discover
   // proposed as a plain group, and the card says why the Home is not used.
   await expect(offerCard).toContainText('Set up Documents as a group?');
   await expect(offerCard).toContainText(
-    'Music Production Home could not be verified right now; a plain group is proposed instead.'
+    'Music Production Base could not be verified right now; a plain group is proposed instead.'
   );
   await shot(page, '12-portfolio-observed-offer');
   // Listing the folder in the Home is still one choice away in Adjust, and is
@@ -102,7 +102,7 @@ test('a local-only provider cannot resolve a portfolio offer or grant a discover
   // release*. The offer setup must fail closed without contacting GitHub or
   // silently treating a same-name local plugin as the reviewed release.
   await expect(page.locator('#personalAssistantFolderOfferError')).toContainText(
-    'Home provider is unavailable'
+    'Base provider is unavailable'
   );
   expect((await json(await request.get('/api/workspaces'))).folders).toHaveLength(1);
   await page.getByRole('button', { name: 'Close personal assistant' }).click();

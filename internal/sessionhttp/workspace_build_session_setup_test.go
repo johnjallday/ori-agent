@@ -262,8 +262,8 @@ func TestWorkspaceBuildSetup_AStoppedRunReopensTheBuildAndRetryContinuesIt(t *te
 	}{
 		{personalassistant.FolderStopInstallFailed, "A required plugin could not be installed, updated or enabled. Completed work is kept; Retry continues from the saved run."},
 		{personalassistant.FolderStopNeedsModel, "The project agent needs a model before setup can continue. Completed work is kept."},
-		{personalassistant.FolderStopConsentStale, "The Home's shared assistant needs approval for the current blueprint. Completed work is kept."},
-		{personalassistant.FolderStopAssistantMissing, "The Home's shared assistant is unavailable. Completed work is kept."},
+		{personalassistant.FolderStopConsentStale, "The Base's shared assistant needs approval for the current blueprint. Completed work is kept."},
+		{personalassistant.FolderStopAssistantMissing, "The Base's shared assistant is unavailable. Completed work is kept."},
 		{personalassistant.FolderStopNeedsPick, "Ori no longer holds the attached folder. Add the folder again, then Retry."},
 		{personalassistant.FolderStopNeedsChoice, "Choose the project file to use. The available files may have changed."},
 		{personalassistant.FolderStopPlanChanged, "What Set it up would do has changed, so it stopped before going further. Review the plan, then Retry."},

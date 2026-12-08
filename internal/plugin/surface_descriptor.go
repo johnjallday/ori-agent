@@ -596,7 +596,7 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 	}
 	for _, home := range c.AssistantProgramHomes {
 		if _, declared := seenHostFeatures[HostFeatureHomeCreationNameV1]; home.DefaultHomeName != "" && !declared {
-			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "default_home_name on a Home requires home_creation_name_v1", nil)
+			return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "default_home_name on a Base requires home_creation_name_v1", nil)
 		}
 	}
 	for index := range c.AssistantProgramHomes {
@@ -782,10 +782,10 @@ func validateContributionComponents(c *SurfaceContribution) error {
 	for index := range c.AssistantProgramHomes {
 		home := &c.AssistantProgramHomes[index]
 		if err := projecttemplates.NormalizeAssistantProgramHome(home); err != nil {
-			return contributionError(CodeContributionInvalid, "assistant_program_home:"+home.ID, "declaration", "Assistant Program Home declaration is invalid", err)
+			return contributionError(CodeContributionInvalid, "assistant_program_home:"+home.ID, "declaration", "Assistant Program Base declaration is invalid", err)
 		}
 		if _, duplicate := homes[home.ID]; duplicate {
-			return contributionError(CodeComponentDuplicate, "assistant_program_home:"+home.ID, "id", "Assistant Program Home id is duplicated", nil)
+			return contributionError(CodeComponentDuplicate, "assistant_program_home:"+home.ID, "id", "Assistant Program Base id is duplicated", nil)
 		}
 		homes[home.ID] = struct{}{}
 	}

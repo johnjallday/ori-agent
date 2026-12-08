@@ -95,7 +95,7 @@ func (a *ActivationInspector) eligibility(ctx context.Context, scope Scope, entr
 		if withGroups {
 			result.MapMove = a.existingMapMove(scope, doc, state, entry)
 		}
-		result.State, result.Reason, result.WorkspaceID = "connected", "This exact project is already linked to this Home.", entry.Link.WorkspaceID
+		result.State, result.Reason, result.WorkspaceID = "connected", "This exact project is already linked to this Base.", entry.Link.WorkspaceID
 		return result, nil
 	}
 	// Revocation and last-observed unavailability are catalog facts, even
@@ -137,12 +137,12 @@ func (a *ActivationInspector) eligibility(ctx context.Context, scope Scope, entr
 		}
 	}
 	if err != nil || !a.library.providerWritable(scope, home) || homeOwner == nil {
-		result.State, result.Reason = "home_provider_unavailable", "The Home provider is unavailable; saved catalog metadata remains readable."
+		result.State, result.Reason = "home_provider_unavailable", "The Base provider is unavailable; saved catalog metadata remains readable."
 		return result, nil
 	}
 	installed, err := a.installed.List()
 	if err != nil || !plugin.IndependentHomeProviderEvidenceAvailable(installed, homeOwner) {
-		result.State, result.Reason = "home_provider_unavailable", "The exact installed Home provider is required for project setup."
+		result.State, result.Reason = "home_provider_unavailable", "The exact installed Base provider is required for project setup."
 		return result, nil
 	}
 	chosen, selectedProject, providerAmbiguous := compatibleProjectBlueprint(installed, homeOwner, scope)

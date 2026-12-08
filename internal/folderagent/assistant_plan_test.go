@@ -104,7 +104,7 @@ func TestPlan_SharedAssistantStatesThatHireNobody(t *testing.T) {
 		{folderlook.AssistantHas, "", ""},
 		{folderlook.AssistantOff, "Your REAPER Assistant is not added", "\"Add my REAPER Assistant to songs I open\" switch is off"},
 		{folderlook.AssistantStale, "Your REAPER Assistant is not added", "older version of its team"},
-		{folderlook.AssistantHeld, "Your REAPER Assistant is not added", "Decide in the Home"},
+		{folderlook.AssistantHeld, "Your REAPER Assistant is not added", "Decide in the Base"},
 	} {
 		t.Run(tc.state, func(t *testing.T) {
 			plan := BuildPlan(assistantRecord(assistantOf(tc.state)), []string{"music-production-home", "reaper-tools"})
@@ -122,7 +122,7 @@ func TestPlan_SharedAssistantStatesThatHireNobody(t *testing.T) {
 			}
 			if tc.line == "" {
 				if len(notes) != 0 || !reflect.DeepEqual(lineNames(plan), lineNames(without)) {
-					t.Fatalf("a Home that has it changed the card: %q", lineNames(plan))
+					t.Fatalf("a Base that has it changed the card: %q", lineNames(plan))
 				}
 				return
 			}

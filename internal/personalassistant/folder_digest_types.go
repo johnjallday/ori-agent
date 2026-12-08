@@ -521,10 +521,10 @@ func validateFolderDigest(doc FolderDigestDocument) error {
 				return err
 			}
 			if intent := offer.Setup.Intent; intent.HomeStaffing != nil && intent.Destination.OwnerUserID != doc.Owner.UserID {
-				return fmt.Errorf("%w: Home staffing owner", errFolderDigestInvalid)
+				return fmt.Errorf("%w: Base staffing owner", errFolderDigestInvalid)
 			}
 			if witness := offer.Setup.HomeOperation; witness != nil && (witness.OfferID != offer.ID || witness.RequestID != offer.RequestID) {
-				return fmt.Errorf("%w: Home operation offer", errFolderDigestInvalid)
+				return fmt.Errorf("%w: Base operation offer", errFolderDigestInvalid)
 			}
 		}
 		if offer.EntryName != "" {

@@ -6,7 +6,7 @@
   const text = value => (typeof value === 'string' ? value : '');
   const list = value => (Array.isArray(value) ? value : []);
   const operations = { create: 'Proposed · new', reuse: 'Proposed · reuse' };
-  const kinds = { workspace: 'Workspace', group: 'Workspace group', home: 'Home' };
+  const kinds = { workspace: 'Workspace', group: 'Workspace group', home: 'Base' };
   // A model a plan never calls (an inbox folder's metadata-only first batch).
   const MODEL_NOT_NEEDED = 'not_needed';
 
@@ -49,11 +49,11 @@
     const parent = outcome?.parent;
     const placement =
       parent?.status === 'standalone' || (!parent && resource?.placement === 'standalone')
-        ? 'Separate workspace · no parent Home'
+        ? 'Separate workspace · no parent Base'
         : text(parent?.name)
-          ? `In ${parent.kind === 'group' ? 'group' : 'Home'} · ${parent.name}`
+          ? `In ${parent.kind === 'group' ? 'group' : 'Base'} · ${parent.name}`
           : kind === 'home'
-            ? 'Home library'
+            ? 'Base library'
             : kind === 'group'
               ? 'Workspace group'
               : 'Parent not reported';
@@ -108,9 +108,9 @@
       destination?.status === 'standalone' ||
       (!destination && visual?.placement === 'standalone')
     )
-      parent = 'Separate workspace · no parent Home';
+      parent = 'Separate workspace · no parent Base';
     else if (['new', 'existing'].includes(destination?.status) && text(destination.name))
-      parent = `${destination.status === 'new' ? 'Proposed new' : 'Existing'} ${destination.kind === 'group' ? 'group' : destination.kind === 'project' ? 'project' : 'Home'} · ${destination.name}`;
+      parent = `${destination.status === 'new' ? 'Proposed new' : 'Existing'} ${destination.kind === 'group' ? 'group' : destination.kind === 'project' ? 'project' : 'Base'} · ${destination.name}`;
     // A single song handed to its Home is hired there, on its manager's
     // suggestion: until that open starts, the assistant's picture is the Home.
     const handedOver =
@@ -336,14 +336,14 @@
           ? `/agents/${encodeURIComponent(text(model.agent_name))}`
           : '';
     return {
-      ...(home ? { label: saved ? 'Home model configuration at review' : 'Home agent model' } : {}),
+      ...(home ? { label: saved ? 'Base model configuration at review' : 'Base agent model' } : {}),
       state: configured ? 'configured' : missing ? 'missing' : 'not_checked',
       status: configured ? 'Configured' : missing ? 'Configuration needed' : 'Not checked',
       detail: configured
         ? `${text(model.provider)} · ${text(model.name)} — configuration only; connection not verified.`
         : missing
           ? home
-            ? 'The new Home agents need a Default model configuration before setup.'
+            ? 'The new Base agents need a Default model configuration before setup.'
             : 'This project agent needs a model configuration before setup.'
           : 'The project blueprint and agent must be available before their model requirement can be checked.',
       saved,
@@ -363,7 +363,7 @@
       not_checked: 'Not checked',
       unavailable: 'Check unavailable',
       unverified: 'Not verified',
-      home_upgrade: 'Upgrade its Home first'
+      home_upgrade: 'Upgrade its Base first'
     };
     const progressStatuses = {
       waiting: 'Waiting',
@@ -388,7 +388,7 @@
         kind: plugin.kind,
         name:
           text(plugin.name) ||
-          (plugin.kind === 'provider' ? 'Home provider' : 'Project integration'),
+          (plugin.kind === 'provider' ? 'Base provider' : 'Project integration'),
         operation,
         progress: ['waiting', 'working', 'done', 'failed'].includes(progress) ? progress : '',
         status: saved ? progressStatuses[progress] || 'Progress not reported' : statuses[operation],
@@ -412,7 +412,7 @@
       )
         rows.push({
           kind: line.kind,
-          name: line.kind === 'provider' ? 'Home provider' : 'Project integration',
+          name: line.kind === 'provider' ? 'Base provider' : 'Project integration',
           operation: 'not_checked',
           status: saved ? progressStatuses[line.state] || 'Progress not reported' : 'Not checked',
           progress: saved && progressStatuses[line.state] ? line.state : '',
@@ -445,7 +445,7 @@
       summary: saved
         ? 'Requirements recorded for this setup'
         : homeUpgrade
-          ? 'A Home must be upgraded before this setup'
+          ? 'A Base must be upgraded before this setup'
           : complete
             ? downloads
               ? `${count} for this setup`
@@ -686,8 +686,8 @@
   function setupMilestones(setup) {
     const labels = {
       integration: 'Integration',
-      provider: 'Home plugin',
-      home: 'Home',
+      provider: 'Base plugin',
+      home: 'Base',
       workspace: 'Workspace',
       group: 'Workspace group',
       workspaces: 'Member workspaces',
@@ -696,9 +696,9 @@
       mode: 'Access mode',
       agents: 'Workspace staffing',
       assistant: 'Shared-agent setup',
-      profile: 'Home profile',
+      profile: 'Base profile',
       library: 'Library',
-      handoff: 'Home manager',
+      handoff: 'Base manager',
       songs: 'Listed projects'
     };
     return list(setup?.lines)

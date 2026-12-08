@@ -49,9 +49,9 @@ var (
 	// one the host would install.
 	ErrBuildProviderChanged = errors.New("the reviewed release changed while it was being reviewed")
 	// ErrBuildProviderHomeUpgrade: a Home is pinned to the installed release.
-	ErrBuildProviderHomeUpgrade = errors.New("a Home uses the installed release")
+	ErrBuildProviderHomeUpgrade = errors.New("a Base uses the installed release")
 	// ErrBuildProviderUnavailable: there is no reviewed release to install now.
-	ErrBuildProviderUnavailable = errors.New("the Home's plugin cannot be installed right now")
+	ErrBuildProviderUnavailable = errors.New("the Base's plugin cannot be installed right now")
 )
 
 const buildCopyProviderInstalled = "Installed %s %s. Hire and build can run the plan now."
@@ -117,7 +117,7 @@ func (h *Handler) postWorkspaceBuildHomeProvider(w http.ResponseWriter, r *http.
 	}
 	name := strings.TrimSpace(recognition.HomeProviderName)
 	if name == "" {
-		name = "the Home's plugin"
+		name = "the Base's plugin"
 	}
 	if !req.Confirm {
 		preview, err := deps.HomeProvider.PreviewHomeProvider(ctx, recognition.HomeProviderKey)
@@ -167,7 +167,7 @@ func respondBuildProviderError(w http.ResponseWriter, err error, name string) {
 			"A newer release of "+name+" appeared while you were reviewing. Nothing was installed; review it again.")
 	case errors.Is(err, ErrBuildProviderHomeUpgrade):
 		respondBuildCode(w, http.StatusConflict, "home_upgrade_required",
-			"Your Home uses the installed release of "+name+". Upgrade it from that Home first, then continue here.")
+			"Your Base uses the installed release of "+name+". Upgrade it from that Base first, then continue here.")
 	default:
 		respondBuildCode(w, http.StatusServiceUnavailable, "provider_unavailable",
 			name+" can’t be installed right now. Nothing was changed.")

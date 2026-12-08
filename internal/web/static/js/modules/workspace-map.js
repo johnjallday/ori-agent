@@ -11464,7 +11464,7 @@
     var district = ((world && world.districts) || []).find(function (row) {
       return row.id === parentID;
     });
-    var name = String((district && district.ws && district.ws.name) || 'the Home').trim();
+    var name = String((district && district.ws && district.ws.name) || 'the Base').trim();
     if (!district) return 'The ' + name + ' frame is not drawn yet. Use automatic placement.';
     var frame = district.collapsed ? district : district.expandedFrame || district;
     var inside =

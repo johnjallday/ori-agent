@@ -267,7 +267,7 @@ func TestAPageBesideAFileTreeIsDisclosedAsBoth(t *testing.T) {
 	}
 	text := TrustReport{Name: "songs-demo", Dashboard: disclosure}.String()
 	for _, want := range []string{
-		"Adds columns to the Files tab on its Home: Last saved, Tempo, Length, Tracks",
+		"Adds columns to the Files tab on its Base: Last saved, Tempo, Length, Tracks",
 		FileTreeDisclosureSummary,
 		`Adds a full-page tab: "Songs"`,
 		"Reads from the workspace it is opened in:",

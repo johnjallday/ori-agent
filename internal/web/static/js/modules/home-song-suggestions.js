@@ -69,7 +69,7 @@ export class HomeSongSuggestions {
     const body = element(
       'p',
       '',
-      `${view.song} is listed in this Home. Opening it makes its own workspace and hires its assistant to work on it.`
+      `${view.song} is listed in this Base. Opening it makes its own workspace and hires its assistant to work on it.`
     );
     card.append(kicker, title, body);
     if (view.fileCaption)

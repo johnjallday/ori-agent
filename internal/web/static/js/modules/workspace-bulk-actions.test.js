@@ -531,9 +531,9 @@ const HOME_ROWS = [
 function reviewRequired({
   station = 'home',
   workspace = station,
-  action = 'Review Home removal',
+  action = 'Review Base removal',
   slug = 'music-home',
-  message = 'Use Review Home removal in Music Home before deleting.'
+  message = 'Use Review Base removal in Music Home before deleting.'
 } = {}) {
   return {
     ok: false,
@@ -656,21 +656,21 @@ test('a protected group is reviewed and removed inside the same dialog', async (
     /moves to the Trash and can be restored with Undo, without its projects/
   );
   assert.deepEqual(shown.impact, ['Projects stay.', 'Folders stay.']);
-  assert.equal(shown.confirmLabel, 'Remove Home');
+  assert.equal(shown.confirmLabel, 'Remove Base');
 
   assert.equal(h.stepsOf('notice').length, 0, 'no detour through another page');
   assert.ok(h.announced.includes('Music Home removed.'));
   assert.deepEqual(
     h.trashed,
     [{ id: 'home', name: 'Music Home' }],
-    'a trashed Home is an undo entry, restored through the same endpoint as any workspace'
+    'a trashed Base is an undo entry, restored through the same endpoint as any workspace'
   );
   assert.equal(h.changedCount(), 1);
   assert.equal(h.stepsOf('close').length, 1);
-  assert.equal(h.calls.filter(c => c.method === 'DELETE').length, 1, 'the Home is gone, no retry');
+  assert.equal(h.calls.filter(c => c.method === 'DELETE').length, 1, 'the Base is gone, no retry');
 });
 
-test('a Home the server cannot trash is removed permanently and leaves no undo entry', async () => {
+test('a Base the server cannot trash is removed permanently and leaves no undo entry', async () => {
   const h = ctxFor({
     rows: HOME_ROWS,
     answers: [{ mode: 'group_only' }, true],
@@ -704,7 +704,7 @@ test('the receipt, not the review, decides whether Undo is offered', async () =>
   assert.deepEqual(h.trashed, []);
 });
 
-test('an empty Home reads like a plain delete', async () => {
+test('an empty Base reads like a plain delete', async () => {
   const h = ctxFor({
     rows: HOME_ROWS,
     answers: [{ mode: 'group_only' }, true],
@@ -720,8 +720,8 @@ test('an empty Home reads like a plain delete', async () => {
   assert.deepEqual(shown.impact, [], 'nothing to preserve, so no preservation notes');
 });
 
-test('a Home with an unlinked folder shows its Trash impact even without linked projects', async () => {
-  const impact = ['Ori Music Demo moves to Trash with the Home.'];
+test('a Base with an unlinked folder shows its Trash impact even without linked projects', async () => {
+  const impact = ['Ori Music Demo moves to Trash with the Base.'];
   const h = ctxFor({
     rows: HOME_ROWS,
     answers: [{ mode: 'group_only' }, false],
@@ -737,7 +737,7 @@ test('a Home with an unlinked folder shows its Trash impact even without linked 
   assert.ok(!h.calls.some(c => c.url.endsWith('/remove-home/commit')));
 });
 
-test('an empty Home with roles says the roles go with it', async () => {
+test('an empty Base with roles says the roles go with it', async () => {
   const h = ctxFor({
     rows: HOME_ROWS,
     answers: [{ mode: 'group_only' }, true],
@@ -747,7 +747,7 @@ test('an empty Home with roles says the roles go with it', async () => {
     }
   });
   await deleteWorkspace('home', h.ctx);
-  assert.match(h.stepsOf('review')[0].summary, /affects only the group and its 2 Home roles/);
+  assert.match(h.stepsOf('review')[0].summary, /affects only the group and its 2 Base roles/);
 });
 
 test('declining the Home review removes nothing', async () => {
@@ -789,7 +789,7 @@ test('a failed commit stays in the dialog with the reason instead of closing', a
   assert.equal(h.changedCount(), 0);
 });
 
-test('a Home nested inside the group is removed, then the group delete continues', async () => {
+test('a Base nested inside the group is removed, then the group delete continues', async () => {
   const rows = [
     { id: 'g1', name: 'Marketing', kind: 'group' },
     { id: 'home', name: 'Music Home', kind: 'group', parent_id: 'g1' },
@@ -816,8 +816,8 @@ test('a Home nested inside the group is removed, then the group delete continues
   );
   assert.equal(h.calls.filter(c => c.url.endsWith('/remove-home/commit')).length, 1);
   const [shown] = h.stepsOf('review');
-  assert.equal(shown.heading, 'Remove the Assistant Home in "Marketing"?');
-  assert.match(shown.summary, /"Marketing" contains the Assistant Home "Music Home"/);
+  assert.equal(shown.heading, 'Remove the Assistant Base in "Marketing"?');
+  assert.match(shown.summary, /"Marketing" contains the Assistant Base "Music Home"/);
   assert.match(shown.summary, /Deleting "Marketing" then continues/);
   assert.ok(h.announced.includes('Marketing deleted.'));
 });
@@ -866,8 +866,8 @@ test('a linked project is disconnected and deleted inside the same dialog', asyn
   const [shown] = h.stepsOf('review');
   assert.equal(shown.heading, 'Delete "Song"?');
   assert.equal(shown.confirmLabel, 'Disconnect and delete');
-  assert.match(shown.summary, /"Song" is linked to the Assistant Home "Music Home"/);
-  assert.match(shown.summary, /disconnected from the Home first, then moved to the Trash/);
+  assert.match(shown.summary, /"Song" is linked to the Assistant Base "Music Home"/);
+  assert.match(shown.summary, /disconnected from the Base first, then moved to the Trash/);
   assert.ok(shown.impact.includes('"Music Home" itself is not removed.'));
   assert.equal(h.stepsOf('notice').length, 0, 'no detour through another page');
 
@@ -967,7 +967,7 @@ test('a trashed or missing Home still gets the recovery notice, not a disconnect
   assert.equal(h.calls.length, 1);
 });
 
-test('a folder that holds its Home’s songs shows the plain refusal, not a guided disconnect', async () => {
+test('a folder that holds its Base’s songs shows the plain refusal, not a guided disconnect', async () => {
   const rows = [
     { id: 'home', name: 'Music Home', kind: 'group' },
     { id: 'albums', name: 'Albums', kind: 'group', parent_id: 'home' },
@@ -991,7 +991,7 @@ test('a folder that holds its Home’s songs shows the plain refusal, not a guid
     notice.message,
     'Albums holds songs from your Music Home. Remove them from the map first.'
   );
-  assert.equal(notice.action.label, 'Open Assistant Home');
+  assert.equal(notice.action.label, 'Open Assistant Base');
   assert.deepEqual(h.stepsOf('review'), [], 'no disconnect review is offered');
   assert.equal(h.calls.length, 1, 'nothing but the refused delete was sent');
 });
@@ -1034,7 +1034,7 @@ test('un-nesting a group only disconnects its linked member, then the group dele
 // Home with everything inside it
 // ---------------------------------------------------------------------------
 
-test('deleting a Home with everything inside it removes the members first and the Home last', async () => {
+test('deleting a Base with everything inside it removes the members first and the Base last', async () => {
   const rows = [
     { id: 'home', name: 'Music Home', kind: 'group' },
     { id: 'song', name: 'Song', parent_id: 'home' },
@@ -1070,9 +1070,9 @@ test('deleting a Home with everything inside it removes the members first and th
   assert.equal(shown.heading, 'Delete "Music Home" and everything inside it?');
   assert.equal(shown.confirmLabel, 'Delete everything');
   assert.match(shown.summary, /1 linked project will be disconnected and moved to the Trash/);
-  assert.match(shown.summary, /1 other workspace will move to the Trash, then the Home is removed/);
+  assert.match(shown.summary, /1 other workspace will move to the Trash, then the Base is removed/);
   assert.match(shown.summary, /1 linked project outside this group is kept/);
-  assert.match(shown.summary, /restoring the Home does not reconnect its projects/);
+  assert.match(shown.summary, /restoring the Base does not reconnect its projects/);
   assert.deepEqual(shown.impact, ['Linked projects: "Song".', 'Other workspaces inside: "Demo".']);
 
   assert.deepEqual(h.calls.map(requestLine), [
@@ -1100,7 +1100,7 @@ test('deleting a Home with everything inside it removes the members first and th
   assert.equal(h.stepsOf('close').length, 1);
 });
 
-test('a member that fails to delete keeps the Home, and a retry skips the members already gone', async () => {
+test('a member that fails to delete keeps the Base, and a retry skips the members already gone', async () => {
   const rows = [
     { id: 'home', name: 'Music Home', kind: 'group' },
     { id: 'song', name: 'Song', parent_id: 'home' },
@@ -1145,7 +1145,7 @@ test('a member that fails to delete keeps the Home, and a retry skips the member
   assert.equal(
     h.calls.filter(c => c.url.endsWith('/remove-home/commit')).length,
     1,
-    'the Home goes last, once'
+    'the Base goes last, once'
   );
 });
 
@@ -1168,7 +1168,7 @@ test('a trashed Home gives recovery instructions rather than a broken review', a
   assert.equal(h.calls.length, 1, 'nothing is fetched for a Home that has no page');
 });
 
-test('a Home the assistant API cannot read is reported, not guessed at', async () => {
+test('a Base the assistant API cannot read is reported, not guessed at', async () => {
   const h = ctxFor({
     rows: HOME_ROWS,
     answers: [{ mode: 'group_only' }, true],
@@ -1186,7 +1186,7 @@ test('a Home the assistant API cannot read is reported, not guessed at', async (
   );
 });
 
-test('bulk deletion reviews a shared Home once, then retries what it protected', async () => {
+test('bulk deletion reviews a shared Base once, then retries what it protected', async () => {
   // The Home blocks both until it is removed; the retry then goes through.
   const attempts = {};
   const untilHomeRemoved = id => () => {
@@ -1206,18 +1206,18 @@ test('bulk deletion reviews a shared Home once, then retries what it protected',
 
   assert.equal(await deleteWorkspaces(['w1', 'w2', 'w3'], h.ctx), 3);
   assert.ok(
-    h.announced.some(message => /Review Home removal/.test(message)),
+    h.announced.some(message => /Review Base removal/.test(message)),
     'the reason is kept'
   );
   assert.equal(h.announced.at(-1), '3 items deleted.');
-  assert.equal(h.stepsOf('review').length, 1, 'one review for the one Home');
+  assert.equal(h.stepsOf('review').length, 1, 'one review for the one Base');
   assert.equal(h.calls.filter(c => c.url.endsWith('/remove-home/commit')).length, 1);
   assert.equal(h.calls.filter(c => c.method === 'DELETE').length, 5, 'w1 and w2 are retried');
   assert.equal(h.stepsOf('close').length, 1);
   assert.equal(h.toasted.length, 0);
 });
 
-test('bulk deletion counts a removed Home that was itself selected', async () => {
+test('bulk deletion counts a removed Base that was itself selected', async () => {
   const h = ctxFor({
     rows: HOME_ROWS,
     answers: [true, true],

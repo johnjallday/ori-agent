@@ -14234,7 +14234,7 @@ test('the stored-files building names the section Files opens it at', () => {
   command.fileRowData = () => [];
   assert.equal(command.storedFilesStation().label, 'Stored in Ori');
   command.fileTreeHome = true;
-  assert.equal(command.storedFilesStation().label, 'Home files and notes');
+  assert.equal(command.storedFilesStation().label, 'Base files and notes');
   // The plugin turned off since the page loaded: the Files view's marks say so.
   command.filesView = { songsFirst: () => false };
   assert.equal(command.storedFilesStation().label, 'Stored in Ori');

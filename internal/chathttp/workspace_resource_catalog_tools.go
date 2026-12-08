@@ -52,7 +52,7 @@ const resourceCatalogToolCaveat = "Results are what was seen when the owner's ap
 func (p *WorkspaceToolProvider) resourceCatalogSearchTool() toolapi.Tool {
 	return &nativeUtilityTool{
 		definition: toolapi.ToolDefinition{Name: "resource_catalog_search",
-			Description: "Search the resource catalog of this Home's resource workspace (for example the owner's studio templates, scripts and plugins) for entries relevant to the user's request. " +
+			Description: "Search the resource catalog of this Base's resource workspace (for example the owner's studio templates, scripts and plugins) for entries relevant to the user's request. " +
 				"Returns at most ten bounded entries. " + resourceCatalogToolCaveat,
 			Parameters: map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{
 				"query":          map[string]any{"type": "string", "description": "Words to match in names, tags and notes (up to 120 characters)."},
@@ -87,7 +87,7 @@ func (p *WorkspaceToolProvider) resourceCatalogSearchTool() toolapi.Tool {
 func (p *WorkspaceToolProvider) resourceCatalogDetailTool() toolapi.Tool {
 	return &nativeUtilityTool{
 		definition: toolapi.ToolDefinition{Name: "resource_catalog_detail",
-			Description: "Read one entry of this Home's resource catalog by the entry_id a search returned: its facts, the owner's full note and any description found in its own metadata, with its source. " +
+			Description: "Read one entry of this Base's resource catalog by the entry_id a search returned: its facts, the owner's full note and any description found in its own metadata, with its source. " +
 				resourceCatalogToolCaveat,
 			Parameters: map[string]any{"type": "object", "additionalProperties": false, "required": []string{"entry_id"}, "properties": map[string]any{
 				"entry_id": map[string]any{"type": "string", "description": "An entry_id from resource_catalog_search."},
@@ -133,9 +133,9 @@ func lookupToolResult(answer resourcecatalog.LookupAnswer, err error) (string, e
 func lookupRefusalWords(reason string) string {
 	switch reason {
 	case resourcecatalog.LookupNoStudio:
-		return "this Home has no resource workspace"
+		return "this Base has no resource workspace"
 	case resourcecatalog.LookupDetached:
-		return "the resource workspace is no longer attached to this Home"
+		return "the resource workspace is no longer attached to this Base"
 	case resourcecatalog.LookupProviderUnavailable:
 		return "a plugin it needs is unavailable"
 	case resourcecatalog.LookupNothingApproved:

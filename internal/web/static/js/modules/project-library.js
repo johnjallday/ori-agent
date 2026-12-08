@@ -138,22 +138,22 @@ export function selectionRecovery({ reason = '', continuation = null } = {}) {
       return {
         repick: false,
         message:
-          'The native folder picker is unavailable on this computer, so a folder cannot be chosen here. Your Home is unchanged. Use Ori desktop to add a folder.'
+          'The native folder picker is unavailable on this computer, so a folder cannot be chosen here. Your Base is unchanged. Use Ori desktop to add a folder.'
       };
     case 'provider_unavailable':
       return {
         repick: false,
         message:
-          "This Home's package is unavailable, so its library is read-only. Choosing a folder again will not help; re-enable or reinstall the package, then reopen this Home. Nothing was changed."
+          "This Base's package is unavailable, so its library is read-only. Choosing a folder again will not help; re-enable or reinstall the package, then reopen this Base. Nothing was changed."
       };
     case 'home_unavailable':
       return {
         repick: false,
-        message: 'That Home could not be found, so nothing was connected. Reopen it from Home.'
+        message: 'That Base could not be found, so nothing was connected. Reopen it from Home.'
       };
     default:
   }
-  const kept = 'Your Home is ready and anything already connected is kept.';
+  const kept = 'Your Base is ready and anything already connected is kept.';
   return {
     repick: true,
     message: `${folderPickCopy(continuation?.folder || 'the folder you chose earlier', continuation?.reason)} ${kept}`
@@ -174,7 +174,7 @@ const ACTIVATION_STATE_LABELS = {
   unavailable: 'Not found at the last scan',
   unsupported_format: 'Catalog record only',
   project_provider_unavailable: 'Needs a project integration',
-  home_provider_unavailable: 'Home package unavailable',
+  home_provider_unavailable: 'Base package unavailable',
   provider_ambiguous: 'Integration needs review',
   folder_owned: 'Folder already used by another workspace'
 };
@@ -226,8 +226,8 @@ export function setupNextStep({ state = null, collection = '', carried = false }
   if (state.provider_read_only !== false) {
     return {
       stage: 'read_only',
-      title: 'This Home’s package is unavailable',
-      body: 'The library is read-only until the Home’s package is available again. Nothing was changed, and your saved notes and links are kept.',
+      title: 'This Base’s package is unavailable',
+      body: 'The library is read-only until the Base’s package is available again. Nothing was changed, and your saved notes and links are kept.',
       action: null
     };
   }
@@ -239,15 +239,15 @@ export function setupNextStep({ state = null, collection = '', carried = false }
     return {
       stage: 'not_initialized',
       title: `Set up the library for ${named}`,
-      body: `${named} is waiting. This starts the Home’s library (it copies saved notes and exact project links), then shows you the exact folder to review. Nothing is read or scanned until you confirm the folder, and then the scan.`,
+      body: `${named} is waiting. This starts the Base’s library (it copies saved notes and exact project links), then shows you the exact folder to review. Nothing is read or scanned until you confirm the folder, and then the scan.`,
       action: { id: 'initialize', label: `Start library and review ${named}` }
     };
   }
   if (state.initialized !== true) {
     return {
       stage: 'not_initialized',
-      title: named ? `Set up the library for ${named}` : 'Start this Home’s project library',
-      body: `${named ? `${named} is waiting. ` : ''}Starting the library copies this Home’s saved notes and exact project links into it. It opens no folders and scans nothing; you review each next step separately.`,
+      title: named ? `Set up the library for ${named}` : 'Start this Base’s project library',
+      body: `${named ? `${named} is waiting. ` : ''}Starting the library copies this Base’s saved notes and exact project links into it. It opens no folders and scans nothing; you review each next step separately.`,
       action: { id: 'initialize', label: 'Review library setup' }
     };
   }
@@ -257,7 +257,7 @@ export function setupNextStep({ state = null, collection = '', carried = false }
     const canPick = carried || state.picker_available !== false;
     return {
       stage: 'no_root',
-      title: named ? `Connect ${named} to this Home` : 'Connect a folder to discover projects',
+      title: named ? `Connect ${named} to this Base` : 'Connect a folder to discover projects',
       body: canPick
         ? 'Connecting lets Ori read folder names and project markers only. Nothing is scanned until you review a scan.'
         : 'The native folder picker is unavailable here. Use Ori desktop to add a folder; your saved projects stay usable meanwhile.',
@@ -435,13 +435,13 @@ export function songRowAction(row, { readOnly = true, app = null } = {}) {
 // songRowBlocked says why a row has no main button, for Enter on it (B4).
 export function songRowBlocked(row, { readOnly = true, app = null } = {}) {
   const name = String(row?.name || 'This one');
-  if (readOnly) return 'This Home is read-only right now, so nothing can be opened or set up here.';
+  if (readOnly) return 'This Base is read-only right now, so nothing can be opened or set up here.';
   if (row?.connection === 'needs_review')
     return `${name} has a link to review first. Its pane says what changed.`;
   if (row?.connection === 'connected')
     return app?.name
       ? `${name} is not in a format ${app.name} opens, so it cannot be opened from here.`
-      : `This Home has no app to open ${name} in.`;
+      : `This Base has no app to open ${name} in.`;
   return `${name} was not found at the last scan, so it cannot be set up now.`;
 }
 
@@ -471,7 +471,7 @@ export function songSetupReview({ entryID = '', songSetup = false, musicHandoff 
 
 const DIGEST_SETUP_NOTES = {
   setup_check_unavailable: 'project setup was not checked',
-  home_provider_unavailable: 'project setup needs the Home’s installed package',
+  home_provider_unavailable: 'project setup needs the Base’s installed package',
   project_provider_unavailable: 'project setup needs a compatible installed integration',
   provider_ambiguous: 'more than one installed integration needs review before setup'
 };
@@ -636,9 +636,9 @@ function movedNoteNode(moved, roots) {
 }
 
 const RUN_SKIP_REASONS = {
-  no_manager: 'no Manager is bound to this Home',
+  no_manager: 'no Manager is bound to this Base',
   no_model: 'the Manager has no tool-capable model configured',
-  provider_unavailable: 'the Home provider is unavailable',
+  provider_unavailable: 'the Base provider is unavailable',
   unavailable: 'the Manager’s library tools are unavailable',
   superseded: 'a newer scan replaced this one',
   model_error: 'the model call failed',
@@ -836,7 +836,7 @@ export function librarySharingView(sharing, readOnly = false, songDetails = null
       // A Home set up before Homes hired their assistant: one offer, until it is
       // answered (assistant-reads-projects FR16). Nothing is granted silently.
       if (!sharing.offer_dismissed) {
-        view.note = `This Home has no ${role} yet. Add it now and it joins each song you open, and reads your songs when song details are on.`;
+        view.note = `This Base has no ${role} yet. Add it now and it joins each song you open, and reads your songs when song details are on.`;
         view.action = { id: 'hire', label: `Add your ${role}` };
         view.dismiss = { id: 'dismiss_offer', label: 'Not now' };
       }
@@ -1251,7 +1251,7 @@ export class ProjectLibraryPanel {
     await this.run(trigger, 'Checking the connected project folder…', async () => {
       const roots = await this.request('/roots');
       if (roots.provider_read_only !== false) {
-        throw new Error('This Home is read-only; the folder cannot be shown.');
+        throw new Error('This Base is read-only; the folder cannot be shown.');
       }
       const current = await this.request(`/projects/${encodeURIComponent(entryID)}/activation`);
       if (current.state !== 'connected' || current.workspace_id !== workspaceID) {
@@ -1592,7 +1592,7 @@ export class ProjectLibraryPanel {
   goToSongs(state = {}) {
     const route = this.songsLink(state);
     if (route) globalThis.location.assign(route);
-    else this.status('The song list could not be opened from here. Open it from the Home.');
+    else this.status('The song list could not be opened from here. Open it from the Base.');
   }
 
   // The Team and settings links to the list, in the Home's words. (The Songs
@@ -2025,7 +2025,7 @@ export class ProjectLibraryPanel {
       const accepted = await this.confirm(
         'Review the updated assistant',
         [
-          `A plugin update changed what your ${role} is for this Home's songs.`,
+          `A plugin update changed what your ${role} is for this Base's songs.`,
           `${sharing.agent_name || `Your ${role}`} keeps its own model, instructions and tools.`,
           'It joins the songs you open from now on. Songs already open are unchanged.',
           'File-only: nothing here starts live control of the project app.'
@@ -2151,9 +2151,9 @@ export class ProjectLibraryPanel {
       if (!initialized) {
         this.status(
           !this.hasFolders
-            ? 'This Home has no song list yet. Set one up from Team and settings.'
+            ? 'This Base has no song list yet. Set one up from Team and settings.'
             : this.readOnly
-              ? 'The Home provider is unavailable. Saved library setup needs its exact installed package.'
+              ? 'The Base provider is unavailable. Saved library setup needs its exact installed package.'
               : 'No library yet. Review the saved project links before choosing a folder.'
         );
         if (!this.hasFolders) this.showUnavailable({ retry: false });
@@ -2215,14 +2215,14 @@ export class ProjectLibraryPanel {
         // means the current check is unavailable, not that saved projects
         // vanished, and hiding them would say otherwise. Nothing was changed.
         this.status(
-          'Ori could not re-check this library just now, so this is what was last saved. Nothing was changed; reopen this Home to check again.'
+          'Ori could not re-check this library just now, so this is what was last saved. Nothing was changed; reopen this Base to check again.'
         );
         if (this.hasFolders) this.renderSetupNext();
         if (!this.hasFolders) this.showUnavailable();
       } else {
         this.state = null;
         this.status(
-          error.message || 'Could not load the Home library. Retry by reopening this Home.'
+          error.message || 'Could not load the Base library. Retry by reopening this Base.'
         );
         hide('projectLibraryAdd', true);
         hide('projectLibrarySetup', true);
@@ -2440,7 +2440,7 @@ export class ProjectLibraryPanel {
       homeID,
       isCurrent,
       request: (path, options) => {
-        if (!isCurrent()) throw new Error('Home changed');
+        if (!isCurrent()) throw new Error('Base changed');
         return this.request(path, options);
       },
       onSaved: () => this.renderArrangementHistory()
@@ -2470,7 +2470,7 @@ export class ProjectLibraryPanel {
         }
       },
       request: (path, options) => {
-        if (!current()) throw new Error('Home changed');
+        if (!current()) throw new Error('Base changed');
         return this.request(path, options);
       }
     });
@@ -2543,7 +2543,7 @@ export class ProjectLibraryPanel {
             reviewAllowed: !ref.revision_discussion_pending,
             isCurrent: current,
             request: (path, options) => {
-              if (!current()) throw new Error('Home changed');
+              if (!current()) throw new Error('Base changed');
               return this.request(path, options);
             },
             reload: () => this.renderArrangementHistory(),
@@ -2579,7 +2579,7 @@ export class ProjectLibraryPanel {
         node(
           'p',
           'small text-body-secondary',
-          'Saved arrangement history could not be loaded. Reopen this Home to try again; nothing was applied.'
+          'Saved arrangement history could not be loaded. Reopen this Base to try again; nothing was applied.'
         )
       );
     }
@@ -3477,7 +3477,7 @@ export class ProjectLibraryPanel {
   async editRecapProposal(row, trigger) {
     await this.run(
       trigger,
-      'Checking this suggested studio recap against the current Home…',
+      'Checking this suggested studio recap against the current Base…',
       async () => {
         const suggestions = await this.request('/proposals');
         const current = suggestions.rows?.find(
@@ -3519,7 +3519,7 @@ export class ProjectLibraryPanel {
         item => item.proposal.id === row.proposal.id && item.proposal.digest === row.proposal.digest
       );
       if (!current || current.status !== 'ready' || current.proposal.kind !== 'root_review')
-        throw new Error('Discovery folders changed. Review the current Home controls instead.');
+        throw new Error('Discovery folders changed. Review the current Base controls instead.');
       const roots = document.getElementById('projectLibraryRoots');
       roots.setAttribute('tabindex', '-1');
       roots.scrollIntoView({ block: 'center' });
@@ -3533,7 +3533,7 @@ export class ProjectLibraryPanel {
   async editGoalProposal(row, trigger) {
     await this.run(
       trigger,
-      'Checking this suggested studio goal against the current Home…',
+      'Checking this suggested studio goal against the current Base…',
       async () => {
         const suggestions = await this.request('/proposals');
         const current = suggestions.rows?.find(
@@ -3542,7 +3542,7 @@ export class ProjectLibraryPanel {
         );
         if (!current || current.status !== 'ready' || current.proposal.kind !== 'session_goal')
           throw new Error(
-            'The suggested goal is no longer current. Refresh the Home before planning.'
+            'The suggested goal is no longer current. Refresh the Base before planning.'
           );
         const detail = await this.request(`/projects/${encodeURIComponent(row.proposal.entry_id)}`);
         if (detail.entry_revision !== row.proposal.entry_revision)
@@ -3556,7 +3556,7 @@ export class ProjectLibraryPanel {
   // Home reviews the saved suggestion, the owner sees before and after per
   // field, and a second confirmation commits (PRD #792 FR24, FR25).
   async reviewFieldsProposal(row, trigger) {
-    await this.run(trigger, 'Checking this suggestion against the current Home…', async () => {
+    await this.run(trigger, 'Checking this suggestion against the current Base…', async () => {
       const path = `/proposals/${encodeURIComponent(row.proposal.id)}`;
       const review = await this.post(`${path}/review`);
       const lines = acceptLines(
@@ -3568,7 +3568,7 @@ export class ProjectLibraryPanel {
         !(await this.confirm(`Save the suggestion for ${row.name}?`, lines, 'Save notes', trigger))
       ) {
         await this.refresh();
-        this.status('Suggestion canceled. Saved Home notes are unchanged.');
+        this.status('Suggestion canceled. Saved Base notes are unchanged.');
         return;
       }
       try {
@@ -3589,7 +3589,7 @@ export class ProjectLibraryPanel {
   async reviewProposal(row, trigger) {
     await this.run(
       trigger,
-      'Checking this Manager suggestion against the current Home…',
+      'Checking this Manager suggestion against the current Base…',
       async () => {
         const path = `/proposals/${encodeURIComponent(row.proposal.id)}`;
         const review = await this.post(`${path}/review`);
@@ -3597,17 +3597,17 @@ export class ProjectLibraryPanel {
           !(await this.confirm(
             `Save ${row.name}'s suggested next action?`,
             [
-              `Current Home next action: ${review.before.next_action || 'Not set'}`,
-              `Proposed Home next action: ${review.after.next_action}`,
+              `Current Base next action: ${review.before.next_action || 'Not set'}`,
+              `Proposed Base next action: ${review.after.next_action}`,
               `Manager's reason (untrusted note): ${row.proposal.reason || 'None provided'}`,
-              'This saves one user-reviewed Home note only. No scan, project ticket, agent, DAW or source file is opened or changed.'
+              'This saves one user-reviewed Base note only. No scan, project ticket, agent, DAW or source file is opened or changed.'
             ],
             'Save next action',
             trigger
           ))
         ) {
           await this.refresh(); // The review advanced the Home revision, but saved no field.
-          this.status('Suggestion canceled. Saved Home notes are unchanged.');
+          this.status('Suggestion canceled. Saved Base notes are unchanged.');
           return;
         }
         try {
@@ -3766,7 +3766,7 @@ export class ProjectLibraryPanel {
       button('Open workspace', trigger =>
         this.openLinkedWorkspace(trigger, row.id, row.workspace_id)
       );
-      if (readOnly) status.textContent = 'The Home is read-only; desktop opening is unavailable.';
+      if (readOnly) status.textContent = 'The Base is read-only; desktop opening is unavailable.';
       else if (app?.name && (!row.format || row.format === app.format))
         button(`Open in ${app.name}`, async () => {
           status.textContent = openSongChecking(app.name);
@@ -3811,7 +3811,7 @@ export class ProjectLibraryPanel {
         : workspacePageURL(this.workspaceSlug, ['assistant'], { hash: 'projectLibraryProposals' });
     return openLibrarySheet({
       homeID: this.workspaceId,
-      homeName: String(this.program?.declaration?.station_name || '').trim() || 'this Home',
+      homeName: String(this.program?.declaration?.station_name || '').trim() || 'this Base',
       entryID,
       intakeRootID: rootID,
       placementFirst: fullReview,
@@ -4317,7 +4317,7 @@ export class ProjectLibraryPanel {
       if (this.surface === 'songs' && !more) void this.renderFoldersLine(grouping);
       this.status(
         this.readOnly
-          ? 'Saved records are readable; the Home provider is unavailable for new changes.'
+          ? 'Saved records are readable; the Base provider is unavailable for new changes.'
           : page.total
             ? 'Select a project to inspect it. Only explicit actions change your library or open a workspace.'
             : 'No projects match. Try another filter or review a folder scan.'
@@ -4335,7 +4335,7 @@ export class ProjectLibraryPanel {
         if (select) select.value = '';
         const shown = await this.runSearch(false, { restoring, relabelled: true });
         this.status(
-          `Grouping by ${name} is not available on this Home now, so the list is not grouped.`
+          `Grouping by ${name} is not available on this Base now, so the list is not grouped.`
         );
         return shown;
       }
@@ -5133,7 +5133,7 @@ export class ProjectLibraryPanel {
       pending?.status === 'expired'
         ? 'Saved queue expired. Discard it before starting a new review; no project was created by expiry.'
         : pending
-          ? `${pending.index} of ${pending.ids.length} handled · ${pending.skipped?.length || 0} skipped · order and skips saved on this Home. Each remaining song needs its own review; already connected songs stay connected.`
+          ? `${pending.index} of ${pending.ids.length} handled · ${pending.skipped?.length || 0} skipped · order and skips saved on this Base. Each remaining song needs its own review; already connected songs stay connected.`
           : this.selectedProjects.size
             ? `${this.selectedProjects.size} selected · nothing is connected until you review and confirm.`
             : 'Choose at least two catalog-only projects to review one at a time.';
@@ -5551,7 +5551,7 @@ export class ProjectLibraryPanel {
       !(await this.confirm(
         'Discard this review queue?',
         [
-          'This discards the saved Home queue and its skip/order history. Any project you separately confirmed stays connected.'
+          'This discards the saved Base queue and its skip/order history. Any project you separately confirmed stays connected.'
         ],
         'Discard queue',
         trigger
@@ -5627,8 +5627,8 @@ export class ProjectLibraryPanel {
           'p',
           '',
           reason
-            ? `${reason} Project setup is unavailable. Skip this song or pause the saved Home queue; neither action creates a project.${offer ? ' You can also review the integration; the queue stays paused on this song until you resume it.' : ''}`
-            : 'This song needs its own authoritative-file choice and final confirmation. Skipping creates nothing; pausing keeps the saved Home queue.'
+            ? `${reason} Project setup is unavailable. Skip this song or pause the saved Base queue; neither action creates a project.${offer ? ' You can also review the integration; the queue stays paused on this song until you resume it.' : ''}`
+            : 'This song needs its own authoritative-file choice and final confirmation. Skipping creates nothing; pausing keeps the saved Base queue.'
         ),
         actions
       );
@@ -5672,7 +5672,7 @@ export class ProjectLibraryPanel {
             // It cannot silently abandon later queued songs: only a new Skip
             // gesture may advance, and no review/creator path is offered.
             const action = await this.queueChoice(
-              'No longer in this Home library',
+              'No longer in this Base library',
               this.queue.index + 1,
               this.queue.ids.length,
               trigger,
@@ -5797,7 +5797,7 @@ export class ProjectLibraryPanel {
               // Keep the retry key. The next explicit resume rechecks it.
             }
             this.status(
-              `${error.message || 'The result is uncertain'}. Review the saved link above. Queue paused; resume with this tab’s confirmed key. If this tab closes after a child was created but before the Home recorded it, return to this Home’s Review linked projects shelf to separately review its exact reciprocal link. Home queue order and skips survive tab closure; only this tab’s confirmed retry key does not.`
+              `${error.message || 'The result is uncertain'}. Review the saved link above. Queue paused; resume with this tab’s confirmed key. If this tab closes after a child was created but before the Base recorded it, return to this Base’s Review linked projects shelf to separately review its exact reciprocal link. Base queue order and skips survive tab closure; only this tab’s confirmed retry key does not.`
             );
           } else {
             this.status(
@@ -5880,7 +5880,7 @@ export class ProjectLibraryPanel {
       if (
         !announced &&
         !(await this.confirm(
-          'Start a Home project library?',
+          'Start a Base project library?',
           [
             `${review.linked_count} exact linked projects will be represented without creating a workspace or scanning a folder.`,
             'Saved user notes are copied once; existing project files stay unchanged.'
@@ -5953,7 +5953,7 @@ export class ProjectLibraryPanel {
         // root's own scan review. The offer is spent: nothing else to grant.
         this.consumeOffer(offerID);
         await this.refresh();
-        this.status('This folder is already connected to your Home. Review a fresh scan of it.');
+        this.status('This folder is already connected to your Base. Review a fresh scan of it.');
         await this.scanRootFlow(picked.existing_root_id, trigger);
         return;
       }
@@ -6184,7 +6184,7 @@ export class ProjectLibraryPanel {
               review.scope,
               ...(tree
                 ? [
-                    'Your Home manager can recommend songs for the Map. You choose which get workspaces; the scan creates none.'
+                    'Your Base manager can recommend songs for the Map. You choose which get workspaces; the scan creates none.'
                   ]
                 : []),
               `At most ${review.max_entries} entries. Partial or skipped coverage will remain visible.`,
@@ -7059,7 +7059,7 @@ export class ProjectLibraryPanel {
     }
     if (row.connection === 'catalog_only' && row.last_observed_availability === 'revoked_source') {
       actions.append(
-        this.browserButton('Review forgetting this Home record', button =>
+        this.browserButton('Review forgetting this Base record', button =>
           this.forgetRecord(detail, button)
         )
       );
@@ -7085,7 +7085,7 @@ export class ProjectLibraryPanel {
     const providerNote = node(
       'p',
       'project-library-note',
-      'Read-only: the Home provider is unavailable.'
+      'Read-only: the Base provider is unavailable.'
     );
     providerNote.hidden = !readOnly;
     section.append(providerNote);
@@ -7289,7 +7289,7 @@ export class ProjectLibraryPanel {
         const forget = node(
           'button',
           'modern-btn modern-btn-secondary',
-          'Review forgetting this Home record'
+          'Review forgetting this Base record'
         );
         forget.type = 'button';
         forget.addEventListener('click', () => {
@@ -7330,17 +7330,17 @@ export class ProjectLibraryPanel {
   }
 
   async forgetRecord(detail, trigger) {
-    await this.run(trigger, 'Reviewing the saved Home record and its sessions…', async () => {
+    await this.run(trigger, 'Reviewing the saved Base record and its sessions…', async () => {
       const id = encodeURIComponent(detail.row.id);
       const review = await this.post(`/projects/${id}/forget/review`, {
         revision: detail.revision
       });
       if (
         !(await this.confirm(
-          `Forget ${review.project_name} from this Home?`,
+          `Forget ${review.project_name} from this Base?`,
           [
-            `${review.source_count} historical discovery source(s) will be removed from this Home record.`,
-            `${review.session_count} saved studio session(s) and this project's Home notes will be erased.`,
+            `${review.source_count} historical discovery source(s) will be removed from this Base record.`,
+            `${review.session_count} saved studio session(s) and this project's Base notes will be erased.`,
             ...(review.collection_count > 0
               ? [`Membership in ${review.collection_count} logical collection(s) will be removed.`]
               : []),
@@ -7356,7 +7356,7 @@ export class ProjectLibraryPanel {
               : []),
             'Project files, other catalog records, discovery root grants and any separate workspace are not deleted. This cannot be undone.'
           ],
-          'Forget saved Home record',
+          'Forget saved Base record',
           trigger,
           { destructive: true }
         ))
@@ -7372,7 +7372,7 @@ export class ProjectLibraryPanel {
       });
       await this.refresh();
       this.status(
-        `${review.project_name} was forgotten from this Home. Source files and grants were not changed.`
+        `${review.project_name} was forgotten from this Base. Source files and grants were not changed.`
       );
     });
   }
@@ -7417,7 +7417,7 @@ export class ProjectLibraryPanel {
           node(
             'p',
             '',
-            `Prior Home handoff: Ticket #${record.handoff_citation.ticket_number || '?'} (${record.handoff_citation.ticket_id}), recorded ${new Date(record.handoff_citation.recorded_at).toLocaleDateString()}. Historical receipt only; current Ticket status and completion have not been checked.`
+            `Prior Base handoff: Ticket #${record.handoff_citation.ticket_number || '?'} (${record.handoff_citation.ticket_id}), recorded ${new Date(record.handoff_citation.recorded_at).toLocaleDateString()}. Historical receipt only; current Ticket status and completion have not been checked.`
           )
         );
       }
@@ -7725,7 +7725,7 @@ export class ProjectLibraryPanel {
         share = node('input');
         share.type = 'checkbox';
         labeled(
-          'Mark this Home recap as a user-authored summary of the exact linked project (no project files, chats or tickets are read)',
+          'Mark this Base recap as a user-authored summary of the exact linked project (no project files, chats or tickets are read)',
           share
         );
         handoff = node('select', 'form-select');
@@ -7734,13 +7734,13 @@ export class ProjectLibraryPanel {
         none.value = '';
         handoff.append(none);
         labeled(
-          'Optional prior Home handoff receipt (historical ID, not Ticket status or completion)',
+          'Optional prior Base handoff receipt (historical ID, not Ticket status or completion)',
           handoff
         );
         const hint = node(
           'p',
           'project-library-help',
-          'Checking this Home’s saved handoff receipts…'
+          'Checking this Base’s saved handoff receipts…'
         );
         fields.append(hint);
         void this.request(`/projects/${encodeURIComponent(detail.row.id)}/handoff-receipts`)
@@ -7757,8 +7757,8 @@ export class ProjectLibraryPanel {
             }
             handoff.disabled = !(result.rows || []).length;
             hint.textContent = handoff.disabled
-              ? 'No prior confirmed Home handoff receipts for this exact project.'
-              : 'A citation records only the prior Home handoff ID; it does not read or verify a child Ticket.';
+              ? 'No prior confirmed Base handoff receipts for this exact project.'
+              : 'A citation records only the prior Base handoff ID; it does not read or verify a child Ticket.';
           })
           .catch(() => {
             if (dialog.isConnected)
@@ -7832,7 +7832,7 @@ export class ProjectLibraryPanel {
         if (handoff) {
           handoff.setCustomValidity(
             handoff.value && !share.checked
-              ? 'Mark linked-project attribution separately to cite a prior Home handoff.'
+              ? 'Mark linked-project attribution separately to cite a prior Base handoff.'
               : ''
           );
           if (!handoff.reportValidity()) return;
@@ -7880,13 +7880,13 @@ export class ProjectLibraryPanel {
         !preview.session?.shared_from_project?.workspace_id
       )
         throw new Error(
-          'The exact linked project could not be verified. Reopen the current Home record.'
+          'The exact linked project could not be verified. Reopen the current Base record.'
         );
       if (
         input.handoff_ticket_id &&
         preview.session?.handoff_citation?.ticket_id !== input.handoff_ticket_id
       )
-        throw new Error('The saved handoff receipt changed. Reopen the current Home record.');
+        throw new Error('The saved handoff receipt changed. Reopen the current Base record.');
       const consequences = session
         ? [
             detail.row.name,
@@ -7898,11 +7898,11 @@ export class ProjectLibraryPanel {
               ? 'Also replaces the project’s saved next action.'
               : 'The project’s saved next action is unchanged.',
             input.share_linked_project
-              ? `Mark this user-written Home recap as a summary of linked workspace ${preview.session.shared_from_project.workspace_id}. No files, chats, tickets or DAW state were read. Disconnecting the child prevents new linked summaries but keeps this accepted note.`
-              : 'Home-only note; it is not marked as a linked-project summary.',
+              ? `Mark this user-written Base recap as a summary of linked workspace ${preview.session.shared_from_project.workspace_id}. No files, chats, tickets or DAW state were read. Disconnecting the child prevents new linked summaries but keeps this accepted note.`
+              : 'Base-only note; it is not marked as a linked-project summary.',
             ...(input.handoff_ticket_id
               ? [
-                  `Cite this Home’s earlier reviewed handoff: Ticket #${preview.session.handoff_citation.ticket_number || '?'} (${preview.session.handoff_citation.ticket_id}). This is a historical receipt, not current child status or proof of completion.`
+                  `Cite this Base’s earlier reviewed handoff: Ticket #${preview.session.handoff_citation.ticket_number || '?'} (${preview.session.handoff_citation.ticket_id}). This is a historical receipt, not current child status or proof of completion.`
                 ]
               : [])
           ]
@@ -7931,7 +7931,7 @@ export class ProjectLibraryPanel {
       this.status(
         session
           ? input.share_linked_project
-            ? 'User-authored Home recap saved with linked-project attribution. Return to Details to resume.'
+            ? 'User-authored Base recap saved with linked-project attribution. Return to Details to resume.'
             : 'Recap saved. Return to Details to resume.'
           : 'Goal saved. Return to Details to wrap up later.'
       );

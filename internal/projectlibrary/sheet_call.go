@@ -40,7 +40,7 @@ var maxFillBytes int64 = 4 << 30
 type FillCaller func(ctx context.Context, installed plugin.InstalledPlugin, input json.RawMessage) (json.RawMessage, error)
 
 var (
-	errFillAuthority = errors.New("the Home's consent or the fed folder changed")
+	errFillAuthority = errors.New("the Base's consent or the fed folder changed")
 	// errFillCall means a call failed or answered outside the contract: its rows
 	// failed this time and nothing from it is kept.
 	errFillCall = errors.New("the filler's call failed")

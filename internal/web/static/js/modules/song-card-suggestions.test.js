@@ -196,7 +196,7 @@ test('the card carries this song’s suggestions under the details block; a brok
   assert.deepEqual(songCardView({ ...data, entry_id: '' }).suggestions, []);
 });
 
-test('the Accept lines show before and after for every proposed field, from the Home’s review', () => {
+test('the Accept lines show before and after for every proposed field, from the Base’s review', () => {
   const review = {
     token: 't',
     before: {
@@ -222,7 +222,7 @@ test('the Accept lines show before and after for every proposed field, from the 
     'Key: Not set → F minor',
     'Reference tracks: Old ref → Song A',
     'Reason (untrusted note): Bounced <b>stems</b>',
-    'Only these Home notes change. No project file, ticket or agent is opened or changed.'
+    'Only these Base notes change. No project file, ticket or agent is opened or changed.'
   ]);
 });
 

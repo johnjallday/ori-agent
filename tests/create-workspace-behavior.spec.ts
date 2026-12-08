@@ -1580,7 +1580,7 @@ test('required roles Ori fills on create never gate Team, and one Create sends n
   await expect(homeRole.getByRole('button', { name: /^Set up / })).toHaveCount(0);
   const songRole = page.locator('#workspaceRoleRoster [data-role-id="song"]');
   await expect(songRole).toContainText('Song Assistant');
-  await expect(songRole).toContainText('Already on this Home');
+  await expect(songRole).toContainText('Already on this Base');
   // Choosing someone else stays possible, and is not the row's main action.
   await expect(
     songRole.getByRole('button', { name: 'Create an agent for Song Assistant' })
@@ -1591,7 +1591,7 @@ test('required roles Ori fills on create never gate Team, and one Create sends n
   await page.locator('#wizardNextBtn').click();
   await expect(page.locator('#wizardStep4')).toBeVisible();
   const review = page.locator('#workspaceReviewSummary');
-  await expect(review).toContainText('Song Assistant · already on this Home');
+  await expect(review).toContainText('Song Assistant · already on this Base');
   await expect(review).toContainText('1 of 1 required role filled');
   await expect(
     page.locator('#workspaceReviewIssues .workspace-team-issue.is-blocking')
@@ -1624,7 +1624,7 @@ test('a role Ori cannot fill is the one Team blocker, named with its reason', as
   await expect(page.locator('#wizardNextBtn')).toBeDisabled();
   // The role the Home already has an agent for is unaffected.
   await expect(page.locator('#workspaceRoleRoster [data-role-id="song"]')).toContainText(
-    'Already on this Home'
+    'Already on this Base'
   );
 });
 

@@ -40,14 +40,14 @@ func existingHome() (FolderCreateResult, error) {
 func TestExistingHome_OffersToAddTheCollectionInsteadOfASecondHome(t *testing.T) {
 	_, offer, _ := existingHomeFixture(t, func(context.Context, string, string) (FolderCreateResult, error) { return existingHome() })
 	if offer.Portfolio == nil || !offer.Portfolio.ExistingHome {
-		t.Fatalf("existing Home was suppressed to a plain suggestion: %+v", offer)
+		t.Fatalf("existing Base was suppressed to a plain suggestion: %+v", offer)
 	}
-	if offer.Capability == nil || offer.Capability.Question != "Add this collection to your Music Production Home?" ||
-		offer.Capability.AcceptLabel != "Yes, add to my Home" {
+	if offer.Capability == nil || offer.Capability.Question != "Add this collection to your Music Production Base?" ||
+		offer.Capability.AcceptLabel != "Yes, add to my Base" {
 		t.Fatalf("capability = %+v", offer.Capability)
 	}
 	if offer.CreateAvailable || offer.Blueprint != "" || offer.Remember {
-		t.Fatalf("an add-to-Home card must not create a workspace or promise to remember: %+v", offer)
+		t.Fatalf("an add-to-Base card must not create a workspace or promise to remember: %+v", offer)
 	}
 }
 

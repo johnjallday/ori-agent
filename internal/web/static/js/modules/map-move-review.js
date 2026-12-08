@@ -27,7 +27,7 @@ export function renderMoveReview(doc, el, offer, { back, apply }) {
       doc,
       'p',
       null,
-      `${offer.group.new ? 'Create' : 'Use'} the ${offer.group.label} group in this Home. Only the Ori workspace folders move. Music files, history and assistants stay with their workspaces.`
+      `${offer.group.new ? 'Create' : 'Use'} the ${offer.group.label} group in this Base. Only the Ori workspace folders move. Music files, history and assistants stay with their workspaces.`
     )
   );
   const selected = new Set(offer.rows);

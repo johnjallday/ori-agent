@@ -451,11 +451,11 @@ func (s *portfolioRun) drive(ctx context.Context) error {
 
 func (s *portfolioRun) guard(ctx context.Context) error {
 	if expected := s.cfg.Plan.Destination; expected != nil && expected.Status == "existing" && s.homeID != "" && s.homeID != expected.WorkspaceID {
-		return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the Home ID differs from the review"}
+		return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the Base ID differs from the review"}
 	}
 	if s.runner.ValidateDestination != nil {
 		if err := s.runner.ValidateDestination(ctx, s.homeID); err != nil {
-			return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the Home destination is no longer available"}
+			return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the Base destination is no longer available"}
 		}
 	}
 	return nil
@@ -510,39 +510,39 @@ func (s *portfolioRun) home(ctx context.Context) error {
 	}
 	found, exists, err := s.runner.Homes.Find(ctx)
 	if err != nil {
-		return failed("could not read the Home: " + err.Error())
+		return failed("could not read the Base: " + err.Error())
 	}
 	if exists {
 		if expected := s.cfg.Plan.Destination; expected != nil && (expected.Status == "new" || found.ID != expected.WorkspaceID) {
-			return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "an unreceipted or different Home exists"}
+			return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "an unreceipted or different Base exists"}
 		}
 		ours := !found.CreatedAt.IsZero() && !s.cfg.AcceptedAfter.IsZero() && !found.CreatedAt.Before(s.cfg.AcceptedAfter)
 		if intent.CreatesHome && !ours {
-			return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "a Home already exists; the plan said one would be created"}
+			return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "a Base already exists; the plan said one would be created"}
 		}
 		s.homeID, s.homeCreated = found.ID, intent.CreatesHome
 		s.done(personalassistant.FolderPlanHome)
 		return s.record(ctx, personalassistant.FolderSetupRunning, "")
 	}
 	if !intent.CreatesHome {
-		return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the Home the plan joins is gone"}
+		return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the Base the plan joins is gone"}
 	}
 	if err := s.guard(ctx); err != nil {
 		return err
 	}
 	review, err := s.runner.Homes.Review(ctx)
 	if err != nil {
-		return failed("the Home review failed: " + err.Error())
+		return failed("the Base review failed: " + err.Error())
 	}
 	if review.Token == "" || review.Reuse || (intent.HomeTemplate != "" && review.TemplateID != intent.HomeTemplate) || (s.cfg.Plan.Destination != nil && review.Name != s.cfg.Plan.Destination.Name) {
-		return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the Home review differs from the plan"}
+		return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the Base review differs from the plan"}
 	}
 	if err := s.guard(ctx); err != nil {
 		return err
 	}
 	homeID, err := s.runner.Homes.Commit(ctx, review, s.key())
 	if err != nil || homeID == "" {
-		return failed("the Home was not created")
+		return failed("the Base was not created")
 	}
 	s.homeID, s.homeCreated = homeID, true
 	s.done(personalassistant.FolderPlanHome)
@@ -564,7 +564,7 @@ func (s *portfolioRun) staffHome(ctx context.Context) error {
 	}
 	missing, err := s.runner.Staffing.Missing(ctx, s.homeID)
 	if err != nil {
-		return failed("could not read the Home's roles: " + err.Error())
+		return failed("could not read the Base's roles: " + err.Error())
 	}
 	if len(missing) == 0 {
 		s.done(personalassistant.FolderPlanAgents)
@@ -579,7 +579,7 @@ func (s *portfolioRun) staffHome(ctx context.Context) error {
 	}
 	for _, role := range missing {
 		if role.RoleID == "" || role.Name == "" {
-			return failed("a required Home role has no agent name")
+			return failed("a required Base role has no agent name")
 		}
 		if err := s.guard(ctx); err != nil {
 			return err
@@ -604,7 +604,7 @@ func (s *portfolioRun) library(ctx context.Context) (ScanOutcome, error) {
 	// reads the facts. A Home the run did not create never gets it.
 	if s.cfg.Plan.Intent.GrantsSongDetails {
 		if !s.cfg.Plan.Intent.CreatesHome {
-			return ScanOutcome{}, &stop{reason: personalassistant.FolderStopPlanChanged, detail: "song details are granted only on a Home the plan creates"}
+			return ScanOutcome{}, &stop{reason: personalassistant.FolderStopPlanChanged, detail: "song details are granted only on a Base the plan creates"}
 		}
 		if err := s.guard(ctx); err != nil {
 			return ScanOutcome{}, err
@@ -618,7 +618,7 @@ func (s *portfolioRun) library(ctx context.Context) (ScanOutcome, error) {
 	}
 	current, err := lib.State(ctx, s.homeID)
 	if err != nil {
-		return ScanOutcome{}, failed("could not read the Home's library: " + err.Error())
+		return ScanOutcome{}, failed("could not read the Base's library: " + err.Error())
 	}
 	if current.RootID != "" && !s.cfg.Plan.Intent.CreatesHome && len(s.cfg.Plan.Intent.OpensProjects) > 0 {
 		// OQ4: a root of this Home already covers the song; no second root is
@@ -804,7 +804,7 @@ func (s *portfolioRun) share(ctx context.Context) error {
 	}
 	current, err := s.runner.Sharing.State(ctx, s.homeID)
 	if err != nil {
-		return failed("could not read the Home's consent: " + err.Error())
+		return failed("could not read the Base's consent: " + err.Error())
 	}
 	if current == SharingOn {
 		return nil

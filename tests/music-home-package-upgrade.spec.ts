@@ -234,12 +234,12 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
     await expect(dialog).toContainText('What this release adds');
     if (newHomeName) {
       await expect(dialog).toContainText(
-        `Suggests “${newHomeName}” for new Homes. Existing names stay the same.`
+        `Suggests “${newHomeName}” for new Bases. Existing names stay the same.`
       );
     }
     if (addsProfile) {
       await expect(dialog).toContainText(
-        `Adds a ${profileTitle} card to this Home. Nothing is detected or read until you open it.`
+        `Adds a ${profileTitle} card to this Base. Nothing is detected or read until you open it.`
       );
     }
     if (addsWords) {
@@ -249,25 +249,25 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
     }
     if (sheetNoun) {
       await expect(dialog).toContainText(
-        `Adds the details of your ${sheetNoun} that this Home's manager can ask an app's plugin to fill in. This update reads nothing.`
+        `Adds the details of your ${sheetNoun} that this Base's manager can ask an app's plugin to fill in. This update reads nothing.`
       );
     }
     if (addsTree) {
       await expect(dialog).toContainText(
-        `Adds columns to the Files tab on this Home: ${treeColumns.join(', ')}. The Home opens on that tab. Ori draws it: the plugin runs no code in it and nothing is sent to the plugin.`
+        `Adds columns to the Files tab on this Base: ${treeColumns.join(', ')}. The Base opens on that tab. Ori draws it: the plugin runs no code in it and nothing is sent to the plugin.`
       );
       if (!addsPage) await expect(dialog).not.toContainText('full-page tab');
     }
     if (addsPage) {
       await expect(dialog).toContainText(
-        `Adds a full-page tab, “${pageLabel}”, to this Home. Everything it reads and every screen of Ori's it may ask for is listed below.`
+        `Adds a full-page tab, “${pageLabel}”, to this Base. Everything it reads and every screen of Ori's it may ask for is listed below.`
       );
       await expect(dialog).toContainText(
         'Ori draws that screen. The page changes nothing through it.'
       );
       if (pageOffersList) {
         await expect(dialog).toContainText(
-          "On this plugin's own Home, the page's tab takes the place of Ori's own button for that list"
+          "On this plugin's own Base, the page's tab takes the place of Ori's own button for that list"
         );
       }
     }
@@ -281,9 +281,9 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
       );
     }
     await expect(dialog).toContainText('adds what is listed below');
-    await expect(dialog).not.toContainText('Only Home guidance changes');
+    await expect(dialog).not.toContainText('Only Base guidance changes');
   } else {
-    await expect(dialog).toContainText('Only Home guidance changes');
+    await expect(dialog).toContainText('Only Base guidance changes');
     await expect(dialog).not.toContainText('What this release adds');
   }
   await expect(dialog).toContainText(`${HOME_NAME}: no linked projects`);

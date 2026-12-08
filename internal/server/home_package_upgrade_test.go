@@ -82,7 +82,7 @@ func (p *upgradeTestProfiles) UpdateAgent(name string, update func(*agent.Agent)
 func TestHomePackageUpgradeThroughTheRealManagerAndGuard(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
-	writeHomePackage(t, root, "0.1.0", "Coordinate only reviewed Home work.")
+	writeHomePackage(t, root, "0.1.0", "Coordinate only reviewed Base work.")
 	pluginsDir := t.TempDir()
 	manager := plugin.NewManager(nil, pluginsDir, filepath.Join(pluginsDir, "src"))
 	folders, err := workspace.NewFileStore(t.TempDir())
@@ -113,16 +113,16 @@ func TestHomePackageUpgradeThroughTheRealManagerAndGuard(t *testing.T) {
 		PluginGeneration:  installed.EvidenceGeneration(), ComponentFingerprint: installed.ComponentFingerprint,
 	}
 	key := workspace.AssistantProgramKey{OwnerUserID: "local", PluginID: installed.Name, ProgramID: declaration.ID}
-	home, _, err := workspace.NewAssistantProgramStore(store).EnsureNamedIndependentStation(key, declaration.AssistantProgram(), "Music Production Home", owner)
+	home, _, err := workspace.NewAssistantProgramStore(store).EnsureNamedIndependentStation(key, declaration.AssistantProgram(), "Music Production Base", owner)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	assertArrangementsPreserved := prepareUpgradeArrangements(t, store, manager, home.ID)
 
-	writeHomePackage(t, root, "0.1.1", "Coordinate reviewed Home work and the approved project library.")
-	if _, err := manager.Update(installed.Name, confirm); err == nil || !strings.Contains(err.Error(), "reviewed Home/child upgrade") {
-		t.Fatalf("the Plugins page update stranded the Home: %v", err)
+	writeHomePackage(t, root, "0.1.1", "Coordinate reviewed Base work and the approved project library.")
+	if _, err := manager.Update(installed.Name, confirm); err == nil || !strings.Contains(err.Error(), "reviewed Base/child upgrade") {
+		t.Fatalf("the Plugins page update stranded the Base: %v", err)
 	}
 
 	db, err := database.Open(ctx, &database.Config{InMemory: true})
@@ -147,8 +147,8 @@ func TestHomePackageUpgradeThroughTheRealManagerAndGuard(t *testing.T) {
 	moved, _ := store.Get(home.ID)
 	state := moved.GetAssistantProgramState()
 	if records[0].Version != "0.1.1" || !plugin.IndependentHomeProviderEvidenceAvailable(records, state.HomeProvider) ||
-		state.Declaration.Roles[0].SystemPrompt != "Coordinate reviewed Home work and the approved project library." {
-		t.Fatalf("after upgrade: installed %s, Home %#v", records[0].Version, state)
+		state.Declaration.Roles[0].SystemPrompt != "Coordinate reviewed Base work and the approved project library." {
+		t.Fatalf("after upgrade: installed %s, Base %#v", records[0].Version, state)
 	}
 
 	assertArrangementsPreserved()

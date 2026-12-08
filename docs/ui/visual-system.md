@@ -122,7 +122,7 @@ Catalog consumes the same native tab/field/section/control families. Its
 `aria-current` row alias and selected context ink are owned by `components.css`;
 `resource-catalog.css` owns reading geometry, not a separate Bootstrap palette.
 A selected catalog entry is not an inspection approval or permission grant.
-Team Home retains its decorative warm ring/meter artwork, but its host controls,
+Team Base retains its decorative warm ring/meter artwork, but its host controls,
 flat roster/library sections and native overlays consume the same families.
 `ui-page-body` opts into the canonical document canvas in `layout.css`, which
 resolves the legacy Bootstrap-important background boundary once; feature CSS

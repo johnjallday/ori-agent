@@ -109,7 +109,7 @@ test('by keyboard only the owner unticks a picture, turns a pair round and saves
   const notice = page.locator('#projectLibraryReading .reading-review-done');
   await expect(notice).toContainText('5 older versions left out');
   await expect(notice).toContainText('1 pair kept whole');
-  await expect(notice).toContainText('This Home now has 4 of its 20 rules.');
+  await expect(notice).toContainText('This Base now has 4 of its 20 rules.');
   await expect(review(page)).toHaveCount(0);
   await shot(page, '3-saved');
   const summary = await page.request

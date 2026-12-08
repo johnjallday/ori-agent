@@ -163,14 +163,14 @@ test('mobile preview states standalone consequences without creating a workspace
   await select(page, 'Reaper Standalone');
   await expect(page.locator('#tplGroupPolicy')).toHaveAccessibleName('Policy');
   await expect(page.locator('#tplGroupComposition')).toContainText(
-    'no Assistant Program Home, Home roster, project link'
+    'no Assistant Program Base, Base roster, project link'
   );
   await page.locator('#tplGroupPreviewBtn').click();
   await expect(page.locator('#tplGroupPreview')).toContainText(
-    'Preview — no workspace or Home created'
+    'Preview — no workspace or Base created'
   );
   await expect(page.locator('#tplGroupPreview')).toContainText(
-    'Creates no Assistant Program Home or link.'
+    'Creates no Assistant Program Base or link.'
   );
   await expect(page.locator('#tplGroupPreview')).toContainText('Project roles: Producer.');
   expect(previewBody).toMatchObject({

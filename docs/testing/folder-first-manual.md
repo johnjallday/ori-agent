@@ -273,14 +273,14 @@ env -u CODEX_HOME -u OPENAI_API_KEY -u ANTHROPIC_API_KEY -u GEMINI_API_KEY \
   tests/assistant-setup-readiness.spec.ts -- --project=chromium --workers=1
 ```
 
-To additionally exercise real reviewed integration and Home-provider installation,
+To additionally exercise real reviewed integration and Base-provider installation,
 add `--env ORI_READINESS_INSTALL=1` to that fresh runner. It presses Install on a
 requirement card, which opens the plugin setup wizard, reads the full
 source/version/trust disclosure there, and explicitly confirms one plugin at a
 time. Cancel or Escape before confirming and check focus/draft retention. The
-Home provider can be installed first. REAPER installation leaves it disabled until
+Base provider can be installed first. REAPER installation leaves it disabled until
 a separate reviewed Enable confirmation, whose review the wizard opens by itself;
-the Home provider's existing installer discloses installation and enablement
+the Base provider's existing installer discloses installation and enablement
 together. Successful explicit repair refreshes readiness automatically, but never
 confirms workspace setup, configures a model or starts an agent. Record the
 packages actually selected by review. This opt-in case is separate from the complete provider-phase
@@ -338,7 +338,7 @@ A timeout does not cancel the server task. Inspect its state before repeating an
 use a new provider-phase store rather than replaying setup into a used store.
 
 Confirm the sandbox workspace root. If the initial offer has no plan, follow its
-existing guided setup to install/enable the reviewed integration and Home provider;
+existing guided setup to install/enable the reviewed integration and Base provider;
 record the actual versions and which UI confirmation authorized each installation.
 If the installed blueprint establishes missing model configuration, confirmation
 must remain blocked; do not force a setup POST to manufacture a paused run. A

@@ -66,14 +66,14 @@ func TestFolderRecognition_AREAPERSongFolderIsTheProjectTheDigestWouldOffer(t *t
 		Label: "REAPER project", MarkerNoun: "session", MarkerCount: 3,
 		BlueprintID: "reaper-song", BlueprintLabel: "REAPER song",
 		IntegrationKey: "ori_reaper", IntegrationName: "REAPER",
-		HomeProviderKey: "music_project_management", HomeProviderName: "Music Project Management", HomeName: "Music Production Home",
+		HomeProviderKey: "music_project_management", HomeProviderName: "Music Project Management", HomeName: "Music Production Base",
 		HomeExists: true,
 	}
 	if got == nil || *got != want {
 		t.Fatalf("recognition = %+v\nwant          %+v", got, want)
 	}
 	if len(asked) != 1 || asked[0] != "local|music_project_management" {
-		t.Fatalf("the Home is looked up for its owner and provider: %v", asked)
+		t.Fatalf("the Base is looked up for its owner and provider: %v", asked)
 	}
 	// Reading creates nothing: no offer, no decision, no new document version.
 	after, err := f.store.Read(ctx, "local")

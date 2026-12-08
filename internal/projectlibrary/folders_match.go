@@ -49,7 +49,7 @@ const (
 
 // ErrFoldersPictureChanged refuses a press whose picture the saved list no
 // longer draws: nothing moved, and the page shows the new picture.
-var ErrFoldersPictureChanged = errors.New("the Home's list changed since the picture was drawn")
+var ErrFoldersPictureChanged = errors.New("the Base's list changed since the picture was drawn")
 
 // FoldersSong is one song in the picture: the Home's own name for it.
 type FoldersSong struct {

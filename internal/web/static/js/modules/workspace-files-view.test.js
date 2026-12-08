@@ -801,10 +801,10 @@ const childLabels = (rows, parent) => rows.filter(r => r.parent === parent).map(
 // A1 to A3, A5, A6, A8: three sections in order, under the plugin's noun; the
 // songs in their group; each song once; song folders and song workspaces left
 // out of the other sections.
-test('a songs-first Home lists its songs, then Other folders, then Home files and notes', () => {
+test('a songs-first Base lists its songs, then Other folders, then Base files and notes', () => {
   const view = songsHome();
   let rows = view.visibleRows();
-  assert.deepEqual(childLabels(rows, 'home'), ['Songs', 'Other folders', 'Home files and notes']);
+  assert.deepEqual(childLabels(rows, 'home'), ['Songs', 'Other folders', 'Base files and notes']);
   for (const old of ['Folders on this Mac', 'Linked folders', 'Stored in Ori'])
     assert.ok(!rows.some(r => r.label === old), old);
   assert.deepEqual(childLabels(rows, view.songsKey), ['Albums', 'Single', 'Show more']);

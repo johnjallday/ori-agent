@@ -42,7 +42,7 @@ func (h *Handler) ReviewFolderPrerequisite(w http.ResponseWriter, r *http.Reques
 	case errors.As(err, &failure):
 		_ = orihttp.RespondAPIError(w, http.StatusConflict, orihttp.NewAPIError(string(failure.ReasonCode), failure.Guidance))
 	case errors.As(err, &upgrade):
-		_ = orihttp.RespondAPIError(w, http.StatusConflict, orihttp.NewAPIError("home_upgrade_required", "Upgrade the existing Home from its own page before updating this plugin."))
+		_ = orihttp.RespondAPIError(w, http.StatusConflict, orihttp.NewAPIError("home_upgrade_required", "Upgrade the existing Base from its own page before updating this plugin."))
 	case errors.Is(err, personalassistant.ErrFolderPlanChanged):
 		orihttp.Conflict(w, "The reviewed plugin or destination changed. Check its current state and review again.")
 	case errors.Is(err, personalassistant.ErrFolderOutcomeUnavailable):

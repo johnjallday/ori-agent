@@ -115,10 +115,10 @@ test('only the opted-in desk refreshes on a distinct return; Forget wins over a 
   assert.deepEqual(calls, ['view']);
   assert.equal(panel.id, 'reaper-recent-projects');
   assert.equal(panel.children[0].textContent, 'REAPER Recent Projects');
-  assert.equal(doc.activeElement, panel.action('Allow for this Home'));
+  assert.equal(doc.activeElement, panel.action('Allow for this Base'));
   win.dispatchEvent(new Event('focus'));
   assert.deepEqual(calls, ['view']);
-  panel.action('Allow for this Home').onclick();
+  panel.action('Allow for this Base').onclick();
   await flush();
   assert.deepEqual(calls, ['view', 'allow', 'refresh']);
   view = { ...view, state: 'matches', rows: [{ id: 'b' }] };
@@ -136,7 +136,7 @@ test('only the opted-in desk refreshes on a distinct return; Forget wins over a 
   answer(late);
   await flush();
   assert.ok(!drawn.includes('must-not-appear'));
-  assert.ok(panel.action('Allow for this Home'));
+  assert.ok(panel.action('Allow for this Base'));
   win.dispatchEvent(new Event('blur'));
   win.dispatchEvent(new Event('focus'));
   await flush();

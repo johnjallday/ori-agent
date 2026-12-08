@@ -92,7 +92,7 @@ test('Home has an explicit canonical selection; task routes use their own task o
     ''
   );
 });
-test('display separates app-wide, group, Home, project, explicit subject and old unknown scope', () => {
+test('display separates app-wide, group, Base, project, explicit subject and old unknown scope', () => {
   assert.equal(workspaceContextLabel({ version: 1, status: 'available' }), 'App-wide');
   assert.equal(workspaceContextLabel(null, { historical: true }), 'Earlier workspace unknown');
   assert.equal(
@@ -100,7 +100,7 @@ test('display separates app-wide, group, Home, project, explicit subject and old
     'Workspace context unavailable'
   );
   for (const [kind, label] of [
-    ['home', 'Home'],
+    ['home', 'Base'],
     ['group', 'Group'],
     ['project', 'Project']
   ]) {

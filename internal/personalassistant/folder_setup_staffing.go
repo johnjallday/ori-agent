@@ -12,7 +12,7 @@ func validateFolderHomeStaffing(intent FolderSetupIntent) error {
 	team := intent.HomeStaffing
 	if team == nil {
 		if intent.RequiresHomeStaffing {
-			return fmt.Errorf("%w: choose the Home team", errFolderDigestInvalid)
+			return fmt.Errorf("%w: choose the Base team", errFolderDigestInvalid)
 		}
 		return nil
 	}
@@ -20,11 +20,11 @@ func validateFolderHomeStaffing(intent FolderSetupIntent) error {
 		return err
 	}
 	if err := team.Validate(); err != nil {
-		return fmt.Errorf("%w: Home staffing selection", errFolderDigestInvalid)
+		return fmt.Errorf("%w: Base staffing selection", errFolderDigestInvalid)
 	}
 	for _, role := range team.Roles {
 		if role.Scope != "home" {
-			return fmt.Errorf("%w: Home staffing scope", errFolderDigestInvalid)
+			return fmt.Errorf("%w: Base staffing scope", errFolderDigestInvalid)
 		}
 	}
 	return nil
@@ -39,11 +39,11 @@ func validateFolderHomeStaffingEnvelope(intent FolderSetupIntent) error {
 		destination.ProviderPlugin == "" || destination.ProviderVersion == "" || destination.ProgramID == "" ||
 		intent.ProviderPlugin != destination.ProviderPlugin || intent.ProviderVersion != destination.ProviderVersion ||
 		intent.HomeTemplate != "plugin-home:"+destination.ProviderPlugin+":"+destination.ProgramID {
-		return fmt.Errorf("%w: Home staffing destination", errFolderDigestInvalid)
+		return fmt.Errorf("%w: Base staffing destination", errFolderDigestInvalid)
 	}
 	for _, digest := range []string{destination.DeclarationDigest, destination.CompatibilityHash} {
 		if _, err := hex.DecodeString(digest); err != nil || len(digest) != 64 {
-			return fmt.Errorf("%w: Home staffing declaration", errFolderDigestInvalid)
+			return fmt.Errorf("%w: Base staffing declaration", errFolderDigestInvalid)
 		}
 	}
 	return nil

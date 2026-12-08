@@ -105,10 +105,10 @@ func TestBuildPlanNamesThePlacementAndTheHomeItCreates(t *testing.T) {
 	facts := baseFacts()
 	facts.Grouped, facts.HomeTemplate = true, "plugin:x:y"
 	creating := BuildPlan(facts)
-	if got := line(creating, personalassistant.FolderPlanHome).Name; got != "Creates the Home this workspace belongs to" {
+	if got := line(creating, personalassistant.FolderPlanHome).Name; got != "Creates the Base this workspace belongs to" {
 		t.Fatalf("home line = %q", got)
 	}
-	if got := line(creating, personalassistant.FolderPlanWorkspace).Name; got != "Creates a REAPER Song workspace named My Song in that Home" {
+	if got := line(creating, personalassistant.FolderPlanWorkspace).Name; got != "Creates a REAPER Song workspace named My Song in that Base" {
 		t.Fatalf("workspace line = %q", got)
 	}
 	if creating.Intent.Placement != "grouped" || !creating.Intent.CreatesHome || creating.Intent.HomeTemplate != "plugin:x:y" {
@@ -126,13 +126,13 @@ func TestBuildPlanNamesThePlacementAndTheHomeItCreates(t *testing.T) {
 	facts.HomeExists, facts.HomeName = true, "My Music Home"
 	existing := BuildPlan(facts)
 	if line(existing, personalassistant.FolderPlanHome).Kind != "" || existing.Intent.CreatesHome || existing.Intent.Placement != "grouped" {
-		t.Fatalf("existing-Home plan = %+v", existing)
+		t.Fatalf("existing-Base plan = %+v", existing)
 	}
-	if got := line(existing, personalassistant.FolderPlanWorkspace).Name; got != "Creates a REAPER Song workspace named My Song as a separate project in Home “My Music Home”" {
-		t.Fatalf("existing-Home workspace line = %q", got)
+	if got := line(existing, personalassistant.FolderPlanWorkspace).Name; got != "Creates a REAPER Song workspace named My Song as a separate project in Base “My Music Home”" {
+		t.Fatalf("existing-Base workspace line = %q", got)
 	}
 	if creating.Digest == existing.Digest || creating.Digest == standalone.Digest {
-		t.Fatal("creating a Home, joining one and standing alone must be different consents")
+		t.Fatal("creating a Base, joining one and standing alone must be different consents")
 	}
 }
 
@@ -148,12 +148,12 @@ func TestBuildPlanSaysTheAssistantIsSharedInAHome(t *testing.T) {
 	shared := BuildPlan(facts)
 	got := line(shared, personalassistant.FolderPlanAgents)
 	if got.Name != "Adds the agents this blueprint requires" ||
-		got.Detail != "Its assistant is shared: the same one joins the later REAPER Songs you open in this Home." {
+		got.Detail != "Its assistant is shared: the same one joins the later REAPER Songs you open in this Base." {
 		t.Fatalf("shared agents line = %+v", got)
 	}
 	facts.SharingOff = true
 	off := BuildPlan(facts)
-	if got := line(off, personalassistant.FolderPlanAgents).Detail; got != "Its assistant is shared, and this turns adding it to the later REAPER Songs you open in this Home back on." {
+	if got := line(off, personalassistant.FolderPlanAgents).Detail; got != "Its assistant is shared, and this turns adding it to the later REAPER Songs you open in this Base back on." {
 		t.Fatalf("switched-off agents line = %q", got)
 	}
 	if off.Digest == shared.Digest || shared.Digest == BuildPlan(baseFacts()).Digest {
@@ -190,7 +190,7 @@ func TestBuildPortfolioPlanListsTheWholeCollectionSetup(t *testing.T) {
 		personalassistant.FolderPlanProvider:    "Installs and enables the reviewed Music Project Management plugin 0.1.1",
 		personalassistant.FolderPlanIntegration: "Installs and enables the reviewed REAPER integration 0.9.0",
 		personalassistant.FolderPlanHome:        "Creates your Music Production Home",
-		personalassistant.FolderPlanAgents:      "Adds the agents the Home requires",
+		personalassistant.FolderPlanAgents:      "Adds the agents the Base requires",
 		personalassistant.FolderPlanLibrary:     "Lists the 200 music projects in Songs",
 		personalassistant.FolderPlanSongs:       "A REAPER song gets its workspace the first time you open it",
 		personalassistant.FolderPlanAssistant:   "Your project assistant joins each REAPER song you open",
@@ -251,13 +251,13 @@ func TestBuildHandoffPlanListsTheHomeThenTheManagersOpen(t *testing.T) {
 		{Kind: "integration", Name: "Installs and enables the reviewed REAPER integration 0.9.0", Detail: "From johnjallday/reaper-plugin, checked before it is enabled."},
 		{Kind: "provider", Name: "Installs and enables the reviewed Music Project Management plugin 0.1.1", Detail: "From johnjallday/music-project-management, checked before it is enabled."},
 		{Kind: "home", Name: "Creates your Music Production Home", Detail: "Your later projects of this kind join it."},
-		{Kind: "agents", Name: "Adds the agents the Home requires", Detail: "Portfolio Manager keeps track of the whole collection."},
-		{Kind: "library", Name: "Lists Album-5 in the Home's library", Detail: "Reads each REAPER project's tempo, length and track count. Nothing is moved, copied or changed."},
+		{Kind: "agents", Name: "Adds the agents the Base requires", Detail: "Portfolio Manager keeps track of the whole collection."},
+		{Kind: "library", Name: "Lists Album-5 in the Base's library", Detail: "Reads each REAPER project's tempo, length and track count. Nothing is moved, copied or changed."},
 		{Kind: "handoff", Name: "Your Portfolio Manager then suggests opening Album-5", Detail: HandoffOpenDetail},
-		{Kind: "workspace", Name: "Creates a Reaper Song workspace named Album-5 as a separate project in new Home “Music Production Home”"},
+		{Kind: "workspace", Name: "Creates a Reaper Song workspace named Album-5 as a separate project in new Base “Music Production Home”"},
 		{Kind: "folder", Name: FolderLinkLine},
 		{Kind: "mode", Name: "Uses File-only mode", Detail: "Ori does not control REAPER."},
-		{Kind: "agents", Name: "Adds the agents this blueprint requires", Detail: "Its assistant is shared: the same one joins the later Reaper Songs you open in this Home."},
+		{Kind: "agents", Name: "Adds the agents this blueprint requires", Detail: "Its assistant is shared: the same one joins the later Reaper Songs you open in this Base."},
 		{Kind: "task", Name: FirstLookLine},
 	}
 	for i := range want {
@@ -295,16 +295,16 @@ func TestBuildHandoffPlanForAnExistingStaffedHome(t *testing.T) {
 	facts.Home.Provider.State, facts.Song.Integration.State = personalassistant.FolderInstallReady, personalassistant.FolderInstallReady
 	plan := BuildHandoffPlan(facts)
 	if got := kindsOf(plan); got != "integration,provider,library,handoff,workspace,folder,mode,agents,task" {
-		t.Fatalf("existing staffed Home = %s", got)
+		t.Fatalf("existing staffed Base = %s", got)
 	}
-	if got := line(plan, personalassistant.FolderPlanWorkspace).Name; got != "Creates a Reaper Song workspace named Album-5 as a separate project in Home “Music Production Home”" {
+	if got := line(plan, personalassistant.FolderPlanWorkspace).Name; got != "Creates a Reaper Song workspace named Album-5 as a separate project in Base “Music Production Home”" {
 		t.Fatalf("workspace line = %q", got)
 	}
 	if d := line(plan, personalassistant.FolderPlanLibrary).Detail; d != libraryDetailNamesOnly {
-		t.Fatalf("an existing Home without its song-details switch reads them: %q", d)
+		t.Fatalf("an existing Base without its song-details switch reads them: %q", d)
 	}
 	if plan.Visual.Entity.Kind != "home" || plan.Visual.Entity.Operation != personalassistant.FolderSoftwareReuse {
-		t.Fatalf("an existing Home's picture = %+v", plan.Visual.Entity)
+		t.Fatalf("an existing Base's picture = %+v", plan.Visual.Entity)
 	}
 	intent := plan.Intent
 	if intent.CreatesHome || intent.StaffsHome || intent.GrantsConsent || intent.GrantsSongDetails || intent.ReadsSongDetails ||
@@ -321,7 +321,7 @@ func TestBuildHandoffPlanForAnExistingStaffedHome(t *testing.T) {
 	// An existing Home that is not staffed gets its agents, never a second Home.
 	facts.Home.HomeStaffed = false
 	if got := kindsOf(BuildHandoffPlan(facts)); got != "integration,provider,agents,library,handoff,workspace,folder,mode,agents,task" {
-		t.Fatalf("unstaffed existing Home = %s", got)
+		t.Fatalf("unstaffed existing Base = %s", got)
 	}
 }
 

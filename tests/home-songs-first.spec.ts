@@ -83,7 +83,7 @@ test('the Home lists its songs first, each once, then Other folders and Home fil
   expect(all.filter(row => row.level === 2).map(row => row.label)).toEqual([
     'Songs',
     'Other folders',
-    'Home files and notes'
+    'Base files and notes'
   ]);
   for (const old of ['Folders on this Mac', 'Linked folders', 'Stored in Ori'])
     expect(all.some(row => row.label === old)).toBe(false);
@@ -128,9 +128,9 @@ test('the Home lists its songs first, each once, then Other folders and Home fil
   await expect(page.locator('.wf-tree')).toContainText('Holds only songs, listed under Songs.');
 
   // Home files and notes: the Home's own and its members, no song workspace.
-  await open(page, 'Home files and notes');
+  await open(page, 'Base files and notes');
   all = await rows(page);
-  expect(under(all, 'Home files and notes').map(row => row.label)).toEqual([
+  expect(under(all, 'Base files and notes').map(row => row.label)).toEqual([
     'Files',
     'Notes',
     'Second Drive',

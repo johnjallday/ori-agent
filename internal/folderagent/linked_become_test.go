@@ -605,7 +605,7 @@ func TestBecome_TheReportCarriesThePlanThatFollows(t *testing.T) {
 	}
 	// The rename tick starts ticked: the lines name the workspace as renamed.
 	lines := planLineNames(after)
-	if !strings.Contains(lines, "Places Ori Music Demo inside your Music Production Home") || strings.Contains(lines, "Studio") {
+	if !strings.Contains(lines, "Places Ori Music Demo inside your Music Production Base") || strings.Contains(lines, "Studio") {
 		t.Fatalf("lines after = %s", lines)
 	}
 	if after.DefaultReason != "This is Ori's default plan. Look further asks Ori Music Demo Manager for its own." {
@@ -809,7 +809,7 @@ func TestBecome_OnePressKeepsTheWorkFolderWhenSettingUpCannotStart(t *testing.T)
 		t.Fatalf("held: state %s link %q notice %q", held.State, held.Link, held.Notice)
 	}
 	// The plan to confirm is the workspace's own, under the names it kept.
-	if held.Plan == nil || !strings.Contains(planLineNames(held.Plan), "Places Studio inside your Music Production Home") {
+	if held.Plan == nil || !strings.Contains(planLineNames(held.Plan), "Places Studio inside your Music Production Base") {
 		t.Fatalf("plan to confirm = %+v", held.Plan)
 	}
 	if _, err := b.svc.SetUp(t.Context(), "me", "studio", SetUpRequest{PlanDigest: held.Plan.Digest}); err != nil {

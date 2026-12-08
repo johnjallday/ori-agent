@@ -95,7 +95,7 @@
     const at = lines.findIndex(line => line.kind === 'handoff');
     if (at < 0) return null;
     const first = lines.slice(0, at);
-    const home = String(names?.home || '').trim() || 'your Home';
+    const home = String(names?.home || '').trim() || 'your Base';
     const song = String(names?.song || '').trim();
     const creates = first.some(line => line.kind === 'home' || line.kind === 'agents');
     return {

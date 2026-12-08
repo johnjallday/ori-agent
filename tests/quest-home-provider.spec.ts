@@ -59,7 +59,7 @@ function journey(provider: Provider | null) {
         title: 'Connect a project',
         status: 'blocked',
         reason_code: 'home_provider_missing',
-        guidance: 'Install the plugin that provides this Home, then check again.',
+        guidance: 'Install the plugin that provides this Base, then check again.',
         preparation: {
           exists: false,
           name: 'Music Production Home',
@@ -207,7 +207,7 @@ test('a missing reviewed Home provider is installed from the group screen', asyn
   );
   await expect(dialog).not.toContainText('could not be verified');
   await expect(dialog.locator('#specialistSetupJourneyReceipt')).toContainText(
-    'Home provider: music-project-management · Not installed'
+    'Base provider: music-project-management · Not installed'
   );
   // The install is disclosed as the screen opens: no button comes before the
   // card, and Install is its one decision.
@@ -319,7 +319,7 @@ test('a switched-off provider is enabled from the group screen', async ({ page }
     'Music Project Management is installed but switched off. Enable it so Reaper Song can use Music Production Home.'
   );
   await expect(dialog.locator('#specialistSetupJourneyReceipt')).toContainText(
-    'Home provider: music-project-management 0.1.0 · Installed · Switched off'
+    'Base provider: music-project-management 0.1.0 · Installed · Switched off'
   );
   await dialog.screenshot({ path: testInfo.outputPath('provider-disabled.png') });
   await dialog

@@ -54,7 +54,7 @@ func (s *Service) CopyTracking(agentName, workspaceID string, library, copyAgent
 	}
 	consent, err := s.consents.Read(link.StationWorkspaceID)
 	if err != nil {
-		return CopyUnknown, errors.New("the Home's staffing record could not be read")
+		return CopyUnknown, errors.New("the Base's staffing record could not be read")
 	}
 	if consent == nil {
 		return CopyUntracked, nil
@@ -86,7 +86,7 @@ func (s *Service) CopyTracking(agentName, workspaceID string, library, copyAgent
 	// as a live tracking relationship.
 	song, err := s.Song(workspaceID)
 	if err != nil {
-		return CopyUnknown, errors.New("the project's link to its Home could not be confirmed")
+		return CopyUnknown, errors.New("the project's link to its Base could not be confirmed")
 	}
 	filled := song.FilledRoles()
 	recorded := ""

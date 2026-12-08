@@ -31,21 +31,21 @@ func (h *Handler) ListAssistantLibraryHomes(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if r.URL.RawQuery != "" {
-		_ = orihttp.RespondBadRequest(w, "Library Homes take no arguments")
+		_ = orihttp.RespondBadRequest(w, "Library Bases take no arguments")
 		return
 	}
 	if h == nil || h.workspaceTaskStore == nil || h.currentUserID == nil {
-		_ = orihttp.RespondNotFound(w, "Library Homes are unavailable")
+		_ = orihttp.RespondNotFound(w, "Library Bases are unavailable")
 		return
 	}
 	owner, err := h.currentUserID(r.Context())
 	if err != nil || strings.TrimSpace(owner) == "" {
-		_ = orihttp.RespondNotFound(w, "Library Homes are unavailable")
+		_ = orihttp.RespondNotFound(w, "Library Bases are unavailable")
 		return
 	}
 	listed, err := h.workspaceTaskStore.ListActive()
 	if err != nil {
-		_ = orihttp.RespondNotFound(w, "Library Homes are unavailable")
+		_ = orihttp.RespondNotFound(w, "Library Bases are unavailable")
 		return
 	}
 	homes := []AssistantLibraryHome{}

@@ -173,9 +173,9 @@ func libraryUnavailableMessage(reason projectlibrary.UnavailableReason) string {
 	case projectlibrary.ReasonPickerUnavailable:
 		return "The native folder picker is unavailable here"
 	case projectlibrary.ReasonHomeUnavailable:
-		return "That Home could not be found"
+		return "That Base could not be found"
 	case projectlibrary.ReasonProviderUnavailable:
-		return "This Home's package is unavailable, so its library is read-only"
+		return "This Base's package is unavailable, so its library is read-only"
 	default:
 		return "Project library or native picker is unavailable"
 	}
@@ -537,7 +537,7 @@ func (h *Handler) CommitAssistantLibraryBulkFields(w http.ResponseWriter, r *htt
 	// (home-songs-tagging); every other bulk edit shares one patch.
 	perSong := projectlibrary.BulkPerSong(request.Entries)
 	if !perSong && !projectlibrary.BulkPatchAllowed(request.Patch) {
-		_ = orihttp.RespondBadRequest(w, "A bulk edit sets only stage, status, priority or the Home's tags")
+		_ = orihttp.RespondBadRequest(w, "A bulk edit sets only stage, status, priority or the Base's tags")
 		return
 	}
 	// A tags patch names the Home's own tags field, as its words declare it
@@ -546,16 +546,16 @@ func (h *Handler) CommitAssistantLibraryBulkFields(w http.ResponseWriter, r *htt
 	words := h.projectCardWords(station)
 	tags, declared := words.TagsField()
 	if (request.Patch.Tags != nil || perSong) && !declared {
-		_ = orihttp.RespondBadRequest(w, "This Home has no such field to set")
+		_ = orihttp.RespondBadRequest(w, "This Base has no such field to set")
 		return
 	}
 	if request.Patch.Tags != nil && tags.ID != request.Patch.Tags.ID {
-		_ = orihttp.RespondBadRequest(w, "This Home has no such field to set")
+		_ = orihttp.RespondBadRequest(w, "This Base has no such field to set")
 		return
 	}
 	for _, entry := range request.Entries {
 		if entry.Tags != nil && entry.Tags.ID != tags.ID {
-			_ = orihttp.RespondBadRequest(w, "This Home has no such field to set")
+			_ = orihttp.RespondBadRequest(w, "This Base has no such field to set")
 			return
 		}
 	}

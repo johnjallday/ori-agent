@@ -2315,7 +2315,7 @@ test('an unavailable or malformed continuation answer leaves the library exactly
 });
 
 test('each way a folder choice can be unusable gets its own honest message', () => {
-  const kept = /Your Home is ready and anything already connected is kept/;
+  const kept = /Your Base is ready and anything already connected is kept/;
   const expired = selectionRecovery({ continuation: { reason: 'expired' } });
   assert.equal(expired.repick, true);
   assert.match(expired.message, /no longer has/);
@@ -2347,7 +2347,7 @@ test('problems a new pick cannot fix never offer one', () => {
   for (const [reason, pattern] of [
     ['picker_unavailable', /native folder picker is unavailable/],
     ['provider_unavailable', /package is unavailable/],
-    ['home_unavailable', /Home could not be found/]
+    ['home_unavailable', /Base could not be found/]
   ]) {
     const recovery = selectionRecovery({ reason, continuation: { reason: 'expired' } });
     assert.equal(recovery.repick, false, reason);
@@ -2536,7 +2536,7 @@ test('the next step follows the library’s own state, one action at a time', ()
 
   const noRoot = setupNextStep({ state: libState(), collection: 'Albums', carried: true });
   assert.equal(noRoot.stage, 'no_root');
-  assert.match(noRoot.title, /Connect Albums to this Home/);
+  assert.match(noRoot.title, /Connect Albums to this Base/);
   assert.equal(noRoot.action.id, 'add_folder');
 
   const revokedOnly = setupNextStep({
@@ -2566,7 +2566,7 @@ test('the next step follows the library’s own state, one action at a time', ()
     assert.equal(
       setupNextStep({ state: libState({ roots: [scannedRoot('r1', finished)] }) }).stage,
       'ready',
-      `${finished}: an established Home shows no setup card`
+      `${finished}: an established Base shows no setup card`
     );
   }
   assert.equal(
@@ -3381,7 +3381,7 @@ test('connect all discloses the assistant, then adds it to each song after that 
   await panel.connectSelected();
   assert.equal(log.confirms.length, 1);
   const lines = log.confirms[0].lines.join('\n');
-  assert.match(lines, /Creates your Home's shared REAPER Assistant/);
+  assert.match(lines, /Creates your Base's shared REAPER Assistant/);
   assert.match(lines, /no ticket runs and no model is called/);
   assert.equal(log.confirms[0].action, 'Connect all and add the assistant');
   // The assistant is added only after that song's own commit, in order.
@@ -3750,7 +3750,7 @@ test('every eligibility state has its own plain label, and none promises an inst
     unavailable: 'Not found at the last scan',
     unsupported_format: 'Catalog record only',
     project_provider_unavailable: 'Needs a project integration',
-    home_provider_unavailable: 'Home package unavailable',
+    home_provider_unavailable: 'Base package unavailable',
     provider_ambiguous: 'Integration needs review',
     folder_owned: 'Folder already used by another workspace'
   };
@@ -3901,12 +3901,12 @@ test('the status line says how the assistant came to the song', () => {
     /REAPER Assistant joined it/
   );
   assert.match(libraryOpenedMessage(name, { staffing: 'off' }), /switched off, so no agent/);
-  assert.match(libraryOpenedMessage(name, { staffing: 'consent_stale' }), /review it on this Home/);
+  assert.match(libraryOpenedMessage(name, { staffing: 'consent_stale' }), /review it on this Base/);
   assert.match(libraryOpenedMessage(name, { staffing: 'assistant_missing' }), /gone, so no agent/);
   // A Home never asked no longer reads as a bare "is ready." (FR18).
   assert.match(
     libraryOpenedMessage(name, { staffing: 'none', created: true }),
-    /^Song 002 is open\. No assistant was added: this Home has not been asked yet\./
+    /^Song 002 is open\. No assistant was added: this Base has not been asked yet\./
   );
   // Not a shared song at all: nothing about an assistant to say.
   assert.equal(
@@ -3980,7 +3980,7 @@ test('Open posts one request ID per song, keeps it for a retry, and goes to the 
   }
 });
 
-test('the shared-assistant switch says where the Home stands and offers the one fix', () => {
+test('the shared-assistant switch says where the Base stands and offers the one fix', () => {
   const base = { role_label: 'REAPER Assistant', team_digest: 'd1' };
   assert.equal(librarySharingView({ ...base, state: 'unavailable' }).visible, false);
   assert.equal(librarySharingView({ ...base, state: 'on' }, true).visible, false);
@@ -4001,7 +4001,7 @@ test('the shared-assistant switch says where the Home stands and offers the one 
   // (assistant-reads-projects FR16); once answered, the plain switch stays.
   const none = librarySharingView({ ...base, state: 'none' });
   assert.equal(none.checked, false);
-  assert.match(none.note, /This Home has no REAPER Assistant yet/);
+  assert.match(none.note, /This Base has no REAPER Assistant yet/);
   assert.deepEqual(none.action, { id: 'hire', label: 'Add your REAPER Assistant' });
   assert.deepEqual(none.dismiss, { id: 'dismiss_offer', label: 'Not now' });
   const answered = librarySharingView({ ...base, state: 'none', offer_dismissed: true });

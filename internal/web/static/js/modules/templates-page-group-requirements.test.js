@@ -168,7 +168,7 @@ test('plugin originals disclose the effective requirement and offer bounded cust
   assert.equal(node('tplDuplicateBtn').textContent, 'Customize');
   assert.match(
     node('tplGroupComposition').textContent,
-    /exact source-owned Assistant Program Home/
+    /exact source-owned Assistant Program Base/
   );
   assert.deepEqual(requests, []);
 });

@@ -41,7 +41,7 @@ test('quest authoring has dirty-form and destructive removal guards', () => {
   assert.match(source, /Remove this setup quest from the template\?/);
   assert.match(
     source,
-    /does not uninstall software or delete projects, workspaces, Homes, or agents/
+    /does not uninstall software or delete projects, workspaces, Bases, or agents/
   );
   assert.match(source, /changed in another window, so your edits were not saved/);
 });

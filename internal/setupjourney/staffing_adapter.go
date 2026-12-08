@@ -1126,10 +1126,10 @@ func (a *AssistantStaffingAdapter) scopeProjection(target *workspace.Workspace, 
 		ToolGrantsReady: providerAvailable, SelectedModeID: modeID,
 	}
 	if roleScope == workspace.AssistantRoleScopeHome {
-		projection.AuthorityBoundary = "Home roles receive no linked-child folders, MCP bindings, runtime grants, project entries, prompts, memories, task history, or live state."
+		projection.AuthorityBoundary = "Base roles receive no linked-child folders, MCP bindings, runtime grants, project entries, prompts, memories, task history, or live state."
 	} else {
 		projection.RuntimeReady = providerAvailable && strings.TrimSpace(modeID) != ""
-		projection.AuthorityBoundary = "Project roles are bound only to this exact linked child and receive no Home or sibling state."
+		projection.AuthorityBoundary = "Project roles are bound only to this exact linked child and receive no Base or sibling state."
 	}
 	bindings := make(map[string]workspace.AssistantRoleBinding, len(set.Bindings))
 	malformed := false

@@ -73,7 +73,7 @@ func TestProjectTemplateVariantPreviewSaveAndStaleRefusal(t *testing.T) {
 	preview.SetPathValue("templateID", sourceID)
 	previewRecorder := httptest.NewRecorder()
 	server.handleProjectTemplateGroupRequirementPreview(previewRecorder, preview)
-	if previewRecorder.Code != http.StatusOK || !strings.Contains(previewRecorder.Body.String(), "Preview — no workspace or Home created") {
+	if previewRecorder.Code != http.StatusOK || !strings.Contains(previewRecorder.Body.String(), "Preview — no workspace or Base created") {
 		t.Fatalf("preview = %d: %s", previewRecorder.Code, previewRecorder.Body.String())
 	}
 	if entries, err := os.ReadDir(library); err != nil || len(entries) != 0 {
@@ -116,7 +116,7 @@ func TestProjectTemplateVariantPreviewSaveAndStaleRefusal(t *testing.T) {
 	}
 
 	updateBody, _ := json.Marshal(map[string]any{
-		"name": "My Standalone Project", "description": "No Home", "icon": "N",
+		"name": "My Standalone Project", "description": "No Base", "icon": "N",
 		"if_revision":       created.Template.VariantRevision,
 		"group_requirement": map[string]any{"schema_version": 1, "policy": "none"},
 	})

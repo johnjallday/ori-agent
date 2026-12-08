@@ -48,7 +48,7 @@ func (db *DB) migration074HomePackageUpgrade(ctx context.Context) error {
 			WHERE status IN ('claimed', 'replaced', 'reconcile_required')`,
 	} {
 		if _, err := db.ExecContext(ctx, statement); err != nil {
-			return fmt.Errorf("create Home package upgrade schema: %w", err)
+			return fmt.Errorf("create Base package upgrade schema: %w", err)
 		}
 	}
 	return nil

@@ -260,15 +260,15 @@ test('a download row carries its digest and a button that copies it', () => {
 
 // A content-only Home provider adds a Home and a skill. The Home is the thing
 // the user is installing it for, so it is disclosed rather than dropped.
-test('the disclosure names the Homes a plugin adds', () => {
+test('the disclosure names the Bases a plugin adds', () => {
   const PL = load(async () => jsonResponse(200, {}));
   const report = {
-    AssistantProgramHomes: ['music-home — Studio Home'],
+    AssistantProgramHomes: ['music-home — Studio Base'],
     Skills: ['music-home-skill']
   };
   const text = PL.renderTrustReport(report).textContent;
-  assert.match(text, /Adds these Homes/);
-  assert.match(text, /music-home — Studio Home/);
+  assert.match(text, /Adds these Bases/);
+  assert.match(text, /music-home — Studio Base/);
   assert.equal(PL.isEmptyTrust(PL.trustModel({ AssistantProgramHomes: ['home'] })), false);
 });
 
@@ -283,10 +283,10 @@ test('the disclosure words a declared file tree as columns on Files', () => {
   assert.equal(PL.trustSummary(model), 'columns on Files');
   const root = PL.renderTrustReport(report);
   const text = root.textContent;
-  assert.match(text, /Adds columns to the Files tab on its Home: Last saved, <i>Tempo<\/i>/);
+  assert.match(text, /Adds columns to the Files tab on its Base: Last saved, <i>Tempo<\/i>/);
   assert.match(
     text,
-    /The Home opens on that tab\. Ori draws it: the plugin runs no code in it and nothing is sent to the plugin\./
+    /The Base opens on that tab\. Ori draws it: the plugin runs no code in it and nothing is sent to the plugin\./
   );
   assert.doesNotMatch(text, /full-page tab|Reads (nothing )?from the workspace/);
   assert.ok(
@@ -325,10 +325,10 @@ test('the disclosure words a tab beside a file tree as both', () => {
   assert.equal(PL.trustSummary(model), 'columns on Files · 1 full-page tab');
   const root = PL.renderTrustReport(report);
   const text = root.textContent;
-  const columns = text.indexOf('Adds columns to the Files tab on its Home: Last saved, Tempo');
+  const columns = text.indexOf('Adds columns to the Files tab on its Base: Last saved, Tempo');
   const tab = text.indexOf('Adds a full-page tab: “<b>Songs</b>”');
   assert.ok(columns >= 0 && tab > columns, 'the columns come before the tab');
-  assert.match(text, /The Home opens on that tab\. Ori draws it/);
+  assert.match(text, /The Base opens on that tab\. Ori draws it/);
   assert.match(text, /Reads from the workspace it is opened in/);
   assert.match(text, /Projects — each project's name and stage/);
   assert.ok(!root.descendants().some(node => node.tagName === 'B'));

@@ -167,7 +167,7 @@ func normalizeHomeProvider(provider HomeProvider) (HomeProvider, error) {
 	provider.ProgramID = strings.ToLower(strings.TrimSpace(provider.ProgramID))
 	if specialist.ValidateSetupJourneyText("display_name", provider.DisplayName, MaxDisplayNameBytes) != nil ||
 		strings.ContainsAny(provider.DisplayName, "\n\t") {
-		return HomeProvider{}, errors.New("reviewed Home provider display name is invalid")
+		return HomeProvider{}, errors.New("reviewed Base provider display name is invalid")
 	}
 	if !registryIDPattern.MatchString(provider.Key) || !registryIDPattern.MatchString(provider.PluginID) ||
 		!registryIDPattern.MatchString(provider.ProgramID) || !versionPattern.MatchString(provider.MinimumVersion) ||
@@ -175,25 +175,25 @@ func normalizeHomeProvider(provider HomeProvider) (HomeProvider, error) {
 		provider.SourceLabel == "" || len(provider.SourceLabel) > 200 ||
 		!strings.HasPrefix(provider.SourceRepository, "https://github.com/") ||
 		provider.SourceFormat != plugin.FormatClaude || provider.HomeSchemaVersion <= 0 || provider.ExpectedProtocol <= 0 {
-		return HomeProvider{}, errors.New("reviewed Home provider is invalid")
+		return HomeProvider{}, errors.New("reviewed Base provider is invalid")
 	}
 	if provider.FallbackCommit != "" && !ValidCommit(provider.FallbackCommit) {
-		return HomeProvider{}, errors.New("reviewed Home provider fallback commit is invalid")
+		return HomeProvider{}, errors.New("reviewed Base provider fallback commit is invalid")
 	}
 	if provider.ReleaseReady && provider.FallbackCommit == "" {
-		return HomeProvider{}, errors.New("release-ready reviewed Home provider has no fallback commit")
+		return HomeProvider{}, errors.New("release-ready reviewed Base provider has no fallback commit")
 	}
 	if len(provider.RequiredHostFeatures) == 0 || len(provider.RequiredHostFeatures) > MaxHomeProviderHostFeatures {
-		return HomeProvider{}, errors.New("reviewed Home provider compatibility bounds are invalid")
+		return HomeProvider{}, errors.New("reviewed Base provider compatibility bounds are invalid")
 	}
 	seen := make(map[string]struct{}, len(provider.RequiredHostFeatures))
 	for index, feature := range provider.RequiredHostFeatures {
 		feature = strings.ToLower(strings.TrimSpace(feature))
 		if !registryIDPattern.MatchString(feature) {
-			return HomeProvider{}, errors.New("reviewed Home provider host feature is invalid")
+			return HomeProvider{}, errors.New("reviewed Base provider host feature is invalid")
 		}
 		if _, duplicate := seen[feature]; duplicate {
-			return HomeProvider{}, errors.New("reviewed Home provider host feature is duplicated")
+			return HomeProvider{}, errors.New("reviewed Base provider host feature is duplicated")
 		}
 		seen[feature] = struct{}{}
 		provider.RequiredHostFeatures[index] = feature
@@ -207,7 +207,7 @@ func normalizeHomeProvider(provider HomeProvider) (HomeProvider, error) {
 // kind of thing, so no lookup can answer for both.
 func mustHomeProviders(providers []HomeProvider, integrations []Entry) []HomeProvider {
 	if len(providers) > MaxHomeProviders {
-		panic("invalid built-in reviewed Home provider list size")
+		panic("invalid built-in reviewed Base provider list size")
 	}
 	taken := make(map[string]struct{}, 2*(len(providers)+len(integrations)))
 	for _, entry := range integrations {
@@ -218,11 +218,11 @@ func mustHomeProviders(providers []HomeProvider, integrations []Entry) []HomePro
 	for index, provider := range providers {
 		value, err := normalizeHomeProvider(provider)
 		if err != nil {
-			panic("invalid built-in reviewed Home provider")
+			panic("invalid built-in reviewed Base provider")
 		}
 		for _, claim := range []string{"key:" + value.Key, "plugin:" + value.PluginID} {
 			if _, duplicate := taken[claim]; duplicate {
-				panic("duplicate built-in reviewed Home provider")
+				panic("duplicate built-in reviewed Base provider")
 			}
 			taken[claim] = struct{}{}
 		}

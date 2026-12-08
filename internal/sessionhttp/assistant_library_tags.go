@@ -30,7 +30,7 @@ func (h *Handler) GetAssistantLibraryTagRound(w http.ResponseWriter, r *http.Req
 	}
 	tags, declared := h.projectCardWords(station).TagsField()
 	if !declared {
-		_ = orihttp.RespondConflict(w, "This Home has no tags to add")
+		_ = orihttp.RespondConflict(w, "This Base has no tags to add")
 		return
 	}
 	round, err := h.assistantLibraryStore().TagRound(scope, tags.ID, values.Get("time_zone"))
@@ -69,7 +69,7 @@ func (h *Handler) AgainAssistantLibraryTagRound(w http.ResponseWriter, r *http.R
 	}
 	tags, declared := h.projectCardWords(station).TagsField()
 	if !declared {
-		_ = orihttp.RespondBadRequest(w, "This Home has no such field to set")
+		_ = orihttp.RespondBadRequest(w, "This Base has no such field to set")
 		return
 	}
 	cleared, replay, err := h.assistantLibraryStore().AgainTagRound(scope, tags.ID, request.IdempotencyKey,

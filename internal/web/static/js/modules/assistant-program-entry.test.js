@@ -102,8 +102,8 @@ test('an activation-only legacy program gets the generic optional-home fallback'
       })
     });
     await entry.init();
-    assert.equal(inserted[0].textContent, 'Team Home');
-    assert.equal(inserted[0].attributes['aria-label'], 'Open Team Home');
+    assert.equal(inserted[0].textContent, 'Team Base');
+    assert.equal(inserted[0].attributes['aria-label'], 'Open Team Base');
   });
 });
 

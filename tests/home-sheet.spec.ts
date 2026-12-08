@@ -579,7 +579,7 @@ test('each fill state shows one sentence and at most one action, in both themes 
     'no-model': [{ unfilled: 3, reason: 'no_model' }, 'has no model', 'Choose a model'],
     'package-update': [
       { unfilled: 0, reason: 'package_update', update: 'Music Project Management' },
-      'This Home needs its Music Project Management update to keep reading songs.',
+      'This Base needs its Music Project Management update to keep reading songs.',
       'Review the update'
     ],
     'plugin-update': [

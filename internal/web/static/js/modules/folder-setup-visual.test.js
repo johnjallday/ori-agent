@@ -14,7 +14,7 @@ test('review uses typed names and proposed assignment, never plan prose as evide
   const view = visualView({ offer: { subject: { name: 'Source' }, plan } });
   assert.equal(view.entity.name, 'Song');
   assert.equal(view.entity.status, 'Proposed · new');
-  assert.equal(view.parent, 'Existing Home · Music');
+  assert.equal(view.parent, 'Existing Base · Music');
   assert.equal(view.agent.status, 'Needs hiring');
   assert.equal(view.agent.action, 'Hire & assign on setup');
   assert.equal(view.agent.membership, 'unknown');
@@ -48,9 +48,9 @@ test('unknown, legacy and pending facts remain unknown rather than absent or inv
 
 test('new/existing/standalone destinations and bind are distinct', () => {
   for (const [status, expected] of [
-    ['new', 'Proposed new Home · Music'],
-    ['existing', 'Existing Home · Music'],
-    ['standalone', 'Separate workspace · no parent Home']
+    ['new', 'Proposed new Base · Music'],
+    ['existing', 'Existing Base · Music'],
+    ['standalone', 'Separate workspace · no parent Base']
   ]) {
     const view = visualView({
       plan: {
@@ -154,9 +154,9 @@ test('run milestones use applicable line evidence, not timers, profiles or first
 // after it: the Home's agents being done says nothing about the hire.
 test('a single song’s run reads the hire’s staffing after the handoff line only', () => {
   const lines = state => [
-    { kind: 'home', name: 'Creates your Music Production Home', state: 'done' },
-    { kind: 'agents', name: 'Adds the agents the Home requires', state: 'done' },
-    { kind: 'library', name: 'Lists Album-5 in the Home’s library', state: 'done' },
+    { kind: 'home', name: 'Creates your Music Production Base', state: 'done' },
+    { kind: 'agents', name: 'Adds the agents the Base requires', state: 'done' },
+    { kind: 'library', name: 'Lists Album-5 in the Base’s library', state: 'done' },
     { kind: 'handoff', name: 'Portfolio Manager is opening Album-5…', state: 'working' },
     { kind: 'workspace', name: 'Creates a Reaper Song workspace named Album-5', state },
     { kind: 'agents', name: 'Adds the agents this blueprint requires', state }
@@ -165,26 +165,26 @@ test('a single song’s run reads the hire’s staffing after the handoff line o
     visualView({
       offer: { plan, setup: { lines: lines(state), visual: plan.visual, hire: plan.hire } }
     });
-  assert.equal(view('waiting').agent.progress, undefined, 'the Home’s agents are not the hire');
+  assert.equal(view('waiting').agent.progress, undefined, 'the Base’s agents are not the hire');
   assert.equal(view('waiting').entity.status, 'Proposed · new');
   assert.equal(view('done').agent.progress, 'Staffing complete · membership awaits receipt');
   assert.equal(view('done').entity.status, 'Created');
   const stages = globalThis.OriFolderSetupVisual.setupMilestones({ lines: lines('waiting') });
   assert.deepEqual(
     stages.map(row => [row.kind, row.label, row.state]).filter(([kind]) => kind === 'handoff'),
-    [['handoff', 'Home manager', 'working']]
+    [['handoff', 'Base manager', 'working']]
   );
   const effects = globalThis.OriFolderSetupVisual.reviewConsequences({
     lines: [
       {
         kind: 'handoff',
         name: 'Your Portfolio Manager then opens Album-5',
-        detail: 'Right after the Home is ready, under this one Set up.'
+        detail: 'Right after the Base is ready, under this one Set up.'
       }
     ]
   });
   assert.deepEqual(effects, [
-    'Your Portfolio Manager then opens Album-5. Right after the Home is ready, under this one Set up.'
+    'Your Portfolio Manager then opens Album-5. Right after the Base is ready, under this one Set up.'
   ]);
 });
 
@@ -345,7 +345,7 @@ test('requirements distinguish install/update/enable/ready from unchecked, unava
     not_checked: 'Not checked',
     unavailable: 'Check unavailable',
     unverified: 'Not verified',
-    home_upgrade: 'Upgrade its Home first'
+    home_upgrade: 'Upgrade its Base first'
   };
   for (const [operation, status] of Object.entries(labels)) {
     const plan = {
@@ -365,7 +365,7 @@ test('requirements distinguish install/update/enable/ready from unchecked, unava
   }
 });
 
-test('a provider whose update waits on its Home says so, not "Nothing to download"', () => {
+test('a provider whose update waits on its Base says so, not "Nothing to download"', () => {
   const view = requirementsView({
     readiness: {
       requirements_checked: false,
@@ -381,10 +381,10 @@ test('a provider whose update waits on its Home says so, not "Nothing to downloa
       ]
     }
   });
-  assert.equal(view.rows[1].status, 'Upgrade its Home first');
+  assert.equal(view.rows[1].status, 'Upgrade its Base first');
   assert.equal(view.rows[1].version, '0.3.0 → 0.4.0');
   assert.equal(view.complete, false);
-  assert.equal(view.summary, 'A Home must be upgraded before this setup');
+  assert.equal(view.summary, 'A Base must be upgraded before this setup');
 });
 
 test('partial/legacy requirements keep known rows without inventing a zero-download total', () => {
@@ -635,7 +635,7 @@ test('an inbox hire is a File Janitor workspace with no parent and no model to w
   const view = visualView({ offer: { subject: { name: 'Downloads' }, plan: inboxPlan } });
   assert.equal(view.entity.label, 'File Janitor workspace');
   assert.equal(view.entity.status, 'Proposed · new');
-  assert.equal(view.parent, 'Separate workspace · no parent Home');
+  assert.equal(view.parent, 'Separate workspace · no parent Base');
   assert.equal(view.agent.status, 'Needs hiring');
   assert.equal(view.agent.name, 'File Curator');
   const container = documentFixture().createElement('div');
@@ -713,14 +713,14 @@ test('a portfolio review without a hire card keeps the complete staffing and sta
   assert.match(effects.join(' '), /Listing makes no workspace/);
 });
 
-test('library staffing labels the Home model without inventing a project agent', () => {
+test('library staffing labels the Base model without inventing a project agent', () => {
   const view = globalThis.OriFolderSetupVisual.requirementsView({
     offer: {
       portfolio: { projects: 6 },
       readiness: { model: { state: 'missing', settings: 'system' } }
     }
   });
-  assert.equal(view.model.label, 'Home agent model');
-  assert.match(view.model.detail, /new Home agents/);
+  assert.equal(view.model.label, 'Base agent model');
+  assert.match(view.model.detail, /new Base agents/);
   assert.equal(view.model.settings, '/settings#system-model');
 });

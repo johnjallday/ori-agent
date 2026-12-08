@@ -19,8 +19,8 @@ import { lastSavedLabel, lowerNoun, projectWords, songFactsLabel } from './libra
 import { renderSuggestions, suggestionHandlers, suggestionView } from './song-card-suggestions.js';
 import { learnedView, renderLearned } from './song-learned.js';
 
-export const FACTS_OFF_TEXT = 'Project details are off for this Home.';
-export const NOT_LINKED_TEXT = 'Not linked to a Home library entry';
+export const FACTS_OFF_TEXT = 'Project details are off for this Base.';
+export const NOT_LINKED_TEXT = 'Not linked to a Base library entry';
 export const NO_KEEPER_TEXT = 'No assistant yet';
 export const NO_DETAILS_TEXT = 'No details yet.';
 export const EDIT_DETAILS_LABEL = 'Edit details';
@@ -170,7 +170,7 @@ export function songCardView(data, { now = new Date(), words } = {}) {
   view.learned = learnedView(data.learned);
   const entryHref = safeWorkspaceRoute(data.home_entry_route);
   if (entryHref) {
-    view.openInHome = { label: 'Open in Home', href: entryHref };
+    view.openInHome = { label: 'Open in Base', href: entryHref };
     // The owner edits fields on the shelf; the card never edits one (FR13).
     if (view.details) view.editDetails = { label: EDIT_DETAILS_LABEL, href: entryHref };
   }

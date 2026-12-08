@@ -146,7 +146,7 @@ func (h *Handler) SetAssistantLibrarySharing(w http.ResponseWriter, r *http.Requ
 	current := h.librarySharing(scope, home)
 	if current.State == sharingUnavailable {
 		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
-			"error": "No installed blueprint opens this Home's projects, so there is no assistant to share.", "reason": sharingUnavailable,
+			"error": "No installed blueprint opens this Base's projects, so there is no assistant to share.", "reason": sharingUnavailable,
 		})
 		return
 	}
@@ -269,7 +269,7 @@ func (h *Handler) hireLibrarySharedAssistant(w http.ResponseWriter, r *http.Requ
 		return
 	case errors.Is(err, projectstaffing.ErrReservationHeld):
 		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
-			"error": "An agent with the assistant's name already exists, and Ori did not make it for this Home.", "reason": staffingReconcile,
+			"error": "An agent with the assistant's name already exists, and Ori did not make it for this Base.", "reason": staffingReconcile,
 			"sharing": h.librarySharing(scope, h.reloadHome(home)),
 		})
 		return
@@ -383,7 +383,7 @@ func (h *Handler) ReAddAssistantLibrarySharing(w http.ResponseWriter, r *http.Re
 func (h *Handler) respondSharing(w http.ResponseWriter, scope projectlibrary.Scope, homeID string) {
 	home, err := h.workspaceTaskStore.Get(homeID)
 	if err != nil || home == nil {
-		_ = orihttp.RespondConflict(w, "The Home could not be read back")
+		_ = orihttp.RespondConflict(w, "The Base could not be read back")
 		return
 	}
 	_ = orihttp.RespondSuccess(w, map[string]any{"sharing": h.librarySharing(scope, home)})
@@ -391,8 +391,8 @@ func (h *Handler) respondSharing(w http.ResponseWriter, scope projectlibrary.Sco
 
 func respondSharingError(w http.ResponseWriter, err error) {
 	if errors.Is(err, workspace.ErrProjectStaffingConsentInvalid) {
-		_ = orihttp.RespondConflict(w, "The Home's sharing changed; reload and try again")
+		_ = orihttp.RespondConflict(w, "The Base's sharing changed; reload and try again")
 		return
 	}
-	_ = orihttp.RespondConflict(w, "The Home's sharing could not be changed")
+	_ = orihttp.RespondConflict(w, "The Base's sharing could not be changed")
 }

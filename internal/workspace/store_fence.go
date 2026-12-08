@@ -156,7 +156,7 @@ func (f *folderFence) refuseStale(ws *Workspace) error {
 	protected := WorkspaceFenceProtected(ws) || WorkspaceFenceProtected(f.before)
 	if f.before == nil {
 		if f.beforeRaw != nil && protected {
-			return fmt.Errorf("workspace %s: refusing to overwrite an unreadable workspace.json for a Home or project link", ws.ID)
+			return fmt.Errorf("workspace %s: refusing to overwrite an unreadable workspace.json for a Base or project link", ws.ID)
 		}
 		return nil
 	}

@@ -359,7 +359,7 @@ func (s *SyncStore) save(ws *Workspace) error {
 			// a pointer-sharing in-memory store may already reflect the update
 			// callback's mutation and cannot be compared.
 			if _, versioned := s.primary.(VersionedSaver); versioned && diskBefore != nil && !protectedEnvelopesAgree(primaryBefore, diskBefore) {
-				return fmt.Errorf("%w: workspace %s carries a different Home state or project link in its folder than in the primary store",
+				return fmt.Errorf("%w: workspace %s carries a different Base state or project link in its folder than in the primary store",
 					ErrWorkspaceMirrorsDiverged, ws.ID)
 			}
 		}

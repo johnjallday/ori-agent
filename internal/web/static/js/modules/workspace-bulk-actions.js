@@ -30,7 +30,7 @@ import { anchorFolder, anchoredDeletionCopy } from './workspace-folder-shape.js'
 const REVIEW_REQUIRED = 'assistant_program_review_required';
 const GROUP_REQUIREMENT_REVIEW_REQUIRED = 'group_requirement_review_required';
 const GROUP_REQUIREMENT_REVIEW_HEADER = 'X-Ori-Group-Requirement-Review';
-const REVIEW_HOME_REMOVAL = 'Review Home removal';
+const REVIEW_HOME_REMOVAL = 'Review Base removal';
 const REVIEW_DISCONNECT = 'Review disconnect';
 const DELETE_CONTENTS = 'contents';
 // A group can hold more than one protected Home. Each reviewed removal is a
@@ -254,7 +254,7 @@ function idempotencyKey(prefix) {
 async function readStation(ctx, stationId) {
   const program = await requestJSON(ctx, assistantProgramURL(stationId));
   if (!program || !program.available || !program.is_station) {
-    throw new Error('The Assistant Home could not be read. Nothing was deleted.');
+    throw new Error('The Assistant Base could not be read. Nothing was deleted.');
   }
   return program;
 }
@@ -263,7 +263,7 @@ function stationName(ctx, stationId, program) {
   return (
     findRow(ctx, stationId)?.name ||
     String(program?.declaration?.station_name || '').trim() ||
-    'its Assistant Home'
+    'its Assistant Base'
   );
 }
 
@@ -339,7 +339,7 @@ async function removeHome(ctx, session, stationId, homeName) {
   });
   if (Number(impact.nested_count) > 0) {
     throw new Error(
-      'The Home still contains workspaces. Review its contents again before removing it.'
+      'The Base still contains workspaces. Review its contents again before removing it.'
     );
   }
   const receipt = await requestJSON(ctx, assistantProgramURL(stationId, '/remove-home/commit'), {
@@ -379,7 +379,7 @@ async function resolveRemovalReview(ctx, session, row, error, mode = '') {
   if (!resolvable) {
     await session.notice({
       message: error.message,
-      action: homeHref ? { label: 'Open Assistant Home', href: homeHref } : null
+      action: homeHref ? { label: 'Open Assistant Base', href: homeHref } : null
     });
     return false;
   }
@@ -395,7 +395,7 @@ async function resolveDisconnectReview(ctx, session, row, review, mode, homeHref
   if (!target) {
     await session.notice({
       message: 'The linked project could not be found on this page. Refresh and try again.',
-      action: { label: 'Open Assistant Home', href: homeHref }
+      action: { label: 'Open Assistant Base', href: homeHref }
     });
     return false;
   }
@@ -423,13 +423,13 @@ async function resolveDisconnectReview(ctx, session, row, review, mode, homeHref
   const sentences = [];
   sentences.push(
     nested
-      ? `"${row.name}" contains "${target.name}", which is linked to the Assistant Home "${homeName}".`
-      : `"${target.name}" is linked to the Assistant Home "${homeName}".`
+      ? `"${row.name}" contains "${target.name}", which is linked to the Assistant Base "${homeName}".`
+      : `"${target.name}" is linked to the Assistant Base "${homeName}".`
   );
   sentences.push(
     deleteTarget
-      ? 'It will be disconnected from the Home first, then moved to the Trash. Restoring it with Undo does not reconnect it.'
-      : 'It will be disconnected from the Home and kept as a standalone workspace.'
+      ? 'It will be disconnected from the Base first, then moved to the Trash. Restoring it with Undo does not reconnect it.'
+      : 'It will be disconnected from the Base and kept as a standalone workspace.'
   );
   if (nested) sentences.push(`Deleting "${row.name}" then continues.`);
   // The server's disconnect notes promise the project is preserved, which is
@@ -437,7 +437,7 @@ async function resolveDisconnectReview(ctx, session, row, review, mode, homeHref
   // whole step does instead.
   const impact = deleteTarget
     ? [
-        `It stops appearing in the portfolio of "${homeName}", and Home handoffs to it stop.`,
+        `It stops appearing in the portfolio of "${homeName}", and Base handoffs to it stop.`,
         'The workspace, its team, tickets and files move to the Trash together and can be restored with Undo.',
         `"${homeName}" itself is not removed.`
       ]
@@ -510,13 +510,13 @@ async function resolveHomeRemovalReview(ctx, session, row, review, mode) {
   const sentences = [];
   sentences.push(
     isSelf
-      ? `"${homeName}" is an Assistant Home.`
-      : `"${row.name}" contains the Assistant Home "${homeName}", which has to be removed first.`
+      ? `"${homeName}" is an Assistant Base.`
+      : `"${row.name}" contains the Assistant Base "${homeName}", which has to be removed first.`
   );
   if (linked === 0 && nested === 0) {
     sentences.push(
       roles > 0
-        ? `It has no linked projects, so removing it affects only the group and its ${plural(roles, 'Home role')}.`
+        ? `It has no linked projects, so removing it affects only the group and its ${plural(roles, 'Base role')}.`
         : 'It has no linked projects, so removing it affects only the group.'
     );
   } else if (linked > 0) {
@@ -526,20 +526,20 @@ async function resolveHomeRemovalReview(ctx, session, row, review, mode) {
   }
   sentences.push(
     trashes
-      ? 'The Home moves to the Trash and can be restored with Undo, without its projects.'
-      : 'The Home is removed permanently rather than moved to the Trash.'
+      ? 'The Base moves to the Trash and can be restored with Undo, without its projects.'
+      : 'The Base is removed permanently rather than moved to the Trash.'
   );
   if (!isSelf) sentences.push(`Deleting "${row.name}" then continues.`);
 
   let receipt = null;
   const removed = await session.review({
-    heading: isSelf ? `Remove "${homeName}"?` : `Remove the Assistant Home in "${row.name}"?`,
+    heading: isSelf ? `Remove "${homeName}"?` : `Remove the Assistant Base in "${row.name}"?`,
     summary: sentences.join(' '),
     // An empty Home has nothing to preserve, so the server's preservation
     // notes would only make a plain delete read as a complicated one.
     impact: linked > 0 || nested > 0 ? impact.impact : [],
-    confirmLabel: 'Remove Home',
-    progress: 'Removing Home…',
+    confirmLabel: 'Remove Base',
+    progress: 'Removing Base…',
     confirm: async () => {
       receipt = await requestJSON(
         ctx,
@@ -578,9 +578,9 @@ async function cascadeHomeDeletion(ctx, session, row, program, homeName, linked)
   const outside = Math.max(0, linked - linkedMembers.length);
   const names = list => list.map(member => `"${member.name}"`).join(', ');
 
-  const sentences = [`"${homeName}" is an Assistant Home.`];
+  const sentences = [`"${homeName}" is an Assistant Base.`];
   if (members.length === 0) {
-    sentences.push('Nothing is inside it, so only the Home itself is removed.');
+    sentences.push('Nothing is inside it, so only the Base itself is removed.');
   } else {
     const parts = [];
     if (linkedMembers.length) {
@@ -591,7 +591,7 @@ async function cascadeHomeDeletion(ctx, session, row, program, homeName, linked)
     if (otherMembers.length) {
       parts.push(`${plural(otherMembers.length, 'other workspace')} will move to the Trash`);
     }
-    sentences.push(`${parts.join(', and ')}, then the Home is removed.`);
+    sentences.push(`${parts.join(', and ')}, then the Base is removed.`);
   }
   if (outside > 0) {
     sentences.push(
@@ -599,7 +599,7 @@ async function cascadeHomeDeletion(ctx, session, row, program, homeName, linked)
     );
   }
   sentences.push(
-    'Each item is restored separately with Undo; restoring the Home does not reconnect its projects.'
+    'Each item is restored separately with Undo; restoring the Base does not reconnect its projects.'
   );
 
   const impact = [];

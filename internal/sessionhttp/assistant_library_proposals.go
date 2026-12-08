@@ -63,7 +63,7 @@ func (h *Handler) CommitAssistantLibraryProposal(w http.ResponseWriter, r *http.
 		return
 	}
 	if !request.Confirm {
-		_ = orihttp.RespondBadRequest(w, "Confirm the reviewed Home note")
+		_ = orihttp.RespondBadRequest(w, "Confirm the reviewed Base note")
 		return
 	}
 	words := h.projectCardWords(station)

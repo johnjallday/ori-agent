@@ -33,12 +33,12 @@ func (h *Handler) GetHomeFilesSongs(w http.ResponseWriter, r *http.Request) {
 	}
 	state := home.GetAssistantProgramState()
 	if home.Kind != "group" || home.Status == workspace.StatusTrashed || home.Status == workspace.StatusMissing || state == nil || state.Declaration == nil {
-		_ = orihttp.RespondNotFound(w, "Home unavailable")
+		_ = orihttp.RespondNotFound(w, "Base unavailable")
 		return
 	}
 	tree := h.homeFileTree(home)
 	if tree == nil {
-		_ = orihttp.RespondNotFound(w, "This Home's Files tab does not list its songs")
+		_ = orihttp.RespondNotFound(w, "This Base's Files tab does not list its songs")
 		return
 	}
 	values := r.URL.Query()

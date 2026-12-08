@@ -54,7 +54,7 @@
     // A required role nobody was chosen for: Ori fills it when the workspace
     // is created, with a new agent or with the one the Home already has.
     sourceAuto: 'Created for you',
-    sourceShared: 'Already on this Home',
+    sourceShared: 'Already on this Base',
     chooseOther: 'Choose a different agent',
     openEditor: 'Open in Agents',
     emptyRoster: 'This blueprint declares no roles.',

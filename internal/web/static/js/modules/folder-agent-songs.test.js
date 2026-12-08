@@ -275,7 +275,7 @@ test('a stopped reading says why and offers the one action that fits', () => {
         setup: {
           status: 'done',
           lines: [],
-          receipt: { home: { name: 'Music Production Home', route: '/workspaces/home-1' } }
+          receipt: { home: { name: 'Music Production Base', route: '/workspaces/home-1' } }
         },
         learning: learning({ status: 'stopped', line, reason, action, reader: 'REAPER Assistant' })
       })
@@ -311,10 +311,10 @@ test('a stopped reading says why and offers the one action that fits', () => {
     ['A', 'Update', '/plugins']
   ]);
   assert.deepEqual(controls(draw(stopped('details_off', 'open_switch', 'Song details are off.'))), [
-    ['A', "Open the Home's switch", '/workspaces/home-1']
+    ['A', "Open the Base's switch", '/workspaces/home-1']
   ]);
   assert.deepEqual(
-    controls(draw(stopped('package_update', 'update_home', 'This Home needs it.'))),
+    controls(draw(stopped('package_update', 'update_home', 'This Base needs it.'))),
     [['A', 'Review the update', '/workspaces/home-1/assistant?upgrade=review']]
   );
   // A stop with no named reason keeps its line and offers nothing to press.

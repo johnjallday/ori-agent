@@ -369,7 +369,7 @@ export class WorkspaceMembersPanel {
     const slug = String(this.group?.folder_slug || '').trim();
     openLibrarySheet({
       homeID: this.workspaceId,
-      homeName: String(this.group?.name || '').trim() || 'this Home',
+      homeName: String(this.group?.name || '').trim() || 'this Base',
       anchor: trigger || null,
       beside: trigger || null,
       shelfRoute: slug

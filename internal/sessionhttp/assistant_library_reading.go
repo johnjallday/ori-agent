@@ -96,7 +96,7 @@ func (h *Handler) saveReadingRules(homeID, confirmKey string, request readingRul
 	out := &readingRulesOutcome{RuleSentences: workspace.RuleSentences{Saved: []string{}}, Max: workspace.MaxWorkspaceRules}
 	memory := h.readingMemory()
 	if memory == nil {
-		out.NotSaved, out.Error, out.Reason = request.Sentences, "The Home's rules are not available here.", "unavailable"
+		out.NotSaved, out.Error, out.Reason = request.Sentences, "The Base's rules are not available here.", "unavailable"
 		return out
 	}
 	saved, err := memory.AcceptRuleSentences(homeID, request.Revision, workspace.ProposalFromReading, confirmKey, request.Sentences)
@@ -110,7 +110,7 @@ func (h *Handler) saveReadingRules(homeID, confirmKey string, request readingRul
 	out.NotSaved = request.Sentences
 	switch {
 	case errors.Is(err, workspace.ErrRulesFull):
-		out.Error, out.Reason = fmt.Sprintf("This Home has %d of its %d rules, so these sentences would not fit. None was saved; "+
+		out.Error, out.Reason = fmt.Sprintf("This Base has %d of its %d rules, so these sentences would not fit. None was saved; "+
 			"remove rules in Memory, or untick sentences, and save them again.", saved.Approved, workspace.MaxWorkspaceRules), "full"
 	case errors.Is(err, workspace.ErrMemoryConflict):
 		out.Error, out.Reason = "Memory changed since this page read it, so no sentence was saved. Save them again.", "changed"
@@ -157,7 +157,7 @@ func (h *Handler) AskAssistantLibraryReading(w http.ResponseWriter, r *http.Requ
 	case errors.Is(err, projectlibrary.ErrConflict):
 		_ = orihttp.RespondBadRequest(w, "What you typed is at most 300 characters on one line")
 	case errors.Is(err, projectlibrary.ErrNoManager):
-		refuse("no_manager", "This Home has no manager yet. Hire one on Team and settings, then ask again.")
+		refuse("no_manager", "This Base has no manager yet. Hire one on Team and settings, then ask again.")
 	case errors.Is(err, projectlibrary.ErrNoManagerModel):
 		refuse("no_model", "Your manager has no model it can use. Choose one for it on Team and settings, then ask again.")
 	case errors.Is(err, projectlibrary.ErrNoGuidance):
@@ -167,7 +167,7 @@ func (h *Handler) AskAssistantLibraryReading(w http.ResponseWriter, r *http.Requ
 	case errors.Is(err, projectlibrary.ErrNothingToRead):
 		refuse("nothing", "Every folder is covered by a reading already, so there is nothing to read.")
 	default:
-		refuse("unavailable", "This Home can't be changed right now, so your manager can't read.")
+		refuse("unavailable", "This Base can't be changed right now, so your manager can't read.")
 	}
 }
 

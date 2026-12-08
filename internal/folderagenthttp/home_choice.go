@@ -68,7 +68,7 @@ func (h *Handler) HomeChoice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.homeChoices == nil {
-		fail(w, http.StatusServiceUnavailable, "Home setup is unavailable")
+		fail(w, http.StatusServiceUnavailable, "Base setup is unavailable")
 		return
 	}
 	var req struct {
@@ -95,7 +95,7 @@ func (h *Handler) HomeChoice(w http.ResponseWriter, r *http.Request) {
 		}
 		result, err = h.homeChoices.Confirm(r.Context(), owner, key(r), HomeConfirm{Token: req.Token, Provider: req.Provider, Model: req.Model})
 	default:
-		fail(w, 404, "Unknown Home setup action")
+		fail(w, 404, "Unknown Base setup action")
 		return
 	}
 	if err != nil {

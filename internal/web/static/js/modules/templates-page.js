@@ -609,21 +609,21 @@ function tplGroupRender() {
   const summary = tplEl('tplGroupComposition');
   if (summary) {
     const destination = hasProgram
-      ? ` Destination: ${template.assistant_program.station_name || 'Assistant Program Home'} (${template.assistant_program.id}), resolved from trusted source identity—not by name.`
+      ? ` Destination: ${template.assistant_program.station_name || 'Assistant Program Base'} (${template.assistant_program.id}), resolved from trusted source identity—not by name.`
       : '';
     if (!requirement) {
       summary.textContent =
         'No v1 placement contract is declared. This legacy absence is not explicit None; unrelated saves preserve it.';
     } else if (policy === 'none') {
       summary.textContent =
-        'Standalone: no Assistant Program Home, Home roster, project link, or pre-workspace plugin quest will be created.';
+        'Standalone: no Assistant Program Base, Base roster, project link, or pre-workspace plugin quest will be created.';
     } else if (policy === 'recommended') {
       summary.textContent =
         'Creation must explicitly choose grouped or standalone. Ori never chooses a composition automatically.' +
         destination;
     } else {
       summary.textContent =
-        'Required: creation must use the exact source-owned Assistant Program Home. Customize this template to change the policy.' +
+        'Required: creation must use the exact source-owned Assistant Program Base. Customize this template to change the policy.' +
         destination;
     }
   }
@@ -669,7 +669,7 @@ function tplGroupRenderPreview(preview) {
   if (!host) return;
   host.innerHTML = '';
   const intro = document.createElement('strong');
-  intro.textContent = preview.label || 'Preview — no workspace or Home created';
+  intro.textContent = preview.label || 'Preview — no workspace or Base created';
   host.appendChild(intro);
   for (const key of ['grouped', 'standalone']) {
     const projection = preview[key];
@@ -681,13 +681,13 @@ function tplGroupRenderPreview(preview) {
     const lines = [];
     lines.push(
       projection.assistant_program
-        ? 'Uses the exact Assistant Program Home and reciprocal project link.'
-        : 'Creates no Assistant Program Home or link.'
+        ? 'Uses the exact Assistant Program Base and reciprocal project link.'
+        : 'Creates no Assistant Program Base or link.'
     );
     if (projection.project_roles?.length)
       lines.push(`Project roles: ${projection.project_roles.join(', ')}.`);
     if (projection.unavailable_home_roles?.length)
-      lines.push(`Unavailable Home roles: ${projection.unavailable_home_roles.join(', ')}.`);
+      lines.push(`Unavailable Base roles: ${projection.unavailable_home_roles.join(', ')}.`);
     if (projection.capabilities?.length)
       lines.push(`Project capabilities retained: ${projection.capabilities.join(', ')}.`);
     if (projection.runtime_modes?.length)
@@ -695,7 +695,7 @@ function tplGroupRenderPreview(preview) {
     lines.push(
       projection.pre_workspace_setup
         ? 'Pre-workspace guided setup remains available.'
-        : 'No Home-dependent pre-workspace quest is retained.'
+        : 'No Base-dependent pre-workspace quest is retained.'
     );
     for (const line of lines) {
       const item = document.createElement('li');
@@ -1386,7 +1386,7 @@ async function tplUserQuestRemove() {
   if (!metadata || metadata.locked) return;
   if (
     !window.confirm(
-      'Remove this setup quest from the template? This removes only the saved guidance. It does not uninstall software or delete projects, workspaces, Homes, or agents.'
+      'Remove this setup quest from the template? This removes only the saved guidance. It does not uninstall software or delete projects, workspaces, Bases, or agents.'
     )
   ) {
     return;

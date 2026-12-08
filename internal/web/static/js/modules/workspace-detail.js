@@ -2946,7 +2946,7 @@ export class WorkspaceDetailPage {
   async reviewRequiredGroupReconnect(action) {
     const summary = this.elements.groupRequirementStatusSummary;
     action.disabled = true;
-    summary.textContent = 'Reviewing the exact Home and membership…';
+    summary.textContent = 'Reviewing the exact Base and membership…';
     try {
       const reviewResponse = await fetch(
         `/api/workspaces/${encodeURIComponent(this.workspaceId)}/assistant-program/reconnect/review`,

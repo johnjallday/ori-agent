@@ -97,7 +97,7 @@ func TestFolderDigest_AdjustOnHomeChangesTheProposalAndItsPlan(t *testing.T) {
 			}
 			return none
 		}()},
-		"a workspace per folder in the Home": {GroupType: FolderGroupHome},
+		"a workspace per folder in the Base": {GroupType: FolderGroupHome},
 		"a path as the group name":           {GroupName: "/Users/riley/Albums"},
 	} {
 		if _, err := f.service.AdjustStructure(ctx, "local", offer.ID, adjustment); !errors.Is(err, ErrFolderStructureAdjustment) {
@@ -113,8 +113,8 @@ func TestFolderDigest_AdjustOnHomeChangesTheProposalAndItsPlan(t *testing.T) {
 	// card and steps; choosing the plain group again brings the proposal back.
 	listed, err := f.service.AdjustStructure(ctx, "local", offer.ID, FolderStructureAdjustment{GroupType: FolderGroupLibrary})
 	if err != nil || listed.Structure.ProposesWorkspaces() || listed.Structure.Group.Type != FolderGroupLibrary ||
-		listed.Structure.Group.Name != "Music Production Home" || listed.Capability == nil {
-		t.Fatalf("listed in the Home: %+v, %v", listed.Structure, err)
+		listed.Structure.Group.Name != "Music Production Base" || listed.Capability == nil {
+		t.Fatalf("listed in the Base: %+v, %v", listed.Structure, err)
 	}
 	back, err := f.service.AdjustStructure(ctx, "local", offer.ID, FolderStructureAdjustment{GroupType: FolderGroupPlain})
 	if err != nil || !back.Structure.ProposesWorkspaces() || back.Structure.Group.Name != "Albums 2026" || len(back.Structure.Included()) != 5 {
@@ -290,11 +290,11 @@ func TestFolderDigest_AReadyHomeIsAChoiceNotTheDefault(t *testing.T) {
 	}
 	if offer.Structure == nil || offer.Structure.Group.Type != FolderGroupPlain || offer.Structure.Group.Name != "Music" ||
 		!offer.Structure.Group.HomeAvailable || offer.Structure.Group.Availability != "" || offer.Portfolio == nil {
-		t.Fatalf("Home offer with the Home ready: %+v", offer.Structure)
+		t.Fatalf("Base offer with the Base ready: %+v", offer.Structure)
 	}
 	listed, err := f.service.AdjustStructure(ctx, "local", offer.ID, FolderStructureAdjustment{GroupType: FolderGroupLibrary})
-	if err != nil || listed.Structure.Group.Type != FolderGroupLibrary || listed.Structure.Group.Name != "Music Production Home" {
-		t.Fatalf("Adjust → the Home: %+v, %v", listed.Structure, err)
+	if err != nil || listed.Structure.Group.Type != FolderGroupLibrary || listed.Structure.Group.Name != "Music Production Base" {
+		t.Fatalf("Adjust → the Base: %+v, %v", listed.Structure, err)
 	}
 }
 

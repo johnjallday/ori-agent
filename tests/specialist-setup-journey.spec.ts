@@ -118,7 +118,7 @@ function staffingStep(status: string = 'current') {
       ]
     },
     actions: [
-      action('review_home_staffing', 'Review Home staffing', 'review'),
+      action('review_home_staffing', 'Review Base staffing', 'review'),
       action('review_project_staffing', 'Review project staffing', 'review')
     ]
   };
@@ -483,7 +483,7 @@ test.describe('specialist setup journey browser evidence', () => {
     await dialog.getByRole('button', { name: 'Review Project' }).click();
 
     await expect(dialog.getByRole('heading', { name: 'Create “Night Drive”?' })).toBeFocused();
-    await expect(dialog).toContainText('Home setup: Use your existing Home');
+    await expect(dialog).toContainText('Base setup: Use your existing Base');
     await expect(dialog).toContainText('A minimal reviewed project scaffold.');
     const confirmProject = dialog.getByRole('button', { name: 'Create Project', exact: true });
     await capture(page, '08-setup-project-review');

@@ -91,7 +91,7 @@ func TestHomeProfileDefaultsNoteUsesThePackagesTitle(t *testing.T) {
 	for title, want := range map[string]string{
 		"Your studio": "From your studio defaults",
 		"  Lab  ":     "From lab defaults",
-		"":            "From this Home's defaults",
+		"":            "From this Base's defaults",
 	} {
 		if got := homeProfileDefaultsNote(title); got != want {
 			t.Errorf("note(%q) = %q, want %q", title, got, want)

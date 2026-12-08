@@ -1689,7 +1689,7 @@
           throw new Error(
             body?.group_template?.summary ||
               body?.error ||
-              'The original Home operation may already have effects. Read its saved status.'
+              'The original Base operation may already have effects. Read its saved status.'
           );
         }
         // Only the existing owner's explicit pre-Claim proof is a definite
@@ -1733,7 +1733,7 @@
           pending.uncertain = true;
           throw new Error(
             proof?.summary ||
-              'The original Home outcome is not yet verifiable. Read saved status; do not create again.'
+              'The original Base outcome is not yet verifiable. Read saved status; do not create again.'
           );
         }
         result = { ...result, layout_subject_new: proof.layout_subject_new === true };
@@ -1784,9 +1784,9 @@
       const notice = changedToReuse
         ? {
             tone: 'info',
-            title: 'Review the existing Home',
+            title: 'Review the existing Base',
             message:
-              'A canonical Home already exists. Its roster and position were left unchanged; open it to review staffing under its current terms.',
+              'A canonical Base already exists. Its roster and position were left unchanged; open it to review staffing under its current terms.',
             roleId: ''
           }
         : landingNotice(result, entry, staffing, outcomes, pending.request.name);

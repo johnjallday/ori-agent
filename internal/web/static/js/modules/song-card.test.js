@@ -146,12 +146,12 @@ test('a linked song with facts words facts, save, keeper and status like the she
   assert.equal(view.keeperText, 'Studio Keeper');
   assert.equal(view.statusLine, '14 tracks · 92 BPM · 3:41; saved 3 days ago; no open work');
   assert.deepEqual(view.openInHome, {
-    label: 'Open in Home',
+    label: 'Open in Base',
     href: '/workspaces/music-home/assistant#projectLibraryPanel'
   });
   assert.deepEqual(
     songCardLinks(view).map(link => link.label),
-    ['Music Production', 'Open in Home']
+    ['Music Production', 'Open in Base']
   );
 });
 
@@ -179,7 +179,7 @@ test('the rendered card uses native anchors only, in the PRD order, and no butto
     anchors.map(a => [a.textContent, a.getAttribute('href')]),
     [
       ['Music Production', '/workspaces/music-home'],
-      ['Open in Home', '/workspaces/music-home/assistant#projectLibraryPanel']
+      ['Open in Base', '/workspaces/music-home/assistant#projectLibraryPanel']
     ]
   );
   assert.equal(tags(card, 'BUTTON').length, 0);
@@ -300,7 +300,7 @@ test('the details block lists every set field in the PRD order, then plugin fiel
   // FR13: one more navigation, Edit details, to the shelf entry; no buttons.
   assert.deepEqual(
     songCardLinks(view).map(link => link.label),
-    ['Music Production', 'Edit details', 'Open in Home']
+    ['Music Production', 'Edit details', 'Open in Base']
   );
   assert.equal(find(details, 'song-card-edit').getAttribute('href'), linked().home_entry_route);
   assert.equal(tags(card, 'BUTTON').length, 0);

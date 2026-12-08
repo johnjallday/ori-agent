@@ -146,7 +146,7 @@ func DeriveOwnership(template projecttemplates.Template) Ownership {
 func deriveProgramHomeOwned(template projecttemplates.Template, sources Sources) Readiness {
 	owner := template.ProgramHomeOwner
 	if owner == nil || !owner.Valid() || template.AssistantProgram == nil {
-		return manifestInvalidReadiness(OwnershipPlugin, "independent Home provider evidence is invalid")
+		return manifestInvalidReadiness(OwnershipPlugin, "independent Base provider evidence is invalid")
 	}
 	dependency := &Dependency{PluginName: owner.PluginID, PluginVersion: owner.PluginVersion}
 	if sources.DependencyStateUnavailable {
@@ -155,7 +155,7 @@ func deriveProgramHomeOwned(template projecttemplates.Template, sources Sources)
 	installed, present := sources.lookup(owner.PluginID)
 	if !present {
 		return Readiness{State: StateUnavailable, Ownership: OwnershipPlugin, Reason: ReasonDependencyStateUnknown,
-			Summary: "This Home provider is no longer installed.", Dependency: dependency, Actions: []Action{ActionRetry, ActionChangeBlueprint}}
+			Summary: "This Base provider is no longer installed.", Dependency: dependency, Actions: []Action{ActionRetry, ActionChangeBlueprint}}
 	}
 	dependency.Installed = true
 	dependency.Enabled = installed.Enabled
@@ -175,12 +175,12 @@ func deriveProgramHomeOwned(template projecttemplates.Template, sources Sources)
 	if matches != 1 || installed.EvidenceGeneration() != owner.PluginGeneration || installed.ComponentFingerprint != owner.ComponentFingerprint ||
 		!hasHostFeature(installed, plugin.HostFeatureIndependentProgramHomesV1) || !rolesPackaged(installed.Skills, template.AssistantProgram.Roles) {
 		return Readiness{State: StateActionRequired, Ownership: OwnershipPlugin, Reason: ReasonPluginUpdateRequired,
-			Summary: "This Home declaration changed and must be reviewed again.", Dependency: dependency,
+			Summary: "This Base declaration changed and must be reviewed again.", Dependency: dependency,
 			Actions: []Action{ActionReviewPluginUpdate, ActionManagePlugins}, Generation: installed.Generation}
 	}
 	if !installed.Enabled {
 		return Readiness{State: StateActionRequired, Ownership: OwnershipPlugin, Reason: ReasonPluginEnableRequired,
-			Summary: "This Home provider is installed but disabled.", Dependency: dependency,
+			Summary: "This Base provider is installed but disabled.", Dependency: dependency,
 			Actions: []Action{ActionEnablePlugin, ActionManagePlugins}, Generation: installed.Generation}
 	}
 	ready := Ready(OwnershipPlugin)
@@ -291,7 +291,7 @@ type homeNames struct {
 }
 
 func homeNamesFor(template projecttemplates.Template, dependency *Dependency) homeNames {
-	names := homeNames{blueprint: "This blueprint", inBlueprint: "this blueprint", home: "its Home", provider: "the Home's plugin"}
+	names := homeNames{blueprint: "This blueprint", inBlueprint: "this blueprint", home: "its Base", provider: "the Base's plugin"}
 	if name := strings.TrimSpace(template.Name); name != "" {
 		names.blueprint, names.inBlueprint = name, name
 	}

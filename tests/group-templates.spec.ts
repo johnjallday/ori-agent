@@ -535,7 +535,7 @@ test('a project blueprint reuses the renamed template group for two independent 
     );
     await page.locator('#wizardNextBtn').click();
     const review = page.locator('#workspaceCreationReviewPanel');
-    await expect(review).toContainText(`existing Home “${homeName}”`);
+    await expect(review).toContainText(`existing Base “${homeName}”`);
     await expect(review).toContainText(`Portfolio Coordinator: ${coordinator}`);
     expect((await placement).ok()).toBeTruthy();
     const commit = page.waitForResponse(

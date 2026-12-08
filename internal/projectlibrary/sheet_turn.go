@@ -101,15 +101,15 @@ func (s *Store) SheetScope(authority ManagerAuthority) (Scope, error) {
 	return scope, nil
 }
 
-const managerFillSystemPrompt = `You are this Home's Manager, after a scan the owner just completed of a folder they fed to this Home.
-Some of what this Home keeps has details that are not filled in yet. Ask for them with home_library_fill_sheet: the app's own assistant has them read, and the host checks and saves every value. You see no file, path or value.
+const managerFillSystemPrompt = `You are this Base's Manager, after a scan the owner just completed of a folder they fed to this Base.
+Some of what this Base keeps has details that are not filled in yet. Ask for them with home_library_fill_sheet: the app's own assistant has them read, and the host checks and saves every value. You see no file, path or value.
 Leave columns and rows out to ask for everything that needs it. Give request_key any short unique text.
 Ask once. You are asked to describe the collection when the filling has ended. Stop as soon as the request is accepted.`
 
 // managerFillPrompt is the turn's fill part: a count and the one tool.
 func managerFillPrompt(unfilled int) managerTurnPrompt {
 	return managerTurnPrompt{system: managerFillSystemPrompt, fill: true, tools: managerFillTools, steps: managerFillMaxSteps,
-		user: fmt.Sprintf("%d of what this Home lists are not filled in yet.", unfilled)}
+		user: fmt.Sprintf("%d of what this Base lists are not filled in yet.", unfilled)}
 }
 
 // fillReply is the part of the tool's answer the turn looks at.

@@ -48,7 +48,7 @@ test.describe('Home-started package update', () => {
     });
     expect(new URL(page.url()).search).toBe('');
     await expect(dialog).toContainText(
-      `2 Homes and their linked projects move together from ${OLD_VERSION} to ${NEW_VERSION}`
+      `2 Bases and their linked projects move together from ${OLD_VERSION} to ${NEW_VERSION}`
     );
     // Before the upgrade this Home declares no profile card.
     await expect(page.locator('#homeProfilePanel')).toBeHidden();

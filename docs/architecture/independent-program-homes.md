@@ -9,6 +9,8 @@ declarations and stored records remain readable with their existing meaning.
 Nothing in this contract transfers, converts, relinks, resets, or adopts an
 existing Home.
 
+> In Ori's interface this kind of workspace is called a **Base** ("Music Production Base"). Keys, routes, code and stored data still call it `home` (`assistant_program_homes`, `home_sheet_v1`), and so does this document where it names them.
+
 ## 1. Source evidence and scope
 
 The contract was revalidated on 2026-09-22 against these exact published sources:

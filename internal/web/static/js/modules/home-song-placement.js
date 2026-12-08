@@ -31,7 +31,7 @@ export function homeSongPlacementAvailable({ homeID, map, innerWidth, viewport }
 
 /** The banner and announcements for one song, in the manager's register. */
 export function homeSongPlacementCopy(view, homeName) {
-  const home = text(homeName) || 'the Home';
+  const home = text(homeName) || 'the Base';
   const instruction = `Open ${view.song} here with a click on open ground inside ${home}, or press Enter. Escape returns to the conversation.`;
   return {
     confirmLabel: `Open ${view.song} here`,
@@ -98,7 +98,7 @@ export function createHomeSongPlacement({
       tone: opened ? 'success' : 'warning',
       title: opened ? `${view.song} opened` : `${view.song} was not opened`,
       detail: opened
-        ? `${view.manager} opened it inside ${text(home().name) || 'the Home'}.`
+        ? `${view.manager} opened it inside ${text(home().name) || 'the Base'}.`
         : 'Nothing was placed. Its card says what to do next.',
       actions: [
         {

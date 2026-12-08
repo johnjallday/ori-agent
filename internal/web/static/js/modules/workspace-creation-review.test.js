@@ -88,8 +88,8 @@ test('team projection preserves canonical required, optional, auto-filled, assig
       state: 'filled',
       source: 'shared',
       read_only: true,
-      read_only_reason: 'Home roster is managed separately.',
-      agent: { name: 'Home member' }
+      read_only_reason: 'Base roster is managed separately.',
+      agent: { name: 'Base member' }
     }
   ];
   const rows = normalizedRoleRows(roles);
@@ -105,8 +105,8 @@ test('team projection preserves canonical required, optional, auto-filled, assig
     'Created for you',
     'Required',
     'Optional',
-    'Already on this Home',
-    'Home roster is managed separately.',
+    'Already on this Base',
+    'Base roster is managed separately.',
     'Extra teammate'
   ])
     assert.ok(html.includes(value), value);
@@ -120,7 +120,7 @@ test('team projection preserves canonical required, optional, auto-filled, assig
   assert.equal(
     projectOnly.some(row => row.label === 'Shared coordinator'),
     false,
-    'existing Home holders are not a project staffing side effect'
+    'existing Base holders are not a project staffing side effect'
   );
 });
 

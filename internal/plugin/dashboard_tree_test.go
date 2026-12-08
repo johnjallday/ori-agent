@@ -310,7 +310,7 @@ func TestFileTreeDisclosureNamesTheColumnsOnly(t *testing.T) {
 		t.Fatalf("disclosure = %+v", disclosure)
 	}
 	text := TrustReport{Name: "tree-demo", Dashboard: disclosure}.String()
-	if !strings.Contains(text, "Adds columns to the Files tab on its Home: Last saved, Tempo, Length, Tracks") ||
+	if !strings.Contains(text, "Adds columns to the Files tab on its Base: Last saved, Tempo, Length, Tracks") ||
 		!strings.Contains(text, FileTreeDisclosureSummary) || strings.Contains(text, "full-page tab") {
 		t.Fatalf("trust text = %s", text)
 	}

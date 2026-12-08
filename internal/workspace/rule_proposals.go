@@ -258,7 +258,7 @@ func (s *MemoryStore) acceptLocked(ws, revision, source, sourceID string, q, bef
 const ProposalFromReading = "Folder review"
 
 // readingSentenceReason is the reason a saved sentence's suggestion carries.
-const readingSentenceReason = "Saved by the owner from the review of how this Home's folders are organised."
+const readingSentenceReason = "Saved by the owner from the review of how this Base's folders are organised."
 
 // ErrTooManySentences refuses more sentences than one accept takes.
 var ErrTooManySentences = errors.New("at most 10 sentences can be saved as rules at once")

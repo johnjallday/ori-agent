@@ -100,7 +100,7 @@ func (h *HomeAssistantAskHandler) resolveFolderReviewPlacement(w http.ResponseWr
 	}
 	if operation == "" && subject != nil && subject.Kind == "project" {
 		if preview.Portfolio != nil {
-			return choice("A collection cannot replace this project's primary entry. Review its Home/library setup separately.", []folderPlacementOption{createOption})
+			return choice("A collection cannot replace this project's primary entry. Review its Base/library setup separately.", []folderPlacementOption{createOption})
 		}
 		if createOption.DestinationID == "" && turn.projection.Overview != nil && turn.projection.Overview.Parent != nil {
 			parent := turn.projection.Overview.Parent
@@ -119,7 +119,7 @@ func (h *HomeAssistantAskHandler) resolveFolderReviewPlacement(w http.ResponseWr
 	}
 	if operation == personalassistant.FolderOperationCreate && destinationID == "" && subject != nil && subject.Kind != "project" {
 		if preview.Destination != nil && preview.Destination.Status == "existing" && preview.Destination.WorkspaceID != subject.ID {
-			return choice("This group is not the reviewed blueprint's Home. Choose the named destination explicitly; nothing will be reparented.", []folderPlacementOption{createOption})
+			return choice("This group is not the reviewed blueprint's Base. Choose the named destination explicitly; nothing will be reparented.", []folderPlacementOption{createOption})
 		}
 		destinationID = subject.ID
 	}

@@ -119,7 +119,7 @@ test('a song reads the same on the map, its Details page and the Home roster', a
   await expect(detailsCard).toBeVisible({ timeout: 20_000 });
   await expect(detailsCard.locator('.song-card-title')).toHaveText(song!.title);
   await expect(detailsCard.locator('.song-card-home-link')).toHaveText(home.name);
-  await expect(detailsCard.locator('.song-card-open')).toHaveText('Open in Home');
+  await expect(detailsCard.locator('.song-card-open')).toHaveText('Open in Base');
   if (song!.keeper_agent_name) {
     await expect(detailsCard.locator('.song-card-keeper')).toHaveText(
       `Kept by ${song!.keeper_agent_name}`
@@ -188,7 +188,7 @@ test('the card reads its details and accepts a Manager suggestion', async ({ pag
   const manager = (homeRecord.agent_instances || []).find(
     (instance: { role_id?: string }) => instance.role_id === 'portfolio_manager'
   );
-  expect(manager?.name, 'the Home Manager').toBeTruthy();
+  expect(manager?.name, 'the Base Manager').toBeTruthy();
   const detail = await (
     await request.get(
       `/api/workspaces/${home.id}/assistant-program/library/projects/${song.entry_id}`

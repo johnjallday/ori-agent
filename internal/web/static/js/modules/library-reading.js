@@ -10,7 +10,7 @@ const REASONS = {
   template: 'templates',
   backup_or_older_version: 'backups or older versions',
   duplicate: 'duplicates',
-  not_for_this_home: 'not for this Home',
+  not_for_this_home: 'not for this Base',
   other: 'other'
 };
 
@@ -197,7 +197,7 @@ export function rulesMessage(rules) {
     );
   if (refused)
     parts.push(`${plural(refused, 'sentence was', 'sentences were')} not saved; see below.`);
-  parts.push(`This Home now has ${approved} of its ${max} rules.`);
+  parts.push(`This Base now has ${approved} of its ${max} rules.`);
   return parts.join(' ');
 }
 

@@ -243,11 +243,16 @@ func premiseName(raw string) string {
 	return string(runes)
 }
 
-// premiseKind is the kind word from the Home the capability table offers:
-// its name without "Home", lower-cased ("music production"). Host code never
-// names a kind itself.
+// premiseKind is the kind word from the Base the capability table offers:
+// its name without "Base", or without "Home" as older plugin text still
+// says, lower-cased ("music production"). Host code never names a kind
+// itself.
 func premiseKind(homeName string) string {
-	kind := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(homeName), "Home"))
+	name := strings.TrimSpace(homeName)
+	for _, word := range []string{"Base", "Home"} {
+		name = strings.TrimSuffix(name, word)
+	}
+	kind := strings.TrimSpace(name)
 	if kind == "" {
 		return "project"
 	}

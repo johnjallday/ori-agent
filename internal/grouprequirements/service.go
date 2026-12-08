@@ -118,11 +118,11 @@ type IndependentHomeResolver func(ownerUserID string, template projecttemplates.
 // found so a reader can explain it; callers that only need success keep
 // checking err != nil.
 var (
-	ErrHomeProviderNotInstalled = errors.New("independent Home provider is not installed")
-	ErrHomeProviderDisabled     = errors.New("independent Home provider is switched off")
-	ErrHomeProviderIncompatible = errors.New("independent Home provider does not accept this project")
-	ErrIndependentHomeInvalid   = errors.New("independent Home is ambiguous or invalid")
-	ErrResolverUnavailable      = errors.New("independent Home resolver is not configured")
+	ErrHomeProviderNotInstalled = errors.New("independent Base provider is not installed")
+	ErrHomeProviderDisabled     = errors.New("independent Base provider is switched off")
+	ErrHomeProviderIncompatible = errors.New("independent Base provider does not accept this project")
+	ErrIndependentHomeInvalid   = errors.New("independent Base is ambiguous or invalid")
+	ErrResolverUnavailable      = errors.New("independent Base resolver is not configured")
 )
 
 // HomeProviderRepairable reports whether a resolution failed only because the
@@ -335,7 +335,7 @@ func (s *Service) Evaluate(input Input) Evaluation {
 			}
 			evaluation.State = StateReadyStandalone
 			evaluation.SelectedComposition = CompositionStandalone
-			evaluation.Summary = "The project will be created without an Assistant Program Home."
+			evaluation.Summary = "The project will be created without an Assistant Program Base."
 			evaluation.EffectiveTemplate = standalone
 			return evaluation
 		case CompositionGrouped:
@@ -355,11 +355,11 @@ func (s *Service) Evaluate(input Input) Evaluation {
 	var homeDeclaration *workspace.AssistantProgramDeclaration
 	if template.AssistantProject != nil {
 		if s.independentHomeResolver == nil {
-			return unavailable(StateSourceUnavailable, "The independent Home provider cannot be verified.", ActionManagePlugins, ActionRetry)
+			return unavailable(StateSourceUnavailable, "The independent Base provider cannot be verified.", ActionManagePlugins, ActionRetry)
 		}
 		resolved, resolveErr := s.independentHomeResolver(strings.TrimSpace(input.OwnerUserID), template, true)
 		if resolveErr != nil || resolved.Declaration == nil || resolved.Owner == nil || !resolved.Owner.Valid() || resolved.ProjectOwner == nil || !resolved.ProjectOwner.Valid() {
-			return unavailable(StateSourceUnavailable, "The independent Home provider is missing, incompatible, or not authorized for this project.", ActionManagePlugins, ActionRetry)
+			return unavailable(StateSourceUnavailable, "The independent Base provider is missing, incompatible, or not authorized for this project.", ActionManagePlugins, ActionRetry)
 		}
 		key = resolved.Key.Normalize()
 		homeDeclaration = workspace.CloneAssistantProgramDeclaration(resolved.Declaration)
@@ -407,12 +407,12 @@ func (s *Service) Evaluate(input Input) Evaluation {
 		if evaluation.ProjectOwner != nil && evaluation.ProjectOwner.IsResource() {
 			existing, existingErr := programs.ActiveResourceWorkspace(home.ID, evaluation.ProjectOwner)
 			if existingErr != nil {
-				return unavailable(StateSourceUnavailable, "The Home's workspaces could not be read.", ActionRetry)
+				return unavailable(StateSourceUnavailable, "The Base's workspaces could not be read.", ActionRetry)
 			}
 			if existing != nil && existing.ID != input.replayChildWorkspaceID && (targetWorkspace == nil || targetWorkspace.ID != existing.ID) {
 				return Evaluation{
 					State: StateResourceWorkspaceExists, Policy: requirement.Policy, HomeWorkspaceID: home.ID, HomeName: home.Name,
-					ExistingWorkspaceID: existing.ID, Summary: "This Home already has it.",
+					ExistingWorkspaceID: existing.ID, Summary: "This Base already has it.",
 					Actions: []Action{ActionOpenExistingWorkspace},
 				}
 			}
@@ -507,7 +507,7 @@ func (s *Service) Review(ctx context.Context, input Input) (Review, error) {
 	}
 	if (receipt.GroupTemplateID != "" || receipt.GroupTemplateRev != "") &&
 		(input.OperationKind != OperationPrepareHome || receipt.GroupTemplateID == "" || receipt.GroupTemplateRev == "") {
-		return Review{}, fmt.Errorf("%w: a group template selection binds only a complete Home-only review", ErrReviewRequired)
+		return Review{}, fmt.Errorf("%w: a group template selection binds only a complete Base-only review", ErrReviewRequired)
 	}
 	if input.Template.TemplateVariant != nil {
 		receipt.VariantID = input.Template.TemplateVariant.VariantID
@@ -604,7 +604,7 @@ func (s *Service) ReviewDeletion(ctx context.Context, input DeletionInput) (Dele
 	}
 	impact := []string{
 		consequence,
-		"The recorded Assistant Program Home will not be created, removed, or reconnected by this deletion.",
+		"The recorded Assistant Program Base will not be created, removed, or reconnected by this deletion.",
 		"External project folders remain protected by Ori's existing workspace deletion boundary.",
 	}
 	if input.DeleteSessions {

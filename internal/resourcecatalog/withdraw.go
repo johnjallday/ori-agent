@@ -38,7 +38,7 @@ func (s *Service) ReviewWithdraw(owner, studioID, sourceID string) (WithdrawRevi
 	token := s.putReview(review)
 	return WithdrawReview{
 		Token: token, ExpiresAt: review.expiresAt, SourceID: granted.SourceID, Label: granted.Label, Location: granted.Location,
-		Consequence: "Ori stops reading " + granted.Label + " now. Its entries leave the Home's counts and assistants' answers, " +
+		Consequence: "Ori stops reading " + granted.Label + " now. Its entries leave the Base's counts and assistants' answers, " +
 			"and stay visible here marked Access withdrawn, with your notes. Nothing in the folder changes. " +
 			"Reading it again needs a new review.",
 	}, nil

@@ -180,12 +180,12 @@ func CloneAssistantProgramHome(source AssistantProgramHome) AssistantProgramHome
 // and skill rules, while enforcing the stricter Home-only ownership rules.
 func NormalizeAssistantProgramHome(home *AssistantProgramHome) error {
 	if home == nil || home.SchemaVersion != AssistantProgramHomeSchemaVersion || home.Version < 1 {
-		return fmt.Errorf("%w: independent Home schema/version is invalid", ErrInvalidAssistantProgram)
+		return fmt.Errorf("%w: independent Base schema/version is invalid", ErrInvalidAssistantProgram)
 	}
 	if name := home.DefaultHomeName; name != "" {
 		if err := validateHomeDisplayName(name); err != nil || name != strings.TrimSpace(name) ||
 			name == "." || name == ".." || strings.ContainsFunc(name, func(r rune) bool { return unicode.Is(unicode.Bidi_Control, r) }) {
-			return fmt.Errorf("%w: invalid new Home display name", ErrInvalidAssistantProgram)
+			return fmt.Errorf("%w: invalid new Base display name", ErrInvalidAssistantProgram)
 		}
 	}
 	if len(home.AllowedProjectAttachments) > AssistantProgramHomeMaxEntries {
@@ -197,7 +197,7 @@ func NormalizeAssistantProgramHome(home *AssistantProgramHome) error {
 	for index, role := range home.Roles {
 		if !strictAssistantIDs(role.Skills, 32) || (strings.TrimSpace(role.Role) != "" && !assistantProgramIDPattern.MatchString(role.Role)) ||
 			(strings.TrimSpace(role.Type) != "" && !assistantProgramIDPattern.MatchString(role.Type)) {
-			return fmt.Errorf("%w: Home role %d has invalid or duplicate identifiers", ErrInvalidAssistantProgram, index)
+			return fmt.Errorf("%w: Base role %d has invalid or duplicate identifiers", ErrInvalidAssistantProgram, index)
 		}
 	}
 	declaration := home.AssistantProgram()
@@ -214,7 +214,7 @@ func NormalizeAssistantProgramHome(home *AssistantProgramHome) error {
 		}
 	}
 	if requiredCount == 0 || primaryCount != 1 {
-		return fmt.Errorf("%w: Home roles require one required primary", ErrInvalidAssistantProgram)
+		return fmt.Errorf("%w: Base roles require one required primary", ErrInvalidAssistantProgram)
 	}
 
 	home.ID = declaration.ID
@@ -268,7 +268,7 @@ func NormalizeAssistantProgramHome(home *AssistantProgramHome) error {
 			continue
 		}
 		if resources++; resources > AssistantProgramHomeMaxResourceAttachments {
-			return fmt.Errorf("%w: a Home declares at most %d resource attachment", ErrInvalidAssistantProgram, AssistantProgramHomeMaxResourceAttachments)
+			return fmt.Errorf("%w: a Base declares at most %d resource attachment", ErrInvalidAssistantProgram, AssistantProgramHomeMaxResourceAttachments)
 		}
 		if attachment.Label, err = resourceAttachmentText("label", attachment.Label, resourceAttachmentLabelLimit); err != nil {
 			return err

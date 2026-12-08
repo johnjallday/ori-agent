@@ -150,7 +150,7 @@ func TestWalk_DemoLayoutFindsEveryNestedSong(t *testing.T) {
 		t.Fatalf("audio total = %+v, want 8", got)
 	}
 	if facts.Portfolio == nil || facts.Portfolio.Shape != folderdigest.ShapeAudio || facts.Portfolio.Count != 8 ||
-		facts.Portfolio.HomeProviderKey != "music_project_management" || facts.Portfolio.HomeName != "Music Production Home" {
+		facts.Portfolio.HomeProviderKey != "music_project_management" || facts.Portfolio.HomeName != "Music Production Base" {
 		t.Fatalf("portfolio = %+v", facts.Portfolio)
 	}
 	if !reflect.DeepEqual(facts.ProjectAreas, []string{"Albums", "Picker Songs"}) {

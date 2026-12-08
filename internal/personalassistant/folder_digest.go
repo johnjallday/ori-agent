@@ -2822,17 +2822,17 @@ func (s *FolderDigestService) describeOffer(ctx context.Context, offer FolderOff
 			v.Capability = &FolderCapabilityView{
 				Revived: offer.CapabilityRevived,
 				Domain:  row.Offer.Slug, Recognized: fmt.Sprintf("%d music projects", offer.Portfolio.Projects),
-				Workspace: "Music Production Home", Integration: "Setup will install the reviewed " + row.Offer.HomeProviderName + " provider if needed; no project integration is installed for these folders.",
-				Evidence: offer.Reason, Question: "Set up one Music Production Home for these projects?",
-				AcceptLabel: "Yes, set up Music Production Home", DeclineLabel: row.Offer.OfferCopy.DeclineLabel,
+				Workspace: "Music Production Base", Integration: "Setup will install the reviewed " + row.Offer.HomeProviderName + " provider if needed; no project integration is installed for these folders.",
+				Evidence: offer.Reason, Question: "Set up one Music Production Base for these projects?",
+				AcceptLabel: "Yes, set up Music Production Base", DeclineLabel: row.Offer.OfferCopy.DeclineLabel,
 				SetupSource: "portfolio", SetupQuestID: "home_" + row.Offer.HomeProviderKey,
 			}
 			if offer.Portfolio.ExistingHome {
 				// You already have this Home: the question is about the library, not
 				// about creating or installing anything.
-				v.Capability.Integration = "Nothing is installed or created. You will review connecting this folder to your Home's library next; no scan or project connection starts automatically."
-				v.Capability.Question = "Add this collection to your Music Production Home?"
-				v.Capability.AcceptLabel = "Yes, add to my Home"
+				v.Capability.Integration = "Nothing is installed or created. You will review connecting this folder to your Base's library next; no scan or project connection starts automatically."
+				v.Capability.Question = "Add this collection to your Music Production Base?"
+				v.Capability.AcceptLabel = "Yes, add to my Base"
 			}
 		}
 	} else if offer.CapabilitySuppressed {

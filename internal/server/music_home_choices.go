@@ -148,7 +148,7 @@ func (c *musicHomeChoices) intent(ctx context.Context, owner string, key foldera
 	}
 	if station != nil {
 		if b.sessionHandler.MapFeedProvider(owner, station) != provider.Key {
-			return p, nil, homeChoiceRefusal("The existing Home is not writable. Check its package in Team and settings.")
+			return p, nil, homeChoiceRefusal("The existing Base is not writable. Check its package in Team and settings.")
 		}
 		p.HomeID, p.HomeRoute = station.ID, workspaceRoute(station.FolderSlug)
 		p.Pin = *station.GetAssistantProgramState().HomeProvider
@@ -208,7 +208,7 @@ func (c *musicHomeChoices) intent(ctx context.Context, owner string, key foldera
 	p.Version = preview.Version
 	if !preview.Ready {
 		if preview.HomeUpgrade != nil {
-			return p, nil, homeChoiceRefusal("An existing Home uses the installed plugin. Review its upgrade in Team and settings before setting up this Home.")
+			return p, nil, homeChoiceRefusal("An existing Base uses the installed plugin. Review its upgrade in Team and settings before setting up this Base.")
 		}
 		p.Action, p.PluginReview = "prepare-plugin", &preview
 		return p, nil, nil
@@ -228,7 +228,7 @@ func (c *musicHomeChoices) intent(ctx context.Context, owner string, key foldera
 		}
 	}
 	if tpl == nil {
-		return p, nil, homeChoiceRefusal("The installed Home declaration is not ready.")
+		return p, nil, homeChoiceRefusal("The installed Base declaration is not ready.")
 	}
 	p.Pin = *tpl.ProgramHomeOwner
 	p.Action = "convert"
@@ -249,7 +249,7 @@ func (c *musicHomeChoices) Review(ctx context.Context, owner string, key foldera
 	if err != nil {
 		return v, err
 	}
-	v.Title = "Review Home setup"
+	v.Title = "Review Base setup"
 	r := musicHomeReview{musicHomeIntent: p, expires: time.Now().Add(10 * time.Minute)}
 	h := c.b.sessionHandler
 	switch p.Action {
@@ -261,14 +261,14 @@ func (c *musicHomeChoices) Review(ctx context.Context, owner string, key foldera
 		v = musicPluginChoice(*p.PluginReview)
 	case "open":
 		v.Title = "Folder already connected"
-		v.Lines = []string{p.Folder + " is already connected to your Home. This workspace stays where it is."}
+		v.Lines = []string{p.Folder + " is already connected to your Base. This workspace stays where it is."}
 		v.Route = p.HomeRoute
 		return v, nil
 	case "initialize":
 		var count int
 		r.libraryToken, count, err = h.ReviewPortfolioLibrary(owner, p.HomeID)
-		v.Title = "Add folder to existing Home"
-		v.Lines = []string{fmt.Sprintf("Start the existing Home’s library with its %d linked projects. %s stays where it is.", count, p.Workspace), "You’ll review the folder separately. No files are opened or listed."}
+		v.Title = "Add folder to existing Base"
+		v.Lines = []string{fmt.Sprintf("Start the existing Base’s library with its %d linked projects. %s stays where it is.", count, p.Workspace), "You’ll review the folder separately. No files are opened or listed."}
 		v.Action = "Start library"
 	case "connect":
 		var path string
@@ -277,11 +277,11 @@ func (c *musicHomeChoices) Review(ctx context.Context, owner string, key foldera
 		if err == nil && (path != p.Target.Source || scan) {
 			err = errors.New("folder review changed")
 		}
-		v.Title = "Add folder to existing Home"
+		v.Title = "Add folder to existing Base"
 		v.Lines = []string{path, "Connect this folder for discovery only. Listing it takes a separate review. Your workspace, its manager and its files stay where they are."}
-		v.Action = "Add folder to existing Home"
+		v.Action = "Add folder to existing Base"
 	case "convert":
-		v.Title = "Make this workspace your Music Production Home?"
+		v.Title = "Make this workspace your Music Production Base?"
 		v.Lines = []string{"“" + p.Workspace + "” keeps its address, notes, tickets and history."}
 		team := folderagenthttp.HomeReviewSection{Heading: "Team"}
 		v.Details = []string{"Music Project Management " + p.Version + " · Staffing model: " + p.Model}
@@ -297,9 +297,9 @@ func (c *musicHomeChoices) Review(ctx context.Context, owner string, key foldera
 		}
 		team.People = append(team.People, folderagenthttp.HomeReviewPerson{Name: p.Target.Lead, Change: "Stays on the team"})
 		v.Sections = []folderagenthttp.HomeReviewSection{{Heading: "Folder access will change", Lines: []string{p.Target.Source, "Workspace access to this folder ends for: " + p.Agents + ". Your files stay where they are."}}, team}
-		v.Details = append(v.Details, "The Home’s built-in workspace files connection, if present, covers Ori’s files and notes, not child workspaces.")
-		v.Next = "Your Home opens on the Map. You can add this folder to your songs there. Nothing is scanned now."
-		v.Action = "Set up Home"
+		v.Details = append(v.Details, "The Base’s built-in workspace files connection, if present, covers Ori’s files and notes, not child workspaces.")
+		v.Next = "Your Base opens on the Map. You can add this folder to your songs there. Nothing is scanned now."
+		v.Action = "Set up Base"
 	}
 	if err != nil {
 		return folderagenthttp.HomeChoice{}, err
@@ -315,7 +315,7 @@ func (c *musicHomeChoices) Review(ctx context.Context, owner string, key foldera
 		}
 	}
 	if len(c.pending) >= 256 {
-		return v, homeChoiceRefusal("Too many open Home reviews. Try again when older reviews expire.")
+		return v, homeChoiceRefusal("Too many open Base reviews. Try again when older reviews expire.")
 	}
 	v.Token = uuid.NewString()
 	c.pending[v.Token] = r
@@ -327,9 +327,9 @@ func (c *musicHomeChoices) Review(ctx context.Context, owner string, key foldera
 // carries on to its next review. Nothing is installed or changed by it.
 func musicModelChoice(models []folderagent.HireModel) folderagenthttp.HomeChoice {
 	return folderagenthttp.HomeChoice{
-		Title: "Choose a model for your Home",
+		Title: "Choose a model for your Base",
 		Lines: []string{
-			"The Home's new manager runs on Ori's default model, and Ori has none yet. The one you choose becomes Ori's default too. You can change it in Settings.",
+			"The Base's new manager runs on Ori's default model, and Ori has none yet. The one you choose becomes Ori's default too. You can change it in Settings.",
 		},
 		Models: models,
 		Next:   "Nothing is installed and your workspace does not change in this step.",
@@ -341,9 +341,9 @@ func musicModelChoice(models []folderagent.HireModel) folderagenthttp.HomeChoice
 // none can be offered, or a default is set that cannot run now, which set-up
 // never replaces. It links to Settings and carries no confirmation.
 func musicModelSettings(defaultModel string) folderagenthttp.HomeChoice {
-	line := "The Home's new manager needs a model, and none is set up. Connect a provider and choose a default model in Settings, then review setup again."
+	line := "The Base's new manager needs a model, and none is set up. Connect a provider and choose a default model in Settings, then review setup again."
 	if defaultModel != "" {
-		line = "The Home's new manager runs on Ori's default model, " + defaultModel + ", which cannot be used right now. Choose another in Settings, then review setup again."
+		line = "The Base's new manager runs on Ori's default model, " + defaultModel + ", which cannot be used right now. Choose another in Settings, then review setup again."
 	}
 	return folderagenthttp.HomeChoice{
 		Title:    "Add a model first",
@@ -398,7 +398,7 @@ func (c *musicHomeChoices) Confirm(ctx context.Context, owner string, key folder
 		}
 	}
 	if !ok || r.Key != key || r.Target.Owner != owner || time.Now().After(r.expires) {
-		return v, homeChoiceRefusal("This Home review expired. Review it again.")
+		return v, homeChoiceRefusal("This Base review expired. Review it again.")
 	}
 	// The model step changes no workspace and installs nothing: it saves the
 	// default, then the next step is reviewed afresh with its own token.
@@ -420,7 +420,7 @@ func (c *musicHomeChoices) Confirm(ctx context.Context, owner string, key folder
 		return next, nil
 	}
 	if !reflect.DeepEqual(p, r.musicHomeIntent) {
-		return v, homeChoiceRefusal("The workspace, team or provider changed. Review Home setup again.")
+		return v, homeChoiceRefusal("The workspace, team or provider changed. Review Base setup again.")
 	}
 	switch p.Action {
 	case "prepare-plugin":
@@ -441,7 +441,7 @@ func (c *musicHomeChoices) Confirm(ctx context.Context, owner string, key folder
 			if errors.As(err, &refusal) && refusal.Message != "" {
 				return v, homeChoiceRefusal(installed + " " + refusal.Message)
 			}
-			return v, homeChoiceRefusal(installed + " Review Home setup again. Your workspace has not changed.")
+			return v, homeChoiceRefusal(installed + " Review Base setup again. Your workspace has not changed.")
 		}
 		next.Notice = installed
 		return next, nil
@@ -498,7 +498,7 @@ func (c *musicHomeChoices) Confirm(ctx context.Context, owner string, key folder
 		for _, hire := range p.Hires {
 			staffing.edits[hire.RoleID] = folderagent.HireEdit{Name: hire.Name, Provider: p.Provider, Model: p.Model}
 			if err := staffing.Staff(ctx, ws.ID, foldersetup.HomeRole{RoleID: hire.RoleID, Name: hire.Name}); err != nil {
-				v.Notice = "Your workspace is now a Home. Finish the unfilled Home roles in Team and settings. The folder is disconnected."
+				v.Notice = "Your workspace is now a Base. Finish the unfilled Base roles in Team and settings. The folder is disconnected."
 				break
 			}
 		}

@@ -36,7 +36,7 @@
             : null,
         source: held ? 'group' : fill?.mode === 'assign' ? 'assigned' : 'created',
         read_only: Boolean(held && !fill),
-        read_only_reason: held ? 'This Home role is already held. Setup will not replace it.' : '',
+        read_only_reason: held ? 'This Base role is already held. Setup will not replace it.' : '',
         needs_clear: Boolean(
           fill &&
           ((view.state === 'stale' && !Object.keys(view.choice_problems || {}).length) ||
@@ -106,8 +106,8 @@
       return el;
     };
     const root = node('section', 'folder-home-staffing');
-    root.setAttribute('aria-label', 'Home team');
-    const heading = node('h3', 'ws-role-roster__scope-title', 'Home team');
+    root.setAttribute('aria-label', 'Base team');
+    const heading = node('h3', 'ws-role-roster__scope-title', 'Base team');
     const note = node(
       'p',
       'pa-folder__note',
@@ -176,7 +176,7 @@
       if (signature === rowsSignature) return;
       rowsSignature = signature;
       window.WorkspaceRoleRoster?.render(rows, projection, {
-        title: 'Home roles',
+        title: 'Base roles',
         agentHref: null,
         onAssign: role => void openEditor(role, 'assign'),
         onRequestCreate: role => void openEditor(role, 'create'),
@@ -393,7 +393,7 @@
         )
       );
       const body = node('div');
-      const cancel = button('Back to Home roles', () => closeEditor());
+      const cancel = button('Back to Base roles', () => closeEditor());
       formHost.append(body, cancel);
       body.textContent = 'Loading…';
       editor = { role: roleId };
@@ -402,7 +402,7 @@
         if (!active()) return;
         if (context !== view.context_digest) {
           status.textContent =
-            'The setup changed. Return to Home roles and review this role again.';
+            'The setup changed. Return to Base roles and review this role again.';
           return;
         }
         void act('choose_staffing', { choice: { role_id: roleId, ...choice } });
@@ -476,7 +476,7 @@
           if (!active()) return;
           if (!window.AgentCreateForm || !window.AgentAppearanceEditor)
             throw new Error(
-              'The shared agent form is unavailable. Return to Home roles and try again.'
+              'The shared agent form is unavailable. Return to Base roles and try again.'
             );
           const fields = node('div');
           const face = node('div');

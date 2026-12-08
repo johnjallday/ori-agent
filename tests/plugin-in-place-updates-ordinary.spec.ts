@@ -126,7 +126,7 @@ test.describe('ordinary plugin updates beside the in-place Home upgrade', () => 
     await row.locator('[data-list-action="switch"]').click();
     await expect(
       page.locator('.toast', {
-        hasText: `${HOME_PLUGIN} cannot switch to the plugin list's version while a Home uses it. Nothing was changed.`
+        hasText: `${HOME_PLUGIN} cannot switch to the plugin list's version while a Base uses it. Nothing was changed.`
       })
     ).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('dialog.home-package-upgrade')).toHaveCount(0);

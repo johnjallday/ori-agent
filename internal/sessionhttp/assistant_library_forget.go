@@ -38,7 +38,7 @@ func (h *Handler) CommitAssistantLibraryForget(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if !request.Confirm {
-		_ = orihttp.RespondBadRequest(w, "Confirm removal of this saved Home record and its sessions")
+		_ = orihttp.RespondBadRequest(w, "Confirm removal of this saved Base record and its sessions")
 		return
 	}
 	replay, err := h.assistantLibraryStore().CommitForget(scope, r.PathValue("entryID"), request.ReviewToken, request.IdempotencyKey)

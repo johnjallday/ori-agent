@@ -5741,7 +5741,7 @@ test('a linked folder that becomes the work folder and is set up is one plan und
     shelf.querySelector('.folder-agent-card__group-name').children[1].textContent,
     'Music Production Home'
   );
-  assert.equal(text(shelf, '.folder-agent-card__group-label'), 'New Home');
+  assert.equal(text(shelf, '.folder-agent-card__group-label'), 'New Base');
   assert.equal(
     shelf.querySelector('.folder-agent-card__shelf-folder').children[1].textContent,
     'Ori Music Demo'

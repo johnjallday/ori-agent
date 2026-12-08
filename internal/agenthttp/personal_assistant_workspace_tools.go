@@ -32,7 +32,7 @@ type panelToolRegistry struct {
 
 func (r *panelToolRegistry) Definitions() []llm.Tool {
 	tools := r.home.Definitions()
-	discovery := "Discover owned project and Home/group metadata with separate project/group totals. No content reads or permission grants."
+	discovery := "Discover owned project and Base/group metadata with separate project/group totals. No content reads or permission grants."
 	if r.turn != nil && r.turn.projection.Subject != nil {
 		// With a workspace pinned, the workspace listing is that workspace's
 		// own: for a Home or group, its projects; for a project, only itself,
@@ -44,10 +44,10 @@ func (r *panelToolRegistry) Definitions() []llm.Tool {
 		tools = slices.DeleteFunc(tools, func(tool llm.Tool) bool { return tool.Name == "home_workspaces" && !home })
 		for i := range tools {
 			if tools[i].Name == "home_workspaces" {
-				tools[i].Description = "List the projects in the current Home or group, the workspace this turn is about, with each one's status, agent count and open tasks. It does not list the rest of the app. Read-only."
+				tools[i].Description = "List the projects in the current Base or group, the workspace this turn is about, with each one's status, agent count and open tasks. It does not list the rest of the app. Read-only."
 			}
 		}
-		discovery = "List projects and Homes/groups across the whole app, beyond the current workspace, with separate totals. Use it only when the user asks about another workspace or about everything they have in Ori: the current workspace, and for a Home its own projects, are already in the overview. No content reads or permission grants."
+		discovery = "List projects and Bases/groups across the whole app, beyond the current workspace, with separate totals. Use it only when the user asks about another workspace or about everything they have in Ori: the current workspace, and for a Base its own projects, are already in the overview. No content reads or permission grants."
 	}
 	tools = append(tools, llm.Tool{Name: "assistant_workspace_discovery", Description: discovery, Parameters: map[string]any{"type": "object", "properties": map[string]any{}}})
 	return append(append(tools, r.readerDefinitions()...), r.fileReaderDefinitions()...)

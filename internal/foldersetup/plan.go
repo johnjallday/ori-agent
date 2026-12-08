@@ -89,7 +89,7 @@ type ProfileFacts struct {
 func profileLine(facts *ProfileFacts, createsHome bool) (personalassistant.FolderPlanLine, bool) {
 	title := strings.TrimSpace(facts.Title)
 	if title == "" {
-		title = "Home profile"
+		title = "Base profile"
 	}
 	main := lowerFirst(strings.TrimSpace(facts.MainLabel))
 	if main == "" {
@@ -108,7 +108,7 @@ func profileLine(facts *ProfileFacts, createsHome bool) (personalassistant.Folde
 	switch {
 	case mainApp == "" && len(facts.Apps) == 0:
 		return personalassistant.FolderPlanLine{Kind: personalassistant.FolderPlanProfile, Name: title,
-			Detail: "No " + main + " was found on this Mac. You can tell the Home later."}, false
+			Detail: "No " + main + " was found on this Mac. You can tell the Base later."}, false
 	case mainApp != "":
 		verb := " is your "
 		if facts.MainKept {
@@ -119,7 +119,7 @@ func profileLine(facts *ProfileFacts, createsHome bool) (personalassistant.Folde
 			detail = "Found " + joinAnd(facts.Apps) + ". " + detail
 		}
 	default:
-		detail = "Found " + joinAnd(facts.Apps) + ". Pick your " + main + " on the Home after setup."
+		detail = "Found " + joinAnd(facts.Apps) + ". Pick your " + main + " on the Base after setup."
 	}
 	switch {
 	case !reads:
@@ -171,7 +171,7 @@ func BuildPlan(facts PlanFacts) personalassistant.FolderSetupPlan {
 	if facts.Provider != nil {
 		line := pluginLine(personalassistant.FolderPlanProvider, "plugin", *facts.Provider)
 		if line.Detail == "" {
-			line.Detail = "It provides the Home this workspace belongs to."
+			line.Detail = "It provides the Base this workspace belongs to."
 		}
 		lines = append(lines, line)
 		intent.Provider, intent.ProviderPlugin, intent.ProviderVersion = facts.Provider.State, facts.Provider.PluginID, facts.Provider.Version
@@ -183,24 +183,24 @@ func BuildPlan(facts PlanFacts) personalassistant.FolderSetupPlan {
 		intent.HomeTemplate = facts.HomeTemplate
 		if facts.HomeExists {
 			if facts.HomeName != "" {
-				workspaceName += " as a separate project in Home “" + facts.HomeName + "”"
+				workspaceName += " as a separate project in Base “" + facts.HomeName + "”"
 			} else {
-				workspaceName += " in a Home whose name is not yet available"
+				workspaceName += " in a Base whose name is not yet available"
 			}
 		} else {
 			intent.CreatesHome = true
-			homeLine := "Creates the Home this workspace belongs to"
+			homeLine := "Creates the Base this workspace belongs to"
 			if facts.HomeName != "" {
-				homeLine = "Creates Home “" + facts.HomeName + "”"
+				homeLine = "Creates Base “" + facts.HomeName + "”"
 			}
 			lines = append(lines, personalassistant.FolderPlanLine{
 				Kind: personalassistant.FolderPlanHome, Name: homeLine,
 				Detail: "Your later projects of this kind join it.",
 			})
 			if facts.HomeName != "" {
-				workspaceName += " as a separate project in new Home “" + facts.HomeName + "”"
+				workspaceName += " as a separate project in new Base “" + facts.HomeName + "”"
 			} else {
-				workspaceName += " in that Home"
+				workspaceName += " in that Base"
 			}
 		}
 	}
@@ -219,7 +219,7 @@ func BuildPlan(facts PlanFacts) personalassistant.FolderSetupPlan {
 	if facts.Grouped {
 		// D9: in a Home the project assistant is hired once and shared, and this
 		// Set up is the consent that covers the later projects too.
-		later := "the later " + pluralLabel(facts.BlueprintLabel) + " you open in this Home"
+		later := "the later " + pluralLabel(facts.BlueprintLabel) + " you open in this Base"
 		agents.Detail = "Its assistant is shared: the same one joins " + later + "."
 		if facts.SharingOff {
 			agents.Detail = "Its assistant is shared, and this turns adding it to " + later + " back on."
@@ -330,7 +330,7 @@ func BuildPortfolioPlan(facts PortfolioFacts) personalassistant.FolderSetupPlan 
 	intent := personalassistant.FolderSetupIntent{Portfolio: true, Placement: "grouped", HomeTemplate: facts.HomeTemplate}
 	provider := pluginLine(personalassistant.FolderPlanProvider, "plugin", facts.Provider)
 	if provider.Detail == pluginDetailReady || provider.Detail == "" {
-		provider.Detail = "It provides the Home these projects are listed in."
+		provider.Detail = "It provides the Base these projects are listed in."
 	}
 	lines := []personalassistant.FolderPlanLine{provider}
 	intent.Provider, intent.ProviderPlugin, intent.ProviderVersion = facts.Provider.State, facts.Provider.PluginID, facts.Provider.Version
@@ -353,7 +353,7 @@ func BuildPortfolioPlan(facts PortfolioFacts) personalassistant.FolderSetupPlan 
 	if !facts.HomeExists || !facts.HomeStaffed {
 		intent.StaffsHome = true
 		lines = append(lines, personalassistant.FolderPlanLine{
-			Kind: personalassistant.FolderPlanAgents, Name: "Adds the agents the Home requires",
+			Kind: personalassistant.FolderPlanAgents, Name: "Adds the agents the Base requires",
 			Detail: "They keep track of the whole collection.",
 		})
 	}
@@ -396,7 +396,7 @@ func BuildPortfolioPlan(facts PortfolioFacts) personalassistant.FolderSetupPlan 
 			if name := strings.TrimSpace(facts.AssistantName); name != "" {
 				assistant = "Your " + name
 			}
-			detail := "File-only: Ori does not control " + facts.AppName + ". You can turn this off on the Home."
+			detail := "File-only: Ori does not control " + facts.AppName + ". You can turn this off on the Base."
 			if facts.Sharing == SharingOff {
 				detail = "This turns it back on. File-only: Ori does not control " + facts.AppName + "."
 			}
@@ -408,7 +408,7 @@ func BuildPortfolioPlan(facts PortfolioFacts) personalassistant.FolderSetupPlan 
 	} else {
 		lines = append(lines, personalassistant.FolderPlanLine{
 			Kind: personalassistant.FolderPlanSongs, Name: "No workspace or agent is made for these projects",
-			Detail: "They are listed in the Home only.",
+			Detail: "They are listed in the Base only.",
 		})
 	}
 	plan := personalassistant.NewFolderSetupPlan(lines)
@@ -443,7 +443,7 @@ type HandoffFacts struct {
 
 // HandoffOpenDetail says where the Home's manager takes it from: in the Home,
 // where the user decides whether to open the song and hire its assistant.
-const HandoffOpenDetail = "In the Home, you choose whether to open it and hire its assistant."
+const HandoffOpenDetail = "In the Base, you choose whether to open it and hire its assistant."
 
 // BuildHandoffPlan lists every consequence of a single song's setup, for a
 // song whose Home lists its projects. The assistant's Set up does the first
@@ -465,7 +465,7 @@ func BuildHandoffPlan(facts HandoffFacts) personalassistant.FolderSetupPlan {
 	lines := []personalassistant.FolderPlanLine{pluginLine(personalassistant.FolderPlanIntegration, "integration", song.Integration)}
 	provider := pluginLine(personalassistant.FolderPlanProvider, "plugin", home.Provider)
 	if provider.Detail == "" {
-		provider.Detail = "It provides the Home this workspace belongs to."
+		provider.Detail = "It provides the Base this workspace belongs to."
 	}
 	lines = append(lines, provider)
 	if !home.HomeExists {
@@ -478,7 +478,7 @@ func BuildHandoffPlan(facts HandoffFacts) personalassistant.FolderSetupPlan {
 	if !home.HomeExists || !home.HomeStaffed {
 		intent.StaffsHome = true
 		lines = append(lines, personalassistant.FolderPlanLine{
-			Kind: personalassistant.FolderPlanAgents, Name: "Adds the agents the Home requires",
+			Kind: personalassistant.FolderPlanAgents, Name: "Adds the agents the Base requires",
 			Detail: manager + " keeps track of the whole collection.",
 		})
 	}
@@ -496,12 +496,12 @@ func BuildHandoffPlan(facts HandoffFacts) personalassistant.FolderSetupPlan {
 		library = libraryDetailSongDetails(home.AppName)
 	}
 	lines = append(lines,
-		personalassistant.FolderPlanLine{Kind: personalassistant.FolderPlanLibrary, Name: "Lists " + facts.SongName + " in the Home's library", Detail: library},
+		personalassistant.FolderPlanLine{Kind: personalassistant.FolderPlanLibrary, Name: "Lists " + facts.SongName + " in the Base's library", Detail: library},
 		personalassistant.FolderPlanLine{Kind: personalassistant.FolderPlanHandoff, Name: "Your " + manager + " then suggests opening " + facts.SongName, Detail: HandoffOpenDetail},
 	)
-	where := " as a separate project in new Home “" + home.HomeName + "”"
+	where := " as a separate project in new Base “" + home.HomeName + "”"
 	if home.HomeExists {
-		where = " as a separate project in Home “" + home.HomeName + "”"
+		where = " as a separate project in Base “" + home.HomeName + "”"
 	}
 	mode := personalassistant.FolderPlanLine{Kind: personalassistant.FolderPlanMode, Name: "Uses File-only mode"}
 	if song.AppInstalled {
@@ -514,7 +514,7 @@ func BuildHandoffPlan(facts HandoffFacts) personalassistant.FolderSetupPlan {
 	}
 	// D9: the project assistant is hired once and shared, and this Set up is
 	// the consent that covers the later songs too.
-	later := "the later " + pluralLabel(song.BlueprintLabel) + " you open in this Home"
+	later := "the later " + pluralLabel(song.BlueprintLabel) + " you open in this Base"
 	agents := personalassistant.FolderPlanLine{Kind: personalassistant.FolderPlanAgents, Name: "Adds the agents this blueprint requires",
 		Detail: "Its assistant is shared: the same one joins " + later + "."}
 	if home.Sharing == SharingOff {

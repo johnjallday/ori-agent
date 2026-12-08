@@ -9,7 +9,7 @@ import (
 // ErrHomeUpgradeNotGuidanceOnly refuses a newer Home declaration that changes
 // anything but role prompts. Such a release is a different Home, not an
 // upgrade an existing Home can be moved onto.
-var ErrHomeUpgradeNotGuidanceOnly = errors.New("the newer Home declaration changes more than role prompts")
+var ErrHomeUpgradeNotGuidanceOnly = errors.New("the newer Base declaration changes more than role prompts")
 
 // HomeRolePromptChange is one Home role whose system prompt differs between
 // the installed and the newer release.

@@ -43,7 +43,7 @@ func TestFolderAgentAssistant_ConfirmedFaceAndExistingFace(t *testing.T) {
 	rec.HireFaces[name] = types.NewAgentAppearance()
 	name, stopped = b.hireFolderAgentAssistant(t.Context(), rec, run, true, setLine)
 	profile, _ = b.st.GetAgent(plan.Name)
-	if stopped != nil || name != "" || progress != "Already in your Home" || profile.Appearance.CharacterCatalogID() != appearance.CharacterCatalogID() {
+	if stopped != nil || name != "" || progress != "Already in your Base" || profile.Appearance.CharacterCatalogID() != appearance.CharacterCatalogID() {
 		t.Fatalf("existing assistant changed: %q %+v %q %+v", name, stopped, progress, profile.Appearance)
 	}
 }

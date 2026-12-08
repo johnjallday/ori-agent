@@ -19,7 +19,7 @@ func ReceiptSummary(profile *workspace.HomeProfile) (title, detail string, ok bo
 	}
 	title = strings.TrimSpace(profile.DeclaredBy.Title)
 	if title == "" {
-		title = "Home profile"
+		title = "Base profile"
 	}
 	visible := profile.VisibleApps()
 	if len(visible) == 0 {

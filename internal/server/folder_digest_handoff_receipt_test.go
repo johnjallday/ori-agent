@@ -17,7 +17,7 @@ import (
 // assistant on it, and its first task.
 func TestHandoffReceipts_ReadTheSongsSetupBackInOrder(t *testing.T) {
 	fixture := newFolderLinkerFixture(t)
-	fixture.seed(t, "home-1", "Music-Production-Home", "", session.WorkspaceKindGroup)
+	fixture.seed(t, "home-1", "Music-Production-Base", "", session.WorkspaceKindGroup)
 	fixture.seed(t, "song-1", "Album-5", "", session.WorkspaceKindWorkspace)
 	primary := workspace.NewSyncStore(session.NewWorkspaceStoreAdapter(fixture.sessions), fixture.files)
 	if err := primary.Update("home-1", func(home *workspace.Workspace) error {
@@ -53,11 +53,11 @@ func TestHandoffReceipts_ReadTheSongsSetupBackInOrder(t *testing.T) {
 		got = append(got, row.Kind+": "+row.Name+" — "+row.Detail)
 	}
 	want := []string{
-		"home: Music-Production-Home — created",
+		"home: Music-Production-Base — created",
 		"agent: Music Portfolio Manager — Music Portfolio Manager, added",
-		"library: Album-5 listed in the Home's library — names and project files only",
+		"library: Album-5 listed in the Base's library — names and project files only",
 		"workspace: Album-5 — Reaper Song workspace, opened by your Music Portfolio Manager",
-		"agent: REAPER Assistant — added, shared with the songs you open in this Home",
+		"agent: REAPER Assistant — added, shared with the songs you open in this Base",
 		"task: Summarize Album-5 — ready to start",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
@@ -104,12 +104,12 @@ func TestHandoffReceipts_ReadTheSongsSetupBackInOrder(t *testing.T) {
 	// the shared assistant joined.
 	rows, err = receipts.Receipt(t.Context(), "home-1", foldersetup.PortfolioReceiptFacts{Opened: &foldersetup.OpenOutcome{
 		EntryID: "entry-5", WorkspaceID: "song-1", Created: true, Staffing: "joined", AgentName: "REAPER Assistant", FirstTask: true}})
-	if err != nil || rows[0].Detail != "your Home" || rows[1].Detail != "Music Portfolio Manager, already there" ||
-		rows[4].Detail != "joined, shared with the songs you open in this Home" {
+	if err != nil || rows[0].Detail != "your Base" || rows[1].Detail != "Music Portfolio Manager, already there" ||
+		rows[4].Detail != "joined, shared with the songs you open in this Base" {
 		t.Fatalf("second song receipt = %+v %v", rows, err)
 	}
 	// A song that is not the Home's child is no receipt.
 	if _, err := receipts.Receipt(t.Context(), "home-1", foldersetup.PortfolioReceiptFacts{Opened: &foldersetup.OpenOutcome{WorkspaceID: "home-1"}}); err == nil {
-		t.Fatal("a receipt named a workspace that is not the Home's song")
+		t.Fatal("a receipt named a workspace that is not the Base's song")
 	}
 }

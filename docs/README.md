@@ -49,7 +49,7 @@ This directory contains detailed documentation for Ori Agent.
 - [Setup Quests for Your Project Templates](./user-setup-quests.md) - Attach a saved setup guide
   to a project template you own
 - [Ori's REAPER Integration](./reaper-integration.md) - The optional REAPER contribution, Music
-  Production Home, project roles and Sample Library
+  Production Base, project roles and Sample Library
 - [Backup & Recovery](./backup-and-recovery.md) - Observing an external backup application's
   metadata and guiding recovery
 - [File Curator Guidance](./file-curator-guidance.md) - Filing's optional Curator: what it
@@ -136,14 +136,14 @@ This directory contains detailed documentation for Ori Agent.
 - [Workspace Arrangement](./architecture/workspace-arrangement.md) - Workspace arrangement v1:
   the bounded core for proposing, reviewing and applying an arrangement into collections and groups
 - [Group Templates](./architecture/group-templates.md) - Group Templates v1: Create Group creates
-  or reuses one exact Assistant Program Home
+  or reuses one exact Assistant Program Base
 - [Template Group Requirements](./architecture/template-group-requirements.md) - Whether a
-  template's project is standalone or belongs in an Assistant Program Home
+  template's project is standalone or belongs in an Assistant Program Base
 - [Independent Program Homes](./architecture/independent-program-homes.md) - Separating a reusable
-  Assistant Program Home from the project integration that attaches teams to it
+  Assistant Program Base from the project integration that attaches teams to it
 - [Project Library](./architecture/project-library.md) - Implementation evidence and contract for
-  a Home's project library: roots, scans and portfolio authority
-- [Home Sheet](./architecture/home-sheet.md) - Contract for a Home's sheet: the manager's reading of
+  a Base's project library: roots, scans and portfolio authority
+- [Home Sheet](./architecture/home-sheet.md) - Contract for a Base's sheet: the manager's reading of
   a fed folder, and the fill it asks an app plugin's assistant for
 
 #### Setup & onboarding
@@ -161,7 +161,7 @@ This directory contains detailed documentation for Ori Agent.
 - [Filing Creation Flow](./architecture/file-janitor-creation-flow.md) - Reviewed Filing
   creation and preparation from an attached folder
 - [Music Setup Onboarding](./architecture/music-setup-onboarding.md) - State and consent contract
-  for the Music Production Home onboarding journey
+  for the Music Production Base onboarding journey
 - [Blueprint Intake](./architecture/blueprint-intake.md) - Setup step kinds, Create Workspace
   inputs, bundled skills, reviewed record application and re-intake automation
 

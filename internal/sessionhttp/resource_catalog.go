@@ -190,7 +190,7 @@ func respondCatalogError(w http.ResponseWriter, err error) {
 		_ = orihttp.RespondBadRequest(w, "The catalog request is invalid")
 		return
 	case errors.Is(err, resourcecatalog.ErrDetached):
-		code, status, message = "not_attached", http.StatusConflict, "This workspace is no longer attached to its Home; its saved catalog is read-only."
+		code, status, message = "not_attached", http.StatusConflict, "This workspace is no longer attached to its Base; its saved catalog is read-only."
 	case errors.Is(err, resourcecatalog.ErrProviderUnavailable):
 		code, status, message = "provider_unavailable", http.StatusConflict, "The plugin that serves this catalog is unavailable. What was saved stays readable."
 	case errors.Is(err, resourcecatalog.ErrScopeReviewRequired):

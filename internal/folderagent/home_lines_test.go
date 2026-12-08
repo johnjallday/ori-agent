@@ -62,31 +62,31 @@ func TestHomeLines_OneLinePerActionForEveryHomeState(t *testing.T) {
 		facts *folderlook.HomeFacts
 		head  []string
 	}{{
-		name:  "no provider, no Home: install, create, roles named as they are hired",
+		name:  "no provider, no Base: install, create, roles named as they are hired",
 		facts: &folderlook.HomeFacts{ProviderName: "Music Project Management", ProviderVersion: "0.5.0"},
 		head: []string{
 			"provider: Installs Music Project Management",
 			"home: Creates your Music Production Home",
-			"hire: Fills the Home's roles",
+			"hire: Fills the Base's roles",
 		},
 	}, {
-		name:  "provider present, no Home",
+		name:  "provider present, no Base",
 		facts: &folderlook.HomeFacts{ProviderName: "Music Project Management", ProviderVersion: "0.5.0", ProviderReady: true},
 		head: []string{
 			"home: Creates your Music Production Home",
-			"hire: Fills the Home's roles",
+			"hire: Fills the Base's roles",
 		},
 	}, {
-		name: "Home exists with every role filled",
+		name: "Base exists with every role filled",
 		facts: &folderlook.HomeFacts{ProviderName: "Music Project Management", ProviderReady: true, HomeExists: true,
 			RolesKnown: true},
 	}, {
-		name: "Home exists with roles partly filled",
+		name: "Base exists with roles partly filled",
 		facts: &folderlook.HomeFacts{ProviderName: "Music Project Management", ProviderReady: true, HomeExists: true,
 			RolesKnown: true, MissingRoles: []string{"Portfolio Manager", "Library Manager"}},
 		head: []string{"hire: Hires Portfolio Manager", "hire: Hires Library Manager"},
 	}, {
-		name: "Home exists, provider needs an update",
+		name: "Base exists, provider needs an update",
 		facts: &folderlook.HomeFacts{ProviderName: "Music Project Management", ProviderVersion: "0.6.0", HomeExists: true,
 			RolesKnown: true},
 		head: []string{"provider: Installs Music Project Management"},

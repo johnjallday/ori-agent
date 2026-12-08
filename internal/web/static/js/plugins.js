@@ -811,7 +811,7 @@
     // that also declares a page gets the page's own row after it.
     const tree = dashboard.fileTree
       ? '<div class="small mt-2 plugin-dashboard-disclosure" data-plugin-dashboard data-plugin-file-tree>' +
-        '<div class="fw-semibold">Adds columns to the Files tab on its Home: ' +
+        '<div class="fw-semibold">Adds columns to the Files tab on its Base: ' +
         esc(dashboard.fileTree.columns.join(', ')) +
         '</div>' +
         '<div class="text-muted">' +
@@ -1192,7 +1192,7 @@
         if (fromList) {
           notify(
             name +
-              " cannot switch to the plugin list's version while a Home uses it. Nothing was changed.",
+              " cannot switch to the plugin list's version while a Base uses it. Nothing was changed.",
             'warning'
           );
         } else if (attempt === updateAttempt) {

@@ -10,6 +10,8 @@ group, and the owner confirms. The manager asks the app plugin's assistant to
 fill in what is inside the files. Ori resolves the files, checks every value
 and saves it.
 
+> In Ori's interface this kind of workspace is called a **Base** ("Music Production Base"). Keys, routes, code and stored data still call it `home` (`assistant_program_homes`, `home_sheet_v1`), and so does this document where it names them.
+
 Ori's parts are generic. They name no application, file extension, column or
 noun for a project. The sections "The Music package" and "The REAPER plugin"
 are the two packages' halves of the contract and the only place their names

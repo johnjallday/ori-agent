@@ -122,7 +122,7 @@ func (s *Service) templatesReadable(home *workspace.Workspace, declared Declared
 	case TemplatesUnsupported, TemplatesPluginMissing, TemplatesUpdatePlugin:
 		return TemplatesApp{}, ErrOperationUnavailable
 	case TemplatesDetectFirst, TemplatesOtherApp:
-		return TemplatesApp{}, fmt.Errorf("%w: templates cannot be read for this Home's applications", ErrInvalid)
+		return TemplatesApp{}, fmt.Errorf("%w: templates cannot be read for this Base's applications", ErrInvalid)
 	}
 	return app, nil
 }
@@ -214,7 +214,7 @@ func (s *Service) TemplatesCommit(ctx context.Context, ownerID, homeID, requestI
 		return View{}, err
 	}
 	if strings.TrimSpace(reviewID) == "" || reviewID != templatesReviewID(home.ID, app, profile) {
-		return View{}, fmt.Errorf("%w: the templates review no longer describes this Home", ErrChanged)
+		return View{}, fmt.Errorf("%w: the templates review no longer describes this Base", ErrChanged)
 	}
 	facts, readErr := s.readFacts(ctx, home, app, true)
 	if errors.Is(readErr, ErrOperationUnavailable) {

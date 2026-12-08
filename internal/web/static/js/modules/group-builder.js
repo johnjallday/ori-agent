@@ -257,7 +257,7 @@ export function openGroupBuilder({ journey = null, onJourneyChange, onClose } = 
   if (status === 'busy')
     throw new Error('Group setup is already in progress. Check setup status first.');
   if (status === 'provider') {
-    throw new Error('Install the plugin that provides this Home, then check again.');
+    throw new Error('Install the plugin that provides this Base, then check again.');
   }
   if (status === 'unavailable') {
     throw new Error(

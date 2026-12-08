@@ -139,7 +139,7 @@ func TestSplitGroupReadExplainsTheProviderThenBuildsAndReusesTheHome(t *testing.
 	if !validCanonicalRead(specialist.SetupStepProjectConnect, missing) {
 		t.Fatal("the registry would refuse the missing-provider read")
 	}
-	if safeGuidance[ReasonHomeProviderMissing] != "Install the plugin that provides this Home, then check again." {
+	if safeGuidance[ReasonHomeProviderMissing] != "Install the plugin that provides this Base, then check again." {
 		t.Fatalf("guidance = %q", safeGuidance[ReasonHomeProviderMissing])
 	}
 	encoded, _ := json.Marshal(missing.HomeProvider)
@@ -169,11 +169,11 @@ func TestSplitGroupReadExplainsTheProviderThenBuildsAndReusesTheHome(t *testing.
 	existing, err := adapter.Read(context.Background(), scope)
 	if err != nil || existing.Preparation == nil || !existing.Preparation.Exists || existing.Preparation.HomeID != result.HomeWorkspaceID ||
 		!adapter.ConsequenceObserved(ActionCreateGroup, existing) {
-		t.Fatalf("existing Home read = %+v err=%v", existing, err)
+		t.Fatalf("existing Base read = %+v err=%v", existing, err)
 	}
 	for _, action := range existing.AvailableActions {
 		if action == ActionReviewCreateGroup {
-			t.Fatal("an existing Home still offered Build Group")
+			t.Fatal("an existing Base still offered Build Group")
 		}
 	}
 	if source.calls != 1 {

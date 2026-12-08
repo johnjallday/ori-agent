@@ -227,7 +227,7 @@ test('the plugin row lists the Files columns and the tab when a plugin declares 
     return list.innerHTML;
   };
   const columns =
-    /data-plugin-file-tree>.*Adds columns to the Files tab on its Home: Last saved, &lt;b>Tempo.*Ori draws it\./s;
+    /data-plugin-file-tree>.*Adds columns to the Files tab on its Base: Last saved, &lt;b>Tempo.*Ori draws it\./s;
   const tab =
     /data-plugin-page>.*Adds a full-page tab: “Songs”.*Reads from the workspace it is opened in.*Projects<\/span> — each project’s name/s;
 
@@ -253,11 +253,11 @@ test('the plugin row lists the Files columns and the tab when a plugin declares 
   // it reads, as text, with the sentence that the page changes nothing.
   const asking = await row({
     ...page,
-    screens: [{ id: 'home.project', label: 'A <b>project', detail: 'on a Home' }]
+    screens: [{ id: 'home.project', label: 'A <b>project', detail: 'on a Base' }]
   });
   assert.match(
     asking,
-    /Projects<\/span> — each project’s name.*Can ask Ori to show.*data-plugin-dashboard-screens>.*A &lt;b>project<\/span> — on a Home.*The page changes nothing\./s
+    /Projects<\/span> — each project’s name.*Can ask Ori to show.*data-plugin-dashboard-screens>.*A &lt;b>project<\/span> — on a Base.*The page changes nothing\./s
   );
 });
 

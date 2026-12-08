@@ -7,8 +7,10 @@ verified private service behind Ori's host broker. This is not a return of the
 old gRPC plugin system. Portable MCP/skill components use Ori's existing
 registries; Workspace Surfaces use the constrained v1 protocol documented below.
 
+> In Ori's interface this kind of workspace is called a **Base** ("Music Production Base"). Keys, routes, code and stored data still call it `home` (`assistant_program_homes`, `home_sheet_v1`), and so do the titles of the architecture documents this page links to.
+
 For the user-facing distinction between Ori's REAPER integration, File-only and
-optional live control, authorized project folders, scoped Home/project roles,
+optional live control, authorized project folders, scoped Base/project roles,
 and the optional Sample Library, see [Ori's REAPER integration](reaper-integration.md).
 
 ## Installing a plugin
@@ -156,8 +158,8 @@ can never be applied after the plugin has moved on. The response always
 carries the freshly re-derived readiness and, on success, the blueprint's
 current qualified ID.
 
-A split project blueprint also depends on the plugin that provides the Home
-its project joins. When that plugin is a reviewed Home provider (see
+A split project blueprint also depends on the plugin that provides the Base
+its project joins. When that plugin is a reviewed Base provider (see
 [Independent Program Homes §5.1](architecture/independent-program-homes.md#51-reviewed-home-providers)),
 the readiness card names it and offers **Install &lt;name&gt;…**. The
 blueprint names only the provider; the source is the newest reviewed release
@@ -293,8 +295,8 @@ The Ori manifest's top-level fields are:
 - `project_facts`: retired; still decoded, never called (see
   [Reading project files](#reading-project-files-project_facts));
 - `sheet_fill`: optional; names one `read_only` operation that fills the columns
-  of a Home's sheet from the project files of the formats it lists, requiring
-  `home_sheet_v1` (see [Filling a Home's sheet](#filling-a-homes-sheet-sheet_fill));
+  of a Base's sheet from the project files of the formats it lists, requiring
+  `home_sheet_v1` (see [Filling a Base's sheet](#filling-a-bases-sheet-sheet_fill));
   and
 - `setup_quests`: optional bounded pre-workspace setup declarations, requiring `setup_quests_v2`. Each is a four-step `project_setup` quest; `setup_quests_v1` and its five-step layout are retired, so a manifest requiring v1 is refused.
 
@@ -343,12 +345,12 @@ surface. Output is schema/size checked and sanitized again before returning.
 ### Reading project files (`project_facts`)
 
 Retired. A plugin that declares it still loads and everything else it does still
-works, but Ori never calls the operation it names: the Home says "Update <plugin> to
+works, but Ori never calls the operation it names: the Base says "Update <plugin> to
 read songs". Declare `sheet_fill` instead.
 
-### Filling a Home's sheet (`sheet_fill`)
+### Filling a Base's sheet (`sheet_fill`)
 
-A Home package may declare a sheet: a closed list of columns, each with an ID, a
+A Base package may declare a sheet: a closed list of columns, each with an ID, a
 type, limits and the consent group it belongs to (`project_sheet`). An app plugin
 declares that it fills some of them for its formats. This replaced
 `project_facts`.
@@ -365,14 +367,14 @@ declares that it fills some of them for its formats. This replaced
 
 The operation is `read_only`, has no scopes, uses the `long` timeout class and
 allows at least 32768 bytes of output. `skill` is packaged with the plugin and
-listed on the role the Home's recorded assistant holds; it is what the assistant
+listed on the role the Base's recorded assistant holds; it is what the assistant
 is told when it works. Ori sends up to 8 files a call (64 MiB of listed size),
 each by absolute path with its listed size, and the column IDs the owner's
 consent covers. The plugin answers per file with `read` and its cells, or
 `too_large`, `unreadable` or `failed`. It opens only the given files, without
 following links, as regular files of the given size, and writes nothing. Ori
 re-checks each file around the call and each cell against its declared type and
-limits, and keeps only that. A fill starts only when the Home's manager or its
+limits, and keeps only that. A fill starts only when the Base's manager or its
 owner asks for one. Only a plugin on Ori's reviewed list is called. The contract
 is in [home-sheet.md](architecture/home-sheet.md).
 
@@ -532,29 +534,29 @@ which repeats the canonical folder-backed runtime grant check before each
 operation and does not expose arbitrary localhost shell access or the private
 plugin service wholesale.
 
-## Independent Assistant Program Homes
+## Independent Assistant Program Bases
 
 A contribution that requires `independent_program_homes_v1` may declare a
-plugin-level, Home-only Assistant Program. A separate plugin blueprint may declare
-its project-only team and an exact Home provider/program/version range. Grouped
-creation is allowed only when the Home declaration reciprocally authorizes that
+plugin-level, Base-only Assistant Program. A separate plugin blueprint may declare
+its project-only team and an exact Base provider/program/version range. Grouped
+creation is allowed only when the Base declaration reciprocally authorizes that
 exact project provider, blueprint and project-team version. Ori binds review and
 creation provenance to both installed generations, component fingerprints and
 declaration digests. Matching display names never establish ownership or membership.
 
-Home creation, role staffing, project creation, connection and grants remain
+Base creation, role staffing, project creation, connection and grants remain
 separate reviewed consequences. Catalog and availability reads do not install a
-companion, create or adopt a Home, staff an agent, revive a grant, or rewrite
+companion, create or adopt a Base, staff an agent, revive a grant, or rewrite
 persisted availability state. A declared
-schema-2 standalone composition remains Home-free and uses only the project-owned
-roles; a missing Home provider may block grouped creation without blocking that
+schema-2 standalone composition remains Base-free and uses only the project-owned
+roles; a missing Base provider may block grouped creation without blocking that
 explicit standalone path.
 
 Provider availability is scoped. Disabling the project provider does not disable
-independent Home management, and disabling the Home provider does not erase
+independent Base management, and disabling the Base provider does not erase
 project-local data or file-only behavior. Existing combined Assistant Program
 schema-1/2 records keep their original provider identity. Ori does not transfer or
-migrate them into an independent same-named Home.
+migrate them into an independent same-named Base.
 
 See [Independent Assistant Program Homes](architecture/independent-program-homes.md)
 for the full schema, lifecycle and release-order contract.

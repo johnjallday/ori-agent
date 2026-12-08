@@ -338,7 +338,7 @@ func RequiredCandidates(facts foldermap.Facts, ready Readiness) []Candidate {
 		p := facts.Portfolio
 		home := p.HomeName
 		if home == "" {
-			home = "its Home"
+			home = "its Base"
 		}
 		c := Candidate{
 			ID: "home:" + p.HomeProviderKey, Kind: KindHomeProvider, Name: home, Source: SourceTable,

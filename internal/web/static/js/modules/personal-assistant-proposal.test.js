@@ -45,7 +45,7 @@ test('library recommendation describes observed folders and actual listing effec
   structure.recommendation.destination = { state: 'unknown', readiness: 'destination_ambiguous' };
   view = proposalView(structureOption(structure));
   assert.doesNotMatch(view.description, /new/);
-  assert.match(view.notes.join(' '), /More than one Home/);
+  assert.match(view.notes.join(' '), /More than one Base/);
 });
 test('proposal kind and effects use closed host fields, never type prose/names/counts', () => {
   assert.equal(
