@@ -26,6 +26,25 @@ func (a *skillResolverAdapter) ResolveSkillsByNames(names []string) ([]workspace
 	return out, unresolved, nil
 }
 
+// ResolvePluginSkillsByNames resolves from installed plugins only, with the
+// packaged-source conflict rules a plugin-contributed role's grant applies.
+func (a *skillResolverAdapter) ResolvePluginSkillsByNames(names []string) ([]workspace.ResolvedSkill, []string, error) {
+	var out []workspace.ResolvedSkill
+	var unresolved []string
+	for _, name := range names {
+		skill, found, err := a.manager.ResolvePluginSkillByName(name)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !found || skill == nil {
+			unresolved = append(unresolved, name)
+			continue
+		}
+		out = append(out, skillToResolvedSkill(*skill))
+	}
+	return out, unresolved, nil
+}
+
 func (a *skillResolverAdapter) ListEnabledAgentSkills(agentName string) ([]workspace.ResolvedSkill, error) {
 	enabled, err := a.manager.ListEnabledSkillsWithPrompts(agentName)
 	if err != nil {

@@ -852,6 +852,9 @@ func (a *AssistantStaffingAdapter) StaffRolesFromReviewedWorkspaceSetup(ctx cont
 // nothing, deletes no definition, and is immediately reversible has nothing to
 // disclose. It still respects the same binding-revision discipline as Commit,
 // so a concurrent staffing cannot be silently overwritten.
+//
+// An equipped role (EquipHomeRole) is the exception to removing the instance:
+// its holder was on the Home before the role, so it stays, put back as it was.
 func (a *AssistantStaffingAdapter) UnstaffRoleFromWorkspace(_ context.Context, workspaceID, roleID string) error {
 	roleID = strings.ToLower(strings.TrimSpace(roleID))
 	if roleID == "" {
@@ -898,12 +901,27 @@ func (a *AssistantStaffingAdapter) UnstaffRoleFromWorkspace(_ context.Context, w
 		if removedID == "" {
 			return workspace.ErrAssistantBindingInvalid
 		}
+		// An equipped role (base-lead-is-your-manager) was taken on top of an
+		// attachment that was already here: its holder stays, put back as it
+		// was, and only the role leaves it.
+		var equipped *workspace.AssistantEquippedRole
+		if targetScope == workspace.AssistantRoleScopeHome {
+			if record, ok := workspace.EquippedRecord(current.GetAssistantProgramState(), roleID); ok {
+				if record.AgentInstanceID != removedID || !strings.EqualFold(record.AgentName, removedName) {
+					return workspace.ErrAssistantBindingInvalid
+				}
+				equipped = &record
+			}
+		}
 		instances := make([]workspace.AgentInstance, 0, len(current.GetAgentInstances()))
 		for _, instance := range current.GetAgentInstances() {
-			if instance.ID == removedID {
+			if instance.ID == removedID && equipped == nil {
 				continue
 			}
 			instances = append(instances, instance)
+		}
+		if equipped != nil && !unequipSeat(instances, *equipped) {
+			return workspace.ErrAssistantBindingInvalid
 		}
 		current.AgentInstances = instances
 		set.StateRevision++
@@ -914,11 +932,24 @@ func (a *AssistantStaffingAdapter) UnstaffRoleFromWorkspace(_ context.Context, w
 			if strings.EqualFold(programState.PrimaryName, removedName) {
 				programState.PrimaryName = ""
 			}
+			if equipped != nil {
+				records := make([]workspace.AssistantEquippedRole, 0, len(programState.HomeEquipped))
+				for _, record := range programState.HomeEquipped {
+					if record.RoleID != roleID {
+						records = append(records, record)
+					}
+				}
+				programState.HomeEquipped = records
+			}
 			current.SetAssistantProgramState(programState)
 		} else {
 			currentLink := current.GetAssistantProjectLink()
 			currentLink.ProjectBindings = set
 			current.SetAssistantProjectLink(currentLink)
+		}
+		if equipped != nil {
+			// Still on the team as itself, so still the workspace's way in.
+			return nil
 		}
 		// The entry agent moves to whoever is still filling a role, so a
 		// workspace with agents left in it is never dead (D3).

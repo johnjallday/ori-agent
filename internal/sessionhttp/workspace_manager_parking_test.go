@@ -123,6 +123,24 @@ func (env *parkingEnv) hasAgent(name string) bool {
 	return ok
 }
 
+// A Base's own manager that took the lead (base-lead-is-your-manager) keeps
+// the "created" seat it had, so it is still the Base's own: it goes to the
+// Trash with the Base. A manager that was assigned stays the user's.
+func TestOwnManagerCandidatesKeepAnEquippedManager(t *testing.T) {
+	roster := func(source string) []rosterEntry {
+		return []rosterEntry{{Name: "Music Production Manager", RoleSource: source}, {Name: "Mix Engineer", RoleSource: agentworkspace.RoleSourceCreated}}
+	}
+	got := ownManagerCandidates("Music Production Manager", roster(agentworkspace.RoleSourceCreated))
+	if len(got) == 0 || got[0] != "Music Production Manager" {
+		t.Fatalf("candidates = %v", got)
+	}
+	for _, name := range ownManagerCandidates("Music Production Manager", roster(agentworkspace.RoleSourceAssigned)) {
+		if name == "Music Production Manager" {
+			t.Fatal("an assigned manager became the Base's own")
+		}
+	}
+}
+
 func TestTrashParksTheOwnManagerAndUndoReturnsIt(t *testing.T) {
 	env := newParkingEnv(t)
 	id := env.workspaceWithManager(t, "Portfolio", "Portfolio Manager")

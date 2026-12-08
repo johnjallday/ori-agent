@@ -1341,6 +1341,12 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	if standing := h.workspaceStandingPrompt(normalizedRouteContext); standing != "" {
 		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + standing)
 	}
+	// A Base role the agent holds on top of its own instructions (the
+	// workspace's manager leading the Base it became) reaches every turn here,
+	// as a hired holder's own instructions do: nothing above suppresses it.
+	if role := h.equippedRolePrompt(normalizedRouteContext); role != "" {
+		toolRuntimeSystemPrompt = strings.TrimSpace(toolRuntimeSystemPrompt + "\n\n" + role)
+	}
 	providerName, providerErr := resolveChatProviderName(current, ag, h.llmFactory)
 	if providerErr != nil {
 		writeJSONResponse(w, attachRouteMetadata(map[string]any{

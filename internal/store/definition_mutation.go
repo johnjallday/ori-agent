@@ -71,6 +71,22 @@ func MutateDefinition(st Store, name string, mutate func(draft *agent.Agent) err
 
 var fallbackMutationMu sync.Mutex
 
+// errDefinitionProbe ends CheckDefinitionCurrent's mutation without a write.
+var errDefinitionProbe = errors.New("definition freshness probe")
+
+// CheckDefinitionCurrent reports whether name's definition file is the one Ori
+// last read or wrote, and writes nothing. A file changed outside Ori is
+// reloaded, so what Ori shows next is what is really there, and reported as
+// ErrAgentChangedOnDisk: a caller about to act on what it read refuses instead
+// of overwriting the outside edit. Other errors are MutateDefinition's.
+func CheckDefinitionCurrent(st Store, name string) error {
+	_, err := MutateDefinition(st, name, func(*agent.Agent) error { return errDefinitionProbe })
+	if errors.Is(err, errDefinitionProbe) {
+		return nil
+	}
+	return err
+}
+
 // MutateAgentDefinition implements DefinitionMutator for the file store.
 func (s *fileStore) MutateAgentDefinition(name string, mutate func(draft *agent.Agent) error) (*agent.Agent, error) {
 	s.mu.Lock()

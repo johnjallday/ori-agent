@@ -49,8 +49,12 @@ type resolvedChatAgent struct {
 	appliedModel    string
 	MCPServers      []string
 	EffectiveSkills []workspace.ResolvedSkill
-	HostContext     workspace.HostContext
-	WorkspaceTools  *WorkspaceToolProvider
+	// RoleSkills are the skills of a Base role the agent holds on top of its
+	// own definition (workspace.ResolvedAgentRuntime.RoleSkills), appended
+	// after whatever its own skills resolve to.
+	RoleSkills     []workspace.ResolvedSkill
+	HostContext    workspace.HostContext
+	WorkspaceTools *WorkspaceToolProvider
 	// MCPToolAllowlist maps a runtime server name to the tool names its
 	// binding permits; a missing key means no restriction. See
 	// workspace.ResolvedAgentRuntime.MCPToolAllowlist.
@@ -142,6 +146,9 @@ func (h *Handler) resolveChatAgent(agentName string, routeCtx normalizedChatRout
 		}
 		if len(resolved.EffectiveSkills) > 0 {
 			result.EffectiveSkills = append([]workspace.ResolvedSkill{}, resolved.EffectiveSkills...)
+		}
+		if len(resolved.RoleSkills) > 0 {
+			result.RoleSkills = append([]workspace.ResolvedSkill{}, resolved.RoleSkills...)
 		}
 		instanceID := ""
 		if resolved.AgentInstance != nil {

@@ -141,6 +141,10 @@ func (s *Service) rebindAndStaff(ctx context.Context, operation *Operation) erro
 				if binding.RoleID != change.RoleID {
 					continue
 				}
+				// Equipped: the rebind above already moved its role prompt.
+				if _, equipped := workspace.EquippedRecord(state, binding.RoleID); equipped {
+					continue
+				}
 				profile, err := s.replaceProfilePrompt(binding.AgentName, change)
 				if err != nil {
 					return errors.Join(ErrUnavailable, err)

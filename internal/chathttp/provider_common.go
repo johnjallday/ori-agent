@@ -674,36 +674,31 @@ func resolveSystemPromptForAgent(ag *agent.Agent, defaultPrompt string) string {
 // are used directly; otherwise falls back to SkillManager.
 func (h *Handler) buildSystemPromptWithSkills(ag *resolvedChatAgent, agentName, defaultPrompt string) string {
 	base := workspace.AppendHostContext(resolveSystemPromptForAgent(ag.Agent, defaultPrompt), ag.HostContext)
+	// A Base role the agent holds on top of its own definition adds its skills
+	// after the agent's own, whichever way those resolved.
+	return workspace.AppendSkillPromptsFromResolved(base, workspace.MergeRoleSkills(h.ownChatSkills(ag, agentName), ag.RoleSkills))
+}
 
-	// Use pre-resolved effective skills from workspace runtime resolution when available.
+// ownChatSkills are the agent's own skills for a chat turn: the workspace
+// runtime's resolution when it gave any, else the agent's Default Toolbox
+// selection (direct, non-workspace chat; PRD FR-24, FR-26).
+func (h *Handler) ownChatSkills(ag *resolvedChatAgent, agentName string) []workspace.ResolvedSkill {
 	if len(ag.EffectiveSkills) > 0 {
-		return workspace.AppendSkillPromptsFromResolved(base, ag.EffectiveSkills)
+		return ag.EffectiveSkills
 	}
-
-	// Direct, non-workspace chat: the agent's own Default Toolbox decides what
-	// is active (PRD FR-24, FR-26).
 	if h.skillsManager == nil || agentName == "" {
-		return base
+		return nil
 	}
 	enabledSkills, err := h.skillsManager.ListEnabledSkillsWithPrompts(agentName)
 	if err != nil {
-		return base
+		return nil
 	}
 	enabledSkills = selectDefaultToolboxSkills(ag.Agent, enabledSkills)
-	if len(enabledSkills) == 0 {
-		return base
-	}
-	var sb strings.Builder
-	sb.WriteString(base)
-	sb.WriteString("\n\n---\n# Active Skills\n")
+	own := make([]workspace.ResolvedSkill, 0, len(enabledSkills))
 	for _, s := range enabledSkills {
-		sb.WriteString("\n## ")
-		sb.WriteString(s.Name)
-		sb.WriteString("\n")
-		sb.WriteString(strings.TrimSpace(s.Prompt))
-		sb.WriteString("\n")
+		own = append(own, workspace.ResolvedSkill{Name: s.Name, Prompt: s.Prompt})
 	}
-	return sb.String()
+	return own
 }
 
 // selectDefaultToolboxSkills narrows the agent's available skills to the ones
