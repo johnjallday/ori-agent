@@ -74,6 +74,8 @@ func TestSuggestFoldersKeepsVerifiedPickerButDoesNotInventAgentAdvice(t *testing
 	}{
 		{"explicitly stay", nil, ""},
 		{"unsupported", ErrFolderSuggestionUnsupported, "Codex can’t run a names-only suggestion for Avery"},
+		{"output limit", ErrFolderSuggestionCap, "Codex can’t hold Avery to the output limit set for it, so nothing was sent"},
+		{"user instructions", ErrFolderSuggestionUserInstructions, "Codex would add your global AGENTS.md instructions to the request, so nothing was sent"},
 		{"failed", ErrFolderSuggestionCall, "Avery couldn’t complete the request with Codex"},
 		{"unusable", ErrFolderSuggestionReply, "Avery didn’t return a usable folder proposal"},
 	} {

@@ -52,33 +52,59 @@ func (b *ServerBuilder) suggestDownloadFolders(ctx context.Context, id string, i
 	if err != nil || p == nil {
 		return answer, workspace.ErrFolderSuggestionsUnavailable
 	}
-	answer.Choices, err = askFolderSuggestionSkill(ctx, p, settings, input)
+	answer.Choices, err = askFolderSuggestionSkill(ctx, providerName, p, settings, input)
 	return answer, err
 }
 
-func askFolderSuggestionSkill(ctx context.Context, p llm.Provider, settings types.Settings, input workspace.FolderSuggestionInput) (map[string]string, error) {
-	bounded, ok := p.(llm.BoundedTextProvider)
-	if !ok || !p.Capabilities().SupportsIsolatedChat {
-		return nil, workspace.ErrFolderSuggestionUnsupported
+// suggestionRequest builds the one call a suggestion makes. A bounded text
+// provider honours a token cap and a pinned destination. The Codex CLI is
+// accepted here, and only here, on a narrower promise approved for this
+// names-only call: Ori runs it once per explicit request in its isolated,
+// tool-free posture, under the caller's deadline and the reply-size check
+// below, without a token cap. A cap the person configured for the lead
+// cannot be honoured that way, so it declines before anything is sent.
+func suggestionRequest(providerName string, p llm.Provider, settings types.Settings) (llm.ChatRequest, error) {
+	req := llm.ChatRequest{
+		Model: strings.TrimSpace(settings.Model), ReasoningEffort: settings.ReasoningEffort,
+		Isolated: true, SingleAttempt: true, SystemPrompt: folderSuggestionSkill,
 	}
-	configuration := bounded.BoundedTextConfiguration()
-	if configuration == "" {
-		return nil, workspace.ErrFolderSuggestionUnsupported
+	if !p.Capabilities().SupportsIsolatedChat {
+		return req, workspace.ErrFolderSuggestionUnsupported
+	}
+	if bounded, ok := p.(llm.BoundedTextProvider); ok {
+		req.ProviderConfiguration = bounded.BoundedTextConfiguration()
+		if req.ProviderConfiguration == "" {
+			return req, workspace.ErrFolderSuggestionUnsupported
+		}
+		req.MaxTokens = 4096
+		if settings.MaxOutputTokens > 0 {
+			req.MaxTokens = min(req.MaxTokens, settings.MaxOutputTokens)
+		}
+		return req, nil
+	}
+	if providerName != "codex" {
+		return req, workspace.ErrFolderSuggestionUnsupported
+	}
+	if settings.MaxOutputTokens > 0 {
+		return req, workspace.ErrFolderSuggestionCap
+	}
+	return req, nil
+}
+
+func askFolderSuggestionSkill(ctx context.Context, providerName string, p llm.Provider, settings types.Settings, input workspace.FolderSuggestionInput) (map[string]string, error) {
+	req, err := suggestionRequest(providerName, p, settings)
+	if err != nil {
+		return nil, err
 	}
 	data, err := json.Marshal(input)
 	if err != nil || len(data) > 64<<10 {
 		return nil, workspace.ErrFolderSuggestionsUnavailable
 	}
-	maxTokens := 4096
-	if settings.MaxOutputTokens > 0 {
-		maxTokens = min(maxTokens, settings.MaxOutputTokens)
+	req.Messages = []llm.Message{llm.NewUserMessage(string(data))}
+	resp, err := p.Chat(ctx, req)
+	if errors.Is(err, llm.ErrCodexUserInstructions) {
+		return nil, workspace.ErrFolderSuggestionUserInstructions
 	}
-	resp, err := p.Chat(ctx, llm.ChatRequest{
-		Model: strings.TrimSpace(settings.Model), ReasoningEffort: settings.ReasoningEffort,
-		Isolated: true, SingleAttempt: true, MaxTokens: maxTokens,
-		ProviderConfiguration: configuration, SystemPrompt: folderSuggestionSkill,
-		Messages: []llm.Message{llm.NewUserMessage(string(data))},
-	})
 	if errors.Is(err, llm.ErrIsolationUnsupported) {
 		return nil, workspace.ErrFolderSuggestionUnsupported
 	}

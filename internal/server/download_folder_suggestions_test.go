@@ -19,12 +19,18 @@ import (
 
 func suggestionLead(t *testing.T, provider, model string) (*ServerBuilder, string) {
 	t.Helper()
+	return suggestionLeadWith(t, types.Settings{Provider: provider, Model: model})
+}
+
+func suggestionLeadWith(t *testing.T, settings types.Settings) (*ServerBuilder, string) {
+	t.Helper()
 	store := workspace.NewInMemoryStore()
 	ws := workspace.NewWorkspace(workspace.CreateWorkspaceParams{Name: "Private workspace", Agents: []string{"Avery"}})
 	if err := store.Save(ws); err != nil {
 		t.Fatal(err)
 	}
-	lead := &agent.Agent{Settings: types.Settings{Provider: provider, Model: model, SystemPrompt: "private agent instructions"}}
+	settings.SystemPrompt = "private agent instructions"
+	lead := &agent.Agent{Settings: settings}
 	if err := store.SaveWorkspaceAgent(ws.ID, "Avery", lead); err != nil {
 		t.Fatal(err)
 	}
@@ -121,6 +127,8 @@ func TestFolderSuggestionSkillDistinguishesNoDecisionFromStay(t *testing.T) {
 }
 
 func TestFolderSuggestionSkillNeverStartsAnOrdinaryCLISession(t *testing.T) {
+	// Claude Code has no tool-free posture; a Codex provider whose CLI cannot
+	// take the isolated posture reports no isolated chat at all.
 	for _, p := range []llm.Provider{&llm.CodexProvider{}, &llm.ClaudeCodeProvider{}} {
 		b, id := suggestionLead(t, p.Name(), "my-model")
 		b.llmFactory.Register(p.Name(), p)
@@ -128,5 +136,70 @@ func TestFolderSuggestionSkillNeverStartsAnOrdinaryCLISession(t *testing.T) {
 		if !errors.Is(err, workspace.ErrFolderSuggestionUnsupported) || answer.Provider == "" || answer.Lead != "Avery" || answer.Choices != nil {
 			t.Fatalf("%s: %+v, %v", p.Name(), answer, err)
 		}
+	}
+}
+
+// isolatedCLIProvider stands in for a CLI provider that can take the isolated
+// posture but enforces no token cap: it is not a BoundedTextProvider.
+type isolatedCLIProvider struct {
+	capturingChatProvider
+	content string
+	err     error
+}
+
+func (*isolatedCLIProvider) Capabilities() llm.ProviderCapabilities {
+	return llm.ProviderCapabilities{SupportsIsolatedChat: true}
+}
+func (p *isolatedCLIProvider) Chat(_ context.Context, req llm.ChatRequest) (*llm.ChatResponse, error) {
+	p.requests = append(p.requests, req)
+	if p.err != nil {
+		return nil, p.err
+	}
+	return &llm.ChatResponse{Content: p.content}, nil
+}
+
+// Codex is accepted for this names-only call on its narrower promise: one
+// isolated, single-attempt call, the lead's own model, no pinned destination
+// and no token cap it could not enforce.
+func TestFolderSuggestionSkillAcceptsCodexOnlyOnTheNamesOnlyPromise(t *testing.T) {
+	b, id := suggestionLeadWith(t, types.Settings{Provider: "codex", Model: "gpt-6-luna", ReasoningEffort: "low"})
+	p := &isolatedCLIProvider{content: `{"plan.pdf":"Brand"}`}
+	b.llmFactory.Register("codex", p)
+	answer, err := b.suggestDownloadFolders(t.Context(), id, brandSelection)
+	if err != nil || answer.Provider != "Codex" || answer.Choices["plan.pdf"] != "Brand" {
+		t.Fatalf("%+v, %v", answer, err)
+	}
+	want, _ := json.Marshal(brandSelection)
+	if len(p.requests) != 1 {
+		t.Fatalf("%d calls", len(p.requests))
+	}
+	req := p.requests[0]
+	if !req.Isolated || !req.SingleAttempt || req.Model != "gpt-6-luna" || req.ReasoningEffort != "low" || req.ProviderConfiguration != "" || req.MaxTokens != 0 ||
+		req.SystemPrompt != folderSuggestionSkill || len(req.Messages) != 1 || req.Messages[0].Content != string(want) || llm.CheckIsolatedRequest(req) != nil {
+		t.Fatalf("unexpected call: %+v", req)
+	}
+
+	// A configured output limit cannot be enforced: declined before sending.
+	b, id = suggestionLeadWith(t, types.Settings{Provider: "codex", Model: "gpt-6-luna", MaxOutputTokens: 500})
+	p = &isolatedCLIProvider{content: `{"plan.pdf":"Brand"}`}
+	b.llmFactory.Register("codex", p)
+	if answer, err := b.suggestDownloadFolders(t.Context(), id, brandSelection); !errors.Is(err, workspace.ErrFolderSuggestionCap) || answer.Choices != nil || len(p.requests) != 0 {
+		t.Fatalf("capped lead: %+v, %v, %d calls", answer, err, len(p.requests))
+	}
+
+	// The CLI's refusal over the user's own instructions keeps its reason.
+	b, id = suggestionLead(t, "codex", "gpt-6-luna")
+	p = &isolatedCLIProvider{err: fmt.Errorf("%w: %w", llm.ErrIsolationUnsupported, llm.ErrCodexUserInstructions)}
+	b.llmFactory.Register("codex", p)
+	if _, err := b.suggestDownloadFolders(t.Context(), id, brandSelection); !errors.Is(err, workspace.ErrFolderSuggestionUserInstructions) {
+		t.Fatalf("global instructions: %v", err)
+	}
+
+	// The same narrower promise is not extended to any other CLI provider.
+	b, id = suggestionLead(t, "claude_code", "my-model")
+	p = &isolatedCLIProvider{content: `{"plan.pdf":"Brand"}`}
+	b.llmFactory.Register("claude_code", p)
+	if _, err := b.suggestDownloadFolders(t.Context(), id, brandSelection); !errors.Is(err, workspace.ErrFolderSuggestionUnsupported) || len(p.requests) != 0 {
+		t.Fatalf("another CLI: %v, %d calls", err, len(p.requests))
 	}
 }

@@ -202,6 +202,10 @@ func suggestionNotice(answer FolderSuggestionAnswer, err error) string {
 		return "No workspace lead is available to suggest folders."
 	}
 	switch {
+	case errors.Is(err, ErrFolderSuggestionCap):
+		return answer.Provider + " can’t hold " + lead + " to the output limit set for it, so nothing was sent."
+	case errors.Is(err, ErrFolderSuggestionUserInstructions):
+		return answer.Provider + " would add your global AGENTS.md instructions to the request, so nothing was sent."
 	case errors.Is(err, ErrFolderSuggestionUnsupported):
 		return answer.Provider + " can’t run a names-only suggestion for " + lead + "."
 	case errors.Is(err, ErrFolderSuggestionReply):
@@ -214,8 +218,12 @@ func suggestionNotice(answer FolderSuggestionAnswer, err error) string {
 }
 
 var (
-	ErrFolderSuggestionUnsupported  = errors.New("folder suggestion posture unsupported")
-	ErrFolderSuggestionsUnavailable = errors.New("folder suggestions unavailable")
-	ErrFolderSuggestionCall         = errors.New("folder suggestion provider failed")
-	ErrFolderSuggestionReply        = errors.New("invalid folder suggestion reply")
+	ErrFolderSuggestionUnsupported = errors.New("folder suggestion posture unsupported")
+	// Both decline before the selection is sent: the lead's output limit
+	// cannot be enforced, or the CLI would add the user's own instructions.
+	ErrFolderSuggestionCap              = errors.New("folder suggestion output limit cannot be enforced")
+	ErrFolderSuggestionUserInstructions = errors.New("folder suggestion would carry user instructions")
+	ErrFolderSuggestionsUnavailable     = errors.New("folder suggestions unavailable")
+	ErrFolderSuggestionCall             = errors.New("folder suggestion provider failed")
+	ErrFolderSuggestionReply            = errors.New("invalid folder suggestion reply")
 )
