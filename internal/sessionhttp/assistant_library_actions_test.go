@@ -168,9 +168,8 @@ func TestAssistantLibraryActions_ExactInstalledProviderAndReviewedConsent(t *tes
 	if handler.assistantLibraryRoots == nil {
 		t.Fatal("host failed to wire native picker")
 	}
-	const convertedOffer = "music-source-12345678-1234-1234-1234-123456789012"
 	handler.SetAssistantLibraryPortfolioResolver(libraryOfferResolverFunc(func(_ context.Context, user, offer, homeID string) (string, string, error) {
-		if user != station.OwnerUserID || homeID != station.ID || (offer != "saved-offer" && offer != convertedOffer) {
+		if user != station.OwnerUserID || homeID != station.ID || offer != "saved-offer" {
 			return "", "", projectlibrary.ErrUnavailable
 		}
 		info, err := os.Lstat(rootPath)
@@ -180,27 +179,16 @@ func TestAssistantLibraryActions_ExactInstalledProviderAndReviewedConsent(t *tes
 		identity, err := projectlibrary.DirectoryIdentity(info)
 		return rootPath, identity, err
 	}))
-	t.Run("offer display neither picks nor starts the shelf", func(t *testing.T) {
-		for _, tc := range []struct {
-			home, offer string
-			want        int
-		}{{station.ID, convertedOffer, 200}, {station.ID, "saved-offer", 404}, {project.ID, convertedOffer, 404}} {
-			req := assistantProgramRequest(http.MethodGet, "/folder-offers/", tc.home, "")
-			req.SetPathValue("offerID", tc.offer)
-			res := httptest.NewRecorder()
-			handler.ShowConvertedFolderOffer(res, req)
-			if res.Code != tc.want {
-				t.Fatalf("offer status %d, want %d", res.Code, tc.want)
-			}
-			if res.Code == 200 {
-				var body map[string]string
-				if json.Unmarshal(res.Body.Bytes(), &body) != nil || len(body) != 1 || body["path"] != rootPath || res.Header().Get("Cache-Control") != "no-store" {
-					t.Fatal("expected only the display path")
-				}
-			}
+	t.Run("a Base set up any other way shows no Map set-up card", func(t *testing.T) {
+		req := assistantProgramRequest(http.MethodGet, "/library/base-setup", station.ID, "")
+		res := httptest.NewRecorder()
+		handler.GetAssistantLibraryBaseSetup(res, req)
+		var body map[string]any
+		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &body) != nil || body["open"] != false || len(body) != 1 {
+			t.Fatalf("base-setup without a record = %d %s", res.Code, res.Body.String())
 		}
 		if _, err := projectlibrary.NewStore(store).Read(scope); !errors.Is(err, projectlibrary.ErrNotInitialized) {
-			t.Fatal("browsing initialized the shelf")
+			t.Fatal("reading the set-up initialized the shelf")
 		}
 	})
 	if status, _ := libraryAction(t, handler.ReviewAssistantLibraryInitialize, project.ID, "", `{}`); status != http.StatusNotFound {
@@ -812,6 +800,43 @@ func TestAssistantLibraryActions_ExactInstalledProviderAndReviewedConsent(t *tes
 	replayed, err := handler.CommitPortfolioTreeScan(context.Background(), station.OwnerUserID, station.ID, rootID, tree.Token, "tree-seam")
 	if err != nil || replayed != listed {
 		t.Fatalf("a repeated commit must replay, never list twice: %+v, %v", replayed, err)
+	}
+	// A one-press set-up's Map card reads where it stands from the Base, follows
+	// only a root this Base has connected, and ends for good when dismissed.
+	baseSetup := func(handle func(http.ResponseWriter, *http.Request), method, body string) (int, map[string]any) {
+		request := assistantProgramRequest(method, "/library/base-setup", station.ID, body)
+		response := httptest.NewRecorder()
+		handle(response, request)
+		out := map[string]any{}
+		_ = json.Unmarshal(response.Body.Bytes(), &out)
+		return response.Code, out
+	}
+	if err := store.Update(station.ID, func(ws *workspace.Workspace) error {
+		state := ws.GetAssistantProgramState()
+		state.HomeSetup = workspace.NewHomeSetupProgress("Songs", time.Now())
+		ws.SetAssistantProgramState(state)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if code, view := baseSetup(handler.GetAssistantLibraryBaseSetup, http.MethodGet, ""); code != 200 || view["open"] != true || view["stage"] != "connect" || view["folder"] != "Songs" || view["path"] != nil {
+		t.Fatalf("set-up before its root = %d %+v", code, view)
+	}
+	if code, _ := baseSetup(handler.RecordAssistantLibraryBaseSetupRoot, http.MethodPost, `{"root_id":"not-this-bases"}`); code != http.StatusNotFound {
+		t.Fatalf("a root this Base never connected was followed: %d", code)
+	}
+	code, view := baseSetup(handler.RecordAssistantLibraryBaseSetupRoot, http.MethodPost, `{"root_id":"`+rootID+`"}`)
+	if code != 200 || view["stage"] != "result" || view["path"] != rootPath || view["songs"].(float64) < 2 {
+		t.Fatalf("set-up after its listing = %d %+v", code, view)
+	}
+	if code, view := baseSetup(handler.DismissAssistantLibraryBaseSetup, http.MethodPost, `{}`); code != 200 || view["open"] != false {
+		t.Fatalf("dismissed set-up = %d %+v", code, view)
+	}
+	if code, view := baseSetup(handler.GetAssistantLibraryBaseSetup, http.MethodGet, ""); code != 200 || view["open"] != false {
+		t.Fatalf("a dismissed set-up came back: %d %+v", code, view)
+	}
+	if code, _ := baseSetup(handler.DismissAssistantLibraryBaseSetup, http.MethodPost, `{}`); code != 200 {
+		t.Fatalf("dismissing twice = %d", code)
 	}
 	doc, err = projectlibrary.NewStore(store).Read(scope)
 	if err != nil {
