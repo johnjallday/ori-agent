@@ -70,6 +70,7 @@ type HTTPHandler struct {
 	// without it a move takes no song along and a folder another workspace
 	// links is refused.
 	linkedMoveSongs LinkedMoveSongs
+	folderSuggester FolderSuggester
 	// linkedMoves keeps the last move of each linked folder for its Undo.
 	// Optional: without it moves offer no Undo.
 	linkedMoves *LinkedMoveStore

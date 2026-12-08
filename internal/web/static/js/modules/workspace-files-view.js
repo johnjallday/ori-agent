@@ -35,6 +35,7 @@ import { openRowMenu, closeRowMenu } from './home-tree-menu.js';
 import { escapeHtml as esc, renderMarkdown } from './note-editor.js';
 
 import { mountSplitView } from './workspace-files-split.js';
+import { canSuggest, mountFolderProposal } from './workspace-folder-proposal.js';
 import { parentOf } from './workspace-split-directory.js';
 import { mountWorkspaceFilesSearch } from './workspace-files-search.js';
 import { supportsFolderCopy, copyFolderLabel, openCopyFolder } from './workspace-folder-copy.js';
@@ -232,7 +233,7 @@ export class WorkspaceFilesView {
     }
     this.controller = new AbortController();
     this.readProject();
-    this.host.innerHTML = `<aside class="wf-index"><h2 class="wf-kicker">Contents</h2><div class="wf-doors"><button type="button" class="wf-action" data-add-files>Add files</button><button type="button" class="wf-action" data-link-folder>Link a folder</button>${supportsFolderCopy(root) ? `<button type="button" class="wf-action" data-copy-folder>${copyFolderLabel}</button>` : ''}</div><div class="wf-link-actions" role="group" aria-label="Linked folder" hidden><button type="button" class="wf-action" data-look-folder hidden></button><button type="button" class="wf-action" data-filing-folder hidden></button><button type="button" class="wf-action" data-relink-folder>Relink…</button><button type="button" class="wf-action" data-unlink-folder>Unlink…</button></div><p class="wf-select-hint" hidden>Drag items to a folder, ⌘/Ctrl-click to select, or Shift-click a range.</p><button class="wf-action" type="button" data-color-picked hidden>Folder color…</button><button class="wf-action" type="button" data-move-picked hidden>Move to…</button><button class="wf-action" type="button" data-trash-picked hidden></button><button class="wf-action" type="button" data-copy-notes hidden></button><button class="wf-action" type="button" data-delete-notes hidden></button><div class="wf-trash-status" role="status"></div><div class="wf-undo-line" role="status" hidden><span class="wf-undo-text"></span><button type="button" class="wf-action" data-undo-move>Undo</button></div><button class="wf-action" type="button" data-refresh-trash-folder hidden>Refresh folder</button><div class="wf-columns" role="group" aria-label="Sort the tree" hidden></div><div class="wf-tree" role="tree" aria-multiselectable="true" aria-label="${esc(root.name)} contents"></div><div class="wf-learn" hidden><span class="wf-learn-text" role="status"></span><button type="button" class="wf-action" data-learn-action hidden></button></div></aside><article class="wf-preview" aria-label="Item preview"><button type="button" class="wf-back" data-files-back>${iconHTML('back')}Back to files</button><button type="button" class="wf-close" data-files-close>Close</button><span class="wf-kicker">Preview</span><p class="wf-crumb"></p><h2 tabindex="-1" aria-live="polite" aria-atomic="true"></h2><div class="wf-body"></div></article>`;
+    this.host.innerHTML = `<aside class="wf-index"><h2 class="wf-kicker">Contents</h2><div class="wf-doors"><button type="button" class="wf-action" data-add-files>Add files</button><button type="button" class="wf-action" data-link-folder>Link a folder</button>${supportsFolderCopy(root) ? `<button type="button" class="wf-action" data-copy-folder>${copyFolderLabel}</button>` : ''}</div><div class="wf-link-actions" role="group" aria-label="Linked folder" hidden><button type="button" class="wf-action" data-look-folder hidden></button><button type="button" class="wf-action" data-filing-folder hidden></button><button type="button" class="wf-action" data-relink-folder>Relink…</button><button type="button" class="wf-action" data-unlink-folder>Unlink…</button></div><p class="wf-select-hint" hidden>Drag items to a folder, ⌘/Ctrl-click to select, or Shift-click a range.</p><button class="wf-action" type="button" data-color-picked hidden>Folder color…</button><button class="wf-action" type="button" data-move-picked hidden>Move to…</button><button class="wf-action" type="button" data-suggest-picked hidden title="Ask your agent using only selected filenames, types and available folder names">Suggest folders…</button><button class="wf-action" type="button" data-trash-picked hidden></button><button class="wf-action" type="button" data-copy-notes hidden></button><button class="wf-action" type="button" data-delete-notes hidden></button><div class="wf-trash-status" role="status"></div><div class="wf-undo-line" role="status" hidden><span class="wf-undo-text"></span><button type="button" class="wf-action" data-undo-move>Undo</button></div><button class="wf-action" type="button" data-refresh-trash-folder hidden>Refresh folder</button><div class="wf-columns" role="group" aria-label="Sort the tree" hidden></div><div class="wf-tree" role="tree" aria-multiselectable="true" aria-label="${esc(root.name)} contents"></div><div class="wf-learn" hidden><span class="wf-learn-text" role="status"></span><button type="button" class="wf-action" data-learn-action hidden></button></div></aside><article class="wf-preview" aria-label="Item preview"><button type="button" class="wf-back" data-files-back>${iconHTML('back')}Back to files</button><button type="button" class="wf-close" data-files-close>Close</button><span class="wf-kicker">Preview</span><p class="wf-crumb"></p><h2 tabindex="-1" aria-live="polite" aria-atomic="true"></h2><div class="wf-body"></div></article>`;
     this.tree = this.host.querySelector('[role="tree"]');
     this.columnsHead = this.host.querySelector('.wf-columns');
     this.article = this.host.querySelector('article');
@@ -965,6 +966,9 @@ export class WorkspaceFilesView {
       !picks.length || !picks.every(r => r.meta?.colorKey);
     const move = this.host.querySelector('[data-move-picked]');
     move.hidden = !many || notes || !picks.every(movable);
+    const suggest = this.host.querySelector('[data-suggest-picked]');
+    suggest.hidden = !many || !canSuggest(picks);
+    suggest.disabled = !!this.trashing;
     const split = this.host.querySelector('[data-split-view]');
     if (split) split.hidden = !this.splitRoots().length;
     move.disabled = !!this.trashing;
@@ -1512,6 +1516,14 @@ export class WorkspaceFilesView {
       if (project && this.marks?.can_set_up) this.openSetup?.(setup, project);
       return;
     }
+    const suggest = event.target.closest('[data-suggest-picked], [data-suggest-linked]');
+    if (suggest) {
+      this.suggestFolders(
+        suggest.hasAttribute('data-suggest-picked') ? [...this.picked.values()] : [this.selected],
+        suggest
+      );
+      return;
+    }
     if (event.target.closest('[data-open-linked]')) {
       void this.openSelected();
       return;
@@ -1706,6 +1718,7 @@ export class WorkspaceFilesView {
       items: [
         ...(rows.every(r => r.meta.colorKey) ? [{ action: 'color', label: 'Folder color…' }] : []),
         ...(rows.every(r => r.meta.moveSelection) ? [{ action: 'move', label: 'Move to…' }] : []),
+        ...(canSuggest(rows) ? [{ action: 'suggest', label: 'Suggest folders…' }] : []),
         ...(rows.every(trashable)
           ? [{ action: 'trash', label: trashLabel(rows), danger: true }]
           : []),
@@ -1720,7 +1733,9 @@ export class WorkspaceFilesView {
           ? this.colorRows(rows)
           : action === 'unlink'
             ? void this.unlinkRow(row)
-            : void this.changeItems(rows, action === 'move')
+            : action === 'suggest'
+              ? this.suggestFolders(rows)
+              : void this.changeItems(rows, action === 'move')
     });
   }
 
@@ -2299,6 +2314,22 @@ export class WorkspaceFilesView {
     );
   }
 
+  suggestFolders(rows, trigger) {
+    if (
+      this.trashing ||
+      this.split ||
+      !canSuggest(rows) ||
+      !this.moveRowsLive(rows, movePlace(rows[0]))
+    )
+      return;
+    const root = this.splitRoots().find(
+      r => r.workspaceId === rows[0].workspaceId && r.meta.dirId === rows[0].meta.dirId
+    );
+    if (!root) return;
+    this.watchLink(root.workspaceId);
+    this.split = mountFolderProposal(this, root, rows, trigger);
+  }
+
   async moveItems(rows, dropped = null) {
     const controller = this.controller;
     if (!controller || this.trashing || !rows.length) return;
@@ -2354,7 +2385,16 @@ export class WorkspaceFilesView {
     }
   }
 
-  async commitMove(rows, items, destination, newFolder) {
+  commitMove(rows, items, destination, newFolder) {
+    return this.sendMove(rows, 'move-items', {
+      items,
+      destination: destination.meta.path,
+      destination_selection: destination.destinationSelection,
+      ...(newFolder == null ? {} : { new_folder: newFolder })
+    });
+  }
+
+  async sendMove(rows, action, body) {
     const controller = this.controller;
     const first = movePlace(rows[0]);
     const base = this.moveBase(rows[0]);
@@ -2363,12 +2403,9 @@ export class WorkspaceFilesView {
     let answer;
     try {
       status.textContent = `Moving ${countItems(rows)}…`;
-      answer = await this.postMove(`${base}/move-items`, {
+      answer = await this.postMove(`${base}/${action}`, {
         request_id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`,
-        items,
-        destination: destination.meta.path,
-        destination_selection: destination.destinationSelection,
-        ...(newFolder == null ? {} : { new_folder: newFolder })
+        ...body
       });
       if (controller !== this.controller) return;
       // A clean move says itself in the Undo line; the status line only adds
@@ -2582,7 +2619,7 @@ export class WorkspaceFilesView {
         .querySelector('.wf-body')
         .insertAdjacentHTML(
           'afterbegin',
-          `<div class="wf-actions">${row.meta.moveSelection ? `<button type="button" class="wf-action" data-move-linked ${disabled}>Move to…</button>` : ''}${row.meta.selection ? `<button type="button" class="wf-action" data-open-linked ${disabled}>${esc(row.meta.openLabel || 'Open in default app')}</button>` : ''}${row.meta.trashSelection ? `<button type="button" class="wf-action" data-trash-linked ${disabled}>Move to Trash…</button>` : ''}${stale ? '<button type="button" class="wf-action" data-refresh-links>Refresh Files</button>' : ''}</div><p role="status">${esc(pending ? 'Working…' : this.openResult?.message || '')}</p>${pending ? '' : trashAccessHelp(this.openResult?.accessCode)}`
+          `<div class="wf-actions">${row.meta.moveSelection ? `<button type="button" class="wf-action" data-move-linked ${disabled}>Move to…</button>` : ''}${canSuggest([row]) ? `<button type="button" class="wf-action" data-suggest-linked ${disabled} title="Ask your agent using only selected filenames, types and available folder names">Suggest folders…</button>` : ''}${row.meta.selection ? `<button type="button" class="wf-action" data-open-linked ${disabled}>${esc(row.meta.openLabel || 'Open in default app')}</button>` : ''}${row.meta.trashSelection ? `<button type="button" class="wf-action" data-trash-linked ${disabled}>Move to Trash…</button>` : ''}${stale ? '<button type="button" class="wf-action" data-refresh-links>Refresh Files</button>' : ''}</div><p role="status">${esc(pending ? 'Working…' : this.openResult?.message || '')}</p>${pending ? '' : trashAccessHelp(this.openResult?.accessCode)}`
         );
     }
   }

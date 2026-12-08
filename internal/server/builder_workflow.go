@@ -1029,6 +1029,7 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 	// linked folder for its Undo (home-songs-move). A song's row and a group's
 	// row get the listing's own selections from the same handler.
 	b.workspaceHandler.SetLinkedMoveStore(workspace.NewLinkedMoveStore(config.DefaultDataDir()))
+	b.workspaceHandler.SetFolderSuggester(b.suggestDownloadFolders)
 	if b.sessionHandler != nil {
 		b.workspaceHandler.SetLinkedMoveSongs(projectlibrary.NewLinkedMoves(
 			projectlibrary.NewStore(b.workspaceStore).WithProviderEvidence(b.sessionHandler.AssistantLibraryProviderEvidence)))

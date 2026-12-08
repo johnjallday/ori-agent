@@ -61,6 +61,7 @@ func ExactLocalOrigin(r *http.Request) bool {
 // Each capability is tied to a listed version and a single operation. In
 // particular, a read or desktop-launch selection cannot authorize removal.
 type linkedActions struct {
+	SuggestFolders       bool   `json:"suggest_folders,omitempty"`
 	Selection            string `json:"selection,omitempty"`
 	OpenLabel            string `json:"open_label,omitempty"`
 	useDefaultApp        bool   // only the project-marker policy can enable a default launch
@@ -123,6 +124,7 @@ func (h *HTTPHandler) linkedActions(ref DirectoryReference, rootID string, entry
 	}
 	if h.typedFolderPaths != nil {
 		actions.MoveSelection = sign("move-file")
+		actions.SuggestFolders = downloadsLink(ref)
 	}
 	actions.TrashSelection = sign("trash")
 	text := linkedTextFile(rel)

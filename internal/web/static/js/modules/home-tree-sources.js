@@ -834,6 +834,7 @@ export async function loadLinkedPage(parent, { fetchImpl } = {}) {
           previewSelection: entry.preview_selection,
           trashSelection: entry.trash_selection,
           moveSelection: entry.move_selection,
+          suggestFolders: entry.suggest_folders,
           destinationSelection: entry.destination_selection,
           colorKey: entry.color_key,
           folderStamp: entry.folder_stamp

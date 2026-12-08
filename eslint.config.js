@@ -395,6 +395,7 @@ export default defineConfig([
       'internal/web/static/js/modules/workspace-files-view.js',
       'internal/web/static/js/modules/workspace-files-actions.js',
       'internal/web/static/js/modules/workspace-files-split.js',
+      'internal/web/static/js/modules/workspace-folder-proposal.js',
       'internal/web/static/js/modules/workspace-split-directory.js',
       'internal/web/static/js/modules/workspace-files-layout.js',
       'internal/web/static/js/modules/workspace-files-tree.js',

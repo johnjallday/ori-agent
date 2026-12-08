@@ -535,7 +535,42 @@
   font-size: 0.82rem;
   color: var(--text-secondary);
 }
-.wf-split [data-move]:not(:disabled) {
+.wf-proposed-group {
+  padding: 0.6rem;
+  border-inline-start: 3px solid transparent;
+}
+.wf-proposed-group[data-highlight] {
+  border-color: var(--focus-color);
+  background: var(--bg-secondary);
+}
+.wf-proposed-group [aria-current] {
+  font-weight: 650;
+}
+.wf-proposed-group .wf-split-branch {
+  margin-top: 0.35rem;
+  padding-inline-start: 0.7rem;
+}
+.wf-group-heading,
+.wf-proposal .wf-split-result {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.wf-group-heading small {
+  color: var(--text-secondary);
+}
+.wf-group-heading button,
+.wf-proposal [data-apply] {
+  margin-inline-start: auto;
+}
+.wf-proposal .wf-split-pane {
+  overflow-wrap: anywhere;
+}
+.wf-proposal [data-file] {
+  width: 100%;
+}
+.wf-split :is([data-move], [data-apply]):not(:disabled) {
   color: var(--bg-primary);
   background: var(--text-primary);
 }
