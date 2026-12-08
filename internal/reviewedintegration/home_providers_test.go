@@ -22,15 +22,26 @@ func TestBuiltInHomeProviderMatchesTheProjectIntegrationThatReferencesIt(t *test
 			provider.ProgramID, provider.HomeSchemaVersion, integration.ExpectedProgramID, integration.ExpectedProgramSchema)
 	}
 	// The fallback is the commit the published tag peels to, not the candidate.
-	if provider.MinimumVersion != "0.8.0" || provider.FallbackCommit != "125e37c1755c923eb95938573ab7d1f682101280" ||
+	if provider.MinimumVersion != "0.10.0" || provider.FallbackCommit != "bd3d4362bcf356397c1df6aea601c5366a930863" ||
 		provider.ExpectedProtocol != plugin.SurfaceProtocolVersion {
 		t.Fatalf("reviewed Home provider floor drifted: %#v", provider)
 	}
+	// Every feature music 0.10.0 requires, in the registry's sorted order.
 	if strings.Join(provider.RequiredHostFeatures, ",") != strings.Join([]string{
 		plugin.HostFeatureHomeCreationNameV1, plugin.HostFeatureHomeProfileV1, plugin.HostFeatureHomeSheetV1, plugin.HostFeatureIndependentProgramHomesV1,
-		plugin.HostFeaturePluginDashboardTreeV1, plugin.HostFeatureProjectCardWordsV1, plugin.HostFeatureResourceWorkspacesV1,
+		plugin.HostFeaturePluginDashboardHomeLabelsV1, plugin.HostFeaturePluginDashboardListScreenV1,
+		plugin.HostFeaturePluginDashboardPageAndTreeV1, plugin.HostFeaturePluginDashboardScreensV1,
+		plugin.HostFeaturePluginDashboardTreeV1, plugin.HostFeaturePluginDashboardV1,
+		plugin.HostFeatureProjectCardTagsFieldV1, plugin.HostFeatureProjectCardWordsV1, plugin.HostFeatureResourceWorkspacesV1,
 	}, ",") {
 		t.Fatalf("required host features = %v", provider.RequiredHostFeatures)
+	}
+	// The floor is the first two-digit minor version: versions compare as
+	// numbers, so 0.9.0 is below it.
+	below, belowOK := CompareVersions("0.9.0", provider.MinimumVersion)
+	above, aboveOK := CompareVersions("0.10.1", provider.MinimumVersion)
+	if !belowOK || !aboveOK || below >= 0 || above <= 0 {
+		t.Fatalf("0.9.0 and 0.10.1 do not sit either side of the floor %s", provider.MinimumVersion)
 	}
 	release := provider.ReleaseEntry()
 	if release.FallbackSource() != provider.SourceRepository+"#sha="+provider.FallbackCommit ||
@@ -87,6 +98,12 @@ func TestHomeProviderNormalizationRejectsInvalidEntries(t *testing.T) {
 		"duplicate host feature": func(provider *HomeProvider) {
 			provider.RequiredHostFeatures = []string{"independent_program_homes_v1", "independent_program_homes_v1"}
 		},
+		"more host features than a manifest may require": func(provider *HomeProvider) {
+			provider.RequiredHostFeatures = nil
+			for index := 0; index <= MaxHomeProviderHostFeatures; index++ {
+				provider.RequiredHostFeatures = append(provider.RequiredHostFeatures, "feature_"+string(rune('a'+index))+"_v1")
+			}
+		},
 		"missing publisher": func(provider *HomeProvider) { provider.PublisherLabel = "" },
 	}
 	for name, mutate := range cases {
@@ -107,18 +124,26 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 	provider := HomeProviders()[0]
 	version := provider.MinimumVersion
 	source := provider.ReleaseEntry().PinnedSource(strings.Repeat("a", 40))
+	// What each release requires, in its manifest's own order: 0.8.0 ends with
+	// the tree, 0.9.0 adds the card's Tags field, 0.10.0 the Songs page.
+	shape080 := []string{
+		plugin.HostFeatureIndependentProgramHomesV1, plugin.HostFeatureHomeProfileV1,
+		plugin.HostFeatureResourceWorkspacesV1, plugin.HostFeatureProjectCardWordsV1, plugin.HostFeatureHomeCreationNameV1,
+		plugin.HostFeatureHomeSheetV1, plugin.HostFeaturePluginDashboardTreeV1,
+	}
+	shape090 := append(append([]string(nil), shape080...), plugin.HostFeatureProjectCardTagsFieldV1)
+	shape0100 := append(append([]string(nil), shape090...),
+		plugin.HostFeaturePluginDashboardV1, plugin.HostFeaturePluginDashboardPageAndTreeV1,
+		plugin.HostFeaturePluginDashboardHomeLabelsV1, plugin.HostFeaturePluginDashboardScreensV1,
+		plugin.HostFeaturePluginDashboardListScreenV1)
 	loadable := func() (plugin.PluginDescriptor, plugin.TrustReport) {
 		descriptor := plugin.PluginDescriptor{
 			Name: provider.PluginID, Version: version, SourceLocation: source, SourceFormat: provider.SourceFormat,
 			Skills: []plugin.SkillSpec{{Name: provider.PluginID}},
 			WorkspaceSurfaces: &plugin.SurfaceContribution{
 				Name: provider.PluginID, Version: version,
-				Protocol: plugin.ProtocolRange{Min: 1, Max: 1},
-				RequiresHostFeatures: []string{
-					plugin.HostFeatureIndependentProgramHomesV1, plugin.HostFeatureHomeProfileV1,
-					plugin.HostFeatureResourceWorkspacesV1, plugin.HostFeatureProjectCardWordsV1, plugin.HostFeatureHomeCreationNameV1,
-					plugin.HostFeatureHomeSheetV1, plugin.HostFeaturePluginDashboardTreeV1,
-				},
+				Protocol:              plugin.ProtocolRange{Min: 1, Max: 1},
+				RequiresHostFeatures:  append([]string(nil), shape0100...),
 				AssistantProgramHomes: []projecttemplates.AssistantProgramHome{{ID: provider.ProgramID, SchemaVersion: provider.HomeSchemaVersion, Version: 1}},
 			},
 		}
@@ -165,6 +190,19 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 			d.WorkspaceSurfaces.RequiresHostFeatures = []string{plugin.HostFeatureIndependentProgramHomesV1,
 				plugin.HostFeatureHomeProfileV1, plugin.HostFeatureResourceWorkspacesV1, plugin.HostFeatureProjectCardWordsV1,
 				plugin.HostFeatureHomeCreationNameV1, plugin.HostFeatureHomeSheetV1}
+		}, ReleaseRejected},
+		// Neither the 0.8.0 shape (the tree) nor the 0.9.0 shape (the tree and
+		// the Tags field) has the Songs page, so neither passes as the 0.10.0 floor.
+		"previous seven-feature manifest at the new version": {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) {
+			d.WorkspaceSurfaces.RequiresHostFeatures = append([]string(nil), shape080...)
+		}, ReleaseRejected},
+		"previous eight-feature manifest at the new version": {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) {
+			d.WorkspaceSurfaces.RequiresHostFeatures = append([]string(nil), shape090...)
+		}, ReleaseRejected},
+		// The page without the feature that lets it stand in for Ori's own
+		// Songs button is not the reviewed release either.
+		"the page without the list screen": {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) {
+			d.WorkspaceSurfaces.RequiresHostFeatures = append([]string(nil), shape0100[:len(shape0100)-1]...)
 		}, ReleaseRejected},
 		"another Home": {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) {
 			d.WorkspaceSurfaces.AssistantProgramHomes[0].ID = "another-home"

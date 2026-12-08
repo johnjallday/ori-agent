@@ -776,7 +776,9 @@ last. The `dashboard` key, the Home's schema and version (1), the card's
 do the skill or role prompts. The plugin's owner tags 0.9.0; Ori's reviewed
 floor (`internal/reviewedintegration/entries.go`) then moves 0.8.0 → 0.9.0
 with the published commit as fallback and the eighth feature required, as a
-separate step the Ori owner approves.
+separate step the Ori owner approves. (That step was not taken on its own:
+the floor moved from 0.8.0 straight to 0.10.0, which requires the eighth
+feature too; see [independent-program-homes.md](independent-program-homes.md).)
 
 **Candidate and order.** Candidate: the plugin worktree
 `music-project-management-worktrees/home-songs-style`, staged with
