@@ -13,6 +13,11 @@ import { createServer } from 'node:http';
 import { dirname, join, sep } from 'node:path';
 import { installLocalCdn } from './helpers/offline-cdn';
 
+test.skip(
+  process.platform !== 'darwin' || !process.env.ORI_SANDBOX,
+  'requires a disposable local Mac Files server'
+);
+
 const selected = [
   'Acme invoice 101.pdf',
   'Acme invoice 102.pdf',
@@ -100,15 +105,15 @@ async function downloads(page: Page, live = false) {
     route.fulfill({ json: { completed: true, skipped: true, needs_onboarding: false } })
   );
   await page.goto(`/workspaces/${folder.folder_slug}?mode=files`);
+  await page.waitForFunction(() => !!(window as any).workspaceDetail?.commanderPresenter);
   const host = page.locator('#workspace-files-view');
-  const select = async () => {
-    for (const file of selected)
-      await host.getByRole('treeitem', { name: file, exact: true }).press('Control+Space');
-  };
-  await select();
+  for (const file of selected)
+    await host
+      .getByRole('treeitem', { name: file, exact: true })
+      .click({ modifiers: ['ControlOrMeta'] });
   const start = host.locator('[data-suggest-picked]');
   const panel = host.getByRole('region', { name: 'Split view', exact: true });
-  return { dir, host, start, panel, select };
+  return { dir, host, start, panel };
 }
 
 test('unavailable suggestion preserves the selected downloads for manual Move to', async ({
@@ -209,11 +214,17 @@ test('one reviewed move and reload Undo cover both destinations', async ({ page 
 });
 
 test('a collision and a replaced original stay behind', async ({ page }) => {
-  test.skip(!fixturePort, 'deterministic refusal pass');
+  test.skip(!model, 'requires a configured live or local fixture model');
+  test.setTimeout(90000);
   const { dir, start, panel, host } = await downloads(page, true);
   await start.press('Enter');
   const apply = panel.getByRole('button', { name: 'Move 4 files' });
-  await expect(apply).toBeEnabled();
+  await expect(apply).toBeEnabled({ timeout: 70000 });
+  const trip = await panel
+    .locator('.wf-proposed-group')
+    .filter({ hasText: selected[2] })
+    .locator('strong')
+    .innerText();
   const original = join(dir, selected[2]);
   renameSync(original, original + '.old');
   writeFileSync(original, 'replacement');
@@ -224,7 +235,7 @@ test('a collision and a replaced original stay behind', async ({ page }) => {
   await expect(status).toContainText('Nothing was replaced');
   await expect(status).toContainText('original changed');
   expect(readFileSync(original, 'utf8')).toEqual('replacement');
-  expect(existsSync(join(dir, 'Kyoto trip', selected[2]))).toBe(false);
+  expect(existsSync(join(dir, trip, selected[2]))).toBe(false);
   expect(readFileSync(join(dir, 'Invoices', selected[0]), 'utf8')).toEqual('prior invoice');
   await host.screenshot({ path: join(evidence, 'refusals.png') });
 });
