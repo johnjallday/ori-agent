@@ -331,7 +331,16 @@ test('the plugin step shows its permissions before the press; a failed press ret
   await flush();
   // The trust report is in view (not folded behind About this plugin).
   assert.ok(card.querySelector('aside'));
-  assert.ok(card.all().some(n => n.textContent === 'Version 0.10.0  ·  by johnjallday on GitHub'));
+  // The plugin's facts are chips, with one About this plugin section.
+  const facts = card.all().find(n => n.dataset?.pluginFacts === 'true');
+  assert.deepEqual(
+    facts.children.map(chip => chip.textContent),
+    ['Version 0.10.0', 'by johnjallday on GitHub', 'Reviewed release']
+  );
+  assert.equal(
+    card.querySelectorAll('summary').filter(s => s.textContent === 'About this plugin').length,
+    1
+  );
   assert.equal(card.querySelector('ol').children[0].dataset.step, 'plugin');
   await buttonOf(card, 'Set up Base').listeners.click();
   assert.equal(card.dataset.baseSetup, 'stopped');
@@ -343,6 +352,101 @@ test('the plugin step shows its permissions before the press; a failed press ret
     ['confirm', { plan_digest: 'a'.repeat(64) }],
     ['review', {}]
   ]);
+});
+
+test('the plan draws the change as the place picture: faces now and after, the folder as a song list', async () => {
+  const doc = stubDocument();
+  // The shared renderer, with catalogs loaded: a face says which source it drew.
+  doc.defaultView = {
+    AgentAvatar: {
+      markup: input =>
+        `face:${input.name}:${input.appearance?.mode || 'none'}:${input.appearance?.character?.catalog_id || ''}:${input.role || ''}`
+    },
+    RoleCatalog: { isLoaded: () => true, entry: () => null },
+    CharacterCatalog: { get: id => ({ id }) }
+  };
+  const plan = basePlan({
+    plan: {
+      ...basePlan().plan,
+      now: {
+        label: 'workspace',
+        agents: [
+          {
+            name: 'Demo Manager',
+            role: 'Manager',
+            lead: true,
+            agent_role: 'orchestrator',
+            appearance: { mode: 'character', character: { catalog_id: 'project-coordinator' } }
+          }
+        ],
+        folder: {
+          name: 'Ori Music Demo',
+          detail: 'Linked. Agents here can open its files.',
+          count: 8,
+          noun: 'songs'
+        }
+      },
+      after: {
+        label: 'Base',
+        agents: [
+          {
+            name: 'Portfolio Manager',
+            role: 'Leads the Base · new',
+            lead: true,
+            new: true,
+            agent_role: 'orchestrator'
+          },
+          {
+            name: 'Demo Manager',
+            role: 'Stays on the team',
+            agent_role: 'orchestrator',
+            appearance: { mode: 'character', character: { catalog_id: 'project-coordinator' } }
+          }
+        ],
+        folder: {
+          name: 'Ori Music Demo',
+          detail: 'Listed by name. Files are not opened.',
+          songs: true,
+          count: 8,
+          noun: 'songs'
+        }
+      }
+    }
+  });
+  const card = renderFolderAgentReport(folderAgentReportView(reported({ home_first: true })), doc, {
+    fetchImpl: async () => ({ ok: true, json: async () => plan })
+  });
+  await flush();
+  const figure = card.querySelector('figure');
+  assert.equal(figure.dataset.place, 'base');
+  const tiles = card.querySelectorAll('.folder-agent-card__place-tile');
+  assert.equal(tiles.length, 2);
+  const people = tile =>
+    tile
+      .querySelectorAll('.folder-agent-card__place-person')
+      .map(row => [row.children[0].innerHTML, row.className.includes('is-lead')]);
+  // The saved manager wears its character on both sides; the new lead is drawn
+  // with the generated face it is saved with, and wears the lead mark.
+  assert.deepEqual(people(tiles[0]), [
+    ['face:Demo Manager:character:project-coordinator:orchestrator', true]
+  ]);
+  assert.deepEqual(people(tiles[1]), [
+    ['face:Portfolio Manager:generated::orchestrator', true],
+    ['face:Demo Manager:character:project-coordinator:orchestrator', false]
+  ]);
+  assert.equal(
+    tiles[0].all().filter(n => n.className === 'folder-agent-card__place-dot').length,
+    8
+  );
+  assert.equal(
+    tiles[1].all().filter(n => n.className === 'folder-agent-card__place-dot is-lit').length,
+    8
+  );
+  assert.ok(tiles[1].all().some(n => n.textContent === 'Listed by name. Files are not opened.'));
+  assert.ok(tiles[1].all().some(n => n.textContent === 'After · Base'));
+  assert.match(text(card, 'figcaption'), /led by Portfolio Manager/);
+  // The picture sits above the steps the press runs.
+  assert.ok(card.all().indexOf(figure) < card.all().indexOf(card.querySelector('ol')));
 });
 
 test('a refusal (a running ticket) stands in place of the button', async () => {

@@ -1480,6 +1480,8 @@ function glyph(doc, name, size = 14) {
 
 // MAX_PLACE_DOTS bounds the dots a place's picture draws for its projects.
 const MAX_PLACE_DOTS = 12;
+// PLACE_FACE_SIZE is an agent's face on a Base set-up's picture.
+const PLACE_FACE_SIZE = 32;
 
 // renderPlacePicture draws what happens to this workspace when a linked folder
 // of many projects gets a place (linked-folder-becomes-place PRD 31), in place
@@ -1492,24 +1494,51 @@ const MAX_PLACE_DOTS = 12;
 // hand-off: a new workspace named after the folder. The after tile follows
 // the rename tick through setRenamed, without a redraw. The host's sentence
 // stays for screen readers.
-function renderPlacePicture(doc, picture, sentence, become, renamed) {
+//
+// A Base set-up (base-setup-one-press, picture.base) is the same picture with
+// the server's two sides: the workspace now with its agents and the linked
+// folder, and the Base after with its team and the folder as its song list.
+// Each agent is a face from the shared renderer, drawn from its saved role and
+// appearance as the Base's Map draws it.
+function renderPlacePicture(doc, picture, sentence, become, renamed, win = null) {
   const figure = el(doc, 'figure', 'folder-agent-card__place');
-  figure.dataset.place = picture.becomes ? 'become' : 'handoff';
-  const dots = lit => {
+  figure.dataset.place = picture.base ? 'base' : picture.becomes ? 'become' : 'handoff';
+  const dots = (lit, count = picture.count, noun = picture.noun) => {
     const row = el(doc, 'span', 'folder-agent-card__place-dots');
     row.setAttribute(
       'title',
       lit ? 'Each can get a workspace of its own' : 'No workspaces of their own'
     );
-    for (let i = 0; i < Math.min(picture.count, MAX_PLACE_DOTS); i++) {
+    for (let i = 0; i < Math.min(count, MAX_PLACE_DOTS); i++) {
       const dot = el(doc, 'span', 'folder-agent-card__place-dot' + (lit ? ' is-lit' : ''));
       // The filled dots arrive one after another (CSS).
       dot.setAttribute('style', `--i:${i}`);
       row.append(dot);
     }
-    row.append(
-      el(doc, 'span', 'folder-agent-card__place-count', `${picture.count} ${picture.noun}`)
+    row.append(el(doc, 'span', 'folder-agent-card__place-count', `${count} ${noun}`));
+    return row;
+  };
+  // One agent on a Base picture: its face, its name and what it does there.
+  const person = agent => {
+    const row = el(doc, 'span', 'folder-agent-card__place-person' + (agent.lead ? ' is-lead' : ''));
+    const face = el(doc, 'span', 'folder-agent-card__place-face');
+    const record = {
+      name: agent.name,
+      role: agent.agent_role || '',
+      appearance: agent.appearance || { mode: 'generated', generated: {} }
+    };
+    const markup = faceMarkup(
+      win,
+      agentFace({ name: agent.name }, record, win),
+      'folder-agent-card__place-avatar',
+      PLACE_FACE_SIZE
     );
+    if (markup) face.innerHTML = markup;
+    else face.textContent = (String(agent.name || '?')[0] || '?').toUpperCase();
+    const words = el(doc, 'span', 'folder-agent-card__place-person-words');
+    words.append(el(doc, 'b', '', agent.name));
+    if (agent.role) words.append(el(doc, 'small', '', agent.role));
+    row.append(face, words);
     return row;
   };
   // An icon and a name on one line; the name is returned so the rename tick
@@ -1520,32 +1549,43 @@ function renderPlacePicture(doc, picture, sentence, become, renamed) {
     head.append(glyph(doc, icon, 15), words);
     return { head, words };
   };
-  const folder = lit => {
+  const folder = (lit, side) => {
     const box = el(doc, 'span', 'folder-agent-card__place-folder' + (lit ? ' is-own' : ''));
+    const label = side?.folder?.detail || (lit ? 'Its own folder' : 'Linked folder');
+    const count = side ? Number(side.folder?.count) || 0 : picture.count;
     box.append(
-      named(lit ? 'folder' : 'linked', 'folder-agent-card__place-folder-name', picture.folder).head,
-      el(doc, 'span', 'folder-agent-card__place-label', lit ? 'Its own folder' : 'Linked folder'),
-      dots(lit)
+      named(
+        lit ? 'folder' : 'linked',
+        'folder-agent-card__place-folder-name',
+        side?.folder?.name || picture.folder
+      ).head,
+      el(doc, 'span', 'folder-agent-card__place-label', label)
     );
+    if (count > 0) box.append(dots(lit, count, side ? side.folder.noun || 'songs' : picture.noun));
     return box;
   };
-  const tile = (when, icon, name, lead, lit) => {
+  const tile = (when, icon, name, lead, lit, side = null) => {
     const box = el(doc, 'span', 'folder-agent-card__place-tile' + (lit ? ' is-to' : ''));
     const title = named(icon, 'folder-agent-card__place-name', name);
     box.append(el(doc, 'span', 'folder-agent-card__place-when', when), title.head);
     let who = null;
-    if (lead) {
+    if (side) (side.agents || []).forEach(agent => box.append(person(agent)));
+    else if (lead) {
       who = named('agent', 'folder-agent-card__place-lead', lead);
       box.append(who.head);
     }
-    box.append(folder(lit));
+    box.append(folder(lit, side));
     return { box, name: title.words, lead: who?.words || null };
   };
   const lead = picture.becomes ? become?.lead || become?.managerFrom || '' : '';
-  const now = tile('Now', 'workspace', picture.workspace, lead, false);
-  const after = picture.becomes
-    ? tile('After', 'workspace', picture.workspace, lead, true)
-    : tile('New workspace', 'newWorkspace', picture.newName, '', true);
+  const now = picture.base
+    ? tile('Now · workspace', 'workspace', picture.workspace, '', false, picture.now)
+    : tile('Now', 'workspace', picture.workspace, lead, false);
+  const after = picture.base
+    ? tile('After · Base', SHAPE_ICONS.home, picture.workspace, '', true, picture.after)
+    : picture.becomes
+      ? tile('After', 'workspace', picture.workspace, lead, true)
+      : tile('New workspace', 'newWorkspace', picture.newName, '', true);
   const setRenamed = on => {
     if (!picture.becomes) return;
     const to = on && become?.renameTo ? become.renameTo : picture.workspace;
@@ -3265,15 +3305,51 @@ function renderMusicBaseCard(card, view, doc, options) {
     groupButton();
     if (focus) retry.focus();
   };
+  // The plan's before → after picture: the #992 place picture, Base variant.
+  const basePicture = plan => {
+    const lead = (plan.after?.agents || []).find(agent => agent.lead)?.name;
+    const sentence = `Now ${plan.workspace} is a workspace whose agents can open the files in ${plan.folder}. After set-up it is your Base${lead ? `, led by ${lead}` : ''}, and ${plan.folder} is its song list, read by name only.`;
+    return renderPlacePicture(
+      doc,
+      {
+        base: true,
+        workspace: plan.workspace,
+        folder: plan.folder,
+        now: plan.now,
+        after: plan.after
+      },
+      sentence,
+      null,
+      false,
+      cardWindow(doc)
+    ).figure;
+  };
+  let shown = null;
+  let watching = false;
   const show = (payload, confirmed, focus) => {
     clear();
+    shown = payload;
     title.textContent = payload.title || 'Music Production Base';
     card.dataset.baseSetup = payload.plan ? 'plan' : 'step';
     const lifecycle = cardWindow(doc)?.PluginLifecycle;
     let picks = null;
     try {
-      if (payload.plan) renderBaseSetupPlan(doc, copy, payload, lifecycle);
-      else picks = renderHomeChoice(doc, copy, payload, lifecycle);
+      if (payload.plan) {
+        renderBaseSetupPlan(doc, copy, payload, lifecycle, { picture: basePicture(payload.plan) });
+        // A face is drawn in full once the role and character catalogs are
+        // here; the plan is drawn again then, never while a press runs.
+        if (!watching) {
+          watching = true;
+          watchFaces(
+            card,
+            cardWindow(doc),
+            () => {
+              if (card.dataset.baseSetup === 'plan' && shown?.plan) show(shown, false, false);
+            },
+            doc
+          );
+        }
+      } else picks = renderHomeChoice(doc, copy, payload, lifecycle);
     } catch (failure) {
       button('Back', redraw);
       throw failure;

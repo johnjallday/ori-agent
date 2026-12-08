@@ -529,9 +529,10 @@ function plRenderTrustReport(report, options) {
     // What the page reads is access the user is agreeing to, so it starts
     // open like the permission sections above.
     const { fileTree, label } = model.dashboard;
-    let title = 'Adds a full-page tab';
+    // The page is named by its own label ("the Songs page"), one name for it.
+    let title = label ? `Adds the ${label} page` : 'Adds a full-page tab';
     if (fileTree)
-      title = label ? 'Adds columns to Files and a full-page tab' : 'Adds columns to Files';
+      title = label ? `Adds columns to Files and the ${label} page` : 'Adds columns to Files';
     const section = plSection(title, 'plugin-trust-section', true);
     section.appendChild(plRenderDashboardDisclosure(model.dashboard));
     root.appendChild(section);
@@ -568,7 +569,10 @@ function plRenderTrustReport(report, options) {
   }
 
   if (model.homes.length > 0) {
-    const section = plSection('Adds these Bases', 'plugin-trust-section');
+    const section = plSection(
+      model.homes.length === 1 ? 'Adds this Base' : 'Adds these Bases',
+      'plugin-trust-section'
+    );
     const value = plCreate('p', 'plugin-trust-value');
     value.textContent = model.homes.join(', ');
     section.appendChild(value);
@@ -576,7 +580,10 @@ function plRenderTrustReport(report, options) {
   }
 
   if (model.skills.length > 0) {
-    const section = plSection('Adds these skills', 'plugin-trust-section');
+    const section = plSection(
+      model.skills.length === 1 ? 'Adds this skill' : 'Adds these skills',
+      'plugin-trust-section'
+    );
     const value = plCreate('p', 'plugin-trust-value');
     value.textContent = model.skills.join(', ');
     section.appendChild(value);

@@ -16,6 +16,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/folderagenthttp"
+	"github.com/johnjallday/ori-agent/internal/foldermap"
 	"github.com/johnjallday/ori-agent/internal/personalassistanthttp"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
@@ -45,6 +46,10 @@ type musicHomeIntent struct {
 	Folder, Workspace, Action string
 	Version, Model, Provider  string
 	Agents                    string
+	// Songs and Noun are what the look counted in the folder, for the card's
+	// picture; never part of what a press is bound to.
+	Songs int
+	Noun  string
 	// Pin is the Base's provider pin. Before the plugin is installed it holds
 	// only what the reviewed release fixes (plugin, program, version,
 	// declaration digest); the press installs, then takes the installed
@@ -133,6 +138,9 @@ func (c *musicHomeChoices) intent(ctx context.Context, owner string, key foldera
 		return p, nil, workspace.ErrHomeConversionChanged
 	}
 	p.Key, p.Folder, p.Workspace, p.Revision = key, rec.FolderName, ws.Name, rec.Revision
+	if portfolio := rec.Facts.Portfolio; portfolio != nil {
+		p.Songs, p.Noun = portfolio.Count, foldermap.ShapeNoun(portfolio.Shape, portfolio.Count)
+	}
 	p.Target = workspace.HomeConversionTarget{Owner: owner, WorkspaceID: ws.ID, Lead: rec.AgentName, LeadInstance: lead.ID, Version: ws.Version, Reference: ref, Source: source, Witness: witness, AccessDigest: workspace.HomeConversionAccessDigest(ws)}
 	provider, ok := reviewedintegration.HomeProviderFor("music-project-management")
 	if !ok {

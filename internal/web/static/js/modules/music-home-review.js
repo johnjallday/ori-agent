@@ -63,10 +63,12 @@ export function renderHomeChoice(doc, copy, choice, lifecycle) {
 // The one-press set-up (base-setup-one-press): the steps the press runs, in
 // order, what it keeps, how folder access changes, and the plugin it needs.
 // Everything comes from the server's plan, the same one the press runs.
-export function renderBaseSetupPlan(doc, copy, choice, lifecycle) {
+export function renderBaseSetupPlan(doc, copy, choice, lifecycle, { picture = null } = {}) {
   const make = maker(doc);
   const plan = choice.plan || {};
   if (choice.notice) copy.append(make('small', choice.notice, 'music-choice-ready'));
+  // The before → after picture, drawn by the caller from the same plan.
+  if (picture) copy.append(picture);
   copy.append(make('p', 'This press', 'music-setup-label'));
   const steps = make('ol', '', 'music-setup-steps');
   steps.dataset.baseSetupSteps = 'true';
@@ -150,14 +152,19 @@ function appendPluginDisclosure(doc, copy, choice, lifecycle) {
   } catch (_) {
     /* The full reviewed source remains in details. */
   }
-  if (choice.version)
-    copy.append(
-      make(
-        'p',
-        [`Version ${choice.version}`, source].filter(Boolean).join('  ·  '),
-        'music-choice-meta'
-      )
-    );
+  // The plugin's facts as chips: its name, version and where it comes from.
+  const facts = [
+    choice.plan?.plugin?.name,
+    choice.version && `Version ${choice.version}`,
+    source,
+    choice.source && 'Reviewed release'
+  ].filter(Boolean);
+  if (facts.length) {
+    const chips = make('p', '', 'music-setup-kept music-choice-meta');
+    chips.dataset.pluginFacts = 'true';
+    facts.forEach(fact => chips.append(make('span', fact, 'music-setup-chip')));
+    copy.append(chips);
+  }
   const more = details(doc, copy, 'About this plugin');
   if (choice.source) more.append(make('p', `Reviewed source: ${choice.source}`));
   const report = lifecycle.renderTrustReport(choice.plugin_disclosure, { summary: false });

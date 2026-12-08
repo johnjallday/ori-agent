@@ -3601,6 +3601,10 @@ a.quest-title:focus-visible {
 .folder-agent-card__home-copy p {
   margin: 0;
 }
+/* A long name truncates inside its tile instead of widening the card. */
+.folder-agent-card__home-copy > * {
+  min-width: 0;
+}
 .music-choice-row {
   border-top: 1px solid var(--bs-border-color);
   padding-top: 0.65rem;
@@ -3739,7 +3743,7 @@ a.quest-title:focus-visible {
 .music-setup-access {
   font-size: 0.85rem;
 }
-[data-base-setup='running'] .music-setup-step__mark {
+[data-base-setup="running"] .music-setup-step__mark {
   border-color: var(--primary-color);
   color: var(--primary-color);
 }
@@ -4563,6 +4567,75 @@ button.folder-agent-card__who-face:focus-visible {
 
 .folder-agent-card__rename-word strong {
   font-weight: 600;
+}
+
+/* A Base set-up's picture (base-setup-one-press): each agent is a face with
+   its name and what it does there; the lead wears a ring. */
+.folder-agent-card__place-person {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.folder-agent-card__place-face {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  overflow: hidden;
+  color: var(--hc-ink, var(--cozy-ink));
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--hc-panel, transparent);
+}
+
+.folder-agent-card__place-face > .agent-avatar {
+  --aa-size: 32px;
+  border-radius: 8px;
+}
+
+.folder-agent-card__place-person.is-lead .folder-agent-card__place-face {
+  box-shadow: 0 0 0 2px var(--hc-amber, var(--primary-color));
+}
+
+.folder-agent-card__place-person-words {
+  display: grid;
+  min-width: 0;
+}
+
+.folder-agent-card__place-person-words b {
+  overflow: hidden;
+  color: var(--hc-ink, var(--cozy-ink));
+  font-size: 12.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.folder-agent-card__place-person-words small {
+  color: var(--hc-ink-dim, var(--cozy-ink-dim));
+  font-size: 11px;
+}
+
+.folder-agent-card__place-person.is-lead small {
+  color: var(--hc-amber, var(--cozy-moss, var(--primary-color)));
+}
+
+/* The Commander's balloon on the Map is narrow at any window width. */
+.folder-agent-card--compact
+  .folder-agent-card__place[data-place="base"]
+  .folder-agent-card__place-tiles {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.folder-agent-card--compact
+  .folder-agent-card__place[data-place="base"]
+  .folder-agent-card__place-arrow {
+  transform: rotate(90deg);
 }
 
 @media (max-width: 520px) {

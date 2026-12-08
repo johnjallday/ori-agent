@@ -131,8 +131,8 @@ func (c *musicHomeChoices) setupChoice(p musicHomeIntent, decl *projecttemplates
 		Workspace: p.Workspace, Folder: p.Folder, Path: p.Target.Source,
 		Kept:  []string{"Address", "Notes", "Tickets", "History"},
 		Model: p.Model,
-		Access: "Today the agents here can open the files in " + p.Folder + ". After set-up none of them can: " +
-			"the Base lists your songs by folder name and project marker, and a song’s files open only in its own workspace, once you set one up.",
+		Access: "The agents here stop opening the files in " + p.Folder + ": the Base lists its songs by name, " +
+			"and a song’s files open only in that song’s own workspace.",
 	}
 	plan.Plugin = &folderagenthttp.HomeSetupPlugin{Name: musicPluginName, Version: p.Version, Step: pluginStep(p.PluginReview)}
 	if review := p.PluginReview; review != nil {
@@ -154,11 +154,11 @@ func (c *musicHomeChoices) setupChoice(p musicHomeIntent, decl *projecttemplates
 	plan.Steps = append(plan.Steps, folderagenthttp.HomeSetupStep{Kind: "base", Title: "Make this workspace the Base",
 		Detail: "Same address. Notes, tickets and history stay."})
 	primary := map[string]bool{}
-	roleLabel := map[string]string{}
+	agentRole := map[string]string{}
 	if decl != nil {
 		for _, role := range decl.Roles {
 			primary[role.ID] = role.Primary
-			roleLabel[role.ID] = role.Label
+			agentRole[role.ID] = role.Role
 		}
 	}
 	staying := strings.TrimSpace(p.Target.Lead)
@@ -175,24 +175,34 @@ func (c *musicHomeChoices) setupChoice(p musicHomeIntent, decl *projecttemplates
 	plan.Steps = append(plan.Steps, folderagenthttp.HomeSetupStep{Kind: "songs", Title: "List the songs in " + p.Folder,
 		Detail: "Reads folder names and project markers in this folder and its subfolders. No song workspaces are made."})
 
+	// The picture: the workspace now, and the Base after, with each agent drawn
+	// as the Base's Map will draw it (its saved role and appearance; a new hire
+	// is saved with the generated face), and the folder as a link, then as the
+	// song list.
 	plan.Now = folderagenthttp.HomeSetupSide{Label: "workspace",
-		Folder: folderagenthttp.HomeSetupFolder{Name: p.Folder, Detail: "Linked. Agents here can open its files."}}
+		Folder: folderagenthttp.HomeSetupFolder{Name: p.Folder, Detail: "Linked. Agents here can open its files.", Count: p.Songs, Noun: p.Noun}}
 	plan.After = folderagenthttp.HomeSetupSide{Label: "Base",
-		Folder: folderagenthttp.HomeSetupFolder{Name: p.Folder, Detail: "Listed by name. Files are not opened.", Songs: true}}
+		Folder: folderagenthttp.HomeSetupFolder{Name: p.Folder, Detail: "Listed by name. Files are not opened.", Songs: true, Count: p.Songs, Noun: p.Noun}}
 	for _, hire := range p.Hires {
-		agent := folderagenthttp.HomeSetupAgent{Name: hire.Name, Role: roleLabel[hire.RoleID], New: true, Lead: primary[hire.RoleID]}
+		agent := folderagenthttp.HomeSetupAgent{Name: hire.Name, Role: "New", New: true, Lead: primary[hire.RoleID], AgentRole: agentRole[hire.RoleID]}
+		if agent.Lead {
+			agent.Role = "Leads the Base · new"
+		}
 		plan.After.Agents = append(plan.After.Agents, agent)
 	}
 	for _, name := range strings.Split(p.Agents, ", ") {
 		if name = strings.TrimSpace(name); name == "" {
 			continue
 		}
-		role := ""
-		if name == staying {
-			role = "Manager"
+		role, appearance := c.savedLook(name)
+		now := folderagenthttp.HomeSetupAgent{Name: name, Lead: name == staying, AgentRole: role, Appearance: appearance}
+		if now.Lead {
+			now.Role = "Manager"
 		}
-		plan.Now.Agents = append(plan.Now.Agents, folderagenthttp.HomeSetupAgent{Name: name, Role: role, Lead: name == staying})
-		plan.After.Agents = append(plan.After.Agents, folderagenthttp.HomeSetupAgent{Name: name, Role: role})
+		after := now
+		after.Lead, after.Role = false, "Stays on the team"
+		plan.Now.Agents = append(plan.Now.Agents, now)
+		plan.After.Agents = append(plan.After.Agents, after)
 	}
 	v := folderagenthttp.HomeChoice{
 		Title: "Turn this workspace into your Music Production Base?", Lines: []string{},
@@ -204,6 +214,23 @@ func (c *musicHomeChoices) setupChoice(p musicHomeIntent, decl *projecttemplates
 		v.Source, v.PluginDisclosure = review.Source, review.Disclosure
 	}
 	return v
+}
+
+// savedLook is an agent's saved role and appearance, which the Base's Map
+// draws it with. The page's own copy of a manager hired in place can lack its
+// character (N8), so the card never takes it from the page.
+func (c *musicHomeChoices) savedLook(name string) (string, any) {
+	if c.b == nil || c.b.st == nil {
+		return "", nil
+	}
+	saved, ok := c.b.st.GetAgent(name)
+	if !ok || saved == nil {
+		return "", nil
+	}
+	if saved.Appearance == nil {
+		return string(saved.Role), nil
+	}
+	return string(saved.Role), saved.Appearance
 }
 
 // press is one press of the card's button, confirmed by its digest.

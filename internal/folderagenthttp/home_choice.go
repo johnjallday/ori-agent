@@ -83,10 +83,12 @@ type HomeSetupSide struct {
 
 // HomeSetupAgent is a face on the picture, drawn as the Map draws it.
 type HomeSetupAgent struct {
-	Name       string `json:"name"`
-	Role       string `json:"role,omitempty"`
-	Lead       bool   `json:"lead,omitempty"`
-	New        bool   `json:"new,omitempty"`
+	Name string `json:"name"`
+	Role string `json:"role,omitempty"`
+	Lead bool   `json:"lead,omitempty"`
+	New  bool   `json:"new,omitempty"`
+	// AgentRole is the saved role whose ring and emblem the face wears.
+	AgentRole  string `json:"agent_role,omitempty"`
 	Appearance any    `json:"appearance,omitempty"`
 }
 
@@ -95,6 +97,9 @@ type HomeSetupFolder struct {
 	Name   string `json:"name"`
 	Detail string `json:"detail"`
 	Songs  bool   `json:"songs,omitempty"`
+	// Count and Noun are what the manager's look counted in it.
+	Count int    `json:"count,omitempty"`
+	Noun  string `json:"noun,omitempty"`
 }
 
 // HomeSetupPlugin is the plugin the Base needs, as chips and one section.

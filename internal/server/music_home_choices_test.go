@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,8 @@ import (
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/sessionhttp"
+	"github.com/johnjallday/ori-agent/internal/store"
+	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -100,6 +103,7 @@ func baseSetupIntent() (musicHomeIntent, *projecttemplates.AssistantProgramHome)
 	p.Key = folderagent.RecordKey{WorkspaceID: "ws", Link: "link"}
 	p.Revision, p.Folder, p.Workspace, p.Action = 3, "Ori Music Demo", "Music Production", "convert"
 	p.Version, p.Provider, p.Model, p.Agents = "0.10.0", "claude", "claude-sonnet-5-5", "Music Production Manager"
+	p.Songs, p.Noun = 8, "songs"
 	p.Target = workspace.HomeConversionTarget{WorkspaceID: "ws", Owner: "local", Lead: "Music Production Manager", LeadInstance: "i1",
 		Reference: "link", Source: "/music/Ori Music Demo", Witness: "dev:ino", AccessDigest: "access", Version: 7}
 	p.Pin = workspace.AssistantProgramHomeOwner{PluginID: "music-project-management", ProgramID: "music-production", PluginVersion: "0.10.0", DeclarationDigest: "decl"}
@@ -199,14 +203,52 @@ func TestBaseSetupChoiceDrawsThePressStepsInOrder(t *testing.T) {
 			if (got.PluginDisclosure != nil) != (tc.review != nil) {
 				t.Fatalf("the plugin's permissions must show exactly when the press changes the plugin: %v", got.PluginDisclosure)
 			}
-			if got.Plan.Kept[0] != "Address" || !strings.Contains(got.Plan.Access, "none of them can") || got.Plan.Path != p.Target.Source {
+			if got.Plan.Kept[0] != "Address" || !strings.Contains(got.Plan.Access, "stop opening the files in Ori Music Demo") || got.Plan.Path != p.Target.Source {
 				t.Fatalf("plan = %+v", got.Plan)
 			}
 			after := got.Plan.After.Agents
 			if len(after) != 2 || !after[0].Lead || !after[0].New || after[1].Name != "Music Production Manager" || after[1].Lead {
 				t.Fatalf("after = %+v", after)
 			}
+			if after[0].Role != "Leads the Base · new" || after[1].Role != "Stays on the team" || got.Plan.Now.Agents[0].Role != "Manager" || !got.Plan.Now.Agents[0].Lead {
+				t.Fatalf("roles: now %+v after %+v", got.Plan.Now.Agents, after)
+			}
+			if got.Plan.After.Folder.Count != 8 || got.Plan.After.Folder.Noun != "songs" || !got.Plan.After.Folder.Songs || got.Plan.Now.Folder.Songs {
+				t.Fatalf("folders: %+v → %+v", got.Plan.Now.Folder, got.Plan.After.Folder)
+			}
 		})
+	}
+}
+
+// N8: the picture draws the manager from its saved record (its character), as
+// the Base's Map will, whatever the page's own copy of the agent holds.
+func TestBaseSetupPictureDrawsAgentsFromTheirSavedLook(t *testing.T) {
+	dir := t.TempDir()
+	agents, err := store.NewFileStore(filepath.Join(dir, "agents.json"), types.Settings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := agents.CreateAgent("Music Production Manager", nil); err != nil {
+		t.Fatal(err)
+	}
+	saved, _ := agents.GetAgent("Music Production Manager")
+	saved.Role = "orchestrator"
+	saved.EnsureAppearance()
+	saved.Appearance.SetCharacter("project-coordinator", 1)
+	if err := agents.SetAgent("Music Production Manager", saved); err != nil {
+		t.Fatal(err)
+	}
+	p, decl := baseSetupIntent()
+	got := (&musicHomeChoices{b: &ServerBuilder{st: agents}}).setupChoice(p, decl)
+	for _, side := range []folderagenthttp.HomeSetupSide{got.Plan.Now, got.Plan.After} {
+		manager := side.Agents[len(side.Agents)-1]
+		look, ok := manager.Appearance.(*types.AgentAppearance)
+		if manager.Name != "Music Production Manager" || manager.AgentRole != "orchestrator" || !ok || look.Mode != types.AppearanceModeCharacter {
+			t.Fatalf("%s side draws the manager as %+v", side.Label, manager)
+		}
+	}
+	if hire := got.Plan.After.Agents[0]; hire.Appearance != nil || !hire.Lead || !hire.New {
+		t.Fatalf("a new hire is drawn with the face it is saved with (generated): %+v", hire)
 	}
 }
 

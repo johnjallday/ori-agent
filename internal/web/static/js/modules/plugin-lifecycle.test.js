@@ -153,7 +153,7 @@ test('the disclosure shows every section, including the warnings', () => {
   // before a plugin can run commands on their machine.
   assert.match(text, /Runs these commands on your computer/);
   assert.match(text, /\/usr\/local\/bin\/thing --serve/);
-  assert.match(text, /Adds these skills/);
+  assert.match(text, /Adds this skill/);
   assert.match(text, /session-setup/);
   assert.match(text, /Skipped/);
   assert.match(text, /hook: deferred/);
@@ -267,8 +267,12 @@ test('the disclosure names the Bases a plugin adds', () => {
     Skills: ['music-home-skill']
   };
   const text = PL.renderTrustReport(report).textContent;
-  assert.match(text, /Adds these Bases/);
+  assert.match(text, /Adds this Base/);
   assert.match(text, /music-home — Studio Base/);
+  assert.match(
+    PL.renderTrustReport({ AssistantProgramHomes: ['a', 'b'] }).textContent,
+    /Adds these Bases/
+  );
   assert.equal(PL.isEmptyTrust(PL.trustModel({ AssistantProgramHomes: ['home'] })), false);
 });
 
@@ -336,7 +340,8 @@ test('the disclosure words a tab beside a file tree as both', () => {
     .descendants()
     .find(
       node =>
-        node.tagName === 'DETAILS' && /columns to Files and a full-page tab/.test(node.textContent)
+        node.tagName === 'DETAILS' &&
+        /columns to Files and the <b>Songs<\/b> page/.test(node.textContent)
     );
   assert.equal(section.open, true, 'what the page reads starts open');
   // The installed record's lower-case shape carries both too.
