@@ -1,18 +1,18 @@
-# Move within a linked folder
+# Sorting originals in Split view
 
-Run `ORI_DEMO_SPLIT_PROFILE=1 ./scripts/demo-server.sh 8931` on a local Mac. Use the printed URL and sandbox, not personal documents. Under the sandbox (outside its `data/`), make `Documents/Filed/Data/{test.csv,summary.csv}`, a folder `Data/Inside`, an empty `Filed/Documents`, and `Filed/Conflict/test.csv` with different contents. In a blank workspace open **Files → Link a folder** and choose this disposable `Documents` folder. No provider credentials or new permission grants are needed.
+Run `ORI_DEMO_SPLIT_PROFILE=1 ./scripts/demo-server.sh 8931` on a local Mac. Under the printed sandbox, outside `data/`, make `Documents/Filed/Data/{test.csv,summary.csv}`, a subfolder `Data/Inside`, an empty `Filed/Documents`, and `Filed/Conflict/test.csv` with different contents. In a blank workspace choose **Files → Link a folder** and link the disposable `Documents`. No provider credentials or additional grants are needed.
 
-1. Expand `Filed` and `Data` in Contents. Select the two CSVs, not `Inside`, with ⌘/Ctrl-click. For keyboard only, arrow between rows and Ctrl-Space to toggle. Open **Move to…**. Browse `Filed/Documents` on the right, leaving it closed on the left. Check both source paths, the destination path, and **Move 2 files**. Cancel: both originals and the selection remain in place.
-2. Repeat and press **Move 2 files**. Check the two originals in their new folder on disk, no CSVs in `Data`, and the open destination's file count. Press **Undo** if offered: the two originals return. **Done** restores Preview. Dragging within Contents outside move mode still asks for confirmation.
-3. Choose `Conflict` instead. A confirmed batch can move one file and leave one: the result names the file that stayed. Check both copies of `test.csv` retain their original bytes. Undo. Select `Data` itself and choose `Data/Inside`: confirmation must stay disabled.
-4. In the source folder choose **New folder…**. An existing name is refused. Enter an unused name; no folder appears on disk until confirmation. Undo the move: the new folder is removed if still empty.
-5. At phone width, the destination step summarizes the selection. Tab and Enter work without dragging. Cancel returns to Contents; after a confirmed move, **Choose files** allows a new batch for the same destination.
+1. With nothing selected, press **Split view** beside search. Use the folder chevrons to open `Filed/Data` on the left and `Filed/Documents` on the right. Select both CSVs on the left using **Select multiple** or ⌘/Ctrl-click. Browsing either pane has not moved anything.
+2. Drag either selected CSV into the empty right pane. The highlighted folder receives **both originals on drop**. Verify `Data` contains only `Inside` and the right pane lists both CSVs. Both pane paths stay put. **Undo** restores the originals. Now go **Up** on the right and drop onto the `Documents` row instead. Open that folder and drag a CSV back left.
+3. Restore the starting files. Open `Filed/Conflict` on the right and move both CSVs there. Check the result names `test.csv` as staying behind; its source and destination copies retain different bytes. Undo. Select `Data` itself on one side and open `Data/Inside` on the other: that Move arrow must be disabled.
+4. At phone width the panes stack. Without dragging, navigate, select a batch, and press the count-labelled **Move** arrow on its side. Repeat using Tab and Enter. **New folder…** beside that arrow names a folder under the *other* pane: an existing name is refused; a fresh name creates the folder only when something moves. Undo removes it if still empty.
+5. **Done** restores Preview and the Contents tree. **Move to…** on a Contents selection opens Split view at its parent with the selection on the left. Closing without moving leaves the originals alone. Dragging between rows outside Split view still asks for confirmation.
 
-The destination tree lists folders only, not the files' previews. This feature doesn't copy files, move across linked roots, or change which originals Ori may move.
+Listing and move access are unchanged. No copying, cross-link moves, overwrites, or moves into a descendant. Song-specific warnings still require attention, and a stale listing never silently upgrades a selection.
 
-Repeatable local check (real files; one deliberately delayed review response):
+Repeatable real-file check (one test deliberately delays a real review response):
 
 ```sh
 ORI_DEMO_SPLIT_PROFILE=1 ./scripts/e2e-fresh.sh --port 19743 --sandbox-env ORI_SANDBOX \
-  tests/workspace-files-view.spec.ts -- -g 'split |color and move' --workers=1
+  tests/workspace-files-view.spec.ts -- -g 'split |color and move|ordinary workspace previews' --workers=1
 ```

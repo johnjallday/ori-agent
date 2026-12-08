@@ -362,7 +362,7 @@ test('Contents supports right-click, individual picks and a range without includ
   expect(readdirSync(folder)).toEqual([]);
 });
 
-async function sortingFixture(page: Page) {
+async function sortingFixture(page: Page, shortcut = false) {
   const ws = await workspace(page, `Sorting desk ${randomUUID().slice(0, 8)}`);
   await files(page, ws.id);
   const root = mkdtempSync(join(realpathSync(process.env.ORI_SANDBOX!), 'sort-'));
@@ -376,20 +376,31 @@ async function sortingFixture(page: Page) {
   await ready(page);
   const source = reader(page).locator('.wf-index');
   const item = (name: string) => source.getByRole('treeitem', { name, exact: true });
-  await item('Filed').press('Enter');
-  await item('Data').press('Enter');
-  await item('summary.csv').press('Control+Space');
-  await item('test.csv').press('Control+Shift+Space');
+  if (shortcut) {
+    await item('Filed').press('Enter');
+    await item('Data').press('Enter');
+    await item('summary.csv').press('Control+Space');
+    await item('test.csv').press('Control+Shift+Space');
+    await source.getByRole('button', { name: 'Move to…' }).press('Enter');
+  } else await reader(page).getByRole('button', { name: 'Split view' }).press('Enter');
+  const pane = reader(page).getByRole('region', { name: 'Split view', exact: true });
+  const side = (label: string) => pane.getByRole('region', { name: label + ' pane' });
+  const left = side('Left'),
+    right = side('Right');
   return {
     root,
     source,
     item,
-    pane: reader(page).getByRole('region', { name: 'Move destination' })
+    pane,
+    left,
+    right,
+    l: (name: string) => left.getByRole('button', { name, exact: true }),
+    r: (name: string) => right.getByRole('button', { name, exact: true })
   };
 }
 
 for (const phone of [false, true])
-  test(`split destination browser keeps the source on Cancel (${phone ? 'phone' : 'desktop'})`, async ({
+  test(`split browsers open before selection and navigate independently (${phone ? 'phone' : 'desktop'})`, async ({
     page
   }) => {
     test.skip(process.platform !== 'darwin', 'local move selections require macOS');
@@ -398,28 +409,22 @@ for (const phone of [false, true])
       theme => localStorage.setItem('ori-theme', theme),
       phone ? 'dark' : 'light'
     );
-    const { root, source, pane, item } = await sortingFixture(page);
-    const contents = source.getByRole('tree');
-    const scroll = await contents.evaluate(el => {
-      el.style.minHeight = '120px';
-      el.style.height = '120px';
-      el.scrollTop = 65;
-      return el.scrollTop;
-    });
-    expect(scroll).toBeGreaterThan(0);
-    await source.getByRole('button', { name: 'Move to…' }).press('Enter');
-    if (phone) await expect(source).toBeHidden();
-    for (const name of ['Filed', 'Cabinet', 'Letters'])
-      await pane.getByRole('button', { name, exact: true }).press('Enter');
-    await expect(pane.locator('[data-from]')).toContainText('Documents/Filed/Data/test.csv');
-    await expect(pane.locator('[data-to]')).toHaveText('Documents/Filed/Cabinet/Letters');
+    const { root, source, pane, left, right, l, r } = await sortingFixture(page);
+    await expect(source).toBeHidden();
+    await expect(l('Open Filed')).toBeVisible();
+    await expect(r('Open Filed')).toBeVisible();
+    await l('Open Filed').press('Enter');
+    await l('Open Data').press('Enter');
+    await l('test.csv').press('Enter');
+    for (const name of ['Filed', 'Cabinet', 'Letters']) await r('Open ' + name).press('Enter');
+    await expect(left.locator('[data-path]')).toHaveText('Documents/Filed/Data');
+    await expect(right.locator('[data-path]')).toHaveText('Documents/Filed/Cabinet/Letters');
+    await expect(l('test.csv')).toHaveAttribute('aria-pressed', 'true');
     await reader(page).screenshot({
       path: `tasks/evidence-linked-folder-split-move/browse-${phone ? 'phone' : 'desktop'}.png`
     });
-    await pane.getByRole('button', { name: 'Cancel' }).press('Enter');
-    expect(await contents.evaluate(el => el.scrollTop)).toBe(scroll);
-    await expect(item('Cabinet')).toHaveAttribute('aria-expanded', 'false');
-    await expect(source.locator('[aria-selected=true]')).toHaveCount(2);
+    await pane.getByRole('button', { name: 'Done' }).press('Enter');
+    await expect(source).toBeVisible();
     expect(readdirSync(join(root, 'Filed/Data')).sort()).toEqual([
       'Inside',
       'summary.csv',
@@ -429,14 +434,10 @@ for (const phone of [false, true])
 
 test('split review cannot confirm a late answer or a stale source token', async ({ page }) => {
   test.skip(process.platform !== 'darwin', 'local move selections require macOS');
-  const { source, pane, root, item } = await sortingFixture(page);
-  const button = (name: string) => pane.getByRole('button', { name, exact: true });
-  await source.getByRole('button', { name: 'Move to…' }).click();
-  await button('Filed').click();
-  await button('Data').click();
-  await expect(pane.locator('[data-review]')).toContainText('Already in this folder');
-  await button('New folder…').click();
-  const input = pane.getByRole('textbox', { name: 'New folder name' });
+  const { pane, root, left, l, r } = await sortingFixture(page, true);
+  await expect(l('Move 2 files →')).toBeDisabled();
+  await l('New folder…').click();
+  const input = left.getByRole('textbox', { name: 'New folder name' });
   const refresh = '**/directories/*/move-review';
   let release!: () => void;
   const delayed = new Promise<void>(ok => {
@@ -451,33 +452,32 @@ test('split review cannot confirm a late answer or a stale source token', async 
     req => req.url().endsWith('/move-review') && req.postDataJSON().new_folder === 'Allowed'
   );
   await input.fill('Allowed');
+  await l('Move 2 files →').click();
   await started;
   await input.fill('Inside');
-  await expect(pane.locator('[data-review]')).toContainText('already there');
   const answered = page.waitForResponse(
     res =>
       res.url().endsWith('/move-review') && res.request().postDataJSON().new_folder === 'Allowed'
   );
   release();
   await answered;
-  await expect(button('Move 2 files')).toBeDisabled();
-  await expect(pane.locator('[data-review]')).toContainText('already there');
+  expect(readdirSync(join(root, 'Filed/Data'))).not.toContain('Allowed');
   await page.unroute(refresh);
+  await l('Move 2 files →').click();
+  await expect(pane.locator('.wf-trash-status')).toContainText('already there');
   await input.fill('New batch');
-  await item('test.csv').click();
-  await expect(button('Move 1 file')).toBeEnabled();
-  await button('Move 1 file').click();
-  await expect(item('New batch')).toBeVisible();
-  await expect(button('Done')).toBeVisible();
-  await expect(pane.locator('[data-to]')).toHaveText('Documents/Filed/Data/New batch');
+  await l('test.csv').click();
+  await l('Move 1 file →').click();
+  await expect(r('New batch')).toBeVisible();
+  await r('Open New batch').click();
   expect(readdirSync(join(root, 'Filed/Data/New batch'))).toEqual(['test.csv']);
-  await item('summary.csv').click();
-  await expect(button('Move 1 file')).toBeEnabled();
-  writeFileSync(join(root, 'Filed/Data/summary.csv'), 'changed after review');
-  await button('Move 1 file').click();
+  await l('summary.csv').click();
+  await expect(l('Move 1 file →')).toBeEnabled();
+  writeFileSync(join(root, 'Filed/Data/summary.csv'), 'changed after listing');
+  await l('Move 1 file →').click();
   await expect(pane).toContainText(/selection changed/i);
   expect(readdirSync(join(root, 'Filed/Data/New batch'))).toEqual(['test.csv']);
-  expect(readFileSync(join(root, 'Filed/Data/summary.csv'), 'utf8')).toBe('changed after review');
+  expect(readFileSync(join(root, 'Filed/Data/summary.csv'), 'utf8')).toBe('changed after listing');
 });
 
 test('split phone move reports partial success and offers the destination for the next batch', async ({
@@ -485,80 +485,71 @@ test('split phone move reports partial success and offers the destination for th
 }) => {
   test.skip(process.platform !== 'darwin', 'local move selections require macOS');
   await page.setViewportSize({ width: 390, height: 844 });
-  const { source, pane, root, item } = await sortingFixture(page);
-  const button = (name: string) => pane.getByRole('button', { name, exact: true });
-  await source.getByRole('button', { name: 'Move to…' }).click();
-  await button('Filed').click();
-  await button('Conflict').click();
-  await button('Move 2 files').click();
+  const { pane, root, left, l, r } = await sortingFixture(page);
+  await l('Open Filed').click();
+  await l('Open Data').click();
+  await left.getByLabel('Select multiple').check();
+  await l('summary.csv').click();
+  await l('test.csv').click();
+  await r('Open Filed').click();
+  await r('Open Conflict').click();
+  await l('Move 2 files →').click();
   await expect(pane.locator('.wf-trash-status')).toContainText('Moved 1 of 2 items');
   await expect(pane.locator('.wf-trash-status')).toContainText('test.csv” stayed');
   expect(readFileSync(join(root, 'Filed/Conflict/test.csv'), 'utf8')).toBe('original');
   expect(readdirSync(join(root, 'Filed/Data')).sort()).toEqual(['Inside', 'test.csv']);
-  await button('Choose files').click();
-  await item('test.csv').click();
-  await source.getByRole('button', { name: 'Move to…' }).click();
-  await expect(pane.locator('[data-to]')).toHaveText('Documents/Filed/Conflict');
-  await expect(button('Move 1 file')).toBeEnabled();
-  await button('Cancel').click();
-  await expect(item('test.csv')).toHaveAttribute('aria-selected', 'true');
+  await expect(r('summary.csv')).toBeVisible();
+  await l('test.csv').click();
+  await expect(l('Move 1 file →')).toBeEnabled();
+  await pane.getByRole('button', { name: 'Done' }).click();
 });
 
-test('review a split move, keep sorting, and undo the batch', async ({ page }) => {
+test('split drop moves either way, into the displayed folder or a subfolder, with Undo', async ({
+  page
+}) => {
   test.skip(process.platform !== 'darwin', 'local move selections require macOS');
   await page.setViewportSize({ width: 1440, height: 1000 });
-  const { root, source, pane, item } = await sortingFixture(page);
-  const button = (name: string) => pane.getByRole('button', { name, exact: true });
+  const { root, pane, left, right, l, r } = await sortingFixture(page, true);
   const writes: any[] = [];
   page.on('request', r => {
     if (r.url().endsWith('/move-items')) writes.push(r.postDataJSON());
   });
   const src = join(root, 'Filed/Data'),
     dst = join(root, 'Filed/Documents');
-  await source.getByRole('button', { name: 'Move to…' }).press('Enter');
-  await button('Filed').press('Enter');
-  await button('Conflict').click();
-  await expect(pane.locator('[data-review]')).toContainText(/already|same name|taken/i);
-  await expect(button('Move 2 files')).toBeEnabled();
-  expect(readFileSync(join(root, 'Filed/Conflict/test.csv'), 'utf8')).toBe('original');
-  const destination = pane.getByTitle('Documents/Filed/Documents', { exact: true });
-  await item('test.csv').dragTo(destination, { steps: 16 });
-  await expect(button('Move 2 files')).toBeEnabled();
+  await r('Up one folder').click();
+  await r('Open Documents').click();
+  await expect(l('Move 2 files →')).toBeEnabled();
   expect(writes).toHaveLength(0);
-  await expect(pane.locator('[data-to]')).toHaveText('Documents/Filed/Documents');
-  await button('Cancel').click();
-  expect(readdirSync(dst)).toEqual([]);
-  expect(readdirSync(src).sort()).toEqual(['Inside', 'summary.csv', 'test.csv']);
-  await source.getByRole('button', { name: 'Move to…' }).press('Enter');
-  await button('Filed').press('Enter');
-  await destination.press('Enter');
-  await expect(pane.locator('[data-to]')).toHaveText('Documents/Filed/Documents');
-  await expect(button('Move 2 files')).toBeEnabled();
-  await reader(page).screenshot({ path: 'tasks/evidence-linked-folder-split-move/review.png' });
-  await button('Move 2 files').press('Enter');
+  await reader(page).screenshot({
+    path: 'tasks/evidence-linked-folder-split-move/before-drop.png'
+  });
+  await l('test.csv').dragTo(right.locator('.wf-split-list'), { steps: 16 });
   await expect(pane.locator('.wf-undo-line')).toContainText('Moved 2 items');
-  await expect(pane.locator('[data-list-status]')).toContainText('2 files');
-  await expect(pane.locator('[data-to]')).toHaveText('Documents/Filed/Documents');
-  await expect(item('test.csv')).toHaveCount(0);
+  await expect(r('test.csv')).toBeVisible();
+  await expect(l('test.csv')).toHaveCount(0);
   expect(readdirSync(src)).toEqual(['Inside']);
   expect(readdirSync(dst).sort()).toEqual(['summary.csv', 'test.csv']);
   expect(writes).toHaveLength(1);
   await reader(page).screenshot({ path: 'tasks/evidence-linked-folder-split-move/moved.png' });
-  await button('Undo').press('Enter');
-  await expect(item('test.csv')).toBeVisible();
-  await expect(pane.locator('[data-list-status]')).toContainText('0 files');
+  await pane.getByRole('button', { name: 'Undo' }).press('Enter');
+  await expect(l('test.csv')).toBeVisible();
+  await expect(r('test.csv')).toHaveCount(0);
   expect(readdirSync(dst)).toEqual([]);
   for (const name of ['test.csv', 'summary.csv'])
     expect(readFileSync(join(src, name), 'utf8')).toBe(name);
-  await button('Done').press('Enter');
-  await item('test.csv').press('Enter');
-  await expect(reader(page).getByRole('article')).toContainText('test.csv');
-  await item('Data').click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Move to…' }).click();
-  for (const name of ['Filed', 'Data', 'Inside']) await button(name).click();
-  await expect(pane.locator('[data-review]')).toContainText('itself');
-  await expect(button('Move 1 folder')).toBeDisabled();
-  expect(writes).toHaveLength(1);
+  await r('Up one folder').click();
+  await r('Open Data').click();
+  await l('Up one folder').click();
+  await l('Data').click();
+  await r('Open Inside').click();
+  await expect(l('Move 1 folder →')).toBeDisabled();
+  await expect(left).toContainText('cannot move into itself');
+  await r('Up one folder').click();
+  await r('summary.csv').dragTo(l('Documents'), { steps: 16 });
+  await expect(r('summary.csv')).toHaveCount(0);
+  await expect.poll(() => readdirSync(dst)).toEqual(['summary.csv']);
+  await expect(left.locator('[data-path]')).toHaveText('Documents/Filed');
+  expect(writes).toHaveLength(2);
 });
 
 test('color and move linked folders and files in Contents, then trash a whole folder', async ({
@@ -640,9 +631,13 @@ test('color and move linked folders and files in Contents, then trash a whole fo
   };
   await settled();
   await chooseCurrent('cover.txt', 'Move to…');
-  const picker = reader(page).getByRole('region', { name: 'Move destination' });
-  await picker.getByRole('button', { name: 'Downloads', exact: true }).click();
-  await picker.getByRole('button', { name: 'Move 1 file' }).click();
+  const picker = reader(page).getByRole('region', { name: 'Split view', exact: true });
+  await picker
+    .getByRole('region', { name: 'Right pane' })
+    .getByRole('button', { name: 'Up one folder' })
+    .click();
+  await picker.getByRole('button', { name: 'Move 1 file →' }).click();
+  await expect(picker.locator('.wf-undo-line')).toContainText('Moved 1 item to Downloads');
   await picker.getByRole('button', { name: 'Done' }).click();
   await expect(reader(page).locator('.wf-undo-line')).toContainText('Moved 1 item to Downloads');
   expect(readFileSync(join(root, 'cover.txt'), 'utf8')).toBe('cover');
