@@ -152,11 +152,9 @@ export function moveLines(review, { noun = 'project', nouns = 'projects', app = 
   return lines;
 }
 
-// reviewMove is a move's confirmation: the items, the destination, "New
-// folder…" under it when the person chose Move to… (never on a drop), and
-// what the server says the move takes. It resolves null on cancellation, or
-// the exact destination as offered and the new folder's name (or null).
-export function reviewMove(rows, signal, destinations, preferred, { describe, newFolder } = {}) {
+// The existing single-tree drop confirmation. Only listed destinations are
+// offered. New folders belong to the split Move to… pane, never a drop.
+export function reviewMove(rows, signal, destinations, preferred, describe) {
   // A song row is named for its song; the folder it moves within is its
   // linked folder, which every destination names.
   const folder =
@@ -174,74 +172,40 @@ export function reviewMove(rows, signal, destinations, preferred, { describe, ne
   const dialog = document.createElement('dialog');
   dialog.className = 'wf-trash-review wf-move-review';
   dialog.setAttribute('aria-label', title);
-  const label = d =>
-    [d.meta.dirName, d.meta.path].filter(Boolean).join(' / ') +
-    (d.here ? ' (new folder here)' : '');
-  const offerNew = newFolder ?? !preferred;
-  // The folder the items are in is offered only for a new folder made there.
-  const offered = offerNew ? destinations : destinations.filter(d => !d.here);
-  const options = offered
+  const label = d => [d.meta.dirName, d.meta.path].filter(Boolean).join(' / ');
+  const options = destinations
     .map(
       d =>
         `<option value="${destinations.indexOf(d)}" ${d.id === preferred?.id ? 'selected' : ''}>${esc(label(d))}</option>`
     )
     .join('');
-  const fresh = offerNew
-    ? '<button type="button" class="wf-action" data-new-folder>New folder…</button><label class="wf-new-folder" hidden>New folder name<input type="text" name="new_folder" autocomplete="off" maxlength="255"></label>'
-    : '';
-  dialog.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2><p>${esc(`These originals will move within ${folder}. Nothing will be overwritten.${includes}`)}</p><ul>${rows.map(r => `<li>${esc(r.kind === 'song' ? r.label : r.meta.path)}${movesAsFolder(r) ? '/' : ''}</li>`).join('')}</ul><label>Destination folder<select required>${preferred ? '' : '<option value="" selected disabled>Choose a folder…</option>'}${options}</select></label>${fresh}<div class="wf-move-notes" role="status"></div><div class="wf-actions"><button class="wf-action" value="cancel" autofocus formnovalidate>Cancel</button><button class="wf-action" value="confirm" data-confirm-move>Move here</button></div></form>`;
+  dialog.innerHTML = `<form method="dialog"><h2>${esc(title)}</h2><p>${esc(`These originals will move within ${folder}. Nothing will be overwritten.${includes}`)}</p><ul>${rows.map(r => `<li>${esc(r.kind === 'song' ? r.label : r.meta.path)}${movesAsFolder(r) ? '/' : ''}</li>`).join('')}</ul><label>Destination folder<select required>${preferred ? '' : '<option value="" selected disabled>Choose a folder…</option>'}${options}</select></label><div class="wf-move-notes" role="status"></div><div class="wf-actions"><button class="wf-action" value="cancel" autofocus formnovalidate>Cancel</button><button class="wf-action" value="confirm" data-confirm-move>Move here</button></div></form>`;
   document.body.append(dialog);
   const select = dialog.querySelector('select');
   const notes = dialog.querySelector('.wf-move-notes');
   const confirm = dialog.querySelector('[data-confirm-move]');
-  const toggle = dialog.querySelector('[data-new-folder]');
-  const nameLabel = dialog.querySelector('.wf-new-folder');
-  const nameInput = nameLabel?.querySelector('input');
   let version = 0;
-  let refused = false;
-  let timer = 0;
-  const newName = () => (nameLabel && !nameLabel.hidden ? nameInput.value : null);
+  let approved = null;
   const refresh = async () => {
     const choice = destinations[Number(select.value)];
     const mine = ++version;
-    if (choice?.here && newName() === null) {
-      // They are in this folder already: only a new folder here moves them.
-      notes.innerHTML = `<p>${esc('They are in this folder already. Choose New folder… to make one here.')}</p>`;
-      refused = true;
-      confirm.disabled = true;
-      return;
-    }
-    if (!choice || select.value === '' || !describe) {
-      notes.innerHTML = '';
-      refused = false;
-      confirm.disabled = false;
-      return;
-    }
+    approved = null;
     confirm.disabled = true;
+    if (!choice || select.value === '') return;
     let result;
     try {
-      result = await describe(choice, newName());
+      result = await describe(choice);
     } catch (err) {
       result = { refusal: err?.message || 'This move cannot be checked now.' };
     }
     if (mine !== version) return;
-    refused = !!result?.refusal;
-    notes.innerHTML = (refused ? [result.refusal] : result?.lines || [])
+    approved = result.refusal ? null : choice;
+    notes.innerHTML = (result.refusal ? [result.refusal] : result.lines)
       .map(line => `<p>${esc(line)}</p>`)
       .join('');
-    confirm.disabled = refused;
+    confirm.disabled = !approved;
   };
   select.addEventListener('change', refresh);
-  toggle?.addEventListener('click', () => {
-    nameLabel.hidden = false;
-    toggle.hidden = true;
-    nameInput.focus();
-    void refresh();
-  });
-  nameInput?.addEventListener('input', () => {
-    clearTimeout(timer);
-    timer = setTimeout(refresh, 250);
-  });
   void refresh();
   return new Promise(resolve => {
     const cancel = () => dialog.close('cancel');
@@ -249,14 +213,12 @@ export function reviewMove(rows, signal, destinations, preferred, { describe, ne
     dialog.addEventListener(
       'close',
       () => {
-        clearTimeout(timer);
         signal.removeEventListener('abort', cancel);
-        const choice = select.value;
-        const name = newName();
+        const choice = destinations[Number(select.value)];
         dialog.remove();
         resolve(
-          dialog.returnValue === 'confirm' && !signal.aborted && !refused && choice !== ''
-            ? { destination: destinations[Number(choice)], newFolder: name }
+          dialog.returnValue === 'confirm' && !signal.aborted && choice === approved
+            ? approved
             : null
         );
       },

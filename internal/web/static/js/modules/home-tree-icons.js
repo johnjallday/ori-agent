@@ -29,6 +29,7 @@ const PATHS = {
   ticketDone: 'M3 3h10v10H3zM5.6 8.2l1.8 1.8 3.2-3.8',
   close: 'M4.5 4.5l7 7M11.5 4.5l-7 7',
   back: 'M9.5 3.5 5 8l4.5 4.5',
+  folderUp: 'M1.5 4h4.2l1.6 1.8h7.2v7.7h-13zM8 11.6V7.5M5.9 9.6 8 7.5l2.1 2.1',
   more: 'M3.4 8h.2M7.9 8h.2M12.4 8h.2',
   newNote: 'M4 1.8h5.5l3 3v9.4H4zM9.5 1.8v3h3M8.2 7.8v3.8M6.3 9.7h3.8',
   newWorkspace: 'M2 3h12v10H2zM2 6.2h12M8 8v3.4M6.3 9.7h3.4',
