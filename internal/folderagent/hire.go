@@ -92,6 +92,11 @@ type HireOptions struct {
 	Existing  string `json:"existing,omitempty"`
 	NameMax   int    `json:"name_max"`
 	Character string `json:"character,omitempty"`
+	// AskModel: Ori has no default model and Models offers some, so a new
+	// agent must be given one, and the one chosen becomes Ori's default when
+	// the hire goes through (hire-asks-for-model). False when Models is empty:
+	// with nothing to choose, the hire goes ahead without a model.
+	AskModel bool `json:"ask_model,omitempty"`
 }
 
 // Hire is the owner's choice on the card: one of their agents (Existing), or
@@ -121,6 +126,18 @@ type Hiring interface {
 	Character(ctx context.Context, userID string, policy folderlook.RootPolicy) string
 }
 
+// DefaultModeler is the optional part of Hiring that knows Ori's default
+// model: whether one is set at all (even one that cannot run right now), and
+// the vetted Settings write that saves the model a hire chose as the default.
+// Without it the card never asks for a model, as before.
+type DefaultModeler interface {
+	DefaultModelSet() bool
+	// SaveDefaultModel saves provider and model as Ori's default model, only
+	// while none is set: it never replaces one. A failure is a *Refusal the
+	// card can show.
+	SaveDefaultModel(ctx context.Context, provider, model string) error
+}
+
 func (s *Service) hireOptions(ctx context.Context, userID, folder string) *HireOptions {
 	out := &HireOptions{AgentName: folder + " Manager", Models: []HireModel{}, Agents: []HireAgent{}, NameMax: AgentNameMaxRunes}
 	if s.deps.Hiring == nil {
@@ -133,6 +150,9 @@ func (s *Service) hireOptions(ctx context.Context, userID, folder string) *HireO
 			break
 		}
 	}
+	if modeler, ok := s.deps.Hiring.(DefaultModeler); ok && len(out.Models) > 0 && !modeler.DefaultModelSet() {
+		out.AskModel = true
+	}
 	out.Agents = append(out.Agents, s.deps.Hiring.Agents(ctx, userID)...)
 	for _, agent := range out.Agents {
 		if strings.EqualFold(agent.Name, out.AgentName) {
@@ -144,15 +164,18 @@ func (s *Service) hireOptions(ctx context.Context, userID, folder string) *HireO
 
 // resolveHire checks the owner's choice against what the card offered and
 // returns the creation's agent fields. It reads nothing from the folder.
-func (s *Service) resolveHire(ctx context.Context, userID, folder, brief string, hire Hire) (CreateRequest, error) {
+// saveDefault says the chosen model must become Ori's default before anything
+// is created: Ori has none, so the card asked for it (hire-asks-for-model).
+func (s *Service) resolveHire(ctx context.Context, userID, folder, brief string, hire Hire) (req CreateRequest, saveDefault bool, err error) {
 	options := s.hireOptions(ctx, userID, folder)
 	if existing := strings.TrimSpace(hire.Existing); existing != "" {
+		// One of the owner's own agents keeps its model; nothing is asked.
 		for _, agent := range options.Agents {
 			if strings.EqualFold(agent.Name, existing) {
-				return CreateRequest{AgentName: agent.Name, BindExisting: true}, nil
+				return CreateRequest{AgentName: agent.Name, BindExisting: true}, false, nil
 			}
 		}
-		return CreateRequest{}, &Refusal{Code: "agent_unknown", Status: http.StatusBadRequest,
+		return CreateRequest{}, false, &Refusal{Code: "agent_unknown", Status: http.StatusBadRequest,
 			Message: "That agent is not one of yours. Choose another or hire a new one."}
 	}
 	name := strings.Join(strings.Fields(hire.Name), " ")
@@ -160,20 +183,21 @@ func (s *Service) resolveHire(ctx context.Context, userID, folder, brief string,
 		name = options.AgentName
 	}
 	if utf8.RuneCountInString(name) > AgentNameMaxRunes || strings.ContainsAny(name, `/\:`) || strings.ContainsAny(hire.Name, "\r\n") {
-		return CreateRequest{}, &Refusal{Code: "agent_name_invalid", Status: http.StatusBadRequest,
+		return CreateRequest{}, false, &Refusal{Code: "agent_name_invalid", Status: http.StatusBadRequest,
 			Message: "Give the agent a one-line name under 60 characters, without slashes or colons."}
 	}
 	if s.deps.Hiring != nil && s.deps.Hiring.AgentExists(name) {
-		return CreateRequest{}, &Refusal{Code: "agent_name_taken", Status: http.StatusConflict,
+		return CreateRequest{}, false, &Refusal{Code: "agent_name_taken", Status: http.StatusConflict,
 			Message: "You already have an agent named " + name + ". Choose it under One of your agents, or give this one another name."}
 	}
 	// The card always sends the model it shows; an empty model is "No model
-	// yet", hired without one.
-	req := CreateRequest{AgentName: name}
+	// yet", hired without one, which the card offers only while Ori has a
+	// default model or nothing to choose.
+	req = CreateRequest{AgentName: name}
 	if id := strings.TrimSpace(hire.Character); id != "" {
 		version, err := agentappearance.ResolveAssignableCharacter(id)
 		if err != nil {
-			return CreateRequest{}, &Refusal{Code: "agent_character_unknown", Status: http.StatusBadRequest,
+			return CreateRequest{}, false, &Refusal{Code: "agent_character_unknown", Status: http.StatusBadRequest,
 				Message: "That face is not available here. Choose another."}
 		}
 		req.Character, req.CharacterVersion = id, version
@@ -187,17 +211,32 @@ func (s *Service) resolveHire(ctx context.Context, userID, folder, brief string,
 			}
 		}
 		if !found {
-			return CreateRequest{}, &Refusal{Code: "agent_model_unknown", Status: http.StatusBadRequest,
+			return CreateRequest{}, false, &Refusal{Code: "agent_model_unknown", Status: http.StatusBadRequest,
 				Message: "That model is not available here. Choose one from the list."}
 		}
+	} else if options.AskModel {
+		return CreateRequest{}, false, &Refusal{Code: "agent_model_required", Status: http.StatusBadRequest,
+			Message: "Choose the model " + name + " runs on. It also becomes Ori's default model."}
 	}
 	mandate, err := personalassistant.NormalizeFolderBrief(hire.Mandate)
 	if err != nil {
-		return CreateRequest{}, err
+		return CreateRequest{}, false, err
 	}
 	if mandate == "" {
 		mandate = brief
 	}
 	req.Mandate = mandate
-	return req, nil
+	return req, options.AskModel, nil
+}
+
+// saveDefaultModel makes the model a hire chose Ori's default, before the
+// hire creates anything, so a hire whose default cannot be saved does not go
+// through half-done. The modeler itself never replaces a default that was set
+// since the card was drawn.
+func (s *Service) saveDefaultModel(ctx context.Context, req CreateRequest) error {
+	modeler, ok := s.deps.Hiring.(DefaultModeler)
+	if !ok {
+		return nil
+	}
+	return modeler.SaveDefaultModel(ctx, req.Provider, req.Model)
 }

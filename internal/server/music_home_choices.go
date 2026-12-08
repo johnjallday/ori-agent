@@ -44,6 +44,11 @@ type musicHomeIntent struct {
 	Pin                       workspace.AssistantProgramHomeOwner
 	Hires                     []homeHire
 	PluginReview              *personalassistanthttp.FolderHomeProviderPreview
+	// Models is what the "choose-model" step offers while Ori has no default
+	// model; DefaultModel names a default that is set but cannot run
+	// ("settings-model"). See hire-asks-for-model.
+	Models       []folderagent.HireModel
+	DefaultModel string
 }
 type musicHomeReview struct {
 	musicHomeIntent
@@ -177,6 +182,25 @@ func (c *musicHomeChoices) intent(ctx context.Context, owner string, key foldera
 	}
 	sort.Strings(names)
 	p.Agents = strings.Join(names, ", ")
+	// Set-up hires the Home's manager on Ori's default model, so the model is
+	// settled before anything else is offered, the plugin install included
+	// (hire-asks-for-model). The check stays although a hire now asks for a
+	// model: older profiles hold managers hired without one.
+	if !b.systemModelAvailable() {
+		if b.defaultModelSet() {
+			// Set but unable to run: a set-up never replaces it, so it points
+			// at Settings.
+			provider, model := b.configManager.GetSystemModel()
+			p.Action, p.DefaultModel = "settings-model", model+" ("+provider+")"
+			return p, nil, nil
+		}
+		p.Models = (folderAgentHiring{builder: b}).Models(ctx)
+		p.Action = "choose-model"
+		if len(p.Models) == 0 {
+			p.Action = "settings-model"
+		}
+		return p, nil, nil
+	}
 	preview, decl, err := (folderHomeProviderSetup{b}).previewHome(ctx, provider.Key)
 	if err != nil || decl == nil {
 		return p, nil, homeChoiceRefusal("The reviewed Music Project Management release could not be verified.")
@@ -208,9 +232,6 @@ func (c *musicHomeChoices) intent(ctx context.Context, owner string, key foldera
 	}
 	p.Pin = *tpl.ProgramHomeOwner
 	p.Action = "convert"
-	if !b.systemModelAvailable() {
-		return p, nil, homeChoiceRefusal("Choose an available system model for the Home manager in Settings, then review setup again.")
-	}
 	p.Provider, p.Model = b.configManager.GetSystemModel()
 	staffer := portfolioHomeStaffing{builder: b}
 	p.Hires = staffer.declaredHires(decl)
@@ -232,6 +253,10 @@ func (c *musicHomeChoices) Review(ctx context.Context, owner string, key foldera
 	r := musicHomeReview{musicHomeIntent: p, expires: time.Now().Add(10 * time.Minute)}
 	h := c.b.sessionHandler
 	switch p.Action {
+	case "choose-model":
+		v = musicModelChoice(p.Models)
+	case "settings-model":
+		return musicModelSettings(p.DefaultModel), nil
 	case "prepare-plugin":
 		v = musicPluginChoice(*p.PluginReview)
 	case "open":
@@ -297,6 +322,49 @@ func (c *musicHomeChoices) Review(ctx context.Context, owner string, key foldera
 	return v, nil
 }
 
+// musicModelChoice is set-up's first step on a profile with no default model
+// (hire-asks-for-model): the model picked becomes Ori's default, then set-up
+// carries on to its next review. Nothing is installed or changed by it.
+func musicModelChoice(models []folderagent.HireModel) folderagenthttp.HomeChoice {
+	return folderagenthttp.HomeChoice{
+		Title: "Choose a model for your Home",
+		Lines: []string{
+			"The Home's new manager runs on Ori's default model, and Ori has none yet. The one you choose becomes Ori's default too. You can change it in Settings.",
+		},
+		Models: models,
+		Next:   "Nothing is installed and your workspace does not change in this step.",
+		Action: "Use this model",
+	}
+}
+
+// musicModelSettings is set-up's stop when there is no model it may choose:
+// none can be offered, or a default is set that cannot run now, which set-up
+// never replaces. It links to Settings and carries no confirmation.
+func musicModelSettings(defaultModel string) folderagenthttp.HomeChoice {
+	line := "The Home's new manager needs a model, and none is set up. Connect a provider and choose a default model in Settings, then review setup again."
+	if defaultModel != "" {
+		line = "The Home's new manager runs on Ori's default model, " + defaultModel + ", which cannot be used right now. Choose another in Settings, then review setup again."
+	}
+	return folderagenthttp.HomeChoice{
+		Title:    "Add a model first",
+		Lines:    []string{line, "Your workspace has not changed."},
+		Settings: systemModelSettingsURL,
+	}
+}
+
+// pluginReadyNotice says what the plugin step just did, above the next review.
+func pluginReadyNotice(preview personalassistanthttp.FolderHomeProviderPreview) string {
+	const name = "Music Project Management"
+	switch {
+	case preview.Update:
+		return name + " is updated to " + preview.Version + "."
+	case preview.Installed:
+		return name + " is turned on."
+	default:
+		return name + " " + preview.Version + " is installed."
+	}
+}
+
 // This confirmation only changes the Ori installation. A later, separately
 // tokened review is needed to change the workspace or disconnect its folder.
 func musicPluginChoice(preview personalassistanthttp.FolderHomeProviderPreview) folderagenthttp.HomeChoice {
@@ -313,8 +381,9 @@ func musicPluginChoice(preview personalassistanthttp.FolderHomeProviderPreview) 
 	return folderagenthttp.HomeChoice{Title: title, Version: preview.Version, Source: preview.Source, Next: line + " Your workspace won’t change and no music files will be read.", Action: action, PluginDisclosure: preview.Disclosure}
 }
 
-func (c *musicHomeChoices) Confirm(ctx context.Context, owner string, key folderagent.RecordKey, token string) (folderagenthttp.HomeChoice, error) {
+func (c *musicHomeChoices) Confirm(ctx context.Context, owner string, key folderagent.RecordKey, confirm folderagenthttp.HomeConfirm) (folderagenthttp.HomeChoice, error) {
 	var v folderagenthttp.HomeChoice
+	token := confirm.Token
 	receipt := conversionReceipt(token)
 	b := c.b
 	c.mu.Lock()
@@ -331,9 +400,24 @@ func (c *musicHomeChoices) Confirm(ctx context.Context, owner string, key folder
 	if !ok || r.Key != key || r.Target.Owner != owner || time.Now().After(r.expires) {
 		return v, homeChoiceRefusal("This Home review expired. Review it again.")
 	}
+	// The model step changes no workspace and installs nothing: it saves the
+	// default, then the next step is reviewed afresh with its own token.
+	if r.Action == "choose-model" {
+		return c.confirmModel(ctx, owner, key, r, confirm)
+	}
 	p, tpl, err := c.intent(ctx, owner, key)
 	if err != nil {
 		return v, err
+	}
+	if p.Action == "choose-model" || p.Action == "settings-model" {
+		// Ori's default model went away since this review: nothing is set up,
+		// and set-up asks for the model again instead of stopping.
+		next, err := c.Review(ctx, owner, key)
+		if err != nil {
+			return v, err
+		}
+		next.Notice = "Ori's default model was removed, so nothing was set up. Your workspace has not changed."
+		return next, nil
 	}
 	if !reflect.DeepEqual(p, r.musicHomeIntent) {
 		return v, homeChoiceRefusal("The workspace, team or provider changed. Review Home setup again.")
@@ -349,11 +433,17 @@ func (c *musicHomeChoices) Confirm(ctx context.Context, owner string, key folder
 			return v, homeChoiceRefusal("Music Project Management could not be prepared. Review its current status and try again. Your workspace has not changed.")
 		}
 		b.folderSetupHost.forgetAll()
+		// Say what the install did and show the next review in its place.
+		installed := pluginReadyNotice(*p.PluginReview)
 		next, err := c.Review(ctx, owner, key)
 		if err != nil {
-			return v, homeChoiceRefusal("Music Project Management is ready. Review Home setup again. Your workspace has not changed.")
+			var refusal *folderagent.Refusal
+			if errors.As(err, &refusal) && refusal.Message != "" {
+				return v, homeChoiceRefusal(installed + " " + refusal.Message)
+			}
+			return v, homeChoiceRefusal(installed + " Review Home setup again. Your workspace has not changed.")
 		}
-		next.Notice = "Plugin ready"
+		next.Notice = installed
 		return next, nil
 	case "initialize":
 		if err = b.sessionHandler.CommitPortfolioLibrary(owner, p.HomeID, r.libraryToken, token); err != nil {
@@ -415,4 +505,43 @@ func (c *musicHomeChoices) Confirm(ctx context.Context, owner string, key folder
 		return v, nil
 	}
 	return v, folderagent.ErrWrongState
+}
+
+// confirmModel saves the model picked on set-up's model step as Ori's default
+// model (never replacing one set since), then shows set-up's next review.
+// A pick the step did not offer keeps the review open for another try.
+func (c *musicHomeChoices) confirmModel(ctx context.Context, owner string, key folderagent.RecordKey, r musicHomeReview, confirm folderagenthttp.HomeConfirm) (folderagenthttp.HomeChoice, error) {
+	var v folderagenthttp.HomeChoice
+	var picked *folderagent.HireModel
+	for i := range r.Models {
+		if r.Models[i].Model == strings.TrimSpace(confirm.Model) && strings.EqualFold(r.Models[i].Provider, strings.TrimSpace(confirm.Provider)) {
+			picked = &r.Models[i]
+			break
+		}
+	}
+	if picked == nil {
+		c.mu.Lock()
+		c.pending[confirm.Token] = r
+		c.mu.Unlock()
+		return v, &folderagent.Refusal{Code: "home_model_required", Status: 400,
+			Message: "Choose one of the listed models. Your workspace has not changed."}
+	}
+	if err := c.b.saveDefaultModelIfUnset(picked.Provider, picked.Model, "", "home setup"); err != nil {
+		refusal := defaultModelRefusalFor(err, "and your workspace has not changed")
+		return v, &folderagent.Refusal{Code: refusal.code, Status: refusal.status, Message: refusal.message}
+	}
+	next, err := c.Review(ctx, owner, key)
+	if err != nil {
+		var refusal *folderagent.Refusal
+		if errors.As(err, &refusal) && refusal.Message != "" {
+			return v, homeChoiceRefusal("Ori's default model is saved. " + refusal.Message)
+		}
+		return v, err
+	}
+	label := picked.Label
+	if label == "" {
+		label = picked.Model
+	}
+	next.Notice = "Default model saved: " + label + "."
+	return next, nil
 }

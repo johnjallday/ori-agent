@@ -240,6 +240,9 @@ func (b *ServerBuilder) initializeHandlers() {
 		})
 		if b.configManager != nil {
 			b.sessionHandler.SetSystemModelReader(b.configManager)
+			// A role's Create dialog that asked for a model because Ori had
+			// none saves the chosen one as the default (hire-asks-for-model).
+			b.sessionHandler.SetHireDefaultModel(b.hireDefaultModelForRoles)
 		}
 		// Personal HQ needs the concrete SQLite store (not the narrower
 		// userprofile.UserStore interface) for its focused designation/

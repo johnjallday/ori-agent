@@ -23,6 +23,14 @@ export const FOLDER_AGENT_ENDPOINT = '/api/personal-assistant/folder-agent';
 // How many times the workspace page asks again for the report's message after
 // the look ended (folder-agent-chat.js).
 const CHAT_RETRIES = 4;
+// The Hire section's model words (hire-asks-for-model). Without a default
+// model Ori asks for one; with nothing to choose it says what still happens.
+const HIRE_CHOOSE_MODEL = 'Choose a model';
+const HIRE_ASK_MODEL_NOTE =
+  "Ori has no default model yet. The one you choose here becomes Ori's default too. You can change it in Settings.";
+const HIRE_NO_MODEL_NOTE =
+  'No model is set up yet. Ori still lists the folder, but the agent cannot look at it itself until it has one.';
+const SYSTEM_MODEL_SETTINGS = '/settings#system-model';
 export const FOLDER_AGENT_LOOK_KIND = 'folder_agent_look';
 export const FOLDER_AGENT_REPORT_KIND = 'folder_agent_report';
 
@@ -109,10 +117,21 @@ export function folderAgentHireView(hire, folderName = '') {
     provider: String(source.model ? source.provider || '' : ''),
     model: String(source.model || ''),
     models,
+    // Ori has no default model, so a new agent must be given one, and the
+    // one chosen becomes the default (hire-asks-for-model). Never without
+    // models: with nothing to choose, the hire goes ahead as before.
+    askModel: source.ask_model === true && models.length > 0,
     agents,
     existing,
     mode: existing ? 'existing' : 'new'
   };
+}
+
+// folderAgentHireReady says whether Hire & build can be pressed: always, unless
+// a new agent still needs the model Ori asks for.
+export function folderAgentHireReady(hire) {
+  if (!hire || hire.mode === 'existing' || !hire.askModel) return true;
+  return Boolean(hire.model);
 }
 
 // folderAgentHireChoice is what Start sends for the Hire section.
@@ -862,6 +881,7 @@ function cardWindow(doc, win) {
 // beside it; clicking or typing there chooses a new agent. The owner's own
 // agents are folded under a counted summary; choosing one dims
 // the new agent. fetchImpl reads the agents' appearance (once per card).
+// onSelect(mode) is told of every change of choice, the model included.
 function renderHire(doc, hire, win, fetchImpl, onSelect, brief) {
   const group = `folder-agent-hire-${++hireSeq}`;
   const box = el(doc, 'fieldset', 'folder-agent-card__who');
@@ -930,15 +950,23 @@ function renderHire(doc, hire, win, fetchImpl, onSelect, brief) {
     };
     model.addEventListener('keydown', keyboardFocus);
     model.addEventListener('blur', keyboardFocus);
+    // With no default model Ori asks for one: the chip says so until a model
+    // is chosen, and Hire & build waits for it (hire-asks-for-model).
+    const unset = hire.askModel ? HIRE_CHOOSE_MODEL : NO_MODEL_YET;
     const chipLabel = () =>
       hire.models.find(item => item.provider === hire.provider && item.model === hire.model)
-        ?.label || 'No model yet';
-    // Without a system model nothing is preselected: hired without a model,
-    // the agent still looks around and reports.
+        ?.label || unset;
+    const chipState = () => {
+      if (!hire.askModel) return;
+      chip.dataset.modelState = hire.model ? 'chosen' : 'ask';
+    };
+    // Without a system model nothing is preselected. Where Ori has no default
+    // model at all, the first entry asks for one and cannot be sent.
     if (!hire.model) {
       const none = doc.createElement('option');
       none.value = '\u0000';
-      none.textContent = 'No model yet';
+      none.textContent = unset;
+      if (hire.askModel) none.disabled = true;
       model.append(none);
     }
     hire.models.forEach(option => {
@@ -953,18 +981,26 @@ function renderHire(doc, hire, win, fetchImpl, onSelect, brief) {
       hire.provider = provider || '';
       hire.model = picked || '';
       chipText.textContent = chipLabel();
+      chipState();
+      select('new');
     });
     chipText.textContent = chipLabel();
+    chipState();
     main.append(chip);
+    if (hire.askModel) {
+      const note = el(doc, 'p', 'folder-agent-card__who-note', HIRE_ASK_MODEL_NOTE);
+      note.dataset.folderAgentHireModelNote = 'ask';
+      main.append(note);
+    }
   } else {
-    main.append(
-      el(
-        doc,
-        'p',
-        'folder-agent-card__who-note',
-        'No model is set up yet. It still looks around and reports without one.'
-      )
-    );
+    // Nothing to choose: the hire goes ahead without a model. Ori still lists
+    // the folder; only the agent's own look needs a model.
+    const note = el(doc, 'p', 'folder-agent-card__who-note', HIRE_NO_MODEL_NOTE + ' ');
+    note.dataset.folderAgentHireModelNote = 'none';
+    const settings = el(doc, 'a', 'folder-agent-card__who-settings', 'Add one in Settings');
+    settings.href = SYSTEM_MODEL_SETTINGS;
+    note.append(settings, el(doc, 'span', '', '.'));
+    main.append(note);
   }
   fresh.append(face, main);
   box.append(fresh);
@@ -1173,15 +1209,19 @@ export function renderFolderAgentCard(
   label.append(caption, input);
   const hireWindow = cardWindow(doc, win);
   const start = el(doc, 'button', 'btn btn-primary folder-agent-card__start', view.action);
+  // Hire & build stays off while a new agent still needs the model Ori asks
+  // for (hire-asks-for-model); renderHire reports every change of choice.
+  const syncStart = mode => {
+    start.textContent = mode === 'existing' ? view.actionExisting : view.action;
+    start.disabled = !folderAgentHireReady(view.hire);
+  };
   const hire = view.hire
     ? renderHire(
         doc,
         view.hire,
         hireWindow,
         fetchImpl || hireWindow?.fetch?.bind(hireWindow),
-        mode => {
-          start.textContent = mode === 'existing' ? view.actionExisting : view.action;
-        },
+        syncStart,
         view.brief
       )
     : null;
@@ -1190,6 +1230,7 @@ export function renderFolderAgentCard(
   start.type = 'button';
   start.dataset.folderAgentAction = 'start';
   start.addEventListener('click', () => {
+    if (!folderAgentHireReady(view.hire)) return;
     const choice = folderAgentHireChoice(view.hire) || {};
     if (view.write) choice.write = view.write.checked;
     onStart?.(String(input.value || ''), start, choice);
@@ -3187,10 +3228,16 @@ export function renderFolderAgentReport(
       actions.append(btn);
       return btn;
     };
-    const review = async token => {
+    // model is the one picked on the step that asks for Ori's default model.
+    const review = async (token, model = null) => {
+      const body = token ? { review_token: token } : {};
+      if (token && model?.model) {
+        body.provider = model.provider;
+        body.model = model.model;
+      }
       const { ok, payload } = await post(
         `${folderRecordBase(view.workspaceID, view.link)}/music-home/${token ? 'confirm' : 'review'}`,
-        token ? { review_token: token } : {},
+        body,
         fetchImpl
       );
       if (!ok)
@@ -3199,8 +3246,9 @@ export function renderFolderAgentReport(
       copy.replaceChildren();
       status.textContent = '';
       title.textContent = payload.title || 'Music Production Home';
+      let picks = null;
       try {
-        renderHomeChoice(doc, copy, payload, cardWindow(doc)?.PluginLifecycle);
+        picks = renderHomeChoice(doc, copy, payload, cardWindow(doc)?.PluginLifecycle);
       } catch (error) {
         button('Back', redraw);
         throw error;
@@ -3231,14 +3279,21 @@ export function renderFolderAgentReport(
         link.href = payload.route;
         actions.append(link);
       }
-      if (payload.token && payload.action)
-        button(
+      // Nothing set-up may choose here: it says where a model is added.
+      if (String(payload.settings || '').startsWith('/settings')) {
+        const link = el(doc, 'a', 'btn btn-primary btn-sm', 'Open Settings');
+        link.href = payload.settings;
+        actions.append(link);
+      }
+      const asksModel = Boolean(payload.models?.length);
+      if (payload.token && payload.action) {
+        const confirmButton = button(
           payload.action,
           async () => {
             if (payload.plugin_disclosure)
               status.textContent = 'Preparing Music Project Management…';
             try {
-              await review(payload.token);
+              await review(payload.token, asksModel ? picks?.pickedModel?.() : null);
             } catch (err) {
               // Confirmation tokens are single-use. Retry with a fresh review,
               // never by resending the download or workspace confirmation.
@@ -3251,6 +3306,14 @@ export function renderFolderAgentReport(
           },
           true
         );
+        // The step that asks for a model waits for one to be picked.
+        if (asksModel) {
+          confirmButton.disabled = !picks?.pickedModel?.();
+          picks?.onModelChange?.(model => {
+            confirmButton.disabled = !model;
+          });
+        }
+      }
       button('Not now', redraw);
       title.focus();
     };

@@ -3897,6 +3897,23 @@ button.folder-agent-card__who-face:focus-visible {
   font-size: 12px;
 }
 
+/* No default model yet: the chip asks for one until a model is chosen
+   (hire-asks-for-model). */
+.folder-agent-card__who-chip[data-model-state="ask"] {
+  border-color: var(--hc-amber);
+  color: var(--hc-amber);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--hc-amber) 20%, transparent);
+}
+
+.folder-agent-card__who-chip[data-model-state="chosen"] {
+  color: var(--hc-ink, var(--cozy-ink));
+}
+
+.folder-agent-card__who-settings {
+  color: inherit;
+  text-decoration: underline;
+}
+
 .folder-agent-card__who-customize {
   display: grid;
   gap: 6px;

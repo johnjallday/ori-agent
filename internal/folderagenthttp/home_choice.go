@@ -36,10 +36,25 @@ type HomeChoice struct {
 	Token            string              `json:"token,omitempty"`
 	Route            string              `json:"route,omitempty"`
 	Notice           string              `json:"notice,omitempty"`
+	// Models is the choice a set-up step asks for when Ori has no default
+	// model (hire-asks-for-model): Action confirms the one picked, which
+	// becomes the default. Settings links where a model is added when there
+	// is nothing to pick here.
+	Models   []folderagent.HireModel `json:"models,omitempty"`
+	Settings string                  `json:"settings,omitempty"`
 }
+
+// HomeConfirm is one confirmation: the review's token and, for the step that
+// asks for a model, the model picked.
+type HomeConfirm struct {
+	Token    string
+	Provider string
+	Model    string
+}
+
 type HomeChoices interface {
 	Review(context.Context, string, folderagent.RecordKey) (HomeChoice, error)
-	Confirm(context.Context, string, folderagent.RecordKey, string) (HomeChoice, error)
+	Confirm(context.Context, string, folderagent.RecordKey, HomeConfirm) (HomeChoice, error)
 }
 
 func (h *Handler) SetHomeChoices(choices HomeChoices) { h.homeChoices = choices }
@@ -57,7 +72,9 @@ func (h *Handler) HomeChoice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Token string `json:"review_token"`
+		Token    string `json:"review_token"`
+		Provider string `json:"provider"`
+		Model    string `json:"model"`
 	}
 	if !decode(w, r, &req) {
 		return
@@ -66,7 +83,7 @@ func (h *Handler) HomeChoice(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch r.PathValue("decision") {
 	case "review":
-		if req.Token != "" {
+		if req.Token != "" || req.Provider != "" || req.Model != "" {
 			fail(w, 400, "Review does not accept a confirmation")
 			return
 		}
@@ -76,7 +93,7 @@ func (h *Handler) HomeChoice(w http.ResponseWriter, r *http.Request) {
 			fail(w, 400, "Confirm the current review")
 			return
 		}
-		result, err = h.homeChoices.Confirm(r.Context(), owner, key(r), req.Token)
+		result, err = h.homeChoices.Confirm(r.Context(), owner, key(r), HomeConfirm{Token: req.Token, Provider: req.Provider, Model: req.Model})
 	default:
 		fail(w, 404, "Unknown Home setup action")
 		return
