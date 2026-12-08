@@ -2,6 +2,8 @@
 
 This document provides comprehensive API documentation for Ori Agent, including all endpoints, request/response formats, and examples.
 
+> In Ori's interface this kind of workspace is called a **Base** ("Music Production Base"). Keys, routes, code and stored data still call it `home` (`assistant_program_homes`, `home_sheet_v1`), and so does this document where it names them.
+
 ## Base URL
 
 All API endpoints are relative to the base URL:

@@ -2,16 +2,16 @@
 
 Ori’s REAPER integration is an optional local contribution for organizing and assisting with REAPER projects. It is not an audio plug-in, VST, effect, or instrument, and it is not installed into REAPER’s FX path.
 
-## Independent Music Production Home
+## Independent Music Production Base
 
 The new source contract separates two optional providers:
 
-- **Music Project Management** owns Music Production Home, its Portfolio Manager and optional Sample Library Manager declarations, Home stages/reflection bounds, and the canonical `music-project-management` skill. It is content-only: no REAPER dependency, project blueprint, Workspace Surface, MCP server, or runtime process.
-- **REAPER Plugin** owns the Reaper Song blueprint, its project team (one **REAPER Assistant** since 0.9.0; earlier releases declared a Producer, Mix Engineer and Songwriter), `.rpp` scaffold and typed inputs, project setup, REAPER skills/capabilities, and optional live-control service. It references the Home by exact provider/program identity rather than owning or bundling it.
+- **Music Project Management** owns Music Production Base, its Portfolio Manager and optional Sample Library Manager declarations, Base stages/reflection bounds, and the canonical `music-project-management` skill. It is content-only: no REAPER dependency, project blueprint, Workspace Surface, MCP server, or runtime process.
+- **REAPER Plugin** owns the Reaper Song blueprint, its project team (one **REAPER Assistant** since 0.9.0; earlier releases declared a Producer, Mix Engineer and Songwriter), `.rpp` scaffold and typed inputs, project setup, REAPER skills/capabilities, and optional live-control service. It references the Base by exact provider/program identity rather than owning or bundling it.
 
-Both independent contribution forms require `independent_program_homes_v1`. Either package can be installed first. With REAPER installed first, both the Reaper Song card in Create Workspace and the **Set up REAPER** quest's group screen say it needs Music Production Home from the separate Music Project Management plugin, in the same words. Both offer **Install Music Project Management…** as the primary action. That installs the plugin's latest reviewed release after the usual trust review, then enables it. Ori never fetches it on its own and never creates a fallback Home. With Music installed first, the Home can be created and staffed before any REAPER project exists. An explicitly customized standalone Reaper Song remains Home-free and needs only its project role.
+Both independent contribution forms require `independent_program_homes_v1`. Either package can be installed first. With REAPER installed first, both the Reaper Song card in Create Workspace and the **Set up REAPER** quest's group screen say it needs Music Production Base from the separate Music Project Management plugin, in the same words. Both offer **Install Music Project Management…** as the primary action. That installs the plugin's latest reviewed release after the usual trust review, then enables it. Ori never fetches it on its own and never creates a fallback Base. With Music installed first, the Base can be created and staffed before any REAPER project exists. An explicitly customized standalone Reaper Song remains Base-free and needs only its project role.
 
-The coordinated release used Music Project Management `v0.1.0` at `5f748d2de4457ac9dd02ea1ec31e34e1493744cf` and REAPER `v0.8.0` / blueprint v9 at `3e3234bfae3465f909fe2aa5189f685a41c7a2ed`. Ori `v0.0.115-rc.1` supplied the compatible host before those packages were published. REAPER `v0.9.0` / blueprint v10 at `0a597684f3b181735c961bfb44ed5c2b80994814` replaced the three-role team with one REAPER Assistant and is the current reviewed floor. Music Project Management `v0.1.1` is a guidance-only update that existing Homes take through the reviewed Home package upgrade (`architecture/independent-program-homes.md` §6.1).
+The coordinated release used Music Project Management `v0.1.0` at `5f748d2de4457ac9dd02ea1ec31e34e1493744cf` and REAPER `v0.8.0` / blueprint v9 at `3e3234bfae3465f909fe2aa5189f685a41c7a2ed`. Ori `v0.0.115-rc.1` supplied the compatible host before those packages were published. REAPER `v0.9.0` / blueprint v10 at `0a597684f3b181735c961bfb44ed5c2b80994814` replaced the three-role team with one REAPER Assistant and is the current reviewed floor. Music Project Management `v0.1.1` is a guidance-only update that existing Bases take through the reviewed Base package upgrade (`architecture/independent-program-homes.md` §6.1).
 
 See [Independent Assistant Program Homes](architecture/independent-program-homes.md) for the exact declaration, reciprocal authorization, provenance, availability, and no-migration contract.
 
@@ -26,7 +26,7 @@ Setup happens in two quests. Opening either one does not install software, conne
 
 **2. Set up REAPER.** The installed plugin's own quest. Open it from Continue, **Plugins → Guided Setup**, the Reaper Song template's **Open Guided Setup** in the workspace picker or on **Templates**, or the assistant's setup card once the plugin is installed. All entries resume the same saved quest without requiring an accepted Personal Assistant offer. It has two screens:
 
-1. **Build Your Music Production Group** — if Music Project Management is not installed yet, the screen says Music Production Home comes from that separate plugin and offers **Install Music Project Management…**, **Open Plugins**, and **Check Again**. The install shows the release, the minimum reviewed version, the source and everything the plugin registers, then installs and enables it only after you choose **Install**; the screen then moves on by itself. If the plugin is installed but switched off, the screen offers **Enable Music Project Management**; if the two plugins need an update to work together, it offers **Review update**. Once the Home provider is ready, choose **Build Group** to open the shared Create Workspace dialog in its fixed guided-Group context, with **Music Production Home** prefilled. Review the name and build the canonical Music Production Home, or reuse the existing Home unchanged. This creates no agents, projects, schedules, or access grants. The ordinary Group creator instead presents a Group Roster before final creation; its reviewed Manager is scoped to that group's files and notes rather than member project access. Use this screen for the setup-specific Home.
+1. **Build Your Music Production Group** — if Music Project Management is not installed yet, the screen says Music Production Base comes from that separate plugin and offers **Install Music Project Management…**, **Open Plugins**, and **Check Again**. The install shows the release, the minimum reviewed version, the source and everything the plugin registers, then installs and enables it only after you choose **Install**; the screen then moves on by itself. If the plugin is installed but switched off, the screen offers **Enable Music Project Management**; if the two plugins need an update to work together, it offers **Review update**. Once the Base provider is ready, choose **Build Group** to open the shared Create Workspace dialog in its fixed guided-Group context, with **Music Production Base** prefilled. Review the name and build the canonical Music Production Base, or reuse the existing Base unchanged. This creates no agents, projects, schedules, or access grants. The ordinary Group creator instead presents a Group Roster before final creation; its reviewed Manager is scoped to that group's files and notes rather than member project access. Use this screen for the setup-specific Base.
 2. **Create New Workspace** — the shared creator opens at **Details → Team → Review**, with the group and Reaper Song blueprint selected. Choose **Create New Project** or **Import Existing Project**. Its review covers the exact project files, File-only starting mode, and separately scoped group/project roles. Opening the project application is off by default in this flow.
 
 There is no separate REAPER preparation screen. Web Remote, runner and exact-project checks belong to the new workspace's own Setup Wizard in workspace Settings.
@@ -50,7 +50,7 @@ Create Workspace dialog. Attaching the folder does not open the dialog or run
 setup. Chat keeps a short suggestion and **Review setup** / **View setup status**
 link, not a second active confirmation form.
 
-The dialog identifies the selected folder, Music Production Home, its current
+The dialog identifies the selected folder, Music Production Base, its current
 team and later project assistant, and the consequences of the final action.
 **Review choices & requirements** exposes supported project-file choices and
 existing prerequisite reviews; **Adjust…** opens Guided Setup and hands off to
@@ -71,43 +71,43 @@ and its reviewed plan still own setup; REAPER does not use the Downloads/File
 Janitor build-session handoff. No plugin protocol, release or reviewed floor is
 changed by this dialog.
 
-- **A REAPER song** (a folder with one `.rpp`) is a portfolio of one, and the Home comes first. Your assistant's card sets up (or joins) Music Production Home: it installs what is missing, builds the Home and its Portfolio Manager if there is none, connects the song's own folder to the Home's library and lists the song. The folder around it is never connected, listed or read. **Set up Music Production Home** stops there, and the card says **Go to Music Production Home**. That link opens the Home in Map mode with the assistant drawer open on the Portfolio Manager (`/workspaces/<home>?mode=map&panel=assistant`). The manager's first message offers the song ("I listed <song> in Music Production Home. Want me to open it and hire the REAPER Assistant?"), with a card under it that shows who it hires, asks what the assistant should do, and lists what opening does. The message is written by Ori from the Home's suggestions, not by a model, and is not saved to the manager's chat. While exactly one song is offered, a plain reply to the manager becomes that song's brief (Send reads **Use as brief**; no turn runs), and the card's field stays editable. **Not now** folds the card for this tab and gives the ordinary manager chat back. The card's one press, **Open <song> & hire**, has the Portfolio Manager open the song through the library's own reviewed open (the one behind the library row's **Open**): the song's workspace in File-only mode with your brief as its goal, the shared REAPER Assistant, and a first read-only ticket for you to start. Placement adds no model call; optional library briefing can still attempt a configured model call independently. In Map mode on a wide enough window the press first asks where the song's building goes: the drawer closes, a preview follows the pointer, and a click on open ground inside the Home (or Enter) runs the open; a point outside the Home is refused, Escape returns to the conversation with nothing run, and **Use automatic placement** runs it at once. The chosen point is saved once, after Ori has checked the opened workspace is new and inside this Home; a failed save keeps the open and says to use Move. Details mode, a narrow window or a map still loading take automatic placement. Either way the card becomes the manager's receipt and the building is selected on the Home's map. The Home's own page (`/workspaces/<home>/assistant`) keeps the same suggestion card as a fallback. A later song, once the Home is ready and staffed, sets nothing up on the assistant's card: it only says **Go to** the Home, where the manager offers it the same way; the Needs-you row links there too. The Home keeps a record of the songs a setup opened, and the receipt and the Needs-you report name the Portfolio Manager. A song folder with several `.rpp` files offers the choice in **Review choices & requirements**, and the manager's later Open retains that reviewed file; a missing Default model stops before any workspace is made, and **Try again** finishes the same run.
-- **A portfolio** (a folder of song folders, for example 200 of them): installs both plugins, builds the Home and its Portfolio Manager, starts the Home's library, connects the folder and lists every song — names and project files only. Listing makes **no** song workspace.
-- **Opening a song** from the Home's library (**Open** on its row) makes that song's workspace, records File-only mode, adds the REAPER Assistant and starts its first ticket. A song folder with two `.rpp` files asks which one first.
-- **One REAPER Assistant per Home.** Confirming Home setup is a standing consent (opening the review is not): the first song creates "REAPER Assistant" (or the next free name, never someone else's agent of that name) and every later song gets that same agent. The roster shows it once, with its songs. A change to its model or prompt on the Agents page reaches every song it works on, except a song where you changed that song's own copy. The Home's library panel has a switch, "Add my REAPER Assistant to songs I open": off, songs still open (File-only) with no agent. After a plugin update changes the project team, the Home asks once — **Review the updated assistant** — before more songs get it. A song that already has its own agent keeps it.
+- **A REAPER song** (a folder with one `.rpp`) is a portfolio of one, and the Base comes first. Your assistant's card sets up (or joins) Music Production Base: it installs what is missing, builds the Base and its Portfolio Manager if there is none, connects the song's own folder to the Base's library and lists the song. The folder around it is never connected, listed or read. **Set up Music Production Base** stops there, and the card says **Go to Music Production Base**. That link opens the Base in Map mode with the assistant drawer open on the Portfolio Manager (`/workspaces/<home>?mode=map&panel=assistant`). The manager's first message offers the song ("I listed <song> in Music Production Base. Want me to open it and hire the REAPER Assistant?"), with a card under it that shows who it hires, asks what the assistant should do, and lists what opening does. The message is written by Ori from the Base's suggestions, not by a model, and is not saved to the manager's chat. While exactly one song is offered, a plain reply to the manager becomes that song's brief (Send reads **Use as brief**; no turn runs), and the card's field stays editable. **Not now** folds the card for this tab and gives the ordinary manager chat back. The card's one press, **Open <song> & hire**, has the Portfolio Manager open the song through the library's own reviewed open (the one behind the library row's **Open**): the song's workspace in File-only mode with your brief as its goal, the shared REAPER Assistant, and a first read-only ticket for you to start. Placement adds no model call; optional library briefing can still attempt a configured model call independently. In Map mode on a wide enough window the press first asks where the song's building goes: the drawer closes, a preview follows the pointer, and a click on open ground inside the Base (or Enter) runs the open; a point outside the Base is refused, Escape returns to the conversation with nothing run, and **Use automatic placement** runs it at once. The chosen point is saved once, after Ori has checked the opened workspace is new and inside this Base; a failed save keeps the open and says to use Move. Details mode, a narrow window or a map still loading take automatic placement. Either way the card becomes the manager's receipt and the building is selected on the Base's map. The Base's own page (`/workspaces/<home>/assistant`) keeps the same suggestion card as a fallback. A later song, once the Base is ready and staffed, sets nothing up on the assistant's card: it only says **Go to** the Base, where the manager offers it the same way; the Needs-you row links there too. The Base keeps a record of the songs a setup opened, and the receipt and the Needs-you report name the Portfolio Manager. A song folder with several `.rpp` files offers the choice in **Review choices & requirements**, and the manager's later Open retains that reviewed file; a missing Default model stops before any workspace is made, and **Try again** finishes the same run.
+- **A portfolio** (a folder of song folders, for example 200 of them): installs both plugins, builds the Base and its Portfolio Manager, starts the Base's library, connects the folder and lists every song — names and project files only. Listing makes **no** song workspace.
+- **Opening a song** from the Base's library (**Open** on its row) makes that song's workspace, records File-only mode, adds the REAPER Assistant and starts its first ticket. A song folder with two `.rpp` files asks which one first.
+- **One REAPER Assistant per Base.** Confirming Base setup is a standing consent (opening the review is not): the first song creates "REAPER Assistant" (or the next free name, never someone else's agent of that name) and every later song gets that same agent. The roster shows it once, with its songs. A change to its model or prompt on the Agents page reaches every song it works on, except a song where you changed that song's own copy. The Base's library panel has a switch, "Add my REAPER Assistant to songs I open": off, songs still open (File-only) with no agent. After a plugin update changes the project team, the Base asks once — **Review the updated assistant** — before more songs get it. A song that already has its own agent keeps it.
 - None of this opens REAPER or turns on live control: Ori-assisted mode stays its own review inside each song.
 
-### Place the Home before opening projects
+### Place the Base before opening projects
 
-For a new Home, **Review setup** opens the reviewed Home setup dialog. **Group
-name** is the Home's read-only name, not the song's name; the editable **Later
+For a new Base, **Review setup** opens the reviewed Base setup dialog. **Group
+name** is the Base's read-only name, not the song's name; the editable **Later
 project goal** belongs to the song that can be opened afterwards. Its **Later project · REAPER Assistant** row
-is assigned only on that explicit Open, not by Home setup. Choose **Place & set up on map** to preview
-an empty group frame. Enter, a valid map click, or **Set up Home here** confirms
+is assigned only on that explicit Open, not by Base setup. Choose **Place & set up on map** to preview
+an empty group frame. Enter, a valid map click, or **Set up Base here** confirms
 that same reviewed setup once. Hovering, panning and Back/Escape do not set
 anything up. **Use automatic placement** clears the manual point and still
-requires **Set up Home**; it also works in Tree or narrow/zoomed layouts where
+requires **Set up Base**; it also works in Tree or narrow/zoomed layouts where
 manual placement is unavailable.
 
-**Home ready** means the Home/library phase succeeded, not that a song workspace
+**Base ready** means the Base/library phase succeeded, not that a song workspace
 was opened. A library can list many songs while the map has no project buildings.
-Use **Go to Music Production Home** for the Portfolio Manager's offer in the
-drawer, on the Home's map. A single song's building can be placed inside the
-Home with a click there (see above), or at automatic placement; the library's
-own **Open** uses automatic placement. The saved Home anchor and previously
+Use **Go to Music Production Base** for the Portfolio Manager's offer in the
+drawer, on the Base's map. A single song's building can be placed inside the
+Base with a click there (see above), or at automatic placement; the library's
+own **Open** uses automatic placement. The saved Base anchor and previously
 placed projects stay where they were.
 
-An existing Home offers **Show on map** and **Move group**, never automatic
+An existing Base offers **Show on map** and **Move group**, never automatic
 repositioning. Show reveals the actual district; Move starts the normal group
 movement gesture, with Escape to cancel. Neither alone saves geometry.
 
-If setup succeeds but saving the position fails, the Home remains real and uses
-its automatic layout. **Retry position only** checks the original Home and point
+If setup succeeds but saving the position fails, the Base remains real and uses
+its automatic layout. **Retry position only** checks the original Base and point
 again without reinstalling, hiring, scanning or opening a song. An occupied or
 independently changed position requires explicit Move, not a substituted point.
 A lost setup reply is observed, not resent. Reload/history never replays a manual
 point; use Show/Move if that in-memory choice is gone. An incomplete setup keeps
-its actual resources and source-owned recovery, rather than claiming Home ready.
+its actual resources and source-owned recovery, rather than claiming Base ready.
 
 ## File-only and Ori-assisted modes
 
@@ -117,44 +117,44 @@ its actual resources and source-owned recovery, rather than claiming Home ready.
 
 A blocked or later-regressed live check affects only live operation. Existing projects, file-only work, staffing, tasks, portfolio records, and sample records remain readable. Return to the project’s setup panel to repair live control or continue in File-only mode.
 
-## Home and project roles
+## Base and project roles
 
-The music group is the canonical **Music Production Home**, not an extra wrapper. Its chosen display name does not change ownership. New independent Homes are identified by owner, Music provider, and program ID—not by the REAPER provider, parentage, or display name. They group exact linked projects without inheriting their folders or runtime grants.
+The music group is the canonical **Music Production Base**, not an extra wrapper. Its chosen display name does not change ownership. New independent Bases are identified by owner, Music provider, and program ID—not by the REAPER provider, parentage, or display name. They group exact linked projects without inheriting their folders or runtime grants.
 
-- Music Project Management owns the Home-scoped **Music Portfolio Manager**, which can report reviewed project status, maintain Home-owned portfolio fields, and prepare a confirmed handoff to one exact linked project.
-- REAPER owns each project's role bindings (one REAPER Assistant since 0.9.0; a project created from an earlier release keeps its Producer, Mix Engineer and Songwriter). Their prompts, model choices, memory, task history, grants, and live state are not shared with the Home or sibling projects.
-- The Home and project declarations carry separate immutable provider versions, generations, fingerprints, and digests on each exact link. Both providers must be available for a handoff; Home-only edits and project-only staffing retain their narrower provider gates.
+- Music Project Management owns the Base-scoped **Music Portfolio Manager**, which can report reviewed project status, maintain Base-owned portfolio fields, and prepare a confirmed handoff to one exact linked project.
+- REAPER owns each project's role bindings (one REAPER Assistant since 0.9.0; a project created from an earlier release keeps its Producer, Mix Engineer and Songwriter). Their prompts, model choices, memory, task history, grants, and live state are not shared with the Base or sibling projects.
+- The Base and project declarations carry separate immutable provider versions, generations, fingerprints, and digests on each exact link. Both providers must be available for a handoff; Base-only edits and project-only staffing retain their narrower provider gates.
 - No configured model is required for deterministic setup and catalog operations. Chat or execution is labelled unavailable until a compatible model resolves.
 
-Connecting another project creates an independent resumable child setup. It reuses the same compatible integration and Home, while requiring explicit project connection, mode, and project-team review for the new child.
+Connecting another project creates an independent resumable child setup. It reuses the same compatible integration and Base, while requiring explicit project connection, mode, and project-team review for the new child.
 
 ## Authorized folders and Sample Library
 
-A project receives access only to its exact reviewed project folder. Parentage under Music Production Home is organization, not permission inheritance.
+A project receives access only to its exact reviewed project folder. Parentage under Music Production Base is organization, not permission inheritance.
 
 The optional **Sample Library** add-on is separate from the optional Sample Library Manager role. Connecting an exact sample folder does not scan it. **Index metadata** performs one bounded scan when requested. Content analysis is a separate per-folder choice limited to reviewed hashing and embedded-tag readers; Ori does not decode audio, infer BPM/key, render waveforms, transcribe, audition, upload, or execute samples.
 
-Projects can search the active Home catalog without receiving the source-folder grant. A sample handoff previews and copies only the selected files to one exact linked project destination. Source files remain unchanged.
+Projects can search the active Base catalog without receiving the source-folder grant. A sample handoff previews and copies only the selected files to one exact linked project destination. Source files remain unchanged.
 
 Revoking a sample folder stops future catalog use and removes its active entries without deleting source files or confirmed project copies. Removing the add-on follows the same preservation rule.
 
 ## Resume from REAPER Recent Projects
 
-On the Music Home’s page with its Project shelf (**Team and settings**), the **REAPER Recent Projects** panel’s **Allow for this Home** lets Ori compare exact library file locations with REAPER’s last-written Recent Projects on this computer. The panel checks on return; **Refresh from REAPER** checks on demand. A grouped Song assistant can point to this control (`/workspaces/<home>/assistant#reaper-recent-projects`; an older link to the workspace page is forwarded there), not run it. Neither action starts REAPER, scans a folder, creates workspaces, or needs a staffed Home. The profile’s template detection grants none of this access.
+On the Music Base’s page with its Project shelf (**Team and settings**), the **REAPER Recent Projects** panel’s **Allow for this Base** lets Ori compare exact library file locations with REAPER’s last-written Recent Projects on this computer. The panel checks on return; **Refresh from REAPER** checks on demand. A grouped Song assistant can point to this control (`/workspaces/<home>/assistant#reaper-recent-projects`; an older link to the workspace page is forwarded there), not run it. Neither action starts REAPER, scans a folder, creates workspaces, or needs a staffed Base. The profile’s template detection grants none of this access.
 
 A match is a position in that list, not proof a song was opened, saved, edited, or worked on. **Last checked** dates Ori’s successful comparison. A complete comparison with no matches replaces the old list; an incomplete check retains the dated result and filters out projects no longer available. Ori’s own session notes remain separate. **Open workspace** stays in Ori; **Open in REAPER** is a separate local action for a verified attached file.
 
-Sharing is optional and separate. Only the bound Portfolio Manager in the owner’s foreground Home chat can request up to five ordered catalog titles and IDs with their check time, then look up the song’s saved next step. This sends them to that chat’s model provider; the raw tool result isn’t saved as a review trace or memory. **Forget** removes the local snapshot and withdraws both grants, even with REAPER disabled. It doesn’t clear REAPER or erase previous chat replies.
+Sharing is optional and separate. Only the bound Portfolio Manager in the owner’s foreground Base chat can request up to five ordered catalog titles and IDs with their check time, then look up the song’s saved next step. This sends them to that chat’s model provider; the raw tool result isn’t saved as a review trace or memory. **Forget** removes the local snapshot and withdraws both grants, even with REAPER disabled. It doesn’t clear REAPER or erase previous chat replies.
 
-Ori’s reviewed project-tool row binds the Home and reader identities, eligible file format, assistant role and signed application. Only the app name, format and panel anchor go to the owner UI. The **Open in REAPER** button, here and on a song’s row in the Home’s Files tree, uses the same `open-in-app` owner route as any reviewed project application: the request names the expected linked workspace, never a path, bundle or signing requirement. A reader match is not permission to open a file.
+Ori’s reviewed project-tool row binds the Base and reader identities, eligible file format, assistant role and signed application. Only the app name, format and panel anchor go to the owner UI. The **Open in REAPER** button, here and on a song’s row in the Base’s Files tree, uses the same `open-in-app` owner route as any reviewed project application: the request names the expected linked workspace, never a path, bundle or signing requirement. A reader match is not permission to open a file.
 
-A song whose folder holds several `.rpp` files is asked about on every open. The first request names no file and is answered `409` with `reason: "needs_choice"` and the files (`files`: `name` and `saved_at`, newest saved first; `project_files`: the names); nothing opens. While the Home's song details are on, a file the Home holds numbers for also carries `facts` (`tempo_bpm`, `tempo_varies`, `length_seconds`, `track_count`), and the list shows them under its name ("96 BPM, varies · 1:15 · 3 tracks"): a fill reads every `.rpp` of a song, not only the newest, so two takes can be told apart before one is opened. The numbers are shown only for the very file they were read from (same name, size and save time); a file saved since shows none until the next fill. The browser shows them and the second request adds `selected_file`, the name that was picked. Ori opens it only when it is in the list Ori itself reads at that moment: a regular file with the app's extension directly inside the folder the song was set up with. A link, a folder, a name that starts with a dot, another app's file and anything in a subfolder are never listed, a name with a path in it is refused before anything is read, and the song's own attached file must still be the one that was set up, or nothing in the folder opens. No choice is remembered. A song with one such file opens on the first request, as before.
+A song whose folder holds several `.rpp` files is asked about on every open. The first request names no file and is answered `409` with `reason: "needs_choice"` and the files (`files`: `name` and `saved_at`, newest saved first; `project_files`: the names); nothing opens. While the Base's song details are on, a file the Base holds numbers for also carries `facts` (`tempo_bpm`, `tempo_varies`, `length_seconds`, `track_count`), and the list shows them under its name ("96 BPM, varies · 1:15 · 3 tracks"): a fill reads every `.rpp` of a song, not only the newest, so two takes can be told apart before one is opened. The numbers are shown only for the very file they were read from (same name, size and save time); a file saved since shows none until the next fill. The browser shows them and the second request adds `selected_file`, the name that was picked. Ori opens it only when it is in the list Ori itself reads at that moment: a regular file with the app's extension directly inside the folder the song was set up with. A link, a folder, a name that starts with a dot, another app's file and anything in a subfolder are never listed, a name with a path in it is refused before anything is read, and the song's own attached file must still be the one that was set up, or nothing in the folder opens. No choice is remembered. A song with one such file opens on the first request, as before.
 
-The reviewed floors now supply Music 0.10.0 and REAPER 0.14.0. At runtime Ori still checks the installed packages and REAPER’s private `project.recents.read` declaration. Installing the pair does not grant access to Recent Projects. To check local candidates without reading a real profile, use `scripts/reaper-demo.sh test --suite resume --music-source <music-worktree> --reaper-source <reaper-worktree> --install-order music-first` (repeat with `reaper-first`). The suite uses synthetic songs, a disposable Home, no desktop launches, and only a scripted loopback model for its chat case. It refuses a system-wide portable `reaper.ini`, including a dangling link.
+The reviewed floors now supply Music 0.10.0 and REAPER 0.14.0. At runtime Ori still checks the installed packages and REAPER’s private `project.recents.read` declaration. Installing the pair does not grant access to Recent Projects. To check local candidates without reading a real profile, use `scripts/reaper-demo.sh test --suite resume --music-source <music-worktree> --reaper-source <reaper-worktree> --install-order music-first` (repeat with `reaper-first`). The suite uses synthetic songs, a disposable Base, no desktop launches, and only a scripted loopback model for its chat case. It refuses a system-wide portable `reaper.ini`, including a dangling link.
 
-## Templates on the Home profile
+## Templates on the Base profile
 
-Music Production Home can remember which REAPER project and track templates
+Music Production Base can remember which REAPER project and track templates
 exist, so its agents know them and a later release can start a song from one.
 Ori never opens those folders itself: the REAPER plugin lists them, through one
 read-only operation, only after the owner agreed.
@@ -181,7 +181,7 @@ read-only operation, only after the owner agreed.
   "operation": "profile.read" }`, and requires host feature `home_profile_v1`.
   Ori accepts the key only when it names a declared `read_only` operation of a
   declared service. Which application a plugin answers for comes from host
-  tables (the Home's allowed project plugins, the reviewed registry and the tool
+  tables (the Base's allowed project plugins, the reviewed registry and the tool
   table's template folder names), not from the plugin's word.
 - **What Ori checks.** The call is machine-level (no workspace, project, data
   root or scope). Ori applies the operation's declared timeout, output byte
@@ -192,13 +192,13 @@ read-only operation, only after the owner agreed.
   the list marked incomplete. Only names, kinds, bare file names and modified times
   are stored. Never an absolute path.
 - **Consent.** Templates are listed only after the owner agreed: by pressing
-  **Set up** on a card whose profile line said so and that created the Home, or
-  by **Review** then **Read templates** on the Home's profile card. **Forget**
+  **Set up** on a card whose profile line said so and that created the Base, or
+  by **Review** then **Read templates** on the Base's profile card. **Forget**
   clears the list and withdraws the consent in one write. **Detect again** asks
   the operation for the version only.
 - **Reviewed floor.** The floor stayed at 0.9.0 while this read was added,
   moved to 0.12.0 with the project reader, and is now 0.14.0 (see "Reviewed
-  floor and latest release"). A Home whose installed REAPER plugin has no such operation works
+  floor and latest release"). A Base whose installed REAPER plugin has no such operation works
   otherwise unchanged and shows "Update the REAPER plugin to read templates." in
   the templates row.
 - **Checking a candidate.** `ORI_REAPER_PLUGIN_PATH=<plugin checkout> go test
@@ -211,7 +211,7 @@ read-only operation, only after the owner agreed.
 - **Not in this release.** Starting a song from a chosen template, reading
   inside a template, and Logic or Ableton templates.
 
-The Home also detects which of REAPER, Logic Pro and Ableton Live are installed
+The Base also detects which of REAPER, Logic Pro and Ableton Live are installed
 (an `Lstat` of their bundle names in `/Applications` and `~/Applications`;
 nothing inside a bundle is read). Logic and Ableton are detected only: there is
 no integration for them. In a sandbox, `ORI_APPLICATIONS_DIR` replaces
@@ -219,20 +219,20 @@ no integration for them. In a sandbox, `ORI_APPLICATIONS_DIR` replaces
 
 ## Independent lifecycle and no migration
 
-Disabling or removing REAPER pauses REAPER-owned operations and project-provider actions while preserving the independent Home, manager, linked project records, project teams, tasks, and files. Disabling or removing Music Project Management makes Home coordination and its managed skill unavailable while preserving REAPER project-local and file-only state. Reads do not reinstall either provider or rewrite persisted availability. Reinstalling the same exact providers restores availability without creating another Home, manager, project, link, handoff, grant, or schedule.
+Disabling or removing REAPER pauses REAPER-owned operations and project-provider actions while preserving the independent Base, manager, linked project records, project teams, tasks, and files. Disabling or removing Music Project Management makes Base coordination and its managed skill unavailable while preserving REAPER project-local and file-only state. Reads do not reinstall either provider or rewrite persisted availability. Reinstalling the same exact providers restores availability without creating another Base, manager, project, link, handoff, grant, or schedule.
 
-The independent contract is fresh-setup only. Existing combined schema-1/2 Homes and links remain readable under their recorded REAPER-owned identity. A same-name legacy Home is not adopted, transferred, copied, relinked, rewritten, or deleted. The older explicit migration path for compatible combined workspaces remains separate and does not convert ownership to Music Project Management.
+The independent contract is fresh-setup only. Existing combined schema-1/2 Bases and links remain readable under their recorded REAPER-owned identity. A same-name legacy Base is not adopted, transferred, copied, relinked, rewritten, or deleted. The older explicit migration path for compatible combined workspaces remains separate and does not convert ownership to Music Project Management.
 
-Linked projects must be explicitly disconnected before organizational reparenting. Removing Music Production Home uses a dedicated impact review and preserves child projects and external files by default.
+Linked projects must be explicitly disconnected before organizational reparenting. Removing Music Production Base uses a dedicated impact review and preserves child projects and external files by default.
 
 ## Reviewed floor and latest release
 
 Ori’s reviewed registry entry for this integration is a **floor**, not a pin. A person reviewed the `johnjallday/reaper-plugin` repository and its minimum release; every later stable release from that repository is accepted once Ori’s automatic identity, host-feature, blueprint, program, platform and artifact checks pass. The entry in `internal/reviewedintegration/entries.go` holds:
 
-- Minimum reviewed version `0.14.0`, the first that fills a Home's sheet (`sheet_fill`).
+- Minimum reviewed version `0.14.0`, the first that fills a Base's sheet (`sheet_fill`).
 - Fallback commit `827c472ffa1c12df9c6389247cd39dab888350f7` (the `v0.14.0` tag’s commit), installed when the latest release cannot be checked.
 - Blueprint `reaper-song` at version 12 **or later**.
-- Referenced Home program `music-producer-assistant` schema 1 and surface protocol 1, both **exact**.
+- Referenced Base program `music-producer-assistant` schema 1 and surface protocol 1, both **exact**.
 - Required host features `blueprint_inputs_v1`, `home_profile_v1`, `home_sheet_v1`, `independent_program_homes_v1`, `resource_workspaces_v1`, `setup_quests_v2`, `specialist_setup_journey_v1` and `template_group_requirements_v1`: all eight the 0.14.0 manifest requires. `home_sheet_v1` replaced `project_facts_v1` there. The private reader adds no host feature. A release may require more, as long as this Ori build has them.
 - Platform `darwin/arm64`.
 
@@ -294,7 +294,7 @@ A locally built candidate is not release evidence. A squash merge upstream chang
 
 - [REAPER v0.14.0](https://github.com/johnjallday/reaper-plugin/releases/tag/v0.14.0) was published December 1, 2026. Annotated tag `75601b0e95e8d3c67ac15ed3eb89f8cff14568da` points to `827c472ffa1c12df9c6389247cd39dab888350f7` ([plugin PR #24](https://github.com/johnjallday/reaper-plugin/pull/24)). The release tree matches the tested candidate `1778934`.
 - Downloaded asset `reaper-plugin_v0.14.0_darwin_arm64`: **9,476,786 bytes**, SHA-256 `145f13282667d2aac2c16221c3c3f51dc367e5a91f99b54c2827fee84e9f84b2`. The bytes, published checksum, release metadata and tagged manifest agree. The downloaded plugin CLI reported `0.14.0` with `version`; this did not open REAPER.
-- The manifest declares `sheet.fill` beside `project.recents.read` on `reaper-service`, and no longer `project.facts.read`. Song blueprint 12 gives the REAPER Assistant the `reaper-sheet-fill` skill; Studio blueprint 1, the Song team's schema and version, setup quest and protocol are unchanged. The [independent Music floor](architecture/independent-program-homes.md) supplies the Home.
+- The manifest declares `sheet.fill` beside `project.recents.read` on `reaper-service`, and no longer `project.facts.read`. Song blueprint 12 gives the REAPER Assistant the `reaper-sheet-fill` skill; Studio blueprint 1, the Song team's schema and version, setup quest and protocol are unchanged. The [independent Music floor](architecture/independent-program-homes.md) supplies the Base.
 
 ### Rerun the checks
 
@@ -317,12 +317,12 @@ The fallback run points the resolver at an unreachable loopback API and checks t
 - **0.5.0** (commit `1f494db5a39d8c13f6149943b28e6a506d19631a`, SHA-256 `2bbf6b77418119cb21e827a407c8d5886e3effdb593ec0ad274e20d7d69c2ca9`) declared no setup quest, so its install quest offered only **Open Plugins**. v0.5.1 and v0.5.2 require the retired `setup_quests_v1`, so this host refuses their manifests until the plugin is updated.
 - **0.6.0** (commit `03af9fda3e6b9d8cc3c0496c5e9ef6df99e870b9`, SHA-256 `4def4fec14ecf083b0358c686c608514d4b9afff99dd810f1184213312770119`) is the first release that declares `reaper_setup` version 2 under `setup_quests_v2`, with blueprint version 7. It is below the floor, so an exact-commit installation is offered a reviewed replacement with the latest release.
 - **0.6.1** only drops the retired agent `type` key from the blueprint roles (reaper-plugin#9, following ori-agent#490). It was the previous combined-contract floor.
-- **0.8.0** separates Music-owned Home authority from REAPER-owned project authority, requires Music Project Management 0.1.0 and the independent-Home host feature, advances Reaper Song to v9 and setup quest to v3. It was the reviewed floor until 0.9.0.
+- **0.8.0** separates Music-owned Base authority from REAPER-owned project authority, requires Music Project Management 0.1.0 and the independent-Base host feature, advances Reaper Song to v9 and setup quest to v3. It was the reviewed floor until 0.9.0.
 - **0.9.0** (commit `0a597684f3b181735c961bfb44ed5c2b80994814`, SHA-256 `dd0df90c1735e9a059e61b2aa0c69bc4f128122ffc56d9ed1f3969a261d52ed7`) staffs one **REAPER Assistant** per project instead of a Producer, Mix Engineer and Songwriter, advances Reaper Song to v10 and setup quest to v4 (staffing copy only), keeps the project team at schema/version 1. It was the reviewed floor until 0.12.0. A project created from an earlier release keeps its recorded team.
 - **0.10.0** and **0.11.0** added the template-list read (`home_profile_facts`, host feature `home_profile_v1`) and the REAPER Studio (the `reaper-studio` blueprint and `resource_catalog`, host feature `resource_workspaces_v1`). Neither moved the floor: an Ori that has the features accepts them, and one that lacks them refuses the manifest.
-- **0.12.0** (commit `ea85c6692e49ddaaf83ae3f9e17ede17fe6385e3`, SHA-256 `29d2f5320f890a3067f674421d3239ce1debf4a0a46bd3baa379de1587c4c478`) adds the project reader (`project_facts`, host feature `project_facts_v1`): one read-only operation, `project.facts.read`, that reads the tempo, length and track count of project files Ori names (and, only when the person agreed, their track names, markers and regions) with no running REAPER. It was the reviewed floor until 0.12.1. Ori no longer reads project files itself, so this is the first release a Home can learn its songs from. An Ori build without `project_facts_v1` cannot verify it.
+- **0.12.0** (commit `ea85c6692e49ddaaf83ae3f9e17ede17fe6385e3`, SHA-256 `29d2f5320f890a3067f674421d3239ce1debf4a0a46bd3baa379de1587c4c478`) adds the project reader (`project_facts`, host feature `project_facts_v1`): one read-only operation, `project.facts.read`, that reads the tempo, length and track count of project files Ori names (and, only when the person agreed, their track names, markers and regions) with no running REAPER. It was the reviewed floor until 0.12.1. Ori no longer reads project files itself, so this is the first release a Base can learn its songs from. An Ori build without `project_facts_v1` cannot verify it.
 - **0.12.1** (commit `2c4044171f349d74cf2ab0ee6142bbb23a7c571c`, SHA-256 `5be4328ab818f4dfeba9cc8187d147dfaa0628c37bbf48221f39555b0dbd6877`) removes Live Control’s Ask Ori box and its suggested-question chips, drops `askOri` from both vendored surface SDKs, and stops declaring `host_intents.ask_ori`, because Ori retired its Ask Ori persona and refuses that intent. No protocol, blueprint, quest or host-feature version changed. It was the reviewed floor until 0.13.0. An installed 0.12.0 still mounts on this Ori; its Ask Ori box is refused without reaching a chat or model.
-- **0.13.0** (commit `e4b3898ca63c697fd98b371c640b932698dfea0c`, SHA-256 `082c52ab953dac9dea77afa0e70911b35b6918dcc1e850e12c9733973ba723f6`) adds the private Recent Projects reader (`project.recents.read`, no host feature) and Song blueprint 11, which proposes **Music Production** for a new Home. It was the reviewed floor until 0.14.0. It still loads on this Ori; its `project_facts` operation is never called, and the Home says “Update REAPER to read songs.”
-- **0.14.0** (commit `827c472ffa1c12df9c6389247cd39dab888350f7`, SHA-256 `145f13282667d2aac2c16221c3c3f51dc367e5a91f99b54c2827fee84e9f84b2`) replaces the project reader with `sheet_fill` (host feature `home_sheet_v1`): the REAPER Assistant fills a Home's sheet when the Home's manager or owner asks ([home-sheet.md](architecture/home-sheet.md)). Song blueprint 12 adds its skill. An Ori build without `home_sheet_v1` keeps 0.13.0.
+- **0.13.0** (commit `e4b3898ca63c697fd98b371c640b932698dfea0c`, SHA-256 `082c52ab953dac9dea77afa0e70911b35b6918dcc1e850e12c9733973ba723f6`) adds the private Recent Projects reader (`project.recents.read`, no host feature) and Song blueprint 11, which proposes **Music Production** for a new Base. It was the reviewed floor until 0.14.0. It still loads on this Ori; its `project_facts` operation is never called, and the Base says “Update REAPER to read songs.”
+- **0.14.0** (commit `827c472ffa1c12df9c6389247cd39dab888350f7`, SHA-256 `145f13282667d2aac2c16221c3c3f51dc367e5a91f99b54c2827fee84e9f84b2`) replaces the project reader with `sheet_fill` (host feature `home_sheet_v1`): the REAPER Assistant fills a Base's sheet when the Base's manager or owner asks ([home-sheet.md](architecture/home-sheet.md)). Song blueprint 12 adds its skill. An Ori build without `home_sheet_v1` keeps 0.13.0.
 
 Local plugin development remains separate. `scripts/reaper-demo.sh` stages an isolated copy and uses an explicit process-local source override; it labels the copy **not release-verified**. Installing a local directory or setting an arbitrary override is not a production recovery path.

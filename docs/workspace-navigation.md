@@ -34,14 +34,14 @@ it.
 ## Adding files and folders
 
 There is no **Resources** button. Every Map (an ordinary workspace, a group or
-Home, and the Personal HQ) has one icon button, a folder with a plus, named
-**Add files or a folder**. In a group or Home it is the first control of the
+Base, and the Personal HQ) has one icon button, a folder with a plus, named
+**Add files or a folder**. In a group or Base it is the first control of the
 group map toolbar. It opens one dialog with two choices:
 
 - **Copy into this workspace** opens the existing upload (**Choose files…**) and,
   where the workspace can copy a folder, the existing **Copy folder into
   workspace** review (**Choose a folder…**). Copies show under **Stored in Ori**
-  (**Home files and notes** on a Home whose Files lists its songs first; a
+  (**Base files and notes** on a Base whose Files lists its songs first; a
   folder linked there shows under **Other folders**).
 - **Link a folder** opens the existing **Link a folder** dialog. The dialog says
   who will work there before a folder is chosen. A folder linked from here, or
@@ -54,8 +54,8 @@ folder is chosen, that the lead looks around the folder first and suggests what
 to set up, reading names only, with nothing opened, moved or installed. Linking
 from either door then starts that look (see [The lead's look at a linked
 folder](#the-leads-look-at-a-linked-folder)). Opening or cancelling the dialog
-changes nothing. It never feeds a Home, hires or installs; a Home that can be
-fed points to its own **From a folder…** under **Add workspace**. Groups, Homes
+changes nothing. It never feeds a Base, hires or installs; a Base that can be
+fed points to its own **From a folder…** under **Add workspace**. Groups, Bases
 and the Personal HQ keep a plain link with no look and no such sentence. The
 link API's default is still read-only, so every
 other way of linking a folder (setup flows, the folder picker helper, plugins,
@@ -79,7 +79,7 @@ signed **Looking…** (or **Waiting to look**), and **Report ready** once the
 report waits. Four are shown; the rest are behind **More folders**, which is
 signed **Report ready** when one of them waits. Pressing a building whose report
 waits opens the report over the Map; otherwise it opens Files at that folder. A
-folder already drawn as a workspace of its own (a member, or a Home's fed
+folder already drawn as a workspace of its own (a member, or a Base's fed
 folder) gets no second building.
 
 Every ordinary workspace's Map also has, after **Agent memory**:
@@ -89,8 +89,8 @@ Every ordinary workspace's Map also has, after **Agent memory**:
   **Delete**, and **Open in Files**. The Personal HQ keeps its own Notes station
   (My Notes); group maps draw their members instead.
 - **Stored in Ori**: the files Ori keeps for the workspace (uploads and copies).
-  Its sign counts them; pressing it opens Files → Stored in Ori. On a Home whose
-  Files lists its songs first the building is named **Home files and notes** and
+  Its sign counts them; pressing it opens Files → Stored in Ori. On a Base whose
+  Files lists its songs first the building is named **Base files and notes** and
   opens that section.
 - **Filing**, an unbuilt station signed **Not built**, in a workspace with no
   anchored folder once a linked folder's report recommends Filing (a folder of
@@ -112,7 +112,7 @@ card and cannot be dragged; spots set by dragging apply on wider screens.
 | New note                              | **Write a note** in the header; the Notes building; Files → Notes                                       |
 | Select all, copy or delete notes      | The Notes building; Files → Notes (⌘/Ctrl- or Shift-click)                                              |
 | Open a note                           | The Notes building → the note; Files → Notes → **Edit**                                                 |
-| Browse workspace files                | The Stored in Ori building; Files → **Stored in Ori** (on a songs-first Home, **Home files and notes**) |
+| Browse workspace files                | The Stored in Ori building; Files → **Stored in Ori** (on a songs-first Base, **Base files and notes**) |
 | Upload files                          | **Add files or a folder** → Copy; Files → **Add files**                                                 |
 | Copy folder into workspace…           | **Add files or a folder** → Copy → Choose a folder…; Files                                              |
 | Link folder                           | **Add files or a folder** → Link; Files → **Link a folder**                                             |
@@ -133,7 +133,7 @@ lead takes one bounded turn with a listing tool only. The look opens the ticket
 **Look around <folder>** and closes it with what it found. It opens no file,
 changes nothing on disk, installs, hires and creates nothing, and leaves the
 lead's Toolbox, the workspace's memory and its other tickets as they were. A
-link Ori makes read only still gets a look. In a group, Home or the Personal
+link Ori makes read only still gets a look. In a group, Base or the Personal
 HQ, no look starts.
 
 **Hiring a manager starts the look.** A workspace made with Home's **New
@@ -170,7 +170,7 @@ such and offers nothing to set up; with no usable model the report is built from
 the walk with Ori's default steps and says so.
 
 The report recommends by what the folder holds, and every step runs in this
-workspace without changing its shape (no group or Home step is ever offered for
+workspace without changing its shape (no group or Base step is ever offered for
 a linked folder):
 
 - **One project:** **Install <app> tools and connect them to <folder>**, run
@@ -194,14 +194,14 @@ a linked folder):
   what agents can do there ("Agents can still change files" or "Agents can
   still only read it"). The steps after it are the plan Ori would show for the
   workspace once the folder is its own, numbered on from 2 in the order they
-  run: the app's tools are installed and connected, then the group or Home is
+  run: the app's tools are installed and connected, then the group or Base is
   built. Above the list the two shapes sit side by side (**A group**, "One
-  workspace per song", and the Home, "One shelf for every song"), the chosen
+  workspace per song", and the Base, "One shelf for every song"), the chosen
   one marked and the other one press away; the one in Ori's own plan carries
   **Recommended** whichever is chosen. For a folder of an app's projects that
-  is the Home, whether or not you have one yet; its plugins join the install
+  is the Base, whether or not you have one yet; its plugins join the install
   list. Each shape is drawn in its step: the group with one tile per workspace
-  it makes, the Home with the folder on its shelf and a mark per project it
+  it makes, the Base with the folder on its shelf and a mark per project it
   lists ("8 songs on its shelf"). The plan ends on one note, "Nothing in
   <folder> is moved, copied or read." Unticking the rename, taking the other
   shape or unticking a step asks for the plan again, so the names in it and the
@@ -212,7 +212,7 @@ a linked folder):
   address when it was renamed). What can be known beforehand is checked before
   anything changes: a plan that changed since it was shown, or one of the
   workspace's tickets running or waiting for a choice while the plan holds the
-  group or Home step (the report names it above the button), refuses the press
+  group or Base step (the report names it above the button), refuses the press
   with the folder still linked. Once the folder is the work folder nothing is
   undone: if the rename fails, or setting up cannot start after all, the same
   card shows the workspace's own report with the plan to confirm, on the steps
@@ -296,23 +296,23 @@ an explicit unknown/unavailable state and an existing retry/repair destination.
 A rendered zero must come from a successful canonical read. An idle agent's
 **Ready to help** is not proof that a workspace has no queued work.
 
-## Folders on a Home’s map
+## Folders on a Base’s map
 
-On a writable Music Production Home, **Map → + Add folder** opens the system folder picker. Hire the folder’s manager and review its plan, just as you would from **Explore a folder**. Choosing alone creates nothing. **Hire & build** creates the folder workspace and its manager inside this Home immediately, on both maps. **Set up** confirms the shelf and other steps you choose; it does not move the workspace to another Home. If you leave while the manager is looking, return to Map and press the pending folder’s name to reopen its card.
+On a writable Music Production Base, **Map → + Add folder** opens the system folder picker. Hire the folder’s manager and review its plan, just as you would from **Explore a folder**. Choosing alone creates nothing. **Hire & build** creates the folder workspace and its manager inside this Base immediately, on both maps. **Set up** confirms the shelf and other steps you choose; it does not move the workspace to another Base. If you leave while the manager is looking, return to Map and press the pending folder’s name to reopen its card.
 
-Press a folder’s name to select and frame its station without moving anything. The song count is what is on the map; **n to set up** opens that folder’s shelf projects. Projects from shelf-only roots remain on the Home-wide setup button. Four folders are shown by name; the rest are in **more folders**. Ordinary groups and Homes without a fed folder keep **Linked workspaces**. **Add workspace** and **Group projects by folder** are separate controls.
+Press a folder’s name to select and frame its station without moving anything. The song count is what is on the map; **n to set up** opens that folder’s shelf projects. Projects from shelf-only roots remain on the Base-wide setup button. Four folders are shown by name; the rest are in **more folders**. Ordinary groups and Bases without a fed folder keep **Linked workspaces**. **Add workspace** and **Group projects by folder** are separate controls.
 
-## Songs on a Home
+## Songs on a Base
 
-A Home that keeps a song list shows **Songs _n_** beside **Team and settings**, on every tab: its plugin's plural noun (**Projects** when it names none) and how many songs the Home keeps. It opens the Home's whole song list in a dialog, with the cursor in the search box. This is the Home's one song list: there is no separate song shelf page, and every Music Production Home opens the same way.
+A Base that keeps a song list shows **Songs _n_** beside **Team and settings**, on every tab: its plugin's plural noun (**Projects** when it names none) and how many songs the Base keeps. It opens the Base's whole song list in a dialog, with the cursor in the search box. This is the Base's one song list: there is no separate song shelf page, and every Music Production Base opens the same way.
 
-- **How many are on the map.** On a Music Production Home one line says "_n_ of _m_ on the map." with **Set up song workspaces**, which opens the review of setting up several songs together (the one the Map's **n to set up** opens). Nothing is set up until you confirm it there. When every song has a workspace the line reads "All _m_ on the map." and its button is **Review workspace assistants**. To list only the songs that have a workspace, open **Filters** and choose **Connected**.
+- **How many are on the map.** On a Music Production Base one line says "_n_ of _m_ on the map." with **Set up song workspaces**, which opens the review of setting up several songs together (the one the Map's **n to set up** opens). Nothing is set up until you confirm it there. When every song has a workspace the line reads "All _m_ on the map." and its button is **Review workspace assistants**. To list only the songs that have a workspace, open **Filters** and choose **Connected**.
 - The list starts newest save first and narrows as you type; there is no Find button. **Enter** does what the first row's button does: **Open in _app_** opens a set-up song, with every check Open makes, and **Set up** starts the existing review, which sets nothing up until you confirm it. A row with neither says why.
-- The columns are Name, with the song's group under it, then the columns the plugin declares (for the Music Production Home: Last saved, Tempo, Length, Tracks). Press a heading to sort by it and again to reverse. A song with no value shows a dash and stays last. **Filters** offers a lowest and highest value for each number column (Length takes m:ss). With the Home's song details switched off only Name and Last saved show, and the dialog says so.
-- **Group by** puts the list under headings: **None** (one list, as it opens), **Year** (the year each song was last saved, as its row shows it, newest first, then **No save date**) or **Folder** (the folders the Files tab nests songs under, by name, then **Not in a folder**; two folders of one name each show their linked folder's name). Each heading shows how many songs of the filtered list it holds and opens or closes when pressed; the first is open, and each has its own **More projects**. Your choice is kept for the Home when the dialog closes; which headings were open is not. While the search box has text the list is one list again.
-- **Make the folders match.** Grouped by **Year** or **Folder**, the foot of the list says the folders on this Mac can follow these groups, with **Make the folders match**, whenever a linked folder has loose songs (project folders directly inside it) that would move. Nothing moves from there. The link opens a picture of one linked folder (several: choose one first), **Now** beside **After**: each loose song goes into a folder for the year it was last saved (new, or already there), the older versions you confirmed in a review go into one folder, **Older versions**, and every folder that already holds songs stays as it is. What stays loose says why (away, no save date, its name already taken there, or one of two folders that look like versions of one song you have not reviewed: **Open the review**). Untick a folder to leave its songs where they are; the button counts the folders that would move, and one line says how many go where. **Leave the folders alone** brings the list back where it was. The press moves every ticked folder as one move, with **Undo all**; the same Undo shows in **Files**, also after a reload, and puts every folder back, removing the folders the move made while they are empty. Each song keeps its numbers, notes, tags and workspace with no Rescan; the year folders are kept by the Home and **Older versions** left out, so the list holds the same songs, a song saved into a year folder later is listed with nothing asked, and one put into **Older versions** is not. A folder renamed or replaced since the picture stays and is named; when the Home's list changed since the picture was drawn, nothing moves and the new picture shows. On a Home that cannot be written, from another computer, or for a linked folder that is away, the link is disabled and one line says why. No model or manager is part of it, and nothing is renamed, deleted or sent to the Trash.
+- The columns are Name, with the song's group under it, then the columns the plugin declares (for the Music Production Base: Last saved, Tempo, Length, Tracks). Press a heading to sort by it and again to reverse. A song with no value shows a dash and stays last. **Filters** offers a lowest and highest value for each number column (Length takes m:ss). With the Base's song details switched off only Name and Last saved show, and the dialog says so.
+- **Group by** puts the list under headings: **None** (one list, as it opens), **Year** (the year each song was last saved, as its row shows it, newest first, then **No save date**) or **Folder** (the folders the Files tab nests songs under, by name, then **Not in a folder**; two folders of one name each show their linked folder's name). Each heading shows how many songs of the filtered list it holds and opens or closes when pressed; the first is open, and each has its own **More projects**. Your choice is kept for the Base when the dialog closes; which headings were open is not. While the search box has text the list is one list again.
+- **Make the folders match.** Grouped by **Year** or **Folder**, the foot of the list says the folders on this Mac can follow these groups, with **Make the folders match**, whenever a linked folder has loose songs (project folders directly inside it) that would move. Nothing moves from there. The link opens a picture of one linked folder (several: choose one first), **Now** beside **After**: each loose song goes into a folder for the year it was last saved (new, or already there), the older versions you confirmed in a review go into one folder, **Older versions**, and every folder that already holds songs stays as it is. What stays loose says why (away, no save date, its name already taken there, or one of two folders that look like versions of one song you have not reviewed: **Open the review**). Untick a folder to leave its songs where they are; the button counts the folders that would move, and one line says how many go where. **Leave the folders alone** brings the list back where it was. The press moves every ticked folder as one move, with **Undo all**; the same Undo shows in **Files**, also after a reload, and puts every folder back, removing the folders the move made while they are empty. Each song keeps its numbers, notes, tags and workspace with no Rescan; the year folders are kept by the Base and **Older versions** left out, so the list holds the same songs, a song saved into a year folder later is listed with nothing asked, and one put into **Older versions** is not. A folder renamed or replaced since the picture stays and is named; when the Base's list changed since the picture was drawn, nothing moves and the new picture shows. On a Base that cannot be written, from another computer, or for a linked folder that is away, the link is disabled and one line says why. No model or manager is part of it, and nothing is renamed, deleted or sent to the Trash.
 - Press a row anywhere outside its button to open its **Overview / Files / Sessions** pane beside the list; in a narrow window the pane replaces the list, with **Back to projects**. The quick views, Collections, filters, selection, bulk edits and their Undo, the set-up queue and **More projects** work as they did on the old shelf, and your filters, order and selection are remembered in this tab. **Escape** closes the dialog and returns focus to the button.
-- `/workspaces/<home>?panel=songs`, optionally with `&song=<id>&tab=overview|files|sessions`, opens the dialog on that song (in a grouped list its heading opens with its row shown); arriving opens, sets up and selects nothing. A song card's **Open in Home**, a folder setup's receipt, **View session notes** and **Back to your song** open it the same way.
+- `/workspaces/<home>?panel=songs`, optionally with `&song=<id>&tab=overview|files|sessions`, opens the dialog on that song (in a grouped list its heading opens with its row shown); arriving opens, sets up and selects nothing. A song card's **Open in Base**, a folder setup's receipt, **View session notes** and **Back to your song** open it the same way.
 
 **Team and settings** no longer lists songs. Its **Folders** section holds **Add folder**, the last scan and **Rescan**, the linked folders, the review of which folders are songs, the line with **Learn them**, an **Open Songs** link, and **Library tools and saved activity**. Its panels are numbered in the order shown, with no number skipped. Links to a folder control, the manager's suggestions, the shared-assistant or song-details switch, or arrangements still land there; an older link to a song's session notes there opens the Songs dialog instead.
 
@@ -320,15 +320,15 @@ A Home that keeps a song list shows **Songs _n_** beside **Team and settings**, 
 
 Open a workspace’s **Files** tab. **Folders on this Mac** (**Linked folders** on another device) lists the connected folders with their first level already open. In a group this includes members’ folders: if one lies inside another, expand it there rather than looking for a second copy at the top. **Stored in Ori** below holds the workspace’s own files and notes, and those of group members under their names. With no linked folders the usual **Files**, **Notes** and (for a group) **Linked workspaces** tree stays in place.
 
-**A Home whose plugin declares a file tree lists its songs first.** Its Files tab has three sections instead: the plugin's plural noun (**Songs** for the Music Production Home; **Projects** when the plugin names none), **Other folders**, and **Home files and notes**. The old headings do not appear.
+**A Base whose plugin declares a file tree lists its songs first.** Its Files tab has three sections instead: the plugin's plural noun (**Songs** for the Music Production Base; **Projects** when the plugin names none), **Other folders**, and **Base files and notes**. The old headings do not appear.
 
-- **Songs** lists every song the Home keeps, set up or not, the same set the Home's song list counts, each once. A song sits under its group (the group the Home uses on the map and the song list: the folder a confirmed reading names, otherwise the first folder below the linked folder) or directly under the heading. Two groups of one name each show their linked folder's name. A group is a heading only: no numbers, nothing to drag. Groups open by themselves while there are at most eight. A song's row shows the declared columns, **not set up** where it applies, and its **Open in …** or **Set up** button. Opened, it lists its folder's contents (with the usual preview, Open, Move and Trash for what is inside), then, for a song that is set up, **Notes** and, when that workspace holds stored files, **Files in Ori**. A song's row moves its folder: drag it onto a group or onto a folder of the same linked folder, or choose **Move to…** on the row (see **Moving songs** below). It never offers Trash, and a song that is away, or a Home that cannot be written, offers no Move. The column headings sort the songs and their groups (on the server, so a long list stays in order across pages); valueless songs come last in name order. Songs arrive a page (100) at a time, with **Show more**.
-- A song that is away stays listed with its saved numbers and notes, says which, and cannot be opened or set up: **folder not available** (its folder or drive is not there), **not connected** (the folder it came from was disconnected from the Home's song list), **not linked for browsing** (the Home knows the folder but no workspace links it). Opened, it shows one line saying so, then its notes. Linking the same folder again returns the row to normal, unless the folder was disconnected with **Disconnect folder**: that makes new records when it is connected again (a known limit).
+- **Songs** lists every song the Base keeps, set up or not, the same set the Base's song list counts, each once. A song sits under its group (the group the Base uses on the map and the song list: the folder a confirmed reading names, otherwise the first folder below the linked folder) or directly under the heading. Two groups of one name each show their linked folder's name. A group is a heading only: no numbers, nothing to drag. Groups open by themselves while there are at most eight. A song's row shows the declared columns, **not set up** where it applies, and its **Open in …** or **Set up** button. Opened, it lists its folder's contents (with the usual preview, Open, Move and Trash for what is inside), then, for a song that is set up, **Notes** and, when that workspace holds stored files, **Files in Ori**. A song's row moves its folder: drag it onto a group or onto a folder of the same linked folder, or choose **Move to…** on the row (see **Moving songs** below). It never offers Trash, and a song that is away, or a Base that cannot be written, offers no Move. The column headings sort the songs and their groups (on the server, so a long list stays in order across pages); valueless songs come last in name order. Songs arrive a page (100) at a time, with **Show more**.
+- A song that is away stays listed with its saved numbers and notes, says which, and cannot be opened or set up: **folder not available** (its folder or drive is not there), **not connected** (the folder it came from was disconnected from the Base's song list), **not linked for browsing** (the Base knows the folder but no workspace links it). Opened, it shows one line saying so, then its notes. Linking the same folder again returns the row to normal, unless the folder was disconnected with **Disconnect folder**: that makes new records when it is connected again (a known limit).
 - **Other folders** lists the linked folders as before, without any song's folder. A folder that holds nothing but songs stays listed and, opened, says so. Folders stay in name order.
-- **Home files and notes** holds the Home's own **Files** and **Notes** and each member workspace that is not a song, under its name.
-- With no folder linked, **Songs** says so and offers **Link a folder**. When the song list cannot be read, **Songs** says so with **Retry**, and every folder and workspace stays listed under the other two sections. Turning the plugin off returns the two original headings at once; turning it on brings the three sections back. A Home that cannot be written offers no **Set up**.
+- **Base files and notes** holds the Base's own **Files** and **Notes** and each member workspace that is not a song, under its name.
+- With no folder linked, **Songs** says so and offers **Link a folder**. When the song list cannot be read, **Songs** says so with **Retry**, and every folder and workspace stays listed under the other two sections. Turning the plugin off returns the two original headings at once; turning it on brings the three sections back. A Base that cannot be written offers no **Set up**.
 
-On a Home without a declared tree, inside its fed folder, select a folder marked **on the map** to open the song’s workspace or see its notes. **Not set up** means the shelf already knows about the project. On a writable Home, **Set up this project** opens its existing review sheet; nothing is set up until you confirm there. If the shelf can’t be read, you can still browse the folders. Move and Trash confirmations identify a selected song on the map and can be cancelled.
+On a Base without a declared tree, inside its fed folder, select a folder marked **on the map** to open the song’s workspace or see its notes. **Not set up** means the shelf already knows about the project. On a writable Base, **Set up this project** opens its existing review sheet; nothing is set up until you confirm there. If the shelf can’t be read, you can still browse the folders. Move and Trash confirmations identify a selected song on the map and can be cancelled.
 
 On the local Mac, selecting a linked text or source file shows its plain text in the preview pane (up to 512 KiB); common raster images preview up to 8 MiB. Selecting a file never launches an app. **Open in editor** opens source files such as `.py` as documents in TextEdit, not as programs. **Open in viewer** uses the system reader for supported images, PDFs and media. On the Mac running Ori, select an eligible `.rpp` project and choose **Open in default app** to request that exact original, even if another project is the workspace’s primary. The default application is chosen by macOS. Remote clients can browse but cannot launch it. If the folder is unavailable, reconnect it and retry; if the selection changed or expired, refresh Files and select it again. Browsing a linked folder does not copy its files or make it searchable.
 
@@ -342,7 +342,7 @@ Ori checks the selection before moving it and shows any song-specific warnings. 
 
 **Undo the last move.** After a move, one line reads **Moved N items to <folder> · Undo**. It is still there after a reload and after Ori restarts; the next move in the same linked folder replaces it, and unlinking the folder drops it. Undo puts each item back. An item whose old place is taken, or that was moved, renamed or replaced since, stays where it is and is named; the others go back. A folder the move made is removed if it is then empty. Pressing Undo twice, or in two tabs, moves nothing twice. Trash has no Undo.
 
-**Moving songs.** A move that takes a Home's songs keeps each of them: its row is at the new place with the same numbers, notes, workspace and saved values, with no Rescan. A song that is set up keeps its workspace: its own Files lists the folder at the new place, its agents keep their access, and **Open in …** still opens it. The confirmation names the songs, asks you to close a set-up song in its application first (an open project may be saved back to the old place), and says when the Home's confirmed choices leave the destination out (the song then leaves the list; Undo brings it back). A folder that holds another workspace's linked folder, one that is not a song of this Home, is refused, as is a folder holding a set-up song while the Home cannot be written. On such a Home a folder of songs that are not set up still moves, and those songs show as not found until the Home can be written and is scanned. If Ori cannot match a moved folder to exactly one song, it merges nothing and the song shows as not available until a Rescan finds it.
+**Moving songs.** A move that takes a Base's songs keeps each of them: its row is at the new place with the same numbers, notes, workspace and saved values, with no Rescan. A song that is set up keeps its workspace: its own Files lists the folder at the new place, its agents keep their access, and **Open in …** still opens it. The confirmation names the songs, asks you to close a set-up song in its application first (an open project may be saved back to the old place), and says when the Base's confirmed choices leave the destination out (the song then leaves the list; Undo brings it back). A folder that holds another workspace's linked folder, one that is not a song of this Base, is refused, as is a folder holding a set-up song while the Base cannot be written. On such a Base a folder of songs that are not set up still moves, and those songs show as not found until the Base can be written and is scanned. If Ori cannot match a moved folder to exactly one song, it merges nothing and the song shows as not available until a Rescan finds it.
 
 **Move to Trash.** Right-click the selection and choose **Move to Trash…**, or press Delete while a selected row is focused. Keyboard users can toggle with Ctrl/⌘-Space and open the row menu with Shift-F10. Confirm the paths once. A folder moves intact, **including all its contents**. If a move to Trash fails, Ori stops and reports how many it confirmed. The linked root itself cannot be moved or trashed here. There is no permanent-delete fallback.
 
@@ -420,7 +420,7 @@ still require a separate manual check.
 
 `tests/workspace-surface-plugin.spec.ts` exercises the repository-owned fixture's
 actual trust/grant/protected-operation, frame and lifecycle paths.
-`tests/workspace-declared-navigation.spec.ts` exercises actual declared Home,
+`tests/workspace-declared-navigation.spec.ts` exercises actual declared Base,
 profile and resource Catalog routes. These are host integration evidence, not
 certification of an external plugin, catalog scan, native DAW or paid model.
 

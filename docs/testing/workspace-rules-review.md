@@ -21,4 +21,4 @@ Use an over-budget workspace which has **not** just run a manual review. Set a g
 
 - Start another goal run the same day. It should not review. **Review rules** in Memory should still work.
 - Try a workspace with all memory in budget, no new folder look and no repeated owner correction. Elapsed time alone must not start a review. Use separate disposable fixtures for month-old states, not the system clock or real workspace data.
-- An over-budget project linked to a Home should skip an automatic review but allow a manual one. The Home's three-project reflection and its learning queue remain separate. No rules are inherited and the memory budget is unchanged.
+- An over-budget project linked to a Base should skip an automatic review but allow a manual one. The Base's three-project reflection and its learning queue remain separate. No rules are inherited and the memory budget is unchanged.

@@ -8,7 +8,7 @@ quests, each rendered and executed by Ori's bounded host primitives:
    installs and verifies the plugin, with separate install/replacement and
    enable reviews, then hands off to the plugin's own quest.
 2. **The plugin quest** is declared by the installed plugin. Its launch view
-   has two screens: build or reuse the canonical group/Home, then create or
+   has two screens: build or reuse the canonical group/Base, then create or
    import a workspace through the shared creator.
 
 The template's existing `setup_wizard` continues **after a workspace exists**.
@@ -117,11 +117,11 @@ In `.ori-plugin/plugin.json`:
 - `workspace_launch` is required and contains exactly `group_title` and
   `group_name`. The former runtime title and instructions are unknown fields.
 - Each quest names one blueprint contributed by this same plugin and the
-  expected Assistant Program Home ID. That blueprint's manifest must explicitly
+  expected Assistant Program Base ID. That blueprint's manifest must explicitly
   set `"setup_quest": "<quest-id>"`, declare project connection support, and
   contain either the matching legacy combined Assistant Program or one valid
-  `assistant_project` reference to that Home program. A split reference does not
-  install or create its Home provider during catalog/eligibility reads. Foreign,
+  `assistant_project` reference to that Base program. A split reference does not
+  install or create its Base provider during catalog/eligibility reads. Foreign,
   missing, ambiguous, or orphaned references reject resolution.
 
 The declarative schemas are
@@ -164,7 +164,7 @@ A `project_setup` quest with `workspace_launch` opens on two screens, labelled
 "Step N of 2" under the description "Create your group, then create a
 workspace.":
 
-1. **`group_title`** is complete when the Home exists, or when the group policy
+1. **`group_title`** is complete when the Base exists, or when the group policy
    is `none`. It is always enabled.
 2. **Create New Workspace** is complete when the project step is complete and a
    project receipt exists. It is enabled once the group is complete, or at once
@@ -175,18 +175,18 @@ The preparation gate is removed. There is no preparation screen, no
 exists, the existing **Team and extras** view and the workspace open action
 work as before.
 
-### Split blueprints and the Home provider
+### Split blueprints and the Base provider
 
 A split blueprint (one with `assistant_project` and no `assistant_program`)
-gets its Home from a separate provider plugin. The group screen resolves that
-Home through the same independent-Home join Create Workspace uses, and builds
+gets its Base from a separate provider plugin. The group screen resolves that
+Base through the same independent-Base join Create Workspace uses, and builds
 it with the provider's declaration and recorded provider identity.
 
 When the provider is not installed, switched off, or not compatible, the
 `project_connect` step is blocked with `home_provider_missing` ("Install the
-plugin that provides this Home, then check again.") and carries a
+plugin that provides this Base, then check again.") and carries a
 `home_provider` projection: the provider plugin ID, its reviewed display name
-and minimum reviewed version when it is on the reviewed Home-provider list, the
+and minimum reviewed version when it is on the reviewed Base-provider list, the
 blueprint's qualified template ID, installed/enabled/version, the plugin
 generation, and the readiness reason, summary, detail and actions. The summary,
 detail and actions come from the Create Workspace card's own readiness
@@ -195,15 +195,15 @@ order of priority:
 
 | State | Copy | Primary action | Also |
 | --- | --- | --- | --- |
-| Home exists | "Using your existing group: <name>. No duplicate group will be created." | **Continue** | |
+| Base exists | "Using your existing group: <name>. No duplicate group will be created." | **Continue** | |
 | Provider not installed, reviewed | Derivation summary and detail | **Install <name>…** | **Open Plugins**, **Check Again** |
 | Provider not installed, not reviewed | Derivation summary and detail (points to Plugins) | — | **Open Plugins**, **Check Again** |
 | Provider switched off, reviewed | Derivation summary and detail | **Enable <name>** | **Open Plugins**, **Check Again** |
 | Provider needs an update, reviewed | Derivation summary and detail | **Review update** | **Open Plugins**, **Check Again** |
-| Provider ready, no Home | "Create "<group name>", the one group for these projects. …" | **Build Group** | |
+| Provider ready, no Base | "Create "<group name>", the one group for these projects. …" | **Build Group** | |
 | Read failed | "The existing setup group could not be verified. …" | **Check Again** | |
 
-A **Home provider** receipt row shows the plugin ID, its version once
+A **Base provider** receipt row shows the plugin ID, its version once
 installed, and Not installed / Installed · Enabled / Installed · Switched off.
 
 Install, enable and update all use the existing
@@ -234,7 +234,7 @@ quest offered only **Open Plugins**.
 The reviewed registry entry is a floor, not an exact pin: minimum version
 0.8.0 with blueprint version 9 or later. That release owns project team
 `reaper-song-team`, references the separately published Music Project
-Management 0.1.0 Home, and declares `reaper_setup` version 3. The install quest
+Management 0.1.0 Base, and declares `reaper_setup` version 3. The install quest
 installs the latest stable release at or above that floor, recorded against its
 exact commit, and falls back to the floor's commit when the latest release
 cannot be checked. It hands off into the plugin's four-step quest once the
@@ -254,7 +254,7 @@ plugin quest or user-template attachment. It is not an assistant relationship,
 and a host install root never adopts a plugin, user or assistant root. Roots
 created under the retired assistant-slug identity are no longer reachable.
 
-A child inherits the shared integration/Home identity, **not** its parent's
+A child inherits the shared integration/Base identity, **not** its parent's
 project folder, selected mode, team or permissions. Canonical owners still
 derive all readiness.
 
@@ -356,7 +356,7 @@ scripts/e2e.sh --workers=1 tests/install-quest.spec.ts tests/plugin-setup-quests
 Browser tests mock consequence endpoints and exercise desktop/mobile discovery
 from Plugins, the picker and Templates, the install quest handoff, the
 precondition panel, Start over, shared progress, existing-group reuse,
-the Home-provider install/enable/update/unreviewed states,
+the Base-provider install/enable/update/unreviewed states,
 read-only plugin editors and catalog failure/retry. They do not install plugins
 or access/control REAPER. Full Go tests, ratcheted lint and scoped security
 checks remain the repository's delivery gates.

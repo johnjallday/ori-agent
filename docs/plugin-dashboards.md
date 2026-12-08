@@ -8,6 +8,8 @@ like and shows; the user approves once what it reads, where it may fetch from
 and which keys go where; Ori enforces those lists whatever the page's code
 does. The page never sees a key.
 
+> In Ori's interface this kind of workspace is called a **Base** ("Music Production Base"). Keys, routes, code and stored data still call it `home` (`assistant_program_homes`, `home_sheet_v1`), and so does this document where it names them.
+
 A plugin that provides a Home can instead declare a **file tree**: columns
 that Ori adds to the Files tab on that Home, drawn by Ori with no page and no
 code of the plugin's own. See [A declared file tree](#a-declared-file-tree).

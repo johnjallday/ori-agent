@@ -2,6 +2,8 @@
 
 This document describes the Home-owned Project Library. It is not a grant to change companion repositories, installed plugins, source folders, or production state. The browser contract below describes the current implementation; the dated implementation history that follows records earlier decisions and limitations, not current installation identities or authorization to resume old tasks.
 
+> In Ori's interface this kind of workspace is called a **Base** ("Music Production Base"). Keys, routes, code and stored data still call it `home` (`assistant_program_homes`, `home_sheet_v1`), and so does this document where it names them.
+
 ## Project browser contract
 
 ### Inspection and navigation

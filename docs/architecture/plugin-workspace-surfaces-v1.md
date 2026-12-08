@@ -14,6 +14,8 @@ Task 1.9 re-read the observed prototype and froze the contract. Semantic changes
 require a new coordinated protocol revision across this document, vectors, host,
 SDK, and plugin.
 
+> In Ori's interface this kind of workspace is called a **Base** ("Music Production Base"). Keys, routes, code and stored data still call it `home` (`assistant_program_homes`, `home_sheet_v1`), and so does this document where it names them.
+
 ## Conformance vocabulary
 
 - **MUST/MUST NOT** are security or compatibility requirements.

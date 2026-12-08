@@ -2,6 +2,8 @@
 
 Status: v1 accepted and shipped; scoped v2/domain-Home amendment accepted for specialist-setup implementation
 
+> In Ori's interface this kind of workspace is called a **Base** ("Music Production Base"). Keys, routes, code and stored data still call it `home` (`assistant_program_homes`, `home_sheet_v1`), and so does this document where it names them.
+
 ## Purpose and boundaries
 
 Assistant programs are a generic, trusted-blueprint contract for one durable
