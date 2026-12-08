@@ -25,7 +25,14 @@ type FolderSuggestionFile struct {
 	Name string `json:"name"`
 	Type string `json:"type"`
 }
-type FolderSuggester func(context.Context, string, FolderSuggestionInput) (map[string]string, error)
+
+// Lead and Provider identify who was asked, even when no proposal came back.
+// They are local display labels, not part of the input sent to the model.
+type FolderSuggestionAnswer struct {
+	Lead, Provider string
+	Choices        map[string]string
+}
+type FolderSuggester func(context.Context, string, FolderSuggestionInput) (FolderSuggestionAnswer, error)
 
 func (h *HTTPHandler) SetFolderSuggester(ask FolderSuggester) { h.folderSuggester = ask }
 
@@ -40,6 +47,9 @@ type suggestedFolder struct {
 	Selection string `json:"selection,omitempty"`
 }
 type folderProposal struct {
+	Lead            string            `json:"lead,omitempty"`
+	Notice          string            `json:"notice,omitempty"`   // No agent proposal; the verified picker still works.
+	Rejected        int               `json:"rejected,omitempty"` // Unusable model destinations, not explicit stay decisions.
 	Folders         []suggestedFolder `json:"folders"`
 	Choices         []string          `json:"choices"`
 	ParentSelection string            `json:"parent_selection"`
@@ -151,25 +161,22 @@ func (h *HTTPHandler) previewFolders(ctx context.Context, ref DirectoryReference
 		input.Folders = append(input.Folders, entry.Name)
 		byName[strings.ToLower(entry.Name)] = entry.Name
 	}
-	unavailable := refuse(http.StatusServiceUnavailable, "Suggestions are unavailable. Your selection has not moved.")
-	if h.folderSuggester == nil {
-		return out, unavailable
+	// Only model failures return a manual draft. Source/access validation
+	// failures above remain hard refusals with no selections or destinations.
+	var answer FolderSuggestionAnswer
+	if h.folderSuggester != nil {
+		turn, cancel := context.WithTimeout(ctx, 60*time.Second)
+		defer cancel()
+		answer, err = h.folderSuggester(turn, ref.WorkspaceID, input)
 	}
-	turn, cancel := context.WithTimeout(ctx, 60*time.Second)
-	defer cancel()
-	suggestions, err := h.folderSuggester(turn, ref.WorkspaceID, input)
-	if err != nil || suggestions == nil {
-		switch {
-		case errors.Is(err, ErrFolderSuggestionCall):
-			return out, refuse(http.StatusServiceUnavailable, "The agent’s provider could not complete the request. Your selection has not moved.")
-		case errors.Is(err, ErrFolderSuggestionReply):
-			return out, refuse(http.StatusBadGateway, "The agent did not return a usable folder proposal. Your selection has not moved.")
-		}
-		return out, unavailable
+	out.Lead = answer.Lead
+	if err != nil || answer.Choices == nil {
+		out.Notice = suggestionNotice(answer, err)
+		return out, nil
 	}
 	plan := &linkedMovePlan{ref: ref, dest: parent}
 	for i, file := range input.Files {
-		name := strings.TrimSpace(suggestions[file.Name])
+		name := strings.TrimSpace(answer.Choices[file.Name])
 		if name == "" {
 			continue
 		}
@@ -178,6 +185,7 @@ func (h *HTTPHandler) previewFolders(ctx context.Context, ref DirectoryReference
 		if !ok {
 			existing, err = h.checkNewFolder(plan, root, name)
 			if err != nil {
+				out.Rejected++
 				continue
 			}
 			byName[key] = existing
@@ -188,7 +196,25 @@ func (h *HTTPHandler) previewFolders(ctx context.Context, ref DirectoryReference
 	return out, nil
 }
 
+func suggestionNotice(answer FolderSuggestionAnswer, err error) string {
+	lead := answer.Lead
+	if lead == "" {
+		return "No workspace lead is available to suggest folders."
+	}
+	switch {
+	case errors.Is(err, ErrFolderSuggestionUnsupported):
+		return answer.Provider + " can’t run a names-only suggestion for " + lead + "."
+	case errors.Is(err, ErrFolderSuggestionReply):
+		return lead + " didn’t return a usable folder proposal."
+	case errors.Is(err, ErrFolderSuggestionCall):
+		return lead + " couldn’t complete the request with " + answer.Provider + "."
+	default:
+		return "Folder suggestions from " + lead + " are unavailable."
+	}
+}
+
 var (
+	ErrFolderSuggestionUnsupported  = errors.New("folder suggestion posture unsupported")
 	ErrFolderSuggestionsUnavailable = errors.New("folder suggestions unavailable")
 	ErrFolderSuggestionCall         = errors.New("folder suggestion provider failed")
 	ErrFolderSuggestionReply        = errors.New("invalid folder suggestion reply")

@@ -5,6 +5,7 @@ port="${ORI_SUGGESTION_TEST_PORT:-19764}"
 [[ "$port" =~ ^[1-9][0-9]{0,4}$ && "$port" -lt 65535 ]] || { echo 'Choose a free server port below 65535.' >&2; exit 2; }
 export ORI_DEMO_SPLIT_PROFILE=1
 args=(--workers=1)
+unset ORI_SUGGESTION_LIVE_PROVIDER
 case "$#:${1:-}" in
   2:--live)
     [[ -n "$2" && -n "${ANTHROPIC_API_KEY:-}" ]] || { echo 'Supply a Claude API model and run via with-keys.' >&2; exit 2; }
@@ -13,11 +14,18 @@ case "$#:${1:-}" in
     export ORI_SUGGESTION_LIVE_MODEL="$2"
     args+=(-g 'one reviewed move|a collision')
     ;;
+  3:--local)
+    case "$2" in ollama|lmstudio|mlx_lm) ;; *) echo 'Choose ollama, lmstudio or mlx_lm.' >&2; exit 2 ;; esac
+    [[ -n "$3" ]] || { echo 'Supply the model name loaded in your local server.' >&2; exit 2; }
+    unset ORI_SUGGESTION_FIXTURE_PORT
+    export ORI_SUGGESTION_LIVE_PROVIDER="$2" ORI_SUGGESTION_LIVE_MODEL="$3"
+    args+=(-g 'one reviewed move|a collision')
+    ;;
   0:)
     unset ORI_SUGGESTION_LIVE_MODEL
     export ORI_SUGGESTION_FIXTURE_PORT=$((port + 1))
     export ANTHROPIC_BASE_URL="http://127.0.0.1:$ORI_SUGGESTION_FIXTURE_PORT" ANTHROPIC_API_KEY=local-fixture
     ;;
-  *) echo 'Usage: test-download-suggestions.sh [--live <Claude API model>]' >&2; exit 2 ;;
+  *) echo 'Usage: test-download-suggestions.sh [--live <Claude API model> | --local <provider> <model>]' >&2; exit 2 ;;
 esac
 exec "$(dirname "$0")/e2e-fresh.sh" --port "$port" --sandbox-env ORI_SANDBOX tests/split-view-folder-suggestions.spec.ts -- "${args[@]}"

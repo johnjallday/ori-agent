@@ -28,6 +28,8 @@ const selected = [
 const evidence = 'tasks/evidence-split-view-folder-suggestions';
 const fixturePort = Number(process.env.ORI_SUGGESTION_FIXTURE_PORT);
 const model = process.env.ORI_SUGGESTION_LIVE_MODEL || (fixturePort ? 'claude-fixture' : '');
+const provider = process.env.ORI_SUGGESTION_LIVE_PROVIDER || 'claude';
+let fixtureStay = false;
 const fixture = createServer(async (req, res) => {
   let body = '';
   for await (const chunk of req) body += chunk;
@@ -38,6 +40,7 @@ const fixture = createServer(async (req, res) => {
   const turn = JSON.parse(body);
   const input = JSON.parse(turn.messages[0].content[0].text);
   const valid =
+    JSON.stringify(turn.system).includes('name: suggest-folders') &&
     !turn.tools?.length &&
     JSON.stringify(input.files.map(f => f.name).sort()) === JSON.stringify([...selected].sort()) &&
     input.existing_folders.includes('Invoices');
@@ -46,7 +49,10 @@ const fixture = createServer(async (req, res) => {
     return;
   }
   const content = Object.fromEntries(
-    selected.map((file, i) => [file, i < 2 ? 'Invoices' : i < 4 ? 'Kyoto trip' : ''])
+    selected.map((file, i) => [
+      file,
+      fixtureStay ? '' : i < 2 ? 'Invoices' : i < 4 ? 'Kyoto trip' : ''
+    ])
   );
   res.setHeader('Content-Type', 'application/json');
   res.end(
@@ -86,7 +92,7 @@ async function downloads(page: Page, live = false) {
   if (live) {
     // Establish the disposable workspace library before creating its first shared agent.
     await post('/api/workspaces', { name: `Fixture library ${Date.now()}`, blank: true });
-    await post('/api/agents', { name, model, llm_provider: 'claude' });
+    await post('/api/agents', { name, model, llm_provider: provider });
   }
   const { folder } = await post('/api/workspaces', {
     name: `Downloads desk ${Date.now()}`,
@@ -121,7 +127,17 @@ test('unavailable suggestion preserves the selected downloads for manual Move to
 }) => {
   const { dir, host, start, panel } = await downloads(page);
   await start.press('Enter');
-  await expect(panel.getByRole('status')).toContainText('unavailable');
+  await expect(panel.getByRole('heading', { name: 'Choose folders' })).toBeVisible();
+  await expect(panel.locator('[data-guide]')).toContainText(
+    'Nothing moved. Choose destinations here'
+  );
+  await expect(panel.getByRole('button', { name: 'Move 0 files' })).toBeDisabled();
+  await panel.getByRole('button', { name: selected[0], exact: true }).press('Enter');
+  await panel
+    .getByRole('combobox', { name: `Destination for ${selected[0]}`, exact: true })
+    .selectOption({ label: 'Invoices' });
+  await expect(panel.getByRole('button', { name: 'Move 1 file' })).toBeEnabled();
+  expect(readdirSync(join(dir, 'Invoices'))).toEqual([]);
   await panel.screenshot({ path: join(evidence, 'unavailable.png') });
   await panel.getByRole('button', { name: 'Move to…' }).press('Enter');
   await expect(
@@ -130,6 +146,24 @@ test('unavailable suggestion preserves the selected downloads for manual Move to
   await panel.getByRole('button', { name: 'Done' }).click();
   await expect(host.getByRole('heading', { name: '5 selected' })).toBeVisible();
   expect(readdirSync(join(dir, 'Invoices'))).toEqual([]);
+});
+
+test('the lead can recommend leaving every file in place', async ({ page }) => {
+  test.skip(!fixturePort, 'deterministic model fixture');
+  const { start, panel } = await downloads(page, true);
+  fixtureStay = true;
+  try {
+    await start.press('Enter');
+    await expect(panel.locator('[data-guide]')).toContainText(
+      /Sorter .* suggested leaving these files in place/
+    );
+    await expect(panel.getByRole('button', { name: 'Move 0 files' })).toBeDisabled();
+    await expect(
+      panel.getByRole('button', { name: 'Change folder for Leave in Downloads' })
+    ).toBeEnabled();
+  } finally {
+    fixtureStay = false;
+  }
 });
 
 test('editing a proposal on a phone changes only the preview', async ({ page }) => {
@@ -174,6 +208,9 @@ test('one reviewed move and reload Undo cover both destinations', async ({ page 
   await start.press('Enter');
   await expect(panel.getByRole('status')).not.toContainText('Asking', { timeout: 70000 });
   await expect(panel.getByRole('status')).toHaveText('4 will move · 1 will stay');
+  await expect(panel.locator('[data-guide]')).toContainText(
+    /Sorter .* suggested these destinations/
+  );
   await expect(panel).toContainText('Invoices');
   await expect(panel).toContainText('New folder');
   await expect(panel).not.toContainText('Installer');

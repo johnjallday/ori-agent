@@ -12,10 +12,10 @@ export function mountFolderProposal(view, root, rows, trigger) {
   panel.className = 'wf-split wf-proposal';
   panel.setAttribute('aria-label', 'Split view');
   panel.innerHTML = `<header class="wf-split-head"><div><span class="wf-kicker">Split view · Downloads</span><h2 tabindex="-1">Suggested folders</h2></div><button class="wf-action" type="button" data-cancel>Cancel</button></header>
-    <p class="wf-split-guide">Review destinations before moving any originals.</p>
+    <p class="wf-split-guide" data-guide aria-live="polite">Only selected filenames, file types and available folder names are shared with your workspace lead. Nothing moves during review.</p>
     <div class="wf-split-pair"><section class="wf-split-pane" aria-label="Selected files"><header><strong>${rows.length} selected</strong></header><div class="wf-split-list"><ul data-originals></ul></div><footer data-file-editor hidden></footer></section>
     <section class="wf-split-pane" aria-label="Suggested destinations"><header><span class="wf-kicker">Preview only</span><strong>Destinations</strong></header><div class="wf-split-list" data-groups></div></section></div>
-    <footer class="wf-split-result"><span data-summary role="status">Asking your agent…</span> <button type="button" class="wf-action" data-manual hidden>Move to…</button><button type="button" class="wf-action" data-apply hidden disabled></button></footer>`;
+    <footer class="wf-split-result"><span data-summary role="status">Asking your workspace lead…</span> <button type="button" class="wf-action" data-manual hidden>Move to…</button><button type="button" class="wf-action" data-apply hidden disabled></button></footer>`;
   view.article.after(panel);
   view.host.classList.add('wf-splitting');
   const q = s => panel.querySelector(s);
@@ -133,12 +133,29 @@ export function mountFolderProposal(view, root, rows, trigger) {
     .then(result => {
       if (closed) return;
       proposal = result;
+      if (result.notice) q('h2').textContent = 'Choose folders';
+      const lead = result.lead || 'Your workspace lead';
+      const guide = q('[data-guide]');
+      if (result.notice) {
+        const next = result.folders.length
+          ? 'Choose destinations here or use Move to…'
+          : 'Use Move to… to pick another destination.';
+        guide.textContent = `${result.notice} Nothing moved. ${next}`;
+      } else if (result.rejected) {
+        guide.textContent = `Files couldn’t use every destination ${lead} suggested. Those files will stay unless you choose another folder.`;
+      } else {
+        const advice = result.choices.some(Boolean)
+          ? 'suggested these destinations'
+          : 'suggested leaving these files in place';
+        guide.textContent = `${lead} ${advice}. You can change each choice before moving anything.`;
+      }
+      q('[data-manual]').hidden = !result.notice && result.folders.length > 0;
       draw();
     })
     .catch(err => {
       if (closed) return;
-      q('[data-summary]').textContent = err.message || 'Suggestions are unavailable.';
-      q('[data-manual]').hidden = false;
+      q('[data-summary]').textContent =
+        err.message || 'Could not verify the selection. Cancel and select the files again.';
     });
   return { root, close, relist: () => close(), syncRoots: () => {} };
 }
