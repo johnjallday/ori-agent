@@ -197,16 +197,14 @@ func (h *folderSetupHost) inboxPlan(ctx context.Context, req personalassistant.F
 		Mode: personalassistant.FolderHireCreate, AgentName: role.Name,
 		RoleLabel: hireRoleLabel(roster.Role, row.Blueprint.Label), Model: strings.TrimSpace(role.Model),
 	}
+	// Neither the blueprint nor the system setting naming a model leaves it
+	// empty: the new agent is saved with no model of its own and the card says
+	// "No model yet". The first batch never uses it.
 	if role.Action == personalassistant.FolderSoftwareReuse {
 		plan.Hire.Mode = personalassistant.FolderHireBind
 		if _, model, found := deps.team.SavedAgentModel(role.Name); found {
 			plan.Hire.Model = strings.TrimSpace(model)
 		}
-	} else if plan.Hire.Model == "" {
-		// Neither the blueprint nor the system setting names a model, so the new
-		// agent is saved with the agent store's own default; the card says which.
-		// The first batch never uses it.
-		plan.Hire.Model = loadDefaultSettings().Model
 	}
 	plan.BriefDefault = personalassistant.FolderDefaultBrief(folderdigest.ShapeInbox, roster.Goal)
 	return plan, nil

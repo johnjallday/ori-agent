@@ -245,7 +245,10 @@ func TestAssistantFolderCollection_OneReviewOneRunCreatesTheGroupAndItsWorkspace
 	}
 	member := agents[0].(map[string]any)
 	_, model, found := f.builder.sessionHandler.SavedAgentModel(group.AgentInstances[0].Name)
-	if member["assigned"] != true || member["name"] != group.AgentInstances[0].Name || !found || member["model"] != model {
+	// The row records the saved model and leaves it out when the agent has
+	// none of its own (it then runs on Ori's default model).
+	recorded, _ := member["model"].(string)
+	if member["assigned"] != true || member["name"] != group.AgentInstances[0].Name || !found || recorded != model {
 		t.Fatalf("membership is not a canonical fact: %v", member)
 	}
 	children := map[string]*workspace.Workspace{}

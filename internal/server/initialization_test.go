@@ -14,9 +14,10 @@ import (
 func TestLoadDefaultSettings(t *testing.T) {
 	settings := loadDefaultSettings()
 
-	// Verify default values
-	if settings.Model != "gpt-5-nano" {
-		t.Errorf("Expected model to be 'gpt-5-nano', got '%s'", settings.Model)
+	// An agent created without a model gets none: it runs on Ori's default
+	// model, never on a model nobody chose.
+	if settings.Model != "" || settings.Provider != "" {
+		t.Errorf("Expected no default model, got %q/%q", settings.Provider, settings.Model)
 	}
 
 	if settings.Temperature != 1 {

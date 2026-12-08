@@ -105,7 +105,8 @@ function load() {
     `window.collectionTest = {
     state, setElements(value) { els = value; }, syncInspectorInert,
     reflectInspectorPresentation, onInspectorKeydown, onInspectorFocus,
-    positionFilters, renderStatusTiles, statTile, rememberCollectionDialog, restoreCollectionDialog, updateInspectorViewport
+    positionFilters, renderStatusTiles, statTile, rememberCollectionDialog, restoreCollectionDialog, updateInspectorViewport,
+    runningModelLabel, runningProviderLabel, agentHealth, readonlyFacts
   }; })();`
   );
   vm.runInNewContext(code, sandbox);
@@ -303,4 +304,35 @@ test('health filter redraw restores the actual focused bucket, not body', () => 
   x.api.renderStatusTiles();
   assert.equal(x.document.activeElement, fresh);
   assert.match(x.stats.innerHTML, /modern-btn-secondary ui-filter/);
+});
+
+test('an agent with no model of its own is shown on Ori’s default, not as needing a model', () => {
+  const x = load();
+  const hired = {
+    name: 'Album Manager',
+    status: 'active',
+    model: '',
+    default_provider: 'claude',
+    default_model: 'claude-sonnet-5-5'
+  };
+  assert.equal(x.api.runningModelLabel(hired), 'claude-sonnet-5-5 (Ori’s default)');
+  assert.equal(x.api.runningProviderLabel(hired), 'Claude');
+  assert.equal(x.api.agentHealth(hired), 'ready');
+  const facts = x.api.readonlyFacts(hired);
+  assert.match(facts, /<dt>Model<\/dt><dd>claude-sonnet-5-5 \(Ori’s default\)<\/dd>/);
+  assert.match(facts, /<dt>Provider<\/dt><dd>Claude<\/dd>/);
+
+  // The store's old placeholder with no provider is shown on the default too.
+  const legacy = { ...hired, model: 'gpt-5-nano', provider: '' };
+  assert.equal(x.api.runningModelLabel(legacy), 'claude-sonnet-5-5 (Ori’s default)');
+
+  // No default: it still needs a model.
+  const none = { name: 'Album Manager', status: 'active', model: '' };
+  assert.equal(x.api.runningModelLabel(none), '');
+  assert.equal(x.api.agentHealth(none), 'needs');
+
+  // A model of its own is shown as it is.
+  const own = { name: 'Coder', status: 'active', model: 'gemini-x', provider: 'gemini' };
+  assert.equal(x.api.runningModelLabel(own), 'gemini-x');
+  assert.equal(x.api.runningProviderLabel(own), 'Gemini');
 });

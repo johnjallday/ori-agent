@@ -16,7 +16,23 @@ import (
 // surface a structured TaskBlockedError so the UI can offer a switch-agent
 // retry rather than failing the task silently.
 
+// resolveExecutionAgent is resolveTaskAgent with Ori's default model on an
+// agent that has no model of its own ("Use app default"). The stored agent is
+// never changed: a store-backed agent is copied before its settings are.
 func (h *LLMTaskHandler) resolveExecutionAgent(agentName string, task Task) (*resolvedTaskAgent, error) {
+	resolved, err := h.resolveTaskAgent(agentName, task)
+	if err != nil || resolved == nil || resolved.Agent == nil || h.defaultModel == nil {
+		return resolved, err
+	}
+	if settings := resolved.Settings.WithDefaultModel(h.defaultModel()); settings != resolved.Settings {
+		withDefault := *resolved.Agent
+		withDefault.Settings = settings
+		resolved.Agent = &withDefault
+	}
+	return resolved, nil
+}
+
+func (h *LLMTaskHandler) resolveTaskAgent(agentName string, task Task) (*resolvedTaskAgent, error) {
 	normalizedAgentName := strings.TrimSpace(agentName)
 	// Applies even on stripped-down handlers with no runtime resolver. Task,
 	// mission and delegated execution cannot turn an advisor into a native or

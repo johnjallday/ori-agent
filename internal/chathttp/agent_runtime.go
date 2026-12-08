@@ -41,6 +41,12 @@ func (h *Handler) SetCalendarOpsPreference(pref chatCalendarOpsPreference) {
 
 type resolvedChatAgent struct {
 	*agent.Agent
+	// ownModel is the agent's own settings when the turn runs on Ori's default
+	// model because it has none (appliedProvider/appliedModel). persistAgent
+	// puts its own back, so a turn never freezes the default into the agent.
+	ownModel        *types.Settings
+	appliedProvider string
+	appliedModel    string
 	MCPServers      []string
 	EffectiveSkills []workspace.ResolvedSkill
 	HostContext     workspace.HostContext
@@ -66,7 +72,43 @@ func (h *Handler) SetRuntimeResolver(resolver chatRuntimeResolver) {
 	h.runtimeResolver = resolver
 }
 
+// SetDefaultModel gives chat Ori's default model (Settings → Default model):
+// an agent with no model of its own talks on it, read at each turn so a
+// default set later applies at once. Without it such an agent has no model.
+func (h *Handler) SetDefaultModel(defaultModel func() (provider, model string)) {
+	if h != nil {
+		h.defaultModel = defaultModel
+	}
+}
+
+// resolveEffectiveAgent is the agent a chat turn talks to: the workspace's
+// runtime view of it, or the user's own agent, always a clone. One with no
+// model of its own carries Ori's default model ("Use app default").
 func (h *Handler) resolveEffectiveAgent(agentName string, routeCtx normalizedChatRouteContext) (*resolvedChatAgent, error) {
+	resolved, err := h.resolveChatAgent(agentName, routeCtx)
+	if err != nil || resolved == nil || resolved.Agent == nil {
+		return resolved, err
+	}
+	// The saved agent's own settings: the workspace resolver may already have
+	// put the default model on its clone.
+	own := resolved.Settings
+	if !resolved.WorkspaceCopy {
+		if stored, ok := h.store.GetAgent(agentName); ok && stored != nil {
+			own = stored.Settings
+		}
+	}
+	if h.defaultModel != nil {
+		resolved.Settings = resolved.Settings.WithDefaultModel(h.defaultModel())
+	}
+	if running := resolved.Settings; own.UsesDefaultModel() && (running.Provider != own.Provider || running.Model != own.Model) {
+		kept := own
+		resolved.ownModel = &kept
+		resolved.appliedProvider, resolved.appliedModel = running.Provider, running.Model
+	}
+	return resolved, nil
+}
+
+func (h *Handler) resolveChatAgent(agentName string, routeCtx normalizedChatRouteContext) (*resolvedChatAgent, error) {
 	if h == nil || h.store == nil {
 		return nil, fmt.Errorf("chat handler is not configured")
 	}
@@ -265,7 +307,13 @@ func (h *Handler) persistAgent(agentName string, ag *resolvedChatAgent) error {
 		return nil
 	}
 
-	return h.store.SetAgent(agentName, cloneAgentForChat(ag.Agent))
+	saved := cloneAgentForChat(ag.Agent)
+	// A turn that ran on Ori's default model saves the agent with no model of
+	// its own again, unless the turn itself changed the model.
+	if own := ag.ownModel; own != nil && saved.Settings.Provider == ag.appliedProvider && saved.Settings.Model == ag.appliedModel {
+		saved.Settings.Provider, saved.Settings.Model, saved.Settings.ReasoningEffort = own.Provider, own.Model, own.ReasoningEffort
+	}
+	return h.store.SetAgent(agentName, saved)
 }
 
 func cloneAgentForChat(src *agent.Agent) *agent.Agent {

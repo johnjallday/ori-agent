@@ -243,6 +243,11 @@ func registerAgentRoutes(mux *http.ServeMux, s *Server) {
 	dashboardHandler.SetCLIAgentRegistry(s.Handlers.CLIAgentRegistry)
 	dashboardHandler.SetWorkspaceStore(s.Storage.WorkspaceStore)
 	dashboardHandler.SetPersonalAssistantSupport(s.Storage.PersonalAssistant, s.Storage.UserProvider)
+	// An agent with no model of its own is shown on Ori's default, which it
+	// runs on, rather than as needing a model.
+	if s.Core.ConfigManager != nil {
+		dashboardHandler.SetDefaultModel(s.Core.ConfigManager.GetSystemModel)
+	}
 	// The roster the Agents page draws carries the same label as /api/agents.
 	if s.Handlers.Session != nil {
 		dashboardHandler.SetDeletedWorkspaceManagerCheck(s.Handlers.Session.ManagerOfDeletedWorkspace)

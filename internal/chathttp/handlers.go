@@ -82,6 +82,7 @@ type Handler struct {
 	personalAssistantProfile PersonalAssistantProfileReader // names the hired Personal Assistant for chat outside a workspace
 	managerGuard             workspacemanager.WorkGuard
 	runtimeResolver          chatRuntimeResolver
+	defaultModel             func() (provider, model string) // Ori's default model, for an agent with none (SetDefaultModel)
 	projectLibraryEvidence   func(projectlibrary.Scope, *workspace.Workspace) bool
 	homeSheet                func(projectlibrary.Scope) bool
 	homeFiller               func() HomeFiller

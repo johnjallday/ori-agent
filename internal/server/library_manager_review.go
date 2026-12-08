@@ -120,7 +120,8 @@ func (b *ServerBuilder) agentToolModel(workspaceID, agentName string) (projectli
 		}
 		return noModel(err)
 	}
-	return b.toolModelFor(local.Settings)
+	// An agent hired without a model looks on Ori's default model.
+	return b.toolModelFor(local.Settings.WithDefaultModel(b.systemModel()))
 }
 
 // rootAgentToolModel is agentToolModel for one of the user's own agents that
@@ -144,7 +145,7 @@ func (b *ServerBuilder) rootAgentToolModel(agentName string) (projectlibrary.Man
 			return noModel(errors.New("the agent is a workspace-only copy"))
 		}
 	}
-	return b.toolModelFor(found.Settings)
+	return b.toolModelFor(found.Settings.WithDefaultModel(b.systemModel()))
 }
 
 // toolModelFor resolves the tool-capable model an agent's settings name.

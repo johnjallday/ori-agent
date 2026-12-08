@@ -716,11 +716,27 @@
   // renders. Every field below is derived from real list data; where a value is
   // absent the model carries an explicit "missing" label and a boolean saying so,
   // so no renderer can silently substitute a favorable default (PRD FR19/FR20).
+  // The model an agent runs on, as the page names it: its own, or Ori's
+  // default for one hired without a model. The server sets default_model only
+  // then, and only while Ori has a default; model stays the agent's own.
+  function runningModelLabel(a) {
+    var fallback = String((a && a.default_model) || '').trim();
+    if (fallback) return fallback + ' (Ori’s default)';
+    return String((a && a.model) || '').trim();
+  }
+
+  function runningProviderLabel(a) {
+    var own = String((a && a.provider) || '').trim();
+    if (own && !(a && a.default_model)) return titleCase(own);
+    var fallback = String((a && a.default_provider) || '').trim();
+    return fallback ? titleCase(fallback) : '';
+  }
+
   function buildViewModel(a) {
     var md = (a && a.metadata) || {};
     var evo = (a && a.evolution) || {};
     var builtIn = isPermanent(a);
-    var model = String((a && a.model) || '').trim();
+    var model = runningModelLabel(a);
     var activity = lastActiveLabel(a);
     var workspaces = normalizeWorkspaceRefs(a);
     var caps = Array.isArray(a && a.capabilities) ? a.capabilities.slice() : [];
@@ -967,7 +983,8 @@
   function agentHealth(a) {
     var status = String((a && a.status) || 'idle').toLowerCase();
     if (status === 'disabled') return 'disabled';
-    if (status === 'error' || !String((a && a.model) || '').trim()) return 'needs';
+    // No model of its own is fine while it runs on Ori's default.
+    if (status === 'error' || !runningModelLabel(a)) return 'needs';
     return 'ready';
   }
 
@@ -1745,7 +1762,7 @@
         disabled++;
         return;
       }
-      if (status === 'error' || !String((a && a.model) || '').trim()) {
+      if (status === 'error' || !runningModelLabel(a)) {
         needs++;
       }
     });
@@ -2612,13 +2629,15 @@
     // AgentStatusActive means operational, not executing. No current-task
     // snapshot is supplied here; message totals and XP cannot fill that gap.
     vitals.push(vital('Current activity', 'Not reported here'));
-    if (detail && detail.model) vitals.push(vital('Model', detail.model));
-    if (detail && detail.provider) vitals.push(vital('Provider', titleCase(detail.provider)));
+    if (runningModelLabel(detail)) vitals.push(vital('Model', runningModelLabel(detail)));
+    if (runningProviderLabel(detail)) vitals.push(vital('Provider', runningProviderLabel(detail)));
     var msgs = listItem.statistics && listItem.statistics.message_count;
     if (msgs) vitals.push(vital('Messages', String(msgs)));
     var cost = listItem.statistics && listItem.statistics.total_cost;
     if (cost) vitals.push(vital('Cost', '$' + Number(cost).toFixed(2)));
-    var meta = detail && detail.model ? modelMeta(detail.model) : null;
+    // The model it runs on: Ori's default for an agent with none of its own.
+    var runsOn = detail ? String(detail.default_model || detail.model || '').trim() : '';
+    var meta = runsOn ? modelMeta(runsOn) : null;
     if (meta && meta.is_legacy) {
       vitals.push(
         '<span class="vital vital--warn" title="This model is past its deprecation date"><span>Model</span><b>⚠ Legacy</b></span>'
@@ -2785,8 +2804,8 @@
     var d = detail || {};
     var facts = [
       ['Role', d.role ? roleLabel(d.role) : ''],
-      ['Model', d.model || ''],
-      ['Provider', d.provider ? titleCase(d.provider) : ''],
+      ['Model', runningModelLabel(d)],
+      ['Provider', runningProviderLabel(d)],
       ['Temperature', d.temperature != null ? String(d.temperature) : ''],
       ['Reasoning effort', d.reasoning_effort ? titleCase(d.reasoning_effort) : ''],
       ['Max output tokens', d.max_output_tokens ? String(d.max_output_tokens) : ''],
@@ -3922,10 +3941,10 @@
       (detail && detail.allow_web_search ? 'Allowed' : 'Not allowed') +
       '</dd>' +
       '<dt>Provider</dt><dd>' +
-      esc(detail && detail.provider ? titleCase(detail.provider) : 'Not set') +
+      esc(runningProviderLabel(detail) || 'Not set') +
       '</dd>' +
       '<dt>Model</dt><dd>' +
-      esc((detail && detail.model) || 'Model needed') +
+      esc(runningModelLabel(detail) || 'Model needed') +
       '</dd>' +
       '</dl>' +
       '<p class="stage-hint stage-hint--aside">Declared capabilities are not a Toolbox. ' +

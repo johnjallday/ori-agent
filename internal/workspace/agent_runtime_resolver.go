@@ -94,6 +94,29 @@ type AgentRuntimeResolver struct {
 	mcpConfigManager  mcpTemplateLookup
 	skillResolver     SkillResolver
 	curatorProtection filecuratorguidance.ProtectionReader
+	// defaultModel is Ori's default model, for an agent with no model of its
+	// own (SetDefaultModel).
+	defaultModel func() (provider, model string)
+}
+
+// SetDefaultModel gives the resolver Ori's default model (Settings → Default
+// model). An agent with no model of its own then runs on it: the resolved
+// agent carries the default's provider and model, read at each resolution so
+// a default set later applies at once. Without it such an agent resolves with
+// no model.
+func (r *AgentRuntimeResolver) SetDefaultModel(defaultModel func() (provider, model string)) {
+	if r != nil {
+		r.defaultModel = defaultModel
+	}
+}
+
+// withDefaultModel puts Ori's default model on an agent that has none of its
+// own. The agent must already be the resolver's own clone.
+func (r *AgentRuntimeResolver) withDefaultModel(ag *agent.Agent) {
+	if r == nil || r.defaultModel == nil || ag == nil {
+		return
+	}
+	ag.Settings = ag.Settings.WithDefaultModel(r.defaultModel())
 }
 
 // NewAgentRuntimeResolver creates a runtime resolver for workspace task execution.
@@ -171,6 +194,9 @@ func (r *AgentRuntimeResolver) ResolveAgentDefinition(agentName, workspaceID str
 	}
 
 	clonedAgent := cloneRuntimeAgent(baseAgent)
+	// "Use app default": an agent hired without a model runs on Ori's default
+	// model, the one Settings shows, never on a model nobody chose.
+	r.withDefaultModel(clonedAgent)
 	resolved := &ResolvedAgentRuntime{
 		Agent:             clonedAgent,
 		FromWorkspaceCopy: fromCopy,
