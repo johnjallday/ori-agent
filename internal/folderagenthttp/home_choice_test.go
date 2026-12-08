@@ -54,6 +54,39 @@ func TestHomeChoiceConfirmCarriesThePickedModel(t *testing.T) {
 		}
 	}
 }
+
+// A drawn plan is confirmed by its digest alone (base-setup-one-press): never
+// with a token beside it, never in another shape, never on a review.
+func TestHomeChoiceConfirmTakesADrawnPlansDigest(t *testing.T) {
+	digest := strings.Repeat("ab", 32)
+	for _, tc := range []struct {
+		action, body string
+		status       int
+	}{
+		{"confirm", `{"plan_digest":"` + digest + `"}`, 200},
+		{"confirm", `{"plan_digest":"` + digest + `","review_token":"0f2e4c1a-9b8d-4e7f-a6c5-1d2e3f4a5b6c"}`, 400},
+		{"confirm", `{"plan_digest":"` + strings.ToUpper(digest) + `"}`, 400},
+		{"confirm", `{"plan_digest":"abc"}`, 400},
+		{"review", `{"plan_digest":"` + digest + `"}`, 400},
+	} {
+		p := &choiceProbe{}
+		h := handler()
+		h.SetHomeChoices(p)
+		req := httptest.NewRequest(http.MethodPost, "http://localhost/folder-agent/ws/music-home/"+tc.action, strings.NewReader(tc.body))
+		req.SetPathValue("workspaceID", "ws")
+		req.SetPathValue("decision", tc.action)
+		req.Header.Set("Origin", "http://localhost")
+		resp := httptest.NewRecorder()
+		h.HomeChoice(resp, req)
+		if resp.Code != tc.status {
+			t.Fatalf("%s %s: %d", tc.action, tc.body, resp.Code)
+		}
+		if tc.status == 200 && (p.confirm != HomeConfirm{Digest: digest}) {
+			t.Fatalf("confirm = %+v", p.confirm)
+		}
+	}
+}
+
 func TestHomeChoiceAcceptsOnlyLocalDecisionsOnTheAddressedReport(t *testing.T) {
 	for _, tc := range []struct {
 		action, origin, body string

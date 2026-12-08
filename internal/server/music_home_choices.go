@@ -16,22 +16,26 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/folderagenthttp"
-	"github.com/johnjallday/ori-agent/internal/foldersetup"
 	"github.com/johnjallday/ori-agent/internal/personalassistanthttp"
-	"github.com/johnjallday/ori-agent/internal/projectconnection"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/reviewedintegration"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
-// One click reviews one consequence. The opaque token (never a path) binds
-// the decision to a fresh host look and an exact installed provider snapshot.
+// A folder with no Base yet gets one review, drawn on the report card as soon
+// as it shows, and one press (base-setup-one-press). The review holds nothing
+// on the server: its digest binds the press to exactly what it showed. Adding
+// the folder to an existing Base keeps its own tokened reviews, because those
+// write library receipts.
 type musicHomeChoices struct {
 	b        *ServerBuilder
 	mu       sync.Mutex
 	pending  map[string]musicHomeReview
 	fallback projectlibrary.PortfolioRootResolver
+	// presses runs one Set up Base at a time per workspace, so a repeated press
+	// waits for the first and then finds it done.
+	presses workspace.LockTable
 }
 type musicHomeIntent struct {
 	Target                    workspace.HomeConversionTarget
@@ -41,9 +45,15 @@ type musicHomeIntent struct {
 	Folder, Workspace, Action string
 	Version, Model, Provider  string
 	Agents                    string
-	Pin                       workspace.AssistantProgramHomeOwner
-	Hires                     []homeHire
-	PluginReview              *personalassistanthttp.FolderHomeProviderPreview
+	// Pin is the Base's provider pin. Before the plugin is installed it holds
+	// only what the reviewed release fixes (plugin, program, version,
+	// declaration digest); the press installs, then takes the installed
+	// template whose pin agrees on those.
+	Pin   workspace.AssistantProgramHomeOwner
+	Hires []homeHire
+	// PluginReview is the plugin step the press runs first, when the plugin is
+	// missing, turned off or older; nil when it is ready.
+	PluginReview *personalassistanthttp.FolderHomeProviderPreview
 	// Models is what the "choose-model" step offers while Ori has no default
 	// model; DefaultModel names a default that is set but cannot run
 	// ("settings-model"). See hire-asks-for-model.
@@ -66,31 +76,14 @@ func (r reviewedMusicRoot) PortfolioRoot(context.Context, string, string, string
 	return r.target.Source, r.target.Witness, nil
 }
 
-// PortfolioRoot lets the owner explicitly pick the just-disconnected folder
-// for a library review without asking the OS picker for the same folder twice.
-// This volatile hint is never a runtime binding, library root or scan grant.
+// PortfolioRoot answers the library's pick-offer for offers this type does not
+// make: a one-press set-up connects its folder inside the press, so no folder
+// offer outlives it. Others go to the personal assistant's resolver.
 func (c *musicHomeChoices) PortfolioRoot(ctx context.Context, owner, offer, homeID string) (string, string, error) {
-	if !strings.HasPrefix(offer, "music-source-") {
-		if c.fallback != nil {
-			return c.fallback.PortfolioRoot(ctx, owner, offer, homeID)
-		}
-		return "", "", folderagent.ErrUnavailable
+	if c.fallback != nil && !strings.HasPrefix(offer, "music-source-") {
+		return c.fallback.PortfolioRoot(ctx, owner, offer, homeID)
 	}
-	c.mu.Lock()
-	r, ok := c.pending[offer]
-	c.mu.Unlock()
-	if !ok || r.Action != "pick-folder" || r.Target.Owner != owner || r.Target.WorkspaceID != homeID || time.Now().After(r.expires) {
-		return "", "", folderagent.ErrChoiceLost
-	}
-	home, err := c.b.workspaceStore.Get(homeID)
-	if err != nil || home == nil || home.OwnerUserID != owner {
-		return "", "", folderagent.ErrChoiceLost
-	}
-	state := home.GetAssistantProgramState()
-	if state == nil || state.ConversionReceipt != r.libraryToken {
-		return "", "", folderagent.ErrChoiceLost
-	}
-	return r.Target.Source, r.Target.Witness, nil
+	return "", "", folderagent.ErrChoiceLost
 }
 
 func homeChoiceRefusal(line string) error {
@@ -105,12 +98,15 @@ func musicHomeSetupRoute(slug string) string {
 	return ""
 }
 
-func conversionReceipt(token string) string {
-	sum := sha256.Sum256([]byte("convert-home/v1:" + token))
+// conversionReceipt names the conversion one confirmation made. A press is
+// confirmed by its plan's digest, so a repeated press of the same plan finds
+// its own receipt on the Base.
+func conversionReceipt(confirmation string) string {
+	sum := sha256.Sum256([]byte("convert-home/v1:" + confirmation))
 	return hex.EncodeToString(sum[:])
 }
 
-func (c *musicHomeChoices) intent(ctx context.Context, owner string, key folderagent.RecordKey) (musicHomeIntent, *projecttemplates.Template, error) {
+func (c *musicHomeChoices) intent(ctx context.Context, owner string, key folderagent.RecordKey) (musicHomeIntent, *projecttemplates.AssistantProgramHome, error) {
 	b := c.b
 	var p musicHomeIntent
 	if b == nil || b.folderSetupHost == nil || b.sessionHandler == nil || b.pluginHandler == nil || b.assistantStaffing == nil || b.runtimeResolver == nil {
@@ -182,7 +178,7 @@ func (c *musicHomeChoices) intent(ctx context.Context, owner string, key foldera
 	}
 	sort.Strings(names)
 	p.Agents = strings.Join(names, ", ")
-	// Set-up hires the Home's manager on Ori's default model, so the model is
+	// Set-up hires the Base's manager on Ori's default model, so the model is
 	// settled before anything else is offered, the plugin install included
 	// (hire-asks-for-model). The check stays although a hire now asks for a
 	// model: older profiles hold managers hired without one.
@@ -206,31 +202,19 @@ func (c *musicHomeChoices) intent(ctx context.Context, owner string, key foldera
 		return p, nil, homeChoiceRefusal("The reviewed Music Project Management release could not be verified.")
 	}
 	p.Version = preview.Version
-	if !preview.Ready {
+	p.Pin = workspace.AssistantProgramHomeOwner{PluginID: provider.PluginID, ProgramID: provider.ProgramID, PluginVersion: preview.Version, DeclarationDigest: projecttemplates.AssistantProgramHomeDigest(*decl)}
+	if preview.Ready {
+		tpl, err := c.installedHomeTemplate(p.Pin)
+		if err != nil {
+			return p, nil, err
+		}
+		p.Pin = *tpl.ProgramHomeOwner
+	} else {
 		if preview.HomeUpgrade != nil {
 			return p, nil, homeChoiceRefusal("An existing Base uses the installed plugin. Review its upgrade in Team and settings before setting up this Base.")
 		}
-		p.Action, p.PluginReview = "prepare-plugin", &preview
-		return p, nil, nil
+		p.PluginReview = &preview
 	}
-	installed, err := b.pluginHandler.Manager().List()
-	if err != nil {
-		return p, nil, err
-	}
-	var tpl *projecttemplates.Template
-	for _, t := range activePluginProgramHomeTemplates(installed) {
-		pin := t.ProgramHomeOwner
-		if pin != nil && pin.PluginID == provider.PluginID && pin.ProgramID == provider.ProgramID && pin.PluginVersion == preview.Version && pin.DeclarationDigest == projecttemplates.AssistantProgramHomeDigest(*decl) {
-			if tpl != nil {
-				return p, nil, folderagent.ErrUnavailable
-			}
-			tpl = &t
-		}
-	}
-	if tpl == nil {
-		return p, nil, homeChoiceRefusal("The installed Base declaration is not ready.")
-	}
-	p.Pin = *tpl.ProgramHomeOwner
 	p.Action = "convert"
 	p.Provider, p.Model = b.configManager.GetSystemModel()
 	staffer := portfolioHomeStaffing{builder: b}
@@ -241,11 +225,35 @@ func (c *musicHomeChoices) intent(ctx context.Context, owner string, key foldera
 	if len(p.Hires) == 0 {
 		return p, nil, folderagent.ErrUnavailable
 	}
-	return p, tpl, nil
+	return p, decl, nil
 }
+
+// installedHomeTemplate is the one active installed Base template whose pin
+// agrees with pin on what the reviewed release fixes.
+func (c *musicHomeChoices) installedHomeTemplate(pin workspace.AssistantProgramHomeOwner) (*projecttemplates.Template, error) {
+	installed, err := c.b.pluginHandler.Manager().List()
+	if err != nil {
+		return nil, err
+	}
+	var found *projecttemplates.Template
+	for _, t := range activePluginProgramHomeTemplates(installed) {
+		owner := t.ProgramHomeOwner
+		if owner != nil && owner.PluginID == pin.PluginID && owner.ProgramID == pin.ProgramID && owner.PluginVersion == pin.PluginVersion && owner.DeclarationDigest == pin.DeclarationDigest {
+			if found != nil {
+				return nil, folderagent.ErrUnavailable
+			}
+			found = &t
+		}
+	}
+	if found == nil {
+		return nil, homeChoiceRefusal("The installed Base declaration is not ready.")
+	}
+	return found, nil
+}
+
 func (c *musicHomeChoices) Review(ctx context.Context, owner string, key folderagent.RecordKey) (folderagenthttp.HomeChoice, error) {
 	var v folderagenthttp.HomeChoice
-	p, tpl, err := c.intent(ctx, owner, key)
+	p, decl, err := c.intent(ctx, owner, key)
 	if err != nil {
 		return v, err
 	}
@@ -255,10 +263,12 @@ func (c *musicHomeChoices) Review(ctx context.Context, owner string, key foldera
 	switch p.Action {
 	case "choose-model":
 		v = musicModelChoice(p.Models)
+		v.Digest = p.modelDigest()
+		return v, nil
 	case "settings-model":
 		return musicModelSettings(p.DefaultModel), nil
-	case "prepare-plugin":
-		v = musicPluginChoice(*p.PluginReview)
+	case "convert":
+		return c.setupChoice(p, decl), nil
 	case "open":
 		v.Title = "Folder already connected"
 		v.Lines = []string{p.Folder + " is already connected to your Base. This workspace stays where it is."}
@@ -280,26 +290,8 @@ func (c *musicHomeChoices) Review(ctx context.Context, owner string, key foldera
 		v.Title = "Add folder to existing Base"
 		v.Lines = []string{path, "Connect this folder for discovery only. Listing it takes a separate review. Your workspace, its manager and its files stay where they are."}
 		v.Action = "Add folder to existing Base"
-	case "convert":
-		v.Title = "Make this workspace your Music Production Base?"
-		v.Lines = []string{"“" + p.Workspace + "” keeps its address, notes, tickets and history."}
-		team := folderagenthttp.HomeReviewSection{Heading: "Team"}
-		v.Details = []string{"Music Project Management " + p.Version + " · Staffing model: " + p.Model}
-		for _, hire := range p.Hires {
-			person := folderagenthttp.HomeReviewPerson{Name: hire.Name, Change: "New hire"}
-			for _, role := range tpl.AssistantProgram.Roles {
-				if role.ID == hire.RoleID && role.Primary {
-					person.Change, person.Lead = "Hired as the new lead", true
-				}
-			}
-			team.People = append(team.People, person)
-			v.Details = append(v.Details, hire.Name+" — "+hire.Description)
-		}
-		team.People = append(team.People, folderagenthttp.HomeReviewPerson{Name: p.Target.Lead, Change: "Stays on the team"})
-		v.Sections = []folderagenthttp.HomeReviewSection{{Heading: "Folder access will change", Lines: []string{p.Target.Source, "Workspace access to this folder ends for: " + p.Agents + ". Your files stay where they are."}}, team}
-		v.Details = append(v.Details, "The Base’s built-in workspace files connection, if present, covers Ori’s files and notes, not child workspaces.")
-		v.Next = "Your Base opens on the Map. You can add this folder to your songs there. Nothing is scanned now."
-		v.Action = "Set up Base"
+	default:
+		return v, folderagent.ErrWrongState
 	}
 	if err != nil {
 		return folderagenthttp.HomeChoice{}, err
@@ -352,7 +344,7 @@ func musicModelSettings(defaultModel string) folderagenthttp.HomeChoice {
 	}
 }
 
-// pluginReadyNotice says what the plugin step just did, above the next review.
+// pluginReadyNotice says what the plugin step just did.
 func pluginReadyNotice(preview personalassistanthttp.FolderHomeProviderPreview) string {
 	const name = "Music Project Management"
 	switch {
@@ -365,26 +357,13 @@ func pluginReadyNotice(preview personalassistanthttp.FolderHomeProviderPreview) 
 	}
 }
 
-// This confirmation only changes the Ori installation. A later, separately
-// tokened review is needed to change the workspace or disconnect its folder.
-func musicPluginChoice(preview personalassistanthttp.FolderHomeProviderPreview) folderagenthttp.HomeChoice {
-	const name = "Music Project Management"
-	action, title := "Install plugin", "Install "+name+"?"
-	line := "This installs and enables the plugin in Ori."
-	if preview.Update {
-		action, title = "Update and enable plugin", "Update "+name+"?"
-		line = "This updates the installed plugin from " + preview.InstalledVersion + " to " + preview.Version + " and enables it."
-	} else if preview.Installed {
-		action, title = "Enable plugin", "Enable "+name+"?"
-		line = "The plugin is installed but turned off. No download is needed."
-	}
-	return folderagenthttp.HomeChoice{Title: title, Version: preview.Version, Source: preview.Source, Next: line + " Your workspace won’t change and no music files will be read.", Action: action, PluginDisclosure: preview.Disclosure}
-}
-
 func (c *musicHomeChoices) Confirm(ctx context.Context, owner string, key folderagent.RecordKey, confirm folderagenthttp.HomeConfirm) (folderagenthttp.HomeChoice, error) {
+	if confirm.Digest != "" {
+		return c.press(ctx, owner, key, confirm)
+	}
+	// What is left on a token: adding the folder to an existing Base.
 	var v folderagenthttp.HomeChoice
 	token := confirm.Token
-	receipt := conversionReceipt(token)
 	b := c.b
 	c.mu.Lock()
 	r, ok := c.pending[token]
@@ -392,59 +371,17 @@ func (c *musicHomeChoices) Confirm(ctx context.Context, owner string, key folder
 		delete(c.pending, token)
 	}
 	c.mu.Unlock()
-	if ws, e := b.workspaceStore.Get(key.WorkspaceID); e == nil && ws != nil && ws.OwnerUserID == owner && ws.GetStatus() == workspace.StatusActive {
-		if st := ws.GetAssistantProgramState(); st != nil && st.ConversionReceipt == receipt {
-			return folderagenthttp.HomeChoice{Route: musicHomeSetupRoute(ws.FolderSlug)}, nil
-		}
-	}
 	if !ok || r.Key != key || r.Target.Owner != owner || time.Now().After(r.expires) {
 		return v, homeChoiceRefusal("This Base review expired. Review it again.")
 	}
-	// The model step changes no workspace and installs nothing: it saves the
-	// default, then the next step is reviewed afresh with its own token.
-	if r.Action == "choose-model" {
-		return c.confirmModel(ctx, owner, key, r, confirm)
-	}
-	p, tpl, err := c.intent(ctx, owner, key)
+	p, _, err := c.intent(ctx, owner, key)
 	if err != nil {
 		return v, err
-	}
-	if p.Action == "choose-model" || p.Action == "settings-model" {
-		// Ori's default model went away since this review: nothing is set up,
-		// and set-up asks for the model again instead of stopping.
-		next, err := c.Review(ctx, owner, key)
-		if err != nil {
-			return v, err
-		}
-		next.Notice = "Ori's default model was removed, so nothing was set up. Your workspace has not changed."
-		return next, nil
 	}
 	if !reflect.DeepEqual(p, r.musicHomeIntent) {
 		return v, homeChoiceRefusal("The workspace, team or provider changed. Review Base setup again.")
 	}
 	switch p.Action {
-	case "prepare-plugin":
-		provider, ok := reviewedintegration.HomeProviderFor(p.PluginReview.PluginID)
-		if !ok {
-			return v, folderagent.ErrUnavailable
-		}
-		ready, err := (folderHomeProviderSetup{b}).installPreview(ctx, provider.Key, *p.PluginReview)
-		if err != nil || !ready.Ready {
-			return v, homeChoiceRefusal("Music Project Management could not be prepared. Review its current status and try again. Your workspace has not changed.")
-		}
-		b.folderSetupHost.forgetAll()
-		// Say what the install did and show the next review in its place.
-		installed := pluginReadyNotice(*p.PluginReview)
-		next, err := c.Review(ctx, owner, key)
-		if err != nil {
-			var refusal *folderagent.Refusal
-			if errors.As(err, &refusal) && refusal.Message != "" {
-				return v, homeChoiceRefusal(installed + " " + refusal.Message)
-			}
-			return v, homeChoiceRefusal(installed + " Review Base setup again. Your workspace has not changed.")
-		}
-		next.Notice = installed
-		return next, nil
 	case "initialize":
 		if err = b.sessionHandler.CommitPortfolioLibrary(owner, p.HomeID, r.libraryToken, token); err != nil {
 			return v, err
@@ -454,94 +391,6 @@ func (c *musicHomeChoices) Confirm(ctx context.Context, owner string, key folder
 		_, err = b.sessionHandler.CommitPortfolioRoot(owner, p.HomeID, r.libraryToken, token)
 		v.Route = p.HomeRoute + "/assistant#projectLibraryPanel"
 		return v, err
-	case "convert":
-		err = b.folderAgentService.FinishHomeChoice(owner, key, p.Revision, func() (*folderagent.WorkspaceRef, error) {
-			unlock := projectconnection.LockAttachCommit()
-			defer unlock()
-			var home *workspace.Workspace
-			err := b.runtimeResolver.WithHomeDisconnect(key.WorkspaceID, func(retire func(*workspace.Workspace) error) error {
-				var e error
-				checkedRetire := func(before *workspace.Workspace) error {
-					installed, err := b.pluginHandler.Manager().List()
-					if err != nil {
-						return err
-					}
-					for _, now := range activePluginProgramHomeTemplates(installed) {
-						if now.ProgramHomeOwner != nil && *now.ProgramHomeOwner == p.Pin {
-							return retire(before)
-						}
-					}
-					return workspace.ErrHomeConversionChanged
-				}
-				home, e = workspace.NewAssistantProgramStore(b.workspaceStore).ConvertIndependentHome(p.Target, tpl.AssistantProgram, p.Pin, tpl.ProgramHomeWords, receipt, checkedRetire)
-				return e
-			})
-			if err != nil {
-				return nil, err
-			}
-			return &folderagent.WorkspaceRef{ID: home.ID, Name: home.Name, Route: workspaceRoute(home.FolderSlug)}, nil
-		})
-		if err != nil {
-			return v, homeChoiceRefusal("Conversion could not be verified. Reopen the workspace before reviewing again.")
-		}
-		ws, err := b.workspaceStore.Get(key.WorkspaceID)
-		if err != nil {
-			return v, err
-		}
-		v.Route = musicHomeSetupRoute(ws.FolderSlug)
-		r.Action, r.libraryToken = "pick-folder", receipt
-		v.FolderOffer = "music-source-" + uuid.NewString()
-		c.mu.Lock()
-		c.pending[v.FolderOffer] = r
-		c.mu.Unlock()
-		staffing := portfolioHomeStaffing{builder: b, edits: map[string]folderagent.HireEdit{}}
-		for _, hire := range p.Hires {
-			staffing.edits[hire.RoleID] = folderagent.HireEdit{Name: hire.Name, Provider: p.Provider, Model: p.Model}
-			if err := staffing.Staff(ctx, ws.ID, foldersetup.HomeRole{RoleID: hire.RoleID, Name: hire.Name}); err != nil {
-				v.Notice = "Your workspace is now a Base. Finish the unfilled Base roles in Team and settings. The folder is disconnected."
-				break
-			}
-		}
-		return v, nil
 	}
 	return v, folderagent.ErrWrongState
-}
-
-// confirmModel saves the model picked on set-up's model step as Ori's default
-// model (never replacing one set since), then shows set-up's next review.
-// A pick the step did not offer keeps the review open for another try.
-func (c *musicHomeChoices) confirmModel(ctx context.Context, owner string, key folderagent.RecordKey, r musicHomeReview, confirm folderagenthttp.HomeConfirm) (folderagenthttp.HomeChoice, error) {
-	var v folderagenthttp.HomeChoice
-	var picked *folderagent.HireModel
-	for i := range r.Models {
-		if r.Models[i].Model == strings.TrimSpace(confirm.Model) && strings.EqualFold(r.Models[i].Provider, strings.TrimSpace(confirm.Provider)) {
-			picked = &r.Models[i]
-			break
-		}
-	}
-	if picked == nil {
-		c.mu.Lock()
-		c.pending[confirm.Token] = r
-		c.mu.Unlock()
-		return v, &folderagent.Refusal{Code: "home_model_required", Status: 400,
-			Message: "Choose one of the listed models. Your workspace has not changed."}
-	}
-	if err := c.b.saveDefaultModelIfUnset(picked.Provider, picked.Model, "", "home setup"); err != nil {
-		refusal := defaultModelRefusalFor(err, "and your workspace has not changed")
-		return v, &folderagent.Refusal{Code: refusal.code, Status: refusal.status, Message: refusal.message}
-	}
-	next, err := c.Review(ctx, owner, key)
-	if err != nil {
-		var refusal *folderagent.Refusal
-		if errors.As(err, &refusal) && refusal.Message != "" {
-			return v, homeChoiceRefusal("Ori's default model is saved. " + refusal.Message)
-		}
-		return v, err
-	}
-	label := picked.Label
-	if label == "" {
-		label = picked.Model
-	}
-	next.Notice = "Default model saved: " + label + "."
-	return next, nil
 }

@@ -167,8 +167,10 @@ func ReviewHomeDisconnect(w *Workspace, t HomeConversionTarget, own string) erro
 // in one fenced workspace update, under the same uniqueness lock as creation.
 // No child, role, root, or scan. Never reuses another Home. retire stops the
 // old runtime connections before the update is published and before staffing.
-func (s *AssistantProgramStore) ConvertIndependentHome(t HomeConversionTarget, declaration *AssistantProgramDeclaration, owner AssistantProgramHomeOwner, words *ProjectCardWords, receipt string, retire func(*Workspace) error) (*Workspace, error) {
-	if s == nil || s.store == nil || !owner.Valid() || !lowerHex(receipt, 64) || declaration == nil || declaration.SchemaVersion != AssistantProgramSchemaVersion || declaration.ID != owner.ProgramID || retire == nil {
+// setup, when not nil, is the one-press set-up's record (folder name only),
+// written in the same update so a Base never exists without it.
+func (s *AssistantProgramStore) ConvertIndependentHome(t HomeConversionTarget, declaration *AssistantProgramDeclaration, owner AssistantProgramHomeOwner, words *ProjectCardWords, receipt string, setup *HomeSetupProgress, retire func(*Workspace) error) (*Workspace, error) {
+	if s == nil || s.store == nil || !owner.Valid() || !lowerHex(receipt, 64) || declaration == nil || declaration.SchemaVersion != AssistantProgramSchemaVersion || declaration.ID != owner.ProgramID || retire == nil || (setup != nil && !setup.Open()) {
 		return nil, ErrAssistantProgramUnavailable
 	}
 	resolver, ok := s.store.(FolderResolver)
@@ -233,7 +235,7 @@ func (s *AssistantProgramStore) ConvertIndependentHome(t HomeConversionTarget, d
 			delete(w.SharedData, PrimaryDirectoryIDKey)
 		}
 		w.Kind = groupWorkspaceKind
-		w.SetAssistantProgramState(&AssistantProgramState{SchemaVersion: AssistantProgramStateSchemaVersion, StateRevision: 1, Key: key, Declaration: CloneAssistantProgramDeclaration(declaration), PluginAvailable: true, HomeProvider: &owner, ProjectCardWords: projectCardWordsForPin(&owner, words), ConversionReceipt: receipt, ConvertedAt: time.Now().UTC()})
+		w.SetAssistantProgramState(&AssistantProgramState{SchemaVersion: AssistantProgramStateSchemaVersion, StateRevision: 1, Key: key, Declaration: CloneAssistantProgramDeclaration(declaration), PluginAvailable: true, HomeProvider: &owner, ProjectCardWords: projectCardWordsForPin(&owner, words), ConversionReceipt: receipt, ConvertedAt: time.Now().UTC(), HomeSetup: setup.Clone()})
 		return nil
 	})
 	if err != nil {

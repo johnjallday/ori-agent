@@ -792,6 +792,31 @@ func TestAssistantLibraryActions_ExactInstalledProviderAndReviewedConsent(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The one-press Base set-up drives the Map's Find songs in process: the
+	// tree review discloses exactly what the Map card shows, and its commit
+	// lists the whole tree once (base-setup-one-press).
+	treeHome, _ := store.Get(station.ID)
+	wantScope, wantLimit := projectlibrary.TreeScanDisclosure(treeHome.GetAssistantProgramState().GetSongDetailsConsent())
+	tree, err := handler.ReviewPortfolioTreeScan(station.OwnerUserID, station.ID, rootID)
+	if err != nil || tree.RootID != rootID || tree.RootPath != rootPath || !tree.IncludesScan || tree.ScopeID != "" ||
+		tree.Scope != wantScope || tree.MaxEntries != wantLimit || tree.InterruptsPriorScan || tree.Token == "" {
+		t.Fatalf("tree review = %+v, %v", tree, err)
+	}
+	if _, err := handler.ReviewPortfolioTreeScan("someone-else", station.ID, rootID); err == nil {
+		t.Fatal("another owner reviewed a listing of this Base")
+	}
+	listed, err := handler.CommitPortfolioTreeScan(context.Background(), station.OwnerUserID, station.ID, rootID, tree.Token, "tree-seam")
+	if err != nil || listed.Status != "complete" || listed.Listed < 2 || listed.Partial {
+		t.Fatalf("tree listing = %+v, %v", listed, err)
+	}
+	replayed, err := handler.CommitPortfolioTreeScan(context.Background(), station.OwnerUserID, station.ID, rootID, tree.Token, "tree-seam")
+	if err != nil || replayed != listed {
+		t.Fatalf("a repeated commit must replay, never list twice: %+v, %v", replayed, err)
+	}
+	doc, err = projectlibrary.NewStore(store).Read(scope)
+	if err != nil {
+		t.Fatal(err)
+	}
 	handler.SetInstalledPluginLister(assistantInstalledPluginLister{installed: []plugin.InstalledPlugin{reinstalled}})
 	if _, err := handler.assistantLibraryRoots.VerifyConnectedRoot(scope, rootID); !errors.Is(err, projectlibrary.ErrUnavailable) {
 		t.Fatalf("same-content reinstall regained an approved root: %v", err)

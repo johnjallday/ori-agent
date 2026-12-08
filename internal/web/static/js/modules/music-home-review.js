@@ -3,23 +3,12 @@
 // Answers the model the owner picked on the step that asks for one
 // (pickedModel, null until then) and lets the caller follow the pick.
 export function renderHomeChoice(doc, copy, choice, lifecycle) {
-  const make = (tag, text, cls = '') => {
-    const node = doc.createElement(tag);
-    node.className = cls;
-    node.textContent = text || '';
-    return node;
-  };
+  const make = maker(doc);
   let picked = null;
   const followers = [];
   const picks = {
     pickedModel: () => picked,
     onModelChange: fn => followers.push(fn)
-  };
-  const details = name => {
-    const node = make('details', '', 'music-choice-details');
-    node.append(make('summary', name));
-    copy.append(node);
-    return node;
   };
   if (choice.notice && choice.sections)
     copy.append(make('small', choice.notice, 'music-choice-ready'));
@@ -63,65 +52,127 @@ export function renderHomeChoice(doc, copy, choice, lifecycle) {
     copy.append(field);
   }
   if (choice.details?.length) {
-    const more = details('Setup details');
+    const more = details(doc, copy, 'Setup details');
     for (const line of choice.details) more.append(make('p', line));
   }
-  if (choice.plugin_disclosure) {
-    if (typeof lifecycle?.renderTrustReport !== 'function')
-      throw new Error('The plugin review could not load. Reopen setup to try again.');
-    const model = lifecycle.trustModel?.(choice.plugin_disclosure);
-    const columns = model?.dashboard?.fileTree?.columns;
-    if (columns?.length) {
-      copy.append(make('p', 'Adds a song sheet to your Music Production Base.'));
-      const preview = make('div', '', 'music-choice-preview');
-      const table = make('table');
-      const header = make('tr');
-      const example = make('tr');
-      const examples = { 'Last saved': 'Yesterday', Tempo: '92 BPM', Length: '3:41', Tracks: '14' };
-      for (const [i, column] of ['Song', ...columns].entries()) {
-        header.append(make('th', column));
-        example.append(make('td', i ? examples[column] || '—' : 'Example song'));
-      }
-      table.append(make('caption', 'Song sheet preview'), header, example);
-      preview.append(table);
-      copy.append(preview);
-    }
-    let source = '';
-    try {
-      const url = new URL(choice.source);
-      source =
-        url.hostname === 'github.com' ? `GitHub · ${url.pathname.split('/')[1]}` : url.hostname;
-    } catch (_) {
-      /* The full reviewed source remains in details. */
-    }
-    if (choice.version)
-      copy.append(
-        make(
-          'p',
-          [`Version ${choice.version}`, source].filter(Boolean).join('  ·  '),
-          'music-choice-meta'
-        )
-      );
-    const more = details('Plugin details');
-    if (choice.source) more.append(make('p', `Reviewed source: ${choice.source}`));
-    const report = lifecycle.renderTrustReport(choice.plugin_disclosure, { summary: false });
-    // A page of the plugin's own reads workspace data, so its disclosure is
-    // never folded away, with or without the song sheet's columns beside it.
-    const plain =
-      model &&
-      (!model.dashboard || (columns && !model.dashboard.label)) &&
-      [
-        'mcpCommands',
-        'services',
-        'artifacts',
-        'scopes',
-        'unsupported',
-        'warnings',
-        'surfaces',
-        'capabilities'
-      ].every(key => model[key]?.length === 0);
-    (plain ? more : copy).append(report);
-  }
+  if (choice.plugin_disclosure) appendPluginDisclosure(doc, copy, choice, lifecycle);
   if (choice.next) copy.append(make('p', choice.next, 'music-choice-next'));
   return picks;
+}
+
+// The one-press set-up (base-setup-one-press): the steps the press runs, in
+// order, what it keeps, how folder access changes, and the plugin it needs.
+// Everything comes from the server's plan, the same one the press runs.
+export function renderBaseSetupPlan(doc, copy, choice, lifecycle) {
+  const make = maker(doc);
+  const plan = choice.plan || {};
+  if (choice.notice) copy.append(make('small', choice.notice, 'music-choice-ready'));
+  copy.append(make('p', 'This press', 'music-setup-label'));
+  const steps = make('ol', '', 'music-setup-steps');
+  steps.dataset.baseSetupSteps = 'true';
+  (plan.steps || []).forEach((step, index) => {
+    const item = make('li', '', 'music-setup-step');
+    item.dataset.step = String(step.kind || '');
+    const mark = make('span', String(index + 1), 'music-setup-step__mark');
+    mark.setAttribute('aria-hidden', 'true');
+    const body = make('div', '', 'music-setup-step__body');
+    const head = make('b', step.title);
+    if (step.chip) head.append(make('span', step.chip, 'music-setup-chip'));
+    body.append(head);
+    if (step.detail) body.append(make('small', step.detail));
+    item.append(mark, body);
+    steps.append(item);
+  });
+  copy.append(steps);
+  if (plan.kept?.length) {
+    const kept = make('div', '', 'music-setup-kept');
+    kept.append(make('span', 'Kept:'));
+    plan.kept.forEach(name => kept.append(make('span', name, 'music-setup-chip')));
+    copy.append(kept);
+  }
+  if (plan.access) {
+    const access = make('p', '', 'music-setup-access');
+    access.append(make('b', 'Folder access: '), make('span', plan.access));
+    copy.append(access);
+  }
+  if (choice.plugin_disclosure) appendPluginDisclosure(doc, copy, choice, lifecycle);
+  if (choice.next) copy.append(make('p', choice.next, 'music-choice-next'));
+  return steps;
+}
+
+function maker(doc) {
+  return (tag, text, cls = '') => {
+    const node = doc.createElement(tag);
+    node.className = cls;
+    node.textContent = text || '';
+    return node;
+  };
+}
+
+function details(doc, copy, name) {
+  const make = maker(doc);
+  const node = make('details', '', 'music-choice-details');
+  node.append(make('summary', name));
+  copy.append(node);
+  return node;
+}
+
+// The plugin the step installs or changes: an illustrative Songs page, its
+// version and source, and its full trust report. A page of the plugin's own
+// reads workspace data, so its disclosure is never folded away.
+function appendPluginDisclosure(doc, copy, choice, lifecycle) {
+  const make = maker(doc);
+  if (typeof lifecycle?.renderTrustReport !== 'function')
+    throw new Error('The plugin review could not load. Reopen setup to try again.');
+  const model = lifecycle.trustModel?.(choice.plugin_disclosure);
+  const columns = model?.dashboard?.fileTree?.columns;
+  if (columns?.length) {
+    const preview = make('div', '', 'music-choice-preview');
+    const table = make('table');
+    const header = make('tr');
+    const example = make('tr');
+    const examples = { 'Last saved': 'Yesterday', Tempo: '92 BPM', Length: '3:41', Tracks: '14' };
+    for (const [i, column] of ['Song', ...columns].entries()) {
+      header.append(make('th', column));
+      example.append(make('td', i ? examples[column] || '—' : 'Example song'));
+    }
+    table.append(make('caption', 'Songs page, example'), header, example);
+    preview.append(table);
+    copy.append(preview);
+  }
+  let source = '';
+  try {
+    const url = new URL(choice.source);
+    source =
+      url.hostname === 'github.com'
+        ? `by ${url.pathname.split('/')[1]} on GitHub`
+        : `from ${url.hostname}`;
+  } catch (_) {
+    /* The full reviewed source remains in details. */
+  }
+  if (choice.version)
+    copy.append(
+      make(
+        'p',
+        [`Version ${choice.version}`, source].filter(Boolean).join('  ·  '),
+        'music-choice-meta'
+      )
+    );
+  const more = details(doc, copy, 'About this plugin');
+  if (choice.source) more.append(make('p', `Reviewed source: ${choice.source}`));
+  const report = lifecycle.renderTrustReport(choice.plugin_disclosure, { summary: false });
+  const plain =
+    model &&
+    (!model.dashboard || (columns && !model.dashboard.label)) &&
+    [
+      'mcpCommands',
+      'services',
+      'artifacts',
+      'scopes',
+      'unsupported',
+      'warnings',
+      'surfaces',
+      'capabilities'
+    ].every(key => model[key]?.length === 0);
+  (plain ? more : copy).append(report);
 }
