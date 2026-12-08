@@ -2,6 +2,7 @@ package sessionhttp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -25,6 +26,54 @@ func (h *Handler) SetAssistantRoleUnstaffer(clear func(ctx context.Context, work
 	h.assistantRoleUnstaffer = clear
 }
 
+// HireDefaultModelRefusal is why the model a role's Create chose could not
+// become Ori's default model. Nothing is hired after one.
+type HireDefaultModelRefusal struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+func (r *HireDefaultModelRefusal) Error() string { return r.Message }
+
+// SetHireDefaultModel wires the save behind a role Create that asked for a
+// model because Ori had none (hire-asks-for-model): it saves the chosen model
+// as Ori's default model with the checks a Settings save makes, changes
+// nothing when a default is already set, and returns a
+// *HireDefaultModelRefusal when the model cannot be saved.
+func (h *Handler) SetHireDefaultModel(save func(provider, model, reasoningEffort string) error) {
+	h.hireDefaultModel = save
+}
+
+// roleFillRequest is the body of a role fill: the role's staffing, the look
+// request, and whether the dialog asked for the model because Ori had no
+// default model, so the chosen one becomes it.
+type roleFillRequest struct {
+	hireLookRequested
+	SaveDefaultModel bool `json:"save_default_model,omitempty"`
+}
+
+// saveRoleDefaultModel saves a Create's model as Ori's default model before
+// anything is created, so a hire whose default cannot be saved does not go
+// through half-done. It writes the refusal and returns false when the fill
+// must stop.
+func (h *Handler) saveRoleDefaultModel(w http.ResponseWriter, item roleStaffingInput) bool {
+	if h.hireDefaultModel == nil {
+		return true
+	}
+	err := h.hireDefaultModel(item.Provider, item.Model, item.ReasoningEffort)
+	if err == nil {
+		return true
+	}
+	var refusal *HireDefaultModelRefusal
+	if errors.As(err, &refusal) && refusal.Status > 0 {
+		_ = orihttp.RespondAPIError(w, refusal.Status, orihttp.NewAPIError(refusal.Code, refusal.Message))
+		return false
+	}
+	_ = orihttp.RespondInternalError(w, "Ori could not save its default model, so nothing was hired. Try again.")
+	return false
+}
+
 // PutWorkspaceRole handles PUT /api/workspaces/{workspaceID}/roles/{roleID}:
 // fill one role, by creating an agent for it or by assigning one the user
 // already has (FR53).
@@ -42,7 +91,7 @@ func (h *Handler) PutWorkspaceRole(w http.ResponseWriter, r *http.Request) {
 	// format reaches this endpoint too. Re-listing them here is what dropped
 	// the Create form's system prompt on the way through. The look request
 	// rides beside it (hire-starts-look).
-	var body hireLookRequested
+	var body roleFillRequest
 	if !orihttp.ParseJSONBody(w, r, &body) {
 		return
 	}
@@ -67,6 +116,20 @@ func (h *Handler) PutWorkspaceRole(w http.ResponseWriter, r *http.Request) {
 	if holder := currentRoleHolder(current, roleID); holder != "" {
 		_ = orihttp.RespondConflict(w, fmt.Sprintf("%q already fills this role. Clear it first.", holder))
 		return
+	}
+	// The dialog asked for the model because Ori had no default model: the
+	// one chosen becomes it before anything is created (hire-asks-for-model).
+	// An assigned agent keeps its own model and asks nothing.
+	if item := staffing[roleID]; body.SaveDefaultModel && item.Mode == roleStaffingModeCreate {
+		// The name clash the fill would refuse is refused first, so a dialog
+		// the owner has to correct does not save the default on the way.
+		if _, exists := h.agentStore.GetAgent(item.Name); exists {
+			_ = orihttp.RespondConflict(w, fmt.Sprintf("you already have an agent named %q; rename this one or assign the agent you have", item.Name))
+			return
+		}
+		if !h.saveRoleDefaultModel(w, item) {
+			return
+		}
 	}
 
 	if h.workspaceIsAssistantProgram(current) {

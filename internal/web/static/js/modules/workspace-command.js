@@ -279,6 +279,14 @@ const HQ_FOCUS_ATTRS = [
   // The first-visit `?` beside a part (hq-part-tips.js); never the part itself.
   'data-hq-tip-mark'
 ];
+// A role's Create when Ori has no default model (hire-asks-for-model): the
+// same words as the folder card's Hire section.
+const ROLE_CREATE_CHOOSE_MODEL = 'Choose a model';
+const ROLE_CREATE_ASK_MODEL_NOTE =
+  "Ori has no default model yet. The one you choose here becomes Ori's default too. You can change it in Settings.";
+const ROLE_CREATE_NO_MODEL = 'No model yet';
+const ROLE_CREATE_NO_MODEL_NOTE =
+  'No model is set up yet. You can still hire, but the agent cannot work until it has one.';
 // Legacy view preference from the deleted Detailed/Command toggle; cleared on boot.
 const LEGACY_STORAGE_KEY = 'oriWorkspaceDetailView';
 const VIEW_MODE_STORAGE_KEY = 'oriWorkspaceCommandViewMode';
@@ -1029,16 +1037,71 @@ export class WorkspaceCommandView {
   loadRoleProviders() {
     // Providers seed the Create modal's model choices. Loaded once, and a
     // failure just leaves the picker on "Use Ori default" rather than blocking.
+    // Whether Ori has a default model decides whether Create asks for one
+    // (hire-asks-for-model); unknown is treated as "it has one", as before.
     if (!this.roleProvidersPending) {
-      this.roleProvidersPending = fetch('/api/providers')
-        .then(response => (response.ok ? response.json() : null))
-        .then(data => {
-          const providers = Array.isArray(data) ? data : data?.providers;
-          if (Array.isArray(providers)) this.roleRosterProviders = providers;
-        })
-        .catch(() => {});
+      this.roleProvidersPending = Promise.all([
+        fetch('/api/providers')
+          .then(response => (response.ok ? response.json() : null))
+          .then(data => {
+            const providers = Array.isArray(data) ? data : data?.providers;
+            if (Array.isArray(providers)) this.roleRosterProviders = providers;
+          })
+          .catch(() => {}),
+        fetch('/api/settings/system-model')
+          .then(response => (response.ok ? response.json() : null))
+          .then(data => {
+            if (typeof data?.configured === 'boolean') this.roleDefaultModelSet = data.configured;
+          })
+          .catch(() => {})
+      ]);
     }
     return this.roleProvidersPending;
+  }
+
+  // How a role's Create asks for a model, or null while Ori has a default
+  // model (or whether it has one is not known yet). Like the folder card, it
+  // offers only providers that are connected and not a local server, and the
+  // one chosen becomes Ori's default; with none it says where to add one and
+  // the hire goes ahead without (hire-asks-for-model).
+  roleCreateModelAsk() {
+    if (this.roleDefaultModelSet !== false) return null;
+    const providers = (
+      Array.isArray(this.roleRosterProviders) ? this.roleRosterProviders : []
+    ).filter(
+      provider =>
+        provider &&
+        provider.available !== false &&
+        provider.type !== 'local' &&
+        Array.isArray(provider.models) &&
+        provider.models.length > 0
+    );
+    if (providers.length) {
+      return {
+        providers,
+        required: true,
+        placeholder: ROLE_CREATE_CHOOSE_MODEL,
+        note: ROLE_CREATE_ASK_MODEL_NOTE
+      };
+    }
+    return {
+      providers: [],
+      required: false,
+      placeholder: ROLE_CREATE_NO_MODEL,
+      note: {
+        text: ROLE_CREATE_NO_MODEL_NOTE,
+        link: { label: 'Add one in Settings', href: '/settings#system-model' }
+      }
+    };
+  }
+
+  // Create waits for the model a role's Create asks for.
+  syncRoleCreateButton() {
+    const createButton = document.getElementById('createAgentBtn');
+    if (!createButton || !this.roleCreateForm) return;
+    createButton.disabled = Boolean(
+      this.roleCreateAsksModel && !this.roleCreateForm.modelChosen?.()
+    );
   }
 
   // The group creator lands here after creating or reusing a group from its
@@ -6897,12 +6960,23 @@ export class WorkspaceCommandView {
     // Ori from the template, so the form says so instead of offering an empty
     // box whose contents the server would ignore.
     const templateInstructions = this.roleUsesTemplateInstructions(row);
+    // With no default model, Create asks for one and the choice becomes
+    // Ori's default (hire-asks-for-model).
+    const modelAsk = this.roleCreateModelAsk();
+    this.roleCreateAsksModel = Boolean(modelAsk?.required);
     this.roleCreateForm = formApi.mount(host, {
       idPrefix: 'agent',
       profile: formApi.PROFILE_TEMPLATE,
-      providers: Array.isArray(this.roleRosterProviders) ? this.roleRosterProviders : [],
+      providers: modelAsk
+        ? modelAsk.providers
+        : Array.isArray(this.roleRosterProviders)
+          ? this.roleRosterProviders
+          : [],
       omitFields: templateInstructions ? ['systemPrompt'] : [],
       note: templateInstructions ? groupTemplateRolePromptNote(this.groupTemplateStatus) : '',
+      modelPlaceholder: modelAsk?.placeholder || '',
+      modelRequired: this.roleCreateAsksModel,
+      modelNote: modelAsk?.note || '',
       values: {
         name: row.proposed?.name || row.label,
         model: proposed.model || '',
@@ -6928,6 +7002,8 @@ export class WorkspaceCommandView {
       createButton.textContent = groupHire ? 'Hire manager' : 'Create and fill role';
       createButton.disabled = false;
     }
+    this.syncRoleCreateButton();
+    this.roleCreateForm.get('model')?.addEventListener('change', () => this.syncRoleCreateButton());
     this.bindRoleCreateModal(modalElement);
     modalElement.addEventListener('shown.bs.modal', () => this.roleCreateForm?.focus('name'), {
       once: true
@@ -6991,6 +7067,9 @@ export class WorkspaceCommandView {
     if (values.reasoningEffort) body.reasoning_effort = values.reasoningEffort;
     // Only where the dialog said the manager looks around first.
     if (this.roleCreateLook) body.look = true;
+    // Only where the dialog asked for the model because Ori had no default:
+    // the server saves it as the default before it hires (hire-asks-for-model).
+    if (this.roleCreateAsksModel) body.save_default_model = true;
     if (this.roleCreateSubmitting) return;
     this.roleCreateSubmitting = true;
     let outcome;
@@ -7006,9 +7085,11 @@ export class WorkspaceCommandView {
         error.textContent = outcome.error;
         error.hidden = false;
       }
-      form.focus('name');
+      form.focus(/model/.test(String(outcome.code || '')) ? 'model' : 'name');
       return;
     }
+    // The model it asked for is Ori's default now: the next Create asks nothing.
+    if (body.save_default_model) this.roleDefaultModelSet = true;
     // Setup reloads the gated route on success. Hiding the form here would
     // also trigger the group's cancel-and-return-to-map action.
     if (!this.page?.managerSetupOnly)
@@ -7026,6 +7107,7 @@ export class WorkspaceCommandView {
     if (context) context.hidden = true;
     showHireLookSentence(document.getElementById('agentCreateDraftLook'), null);
     this.roleCreateLook = false;
+    this.roleCreateAsksModel = false;
     const createButton = document.getElementById('createAgentBtn');
     if (createButton?.dataset.workspaceDraftOriginalHtml) {
       createButton.innerHTML = createButton.dataset.workspaceDraftOriginalHtml;
@@ -7070,7 +7152,7 @@ export class WorkspaceCommandView {
         this.announceRole(message);
         // A refusal can mean another session already changed this role.
         void this.refreshCanonicalRoleState();
-        return { error: message };
+        return { error: message, code: String(data?.code || '') };
       }
       if (this.page?.managerSetupOnly) {
         const filled = data?.roles?.roles?.find(role => role.role_id === roleId);

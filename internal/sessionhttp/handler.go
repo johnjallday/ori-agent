@@ -146,6 +146,9 @@ type Handler struct {
 	// returned, or returned under a new name.
 	agentNameFollowers []AgentNameFollower
 	systemModelReader  SystemModelReader
+	// hireDefaultModel saves a role Create's model as Ori's default model when
+	// the dialog asked for one because none was set (SetHireDefaultModel).
+	hireDefaultModel   func(provider, model, reasoningEffort string) error
 	workspaceAllowlist *workspace.Allowlist
 	eventBus           *workspace.EventBus // optional, for project.created events
 	// applyTemplateTools binds a template's declared default tools onto a newly

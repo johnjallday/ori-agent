@@ -231,10 +231,14 @@
     const choices = modelChoices(providers, selectedBefore, providerBefore);
     select.innerHTML = '';
 
+    // The first entry is "no model of its own". A caller whose Ori has no
+    // default model names it otherwise ("Choose a model", or "No model yet"
+    // with nothing to choose), since "Use app default" would name nothing.
     const defaultOption = document.createElement('option');
     defaultOption.value = '';
-    defaultOption.textContent = 'Use app default';
+    defaultOption.textContent = controller.modelPlaceholder || 'Use app default';
     defaultOption.setAttribute('data-provider', '');
+    if (controller.modelRequired) defaultOption.disabled = true;
     select.appendChild(defaultOption);
 
     let activeGroup = '';
@@ -344,14 +348,40 @@
     if (profile === PROFILE_STANDALONE && raw.systemPrompt.length > 4000) {
       errors.systemPrompt = 'System prompt must be 4000 characters or fewer.';
     }
+    if (controller?.modelRequired && !normalizedText(raw.model)) {
+      errors.model = 'Choose a model.';
+    }
     Object.keys(errors).forEach(name => {
       if (!errors[name]) delete errors[name];
     });
     if (host && typeof host.querySelector === 'function') {
       setFieldError(host, 'name', errors.name || '');
       setFieldError(host, 'systemPrompt', errors.systemPrompt || '');
+      if (controller?.modelRequired) setFieldError(host, 'model', errors.model || '');
     }
     return { values, errors, valid: Object.keys(errors).length === 0 };
+  }
+
+  // Shows a caller's line under the model (why it asks for one, or where a
+  // model is added), with an optional link at its end. No note: the helper
+  // stays hidden, as before.
+  function showModelNote(host, note) {
+    const helper = host.querySelector('[data-agent-create-id="ModelRecommendation"]');
+    if (!helper) return;
+    const text = normalizedText(note && typeof note === 'object' ? note.text : note);
+    helper.replaceChildren();
+    helper.classList.toggle('d-none', !text);
+    if (!text) return;
+    helper.setAttribute('data-agent-create-model-note', 'true');
+    helper.append(document.createTextNode(text));
+    const link = note && typeof note === 'object' ? note.link : null;
+    if (link && normalizedText(link.label) && normalizedText(link.href)) {
+      helper.append(document.createTextNode(' '));
+      const anchor = document.createElement('a');
+      anchor.href = normalizedText(link.href);
+      anchor.textContent = normalizedText(link.label);
+      helper.append(anchor, document.createTextNode('.'));
+    }
   }
 
   function mount(host, options) {
@@ -381,8 +411,15 @@
       omitFields,
       providers: normalizeProviders(config.providers),
       reasoningPreference: '',
+      // A caller whose Ori has no default model (hire-asks-for-model) names
+      // the first entry itself, can require a model, and says why under it.
+      modelPlaceholder: normalizedText(config.modelPlaceholder),
+      modelRequired: Boolean(config.modelRequired),
       get(name) {
         return field(host, name);
+      },
+      modelChosen() {
+        return Boolean(normalizedText(field(host, 'model')?.value));
       },
       setValues(values) {
         setValues(controller, values);
@@ -405,7 +442,11 @@
     };
     controllers.set(host, controller);
 
-    field(host, 'model')?.addEventListener('change', () => updateReasoning(controller));
+    field(host, 'model')?.addEventListener('change', () => {
+      updateReasoning(controller);
+      if (controller.modelRequired && controller.modelChosen()) setFieldError(host, 'model', '');
+    });
+    showModelNote(host, config.modelNote);
     field(host, 'reasoningEffort')?.addEventListener('change', event => {
       controller.reasoningPreference = normalizedText(event.target?.value);
     });
@@ -452,6 +493,7 @@
     NAME_HELP,
     mount,
     mountStagedAppearance,
+    showModelNote,
     extract,
     validateName,
     normalizeProviders,

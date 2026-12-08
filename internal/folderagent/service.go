@@ -525,7 +525,7 @@ func (s *Service) Start(ctx context.Context, userID, token, brief string, hire H
 		_, brief = knownFolderHire(held.policy)
 	}
 	folder := filepath.Base(path)
-	req, err := s.resolveHire(ctx, userID, folder, brief, hire)
+	req, saveDefault, err := s.resolveHire(ctx, userID, folder, brief, hire)
 	if err != nil {
 		return View{}, err
 	}
@@ -555,6 +555,14 @@ func (s *Service) Start(ctx context.Context, userID, token, brief string, hire H
 			return View{}, homeUnavailable()
 		}
 		req.ParentID = held.originHomeID
+	}
+	// Last of the checks: with no default model, the model chosen on the card
+	// becomes it before anything is created. A refusal keeps the choice, so
+	// the owner can press again (hire-asks-for-model).
+	if saveDefault {
+		if err := s.saveDefaultModel(ctx, req); err != nil {
+			return View{}, err
+		}
 	}
 	created, err := s.deps.Workspaces.CreateAnchored(ctx, req)
 	if err != nil {

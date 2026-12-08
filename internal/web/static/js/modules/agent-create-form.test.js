@@ -314,3 +314,70 @@ test('a mount can omit the prompt: its section becomes a note and extraction nev
     reasoningEffort: ''
   });
 });
+
+test('a form whose Ori has no default model requires one (hire-asks-for-model)', () => {
+  const empty = fakeHost({ name: 'Album Manager', model: '', provider: '', systemPrompt: '' });
+  const asked = Form.extract({ host: empty, profile: 'template', modelRequired: true });
+  assert.equal(asked.valid, false);
+  assert.deepEqual(asked.errors, { model: 'Choose a model.' });
+  // Without the requirement an empty model is "Use app default", as before.
+  assert.equal(Form.extract({ host: empty, profile: 'template' }).valid, true);
+  const chosen = fakeHost({
+    name: 'Album Manager',
+    model: 'claude-sonnet-5-5',
+    provider: 'claude',
+    systemPrompt: ''
+  });
+  const ok = Form.extract({ host: chosen, profile: 'template', modelRequired: true });
+  assert.equal(ok.valid, true);
+  assert.equal(ok.values.model, 'claude-sonnet-5-5');
+  assert.equal(ok.values.provider, 'claude');
+});
+
+test('the model note says why a model is asked for, with an optional link', () => {
+  const previousDocument = globalThis.document;
+  const node = props => ({
+    ...props,
+    children: [],
+    append(...items) {
+      this.children.push(...items);
+    }
+  });
+  globalThis.document = {
+    createTextNode: text => ({ text }),
+    createElement: tag => node({ tag })
+  };
+  try {
+    const toggles = [];
+    const helper = node({
+      attributes: {},
+      classList: { toggle: (name, on) => toggles.push([name, on]) },
+      setAttribute(name, value) {
+        this.attributes[name] = value;
+      },
+      replaceChildren() {
+        this.children = [];
+      }
+    });
+    const host = {
+      querySelector: selector =>
+        selector === '[data-agent-create-id="ModelRecommendation"]' ? helper : null
+    };
+    Form.showModelNote(host, {
+      text: 'No model is set up yet.',
+      link: { label: 'Add one in Settings', href: '/settings#system-model' }
+    });
+    assert.deepEqual(toggles.at(-1), ['d-none', false]);
+    assert.equal(helper.children[0].text, 'No model is set up yet.');
+    const anchor = helper.children[2];
+    assert.equal(anchor.tag, 'a');
+    assert.equal(anchor.href, '/settings#system-model');
+    assert.equal(anchor.textContent, 'Add one in Settings');
+    // No note: hidden and empty, as before.
+    Form.showModelNote(host, '');
+    assert.deepEqual(toggles.at(-1), ['d-none', true]);
+    assert.equal(helper.children.length, 0);
+  } finally {
+    globalThis.document = previousDocument;
+  }
+});
