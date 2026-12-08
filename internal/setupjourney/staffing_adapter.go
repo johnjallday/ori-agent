@@ -1199,6 +1199,13 @@ func (a *AssistantStaffingAdapter) scopeProjection(target *workspace.Workspace, 
 				item.Model = profile.Settings.Model
 				item.UsesDefaults = item.Provider == "" && item.Model == ""
 				item.ChatAvailable = staffingModelAvailable(a.validate, item.Provider, item.Model)
+				// A holder with no model of its own runs on Ori's default model
+				// (no-model-hire-fallback): a Base's own manager leading it can be
+				// one (base-lead-is-your-manager).
+				if item.UsesDefaults && a.defaults != nil {
+					provider, model := a.defaults()
+					item.ChatAvailable = staffingModelAvailable(a.validate, provider, model)
+				}
 				if role.Required && !item.ChatAvailable {
 					projection.ModelsReady = false
 				}

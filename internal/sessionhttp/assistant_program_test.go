@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/johnjallday/ori-agent/internal/agent"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -101,6 +102,46 @@ func TestAssistantProgramSummaryIncludesSplitProjectOwnedRoles(t *testing.T) {
 	if len(summary.Declaration.Roles) != 2 || summary.Declaration.Roles[0].ID != "producer" || summary.Declaration.Roles[1].ID != "engineer" ||
 		len(summary.RoleProfiles) != 1 || summary.RoleProfiles[0].RoleID != "engineer" {
 		t.Fatalf("split assistant summary = %#v", summary)
+	}
+}
+
+type fixedSystemModel struct{ provider, model string }
+
+func (m fixedSystemModel) GetSystemModel() (string, string) { return m.provider, m.model }
+func (m fixedSystemModel) GetSystemReasoningEffort() string { return "" }
+
+// A Base's lead with no model of its own runs on Ori's default model
+// (base-lead-is-your-manager: the workspace's manager can be one), so the
+// summary shows that model and says so, never "unavailable".
+func TestAssistantProgramSummaryShowsTheDefaultModelForALeadWithoutOne(t *testing.T) {
+	handler, store, _, station := assistantProgramHandlerFixture(t)
+	handler.SetSystemModelReader(fixedSystemModel{provider: "claude", model: "claude-sonnet-5-5"})
+	if err := store.Update(station.ID, func(home *workspace.Workspace) error {
+		home.AgentInstances = append(home.AgentInstances, workspace.AgentInstance{ID: "mgr", Name: "Music Production Manager", RoleID: "producer"})
+		state := home.GetAssistantProgramState()
+		state.SchemaVersion = workspace.AssistantProgramStateSchemaVersion
+		state.Declaration.SchemaVersion = workspace.AssistantProgramSchemaVersion
+		state.Declaration.Roles = []workspace.AssistantProgramRoleSpec{{ID: "producer", Label: "Producer", Scope: workspace.AssistantRoleScopeHome, Required: true, Primary: true}}
+		state.HomeBindings = workspace.AssistantRoleBindingSet{StateRevision: 1, Bindings: []workspace.AssistantRoleBinding{{RoleID: "producer", AgentInstanceID: "mgr", AgentName: "Music Production Manager"}}}
+		home.SetAssistantProgramState(state)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveWorkspaceAgent(station.ID, "Music Production Manager", &agent.Agent{}); err != nil {
+		t.Fatal(err)
+	}
+	station, _ = store.Get(station.ID)
+	summary, err := handler.buildAssistantProgramSummary(station, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(summary.RoleProfiles) != 1 {
+		t.Fatalf("profiles = %#v", summary.RoleProfiles)
+	}
+	got := summary.RoleProfiles[0]
+	if !got.Configured || !got.ChatAvailable || !got.UsesDefaultModel || got.Provider != "claude" || got.Model != "claude-sonnet-5-5" {
+		t.Fatalf("lead profile = %#v", got)
 	}
 }
 

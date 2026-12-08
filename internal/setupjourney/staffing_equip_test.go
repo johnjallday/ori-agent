@@ -314,6 +314,41 @@ func TestEquipHomeRole_RepeatedEquipChangesNothing(t *testing.T) {
 	}
 }
 
+// A manager with no model of its own runs on Ori's default model, so the
+// lead it holds reads as able to chat whenever that default can run.
+func TestEquipHomeRole_ALeadWithoutAModelChatsOnOrisDefault(t *testing.T) {
+	fx := equipFixtureWith(t, true)
+	local, _, _ := fx.workspaces.GetWorkspaceAgent(fx.homeID, equipManager)
+	local.Settings.Provider, local.Settings.Model = "", ""
+	if err := fx.workspaces.SaveWorkspaceAgent(fx.homeID, equipManager, local); err != nil {
+		t.Fatal(err)
+	}
+	if err := fx.equip(t); err != nil {
+		t.Fatal(err)
+	}
+	read := func() StaffingRoleProjection {
+		owner, _, err := fx.adapter.workspaceRoleOwner(fx.homeID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		projection, _ := fx.adapter.currentScopeProjection(owner, workspace.AssistantRoleScopeHome, "")
+		return projection.Roles[0]
+	}
+	if lead := read(); !lead.UsesDefaults || lead.ChatAvailable {
+		t.Fatalf("with no default model the lead cannot chat: %+v", lead)
+	}
+	fx.adapter.defaults = func() (string, string) { return "claude", "claude-sonnet-5-5" }
+	fx.adapter.validate = func(provider, model string) error {
+		if provider == "claude" && model == "claude-sonnet-5-5" {
+			return nil
+		}
+		return ErrInvalid
+	}
+	if lead := read(); !lead.UsesDefaults || !lead.ChatAvailable {
+		t.Fatalf("on Ori's default the lead can chat: %+v", lead)
+	}
+}
+
 // A role created or assigned is cleared as before: its holder leaves.
 func TestUnstaffRoleFromWorkspace_HiredLeadStillLeaves(t *testing.T) {
 	fx := equipFixtureWith(t, true)

@@ -115,7 +115,11 @@ type assistantProgramRoleProfile struct {
 	Model         string                       `json:"model,omitempty"`
 	Configured    bool                         `json:"configured"`
 	ChatAvailable bool                         `json:"chat_available"`
-	Legacy        bool                         `json:"legacy,omitempty"`
+	// UsesDefaultModel: the holder has no model of its own, so Provider and
+	// Model are Ori's default model, which runs it (no-model-hire-fallback). A
+	// Base's own manager leading it can be one (base-lead-is-your-manager).
+	UsesDefaultModel bool `json:"uses_default_model,omitempty"`
+	Legacy           bool `json:"legacy,omitempty"`
 }
 
 type assistantProgramProject struct {
@@ -319,6 +323,10 @@ func (h *Handler) buildAssistantProgramSummary(station, project *workspace.Works
 					profile.ProfileName = binding.AgentName
 					profile.Provider = snapshot.Settings.Provider
 					profile.Model = snapshot.Settings.Model
+					if snapshot.Settings.UsesDefaultModel() && h.systemModelReader != nil {
+						profile.Provider, profile.Model = h.systemModelReader.GetSystemModel()
+						profile.UsesDefaultModel = true
+					}
 					profile.ChatAvailable = profile.Provider != ""
 					if profile.ChatAvailable && h.assistantModelValidator != nil {
 						profile.ChatAvailable = h.assistantModelValidator(profile.Provider, profile.Model) == nil

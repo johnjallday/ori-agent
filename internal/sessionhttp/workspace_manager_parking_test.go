@@ -141,6 +141,35 @@ func TestOwnManagerCandidatesKeepAnEquippedManager(t *testing.T) {
 	}
 }
 
+// Team and settings reads the Base's equip record: the manager holding the
+// lead is marked equipped; a hired holder or an agent with no role is not.
+func TestWorkspaceRosterAttachmentsMarkAnEquippedLead(t *testing.T) {
+	base := agentworkspace.NewWorkspace(agentworkspace.CreateWorkspaceParams{Name: "Music Production"})
+	base.AgentInstances = []agentworkspace.AgentInstance{
+		{ID: "mgr", Name: "Music Production Manager", RoleID: "portfolio_manager", RoleSource: agentworkspace.RoleSourceCreated, EntryPoint: true},
+		{ID: "mix", Name: "Mix Engineer", RoleID: "mix_engineer", RoleSource: agentworkspace.RoleSourceCreated},
+		{ID: "helper", Name: "Helper"},
+	}
+	base.SetAssistantProgramState(&agentworkspace.AssistantProgramState{
+		Declaration: &agentworkspace.AssistantProgramDeclaration{Roles: []agentworkspace.AssistantProgramRoleSpec{
+			{ID: "portfolio_manager", Scope: agentworkspace.AssistantRoleScopeHome, Primary: true, Required: true},
+			{ID: "mix_engineer", Scope: agentworkspace.AssistantRoleScopeHome, Required: true},
+		}},
+		HomeBindings: agentworkspace.AssistantRoleBindingSet{StateRevision: 2, Bindings: []agentworkspace.AssistantRoleBinding{
+			{RoleID: "portfolio_manager", AgentInstanceID: "mgr", AgentName: "Music Production Manager"},
+			{RoleID: "mix_engineer", AgentInstanceID: "mix", AgentName: "Mix Engineer"},
+		}},
+		HomeEquipped: []agentworkspace.AssistantEquippedRole{{RoleID: "portfolio_manager", AgentInstanceID: "mgr", AgentName: "Music Production Manager"}},
+	})
+	got := map[string]bool{}
+	for _, attachment := range workspaceRosterAttachments(base) {
+		got[attachment.Name] = attachment.Equipped
+	}
+	if !got["Music Production Manager"] || got["Mix Engineer"] || got["Helper"] {
+		t.Fatalf("equipped = %v", got)
+	}
+}
+
 func TestTrashParksTheOwnManagerAndUndoReturnsIt(t *testing.T) {
 	env := newParkingEnv(t)
 	id := env.workspaceWithManager(t, "Portfolio", "Portfolio Manager")
