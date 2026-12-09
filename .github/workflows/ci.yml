@@ -256,6 +256,9 @@ jobs:
             echo "platform=$(go env GOOS)-$(go env GOARCH)-${ImageOS:-$RUNNER_OS}"
             echo "modules=$(go env GOMODCACHE)"
             echo "build=$(go env GOCACHE)"
+            # Taken before the restore: entries this run uses are refreshed
+            # after it, so the trim before save can tell them apart.
+            echo "started=$(date +%s)"
           } >> "$GITHUB_OUTPUT"
 
       # Do not share an immutable setup-go key with lighter Go jobs. In the
@@ -285,8 +288,10 @@ jobs:
             ori-unit-build-v2-${{ steps.unit_cache_identity.outputs.platform }}-${{ steps.unit_cache_identity.outputs.go }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ env.ORI_UNIT_RACE == '0' && 'norace' || 'race' }}-cover-atomic-${{ matrix.shard }}-
         continue-on-error: true
 
+      # Retries a dropped transfer from the module proxy (scripts/ci-go-mod-download.sh).
       - name: Download dependencies
-        run: go mod download
+        shell: bash
+        run: ./scripts/ci-go-mod-download.sh
 
       - name: Build macOS server
         if: runner.os == 'macOS'
@@ -322,16 +327,36 @@ jobs:
       # GitHub's native ref scoping keeps PR caches at their merge ref. There is
       # no privileged workflow_run promotion or cross-workflow restore prefix.
       # Only successful tests AND reporting publish newly compiled work.
+      #
+      # Pushes publish; pull requests restore their base branch's caches. A
+      # PR's archives can only ever be read by that PR, yet each push to one
+      # stored ~5 GB of Linux build caches, which pushed the repository past
+      # its 10 GB quota and evicted dev's module cache: every shard then
+      # downloaded from the module proxy at once. The macOS platform shard is
+      # the exception: pull requests run it without the race detector, which
+      # no push produces, so a PR keeps its own (see prune-unit-caches).
       - name: Save unit modules
-        if: success() && steps.unit.outcome == 'success' && steps.unit_modules.outcome == 'success' && steps.unit_modules.outputs.cache-hit != 'true'
+        if: success() && steps.unit.outcome == 'success' && steps.unit_modules.outcome == 'success' && steps.unit_modules.outputs.cache-hit != 'true' && (github.event_name == 'push' || matrix.shard == 'platform')
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.unit_cache_identity.outputs.modules }}
           key: ${{ steps.unit_modules.outputs.cache-primary-key }}
         continue-on-error: true
 
+      # Each run restores the previous archive and adds to it, and Go keeps
+      # unused entries for five days, so without this an archive carries days
+      # of superseded compilation. Keep only what this run used.
+      - name: Trim unused build cache entries
+        if: success() && steps.unit.outcome == 'success' && steps.unit_build.outcome == 'success' && steps.unit_build.outputs.cache-hit != 'true' && (github.event_name == 'push' || matrix.shard == 'platform')
+        shell: bash
+        env:
+          GO_BUILD_CACHE: ${{ steps.unit_cache_identity.outputs.build }}
+          JOB_STARTED: ${{ steps.unit_cache_identity.outputs.started }}
+        run: ./scripts/ci-trim-go-build-cache.sh "$GO_BUILD_CACHE" "$JOB_STARTED"
+        continue-on-error: true
+
       - name: Save unit build cache
-        if: success() && steps.unit.outcome == 'success' && steps.unit_build.outcome == 'success' && steps.unit_build.outputs.cache-hit != 'true'
+        if: success() && steps.unit.outcome == 'success' && steps.unit_build.outcome == 'success' && steps.unit_build.outputs.cache-hit != 'true' && (github.event_name == 'push' || matrix.shard == 'platform')
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.unit_cache_identity.outputs.build }}
@@ -351,6 +376,41 @@ jobs:
           retention-days: 7
           if-no-files-found: error
         continue-on-error: true
+
+  # Unit build keys are unique per run, so every successful run adds an archive
+  # (0.3-2 GB per shard), and a dependency change starts new module and build
+  # keys. The superseded ones stayed until GitHub evicted something, often a
+  # cache still in use. Keep the newest archive of each kind on this ref and
+  # delete the older ones. The token can delete caches, so this job checks out
+  # nothing and runs no repository code. A fork's read-only token cannot
+  # delete; that is a warning, never a failure.
+  prune-unit-caches:
+    name: Prune superseded unit caches
+    needs: test-unit-run
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: Delete superseded unit caches on this ref
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CACHE_REF: ${{ github.ref }}
+        run: |
+          # The kind is the key without its run (a build key ends in
+          # -<commit>-<run id>-<attempt>) and without the go.mod/go.sum hash,
+          # which nothing restores once the dependencies have moved on.
+          gh cache list --ref "$CACHE_REF" --key ori-unit- --limit 100 --json id,key,createdAt \
+            --jq 'group_by(.key | sub("-[0-9a-f]{40}-[0-9]+-[0-9]+$"; "") | sub("-[0-9a-f]{64}"; "")) | map(sort_by(.createdAt) | .[:-1]) | add // [] | .[] | "\(.id) \(.key)"' |
+          while read -r id key; do
+            if gh cache delete "$id"; then
+              echo "Deleted superseded $key"
+            else
+              echo "::warning title=Unit cache not pruned::could not delete $key"
+            fi
+          done
 
   # Keep both existing required check names and downstream needs: test-unit.
   # Full runs require every shard and complete coverage. A fast PR must have
@@ -481,7 +541,7 @@ jobs:
 
       - name: Download dependencies
         if: steps.eligibility.outputs.eligible == 'true'
-        run: go mod download
+        run: ./scripts/ci-go-mod-download.sh
 
       - name: Run integration tests
         if: steps.eligibility.outputs.eligible == 'true'
@@ -548,7 +608,7 @@ jobs:
 
       - name: Download dependencies
         if: steps.eligibility.outputs.eligible == 'true'
-        run: go mod download
+        run: ./scripts/ci-go-mod-download.sh
 
       - name: Build server
         if: steps.eligibility.outputs.eligible == 'true'
@@ -588,8 +648,11 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      # Git Bash on Windows (.gitattributes keeps the script LF); it retries a
+      # dropped proxy transfer.
       - name: Download dependencies
-        run: go mod download
+        shell: bash
+        run: bash scripts/ci-go-mod-download.sh
 
       - name: Build server (Unix)
         if: runner.os != 'Windows'
