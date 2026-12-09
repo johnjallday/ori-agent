@@ -37,6 +37,21 @@ func RenameAgentReferences(ws *Workspace, from, to string) {
 		follow(&ws.ScheduledTasks[i].From)
 		follow(&ws.ScheduledTasks[i].To)
 	}
+	// A Base's manager that leads it (base-lead-is-your-manager) is named in
+	// the Base's role records too; they follow so it comes back as the lead.
+	if state := ws.GetAssistantProgramState(); state != nil {
+		follow(&state.PrimaryName)
+		for i := range state.HomeBindings.Bindings {
+			follow(&state.HomeBindings.Bindings[i].AgentName)
+		}
+		for i := range state.HomeEquipped {
+			follow(&state.HomeEquipped[i].AgentName)
+		}
+		for i := range state.StaffingReceipts {
+			follow(&state.StaffingReceipts[i].AgentName)
+		}
+		ws.SetAssistantProgramState(state)
+	}
 }
 
 // WorkspaceAgentRenamer moves a workspace's own copy of an agent to a new

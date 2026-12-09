@@ -111,6 +111,42 @@ func TestMutateDefinitionAfterAnEditOnDiskRefusesAndReloads(t *testing.T) {
 	}
 }
 
+// The freshness probe writes nothing: current is nil, an edit outside Ori is
+// reported and read in (so a second probe is current), never overwritten.
+func TestCheckDefinitionCurrentWritesNothingAndReadsInAnOutsideEdit(t *testing.T) {
+	dir := t.TempDir()
+	fs := writesStore(t, dir)
+	if err := fs.CreateAgent("Scout", &CreateAgentConfig{SystemPrompt: "original"}); err != nil {
+		t.Fatalf("CreateAgent: %v", err)
+	}
+	path := definitionPath(dir, "Scout")
+	backdate(t, path)
+	before, _ := os.Stat(path)
+	if err := CheckDefinitionCurrent(fs, "Scout"); err != nil {
+		t.Fatalf("an untouched definition = %v", err)
+	}
+	if after, _ := os.Stat(path); !after.ModTime().Equal(before.ModTime()) {
+		t.Fatal("the probe wrote the definition")
+	}
+	editOnDisk(t, path, setEditedPrompt)
+	onDisk, _ := os.ReadFile(path)
+	if err := CheckDefinitionCurrent(fs, "Scout"); !errors.Is(err, ErrAgentChangedOnDisk) {
+		t.Fatalf("an edited definition = %v, want ErrAgentChangedOnDisk", err)
+	}
+	if after, _ := os.ReadFile(path); string(after) != string(onDisk) {
+		t.Fatal("the outside edit was overwritten")
+	}
+	if live, _ := fs.GetAgent("Scout"); live.Settings.SystemPrompt != "edited in a text editor" {
+		t.Fatalf("the edit was not read in: %q", live.Settings.SystemPrompt)
+	}
+	if err := CheckDefinitionCurrent(fs, "Scout"); err != nil {
+		t.Fatalf("after the reload the definition is current: %v", err)
+	}
+	if err := CheckDefinitionCurrent(fs, "Nobody"); !errors.Is(err, ErrAgentNotFound) {
+		t.Fatalf("a missing agent = %v", err)
+	}
+}
+
 func TestMutateDefinitionWriteFailureLeavesTheLiveRecord(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("needs POSIX permissions enforced for this user")

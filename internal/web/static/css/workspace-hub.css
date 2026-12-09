@@ -6012,6 +6012,9 @@ body.chat-panel-open .chat-panel-backdrop {
 
 .ws-role-roster__list {
   display: grid;
+  /* One column no wider than the roster: a long holder name shortens with an
+     ellipsis instead of widening every row past its panel. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
   margin: 0;
   padding: 0;
@@ -6019,6 +6022,7 @@ body.chat-panel-open .chat-panel-backdrop {
 }
 
 .ws-role-row {
+  min-width: 0;
   padding: 0.625rem 0.75rem;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
@@ -6219,6 +6223,25 @@ body.chat-panel-open .chat-panel-backdrop {
 
 .ws-role-tag__avatar {
   display: inline-flex;
+}
+
+/* A long holder name never pushes the tag past its row: the tag is at most the
+   row's width and the name takes the ellipsis (the full text is the tag's
+   title), while the face and the source label keep their size. */
+.ws-role-tag--filled {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.ws-role-tag--filled .ws-role-tag__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-role-tag--filled .ws-role-tag__avatar,
+.ws-role-tag--filled .ws-role-tag__source {
+  flex-shrink: 0;
 }
 
 .ws-role-tag__source {

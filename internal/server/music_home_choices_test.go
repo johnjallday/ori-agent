@@ -3,11 +3,13 @@ package server
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/agent"
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/folderagenthttp"
 	"github.com/johnjallday/ori-agent/internal/personalassistanthttp"
@@ -42,19 +44,30 @@ func TestBaseSetupRepeatedPressOpensSameWorkspaceMap(t *testing.T) {
 // one and installs nothing; with nothing to choose it links to Settings.
 func TestMusicModelStepAsksBeforeAnythingIsInstalled(t *testing.T) {
 	models := []folderagent.HireModel{{Provider: "claude", Model: "claude-sonnet-5-5", Label: "claude-sonnet-5-5 (claude)"}}
-	ask := musicModelChoice(models)
+	ask := musicModelChoice(models, "")
 	if ask.Action != "Use this model" || len(ask.Models) != 1 || !strings.Contains(ask.Next, "Nothing is installed") ||
-		!strings.Contains(ask.Lines[0], "becomes Ori's default") || ask.Settings != "" || ask.PluginDisclosure != nil {
+		!strings.Contains(ask.Lines[0], "becomes Ori's default") || !strings.Contains(ask.Lines[0], "new hires") || ask.Settings != "" || ask.PluginDisclosure != nil {
 		t.Fatalf("model step = %+v", ask)
 	}
-	none := musicModelSettings("")
+	none := musicModelSettings("", "")
 	if none.Settings != "/settings#system-model" || none.Action != "" || none.Token != "" || none.Digest != "" ||
 		!strings.Contains(none.Lines[0], "none is set up") || none.Lines[1] != "Your workspace has not changed." {
 		t.Fatalf("no model to choose = %+v", none)
 	}
-	broken := musicModelSettings("gpt-x (openai)")
+	broken := musicModelSettings("gpt-x (openai)", "")
 	if !strings.Contains(broken.Lines[0], "gpt-x (openai), which cannot be used right now") || broken.Action != "" {
 		t.Fatalf("a default that cannot run = %+v", broken)
+	}
+	// base-lead-is-your-manager: a manager with no model of its own runs on
+	// the default, so the step names it, never a "new manager".
+	for _, line := range []string{
+		musicModelChoice(models, "Music Production Manager").Lines[0],
+		musicModelSettings("", "Music Production Manager").Lines[0],
+		musicModelSettings("gpt-x (openai)", "Music Production Manager").Lines[0],
+	} {
+		if !strings.HasPrefix(line, "Music Production Manager leads the Base and has no model of its own") || strings.Contains(line, "new manager") {
+			t.Fatalf("model step for the manager = %q", line)
+		}
 	}
 }
 
@@ -124,8 +137,22 @@ func baseSetupIntent() (musicHomeIntent, *projecttemplates.AssistantProgramHome)
 	p.Target = workspace.HomeConversionTarget{WorkspaceID: "ws", Owner: "local", Lead: "Music Production Manager", LeadInstance: "i1",
 		Reference: "link", Source: "/music/Ori Music Demo", Witness: "dev:ino", AccessDigest: "access", Version: 7}
 	p.Pin = workspace.AssistantProgramHomeOwner{PluginID: "music-project-management", ProgramID: "music-production", PluginVersion: "0.10.0", DeclarationDigest: "decl"}
-	p.Hires = []homeHire{{RoleID: "portfolio_manager", Name: "Portfolio Manager", Base: "Portfolio Manager", Description: "Keeps the song list moving."}}
-	decl := &projecttemplates.AssistantProgramHome{Roles: []projecttemplates.AssistantProgramHomeRole{{ID: "portfolio_manager", Label: "Portfolio Manager", Required: true, Primary: true}}}
+	// As Music Project Management 0.10.0 declares it: one required lead role,
+	// which the manager takes, so nobody is hired.
+	p.Lead = &baseLead{RoleID: "portfolio_manager", Label: "Music Portfolio Manager", Description: "Keeps the song list moving.",
+		Name: "Music Production Manager", Instance: "i1", Provider: "claude", Model: "claude-opus-5-5"}
+	decl := &projecttemplates.AssistantProgramHome{Roles: []projecttemplates.AssistantProgramHomeRole{
+		{ID: "portfolio_manager", Label: "Music Portfolio Manager", Required: true, Primary: true, Role: "orchestrator"},
+		{ID: "sample_library_manager", Label: "Sample Library Manager"},
+	}}
+	return p, decl
+}
+
+// withSecondRequiredRole is a plugin that requires another role besides the
+// lead: that one is still hired.
+func withSecondRequiredRole(p musicHomeIntent, decl *projecttemplates.AssistantProgramHome) (musicHomeIntent, *projecttemplates.AssistantProgramHome) {
+	p.Hires = []homeHire{{RoleID: "mix_engineer", Name: "Mix Engineer", Base: "Mix Engineer", Description: "Prepares mixes."}}
+	decl.Roles = append(decl.Roles, projecttemplates.AssistantProgramHomeRole{ID: "mix_engineer", Label: "Mix Engineer", Required: true, Role: "specialist"})
 	return p, decl
 }
 
@@ -149,11 +176,16 @@ func TestBaseSetupDigestBindsEveryFactTheCardShowed(t *testing.T) {
 		"access":            func(p *musicHomeIntent) { p.Target.AccessDigest = "wider" },
 		"report revision":   func(p *musicHomeIntent) { p.Revision++ },
 		"hire name": func(p *musicHomeIntent) {
-			p.Hires = []homeHire{{RoleID: "portfolio_manager", Name: "Portfolio Manager 2"}}
+			p.Hires = []homeHire{{RoleID: "mix_engineer", Name: "Mix Engineer 2"}}
 		},
-		"model":  func(p *musicHomeIntent) { p.Model = "other" },
-		"agents": func(p *musicHomeIntent) { p.Agents += ", Helper" },
-		"pin":    func(p *musicHomeIntent) { p.Pin.DeclarationDigest = "other" },
+		"lead renamed":       func(p *musicHomeIntent) { l := *p.Lead; l.Name = "Renamed Manager"; p.Lead = &l },
+		"lead replaced":      func(p *musicHomeIntent) { l := *p.Lead; l.Instance = "i2"; p.Lead = &l },
+		"lead's model":       func(p *musicHomeIntent) { l := *p.Lead; l.Model = "other"; p.Lead = &l },
+		"lead runs on Ori's": func(p *musicHomeIntent) { l := *p.Lead; l.Provider, l.Model = "", ""; p.Lead = &l },
+		"lead hired instead": func(p *musicHomeIntent) { p.Lead = nil },
+		"model":              func(p *musicHomeIntent) { p.Model = "other" },
+		"agents":             func(p *musicHomeIntent) { p.Agents += ", Helper" },
+		"pin":                func(p *musicHomeIntent) { p.Pin.DeclarationDigest = "other" },
 		"plugin release": func(p *musicHomeIntent) {
 			copy := *p.PluginReview
 			copy.Disclosure = plugin.TrustReport{Name: "music-project-management", Fingerprint: "another"}
@@ -176,9 +208,8 @@ func TestBaseSetupDigestBindsEveryFactTheCardShowed(t *testing.T) {
 }
 
 // The card is the plan the press runs: the plugin step only when the plugin
-// needs one, then the conversion, the hire, the song list. The lead is a new
-// Portfolio Manager; the current manager stays (base-lead-is-your-manager is
-// a later change).
+// needs one, then the conversion, the manager taking the lead, the song list.
+// No Portfolio Manager is hired (base-lead-is-your-manager).
 func TestBaseSetupChoiceDrawsThePressStepsInOrder(t *testing.T) {
 	report := plugin.TrustReport{Name: "music-project-management", Fingerprint: "reviewed"}
 	for _, tc := range []struct {
@@ -209,13 +240,18 @@ func TestBaseSetupChoiceDrawsThePressStepsInOrder(t *testing.T) {
 				t.Fatalf("steps = %v, first %q", kinds, got.Plan.Steps[0].Title)
 			}
 			text := all.String()
-			for _, want := range []string{"Hire Portfolio Manager to lead the Base", "Music Production Manager stays on the team", "List the songs in Ori Music Demo", "No song workspaces are made"} {
+			for _, want := range []string{"Your manager leads the Base",
+				"Music Production Manager keeps its name, face, model and conversations, and takes on the Music Portfolio Manager role’s instructions and skill in this Base.",
+				"List the songs in Ori Music Demo", "No song workspaces are made"} {
 				if !strings.Contains(text, want) {
 					t.Errorf("missing %q in %q", want, text)
 				}
 			}
-			if strings.Contains(text, "Your manager leads") || strings.Contains(strings.ToLower(text), "no download") {
+			if strings.Contains(text, "Hire") || strings.Contains(text, "stays on the team") || strings.Contains(strings.ToLower(text), "no download") {
 				t.Fatalf("the card promises what the press does not do: %q", text)
+			}
+			if lead := got.Plan.Steps[len(got.Plan.Steps)-2]; lead.Chip != "claude-opus-5-5" {
+				t.Fatalf("the lead keeps its own model: %+v", lead)
 			}
 			if (got.PluginDisclosure != nil) != (tc.review != nil) {
 				t.Fatalf("the plugin's permissions must show exactly when the press changes the plugin: %v", got.PluginDisclosure)
@@ -223,17 +259,39 @@ func TestBaseSetupChoiceDrawsThePressStepsInOrder(t *testing.T) {
 			if got.Plan.Kept[0] != "Address" || !strings.Contains(got.Plan.Access, "stop opening the files in Ori Music Demo") || got.Plan.Path != p.Target.Source {
 				t.Fatalf("plan = %+v", got.Plan)
 			}
+			// One manager, the same agent, drawn as the lead after.
 			after := got.Plan.After.Agents
-			if len(after) != 2 || !after[0].Lead || !after[0].New || after[1].Name != "Music Production Manager" || after[1].Lead {
+			if len(after) != 1 || after[0].Name != "Music Production Manager" || !after[0].Lead || after[0].New || after[0].Role != "Leads the Base" {
 				t.Fatalf("after = %+v", after)
 			}
-			if after[0].Role != "Leads the Base · new" || after[1].Role != "Stays on the team" || got.Plan.Now.Agents[0].Role != "Manager" || !got.Plan.Now.Agents[0].Lead {
-				t.Fatalf("roles: now %+v after %+v", got.Plan.Now.Agents, after)
+			if got.Plan.Now.Agents[0].Role != "Manager" || !got.Plan.Now.Agents[0].Lead {
+				t.Fatalf("now = %+v", got.Plan.Now.Agents)
 			}
 			if got.Plan.After.Folder.Count != 8 || got.Plan.After.Folder.Noun != "songs" || !got.Plan.After.Folder.Songs || got.Plan.Now.Folder.Songs {
 				t.Fatalf("folders: %+v → %+v", got.Plan.Now.Folder, got.Plan.After.Folder)
 			}
 		})
+	}
+}
+
+// A plugin that requires another role besides the lead still hires it, drawn
+// as new; the manager still leads, first in the picture, and other agents stay.
+func TestBaseSetupChoiceStillHiresOtherRequiredRoles(t *testing.T) {
+	p, decl := withSecondRequiredRole(baseSetupIntent())
+	p.Agents = "Helper, Music Production Manager"
+	got := (&musicHomeChoices{}).setupChoice(p, decl)
+	var kinds, titles []string
+	for _, step := range got.Plan.Steps {
+		kinds, titles = append(kinds, step.Kind), append(titles, step.Title)
+	}
+	if strings.Join(kinds, " ") != "base lead hire songs" || titles[2] != "Hire Mix Engineer" || got.Plan.Steps[2].Chip != "claude-sonnet-5-5" {
+		t.Fatalf("steps = %v %v", kinds, titles)
+	}
+	after := got.Plan.After.Agents
+	if len(after) != 3 || after[0].Name != "Music Production Manager" || !after[0].Lead ||
+		after[1].Name != "Helper" || after[1].Role != "Stays on the team" || after[1].Lead ||
+		after[2].Name != "Mix Engineer" || !after[2].New || after[2].Lead || after[2].AgentRole != "specialist" {
+		t.Fatalf("after = %+v", after)
 	}
 }
 
@@ -255,17 +313,94 @@ func TestBaseSetupPictureDrawsAgentsFromTheirSavedLook(t *testing.T) {
 	if err := agents.SetAgent("Music Production Manager", saved); err != nil {
 		t.Fatal(err)
 	}
-	p, decl := baseSetupIntent()
+	p, decl := withSecondRequiredRole(baseSetupIntent())
 	got := (&musicHomeChoices{b: &ServerBuilder{st: agents}}).setupChoice(p, decl)
 	for _, side := range []folderagenthttp.HomeSetupSide{got.Plan.Now, got.Plan.After} {
-		manager := side.Agents[len(side.Agents)-1]
+		manager := side.Agents[0]
 		look, ok := manager.Appearance.(*types.AgentAppearance)
-		if manager.Name != "Music Production Manager" || manager.AgentRole != "orchestrator" || !ok || look.Mode != types.AppearanceModeCharacter {
+		if manager.Name != "Music Production Manager" || manager.AgentRole != "orchestrator" || !ok || look.Mode != types.AppearanceModeCharacter || !manager.Lead {
 			t.Fatalf("%s side draws the manager as %+v", side.Label, manager)
 		}
 	}
-	if hire := got.Plan.After.Agents[0]; hire.Appearance != nil || !hire.Lead || !hire.New {
+	if hire := got.Plan.After.Agents[1]; hire.Appearance != nil || hire.Lead || !hire.New {
 		t.Fatalf("a new hire is drawn with the face it is saved with (generated): %+v", hire)
+	}
+}
+
+// Before the press changes anything it checks the manager is the one Ori
+// loaded: a definition edited outside Ori is refused (and read in, so the next
+// review shows it), never overwritten.
+func TestBaseSetupLeadReadyRefusesADefinitionChangedOnDisk(t *testing.T) {
+	dir := t.TempDir()
+	agents, err := store.NewFileStore(filepath.Join(dir, "agents.json"), types.Settings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := agents.CreateAgent("Music Production Manager", &store.CreateAgentConfig{SystemPrompt: "own"}); err != nil {
+		t.Fatal(err)
+	}
+	choices := &musicHomeChoices{b: &ServerBuilder{st: agents}}
+	p, _ := baseSetupIntent()
+	if err := choices.leadReady(t.Context(), p); err != nil {
+		t.Fatalf("an untouched manager = %v", err)
+	}
+	path := filepath.Join(dir, "agents", "Music Production Manager", "agent_settings.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := strings.Replace(string(data), `"own"`, `"edited outside Ori"`, 1)
+	if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err = choices.leadReady(t.Context(), p)
+	var refusal *folderagent.Refusal
+	if !errors.As(err, &refusal) || !strings.Contains(refusal.Message, "changed outside Ori") || !strings.Contains(refusal.Message, "Nothing was set up") {
+		t.Fatalf("refusal = %v", err)
+	}
+	if after, _ := os.ReadFile(path); string(after) != edited {
+		t.Fatal("the outside edit was overwritten")
+	}
+	if err := choices.leadReady(t.Context(), p); err != nil {
+		t.Fatalf("after the change is read in, a new review may go on: %v", err)
+	}
+	p.Lead.Name = "Gone Manager"
+	if err := choices.leadReady(t.Context(), p); !errors.As(err, &refusal) {
+		t.Fatalf("a manager that is gone = %v", err)
+	}
+	p.Lead = nil
+	if err := choices.leadReady(t.Context(), p); err != nil {
+		t.Fatalf("no lead to check = %v", err)
+	}
+}
+
+// The manager's own model is its Base copy's, else its saved definition's;
+// empty when Ori's default would run it.
+func TestBaseSetupOwnModelReadsTheCopyFirst(t *testing.T) {
+	dir := t.TempDir()
+	agents, err := store.NewFileStore(filepath.Join(dir, "agents.json"), types.Settings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := agents.CreateAgent("Manager", &store.CreateAgentConfig{LLMProvider: "openai", Model: "gpt-x"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := agents.CreateAgent("Bare", nil); err != nil {
+		t.Fatal(err)
+	}
+	workspaces, home, _, _ := newPlacementFixture(t)
+	choices := &musicHomeChoices{b: &ServerBuilder{st: agents, workspaceStore: workspaces}}
+	if provider, model := choices.ownModel(home.ID, "Manager"); provider != "openai" || model != "gpt-x" {
+		t.Fatalf("definition model = %s/%s", provider, model)
+	}
+	if err := workspaces.SaveWorkspaceAgent(home.ID, "Manager", &agent.Agent{Settings: types.Settings{Provider: "claude", Model: "claude-opus-5-5"}}); err != nil {
+		t.Fatal(err)
+	}
+	if provider, model := choices.ownModel(home.ID, "Manager"); provider != "claude" || model != "claude-opus-5-5" {
+		t.Fatalf("copy model = %s/%s", provider, model)
+	}
+	if _, model := choices.ownModel(home.ID, "Bare"); !(types.Settings{Model: model}).UsesDefaultModel() {
+		t.Fatalf("an agent with no model of its own = %q", model)
 	}
 }
 

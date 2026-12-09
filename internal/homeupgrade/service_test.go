@@ -342,6 +342,49 @@ func TestReviewAndCommitMoveHomeChildAndUneditedAgents(t *testing.T) {
 	}
 }
 
+// A manager that leads its Base on top of its own definition
+// (base-lead-is-your-manager) follows the upgrade through the Base's
+// declaration: its own instructions are neither reported nor replaced.
+func TestUpgradeLeavesAnEquippedLeadsOwnInstructionsAndMovesItsRole(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	const manager, own = "Music Production Manager", "You are this workspace's manager. A line written by hand."
+	if err := h.store.Update(h.homeID, func(current *workspace.Workspace) error {
+		state := current.GetAssistantProgramState()
+		state.HomeBindings.Bindings[0] = workspace.AssistantRoleBinding{RoleID: "portfolio_manager", AgentInstanceID: "manager-seat", AgentName: manager}
+		state.HomeEquipped = []workspace.AssistantEquippedRole{{RoleID: "portfolio_manager", AgentInstanceID: "manager-seat", AgentName: manager,
+			Before: workspace.AssistantEquippedSeat{RoleID: "manager", Role: "Manager"}}}
+		current.SetAssistantProgramState(state)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	h.profiles.agents[manager] = &agent.Agent{Settings: agentSettings(own)}
+	copied := agent.Agent{Settings: agentSettings(own)}
+	if err := h.store.SaveWorkspaceAgent(h.homeID, manager, &copied); err != nil {
+		t.Fatal(err)
+	}
+	review, err := h.service.Review(ctx, "local", testPlugin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, planned := range review.Plan.Homes[0].Agents {
+		if planned.AgentName == manager || planned.RoleID == "portfolio_manager" {
+			t.Fatalf("the equipped lead's own instructions were planned for replacement: %#v", planned)
+		}
+	}
+	operation, err := h.service.Commit(ctx, "local", testPlugin, review.Token)
+	if err != nil || operation.Status != StatusSucceeded {
+		t.Fatalf("commit = %#v, %v", operation, err)
+	}
+	if profile, homeCopy := h.prompts(t, manager); profile != own || homeCopy != own {
+		t.Fatalf("the manager's own instructions changed: %q / %q", profile, homeCopy)
+	}
+	if state := h.homeState(t); state.Declaration.Roles[0].SystemPrompt != newPortfolio || len(state.HomeEquipped) != 1 {
+		t.Fatalf("the role the manager holds did not move: %#v", state.Declaration.Roles[0])
+	}
+}
+
 func TestCommitRefusesAReviewThatNoLongerMatches(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)

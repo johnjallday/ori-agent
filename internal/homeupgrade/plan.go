@@ -435,6 +435,12 @@ func (s *Service) planHome(plan Plan, ownerID string, home *workspace.Workspace)
 			if binding.RoleID != change.RoleID {
 				continue
 			}
+			// An equipped holder's role prompt is read from the Home's
+			// declaration at run time, so the rebind alone updates it; its own
+			// instructions are not the role's and are never replaced.
+			if _, equipped := workspace.EquippedRecord(state, binding.RoleID); equipped {
+				continue
+			}
 			profile, profileFound := s.profiles.GetAgent(binding.AgentName)
 			copyAgent, copyFound, copyErr := s.workspaces.GetWorkspaceAgent(home.ID, binding.AgentName)
 			if copyErr != nil {

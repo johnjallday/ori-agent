@@ -33,10 +33,13 @@ const (
 	StateFilled = "filled"
 )
 
-// How a filled role was filled. Mirrors workspace.RoleSource*.
+// How a filled role was filled. Mirrors workspace.RoleSource*, plus equipped:
+// an agent already on a Base took the role on top of its own definition (the
+// workspace's manager leading the Base it became; base-lead-is-your-manager).
 const (
 	SourceCreated  = "created"
 	SourceAssigned = "assigned"
+	SourceEquipped = "equipped"
 )
 
 // readOnlyGroupRoleReason explains why Create/Assign/Clear are absent on a
@@ -91,6 +94,9 @@ type Attachment struct {
 	RoleID     string
 	RoleSource string
 	EntryPoint bool
+	// Equipped marks the holder of its RoleID as having taken that role on top
+	// of its own definition; the row reports SourceEquipped.
+	Equipped bool
 }
 
 // AgentIdentity is the identity payload the shared avatar renderer needs. It
@@ -286,6 +292,9 @@ func holderFor(roleID string, byRole map[string]Attachment, bindings map[string]
 	if attachment, found := byRole[roleID]; found {
 		name := strings.TrimSpace(attachment.Name)
 		if name != "" {
+			if attachment.Equipped {
+				return name, SourceEquipped
+			}
 			return name, normalizeSource(attachment.RoleSource)
 		}
 	}

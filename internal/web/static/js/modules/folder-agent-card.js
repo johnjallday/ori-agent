@@ -1538,6 +1538,8 @@ function renderPlacePicture(doc, picture, sentence, become, renamed, win = null)
     const words = el(doc, 'span', 'folder-agent-card__place-person-words');
     words.append(el(doc, 'b', '', agent.name));
     if (agent.role) words.append(el(doc, 'small', '', agent.role));
+    // A long name is cut in the tile; the whole of it reads on hover.
+    row.title = [agent.name, agent.role].filter(Boolean).join(' · ');
     row.append(face, words);
     return row;
   };

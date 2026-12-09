@@ -21,6 +21,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/reviewedintegration"
+	"github.com/johnjallday/ori-agent/internal/types"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -54,7 +55,12 @@ type musicHomeIntent struct {
 	// only what the reviewed release fixes (plugin, program, version,
 	// declaration digest); the press installs, then takes the installed
 	// template whose pin agrees on those.
-	Pin   workspace.AssistantProgramHomeOwner
+	Pin workspace.AssistantProgramHomeOwner
+	// Lead is the Base's lead role the workspace's own manager takes on top of
+	// its own definition (base-lead-is-your-manager), instead of a hire. Nil
+	// when the declaration has no required primary role.
+	Lead *baseLead
+	// Hires are the other required roles, still hired.
 	Hires []homeHire
 	// PluginReview is the plugin step the press runs first, when the plugin is
 	// missing, turned off or older; nil when it is ready.
@@ -64,6 +70,9 @@ type musicHomeIntent struct {
 	// ("settings-model"). See hire-asks-for-model.
 	Models       []folderagent.HireModel
 	DefaultModel string
+	// ModelFor names the manager the model step is for when it has no model
+	// of its own; empty when the step is for the hires.
+	ModelFor string
 }
 type musicHomeReview struct {
 	musicHomeIntent
@@ -200,24 +209,14 @@ func (c *musicHomeChoices) intent(ctx context.Context, owner string, key foldera
 	}
 	sort.Strings(names)
 	p.Agents = strings.Join(names, ", ")
-	// Set-up hires the Base's manager on Ori's default model, so the model is
-	// settled before anything else is offered, the plugin install included
-	// (hire-asks-for-model). The check stays although a hire now asks for a
-	// model: older profiles hold managers hired without one.
-	if !b.systemModelAvailable() {
-		if b.defaultModelSet() {
-			// Set but unable to run: a set-up never replaces it, so it points
-			// at Settings.
-			provider, model := b.configManager.GetSystemModel()
-			p.Action, p.DefaultModel = "settings-model", model+" ("+provider+")"
-			return p, nil, nil
-		}
-		p.Models = (folderAgentHiring{builder: b}).Models(ctx)
-		p.Action = "choose-model"
-		if len(p.Models) == 0 {
-			p.Action = "settings-model"
-		}
-		return p, nil, nil
+	// The manager leads the Base on its own model. Ori's default model runs
+	// only a manager with none of its own, and any hire (hire-asks-for-model),
+	// so the model step comes first, before the plugin install, when the
+	// manager needs it, and after the declaration is read when only a hire does.
+	leadProvider, leadModel := c.ownModel(ws.ID, rec.AgentName)
+	if (types.Settings{Provider: leadProvider, Model: leadModel}).UsesDefaultModel() && !b.systemModelAvailable() {
+		p.ModelFor = rec.AgentName
+		return c.modelStep(ctx, p), nil, nil
 	}
 	preview, decl, err := (folderHomeProviderSetup{b}).previewHome(ctx, provider.Key)
 	if err != nil || decl == nil {
@@ -237,17 +236,85 @@ func (c *musicHomeChoices) intent(ctx context.Context, owner string, key foldera
 		}
 		p.PluginReview = &preview
 	}
-	p.Action = "convert"
-	p.Provider, p.Model = b.configManager.GetSystemModel()
 	staffer := portfolioHomeStaffing{builder: b}
-	p.Hires = staffer.declaredHires(decl)
-	for index, hire := range p.Hires {
-		p.Hires[index].Name = workspace.FirstFreeAgentName(hire.Base, staffer.takenAgentName(ws))
+	for _, hire := range staffer.declaredHires(decl) {
+		if role, ok := declaredRole(decl, hire.RoleID); ok && role.Primary && p.Lead == nil {
+			p.Lead = &baseLead{RoleID: role.ID, Label: strings.TrimSpace(role.Label), Description: strings.TrimSpace(role.Description),
+				Name: rec.AgentName, Instance: lead.ID, Provider: leadProvider, Model: leadModel}
+			continue
+		}
+		hire.Name = workspace.FirstFreeAgentName(hire.Base, staffer.takenAgentName(ws))
+		p.Hires = append(p.Hires, hire)
 	}
-	if len(p.Hires) == 0 {
+	if p.Lead == nil && len(p.Hires) == 0 {
 		return p, nil, folderagent.ErrUnavailable
 	}
+	if len(p.Hires) > 0 && !b.systemModelAvailable() {
+		return c.modelStep(ctx, p), nil, nil
+	}
+	p.Action = "convert"
+	p.Provider, p.Model = b.configManager.GetSystemModel()
 	return p, decl, nil
+}
+
+// baseLead is the lead role the manager takes and the manager taking it, as
+// the card shows them and the press is bound to.
+type baseLead struct {
+	RoleID, Label, Description string
+	Name, Instance             string
+	// Provider and Model are the manager's own; empty when Ori's default
+	// model runs it.
+	Provider, Model string
+}
+
+func declaredRole(decl *projecttemplates.AssistantProgramHome, roleID string) (projecttemplates.AssistantProgramHomeRole, bool) {
+	if decl == nil {
+		return projecttemplates.AssistantProgramHomeRole{}, false
+	}
+	for _, role := range decl.Roles {
+		if role.ID == roleID {
+			return role, true
+		}
+	}
+	return projecttemplates.AssistantProgramHomeRole{}, false
+}
+
+// modelStep is set-up's model step (hire-asks-for-model) for the intent so
+// far: choose a model when one can be offered, else point at Settings. A
+// default that is set but cannot run is never replaced by a set-up.
+func (c *musicHomeChoices) modelStep(ctx context.Context, p musicHomeIntent) musicHomeIntent {
+	b := c.b
+	p.Lead, p.Hires, p.PluginReview, p.Version = nil, nil, nil, ""
+	p.Pin = workspace.AssistantProgramHomeOwner{}
+	if b.defaultModelSet() {
+		provider, model := b.configManager.GetSystemModel()
+		p.Action, p.DefaultModel = "settings-model", model+" ("+provider+")"
+		return p
+	}
+	p.Models = (folderAgentHiring{builder: b}).Models(ctx)
+	p.Action = "choose-model"
+	if len(p.Models) == 0 {
+		p.Action = "settings-model"
+	}
+	return p
+}
+
+// ownModel is the model the agent runs on in this workspace by its own
+// choice: its workspace copy's (the executable source here), else its saved
+// definition's. Empty when it has none and Ori's default model would run it.
+func (c *musicHomeChoices) ownModel(workspaceID, name string) (string, string) {
+	b := c.b
+	if b.workspaceStore != nil {
+		if local, found, err := b.workspaceStore.GetWorkspaceAgent(workspaceID, name); err == nil && found && local != nil {
+			return strings.TrimSpace(local.Settings.Provider), strings.TrimSpace(local.Settings.Model)
+		}
+	}
+	if b.st != nil {
+		if saved, ok := b.st.GetAgent(name); ok && saved != nil {
+			return strings.TrimSpace(saved.Settings.Provider), strings.TrimSpace(saved.Settings.Model)
+		}
+	}
+	return "", ""
 }
 
 // installedHomeTemplate is the one active installed Base template whose pin
@@ -312,11 +379,11 @@ func (c *musicHomeChoices) review(ctx context.Context, owner string, key foldera
 	h := c.b.sessionHandler
 	switch p.Action {
 	case "choose-model":
-		v = musicModelChoice(p.Models)
+		v = musicModelChoice(p.Models, p.ModelFor)
 		v.Digest = p.modelDigest()
 		return v, nil
 	case "settings-model":
-		return musicModelSettings(p.DefaultModel), nil
+		return musicModelSettings(p.DefaultModel, p.ModelFor), nil
 	case "convert":
 		return c.setupChoice(p, decl), nil
 	case "open":
@@ -365,14 +432,18 @@ func (c *musicHomeChoices) review(ctx context.Context, owner string, key foldera
 }
 
 // musicModelChoice is set-up's first step on a profile with no default model
-// (hire-asks-for-model): the model picked becomes Ori's default, then set-up
-// carries on to its next review. Nothing is installed or changed by it.
-func musicModelChoice(models []folderagent.HireModel) folderagenthttp.HomeChoice {
+// (hire-asks-for-model) when something it sets up would run on that default:
+// the manager, when it has no model of its own (lead names it), or the hires.
+// The model picked becomes Ori's default, then set-up carries on to its next
+// review. Nothing is installed or changed by it.
+func musicModelChoice(models []folderagent.HireModel, lead string) folderagenthttp.HomeChoice {
+	line := "The Base's new hires run on Ori's default model, and Ori has none yet. The one you choose becomes Ori's default too. You can change it in Settings."
+	if lead != "" {
+		line = lead + " leads the Base and has no model of its own, so it runs on Ori's default model, and Ori has none yet. The one you choose becomes Ori's default. You can change it in Settings."
+	}
 	return folderagenthttp.HomeChoice{
-		Title: "Choose a model for your Base",
-		Lines: []string{
-			"The Base's new manager runs on Ori's default model, and Ori has none yet. The one you choose becomes Ori's default too. You can change it in Settings.",
-		},
+		Title:  "Choose a model for your Base",
+		Lines:  []string{line},
 		Models: models,
 		Next:   "Nothing is installed and your workspace does not change in this step.",
 		Action: "Use this model",
@@ -382,10 +453,17 @@ func musicModelChoice(models []folderagent.HireModel) folderagenthttp.HomeChoice
 // musicModelSettings is set-up's stop when there is no model it may choose:
 // none can be offered, or a default is set that cannot run now, which set-up
 // never replaces. It links to Settings and carries no confirmation.
-func musicModelSettings(defaultModel string) folderagenthttp.HomeChoice {
-	line := "The Base's new manager needs a model, and none is set up. Connect a provider and choose a default model in Settings, then review setup again."
+func musicModelSettings(defaultModel, lead string) folderagenthttp.HomeChoice {
+	line := "The Base's new hires need a model, and none is set up. Connect a provider and choose a default model in Settings, then review setup again."
+	if lead != "" {
+		line = lead + " leads the Base and has no model of its own, and Ori has no default model. Give it a model, or connect a provider and choose a default model in Settings, then review setup again."
+	}
 	if defaultModel != "" {
-		line = "The Base's new manager runs on Ori's default model, " + defaultModel + ", which cannot be used right now. Choose another in Settings, then review setup again."
+		who := "The Base's new hires run"
+		if lead != "" {
+			who = lead + " leads the Base and has no model of its own, so it runs"
+		}
+		line = who + " on Ori's default model, " + defaultModel + ", which cannot be used right now. Choose another in Settings, then review setup again."
 	}
 	return folderagenthttp.HomeChoice{
 		Title:    "Add a model first",

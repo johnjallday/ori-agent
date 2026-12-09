@@ -22,6 +22,8 @@ import (
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/reviewedintegration"
 	"github.com/johnjallday/ori-agent/internal/sessionhttp"
+	"github.com/johnjallday/ori-agent/internal/setupjourney"
+	"github.com/johnjallday/ori-agent/internal/store"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
@@ -44,6 +46,7 @@ type baseSetupFacts struct {
 	Target   workspace.HomeConversionTarget      `json:"target"`
 	Plugin   baseSetupPluginFacts                `json:"plugin"`
 	Pin      workspace.AssistantProgramHomeOwner `json:"pin"`
+	Lead     *baseSetupLeadFacts                 `json:"lead,omitempty"`
 	Hires    []baseSetupHireFacts                `json:"hires"`
 	Provider string                              `json:"provider"`
 	Model    string                              `json:"model"`
@@ -57,6 +60,12 @@ type baseSetupPluginFacts struct {
 
 type baseSetupHireFacts struct {
 	RoleID, Name string
+}
+
+// baseSetupLeadFacts bind the press to the manager the card showed taking the
+// lead: renamed, replaced or given another model since, the plan changed.
+type baseSetupLeadFacts struct {
+	RoleID, Name, Instance, Provider, Model string
 }
 
 // baseSetupSongFacts are what the card promises about the song list on a new
@@ -99,8 +108,11 @@ func pluginStep(preview *personalassistanthttp.FolderHomeProviderPreview) string
 }
 
 func (p musicHomeIntent) setupDigest() string {
-	facts := baseSetupFacts{Version: "base-setup/v1", Key: p.Key, Revision: p.Revision, Target: p.Target, Pin: p.Pin,
+	facts := baseSetupFacts{Version: "base-setup/v2", Key: p.Key, Revision: p.Revision, Target: p.Target, Pin: p.Pin,
 		Provider: p.Provider, Model: p.Model, Agents: p.Agents, Songs: expectedBaseSongs()}
+	if lead := p.Lead; lead != nil {
+		facts.Lead = &baseSetupLeadFacts{RoleID: lead.RoleID, Name: lead.Name, Instance: lead.Instance, Provider: lead.Provider, Model: lead.Model}
+	}
 	facts.Plugin.Step = pluginStep(p.PluginReview)
 	if p.PluginReview != nil {
 		facts.Plugin.Version, facts.Plugin.Source, facts.Plugin.Installed = p.PluginReview.Version, p.PluginReview.Source, p.PluginReview.InstalledVersion
@@ -153,24 +165,32 @@ func (c *musicHomeChoices) setupChoice(p musicHomeIntent, decl *projecttemplates
 	}
 	plan.Steps = append(plan.Steps, folderagenthttp.HomeSetupStep{Kind: "base", Title: "Make this workspace the Base",
 		Detail: "Same address. Notes, tickets and history stay."})
-	primary := map[string]bool{}
 	agentRole := map[string]string{}
 	if decl != nil {
 		for _, role := range decl.Roles {
-			primary[role.ID] = role.Primary
 			agentRole[role.ID] = role.Role
 		}
 	}
-	staying := strings.TrimSpace(p.Target.Lead)
-	for _, hire := range p.Hires {
-		step := folderagenthttp.HomeSetupStep{Kind: "lead", Title: "Hire " + hire.Name, Detail: strings.TrimSpace(hire.Description), Chip: p.Model}
-		if primary[hire.RoleID] {
-			step.Title = "Hire " + hire.Name + " to lead the Base"
-			if staying != "" {
-				step.Detail = strings.TrimSpace(step.Detail + " " + staying + " stays on the team.")
-			}
+	// The workspace's manager takes the lead (base-lead-is-your-manager): one
+	// line on what it gains and keeps, and the model it goes on running on.
+	leader := ""
+	if lead := p.Lead; lead != nil {
+		leader = lead.Name
+		label := lead.Label
+		if label == "" {
+			label = "lead"
 		}
-		plan.Steps = append(plan.Steps, step)
+		chip := lead.Model
+		if chip == "" {
+			chip = p.Model
+		}
+		plan.Steps = append(plan.Steps, folderagenthttp.HomeSetupStep{Kind: "lead", Title: "Your manager leads the Base",
+			Detail: lead.Name + " keeps its name, face, model and conversations, and takes on the " + label + " role’s instructions and skill in this Base.",
+			Chip:   chip})
+	}
+	for _, hire := range p.Hires {
+		plan.Steps = append(plan.Steps, folderagenthttp.HomeSetupStep{Kind: "hire", Title: "Hire " + hire.Name,
+			Detail: strings.TrimSpace(hire.Description), Chip: p.Model})
 	}
 	plan.Steps = append(plan.Steps, folderagenthttp.HomeSetupStep{Kind: "songs", Title: "List the songs in " + p.Folder,
 		Detail: "Reads folder names and project markers in this folder and its subfolders. No song workspaces are made."})
@@ -183,13 +203,8 @@ func (c *musicHomeChoices) setupChoice(p musicHomeIntent, decl *projecttemplates
 		Folder: folderagenthttp.HomeSetupFolder{Name: p.Folder, Detail: "Linked. Agents here can open its files.", Count: p.Songs, Noun: p.Noun}}
 	plan.After = folderagenthttp.HomeSetupSide{Label: "Base",
 		Folder: folderagenthttp.HomeSetupFolder{Name: p.Folder, Detail: "Listed by name. Files are not opened.", Songs: true, Count: p.Songs, Noun: p.Noun}}
-	for _, hire := range p.Hires {
-		agent := folderagenthttp.HomeSetupAgent{Name: hire.Name, Role: "New", New: true, Lead: primary[hire.RoleID], AgentRole: agentRole[hire.RoleID]}
-		if agent.Lead {
-			agent.Role = "Leads the Base · new"
-		}
-		plan.After.Agents = append(plan.After.Agents, agent)
-	}
+	staying := strings.TrimSpace(p.Target.Lead)
+	var after []folderagenthttp.HomeSetupAgent
 	for _, name := range strings.Split(p.Agents, ", ") {
 		if name = strings.TrimSpace(name); name == "" {
 			continue
@@ -199,11 +214,21 @@ func (c *musicHomeChoices) setupChoice(p musicHomeIntent, decl *projecttemplates
 		if now.Lead {
 			now.Role = "Manager"
 		}
-		after := now
-		after.Lead, after.Role = false, "Stays on the team"
+		then := now
+		then.Lead, then.Role = false, "Stays on the team"
+		if name == leader {
+			// The same agent, drawn with its own face, now as the lead.
+			then.Lead, then.Role = true, "Leads the Base"
+			after = append([]folderagenthttp.HomeSetupAgent{then}, after...)
+		} else {
+			after = append(after, then)
+		}
 		plan.Now.Agents = append(plan.Now.Agents, now)
-		plan.After.Agents = append(plan.After.Agents, after)
 	}
+	for _, hire := range p.Hires {
+		after = append(after, folderagenthttp.HomeSetupAgent{Name: hire.Name, Role: "New", New: true, AgentRole: agentRole[hire.RoleID]})
+	}
+	plan.After.Agents = after
 	v := folderagenthttp.HomeChoice{
 		Title: "Turn this workspace into your Music Production Base?", Lines: []string{},
 		Action: "Set up Base", Digest: p.setupDigest(), Version: p.Version, Plan: plan,
@@ -271,6 +296,9 @@ func (c *musicHomeChoices) press(ctx context.Context, owner string, key folderag
 	case "convert":
 		if confirm.Digest != p.setupDigest() {
 			return v, homeChoiceRefusal("The workspace, its folder, team or plugin changed since this review. Nothing was set up. Review Base setup again.")
+		}
+		if err := c.leadReady(ctx, p); err != nil {
+			return v, err
 		}
 		return c.setUp(ctx, owner, key, p, receipt)
 	}
@@ -387,6 +415,9 @@ func (c *musicHomeChoices) setUp(ctx context.Context, owner string, key folderag
 	}
 	v.Route = musicHomeSetupRoute(ws.FolderSlug)
 	var notes []string
+	if line := c.equipLead(ctx, ws.ID, p); line != "" {
+		notes = append(notes, line)
+	}
 	if line := c.hire(ctx, ws.ID, p); line != "" {
 		notes = append(notes, line)
 	}
@@ -409,6 +440,60 @@ func baseSetupRecord(p musicHomeIntent) *workspace.HomeSetupProgress {
 		}
 	}
 	return nil
+}
+
+// leadReady checks, before the press changes anything, that the manager who
+// takes the lead is the one Ori loaded: its definition unchanged on disk (a
+// change is read in now, so the next review shows it) and fit to be fenced.
+// A refusal here means nothing was set up.
+func (c *musicHomeChoices) leadReady(ctx context.Context, p musicHomeIntent) error {
+	lead := p.Lead
+	if lead == nil {
+		return nil
+	}
+	if c.b.st == nil {
+		return folderagent.ErrUnavailable
+	}
+	unchanged := "Nothing was set up and your workspace has not changed. Review Base setup again."
+	switch err := store.CheckDefinitionCurrent(c.b.st, lead.Name); {
+	case errors.Is(err, store.ErrAgentChangedOnDisk):
+		return homeChoiceRefusal(lead.Name + "’s settings were changed outside Ori since Ori read them, so they were not overwritten. " + unchanged)
+	case err != nil:
+		return homeChoiceRefusal(lead.Name + "’s settings could not be read. " + unchanged)
+	}
+	for _, profile := range store.ReadStaffingSnapshot(ctx, c.b.st).Profiles {
+		if profile.Name == lead.Name {
+			return nil
+		}
+	}
+	return homeChoiceRefusal(lead.Name + "’s settings could not be confirmed as the ones Ori loaded. " + unchanged)
+}
+
+// equipLead gives the Base's lead role to the workspace's manager, on top of
+// its own definition (base-lead-is-your-manager). It runs after the
+// conversion, as the hire it replaces did; a failure is named, never skipped,
+// and leaves the lead empty for Team and settings.
+func (c *musicHomeChoices) equipLead(ctx context.Context, homeID string, p musicHomeIntent) string {
+	lead := p.Lead
+	if lead == nil {
+		return ""
+	}
+	if home, err := c.b.workspaceStore.Get(homeID); err == nil && home != nil {
+		for _, binding := range home.GetAssistantProgramState().HomeBindings.Bindings {
+			if binding.RoleID == lead.RoleID {
+				return ""
+			}
+		}
+	}
+	err := c.b.assistantStaffing.EquipHomeRole(ctx, homeID, setupjourney.RoleEquip{RoleID: lead.RoleID, AgentName: lead.Name, AgentInstanceID: lead.Instance})
+	if err == nil {
+		return ""
+	}
+	logger.Warn("Base set-up could not give the lead to the manager", logger.Fields{"workspace_id": homeID, "role_id": lead.RoleID, "error": err.Error()})
+	if errors.Is(err, store.ErrStaffingSourceChanged) {
+		return lead.Name + "’s settings changed during set-up, so it did not take the lead. Choose the Base’s lead in Team and settings."
+	}
+	return lead.Name + " could not take the lead. Choose the Base’s lead in Team and settings."
 }
 
 // hire fills each role the card showed that the Base has not filled yet. A
