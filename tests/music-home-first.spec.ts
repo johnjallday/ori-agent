@@ -107,7 +107,11 @@ test('review the same workspace, then set up one song or the eligible songs toge
   await expect(card.getByRole('button', { name: 'Start setup', exact: true })).toHaveCount(0);
   await expect(card.locator('figure[data-place="base"]')).toBeVisible();
   await expect(card).toContainText('List the songs in Ori Music Demo');
-  await expect(card).not.toContainText('Your manager leads');
+  // The workspace's own manager leads the Base (base-lead-is-your-manager):
+  // nobody is hired for the lead.
+  await expect(card).toContainText('Your manager leads the Base');
+  await expect(card).toContainText('Demo Manager keeps its name, face, model and conversations');
+  await expect(card.locator('[data-step="hire"]')).toHaveCount(0);
   const plugin = async () =>
     (await get('/api/plugins')).plugins.find(
       (p: { name: string }) => p.name === 'music-project-management'
@@ -124,8 +128,8 @@ test('review the same workspace, then set up one song or the eligible songs toge
   expect((await get(program)).is_station).not.toBe(true);
   if (testDownload) expect(await plugin()).toBeUndefined();
   await card.getByRole('button', { name: 'Review Base setup', exact: true }).click();
-  // One press: install when needed, convert, hire, start the list, connect the
-  // folder and list its songs.
+  // One press: install when needed, convert, give the manager the lead, start
+  // the list, connect the folder and list its songs.
   const confirmed = page.waitForResponse(r => r.url().endsWith('/music-home/confirm'));
   await press.click();
   const response = await confirmed;
@@ -150,6 +154,16 @@ test('review the same workspace, then set up one song or the eligible songs toge
     (await get(`${notes}/${note.id}`)).content ?? (await get(`${notes}/${note.id}`)).note?.content
   ).toContain('original drum');
   expect((await get(ticketURL)).state_history).toEqual(history);
+  // One manager: Demo Manager holds the lead role; no Portfolio Manager.
+  const roster = (await get(`/api/workspaces/${home.id}/roles`)).roles;
+  const lead = roster.roles.find((r: { primary: boolean }) => r.primary);
+  expect([lead.state, lead.source, lead.agent?.name]).toEqual([
+    'filled',
+    'equipped',
+    'Demo Manager'
+  ]);
+  expect(roster.unassigned).toEqual([]);
+  expect(JSON.stringify(await get('/api/agents'))).not.toContain('Portfolio Manager');
   const listed = await get(library + '/roots');
   expect(listed.initialized).toBe(true);
   expect(listed.roots.map((r: { path: string }) => r.path)).toEqual([path]);

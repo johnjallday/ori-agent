@@ -184,7 +184,13 @@ const basePlan = (overrides = {}) => ({
     folder: 'Ori Music Demo',
     steps: [
       { kind: 'base', title: 'Make this workspace the Base', detail: 'Same address.' },
-      { kind: 'lead', title: 'Hire Portfolio Manager to lead the Base', chip: 'claude-sonnet-5-5' },
+      {
+        kind: 'lead',
+        title: 'Your manager leads the Base',
+        detail:
+          'Demo Manager keeps its name, face, model and conversations, and takes on the Music Portfolio Manager role’s instructions and skill in this Base.',
+        chip: 'claude-haiku-5-5'
+      },
       {
         kind: 'songs',
         title: 'List the songs in Ori Music Demo',
@@ -222,8 +228,10 @@ test('the report card is the review: it draws the plan by itself and Not now cha
     steps.children.map(step => step.dataset.step),
     ['base', 'lead', 'songs']
   );
-  assert.ok(card.all().some(n => n.textContent === 'Hire Portfolio Manager to lead the Base'));
-  assert.ok(!card.all().some(n => /Your manager leads/.test(n.textContent)));
+  // base-lead-is-your-manager: the card draws the server's lead row as sent.
+  assert.ok(card.all().some(n => n.textContent.startsWith('Your manager leads the Base')));
+  assert.ok(card.all().some(n => /^Demo Manager keeps its name, face, model/.test(n.textContent)));
+  assert.ok(!card.all().some(n => /^Hire /.test(n.textContent)));
   assert.deepEqual(buttonsOf(card).slice(0, 2), ['Set up Base', 'Not now']);
   await buttonOf(card, 'Not now').listeners.click();
   assert.deepEqual(calls, [['draw', {}]], 'Not now sends nothing');
@@ -388,19 +396,21 @@ test('the plan draws the change as the place picture: faces now and after, the f
       },
       after: {
         label: 'Base',
+        // The same manager, now the lead, and a second required role still
+        // hired (drawn new, with the generated face it is saved with).
         agents: [
           {
-            name: 'Portfolio Manager',
-            role: 'Leads the Base · new',
-            lead: true,
-            new: true,
-            agent_role: 'orchestrator'
-          },
-          {
             name: 'Demo Manager',
-            role: 'Stays on the team',
+            role: 'Leads the Base',
+            lead: true,
             agent_role: 'orchestrator',
             appearance: { mode: 'character', character: { catalog_id: 'project-coordinator' } }
+          },
+          {
+            name: 'Mix Engineer',
+            role: 'New',
+            new: true,
+            agent_role: 'specialist'
           }
         ],
         folder: {
@@ -425,14 +435,14 @@ test('the plan draws the change as the place picture: faces now and after, the f
     tile
       .querySelectorAll('.folder-agent-card__place-person')
       .map(row => [row.children[0].innerHTML, row.className.includes('is-lead')]);
-  // The saved manager wears its character on both sides; the new lead is drawn
-  // with the generated face it is saved with, and wears the lead mark.
+  // The saved manager wears its character on both sides and the lead mark
+  // after; a new hire is drawn with the generated face it is saved with.
   assert.deepEqual(people(tiles[0]), [
     ['face:Demo Manager:character:project-coordinator:orchestrator', true]
   ]);
   assert.deepEqual(people(tiles[1]), [
-    ['face:Portfolio Manager:generated::orchestrator', true],
-    ['face:Demo Manager:character:project-coordinator:orchestrator', false]
+    ['face:Demo Manager:character:project-coordinator:orchestrator', true],
+    ['face:Mix Engineer:generated::specialist', false]
   ]);
   assert.equal(
     tiles[0].all().filter(n => n.className === 'folder-agent-card__place-dot').length,
@@ -444,7 +454,7 @@ test('the plan draws the change as the place picture: faces now and after, the f
   );
   assert.ok(tiles[1].all().some(n => n.textContent === 'Listed by name. Files are not opened.'));
   assert.ok(tiles[1].all().some(n => n.textContent === 'After · Base'));
-  assert.match(text(card, 'figcaption'), /led by Portfolio Manager/);
+  assert.match(text(card, 'figcaption'), /led by Demo Manager/);
   // The picture sits above the steps the press runs.
   assert.ok(card.all().indexOf(figure) < card.all().indexOf(card.querySelector('ol')));
 });

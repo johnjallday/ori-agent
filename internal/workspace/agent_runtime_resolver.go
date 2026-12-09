@@ -52,6 +52,14 @@ type SkillResolver interface {
 	ListEnabledAgentSkills(agentName string) ([]ResolvedSkill, error)
 }
 
+// PluginSkillResolver resolves skills from installed plugins only. A role a
+// plugin-contributed Home declares must get its skill from that plugin, never
+// from a same-named workspace or repository skill (the split-provider rule a
+// hire's grant applies). A resolver without it gives an equipped role no skill.
+type PluginSkillResolver interface {
+	ResolvePluginSkillsByNames(skillNames []string) ([]ResolvedSkill, []string, error)
+}
+
 // ResolvedAgentRuntime is the effective runtime configuration for an agent executing inside a workspace.
 type ResolvedAgentRuntime struct {
 	Agent         *agent.Agent
@@ -62,7 +70,12 @@ type ResolvedAgentRuntime struct {
 	FromWorkspaceCopy bool
 	MCPServers        []string
 	EffectiveSkills   []ResolvedSkill
-	HostContext       HostContext
+	// RoleSkills are the skills a Home role the seat holds on top of its own
+	// definition brings, in this Home only (EquippedHomeRole). They are kept
+	// apart from EffectiveSkills so a caller appends them to whatever the seat's
+	// own resolution gave, never in place of it (MergeRoleSkills).
+	RoleSkills  []ResolvedSkill
+	HostContext HostContext
 	// MCPToolAllowlist maps a materialized runtime server name (see
 	// RuntimeMCPServerName) to the tool names its binding permits. A missing
 	// key means the server carries no restriction (legacy all-tools
@@ -227,6 +240,7 @@ func (r *AgentRuntimeResolver) resolveAgentRuntime(agentName, workspaceID, nodeI
 	resolved.HostContext = r.fileCuratorHostContext(ws, agentName, nodeID)
 	instance, _ := ws.FindAgentInstance(agentName, nodeID)
 	resolved.AgentInstance = instance
+	resolved.RoleSkills = r.resolveEquippedRoleSkills(ws, agentName)
 	if r.mcpRegistry == nil || r.mcpConfigManager == nil {
 		return resolved, nil
 	}

@@ -242,6 +242,28 @@ test('a filled role names its agent and how it was filled', () => {
   assert.equal(groupHolder.sourceLabel, 'Existing group holder');
 });
 
+// base-lead-is-your-manager: the Base's own manager holds its lead on top of
+// its own instructions. The row names it as the manager, never a new agent,
+// and still offers Clear (which keeps it on the team).
+test('a lead the workspace’s manager took reads as your manager', () => {
+  const rows = Roster.rowsFrom({
+    roles: [
+      filled({
+        role_id: 'portfolio_manager',
+        label: 'Music Portfolio Manager',
+        primary: true,
+        scope: 'home',
+        source: 'equipped',
+        agent: { name: 'Music Production Manager' }
+      })
+    ]
+  });
+  assert.equal(rows[0].state, 'filled');
+  assert.equal(rows[0].tag.label, 'Music Production Manager');
+  assert.equal(rows[0].sourceLabel, 'Your manager');
+  assert.equal(rows[0].label, 'Music Portfolio Manager');
+});
+
 test('a role Ori fills on create says so in the user’s words and stays theirs to change', () => {
   const rows = Roster.rowsFrom({
     roles: [

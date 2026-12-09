@@ -51,9 +51,11 @@ func (h *LLMTaskHandler) resolveTaskAgent(agentName string, task Task) (*resolve
 		}
 		if resolved != nil && resolved.Agent != nil {
 			return &resolvedTaskAgent{
-				Agent:            resolved.Agent,
-				MCPServers:       append([]string{}, resolved.MCPServers...),
-				EffectiveSkills:  append([]ResolvedSkill{}, resolved.EffectiveSkills...),
+				Agent:      resolved.Agent,
+				MCPServers: append([]string{}, resolved.MCPServers...),
+				// A Base role held on top of the seat's own definition brings
+				// its skills here, as a hired holder's granted skills reach it.
+				EffectiveSkills:  MergeRoleSkills(append([]ResolvedSkill{}, resolved.EffectiveSkills...), resolved.RoleSkills),
 				HostContext:      resolved.HostContext,
 				MCPToolAllowlist: resolved.MCPToolAllowlist,
 				MCPRepoScope:     resolved.MCPRepoScope,

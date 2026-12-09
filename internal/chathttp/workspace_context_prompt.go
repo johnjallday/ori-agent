@@ -166,6 +166,26 @@ func (h *Handler) buildAgentRefinementPrompt(routeCtx normalizedChatRouteContext
 	return workspace.RenderAgentRefinement(inst)
 }
 
+// equippedRolePrompt is the Base role section for an agent that holds a Base
+// role on top of its own definition (workspace.EquippedHomeRole), read from
+// the Base's current declaration on every turn. Every route that runs the
+// agent in this workspace counts, as the workspace's copy of a hired holder
+// (with its role instructions) runs on every such route.
+func (h *Handler) equippedRolePrompt(routeCtx normalizedChatRouteContext) string {
+	if h == nil || h.workspaceStore == nil || strings.TrimSpace(routeCtx.WorkspaceID) == "" || strings.TrimSpace(routeCtx.AgentName) == "" {
+		return ""
+	}
+	ws, err := h.workspaceStore.Get(routeCtx.WorkspaceID)
+	if err != nil || ws == nil {
+		return ""
+	}
+	role, ok := workspace.EquippedHomeRole(ws, routeCtx.AgentName)
+	if !ok {
+		return ""
+	}
+	return workspace.RenderEquippedRoleGuidance(role)
+}
+
 func (h *Handler) buildUserProfilePrompt(ctx context.Context, routeCtx normalizedChatRouteContext) string {
 	if h == nil || h.userProfileStore == nil || !shouldAttachWorkspaceSnapshot(routeCtx) {
 		return ""

@@ -123,6 +123,53 @@ func (env *parkingEnv) hasAgent(name string) bool {
 	return ok
 }
 
+// A Base's own manager that took the lead (base-lead-is-your-manager) keeps
+// the "created" seat it had, so it is still the Base's own: it goes to the
+// Trash with the Base. A manager that was assigned stays the user's.
+func TestOwnManagerCandidatesKeepAnEquippedManager(t *testing.T) {
+	roster := func(source string) []rosterEntry {
+		return []rosterEntry{{Name: "Music Production Manager", RoleSource: source}, {Name: "Mix Engineer", RoleSource: agentworkspace.RoleSourceCreated}}
+	}
+	got := ownManagerCandidates("Music Production Manager", roster(agentworkspace.RoleSourceCreated))
+	if len(got) == 0 || got[0] != "Music Production Manager" {
+		t.Fatalf("candidates = %v", got)
+	}
+	for _, name := range ownManagerCandidates("Music Production Manager", roster(agentworkspace.RoleSourceAssigned)) {
+		if name == "Music Production Manager" {
+			t.Fatal("an assigned manager became the Base's own")
+		}
+	}
+}
+
+// Team and settings reads the Base's equip record: the manager holding the
+// lead is marked equipped; a hired holder or an agent with no role is not.
+func TestWorkspaceRosterAttachmentsMarkAnEquippedLead(t *testing.T) {
+	base := agentworkspace.NewWorkspace(agentworkspace.CreateWorkspaceParams{Name: "Music Production"})
+	base.AgentInstances = []agentworkspace.AgentInstance{
+		{ID: "mgr", Name: "Music Production Manager", RoleID: "portfolio_manager", RoleSource: agentworkspace.RoleSourceCreated, EntryPoint: true},
+		{ID: "mix", Name: "Mix Engineer", RoleID: "mix_engineer", RoleSource: agentworkspace.RoleSourceCreated},
+		{ID: "helper", Name: "Helper"},
+	}
+	base.SetAssistantProgramState(&agentworkspace.AssistantProgramState{
+		Declaration: &agentworkspace.AssistantProgramDeclaration{Roles: []agentworkspace.AssistantProgramRoleSpec{
+			{ID: "portfolio_manager", Scope: agentworkspace.AssistantRoleScopeHome, Primary: true, Required: true},
+			{ID: "mix_engineer", Scope: agentworkspace.AssistantRoleScopeHome, Required: true},
+		}},
+		HomeBindings: agentworkspace.AssistantRoleBindingSet{StateRevision: 2, Bindings: []agentworkspace.AssistantRoleBinding{
+			{RoleID: "portfolio_manager", AgentInstanceID: "mgr", AgentName: "Music Production Manager"},
+			{RoleID: "mix_engineer", AgentInstanceID: "mix", AgentName: "Mix Engineer"},
+		}},
+		HomeEquipped: []agentworkspace.AssistantEquippedRole{{RoleID: "portfolio_manager", AgentInstanceID: "mgr", AgentName: "Music Production Manager"}},
+	})
+	got := map[string]bool{}
+	for _, attachment := range workspaceRosterAttachments(base) {
+		got[attachment.Name] = attachment.Equipped
+	}
+	if !got["Music Production Manager"] || got["Mix Engineer"] || got["Helper"] {
+		t.Fatalf("equipped = %v", got)
+	}
+}
+
 func TestTrashParksTheOwnManagerAndUndoReturnsIt(t *testing.T) {
 	env := newParkingEnv(t)
 	id := env.workspaceWithManager(t, "Portfolio", "Portfolio Manager")

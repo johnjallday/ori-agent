@@ -76,6 +76,26 @@ func TestBuildProjectsFilledRolesAndTheirSource(t *testing.T) {
 	}
 }
 
+// A Base's own manager that took the lead on top of its own definition is the
+// role's holder, reported as equipped, and is not also listed as "also here".
+func TestBuildReportsAnEquippedLead(t *testing.T) {
+	roster := Build(Input{
+		WorkspaceID: "base", ViewScope: ScopeHome,
+		Roles: []Role{{ID: "portfolio_manager", Label: "Music Portfolio Manager", Scope: ScopeHome, Required: true, Primary: true}},
+		Attachments: []Attachment{
+			{Name: "Music Production Manager", RoleID: "portfolio_manager", RoleSource: SourceCreated, EntryPoint: true, Equipped: true},
+		},
+		Lookup: lookupOf("Music Production Manager"),
+	})
+	lead := roster.Roles[0]
+	if lead.State != StateFilled || lead.Source != SourceEquipped || lead.Agent.Name != "Music Production Manager" || lead.Label != "Music Portfolio Manager" {
+		t.Fatalf("lead = %#v", lead)
+	}
+	if len(roster.Unassigned) != 0 || roster.EntryAgentName != "Music Production Manager" || roster.FilledCount != 1 {
+		t.Fatalf("roster = %#v", roster)
+	}
+}
+
 // TestBuildShowsARoleEmptyAgainWhenItsAgentIsDeleted covers FR42: the roster is
 // projected from live state, so deleting an agent on /agents empties its role
 // rather than leaving a row pointing at nothing.

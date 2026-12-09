@@ -335,11 +335,15 @@ func workspaceRosterAttachments(current *workspace.Workspace) []workspaceroles.A
 	instances := current.GetAgentInstances()
 	attachments := make([]workspaceroles.Attachment, 0, len(instances))
 	for _, instance := range instances {
+		// A Base's own manager holding its lead on top of its own definition
+		// (base-lead-is-your-manager) reads as that, never as a new agent.
+		_, equipped := workspace.EquippedHomeRole(current, instance.Name)
 		attachments = append(attachments, workspaceroles.Attachment{
 			Name:       instance.Name,
 			RoleID:     instance.RoleID,
 			RoleSource: instance.RoleSource,
 			EntryPoint: instance.EntryPoint,
+			Equipped:   equipped,
 		})
 	}
 	return attachments

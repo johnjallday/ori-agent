@@ -7220,7 +7220,18 @@ export class WorkspaceCommandView {
     // Clearing the role that holds the entry agent leaves chat with nobody to
     // talk to, so it is confirmed and the consequence is named (FR41).
     const holdsEntry = row?.agent?.name && this.page?.isWorkspaceEntryAgent?.(row.agent.name);
-    if (holdsEntry) {
+    if (row?.source === 'equipped' && row?.agent?.name) {
+      // The Base's own manager leads it on top of its own instructions: it
+      // stays on the team as itself, so chat keeps its agent.
+      const proceed = window.confirm(
+        'Clear ' +
+          row.label +
+          '? ' +
+          row.agent.name +
+          ' stays on the team as itself, without this role’s instructions and skill. The Base will ask for a lead.'
+      );
+      if (!proceed) return;
+    } else if (holdsEntry) {
       const proceed = window.confirm(
         (roleId === 'manager' ||
         (roleId === 'group-manager' &&

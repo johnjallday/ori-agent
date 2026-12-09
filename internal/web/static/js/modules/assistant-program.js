@@ -489,7 +489,7 @@ export class AssistantProgramPage {
           const readiness = document.createElement('span');
           readiness.className = 'assistant-program-role-readiness';
           readiness.textContent = profile?.chat_available
-            ? `${profile.provider || 'Default provider'} · ${profile.model || 'Provider default'}`
+            ? `${profile.uses_default_model ? "Ori's default model · " : ''}${profile.provider || 'Default provider'} · ${profile.model || 'Provider default'}`
             : 'Chat/execution unavailable — no compatible model is configured';
           card.append(readiness);
         }

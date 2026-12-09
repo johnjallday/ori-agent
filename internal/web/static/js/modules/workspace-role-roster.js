@@ -30,6 +30,7 @@
   var SOURCE_ASSIGNED = 'assigned';
   var SOURCE_AUTO = 'auto';
   var SOURCE_SHARED = 'shared';
+  var SOURCE_EQUIPPED = 'equipped';
 
   var SCOPE_HOME = 'home';
   var SCOPE_PROJECT = 'project';
@@ -55,6 +56,9 @@
     // is created, with a new agent or with the one the Home already has.
     sourceAuto: 'Created for you',
     sourceShared: 'Already on this Base',
+    // The workspace's own manager took this role on top of its own
+    // instructions when the workspace became a Base.
+    sourceEquipped: 'Your manager',
     chooseOther: 'Choose a different agent',
     openEditor: 'Open in Agents',
     emptyRoster: 'This blueprint declares no roles.',
@@ -101,6 +105,7 @@
     if (source === 'group') return COPY.sourceGroup;
     if (source === SOURCE_AUTO) return COPY.sourceAuto;
     if (source === SOURCE_SHARED) return COPY.sourceShared;
+    if (source === SOURCE_EQUIPPED) return COPY.sourceEquipped;
     return source === SOURCE_ASSIGNED ? COPY.sourceAssigned : COPY.sourceCreated;
   }
 
@@ -373,6 +378,9 @@
       }
       tag.append(element('span', 'ws-role-tag__name', row.tag.label));
       tag.append(element('span', 'ws-role-tag__source', row.sourceLabel));
+      // A long name is cut with an ellipsis in the tag; the whole text stays
+      // readable on hover.
+      tag.title = [row.tag.label, row.sourceLabel].filter(Boolean).join(' · ');
     } else {
       tag.textContent = row.tag.label;
     }
