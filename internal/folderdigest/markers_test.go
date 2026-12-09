@@ -16,6 +16,16 @@ func TestProjectFormatOptions_AreBoundedUniqueAndDrawnFromDiscovery(t *testing.T
 	}
 }
 
+// A catalog format is named by the tool table's application for its file
+// marker, and a format the table does not know is named nothing.
+func TestProjectFormatAppName_NamesTheFormatsApplicationFromTheTable(t *testing.T) {
+	for format, want := range map[string]string{"reaper": "REAPER", "logic": "Logic Pro", "ableton": "Ableton Live", "": "", "unknown": "", "REAPER": ""} {
+		if got := ProjectFormatAppName(format); got != want {
+			t.Errorf("%q => %q, want %q", format, got, want)
+		}
+	}
+}
+
 func TestIntegrationKeyForProjectFormat_OnlyAFormatAReviewedIntegrationSupports(t *testing.T) {
 	if key, ok := IntegrationKeyForProjectFormat("reaper"); !ok || key != "ori_reaper" {
 		t.Fatalf("reaper => %q %v, want ori_reaper", key, ok)

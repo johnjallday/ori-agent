@@ -126,9 +126,25 @@ func (h *Handler) GetAssistantLibrarySummary(w http.ResponseWriter, r *http.Requ
 	var offer *sharedAssistantOffer
 	var fill *projectlibrary.FillStatus
 	var fillOffer *projectlibrary.FillOffer
+	var question *libraryFillQuestion
+	ranges, role := "", ""
+	var lead *libraryLeadView
 	if summary.Initialized {
 		if fill = h.FillRunner().Status(scope); fill == nil {
 			fillOffer = h.FillRunner().Offer(scope)
+			question = h.libraryFillQuestion(r.Context(), station, fillOffer)
+		} else {
+			if fill.Request != nil && fill.Request.State == projectlibrary.FillCompleted {
+				ranges = h.libraryLearnedRanges(scope)
+			}
+			// While a fill runs the lead's chip says so, in the lead's voice.
+			if fill.Request != nil && !fill.Request.Ended() {
+				lead = h.libraryLead(station)
+			}
+			// The Map's card says which assistant to add, as Team and settings does.
+			if fill.Reason == projectlibrary.FillNoAssistant || fill.Reason == projectlibrary.FillAssistantMissing {
+				role = h.librarySharing(scope, station).RoleLabel
+			}
 		}
 		feedback = h.libraryProposalFeedback(station.ID)
 		offer = h.sharedAssistantOffer(scope, station)
@@ -140,8 +156,12 @@ func (h *Handler) GetAssistantLibrarySummary(w http.ResponseWriter, r *http.Requ
 		Words                projectlibrary.Words                  `json:"words"`
 		Fill                 *projectlibrary.FillStatus            `json:"fill,omitempty"`
 		FillOffer            *projectlibrary.FillOffer             `json:"fill_offer,omitempty"`
+		FillQuestion         *libraryFillQuestion                  `json:"fill_question,omitempty"`
+		FillRanges           string                                `json:"fill_ranges,omitempty"`
+		FillRole             string                                `json:"fill_role,omitempty"`
+		FillLead             *libraryLeadView                      `json:"fill_lead,omitempty"`
 		SharedAssistantOffer *sharedAssistantOffer                 `json:"shared_assistant_offer,omitempty"`
-	}{summary, librarySuggestionsRoute(station), feedback, h.projectCardWords(station), fill, fillOffer, offer})
+	}{summary, librarySuggestionsRoute(station), feedback, h.projectCardWords(station), fill, fillOffer, question, ranges, role, lead, offer})
 }
 
 // librarySuggestionsRoute is the Home's suggestions shelf, or "" when the

@@ -53,9 +53,30 @@
           <h2 id="musicFolderTitle" tabindex="-1"></h2>
           <p data-folder-path></p><p data-folder-copy></p>
           <details hidden><summary>Scan details</summary><p data-folder-details></p></details>
+          <!-- The Base's lead asks once to learn the songs (lead-asks-to-learn):
+               every word of the switch's question is here before the press. -->
+          <div class="music-folder-ask" data-folder-ask hidden>
+            <div class="music-folder-ask__who" data-folder-ask-who hidden>
+              <span class="music-folder-ask__face" data-folder-ask-face aria-hidden="true"></span>
+              <span><b data-folder-ask-name></b><span class="music-folder-ask__role">Leads the Base</span></span>
+            </div>
+            <p class="music-folder-ask__question" data-folder-ask-question tabindex="-1"></p>
+            <p data-folder-ask-reads></p>
+            <p class="music-folder-ask__quiet" data-folder-ask-unread hidden></p>
+            <div class="music-folder-actions">
+              <button type="button" data-folder-ask-learn class="modern-btn modern-btn-primary">Learn them</button>
+              <button type="button" data-folder-ask-later class="modern-btn modern-btn-secondary">Not now</button>
+            </div>
+          </div>
+          <div class="music-folder-fill" data-folder-fill aria-live="polite" hidden>
+            <p class="music-folder-fill__line" data-folder-fill-text tabindex="-1"></p>
+            <p class="music-folder-ask__quiet" data-folder-fill-ranges hidden></p>
+          </div>
           <div class="music-folder-actions">
             <button type="button" data-folder-later class="modern-btn modern-btn-secondary">Dismiss</button>
             <button type="button" data-folder-action class="modern-btn modern-btn-primary"></button>
+            <button type="button" data-folder-fill-action class="modern-btn modern-btn-secondary" hidden></button>
+            <a data-folder-fill-link class="modern-btn modern-btn-secondary" hidden></a>
             <button type="button" data-folder-songs class="modern-btn modern-btn-primary" aria-haspopup="dialog" hidden>Open Songs</button>
           </div>
           <p role="status"></p>

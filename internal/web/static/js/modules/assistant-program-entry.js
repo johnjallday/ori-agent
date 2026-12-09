@@ -38,6 +38,19 @@ export class AssistantProgramEntry {
       // What is left of a one-press set-up (base-setup-one-press) is the
       // Base's own state: the card asks the server and stays hidden when the
       // Base has none, in any tab and after a restart.
+      // The lead's chip asks to learn the songs once the set-up card is closed
+      // (lead-asks-to-learn); this follows the Base for it.
+      const { workspaceId: baseId, workspaceSlug: baseSlug, fetchImpl: baseFetch } = this;
+      void import('./base-learning.js')
+        .then(({ watchBaseLearning }) => {
+          this.learning = watchBaseLearning(baseId, {
+            workspaceSlug: baseSlug,
+            fetchImpl: baseFetch
+          });
+        })
+        .catch(() => {
+          /* The card and Team and settings still ask. */
+        });
       const mapCard = document.getElementById?.('musicHomeMapFolder');
       if (mapCard) {
         const { workspaceId, workspaceSlug, program, fetchImpl, songs } = this;
@@ -113,5 +126,7 @@ export class AssistantProgramEntry {
   destroy() {
     this.observer?.disconnect();
     this.observer = null;
+    this.learning?.stop();
+    this.learning = null;
   }
 }

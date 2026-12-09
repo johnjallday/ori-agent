@@ -238,6 +238,12 @@ func (b *ServerBuilder) initializeHandlers() {
 				b.folderAgentService.ForgetLearned(homeID)
 			}
 		})
+		// A Home's lead asks once whether to learn the songs; a folder fed into
+		// the Home that holds or answered its own offer is that one question
+		// (lead-asks-to-learn). Looked up when the summary is read.
+		b.sessionHandler.SetFolderSongsAskedHook(func(ctx context.Context, homeID string) bool {
+			return b.folderAgentService != nil && b.folderAgentService.HomeSongsAsked(ctx, homeID)
+		})
 		if b.configManager != nil {
 			b.sessionHandler.SetSystemModelReader(b.configManager)
 			// A role's Create dialog that asked for a model because Ori had

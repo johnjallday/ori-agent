@@ -9,12 +9,45 @@ import {
   fillResult,
   fillRunning,
   libraryFillOfferView,
+  libraryFillQuestionView,
   libraryFillView
 } from './library-fill.js';
 import { ProjectLibraryPanel } from './project-library.js';
 
 const words = { noun: 'Song', noun_plural: 'Songs', roster_title: 'Songs and assistants' };
 const options = { words, role: 'App Assistant' };
+
+// lead-asks-to-learn: the lead's question in the Base's words, the rows nothing
+// installed reads by application, and the lead's name.
+test('libraryFillQuestionView asks in the Base words and names what is not read', () => {
+  assert.equal(libraryFillQuestionView(null), null);
+  assert.equal(libraryFillQuestionView({ rows: 0 }, { words }), null);
+  assert.deepEqual(libraryFillQuestionView({ rows: 1 }, { words }), {
+    rows: 1,
+    ask: 'Want me to learn the 1 song?',
+    notRead: '',
+    lead: ''
+  });
+  const view = libraryFillQuestionView(
+    {
+      rows: 7,
+      lead: { name: ' Music Production Manager ' },
+      not_read: [
+        { name: 'Logic Pro', count: 1 },
+        { name: 'Ableton Live', count: 2 },
+        { count: 3 },
+        { name: 'Nothing', count: 0 }
+      ]
+    },
+    { words }
+  );
+  assert.equal(view.ask, 'Want me to learn the 7 songs?');
+  assert.equal(view.lead, 'Music Production Manager');
+  assert.equal(
+    view.notRead,
+    "1 Logic Pro song, 2 Ableton Live songs and 3 other songs can't be read this way."
+  );
+});
 const request = (overrides = {}) => ({
   id: 'f1',
   state: 'completed',

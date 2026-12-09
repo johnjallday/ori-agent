@@ -5861,3 +5861,48 @@
   gap: 0.5rem;
   margin: 0;
 }
+
+/* The Base's lead asks to learn the songs from its chip (lead-asks-to-learn). */
+.base-learning-cue {
+  display: grid;
+  gap: 0.3rem;
+  /* The balloon is the frame and brings no padding of its own; kept tight so
+     the two buttons fit its body unscrolled. */
+  padding: 6px 12px 10px;
+}
+
+.base-learning-cue p {
+  margin: 0;
+}
+
+.base-learning-cue__question {
+  font-weight: 600;
+}
+
+.base-learning-cue__reads {
+  font-size: 0.9em;
+}
+
+.base-learning-cue__quiet {
+  font-size: 0.85em;
+  color: var(--bs-secondary-color);
+}
+
+.base-learning-cue__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.base-learning-cue > .btn {
+  justify-self: start;
+}
+
+.base-learning-cue :is(.base-learning-cue__question, .base-learning-cue__status):focus {
+  outline: none;
+}
+
+.base-learning-cue :is(.base-learning-cue__question, .base-learning-cue__status):focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}

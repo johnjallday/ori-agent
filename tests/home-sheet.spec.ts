@@ -296,6 +296,9 @@ test('a Home that was never asked is asked on its shelf, and empty songs are not
   const rows = before.fill_offer.rows;
   expect(before.fill).toBeUndefined();
   expect((await agent()).songs_offer?.ask, "the folder's agent asks too").toBeTruthy();
+  // One question per Base (lead-asks-to-learn): the fed folder's own offer is it,
+  // so the Base's lead does not ask as well.
+  expect(before.fill_question, 'the Base does not ask a second time').toBeUndefined();
 
   await installLocalCdn(page);
   const line = page.locator('#projectLibraryFactsRead');

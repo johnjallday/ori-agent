@@ -142,23 +142,10 @@ func (f filler) groups(sheet *homesheet.Declaration, of []string) []string {
 // group, one of its other files) and whose format a filler of that group
 // covers, newest first. No folder is read.
 func rowsToFill(doc Document, inactive map[string]bool, fillers map[string]filler, sheet *homesheet.Declaration, groups []string) []fillRow {
-	roots := make(map[string]Root, len(doc.Roots))
-	for _, root := range doc.Roots {
-		roots[root.ID] = root
-	}
+	roots := activeRoots(doc, inactive)
 	var rows []fillRow
 	for _, entry := range doc.KeptEntries() {
-		var dated *Observation
-		for i := range entry.Observations {
-			observed := &entry.Observations[i]
-			root, known := roots[observed.RootID]
-			if !known || root.RevokedAt != nil || inactive[root.ID] || !usableObservation(*observed) {
-				continue
-			}
-			if dated == nil || observed.FileModifiedAt.After(dated.FileModifiedAt) {
-				dated = observed
-			}
-		}
+		dated := datedObservation(entry, roots)
 		if dated == nil {
 			continue
 		}
@@ -191,6 +178,35 @@ func rowsToFill(doc Document, inactive map[string]bool, fillers map[string]fille
 		return a.SavedAt.After(b.SavedAt)
 	})
 	return rows
+}
+
+// activeRoots are the document's fed folders that are neither revoked nor
+// inactive, by ID.
+func activeRoots(doc Document, inactive map[string]bool) map[string]bool {
+	roots := make(map[string]bool, len(doc.Roots))
+	for _, root := range doc.Roots {
+		if root.RevokedAt == nil && !inactive[root.ID] {
+			roots[root.ID] = true
+		}
+	}
+	return roots
+}
+
+// datedObservation is the usable observation of an entry, in an active fed
+// folder, whose file was saved last: the one that dates the entry. Nil when the
+// entry has none.
+func datedObservation(entry Entry, roots map[string]bool) *Observation {
+	var dated *Observation
+	for i := range entry.Observations {
+		observed := &entry.Observations[i]
+		if !roots[observed.RootID] || !usableObservation(*observed) {
+			continue
+		}
+		if dated == nil || observed.FileModifiedAt.After(dated.FileModifiedAt) {
+			dated = observed
+		}
+	}
+	return dated
 }
 
 // otherFilesWanted says a usable, dated observation has another project file
