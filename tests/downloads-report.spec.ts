@@ -1,5 +1,12 @@
 import { test, expect } from '@playwright/test';
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  writeFileSync
+} from 'node:fs';
 import { join } from 'node:path';
 import { installLocalCdn } from './helpers/offline-cdn';
 
@@ -136,4 +143,15 @@ test('the Downloads report opens Files on the current review', async ({ page }) 
   await expect(report).toContainText('12 loose files');
   await expect(report.getByRole('button', { name: 'Undo in Files' })).toHaveCount(0);
   await report.screenshot({ path: join(evidence, 'undone.png') });
+  // The report is not authority to submit its old names. Use the same typed
+  // dialog as Files (no native desktop side effects in the sandbox).
+  await report.getByRole('button', { name: 'Choose a folder…' }).press('Enter');
+  const picker = page.getByRole('dialog', { name: 'Choose a folder', exact: true });
+  for (const name of [...names, 'Arrival.txt'])
+    renameSync(join(src, name), join(src, 'Archive', name));
+  await picker.getByLabel('or paste a folder path').fill(docs);
+  await picker.getByRole('button', { name: 'Use this path' }).press('Enter');
+  await expect(report).toBeHidden();
+  await expect(files.locator('.wf-trash-status')).toHaveText('No loose files in Downloads now.');
+  expect(suggestions).toBe(1);
 });

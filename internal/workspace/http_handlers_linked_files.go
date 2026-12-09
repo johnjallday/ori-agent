@@ -95,8 +95,6 @@ func (h *HTTPHandler) ListAskingDownloads(w http.ResponseWriter, r *http.Request
 		orihttp.Forbidden(w, "Use Files on the local Mac for this action")
 		return
 	}
-	unlock := lockLinkedMoveKey(r.PathValue("workspaceID"), r.PathValue("dirId"))
-	defer unlock()
 	h.listLinkedPage(w, r, true)
 }
 
@@ -107,9 +105,16 @@ func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, ask
 		orihttp.NotFound(w, "Linked folder is no longer available")
 		return
 	}
-	if asking && (!downloadsLink(source) || !h.validMutationFolder(source.Path) || h.ownDownloads == nil || !h.ownDownloads(source.Path)) {
-		orihttp.Forbidden(w, "This Downloads link is not available for moves.")
-		return
+	if asking {
+		// Only allocate a lock for a real source. Hold it from the listing
+		// through pruning so a concurrent Move or Undo cannot lose an answer.
+		unlock := lockLinkedMoves(source)
+		defer unlock()
+		fresh, err := h.linkedFileSource(source.WorkspaceID, source.ID)
+		if err != nil || fresh != source || !downloadsLink(source) || !h.validMutationFolder(source.Path) || h.ownDownloads == nil || !h.ownDownloads(source.Path) {
+			orihttp.Forbidden(w, "This Downloads link is not available for moves.")
+			return
+		}
 	}
 	listing, err := listContainedPage(source.Path, r.URL.Query().Get("path"))
 	if err != nil {
