@@ -52,10 +52,25 @@ type baseSetupFacts struct {
 	Model    string                              `json:"model"`
 	Agents   string                              `json:"agents"`
 	Songs    baseSetupSongFacts                  `json:"songs"`
+	Tools    *baseSetupToolsFacts                `json:"tools,omitempty"`
+	// Assistant binds the press to the shared assistant the card showed: its
+	// role, the name it is hired under and the team its approval is for.
+	Assistant *baseSetupAssistantFacts `json:"assistant,omitempty"`
+}
+
+type baseSetupAssistantFacts struct {
+	RoleID, Label, Name, TeamDigest string
 }
 
 type baseSetupPluginFacts struct {
 	Step, Version, Source, Fingerprint, Installed string
+}
+
+// baseSetupToolsFacts bind the press to the songs' integration as the card
+// showed it: its step (or why none runs), release, fingerprint and state.
+type baseSetupToolsFacts struct {
+	Key, Step, Why, Version, Installed, Fingerprint, Revision string
+	Songs                                                     int
 }
 
 type baseSetupHireFacts struct {
@@ -108,8 +123,15 @@ func pluginStep(preview *personalassistanthttp.FolderHomeProviderPreview) string
 }
 
 func (p musicHomeIntent) setupDigest() string {
-	facts := baseSetupFacts{Version: "base-setup/v2", Key: p.Key, Revision: p.Revision, Target: p.Target, Pin: p.Pin,
+	facts := baseSetupFacts{Version: "base-setup/v3", Key: p.Key, Revision: p.Revision, Target: p.Target, Pin: p.Pin,
 		Provider: p.Provider, Model: p.Model, Agents: p.Agents, Songs: expectedBaseSongs()}
+	if t := p.Tools; t != nil {
+		facts.Tools = &baseSetupToolsFacts{Key: t.Entry.Key, Step: t.Step, Why: t.Why, Version: t.Version, Installed: t.Installed,
+			Fingerprint: t.Fingerprint, Revision: t.Revision, Songs: t.Songs}
+	}
+	if a := p.Assistant; a != nil {
+		facts.Assistant = &baseSetupAssistantFacts{RoleID: a.RoleID, Label: a.Label, Name: a.Name, TeamDigest: a.TeamDigest}
+	}
 	if lead := p.Lead; lead != nil {
 		facts.Lead = &baseSetupLeadFacts{RoleID: lead.RoleID, Name: lead.Name, Instance: lead.Instance, Provider: lead.Provider, Model: lead.Model}
 	}
@@ -192,6 +214,18 @@ func (c *musicHomeChoices) setupChoice(p musicHomeIntent, decl *projecttemplates
 		plan.Steps = append(plan.Steps, folderagenthttp.HomeSetupStep{Kind: "hire", Title: "Hire " + hire.Name,
 			Detail: strings.TrimSpace(hire.Description), Chip: p.Model})
 	}
+	// The songs' integration (base-hires-assistant): its step when the press
+	// installs it, and what its own review discloses; or why it does not.
+	if step, ok := p.Tools.step(p.Noun); ok {
+		plan.Steps = append(plan.Steps, step)
+	}
+	plan.Tools = p.Tools.disclosure()
+	// The Base's shared assistant, hired once the tools are in place; the
+	// card's switch leaves out exactly its step and its face.
+	if a := p.Assistant; a != nil {
+		plan.Steps = append(plan.Steps, a.step(p.Model))
+		plan.Assistant = a.card()
+	}
 	plan.Steps = append(plan.Steps, folderagenthttp.HomeSetupStep{Kind: "songs", Title: "List the songs in " + p.Folder,
 		Detail: "Reads folder names and project markers in this folder and its subfolders. No song workspaces are made."})
 
@@ -227,6 +261,14 @@ func (c *musicHomeChoices) setupChoice(p musicHomeIntent, decl *projecttemplates
 	}
 	for _, hire := range p.Hires {
 		after = append(after, folderagenthttp.HomeSetupAgent{Name: hire.Name, Role: "New", New: true, AgentRole: agentRole[hire.RoleID]})
+	}
+	// The assistant stands beside the lead.
+	if a := p.Assistant; a != nil {
+		at := 0
+		if len(after) > 0 && after[0].Lead {
+			at = 1
+		}
+		after = append(after[:at], append([]folderagenthttp.HomeSetupAgent{a.agent()}, after[at:]...)...)
 	}
 	plan.After.Agents = after
 	v := folderagenthttp.HomeChoice{
@@ -299,6 +341,10 @@ func (c *musicHomeChoices) press(ctx context.Context, owner string, key folderag
 		}
 		if err := c.leadReady(ctx, p); err != nil {
 			return v, err
+		}
+		// The card's switch only ever removes the assistant's hire.
+		if confirm.WithoutAssistant {
+			p.Assistant = nil
 		}
 		return c.setUp(ctx, owner, key, p, receipt)
 	}
@@ -421,6 +467,20 @@ func (c *musicHomeChoices) setUp(ctx context.Context, owner string, key folderag
 	if line := c.hire(ctx, ws.ID, p); line != "" {
 		notes = append(notes, line)
 	}
+	// The songs' tools never stop the song list: a failure only means no hire.
+	assistant := ""
+	if p.Assistant != nil {
+		assistant = p.Assistant.Name
+	}
+	ready, line := c.installTools(ctx, owner, ws.ID, p.Tools, assistant)
+	if line != "" {
+		notes = append(notes, line)
+	}
+	if ready && p.Assistant != nil {
+		if line := c.hireAssistant(ctx, owner, ws.ID, p.Assistant, receipt); line != "" {
+			notes = append(notes, line)
+		}
+	}
 	if line := c.listSongs(ctx, owner, ws.ID, p, receipt); line != "" {
 		notes = append(notes, line)
 	}
@@ -431,13 +491,27 @@ func (c *musicHomeChoices) setUp(ctx context.Context, owner string, key folderag
 }
 
 // baseSetupRecord is the set-up's record on the new Base: the folder by name,
-// never by path. A name that cannot be kept leaves the Base without a record
-// (no Map card), never without its conversion.
+// never by path, and the tools and assistant the press was to put in place
+// (base-hires-assistant), so the Map can finish them. A name that cannot be
+// kept leaves the Base without a record (no Map card), never without its
+// conversion; an assistant that cannot be kept leaves only it out.
 func baseSetupRecord(p musicHomeIntent) *workspace.HomeSetupProgress {
 	for _, name := range []string{p.Folder, filepath.Base(p.Target.Source)} {
-		if record := workspace.NewHomeSetupProgress(name, time.Now()); record.Open() {
-			return record
+		record := workspace.NewHomeSetupProgress(name, time.Now())
+		if !record.Open() {
+			continue
 		}
+		if p.Tools.runs() {
+			record.Tools = p.Tools.Entry.Key
+		}
+		record.Assistant = p.Assistant.record()
+		if !record.Open() {
+			record.Assistant = nil
+		}
+		if !record.Open() {
+			record.Tools = ""
+		}
+		return record
 	}
 	return nil
 }

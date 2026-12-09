@@ -173,6 +173,10 @@ type Runner struct {
 	// IntegrationPhase, when set, hears each boundary an integration install
 	// crosses (checking, downloading, enabling, verifying). Nil hears nothing.
 	IntegrationPhase func(IntegrationPhase)
+	// IntegrationFingerprint, when set, is the trust-report fingerprint of the
+	// release the owner was shown: an integration review that discloses any
+	// other release (or none) stops the run before its commit.
+	IntegrationFingerprint string
 }
 
 // stop ends a run on purpose with a reason the card can explain. detail is for
@@ -527,6 +531,9 @@ func (s *run) installIntegration(ctx context.Context, intent personalassistant.F
 		if shown == nil || shown.PluginID != intent.IntegrationPlugin || !integrationVersionMatches(shown, action, intent.IntegrationVersion) {
 			return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the integration review differs from the plan"}
 		}
+		if s.IntegrationFingerprint != "" && (shown.Trust == nil || shown.Trust.Fingerprint != s.IntegrationFingerprint) {
+			return &stop{reason: personalassistant.FolderStopPlanChanged, detail: "the integration review discloses another release"}
+		}
 		if action == setupjourney.ActionReviewEnable {
 			s.integrationPhase(IntegrationEnabling)
 		} else {
@@ -569,12 +576,27 @@ func (s *run) integrationPhase(phase IntegrationPhase) {
 // phase, when set, hears each boundary the install crosses so the caller can
 // word it live.
 func InstallReviewedIntegration(ctx context.Context, install Journey, state, pluginID, version string, phase func(IntegrationPhase)) error {
-	if install == nil || installActions(state) == nil {
+	return InstallReviewedRelease(ctx, install, ReviewedRelease{State: state, PluginID: pluginID, Version: version}, phase)
+}
+
+// ReviewedRelease is the integration release an owner was shown: its planned
+// state (install, enable or update), plugin, version and, when known, the
+// trust-report fingerprint every review must disclose.
+type ReviewedRelease struct {
+	State, PluginID, Version, Fingerprint string
+}
+
+// InstallReviewedRelease is InstallReviewedIntegration held to the exact
+// release the owner was shown: a review that discloses another fingerprint
+// stops before its commit (Set up Base's tools step).
+func InstallReviewedRelease(ctx context.Context, install Journey, release ReviewedRelease, phase func(IntegrationPhase)) error {
+	if install == nil || installActions(release.State) == nil {
 		return errors.New("foldersetup: nothing to install")
 	}
-	s := &run{Runner: &Runner{Install: install, Progress: discardProgress{}, IntegrationPhase: phase}, cfg: Config{Plan: personalassistant.FolderSetupPlan{
-		Intent: personalassistant.FolderSetupIntent{Integration: state, IntegrationPlugin: pluginID, IntegrationVersion: version},
-	}}}
+	s := &run{Runner: &Runner{Install: install, Progress: discardProgress{}, IntegrationPhase: phase, IntegrationFingerprint: release.Fingerprint},
+		cfg: Config{Plan: personalassistant.FolderSetupPlan{
+			Intent: personalassistant.FolderSetupIntent{Integration: release.State, IntegrationPlugin: release.PluginID, IntegrationVersion: release.Version},
+		}}}
 	return s.installIntegration(ctx, s.cfg.Plan.Intent)
 }
 

@@ -12,10 +12,12 @@ import (
 	"github.com/johnjallday/ori-agent/internal/agent"
 	"github.com/johnjallday/ori-agent/internal/folderagent"
 	"github.com/johnjallday/ori-agent/internal/folderagenthttp"
+	"github.com/johnjallday/ori-agent/internal/personalassistant"
 	"github.com/johnjallday/ori-agent/internal/personalassistanthttp"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
+	"github.com/johnjallday/ori-agent/internal/reviewedintegration"
 	"github.com/johnjallday/ori-agent/internal/sessionhttp"
 	"github.com/johnjallday/ori-agent/internal/store"
 	"github.com/johnjallday/ori-agent/internal/types"
@@ -162,6 +164,7 @@ func TestBaseSetupDigestBindsEveryFactTheCardShowed(t *testing.T) {
 	base, _ := baseSetupIntent()
 	report := plugin.TrustReport{Name: "music-project-management", Fingerprint: "reviewed"}
 	base.PluginReview = &personalassistanthttp.FolderHomeProviderPreview{PluginID: "music-project-management", Version: "0.10.0", Source: "src", Disclosure: report}
+	base.Tools = reaperTools(personalassistant.FolderInstallInstall)
 	first := base.setupDigest()
 	if len(first) != 64 || first != base.setupDigest() {
 		t.Fatalf("digest is not a stable sha256: %q", first)
@@ -197,9 +200,18 @@ func TestBaseSetupDigestBindsEveryFactTheCardShowed(t *testing.T) {
 			p.PluginReview = &copy
 		},
 		"plugin ready": func(p *musicHomeIntent) { p.PluginReview = nil },
+		"tools step":   func(p *musicHomeIntent) { p.Tools.Step = personalassistant.FolderInstallEnable },
+		"tools release": func(p *musicHomeIntent) {
+			p.Tools.Fingerprint = "another"
+		},
+		"tools state":   func(p *musicHomeIntent) { p.Tools.Revision = "moved" },
+		"tools blocked": func(p *musicHomeIntent) { p.Tools.Step, p.Tools.Why = toolsUnavailable, "cannot" },
+		"tools gone":    func(p *musicHomeIntent) { p.Tools = nil },
 	} {
 		p := base
 		p.Hires = append([]homeHire(nil), base.Hires...)
+		tools := *base.Tools
+		p.Tools = &tools
 		change(&p)
 		if p.setupDigest() == first {
 			t.Errorf("%s: the digest did not change", name)
@@ -269,6 +281,67 @@ func TestBaseSetupChoiceDrawsThePressStepsInOrder(t *testing.T) {
 			}
 			if got.Plan.After.Folder.Count != 8 || got.Plan.After.Folder.Noun != "songs" || !got.Plan.After.Folder.Songs || got.Plan.Now.Folder.Songs {
 				t.Fatalf("folders: %+v → %+v", got.Plan.Now.Folder, got.Plan.After.Folder)
+			}
+		})
+	}
+}
+
+// reaperTools is the songs' integration in the given step, as the card reads it.
+func reaperTools(step string) *baseTools {
+	entry, _ := reviewedintegration.Get("ori_reaper")
+	t := &baseTools{Entry: entry, Songs: 7, Step: step, Version: "0.14.2", Fingerprint: "fp", Revision: "rev"}
+	if step == personalassistant.FolderInstallUpdate {
+		t.Installed = "0.13.0"
+	}
+	t.Review = reaperProjection(t.Installed, false)
+	t.Review.Trust = &plugin.TrustReport{Name: entry.PluginID, Fingerprint: "fp"}
+	return t
+}
+
+// base-hires-assistant: the songs' tools are a step after the hires and
+// before the song list, with what their review shows; tools that cannot be
+// installed are no step, and the card says why.
+func TestBaseSetupChoiceDrawsTheToolsStep(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		tools *baseTools
+		kinds string
+		why   bool
+	}{
+		{"install", reaperTools(personalassistant.FolderInstallInstall), "base lead tools songs", false},
+		{"update", reaperTools(personalassistant.FolderInstallUpdate), "base lead tools songs", false},
+		{"ready", &baseTools{Songs: 7}, "base lead songs", false},
+		{"blocked", &baseTools{Songs: 7, Step: toolsUnavailable, Why: "Ori REAPER Plugin runs only on Macs with Apple silicon, so set-up does not install it."}, "base lead songs", true},
+		{"none", nil, "base lead songs", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, decl := baseSetupIntent()
+			p.Tools = tc.tools
+			got := (&musicHomeChoices{}).setupChoice(p, decl)
+			var kinds []string
+			for _, step := range got.Plan.Steps {
+				kinds = append(kinds, step.Kind)
+			}
+			if strings.Join(kinds, " ") != tc.kinds {
+				t.Fatalf("steps = %v", kinds)
+			}
+			shown := got.Plan.Tools
+			switch {
+			case tc.why:
+				if shown == nil || shown.Step != "" || shown.Why != tc.tools.Why || shown.Trust != nil {
+					t.Fatalf("blocked tools on the card = %+v", shown)
+				}
+			case tc.tools != nil && tc.tools.runs():
+				if shown == nil || shown.Step != tc.tools.Step || shown.Trust == nil || shown.About == "" {
+					t.Fatalf("tools on the card = %+v", shown)
+				}
+				if tc.tools.Step == personalassistant.FolderInstallUpdate && got.Plan.Steps[2].Chip != "0.13.0 → 0.14.2" {
+					t.Fatalf("update chip = %q", got.Plan.Steps[2].Chip)
+				}
+			default:
+				if shown != nil {
+					t.Fatalf("no tools section expected: %+v", shown)
+				}
 			}
 		})
 	}

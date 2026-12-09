@@ -17,6 +17,8 @@ type libraryIntegrationOffer struct {
 	Key         string `json:"key"`
 	QuestID     string `json:"quest_id"`
 	DisplayName string `json:"display_name"`
+	// PluginName is the integration's own name ("Install <name>").
+	PluginName string `json:"plugin_name,omitempty"`
 }
 
 // libraryActivationResponse is eligibility plus the optional integration offer.
@@ -44,11 +46,17 @@ func libraryFormatOffer(format, platform string) *libraryIntegrationOffer {
 	if !ok {
 		return nil
 	}
+	return libraryKeyOffer(key, platform)
+}
+
+// libraryKeyOffer is the install offer of one reviewed integration by its
+// registry key, when it is release-ready and runs on this platform.
+func libraryKeyOffer(key, platform string) *libraryIntegrationOffer {
 	entry, ok := reviewedintegration.Get(key)
 	if !ok || !entry.ReleaseReady || !slices.Contains(entry.SupportedPlatforms, platform) {
 		return nil
 	}
-	return &libraryIntegrationOffer{Key: entry.Key, QuestID: entry.InstallQuestID(), DisplayName: entry.DisplayName}
+	return &libraryIntegrationOffer{Key: entry.Key, QuestID: entry.InstallQuestID(), DisplayName: entry.DisplayName, PluginName: entry.PluginName()}
 }
 
 func hostPlatform() string { return runtime.GOOS + "/" + runtime.GOARCH }

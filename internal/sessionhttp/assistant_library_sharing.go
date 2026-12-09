@@ -1,6 +1,7 @@
 package sessionhttp
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -215,31 +216,32 @@ func (h *Handler) SetAssistantLibrarySharing(w http.ResponseWriter, r *http.Requ
 	h.respondSharing(w, scope, home.ID)
 }
 
-// hireLibrarySharedAssistant is the switch turned on with hire: the owner's yes
-// to the Home's offer. In one turn under the Home's lock it records the Home's
-// approval for exactly the team the switch showed (source home_switch) and
-// hires the shared assistant, so the Home lists it before any song is opened.
-// Nothing is granted unless the owner asked.
-func (h *Handler) hireLibrarySharedAssistant(w http.ResponseWriter, r *http.Request, scope projectlibrary.Scope,
-	home *workspace.Workspace, current librarySharingView, request librarySharingRequest) {
-	if request.TeamDigest != current.TeamDigest {
-		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
-			"error": "The assistant changed while you were looking. Review it again.", "reason": "sharing_changed",
-			"sharing": current,
-		})
-		return
+// ErrBaseAssistantChanged means the team the owner was shown is not the team
+// installed now, so nothing was approved or hired.
+var ErrBaseAssistantChanged = errors.New("the Base's assistant changed while the owner was looking")
+
+// ErrBaseAssistantUnavailable means the Base has no shared assistant to hire:
+// no installed blueprint opens its songs, or hiring is not wired.
+var ErrBaseAssistantUnavailable = errors.New("the Base has no shared assistant to hire")
+
+// hireSharedAssistant is the owner's yes to the Home's offer to hire its shared
+// assistant. In one turn under the Home's lock it records the Home's approval
+// for exactly the team the owner saw (source home_switch) and hires the shared
+// assistant, so the Home lists it before any song is opened. names, when set,
+// are the names the owner was shown by role id (nil lets the hire choose).
+// Nothing is granted unless the owner asked. The Base's own switch and Set up
+// Base's press both come here.
+func (h *Handler) hireSharedAssistant(ctx context.Context, scope projectlibrary.Scope, home *workspace.Workspace,
+	current librarySharingView, teamDigest, requestID string, names map[string]string) error {
+	if teamDigest != current.TeamDigest {
+		return ErrBaseAssistantChanged
 	}
 	team, ok := h.projectTeamFor(scope, home)
-	if !ok || team.Digest != request.TeamDigest {
-		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
-			"error": "The assistant changed while you were looking. Review it again.", "reason": "sharing_changed",
-			"sharing": h.librarySharing(scope, home),
-		})
-		return
+	if !ok || team.Digest != teamDigest {
+		return ErrBaseAssistantChanged
 	}
-	if h.sharedAgentCreator == nil {
-		_ = orihttp.RespondConflict(w, "Hiring the assistant is unavailable")
-		return
+	if h.sharedAgentCreator == nil || h.projectStaffing == nil {
+		return ErrBaseAssistantUnavailable
 	}
 	shared := projectstaffing.Team{PluginID: team.PluginID, BlueprintID: team.BlueprintID, Digest: team.Digest, Roles: team.Roles}
 	grant := workspace.ProjectStaffingConsentGrant{
@@ -250,17 +252,69 @@ func (h *Handler) hireLibrarySharedAssistant(w http.ResponseWriter, r *http.Requ
 		grant.RoleIDs = append(grant.RoleIDs, role.ID)
 	}
 	modelReady := h.staffingModelReady != nil && h.staffingModelReady()
-	err := h.projectStaffing.WithHome(home.ID, func(tx *projectstaffing.Tx) error {
+	return h.projectStaffing.WithHome(home.ID, func(tx *projectstaffing.Tx) error {
 		if _, err := tx.Consents().Grant(home.ID, grant); err != nil {
 			return err
 		}
-		_, err := tx.HireShared(r.Context(), shared,
-			projectstaffing.Grant{Source: workspace.ProjectStaffingConsentHomeSwitch, OfferID: request.RequestID},
-			modelReady, h.sharedAgentCreator)
+		_, err := tx.HireSharedNamed(ctx, shared,
+			projectstaffing.Grant{Source: workspace.ProjectStaffingConsentHomeSwitch, OfferID: requestID},
+			modelReady, names, h.sharedAgentCreator)
 		return err
 	})
+}
+
+// HireBaseAssistant is the Base's offer to hire its shared assistant (its own
+// "Add your <role>") for a caller in process: Set up Base's press. It is the
+// same approval for exactly the team shown and the same guarded hire as the
+// switch's; name is the agent name the owner was shown ("" lets the hire
+// choose). A Base that has its assistant already is left as it is, so a
+// repeated press hires once. It returns the assistant the Base has afterwards.
+func (h *Handler) HireBaseAssistant(ctx context.Context, ownerUserID, homeID, teamDigest, name, requestID string) (string, error) {
+	scope, err := h.portfolioLibraryScope(ownerUserID, homeID)
+	if err != nil {
+		return "", err
+	}
+	home, err := h.workspaceTaskStore.Get(scope.HomeID)
+	if err != nil || home == nil || h.projectStaffing == nil {
+		return "", ErrPortfolioSetupUnavailable
+	}
+	current := h.librarySharing(scope, home)
+	switch {
+	case current.State == sharingUnavailable:
+		return "", ErrBaseAssistantUnavailable
+	case current.Hired:
+		return current.AgentName, nil
+	}
+	var names map[string]string
+	if name = strings.TrimSpace(name); name != "" {
+		team, ok := h.projectTeamFor(scope, home)
+		if !ok || len(team.Roles) != 1 {
+			return "", ErrBaseAssistantChanged
+		}
+		names = map[string]string{team.Roles[0].ID: name}
+	}
+	if err := h.hireSharedAssistant(ctx, scope, home, current, teamDigest, requestID, names); err != nil {
+		return "", err
+	}
+	return h.librarySharing(scope, h.reloadHome(home)).AgentName, nil
+}
+
+// hireLibrarySharedAssistant is the switch turned on with hire: the owner's yes
+// to the Home's offer, through hireSharedAssistant.
+func (h *Handler) hireLibrarySharedAssistant(w http.ResponseWriter, r *http.Request, scope projectlibrary.Scope,
+	home *workspace.Workspace, current librarySharingView, request librarySharingRequest) {
+	err := h.hireSharedAssistant(r.Context(), scope, home, current, request.TeamDigest, request.RequestID, nil)
 	switch {
 	case err == nil:
+	case errors.Is(err, ErrBaseAssistantChanged):
+		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
+			"error": "The assistant changed while you were looking. Review it again.", "reason": "sharing_changed",
+			"sharing": h.librarySharing(scope, home),
+		})
+		return
+	case errors.Is(err, ErrBaseAssistantUnavailable):
+		_ = orihttp.RespondConflict(w, "Hiring the assistant is unavailable")
+		return
 	case errors.Is(err, projectstaffing.ErrNoModel):
 		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
 			"error": "Choose a model for new agents first, then add the assistant.", "reason": staffingNeedsModel,

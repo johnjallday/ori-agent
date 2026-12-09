@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -70,6 +71,57 @@ func TestLibrarySharingOffer_AcceptHiresAndDismissIsRemembered(t *testing.T) {
 		}
 		if consent, _ := f.staffs.Consents().Read(openHomeID); consent != nil || len(f.sharedAgents()) != 0 {
 			t.Fatalf("a dismissal granted or hired: %+v %v", consent, f.sharedAgents())
+		}
+	})
+}
+
+// base-hires-assistant: Set up Base's press hires the Base's assistant through
+// the same approval and hire as the Base's own offer, under the name its card
+// showed, once; a team other than the one shown is neither approved nor hired.
+func TestHireBaseAssistant_TheOffersHireForThePress(t *testing.T) {
+	newFixture := func(t *testing.T) (*openFixture, *[]string) {
+		f := newOpenFixture(t)
+		var created []string
+		f.handler.SetSharedAgentCreator(func(_ context.Context, _ agentworkspace.AssistantProgramRoleSpec, name string, _ *agent.AssistantSetupProvenance) (bool, error) {
+			f.agents.mu.Lock()
+			f.agents.names[name] = true
+			f.agents.mu.Unlock()
+			created = append(created, name)
+			return true, nil
+		})
+		return f, &created
+	}
+	t.Run("hires once under the name shown", func(t *testing.T) {
+		f, created := newFixture(t)
+		for _, request := range []string{"base-setup:abc:assistant", "base-setup:abc:assistant"} {
+			name, err := f.handler.HireBaseAssistant(t.Context(), "local", openHomeID, openDigest, "REAPER Assistant 2", request)
+			if err != nil || name != "REAPER Assistant 2" {
+				t.Fatalf("hire = %q, %v", name, err)
+			}
+		}
+		consent, _ := f.staffs.Consents().Read(openHomeID)
+		if len(*created) != 1 || consent == nil || consent.Source != agentworkspace.ProjectStaffingConsentHomeSwitch ||
+			consent.TeamDigest != openDigest || consent.Roles[0].AgentName != "REAPER Assistant 2" {
+			t.Fatalf("creates %v, consent %+v", *created, consent)
+		}
+		if view := f.sharing(t); view.State != sharingOn || !view.Hired || view.AgentName != "REAPER Assistant 2" {
+			t.Fatalf("the Base lists it: %+v", view)
+		}
+	})
+	t.Run("another team is neither approved nor hired", func(t *testing.T) {
+		f, created := newFixture(t)
+		_, err := f.handler.HireBaseAssistant(t.Context(), "local", openHomeID, strings.Repeat("b", 64), "", "base-setup:abc:assistant")
+		if !errors.Is(err, ErrBaseAssistantChanged) || len(*created) != 0 {
+			t.Fatalf("err %v, creates %v", err, *created)
+		}
+		if consent, _ := f.staffs.Consents().Read(openHomeID); consent != nil {
+			t.Fatalf("approved anyway: %+v", consent)
+		}
+	})
+	t.Run("only the Base's owner", func(t *testing.T) {
+		f, created := newFixture(t)
+		if _, err := f.handler.HireBaseAssistant(t.Context(), "someone-else", openHomeID, openDigest, "", "r"); err == nil || len(*created) != 0 {
+			t.Fatalf("another owner: err %v, creates %v", err, *created)
 		}
 	})
 }
