@@ -139,6 +139,31 @@ export function libraryFillOfferView(offer, { words = null } = {}) {
 }
 
 /**
+ * libraryFillQuestionView is the Base's lead asking to learn its rows
+ * (lead-asks-to-learn), from the summary's fill_question: the question in the
+ * Base's words, the rows nothing installed reads ("1 Logic Pro song can't be
+ * read this way."), and the lead's name. Null when nothing is asked.
+ */
+export function libraryFillQuestionView(question, { words = null } = {}) {
+  const rows = count(question?.rows);
+  if (!rows) return null;
+  const noun = n => lowerNoun(words, { plural: n !== 1 });
+  const parts = (Array.isArray(question.not_read) ? question.not_read : [])
+    .filter(item => count(item?.count))
+    .map(item => `${item.count} ${text(item.name) || 'other'} ${noun(item.count)}`);
+  const last = parts.pop();
+  const notRead = last
+    ? `${parts.length ? `${parts.join(', ')} and ` : ''}${last} can't be read this way.`
+    : '';
+  return {
+    rows,
+    ask: `Want me to learn the ${rows} ${noun(rows)}?`,
+    notRead,
+    lead: text(question.lead?.name)
+  };
+}
+
+/**
  * libraryFillView words a Home's fill status, or null when there is nothing to
  * say. It has one sentence and at most one action, never a fallback reader.
  */

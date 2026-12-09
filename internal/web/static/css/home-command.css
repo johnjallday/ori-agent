@@ -3898,6 +3898,92 @@ a.quest-title:focus-visible {
 #musicHomeMapFolder [hidden] {
   display: none;
 }
+/* The Base's lead asks to learn the songs (lead-asks-to-learn). */
+#musicHomeMapFolder .music-folder-ask:not([hidden]) {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.75rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.75rem;
+  background: var(--bs-tertiary-bg);
+}
+.music-folder-ask__who:not([hidden]) {
+  display: grid;
+  grid-template-columns: 38px 1fr;
+  gap: 0.6rem;
+  align-items: center;
+}
+.music-folder-ask__face {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  overflow: hidden;
+  font-weight: 700;
+  background: var(--bs-secondary-bg);
+}
+/* The shared renderer leaves the portrait's size to CSS. */
+.music-folder-ask__face .agent-avatar {
+  --aa-size: 38px;
+  border-radius: 9px;
+}
+.music-folder-ask__who b {
+  display: block;
+  font-size: 0.875rem;
+  line-height: 1.25;
+}
+.music-folder-ask__role {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--bs-secondary-color);
+}
+#musicHomeMapFolder .music-folder-ask__question {
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+#musicHomeMapFolder .music-folder-ask p {
+  font-size: 0.875rem;
+}
+#musicHomeMapFolder .music-folder-ask__quiet {
+  font-size: 0.82rem;
+  color: var(--bs-secondary-color);
+}
+#musicHomeMapFolder .music-folder-fill:not([hidden]) {
+  display: grid;
+  gap: 0.25rem;
+}
+#musicHomeMapFolder
+  .music-folder-fill[data-fill-status="running"]
+  .music-folder-fill__line::before {
+  content: "";
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-inline-end: 0.5rem;
+  border-radius: 999px;
+  background: var(--primary-color);
+  vertical-align: 0.1em;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #musicHomeMapFolder
+    .music-folder-fill[data-fill-status="running"]
+    .music-folder-fill__line::before {
+    animation: music-folder-pulse 1.2s ease-in-out infinite;
+  }
+}
+@keyframes music-folder-pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+#musicHomeMapFolder :is(.music-folder-ask__question, .music-folder-fill__line):focus {
+  outline: none;
+}
+#musicHomeMapFolder :is(.music-folder-ask__question, .music-folder-fill__line):focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
 
 .folder-agent-card__title {
   margin: 0;

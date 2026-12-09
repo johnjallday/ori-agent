@@ -394,6 +394,18 @@ document as `fill_requests`, at most 8, never pruning one that is working.
   switch; Allow records the consent the folder agent's offer records (names scope,
   source `learn_songs`, offer `home`) and then makes an owner's request. Not now records
   nothing. A Home whose switch is off is never offered it.
+- **The lead asks once** (lead-asks-to-learn). While the offer stands, the summary also
+  carries `fill_question`: the offer's row count, the reviewed reader's name, the rows of a
+  format no installed filler covers (named by the host's tool table), and the Home's lead
+  (its entry agent, with its role and appearance; none when it is gone or paused). The
+  Map's set-up card asks it at "N songs found" in the switch's words, and the lead's chip
+  asks it when that card is closed. Learn them is the offer's own grant and one owner
+  request, as above. Not now (`POST …/song-details/offer`) records only
+  `song_details_offer_dismissed_at` on the Home, which is not a consent state: the Home
+  stays never asked, keeps its `fill_offer`, and Team and settings still offers. A Home
+  that a fed folder's own offer reaches, waiting or answered, is not asked again here.
+  Once a fill has completed the summary carries `fill_ranges`, the host's line of what was
+  read ("6–24 tracks, 84–128 BPM"), and while one needs an assistant added, `fill_role`.
 - What the Home shows is looked at when it is read: the newest request, how many
   rows a request made now would fill, and why one would need the owner first. So
   a `needs_owner` reason goes away when the owner has acted on it.

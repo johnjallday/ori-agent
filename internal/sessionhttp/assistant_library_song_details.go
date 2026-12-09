@@ -1,9 +1,11 @@
 package sessionhttp
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
@@ -111,6 +113,15 @@ func (h *Handler) SetSongDetailsOffHook(hook func(homeID string)) {
 	}
 }
 
+// SetFolderSongsAskedHook registers what says, for a Home, that a folder fed
+// into it still holds its own offer to learn the songs or its owner answered
+// that offer. The Home's lead then does not ask as well (lead-asks-to-learn).
+func (h *Handler) SetFolderSongsAskedHook(hook func(ctx context.Context, homeID string) bool) {
+	if h != nil {
+		h.folderSongsAsked = hook
+	}
+}
+
 // SetAssistantLibrarySongDetails handles
 // POST /api/workspaces/{workspaceID}/assistant-program/library/song-details
 // {request_id, enabled, names}. Off clears every stored song fact (numbers,
@@ -172,6 +183,53 @@ func (h *Handler) SetAssistantLibrarySongDetails(w http.ResponseWriter, r *http.
 	}
 	_ = orihttp.RespondSuccess(w, map[string]any{"song_details": view})
 }
+
+// DismissAssistantLibrarySongDetailsOffer handles
+// POST /api/workspaces/{workspaceID}/assistant-program/library/song-details/offer
+// {request_id}: the owner's "Not now" to the Base's lead asking to learn the
+// songs (lead-asks-to-learn). It is remembered on the Base so the lead does not
+// ask again, on the Map's card or from its chip. It records no consent and reads
+// nothing: the Base stays never asked, and Team and settings still offers. Asking
+// twice, or once the question no longer stands, changes nothing. The answer is
+// the question as it stands now: none.
+func (h *Handler) DismissAssistantLibrarySongDetailsOffer(w http.ResponseWriter, r *http.Request) {
+	_, home, ok := h.assistantLibraryScope(w, r)
+	if !ok {
+		return
+	}
+	var request struct {
+		RequestID string `json:"request_id"`
+	}
+	if !decodeLibraryAction(w, r, &request) {
+		return
+	}
+	if strings.TrimSpace(request.RequestID) == "" || len(request.RequestID) > 120 {
+		_ = orihttp.RespondBadRequest(w, "Invalid library request")
+		return
+	}
+	err := h.workspaceTaskStore.Update(home.ID, func(current *workspace.Workspace) error {
+		state := current.GetAssistantProgramState()
+		if state == nil || current.GetAssistantProjectLink() != nil {
+			return workspace.ErrAssistantStationNotFound
+		}
+		// Only a Base that was never asked has a question to put away.
+		if state.SongDetailsOfferDismissedAt != nil || state.GetSongDetailsConsent().State() != workspace.SongDetailsNone {
+			return errSongDetailsOfferUnchanged
+		}
+		now := time.Now().UTC()
+		state.SongDetailsOfferDismissedAt = &now
+		current.SetAssistantProgramState(state)
+		return nil
+	})
+	if err != nil && !errors.Is(err, errSongDetailsOfferUnchanged) {
+		_ = orihttp.RespondJSON(w, http.StatusConflict, map[string]any{
+			"error": "The answer could not be saved. Reload and try again.", "reason": "song_details_unchanged"})
+		return
+	}
+	_ = orihttp.RespondSuccess(w, map[string]any{"fill_question": nil})
+}
+
+var errSongDetailsOfferUnchanged = errors.New("song details offer already answered")
 
 func (h *Handler) respondSongDetailsError(w http.ResponseWriter, home *workspace.Workspace, err error) {
 	body := map[string]any{"song_details": h.librarySongDetailsFor(home)}

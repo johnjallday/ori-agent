@@ -22,7 +22,13 @@ function fixture(
     // base-hires-assistant: what the set-up's press left for the Map.
     tools = false,
     assistant = false,
-    installs = true
+    installs = true,
+    // lead-asks-to-learn: the Base's offer and its lead's question, and how a
+    // fill the card asks for goes.
+    asks = false,
+    lead = true,
+    fillReason = '',
+    fillEnds = 'completed'
   } = {}
 ) {
   const global = (name, value) => {
@@ -94,6 +100,66 @@ function fixture(
       Object.assign(out, { stage: 'result', songs: 8, partial: base.scan === 'partial' });
     return out;
   };
+  // The Base's library as its summary tells it: the offer and the lead's
+  // question while it was never asked; the fill once its details are on.
+  const library = {
+    question: asks
+      ? {
+          rows: 7,
+          reader_name: 'Ori REAPER Plugin',
+          not_read: [{ name: 'Logic Pro', count: 1 }],
+          ...(lead ? { lead: { name: 'Music Production Manager', role: 'manager' } } : {})
+        }
+      : null,
+    consent: false,
+    dismissed: false,
+    fill: null,
+    polls: 0
+  };
+  const words = { noun: 'Song', noun_plural: 'Songs', roster_title: 'Songs' };
+  const summary = () => {
+    if (library.consent) {
+      if (library.fill?.request?.state === 'working' && ++library.polls > 1) {
+        library.fill =
+          fillEnds === 'completed'
+            ? {
+                unfilled: 0,
+                request: {
+                  state: 'completed',
+                  rows: 7,
+                  started_by: 'owner',
+                  filler_name: 'REAPER Assistant',
+                  counts: { filled: 7 }
+                }
+              }
+            : {
+                unfilled: 4,
+                request: {
+                  state: 'stopped',
+                  reason: 'plugin_failed',
+                  rows: 7,
+                  started_by: 'owner',
+                  filler_name: 'REAPER Assistant',
+                  counts: { filled: 3, left: 4 }
+                }
+              };
+      }
+      return {
+        words,
+        ...(library.fill ? { fill: library.fill } : { fill: { unfilled: 7 } }),
+        ...(library.fill?.request?.state === 'completed'
+          ? { fill_ranges: '6–24 tracks, 84–128 BPM' }
+          : {}),
+        ...(library.fill?.reason ? { fill_role: 'REAPER Assistant' } : {})
+      };
+    }
+    if (!library.question) return { words };
+    return {
+      words,
+      fill_offer: { rows: 7 },
+      ...(library.dismissed ? {} : { fill_question: library.question })
+    };
+  };
   const calls = [];
   const fetchImpl = (url, options) => {
     const path = url.split('/library')[1];
@@ -102,6 +168,42 @@ function fixture(
     switch (path) {
       case '/base-setup':
         return Response.json(view());
+      case '/summary':
+        return Response.json(summary());
+      case '/song-details':
+        assert.deepEqual(
+          { enabled: body.enabled, names: body.names, learn: body.learn },
+          { enabled: true, names: true, learn: true }
+        );
+        if (library.consent || library.dismissed || !library.question)
+          return Response.json(
+            { error: 'Not set up to read', reason: 'song_details_not_granted' },
+            { status: 409 }
+          );
+        library.consent = true;
+        return Response.json({ song_details: { state: 'on', names: true } });
+      case '/song-details/offer':
+        assert.match(body.request_id, /^library-not-now-/);
+        library.dismissed = true;
+        return Response.json({ fill_question: null });
+      case '/fill':
+        assert.match(body.request_id, /^library-fill-/);
+        library.fill = fillReason
+          ? {
+              unfilled: 7,
+              reason: fillReason,
+              request: { state: 'needs_owner', reason: fillReason, rows: 7, started_by: 'owner' }
+            }
+          : {
+              unfilled: 7,
+              request: {
+                state: 'working',
+                rows: 7,
+                started_by: 'owner',
+                filler_name: 'REAPER Assistant'
+              }
+            };
+        return Response.json({ fill: library.fill });
       case '/initialize/review':
         return Response.json({ linked_count: linked, token: 'init' });
       case '/initialize/commit':
@@ -178,8 +280,176 @@ function fixture(
       mount
     );
   const posts = () => calls.filter(c => c.method === 'POST').map(c => c.path);
-  return { get, load, mount, base, calls, posts, songs, dataset, reviewed };
+  return { get, load, mount, base, calls, posts, songs, dataset, reviewed, library };
 }
+
+const settle = async () => {
+  for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve));
+};
+
+// lead-asks-to-learn: at "8 songs found" the Base's lead asks once, with every
+// word of the switch's question, and one press learns them.
+test('the lead asks at "8 songs found"; Learn them grants, fills once and ends on the result', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture(t, { initialized: true, rootID: 'root', scan: 'complete', asks: true });
+  await f.load();
+  assert.equal(f.get('h2').textContent, '8 songs found');
+  assert.equal(f.get('[data-folder-ask]').hidden, false);
+  assert.equal(f.get('[data-folder-ask-who]').hidden, false);
+  assert.equal(f.get('[data-folder-ask-name]').textContent, 'Music Production Manager');
+  assert.equal(f.get('[data-folder-ask-question]').textContent, 'Want me to learn the 7 songs?');
+  assert.equal(
+    f.get('[data-folder-ask-reads]').textContent,
+    'Ori REAPER Plugin reads tempo, length, track count, track names, markers and regions from each project file, and Ori keeps only those. Nothing is changed, and audio is not opened. Turning this off clears everything it read.'
+  );
+  assert.equal(
+    f.get('[data-folder-ask-unread]').textContent,
+    "1 Logic Pro song can't be read this way."
+  );
+  assert.equal(f.get('[data-folder-later]').textContent, 'Dismiss');
+  assert.deepEqual(f.posts(), [], 'opening the Map asks and reads nothing');
+
+  // Opening Songs before answering keeps the card and its question.
+  f.get('[data-folder-songs]').click();
+  await settle();
+  assert.equal(f.songs.opened, 1);
+  assert.deepEqual(f.posts(), []);
+  assert.equal(f.mount.hidden, false);
+
+  await f.get('[data-folder-ask-learn]').click();
+  assert.deepEqual(f.posts(), ['/song-details', '/fill']);
+  assert.equal(f.get('[data-folder-ask]').hidden, true);
+  assert.equal(f.get('[data-folder-fill]').hidden, false);
+  assert.equal(
+    f.get('[data-folder-fill-text]').textContent,
+    'REAPER Assistant is filling in 7 songs…'
+  );
+  assert.equal(f.get('[data-folder-later]').hidden, true, 'nothing to dismiss while it fills');
+  assert.equal(f.get('[data-folder-path]').hidden, true);
+  // Songs while it fills: the card stays and follows the fill.
+  f.get('[data-folder-songs]').click();
+  await settle();
+  assert.equal(f.mount.hidden, false);
+  assert.ok(!f.posts().includes('/base-setup/dismiss'));
+
+  const changed = f.songs.changed;
+  t.mock.timers.tick(2500);
+  await settle();
+  t.mock.timers.tick(2500);
+  await settle();
+  assert.equal(
+    f.get('[data-folder-fill-text]').textContent,
+    '7 songs filled in · filled in by REAPER Assistant.'
+  );
+  assert.equal(f.get('[data-folder-fill-ranges]').textContent, '6–24 tracks, 84–128 BPM.');
+  assert.equal(f.get('[data-folder-later]').hidden, false);
+  assert.ok(f.songs.changed > changed, 'the list is read again once filled');
+  assert.deepEqual(f.posts(), ['/song-details', '/fill'], 'one consent and one fill');
+  // A reload ends on the same result.
+  await f.load();
+  assert.equal(f.get('[data-folder-ask]').hidden, true);
+  assert.match(f.get('[data-folder-fill-text]').textContent, /7 songs filled in/);
+  // Open Songs now finishes the set-up, as before.
+  f.get('[data-folder-songs]').click();
+  await settle();
+  assert.equal(f.posts().at(-1), '/base-setup/dismiss');
+});
+
+test('Not now records only the answer: no grant, no fill, and the card does not ask again', async t => {
+  const f = fixture(t, { initialized: true, rootID: 'root', scan: 'complete', asks: true });
+  await f.load();
+  await f.get('[data-folder-ask-later]').click();
+  assert.deepEqual(f.posts(), ['/song-details/offer']);
+  assert.equal(f.library.consent, false);
+  assert.equal(f.get('[data-folder-ask]').hidden, true);
+  assert.equal(f.get('[data-folder-fill]').hidden, true);
+  assert.equal(
+    f.get('[data-folder-copy]').textContent,
+    'They are in Songs. You choose which songs get a workspace.'
+  );
+  await f.load();
+  assert.equal(f.get('[data-folder-ask]').hidden, true, 'not asked again after a reload');
+});
+
+test('a question answered elsewhere while the card was open is not answered twice', async t => {
+  const f = fixture(t, { initialized: true, rootID: 'root', scan: 'complete', asks: true });
+  await f.load();
+  f.library.dismissed = true; // Not now from the lead's chip, or another tab.
+  await f.get('[data-folder-ask-learn]').click();
+  assert.deepEqual(f.posts(), []);
+  assert.equal(f.library.consent, false);
+  assert.match(f.get('[role="status"]').textContent, /answered somewhere else/);
+  assert.equal(f.get('[data-folder-ask]').hidden, true);
+});
+
+test('with no assistant to fill them, the card says so after the press and links its one action', async t => {
+  const f = fixture(t, {
+    initialized: true,
+    rootID: 'root',
+    scan: 'complete',
+    asks: true,
+    fillReason: 'no_assistant'
+  });
+  await f.load();
+  await f.get('[data-folder-ask-learn]').click();
+  assert.equal(
+    f.get('[data-folder-fill-text]').textContent,
+    'This Base has no REAPER Assistant to fill in the songs yet.'
+  );
+  const link = f.get('[data-folder-fill-link]');
+  assert.equal(link.hidden, false);
+  assert.equal(link.textContent, 'Add your REAPER Assistant');
+  assert.equal(link.href, '/workspaces/home/assistant#projectLibrarySharing');
+  assert.equal(f.get('[data-folder-fill-action]').hidden, true);
+});
+
+test('a fill that stops says how far it got and offers Try again', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = fixture(t, {
+    initialized: true,
+    rootID: 'root',
+    scan: 'complete',
+    asks: true,
+    fillEnds: 'stopped'
+  });
+  await f.load();
+  await f.get('[data-folder-ask-learn]').click();
+  t.mock.timers.tick(2500);
+  await settle();
+  t.mock.timers.tick(2500);
+  await settle();
+  assert.equal(
+    f.get('[data-folder-fill-text]').textContent,
+    'Filling in stopped after 3 of 7 songs.'
+  );
+  const again = f.get('[data-folder-fill-action]');
+  assert.equal(again.hidden, false);
+  assert.equal(again.textContent, 'Try again');
+  await again.click();
+  assert.deepEqual(f.posts(), ['/song-details', '/fill', '/fill']);
+});
+
+test("no offer leaves today's card: no question and no fill line", async t => {
+  const f = fixture(t, { initialized: true, rootID: 'root', scan: 'complete' });
+  await f.load();
+  assert.equal(f.get('[data-folder-ask]').hidden, true);
+  assert.equal(f.get('[data-folder-fill]').hidden, true);
+  assert.equal(f.get('[data-folder-later]').textContent, 'Dismiss');
+});
+
+test("a missing or paused lead: the card still asks, in the offer's words, without a face", async t => {
+  const f = fixture(t, {
+    initialized: true,
+    rootID: 'root',
+    scan: 'complete',
+    asks: true,
+    lead: false
+  });
+  await f.load();
+  assert.equal(f.get('[data-folder-ask]').hidden, false);
+  assert.equal(f.get('[data-folder-ask-who]').hidden, true);
+  assert.equal(f.get('[data-folder-ask-question]').textContent, 'Want me to learn the 7 songs?');
+});
 
 // base-hires-assistant: a set-up that stopped before its tools and assistant
 // finishes them first, in the press's order: the tools' own review, then the

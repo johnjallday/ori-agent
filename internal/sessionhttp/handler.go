@@ -66,7 +66,11 @@ type Handler struct {
 	// songDetailsOff is told, once a Home's song-details switch has been turned
 	// off and its stored facts cleared, which Home it was, so what was written
 	// from those facts elsewhere goes with them.
-	songDetailsOff      func(homeID string)
+	songDetailsOff func(homeID string)
+	// folderSongsAsked says a folder fed into a Home holds or answered its own
+	// offer to learn the songs, so the Home's lead does not ask as well
+	// (lead-asks-to-learn): one question per Home.
+	folderSongsAsked    func(ctx context.Context, homeID string) bool
 	arrangementPlanning func(context.Context, projectlibrary.ArrangementPlanningRequest) (projectlibrary.ArrangementPlanningResult, error)
 	// libraryReader starts a read the owner asked for (home-songs-habits).
 	libraryReader                 func(context.Context, string, string) (projectlibrary.ProposalRun, error)

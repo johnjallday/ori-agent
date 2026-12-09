@@ -238,7 +238,22 @@ test('review the same workspace, then set up one song or the eligible songs toge
   // the dialog over the Map. Opening it finishes the set-up's card.
   await expect(songsTab(page)).toHaveText('Songs');
   await expect(songsButton).toHaveCount(0);
+  // The Base's lead asks once to learn the songs (lead-asks-to-learn), with
+  // the switch's words and the song nothing installed reads. Not now records
+  // no consent and reads nothing; the card then ends as before.
+  const ask = folderCard.locator('[data-folder-ask]');
+  await expect(ask).toContainText('Want me to learn the 7 songs?');
+  await expect(ask).toContainText('Nothing is changed, and audio is not opened.');
+  await expect(ask).toContainText("1 Logic Pro song can't be read this way.");
   await folderCard.screenshot({ path: join(evidence, 'songs-found.png') });
+  await ask.getByRole('button', { name: 'Not now', exact: true }).click();
+  await expect(ask).toBeHidden();
+  const answered = await get(library + '/summary');
+  expect([answered.fill_question, answered.fill, answered.fill_offer?.rows]).toEqual([
+    undefined,
+    undefined,
+    7
+  ]);
   await step('Open Songs').click();
   await expect(dialog).toBeVisible();
   await expect(folderCard).toBeHidden();

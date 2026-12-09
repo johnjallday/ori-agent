@@ -6,6 +6,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/homesheet"
 	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/reviewedintegration"
+	"github.com/johnjallday/ori-agent/internal/workspace"
 )
 
 // What a Home shows about its fills (docs/architecture/home-sheet.md): the
@@ -102,6 +103,10 @@ func (r *FillRunner) Status(scope Scope) *FillStatus {
 // it, and it grants nothing.
 type FillOffer struct {
 	Rows int `json:"rows"`
+	// Uncovered is how many kept rows are of a format no installed filler
+	// covers, by the library's format ID, so a question can say which rows the
+	// fill would not reach. The caller names the formats; it is not sent as is.
+	Uncovered map[string]int `json:"-"`
 }
 
 // Offer is that offer, or nil: the Home was asked (its details are on, or were
@@ -119,7 +124,33 @@ func (r *FillRunner) Offer(scope Scope) *FillOffer {
 	if err != nil || plan.reason != "" || len(plan.rows) == 0 {
 		return nil
 	}
-	return &FillOffer{Rows: len(plan.rows)}
+	return &FillOffer{Rows: len(plan.rows), Uncovered: uncoveredRows(doc, state, plan.fillers)}
+}
+
+// uncoveredRows counts the kept rows, in active fed folders, whose dated file is
+// of a format no filler covers, by format. Nil when there are none. No folder is
+// read.
+func uncoveredRows(doc Document, state *workspace.AssistantProgramState, fillers map[string]filler) map[string]int {
+	inactive := make(map[string]bool, len(state.ProjectLibraryInactiveRoots))
+	for _, id := range state.ProjectLibraryInactiveRoots {
+		inactive[id] = true
+	}
+	roots := activeRoots(doc, inactive)
+	var counts map[string]int
+	for _, entry := range doc.KeptEntries() {
+		dated := datedObservation(entry, roots)
+		if dated == nil || dated.Format == "" {
+			continue
+		}
+		if _, covered := fillers[dated.Format]; covered {
+			continue
+		}
+		if counts == nil {
+			counts = map[string]int{}
+		}
+		counts[dated.Format]++
+	}
+	return counts
 }
 
 // updateName is what a FillPluginUpdate or a FillPackageUpdate asks to update.

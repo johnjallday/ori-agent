@@ -343,6 +343,12 @@ type AssistantProgramState struct {
 	// learn the songs or to the Home's own switch (names); a Home without it never
 	// opens a project file.
 	SongDetailsConsent *SongDetailsConsent `json:"song_details_consent,omitempty"`
+	// SongDetailsOfferDismissedAt is when the owner said "Not now" to the
+	// Base's lead asking to learn the songs (lead-asks-to-learn), on the Map's
+	// card or from the lead's chip. The lead does not ask again. It is not a
+	// consent state: the Base stays never asked, no consent is recorded, and
+	// the offer in Team and settings stays.
+	SongDetailsOfferDismissedAt *time.Time `json:"song_details_offer_dismissed_at,omitempty"`
 	// HomeProfile is what the Home knows about where its owner works, under the
 	// rows its package declares. Written only from the owner's card or a setup
 	// card the owner pressed; never by an agent.
@@ -400,6 +406,10 @@ func CloneAssistantProgramState(source *AssistantProgramState) *AssistantProgram
 		clone.ProjectStaffingOfferDismissedAt = &value
 	}
 	clone.SongDetailsConsent = source.SongDetailsConsent.Clone()
+	if source.SongDetailsOfferDismissedAt != nil {
+		value := *source.SongDetailsOfferDismissedAt
+		clone.SongDetailsOfferDismissedAt = &value
+	}
 	clone.HomeProfile = source.HomeProfile.Clone()
 	clone.HomeSetup = source.HomeSetup.Clone()
 	clone.ProjectCardWords = source.ProjectCardWords.Clone()

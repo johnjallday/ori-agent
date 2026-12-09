@@ -1,4 +1,7 @@
+import { fillRunning, libraryFillQuestionView, libraryFillView } from './library-fill.js';
 import { operationKey, ProjectLibraryPanel } from './project-library.js';
+import { songDetailsQuestion } from './song-details-question.js';
+import { workspacePageURL } from './workspace-routes.js';
 
 // What is left of a one-press Base set-up (base-setup-one-press), as one card
 // on the Map with one press. Its state is the server's (the Base's set-up
@@ -7,8 +10,42 @@ import { operationKey, ProjectLibraryPanel } from './project-library.js';
 // The press runs what is left in order, each step the library's own reviewed
 // commit; a review that differs from what the card says is shown here for its
 // own answer, never taken silently.
+//
+// At "N songs found" the Base's lead asks once to learn the songs
+// (lead-asks-to-learn): the Base's own offer from its summary, in the switch's
+// words. Learn them is the offer's grant and one fill, the same two requests
+// Team and settings makes; Not now only stops the lead asking. The card then
+// follows the fill and ends on its result.
 const LISTING_POLL_MS = 2000;
+const FILL_POLL_MS = 2500;
 const FOLDER_ONLY = 'folder names and project markers only';
+const LEAD_FACE_SIZE = 38;
+
+// The lead's face through the shared renderer, from its saved appearance and
+// role; '' without the renderer. The role's ring waits for the role catalog.
+function leadFace(lead, win = globalThis) {
+  if (typeof win?.AgentAvatar?.markup !== 'function' || !lead?.name) return '';
+  const roles = win.RoleCatalog?.isLoaded?.() ? win.RoleCatalog : null;
+  const role = String(lead.role || '');
+  const entry = role ? roles?.entry?.(role) || null : null;
+  const appearance =
+    lead.appearance && typeof lead.appearance === 'object'
+      ? lead.appearance
+      : { mode: 'generated', generated: {} };
+  const characterId = String(appearance.character?.catalog_id || '').trim();
+  return win.AgentAvatar.markup(
+    {
+      name: String(lead.name),
+      source: 'user',
+      role,
+      roleAccent: entry?.accent_color || '',
+      roleEmblem: entry?.emblem || '',
+      appearance,
+      character: characterId ? win.CharacterCatalog?.get?.(characterId) || null : null
+    },
+    { size: LEAD_FACE_SIZE, className: 'music-folder-ask__avatar' }
+  );
+}
 
 class MapSetupCard extends ProjectLibraryPanel {
   constructor(options, mount) {
@@ -24,7 +61,21 @@ class MapSetupCard extends ProjectLibraryPanel {
       next: find('[data-folder-action]'),
       later: find('[data-folder-later]'),
       songs: find('[data-folder-songs]'),
-      status: find('[role="status"]')
+      status: find('[role="status"]'),
+      ask: find('[data-folder-ask]'),
+      askWho: find('[data-folder-ask-who]'),
+      askFace: find('[data-folder-ask-face]'),
+      askName: find('[data-folder-ask-name]'),
+      askQuestion: find('[data-folder-ask-question]'),
+      askReads: find('[data-folder-ask-reads]'),
+      askUnread: find('[data-folder-ask-unread]'),
+      askLearn: find('[data-folder-ask-learn]'),
+      askLater: find('[data-folder-ask-later]'),
+      fill: find('[data-folder-fill]'),
+      fillText: find('[data-folder-fill-text]'),
+      fillRanges: find('[data-folder-fill-ranges]'),
+      fillAction: find('[data-folder-fill-action]'),
+      fillLink: find('[data-folder-fill-link]')
     };
     // The Base's one song list is the Songs dialog. The page that mounts this
     // card says how to open it and is told when a step here changed the list.
@@ -39,14 +90,22 @@ class MapSetupCard extends ProjectLibraryPanel {
         : async offer => (await import('./setup-journey.js')).reviewSongWorkspaceTools(offer);
     this.ui.songs.textContent = 'Open Songs';
     // Opening the list from the result finishes the set-up: the card ends for
-    // good, as Dismiss does. The list is the Songs dialog from now on.
+    // good, as Dismiss does. The list is the Songs dialog from now on. While the
+    // lead asks, or a fill runs, the card stays, so neither is lost.
     this.ui.songs.addEventListener('click', () => {
       void this.openSongs?.();
-      void this.dismiss();
+      if (!this.holdsCard()) void this.dismiss();
     });
     this.ui.next.addEventListener('click', () => this.advance());
     this.ui.later.addEventListener('click', () => this.dismiss());
+    this.ui.askLearn?.addEventListener('click', () => this.learn());
+    this.ui.askLater?.addEventListener('click', () => this.notNow());
+    this.ui.fillAction?.addEventListener('click', () => this.fillAction());
     this.timer = null;
+    this.fillTimer = null;
+    // The summary the card last read at "N songs found": the lead's question,
+    // or how the Base's fill stands.
+    this.summary = null;
   }
   // Only an open set-up is shown, and the server opens none on a read-only Base.
   get readOnly() {
@@ -57,6 +116,37 @@ class MapSetupCard extends ProjectLibraryPanel {
   }
   async refresh() {
     this.state = await this.request('/base-setup');
+    await this.readSummary();
+  }
+  // At "N songs found" the card also reads the Base's summary: the lead's
+  // question, or how its fill stands. A summary that cannot be read asks nothing.
+  async readSummary() {
+    if (this.state?.open !== true || this.state.stage !== 'result') {
+      this.summary = null;
+      return;
+    }
+    try {
+      this.summary = await this.request('/summary');
+    } catch (_) {
+      this.summary = null;
+    }
+  }
+  // The lead's question, while it stands and no fill status replaced it.
+  question() {
+    if (this.readOnly || this.summary?.fill) return null;
+    return libraryFillQuestionView(this.summary?.fill_question, { words: this.summary?.words });
+  }
+  // How the Base's fill stands, once its details are on.
+  fillView() {
+    if (this.readOnly) return null;
+    return libraryFillView(this.summary?.fill, {
+      words: this.summary?.words,
+      role: String(this.summary?.fill_role || '').trim() || 'assistant'
+    });
+  }
+  // The card stays when Songs is opened while the lead asks or a fill runs.
+  holdsCard() {
+    return Boolean(this.question()) || fillRunning(this.summary?.fill);
   }
   frame(title, path, copy, action, later = 'Dismiss', details = '') {
     const ui = this.ui;
@@ -74,12 +164,71 @@ class MapSetupCard extends ProjectLibraryPanel {
     ui.scope.textContent = details;
     ui.details.hidden = !details;
     ui.songs.hidden = this.state?.stage !== 'result' || !this.openSongs || Boolean(this.waiting);
+    // The lead's question and the fill line belong to "N songs found" only.
+    if (this.state?.stage !== 'result' || this.waiting) this.drawLearning(null, null);
+  }
+  // The lead's question, or the fill's line and its one action; neither hides both.
+  drawLearning(ask, fill) {
+    const ui = this.ui;
+    if (ui.ask) ui.ask.hidden = !ask;
+    if (ask) {
+      const lead = this.summary?.fill_question?.lead;
+      const face = ask.lead ? leadFace(lead) : '';
+      if (ui.askWho) ui.askWho.hidden = !ask.lead;
+      if (ui.askFace) {
+        if (face) ui.askFace.innerHTML = face;
+        else ui.askFace.textContent = ask.lead ? (ask.lead[0] || '?').toUpperCase() : '';
+      }
+      if (ui.askName) ui.askName.textContent = ask.lead;
+      ui.askQuestion.textContent = ask.ask;
+      ui.askReads.textContent = songDetailsQuestion({
+        reader_name: this.summary?.fill_question?.reader_name
+      });
+      ui.askUnread.textContent = ask.notRead;
+      ui.askUnread.hidden = !ask.notRead;
+      ui.askLearn.disabled = ui.askLater.disabled = Boolean(this.busy);
+    }
+    if (ui.fill) ui.fill.hidden = !fill;
+    // Learn them or Try again is pressed here; a link, or adding the assistant,
+    // goes to its own page. Rescan is Songs' own: Open Songs is the way there.
+    const action = fill?.action || null;
+    const pressed = action?.id === 'fill' ? action : null;
+    const linked = action?.id === 'link' || action?.id === 'assistant' ? action : null;
+    if (fill) {
+      ui.fillText.textContent = fill.text;
+      if (ui.fill.dataset) ui.fill.dataset.fillStatus = fill.status;
+      const ranges = fill.status === 'completed' ? String(this.summary?.fill_ranges || '') : '';
+      ui.fillRanges.textContent = ranges ? `${ranges}.` : '';
+      ui.fillRanges.hidden = !ranges;
+    }
+    this.fillActionID = pressed?.id || '';
+    if (ui.fillAction) {
+      ui.fillAction.hidden = !pressed;
+      ui.fillAction.textContent = pressed?.label || '';
+      ui.fillAction.disabled = Boolean(this.busy);
+    }
+    if (ui.fillLink) {
+      ui.fillLink.hidden = !linked;
+      ui.fillLink.textContent = linked?.label || '';
+      ui.fillLink.href = linked ? this.fillHref(linked) : '#';
+    }
+  }
+  // Where a fill's link goes from the Map: its own address, the Base's Team
+  // and settings for an address relative to that page, and the Base's own
+  // assistant section to add the assistant (a link to the control, never the
+  // action).
+  fillHref(action) {
+    const assistant = workspacePageURL(this.workspaceSlug, ['assistant']);
+    if (action.id === 'assistant') return `${assistant}#projectLibrarySharing`;
+    const href = String(action.href || '');
+    return href.startsWith('?') ? `${assistant}${href}` : href || '#';
   }
   render() {
     const state = this.state;
     const active = document.body.dataset.workspaceViewMode === 'map' && state?.open === true;
     this.mount.hidden = !active;
     this.watchListing(active && state.stage === 'listing');
+    this.watchFill(active && state.stage === 'result' && fillRunning(this.summary?.fill));
     if (!active || this.waiting) return;
     const folder = state.folder || 'your folder';
     const scope = state.tree_scan_scope
@@ -113,16 +262,25 @@ class MapSetupCard extends ProjectLibraryPanel {
         break;
       case 'result': {
         const songs = Number.isInteger(state.songs) ? state.songs : 0;
+        const ask = this.question();
+        const fill = ask ? null : this.fillView();
+        const running = fillRunning(this.summary?.fill);
+        // Once the songs are being learned the card speaks of that alone; while
+        // a fill runs there is nothing to dismiss.
         this.frame(
           songs ? `${songs} ${songs === 1 ? 'song' : 'songs'} found` : 'No songs found',
-          state.path,
-          state.partial
-            ? 'Some folders weren’t checked. Songs shows what was found.'
-            : songs
-              ? 'They are in Songs. You choose which songs get a workspace.'
-              : 'Ori found no song projects in this folder. You can add another folder from Songs.',
-          ''
+          fill ? '' : state.path,
+          fill
+            ? ''
+            : state.partial
+              ? 'Some folders weren’t checked. Songs shows what was found.'
+              : songs
+                ? 'They are in Songs. You choose which songs get a workspace.'
+                : 'Ori found no song projects in this folder. You can add another folder from Songs.',
+          '',
+          running ? '' : 'Dismiss'
         );
+        this.drawLearning(ask, fill);
         break;
       }
       case 'listing':
@@ -193,6 +351,117 @@ class MapSetupCard extends ProjectLibraryPanel {
       this.render();
       if (this.state?.stage === 'result') void this.songsChanged?.();
     }, LISTING_POLL_MS);
+  }
+  // A fill running now (this card's press, another tab's, or one started
+  // before a reload) is followed until it ends; the list is read again then so
+  // the new values show. Nothing is started by watching it.
+  watchFill(on) {
+    if (!on) {
+      clearTimeout(this.fillTimer);
+      this.fillTimer = null;
+      return;
+    }
+    if (this.fillTimer || this.busy) return;
+    this.fillTimer = setTimeout(async () => {
+      this.fillTimer = null;
+      if (this.busy) return;
+      await this.readSummary();
+      this.render();
+      if (!fillRunning(this.summary?.fill)) void this.songsChanged?.();
+    }, FILL_POLL_MS);
+  }
+  // Learn them: the Base's own grant, in the words on the card, then one fill
+  // for every song that needs it. The press is the consent; nothing is read
+  // before it. A question answered elsewhere meanwhile is not answered twice.
+  async learn() {
+    if (this.busy || !this.question()) return;
+    this.busy = true;
+    this.drawLearning(this.question(), null);
+    this.status('Asking your assistant…');
+    let granted = false;
+    try {
+      if (!(await this.stillAsked())) return;
+      await this.post('/song-details', {
+        request_id: operationKey('learn'),
+        enabled: true,
+        names: true,
+        learn: true
+      });
+      granted = true;
+      // The key survives a lost reply, so pressing again replays the same fill.
+      this.fillKey ||= operationKey('fill');
+      await this.post('/fill', { request_id: this.fillKey });
+      this.fillKey = '';
+      this.status('');
+    } catch (error) {
+      this.status(
+        !granted && ['song_details_not_granted', 'song_details_off'].includes(error.reason)
+          ? 'This was answered somewhere else, so nothing was changed here.'
+          : error.message || 'The songs could not be filled in. Try again.'
+      );
+    } finally {
+      this.busy = false;
+      await this.readSummary();
+      this.render();
+      this.focusLearning();
+    }
+  }
+  // Not now: the lead does not ask again. Nothing is recorded about the songs'
+  // details and nothing is read; Team and settings still offers.
+  async notNow() {
+    if (this.busy || !this.question()) return;
+    this.busy = true;
+    this.drawLearning(this.question(), null);
+    try {
+      if (!(await this.stillAsked())) return;
+      await this.post('/song-details/offer', { request_id: operationKey('not-now') });
+      this.status('Nothing was read. Team and settings can learn them later.');
+    } catch (error) {
+      this.status(error.message || 'The answer could not be saved. Try again.');
+    } finally {
+      this.busy = false;
+      await this.readSummary();
+      this.render();
+      this.focusLearning();
+    }
+  }
+  // The Base is read again before an answer: one given in another tab, or from
+  // the lead's chip, is not given twice. False (and said) when it was.
+  async stillAsked() {
+    await this.readSummary();
+    if (this.question()) return true;
+    this.status('This was answered somewhere else, so nothing was changed here.');
+    return false;
+  }
+  // Try again, or Learn them for songs a later listing added: one fill.
+  async fillAction() {
+    if (this.busy || this.readOnly || this.fillActionID !== 'fill') return;
+    this.busy = true;
+    this.ui.fillAction.disabled = true;
+    this.status('Asking your assistant…');
+    try {
+      this.fillKey ||= operationKey('fill');
+      await this.post('/fill', { request_id: this.fillKey });
+      this.fillKey = '';
+      this.status('');
+    } catch (error) {
+      this.status(error.message || 'The songs could not be filled in. Try again.');
+    } finally {
+      this.busy = false;
+      await this.readSummary();
+      this.render();
+      this.focusLearning();
+    }
+  }
+  // After a press the focus stays on what the card says now: the question, the
+  // fill's line, or Open Songs.
+  focusLearning() {
+    if (this.mount.hidden) return;
+    const ui = this.ui;
+    if (ui.ask && !ui.ask.hidden) ui.askQuestion.focus();
+    else if (ui.fill && !ui.fill.hidden) ui.fillText.focus({ preventScroll: true });
+    else if (!ui.songs.hidden) ui.songs.focus();
+    else ui.title.focus();
   }
   // A review that differs from what the card says, shown in this card.
   ask(title, path, copy, action) {
@@ -361,11 +630,10 @@ class MapSetupCard extends ProjectLibraryPanel {
       this.render();
       // A step may have started the list or added songs to it.
       void this.songsChanged?.();
-      if (!this.mount.hidden)
-        (this.state?.stage === 'result' && !this.ui.songs.hidden
-          ? this.ui.songs
-          : this.ui.next
-        ).focus();
+      if (!this.mount.hidden) {
+        if (this.state?.stage === 'result') this.focusLearning();
+        else this.ui.next.focus();
+      }
     }
   }
   // Ends the set-up's card for good. Nothing in the library changes.
@@ -395,6 +663,7 @@ export function mountMapSetupCard(options, mount) {
     if (document.body.dataset.workspaceViewMode !== 'map') {
       if (card.waiting) card.answer(false);
       card.watchListing(false);
+      card.watchFill(false);
       mount.hidden = true;
       return;
     }
@@ -412,5 +681,10 @@ export function mountMapSetupCard(options, mount) {
     }
   }
   document.addEventListener('ori:workspace-view-mode-changed', sync);
+  // Coming back to the tab reads the Base again: a question answered, or a
+  // fill started, in another tab shows as it stands.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && !mount.hidden) void sync();
+  });
   return sync().then(() => card);
 }

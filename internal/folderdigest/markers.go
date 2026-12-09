@@ -193,6 +193,24 @@ func KnownProjectFormat(format string) bool {
 	return false
 }
 
+// ProjectFormatAppName is the application a catalog project format belongs to,
+// as the tool table names it ("" when the table names none), from the format's
+// file marker: the words a sentence uses for files of that format.
+func ProjectFormatAppName(format string) string {
+	if format == "" {
+		return ""
+	}
+	for _, marker := range Markers {
+		if marker.ProjectFormat != format || marker.Kind != MarkerGlob || !strings.HasPrefix(marker.Name, "*.") {
+			continue
+		}
+		if tool, ok := ToolForExtension(filepath.Ext(marker.Name)); ok && tool.ToolName != "" {
+			return tool.ToolName
+		}
+	}
+	return ""
+}
+
 func MatchMarker(name string, isDir bool) (Marker, bool) {
 	for _, m := range Markers {
 		if m.matches(name, isDir) {
