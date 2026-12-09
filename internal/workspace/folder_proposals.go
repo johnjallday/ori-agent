@@ -135,6 +135,7 @@ type folderProposalRecord struct {
 	applyRequestID string
 	parent         string
 	selections     []string // originals' selections as Files gave them
+	identities     []string // original files proved at the ask, server only
 	// mint makes the parent's and the existing folders' selections for a
 	// Move from the identities the proposal's listing observed.
 	mint    func(expiry int64) (parentSelection string, folders []suggestedFolder)
@@ -340,6 +341,7 @@ func (h *HTTPHandler) draftProposal(ref DirectoryReference, placeDirID string, i
 		rec.view.Files = append(rec.view.Files, checked.name)
 		rec.view.Paths = append(rec.view.Paths, item.Path)
 		rec.selections = append(rec.selections, item.Selection)
+		rec.identities = append(rec.identities, checked.downloadID)
 	}
 	place, err := h.choosePlace(ref, id, placeDirID)
 	if err != nil {
@@ -905,6 +907,14 @@ func (h *HTTPHandler) ApplyFolderProposalDraft(w http.ResponseWriter, r *http.Re
 		writeMoveRefusal(w, errSuggestionStale)
 		return
 	case repeat:
+		// Never reapply a completed review after another move replaced its
+		// replay/Undo record. The pane can still show the completed outcome.
+		last, found, readErr := h.linkedMoves.Get(ref)
+		if readErr != nil || !found || last.RequestID != body.RequestID {
+			h.proposals.mu.Unlock()
+			proposalConflict(w, view, "That review already finished. Refresh Files.")
+			return
+		}
 	case view.State == proposalAsking || view.State == proposalApplying || !live(view.State):
 		h.proposals.mu.Unlock()
 		proposalConflict(w, view, "This proposal can’t be applied now.")
@@ -934,6 +944,7 @@ func (h *HTTPHandler) ApplyFolderProposalDraft(w http.ResponseWriter, r *http.Re
 			}
 		}
 		item := reviewedDownload{linkedMoveBodyItem: linkedMoveBodyItem{Path: p, Selection: selection}}
+		item.originalID = rec.identities[i]
 		if name := view.Choices[i]; view.waitsForTick(name) {
 			// Asked, not answered: a new folder is made only with its tick.
 			item.stay = "Left in " + view.Source + ": the new folder “" + name + "” was not ticked."

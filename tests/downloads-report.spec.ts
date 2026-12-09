@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { installLocalCdn } from './helpers/offline-cdn';
 
@@ -106,5 +106,34 @@ test('the Downloads report opens Files on the current review', async ({ page }) 
   const panel = files.getByRole('region', { name: 'Split view', exact: true });
   await expect(panel).toContainText('11 selected');
   await expect(panel).toContainText('Suggested folders in Documents', { timeout: 70000 });
+  await expect(panel.locator('[data-guide]')).toContainText('suggested these folders', {
+    timeout: 70000
+  });
+  expect(suggestions).toBe(1);
   await panel.screenshot({ path: join(evidence, 'review.png') });
+  const move = panel.locator('[data-apply]');
+  await expect(move).toBeEnabled();
+  const moved = Number((await move.innerText()).match(/\d+/)?.[0]);
+  await move.press('Enter');
+  await expect(files.locator('.wf-undo-line')).toContainText(`Moved ${moved} item`);
+  await openReport();
+  const result = `${moved} file${moved === 1 ? '' : 's'} moved to Documents`;
+  await expect(report).toContainText(result);
+  await expect(report.getByText('Suggest folders in')).toHaveCount(0);
+  await report.screenshot({ path: join(evidence, 'after-move.png') });
+  await report.getByRole('button', { name: 'Close', exact: true }).press('Enter');
+  writeFileSync(join(src, 'Arrival.txt'), 'a new download');
+  await openReport();
+  await expect(report).toContainText('1 new file');
+  await expect(report).toContainText(result);
+  await report.screenshot({ path: join(evidence, 'new-arrival.png') });
+  await report.getByRole('button', { name: 'Undo in Files' }).press('Enter');
+  expect(names.filter(n => !existsSync(join(src, n))).length).toBe(moved);
+  await files.getByRole('button', { name: 'Undo', exact: true }).press('Enter');
+  await expect(files.locator('.wf-trash-status')).toContainText(`Put back ${moved} item`);
+  expect(names.every(n => existsSync(join(src, n)))).toBe(true);
+  await openReport();
+  await expect(report).toContainText('12 loose files');
+  await expect(report.getByRole('button', { name: 'Undo in Files' })).toHaveCount(0);
+  await report.screenshot({ path: join(evidence, 'undone.png') });
 });

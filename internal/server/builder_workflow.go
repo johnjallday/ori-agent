@@ -17,6 +17,8 @@ import (
 	"github.com/johnjallday/ori-agent/internal/config"
 	"github.com/johnjallday/ori-agent/internal/dailybrief"
 	"github.com/johnjallday/ori-agent/internal/filejanitor"
+	"github.com/johnjallday/ori-agent/internal/folderagent"
+	"github.com/johnjallday/ori-agent/internal/folderlook"
 	"github.com/johnjallday/ori-agent/internal/gateway"
 	"github.com/johnjallday/ori-agent/internal/githubhttp"
 	"github.com/johnjallday/ori-agent/internal/logger"
@@ -1030,6 +1032,12 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 	// row get the listing's own selections from the same handler.
 	b.workspaceHandler.SetLinkedMoveStore(workspace.NewLinkedMoveStore(config.DefaultDataDir()))
 	b.workspaceHandler.SetFolderSuggester(b.suggestDownloadFolders)
+	b.workspaceHandler.SetOwnDownloads(func(path string) bool {
+		if b.personalAssistantFolderDigest == nil {
+			return false
+		}
+		return folderagent.ResolveRootIdentity(path, b.personalAssistantFolderDigest.KnownFolderRoot).Policy == folderlook.RootDownloads
+	})
 	// A Files folder proposal's request, answers and outcome appear in the
 	// lead's conversation, where the drawer draws its card.
 	if chat := newFolderProposalChat(b.sessionStore); chat != nil {

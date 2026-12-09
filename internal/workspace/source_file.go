@@ -422,6 +422,7 @@ func listContainedEntries(root, relativePath string, depth int, page bool, witne
 			// in between would describe an excluded entry under a visible name.
 			if info, err := current.Lstat(name); err == nil {
 				item.Version = sourceVersion(info)
+				item.downloadID = downloadIdentity(info)
 				item.mode = info.Mode()
 				item.ModTime = info.ModTime()
 				if item.Kind == "file" {

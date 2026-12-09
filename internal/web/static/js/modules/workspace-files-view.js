@@ -2341,6 +2341,18 @@ export class WorkspaceFilesView {
       this.expanded.add(this.diskKey);
       this.expanded.add(root.id);
       this.paintTree();
+      if (place === null) {
+        this.picked.clear();
+        this.selected = this.value = this.error = null;
+        this.branchSelection = root.id;
+        this.paintTree();
+        this.paintPreview();
+        this.lastMove = page.lastReview?.undo || null;
+        this.paintUndoLine();
+        if (this.lastMove) this.host.querySelector('[data-undo-move]')?.focus();
+        else status.textContent = 'That move can no longer be undone. Refresh Files.';
+        return;
+      }
       const rows = askingRows(this.rows.filter(r => r.parent === root.id)).slice(0, reviewLimit);
       if (rows.length !== Math.min(askingRows(page.rows).length, reviewLimit)) throw new Error();
       this.picked.clear();

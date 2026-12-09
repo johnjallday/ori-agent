@@ -29,6 +29,7 @@ var (
 type DirectoryEntry struct {
 	// Version is populated by the contained reader only. Never expose device/inode values through listing APIs.
 	Version        SourceVersion `json:"-"`
+	downloadID     string        // private rename-stable file witness
 	mode           os.FileMode   // matched to Version on the same Lstat
 	folderVerified bool          // admitted and witnessed by openContainedDir
 	Name           string        `json:"name"`

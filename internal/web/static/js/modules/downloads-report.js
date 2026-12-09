@@ -6,6 +6,12 @@ import { openChooseFolder } from './workspace-link-folder.js';
 export const reviewLimit = 200;
 export const askingRows = rows => rows.filter(row => row.meta?.asks);
 
+export function downloadResultText({ moved, left, into }, source) {
+  const where = into ? `to ${into}` : `into folders in ${source}`;
+  const result = moved ? `${moved} file${moved === 1 ? '' : 's'} moved ${where}` : 'No files moved';
+  return left ? `${result} · ${left} left as ${left === 1 ? 'it is' : 'they are'}` : result;
+}
+
 export function mountDownloadsReport(host, view, fetchImpl, openFiles) {
   const doc = host.ownerDocument;
   const node = (tag, text, cls) => {
@@ -25,6 +31,16 @@ export function mountDownloadsReport(host, view, fetchImpl, openFiles) {
   ])
     .then(([page, { places }]) => {
       if (!host.isConnected) return;
+      if (page.lastReview) {
+        const line = node('p', downloadResultText(page.lastReview, page.sourceName));
+        if (page.lastReview.undo && page.lastReview.moved) {
+          const undo = node('button', 'Undo in Files', 'btn btn-sm folder-agent-card__secondary');
+          undo.type = 'button';
+          undo.addEventListener('click', () => openFiles(null));
+          line.append(' ', undo);
+        }
+        host.append(line);
+      }
       const rows = askingRows(page.rows);
       if (!rows.length) return;
       const names = rows.slice(0, 6).map(row => row.label);
@@ -60,7 +76,9 @@ export function mountDownloadsReport(host, view, fetchImpl, openFiles) {
         });
         buttons.append(button);
       }
-      host.append(
+      const question = node('div', '');
+      host.prepend(question);
+      question.append(
         node(
           'h4',
           `${rows.length} ${page.reviewed ? 'new' : 'loose'} file${rows.length === 1 ? '' : 's'}`
@@ -75,7 +93,7 @@ export function mountDownloadsReport(host, view, fetchImpl, openFiles) {
         )
       );
       if (rows.length > reviewLimit)
-        host.append(node('p', 'The review takes the first 200 files.'));
+        question.append(node('p', 'The review takes the first 200 files.'));
     })
     .catch(() => {
       host.textContent = 'Could not read Downloads now. Reopen the report to try again.';

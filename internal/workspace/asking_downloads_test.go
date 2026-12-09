@@ -11,11 +11,13 @@ type askingPage struct {
 		Asks          bool   `json:"asks"`
 		MoveSelection string `json:"move_selection"`
 	} `json:"entries"`
-	Reviewed bool `json:"reviewed"`
+	Reviewed   bool            `json:"reviewed"`
+	LastReview *downloadResult `json:"last_review"`
 }
 
 func TestAskingDownloadsUsesListedSelectionsAndSendsNothing(t *testing.T) {
 	f, chat := downloadsFixture(t)
+	f.h.SetOwnDownloads(func(path string) bool { return path == f.root })
 	out, _ := proposalCall(t, f, f.h.ListAskingDownloads, "", nil)
 	var page askingPage
 	decodeAnswer(t, out, &page)
