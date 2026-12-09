@@ -291,7 +291,7 @@ test(`${scenario}: both routes converge on one link and one index`, async ({
         (await request.post(`${base}/agents`, { data: { agent_name: manager } })).ok()
       ).toBeTruthy();
       await page.reload();
-      await team.getByRole('button', { name: 'Assign an agent to Manager' }).click();
+      await team.getByRole('button', { name: 'Use an agent you have for Manager' }).click();
       await assignment.getByLabel('Assign an existing agent').selectOption(manager);
       await assignment.getByRole('button', { name: 'Assign to role' }).click();
       await expect(team.getByText('1 of 1 role filled')).toBeVisible();

@@ -250,6 +250,7 @@ func blankWorkspaceTemplateFor(managerName string) projecttemplates.Template {
 
 func blankWorkspaceDeclaration(managerName, purpose string) projecttemplates.Template {
 	label, prompt := blankManagerRoleLabel, blankWorkspaceManagerPrompt
+	description := blankManagerRoleDescription
 	var appearance *types.AgentAppearance
 	if purpose == documentsPurpose {
 		id := folderagent.PreferredCharacter(folderlook.RootDocuments)
@@ -258,17 +259,19 @@ func blankWorkspaceDeclaration(managerName, purpose string) projecttemplates.Tem
 			appearance.SetCharacter(id, version)
 		}
 		label = "Documents Manager"
+		description = "Helps you find, understand and organize this workspace's documents, and changes none of them without your permission."
 		prompt = "You are this workspace's Documents Manager. Help the person find, understand, and organize documents in this workspace when asked. Work only with this workspace's files, notes, and tickets. Do not scan, index, edit, move, or share files without explicit permission. When discussing organization, distinguish what the first-look report showed from what the person told you. Ask one question at a time. A preference is advice, not permission. Use the Manager’s How I use Documents editor to confirm or correct it, not a second memory entry."
 	}
 	return projecttemplates.Template{
 		ID: blankWorkspaceTemplateID, Name: "Blank workspace", Builtin: true,
 		Agents: []projecttemplates.AgentSpec{{
-			Name:          managerName,
-			Role:          string(types.RoleOrchestrator),
-			SystemPrompt:  prompt,
-			Appearance:    appearance,
-			HostRoleID:    blankManagerRoleID,
-			HostRoleLabel: label,
+			Name:                managerName,
+			Role:                string(types.RoleOrchestrator),
+			SystemPrompt:        prompt,
+			Appearance:          appearance,
+			HostRoleID:          blankManagerRoleID,
+			HostRoleLabel:       label,
+			HostRoleDescription: description,
 		}},
 	}
 }

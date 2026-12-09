@@ -352,6 +352,8 @@ func TestWorkspaceDetailRouteUsesSlugAndBootstrapsUUID(t *testing.T) {
 		`data-workspace-slug="marketing-site"`,
 		`const workspaceId = "` + workspace.ID + `";`,
 		`const workspaceSlug = "marketing-site";`,
+		// The tab carries the workspace's name (workspace-first-run-polish 3.0).
+		`<title>Marketing Site - Ori Agent</title>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("slug detail page omitted %q", want)
@@ -372,6 +374,24 @@ func TestWorkspaceDetailRouteUsesSlugAndBootstrapsUUID(t *testing.T) {
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("GET %s status = %d, want 404", path, rec.Code)
 		}
+	}
+}
+
+// A name is text in the tab title, never markup: the page template escapes it.
+// An empty name keeps the generic title.
+func TestWorkspaceDetailTitleEscapesTheName(t *testing.T) {
+	handler := newRoutesTestHandler(t)
+	workspace := createRouteTestWorkspace(t, handler, `Tom & Jerry's "Mix"`)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/workspaces/"+workspace.Slug, nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("detail status = %d: %s", rec.Code, rec.Body.String())
+	}
+	if want := `<title>Tom &amp; Jerry&#39;s &#34;Mix&#34; - Ori Agent</title>`; !strings.Contains(rec.Body.String(), want) {
+		t.Fatalf("detail page title missing %q", want)
+	}
+	if got := workspaceDetailTitle("   "); got != "Workspace - Ori Agent" {
+		t.Fatalf("empty name title = %q", got)
 	}
 }
 
@@ -524,6 +544,9 @@ func TestWorkspaceDetailOldSlugReturns404AfterRename(t *testing.T) {
 		handler.ServeHTTP(rec, req)
 		if rec.Code != want {
 			t.Errorf("GET %s status = %d, want %d", path, rec.Code, want)
+		}
+		if want == http.StatusOK && !strings.Contains(rec.Body.String(), `<title>After Rename - Ori Agent</title>`) {
+			t.Errorf("GET %s does not carry the new name in its title", path)
 		}
 	}
 }

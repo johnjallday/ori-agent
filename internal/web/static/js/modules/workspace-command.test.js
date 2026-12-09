@@ -3670,9 +3670,18 @@ test('Workspace Details CSS sizes generated portraits for roster, stage, modal, 
     /\.ws-cmd-character\.is-roster\.ws-map-av\s*\{[^}]*width:\s*46px[^}]*height:\s*46px/s
   );
   assert.match(css, /\.ws-cmd-character\.is-stage\.ws-map-av\s*\{[^}]*height:\s*auto/s);
+  // The name is printed beside every one of these faces, so the figure draws
+  // no second, cut-off copy of it (workspace-first-run-polish 2.0).
   assert.match(
     css,
-    /\.ws-cmd-character\.is-stage\.ws-map-av \.ws-map-av-label\s*\{[^}]*font-size:\s*11px/s
+    /\.ws-cmd-character\.ws-map-av \.ws-map-av-label,\s*\.ws-cmd-mrow-av\.ws-map-av \.ws-map-av-label\s*\{\s*display:\s*none;\s*\}/
+  );
+  assert.doesNotMatch(css, /\.ws-cmd-character\.is-(stage|roster)\.ws-map-av \.ws-map-av-label/);
+  // A long Team status wraps in its own column rather than squeezing the name
+  // to one letter per line (seen while a hired manager's look runs).
+  assert.match(
+    css,
+    /\.ws-cmd-team-agent > span:nth-child\(3\)\s*\{[^}]*max-width:\s*45%[^}]*white-space:\s*normal/s
   );
   assert.match(css, /\.ws-cmd-mrow-av\.ws-map-av\s*\{[^}]*min-width:\s*34px/s);
   assert.match(css, /\[data-bs-theme="light"\] \.ws-cmd\s*\{[^}]*--ws-portrait-label-bg:/s);

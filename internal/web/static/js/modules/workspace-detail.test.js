@@ -2919,9 +2919,11 @@ test('the Commander’s faces repaint in the balloon and the chat drawer togethe
   } finally {
     globalThis.window.PersonalAssistantPanel = previousPanel;
   }
-  // Every place that used to retick the balloon for a face now repaints both.
+  // Every place that used to retick the balloon for a face now repaints both,
+  // and so does the agent-profile refresh after a hire
+  // (workspace-first-run-polish 2.0).
   const source = readFileSync(new URL('./workspace-detail.js', import.meta.url), 'utf8');
-  assert.equal(source.match(/this\.repaintCommanderFaces\(\);/g)?.length, 3);
+  assert.equal(source.match(/this\.repaintCommanderFaces\(\);/g)?.length, 4);
   assert.equal(
     source.match(/this\.commanderPresenter\?\.retick\?\.\(\);/g)?.length,
     1,

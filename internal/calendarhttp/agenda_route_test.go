@@ -24,6 +24,42 @@ func TestCapabilities_ReportsMappedOperations(t *testing.T) {
 	}
 }
 
+// workspace-first-run-polish 4.0: every workspace page asks, and most
+// workspaces have no calendar. That answers as a state (200, applicable
+// false), while a calendar workspace whose connector went away, a mapping
+// that is unfinished, or another person's workspace still refuse, and the
+// other calendar routes still refuse a workspace with no calendar.
+func TestCapabilities_AWorkspaceWithNoCalendarIsAStateNotAConflict(t *testing.T) {
+	h, _, _ := newMutableGatewayHandler(t, "local")
+	plain := newCalendarOpsWorkspace("ws-plain")
+	plain.OwnerUserID = "local"
+	h.folders.(*fakeFolderStore).workspaces[plain.ID] = plain
+
+	w := doJSONRequest(t, h.Capabilities, http.MethodGet, "/api/calendar-ops/capabilities?workspace_id=ws-plain", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, body=%s", w.Code, w.Body.String())
+	}
+	resp := decodeSuccess[capabilitiesResponse](t, w)
+	if resp.Applicable || resp.SetupState != string(calendar.SetupConnectorMissing) || resp.CanCreate || resp.WorkspaceID != "ws-plain" {
+		t.Fatalf("no-calendar answer = %+v", resp)
+	}
+
+	ready := decodeSuccess[capabilitiesResponse](t, doJSONRequest(t, h.Capabilities, http.MethodGet, "/api/calendar-ops/capabilities?workspace_id=ws-cal", nil))
+	if !ready.Applicable || ready.SetupState != "" {
+		t.Fatalf("a calendar workspace answers applicable: %+v", ready)
+	}
+
+	// A read that guards a calendar still refuses.
+	if w := doJSONRequest(t, h.Calendars, http.MethodGet, "/api/calendar-ops/calendars?workspace_id=ws-plain", nil); w.Code != http.StatusConflict {
+		t.Fatalf("calendars on a workspace with no calendar = %d, want 409", w.Code)
+	}
+	// A connector that went away is a repair, not "no calendar".
+	h.WithConnectorStatusFn(func(string) connectorStatus { return connectorStatus{} })
+	if w := doJSONRequest(t, h.Capabilities, http.MethodGet, "/api/calendar-ops/capabilities?workspace_id=ws-cal", nil); w.Code != http.StatusConflict {
+		t.Fatalf("a gone connector = %d, want 409: %s", w.Code, w.Body.String())
+	}
+}
+
 func TestCapabilities_DeniesCrossWorkspace(t *testing.T) {
 	h, _, _ := newMutableGatewayHandler(t, "local")
 	w := doJSONRequest(t, h.Capabilities, http.MethodGet, "/api/calendar-ops/capabilities?workspace_id=does-not-exist", nil)

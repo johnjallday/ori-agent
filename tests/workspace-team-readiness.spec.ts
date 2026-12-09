@@ -80,7 +80,9 @@ test('a saved File Curator is explicitly assigned and persisted without duplicat
 
   const role = page.locator('#workspaceRoleRoster .ws-role-row').first();
   await expect(role.locator('.ws-role-tag')).toHaveText('Missing');
-  await role.getByRole('button', { name: 'Assign an agent to File Curator', exact: true }).click();
+  await role
+    .getByRole('button', { name: 'Use an agent you have for File Curator', exact: true })
+    .click();
   const suggestion = page.getByRole('button', {
     name: 'Assign File Curator to File Curator',
     exact: true

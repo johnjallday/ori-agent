@@ -688,6 +688,8 @@ func (s *Server) serveWorkspaces(w http.ResponseWriter, r *http.Request) {
 
 type workspacePageIdentity struct {
 	ID, Slug string
+	// Name is the workspace's name as the page is served, for the tab title.
+	Name string
 	// SongSetup is a Home created by a reviewed in-place conversion: its Map
 	// offers the folder steps, and setting up songs reviews tools, groups and
 	// the shared assistant. It opens like every other Home; its songs are
@@ -720,7 +722,7 @@ func (s *Server) resolveWorkspacePageIdentity(slug string) (workspacePageIdentit
 	if err != nil || ws == nil || ws.ID == "" || ws.FolderSlug == "" {
 		return workspacePageIdentity{}, workspace.ErrWorkspaceSlugNotFound
 	}
-	identity := workspacePageIdentity{ID: ws.ID, Slug: ws.FolderSlug}
+	identity := workspacePageIdentity{ID: ws.ID, Slug: ws.FolderSlug, Name: ws.Name}
 	if state := ws.GetAssistantProgramState(); state != nil && state.HomeProvider != nil && state.HomeProvider.Valid() && state.ConversionReceipt != "" {
 		identity.SongSetup = true
 	}
@@ -1002,6 +1004,17 @@ func (s *Server) serveWorkspacePlan(w http.ResponseWriter, workspaceID, workspac
 	s.renderAndWritePage(w, "workspace-plan", data)
 }
 
+// workspaceDetailTitle is the browser tab's title for a workspace's page,
+// groups and Bases included: its name first, so several open pages can be told
+// apart. The page template escapes it; the page keeps it in step after a rename
+// (workspaceTabTitle in workspace-detail.js).
+func workspaceDetailTitle(name string) string {
+	if name = strings.TrimSpace(name); name == "" {
+		return "Workspace - Ori Agent"
+	}
+	return name + " - Ori Agent"
+}
+
 // serveWorkspaceDetail renders the workspace detail page for every workspace
 // kind. Groups render the same page as concrete workspaces; the page itself
 // shows group-specific UI (header badge, Members panel) based on the loaded
@@ -1009,7 +1022,7 @@ func (s *Server) serveWorkspacePlan(w http.ResponseWriter, workspaceID, workspac
 func (s *Server) serveWorkspaceDetail(w http.ResponseWriter, r *http.Request, identity workspacePageIdentity) {
 	workspaceID, workspaceSlug := identity.ID, identity.Slug
 	data := s.prepareBasePageData("workspaces")
-	data.Title = "Workspace - Ori Agent"
+	data.Title = workspaceDetailTitle(identity.Name)
 	data.BrandText = "Ori Agent"
 	data.Extra["WorkspaceID"] = workspaceID
 	data.Extra["WorkspaceSlug"] = workspaceSlug

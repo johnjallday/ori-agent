@@ -168,6 +168,19 @@ func TestComposerLink_SelectRefusalsAndAvailability(t *testing.T) {
 	if !strings.Contains(recorder.Body.String(), `"available":true`) {
 		t.Fatalf("wired availability: %s", recorder.Body.String())
 	}
+	// No assistant hired yet (workspace-first-run-polish 4.0): every page asks,
+	// so the answer is a plain no, never a 409. Selecting a link still refuses.
+	ready := f.context.State
+	f.context.State = "not_hired"
+	recorder = httptest.NewRecorder()
+	f.handler.LinkAvailabilityHandler(recorder, request)
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"available":false`) {
+		t.Fatalf("availability with no assistant: %d %s", recorder.Code, recorder.Body.String())
+	}
+	if status, body := postJSON(t, f.handler.SelectLinkContextHandler, "/x", map[string]any{"url": "https://example.com"}); status != http.StatusConflict || body["error"] != "assistant_not_ready" {
+		t.Fatalf("select with no assistant: %d %v", status, body)
+	}
+	f.context.State = ready
 	links.err = linkcontext.ErrURLUnsafe
 	status, body := postJSON(t, f.handler.SelectLinkContextHandler, "/x", map[string]any{"url": "http://127.0.0.1/"})
 	if status != http.StatusUnprocessableEntity || body["code"] != "link" || !strings.Contains(body["error"].(string), "Only public http or https links") {

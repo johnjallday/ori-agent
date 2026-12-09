@@ -188,6 +188,60 @@ test('unavailable, no-fit and stale advice keep manual Assign/Create actions', (
   }
 });
 
+// workspace-first-run-polish 1.0: the host's own hire button already offers
+// one role's Create, so that row keeps only the quieter reuse; every other
+// open row keeps both of its actions.
+test('a role the host offers beside the roster keeps only "Use an agent you have…"', () => {
+  const document = { createElement: tag => new AdviceNode(tag) };
+  const api = load(document);
+  const all = node => [node, ...node.children.flatMap(all)];
+  const draw = offeredRoleId => {
+    const container = new AdviceNode('section');
+    const calls = [];
+    api.render(
+      container,
+      {
+        roles: [
+          role({ role_id: 'manager', label: 'Manager', primary: true }),
+          role({ role_id: 'mixer', label: 'Mixer', required: false })
+        ]
+      },
+      {
+        offeredRoleId,
+        onAssign: id => calls.push(['assign', id]),
+        onRequestCreate: id => calls.push(['create', id])
+      }
+    );
+    const rows = all(container).filter(node => node.tag === 'li');
+    const buttons = row =>
+      all(row)
+        .filter(node => node.tag === 'button')
+        .map(button => [button.textContent, button.attributes['aria-label']]);
+    return { rows, buttons, calls };
+  };
+
+  const offered = draw('manager');
+  assert.deepEqual(offered.buttons(offered.rows[0]), [
+    ['Use an agent you have…', 'Use an agent you have for Manager']
+  ]);
+  assert.deepEqual(offered.buttons(offered.rows[1]), [
+    ['Create', 'Create an agent for Mixer'],
+    ['Use an agent you have…', 'Use an agent you have for Mixer']
+  ]);
+  all(offered.rows[0])
+    .find(node => node.tag === 'button')
+    .click();
+  assert.deepEqual(offered.calls, [['assign', 'manager']]);
+
+  // Without an offer beside it (the Create Workspace Team step, a team with
+  // agents) every open row keeps both actions, worded the same.
+  const plain = draw('');
+  assert.deepEqual(plain.buttons(plain.rows[0]), [
+    ['Create', 'Create an agent for Manager'],
+    ['Use an agent you have…', 'Use an agent you have for Manager']
+  ]);
+});
+
 test('unconfigured choices are disabled without claiming the role is filled', () => {
   const { buttons, calls, container } = adviceDOM('recommended', false);
   const button = buttons.find(item => item.textContent === 'Use recommended');

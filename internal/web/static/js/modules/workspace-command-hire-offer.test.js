@@ -70,20 +70,128 @@ test('empty roster with an open blueprint role names that role and opens its Cre
     ]
   });
 
-  for (const html of [view.renderGarrison(), view.renderMapAgentUnits([])]) {
-    assert.match(html, /No one works here yet\./);
-    assert.doesNotMatch(html, /Hire someone for this workspace\.|<span><\/span>/);
-    assert.doesNotMatch(html, /No agents/);
-    // The required role sorts first, as the roster lists it.
-    assert.deepEqual(hireButton(html), {
-      label: 'Hire for Development Assistant',
-      roleId: 'dev-assistant'
-    });
-  }
+  // The Map has no roster beside it: it offers the first open role.
+  const map = view.renderMapAgentUnits([]);
+  assert.match(map, /No one works here yet\./);
+  assert.doesNotMatch(map, /Hire someone for this workspace\.|<span><\/span>/);
+  assert.doesNotMatch(map, /No agents/);
+  // The required role sorts first, as the roster lists it.
+  assert.deepEqual(hireButton(map), {
+    label: 'Hire for Development Assistant',
+    roleId: 'dev-assistant'
+  });
+
+  // Manage team draws the roster beside the offer. With two open roles each
+  // row carries its own two actions, so no button there repeats one of them
+  // (workspace-first-run-polish 1.0).
+  const garrison = view.renderGarrison();
+  assert.match(garrison, /No one works here yet\./);
+  assert.doesNotMatch(garrison, /data-cmd-add-agent/);
+  assert.equal(view.rosterHireOffer(), null);
 
   view.requestHire('dev-assistant');
   assert.deepEqual(calls.roleCreate, [{ roleId: 'dev-assistant', label: 'Development Assistant' }]);
   assert.equal(calls.addAgent, 0);
+});
+
+// workspace-first-run-polish 1.0: one open role beside the roster gets one
+// primary hire button, marked so the roster's row for it drops its Create.
+test('beside the roster, the only open role gets the one primary hire button', () => {
+  const { view, calls } = makeView({
+    roles: [role({ role_id: 'manager', label: 'Manager' })]
+  });
+  for (const html of [view.renderGarrison(), view.emptyRosterHireHTML({ besideRoster: true })]) {
+    assert.deepEqual(hireButton(html), { label: 'Hire a manager', roleId: 'manager' });
+    assert.match(html, /class="ws-cmd-agent-action is-primary" data-cmd-add-agent/);
+    assert.match(html, /data-cmd-roster-offer/);
+  }
+  // Elsewhere (the Map) the button is not the roster's stand-in.
+  assert.doesNotMatch(view.renderMapAgentUnits([]), /data-cmd-roster-offer/);
+  view.requestHire('manager');
+  assert.deepEqual(calls.roleCreate, [{ roleId: 'manager', label: 'Manager' }]);
+
+  // A role the person cannot fill from here is no repeat: the plain Add Agent
+  // stays, unmarked.
+  const locked = makeView({ roles: [role({ read_only: true })] }).view;
+  const html = locked.emptyRosterHireHTML({ besideRoster: true });
+  assert.deepEqual(hireButton(html), { label: 'Hire an agent', roleId: '' });
+  assert.doesNotMatch(html, /data-cmd-roster-offer/);
+});
+
+test('the roster is told which row the hire button stands for', () => {
+  const { view } = makeView({ roles: [role({ role_id: 'manager', label: 'Manager' })] });
+  const rendered = [];
+  const offerButton = { getAttribute: name => (name === 'data-cmd-hire-role' ? 'manager' : null) };
+  const host = {
+    hidden: true,
+    parentElement: {
+      querySelector: selector => (selector === '[data-cmd-roster-offer]' ? offerButton : null)
+    },
+    replaceChildren() {}
+  };
+  view.container = { querySelector: () => host };
+  const original = globalThis.window.WorkspaceRoleRoster;
+  globalThis.window.WorkspaceRoleRoster = {
+    ...original,
+    render: (_host, _roster, options) => rendered.push(options.offeredRoleId)
+  };
+  try {
+    view.mountRoleRoster();
+    host.parentElement.querySelector = () => null;
+    view.mountRoleRoster();
+  } finally {
+    globalThis.window.WorkspaceRoleRoster = original;
+  }
+  assert.deepEqual(rendered, ['manager', '']);
+});
+
+test('Overview offers Link a folder only while no folder of the person is linked', () => {
+  const { view } = makeView({ roles: [role()] });
+  view.isPersonalHQ = () => false;
+  view.getWorkspaceProjectPath = () => '';
+  const own = { id: 'own', name: 'music-production', internal: true };
+  Object.assign(view.page, {
+    directoriesLoaded: true,
+    directories: [own],
+    showLinkFolderDialog: () => {}
+  });
+  assert.match(view.firstFolderHTML(), /data-cmd-first-folder>Link a folder<\/button>/);
+
+  // A linked folder, even one that went missing, ends the offer.
+  view.page.directories = [own, { id: 'l1', name: 'Ori Music Demo' }];
+  assert.equal(view.firstFolderHTML(), '');
+  view.page.directories = [own, { id: 'l1', name: 'Gone', missing: true }];
+  assert.equal(view.firstFolderHTML(), '');
+
+  // Unread, failed, the HQ, a page without the link dialog, or a project path:
+  // nothing is offered.
+  view.page.directories = [own];
+  for (const change of [
+    () => (view.page.directoriesLoaded = false),
+    () => (view.page.directoriesLoadFailed = true),
+    () => (view.isPersonalHQ = () => true),
+    () => delete view.page.showLinkFolderDialog,
+    () => (view.getWorkspaceProjectPath = () => '/Users/me/Song')
+  ]) {
+    const saved = {
+      page: { ...view.page },
+      hq: view.isPersonalHQ,
+      path: view.getWorkspaceProjectPath
+    };
+    change();
+    assert.equal(view.firstFolderHTML(), '');
+    view.page = saved.page;
+    view.isPersonalHQ = saved.hq;
+    view.getWorkspaceProjectPath = saved.path;
+  }
+  assert.notEqual(view.firstFolderHTML(), '');
+
+  // The entry opens the Files tab's own dialog and asks for nothing more.
+  const opened = [];
+  view.page.showLinkFolderDialog = options => opened.push(Object.keys(options));
+  view.render = () => {};
+  view.openFirstFolderLink();
+  assert.deepEqual(opened, [['onLinked']]);
 });
 
 test('empty roster skips filled, read-only and stale roles when choosing the offer', () => {
@@ -183,6 +291,30 @@ test('filling a role re-reads the workspace so the hired agent replaces the offe
   }
   assert.deepEqual(steps, ['loadWorkspace', 'render']);
   assert.equal(view.firstOpenRole(), null);
+});
+
+// workspace-first-run-polish 2.0: the face comes from the saved agent, so a
+// hire or an assignment re-reads the agent profiles after the workspace.
+test('filling a role re-reads the agent profiles the face is drawn from', async () => {
+  for (const mode of ['create', 'assign']) {
+    const { view } = makeView({ roles: [role()] });
+    const steps = [];
+    view.page.loadWorkspace = async () => steps.push('loadWorkspace');
+    view.page.refreshAgentProfiles = async () => steps.push('refreshAgentProfiles');
+    view.workspaceId = () => 'workspace-1';
+    view.mountRoleRoster = () => {};
+    view.announceRoleChange = () => {};
+    view.ensureGroupTemplateStatus = () => {};
+    view.render = () => steps.push('render');
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => ({ ok: true, json: async () => ({ roles: { roles: [] } }) });
+    try {
+      await view.fillRole('dev-assistant', { mode, name: 'Ada' });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    assert.deepEqual(steps, ['loadWorkspace', 'refreshAgentProfiles', 'render'], mode);
+  }
 });
 
 // hire-starts-look PRD 1, 4: the Map's empty roster, its lead node and the

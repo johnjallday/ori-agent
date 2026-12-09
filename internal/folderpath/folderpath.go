@@ -38,6 +38,13 @@ func (e *Error) Error() string { return e.Message }
 
 func refuse(message string) error { return &Error{Message: message} }
 
+// MissingFolderMessage is the refusal for a typed path with no folder at it.
+// It names the full path Ori looked at. A linked folder that later went
+// missing keeps File Janitor's own "no longer exists".
+func MissingFolderMessage(path string) string {
+	return "There is no folder at " + filepath.Clean(path) + ". Check the path and try again."
+}
+
 // Message returns the sentence to show for err: a refusal's own message, or a
 // plain fallback for anything else.
 func Message(err error) string {
@@ -104,6 +111,12 @@ func Check(raw string, guards filejanitor.RootGuards) (Checked, error) {
 	root, err := filejanitor.ValidateRoot(path, guards)
 	if err != nil {
 		var setupErr *filejanitor.SetupError
+		if errors.As(err, &setupErr) && setupErr.Code == filejanitor.CodeRootMissing {
+			// File Janitor's "no longer exists" is about a folder that was there;
+			// this one was just typed. Name the path Ori looked at, after any `~`
+			// was expanded with this server's home, so a wrong home shows.
+			return Checked{}, refuse(MissingFolderMessage(path))
+		}
 		if errors.As(err, &setupErr) && setupErr.Message != "" {
 			return Checked{}, refuse(setupErr.Message)
 		}

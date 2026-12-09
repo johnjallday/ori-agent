@@ -243,6 +243,16 @@ const TASK_ASSIST_TRAVEL_SPECIALISTS = Object.freeze({
   })
 });
 
+/**
+ * The browser tab's title for a workspace's page (groups and Bases too): its
+ * name first, so several open pages can be told apart. The server draws the
+ * same words (workspaceDetailTitle in internal/server/server.go).
+ */
+export function workspaceTabTitle(name) {
+  const trimmed = String(name ?? '').trim();
+  return `${trimmed || 'Workspace'} - Ori Agent`;
+}
+
 export class WorkspaceDetailPage {
   constructor(workspaceId, workspaceSlug = '', options = {}) {
     this.workspaceId = workspaceId;
@@ -561,7 +571,7 @@ export class WorkspaceDetailPage {
       // The Manager may have been removed in another tab. A fresh roster
       // sends this page back to setup rather than trusting the old role.
       this.listenToPage(document, 'visibilitychange', () => {
-        if (!document.hidden) void window.workspaceCommand?.loadRoleRoster(true);
+        if (!document.hidden) void this.rereadTeamOnReturn();
       });
     }
     this.watchCharacterCatalog();
@@ -2935,6 +2945,7 @@ export class WorkspaceDetailPage {
       if (!this.isResourceRequestCurrent(request)) return;
       // Keep the opt-in Command view in sync once data is loaded/refreshed.
       window.workspaceCommand?.refresh();
+      void this.loadMissingAgentProfiles();
     } catch (error) {
       if (!this.isResourceRequestCurrent(request)) return;
       console.error('Failed to load workspace:', error);
@@ -3056,6 +3067,8 @@ export class WorkspaceDetailPage {
     if (this.elements.workspaceName) {
       this.elements.workspaceName.textContent = this.workspace.name || 'Unnamed Workspace';
     }
+    // The server drew the name it had; a rename here changes it at once.
+    if (typeof document !== 'undefined') document.title = workspaceTabTitle(this.workspace.name);
     window.hubSupportChat?.setSubtitle?.(this.workspace.name || '');
     if (this.elements.workspaceDescription) {
       if (this.workspace.description) {
@@ -13584,6 +13597,61 @@ export class WorkspaceDetailPage {
     window.workspaceCommand?.refresh();
     // The balloon and the chat drawer show the face its card does, once the profile is here.
     this.repaintCommanderFaces();
+  }
+
+  // A face is drawn from the agent's saved profile: the workspace's own copy,
+  // which wins, or the agent catalog. Both are read once as the page loads,
+  // so an agent hired or assigned since (here or in another tab) has no
+  // profile and would draw the name-only figure until a reload. A hire calls
+  // this directly; any later workspace read asks for the names it has never
+  // tried, once each, so an agent that really has no profile costs no loop.
+  refreshAgentProfiles() {
+    if (this._destroyed) return Promise.resolve();
+    // Callers at the same moment (a hire, and the workspace read it causes)
+    // share one read.
+    this._agentProfilesRefresh ||= (async () => {
+      try {
+        await Promise.all([this.loadAgentCatalog(true), this.loadWorkspaceAgentSnapshots()]);
+        if (this._destroyed) return;
+        this.renderAgentGroups();
+        this.repaintCommanderFaces();
+        window.workspaceCommand?.refresh();
+      } finally {
+        this._agentProfilesRefresh = null;
+      }
+    })();
+    return this._agentProfilesRefresh;
+  }
+
+  async loadMissingAgentProfiles() {
+    // Until the first catalog read settles, init() is about to read both.
+    if (this._destroyed || !this.agentCatalogLoaded || this.agentCatalogLoadFailed) return false;
+    this._profileReadsTried ||= new Set();
+    const missing = this.getWorkspaceAgentNames().filter(name => {
+      const key = this.normalizeAgentName(name);
+      return !this.getAgentProfile(name) && !this._profileReadsTried.has(key);
+    });
+    if (!missing.length) return false;
+    missing.forEach(name => this._profileReadsTried.add(this.normalizeAgentName(name)));
+    await this.refreshAgentProfiles();
+    return true;
+  }
+
+  // A tab shown again re-reads the roster (the Manager may have changed in
+  // another tab). When its holders changed, the team and their faces are read
+  // again too, so this tab shows who now works here as they look elsewhere.
+  async rereadTeamOnReturn() {
+    const command = window.workspaceCommand;
+    if (!command?.loadRoleRoster) return;
+    const holders = roster =>
+      (roster?.roles || []).map(role => `${role.role_id}:${role.agent?.name || ''}`).join('|');
+    const before = holders(command.roleRoster);
+    const after = holders(await command.loadRoleRoster(true));
+    if (this._destroyed || before === after) return;
+    command.mountRoleRoster?.();
+    await this.loadWorkspace();
+    // An agent this tab already knew may look different now.
+    await this.refreshAgentProfiles();
   }
 
   hasWorkspaceAgentSnapshot(agentName) {

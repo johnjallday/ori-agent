@@ -2479,91 +2479,42 @@ export class WorkspaceCommandView {
     }, 300);
   }
 
-  // ---------- Unstaffed guidance ----------
+  // ---------- A first folder ----------
   //
-  // A workspace whose primary role is empty explains itself in one sentence
-  // and one click, instead of being a page whose controls quietly do nothing.
+  // An empty team is asked about once, in Team. A workspace with no folder of
+  // the person's own is offered one here, until one is linked. It is the
+  // Files tab's own door: the same dialog, granting the same access, and it
+  // asks for no look of its own.
 
-  // The banner is informational: it never traps focus and never blocks
-  // navigation (FR48). Dismissal is remembered per workspace (FR44), and it
-  // returns if the workspace goes back to having nobody in it at all (FR45).
-  unstaffedBannerState() {
-    const roster = this.roleRoster;
-    if (!roster || !roster.total_count) return null;
-    const primary = (roster.roles || []).find(role => role.primary && !role.read_only);
-    if (!primary || primary.state === 'filled') return null;
-    return {
-      roleId: primary.role_id,
-      // Zero filled roles is a stronger state than "the primary is empty":
-      // nothing in this workspace can act at all.
-      emptyEntirely: roster.filled_count === 0
-    };
+  // True while Overview offers Link a folder: the folders have been read, the
+  // page has the link dialog Files opens, and nothing but the workspace's own
+  // folder is there. A missing link still counts as linked (Files offers
+  // Relink for it), and an unread or failed read offers nothing.
+  firstFolderOffered() {
+    const page = this.page;
+    if (!page?.directoriesLoaded || page.directoriesLoadFailed) return false;
+    if (this.isPersonalHQ() || typeof page.showLinkFolderDialog !== 'function') return false;
+    if (this.getWorkspaceProjectPath()) return false;
+    const dirs = Array.isArray(page.directories) ? page.directories : [];
+    return !dirs.some(dir => dir && !dir.internal);
   }
 
-  unstaffedDismissKey() {
-    return 'ori:unstaffed-dismissed:' + this.workspaceId();
-  }
-
-  unstaffedBannerDismissed(state) {
-    // A dismissal only silences the workspace it was made in, and only while
-    // it still has someone in it. Returning to zero filled roles is a new
-    // situation, so the banner speaks again.
-    if (state.emptyEntirely && this.unstaffedWasStaffed) return false;
-    try {
-      return window.localStorage.getItem(this.unstaffedDismissKey()) === '1';
-    } catch (err) {
-      return false;
-    }
-  }
-
-  dismissUnstaffedBanner() {
-    try {
-      window.localStorage.setItem(this.unstaffedDismissKey(), '1');
-    } catch (err) {
-      /* a browser that refuses storage simply shows the banner again */
-    }
-    this.render();
-  }
-
-  bindUnstaffedBanner() {
-    const host = this.container;
-    if (!host) return;
-    host.querySelector('[data-cmd-dismiss-unstaffed]')?.addEventListener('click', () => {
-      this.dismissUnstaffedBanner();
-    });
-    host.querySelector('[data-cmd-fill-primary]')?.addEventListener('click', () => {
-      const state = this.unstaffedBannerState();
-      if (!state) return;
-      // The banner's job is to get the user to the primary role. It opens the
-      // same Create modal that role's own button does, rather than becoming a
-      // second place to staff from.
-      const row = (window.WorkspaceRoleRoster?.rowsFrom(this.roleRoster) || []).find(
-        item => item.roleId === state.roleId
-      );
-      const roster = host.querySelector('[data-cmd-role-roster]');
-      roster?.scrollIntoView({ block: 'nearest' });
-      if (row) this.openRoleCreateModal(state.roleId, row);
-    });
-  }
-
-  renderUnstaffedBanner() {
-    const state = this.unstaffedBannerState();
-    if (!state || this.unstaffedBannerDismissed(state)) return '';
+  firstFolderHTML() {
+    if (!this.firstFolderOffered()) return '';
     return (
-      '<section class="ws-cmd-unstaffed" aria-label="Workspace staffing">' +
-      '<p class="ws-cmd-unstaffed-copy">' +
-      'This workspace has no agent yet — fill the primary role to start working.' +
-      '</p>' +
-      '<div class="ws-cmd-unstaffed-actions">' +
-      '<button type="button" class="ws-cmd-agent-action' +
-      this.secondaryActionClass() +
-      '" data-cmd-fill-primary>' +
-      'Fill the primary role</button>' +
-      '<button type="button" class="ws-cmd-icon-btn" data-cmd-dismiss-unstaffed' +
-      ' aria-label="Dismiss this message">×</button>' +
-      '</div>' +
+      '<section class="ws-cmd-first-folder" aria-label="Folders">' +
+      '<p class="ws-cmd-first-folder-copy">Link a folder to work with files where they already are.</p>' +
+      '<button type="button" class="ws-cmd-agent-action" data-cmd-first-folder>Link a folder</button>' +
       '</section>'
     );
+  }
+
+  openFirstFolderLink() {
+    this.page?.showLinkFolderDialog?.({
+      // The page has read the folder back by now: Overview drops this entry
+      // and Team names the folder.
+      onLinked: () => this.render()
+    });
   }
 
   // The goal text leads the card (workspace-goal-suggestions FR8): it is the
@@ -3639,7 +3590,6 @@ export class WorkspaceCommandView {
       }
     }
     this.bindLoadoutAddModal();
-    this.bindUnstaffedBanner();
     this.bindGroupTemplateStatus();
     // Filled after innerHTML, never serialized into it: the roster is real DOM
     // with bound listeners and this container is rebuilt on every render.
@@ -6860,9 +6810,6 @@ export class WorkspaceCommandView {
         this.roleRoster = data?.roles || null;
         this.roleRosterFor = workspaceId;
         if (this.active && this.roleRoster?.manager_setup_required) window.location.reload();
-        // Remembered so a workspace that HAD someone and now has nobody gets
-        // the banner back even after it was dismissed (FR45).
-        if (this.roleRoster?.filled_count > 0) this.unstaffedWasStaffed = true;
       } catch (err) {
         this.roleRoster = null;
       } finally {
@@ -6885,8 +6832,12 @@ export class WorkspaceCommandView {
       return;
     }
     host.hidden = false;
+    // The empty team's hire button in the same card already offers this
+    // role's Create; the row keeps only "Use an agent you have…".
+    const offered = host.parentElement?.querySelector?.('[data-cmd-roster-offer]');
     component.render(host, roster, {
       title: 'Roles',
+      offeredRoleId: offered?.getAttribute('data-cmd-hire-role') || '',
       groupWorkspaceHref: roster.group_workspace_id
         ? '/workspaces/' + encodeURIComponent(roster.group_workspace_id)
         : '',
@@ -7171,6 +7122,10 @@ export class WorkspaceCommandView {
       // The agents live on the workspace record, so it is the record that is
       // re-read.
       await this.page?.loadWorkspace?.();
+      // The face is drawn from the saved agent, never from what the dialog had
+      // selected: with no appearance sent, the server chose the character.
+      // The tile, the Commander balloon and the Map draw it without a reload.
+      await this.page?.refreshAgentProfiles?.();
       // Which folders have had no look comes with the folders' own read: a
       // hire changes it (hire_look gives way to look_around), so it is read
       // again rather than left saying what a hire would do.
@@ -7310,15 +7265,24 @@ export class WorkspaceCommandView {
 
   // The roster's own order (required roles first), skipping a role the user
   // cannot fill from here — the same rows the roster offers Create on.
-  firstOpenRole() {
+  openRoles() {
     const component = typeof window === 'undefined' ? null : window.WorkspaceRoleRoster;
-    if (!component || !this.roleRoster) return null;
-    return (
-      component
-        .rowsFrom(this.roleRoster)
-        .find(row => row.state !== 'filled' && !row.readOnly && !row.needsClear && row.label) ||
-      null
-    );
+    if (!component || !this.roleRoster) return [];
+    return component
+      .rowsFrom(this.roleRoster)
+      .filter(row => row.state !== 'filled' && !row.readOnly && !row.needsClear && row.label);
+  }
+
+  firstOpenRole() {
+    return this.openRoles()[0] || null;
+  }
+
+  // Beside the roster, the empty team's one button is the hire of its only
+  // open role, and that row then leaves out its own Create. Several open
+  // roles are listed once, each row with its own two actions, so no button
+  // there repeats one of them: null.
+  rosterHireOffer() {
+    return this.openRoles().length > 1 ? null : this.hireOffer();
   }
 
   hireOffer() {
@@ -7428,22 +7392,32 @@ export class WorkspaceCommandView {
     return line ? `${heading} ${line}` : heading;
   }
 
-  emptyRosterHireHTML() {
-    const offer = this.hireOffer();
+  // `besideRoster` is the Team card and Manage team, where the roster is
+  // drawn next to this offer: see rosterHireOffer. The button is marked so
+  // the roster knows which row it stands for.
+  emptyRosterHireHTML({ besideRoster = false } = {}) {
+    const offer = besideRoster ? this.rosterHireOffer() : this.hireOffer();
     const words = this.emptyRosterWords();
+    const shared = this.sharedAssistantOfferHTML('ws-cmd-agent-action is-primary');
+    // Beside the roster it stands in for the row's own Create, so it keeps
+    // that button's weight, unless the Home's assistant is the first offer.
+    const tone = besideRoster ? (shared ? '' : ' is-primary') : this.secondaryActionClass();
     return (
       '<strong>' +
       escapeHtml(words.heading) +
       '</strong>' +
       (words.line ? '<span>' + escapeHtml(words.line) + '</span>' : '') +
-      this.sharedAssistantOfferHTML('ws-cmd-agent-action is-primary') +
-      '<button type="button" class="ws-cmd-agent-action' +
-      this.secondaryActionClass() +
-      '" data-cmd-add-agent' +
-      (offer.roleId ? ' data-cmd-hire-role="' + escapeHtml(offer.roleId) + '"' : '') +
-      '>' +
-      escapeHtml(offer.label) +
-      '</button>'
+      shared +
+      (offer
+        ? '<button type="button" class="ws-cmd-agent-action' +
+          tone +
+          '" data-cmd-add-agent' +
+          (offer.roleId ? ' data-cmd-hire-role="' + escapeHtml(offer.roleId) + '"' : '') +
+          (besideRoster && offer.roleId ? ' data-cmd-roster-offer' : '') +
+          '>' +
+          escapeHtml(offer.label) +
+          '</button>'
+        : '')
     );
   }
 
@@ -7456,7 +7430,7 @@ export class WorkspaceCommandView {
       return (
         this.roleRosterHostHTML() +
         '<div class="ws-cmd-deck-empty"><div class="ws-cmd-deck-empty-glyph">◇</div>' +
-        this.emptyRosterHireHTML() +
+        this.emptyRosterHireHTML({ besideRoster: true }) +
         '</div>'
       );
     }

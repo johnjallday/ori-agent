@@ -615,7 +615,7 @@ test('stock authoring: preview, duplicate, edit and create preserve custom and e
     await expect(page.locator('#folderGoalInput')).toHaveValue(override);
     await page.locator('#wizardNextBtn').click();
     await page
-      .getByRole('button', { name: 'Assign an agent to Development Assistant', exact: true })
+      .getByRole('button', { name: 'Use an agent you have for Development Assistant', exact: true })
       .click();
     await page.locator(`[data-existing-agent-add="${LEAD_AGENT}"]`).click();
     await page.locator('#wizardNextBtn').click();
@@ -756,7 +756,7 @@ for (const theme of ['light', 'dark'] as const) {
       await expect(page.locator('#folderGoalInput')).toHaveValue(goal);
       await page.locator('#wizardNextBtn').press('Enter');
       await page
-        .getByRole('button', { name: 'Assign an agent to Writing Coach', exact: true })
+        .getByRole('button', { name: 'Use an agent you have for Writing Coach', exact: true })
         .click();
       await page.locator(`[data-existing-agent-add="${LEAD_AGENT}"]`).click();
       await page.locator('#wizardNextBtn').press('Enter');

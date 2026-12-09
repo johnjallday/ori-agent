@@ -9160,7 +9160,7 @@ const sessionManager = {
     const existing = api.findSavedAgent(draft, name);
     if (existing) {
       if (error) {
-        error.textContent = `You already have a saved agent named “${existing.name}”. Rename this one, or cancel and use Assign… to attach the agent you have.`;
+        error.textContent = `You already have a saved agent named “${existing.name}”. Rename this one, or cancel and choose Use an agent you have… to attach it.`;
         error.hidden = false;
       }
       form.focus('name');
@@ -9578,7 +9578,7 @@ const sessionManager = {
     const existing = api?.findSavedAgent?.(this.ensureWorkspaceTeamDraft(), name);
     if (existing) {
       return refuse(
-        `You already have a saved agent named “${existing.name}”. Rename this one, or cancel and use Assign… to attach the agent you have.`
+        `You already have a saved agent named “${existing.name}”. Rename this one, or cancel and choose Use an agent you have… to attach it.`
       );
     }
     const duplicate = creator.fillNameProblem(this, operation.roleId, name);

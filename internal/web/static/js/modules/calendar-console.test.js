@@ -778,6 +778,36 @@ test('openCalendarTab shows the setup-incomplete error state when capabilities f
   assert.match(body.textContent, /calendar connector/i);
 });
 
+// workspace-first-run-polish 4.0: a workspace with no calendar at all answers
+// applicable:false instead of a 409. The console stays dormant (no chip, no
+// calendars read) and, opened anyway, still names the missing connector.
+test('a workspace with no calendar is a state: no chip, no calendars read, and the open pane says why', async () => {
+  const doc = setup();
+  const seen = [];
+  globalThis.fetch = async url => {
+    seen.push(String(url));
+    return {
+      ok: true,
+      json: async () => ({
+        workspace_id: 'ws-plain',
+        applicable: false,
+        setup_state: 'connector_missing',
+        mapped_operations: []
+      })
+    };
+  };
+  await mod.init('ws-plain');
+  await new Promise(r => setTimeout(r, 0));
+
+  assert.deepEqual(seen, ['/api/calendar-ops/capabilities?workspace_id=ws-plain']);
+  assert.equal(doc.getElementById('calendarConsoleChip').hidden, true);
+  mod.openCalendarTab();
+  assert.match(
+    doc.getElementById('calendarConsoleBody').textContent,
+    /No calendar connector is configured yet/
+  );
+});
+
 test('openCalendarTab re-renders the ready agenda when capabilities already succeeded', async () => {
   const doc = setup();
   mockFetchJSON({ display_time_zone: 'UTC' }, true);

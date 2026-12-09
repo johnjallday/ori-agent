@@ -495,6 +495,11 @@ type SecondBrainAcceptInput struct {
 // Status reads the record and Obsidian's vault list.
 func (s *SecondBrainService) Status(ctx context.Context, userID string) (SecondBrainView, error) {
 	doc, err := s.read(ctx, userID)
+	if errors.Is(err, ErrNotFound) {
+		// No assistant hired yet: an ordinary state for a page that asks, as
+		// ConnectionStatus already says. Every write still refuses then.
+		return SecondBrainView{Status: SecondBrainNotConnected, SetupRequired: "assistant"}, nil
+	}
 	if errors.Is(err, ErrNeedsHQ) {
 		// Before Personal HQ exists nothing can be connected, but the Build My
 		// HQ review still shows where notes would go and what they would start

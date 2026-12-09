@@ -319,7 +319,13 @@ test('collection → guided catalog → reviewed REAPER install → exact song �
   await expect(modeWizard).toBeHidden({ timeout: 30_000 });
   await expect(page.getByText('Project-file work is available')).toBeVisible();
   await shot(page, 'onb-12b-file-only-chosen');
-  await page.getByRole('button', { name: 'Fill the primary role' }).click();
+  // The empty team's one hire button, or the role row's own Create when
+  // several roles are open (workspace-first-run-polish).
+  await page
+    .locator('.ws-cmd-team')
+    .getByRole('button', { name: /^(Hire |Create an agent for )/ })
+    .first()
+    .click();
   const roleForm = page.locator('#addAgentModal');
   await expect(roleForm).toBeVisible({ timeout: 30_000 });
   await shot(page, 'onb-13-team-form-after-mode');

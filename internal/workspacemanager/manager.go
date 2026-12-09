@@ -25,6 +25,10 @@ const (
 	RoleID = "manager"
 	// RoleLabel names that role wherever a roster shows it.
 	RoleLabel = "Manager"
+	// RoleDescription is that role's line in a roster and in the hire
+	// dialog. It is written for the person choosing who fills the role; the
+	// agent's own instructions are Prompt, which speaks to the agent.
+	RoleDescription = "Helps you work out what this workspace is for and starts on the work you ask for, using only this workspace's files, notes and tickets."
 
 	// MaxNameLength matches the reviewed-override name limit, so a proposed
 	// name is always one the review form accepts back unchanged.

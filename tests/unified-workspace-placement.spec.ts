@@ -119,7 +119,7 @@ test.describe('ordinary blueprint review with a local catalog-only model fixture
     }
     await page
       .locator('#workspaceRoleRoster')
-      .getByRole('button', { name: 'Assign an agent to Source Scout', exact: true })
+      .getByRole('button', { name: 'Use an agent you have for Source Scout', exact: true })
       .click();
     await page
       .getByRole('button', { name: `Assign ${savedName} to Source Scout`, exact: true })

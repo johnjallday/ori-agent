@@ -487,21 +487,32 @@ func writeConversationError(w http.ResponseWriter, status int, code, message str
 // readScope resolves the conversation scope for a read, writing the refusal
 // when there is none. Reads use the same relationship check as sends.
 func (h *HomeAssistantAskHandler) readScope(w http.ResponseWriter, r *http.Request) (personalAssistantConversationScope, bool) {
-	if h.Conversations == nil {
-		writeConversationError(w, http.StatusServiceUnavailable, PersonalAssistantConversationUnavailable, "Conversation history is unavailable in this build.")
-		return personalAssistantConversationScope{}, false
-	}
-	workContext, err := h.resolvePersonalAssistantContext(r.Context())
-	if err != nil {
-		writeConversationError(w, http.StatusServiceUnavailable, PersonalAssistantConversationUnavailable, "Your personal assistant state is unavailable right now.")
-		return personalAssistantConversationScope{}, false
-	}
-	scope, ok := conversationScope(workContext)
+	scope, ready, ok := h.assistantReadScope(w, r)
 	if !ok {
+		return personalAssistantConversationScope{}, false
+	}
+	if !ready {
 		writeConversationError(w, http.StatusConflict, "assistant_not_ready", "Finish personal assistant setup before opening conversations.")
 		return personalAssistantConversationScope{}, false
 	}
 	return scope, true
+}
+
+// assistantReadScope is readScope for a read that has an answer of its own
+// when no assistant is hired yet: ready is false then, and nothing is written.
+// ok is false only when the state could not be read; the refusal is written.
+func (h *HomeAssistantAskHandler) assistantReadScope(w http.ResponseWriter, r *http.Request) (scope personalAssistantConversationScope, ready, ok bool) {
+	if h.Conversations == nil {
+		writeConversationError(w, http.StatusServiceUnavailable, PersonalAssistantConversationUnavailable, "Conversation history is unavailable in this build.")
+		return personalAssistantConversationScope{}, false, false
+	}
+	workContext, err := h.resolvePersonalAssistantContext(r.Context())
+	if err != nil {
+		writeConversationError(w, http.StatusServiceUnavailable, PersonalAssistantConversationUnavailable, "Your personal assistant state is unavailable right now.")
+		return personalAssistantConversationScope{}, false, false
+	}
+	scope, ready = conversationScope(workContext)
+	return scope, ready, true
 }
 
 // ConversationsHandler lists the hired assistant's conversations.

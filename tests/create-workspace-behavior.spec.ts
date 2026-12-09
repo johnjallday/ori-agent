@@ -1026,7 +1026,7 @@ test('Team visualizes every included template agent and its lifecycle', async ({
     rows.nth(0).getByRole('button', { name: 'Create an agent for Research Lead' })
   ).toBeVisible();
   await expect(
-    rows.nth(0).getByRole('button', { name: 'Assign an agent to Research Lead' })
+    rows.nth(0).getByRole('button', { name: 'Use an agent you have for Research Lead' })
   ).toBeVisible();
   await expect(page.locator('#workspaceTeamIssues')).toContainText(
     'Fill the required Research Lead role'

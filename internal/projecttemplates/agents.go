@@ -60,6 +60,11 @@ type AgentSpec struct {
 	// never part of an authorable blueprint: not decoded, encoded, or digested.
 	HostRoleID    string `json:"-"`
 	HostRoleLabel string `json:"-"`
+	// HostRoleDescription is that role's line in a roster, written for the
+	// person choosing who fills it. Without one, the roster cuts a line from
+	// the system prompt, which speaks to the agent ("You are…"). Never part of
+	// an authorable blueprint either.
+	HostRoleDescription string `json:"-"`
 }
 
 // normalizeAgentSpecs cleans a raw roster: it trims string fields, drops entries

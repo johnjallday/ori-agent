@@ -419,9 +419,22 @@
     const id = wsId();
     if (!id) return;
     try {
-      capabilities = await apiGet(
+      const answer = await apiGet(
         '/api/calendar-ops/capabilities?workspace_id=' + encodeURIComponent(id)
       );
+      // A workspace with no calendar at all answers applicable:false (an
+      // ordinary state, not a failed request). The chip stays hidden; opened
+      // anyway, the console names the setup state as before.
+      if (answer && answer.applicable === false) {
+        capabilities = null;
+        lastCapabilitiesError = {
+          code: answer.setup_state || 'connector_missing',
+          message: stateMessages[answer.setup_state] || stateMessages.connector_missing
+        };
+        showChip(false);
+        return;
+      }
+      capabilities = answer;
       lastCapabilitiesError = null;
       showChip(true);
       await loadCalendarsAndRender();

@@ -43,7 +43,9 @@
     primary: 'PRIMARY',
     specialist: 'SPECIALIST',
     create: 'Create',
-    assign: 'Assign…',
+    // Assigning reuses an agent the person already has: said in their words,
+    // and quieter than a new hire.
+    assign: 'Use an agent you have…',
     edit: 'Edit',
     clear: 'Clear',
     needsClear: 'Needs clear',
@@ -491,23 +493,29 @@
     } else {
       // On a role Ori fills by itself these are a way to choose someone else,
       // so neither is the row's primary action.
-      var create = actionButton(
-        row.staffing ? COPY.createNew : COPY.create,
-        'Create an agent for ' + row.label,
-        row.auto || row.staffing ? 'btn btn-sm btn-outline-secondary' : 'btn btn-sm btn-primary'
-      );
-      create.addEventListener('click', function () {
-        options.onRequestCreate(row.roleId, row);
-      });
       var assign = actionButton(
         row.staffing ? COPY.chooseAnother : COPY.assign,
-        'Assign an agent to ' + row.label,
+        (row.staffing ? 'Assign an agent to ' : 'Use an agent you have for ') + row.label,
         'btn btn-sm btn-outline-secondary'
       );
       assign.addEventListener('click', function () {
         options.onAssign(row.roleId, row);
       });
-      actions.append(create, assign);
+      // The host already offers this role's hire beside the roster (the
+      // empty team's one button), so the row does not offer it a second time.
+      if (options.offeredRoleId && options.offeredRoleId === row.roleId) {
+        actions.append(assign);
+      } else {
+        var create = actionButton(
+          row.staffing ? COPY.createNew : COPY.create,
+          'Create an agent for ' + row.label,
+          row.auto || row.staffing ? 'btn btn-sm btn-outline-secondary' : 'btn btn-sm btn-primary'
+        );
+        create.addEventListener('click', function () {
+          options.onRequestCreate(row.roleId, row);
+        });
+        actions.append(create, assign);
+      }
     }
     item.append(actions);
     return item;
@@ -570,6 +578,9 @@
       // modal for it. This component never collects the values itself.
       onRequestCreate: given.onRequestCreate || noop,
       onAssign: given.onAssign || noop,
+      // A role whose hire the host offers beside the roster: its row keeps
+      // only "Use an agent you have…".
+      offeredRoleId: text(given.offeredRoleId),
       onRecommend: typeof given.onRecommend === 'function' ? given.onRecommend : null,
       onClear: given.onClear || noop,
       // Optional: only a host that stages fills offers Edit on a filled row.

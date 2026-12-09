@@ -93,6 +93,7 @@ func deferredGroupTeam(name string) projecttemplates.Template {
 	tpl := groupRosterTemplate(name)
 	tpl.Agents[0].HostRoleID = groupManagerRoleID
 	tpl.Agents[0].HostRoleLabel = "Group manager"
+	tpl.Agents[0].HostRoleDescription = "Answers from this group's own files and notes and coordinates its specialists. The workspaces in the group stay separate."
 	return tpl
 }
 

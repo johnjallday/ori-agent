@@ -64,10 +64,14 @@ func FromTemplateAgents(specs []projecttemplates.AgentSpec) []Role {
 		} else {
 			proposedName = strings.TrimSpace(spec.Name)
 		}
+		description := strings.TrimSpace(spec.HostRoleDescription)
+		if description == "" {
+			description = summarize(spec.SystemPrompt)
+		}
 		roles = append(roles, Role{
 			ID:          ids[index],
 			Label:       label,
-			Description: summarize(spec.SystemPrompt),
+			Description: description,
 			Scope:       ScopeProject,
 			Required:    index == 0,
 			Primary:     index == 0,

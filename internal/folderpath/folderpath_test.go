@@ -102,7 +102,8 @@ func TestCheck_Refuses(t *testing.T) {
 		{"a relative path", "Music/REAPER Projects", "Use the full path"},
 		{"a dot path", "./Music", "Use the full path"},
 		{"a NUL byte", "/tmp/\x00x", "not valid"},
-		{"a folder that is not there", filepath.Join(f.home, "Music", "Gone"), "no longer exists"},
+		{"a folder that is not there", filepath.Join(f.home, "Music", "Gone"), "There is no folder at " + filepath.Join(f.home, "Music", "Gone") + "."},
+		{"a folder under a missing parent", filepath.Join(f.home, "Nope", "Gone") + "/", "There is no folder at " + filepath.Join(f.home, "Nope", "Gone") + "."},
 		{"a file", filepath.Join(f.home, "Music", "notes.txt"), "a file, not a folder"},
 		{"the whole drive", string(filepath.Separator), "whole drive"},
 		{"the home folder", f.home, "whole home folder"},
@@ -134,6 +135,29 @@ func TestCheck_Refuses(t *testing.T) {
 				t.Fatalf("Message = %q, want the refusal's own sentence", Message(err))
 			}
 		})
+	}
+}
+
+// A typed path that is not there says so and names the full path Ori looked
+// at, with `~` expanded by this server's home: a sandbox whose home is not the
+// person's shows at once. It never says "no longer", which is for a linked
+// folder that went missing (File Janitor's own message, code and repair stay).
+func TestCheck_ATypedPathThatIsNotThereNamesTheExpandedPath(t *testing.T) {
+	f := newFixture(t)
+	_, err := Check("~/Desktop/Ori Music Demo", f.guards)
+	want := "There is no folder at " + filepath.Join(f.home, "Desktop", "Ori Music Demo") + ". Check the path and try again."
+	if Message(err) != want {
+		t.Fatalf("message = %q, want %q", Message(err), want)
+	}
+	if strings.Contains(Message(err), "no longer") {
+		t.Fatalf("a path typed just now is not one that went missing: %q", Message(err))
+	}
+
+	_, err = filejanitor.ValidateRoot(filepath.Join(f.home, "Desktop", "Ori Music Demo"), f.guards)
+	var setupErr *filejanitor.SetupError
+	if !errors.As(err, &setupErr) || setupErr.Code != filejanitor.CodeRootMissing ||
+		setupErr.Repair != filejanitor.RepairChooseFolder || !strings.Contains(setupErr.Message, "no longer exists") {
+		t.Fatalf("File Janitor's own refusal changed: %+v", err)
 	}
 }
 

@@ -42,10 +42,9 @@ func TestTypedFolderPaths_CheckAndAllow(t *testing.T) {
 		t.Fatalf("Check outside home = %+v, %v", away, err)
 	}
 	for raw, want := range map[string]string{
-		"Music/REAPER Projects":              "Use the full path",
-		filepath.Join(home, "Music", "Gone"): "no longer exists",
-		notes:                                "a file, not a folder",
-		filepath.Join(home, "data"):          "Ori's own data",
+		"Music/REAPER Projects":     "Use the full path",
+		notes:                       "a file, not a folder",
+		filepath.Join(home, "data"): "Ori's own data",
 	} {
 		typed, err := paths.Check(raw)
 		if err == nil || !strings.Contains(err.Error(), want) || typed.Path != "" {
@@ -54,6 +53,13 @@ func TestTypedFolderPaths_CheckAndAllow(t *testing.T) {
 		if err != nil && strings.Contains(err.Error(), base) {
 			t.Errorf("Check(%q) refusal repeats a server path: %q", raw, err)
 		}
+	}
+	// A typed path with no folder at it names exactly the path Ori looked at
+	// (after `~` is expanded), in the refusal's own sentence and nothing else
+	// (workspace-first-run-polish 3.0).
+	gone, err := paths.Check("~/Music/Gone")
+	if want := "There is no folder at " + filepath.Join(home, "Music", "Gone") + ". Check the path and try again."; err == nil || err.Error() != want || gone.Path != "" {
+		t.Errorf("Check(~/Music/Gone) = %+v, %v; want %q", gone, err, want)
 	}
 
 	request := func(host, origin string) *http.Request {
