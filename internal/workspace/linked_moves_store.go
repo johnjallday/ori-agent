@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -88,6 +89,9 @@ type LinkedMoveLine struct {
 	Label       string    `json:"label"`
 	Text        string    `json:"text"`
 	At          time.Time `json:"at"`
+	// Blocked says why this move cannot be undone here: the folder it filed
+	// into is no longer linked. The page shows it in place of Undo.
+	Blocked string `json:"blocked,omitempty"`
 }
 
 // LinkedMoveRecord is the last move in one linked folder.
@@ -310,6 +314,11 @@ func (s *LinkedMoveStore) Lines(refs []DirectoryReference) []LinkedMoveLine {
 			continue
 		}
 		if line := record.Line(); line != nil {
+			// A move into a second link is offered only while that exact link
+			// is still listed; the record never reaches it otherwise.
+			if record.Into != nil && !slices.ContainsFunc(refs, record.matchesInto) {
+				line.Blocked = record.Into.Label + " is no longer linked, so this move can’t be undone here."
+			}
 			lines = append(lines, *line)
 		}
 	}

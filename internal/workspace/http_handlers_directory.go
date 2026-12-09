@@ -328,6 +328,10 @@ func (h *HTTPHandler) DeleteDirectory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	unlinked := ""
+	if dir, err := workspace.GetDirectoryReference(dirID); err == nil {
+		unlinked = linkLabel(*dir)
+	}
 	if err := workspace.DeleteDirectoryReference(dirID); err != nil {
 		orihttp.NotFound(w, err.Error())
 		return
@@ -349,10 +353,14 @@ func (h *HTTPHandler) DeleteDirectory(w http.ResponseWriter, r *http.Request) {
 	if h.linkedFolderLooks != nil {
 		h.linkedFolderLooks.Unlinked(workspaceID, dirID)
 	}
-	// Unlinking drops the folder's last move: its Undo goes with the link.
+	// Unlinking drops the folder's last move: its Undo goes with the link. A
+	// move that filed into it from another link keeps its record, and its
+	// Undo line says why it can no longer be undone (LinkedMoveStore.Lines).
 	if err := h.linkedMoves.Forget(workspaceID, dirID); err != nil {
 		logger.Warn("Could not forget the unlinked folder's last move", logger.Fields{"workspace_id": workspaceID, "error": err.Error()})
 	}
+	// A proposal open for the folder ends: nothing it suggested can move now.
+	h.endProposalsFor(workspaceID, dirID, unlinked)
 
 	if h.eventBus != nil {
 		h.eventBus.Publish(Event{

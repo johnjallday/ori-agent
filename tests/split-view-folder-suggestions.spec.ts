@@ -549,6 +549,42 @@ test('files go into a linked folder chosen from the list', async ({ page }) => {
   expect(readdirSync(join(docs, 'Kyoto trip')).sort()).toEqual(selected.slice(2, 4));
   expect(readdirSync(dir).sort()).toEqual(['Installer.dmg', 'Invoices', selected[4]].sort());
   await page.screenshot({ path: join(evidence, 'chosen-moved.png') });
+
+  // One Undo, after a reload, puts every file back across both folders and
+  // removes the folder the move made.
+  await page.reload();
+  await host.getByRole('button', { name: 'Undo', exact: true }).press('Enter');
+  await expect(host.locator('.wf-trash-status')).toContainText('Put back 4 items');
+  expect(readdirSync(dir).sort()).toEqual([...selected, 'Installer.dmg', 'Invoices'].sort());
+  expect(readdirSync(docs).sort()).toEqual(['Contracts', 'Music', 'Receipts']);
+  expect(readdirSync(join(docs, 'Music', 'Demos'))).toEqual(['Old takes']);
+  await page.screenshot({ path: join(evidence, 'chosen-undone.png') });
+});
+
+test('a move into a folder unlinked since cannot be undone here', async ({ page }) => {
+  test.skip(!fixturePort, 'deterministic model fixture');
+  const { docs, host, start, panel, workspace } = await downloads(page, true, true);
+  await ask(page, start, 'Documents');
+  await expect(panel.getByRole('button', { name: 'Move 2 files' })).toBeEnabled();
+  await panel.getByRole('button', { name: 'Move 2 files' }).click();
+  await expect(host.locator('.wf-undo-line')).toContainText('Moved 2 items to Documents');
+  // Unlink Documents the way Files does, then come back.
+  const { directories } = await (
+    await page.request.get(`/api/workspaces/${workspace}/directories`)
+  ).json();
+  const linked = directories.find((d: { name: string }) => d.name === 'Documents');
+  expect(
+    (await page.request.delete(`/api/workspaces/${workspace}/directories/${linked.id}`)).ok()
+  ).toBe(true);
+  await page.reload();
+  const line = host.locator('.wf-undo-line');
+  await expect(line).toContainText(
+    'Moved 2 items to Documents. Documents is no longer linked, so this move can’t be undone here.'
+  );
+  await expect(line.getByRole('button', { name: 'Undo' })).toBeHidden();
+  await line.screenshot({ path: join(evidence, 'chosen-unlinked-undo.png') });
+  // Unlinking changed nothing in the folder.
+  expect(readdirSync(join(docs, 'Receipts')).sort()).toEqual(selected.slice(0, 2));
 });
 
 test('editing a proposal on a phone changes only the preview', async ({ page }) => {

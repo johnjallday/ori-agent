@@ -810,6 +810,32 @@ func (h *HTTPHandler) ReviseFolderProposal(w http.ResponseWriter, r *http.Reques
 
 // --- Cancelling ----------------------------------------------------------
 
+// endProposalsFor ends, in both views, the live proposals that file from or
+// into a link the person just unlinked: "<Folder> is no longer linked.
+// Nothing was moved." A Move already running is left to finish or refuse on
+// its own, since it proves both links under their locks.
+func (h *HTTPHandler) endProposalsFor(workspaceID, dirID, name string) {
+	if h.proposals == nil {
+		return
+	}
+	now := time.Now()
+	h.proposals.mu.Lock()
+	defer h.proposals.mu.Unlock()
+	for _, rec := range h.proposals.byID {
+		if rec.ref.WorkspaceID != workspaceID || (rec.ref.ID != dirID && (rec.place == nil || rec.place.ref.ID != dirID)) {
+			continue
+		}
+		if state := rec.snapshot(now).State; !live(state) || state == proposalApplying {
+			continue
+		}
+		rec.stop()
+		rec.call++
+		rec.view.State = proposalCancelled
+		rec.view.Notice = name + " is no longer linked. Nothing was moved."
+		rec.updated = now
+	}
+}
+
 func (h *HTTPHandler) CancelFolderProposal(w http.ResponseWriter, r *http.Request) {
 	var body struct{}
 	if err := proposalBody(w, r, &body); err != nil {

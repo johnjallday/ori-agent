@@ -52,7 +52,8 @@ export function proposalStatus(p) {
         : `Files moved nothing · ${o.stayed} stayed`;
     }
     case 'cancelled':
-      return 'Cancelled in Files. Nothing moved.';
+      // Ended by unlinking its folder, the notice says so.
+      return p.notice || 'Cancelled in Files. Nothing moved.';
     case 'expired':
       return 'Expired. Select the files again in Files to ask again.';
     default:

@@ -2571,8 +2571,13 @@ export class WorkspaceFilesView {
     const move = this.layout?.local ? this.lastMove : null;
     line.hidden = !move;
     if (!move) return;
-    line.querySelector('.wf-undo-text').textContent = `${move.text} · `;
-    line.querySelector('[data-undo-move]').disabled = !!this.trashing;
+    // A move into a folder that was unlinked since says why instead of Undo.
+    line.querySelector('.wf-undo-text').textContent = move.blocked
+      ? `${move.text}. ${move.blocked}`
+      : `${move.text} · `;
+    const undo = line.querySelector('[data-undo-move]');
+    undo.hidden = !!move.blocked;
+    undo.disabled = !!this.trashing;
   }
 
   async undoMove() {

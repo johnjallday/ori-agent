@@ -14,6 +14,7 @@ import {
   isWaiting,
   proposalCounts,
   publishProposal,
+  refreshProposal,
   waitsForTick
 } from './folder-proposal-store.js';
 
@@ -114,7 +115,7 @@ export function mountFolderProposal(view, root, rows, trigger, existing = null, 
       return `${p.notice} Nothing moved. ${next}`;
     }
     if (p.state === 'completed') return 'Moved. The result is in Files and in the chat.';
-    if (p.state === 'cancelled') return 'This proposal was cancelled. Nothing moved.';
+    if (p.state === 'cancelled') return p.notice || 'This proposal was cancelled. Nothing moved.';
     if (p.state === 'expired') return 'This proposal expired. Select the files again to ask again.';
     if (p.late)
       return `${lead()}’s revision came back after your changes here, so your changes were kept.`;
@@ -621,7 +622,12 @@ export function mountFolderProposal(view, root, rows, trigger, existing = null, 
     // New downloads arriving do not end a review: the draft is the server's
     // and Move proves each original again with Files' fresh listing.
     relist: () => {
-      if (!closed) draw();
+      if (closed) return;
+      // A link changed (one may have been unlinked): read the draft again, so
+      // a proposal its unlinking ended shows that here and on the card.
+      const p = proposal();
+      if (p && isLive(p.state) && !isWaiting(p.state)) void refreshProposal(p).catch(() => {});
+      draw();
     },
     syncRoots: () => {}
   };
