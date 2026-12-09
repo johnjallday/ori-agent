@@ -7,7 +7,31 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
+
+	"github.com/johnjallday/ori-agent/internal/resetstate"
 )
+
+// waitForStartedRuns gives the handler an admission gate and returns a wait
+// for every run it starts in the background; the wait also runs at cleanup.
+// A started run holds the gate until it ends, and it writes into the
+// environment's temporary folder: registered after that folder, this cleanup
+// runs first, so the folder is never removed while a run still writes to it
+// ("TempDir RemoveAll cleanup: ... directory not empty" under load).
+func waitForStartedRuns(t *testing.T, handler *Handler) (wait func()) {
+	t.Helper()
+	gate := &resetstate.WorkGate{}
+	handler.SetAdmissionGate(gate)
+	wait = func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := gate.WaitIdle(ctx); err != nil {
+			t.Errorf("a run the handler started is still running: %v", err)
+		}
+	}
+	t.Cleanup(wait)
+	return wait
+}
 
 func TestHandlerCreateAndListRuns(t *testing.T) {
 	store := NewMemoryStore()
@@ -16,6 +40,7 @@ func TestHandlerCreateAndListRuns(t *testing.T) {
 	executors.Register(ExecutorKindOriAgent, NewOriAgentExecutor())
 	service := NewService(store, profiles, executors, NewLocalEnvironmentManager(t.TempDir()), NewValidator(), nil)
 	handler := NewHandler(store, service)
+	wait := waitForStartedRuns(t, handler)
 
 	body := []byte(`{
 		"profile_id": "general",
@@ -51,6 +76,12 @@ func TestHandlerCreateAndListRuns(t *testing.T) {
 	}
 	if resp.Runs[0].ReferenceURL != "https://example.com/spec" {
 		t.Fatalf("ReferenceURL = %q, want explicit reference URL", resp.Runs[0].ReferenceURL)
+	}
+	// The handler went on running it; it ends before the test's folder goes.
+	wait()
+	run, err := store.GetRun(context.Background(), "workspace-1", resp.Runs[0].ID)
+	if err != nil || !terminalRunStatus(run.Status) {
+		t.Fatalf("started run after the wait = %+v, %v; want it ended", run, err)
 	}
 }
 
