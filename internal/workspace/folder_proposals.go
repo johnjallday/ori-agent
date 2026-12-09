@@ -352,56 +352,87 @@ func (h *HTTPHandler) finishTurn(id string, ticket, base int, answer FolderSugge
 		return
 	}
 	rec.cancel = nil
-	revising := rec.view.State == proposalRevising
-	lead := rec.view.Lead
-	var message string
+	seen := rec.view.Revision
+	next := rec.view
+	next.Folders = append([]proposalFolderView(nil), rec.view.Folders...)
+	next.Choices = append([]string(nil), rec.view.Choices...)
+	message := h.nextTurn(rec, &next, base, answer, err)
+	sessionID, workspaceID := rec.view.SessionID, rec.ref.WorkspaceID
+	h.proposals.mu.Unlock()
+
+	// The answer is in the conversation before either view sees the new state,
+	// so a view that stops polling at "ready" already has the message the
+	// card hangs under.
+	messageID := ""
+	if sessionID != "" && h.proposalChat != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), folderProposalChatTimeout)
+		bound, posted, postErr := h.proposalChat.Post(ctx, workspaceID, next.Lead, sessionID, "assistant", message)
+		cancel()
+		if postErr == nil && bound == sessionID {
+			messageID = posted
+		}
+	}
+	h.proposals.mu.Lock()
+	defer h.proposals.mu.Unlock()
+	if h.proposals.byID[id] != rec || rec.call != ticket || (rec.view.State != proposalAsking && rec.view.State != proposalRevising) {
+		return
+	}
+	if rec.view.Revision != seen {
+		// The person changed the draft in Files while the answer was being
+		// posted: their edits stand.
+		rec.view.State, rec.view.Late, rec.view.Notice = proposalReady, true, ""
+	} else {
+		rec.view = next
+	}
+	if messageID != "" {
+		rec.view.MessageID = messageID
+	}
+	rec.updated = time.Now()
+}
+
+// nextTurn writes the lead's answer into next, a copy of the record's view,
+// and returns what the lead says in the conversation. The store lock is held.
+func (h *HTTPHandler) nextTurn(rec *folderProposalRecord, next *folderProposalView, base int, answer FolderSuggestionAnswer, err error) string {
+	revising := next.State == proposalRevising
 	switch {
-	case revising && rec.view.Revision != base:
+	case revising && next.Revision != base:
 		// The person changed the draft in Files while the lead was revising:
 		// their edits stand.
-		rec.view.State, rec.view.Late, rec.view.Notice = proposalReady, true, ""
-		message = "My revision came back after you changed the proposal in Files, so I kept your changes."
+		next.State, next.Late, next.Notice = proposalReady, true, ""
+		return "My revision came back after you changed the proposal in Files, so I kept your changes."
 	case err != nil || answer.Choices == nil:
-		notice := suggestionNotice(FolderSuggestionAnswer{Lead: lead, Provider: answer.Provider}, err)
+		notice := suggestionNotice(FolderSuggestionAnswer{Lead: next.Lead, Provider: answer.Provider}, err)
 		if revising {
-			rec.view.State, rec.view.Notice = proposalReady, notice+" Your current proposal is unchanged."
-			message = "I couldn’t revise the proposal. " + rec.view.Notice
-		} else {
-			rec.view.State, rec.view.Notice = proposalUnavailable, notice
-			message = "I couldn’t suggest folders. " + notice + " The selection is still in Files, where you can choose folders yourself."
+			next.State, next.Notice = proposalReady, notice+" Your current proposal is unchanged."
+			return "I couldn’t revise the proposal. " + next.Notice
 		}
+		next.State, next.Notice = proposalUnavailable, notice
+		return "I couldn’t suggest folders. " + notice + " The selection is still in Files, where you can choose folders yourself."
 	default:
-		rec.view.Choices, rec.view.Rejected = h.resolveChoices(rec, answer.Choices)
-		rec.view.State, rec.view.Notice, rec.view.Late = proposalReady, "", false
-		rec.view.Advice = "stay"
-		for _, c := range rec.view.Choices {
+		next.Choices, next.Folders, next.Rejected = h.resolveChoices(rec, next.Folders, answer.Choices)
+		next.State, next.Notice, next.Late = proposalReady, "", false
+		next.Advice = "stay"
+		for _, c := range next.Choices {
 			if c != "" {
-				rec.view.Advice = "move"
+				next.Advice = "move"
 			}
 		}
 		if revising {
-			rec.view.Revision++
+			next.Revision++
 		}
-		message = proposalSummary(rec, revising)
-	}
-	rec.updated = time.Now()
-	sessionID := rec.view.SessionID
-	h.proposals.mu.Unlock()
-	if sessionID != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), folderProposalChatTimeout)
-		defer cancel()
-		h.postProposal(ctx, id, sessionID, "assistant", message)
+		return proposalSummary(*next, revising)
 	}
 }
 
 // resolveChoices turns the lead's folder names into destinations Files can
 // prove: an existing folder by its selection, a new one by a single free name
-// directly inside the selection's folder. Anything else stays.
-func (h *HTTPHandler) resolveChoices(rec *folderProposalRecord, raw map[string]string) ([]string, int) {
+// directly inside the selection's folder. Anything else stays. It returns the
+// folders with any new ones added.
+func (h *HTTPHandler) resolveChoices(rec *folderProposalRecord, folders []proposalFolderView, raw map[string]string) ([]string, []proposalFolderView, int) {
 	choices := make([]string, len(rec.view.Files))
 	rejected := 0
 	byName := map[string]string{}
-	for _, f := range rec.view.Folders {
+	for _, f := range folders {
 		byName[strings.ToLower(f.Name)] = f.Name
 	}
 	root, _, err := openLinkedRoot(rec.ref.Path)
@@ -427,11 +458,11 @@ func (h *HTTPHandler) resolveChoices(rec *folderProposalRecord, raw map[string]s
 			}
 			existing = fresh
 			byName[strings.ToLower(fresh)] = fresh
-			rec.view.Folders = append(rec.view.Folders, proposalFolderView{Name: fresh})
+			folders = append(folders, proposalFolderView{Name: fresh})
 		}
 		choices[i] = existing
 	}
-	return choices, rejected
+	return choices, folders, rejected
 }
 
 // postProposal appends one message to the proposal's conversation and moves
@@ -824,39 +855,39 @@ func requestText(n int, source string) string {
 	return fmt.Sprintf("Suggest folders for the %s I selected in %s.", fileCount(n), source)
 }
 
-func proposalSummary(rec *folderProposalRecord, revised bool) string {
-	source := rec.view.Source
+func proposalSummary(view folderProposalView, revised bool) string {
+	source := view.Source
 	if source == "" {
 		source = "Downloads"
 	}
 	existing := map[string]bool{}
-	for _, f := range rec.view.Folders {
+	for _, f := range view.Folders {
 		existing[f.Name] = f.Existing
 	}
 	var order []string
 	groups := map[string][]string{}
-	for i, name := range rec.view.Choices {
+	for i, name := range view.Choices {
 		if _, ok := groups[name]; !ok {
 			order = append(order, name)
 		}
-		groups[name] = append(groups[name], rec.view.Files[i])
+		groups[name] = append(groups[name], view.Files[i])
 	}
 	var b strings.Builder
 	moves := 0
-	for _, c := range rec.view.Choices {
+	for _, c := range view.Choices {
 		if c != "" {
 			moves++
 		}
 	}
 	switch {
-	case moves == 0 && len(rec.view.Files) == 1:
+	case moves == 0 && len(view.Files) == 1:
 		fmt.Fprintf(&b, "I’d leave this file where it is in %s.", source)
 	case moves == 0:
-		fmt.Fprintf(&b, "I’d leave all %d files where they are in %s.", len(rec.view.Files), source)
+		fmt.Fprintf(&b, "I’d leave all %d files where they are in %s.", len(view.Files), source)
 	case revised:
 		b.WriteString("Here’s the revised proposal:\n")
 	default:
-		fmt.Fprintf(&b, "Here’s what I’d do with the %s you selected:\n", fileCount(len(rec.view.Files)))
+		fmt.Fprintf(&b, "Here’s what I’d do with the %s you selected:\n", fileCount(len(view.Files)))
 	}
 	if moves > 0 {
 		for _, name := range order {
@@ -871,10 +902,10 @@ func proposalSummary(rec *folderProposalRecord, revised bool) string {
 		}
 		b.WriteString("\n")
 	}
-	if rec.view.Rejected == 1 {
+	if view.Rejected == 1 {
 		b.WriteString("\nFiles couldn’t use 1 destination I named; that file stays unless you choose another folder.")
-	} else if rec.view.Rejected > 1 {
-		fmt.Fprintf(&b, "\nFiles couldn’t use %d destinations I named; those files stay unless you choose another folder.", rec.view.Rejected)
+	} else if view.Rejected > 1 {
+		fmt.Fprintf(&b, "\nFiles couldn’t use %d destinations I named; those files stay unless you choose another folder.", view.Rejected)
 	}
 	b.WriteString("\nNothing moves until you press Move in Files.")
 	return strings.TrimSpace(b.String())

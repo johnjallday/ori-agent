@@ -51,13 +51,23 @@ type chatTurn struct{ session, role, content string }
 type recordedChat struct {
 	mu    sync.Mutex
 	turns []chatTurn
-	// during runs while a turn is being posted (outside the store's lock).
-	during func(role, content string)
+	// during runs once, while the next turn of that role is being posted
+	// (outside the store's lock).
+	during     func(content string)
+	duringRole string
 }
 
 func (c *recordedChat) Post(_ context.Context, workspaceID, lead, sessionID, role, content string) (string, string, error) {
-	if c.during != nil {
-		c.during(role, content)
+	c.mu.Lock()
+	during := c.during
+	if during != nil && c.duringRole == role {
+		c.during = nil
+	} else {
+		during = nil
+	}
+	c.mu.Unlock()
+	if during != nil {
+		during(content)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -154,6 +164,19 @@ func TestSuggestFoldersAsksOnceAboutTheSelectionAndMovesNothing(t *testing.T) {
 		}
 		return FolderSuggestionAnswer{Lead: "Avery", Choices: map[string]string{"Song.rpp": "albums", "Notes.txt": "Notes", "Song.als": "../unsafe", "unselected": "Spurious"}}, nil
 	}
+	// Both views see "ready" only once the answer is in the conversation, so
+	// a view that stops polling then already has the message it hangs under.
+	var whilePosting string
+	chat.mu.Lock()
+	chat.duringRole = "assistant"
+	chat.during = func(string) {
+		f.h.proposals.mu.Lock()
+		for _, rec := range f.h.proposals.byID {
+			whilePosting = rec.view.State
+		}
+		f.h.proposals.mu.Unlock()
+	}
+	chat.mu.Unlock()
 	out, first := suggest(t, f, "r-1", items)
 	if out.Code != http.StatusOK || first.State != proposalAsking || first.Lead != "Avery" || !slices.Equal(first.Files, []string{"Song.rpp", "Notes.txt", "Song.als"}) {
 		t.Fatalf("created: %d %+v", out.Code, first)
@@ -207,8 +230,8 @@ func TestSuggestFoldersAsksOnceAboutTheSelectionAndMovesNothing(t *testing.T) {
 			t.Fatalf("a path or selection reached the conversation: %q", turn.content)
 		}
 	}
-	if view.SessionID != "s-1" || view.MessageID != "m-2" {
-		t.Fatalf("the card is not under the newest turn: %+v", view)
+	if view.SessionID != "s-1" || view.MessageID != "m-2" || whilePosting != proposalAsking {
+		t.Fatalf("the card is not under the newest turn (state while posting %q): %+v", whilePosting, view)
 	}
 
 	// A selection that no longer proves its file asks nothing.
@@ -387,14 +410,17 @@ func TestFolderProposalEditWhileTheReplyIsPostedIsKept(t *testing.T) {
 	rows, _ := f.listAt(t)
 	g := newGate()
 	view := readyProposal(t, f, g, rows)
-	chat.during = func(role, content string) {
-		if role == "user" && content == "Only use existing folders" {
-			chat.during = nil
-			if out, _ := proposalCall(t, f, f.h.EditFolderProposal, view.ID, map[string]any{"revision": view.Revision, "choices": []string{"", "Notes"}}); out.Code != http.StatusOK {
-				t.Errorf("edit during the post: %d", out.Code)
-			}
+	chat.mu.Lock()
+	chat.duringRole = "user"
+	chat.during = func(content string) {
+		if content != "Only use existing folders" {
+			t.Errorf("posted %q first", content)
+		}
+		if out, _ := proposalCall(t, f, f.h.EditFolderProposal, view.ID, map[string]any{"revision": view.Revision, "choices": []string{"", "Notes"}}); out.Code != http.StatusOK {
+			t.Errorf("edit during the post: %d", out.Code)
 		}
 	}
+	chat.mu.Unlock()
 	proposalCall(t, f, f.h.ReviseFolderProposal, view.ID, map[string]any{"revision": view.Revision, "instruction": "Only use existing folders"})
 	<-g.started
 	g.release <- FolderSuggestionAnswer{Lead: "Avery", Choices: map[string]string{"Song.rpp": "Albums", "Notes.txt": ""}}
