@@ -149,7 +149,11 @@ async function ask(page: Page, start: Locator, place = 'Downloads') {
   await expect(list).toBeHidden();
 }
 
-async function downloads(page: Page, live: boolean | string = false, documents = false) {
+async function downloads(
+  page: Page,
+  live: boolean | string = false,
+  documents: boolean | 'unlinked' = false
+) {
   const post = async (url: string, data: unknown) => {
     const res = await page.request.post(url, { data });
     expect(res.ok(), `${url}: ${res.status()}`).toBe(true);
@@ -188,7 +192,8 @@ async function downloads(page: Page, live: boolean | string = false, documents =
   if (documents) {
     for (const sub of ['Contracts', 'Receipts', 'Music/Demos', 'Music/Demos/Old takes'])
       mkdirSync(join(docs, sub), { recursive: true });
-    await post(`/api/workspaces/${folder.id}/directories`, { name: 'Documents', path: docs });
+    if (documents !== 'unlinked')
+      await post(`/api/workspaces/${folder.id}/directories`, { name: 'Documents', path: docs });
   }
   await installLocalCdn(page);
   await page.route('**/api/onboarding/status', route =>
@@ -477,7 +482,7 @@ test('files go into a linked folder chosen from the list', async ({ page }) => {
   await start.press('Enter');
   const list = page.getByRole('menu', { name: 'Suggest folders in' });
   const entries = list.getByRole('menuitem');
-  await expect(entries).toHaveCount(2);
+  await expect(entries).toHaveCount(3);
   await expect(entries.nth(0)).toContainText('DownloadsBeside these files, as today');
   await expect(entries.nth(1)).toContainText('DocumentsLinked folder · read only');
   await expect(entries.nth(0)).toBeFocused();
@@ -492,7 +497,7 @@ test('files go into a linked folder chosen from the list', async ({ page }) => {
 
   // One press on Documents asks about Documents' own folders.
   await start.press('Enter');
-  await expect(entries).toHaveCount(2);
+  await expect(entries).toHaveCount(3);
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(list).toBeHidden();
@@ -585,6 +590,76 @@ test('a move into a folder unlinked since cannot be undone here', async ({ page 
   await line.screenshot({ path: join(evidence, 'chosen-unlinked-undo.png') });
   // Unlinking changed nothing in the folder.
   expect(readdirSync(join(docs, 'Receipts')).sort()).toEqual(selected.slice(0, 2));
+});
+
+test('Choose a folder… links the folder read only and asks about it', async ({ page }) => {
+  test.skip(!fixturePort, 'deterministic model fixture');
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  const { dir, docs, host, start, panel, workspace } = await downloads(page, true, 'unlinked');
+  const links = async () =>
+    (await (await page.request.get(`/api/workspaces/${workspace}/directories`)).json()).directories
+      .map((d: { name: string }) => d.name)
+      .filter((name: string) => ['Documents', 'Downloads'].includes(name))
+      .sort();
+  await start.press('Enter');
+  const list = page.getByRole('menu', { name: 'Suggest folders in' });
+  await expect(list.getByRole('menuitem')).toHaveCount(2);
+  await expect(list.getByRole('menuitem').nth(1)).toContainText(
+    'Choose a folder…Opens the system folder dialog. The folder is linked read-only.'
+  );
+  await expect(list).toContainText('A folder you choose is linked, so it stays in this list.');
+  await host.locator('.wf-index').screenshot({ path: join(evidence, 'choose-list.png') });
+  await list.getByRole('menuitem', { name: /^Choose a folder…/ }).press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Choose a folder' });
+  await expect(dialog).toContainText(
+    'The folder is linked read-only. Agents in this workspace can read it, not change it. Files moves only the files you approve.'
+  );
+  const path = dialog.getByLabel('or paste a folder path');
+  const use = dialog.getByRole('button', { name: 'Use this path' });
+  // Each refusal links nothing and says why, in the dialog.
+  await path.fill(join(realpathSync(process.env.ORI_SANDBOX!), 'home'));
+  await use.click();
+  await expect(dialog.locator('.folder-path-entry .is-error')).not.toBeEmpty();
+  await dialog.screenshot({ path: join(evidence, 'choose-refused-home.png') });
+  await path.fill(join(dir, 'Invoices'));
+  await use.click();
+  await expect(dialog).toContainText(
+    'That folder overlaps Downloads. To file inside Downloads, choose it in the list.'
+  );
+  await dialog.screenshot({ path: join(evidence, 'choose-refused-overlap.png') });
+  expect(await links()).toEqual(['Downloads']);
+  await expect(panel).toBeHidden();
+
+  // The folder: linked read only, and the request goes at once.
+  await path.fill(docs);
+  await use.click();
+  await expect(dialog).toBeHidden();
+  await expect(
+    panel.getByRole('heading', { name: 'Suggested folders in Documents' })
+  ).toBeVisible();
+  await expect(panel.locator('.wf-place').first()).toContainText('linked folder · read only');
+  await expect(panel.locator('[data-summary]')).toHaveText(
+    '2 will move · 3 will stay · 1 new folder is not ticked'
+  );
+  expect(await links()).toEqual(['Documents', 'Downloads']);
+  await page.screenshot({ path: join(evidence, 'choose-linked-review.png') });
+
+  // It shows in Contents with its sign, and next time it is in the list.
+  await panel.getByRole('button', { name: 'Cancel' }).click();
+  await expect(
+    host.getByRole('treeitem', { name: /^Documents/ }).locator('.wf-source-label')
+  ).toHaveText('Linked folder · read only');
+  // A new link lists Files again, which clears the selection: pick again.
+  for (const file of selected)
+    await host
+      .getByRole('treeitem', { name: file, exact: true })
+      .click({ modifiers: ['ControlOrMeta'] });
+  await start.press('Enter');
+  await expect(list.getByRole('menuitem')).toHaveCount(3);
+  await expect(list.getByRole('menuitem').nth(1)).toContainText(
+    'DocumentsLinked folder · read only'
+  );
+  await page.keyboard.press('Escape');
 });
 
 test('editing a proposal on a phone changes only the preview', async ({ page }) => {

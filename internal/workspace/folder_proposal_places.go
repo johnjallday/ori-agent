@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -27,11 +28,13 @@ type suggestPlace struct {
 
 // placeRefusal says why place cannot be the chosen folder for files in source
 // (whose root identity is sourceRootID), or "" with place's root identity when
-// it can. The checks run in the order Choose a folder… reports them.
-func (h *HTTPHandler) placeRefusal(source DirectoryReference, sourceRootID string, place DirectoryReference) (string, string) {
+// it can. The checks run in the order Choose a folder… reports them: Files'
+// move rules in their own words, an overlap with the downloads, then the disk.
+// linking words the disk refusal for a folder that was about to be linked.
+func (h *HTTPHandler) placeRefusal(source DirectoryReference, sourceRootID string, place DirectoryReference, linking bool) (string, string) {
 	name, from := linkLabel(place), linkLabel(source)
-	if !h.validMutationFolder(place.Path) {
-		return "Files can’t move files into " + name + ".", ""
+	if refusal := h.mutationRefusal(place.Path); refusal != "" {
+		return refusal, ""
 	}
 	if folderContains(source.Path, place.Path) || folderContains(place.Path, source.Path) {
 		return "That folder overlaps " + from + ". To file inside " + from + ", choose it in the list.", ""
@@ -42,9 +45,47 @@ func (h *HTTPHandler) placeRefusal(source DirectoryReference, sourceRootID strin
 	}
 	_ = root.Close()
 	if !sameDisk(sourceRootID, id) {
+		if linking {
+			return name + " is on a different disk. Ori only moves files within one disk, so nothing was linked.", ""
+		}
 		return name + " is on a different disk. Ori only moves files within one disk.", ""
 	}
 	return "", id
+}
+
+// chooseFolderToLink checks a folder picked through Choose a folder… before
+// it is linked, for files in the Downloads link sourceID. It returns the link
+// of this workspace that already has the folder, if one does (used as it is,
+// with the access it has), or a refusal; "" and nil link it read only.
+func (h *HTTPHandler) chooseFolderToLink(workspaceID, sourceID, picked, name string) (*DirectoryReference, string) {
+	source, err := h.linkedFileSource(workspaceID, sourceID)
+	if err != nil || !downloadsLink(source) || !h.validMutationFolder(source.Path) {
+		return nil, "This Downloads link is not available for moves. Nothing was linked."
+	}
+	root, sourceRootID, err := openLinkedRoot(source.Path)
+	if err != nil {
+		return nil, linkLabel(source) + " is not available on this Mac now. Nothing was linked."
+	}
+	_ = root.Close()
+	candidate := DirectoryReference{WorkspaceID: workspaceID, Name: name, Path: picked}
+	if refusal, _ := h.placeRefusal(source, sourceRootID, candidate, true); refusal != "" {
+		return nil, refusal
+	}
+	refs, err := h.linkedFileSources(workspaceID)
+	if err != nil {
+		return nil, "Linked folders are unavailable now. Nothing was linked."
+	}
+	// The same folder, however its path is spelled (a Mac volume ignores case).
+	pickedInfo, err := os.Stat(picked) // #nosec G304 G703 -- the folder dialog's checked selection; compared by identity only
+	if err != nil {
+		return nil, name + " is not available on this Mac now. Nothing was linked."
+	}
+	for _, ref := range refs {
+		if info, err := os.Stat(ref.Path); err == nil && os.SameFile(info, pickedInfo) { // #nosec G304 G703 -- a linked folder, compared by identity only
+			return &ref, ""
+		}
+	}
+	return nil, ""
 }
 
 // SuggestPlaces handles GET …/directories/{dirId}/suggest-places: the linked
@@ -77,7 +118,7 @@ func (h *HTTPHandler) SuggestPlaces(w http.ResponseWriter, r *http.Request) {
 			if ref.ID == source.ID {
 				continue
 			}
-			if refusal, _ := h.placeRefusal(source, sourceRootID, ref); refusal != "" {
+			if refusal, _ := h.placeRefusal(source, sourceRootID, ref, false); refusal != "" {
 				continue
 			}
 			places = append(places, suggestPlace{DirID: ref.ID, Name: linkLabel(ref), Access: ws.ViewLinkedFolder(ref, "").Access})
@@ -97,7 +138,7 @@ func (h *HTTPHandler) choosePlace(source DirectoryReference, sourceRootID, dirID
 	if err != nil {
 		return nil, refuse(http.StatusConflict, "That folder is no longer linked. Choose it again.")
 	}
-	refusal, rootID := h.placeRefusal(source, sourceRootID, ref)
+	refusal, rootID := h.placeRefusal(source, sourceRootID, ref, false)
 	if refusal != "" {
 		return nil, refuse(http.StatusConflict, refusal+" Nothing was sent.")
 	}

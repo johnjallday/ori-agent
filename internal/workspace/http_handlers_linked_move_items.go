@@ -90,8 +90,9 @@ func lockLinkedMovePair(workspaceID, linkID, intoID string) func() {
 }
 
 // sameDisk says two root identities ("device:inode") are on one filesystem,
-// which is what a rename between them needs. Ori never copies instead.
-func sameDisk(a, b string) bool {
+// which is what a rename between them needs. Ori never copies instead. A
+// variable only so a test can stand in for a second volume.
+var sameDisk = func(a, b string) bool {
 	da, _, okA := strings.Cut(a, ":")
 	db, _, okB := strings.Cut(b, ":")
 	return okA && okB && da != "" && da == db

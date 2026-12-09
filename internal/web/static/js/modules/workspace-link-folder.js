@@ -84,6 +84,76 @@ export async function linkWritableFolder(
   };
 }
 
+/** What Choose a folder… states before a folder is picked. */
+export const CHOOSE_FOLDER_COPY =
+  'The folder is linked read-only. Agents in this workspace can read it, not change it. Files moves only the files you approve.';
+
+/**
+ * Link a folder picked through Suggest folders… → Choose a folder…: the same
+ * link request, read only, with the dialog's selection and the Downloads link
+ * the files are in. The server checks the folder before linking it and uses
+ * a folder already linked as it is. Resolves with { directory, reused };
+ * rejects with the sentence to show, and nothing was linked.
+ */
+export async function linkChosenFolder(workspaceId, selectionToken, suggestFrom, fetchImpl) {
+  if (!selectionToken) throw new Error('Choose the folder again. Nothing was linked.');
+  const response = await (fetchImpl || globalThis.fetch)(
+    `/api/workspaces/${encodeURIComponent(workspaceId)}/directories`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ selection_token: selectionToken, suggest_from: suggestFrom })
+    }
+  );
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || !payload.directory?.id)
+    throw new Error(payload.message || payload.error || 'That folder could not be linked.');
+  return { directory: payload.directory, reused: payload.reused === true };
+}
+
+/**
+ * The folder dialog Files → Link a folder uses, headed "Choose a folder" and
+ * saying the folder is linked read-only, for Suggest folders…. Its typed-path
+ * form works where the system dialog is off. `onChosen` gets the link; a
+ * refusal is shown in the dialog and links nothing; cancelling links nothing.
+ */
+export function openChooseFolder({ workspaceId, suggestFrom, onChosen, fetchImpl } = {}) {
+  const title = 'Choose a folder';
+  const request = fetchImpl || globalThis.fetch;
+  const link = async selection => {
+    const chosen = await linkChosenFolder(workspaceId, selection, suggestFrom, fetchImpl);
+    await onChosen?.(chosen);
+    return true;
+  };
+  const picker = openFolderPathDialog({
+    heading: title,
+    title,
+    workspaceId,
+    fetchImpl,
+    copy: [CHOOSE_FOLDER_COPY],
+    onSelect: selection => link(selection.selectionToken),
+    onChoose: async () => {
+      try {
+        const response = await request(FOLDER_PATH_ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ workspace_id: workspaceId, title })
+        });
+        const result = await response.json().catch(() => ({}));
+        if (folderDialogOffNote(result)) return result;
+        if (!response.ok || !result.success)
+          throw new Error(result.error || 'The folder dialog could not be opened.');
+        if (!result.selected) return false;
+        return await link(String(result.selection_token || ''));
+      } catch (error) {
+        picker.entry.setError(error.message);
+        return false;
+      }
+    }
+  });
+  return picker;
+}
+
 /**
  * The "Link a folder" dialog with the sentence stated before a folder is
  * chosen. `onLinked` gets the server's answer; cancelling links nothing.

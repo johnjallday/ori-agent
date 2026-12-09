@@ -40,7 +40,7 @@ import { openSuggestList } from './workspace-suggest-places.js';
 import { parentOf } from './workspace-split-directory.js';
 import { mountWorkspaceFilesSearch } from './workspace-files-search.js';
 import { supportsFolderCopy, copyFolderLabel, openCopyFolder } from './workspace-folder-copy.js';
-import { linkedFolderSign } from './workspace-link-folder.js';
+import { linkedFolderSign, openChooseFolder } from './workspace-link-folder.js';
 import { workspacePageURL } from './workspace-routes.js';
 import { diskLayout, placedEntries } from './workspace-files-layout.js';
 import { factCell, lastSavedLabel, openSongChecking, unheldFocus } from './library-open.js';
@@ -2320,7 +2320,13 @@ export class WorkspaceFilesView {
   // askWhere opens the list under Suggest folders…: beside the files, another
   // linked folder Files could move them into, or Choose a folder…. Nothing is
   // sent until an entry is chosen; choose(dirId) then asks ("" is beside).
-  askWhere(rows, trigger, choose = dirId => this.suggestFolders(rows, trigger, dirId)) {
+  askWhere(
+    rows,
+    trigger,
+    // relisted: Files may have listed the rows again since they were picked
+    // (a link was just made); the server proves every selection anyway.
+    choose = (dirId, relisted = false) => this.suggestFolders(rows, trigger, dirId, relisted)
+  ) {
     if (this.trashing || !canSuggest(rows)) return;
     const place = movePlace(rows[0]);
     const root = this.splitRoots().find(
@@ -2339,7 +2345,23 @@ export class WorkspaceFilesView {
       here: [root.label || 'Downloads', ...parent].join(' › '),
       placesUrl: `${this.moveBase(rows[0])}/suggest-places`,
       fetchImpl: this.scopedFetch(),
-      onChoose: entry => choose(entry.dirId)
+      onChoose: entry => choose(entry.dirId),
+      // Choose a folder…: the folder dialog, a read-only link, then at once
+      // the request for that folder, as if its entry had been pressed.
+      onBrowse: list => {
+        list.close();
+        // A cancelled dialog gives focus back to what had it: the button.
+        trigger.focus();
+        openChooseFolder({
+          workspaceId: place.workspaceId,
+          suggestFrom: place.dirId,
+          fetchImpl: this.scopedFetch(),
+          onChosen: ({ directory }) => {
+            choose(directory.id, true);
+            this.refreshLinks(place.workspaceId);
+          }
+        });
+      }
     });
   }
 
@@ -2351,12 +2373,12 @@ export class WorkspaceFilesView {
     );
   }
 
-  suggestFolders(rows, trigger, placeDirId = '') {
+  suggestFolders(rows, trigger, placeDirId = '', relisted = false) {
     if (
       this.trashing ||
       this.split ||
       !canSuggest(rows) ||
-      !this.moveRowsLive(rows, movePlace(rows[0]))
+      (!relisted && !this.moveRowsLive(rows, movePlace(rows[0])))
     )
       return;
     const root = this.splitRoots().find(
