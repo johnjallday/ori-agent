@@ -462,12 +462,13 @@ func TestFolderProposalCancelledIsHistory(t *testing.T) {
 	}
 }
 
-func TestFolderProposalAppliesTheSharedDraftAndReportsWhatMoved(t *testing.T) {
-	f, chat := downloadsFixture(t)
+// Move applies only the draft both views show: an older revision, or
+// originals other than the proposal's, are refused before anything moves.
+// No move is made, so this holds on every platform.
+func TestFolderProposalApplyRefusesAnOlderRevisionOrOtherOriginals(t *testing.T) {
+	f, _ := downloadsFixture(t)
 	rows, _ := f.listAt(t)
-	g := newGate()
-	view := readyProposal(t, f, g, rows)
-	// Files leaves Notes.txt in Downloads, then moves with fresh selections.
+	view := readyProposal(t, f, newGate(), rows)
 	_, edited := proposalCall(t, f, f.h.EditFolderProposal, view.ID, map[string]any{"revision": view.Revision, "choices": []string{"Albums", ""}})
 	fresh, _ := f.listAt(t)
 	items := []moveItem{{"Song.rpp", fresh["Song.rpp"].MoveSelection}, {"Notes.txt", fresh["Notes.txt"].MoveSelection}}
@@ -477,6 +478,22 @@ func TestFolderProposalAppliesTheSharedDraftAndReportsWhatMoved(t *testing.T) {
 	if swapped, _ := proposalCall(t, f, f.h.ApplyFolderProposalDraft, view.ID, map[string]any{"request_id": "a-1", "revision": edited.Revision, "items": []moveItem{items[1], items[0]}}); swapped.Code != http.StatusConflict {
 		t.Fatalf("apply with other originals: %d", swapped.Code)
 	}
+	_, after := proposalCall(t, f, f.h.GetFolderProposal, view.ID, nil)
+	if after.State != proposalReady || after.Revision != edited.Revision || !exists(t, filepath.Join(f.root, "Song.rpp")) {
+		t.Fatalf("a refused Move changed something: %+v", after)
+	}
+}
+
+func TestFolderProposalAppliesTheSharedDraftAndReportsWhatMoved(t *testing.T) {
+	requireMacMove(t)
+	f, chat := downloadsFixture(t)
+	rows, _ := f.listAt(t)
+	g := newGate()
+	view := readyProposal(t, f, g, rows)
+	// Files leaves Notes.txt in Downloads, then moves with fresh selections.
+	_, edited := proposalCall(t, f, f.h.EditFolderProposal, view.ID, map[string]any{"revision": view.Revision, "choices": []string{"Albums", ""}})
+	fresh, _ := f.listAt(t)
+	items := []moveItem{{"Song.rpp", fresh["Song.rpp"].MoveSelection}, {"Notes.txt", fresh["Notes.txt"].MoveSelection}}
 	out, _ := proposalCall(t, f, f.h.ApplyFolderProposalDraft, view.ID, map[string]any{"request_id": "a-1", "revision": edited.Revision, "items": items})
 	var answer struct {
 		LinkedMoveAnswer
@@ -508,6 +525,9 @@ func TestFolderProposalAppliesTheSharedDraftAndReportsWhatMoved(t *testing.T) {
 // The proposal mints its destinations' selections at Move from the folders it
 // saw when Files asked: a folder replaced under the same name is refused.
 func TestFolderProposalNeverMovesIntoAFolderReplacedSinceReview(t *testing.T) {
+	// Off the Mac nothing moves at all, which would pass without proving the
+	// refusal.
+	requireMacMove(t)
 	f, _ := downloadsFixture(t)
 	rows, _ := f.listAt(t)
 	view := readyProposal(t, f, newGate(), rows)
