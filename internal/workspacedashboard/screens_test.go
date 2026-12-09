@@ -235,6 +235,71 @@ func TestShowingTheProjectListIsRefusedOffAHomeAndFailsWhenUnreadable(t *testing
 	}
 }
 
+// Ori's question about filling in is asked for with nothing and answers
+// nothing: whatever the Base's filling stands at, the page is told only that
+// Ori showed it. A Base with nothing to say is the fixed nothing_to_fill
+// refusal; off a Base it is not_a_home, and a failed read is a failure.
+func TestShowingTheFillQuestionAnswersNothingButThatItWasShown(t *testing.T) {
+	operation := allOperations()[OpHomeFillShow]
+	for _, input := range []string{`{"id":"song-1"}`, `{"workspace_id":"other"}`, `{"allow":true}`} {
+		if workspacesurface.ValidateOperationInput(operation, json.RawMessage(input)) == nil {
+			t.Fatalf("input %s was accepted", input)
+		}
+	}
+	reader := &fakeHomeReader{}
+	runtime := NewRuntime(homeFixture(), nil, nil)
+	runtime.SetHomeReader(reader)
+	for _, fill := range []HomeFill{
+		{State: FillStateOffer, Rows: 7},
+		{State: FillStateWaiting, Rows: 2, Last: &HomeFillLast{Rows: 5, Filled: 3, Unread: 2}},
+		{State: FillStateRunning, Rows: 7},
+		{State: FillStateNeedsOwner, Reason: "no_model"},
+	} {
+		reader.fill = fill
+		if output, err := invokeHome(t, runtime, "home-1", OpHomeFillShow, `{}`); err != nil || string(output) != `{}` {
+			t.Fatalf("%+v: %s, %v", fill, output, err)
+		}
+	}
+	nothing := func(runtime *Runtime) {
+		t.Helper()
+		_, err := invokeHome(t, runtime, "home-1", OpHomeFillShow, `{}`)
+		var refusal *workspacesurface.OperationRefusal
+		if !errors.As(err, &refusal) || refusal.Code != CodeNothingToFill {
+			t.Fatalf("nothing to fill: %v", err)
+		}
+		if code, message, ok := refusal.Public(); !ok || code != CodeNothingToFill || message == "" {
+			t.Fatalf("refusal is not publishable: %+v", refusal)
+		}
+	}
+	// Quiet, filled in with nothing waiting, or a state Ori never sends.
+	for _, fill := range []HomeFill{{State: FillStateNone}, {State: FillStateNone, Last: &HomeFillLast{Rows: 7, Filled: 7}}, {State: "done"}} {
+		reader.fill = fill
+		nothing(runtime)
+	}
+	nothing(NewRuntime(homeFixture(), nil, nil))
+	reads := reader.fills
+	for _, workspaceID := range []string{"plain", "project-a"} {
+		_, err := invokeHome(t, runtime, workspaceID, OpHomeFillShow, `{}`)
+		var refusal *workspacesurface.OperationRefusal
+		if !errors.As(err, &refusal) || refusal.Code != CodeNotAHome {
+			t.Fatalf("on %s: %v", workspaceID, err)
+		}
+	}
+	if reader.fills != reads {
+		t.Fatal("the filling was read off a Base")
+	}
+	reader.err = errors.New("mirror diverged")
+	_, err := invokeHome(t, runtime, "home-1", OpHomeFillShow, `{}`)
+	var refusal *workspacesurface.OperationRefusal
+	if err == nil || errors.As(err, &refusal) {
+		t.Fatalf("an unreadable Base = %v", err)
+	}
+	screen, ok := LookupScreen(ScreenHomeFill)
+	if !ok || screen.Label != "Filling in" || !screen.HomeOnly || !strings.Contains(screen.Detail, "Ori's own question about filling in its projects") {
+		t.Fatalf("screen = %+v", screen)
+	}
+}
+
 // A lookup that fails is a failure, not "not found": the page must not be told
 // a project is gone because the list could not be read.
 func TestShowingAProjectFailsWhenTheListCannotBeRead(t *testing.T) {

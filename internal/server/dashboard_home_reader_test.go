@@ -250,3 +250,64 @@ func TestTheInstalledHomeReaderAsksThePackageForItsTagsField(t *testing.T) {
 		t.Fatalf("a labels row carries %d tags, a song holds %d", workspacedashboard.MaxLabelTags, projectlibrary.MaxTags)
 	}
 }
+
+// fakeFills is a Home's package that also answers how its filling stands.
+type fakeFills struct {
+	fakePackageWords
+	glance projectlibrary.FillGlance
+	asked  []projectlibrary.Scope
+}
+
+func (f *fakeFills) HomeFill(scope projectlibrary.Scope) projectlibrary.FillGlance {
+	f.asked = append(f.asked, scope)
+	return f.glance
+}
+
+// The filling's read is the fill runner's glance, through the session
+// handler, copied field for field. A Home with no library, or a server with
+// no one to ask, is quiet and asks nobody.
+func TestTheHomeReaderAnswersTheFillingFromTheRunnersGlance(t *testing.T) {
+	var _ homeFills = (*sessionhttp.Handler)(nil)
+	_, home := labelsHome(t)
+	fills := &fakeFills{glance: projectlibrary.FillGlance{State: projectlibrary.GlanceWaiting, Rows: 3,
+		Last: &projectlibrary.FillGlanceLast{Rows: 4, Filled: 2, Empty: 1, Unread: 1}}}
+	reader := newDashboardHomeReader(nil, fills)
+	got, err := reader.Fill(context.Background(), home)
+	want := workspacedashboard.HomeFill{State: workspacedashboard.FillStateWaiting, Rows: 3,
+		Last: &workspacedashboard.HomeFillLast{Rows: 4, Filled: 2, Empty: 1, Unread: 1}}
+	if err != nil || got.State != want.State || got.Rows != want.Rows || got.Last == nil || *got.Last != *want.Last {
+		t.Fatalf("fill = %+v, %v", got, err)
+	}
+	if len(fills.asked) != 1 || fills.asked[0].HomeID != home.ID || fills.asked[0].OwnerUserID != home.OwnerUserID {
+		t.Fatalf("asked for %+v", fills.asked)
+	}
+	fills.glance = projectlibrary.FillGlance{State: projectlibrary.GlanceNeedsOwner, Reason: projectlibrary.FillNoModel}
+	if got, _ := reader.Fill(context.Background(), home); got.State != workspacedashboard.FillStateNeedsOwner || got.Reason != "no_model" || got.Last != nil {
+		t.Fatalf("needs the owner = %+v", got)
+	}
+	quiet := workspacedashboard.HomeFill{State: workspacedashboard.FillStateNone}
+	if got, err := newDashboardHomeReader(nil, fakePackageWords{}).Fill(context.Background(), home); err != nil || got != quiet {
+		t.Fatalf("no one to ask = %+v, %v", got, err)
+	}
+	bare := &workspace.Workspace{ID: "home-2", OwnerUserID: "local", Kind: "group"}
+	bare.SetAssistantProgramState(&workspace.AssistantProgramState{Key: workspace.AssistantProgramKey{OwnerUserID: "local", PluginID: "dashboard-demo", ProgramID: "demo-home"}})
+	fills.asked = nil
+	if got, err := reader.Fill(context.Background(), bare); err != nil || got != quiet || len(fills.asked) != 0 {
+		t.Fatalf("no library = %+v, %v, asked %d", got, err, len(fills.asked))
+	}
+	// The codes are the same words on both sides of the server.
+	for glance, wire := range map[string]string{
+		projectlibrary.GlanceNone: workspacedashboard.FillStateNone, projectlibrary.GlanceOffer: workspacedashboard.FillStateOffer,
+		projectlibrary.GlanceWaiting: workspacedashboard.FillStateWaiting, projectlibrary.GlanceRunning: workspacedashboard.FillStateRunning,
+		projectlibrary.GlanceNeedsOwner: workspacedashboard.FillStateNeedsOwner,
+	} {
+		if glance != wire {
+			t.Errorf("state %q is sent as %q", glance, wire)
+		}
+	}
+	reasons := []string{projectlibrary.FillNoModel, projectlibrary.FillNoAssistant, projectlibrary.FillAssistantMissing,
+		projectlibrary.FillPluginUpdate, projectlibrary.FillPackageUpdate}
+	if !slices.Equal(reasons, workspacedashboard.FillReasons()) {
+		t.Fatalf("reasons %v are sent as %v", reasons, workspacedashboard.FillReasons())
+	}
+}

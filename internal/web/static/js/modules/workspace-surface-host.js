@@ -1,3 +1,4 @@
+import { FILL_CLOSED_EVENT, OPEN_FILL_EVENT } from './base-fill-events.js';
 import { OPEN_SONGS_EVENT, SONGS_CLOSED_EVENT } from './home-songs.js';
 import { ParentSurfaceBridge } from './workspace-surface-bridge.js';
 import { workspaceOverlayCoordinator } from './workspace-overlay-coordinator.js';
@@ -42,6 +43,11 @@ const SHOW_PROJECT_OPERATION = 'home.project.show';
 // than at one project (the `home.project_list` screen). The server only
 // confirms the Home has a list; the same rules decide whether it is shown.
 const SHOW_PROJECT_LIST_OPERATION = 'home.project_list.show';
+// The same ask for Ori's own question about filling in the Base's songs (the
+// `home.fill` screen). The server only confirms there is something to ask; the
+// same rules decide whether it is shown. The question is Ori's: the page draws
+// none of it, and is told only that it was shown, never the answer.
+const SHOW_FILL_OPERATION = 'home.fill.show';
 const PROJECT_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,159}$/;
 // A dialog the person is in: a native one, a Bootstrap one, or the song list
 // while it steps aside for a page-level review and is about to come back.
@@ -148,6 +154,7 @@ export class WorkspaceSurfaceHost {
       record?.bridge?.visibility(this.documentVisible && this._inlineShown(key));
     };
     this.document?.addEventListener?.(SONGS_CLOSED_EVENT, this._boundScreenClosed);
+    this.document?.addEventListener?.(FILL_CLOSED_EVENT, this._boundScreenClosed);
     // When the person last pressed something in one of Ori's dialogs (see
     // _pressed): the press that closes a dialog is one of them.
     this.now = typeof options.now === 'function' ? options.now : () => Date.now();
@@ -494,6 +501,21 @@ export class WorkspaceSurfaceHost {
     return { ok: true, result: {} };
   }
 
+  /**
+   * Show Ori's own question about filling in the Base's songs, which the
+   * server said there is something to ask about. Checked again first, as for
+   * the list. The page is told its ask was taken and nothing of the answer:
+   * it learns what happened from its own read when it is told it is in view
+   * again.
+   */
+  _showFill(mounted) {
+    const refusal = this._screenRefusal(mounted);
+    if (refusal) return refusal;
+    this.screenShownFor = text(mounted.surface?.key);
+    this._dispatch(OPEN_FILL_EVENT, { workspaceId: this.workspaceId });
+    return { ok: true, result: {} };
+  }
+
   _announceInlineVisibility() {
     for (const [key, record] of this.inlineMounts) {
       record.bridge?.visibility(this.documentVisible && this._inlineShown(key));
@@ -823,7 +845,8 @@ export class WorkspaceSurfaceHost {
         // operation of the same name is left to its plugin.
         const showsProject = Boolean(mounted) && operationId === SHOW_PROJECT_OPERATION;
         const showsList = Boolean(mounted) && operationId === SHOW_PROJECT_LIST_OPERATION;
-        if (showsProject || showsList) {
+        const showsFill = Boolean(mounted) && operationId === SHOW_FILL_OPERATION;
+        if (showsProject || showsList || showsFill) {
           const refusal = this._screenRefusal(mounted, { pressed: request.pressed });
           if (refusal) return refusal;
         }
@@ -833,6 +856,7 @@ export class WorkspaceSurfaceHost {
         }
         if (showsProject && result.ok) return this._showProject(mounted, result);
         if (showsList && result.ok) return this._showProjectList(mounted);
+        if (showsFill && result.ok) return this._showFill(mounted);
         return result;
       }
       case 'ori.surface.state.get':

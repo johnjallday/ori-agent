@@ -75,8 +75,8 @@ In `.ori-plugin/plugin.json`:
 | --- | --- |
 | `label` | 1–40 characters of plain text. The tab's name. |
 | `entry_asset` | Safe relative path ending in `.html`, inside your plugin. |
-| `reads` | Data groups from the table below. Optional; a page may read nothing. |
-| `screens` | Optional: screens of Ori's own your page may ask Ori to show. Requires `plugin_dashboard_screens_v1` as well; `home.project_list` also requires `plugin_dashboard_list_screen_v1` and, on a Home your plugin declared, puts your tab in the place of Ori's own button for that list (see [Asking Ori to show its own screen](#asking-ori-to-show-its-own-screen)). |
+| `reads` | Data groups from the table below. Optional; a page may read nothing. `home.labels` and `home.fill` each need a host feature of their own. |
+| `screens` | Optional: screens of Ori's own your page may ask Ori to show. Requires `plugin_dashboard_screens_v1` as well; `home.project_list` also requires `plugin_dashboard_list_screen_v1` and, on a Home your plugin declared, puts your tab in the place of Ori's own button for that list (see [Asking Ori to show its own screen](#asking-ori-to-show-its-own-screen)); `home.fill` also requires `plugin_dashboard_home_fill_v1` (see [Filling in a Base's projects](#filling-in-a-bases-projects)). |
 | `service_id`, `operations` | Optional, together: your page may call these operations of this service (see [Calling your own operations](#calling-your-own-operations)). |
 | `hosts` | Optional: up to 8 outside services your page may ask Ori to fetch from, each `{ "host": …, "reason": … }`. Requires `plugin_dashboard_hosts_v1` as well (see [Outside services](#outside-services)). |
 | `keys` | Optional: up to 4 keys the user gives Ori for those services, each sent to one of your `hosts` in one header. Requires `plugin_dashboard_keys_v1` as well (see [Keys](#keys)). |
@@ -267,6 +267,7 @@ the group's plain words; a page receives only the groups its manifest declares.
 | `home.projects` | `home.projects.list` | projects: id, name, stage, status, next action, priority, connection, last saved | Projects — on a Home |
 | `home.sheet` | `home.sheet.rows` | sheet columns and per-project number/flag cells | Sheet rows — on a Home |
 | `home.labels` | `home.labels.rows` | per project: id, name, its tags and the name of its group | Tags and groups — on a Home: the tags you gave each project and the name of the folder it is grouped under |
+| `home.fill` | `home.fill.status` | how the filling stands: a state, counts and a fixed code (see [Filling in a Base's projects](#filling-in-a-bases-projects)) | Filling in — on a Home: how many projects are not filled in yet, whether they are being filled in now, and whether filling them in needs you first |
 
 The six `workspace.*` operations are exactly the ones a user dashboard has;
 their shapes are documented in
@@ -351,6 +352,7 @@ changes something happens there, with Ori's own buttons and reviews.
 | --- | --- | --- | --- |
 | `home.project` | `home.project.show` | the Home's own list, opened at that project | A project — on a Home: Ori's own screen for the project you pick on the page |
 | `home.project_list` | `home.project_list.show` | the Home's own list itself, where many projects are tagged, grouped and set up at once | The project list — on a Home: Ori's own list of its projects, when you ask for it on the page. On this plugin's own Home, the page's tab takes the place of Ori's own button for that list |
+| `home.fill` | `home.fill.show` | Ori's own question about filling in the Home's projects, or what filling them in needs (see [Filling in a Base's projects](#filling-in-a-bases-projects)) | Filling in — on a Home: Ori's own question about filling in its projects, or what filling them in needs, when you ask for it on the page |
 
 ```js
 button.addEventListener('click', async () => {
@@ -367,7 +369,8 @@ For `home.project.show`, `id` is a project's `id` from `home.projects.list`, of
 the Home the tab is open on. It is the only input. The answer is
 `{ "id": "…" }`: that the project was found and Ori's screen was asked for.
 `home.project_list.show` takes `{}` and answers `{}`: the Home has a list and
-Ori's screen was asked for. Either way your page learns nothing of what the
+Ori's screen was asked for. `home.fill.show` takes `{}` and answers `{}` in the
+same way. Either way your page learns nothing of what the
 person does there. When they close Ori's screen, Ori tells your page it is in
 view again (`Ori.onVisibility` with `true`): read your lists again then, since
 they may have changed something.
@@ -380,6 +383,7 @@ Ori shows the screen only when all of these hold, and refuses otherwise:
 | `not_a_home` | The tab is open on a workspace that is not a Home. |
 | `project_not_found` | `home.project.show`: the Home's list does not hold that id: forgotten since you read the list, from another Home, or not an id of Ori's. |
 | `list_not_started` | `home.project_list.show`: the Home has no project list yet (`home.projects.list` answers `initialized: false`). |
+| `nothing_to_fill` | `home.fill.show`: there is nothing to ask about filling in (`home.fill.status` answers `state: "none"`). |
 | `tab_not_open` | Your tab is not the one on screen, or the browser tab is hidden. |
 | `press_required` | The person did not just press something on your page: the browser's focus is not in your page, or there is no fresh press on it. Call it from a click or key handler, not on load, on a timer, or when Ori tells you the page is in view. A press somewhere else in Ori does not count. |
 | `screen_busy` | The person pressed, but Ori is already showing a dialog. A page cannot move a screen the person is in. |
@@ -452,6 +456,124 @@ tab is the one entry, and the install prompt says so. The rules:
   for your tab in Ori's bar (the More menu's button in a narrow window, and
   nowhere when neither is there), and it returns there, not into your page,
   when the list closes. The next ask needs a new press on your page.
+
+## Filling in a Base's projects
+
+**Contract frozen 2026-12-09 (page-asks-to-learn).** Only Ori's integration
+owner changes this section, and a change is mirrored in the music package's own
+checklist.
+
+A Base fills in its sheet (tempo, length, track count and the like) only once
+its owner has said yes, by asking the app plugin's assistant to read the
+project files (see [the Home sheet](architecture/home-sheet.md)). A page that
+draws the sheet can show what is still missing and lead the person to Ori's
+own question. It does that with one read and one screen; it never grants,
+reads or starts anything itself, and it never shows Ori's words.
+
+```json
+{
+  "requires_host_features": [
+    "plugin_dashboard_v1",
+    "plugin_dashboard_screens_v1",
+    "plugin_dashboard_home_fill_v1"
+  ],
+  "dashboard": {
+    "label": "Songs",
+    "entry_asset": "dashboard/index.html",
+    "reads": ["home.projects", "home.sheet", "home.fill"],
+    "screens": ["home.fill"]
+  }
+}
+```
+
+### The read: `home.fill.status`
+
+Takes `{}`. Answers how the filling stands, in counts and fixed codes only:
+
+```json
+{ "state": "waiting", "rows": 7, "last": { "rows": 8, "filled": 6, "empty": 1, "unread": 1 } }
+```
+
+| Field | Meaning |
+| --- | --- |
+| `state` | `none`, `offer`, `waiting`, `running` or `needs_owner` (below). |
+| `rows` | With `offer`, `waiting` and `needs_owner`: how many projects a fill would fill in now. With `running`: how many the running fill is for. Left out when 0. It is Ori's count, not bounded by how many projects your page lists. |
+| `reason` | With `needs_owner` only: `no_model`, `no_assistant`, `assistant_missing`, `plugin_update` or `package_update`. |
+| `last` | The newest fill that ran and ended (finished, stopped, or cancelled because the details were switched off), never while one runs: `filled` gave a value, `empty` was read and had nothing to fill in, `unread` was not read (too large, unreadable, failed, changed while read, or left when the fill stopped). `rows` = `filled` + `empty` + `unread`. Left out when there is none. |
+
+| `state` | When |
+| --- | --- |
+| `none` | Nothing to say: the Base has no project list yet, its song details are switched off, it is read-only, nothing installed fills it in, or nothing is waiting. These are one state on purpose. |
+| `offer` | The owner was never asked, and `rows` projects would be filled in once they say yes. |
+| `waiting` | The owner said yes and `rows` projects are not filled in yet. |
+| `running` | A fill is running now. |
+| `needs_owner` | A fill would need the owner first; `reason` says what kind of thing. |
+
+- **What is not in it.** No project name, path, folder, value, agent or plugin
+  name, model, time or request id, and nothing the owner typed. Ori's own
+  screens say who fills in and what to do; a page says how many.
+- **Where it comes from.** The same standing that Team and settings' line is
+  drawn from, read when your page asks. A `needs_owner` reason goes away when
+  the owner has acted on it.
+- **It grants nothing and starts nothing.** Reading it never asks the owner,
+  reads a file or starts a fill.
+- **Following a fill.** Ori sends your page nothing while a fill runs. Read
+  `home.fill.status` again every few seconds (3 is plenty) while `state` is
+  `running` and your tab is in view, and stop while it is hidden. When the
+  state leaves `running`, read `home.sheet.rows` again: the new values are
+  there, with no reload.
+- On a workspace that is not a Home it is refused with `not_a_home`.
+
+### The screen: `home.fill.show`
+
+Takes `{}`. Ori shows its own screen over your page:
+
+- `offer`: Ori's question about reading the project files, in the words of the
+  Base's song-details switch, with **Allow** and **Not now**. Allow records the
+  owner's yes and starts one fill. Not now records nothing.
+- every other state but `none`: Ori's own line about the filling and its one
+  action (for example a fill to try again, or the assistant or model to add).
+  While a fill runs it shows that and offers no second one.
+
+It answers `{}`: that Ori showed it, never what the person chose. When the
+person closes it, Ori tells your page it is in view again
+(`Ori.onVisibility` with `true`); read `home.fill.status` then, and follow the
+fill from there. The press rules of
+[Asking Ori to show its own screen](#asking-ori-to-show-its-own-screen) apply
+unchanged, with one more refusal: `nothing_to_fill` while the read answers
+`none`. Ori's question opens with the keyboard focus on its words, not on
+Allow, so the press that asked for it can never be the answer.
+
+### The host feature
+
+Reading `home.fill` or declaring the `home.fill` screen needs
+`plugin_dashboard_home_fill_v1`, beside `plugin_dashboard_v1` (and, for the
+screen, `plugin_dashboard_screens_v1`). One feature covers both. An Ori from
+before it refuses the feature's name before it reads anything else, so its
+resolver steps down to your previous release; a manifest that uses either
+without requiring the feature is refused with `host_feature_unsupported`. An
+operation of your own may not be named `home.fill.status` or `home.fill.show`.
+
+### The music package (`music-project-management`)
+
+- Plugin 0.10.0 → 0.11.0. `requires_host_features` gains
+  `plugin_dashboard_home_fill_v1` at the end, 13 entries to 14.
+  `dashboard.reads` gains `home.fill` (3 → 4) and `dashboard.screens` gains
+  `home.fill` (2 → 3). The Home declaration, its schema and version (1), the
+  file tree's columns and the Workspace Surface protocol (1) do not change.
+  `ori-bridge.js` does not change.
+- The Songs page draws Tempo, Length and Tracks empty with one line above them
+  while the read says projects are waiting, a **Learn them** button that asks
+  for the screen, a filling state that follows the read, and the result's
+  counts afterwards.
+- Releases: music 0.11.0, tagged by its owner, only after an Ori release later
+  than v0.0.140 advertises the feature. Ori's reviewed floor
+  (`internal/reviewedintegration/entries.go`) then moves 0.10.0 → 0.11.0 with
+  the published commit and the new feature in its list, in a separate Ori PR
+  the owner approves. Until then the page changes for nobody.
+- Candidate path: the package's `page-asks-to-learn` worktree, loaded with
+  `scripts/music-home-demo.sh --source …` and
+  `scripts/reaper-demo.sh serve --music-source …`.
 
 ## Calling your own operations
 
@@ -665,7 +787,7 @@ HTML shows, so render a useful state before your script runs.
 | --- | --- |
 | `data_group_not_declared` | The page asked for a data group its manifest did not declare. Nothing was read. |
 | `not_a_home` | A Home group or a Home screen on a workspace that is not a Home. |
-| `screen_not_declared`, `project_not_found`, `list_not_started`, `screen_busy`, `press_required` | A screen of Ori's own was not shown (see [Asking Ori to show its own screen](#asking-ori-to-show-its-own-screen)). `tab_not_open` applies there too. |
+| `screen_not_declared`, `project_not_found`, `list_not_started`, `nothing_to_fill`, `screen_busy`, `press_required` | A screen of Ori's own was not shown (see [Asking Ori to show its own screen](#asking-ori-to-show-its-own-screen)). `tab_not_open` applies there too. |
 | `operation_unknown` | No such operation for this page. |
 | `input_invalid` | The input did not match the operation's schema (including any extra field). |
 | `session_invalidated`, `session_unknown` | The page was closed by Ori (plugin disabled, updated, detached). Stop. |

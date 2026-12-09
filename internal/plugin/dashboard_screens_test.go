@@ -82,8 +82,8 @@ func TestTheProjectListScreenRequiresItsOwnFeature(t *testing.T) {
 	if !slices.Contains(HostFeatures(), HostFeaturePluginDashboardListScreenV1) {
 		t.Fatal("this build does not advertise the feature")
 	}
-	if last := HostFeatures()[len(HostFeatures())-1]; last != HostFeaturePluginDashboardListScreenV1 {
-		t.Fatalf("the newest feature is %q", last)
+	if slices.Index(HostFeatures(), HostFeaturePluginDashboardListScreenV1) < slices.Index(HostFeatures(), HostFeaturePluginDashboardScreensV1) {
+		t.Fatalf("the list feature is advertised before the screens one: %v", HostFeatures())
 	}
 	// With the screens feature alone the refusal names the missing one.
 	_, err := ParseSurfaceContribution(listScreenManifest(HostFeaturePluginDashboardV1, HostFeaturePluginDashboardScreensV1))

@@ -127,12 +127,18 @@ func (h *Handler) GetAssistantLibrarySummary(w http.ResponseWriter, r *http.Requ
 	var fill *projectlibrary.FillStatus
 	var fillOffer *projectlibrary.FillOffer
 	var question *libraryFillQuestion
-	ranges, role := "", ""
+	ranges, role, reader := "", "", ""
 	var lead *libraryLeadView
 	if summary.Initialized {
 		if fill = h.FillRunner().Status(scope); fill == nil {
 			fillOffer = h.FillRunner().Offer(scope)
 			question = h.libraryFillQuestion(r.Context(), station, fillOffer)
+			// Whoever asks the offer's question (Team and settings, or Ori's
+			// question over a plugin page) names the reader, also once the lead
+			// has stopped asking.
+			if fillOffer != nil {
+				reader = h.librarySongDetailsFor(station).ReaderName
+			}
 		} else {
 			if fill.Request != nil && fill.Request.State == projectlibrary.FillCompleted {
 				ranges = h.libraryLearnedRanges(scope)
@@ -156,12 +162,13 @@ func (h *Handler) GetAssistantLibrarySummary(w http.ResponseWriter, r *http.Requ
 		Words                projectlibrary.Words                  `json:"words"`
 		Fill                 *projectlibrary.FillStatus            `json:"fill,omitempty"`
 		FillOffer            *projectlibrary.FillOffer             `json:"fill_offer,omitempty"`
+		FillReader           string                                `json:"fill_reader,omitempty"`
 		FillQuestion         *libraryFillQuestion                  `json:"fill_question,omitempty"`
 		FillRanges           string                                `json:"fill_ranges,omitempty"`
 		FillRole             string                                `json:"fill_role,omitempty"`
 		FillLead             *libraryLeadView                      `json:"fill_lead,omitempty"`
 		SharedAssistantOffer *sharedAssistantOffer                 `json:"shared_assistant_offer,omitempty"`
-	}{summary, librarySuggestionsRoute(station), feedback, h.projectCardWords(station), fill, fillOffer, question, ranges, role, lead, offer})
+	}{summary, librarySuggestionsRoute(station), feedback, h.projectCardWords(station), fill, fillOffer, reader, question, ranges, role, lead, offer})
 }
 
 // librarySuggestionsRoute is the Home's suggestions shelf, or "" when the
@@ -334,6 +341,13 @@ func (h *Handler) FillRunner() *projectlibrary.FillRunner {
 		return nil
 	}
 	return h.fillRunner
+}
+
+// HomeFill is how the filling in of a Base's projects stands, for its plugin
+// page (the home.fill read): the runner's glance over the standing the Base's
+// summary words Team and settings' line from. Quiet without a runner.
+func (h *Handler) HomeFill(scope projectlibrary.Scope) projectlibrary.FillGlance {
+	return h.FillRunner().Glance(scope)
 }
 
 func (h *Handler) SetAssistantLibraryPortfolioResolver(resolver projectlibrary.PortfolioRootResolver) {

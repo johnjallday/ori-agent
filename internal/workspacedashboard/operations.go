@@ -244,6 +244,7 @@ func homeOperations() map[string]workspacesurface.Operation {
 			json.RawMessage(`{"type":"object","properties":{`+
 				`"rows":{"type":"array","maxItems":50,"items":`+labelRowSchema+`},`+page+
 				`},"required":["rows","initialized"],"additionalProperties":false}`)),
+		OpHomeFillStatus: homeFillOperation(),
 	}
 }
 

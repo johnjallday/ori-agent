@@ -33,6 +33,28 @@ function requestKey(action) {
 }
 
 /**
+ * learnTheSongs is the owner's yes to the Base's own offer: its grant, in the
+ * switch's words the owner was shown, then one fill for every song that needs
+ * it. `call(path, body)` posts under the Base's library route. The lead's chip
+ * and Ori's question over a plugin page (base-fill-screen.js) both answer with
+ * it. A fill that fails after the grant is rethrown with `granted` set.
+ */
+export async function learnTheSongs(call) {
+  await call('/song-details', {
+    request_id: requestKey('learn'),
+    enabled: true,
+    names: true,
+    learn: true
+  });
+  try {
+    return await call('/fill', { request_id: requestKey('fill') });
+  } catch (error) {
+    error.granted = true;
+    throw error;
+  }
+}
+
+/**
  * watchBaseLearning follows one Base: whether its set-up card is open, and its
  * summary. It reads now, again while a fill runs, when the page becomes visible
  * and after either place answers. Returns {state, refresh, answer, stop}.
@@ -130,14 +152,15 @@ export function watchBaseLearning(
     state = { ...state, note: '' };
     try {
       if (learn) {
-        await call('/song-details', {
-          request_id: requestKey('learn'),
-          enabled: true,
-          names: true,
-          learn: true
-        });
-        state = { ...state, answered: true, lead: question.lead || null };
-        await call('/fill', { request_id: requestKey('fill') });
+        const lead = question.lead || null;
+        try {
+          await learnTheSongs(call);
+          state = { ...state, answered: true, lead };
+        } catch (error) {
+          // Granted, the page follows what the answer came to, fill or not.
+          if (error.granted) state = { ...state, answered: true, lead };
+          throw error;
+        }
       } else {
         await call('/song-details/offer', { request_id: requestKey('not-now') });
       }

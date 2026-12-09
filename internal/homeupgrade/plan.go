@@ -287,6 +287,13 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		!slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeaturePluginDashboardListScreenV1) {
 		setAside = append(setAside, plugin.HostFeaturePluginDashboardListScreenV1)
 	}
+	// plugin_dashboard_home_fill_v1 likewise only with a release whose page reads
+	// how the filling stands or may ask for Ori's own question about it; the
+	// review lists that read and that screen in their own words.
+	if next.WorkspaceSurfaces.Dashboard.UsesHomeFill() &&
+		!slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeaturePluginDashboardHomeFillV1) {
+		setAside = append(setAside, plugin.HostFeaturePluginDashboardHomeFillV1)
+	}
 	// plugin_dashboard_hosts_v1 likewise only with a release whose dashboard
 	// declares outside hosts; the review lists each host and its reason.
 	if next.WorkspaceSurfaces.Dashboard != nil && len(next.WorkspaceSurfaces.Dashboard.Hosts) > 0 &&

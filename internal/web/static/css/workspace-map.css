@@ -5906,3 +5906,60 @@
   outline: 2px solid var(--primary-color);
   outline-offset: 2px;
 }
+
+/* Ori's own question about filling in the songs, over the Base's plugin page
+   when that page asks for it (page-asks-to-learn, base-fill-screen.js). */
+.base-fill-screen {
+  position: relative;
+  width: min(30rem, calc(100vw - 32px));
+  max-width: none;
+  padding: 1.1rem 1.25rem 1.2rem;
+  border: 1px solid var(--border-color, var(--bs-border-color));
+  border-radius: 12px;
+  background: var(--surface-color, var(--bs-body-bg));
+  color: var(--text-color, var(--bs-body-color));
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.28);
+}
+
+.base-fill-screen::backdrop {
+  background: rgba(5, 6, 8, 0.55);
+}
+
+.base-fill-screen__title {
+  margin: 0 2rem 0.5rem 0;
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.base-fill-screen__title:focus {
+  outline: none;
+}
+
+.base-fill-screen__title:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+
+.base-fill-screen__text,
+.base-fill-screen__note {
+  margin: 0 0 0.75rem;
+  overflow-wrap: anywhere;
+}
+
+.base-fill-screen__note {
+  font-size: 0.9em;
+  color: var(--bs-secondary-color);
+}
+
+.base-fill-screen__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.base-fill-screen__close {
+  position: absolute;
+  top: 0.85rem;
+  right: 0.85rem;
+}
