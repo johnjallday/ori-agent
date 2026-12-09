@@ -35,7 +35,6 @@ const (
 
 type providerStep struct {
 	unitStep `yaml:",inline"`
-	Shell    string `yaml:"shell"`
 }
 
 type providerJob struct {
@@ -194,6 +193,8 @@ func bashCI(t *testing.T, script string, env []string, shell string) (string, in
 	// #nosec G204 -- constant interpreter; the arguments are fixed flags and a file this test just wrote.
 	command := exec.CommandContext(t.Context(), "bash", args...)
 	command.Env = env
+	// Steps run from the checkout's root, as on a runner.
+	command.Dir = filepath.Join("..", "..")
 	output, err := command.CombinedOutput()
 	status := 0
 	if err != nil {
@@ -327,6 +328,8 @@ func runProviderJob(t *testing.T, spec providerSpec, sc providerScenario) (execu
 			"STUB_FAIL=" + sc.stubFail,
 			"GITHUB_OUTPUT=" + outputPath,
 			"GITHUB_STEP_SUMMARY=" + summaryPath,
+			// The download script retries; a failing stub need not wait between tries.
+			"ORI_GO_MOD_DOWNLOAD_PAUSE=0",
 		}
 		for key, value := range step.Env {
 			env = append(env, key+"="+expand(t, value, sc))

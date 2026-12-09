@@ -154,6 +154,33 @@ existing behavior. Explicit restore/save actions own two non-overlapping paths:
   starts cold; measure compatible-warm runs separately, and monitor the larger
   total cache footprint/evictions before claiming a job-level speedup.
 
+**Who publishes.** Pushes publish both namespaces; pull requests restore their
+base branch's archives and publish nothing on Linux. A PR's archives are only
+ever readable by that PR, and on 2026-12-09 they had pushed the repository past
+its 10 GB quota (about 5 GB of Linux build archives per PR push), evicting dev's
+module cache so that every shard downloaded from the module proxy at once. The
+macOS `platform` shard is the exception: pull requests run it without the race
+detector, which no push produces, so a PR still keeps that one archive.
+
+**Trim before save.** Each run restores the previous archive and adds to it,
+and Go keeps unused entries for five days, so an archive would carry days of
+superseded compilation. `scripts/ci-trim-go-build-cache.sh` runs just before the
+build save, under the save's own condition, and removes the entries this run
+did not use, following Go's own trim: Go refreshes an entry's modification time
+when it uses it (at most once an hour), so anything older than an hour before
+the job started was not used. The step logs the archive size before and after.
+
+**Prune superseded archives.** The `prune-unit-caches` job keeps the newest
+archive of each kind on its own ref (per shard and instrumentation, across runs
+and dependency hashes) and deletes the rest. It has `actions: write`, so it
+checks out nothing and runs no repository code; on a fork's read-only token a
+refused delete is a warning.
+
+**Downloads.** `scripts/ci-go-mod-download.sh` replaces a bare
+`go mod download` in every CI job and retries a dropped proxy transfer (three
+attempts, 15 s then 30 s apart): Go moves to the next `GOPROXY` entry only on
+404/410, never on a reset stream.
+
 `ImageOS` identifies the image family (for example ubuntu24), with `RUNNER_OS`
 as a fallback; it is not the changing weekly `ImageVersion`. Go's own content
 hashing still validates individual build entries. All tests execute freshly.
@@ -166,13 +193,17 @@ aggregation checkout revision. Rerunning failed jobs may reuse successful
 siblings from the same run/revision; other workflow runs are never downloaded.
 Saves also require a successful restore step, so they cannot run with a missing
 primary key.
-Failed/cancelled jobs cannot publish partially compiled work. Cache pruning is
-disabled in this ephemeral CI job so it cannot erase restored work before save.
+Failed/cancelled jobs cannot publish partially compiled work. The repository's
+own cache maintenance (`ORI_SKIP_CACHE_PRUNE`: stale test artifacts and an
+oversized shared Go cache) stays disabled in this ephemeral CI job so it cannot
+erase restored work before save; the trim above removes only entries the run
+did not use.
 
-The job has only `contents: read`; native GitHub cache ref rules govern access.
-PR merge-ref caches are not promoted to the base/default branch. There is no
-`pull_request_target`, privileged `workflow_run`, cross-workflow prefix, or
-cache deletion. Other jobs cannot be the first writer of these unit keys.
+The unit job has only `contents: read`; native GitHub cache ref rules govern
+access. PR merge-ref caches are not promoted to the base/default branch. There
+is no `pull_request_target`, privileged `workflow_run` or cross-workflow
+prefix; the only cache deletion is `prune-unit-caches` on its own ref. Other
+jobs cannot be the first writer of these unit keys.
 
 Unique build entries trade freshness for cache quota/transfer cost. They remain
 subject to the repository's existing GitHub quota and eviction policy. **Hosted

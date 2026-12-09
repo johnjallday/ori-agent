@@ -13,6 +13,7 @@ import (
 type unitStep struct {
 	workflowStep `yaml:",inline"`
 	ID           string `yaml:"id"`
+	Shell        string `yaml:"shell"`
 }
 
 type unitShard struct {
@@ -142,7 +143,7 @@ func TestUnitWorkflowPreservesLabelsScopeCoverageAndCacheBoundaries(t *testing.T
 		order[step.Name] = i
 		if step.ContinueOnError == true {
 			switch step.Name {
-			case "Restore unit modules", "Restore unit build cache", "Save unit modules", "Save unit build cache", "Preserve unit timing evidence":
+			case "Restore unit modules", "Restore unit build cache", "Save unit modules", "Trim unused build cache entries", "Save unit build cache", "Preserve unit timing evidence":
 			default:
 				t.Fatalf("%s hides failure", step.Name)
 			}
@@ -162,10 +163,14 @@ func TestUnitWorkflowPreservesLabelsScopeCoverageAndCacheBoundaries(t *testing.T
 		t.Fatal("the same Mac must build the server in every scope, before any platform tests")
 	}
 	identity := steps["Resolve unit cache identity"]
-	for _, field := range []string{"go env GOVERSION", "go env GOOS", "go env GOARCH", "ImageOS", "go env GOMODCACHE", "go env GOCACHE"} {
+	for _, field := range []string{"go env GOVERSION", "go env GOOS", "go env GOARCH", "ImageOS", "go env GOMODCACHE", "go env GOCACHE", `echo "started=$(date +%s)"`} {
 		if !strings.Contains(identity.Run, field) {
 			t.Fatalf("cache identity missing %s", field)
 		}
+	}
+	// A dropped transfer from the module proxy must not fail a shard outright.
+	if download := steps["Download dependencies"]; download.Run != "./scripts/ci-go-mod-download.sh" || download.Shell != "bash" {
+		t.Fatalf("module download must go through the retrying script: %#v", download)
 	}
 	modules, build := steps["Restore unit modules"], steps["Restore unit build cache"]
 	for _, step := range []unitStep{modules, build} {
@@ -201,10 +206,14 @@ func TestUnitWorkflowPreservesLabelsScopeCoverageAndCacheBoundaries(t *testing.T
 	if build.With["key"] != wantKey {
 		t.Fatal("immutable build key cannot refresh each successful source/run attempt")
 	}
+	// Pushes publish and pull requests restore from their base. A PR publishes
+	// only its macOS platform shard, which runs there without the race detector
+	// and so has no push-made archive to restore.
+	const publisher = " && (github.event_name == 'push' || matrix.shard == 'platform')"
 	for _, pair := range [][2]string{{"Save unit modules", "unit_modules"}, {"Save unit build cache", "unit_build"}} {
 		save := steps[pair[0]]
-		if save.Uses != "actions/cache/save@v4" || save.If != "success() && steps.unit.outcome == 'success' && steps."+pair[1]+".outcome == 'success' && steps."+pair[1]+".outputs.cache-hit != 'true'" || save.ContinueOnError != true {
-			t.Fatal("failed/cancelled tests could publish cache")
+		if save.Uses != "actions/cache/save@v4" || save.If != "success() && steps.unit.outcome == 'success' && steps."+pair[1]+".outcome == 'success' && steps."+pair[1]+".outputs.cache-hit != 'true'"+publisher || save.ContinueOnError != true {
+			t.Fatal("failed/cancelled tests could publish cache, or a pull request publishes Linux caches only it can read")
 		}
 		if save.With["key"] != "${{ steps."+pair[1]+".outputs.cache-primary-key }}" {
 			t.Fatal("save key differs from restore primary key")
@@ -212,6 +221,16 @@ func TestUnitWorkflowPreservesLabelsScopeCoverageAndCacheBoundaries(t *testing.T
 		if order[pair[0]] <= order["Run unit tests"] {
 			t.Fatal("save precedes successful tests")
 		}
+	}
+	// The archive keeps what this run used, trimmed after the tests and just
+	// before the save, under exactly the save's condition.
+	trim := steps["Trim unused build cache entries"]
+	if trim.If != steps["Save unit build cache"].If || trim.Shell != "bash" ||
+		trim.Run != `./scripts/ci-trim-go-build-cache.sh "$GO_BUILD_CACHE" "$JOB_STARTED"` ||
+		trim.Env["GO_BUILD_CACHE"] != "${{ steps.unit_cache_identity.outputs.build }}" ||
+		trim.Env["JOB_STARTED"] != "${{ steps.unit_cache_identity.outputs.started }}" ||
+		order[trim.Name] <= order["Run unit tests"] || order[trim.Name] != order["Save unit build cache"]-1 {
+		t.Fatalf("build cache trim drifted from its save: %#v", trim)
 	}
 	unit := steps["Run unit tests"]
 	if unit.ID != "unit" || strings.TrimSpace(unit.Run) != "./scripts/run-unit-tests.sh" {
