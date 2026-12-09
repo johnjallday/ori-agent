@@ -3,6 +3,7 @@ import { iconHTML, rowIconName } from './home-tree-icons.js';
 import { escapeHtml as esc } from './note-editor.js';
 import { canDrop, countItems, holdsAlready, isFolder, movable } from './workspace-files-actions.js';
 import { parentOf, SplitDirectory } from './workspace-split-directory.js';
+import { canSuggest } from './workspace-folder-proposal.js';
 
 const DRAG = 'application/x-ori-split-selection';
 const sideNames = ['Left', 'Right'];
@@ -22,7 +23,7 @@ function paneHTML(side) {
   return `<section class="wf-split-pane" data-side="${side}" aria-label="${label} pane">
     <header><span class="wf-kicker">${label} pane</span><button type="button" class="wf-action" data-up aria-label="Up one folder" title="Up one folder">${iconHTML('folderUp', { size: 20 })}</button><strong data-path></strong></header>
     <div class="wf-split-list" role="group" tabindex="-1" aria-label="Folder contents"></div>
-    <footer><span data-summary role="status"></span><div class="wf-actions"><button type="button" class="wf-action" data-move></button><button type="button" class="wf-action" data-new-folder aria-expanded="false">New folder…</button></div>
+    <footer><span data-summary role="status"></span><div class="wf-actions"><button type="button" class="wf-action" data-move></button><button type="button" class="wf-action" data-new-folder aria-expanded="false">New folder…</button><button type="button" class="wf-action" data-suggest hidden title="Ask your agent using only selected filenames, types and available folder names">Suggest folders…</button></div>
     <label hidden>New folder name <input type="text" maxlength="255" autocomplete="off"></label></footer></section>`;
 }
 
@@ -116,6 +117,11 @@ export function mountSplitView(view, root, path, seeds, trigger) {
         reason || `Move to ${pathLabel([dest?.meta.path, name].filter(Boolean).join('/'))}`;
       el.querySelector('[data-new-folder]').disabled =
         !rows.length || !dest?.destinationSelection || !!view.trashing;
+      // Downloads files checked here can go to the workspace lead for a
+      // proposal, as they can from Contents.
+      const suggest = el.querySelector('[data-suggest]');
+      suggest.hidden = !canSuggest(rows);
+      suggest.disabled = !!(intent || view.trashing);
     }
   }
   function cancelReview() {
@@ -253,7 +259,12 @@ export function mountSplitView(view, root, path, seeds, trigger) {
       else if (e.target.closest('[data-up]')) void p.refresh(parentOf(p.path));
       else if (e.target.closest('[data-move]'))
         void move(i, [...p.picked], panes[1 - i].page?.folder, folderName(i));
-      else if (e.target.closest('[data-new-folder]')) {
+      else if (e.target.closest('[data-suggest]')) {
+        if (closed || intent || view.trashing) return;
+        const rows = [...p.picked];
+        if (!rows.every(r => p.listed(r)) || !view.suggestFromSplit(rows))
+          status.textContent = 'Selection unavailable. Refresh Files and select the items again.';
+      } else if (e.target.closest('[data-new-folder]')) {
         cancelReview();
         const input = nameInput(i);
         input.parentElement.hidden = !input.parentElement.hidden;

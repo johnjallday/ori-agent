@@ -2,7 +2,9 @@ package llm
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -347,15 +349,27 @@ func TestCodexFeatureListFailureIsRememberedBrieflyAndNotBlamedOnACaller(t *test
 	}
 }
 
-// One isolated call, end to end against a stand-in CLI: the arguments are the
-// isolated posture and nothing of any elevated one, the working folder is new
-// and empty, and it is gone afterwards.
-func TestCodexIsolatedChatRunsInAnEmptyFolderWithTheToolFreePosture(t *testing.T) {
-	record := t.TempDir()
-	script := `record="` + record + `"
+// The catalog a stand-in CLI prints for `codex debug models`: one model whose
+// entry would add apply_patch, a code-mode tool runner, sub-agent tools and
+// the CLI's own coding-agent prompt.
+const codexCatalog = `{"models":[{"slug":"gpt-test","apply_patch_tool_type":"freeform","web_search_tool_type":"text","future_tool_type":"x",
+"experimental_supported_tools":["clock"],"supports_search_tool":true,"supports_reasoning_effort_updates":true,
+"include_skills_usage_instructions":true,"model_messages":{"instructions_template":"You are Codex."},
+"tool_mode":"code_mode_only","multi_agent_version":"v2","context_window":1000}]}`
+
+// isolatedCodexScript is a stand-in CLI that lists features and models and
+// records what an exec run was given.
+func isolatedCodexScript(record string) string {
+	return `record="` + record + `"
 if [ "$1" = "features" ]; then
 cat <<'TABLE'
 ` + codexFeatureTable + `TABLE
+exit 0
+fi
+if [ "$1" = "debug" ] && [ "$2" = "models" ]; then
+cat <<'CATALOG'
+` + codexCatalog + `
+CATALOG
 exit 0
 fi
 printf '%s\n' "$@" > "$record/args"
@@ -363,13 +377,23 @@ pwd > "$record/cwd"
 ls -A | wc -l | tr -d ' ' > "$record/entries"
 cat > "$record/stdin"
 out=""
-while [ $# -gt 0 ]; do
-  if [ "$1" = "--output-last-message" ]; then out="$2"; fi
-  shift
+prev=""
+for arg in "$@"; do
+  if [ "$prev" = "--output-last-message" ]; then out="$arg"; fi
+  case "$arg" in model_catalog_json=*) catalog=$(printf '%s' "$arg" | cut -d'"' -f2); cp "$catalog" "$record/catalog";; esac
+  prev="$arg"
 done
 printf 'An assessment.\n' > "$out"
 `
-	provider := &CodexProvider{cliPath: fakeCLI(t, "codex", script)}
+}
+
+// One isolated call, end to end against a stand-in CLI: the arguments are the
+// isolated posture and nothing of any elevated one, the working folder is new
+// and empty, and it is gone afterwards.
+func TestCodexIsolatedChatRunsInAnEmptyFolderWithTheToolFreePosture(t *testing.T) {
+	t.Setenv("CODEX_HOME", t.TempDir())
+	record := t.TempDir()
+	provider := &CodexProvider{cliPath: fakeCLI(t, "codex", isolatedCodexScript(record))}
 	response, err := provider.Chat(context.Background(), ChatRequest{
 		Model: "gpt-test", Isolated: true, SystemPrompt: "Ori's rules.",
 		Messages: []Message{NewUserMessage("The evidence.")},
@@ -390,6 +414,8 @@ printf 'An assessment.\n' > "$out"
 	for _, want := range []string{
 		"\nexec\n", "\n--sandbox\nread-only\n", "\n--ignore-user-config\n", "\n--ignore-rules\n", "\n--ephemeral\n",
 		"\n-c\nweb_search=\"disabled\"\n", "\n-c\nproject_doc_max_bytes=0\n", "\n--skip-git-repo-check\n", "\n--model\ngpt-test\n",
+		"\n-c\ninclude_environment_context=false\n", "\n-c\nskills.include_instructions=false\n",
+		"\n-c\ntools.experimental_request_user_input.enabled=false\n", "\n-c\nmodel_catalog_json=",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("the isolated call lacks %q", strings.TrimSpace(want))
@@ -422,14 +448,84 @@ printf 'An assessment.\n' > "$out"
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatalf("the isolated folder was left behind: %v", err)
 	}
+	// The rules travel as the model's instructions, the messages on stdin.
 	stdin, _ := os.ReadFile(filepath.Join(record, "stdin"))
-	if !strings.Contains(string(stdin), "Ori's rules.") || !strings.Contains(string(stdin), "The evidence.") {
-		t.Fatalf("the prompt did not reach the CLI: %q", stdin)
+	if string(stdin) != "User:\nThe evidence." {
+		t.Fatalf("the CLI was given %q on stdin", stdin)
+	}
+	var catalog struct {
+		Models []map[string]any `json:"models"`
+	}
+	rawCatalog, _ := os.ReadFile(filepath.Join(record, "catalog"))
+	if err := json.Unmarshal(rawCatalog, &catalog); err != nil || len(catalog.Models) != 1 {
+		t.Fatalf("catalog %q: %v", rawCatalog, err)
+	}
+	entry := catalog.Models[0]
+	for key, want := range map[string]any{
+		"slug": "gpt-test", "base_instructions": "Ori's rules.",
+		"apply_patch_tool_type": nil, "future_tool_type": nil, "web_search_tool_type": "text",
+		"supports_search_tool": false, "supports_reasoning_effort_updates": true,
+		"include_skills_usage_instructions": false, "model_messages": nil, "tool_mode": nil, "multi_agent_version": nil,
+		"context_window": float64(1000),
+	} {
+		if got, ok := entry[key]; !ok || fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Errorf("catalog %s = %v (present %v), want %v", key, got, ok, want)
+		}
+	}
+	if tools, _ := entry["experimental_supported_tools"].([]any); tools == nil || len(tools) != 0 {
+		t.Errorf("catalog experimental_supported_tools = %v", entry["experimental_supported_tools"])
+	}
+	matches, _ := filepath.Glob(filepath.Join(os.TempDir(), "codex-isolated-catalog-*"))
+	for _, dir := range matches {
+		if _, err := os.Stat(filepath.Join(dir, "models.json")); err == nil && strings.Contains(joined, dir) {
+			t.Errorf("the catalog was left behind: %s", dir)
+		}
 	}
 
 	// The same provider refuses an isolated request that carries a tool.
 	if _, err := provider.Chat(context.Background(), ChatRequest{Isolated: true, Tools: []Tool{{Name: "x"}}}); !errors.Is(err, ErrIsolationUnsupported) {
 		t.Fatalf("an isolated call with a tool => %v", err)
+	}
+}
+
+// What the CLI would add on its own, and the posture cannot switch off,
+// refuses the call before the CLI is run with anything to send.
+func TestCodexIsolatedChatRefusesWhatItCannotKeepOut(t *testing.T) {
+	for name, tc := range map[string]struct {
+		model, instructions string
+		want                error
+	}{
+		"a global AGENTS.md":         {model: "gpt-test", instructions: "AGENTS.md", want: ErrCodexUserInstructions},
+		"a global override":          {model: "gpt-test", instructions: "AGENTS.override.md", want: ErrCodexUserInstructions},
+		"a model the CLI omits":      {model: "gpt-unlisted", want: ErrIsolationUnsupported},
+		"no model":                   {model: "", want: ErrIsolationUnsupported},
+		"an empty global AGENTS":     {model: "gpt-test", instructions: "empty"},
+		"nothing to keep out at all": {model: "gpt-test"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("CODEX_HOME", home)
+			switch tc.instructions {
+			case "":
+			case "empty":
+				_ = os.WriteFile(filepath.Join(home, "AGENTS.md"), nil, 0o600)
+			default:
+				_ = os.WriteFile(filepath.Join(home, tc.instructions), []byte("my rules"), 0o600)
+			}
+			record := t.TempDir()
+			provider := &CodexProvider{cliPath: fakeCLI(t, "codex", isolatedCodexScript(record))}
+			_, err := provider.Chat(context.Background(), ChatRequest{Model: tc.model, Isolated: true, SystemPrompt: "rules", Messages: []Message{NewUserMessage("hi")}})
+			_, ran := os.Stat(filepath.Join(record, "args"))
+			if tc.want == nil {
+				if err != nil || ran != nil {
+					t.Fatalf("=> %v (ran: %v)", err, ran == nil)
+				}
+				return
+			}
+			if !errors.Is(err, tc.want) || !errors.Is(err, ErrIsolationUnsupported) || ran == nil {
+				t.Fatalf("=> %v (ran: %v), want %v before any run", err, ran == nil, tc.want)
+			}
+		})
 	}
 }
 

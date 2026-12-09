@@ -28,6 +28,8 @@ type CodexProvider struct {
 	features     map[string]codexFeature
 	featuresErr  error
 	listFeatures func(ctx context.Context, cliPath string) (map[string]codexFeature, error)
+	// listModels replaces `codex debug models` in tests.
+	listModels func(ctx context.Context, cliPath string) ([]byte, error)
 }
 
 // NewCodexProvider creates a new Codex provider backed by the Codex CLI.
@@ -92,16 +94,17 @@ func (p *CodexProvider) Chat(ctx context.Context, req ChatRequest) (*ChatRespons
 	if err := CheckIsolatedRequest(req); err != nil {
 		return nil, err
 	}
-	prompt := buildCodexPrompt(req.SystemPrompt, req.Messages)
 	if req.Isolated {
 		// One posture only: the call is never run any other way when the CLI
-		// cannot take it.
-		content, err := p.runCodexIsolated(ctx, req.Model, prompt, req.ReasoningEffort)
+		// cannot take it. The rules replace the CLI's own prompt, so stdin
+		// carries only the messages.
+		content, err := p.runCodexIsolated(ctx, req.Model, req.SystemPrompt, buildCodexPrompt("", req.Messages), req.ReasoningEffort)
 		if err != nil {
 			return nil, err
 		}
 		return &ChatResponse{Content: content, Model: req.Model, Provider: p.Name(), FinishReason: FinishReasonStop}, nil
 	}
+	prompt := buildCodexPrompt(req.SystemPrompt, req.Messages)
 	// A nil map must stay nil: converted to an interface it would count as a
 	// schema, and the CLI would be handed a schema file that says only "null".
 	var schema any

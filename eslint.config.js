@@ -227,6 +227,8 @@ export default defineConfig([
       'internal/web/static/js/modules/documents-filing-check.js',
       'internal/web/static/js/modules/folder-agent-hire-editor.js',
       'internal/web/static/js/modules/folder-agent-chat.js',
+      'internal/web/static/js/modules/folder-proposal-chat.js',
+      'internal/web/static/js/modules/folder-proposal-store.js',
       'internal/web/static/js/modules/folder-agent-chat-flow.js',
       'internal/web/static/js/modules/commander-balloon.js',
       'internal/web/static/js/modules/commander-question-memory.js',

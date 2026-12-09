@@ -71,6 +71,11 @@ type HTTPHandler struct {
 	// links is refused.
 	linkedMoveSongs LinkedMoveSongs
 	folderSuggester FolderSuggester
+	// proposals are Files' folder proposals in memory; proposalChat posts
+	// their turns into the lead's conversation (optional: without it the
+	// proposal works in Files alone).
+	proposals    *folderProposals
+	proposalChat FolderProposalChat
 	// linkedMoves keeps the last move of each linked folder for its Undo.
 	// Optional: without it moves offer no Undo.
 	linkedMoves *LinkedMoveStore
@@ -88,6 +93,7 @@ func NewHTTPHandler(store Store, orchestrator *Orchestrator, eventBus *EventBus)
 		linkedSelectionKey: []byte(rand.Text()),
 		linkedDesktop:      runtime.GOOS == "darwin",
 		revealFile:         platform.RevealInFileManager,
+		proposals:          newFolderProposals(),
 	}
 	if resolver, ok := store.(FolderResolver); ok {
 		handler.folderResolver = resolver
