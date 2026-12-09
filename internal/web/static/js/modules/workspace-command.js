@@ -9649,7 +9649,9 @@ export class WorkspaceCommandView {
       document.addEventListener('personal-assistant:second-brain', this.boundNotesChanged);
     }
     const state = this.notesState();
-    if (state.status === 'loading' || (!force && state.status === 'ready')) return;
+    // A pre-setup read can still be in flight when the wizard confirms the
+    // connection. Supersede it; the request ID below rejects its late answer.
+    if (!force && (state.status === 'loading' || state.status === 'ready')) return;
     if (typeof fetch !== 'function') {
       state.status = 'error';
       return;

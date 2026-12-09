@@ -123,63 +123,27 @@ open-item lines (text, relative path, line, date, content hash, the Obsidian
 link), the headline, the Also noticed line and the counts. Note contents are
 never stored.
 
-## The ask
+## First-time Notes setup
 
 The user-facing name is **Notes** (Issue 776), and the folder Ori sets up is
 `My Notes`. `scripts/check-notes-copy.mjs` (run by `make test-js` and CI) fails
 on "second brain" anywhere a person reads it. "Second Brain" was the default
 folder name before; a folder set up under it keeps its name and its place.
 
-The ask is Notes-first (`secondBrainChoiceView`): a scope line
-**Personal notes · Personal HQ**, the title **Set up your notes**, one benefit
-line ("A notes folder you own for your projects, people, ideas and journal.
-Plain Markdown that works without Obsidian."), then **Set up my notes** as the
-only primary action beside **Not now**. Reading a folder the user already has is
-a quieter `<details>` disclosure, **Already have notes?**, which says "Ori can
-read an existing notes folder instead. It won't write to it." A detected vault is
-supporting detail there ("Obsidian vault detected: "{name}"", or "N Obsidian
-vaults detected"), never the headline: one vault offers **Read "{name}"** and
-**Another folder…**; several, or none, offer one route to the chooser, which
-lists every vault, the folder dialog and a typed path. Opening the disclosure
-reads, connects and creates nothing. Action ids (`setup`, `later`, `none`,
-`read`, `choose`) are unchanged.
+An unset Notes building, the Notes quest and **Set up notes…** on My Notes
+open `notes-setup-wizard.js` in a native modal. It shows ownership and the
+seed preview before offering a new folder or an existing one. A new folder
+requires **Set it up**; a read-only connection requires **Read it** after the
+model disclosure. Both use the existing endpoints, one request ID per attempt,
+and a picker token or detected vault ID rather than trusting a path. A read
+follows its own look ID. Closing the dialog does not cancel a running look.
+The wizard announces the connection to the HQ and My Notes; it doesn't need
+the chat, and it does not write a conversation turn.
 
-The ask belongs to the Personal Assistant. While the drawer talks to a
-workspace's own agent (its Commander) — or while the recipient is still being
-resolved — the card is not shown at all; its step, answers and server state are
-untouched, and switching to the assistant shows the same card without taking
-focus. Explicit Notes entries (`openAsk`, `openManage`, `openSetup`,
-`openChooser`, `openProject`, `openLearned`, `openDisconnect`,
-`connectSelection`) first hand the drawer to the assistant through the panel's
-guarded recipient switch (`PersonalAssistantPanel.choosePersonal`, the same path
-as the header menu: switch lock, `resetConversation`, reviews closed, composer
-and the Commander's session kept). A refusal (a reply in flight, a review or
-planning waiting, the conversation loading) changes nothing and the status line
-says why, followed by "Then open Notes again."
-
-Shown is not answered. The ask shows while nothing is connected and its state is
-`pending` or `shown`: the first time it is the conversation's first message after
-the relationship becomes active, and on every later load it waits as a pinned
-Needs you card with the same actions. Today carries a Needs you row,
-`second_brain_ask` ("Set up your notes", route `/?quest=second-brain`), for an
-active relationship; inside the drawer the card is that row.
-`/?quest=second-brain` opens the ask while it is unanswered and the connection
-card otherwise; a connection card with nothing connected is the same
-Notes-first choice without Not now, so visiting it after a deferral or a
-decline answers nothing. Its receipt (`POST …/prompted`) records the first
-showing only, and only once the card is actually visible: the ask is the step,
-the assistant is the recipient, and the drawer is open (`secondBrainPromptDue`,
-checked after every render and on `personal-assistant:opened`).
-
-**Not now** replies "Okay. The Notes building on your HQ map sets this up whenever
-you're ready." and defers. From the seventh local calendar day after it
-(`Ask.OfferAgain`, `AskAgainDays`), the status carries `offer_again` and the card
-and the Today row come back as "Still want to set up your notes?" with the
-same actions plus **Don't ask again**, which records decision `none` (declined,
-mission skipped). Not now on the re-offer defers another seven days. The ask
-replaces the folder hand-over: while the second-brain record can be read, the
-folder digest never offers its first prompt. Reset Getting Started clears the ask
-and the missions, never the connection.
+There is no setup question in chat, the HQ greeting, or Today. Closing setup
+before confirmation sends no decision and schedules no reminder. Older ask
+records and endpoints remain compatible. Connection settings, Choose again,
+Disconnect, look results and the explicit project question remain in the drawer.
 
 A folder path written in the chat that holds `.obsidian` also offers
 **Connect as my notes** on its folder card, with its own unbound selection
@@ -311,13 +275,9 @@ nobody seeds nothing. Seeded follow-ups and people carry `ori: seed`; the facts
 note carries `ori: facts` and is rendered exactly as the fill-in would render it,
 so the first sync adopts it and says nothing.
 
-**No project interview before the notes** (assistant-hq-onboarding 4.4; this
-replaces Issue 776's "the project question comes first"). **Set up my notes**
-(from the ask, the chooser, the connection card) opens straight on the place card,
-labelled "Where your notes live" with "Nothing is written until you press Set it
-up." (`secondBrainSetupStage('place')`); **Set it up** takes focus. Its actions are
-**Set it up**, **Somewhere else…**, **Back** (leaves setup; nothing is written)
-and **Not now**. The project question — "What's the main thing you're working on
+**No project interview before the notes.** The wizard's **What it is** page
+explains the notebook. **Where it lives** reviews the destination before
+**Set it up**. Back or Not now creates nothing. The project question — "What's the main thing you're working on
 right now?", the folder suggestion when the interview has one, **Next**, **Skip**,
 then "I'll call it {name}. OK?" — is a later, explicit choice: the first-week
 checklist row and the Give Ori a project mission (`/?quest=second-brain-project`)
@@ -389,7 +349,8 @@ in it stay where they are.", "Your follow-ups and tickets are kept." and "If you
 connect this folder again later, Ori will only read it."; for any other folder,
 "Ori stops reading this folder." and "Nothing in it is moved, edited, or
 deleted."; then that new notes need a new, empty place. **Keep it connected**
-changes nothing. Success lands on the Notes-first choice with "Disconnected
+changes nothing. Success leaves a receipt and a sentence pointing to the Notes
+building in My HQ, without a setup button: "Disconnected
 {name}. Ori no longer reads it; the folder and your follow-ups are kept."; a
 refusal or version conflict re-reads the status and stays on the review, and
 nothing is created. The Profile's Disconnect opens the same review in the drawer
@@ -398,19 +359,11 @@ the connection changes. New setups write
 `.obsidian/app.json` with `"propertiesInDocument": "hidden"`, so Obsidian shows
 the marker out of sight; existing setups are not touched.
 
-### Set up with Personal HQ (assistant-hq-onboarding)
+### Legacy Notes setup with Personal HQ
 
-Build My HQ reviews notes with the HQ (`personal-hq-notes-review.js`): where the
-folder goes (the status read's `setup_default.path`), what Ori keeps up to date,
-and what it starts with (`setup_preview`). A new user's notes are included by
-default; **Notes options** defers them (nothing is written) or picks another
-parent through the folder picker (a selection token, never a raw path). An
-existing connection is shown as it is — Ori's, or the user's read-only folder —
-and a missing one is explained; the build never creates beside, replaces,
-disconnects or makes either writable. The status read works before HQ exists
-(nothing can be connected yet) so the review can show the default place.
-
-The HQ request carries `notes: {include, witness | selection_token + name}`.
+Current HQ reviews have no Notes option. Both build surfaces omit `notes`,
+which means no notebook is created. The server still honors older requests
+and resumes previously authorized unfinished operations. Such a request carries `notes: {include, witness | selection_token + name}`.
 Absent (every older client and every stored older payload) authorizes no notes;
 `include: false` is journalled and does nothing. On a **fresh** claim only, the
 folder is resolved — the default place must still be the reviewed `witness` or
@@ -442,22 +395,9 @@ user sets notes up from Notes. Nothing is duplicated.
 
 The setup receipt is the same rules-only `RunSetup` over Ori's new folder — no
 model, no read of any folder the user already had — and the project question is
-recorded `deferred`. After a foreground build, the existing HQ card/form moves
-into a compact Home result outside the folded drawer. **Save a first note**
-expands that same editor, not a second capture owner. It re-reads current Notes
-writability/source identity at open and save; an old ready receipt grants no
-write permission. The existing `/capture` keeps one request ID and exact
-uncertain text across Back/reload/retry, so a lost response never saves twice.
-Only a canonical `Inbox/…` capture shows **Saved to Inbox**; errors retain text.
-**Add another note** starts a new draft identity. No note is saved automatically.
-
-**Explore HQ** is the verified workspace link, always available after a valid
-route is observed. Read-only or missing/stopped connections offer **Open Notes**,
-omitted Notes may offer **Set up notes**, and failed/pending setup keeps the
-independent **Retry notes setup** warning visible. Folder setup stays in its
-existing entry points rather than becoming a third onboarding CTA. Setup details
-are explicit; ordinary Today/Done receipts remain available without a competing
-full-size result or automatic panel opening.
+recorded `deferred`. The compact Home result offers **Show me a project folder**
+and **Explore HQ**, not a first-note editor. A failed or pending legacy Notes
+step keeps its result and **Retry notes setup**. It never rebuilds HQ.
 
 Done, Explore or dismiss clears `ori.hq.firstAction.v1` and this tab's compact
 presentation marker, not durable Notes warnings. Reload may restore an unfinished

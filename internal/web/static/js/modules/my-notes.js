@@ -300,6 +300,16 @@ export class MyNotes {
     if (!this.browser.view) {
       const receipt = this.captureArrival;
       this.captureArrival = null;
+      const quickFor = receipt?.get('quick-note');
+      if (quickFor) {
+        window.history.replaceState(
+          window.history.state,
+          '',
+          window.location.pathname + window.location.search
+        );
+        if (isCreatedByOri(this.view) && this.view.source.id === quickFor)
+          this.quick.open(this.view, { firstNote: this.firstNote });
+      }
       const note = myNotesArrivalNote(receipt, this.view);
       this.arrivalFolder = note?.folder ? note.folder.join('/') : '';
       this.browser.start(this.view, note?.folder || landing.folder);
@@ -372,7 +382,15 @@ export class MyNotes {
         trigger,
         restoreFocus: () =>
           this.status.querySelector('[data-my-notes-action="manage"]') || this.title,
-        saveIdea: () => this.status.querySelector('[data-my-notes-action="quick"]')?.click()
+        saveIdea: async source => {
+          if (this.view?.source?.id !== source.id) await this.load();
+          if (isCreatedByOri(this.view) && this.view.source.id === source.id)
+            this.quick.open(this.view, { firstNote: this.firstNote });
+          else
+            this.notice(
+              'I couldn’t confirm the new notebook. Check the connection before writing.'
+            );
+        }
       });
       return;
     }

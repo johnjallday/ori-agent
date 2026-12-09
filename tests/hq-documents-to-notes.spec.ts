@@ -33,6 +33,9 @@ test('the confirmed guided hire returns only its own Documents evidence', async 
     return r.json();
   };
   await post('/api/onboarding/skip', {});
+  // The current folder hire requires an explicit model even for a
+  // deterministic Documents report. Pin it in the isolated profile.
+  await post('/api/settings/system-model', { provider: 'claude', model: 'claude-haiku-4-5' });
   const { default_workspace_root: root } = await (
     await request.get('/api/settings/workspace-root')
   ).json();

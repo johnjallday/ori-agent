@@ -59,7 +59,8 @@ test('read a selected folder only after the model disclosure; leave its files un
   await dialog.getByLabel('or paste a folder path').fill(folder);
   await dialog.getByRole('button', { name: 'Use this path' }).click();
   await expect(read).toBeEnabled();
-  await page.screenshot({ path: 'tasks/evidence-notes-setup-wizard/read-consent.png' });
+  const evidence = `tasks/evidence-notes-setup-wizard/read${live ? '-live' : ''}`;
+  await page.screenshot({ path: `${evidence}-consent.png` });
   const endpoint = '/api/personal-assistant/second-brain';
   expect((await (await request.get(endpoint)).json()).second_brain.status).toBe('not_connected');
   const sent = page.waitForRequest(r => r.url().endsWith('/second-brain/connect'));
@@ -77,5 +78,5 @@ test('read a selected folder only after the model disclosure; leave its files un
   expect(readdirSync(folder)).toEqual(['Garden.md']);
   expect(readFileSync(filename, 'utf8')).toBe(content);
   expect(statSync(filename).mtimeMs).toBe(before);
-  await page.screenshot({ path: 'tasks/evidence-notes-setup-wizard/read-ready.png' });
+  await page.screenshot({ path: `${evidence}-ready.png` });
 });

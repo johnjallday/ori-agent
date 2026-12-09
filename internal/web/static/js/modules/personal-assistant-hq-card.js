@@ -170,7 +170,11 @@ const state = {
 
 async function readNotesStatus() {
   try {
-    const response = await fetch(NOTES_ENDPOINT, { headers: { Accept: 'application/json' } });
+    // The stored setup outcome is in the lightweight connection view. A
+    // recovery check needs neither vault detection nor notebook inventory.
+    const response = await fetch(`${NOTES_ENDPOINT}?view=connection`, {
+      headers: { Accept: 'application/json' }
+    });
     if (!response.ok) return null;
     const body = await response.json();
     return body?.second_brain || null;
@@ -197,8 +201,8 @@ function el(id) {
 }
 
 // Today lifts the card above its routine rows while the result is active, and
-// folds them; the notes card keeps its ask out of the way meanwhile. Sent only
-// when the answer changes, so status refreshes never move anything twice.
+// folds them. Send only when the answer changes so status refreshes never
+// move anything twice.
 let lastResultActive = null;
 function announceResult(active) {
   if (lastResultActive === active) return;
@@ -270,9 +274,7 @@ function renderReceipt(rows) {
           ? 'Schedule'
           : row.kind === 'scope'
             ? 'Scope'
-            : row.kind === 'notes'
-              ? 'Notes'
-              : 'Directory';
+            : 'Directory';
     item.append(`${label} · `);
     if (row.route) {
       const link = document.createElement('a');

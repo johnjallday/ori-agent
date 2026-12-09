@@ -9,9 +9,7 @@ const AXE_URL = 'https://cdn.jsdelivr.net/npm/axe-core@4.10.3/axe.min.js';
 const EVIDENCE = 'tasks/evidence-notes-first-onboarding';
 
 // Notes-first onboarding across surfaces (tasks/tasks-notes-first-onboarding.md).
-// The personal notes ask belongs to the Personal Assistant: on a workspace page
-// whose drawer talks to that workspace's Commander it is not shown, it is not
-// recorded as shown, and it comes back when the user switches to the assistant.
+// Neither the workspace Commander nor the personal assistant offers setup.
 // An explicit Notes entry hands the drawer to the assistant through the same
 // guarded switch the header uses, keeping the draft and the Commander's session.
 //
@@ -183,7 +181,7 @@ test('a workspace manager never presents the personal notes ask as its own reply
   expect((await secondBrain(request)).ask.state).toBe('pending');
 });
 
-test('switching to the assistant shows the ask once, keeps the draft, and switching back hides it', async ({
+test('switching recipients preserves the draft and never prompts about Notes', async ({
   page,
   request
 }) => {
@@ -197,26 +195,18 @@ test('switching to the assistant shows the ask once, keeps the draft, and switch
 
   await choose(page, /Atlas/);
   await expect(title(page)).toHaveText('Atlas');
-  await expect(card(page)).toBeVisible();
-  await expect(card(page)).toContainText('Personal notes · Personal HQ');
-  await expect(card(page).getByRole('heading', { name: 'Set up your notes' })).toBeVisible();
-  await expect(page.locator('#personalAssistantSecondBrain')).toHaveCount(1);
+  await expect(card(page)).toBeHidden();
   expect(await input(page).inputValue()).toBe(draft);
-  // Shown now, under the assistant, and only once.
-  await expect.poll(async () => (await secondBrain(request)).ask.state).toBe('shown');
-  await expect.poll(() => traffic.prompted).toBe(1);
+  expect((await secondBrain(request)).ask.state).toBe('pending');
 
   await choose(page, /Portfolio Manager/);
   await expect(title(page)).toHaveText('Portfolio Manager');
   await expect(card(page)).toBeHidden();
   expect(await input(page).inputValue()).toBe(draft);
-  expect((await secondBrain(request)).ask.state).toBe('shown');
-
-  // And back again: the same card, not a second one, and no second receipt.
+  expect((await secondBrain(request)).ask.state).toBe('pending');
   await choose(page, /Atlas/);
-  await expect(card(page)).toBeVisible();
-  await expect(page.locator('#personalAssistantSecondBrain')).toHaveCount(1);
-  expect(traffic.prompted).toBe(1);
+  await expect(card(page)).toBeHidden();
+  expect(traffic.prompted).toBe(0);
   // Restoring the card never takes focus from the composer.
   await expect(card(page).locator(':focus')).toHaveCount(0);
 });
@@ -254,7 +244,8 @@ test('an explicit Notes entry hands the drawer to the assistant and keeps the ma
   );
   await expect(title(page)).toHaveText('Atlas');
   await expect(card(page)).toBeVisible();
-  await expect(card(page).getByRole('heading', { name: 'Set up your notes' })).toBeVisible();
+  await expect(card(page)).toContainText('Notes building in My HQ');
+  await expect(card(page).getByRole('button')).toHaveCount(0);
   expect(await input(page).inputValue()).toBe(draft);
   expect(await page.evaluate(key => sessionStorage.getItem(key), sessionKey)).toBe(session);
 
@@ -286,8 +277,8 @@ test('a Notes entry while the manager is replying changes nothing and says how t
 
   await page.evaluate(() =>
     (
-      window as unknown as { PersonalAssistantSecondBrain: { openSetup: () => Promise<void> } }
-    ).PersonalAssistantSecondBrain.openSetup()
+      window as unknown as { PersonalAssistantSecondBrain: { openManage: () => Promise<void> } }
+    ).PersonalAssistantSecondBrain.openManage()
   );
   await expect(title(page)).toHaveText('Portfolio Manager');
   await expect(card(page)).toBeHidden();
@@ -310,12 +301,11 @@ test('a Notes entry while the manager is replying changes nothing and says how t
   // Once the reply lands, the same entry goes through.
   await page.evaluate(() =>
     (
-      window as unknown as { PersonalAssistantSecondBrain: { openSetup: () => Promise<void> } }
-    ).PersonalAssistantSecondBrain.openSetup()
+      window as unknown as { PersonalAssistantSecondBrain: { openManage: () => Promise<void> } }
+    ).PersonalAssistantSecondBrain.openManage()
   );
   await expect(title(page)).toHaveText('Atlas');
-  // Setup opens on where the notes live, with no project question first.
-  await expect(card(page).locator('[data-second-brain-stage="place"]')).toBeVisible();
+  await expect(card(page)).toContainText('Notes building in My HQ');
 });
 
 const action = (page: Page, id: string) => card(page).locator(`[data-second-brain-action="${id}"]`);
@@ -351,16 +341,15 @@ async function openHome(page: Page, theme = 'light') {
   await openDrawer(page);
 }
 
-async function openAsk(page: Page) {
-  await page.evaluate(() =>
-    (
-      window as unknown as { PersonalAssistantSecondBrain: { openAsk: () => Promise<boolean> } }
-    ).PersonalAssistantSecondBrain.openAsk()
-  );
-  await expect(card(page).getByRole('heading', { name: 'Set up your notes' })).toBeVisible();
+async function openWizard(page: Page) {
+  await page.goto('/my-notes');
+  await page.getByRole('button', { name: 'Set up notes…' }).press('Enter');
+  const dialog = page.locator('#notesSetupWizard');
+  await expect(dialog).toContainText('I write here');
+  return dialog;
 }
 
-test('the card appearing by itself never takes focus from the composer', async ({ page }) => {
+test('switching recipients never takes composer focus for Notes', async ({ page }) => {
   await watch(page);
   await page.goto(`/workspaces/${commander.slug}?mode=map`);
   await openDrawer(page);
@@ -375,7 +364,7 @@ test('the card appearing by itself never takes focus from the composer', async (
     ).PersonalAssistantPanel.choosePersonal()
   );
   await expect(title(page)).toHaveText('Atlas');
-  await expect(card(page)).toBeVisible();
+  await expect(card(page)).toBeHidden();
   await expect(input(page)).toBeFocused();
   expect(await input(page).inputValue()).toBe('still typing');
 });
@@ -402,17 +391,18 @@ for (const theme of ['light', 'dark']) {
         await route.fulfill({ response, json: body });
       });
       await openHome(page, theme);
-      await openAsk(page);
-      await card(page).locator('[data-second-brain-existing] > summary').click();
-      await expect(action(page, 'read')).toBeVisible();
-      const fits = await card(page).evaluate(node => ({
+      const dialog = await openWizard(page);
+      await dialog.getByRole('button', { name: 'Next: where it lives' }).click();
+      await dialog.getByLabel('A folder I already have').check();
+      await expect(dialog.getByRole('button', { name: /long vault name/ })).toBeVisible();
+      const fits = await dialog.evaluate(node => ({
         fits: node.scrollWidth <= node.clientWidth + 1,
         right: node.getBoundingClientRect().right
       }));
       expect(fits.fits).toBeTruthy();
       expect(fits.right).toBeLessThanOrEqual(width + 1);
       // The hostile name is text, never markup.
-      await expect(card(page).locator('b')).toHaveCount(0);
+      await expect(dialog.locator('b')).toHaveCount(0);
       await page.addScriptTag({ url: AXE_URL });
       const violations = await page.evaluate(async () =>
         (
@@ -425,14 +415,14 @@ for (const theme of ['light', 'dark']) {
                 ) => Promise<{ violations: { id: string; nodes: { target: string[] }[] }[] }>;
               };
             }
-          ).axe.run('#personalAssistantSecondBrain', {
+          ).axe.run('#notesSetupWizard', {
             runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] }
           })
         ).violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target.join(' ')) }))
       );
       expect(violations).toEqual([]);
       mkdirSync(EVIDENCE, { recursive: true });
-      await card(page).screenshot({ path: join(EVIDENCE, `spec-choice-${width}-${theme}.png`) });
+      await dialog.screenshot({ path: join(EVIDENCE, `spec-choice-${width}-${theme}.png`) });
       // Other status reads (the HQ card's too) may still be in flight.
       await page.unrouteAll({ behavior: 'ignoreErrors' });
     });
@@ -453,43 +443,26 @@ test('Notes card styles stay on the Notes card', async ({ page }) => {
     probe.className = 'btn btn-sm btn-link';
     notes?.append(probe);
     const read = (el: Element | null | undefined) => (el ? getComputedStyle(el).color : '');
-    const out = {
-      otherLink: read(offer.children[0]),
-      otherOutline: read(offer.children[1]),
-      notesLink: read(probe)
-    };
+    const out = { otherLink: read(offer.children[0]), notesLink: read(probe), movedLink: '' };
+    offer.append(probe);
+    out.movedLink = read(probe);
     offer.remove();
     probe.remove();
     return out;
   });
   expect(colors.notesLink).not.toBe(colors.otherLink);
-  expect(colors.otherLink).toBe('rgb(13, 110, 253)');
+  expect(colors.movedLink).toBe(colors.otherLink);
 });
 
 test('keyboard alone: set up with no project question, then a reviewed disconnect', async ({
   page,
   request
 }) => {
-  await openHome(page);
-  await openAsk(page);
-  await expect(action(page, 'setup')).toBeFocused();
-  // Every Notes control, the disclosure included, shows the same ink ring.
-  const summary = card(page).locator('[data-second-brain-existing] > summary');
-  await tabTo(page, summary);
-  const ring = await summary.evaluate(node => {
-    const style = getComputedStyle(node);
-    return { outline: style.outlineColor, width: style.outlineWidth, ink: style.color };
-  });
-  expect(ring.width).toBe('2px');
-  expect(ring.outline).toBe(ring.ink);
-  await page.keyboard.press('Shift+Tab');
-  await page.keyboard.press('Shift+Tab');
-  await expect(action(page, 'setup')).toBeFocused();
+  const dialog = await openWizard(page);
+  await tabTo(page, dialog.getByRole('button', { name: 'Next: where it lives' }));
   await page.keyboard.press('Enter');
-  // Setup goes straight to where the notes live (assistant-hq-onboarding 4.4).
-  await expect(card(page).locator('[data-second-brain-stage="place"]')).toBeVisible();
-  await expect(card(page).locator('[data-project-answer]')).toHaveCount(0);
-  await tabTo(page, action(page, 'create'));
+  await expect(dialog.locator('[data-project-answer]')).toHaveCount(0);
+  await tabTo(page, dialog.getByRole('button', { name: 'Set it up' }));
   await page.keyboard.press('Enter');
   await expect
     .poll(async () => (await secondBrain(request)).status, { timeout: 75_000 })
@@ -497,12 +470,9 @@ test('keyboard alone: set up with no project question, then a reviewed disconnec
   // The project question is a later, explicit choice now (4.4); the first-week
   // and setup specs drive it from its own link.
 
+  await dialog.getByRole('button', { name: 'Done' }).press('Enter');
+  await page.getByRole('button', { name: 'Connection settings…' }).press('Enter');
   // Disconnect, reviewed, from the keyboard: the safe way out has focus.
-  await page.evaluate(() =>
-    (
-      window as unknown as { PersonalAssistantSecondBrain: { openManage: () => Promise<boolean> } }
-    ).PersonalAssistantSecondBrain.openManage()
-  );
   await tabTo(page, action(page, 'disconnect'), 40);
   await page.keyboard.press('Enter');
   await expect(action(page, 'cancel')).toBeFocused();

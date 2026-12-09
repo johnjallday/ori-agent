@@ -5,7 +5,7 @@ import os from 'node:os';
 import { installLocalCdn } from './helpers/offline-cdn';
 
 // Own fresh server: actual build at 200% browser zoom, not CSS/pinch emulation.
-test('200% Chromium browser zoom: real HQ stays visible beside the result and editor', async ({
+test('200% Chromium browser zoom: real HQ stays visible beside the first-step choices', async ({
   baseURL,
   request
 }) => {
@@ -52,7 +52,7 @@ test('200% Chromium browser zoom: real HQ stays visible beside the result and ed
     expect(await page.evaluate(() => window.devicePixelRatio)).toBeCloseTo(2, 1);
     expect(await page.evaluate(() => window.innerWidth)).toBe(720);
     await page.locator('#cockpitWelcome [data-home-welcome-action="primary"]').click();
-    const notesPath = await page.locator('#personalAssistantHQNotesPath').innerText();
+    await expect(page.locator('#personalAssistantHQNotesPath')).toHaveCount(0);
     await page.locator('#personalAssistantHQBuild').click();
     const host = page.locator('#personalHQResultHost');
     await expect(host).toBeVisible();
@@ -86,20 +86,13 @@ test('200% Chromium browser zoom: real HQ stays visible beside the result and ed
       );
     };
     await capture('result');
-    await page.locator('#personalAssistantHQFirstNote').click();
-    const text = page.locator('#personalAssistantHQNoteText');
-    await expect(text).toBeFocused();
-    await expect(page.locator('#personalAssistantHQNoteSave')).toBeInViewport();
-    await checkHQ();
-    await text.fill('Saved at two hundred percent browser zoom.');
     // A visible/in-viewport action can still be partly covered by a duplicate
     // completion toast. Hit-test every edge, not just its clickable centre.
-    for (const id of [
-      'personalAssistantHQNoteText',
-      'personalAssistantHQNoteSave',
-      'personalAssistantHQNoteBack',
-      'personalAssistantHQFirstExplore'
-    ]) {
+    for (const id of ['personalAssistantHQFirstFolder', 'personalAssistantHQFirstExplore']) {
+      // At this zoom the result is its own scroll region. Keyboard focus
+      // must bring each choice fully into view before activation.
+      await page.locator(`#${id}`).focus();
+      await page.locator(`#${id}`).scrollIntoViewIfNeeded();
       expect(
         await page.locator(`#${id}`).evaluate(el => {
           const b = el.getBoundingClientRect();
@@ -114,17 +107,7 @@ test('200% Chromium browser zoom: real HQ stays visible beside the result and ed
       ).toBe(true);
     }
     await expect(page.locator('.toast-title').filter({ hasText: 'Quest complete' })).toHaveCount(0);
-    await capture('editor');
-    const response = page.waitForResponse(
-      r => r.url().endsWith('/second-brain/capture') && r.request().method() === 'POST'
-    );
-    await page.locator('#personalAssistantHQNoteSave').click();
-    const saved = (await (await response).json()).capture;
-    await expect(page.locator('#personalAssistantHQNoteSavedTitle')).toBeFocused();
-    expect(fs.readFileSync(path.join(notesPath, saved.note), 'utf8')).toContain(
-      'Saved at two hundred percent browser zoom.'
-    );
-    await page.locator('#personalAssistantHQNoteDone').click();
+    await page.locator('#personalAssistantHQDismiss').click();
     await expect(host).toBeHidden();
   } finally {
     await context?.close();

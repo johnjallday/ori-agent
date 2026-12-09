@@ -258,6 +258,10 @@ export function openNotesSetup({
     footer.append(button('Back', about), button('Not now', close), submit);
   }
   function existingWhere() {
+    // Put the disclosure before the picker (and its potentially long list),
+    // not below the fold behind the fixed Read it button.
+    const consent = el('ul');
+    body.append(consent);
     const { vaults } = secondBrainChooserView(view);
     for (const vault of vaults) {
       const b = button([vault.label, vault.detail].filter(Boolean).join(' · '), () => {
@@ -277,7 +281,6 @@ export function openNotesSetup({
     );
     if (chosen) body.append(el('p', chosen.path || chosen.name, 'notes-wizard-path'));
     if (folderMessage) body.append(el('p', folderMessage, 'notes-wizard-error'));
-    const consent = el('ul');
     const submit = button('Read it', connect, true);
     function reflectModel() {
       if (!consent.isConnected) return;
@@ -298,7 +301,7 @@ export function openNotesSetup({
         );
       else consent.textContent = 'Checking where excerpts would go…';
     }
-    body.append(consent, el('p', 'Nothing is read until you press Read it.'));
+    body.append(el('p', 'Nothing is read until you press Read it.'));
     if (message) body.append(el('p', message, 'notes-wizard-error'));
     footer.append(button('Back', about), button('Not now', close), submit);
     reflectModel();
@@ -345,7 +348,8 @@ export function openNotesSetup({
         throw Error('I could not confirm the connection. Try again to check the result.');
     } catch (e) {
       locked = false;
-      if (e.payload?.no_notes || e.payload?.needs_pick) folderMessage = e.message;
+      if (e.payload?.no_notes || e.payload?.needs_pick || e.payload?.repair === 'choose_folder')
+        folderMessage = e.message;
       else message = e.message;
       where();
       return;
@@ -497,8 +501,8 @@ export function openNotesSetup({
         'Save an idea',
         () => {
           close();
-          if (saveIdea) saveIdea();
-          else window.location.assign('/my-notes?view=inbox');
+          if (saveIdea) saveIdea(source);
+          else window.location.assign(`/my-notes#quick-note=${encodeURIComponent(source.id)}`);
         },
         true
       )

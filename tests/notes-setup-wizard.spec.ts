@@ -119,7 +119,28 @@ test('Notes building explains ownership before creating the notebook', async ({
   });
   await building.press('Enter');
   await next.press('Enter');
+  // Hold the response (not the real write): no guessed progress, second
+  // create or Escape while the outcome is unknown.
+  let answer!: () => void;
+  const hold = new Promise<void>(resolve => {
+    answer = resolve;
+  });
+  await page.route('**/second-brain/create', async route => {
+    const response = await route.fetch();
+    await hold;
+    await route.fulfill({ response });
+  });
   await dialog.getByRole('button', { name: 'Set it up' }).press('Enter');
+  await expect(dialog.locator('.notes-wizard-work li')).toHaveText([
+    /^○.*Make the folder/,
+    /^○.*short README/,
+    /^○.*what is whose/,
+    /^○.*Notes in My HQ/
+  ]);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  await page.screenshot({ path: `${evidence}/map-working.png` });
+  answer();
   await expect(dialog.getByRole('heading', { name: 'My Notes is ready' })).toBeVisible();
   expect(sent).toEqual([{ request_id: expect.any(String) }]);
   expect(
@@ -132,6 +153,14 @@ test('Notes building explains ownership before creating the notebook', async ({
   await dialog.getByRole('button', { name: 'Done' }).press('Enter');
   await expect(page.locator('#personalAssistantPanel')).toBeHidden();
   expect((await status()).status).toBe('connected');
+  await expect(building).toHaveAccessibleName(/in Inbox|set up by Ori/i);
+  await page.getByRole('button', { name: 'Quests', exact: true }).press('Enter');
+  await page
+    .locator('[data-hq-firstvisit-action="toggle-done"][data-hq-section="firsts"]')
+    .press('Enter');
+  await expect(page.locator('[data-hq-quest="pa-second-brain"].is-done')).toContainText(
+    'Set up your notes'
+  );
   await page.goto('/my-notes');
   await page.getByRole('button', { name: 'Connection settings…' }).click();
   await expect(panel).toBeVisible();
