@@ -126,7 +126,7 @@ test('a completed scan leaves a model-free digest on the Home suggestions shelf'
   const proposed = page.locator('#personalAssistantFolderOffer');
   const today = page.locator('#personalAssistantTodayStripToggle');
   if ((await today.getAttribute('aria-expanded')) === 'false') await today.click();
-  await proposed.getByRole('button', { name: 'Yes, set up Music Production Home' }).click();
+  await proposed.getByRole('button', { name: 'Yes, set up Music Production Base' }).click();
   const creator = page.locator('#addFolderModal');
   await expect(creator).toBeVisible({ timeout: 90_000 });
   await creator.getByRole('button', { name: 'Continue →' }).click();

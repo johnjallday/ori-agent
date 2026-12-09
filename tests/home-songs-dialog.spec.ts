@@ -4,7 +4,7 @@ import { hasSongsPage, openSongsList, songsButton, songsTab } from './helpers/mu
 
 // The Home's Songs dialog (tasks/prd-home-songs-list.md, Part B), against the
 // seeded demo:
-//   ./scripts/reaper-demo.sh serve --music-source <music checkout> --music-ref v0.10.0 \
+//   ./scripts/reaper-demo.sh serve --music-source <music checkout> --music-ref v0.11.0 \
 //     --reaper-source <reaper> --sandbox "$TMPDIR/ori-demo.songs" --port 8936
 //   ./scripts/home-songs-demo.sh http://localhost:8936 "$TMPDIR/ori-demo.songs"
 //   ./scripts/e2e.sh --port 8936 --env ORI_HOME_SONGS_DIALOG_SANDBOX="$TMPDIR/ori-demo.songs" \
@@ -174,9 +174,9 @@ test('2.0 type a name and press Enter: the song opens in its app', async ({ page
   // Newest save first, and no Find button (B3, B5).
   expect((await rowNames(page))[0]).toBe('Night Drive');
   await expect(dialog.getByRole('button', { name: 'Find' })).toHaveCount(0);
-  // Each row has its Open or Set up (B9).
+  // Each row has its Open or Put on the map (B9).
   await expect(dialog.getByRole('button', { name: 'Open in REAPER: Night Drive' })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: 'Set up: Glass Hours' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Put on the map: Glass Hours' })).toBeVisible();
   await shot(page, '2-row-buttons');
   // The list narrows as you type, with one request when typing pauses.
   await dialog.locator('#projectLibrarySearch').pressSequentially('pap', { delay: 40 });
@@ -192,7 +192,9 @@ test('2.0 type a name and press Enter: the song opens in its app', async ({ page
   await shot(page, '2-enter-opened');
 });
 
-test('2.0 Enter on a song not set up starts the review and sets nothing up', async ({ page }) => {
+test('2.0 Enter on a song not on the map starts the review and puts nothing on the map', async ({
+  page
+}) => {
   const writes = libraryWrites(page);
   await openSongs(page);
   const dialog = dialogOf(page);
@@ -202,7 +204,9 @@ test('2.0 Enter on a song not set up starts the review and sets nothing up', asy
   // The existing review, reachable inside the dialog.
   const sheet = dialog.locator('[data-library-sheet]');
   await expect(sheet).toBeVisible();
-  await expect(sheet.getByRole('heading', { level: 2 })).toContainText('Set up projects from');
+  await expect(sheet.getByRole('heading', { level: 2 })).toContainText(
+    'Choose songs to put on the map'
+  );
   await shot(page, '2-enter-review');
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
@@ -381,10 +385,10 @@ test('3.0 a lowest above the highest says so and asks for nothing', async ({ pag
   expect(searches).toEqual([]);
 });
 
-test('4.0 a song’s “Open in Home” opens the Songs dialog on that song', async ({ page }) => {
+test('4.0 a song’s “Open in Base” opens the Songs dialog on that song', async ({ page }) => {
   const writes = libraryWrites(page);
   await page.goto('/workspaces/night-drive');
-  const open = page.getByRole('link', { name: 'Open in Home' }).first();
+  const open = page.getByRole('link', { name: 'Open in Base' }).first();
   await expect(open).toHaveAttribute(
     'href',
     /^\/workspaces\/music-production-home\?panel=songs&song=night-drive$/

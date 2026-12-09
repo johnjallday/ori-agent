@@ -94,13 +94,15 @@ test('the Home lists its songs first, each once, then Other folders and Home fil
       'Albums (Song Library)',
       'Albums (Second Drive)',
       'Elsewhere (not linked for browsing)',
-      'Sketch (not set up)',
+      'Sketch (not on the map)',
       'Older'
     ]
   );
   const nightDrive = all.find(row => row.label === 'Night Drive')!;
   expect(nightDrive.text).toMatch(/Open in REAPER.*Saved today.*92.*3:19.*14/);
-  expect(all.find(row => row.label === 'Loose Idea')!.text).toMatch(/not set up.*Set up/);
+  expect(all.find(row => row.label === 'Loose Idea')!.text).toMatch(
+    /not on the map.*Put on the map/
+  );
   await page.locator('.workspace-files').screenshot({ path: `${evidence}/spec-top.png` });
 
   // A song opens to its folder's contents, then its Notes.

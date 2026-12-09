@@ -292,9 +292,9 @@ test('Recent Projects on the Home’s page returns to B’s note', async ({ page
   );
   const panel = page.getByRole('region', { name: 'REAPER Recent Projects' });
   await expect(panel).toHaveAttribute('id', 'reaper-recent-projects');
-  await expect(panel.getByRole('button', { name: 'Allow for this Home' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Allow for this Base' })).toBeVisible();
   expect(refreshes).toBe(0);
-  await panel.getByRole('button', { name: 'Allow for this Home' }).press('Enter');
+  await panel.getByRole('button', { name: 'Allow for this Base' }).press('Enter');
   const first = panel.getByRole('listitem').first();
   await expect(first).toContainText('Night Drive');
   await expect(first).toContainText('Compare the two vocal takes');
@@ -337,7 +337,7 @@ test('Recent Projects on the Home’s page returns to B’s note', async ({ page
   }
   const forgotten = refreshes;
   await page.reload();
-  await expect(panel.getByRole('button', { name: 'Allow for this Home' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Allow for this Base' })).toBeVisible();
   expect(refreshes).toBe(forgotten);
 });
 

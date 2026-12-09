@@ -7,7 +7,7 @@ import { openSongsList } from './helpers/music-home-songs';
 // (tasks/tasks-home-songs-folders.md): the picture, a press with a folder
 // unticked, the list after it with no Rescan, Undo all, and the picture at a
 // narrow width and by keyboard only:
-//   ./scripts/reaper-demo.sh serve --music-source <music checkout> --music-ref v0.10.0 \
+//   ./scripts/reaper-demo.sh serve --music-source <music checkout> --music-ref v0.11.0 \
 //     --reaper-source <reaper> --sandbox "$TMPDIR/ori-demo.folders" --port 8938
 //   ./scripts/home-songs-folders-demo.sh seed http://127.0.0.1:8938 "$TMPDIR/ori-demo.folders"
 //   ./scripts/e2e.sh --port 8938 --env ORI_HOME_SONGS_FOLDERS_SANDBOX="$TMPDIR/ori-demo.folders" \

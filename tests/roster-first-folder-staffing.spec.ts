@@ -506,7 +506,7 @@ test('recognized build and collection review preserve and reuse the exact saved 
         ])
       );
     }
-    await expect(final.getByRole('heading', { name: 'Home ready', exact: true })).toBeVisible();
+    await expect(final.getByRole('heading', { name: 'Base ready', exact: true })).toBeVisible();
     await page.screenshot({
       path: testInfo.outputPath('03-folder-reuse-result.png'),
       fullPage: true

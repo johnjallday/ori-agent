@@ -424,7 +424,12 @@ test('the reviewed release resolves a real portfolio offer, then separate review
   expect(album3Activation.observed_format).toBe('reaper');
   expect(album3Activation.integration_offer ?? null).toEqual(
     offerSupported
-      ? { key: 'ori_reaper', quest_id: 'install_ori_reaper', display_name: 'REAPER' }
+      ? {
+          key: 'ori_reaper',
+          quest_id: 'install_ori_reaper',
+          display_name: 'REAPER',
+          plugin_name: 'Ori REAPER Plugin'
+        }
       : null
   );
   const reviewIntegration = setup.getByRole('button', { name: 'Review the REAPER integration' });

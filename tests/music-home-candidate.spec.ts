@@ -186,6 +186,19 @@ test('Create Group reviews, staffs, replays, renames, and reuses one empty Home'
 
   await expect(creator.locator('#wizardStep3Title')).toHaveText('Staff the group');
   const manager = creator.locator('.ws-role-row[data-role-id="portfolio_manager"]');
+  // Roles start undecided: the Home's default name is not permission to
+  // create an agent, so the manager is created by an explicit choice, with a
+  // model (the harness's scripted one), which a created role needs.
+  await expect(manager).toHaveAttribute('data-state', 'empty');
+  await manager
+    .getByRole('button', { name: 'Create an agent for Music Portfolio Manager', exact: true })
+    .click();
+  const managerName = page.locator('[data-agent-create-field="name"]');
+  await expect(managerName).toBeFocused();
+  await expect(managerName).toHaveValue(MANAGER_NAME);
+  await page.locator('[data-agent-create-field="model"]').selectOption('ori-synthetic-model');
+  await page.locator('#createAgentBtn').click();
+  await expect(creator).toBeVisible();
   await expect(manager).toHaveAttribute('data-state', 'filled');
   await expect(manager).toContainText('Music Portfolio Manager');
   await expect(manager).toContainText(MANAGER_NAME);
@@ -196,9 +209,7 @@ test('Create Group reviews, staffs, replays, renames, and reuses one empty Home'
   await expect(summary).toContainText(
     `Template: Music Production Home · Plugin: music-project-management ${VERSION}`
   );
-  await expect(summary).toContainText(
-    'No project, team, schedule, tool access, or runtime setup is created'
-  );
+  await expect(summary).toContainText('No project or first work is started.');
   await expect(summary).toContainText('music-project-management');
   await evidence(page, '04-music-home-review');
 
@@ -236,9 +247,9 @@ test('Create Group reviews, staffs, replays, renames, and reuses one empty Home'
   expect(home.installed_capabilities || []).toEqual([]);
   expect(home.project_path || '').toBe('');
   expect((await agentNames(request)).sort()).toEqual([...beforeAgents, MANAGER_NAME].sort());
-  await expect(page.locator('.ws-cmd-group-template')).toContainText(
-    'Ready — 1 of 1 required set up'
-  );
+  // A ready Base keeps its header quiet: the template strip shows only what
+  // still needs the person.
+  await expect(page.locator('.ws-cmd-header-status .ws-cmd-group-template')).toHaveCount(0);
   await page.waitForTimeout(750);
   await evidence(page, '05-music-home-ready');
 
@@ -253,9 +264,11 @@ test('Create Group reviews, staffs, replays, renames, and reuses one empty Home'
   });
   expect((await workspaces(request)).map(workspace => workspace.id)).toEqual([homeID]);
 
-  expect(staffPayload).toBeTruthy();
+  // The commit staffed the manager on the server (the browser sends no role
+  // fill of its own); a second fill of the role it holds is refused.
+  expect(staffPayload).toBeUndefined();
   const repeatedStaff = await request.put(`/api/workspaces/${homeID}/roles/portfolio_manager`, {
-    data: staffPayload
+    data: { mode: 'create', name: MANAGER_NAME, provider: 'lmstudio', model: 'ori-synthetic-model' }
   });
   expect(repeatedStaff.status()).toBe(409);
   const afterRepeatedStaff = await json(await request.get(`/api/workspaces/${homeID}`));
@@ -322,7 +335,7 @@ test('Home project shelf initializes by review without a scan or a model', async
   await expect(shelf.locator('#projectLibraryStatus')).toContainText('No library yet');
   await evidence(page, '07-project-library-before-initialization');
   await shelf.locator('#projectLibraryInitialize').click();
-  const review = page.getByRole('dialog', { name: 'Start a Home project library?' });
+  const review = page.getByRole('dialog', { name: 'Start a Base project library?' });
   await expect(review).toContainText('Saved user notes are copied once');
   await review.getByRole('button', { name: 'Start library' }).click();
   await expect(shelf.locator('#projectLibraryContent')).toBeVisible();
@@ -349,20 +362,31 @@ test('Home project shelf initializes by review without a scan or a model', async
   ).toBe(0);
   await evidence(page, '09-project-library-picker-unavailable');
 
-  // The real Home shelf still has a usable manual search with no model or
-  // native picker, including keyboard submission on a phone-sized viewport.
+  // The Base's one song list is the Songs dialog on the Base, which Open
+  // Songs here goes to. Its manual search works with no model or native
+  // picker, including keyboard submission on a phone-sized viewport.
   await page.setViewportSize({ width: 390, height: 844 });
-  await shelf.scrollIntoViewIfNeeded();
-  const search = shelf.getByRole('searchbox', { name: 'Search projects' });
+  await page.getByRole('link', { name: 'Open Songs', exact: true }).click();
+  const list = page.locator('#projectLibraryDialog');
+  await expect(list).toBeVisible();
+  const search = list.getByRole('searchbox', { name: 'Search projects' });
   await search.fill('no such project');
   await search.press('Enter');
-  await expect(shelf.locator('#projectLibraryStatus')).toContainText('No projects match');
-  await expect(shelf.locator('#projectLibraryCount')).toContainText('0 of 0 projects');
+  // Enter opens the one match; with none the dialog says so.
+  await expect(list.locator('#projectLibraryStatus')).toHaveText(
+    'Nothing matches, so there is nothing to open.'
+  );
+  await expect(list.locator('#projectLibraryCount')).toContainText('0 of 0 projects');
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth
   );
   expect(overflow, 'phone-sized Home should not scroll sideways').toBeLessThanOrEqual(1);
-  for (const select of await shelf.locator('#projectLibrarySearchForm select').all()) {
+  // The filters sit under Filters; Group by is a short select beside its own
+  // label, so it is the one that may stay narrow.
+  await list.locator('.project-library-filters > summary').click();
+  for (const select of await list
+    .locator('#projectLibrarySearchForm select:visible:not(#projectLibraryGroup)')
+    .all()) {
     const bounds = await select.boundingBox();
     expect(
       bounds?.width || 0,
@@ -370,7 +394,10 @@ test('Home project shelf initializes by review without a scan or a model', async
     ).toBeGreaterThan(250);
   }
   await evidence(page, '09a-project-library-mobile-search');
+  await page.keyboard.press('Escape');
+  await expect(list).toBeHidden();
   await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/workspaces/${encodeURIComponent(createdHomeSlug)}/assistant`);
 
   const disable = await request.post('/api/plugins/music-project-management/disable', {
     headers: { 'X-Requested-With': 'XMLHttpRequest' }
@@ -383,9 +410,14 @@ test('Home project shelf initializes by review without a scan or a model', async
   expect(saved).toMatchObject({ initialized: true, total_roots: 0, provider_read_only: true });
   await expect(page.locator('#projectLibraryPanel')).toBeVisible();
   await expect(page.locator('#projectLibraryAdd')).toBeHidden();
-  await expect(page.locator('#projectLibraryStatus')).toContainText('Saved records are readable');
   await page.locator('#projectLibraryPanel').scrollIntoViewIfNeeded();
   await evidence(page, '10-project-library-provider-read-only');
+  // The song list, now the Songs dialog on the Base, says the saved records
+  // stay readable while the provider is unavailable.
+  await page.getByRole('link', { name: 'Open Songs', exact: true }).click();
+  await expect(list).toBeVisible();
+  await expect(list.locator('#projectLibraryStatus')).toContainText('Saved records are readable');
+  await page.goto(`/workspaces/${encodeURIComponent(createdHomeSlug)}/assistant`);
 
   // Re-enabling the same installation is not a new provider identity.
   const reenable = await request.post('/api/plugins/music-project-management/enable', {
