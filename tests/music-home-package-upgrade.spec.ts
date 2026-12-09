@@ -121,6 +121,25 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
       : '';
   const addsPage = pageLabel !== '';
   const pageOffersList = addsPage && (upgradeDashboard.screens || []).includes('home.project_list');
+  // A release may also change the page it already had (page-asks-to-learn: it
+  // starts reading how the filling stands and may ask for Ori's question). The
+  // review then names the changed tab and lists everything it reads and asks
+  // for, the new ones in their own words.
+  const installedDashboard = packageManifest(PLUGIN_PATH).dashboard || {};
+  const pageOf = (dashboard: Record<string, unknown>) =>
+    JSON.stringify({ ...dashboard, file_tree: undefined });
+  const changedPageLabel: string =
+    installedDashboard.entry_asset &&
+    upgradeDashboard.entry_asset &&
+    pageOf(installedDashboard) !== pageOf(upgradeDashboard)
+      ? String(upgradeDashboard.label || '')
+      : '';
+  const newlyRead = (upgradeDashboard.reads || []).filter(
+    (group: string) => !(installedDashboard.reads || []).includes(group)
+  );
+  const newlyAsked = (upgradeDashboard.screens || []).filter(
+    (screen: string) => !(installedDashboard.screens || []).includes(screen)
+  );
   const adds =
     addsProfile ||
     addsWords ||
@@ -128,7 +147,8 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
     sheetNoun !== '' ||
     addsTree ||
     addedFields.length > 0 ||
-    addsPage;
+    addsPage ||
+    changedPageLabel !== '';
   expect(promptChanged || adds).toBeTruthy();
   await json(await request.post('/api/onboarding/skip'));
 
@@ -268,6 +288,22 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
       if (pageOffersList) {
         await expect(dialog).toContainText(
           "On this plugin's own Base, the page's tab takes the place of Ori's own button for that list"
+        );
+      }
+    }
+    if (changedPageLabel) {
+      await expect(dialog).toContainText(`Changes its full-page tab, “${changedPageLabel}”.`);
+      if (newlyRead.includes('home.fill')) {
+        await expect(dialog).toContainText(
+          'Filling in — on a Base: how many projects are not filled in yet, whether they are being filled in now, and whether filling them in needs you first'
+        );
+      }
+      if (newlyAsked.includes('home.fill')) {
+        await expect(dialog).toContainText(
+          "Filling in — on a Base: Ori's own question about filling in its projects, or what filling them in needs, when you ask for it on the page"
+        );
+        await expect(dialog).toContainText(
+          'Ori draws that screen. The page changes nothing through it.'
         );
       }
     }

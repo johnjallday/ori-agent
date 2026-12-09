@@ -245,3 +245,43 @@ func TestTheListScreenFeatureIsAcceptedOnlyWithTheListScreen(t *testing.T) {
 		t.Fatalf("adding the list screen = %q, want %q", got, DashboardChanged)
 	}
 }
+
+// plugin_dashboard_home_fill_v1 may start being required only by a release
+// whose page reads how the filling stands. The feature without the read is
+// still beyond guidance, and a page that starts reading it has changed.
+func TestTheHomeFillFeatureIsAcceptedOnlyWithTheRead(t *testing.T) {
+	page := func(reads ...string) *plugin.ContributedDashboard {
+		return &plugin.ContributedDashboard{Label: "Songs", EntryAsset: "dashboard/index.html", Reads: reads}
+	}
+	review := func(reads ...string) (Review, error) {
+		h := newHarness(t)
+		next := h.plugins.next.WorkspaceSurfaces
+		next.RequiresHostFeatures = append(next.RequiresHostFeatures,
+			plugin.HostFeaturePluginDashboardV1, plugin.HostFeaturePluginDashboardHomeFillV1)
+		next.Dashboard = page(reads...)
+		return h.service.Review(t.Context(), "local", testPlugin)
+	}
+	reviewed, err := review("home.projects", "home.sheet", "home.fill")
+	if err != nil {
+		t.Fatalf("a page that reads how the filling stands was refused: %v", err)
+	}
+	if reviewed.Plan.DashboardPageChange != DashboardAdded {
+		t.Fatalf("page change = %q", reviewed.Plan.DashboardPageChange)
+	}
+	if _, err := review("home.projects", "home.sheet"); !errors.Is(err, ErrNotGuidanceOnly) {
+		t.Fatalf("the feature without the read was accepted: %v", err)
+	}
+	if got := dashboardChange(page("home.projects", "home.sheet"), page("home.projects", "home.sheet", "home.fill")); got != DashboardChanged {
+		t.Fatalf("adding the read = %q, want %q", got, DashboardChanged)
+	}
+	// Ori's question alone is a use of the feature too, beside the screens one.
+	h := newHarness(t)
+	next := h.plugins.next.WorkspaceSurfaces
+	next.RequiresHostFeatures = append(next.RequiresHostFeatures, plugin.HostFeaturePluginDashboardV1,
+		plugin.HostFeaturePluginDashboardScreensV1, plugin.HostFeaturePluginDashboardHomeFillV1)
+	next.Dashboard = &plugin.ContributedDashboard{Label: "Songs", EntryAsset: "dashboard/index.html",
+		Reads: []string{"home.projects"}, Screens: []string{"home.fill"}}
+	if _, err := h.service.Review(t.Context(), "local", testPlugin); err != nil {
+		t.Fatalf("a page that may ask for Ori's question was refused: %v", err)
+	}
+}

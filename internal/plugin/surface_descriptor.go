@@ -141,6 +141,14 @@ const (
 	// screen refuses the screen as unknown, so a release that declares it
 	// requires this feature and its resolver steps down.
 	HostFeaturePluginDashboardListScreenV1 = "plugin_dashboard_list_screen_v1"
+	// HostFeaturePluginDashboardHomeFillV1 gates both halves of a page that
+	// leads a Base's owner to filling in its projects: the `home.fill` read
+	// (how the filling stands, in counts and fixed codes) and the `home.fill`
+	// screen (Ori's own question about it). Both arrived together, so one
+	// feature covers them. A host without it does not know the group or the
+	// screen and would refuse them as unknown, so a release that uses either
+	// requires this feature and its resolver steps down.
+	HostFeaturePluginDashboardHomeFillV1 = "plugin_dashboard_home_fill_v1"
 )
 
 // maxRequiredHostFeatures bounds a manifest's requires_host_features. It was 8
@@ -178,6 +186,7 @@ var hostFeatures = []string{
 	HostFeaturePluginDashboardHomeLabelsV1,
 	HostFeaturePluginDashboardScreensV1,
 	HostFeaturePluginDashboardListScreenV1,
+	HostFeaturePluginDashboardHomeFillV1,
 }
 
 // HostFeatures returns the features this build advertises, newest last.
@@ -693,6 +702,11 @@ func (c *SurfaceContribution) ValidateForHost(protocolVersion int, hostFeatures 
 		if c.Dashboard.AsksForProjectList() {
 			if _, declared := seenHostFeatures[HostFeaturePluginDashboardListScreenV1]; !declared {
 				return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "the home.project_list screen requires plugin_dashboard_list_screen_v1", nil)
+			}
+		}
+		if c.Dashboard.UsesHomeFill() {
+			if _, declared := seenHostFeatures[HostFeaturePluginDashboardHomeFillV1]; !declared {
+				return contributionError(CodeHostFeatureUnsupported, "manifest", "requires_host_features", "the home.fill read and screen require plugin_dashboard_home_fill_v1", nil)
 			}
 		}
 	}

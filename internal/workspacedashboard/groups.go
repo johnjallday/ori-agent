@@ -26,6 +26,9 @@ const (
 	// the name of the folder it is grouped under. Both are the owner's words,
 	// so they are a group of their own and never part of home.projects.
 	GroupHomeLabels = "home.labels"
+	// GroupHomeFill is how the filling in of a Base's projects stands: a state,
+	// counts and a fixed code, never a name, a path or a value (fill.go).
+	GroupHomeFill = "home.fill"
 )
 
 // The Home operations. They exist only for plugin dashboards that declare the
@@ -34,6 +37,7 @@ const (
 	OpHomeProjectsList = "home.projects.list"
 	OpHomeSheetRows    = "home.sheet.rows"
 	OpHomeLabelsRows   = "home.labels.rows"
+	OpHomeFillStatus   = "home.fill.status"
 )
 
 // DataGroup is one readable kind of workspace data.
@@ -60,6 +64,7 @@ var dataGroups = []DataGroup{
 	{ID: GroupHomeProjects, Label: "Projects", Detail: "on a Base: each project's name, stage, status, next action and priority", Operations: []string{OpHomeProjectsList}, HomeOnly: true},
 	{ID: GroupHomeSheet, Label: "Sheet rows", Detail: "on a Base: the numbers its sheet holds for each project", Operations: []string{OpHomeSheetRows}, HomeOnly: true},
 	{ID: GroupHomeLabels, Label: "Tags and groups", Detail: "on a Base: the tags you gave each project and the name of the folder it is grouped under", Operations: []string{OpHomeLabelsRows}, HomeOnly: true},
+	{ID: GroupHomeFill, Label: "Filling in", Detail: "on a Base: how many projects are not filled in yet, whether they are being filled in now, and whether filling them in needs you first", Operations: []string{OpHomeFillStatus}, HomeOnly: true},
 }
 
 // DataGroups returns every group a plugin dashboard may declare, in the order

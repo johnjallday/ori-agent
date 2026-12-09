@@ -131,6 +131,14 @@ func (d *ContributedDashboard) AsksForProjectList() bool {
 	return d != nil && slices.Contains(d.Screens, workspacedashboard.ScreenHomeProjectList)
 }
 
+// UsesHomeFill reports a dashboard whose page reads how the filling in of a
+// Base's projects stands (the home.fill group) or may ask for Ori's own
+// question about it (the home.fill screen). One host feature covers both.
+func (d *ContributedDashboard) UsesHomeFill() bool {
+	return d != nil && (slices.Contains(d.Reads, workspacedashboard.GroupHomeFill) ||
+		slices.Contains(d.Screens, workspacedashboard.ScreenHomeFill))
+}
+
 // OutsideKeys returns the declared keys as the outside-request service takes
 // them.
 func (d ContributedDashboard) OutsideKeys() []outsidefetch.Key {

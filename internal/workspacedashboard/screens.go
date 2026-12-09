@@ -44,6 +44,21 @@ const OpHomeProjectListShow = "home.project_list.show"
 // yet: there is no list of Ori's to show.
 const CodeListNotStarted = "list_not_started"
 
+// ScreenHomeFill is Ori's own question about filling in a Base's projects, or
+// what filling them in needs (page-asks-to-learn). Its id is the home.fill
+// group's: one host feature covers the read and the screen. Ori draws every
+// word of it and owns every button that grants or reads; the page only asks,
+// and is told only that Ori showed it.
+const ScreenHomeFill = "home.fill"
+
+// OpHomeFillShow is the home.fill screen's one operation.
+const OpHomeFillShow = "home.fill.show"
+
+// CodeNothingToFill is the fixed refusal for a Base with nothing to ask about
+// filling in: the home.fill read answers none (no list, details off,
+// read-only, nothing fills it, or nothing waits).
+const CodeNothingToFill = "nothing_to_fill"
+
 // Screen is one screen of Ori's own a page may ask for.
 type Screen struct {
 	ID string
@@ -61,6 +76,7 @@ type Screen struct {
 var screens = []Screen{
 	{ID: ScreenHomeProject, Label: "A project", Detail: "on a Base: Ori's own screen for the project you pick on the page", Operation: OpHomeProjectShow, HomeOnly: true},
 	{ID: ScreenHomeProjectList, Label: "The project list", Detail: "on a Base: Ori's own list of its projects, when you ask for it on the page. On this plugin's own Base, the page's tab takes the place of Ori's own button for that list", Operation: OpHomeProjectListShow, HomeOnly: true},
+	{ID: ScreenHomeFill, Label: "Filling in", Detail: "on a Base: Ori's own question about filling in its projects, or what filling them in needs, when you ask for it on the page", Operation: OpHomeFillShow, HomeOnly: true},
 }
 
 // Screens returns every screen a plugin dashboard may declare, in the order
@@ -137,7 +153,26 @@ func screenOperations() map[string]workspacesurface.Operation {
 				`},"required":["id"],"additionalProperties":false}`)),
 		OpHomeProjectListShow: readOnly(OpHomeProjectListShow,
 			json.RawMessage(nothing), json.RawMessage(nothing)),
+		OpHomeFillShow: readOnly(OpHomeFillShow, json.RawMessage(nothing), json.RawMessage(nothing)),
 	}
+}
+
+// homeFillShow is nil when this Base has something to ask or say about filling
+// in its projects (the home.fill read answers anything but none), or the fixed
+// nothing_to_fill refusal. It reads what that read reads and changes nothing:
+// showing Ori's question is the browser host's part, and only after this
+// answer. The page is never told what the person answers there.
+func (r *Runtime) homeFillShow(ctx context.Context, workspaceID string) error {
+	answer, err := r.homeFill(ctx, workspaceID)
+	if err != nil {
+		return err
+	}
+	if answer.State == FillStateNone {
+		return &workspacesurface.OperationRefusal{
+			Code: CodeNothingToFill, Message: "There is nothing to fill in on this Base now.",
+		}
+	}
+	return nil
 }
 
 // validProjectID reports an id of the shape Ori issues for a project: a letter

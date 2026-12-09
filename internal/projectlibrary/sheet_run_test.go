@@ -1123,7 +1123,7 @@ func TestFill_AFillerCountsAsAReaderAndIsNeverAnOldOne(t *testing.T) {
 func TestFillCodeNamesNoApplicationFormatColumnOrProjectNoun(t *testing.T) {
 	forbidden := []string{"reaper", ".rpp", "ableton", "logic pro", "tempo", "bpm", "track", "marker", "region",
 		"length_seconds", "song", "album", "music"}
-	for _, file := range []string{"sheet_request.go", "sheet_run.go", "sheet_call.go", "sheet_status.go", "sheet_turn.go",
+	for _, file := range []string{"sheet_request.go", "sheet_run.go", "sheet_call.go", "sheet_status.go", "sheet_turn.go", "sheet_glance.go",
 		"../sessionhttp/assistant_library_fill.go", "../server/sheet_fill_host.go", "../plugin/sheet_fill.go",
 		"../chathttp/workspace_library_fill_tool.go"} {
 		source, err := os.ReadFile(file) // #nosec G304 -- package sources

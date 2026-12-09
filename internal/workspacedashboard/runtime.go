@@ -181,12 +181,18 @@ func (r *Runtime) dispatch(ctx context.Context, invocation workspacesurface.Invo
 		return r.homeSheet(ctx, workspaceID, input)
 	case OpHomeLabelsRows:
 		return r.homeLabels(ctx, workspaceID, input)
+	case OpHomeFillStatus:
+		return r.homeFill(ctx, workspaceID)
 	case OpHomeProjectShow:
 		return r.homeProjectShow(ctx, workspaceID, input)
 	case OpHomeProjectListShow:
 		// The answer is deliberately empty: the page is told its ask was taken
 		// and nothing about the list.
 		return struct{}{}, r.homeProjectListShow(ctx, workspaceID)
+	case OpHomeFillShow:
+		// Empty as well: the page is told Ori showed its question, never the
+		// answer.
+		return struct{}{}, r.homeFillShow(ctx, workspaceID)
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrOperationUnknown, invocation.Operation)
 	}

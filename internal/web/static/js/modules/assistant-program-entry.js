@@ -51,6 +51,19 @@ export class AssistantProgramEntry {
         .catch(() => {
           /* The card and Team and settings still ask. */
         });
+      // Ori's own question about filling in the songs, for the Base's plugin
+      // page to ask for from a press (page-asks-to-learn).
+      void import('./base-fill-screen.js')
+        .then(({ mountBaseFillScreen }) => {
+          this.fillScreen = mountBaseFillScreen({
+            workspaceId: baseId,
+            workspaceSlug: baseSlug,
+            fetchImpl: baseFetch
+          });
+        })
+        .catch(() => {
+          /* The page's ask then shows nothing; Team and settings still asks. */
+        });
       const mapCard = document.getElementById?.('musicHomeMapFolder');
       if (mapCard) {
         const { workspaceId, workspaceSlug, program, fetchImpl, songs } = this;
@@ -128,5 +141,7 @@ export class AssistantProgramEntry {
     this.observer = null;
     this.learning?.stop();
     this.learning = null;
+    this.fillScreen?.stop();
+    this.fillScreen = null;
   }
 }

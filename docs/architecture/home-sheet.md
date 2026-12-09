@@ -406,6 +406,11 @@ document as `fill_requests`, at most 8, never pruning one that is working.
   that a fed folder's own offer reaches, waiting or answered, is not asked again here.
   Once a fill has completed the summary carries `fill_ranges`, the host's line of what was
   read ("6–24 tracks, 84–128 BPM"), and while one needs an assistant added, `fill_role`.
+- **A page reads how it stands** (page-asks-to-learn). The Base's own plugin page
+  may read the same standing as a state, counts and a fixed code
+  (`FillRunner.Glance`, the `home.fill` read in
+  [plugin dashboards](../plugin-dashboards.md#filling-in-a-bases-projects)), and
+  may ask Ori to show its own question. The page grants, reads and starts nothing.
 - What the Home shows is looked at when it is read: the newest request, how many
   rows a request made now would fill, and why one would need the owner first. So
   a `needs_owner` reason goes away when the owner has acted on it.

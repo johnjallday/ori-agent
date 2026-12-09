@@ -72,6 +72,14 @@ type fakeHomeReader struct {
 	// has are the project ids the Home's list holds; asked records each lookup.
 	has   map[string]bool
 	asked []string
+	// fill is how the Home's filling stands; fills counts the reads of it.
+	fill  HomeFill
+	fills int
+}
+
+func (f *fakeHomeReader) Fill(context.Context, *workspace.Workspace) (HomeFill, error) {
+	f.fills++
+	return f.fill, f.err
 }
 
 func (f *fakeHomeReader) HasProject(_ context.Context, _ *workspace.Workspace, id string) (bool, error) {
@@ -137,7 +145,7 @@ func TestHomeReadsRefuseAWorkspaceThatIsNotAHome(t *testing.T) {
 	runtime := NewRuntime(homeFixture(), nil, nil)
 	runtime.SetHomeReader(reader)
 	for _, workspaceID := range []string{"plain", "project-a"} {
-		for _, operation := range []string{OpHomeProjectsList, OpHomeSheetRows, OpHomeLabelsRows} {
+		for _, operation := range []string{OpHomeProjectsList, OpHomeSheetRows, OpHomeLabelsRows, OpHomeFillStatus} {
 			_, err := invokeHome(t, runtime, workspaceID, operation, `{}`)
 			var refusal *workspacesurface.OperationRefusal
 			if !errors.As(err, &refusal) || refusal.Code != CodeNotAHome {
@@ -148,8 +156,8 @@ func TestHomeReadsRefuseAWorkspaceThatIsNotAHome(t *testing.T) {
 			}
 		}
 	}
-	if len(reader.pages) != 0 {
-		t.Fatalf("the library was read for a workspace that is not a Home: %+v", reader.pages)
+	if len(reader.pages) != 0 || reader.fills != 0 {
+		t.Fatalf("the library was read for a workspace that is not a Home: %+v, %d fills", reader.pages, reader.fills)
 	}
 }
 

@@ -61,6 +61,26 @@ export function songsButtonView({ noun = '', summary } = {}) {
   return { visible: true, noun: name, count: kept };
 }
 
+/**
+ * leaveFrame takes the browser's focus out of a plugin page's frame before one
+ * of Ori's own screens opens for that page's ask: to the page's tab (the tab on
+ * screen is its own, since only that page may ask), to the More menu's button
+ * when a narrow window keeps the tab there, and otherwise to nothing. A page is
+ * heard only while the focus is in its frame (workspace-surface-host.js), so
+ * focus left there, or handed back there when the screen closes, would let the
+ * page ask again unpressed. Ori's song list and its question about filling in
+ * (base-fill-screen.js) both use it.
+ */
+export function leaveFrame(doc) {
+  const inFrame = () => String(doc?.activeElement?.tagName || '').toUpperCase() === 'IFRAME';
+  if (!inFrame()) return;
+  const frame = doc.activeElement;
+  const tabs = Array.from(doc.querySelectorAll?.('[data-cmd-plugin-dashboard]') || []);
+  tabs.find(tab => tab.getAttribute?.('aria-pressed') === 'true' && !tab.hidden)?.focus?.();
+  if (inFrame()) doc.querySelector?.('[data-cmd-plugin-more]')?.focus?.();
+  if (inFrame()) frame.blur?.();
+}
+
 /** The dialog a link asks for, or null: { song, tab } with only valid parts. */
 export function songsLinkRequest(search) {
   const params = new URLSearchParams(String(search || '').replace(/^\?/, ''));
@@ -334,20 +354,9 @@ export class HomeSongs {
     return this.opening;
   }
 
-  // Takes the focus out of a plugin page's frame: to that page's tab (the tab
-  // on screen is its own, since only that page may ask), to the More menu's
-  // button when a narrow window keeps the tab there, and otherwise to nothing.
-  // A page is heard only while the focus is in its frame
-  // (workspace-surface-host.js), so focus left there, or handed back there
-  // when the dialog closes, would let the page ask again unpressed.
+  // Takes the focus out of a plugin page's frame (leaveFrame above).
   leaveFrame() {
-    const inFrame = () => String(this.doc.activeElement?.tagName || '').toUpperCase() === 'IFRAME';
-    if (!inFrame()) return;
-    const frame = this.doc.activeElement;
-    const tabs = Array.from(this.doc.querySelectorAll?.('[data-cmd-plugin-dashboard]') || []);
-    tabs.find(tab => tab.getAttribute?.('aria-pressed') === 'true' && !tab.hidden)?.focus?.();
-    if (inFrame()) this.doc.querySelector?.('[data-cmd-plugin-more]')?.focus?.();
-    if (inFrame()) frame.blur?.();
+    leaveFrame(this.doc);
   }
 
   // Where focus goes when the dialog closes: the button, when there is one.

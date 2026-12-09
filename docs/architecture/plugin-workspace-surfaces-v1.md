@@ -190,8 +190,18 @@ needs no service. The rest of this section is the page.
   `internal/workspacedashboard/groups.go` (`workspace.summary`,
   `workspace.tickets`, `workspace.notes`, `workspace.agents`,
   `workspace.sessions`, `workspace.files`, `home.projects`, `home.sheet`,
-  `home.labels`). Each grants a fixed set of read-only operations. Unknown or
-  repeated groups are refused.
+  `home.labels`, `home.fill`). Each grants a fixed set of read-only operations.
+  Unknown or repeated groups are refused.
+- `home.fill` (`home.fill.status`, input `{}`) answers how the filling in of a
+  Base's projects stands: `state` (`none`, `offer`, `waiting`, `running`,
+  `needs_owner`), `rows`, a needs-owner `reason` code and `last`
+  (`{rows, filled, empty, unread}`), and nothing else: no name, path, value,
+  time or id. The host answers it from the standing its own Team and settings
+  line is drawn from; a quiet Base (no list, details off, read-only, nothing
+  fills it) is `none`. A manifest that reads it, or declares the `home.fill`
+  screen, MUST require `plugin_dashboard_home_fill_v1`; one that does not is
+  refused with `host_feature_unsupported`. A Home package upgrade MAY start
+  requiring the feature only in a release whose page uses one of them.
 - `home.labels` carries the owner's own words (each project's tags and the name
   of the one folder it is grouped under), so it has a host feature of its own:
   a manifest that reads it MUST require `plugin_dashboard_home_labels_v1`, and
@@ -203,10 +213,16 @@ needs no service. The rest of this section is the page.
   is refused.
 - `screens` lists screens of the host's own from the closed vocabulary in
   `internal/workspacedashboard/screens.go` (`home.project`,
-  `home.project_list`). Each grants one read-only operation
+  `home.project_list`, `home.fill`). Each grants one read-only operation
   (`home.project.show`, input `{ "id" }`, output `{ "id" }`;
-  `home.project_list.show`, input `{}`, output `{}`) through which the page
-  asks the host to show that screen. A manifest that declares any MUST require
+  `home.project_list.show` and `home.fill.show`, input `{}`, output `{}`)
+  through which the page asks the host to show that screen. `home.fill` is
+  the host's own question about filling in the Base's projects (the switch's
+  question with Allow and Not now on a Base never asked, otherwise its own
+  line and one action); the broker answers `nothing_to_fill` while the
+  `home.fill` read is `none`, the host MUST open it with the focus on its
+  words rather than on a button that grants, and MUST NOT tell the page the
+  answer. A manifest that declares any MUST require
   `plugin_dashboard_screens_v1`, and one that declares `home.project_list`
   MUST also require `plugin_dashboard_list_screen_v1`; one that does not is
   refused with `host_feature_unsupported`. Unknown or repeated screens are

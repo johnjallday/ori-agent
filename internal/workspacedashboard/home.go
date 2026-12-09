@@ -28,6 +28,9 @@ type HomeReader interface {
 	// id: the same test Ori's screen for the project applies. A Home with no
 	// library yet holds none.
 	HasProject(ctx context.Context, home *workspace.Workspace, id string) (bool, error)
+	// Fill is how the filling in of the Home's projects stands, in counts and
+	// fixed codes (fill.go). It grants nothing and starts nothing.
+	Fill(ctx context.Context, home *workspace.Workspace) (HomeFill, error)
 }
 
 // HomePage is one page request: a size already bounded to 1–50 and the

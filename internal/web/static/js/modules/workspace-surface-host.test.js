@@ -971,7 +971,9 @@ function showingDashboard(context, answer = { id: 'song-1' }) {
   context.host.fetch = async (path, options = {}) => {
     if (path === '/api/workspace-surfaces/operations') {
       const request = JSON.parse(options.body);
-      const list = request.operation_id === 'home.project_list.show';
+      const list =
+        request.operation_id === 'home.project_list.show' ||
+        request.operation_id === 'home.fill.show';
       if (list || request.operation_id === 'home.project.show') {
         sent.push(request.input);
         return state.refusal
@@ -993,14 +995,24 @@ function showingDashboard(context, answer = { id: 'song-1' }) {
       type: 'ori.surface.operation.invoke',
       payload: { operation_id: 'home.project_list.show', input: {} }
     });
+  // And for Ori's question about filling in the songs (the home.fill screen).
+  const showFill = () =>
+    plugin.bridge.options.onRequest({
+      type: 'ori.surface.operation.invoke',
+      payload: { operation_id: 'home.fill.show', input: {} }
+    });
   const opened = () =>
     context.document.dispatchedEvents
       .filter(event => event.type === 'ori:open-songs')
       .map(event => event.detail);
+  const asked = () =>
+    context.document.dispatchedEvents
+      .filter(event => event.type === 'ori:open-base-fill')
+      .map(event => event.detail);
   context.host.setInlineVisible(PLUGIN_DASHBOARD_KEY);
   // The person is in the page: they just pressed something on it.
   context.document.activeElement = plugin.frame;
-  return { sent, state, show, showList, opened, plugin };
+  return { sent, state, show, showList, showFill, opened, asked, plugin };
 }
 
 test("a dashboard on screen has Ori's own song screen opened for a project the server found", async () => {
@@ -1231,6 +1243,90 @@ test('the list is refused in the same order as one project, and reaches no serve
   };
   assert.equal((await showList()).error?.code, 'press_required');
   assert.deepEqual(opened(), []);
+});
+
+// A dashboard that declared the home.fill screen may ask for Ori's own question
+// about filling in the songs, under the same rules. It is told only that Ori
+// showed it, never what the person answered.
+test("a dashboard on screen has Ori's own fill question shown, and is told nothing of the answer", async () => {
+  const context = await twoDashboards();
+  const { sent, showFill, asked, opened } = showingDashboard(context);
+  const result = await showFill();
+  assert.deepEqual(result, { ok: true, result: {} });
+  assert.deepEqual(sent, [{}]);
+  assert.deepEqual(asked(), [{ workspaceId: context.host.workspaceId }]);
+  assert.deepEqual(opened(), [], "the song list is not Ori's question");
+});
+
+test('nothing to fill, or a refused ask, shows no question', async () => {
+  const context = await twoDashboards();
+  const { state, showFill, asked } = showingDashboard(context);
+  state.refusal = 'nothing_to_fill';
+  const result = await showFill();
+  assert.equal(result.error?.code, 'nothing_to_fill');
+  assert.deepEqual(asked(), []);
+});
+
+test('the fill question is refused by the same press rule, before any server', async () => {
+  const context = await twoDashboards();
+  const { host, document } = context;
+  const { sent, showFill, asked, plugin } = showingDashboard(context);
+  host.window.navigator = { userActivation: { isActive: true } };
+
+  host.setInlineVisible(DASHBOARD_KEY);
+  assert.equal((await showFill()).error?.code, 'tab_not_open');
+  host.setInlineVisible(PLUGIN_DASHBOARD_KEY);
+
+  // An ask on load or on a timer: no press on the page.
+  document.activeElement = document.body;
+  assert.equal((await showFill()).error?.code, 'press_required');
+  document.activeElement = plugin.frame;
+  host.window.navigator = { userActivation: { isActive: false } };
+  assert.equal((await showFill()).error?.code, 'press_required');
+  host.window.navigator = { userActivation: { isActive: true } };
+
+  // Ori is already showing a dialog (its own question among them).
+  document.querySelector = selector =>
+    selector.includes('dialog[open]') ? new NodeFake('dialog') : null;
+  assert.equal((await showFill()).error?.code, 'screen_busy');
+  document.querySelector = () => null;
+  assert.deepEqual(sent, [], 'a refused ask reached the server');
+  assert.deepEqual(asked(), []);
+
+  // The person left the page while the server answered.
+  const base = host.fetch;
+  host.fetch = async (path, options = {}) => {
+    const answer = await base(path, options);
+    if (path === '/api/workspace-surfaces/operations') document.activeElement = document.body;
+    return answer;
+  };
+  assert.equal((await showFill()).error?.code, 'press_required');
+  assert.deepEqual(asked(), []);
+});
+
+test("closing Ori's fill question tells the page that asked for it to read again, once", async () => {
+  const context = await twoDashboards();
+  const { host } = context;
+  const { showFill, plugin } = showingDashboard(context);
+  assert.equal((await showFill()).ok, true);
+  const before = plugin.bridge.visibilityValues.length;
+  host._boundScreenClosed();
+  assert.equal(plugin.bridge.visibilityValues.length, before + 1);
+  assert.equal(plugin.bridge.visibilityValues.at(-1), true);
+  host._boundScreenClosed();
+  assert.equal(plugin.bridge.visibilityValues.length, before + 1, 'and only once');
+
+  // The question's own close is what calls it.
+  const heard = [];
+  const documentRef = new DocumentFake();
+  documentRef.addEventListener = type => heard.push(type);
+  new WorkspaceSurfaceHost({
+    workspaceId: 'w',
+    document: documentRef,
+    fetch: async () => response(200, {})
+  });
+  assert.ok(heard.includes('ori:base-fill-closed'), `heard ${heard}`);
+  assert.ok(heard.includes('ori:songs-closed'));
 });
 
 test("closing Ori's list tells the page that asked for it to read again", async () => {

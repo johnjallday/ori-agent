@@ -29,6 +29,16 @@ type dashboardHomeReader struct {
 	// tagsField is the id of the tags field the Home's installed, enabled
 	// package declares, or "" when it has none.
 	tagsField func(projectlibrary.Scope) string
+	// fill is how the filling in of the Home's projects stands, from the same
+	// standing Team and settings' line is drawn from, or nil.
+	fill func(projectlibrary.Scope) projectlibrary.FillGlance
+}
+
+// homeFills is what the reader asks of the session handler for the home.fill
+// read: the Base's fill runner's glance, which reads what the Base's summary
+// reads and nothing more.
+type homeFills interface {
+	HomeFill(projectlibrary.Scope) projectlibrary.FillGlance
 }
 
 // homePackageWords is what the reader asks of a Home's installed package: its
@@ -47,8 +57,28 @@ func newDashboardHomeReader(library *projectlibrary.Store, words homePackageWord
 	if words != nil {
 		reader.sheet = words.HomeSheet
 		reader.tagsField = words.HomeTagsField
+		if fills, ok := words.(homeFills); ok {
+			reader.fill = fills.HomeFill
+		}
 	}
 	return reader
+}
+
+// Fill answers how the filling in of the Home's projects stands. It is the
+// fill runner's glance, copied state, counts and code alone; a Home with no
+// library scope, or a server with no runner, is quiet.
+func (r dashboardHomeReader) Fill(_ context.Context, home *workspace.Workspace) (workspacedashboard.HomeFill, error) {
+	quiet := workspacedashboard.HomeFill{State: workspacedashboard.FillStateNone}
+	scope, ok := projectlibrary.HomeScope(home)
+	if !ok || r.fill == nil {
+		return quiet, nil
+	}
+	glance := r.fill(scope)
+	out := workspacedashboard.HomeFill{State: glance.State, Rows: glance.Rows, Reason: glance.Reason}
+	if last := glance.Last; last != nil {
+		out.Last = &workspacedashboard.HomeFillLast{Rows: last.Rows, Filled: last.Filled, Empty: last.Empty, Unread: last.Unread}
+	}
+	return out, nil
 }
 
 func (r dashboardHomeReader) page(home *workspace.Workspace, page workspacedashboard.HomePage) (projectlibrary.Scope, projectlibrary.SearchPage, bool, error) {

@@ -45,7 +45,8 @@
           "plugin_dashboard_page_and_tree_v1",
           "plugin_dashboard_home_labels_v1",
           "plugin_dashboard_screens_v1",
-          "plugin_dashboard_list_screen_v1"
+          "plugin_dashboard_list_screen_v1",
+          "plugin_dashboard_home_fill_v1"
         ]
       }
     },
@@ -152,9 +153,9 @@
           "$ref": "#/$defs/fileTree"
         },
         "reads": {
-          "description": "The workspace data groups the page may read. Anything else is refused with data_group_not_declared. home.labels also needs plugin_dashboard_home_labels_v1.",
+          "description": "The workspace data groups the page may read. Anything else is refused with data_group_not_declared. home.labels also needs plugin_dashboard_home_labels_v1; home.fill also needs plugin_dashboard_home_fill_v1.",
           "type": "array",
-          "maxItems": 9,
+          "maxItems": 10,
           "uniqueItems": true,
           "items": {
             "enum": [
@@ -166,17 +167,18 @@
               "workspace.files",
               "home.projects",
               "home.sheet",
-              "home.labels"
+              "home.labels",
+              "home.fill"
             ]
           }
         },
         "screens": {
-          "description": "The screens of Ori's own the page may ask Ori to show. The page changes nothing through one. Anything else is refused with screen_not_declared. Requires plugin_dashboard_screens_v1; home.project_list also requires plugin_dashboard_list_screen_v1, and on a Base the plugin itself declared, a page that declares it takes the place of Ori's own button for the Base's project list.",
+          "description": "The screens of Ori's own the page may ask Ori to show. The page changes nothing through one. Anything else is refused with screen_not_declared. Requires plugin_dashboard_screens_v1; home.project_list also requires plugin_dashboard_list_screen_v1, and on a Base the plugin itself declared, a page that declares it takes the place of Ori's own button for the Base's project list; home.fill (Ori's own question about filling in the Base's projects) also requires plugin_dashboard_home_fill_v1.",
           "type": "array",
-          "maxItems": 2,
+          "maxItems": 3,
           "uniqueItems": true,
           "items": {
-            "enum": ["home.project", "home.project_list"]
+            "enum": ["home.project", "home.project_list", "home.fill"]
           }
         },
         "service_id": { "$ref": "#/$defs/id" },
