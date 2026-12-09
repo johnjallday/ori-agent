@@ -5021,6 +5021,13 @@
 .ws-map-library-picture-other {
   max-width: 100%;
   min-width: 0;
+  min-height: 32px;
+  padding: 2px 8px;
+  border: 1px solid var(--ws-line-bright);
+  border-radius: 6px;
+  background: var(--ws-panel-2);
+  color: var(--ws-ink);
+  font: inherit;
   font-size: 11px;
 }
 /* A switch drawn from a checkbox: the label is the touch target. */
@@ -5093,6 +5100,33 @@
   height: 40px;
   overflow: hidden;
   border-radius: 10px;
+}
+/* The assistant's avatar fills each face slot (agent-avatar.css sizes it by
+   --aa-size; its smallest named size is far larger than these slots). */
+.ws-map-library-sheet-mate-face > .agent-avatar {
+  --aa-size: 40px;
+  border-radius: 10px;
+}
+.ws-map-library-picture-face > .agent-avatar {
+  --aa-size: 28px;
+  border-radius: 8px;
+}
+.ws-map-library-picture-mate > .agent-avatar {
+  --aa-size: 20px;
+  border-radius: 999px;
+}
+/* The repair step names who joins or is hired, with no switch. */
+.ws-map-library-sheet-mate-row:not(:has(input)) {
+  grid-template-columns: auto 1fr;
+  cursor: default;
+}
+/* No avatar renderer on the page: the name's first letter. */
+.ws-map-library-sheet-mate-face.is-initial,
+.ws-map-library-picture-face.is-initial {
+  background: rgba(var(--ws-sheet-accent), 0.22);
+  color: var(--ws-ink);
+  font-size: 15px;
+  font-weight: 700;
 }
 .ws-map-library-sheet-mate.is-off .ws-map-library-sheet-mate-face {
   opacity: 0.4;

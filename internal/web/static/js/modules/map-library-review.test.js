@@ -170,6 +170,36 @@ test('the assistant row joins, hires once, or gives the reason with no switch', 
   assert.equal(off.can, false);
   assert.equal(off.title, 'No REAPER Assistant on these 7');
   assert.match(off.detail, /switched off/);
+  // Never asked: the press folds in the Base's first approval; the row says
+  // who is hired, what else the approval covers and where to turn it off.
+  const first = assistantRow(
+    {
+      plan: 'none',
+      canReviewSharing: true,
+      agentName: 'REAPER Assistant 2',
+      roleLabel: 'REAPER Assistant',
+      teamDigest: digest
+    },
+    7,
+    { noun: song }
+  );
+  assert.equal(first.kind, 'first');
+  assert.ok(first.can && first.on && first.first);
+  assert.equal(first.title, 'Hire REAPER Assistant for these 7');
+  assert.match(first.detail, /“REAPER Assistant 2”/);
+  assert.match(first.detail, /also joins songs you put on the map from this Base later/);
+  assert.match(first.detail, /Turn that off in Team and settings/);
+  const firstOff = assistantRow(
+    { plan: 'none', canReviewSharing: true, roleLabel: 'REAPER Assistant', teamDigest: digest },
+    7,
+    { on: false, noun: song }
+  );
+  assert.match(firstOff.detail, /Nothing is approved and nobody is hired/);
+  // No first grant without the team it would approve.
+  assert.equal(
+    assistantRow({ plan: 'none', canReviewSharing: true, roleLabel: 'REAPER Assistant' }, 7).can,
+    false
+  );
   const switchedOff = assistantRow(
     {
       plan: 'join',

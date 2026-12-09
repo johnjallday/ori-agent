@@ -399,6 +399,11 @@ func (h *Handler) homeStaffingPlan(scope projectlibrary.Scope, home *workspace.W
 				return finish(staffingNeedsModel)
 			}
 			plan.CanReviewSharing = true
+			// Who the first song would hire, so the review names it before
+			// the press. A preview only: the create decides again when it runs.
+			if team, ok := h.projectTeamFor(scope, home); ok && len(team.Roles) > 0 {
+				plan.AgentName = h.projectStaffing.FreeName(home.ID, team.Roles[0].Label)
+			}
 		}
 		return finish(openStaffingNone)
 	case sharingOff:

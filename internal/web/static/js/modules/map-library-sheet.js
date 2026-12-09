@@ -64,7 +64,8 @@ export function sheetView(
     progress = {},
     rowStaffing = {},
     repair = new Set(),
-    readOnly = false
+    readOnly = false,
+    canGrant = false
   } = {}
 ) {
   // What can be put on the map as it is comes first, then what needs a file
@@ -108,12 +109,13 @@ export function sheetView(
       checked,
       reason: kind === SETUP_KINDS.DASHBOARD ? row.reason || setupLabel(kind) : '',
       progress: progress[row.id] || null,
-      assistant: kind === SETUP_KINDS.CONNECTED ? assistantState(rowStaffing[row.id]) : null,
+      assistant:
+        kind === SETUP_KINDS.CONNECTED ? assistantState(rowStaffing[row.id], canGrant) : null,
       repairChecked:
         !readOnly &&
         kind === SETUP_KINDS.CONNECTED &&
         repair.has(row.id) &&
-        assistantState(rowStaffing[row.id]).repairable &&
+        assistantState(rowStaffing[row.id], canGrant).repairable &&
         !progress[row.id]
     };
   });
@@ -138,9 +140,11 @@ export function sheetView(
  * A connected row's assistant, from its inert status read
  * (GET …/projects/{id}/staffing). Pure. repairable is true only for an empty
  * role the Home's current approval can fill (create or join); any other plan is
- * a reason shown with the row, never an action.
+ * a reason shown with the row, never an action. `canGrant` is a Base never
+ * asked about its assistant (the server's can_review_sharing): its songs on the
+ * map can get the assistant with the press that records its first approval.
  */
-export function assistantState(status) {
+export function assistantState(status, canGrant = false) {
   if (!status) return { known: false, repairable: false, line: '', blocked: '' };
   if (status.filled) {
     const who = status.agent_name || 'an assistant';
@@ -152,7 +156,7 @@ export function assistantState(status) {
     };
   }
   const plan = String(status.plan || '');
-  if (plan === 'create' || plan === 'join') {
+  if (plan === 'create' || plan === 'join' || (plan === 'none' && canGrant)) {
     return { known: true, repairable: true, line: 'no assistant yet', blocked: '' };
   }
   return {
@@ -362,7 +366,7 @@ export function mergeRuns(previous, next) {
 }
 
 /** The status line after adding the assistant to projects on the map. Pure. */
-export function summarizeRepair(result, plan) {
+export function summarizeRepair(result, plan, noun = { one: 'project', many: 'projects' }) {
   const done = Array.isArray(result?.done) ? result.done : [];
   const failed = result?.failed || null;
   const remaining = Array.isArray(result?.remaining) ? result.remaining : [];
@@ -370,7 +374,7 @@ export function summarizeRepair(result, plan) {
   const parts = [];
   if (done.length) {
     parts.push(
-      `${done.length === 1 ? '1 project now has' : `${done.length} projects now have`} your shared ${role}.`
+      `${countNoun(done.length, noun)} now ${done.length === 1 ? 'has' : 'have'} your shared ${role}.`
     );
   }
   if (failed) {
@@ -630,7 +634,7 @@ export function openLibrarySheet({
   const advice = el(doc, 'section', `${SHEET_CLASS}-staffing`);
   const manager = batch
     ? songSuggestionReader(api, () => {
-        if (state.phase === 'list') renderAdvice(sheetView(state.rows, state));
+        if (state.phase === 'list') renderAdvice(listView());
         if (state.phase === 'review') rerender();
       })
     : null;
@@ -866,10 +870,7 @@ export function openLibrarySheet({
             el(doc, 'span', `${SHEET_CLASS}-state is-connected`, where)
           );
         }
-        if (
-          assistant.blocked &&
-          !(canReviewSharing() && state.rowStaffing[item.id]?.plan === 'none')
-        ) {
+        if (assistant.blocked) {
           const why = el(doc, 'span', `${SHEET_CLASS}-hint`, assistant.blocked);
           row.append(why);
           if (shelfRoute) {
@@ -926,94 +927,138 @@ export function openLibrarySheet({
     return choices;
   }
 
-  // Turning on standing Home sharing and staffing these songs are separate
-  // confirmations. Neither opening the review nor visiting a song grants it.
-  function canReviewSharing() {
+  // A Base never asked about its assistant can approve sharing with the press
+  // itself (its first approval only: the server's can_review_sharing). Opening
+  // the review, or pressing with the switch off, grants nothing.
+  function canGrantFirst() {
     const plan = state.staffingPlan;
-    return !state.readOnly && plan?.canReviewSharing && plan.teamDigest && plan.roleLabel;
+    return Boolean(!state.readOnly && plan?.canReviewSharing && plan.teamDigest && plan.roleLabel);
   }
 
-  function sharingReviewButton(returnPhase) {
-    const button = el(doc, 'button', 'modern-btn modern-btn-secondary', 'Review assistant sharing');
-    button.type = 'button';
-    button.addEventListener('click', () => {
-      state.sharingReturn = returnPhase;
-      state.phase = 'sharing';
-      status.textContent = '';
-      render();
-      title.tabIndex = -1;
-      title.focus();
-    });
-    return button;
+  // The list's view, with songs on the map that the first approval would let
+  // the assistant join counted as repairable.
+  function listView() {
+    return sheetView(state.rows, { ...state, canGrant: canGrantFirst() });
   }
 
-  function renderSharingReview() {
-    const { roleLabel, teamDigest } = state.staffingPlan;
-    title.textContent = `Share one ${roleLabel}?`;
-    subtitle.textContent = homeName;
-    consent.hidden = true;
-    body.append(
-      el(
-        doc,
-        'p',
-        `${SHEET_CLASS}-confirm-intro`,
-        `Turn on sharing for this Base. The first song you staff gets a new ${roleLabel}. The other songs you staff use that same assistant.`
-      ),
-      el(
-        doc,
-        'p',
-        null,
-        'The assistant can also join songs you open from this Base later. Sharing stays on even if you cancel workspace setup. Turn it off in Team and settings.'
-      ),
-      el(
-        doc,
-        'p',
-        `${SHEET_CLASS}-hint`,
-        'Allowing sharing does not hire anyone, create a workspace, or change an existing song’s team. You’ll confirm which workspaces get the assistant next.'
-      )
+  // The press's first approval: the existing sharing commit, which the server
+  // refuses unless this is still the Base's first grant for exactly this team
+  // (rechecked under the Base's staffing lock). An uncertain reply is never
+  // repeated; the plan is read again and the run goes ahead only when the
+  // assistant can now be made or joined for the same team (and, if it is to be
+  // made, under the name the person saw).
+  async function approveFirst(shown) {
+    status.textContent = 'Recording the Base’s sharing approval…';
+    try {
+      await api.post('/sharing', {
+        enabled: true,
+        first_approval: true,
+        team_digest: shown.teamDigest,
+        request_id: `sharing-${globalThis.crypto.randomUUID()}`
+      });
+    } catch (_) {
+      // Another tab may have granted it; the plan read below says.
+    }
+    const plan = await loadStaffingPlan(api);
+    const usable =
+      plan.teamDigest === shown.teamDigest &&
+      (plan.plan === 'join' || (plan.plan === 'create' && plan.agentName === shown.agentName));
+    return { usable, plan };
+  }
+
+  // Whether the plan read at the press is still the one the row showed.
+  function samePlan(fresh, shown) {
+    return (
+      fresh.plan === shown?.plan &&
+      fresh.teamDigest === shown?.teamDigest &&
+      fresh.agentName === shown?.agentName &&
+      Boolean(fresh.canReviewSharing) === Boolean(shown?.canReviewSharing)
     );
-    const back = el(doc, 'button', 'modern-btn modern-btn-secondary', 'Not now');
-    back.type = 'button';
-    back.addEventListener('click', () => {
-      state.phase = state.sharingReturn;
-      render();
-      focus();
-    });
-    const allow = el(doc, 'button', 'modern-btn modern-btn-primary', 'Allow sharing for this Base');
-    allow.type = 'button';
-    allow.addEventListener('click', async () => {
-      if (allow.disabled) return;
-      allow.disabled = back.disabled = true;
-      status.textContent = 'Saving your sharing choice…';
-      let saved = false;
-      try {
-        const result = await api.post('/sharing', {
-          enabled: true,
-          first_approval: true,
-          team_digest: teamDigest,
-          request_id: `sharing-${globalThis.crypto.randomUUID()}`
-        });
-        saved = result?.sharing?.state === 'on' && result.sharing.team_digest === teamDigest;
-      } catch (_) {
-        // Do not repeat a grant on an uncertain reply. Show the live plan again.
-      }
-      if (current !== handle) return;
-      const [plan, rowStaffing] = await Promise.all([
-        loadStaffingPlan(api),
-        loadConnectedStaffing(api, state.rows)
-      ]);
-      if (current !== handle) return;
-      state.staffingPlan = plan;
-      state.rowStaffing = rowStaffing;
-      state.phase = state.sharingReturn;
-      state.staffOn = saved && plan.teamDigest === teamDigest;
-      status.textContent = saved
-        ? 'Sharing approved. No workspaces or assistants were added by this step.'
-        : 'Sharing could not be confirmed. Review the current assistant choice before continuing.';
-      render();
-      focus();
-    });
-    footer.append(allow, back);
+  }
+
+  // The digest the run staffs with, after any first approval; null with a
+  // message drawn when what happens to the assistant changed since the person
+  // looked.
+  async function staffingForPress(count) {
+    const shown = state.staffingPlan;
+    const fresh = await loadStaffingPlan(api);
+    if (current !== handle) return null;
+    let plan = fresh;
+    if (!samePlan(fresh, shown) || !assistantRow(fresh, count, { noun: state.noun }).can) {
+      state.staffingPlan = fresh;
+      return null;
+    }
+    if (assistantRow(fresh, count, { noun: state.noun }).first) {
+      const granted = await approveFirst(fresh);
+      if (current !== handle) return null;
+      state.staffingPlan = granted.plan;
+      if (!granted.usable) return null;
+      plan = granted.plan;
+    }
+    return { teamDigest: plan.teamDigest };
+  }
+
+  function changedMessage() {
+    status.textContent = 'What happens to the assistant changed. Review it and press again.';
+    render();
+    focus();
+  }
+
+  // The assistant's face: its saved look when it exists, else the look its
+  // name gives. '' when the page has no avatar renderer.
+  function faceMarkup(name, size) {
+    const win = globalThis.window;
+    if (!name || typeof win?.AgentAvatar?.markup !== 'function') return '';
+    const record = state.agentRecords?.get(name) || null;
+    const catalogID = String(record?.appearance?.character?.catalog_id || '');
+    try {
+      return win.AgentAvatar.markup(
+        {
+          name,
+          source: 'user',
+          appearance: record?.appearance || {},
+          character: catalogID ? win.CharacterCatalog?.get?.(catalogID) || null : null
+        },
+        { size }
+      );
+    } catch (_) {
+      return '';
+    }
+  }
+
+  // The saved look of the Base's assistant, read once when it exists.
+  async function readAgentRecords() {
+    if (state.agentRecords || state.staffingPlan?.plan !== 'join') return;
+    state.agentRecords = new Map();
+    try {
+      const fetcher = fetchImpl || ((...args) => globalThis.fetch(...args));
+      const response = await fetcher('/api/agents', {
+        headers: { Accept: 'application/json' }
+      });
+      const data = response.ok ? await response.json() : null;
+      const items = Array.isArray(data) ? data : Array.isArray(data?.agents) ? data.agents : [];
+      state.agentRecords = new Map(
+        items.filter(item => item?.name).map(item => [String(item.name), item])
+      );
+    } catch (_) {
+      // The look its name gives stays.
+    }
+    if (current === handle && state.phase === 'review') rerender();
+  }
+
+  function faceNode(name, size, className) {
+    const face = el(doc, 'span', className);
+    face.setAttribute('aria-hidden', 'true');
+    const markup = faceMarkup(name, size);
+    if (markup) face.innerHTML = markup;
+    else {
+      face.classList.add('is-initial');
+      face.textContent = String(name || '?')
+        .trim()
+        .charAt(0)
+        .toUpperCase();
+    }
+    return face;
   }
 
   // ---- The review ---------------------------------------------------------
@@ -1035,36 +1080,41 @@ export function openLibrarySheet({
     return groups;
   }
 
-  function renderAssistantRow(row) {
+  function renderAssistantRow(row, { switchable = true } = {}) {
     const box = el(doc, 'div', `${SHEET_CLASS}-mate${row.on ? '' : ' is-off'}`);
     box.setAttribute('data-sheet-staffing', row.can ? 'available' : 'unavailable');
     const text = el(doc, 'span', `${SHEET_CLASS}-mate-text`);
     text.append(el(doc, 'strong', null, row.title), el(doc, 'small', null, row.detail));
-    if (row.can) {
+    if (row.can && !switchable) {
+      const plain = el(doc, 'div', `${SHEET_CLASS}-mate-row`);
+      plain.append(faceNode(row.name, 40, `${SHEET_CLASS}-mate-face`), text);
+      box.append(plain);
+    } else if (row.can) {
+      // Who joins or is hired is on screen, with its face, before the press.
       const label = el(doc, 'label', `${SHEET_CLASS}-mate-row`);
       const toggle = el(doc, 'input');
       toggle.type = 'checkbox';
       toggle.checked = row.on;
       toggle.setAttribute('role', 'switch');
-      toggle.setAttribute('data-sheet-staff', '');
+      toggle.setAttribute('data-sheet-staff', row.kind);
       toggle.setAttribute('aria-label', `${row.name} on these workspaces`);
       toggle.addEventListener('change', () => {
         state.staffOn = toggle.checked;
         rerender('[data-sheet-staff]');
       });
-      label.append(text, toggle);
+      label.append(faceNode(row.name, 40, `${SHEET_CLASS}-mate-face`), text, toggle);
       box.append(label);
     } else {
+      // Sharing switched off, a team changed by an update, a missing
+      // assistant, no model, a read-only Base, no blueprint: the reason and
+      // its own way out, never an inline re-grant.
       box.append(text);
-      if (canReviewSharing()) box.append(sharingReviewButton('review'));
-      else {
-        const recovery = staffingRecovery(state.staffingPlan?.plan);
-        const href = recoveryHref(recovery.kind);
-        if (href && recovery.label) {
-          const fix = el(doc, 'a', `${SHEET_CLASS}-link`, recovery.label);
-          fix.href = href;
-          box.append(fix);
-        }
+      const recovery = staffingRecovery(state.staffingPlan?.plan);
+      const href = recoveryHref(recovery.kind);
+      if (href && recovery.label) {
+        const fix = el(doc, 'a', `${SHEET_CLASS}-link`, recovery.label);
+        fix.href = href;
+        box.append(fix);
       }
     }
     return box;
@@ -1169,7 +1219,9 @@ export function openLibrarySheet({
           groups,
           choices: state.placement,
           homeName,
-          staff: row?.on ? { name: row.name, face: '', badge: '' } : null,
+          staff: row?.on
+            ? { name: row.name, face: faceMarkup(row.name, 28), badge: faceMarkup(row.name, 20) }
+            : null,
           noun: state.noun,
           onChange: selector => rerender(selector)
         })
@@ -1250,22 +1302,12 @@ export function openLibrarySheet({
     button.disabled = true;
     let staffing = null;
     if (row?.on && row.can) {
-      const fresh = await loadStaffingPlan(api);
-      if (current !== handle || !root.contains(button)) return;
-      const again = assistantRow(fresh, take.length, { on: true, noun: state.noun });
-      if (
-        !again.can ||
-        fresh.teamDigest !== state.staffingPlan?.teamDigest ||
-        fresh.plan !== state.staffingPlan?.plan ||
-        fresh.agentName !== state.staffingPlan?.agentName
-      ) {
-        state.staffingPlan = fresh;
-        status.textContent = 'What happens to the assistant changed. Review it and press again.';
-        render();
-        focus();
+      staffing = await staffingForPress(take.length);
+      if (current !== handle) return;
+      if (!staffing) {
+        changedMessage();
         return;
       }
-      staffing = { teamDigest: fresh.teamDigest };
     }
     const groups = placementChoices(take, manager?.data.page);
     const where = new Map();
@@ -1274,8 +1316,14 @@ export function openLibrarySheet({
       if (key !== 'home' && !group.options.some(o => o.key === key)) continue;
       for (const song of group.songs) where.set(song.id, key);
     }
+    // In the order the picture draws them, so the results read the same way.
+    const byName = (a, b) =>
+      String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true });
     await run(
-      take.map(item => ({ ...item, mapChoice: where.get(item.id) || '' })),
+      take
+        .slice()
+        .sort(byName)
+        .map(item => ({ ...item, mapChoice: where.get(item.id) || '' })),
       staffing
     );
   }
@@ -1283,28 +1331,22 @@ export function openLibrarySheet({
   // The repair of projects already on the map: re-read the plan, then the same
   // finish per project, in order, stopping at the first that fails. Nothing is
   // connected again.
-  async function confirmRepair(items, staffing, button) {
+  // A Base never asked folds its first approval into this press too.
+  async function confirmRepair(items, button) {
     if (button.disabled) return;
     button.disabled = true;
     state.lastRun = null;
-    const fresh = await loadStaffingPlan(api);
-    if (current !== handle || !root.contains(button)) return;
-    const again = confirmStaffing(fresh, items.length, 'staff');
-    if (
-      !again.staff ||
-      again.teamDigest !== staffing.teamDigest ||
-      fresh.plan !== state.staffingPlan?.plan ||
-      fresh.agentName !== state.staffingPlan?.agentName
-    ) {
-      state.staffingPlan = fresh;
-      status.textContent = 'What adding the assistant does changed. Review it and confirm again.';
-      render();
-      focus();
+    const staffing = await staffingForPress(items.length);
+    if (current !== handle) return;
+    if (!staffing) {
+      state.rowStaffing = await loadConnectedStaffing(api, state.rows);
+      if (current !== handle) return;
+      changedMessage();
       return;
     }
     await execute(
       items.map(item => ({ id: item.id, name: item.name, file: '' })),
-      { teamDigest: staffing.teamDigest },
+      staffing,
       'repair'
     );
   }
@@ -1353,7 +1395,7 @@ export function openLibrarySheet({
     state.lastRun = run;
     state.message =
       kind === 'repair'
-        ? summarizeRepair(run.result, state.staffingPlan)
+        ? summarizeRepair(run.result, state.staffingPlan, state.noun)
         : summarizeRun(run.result, staffing, state.staffingPlan, state.noun);
     state.progress = {};
     state.phase = 'results';
@@ -1471,7 +1513,7 @@ export function openLibrarySheet({
   }
 
   function render() {
-    const view = sheetView(state.rows, state);
+    const view = listView();
     body.replaceChildren();
     footer.replaceChildren();
     title.textContent =
@@ -1498,8 +1540,6 @@ export function openLibrarySheet({
       );
     } else if (state.phase === 'moving') {
       body.append(el(doc, 'p', null, 'Moving the confirmed workspaces…'));
-    } else if (state.phase === 'sharing') {
-      renderSharingReview();
     } else if (state.phase === 'results' && state.lastRun) {
       title.textContent =
         state.lastRun.kind === 'repair' ? 'Assistants added' : `Put on the map in ${homeName}`;
@@ -1542,31 +1582,28 @@ export function openLibrarySheet({
           doc,
           'p',
           `${SHEET_CLASS}-confirm-intro`,
-          `Add the shared assistant to ${count} ${count === 1 ? 'project' : 'projects'} already on the map:`
+          `Add the shared assistant to ${countNoun(count, state.noun)} already on the map:`
         )
       );
       const lines = el(doc, 'ul', `${SHEET_CLASS}-confirm`);
       for (const item of view.repairing) lines.append(el(doc, 'li', null, item.name));
       body.append(lines);
-      const staffing = confirmStaffing(state.staffingPlan, count, 'staff');
-      const box = el(doc, 'div', `${SHEET_CLASS}-staffing`);
-      box.setAttribute('data-sheet-staffing', staffing.canStaff ? 'available' : 'unavailable');
-      if (staffing.canStaff) box.append(el(doc, 'p', `${SHEET_CLASS}-hint`, staffing.staffLine));
-      box.append(
+      // The same assistant row as the review: who joins or is hired, and for
+      // a Base never asked, what its first approval covers.
+      const row = assistantRow(state.staffingPlan, count, { noun: state.noun });
+      body.append(renderAssistantRow(row, { switchable: false }));
+      body.append(
         el(
           doc,
           'p',
           `${SHEET_CLASS}-hint`,
-          staffing.canStaff
-            ? `${staffing.note} Nothing is connected again and no other project changes.`
-            : staffing.note
+          'Nothing is put on the map again and no other workspace changes.'
         )
       );
-      body.append(box);
       const go = el(doc, 'button', 'modern-btn modern-btn-primary', 'Add the assistant');
       go.type = 'button';
-      go.disabled = !staffing.canStaff || count === 0;
-      go.addEventListener('click', () => void confirmRepair(view.repairing, staffing, go));
+      go.disabled = !row.can || count === 0;
+      go.addEventListener('click', () => void confirmRepair(view.repairing, go));
       const back = el(doc, 'button', 'modern-btn modern-btn-secondary', 'Back');
       back.type = 'button';
       back.addEventListener('click', () => {
@@ -1608,27 +1645,6 @@ export function openLibrarySheet({
             });
             body.append(review);
           }
-        if (
-          state.phase === 'list' &&
-          canReviewSharing() &&
-          view.items.some(
-            item =>
-              item.kind === SETUP_KINDS.CONNECTED && state.rowStaffing[item.id]?.plan === 'none'
-          )
-        ) {
-          const box = el(doc, 'section', `${SHEET_CLASS}-staffing`);
-          box.append(
-            el(doc, 'strong', null, 'Assistants for existing workspaces'),
-            el(
-              doc,
-              'p',
-              `${SHEET_CLASS}-hint`,
-              `Review sharing once, then choose which workspaces get your ${state.staffingPlan.roleLabel}.`
-            ),
-            sharingReviewButton('list')
-          );
-          body.append(box);
-        }
         if (state.nextCursor) {
           const more = el(
             doc,
@@ -1809,11 +1825,13 @@ export function openLibrarySheet({
           noun: state.noun
         }).can;
         state.phase = 'review';
+        void readAgentRecords();
       } else {
         const pageStaffing = await loadConnectedStaffing(api, result.rows);
         state.rowStaffing = more ? { ...state.rowStaffing, ...pageStaffing } : pageStaffing;
         for (const id of [...state.repair]) {
-          if (!assistantState(state.rowStaffing[id]).repairable) state.repair.delete(id);
+          if (!assistantState(state.rowStaffing[id], canGrantFirst()).repairable)
+            state.repair.delete(id);
         }
         if (result.readOnly) {
           state.message = 'This Base is read-only; projects can only be viewed here.';

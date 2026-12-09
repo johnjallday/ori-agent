@@ -110,6 +110,10 @@ export function takenLine({ taken = 0, over = 0, unread = 0, noun = NEUTRAL_NOUN
  *
  *   join             the Base has its assistant: "REAPER Assistant joins these 7"
  *   create           approved, not made yet: hired once, with the first song
+ *   first            never asked: the press records the Base's first approval
+ *                    (first_approval), then the first song hires it; the row
+ *                    says what that covers beyond these songs and where to
+ *                    turn it off
  *   anything else    no switch; the reason, and its own way out
  */
 export function assistantRow(plan, count, { on = true, noun = NEUTRAL_NOUN } = {}) {
@@ -117,8 +121,8 @@ export function assistantRow(plan, count, { on = true, noun = NEUTRAL_NOUN } = {
   const name = plan?.agentName || role;
   const these = count === 1 ? `this ${noun.one}` : `these ${count}`;
   const disclosure = staffingDisclosure(plan, count);
-  const first = false;
-  const can = disclosure.canStaff;
+  const first = Boolean(plan?.canReviewSharing && plan.teamDigest && plan.roleLabel);
+  const can = disclosure.canStaff || first;
   if (!can) {
     return {
       kind: 'blocked',
@@ -130,7 +134,7 @@ export function assistantRow(plan, count, { on = true, noun = NEUTRAL_NOUN } = {
       first: false
     };
   }
-  const kind = plan.plan === 'join' ? 'join' : 'create';
+  const kind = first ? 'first' : plan.plan === 'join' ? 'join' : 'create';
   if (!on) {
     return {
       kind,
@@ -138,11 +142,15 @@ export function assistantRow(plan, count, { on = true, noun = NEUTRAL_NOUN } = {
       on: false,
       name,
       title: `No ${role} on ${these}`,
-      detail: 'You can add it later from the Base.',
+      detail: first
+        ? 'Nothing is approved and nobody is hired. You can add it later from the Base.'
+        : 'You can add it later from the Base.',
       first
     };
   }
   const nothingStarts = 'Nothing starts: no ticket runs and no model is called.';
+  // The name is said when it is not just the role (“REAPER Assistant 2”).
+  const called = name !== role ? ` (“${name}”)` : '';
   if (kind === 'join') {
     return {
       kind,
@@ -150,21 +158,23 @@ export function assistantRow(plan, count, { on = true, noun = NEUTRAL_NOUN } = {
       on: true,
       name,
       title: `${role} joins ${these}`,
-      detail: `Your Base already has it (“${name}”). No new agent is made. ${nothingStarts}`,
+      detail: `Your Base already has it${called}. No new agent is made. ${nothingStarts}`,
       first
     };
   }
   const made =
     count === 1
-      ? `One ${role} (“${name}”) is made with this ${noun.one}.`
-      : `One ${role} (“${name}”) is made with the first ${noun.one} and shared by all ${count}.`;
+      ? `One ${role}${called} is made with this ${noun.one}.`
+      : `One ${role}${called} is made with the first ${noun.one} and shared by all ${count}.`;
   return {
     kind,
     can,
     on: true,
     name,
     title: `Hire ${role} for ${these}`,
-    detail: `${made} Uses the sharing you approved on this Base. ${nothingStarts}`,
+    detail: first
+      ? `${made} It also joins ${noun.many} you put on the map from this Base later. Turn that off in Team and settings. ${nothingStarts}`
+      : `${made} Uses the sharing you approved on this Base. ${nothingStarts}`,
     first
   };
 }

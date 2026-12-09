@@ -102,8 +102,11 @@ const clicker = doc => async text => {
 
 // A Base of 8 songs in two folders (Albums 5, one of them Logic; Picker Songs 2,
 // and one more Album) as the demo music lays them out.
-function musicBase({ plan = 'join', sharing = 'on', ids = null } = {}) {
+function musicBase({ plan = 'join', sharing = 'on', ids = null, grant = 'ok', message = '' } = {}) {
   const digest = 'd'.repeat(64);
+  // A Base never asked: the plan offers its first approval and names the hire;
+  // the sharing commit turns it into "create" under that same name.
+  const base = { plan, sharing };
   const albums = { key: 'newAlbums', label: 'Albums', section: 'albums', match: true, new: true };
   const picker = {
     key: 'newPicker',
@@ -127,10 +130,12 @@ function musicBase({ plan = 'join', sharing = 'on', ids = null } = {}) {
       reads.push(path);
       if (path === '/staffing')
         return {
-          plan,
-          agent_name: plan === 'join' ? 'REAPER Assistant' : '',
+          plan: base.plan,
+          can_review_sharing: base.plan === 'none' && base.sharing === 'none',
+          agent_name: ['join', 'create', 'none'].includes(base.plan) ? 'REAPER Assistant' : '',
           role_label: 'REAPER Assistant',
-          sharing: { state: sharing, team_digest: digest }
+          message,
+          sharing: { state: base.sharing, team_digest: digest }
         };
       if (path === '/summary')
         return { words: { noun: 'Song', noun_plural: 'Songs', roster_title: 'Songs' } };
@@ -165,6 +170,13 @@ function musicBase({ plan = 'join', sharing = 'on', ids = null } = {}) {
     },
     async post(path, body) {
       writes.push([path, body]);
+      if (path === '/sharing') {
+        assert.ok(body.enabled && body.first_approval && !body.hire);
+        assert.equal(body.team_digest, digest);
+        if (grant !== 'ok') throw new Error('Assistant sharing changed.');
+        Object.assign(base, { plan: 'create', sharing: 'on' });
+        return { sharing: { state: 'on', team_digest: digest } };
+      }
       if (path.endsWith('/activation/review'))
         return { token: 't', project_file: body.project_file, map_choice: body.map_choice };
       if (path.endsWith('/activation/commit')) return { workspace_id: `ws-${path.split('/')[2]}` };
@@ -277,6 +289,165 @@ test('with the assistant switched off the songs go on the map with no assistant'
     await clicker(doc)('Put on the map');
     assert.ok(base.writes.every(([path]) => !path.endsWith('/staffing')));
     assert.equal(base.writes.length, 2);
+  } finally {
+    currentLibrarySheet()?.close();
+  }
+});
+
+test('a Base never asked: the same press records its first approval and the first song hires the assistant', async () => {
+  const doc = fakeDoc();
+  const base = musicBase({ plan: 'none', sharing: 'none' });
+  try {
+    openLibrarySheet({ doc, client: base.client, homeID: 'home', homeName: 'music production' });
+    await settle();
+    const text = doc.body.text();
+    assert.match(text, /Hire REAPER Assistant for these 7/);
+    assert.match(text, /One REAPER Assistant is made with the first song/);
+    assert.match(
+      text,
+      /It also joins songs you put on the map from this Base later\. Turn that off in Team and settings\./
+    );
+    assert.doesNotMatch(text, /Review assistant sharing|Allow sharing/);
+    // Opening the review granted nothing.
+    assert.deepEqual(base.writes, []);
+    await clicker(doc)('Put 7 on the map');
+    const paths = base.writes.map(([path]) => path);
+    assert.equal(paths[0], '/sharing', 'the approval comes first, once');
+    assert.equal(paths.filter(path => path === '/sharing').length, 1);
+    const staffed = base.writes.filter(([path]) => path.endsWith('/staffing'));
+    assert.equal(staffed.length, 7);
+    assert.ok(staffed.every(([, body]) => body.team_digest === base.digest));
+  } finally {
+    currentLibrarySheet()?.close();
+  }
+});
+
+test('a Base never asked with the switch off is granted nothing and gets no assistant', async () => {
+  const doc = fakeDoc();
+  const base = musicBase({ plan: 'none', sharing: 'none' });
+  try {
+    openLibrarySheet({ doc, client: base.client, homeID: 'home', take: { ids: ['e1', 'e2'] } });
+    await settle();
+    const toggle = doc.body.find(n => n.attrs?.['data-sheet-staff'] === 'first' && n.events.change);
+    toggle.checked = false;
+    toggle.events.change();
+    await settle();
+    assert.match(doc.body.text(), /Nothing is approved and nobody is hired/);
+    await clicker(doc)('Put 2 on the map');
+    const paths = base.writes.map(([path]) => path);
+    assert.ok(!paths.includes('/sharing'));
+    assert.ok(paths.every(path => !path.endsWith('/staffing')));
+  } finally {
+    currentLibrarySheet()?.close();
+  }
+});
+
+test('sharing switched off keeps its reason and way out, offers no hire, and the songs still go on the map', async () => {
+  const doc = fakeDoc();
+  const base = musicBase({
+    plan: 'off',
+    sharing: 'off',
+    message: 'Adding the shared assistant is switched off on this Base.'
+  });
+  try {
+    openLibrarySheet({
+      doc,
+      client: base.client,
+      homeID: 'home',
+      shelfRoute: '/workspaces/base/assistant#projectLibraryProposals',
+      take: { ids: ['e1'] }
+    });
+    await settle();
+    const text = doc.body.text();
+    assert.match(text, /No REAPER Assistant on this song/);
+    assert.match(text, /switched off on this Base/);
+    assert.match(text, /Review sharing on the Base/);
+    assert.ok(!doc.body.find(n => n.attrs?.['data-sheet-staff'] !== undefined));
+    await clicker(doc)('Put on the map');
+    const paths = base.writes.map(([path]) => path);
+    assert.ok(!paths.includes('/sharing'), 'never an inline re-grant');
+    assert.ok(paths.every(path => !path.endsWith('/staffing')));
+    assert.ok(paths.some(path => path.endsWith('/activation/commit')));
+  } finally {
+    currentLibrarySheet()?.close();
+  }
+});
+
+test('a refused first approval runs nothing and shows what changed', async () => {
+  const doc = fakeDoc();
+  const base = musicBase({ plan: 'none', sharing: 'none', grant: 'refused' });
+  try {
+    openLibrarySheet({ doc, client: base.client, homeID: 'home', take: { ids: ['e1'] } });
+    await settle();
+    await clicker(doc)('Put on the map');
+    assert.deepEqual(
+      base.writes.map(([path]) => path),
+      ['/sharing']
+    );
+    assert.match(
+      doc.body.text(),
+      /What happens to the assistant changed\. Review it and press again\./
+    );
+  } finally {
+    currentLibrarySheet()?.close();
+  }
+});
+
+test('songs already on the map of a Base never asked get the assistant with the same folded approval', async () => {
+  const doc = fakeDoc();
+  const digest = 'f'.repeat(64);
+  const writes = [];
+  let approved = false;
+  const client = {
+    async request(path) {
+      if (path.startsWith('/projects?'))
+        return path.includes('connection=catalog_only')
+          ? { provider_read_only: false, rows: [] }
+          : {
+              provider_read_only: false,
+              rows: ['a', 'b'].map(id => ({ id, name: id, connection: 'connected' }))
+            };
+      if (path.endsWith('/activation'))
+        return { state: 'connected', workspace_id: path.split('/')[2] };
+      if (path === '/staffing')
+        return {
+          plan: approved ? 'create' : 'none',
+          agent_name: 'Song assistant',
+          role_label: 'Song assistant',
+          can_review_sharing: !approved,
+          sharing: { state: approved ? 'on' : 'none', team_digest: digest }
+        };
+      if (path === '/summary') return {};
+      if (path.endsWith('/staffing'))
+        return { filled: false, plan: approved ? 'create' : 'none', message: 'No approval' };
+      if (/^\/projects\/[ab]$/.test(path))
+        return { row: { id: path.slice(10), connection: 'connected' }, workspace_id: 'ws' };
+      return {};
+    },
+    async post(path, body) {
+      writes.push(path);
+      if (path === '/sharing') {
+        assert.ok(body.first_approval);
+        approved = true;
+        return { sharing: { state: 'on', team_digest: digest } };
+      }
+      return { workspace_id: 'ws', staffing: { state: 'added', agent_name: 'Song assistant' } };
+    }
+  };
+  try {
+    openLibrarySheet({ doc, client, homeID: 'home', songSetup: true });
+    await settle();
+    assert.doesNotMatch(doc.body.text(), /Review assistant sharing/);
+    const box = doc.body.find(n => n.attrs?.['data-sheet-repair'] === 'a');
+    assert.ok(box, `a repairable row: ${doc.body.text()}`);
+    box.checked = true;
+    box.events.change();
+    await settle();
+    assert.deepEqual(writes, []);
+    await clicker(doc)('Add the assistant to 1');
+    assert.match(doc.body.text(), /Hire Song assistant for this project/);
+    await clicker(doc)('Add the assistant');
+    assert.deepEqual(writes, ['/sharing', '/projects/a/staffing']);
   } finally {
     currentLibrarySheet()?.close();
   }
