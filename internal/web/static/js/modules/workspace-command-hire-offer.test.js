@@ -293,6 +293,30 @@ test('filling a role re-reads the workspace so the hired agent replaces the offe
   assert.equal(view.firstOpenRole(), null);
 });
 
+// workspace-first-run-polish 2.0: the face comes from the saved agent, so a
+// hire or an assignment re-reads the agent profiles after the workspace.
+test('filling a role re-reads the agent profiles the face is drawn from', async () => {
+  for (const mode of ['create', 'assign']) {
+    const { view } = makeView({ roles: [role()] });
+    const steps = [];
+    view.page.loadWorkspace = async () => steps.push('loadWorkspace');
+    view.page.refreshAgentProfiles = async () => steps.push('refreshAgentProfiles');
+    view.workspaceId = () => 'workspace-1';
+    view.mountRoleRoster = () => {};
+    view.announceRoleChange = () => {};
+    view.ensureGroupTemplateStatus = () => {};
+    view.render = () => steps.push('render');
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => ({ ok: true, json: async () => ({ roles: { roles: [] } }) });
+    try {
+      await view.fillRole('dev-assistant', { mode, name: 'Ada' });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    assert.deepEqual(steps, ['loadWorkspace', 'refreshAgentProfiles', 'render'], mode);
+  }
+});
+
 // hire-starts-look PRD 1, 4: the Map's empty roster, its lead node and the
 // agents panel name the folder a hire would look around, from the server's
 // answer on the workspace; the hire button is unchanged.

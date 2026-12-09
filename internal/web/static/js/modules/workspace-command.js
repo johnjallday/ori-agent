@@ -7122,6 +7122,10 @@ export class WorkspaceCommandView {
       // The agents live on the workspace record, so it is the record that is
       // re-read.
       await this.page?.loadWorkspace?.();
+      // The face is drawn from the saved agent, never from what the dialog had
+      // selected: with no appearance sent, the server chose the character.
+      // The tile, the Commander balloon and the Map draw it without a reload.
+      await this.page?.refreshAgentProfiles?.();
       // Which folders have had no look comes with the folders' own read: a
       // hire changes it (hire_look gives way to look_around), so it is read
       // again rather than left saying what a hire would do.

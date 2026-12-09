@@ -4779,12 +4779,11 @@ button.ws-cmd-rpg-class-card:focus-visible {
   height: 39px;
   margin-top: 0;
 }
-.ws-cmd-character.is-roster.ws-map-av .ws-map-av-label {
-  right: 2px;
-  bottom: 2px;
-  left: 2px;
-  padding: 1px 2px;
-  font-size: 6.5px;
+/* Every roster, stage and modal row prints the agent's name beside its face,
+   so the name-only figure carries no second, cut-off copy of it. */
+.ws-cmd-character.ws-map-av .ws-map-av-label,
+.ws-cmd-mrow-av.ws-map-av .ws-map-av-label {
+  display: none;
 }
 .ws-cmd-character.is-roster.ws-map-av .ws-map-av-commander-mark {
   top: 2px;
@@ -4802,13 +4801,6 @@ button.ws-cmd-rpg-class-card:focus-visible {
   width: 68%;
   height: 82%;
   margin-top: 3%;
-}
-.ws-cmd-character.is-stage.ws-map-av .ws-map-av-label {
-  right: 8px;
-  bottom: 8px;
-  left: 8px;
-  padding: 4px 6px;
-  font-size: 11px;
 }
 .ws-cmd-character.is-stage.ws-map-av .ws-map-av-commander-mark {
   top: 8px;
@@ -6843,13 +6835,6 @@ button.ws-cmd-rpg-class-card:focus-visible {
   width: 25px;
   height: 30px;
   margin-top: 0;
-}
-.ws-cmd-mrow-av.ws-map-av .ws-map-av-label {
-  right: 1px;
-  bottom: 1px;
-  left: 1px;
-  padding: 1px;
-  font-size: 5.5px;
 }
 .ws-cmd-mrow-av.ws-map-av .ws-map-av-commander-mark {
   top: 1px;
