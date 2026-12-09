@@ -72,17 +72,36 @@ test('the Downloads report opens Files on the current review', async ({ page }) 
       .click();
     await files.getByRole('button', { name: 'View report' }).press('Enter');
   };
+  let suggestions = 0;
+  page.on('request', r => {
+    if (r.method() === 'POST' && r.url().endsWith('/suggest-folders')) suggestions++;
+  });
   await openReport();
   const report = page.locator('dialog.linked-look-report');
   await expect(report).toContainText('11 loose files');
   await expect(report).toContainText('and 5 more');
+  await expect(report.getByText('Keep the folder as it is')).toHaveCount(0);
+  await expect(report.getByText(/Organize loose files/)).toHaveCount(0);
+  await expect(report.locator('details').filter({ hasText: 'Also inside:' })).not.toHaveAttribute(
+    'open',
+    ''
+  );
   await report.screenshot({ path: join(evidence, 'report.png') });
+  await page.keyboard.press('Escape');
+  await expect
+    .poll(async () => (await (await page.request.get(links)).json()).folder_agents[0].state)
+    .toBe('kept');
+  await openReport();
   await report.getByRole('button', { name: 'Choose a folder…' }).press('Enter');
   await page
     .getByRole('dialog', { name: 'Choose a folder', exact: true })
     .getByRole('button', { name: 'Cancel' })
     .press('Enter');
   await expect(report).toBeVisible();
+  expect(suggestions).toBe(0);
+  await report.getByRole('button', { name: 'Save to Memory' }).press('Enter');
+  await expect(report).toContainText('Saved what Downloads is in Memory', { timeout: 15000 });
+  await report.screenshot({ path: join(evidence, 'remembered.png') });
   await report.getByRole('button', { name: 'Documents', exact: true }).press('Enter');
   const panel = files.getByRole('region', { name: 'Split view', exact: true });
   await expect(panel).toContainText('11 selected');

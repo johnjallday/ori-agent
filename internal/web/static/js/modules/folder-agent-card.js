@@ -248,6 +248,7 @@ export function folderAgentReportView(view) {
     projectHolders: view.project_holders || null,
     rootPolicy: String(view.root_policy || ''),
     asksWhere: view.asks_where === true,
+    insideProjects: String(view.inside_projects || ''),
     organizationReview: view.organization_review === true,
     filingReviewHint: String(view.filing_review_hint || ''),
     stationOffer: view.station_offer === true,
@@ -369,9 +370,11 @@ export function folderAgentReportView(view) {
     // the folder, not the workspace it is linked to (PRD 24).
     out.title = `${folder} has a workspace of its own`;
   } else if (out.state === 'set_up') {
-    out.title = view.filing_permission_required
-      ? `${agent} is hired. One step left: allow filing.`
-      : `${out.workspace} is set up`;
+    out.title = out.asksWhere
+      ? `${agent} looked around ${folder}`
+      : view.filing_permission_required
+        ? `${agent} is hired. One step left: allow filing.`
+        : `${out.workspace} is set up`;
   } else if (view.looked_in) {
     // A hand-off's report, carried over from the first workspace's look: it
     // never says this lead looked (linked-folder-becomes-place PRD 28).
@@ -398,7 +401,9 @@ export function folderAgentReportView(view) {
       out.actions = out.actions.filter(a => a.id !== 'set_up');
     // The button names installation without repeating the block's count.
     out.actions = out.actions.map(a =>
-      a.id === 'set_up' ? { ...a, label: folderAgentSetUpLabel(out.plan) } : a
+      a.id === 'set_up'
+        ? { ...a, label: out.asksWhere ? 'Save to Memory' : folderAgentSetUpLabel(out.plan) }
+        : a
     );
   }
   if (view.setup) {
@@ -2202,7 +2207,10 @@ function renderPlan(
         section.append(el(doc, 'p', 'folder-agent-card__degraded', plan.reorderNote));
     } else if (phase === 'plan') {
       // A plan that follows a caller's first step is headed by the caller.
-      if (!lead) section.append(el(doc, 'h4', 'folder-agent-card__heading', 'Steps'));
+      if (!lead)
+        section.append(
+          el(doc, 'h4', 'folder-agent-card__heading', view.asksWhere ? 'Remember' : 'Steps')
+        );
       if (placeReason) section.append(placeReason);
       if (plan.defaultReason)
         section.append(el(doc, 'p', 'folder-agent-card__degraded', plan.defaultReason));
@@ -3843,7 +3851,9 @@ export function renderFolderAgentReport(
     if (setUpButton) {
       setUpButton.disabled = !active.runnable;
       // The label follows the install block (PRD FR16, FR21).
-      setUpButton.textContent = folderAgentSetUpLabel(view.plan);
+      setUpButton.textContent = view.asksWhere
+        ? 'Save to Memory'
+        : folderAgentSetUpLabel(view.plan);
     }
   };
   // What Set it up carries: only the steps the owner left selected, the faces
@@ -4001,7 +4011,7 @@ export function renderFolderAgentReport(
   }
   // The host's facts line stands in for the agent's sentence when there is
   // none; beside it, it would only repeat the counts.
-  if (!premiseLine && view.facts && (!view.whatItIs || view.policyNote))
+  if (!view.asksWhere && !premiseLine && view.facts && (!view.whatItIs || view.policyNote))
     card.append(el(doc, 'p', 'folder-agent-card__facts', view.facts));
   if (view.filingRecommendationDone) {
     card.append(
@@ -4040,9 +4050,17 @@ export function renderFolderAgentReport(
     }[view.filingReviewHint];
     if (note) card.append(el(doc, 'p', 'folder-agent-card__note', note));
   }
-  if (view.policyNote) card.append(el(doc, 'p', 'folder-agent-card__note', view.policyNote));
+  let inside = card;
+  if (view.asksWhere && (view.insideProjects || view.projectHolders?.rows?.length)) {
+    inside = el(doc, 'details', 'folder-agent-card__inside');
+    inside.append(
+      el(doc, 'summary', '', `Also inside: ${view.insideProjects || 'project folders'}`)
+    );
+    card.append(inside);
+  }
+  if (view.policyNote) inside.append(el(doc, 'p', 'folder-agent-card__note', view.policyNote));
   if (view.projectHolders?.rows?.length) {
-    card.append(renderProjectHolders(doc, view, fetchImpl));
+    inside.append(renderProjectHolders(doc, view, fetchImpl));
   }
   if (view.rootPolicy === 'documents_inbox' && fetchImpl) {
     const protection = el(doc, 'p', 'folder-agent-card__protection');
@@ -4089,7 +4107,21 @@ export function renderFolderAgentReport(
   // One list for the plan: while choosing, the plan's lines under their
   // steps with a box each; from Set it up on, the run's lines in the same
   // shape, with the agent's words above saying why.
-  if (view.setup) {
+  const memoryReceipt = view.asksWhere && view.setup?.status === 'done';
+  if (memoryReceipt) {
+    for (const line of view.setup.lines) {
+      if (line.state === 'done' && ['remember-folder', 'keep-rules'].includes(line.kind))
+        card.append(
+          el(
+            doc,
+            'p',
+            'folder-agent-card__note',
+            line.name.replace(/^Save /, 'Saved ').replace(' checked rule', ' rule')
+          )
+        );
+    }
+  }
+  if (view.setup && !memoryReceipt) {
     const run = renderPlan(doc, view, view.plan, view.setup.lines, runPhase(view.setup), {
       now,
       agentRecords,
@@ -4109,7 +4141,7 @@ export function renderFolderAgentReport(
         )
       );
     }
-  } else if (downloadsReview && !view.stationHire) {
+  } else if ((memoryReceipt && view.state === 'set_up') || (downloadsReview && !view.stationHire)) {
     // The Filing console owns the explicit install and folder-access steps.
   } else if (view.plan && (view.plan.steps.length || view.plan.runnable)) {
     planHost = el(doc, 'div', 'folder-agent-card__plan-host');
@@ -4133,7 +4165,12 @@ export function renderFolderAgentReport(
     if (view.plan?.unavailable)
       card.append(el(doc, 'p', 'folder-agent-card__note', view.plan.unavailable));
   }
-  if (!view.plan?.steps.length && (view.tools.length || view.toolsSentence) && !view.setup) {
+  if (
+    !view.asksWhere &&
+    !view.plan?.steps.length &&
+    (view.tools.length || view.toolsSentence) &&
+    !view.setup
+  ) {
     const tools = el(doc, 'section', 'folder-agent-card__tools');
     tools.append(el(doc, 'h4', 'folder-agent-card__heading', 'Tools'));
     const list = el(doc, 'ul', 'folder-agent-card__tool-list');

@@ -395,7 +395,7 @@ export function openLinkedReport(
   } = {}
 ) {
   const fetcher = fetchImpl || globalThis.fetch;
-  doc.querySelector?.('dialog.linked-look-report')?.remove();
+  doc.querySelector?.('dialog.linked-look-report[open]')?.close();
   const dialog = doc.createElement('dialog');
   dialog.className = 'documents-look linked-look-report';
   dialog.setAttribute(
@@ -418,6 +418,8 @@ export function openLinkedReport(
   dialog.append(header, host);
   let stopFollow = () => {};
   let acting = false;
+  let keepOnClose = null;
+  let openingFiles = false;
   // The hire card for a place of its own, in place of the report; Back to the
   // report returns to it unchanged. Nothing is created until Hire & build.
   const showPlace = async (view, current, button) => {
@@ -513,6 +515,7 @@ export function openLinkedReport(
     // workspace it is already in (linked-folder-becomes-place PRD 34). A
     // hand-off's receipt still opens the new workspace.
     view.route = '';
+    keepOnClose = view.asksWhere && view.state === 'reported' ? view : null;
     host.replaceChildren(
       renderFolderAgentReport(view, doc, {
         error,
@@ -550,6 +553,7 @@ export function openLinkedReport(
     if (block)
       void mountDownloadsReport(block, view, fetcher, place => {
         if (!dialog.open || acting) return;
+        openingFiles = true;
         dialog.close();
         onDownloads?.(view.link, place);
       });
@@ -568,7 +572,11 @@ export function openLinkedReport(
   dialog.addEventListener('close', () => {
     stopFollow();
     dialog.remove();
-    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    if (keepOnClose)
+      void postFolderAgentAction(keepOnClose, 'keep', fetcher)
+        .then(() => onChange?.())
+        .catch(() => {});
+    if (!openingFiles && trigger?.isConnected) trigger.focus({ preventScroll: true });
   });
   doc.body.append(dialog);
   draw(raw);

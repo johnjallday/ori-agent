@@ -28,9 +28,10 @@ const (
 // View is what the card, Needs you, the tile and the workspace page show.
 // Every string names folders by name and never by path.
 type View struct {
-	AsksWhere   bool   `json:"asks_where,omitempty"`
-	HomeFirst   bool   `json:"home_first,omitempty"`
-	WorkspaceID string `json:"workspace_id"`
+	AsksWhere      bool   `json:"asks_where,omitempty"`
+	InsideProjects string `json:"inside_projects,omitempty"`
+	HomeFirst      bool   `json:"home_first,omitempty"`
+	WorkspaceID    string `json:"workspace_id"`
 	// Link names the linked folder this report is for; empty for the
 	// workspace's own folder. A card is identified by both.
 	Link string `json:"link,omitempty"`
@@ -1070,6 +1071,9 @@ func BuildPlan(rec Record, selected []string) Plan {
 	}
 	if rec.RootPolicy != folderlook.RootOrdinary {
 		plan.DefaultReason = "Ori refreshed the setup choices for this folder. Review and confirm the current plan."
+		if rec.AsksWhere {
+			plan.DefaultReason = ""
+		}
 		if rec.RootPolicy == folderlook.RootDocuments {
 			plan.DefaultReason = "Documents stays a folder with its agent. Filing is optional."
 		}
