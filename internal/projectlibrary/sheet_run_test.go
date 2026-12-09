@@ -151,6 +151,10 @@ type fillFixture struct {
 func newFillFixture(t *testing.T, n int) *fillFixture {
 	t.Helper()
 	r, scope, file, tree, root := connectedMusicRoot(t)
+	// Up to a hundred song folders, walked under the race detector on a busy
+	// CI runner, can outlast the three seconds a person waits for a scan; the
+	// scan then stops early and the fill sees fewer rows than were written.
+	r.scanBudget = time.Minute
 	for _, dir := range []string{tree.single, tree.alternate} {
 		if err := os.RemoveAll(dir); err != nil {
 			t.Fatal(err)

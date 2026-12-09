@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/filejanitor"
+	"github.com/johnjallday/ori-agent/internal/folderdigest"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/pathselection"
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -50,6 +51,18 @@ type Roots struct {
 	guards     filejanitor.RootGuards
 	mu         sync.Mutex
 	pending    map[string]string // review token -> native picker reference (never a path)
+	// scanBudget caps a scan's wall time; zero is folderdigest.DefaultBudget.
+	// Only tests set it, so a fixture of many folders does not depend on how
+	// busy the machine running it is.
+	scanBudget time.Duration
+}
+
+// budget is the wall time one scan may take.
+func (r *Roots) budget() time.Duration {
+	if r.scanBudget > 0 {
+		return r.scanBudget
+	}
+	return folderdigest.DefaultBudget
 }
 
 func NewRoots(library *Store, picker FolderPicker, selections *pathselection.Store, guards filejanitor.RootGuards) *Roots {

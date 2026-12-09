@@ -22,7 +22,7 @@ func treeExcluded(name string) bool {
 
 func (r *Roots) discoverTree(ctx context.Context, scope Scope, root Root) (Discovery, error) {
 	d := Discovery{RootID: root.ID, RootRevision: root.Revision, StartedAt: r.library.now().UTC()}
-	scanCtx, cancel := context.WithTimeout(ctx, folderdigest.DefaultBudget)
+	scanCtx, cancel := context.WithTimeout(ctx, r.budget())
 	defer cancel()
 	type dir struct {
 		rel, id string
