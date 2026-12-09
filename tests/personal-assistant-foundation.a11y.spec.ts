@@ -521,6 +521,9 @@ test.describe('Personal Assistant Foundation accessibility', () => {
     // No Today of its own, and no tabs.
     await expect(page.locator('#personalAssistantToday')).toHaveCount(0);
     await expect(assistantDialog.getByRole('tab')).toHaveCount(0);
+    await line.click();
+    await expect(page.locator('#personalAssistantToday')).toBeVisible();
+    await expect(page.locator('#personalAssistantTodayStripToggle')).toHaveAttribute('aria-expanded', 'true');
   });
 
   for (const scenario of [
@@ -686,11 +689,12 @@ test.describe('Personal Assistant Foundation accessibility', () => {
 
     const launcher = page.locator('#personalAssistantLauncher');
     await expect(launcher).toBeVisible();
-    await expect(page.locator('#personalAssistantLauncherStatus')).toHaveText('Build HQ');
+    await expect(launcher).toHaveAccessibleName(/Has a plan for your HQ.*Unread HQ plan/);
+    await expect(page.locator('#personalAssistantPanel')).toBeHidden();
     await launcher.click();
     await expect(page.locator('#personalAssistantToday')).toBeVisible();
     await expect(page.locator('#personalAssistantHQCard')).toBeVisible();
-    await expect(page.locator('#personalAssistantHQHeadline')).toContainText('Atlas is hired');
+    await expect(page.locator('#personalAssistantHQHeadline')).toHaveText('A home base for Atlas');
     await expect(page.getByRole('link', { name: 'Build Personal HQ' })).toHaveCount(0);
     // The composer is there but closed until HQ exists, so focus went to the
     // first control in the drawer instead: on the desktop sheet, Expand.
@@ -712,7 +716,33 @@ test.describe('Personal Assistant Foundation accessibility', () => {
     await expect(page.locator('#personalAssistantNeedsYouCount')).toHaveText(String(1 + queued));
     // No HQ means no brief to point at.
     await expect(page.locator('#personalAssistantBriefRow')).toBeHidden();
+    await page.locator('#personalAssistantClose').click();
+    await page.reload();
+    await expect(page.locator('#personalAssistantLauncherPlan')).toBeVisible();
+    await expect(page.locator('#personalAssistantUnread')).toBeHidden();
   });
+
+  for (const theme of ['light', 'dark']) {
+    test(`the HQ plan fits on a narrow ${theme} page and opens Today only on request`, async ({ page }) => {
+      await mockCompletedOnboarding(page);
+      await mockAssistantState(page, 'needs_hq');
+      await page.setViewportSize({ width: 320, height: 700 });
+      await page.addInitScript(theme => {
+        localStorage.setItem('ori-theme', theme);
+        sessionStorage.setItem('ori.personalAssistant.panelOpen', '1');
+      }, theme);
+      await page.goto('/settings');
+      const launcher = page.locator('#personalAssistantLauncher');
+      await expect(page.locator('html')).toHaveAttribute('data-bs-theme', theme);
+      await expect(launcher).toHaveAccessibleName(/Has a plan for your HQ.*Unread HQ plan/);
+      await expect(page.locator('#personalAssistantPanel')).toBeHidden();
+      await expect(page.locator('#personalAssistantLauncherPlan')).toBeInViewport({ ratio: 1 });
+      await expect(launcher).toBeInViewport({ ratio: 1 });
+      await launcher.click();
+      await expect(page.locator('#personalAssistantHQCard')).toBeVisible();
+      await expect(page).toHaveURL(url => url.pathname === '/');
+    });
+  }
 
   test('no-model onboarding exposes named controls and no hire', async ({ page }) => {
     await page.route('**/api/onboarding/status', route =>

@@ -484,7 +484,7 @@ test.describe('Personal Assistant Foundation first value', () => {
     expect(hireCalls).toBe(0);
     await page.locator('#createSubmit').click();
 
-    // One hire, with what the preset collected, then straight to Build My HQ.
+    // One hire, with what the preset collected, then back to Home.
     await page.waitForURL(url => url.pathname === '/');
     expect(hireCalls).toBe(1);
     expect(hireBody.display_name).toBe('Atlas');
@@ -499,9 +499,17 @@ test.describe('Personal Assistant Foundation first value', () => {
     expect(relationshipState).toBe('needs_hq');
     expect(hqSetupCalls).toBe(0);
 
-    // The post-hire default is the Today confirm card. The Map quest remains
-    // available as an explicitly chosen alternate for this legacy journey.
+    // The hand-over survives a closed landing and reload. The first press
+    // shows the card; the Map quest remains an explicitly chosen alternate.
+    const launcher = page.locator('#personalAssistantLauncher');
+    await expect(launcher).toHaveAccessibleName(/Has a plan for your HQ.*Unread HQ plan/);
+    await expect(page.locator('#personalAssistantPanel')).toBeHidden();
+    await page.reload();
+    await expect(page.locator('#personalAssistantPanel')).toBeHidden();
+    await launcher.click();
     await expect(page.locator('#personalAssistantHQCard')).toBeVisible();
+    await expect(page.locator('#personalAssistantHQEyebrow')).toHaveText('✓ Meet your assistant');
+    await page.locator('#personalAssistantClose').click();
     await expect(layer).toBeHidden();
     await page.goto('/?quest=build-hq');
     const hqBriefing = layer.locator('.ori-spotlight__briefing');
@@ -516,7 +524,7 @@ test.describe('Personal Assistant Foundation first value', () => {
 
     // Step 1: the Map dimmed around the reserved site.
     await expect(layer).toHaveAttribute('data-mode', 'spotlight');
-    await expect(callout.locator('.ori-spotlight__callout-step')).toHaveText('Step 1 of 3');
+    await expect(layer.locator('.ori-spotlight__callout-step')).toHaveText('Step 1 of 3');
     const hqSite = page.locator('[data-hq-site]');
     await expect(hqSite).toBeVisible();
     // The Map re-mounts the site a few frames after Ori focuses it; focus must

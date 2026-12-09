@@ -59,6 +59,7 @@ const PANEL_DRAFT_KEY = 'ori.personalAssistant.panelDraft';
 import { chooserOwnsArrival } from './hq-guided-entry.js';
 
 const PANEL_OPEN_KEY = 'ori.personalAssistant.panelOpen';
+const HQ_PLAN_SEEN_KEY = 'ori.personalAssistant.hqPlanSeen';
 export const LEGACY_ASSISTANT_HANDOFF_KEY = 'ori-guide-handoff';
 
 function tabValue(key) {
@@ -755,6 +756,7 @@ const state = {
   legacyHandoff: null,
   suggestionNotice: '',
   workActivityOnly: false,
+  hqBuilding: false,
   relationshipSequence: 0,
   lastTrigger: null,
   // True while Home's folder flow is waiting for a folder or exploring one.
@@ -1045,6 +1047,35 @@ function waitingFolderReport() {
   return ref ? { ...ref, workspaceId: current.workspaceId, agent: current.name } : null;
 }
 
+// The server owns whether a plan exists. Remember only whether this browser
+// has opened it for this assistant, independently of the card/Map greeting.
+let seenHQPlan = '';
+function hqPlanIdentity() {
+  return state.view.state === 'needs_hq' && !state.hqBuilding && identity().personal
+    ? state.personalAssistant?.assistant_id || state.view.name
+    : '';
+}
+
+function planAlreadySeen(id) {
+  if (!id || seenHQPlan === id) return true;
+  try {
+    return browserStorage()?.getItem(HQ_PLAN_SEEN_KEY) === id;
+  } catch (_) {
+    return false;
+  }
+}
+
+function markPlanSeen() {
+  const id = hqPlanIdentity();
+  if (!id || planAlreadySeen(id)) return;
+  seenHQPlan = id;
+  try {
+    browserStorage()?.setItem(HQ_PLAN_SEEN_KEY, id);
+  } catch (_) {
+    // Still acknowledged on this page if storage is disabled.
+  }
+}
+
 function renderWelcomeIndicator(view = state.welcomeView) {
   state.welcomeView = view;
   const els = state.els;
@@ -1057,10 +1088,13 @@ function renderWelcomeIndicator(view = state.welcomeView) {
     : unread
       ? `${source.stale ? 'Last known: new' : 'New'} message from ${source.agent_name}`
       : '';
+  const plan = hqPlanIdentity();
+  els.launcherPlan.hidden = !plan;
+  const dotLabel = label || (!planAlreadySeen(plan) ? 'Unread HQ plan' : '');
   const accessible = els.unread.querySelector('span');
-  if (accessible && accessible.textContent !== label) accessible.textContent = label;
-  els.unread.hidden = !unread;
-  els.unread.title = label;
+  if (accessible && accessible.textContent !== dotLabel) accessible.textContent = dotLabel;
+  els.unread.hidden = !dotLabel;
+  els.unread.title = dotLabel;
   if (els.welcome) {
     // Do not remove a focused control as an acknowledgement response arrives.
     els.welcome.hidden = !unread && document.activeElement !== els.openWelcome;
@@ -2208,6 +2242,8 @@ function open(trigger, options = {}) {
   // A caller may open a drawer that is already open; that is not an opening.
   const reopened = state.open;
   state.open = true;
+  markPlanSeen();
+  renderWelcomeIndicator();
   saveTabValue(PANEL_OPEN_KEY, '1');
   state.lastTrigger = trigger || document.activeElement;
   state.els.panel.hidden = false;
@@ -2762,6 +2798,7 @@ function init() {
     launcher,
     launcherName: document.getElementById('personalAssistantLauncherName'),
     launcherRole: document.getElementById('personalAssistantLauncherRole'),
+    launcherPlan: document.getElementById('personalAssistantLauncherPlan'),
     name: document.getElementById('personalAssistantPanelName'),
     recipientButton: document.getElementById('personalAssistantRecipientButton'),
     recipientMenu: document.getElementById('personalAssistantRecipientMenu'),
@@ -2827,6 +2864,7 @@ function init() {
     if (state.open) close();
     else if (launcherQuestion()) window.workspaceCommand.openFolderAgent(launcher);
     else if (waitingFolderReport() || currentWelcome()?.unread_count > 0) openUnread(launcher);
+    else if (hqPlanIdentity() && !state.els.todayBanner) window.location.assign(NEEDS_YOU_URL);
     else open(launcher);
   });
   state.els.openWelcome?.addEventListener('click', event => openUnread(event.currentTarget));
@@ -3090,8 +3128,10 @@ function init() {
     });
   void refresh().then(() => {
     if (leaveWelcomeToHQ) return;
-    if (!intent.restoreAllowed || !(intent.requestedOpen || tabValue(PANEL_OPEN_KEY) === '1'))
-      return;
+    if (!intent.restoreAllowed) return;
+    // The unbuilt HQ is an invitation, never a reason to restore an open
+    // drawer over this page. Explicit destinations still open as requested.
+    if (!intent.requestedOpen && (state.view.needsHQ || tabValue(PANEL_OPEN_KEY) !== '1')) return;
     // The link asked for Today's strip, unlike an ordinary opening, which folds
     // it. Home's Today may load after this, so it reads the request from here.
     state.todayRequested = intent.revealToday;
@@ -3160,6 +3200,10 @@ const api = {
   applyPersonalAssistant,
   setToday,
   setFolderBusy,
+  setHQBuilding: building => {
+    state.hqBuilding = building;
+    renderWelcomeIndicator();
+  },
   syncViewport: syncPanelViewport,
   // The transient narrow width after a hire, and its one restore (FR15, FR22).
   narrowForHire,

@@ -636,6 +636,13 @@
   line-height: 1.15;
 }
 
+.personal-assistant-launcher__plan {
+  grid-column: 1 / -1;
+  color: var(--ori-ink);
+  font-size: 12px;
+  text-align: start;
+}
+
 .personal-assistant-launcher__name {
   max-width: 190px;
   overflow: hidden;

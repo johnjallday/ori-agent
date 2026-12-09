@@ -70,7 +70,12 @@ test('lost responses reconcile canonical HQ and an uncertain retry keeps exact r
   const previousEvent = globalThis.CustomEvent;
   const sent = [];
   let active = false;
-  globalThis.window = { location: { pathname: '/', search: '' }, dispatchEvent() {} };
+  const building = [];
+  globalThis.window = {
+    location: { pathname: '/', search: '' },
+    dispatchEvent() {},
+    PersonalAssistantPanel: { setHQBuilding: value => building.push(value) }
+  };
   globalThis.CustomEvent = class {
     constructor(name, detail) {
       this.type = name;
@@ -103,6 +108,7 @@ test('lost responses reconcile canonical HQ and an uncertain retry keeps exact r
     const retry = await submitReviewedHQ(target, { name: 'Must not replace confirmed request' });
     assert.equal(retry.outcome, 'ready');
     assert.equal(sent.length, 2);
+    assert.deepEqual(building, [true, false, true, false]);
     assert.equal(sent[0], sent[1]);
     assert.equal(JSON.parse(sent[1]).name, 'Reviewed');
   } finally {

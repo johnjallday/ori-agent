@@ -3557,7 +3557,7 @@
     setAssistantBusy(true, 'Applying fix…');
     api.submitRecoveryFix({ fixId: chosen.value, digest: resolverDigest }).then(function (result) {
       if (result.ok && result.reconnected) {
-        window.location.href = result.needsHQ ? api.HQ_CARD_ROUTE : '/';
+        landAfterAssistantSetup();
         return;
       }
       setAssistantBusy(false);
@@ -3604,18 +3604,24 @@
     submit.disabled = !!document.getElementById('cr-name') && !assistantHireReady();
   }
 
-  // A hire the server confirmed hands straight over to Build My HQ (PRD FR36),
-  // and tells that walkthrough to open with the hand-over line (FR37).
+  // Home's Map is the landing surface. The HQ card and Map walkthrough are
+  // both explicit next steps; neither is requested by this navigation.
+  function landAfterAssistantSetup() {
+    window.PersonalAssistantPanel?.close({ restoreFocus: false });
+    window.location.href = '/';
+  }
+
   function finishAssistantHire(needsHQ) {
     var api = hireApi();
     api.clearHireRequestId(browserStorage('localStorage'));
     var session = browserStorage('sessionStorage');
     try {
-      if (session) session.setItem(api.JUST_HIRED_FLAG, '1');
+      if (needsHQ) session?.setItem(api.JUST_HIRED_FLAG, '1');
+      else session?.removeItem(api.JUST_HIRED_FLAG);
     } catch (_) {
       // The walkthrough simply opens without the hand-over line.
     }
-    window.location.href = needsHQ ? api.HQ_CARD_ROUTE : '/';
+    landAfterAssistantSetup();
   }
 
   // A failed attempt re-reads the relationship: another tab, or the attempt
@@ -3626,7 +3632,7 @@
     var api = hireApi();
     loadAssistantState().then(function (current) {
       if (current && api.personalAssistantNeedsHQ(current)) {
-        window.location.href = api.HQ_CARD_ROUTE;
+        landAfterAssistantSetup();
         return;
       }
       var mode = assistantPresetView().mode;
@@ -3744,7 +3750,7 @@
       .submitRepair({ stateVersion: (assistant.state && assistant.state.state_version) || 0 })
       .then(function (result) {
         if (result.ok) {
-          window.location.href = result.needsHQ ? api.HQ_CARD_ROUTE : '/';
+          landAfterAssistantSetup();
           return;
         }
         setAssistantBusy(false);

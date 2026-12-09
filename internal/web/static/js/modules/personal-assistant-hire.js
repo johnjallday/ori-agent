@@ -14,8 +14,6 @@
 
 // The route Ori's deterministic Personal HQ walkthrough activates on.
 export const HQ_QUEST_ROUTE = '/?quest=build-hq';
-// Default hand-over after a hire: the assistant proposes HQ in Today.
-export const HQ_CARD_ROUTE = '/?panel=today';
 
 // Mission 01's action URL: the walkthrough from its first step, on Home, where
 // Ori dims the page around the Agents nav entry for the user to click. Every
@@ -623,7 +621,6 @@ export function presetView(state) {
 if (typeof window !== 'undefined') {
   window.OriAssistantHire = Object.freeze({
     HQ_QUEST_ROUTE,
-    HQ_CARD_ROUTE,
     MEET_ASSISTANT_QUEST_ROUTE,
     MEET_ASSISTANT_BRIEFING_ROUTE,
     MEET_ASSISTANT_AGENTS_ROUTE,
