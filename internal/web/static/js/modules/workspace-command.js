@@ -249,6 +249,7 @@ import {
   writeMapArrangement
 } from './hq-map-flow.js';
 import { MODEL_SETTINGS_URL } from './setup-journey-account-steps.js';
+import { FOLDER_PROPOSAL_REVIEW_EVENT, getProposal } from './folder-proposal-store.js';
 
 // The feature mounts the HQ's Details page hides above its header, read for
 // the attention strip in its setup order (PRD 766 FR11.2, FR13). Each keeps
@@ -659,7 +660,18 @@ export class WorkspaceCommandView {
     this.boundPopState = event => this.handlePopState(event);
     this.boundWorkspacesChanged = event => void this.handleWorkspacesChanged(event);
     this.boundFolderAgentChanged = () => this.handleFolderAgentChanged();
+    // A folder proposal's card in the lead's chat: "Review in Files".
+    this.boundProposalReview = event => this.openFilesAtProposal(event?.detail?.id);
     this.setup();
+  }
+
+  // Files, in Split view on a folder proposal Files asked for in this
+  // workspace. Nothing is sent: the proposal is read from the shared store.
+  openFilesAtProposal(id) {
+    const proposal = getProposal(id);
+    if (!this.active || !proposal || proposal.workspace_id !== this.workspaceId()) return;
+    this.setCommandViewMode('files', { focus: false });
+    this.filesView?.reviewProposal(proposal);
   }
 
   setup() {
@@ -835,6 +847,7 @@ export class WorkspaceCommandView {
       // A member's folder agent was answered or changed anywhere on the page
       // (waiting-agents-on-parent-map): its mark is read again.
       window.addEventListener('ori:folder-agent-changed', this.boundFolderAgentChanged);
+      window.addEventListener(FOLDER_PROPOSAL_REVIEW_EVENT, this.boundProposalReview);
     }
     this.ensureCapabilityStations();
     this.ensureSurfaceStations();

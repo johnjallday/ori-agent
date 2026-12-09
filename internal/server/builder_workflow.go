@@ -1030,6 +1030,11 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 	// row get the listing's own selections from the same handler.
 	b.workspaceHandler.SetLinkedMoveStore(workspace.NewLinkedMoveStore(config.DefaultDataDir()))
 	b.workspaceHandler.SetFolderSuggester(b.suggestDownloadFolders)
+	// A Files folder proposal's request, answers and outcome appear in the
+	// lead's conversation, where the drawer draws its card.
+	if chat := newFolderProposalChat(b.sessionStore); chat != nil {
+		b.workspaceHandler.SetFolderProposalChat(chat)
+	}
 	if b.sessionHandler != nil {
 		b.workspaceHandler.SetLinkedMoveSongs(projectlibrary.NewLinkedMoves(
 			projectlibrary.NewStore(b.workspaceStore).WithProviderEvidence(b.sessionHandler.AssistantLibraryProviderEvidence)))

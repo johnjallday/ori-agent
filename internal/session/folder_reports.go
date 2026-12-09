@@ -176,9 +176,15 @@ func scanFolderReport(row rowScanner) (FolderReportMessage, error) {
 // insertHostMessage appends one host-authored assistant message to a
 // conversation, the way a welcome is delivered: no model, no tokens.
 func insertHostMessage(ctx context.Context, tx *sql.Tx, sessionID, content string, at time.Time) (string, error) {
+	return insertHostMessageAs(ctx, tx, sessionID, RoleAssistant, content, at)
+}
+
+// insertHostMessageAs is insertHostMessage for either side of the
+// conversation: a request the person made elsewhere in Ori is theirs.
+func insertHostMessageAs(ctx context.Context, tx *sql.Tx, sessionID string, role MessageRole, content string, at time.Time) (string, error) {
 	messageID := uuid.NewString()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO messages(id,session_id,role,content,model,tokens_used,created_at) VALUES(?,?,'assistant',?,'',0,?)`,
-		messageID, sessionID, content, at); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO messages(id,session_id,role,content,model,tokens_used,created_at) VALUES(?,?,?,?,'',0,?)`,
+		messageID, sessionID, string(role), content, at); err != nil {
 		return "", err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE sessions SET message_count=message_count+1,updated_at=? WHERE id=?`, at, sessionID); err != nil {

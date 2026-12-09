@@ -400,6 +400,11 @@
   grid-column: 1/-1;
   min-width: 0;
 }
+/* A folder proposal is reviewed beside its card in the lead's chat drawer:
+   the pane gives up the width the open drawer covers (set from script). */
+.wf-proposal {
+  margin-inline-end: var(--wf-chat-inset, 0px);
+}
 .wf-split-head,
 .wf-split-guide,
 .wf-split-result {
@@ -559,6 +564,12 @@
 }
 .wf-group-heading small {
   color: var(--text-secondary);
+}
+/* The lead's reason for a destination, under its heading. */
+.wf-group-reason {
+  margin: 0.25rem 0 0;
+  color: var(--text-secondary);
+  font-style: italic;
 }
 .wf-group-heading button,
 .wf-proposal [data-apply] {

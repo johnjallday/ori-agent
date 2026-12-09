@@ -40,6 +40,13 @@ import {
   postFolderAgentChatSeen,
   syncFolderReport
 } from './folder-agent-chat.js';
+import { attachFolderProposalCards } from './folder-proposal-chat.js';
+import {
+  FOLDER_PROPOSAL_EVENT,
+  getProposal,
+  loadSessionProposals,
+  publishProposal
+} from './folder-proposal-store.js';
 import { briefModeView, briefSend } from './personal-assistant-brief-mode.js';
 import { decorateEntryReplies } from './personal-assistant-entry-replies.js';
 import { requestsFilingHere, showFilingOffer } from './personal-assistant-filing.js';
@@ -1364,6 +1371,114 @@ function onFolderAgentChat(event) {
   renderWelcomeIndicator();
 }
 
+// --- Files folder proposals (folder-proposal-chat.js) ----------------------
+// A proposal's card hangs under its newest message in its own conversation.
+// The drawer never asks the lead for one: Files did, once.
+
+const proposalReload = { attempted: '', deferred: '' };
+
+function attachProposalCards(focusID = '') {
+  const current = recipients()?.current?.();
+  if (current?.kind !== RECIPIENT_WORKSPACE_ENTRY) return null;
+  return attachFolderProposalCards(
+    document.getElementById('homeAssistantConversation'),
+    current.workspaceId,
+    recipients()?.sessionId?.() || '',
+    { focusID }
+  );
+}
+
+// syncProposalThread loads the shown thread again when the proposal's newest
+// message (its answer, the person's reply, the outcome) is not in it yet, by
+// the same rule as a folder report's: never another thread, never over a reply
+// in flight or a pending confirmation.
+async function syncProposalThread(proposal) {
+  if (!proposal?.session_id || !proposal.message_id) return false;
+  const current = recipients()?.current?.();
+  if (current?.kind !== RECIPIENT_WORKSPACE_ENTRY || current.workspaceId !== proposal.workspace_id)
+    return false;
+  const transcript = document.getElementById('homeAssistantConversation');
+  const result = await syncFolderReport({
+    ref: { sessionID: proposal.session_id, messageID: proposal.message_id },
+    shownSessionID: recipients()?.sessionId?.() || '',
+    rowIDs: Array.from(transcript?.querySelectorAll?.('[data-lead-message-id]') || []).map(
+      node => node.dataset.leadMessageId
+    ),
+    busy: window.OriAskRouting?.getState?.().busy === true,
+    locked: Boolean(switchLock()) || creationTransition.blocksReveal(),
+    attempted: proposalReload.attempted,
+    hydrate: options => hydrateEntryConversation(options)
+  });
+  proposalReload.attempted = result.attempted;
+  proposalReload.deferred = result.deferred ? proposal.id : '';
+  if (result.loaded) {
+    const row = attachProposalCards(proposal.id);
+    // A new answer or outcome: the whole card, not just its message, in view.
+    if (result.reloaded) row?.nextElementSibling?.scrollIntoView?.({ block: 'nearest' });
+  }
+  return result.loaded;
+}
+
+function onFolderProposal(event) {
+  const proposal = getProposal(event?.detail?.id);
+  const current = recipients()?.current?.();
+  if (
+    !proposal ||
+    current?.kind !== RECIPIENT_WORKSPACE_ENTRY ||
+    current.workspaceId !== proposal.workspace_id
+  )
+    return;
+  attachProposalCards();
+  const transcript = document.getElementById('homeAssistantConversation');
+  const shown = transcript?.querySelector?.(
+    `[data-lead-message-id="${globalThis.CSS?.escape ? CSS.escape(proposal.message_id) : proposal.message_id}"]`
+  );
+  if (state.open && !shown && recipients()?.sessionId?.() === proposal.session_id)
+    void syncProposalThread(proposal);
+}
+
+// openFolderProposal opens the lead's conversation that holds a Files folder
+// proposal and brings its card into view, beside Files. Files' own Split view
+// keeps focus unless the caller asks for it. No turn is sent; a typed draft in
+// another conversation is never dropped.
+async function openFolderProposal(workspaceId, proposal, trigger, options = {}) {
+  if (!proposal?.session_id || !proposal.message_id) return false;
+  publishProposal(proposal);
+  if (routeContext().workspace_id !== workspaceId || creationTransition.blocksReveal())
+    return false;
+  if (!state.els) init();
+  if (recipients()?.current?.()?.kind !== RECIPIENT_WORKSPACE_ENTRY) {
+    await refresh();
+    await recipients()?.refresh?.();
+    if (routeContext().workspace_id !== workspaceId) return false;
+  }
+  const focus = options.focus !== false;
+  const lock = switchLock();
+  const changing = recipients()?.sessionId?.() !== proposal.session_id;
+  if (lock || (changing && (state.draft || state.els?.input?.value))) {
+    open(trigger, { preserveConversation: true, focus });
+    setStatus(
+      lock ||
+        'Finish or clear your draft to see the folder proposal in its conversation. Your draft has been kept.'
+    );
+    return false;
+  }
+  if (recipients()?.current?.()?.kind !== RECIPIENT_WORKSPACE_ENTRY) {
+    if (!chooseRecipient(RECIPIENT_WORKSPACE_ENTRY)) return false;
+  }
+  const current = recipients()?.current?.();
+  if (current?.kind !== RECIPIENT_WORKSPACE_ENTRY || current.workspaceId !== workspaceId)
+    return false;
+  if (changing) recipients().rememberSession(workspaceId, { id: proposal.session_id, title: '' });
+  // The request was just posted, so the thread is loaded again either way.
+  await hydrateEntryConversation({ force: true, exact: true });
+  if (routeContext().workspace_id !== workspaceId) return false;
+  open(trigger, { preserveConversation: true, focus });
+  const row = attachProposalCards(proposal.id);
+  row?.nextElementSibling?.scrollIntoView?.({ block: 'nearest' });
+  return true;
+}
+
 // openUnread: the launcher and "New message" open what waits, the report first.
 function openUnread(trigger) {
   const report = waitingFolderReport();
@@ -1487,6 +1602,11 @@ async function hydrateEntryConversation({ force = false, exact = false } = {}) {
       document.getElementById('homeAssistantConversation'),
       now.workspaceId
     );
+    // So do Files folder proposals of this conversation: those already read,
+    // now, and any the server still holds once it answers.
+    attachProposalCards();
+    if (loaded.session?.id)
+      void loadSessionProposals(now.workspaceId, loaded.session.id).catch(() => {});
     // Turn into a note on each stored reply, the receipts of replies kept
     // before, and an unanswered offer on the latest reply, all from the
     // session read just made (no second request).
@@ -2711,12 +2831,19 @@ function init() {
   });
   state.els.openWelcome?.addEventListener('click', event => openUnread(event.currentTarget));
   window.addEventListener(FOLDER_AGENT_CHAT_EVENT, onFolderAgentChat);
+  window.addEventListener(FOLDER_PROPOSAL_EVENT, onFolderProposal);
   // A reload that had to wait for a reply in flight runs when the reply ends,
   // after the turn's own cleanup (the turn's rows are stored by then).
   document.addEventListener('personal-assistant:busy', event => {
     if (event?.detail?.busy !== false || !reportReload.deferred || !state.open) return;
     const workspaceId = reportReload.deferred;
     setTimeout(() => void syncFolderReportThread(workspaceId), 0);
+  });
+  // The same for a folder proposal's newest message.
+  document.addEventListener('personal-assistant:busy', event => {
+    if (event?.detail?.busy !== false || !proposalReload.deferred || !state.open) return;
+    const id = proposalReload.deferred;
+    setTimeout(() => void syncProposalThread(getProposal(id)), 0);
   });
   state.els.openWelcome?.addEventListener('blur', () => renderWelcomeIndicator());
   document.addEventListener('personal-assistant:exposure', scheduleWelcomeExposure);
@@ -2990,6 +3117,8 @@ const api = {
   openWorkspaceWelcome,
   // The folder agent's report in the Commander's thread (workspace chat sync).
   openFolderReport,
+  // A Files folder proposal's card in the lead's thread, beside Files.
+  openFolderProposal,
   openActivity: (trigger, options = {}) => {
     if (state.open) {
       if (options.focus === true) focusOnOpen();

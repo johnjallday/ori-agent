@@ -3,10 +3,15 @@ package llm
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -23,7 +28,10 @@ import (
 // how the request travels, how the user is signed in, or how the CLI reviews
 // its own actions. A feature this file has never heard of is therefore off.
 //
-// The posture was characterized on Codex CLI 0.162.1.
+// The posture was characterized on Codex CLI 0.162.1 and, by the request the
+// CLI actually builds, on 0.174.0 (TestCodexIsolatedCallWireBoundary_Live).
+// Feature switches alone were not enough there: the model catalog, the user's
+// home folder and several context settings reach the request too.
 
 // codexIsolatedAnchors are the CLI's command tools. The posture is trusted
 // only on a CLI that still lists them as features that can be switched off: one
@@ -187,11 +195,126 @@ func (p *CodexProvider) IsolatedChatAvailable() bool {
 	return err == nil
 }
 
+// codexIsolatedConfig keeps the CLI's own context out of an isolated call. On
+// CLI 0.174.0 each of these otherwise adds a block to the request even with
+// --ignore-user-config: the working folder, shell, date and time zone; notes
+// on permissions, apps and collaboration modes; the list of installed skills
+// with absolute paths under the user's home; and two tools the CLI offers
+// outside its feature list. TestCodexIsolatedCallWireBoundary_Live checks the
+// request the installed CLI actually builds.
+var codexIsolatedConfig = []string{
+	"include_environment_context=false",
+	"include_permissions_instructions=false",
+	"include_apps_instructions=false",
+	"include_collaboration_mode_instructions=false",
+	"skills.include_instructions=false",
+	"tools.experimental_request_user_input.enabled=false",
+	"tools.update_plan.enabled=false",
+}
+
+// ErrCodexUserInstructions means the CLI would add the user's own global
+// instructions ($CODEX_HOME/AGENTS.md or AGENTS.override.md) to the call. No
+// setting switches that off, so an isolated call is refused while one exists.
+var ErrCodexUserInstructions = errors.New("the Codex CLI would add the global AGENTS.md instructions from its home folder")
+
+// codexUserInstructions refuses an isolated call the CLI would extend with
+// the user's global instruction file. It reads only whether the file exists.
+func codexUserInstructions() error {
+	for _, name := range []string{"AGENTS.override.md", "AGENTS.md"} {
+		info, err := os.Stat(filepath.Join(codexHomeDir(), name))
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil || info.Size() > 0 {
+			return fmt.Errorf("%w: %w", ErrIsolationUnsupported, ErrCodexUserInstructions)
+		}
+	}
+	return nil
+}
+
+// isolatedCatalog returns a one-model catalog for the call, made from the
+// CLI's own entry for the model. The entry decides tools the feature list does
+// not (apply_patch, on CLI 0.174.0) and carries the CLI's coding-agent prompt,
+// so every tool it names is switched off, the CLI's usage notes are left out,
+// and the caller's rules take the prompt's place. A model the CLI does not
+// list has no entry to make it from, so the call is refused rather than run on
+// the CLI's defaults for an unknown model.
+func (p *CodexProvider) isolatedCatalog(ctx context.Context, model, rules string) ([]byte, error) {
+	model = strings.TrimSpace(model)
+	if model == "" {
+		return nil, fmt.Errorf("%w: an isolated Codex call names its model", ErrIsolationUnsupported)
+	}
+	read := p.listModels
+	if read == nil {
+		read = runCodexDebugModels
+	}
+	raw, err := read(ctx, p.cliPath)
+	var catalog struct {
+		Models []map[string]any `json:"models"`
+	}
+	if err != nil || json.Unmarshal(raw, &catalog) != nil {
+		return nil, fmt.Errorf("%w: the Codex CLI's model catalog could not be read", ErrIsolationUnsupported)
+	}
+	for _, entry := range catalog.Models {
+		if slug, _ := entry["slug"].(string); slug == model {
+			return json.Marshal(map[string]any{"models": []any{isolatedModelEntry(entry, rules)}})
+		}
+	}
+	return nil, fmt.Errorf("%w: the Codex CLI does not list the model %q", ErrIsolationUnsupported, model)
+}
+
+// isolatedModelEntry copies a catalog entry with every tool it names switched
+// off. It works on the entry's keys rather than a fixed list, so a tool type a
+// newer CLI adds under the same naming is off too; one the CLI will not take
+// as null stops the CLI before it sends anything. The web search type cannot
+// be null and is governed by web_search="disabled" instead.
+func isolatedModelEntry(entry map[string]any, rules string) map[string]any {
+	out := make(map[string]any, len(entry)+1)
+	for key, value := range entry {
+		switch {
+		case key == "web_search_tool_type":
+		case strings.HasSuffix(key, "_tool_type"):
+			value = nil
+		case key == "experimental_supported_tools":
+			value = []any{}
+		case strings.HasPrefix(key, "supports_") && strings.HasSuffix(key, "_tool"):
+			value = false
+		case strings.HasPrefix(key, "include_") && strings.HasSuffix(key, "_instructions"):
+			value = false
+		case key == "model_messages", key == "tool_mode", key == "multi_agent_version":
+			value = nil
+		}
+		out[key] = value
+	}
+	out["base_instructions"] = rules
+	return out
+}
+
+// runCodexDebugModels runs `codex debug models`, the CLI's own view of its
+// model catalog. It makes no model call.
+func runCodexDebugModels(ctx context.Context, cliPath string) ([]byte, error) {
+	if strings.TrimSpace(cliPath) == "" {
+		return nil, fmt.Errorf("codex CLI not available")
+	}
+	bounded, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	// #nosec G204 -- cliPath comes from exec.LookPath("codex"); the arguments are fixed.
+	cmd := exec.CommandContext(bounded, cliPath, "debug", "models")
+	cmd.Dir = os.TempDir()
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("codex debug models: %w", err)
+	}
+	return stdout.Bytes(), nil
+}
+
 // buildCodexIsolatedArgs assembles the codex exec args for an isolated call:
 // read-only sandbox, nothing from the user's configuration, rules or
-// instruction files, no stored session, web search off, and every feature that
-// is not on the keep list disabled.
-func buildCodexIsolatedArgs(model, reasoningEffort, schemaPath, outPath string, disable []string) []string {
+// instruction files, no stored session, web search off, every feature that is
+// not on the keep list disabled, none of the CLI's own context blocks, and the
+// one-model catalog in catalogPath.
+func buildCodexIsolatedArgs(model, reasoningEffort, catalogPath, outPath string, disable []string) []string {
 	args := []string{
 		"exec",
 		"-c", `model_reasoning_effort="` + normalizeCodexReasoningEffort(reasoningEffort) + `"`,
@@ -201,6 +324,10 @@ func buildCodexIsolatedArgs(model, reasoningEffort, schemaPath, outPath string, 
 		"-c", `web_search="disabled"`,
 		// No AGENTS.md is read, from the working folder or anywhere above it.
 		"-c", "project_doc_max_bytes=0",
+		"-c", "model_catalog_json=" + strconv.Quote(catalogPath),
+	}
+	for _, setting := range codexIsolatedConfig {
+		args = append(args, "-c", setting)
 	}
 	for _, feature := range disable {
 		args = append(args, "--disable", feature)
@@ -209,26 +336,67 @@ func buildCodexIsolatedArgs(model, reasoningEffort, schemaPath, outPath string, 
 	if model != "" {
 		args = append(args, "--model", model)
 	}
-	if schemaPath != "" {
-		args = append(args, "--output-schema", schemaPath)
-	}
 	return append(args, "-")
+}
+
+// codexIsolatedRun is one prepared isolated call: a new empty working folder,
+// the arguments, and the cleanup that removes the folder and the catalog.
+type codexIsolatedRun struct {
+	dir     string
+	args    func(outPath string) []string
+	cleanup func()
+}
+
+// prepareIsolated checks everything an isolated call depends on before the
+// CLI is given anything to send.
+func (p *CodexProvider) prepareIsolated(ctx context.Context, model, rules, reasoningEffort string) (*codexIsolatedRun, error) {
+	disable, err := p.isolatedFeatures()
+	if err != nil {
+		return nil, err
+	}
+	if err := codexUserInstructions(); err != nil {
+		return nil, err
+	}
+	catalog, err := p.isolatedCatalog(ctx, model, rules)
+	if err != nil {
+		return nil, err
+	}
+	// The catalog lives outside the working folder, which stays empty.
+	files, err := os.MkdirTemp("", "codex-isolated-catalog-*")
+	if err != nil {
+		return nil, fmt.Errorf("codex isolated catalog: %w", err)
+	}
+	catalogPath := filepath.Join(files, "models.json")
+	if err := os.WriteFile(catalogPath, catalog, 0o600); err != nil {
+		_ = os.RemoveAll(files)
+		return nil, fmt.Errorf("codex isolated catalog: %w", err)
+	}
+	dir, err := os.MkdirTemp("", "codex-isolated-*")
+	if err != nil {
+		_ = os.RemoveAll(files)
+		return nil, fmt.Errorf("codex isolated folder: %w", err)
+	}
+	return &codexIsolatedRun{
+		dir: dir,
+		args: func(outPath string) []string {
+			return buildCodexIsolatedArgs(model, reasoningEffort, catalogPath, outPath, disable)
+		},
+		cleanup: func() {
+			_ = os.RemoveAll(dir)
+			_ = os.RemoveAll(files)
+		},
+	}, nil
 }
 
 // runCodexIsolated runs one isolated call in a new, empty folder that is
 // removed afterwards, so the CLI finds no project, no instructions file and
-// nothing to read around it.
-func (p *CodexProvider) runCodexIsolated(ctx context.Context, model, prompt, reasoningEffort string) (string, error) {
-	disable, err := p.isolatedFeatures()
+// nothing to read around it. The rules travel as the model's instructions and
+// the prompt carries only the messages.
+func (p *CodexProvider) runCodexIsolated(ctx context.Context, model, rules, prompt, reasoningEffort string) (string, error) {
+	run, err := p.prepareIsolated(ctx, model, rules, reasoningEffort)
 	if err != nil {
 		return "", err
 	}
-	dir, err := os.MkdirTemp("", "codex-isolated-*")
-	if err != nil {
-		return "", fmt.Errorf("codex isolated folder: %w", err)
-	}
-	defer func() { _ = os.RemoveAll(dir) }()
-	return p.execCodex(ctx, prompt, dir, func(outPath string) []string {
-		return buildCodexIsolatedArgs(model, reasoningEffort, "", outPath, disable)
-	})
+	defer run.cleanup()
+	return p.execCodex(ctx, prompt, run.dir, run.args)
 }
