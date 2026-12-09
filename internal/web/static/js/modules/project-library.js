@@ -1370,11 +1370,12 @@ export class ProjectLibraryPanel {
     document
       .getElementById('projectLibraryTagsStart')
       ?.addEventListener('click', () => void this.startTagRound());
-    // The set-up line's button reviews setting up the Home's songs together.
+    // The count line's button opens the one review: the songs ticked in the
+    // list, or every song not on the map yet when none is ticked.
     document.getElementById('projectLibrarySetupStart')?.addEventListener('click', event => {
       if (this.busy || this.readOnly) return;
       this.hideTagAsk();
-      this.openSetupSheet(event.currentTarget);
+      this.openSetupSheet(event.currentTarget, '', '', { ticked: this.queueIds() });
     });
     // The foot line's link opens the picture of the folders after they follow
     // the groups (home-songs-folders).
@@ -3797,7 +3798,10 @@ export class ProjectLibraryPanel {
     item.append(buttons, status);
   }
 
-  openSetupSheet(trigger, entryID, rootID = '') {
+  // The one review that puts songs on the Map. From the count line it takes
+  // the songs ticked in the list (every song not on the map yet when none is
+  // ticked); from a row, that one song; from a scanned folder, its songs.
+  openSetupSheet(trigger, entryID, rootID = '', { ticked = [] } = {}) {
     const fullReview = songSetupReview({
       entryID,
       songSetup: this.songSetup,
@@ -3809,12 +3813,17 @@ export class ProjectLibraryPanel {
       this.hasFolders || !this.workspaceSlug
         ? '#projectLibraryProposals'
         : workspacePageURL(this.workspaceSlug, ['assistant'], { hash: 'projectLibraryProposals' });
+    const words = this.projectWords();
     return openLibrarySheet({
       homeID: this.workspaceId,
       homeName: String(this.program?.declaration?.station_name || '').trim() || 'this Base',
       entryID,
       intakeRootID: rootID,
-      placementFirst: fullReview,
+      ...(!entryID && ticked.length ? { take: { ids: ticked } } : {}),
+      noun: {
+        one: lowerNoun(words, { plural: false }),
+        many: lowerNoun(words, { plural: true })
+      },
       songSetup: fullReview,
       ...(this.dialog
         ? { reviewTools: (offer, options) => this.reviewToolsBesideDialog(offer, options) }

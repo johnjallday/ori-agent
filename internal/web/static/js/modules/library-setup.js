@@ -144,33 +144,83 @@ function entryPath(id) {
   return `/projects/${encodeURIComponent(id)}`;
 }
 
+// Each of items through fn, a few at a time, in order: a review of the songs
+// ticked in a list of a hundred must not send two hundred reads at once.
+async function eachLimited(items, fn, limit = 8) {
+  const results = new Array(items.length);
+  let next = 0;
+  async function worker() {
+    while (next < items.length) {
+      const index = next++;
+      results[index] = await fn(items[index], index);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
 /**
  * The rows a setup sheet shows: one page of the Home's library (newest save
  * first), each row with its bucket. Reads only; never scans. A row whose
  * eligibility read fails goes to the dashboard bucket with that error as its
  * reason rather than being dropped, so the totals stay honest (FR-6).
+ *
+ * `entryIDs` reads exactly those saved entries (the songs ticked in the song
+ * list), wherever they are in the list; one that is gone is counted in
+ * `missing`, never guessed. `connection` and `pageSize` narrow a page read
+ * (the review's "every song not on the map yet").
  */
 export async function loadSetupRows(
   client,
-  { sections = false, rootID = '', cursor = '', entryID = '' } = {}
+  {
+    sections = false,
+    rootID = '',
+    cursor = '',
+    entryID = '',
+    entryIDs = null,
+    connection = '',
+    pageSize = 0
+  } = {}
 ) {
   const query = new URLSearchParams(RECENT_SONGS_QUERY);
   if (sections) query.set('folder_sections', '1');
   if (rootID) query.set('root_id', rootID);
   if (cursor) query.set('cursor', cursor);
+  if (connection) query.set('connection', connection);
+  if (pageSize) query.set('page_size', String(pageSize));
   // A Files row targets one exact saved entry, even if it is beyond the
   // first shelf page. The sheet still reloads eligibility before review.
   let page;
+  let missing = 0;
   if (entryID) {
     const detail = await client.request(entryPath(entryID));
     if (detail?.row?.id !== entryID) throw new Error('This project is no longer on the shelf.');
     page = { ...detail, rows: [detail.row], total: 1 };
+  } else if (Array.isArray(entryIDs)) {
+    const ids = [...new Set(entryIDs.filter(id => typeof id === 'string' && id !== ''))];
+    const details = await eachLimited(ids, async id => {
+      try {
+        const detail = await client.request(entryPath(id));
+        return detail?.row?.id === id ? detail : null;
+      } catch (_) {
+        return null;
+      }
+    });
+    const found = details.filter(Boolean);
+    missing = ids.length - found.length;
+    page = {
+      rows: found.map(detail => detail.row),
+      total: found.length,
+      // Read-only unless every entry read says the Base can be changed.
+      provider_read_only: !found.length || found.some(d => d.provider_read_only !== false)
+    };
   } else page = await client.request(`/projects?${query}`);
   const rows = (Array.isArray(page?.rows) ? page.rows : []).filter(
     row => row && typeof row.id === 'string' && row.id !== ''
   );
-  const result = await Promise.all(
-    rows.map(async row => {
+  const result = await eachLimited(
+    rows,
+    async row => {
       const name = String(row.name || '').trim() || 'This project';
       let bucket;
       try {
@@ -197,7 +247,8 @@ export async function loadSetupRows(
         ...(sections && row.folder_section ? { section: row.folder_section } : {}),
         ...bucket
       };
-    })
+    },
+    entryID ? 1 : 8
   );
   return {
     rows: result,
@@ -205,7 +256,8 @@ export async function loadSetupRows(
     revision: page?.revision,
     total: Number(page?.total ?? result.length),
     readOnly: page?.provider_read_only !== false,
-    totals: setupTotals(result)
+    totals: setupTotals(result),
+    missing
   };
 }
 

@@ -1,18 +1,37 @@
-// map-library-sheet.js — the Home map's "set up projects" sheet.
+// map-library-sheet.js — the one review that puts a Base's songs on the Map.
 //
-// PRD: tasks/prd-map-library-setup.md FR-1, FR-3, FR-6 to FR-15, FR-19. A
-// Home district's library badge ("5 to set up") opens this popover beside the
-// district. It lists what the last scan found, lets the person tick the
-// projects to set up, choose a file where a project has several, and press one
-// button. The reviews and commits are library-setup.js's, one project at a
-// time; nothing here creates, changes or deletes anything on its own.
+// PRD: tasks/prd-map-library-setup.md FR-1, FR-3, FR-6 to FR-15, FR-19, and
+// songs-on-the-map. Every door opens this popover on the songs it takes (the
+// ones ticked in the song list, every song not on the map yet, or one song):
+// the review draws the Base as the press will leave it, each song a building,
+// with a two-way switch (grouped by folder / all directly in the Base) and a
+// switch per folder, and says what happens to the Base's assistant. One press
+// puts them on the Map. The reviews and commits are library-setup.js's, one
+// project at a time; nothing here creates, changes or deletes anything on its
+// own. The older list stays one press away ("Choose songs") for file choices,
+// songs on the map that need their assistant, and moves into existing groups.
 //
-// Only the view model is pure (sheetView, confirmLines). openLibrarySheet
-// mounts DOM and is covered by the demo.
+// Only the view model is pure (sheetView, confirmLines, map-library-review.js).
+// openLibrarySheet mounts DOM and is covered by the demo.
 
 import { existingGroupMoves, renderMoveReview } from './map-move-review.js';
-import { placementChoices, placementReason, renderMapPlacement } from './map-group-choice.js';
+import {
+  cssEscape,
+  defaultPlacement,
+  placementChoices,
+  renderPlacementReview
+} from './map-group-choice.js';
 import { mapSongSuggestions, songSuggestionReader } from './map-song-suggestions.js';
+import {
+  TAKE_LIMIT,
+  assistantRow,
+  countNoun,
+  leftOutLine,
+  reviewTake,
+  reviewWords,
+  takenLine
+} from './map-library-review.js';
+import { lowerNoun } from './library-open.js';
 import {
   SETUP_KINDS,
   createLibraryClient,
@@ -32,7 +51,7 @@ export const CONSENT_LINE =
 const SHEET_CLASS = 'ws-map-library-sheet';
 
 /**
- * The sheet's view model for one render. `rows` come from loadSetupRows,
+ * The list's view model for one render. `rows` come from loadSetupRows,
  * `chosen` maps row id → chosen file (file-choice rows), `ticked` is the set of
  * ticked row ids, `progress` maps row id → { status, message } during and
  * after a run.
@@ -48,9 +67,9 @@ export function sheetView(
     readOnly = false
   } = {}
 ) {
-  // What can be set up as it is comes first, then what needs a file chosen,
-  // then what is already on the map, then what needs the dashboard; inside a
-  // bucket the library's order is kept.
+  // What can be put on the map as it is comes first, then what needs a file
+  // chosen, then what is already on the map, then what needs the dashboard;
+  // inside a bucket the library's order is kept.
   const rank = { setup: 0, file_choice: 1, connected: 2, dashboard: 3 };
   const list = (Array.isArray(rows) ? rows : [])
     .filter(Boolean)
@@ -144,27 +163,7 @@ export function assistantState(status) {
   };
 }
 
-/** The confirmation's lines: each ticked project with its exact file (FR-11). */
-export function excludedSummary(items, total) {
-  const counts = new Map();
-  for (const item of items) {
-    if (item.checked) continue;
-    const reason =
-      item.kind === SETUP_KINDS.DASHBOARD
-        ? 'library only'
-        : item.kind === SETUP_KINDS.CONNECTED
-          ? 'already on the map'
-          : item.kind === SETUP_KINDS.FILE_CHOICE && !item.file
-            ? 'need a file choice'
-            : 'not selected';
-    counts.set(reason, (counts.get(reason) || 0) + 1);
-  }
-  if (total > items.length) counts.set('not loaded', total - items.length);
-  return counts.size
-    ? 'Outside this setup: ' + [...counts].map(([reason, n]) => `${n} ${reason}`).join(' · ')
-    : '';
-}
-
+/** Each taken project with its exact file (FR-11). */
 export function confirmLines(selected) {
   return (Array.isArray(selected) ? selected : []).map(
     item => `${[item.section?.breadcrumb, item.name].filter(Boolean).join(' / ')} — ${item.file}`
@@ -172,9 +171,9 @@ export function confirmLines(selected) {
 }
 
 /**
- * What confirming does about the assistant, for the confirmation step. Pure.
- * `choice` is 'staff' or 'placement'; staffing is only ever on when the plan
- * allows it and the person left it chosen.
+ * What adding the assistant does, for the repair of projects already on the
+ * map. Pure. `choice` is 'staff' or 'placement'; staffing is only ever on when
+ * the plan allows it and the person left it chosen.
  */
 export function confirmStaffing(plan, count, choice = 'staff') {
   const disclosure = staffingDisclosure(plan, count);
@@ -190,8 +189,8 @@ export function confirmStaffing(plan, count, choice = 'staff') {
     teamDigest: staff ? String(plan?.teamDigest || '') : '',
     placementLine:
       Number(count) === 1
-        ? 'The project is connected with no assistant.'
-        : 'The projects are connected with no assistant.',
+        ? 'The project is put on the map with no assistant.'
+        : 'The projects are put on the map with no assistant.',
     buttonLabel: staff ? 'Put on the map and add the assistant' : 'Put on the map'
   };
 }
@@ -202,7 +201,7 @@ export function confirmStaffing(plan, count, choice = 'staff') {
  */
 export function progressLine(progress) {
   if (!progress) return '';
-  if (progress.status === 'working') return 'Setting up…';
+  if (progress.status === 'working') return 'Putting on the map…';
   if (progress.status === 'done') {
     const assistant = staffingResultLabel(progress.staffing);
     return assistant ? `On the map · ${assistant}` : 'On the map';
@@ -210,27 +209,27 @@ export function progressLine(progress) {
   if (progress.stage === 'staffing') {
     return `On the map · assistant not added: ${progress.message || 'it could not be added'}`;
   }
-  return `Failed: ${progress.message || 'could not be set up'}`;
+  return `Failed: ${progress.message || 'could not be put on the map'}`;
 }
 
-/**
- * The status line after a run: what was connected, what happened to the
- * assistant, and where it stopped. Pure.
- */
 // A sentence ends once: a server message that already has its full stop keeps it.
 function sentence(text) {
   const value = String(text || '').trim();
   return /[.!?]$/.test(value) ? value : `${value}.`;
 }
 
-export function summarizeRun(result, staffing, plan) {
+/**
+ * The status line after a run: what was put on the map, what happened to the
+ * assistant, and where it stopped. Pure.
+ */
+export function summarizeRun(result, staffing, plan, noun = { one: 'project', many: 'projects' }) {
   const done = Array.isArray(result?.done) ? result.done : [];
   const failed = result?.failed || null;
   const remaining = Array.isArray(result?.remaining) ? result.remaining : [];
   const role = plan?.roleLabel || 'assistant';
   const onMap = done.length + (failed?.workspaceId ? 1 : 0);
   const parts = [];
-  if (onMap) parts.push(`${onMap} ${onMap === 1 ? 'project is' : 'projects are'} on the map.`);
+  if (onMap) parts.push(`${countNoun(onMap, noun)} ${onMap === 1 ? 'is' : 'are'} on the map.`);
   // A song meant for its folder workspace that went directly into the Home
   // carries the server's one plain reason; nothing else changes wording.
   for (const item of done) {
@@ -248,9 +247,9 @@ export function summarizeRun(result, staffing, plan) {
         ? sentence(`${failed.name} is on the map, but its ${role} was not added: ${failed.message}`)
         : sentence(`Stopped at ${failed.name}: ${failed.message}`)
     );
-    if (remaining.length) parts.push(`${remaining.length} not reached and left ticked.`);
+    if (remaining.length) parts.push(`${remaining.length} not reached.`);
   }
-  if (!parts.length) parts.push('Nothing was set up.');
+  if (!parts.length) parts.push('Nothing was put on the map.');
   return parts.join(' ');
 }
 
@@ -322,7 +321,7 @@ export function resultRows(run) {
         row.assistant = `assistant not added: ${failed.message || 'it could not be added'}`;
         row.recovery = staffingRecovery(failed.reason);
       } else {
-        row.connection = `Not set up: ${failed.message || 'it could not be set up'}`;
+        row.connection = `Not put on the map: ${failed.message || 'it could not be put there'}`;
         row.recovery = { kind: 'retry', label: 'Try again' };
       }
       return row;
@@ -515,9 +514,15 @@ function el(doc, tag, className, text) {
 }
 
 /**
- * Open the sheet for one Home. Returns { close } or null when one is already
- * open for that Home (it is focused instead). Options:
- *   homeID, homeName: the Home whose library is read
+ * Open the review for one Base. Returns { close } or null when one is already
+ * open for that Base (it is focused instead). Options:
+ *   homeID, homeName: the Base whose library is read
+ *   take: { ids } the songs ticked in the song list; without it the review
+ *     takes every song not on the map yet (or the one song of entryID)
+ *   entryID: one saved song (a row's button, a Files row)
+ *   intakeRootID: one scanned folder's songs
+ *   noun: { one, many } the Base's word for a song; read from its summary
+ *     when not given
  *   anchor: the element that opened the sheet; focus returns to it
  *   beside: the element the sheet sits next to (the district); anchor by default
  *   tokensFrom: an element whose --ws-* custom properties the sheet copies, so
@@ -530,9 +535,10 @@ function el(doc, tag, className, text) {
 export function openLibrarySheet({
   homeID,
   homeName = 'this Base',
+  take = null,
+  noun = null,
   intakeRootID = '',
   entryID = '',
-  placementFirst = false,
   songSetup = false,
   reviewTools = async (offer, options) =>
     (await import('./setup-journey.js')).reviewSongWorkspaceTools(offer, options),
@@ -557,13 +563,23 @@ export function openLibrarySheet({
   }
   const api = client || createLibraryClient(homeID, fetchImpl);
   const batch = songSetup && !entryID;
+  const single = Boolean(entryID);
   const checkedTools = new Set();
-  const mapChoices = new Map();
   let readingSuggestions = false;
+  const ticked = Array.isArray(take?.ids) ? take.ids.filter(Boolean) : null;
   const state = {
-    phase: 'loading', // loading | list | confirm | running | failed
+    phase: 'loading', // loading | review | list | running | results | repair | move | moving | sharing
+    // What the review loads: 'review' (the songs it takes) or 'list' (the
+    // whole listing, to choose songs and files and to repair assistants).
+    loadMode: 'review',
     rows: [],
     chosen: {},
+    // The songs the review takes: the ids ticked in the song list (or in the
+    // list here), or null for every song loaded.
+    take: ticked ? new Set(ticked) : null,
+    takeBefore: undefined,
+    missing: 0,
+    unread: 0,
     ticked: new Set(),
     initialized: false,
     nextCursor: '',
@@ -571,10 +587,14 @@ export function openLibrarySheet({
     progress: {},
     message: '',
     created: [],
-    // The Home's plan for the assistant, read with the rows (inert), and the
-    // person's choice on the confirmation.
+    // The Base's plan for the assistant, read with the rows (inert), and the
+    // assistant switch on the review (on when it can be added).
     staffingPlan: null,
-    staffingChoice: placementFirst ? 'placement' : 'staff',
+    staffOn: true,
+    // Each folder's place on the Map, by placement group id (the server's
+    // map_groups key, or 'home'), starting grouped by folder.
+    placement: new Map(),
+    noun: noun && noun.one && noun.many ? noun : { one: 'project', many: 'projects' },
     // Connected rows: each one's assistant (inert reads) and the ones the
     // person ticked to get the shared assistant (never ticked by default).
     rowStaffing: {},
@@ -611,14 +631,7 @@ export function openLibrarySheet({
   const manager = batch
     ? songSuggestionReader(api, () => {
         if (state.phase === 'list') renderAdvice(sheetView(state.rows, state));
-        if (state.phase === 'confirm')
-          for (const group of placementChoices(
-            sheetView(state.rows, state).selected,
-            manager.data.page
-          )) {
-            const hint = root.querySelector(`[data-placement-reason="${CSS.escape(group.id)}"]`);
-            if (hint && group.match) hint.textContent = placementReason(group.match, group.advice);
-          }
+        if (state.phase === 'review') rerender();
       })
     : null;
   const consent = el(doc, 'p', `${SHEET_CLASS}-consent`, CONSENT_LINE);
@@ -644,7 +657,12 @@ export function openLibrarySheet({
       ? near.getBoundingClientRect()
       : { left: view.width / 2 - 220, right: view.width / 2 + 220, top: 80, bottom: 120 };
     const anchorRect = live(anchor) ? anchor.getBoundingClientRect() : rect;
-    const size = { width: 440, height: 640 };
+    // The review draws the Map, so it is a little wider than the list, and as
+    // tall as the window allows, so its assistant and its press are in view.
+    const size =
+      state.phase === 'review'
+        ? { width: 520, height: Math.max(680, view.height - 88) }
+        : { width: 440, height: 680 };
     const pos = sheetPosition(
       { left: rect.left, right: rect.right, top: anchorRect.top, bottom: rect.bottom },
       size,
@@ -662,6 +680,12 @@ export function openLibrarySheet({
       root.querySelector('button:not([disabled])') ||
       root;
     first.focus();
+  }
+
+  // Draw again and put focus back on the control that changed.
+  function rerender(selector = '') {
+    render();
+    if (selector) root.querySelector(selector)?.focus();
   }
 
   function close({ restoreFocus = true } = {}) {
@@ -759,7 +783,7 @@ export function openLibrarySheet({
             else state.ticked.delete(item.id);
           }
           render();
-          root.querySelector(`[data-folder-group="${CSS.escape(group.id)}"]`)?.focus();
+          root.querySelector(`[data-folder-group="${cssEscape(group.id)}"]`)?.focus();
         });
         label.append(box, el(doc, 'strong', null, `${group.label} · ${group.items.length}`));
         block.append(label);
@@ -788,7 +812,7 @@ export function openLibrarySheet({
             status.textContent = `Choose the project file for ${item.name} first.`;
           }
           render();
-          root.querySelector(`[data-sheet-row="${CSS.escape(item.id)}"]`)?.focus();
+          root.querySelector(`[data-sheet-row="${cssEscape(item.id)}"]`)?.focus();
         });
         const name = el(doc, 'span', `${SHEET_CLASS}-name`, item.name);
         label.append(box, name);
@@ -807,29 +831,7 @@ export function openLibrarySheet({
           );
         }
         row.append(label);
-        if (item.kind === SETUP_KINDS.FILE_CHOICE) {
-          const choices = el(doc, 'div', `${SHEET_CLASS}-choices`);
-          choices.setAttribute('role', 'radiogroup');
-          choices.setAttribute('aria-label', `Project file for ${item.name}`);
-          for (const file of item.files) {
-            const choice = el(doc, 'label', `${SHEET_CLASS}-choice`);
-            const radio = el(doc, 'input');
-            radio.type = 'radio';
-            radio.name = `sheet-file-${item.id}`;
-            radio.value = file;
-            radio.checked = item.file === file;
-            radio.disabled = !item.checkable;
-            radio.addEventListener('change', () => {
-              state.chosen[item.id] = file;
-              state.ticked.add(item.id);
-              status.textContent = '';
-              render();
-            });
-            choice.append(radio, el(doc, 'span', null, file));
-            choices.append(choice);
-          }
-          row.append(choices);
-        }
+        if (item.kind === SETUP_KINDS.FILE_CHOICE) row.append(fileChoices(item, !item.checkable));
         if (item.progress) {
           row.append(el(doc, 'span', `${SHEET_CLASS}-progress`, progressLine(item.progress)));
         }
@@ -850,7 +852,7 @@ export function openLibrarySheet({
             if (box.checked) state.repair.add(item.id);
             else state.repair.delete(item.id);
             render();
-            root.querySelector(`[data-sheet-repair="${CSS.escape(item.id)}"]`)?.focus();
+            root.querySelector(`[data-sheet-repair="${cssEscape(item.id)}"]`)?.focus();
           });
           label.append(
             box,
@@ -897,13 +899,38 @@ export function openLibrarySheet({
     return list;
   }
 
+  // The project files of a song whose folder holds files of more than one
+  // app: the person picks one, and the song is taken with it.
+  function fileChoices(item, disabled = false) {
+    const choices = el(doc, 'div', `${SHEET_CLASS}-choices`);
+    choices.setAttribute('role', 'radiogroup');
+    choices.setAttribute('aria-label', `Project file for ${item.name}`);
+    item.files.forEach((file, index) => {
+      const choice = el(doc, 'label', `${SHEET_CLASS}-choice`);
+      const radio = el(doc, 'input');
+      radio.type = 'radio';
+      radio.name = `sheet-file-${item.id}`;
+      radio.value = file;
+      radio.checked = item.file === file;
+      radio.disabled = disabled;
+      radio.setAttribute('data-sheet-file', `${item.id}|${index}`);
+      radio.addEventListener('change', () => {
+        state.chosen[item.id] = file;
+        state.ticked.add(item.id);
+        status.textContent = '';
+        rerender(`[data-sheet-file="${cssEscape(`${item.id}|${index}`)}"]`);
+      });
+      choice.append(radio, el(doc, 'span', null, file));
+      choices.append(choice);
+    });
+    return choices;
+  }
+
   // Turning on standing Home sharing and staffing these songs are separate
   // confirmations. Neither opening the review nor visiting a song grants it.
   function canReviewSharing() {
     const plan = state.staffingPlan;
-    return (
-      songSetup && !state.readOnly && plan?.canReviewSharing && plan.teamDigest && plan.roleLabel
-    );
+    return !state.readOnly && plan?.canReviewSharing && plan.teamDigest && plan.roleLabel;
   }
 
   function sharingReviewButton(returnPhase) {
@@ -979,13 +1006,7 @@ export function openLibrarySheet({
       state.staffingPlan = plan;
       state.rowStaffing = rowStaffing;
       state.phase = state.sharingReturn;
-      state.staffingChoice =
-        saved &&
-        state.phase === 'confirm' &&
-        plan.teamDigest === teamDigest &&
-        confirmStaffing(plan, 1, 'staff').canStaff
-          ? 'staff'
-          : 'placement';
+      state.staffOn = saved && plan.teamDigest === teamDigest;
       status.textContent = saved
         ? 'Sharing approved. No workspaces or assistants were added by this step.'
         : 'Sharing could not be confirmed. Review the current assistant choice before continuing.';
@@ -995,61 +1016,268 @@ export function openLibrarySheet({
     footer.append(allow, back);
   }
 
-  function renderStaffingChoice(staffing, count) {
-    const box = el(doc, 'div', `${SHEET_CLASS}-staffing`);
-    box.setAttribute('data-sheet-staffing', staffing.canStaff ? 'available' : 'unavailable');
-    if (songSetup && (staffing.canStaff || canReviewSharing())) {
-      box.append(
+  // ---- The review ---------------------------------------------------------
+
+  function reviewView() {
+    return reviewTake(state.rows, { only: state.take, chosen: state.chosen, single });
+  }
+
+  // The placement groups of what the review takes, each folder starting on its
+  // own group (grouped by folder) unless the person changed it.
+  function reviewPlacement(take) {
+    const groups = placementChoices(take, manager?.data.page);
+    const start = defaultPlacement(groups, 'folder');
+    for (const group of groups) {
+      const known = state.placement.get(group.id);
+      if (!known || (known !== 'home' && !group.options.some(o => o.key === known)))
+        state.placement.set(group.id, start.get(group.id));
+    }
+    return groups;
+  }
+
+  function renderAssistantRow(row) {
+    const box = el(doc, 'div', `${SHEET_CLASS}-mate${row.on ? '' : ' is-off'}`);
+    box.setAttribute('data-sheet-staffing', row.can ? 'available' : 'unavailable');
+    const text = el(doc, 'span', `${SHEET_CLASS}-mate-text`);
+    text.append(el(doc, 'strong', null, row.title), el(doc, 'small', null, row.detail));
+    if (row.can) {
+      const label = el(doc, 'label', `${SHEET_CLASS}-mate-row`);
+      const toggle = el(doc, 'input');
+      toggle.type = 'checkbox';
+      toggle.checked = row.on;
+      toggle.setAttribute('role', 'switch');
+      toggle.setAttribute('data-sheet-staff', '');
+      toggle.setAttribute('aria-label', `${row.name} on these workspaces`);
+      toggle.addEventListener('change', () => {
+        state.staffOn = toggle.checked;
+        rerender('[data-sheet-staff]');
+      });
+      label.append(text, toggle);
+      box.append(label);
+    } else {
+      box.append(text);
+      if (canReviewSharing()) box.append(sharingReviewButton('review'));
+      else {
+        const recovery = staffingRecovery(state.staffingPlan?.plan);
+        const href = recoveryHref(recovery.kind);
+        if (href && recovery.label) {
+          const fix = el(doc, 'a', `${SHEET_CLASS}-link`, recovery.label);
+          fix.href = href;
+          box.append(fix);
+        }
+      }
+    }
+    return box;
+  }
+
+  // The manager's pick of which songs to take, one press away.
+  function renderReviewAdvice(take) {
+    if (!manager || single || !take.length) return null;
+    const picks = mapSongSuggestions(
+      manager.data.page,
+      take.map(item => ({ ...item, checkable: true }))
+    ).filter(pick => pick.file);
+    const box = el(doc, 'div', `${SHEET_CLASS}-advice`);
+    if (state.takeBefore !== undefined) {
+      box.append(el(doc, 'span', `${SHEET_CLASS}-hint`, 'Taking only your manager’s suggestions.'));
+      const back = el(doc, 'button', `${SHEET_CLASS}-link`, 'Take them all again');
+      back.type = 'button';
+      back.setAttribute('data-sheet-take-all', '');
+      back.addEventListener('click', () => {
+        state.take = state.takeBefore;
+        state.takeBefore = undefined;
+        rerender();
+        focus();
+      });
+      box.append(back);
+      return box;
+    }
+    if (!picks.length || picks.length >= take.length) return null;
+    box.append(
+      el(
+        doc,
+        'span',
+        `${SHEET_CLASS}-hint`,
+        `${picks[0].agent || 'Your manager'} suggests ${picks.length} of these: ${picks
+          .map(pick => pick.name)
+          .slice(0, 4)
+          .join(', ')}${picks.length > 4 ? '…' : ''}`
+      )
+    );
+    const use = el(doc, 'button', `${SHEET_CLASS}-link`, `Take only the ${picks.length} suggested`);
+    use.type = 'button';
+    use.setAttribute('data-sheet-take-suggested', '');
+    use.addEventListener('click', () => {
+      state.takeBefore = state.take;
+      state.take = new Set(picks.map(pick => pick.id));
+      rerender();
+      focus();
+    });
+    box.append(use);
+    return box;
+  }
+
+  function renderReview() {
+    const view = reviewView();
+    const take = view.take;
+    const words = reviewWords(take, state.noun);
+    title.textContent = words.title;
+    subtitle.textContent = homeName;
+    consent.hidden = !take.length;
+    if (take.length) {
+      body.append(
         el(
           doc,
-          'strong',
-          null,
-          `Add ${state.staffingPlan.roleLabel || 'an assistant'} to ${count === 1 ? 'this workspace' : `these ${count} workspaces`}?`
+          'p',
+          `${SHEET_CLASS}-confirm-intro`,
+          take.length === 1
+            ? `It gets its own workspace in ${homeName}.`
+            : `Each ${state.noun.one} gets its own workspace in ${homeName}.`
         )
       );
     }
-    if (canReviewSharing()) {
+    const counted = takenLine({
+      taken: take.length,
+      over: view.over,
+      unread: state.unread,
+      noun: state.noun
+    });
+    if (counted) body.append(el(doc, 'p', `${SHEET_CLASS}-hint is-count`, counted));
+    for (const item of view.choosing) {
+      const box = el(doc, 'div', `${SHEET_CLASS}-staffing`);
       box.append(
+        el(doc, 'strong', null, `Which project file is ${item.name}?`),
         el(
           doc,
           'p',
           `${SHEET_CLASS}-hint`,
-          'Put the songs on the Map without an assistant, or review sharing to add one assistant across the selected workspaces.'
+          'Its folder holds project files of more than one app. The workspace reads the one you pick.'
         ),
-        sharingReviewButton('confirm')
+        fileChoices(item)
       );
-      return box;
+      body.append(box);
     }
-    if (staffing.canStaff) {
-      const group = el(doc, 'div', `${SHEET_CLASS}-choices`);
-      group.setAttribute('role', 'radiogroup');
-      group.setAttribute('aria-label', 'Assistant');
-      const options = [
-        ['staff', staffing.staffLabel, staffing.staffLine],
-        ['placement', staffing.placementLabel, staffing.placementLine]
-      ];
-      for (const [value, label, hint] of options) {
-        const choice = el(doc, 'label', `${SHEET_CLASS}-choice`);
-        const radio = el(doc, 'input');
-        radio.type = 'radio';
-        radio.name = `sheet-staffing-${homeID}`;
-        radio.value = value;
-        radio.checked = (value === 'staff') === staffing.staff;
-        radio.setAttribute('data-sheet-staffing-choice', value);
-        radio.addEventListener('change', () => {
-          state.staffingChoice = value;
-          render();
-          root.querySelector(`[data-sheet-staffing-choice="${value}"]`)?.focus();
-        });
-        const text = el(doc, 'span', null, label);
-        choice.append(radio, text);
-        if (hint) choice.append(el(doc, 'span', `${SHEET_CLASS}-hint`, hint));
-        group.append(choice);
+    const staffPlan = state.staffingPlan;
+    const row = take.length
+      ? assistantRow(staffPlan, take.length, { on: state.staffOn, noun: state.noun })
+      : null;
+    if (take.length) {
+      const groups = reviewPlacement(take);
+      body.append(
+        renderPlacementReview(doc, el, {
+          take,
+          groups,
+          choices: state.placement,
+          homeName,
+          staff: row?.on ? { name: row.name, face: '', badge: '' } : null,
+          noun: state.noun,
+          onChange: selector => rerender(selector)
+        })
+      );
+      body.append(renderAssistantRow(row));
+      const suggested = renderReviewAdvice(take);
+      if (suggested) body.append(suggested);
+    }
+    const out = leftOutLine(view.leftOut);
+    if (out) body.append(el(doc, 'p', `${SHEET_CLASS}-hint is-left-out`, out));
+    if (state.missing)
+      body.append(
+        el(
+          doc,
+          'p',
+          `${SHEET_CLASS}-hint`,
+          `${state.missing} ticked ${state.missing === 1 ? state.noun.one : state.noun.many} could not be read and ${state.missing === 1 ? 'is' : 'are'} left out.`
+        )
+      );
+    if (view.onMap.length)
+      body.append(
+        el(
+          doc,
+          'p',
+          `${SHEET_CLASS}-hint`,
+          `${countNoun(view.onMap.length, state.noun)} already on the map.`
+        )
+      );
+    if (take.length) {
+      const files = el(doc, 'details', `${SHEET_CLASS}-files`);
+      files.append(
+        el(
+          doc,
+          'summary',
+          null,
+          `The ${take.length === 1 ? 'project file' : `${take.length} project files`}`
+        )
+      );
+      const lines = el(doc, 'ul', `${SHEET_CLASS}-confirm`);
+      for (const line of confirmLines(take)) lines.append(el(doc, 'li', null, line));
+      files.append(lines);
+      body.append(files);
+    }
+    const go = el(doc, 'button', 'modern-btn modern-btn-primary', words.button);
+    go.type = 'button';
+    go.setAttribute('data-sheet-put', '');
+    go.disabled = !take.length;
+    go.addEventListener('click', () => void confirmReview(take, row, go));
+    const cancel = el(
+      doc,
+      'button',
+      'modern-btn modern-btn-secondary',
+      take.length ? 'Cancel' : 'Close'
+    );
+    cancel.type = 'button';
+    cancel.addEventListener('click', () => close());
+    if (take.length) footer.append(go);
+    footer.append(cancel);
+    if (!single) {
+      const choose = el(doc, 'button', `${SHEET_CLASS}-link`, `Choose ${state.noun.many}`);
+      choose.type = 'button';
+      choose.setAttribute('data-sheet-choose', '');
+      choose.addEventListener('click', () => {
+        // The list starts with what the review takes ticked.
+        state.ticked = new Set(take.map(item => item.id));
+        state.loadMode = 'list';
+        void load().then(() => focus());
+      });
+      footer.append(choose);
+    }
+  }
+
+  // Pressed: the assistant plan is read again first. A plan that changed since
+  // the person looked is shown again instead of being run, and the songs go
+  // on the Map exactly as drawn (each folder's chosen place).
+  async function confirmReview(take, row, button) {
+    if (button.disabled) return;
+    button.disabled = true;
+    let staffing = null;
+    if (row?.on && row.can) {
+      const fresh = await loadStaffingPlan(api);
+      if (current !== handle || !root.contains(button)) return;
+      const again = assistantRow(fresh, take.length, { on: true, noun: state.noun });
+      if (
+        !again.can ||
+        fresh.teamDigest !== state.staffingPlan?.teamDigest ||
+        fresh.plan !== state.staffingPlan?.plan ||
+        fresh.agentName !== state.staffingPlan?.agentName
+      ) {
+        state.staffingPlan = fresh;
+        status.textContent = 'What happens to the assistant changed. Review it and press again.';
+        render();
+        focus();
+        return;
       }
-      box.append(group);
+      staffing = { teamDigest: fresh.teamDigest };
     }
-    box.append(el(doc, 'p', `${SHEET_CLASS}-hint`, staffing.note));
-    return box;
+    const groups = placementChoices(take, manager?.data.page);
+    const where = new Map();
+    for (const group of groups) {
+      const key = state.placement.get(group.id) || 'home';
+      if (key !== 'home' && !group.options.some(o => o.key === key)) continue;
+      for (const song of group.songs) where.set(song.id, key);
+    }
+    await run(
+      take.map(item => ({ ...item, mapChoice: where.get(item.id) || '' })),
+      staffing
+    );
   }
 
   // The repair of projects already on the map: re-read the plan, then the same
@@ -1126,7 +1354,7 @@ export function openLibrarySheet({
     state.message =
       kind === 'repair'
         ? summarizeRepair(run.result, state.staffingPlan)
-        : summarizeRun(run.result, staffing, state.staffingPlan);
+        : summarizeRun(run.result, staffing, state.staffingPlan, state.noun);
     state.progress = {};
     state.phase = 'results';
     status.textContent = state.message;
@@ -1242,33 +1470,6 @@ export function openLibrarySheet({
     return list;
   }
 
-  // Confirmed: re-read the assistant plan first. A plan that changed since the
-  // person looked is shown again instead of being run (and a placement-only
-  // confirmation never gains an assistant just because one became available).
-  async function confirmRun(selected, staffing, button) {
-    if (button.disabled) return;
-    button.disabled = true;
-    if (staffing.staff) {
-      const fresh = await loadStaffingPlan(api);
-      if (current !== handle || !root.contains(button)) return;
-      const again = confirmStaffing(fresh, selected.length, state.staffingChoice);
-      if (
-        !again.staff ||
-        again.teamDigest !== staffing.teamDigest ||
-        fresh.plan !== state.staffingPlan?.plan ||
-        fresh.agentName !== state.staffingPlan?.agentName
-      ) {
-        state.staffingPlan = fresh;
-        status.textContent =
-          'What setup does about the assistant changed. Review it and confirm again.';
-        render();
-        focus();
-        return;
-      }
-    }
-    await run(selected, staffing.staff ? { teamDigest: staffing.teamDigest } : null);
-  }
-
   function render() {
     const view = sheetView(state.rows, state);
     body.replaceChildren();
@@ -1276,11 +1477,13 @@ export function openLibrarySheet({
     title.textContent =
       songSetup && state.phase === 'loading'
         ? 'Checking song workspace tools…'
-        : `Set up projects from ${homeName}`;
+        : `Choose ${state.noun.many} to put on the map`;
     consent.hidden = state.phase === 'loading';
     if (state.phase === 'loading') {
       subtitle.textContent = 'Reading the last scan…';
       body.append(el(doc, 'p', `${SHEET_CLASS}-empty`, 'One moment.'));
+    } else if (state.phase === 'review') {
+      renderReview();
     } else if (state.phase === 'move') {
       subtitle.textContent = 'Review Map grouping';
       body.append(
@@ -1297,59 +1500,11 @@ export function openLibrarySheet({
       body.append(el(doc, 'p', null, 'Moving the confirmed workspaces…'));
     } else if (state.phase === 'sharing') {
       renderSharingReview();
-    } else if (state.phase === 'confirm') {
-      subtitle.textContent = view.subtitle;
-      const intro = el(
-        doc,
-        'p',
-        `${SHEET_CLASS}-confirm-intro`,
-        `Set up ${view.selected.length} ${
-          view.selected.length === 1 ? 'project' : 'projects'
-        }${view.selected.length === 1 ? ' as its own workspace' : ', each as its own workspace'} in ${homeName}:`
-      );
-      const lines = el(doc, 'ul', `${SHEET_CLASS}-confirm`);
-      if (view.selected.some(item => item.section)) {
-        for (const group of folderGroups(view.selected)) {
-          const b = el(doc, 'li', null);
-          b.append(el(doc, 'strong', null, group.label));
-          const songs = el(doc, 'ul', null);
-          for (const line of confirmLines(group.items)) songs.append(el(doc, 'li', null, line));
-          b.append(songs);
-          lines.append(b);
-        }
-      } else
-        for (const line of confirmLines(view.selected)) lines.append(el(doc, 'li', null, line));
-      body.append(intro, lines);
-      const placements = songSetup ? placementChoices(view.selected, manager?.data.page) : [];
-      if (placements.length)
-        body.append(renderMapPlacement(doc, el, placements, mapChoices, homeName));
-      const staffing = confirmStaffing(
-        state.staffingPlan,
-        view.selected.length,
-        state.staffingChoice
-      );
-      if (state.outside) body.append(el(doc, 'p', `${SHEET_CLASS}-hint`, state.outside));
-      body.append(renderStaffingChoice(staffing, view.selected.length));
-      const go = el(doc, 'button', 'modern-btn modern-btn-primary', staffing.buttonLabel);
-      go.type = 'button';
-      go.addEventListener('click', () => {
-        for (const { id, songs } of placements)
-          for (const song of songs) song.mapChoice = mapChoices.get(id);
-        void confirmRun(view.selected, staffing, go);
-      });
-      const back = el(doc, 'button', 'modern-btn modern-btn-secondary', 'Back');
-      back.type = 'button';
-      back.addEventListener('click', () => {
-        state.phase = 'list';
-        render();
-        focus();
-      });
-      footer.append(go, back);
     } else if (state.phase === 'results' && state.lastRun) {
-      subtitle.textContent = 'What setup did';
+      title.textContent =
+        state.lastRun.kind === 'repair' ? 'Assistants added' : `Put on the map in ${homeName}`;
+      subtitle.textContent = 'What happened';
       body.append(renderResults(resultRows(state.lastRun)));
-      if (state.lastRun.kind === 'setup' && state.outside)
-        body.append(el(doc, 'p', `${SHEET_CLASS}-hint`, state.outside));
       const failed = state.lastRun.result.failed;
       const recovery =
         failed && failed.stage === 'staffing'
@@ -1369,7 +1524,7 @@ export function openLibrarySheet({
         again.addEventListener('click', () => void retry());
         footer.append(again);
       }
-      const back = el(doc, 'button', 'modern-btn modern-btn-secondary', 'Back to the list');
+      const back = el(doc, 'button', 'modern-btn modern-btn-secondary', 'Back');
       back.type = 'button';
       back.addEventListener('click', () => {
         state.lastRun = null;
@@ -1430,13 +1585,13 @@ export function openLibrarySheet({
             `${SHEET_CLASS}-empty`,
             state.loadFailed
               ? 'The current shelf could not be read. Close and reopen to try again.'
-              : 'The last scan found no projects to set up.'
+              : `The last scan found no ${state.noun.many} to put on the map.`
           )
         );
       } else {
         renderBatchActions(view);
         body.append(renderRows(view));
-        if (songSetup && !state.readOnly && state.phase === 'list')
+        if (!state.readOnly && state.phase === 'list')
           for (const offer of existingGroupMoves(state.rows)) {
             const review = el(
               doc,
@@ -1479,7 +1634,7 @@ export function openLibrarySheet({
             doc,
             'button',
             'modern-btn',
-            `Showing ${view.items.length} of ${state.total} · Load more projects`
+            `Showing ${view.items.length} of ${state.total} · Load more ${state.noun.many}`
           );
           more.type = 'button';
           more.disabled = state.phase === 'running';
@@ -1491,11 +1646,12 @@ export function openLibrarySheet({
       go.type = 'button';
       go.disabled = view.buttonDisabled || state.phase === 'running';
       go.addEventListener('click', () => {
-        state.outside = excludedSummary(view.items, state.total);
-        mapChoices.clear();
-        if (songSetup) state.staffingChoice = 'placement'; // A new selection is a new staffing decision.
-        state.phase = 'confirm';
-        // The last run's status line is about that run, not this confirmation.
+        // The ticked songs are what the review takes; it draws them.
+        state.take = new Set(view.selected.map(item => item.id));
+        state.takeBefore = undefined;
+        state.unread = 0;
+        state.phase = 'review';
+        // The last run's status line is about that run, not this review.
         state.message = '';
         status.textContent = '';
         render();
@@ -1536,19 +1692,72 @@ export function openLibrarySheet({
     place();
   }
 
+  // The Base's word for a song, when the opener did not give it.
+  async function readNoun() {
+    if (noun && noun.one && noun.many) return;
+    try {
+      const summary = await api.request('/summary');
+      state.noun = {
+        one: lowerNoun(summary?.words, { plural: false }),
+        many: lowerNoun(summary?.words, { plural: true })
+      };
+    } catch (_) {
+      // The neutral word stays.
+    }
+  }
+
+  // The rows the review reads: the one song, the ticked songs, or every song
+  // not on the map yet (paged, up to the one-press limit).
+  async function loadReviewRows() {
+    if (entryID) return { ...(await loadSetupRows(api, { entryID })), unread: 0 };
+    if (state.take) {
+      return { ...(await loadSetupRows(api, { entryIDs: [...state.take] })), unread: 0 };
+    }
+    const rows = [];
+    let page;
+    let cursor = '';
+    let revision;
+    do {
+      page = await loadSetupRows(api, {
+        sections: true,
+        rootID: intakeRootID,
+        cursor,
+        connection: 'catalog_only',
+        pageSize: 50
+      });
+      // Pages of one listing only: a shelf that changed between them is read
+      // again from the start by reopening, never stitched together.
+      if (cursor && page.revision !== revision)
+        throw new Error('The shelf changed. Close and reopen to review current projects.');
+      revision = page.revision;
+      rows.push(...page.rows);
+      cursor = page.nextCursor;
+    } while (cursor && rows.length < TAKE_LIMIT);
+    return {
+      ...page,
+      rows,
+      nextCursor: '',
+      unread: cursor ? Math.max(0, page.total - rows.length) : 0
+    };
+  }
+
   async function load(more = false) {
+    const mode = more ? 'list' : state.loadMode;
     state.phase = 'loading';
     state.loadFailed = false;
     render();
     try {
       const [result, plan] = await Promise.all([
-        loadSetupRows(api, {
-          sections: !entryID,
-          entryID,
-          rootID: intakeRootID,
-          cursor: more ? state.nextCursor : ''
-        }),
-        loadStaffingPlan(api)
+        mode === 'review'
+          ? loadReviewRows()
+          : loadSetupRows(api, {
+              sections: !entryID,
+              entryID,
+              rootID: intakeRootID,
+              cursor: more ? state.nextCursor : ''
+            }),
+        loadStaffingPlan(api),
+        readNoun()
       ]);
       if (current !== handle) return;
       if (more && result.revision !== state.revision)
@@ -1558,6 +1767,8 @@ export function openLibrarySheet({
       state.total = result.total;
       state.revision = result.revision;
       state.readOnly = result.readOnly;
+      state.missing = mode === 'review' ? result.missing || 0 : 0;
+      state.unread = mode === 'review' ? result.unread || 0 : 0;
       state.staffingPlan = plan;
       const tools = songSetup && songToolsPrerequisite(state.rows, state, checkedTools);
       if (tools) {
@@ -1583,30 +1794,49 @@ export function openLibrarySheet({
         state.initialized = false;
         return load();
       }
-      const pageStaffing = await loadConnectedStaffing(api, result.rows);
-      state.rowStaffing = more ? { ...state.rowStaffing, ...pageStaffing } : pageStaffing;
-      for (const id of [...state.repair]) {
-        if (!assistantState(state.rowStaffing[id]).repairable) state.repair.delete(id);
+      if (mode === 'review') {
+        const view = reviewView();
+        // Nothing the review could take or name (everything is on the map, or
+        // nothing was found): the list says why, and repairs assistants. The
+        // songs ticked in the song list are always answered in the review.
+        const nothing =
+          !view.take.length && !view.choosing.length && !view.leftOut.length && !state.missing;
+        if (state.readOnly || (nothing && !state.take)) {
+          state.loadMode = 'list';
+          return load();
+        }
+        state.staffOn = assistantRow(plan, Math.max(1, view.take.length), {
+          noun: state.noun
+        }).can;
+        state.phase = 'review';
+      } else {
+        const pageStaffing = await loadConnectedStaffing(api, result.rows);
+        state.rowStaffing = more ? { ...state.rowStaffing, ...pageStaffing } : pageStaffing;
+        for (const id of [...state.repair]) {
+          if (!assistantState(state.rowStaffing[id]).repairable) state.repair.delete(id);
+        }
+        if (result.readOnly) {
+          state.message = 'This Base is read-only; projects can only be viewed here.';
+        }
+        // Keep ticks the person already made (a reload after a run, or what
+        // the review took); tick the single-file rows of a flat listing the
+        // first time.
+        if (
+          !state.initialized &&
+          !state.ticked.size &&
+          !batch &&
+          !intakeRootID &&
+          !state.nextCursor &&
+          !state.rows.some(row => row.section)
+        )
+          state.ticked = defaultTicked(state.rows);
+        state.initialized = true;
+        for (const id of [...state.ticked]) {
+          if (!state.rows.some(row => row.id === id && row.kind !== SETUP_KINDS.CONNECTED))
+            state.ticked.delete(id);
+        }
+        state.phase = 'list';
       }
-      if (result.readOnly) {
-        state.message = 'This Base is read-only; projects can only be viewed here.';
-      }
-      // Keep ticks the person already made (a reload after a run); tick the
-      // single-file rows the first time.
-      if (
-        !state.initialized &&
-        !batch &&
-        !intakeRootID &&
-        !state.nextCursor &&
-        !state.rows.some(row => row.section)
-      )
-        state.ticked = defaultTicked(state.rows);
-      state.initialized = true;
-      for (const id of [...state.ticked]) {
-        if (!state.rows.some(row => row.id === id && row.kind !== SETUP_KINDS.CONNECTED))
-          state.ticked.delete(id);
-      }
-      state.phase = 'list';
       if (manager && !readingSuggestions && current === handle) {
         readingSuggestions = true;
         void manager.read();

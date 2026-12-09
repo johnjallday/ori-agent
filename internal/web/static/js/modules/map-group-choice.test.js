@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { placementChoices, placementReason, renderMapPlacement } from './map-group-choice.js';
+import {
+  PICTURE_TILES,
+  defaultPlacement,
+  groupedTarget,
+  pictureTiles,
+  placementChoices,
+  placementMode,
+  placementPicture,
+  placementReason,
+  renderPlacementReview
+} from './map-group-choice.js';
 import { existingGroupMoves, renderMoveReview } from './map-move-review.js';
 import { runSetup } from './library-setup.js';
 
@@ -25,7 +35,10 @@ function el(_doc, tag, _className, textContent) {
     children: [],
     dataset: {},
     events: {},
-    setAttribute() {},
+    attrs: {},
+    setAttribute(name, value) {
+      this.attrs[name] = value;
+    },
     addEventListener(t, fn) {
       this.events[t] = fn;
     },
@@ -69,22 +82,124 @@ test('only a ready grouping recommendation is attributed; equal labels do not jo
   assert.deepEqual(placementChoices([rows[0]], page('ready')), []);
 });
 
-test('the new group is not preselected; the draft survives staffing review and can be declined', () => {
-  const choices = new Map(),
-    groups = placementChoices(rows, null);
-  const render = () =>
-    renderMapPlacement(null, el, groups, choices, 'Music Home')
-      .children.find(n => n.tag === 'label')
-      .children.find(n => n.tag === 'select');
-  let select = render();
-  assert.equal(select.value, 'home');
-  select.value = option.key;
-  select.events.change();
-  select = render();
-  assert.equal(select.value, option.key);
-  select.value = 'home';
-  select.events.change();
+test('grouped by folder starts on the folder’s own group; workspace promotion and other groups stay explicit', () => {
+  const [group] = placementChoices(rows, null);
+  // Two songs of one folder: the new group named after it is the default.
+  assert.equal(groupedTarget(group), option.key);
+  assert.deepEqual([...defaultPlacement([group], 'folder')], [['rootA', option.key]]);
+  assert.deepEqual([...defaultPlacement([group], 'flat')], [['rootA', 'home']]);
+  // A lone song is never offered a new group, so it sits directly in the Base.
+  assert.deepEqual(placementChoices([rows[0]], null), []);
+  // The group that already exists for a folder is its default, even for one song.
+  const existing = { key: 'useA', label: 'Albums', section: 'rootA', match: true };
+  const [one] = placementChoices([{ ...rows[0], mapGroups: [existing] }], null);
+  assert.equal(groupedTarget(one), 'useA');
+  // "Turn workspace into group" and a group that is not the folder's own are
+  // never chosen for the person.
+  const promote = {
+    key: 'promoteA',
+    label: 'Albums',
+    section: 'rootA',
+    match: true,
+    promote: true
+  };
+  const other = { key: 'useB', label: 'Singles', section: 'rootA' };
+  const [explicit] = placementChoices(
+    rows.map(r => ({ ...r, mapGroups: [promote, other] })),
+    null
+  );
+  assert.equal(groupedTarget(explicit), 'home');
+});
+
+test('the two-way switch reads folder, flat or mixed from the choices', () => {
+  const groups = [
+    ...placementChoices(rows, null),
+    ...placementChoices(
+      ['three', 'four'].map(id => ({
+        id,
+        name: id,
+        file: id + '.rpp',
+        mapGroups: [
+          { key: 'createB', label: 'Picker Songs', section: 'rootB', match: true, new: true }
+        ]
+      })),
+      null
+    )
+  ];
+  const choices = defaultPlacement(groups, 'folder');
+  assert.equal(placementMode(groups, choices), 'folder');
+  choices.set('rootA', 'home');
+  assert.equal(placementMode(groups, choices), 'mixed');
+  choices.set('rootB', 'home');
+  assert.equal(placementMode(groups, choices), 'flat');
+});
+
+test('the picture is drawn only from the chosen option of each folder', () => {
+  const loose = { id: 'solo', name: 'Solo', file: 'solo.rpp' };
+  const take = [...rows, loose];
+  const groups = placementChoices(take, null);
+  const grouped = placementPicture(take, groups, defaultPlacement(groups, 'folder'), {
+    homeName: 'music production'
+  });
+  assert.deepEqual(
+    grouped.districts.map(d => [d.label, d.state, d.songs.map(s => s.id)]),
+    [['Albums', 'new', ['one', 'two']]]
+  );
+  assert.deepEqual(
+    grouped.loose.map(s => s.id),
+    ['solo']
+  );
+  assert.equal(
+    grouped.line,
+    'Albums becomes a group, named after its folder. The other 1 sits directly in music production.'
+  );
+  assert.match(grouped.spoken, /^music production, Base\. Albums becomes a group/);
+  const flat = placementPicture(take, groups, defaultPlacement(groups, 'flat'), {
+    homeName: 'music production'
+  });
+  assert.deepEqual(flat.districts, []);
+  assert.equal(flat.line, 'All 3 sit directly in music production.');
+  // A choice the server never offered draws nothing (the song stays loose).
+  const stray = placementPicture(take, groups, new Map([['rootA', 'not-offered']]));
+  assert.deepEqual(stray.districts, []);
+});
+
+test('a group too big to draw counts the buildings it leaves out', () => {
+  const many = Array.from({ length: 30 }, (_, i) => ({ id: `s${i}` }));
+  const { shown, more } = pictureTiles(many);
+  assert.equal(shown.length, PICTURE_TILES);
+  assert.equal(more, 30 - PICTURE_TILES);
+  assert.deepEqual(pictureTiles(many.slice(0, 3)), { shown: many.slice(0, 3), more: 0 });
+});
+
+test('the placement control flips one folder or all of them and never writes', () => {
+  const groups = placementChoices(rows, null);
+  const choices = defaultPlacement(groups, 'folder');
+  let changed = 0;
+  const all = node => [node, ...(node.children || []).flatMap(all)];
+  const draw = () =>
+    all(
+      renderPlacementReview(null, el, {
+        take: rows,
+        groups,
+        choices,
+        homeName: 'Music Base',
+        onChange: () => changed++
+      })
+    );
+  let nodes = draw();
+  const flat = nodes.find(n => n.textContent === 'All directly in Music Base');
+  assert.ok(flat, 'the two-way switch names the Base');
+  flat.events.click();
   assert.equal(choices.get('rootA'), 'home');
+  nodes = draw();
+  const folder = nodes.find(n => n.tag === 'input' && n.type === 'checkbox');
+  assert.equal(folder.checked, false);
+  folder.checked = true;
+  folder.events.change();
+  assert.equal(choices.get('rootA'), option.key);
+  assert.equal(changed, 2);
+  assert.ok(nodes.some(n => n.tag === 'div' && n.attrs?.role === 'img'));
 });
 
 test('confirmation passes the exact group key through activation and refuses a changed review', async () => {
