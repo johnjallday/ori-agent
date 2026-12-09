@@ -47,6 +47,9 @@ type linkedHost struct {
 	lead    string
 	links   map[string]string // link id → folder
 	witness map[string]string // link id → witness override ("" = read the folder)
+	// link id → witness answered by the next Folder call only, then the folder
+	// is read again: the folder that was linked, already replaced on disk.
+	witnessOnce map[string]string
 }
 
 func (l *linkedHost) Lead(owner, id string) (string, string, bool) {
@@ -61,6 +64,10 @@ func (l *linkedHost) Folder(owner, id, link string) (string, string, bool) {
 	root, ok := l.links[link]
 	if owner != "me" || id != "studio" || !ok {
 		return "", "", false
+	}
+	if w, set := l.witnessOnce[link]; set {
+		delete(l.witnessOnce, link)
+		return root, w, true
 	}
 	if w, set := l.witness[link]; set {
 		return root, w, true
@@ -86,7 +93,7 @@ type linkedHarness struct {
 func newLinkedHarness(t *testing.T) *linkedHarness {
 	t.Helper()
 	h := newHarness(t, "")
-	l := &linkedHarness{harness: h, host: &linkedHost{lead: "Studio Manager", links: map[string]string{}, witness: map[string]string{}},
+	l := &linkedHarness{harness: h, host: &linkedHost{lead: "Studio Manager", links: map[string]string{}, witness: map[string]string{}, witnessOnce: map[string]string{}},
 		pins: &countingPins{}, memory: &countingMemory{}, reports: &countingReports{}}
 	h.svc.deps.LinkedLead = l.host.Lead
 	h.svc.deps.LinkedFolder = l.host.Folder
@@ -311,17 +318,19 @@ func TestLinked_RecheckRefusesAReplacedFolderOrAChangedLead(t *testing.T) {
 		t.Fatal(err)
 	}
 	old, _ := os.Lstat(root + " (old)")
-	l.host.set(func() { l.host.witness["night"] = directoryid.Witness(old) })
+	// The link was made to the original: StartLinked records its witness, and
+	// every later read sees the folder now there. A one-shot answer, so the
+	// look's own check never races the test (deleting a standing override
+	// after StartLinked returned lost to a fast worker, which then walked).
+	l.host.set(func() { l.host.witnessOnce["night"] = directoryid.Witness(old) })
 	if started, err := l.svc.StartLinked(t.Context(), "me", "studio", "night"); err != nil || !started {
 		t.Fatalf("start: %v %v", started, err)
 	}
-	l.host.set(func() { delete(l.host.witness, "night") })
 	l.svc.Wait()
 	rec, _ := l.svc.deps.Store.ReadAt(RecordKey{WorkspaceID: "studio", Link: "night"})
-	// Refused before the walk, or (if the worker read the link before the swap
-	// was visible) after it and before the model: never a report.
-	if rec.State != StateFailed || rec.Map != nil || rec.Turn != nil ||
-		(!strings.Contains(rec.Failure, "Nothing was scanned") && !strings.Contains(rec.Failure, "No look was sent to the model")) {
+	// Refused before the walk: never a report.
+	if rec.LinkWitness != directoryid.Witness(old) || rec.State != StateFailed || rec.Map != nil || rec.Turn != nil ||
+		rec.Failure != "The folder or the lead agent changed. Nothing was scanned." {
 		t.Fatalf("replaced folder was walked: %+v", rec)
 	}
 	view, _ := l.svc.ViewAt(t.Context(), "me", rec.Key())
