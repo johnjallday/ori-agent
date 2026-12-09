@@ -502,7 +502,7 @@ test('launcher cues are textual, bounded, and derived only from canonical states
     'Today ready'
   );
   assert.equal(personalAssistantLauncherCue({ state: 'paused' }, { state: 'active' }), 'Paused');
-  assert.equal(personalAssistantLauncherCue({ state: 'needs_hq' }, null), 'Build HQ');
+  assert.equal(personalAssistantLauncherCue({ state: 'needs_hq' }, null), '');
   assert.equal(
     personalAssistantLauncherCue({ state: 'active' }, { state: 'partial' }),
     'Sources unavailable'
@@ -538,6 +538,7 @@ test('only routine progress cues may rest on the compact Home launcher', () => {
     'Loading Today': 'info',
     'Today ready': 'info',
     Paused: 'action',
+    '': '',
     'Build HQ': 'action',
     'Repair needed': 'action',
     'Sources unavailable': 'action',

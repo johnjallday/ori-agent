@@ -669,6 +669,9 @@ export function submitReviewedHQ(
       focusOwned,
       route: window.location.pathname + window.location.search
     });
+  // Setup can step the drawer aside before the server reports provisioning.
+  // The resting launcher must not offer the plan that is already being built.
+  window.PersonalAssistantPanel?.setHQBuilding?.(true);
   hqFlight = (async () => {
     let result = {};
     let code = '';
@@ -700,6 +703,7 @@ export function submitReviewedHQ(
     return observed;
   })().finally(() => {
     hqFlight = null;
+    window.PersonalAssistantPanel?.setHQBuilding?.(false);
   });
   return hqFlight;
 }

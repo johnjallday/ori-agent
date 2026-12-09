@@ -444,7 +444,8 @@
   #personalAssistantLauncher {
     padding: 5px;
   }
-  #personalAssistantLauncher .personal-assistant-launcher__copy {
+  #personalAssistantLauncher:not(:has(.personal-assistant-launcher__plan:not([hidden])))
+    .personal-assistant-launcher__copy {
     position: absolute;
     width: 1px;
     height: 1px;
