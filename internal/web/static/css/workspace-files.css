@@ -400,6 +400,11 @@
   grid-column: 1/-1;
   min-width: 0;
 }
+/* A folder proposal is reviewed beside its card in the lead's chat drawer:
+   the pane gives up the width the open drawer covers (set from script). */
+.wf-proposal {
+  margin-inline-end: var(--wf-chat-inset, 0px);
+}
 .wf-split-head,
 .wf-split-guide,
 .wf-split-result {

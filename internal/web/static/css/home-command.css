@@ -6017,6 +6017,99 @@ button.folder-agent-card__hire-face:focus-visible {
   margin: 0;
 }
 
+/* A Files folder proposal in the lead's thread: the same draft as Files'
+   Split view, under the proposal's newest message. No move control. */
+.folder-proposal-card {
+  display: grid;
+  gap: 8px;
+  max-width: 92%;
+  margin: -0.35rem 0 0.75rem;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--hc-line-bright, var(--cozy-line-strong));
+  border-radius: 10px;
+  background: var(--hc-panel, var(--cozy-paper));
+  color: var(--hc-ink, var(--cozy-ink));
+  overflow-wrap: anywhere;
+}
+
+.folder-proposal-body {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.folder-proposal-body p {
+  margin: 0;
+}
+
+.folder-proposal-kicker {
+  color: var(--hc-muted, var(--cozy-muted));
+  font-size: 0.75rem;
+  letter-spacing: 0.02em;
+}
+
+.folder-proposal-status {
+  font-weight: 600;
+}
+
+.folder-proposal-counts {
+  font-size: 0.85rem;
+}
+
+.folder-proposal-groups,
+.folder-proposal-outcome {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+
+.folder-proposal-group {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 6px;
+  align-items: baseline;
+}
+
+.folder-proposal-group small {
+  color: var(--hc-muted, var(--cozy-muted));
+}
+
+.folder-proposal-files {
+  grid-column: 1 / -1;
+  color: var(--hc-muted, var(--cozy-muted));
+}
+
+.folder-proposal-note,
+.folder-proposal-error {
+  font-size: 0.8rem;
+  color: var(--hc-muted, var(--cozy-muted));
+}
+
+.folder-proposal-error:empty {
+  display: none;
+}
+
+.folder-proposal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.folder-proposal-reply {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+  align-items: center;
+}
+
+.folder-proposal-reply .folder-proposal-error {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
 /* A completed music setup in the drawer: the receipt and the follow-up are
    separate cards in one stack, so the receipt reads as done and the follow-up
    as the one thing to answer. Scoped to the chat presentation; the Map's

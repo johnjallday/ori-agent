@@ -81,7 +81,7 @@ func TestFolderSuggestionSkillUsesWorkspaceLeadOnLocalChatProviders(t *testing.T
 				p = llm.NewMLXLMProvider(config)
 			}
 			b.llmFactory.Register(provider, p)
-			answer, err := b.suggestDownloadFolders(t.Context(), id, brandSelection)
+			answer, err := b.suggestDownloadFolders(t.Context(), id, "Avery", brandSelection)
 			if err != nil || answer.Lead != "Avery" || answer.Choices["plan.pdf"] != "Brand" || calls.Load() != 1 {
 				t.Fatalf("%+v, %v (%d calls)", answer, err, calls.Load())
 			}
@@ -116,7 +116,7 @@ func TestFolderSuggestionSkillDistinguishesNoDecisionFromStay(t *testing.T) {
 		b, id := suggestionLead(t, "custom-local", "not-catalogued")
 		p := &suggestionTextProvider{response: llm.ChatResponse{Content: tc.text}}
 		b.llmFactory.Register("custom-local", p)
-		a, err := b.suggestDownloadFolders(t.Context(), id, brandSelection)
+		a, err := b.suggestDownloadFolders(t.Context(), id, "Avery", brandSelection)
 		if (tc.valid && (err != nil || len(a.Choices) != 1 || a.Choices["plan.pdf"] != "")) || (!tc.valid && !errors.Is(err, workspace.ErrFolderSuggestionReply)) {
 			t.Fatalf("%q: got %+v, %v", tc.text, a, err)
 		}
@@ -126,13 +126,36 @@ func TestFolderSuggestionSkillDistinguishesNoDecisionFromStay(t *testing.T) {
 	}
 }
 
+// A reply to the proposal is one more names-only turn: the same selection,
+// the current draft and the person's words, without the conversation, the
+// lead's own instructions or tools.
+func TestFolderSuggestionRevisionSendsOnlyTheDraftAndTheReply(t *testing.T) {
+	b, id := suggestionLead(t, "custom-local", "m")
+	p := &suggestionTextProvider{response: llm.ChatResponse{Content: `{"plan.pdf":""}`}}
+	b.llmFactory.Register("custom-local", p)
+	revision := brandSelection
+	revision.Current = map[string]string{"plan.pdf": "Brand"}
+	revision.Instruction = "Only use existing folders"
+	if _, err := b.suggestDownloadFolders(t.Context(), id, "Avery", revision); err != nil {
+		t.Fatal(err)
+	}
+	req := p.requests[0]
+	want := `{"files":[{"name":"plan.pdf","type":".pdf"}],"existing_folders":["Brand"],"current_proposal":{"plan.pdf":"Brand"},"instruction":"Only use existing folders"}`
+	if len(req.Messages) != 1 || req.Messages[0].Content != want || req.SystemPrompt != folderSuggestionSkill || len(req.Tools) != 0 || strings.Contains(req.SystemPrompt, "private agent instructions") {
+		t.Fatalf("revision turn: %+v", req)
+	}
+	if !strings.Contains(folderSuggestionSkill, "current_proposal") || !strings.Contains(folderSuggestionSkill, "Only use existing folders") {
+		t.Fatal("the skill does not explain a revision")
+	}
+}
+
 func TestFolderSuggestionSkillNeverStartsAnOrdinaryCLISession(t *testing.T) {
 	// Claude Code has no tool-free posture; a Codex provider whose CLI cannot
 	// take the isolated posture reports no isolated chat at all.
 	for _, p := range []llm.Provider{&llm.CodexProvider{}, &llm.ClaudeCodeProvider{}} {
 		b, id := suggestionLead(t, p.Name(), "my-model")
 		b.llmFactory.Register(p.Name(), p)
-		answer, err := b.suggestDownloadFolders(t.Context(), id, brandSelection)
+		answer, err := b.suggestDownloadFolders(t.Context(), id, "Avery", brandSelection)
 		if !errors.Is(err, workspace.ErrFolderSuggestionUnsupported) || answer.Provider == "" || answer.Lead != "Avery" || answer.Choices != nil {
 			t.Fatalf("%s: %+v, %v", p.Name(), answer, err)
 		}
@@ -165,7 +188,7 @@ func TestFolderSuggestionSkillAcceptsCodexOnlyOnTheNamesOnlyPromise(t *testing.T
 	b, id := suggestionLeadWith(t, types.Settings{Provider: "codex", Model: "gpt-6-luna", ReasoningEffort: "low"})
 	p := &isolatedCLIProvider{content: `{"plan.pdf":"Brand"}`}
 	b.llmFactory.Register("codex", p)
-	answer, err := b.suggestDownloadFolders(t.Context(), id, brandSelection)
+	answer, err := b.suggestDownloadFolders(t.Context(), id, "Avery", brandSelection)
 	if err != nil || answer.Provider != "Codex" || answer.Choices["plan.pdf"] != "Brand" {
 		t.Fatalf("%+v, %v", answer, err)
 	}
@@ -183,7 +206,7 @@ func TestFolderSuggestionSkillAcceptsCodexOnlyOnTheNamesOnlyPromise(t *testing.T
 	b, id = suggestionLeadWith(t, types.Settings{Provider: "codex", Model: "gpt-6-luna", MaxOutputTokens: 500})
 	p = &isolatedCLIProvider{content: `{"plan.pdf":"Brand"}`}
 	b.llmFactory.Register("codex", p)
-	if answer, err := b.suggestDownloadFolders(t.Context(), id, brandSelection); !errors.Is(err, workspace.ErrFolderSuggestionCap) || answer.Choices != nil || len(p.requests) != 0 {
+	if answer, err := b.suggestDownloadFolders(t.Context(), id, "Avery", brandSelection); !errors.Is(err, workspace.ErrFolderSuggestionCap) || answer.Choices != nil || len(p.requests) != 0 {
 		t.Fatalf("capped lead: %+v, %v, %d calls", answer, err, len(p.requests))
 	}
 
@@ -191,7 +214,7 @@ func TestFolderSuggestionSkillAcceptsCodexOnlyOnTheNamesOnlyPromise(t *testing.T
 	b, id = suggestionLead(t, "codex", "gpt-6-luna")
 	p = &isolatedCLIProvider{err: fmt.Errorf("%w: %w", llm.ErrIsolationUnsupported, llm.ErrCodexUserInstructions)}
 	b.llmFactory.Register("codex", p)
-	if _, err := b.suggestDownloadFolders(t.Context(), id, brandSelection); !errors.Is(err, workspace.ErrFolderSuggestionUserInstructions) {
+	if _, err := b.suggestDownloadFolders(t.Context(), id, "Avery", brandSelection); !errors.Is(err, workspace.ErrFolderSuggestionUserInstructions) {
 		t.Fatalf("global instructions: %v", err)
 	}
 
@@ -199,7 +222,7 @@ func TestFolderSuggestionSkillAcceptsCodexOnlyOnTheNamesOnlyPromise(t *testing.T
 	b, id = suggestionLead(t, "claude_code", "my-model")
 	p = &isolatedCLIProvider{content: `{"plan.pdf":"Brand"}`}
 	b.llmFactory.Register("claude_code", p)
-	if _, err := b.suggestDownloadFolders(t.Context(), id, brandSelection); !errors.Is(err, workspace.ErrFolderSuggestionUnsupported) || len(p.requests) != 0 {
+	if _, err := b.suggestDownloadFolders(t.Context(), id, "Avery", brandSelection); !errors.Is(err, workspace.ErrFolderSuggestionUnsupported) || len(p.requests) != 0 {
 		t.Fatalf("another CLI: %v, %d calls", err, len(p.requests))
 	}
 }

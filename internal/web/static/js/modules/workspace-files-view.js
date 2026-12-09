@@ -1145,7 +1145,9 @@ export class WorkspaceFilesView {
       !event.target.closest?.('dialog, [role="menu"]')
     ) {
       event.preventDefault();
-      this.split.close();
+      // Escape is the pane's Cancel: a folder proposal ends for both views.
+      if (this.split.dismiss) this.split.dismiss();
+      else this.split.close();
       return;
     }
     if (event.key !== 'Escape' || !treeColumns(this.marks) || !this.showPreview) return;
@@ -2330,6 +2332,49 @@ export class WorkspaceFilesView {
     this.split = mountFolderProposal(this, root, rows, trigger);
   }
 
+  // The chat card's "Review in Files": Split view on a proposal Files asked
+  // for before, after a reload or with the pane closed. Nothing is sent. The
+  // link's listing may still be loading when Files opens for it.
+  reviewProposal(proposal, attempt = 0) {
+    if (!proposal || !this.controller) return;
+    if (this.split?.proposalId?.() === proposal.id) {
+      this.host.querySelector('.wf-proposal h2')?.focus();
+      return;
+    }
+    const status = this.host.querySelector('.wf-trash-status');
+    if (this.split || this.trashing) {
+      if (status) status.textContent = 'Finish the open Split view first.';
+      return;
+    }
+    const root = this.splitRoots().find(
+      r => r.workspaceId === proposal.workspace_id && r.meta.dirId === proposal.dir_id
+    );
+    if (!root) {
+      if (attempt < 20) setTimeout(() => this.reviewProposal(proposal, attempt + 1), 150);
+      else if (status)
+        status.textContent = 'Linked folder unavailable. Refresh Files and select it again.';
+      return;
+    }
+    const rows = proposal.paths.map(
+      (path, i) =>
+        this.rows.find(
+          r =>
+            r.kind === 'linkedFile' &&
+            movePlace(r).workspaceId === proposal.workspace_id &&
+            movePlace(r).dirId === proposal.dir_id &&
+            movePlace(r).path === path
+        ) || {
+          id: `proposal:${proposal.id}:${i}`,
+          kind: 'linkedFile',
+          label: proposal.files[i],
+          workspaceId: proposal.workspace_id,
+          meta: { path, dirId: proposal.dir_id }
+        }
+    );
+    this.watchLink(root.workspaceId);
+    this.split = mountFolderProposal(this, root, rows, null, proposal);
+  }
+
   async moveItems(rows, dropped = null) {
     const controller = this.controller;
     if (!controller || this.trashing || !rows.length) return;
@@ -2430,6 +2475,7 @@ export class WorkspaceFilesView {
         this.paintUndoLine();
       }
     }
+    return answer;
   }
 
   // After a move or its Undo every listing in the linked folder and every

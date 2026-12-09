@@ -1,0 +1,903 @@
+package workspace
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"path"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/johnjallday/ori-agent/internal/directoryid"
+)
+
+// A folder proposal is one Files request for folder suggestions, shown in two
+// views: Files' Split view and a card in the workspace lead's conversation.
+// Both read the same draft here; neither sends the request again. The lead,
+// the conversation and the Downloads link are fixed when Files asks, so an
+// answer lands in that conversation whichever chat is open by then.
+//
+// Move permissions never leave the server once the proposal holds them: the
+// page sees names, relative paths and counts, the conversation names and
+// counts. Only Files' Move applies a proposal, through applyDownloads.
+
+const (
+	proposalAsking      = "asking"
+	proposalReady       = "ready"       // the lead answered: move some, or leave all
+	proposalUnavailable = "unavailable" // no answer came back; manual choices still work
+	proposalRevising    = "revising"
+	proposalApplying    = "applying"
+	proposalCompleted   = "completed"
+	proposalCancelled   = "cancelled"
+	proposalExpired     = "expired"
+)
+
+const (
+	// folderProposalTTL bounds the destination selections a proposal holds
+	// server-side. Originals are proved again at Apply with Files' own fresh
+	// selections.
+	folderProposalTTL          = 30 * time.Minute
+	folderProposalTurnTimeout  = 60 * time.Second
+	folderProposalInstructMax  = 500
+	folderProposalChatTimeout  = 5 * time.Second
+	folderProposalKeepFinished = 2 * time.Hour
+)
+
+// FolderProposalChat posts a proposal's turns into the lead's conversation in
+// the workspace. Post appends one host-authored message (role "user" or
+// "assistant") to sessionID when that is still the lead's conversation there,
+// else to the one the drawer opens for the lead, else to a new one, and says
+// where it went.
+type FolderProposalChat interface {
+	Post(ctx context.Context, workspaceID, lead, sessionID, role, content string) (boundSessionID, messageID string, err error)
+}
+
+func (h *HTTPHandler) SetFolderProposalChat(chat FolderProposalChat) { h.proposalChat = chat }
+
+type proposalFolderView struct {
+	Name     string `json:"name"`
+	Existing bool   `json:"existing"`
+}
+
+type proposalOutcomeFile struct {
+	Name    string `json:"name"`
+	Result  string `json:"result"`
+	Message string `json:"message,omitempty"`
+}
+
+type proposalOutcome struct {
+	Moved   int                   `json:"moved"`
+	Stayed  int                   `json:"stayed"`
+	Message string                `json:"message,omitempty"`
+	Files   []proposalOutcomeFile `json:"files"`
+}
+
+// folderProposalView is what both views read.
+type folderProposalView struct {
+	ID          string               `json:"id"`
+	WorkspaceID string               `json:"workspace_id"`
+	DirID       string               `json:"dir_id"`
+	Source      string               `json:"source"`
+	Lead        string               `json:"lead,omitempty"`
+	SessionID   string               `json:"session_id,omitempty"`
+	MessageID   string               `json:"message_id,omitempty"`
+	State       string               `json:"state"`
+	Revision    int                  `json:"revision"`
+	Files       []string             `json:"files"`
+	Paths       []string             `json:"paths"`
+	Folders     []proposalFolderView `json:"folders"`
+	Choices     []string             `json:"choices"`
+	Advice      string               `json:"advice,omitempty"`
+	Notice      string               `json:"notice,omitempty"`
+	Rejected    int                  `json:"rejected,omitempty"`
+	Late        bool                 `json:"late,omitempty"`
+	Instruction string               `json:"instruction,omitempty"`
+	Moves       int                  `json:"moves"`
+	Stays       int                  `json:"stays"`
+	Outcome     *proposalOutcome     `json:"outcome,omitempty"`
+	ExpiresAt   time.Time            `json:"expires_at"`
+}
+
+type folderProposalRecord struct {
+	view           folderProposalView
+	ref            DirectoryReference
+	requestID      string
+	applyRequestID string
+	parent         string
+	selections     []string // originals' selections as Files gave them
+	// mint makes the parent's and the existing folders' selections for a
+	// Move from the identities the proposal's listing observed.
+	mint    func(expiry int64) (parentSelection string, folders []suggestedFolder)
+	input   FolderSuggestionInput
+	cancel  context.CancelFunc
+	call    int // ticket of the newest model call
+	updated time.Time
+}
+
+type folderProposals struct {
+	mu        sync.Mutex
+	byID      map[string]*folderProposalRecord
+	byRequest map[string]string
+}
+
+func newFolderProposals() *folderProposals {
+	return &folderProposals{byID: map[string]*folderProposalRecord{}, byRequest: map[string]string{}}
+}
+
+// snapshot returns the view with derived fields, under the store lock.
+func (rec *folderProposalRecord) snapshot(now time.Time) folderProposalView {
+	if live(rec.view.State) && now.After(rec.view.ExpiresAt) {
+		rec.stop()
+		rec.view.State = proposalExpired
+	}
+	v := rec.view
+	v.Files = append([]string(nil), v.Files...)
+	v.Paths = append([]string(nil), v.Paths...)
+	v.Folders = append([]proposalFolderView(nil), v.Folders...)
+	v.Choices = append([]string(nil), v.Choices...)
+	v.Moves, v.Stays = 0, 0
+	for _, c := range v.Choices {
+		if c == "" {
+			v.Stays++
+		} else {
+			v.Moves++
+		}
+	}
+	return v
+}
+
+func (rec *folderProposalRecord) stop() {
+	if rec.cancel != nil {
+		rec.cancel()
+		rec.cancel = nil
+	}
+}
+
+// live is a state Files can still edit or apply.
+func live(state string) bool {
+	switch state {
+	case proposalAsking, proposalReady, proposalUnavailable, proposalRevising, proposalApplying:
+		return true
+	}
+	return false
+}
+
+func (s *folderProposals) prune(now time.Time) {
+	for id, rec := range s.byID {
+		if now.Sub(rec.updated) > folderProposalKeepFinished && (!live(rec.view.State) || now.After(rec.view.ExpiresAt)) {
+			rec.stop()
+			delete(s.byID, id)
+			delete(s.byRequest, rec.ref.WorkspaceID+"\x00"+rec.requestID)
+		}
+	}
+}
+
+// --- Creating: Files' "Suggest folders…" --------------------------------
+
+func (h *HTTPHandler) SuggestLinkedFolders(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		RequestID string               `json:"request_id"`
+		SessionID string               `json:"session_id"`
+		Items     []linkedMoveBodyItem `json:"items"`
+	}
+	ref, err := h.suggestionRequest(w, r, &body)
+	if err != nil {
+		writeMoveRefusal(w, err)
+		return
+	}
+	if body.RequestID == "" || len(body.RequestID) > 128 || strings.TrimSpace(body.RequestID) != body.RequestID || len(body.SessionID) > 128 {
+		writeMoveRefusal(w, refuse(http.StatusBadRequest, "Name the request."))
+		return
+	}
+	view, err := h.createProposal(r.Context(), ref, body.RequestID, strings.TrimSpace(body.SessionID), body.Items)
+	if err != nil {
+		writeMoveRefusal(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
+}
+
+func (h *HTTPHandler) createProposal(ctx context.Context, ref DirectoryReference, requestID, sessionID string, items []linkedMoveBodyItem) (folderProposalView, error) {
+	now := time.Now()
+	key := ref.WorkspaceID + "\x00" + requestID
+	h.proposals.mu.Lock()
+	h.proposals.prune(now)
+	if id, ok := h.proposals.byRequest[key]; ok {
+		rec := h.proposals.byID[id]
+		view := rec.snapshot(now)
+		h.proposals.mu.Unlock()
+		if rec.ref != ref {
+			return folderProposalView{}, errSuggestionStale
+		}
+		return view, nil
+	}
+	h.proposals.mu.Unlock()
+
+	rec, err := h.draftProposal(ref, items, now)
+	if err != nil {
+		return folderProposalView{}, err
+	}
+	rec.requestID = requestID
+	rec.view.ID = uuid.NewString()
+	if ws, err := h.store.Get(ref.WorkspaceID); err == nil && ws != nil {
+		rec.view.Lead = ws.EntryAgentName()
+	}
+	if rec.view.Lead == "" || h.folderSuggester == nil {
+		rec.view.State = proposalUnavailable
+		rec.view.Notice = suggestionNotice(FolderSuggestionAnswer{Lead: rec.view.Lead}, ErrFolderSuggestionsUnavailable)
+	}
+
+	h.proposals.mu.Lock()
+	if id, ok := h.proposals.byRequest[key]; ok { // a concurrent repeat won
+		view := h.proposals.byID[id].snapshot(now)
+		h.proposals.mu.Unlock()
+		return view, nil
+	}
+	h.proposals.byID[rec.view.ID] = rec
+	h.proposals.byRequest[key] = rec.view.ID
+	h.proposals.mu.Unlock()
+
+	if rec.view.State == proposalAsking {
+		h.postProposal(ctx, rec.view.ID, sessionID, "user", requestText(len(rec.view.Files), ref.Name))
+	}
+	h.proposals.mu.Lock()
+	if rec.view.State == proposalAsking {
+		h.askLead(rec, rec.input)
+	}
+	view := rec.snapshot(time.Now())
+	h.proposals.mu.Unlock()
+	return view, nil
+}
+
+// draftProposal checks the selection the way Files' moves do and lists the
+// folders a suggestion may name. It sends nothing to a model.
+func (h *HTTPHandler) draftProposal(ref DirectoryReference, items []linkedMoveBodyItem, now time.Time) (*folderProposalRecord, error) {
+	parent, err := selectionParent(items)
+	if err != nil {
+		return nil, err
+	}
+	root, id, err := openLinkedRoot(ref.Path)
+	if err != nil {
+		return nil, errSuggestionStale
+	}
+	defer func() { _ = root.Close() }()
+	dir, release, err := openLinkedFolder(root, parent)
+	if err != nil {
+		return nil, errSuggestionStale
+	}
+	defer release()
+	info, err := dir.Stat(".")
+	if err != nil || !h.validMutationFolder(filepath.Join(ref.Path, filepath.FromSlash(parent))) {
+		return nil, errSuggestionStale
+	}
+	witness := directoryid.Witness(info)
+	rec := &folderProposalRecord{ref: ref, parent: parent, updated: now, input: FolderSuggestionInput{Folders: []string{}}}
+	rec.view = folderProposalView{
+		WorkspaceID: ref.WorkspaceID, DirID: ref.ID, Source: ref.Name, State: proposalAsking,
+		Files: []string{}, Paths: []string{}, Folders: []proposalFolderView{}, Choices: make([]string, len(items)),
+		ExpiresAt: now.Add(folderProposalTTL),
+	}
+	for _, item := range items {
+		expires, valid := linkedExpiry(item.Selection, now)
+		checked, ok := h.checkMoveItem(ref, root, id, item.Path, item.Selection, expires)
+		if !valid || !ok || checked.folder {
+			return nil, errSuggestionStale
+		}
+		rec.input.Files = append(rec.input.Files, FolderSuggestionFile{checked.name, strings.ToLower(path.Ext(checked.name))})
+		rec.view.Files = append(rec.view.Files, checked.name)
+		rec.view.Paths = append(rec.view.Paths, item.Path)
+		rec.selections = append(rec.selections, item.Selection)
+	}
+	listing, err := ListWitnessedPage(ref.Path, parent, id, witness)
+	if err != nil {
+		return nil, errSuggestionStale
+	}
+	probe := now.Add(linkedSelectionTTL).Unix()
+	var folders []DirectoryEntry
+	for _, entry := range listing.Entries {
+		if !entry.folderVerified || !h.validMutationFolder(filepath.Join(ref.Path, filepath.FromSlash(entry.RelativePath))) {
+			continue
+		}
+		if h.linkedActions(ref, id, entry, probe).DestinationSelection == "" {
+			continue
+		}
+		folders = append(folders, entry)
+		rec.view.Folders = append(rec.view.Folders, proposalFolderView{Name: entry.Name, Existing: true})
+		rec.input.Folders = append(rec.input.Folders, entry.Name)
+	}
+	// Destinations are proved at Move by the identities seen now: the
+	// selections are minted then, for the usual few minutes, from what this
+	// listing observed, so a folder replaced since is still refused.
+	rec.mint = func(expiry int64) (string, []suggestedFolder) {
+		out := make([]suggestedFolder, 0, len(folders))
+		for _, entry := range folders {
+			out = append(out, suggestedFolder{entry.Name, h.linkedActions(ref, id, entry, expiry).DestinationSelection})
+		}
+		return h.destinationSelection(ref, id, parent, witness, expiry), out
+	}
+	return rec, nil
+}
+
+// --- The lead's turns --------------------------------------------------
+
+// askLead starts one model call for the record; the store lock is held. The
+// call is bound to the record's lead and is detached from the request that
+// started it, so leaving either view does not lose or repeat it.
+func (h *HTTPHandler) askLead(rec *folderProposalRecord, input FolderSuggestionInput) {
+	rec.stop()
+	rec.call++
+	id, ticket, base, lead, workspaceID := rec.view.ID, rec.call, rec.view.Revision, rec.view.Lead, rec.ref.WorkspaceID
+	turn, cancel := context.WithTimeout(context.Background(), folderProposalTurnTimeout)
+	rec.cancel = cancel
+	ask := h.folderSuggester
+	go func() {
+		defer cancel()
+		answer, err := ask(turn, workspaceID, lead, input)
+		h.finishTurn(id, ticket, base, answer, err)
+	}()
+}
+
+func (h *HTTPHandler) finishTurn(id string, ticket, base int, answer FolderSuggestionAnswer, err error) {
+	h.proposals.mu.Lock()
+	rec := h.proposals.byID[id]
+	if rec == nil || rec.call != ticket || (rec.view.State != proposalAsking && rec.view.State != proposalRevising) {
+		h.proposals.mu.Unlock()
+		return
+	}
+	rec.cancel = nil
+	revising := rec.view.State == proposalRevising
+	lead := rec.view.Lead
+	var message string
+	switch {
+	case revising && rec.view.Revision != base:
+		// The person changed the draft in Files while the lead was revising:
+		// their edits stand.
+		rec.view.State, rec.view.Late, rec.view.Notice = proposalReady, true, ""
+		message = "My revision came back after you changed the proposal in Files, so I kept your changes."
+	case err != nil || answer.Choices == nil:
+		notice := suggestionNotice(FolderSuggestionAnswer{Lead: lead, Provider: answer.Provider}, err)
+		if revising {
+			rec.view.State, rec.view.Notice = proposalReady, notice+" Your current proposal is unchanged."
+			message = "I couldn’t revise the proposal. " + rec.view.Notice
+		} else {
+			rec.view.State, rec.view.Notice = proposalUnavailable, notice
+			message = "I couldn’t suggest folders. " + notice + " The selection is still in Files, where you can choose folders yourself."
+		}
+	default:
+		rec.view.Choices, rec.view.Rejected = h.resolveChoices(rec, answer.Choices)
+		rec.view.State, rec.view.Notice, rec.view.Late = proposalReady, "", false
+		rec.view.Advice = "stay"
+		for _, c := range rec.view.Choices {
+			if c != "" {
+				rec.view.Advice = "move"
+			}
+		}
+		if revising {
+			rec.view.Revision++
+		}
+		message = proposalSummary(rec, revising)
+	}
+	rec.updated = time.Now()
+	sessionID := rec.view.SessionID
+	h.proposals.mu.Unlock()
+	if sessionID != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), folderProposalChatTimeout)
+		defer cancel()
+		h.postProposal(ctx, id, sessionID, "assistant", message)
+	}
+}
+
+// resolveChoices turns the lead's folder names into destinations Files can
+// prove: an existing folder by its selection, a new one by a single free name
+// directly inside the selection's folder. Anything else stays.
+func (h *HTTPHandler) resolveChoices(rec *folderProposalRecord, raw map[string]string) ([]string, int) {
+	choices := make([]string, len(rec.view.Files))
+	rejected := 0
+	byName := map[string]string{}
+	for _, f := range rec.view.Folders {
+		byName[strings.ToLower(f.Name)] = f.Name
+	}
+	root, _, err := openLinkedRoot(rec.ref.Path)
+	if err == nil {
+		defer func() { _ = root.Close() }()
+	}
+	plan := &linkedMovePlan{ref: rec.ref, dest: rec.parent}
+	for i, file := range rec.input.Files {
+		name := strings.TrimSpace(raw[file.Name])
+		if name == "" {
+			continue
+		}
+		existing, ok := byName[strings.ToLower(name)]
+		if !ok {
+			if err != nil {
+				rejected++
+				continue
+			}
+			fresh, checkErr := h.checkNewFolder(plan, root, name)
+			if checkErr != nil {
+				rejected++
+				continue
+			}
+			existing = fresh
+			byName[strings.ToLower(fresh)] = fresh
+			rec.view.Folders = append(rec.view.Folders, proposalFolderView{Name: fresh})
+		}
+		choices[i] = existing
+	}
+	return choices, rejected
+}
+
+// postProposal appends one message to the proposal's conversation and moves
+// the card under it. Posting is bounded and best effort: the proposal works
+// in Files without its card.
+func (h *HTTPHandler) postProposal(ctx context.Context, id, sessionID, role, content string) {
+	if h.proposalChat == nil {
+		return
+	}
+	h.proposals.mu.Lock()
+	rec := h.proposals.byID[id]
+	if rec == nil {
+		h.proposals.mu.Unlock()
+		return
+	}
+	workspaceID, lead := rec.ref.WorkspaceID, rec.view.Lead
+	if rec.view.SessionID != "" {
+		sessionID = rec.view.SessionID
+	}
+	h.proposals.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), folderProposalChatTimeout)
+	defer cancel()
+	bound, messageID, err := h.proposalChat.Post(ctx, workspaceID, lead, sessionID, role, content)
+	if err != nil || bound == "" || messageID == "" {
+		return
+	}
+	h.proposals.mu.Lock()
+	defer h.proposals.mu.Unlock()
+	if rec.view.SessionID == "" || rec.view.SessionID == bound {
+		rec.view.SessionID, rec.view.MessageID = bound, messageID
+		rec.updated = time.Now()
+	}
+}
+
+// --- Reading ------------------------------------------------------------
+
+func (h *HTTPHandler) proposalFor(r *http.Request) (*folderProposalRecord, error) {
+	h.proposals.mu.Lock()
+	defer h.proposals.mu.Unlock()
+	rec := h.proposals.byID[r.PathValue("proposalID")]
+	if rec == nil || rec.ref.WorkspaceID != r.PathValue("workspaceID") || rec.ref.ID != r.PathValue("dirId") {
+		return nil, refuse(http.StatusNotFound, "This proposal is no longer available. Select the files again in Files.")
+	}
+	return rec, nil
+}
+
+// localProposalRead admits the page's own reads. A same-origin GET carries no
+// Origin header, so the exact-origin check is kept for the actions; a read
+// still has to come from this Mac and from the same site.
+func localProposalRead(r *http.Request) bool {
+	site := r.Header.Get("Sec-Fetch-Site")
+	return linkedOpenLocal(r) && (site == "" || site == "same-origin")
+}
+
+func (h *HTTPHandler) GetFolderProposal(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !localProposalRead(r) {
+		writeMoveRefusal(w, refuse(http.StatusForbidden, "Use Files on the local Mac for this action."))
+		return
+	}
+	rec, err := h.proposalFor(r)
+	if err != nil {
+		writeMoveRefusal(w, err)
+		return
+	}
+	h.proposals.mu.Lock()
+	view := rec.snapshot(time.Now())
+	h.proposals.mu.Unlock()
+	writeJSON(w, http.StatusOK, view)
+}
+
+// ListFolderProposals is the drawer's read: the proposals whose card belongs
+// in one conversation of the workspace.
+func (h *HTTPHandler) ListFolderProposals(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !localProposalRead(r) {
+		writeMoveRefusal(w, refuse(http.StatusForbidden, "Use Files on the local Mac for this action."))
+		return
+	}
+	workspaceID, sessionID := r.PathValue("workspaceID"), strings.TrimSpace(r.URL.Query().Get("session_id"))
+	out := []folderProposalView{}
+	if sessionID != "" {
+		now := time.Now()
+		h.proposals.mu.Lock()
+		for _, rec := range h.proposals.byID {
+			if rec.ref.WorkspaceID == workspaceID && rec.view.SessionID == sessionID {
+				out = append(out, rec.snapshot(now))
+			}
+		}
+		h.proposals.mu.Unlock()
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"proposals": out})
+}
+
+// proposalBody decodes a small JSON body for a proposal action.
+func proposalBody(w http.ResponseWriter, r *http.Request, body any) error {
+	w.Header().Set("Cache-Control", "no-store")
+	if !ExactLocalOrigin(r) {
+		return refuse(http.StatusForbidden, "Use Files on the local Mac for this action.")
+	}
+	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
+	d.DisallowUnknownFields()
+	if d.Decode(body) != nil || d.Decode(new(any)) != io.EOF {
+		return refuse(http.StatusBadRequest, "Send the proposal's revision.")
+	}
+	return nil
+}
+
+// proposalConflict answers with the current draft so the view can redraw.
+func proposalConflict(w http.ResponseWriter, view folderProposalView, message string) {
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusConflict, map[string]any{"error": message, "proposal": view})
+}
+
+// --- Editing in Files ---------------------------------------------------
+
+func (h *HTTPHandler) EditFolderProposal(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Revision int      `json:"revision"`
+		Choices  []string `json:"choices"`
+	}
+	if err := proposalBody(w, r, &body); err != nil {
+		writeMoveRefusal(w, err)
+		return
+	}
+	rec, err := h.proposalFor(r)
+	if err != nil {
+		writeMoveRefusal(w, err)
+		return
+	}
+	h.proposals.mu.Lock()
+	defer h.proposals.mu.Unlock()
+	view := rec.snapshot(time.Now())
+	if !live(view.State) || view.State == proposalAsking || view.State == proposalApplying {
+		proposalConflict(w, view, "This proposal can’t be changed now.")
+		return
+	}
+	if body.Revision != view.Revision {
+		proposalConflict(w, view, "The proposal changed. Review it again.")
+		return
+	}
+	known := map[string]bool{"": true}
+	for _, f := range view.Folders {
+		known[f.Name] = true
+	}
+	if len(body.Choices) != len(view.Choices) {
+		writeMoveRefusal(w, refuse(http.StatusBadRequest, "Choose a destination for each selected file."))
+		return
+	}
+	for _, c := range body.Choices {
+		if !known[c] {
+			writeMoveRefusal(w, refuse(http.StatusBadRequest, "Choose one of the listed folders."))
+			return
+		}
+	}
+	rec.view.Choices = append([]string(nil), body.Choices...)
+	rec.view.Revision++
+	rec.updated = time.Now()
+	writeJSON(w, http.StatusOK, rec.snapshot(time.Now()))
+}
+
+// --- Revising from the conversation --------------------------------------
+
+func (h *HTTPHandler) ReviseFolderProposal(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Revision    int    `json:"revision"`
+		Instruction string `json:"instruction"`
+	}
+	if err := proposalBody(w, r, &body); err != nil {
+		writeMoveRefusal(w, err)
+		return
+	}
+	instruction := strings.TrimSpace(body.Instruction)
+	if instruction == "" || utf8.RuneCountInString(instruction) > folderProposalInstructMax || strings.ContainsRune(instruction, 0) {
+		writeMoveRefusal(w, refuse(http.StatusBadRequest, fmt.Sprintf("Write a short reply (up to %d characters).", folderProposalInstructMax)))
+		return
+	}
+	rec, err := h.proposalFor(r)
+	if err != nil {
+		writeMoveRefusal(w, err)
+		return
+	}
+	h.proposals.mu.Lock()
+	view := rec.snapshot(time.Now())
+	if view.State != proposalReady || h.folderSuggester == nil {
+		h.proposals.mu.Unlock()
+		proposalConflict(w, view, "Wait for the current answer, or select the files again.")
+		return
+	}
+	if body.Revision != view.Revision {
+		h.proposals.mu.Unlock()
+		proposalConflict(w, view, "The proposal changed. Review it again.")
+		return
+	}
+	input := rec.input
+	input.Current = map[string]string{}
+	for i, file := range rec.input.Files {
+		input.Current[file.Name] = view.Choices[i]
+	}
+	input.Instruction = instruction
+	rec.view.State, rec.view.Instruction, rec.view.Notice, rec.view.Late = proposalRevising, instruction, "", false
+	rec.updated = time.Now()
+	sessionID := rec.view.SessionID
+	h.proposals.mu.Unlock()
+
+	// The reply is the person's own message in the conversation, then the
+	// lead is asked once with the same selection and that reply.
+	if sessionID != "" {
+		h.postProposal(r.Context(), rec.view.ID, sessionID, "user", instruction)
+	}
+	h.proposals.mu.Lock()
+	if rec.view.State == proposalRevising {
+		h.askLead(rec, input)
+	}
+	view = rec.snapshot(time.Now())
+	h.proposals.mu.Unlock()
+	writeJSON(w, http.StatusOK, view)
+}
+
+// --- Cancelling ----------------------------------------------------------
+
+func (h *HTTPHandler) CancelFolderProposal(w http.ResponseWriter, r *http.Request) {
+	var body struct{}
+	if err := proposalBody(w, r, &body); err != nil {
+		writeMoveRefusal(w, err)
+		return
+	}
+	rec, err := h.proposalFor(r)
+	if err != nil {
+		writeMoveRefusal(w, err)
+		return
+	}
+	h.proposals.mu.Lock()
+	defer h.proposals.mu.Unlock()
+	view := rec.snapshot(time.Now())
+	if view.State == proposalApplying {
+		proposalConflict(w, view, "Files is moving these files now.")
+		return
+	}
+	if live(view.State) {
+		rec.stop()
+		rec.call++
+		rec.view.State = proposalCancelled
+		rec.updated = time.Now()
+	}
+	writeJSON(w, http.StatusOK, rec.snapshot(time.Now()))
+}
+
+// --- Applying from Files -------------------------------------------------
+
+// ApplyFolderProposalDraft is Files' Move for a proposal: the draft both views
+// show, with the destinations the proposal holds and the originals proved by
+// Files' own fresh selections for the same paths.
+func (h *HTTPHandler) ApplyFolderProposalDraft(w http.ResponseWriter, r *http.Request) {
+	unlock := lockLinkedMoveKey(r.PathValue("workspaceID"), r.PathValue("dirId"))
+	defer unlock()
+	var body struct {
+		RequestID string               `json:"request_id"`
+		Revision  int                  `json:"revision"`
+		Items     []linkedMoveBodyItem `json:"items"`
+	}
+	ref, err := h.suggestionRequest(w, r, &body)
+	if err != nil {
+		writeMoveRefusal(w, err)
+		return
+	}
+	rec, err := h.proposalFor(r)
+	if err != nil {
+		writeMoveRefusal(w, err)
+		return
+	}
+	h.proposals.mu.Lock()
+	view := rec.snapshot(time.Now())
+	repeat := view.State == proposalCompleted && rec.applyRequestID != "" && rec.applyRequestID == body.RequestID
+	switch {
+	case rec.ref != ref:
+		h.proposals.mu.Unlock()
+		writeMoveRefusal(w, errSuggestionStale)
+		return
+	case repeat:
+	case view.State == proposalAsking || view.State == proposalApplying || !live(view.State):
+		h.proposals.mu.Unlock()
+		proposalConflict(w, view, "This proposal can’t be applied now.")
+		return
+	case body.Revision != view.Revision:
+		h.proposals.mu.Unlock()
+		proposalConflict(w, view, "The proposal changed. Review it again before moving.")
+		return
+	}
+	parentSelection, folders := rec.mint(time.Now().Add(linkedSelectionTTL).Unix())
+	reviewed := reviewedDownloads{RequestID: body.RequestID, ParentSelection: parentSelection}
+	if len(body.Items) != 0 && len(body.Items) != len(view.Paths) {
+		h.proposals.mu.Unlock()
+		writeMoveRefusal(w, errSuggestionStale)
+		return
+	}
+	for i, p := range view.Paths {
+		selection := rec.selections[i]
+		if len(body.Items) != 0 {
+			if body.Items[i].Path != p {
+				h.proposals.mu.Unlock()
+				writeMoveRefusal(w, errSuggestionStale)
+				return
+			}
+			if body.Items[i].Selection != "" {
+				selection = body.Items[i].Selection
+			}
+		}
+		item := reviewedDownload{linkedMoveBodyItem: linkedMoveBodyItem{Path: p, Selection: selection}}
+		if name := view.Choices[i]; name != "" {
+			item.Folder = suggestedFolder{Name: name}
+			for _, f := range folders {
+				if f.Name == name {
+					item.Folder = f
+				}
+			}
+		}
+		reviewed.Items = append(reviewed.Items, item)
+	}
+	previous := rec.view.State
+	if !repeat {
+		rec.stop()
+		rec.call++
+		rec.view.State = proposalApplying
+	}
+	h.proposals.mu.Unlock()
+
+	answer, err := h.applyDownloads(r.Context(), ref, reviewed)
+	h.proposals.mu.Lock()
+	if err != nil {
+		if !repeat {
+			rec.view.State = previous
+			if previous == proposalRevising {
+				rec.view.State = proposalReady
+			}
+		}
+		h.proposals.mu.Unlock()
+		writeMoveRefusal(w, err)
+		return
+	}
+	first := !repeat
+	if first {
+		rec.applyRequestID = body.RequestID
+		rec.view.State = proposalCompleted
+		rec.view.Outcome = outcomeOf(answer)
+		rec.updated = time.Now()
+	}
+	sessionID, message := rec.view.SessionID, outcomeText(rec.view.Outcome, rec.view.Source)
+	view = rec.snapshot(time.Now())
+	h.proposals.mu.Unlock()
+	if first && sessionID != "" {
+		h.postProposal(r.Context(), rec.view.ID, sessionID, "assistant", message)
+		h.proposals.mu.Lock()
+		view = rec.snapshot(time.Now())
+		h.proposals.mu.Unlock()
+	}
+	writeJSON(w, http.StatusOK, struct {
+		LinkedMoveAnswer
+		Proposal folderProposalView `json:"proposal"`
+	}{answer, view})
+}
+
+func outcomeOf(answer LinkedMoveAnswer) *proposalOutcome {
+	out := &proposalOutcome{Message: answer.Message, Files: []proposalOutcomeFile{}}
+	for _, o := range answer.Outcomes {
+		if o.Result == "moved" {
+			out.Moved++
+		} else {
+			out.Stayed++
+		}
+		out.Files = append(out.Files, proposalOutcomeFile{Name: o.Name, Result: o.Result, Message: o.Message})
+	}
+	return out
+}
+
+// --- Words for the conversation -------------------------------------------
+// Names and counts only: no paths, selections or folder identities.
+
+func fileCount(n int) string {
+	if n == 1 {
+		return "1 file"
+	}
+	return fmt.Sprintf("%d files", n)
+}
+
+func requestText(n int, source string) string {
+	if source == "" {
+		source = "Downloads"
+	}
+	return fmt.Sprintf("Suggest folders for the %s I selected in %s.", fileCount(n), source)
+}
+
+func proposalSummary(rec *folderProposalRecord, revised bool) string {
+	source := rec.view.Source
+	if source == "" {
+		source = "Downloads"
+	}
+	existing := map[string]bool{}
+	for _, f := range rec.view.Folders {
+		existing[f.Name] = f.Existing
+	}
+	var order []string
+	groups := map[string][]string{}
+	for i, name := range rec.view.Choices {
+		if _, ok := groups[name]; !ok {
+			order = append(order, name)
+		}
+		groups[name] = append(groups[name], rec.view.Files[i])
+	}
+	var b strings.Builder
+	moves := 0
+	for _, c := range rec.view.Choices {
+		if c != "" {
+			moves++
+		}
+	}
+	switch {
+	case moves == 0 && len(rec.view.Files) == 1:
+		fmt.Fprintf(&b, "I’d leave this file where it is in %s.", source)
+	case moves == 0:
+		fmt.Fprintf(&b, "I’d leave all %d files where they are in %s.", len(rec.view.Files), source)
+	case revised:
+		b.WriteString("Here’s the revised proposal:\n")
+	default:
+		fmt.Fprintf(&b, "Here’s what I’d do with the %s you selected:\n", fileCount(len(rec.view.Files)))
+	}
+	if moves > 0 {
+		for _, name := range order {
+			label := name
+			switch {
+			case name == "":
+				label = "Leave in " + source
+			case !existing[name]:
+				label = name + " (new folder)"
+			}
+			fmt.Fprintf(&b, "\n- %s: %s", label, strings.Join(groups[name], ", "))
+		}
+		b.WriteString("\n")
+	}
+	if rec.view.Rejected == 1 {
+		b.WriteString("\nFiles couldn’t use 1 destination I named; that file stays unless you choose another folder.")
+	} else if rec.view.Rejected > 1 {
+		fmt.Fprintf(&b, "\nFiles couldn’t use %d destinations I named; those files stay unless you choose another folder.", rec.view.Rejected)
+	}
+	b.WriteString("\nNothing moves until you press Move in Files.")
+	return strings.TrimSpace(b.String())
+}
+
+func outcomeText(out *proposalOutcome, source string) string {
+	if out == nil {
+		return ""
+	}
+	if source == "" {
+		source = "Downloads"
+	}
+	var b strings.Builder
+	if out.Moved == 0 {
+		fmt.Fprintf(&b, "Files moved nothing; %s stayed in %s.", fileCount(out.Stayed), source)
+	} else {
+		fmt.Fprintf(&b, "Files moved %s", fileCount(out.Moved))
+		if out.Stayed > 0 {
+			fmt.Fprintf(&b, " and left %s in %s", fileCount(out.Stayed), source)
+		}
+		b.WriteString(":")
+	}
+	for _, f := range out.Files {
+		fmt.Fprintf(&b, "\n- %s: %s", f.Name, strings.TrimSpace(f.Message))
+	}
+	return b.String()
+}

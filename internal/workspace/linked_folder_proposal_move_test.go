@@ -20,7 +20,7 @@ func (f *linkedOpenFixture) reviewed(t *testing.T) reviewedDownloads {
 
 func TestReviewedDownloadsOneUndoForSuccessfulMoves(t *testing.T) {
 	requireMacMove(t)
-	f := downloadsFixture(t)
+	f, _ := downloadsFixture(t)
 	body := f.reviewed(t)
 	collision := filepath.Join(f.root, "Albums", "Song.als")
 	if err := os.WriteFile(collision, []byte("earlier file"), 0600); err != nil {
@@ -53,7 +53,7 @@ func TestReviewedDownloadsOneUndoForSuccessfulMoves(t *testing.T) {
 }
 func TestReviewedDownloadsRefusesReplacementSourcesAndDestinations(t *testing.T) {
 	requireMacMove(t)
-	f := downloadsFixture(t)
+	f, _ := downloadsFixture(t)
 	body := f.reviewed(t)
 	for _, p := range []string{"Albums", "Notes.txt"} {
 		full := filepath.Join(f.root, p)
@@ -79,7 +79,7 @@ func TestReviewedDownloadsRefusesReplacementSourcesAndDestinations(t *testing.T)
 }
 func TestReviewedDownloadsNeverAdoptsANewlyOccupiedName(t *testing.T) {
 	requireMacMove(t)
-	f := downloadsFixture(t)
+	f, _ := downloadsFixture(t)
 	body := f.reviewed(t)
 	if err := os.Mkdir(filepath.Join(f.root, "Notes"), 0700); err != nil {
 		t.Fatal(err)
@@ -92,7 +92,7 @@ func TestReviewedDownloadsNeverAdoptsANewlyOccupiedName(t *testing.T) {
 	}
 }
 func TestReviewedDownloadsRejectsTraversalAndExpiredParent(t *testing.T) {
-	f := downloadsFixture(t)
+	f, _ := downloadsFixture(t)
 	body := f.reviewed(t)
 	body.Items[2].Folder.Name = "../other"
 	out, _ := f.send(t, f.h.ApplyFolderProposal, body)

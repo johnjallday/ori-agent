@@ -19,16 +19,17 @@ import (
 //go:embed skills/suggest-folders/SKILL.md
 var folderSuggestionSkill string
 
-func (b *ServerBuilder) suggestDownloadFolders(ctx context.Context, id string, input workspace.FolderSuggestionInput) (workspace.FolderSuggestionAnswer, error) {
-	var answer workspace.FolderSuggestionAnswer
-	if b.workspaceStore == nil || b.llmFactory == nil {
+// suggestDownloadFolders asks the lead the proposal was bound to when Files
+// asked, even if the workspace's lead has changed since.
+func (b *ServerBuilder) suggestDownloadFolders(ctx context.Context, id, lead string, input workspace.FolderSuggestionInput) (workspace.FolderSuggestionAnswer, error) {
+	answer := workspace.FolderSuggestionAnswer{Lead: strings.TrimSpace(lead)}
+	if b.workspaceStore == nil || b.llmFactory == nil || answer.Lead == "" {
 		return answer, workspace.ErrFolderSuggestionsUnavailable
 	}
 	ws, err := b.workspaceStore.Get(id)
-	if err != nil || ws == nil || ws.EntryAgentName() == "" {
+	if err != nil || ws == nil {
 		return answer, workspace.ErrFolderSuggestionsUnavailable
 	}
-	answer.Lead = ws.EntryAgentName()
 	definition, err := workspace.NewAgentRuntimeResolver(b.st, b.workspaceStore, nil, nil).ResolveAgentDefinition(answer.Lead, id)
 	if err != nil {
 		return answer, workspace.ErrFolderSuggestionsUnavailable

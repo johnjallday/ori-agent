@@ -25,7 +25,14 @@ const selected = [
   'Kyoto trip tickets.pdf',
   'scan-008.pdf'
 ];
-const evidence = 'tasks/evidence-split-view-folder-suggestions';
+// Fixture and live runs keep their evidence apart: a fixture shot is not
+// evidence that a live model ran.
+const evidence = join(
+  'tasks/evidence-downloads-agent-folder-proposals',
+  process.env.ORI_SUGGESTION_FIXTURE_PORT
+    ? 'fixture'
+    : `live-${process.env.ORI_SUGGESTION_LIVE_PROVIDER || 'claude'}`
+);
 const fixturePort = Number(process.env.ORI_SUGGESTION_FIXTURE_PORT);
 const model = process.env.ORI_SUGGESTION_LIVE_MODEL || (fixturePort ? 'claude-fixture' : '');
 const provider = process.env.ORI_SUGGESTION_LIVE_PROVIDER || 'claude';
@@ -39,11 +46,22 @@ const fixture = createServer(async (req, res) => {
   }
   const turn = JSON.parse(body);
   const input = JSON.parse(turn.messages[0].content[0].text);
+  // A reply revises the draft: the same selection, the current draft and the
+  // person's words, and nothing else (no conversation, no other files).
+  const revision = 'instruction' in input;
+  const keys = revision
+    ? ['current_proposal', 'existing_folders', 'files', 'instruction']
+    : ['existing_folders', 'files'];
   const valid =
+    turn.messages.length === 1 &&
     JSON.stringify(turn.system).includes('name: suggest-folders') &&
     !turn.tools?.length &&
+    JSON.stringify(Object.keys(input).sort()) === JSON.stringify(keys) &&
     JSON.stringify(input.files.map(f => f.name).sort()) === JSON.stringify([...selected].sort()) &&
-    input.existing_folders.includes('Invoices');
+    input.existing_folders.includes('Invoices') &&
+    (!revision ||
+      (input.instruction === 'Only use existing folders' &&
+        selected.every(file => typeof input.current_proposal[file] === 'string')));
   if (!valid) {
     res.writeHead(400).end();
     return;
@@ -51,7 +69,17 @@ const fixture = createServer(async (req, res) => {
   const content = Object.fromEntries(
     selected.map((file, i) => [
       file,
-      fixtureStay ? '' : i < 2 ? 'Invoices' : i < 4 ? 'Kyoto trip' : ''
+      revision
+        ? input.current_proposal[file] === 'Invoices'
+          ? 'Invoices'
+          : ''
+        : fixtureStay
+          ? ''
+          : i < 2
+            ? 'Invoices'
+            : i < 4
+              ? 'Kyoto trip'
+              : ''
     ])
   );
   res.setHeader('Content-Type', 'application/json');
@@ -78,7 +106,13 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   if (fixture.listening) await new Promise<void>(ok => fixture.close(() => ok()));
 });
-async function downloads(page: Page, live = false) {
+// The lead's chat drawer: the transcript and the proposal's card in it.
+function chat(page: Page) {
+  const transcript = page.locator('#homeAssistantConversation');
+  return { transcript, card: transcript.locator('[data-folder-proposal-card]') };
+}
+
+async function downloads(page: Page, live: boolean | string = false) {
   const post = async (url: string, data: unknown) => {
     const res = await page.request.post(url, { data });
     expect(res.ok(), `${url}: ${res.status()}`).toBe(true);
@@ -92,7 +126,12 @@ async function downloads(page: Page, live = false) {
   if (live) {
     // Establish the disposable workspace library before creating its first shared agent.
     await post('/api/workspaces', { name: `Fixture library ${Date.now()}`, blank: true });
-    await post('/api/agents', { name, model, llm_provider: provider });
+    // A string names a provider this profile cannot use for the lead.
+    await post('/api/agents', {
+      name,
+      model: typeof live === 'string' ? 'unusable-model' : model,
+      llm_provider: typeof live === 'string' ? live : provider
+    });
   }
   const { folder } = await post('/api/workspaces', {
     name: `Downloads desk ${Date.now()}`,
@@ -148,6 +187,78 @@ test('unavailable suggestion preserves the selected downloads for manual Move to
   expect(readdirSync(join(dir, 'Invoices'))).toEqual([]);
 });
 
+test('a lead with an unusable model keeps the selection for manual filing', async ({ page }) => {
+  const { dir, start, panel } = await downloads(page, 'not-a-provider');
+  const { card } = chat(page);
+  await start.press('Enter');
+  await expect(panel.getByRole('heading', { name: 'Choose folders' })).toBeVisible({
+    timeout: 20000
+  });
+  await expect(panel.locator('[data-guide]')).toContainText('Nothing moved.');
+  await expect(card).toContainText('No proposal.');
+  await expect(card).toContainText('Choose folders in Files');
+  await expect(card).not.toContainText('will move');
+  await expect(panel.getByRole('button', { name: 'Move 0 files' })).toBeDisabled();
+  await card.screenshot({ path: join(evidence, 'unavailable-card.png') });
+  expect(readdirSync(dir).sort()).toEqual([...selected, 'Invoices', 'Installer.dmg'].sort());
+});
+
+test('one proposal in two views: discussed in chat, applied in Files', async ({ page }) => {
+  test.skip(!model, 'requires a configured live or local fixture model');
+  test.setTimeout(240000);
+  const { dir, start, panel, host } = await downloads(page, true);
+  const { transcript, card } = chat(page);
+  const untouched = [...selected, 'Invoices', 'Installer.dmg'].sort();
+  await start.press('Enter');
+  // The click asks once; the card follows the request beside Files.
+  await expect(card).toContainText('Requested from Files · 5 files selected');
+  await expect(transcript).toContainText(
+    'Suggest folders for the 5 files I selected in Downloads.'
+  );
+  await expect(card).toContainText('Ready to review', { timeout: 70000 });
+  await expect(card).toContainText('4 will move · 1 will stay');
+  await expect(panel.locator('[data-summary]')).toHaveText('4 will move · 1 will stay');
+  await expect(card).toContainText('New folder');
+  await expect(transcript).not.toContainText('Installer');
+  await page.screenshot({ path: join(evidence, '01-asked.png') });
+
+  // A reply in chat revises the same proposal; Files shows it too.
+  await card.getByRole('textbox').fill('Only use existing folders');
+  await card.getByRole('button', { name: 'Send' }).click();
+  await expect(card).toContainText('2 will move · 3 will stay', { timeout: 70000 });
+  await expect(panel.locator('[data-summary]')).toHaveText('2 will move · 3 will stay');
+  await expect(card).not.toContainText('New folder');
+  await expect(transcript).toContainText('Only use existing folders');
+  await page.screenshot({ path: join(evidence, '02-revised.png') });
+
+  // An edit in Files updates the card, with no model call.
+  await panel.getByRole('button', { name: selected[0], exact: true }).press('Enter');
+  await panel
+    .getByRole('combobox', { name: `Destination for ${selected[0]}`, exact: true })
+    .selectOption({ label: 'Leave in Downloads' });
+  await expect(panel.getByRole('button', { name: 'Move 1 file' })).toBeEnabled();
+  await expect(card).toContainText('1 will move · 4 will stay');
+  expect(readdirSync(dir).sort()).toEqual(untouched);
+  expect(readdirSync(join(dir, 'Invoices'))).toEqual([]);
+  await page.screenshot({ path: join(evidence, '03-edited.png') });
+
+  // Only Files moves; the chat reports what actually happened.
+  await panel.getByRole('button', { name: 'Move 1 file' }).press('Enter');
+  await expect(host.locator('.wf-undo-line')).toContainText('Moved 1 item');
+  expect(readdirSync(join(dir, 'Invoices'))).toEqual([selected[1]]);
+  await expect(card).toContainText('Files moved 1 file · 4 stayed');
+  await expect(card).not.toContainText('Review in Files');
+  await expect(card.getByRole('textbox')).toHaveCount(0);
+  await expect(transcript).toContainText('Files moved 1 file and left 4 files in Downloads');
+  await page.screenshot({ path: join(evidence, '04-moved.png') });
+
+  await page.reload();
+  await host.getByRole('button', { name: 'Undo', exact: true }).press('Enter');
+  await expect(host.locator('.wf-trash-status')).toContainText('Put back 1 item');
+  expect(readdirSync(dir).sort()).toEqual(untouched);
+  await page.screenshot({ path: join(evidence, '05-undone.png') });
+});
+
 test('the lead can recommend leaving every file in place', async ({ page }) => {
   test.skip(!fixturePort, 'deterministic model fixture');
   const { start, panel } = await downloads(page, true);
@@ -185,6 +296,11 @@ test('editing a proposal on a phone changes only the preview', async ({ page }) 
     nodes.map(n => n.getBoundingClientRect().toJSON())
   );
   expect(right.top).toBeGreaterThanOrEqual(left.bottom - 1);
+  // A phone has no room for both views: the chat waits behind "Open in chat"
+  // instead of covering Files.
+  await expect(panel.getByRole('button', { name: 'Open in chat' })).toBeVisible();
+  await expect(chat(page).card).toBeHidden();
+  await panel.getByRole('button', { name: 'Move 3 files' }).click({ trial: true });
   await panel.screenshot({ path: join(evidence, 'adjusted-phone.png') });
   await panel.locator('[data-groups]').dispatchEvent('drop');
   for (const folder of ['Invoices', 'Kyoto trip']) {
@@ -241,13 +357,13 @@ test('one reviewed move and reload Undo cover both destinations', async ({ page 
   expect(readdirSync(dir).sort()).toEqual(
     ['Invoices', trip, ...selected.slice(3), 'Installer.dmg'].sort()
   );
-  await host.screenshot({ path: join(evidence, 'applied.png') });
+  await page.screenshot({ path: join(evidence, 'applied.png') });
   await page.reload();
   await host.getByRole('button', { name: 'Undo', exact: true }).press('Enter');
   await expect(host.locator('.wf-trash-status')).toContainText('Put back 3 items');
   expect(readdirSync(dir).sort()).toEqual([...selected, 'Invoices', 'Installer.dmg'].sort());
   expect(readdirSync(join(dir, 'Invoices'))).toEqual([]);
-  await host.screenshot({ path: join(evidence, 'undone.png') });
+  await page.screenshot({ path: join(evidence, 'undone.png') });
 });
 
 test('a collision and a replaced original stay behind', async ({ page }) => {
@@ -274,5 +390,5 @@ test('a collision and a replaced original stay behind', async ({ page }) => {
   expect(readFileSync(original, 'utf8')).toEqual('replacement');
   expect(existsSync(join(dir, trip, selected[2]))).toBe(false);
   expect(readFileSync(join(dir, 'Invoices', selected[0]), 'utf8')).toEqual('prior invoice');
-  await host.screenshot({ path: join(evidence, 'refusals.png') });
+  await page.screenshot({ path: join(evidence, 'refusals.png') });
 });

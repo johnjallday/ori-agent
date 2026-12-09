@@ -10,16 +10,17 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
-	"time"
-
-	"github.com/johnjallday/ori-agent/internal/directoryid"
 )
 
 // This is the entire data boundary of the suggestion turn. No paths, tokens,
-// workspace records, unselected filenames or file readers cross it.
+// workspace records, unselected filenames, chat history or file readers cross
+// it. A revision adds the current draft (filename to folder name, "" to stay)
+// and the person's reply about it; the first ask carries neither.
 type FolderSuggestionInput struct {
-	Files   []FolderSuggestionFile `json:"files"`
-	Folders []string               `json:"existing_folders"`
+	Files       []FolderSuggestionFile `json:"files"`
+	Folders     []string               `json:"existing_folders"`
+	Current     map[string]string      `json:"current_proposal,omitempty"`
+	Instruction string                 `json:"instruction,omitempty"`
 }
 type FolderSuggestionFile struct {
 	Name string `json:"name"`
@@ -32,7 +33,10 @@ type FolderSuggestionAnswer struct {
 	Lead, Provider string
 	Choices        map[string]string
 }
-type FolderSuggester func(context.Context, string, FolderSuggestionInput) (FolderSuggestionAnswer, error)
+
+// FolderSuggester asks the named lead of the workspace (the one the proposal
+// was bound to when Files asked) for one names-only answer.
+type FolderSuggester func(ctx context.Context, workspaceID, lead string, input FolderSuggestionInput) (FolderSuggestionAnswer, error)
 
 func (h *HTTPHandler) SetFolderSuggester(ask FolderSuggester) { h.folderSuggester = ask }
 
@@ -45,14 +49,6 @@ func downloadsLink(ref DirectoryReference) bool {
 type suggestedFolder struct {
 	Name      string `json:"name"`
 	Selection string `json:"selection,omitempty"`
-}
-type folderProposal struct {
-	Lead            string            `json:"lead,omitempty"`
-	Notice          string            `json:"notice,omitempty"`   // No agent proposal; the verified picker still works.
-	Rejected        int               `json:"rejected,omitempty"` // Unusable model destinations, not explicit stay decisions.
-	Folders         []suggestedFolder `json:"folders"`
-	Choices         []string          `json:"choices"`
-	ParentSelection string            `json:"parent_selection"`
 }
 
 func (h *HTTPHandler) suggestionRequest(w http.ResponseWriter, r *http.Request, body any) (DirectoryReference, error) {
@@ -94,107 +90,6 @@ func selectionParent(items []linkedMoveBodyItem) (string, error) {
 }
 
 var errSuggestionStale = refuse(http.StatusConflict, "Selection or destination changed. Refresh Files and select again.")
-
-func (h *HTTPHandler) SuggestLinkedFolders(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Items []linkedMoveBodyItem `json:"items"`
-	}
-	ref, err := h.suggestionRequest(w, r, &body)
-	if err != nil {
-		writeMoveRefusal(w, err)
-		return
-	}
-	out, err := h.previewFolders(r.Context(), ref, body.Items)
-	if err != nil {
-		writeMoveRefusal(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-func (h *HTTPHandler) previewFolders(ctx context.Context, ref DirectoryReference, items []linkedMoveBodyItem) (folderProposal, error) {
-	var out folderProposal
-	parent, err := selectionParent(items)
-	if err != nil {
-		return out, err
-	}
-	root, id, err := openLinkedRoot(ref.Path)
-	if err != nil {
-		return out, errSuggestionStale
-	}
-	defer func() { _ = root.Close() }()
-	dir, release, err := openLinkedFolder(root, parent)
-	if err != nil {
-		return out, errSuggestionStale
-	}
-	defer release()
-	info, err := dir.Stat(".")
-	if err != nil || !h.validMutationFolder(filepath.Join(ref.Path, filepath.FromSlash(parent))) {
-		return out, errSuggestionStale
-	}
-	witness := directoryid.Witness(info)
-	input := FolderSuggestionInput{Folders: []string{}}
-	for _, item := range items {
-		expires, valid := linkedExpiry(item.Selection, time.Now())
-		checked, ok := h.checkMoveItem(ref, root, id, item.Path, item.Selection, expires)
-		if !valid || !ok || checked.folder {
-			return out, errSuggestionStale
-		}
-		input.Files = append(input.Files, FolderSuggestionFile{checked.name, strings.ToLower(path.Ext(checked.name))})
-	}
-	listing, err := ListWitnessedPage(ref.Path, parent, id, witness)
-	if err != nil {
-		return out, errSuggestionStale
-	}
-	expiry := time.Now().Add(linkedSelectionTTL).Unix()
-	out = folderProposal{Folders: []suggestedFolder{}, Choices: make([]string, len(items)), ParentSelection: h.destinationSelection(ref, id, parent, witness, expiry)}
-	byName := map[string]string{}
-	for _, entry := range listing.Entries {
-		if !entry.folderVerified || !h.validMutationFolder(filepath.Join(ref.Path, filepath.FromSlash(entry.RelativePath))) {
-			continue
-		}
-		token := h.linkedActions(ref, id, entry, expiry).DestinationSelection
-		if token == "" {
-			continue
-		}
-		out.Folders = append(out.Folders, suggestedFolder{entry.Name, token})
-		input.Folders = append(input.Folders, entry.Name)
-		byName[strings.ToLower(entry.Name)] = entry.Name
-	}
-	// Only model failures return a manual draft. Source/access validation
-	// failures above remain hard refusals with no selections or destinations.
-	var answer FolderSuggestionAnswer
-	if h.folderSuggester != nil {
-		turn, cancel := context.WithTimeout(ctx, 60*time.Second)
-		defer cancel()
-		answer, err = h.folderSuggester(turn, ref.WorkspaceID, input)
-	}
-	out.Lead = answer.Lead
-	if err != nil || answer.Choices == nil {
-		out.Notice = suggestionNotice(answer, err)
-		return out, nil
-	}
-	plan := &linkedMovePlan{ref: ref, dest: parent}
-	for i, file := range input.Files {
-		name := strings.TrimSpace(answer.Choices[file.Name])
-		if name == "" {
-			continue
-		}
-		key := strings.ToLower(name)
-		existing, ok := byName[key]
-		if !ok {
-			existing, err = h.checkNewFolder(plan, root, name)
-			if err != nil {
-				out.Rejected++
-				continue
-			}
-			byName[key] = existing
-			out.Folders = append(out.Folders, suggestedFolder{Name: existing})
-		}
-		out.Choices[i] = existing
-	}
-	return out, nil
-}
 
 func suggestionNotice(answer FolderSuggestionAnswer, err error) string {
 	lead := answer.Lead
