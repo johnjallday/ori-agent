@@ -262,8 +262,15 @@ export function mountSplitView(view, root, path, seeds, trigger) {
       else if (e.target.closest('[data-suggest]')) {
         if (closed || intent || view.trashing) return;
         const rows = [...p.picked];
-        if (!rows.every(r => p.listed(r)) || !view.suggestFromSplit(rows))
+        const unavailable = () => {
           status.textContent = 'Selection unavailable. Refresh Files and select the items again.';
+        };
+        if (!rows.every(r => p.listed(r))) unavailable();
+        // The same list as in Contents: where to file them, then the request.
+        else
+          view.askWhere(rows, e.target.closest('[data-suggest]'), dirId => {
+            if (!closed && !view.suggestFromSplit(rows, dirId)) unavailable();
+          });
       } else if (e.target.closest('[data-new-folder]')) {
         cancelReview();
         const input = nameInput(i);

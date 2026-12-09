@@ -118,6 +118,9 @@ func editableNewFolder(view folderProposalView, revision int, name string) (stri
 // newFolderBase is where the proposal's new folders would be made, and the
 // name the views give that folder. The store lock is held.
 func (rec *folderProposalRecord) newFolderBase() (DirectoryReference, string, string) {
+	if rec.place != nil {
+		return rec.place.ref, "", rec.view.Place
+	}
 	return rec.ref, rec.parent, rec.view.Place
 }
 

@@ -2,6 +2,7 @@ import { escapeHtml as esc } from './note-editor.js';
 import { iconHTML, rowIconName } from './home-tree-icons.js';
 import { movePlace } from './workspace-files-actions.js';
 import { folderLabel } from './folder-proposal-chat.js';
+import { linkedFolderSign } from './workspace-link-folder.js';
 import {
   FOLDER_PROPOSAL_EVENT,
   cancelProposal,
@@ -51,7 +52,7 @@ const roomForBoth = () => (globalThis.window?.innerWidth || 0) >= 900;
 // Neither pane lists new sources or registers a drop target. The draft is the
 // server's proposal: the chat card shows the same one. existing is a proposal
 // Files asked for before (the card's "Review in Files"); then nothing is sent.
-export function mountFolderProposal(view, root, rows, trigger, existing = null) {
+export function mountFolderProposal(view, root, rows, trigger, existing = null, placeDirId = '') {
   const panel = document.createElement('section');
   panel.className = 'wf-split wf-proposal';
   panel.setAttribute('aria-label', 'Split view');
@@ -169,7 +170,9 @@ export function mountFolderProposal(view, root, rows, trigger, existing = null) 
       groups.get(name).push(i);
     });
     const going = [...groups].filter(([name]) => name);
-    const sign = p.place_sign ? esc(p.place_sign.toLowerCase()) : 'beside the files';
+    const sign = p.place_dir_id
+      ? esc(linkedFolderSign(p.place_access).toLowerCase())
+      : 'beside the files';
     const there = going.length
       ? `<div class="wf-place"><span class="wf-kicker">In ${esc(place())}</span><small>${sign}</small></div>${going.map(([name, indices]) => groupHTML(p, name, indices, editable)).join('')}`
       : '';
@@ -590,7 +593,8 @@ export function mountFolderProposal(view, root, rows, trigger, existing = null) 
       .postMove(`${view.moveBase(rows[0])}/suggest-folders`, {
         request_id: newRequestID(),
         session_id: leadSession(rows[0].workspaceId),
-        items
+        items,
+        ...(placeDirId ? { place_dir_id: placeDirId } : {})
       })
       .then(created => {
         publishProposal(created);

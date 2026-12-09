@@ -29,14 +29,14 @@ func tick(t *testing.T, f *linkedOpenFixture, view folderProposalView, name stri
 	return next
 }
 
-func applyDraft(t *testing.T, f *linkedOpenFixture, view folderProposalView, request string) (LinkedMoveAnswer, folderProposalView) {
+func applyDraft(t *testing.T, f *linkedOpenFixture, view folderProposalView) (LinkedMoveAnswer, folderProposalView) {
 	t.Helper()
 	fresh, _ := f.listAt(t)
 	var items []moveItem
 	for _, p := range view.Paths {
 		items = append(items, moveItem{p, fresh[p].MoveSelection})
 	}
-	out, _ := proposalCall(t, f, f.h.ApplyFolderProposalDraft, view.ID, map[string]any{"request_id": request, "revision": view.Revision, "items": items})
+	out, _ := proposalCall(t, f, f.h.ApplyFolderProposalDraft, view.ID, map[string]any{"request_id": "a-1", "revision": view.Revision, "items": items})
 	var answer struct {
 		LinkedMoveAnswer
 		Proposal folderProposalView `json:"proposal"`
@@ -78,7 +78,7 @@ func TestFolderProposalNewFolderWaitsForItsTick(t *testing.T) {
 	}
 
 	requireMacMove(t)
-	answer, done := applyDraft(t, f, unticked, "a-1")
+	answer, done := applyDraft(t, f, unticked)
 	if answer.Moved != 1 || len(answer.Made) != 0 || done.Outcome == nil || done.Outcome.Stayed != 1 {
 		t.Fatalf("moved: %+v", answer)
 	}
@@ -98,7 +98,7 @@ func TestFolderProposalTickedNewFolderIsMadeAtMove(t *testing.T) {
 	f, chat := downloadsFixture(t)
 	rows, _ := f.listAt(t)
 	view := tick(t, f, readyProposal(t, f, newGate(), rows), "Notes", true)
-	answer, done := applyDraft(t, f, view, "a-1")
+	answer, done := applyDraft(t, f, view)
 	if answer.Moved != 2 || !slices.Equal(answer.Made, []string{"Downloads › Notes"}) || !strings.Contains(answer.Message, "Made the folder Downloads › Notes.") {
 		t.Fatalf("answer: %+v", answer)
 	}
@@ -127,7 +127,7 @@ func TestFolderProposalTickedNewFolderWithoutFilesIsNotMade(t *testing.T) {
 	if notes, ok := newFolderOf(edited, "Notes"); !ok || !notes.Ticked || edited.Unticked != 0 {
 		t.Fatalf("an emptied new folder is still offered, with its tick: %+v", edited)
 	}
-	answer, _ := applyDraft(t, f, edited, "a-1")
+	answer, _ := applyDraft(t, f, edited)
 	if answer.Moved != 1 || len(answer.Made) != 0 || exists(t, filepath.Join(f.root, "Notes")) {
 		t.Fatalf("made a folder for no files: %+v", answer)
 	}
@@ -204,7 +204,7 @@ func TestFolderProposalRenamesANewFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireMacMove(t)
-	answer, _ := applyDraft(t, f, renamed, "a-1")
+	answer, _ := applyDraft(t, f, renamed)
 	if answer.Moved != 0 || exists(t, filepath.Join(f.root, "Song mixes", "Song.rpp")) || !strings.Contains(answer.Message, "Choose another name") {
 		t.Fatalf("moved into a folder made since: %+v", answer)
 	}

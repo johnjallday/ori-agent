@@ -36,6 +36,7 @@ import { escapeHtml as esc, renderMarkdown } from './note-editor.js';
 
 import { mountSplitView } from './workspace-files-split.js';
 import { canSuggest, mountFolderProposal } from './workspace-folder-proposal.js';
+import { openSuggestList } from './workspace-suggest-places.js';
 import { parentOf } from './workspace-split-directory.js';
 import { mountWorkspaceFilesSearch } from './workspace-files-search.js';
 import { supportsFolderCopy, copyFolderLabel, openCopyFolder } from './workspace-folder-copy.js';
@@ -1520,7 +1521,7 @@ export class WorkspaceFilesView {
     }
     const suggest = event.target.closest('[data-suggest-picked], [data-suggest-linked]');
     if (suggest) {
-      this.suggestFolders(
+      this.askWhere(
         suggest.hasAttribute('data-suggest-picked') ? [...this.picked.values()] : [this.selected],
         suggest
       );
@@ -1736,7 +1737,7 @@ export class WorkspaceFilesView {
           : action === 'unlink'
             ? void this.unlinkRow(row)
             : action === 'suggest'
-              ? this.suggestFolders(rows)
+              ? this.askWhere(rows, this.suggestTrigger())
               : void this.changeItems(rows, action === 'move')
     });
   }
@@ -2316,7 +2317,41 @@ export class WorkspaceFilesView {
     );
   }
 
-  suggestFolders(rows, trigger) {
+  // askWhere opens the list under Suggest folders…: beside the files, another
+  // linked folder Files could move them into, or Choose a folder…. Nothing is
+  // sent until an entry is chosen; choose(dirId) then asks ("" is beside).
+  askWhere(rows, trigger, choose = dirId => this.suggestFolders(rows, trigger, dirId)) {
+    if (this.trashing || !canSuggest(rows)) return;
+    const place = movePlace(rows[0]);
+    const root = this.splitRoots().find(
+      r => r.workspaceId === place.workspaceId && r.meta.dirId === place.dirId
+    );
+    if (!root) return;
+    if (!trigger) {
+      choose('');
+      return;
+    }
+    const parent = String(place.path || '')
+      .split('/')
+      .slice(0, -1);
+    openSuggestList({
+      trigger,
+      here: [root.label || 'Downloads', ...parent].join(' › '),
+      placesUrl: `${this.moveBase(rows[0])}/suggest-places`,
+      fetchImpl: this.scopedFetch(),
+      onChoose: entry => choose(entry.dirId)
+    });
+  }
+
+  // The visible Suggest folders… button the row menu's entry opens the list
+  // under: the list always hangs off a button.
+  suggestTrigger() {
+    return [...this.host.querySelectorAll('[data-suggest-picked], [data-suggest-linked]')].find(
+      b => !b.hidden && b.offsetParent
+    );
+  }
+
+  suggestFolders(rows, trigger, placeDirId = '') {
     if (
       this.trashing ||
       this.split ||
@@ -2329,14 +2364,14 @@ export class WorkspaceFilesView {
     );
     if (!root) return;
     this.watchLink(root.workspaceId);
-    this.split = mountFolderProposal(this, root, rows, trigger);
+    this.split = mountFolderProposal(this, root, rows, trigger, null, placeDirId);
   }
 
   // Rows checked in one pane of the manual Split view: that pane listed them
   // with its own selections, so they are not the Contents tree's rows. The
   // manual view gives way to the proposal pane for the same selection; the
   // server proves every selection again before it asks the lead.
-  suggestFromSplit(rows) {
+  suggestFromSplit(rows, placeDirId = '') {
     if (this.trashing || !canSuggest(rows)) return false;
     const first = movePlace(rows[0]);
     if (
@@ -2357,7 +2392,7 @@ export class WorkspaceFilesView {
     if (!root) return false;
     this.split?.close(false);
     this.watchLink(root.workspaceId);
-    this.split = mountFolderProposal(this, root, rows, null);
+    this.split = mountFolderProposal(this, root, rows, null, null, placeDirId);
     return true;
   }
 

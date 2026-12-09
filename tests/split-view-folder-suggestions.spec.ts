@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import {
   existsSync,
   renameSync,
@@ -58,18 +58,29 @@ const fixture = createServer(async (req, res) => {
   const turn = JSON.parse(body);
   const input = JSON.parse(turn.messages[0].content[0].text);
   // A reply revises the draft: the same selection, the current draft and the
-  // person's words, and nothing else (no conversation, no other files).
+  // person's words, and nothing else (no conversation, no other files). A
+  // chosen folder adds its name, and its folders replace Downloads' own.
   const revision = 'instruction' in input;
-  const keys = revision
-    ? ['current_proposal', 'existing_folders', 'files', 'instruction']
-    : ['existing_folders', 'files'];
+  const chosen = 'chosen_folder' in input;
+  const keys = [
+    ...(chosen ? ['chosen_folder'] : []),
+    ...(revision ? ['current_proposal'] : []),
+    'existing_folders',
+    'files',
+    ...(revision ? ['instruction'] : [])
+  ];
+  const folders = chosen
+    ? input.chosen_folder === 'Documents' &&
+      JSON.stringify(input.existing_folders) ===
+        JSON.stringify(['Contracts', 'Music', 'Receipts', 'Music/Demos'])
+    : input.existing_folders.includes('Invoices');
   const valid =
     turn.messages.length === 1 &&
     JSON.stringify(turn.system).includes('name: suggest-folders') &&
     !turn.tools?.length &&
     JSON.stringify(Object.keys(input).sort()) === JSON.stringify(keys) &&
     JSON.stringify(input.files.map(f => f.name).sort()) === JSON.stringify([...selected].sort()) &&
-    input.existing_folders.includes('Invoices') &&
+    folders &&
     (!revision ||
       (input.instruction === 'Only use existing folders' &&
         selected.every(file => typeof input.current_proposal[file] === 'string')));
@@ -77,22 +88,28 @@ const fixture = createServer(async (req, res) => {
     res.writeHead(400).end();
     return;
   }
+  const existing = chosen ? 'Receipts' : 'Invoices';
   const content = Object.fromEntries(
     selected.map((file, i) => [
       file,
       revision
-        ? input.current_proposal[file] === 'Invoices'
-          ? 'Invoices'
+        ? input.current_proposal[file] === existing
+          ? existing
           : ''
         : fixtureStay
           ? ''
           : i < 2
-            ? 'Invoices'
+            ? existing
             : i < 4
               ? 'Kyoto trip'
               : ''
     ])
   );
+  const reasons = reasonsFor(revision);
+  if (chosen && reasons.Invoices) {
+    reasons.Receipts = reasons.Invoices;
+    delete reasons.Invoices;
+  }
   res.setHeader('Content-Type', 'application/json');
   res.end(
     JSON.stringify({
@@ -100,9 +117,7 @@ const fixture = createServer(async (req, res) => {
       type: 'message',
       role: 'assistant',
       model: 'claude-fixture',
-      content: [
-        { type: 'text', text: JSON.stringify({ choices: content, reasons: reasonsFor(revision) }) }
-      ],
+      content: [{ type: 'text', text: JSON.stringify({ choices: content, reasons }) }],
       stop_reason: 'end_turn',
       usage: { input_tokens: 100, output_tokens: 50 }
     })
@@ -125,7 +140,16 @@ function chat(page: Page) {
   return { transcript, card: transcript.locator('[data-folder-proposal-card]') };
 }
 
-async function downloads(page: Page, live: boolean | string = false) {
+// ask presses Suggest folders… and picks where to file the files from its
+// list: beside them in Downloads unless another entry is named.
+async function ask(page: Page, start: Locator, place = 'Downloads') {
+  await start.press('Enter');
+  const list = page.getByRole('menu', { name: 'Suggest folders in' });
+  await list.getByRole('menuitem', { name: new RegExp(`^${place}`) }).press('Enter');
+  await expect(list).toBeHidden();
+}
+
+async function downloads(page: Page, live: boolean | string = false, documents = false) {
   const post = async (url: string, data: unknown) => {
     const res = await page.request.post(url, { data });
     expect(res.ok(), `${url}: ${res.status()}`).toBe(true);
@@ -158,6 +182,14 @@ async function downloads(page: Page, live: boolean | string = false) {
   mkdirSync(join(dir, 'Invoices'), { recursive: true });
   for (const file of [...selected, 'Installer.dmg']) writeFileSync(join(dir, file), file);
   await post(`/api/workspaces/${folder.id}/directories`, { name: 'Downloads', path: dir });
+  // Beside it, on the same disk, a Documents folder linked as Files → Link a
+  // folder links one: read only.
+  const docs = join(dirname(dir), 'Documents');
+  if (documents) {
+    for (const sub of ['Contracts', 'Receipts', 'Music/Demos', 'Music/Demos/Old takes'])
+      mkdirSync(join(docs, sub), { recursive: true });
+    await post(`/api/workspaces/${folder.id}/directories`, { name: 'Documents', path: docs });
+  }
   await installLocalCdn(page);
   await page.route('**/api/onboarding/status', route =>
     route.fulfill({ json: { completed: true, skipped: true, needs_onboarding: false } })
@@ -171,14 +203,14 @@ async function downloads(page: Page, live: boolean | string = false) {
       .click({ modifiers: ['ControlOrMeta'] });
   const start = host.locator('[data-suggest-picked]');
   const panel = host.getByRole('region', { name: 'Split view', exact: true });
-  return { dir, host, start, panel };
+  return { dir, docs, host, start, panel, workspace: folder.id as string };
 }
 
 test('unavailable suggestion preserves the selected downloads for manual Move to', async ({
   page
 }) => {
   const { dir, host, start, panel } = await downloads(page);
-  await start.press('Enter');
+  await ask(page, start);
   await expect(panel.getByRole('heading', { name: 'Choose folders' })).toBeVisible();
   await expect(panel.locator('[data-guide]')).toContainText(
     'Nothing moved. Choose destinations here'
@@ -203,7 +235,7 @@ test('unavailable suggestion preserves the selected downloads for manual Move to
 test('a lead with an unusable model keeps the selection for manual filing', async ({ page }) => {
   const { dir, start, panel } = await downloads(page, 'not-a-provider');
   const { card } = chat(page);
-  await start.press('Enter');
+  await ask(page, start);
   await expect(panel.getByRole('heading', { name: 'Choose folders' })).toBeVisible({
     timeout: 20000
   });
@@ -222,7 +254,7 @@ test('one proposal in two views: discussed in chat, applied in Files', async ({ 
   const { dir, start, panel, host } = await downloads(page, true);
   const { transcript, card } = chat(page);
   const untouched = [...selected, 'Invoices', 'Installer.dmg'].sort();
-  await start.press('Enter');
+  await ask(page, start);
   // The click asks once; the card follows the request beside Files.
   await expect(card).toContainText('Requested from Files · 5 files selected');
   await expect(transcript).toContainText(
@@ -304,7 +336,8 @@ test('downloads checked in Split view can ask the lead for folders', async ({ pa
   await expect(suggest).toBeVisible();
   await suggest.scrollIntoViewIfNeeded();
   await panel.locator('.wf-split-pair').screenshot({ path: join(evidence, 'split-suggest.png') });
-  await suggest.press('Enter');
+  // The same list as in Contents opens under the pane's button.
+  await ask(page, suggest);
   // The manual view gives way to the proposal for the same five files.
   await expect(
     panel.getByRole('heading', { name: 'Suggested folders in Downloads' })
@@ -323,7 +356,7 @@ test('the lead can recommend leaving every file in place', async ({ page }) => {
   const { start, panel } = await downloads(page, true);
   fixtureStay = true;
   try {
-    await start.press('Enter');
+    await ask(page, start);
     await expect(panel.locator('[data-guide]')).toContainText(
       /Sorter .* suggested leaving these files in place/
     );
@@ -341,7 +374,7 @@ test('a new folder is made only with its tick, under a name Files accepts', asyn
   // Tall enough for the whole new-folder group in the evidence shots.
   await page.setViewportSize({ width: 1280, height: 1200 });
   const { dir, start, panel, host } = await downloads(page, true);
-  await start.press('Enter');
+  await ask(page, start);
   const trip = panel.locator('.wf-proposed-group').filter({ hasText: selected[2] });
   const name = trip.getByRole('textbox', { name: 'Folder name' });
   const box = trip.getByRole('checkbox', {
@@ -399,7 +432,7 @@ test('a renamed, ticked new folder is made at Move and named in the result', asy
   const created = page.waitForResponse(
     r => r.url().endsWith('/suggest-folders') && r.request().method() === 'POST'
   );
-  await start.press('Enter');
+  await ask(page, start);
   const proposal = await (await created).json();
   const trip = panel.locator('.wf-proposed-group').filter({ hasText: selected[2] });
   await trip.getByRole('textbox', { name: 'Folder name' }).fill('Japan 2026');
@@ -435,12 +468,95 @@ test('a renamed, ticked new folder is made at Move and named in the result', asy
   expect(readdirSync(join(dir, 'Japan 2026')).sort()).toEqual(selected.slice(2, 4));
 });
 
+test('files go into a linked folder chosen from the list', async ({ page }) => {
+  test.skip(!fixturePort, 'deterministic model fixture');
+  await page.setViewportSize({ width: 1280, height: 1600 });
+  const { dir, docs, host, start, panel } = await downloads(page, true, true);
+  const { card, transcript } = chat(page);
+  // The list asks nothing: it says where, and Escape gives the button back.
+  await start.press('Enter');
+  const list = page.getByRole('menu', { name: 'Suggest folders in' });
+  const entries = list.getByRole('menuitem');
+  await expect(entries).toHaveCount(2);
+  await expect(entries.nth(0)).toContainText('DownloadsBeside these files, as today');
+  await expect(entries.nth(1)).toContainText('DocumentsLinked folder · read only');
+  await expect(entries.nth(0)).toBeFocused();
+  await host.locator('.wf-index').screenshot({ path: join(evidence, 'chosen-list.png') });
+  await page.keyboard.press('ArrowDown');
+  await expect(entries.nth(1)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(list).toBeHidden();
+  await expect(start).toBeFocused();
+  await expect(panel).toBeHidden();
+  await expect(card).toHaveCount(0);
+
+  // One press on Documents asks about Documents' own folders.
+  await start.press('Enter');
+  await expect(entries).toHaveCount(2);
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(list).toBeHidden();
+  await expect(
+    panel.getByRole('heading', { name: 'Suggested folders in Documents' })
+  ).toBeVisible();
+  await expect(panel.locator('[data-guide]')).toContainText(
+    /Sorter .* suggested these folders in Documents\. You can change each choice/
+  );
+  await expect(panel.locator('.wf-place').first()).toContainText('In Documents');
+  await expect(panel.locator('.wf-place').first()).toContainText('linked folder · read only');
+  await expect(panel.locator('[data-summary]')).toHaveText(
+    '2 will move · 3 will stay · 1 new folder is not ticked'
+  );
+  await expect(transcript).toContainText(
+    'Suggest folders in Documents for the 5 files I selected in Downloads.'
+  );
+  await expect(card).toContainText('Documents › Receipts · 2 files');
+  await expect(card).toContainText('Documents › Kyoto trip · 2 files');
+  // Pickers offer only Documents' folders, by their full names.
+  await panel.getByRole('button', { name: selected[1], exact: true }).press('Enter');
+  const picker = panel.getByRole('combobox', { name: `Destination for ${selected[1]}` });
+  await expect(picker.locator('option')).toHaveText([
+    'Leave in Downloads',
+    'Documents › Contracts',
+    'Documents › Music',
+    'Documents › Receipts',
+    'Documents › Music › Demos',
+    'Documents › Kyoto trip (new folder)'
+  ]);
+  await picker.selectOption({ label: 'Documents › Music › Demos' });
+  const trip = panel.locator('.wf-proposed-group').filter({ hasText: selected[2] });
+  await trip
+    .getByRole('checkbox', { name: 'Create this folder in Documents when I move these files' })
+    .check();
+  await expect(panel.locator('[data-summary]')).toHaveText('4 will move · 1 will stay');
+  await panel.locator('[data-groups]').evaluate(el => el.scrollTo(0, 0));
+  await panel.screenshot({ path: join(evidence, 'chosen-review.png') });
+  await panel.locator('[data-groups]').evaluate(el => el.scrollTo(0, el.scrollHeight));
+  await panel.screenshot({ path: join(evidence, 'chosen-review-end.png') });
+  expect(readdirSync(docs).sort()).toEqual(['Contracts', 'Music', 'Receipts']);
+
+  await panel.getByRole('button', { name: 'Move 4 files' }).click();
+  await expect(host.locator('.wf-undo-line')).toContainText('Moved 4 items to Documents');
+  await expect(host.locator('.wf-trash-status')).toContainText(
+    'Made the folder Documents › Kyoto trip.'
+  );
+  await expect(card).toContainText('Files moved 4 files · 1 stayed');
+  await expect(card).toContainText('Moved to “Documents › Music › Demos”.');
+  expect(readdirSync(join(docs, 'Receipts'))).toEqual([selected[0]]);
+  expect(readdirSync(join(docs, 'Music', 'Demos')).sort()).toEqual(
+    ['Old takes', selected[1]].sort()
+  );
+  expect(readdirSync(join(docs, 'Kyoto trip')).sort()).toEqual(selected.slice(2, 4));
+  expect(readdirSync(dir).sort()).toEqual(['Installer.dmg', 'Invoices', selected[4]].sort());
+  await page.screenshot({ path: join(evidence, 'chosen-moved.png') });
+});
+
 test('editing a proposal on a phone changes only the preview', async ({ page }) => {
   test.skip(!fixturePort, 'deterministic model fixture');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem('ori-theme', 'dark'));
   const { dir, start, panel, host } = await downloads(page, true);
-  await start.press('Enter');
+  await ask(page, start);
   const file = panel.getByRole('button', { name: selected[3], exact: true });
   await expect(panel.locator('[data-summary]')).toHaveText(
     '2 will move · 3 will stay · 1 new folder is not ticked'
@@ -484,7 +600,7 @@ test('one reviewed move and reload Undo cover both destinations', async ({ page 
   test.skip(!model, 'requires a configured live or local fixture model');
   test.setTimeout(120000);
   const { dir, start, panel, host } = await downloads(page, true);
-  await start.press('Enter');
+  await ask(page, start);
   await expect(panel.getByRole('status')).not.toContainText('Asking', { timeout: 70000 });
   await expect(panel.getByRole('status')).toHaveText(
     '2 will move · 3 will stay · 1 new folder is not ticked'
@@ -509,7 +625,7 @@ test('one reviewed move and reload Undo cover both destinations', async ({ page 
   await panel.getByRole('button', { name: 'Cancel' }).press('Enter');
   expect(readdirSync(dir).sort()).toEqual([...selected, 'Invoices', 'Installer.dmg'].sort());
   await expect(host.getByRole('treeitem', { selected: true })).toHaveCount(5);
-  await start.press('Enter');
+  await ask(page, start);
   await expect(panel.locator('[data-summary]')).not.toContainText('Asking', { timeout: 70000 });
   await leaveOne();
   const trip = 'Trip to Kyoto';
@@ -540,7 +656,7 @@ test('a collision and a replaced original stay behind', async ({ page }) => {
   test.skip(!model, 'requires a configured live or local fixture model');
   test.setTimeout(90000);
   const { dir, start, panel, host } = await downloads(page, true);
-  await start.press('Enter');
+  await ask(page, start);
   await expect(panel.getByRole('button', { name: 'Move 2 files' })).toBeEnabled({
     timeout: 70000
   });
