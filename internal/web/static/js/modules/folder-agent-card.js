@@ -247,6 +247,7 @@ export function folderAgentReportView(view) {
     stage: String(view.stage_line || ''),
     projectHolders: view.project_holders || null,
     rootPolicy: String(view.root_policy || ''),
+    asksWhere: view.asks_where === true,
     organizationReview: view.organization_review === true,
     filingReviewHint: String(view.filing_review_hint || ''),
     stationOffer: view.station_offer === true,
@@ -3993,6 +3994,11 @@ export function renderFolderAgentReport(
       ? el(doc, 'p', 'folder-agent-card__what', view.whatItIs)
       : leftOut('what_it_is');
   if (whatItIs) card.append(whatItIs);
+  if (view.asksWhere && ['reported', 'kept', 'set_up'].includes(view.state)) {
+    const block = el(doc, 'section', 'folder-agent-card__downloads');
+    block.setAttribute('aria-live', 'polite');
+    card.append(block);
+  }
   // The host's facts line stands in for the agent's sentence when there is
   // none; beside it, it would only repeat the counts.
   if (!premiseLine && view.facts && (!view.whatItIs || view.policyNote))

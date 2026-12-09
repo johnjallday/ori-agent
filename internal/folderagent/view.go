@@ -28,6 +28,7 @@ const (
 // View is what the card, Needs you, the tile and the workspace page show.
 // Every string names folders by name and never by path.
 type View struct {
+	AsksWhere   bool   `json:"asks_where,omitempty"`
 	HomeFirst   bool   `json:"home_first,omitempty"`
 	WorkspaceID string `json:"workspace_id"`
 	// Link names the linked folder this report is for; empty for the

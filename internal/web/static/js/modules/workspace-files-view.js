@@ -38,6 +38,7 @@ import { mountSplitView } from './workspace-files-split.js';
 import { canSuggest, mountFolderProposal } from './workspace-folder-proposal.js';
 import { openSuggestList } from './workspace-suggest-places.js';
 import { parentOf } from './workspace-split-directory.js';
+import { askingRows, reviewLimit } from './downloads-report.js';
 import { mountWorkspaceFilesSearch } from './workspace-files-search.js';
 import { supportsFolderCopy, copyFolderLabel, openCopyFolder } from './workspace-folder-copy.js';
 import { linkedFolderSign, openChooseFolder } from './workspace-link-folder.js';
@@ -2315,6 +2316,46 @@ export class WorkspaceFilesView {
       seeds,
       trigger || this.host.querySelector('[data-split-view]')
     );
+  }
+
+  // A report press lists afresh. Keep the actual listing in the Contents tree
+  // so Cancel returns to the same live, checked rows as a manual selection.
+  async suggestAskingDownloads(dirId, place) {
+    const controller = this.controller;
+    if (!controller) return;
+    const status = this.host.querySelector('.wf-trash-status');
+    if (this.split || this.trashing) {
+      status.textContent = 'Finish the open Split view first.';
+      return;
+    }
+    try {
+      await this.readLayout();
+      if (controller !== this.controller) return;
+      const root = this.splitRoots().find(
+        r => r.workspaceId === this.root.id && r.meta.dirId === dirId
+      );
+      if (!root) throw new Error();
+      const page = await loadLinkedPage(root, { asking: true, fetchImpl: this.scopedFetch() });
+      if (controller !== this.controller || this.split || this.trashing) return;
+      this.sections.set(root.id, page);
+      this.expanded.add(this.diskKey);
+      this.expanded.add(root.id);
+      this.paintTree();
+      const rows = askingRows(this.rows.filter(r => r.parent === root.id)).slice(0, reviewLimit);
+      if (rows.length !== Math.min(askingRows(page.rows).length, reviewLimit)) throw new Error();
+      this.picked.clear();
+      this.selected = this.value = this.error = null;
+      this.branchSelection = root.id;
+      for (const row of rows) this.picked.set(row.id, row);
+      this.focusKey = rows[0]?.id || root.id;
+      this.paintTree();
+      this.paintPreview();
+      if (rows.length) this.suggestFolders(rows, null, place);
+      else status.textContent = 'No loose files in Downloads now.';
+    } catch {
+      if (controller === this.controller)
+        status.textContent = 'Linked folder unavailable. Refresh Files and select it again.';
+    }
   }
 
   // askWhere opens the list under Suggest folders…: beside the files, another

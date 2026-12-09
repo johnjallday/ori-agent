@@ -74,6 +74,31 @@ func (h *HTTPHandler) linkedFileSource(owner, id string) (DirectoryReference, er
 // ListLinkedFilePage lists only the disclosed directory. Neither this action
 // nor the source summary registers attachments, reads documents or opens apps.
 func (h *HTTPHandler) ListLinkedFilePage(w http.ResponseWriter, r *http.Request) {
+	h.listLinkedPage(w, r, false)
+}
+
+// CanSuggestDownloads is Files' half of the linked report's eligibility. The
+// look independently verifies the physical folder and its Downloads policy.
+func (h *HTTPHandler) CanSuggestDownloads(workspaceID, link string) bool {
+	if h == nil || !h.linkedDesktop || h.openFile == nil || h.linkedMoves == nil || len(h.linkedSelectionKey) == 0 {
+		return false
+	}
+	ref, err := h.linkedFileSource(workspaceID, link)
+	return err == nil && downloadsLink(ref) && h.validMutationFolder(ref.Path)
+}
+
+// ListAskingDownloads reads the same immediate children and signs the same
+// selections as Files. A report read is never a suggestion request.
+func (h *HTTPHandler) ListAskingDownloads(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !localProposalRead(r) || r.URL.RawQuery != "" || !h.CanSuggestDownloads(r.PathValue("workspaceID"), r.PathValue("dirId")) {
+		orihttp.Forbidden(w, "Use Files on the local Mac for this action")
+		return
+	}
+	h.listLinkedPage(w, r, true)
+}
+
+func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, asking bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	source, err := h.linkedFileSource(r.PathValue("workspaceID"), r.PathValue("dirId"))
 	if err != nil {
@@ -88,6 +113,7 @@ func (h *HTTPHandler) ListLinkedFilePage(w http.ResponseWriter, r *http.Request)
 	type listedEntry struct {
 		DirectoryEntry
 		linkedActions
+		Asks        bool   `json:"asks,omitempty"`
 		FolderStamp string `json:"folder_stamp,omitempty"`
 	}
 	entries := make([]listedEntry, 0, len(listing.Entries))
@@ -100,10 +126,14 @@ func (h *HTTPHandler) ListLinkedFilePage(w http.ResponseWriter, r *http.Request)
 		}
 		if local && (entry.Kind == "file" && entry.mode.IsRegular() || entry.Kind == "folder" && entry.folderVerified) {
 			item.linkedActions = h.linkedActions(source, listing.rootIdentity, entry, expires)
+			item.Asks = asking && item.SuggestFolders && item.MoveSelection != ""
 		}
 		entries = append(entries, item)
 	}
 	result := map[string]any{"entries": entries, "partial": listing.Truncated, "desktop_disabled": platform.DesktopOpenDisabled()}
+	if asking {
+		result["source_name"] = linkLabel(source)
+	}
 	if local && r.URL.Query().Get("path") == "" && listing.rootIdentity != "" && h.typedFolderPaths != nil {
 		result["destination_selection"] = h.destinationSelection(source, listing.rootIdentity, "", listing.rootIdentity, expires)
 	}

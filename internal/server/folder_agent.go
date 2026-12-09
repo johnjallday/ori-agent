@@ -68,10 +68,11 @@ func (b *ServerBuilder) wireFolderAgent() {
 			}
 			return b.sessionHandler.AssignedLookRoot(ctx, owner, id, agent, link)
 		},
-		LinkedLead:   b.linkedLookLead,
-		LinkedFolder: b.linkedLookFolder,
-		LinkedLinks:  b.linkedLookLinks,
-		Places:       folderAgentPlaces{builder: b},
+		LinkedLead:          b.linkedLookLead,
+		LinkedFolder:        b.linkedLookFolder,
+		LinkedLinks:         b.linkedLookLinks,
+		CanSuggestDownloads: func(id, link string) bool { return b.workspaceHandler.CanSuggestDownloads(id, link) },
+		Places:              folderAgentPlaces{builder: b},
 		OpenTicket: func(id string) (string, bool, bool) {
 			ws, err := b.workspaceStore.Get(id)
 			if err != nil {

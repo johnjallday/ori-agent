@@ -356,6 +356,7 @@ func linkedPlanAllowed(plan Plan) bool {
 func (s *Service) linkedViewOf(ctx context.Context, rec *Record) View {
 	v := View{
 		HomeFirst:   s.musicHomeFirst(rec),
+		AsksWhere:   rec.AsksWhere,
 		WorkspaceID: rec.WorkspaceID, Link: rec.Link, WorkspaceName: rec.WorkspaceName, FolderName: rec.FolderName,
 		AgentName: rec.AgentName, TicketID: rec.TicketID, Brief: rec.Brief, State: rec.State,
 		Progress: rec.Progress, Setup: rec.Setup, Failure: rec.Failure, UpdatedAt: rec.UpdatedAt,

@@ -308,6 +308,7 @@ type Record struct {
 	// Current trusted identity is projected at runtime, never persisted.
 	RootPolicy    folderlook.RootPolicy `json:"-"`
 	PolicyBinding string                `json:"-"`
+	AsksWhere     bool                  `json:"-"`
 	Version       int                   `json:"version"`
 	WorkspaceID   string                `json:"workspace_id"`
 	OwnerUserID   string                `json:"owner_user_id"`

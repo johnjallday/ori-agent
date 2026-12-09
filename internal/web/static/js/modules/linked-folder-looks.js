@@ -16,6 +16,8 @@ import {
   renderFolderAgentReport
 } from './folder-agent-card.js';
 
+import { mountDownloadsReport } from './downloads-report.js';
+
 const POLL_MS = 1500;
 
 /** The list of a workspace's linked-folder reports. */
@@ -387,6 +389,7 @@ export function openLinkedReport(
     trigger,
     onChange,
     onFiling,
+    onDownloads,
     fetchImpl,
     openPlace = view => openFolderAgentPlace(view)
   } = {}
@@ -543,6 +546,13 @@ export function openLinkedReport(
         }
       })
     );
+    const block = host.querySelector?.('.folder-agent-card__downloads');
+    if (block)
+      void mountDownloadsReport(block, view, fetcher, place => {
+        if (!dialog.open || acting) return;
+        dialog.close();
+        onDownloads?.(view.link, place);
+      });
   };
   const follow = current => {
     stopFollow();
