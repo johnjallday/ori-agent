@@ -578,9 +578,13 @@ the filling in stands cannot pass as reviewed.
 The floor brings `0.11.0` to nobody by itself: a build with
 `plugin_dashboard_home_fill_v1` already installs it as the newest release it
 can load above the `0.10.0` floor, and `v0.0.140`, which lacks the feature,
-keeps `0.10.0`. What the floor changes is that a copy below `0.11.0` reads as
-out of date and is offered the reviewed update, and that a first install with
-the release listing unreachable takes `b925062`.
+keeps `0.10.0`. What the floor changes: where Ori checks the floor, a copy
+below `0.11.0` reads as out of date (a folder's Base recommendation says the
+Base provider needs an update through reviewed setup); a first install with
+the release listing unreachable takes `b925062`; and no release below
+`0.11.0` is offered as a replacement. The Plugins page's reviewed update to
+`0.11.0` follows the published releases, so a build with the feature offered
+it before the floor moved too.
 
 Earlier floors:
 

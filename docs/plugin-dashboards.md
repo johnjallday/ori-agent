@@ -574,8 +574,10 @@ operation of your own may not be named `home.fill.status` or `home.fill.show`.
   load. Ori's reviewed floor (`internal/reviewedintegration/entries.go`) then
   moved 0.10.0 → 0.11.0 with the published commit and the new feature in its
   list, in a separate Ori PR the owner approved, so a copy below 0.11.0 reads
-  as out of date and is offered the reviewed update. The first Ori release
-  after v0.0.140 is the first with the feature and the floor together.
+  as out of date where Ori checks the floor and a first install with the
+  release listing unreachable takes the published commit. The first Ori
+  release after v0.0.140 is the first with the feature and the floor
+  together.
 - Candidate path: the package's `page-asks-to-learn` worktree, loaded with
   `scripts/music-home-demo.sh --source …` and
   `scripts/reaper-demo.sh serve --music-source …`.
