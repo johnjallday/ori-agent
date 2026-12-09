@@ -11953,6 +11953,16 @@ body:not(
   flex: 1;
   min-width: 0;
 }
+/* A long status ("Looking around Ori Music Demo") wraps in its own column
+   instead of squeezing the name to one letter per line. */
+.ws-cmd-team-agent > span:nth-child(3) {
+  flex: 0 1 auto;
+  max-width: 45%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
 .ws-cmd-team-agent strong,
 .ws-cmd-team-agent small {
   display: block;
