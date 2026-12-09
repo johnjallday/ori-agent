@@ -12,7 +12,11 @@ import {
   secondBrainFolderNameProblem,
   secondBrainSetupDefaultView,
   secondBrainSetupWhereView,
-  secondBrainSetupConfirmView
+  secondBrainSetupConfirmView,
+  secondBrainChooserView,
+  secondBrainConsentView,
+  LOOK_POLL_LIMIT,
+  LOOK_POLL_MS
 } from './personal-assistant-second-brain.js';
 
 const steps = ['What it is', 'Where it lives', 'Setting up', 'Ready'];
@@ -54,6 +58,7 @@ export function openNotesSetup({
   trigger = document.activeElement,
   restoreFocus,
   known,
+  selection,
   saveIdea
 } = {}) {
   if (document.querySelector('#notesSetupWizard')) return;
@@ -84,7 +89,16 @@ export function openNotesSetup({
     placeMessage = '',
     name = DEFAULT_SECOND_BRAIN_NAME;
   const requestId = newRequestID('notes-setup');
-  let source;
+  let source,
+    chosen = selection,
+    existing = !!selection,
+    model,
+    modelLoading = false,
+    lookId,
+    counts,
+    connected;
+  let folderMessage = '',
+    modelMessage = '';
   function close() {
     if (locked) return;
     dialog.close();
@@ -171,7 +185,31 @@ export function openNotesSetup({
   }
   function where() {
     frame(1, 'Where should your notes live?');
-    body.append(el('h3', 'A new folder, set up for me'));
+    const doors = el('fieldset', null, 'notes-wizard-doors');
+    doors.append(el('legend', 'Choose a folder'));
+    for (const [read, text] of [
+      [false, 'A new folder, set up for me'],
+      [true, 'A folder I already have']
+    ]) {
+      const label = el('label');
+      const radio = el('input');
+      radio.type = 'radio';
+      radio.name = 'notes-folder-kind';
+      radio.checked = read === existing;
+      radio.onchange = () => {
+        existing = read;
+        message = '';
+        where();
+        body.querySelector('input:checked')?.focus();
+      };
+      label.append(radio, document.createTextNode(text));
+      doors.append(label);
+    }
+    body.append(doors);
+    if (existing) {
+      existingWhere();
+      return;
+    }
     const path = el('p', view.setup_default?.path, 'notes-wizard-path');
     const submit = button('Set it up', create, true);
     if (!custom) {
@@ -217,16 +255,182 @@ export function openNotesSetup({
     if (message) body.append(el('p', message, 'notes-wizard-error'));
     footer.append(button('Back', about), button('Not now', close), submit);
   }
+  function existingWhere() {
+    const { vaults } = secondBrainChooserView(view);
+    for (const vault of vaults) {
+      const b = button([vault.label, vault.detail].filter(Boolean).join(' · '), () => {
+        chosen = { detectedId: vault.id, name: vault.label, path: vault.path };
+        folderMessage = '';
+        where();
+      });
+      b.setAttribute('aria-pressed', String(chosen?.detectedId === vault.id));
+      body.append(b);
+    }
+    body.append(
+      picker('Pick another folder…', 'Choose your notes folder', p => {
+        chosen = p;
+        folderMessage = '';
+        where();
+      })
+    );
+    if (chosen) body.append(el('p', chosen.path || chosen.name, 'notes-wizard-path'));
+    if (folderMessage) body.append(el('p', folderMessage, 'notes-wizard-error'));
+    const consent = el('ul');
+    const submit = button('Read it', connect, true);
+    function reflectModel() {
+      if (!consent.isConnected) return;
+      submit.disabled = !model || !chosen;
+      if (model)
+        consent.replaceChildren(
+          ...secondBrainConsentView(chosen, model, navigator.platform).lines.map(line =>
+            el('li', line)
+          )
+        );
+      else if (modelMessage)
+        consent.replaceChildren(
+          el('li', modelMessage),
+          button('Check model again', () => {
+            modelMessage = '';
+            where();
+          })
+        );
+      else consent.textContent = 'Checking where excerpts would go…';
+    }
+    body.append(consent, el('p', 'Nothing is read until you press Read it.'));
+    if (message) body.append(el('p', message, 'notes-wizard-error'));
+    footer.append(button('Back', about), button('Not now', close), submit);
+    reflectModel();
+    if (!model && !modelMessage) {
+      // An unavailable disclosure is not evidence that excerpts stay on this machine.
+      modelLoading ||= fetch('/api/settings/system-model', { cache: 'no-store' })
+        .then(async r => {
+          if (!r.ok) throw Error();
+          const payload = await r.json();
+          const data = payload?.data || payload;
+          if (
+            data?.configured !== false &&
+            !(data?.configured === true && data.provider && data.model)
+          )
+            throw Error();
+          model = data;
+        })
+        .catch(() => {
+          modelMessage = 'I couldn’t check which model would receive excerpts.';
+        })
+        .finally(() => {
+          modelLoading = false;
+        });
+      void modelLoading.then(reflectModel);
+    }
+  }
+  async function connect() {
+    if (page !== 1 || !existing || !chosen || !model || locked) return;
+    locked = true;
+    message = folderMessage = '';
+    working();
+    try {
+      const result = await notesPost(
+        '/connect',
+        chosen.detectedId
+          ? { detected_id: chosen.detectedId }
+          : { selection_token: chosen.selectionToken },
+        requestId
+      );
+      connected = result.second_brain;
+      source = connected?.source;
+      lookId = result.look_id;
+      if (!source || !lookId)
+        throw Error('I could not confirm the connection. Try again to check the result.');
+    } catch (e) {
+      locked = false;
+      if (e.payload?.no_notes || e.payload?.needs_pick) folderMessage = e.message;
+      else message = e.message;
+      where();
+      return;
+    }
+    locked = false;
+    changed(connected);
+    working();
+    void followRead();
+  }
+  function readProblem(text, retryRead) {
+    if (!dialog.open) return;
+    frame(2, `${source.name} is connected`);
+    body.append(el('p', text, 'notes-wizard-error'));
+    footer.append(
+      button('Done', close),
+      button(
+        'Try again',
+        async () => {
+          working();
+          if (retryRead) {
+            try {
+              lookId = (await notesPost('/look', {})).look?.look_id;
+            } catch (e) {
+              readProblem(e.message, true);
+              return;
+            }
+          }
+          void followRead();
+        },
+        true
+      )
+    );
+  }
+  async function followRead() {
+    // Closing the modal does not cancel the server's read. Still notify the
+    // badge when that read finishes, without reopening the wizard or drawer.
+    try {
+      for (let poll = 0; poll < LOOK_POLL_LIMIT; poll++) {
+        const { look } = await notesRequest('/look');
+        if (!look || look.look_id !== lookId)
+          throw Error('This read has changed. Open My Notes to check it.');
+        if (look.state === 'failed') {
+          changed(connected);
+          readProblem(look.result?.failure || 'I couldn’t read that folder.', true);
+          return;
+        }
+        if (look.state === 'finished') {
+          counts = look.result?.counts;
+          if (!counts) throw Error('I couldn’t check what the read found.');
+          changed(connected);
+          if (dialog.open) {
+            working(true);
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => {
+                if (dialog.open) ready();
+              })
+            );
+          }
+          return;
+        }
+        if (look.state !== 'running') break;
+        await new Promise(resolve => setTimeout(resolve, LOOK_POLL_MS));
+      }
+      throw Error('I couldn’t confirm that the read finished. Check again in a moment.');
+    } catch (e) {
+      readProblem(e.message, false);
+    }
+  }
   function working(done = false) {
     frame(2, 'Setting up your notes');
     const list = el('ul', null, 'notes-wizard-work');
-    for (const row of [
-      'Make the folder',
-      'Add the folders, each with a short README',
-      'Write the README that says what is whose',
-      'Turn on Notes in My HQ'
-    ])
-      list.append(el('li', `${done ? '✓' : '○'}  ${row}`));
+    const rows = existing
+      ? [
+          `Find the Markdown notes in ${chosen.name}`,
+          'Read the most recent, read-only',
+          'Write the summary',
+          'Turn on Notes in My HQ'
+        ]
+      : [
+          'Make the folder',
+          'Add the folders, each with a short README',
+          'Write the README that says what is whose',
+          'Turn on Notes in My HQ'
+        ];
+    rows.forEach((row, i) =>
+      list.append(el('li', `${done || (connected && (i === 0 || i === 3)) ? '✓' : '○'}  ${row}`))
+    );
     body.append(list);
   }
   async function create() {
@@ -257,6 +461,28 @@ export function openNotesSetup({
   }
   function ready() {
     locked = false;
+    if (existing) {
+      frame(3, `${source.name} is connected`);
+      const number = (n, label) => `${n} ${label}${n === 1 ? '' : 's'}`;
+      body.append(
+        el(
+          'p',
+          `${number(counts.notes, 'note')} · ${number(counts.open_items, 'open item')} · ${counts.done} done`
+        )
+      );
+      footer.append(
+        button('Done', close),
+        button(
+          'See what I found',
+          () => {
+            close();
+            window.location.assign('/my-notes?view=loops');
+          },
+          true
+        )
+      );
+      return;
+    }
     frame(3, `${source.name} is ready`);
     body.append(el('p', source.path, 'notes-wizard-path'));
     footer.append(
@@ -286,7 +512,8 @@ export function openNotesSetup({
         return;
       }
       custom = !view.setup_default?.path;
-      about();
+      if (selection) where();
+      else about();
     } catch (e) {
       if (!dialog.open) return;
       frame(0, 'I couldn’t check Notes');

@@ -86,6 +86,26 @@
   margin: 0 0 0.6rem;
   font-size: 0.9rem;
 }
+.notes-wizard-doors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem 0;
+}
+.notes-wizard-doors legend {
+  font-size: 0.85rem;
+}
+.notes-wizard-doors label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border-color);
+  border-radius: 0.375rem;
+}
+.notes-wizard-doors label:has(:checked) {
+  border-color: currentColor;
+}
 .notes-wizard-error {
   color: var(--bs-danger-text-emphasis);
 }
