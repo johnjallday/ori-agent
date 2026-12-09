@@ -151,5 +151,5 @@ export function onlySongsLine(marks) {
 
 export function songMark(row) {
   if (row?.kind !== 'song') return '';
-  return songAway(row)?.mark || (row.project ? 'not set up' : '');
+  return songAway(row)?.mark || (row.project ? 'not on the map' : '');
 }

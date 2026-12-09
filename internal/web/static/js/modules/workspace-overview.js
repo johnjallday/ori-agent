@@ -114,7 +114,7 @@ export function addWorkspaceMenuHTML(c) {
   // projects already on the map the Home's assistant.
   const fromShelf =
     c.groupTemplateStatus?.kind === 'managed_home'
-      ? '<button type="button" class="ws-cmd-view-btn" data-cmd-setup-projects>Set up projects from the shelf…</button>'
+      ? '<button type="button" class="ws-cmd-view-btn" data-cmd-setup-projects>Put projects on the map…</button>'
       : '';
   return (
     '<details class="ws-cmd-disclosure ws-cmd-add-workspace" data-cmd-add-workspace' +
@@ -140,7 +140,7 @@ export function setupProjectsChipHTML(state, memberCount) {
     '<button type="button" class="ws-cmd-map-setup-projects" data-cmd-setup-projects>' +
     '<b>' +
     toSetUp +
-    '</b> to set up · Set up projects…</button>'
+    '</b> to put on the map · Put on the map…</button>'
   );
 }
 

@@ -56,7 +56,7 @@ export function songAction(row, marks) {
     };
   }
   if (row?.project && marks?.can_set_up && !away)
-    return { kind: 'setup', label: 'Set up', entryId: row.project };
+    return { kind: 'setup', label: 'Put on the map', entryId: row.project };
   return null;
 }
 

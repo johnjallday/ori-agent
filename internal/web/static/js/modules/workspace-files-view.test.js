@@ -639,7 +639,10 @@ test('a declared tree’s song rows carry their one action and other rows none',
   };
   const columns = treeColumns(view.marks);
   assert.match(view.rowCellsHTML(setUpSong(), columns), /data-row-action="open">Open in REAPER</);
-  assert.match(view.rowCellsHTML(notSetUpSong(), columns), /data-row-action="setup">Set up</);
+  assert.match(
+    view.rowCellsHTML(notSetUpSong(), columns),
+    /data-row-action="setup">Put on the map</
+  );
   assert.doesNotMatch(
     view.rowCellsHTML({ id: 'c', kind: 'linkedFolder' }, columns),
     /data-row-action/
@@ -891,7 +894,7 @@ test('a song whose folder is away says so and lists only its notes', () => {
     view.rowMarkHTML(notSetUpSong({ state: 'not_browsable', place: null })),
     />not linked for browsing</
   );
-  assert.match(view.rowMarkHTML(notSetUpSong()), />not set up</);
+  assert.match(view.rowMarkHTML(notSetUpSong()), />not on the map</);
   assert.equal(view.rowMarkHTML(setUpSong()), '');
 });
 

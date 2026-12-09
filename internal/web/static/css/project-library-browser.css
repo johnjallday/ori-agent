@@ -881,7 +881,8 @@ th[aria-sort="descending"] .project-library-sort::after {
     text-align: left;
   }
 }
-/* Each row's Open or Set up (B9); a press elsewhere on a row opens its pane. */
+/* Each row's Open or Put on the map (B9); a press elsewhere on a row opens
+   its pane. A song no app on the Base opens says so in the button's place. */
 .project-library-songs .project-library-table th.project-library-action-column {
   width: 8.5rem;
 }
@@ -890,6 +891,10 @@ th[aria-sort="descending"] .project-library-sort::after {
 }
 .project-library-songs .project-library-row-action .modern-btn {
   white-space: nowrap;
+}
+.project-library-songs .project-library-row-note {
+  color: var(--text-secondary, #8b909a);
+  font-size: 0.8rem;
 }
 .project-library-songs .project-library-table tbody tr {
   cursor: pointer;

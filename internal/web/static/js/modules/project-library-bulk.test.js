@@ -260,7 +260,7 @@ test('a failed bulk request changes no row and keeps the selection', async () =>
   }
 });
 
-test('the setup queue takes only the catalog-only part of a mixed selection', async () => {
+test('the review takes only the catalog-only part of a mixed selection, and no queue starts', async () => {
   const { panel } = bulkPanel([
     song('a'),
     song('b', { connection: 'connected' }),
@@ -268,19 +268,6 @@ test('the setup queue takes only the catalog-only part of a mixed selection', as
     song('d', { connection: 'needs_review' })
   ]);
   assert.deepEqual(panel.queueIds(), ['a', 'c']);
-  const posts = [];
-  panel.post = async (path, body) => {
-    posts.push({ path, ids: [...body.ids] });
-    throw new Error('stop here');
-  };
-  panel.restoreQueue = async () => {};
-  panel.renderQueueControls = () => {};
-  await panel.startQueue(null);
-  assert.deepEqual(JSON.parse(JSON.stringify(posts)), [{ path: '/queue', ids: ['a', 'c'] }]);
-  // One catalog-only song is not a queue.
-  const single = bulkPanel([song('a'), song('b', { connection: 'connected' })]).panel;
-  single.post = async () => {
-    throw new Error('must not post');
-  };
-  await single.startQueue(null);
+  // The bulk fields still take every ticked song.
+  assert.equal(typeof panel.startQueue, 'undefined');
 });

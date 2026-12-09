@@ -25,14 +25,14 @@ function summary(overrides = {}) {
 }
 
 test('badge text names only the nonzero parts in a fixed order, never "new" or "ready"', () => {
-  assert.equal(libraryBadgeView(summary(), 'Music Home').text, '5 to set up');
+  assert.equal(libraryBadgeView(summary(), 'Music Home').text, '5 to put on the map');
   assert.equal(
     libraryBadgeView(summary({ ready_proposals: 2 }), 'Music Home').text,
-    '5 to set up · 2 to review'
+    '5 to put on the map · 2 to review'
   );
   assert.equal(
     libraryBadgeView(summary({ digest: { new: 0, activatable: 1 } }), 'Music Home').label,
-    'Music Home library: 1 project to set up. Open the suggestions shelf.'
+    'Music Home library: 1 project to put on the map. Open the suggestions shelf.'
   );
   assert.equal(
     libraryBadgeView(
@@ -50,7 +50,7 @@ test('badge text names only the nonzero parts in a fixed order, never "new" or "
   );
   assert.equal(
     view.label,
-    'Music Home library: 5 projects to set up, 1 suggestion to review. Open the suggestions shelf.'
+    'Music Home library: 5 projects to put on the map, 1 suggestion to review. Open the suggestions shelf.'
   );
 });
 
@@ -90,15 +90,15 @@ test('a library scanned more than a day ago says its age on the badge, still nav
     'Music Home',
     now
   );
-  assert.equal(fresh.text, '5 to set up');
+  assert.equal(fresh.text, '5 to put on the map');
   // Stale, with counts: the age comes first, the counts stay.
   const stale = libraryBadgeView(summary({ last_complete_scan_at: daysAgo(3) }), 'Music Home', now);
-  assert.equal(stale.text, 'Scanned 3 days ago · 5 to set up');
+  assert.equal(stale.text, 'Scanned 3 days ago · 5 to put on the map');
   assert.equal(stale.count, 5);
   assert.equal(stale.route, ROUTE);
   assert.equal(
     stale.label,
-    'Music Home library: last scanned 3 days ago, 5 projects to set up. Open the suggestions shelf.'
+    'Music Home library: last scanned 3 days ago, 5 projects to put on the map. Open the suggestions shelf.'
   );
   // Stale with nothing to do still shows the age, so the map tells the truth.
   const quiet = libraryBadgeView(
@@ -149,7 +149,7 @@ test('loader reuses its answer inside thirty seconds unless forced, and never po
   });
   const first = await loader.load([HOME]);
   assert.deepEqual(Object.keys(first), ['home-1']);
-  assert.equal(first['home-1'].text, '5 to set up');
+  assert.equal(first['home-1'].text, '5 to put on the map');
   assert.deepEqual(requests, ['/api/workspaces/home-1/assistant-program/library/summary']);
   clock += LIBRARY_BADGE_MIN_REFRESH_MS - 1;
   await loader.load([HOME]);
@@ -203,8 +203,14 @@ test('chip, badge and sheet agree on one library summary', () => {
     }
   });
   assert.equal(libraryToSetUp(after), 5);
-  assert.match(setupProjectsChipHTML({ toSetUp: libraryToSetUp(after) }, 2), /<b>5<\/b> to set up/);
-  assert.equal(libraryBadgeView(after, 'Music Production Home').text, '5 to set up · 1 to review');
+  assert.match(
+    setupProjectsChipHTML({ toSetUp: libraryToSetUp(after) }, 2),
+    /<b>5<\/b> to put on the map/
+  );
+  assert.equal(
+    libraryBadgeView(after, 'Music Production Home').text,
+    '5 to put on the map · 1 to review'
+  );
 
   const one = { state: 'review_available', project_files: ['Song.rpp'] };
   const rows = [
@@ -258,7 +264,7 @@ test('the whole-shelf count wins over the last scan, even over a stale note', ()
     }
   });
   assert.equal(libraryToSetUp(joined), 11);
-  assert.equal(libraryBadgeView(joined).text, '11 to set up · 3 to review');
+  assert.equal(libraryBadgeView(joined).text, '11 to put on the map · 3 to review');
   assert.equal(libraryBadgeView(joined).count, 11);
   assert.match(setupProjectsChipHTML({ toSetUp: libraryToSetUp(joined) }, 3), /<b>11<\/b>/);
   const staleNote = summary({

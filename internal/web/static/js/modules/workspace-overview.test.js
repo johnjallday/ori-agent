@@ -155,7 +155,7 @@ test('a managed Home adds workspaces from its own shelf; a plain group does not'
   c.groupTemplateStatus = { kind: 'managed_home' };
   assert.match(
     linkedWorkspacesHTML(c),
-    /data-cmd-setup-projects>Set up projects from the shelf…<\/button>/
+    /data-cmd-setup-projects>Put projects on the map…<\/button>/
   );
 });
 
@@ -166,7 +166,7 @@ test('the Home map’s “to set up” button shows only with members and projec
   assert.equal(setupProjectsChipHTML({ toSetUp: 1.5 }, 3), '');
   assert.match(
     setupProjectsChipHTML({ shelf: 6, toSetUp: 4 }, 1),
-    /data-cmd-setup-projects><b>4<\/b> to set up · Set up projects…<\/button>/
+    /data-cmd-setup-projects><b>4<\/b> to put on the map · Put on the map…<\/button>/
   );
 });
 

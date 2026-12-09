@@ -21,7 +21,7 @@ import { safeWorkspaceRoute, untitledText } from './song-card.js';
 export const ROSTER_VISIBLE_ROWS = 10;
 export const NO_SESSION_TEXT = 'No sessions yet';
 export const NO_KEEPER_TEXT = 'No assistant yet';
-export const EMPTY_ACTION_TEXT = 'Set up projects from the map’s library badge.';
+export const EMPTY_ACTION_TEXT = 'Put projects on the map from the map’s library badge.';
 export const UNSET_CELL_TEXT = '—';
 export const NO_STAGE_LABEL = 'Stage not set';
 export const NO_NEXT_ACTION_LABEL = 'No next action';

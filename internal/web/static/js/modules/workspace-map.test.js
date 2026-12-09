@@ -1411,8 +1411,8 @@ test('a Home library badge is a separate navigation button with an escaped, shel
   );
   map.libraryBadges.setSnapshot({
     home: {
-      text: '5 to set up',
-      label: 'Music Home library: <b>5</b> projects to set up. Open the suggestions shelf.',
+      text: '5 to put on the map',
+      label: 'Music Home library: <b>5</b> projects to put on the map. Open the suggestions shelf.',
       route: '/workspaces/music-home/assistant#projectLibraryProposals'
     },
     other: {
@@ -1425,10 +1425,10 @@ test('a Home library badge is a separate navigation button with an escaped, shel
   const html = map.districtHTML({ ...base, ws: home }, '');
   assert.match(
     html,
-    /<\/button><span class="ws-map-district-notice"><button type="button" class="ws-map-district-library-badge" data-library-badge="home" data-library-route="\/workspaces\/music-home\/assistant#projectLibraryProposals" aria-label="Music Home library: &lt;b&gt;5&lt;\/b&gt; projects to set up\. Open the suggestions shelf\."/,
+    /<\/button><span class="ws-map-district-notice"><button type="button" class="ws-map-district-library-badge" data-library-badge="home" data-library-route="\/workspaces\/music-home\/assistant#projectLibraryProposals" aria-label="Music Home library: &lt;b&gt;5&lt;\/b&gt; projects to put on the map\. Open the suggestions shelf\."/,
     'the badge follows the district tag as a sibling, never inside it'
   );
-  assert.match(html, />5 to set up<\/button><\/span>/);
+  assert.match(html, />5 to put on the map<\/button><\/span>/);
   assert.match(html, /class="ws-map-district-header has-library-badge"/);
   assert.match(
     map.districtHTML({ ...base, ws: { id: 'plain', name: 'Plain' } }, ''),
@@ -13385,7 +13385,7 @@ test('district menu offers "Set up N projects…" only when the badge counts som
   assert.deepEqual(labels(), [], 'no badge, no item');
   map.libraryBadges.setSnapshot({
     home: {
-      text: '5 to set up',
+      text: '5 to put on the map',
       label: 'x',
       route: '/workspaces/music-home/assistant#projectLibraryProposals',
       count: 5
@@ -13393,16 +13393,16 @@ test('district menu offers "Set up N projects…" only when the badge counts som
   });
   // The layout is not ready in this harness, so the map counts as read-only:
   // the item is listed but disabled, exactly what FR-5 asks for.
-  assert.deepEqual(labels(), [['Set up 5 projects…', true]]);
+  assert.deepEqual(labels(), [['Put 5 on the map…', true]]);
   map.libraryBadges.setSnapshot({
     home: {
-      text: '1 to set up',
+      text: '1 to put on the map',
       label: 'x',
       route: '/workspaces/m/assistant#projectLibraryProposals',
       count: 1
     }
   });
-  assert.deepEqual(labels(), [['Set up 1 project…', true]]);
+  assert.deepEqual(labels(), [['Put 1 on the map…', true]]);
   map.libraryBadges.setSnapshot({
     home: {
       text: '2 to review',
@@ -13434,14 +13434,17 @@ test('a Home with projects on its shelf says so on its empty lot instead of "bui
   );
   map.setLibraryEmptyState({ shelf: 6, toSetUp: 5 });
   const html = map.scopedEmptyHTML('home "x"', '', '');
-  assert.match(html, /6 projects on the shelf · <b>5<\/b> to set up/);
+  assert.match(html, /6 projects on the shelf · <b>5<\/b> to put on the map/);
   assert.match(
     html,
-    /<button type="button" class="ws-map-scoped-setup" data-setup-projects="home &quot;x&quot;">Set up projects…<\/button>/
+    /<button type="button" class="ws-map-scoped-setup" data-setup-projects="home &quot;x&quot;">Put on the map…<\/button>/
   );
   assert.doesNotMatch(html, /ready/i);
   map.setLibraryEmptyState({ shelf: 1, toSetUp: 1 });
-  assert.match(map.scopedEmptyHTML('h', '', ''), /1 project on the shelf · <b>1<\/b> to set up/);
+  assert.match(
+    map.scopedEmptyHTML('h', '', ''),
+    /1 project on the shelf · <b>1<\/b> to put on the map/
+  );
   map.setLibraryEmptyState({ shelf: 2, toSetUp: 5 });
   assert.match(
     map.scopedEmptyHTML('h', '', ''),

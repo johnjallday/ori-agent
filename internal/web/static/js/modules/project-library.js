@@ -20,7 +20,7 @@ import {
   songLineText,
   unheldFocus
 } from './library-open.js';
-import { loadStaffingPlan, runSetup, setupFile, staffingDisclosure } from './library-setup.js';
+import { setupFile } from './library-setup.js';
 import { mountRecentProjects } from './music-recent-projects.js';
 import { previewBlocker } from './music-map-finder.js';
 import { openLibrarySheet } from './map-library-sheet.js';
@@ -416,10 +416,10 @@ export function rangeLabel(column, typed) {
 }
 
 // songRowAction is a row's one main button in the Songs dialog: the same one
-// its row in Files has (workspace-files-tree.js songAction; B9). A set-up song
-// opens in the Home's app where the app opens its format; a song not set up is
-// set up where it was found at the last scan. Null on a read-only Home and for
-// every other row, which keeps its pane.
+// its row in Files has (workspace-files-tree.js songAction; B9). A song on the
+// map opens in the Home's app where the app opens its format; a song not on
+// the map is put there where it was found at the last scan. Null on a
+// read-only Home and for every other row, which keeps its pane.
 export function songRowAction(row, { readOnly = true, app = null } = {}) {
   if (!row?.id || readOnly) return null;
   if (row.connection === 'connected') {
@@ -428,36 +428,64 @@ export function songRowAction(row, { readOnly = true, app = null } = {}) {
     return { kind: 'open', label: `Open in ${app.name}`, app: app.name };
   }
   const found = ['available', 'ambiguous'].includes(row.last_observed_availability);
-  if (row.connection === 'catalog_only' && found) return { kind: 'setup', label: 'Set up' };
+  if (row.connection === 'catalog_only' && found && !unopenable(row, app))
+    return { kind: 'setup', label: 'Put on the map' };
   return null;
+}
+
+// unopenable is a song not on the map whose format the row already says no
+// app on the Base opens. Only what the row carries: no request per row.
+function unopenable(row, app) {
+  return Boolean(row?.format && app?.format && row.format !== app.format);
+}
+
+// songRowNote is what a row without a button says in its place: a song not on
+// the map that no app on the Base opens. '' otherwise.
+export function songRowNote(row, { readOnly = true, app = null } = {}) {
+  if (readOnly || row?.connection !== 'catalog_only' || !unopenable(row, app)) return '';
+  return 'No app on this Base opens it';
 }
 
 // songRowBlocked says why a row has no main button, for Enter on it (B4).
 export function songRowBlocked(row, { readOnly = true, app = null } = {}) {
   const name = String(row?.name || 'This one');
-  if (readOnly) return 'This Base is read-only right now, so nothing can be opened or set up here.';
+  if (readOnly)
+    return 'This Base is read-only right now, so nothing can be opened or put on the map here.';
+  if (row?.connection === 'catalog_only' && unopenable(row, app))
+    return `No app on this Base opens ${name}, so it cannot be put on the map here.`;
   if (row?.connection === 'needs_review')
     return `${name} has a link to review first. Its pane says what changed.`;
   if (row?.connection === 'connected')
     return app?.name
       ? `${name} is not in a format ${app.name} opens, so it cannot be opened from here.`
       : `This Base has no app to open ${name} in.`;
-  return `${name} was not found at the last scan, so it cannot be set up now.`;
+  return `${name} was not found at the last scan, so it cannot be put on the map now.`;
 }
 
 // setupLineView is the Songs dialog's one line about workspaces: how many of
-// the songs the Home keeps are on the map, with the button that reviews
-// setting up the rest together. When every song is on the map the button
+// the songs the Home keeps are on the map ("N of M on the map." stays word for
+// word: the plugin's Songs page prints the same line), with the one button that
+// opens the review: "Put all on the map" with nothing ticked, "Put N on the
+// map" with N songs ticked that can go there. Ticks that are all on the map
+// already leave nothing to take. When every song is on the map the button
 // reviews their assistants instead. A read-only Home keeps the count and has
 // no button. Hidden until both counts are known and there is a song to count.
-export function setupLineView({ kept, linked, readOnly = false } = {}) {
+export function setupLineView({ kept, linked, readOnly = false, ticked = 0, selected = 0 } = {}) {
   if (!Number.isInteger(kept) || !Number.isInteger(linked) || kept <= 0 || linked < 0)
-    return { visible: false, text: '', button: '' };
+    return { visible: false, text: '', button: '', disabled: false };
   const all = linked >= kept;
+  const button = readOnly
+    ? ''
+    : all
+      ? 'Review workspace assistants'
+      : selected > 0
+        ? `Put ${ticked} on the map`
+        : 'Put all on the map';
   return {
     visible: true,
     text: all ? `All ${kept} on the map.` : `${linked} of ${kept} on the map.`,
-    button: readOnly ? '' : all ? 'Review workspace assistants' : 'Set up song workspaces'
+    button,
+    disabled: !all && selected > 0 && ticked === 0
   };
 }
 
@@ -1436,12 +1464,6 @@ export class ProjectLibraryPanel {
     document
       .getElementById('projectLibrarySelectAll')
       ?.addEventListener('click', () => this.toggleSelectAll());
-    document.getElementById('projectLibraryConnectAll')?.addEventListener('click', event => {
-      void this.connectSelected(event.currentTarget);
-    });
-    document.getElementById('projectLibraryQueueStart')?.addEventListener('click', event => {
-      void this.startQueue(event.currentTarget);
-    });
     document.getElementById('projectLibraryQueueResume')?.addEventListener('click', event => {
       void this.continueQueue(event.currentTarget);
     });
@@ -2766,10 +2788,16 @@ export class ProjectLibraryPanel {
     const row = document.getElementById('projectLibrarySetupLine');
     if (!row) return;
     const content = document.getElementById('projectLibraryContent');
+    const app = this.projectApp;
     const view = setupLineView({
       kept: this.summary?.kept,
       linked: this.linkedCount,
-      readOnly: this.readOnly
+      readOnly: this.readOnly,
+      selected: this.selectedProjects?.size || 0,
+      // The ticked songs the review can take, as far as the rows already say.
+      ticked: this.queueIds().filter(
+        id => !songRowNote(this.selectedRows.get(id), { readOnly: false, app })
+      ).length
     });
     row.hidden = !view.visible || this.listAside() || Boolean(content?.hidden);
     const words = document.getElementById('projectLibrarySetupLineText');
@@ -2778,6 +2806,8 @@ export class ProjectLibraryPanel {
     if (start) {
       start.textContent = view.button;
       start.hidden = !view.button;
+      start.disabled = view.disabled;
+      start.title = view.disabled ? 'None of the ticked songs can be put on the map.' : '';
     }
   }
 
@@ -3790,7 +3820,7 @@ export class ProjectLibraryPanel {
             provider_read_only: detail.provider_read_only
           });
           if (reason) status.textContent = reason;
-          else button('Set up workspace…', trigger => this.openSetupSheet(trigger, row.id));
+          else button('Put on the map…', trigger => this.openSetupSheet(trigger, row.id));
         })
         .catch(() => {
           status.textContent = 'Project setup status is unavailable.';
@@ -3861,14 +3891,14 @@ export class ProjectLibraryPanel {
     }
   }
 
-  // A Set up from the Songs list finished: the list is read again, and the
+  // A put on the map from the Songs list finished: the list is read again, and the
   // line says so and asks for the song's tags (home-songs-tagging).
   async setUpDone(entryID) {
     await this.refresh();
     if (this.surface !== 'songs') return;
     const row = this.rows.find(candidate => candidate.id === entryID);
     if (!row || row.connection !== 'connected') return;
-    this.status(`${row.name || 'The project'} is set up.`);
+    this.status(`${row.name || 'The project'} is on the map.`);
     this.askTags(row);
   }
 
@@ -4762,7 +4792,12 @@ export class ProjectLibraryPanel {
   rowActionCell(row) {
     const cell = node('td', 'project-library-row-action');
     const action = songRowAction(row, this.rowActionOptions());
-    if (!action) return cell;
+    if (!action) {
+      // A song no app on the Base opens says so in place of the button.
+      const note = songRowNote(row, this.rowActionOptions());
+      if (note) cell.append(node('small', 'project-library-row-note', note));
+      return cell;
+    }
     const button = node(
       'button',
       `modern-btn ${action.kind === 'open' ? 'modern-btn-primary' : 'modern-btn-secondary'}`,
@@ -4920,14 +4955,14 @@ export class ProjectLibraryPanel {
     group.querySelector('button')?.focus();
   }
 
-  // Bulk fields apply to every loaded canonical entry. The setup queue uses
+  // Bulk fields apply to every loaded canonical entry. The review uses
   // queueIds separately; connected and needs-review entries are not excluded.
   selectableRows() {
     return this.readOnly ? [] : this.rows;
   }
 
-  // The selected songs the setup queue and "Connect all selected" may take:
-  // catalog-only ones. A song picked only for a bulk edit stays out.
+  // The selected songs the review takes: catalog-only ones. A song picked
+  // only for a bulk edit stays out.
   queueIds() {
     return [...this.selectedProjects].filter(
       id => (this.selectedRows.get(id)?.connection ?? 'catalog_only') === 'catalog_only'
@@ -4976,180 +5011,21 @@ export class ProjectLibraryPanel {
     this.renderQueueControls();
   }
 
-  // Connect every selected song that needs no further choice, after ONE review
-  // that lists each song with its exact file. The library binds a server review
-  // to the document revision, so the reviews cannot all be taken up front: each
-  // song is still reviewed and committed on its own with its own token and key,
-  // and only when the server's review names the file the person confirmed. A song
-  // that needs a file choice or an integration is left alone and named. The first
-  // failure stops the rest; songs already connected stay connected.
-  async connectSelected(trigger) {
-    if (this.queue || this.readOnly || this.busy || this.queueIds().length < 2) return;
-    await this.run(trigger, 'Checking the selected songs…', async () => {
-      const ready = [];
-      const left = [];
-      let integration = null;
-      for (const id of this.queueIds()) {
-        const path = `/projects/${encodeURIComponent(id)}`;
-        const detail = await this.request(path);
-        if (detail.row.connection === 'connected') {
-          this.selectedProjects.delete(id);
-          continue;
-        }
-        const eligibility = await this.request(`${path}/activation`);
-        // The file set-up takes: the only one, or the newest saved of several
-        // files of one app. Only files of more than one app are a question.
-        const file = setupFile(eligibility);
-        if (file) {
-          ready.push({
-            id,
-            path,
-            name: detail.row.name,
-            file,
-            roles: eligibility.project_role_labels || []
-          });
-        } else {
-          const offered =
-            eligibility.state === 'project_provider_unavailable' && eligibility.integration_offer;
-          if (offered && !integration) integration = { detail, offer: offered };
-          left.push(
-            `${detail.row.name}: ${
-              eligibility.state === 'file_choice_required'
-                ? 'choose its project file'
-                : offered
-                  ? `needs the ${offered.display_name || 'project'} integration`
-                  : eligibility.reason || 'project setup needs its own review'
-            }`
-          );
-        }
-      }
-      if (!ready.length) {
-        this.renderRows();
-        if (integration) {
-          // Nothing can be connected yet because the integration is missing: say so
-          // where it is seen and offer its review, rather than a line of small text.
-          const name = integration.offer.display_name || 'project';
-          if (
-            await this.confirm(
-              `Install the ${name} integration first?`,
-              [
-                `None of the ${left.length} selected songs can be connected yet:`,
-                ...left,
-                'Nothing is installed until you confirm it in the integration review. Afterwards you return to a song here and can select all again.'
-              ],
-              `Review the ${name} integration`,
-              trigger
-            )
-          ) {
-            this.startIntegrationReview(integration.detail, integration.offer);
-            return;
-          }
-        }
-        this.status(
-          left.length
-            ? `Nothing to connect together. ${left.join('; ')}.`
-            : 'The selected songs are already connected.'
-        );
-        return;
-      }
-      const roles = [...new Set(ready.flatMap(item => item.roles))];
-      const client = {
-        request: path => this.request(path),
-        post: (path, body) => this.post(path, body)
-      };
-      // What connecting does about the Home's shared assistant: read only, and
-      // said before anything is confirmed (library-setup-staffing).
-      const plan = await loadStaffingPlan(client);
-      const staffing = staffingDisclosure(plan, ready.length);
-      const lines = [
-        `Connect ${ready.length} songs, each as its own project workspace:`,
-        ...ready.map(item => `${item.name} — ${item.file}`),
-        `Installed project roles: ${roles.join(', ') || 'none declared'}`,
-        'Each starts File-only. Source files stay where they are and are never changed. Live access needs a separate review.'
-      ];
-      if (staffing.canStaff) lines.push(staffing.staffLine);
-      lines.push(staffing.note);
-      if (left.length) lines.push(`Not included (each needs its own review): ${left.join('; ')}`);
-      const answer = await this.confirm(
-        `Connect ${ready.length} songs?`,
-        lines,
-        staffing.canStaff ? 'Connect all and add the assistant' : 'Connect all',
-        trigger,
-        staffing.canStaff ? { alternative: 'Connect only' } : {}
-      );
-      if (!answer) {
-        this.status('Nothing was connected.');
-        return;
-      }
-      let staffed = answer === true && staffing.canStaff ? { teamDigest: plan.teamDigest } : null;
-      if (staffed) {
-        // Confirmed against what was shown: a plan that changed meanwhile is a
-        // new question, never silently the same answer.
-        const fresh = await loadStaffingPlan(client);
-        if (fresh.plan !== plan.plan || fresh.teamDigest !== plan.teamDigest) {
-          this.status(
-            'What connecting does about the assistant changed. Nothing was connected; review it again.'
-          );
-          return;
-        }
-      } else {
-        staffed = null;
-      }
-      // The per-song review-then-commit loop is the one the map's setup sheet
-      // runs too (library-setup.js): same checks, same stop on first failure.
-      const result = await runSetup({
-        client,
-        items: ready,
-        staffing: staffed,
-        operationKey,
-        onProgress: (item, status, detail) => {
-          if (status === 'done' || detail?.workspaceId) this.selectedProjects.delete(item.id);
-        }
-      });
-      const done = result.done.map(item => item.name);
-      const role = plan.roleLabel || 'assistant';
-      const failure = result.failed
-        ? result.failed.stage === 'staffing'
-          ? `${result.failed.name} is connected, but its ${role} was not added: ${result.failed.message}`
-          : `Stopped at ${result.failed.name}: ${result.failed.message}.`
-        : '';
-      const connected = done.length + (result.failed?.workspaceId ? 1 : 0);
-      await this.refresh();
-      this.status(
-        [
-          `Connected ${connected} of ${ready.length}.`,
-          staffed && done.length
-            ? `${done.length} ${done.length === 1 ? 'has' : 'have'} your shared ${role}.`
-            : '',
-          failure,
-          result.failed && result.remaining.length ? 'Songs not reached were left alone.' : '',
-          left.length ? `${left.length} need their own review.` : ''
-        ]
-          .filter(Boolean)
-          .join(' ')
-      );
-    });
-  }
-
+  // The selection tools, and a review queue saved before songs-on-the-map:
+  // shown only while one exists, to resume or discard it. No new one starts.
   renderQueueControls() {
     const message = document.getElementById('projectLibraryQueueStatus');
-    const start = document.getElementById('projectLibraryQueueStart');
     const resume = document.getElementById('projectLibraryQueueResume');
     const discard = document.getElementById('projectLibraryQueueDiscard');
-    if (!message || !start || !resume || !discard) return;
+    if (!message || !resume || !discard) return;
     const pending = this.queue;
     message.textContent =
       pending?.status === 'expired'
-        ? 'Saved queue expired. Discard it before starting a new review; no project was created by expiry.'
+        ? 'A saved review queue expired. Discard it; nothing was put on the map by expiry.'
         : pending
-          ? `${pending.index} of ${pending.ids.length} handled · ${pending.skipped?.length || 0} skipped · order and skips saved on this Base. Each remaining song needs its own review; already connected songs stay connected.`
-          : this.selectedProjects.size
-            ? `${this.selectedProjects.size} selected · nothing is connected until you review and confirm.`
-            : 'Choose at least two catalog-only projects to review one at a time.';
-    const queueable = this.queueIds().length;
-    start.disabled = this.busy || this.readOnly || !!pending || queueable < 2;
+          ? `A saved review queue: ${pending.index} of ${pending.ids.length} handled · ${pending.skipped?.length || 0} skipped. Each remaining song needs its own review; songs already on the map stay there.`
+          : '';
     const selectAll = document.getElementById('projectLibrarySelectAll');
-    const connectAll = document.getElementById('projectLibraryConnectAll');
     if (selectAll) {
       const pickable = this.selectableRows();
       selectAll.textContent = this.selectedProjects.size
@@ -5160,15 +5036,14 @@ export class ProjectLibraryPanel {
       selectAll.hidden = this.readOnly;
       selectAll.disabled = this.busy || this.readOnly || !!pending || pickable.length === 0;
     }
-    if (connectAll) {
-      connectAll.disabled = this.busy || this.readOnly || !!pending || queueable < 2;
-    }
     resume.hidden = discard.hidden = !pending;
     resume.disabled = this.busy || this.readOnly || pending?.status === 'expired';
     discard.disabled = this.busy;
     const setupActions = document.getElementById('projectLibraryQueueActions');
-    if (setupActions) setupActions.hidden = !pending && (this.readOnly || queueable < 2);
+    if (setupActions) setupActions.hidden = !pending;
     this.renderBulkControls();
+    // The count line's button follows the ticks: Put all, or Put N.
+    this.renderSetupLine();
   }
 
   // The selected songs a bulk edit sends, with the row each had when picked.
@@ -5528,31 +5403,9 @@ export class ProjectLibraryPanel {
     this.saveQueue();
   }
 
-  async startQueue(trigger) {
-    const ids = this.queueIds();
-    if (this.queue || this.readOnly || ids.length < 2 || ids.length > QUEUE_LIMIT) return;
-    try {
-      const { queue } = await this.post('/queue', {
-        ids,
-        request_key: operationKey('queue-start')
-      });
-      this.queue = {
-        ...queue,
-        home_id: this.workspaceId,
-        created_at: Date.parse(queue.created_at),
-        pending: null
-      };
-      this.saveQueue();
-      this.clearSelection();
-      this.renderRows();
-      await this.continueQueue(document.getElementById('projectLibraryQueueResume') || trigger);
-    } catch (error) {
-      await this.restoreQueue().catch(() => {});
-      this.status(error.message);
-      this.renderQueueControls();
-    }
-  }
-
+  // No new review queue starts (songs-on-the-map: the one review takes the
+  // ticked songs). A queue saved before can still be resumed or discarded
+  // until it is gone; the queue endpoints stay for it.
   async discardQueue(trigger) {
     if (
       !this.queue ||
