@@ -5,7 +5,11 @@
 // tools); this module only lays them out.
 
 import { filingStationOffer, hasStationContext, stationPile } from './filing-station-offer.js';
-import { renderBaseSetupPlan, renderHomeChoice } from './music-home-review.js';
+import {
+  planWithoutAssistant,
+  renderBaseSetupPlan,
+  renderHomeChoice
+} from './music-home-review.js';
 import { documentsOrganizationOffer } from './documents-organization.js';
 
 import { renderHireDraftEditor } from './folder-agent-hire-editor.js';
@@ -3329,6 +3333,45 @@ function renderMusicBaseCard(card, view, doc, options) {
       cardWindow(doc)
     ).figure;
   };
+  // The Base's assistant (base-hires-assistant): its face as the picture draws
+  // it, the server's words for what the approval covers, and the switch that
+  // leaves it out. The switch is remembered on the view across redraws.
+  const assistantRow = (assistant, on, toggled) => {
+    if (!assistant) return null;
+    const row = el(doc, 'label', 'music-setup-mate' + (on ? '' : ' is-off'));
+    row.dataset.baseSetupAssistant = on ? 'on' : 'off';
+    const face = el(doc, 'span', 'music-setup-mate__face');
+    face.setAttribute('aria-hidden', 'true');
+    const win = cardWindow(doc);
+    const record = {
+      name: assistant.name,
+      role: assistant.agent_role || '',
+      appearance: { mode: 'generated', generated: {} }
+    };
+    const markup = faceMarkup(
+      win,
+      agentFace({ name: assistant.name }, record, win),
+      'folder-agent-card__place-avatar',
+      PLACE_FACE_SIZE
+    );
+    if (markup) face.innerHTML = markup;
+    else face.textContent = (String(assistant.name || '?')[0] || '?').toUpperCase();
+    const words = el(doc, 'span', 'music-setup-mate__words');
+    words.append(
+      el(doc, 'b', '', on ? assistant.title : assistant.off_title),
+      el(doc, 'small', '', on ? assistant.detail : assistant.off_detail)
+    );
+    const toggle = el(doc, 'input', 'form-check-input music-setup-mate__switch');
+    toggle.type = 'checkbox';
+    toggle.checked = on;
+    toggle.setAttribute('role', 'switch');
+    toggle.addEventListener('change', () => toggled(Boolean(toggle.checked)));
+    // Bootstrap draws the switch inside .form-switch.
+    const holder = el(doc, 'span', 'form-switch music-setup-mate__toggle');
+    holder.append(toggle);
+    row.append(face, words, holder);
+    return row;
+  };
   let shown = null;
   let watching = false;
   const show = (payload, confirmed, focus) => {
@@ -3340,7 +3383,19 @@ function renderMusicBaseCard(card, view, doc, options) {
     let picks = null;
     try {
       if (payload.plan) {
-        renderBaseSetupPlan(doc, copy, payload, lifecycle, { picture: basePicture(payload.plan) });
+        // Switched off, the card draws the plan the press then runs: the
+        // server's steps and faces without the ones it marked optional.
+        const assistant = payload.plan.assistant || null;
+        const on = !(assistant && view.baseAssistantOff);
+        const plan = on ? payload.plan : planWithoutAssistant(payload.plan);
+        renderBaseSetupPlan(doc, copy, on ? payload : { ...payload, plan }, lifecycle, {
+          picture: basePicture(plan),
+          assistantRow: assistantRow(assistant, on, checked => {
+            view.baseAssistantOff = !checked;
+            show(shown, false, false);
+            card.querySelector('.music-setup-mate__switch')?.focus?.();
+          })
+        });
         // A face is drawn in full once the role and character catalogs are
         // here; the plan is drawn again then, never while a press runs.
         if (!watching) {
@@ -3398,9 +3453,14 @@ function renderMusicBaseCard(card, view, doc, options) {
             body.provider = model.provider;
             body.model = model.model;
           }
+          // The switch only ever leaves the assistant out.
+          if (payload.digest && payload.plan?.assistant && view.baseAssistantOff)
+            body.without_assistant = true;
           if (payload.plan) {
             card.dataset.baseSetup = 'running';
-            status.textContent = 'Setting up your Base… Listing the songs can take a minute.';
+            status.textContent = (payload.plan.steps || []).some(step => step.kind === 'tools')
+              ? 'Setting up your Base… Installing the tools and listing the songs can take a minute or two.'
+              : 'Setting up your Base… Listing the songs can take a minute.';
           }
           try {
             await decide(body);

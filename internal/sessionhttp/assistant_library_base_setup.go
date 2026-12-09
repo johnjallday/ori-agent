@@ -33,7 +33,19 @@ const (
 	baseSetupListing     = "listing"     // a listing is running now
 	baseSetupInterrupted = "interrupted" // a listing was cut off by a restart
 	baseSetupResult      = "result"      // listed: the songs found
+	// The songs' tools and the Base's assistant the set-up's card showed and
+	// its press did not get in place (base-hires-assistant). They come before
+	// the song list's stages, as in the press, but never interrupt a listing.
+	baseSetupTools     = "tools"
+	baseSetupAssistant = "assistant"
 )
+
+// baseSetupAssistantView is the assistant the set-up's card approved.
+type baseSetupAssistantView struct {
+	Label      string `json:"label"`
+	Name       string `json:"name"`
+	TeamDigest string `json:"team_digest"`
+}
 
 type baseSetupView struct {
 	Open   bool   `json:"open"`
@@ -53,6 +65,12 @@ type baseSetupView struct {
 	TreeScanScope   string `json:"tree_scan_scope,omitempty"`
 	TreeScanLimit   int    `json:"tree_scan_limit,omitempty"`
 	PickerAvailable bool   `json:"picker_available,omitempty"`
+	// Tools is the songs' integration still to install: the Map's press opens
+	// its own install review (today's tools review). Assistant is the Base's
+	// assistant still to hire: the Map's press asks the Base's own hire for
+	// exactly this team.
+	Tools     *libraryIntegrationOffer `json:"tools,omitempty"`
+	Assistant *baseSetupAssistantView  `json:"assistant,omitempty"`
 }
 
 // baseSetupState is the Map card's state for one Base.
@@ -73,12 +91,39 @@ func (h *Handler) baseSetupState(scope projectlibrary.Scope, station *workspace.
 	if errors.Is(err, projectlibrary.ErrNotInitialized) {
 		view.Stage = baseSetupStart
 		view.Linked = len(workspace.SongProjectIDs(h.workspaceTaskStore, state.LinkedProjectIDs))
-		return view, nil
+		return h.baseSetupHelpers(scope, station, record, view), nil
 	}
 	if err != nil {
 		return baseSetupView{}, err
 	}
-	return baseSetupStage(view, doc, record.RootID, h.inactiveRoots(station.ID), now), nil
+	return h.baseSetupHelpers(scope, station, record, baseSetupStage(view, doc, record.RootID, h.inactiveRoots(station.ID), now)), nil
+}
+
+// baseSetupHelpers puts the songs' tools and the Base's assistant first when
+// the set-up's card showed them and they are not in place: tools while no
+// installed blueprint opens the Base's songs, then the assistant while the
+// Base has not hired it, has not said "Not now", and its team is still the
+// one approved. A running listing is never interrupted.
+func (h *Handler) baseSetupHelpers(scope projectlibrary.Scope, station *workspace.Workspace, record *workspace.HomeSetupProgress, view baseSetupView) baseSetupView {
+	if view.Stage == baseSetupListing || (record.Tools == "" && record.Assistant == nil) {
+		return view
+	}
+	sharing := h.librarySharing(scope, station)
+	var assistant *baseSetupAssistantView
+	if a := record.Assistant; a != nil {
+		assistant = &baseSetupAssistantView{Label: a.Label, Name: a.Name, TeamDigest: a.TeamDigest}
+	}
+	if record.Tools != "" && sharing.State == sharingUnavailable {
+		if offer := libraryKeyOffer(record.Tools, hostPlatform()); offer != nil {
+			view.Stage, view.Tools, view.Assistant = baseSetupTools, offer, assistant
+		}
+		return view
+	}
+	if assistant != nil && !sharing.Hired && !sharing.OfferDismissed && sharing.TeamDigest == assistant.TeamDigest &&
+		(sharing.State == sharingNone || (sharing.State == sharingOn && sharing.AgentName == "")) {
+		view.Stage, view.Assistant = baseSetupAssistant, assistant
+	}
+	return view
 }
 
 // baseSetupStage is where an initialized library stands for the set-up's root.

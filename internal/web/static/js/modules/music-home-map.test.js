@@ -18,7 +18,11 @@ function fixture(
     cancel = false,
     changedScope = false,
     result = 'complete',
-    withSongs = true
+    withSongs = true,
+    // base-hires-assistant: what the set-up's press left for the Map.
+    tools = false,
+    assistant = false,
+    installs = true
   } = {}
 ) {
   const global = (name, value) => {
@@ -44,7 +48,20 @@ function fixture(
     }
   };
   const get = k => mount.querySelector(k);
-  const base = { open, initialized, rootID, scan, root: rootID ? '/music/Ori Music Demo' : '' };
+  const base = {
+    open,
+    initialized,
+    rootID,
+    scan,
+    root: rootID ? '/music/Ori Music Demo' : '',
+    tools,
+    assistant
+  };
+  const approved = {
+    label: 'REAPER Assistant',
+    name: 'REAPER Assistant',
+    team_digest: 'c'.repeat(64)
+  };
   const view = () => {
     if (!base.open) return { open: false };
     const out = {
@@ -54,6 +71,18 @@ function fixture(
       tree_scan_limit: 5000,
       picker_available: true
     };
+    if (base.tools)
+      return {
+        ...out,
+        stage: 'tools',
+        tools: {
+          key: 'ori_reaper',
+          quest_id: 'install_ori_reaper',
+          plugin_name: 'Ori REAPER Plugin'
+        },
+        ...(base.assistant ? { assistant: approved } : {})
+      };
+    if (base.assistant) return { ...out, stage: 'assistant', assistant: approved };
     if (!base.initialized) return { ...out, stage: 'start', linked };
     out.revision = 4;
     if (!base.rootID) return { ...out, stage: 'connect' };
@@ -98,6 +127,15 @@ function fixture(
       case '/base-setup/dismiss':
         base.open = false;
         return Response.json(view());
+      case '/sharing':
+        assert.equal(body.enabled, true);
+        assert.equal(body.hire, true);
+        assert.equal(body.team_digest, 'c'.repeat(64));
+        assert.match(body.request_id, /^library-base-setup-assistant-/);
+        base.assistant = false;
+        return Response.json({
+          sharing: { state: 'on', hired: true, agent_name: 'REAPER Assistant' }
+        });
       case '/roots/root/scans/review':
         assert.equal(body.include_subfolders, true);
         return Response.json({
@@ -127,11 +165,72 @@ function fixture(
   const page = withSongs
     ? { openSongs: () => songs.opened++, onSongsChanged: () => songs.changed++ }
     : {};
+  // The tools' own install review: it installs them, or is closed.
+  const reviewed = [];
+  const reviewTools = async offer => {
+    reviewed.push(offer);
+    if (installs) base.tools = false;
+    return installs ? 'continue' : 'cancel';
+  };
   const load = () =>
-    mountMapSetupCard({ workspaceId: 'home', workspaceSlug: 'home', fetchImpl, ...page }, mount);
+    mountMapSetupCard(
+      { workspaceId: 'home', workspaceSlug: 'home', fetchImpl, reviewTools, ...page },
+      mount
+    );
   const posts = () => calls.filter(c => c.method === 'POST').map(c => c.path);
-  return { get, load, mount, base, calls, posts, songs, dataset };
+  return { get, load, mount, base, calls, posts, songs, dataset, reviewed };
 }
+
+// base-hires-assistant: a set-up that stopped before its tools and assistant
+// finishes them first, in the press's order: the tools' own review, then the
+// Base's own hire of the approved assistant, then the song list.
+test('one press installs the tools through their own review, hires the approved assistant, then lists', async t => {
+  const f = fixture(t, { tools: true, assistant: true });
+  await f.load();
+  assert.equal(f.get('h2').textContent, 'Install Ori REAPER Plugin');
+  assert.match(f.get('[data-folder-copy]').textContent, /so REAPER Assistant was not hired/);
+  assert.equal(f.get('[data-folder-action]').textContent, 'Install tools');
+  assert.deepEqual(f.posts(), [], 'opening the Map runs nothing');
+  await f.get('[data-folder-action]').click();
+  assert.deepEqual(f.reviewed, [{ key: 'ori_reaper', quest_id: 'install_ori_reaper' }]);
+  assert.deepEqual(f.posts(), [
+    '/sharing',
+    '/initialize/review',
+    '/initialize/commit',
+    '/roots/pick',
+    '/roots/review',
+    '/roots/commit',
+    '/base-setup/root',
+    '/roots/root/scans/review',
+    '/roots/root/scans/commit'
+  ]);
+  assert.equal(f.get('h2').textContent, '8 songs found');
+});
+
+test('a closed tools review installs nothing and hires nobody', async t => {
+  const f = fixture(t, { tools: true, assistant: true, installs: false });
+  await f.load();
+  await f.get('[data-folder-action]').click();
+  assert.equal(f.reviewed.length, 1);
+  assert.deepEqual(f.posts(), []);
+  assert.equal(f.get('h2').textContent, 'Install Ori REAPER Plugin');
+  assert.match(f.get('[role="status"]').textContent, /Nothing was installed/);
+});
+
+test('an approved assistant the press did not hire is hired from the Map, songs already listed', async t => {
+  const f = fixture(t, { initialized: true, rootID: 'root', scan: 'complete', assistant: true });
+  await f.load();
+  assert.equal(f.get('h2').textContent, 'Hire REAPER Assistant');
+  assert.match(
+    f.get('[data-folder-copy]').textContent,
+    /Turn that off any time in Team and settings/
+  );
+  assert.equal(f.get('[data-folder-songs]').hidden, true);
+  await f.get('[data-folder-action]').click();
+  assert.deepEqual(f.posts(), ['/sharing']);
+  assert.equal(f.get('h2').textContent, '8 songs found');
+  assert.deepEqual(f.reviewed, []);
+});
 
 for (const result of ['complete', 'partial'])
   test(`one press finishes what is left in order; the ${result} result stays until dismissed`, async t => {

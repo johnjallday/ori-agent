@@ -1,11 +1,89 @@
 package sessionhttp
 
 import (
+	"context"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/agent"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
+	agentworkspace "github.com/johnjallday/ori-agent/internal/workspace"
 )
+
+// base-hires-assistant: what the set-up's press did not get in place comes
+// first on the Map: the songs' tools while nothing installed opens the Base's
+// songs, then the approved assistant while the Base has not hired it. A
+// running listing, a hired or dismissed assistant, another team, or a set-up
+// that showed neither change nothing.
+func TestBaseSetupHelpersFinishTheToolsAndTheAssistant(t *testing.T) {
+	approved := &agentworkspace.HomeSetupAssistant{Label: "REAPER Assistant", Name: "REAPER Assistant", TeamDigest: openDigest}
+	scope := projectlibrary.Scope{OwnerUserID: "local", HomeID: openHomeID}
+	stage := func(f *openFixture, record agentworkspace.HomeSetupProgress, view baseSetupView) baseSetupView {
+		home, err := f.store.Get(openHomeID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.handler.baseSetupHelpers(scope, home, &record, view)
+	}
+	listed := baseSetupView{Open: true, Stage: baseSetupResult}
+
+	f := newOpenFixture(t)
+	got := stage(f, agentworkspace.HomeSetupProgress{Tools: "ori_reaper", Assistant: approved}, listed)
+	if got.Stage != baseSetupAssistant || got.Assistant == nil || got.Assistant.TeamDigest != openDigest || got.Tools != nil {
+		t.Fatalf("tools in place, assistant not hired: %+v", got)
+	}
+	if got := stage(f, agentworkspace.HomeSetupProgress{Tools: "ori_reaper", Assistant: approved}, baseSetupView{Open: true, Stage: baseSetupListing}); got.Stage != baseSetupListing {
+		t.Fatalf("a running listing was interrupted: %+v", got)
+	}
+	if got := stage(f, agentworkspace.HomeSetupProgress{Tools: "ori_reaper"}, listed); got.Stage != baseSetupResult {
+		t.Fatalf("no approved assistant, tools in place: %+v", got)
+	}
+	other := *approved
+	other.TeamDigest = strings.Repeat("b", 64)
+	if got := stage(f, agentworkspace.HomeSetupProgress{Assistant: &other}, listed); got.Stage != baseSetupResult {
+		t.Fatalf("an assistant approved for another team: %+v", got)
+	}
+	if got := stage(f, agentworkspace.HomeSetupProgress{}, listed); got.Stage != baseSetupResult {
+		t.Fatalf("a set-up that showed neither: %+v", got)
+	}
+
+	// Nothing installed opens the songs yet: the tools come first, where this
+	// platform can install them.
+	f.handler.projectTeamOverride = func(projectlibrary.Scope, *agentworkspace.Workspace) (projectlibrary.ProjectTeam, bool) {
+		return projectlibrary.ProjectTeam{}, false
+	}
+	got = stage(f, agentworkspace.HomeSetupProgress{Tools: "ori_reaper", Assistant: approved}, listed)
+	if libraryKeyOffer("ori_reaper", hostPlatform()) == nil {
+		if got.Stage != baseSetupResult {
+			t.Fatalf("tools this platform cannot install: %+v", got)
+		}
+	} else if got.Stage != baseSetupTools || got.Tools == nil || got.Tools.QuestID != "install_ori_reaper" || got.Tools.PluginName != "Ori REAPER Plugin" || got.Assistant == nil {
+		t.Fatalf("tools not installed: %+v", got)
+	}
+
+	// Hired, or "Not now" on the Base's own offer: nothing left to finish.
+	f = newOpenFixture(t)
+	f.handler.SetSharedAgentCreator(func(_ context.Context, _ agentworkspace.AssistantProgramRoleSpec, name string, _ *agent.AssistantSetupProvenance) (bool, error) {
+		f.agents.mu.Lock()
+		f.agents.names[name] = true
+		f.agents.mu.Unlock()
+		return true, nil
+	})
+	if _, err := f.handler.HireBaseAssistant(t.Context(), "local", openHomeID, openDigest, "", "r"); err != nil {
+		t.Fatal(err)
+	}
+	if got := stage(f, agentworkspace.HomeSetupProgress{Assistant: approved}, listed); got.Stage != baseSetupResult {
+		t.Fatalf("a hired assistant: %+v", got)
+	}
+	f = newOpenFixture(t)
+	if code, _ := f.post(t, "/sharing/offer", `{"request_id":"not-now"}`, f.handler.DismissAssistantLibrarySharingOffer); code != 200 {
+		t.Fatalf("dismiss = %d", code)
+	}
+	if got := stage(f, agentworkspace.HomeSetupProgress{Assistant: approved}, listed); got.Stage != baseSetupResult {
+		t.Fatalf("a dismissed offer: %+v", got)
+	}
+}
 
 // The Map's set-up card follows the set-up's own root: not connected, not
 // listed, listing now, cut off by a restart, failed, or listed (with how many

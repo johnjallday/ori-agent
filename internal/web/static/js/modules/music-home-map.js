@@ -31,6 +31,12 @@ class MapSetupCard extends ProjectLibraryPanel {
     this.openSongs = typeof options.openSongs === 'function' ? options.openSongs : null;
     this.songsChanged =
       typeof options.onSongsChanged === 'function' ? options.onSongsChanged : null;
+    // The songs' tools are installed through their own install review, the
+    // same one the song list opens (base-hires-assistant).
+    this.reviewTools =
+      typeof options.reviewTools === 'function'
+        ? options.reviewTools
+        : async offer => (await import('./setup-journey.js')).reviewSongWorkspaceTools(offer);
     this.ui.songs.textContent = 'Open Songs';
     // Opening the list from the result finishes the set-up: the card ends for
     // good, as Dismiss does. The list is the Songs dialog from now on.
@@ -81,7 +87,30 @@ class MapSetupCard extends ProjectLibraryPanel {
       : '';
     const reads =
       'Reads folder names and project markers in this folder and its subfolders. No song workspaces are made.';
+    const assistant = state.assistant?.name || '';
     switch (state.stage) {
+      // What the set-up's press did not get in place (base-hires-assistant):
+      // the songs' tools, then the Base's assistant the card approved.
+      case 'tools': {
+        const tools = state.tools?.plugin_name || 'the tools';
+        this.frame(
+          `Install ${tools}`,
+          '',
+          assistant
+            ? `Set-up did not install ${tools}, so ${assistant} was not hired. Install it from its own review; then ${assistant} is hired for this Base.`
+            : `Set-up did not install ${tools}. Install it from its own review so its songs can go on the map.`,
+          'Install tools'
+        );
+        break;
+      }
+      case 'assistant':
+        this.frame(
+          `Hire ${assistant}`,
+          '',
+          `Set-up did not hire ${assistant}. It joins the songs you put on the map from this Base. Turn that off any time in Team and settings. Nothing starts: no ticket runs and no model is called.`,
+          `Hire ${assistant}`
+        );
+        break;
       case 'result': {
         const songs = Number.isInteger(state.songs) ? state.songs : 0;
         this.frame(
@@ -260,6 +289,32 @@ class MapSetupCard extends ProjectLibraryPanel {
       }
     });
   }
+  // The songs' tools through their own install review; true when they are in
+  // place afterwards. Closing the review installs nothing.
+  async installTools() {
+    const tools = this.state.tools;
+    if (!tools?.key || !tools.quest_id) throw Error('The tools review is not available here.');
+    this.status(`Opening the review of ${tools.plugin_name || 'the tools'}…`);
+    await this.reviewTools({ key: tools.key, quest_id: tools.quest_id });
+    await this.refresh();
+    if (this.state.open && this.state.stage === 'tools') {
+      this.status('Nothing was installed. Install the tools to go on.');
+      return false;
+    }
+    return true;
+  }
+  // The Base's own hire of its assistant, for exactly the team the set-up's
+  // card approved; the server checks the team again.
+  async hireAssistant() {
+    const assistant = this.state.assistant;
+    this.status(`Hiring ${assistant.name}…`);
+    await this.post('/sharing', {
+      request_id: operationKey('base-setup-assistant'),
+      enabled: true,
+      hire: true,
+      team_digest: assistant.team_digest
+    });
+  }
   async advance() {
     if (this.waiting) {
       this.answer(true);
@@ -278,6 +333,11 @@ class MapSetupCard extends ProjectLibraryPanel {
     try {
       // Never repeat a finished step after a lost reply or another tab's work.
       await this.refresh();
+      if (this.state.open && this.state.stage === 'tools' && !(await this.installTools())) return;
+      if (this.state.open && this.state.stage === 'assistant') {
+        await this.hireAssistant();
+        await this.refresh();
+      }
       if (this.state.open && this.state.stage === 'start') {
         if (!(await this.startList())) return;
         await this.refresh();

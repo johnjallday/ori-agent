@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"errors"
+	"regexp"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -14,10 +15,33 @@ import (
 // shows what is left of the set-up until EndedAt. Bases set up any other way
 // have none.
 type HomeSetupProgress struct {
-	Folder    string     `json:"folder"`
-	RootID    string     `json:"root_id,omitempty"`
-	StartedAt time.Time  `json:"started_at"`
-	EndedAt   *time.Time `json:"ended_at,omitempty"`
+	Folder string `json:"folder"`
+	RootID string `json:"root_id,omitempty"`
+	// Tools is the reviewed integration (by its registry key) the set-up's
+	// card showed the press installing for the songs (base-hires-assistant);
+	// empty when it showed none.
+	Tools string `json:"tools,omitempty"`
+	// Assistant is the shared assistant the card showed the press hiring,
+	// with the team its approval was for; nil when it showed none or the
+	// owner switched it off. It grants nothing on its own: the Map's press
+	// asks the Base's own hire, which checks the team again.
+	Assistant *HomeSetupAssistant `json:"assistant,omitempty"`
+	StartedAt time.Time           `json:"started_at"`
+	EndedAt   *time.Time          `json:"ended_at,omitempty"`
+}
+
+// HomeSetupAssistant is the shared assistant a set-up's card approved.
+type HomeSetupAssistant struct {
+	Label      string `json:"label"`
+	Name       string `json:"name"`
+	TeamDigest string `json:"team_digest"`
+}
+
+func (a *HomeSetupAssistant) valid() bool {
+	text := func(value string) bool {
+		return value != "" && value == strings.TrimSpace(value) && utf8.RuneCountInString(value) <= 120 && !strings.ContainsAny(value, "/\\\x00\n")
+	}
+	return a == nil || (text(a.Label) && text(a.Name) && len(a.TeamDigest) == 64 && strings.Trim(a.TeamDigest, "0123456789abcdef") == "")
 }
 
 // ErrHomeSetupUnchanged means the write asked for what the record already says.
@@ -40,13 +64,21 @@ func (p *HomeSetupProgress) Clone() *HomeSetupProgress {
 		value := *p.EndedAt
 		clone.EndedAt = &value
 	}
+	if p.Assistant != nil {
+		assistant := *p.Assistant
+		clone.Assistant = &assistant
+	}
 	return &clone
 }
+
+// homeSetupToolsKey is a reviewed registry key's shape.
+var homeSetupToolsKey = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 // Valid says the record is one the set-up could have written.
 func (p *HomeSetupProgress) Valid() bool {
 	return p != nil && p.Folder != "" && utf8.RuneCountInString(p.Folder) <= 240 && !strings.ContainsAny(p.Folder, "/\\\x00") &&
-		len(p.RootID) <= 160 && !p.StartedAt.IsZero() && (p.EndedAt == nil || !p.EndedAt.Before(p.StartedAt))
+		len(p.RootID) <= 160 && !p.StartedAt.IsZero() && (p.EndedAt == nil || !p.EndedAt.Before(p.StartedAt)) &&
+		(p.Tools == "" || homeSetupToolsKey.MatchString(p.Tools)) && p.Assistant.valid()
 }
 
 // Open says the set-up still has something to show on the Map.
