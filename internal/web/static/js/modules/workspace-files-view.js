@@ -2332,6 +2332,35 @@ export class WorkspaceFilesView {
     this.split = mountFolderProposal(this, root, rows, trigger);
   }
 
+  // Rows checked in one pane of the manual Split view: that pane listed them
+  // with its own selections, so they are not the Contents tree's rows. The
+  // manual view gives way to the proposal pane for the same selection; the
+  // server proves every selection again before it asks the lead.
+  suggestFromSplit(rows) {
+    if (this.trashing || !canSuggest(rows)) return false;
+    const first = movePlace(rows[0]);
+    if (
+      !rows.every(r => {
+        const place = movePlace(r);
+        return (
+          place.workspaceId === first.workspaceId &&
+          place.dirId === first.dirId &&
+          r.parent === rows[0].parent &&
+          !this.opening.has(r.id)
+        );
+      })
+    )
+      return false;
+    const root = this.splitRoots().find(
+      r => r.workspaceId === first.workspaceId && r.meta.dirId === first.dirId
+    );
+    if (!root) return false;
+    this.split?.close(false);
+    this.watchLink(root.workspaceId);
+    this.split = mountFolderProposal(this, root, rows, null);
+    return true;
+  }
+
   // The chat card's "Review in Files": Split view on a proposal Files asked
   // for before, after a reload or with the pane closed. Nothing is sent. The
   // link's listing may still be loading when Files opens for it.

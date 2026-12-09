@@ -259,6 +259,35 @@ test('one proposal in two views: discussed in chat, applied in Files', async ({ 
   await page.screenshot({ path: join(evidence, '05-undone.png') });
 });
 
+test('downloads checked in Split view can ask the lead for folders', async ({ page }) => {
+  test.skip(!fixturePort, 'deterministic model fixture');
+  const { host, panel } = await downloads(page, true);
+  const { card } = chat(page);
+  // Move to… opens the manual Split view with the same five files checked.
+  await host.locator('[data-move-picked]').press('Enter');
+  const left = panel.getByRole('region', { name: 'Left pane' });
+  const right = panel.getByRole('region', { name: 'Right pane' });
+  await expect(left.getByRole('checkbox', { checked: true })).toHaveCount(5);
+  const suggest = left.getByRole('button', { name: 'Suggest folders…' });
+  await expect(suggest).toBeVisible();
+  await expect(right.getByRole('button', { name: 'Suggest folders…' })).toBeHidden();
+  // A folder is not a download to file: the button goes while one is checked.
+  await left.getByRole('checkbox', { name: 'Select Invoices', exact: true }).check();
+  await expect(suggest).toBeHidden();
+  await left.getByRole('checkbox', { name: 'Select Invoices', exact: true }).uncheck();
+  await expect(suggest).toBeVisible();
+  await suggest.scrollIntoViewIfNeeded();
+  await panel.locator('.wf-split-pair').screenshot({ path: join(evidence, 'split-suggest.png') });
+  await suggest.press('Enter');
+  // The manual view gives way to the proposal for the same five files.
+  await expect(panel.getByRole('heading', { name: 'Suggested folders' })).toBeVisible();
+  await expect(panel.locator('[data-summary]')).toHaveText('4 will move · 1 will stay');
+  await expect(panel.getByRole('button', { name: 'Move 4 files' })).toBeEnabled();
+  await expect(card).toContainText('Requested from Files · 5 files selected');
+  await expect(card).toContainText('Ready to review');
+  await page.screenshot({ path: join(evidence, 'split-suggest-proposal.png') });
+});
+
 test('the lead can recommend leaving every file in place', async ({ page }) => {
   test.skip(!fixturePort, 'deterministic model fixture');
   const { start, panel } = await downloads(page, true);
