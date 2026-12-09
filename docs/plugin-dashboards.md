@@ -566,11 +566,16 @@ operation of your own may not be named `home.fill.status` or `home.fill.show`.
   while the read says projects are waiting, a **Learn them** button that asks
   for the screen, a filling state that follows the read, and the result's
   counts afterwards.
-- Releases: music 0.11.0, tagged by its owner, only after an Ori release later
-  than v0.0.140 advertises the feature. Ori's reviewed floor
-  (`internal/reviewedintegration/entries.go`) then moves 0.10.0 → 0.11.0 with
-  the published commit and the new feature in its list, in a separate Ori PR
-  the owner approves. Until then the page changes for nobody.
+- Releases: music 0.11.0 was tagged by its owner on 2026-12-09 (`v0.11.0` at
+  `b925062ab9ff82f22abe47298c2e73f8f92d305b`), ahead of the Ori release that
+  advertises the feature. That order is safe: an Ori without the feature,
+  v0.0.140 included, refuses the feature's name and its resolver keeps 0.10.0,
+  while a build with it already installs 0.11.0 as the newest release it can
+  load. Ori's reviewed floor (`internal/reviewedintegration/entries.go`) then
+  moved 0.10.0 → 0.11.0 with the published commit and the new feature in its
+  list, in a separate Ori PR the owner approved, so a copy below 0.11.0 reads
+  as out of date and is offered the reviewed update. The first Ori release
+  after v0.0.140 is the first with the feature and the floor together.
 - Candidate path: the package's `page-asks-to-learn` worktree, loaded with
   `scripts/music-home-demo.sh --source …` and
   `scripts/reaper-demo.sh serve --music-source …`.

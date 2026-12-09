@@ -95,9 +95,9 @@ func TestPluginReadyNoticeSaysWhatTheInstallDid(t *testing.T) {
 		preview personalassistanthttp.FolderHomeProviderPreview
 		want    string
 	}{
-		{personalassistanthttp.FolderHomeProviderPreview{Version: "0.10.0"}, "Music Project Management 0.10.0 is installed."},
-		{personalassistanthttp.FolderHomeProviderPreview{Installed: true, Version: "0.10.0"}, "Music Project Management is turned on."},
-		{personalassistanthttp.FolderHomeProviderPreview{Installed: true, Update: true, Version: "0.10.0"}, "Music Project Management is updated to 0.10.0."},
+		{personalassistanthttp.FolderHomeProviderPreview{Version: "0.11.0"}, "Music Project Management 0.11.0 is installed."},
+		{personalassistanthttp.FolderHomeProviderPreview{Installed: true, Version: "0.11.0"}, "Music Project Management is turned on."},
+		{personalassistanthttp.FolderHomeProviderPreview{Installed: true, Update: true, Version: "0.11.0"}, "Music Project Management is updated to 0.11.0."},
 	} {
 		if got := pluginReadyNotice(tc.preview); got != tc.want {
 			t.Fatalf("notice = %q, want %q", got, tc.want)
@@ -134,12 +134,12 @@ func baseSetupIntent() (musicHomeIntent, *projecttemplates.AssistantProgramHome)
 	var p musicHomeIntent
 	p.Key = folderagent.RecordKey{WorkspaceID: "ws", Link: "link"}
 	p.Revision, p.Folder, p.Workspace, p.Action = 3, "Ori Music Demo", "Music Production", "convert"
-	p.Version, p.Provider, p.Model, p.Agents = "0.10.0", "claude", "claude-sonnet-5-5", "Music Production Manager"
+	p.Version, p.Provider, p.Model, p.Agents = "0.11.0", "claude", "claude-sonnet-5-5", "Music Production Manager"
 	p.Songs, p.Noun = 8, "songs"
 	p.Target = workspace.HomeConversionTarget{WorkspaceID: "ws", Owner: "local", Lead: "Music Production Manager", LeadInstance: "i1",
 		Reference: "link", Source: "/music/Ori Music Demo", Witness: "dev:ino", AccessDigest: "access", Version: 7}
-	p.Pin = workspace.AssistantProgramHomeOwner{PluginID: "music-project-management", ProgramID: "music-production", PluginVersion: "0.10.0", DeclarationDigest: "decl"}
-	// As Music Project Management 0.10.0 declares it: one required lead role,
+	p.Pin = workspace.AssistantProgramHomeOwner{PluginID: "music-project-management", ProgramID: "music-production", PluginVersion: "0.11.0", DeclarationDigest: "decl"}
+	// As Music Project Management 0.11.0 declares it: one required lead role,
 	// which the manager takes, so nobody is hired.
 	p.Lead = &baseLead{RoleID: "portfolio_manager", Label: "Music Portfolio Manager", Description: "Keeps the song list moving.",
 		Name: "Music Production Manager", Instance: "i1", Provider: "claude", Model: "claude-opus-5-5"}
@@ -163,7 +163,7 @@ func withSecondRequiredRole(p musicHomeIntent, decl *projecttemplates.AssistantP
 func TestBaseSetupDigestBindsEveryFactTheCardShowed(t *testing.T) {
 	base, _ := baseSetupIntent()
 	report := plugin.TrustReport{Name: "music-project-management", Fingerprint: "reviewed"}
-	base.PluginReview = &personalassistanthttp.FolderHomeProviderPreview{PluginID: "music-project-management", Version: "0.10.0", Source: "src", Disclosure: report}
+	base.PluginReview = &personalassistanthttp.FolderHomeProviderPreview{PluginID: "music-project-management", Version: "0.11.0", Source: "src", Disclosure: report}
 	base.Tools = reaperTools(personalassistant.FolderInstallInstall)
 	first := base.setupDigest()
 	if len(first) != 64 || first != base.setupDigest() {
@@ -230,9 +230,9 @@ func TestBaseSetupChoiceDrawsThePressStepsInOrder(t *testing.T) {
 		kinds  string
 		first  string
 	}{
-		{"missing", &personalassistanthttp.FolderHomeProviderPreview{Version: "0.10.0", Source: "src", Disclosure: report}, "plugin base lead songs", "Install Music Project Management"},
-		{"turned off", &personalassistanthttp.FolderHomeProviderPreview{Installed: true, Version: "0.10.0", Source: "src", Disclosure: report}, "plugin base lead songs", "Turn on Music Project Management"},
-		{"older", &personalassistanthttp.FolderHomeProviderPreview{Installed: true, Update: true, InstalledVersion: "0.9.0", Version: "0.10.0", Source: "src", Disclosure: report}, "plugin base lead songs", "Update Music Project Management"},
+		{"missing", &personalassistanthttp.FolderHomeProviderPreview{Version: "0.11.0", Source: "src", Disclosure: report}, "plugin base lead songs", "Install Music Project Management"},
+		{"turned off", &personalassistanthttp.FolderHomeProviderPreview{Installed: true, Version: "0.11.0", Source: "src", Disclosure: report}, "plugin base lead songs", "Turn on Music Project Management"},
+		{"older", &personalassistanthttp.FolderHomeProviderPreview{Installed: true, Update: true, InstalledVersion: "0.10.0", Version: "0.11.0", Source: "src", Disclosure: report}, "plugin base lead songs", "Update Music Project Management"},
 		{"already on", nil, "base lead songs", "Make this workspace the Base"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

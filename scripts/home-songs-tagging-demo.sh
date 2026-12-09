@@ -2,7 +2,7 @@
 # The home-songs-tagging demo: a Music Production Home whose songs have no tags,
 # for the Songs dialog's tagging round (tasks/tasks-home-songs-tagging.md).
 #
-#   ./scripts/reaper-demo.sh serve --music-source <music checkout> --music-ref v0.10.0 \
+#   ./scripts/reaper-demo.sh serve --music-source <music checkout> --music-ref v0.11.0 \
 #     --sandbox "$TMPDIR/ori-demo.tagging" --port 8938
 #   ./scripts/home-songs-tagging-demo.sh seed http://localhost:8938 "$TMPDIR/ori-demo.tagging" [--scale N]
 #
