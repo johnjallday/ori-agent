@@ -81,7 +81,7 @@ func (r *Roots) Discover(ctx context.Context, scope Scope, rootID string) (Disco
 func (r *Roots) discoverAt(ctx context.Context, scope Scope, root Root, relative, identity string) (Discovery, error) {
 	result := Discovery{RootID: root.ID, RootRevision: root.Revision, Scope: relative, StartedAt: r.library.now().UTC(),
 		Candidates: make([]Candidate, 0)}
-	deadline := time.Now().Add(folderdigest.DefaultBudget)
+	deadline := time.Now().Add(r.budget())
 	scanCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	list := func(relative, expectedIdentity string) ([]DirectoryRow, bool, error) {

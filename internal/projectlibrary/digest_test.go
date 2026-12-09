@@ -50,6 +50,11 @@ func scanRoot(t *testing.T, r *Roots, scope Scope, rootID, key string) Scan {
 	if err != nil || replay {
 		t.Fatalf("scan %s: %+v replay=%v err=%v", key, result, replay, err)
 	}
+	// No test here means to run out of time: say so, rather than fail later on
+	// a count that is mysteriously short.
+	if result.PartialReason == "time" {
+		t.Fatalf("scan %s ran out of its %s budget and stopped early; give the fixture more (r.scanBudget)", key, r.budget())
+	}
 	return result
 }
 
