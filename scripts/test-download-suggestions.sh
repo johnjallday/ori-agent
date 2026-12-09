@@ -5,7 +5,7 @@ port="${ORI_SUGGESTION_TEST_PORT:-19764}"
 [[ "$port" =~ ^[1-9][0-9]{0,4}$ && "$port" -lt 65535 ]] || { echo 'Choose a free server port below 65535.' >&2; exit 2; }
 export ORI_DEMO_SPLIT_PROFILE=1
 args=(--workers=1)
-live_tests='one proposal in two views|one reviewed move|a collision'
+live_tests='one proposal in two views|one reviewed move|a collision|acceptance'
 unset ORI_SUGGESTION_LIVE_PROVIDER
 case "$#:${1:-}" in
   2:--live)

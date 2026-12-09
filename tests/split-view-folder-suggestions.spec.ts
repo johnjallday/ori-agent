@@ -287,7 +287,10 @@ test('one proposal in two views: discussed in chat, applied in Files', async ({ 
   // A reply in chat revises the same proposal; Files shows it too.
   await card.getByRole('textbox').fill('Only use existing folders');
   await card.getByRole('button', { name: 'Send' }).click();
-  await expect(card).toContainText('2 will move · 3 will stay', { timeout: 70000 });
+  // Exactly: before the revision the counts already begin this way.
+  await expect(card.locator('.folder-proposal-counts')).toHaveText('2 will move · 3 will stay', {
+    timeout: 70000
+  });
   await expect(panel.locator('[data-summary]')).toHaveText('2 will move · 3 will stay');
   await expect(card).not.toContainText('New folder');
   if (fixturePort) await expect(card).toContainText('No existing folder fits these.');
@@ -463,7 +466,9 @@ test('a renamed, ticked new folder is made at Move and named in the result', asy
   await expect(again.getByRole('textbox', { name: 'Folder name' })).toHaveValue('Japan 2026');
   await expect(again.getByRole('checkbox')).toBeChecked();
   await again.evaluate(el => el.scrollIntoView({ block: 'start' }));
-  await again.screenshot({ path: join(evidence, 'new-folder-ticked.png') });
+  await panel
+    .locator('[data-groups]')
+    .screenshot({ path: join(evidence, 'new-folder-ticked.png') });
   expect(existsSync(join(dir, 'Japan 2026'))).toBe(false);
   await panel.getByRole('button', { name: 'Move 4 files' }).click();
   await expect(host.locator('.wf-trash-status')).toContainText(
@@ -666,7 +671,27 @@ test('editing a proposal on a phone changes only the preview', async ({ page }) 
   test.skip(!fixturePort, 'deterministic model fixture');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.addInitScript(() => localStorage.setItem('ori-theme', 'dark'));
-  const { dir, start, panel, host } = await downloads(page, true);
+  const { dir, start, panel, host } = await downloads(page, true, true);
+  // The list fits a phone and works by keyboard alone.
+  await start.focus();
+  await page.keyboard.press('Enter');
+  const list = page.getByRole('menu', { name: 'Suggest folders in' });
+  const entries = list.getByRole('menuitem');
+  await expect(entries).toHaveCount(3);
+  const box = await list.boundingBox();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x + box!.width).toBeLessThanOrEqual(390);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.keyboard.press('End');
+  await expect(entries.nth(2)).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(entries.nth(0)).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(entries.nth(2)).toBeFocused();
+  await list.screenshot({ path: join(evidence, 'list-phone.png') });
+  await page.keyboard.press('Escape');
+  await expect(list).toBeHidden();
+  await expect(start).toBeFocused();
   await ask(page, start);
   const file = panel.getByRole('button', { name: selected[3], exact: true });
   await expect(panel.locator('[data-summary]')).toHaveText(
@@ -761,6 +786,100 @@ test('one reviewed move and reload Undo cover both destinations', async ({ page 
   expect(readdirSync(dir).sort()).toEqual([...selected, 'Invoices', 'Installer.dmg'].sort());
   expect(readdirSync(join(dir, 'Invoices'))).toEqual([]);
   await page.screenshot({ path: join(evidence, 'undone.png') });
+});
+
+// The review as drawn: each destination with its files, and whether a new
+// folder is ticked. "Leave in Downloads" is staying.
+async function reviewed(panel: Locator) {
+  return panel.locator('.wf-proposed-group').evaluateAll(groups =>
+    groups.map(g => ({
+      name:
+        (g.querySelector('[data-name]') as HTMLInputElement | null)?.value ||
+        g.querySelector('.wf-group-heading strong')?.textContent ||
+        '',
+      fresh: !!g.querySelector('[data-name]'),
+      ticked: (g.querySelector('[data-tick]') as HTMLInputElement | null)?.checked ?? true,
+      files: [...g.querySelectorAll('.wf-split-branch li')].map(li => li.textContent || '')
+    }))
+  );
+}
+
+test('acceptance: choose a folder, review, tick, move and undo', async ({ page }) => {
+  test.skip(!model, 'requires a configured live or local fixture model');
+  test.setTimeout(240000);
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  const { dir, docs, host, start, panel, workspace } = await downloads(page, true, 'unlinked');
+  // A live lead is sent about 200 folder names: one bounded call still fits.
+  if (!fixturePort)
+    for (let i = 0; i < 196; i++)
+      mkdirSync(join(docs, `Archive ${String(i).padStart(3, '0')}`), { recursive: true });
+  const before = readdirSync(docs).sort();
+  await start.press('Enter');
+  const list = page.getByRole('menu', { name: 'Suggest folders in' });
+  await list.getByRole('menuitem', { name: /^Choose a folder…/ }).press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Choose a folder' });
+  await dialog.getByLabel('or paste a folder path').fill(docs);
+  await dialog.getByRole('button', { name: 'Use this path' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(
+    panel.getByRole('heading', { name: 'Suggested folders in Documents' })
+  ).toBeVisible();
+  await expect(panel.locator('[data-summary]')).not.toContainText('Asking', { timeout: 90000 });
+  await expect(panel.getByRole('heading', { name: 'Choose folders' })).toHaveCount(0);
+  await expect(panel.locator('.wf-place').first()).toContainText('linked folder · read only');
+  const { directories } = await (
+    await page.request.get(`/api/workspaces/${workspace}/directories`)
+  ).json();
+  expect(
+    directories.find((d: { name: string }) => d.name === 'Documents')?.access,
+    'Choose a folder… links read only: agents can read it, not change it'
+  ).toBe('read');
+  await page.screenshot({ path: join(evidence, 'acceptance-asked.png') });
+
+  // A new folder the lead suggests waits for its tick; retype it and tick it.
+  const fresh = panel.locator('.wf-proposed-group').filter({ has: page.locator('[data-name]') });
+  if (await fresh.count()) {
+    const first = fresh.first();
+    await expect(first.locator('[data-tick]')).not.toBeChecked();
+    await expect(panel.locator('[data-summary]')).toContainText('not ticked');
+    await first.getByRole('textbox', { name: 'Folder name' }).fill('Filed by the acceptance run');
+    await first.locator('[data-tick]').check();
+    await expect(first.getByRole('textbox', { name: 'Folder name' })).toHaveValue(
+      'Filed by the acceptance run'
+    );
+  }
+  // Send one file to another folder by its picker.
+  await panel.getByRole('button', { name: selected[4], exact: true }).press('Enter');
+  await panel
+    .getByRole('combobox', { name: `Destination for ${selected[4]}` })
+    .selectOption({ label: 'Documents › Contracts' });
+  await expect(
+    panel.locator('.wf-proposed-group').filter({ hasText: selected[4] }).locator('strong')
+  ).toHaveText('Contracts');
+  const plan = await reviewed(panel);
+  await panel.screenshot({ path: join(evidence, 'acceptance-review.png') });
+  const moving = plan.filter(g => g.name !== 'Leave in Downloads' && g.ticked);
+  const count = moving.reduce((n, g) => n + g.files.length, 0);
+  await panel
+    .getByRole('button', { name: `Move ${count} ${count === 1 ? 'file' : 'files'}` })
+    .click();
+  await expect(host.locator('.wf-undo-line')).toContainText(`Moved ${count} item`);
+  // Every file is where the review said.
+  for (const group of plan)
+    for (const file of group.files) {
+      const goes = group.name !== 'Leave in Downloads' && group.ticked;
+      const at = goes ? join(docs, ...group.name.split(' › '), file) : join(dir, file);
+      expect(existsSync(at), `${file} in ${goes ? group.name : 'Downloads'}`).toBe(true);
+    }
+  await page.screenshot({ path: join(evidence, 'acceptance-moved.png') });
+
+  // Reload, Undo: every file back in Downloads, no folder left behind.
+  await page.reload();
+  await host.getByRole('button', { name: 'Undo', exact: true }).press('Enter');
+  await expect(host.locator('.wf-trash-status')).toContainText(`Put back ${count} item`);
+  expect(readdirSync(dir).sort()).toEqual([...selected, 'Installer.dmg', 'Invoices'].sort());
+  expect(readdirSync(docs).sort()).toEqual(before);
+  await page.screenshot({ path: join(evidence, 'acceptance-undone.png') });
 });
 
 test('a collision and a replaced original stay behind', async ({ page }) => {
