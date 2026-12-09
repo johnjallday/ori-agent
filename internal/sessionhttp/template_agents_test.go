@@ -12,6 +12,8 @@ import (
 	agentstore "github.com/johnjallday/ori-agent/internal/store"
 	"github.com/johnjallday/ori-agent/internal/types"
 	agentworkspace "github.com/johnjallday/ori-agent/internal/workspace"
+	"github.com/johnjallday/ori-agent/internal/workspacemanager"
+	"github.com/johnjallday/ori-agent/internal/workspaceroles"
 )
 
 // stagedCharacter returns an assignable catalog character and the version the
@@ -586,6 +588,34 @@ func TestBlankWorkspaceTemplate_SeedsTheWorkspacesOwnManager(t *testing.T) {
 	next := handler.buildTemplateAgentPlan(handler.blankWorkspaceTemplate("Plain"))
 	if next.EntryAgentName != "Plain Manager 2" || next.Agents[0].Action != "create" {
 		t.Fatalf("second Blank plan = entry %q action %q, want a new Plain Manager 2", next.EntryAgentName, next.Agents[0].Action)
+	}
+}
+
+// The Manager row (and the hire dialog that reads it) says what the role does
+// for the person. The agent's instructions, which speak to the agent, are
+// unchanged and are still what the role proposes.
+func TestBlankWorkspaceRoles_DescribeTheManagerForThePerson(t *testing.T) {
+	roles := blankWorkspaceRoles()
+	if len(roles) != 1 || roles[0].ID != blankManagerRoleID {
+		t.Fatalf("roles = %#v", roles)
+	}
+	if roles[0].Description != workspacemanager.RoleDescription {
+		t.Fatalf("manager description = %q", roles[0].Description)
+	}
+	if strings.HasPrefix(roles[0].Description, "You ") {
+		t.Fatalf("the description speaks to the agent: %q", roles[0].Description)
+	}
+	if roles[0].Proposed == nil || roles[0].Proposed.SystemPrompt != workspacemanager.Prompt {
+		t.Fatalf("proposed instructions changed: %#v", roles[0].Proposed)
+	}
+
+	documents := workspaceroles.FromTemplateAgents(blankWorkspaceDeclaration("Documents Manager", documentsPurpose).Agents)
+	if len(documents) != 1 || strings.HasPrefix(documents[0].Description, "You ") || documents[0].Description == "" {
+		t.Fatalf("documents manager = %#v", documents)
+	}
+	group := workspaceroles.FromTemplateAgents(deferredGroupTeam("Studio").Agents)
+	if len(group) != 1 || strings.HasPrefix(group[0].Description, "You ") || group[0].Description == "" {
+		t.Fatalf("group manager = %#v", group)
 	}
 }
 

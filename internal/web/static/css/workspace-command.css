@@ -9655,10 +9655,9 @@ button.ws-cmd-rpg-class-card:focus-visible {
   display: none;
 }
 
-/* Unstaffed guidance. Informational, not an alarm: an empty primary role is a
-   workspace waiting for a decision, not a broken one — so it takes the same
-   neutral treatment as the Missing tag and never the danger palette. */
-.ws-cmd-unstaffed {
+/* A first folder: offered on Overview until the workspace links one. An
+   invitation, not an alarm, so it is neutral and quiet. */
+.ws-cmd-first-folder {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -9671,15 +9670,9 @@ button.ws-cmd-rpg-class-card:focus-visible {
   color: var(--ws-ink);
 }
 
-.ws-cmd-unstaffed-copy {
+.ws-cmd-first-folder-copy {
   margin: 0;
   font-size: 13px;
-}
-
-.ws-cmd-unstaffed-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 /* Chat with nobody to talk to. The composer is REPLACED rather than disabled:

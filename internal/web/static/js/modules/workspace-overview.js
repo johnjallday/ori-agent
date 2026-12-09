@@ -65,7 +65,9 @@ export function compactTeamHTML(c) {
         ? '<ul class="ws-cmd-team-list">' + rows + '</ul>'
         : c.teamExpanded
           ? ''
-          : '<div class="ws-cmd-team-empty">' + c.emptyRosterHireHTML() + '</div>') +
+          : '<div class="ws-cmd-team-empty">' +
+            c.emptyRosterHireHTML({ besideRoster: true }) +
+            '</div>') +
     (c.teamExpanded && !unknown
       ? '<section class="ws-cmd-garrison">' + c.renderGarrison() + '</section>'
       : compactLead
@@ -237,7 +239,7 @@ export function overviewHTML(c) {
   return (
     '<div class="ws-cmd-layout ws-cmd-overview"><main class="ws-cmd-main">' +
     c.renderWorkFirst() +
-    c.renderUnstaffedBanner() +
+    c.firstFolderHTML() +
     c.renderMissionPanel() +
     c.renderFollowUpsHost() +
     linkedWorkspacesHTML(c) +
@@ -273,7 +275,8 @@ export function captureOverview(c) {
     'data-cmd-group-link',
     'data-cmd-member-inventory',
     'data-cmd-home-feed',
-    'data-cmd-setup-projects'
+    'data-cmd-setup-projects',
+    'data-cmd-first-folder'
   ]) {
     if (active.hasAttribute?.(attribute))
       c.overviewFocus = { attribute, value: active.getAttribute(attribute) };
@@ -314,6 +317,10 @@ export function bindOverview(c) {
       menu.open = false;
       if (folder) c.openHomeMapFeed('');
       else c.openLibrarySetupSheet(menu.querySelector('summary'));
+      return;
+    }
+    if (event.target.closest('[data-cmd-first-folder]')) {
+      c.openFirstFolderLink();
       return;
     }
     if (event.target.closest('[data-cmd-member-inventory]')) {

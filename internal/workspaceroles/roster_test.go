@@ -301,3 +301,24 @@ func TestFromTemplateAgentsMakesTheEntryAgentThePrimaryRole(t *testing.T) {
 		t.Fatalf("specialist role = %#v", roles[1])
 	}
 }
+
+// A host-owned role's own line wins over the line cut from the prompt, which
+// speaks to the agent; the prompt itself is still what the agent is proposed.
+func TestFromTemplateAgentsPrefersTheHostRoleDescription(t *testing.T) {
+	roles := FromTemplateAgents([]projecttemplates.AgentSpec{{
+		Name:                "Music Production Manager",
+		SystemPrompt:        "You are this workspace's manager. Help.",
+		HostRoleID:          "manager",
+		HostRoleLabel:       "Manager",
+		HostRoleDescription: "  Helps you with this workspace.  ",
+	}})
+	if len(roles) != 1 {
+		t.Fatalf("roles = %#v", roles)
+	}
+	if roles[0].Description != "Helps you with this workspace." {
+		t.Fatalf("description = %q", roles[0].Description)
+	}
+	if roles[0].Proposed == nil || roles[0].Proposed.SystemPrompt != "You are this workspace's manager. Help." {
+		t.Fatalf("proposed = %#v", roles[0].Proposed)
+	}
+}

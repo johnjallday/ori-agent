@@ -40,6 +40,7 @@ const (
 	guidedPurposeKey            = "guided_purpose"
 	blankManagerRoleID          = workspacemanager.RoleID
 	blankManagerRoleLabel       = workspacemanager.RoleLabel
+	blankManagerRoleDescription = workspacemanager.RoleDescription
 	blankWorkspaceManagerPrompt = workspacemanager.Prompt
 )
 

@@ -268,7 +268,7 @@ test('editable slots stage a new agent, assign a saved agent and replace the fol
   await sheet.getByRole('button', { name: 'Choose agent', exact: true }).click();
   await roster.getByRole('button', { name: 'Clear File Curator', exact: true }).click();
   await roster
-    .getByRole('button', { name: 'Assign an agent to File Curator', exact: true })
+    .getByRole('button', { name: 'Use an agent you have for File Curator', exact: true })
     .click();
   await page
     .getByRole('button', { name: `Assign ${savedAgent} to File Curator`, exact: true })

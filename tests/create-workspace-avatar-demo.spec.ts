@@ -109,7 +109,9 @@ test('Team step renders agent identities through the shared renderer', async ({ 
   // character-backed agent as an extra teammate. A saved-agent proposal is not
   // role membership.
   await page.getByRole('button', { name: 'Clear Manager', exact: true }).click();
-  await page.getByRole('button', { name: 'Assign an agent to Manager', exact: true }).click();
+  await page
+    .getByRole('button', { name: 'Use an agent you have for Manager', exact: true })
+    .click();
   await page.locator(`[data-existing-agent-add="${WITHOUT_CHARACTER}"]`).click();
   await page.locator(`[data-existing-agent-add="${WITH_CHARACTER}"]`).click();
   // Both resulting identities keep their selected render mode in the shared
