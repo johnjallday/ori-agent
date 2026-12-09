@@ -38,8 +38,7 @@ test('a paused HQ resumes the same operation after sandbox permissions recover',
   const permissions = fs.statSync(root).mode & 0o777;
   await page.goto('/');
   await page.locator('#cockpitWelcome [data-home-welcome-action="primary"]').click();
-  await page.locator('#personalAssistantHQNotesOptions summary').click();
-  await page.locator('#personalAssistantHQNotesInclude').uncheck();
+  await expect(page.locator('#personalAssistantHQNotes')).toHaveCount(0);
   const bodies: any[] = [];
   page.on('request', r => {
     if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/personal-assistant/hq')

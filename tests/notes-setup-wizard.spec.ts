@@ -1,7 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
 
 const root = process.env.NOTES_WIZARD_SANDBOX;
@@ -16,12 +15,57 @@ test('Notes building explains ownership before creating the notebook', async ({
   expect(readFileSync(join(root!, '.ori-demo-owner'), 'utf8').trim()).toBe(
     `worktree=${realpathSync(process.cwd())}`
   );
-  const hq = await freshGuidedHQ(request);
+  await installLocalCdn(page);
+  expect((await request.post('/api/onboarding/skip')).ok()).toBeTruthy();
+  expect(
+    (
+      await request.post('/api/settings/workspace-root', {
+        data: { workspace_root: join(root!, 'Ori Workspaces') }
+      })
+    ).ok()
+  ).toBeTruthy();
+  const assistant = (await (await request.get('/api/personal-assistant')).json())
+    .personal_assistant;
+  expect(assistant.state).toBe('needs_hire');
+  expect(
+    (
+      await request.post('/api/personal-assistant/hire', {
+        data: {
+          request_id: 'wizard-hire',
+          if_version: assistant.state_version,
+          display_name: 'Atlas',
+          mandate: 'Keep my week moving.',
+          focus_areas: ['plan_my_day']
+        }
+      })
+    ).ok()
+  ).toBeTruthy();
+  await page.goto('/');
+  await page.locator('#cockpitWelcome [data-home-welcome-action="primary"]').click();
+  await expect(page.locator('#personalAssistantHQPlan')).toBeVisible();
+  await expect(page.locator('#personalAssistantHQNotes')).toHaveCount(0);
+  await page.screenshot({ path: `${evidence}/hq-review.png` });
+  const build = page.waitForRequest(
+    r => r.url().endsWith('/api/personal-assistant/hq') && r.method() === 'POST'
+  );
+  await page.locator('#personalAssistantHQBuild').click();
+  expect((await build).postDataJSON()).not.toHaveProperty('notes');
+  const result = page.locator('#personalHQResultHost');
+  await expect(result).toContainText('Your HQ is ready');
+  await expect(result.getByRole('button', { name: /Show me a project folder/ })).toBeVisible();
+  await expect(result.getByRole('link', { name: 'Explore HQ' })).toBeVisible();
+  await expect(result.getByText(/Save a first note|Set up notes|Open Notes/)).toHaveCount(0);
+  await page.screenshot({ path: `${evidence}/hq-built.png` });
+  const hq =
+    '/workspaces/' +
+    encodeURIComponent(
+      (await (await request.get('/api/personal-hq/status')).json()).status.workspace.folder_slug
+    );
   const status = async () =>
     (await (await request.get('/api/personal-assistant/second-brain')).json()).second_brain;
   const path = (await status()).setup_default.path;
   expect(realpathSync(join(path, '../..'))).toBe(realpathSync(root!));
-  await installLocalCdn(page);
+  expect(existsSync(path)).toBe(false);
   const dialog = page.locator('#notesSetupWizard');
   const panel = page.locator('#personalAssistantPanel');
   await page.goto('/?quest=second-brain');
@@ -65,7 +109,11 @@ test('Notes building explains ownership before creating the notebook', async ({
   await page.screenshot({ path: `${evidence}/map-where.png` });
   await dialog.getByRole('button', { name: 'Not now' }).press('Enter');
   expect(existsSync(path)).toBe(false);
-  const sent: any[] = [];
+  await page.getByRole('button', { name: 'Quests', exact: true }).press('Enter');
+  await page.getByRole('button', { name: /^Set up your notes/i }).press('Enter');
+  await expect(dialog).toContainText('I write here');
+  await page.keyboard.press('Escape');
+  const sent: unknown[] = [];
   page.on('request', req => {
     if (req.url().endsWith('/second-brain/create')) sent.push(req.postDataJSON());
   });

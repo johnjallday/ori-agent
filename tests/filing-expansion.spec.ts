@@ -76,8 +76,7 @@ test('earn Craft, build HQ, buy Filing and separately approve its first review',
   await page.goto('/');
   await page.locator('#cockpitWelcome [data-home-welcome-action="primary"]').click();
   await expect(page.locator('#personalAssistantHQBuild')).toBeEnabled();
-  await page.locator('#personalAssistantHQNotesOptions summary').click();
-  await page.locator('#personalAssistantHQNotesInclude').uncheck();
+  await expect(page.locator('#personalAssistantHQNotes')).toHaveCount(0);
   await page.locator('#personalAssistantHQBuild').click();
   await expect
     .poll(async () => (await get('/api/personal-assistant')).personal_assistant.state)
