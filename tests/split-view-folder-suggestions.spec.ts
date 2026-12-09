@@ -28,7 +28,7 @@ const selected = [
 // Fixture and live runs keep their evidence apart: a fixture shot is not
 // evidence that a live model ran.
 const evidence = join(
-  'tasks/evidence-downloads-agent-folder-proposals',
+  'tasks/evidence-suggest-folders-chosen-folder',
   process.env.ORI_SUGGESTION_FIXTURE_PORT
     ? 'fixture'
     : `live-${process.env.ORI_SUGGESTION_LIVE_PROVIDER || 'claude'}`
@@ -187,7 +187,7 @@ test('unavailable suggestion preserves the selected downloads for manual Move to
   await panel.getByRole('button', { name: selected[0], exact: true }).press('Enter');
   await panel
     .getByRole('combobox', { name: `Destination for ${selected[0]}`, exact: true })
-    .selectOption({ label: 'Invoices' });
+    .selectOption({ label: 'Downloads › Invoices' });
   await expect(panel.getByRole('button', { name: 'Move 1 file' })).toBeEnabled();
   expect(readdirSync(join(dir, 'Invoices'))).toEqual([]);
   await panel.screenshot({ path: join(evidence, 'unavailable.png') });
@@ -229,9 +229,11 @@ test('one proposal in two views: discussed in chat, applied in Files', async ({ 
     'Suggest folders for the 5 files I selected in Downloads.'
   );
   await expect(card).toContainText('Ready to review', { timeout: 70000 });
-  await expect(card).toContainText('4 will move · 1 will stay');
-  await expect(panel.locator('[data-summary]')).toHaveText('4 will move · 1 will stay');
-  await expect(card).toContainText('New folder');
+  // A suggested new folder waits for its tick in Files: its files stay.
+  const proposed = '2 will move · 3 will stay · 1 new folder is not ticked';
+  await expect(card).toContainText(proposed);
+  await expect(panel.locator('[data-summary]')).toHaveText(proposed);
+  await expect(card).toContainText('New folder. Not ticked in Files yet.');
   // The lead says why, in both views and in its message. A live model's
   // words vary; the fixture's are exact.
   if (fixturePort) {
@@ -304,9 +306,13 @@ test('downloads checked in Split view can ask the lead for folders', async ({ pa
   await panel.locator('.wf-split-pair').screenshot({ path: join(evidence, 'split-suggest.png') });
   await suggest.press('Enter');
   // The manual view gives way to the proposal for the same five files.
-  await expect(panel.getByRole('heading', { name: 'Suggested folders' })).toBeVisible();
-  await expect(panel.locator('[data-summary]')).toHaveText('4 will move · 1 will stay');
-  await expect(panel.getByRole('button', { name: 'Move 4 files' })).toBeEnabled();
+  await expect(
+    panel.getByRole('heading', { name: 'Suggested folders in Downloads' })
+  ).toBeVisible();
+  await expect(panel.locator('[data-summary]')).toHaveText(
+    '2 will move · 3 will stay · 1 new folder is not ticked'
+  );
+  await expect(panel.getByRole('button', { name: 'Move 2 files' })).toBeEnabled();
   await expect(card).toContainText('Requested from Files · 5 files selected');
   await expect(card).toContainText('Ready to review');
   await page.screenshot({ path: join(evidence, 'split-suggest-proposal.png') });
@@ -330,6 +336,105 @@ test('the lead can recommend leaving every file in place', async ({ page }) => {
   }
 });
 
+test('a new folder is made only with its tick, under a name Files accepts', async ({ page }) => {
+  test.skip(!fixturePort, 'deterministic model fixture');
+  // Tall enough for the whole new-folder group in the evidence shots.
+  await page.setViewportSize({ width: 1280, height: 1200 });
+  const { dir, start, panel, host } = await downloads(page, true);
+  await start.press('Enter');
+  const trip = panel.locator('.wf-proposed-group').filter({ hasText: selected[2] });
+  const name = trip.getByRole('textbox', { name: 'Folder name' });
+  const box = trip.getByRole('checkbox', {
+    name: 'Create this folder in Downloads when I move these files'
+  });
+  await expect(name).toHaveValue('Kyoto trip');
+  await expect(trip.locator('.wf-folder-tag')).toHaveText('New folder');
+  await expect(trip.locator('.wf-folder-tag')).toHaveClass(/is-owed/);
+  await expect(box).not.toBeChecked();
+  await expect(trip).toContainText('Not ticked: these 2 files stay in Downloads.');
+  await expect(panel.locator('[data-summary]')).toHaveText(
+    '2 will move · 3 will stay · 1 new folder is not ticked'
+  );
+  await trip.evaluate(el => el.scrollIntoView({ block: 'start' }));
+  await trip.screenshot({ path: join(evidence, 'new-folder-unticked.png') });
+  await panel
+    .locator('.wf-split-result')
+    .screenshot({ path: join(evidence, 'new-folder-unticked-summary.png') });
+
+  // A name already taken is refused when Move is pressed straight from the
+  // field: the press takes the name first, and nothing moves.
+  await name.fill('invoices');
+  await panel.getByRole('button', { name: 'Move 2 files' }).click();
+  await expect(trip.getByRole('alert')).toHaveText(
+    'Downloads already has a folder called “Invoices”. Pick it with Change folder….'
+  );
+  await expect(name).toHaveValue('Kyoto trip');
+  await expect(panel).toBeVisible();
+  expect(readdirSync(dir).sort()).toEqual([...selected, 'Invoices', 'Installer.dmg'].sort());
+  await trip.evaluate(el => el.scrollIntoView({ block: 'start' }));
+  await trip.screenshot({ path: join(evidence, 'new-folder-name-refused.png') });
+  await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'dark'));
+  await trip.screenshot({ path: join(evidence, 'new-folder-name-refused-dark.png') });
+  await page.evaluate(() => document.documentElement.setAttribute('data-bs-theme', 'light'));
+  // Escape puts the previous name back without closing the review.
+  await name.fill('Something else');
+  await name.press('Escape');
+  await expect(name).toHaveValue('Kyoto trip');
+  await expect(panel).toBeVisible();
+
+  // Left unticked, Move leaves its files and makes no folder.
+  await panel.getByRole('button', { name: 'Move 2 files' }).click();
+  await expect(host.locator('.wf-undo-line')).toContainText('Moved 2 items');
+  await expect(host.locator('.wf-trash-status')).toContainText('was not ticked');
+  expect(existsSync(join(dir, 'Kyoto trip'))).toBe(false);
+  expect(readdirSync(dir).sort()).toEqual(
+    ['Invoices', ...selected.slice(2), 'Installer.dmg'].sort()
+  );
+});
+
+test('a renamed, ticked new folder is made at Move and named in the result', async ({ page }) => {
+  test.skip(!fixturePort, 'deterministic model fixture');
+  const { dir, start, panel, host } = await downloads(page, true);
+  const { card } = chat(page);
+  const created = page.waitForResponse(
+    r => r.url().endsWith('/suggest-folders') && r.request().method() === 'POST'
+  );
+  await start.press('Enter');
+  const proposal = await (await created).json();
+  const trip = panel.locator('.wf-proposed-group').filter({ hasText: selected[2] });
+  await trip.getByRole('textbox', { name: 'Folder name' }).fill('Japan 2026');
+  await trip.getByRole('textbox', { name: 'Folder name' }).press('Enter');
+  await expect(panel.getByRole('combobox')).toHaveCount(0);
+  await trip.getByRole('checkbox').check();
+  await expect(trip.locator('.wf-folder-tag')).not.toHaveClass(/is-owed/);
+  await expect(trip).not.toContainText('Not ticked');
+  await expect(panel.locator('[data-summary]')).toHaveText('4 will move · 1 will stay');
+  await expect(card).toContainText('Downloads › Japan 2026');
+  await expect(card).toContainText('New folder. Ticked in Files.');
+  // Reloading keeps the tick and the name: they are the server's draft. The
+  // drawer reopens the proposal's conversation, whose card reads it again.
+  await page.reload();
+  await page.waitForFunction(() => !!(window as any).PersonalAssistantPanel?.openFolderProposal);
+  await page.evaluate(
+    p => (window as any).PersonalAssistantPanel.openFolderProposal(p.workspace_id, p, null, {}),
+    proposal
+  );
+  await expect(card).toContainText('New folder. Ticked in Files.');
+  await card.getByRole('button', { name: 'Review in Files' }).click();
+  const again = panel.locator('.wf-proposed-group').filter({ hasText: selected[2] });
+  await expect(again.getByRole('textbox', { name: 'Folder name' })).toHaveValue('Japan 2026');
+  await expect(again.getByRole('checkbox')).toBeChecked();
+  await again.evaluate(el => el.scrollIntoView({ block: 'start' }));
+  await again.screenshot({ path: join(evidence, 'new-folder-ticked.png') });
+  expect(existsSync(join(dir, 'Japan 2026'))).toBe(false);
+  await panel.getByRole('button', { name: 'Move 4 files' }).click();
+  await expect(host.locator('.wf-trash-status')).toContainText(
+    'Made the folder Downloads › Japan 2026.'
+  );
+  await expect(card).toContainText('Made the folder Downloads › Japan 2026.');
+  expect(readdirSync(join(dir, 'Japan 2026')).sort()).toEqual(selected.slice(2, 4));
+});
+
 test('editing a proposal on a phone changes only the preview', async ({ page }) => {
   test.skip(!fixturePort, 'deterministic model fixture');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -337,12 +442,15 @@ test('editing a proposal on a phone changes only the preview', async ({ page }) 
   const { dir, start, panel, host } = await downloads(page, true);
   await start.press('Enter');
   const file = panel.getByRole('button', { name: selected[3], exact: true });
-  await expect(panel.locator('[data-summary]')).toHaveText('4 will move · 1 will stay');
+  await expect(panel.locator('[data-summary]')).toHaveText(
+    '2 will move · 3 will stay · 1 new folder is not ticked'
+  );
   await file.press('Enter');
-  await expect(panel.locator('[data-highlight]')).toContainText('Kyoto trip');
+  await expect(panel.locator('[data-highlight] [data-name]')).toHaveValue('Kyoto trip');
   await panel
     .getByRole('combobox', { name: `Destination for ${selected[3]}`, exact: true })
     .selectOption({ label: 'Leave in Downloads' });
+  await panel.getByRole('checkbox', { name: /Create this folder in Downloads/ }).check();
   await expect(panel.getByRole('button', { name: 'Move 3 files' })).toBeVisible();
   const panes = panel.locator('.wf-split-pane');
   const [left, right] = await panes.evaluateAll(nodes =>
@@ -357,7 +465,9 @@ test('editing a proposal on a phone changes only the preview', async ({ page }) 
   await panel.screenshot({ path: join(evidence, 'adjusted-phone.png') });
   await panel.locator('[data-groups]').dispatchEvent('drop');
   for (const folder of ['Invoices', 'Kyoto trip']) {
-    await panel.getByRole('button', { name: `Change folder for ${folder}` }).press('Enter');
+    await panel
+      .getByRole('button', { name: `Change folder for Downloads › ${folder}` })
+      .press('Enter');
     await panel
       .getByRole('combobox', { name: 'Destination for group', exact: true })
       .selectOption({ label: 'Leave in Downloads' });
@@ -376,20 +486,24 @@ test('one reviewed move and reload Undo cover both destinations', async ({ page 
   const { dir, start, panel, host } = await downloads(page, true);
   await start.press('Enter');
   await expect(panel.getByRole('status')).not.toContainText('Asking', { timeout: 70000 });
-  await expect(panel.getByRole('status')).toHaveText('4 will move · 1 will stay');
+  await expect(panel.getByRole('status')).toHaveText(
+    '2 will move · 3 will stay · 1 new folder is not ticked'
+  );
   await expect(panel.locator('[data-guide]')).toContainText(
-    /Sorter .* suggested these destinations/
+    /Sorter .* suggested these folders in Downloads/
   );
   await expect(panel).toContainText('Invoices');
   await expect(panel).toContainText('New folder');
   await expect(panel).not.toContainText('Installer');
   await panel.screenshot({ path: join(evidence, 'agent-preview.png') });
+  // Leave one trip file, then retype the new folder's name and tick it: the
+  // press on the tick takes the typed name too.
   const leaveOne = async () => {
     await panel.getByRole('button', { name: selected[3], exact: true }).press('Enter');
     await panel
       .getByRole('combobox', { name: `Destination for ${selected[3]}`, exact: true })
       .selectOption({ label: 'Leave in Downloads' });
-    await expect(panel.getByRole('button', { name: 'Move 3 files' })).toBeEnabled();
+    await expect(panel.getByRole('button', { name: 'Move 2 files' })).toBeEnabled();
   };
   await leaveOne();
   await panel.getByRole('button', { name: 'Cancel' }).press('Enter');
@@ -398,11 +512,14 @@ test('one reviewed move and reload Undo cover both destinations', async ({ page 
   await start.press('Enter');
   await expect(panel.locator('[data-summary]')).not.toContainText('Asking', { timeout: 70000 });
   await leaveOne();
-  const trip = await panel
-    .locator('.wf-proposed-group')
-    .filter({ hasText: selected[2] })
-    .locator('strong')
-    .innerText();
+  const trip = 'Trip to Kyoto';
+  const tripGroup = panel.locator('.wf-proposed-group').filter({ hasText: selected[2] });
+  await tripGroup.getByRole('textbox', { name: 'Folder name' }).fill(trip);
+  await tripGroup.getByRole('checkbox', { name: /Create this folder in Downloads/ }).click();
+  await expect(tripGroup.getByRole('checkbox')).toBeChecked();
+  await expect(tripGroup.getByRole('textbox', { name: 'Folder name' })).toHaveValue(trip);
+  await expect(panel.locator('[data-summary]')).toHaveText('3 will move · 2 will stay');
+  expect(existsSync(join(dir, trip))).toBe(false);
   await panel.getByRole('button', { name: 'Move 3 files' }).press('Enter');
   await expect(host.locator('.wf-undo-line')).toContainText('Moved 3 items');
   expect(readdirSync(join(dir, 'Invoices')).sort()).toEqual(selected.slice(0, 2));
@@ -424,13 +541,14 @@ test('a collision and a replaced original stay behind', async ({ page }) => {
   test.setTimeout(90000);
   const { dir, start, panel, host } = await downloads(page, true);
   await start.press('Enter');
+  await expect(panel.getByRole('button', { name: 'Move 2 files' })).toBeEnabled({
+    timeout: 70000
+  });
+  const tripGroup = panel.locator('.wf-proposed-group').filter({ hasText: selected[2] });
+  const trip = await tripGroup.getByRole('textbox', { name: 'Folder name' }).inputValue();
+  await tripGroup.getByRole('checkbox', { name: /Create this folder in Downloads/ }).check();
   const apply = panel.getByRole('button', { name: 'Move 4 files' });
-  await expect(apply).toBeEnabled({ timeout: 70000 });
-  const trip = await panel
-    .locator('.wf-proposed-group')
-    .filter({ hasText: selected[2] })
-    .locator('strong')
-    .innerText();
+  await expect(apply).toBeEnabled();
   const original = join(dir, selected[2]);
   renameSync(original, original + '.old');
   writeFileSync(original, 'replacement');

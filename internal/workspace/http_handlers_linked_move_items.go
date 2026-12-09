@@ -783,6 +783,9 @@ func moveMessage(answer LinkedMoveAnswer) string {
 		b.WriteString(" Ori could not match " + strings.Join(quoteAll(answer.Unmatched), ", ") +
 			" at the new place, so nothing was merged; it shows as not available until a Rescan finds it.")
 	}
+	for _, made := range answer.Made {
+		b.WriteString(" Made the folder " + made + ".")
+	}
 	return b.String()
 }
 

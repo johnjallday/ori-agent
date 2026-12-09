@@ -1,15 +1,19 @@
 import { escapeHtml as esc } from './note-editor.js';
 import { iconHTML, rowIconName } from './home-tree-icons.js';
 import { movePlace } from './workspace-files-actions.js';
+import { folderLabel } from './folder-proposal-chat.js';
 import {
   FOLDER_PROPOSAL_EVENT,
   cancelProposal,
+  countsText,
+  editNewFolder,
   editProposal,
   getProposal,
   isLive,
   isWaiting,
   proposalCounts,
-  publishProposal
+  publishProposal,
+  waitsForTick
 } from './folder-proposal-store.js';
 
 export const canSuggest = rows =>
@@ -66,15 +70,34 @@ export function mountFolderProposal(view, root, rows, trigger, existing = null) 
   let editing = null;
   let saving = false;
   let note = '';
+  // A typed folder name being taken, and the refusal of the last one that was
+  // not: { name, message, at }. See takeName.
+  let pendingName = null;
+  let nameError = null;
+  // While a press that left a name field is still landing, the panel is not
+  // redrawn under it; dirty says a redraw is owed.
+  let holding = false;
+  let dirty = false;
+  let holdTimer = 0;
   const proposal = () => (id ? getProposal(id) : null);
   // Labels for each selected original, in the proposal's order.
   const labels = () => proposal()?.files || rows.map(r => r.label);
   const stay = () => `Leave in ${proposal()?.source || source}`;
   const lead = () => proposal()?.lead || 'Your workspace lead';
+  const place = () => proposal()?.place || proposal()?.source || source;
+  const short = name => String(name).split('/').join(' › ');
+  const full = name => (name ? folderLabel(proposal(), name) : stay());
 
-  function picker(label, current) {
+  // Every picker offers staying and the place's folders by their full names,
+  // so a closed picker still says where "Contracts" is.
+  function picker(label, current, key) {
     const p = proposal();
-    return `<label>${esc(label)} <select data-choice>${['', ...p.folders.map(f => f.name)].map((name, i) => `<option value="${i}" ${name === current ? 'selected' : ''}>${esc(name || stay())}</option>`).join('')}</select></label>`;
+    const options = ['', ...p.folders.map(f => f.name)].map((name, i) => {
+      const folder = p.folders[i - 1];
+      const words = name ? `${full(name)}${folder?.existing ? '' : ' (new folder)'}` : stay();
+      return `<option value="${i}" ${name === current ? 'selected' : ''}>${esc(words)}</option>`;
+    });
+    return `<label>${esc(label)} <select data-choice data-k="${key}">${options.join('')}</select></label>`;
   }
 
   function guideText(p) {
@@ -99,37 +122,110 @@ export function mountFolderProposal(view, root, rows, trigger, existing = null) 
       return `Files couldn’t use every destination ${lead()} suggested. Those files will stay unless you choose another folder.`;
     return p.advice === 'stay'
       ? `${lead()} suggested leaving these files in place. You can change each choice before moving anything.`
-      : `${lead()} suggested these destinations. You can change each choice before moving anything, or reply in the chat.`;
+      : `${lead()} suggested these folders in ${place()}. You can change each choice before moving anything, or reply in the chat.`;
   }
 
-  function draw() {
-    const p = proposal();
-    q('[data-picked-count]').textContent = `${labels().length} selected`;
-    if (!p) return;
-    q('h2').textContent = p.state === 'unavailable' ? 'Choose folders' : 'Suggested folders';
-    q('[data-guide]').textContent = guideText(p);
-    const editable = isLive(p.state) && p.state !== 'asking' && p.state !== 'applying';
-    const folders = new Map(p.folders.map(f => [f.name, f]));
+  // One destination: its heading, the lead's reason, and for a suggested new
+  // folder its name as a field and the one tick that has it made.
+  function groupHTML(p, name, indices, editable) {
+    const folder = p.folders.find(f => f.name === name);
+    const fresh = !!name && !folder?.existing;
+    const owed = fresh && waitsForTick(p, name);
+    const first = indices[0];
+    const n = indices.length;
+    let title = `<strong>${esc(name ? short(name) : stay())}</strong>`;
+    let refusal = '';
+    let ask = '';
+    if (fresh && editable) {
+      // The name is a field: retyped in place, taken on Enter or on leaving.
+      title = `<span class="wf-name-edit"><input type="text" class="wf-folder-name" data-name="${esc(name)}" data-k="name-${first}" aria-label="Folder name" value="${esc(name)}" maxlength="255" size="${Math.max(6, name.length)}" autocomplete="off" spellcheck="false">${iconHTML('pencil')}</span>`;
+      refusal = `<p class="wf-name-error" role="alert" data-name-error>${esc(nameError?.name === name ? nameError.message : '')}</p>`;
+      // One tick is the yes; leaving it unticked is the no.
+      const stays = n === 1 ? 'this file stays' : `these ${n} files stay`;
+      ask = `<label class="wf-tick"><input type="checkbox" data-tick="${esc(name)}" data-k="tick-${first}" ${owed ? '' : 'checked'}> Create this folder in ${esc(place())} when I move ${n === 1 ? 'this file' : 'these files'}</label>${owed ? `<p class="wf-tick-note">Not ticked: ${esc(stays)} in ${esc(p.source || source)}.</p>` : ''}`;
+    }
+    let tag = '';
+    if (fresh) tag = `<small class="wf-folder-tag${owed ? ' is-owed' : ''}">New folder</small>`;
+    else if (name) tag = '<small class="wf-folder-tag">Existing</small>';
+    const change = editable
+      ? `<button type="button" class="wf-action" data-change="${first}" data-k="change-${first}" aria-expanded="${editing === name}" aria-label="Change folder for ${esc(full(name))}">Change folder…</button>`
+      : '';
+    const reason = p.reasons?.[name]
+      ? `<p class="wf-group-reason">${esc(p.reasons[name])}</p>`
+      : '';
+    const choose =
+      editable && editing === name ? picker('Destination for group', name, 'group') : '';
+    const files = indices
+      .map(i => `<li ${active === i ? 'aria-current="true"' : ''}>${esc(labels()[i])}</li>`)
+      .join('');
+    return `<section class="wf-proposed-group" data-group="${first}" ${indices.includes(active) ? 'data-highlight' : ''}><div class="wf-group-heading">${iconHTML(name ? 'folder' : 'file')}${title} ${tag}${change}</div>${refusal}${reason}${ask}${choose}<ul class="wf-split-branch">${files}</ul></section>`;
+  }
+
+  // The place's folders under one heading, then what stays.
+  function groupsHTML(p, editable) {
     const groups = new Map();
     p.choices.forEach((name, i) => {
       if (!groups.has(name)) groups.set(name, []);
       groups.get(name).push(i);
     });
-    q('[data-groups]').innerHTML =
-      p.state === 'asking'
-        ? `<p class="wf-split-wait">Asking ${esc(lead())}…</p>`
-        : [...groups]
-            .map(
-              ([name, indices]) =>
-                `<section class="wf-proposed-group" data-group="${indices[0]}" ${indices.includes(active) ? 'data-highlight' : ''}><div class="wf-group-heading">${iconHTML(name ? 'folder' : 'file')}<strong>${esc(name || stay())}</strong> ${name ? `<small>${folders.get(name)?.existing ? 'Existing' : 'New folder'}</small>` : ''}${editable ? `<button type="button" class="wf-action" data-change="${indices[0]}" aria-expanded="${editing === name}" aria-label="Change folder for ${esc(name || stay())}">Change folder…</button>` : ''}</div>${p.reasons?.[name] ? `<p class="wf-group-reason">${esc(p.reasons[name])}</p>` : ''}${editable && editing === name ? picker('Destination for group', name) : ''}<ul class="wf-split-branch">${indices.map(i => `<li ${active === i ? 'aria-current="true"' : ''}>${esc(labels()[i])}</li>`).join('')}</ul></section>`
-            )
-            .join('');
-    const { moves, stays } = proposalCounts(p);
+    const going = [...groups].filter(([name]) => name);
+    const sign = p.place_sign ? esc(p.place_sign.toLowerCase()) : 'beside the files';
+    const there = going.length
+      ? `<div class="wf-place"><span class="wf-kicker">In ${esc(place())}</span><small>${sign}</small></div>${going.map(([name, indices]) => groupHTML(p, name, indices, editable)).join('')}`
+      : '';
+    const staying = groups.has('')
+      ? `<div class="wf-place"><span class="wf-kicker">Staying</span></div>${groupHTML(p, '', groups.get(''), editable)}`
+      : '';
+    return there + staying;
+  }
+
+  // A redraw keeps the keyboard where it was, and what is being typed in a
+  // name field that has not been taken yet.
+  function keepFocus(paint) {
+    const focused = panel.contains(globalThis.document?.activeElement)
+      ? globalThis.document.activeElement
+      : null;
+    const key = focused?.dataset?.k;
+    const typing =
+      key && focused.matches?.('[data-name]')
+        ? { value: focused.value, from: focused.selectionStart, to: focused.selectionEnd }
+        : null;
+    paint();
+    if (!key) return;
+    const again = q(`[data-k="${key}"]`);
+    if (!again || again === focused) return;
+    if (typing && again.dataset.name === focused.dataset.name) {
+      again.value = typing.value;
+      again.setSelectionRange?.(typing.from, typing.to);
+    }
+    again.focus();
+  }
+
+  function draw() {
+    if (holding) {
+      dirty = true;
+      return;
+    }
+    dirty = false;
+    const p = proposal();
+    q('[data-picked-count]').textContent = `${labels().length} selected`;
+    if (!p) return;
+    q('h2').textContent =
+      p.state === 'unavailable' ? 'Choose folders' : `Suggested folders in ${place()}`;
+    q('[data-guide]').textContent = guideText(p);
+    const editable = isLive(p.state) && p.state !== 'asking' && p.state !== 'applying';
+    keepFocus(() => {
+      q('[data-groups]').innerHTML =
+        p.state === 'asking'
+          ? `<p class="wf-split-wait">Asking ${esc(lead())}…</p>`
+          : groupsHTML(p, editable);
+    });
+    const { moves } = proposalCounts(p);
     const summary = q('[data-summary]');
     if (p.state === 'asking') summary.textContent = `Asking ${lead()}…`;
     else if (p.state === 'completed' && p.outcome)
       summary.textContent = `Moved ${p.outcome.moved} · ${p.outcome.stayed} stayed`;
-    else summary.textContent = `${moves} will move · ${stays} will stay`;
+    else summary.textContent = countsText(p);
     const apply = q('[data-apply]');
     apply.hidden = p.state === 'asking' || !isLive(p.state);
     apply.disabled = !moves || saving || !editable || isWaiting(p.state) || view.trashing;
@@ -143,10 +239,28 @@ export function mountFolderProposal(view, root, rows, trigger, existing = null) 
     const editor = q('[data-file-editor]');
     editor.hidden = active < 0 || !editable;
     if (active >= 0 && editable)
-      editor.innerHTML = picker(`Destination for ${labels()[active]}`, p.choices[active]);
+      keepFocus(() => {
+        editor.innerHTML = picker(`Destination for ${labels()[active]}`, p.choices[active], 'file');
+      });
     panel
       .querySelectorAll('[data-file]')
       .forEach((el, i) => el.setAttribute('aria-pressed', String(i === active)));
+  }
+
+  // Edits go to the server one at a time, each on the revision the one before
+  // left: a name taken as a field is left, then the tick pressed to leave it,
+  // must both stand. renamed maps a folder's old name to its new one, for an
+  // edit made before the rename's answer came back.
+  let queue = Promise.resolve();
+  const renamed = new Map();
+  const current = name => renamed.get(name) || name;
+  function inTurn(edit) {
+    const run = queue.then(edit);
+    queue = run.then(
+      () => {},
+      () => {}
+    );
+    return run;
   }
 
   // An edit in Files is the proposal's next revision: no model call. The view
@@ -159,7 +273,7 @@ export function mountFolderProposal(view, root, rows, trigger, existing = null) 
     publishProposal({ ...p, choices: next });
     draw();
     try {
-      await editProposal({ ...p, choices: p.choices }, next);
+      await inTurn(() => editProposal(proposal(), next.map(current)));
     } catch (err) {
       // A refusal carries the current draft (already published); anything
       // else puts the draft back as it was.
@@ -171,10 +285,112 @@ export function mountFolderProposal(view, root, rows, trigger, existing = null) 
     }
   }
 
+  // The tick is the draft's too: ticking makes nothing, it says yes to the
+  // folder being made at Move.
+  async function setTick(name, ticked) {
+    const p = proposal();
+    if (!p) return;
+    note = '';
+    saving = true;
+    publishProposal({
+      ...p,
+      folders: p.folders.map(f => (f.name === name ? { ...f, ticked } : f))
+    });
+    draw();
+    try {
+      await inTurn(() => editNewFolder(proposal(), current(name), { ticked }));
+    } catch (err) {
+      if (!err.proposal) publishProposal(p);
+      note = `${err.message} Your change was not saved.`;
+    } finally {
+      saving = false;
+      if (!closed) draw();
+    }
+  }
+
+  // takeName takes the name typed in a new folder's field and settles true
+  // when it stands. A press is never lost to the field: leaving it by pressing
+  // something (Move, a picker) takes the name, but the panel is not redrawn,
+  // and no refusal appears or goes, until that press has landed, so nothing
+  // moves under it. Enter and Escape have no press to protect.
+  function takeName(field, now) {
+    const from = field.dataset.name;
+    const typed = field.value.trim();
+    const p = proposal();
+    if (!p || typed === from) {
+      field.value = from;
+      return Promise.resolve(true);
+    }
+    if (!now) hold();
+    const taking = inTurn(() =>
+      editNewFolder(proposal(), current(from), { rename: typed }).then(next => {
+        const after = next?.folders?.find(
+          f => !f.existing && f.name.toLowerCase() === typed.toLowerCase()
+        );
+        if (after) renamed.set(from, after.name);
+        return next;
+      })
+    ).then(
+      () => {
+        if (nameError?.name === from) nameError = null;
+        return true;
+      },
+      err => {
+        if (err.code === 'name_refused') {
+          nameError = { name: from, message: err.message, at: Date.now() };
+          field.value = from;
+        } else note = `${err.message} The folder kept its name.`;
+        return false;
+      }
+    );
+    pendingName = taking;
+    return taking.finally(() => {
+      if (pendingName === taking) pendingName = null;
+      if (now) draw();
+    });
+  }
+
+  // hold keeps the panel still while the press that left a name field lands;
+  // release redraws once it has (or shortly, when nothing was pressed). A
+  // picker that is open is waited for: redrawing would close it.
+  let waitingOn = null;
+  function hold() {
+    holding = true;
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(release, 400);
+  }
+  function release() {
+    clearTimeout(holdTimer);
+    if (!holding || waitingOn) return;
+    const focused = globalThis.document?.activeElement;
+    if (focused?.tagName === 'SELECT' && panel.contains(focused)) {
+      waitingOn = focused;
+      const later = () => {
+        focused.removeEventListener('change', later);
+        focused.removeEventListener('blur', later);
+        waitingOn = null;
+        setTimeout(release, 0);
+      };
+      focused.addEventListener('change', later);
+      focused.addEventListener('blur', later);
+      return;
+    }
+    holding = false;
+    if (dirty && !closed) draw();
+  }
+
+  // A refusal stays through the press that caused it, and goes with the next.
+  function settleRefusal() {
+    if (nameError && Date.now() - nameError.at > 500) nameError = null;
+  }
+
   panel.onclick = e => {
+    // After this press's own change (a tick's comes after its click).
+    setTimeout(release, 0);
     if (!proposal() || proposal().state === 'asking') return;
     const file = e.target.closest('[data-file]'),
       change = e.target.closest('[data-change]');
+    if (file || change) settleRefusal();
     if (file) {
       active = Number(file.dataset.file);
       editing = null;
@@ -190,7 +406,19 @@ export function mountFolderProposal(view, root, rows, trigger, existing = null) 
   };
   panel.onchange = e => {
     const p = proposal();
-    if (!p || !e.target.matches('[data-choice]')) return;
+    if (!p) return;
+    // Enter and Escape send their own change (detail: 'now'); a real one means
+    // the field was left.
+    if (e.target.matches('[data-name]')) {
+      void takeName(e.target, e.detail === 'now');
+      return;
+    }
+    settleRefusal();
+    if (e.target.matches('[data-tick]')) {
+      void setTick(e.target.dataset.tick, e.target.checked);
+      return;
+    }
+    if (!e.target.matches('[data-choice]')) return;
     const index = Number(e.target.value);
     const next = index === 0 ? '' : p.folders[index - 1].name;
     const group = e.target.closest('[data-group]');
@@ -208,6 +436,21 @@ export function mountFolderProposal(view, root, rows, trigger, existing = null) 
       )?.focus();
     });
   };
+
+  // In a name field Enter takes the name and Escape puts the previous one
+  // back; neither reaches Split view's own Escape (Cancel).
+  panel.addEventListener('keydown', e => {
+    const field = e.target;
+    if (!field.matches?.('[data-name]') || (e.key !== 'Enter' && e.key !== 'Escape')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === 'Escape') {
+      field.value = field.dataset.name;
+      if (nameError?.name === field.dataset.name) nameError = null;
+    }
+    field.dispatchEvent(new CustomEvent('change', { bubbles: true, detail: 'now' }));
+    field.select();
+  });
 
   q('[data-originals]').innerHTML = labels()
     .map(
@@ -241,6 +484,7 @@ export function mountFolderProposal(view, root, rows, trigger, existing = null) 
 
   function close(restore = true) {
     closed = true;
+    clearTimeout(holdTimer);
     globalThis.window?.removeEventListener?.(FOLDER_PROPOSAL_EVENT, onProposal);
     roomEvents.forEach(type => globalThis.document?.removeEventListener?.(type, makeRoom));
     globalThis.window?.removeEventListener?.('resize', makeRoom);
@@ -281,8 +525,22 @@ export function mountFolderProposal(view, root, rows, trigger, existing = null) 
   }
 
   q('[data-apply]').onclick = async () => {
+    // Every edit made before this press lands first: a name typed and not
+    // taken yet is taken; refused, nothing moves and the sentence shows under
+    // that folder's heading.
+    const naming = pendingName;
+    if (saving || naming) {
+      await queue;
+      if (naming && !(await naming)) {
+        release();
+        draw();
+        q(`[data-name="${globalThis.CSS?.escape?.(nameError?.name || '') ?? ''}"]`)?.focus();
+        return;
+      }
+    }
+    release();
     const p = proposal();
-    if (closed || !p || view.trashing || saving || !proposalCounts(p).moves) return;
+    if (closed || !p || view.trashing || !proposalCounts(p).moves) return;
     const moving = p.paths.map(
       (path, i) =>
         rows[i] || {

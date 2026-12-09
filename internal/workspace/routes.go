@@ -100,6 +100,7 @@ func RegisterRoutes(mux *http.ServeMux, h *HTTPHandler) {
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/directories/{dirId}/apply-folder-proposal", h.ApplyFolderProposal)
 	mux.HandleFunc("GET /api/workspaces/{workspaceID}/directories/{dirId}/folder-proposals/{proposalID}", h.GetFolderProposal)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/directories/{dirId}/folder-proposals/{proposalID}/choices", h.EditFolderProposal)
+	mux.HandleFunc("POST /api/workspaces/{workspaceID}/directories/{dirId}/folder-proposals/{proposalID}/new-folder", h.EditFolderProposalNewFolder)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/directories/{dirId}/folder-proposals/{proposalID}/revise", h.ReviseFolderProposal)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/directories/{dirId}/folder-proposals/{proposalID}/cancel", h.CancelFolderProposal)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/directories/{dirId}/folder-proposals/{proposalID}/apply", h.ApplyFolderProposalDraft)

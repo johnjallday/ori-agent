@@ -14,6 +14,9 @@ import (
 type reviewedDownload struct {
 	linkedMoveBodyItem
 	Folder suggestedFolder `json:"folder"` // empty name leaves this file alone
+	// stay says why a file with no folder stays, when the proposal knows
+	// better than "as reviewed". Never read from a request.
+	stay string
 }
 type reviewedDownloads struct {
 	RequestID       string             `json:"request_id"`
@@ -96,7 +99,11 @@ func (h *HTTPHandler) applyDownloads(ctx context.Context, ref DirectoryReference
 	var order []suggestedFolder
 	for _, item := range body.Items {
 		if item.Folder.Name == "" {
-			stay(item.Path, "Left in Downloads as reviewed.")
+			why := item.stay
+			if why == "" {
+				why = "Left in Downloads as reviewed."
+			}
+			stay(item.Path, why)
 			continue
 		}
 		expires, valid := linkedExpiry(item.Selection, time.Now())
@@ -124,6 +131,10 @@ func (h *HTTPHandler) applyDownloads(ctx context.Context, ref DirectoryReference
 				stay(item.rel, err.Error())
 			}
 		}
+	}
+	place := besideLabel(ref.Name, parent)
+	for _, made := range record.CreatedFolders {
+		answer.Made = append(answer.Made, place+" › "+made.Name)
 	}
 	return h.finishMove(batch, record, answer), nil
 }

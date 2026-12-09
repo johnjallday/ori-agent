@@ -60,6 +60,8 @@ type LinkedMoveAnswer struct {
 	SongsFollowed int `json:"songs_followed,omitempty"`
 	// Unmatched are songs Ori could not match at their new place.
 	Unmatched []string `json:"unmatched,omitempty"`
+	// Made names each folder a reviewed move made ("Downloads › Kyoto trip").
+	Made []string `json:"made,omitempty"`
 	// Undo is the line the page shows while this move can be undone.
 	Undo *LinkedMoveLine `json:"undo,omitempty"`
 }

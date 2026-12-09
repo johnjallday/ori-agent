@@ -571,6 +571,73 @@
   color: var(--text-secondary);
   font-style: italic;
 }
+/* The place the suggested folders are in, and what stays. */
+.wf-place {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.8rem 0.6rem 0.15rem;
+  color: var(--text-secondary);
+}
+.wf-place small {
+  font-size: 0.8rem;
+}
+/* A new folder waits for its tick: its tag is in the warning colour until then. */
+.wf-group-heading small.wf-folder-tag.is-owed {
+  color: var(--warning-text);
+}
+/* A new folder's name is a field: click it and retype. */
+.wf-name-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text-secondary);
+}
+.wf-split input[type="text"].wf-folder-name {
+  min-width: 6ch;
+  padding: 0.12rem 0.35rem;
+  font-weight: 650;
+  color: var(--text-primary);
+  background: transparent;
+  border: 1px dashed var(--text-secondary);
+  border-radius: 4px;
+  field-sizing: content;
+}
+.wf-split input[type="text"].wf-folder-name:is(:hover, :focus) {
+  background: var(--bg-primary);
+  border-style: solid;
+}
+.wf-split-list .wf-name-error {
+  margin: 0.3rem 0 0;
+  padding: 0;
+  color: var(--warning-text);
+  font-size: 0.85rem;
+}
+.wf-split-list .wf-name-error:empty {
+  display: none;
+}
+.wf-split label.wf-tick {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  cursor: pointer;
+  margin-top: 0.55rem;
+}
+.wf-tick input {
+  flex: none;
+  width: 1.05rem;
+  height: 1.05rem;
+  margin: 0.15rem 0 0;
+  accent-color: var(--focus-color);
+}
+.wf-split-list .wf-tick-note {
+  margin: 0.35rem 0 0;
+  padding: 0;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
 .wf-group-heading button,
 .wf-proposal [data-apply] {
   margin-inline-start: auto;
