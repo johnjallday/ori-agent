@@ -185,7 +185,8 @@ test('review the same workspace, then set up one song or the eligible songs toge
   const songsButton = orisSongsButton(page);
   const dialog = page.locator('#projectLibraryDialog');
   const onTheMap = dialog.locator('#projectLibrarySetupLine');
-  const batch = dialog.getByRole('button', { name: 'Set up song workspaces', exact: true });
+  // The dialog's one door (songs-on-the-map): the count line's button.
+  const batch = dialog.getByRole('button', { name: 'Put all on the map', exact: true });
   // The Map shows the set-up's result from the server: the same after a
   // reload, nothing left to press.
   await expect(folderCard).toContainText('8 songs found');
@@ -220,6 +221,8 @@ test('review the same workspace, then set up one song or the eligible songs toge
   await expect(dialog).toBeVisible();
   await expect(folderCard).toBeHidden();
   await expect(onTheMap).toContainText('0 of 8 on the map.');
+  for (const old of ['Connect all selected', 'Review selected projects', 'Set up song workspaces'])
+    await expect(dialog.getByRole('button', { name: old, exact: true })).toHaveCount(0);
   await batch.click();
   const sheet = page.locator(`[data-library-sheet="${home.id}"]`);
   const modal = page.locator('#specialistSetupJourneyModal');
@@ -235,9 +238,16 @@ test('review the same workspace, then set up one song or the eligible songs toge
     await expect(sheet).toHaveCount(0);
     await expect(dialog).toBeVisible();
   } else {
-    await expect(sheet).toContainText('Manager’s Map suggestions');
-    await expect(sheet).toContainText('8 on the shelf');
+    // One review on every song not on the map yet, drawn as on the Map.
+    await expect(sheet).toContainText('Put 7 songs on the map');
+    await expect(sheet.locator('[data-map-district="Albums"]')).toContainText('5 · new group');
+    await expect(sheet.locator('[data-map-district="Picker Songs"]')).toContainText(
+      '2 · new group'
+    );
+    await expect(sheet).toContainText('Logic Sketch (no app on this Base opens it)');
+    await expect(sheet).toContainText('Hire REAPER Assistant for these 7');
     await expect(modal).toBeHidden();
+    await sheet.screenshot({ path: join(evidence, 'review-seven.png') });
     await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
   }
   await expect(onTheMap).toContainText('0 of 8 on the map.');
@@ -248,7 +258,7 @@ test('review the same workspace, then set up one song or the eligible songs toge
     ['Albums', 6],
     ['Picker Songs', 2]
   ]);
-  const setup = dialog.getByRole('button', { name: 'Set up: Album-1', exact: true });
+  const setup = dialog.getByRole('button', { name: 'Put on the map: Album-1', exact: true });
   await setup.click();
   if (testDownload) {
     await expect(install).toBeVisible({ timeout: 30000 });
@@ -269,7 +279,7 @@ test('review the same workspace, then set up one song or the eligible songs toge
       .getByRole('button', { name: 'Continue to song selection' })
       .click({ timeout: 30000 });
     await expect(modal).toBeHidden();
-    await expect(sheet.getByRole('button', { name: 'Select all eligible songs' })).toBeEnabled();
+    await expect(sheet).toContainText('Put 7 songs on the map');
     expect((await get(library + '/projects?connection=connected&page_size=1')).total).toBe(0);
     await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
     await setup.click();
@@ -277,15 +287,19 @@ test('review the same workspace, then set up one song or the eligible songs toge
   await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect((await get(library + '/projects?connection=connected&page_size=1')).total).toBe(0);
   await setup.click();
-  await sheet.getByRole('button', { name: /Put 1 on the map/ }).click();
-  await sheet.getByRole('button', { name: 'Review assistant sharing', exact: true }).click();
-  await sheet.getByRole('button', { name: 'Not now', exact: true }).click();
-  expect((await get(library + '/staffing')).sharing.state).toBe('none');
+  // One song from its row: a lone song makes no new group. The Base was never
+  // asked about its assistant; switched off, nothing is approved or hired.
+  await expect(sheet).toContainText('Put Album-1 on the map');
+  await expect(sheet.locator('[data-map-district]')).toHaveCount(0);
+  await expect(sheet).toContainText('Hire REAPER Assistant for this song');
+  await sheet.locator('[data-sheet-staff]').uncheck();
+  await expect(sheet).toContainText('Nothing is approved and nobody is hired');
   await sheet.screenshot({ path: join(evidence, 'review-one-song.png') });
   await sheet.getByRole('button', { name: 'Put on the map', exact: true }).click();
   await expect(sheet.locator('[data-sheet-result].is-complete')).toHaveCount(1, {
     timeout: 60_000
   });
+  expect((await get(library + '/staffing')).sharing.state).toBe('none');
   await page.reload();
   await openSongsList(page);
   await expect(songsButton).toHaveCount(0);
@@ -304,11 +318,13 @@ test('review the same workspace, then set up one song or the eligible songs toge
   await dialog.locator('.project-library-filters > summary').click();
   await dialog.locator('#projectLibraryConnection').selectOption('connected');
   await dialog.getByRole('button', { name: 'Apply filters', exact: true }).click();
-  await expect(dialog.getByRole('button', { name: /^Set up: / })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: /^Put on the map: / })).toHaveCount(0);
   await expect(openAlbum1).toBeVisible();
   await dialog.getByRole('button', { name: 'Clear filters', exact: true }).click();
   await expect(setup).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: /^Set up: / }).first()).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /^Put on the map: / }).first()).toBeVisible();
+  // Logic Sketch's row says why in place of the button.
+  await expect(dialog).toContainText('No app on this Base opens it');
   await dialog.locator('#projectLibraryDialogClose').click();
   // The list was opened from the Songs tab, so the Map is one press away.
   await page.locator('[data-cmd-view-mode="map"]').click();
@@ -316,48 +332,41 @@ test('review the same workspace, then set up one song or the eligible songs toge
     page.locator(`.ws-map-tile[data-ws-id="${linked.rows[0].workspace_id}"]`).first()
   ).toBeAttached();
   await openSongsList(page);
-  // The Home offers a batch review, never an automatic fan-out on scan. Album-1
+  // The Home offers one review, never an automatic fan-out on scan. Album-1
   // already has a workspace; Album-5 has two project files and asks for no
-  // choice (the review names the newest); Logic Sketch has no provider.
+  // choice (the review takes the newest); Logic Sketch has no provider.
   await batch.click();
-  const selectAll = sheet.getByRole('button', { name: 'Select all eligible songs' });
   const putSix = sheet.getByRole('button', { name: 'Put 6 on the map', exact: true });
-  const noFileChoice = async () => {
+  const pickerSwitch = sheet.getByRole('switch', { name: /^Picker Songs: / });
+  const reviewSix = async () => {
+    await expect(sheet).toContainText('Put 6 songs on the map');
     await expect(putSix).toBeEnabled();
     await expect(sheet.getByRole('radiogroup', { name: /^Project file for / })).toHaveCount(0);
-    await expect(sheet).toContainText('newest of 2 project files');
+    await expect(sheet).toContainText('Logic Sketch (no app on this Base opens it)');
+    // Grouped by folder from the start: Albums (4) and Picker Songs (2).
+    await expect(sheet.locator('[data-map-district="Albums"]')).toContainText('4 · new group');
+    await expect(sheet.locator('[data-map-district="Picker Songs"]')).toBeVisible();
+    // Switch Picker Songs off: its songs sit directly in the Base.
+    await pickerSwitch.uncheck();
+    await expect(sheet.locator('[data-map-district="Picker Songs"]')).toHaveCount(0);
+    await expect(sheet).toContainText('Hire REAPER Assistant for these 6');
   };
-  await selectAll.click();
-  await noFileChoice();
-  await putSix.click();
-  await expect(sheet).toContainText('1 already on the map');
-  await expect(sheet).toContainText('1 library only');
-  const albumsGroup = () =>
-    sheet
-      .getByRole('combobox')
-      .filter({ has: page.locator('option').filter({ hasText: 'Create group: Albums' }) });
-  const chooseAlbums = async () => {
-    const option = albumsGroup().locator('option').filter({ hasText: 'Create group: Albums' });
-    await albumsGroup().selectOption((await option.getAttribute('value')) as string);
-  };
-  await chooseAlbums();
-  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await reviewSix();
+  // Flipping both ways changes nothing until the press.
+  await sheet.getByRole('button', { name: /^All directly in / }).click();
+  await expect(sheet.locator('[data-map-district]')).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'Grouped by folder', exact: true }).click();
+  await expect(sheet.locator('[data-map-district]')).toHaveCount(2);
+  await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect((await get(library + '/projects?connection=connected&page_size=1')).total).toBe(1);
+  const untouched = await get(library + '/staffing');
+  expect([untouched.plan, untouched.sharing.state]).toEqual(['none', 'none']);
   await batch.click();
-  await selectAll.click();
-  await noFileChoice();
+  await reviewSix();
+  await sheet.screenshot({ path: join(evidence, 'review-six.png') });
+  // One press: the Base's first sharing approval, the six workspaces, one
+  // REAPER Assistant made with the first and joined by the rest.
   await putSix.click();
-  await chooseAlbums();
-  await sheet.getByRole('button', { name: 'Review assistant sharing', exact: true }).click();
-  await sheet.getByRole('button', { name: 'Allow sharing for this Home', exact: true }).click();
-  await expect(sheet.locator('[data-sheet-staffing-choice="staff"]')).toBeChecked();
-  const approved = await get(library + '/staffing');
-  expect(approved.plan).toBe('create');
-  expect(approved.sharing.hired).not.toBe(true);
-  expect((await get(library + '/projects?connection=connected&page_size=1')).total).toBe(1);
-  await sheet
-    .getByRole('button', { name: 'Put on the map and add the assistant', exact: true })
-    .click();
   await expect(sheet.locator('[data-sheet-result].is-complete')).toHaveCount(6, {
     timeout: 60_000
   });
@@ -377,7 +386,11 @@ test('review the same workspace, then set up one song or the eligible songs toge
   expect((await get('/api/workspaces/' + albumsID)).parent_id).toBe(home.id);
   expect(await parentOf('Album-1')).toBe(home.id);
   expect(await parentOf('Album-5')).toBe(albumsID);
+  // What is left (Logic Sketch) is named; Choose songs opens the list, where
+  // a song already on the map can move into its folder's group.
   await batch.click();
+  await expect(sheet).toContainText('Nothing to put on the map');
+  await sheet.getByRole('button', { name: 'Choose songs', exact: true }).click();
   const move = sheet.getByRole('button', { name: 'Review moving 1 into Albums' });
   await move.click();
   await sheet.getByRole('button', { name: 'Cancel move' }).click();
