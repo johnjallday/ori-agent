@@ -162,7 +162,8 @@ func TestSuggestFoldersAsksOnceAboutTheSelectionAndMovesNothing(t *testing.T) {
 			!slices.Equal(input.Files, []FolderSuggestionFile{{"Song.rpp", ".rpp"}, {"Notes.txt", ".txt"}, {"Song.als", ".als"}}) || !slices.Contains(input.Folders, "Albums") {
 			t.Errorf("unexpected input: %#v", input)
 		}
-		return FolderSuggestionAnswer{Lead: "Avery", Choices: map[string]string{"Song.rpp": "albums", "Notes.txt": "Notes", "Song.als": "../unsafe", "unselected": "Spurious"}}, nil
+		return FolderSuggestionAnswer{Lead: "Avery", Choices: map[string]string{"Song.rpp": "albums", "Notes.txt": "Notes", "Song.als": "../unsafe", "unselected": "Spurious"},
+			Reasons: map[string]string{"albums": "A finished song belongs with the albums.", "Notes": "Loose notes in one place.", "../unsafe": "Not a folder.", "": "Unused here."}}, nil
 	}
 	// Both views see "ready" only once the answer is in the conversation, so
 	// a view that stops polling then already has the message it hangs under.
@@ -187,6 +188,11 @@ func TestSuggestFoldersAsksOnceAboutTheSelectionAndMovesNothing(t *testing.T) {
 	}
 	if !slices.ContainsFunc(view.Folders, func(f proposalFolderView) bool { return f.Name == "Notes" && !f.Existing }) {
 		t.Fatalf("new folder not marked new: %+v", view.Folders)
+	}
+	// Reasons follow the destinations Files resolved; the one for a folder it
+	// could not use goes with it. A file still stays, so "" keeps its reason.
+	if len(view.Reasons) != 3 || view.Reasons["Albums"] != "A finished song belongs with the albums." || view.Reasons["Notes"] != "Loose notes in one place." || view.Reasons[""] != "Unused here." {
+		t.Fatalf("reasons: %#v", view.Reasons)
 	}
 	if strings.Contains(out.Body.String(), "selection") {
 		t.Fatalf("a selection reached the page: %s", out.Body.String())
@@ -222,7 +228,7 @@ func TestSuggestFoldersAsksOnceAboutTheSelectionAndMovesNothing(t *testing.T) {
 	if len(turns) != 2 || turns[0].role != "user" || turns[1].role != "assistant" || turns[0].session != "s-1" || turns[1].session != "s-1" {
 		t.Fatalf("turns: %+v", turns)
 	}
-	if !strings.Contains(turns[0].content, "3 files I selected in Downloads") || !strings.Contains(turns[1].content, "Albums: Song.rpp") || !strings.Contains(turns[1].content, "Notes (new folder): Notes.txt") {
+	if !strings.Contains(turns[0].content, "3 files I selected in Downloads") || !strings.Contains(turns[1].content, "Albums: Song.rpp — A finished song belongs with the albums.") || !strings.Contains(turns[1].content, "Notes (new folder): Notes.txt — Loose notes in one place.") {
 		t.Fatalf("turn words: %+v", turns)
 	}
 	for _, turn := range turns {
@@ -267,6 +273,7 @@ func TestSuggestFoldersKeepsVerifiedPickerButDoesNotInventAgentAdvice(t *testing
 				answer := FolderSuggestionAnswer{Lead: "Avery", Provider: "Codex"}
 				if tc.err == nil {
 					answer.Choices = map[string]string{"Notes.txt": ""}
+					answer.Reasons = map[string]string{"": "The name gives nothing to go on."}
 				}
 				return answer, tc.err
 			}
@@ -287,7 +294,7 @@ func TestSuggestFoldersKeepsVerifiedPickerButDoesNotInventAgentAdvice(t *testing
 				t.Fatalf("manual choice: %d %+v", out.Code, edited)
 			}
 			turns := chat.all()
-			if len(turns) != 2 || (tc.err != nil && !strings.Contains(turns[1].content, tc.want)) || (tc.err == nil && !strings.Contains(turns[1].content, "leave this file where it is")) {
+			if len(turns) != 2 || (tc.err != nil && !strings.Contains(turns[1].content, tc.want)) || (tc.err == nil && !strings.Contains(turns[1].content, "leave this file where it is in Downloads. The name gives nothing to go on.")) {
 				t.Fatalf("turns: %+v", turns)
 			}
 		})

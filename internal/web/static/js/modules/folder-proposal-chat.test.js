@@ -135,6 +135,7 @@ const base = {
     { name: 'Kyoto Trip', existing: false }
   ],
   choices: ['Invoices', 'Invoices', 'Kyoto Trip', 'Kyoto Trip', ''],
+  reasons: { Invoices: 'Both are Acme invoices.', '': 'The name gives nothing to go on.' },
   expires_at: '2026-12-08T00:00:00Z'
 };
 
@@ -177,11 +178,11 @@ test('the card says where the proposal stands, keeping stay advice apart from no
   assert.match(proposalStatus({ ...base, state: 'expired' }), /^Expired/);
   assert.deepEqual(proposalCounts(base), { moves: 4, stays: 1 });
   assert.deepEqual(
-    groupsOf(base).map(g => [g.label, g.kind, g.files.length]),
+    groupsOf(base).map(g => [g.label, g.kind, g.files.length, g.reason]),
     [
-      ['Invoices', 'existing', 2],
-      ['Kyoto Trip', 'new', 2],
-      ['Leave in Downloads', 'stay', 1]
+      ['Invoices', 'existing', 2, 'Both are Acme invoices.'],
+      ['Kyoto Trip', 'new', 2, ''],
+      ['Leave in Downloads', 'stay', 1, 'The name gives nothing to go on.']
     ]
   );
   assert.equal(isLive('completed'), false);
@@ -201,6 +202,8 @@ test('the card hangs under the newest message, moves with it, and keeps a typed 
   assert.match(card.text(), /Requested from Files · 5 files selected/);
   assert.match(card.text(), /4 will move · 1 will stay/);
   assert.match(card.text(), /Review in Files/);
+  assert.match(card.text(), /Both are Acme invoices./);
+  assert.match(card.text(), /The name gives nothing to go on./);
   assert.doesNotMatch(card.text(), /Move \d/, 'the card has no move control');
   card.querySelector('input').value = 'Only use exi';
 

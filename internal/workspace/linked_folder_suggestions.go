@@ -32,6 +32,9 @@ type FolderSuggestionFile struct {
 type FolderSuggestionAnswer struct {
 	Lead, Provider string
 	Choices        map[string]string
+	// Reasons are the lead's one-line reasons, keyed by the folder name it
+	// used ("" for the files it leaves in place). Plain text, already short.
+	Reasons map[string]string
 }
 
 // FolderSuggester asks the named lead of the workspace (the one the proposal

@@ -6082,6 +6082,12 @@ button.folder-agent-card__hire-face:focus-visible {
   color: var(--hc-muted, var(--cozy-muted));
 }
 
+/* The lead's reason for the group, in its own words. */
+.folder-proposal-reason {
+  grid-column: 1 / -1;
+  font-style: italic;
+}
+
 .folder-proposal-note,
 .folder-proposal-error {
   font-size: 0.8rem;

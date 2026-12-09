@@ -149,6 +149,37 @@ func TestFolderSuggestionRevisionSendsOnlyTheDraftAndTheReply(t *testing.T) {
 	}
 }
 
+// The lead answers with choices and one short reason per destination. Reasons
+// are plain text, one line, capped; a reply without them (the older plain
+// map) still works; a reply that misses a file is still unusable.
+func TestFolderSuggestionReplyCarriesShortPlainReasons(t *testing.T) {
+	input := workspace.FolderSuggestionInput{Files: []workspace.FolderSuggestionFile{{Name: "plan.pdf", Type: ".pdf"}, {Name: "scan-008.pdf", Type: ".pdf"}}, Folders: []string{"Brand"}}
+	long := strings.Repeat("word ", 60)
+	reply := `{"choices":{"plan.pdf":"Brand","scan-008.pdf":""},"reasons":{"Brand":"The plan\nis brand work.","":"No clue in the name.","Other":` + `"` + long + `","Bad":7}}`
+	answer, err := parseFolderSuggestion(reply, input)
+	if err != nil || answer.Choices["plan.pdf"] != "Brand" || answer.Choices["scan-008.pdf"] != "" {
+		t.Fatalf("%+v, %v", answer, err)
+	}
+	if answer.Reasons["Brand"] != "The plan is brand work." || answer.Reasons[""] != "No clue in the name." {
+		t.Fatalf("reasons: %#v", answer.Reasons)
+	}
+	if other := []rune(answer.Reasons["Other"]); len(other) != folderReasonMax || other[len(other)-1] != '…' {
+		t.Fatalf("a long reason is not capped: %q", answer.Reasons["Other"])
+	}
+	if _, ok := answer.Reasons["Bad"]; ok {
+		t.Fatal("a reason that is not text was kept")
+	}
+	plain, err := parseFolderSuggestion("```json\n{\"plan.pdf\":\"Brand\",\"scan-008.pdf\":\"\"}\n```", input)
+	if err != nil || plain.Choices["plan.pdf"] != "Brand" || plain.Reasons != nil {
+		t.Fatalf("the plain map: %+v, %v", plain, err)
+	}
+	for _, bad := range []string{`{"choices":{"plan.pdf":"Brand"},"reasons":{}}`, `{"choices":{"plan.pdf":"Brand","scan-008.pdf":null}}`, `{"reasons":{"":"x"}}`, `[]`, `null`} {
+		if _, err := parseFolderSuggestion(bad, input); !errors.Is(err, workspace.ErrFolderSuggestionReply) {
+			t.Fatalf("%s => %v", bad, err)
+		}
+	}
+}
+
 func TestFolderSuggestionSkillNeverStartsAnOrdinaryCLISession(t *testing.T) {
 	// Claude Code has no tool-free posture; a Codex provider whose CLI cannot
 	// take the isolated posture reports no isolated chat at all.

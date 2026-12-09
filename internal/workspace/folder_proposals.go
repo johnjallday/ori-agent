@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -93,15 +95,18 @@ type folderProposalView struct {
 	Paths       []string             `json:"paths"`
 	Folders     []proposalFolderView `json:"folders"`
 	Choices     []string             `json:"choices"`
-	Advice      string               `json:"advice,omitempty"`
-	Notice      string               `json:"notice,omitempty"`
-	Rejected    int                  `json:"rejected,omitempty"`
-	Late        bool                 `json:"late,omitempty"`
-	Instruction string               `json:"instruction,omitempty"`
-	Moves       int                  `json:"moves"`
-	Stays       int                  `json:"stays"`
-	Outcome     *proposalOutcome     `json:"outcome,omitempty"`
-	ExpiresAt   time.Time            `json:"expires_at"`
+	// Reasons are the lead's reasons by destination ("" for staying), from
+	// its latest answer; a view shows each beside its group while it exists.
+	Reasons     map[string]string `json:"reasons,omitempty"`
+	Advice      string            `json:"advice,omitempty"`
+	Notice      string            `json:"notice,omitempty"`
+	Rejected    int               `json:"rejected,omitempty"`
+	Late        bool              `json:"late,omitempty"`
+	Instruction string            `json:"instruction,omitempty"`
+	Moves       int               `json:"moves"`
+	Stays       int               `json:"stays"`
+	Outcome     *proposalOutcome  `json:"outcome,omitempty"`
+	ExpiresAt   time.Time         `json:"expires_at"`
 }
 
 type folderProposalRecord struct {
@@ -141,6 +146,9 @@ func (rec *folderProposalRecord) snapshot(now time.Time) folderProposalView {
 	v.Paths = append([]string(nil), v.Paths...)
 	v.Folders = append([]proposalFolderView(nil), v.Folders...)
 	v.Choices = append([]string(nil), v.Choices...)
+	if v.Reasons != nil {
+		v.Reasons = maps.Clone(v.Reasons)
+	}
 	v.Moves, v.Stays = 0, 0
 	for _, c := range v.Choices {
 		if c == "" {
@@ -409,7 +417,7 @@ func (h *HTTPHandler) nextTurn(rec *folderProposalRecord, next *folderProposalVi
 		next.State, next.Notice = proposalUnavailable, notice
 		return "I couldn’t suggest folders. " + notice + " The selection is still in Files, where you can choose folders yourself."
 	default:
-		next.Choices, next.Folders, next.Rejected = h.resolveChoices(rec, next.Folders, answer.Choices)
+		next.Choices, next.Folders, next.Reasons, next.Rejected = h.resolveChoices(rec, next.Folders, answer)
 		next.State, next.Notice, next.Late = proposalReady, "", false
 		next.Advice = "stay"
 		for _, c := range next.Choices {
@@ -427,10 +435,14 @@ func (h *HTTPHandler) nextTurn(rec *folderProposalRecord, next *folderProposalVi
 // resolveChoices turns the lead's folder names into destinations Files can
 // prove: an existing folder by its selection, a new one by a single free name
 // directly inside the selection's folder. Anything else stays. It returns the
-// folders with any new ones added.
-func (h *HTTPHandler) resolveChoices(rec *folderProposalRecord, folders []proposalFolderView, raw map[string]string) ([]string, []proposalFolderView, int) {
+// folders with any new ones added, and the lead's reasons keyed by the
+// destinations it resolved to; a reason for a destination Files could not use
+// is dropped with it.
+func (h *HTTPHandler) resolveChoices(rec *folderProposalRecord, folders []proposalFolderView, answer FolderSuggestionAnswer) ([]string, []proposalFolderView, map[string]string, int) {
+	raw := answer.Choices
 	choices := make([]string, len(rec.view.Files))
 	rejected := 0
+	resolved := map[string]string{} // the lead's name, lowercased, to the destination
 	byName := map[string]string{}
 	for _, f := range folders {
 		byName[strings.ToLower(f.Name)] = f.Name
@@ -461,8 +473,22 @@ func (h *HTTPHandler) resolveChoices(rec *folderProposalRecord, folders []propos
 			folders = append(folders, proposalFolderView{Name: fresh})
 		}
 		choices[i] = existing
+		resolved[strings.ToLower(name)] = existing
 	}
-	return choices, folders, rejected
+	reasons := map[string]string{}
+	for key, reason := range answer.Reasons {
+		if key == "" {
+			if slices.Contains(choices, "") {
+				reasons[""] = reason
+			}
+		} else if dest, ok := resolved[strings.ToLower(strings.TrimSpace(key))]; ok {
+			reasons[dest] = reason
+		}
+	}
+	if len(reasons) == 0 {
+		reasons = nil
+	}
+	return choices, folders, reasons, rejected
 }
 
 // postProposal appends one message to the proposal's conversation and moves
@@ -879,11 +905,18 @@ func proposalSummary(view folderProposalView, revised bool) string {
 			moves++
 		}
 	}
+	// The lead's own reason, after a group or the sentence it explains.
+	because := func(name string) string {
+		if reason := view.Reasons[name]; reason != "" {
+			return " — " + reason
+		}
+		return ""
+	}
 	switch {
 	case moves == 0 && len(view.Files) == 1:
-		fmt.Fprintf(&b, "I’d leave this file where it is in %s.", source)
+		fmt.Fprintf(&b, "I’d leave this file where it is in %s.%s", source, strings.TrimPrefix(because(""), " —"))
 	case moves == 0:
-		fmt.Fprintf(&b, "I’d leave all %d files where they are in %s.", len(view.Files), source)
+		fmt.Fprintf(&b, "I’d leave all %d files where they are in %s.%s", len(view.Files), source, strings.TrimPrefix(because(""), " —"))
 	case revised:
 		b.WriteString("Here’s the revised proposal:\n")
 	default:
@@ -898,7 +931,7 @@ func proposalSummary(view folderProposalView, revised bool) string {
 			case !existing[name]:
 				label = name + " (new folder)"
 			}
-			fmt.Fprintf(&b, "\n- %s: %s", label, strings.Join(groups[name], ", "))
+			fmt.Fprintf(&b, "\n- %s: %s%s", label, strings.Join(groups[name], ", "), because(name))
 		}
 		b.WriteString("\n")
 	}

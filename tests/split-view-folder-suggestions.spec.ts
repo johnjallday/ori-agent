@@ -37,6 +37,17 @@ const fixturePort = Number(process.env.ORI_SUGGESTION_FIXTURE_PORT);
 const model = process.env.ORI_SUGGESTION_LIVE_MODEL || (fixturePort ? 'claude-fixture' : '');
 const provider = process.env.ORI_SUGGESTION_LIVE_PROVIDER || 'claude';
 let fixtureStay = false;
+// The fixture lead's one-line reason for each destination it uses.
+function reasonsFor(revision: boolean): Record<string, string> {
+  if (fixtureStay) return { '': 'None of these names gives a clue.' };
+  if (revision)
+    return { Invoices: 'Both are Acme invoices.', '': 'No existing folder fits these.' };
+  return {
+    Invoices: 'Both are Acme invoices.',
+    'Kyoto trip': 'Both are for the same Kyoto trip.',
+    '': 'scan-008 gives nothing to go on.'
+  };
+}
 const fixture = createServer(async (req, res) => {
   let body = '';
   for await (const chunk of req) body += chunk;
@@ -89,7 +100,9 @@ const fixture = createServer(async (req, res) => {
       type: 'message',
       role: 'assistant',
       model: 'claude-fixture',
-      content: [{ type: 'text', text: JSON.stringify(content) }],
+      content: [
+        { type: 'text', text: JSON.stringify({ choices: content, reasons: reasonsFor(revision) }) }
+      ],
       stop_reason: 'end_turn',
       usage: { input_tokens: 100, output_tokens: 50 }
     })
@@ -219,6 +232,16 @@ test('one proposal in two views: discussed in chat, applied in Files', async ({ 
   await expect(card).toContainText('4 will move · 1 will stay');
   await expect(panel.locator('[data-summary]')).toHaveText('4 will move · 1 will stay');
   await expect(card).toContainText('New folder');
+  // The lead says why, in both views and in its message. A live model's
+  // words vary; the fixture's are exact.
+  if (fixturePort) {
+    await expect(card).toContainText('Both are Acme invoices.');
+    await expect(panel.locator('.wf-group-reason').first()).toHaveText('Both are Acme invoices.');
+    await expect(transcript).toContainText('— Both are Acme invoices.');
+  } else {
+    await expect(card.locator('.folder-proposal-reason').first()).not.toBeEmpty();
+    await expect(panel.locator('.wf-group-reason').first()).not.toBeEmpty();
+  }
   await expect(transcript).not.toContainText('Installer');
   await page.screenshot({ path: join(evidence, '01-asked.png') });
 
@@ -228,6 +251,7 @@ test('one proposal in two views: discussed in chat, applied in Files', async ({ 
   await expect(card).toContainText('2 will move · 3 will stay', { timeout: 70000 });
   await expect(panel.locator('[data-summary]')).toHaveText('2 will move · 3 will stay');
   await expect(card).not.toContainText('New folder');
+  if (fixturePort) await expect(card).toContainText('No existing folder fits these.');
   await expect(transcript).toContainText('Only use existing folders');
   await page.screenshot({ path: join(evidence, '02-revised.png') });
 

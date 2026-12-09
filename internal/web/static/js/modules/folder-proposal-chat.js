@@ -77,7 +77,9 @@ export function groupsOf(p) {
   return order.map(name => ({
     label: name || `Leave in ${source}`,
     kind: name ? (existing.get(name) ? 'existing' : 'new') : 'stay',
-    files: files.get(name)
+    files: files.get(name),
+    // The lead's one-line reason for this destination, while it is in the draft.
+    reason: text(p.reasons?.[name])
   }));
 }
 
@@ -87,6 +89,7 @@ function signatureOf(p) {
     p.state,
     p.revision,
     p.choices,
+    p.reasons,
     p.notice,
     p.late,
     p.advice,
@@ -128,6 +131,7 @@ function drawBody(body, p, doc, win) {
       item.append(head);
       if (group.kind === 'new') item.append(el(doc, 'small', '', ' New folder'));
       item.append(el(doc, 'span', 'folder-proposal-files', group.files.join(', ')));
+      if (group.reason) item.append(el(doc, 'span', 'folder-proposal-reason', group.reason));
       list.append(item);
     }
     body.append(list);
