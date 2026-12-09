@@ -328,15 +328,16 @@ jobs:
       # no privileged workflow_run promotion or cross-workflow restore prefix.
       # Only successful tests AND reporting publish newly compiled work.
       #
-      # Pushes publish; pull requests restore their base branch's caches. A
-      # PR's archives can only ever be read by that PR, yet each push to one
+      # Pushes publish; pull requests only restore their base branch's caches.
+      # A PR's archives can only ever be read by that PR, yet each push to one
       # stored ~5 GB of Linux build caches, which pushed the repository past
       # its 10 GB quota and evicted dev's module cache: every shard then
-      # downloaded from the module proxy at once. The macOS platform shard is
-      # the exception: pull requests run it without the race detector, which
-      # no push produces, so a PR keeps its own (see prune-unit-caches).
+      # downloaded from the module proxy at once. The macOS leg of a PR runs
+      # without the race detector, so nothing restores its build: measured
+      # cold it took 323 s against 186-575 s for recent warm ones, not worth
+      # the 1.7 GB archive each open PR would keep.
       - name: Save unit modules
-        if: success() && steps.unit.outcome == 'success' && steps.unit_modules.outcome == 'success' && steps.unit_modules.outputs.cache-hit != 'true' && (github.event_name == 'push' || matrix.shard == 'platform')
+        if: success() && steps.unit.outcome == 'success' && steps.unit_modules.outcome == 'success' && steps.unit_modules.outputs.cache-hit != 'true' && github.event_name == 'push'
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.unit_cache_identity.outputs.modules }}
@@ -347,7 +348,7 @@ jobs:
       # unused entries for five days, so without this an archive carries days
       # of superseded compilation. Keep only what this run used.
       - name: Trim unused build cache entries
-        if: success() && steps.unit.outcome == 'success' && steps.unit_build.outcome == 'success' && steps.unit_build.outputs.cache-hit != 'true' && (github.event_name == 'push' || matrix.shard == 'platform')
+        if: success() && steps.unit.outcome == 'success' && steps.unit_build.outcome == 'success' && steps.unit_build.outputs.cache-hit != 'true' && github.event_name == 'push'
         shell: bash
         env:
           GO_BUILD_CACHE: ${{ steps.unit_cache_identity.outputs.build }}
@@ -356,7 +357,7 @@ jobs:
         continue-on-error: true
 
       - name: Save unit build cache
-        if: success() && steps.unit.outcome == 'success' && steps.unit_build.outcome == 'success' && steps.unit_build.outputs.cache-hit != 'true' && (github.event_name == 'push' || matrix.shard == 'platform')
+        if: success() && steps.unit.outcome == 'success' && steps.unit_build.outcome == 'success' && steps.unit_build.outputs.cache-hit != 'true' && github.event_name == 'push'
         uses: actions/cache/save@v4
         with:
           path: ${{ steps.unit_cache_identity.outputs.build }}
@@ -377,17 +378,17 @@ jobs:
           if-no-files-found: error
         continue-on-error: true
 
-  # Unit build keys are unique per run, so every successful run adds an archive
-  # (0.3-2 GB per shard), and a dependency change starts new module and build
-  # keys. The superseded ones stayed until GitHub evicted something, often a
-  # cache still in use. Keep the newest archive of each kind on this ref and
-  # delete the older ones. The token can delete caches, so this job checks out
-  # nothing and runs no repository code. A fork's read-only token cannot
-  # delete; that is a warning, never a failure.
+  # Unit build keys are unique per run, so every successful push adds an
+  # archive (0.3-2 GB per shard), and a dependency change starts new module and
+  # build keys. The superseded ones stayed until GitHub evicted something, often
+  # a cache still in use. Keep the newest archive of each kind on this branch
+  # and delete the older ones. Only pushes publish, so only pushes prune, and a
+  # pull request run never holds a token that can delete caches. It checks out
+  # nothing and runs no repository code; a refused delete is a warning.
   prune-unit-caches:
     name: Prune superseded unit caches
     needs: test-unit-run
-    if: ${{ !cancelled() }}
+    if: ${{ github.event_name == 'push' && !cancelled() }}
     runs-on: ubuntu-24.04
     permissions:
       actions: write

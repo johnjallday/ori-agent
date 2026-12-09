@@ -154,13 +154,14 @@ existing behavior. Explicit restore/save actions own two non-overlapping paths:
   starts cold; measure compatible-warm runs separately, and monitor the larger
   total cache footprint/evictions before claiming a job-level speedup.
 
-**Who publishes.** Pushes publish both namespaces; pull requests restore their
-base branch's archives and publish nothing on Linux. A PR's archives are only
-ever readable by that PR, and on 2026-12-09 they had pushed the repository past
-its 10 GB quota (about 5 GB of Linux build archives per PR push), evicting dev's
-module cache so that every shard downloaded from the module proxy at once. The
-macOS `platform` shard is the exception: pull requests run it without the race
-detector, which no push produces, so a PR still keeps that one archive.
+**Who publishes.** Pushes publish both namespaces; pull requests only restore
+their base branch's archives. A PR's archives are only ever readable by that
+PR, and on 2026-12-09 they had pushed the repository past its 10 GB quota
+(about 5 GB of Linux build archives per PR push), evicting dev's module cache so
+that every shard downloaded from the module proxy at once. A PR's macOS leg runs
+without the race detector, so no push-made archive fits it and it compiles
+cold: measured at 323 s against 186–575 s for recent warm runs, which did not
+justify the 1.7 GB archive each open PR would keep.
 
 **Trim before save.** Each run restores the previous archive and adds to it,
 and Go keeps unused entries for five days, so an archive would carry days of
@@ -170,11 +171,11 @@ did not use, following Go's own trim: Go refreshes an entry's modification time
 when it uses it (at most once an hour), so anything older than an hour before
 the job started was not used. The step logs the archive size before and after.
 
-**Prune superseded archives.** The `prune-unit-caches` job keeps the newest
-archive of each kind on its own ref (per shard and instrumentation, across runs
-and dependency hashes) and deletes the rest. It has `actions: write`, so it
-checks out nothing and runs no repository code; on a fork's read-only token a
-refused delete is a warning.
+**Prune superseded archives.** On pushes only, the `prune-unit-caches` job
+keeps the newest archive of each kind on its branch (per shard and
+instrumentation, across runs and dependency hashes) and deletes the rest. It
+has `actions: write`, so it never runs for a pull request, checks out nothing
+and runs no repository code; a refused delete is a warning.
 
 **Downloads.** `scripts/ci-go-mod-download.sh` replaces a bare
 `go mod download` in every CI job and retries a dropped proxy transfer (three
