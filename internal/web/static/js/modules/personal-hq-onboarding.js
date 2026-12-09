@@ -512,7 +512,7 @@ export function hqFolderConflictView(relationship, conflict) {
   const kept = `The folder “${requested_slug}” is already in use. Existing folders stay untouched.`;
   return {
     detail: change
-      ? `${kept} Use “${suggested_slug}” instead? Your HQ name, Daily Brief and Notes choices stay the same.`
+      ? `${kept} Use “${suggested_slug}” instead? Your HQ name and Daily Brief choices stay the same.`
       : `${kept} Free that name, then resume setup.`,
     change
   };
@@ -669,6 +669,9 @@ export function submitReviewedHQ(
       focusOwned,
       route: window.location.pathname + window.location.search
     });
+  // Setup can step the drawer aside before the server reports provisioning.
+  // The resting launcher must not offer the plan that is already being built.
+  window.PersonalAssistantPanel?.setHQBuilding?.(true);
   hqFlight = (async () => {
     let result = {};
     let code = '';
@@ -700,6 +703,7 @@ export function submitReviewedHQ(
     return observed;
   })().finally(() => {
     hqFlight = null;
+    window.PersonalAssistantPanel?.setHQBuilding?.(false);
   });
   return hqFlight;
 }
@@ -1035,7 +1039,7 @@ export function followUpView(f) {
       document.getElementById('hqBuildModalTitle').textContent = 'Customize setup';
       document.getElementById('hqBuildSubmitBtn').textContent = 'Return to review';
       document.getElementById('hqBuildAssistantIntro').textContent =
-        'Edit your setup, then review it with your Notes choice. Nothing is built here.';
+        'Edit your setup, then return to review it. Nothing is built here.';
     }
     buildModalStartedForPAF = !!buildTarget.paf;
     const modal = requireModal('hqBuildModal');

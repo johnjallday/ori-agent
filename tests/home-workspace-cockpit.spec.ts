@@ -1952,15 +1952,14 @@ test.describe('Sparse map invitation and compact assistant', () => {
   });
 
   for (const [state, cue] of [
-    ['needs_hq', 'Build HQ'],
+    ['needs_hq', 'Has a plan for your HQ'],
     ['repair_needed', 'Repair needed']
   ] as const) {
     test(`the compact launcher keeps the "${cue}" cue visible`, async ({ page }) => {
       await routeAssistant(page, state);
       await ensureWorkspace(page);
       await page.goto('/');
-      await expect(page.locator('#personalAssistantLauncherStatus')).toHaveText(cue);
-      await expect(page.locator('#personalAssistantLauncherStatus')).toBeVisible();
+      await expect(page.locator('#personalAssistantLauncher').getByText(cue, { exact: true })).toBeVisible();
     });
   }
 

@@ -564,12 +564,13 @@ export class HQFirstVisitCard {
           if (!r.ok || !value.selection_token) throw Error();
           if (receiptHint(window.location, this.owner.workspaceId())?.attempt !== hint.attempt)
             return;
-          await window.PersonalAssistantSecondBrain.connectSelection({
+          const surface = await window.PersonalAssistantSecondBrain.connectSelection({
             selectionToken: value.selection_token,
             name: v.name,
-            path: v.location
+            path: v.location,
+            trigger: b
           });
-          window.PersonalAssistantPanel?.open?.();
+          if (surface !== 'wizard') window.PersonalAssistantPanel?.open?.();
         } catch (_) {
           if (receiptHint(window.location, this.owner.workspaceId())?.attempt !== hint.attempt)
             return;

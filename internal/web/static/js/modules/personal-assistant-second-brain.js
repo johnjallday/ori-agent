@@ -1,17 +1,21 @@
-// Notes — the Personal Assistant's first message after Personal HQ.
-//
-// The assistant offers to set up a notes folder the user owns (the one primary
-// action), with reading an existing folder as a quieter, read-only alternative
-// where a detected Obsidian vault is named. Setting up asks the project
-// question, writes the first note and opens it; reading shows what it means
-// before anything is read, connects the folder read-only to the HQ, and comes
-// back with one headline and one action: add the open items as HQ follow-ups.
-// The card is the Personal Assistant's: it is hidden while the drawer talks to
-// a workspace's own agent, and explicit entries switch the drawer to the
-// assistant through the panel's guarded recipient switch. This module owns that
-// one turn in the assistant drawer's conversation. It never sends a filesystem location:
-// a detected vault is named by its id, any other folder by the selection token
-// the folder-picker endpoint issued for it.
+import {
+  LOOK_POLL_MS,
+  LOOK_POLL_LIMIT,
+  DEFAULT_SECOND_BRAIN_NAME,
+  secondBrainFolderNameProblem,
+  secondBrainSetupDefaultView,
+  secondBrainSetupWhereView,
+  secondBrainSetupConfirmView,
+  secondBrainChooserView,
+  secondBrainConsentView,
+  ONE_NOTES_FOLDER_LINE,
+  secondBrainError,
+  newRequestID
+} from './notes-setup-views.js';
+export * from './notes-setup-views.js';
+
+// Drawer actions for a connected or missing Notes folder, its read results,
+// and the separate project question. First-time setup lives in the wizard.
 
 import {
   createFolderPathEntry,
@@ -24,106 +28,10 @@ export const SECOND_BRAIN_ENDPOINT = '/api/personal-assistant/second-brain';
 // The usual folders the Add folder sheet offers, and so the offer under a first look.
 const FOLDER_CHOICES_ENDPOINT = '/api/home-assistant/folder-context/choices';
 const SYSTEM_MODEL_ENDPOINT = '/api/settings/system-model';
-// The HQ Notes panel polls a running look the same way, so both surfaces give
-// up at the same moment.
-export const LOOK_POLL_MS = 1000;
-// A look reads within five seconds and its headline model has 45 more; the
-// poll gives up after the server's own bound and says so, so the turn never
-// hangs.
-export const LOOK_POLL_LIMIT = 75;
-
 // secondBrainAvailable: the ask belongs to an active relationship only. A
 // paused assistant does not start a conversation.
 export function secondBrainAvailable(personalAssistant) {
   return String(personalAssistant?.state || '').trim() === 'active';
-}
-
-// The one label for setting up a folder Ori writes, wherever it is offered.
-export const SET_UP_NOTES_LABEL = 'Set up my notes';
-
-// Whose notes these are, said above the choice so a card in a workspace's
-// drawer can never read as that workspace's own.
-export const NOTES_SCOPE_LABEL = 'Personal notes · Personal HQ';
-export const NOTES_CHOICE_TITLE = 'Set up your notes';
-export const NOTES_CHOICE_BENEFIT =
-  'A notes folder you own for your projects, people, ideas and journal. Plain Markdown that works without Obsidian.';
-export const EXISTING_NOTES_HEADING = 'Already have notes?';
-export const EXISTING_NOTES_LINE =
-  "Ori can read an existing notes folder instead. It won't write to it.";
-
-// secondBrainChoiceView is the Notes-first choice: setting up a folder Ori keeps
-// is the one primary action, and reading a folder the user already has is a
-// quieter alternative that says it is read-only. A detected vault is supporting
-// detail inside that alternative, never the headline, and is never chosen by
-// itself. Every vault, the folder dialog and a typed path stay one step away in
-// the chooser. prompt adds Not now (and, on a re-offer, Don't ask again); an
-// explicit visit (the Notes station, the Profile) has neither, so opening it
-// never answers the ask.
-export function secondBrainChoiceView(secondBrain, { prompt = false, reoffer = false } = {}) {
-  const vaults = (Array.isArray(secondBrain?.detected) ? secondBrain.detected : []).filter(
-    vault => vault?.id && vault?.name
-  );
-  const actions = [{ id: 'setup', label: SET_UP_NOTES_LABEL, style: 'primary' }];
-  if (prompt) actions.push({ id: 'later', label: 'Not now', style: 'link' });
-  if (prompt && reoffer) actions.push({ id: 'none', label: "Don't ask again", style: 'link' });
-  const existing = [];
-  let detectedLine = '';
-  if (vaults.length === 1) {
-    detectedLine = `Obsidian vault detected: “${vaults[0].name}”`;
-    existing.push({
-      id: 'read',
-      label: `Read “${vaults[0].name}”`,
-      style: 'outline',
-      vaultId: vaults[0].id
-    });
-    existing.push({ id: 'choose', label: 'Another folder…', style: 'outline' });
-  } else {
-    if (vaults.length > 1) detectedLine = `${vaults.length} Obsidian vaults detected`;
-    existing.push({
-      id: 'choose',
-      label: vaults.length > 1 ? 'Choose a folder to read…' : 'Read a folder I have…',
-      style: 'outline'
-    });
-  }
-  return {
-    scope: NOTES_SCOPE_LABEL,
-    title: reoffer ? 'Still want to set up your notes?' : NOTES_CHOICE_TITLE,
-    benefit: NOTES_CHOICE_BENEFIT,
-    actions,
-    existing: {
-      heading: EXISTING_NOTES_HEADING,
-      line: EXISTING_NOTES_LINE,
-      detected: detectedLine,
-      actions: existing
-    }
-  };
-}
-
-// secondBrainAskView decides whether the assistant shows the ask and what it
-// says. Shown is not answered (Issue 776 FR11): it stays while nothing is
-// connected and the ask is pending or shown. Seven days after Not now the server
-// sets offer_again and it comes back as "Still want…", with Don't ask again as
-// the way out (FR13). A decline on record (decision "none") ends it. Whether a
-// vault was detected changes only the quieter alternative, never the primary.
-export function secondBrainAskView(secondBrain, available) {
-  const askState = secondBrain?.ask?.state;
-  const reoffer = askState === 'deferred' && secondBrain?.ask?.offer_again === true;
-  // A Personal HQ notes setup that has not finished owns the notes step: the
-  // HQ card says what happened and offers its retry (assistant-hq-onboarding 4.1).
-  const show =
-    available === true &&
-    secondBrain?.status === 'not_connected' &&
-    !secondBrain?.setup &&
-    (askState === 'pending' || askState === 'shown' || reoffer);
-  return { show, reoffer, ...secondBrainChoiceView(secondBrain, { prompt: true, reoffer }) };
-}
-
-// secondBrainAskPinned: the ask is the conversation's first message the first
-// time it is shown, or while this page already showed it there; every later
-// load, and the re-offer, place it under Needs you (FR11, FR13).
-export function secondBrainAskPinned(secondBrain, { shownHere = false } = {}) {
-  if (shownHere) return false;
-  return secondBrain?.ask?.state !== 'pending';
 }
 
 // What the consent card says to a second brain Ori set up before it kept People,
@@ -346,28 +254,6 @@ export function setupLearningClosing(written) {
     : `${count} notes were written to your notes folder.`;
 }
 
-export const DEFAULT_SECOND_BRAIN_NAME = 'My Notes';
-
-// secondBrainFolderNameProblem is the one sentence for a name that is not one
-// plain folder name, or '' when it is fine. The server checks it again.
-export function secondBrainFolderNameProblem(name) {
-  const text = String(name ?? '').trim();
-  if (!text) return 'Give the folder a name.';
-  if (
-    text.length > 255 ||
-    text === '.' ||
-    text === '..' ||
-    text.startsWith('.') ||
-    text.endsWith('.') ||
-    /[/\\:]/.test(text) ||
-    // eslint-disable-next-line no-control-regex
-    /[\u0000-\u001f\u007f]/.test(text)
-  ) {
-    return 'Choose a simple folder name, without slashes.';
-  }
-  return '';
-}
-
 // The setup turn's first step (Issue 776 FR5): the project question, so the
 // folder already holds the user's own words when it opens.
 export const SETUP_PROJECT_QUESTION = "What's the main thing you're working on right now?";
@@ -414,87 +300,6 @@ export function secondBrainFirstNoteView(secondBrain, projectName) {
 export const EMPTY_START_LINE =
   'Start with a quick note: write anything below and it goes to your Inbox as its own file.';
 
-// secondBrainSetupSeedLine says what the new folder starts with, from the
-// server's setup_preview and whether the user named a project (FR7). It never
-// promises a note the setup will not write.
-export function secondBrainSetupSeedLine(preview, hasProject = false) {
-  const followUps = Math.max(0, Number(preview?.follow_ups) || 0);
-  const people = Math.max(0, Number(preview?.people) || 0);
-  const seeds = [];
-  if (followUps) seeds.push(followUps === 1 ? '1 follow-up' : `${followUps} follow-ups`);
-  if (people) seeds.push(people === 1 ? '1 person' : `${people} people`);
-  const list = seeds.join(' and ');
-  if (hasProject) {
-    return list
-      ? `It starts with your project note, ${list}.`
-      : 'It starts with your project note.';
-  }
-  return list ? `It starts with ${list}.` : "It starts empty; I'll fill it as I learn.";
-}
-
-// What Ori says it will write, before it writes anything.
-export function secondBrainSetupLines(preview, hasProject = false) {
-  return [
-    "I'll keep Inbox, Daily, People, a note per project and what I know about you up to date; everything else is yours.",
-    secondBrainSetupSeedLine(preview, hasProject),
-    'Plain Markdown that opens in Obsidian or any editor, and stays yours if you stop using Ori.'
-  ];
-}
-
-// secondBrainSetupDefaultView is the one-click setup: the place is already
-// decided, so there is nothing to pick or name, and Somewhere else is the way
-// to choose another. Back returns to the project question with the answer kept.
-export function secondBrainSetupDefaultView(place, { preview = null, hasProject = false } = {}) {
-  return {
-    title: `Set up your notes in ${String(place?.parent_name || 'your workspaces')}?`,
-    path: String(place?.path || ''),
-    lines: secondBrainSetupLines(preview, hasProject),
-    actions: [
-      { id: 'create', label: 'Set it up', style: 'primary' },
-      { id: 'elsewhere', label: 'Somewhere else…', style: 'outline' },
-      { id: 'back', label: 'Back', style: 'link' },
-      { id: 'later', label: 'Not now', style: 'link' }
-    ]
-  };
-}
-
-// secondBrainSetupWhereView is the step for choosing another place. Only
-// a parent is picked here, through the same folder dialog or typed path as
-// connecting a folder (FR4).
-export function secondBrainSetupWhereView({ pickerOff = '', message = '' } = {}) {
-  return {
-    title: 'Where should I set up your notes?',
-    note: 'Pick the folder it goes in.',
-    pickLabel: 'Choose where…',
-    pickerOff: String(pickerOff || ''),
-    message: String(message || '')
-  };
-}
-
-// secondBrainSetupConfirmView is the second step: the name, and one sentence
-// saying what Ori will write, before it writes anything (FR4, design).
-export function secondBrainSetupConfirmView(
-  parent,
-  name,
-  { message = '', preview = null, hasProject = false } = {}
-) {
-  const folder = String(parent?.name || 'that folder');
-  const named = String(name ?? DEFAULT_SECOND_BRAIN_NAME).trim() || DEFAULT_SECOND_BRAIN_NAME;
-  return {
-    title: `Set up "${named}" in ${folder}?`,
-    path: String(parent?.path || ''),
-    nameLabel: 'Folder name',
-    name: String(name ?? DEFAULT_SECOND_BRAIN_NAME),
-    lines: secondBrainSetupLines(preview, hasProject),
-    message: String(message || ''),
-    actions: [
-      { id: 'create', label: 'Set it up', style: 'primary' },
-      { id: 'back', label: 'Back', style: 'outline' },
-      { id: 'later', label: 'Not now', style: 'link' }
-    ]
-  };
-}
-
 // secondBrainOpenLink is the link that opens a folder Ori set up as a vault in
 // Obsidian; '' for any other connection. It is a link only: Ori never opens
 // the app itself.
@@ -510,61 +315,6 @@ export function secondBrainAnsweredLine(decision) {
   return decision === 'none'
     ? "Got it. I won't ask about notes again."
     : "Okay. The Notes building on your HQ map sets this up whenever you're ready.";
-}
-
-// secondBrainChooserView lists the detected vaults (name and the folder they
-// sit in; the full path is detail, never a button label) and the other ways to
-// name a folder (FR12).
-export function secondBrainChooserView(secondBrain, { pickerOff = '', message = '' } = {}) {
-  const vaults = (Array.isArray(secondBrain?.detected) ? secondBrain.detected : [])
-    .filter(vault => vault?.id && vault?.name)
-    .map(vault => ({
-      id: vault.id,
-      label: vault.name,
-      detail: vault.parent ? `in ${vault.parent}` : '',
-      path: String(vault.path || '')
-    }));
-  return {
-    title: vaults.length ? 'Which notes should I read?' : 'Where do you keep your notes?',
-    // Read-only, said before anything is picked, with the one-folder rule.
-    note: `Ori only reads this folder and never writes to it. ${ONE_NOTES_FOLDER_LINE}`,
-    vaults,
-    // "another" only when a vault is listed above it (FR21).
-    pickLabel: vaults.length ? 'Pick another folder…' : 'Pick a folder…',
-    setUp: { id: 'setup', label: SET_UP_NOTES_LABEL, style: 'outline' },
-    pickerOff: String(pickerOff || ''),
-    message: String(message || '')
-  };
-}
-
-function machineName(platform) {
-  return /mac/i.test(String(platform || '')) ? 'your Mac' : 'this computer';
-}
-
-// secondBrainConsentView says, before anything is read, which folder, that it
-// is read-only, what is read, what leaves the machine and what Ori keeps
-// (FR14). It names the model the summary goes to, or says there is none.
-export function secondBrainConsentView(chosen, model, platform = '') {
-  const name = String(chosen?.name || 'this folder');
-  const configured = model?.configured === true && model?.provider && model?.model;
-  return {
-    title: `Read ${name}?`,
-    path: String(chosen?.path || ''),
-    lines: [
-      'Read-only. Nothing is moved, edited, or deleted.',
-      "Ori won't save notes, journal entries or project notes here; that needs a folder Ori set up.",
-      'Ori reads the Markdown notes in it: up to 300 of the most recent, none over 256 KB.',
-      configured
-        ? `Short excerpts go to your model, ${model.provider}/${model.model}, to write the summary. Nothing else leaves ${machineName(platform)}.`
-        : 'No model is set, so the summary is counts only.',
-      'Ori keeps the folder path and the list of open items in Personal HQ, not your notes.'
-    ],
-    actions: [
-      { id: 'connect', label: 'Connect and look', style: 'primary' },
-      { id: 'back', label: 'Back', style: 'outline' },
-      { id: 'later', label: 'Not now', style: 'link' }
-    ]
-  };
 }
 
 // suggestedLabel is the primary action's label, naming how many items it adds.
@@ -709,10 +459,8 @@ export function sinceLabel(at, now = Date.now()) {
 export function secondBrainManageView(secondBrain, now = Date.now()) {
   const source = secondBrain?.source;
   if (!source?.name || secondBrain?.status === 'not_connected') {
-    // The same Notes-first choice as the ask, without Not now: visiting it
-    // answers nothing.
-    const choice = secondBrainChoiceView(secondBrain);
-    return { state: 'not_connected', ...choice, detail: choice.benefit };
+    // No setup card after a disconnect.
+    return { state: 'not_connected', detail: 'The Notes building in My HQ sets up your notes.' };
   }
   const kind =
     source.origin === 'created_by_ori'
@@ -744,9 +492,6 @@ export function secondBrainManageView(secondBrain, now = Date.now()) {
     actions: [{ id: 'again', label: 'Look again', style: 'primary' }, disconnect]
   };
 }
-
-// One notes folder at a time: said wherever a second one could be expected.
-export const ONE_NOTES_FOLDER_LINE = 'One notes folder can be connected at a time.';
 
 // secondBrainModeLine says what Ori does with the connected folder, by origin:
 // a folder Ori set up is one it keeps; any other is only read.
@@ -924,12 +669,6 @@ export function secondBrainQuestRequested(search) {
   }
 }
 
-// secondBrainError reads the one sentence from either error shape the server
-// writes ({error} or {message}).
-export function secondBrainError(payload, fallback = 'That did not work. Try again.') {
-  return String(payload?.error || payload?.message || '').trim() || fallback;
-}
-
 // secondBrainPlacement says where the card shows: in the conversation while
 // the user is in the turn, in Needs you when the page loaded onto a result
 // still waiting for a decision (FR31), otherwise nowhere.
@@ -945,14 +684,6 @@ export function secondBrainPlacement({ available, phase, pinned, personal = true
 // assistant. No recipient system on the page means only the assistant.
 export function secondBrainRecipientPersonal(recipient) {
   return !recipient || recipient.kind === 'personal';
-}
-
-// secondBrainPromptDue: the ask's first showing is recorded only once the card
-// is really in front of the user: the ask is the step, it has a place (so the
-// assistant is the recipient), and the drawer is open. Hiding it for another
-// recipient, or a closed drawer, records nothing.
-export function secondBrainPromptDue({ phase, placement, panelOpen, recorded } = {}) {
-  return recorded !== true && phase === 'ask' && placement !== 'none' && panelOpen === true;
 }
 
 // secondBrainFocusSelector names where focus belongs when a step opens: the
@@ -1007,20 +738,11 @@ export function secondBrainKeptFocusSelector(element) {
 // the assistant: how to come back once the reason has passed.
 export const NOTES_HANDOFF_RETRY = 'Then open Notes again.';
 
-export function newRequestID(prefix = 'sb') {
-  const random =
-    globalThis.crypto?.randomUUID?.() ||
-    `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-  return `${prefix}-${random}`;
-}
-
 // ---------------------------------------------------------------------------
 // The drawer turn. Everything below needs a document.
 
 const state = {
   available: false,
-  // A Personal HQ setup result is leading the drawer (4.1).
-  hqResultActive: false,
   // The drawer talks to the hired assistant (not a workspace's own agent).
   personal: true,
   secondBrain: null,
@@ -1074,7 +796,6 @@ const state = {
   message: '',
   error: '',
   receipt: '',
-  decision: '',
   // answer replaces the decline line when the turn ends another way.
   answer: '',
   pickerOff: '',
@@ -1090,9 +811,6 @@ const state = {
   latest: false,
   // What a setup would seed now, read when the setup turn starts (FR7).
   setupPreview: null,
-  // The ask was the conversation's first message on this page, so it stays
-  // there rather than moving under Needs you on a status refresh (FR11).
-  askShownHere: false,
   // The note opened inline ("kind:name"), and a sentence from Open folder.
   preview: { key: '', status: '', note: null, message: '' },
   doorMessage: '',
@@ -1100,8 +818,6 @@ const state = {
   // in the composer (FR9, FR19).
   missions: null,
   offerPrefilled: '',
-  // Whether "Already have notes?" is open on the Notes-first choice.
-  existingOpen: false,
   // A control the user was on while it was disabled for a request, to put
   // them back on once it is enabled again.
   keptFocus: null,
@@ -1195,39 +911,6 @@ function setPhase(phase, { focus = true } = {}) {
   state.phase = phase;
   state.focusNext = focus;
   render();
-}
-
-function renderAsk(body) {
-  renderChoice(body, secondBrainAskView(state.secondBrain, true), onAskAction);
-}
-
-// renderChoice draws the Notes-first choice: whose notes, the title, what a
-// notes folder is for, the one primary action, then "Already have notes?" as a
-// quieter disclosure. Opening the disclosure reads, connects and creates nothing.
-function renderChoice(body, view, onAction) {
-  const choice = node('div', 'pa-second-brain__choice');
-  choice.append(node('p', 'pa-second-brain__scope', view.scope));
-  choice.append(node('h3', 'pa-specialist-offer__headline pa-second-brain__title', view.title));
-  choice.append(node('p', 'pa-second-brain__benefit', view.benefit));
-  const primary = actionRow(view.actions, onAction);
-  primary.classList.add('pa-second-brain__primary');
-  choice.append(primary);
-  const existing = node('details', 'pa-second-brain__existing');
-  existing.dataset.secondBrainExisting = '';
-  existing.open = state.existingOpen;
-  existing.addEventListener('toggle', () => {
-    state.existingOpen = existing.open;
-  });
-  const summary = node('summary', '', view.existing.heading);
-  if (view.existing.detected) {
-    summary.append(' ');
-    summary.append(node('span', 'pa-second-brain__detected', view.existing.detected));
-  }
-  existing.append(summary);
-  existing.append(node('p', 'pa-second-brain__existing-line', view.existing.line));
-  existing.append(actionRow(view.existing.actions, onAction));
-  choice.append(existing);
-  body.append(choice);
 }
 
 function renderFillIn(body) {
@@ -1970,7 +1653,7 @@ async function showFillInIfOffered() {
 }
 
 function renderAnswered(body) {
-  const line = state.answer || secondBrainAnsweredLine(state.decision);
+  const line = state.answer;
   body.append(node('p', 'pa-specialist-offer__headline', line));
 }
 
@@ -2086,7 +1769,7 @@ function renderManage(body) {
       receipt.setAttribute('role', 'status');
       body.append(receipt);
     }
-    renderChoice(body, view, onChoiceAction);
+    body.append(node('p', 'pa-folder__note', view.detail));
     return;
   }
   body.append(node('p', 'pa-specialist-offer__headline', view.title));
@@ -2248,6 +1931,7 @@ async function capture() {
 // startSetup opens Set one up for me at its first step, from the ask, the
 // chooser, or the Notes station's card.
 function startSetup() {
+  if (!['connected', 'missing'].includes(state.secondBrain?.status)) return;
   // One request id for the whole attempt: a retry after a lost answer replays
   // the first call on the server instead of making a second folder.
   // Setup goes straight to where the notes live (assistant-hq-onboarding 4.4):
@@ -2457,7 +2141,7 @@ function renderSetupDefault(body) {
         state.setup.message = '';
         render();
       } else if (action.id === 'back') backToSetupProject();
-      else void decide('later');
+      else setPhase('idle');
     })
   );
 }
@@ -2502,7 +2186,7 @@ function renderSetupConfirm(body) {
         state.setup.parent = null;
         state.setup.message = '';
         render();
-      } else void decide('later');
+      } else setPhase('idle');
     })
   );
 }
@@ -2583,7 +2267,7 @@ function renderConsent(body) {
         state.chosen = null;
         setPhase('idle');
       } else if (action.id === 'back') back();
-      else void decide('later');
+      else setPhase('idle');
     })
   );
 }
@@ -2758,10 +2442,9 @@ function render() {
   els.root.dataset.placement = place;
   els.body.replaceChildren();
   if (place !== 'none') {
-    if (state.phase === 'ask') renderAsk(els.body);
-    else if (state.phase === 'answered') renderAnswered(els.body);
+    if (state.phase === 'answered') renderAnswered(els.body);
     else if (state.phase === 'chooser') renderChooser(els.body);
-    else if (state.phase === 'setup') renderSetup(els.body);
+    else if (state.phase === 'setup' && state.secondBrain?.source) renderSetup(els.body);
     else if (state.phase === 'consent') renderConsent(els.body);
     else if (state.phase === 'manage') renderManage(els.body);
     else if (state.phase === 'disconnect') renderDisconnect(els.body);
@@ -2815,7 +2498,6 @@ function render() {
   }
   state.focusNext = false;
   window.PersonalAssistantTranscript?.changed?.();
-  maybeRecordPrompt();
 }
 
 function baseName(path) {
@@ -2974,53 +2656,6 @@ async function createSecondBrain() {
   schedulePoll();
 }
 
-async function decide(decision) {
-  if (state.busy) return;
-  state.busy = true;
-  render();
-  const { ok, payload } = await request('/ask', {
-    method: 'POST',
-    body: { decision, request_id: newRequestID('ask') }
-  }).catch(() => ({ ok: false, payload: {} }));
-  state.busy = false;
-  if (!ok) {
-    showError(secondBrainError(payload));
-    render();
-    return;
-  }
-  state.secondBrain = payload.second_brain || state.secondBrain;
-  state.decision = decision;
-  setPhase('answered');
-  // Today drops its ask row at once rather than on the next load.
-  announce();
-}
-
-// onChoiceAction answers the Notes-first choice opened on purpose (the Notes
-// station, the Profile, a link after a decline). It has no Not now, so nothing
-// here posts to the ask: the decision on record stands.
-function onChoiceAction(action) {
-  if (action.id === 'later' || action.id === 'none') return;
-  onAskAction(action);
-}
-
-function onAskAction(action) {
-  if (action.id === 'read') {
-    const vault = (state.secondBrain?.detected || []).find(item => item.id === action.vaultId);
-    void chooseFolder({
-      detectedId: action.vaultId,
-      name: vault?.name || '',
-      path: vault?.path || ''
-    });
-  } else if (action.id === 'choose') {
-    state.message = '';
-    go('chooser');
-  } else if (action.id === 'setup') {
-    startSetup();
-  } else {
-    void decide(action.id);
-  }
-}
-
 async function connect() {
   if (state.busy || !state.chosen) return;
   state.busy = true;
@@ -3160,7 +2795,6 @@ async function disconnect() {
   state.secondBrain = payload.second_brain || state.secondBrain;
   state.answer = secondBrainDisconnectedLine(name);
   state.history = [];
-  state.existingOpen = false;
   // The way back to setup is right there: the Notes-first choice.
   setPhase('manage');
   announce();
@@ -3209,50 +2843,6 @@ function announce() {
   }
 }
 
-/**
- * Whether the consent question waits its turn: while a Personal HQ setup result
- * leads the drawer, and while the assistant's greeting on a first visit shows or
- * may still show (personal-assistant-hq-greeting.js). The greeting goes first.
- */
-export function secondBrainAskHeld({ hqResultActive = false, greetingHolds = false } = {}) {
-  return hqResultActive === true || greetingHolds === true;
-}
-
-// The greeting's own answer, asked fresh each time: there is no second copy of
-// its state here, and no import between the two modules.
-function greetingHoldsAsk() {
-  try {
-    return window.PersonalAssistantHQGreeting?.holdsNotesQuestion?.() === true;
-  } catch (_) {
-    return false;
-  }
-}
-
-function askHeld() {
-  return secondBrainAskHeld({
-    hqResultActive: state.hqResultActive,
-    greetingHolds: greetingHoldsAsk()
-  });
-}
-
-// Shows the consent question as the conversation's first message when it is due
-// and nothing holds it: true when it showed itself. It sets the phase directly
-// and never through setPhase, which would take the composer's focus: a card that
-// shows itself never takes focus. render records the first showing ("prompted")
-// once the card is really seen, so nothing is recorded while it is held.
-function showAskIfDue() {
-  const ask = secondBrainAskView(state.secondBrain, state.available && !askHeld());
-  if (!ask.show || state.phase !== 'idle') return false;
-  // The assistant speaks first: the ask is the conversation's first message the
-  // first time; later it waits under Needs you until it is answered.
-  state.phase = 'ask';
-  state.pinned = secondBrainAskPinned(state.secondBrain, { shownHere: state.askShownHere });
-  if (!state.pinned) state.askShownHere = true;
-  state.focusNext = false;
-  render();
-  return true;
-}
-
 async function load() {
   if (state.loading) return;
   state.loading = true;
@@ -3260,9 +2850,7 @@ async function load() {
     const { ok, payload } = await request('');
     if (!ok) return;
     state.secondBrain = payload.second_brain || null;
-    // While a Personal HQ setup result or the first-visit greeting leads the
-    // drawer, the ask waits.
-    if (showAskIfDue()) return;
+    // First-time setup is never a drawer turn.
     if (state.phase === 'idle' && state.secondBrain?.status !== 'not_connected') {
       await placeWaitingResult();
     }
@@ -3279,36 +2867,6 @@ async function load() {
   } finally {
     state.loading = false;
   }
-}
-
-// maybeRecordPrompt records the ask's receipt once the card is actually in
-// front of the user: the ask is showing, the drawer is open, and the drawer
-// talks to the assistant. A page that loads with the drawer closed, or a drawer
-// talking to a workspace's own agent, has shown nothing. It runs after every
-// render and when the drawer opens, so it records at the first real showing.
-let promptRecorded = false;
-function maybeRecordPrompt() {
-  const els = elements();
-  const due = secondBrainPromptDue({
-    phase: state.phase,
-    placement: els?.root && !els.root.hidden ? secondBrainPlacement(state) : 'none',
-    panelOpen: !document.getElementById('personalAssistantPanel')?.hidden,
-    recorded: promptRecorded
-  });
-  if (!due) return;
-  promptRecorded = true;
-  void request('/prompted', {
-    method: 'POST',
-    body: { request_id: newRequestID('prompt') }
-  }).then(
-    result => {
-      if (result.ok && result.payload.second_brain) state.secondBrain = result.payload.second_brain;
-      else promptRecorded = false;
-    },
-    () => {
-      promptRecorded = false;
-    }
-  );
 }
 
 // placeWaitingResult shows a result still waiting for a decision once, in
@@ -3382,32 +2940,10 @@ function init() {
   document.addEventListener('personal-assistant:status', event =>
     onStatus(event.detail?.personalAssistant)
   );
-  // A Personal HQ setup result leads the drawer (assistant-hq-onboarding 4.1):
-  // the ask that showed itself steps back meanwhile. Anything the user opened
-  // on purpose stays.
-  document.addEventListener('personal-assistant:setup-result', event => {
-    state.hqResultActive = event.detail?.active === true;
-    if (state.hqResultActive && state.phase === 'ask' && !state.busy)
-      setPhase('idle', { focus: false });
-  });
-  // The assistant's greeting on a first visit goes first. While it holds the
-  // question, one that showed itself steps back; once it lets go (a message was
-  // sent, the suggestions were hidden or all resolved) the question shows itself,
-  // with no reload. load() is not called here: while one is running it returns
-  // early and would drop the release.
-  document.addEventListener('personal-assistant:hq-greeting', event => {
-    if (event.detail?.holds === true) {
-      if (state.phase === 'ask' && !state.busy) setPhase('idle', { focus: false });
-      return;
-    }
-    if (state.phase === 'idle' && !document.querySelector('[data-my-notes]'))
-      void refresh().then(() => showAskIfDue());
-  });
   state.personal = secondBrainRecipientPersonal(window.PersonalAssistantRecipient?.current?.());
   document.addEventListener('personal-assistant:recipient', event =>
     onRecipient(event.detail?.recipient)
   );
-  document.addEventListener('personal-assistant:opened', () => maybeRecordPrompt());
   const panelState = window.PersonalAssistantPanel?._state;
   if (panelState?.personalAssistant) onStatus(panelState.personalAssistant);
   window.PersonalAssistantSecondBrain = {
@@ -3416,28 +2952,22 @@ function init() {
       const { openDocumentsDraft } = await import('./hq-documents-draft.js');
       if (ensurePersonalRecipient()) openDocumentsDraft(options);
     }),
-    // The Notes slot and the mission card open the chooser in place.
-    openChooser: guarded(async () => {
-      if (!state.secondBrain) await load();
-      state.pinned = false;
-      state.latest = true;
-      state.message = '';
-      state.history = [];
-      setPhase('chooser');
-    }),
-    // Set one up for me, straight to its first step, as the conversation's
-    // latest reply.
-    openSetup: guarded(async () => {
-      if (!state.secondBrain) await load();
-      state.pinned = false;
-      state.latest = true;
-      state.history = [];
-      startSetup();
-    }),
     // A folder card in the conversation named an Obsidian vault: show what
     // connecting it means, as the conversation's latest reply (FR10).
-    connectSelection: async ({ selectionToken, name, path } = {}) => {
+    connectSelection: async ({ selectionToken, name, path, trigger } = {}) => {
       if (!selectionToken) throw new Error('That folder selection expired. Paste the path again.');
+      const { ok, payload } = await request('');
+      if (!ok || !payload.second_brain) throw Error('Could not check your Notes connection.');
+      state.secondBrain = payload.second_brain;
+      if (state.secondBrain.status === 'not_connected') {
+        const { openNotesSetup } = await import('./notes-setup-wizard.js');
+        openNotesSetup({
+          trigger,
+          known: state.secondBrain,
+          selection: { selectionToken, name: name || baseName(path), path }
+        });
+        return 'wizard';
+      }
       if (!ensurePersonalRecipient())
         throw new Error(`Notes open with your assistant. ${NOTES_HANDOFF_RETRY}`);
       if (!state.secondBrain) await load();
@@ -3457,25 +2987,6 @@ function init() {
       state.history = [];
       await askProjectNow();
     }),
-    // Today's ask row and the mission card (/?quest=second-brain): the ask while
-    // it is unanswered or offered again (Issue 776 FR12), otherwise the
-    // connection's own card.
-    openAsk: guarded(async () => {
-      await refresh();
-      if (!secondBrainAskView(state.secondBrain, state.available).show) {
-        await window.PersonalAssistantSecondBrain.openManage();
-        return;
-      }
-      state.pinned = false;
-      state.latest = true;
-      state.message = '';
-      state.answer = '';
-      state.history = [];
-      showError('');
-      state.askShownHere = true;
-      state.existingOpen = false;
-      setPhase('ask');
-    }),
     // The Notes station and the Profile open the connection's own card:
     // connected, missing, or not set up (the Notes-first choice).
     openManage: guarded(async () => {
@@ -3487,7 +2998,6 @@ function init() {
       state.history = [];
       showError('');
       // Not connected is the Notes-first choice, never straight to the reader.
-      state.existingOpen = false;
       setPhase('manage');
     }),
     // The Profile's Disconnect: the same review as the connection card, in the
@@ -3501,7 +3011,6 @@ function init() {
       showError('');
       if (state.secondBrain?.status === 'not_connected') {
         state.history = [];
-        state.existingOpen = false;
         setPhase('manage');
         return;
       }
@@ -3534,14 +3043,13 @@ function init() {
       if (state.pinned) setPhase(state.phase, { focus: false });
     }
   };
-  if (secondBrainProjectQuestRequested(window.location.search)) startQuestArrival('project');
-  else if (secondBrainQuestRequested(window.location.search)) startQuestArrival();
+  if (secondBrainProjectQuestRequested(window.location.search)) startQuestArrival();
 }
 
 // startQuestArrival is the mission card's Start (/?quest=second-brain): open
 // the drawer on the chooser once the panel knows the assistant, then scrub
 // the query so a reload does not open it again.
-function startQuestArrival(target = 'ask') {
+function startQuestArrival() {
   try {
     const url = new URL(window.location.href);
     url.searchParams.delete('quest');
@@ -3555,8 +3063,7 @@ function startQuestArrival(target = 'ask') {
     if (done || !panel || typeof panel.open !== 'function') return;
     if (!panel.open(document.getElementById('personalAssistantLauncher'), { focus: false })) return;
     done = true;
-    if (target === 'project') void window.PersonalAssistantSecondBrain.openProject();
-    else void window.PersonalAssistantSecondBrain.openAsk();
+    void window.PersonalAssistantSecondBrain.openProject();
   };
   attempt();
   if (done) return;

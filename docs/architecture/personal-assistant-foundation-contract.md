@@ -412,13 +412,13 @@ chat folded without discarding its draft/recipient/expanded-state preference.
 Neither transient framing nor the greeting writes layout or calls a provider.
 
 The single existing HQ card/form can move into a compact Home result outside
-chat. It offers **Save a first note** only for currently writable Notes, plus a
-canonical **Explore HQ** link and explicit **Setup details**. Today/Done retains
+chat. It offers **Show me a project folder**, the canonical **Explore HQ** link
+and explicit **Setup details**. It does not create Notes or offer an editor. Today/Done retains
 ordinary receipt access; it does not compete with the foreground result.
 Matching HQ/Notes mission toasts stay quiet while this presentation owns the
 feedback, so they cannot cover its controls. Progression still records those
 completions without a delayed replay; unrelated progress stays unchanged. See
-“Set up with Personal HQ” in the Notes contract for capture/retry safeguards.
+“Legacy Notes setup with Personal HQ” in the Notes contract for retry safeguards.
 
 The first-assignment quest keeps its existing shape: its three category screens
 mutate only the browser draft; review persists the existing bounded preview
@@ -1034,18 +1034,10 @@ over them.
 - **One name.** People read **Notes**, and the folder Ori sets up is `My Notes`
   (`scripts/check-notes-copy.mjs` guards the copy). A folder set up earlier as
   `Second Brain` keeps that name.
-- **The ask.** The assistant's first message after HQ is active, while nothing is
-  connected, and only while the drawer talks to the assistant: **Set up your
-  notes** with **Set up my notes** as the one primary action and **Not now**;
-  reading an existing folder is a quieter, read-only **Already have notes?**
-  alternative where a detected vault appears as detail (see
-  `docs/architecture/second-brain.md`, "The ask"). Shown
-  is not answered: until the user decides it waits as a pinned Needs you card and
-  a Today row (`second_brain_ask`). The `POST /api/personal-assistant/second-brain/prompted`
-  receipt records the first showing once the card is actually visible. Not now
-  comes back seven local days later as "Still want to set up your notes?" with **Don't ask again**, which
-  declines and skips the mission. Reset Getting Started clears the ask and the
-  missions, never the connection.
+- **First-time setup.** The Notes building, the Notes quest and **Set up
+  notes…** on My Notes open the same wizard over the current page. It explains
+  ownership before offering a new notebook or a read-only existing folder.
+  **Not now** sends no decision. Neither chat nor Today offers to set up Notes.
 - **Consent first.** Before anything is read a card names the folder, says it is
   read-only, what is read, what leaves the machine (short excerpts to the named
   Default model, or "counts only" with none), and what Ori keeps (the path and the
@@ -1062,14 +1054,10 @@ over them.
   Disconnect; the `second_brain` fact "You keep your notes in…", sent back to
   review on Disconnect. A folder Ori can no longer find reads "Can't find
   {name}" with Choose again, with no dialog.
-- **A second brain Ori set up** (#750, #757, #759, #776). **Set up my notes** asks
-  "What's the main thing you're working on right now?" first, then makes a
-  Markdown folder in the Workspace Directory (`<root>/My Notes`, beside the
-  workspaces and `Agents/`) whose first note is that project
-  (`Projects/<name>/README.md`, inside the same creation), and seeds it once with
-  the user's open follow-ups, approved facts and known people; the place card says
-  what it will start with from `setup_preview`, and the first headline names the
-  note ("I wrote your first note: {name}."). **Open folder** and an inline preview
+- **A notebook Ori set up** (#750, #757, #759, #776). **Set it up** creates
+  a Markdown folder in the reviewed location (by default `<root>/My Notes`)
+  and seeds it with the user's open follow-ups, approved facts and known people.
+  The wizard shows `setup_preview` first. The project question is a separate quest. **Open folder** and an inline preview
   of the notes Ori wrote (at most 4 KB, on request, never stored) open it without
   Obsidian, and new notes carry a 16-hex marker with Obsidian Properties hidden. After that Ori keeps it filled in: an approved
   fact or person, a confirmed or completed follow-up, a new workspace or a changed

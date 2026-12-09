@@ -12,7 +12,6 @@ import {
   hqBuildTarget,
   defaultHQTimezone
 } from './personal-hq-onboarding.js';
-import { hqNotesReviewView, hqNotesPayload } from './personal-hq-notes-review.js';
 import { readFileSync } from 'node:fs';
 
 test('the HQ review has a short named title', () => {
@@ -28,12 +27,12 @@ test('review markup keeps consent visible and labels the confirmation boundary',
   assert.match(markup, /<h4 id="personalAssistantHQHeadline"/);
   assert.match(markup, />Build my HQ<\/button>/);
   assert.match(markup, />Customize setup<\/button>/);
-  for (const id of ['RootPath', 'BriefSummary', 'Scope', 'NotesPath', 'NotesScope']) {
+  for (const id of ['RootPath', 'BriefSummary', 'Scope', 'NotesRetry']) {
     assert.ok(markup.includes(`id="personalAssistantHQ${id}"`));
   }
-  assert.ok(
-    markup.indexOf('id="personalAssistantHQNotesScope"') <
-      markup.indexOf('<details id="personalAssistantHQNotesOptions"')
+  assert.doesNotMatch(
+    markup,
+    /id="personalAssistantHQ(?:Notes(?:Scope|Options|Include|Path)|FirstSetupNotes|NoteForm)"/
   );
 });
 
@@ -55,31 +54,12 @@ test('customized review preserves every schedule field and does not copy present
   assert.match(summary.schedule, /sat, sun · 15:45 · Pacific\/Auckland/);
   assert.match(summary.scope, /Selected workspaces.*future workspaces are not included/);
   assert.match(summary.notification, /Notify in Action Center/);
-  for (const [status, choice, expected] of [
-    [{ setup_default: { path: '/notes' } }, {}, { include: true, witness: '/notes' }],
-    [{ setup_default: { path: '/notes' } }, { include: false }, { include: false }],
-    [{ source: { path: '/mine', origin: 'connected' } }, {}, { include: false }],
-    [
-      {},
-      { chosen: { path: '/chosen', name: 'Notes', selectionToken: 'token' } },
-      { include: true, selection_token: 'token', name: 'Notes' }
-    ]
-  ]) {
-    const payload = hqBuildRequestPayload(
-      hqBuildTarget({ state: 'needs_hq', state_version: 3 }),
-      {
-        ...draft,
-        notes: hqNotesPayload(hqNotesReviewView(status, choice))
-      },
-      'same-request'
-    );
-    assert.deepEqual(payload, {
-      ...values,
-      notes: expected,
-      request_id: 'same-request',
-      if_version: 3
-    });
-  }
+  const payload = hqBuildRequestPayload(
+    hqBuildTarget({ state: 'needs_hq', state_version: 3 }),
+    draft,
+    'same-request'
+  );
+  assert.deepEqual(payload, { ...values, request_id: 'same-request', if_version: 3 });
   assert.equal(
     'notes' in hqBuildRequestPayload(hqBuildTarget({ state: 'needs_hq' }), draft, 'standalone'),
     false

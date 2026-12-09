@@ -17,19 +17,13 @@ import {
   skipHQObjective
 } from './personal-hq-onboarding.js';
 import { JUST_HIRED_FLAG } from './personal-assistant-hire.js';
-import { FOLDER_PATH_ENDPOINT, folderDialogOffNote } from './folder-path-entry.js';
 import {
   forgetFirstAction,
   hqFirstActionMatches,
-  hqFirstActionView,
   hqNotesOutcome,
-  hqLiveNotesOutcome,
-  hqNotesPayload,
-  hqNotesReviewView,
   readFirstAction,
   rememberFirstAction
 } from './personal-hq-notes-review.js';
-import { readNoteDraft, writeNoteDraft, saveFirstNote } from './hq-first-note.js';
 
 import { hqExploreRoute } from './hq-station-catalog.js';
 import { hqPresentation } from './personal-hq-reveal.js';
@@ -137,29 +131,14 @@ const plan = {
   folderConflict: null,
   receipt: [],
   receiptWorkspaceID: '',
-  // The notes choice in this review: included by default, or a folder chosen
-  // through the trusted picker. Reset when the review is rebuilt.
-  notesInclude: true,
-  notesChosen: null,
-  // The notes half of the build just made in this tab, or of a recorded
-  // setup that has not finished; null when there is nothing to say.
   notesOutcome: null,
   justBuilt: false,
-  // The first step after a build (4.1): active while this browser's
-  // first-action record names the current HQ. `firstPhase` is 'choices',
-  // 'note' (the quick-note composer) or 'saved' (the receipt of a saved note).
   firstAction: false,
-  firstPhase: 'choices',
-  saved: null,
-  noteError: '',
   compact: false,
   compactYielded: false,
   firstActionEnded: false
 };
 
-// The quick note's draft and its one request id, kept for this tab so Back,
-// a failure or a reload never loses the text, and a retry after a lost
-// response replays the same save instead of writing a second note.
 const COMPACT_RESULT_KEY = 'ori.hq.compactResult.v1';
 function compactRecord(value) {
   try {
@@ -183,23 +162,19 @@ function firstActionStorage() {
 const state = {
   relationship: null,
   root: null,
-  notes: null,
   busy: false,
   sequence: 0,
   justHired: false,
   pendingRoot: null
 };
 
-function notesView() {
-  return hqNotesReviewView(state.notes, {
-    include: plan.notesInclude,
-    chosen: plan.notesChosen
-  });
-}
-
 async function readNotesStatus() {
   try {
-    const response = await fetch(NOTES_ENDPOINT, { headers: { Accept: 'application/json' } });
+    // The stored setup outcome is in the lightweight connection view. A
+    // recovery check needs neither vault detection nor notebook inventory.
+    const response = await fetch(`${NOTES_ENDPOINT}?view=connection`, {
+      headers: { Accept: 'application/json' }
+    });
     if (!response.ok) return null;
     const body = await response.json();
     return body?.second_brain || null;
@@ -209,27 +184,6 @@ async function readNotesStatus() {
 }
 
 function renderNotes(view) {
-  const section = el('Notes');
-  if (!section) return;
-  const show = view.visible && !view.collapsed && !view.receipt && !view.paused;
-  section.hidden = !show;
-  if (show) {
-    const notes = notesView();
-    const create = notes.mode === 'create';
-    // The heading promises notes only when this build will make them.
-    el('NotesTitle').textContent = create && notes.include ? 'Notes, ready to use' : 'Notes';
-    el('NotesMessage').textContent = notes.message || '';
-    el('NotesMessage').hidden = !notes.message;
-    el('NotesLocation').hidden = !notes.path || (create && !notes.include);
-    el('NotesPath').textContent = notes.path;
-    el('NotesScope').textContent =
-      create && notes.include ? `${notes.scope} ${notes.seed}`.trim() : '';
-    el('NotesScope').hidden = !(create && notes.include);
-    el('NotesOptions').hidden = !create;
-    el('NotesInclude').checked = create && notes.include;
-    el('NotesInclude').disabled = state.busy;
-    el('NotesChoose').disabled = state.busy || !notes.include;
-  }
   const result = el('NotesResult');
   if (!result) return;
   const outcome = plan.notesOutcome;
@@ -247,8 +201,8 @@ function el(id) {
 }
 
 // Today lifts the card above its routine rows while the result is active, and
-// folds them; the notes card keeps its ask out of the way meanwhile. Sent only
-// when the answer changes, so status refreshes never move anything twice.
+// folds them. Send only when the answer changes so status refreshes never
+// move anything twice.
 let lastResultActive = null;
 function announceResult(active) {
   if (lastResultActive === active) return;
@@ -270,47 +224,10 @@ function renderFirst(view, resultActive) {
   if (!first) return;
   first.hidden = !resultActive || !view.receipt || !plan.firstAction;
   if (first.hidden) return;
-  const choicesView = hqFirstActionView(plan.notesOutcome);
-  const phase = plan.firstPhase;
-  const choosing = phase === 'choices';
-  el('FirstChoices').hidden = !choosing;
-  // Keep the same real link/handler, alongside Back while editing so a phone
-  // keyboard does not spend an extra row on navigation above the field.
-  const explore = el('FirstExplore');
-  if (phase === 'note') {
-    if (explore.parentNode !== el('NoteActions')) el('NoteActions').append(explore);
-  } else if (explore.parentNode !== first) first.insertBefore(explore, el('NoteForm'));
-  el('FirstLead').textContent = choicesView.lead;
-  el('FirstLead').hidden = !choosing;
-  el('FirstNote').hidden = !choosing || !choicesView.note;
-  el('FirstOpenNotes').hidden = !choosing || !choicesView.openNotes;
-  if (choicesView.openNotes) el('FirstOpenNotes').href = choicesView.openNotes;
-  el('FirstSetupNotes').hidden = !choosing || !choicesView.setupNotes;
-  el('FirstFolder').hidden = true; // Folder setup remains in its existing entry points.
+  el('FirstFolder').disabled = state.busy;
   el('FirstExplore').hidden = !hqRoute();
   el('FirstExplore').href = hqRoute() || '#';
   el('FirstExplore').setAttribute('aria-disabled', String(state.busy));
-  for (const id of ['FirstNote', 'FirstSetupNotes', 'FirstFolder', 'FirstExplore']) {
-    el(id).disabled = state.busy;
-  }
-  el('NoteForm').hidden = phase !== 'note';
-  el('NoteError').textContent = plan.noteError;
-  el('NoteError').hidden = !plan.noteError;
-  const draft = readNoteDraft();
-  el('NoteSave').disabled =
-    state.busy ||
-    !plan.notesOutcome?.writable ||
-    Boolean(draft.sourceId && draft.sourceId !== state.notes?.source?.id);
-  // An uncertain save must replay the original payload, not edited text under
-  // an already-used request ID. Back/reload retain that exact pending note.
-  el('NoteText').readOnly = state.busy || Boolean(draft.pendingText);
-  el('NoteSave').setAttribute('aria-busy', state.busy && phase === 'note' ? 'true' : 'false');
-  el('NoteBack').disabled = state.busy;
-  el('NoteSaved').hidden = phase !== 'saved' || !plan.saved;
-  if (phase === 'saved' && plan.saved) {
-    el('NoteSavedTitle').textContent = `Saved to Inbox · ${plan.saved.note}`;
-    el('NoteSavedText').textContent = plan.saved.text;
-  }
 }
 
 // Ends the first step. The HQ and notes stay exactly as they are; only this
@@ -321,7 +238,6 @@ function endFirstAction({ focus = true } = {}) {
   compactRecord('');
   forgetFirstAction(firstActionStorage());
   plan.firstAction = false;
-  plan.firstPhase = 'choices';
   plan.justBuilt = false;
   if (wasCompact) hqPresentation()?.yield(currentHQIntent());
   render();
@@ -340,68 +256,6 @@ function endFirstAction({ focus = true } = {}) {
   next?.focus?.({ preventScroll: true });
 }
 
-async function openNoteComposer() {
-  const wasCompact = plan.compact;
-  state.notes = await readNotesStatus();
-  plan.notesOutcome = hqLiveNotesOutcome(state.notes);
-  if (!plan.firstAction || (wasCompact && !plan.compact)) return;
-  if (!plan.notesOutcome.writable) {
-    plan.firstPhase = 'choices';
-    error('Notes are not currently writable. Your existing files are unchanged.');
-    render();
-    return;
-  }
-  const draft = readNoteDraft();
-  if (!draft.sourceId) writeNoteDraft({ ...draft, sourceId: state.notes.source.id });
-  plan.firstPhase = 'note';
-  plan.noteError =
-    draft.sourceId && draft.sourceId !== state.notes.source.id
-      ? 'Your Notes connection changed. Your draft is still here; check Notes before saving.'
-      : '';
-  render();
-  const text = el('NoteText');
-  text.value = readNoteDraft().text;
-  text.focus();
-}
-
-async function saveNote(event) {
-  event?.preventDefault?.();
-  if (state.busy) return;
-  const wasCompact = plan.compact;
-  const previous = readNoteDraft();
-  const text = previous.pendingText || el('NoteText').value;
-  const draft = { ...previous, text };
-  writeNoteDraft(draft);
-  if (!text.trim()) {
-    plan.noteError = 'Write something to save, or go back.';
-    render();
-    el('NoteText').focus();
-    return;
-  }
-  state.busy = true;
-  plan.noteError = '';
-  render();
-  try {
-    plan.saved = await saveFirstNote(text, {
-      readStatus: async () => {
-        state.notes = await readNotesStatus();
-        plan.notesOutcome = hqLiveNotesOutcome(state.notes);
-        return state.notes;
-      }
-    });
-    plan.firstPhase = 'saved';
-  } catch (cause) {
-    plan.noteError = cause?.message || 'Ori could not save the note. Your text is still here.';
-  } finally {
-    state.busy = false;
-    render();
-    if ((!wasCompact || plan.compact) && !document.hidden) {
-      const next = plan.firstPhase === 'saved' ? el('NoteSavedTitle') : el('NoteText');
-      if (next?.getClientRects?.().length) next.focus();
-    }
-  }
-}
-
 function error(message) {
   const box = el('Error');
   box.textContent = String(message || '');
@@ -411,10 +265,7 @@ function error(message) {
 function renderReceipt(rows) {
   const list = el('Receipt');
   list.replaceChildren();
-  const detailRows = plan.notesOutcome?.path
-    ? [...rows, { kind: 'notes', name: plan.notesOutcome.path }]
-    : rows;
-  for (const row of detailRows) {
+  for (const row of rows) {
     const item = document.createElement('li');
     const label =
       row.kind === 'workspace'
@@ -423,9 +274,7 @@ function renderReceipt(rows) {
           ? 'Schedule'
           : row.kind === 'scope'
             ? 'Scope'
-            : row.kind === 'notes'
-              ? 'Notes'
-              : 'Directory';
+            : 'Directory';
     item.append(`${label} · `);
     if (row.route) {
       const link = document.createElement('a');
@@ -471,7 +320,6 @@ function render() {
   plan.compact = !!host && resultActive && (ownsPresentation || restoreCompact);
   if (host) {
     host.hidden = !plan.compact;
-    host.dataset.phase = plan.firstPhase;
     if (plan.compact) {
       hqPresentation()?.adoptResult(intent);
       compactRecord(plan.receiptWorkspaceID);
@@ -499,7 +347,23 @@ function render() {
   renderFirst(view, resultActive);
   announceResult(resultActive && !card.hidden && !plan.compact && !currentHQIntent());
   if (!view.visible) return;
-  el('Eyebrow').textContent = state.justHired ? '✓ Meet your assistant' : 'Personal HQ';
+  // Loading Home prepares this card behind the closed drawer. Only presenting
+  // it claims the hire's hand-over; the Map walkthrough may get there first.
+  if (
+    !view.collapsed &&
+    !view.receipt &&
+    !state.justHired &&
+    window.PersonalAssistantPanel?.isOpen?.()
+  ) {
+    try {
+      state.justHired = window.sessionStorage.getItem(JUST_HIRED_FLAG) === '1';
+      if (state.justHired) window.sessionStorage.removeItem(JUST_HIRED_FLAG);
+    } catch (_) {
+      // Storage is optional; the card itself still renders.
+    }
+  }
+  el('Eyebrow').textContent =
+    state.justHired && !view.receipt ? '✓ Meet your assistant' : 'Personal HQ';
   el('Headline').textContent = view.receipt
     ? 'Your HQ is ready'
     : view.collapsed
@@ -514,7 +378,7 @@ function render() {
   el('RootPath').textContent = state.pendingRoot ?? view.root.path;
   el('RootStatus').textContent =
     state.pendingRoot !== null
-      ? 'Directory changed. Confirm it, then review the updated Notes location.'
+      ? 'Directory changed. Confirm it before building your HQ.'
       : view.root.status;
   el('Change').textContent = state.pendingRoot !== null ? 'Confirm directory' : 'Change';
   const summary = hqReviewSummary(plan);
@@ -595,17 +459,13 @@ async function load(relationship = null) {
     ]);
     if (!plan.timezone) plan.timezone = await defaultHQTimezone();
     const hq = await readJSON('/api/personal-hq/status');
-    // The notes status is read for the review, never the notes themselves. A
-    // failed read leaves notes out of the build rather than guessing.
-    const notes = await readNotesStatus();
+    // Only an older HQ's unfinished Notes step belongs on this card.
+    const notes = hq?.status?.valid ? await readNotesStatus() : null;
     if (seq !== state.sequence) return;
     state.relationship = current;
     plan.folderConflict = folderConflict;
     state.root = root;
-    state.notes = notes;
-    // The notes half from the record alone: an unfinished setup, else the
-    // connection, else nothing. HQ success never stands in for it.
-    plan.notesOutcome = hqLiveNotesOutcome(notes);
+    plan.notesOutcome = hqNotesOutcome(notes?.setup);
     // The first step shows only for the HQ this browser just built.
     const record = readFirstAction(firstActionStorage());
     const workspaceId = String(hq?.status?.workspace?.id || hq?.status?.workspace_id || '');
@@ -629,14 +489,6 @@ async function load(relationship = null) {
     }
     plan.collapsed =
       !plan.reviewOpened && hq?.status?.hq_onboarding_state === 'skipped' && !plan.receipt.length;
-    if (['needs_hq', 'provisioning_hq'].includes(current?.state) && !plan.collapsed) {
-      try {
-        state.justHired = window.sessionStorage.getItem(JUST_HIRED_FLAG) === '1';
-        if (state.justHired) window.sessionStorage.removeItem(JUST_HIRED_FLAG);
-      } catch (_) {
-        // Storage is optional; the card itself still renders.
-      }
-    }
     render();
   } catch (_) {
     // Never enable a build if its root or relationship cannot be confirmed.
@@ -728,31 +580,11 @@ async function build() {
       state.relationship = latest;
       throw new Error('The workspace directory or relationship changed. Check the plan and retry.');
     }
-    // Notes: re-read right before confirming. If what the review showed is no
-    // longer what a build would do — a folder got connected, or the place
-    // moved — show the new review instead of silently building something else.
-    const reviewed = notesView();
-    state.notes = await readNotesStatus();
-    const current = notesView();
-    if (
-      reviewed.mode !== current.mode ||
-      reviewed.path !== current.path ||
-      reviewed.include !== current.include ||
-      reviewed.writable !== current.writable ||
-      reviewed.sourceName !== current.sourceName
-    ) {
-      throw new Error(
-        'Your notes setup changed since you reviewed it. Check the plan and build again.'
-      );
-    }
-    const result = await submitReviewedHQ(
-      target,
-      {
-        ...hqReviewDraft(plan),
-        notes: hqNotesPayload(current)
-      },
-      { root: hqWorkspaceRootView(root).path, focusOwned, reopen: true }
-    );
+    const result = await submitReviewedHQ(target, hqReviewDraft(plan), {
+      root: hqWorkspaceRootView(root).path,
+      focusOwned,
+      reopen: true
+    });
     const relationship = result.personal_assistant;
     if (relationship) state.relationship = relationship;
     if (result.outcome !== 'ready') {
@@ -772,16 +604,13 @@ async function build() {
     if (!rows.length) throw new Error('HQ was built. Reload to see its workspace.');
     plan.receipt = rows;
     plan.receiptWorkspaceID = hq?.workspace?.id || '';
-    // HQ is built whatever the notes half says; its outcome is shown on its own.
-    state.notes = await readNotesStatus();
-    plan.notesOutcome = hqLiveNotesOutcome(state.notes);
+    plan.notesOutcome = null;
     plan.justBuilt = true;
     // The first step belongs to this build: remembered for this HQ until the
     // user leaves it, so a reload brings it back and a later visit does not.
     rememberFirstAction(firstActionStorage(), hq?.workspace?.id || '');
     plan.firstAction = true;
     plan.firstActionEnded = false;
-    plan.firstPhase = 'choices';
     state.relationship = relationship;
     for (const name of [
       'ori:personal-hq-changed',
@@ -795,9 +624,6 @@ async function build() {
     await window.PersonalAssistantFolder?.reload?.();
   } catch (cause) {
     plan.failed = true;
-    // A refused notes review (the place moved, a folder got connected) shows
-    // the current review next to the message, so the user can confirm again.
-    state.notes = await readNotesStatus();
     error(cause?.message || 'Could not build Personal HQ. Retry the same request.');
   } finally {
     state.busy = false;
@@ -817,46 +643,6 @@ function focusResult() {
   headline.focus({ preventScroll: true });
 }
 
-// Choose another notes location through the trusted folder picker. The
-// selection token, not the path, is what the build sends.
-async function chooseNotesLocation() {
-  if (state.busy) return;
-  state.busy = true;
-  error('');
-  render();
-  try {
-    const response = await fetch(FOLDER_PATH_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ title: 'Choose where to set up your notes' })
-    });
-    const result = (await response.json().catch(() => ({}))) || {};
-    const off = folderDialogOffNote(result);
-    if (off) {
-      error(off);
-    } else if (response.ok && result.selected && result.selection_token) {
-      // The same folder name the default place uses, read from the server's
-      // own default rather than spelled here.
-      const defaultPath = String(state.notes?.setup_default?.path || '');
-      const name = defaultPath.split(/[\\/]/).filter(Boolean).pop() || plan.notesChosen?.name || '';
-      if (!name) throw new Error('Choose the notes location again.');
-      plan.notesChosen = {
-        selectionToken: result.selection_token,
-        path: String(result.path || ''),
-        name
-      };
-      plan.notesInclude = true;
-    } else if (!response.ok) {
-      error(result.error || 'The folder dialog could not open.');
-    }
-  } catch (_) {
-    error('The folder dialog could not open.');
-  } finally {
-    state.busy = false;
-    render();
-  }
-}
-
 // Retry only the notes half of a build, exactly as it was reviewed. HQ, its
 // schedule and the assistant are never touched by this.
 async function retryNotes() {
@@ -872,8 +658,6 @@ async function retryNotes() {
       body: '{}'
     });
     plan.notesOutcome = hqNotesOutcome(body.notes_setup);
-    state.notes = await readNotesStatus();
-    if (state.notes) plan.notesOutcome = hqLiveNotesOutcome(state.notes);
     await window.PersonalAssistantToday?.refresh?.();
     retried = true;
   } catch (cause) {
@@ -889,7 +673,6 @@ async function retryNotes() {
       // with its next step until the user leaves it.
       rememberFirstAction(firstActionStorage(), plan.receiptWorkspaceID);
       plan.firstAction = true;
-      plan.firstPhase = 'choices';
     }
     render();
     if (
@@ -914,8 +697,6 @@ async function changeRoot() {
     if (path) {
       state.root = await saveHQWorkspaceRoot(path);
       state.pendingRoot = null;
-      // The default notes place follows the directory; review it again.
-      state.notes = await readNotesStatus();
     }
   } catch (cause) {
     error(cause?.message || 'Could not choose the workspace directory.');
@@ -972,31 +753,7 @@ function init() {
   el('Change').addEventListener('click', changeRoot);
   el('Adjust').addEventListener('click', adjust);
   el('NotNow').addEventListener('click', notNow);
-  el('NotesInclude')?.addEventListener('change', event => {
-    plan.notesInclude = event.target.checked;
-    render();
-  });
-  el('NotesChoose')?.addEventListener('click', chooseNotesLocation);
   el('NotesRetry')?.addEventListener('click', retryNotes);
-  // The first step after a build. Nothing here reads a folder or starts a
-  // setup until a choice is pressed.
-  el('FirstNote')?.addEventListener('click', openNoteComposer);
-  el('NoteForm')?.addEventListener('submit', saveNote);
-  el('NoteText')?.addEventListener('input', event => {
-    writeNoteDraft({ ...readNoteDraft(), text: event.target.value });
-  });
-  el('NoteBack')?.addEventListener('click', () => {
-    // The draft stays; Back only closes the composer.
-    plan.firstPhase = 'choices';
-    plan.noteError = '';
-    render();
-    el('FirstNote')?.focus?.();
-  });
-  el('NoteAnother')?.addEventListener('click', () => {
-    plan.saved = null;
-    openNoteComposer();
-  });
-  el('NoteDone')?.addEventListener('click', endFirstAction);
   el('FirstExplore')?.addEventListener('click', event => {
     if (state.busy) {
       event.preventDefault();
@@ -1030,16 +787,16 @@ function init() {
     plan.compactYielded = true;
     render();
   });
-  el('FirstOpenNotes')?.addEventListener('click', () => endFirstAction({ focus: false }));
   el('FirstFolder')?.addEventListener('click', () => {
     // The existing guarded folder chooser; it reads nothing until a folder is
     // chosen and reviewed there.
     endFirstAction();
-    window.PersonalAssistantFolder?.openChooser?.();
-  });
-  el('FirstSetupNotes')?.addEventListener('click', () => {
-    endFirstAction();
-    void window.PersonalAssistantSecondBrain?.openSetup?.();
+    if (
+      window.PersonalAssistantPanel?.open?.(document.getElementById('personalAssistantLauncher'), {
+        focus: false
+      })
+    )
+      window.PersonalAssistantFolder?.openChooser?.();
   });
   for (const [field, key] of [
     ['Name', 'name'],

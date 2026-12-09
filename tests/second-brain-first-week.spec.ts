@@ -138,6 +138,9 @@ async function openDrawer(page: Page) {
   }
 }
 
+import { customNotebook } from './helpers/notes-setup';
+import { installLocalCdn } from './helpers/offline-cdn';
+test.beforeEach(async ({ page }) => installLocalCdn(page));
 const card = (page: Page) => page.locator('#personalAssistantSecondBrain');
 const action = (page: Page, id: string) => card(page).locator(`[data-second-brain-action="${id}"]`);
 const noteFiles = (folder: string) =>
@@ -171,77 +174,21 @@ test.describe('the first week, in a second brain Ori set up', () => {
     'Run against scripts/second-brain-demo.sh --create: set PLAYWRIGHT_BASE_URL, SECOND_BRAIN_SANDBOX and SECOND_BRAIN_DOCUMENTS from its READY line.'
   );
 
-  test('the first look says what was seeded, or that it is empty, and offers a folder to show Ori', async ({
+  test('a new notebook contains the reviewed seeds and offers a first note outside the drawer', async ({
     page,
     request
   }) => {
-    // The offer follows the setup made in this conversation, so it is set up
-    // through the drawer: the ask, a folder pasted into the path field, a name.
     await disconnect(request);
-    const reset = await request.post('/api/progression/reset', { data: {} });
-    expect(reset.ok(), await reset.text()).toBeTruthy();
-    await expect.poll(async () => (await secondBrain(request)).ask.state).toBe('pending');
-    await openDrawer(page);
-    await action(page, 'setup').click();
-    // Setup goes straight to where the notes live (assistant-hq-onboarding 4.4).
-    await action(page, 'elsewhere').click();
-    await card(page).getByLabel('or paste a folder path').fill(documents);
-    await card(page).getByRole('button', { name: 'Use this path' }).click();
-    await card(page).locator('[data-second-brain-name]').fill(`Offer Brain ${stamp}`);
-    await action(page, 'create').click();
-    const headline = card(page).locator('.pa-specialist-offer__headline');
-    if (followUps + people === 0) {
-      await expect(headline).toHaveText(
-        "Your notes are set up. They're empty until I learn something about you.",
-        { timeout: 75_000 }
-      );
-    } else {
-      // What the sandbox seeded, or more: an earlier run's approved people are
-      // part of what Ori knows by now.
-      await expect(headline).toHaveText(
-        /^Your notes are set up: \d+ follow-ups? in Inbox, \d+ (?:people|person)\.$/,
-        { timeout: 75_000 }
-      );
-      const counts = (await headline.innerText()).match(/set up: (\d+) .* Inbox, (\d+) /);
-      expect(Number(counts?.[1])).toBeGreaterThanOrEqual(followUps);
-      expect(Number(counts?.[2])).toBeGreaterThanOrEqual(people);
-    }
-    // The same offer sits under either headline: the folders this machine has,
-    // Downloads first when it has one, and the chooser.
-    // The usual folders are asked of the server after the headline is drawn.
-    const buttons = async () =>
-      (await card(page).getByRole('button').allInnerTexts()).map(text => text.trim());
-    await expect.poll(buttons, { timeout: 20_000 }).toContain('Choose a folder…');
-    const usual = (await buttons()).filter(text =>
-      ['Downloads', 'Music', 'Documents', 'Desktop'].includes(text)
-    );
-    if (usual.includes('Downloads')) expect(usual[0]).toBe('Downloads');
-
-    // Under the headline: the first week's three rows, the capture box, then the
-    // offer, which says what showing a folder does (Issue 776 FR9, FR19).
-    await expect(card(page).locator('[data-second-brain-checklist] li')).toHaveText([
-      /Capture a note/,
-      /Write today's Journal/,
-      /Tell Ori your project/
-    ]);
-    await expect(card(page).locator('[data-second-brain-capture]')).toBeVisible();
-    await expect(card(page)).toContainText(
-      "Show me a folder and I'll sort it with you. Names that keep coming up become People notes."
-    );
-    // A chip attaches the folder and fills in the message; nothing is sent.
-    if (usual.length) {
-      let sent = false;
-      page.on('request', request => {
-        if (request.method() === 'POST' && /\/api\/home-assistant\/(chat|ask)/.test(request.url()))
-          sent = true;
-      });
-      await card(page).getByRole('button', { name: usual[0], exact: true }).click();
-      await expect(page.locator('#personalAssistantInput')).toHaveValue(
-        `Show me my ${usual[0]} folder`
-      );
-      await expect(card(page)).toContainText("Press send and I'll take a look.");
-      expect(sent).toBe(false);
-    }
+    const wizard = await customNotebook(page, documents);
+    await wizard.getByLabel('Folder name').fill(`Offer Brain ${stamp}`);
+    await wizard.getByRole('button', { name: 'Set it up' }).click();
+    await expect(wizard).toContainText(`Offer Brain ${stamp} is ready`);
+    const path = join(documents, `Offer Brain ${stamp}`);
+    expect(noteFiles(join(path, 'Inbox')).length).toBeGreaterThanOrEqual(followUps);
+    expect(noteFiles(join(path, 'People')).length).toBeGreaterThanOrEqual(people);
+    await expect(page.locator('#personalAssistantPanel')).toBeHidden();
+    await wizard.getByRole('button', { name: 'Save an idea' }).click();
+    await expect(page.getByRole('textbox', { name: 'Note for My Notes → Inbox' })).toBeVisible();
   });
 
   test('the project question writes the answer as a note, refuses a bad name, and opens Create Workspace without making one', async ({

@@ -97,8 +97,9 @@ function link(text, href) {
 export class HQQuickCapture {
   draft = new HQCaptureDraft();
 
-  constructor(changed) {
+  constructor(changed, setup) {
     this.changed = changed;
+    this.setup = setup;
   }
 
   mount(host, notes) {
@@ -122,7 +123,16 @@ export class HQQuickCapture {
     const changed = Boolean(draft.text && draft.ref !== ref);
     const heading = node('h3', 'My Notes', 'ws-hq-capture-title');
     const actions = node('div', '', 'ws-hq-capture-actions');
-    const open = link('Open My Notes', MY_NOTES_URL);
+    const needsSetup = notes?.status === 'not_connected' && this.setup;
+    const open = needsSetup
+      ? node('button', 'Set up notes…', 'modern-btn modern-btn-primary modern-btn-sm')
+      : link('Open My Notes', MY_NOTES_URL);
+    if (needsSetup) {
+      open.type = 'button';
+      open.dataset.hqCaptureControl = 'setup';
+      open.setAttribute('aria-haspopup', 'dialog');
+      open.onclick = () => this.setup(open);
+    }
     const journal = link('Today’s journal', '/?journal=1');
     actions.append(open, journal);
     const savedFocus = host.contains(document.activeElement)
@@ -136,7 +146,7 @@ export class HQQuickCapture {
           notes?.status === 'missing'
             ? 'The notes folder is missing. Open My Notes to reconnect it.'
             : notes?.status === 'not_connected'
-              ? 'Set up or connect a folder in My Notes.'
+              ? 'Set up a new notes folder or connect one you already have.'
               : notes?.status === 'connected'
                 ? 'This folder is read-only for Ori.'
                 : 'Open My Notes to check your notebook connection.'

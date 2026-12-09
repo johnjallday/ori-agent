@@ -5518,17 +5518,17 @@ test('the Notes station says whether notes are set up, connected, or missing', (
   }
 });
 
-test('the HQ Notes station navigates to My Notes regardless of connection state', () => {
+test('the Details Notes station keeps the notebook and repair destinations', () => {
   const originalWindow = globalThis.window;
   const calls = [];
   globalThis.window = { location: { assign: path => calls.push(path) } };
   try {
     const hq = makeHQCommandView({ id: 'hq-1' });
-    for (const status of ['connected', 'not_connected', 'missing']) {
+    for (const status of ['connected', 'missing']) {
       hq._notes = { hqWorkspaceID: 'hq-1', status: 'ready', secondBrain: { status } };
       hq.runHQStationAction('second-brain');
     }
-    assert.deepEqual(calls, ['/my-notes', '/my-notes', '/my-notes']);
+    assert.deepEqual(calls, ['/my-notes', '/my-notes']);
   } finally {
     globalThis.window = originalWindow;
   }
@@ -6995,6 +6995,7 @@ function stationElement(key, className) {
 }
 
 function notesMapClick(hq, element) {
+  hq.notesState().secondBrain = { status: 'connected' };
   const mapRoot = makeListenerRoot();
   hq.container = { querySelector: selector => (selector === '.ws-cmd-map-shell' ? mapRoot : null) };
   hq.bindOperationsMap();
@@ -7035,6 +7036,7 @@ test('dispatch: only surface "map" takes the Notes mapAction; every other caller
   try {
     const hq = makeHQCommandView({ id: 'hq-1' });
     const opened = [];
+    hq.notesState().secondBrain = { status: 'connected' };
     hq.openNoteInventory = trigger => opened.push(trigger || 'none');
     hq.runHQStationAction('second-brain', 'tile', { surface: 'map' });
     hq.runHQStationAction('second-brain', 'rail-row');
@@ -12434,8 +12436,8 @@ test('a greeting choice runs the owner the suggestions use, and nothing is compl
     assert.equal(view.runHQGreetingChoice('home', trigger), false);
     assert.equal(view.runHQGreetingChoice('nope', trigger), false);
     view.notesState = () => ({ secondBrain: TIP_NOTES.unset });
-    assert.equal(view.runHQGreetingChoice('notes', trigger), true);
-    assert.deepEqual(calls, [['notes', trigger]]);
+    assert.equal(view.runHQGreetingChoice('notes', trigger), false);
+    assert.deepEqual(calls, [], 'first-time Notes setup is a quest, not a greeting choice');
     assert.equal(
       view.runHQGreetingChoice('note', trigger),
       false,

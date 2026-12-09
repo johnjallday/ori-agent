@@ -17,16 +17,13 @@ const todaySecondBrainDoneWindow = 7 * 24 * time.Hour
 // decision (the drawer card renders it there itself), and Done for a week. A
 // notes folder that cannot be read leaves Today as it was; the Notes slot says
 // so instead. A result or nudge leads to My Notes with its Open loops view.
-func (s *TodayService) secondBrainItems(ctx context.Context, userID, _ string, askable bool, now time.Time) (working, needs, done []TodayItem) {
+func (s *TodayService) secondBrainItems(ctx context.Context, userID, _ string, _ bool, now time.Time) (working, needs, done []TodayItem) {
 	if s.secondBrain == nil {
 		return nil, nil, nil
 	}
 	view, err := s.secondBrain.Status(ctx, userID)
 	if err != nil {
 		return nil, nil, nil
-	}
-	if item, ok := secondBrainAskItem(view, askable); ok {
-		return nil, []TodayItem{item}, nil
 	}
 	if view.Source == nil {
 		return nil, nil, nil
@@ -76,28 +73,9 @@ func (s *TodayService) secondBrainItems(ctx context.Context, userID, _ string, a
 }
 
 const (
-	SecondBrainAskRoute = "/my-notes"
-	myNotesLoopsRoute   = "/my-notes?view=loops"
-	myNotesInboxRoute   = "/my-notes?view=inbox"
+	myNotesLoopsRoute = "/my-notes?view=loops"
+	myNotesInboxRoute = "/my-notes?view=inbox"
 )
-
-// secondBrainAskItem is the Needs you row for an unanswered ask (Issue 776
-// FR12): while nothing is connected and the ask is pending or shown, or again
-// seven days after Not now. A paused assistant asks nothing.
-func secondBrainAskItem(view SecondBrainView, askable bool) (TodayItem, bool) {
-	if !askable || view.Status != SecondBrainNotConnected {
-		return TodayItem{}, false
-	}
-	switch {
-	case view.Ask.State == secondbrain.AskPending || view.Ask.State == secondbrain.AskShown:
-		return TodayItem{ID: "second-brain-ask", Kind: "second_brain_ask",
-			Title: "Set up your notes", Route: SecondBrainAskRoute}, true
-	case view.Ask.OfferAgain:
-		return TodayItem{ID: "second-brain-ask", Kind: "second_brain_ask",
-			Title: "Still want to set up your notes?", Route: SecondBrainAskRoute}, true
-	}
-	return TodayItem{}, false
-}
 
 // secondBrainNudgeReader is the part of the service that says the notes deserve
 // another look (notes-station-panel FR21).

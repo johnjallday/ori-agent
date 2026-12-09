@@ -586,9 +586,9 @@ export function personalAssistantLauncherCue(personalAssistant, today) {
   const relationshipState = String(personalAssistant?.state || 'unavailable');
   const todayState = String(today?.state || 'loading');
   if (relationshipState === 'paused' || todayState === 'paused') return 'Paused';
-  if (relationshipState === 'needs_hq' || relationshipState === 'provisioning_hq') {
-    return 'Build HQ';
-  }
+  // The shared launcher carries the HQ plan on every page, not just Home.
+  if (relationshipState === 'needs_hq') return '';
+  if (relationshipState === 'provisioning_hq') return 'Build HQ';
   if (relationshipState === 'repair_needed') return 'Repair needed';
   if (todayState === 'partial' || todayState === 'unavailable') return 'Sources unavailable';
   if (todayState === 'model_unavailable') return 'Model unavailable';

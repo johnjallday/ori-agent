@@ -11,6 +11,10 @@ import { join } from 'node:path';
 
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 
+import { customNotebook, notesLocation } from './helpers/notes-setup';
+import { installLocalCdn } from './helpers/offline-cdn';
+test.beforeEach(async ({ page }) => installLocalCdn(page));
+
 // Set one up for me, in the browser, against the sandbox that
 //   ./scripts/second-brain-demo.sh --create 8947
 // prints. Its READY line carries DOCUMENTS, FOLLOW_UPS and PEOPLE:
@@ -96,45 +100,25 @@ async function openDrawer(page: Page) {
 const card = (page: Page) => page.locator('#personalAssistantSecondBrain');
 const action = (page: Page, id: string) => card(page).locator(`[data-second-brain-action="${id}"]`);
 
-// startSetup takes the ask's Set up my notes, skips the project question, to the confirmation step with
-// the sandbox's Documents as the parent.
+// Start a named notebook in the sandbox's Documents from the real page.
 async function startSetup(page: Page, request: APIRequestContext) {
   await disconnect(request);
-  await resetGettingStarted(request);
-  await openDrawer(page);
-  await action(page, 'setup').click();
-  // Setup goes straight to where the notes live: no project question first
-  // (assistant-hq-onboarding 4.4).
-  await expect(card(page)).not.toContainText("What's the main thing you're working on right now?");
-  await action(page, 'elsewhere').click();
-  await expect(card(page)).toContainText('Where should I set up your notes?');
-  await card(page).getByLabel('or paste a folder path').fill(documents);
-  await card(page).getByRole('button', { name: 'Use this path' }).click();
-  await expect(card(page)).toContainText('Set up "My Notes" in Documents?');
-  await expect(card(page)).toContainText(
-    "I'll keep Inbox, Daily, People, a note per project and what I know about you up to date; everything else is yours."
-  );
+  return customNotebook(page, documents);
 }
 
-const nameField = (page: Page) => card(page).locator('[data-second-brain-name]');
+const wizard = (page: Page) => page.locator('#notesSetupWizard');
+const nameField = (page: Page) => wizard(page).getByLabel('Folder name');
+const create = (page: Page) => wizard(page).getByRole('button', { name: 'Set it up' });
 
-test('the ask offers to set one up when no vault is found', async ({ page, request }) => {
+test('opening the drawer no longer offers setup when no vault is found', async ({
+  page,
+  request
+}) => {
   await disconnect(request);
   await resetGettingStarted(request);
   await openDrawer(page);
-  await expect(card(page).getByRole('heading', { name: 'Set up your notes' })).toBeVisible();
-  await expect(card(page)).toContainText('works without Obsidian');
-  // The existing-folder route is behind "Already have notes?", read-only.
-  await expect(card(page).locator('[data-second-brain-action]:visible')).toHaveText([
-    'Set up my notes',
-    'Not now'
-  ]);
-  const existing = card(page).locator('[data-second-brain-existing]');
-  await existing.locator('summary').click();
-  await expect(existing).toContainText("It won't write to it.");
-  await expect(existing.locator('[data-second-brain-action]')).toHaveText([
-    'Read a folder I have…'
-  ]);
+  await expect(card(page)).toBeHidden();
+  expect((await secondBrain(request)).ask.state).toBe('pending');
 });
 
 test('set one up in one click: the Workspace Directory, no picker, and Somewhere else comes back', async ({
@@ -147,19 +131,9 @@ test('set one up in one click: the Workspace Directory, no picker, and Somewhere
     setup_default?: { parent_name: string; path: string };
   };
   expect(place.setup_default?.path.endsWith('/My Notes')).toBe(true);
-  await openDrawer(page);
-  await action(page, 'setup').click();
-  // Setup goes straight to where the notes live: no project question first
-  // (assistant-hq-onboarding 4.4).
-  await expect(card(page)).not.toContainText("What's the main thing you're working on right now?");
-  await expect(card(page)).toContainText(
-    `Set up your notes in ${place.setup_default?.parent_name}?`
-  );
-  await expect(card(page)).toContainText(place.setup_default?.path as string);
-  await action(page, 'elsewhere').click();
-  await expect(card(page)).toContainText('Where should I set up your notes?');
-  await card(page).getByRole('button', { name: 'Back' }).click();
-  await action(page, 'create').click();
+  await notesLocation(page);
+  await expect(wizard(page)).toContainText(place.setup_default?.path as string);
+  await create(page).click();
   // The server records the canonical path (on macOS /var is /private/var).
   await expect
     .poll(async () => (await secondBrain(request)).source?.path, { timeout: 25_000 })
@@ -182,14 +156,10 @@ test('a default place that is already taken says so and asks where, changing not
   const taken = place.setup_default?.path as string;
   mkdirSync(taken);
   writeFileSync(join(taken, 'mine.md'), 'mine');
-  await openDrawer(page);
-  await action(page, 'setup').click();
-  // Setup goes straight to where the notes live: no project question first
-  // (assistant-hq-onboarding 4.4).
-  await expect(card(page)).not.toContainText("What's the main thing you're working on right now?");
-  await action(page, 'create').click();
-  await expect(card(page)).toContainText('already has something in it');
-  await expect(card(page)).toContainText('Where should I set up your notes?');
+  await notesLocation(page);
+  await create(page).click();
+  await expect(wizard(page)).toContainText('already has something in it');
+  await expect(nameField(page)).toBeVisible();
   expect(readdirSync(taken)).toEqual(['mine.md']);
   expect((await secondBrain(request)).status).toBe('not_connected');
   renameSync(taken, `${taken} taken ${stamp}`);
@@ -202,23 +172,10 @@ test('set one up: parent, name, confirm; the folder is made, seeded, connected a
   await startSetup(page, request);
   const name = `Spec Brain ${stamp}`;
   await nameField(page).fill(name);
-  await action(page, 'create').click();
-
-  // The first look reports the seed: exactly what the sandbox holds.
-  await expect(card(page).locator('.pa-specialist-offer__headline')).toHaveText(
-    `Your notes are set up: ${followUps} follow-ups in Inbox, ${people} people.`,
-    { timeout: 75_000 }
-  );
-  // The seeded items are the user's follow-ups already: nothing to add.
-  await expect(action(page, 'add')).toHaveCount(0);
-  // The project was skipped: no first note is claimed, and the next useful
-  // thing is a quick note of the user's own.
-  await expect(card(page).locator('[data-second-brain-first-note]')).toHaveCount(0);
-  await expect(action(page, 'preview')).toHaveCount(0);
-  await expect(card(page)).toContainText('Start with a quick note');
-  await expect(card(page).locator('[data-second-brain-capture]')).toBeVisible();
-  const link = card(page).getByRole('link', { name: 'Open in Obsidian' });
-  await expect(link).toHaveAttribute('href', /^obsidian:\/\/open\?path=/);
+  await create(page).click();
+  await expect(wizard(page)).toContainText(`${name} is ready`);
+  await expect(wizard(page).getByRole('button', { name: 'Save an idea' })).toBeVisible();
+  await expect(page.locator('#personalAssistantPanel')).toBeHidden();
 
   const brain = join(documents, name);
   const current = await secondBrain(request);
@@ -254,23 +211,11 @@ test('setup asks no project question first, and the question stays a later choic
 }) => {
   await disconnect(request);
   await resetGettingStarted(request);
-  await openDrawer(page);
-  await action(page, 'setup').click();
-  // Straight to where the notes live (assistant-hq-onboarding 4.4): no project
-  // interview stands between the user and their notes.
-  await expect(card(page).locator('[data-second-brain-stage="place"]')).toHaveText(
-    'Where your notes live'
-  );
-  await expect(card(page)).not.toContainText("What's the main thing you're working on right now?");
-  await expect(card(page).locator('[data-project-answer]')).toHaveCount(0);
-  await expect(card(page)).not.toContainText('It starts with your project note');
-
-  await action(page, 'elsewhere').click();
-  await card(page).getByLabel('or paste a folder path').fill(documents);
-  await card(page).getByRole('button', { name: 'Use this path' }).click();
+  await customNotebook(page, documents);
+  await expect(wizard(page).locator('[data-project-answer]')).toHaveCount(0);
   const name = `No Interview Brain ${stamp}`;
   await nameField(page).fill(name);
-  await action(page, 'create').click();
+  await create(page).click();
   await expect
     .poll(async () => (await secondBrain(request)).status, { timeout: 25_000 })
     .toBe('connected');
@@ -301,10 +246,8 @@ test('a target that already has content is refused with one sentence and nothing
   const name = `Spec Brain ${stamp}`; // made by the previous case
   const before = readdirSync(join(documents, name)).sort();
   await nameField(page).fill(name);
-  await action(page, 'create').click();
-  await expect(card(page)).toContainText(
-    `${name} already has something in it. Choose another name or location.`
-  );
+  await create(page).click();
+  await expect(wizard(page)).toContainText(`${name} already has something in it`);
   await expect(nameField(page)).toBeVisible();
   expect((await secondBrain(request)).status).toBe('not_connected');
   expect(readdirSync(join(documents, name)).sort()).toEqual(before);
@@ -317,8 +260,8 @@ test('a name with a slash is refused before anything is sent', async ({ page, re
     if (sent.url().endsWith(`${ENDPOINT}/create`)) created = true;
   });
   await nameField(page).fill('../escape');
-  await action(page, 'create').click();
-  await expect(card(page)).toContainText('Choose a simple folder name, without slashes.');
+  await expect(create(page)).toBeDisabled();
+  await expect(wizard(page)).toContainText('Choose a simple folder name, without slashes.');
   expect(created).toBe(false);
 });
 
@@ -512,9 +455,8 @@ test('disconnecting is reviewed first and leaves the folder and everything in it
   await action(page, 'disconnect').click();
   await action(page, 'confirm-disconnect').click();
   await expect(card(page)).toContainText(`Disconnected ${name}.`);
-  // The way back to setup is right there.
-  await expect(card(page).getByRole('heading', { name: 'Set up your notes' })).toBeVisible();
-  await expect(action(page, 'setup')).toBeVisible();
+  await expect(card(page)).toContainText('Notes building in My HQ');
+  await expect(card(page).getByRole('button')).toHaveCount(0);
   expect((await secondBrain(request)).status).toBe('not_connected');
   expect(readdirSync(join(brain, 'Inbox')).sort()).toEqual(before);
   expect(existsSync(join(brain, 'README.md'))).toBe(true);

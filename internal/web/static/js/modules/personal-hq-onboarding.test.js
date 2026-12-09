@@ -70,7 +70,12 @@ test('lost responses reconcile canonical HQ and an uncertain retry keeps exact r
   const previousEvent = globalThis.CustomEvent;
   const sent = [];
   let active = false;
-  globalThis.window = { location: { pathname: '/', search: '' }, dispatchEvent() {} };
+  const building = [];
+  globalThis.window = {
+    location: { pathname: '/', search: '' },
+    dispatchEvent() {},
+    PersonalAssistantPanel: { setHQBuilding: value => building.push(value) }
+  };
   globalThis.CustomEvent = class {
     constructor(name, detail) {
       this.type = name;
@@ -103,6 +108,7 @@ test('lost responses reconcile canonical HQ and an uncertain retry keeps exact r
     const retry = await submitReviewedHQ(target, { name: 'Must not replace confirmed request' });
     assert.equal(retry.outcome, 'ready');
     assert.equal(sent.length, 2);
+    assert.deepEqual(building, [true, false, true, false]);
     assert.equal(sent[0], sent[1]);
     assert.equal(JSON.parse(sent[1]).name, 'Reviewed');
   } finally {
@@ -157,7 +163,8 @@ test('reload reads the saved conflict; each new suggestion needs its own confirm
   try {
     const loaded = await checkHQSetup();
     const view = hqFolderConflictView(loaded.personal_assistant, loaded.folder_conflict);
-    assert.match(view.detail, /my-hq-3.*Daily Brief and Notes/);
+    assert.match(view.detail, /my-hq-3.*HQ name and Daily Brief/);
+    assert.doesNotMatch(view.detail, /Notes/);
     assert.equal(posts.length, 0, 'a reload must not mutate the saved setup');
     const collided = await submitHQFolderChange(view.change);
     assert.deepEqual(posts, [
