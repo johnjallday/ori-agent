@@ -347,7 +347,23 @@ function render() {
   renderFirst(view, resultActive);
   announceResult(resultActive && !card.hidden && !plan.compact && !currentHQIntent());
   if (!view.visible) return;
-  el('Eyebrow').textContent = state.justHired ? '✓ Meet your assistant' : 'Personal HQ';
+  // Loading Home prepares this card behind the closed drawer. Only presenting
+  // it claims the hire's hand-over; the Map walkthrough may get there first.
+  if (
+    !view.collapsed &&
+    !view.receipt &&
+    !state.justHired &&
+    window.PersonalAssistantPanel?.isOpen?.()
+  ) {
+    try {
+      state.justHired = window.sessionStorage.getItem(JUST_HIRED_FLAG) === '1';
+      if (state.justHired) window.sessionStorage.removeItem(JUST_HIRED_FLAG);
+    } catch (_) {
+      // Storage is optional; the card itself still renders.
+    }
+  }
+  el('Eyebrow').textContent =
+    state.justHired && !view.receipt ? '✓ Meet your assistant' : 'Personal HQ';
   el('Headline').textContent = view.receipt
     ? 'Your HQ is ready'
     : view.collapsed
@@ -473,14 +489,6 @@ async function load(relationship = null) {
     }
     plan.collapsed =
       !plan.reviewOpened && hq?.status?.hq_onboarding_state === 'skipped' && !plan.receipt.length;
-    if (['needs_hq', 'provisioning_hq'].includes(current?.state) && !plan.collapsed) {
-      try {
-        state.justHired = window.sessionStorage.getItem(JUST_HIRED_FLAG) === '1';
-        if (state.justHired) window.sessionStorage.removeItem(JUST_HIRED_FLAG);
-      } catch (_) {
-        // Storage is optional; the card itself still renders.
-      }
-    }
     render();
   } catch (_) {
     // Never enable a build if its root or relationship cannot be confirmed.
