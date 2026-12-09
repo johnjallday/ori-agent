@@ -108,7 +108,7 @@ export function takenLine({ taken = 0, over = 0, unread = 0, noun = NEUTRAL_NOUN
  * The assistant row: who joins or is hired, whether it can be switched on, and
  * why not. Pure. `plan` is loadStaffingPlan's answer; `on` is the switch.
  *
- *   join             the Base has its assistant: "REAPER Assistant joins these 7"
+ *   join             the Base has its assistant: "<Assistant> joins these 7"
  *   create           approved, not made yet: hired once, with the first song
  *   first            never asked: the press records the Base's first approval
  *                    (first_approval), then the first song hires it; the row
@@ -149,7 +149,7 @@ export function assistantRow(plan, count, { on = true, noun = NEUTRAL_NOUN } = {
     };
   }
   const nothingStarts = 'Nothing starts: no ticket runs and no model is called.';
-  // The name is said when it is not just the role (“REAPER Assistant 2”).
+  // The name is said when it is not just the role (“Song Assistant 2”).
   const called = name !== role ? ` (“${name}”)` : '';
   if (kind === 'join') {
     return {
