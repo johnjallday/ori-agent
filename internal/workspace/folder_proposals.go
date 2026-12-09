@@ -248,7 +248,7 @@ func (h *HTTPHandler) createProposal(ctx context.Context, ref DirectoryReference
 	}
 	h.proposals.mu.Lock()
 	if rec.view.State == proposalAsking {
-		h.askLead(rec, rec.input)
+		h.askLead(rec, rec.input, rec.view.Revision)
 	}
 	view := rec.snapshot(time.Now())
 	h.proposals.mu.Unlock()
@@ -328,11 +328,12 @@ func (h *HTTPHandler) draftProposal(ref DirectoryReference, items []linkedMoveBo
 
 // askLead starts one model call for the record; the store lock is held. The
 // call is bound to the record's lead and is detached from the request that
-// started it, so leaving either view does not lose or repeat it.
-func (h *HTTPHandler) askLead(rec *folderProposalRecord, input FolderSuggestionInput) {
+// started it, so leaving either view does not lose or repeat it. base is
+// the revision the call answers: a draft changed since is never replaced.
+func (h *HTTPHandler) askLead(rec *folderProposalRecord, input FolderSuggestionInput, base int) {
 	rec.stop()
 	rec.call++
-	id, ticket, base, lead, workspaceID := rec.view.ID, rec.call, rec.view.Revision, rec.view.Lead, rec.ref.WorkspaceID
+	id, ticket, lead, workspaceID := rec.view.ID, rec.call, rec.view.Lead, rec.ref.WorkspaceID
 	turn, cancel := context.WithTimeout(context.Background(), folderProposalTurnTimeout)
 	rec.cancel = cancel
 	ask := h.folderSuggester
@@ -633,7 +634,7 @@ func (h *HTTPHandler) ReviseFolderProposal(w http.ResponseWriter, r *http.Reques
 	input.Instruction = instruction
 	rec.view.State, rec.view.Instruction, rec.view.Notice, rec.view.Late = proposalRevising, instruction, "", false
 	rec.updated = time.Now()
-	sessionID := rec.view.SessionID
+	sessionID, base := rec.view.SessionID, view.Revision
 	h.proposals.mu.Unlock()
 
 	// The reply is the person's own message in the conversation, then the
@@ -643,7 +644,7 @@ func (h *HTTPHandler) ReviseFolderProposal(w http.ResponseWriter, r *http.Reques
 	}
 	h.proposals.mu.Lock()
 	if rec.view.State == proposalRevising {
-		h.askLead(rec, input)
+		h.askLead(rec, input, base)
 	}
 	view = rec.snapshot(time.Now())
 	h.proposals.mu.Unlock()

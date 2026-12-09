@@ -51,9 +51,14 @@ type chatTurn struct{ session, role, content string }
 type recordedChat struct {
 	mu    sync.Mutex
 	turns []chatTurn
+	// during runs while a turn is being posted (outside the store's lock).
+	during func(role, content string)
 }
 
 func (c *recordedChat) Post(_ context.Context, workspaceID, lead, sessionID, role, content string) (string, string, error) {
+	if c.during != nil {
+		c.during(role, content)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if lead != "Avery" || workspaceID == "" {
@@ -372,6 +377,30 @@ func TestFolderProposalLateRevisionNeverReplacesNewerEdits(t *testing.T) {
 	}
 	if turns := chat.all(); !strings.Contains(turns[len(turns)-1].content, "kept your changes") {
 		t.Fatalf("turns: %+v", turns)
+	}
+}
+
+// The reply is posted to the conversation before the lead is asked. An edit
+// made in Files in that moment is newer than the draft the lead revises.
+func TestFolderProposalEditWhileTheReplyIsPostedIsKept(t *testing.T) {
+	f, chat := downloadsFixture(t)
+	rows, _ := f.listAt(t)
+	g := newGate()
+	view := readyProposal(t, f, g, rows)
+	chat.during = func(role, content string) {
+		if role == "user" && content == "Only use existing folders" {
+			chat.during = nil
+			if out, _ := proposalCall(t, f, f.h.EditFolderProposal, view.ID, map[string]any{"revision": view.Revision, "choices": []string{"", "Notes"}}); out.Code != http.StatusOK {
+				t.Errorf("edit during the post: %d", out.Code)
+			}
+		}
+	}
+	proposalCall(t, f, f.h.ReviseFolderProposal, view.ID, map[string]any{"revision": view.Revision, "instruction": "Only use existing folders"})
+	<-g.started
+	g.release <- FolderSuggestionAnswer{Lead: "Avery", Choices: map[string]string{"Song.rpp": "Albums", "Notes.txt": ""}}
+	after := settled(t, f, view.ID)
+	if !after.Late || !slices.Equal(after.Choices, []string{"", "Notes"}) {
+		t.Fatalf("the revision replaced an edit made while the reply was posted: %+v", after)
 	}
 }
 
