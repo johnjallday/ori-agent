@@ -1530,7 +1530,10 @@ export class WorkspaceCommandView {
     // A direct link has no opener: each station's action falls back to its
     // own building, so closing the panel lands there. A key this workspace
     // has no station for dispatches nothing.
-    this.runHQStationAction(station, null);
+    if (station === 'notes-setup' && this.isPersonalHQ()) {
+      if (this.firstVisit) this.firstVisit.entryChecked = true;
+      void this.openNotesStation();
+    } else this.runHQStationAction(station, null);
   }
 
   applyBootURLState() {
@@ -9641,7 +9644,7 @@ export class WorkspaceCommandView {
     ) {
       this.boundNotesChanged = () => {
         this.requestNotesData(true);
-        void this.firstVisit?.load();
+        void this.firstVisit?.load({ force: true });
       };
       document.addEventListener('personal-assistant:second-brain', this.boundNotesChanged);
     }
@@ -9693,7 +9696,9 @@ export class WorkspaceCommandView {
       openNotesSetup({
         known: view,
         trigger: this.stationOpener(NOTES_STATION, trigger),
-        restoreFocus: () => this.stationOpener(NOTES_STATION),
+        restoreFocus: () =>
+          this.stationOpener(NOTES_STATION) ||
+          this.hqQuickCapture?.host?.querySelector('[data-hq-capture-control]'),
         saveIdea: () => {
           if (this.viewMode !== 'details') this.setCommandViewMode('details', { focus: false });
           this.focusHQNoteCapture(trigger);
@@ -19127,7 +19132,10 @@ export class WorkspaceCommandView {
     const host = this.hqNotesHost();
     if (host) {
       host.classList?.add('ws-hq-capture');
-      this.hqQuickCapture ||= new HQQuickCapture(() => this.notesChanged());
+      this.hqQuickCapture ||= new HQQuickCapture(
+        () => this.notesChanged(),
+        trigger => this.openNotesStation(trigger)
+      );
       const state = this.notesState();
       if (state.status === 'idle') this.requestNotesData();
       this.hqQuickCapture.mount(host, state.status === 'error' ? null : state.secondBrain);

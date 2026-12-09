@@ -12436,8 +12436,8 @@ test('a greeting choice runs the owner the suggestions use, and nothing is compl
     assert.equal(view.runHQGreetingChoice('home', trigger), false);
     assert.equal(view.runHQGreetingChoice('nope', trigger), false);
     view.notesState = () => ({ secondBrain: TIP_NOTES.unset });
-    assert.equal(view.runHQGreetingChoice('notes', trigger), true);
-    assert.deepEqual(calls, [['notes', trigger]]);
+    assert.equal(view.runHQGreetingChoice('notes', trigger), false);
+    assert.deepEqual(calls, [], 'first-time Notes setup is a quest, not a greeting choice');
     assert.equal(
       view.runHQGreetingChoice('note', trigger),
       false,

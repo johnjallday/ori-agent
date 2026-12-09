@@ -95,13 +95,14 @@ test('the confirmed guided hire returns only its own Documents evidence', async 
   }
   if (mode === 'vault') {
     await receipt.getByRole('button', { name: 'Connect Documents/Research read-only' }).click();
-    const consent = page.locator('#personalAssistantPanel');
-    await expect(consent).toContainText('Read Research?');
+    const consent = page.locator('#notesSetupWizard');
+    await expect(consent.getByRole('radio', { name: 'A folder I already have' })).toBeChecked();
+    await expect(consent).toContainText('Documents/Research');
     await expect(
       consent.getByText('Read-only. Nothing is moved, edited, or deleted.')
     ).toBeVisible();
     await page.screenshot({ path: info.outputPath('documents-vault.png') });
-    await consent.getByRole('button', { name: 'Connect and look' }).click();
+    await consent.getByRole('button', { name: 'Read it' }).click();
     await expect
       .poll(
         async () =>
@@ -160,12 +161,16 @@ test('the confirmed guided hire returns only its own Documents evidence', async 
     if (mode === 'changed') {
       await post('/api/personal-assistant/second-brain/create', { request_id: 'other-setup' });
       await setup.click();
-      await expect(dialog).toContainText('changed');
+      await expect(page.locator('#notesSetupWizard')).toContainText('changed');
       await page.screenshot({ path: info.outputPath('documents-refused.png') });
       await expect(lstat(destination)).rejects.toMatchObject({ code: 'ENOENT' });
       return;
     }
     await setup.click();
+    const wizard = page.locator('#notesSetupWizard');
+    await wizard.getByRole('button', { name: 'Next: where it lives' }).click();
+    await wizard.getByRole('button', { name: 'Set it up' }).click();
+    await wizard.getByRole('button', { name: 'Done' }).click();
     await expect(dialog.getByRole('button', { name: 'Save to My Notes' })).toBeVisible();
     await expect(lstat(destination)).rejects.toMatchObject({ code: 'ENOENT' });
   }

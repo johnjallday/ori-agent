@@ -21,9 +21,6 @@ import {
   setupLearningView,
   SETUP_LEARNING_HEADING,
   secondBrainAnsweredLine,
-  secondBrainAskHeld,
-  secondBrainAskView,
-  secondBrainAskPinned,
   secondBrainChecklistView,
   FIRST_WEEK_CHECKLIST,
   folderOfferPrefill,
@@ -60,7 +57,6 @@ import {
   sinceLabel,
   suggestedLabel,
   secondBrainRecipientPersonal,
-  secondBrainPromptDue,
   secondBrainModeLine,
   secondBrainDisconnectView,
   secondBrainDisconnectedLine,
@@ -193,7 +189,7 @@ test('the receipt names a first note only when the connection lists it as Ori’
 });
 
 test('a refused or failed creation keeps the answers and never shows a receipt', () => {
-  const create = sourceBetween('async function createSecondBrain()', 'async function decide(');
+  const create = sourceBetween('async function createSecondBrain()', 'async function connect()');
   // One retry key for the whole attempt: a repeated confirm replays, never makes two.
   assert.match(create, /request_id: state\.setup\.requestId/);
   assert.doesNotMatch(create, /newRequestID\('create'\)/);
@@ -270,88 +266,15 @@ test('the notes card is the assistant’s: hidden while a workspace agent is the
   assert.equal(secondBrainPlacement({ available: true, phase: 'ask', pinned: true }), 'needs');
 });
 
-test('the first showing is recorded only when the card is really in front of the user', () => {
-  const seen = { phase: 'ask', placement: 'thread', panelOpen: true, recorded: false };
-  assert.equal(secondBrainPromptDue(seen), true);
-  assert.equal(secondBrainPromptDue({ ...seen, placement: 'needs' }), true);
-  // A manager's drawer, a closed drawer, another step, or already recorded.
-  assert.equal(secondBrainPromptDue({ ...seen, placement: 'none' }), false);
-  assert.equal(secondBrainPromptDue({ ...seen, panelOpen: false }), false);
-  assert.equal(secondBrainPromptDue({ ...seen, phase: 'setup' }), false);
-  assert.equal(secondBrainPromptDue({ ...seen, recorded: true }), false);
-  // It is checked after every render and when the drawer opens, and the old
-  // record-on-open listener is gone.
-  assert.match(sourceBetween('function render() {', 'function baseName('), /maybeRecordPrompt\(\)/);
-  assert.match(moduleSource, /'personal-assistant:opened', \(\) => maybeRecordPrompt\(\)/);
-  assert.doesNotMatch(moduleSource, /markPromptedWhenSeen/);
-  // The record itself posts only /prompted: nothing is deferred or declined.
-  const record = sourceBetween('function maybeRecordPrompt()', '// placeWaitingResult');
-  assert.match(record, /'\/prompted'/);
-  assert.doesNotMatch(record, /'\/ask'|decide\(|\/disconnect/);
-});
-
-test('the question waits for a Personal HQ setup result and for the first-visit greeting', () => {
-  assert.equal(secondBrainAskHeld(), false);
-  assert.equal(secondBrainAskHeld({ hqResultActive: true }), true);
-  assert.equal(secondBrainAskHeld({ greetingHolds: true }), true);
-  assert.equal(secondBrainAskHeld({ hqResultActive: true, greetingHolds: true }), true);
-  assert.equal(secondBrainAskHeld({ hqResultActive: false, greetingHolds: false }), false);
-  // Only a real `true` holds it: nothing else a caller passes can hold the question.
-  assert.equal(secondBrainAskHeld({ greetingHolds: 'yes' }), false);
-  assert.equal(secondBrainAskHeld({ hqResultActive: 1 }), false);
-});
-
-test('while the greeting holds the question, nothing can record it as shown', () => {
-  // The automatic path to the question is one function, and it reads the hold
-  // after every await, so a question that is held never reaches phase "ask".
-  const load = sourceBetween('async function load()', 'function maybeRecordPrompt');
-  assert.match(load, /if \(showAskIfDue\(\)\) return;/);
-  assert.doesNotMatch(load, /state\.phase = 'ask'/, 'load no longer sets the phase itself');
-  const show = sourceBetween('function showAskIfDue()', 'async function load()');
-  assert.match(show, /secondBrainAskView\(state\.secondBrain, state\.available && !askHeld\(\)\)/);
-  assert.match(show, /state\.phase !== 'idle'/);
-  assert.match(show, /state\.focusNext = false/, 'a card that shows itself never takes focus');
-  assert.doesNotMatch(show, /setPhase\(/, 'setPhase would take the composer’s focus');
-  assert.doesNotMatch(show, /request\(|\/prompted/, 'recording is render’s job, once it is seen');
-  // The first showing is recorded from maybeRecordPrompt alone, and it needs phase "ask".
-  const posts = moduleSource.match(/'\/prompted'/g) || [];
-  assert.equal(posts.length, 1, 'one place records it');
-  // The only other way to phase "ask" is the person asking for it (openAsk).
-  const setters = moduleSource.match(/(?:state\.phase = 'ask'|setPhase\('ask'\))/g) || [];
-  assert.equal(setters.length, 2, 'showAskIfDue and openAsk, nothing else');
-});
-
-test('the greeting holding steps a shown question back, and letting go shows it without a reload', () => {
-  const listener = sourceBetween(
-    "'personal-assistant:hq-greeting'",
-    'state.personal = secondBrainRecipientPersonal('
-  );
-  assert.match(listener, /event\.detail\?\.holds === true/);
-  assert.match(listener, /state\.phase === 'ask' && !state\.busy/);
-  assert.match(
-    listener,
-    /setPhase\('idle', \{ focus: false \}\)/,
-    'it steps back without taking focus'
-  );
-  assert.match(listener, /refresh\(\)\.then\(\(\) => showAskIfDue\(\)\)/);
-  assert.doesNotMatch(
-    listener,
-    /load\(\)/,
-    'load() returns early while one runs and would drop the release'
-  );
-  assert.doesNotMatch(listener, /request\(|\/prompted|decide\(/);
-});
-
-test('the hold reads the greeting on every ask and keeps no copy of its state', () => {
-  const read = sourceBetween('function greetingHoldsAsk()', 'function askHeld()');
-  assert.match(read, /window\.PersonalAssistantHQGreeting\?\.holdsNotesQuestion\?\.\(\) === true/);
+test('the drawer has no first-time ask, recording, re-offer or public setup opener', () => {
   assert.doesNotMatch(
     moduleSource,
-    /from '\.\/personal-assistant-hq-greeting\.js'/,
-    'no import between the two'
+    /renderChoice\(|renderAsk\(|setPhase\('ask'\)|'\/prompted'|'\/ask'|openSetup:|openAsk:/
   );
-  // Without the greeting (every other page) nothing holds.
-  assert.match(read, /catch \(_\) \{\s+return false;/);
+  assert.match(
+    moduleSource,
+    /function startSetup\(\) \{\s*if \(!\['connected', 'missing'\].*?return;/
+  );
 });
 
 test('switching recipient hides and restores the card without answering or taking focus', () => {
@@ -366,15 +289,7 @@ test('explicit Notes entries go through the panel’s guarded switch, never an u
   assert.match(ensure, /panel\.choosePersonal\(\{ retry: NOTES_HANDOFF_RETRY \}\)/);
   assert.doesNotMatch(ensure, /\.pick\(/);
   assert.equal(NOTES_HANDOFF_RETRY, 'Then open Notes again.');
-  for (const opener of [
-    'openChooser',
-    'openSetup',
-    'openLearned',
-    'openProject',
-    'openAsk',
-    'openManage',
-    'openDisconnect'
-  ]) {
+  for (const opener of ['openLearned', 'openProject', 'openManage', 'openDisconnect']) {
     assert.match(moduleSource, new RegExp(`${opener}: guarded\\(`), opener);
   }
   const select = sourceBetween('connectSelection: async', 'openLearned: guarded');
@@ -489,36 +404,9 @@ test('the connection card says connected, missing, or not set up', () => {
   );
   assert.match(setUp.detail, /^Set up by Ori · /);
 
-  // Not set up is the same Notes-first choice as the ask, with no Not now or
-  // Don't ask again: opening it on purpose answers nothing.
   const none = secondBrainManageView({ status: 'not_connected' }, now);
-  assert.equal(none.state, 'not_connected');
-  assert.equal(none.title, 'Set up your notes');
-  assert.equal(none.scope, 'Personal notes · Personal HQ');
-  assert.deepEqual(
-    none.actions.map(action => [action.id, action.style]),
-    [['setup', 'primary']]
-  );
-  assert.deepEqual(
-    none.existing.actions.map(action => action.id),
-    ['choose']
-  );
-  const declined = secondBrainManageView(
-    {
-      status: 'not_connected',
-      ask: { state: 'declined' },
-      detected: [{ id: 'v_1', name: 'Second Brain' }]
-    },
-    now
-  );
-  assert.deepEqual(
-    declined.actions.map(action => action.id),
-    ['setup']
-  );
-  assert.deepEqual(
-    declined.existing.actions.map(action => action.id),
-    ['read', 'choose']
-  );
+  assert.equal(none.detail, 'The Notes building in My HQ sets up your notes.');
+  assert.equal(none.actions, undefined);
 });
 
 test('since labels read like a person says them', () => {
@@ -556,150 +444,6 @@ test('the ask belongs to an active relationship only', () => {
   assert.equal(secondBrainAvailable({ state: 'paused' }), false);
   assert.equal(secondBrainAvailable({ state: 'needs_hq' }), false);
   assert.equal(secondBrainAvailable(null), false);
-});
-
-// Every action the choice offers, the primary row and the quieter alternative.
-const allActions = view => [...view.actions, ...view.existing.actions];
-
-test('setup is the one primary action whether zero, one or several vaults were detected', () => {
-  const two = {
-    ...detected,
-    detected: [...detected.detected, { id: 'v_2', name: 'Work', parent: 'Documents' }]
-  };
-  for (const secondBrain of [{ ...detected, detected: [] }, detected, two]) {
-    for (const ask of [
-      { state: 'pending' },
-      { state: 'shown' },
-      { state: 'deferred', offer_again: true }
-    ]) {
-      const view = secondBrainAskView({ ...secondBrain, ask }, true);
-      assert.equal(view.show, true);
-      const primaries = allActions(view).filter(action => action.style === 'primary');
-      assert.deepEqual(
-        primaries.map(action => action.id),
-        ['setup'],
-        `${secondBrain.detected.length} vaults, ${ask.state}`
-      );
-      assert.equal(view.actions[0].label, 'Set up my notes');
-      // Not now sits right beside it; nothing in the alternative is primary.
-      assert.equal(view.actions[1].id, 'later');
-      assert.ok(view.existing.actions.every(action => action.style === 'outline'));
-    }
-  }
-});
-
-test('an unfinished Personal HQ notes setup owns the notes step, so the ask waits', () => {
-  for (const status of ['pending', 'failed', 'stopped']) {
-    const view = secondBrainAskView(
-      { ...detected, ask: { state: 'shown' }, setup: { status, path: '/n/Second Brain' } },
-      true
-    );
-    assert.equal(view.show, false, status);
-  }
-  assert.equal(secondBrainAskView({ ...detected, ask: { state: 'shown' } }, true).show, true);
-});
-
-test('the choice separates scope, title, benefit, and a read-only alternative', () => {
-  const view = secondBrainAskView({ ...detected, detected: [] }, true);
-  assert.equal(view.scope, 'Personal notes · Personal HQ');
-  assert.equal(view.title, 'Set up your notes');
-  assert.match(view.benefit, /folder you own/);
-  assert.match(view.benefit, /works without Obsidian/);
-  assert.equal(view.existing.heading, 'Already have notes?');
-  assert.match(view.existing.line, /won't write to it/);
-  assert.equal(view.existing.detected, '');
-  assert.deepEqual(
-    view.existing.actions.map(action => [action.id, action.label]),
-    [['choose', 'Read a folder I have…']]
-  );
-  // The first ask says nothing of the old ambiguity.
-  for (const text of [view.title, view.benefit, view.existing.line]) {
-    assert.doesNotMatch(text, /of my own|second brain/i, text);
-  }
-});
-
-test('a detected vault is supporting detail in the alternative, never the headline', () => {
-  const view = secondBrainAskView(detected, true);
-  assert.equal(view.title, 'Set up your notes');
-  assert.doesNotMatch(view.title + view.benefit, /Second Brain/);
-  assert.equal(view.existing.detected, 'Obsidian vault detected: “Second Brain”');
-  assert.deepEqual(
-    view.existing.actions.map(action => [action.id, action.label]),
-    [
-      ['read', 'Read “Second Brain”'],
-      ['choose', 'Another folder…']
-    ]
-  );
-  assert.equal(view.existing.actions[0].vaultId, 'v_1');
-
-  // Several vaults: none is singled out; the chooser lists them all.
-  const two = secondBrainAskView(
-    { ...detected, detected: [...detected.detected, { id: 'v_2', name: 'Work' }] },
-    true
-  );
-  assert.equal(two.existing.detected, '2 Obsidian vaults detected');
-  assert.deepEqual(
-    two.existing.actions.map(action => action.id),
-    ['choose']
-  );
-});
-
-test('a long or hostile vault name stays text in the alternative', () => {
-  const hostile = '<img src=x onerror=alert(1)> ' + 'Very long vault name '.repeat(12);
-  const view = secondBrainAskView({ ...detected, detected: [{ id: 'v_x', name: hostile }] }, true);
-  assert.equal(view.existing.detected, `Obsidian vault detected: “${hostile}”`);
-  assert.equal(view.existing.actions[0].vaultId, 'v_x');
-  // The choice is drawn with textContent only.
-  const source = readFileSync(
-    new URL('./personal-assistant-second-brain.js', import.meta.url),
-    'utf8'
-  );
-  const render = source.slice(
-    source.indexOf('function renderChoice('),
-    source.indexOf('function renderFillIn(')
-  );
-  assert.ok(render.length > 0);
-  assert.doesNotMatch(render, /innerHTML|insertAdjacentHTML/);
-});
-
-test('explicit Notes entries land on the Notes-first choice and never answer the ask', () => {
-  const source = readFileSync(
-    new URL('./personal-assistant-second-brain.js', import.meta.url),
-    'utf8'
-  );
-  const between = (from, to) => {
-    const start = source.indexOf(from);
-    const end = source.indexOf(to, start + from.length);
-    assert.ok(start >= 0 && end > start, `${from} … ${to}`);
-    return source.slice(start, end);
-  };
-  // openManage on nothing connected draws the choice, never the reader chooser.
-  const manage = between('openManage: guarded(async', "// The Profile's Disconnect");
-  assert.doesNotMatch(manage, /setPhase\('chooser'\)/);
-  assert.match(manage, /setPhase\('manage'\)/);
-  // Opening the choice, setup or the chooser posts nothing to the ask, so a
-  // decline or deferral on record stands until the user answers a prompt.
-  for (const [from, to] of [
-    ['openManage: guarded(async', "// The Profile's Disconnect"],
-    ['openSetup: guarded(async', '// A folder card in the conversation'],
-    ['openChooser: guarded(async', '// Set one up for me, straight'],
-    ['function startSetup()', '// loadSetupPreview reads'],
-    ['function renderChoice(', 'function renderFillIn(']
-  ]) {
-    assert.doesNotMatch(between(from, to), /\/ask|decide\(/, from);
-  }
-  // On the choice opened on purpose, Not now and Don't ask again do nothing.
-  const onChoice = between('function onChoiceAction(', 'function onAskAction(');
-  assert.match(onChoice, /'later' \|\| action\.id === 'none'\) return/);
-});
-
-test('the ask no longer offers "I don\'t keep notes", but a decline on record still reads', () => {
-  for (const secondBrain of [detected, { ...detected, detected: [] }]) {
-    const ids = allActions(secondBrainAskView(secondBrain, true)).map(action => action.id);
-    assert.ok(!ids.includes('none'), ids.join());
-  }
-  assert.equal(secondBrainAskView({ ...detected, ask: { state: 'declined' } }, true).show, false);
-  assert.equal(secondBrainAnsweredLine('none'), "Got it. I won't ask about notes again.");
 });
 
 test('the one-click setup says where it goes and offers somewhere else', () => {
@@ -929,55 +673,6 @@ test('seeded items are shown but never checked', () => {
       ['b', true, false]
     ]
   );
-});
-
-test('shown is not answered: the ask stays until it is, while nothing is connected', () => {
-  assert.equal(secondBrainAskView(detected, false).show, false);
-  for (const state of ['pending', 'shown']) {
-    assert.equal(secondBrainAskView({ ...detected, ask: { state } }, true).show, true, state);
-  }
-  for (const state of ['deferred', 'declined']) {
-    assert.equal(secondBrainAskView({ ...detected, ask: { state } }, true).show, false, state);
-  }
-  assert.equal(secondBrainAskView({ ...detected, status: 'connected' }, true).show, false);
-  assert.equal(secondBrainAskView(null, true).show, false);
-});
-
-test('the first showing is the first message; later loads pin it under Needs you', () => {
-  assert.equal(secondBrainAskPinned({ ask: { state: 'pending' } }), false);
-  assert.equal(secondBrainAskPinned({ ask: { state: 'shown' } }), true);
-  assert.equal(secondBrainAskPinned({ ask: { state: 'shown' } }, { shownHere: true }), false);
-  assert.equal(secondBrainAskPinned({ ask: { state: 'deferred', offer_again: true } }), true);
-  assert.equal(
-    secondBrainPlacement({ available: true, phase: 'ask', pinned: true }),
-    'needs',
-    'a pinned ask is a Needs you card'
-  );
-});
-
-test("a week after Not now the ask comes back with Don't ask again", () => {
-  const later = { ...detected, detected: [], ask: { state: 'deferred', offer_again: false } };
-  assert.equal(secondBrainAskView(later, true).show, false, 'inside the week');
-  const due = { ...later, ask: { state: 'deferred', offer_again: true } };
-  const view = secondBrainAskView(due, true);
-  assert.equal(view.show, true);
-  assert.equal(view.reoffer, true);
-  assert.equal(view.title, 'Still want to set up your notes?');
-  assert.deepEqual(
-    view.actions.map(action => [action.id, action.label]),
-    [
-      ['setup', 'Set up my notes'],
-      ['later', 'Not now'],
-      ['none', "Don't ask again"]
-    ]
-  );
-  const withVault = secondBrainAskView({ ...detected, ask: due.ask }, true);
-  assert.equal(withVault.title, 'Still want to set up your notes?');
-  assert.equal(withVault.actions.at(-1).id, 'none');
-  assert.equal(withVault.existing.actions[0].id, 'read');
-  // The first ask never offers Don't ask again.
-  assert.ok(!allActions(secondBrainAskView(detected, true)).some(action => action.id === 'none'));
-  assert.equal(secondBrainAskView({ ...due, ask: { state: 'declined' } }, true).show, false);
 });
 
 test('a preview names one note by kind and one component, never a path', () => {

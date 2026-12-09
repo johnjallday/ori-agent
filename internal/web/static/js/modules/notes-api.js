@@ -1,4 +1,4 @@
-import { newRequestID, secondBrainError } from './personal-assistant-second-brain.js';
+import { newRequestID, secondBrainError } from './notes-setup-views.js';
 
 export const NOTES_ENDPOINT = '/api/personal-assistant/second-brain';
 

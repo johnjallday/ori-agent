@@ -1,3 +1,4 @@
+import { openNotesSetup } from './notes-setup-wizard.js';
 import { EDITOR_LIST_HINT } from './quick-note-checklist.js';
 import { notesPost, notesRequest } from './notes-api.js';
 import { initialNotesFolder, MyNotesBrowser } from './my-notes-browser.js';
@@ -366,6 +367,15 @@ export class MyNotes {
   }
 
   async manage(trigger) {
+    if (this.view?.status === 'not_connected' && !this.view.setup_required) {
+      openNotesSetup({
+        trigger,
+        restoreFocus: () =>
+          this.status.querySelector('[data-my-notes-action="manage"]') || this.title,
+        saveIdea: () => this.status.querySelector('[data-my-notes-action="quick"]')?.click()
+      });
+      return;
+    }
     const panel = window.PersonalAssistantPanel;
     const notes = window.PersonalAssistantSecondBrain;
     if (notes && panel?.open?.(trigger, { focus: false })) {

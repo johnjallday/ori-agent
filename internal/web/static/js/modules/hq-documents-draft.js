@@ -1,3 +1,4 @@
+import { openNotesSetup } from './notes-setup-wizard.js';
 import { receiptHint } from './hq-guided-attempt.js';
 
 // One explicit, assistant-owned review. The answer lives only in this dialog;
@@ -117,7 +118,7 @@ export function openDocumentsDraft({ hint, offer, project, trigger, result, onCl
     answer.focus();
   };
   const setup = () => {
-    title.textContent = 'Review My Notes setup';
+    title.textContent = 'Set up Notes before saving a project';
     content.replaceChildren(
       node('p', `Set up My Notes at ${review.setup_path}.`),
       node(
@@ -132,22 +133,31 @@ export function openDocumentsDraft({ hint, offer, project, trigger, result, onCl
     );
     actions.replaceChildren();
     button('Back to edit', edit);
-    button('Set up My Notes', async () => {
-      const result = await send('setup', confirmed);
-      if (!result.generation) throw Error('Setup was not confirmed. Open Notes to check it.');
-      const input = { ...confirmed, generation: result.generation };
-      delete input.review;
-      delete input.request_id;
-      actions.replaceChildren();
-      content.replaceChildren(
-        node('p', 'My Notes was set up. The project note has not been saved.')
-      );
-      button('Close', close);
-      review = await send('review', input);
-      confirmed = { ...input, review: review.review, request_id: crypto.randomUUID() };
-      preview();
-      message.textContent = 'My Notes is ready. Review the note before saving.';
-    }).focus();
+    const start = button('Set up My Notes', () => {
+      // Notebook consent is independent of the project. Never send the draft
+      // to setup or reuse a review from before the notebook existed.
+      openNotesSetup({
+        trigger: start,
+        onClose: async source => {
+          if (!source || !current()) return;
+          if (source.origin !== 'created_by_ori') {
+            message.textContent = 'Your folder is read-only. The project note was not saved.';
+            return;
+          }
+          const { name, answer, hq, attempt, report, candidate } = confirmed;
+          const input = { name, answer, hq, attempt, report, candidate };
+          try {
+            review = await send('review', input);
+            confirmed = { ...input, review: review.review, request_id: crypto.randomUUID() };
+            preview();
+            message.textContent = 'My Notes is ready. Review the note before saving.';
+          } catch (e) {
+            if (current()) message.textContent = e.message;
+          }
+        }
+      });
+    });
+    start.focus();
     button('Cancel', close);
   };
   const preview = () => {

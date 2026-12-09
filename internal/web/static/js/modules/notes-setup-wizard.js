@@ -17,7 +17,7 @@ import {
   secondBrainConsentView,
   LOOK_POLL_LIMIT,
   LOOK_POLL_MS
-} from './personal-assistant-second-brain.js';
+} from './notes-setup-views.js';
 
 const steps = ['What it is', 'Where it lives', 'Setting up', 'Ready'];
 export const notebookLayout = {
@@ -59,6 +59,7 @@ export function openNotesSetup({
   restoreFocus,
   known,
   selection,
+  onClose,
   saveIdea
 } = {}) {
   if (document.querySelector('#notesSetupWizard')) return;
@@ -104,6 +105,7 @@ export function openNotesSetup({
     dialog.close();
     dialog.remove();
     (trigger?.isConnected ? trigger : restoreFocus?.())?.focus?.({ preventScroll: true });
+    onClose?.(source);
   }
   dialog.addEventListener('cancel', e => {
     e.preventDefault();
@@ -507,6 +509,12 @@ export function openNotesSetup({
       view = known || (await notesRequest()).second_brain;
       if (!dialog.open) return;
       if (view?.status !== 'not_connected') {
+        if (onClose) {
+          frame(0, 'Your Notes connection changed');
+          body.append(el('p', 'Close setup and review the destination again.'));
+          footer.append(button('Close', close));
+          return;
+        }
         close();
         window.location.assign('/my-notes');
         return;
