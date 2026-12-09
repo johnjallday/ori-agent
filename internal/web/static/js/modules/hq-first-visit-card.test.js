@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { WorkspaceCommandView } from './workspace-command.js';
 import { FIRST_VISIT_MISSIONS } from './hq-first-visit.js';
-import { readNoteDraft, writeNoteDraft } from './hq-first-note.js';
 import { offerOnEntry } from './hq-guided-entry.js';
 import { HQQuickCapture } from './hq-quick-capture.js';
 import { hqQuestListHTML, hqQuestRowHTML } from './hq-first-visit-card.js';
@@ -240,8 +239,6 @@ test('the panel lists the same quests as Home, with no explain-first page (FR20,
   };
   assert.match(card.html(), /Loading quests…/, 'a list not loaded yet says so');
   await card.load();
-  writeNoteDraft({ text: 'Home draft survives', requestId: 'existing', sourceId: 'notes' });
-  const before = readNoteDraft();
   const html = card.html();
   assert.match(html, /role="dialog"/);
   assert.match(html, /Your assistant · Quests/);
@@ -291,7 +288,6 @@ test('the panel lists the same quests as Home, with no explain-first page (FR20,
   assert.match(html, /aria-describedby="hq-suggestions-hint"/);
   card.sheet = true;
   assert.match(card.html(), /aria-modal="true"/);
-  assert.deepEqual(readNoteDraft(), before, 'presentation never consumes a Home draft');
 });
 
 test('pressing a quest goes straight to it: the folder to Home with a guided return', async () => {

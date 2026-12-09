@@ -54,8 +54,9 @@ test('review and Customize retain consent without creating anything', async ({ p
   await page.goto('/');
   await page.waitForFunction(() => Boolean((window as any).PersonalAssistantHQCard?.show));
   await page.locator('#cockpitWelcome [data-home-welcome-action="primary"]').click();
-  await expect(page.locator('#personalAssistantHQNotes')).toBeVisible();
-  const path = await page.locator('#personalAssistantHQNotesPath').innerText();
+  await expect(page.locator('#personalAssistantHQNotes')).toHaveCount(0);
+  const path = (await (await request.get('/api/personal-assistant/second-brain')).json())
+    .second_brain.setup_default.path;
   expect(fs.existsSync(path)).toBe(false);
   await expect(page.locator('#personalAssistantHQBuild')).toHaveText('Build my HQ');
   await expect(page.locator('#personalAssistantHQBuild')).toBeEnabled();
@@ -67,8 +68,6 @@ test('review and Customize retain consent without creating anything', async ({ p
     path: 'tasks/evidence-hq-onboarding-reveal/group-1/normal-review.png',
     fullPage: true
   });
-  await page.locator('#personalAssistantHQNotesOptions summary').click();
-  await page.locator('#personalAssistantHQNotesInclude').uncheck();
   await page.locator('#personalAssistantHQName').fill('My quiet HQ');
   await page.locator('#personalAssistantHQAdjust').click();
   await expect(page.locator('#hqBuildModal')).toBeVisible();
@@ -93,7 +92,7 @@ test('review and Customize retain consent without creating anything', async ({ p
   await expect(page.locator('#personalAssistantHQScope')).toContainText(
     'future workspaces are not included'
   );
-  await expect(page.locator('#personalAssistantHQNotesInclude')).not.toBeChecked();
+  await expect(page.locator('#personalAssistantHQNotesInclude')).toHaveCount(0);
   await page.locator('#personalAssistantHQAdjust').click();
   await expect(page.locator('#hqBuildTime')).toHaveValue('15:45');
   await expect(page.locator('#hqBuildNotify')).toBeChecked();
@@ -115,7 +114,6 @@ test('review and Customize retain consent without creating anything', async ({ p
   await page.locator('#hqBuildSubmitBtn').click();
   await expect(page.locator('#hqBuildModal')).toBeHidden();
   await expect(page.locator('#personalAssistantHQBuild')).toBeEnabled();
-  await page.locator('#personalAssistantHQNotesInclude').check();
   await page.locator('#personalAssistantHQNotNow').click();
   await expect(page.locator('#personalAssistantHQPlan')).toBeHidden();
   await page.locator('#personalAssistantHQBuild').click();
@@ -141,28 +139,6 @@ test('review and Customize retain consent without creating anything', async ({ p
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
   ).toBeTruthy();
-  // Controlled status fault: an existing read-only source replaces the reviewed
-  // default immediately before submit. This must refuse, not create anything.
-  await page.route('**/api/personal-assistant/second-brain', route =>
-    route.fulfill({
-      json: {
-        second_brain: {
-          status: 'connected',
-          source: { path: '/fixture/user-owned-notes', name: 'My notes', origin: 'connected' }
-        }
-      }
-    })
-  );
-  await page.locator('#personalAssistantHQBuild').click();
-  await expect(page.locator('#personalAssistantHQError')).toContainText('notes setup changed');
-  await expect(page.locator('#personalAssistantHQNotesMessage')).toContainText('never writes');
-  await page.locator('#personalAssistantHQNotesMessage').scrollIntoViewIfNeeded();
-  await page.screenshot({
-    path: 'tasks/evidence-hq-onboarding-reveal/group-1/injected-readonly-refusal.png',
-    fullPage: true
-  });
-  expect(consequential).toEqual([]);
-  expect(fs.existsSync(path)).toBe(false);
 });
 
 test('a real validation refusal restores the same review without creating HQ', async ({
@@ -190,7 +166,7 @@ test('a real validation refusal restores the same review without creating HQ', a
   });
 });
 
-test('confirmed customized payload builds exactly one real HQ with reviewed Notes', async ({
+test('confirmed customized payload builds exactly one real HQ without Notes', async ({
   page,
   request
 }) => {
@@ -220,9 +196,10 @@ test('confirmed customized payload builds exactly one real HQ with reviewed Note
   await expect(page.locator('#personalAssistantHQCard')).toBeVisible();
   if (await page.locator('#personalAssistantHQPlan').isHidden())
     await page.locator('#personalAssistantHQBuild').click();
-  await expect(page.locator('#personalAssistantHQNotesPath')).toBeVisible();
+  await expect(page.locator('#personalAssistantHQNotesPath')).toHaveCount(0);
   if (!mobile) await page.locator('#personalAssistantExpand').click();
-  const notesPath = await page.locator('#personalAssistantHQNotesPath').innerText();
+  const notesPath = (await (await request.get('/api/personal-assistant/second-brain')).json())
+    .second_brain.setup_default.path;
   await page.locator('#personalAssistantHQAdjust').click();
   await page.locator('#hqBuildName').fill('Quiet HQ');
   await page.locator('#hqBuildTimezone').fill('Pacific/Auckland');
@@ -317,11 +294,11 @@ test('confirmed customized payload builds exactly one real HQ with reviewed Note
     schedule_time: '15:45',
     scope: 'selected',
     include_future_workspaces: false,
-    notify_on_ready: true,
-    notes: { include: true, witness: notesPath }
+    notify_on_ready: true
   });
+  expect(builds[0]).not.toHaveProperty('notes');
   expect(builds[0].request_id).toBeTruthy();
-  await expect.poll(() => fs.existsSync(`${notesPath}/Inbox/README.md`)).toBe(true);
+  expect(fs.existsSync(notesPath)).toBe(false);
   if (reopen) {
     await page.waitForTimeout(1500); // allow injected response + canonical refresh to finish
     await expect(page.locator('#personalAssistantPanel')).toBeVisible();
@@ -431,42 +408,15 @@ test('confirmed customized payload builds exactly one real HQ with reviewed Note
     path: capture(2, 'ready'),
     fullPage: false
   });
-  fs.mkdirSync('tasks/evidence-hq-onboarding-reveal/group-4', { recursive: true });
-  await page.locator('#personalAssistantHQFirstNote').click();
-  await expect(page.locator('#personalAssistantHQNoteText')).toBeFocused();
-  await page
-    .locator('#personalAssistantHQNoteText')
-    .fill('A real first note from the HQ reveal sandbox.');
-  await page.locator('#personalAssistantHQNoteBack').click();
-  await page.locator('#personalAssistantHQFirstNote').click();
-  await expect(page.locator('#personalAssistantHQNoteText')).toHaveValue(
-    'A real first note from the HQ reveal sandbox.'
-  );
-  await page.screenshot({
-    path: capture(4, 'editor'),
-    fullPage: false
-  });
+  await expect(page.locator('#personalAssistantHQFirstFolder')).toBeVisible();
+  await expect(page.locator('#personalAssistantHQNoteForm')).toHaveCount(0);
   expect(captures).toHaveLength(0);
-  const savedResponse = page.waitForResponse(
-    r => r.request().method() === 'POST' && r.url().endsWith('/second-brain/capture')
-  );
-  await page.locator('#personalAssistantHQNoteSave').click();
-  const saved = (await (await savedResponse).json()).capture;
-  expect(captures).toHaveLength(1);
   expect(forbidden).toEqual([]);
-  await expect(page.locator('#personalAssistantHQNoteSavedTitle')).toContainText('Saved to Inbox');
-  expect(fs.readFileSync(`${notesPath}/${saved.note}`, 'utf8')).toContain(
-    'A real first note from the HQ reveal sandbox.'
-  );
-  await page.screenshot({
-    path: capture(4, 'saved'),
-    fullPage: false
-  });
   const route = await page.locator('#personalAssistantHQFirstExplore').getAttribute('href');
   expect(route).toMatch(/^\/workspaces\//);
   await page.locator('#personalAssistantHQFirstExplore').click();
   await page.waitForURL(url => url.pathname + url.search === route);
-  expect(new URL(page.url()).searchParams.get('mode')).toBe('details');
+  expect(new URL(page.url()).searchParams.get('mode')).toBe('map');
   await page.goto('/');
   await page.waitForFunction(() => Boolean((window as any).PersonalAssistantPanel?.isOpen));
   await expect(page.locator('#personalAssistantPanel')).toBeHidden();

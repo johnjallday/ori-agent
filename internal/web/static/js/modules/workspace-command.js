@@ -206,6 +206,7 @@ import {
 // "notes", which names the workspace's own notes section on the map.
 export const NOTES_STATION = 'second-brain';
 import { notesBadge, notesNudge } from './notes-station.js';
+import { openNotesSetup } from './notes-setup-wizard.js';
 import { HQQuickCapture, MY_NOTES_URL } from './hq-quick-capture.js';
 import { HQNoteInventory, NOTE_INVENTORY_TITLE } from './hq-note-inventory.js';
 import {
@@ -1529,7 +1530,10 @@ export class WorkspaceCommandView {
     // A direct link has no opener: each station's action falls back to its
     // own building, so closing the panel lands there. A key this workspace
     // has no station for dispatches nothing.
-    this.runHQStationAction(station, null);
+    if (station === 'notes-setup' && this.isPersonalHQ()) {
+      if (this.firstVisit) this.firstVisit.entryChecked = true;
+      void this.openNotesStation();
+    } else this.runHQStationAction(station, null);
   }
 
   applyBootURLState() {
@@ -9521,8 +9525,8 @@ export class WorkspaceCommandView {
       defaultX: 0.76,
       defaultY: 0.39,
       state: () => this.notesStationState(),
-      action: () => this.openNotesStation(),
-      mapAction: trigger => this.openNoteInventory(trigger),
+      action: trigger => this.openNotesStation(trigger),
+      mapAction: trigger => this.openNotesStation(trigger, true),
       onPanelClosed: () => this._noteInventory?.close()
     };
   }
@@ -9640,12 +9644,14 @@ export class WorkspaceCommandView {
     ) {
       this.boundNotesChanged = () => {
         this.requestNotesData(true);
-        void this.firstVisit?.load();
+        void this.firstVisit?.load({ force: true });
       };
       document.addEventListener('personal-assistant:second-brain', this.boundNotesChanged);
     }
     const state = this.notesState();
-    if (state.status === 'loading' || (!force && state.status === 'ready')) return;
+    // A pre-setup read can still be in flight when the wizard confirms the
+    // connection. Supersede it; the request ID below rejects its late answer.
+    if (!force && (state.status === 'loading' || state.status === 'ready')) return;
     if (typeof fetch !== 'function') {
       state.status = 'error';
       return;
@@ -9675,9 +9681,33 @@ export class WorkspaceCommandView {
       });
   }
 
-  // A normal navigation entry so Back returns to this HQ view.
-  openNotesStation() {
-    this.navigateTo(MY_NOTES_URL);
+  // A connected building keeps its map inventory or Details notebook door.
+  async openNotesStation(trigger, fromMap = false) {
+    const notes = this.notesState();
+    let view = notes.secondBrain;
+    if (!view && this.isPersonalHQ()) {
+      try {
+        const response = await fetch('/api/personal-assistant/second-brain');
+        if (response.ok) view = (await response.json()).second_brain;
+      } catch {
+        /* My Notes can show the repair or retry. */
+      }
+      if (notes !== this.notesState()) return;
+    }
+    if (view?.status === 'not_connected') {
+      openNotesSetup({
+        known: view,
+        trigger: this.stationOpener(NOTES_STATION, trigger),
+        restoreFocus: () =>
+          this.stationOpener(NOTES_STATION) ||
+          this.hqQuickCapture?.host?.querySelector('[data-hq-capture-control]'),
+        saveIdea: () => {
+          if (this.viewMode !== 'details') this.setCommandViewMode('details', { focus: false });
+          this.focusHQNoteCapture(trigger);
+        }
+      });
+    } else if (fromMap) this.openNoteInventory(trigger);
+    else this.navigateTo(MY_NOTES_URL);
   }
 
   // Returns the active HQ workspace id without trusting a stale page-level
@@ -19104,7 +19134,10 @@ export class WorkspaceCommandView {
     const host = this.hqNotesHost();
     if (host) {
       host.classList?.add('ws-hq-capture');
-      this.hqQuickCapture ||= new HQQuickCapture(() => this.notesChanged());
+      this.hqQuickCapture ||= new HQQuickCapture(
+        () => this.notesChanged(),
+        trigger => this.openNotesStation(trigger)
+      );
       const state = this.notesState();
       if (state.status === 'idle') this.requestNotesData();
       this.hqQuickCapture.mount(host, state.status === 'error' ? null : state.secondBrain);

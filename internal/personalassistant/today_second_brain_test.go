@@ -22,9 +22,8 @@ func (f fakeTodayNotes) Look(context.Context, string) (SecondBrainLookView, erro
 	return f.look, f.err
 }
 
-// The ask stays on Today until it is answered, and comes back a week after
-// Not now (Issue 776 FR12, FR13).
-func TestTodaySecondBrain_AskRowUntilAnswered(t *testing.T) {
+// Stored pre-wizard decisions must not put a setup row or re-offer on Today.
+func TestTodaySecondBrain_NoSetupAsk(t *testing.T) {
 	now := time.Date(2026, 11, 4, 9, 0, 0, 0, time.UTC)
 	notConnected := func(ask SecondBrainAskView) SecondBrainView {
 		return SecondBrainView{Status: SecondBrainNotConnected, Ask: ask}
@@ -32,14 +31,12 @@ func TestTodaySecondBrain_AskRowUntilAnswered(t *testing.T) {
 	for name, tc := range map[string]struct {
 		view    SecondBrainView
 		askable bool
-		title   string
 	}{
-		"never shown":          {notConnected(SecondBrainAskView{State: secondbrain.AskPending}), true, "Set up your notes"},
-		"shown, unanswered":    {notConnected(SecondBrainAskView{State: secondbrain.AskShown}), true, "Set up your notes"},
-		"a week after Not now": {notConnected(SecondBrainAskView{State: secondbrain.AskDeferred, OfferAgain: true}), true, "Still want to set up your notes?"},
-		"inside the week":      {notConnected(SecondBrainAskView{State: secondbrain.AskDeferred}), true, ""},
-		"don't ask again":      {notConnected(SecondBrainAskView{State: secondbrain.AskDeclined}), true, ""},
-		"a paused assistant":   {notConnected(SecondBrainAskView{State: secondbrain.AskPending}), false, ""},
+		"never shown":          {notConnected(SecondBrainAskView{State: secondbrain.AskPending}), true},
+		"shown, unanswered":    {notConnected(SecondBrainAskView{State: secondbrain.AskShown}), true},
+		"a week after Not now": {notConnected(SecondBrainAskView{State: secondbrain.AskDeferred, OfferAgain: true}), true},
+		"don't ask again":      {notConnected(SecondBrainAskView{State: secondbrain.AskDeclined}), true},
+		"a paused assistant":   {notConnected(SecondBrainAskView{State: secondbrain.AskPending}), false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := &TodayService{secondBrain: fakeTodayNotes{view: tc.view}}
@@ -47,15 +44,8 @@ func TestTodaySecondBrain_AskRowUntilAnswered(t *testing.T) {
 			if len(working) != 0 || len(done) != 0 {
 				t.Fatalf("working %+v done %+v", working, done)
 			}
-			if tc.title == "" {
-				if len(needs) != 0 {
-					t.Fatalf("needs = %+v, want none", needs)
-				}
-				return
-			}
-			if len(needs) != 1 || needs[0].Kind != "second_brain_ask" || needs[0].Title != tc.title ||
-				needs[0].Route != "/my-notes" || needs[0].ID != "second-brain-ask" {
-				t.Fatalf("needs = %+v", needs)
+			if len(needs) != 0 {
+				t.Fatalf("needs = %+v, want none", needs)
 			}
 		})
 	}

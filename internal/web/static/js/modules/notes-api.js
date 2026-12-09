@@ -1,4 +1,4 @@
-import { newRequestID, secondBrainError } from './personal-assistant-second-brain.js';
+import { newRequestID, secondBrainError } from './notes-setup-views.js';
 
 export const NOTES_ENDPOINT = '/api/personal-assistant/second-brain';
 
@@ -8,6 +8,7 @@ export async function notesRequest(path = '', options = {}) {
   if (!response.ok || !payload) {
     const error = new Error(secondBrainError(payload, 'Ori could not load your notes. Try again.'));
     error.status = response.status;
+    error.payload = payload;
     error.retryAfterSeconds =
       Number(response.headers?.get?.('Retry-After')) || Number(payload?.retry_after_seconds) || 0;
     throw error;

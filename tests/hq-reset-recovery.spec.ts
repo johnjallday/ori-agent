@@ -62,8 +62,7 @@ test('a paused My HQ survives reload and builds only in the confirmed alternate 
   });
   await page.goto('/');
   await openSetup();
-  await page.locator('#personalAssistantHQNotesOptions summary').click();
-  await page.locator('#personalAssistantHQNotesInclude').uncheck();
+  await expect(page.locator('#personalAssistantHQNotes')).toHaveCount(0);
   await page.locator('#personalAssistantHQTime').fill('07:45');
   await page.locator('#personalAssistantHQBuild').click();
   const status = page.locator('[data-creation-map-status]');

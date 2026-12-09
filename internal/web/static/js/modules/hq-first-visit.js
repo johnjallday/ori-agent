@@ -141,7 +141,12 @@ export function hqGreetingView({
     if (RUNNING_WORDS.has(card.stateWord)) running.push(card.label);
   }
   for (const card of Array.isArray(folded) ? folded : []) off.push(card.label);
-  return { show: true, running, off, steps: view.steps };
+  return {
+    show: true,
+    running,
+    off,
+    steps: view.steps.filter(step => step.title !== L.firstNotesSetupTitle)
+  };
 }
 
 export function firstVisitView({

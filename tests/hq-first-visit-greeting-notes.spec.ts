@@ -49,5 +49,6 @@ test('one welcome outside the drawer; Notes keeps its own invitation', async ({
   await expect(page.locator('#personalAssistantPanel')).toBeVisible();
   await expect(page.locator('#personalAssistantHQGreeting')).toBeHidden();
   await expect(chooser).toHaveCount(0);
-  await expect(page.locator('#personalAssistantSecondBrain')).toBeVisible();
+  await expect(page.locator('#personalAssistantSecondBrain')).toBeHidden();
+  expect(prompted).toBe(0);
 });
