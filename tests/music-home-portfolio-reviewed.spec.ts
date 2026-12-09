@@ -35,6 +35,33 @@ async function json(response: Awaited<ReturnType<APIRequestContext['get']>>) {
   return JSON.parse(text);
 }
 
+// No new review queue starts in the song list (songs-on-the-map: the one
+// review takes the ticked songs). A queue saved before can still be resumed or
+// discarded, so these steps save one through its unchanged endpoint, as an
+// older Ori did, then resume it from the list.
+async function resumeSavedQueue(
+  page: Page,
+  request: APIRequestContext,
+  base: string,
+  homePage: string,
+  names: string[]
+) {
+  const listed = await json(await request.get(`${base}/projects?page_size=50`));
+  const ids = names.map(
+    name => listed.rows.find((row: { name: string; id: string }) => row.name === name)?.id
+  );
+  expect(ids.every(Boolean), `queue songs ${names.join(', ')}`).toBe(true);
+  await json(
+    await request.post(`${base}/queue`, {
+      data: { ids, request_key: `spec-queue-${names.join('-')}-${Date.now()}` },
+      headers: { 'X-Requested-With': 'XMLHttpRequest' }
+    })
+  );
+  await page.reload();
+  const list = await openSongs(page, homePage);
+  await list.locator('#projectLibraryQueueResume').click();
+}
+
 async function shot(page: Page, name: string) {
   mkdirSync(evidenceDir, { recursive: true });
   await page.screenshot({ path: join(evidenceDir, `${name}.png`) });
@@ -225,7 +252,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
   // With the provider not installed there is no one-card plan yet (no Home
   // template to plan from), so the card's own button is the step-by-step path:
   // it reviews the provider release, then opens the Home creator.
-  await offerCard.getByRole('button', { name: 'Yes, set up Music Production Home' }).click();
+  await offerCard.getByRole('button', { name: 'Yes, set up Music Production Base' }).click();
   await expect
     .poll(() => disclosures.join('\n'), { timeout: 30_000 })
     .toContain('Reviewed source: https://github.com/johnjallday/music-project-management#sha=');
@@ -1068,10 +1095,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     // optional same-tab creator retry; clearing it must not lose the next
     // song after a skip. Each song still needs its own review/confirmation.
     // The selection and the setup queue are in the Songs dialog (home-songs-list).
-    await openSongs(page, homePage);
-    await list.getByRole('checkbox', { name: 'Select Album-1', exact: true }).check();
-    await list.getByRole('checkbox', { name: 'Select Album-2', exact: true }).check();
-    await list.locator('#projectLibraryQueueStart').click();
+    await resumeSavedQueue(page, request, base, homePage, ['Album-1', 'Album-2']);
     const firstInQueue = page.getByRole('dialog', { name: 'Song 1 of 2 · Album-1' });
     await expect(firstInQueue).toContainText('Skipping creates nothing');
     await firstInQueue.getByRole('button', { name: 'Skip this song' }).click();
@@ -1196,7 +1220,8 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     await openSongs(page, homePage);
     await expect(list.locator('#projectLibraryQueueResume')).toBeVisible();
     await list.locator('#projectLibraryQueueResume').click();
-    await expect(list.locator('#projectLibraryQueueStatus')).toContainText('Choose at least two');
+    // A finished saved queue is gone, and nothing offers to start another.
+    await expect(list.locator('#projectLibraryQueueActions')).toBeHidden();
     const firstOutcome = await json(await request.get(`${base}/queue`));
     expect(firstOutcome.queue).toBeUndefined();
     expect(firstOutcome.recent[0]).toMatchObject({
@@ -1804,10 +1829,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
     // second Skip rather than silently deleting the remaining queue order.
     // The selection and the queue are in the Songs dialog (home-songs-list).
     const songsPanel = list.locator('#projectLibraryPanel');
-    await openSongs(page, homePage);
-    await list.getByRole('checkbox', { name: 'Select Album-1', exact: true }).check();
-    await list.getByRole('checkbox', { name: 'Select Album-4', exact: true }).check();
-    await list.locator('#projectLibraryQueueStart').click();
+    await resumeSavedQueue(page, request, base, homePage, ['Album-1', 'Album-4']);
     const revokedQueue = page.getByRole('dialog', { name: 'Song 1 of 2 · Album-1' });
     await expect(revokedQueue).toContainText('Project setup is unavailable');
     await expect(revokedQueue.getByRole('button', { name: 'Review this song' })).toHaveCount(0);
@@ -1882,9 +1904,7 @@ test('the reviewed release resolves a real portfolio offer, then separate review
 
     // A provider loss cannot authorize new setup/skip, but the owner must
     // still be able to discard *only* the pending Home navigation metadata.
-    await list.getByRole('checkbox', { name: 'Select Album-0', exact: true }).check();
-    await list.getByRole('checkbox', { name: 'Select Album-1', exact: true }).check();
-    await list.locator('#projectLibraryQueueStart').click();
+    await resumeSavedQueue(page, request, base, homePage, ['Album-0', 'Album-1']);
     await page
       .getByRole('dialog', { name: 'Song 1 of 2 · Album-0' })
       .getByRole('button', { name: 'Pause queue' })

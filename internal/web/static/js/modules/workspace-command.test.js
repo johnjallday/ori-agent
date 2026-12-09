@@ -10117,11 +10117,11 @@ test('a populated map keeps its mount key on a count-only change and shows only 
   c.libraryEmptyState = { shelf: 6, toSetUp: 4 };
   const rows = c.detachmentSnapshot().workspaces;
   const before = c.detachmentMountKey(rows);
-  assert.match(c.renderDetachmentToolbar(), /<b>1<\/b> to set up/);
+  assert.match(c.renderDetachmentToolbar(), /<b>1<\/b> to put on the map/);
   c.libraryEmptyState.toSetUp = 3;
   c.homeMapFolders.remainder = 0;
   assert.equal(c.detachmentMountKey(rows), before);
-  assert.doesNotMatch(c.renderDetachmentToolbar(), /to set up · Set up projects/);
+  assert.doesNotMatch(c.renderDetachmentToolbar(), /to put on the map · Put on the map/);
   c.page.membersPanel.readFailed = true;
   assert.doesNotMatch(c.renderDetachmentToolbar(), /data-cmd-frame-folder/);
 });
@@ -10151,10 +10151,10 @@ test('a Home with members sets up its shelf projects from its own map', () => {
   // Nothing waiting on the shelf: an empty slot, but the menu still offers it.
   let toolbar = c.renderDetachmentToolbar();
   assert.match(toolbar, /data-cmd-setup-projects-slot><\/span>/);
-  assert.match(toolbar, /data-cmd-setup-projects>Set up projects from the shelf…/);
+  assert.match(toolbar, /data-cmd-setup-projects>Put projects on the map…/);
   c.libraryEmptyState = { shelf: 6, toSetUp: 4 };
   toolbar = c.renderDetachmentToolbar();
-  assert.match(toolbar, /<b>4<\/b> to set up · Set up projects…/);
+  assert.match(toolbar, /<b>4<\/b> to put on the map · Put on the map…/);
 
   // The count arriving later fills the slot in place.
   const slot = { innerHTML: '' };
@@ -10163,7 +10163,7 @@ test('a Home with members sets up its shelf projects from its own map', () => {
   };
   c.libraryEmptyState = { shelf: 6, toSetUp: 2 };
   c.syncSetupProjectsChip();
-  assert.match(slot.innerHTML, /<b>2<\/b> to set up/);
+  assert.match(slot.innerHTML, /<b>2<\/b> to put on the map/);
   c.libraryEmptyState = null;
   c.syncSetupProjectsChip();
   assert.equal(slot.innerHTML, '');

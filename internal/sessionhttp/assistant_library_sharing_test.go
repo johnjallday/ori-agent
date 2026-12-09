@@ -121,6 +121,35 @@ func TestLibrarySharing_FirstApprovalDefersHiringToSelectedWorkspaces(t *testing
 	}
 }
 
+// The review of a Base never asked about its assistant names who the first song
+// would hire, before anything is granted, and that is who is hired.
+func TestLibrarySharing_FirstApprovalPreviewNamesTheHire(t *testing.T) {
+	f := newStaffingFixture(t, "previous")
+	_, plan := f.read(t, "/staffing", f.handler.GetAssistantLibraryStaffing, "")
+	name, _ := plan["agent_name"].(string)
+	if plan["can_review_sharing"] != true || name == "" {
+		t.Fatalf("a first-time review must name the hire: %v", plan)
+	}
+	if consent, _ := f.staffs.Consents().Read(openHomeID); consent != nil || len(f.sharedAgents()) != 0 {
+		t.Fatal("reading the plan granted or hired something")
+	}
+	body := `{"request_id":"first","enabled":true,"first_approval":true,"team_digest":"` + openDigest + `"}`
+	if code, payload := f.post(t, "/sharing", body, f.handler.SetAssistantLibrarySharing); code != http.StatusOK || sharingState(payload) != sharingOn {
+		t.Fatalf("first approval = %d %v", code, payload)
+	}
+	if _, after := f.read(t, "/staffing", f.handler.GetAssistantLibraryStaffing, ""); after["plan"] != staffingCreate || after["agent_name"] != name {
+		t.Fatalf("after the approval the plan must create %q: %v", name, after)
+	}
+	f.connect(t, "two")
+	code, payload := f.finish(t, openHomeID, "two", finishBody("first-two"))
+	if code != http.StatusOK || staffingState(payload) != openStaffingAdded {
+		t.Fatalf("first song = %d %v", code, payload)
+	}
+	if agents := f.sharedAgents(); len(agents) != 1 || agents[0] != name {
+		t.Fatalf("hired %v, the review named %q", agents, name)
+	}
+}
+
 // D6: a plugin update changes the team. Open stops once and points at the
 // Home; the review renews the consent with the same assistant; songs already
 // open keep what they have.

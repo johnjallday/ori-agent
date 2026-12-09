@@ -12,24 +12,48 @@ const musicHome = {
   declaration: { id: 'music-producer-assistant' }
 };
 
-test('the line counts the songs on the map and names what its button reviews', () => {
+test('the line counts the songs on the map and its one button says "Put on the map"', () => {
   assert.deepEqual(setupLineView({ kept: 8, linked: 1 }), {
     visible: true,
     text: '1 of 8 on the map.',
-    button: 'Set up song workspaces'
+    button: 'Put all on the map',
+    disabled: false
   });
+  // "N of M on the map." stays word for word: the plugin's page prints it too.
   assert.equal(setupLineView({ kept: 8, linked: 0 }).text, '0 of 8 on the map.');
+  // Ticked songs are the ones taken.
+  assert.equal(
+    setupLineView({ kept: 8, linked: 0, selected: 3, ticked: 3 }).button,
+    'Put 3 on the map'
+  );
+  // Ticks that the review cannot take leave nothing to press.
+  assert.deepEqual(setupLineView({ kept: 8, linked: 2, selected: 2, ticked: 0 }), {
+    visible: true,
+    text: '2 of 8 on the map.',
+    button: 'Put 0 on the map',
+    disabled: true
+  });
+  // Only songs no app on the Base opens are left (the summary's whole-shelf
+  // count says none can go): the button reviews assistants, never a dead end.
+  assert.equal(
+    setupLineView({ kept: 8, linked: 7, toSetUp: 0 }).button,
+    'Review workspace assistants'
+  );
+  assert.equal(setupLineView({ kept: 8, linked: 7, toSetUp: 1 }).button, 'Put all on the map');
+  assert.equal(setupLineView({ kept: 8, linked: 7 }).button, 'Put all on the map');
   // Every song has a workspace: what is left to review is their assistants.
   assert.deepEqual(setupLineView({ kept: 8, linked: 8 }), {
     visible: true,
     text: 'All 8 on the map.',
-    button: 'Review workspace assistants'
+    button: 'Review workspace assistants',
+    disabled: false
   });
   // A read-only Home keeps the count and offers nothing to press.
   assert.deepEqual(setupLineView({ kept: 8, linked: 1, readOnly: true }), {
     visible: true,
     text: '1 of 8 on the map.',
-    button: ''
+    button: '',
+    disabled: false
   });
 });
 
@@ -90,8 +114,29 @@ test('a music Home’s dialog reads how many songs have a workspace and draws th
   assert.deepEqual(asked, ['/projects?connection=connected&page_size=1']);
   assert.equal(elements.projectLibrarySetupLine.hidden, false);
   assert.equal(elements.projectLibrarySetupLineText.textContent, '1 of 8 on the map.');
-  assert.equal(elements.projectLibrarySetupStart.textContent, 'Set up song workspaces');
+  assert.equal(elements.projectLibrarySetupStart.textContent, 'Put all on the map');
   assert.equal(elements.projectLibrarySetupStart.hidden, false);
+});
+
+test('ticking songs makes the one button take them, and a song no app opens is not counted', async t => {
+  const { panel, elements } = dialogPanel(t);
+  await panel.loadLinkedCount();
+  panel.projectApp = { name: 'REAPER', format: 'reaper' };
+  const rows = [
+    { id: 'a', name: 'Album-1', connection: 'catalog_only', format: 'reaper' },
+    { id: 'b', name: 'Album-2', connection: 'catalog_only', format: 'reaper' },
+    { id: 'c', name: 'Logic Sketch', connection: 'catalog_only', format: 'logic' },
+    { id: 'd', name: 'On the map', connection: 'connected', format: 'reaper' }
+  ];
+  for (const row of rows) {
+    panel.selectedProjects.add(row.id);
+    panel.selectedRows.set(row.id, row);
+  }
+  panel.renderSetupLine();
+  assert.equal(elements.projectLibrarySetupStart.textContent, 'Put 2 on the map');
+  assert.equal(elements.projectLibrarySetupStart.disabled, false);
+  // The review gets every ticked song not on the map; it names the one it leaves out.
+  assert.deepEqual(panel.queueIds(), ['a', 'b', 'c']);
 });
 
 test('the line steps aside with the list, and a read-only Home has no button', async t => {

@@ -29,8 +29,9 @@
          declared tags. The round is a view of this dialog, drawn below. -->
     <p id="projectLibraryTagsLine" class="project-library-reading-line" hidden><span id="projectLibraryTagsLineText" role="status"></span> <button id="projectLibraryTagsStart" class="modern-btn modern-btn-secondary modern-btn-sm" type="button">Add tags</button></p>
     <!-- How many of the Home's songs have a workspace on the Map, with the
-         one button that reviews setting up the rest together. This is the
-         Home's only list of songs: there is no second page of them. -->
+         one button that opens the review putting them there: "Put all on the
+         map", or "Put N on the map" while N are ticked (songs-on-the-map).
+         This is the Home's only list of songs: there is no second page. -->
     <p id="projectLibrarySetupLine" class="project-library-reading-line" hidden><span id="projectLibrarySetupLineText" role="status"></span> <button id="projectLibrarySetupStart" class="modern-btn modern-btn-secondary modern-btn-sm" type="button" hidden></button></p>
     <section id="projectLibraryTagRound" class="project-library-tag-round" aria-labelledby="projectLibraryTagRoundTitle" hidden></section>
     <!-- The picture of a linked folder after its folders follow the list's
@@ -79,10 +80,10 @@
         <div class="project-library-applied"><span id="projectLibraryApplied" role="status"></span><button id="projectLibraryClear" type="button" class="modern-btn modern-btn-secondary" hidden>Clear filters</button></div>
       </form>
       <div class="project-library-selection-tools"><button id="projectLibrarySelectAll" class="modern-btn modern-btn-secondary" type="button" disabled>Select loaded projects</button><span id="projectLibrarySelectionNotice" role="status"></span></div>
-      <div id="projectLibraryQueueActions" class="project-library-queue" role="group" aria-label="Selected project setup queue" hidden>
-        <span id="projectLibraryQueueStatus" role="status" aria-live="polite">Choose catalog-only projects to review one at a time.</span>
-        <button id="projectLibraryConnectAll" class="modern-btn modern-btn-secondary" type="button" disabled>Connect all selected</button>
-        <button id="projectLibraryQueueStart" class="modern-btn modern-btn-secondary" type="button" disabled>Review selected projects</button>
+      <!-- Only a review queue saved before songs-on-the-map: it can be
+           resumed or discarded until it is gone. No new one starts. -->
+      <div id="projectLibraryQueueActions" class="project-library-queue" role="group" aria-label="Saved review queue" hidden>
+        <span id="projectLibraryQueueStatus" role="status" aria-live="polite"></span>
         <button id="projectLibraryQueueResume" class="modern-btn modern-btn-secondary" type="button" hidden>Resume review queue</button>
         <button id="projectLibraryQueueDiscard" class="modern-btn modern-btn-secondary" type="button" hidden>Discard queue</button>
       </div>

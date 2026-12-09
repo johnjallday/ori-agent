@@ -81,8 +81,8 @@ export function libraryBadgeView(summary, homeName = 'Base', now = Date.now()) {
     spoken.push(`last scanned ${age}`);
   }
   if (ready) {
-    text.push(`${ready} to set up`);
-    spoken.push(`${ready} ${ready === 1 ? 'project' : 'projects'} to set up`);
+    text.push(`${ready} to put on the map`);
+    spoken.push(`${ready} ${ready === 1 ? 'project' : 'projects'} to put on the map`);
   }
   if (review) {
     text.push(`${review} to review`);

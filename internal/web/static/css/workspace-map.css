@@ -4827,6 +4827,356 @@
   }
 }
 
+/* ---------- The review's picture of the Map (map-group-choice.js) ----------
+   The Base as a district, each chosen group a district inside it, each song a
+   building drawn as the Map draws a tile. Decorative: the line under it says
+   the same in words. */
+.ws-map-library-picture-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  justify-self: start;
+  padding: 2px;
+  border: 1px solid var(--ws-line-bright);
+  border-radius: 10px;
+}
+.ws-map-library-picture-seg-option {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ws-ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ws-map-library-picture-seg-option[aria-pressed="true"] {
+  background: rgba(var(--ws-sheet-accent), 0.28);
+  color: var(--ws-ink);
+  box-shadow: inset 0 0 0 1px rgba(var(--ws-sheet-accent), 0.7);
+}
+.ws-map-library-picture-seg-option:focus-visible,
+.ws-map-library-picture-switch input:focus-visible,
+.ws-map-library-sheet-mate input:focus-visible {
+  outline: 2px solid rgb(var(--ws-sheet-accent));
+  outline-offset: 2px;
+}
+.ws-map-library-picture {
+  padding: 16px 10px 10px;
+  border: 1px solid var(--ws-line);
+  border-radius: 10px;
+  background-color: var(--ws-bg, var(--ws-panel-2));
+  background-image:
+    linear-gradient(rgba(127, 127, 127, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(127, 127, 127, 0.07) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+.ws-map-library-picture-district {
+  --ws-district: var(--ws-sheet-accent);
+  position: relative;
+  display: grid;
+  gap: 10px;
+  padding: 16px 8px 8px;
+  border: 1.4px dashed rgba(var(--ws-district), 0.55);
+  border-radius: 12px;
+  background: rgba(var(--ws-district), 0.06);
+}
+.ws-map-library-picture-district.is-group {
+  margin-top: 6px;
+}
+.ws-map-library-picture-district.is-tone-0 {
+  --ws-district: 110, 160, 220;
+}
+.ws-map-library-picture-district.is-tone-1 {
+  --ws-district: 190, 140, 215;
+}
+.ws-map-library-picture-district.is-tone-2 {
+  --ws-district: 217, 170, 90;
+}
+.ws-map-library-picture-district.is-tone-3 {
+  --ws-district: 120, 200, 200;
+}
+.ws-map-library-picture-tag {
+  position: absolute;
+  top: -9px;
+  left: 10px;
+  display: inline-flex;
+  gap: 6px;
+  max-width: calc(100% - 20px);
+  padding: 0 6px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--ws-bg, var(--ws-panel-2));
+  color: rgb(var(--ws-district));
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 18px;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.ws-map-library-picture-tag span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ws-map-library-picture-tag em {
+  flex: 0 0 auto;
+  font-style: normal;
+  font-weight: 500;
+  color: var(--ws-ink-dim);
+}
+.ws-map-library-picture-crew {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+}
+.ws-map-library-picture-face {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  overflow: hidden;
+  border-radius: 8px;
+}
+.ws-map-library-picture-face:empty {
+  display: none;
+}
+.ws-map-library-picture-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 4px;
+}
+.ws-map-library-picture-tile {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  width: 66px;
+}
+.ws-map-library-picture-bld svg {
+  display: block;
+  width: 40px;
+  height: 34px;
+}
+.ws-map-library-picture-bld .is-top {
+  fill: rgba(var(--ws-district), 0.85);
+}
+.ws-map-library-picture-bld .is-left {
+  fill: rgba(var(--ws-district), 0.38);
+}
+.ws-map-library-picture-bld .is-right {
+  fill: rgba(var(--ws-district), 0.55);
+}
+.ws-map-library-picture-bld .is-edge {
+  fill: none;
+  stroke: var(--ws-bg, #0c0d10);
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+}
+.ws-map-library-picture-mate {
+  position: absolute;
+  top: -4px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  overflow: hidden;
+  border-radius: 999px;
+}
+.ws-map-library-picture-mate:empty {
+  display: none;
+}
+.ws-map-library-picture-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  color: var(--ws-ink);
+}
+.ws-map-library-picture-more {
+  align-self: center;
+  padding: 0 6px;
+  font-size: 11px;
+  color: var(--ws-ink-dim);
+}
+.ws-map-library-picture-folder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.ws-map-library-picture-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.ws-map-library-picture-other {
+  max-width: 100%;
+  min-width: 0;
+  min-height: 32px;
+  padding: 2px 8px;
+  border: 1px solid var(--ws-line-bright);
+  border-radius: 6px;
+  background: var(--ws-panel-2);
+  color: var(--ws-ink);
+  font: inherit;
+  font-size: 11px;
+}
+/* A switch drawn from a checkbox: the label is the touch target. */
+.ws-map-library-picture-switch input,
+.ws-map-library-sheet-mate input[role="switch"] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 20px;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  border-radius: 999px;
+  background: var(--ws-line-bright);
+  cursor: pointer;
+}
+.ws-map-library-picture-switch input::after,
+.ws-map-library-sheet-mate input[role="switch"]::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--ws-ink-dim);
+  transition: left 0.12s ease;
+}
+.ws-map-library-picture-switch input:checked,
+.ws-map-library-sheet-mate input[role="switch"]:checked {
+  background: rgba(var(--ws-sheet-accent), 0.8);
+}
+.ws-map-library-picture-switch input:checked::after,
+.ws-map-library-sheet-mate input[role="switch"]:checked::after {
+  left: 19px;
+  background: #fff;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ws-map-library-picture-switch input::after,
+  .ws-map-library-sheet-mate input[role="switch"]::after {
+    transition: none;
+  }
+}
+/* The assistant row: the face, what joins or is hired, and its switch. */
+.ws-map-library-sheet-mate {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--ws-line);
+  border-radius: 10px;
+  background: var(--ws-panel-2);
+}
+.ws-map-library-sheet-mate-row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.ws-map-library-sheet-mate-row:not(:has(.ws-map-library-sheet-mate-face)) {
+  grid-template-columns: 1fr auto;
+}
+.ws-map-library-sheet-mate-face {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 10px;
+}
+/* The assistant's avatar fills each face slot (agent-avatar.css sizes it by
+   --aa-size; its smallest named size is far larger than these slots). */
+.ws-map-library-sheet-mate-face > .agent-avatar {
+  --aa-size: 40px;
+  border-radius: 10px;
+}
+.ws-map-library-picture-face > .agent-avatar {
+  --aa-size: 28px;
+  border-radius: 8px;
+}
+.ws-map-library-picture-mate > .agent-avatar {
+  --aa-size: 20px;
+  border-radius: 999px;
+}
+/* The repair step names who joins or is hired, with no switch. */
+.ws-map-library-sheet-mate-row:not(:has(input)) {
+  grid-template-columns: auto 1fr;
+  cursor: default;
+}
+/* No avatar renderer on the page: the name's first letter. */
+.ws-map-library-sheet-mate-face.is-initial,
+.ws-map-library-picture-face.is-initial {
+  background: rgba(var(--ws-sheet-accent), 0.22);
+  color: var(--ws-ink);
+  font-size: 15px;
+  font-weight: 700;
+}
+.ws-map-library-sheet-mate.is-off .ws-map-library-sheet-mate-face {
+  opacity: 0.4;
+}
+.ws-map-library-sheet-mate-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.ws-map-library-sheet-mate-text strong {
+  font-size: 13px;
+  color: var(--ws-ink);
+}
+.ws-map-library-sheet-mate-text small {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--ws-ink-dim);
+}
+.ws-map-library-sheet-advice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-top: 10px;
+}
+.ws-map-library-sheet-advice button.ws-map-library-sheet-link,
+.ws-map-library-sheet-footer button.ws-map-library-sheet-link {
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.ws-map-library-sheet-footer button.ws-map-library-sheet-link {
+  margin-left: auto;
+}
+.ws-map-library-sheet-hint.is-left-out,
+.ws-map-library-sheet-hint.is-count {
+  margin-top: 10px;
+}
+.ws-map-library-sheet-files {
+  margin-top: 10px;
+  font-size: 11px;
+}
+.ws-map-library-sheet-files summary {
+  min-height: 32px;
+  color: var(--ws-ink-dim);
+  cursor: pointer;
+}
+
 /* A tile a folder agent is working on (visual-hire FR18, FR19): a steady soft
    outline always, and a slow glow in the same colour only when motion is
    allowed. An outline and a glow, never a size change, so neighbouring tiles do

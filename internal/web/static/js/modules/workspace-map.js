@@ -1296,10 +1296,10 @@
       (shelf === 1 ? ' project' : ' projects') +
       ' on the shelf · <b>' +
       count +
-      '</b> to set up</span>' +
+      '</b> to put on the map</span>' +
       '<button type="button" class="ws-map-scoped-setup" data-setup-projects="' +
       escapeHtml(groupId) +
-      '">Set up projects…</button></p>'
+      '">Put on the map…</button></p>'
     );
   }
 
@@ -5971,7 +5971,7 @@
     var badge = libraryBadges[groupId];
     if (badge && badge.count > 0) {
       items.push({
-        label: 'Set up ' + badge.count + (badge.count === 1 ? ' project…' : ' projects…'),
+        label: 'Put ' + badge.count + ' on the map…',
         action: 'setup-projects',
         disabled: readOnly
       });

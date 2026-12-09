@@ -175,7 +175,7 @@ test('an empty Home says so in one line linking to the library sheet', () => {
   assert.equal(link.getAttribute('href'), '/workspaces/home/assistant#projectLibraryPanel');
   assert.match(
     container.textContent,
-    /No songs are linked yet\. Set up projects from the map’s library badge\./
+    /No songs are linked yet\. Put projects on the map from the map’s library badge\./
   );
   link.fire('click');
   assert.equal(opened, 1);

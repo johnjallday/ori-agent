@@ -16638,7 +16638,6 @@ export class WorkspaceCommandView {
       entryID,
       homeName: String(this.page?.workspace?.name || '').trim() || 'this Base',
       songSetup,
-      placementFirst: songSetup,
       anchor: element || null,
       beside: beside || element || null,
       tokensFrom: (host && (host.querySelector('.ws-map') || host)) || null,

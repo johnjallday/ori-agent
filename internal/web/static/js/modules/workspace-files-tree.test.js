@@ -86,7 +86,7 @@ test('a song row offers its one action only where the Home offers it today', () 
   assert.equal(songAction(setUp({ meta: { state: 'unavailable' } }), marks).disabled, true);
   assert.deepEqual(songAction(notSetUp(), marks), {
     kind: 'setup',
-    label: 'Set up',
+    label: 'Put on the map',
     entryId: 'e-a'
   });
   assert.equal(songAction(notSetUp(), { ...marks, can_set_up: false }), null);

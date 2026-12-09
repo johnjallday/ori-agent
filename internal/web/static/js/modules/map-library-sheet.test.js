@@ -165,7 +165,7 @@ test('confirmStaffing discloses the assistant and keeps a placement-only choice'
 });
 
 test('progressLine keeps the connection and the assistant apart', () => {
-  assert.equal(progressLine({ status: 'working' }), 'Setting up…');
+  assert.equal(progressLine({ status: 'working' }), 'Putting on the map…');
   assert.equal(
     progressLine({ status: 'done', staffing: { state: 'added' } }),
     'On the map · assistant added'
@@ -296,7 +296,7 @@ test('resultRows keeps connection, assistant and unreached rows apart', () => {
       remaining: []
     }
   });
-  assert.equal(notConnected[0].connection, 'Not set up: it changed');
+  assert.equal(notConnected[0].connection, 'Not put on the map: it changed');
   assert.equal(notConnected[0].recovery.kind, 'retry');
 });
 
@@ -397,11 +397,11 @@ test('a status line ends each sentence once, whatever the server message ends wi
     );
   assert.equal(
     stopped('Library request failed (502)'),
-    '1 project is on the map. Album-1 is on the map, but its REAPER Assistant was not added: Library request failed (502). 1 not reached and left ticked.'
+    '1 project is on the map. Album-1 is on the map, but its REAPER Assistant was not added: Library request failed (502). 1 not reached.'
   );
   assert.equal(
     stopped('Set up a model.'),
-    '1 project is on the map. Album-1 is on the map, but its REAPER Assistant was not added: Set up a model. 1 not reached and left ticked.'
+    '1 project is on the map. Album-1 is on the map, but its REAPER Assistant was not added: Set up a model. 1 not reached.'
   );
   assert.equal(
     summarizeRun(
@@ -473,7 +473,7 @@ test('summarizeRun never calls a connected but unstaffed project fully set up', 
       staffing,
       createPlan
     ),
-    '2 projects are on the map. 1 of 2 has your shared REAPER Assistant. Album-2 is on the map, but its REAPER Assistant was not added: Set up a model. 2 not reached and left ticked.'
+    '2 projects are on the map. 1 of 2 has your shared REAPER Assistant. Album-2 is on the map, but its REAPER Assistant was not added: Set up a model. 2 not reached.'
   );
   assert.equal(
     summarizeRun({ done: [{}], failed: null, remaining: [] }, null, createPlan),

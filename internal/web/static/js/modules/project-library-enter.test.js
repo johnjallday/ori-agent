@@ -5,7 +5,8 @@ import {
   TYPING_PAUSE_MS,
   libraryQuery,
   songRowAction,
-  songRowBlocked
+  songRowBlocked,
+  songRowNote
 } from './project-library.js';
 
 // Type a name and press Enter to open a song (home-songs-list B3, B4, B9).
@@ -25,17 +26,17 @@ const notSetUp = {
   last_observed_availability: 'available'
 };
 
-test('a row offers the Open or Set up its row in Files offers', () => {
+test('a row offers the Open or Put on the map its row in Files offers', () => {
   const writable = { readOnly: false, app };
   assert.deepEqual(songRowAction(setUp, writable), {
     kind: 'open',
     label: 'Open in Studio',
     app: 'Studio'
   });
-  assert.deepEqual(songRowAction(notSetUp, writable), { kind: 'setup', label: 'Set up' });
+  assert.deepEqual(songRowAction(notSetUp, writable), { kind: 'setup', label: 'Put on the map' });
   assert.deepEqual(
     songRowAction({ ...notSetUp, last_observed_availability: 'ambiguous' }, writable),
-    { kind: 'setup', label: 'Set up' },
+    { kind: 'setup', label: 'Put on the map' },
     'a folder with two project files is set up, which asks which one'
   );
   // No button: read-only, no app or another format, a link to review, not found.
@@ -49,6 +50,19 @@ test('a row offers the Open or Set up its row in Files offers', () => {
     songRowAction({ ...notSetUp, last_observed_availability: 'unavailable' }, writable),
     null
   );
+});
+
+test('a song not on the map that no app on the Base opens says so in place of the button', () => {
+  const writable = { readOnly: false, app };
+  const logic = { ...notSetUp, format: 'logic' };
+  assert.equal(songRowAction(logic, writable), null);
+  assert.equal(songRowNote(logic, writable), 'No app on this Base opens it');
+  assert.match(songRowBlocked(logic, writable), /No app on this Base opens .*put on the map/);
+  // Only what the row already carries: no format, no note, the button stays.
+  assert.equal(songRowNote({ ...notSetUp, format: '' }, writable), '');
+  assert.deepEqual(songRowAction({ ...notSetUp, format: '' }, writable).label, 'Put on the map');
+  assert.equal(songRowNote(logic, { readOnly: true, app }), '');
+  assert.equal(songRowNote({ ...setUp, format: 'logic' }, writable), '');
 });
 
 test('a row with no button says why', () => {

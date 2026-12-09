@@ -165,20 +165,21 @@ test('collection → guided catalog → reviewed REAPER install → exact song �
   expect((await json(await request.get(`${base}/roots`))).total_roots).toBe(1);
   await shot(page, 'onb-03-catalog-after-scan');
 
-  // Nothing can be connected together before the integration exists. Say so in a
-  // dialog (not only a line of small text) and offer its review; declining changes
-  // nothing.
-  await shelf.locator('#projectLibrarySelectAll').click();
-  await shelf.locator('#projectLibraryConnectAll').click();
-  const needIntegration = page.getByRole('dialog', {
-    name: 'Install the REAPER integration first?'
+  // Nothing can be put on the map before the integration exists: the one door
+  // (songs-on-the-map) opens the integration's own review first, and closing
+  // it changes nothing. There is no "Connect all selected" any more.
+  await expect(shelf.locator('#projectLibraryConnectAll')).toHaveCount(0);
+  await expect(shelf.locator('#projectLibraryQueueStart')).toHaveCount(0);
+  await shelf.locator('#projectLibrarySetupStart').click();
+  const tools = page.locator('#specialistSetupJourneyModal');
+  await expect(tools.getByRole('button', { name: 'Install', exact: true })).toBeVisible({
+    timeout: 60_000
   });
-  await expect(needIntegration).toBeVisible({ timeout: 60_000 });
-  await expect(needIntegration).toContainText('Album-1: needs the REAPER integration');
-  await shot(page, 'onb-03b-connect-all-needs-integration');
-  await needIntegration.getByRole('button', { name: 'Cancel' }).click();
-  await shelf.locator('#projectLibrarySelectAll').click(); // Clear selection
-  await expect(shelf.locator('#projectLibrarySelectAll')).toHaveText('Select all (6)');
+  await expect(page.locator('[data-library-sheet]')).toHaveCount(0);
+  await shot(page, 'onb-03b-put-on-map-needs-integration');
+  await tools.locator('#specialistSetupJourneyClose').click();
+  await expect(tools).toBeHidden();
+  expect((await json(await request.get(`${base}/projects?connection=connected`))).total).toBe(0);
 
   // ── Honest blockers, per song ────────────────────────────────────────────
   const rows = (await json(await request.get(`${base}/projects`))).rows as {
@@ -370,41 +371,38 @@ test('collection → guided catalog → reviewed REAPER install → exact song �
   );
   await shot(page, 'onb-15-home-after-journey');
 
-  // ── Select all, then connect every song that needs no further choice ─────
+  // ── Put every song that needs no further choice on the map ───────────────
   // The REAPER integration is now installed and Album-1..4 each have one project
   // file. Logic Sketch has no reviewed integration, so it stays out and is named.
-  await expect(finalShelf.locator('#projectLibraryQueueStart')).toBeDisabled();
-  const selectAll = finalShelf.locator('#projectLibrarySelectAll');
-  await expect(selectAll).toHaveText('Select all (5)');
-  await selectAll.click();
-  await expect(selectAll).toHaveText('Clear selection');
-  await expect(finalShelf.locator('#projectLibraryQueueStatus')).toContainText('5 selected');
-  await shot(page, 'onb-16-select-all');
-  const connectAll = finalShelf.locator('#projectLibraryConnectAll');
-  await expect(connectAll).toBeEnabled();
-  await connectAll.click();
-  const batch = page.getByRole('dialog', { name: 'Connect 4 songs?' });
-  await expect(batch).toBeVisible({ timeout: 60_000 });
+  // Nothing ticked: the one review takes every song not on the map yet.
+  const putAll = finalShelf.locator('#projectLibrarySetupStart');
+  await expect(putAll).toHaveText('Put all on the map');
+  await putAll.click();
+  const batch = page.locator('[data-library-sheet]');
+  await expect(batch).toContainText('Put 4 songs on the map', { timeout: 60_000 });
+  await batch.locator('summary').filter({ hasText: 'project files' }).click();
   for (const name of ['Album-1', 'Album-2', 'Album-3', 'Album-4']) {
     await expect(batch).toContainText(`${name} — Song.rpp`);
   }
-  await expect(batch).toContainText('Logic Sketch');
-  await expect(batch).toContainText('Not included');
-  // Nothing is reviewed on the server, let alone created, before the agreement.
+  await expect(batch).toContainText('Not included: Logic Sketch');
+  // Nothing is reviewed on the server, let alone created, before the press.
   expect((await json(await request.get('/api/workspaces'))).folders).toHaveLength(
     workspacesBefore + 1
   );
-  await shot(page, 'onb-17-connect-all-review');
-  await batch.getByRole('button', { name: 'Cancel' }).click();
+  await shot(page, 'onb-17-put-on-map-review');
+  await batch.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect((await json(await request.get('/api/workspaces'))).folders).toHaveLength(
     workspacesBefore + 1
   );
-  await connectAll.click();
-  await page
-    .getByRole('dialog', { name: 'Connect 4 songs?' })
-    .getByRole('button', { name: 'Connect all' })
-    .click();
-  await expect(finalShelf.locator('#projectLibraryStatus')).toContainText('Connected 4 of 4', {
+  await putAll.click();
+  await expect(batch).toContainText('Put 4 songs on the map', { timeout: 60_000 });
+  // Each song directly in the Base, with no assistant: only song workspaces.
+  const flat = batch.getByRole('button', { name: /^All directly in / });
+  if (await flat.count()) await flat.click();
+  const staff = batch.locator('[data-sheet-staff]');
+  if (await staff.count()) await staff.uncheck();
+  await batch.getByRole('button', { name: 'Put 4 on the map', exact: true }).click();
+  await expect(batch.locator('[data-sheet-result].is-complete')).toHaveCount(4, {
     timeout: 120_000
   });
   const connectedNow = (await json(await request.get(`${base}/projects`))).rows
