@@ -94,9 +94,27 @@ func TestDownloadHistoryEvictsOldestAndKeepsNewestReviewOfAFile(t *testing.T) {
 	for i := range ids {
 		ids[i] = fmt.Sprint(i)
 	}
-	h.remember("old", ids)
-	h.remember("new", []string{"0", "new file"})
+	review := func(move string, stayed []string, moved ...string) LinkedMoveRecord {
+		r := LinkedMoveRecord{ID: move, reviewedIDs: map[string]string{}}
+		for _, id := range stayed {
+			r.reviewedIDs[id] = id
+			r.Answer.Outcomes = append(r.Answer.Outcomes, LinkedMoveOutcome{Path: id, Result: "stayed"})
+		}
+		for _, id := range moved {
+			r.reviewedIDs[id] = id
+			r.Answer.Outcomes = append(r.Answer.Outcomes, LinkedMoveOutcome{Path: id, Result: "moved"})
+		}
+		return r
+	}
+	h.remember(review("old", ids))
+	h.remember(review("new", []string{"0", "new file"}))
 	if len(h.Files) != maxReviewedFiles || h.Files[0].Identity != "2" || h.Files[len(h.Files)-2] != (reviewedFile{"0", "new"}) {
 		t.Fatal("did not evict oldest file")
+	}
+	h.remember(review("moved", nil, "0"))
+	for _, f := range h.Files {
+		if f.Identity == "0" {
+			t.Fatal("a moved original is not a reviewed loose file")
+		}
 	}
 }

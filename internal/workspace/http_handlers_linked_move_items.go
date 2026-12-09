@@ -818,7 +818,7 @@ func (h *HTTPHandler) finishMove(plan *linkedMovePlan, record LinkedMoveRecord, 
 	if (answer.Moved > 0 || record.Review) && h.linkedMoves != nil {
 		record.Answer = answer
 		record.Answer.Undo = record.Line()
-		saved, err := h.linkedMoves.update(plan.ref, record.reviewedIDs, func(LinkedMoveRecord, bool) (LinkedMoveRecord, bool, error) {
+		saved, err := h.linkedMoves.Update(plan.ref, func(LinkedMoveRecord, bool) (LinkedMoveRecord, bool, error) {
 			return record, true, nil
 		})
 		if err == nil {

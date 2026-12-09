@@ -2610,6 +2610,9 @@ export class WorkspaceFilesView {
             rows.filter(r => moved.has(movePlace(r).path))
           );
         } else if (this.split) this.refreshLinks(first.workspaceId);
+        // A completed Downloads review that moved nothing can replace this
+        // link's Undo record. Read the current line, never offer a stale Undo.
+        else if (answer?.move_id && action.startsWith('folder-proposals/')) void this.readLayout();
         else this.paintTree();
         this.paintUndoLine();
       }

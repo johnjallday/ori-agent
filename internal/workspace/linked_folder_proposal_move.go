@@ -133,6 +133,9 @@ func (h *HTTPHandler) applyDownloads(ctx context.Context, ref DirectoryReference
 	groups := map[suggestedFolder][]linkedMovePlanItem{}
 	var order []suggestedFolder
 	record.Review = parent == "" && h.ownDownloads != nil && h.ownDownloads(ref.Path)
+	if record.Review {
+		record.reviewedIDs = make(map[string]string, len(body.Items))
+	}
 	for _, item := range body.Items {
 		expires, valid := linkedExpiry(item.Selection, time.Now())
 		source, ok := h.checkMoveItem(ref, root, id, item.Path, item.Selection, expires)
@@ -142,7 +145,7 @@ func (h *HTTPHandler) applyDownloads(ctx context.Context, ref DirectoryReference
 				identity = source.downloadID
 			}
 			if identity != "" {
-				record.reviewedIDs = append(record.reviewedIDs, identity)
+				record.reviewedIDs[item.Path] = identity
 			}
 		}
 		if item.Folder.Name == "" {

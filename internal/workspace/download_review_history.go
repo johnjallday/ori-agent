@@ -16,15 +16,18 @@ type downloadHistory struct {
 	Files []reviewedFile `json:"files,omitempty"`
 }
 
-func (history *downloadHistory) remember(move string, ids []string) {
-	seen := make(map[string]bool, len(ids))
-	for _, id := range ids {
+func (history *downloadHistory) remember(record LinkedMoveRecord) {
+	seen := make(map[string]bool, len(record.reviewedIDs))
+	for _, id := range record.reviewedIDs {
 		seen[id] = true
 	}
 	history.Files = slices.DeleteFunc(history.Files, func(f reviewedFile) bool { return seen[f.Identity] })
-	for _, id := range ids {
-		if seen[id] && id != "" {
-			history.Files = append(history.Files, reviewedFile{id, move})
+	// Only originals that stayed are reviewed loose files. A moved original
+	// manually brought back before the next listing is a fresh arrival.
+	for _, outcome := range record.Answer.Outcomes {
+		id := record.reviewedIDs[outcome.Path]
+		if outcome.Result == "stayed" && seen[id] && id != "" {
+			history.Files = append(history.Files, reviewedFile{id, record.ID})
 			delete(seen, id)
 		}
 	}

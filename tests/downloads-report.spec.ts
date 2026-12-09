@@ -70,7 +70,7 @@ test('the Downloads report opens Files on the current review', async ({ page }) 
     route.fulfill({ json: { completed: true, skipped: true, needs_onboarding: false } })
   );
   await page.setViewportSize({ width: 820, height: 850 });
-  await page.goto(`/workspaces/${folder.folder_slug}?mode=files`);
+  await page.goto(`/workspaces/${folder.folder_slug}?mode=map`);
   const files = page.locator('#workspace-files-view');
   const openReport = async () => {
     await files
@@ -83,7 +83,8 @@ test('the Downloads report opens Files on the current review', async ({ page }) 
   page.on('request', r => {
     if (r.method() === 'POST' && r.url().endsWith('/suggest-folders')) suggestions++;
   });
-  await openReport();
+  const building = page.locator(`[data-cmd-hq-station="folder:${directory.id}"]`).first();
+  await building.click();
   const report = page.locator('dialog.linked-look-report');
   await expect(report).toContainText('11 loose files');
   await expect(report).toContainText('and 5 more');
@@ -98,6 +99,7 @@ test('the Downloads report opens Files on the current review', async ({ page }) 
   await expect
     .poll(async () => (await (await page.request.get(links)).json()).folder_agents[0].state)
     .toBe('kept');
+  await page.locator('[data-cmd-view-mode="files"]').first().click();
   await openReport();
   await report.getByRole('button', { name: 'Choose a folder…' }).press('Enter');
   await page

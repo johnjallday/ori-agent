@@ -116,7 +116,7 @@ type LinkedMoveRecord struct {
 	Answer          LinkedMoveAnswer   `json:"answer"`
 	UndoClaimedAt   *time.Time         `json:"undo_claimed_at,omitempty"`
 	Review          bool               `json:"download_review,omitempty"` // a root-level review of the person's Downloads
-	reviewedIDs     []string           // collected for one atomic finish, never serialized here
+	reviewedIDs     map[string]string  // collected for one atomic finish, never serialized here
 	UndoCompletedAt *time.Time         `json:"undo_completed_at,omitempty"`
 	Undo            *LinkedUndoAnswer  `json:"undo,omitempty"`
 }
@@ -255,10 +255,6 @@ func (s *LinkedMoveStore) Get(ref DirectoryReference) (LinkedMoveRecord, bool, e
 // (zero and false when there is none, or it belonged to an earlier link) and
 // returns the record to keep; returning keep=false drops it.
 func (s *LinkedMoveStore) Update(ref DirectoryReference, fn func(record LinkedMoveRecord, found bool) (LinkedMoveRecord, bool, error)) (LinkedMoveRecord, error) {
-	return s.update(ref, nil, fn)
-}
-
-func (s *LinkedMoveStore) update(ref DirectoryReference, reviewed []string, fn func(record LinkedMoveRecord, found bool) (LinkedMoveRecord, bool, error)) (LinkedMoveRecord, error) {
 	if s == nil {
 		return LinkedMoveRecord{}, errors.New("move records are unavailable")
 	}
@@ -284,7 +280,7 @@ func (s *LinkedMoveStore) update(ref DirectoryReference, reviewed []string, fn f
 		history := doc.Reviews[key]
 		switch {
 		case next.Review && next.Answer.MoveID != "" && (current.ID != next.ID || current.Answer.MoveID == ""):
-			history.remember(next.ID, reviewed)
+			history.remember(next)
 			if doc.Reviews == nil {
 				doc.Reviews = map[string]downloadHistory{}
 			}
