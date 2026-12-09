@@ -8,6 +8,7 @@ export async function notesRequest(path = '', options = {}) {
   if (!response.ok || !payload) {
     const error = new Error(secondBrainError(payload, 'Ori could not load your notes. Try again.'));
     error.status = response.status;
+    error.payload = payload;
     error.retryAfterSeconds =
       Number(response.headers?.get?.('Retry-After')) || Number(payload?.retry_after_seconds) || 0;
     throw error;

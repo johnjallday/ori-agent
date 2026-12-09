@@ -1,0 +1,104 @@
+/* A notebook spread. Only the paper scrolls; the index and actions stay put. */
+.notes-wizard[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(42rem, calc(100% - 1rem));
+  max-height: min(90dvh, 54rem);
+  border: 1px solid var(--border-color);
+  border-radius: 1rem;
+  padding: 0;
+  background: var(--bg-primary, var(--bs-body-bg));
+  color: var(--text-primary, var(--bs-body-color));
+  box-shadow: 0 1rem 5rem #0005;
+  overflow: hidden;
+}
+.notes-wizard::backdrop {
+  background: #171a20aa;
+}
+.notes-wizard > header,
+.notes-wizard > footer,
+.notes-wizard > ol {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.75rem 1.25rem;
+  margin: 0;
+}
+.notes-wizard > header {
+  justify-content: space-between;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+.notes-wizard > footer {
+  justify-content: flex-end;
+  border-top: 1px solid var(--border-color);
+  flex-wrap: wrap;
+}
+.notes-wizard > ol {
+  list-style: none;
+  align-items: stretch;
+  counter-reset: step;
+  font-size: 0.8rem;
+}
+.notes-wizard > ol li {
+  flex: 1;
+  border-top: 2px solid var(--border-color);
+  padding-top: 0.3rem;
+}
+.notes-wizard > ol li[aria-current] {
+  border-color: currentColor;
+  font-weight: 700;
+}
+.notes-wizard > section {
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0.75rem 1.25rem;
+  overflow-wrap: anywhere;
+}
+.notes-wizard h2 {
+  font-family: Georgia, serif;
+  font-size: clamp(1.4rem, 3vw, 2rem);
+  line-height: 1.15;
+}
+.notes-wizard h3 {
+  font-size: 1rem;
+}
+.notes-wizard-layout {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+.notes-wizard-layout section {
+  border-inline-start: 2px solid var(--border-color);
+  padding: 0.5rem 0.8rem;
+  background: var(--bg-secondary);
+}
+.notes-wizard-layout dl {
+  margin: 0;
+}
+.notes-wizard-layout dt,
+.notes-wizard-path {
+  font-family: var(--bs-font-monospace, monospace);
+}
+.notes-wizard-layout dd {
+  margin: 0 0 0.6rem;
+  font-size: 0.9rem;
+}
+.notes-wizard-error {
+  color: var(--bs-danger-text-emphasis);
+}
+.notes-wizard-work {
+  list-style: none;
+  padding: 0;
+}
+.notes-wizard-work li {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--border-color);
+}
+@media (max-width: 32rem) {
+  .notes-wizard-layout {
+    grid-template-columns: 1fr;
+  }
+}

@@ -354,14 +354,13 @@ export function secondBrainFolderNameProblem(name) {
   const text = String(name ?? '').trim();
   if (!text) return 'Give the folder a name.';
   if (
-    text.length > 255 ||
+    new TextEncoder().encode(text).length > 255 ||
     text === '.' ||
     text === '..' ||
     text.startsWith('.') ||
     text.endsWith('.') ||
     /[/\\:]/.test(text) ||
-    // eslint-disable-next-line no-control-regex
-    /[\u0000-\u001f\u007f]/.test(text)
+    /\p{Cc}/u.test(text)
   ) {
     return 'Choose a simple folder name, without slashes.';
   }

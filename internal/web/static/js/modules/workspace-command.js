@@ -206,6 +206,7 @@ import {
 // "notes", which names the workspace's own notes section on the map.
 export const NOTES_STATION = 'second-brain';
 import { notesBadge, notesNudge } from './notes-station.js';
+import { openNotesSetup } from './notes-setup-wizard.js';
 import { HQQuickCapture, MY_NOTES_URL } from './hq-quick-capture.js';
 import { HQNoteInventory, NOTE_INVENTORY_TITLE } from './hq-note-inventory.js';
 import {
@@ -9521,8 +9522,8 @@ export class WorkspaceCommandView {
       defaultX: 0.76,
       defaultY: 0.39,
       state: () => this.notesStationState(),
-      action: () => this.openNotesStation(),
-      mapAction: trigger => this.openNoteInventory(trigger),
+      action: trigger => this.openNotesStation(trigger),
+      mapAction: trigger => this.openNotesStation(trigger, true),
       onPanelClosed: () => this._noteInventory?.close()
     };
   }
@@ -9675,9 +9676,31 @@ export class WorkspaceCommandView {
       });
   }
 
-  // A normal navigation entry so Back returns to this HQ view.
-  openNotesStation() {
-    this.navigateTo(MY_NOTES_URL);
+  // A connected building keeps its map inventory or Details notebook door.
+  async openNotesStation(trigger, fromMap = false) {
+    const notes = this.notesState();
+    let view = notes.secondBrain;
+    if (!view && this.isPersonalHQ()) {
+      try {
+        const response = await fetch('/api/personal-assistant/second-brain');
+        if (response.ok) view = (await response.json()).second_brain;
+      } catch {
+        /* My Notes can show the repair or retry. */
+      }
+      if (notes !== this.notesState()) return;
+    }
+    if (view?.status === 'not_connected') {
+      openNotesSetup({
+        known: view,
+        trigger: this.stationOpener(NOTES_STATION, trigger),
+        restoreFocus: () => this.stationOpener(NOTES_STATION),
+        saveIdea: () => {
+          if (this.viewMode !== 'details') this.setCommandViewMode('details', { focus: false });
+          this.focusHQNoteCapture(trigger);
+        }
+      });
+    } else if (fromMap) this.openNoteInventory(trigger);
+    else this.navigateTo(MY_NOTES_URL);
   }
 
   // Returns the active HQ workspace id without trusting a stale page-level
