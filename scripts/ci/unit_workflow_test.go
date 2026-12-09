@@ -206,10 +206,9 @@ func TestUnitWorkflowPreservesLabelsScopeCoverageAndCacheBoundaries(t *testing.T
 	if build.With["key"] != wantKey {
 		t.Fatal("immutable build key cannot refresh each successful source/run attempt")
 	}
-	// Pushes publish and pull requests restore from their base. A PR publishes
-	// only its macOS platform shard, which runs there without the race detector
-	// and so has no push-made archive to restore.
-	const publisher = " && (github.event_name == 'push' || matrix.shard == 'platform')"
+	// Pushes publish; pull requests only restore from their base. A PR's
+	// archives are readable by that PR alone and crowded the quota.
+	const publisher = " && github.event_name == 'push'"
 	for _, pair := range [][2]string{{"Save unit modules", "unit_modules"}, {"Save unit build cache", "unit_build"}} {
 		save := steps[pair[0]]
 		if save.Uses != "actions/cache/save@v4" || save.If != "success() && steps.unit.outcome == 'success' && steps."+pair[1]+".outcome == 'success' && steps."+pair[1]+".outputs.cache-hit != 'true'"+publisher || save.ContinueOnError != true {

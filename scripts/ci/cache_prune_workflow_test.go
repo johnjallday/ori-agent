@@ -32,8 +32,9 @@ func loadCIJobs(t *testing.T) map[string]unitJob {
 // Unit keys are unique per run, so without pruning every run adds archives
 // until GitHub evicts something, which was dev's module cache: every shard
 // then downloaded from the module proxy at once. The pruning job may delete
-// caches, so it is the only job that does, it runs no repository code, and it
-// touches only the unit namespaces on its own ref.
+// caches, so it is the only job that does, it runs only on pushes (the only
+// runs that publish, so no pull request run holds a deleting token), it runs
+// no repository code, and it touches only the unit namespaces on its own ref.
 func TestUnitCachePruneIsTheOnlyDeleterAndRunsNoRepositoryCode(t *testing.T) {
 	jobs := loadCIJobs(t)
 	job, ok := jobs[pruneJob]
@@ -41,7 +42,7 @@ func TestUnitCachePruneIsTheOnlyDeleterAndRunsNoRepositoryCode(t *testing.T) {
 		t.Fatalf("job %s missing", pruneJob)
 	}
 	if job.Name != "Prune superseded unit caches" || job.RunsOn != "ubuntu-24.04" || job.Needs != "test-unit-run" ||
-		job.If != "${{ !cancelled() }}" || job.ContinueOnError != nil {
+		job.If != "${{ github.event_name == 'push' && !cancelled() }}" || job.ContinueOnError != nil {
 		t.Fatalf("prune job identity, dependency or failure handling changed: %#v", job)
 	}
 	if !reflect.DeepEqual(job.Permissions, map[string]string{"actions": "write"}) {
@@ -144,7 +145,7 @@ exit 9
 	env := []string{
 		"PATH=" + bin + ":" + filepath.Dir(jqPath) + ":/usr/bin:/bin",
 		"STUB_LOG=" + logPath, "STUB_CACHES=" + cachesPath, "STUB_REFUSE=31",
-		"GH_TOKEN=token", "GH_REPO=owner/repo", "CACHE_REF=refs/pull/7/merge",
+		"GH_TOKEN=token", "GH_REPO=owner/repo", "CACHE_REF=refs/heads/dev",
 	}
 	out, status := bashCI(t, step.Run, env, step.Shell)
 	if status != 0 {
@@ -172,7 +173,7 @@ exit 9
 	if !strings.Contains(out, "::warning title=Unit cache not pruned::") || !strings.Contains(out, "Deleted superseded") {
 		t.Fatalf("a refused delete must warn and the rest must be reported:\n%s", out)
 	}
-	if args := strings.Join(listArgs, " "); !strings.Contains(args, "--ref refs/pull/7/merge") || !strings.Contains(args, "--key ori-unit-") {
+	if args := strings.Join(listArgs, " "); !strings.Contains(args, "--ref refs/heads/dev") || !strings.Contains(args, "--key ori-unit-") {
 		t.Fatalf("the listing must be scoped to this ref and the unit namespaces: %s", args)
 	}
 }
