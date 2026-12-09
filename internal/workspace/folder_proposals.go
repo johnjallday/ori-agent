@@ -62,9 +62,12 @@ type FolderProposalChat interface {
 
 func (h *HTTPHandler) SetFolderProposalChat(chat FolderProposalChat) { h.proposalChat = chat }
 
+// proposalFolderView is one folder a file can go to. A new folder is made at
+// Move only when the person ticked it in Files; until then its files stay.
 type proposalFolderView struct {
 	Name     string `json:"name"`
 	Existing bool   `json:"existing"`
+	Ticked   bool   `json:"ticked,omitempty"`
 }
 
 type proposalOutcomeFile struct {
@@ -78,14 +81,23 @@ type proposalOutcome struct {
 	Stayed  int                   `json:"stayed"`
 	Message string                `json:"message,omitempty"`
 	Files   []proposalOutcomeFile `json:"files"`
+	// Made names each folder Files made for this move, as the views show it.
+	Made []string `json:"made,omitempty"`
 }
 
 // folderProposalView is what both views read.
 type folderProposalView struct {
-	ID          string               `json:"id"`
-	WorkspaceID string               `json:"workspace_id"`
-	DirID       string               `json:"dir_id"`
-	Source      string               `json:"source"`
+	ID          string `json:"id"`
+	WorkspaceID string `json:"workspace_id"`
+	DirID       string `json:"dir_id"`
+	Source      string `json:"source"`
+	// Place is the folder the suggested folders are in, as the views name it:
+	// the folder the files are in, for suggestions beside them. PlaceDirID and
+	// PlaceAccess name a chosen folder that is another link, and the access
+	// agents have there (the sign Files shows).
+	Place       string               `json:"place"`
+	PlaceDirID  string               `json:"place_dir_id,omitempty"`
+	PlaceAccess string               `json:"place_access,omitempty"`
 	Lead        string               `json:"lead,omitempty"`
 	SessionID   string               `json:"session_id,omitempty"`
 	MessageID   string               `json:"message_id,omitempty"`
@@ -103,15 +115,22 @@ type folderProposalView struct {
 	Rejected    int               `json:"rejected,omitempty"`
 	Late        bool              `json:"late,omitempty"`
 	Instruction string            `json:"instruction,omitempty"`
-	Moves       int               `json:"moves"`
-	Stays       int               `json:"stays"`
-	Outcome     *proposalOutcome  `json:"outcome,omitempty"`
-	ExpiresAt   time.Time         `json:"expires_at"`
+	// Moves counts files going to an existing folder or a ticked new one;
+	// Stays the rest. Unticked counts the new folders that would get files
+	// but are not ticked.
+	Moves     int              `json:"moves"`
+	Stays     int              `json:"stays"`
+	Unticked  int              `json:"unticked"`
+	Outcome   *proposalOutcome `json:"outcome,omitempty"`
+	ExpiresAt time.Time        `json:"expires_at"`
 }
 
 type folderProposalRecord struct {
-	view           folderProposalView
-	ref            DirectoryReference
+	view folderProposalView
+	ref  DirectoryReference
+	// place is the chosen folder when it is another link; nil files beside
+	// the selected files. It never changes after the proposal is made.
+	place          *proposalPlace
 	requestID      string
 	applyRequestID string
 	parent         string
@@ -149,15 +168,32 @@ func (rec *folderProposalRecord) snapshot(now time.Time) folderProposalView {
 	if v.Reasons != nil {
 		v.Reasons = maps.Clone(v.Reasons)
 	}
-	v.Moves, v.Stays = 0, 0
+	v.Moves, v.Stays, v.Unticked = 0, 0, 0
+	unticked := map[string]bool{}
 	for _, c := range v.Choices {
-		if c == "" {
+		switch {
+		case c == "":
 			v.Stays++
-		} else {
+		case v.waitsForTick(c):
+			v.Stays++
+			unticked[c] = true
+		default:
 			v.Moves++
 		}
 	}
+	v.Unticked = len(unticked)
 	return v
+}
+
+// waitsForTick says name is a suggested new folder the person has not ticked:
+// its files stay until they do.
+func (v folderProposalView) waitsForTick(name string) bool {
+	for _, f := range v.Folders {
+		if f.Name == name {
+			return !f.Existing && !f.Ticked
+		}
+	}
+	return false
 }
 
 func (rec *folderProposalRecord) stop() {
@@ -193,17 +229,20 @@ func (h *HTTPHandler) SuggestLinkedFolders(w http.ResponseWriter, r *http.Reques
 		RequestID string               `json:"request_id"`
 		SessionID string               `json:"session_id"`
 		Items     []linkedMoveBodyItem `json:"items"`
+		// PlaceDirID names the chosen folder: another link of the workspace.
+		// Empty, or the Downloads link itself, files beside the files.
+		PlaceDirID string `json:"place_dir_id,omitempty"`
 	}
 	ref, err := h.suggestionRequest(w, r, &body)
 	if err != nil {
 		writeMoveRefusal(w, err)
 		return
 	}
-	if body.RequestID == "" || len(body.RequestID) > 128 || strings.TrimSpace(body.RequestID) != body.RequestID || len(body.SessionID) > 128 {
+	if body.RequestID == "" || len(body.RequestID) > 128 || strings.TrimSpace(body.RequestID) != body.RequestID || len(body.SessionID) > 128 || len(body.PlaceDirID) > 128 {
 		writeMoveRefusal(w, refuse(http.StatusBadRequest, "Name the request."))
 		return
 	}
-	view, err := h.createProposal(r.Context(), ref, body.RequestID, strings.TrimSpace(body.SessionID), body.Items)
+	view, err := h.createProposal(r.Context(), ref, body.RequestID, strings.TrimSpace(body.SessionID), body.PlaceDirID, body.Items)
 	if err != nil {
 		writeMoveRefusal(w, err)
 		return
@@ -211,7 +250,7 @@ func (h *HTTPHandler) SuggestLinkedFolders(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, view)
 }
 
-func (h *HTTPHandler) createProposal(ctx context.Context, ref DirectoryReference, requestID, sessionID string, items []linkedMoveBodyItem) (folderProposalView, error) {
+func (h *HTTPHandler) createProposal(ctx context.Context, ref DirectoryReference, requestID, sessionID, placeDirID string, items []linkedMoveBodyItem) (folderProposalView, error) {
 	now := time.Now()
 	key := ref.WorkspaceID + "\x00" + requestID
 	h.proposals.mu.Lock()
@@ -227,7 +266,7 @@ func (h *HTTPHandler) createProposal(ctx context.Context, ref DirectoryReference
 	}
 	h.proposals.mu.Unlock()
 
-	rec, err := h.draftProposal(ref, items, now)
+	rec, err := h.draftProposal(ref, placeDirID, items, now)
 	if err != nil {
 		return folderProposalView{}, err
 	}
@@ -252,7 +291,7 @@ func (h *HTTPHandler) createProposal(ctx context.Context, ref DirectoryReference
 	h.proposals.mu.Unlock()
 
 	if rec.view.State == proposalAsking {
-		h.postProposal(ctx, rec.view.ID, sessionID, "user", requestText(len(rec.view.Files), ref.Name))
+		h.postProposal(ctx, rec.view.ID, sessionID, "user", requestText(len(rec.view.Files), ref.Name, rec.chosenName()))
 	}
 	h.proposals.mu.Lock()
 	if rec.view.State == proposalAsking {
@@ -265,7 +304,7 @@ func (h *HTTPHandler) createProposal(ctx context.Context, ref DirectoryReference
 
 // draftProposal checks the selection the way Files' moves do and lists the
 // folders a suggestion may name. It sends nothing to a model.
-func (h *HTTPHandler) draftProposal(ref DirectoryReference, items []linkedMoveBodyItem, now time.Time) (*folderProposalRecord, error) {
+func (h *HTTPHandler) draftProposal(ref DirectoryReference, placeDirID string, items []linkedMoveBodyItem, now time.Time) (*folderProposalRecord, error) {
 	parent, err := selectionParent(items)
 	if err != nil {
 		return nil, err
@@ -287,7 +326,7 @@ func (h *HTTPHandler) draftProposal(ref DirectoryReference, items []linkedMoveBo
 	witness := directoryid.Witness(info)
 	rec := &folderProposalRecord{ref: ref, parent: parent, updated: now, input: FolderSuggestionInput{Folders: []string{}}}
 	rec.view = folderProposalView{
-		WorkspaceID: ref.WorkspaceID, DirID: ref.ID, Source: ref.Name, State: proposalAsking,
+		WorkspaceID: ref.WorkspaceID, DirID: ref.ID, Source: ref.Name, Place: besideLabel(ref.Name, parent), State: proposalAsking,
 		Files: []string{}, Paths: []string{}, Folders: []proposalFolderView{}, Choices: make([]string, len(items)),
 		ExpiresAt: now.Add(folderProposalTTL),
 	}
@@ -302,11 +341,18 @@ func (h *HTTPHandler) draftProposal(ref DirectoryReference, items []linkedMoveBo
 		rec.view.Paths = append(rec.view.Paths, item.Path)
 		rec.selections = append(rec.selections, item.Selection)
 	}
+	place, err := h.choosePlace(ref, id, placeDirID)
+	if err != nil {
+		return nil, err
+	}
+	if place != nil {
+		return h.draftInPlace(rec, place, now)
+	}
 	listing, err := ListWitnessedPage(ref.Path, parent, id, witness)
 	if err != nil {
 		return nil, errSuggestionStale
 	}
-	probe := now.Add(linkedSelectionTTL).Unix()
+	probe := placeProbe(now)
 	var folders []DirectoryEntry
 	for _, entry := range listing.Entries {
 		if !entry.folderVerified || !h.validMutationFolder(filepath.Join(ref.Path, filepath.FromSlash(entry.RelativePath))) {
@@ -330,6 +376,57 @@ func (h *HTTPHandler) draftProposal(ref DirectoryReference, items []linkedMoveBo
 		return h.destinationSelection(ref, id, parent, witness, expiry), out
 	}
 	return rec, nil
+}
+
+// draftInPlace lists the chosen folder's folders for a proposal that files
+// into it. The server sees and keeps them; the page never names a path, and
+// the selections Move needs are minted from what this listing observed.
+func (h *HTTPHandler) draftInPlace(rec *folderProposalRecord, place *proposalPlace, now time.Time) (*folderProposalRecord, error) {
+	folders, err := h.placeFolders(place.ref, place.rootID, placeProbe(now))
+	if err != nil {
+		return nil, refuse(http.StatusConflict, linkLabel(place.ref)+" changed while Files was listing it. Nothing was sent.")
+	}
+	rec.place = place
+	rec.view.Place, rec.view.PlaceDirID = linkLabel(place.ref), place.ref.ID
+	rec.view.PlaceAccess = LinkedFolderRead
+	if ws, err := h.store.Get(place.ref.WorkspaceID); err == nil && ws != nil {
+		rec.view.PlaceAccess = ws.ViewLinkedFolder(place.ref, "").Access
+	}
+	rec.input.Folder = linkLabel(place.ref)
+	for _, entry := range folders {
+		rec.view.Folders = append(rec.view.Folders, proposalFolderView{Name: entry.RelativePath, Existing: true})
+		rec.input.Folders = append(rec.input.Folders, entry.RelativePath)
+	}
+	into, rootID := place.ref, place.rootID
+	rec.mint = func(expiry int64) (string, []suggestedFolder) {
+		out := make([]suggestedFolder, 0, len(folders))
+		for _, entry := range folders {
+			out = append(out, suggestedFolder{entry.RelativePath, h.linkedActions(into, rootID, entry, expiry).DestinationSelection})
+		}
+		return h.destinationSelection(into, rootID, "", rootID, expiry), out
+	}
+	return rec, nil
+}
+
+// chosenName is the chosen folder's name when the proposal files into another
+// link, or "". The store lock is held, or the record is not shared yet.
+func (rec *folderProposalRecord) chosenName() string {
+	if rec.place == nil {
+		return ""
+	}
+	return linkLabel(rec.place.ref)
+}
+
+// besideLabel names the folder the selected files are in: the link's name, then
+// each folder below it ("Downloads › Taxes").
+func besideLabel(source, parent string) string {
+	if source == "" {
+		source = "Downloads"
+	}
+	if parent == "" {
+		return source
+	}
+	return source + " › " + strings.ReplaceAll(parent, "/", " › ")
 }
 
 // --- The lead's turns --------------------------------------------------
@@ -447,11 +544,14 @@ func (h *HTTPHandler) resolveChoices(rec *folderProposalRecord, folders []propos
 	for _, f := range folders {
 		byName[strings.ToLower(f.Name)] = f.Name
 	}
-	root, _, err := openLinkedRoot(rec.ref.Path)
+	// A new folder is one free name directly inside the place: beside the
+	// files, or at the top of the chosen folder.
+	base, rel, _ := rec.newFolderBase()
+	root, _, err := openLinkedRoot(base.Path)
 	if err == nil {
 		defer func() { _ = root.Close() }()
 	}
-	plan := &linkedMovePlan{ref: rec.ref, dest: rec.parent}
+	plan := &linkedMovePlan{ref: base, dest: rel}
 	for i, file := range rec.input.Files {
 		name := strings.TrimSpace(raw[file.Name])
 		if name == "" {
@@ -710,6 +810,32 @@ func (h *HTTPHandler) ReviseFolderProposal(w http.ResponseWriter, r *http.Reques
 
 // --- Cancelling ----------------------------------------------------------
 
+// endProposalsFor ends, in both views, the live proposals that file from or
+// into a link the person just unlinked: "<Folder> is no longer linked.
+// Nothing was moved." A Move already running is left to finish or refuse on
+// its own, since it proves both links under their locks.
+func (h *HTTPHandler) endProposalsFor(workspaceID, dirID, name string) {
+	if h.proposals == nil {
+		return
+	}
+	now := time.Now()
+	h.proposals.mu.Lock()
+	defer h.proposals.mu.Unlock()
+	for _, rec := range h.proposals.byID {
+		if rec.ref.WorkspaceID != workspaceID || (rec.ref.ID != dirID && (rec.place == nil || rec.place.ref.ID != dirID)) {
+			continue
+		}
+		if state := rec.snapshot(now).State; !live(state) || state == proposalApplying {
+			continue
+		}
+		rec.stop()
+		rec.call++
+		rec.view.State = proposalCancelled
+		rec.view.Notice = name + " is no longer linked. Nothing was moved."
+		rec.updated = now
+	}
+}
+
 func (h *HTTPHandler) CancelFolderProposal(w http.ResponseWriter, r *http.Request) {
 	var body struct{}
 	if err := proposalBody(w, r, &body); err != nil {
@@ -743,7 +869,17 @@ func (h *HTTPHandler) CancelFolderProposal(w http.ResponseWriter, r *http.Reques
 // show, with the destinations the proposal holds and the originals proved by
 // Files' own fresh selections for the same paths.
 func (h *HTTPHandler) ApplyFolderProposalDraft(w http.ResponseWriter, r *http.Request) {
-	unlock := lockLinkedMoveKey(r.PathValue("workspaceID"), r.PathValue("dirId"))
+	// A proposal for a chosen folder moves between two links: both locks, in
+	// their one order, before anything is checked.
+	intoID := ""
+	if rec, err := h.proposalFor(r); err == nil {
+		h.proposals.mu.Lock()
+		if rec.place != nil {
+			intoID = rec.place.ref.ID
+		}
+		h.proposals.mu.Unlock()
+	}
+	unlock := lockLinkedMovePair(r.PathValue("workspaceID"), r.PathValue("dirId"), intoID)
 	defer unlock()
 	var body struct {
 		RequestID string               `json:"request_id"`
@@ -798,7 +934,10 @@ func (h *HTTPHandler) ApplyFolderProposalDraft(w http.ResponseWriter, r *http.Re
 			}
 		}
 		item := reviewedDownload{linkedMoveBodyItem: linkedMoveBodyItem{Path: p, Selection: selection}}
-		if name := view.Choices[i]; name != "" {
+		if name := view.Choices[i]; view.waitsForTick(name) {
+			// Asked, not answered: a new folder is made only with its tick.
+			item.stay = "Left in " + view.Source + ": the new folder “" + name + "” was not ticked."
+		} else if name != "" {
 			item.Folder = suggestedFolder{Name: name}
 			for _, f := range folders {
 				if f.Name == name {
@@ -816,7 +955,7 @@ func (h *HTTPHandler) ApplyFolderProposalDraft(w http.ResponseWriter, r *http.Re
 	}
 	h.proposals.mu.Unlock()
 
-	answer, err := h.applyDownloads(r.Context(), ref, reviewed)
+	answer, err := h.applyDownloads(r.Context(), ref, rec.place, reviewed)
 	h.proposals.mu.Lock()
 	if err != nil {
 		if !repeat {
@@ -852,7 +991,7 @@ func (h *HTTPHandler) ApplyFolderProposalDraft(w http.ResponseWriter, r *http.Re
 }
 
 func outcomeOf(answer LinkedMoveAnswer) *proposalOutcome {
-	out := &proposalOutcome{Message: answer.Message, Files: []proposalOutcomeFile{}}
+	out := &proposalOutcome{Message: answer.Message, Files: []proposalOutcomeFile{}, Made: answer.Made}
 	for _, o := range answer.Outcomes {
 		if o.Result == "moved" {
 			out.Moved++
@@ -874,9 +1013,12 @@ func fileCount(n int) string {
 	return fmt.Sprintf("%d files", n)
 }
 
-func requestText(n int, source string) string {
+func requestText(n int, source, chosen string) string {
 	if source == "" {
 		source = "Downloads"
+	}
+	if chosen != "" {
+		return fmt.Sprintf("Suggest folders in %s for the %s I selected in %s.", chosen, fileCount(n), source)
 	}
 	return fmt.Sprintf("Suggest folders for the %s I selected in %s.", fileCount(n), source)
 }
@@ -925,11 +1067,15 @@ func proposalSummary(view folderProposalView, revised bool) string {
 	if moves > 0 {
 		for _, name := range order {
 			label := name
+			if name != "" && view.PlaceDirID != "" {
+				// A chosen folder is named with each of its folders.
+				label = view.Place + " › " + strings.ReplaceAll(name, "/", " › ")
+			}
 			switch {
 			case name == "":
 				label = "Leave in " + source
 			case !existing[name]:
-				label = name + " (new folder)"
+				label += " (new folder)"
 			}
 			fmt.Fprintf(&b, "\n- %s: %s%s", label, strings.Join(groups[name], ", "), because(name))
 		}
@@ -963,6 +1109,9 @@ func outcomeText(out *proposalOutcome, source string) string {
 	}
 	for _, f := range out.Files {
 		fmt.Fprintf(&b, "\n- %s: %s", f.Name, strings.TrimSpace(f.Message))
+	}
+	for _, made := range out.Made {
+		fmt.Fprintf(&b, "\nMade the folder %s.", made)
 	}
 	return b.String()
 }

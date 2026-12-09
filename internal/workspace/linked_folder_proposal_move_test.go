@@ -13,7 +13,7 @@ func (f *linkedOpenFixture) reviewed(t *testing.T) reviewedDownloads {
 	rows, parent := f.listAt(t)
 	body := reviewedDownloads{RequestID: "one-press", ParentSelection: parent}
 	for _, pair := range [][2]string{{"Song.rpp", "Albums"}, {"Song.als", "Albums"}, {"Notes.txt", "Notes"}, {"Alternate.RPP", ""}} {
-		body.Items = append(body.Items, reviewedDownload{linkedMoveBodyItem{pair[0], rows[pair[0]].MoveSelection}, suggestedFolder{pair[1], rows[pair[1]].DestinationSelection}})
+		body.Items = append(body.Items, reviewedDownload{linkedMoveBodyItem: linkedMoveBodyItem{pair[0], rows[pair[0]].MoveSelection}, Folder: suggestedFolder{pair[1], rows[pair[1]].DestinationSelection}})
 	}
 	return body
 }

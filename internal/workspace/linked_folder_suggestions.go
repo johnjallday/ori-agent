@@ -16,8 +16,16 @@ import (
 // workspace records, unselected filenames, chat history or file readers cross
 // it. A revision adds the current draft (filename to folder name, "" to stay)
 // and the person's reply about it; the first ask carries neither.
+//
+// Folders are the folders a suggestion may name. Beside the files they are the
+// folders directly beside them. When the person chose another linked folder,
+// Folder is that folder's display name and Folders are its folders only, at
+// its top level and one level down, written relative to it ("Music",
+// "Music/Demos"), at most 200 (placeFolders): never the Downloads folder's own
+// folders, any other link's, sizes, dates or full paths.
 type FolderSuggestionInput struct {
 	Files       []FolderSuggestionFile `json:"files"`
+	Folder      string                 `json:"chosen_folder,omitempty"`
 	Folders     []string               `json:"existing_folders"`
 	Current     map[string]string      `json:"current_proposal,omitempty"`
 	Instruction string                 `json:"instruction,omitempty"`

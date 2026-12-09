@@ -32,6 +32,12 @@ type CreateDirectoryRequest struct {
 	// a write link made from a folder chosen in Ori, including one Ori linked
 	// read only.
 	Look bool `json:"look,omitempty"`
+	// SuggestFrom is a Downloads link's id when the folder was picked through
+	// Suggest folders… → Choose a folder…. The folder is checked before it is
+	// linked (Files' move rules, no overlap with the downloads, the same
+	// disk), a folder already linked here is used as it is, and otherwise the
+	// link is read only, with no look. It needs the dialog's selection.
+	SuggestFrom string `json:"suggest_from,omitempty"`
 }
 
 // directoryView is a directory reference with what agents can do there.
@@ -98,6 +104,28 @@ func (h *HTTPHandler) CreateDirectory(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		orihttp.NotFound(w, fmt.Sprintf("Workspace not found: %v", err))
 		return
+	}
+
+	if req.SuggestFrom != "" {
+		if strings.TrimSpace(req.SelectionToken) == "" || req.Access == LinkedFolderWrite || req.Look {
+			orihttp.BadRequest(w, "Choose the folder in the folder dialog. Nothing was linked.")
+			return
+		}
+		existing, refusal := h.chooseFolderToLink(workspaceID, req.SuggestFrom, req.Path, req.Name)
+		if refusal != "" {
+			orihttp.Conflict(w, refusal)
+			return
+		}
+		if existing != nil {
+			// Already linked: used as it is, with the access it already has.
+			writeJSON(w, http.StatusOK, map[string]any{
+				"message":   "That folder is already linked.",
+				"directory": h.viewDirectory(workspace, *existing),
+				"reused":    true,
+				"workspace": workspaceID,
+			})
+			return
+		}
 	}
 
 	dir := DirectoryReference{
@@ -328,6 +356,10 @@ func (h *HTTPHandler) DeleteDirectory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	unlinked := ""
+	if dir, err := workspace.GetDirectoryReference(dirID); err == nil {
+		unlinked = linkLabel(*dir)
+	}
 	if err := workspace.DeleteDirectoryReference(dirID); err != nil {
 		orihttp.NotFound(w, err.Error())
 		return
@@ -349,10 +381,14 @@ func (h *HTTPHandler) DeleteDirectory(w http.ResponseWriter, r *http.Request) {
 	if h.linkedFolderLooks != nil {
 		h.linkedFolderLooks.Unlinked(workspaceID, dirID)
 	}
-	// Unlinking drops the folder's last move: its Undo goes with the link.
+	// Unlinking drops the folder's last move: its Undo goes with the link. A
+	// move that filed into it from another link keeps its record, and its
+	// Undo line says why it can no longer be undone (LinkedMoveStore.Lines).
 	if err := h.linkedMoves.Forget(workspaceID, dirID); err != nil {
 		logger.Warn("Could not forget the unlinked folder's last move", logger.Fields{"workspace_id": workspaceID, "error": err.Error()})
 	}
+	// A proposal open for the folder ends: nothing it suggested can move now.
+	h.endProposalsFor(workspaceID, dirID, unlinked)
 
 	if h.eventBus != nil {
 		h.eventBus.Publish(Event{

@@ -147,6 +147,10 @@ func TestFolderSuggestionRevisionSendsOnlyTheDraftAndTheReply(t *testing.T) {
 	if !strings.Contains(folderSuggestionSkill, "current_proposal") || !strings.Contains(folderSuggestionSkill, "Only use existing folders") {
 		t.Fatal("the skill does not explain a revision")
 	}
+	// A chosen folder's folders belong to it and are written with one "/".
+	if !strings.Contains(folderSuggestionSkill, "`chosen_folder`") || !strings.Contains(folderSuggestionSkill, "`Music/Demos`") || !strings.Contains(folderSuggestionSkill, "never a catch-all") && !strings.Contains(folderSuggestionSkill, "Never use a catch-all") {
+		t.Fatal("the skill does not explain a chosen folder, or lost a rule")
+	}
 }
 
 // The lead answers with choices and one short reason per destination. Reasons

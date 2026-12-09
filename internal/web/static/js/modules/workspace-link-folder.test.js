@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import {
   addedFilesSentence,
   linkFolderSentence,
+  CHOOSE_FOLDER_COPY,
+  linkChosenFolder,
   linkedFolderSign,
   linkWritableFolder
 } from './workspace-link-folder.js';
@@ -106,4 +108,42 @@ test('a refused or unconfirmed link is a failure with the server’s words', asy
       linkWritableFolder('ws', 'token', async () => new Response(JSON.stringify(body), { status })),
       says
     );
+});
+
+test('Choose a folder… links read only with the dialog’s selection and shows a refusal', async () => {
+  assert.equal(
+    CHOOSE_FOLDER_COPY,
+    'The folder is linked read-only. Agents in this workspace can read it, not change it. Files moves only the files you approve.'
+  );
+  const calls = [];
+  const linked = await linkChosenFolder('ws', 'tok', 'downloads', async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ directory: { id: 'd-1' }, reused: true }), {
+      status: 200
+    });
+  });
+  assert.deepEqual(calls, [
+    {
+      url: '/api/workspaces/ws/directories',
+      body: { selection_token: 'tok', suggest_from: 'downloads' }
+    }
+  ]);
+  assert.deepEqual(linked, { directory: { id: 'd-1' }, reused: true });
+  await assert.rejects(
+    linkChosenFolder(
+      'ws',
+      'tok',
+      'downloads',
+      async () =>
+        new Response(
+          JSON.stringify({
+            message:
+              'That folder overlaps Downloads. To file inside Downloads, choose it in the list.'
+          }),
+          { status: 409 }
+        )
+    ),
+    /That folder overlaps Downloads/
+  );
+  await assert.rejects(linkChosenFolder('ws', '', 'downloads'), /Nothing was linked/);
 });

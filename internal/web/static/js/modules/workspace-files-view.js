@@ -36,10 +36,11 @@ import { escapeHtml as esc, renderMarkdown } from './note-editor.js';
 
 import { mountSplitView } from './workspace-files-split.js';
 import { canSuggest, mountFolderProposal } from './workspace-folder-proposal.js';
+import { openSuggestList } from './workspace-suggest-places.js';
 import { parentOf } from './workspace-split-directory.js';
 import { mountWorkspaceFilesSearch } from './workspace-files-search.js';
 import { supportsFolderCopy, copyFolderLabel, openCopyFolder } from './workspace-folder-copy.js';
-import { linkedFolderSign } from './workspace-link-folder.js';
+import { linkedFolderSign, openChooseFolder } from './workspace-link-folder.js';
 import { workspacePageURL } from './workspace-routes.js';
 import { diskLayout, placedEntries } from './workspace-files-layout.js';
 import { factCell, lastSavedLabel, openSongChecking, unheldFocus } from './library-open.js';
@@ -1520,7 +1521,7 @@ export class WorkspaceFilesView {
     }
     const suggest = event.target.closest('[data-suggest-picked], [data-suggest-linked]');
     if (suggest) {
-      this.suggestFolders(
+      this.askWhere(
         suggest.hasAttribute('data-suggest-picked') ? [...this.picked.values()] : [this.selected],
         suggest
       );
@@ -1736,7 +1737,7 @@ export class WorkspaceFilesView {
           : action === 'unlink'
             ? void this.unlinkRow(row)
             : action === 'suggest'
-              ? this.suggestFolders(rows)
+              ? this.askWhere(rows, this.suggestTrigger())
               : void this.changeItems(rows, action === 'move')
     });
   }
@@ -2316,12 +2317,68 @@ export class WorkspaceFilesView {
     );
   }
 
-  suggestFolders(rows, trigger) {
+  // askWhere opens the list under Suggest folders…: beside the files, another
+  // linked folder Files could move them into, or Choose a folder…. Nothing is
+  // sent until an entry is chosen; choose(dirId) then asks ("" is beside).
+  askWhere(
+    rows,
+    trigger,
+    // relisted: Files may have listed the rows again since they were picked
+    // (a link was just made); the server proves every selection anyway.
+    choose = (dirId, relisted = false) => this.suggestFolders(rows, trigger, dirId, relisted)
+  ) {
+    if (this.trashing || !canSuggest(rows)) return;
+    const place = movePlace(rows[0]);
+    const root = this.splitRoots().find(
+      r => r.workspaceId === place.workspaceId && r.meta.dirId === place.dirId
+    );
+    if (!root) return;
+    if (!trigger) {
+      choose('');
+      return;
+    }
+    const parent = String(place.path || '')
+      .split('/')
+      .slice(0, -1);
+    openSuggestList({
+      trigger,
+      here: [root.label || 'Downloads', ...parent].join(' › '),
+      placesUrl: `${this.moveBase(rows[0])}/suggest-places`,
+      fetchImpl: this.scopedFetch(),
+      onChoose: entry => choose(entry.dirId),
+      // Choose a folder…: the folder dialog, a read-only link, then at once
+      // the request for that folder, as if its entry had been pressed.
+      onBrowse: list => {
+        list.close();
+        // A cancelled dialog gives focus back to what had it: the button.
+        trigger.focus();
+        openChooseFolder({
+          workspaceId: place.workspaceId,
+          suggestFrom: place.dirId,
+          fetchImpl: this.scopedFetch(),
+          onChosen: ({ directory }) => {
+            choose(directory.id, true);
+            this.refreshLinks(place.workspaceId);
+          }
+        });
+      }
+    });
+  }
+
+  // The visible Suggest folders… button the row menu's entry opens the list
+  // under: the list always hangs off a button.
+  suggestTrigger() {
+    return [...this.host.querySelectorAll('[data-suggest-picked], [data-suggest-linked]')].find(
+      b => !b.hidden && b.offsetParent
+    );
+  }
+
+  suggestFolders(rows, trigger, placeDirId = '', relisted = false) {
     if (
       this.trashing ||
       this.split ||
       !canSuggest(rows) ||
-      !this.moveRowsLive(rows, movePlace(rows[0]))
+      (!relisted && !this.moveRowsLive(rows, movePlace(rows[0])))
     )
       return;
     const root = this.splitRoots().find(
@@ -2329,14 +2386,14 @@ export class WorkspaceFilesView {
     );
     if (!root) return;
     this.watchLink(root.workspaceId);
-    this.split = mountFolderProposal(this, root, rows, trigger);
+    this.split = mountFolderProposal(this, root, rows, trigger, null, placeDirId);
   }
 
   // Rows checked in one pane of the manual Split view: that pane listed them
   // with its own selections, so they are not the Contents tree's rows. The
   // manual view gives way to the proposal pane for the same selection; the
   // server proves every selection again before it asks the lead.
-  suggestFromSplit(rows) {
+  suggestFromSplit(rows, placeDirId = '') {
     if (this.trashing || !canSuggest(rows)) return false;
     const first = movePlace(rows[0]);
     if (
@@ -2357,7 +2414,7 @@ export class WorkspaceFilesView {
     if (!root) return false;
     this.split?.close(false);
     this.watchLink(root.workspaceId);
-    this.split = mountFolderProposal(this, root, rows, null);
+    this.split = mountFolderProposal(this, root, rows, null, null, placeDirId);
     return true;
   }
 
@@ -2536,8 +2593,13 @@ export class WorkspaceFilesView {
     const move = this.layout?.local ? this.lastMove : null;
     line.hidden = !move;
     if (!move) return;
-    line.querySelector('.wf-undo-text').textContent = `${move.text} · `;
-    line.querySelector('[data-undo-move]').disabled = !!this.trashing;
+    // A move into a folder that was unlinked since says why instead of Undo.
+    line.querySelector('.wf-undo-text').textContent = move.blocked
+      ? `${move.text}. ${move.blocked}`
+      : `${move.text} · `;
+    const undo = line.querySelector('[data-undo-move]');
+    undo.hidden = !!move.blocked;
+    undo.disabled = !!this.trashing;
   }
 
   async undoMove() {

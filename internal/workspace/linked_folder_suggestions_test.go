@@ -183,7 +183,8 @@ func TestSuggestFoldersAsksOnceAboutTheSelectionAndMovesNothing(t *testing.T) {
 		t.Fatalf("created: %d %+v", out.Code, first)
 	}
 	view := settled(t, f, first.ID)
-	if view.State != proposalReady || view.Advice != "move" || view.Rejected != 1 || !slices.Equal(view.Choices, []string{"Albums", "Notes", ""}) || view.Moves != 2 || view.Stays != 1 {
+	// The new folder waits for its tick, so its file counts as staying.
+	if view.State != proposalReady || view.Advice != "move" || view.Rejected != 1 || !slices.Equal(view.Choices, []string{"Albums", "Notes", ""}) || view.Moves != 1 || view.Stays != 2 || view.Unticked != 1 {
 		t.Fatalf("ready: %+v", view)
 	}
 	if !slices.ContainsFunc(view.Folders, func(f proposalFolderView) bool { return f.Name == "Notes" && !f.Existing }) {

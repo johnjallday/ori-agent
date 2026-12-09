@@ -17,21 +17,32 @@ import (
 // The link can predate today's picker rules. Don't treat a listing from a
 // legacy broad link as permission to rearrange Ori data or a protected root.
 func (h *HTTPHandler) validMutationFolder(folder string) bool {
+	return h.mutationRefusal(folder) == ""
+}
+
+// mutationRefusal is the sentence Files' move rules give for a folder, or ""
+// when Files may move files in it: the shared typed-path rules (the whole home
+// folder, a drive, Ori's data, a folder of secrets…, in their own words), and
+// never a folder that holds or sits inside the Workspace Directory.
+func (h *HTTPHandler) mutationRefusal(folder string) string {
 	if h.typedFolderPaths == nil {
-		return false
+		return "Moving files needs Files on the local Mac."
 	}
 	checked, err := h.typedFolderPaths.Check(folder)
-	if err != nil || !sameWorkspaceRoot(checked.Path, folder) {
-		return false
+	if err != nil {
+		return err.Error()
+	}
+	if !sameWorkspaceRoot(checked.Path, folder) {
+		return "That folder changed while Files was checking it. Choose it again."
 	}
 	if s, ok := h.folderResolver.(interface{ BasePath() string }); ok {
 		base := strings.ToLower(canonicalWorkspaceRoot(s.BasePath()))
 		dir := strings.ToLower(checked.Path)
 		if isPathWithin(dir, base) || isPathWithin(base, dir) {
-			return false
+			return "That folder holds or sits inside Ori’s Workspace Directory, so Files doesn’t move files there."
 		}
 	}
-	return true
+	return ""
 }
 
 // Moving the actual directory also moves all of its contents. Refuse to

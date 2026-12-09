@@ -47,11 +47,29 @@ export function resetFolderProposals() {
   proposals.clear();
 }
 
-// counts is what both views say: "2 will move · 3 will stay".
+// waitsForTick: a suggested new folder the person has not ticked. Its files
+// stay until they do; nothing is made without the tick.
+export function waitsForTick(view, name) {
+  const folder = (view?.folders || []).find(f => f.name === name);
+  return !!folder && !folder.existing && !folder.ticked;
+}
+
+// counts is what both views say: "2 will move · 3 will stay · 1 new folder is
+// not ticked". A file going to a new folder moves only once it is ticked.
 export function proposalCounts(view) {
   const choices = Array.isArray(view?.choices) ? view.choices : [];
-  const moves = choices.filter(Boolean).length;
-  return { moves, stays: choices.length - moves };
+  const waiting = new Set(choices.filter(name => name && waitsForTick(view, name)));
+  const moves = choices.filter(name => name && !waiting.has(name)).length;
+  return { moves, stays: choices.length - moves, unticked: waiting.size };
+}
+
+// countsText is the summary line both views show.
+export function countsText(view) {
+  const { moves, stays, unticked } = proposalCounts(view);
+  const owed = unticked
+    ? ` · ${unticked === 1 ? '1 new folder is' : `${unticked} new folders are`} not ticked`
+    : '';
+  return `${moves} will move · ${stays} will stay${owed}`;
 }
 
 // publishProposal records the server's newest view and tells both views. An
@@ -118,6 +136,7 @@ async function call(url, { method = 'GET', body, fetchImpl = globalThis.fetch } 
       text(data?.error || data?.message) || 'The proposal could not be updated. Try again.'
     );
     error.status = response.status;
+    error.code = text(data?.code);
     error.proposal = data?.proposal || null;
     throw error;
   }
@@ -142,6 +161,13 @@ export async function refreshProposal(view, options = {}) {
 
 export function editProposal(view, choices, options) {
   return act(view, '/choices', { revision: view.revision, choices }, options);
+}
+
+// A suggested new folder's tick and name belong to the draft: { ticked } or
+// { rename }. A refused name rejects with code "name_refused" and the
+// sentence to show; the draft stays as it was.
+export function editNewFolder(view, name, change, options) {
+  return act(view, '/new-folder', { revision: view.revision, name, ...change }, options);
 }
 
 export function reviseProposal(view, instruction, options) {

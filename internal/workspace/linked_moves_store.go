@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -60,6 +61,8 @@ type LinkedMoveAnswer struct {
 	SongsFollowed int `json:"songs_followed,omitempty"`
 	// Unmatched are songs Ori could not match at their new place.
 	Unmatched []string `json:"unmatched,omitempty"`
+	// Made names each folder a reviewed move made ("Downloads › Kyoto trip").
+	Made []string `json:"made,omitempty"`
 	// Undo is the line the page shows while this move can be undone.
 	Undo *LinkedMoveLine `json:"undo,omitempty"`
 }
@@ -86,26 +89,52 @@ type LinkedMoveLine struct {
 	Label       string    `json:"label"`
 	Text        string    `json:"text"`
 	At          time.Time `json:"at"`
+	// Blocked says why this move cannot be undone here: the folder it filed
+	// into is no longer linked. The page shows it in place of Undo.
+	Blocked string `json:"blocked,omitempty"`
 }
 
 // LinkedMoveRecord is the last move in one linked folder.
 type LinkedMoveRecord struct {
-	ID               string             `json:"id"`
-	RequestID        string             `json:"request_id"`
-	WorkspaceID      string             `json:"workspace_id"`
-	LinkID           string             `json:"link_id"`
-	LinkPath         string             `json:"link_path"`
-	LinkCreated      int64              `json:"link_created"`
-	RootIdentity     string             `json:"root_identity"`
-	Destination      string             `json:"destination"`
-	DestinationLabel string             `json:"destination_label"`
-	CreatedAt        time.Time          `json:"created_at"`
-	Items            []LinkedMovedEntry `json:"items"`
-	CreatedFolders   []LinkedMovedEntry `json:"created_folders,omitempty"`
-	Answer           LinkedMoveAnswer   `json:"answer"`
-	UndoClaimedAt    *time.Time         `json:"undo_claimed_at,omitempty"`
-	UndoCompletedAt  *time.Time         `json:"undo_completed_at,omitempty"`
-	Undo             *LinkedUndoAnswer  `json:"undo,omitempty"`
+	ID               string    `json:"id"`
+	RequestID        string    `json:"request_id"`
+	WorkspaceID      string    `json:"workspace_id"`
+	LinkID           string    `json:"link_id"`
+	LinkPath         string    `json:"link_path"`
+	LinkCreated      int64     `json:"link_created"`
+	RootIdentity     string    `json:"root_identity"`
+	Destination      string    `json:"destination"`
+	DestinationLabel string    `json:"destination_label"`
+	CreatedAt        time.Time `json:"created_at"`
+	// Into names the second link a reviewed move filed into, when it was not
+	// this one; each item's To and each created folder are then inside it. A
+	// record without it (every record stored before this field) is a move
+	// inside one link.
+	Into            *LinkedMoveInto    `json:"into,omitempty"`
+	Items           []LinkedMovedEntry `json:"items"`
+	CreatedFolders  []LinkedMovedEntry `json:"created_folders,omitempty"`
+	Answer          LinkedMoveAnswer   `json:"answer"`
+	UndoClaimedAt   *time.Time         `json:"undo_claimed_at,omitempty"`
+	UndoCompletedAt *time.Time         `json:"undo_completed_at,omitempty"`
+	Undo            *LinkedUndoAnswer  `json:"undo,omitempty"`
+}
+
+// LinkedMoveInto is the second link of a move between two linked folders:
+// which link, at which path and made when, and the root identity that proves
+// at Undo it is still the same folder. It is checked against the link as the
+// workspace has it now; once unlinked, nothing here is used to reach it.
+type LinkedMoveInto struct {
+	LinkID       string `json:"link_id"`
+	LinkPath     string `json:"link_path"`
+	LinkCreated  int64  `json:"link_created"`
+	RootIdentity string `json:"root_identity"`
+	Label        string `json:"label"`
+}
+
+// matchesInto says ref is still the exact link the move filed into.
+func (r LinkedMoveRecord) matchesInto(ref DirectoryReference) bool {
+	return r.Into != nil && r.WorkspaceID == ref.WorkspaceID && r.Into.LinkID == ref.ID &&
+		r.Into.LinkPath == ref.Path && r.Into.LinkCreated == ref.CreatedAt.UnixNano()
 }
 
 // matches says the record still belongs to this exact link.
@@ -285,6 +314,11 @@ func (s *LinkedMoveStore) Lines(refs []DirectoryReference) []LinkedMoveLine {
 			continue
 		}
 		if line := record.Line(); line != nil {
+			// A move into a second link is offered only while that exact link
+			// is still listed; the record never reaches it otherwise.
+			if record.Into != nil && !slices.ContainsFunc(refs, record.matchesInto) {
+				line.Blocked = record.Into.Label + " is no longer linked, so this move can’t be undone here."
+			}
 			lines = append(lines, *line)
 		}
 	}

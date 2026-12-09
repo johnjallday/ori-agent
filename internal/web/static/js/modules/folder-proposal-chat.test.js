@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { attachFolderProposalCards, groupsOf, proposalStatus } from './folder-proposal-chat.js';
 import {
   FOLDER_PROPOSAL_EVENT,
+  countsText,
+  editNewFolder,
   editProposal,
   getProposal,
   isLive,
@@ -138,6 +140,13 @@ const base = {
   reasons: { Invoices: 'Both are Acme invoices.', '': 'The name gives nothing to go on.' },
   expires_at: '2026-12-08T00:00:00Z'
 };
+const ticked = {
+  ...base,
+  folders: [
+    { name: 'Invoices', existing: true },
+    { name: 'Kyoto Trip', existing: false, ticked: true }
+  ]
+};
 
 function thread(doc, ids) {
   const transcript = doc.createElement('div');
@@ -176,14 +185,38 @@ test('the card says where the proposal stands, keeping stay advice apart from no
     'Cancelled in Files. Nothing moved.'
   );
   assert.match(proposalStatus({ ...base, state: 'expired' }), /^Expired/);
-  assert.deepEqual(proposalCounts(base), { moves: 4, stays: 1 });
+  // A new folder's files move only once it is ticked.
+  assert.deepEqual(proposalCounts(base), { moves: 2, stays: 3, unticked: 1 });
+  assert.equal(countsText(base), '2 will move · 3 will stay · 1 new folder is not ticked');
+  assert.deepEqual(proposalCounts(ticked), { moves: 4, stays: 1, unticked: 0 });
+  assert.equal(countsText(ticked), '4 will move · 1 will stay');
+  assert.equal(
+    countsText({
+      ...base,
+      folders: [...base.folders, { name: 'Scans', existing: false }],
+      choices: ['Invoices', 'Invoices', 'Kyoto Trip', 'Kyoto Trip', 'Scans']
+    }),
+    '2 will move · 3 will stay · 2 new folders are not ticked'
+  );
   assert.deepEqual(
-    groupsOf(base).map(g => [g.label, g.kind, g.files.length, g.reason]),
+    groupsOf({ ...base, choices: ['', 'Invoices', 'Kyoto Trip', 'Kyoto Trip', 'Invoices'] }).map(
+      g => [g.label, g.kind, g.ticked, g.files.length, g.reason]
+    ),
     [
-      ['Invoices', 'existing', 2, 'Both are Acme invoices.'],
-      ['Kyoto Trip', 'new', 2, ''],
-      ['Leave in Downloads', 'stay', 1, 'The name gives nothing to go on.']
-    ]
+      ['Downloads › Invoices', 'existing', false, 2, 'Both are Acme invoices.'],
+      ['Downloads › Kyoto Trip', 'new', false, 2, ''],
+      ['Leave in Downloads', 'stay', false, 1, 'The name gives nothing to go on.']
+    ],
+    'the place’s folders first, then what stays'
+  );
+  assert.equal(
+    groupsOf({
+      ...base,
+      place: 'Documents',
+      folders: [{ name: 'Music/Demos', existing: true }],
+      choices: ['Music/Demos', '', '', '', '']
+    })[0].label,
+    'Documents › Music › Demos'
   );
   assert.equal(isLive('completed'), false);
   assert.equal(isLive('revising'), true);
@@ -200,7 +233,15 @@ test('the card hangs under the newest message, moves with it, and keeps a typed 
   const card = transcript.querySelector('[data-folder-proposal-card]');
   assert.equal(row.nextElementSibling, card);
   assert.match(card.text(), /Requested from Files · 5 files selected/);
-  assert.match(card.text(), /4 will move · 1 will stay/);
+  assert.match(card.text(), /2 will move · 3 will stay · 1 new folder is not ticked/);
+  assert.match(card.text(), /Downloads › Invoices\s+· 2 files/);
+  assert.match(card.text(), /New folder\. Not ticked in Files yet\./);
+  assert.doesNotMatch(card.text(), /Ticked in Files\./);
+  assert.equal(
+    card.querySelectorAll('input').length,
+    1,
+    'only the reply: the tick is given in Files'
+  );
   assert.match(card.text(), /Review in Files/);
   assert.match(card.text(), /Both are Acme invoices./);
   assert.match(card.text(), /The name gives nothing to go on./);
@@ -218,6 +259,12 @@ test('the card hangs under the newest message, moves with it, and keeps a typed 
   assert.match(card.text(), /2 will move · 3 will stay/);
   assert.equal(card.querySelector('input').value, 'Only use exi', 'a redraw keeps the typed reply');
 
+  // A tick given in Files shows on the card.
+  publishProposal({ ...ticked, message_id: 'm-3', revision: 2 }, { win });
+  attachFolderProposalCards(transcript, 'ws', 's-1', { doc, win });
+  assert.match(card.text(), /4 will move · 1 will stay/);
+  assert.match(card.text(), /New folder\. Ticked in Files\./);
+
   // Once the thread holds it, the card moves under it.
   const newest = doc.createElement('div');
   newest.dataset.leadMessageId = 'm-3';
@@ -231,12 +278,13 @@ test('the card hangs under the newest message, moves with it, and keeps a typed 
     {
       ...base,
       message_id: 'm-3',
-      revision: 1,
+      revision: 2,
       state: 'completed',
       outcome: {
         moved: 1,
         stayed: 4,
-        files: [{ name: 'acme-0412.pdf', result: 'moved', message: 'Moved to “Invoices”.' }]
+        files: [{ name: 'acme-0412.pdf', result: 'moved', message: 'Moved to “Invoices”.' }],
+        made: ['Downloads › Kyoto Trip']
       }
     },
     { win }
@@ -245,6 +293,7 @@ test('the card hangs under the newest message, moves with it, and keeps a typed 
   assert.equal(card.querySelector('input'), null);
   assert.doesNotMatch(card.text(), /Review in Files/);
   assert.match(card.text(), /acme-0412\.pdf: Moved to “Invoices”\./);
+  assert.match(card.text(), /Made the folder Downloads › Kyoto Trip\./);
 
   // Another conversation shows none of it.
   const other = thread(doc, ['m-3']);
@@ -311,5 +360,48 @@ test('both views publish the server’s draft, and an older read never undoes an
     instruction: 'Only use existing folders'
   });
   assert.equal(getProposal('p-1').revision, 4, 'the refusal’s draft is shown');
+  resetFolderProposals();
+});
+
+test('a new folder’s tick and name are edits of the server’s draft', async () => {
+  resetFolderProposals();
+  const win = fakeWin();
+  publishProposal({ ...base, revision: 5 }, { win });
+  const calls = [];
+  const fetchImpl = fakeFetch(
+    [
+      { body: { ...ticked, revision: 6 } },
+      {
+        status: 422,
+        body: {
+          error: 'Downloads already has a folder called “Invoices”. Pick it with Change folder….',
+          code: 'name_refused',
+          proposal: { ...ticked, revision: 6 }
+        }
+      }
+    ],
+    calls
+  );
+  await editNewFolder(getProposal('p-1'), 'Kyoto Trip', { ticked: true }, { win, fetchImpl });
+  assert.equal(
+    calls[0].url,
+    '/api/workspaces/ws/directories/downloads/folder-proposals/p-1/new-folder'
+  );
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    revision: 5,
+    name: 'Kyoto Trip',
+    ticked: true
+  });
+  assert.equal(getProposal('p-1').folders[1].ticked, true);
+  await assert.rejects(
+    editNewFolder(getProposal('p-1'), 'Kyoto Trip', { rename: 'invoices' }, { win, fetchImpl }),
+    err => err.code === 'name_refused' && /already has a folder called/.test(err.message)
+  );
+  assert.deepEqual(JSON.parse(calls[1].init.body), {
+    revision: 6,
+    name: 'Kyoto Trip',
+    rename: 'invoices'
+  });
+  assert.equal(getProposal('p-1').folders[1].name, 'Kyoto Trip', 'a refused name keeps the old');
   resetFolderProposals();
 });

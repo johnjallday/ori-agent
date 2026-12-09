@@ -67,6 +67,37 @@ func lockLinkedMoveKey(workspaceID, linkID string) func() {
 	return mu.Unlock
 }
 
+// lockLinkedMovePair serializes a move between two linked folders of one
+// workspace (a reviewed proposal filing Downloads into a chosen folder) with
+// every move and Undo in either. Both locks are always taken in one order, by
+// key, and every other caller takes one lock and never waits for a second
+// while holding it, so no two callers can wait on each other. "" or the same
+// link takes the one lock.
+func lockLinkedMovePair(workspaceID, linkID, intoID string) func() {
+	if intoID == "" || intoID == linkID {
+		return lockLinkedMoveKey(workspaceID, linkID)
+	}
+	first, second := linkID, intoID
+	if linkedMoveKey(workspaceID, intoID) < linkedMoveKey(workspaceID, linkID) {
+		first, second = intoID, linkID
+	}
+	unlockFirst := lockLinkedMoveKey(workspaceID, first)
+	unlockSecond := lockLinkedMoveKey(workspaceID, second)
+	return func() {
+		unlockSecond()
+		unlockFirst()
+	}
+}
+
+// sameDisk says two root identities ("device:inode") are on one filesystem,
+// which is what a rename between them needs. Ori never copies instead. A
+// variable only so a test can stand in for a second volume.
+var sameDisk = func(a, b string) bool {
+	da, _, okA := strings.Cut(a, ":")
+	db, _, okB := strings.Cut(b, ":")
+	return okA && okB && da != "" && da == db
+}
+
 type linkedMoveBody struct {
 	RequestID            string               `json:"request_id"`
 	Items                []linkedMoveBodyItem `json:"items"`
@@ -136,6 +167,27 @@ type linkedMovePlan struct {
 	review      LinkedMoveReview
 	carried     map[string]*carriedSong
 	replay      *LinkedMoveAnswer // set: this request already moved; answer again
+	// into is the second link the items go into, when a reviewed proposal
+	// files them into a chosen folder; intoRootID is its root as it was when
+	// Files asked. dest, destWitness and newFolder are then inside into. nil
+	// is a move inside ref.
+	into       *DirectoryReference
+	intoRootID string
+}
+
+// destRef is the link the items go into, and destRootID its root identity.
+func (p *linkedMovePlan) destRef() DirectoryReference {
+	if p.into != nil {
+		return *p.into
+	}
+	return p.ref
+}
+
+func (p *linkedMovePlan) destRootID() string {
+	if p.into != nil {
+		return p.intoRootID
+	}
+	return p.rootID
 }
 
 // target is where the items go: dest, or the new folder under it.
@@ -402,21 +454,28 @@ func (h *HTTPHandler) checkMoveDestination(plan *linkedMovePlan, root *os.Root, 
 		return stale
 	}
 	id := directoryid.Witness(info)
-	if id == "" || !hmac.Equal([]byte(token), []byte(h.destinationSelection(plan.ref, plan.rootID, dest, id, expires))) {
+	into := plan.destRef()
+	if id == "" || !hmac.Equal([]byte(token), []byte(h.destinationSelection(into, plan.destRootID(), dest, id, expires))) {
 		return stale
 	}
-	if dest != "" && !h.validMutationFolder(filepath.Join(plan.ref.Path, filepath.FromSlash(dest))) {
+	if dest != "" && !h.validMutationFolder(filepath.Join(into.Path, filepath.FromSlash(dest))) {
 		return refuse(http.StatusForbidden, "That destination is protected.")
 	}
 	plan.dest, plan.destWitness = dest, id
 	plan.label = path.Base(dest)
 	if dest == "" {
-		plan.label = strings.TrimSpace(plan.ref.Name)
-		if plan.label == "" || filepath.IsAbs(plan.label) {
-			plan.label = filepath.Base(plan.ref.Path)
-		}
+		plan.label = linkLabel(into)
 	}
 	return nil
+}
+
+// linkLabel is a link's name as Files shows it.
+func linkLabel(ref DirectoryReference) string {
+	label := strings.TrimSpace(ref.Name)
+	if label == "" || filepath.IsAbs(label) {
+		label = filepath.Base(ref.Path)
+	}
+	return label
 }
 
 // checkNewFolder checks the name of a folder to make under the destination
@@ -452,7 +511,7 @@ func (h *HTTPHandler) checkNewFolder(plan *linkedMovePlan, root *os.Root, raw st
 	if taken, err := nameTaken(dir, name); err != nil || taken {
 		return "", refuse(http.StatusConflict, "A folder named “"+name+"” is already there. Choose another name.")
 	}
-	if !h.validMutationFolder(filepath.Join(plan.ref.Path, filepath.FromSlash(plan.dest))) {
+	if !h.validMutationFolder(filepath.Join(plan.destRef().Path, filepath.FromSlash(plan.dest))) {
 		return "", refuse(http.StatusForbidden, "That destination is protected.")
 	}
 	return name, nil
@@ -662,22 +721,29 @@ func (h *HTTPHandler) runLinkedMove(plan *linkedMovePlan, requestID string) (Lin
 	defer func() { _ = root.Close() }()
 	record := newLinkedMoveRecord(plan, requestID)
 	answer := LinkedMoveAnswer{MoveID: record.ID, Total: len(plan.items), DestinationLabel: plan.label, Outcomes: []LinkedMoveOutcome{}}
-	if err := h.moveGroup(plan, root, &record, &answer); err != nil {
+	if err := h.moveGroup(plan, root, root, &record, &answer); err != nil {
 		return LinkedMoveAnswer{}, err
 	}
 	return h.finishMove(plan, record, answer), nil
 }
 
 func newLinkedMoveRecord(plan *linkedMovePlan, requestID string) LinkedMoveRecord {
-	return LinkedMoveRecord{ID: plan.request.MoveID, RequestID: requestID, WorkspaceID: plan.ref.WorkspaceID,
+	record := LinkedMoveRecord{ID: plan.request.MoveID, RequestID: requestID, WorkspaceID: plan.ref.WorkspaceID,
 		LinkID: plan.ref.ID, LinkPath: plan.ref.Path, LinkCreated: plan.ref.CreatedAt.UnixNano(), RootIdentity: plan.rootID,
 		Destination: plan.target(), DestinationLabel: plan.label, CreatedAt: time.Now().UTC()}
+	if plan.into != nil {
+		record.Into = &LinkedMoveInto{LinkID: plan.into.ID, LinkPath: plan.into.Path, LinkCreated: plan.into.CreatedAt.UnixNano(),
+			RootIdentity: plan.intoRootID, Label: linkLabel(*plan.into)}
+	}
+	return record
 }
 
 // moveGroup appends one checked destination's successes to the confirmation's
 // journal. Ordinary moves have one group; a reviewed proposal can have several.
-func (h *HTTPHandler) moveGroup(plan *linkedMovePlan, root *os.Root, record *LinkedMoveRecord, answer *LinkedMoveAnswer) error {
-	destDir, releaseDest, err := openLinkedFolder(root, plan.dest)
+// destRoot is the root of the link the items go into (root for a move inside
+// one link).
+func (h *HTTPHandler) moveGroup(plan *linkedMovePlan, root, destRoot *os.Root, record *LinkedMoveRecord, answer *LinkedMoveAnswer) error {
+	destDir, releaseDest, err := openLinkedFolder(destRoot, plan.dest)
 	if err != nil {
 		return errSuggestionStale
 	}
@@ -687,7 +753,7 @@ func (h *HTTPHandler) moveGroup(plan *linkedMovePlan, root *os.Root, record *Lin
 	}
 	into := destDir
 	if plan.newFolder != "" {
-		if !linkedParentStillHere(plan.ref.Path, plan.rootID, plan.target(), destDir) {
+		if !linkedParentStillHere(plan.destRef().Path, plan.destRootID(), plan.target(), destDir) {
 			return errSuggestionStale
 		}
 		made, witness, err := makeMoveFolder(destDir, plan.newFolder)
@@ -783,6 +849,9 @@ func moveMessage(answer LinkedMoveAnswer) string {
 		b.WriteString(" Ori could not match " + strings.Join(quoteAll(answer.Unmatched), ", ") +
 			" at the new place, so nothing was merged; it shows as not available until a Rescan finds it.")
 	}
+	for _, made := range answer.Made {
+		b.WriteString(" Made the folder " + made + ".")
+	}
 	return b.String()
 }
 
@@ -823,14 +892,15 @@ func (h *HTTPHandler) moveOneItem(plan *linkedMovePlan, index int, root, into *o
 	}
 	defer release()
 	to := path.Join(plan.targetOf(index), item.name)
-	if !linkedParentStillHere(plan.ref.Path, plan.rootID, item.rel, parent) || !linkedParentStillHere(plan.ref.Path, plan.rootID, to, into) {
+	dest := plan.destRef()
+	if !linkedParentStillHere(plan.ref.Path, plan.rootID, item.rel, parent) || !linkedParentStillHere(dest.Path, plan.destRootID(), to, into) {
 		return itemStep{message: "It changed since it was listed."}
 	}
 	if err := moveLinkedItem(parent, name, into, item.version, item.folder); err != nil {
 		return itemStep{message: moveFailure(err)}
 	}
 	putBack := func() bool { return returnItem(into, parent, name, item.witness, item.folder) }
-	toAbs := canonicalWorkspaceRoot(filepath.Join(plan.ref.Path, filepath.FromSlash(to)))
+	toAbs := canonicalWorkspaceRoot(filepath.Join(dest.Path, filepath.FromSlash(to)))
 	restore, songName, err := h.carryItemSongs(plan, index, toAbs)
 	if err != nil {
 		if putBack() {
@@ -1018,10 +1088,16 @@ func (h *HTTPHandler) UndoLinkedMove(w http.ResponseWriter, r *http.Request) {
 		orihttp.NotFound(w, "Linked folder unavailable. Refresh Files.")
 		return
 	}
-	unlock := lockLinkedMoves(ref)
+	// A move into a second link is undone under both links' locks, in Move's
+	// order. The record says which link; it is read again under the locks.
+	intoID := ""
+	if early, ok, err := h.linkedMoves.Get(ref); err == nil && ok && early.Into != nil {
+		intoID = early.Into.LinkID
+	}
+	unlock := lockLinkedMovePair(ref.WorkspaceID, ref.ID, intoID)
 	defer unlock()
 	record, ok, err := h.linkedMoves.Get(ref)
-	if err != nil || !ok || record.ID != body.MoveID {
+	if err != nil || !ok || record.ID != body.MoveID || (record.Into != nil && record.Into.LinkID != intoID) {
 		orihttp.Conflict(w, "That move can no longer be undone. Refresh Files.")
 		return
 	}
@@ -1047,6 +1123,18 @@ func (h *HTTPHandler) UndoLinkedMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = root.Close() }()
+	into := undoInto{ref: ref, root: root, rootID: record.RootIdentity}
+	if record.Into != nil {
+		second, refusal, status := h.openUndoInto(ref, rootID, record)
+		if refusal != "" {
+			// Not claimed either: an unlinked folder is never reached through
+			// what the record remembers of it.
+			writeJSON(w, status, orihttp.APIError{Code: http.StatusText(status), Message: refusal})
+			return
+		}
+		defer func() { _ = second.root.Close() }()
+		into = second
+	}
 	now := time.Now().UTC()
 	if _, err := h.linkedMoves.Update(ref, func(current LinkedMoveRecord, found bool) (LinkedMoveRecord, bool, error) {
 		if !found || current.ID != record.ID || current.UndoClaimedAt != nil {
@@ -1058,7 +1146,7 @@ func (h *HTTPHandler) UndoLinkedMove(w http.ResponseWriter, r *http.Request) {
 		orihttp.Conflict(w, "That move can no longer be undone. Refresh Files.")
 		return
 	}
-	answer := h.runLinkedUndo(ref, root, record)
+	answer := h.runLinkedUndo(ref, root, into, record)
 	done := time.Now().UTC()
 	_, _ = h.linkedMoves.Update(ref, func(current LinkedMoveRecord, found bool) (LinkedMoveRecord, bool, error) {
 		if !found || current.ID != record.ID {
@@ -1070,14 +1158,46 @@ func (h *HTTPHandler) UndoLinkedMove(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, answer)
 }
 
+// undoInto is where a move's items went, for its Undo: the link itself, or
+// the second link a reviewed move filed into, opened and proved.
+type undoInto struct {
+	ref    DirectoryReference
+	root   *os.Root
+	rootID string
+}
+
+// openUndoInto finds and opens the second link of a move between two links:
+// still linked as it was (the same link, path and creation), still a folder
+// Files may change, the very folder it was, on the same disk as the first. A
+// refusal, with its status, says why nothing was put back.
+func (h *HTTPHandler) openUndoInto(ref DirectoryReference, rootID string, record LinkedMoveRecord) (undoInto, string, int) {
+	label := record.Into.Label
+	fresh, err := h.linkedFileSource(ref.WorkspaceID, record.Into.LinkID)
+	if err != nil || !record.matchesInto(fresh) {
+		return undoInto{}, label + " is no longer linked, so this move can’t be undone here.", http.StatusConflict
+	}
+	if !h.validMutationFolder(fresh.Path) {
+		return undoInto{}, label + " is protected. Nothing was put back.", http.StatusForbidden
+	}
+	root, id, err := openLinkedRoot(fresh.Path)
+	if err != nil || id != record.Into.RootIdentity || !sameDisk(rootID, id) {
+		if err == nil {
+			_ = root.Close()
+		}
+		return undoInto{}, label + " is not available now. Nothing was put back; try again when it is connected.", http.StatusConflict
+	}
+	return undoInto{ref: fresh, root: root, rootID: id}, "", 0
+}
+
 // runLinkedUndo puts each item back, newest first, with every check a move
 // makes, and then removes a folder the move made if it is empty (C6, C8).
-func (h *HTTPHandler) runLinkedUndo(ref DirectoryReference, root *os.Root, record LinkedMoveRecord) LinkedUndoAnswer {
+// into is where the items went: root itself, or a move's second link.
+func (h *HTTPHandler) runLinkedUndo(ref DirectoryReference, root *os.Root, into undoInto, record LinkedMoveRecord) LinkedUndoAnswer {
 	answer := LinkedUndoAnswer{MoveID: record.ID, Outcomes: []LinkedMoveOutcome{}}
 	for i := len(record.Items) - 1; i >= 0; i-- {
 		item := record.Items[i]
 		outcome := LinkedMoveOutcome{Name: item.Name, Path: item.To}
-		step := h.undoOneItem(ref, root, record, item)
+		step := h.undoOneItem(ref, root, into, record, item)
 		outcome.Message = step.message
 		if !step.moved {
 			outcome.Result = "stayed"
@@ -1091,7 +1211,7 @@ func (h *HTTPHandler) runLinkedUndo(ref DirectoryReference, root *os.Root, recor
 	}
 	for i := len(record.CreatedFolders) - 1; i >= 0; i-- {
 		made := record.CreatedFolders[i]
-		parent, name, release, err := containedParent(root, made.To)
+		parent, name, release, err := containedParent(into.root, made.To)
 		if err != nil {
 			continue
 		}
@@ -1133,12 +1253,25 @@ func undoMessage(answer LinkedUndoAnswer) string {
 	return b.String()
 }
 
+// undoFailure says why an item could not be put back.
+func undoFailure(err error) string {
+	switch {
+	case errors.Is(err, os.ErrExist):
+		return "Its old place is taken."
+	case errors.Is(err, ErrSourceChanged):
+		return "It changed while Ori was putting it back."
+	default:
+		return "Could not put it back. Check folder permissions."
+	}
+}
+
 // undoOneItem puts one item back. The item must be the very entry that moved
 // (the same kind and witness at the place it went) and its old place must be
-// free; anything else stays and is named (C8).
-func (h *HTTPHandler) undoOneItem(ref DirectoryReference, root *os.Root, record LinkedMoveRecord, item LinkedMovedEntry) itemStep {
+// free; anything else stays and is named (C8). The item is taken from into
+// (where it went) back to root (where it was).
+func (h *HTTPHandler) undoOneItem(ref DirectoryReference, root *os.Root, into undoInto, record LinkedMoveRecord, item LinkedMovedEntry) itemStep {
 	stay := func(message string) itemStep { return itemStep{message: message} }
-	at, name, release, err := containedParent(root, item.To)
+	at, name, release, err := containedParent(into.root, item.To)
 	if err != nil {
 		return stay("It was moved or renamed since.")
 	}
@@ -1162,11 +1295,19 @@ func (h *HTTPHandler) undoOneItem(ref DirectoryReference, root *os.Root, record 
 	if fromParent != "." && !h.validMutationFolder(filepath.Join(ref.Path, filepath.FromSlash(fromParent))) {
 		return stay("Its old folder is protected.")
 	}
-	if item.Folder && !h.validMutationFolder(filepath.Join(ref.Path, filepath.FromSlash(item.To))) {
+	if item.Folder && !h.validMutationFolder(filepath.Join(into.ref.Path, filepath.FromSlash(item.To))) {
 		return stay("It is protected now.")
 	}
-	if !linkedParentStillHere(ref.Path, record.RootIdentity, item.To, at) || !linkedParentStillHere(ref.Path, record.RootIdentity, item.From, back) {
+	if !linkedParentStillHere(into.ref.Path, into.rootID, item.To, at) || !linkedParentStillHere(ref.Path, record.RootIdentity, item.From, back) {
 		return stay("It changed while Ori was putting it back.")
+	}
+	if record.Into != nil {
+		// Between two links only files moved, and never one a song held
+		// (moveReviewedGroup), so the way back carries nothing.
+		if err := moveLinkedItem(at, name, back, sourceVersion(info), item.Folder); err != nil {
+			return stay(undoFailure(err))
+		}
+		return itemStep{moved: true}
 	}
 	// The way back is a move of its own: the songs it holds are checked and
 	// carried again, as on the way out.
@@ -1184,14 +1325,7 @@ func (h *HTTPHandler) undoOneItem(ref DirectoryReference, root *os.Root, record 
 	}
 	plan.request.MoveID = "undo-" + record.ID
 	if err := moveLinkedItem(at, name, back, sourceVersion(info), item.Folder); err != nil {
-		switch {
-		case errors.Is(err, os.ErrExist):
-			return stay("Its old place is taken.")
-		case errors.Is(err, ErrSourceChanged):
-			return stay("It changed while Ori was putting it back.")
-		default:
-			return stay("Could not put it back. Check folder permissions.")
-		}
+		return stay(undoFailure(err))
 	}
 	putForward := func() bool { return returnItem(back, at, name, item.Witness, item.Folder) }
 	toAbs := canonicalWorkspaceRoot(filepath.Join(ref.Path, filepath.FromSlash(item.From)))

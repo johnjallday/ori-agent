@@ -9,6 +9,7 @@
 // expired and completed proposals stay as history.
 
 import {
+  countsText,
   isLive,
   isWaiting,
   proposalCounts,
@@ -51,7 +52,8 @@ export function proposalStatus(p) {
         : `Files moved nothing · ${o.stayed} stayed`;
     }
     case 'cancelled':
-      return 'Cancelled in Files. Nothing moved.';
+      // Ended by unlinking its folder, the notice says so.
+      return p.notice || 'Cancelled in Files. Nothing moved.';
     case 'expired':
       return 'Expired. Select the files again in Files to ask again.';
     default:
@@ -61,10 +63,18 @@ export function proposalStatus(p) {
   }
 }
 
-// groupsOf lists the draft as destinations with the files going to each.
+// folderLabel is a suggested folder's full name: the place it is in, then the
+// folder, one level down written "Music › Demos".
+export function folderLabel(p, name) {
+  const place = p.place || p.source || 'Downloads';
+  return `${place} › ${String(name).split('/').join(' › ')}`;
+}
+
+// groupsOf lists the draft as destinations with the files going to each: the
+// place's folders first, then what stays.
 export function groupsOf(p) {
   const source = p.source || 'Downloads';
-  const existing = new Map((p.folders || []).map(f => [f.name, f.existing]));
+  const folders = new Map((p.folders || []).map(f => [f.name, f]));
   const order = [];
   const files = new Map();
   (p.choices || []).forEach((name, i) => {
@@ -74,9 +84,11 @@ export function groupsOf(p) {
     }
     files.get(name).push(p.files[i]);
   });
+  order.sort((a, b) => (a === '') - (b === ''));
   return order.map(name => ({
-    label: name || `Leave in ${source}`,
-    kind: name ? (existing.get(name) ? 'existing' : 'new') : 'stay',
+    label: name ? folderLabel(p, name) : `Leave in ${source}`,
+    kind: name ? (folders.get(name)?.existing ? 'existing' : 'new') : 'stay',
+    ticked: !!folders.get(name)?.ticked,
     files: files.get(name),
     // The lead's one-line reason for this destination, while it is in the draft.
     reason: text(p.reasons?.[name])
@@ -89,6 +101,7 @@ function signatureOf(p) {
     p.state,
     p.revision,
     p.choices,
+    p.folders,
     p.reasons,
     p.notice,
     p.late,
@@ -122,16 +135,26 @@ function drawBody(body, p, doc, win) {
   // the person has chosen folders in Files themselves.
   const { moves: chosen } = proposalCounts(p);
   if (isLive(p.state) && p.state !== 'asking' && (p.state !== 'unavailable' || chosen > 0)) {
-    const { moves, stays } = proposalCounts(p);
-    body.append(el(doc, 'p', 'folder-proposal-counts', `${moves} will move · ${stays} will stay`));
+    body.append(el(doc, 'p', 'folder-proposal-counts', countsText(p)));
     const list = el(doc, 'ul', 'folder-proposal-groups');
     for (const group of groupsOf(p)) {
       const item = el(doc, 'li', `folder-proposal-group is-${group.kind}`);
-      const head = el(doc, 'strong', '', group.label);
-      item.append(head);
-      if (group.kind === 'new') item.append(el(doc, 'small', '', ' New folder'));
+      item.append(
+        el(doc, 'strong', '', group.label),
+        el(doc, 'span', 'folder-proposal-count', ` · ${count(group.files.length, 'file', 'files')}`)
+      );
       item.append(el(doc, 'span', 'folder-proposal-files', group.files.join(', ')));
       if (group.reason) item.append(el(doc, 'span', 'folder-proposal-reason', group.reason));
+      // The tick is part of the move, so it is given in Files, not here.
+      if (group.kind === 'new')
+        item.append(
+          el(
+            doc,
+            'span',
+            `folder-proposal-tick${group.ticked ? '' : ' is-owed'}`,
+            group.ticked ? 'New folder. Ticked in Files.' : 'New folder. Not ticked in Files yet.'
+          )
+        );
       list.append(item);
     }
     body.append(list);
@@ -153,6 +176,8 @@ function drawBody(body, p, doc, win) {
       list.append(el(doc, 'li', `is-${file.result}`, `${file.name}: ${file.message}`));
     body.append(list);
   }
+  for (const made of p.state === 'completed' ? p.outcome?.made || [] : [])
+    body.append(el(doc, 'p', 'folder-proposal-note', `Made the folder ${made}.`));
   if (isLive(p.state) && p.state !== 'applying') {
     const actions = el(doc, 'div', 'folder-proposal-actions');
     const review = el(

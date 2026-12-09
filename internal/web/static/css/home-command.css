@@ -6194,6 +6194,16 @@ button.folder-agent-card__hire-face:focus-visible {
   font-style: italic;
 }
 
+/* Whether a new folder is ticked in Files; owed is in the warning colour. */
+.folder-proposal-tick {
+  grid-column: 1 / -1;
+  color: var(--hc-muted, var(--cozy-muted));
+}
+
+.folder-proposal-tick.is-owed {
+  color: var(--warning-text);
+}
+
 .folder-proposal-note,
 .folder-proposal-error {
   font-size: 0.8rem;
