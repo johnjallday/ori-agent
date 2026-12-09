@@ -857,6 +857,8 @@ test('acceptance: choose a folder, review, tick, move and undo', async ({ page }
     panel.locator('.wf-proposed-group').filter({ hasText: selected[4] }).locator('strong')
   ).toHaveText('Contracts');
   const plan = await reviewed(panel);
+  if (await fresh.count())
+    await fresh.first().evaluate(el => el.scrollIntoView({ block: 'start' }));
   await panel.screenshot({ path: join(evidence, 'acceptance-review.png') });
   const moving = plan.filter(g => g.name !== 'Leave in Downloads' && g.ticked);
   const count = moving.reduce((n, g) => n + g.files.length, 0);
