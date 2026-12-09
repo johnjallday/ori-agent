@@ -63,7 +63,13 @@ export function renderHomeChoice(doc, copy, choice, lifecycle) {
 // The one-press set-up (base-setup-one-press): the steps the press runs, in
 // order, what it keeps, how folder access changes, and the plugin it needs.
 // Everything comes from the server's plan, the same one the press runs.
-export function renderBaseSetupPlan(doc, copy, choice, lifecycle, { picture = null } = {}) {
+export function renderBaseSetupPlan(
+  doc,
+  copy,
+  choice,
+  lifecycle,
+  { picture = null, assistantRow = null } = {}
+) {
   const make = maker(doc);
   const plan = choice.plan || {};
   if (choice.notice) copy.append(make('small', choice.notice, 'music-choice-ready'));
@@ -86,6 +92,9 @@ export function renderBaseSetupPlan(doc, copy, choice, lifecycle, { picture = nu
     steps.append(item);
   });
   copy.append(steps);
+  // The Base's assistant (base-hires-assistant): its face, what the approval
+  // covers, and the switch that leaves it out. Drawn by the caller.
+  if (assistantRow) copy.append(assistantRow);
   if (plan.kept?.length) {
     const kept = make('div', '', 'music-setup-kept');
     kept.append(make('span', 'Kept:'));
@@ -98,8 +107,84 @@ export function renderBaseSetupPlan(doc, copy, choice, lifecycle, { picture = nu
     copy.append(access);
   }
   if (choice.plugin_disclosure) appendPluginDisclosure(doc, copy, choice, lifecycle);
+  if (plan.tools) appendToolsDisclosure(doc, copy, plan.tools, lifecycle);
   if (choice.next) copy.append(make('p', choice.next, 'music-choice-next'));
   return steps;
+}
+
+// The songs' integration (base-hires-assistant): what its own install review
+// shows before consent, here before the press — what it is and is not, what it
+// does not touch, its source, release and platform, and its full trust report,
+// which stays in view because the integration runs on this computer. When the
+// press installs none, only why.
+export function appendToolsDisclosure(doc, copy, tools, lifecycle) {
+  const make = maker(doc);
+  const section = make('section', '', 'music-setup-tools');
+  section.dataset.baseSetupTools = tools.step || 'none';
+  if (!tools.step) {
+    if (tools.why) {
+      section.append(make('p', tools.why, 'music-setup-why'));
+      copy.append(section);
+    }
+    return section;
+  }
+  if (typeof lifecycle?.renderTrustReport !== 'function')
+    throw new Error('The plugin review could not load. Reopen setup to try again.');
+  section.append(make('h4', tools.name || 'Its tools', 'music-setup-tools__title'));
+  let source = '';
+  try {
+    const url = new URL(tools.source_url);
+    source =
+      url.hostname === 'github.com'
+        ? `by ${url.pathname.split('/')[1]} on GitHub`
+        : `from ${url.hostname}`;
+  } catch (_) {
+    source = tools.source ? `from ${tools.source}` : '';
+  }
+  const facts = [
+    tools.version && `Version ${tools.version}`,
+    source,
+    tools.source_url && 'Reviewed release'
+  ].filter(Boolean);
+  if (facts.length) {
+    const chips = make('p', '', 'music-setup-kept music-choice-meta');
+    chips.dataset.toolsFacts = 'true';
+    facts.forEach(fact => chips.append(make('span', fact, 'music-setup-chip')));
+    section.append(chips);
+  }
+  for (const line of [tools.about, tools.scope, tools.release_note])
+    if (line) section.append(make('p', line, 'music-setup-tools__line'));
+  const rows = [
+    ['Publisher', tools.publisher],
+    ['Source', tools.source_url || tools.source],
+    ['Installed version', tools.installed_version],
+    ['Release version', tools.version],
+    ['Minimum reviewed version', tools.minimum_version],
+    ['Platform', (tools.platforms || []).join(', ')],
+    ['Integration', tools.plugin_id],
+    ['Required host features', (tools.host_features || []).join(', ')]
+  ].filter(([, value]) => value);
+  if (rows.length) {
+    const list = make('dl', '', 'music-setup-tools__facts');
+    for (const [label, value] of rows) list.append(make('dt', label), make('dd', value));
+    section.append(list);
+  }
+  section.append(lifecycle.renderTrustReport(tools.trust || {}, { summary: false }));
+  copy.append(section);
+  return section;
+}
+
+// The plan as the press runs it with the assistant switched off: the server's
+// steps and agents without exactly the ones it marked optional.
+export function planWithoutAssistant(plan) {
+  if (!plan) return plan;
+  return {
+    ...plan,
+    steps: (plan.steps || []).filter(step => !step.optional),
+    after: plan.after
+      ? { ...plan.after, agents: (plan.after.agents || []).filter(agent => !agent.optional) }
+      : plan.after
+  };
 }
 
 function maker(doc) {

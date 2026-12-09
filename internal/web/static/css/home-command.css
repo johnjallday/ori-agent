@@ -3747,6 +3747,112 @@ a.quest-title:focus-visible {
   border-color: var(--primary-color);
   color: var(--primary-color);
 }
+/* The songs' integration (base-hires-assistant): what its own install review
+   discloses, in view before the press. */
+.music-setup-tools {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+  border-top: 1px solid var(--bs-border-color);
+  padding-top: 0.65rem;
+}
+.music-setup-tools__title {
+  font-size: 0.95rem;
+  font-weight: 650;
+  margin: 0;
+}
+.music-setup-tools__line,
+.music-setup-why {
+  font-size: 0.85rem;
+}
+.music-setup-why {
+  color: var(--bs-secondary-color);
+}
+.music-setup-tools__facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.15rem 0.75rem;
+  margin: 0;
+  font-size: 0.82rem;
+}
+.music-setup-tools__facts dt {
+  font-weight: 500;
+  color: var(--bs-secondary-color);
+}
+.music-setup-tools__facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* The Base's assistant (base-hires-assistant): its face, what the approval
+   covers, and the switch that leaves it out. */
+.music-setup-mate {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.65rem;
+  align-items: center;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 0.6rem;
+  background: var(--bs-tertiary-bg);
+  cursor: pointer;
+}
+.music-setup-mate.is-off {
+  background: transparent;
+}
+.music-setup-mate.is-off .music-setup-mate__face {
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+/* The same face as on the picture: the avatar sets its own size, so the
+   size goes on it, not only on the box. */
+.music-setup-mate__face {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+}
+.music-setup-mate__face > .agent-avatar {
+  --aa-size: 32px;
+  border-radius: 8px;
+}
+.music-setup-mate__words {
+  display: grid;
+  gap: 0.1rem;
+  min-width: 0;
+}
+.music-setup-mate__words b {
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+.music-setup-mate__words small {
+  font-size: 0.82rem;
+  color: var(--bs-secondary-color);
+}
+.music-setup-mate__toggle {
+  display: inline-flex;
+  padding: 0;
+  min-height: 0;
+}
+.music-setup-mate__toggle .music-setup-mate__switch {
+  margin: 0;
+  width: 2.2em;
+  height: 1.2em;
+  flex-shrink: 0;
+}
+.music-setup-mate__switch:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .music-setup-mate__face {
+    transition: opacity 0.15s ease;
+  }
+}
 
 #musicHomeMapFolder:not([hidden]) {
   display: grid;

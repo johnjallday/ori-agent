@@ -69,7 +69,8 @@ test('review the same workspace, then set up one song or the eligible songs toge
   const testDownload = process.env.ORI_HOME_FIRST_DOWNLOAD === '1';
   if (testDownload) {
     // The script started this fresh, disposable plugin store with REAPER.
-    // Remove that fixture so song setup exercises the missing-tools path.
+    // Remove that fixture so the card's one press installs Ori's reviewed
+    // REAPER release itself (base-hires-assistant).
     expect((await request.delete('/api/plugins/reaper-plugin')).ok()).toBe(true);
   }
   const home = await intake('Demo Manager');
@@ -112,15 +113,31 @@ test('review the same workspace, then set up one song or the eligible songs toge
   await expect(card).toContainText('Your manager leads the Base');
   await expect(card).toContainText('Demo Manager keeps its name, face, model and conversations');
   await expect(card.locator('[data-step="hire"]')).toHaveCount(0);
-  const plugin = async () =>
-    (await get('/api/plugins')).plugins.find(
-      (p: { name: string }) => p.name === 'music-project-management'
-    );
+  // base-hires-assistant: the same press hires the Base's assistant, drawn
+  // beside the lead with a switch that leaves out exactly its hire and face.
+  const assistantRow = card.locator('.music-setup-mate');
+  await expect(card.locator('[data-step="assistant"]')).toContainText('Hire REAPER Assistant');
+  await expect(card.locator('figure[data-place="base"]')).toContainText('Hired with the Base');
+  await expect(assistantRow).toContainText('Turn that off any time in Team and settings');
+  await card.locator('.music-setup-mate__switch').uncheck();
+  await expect(card.locator('[data-step="assistant"]')).toHaveCount(0);
+  await expect(card.locator('figure[data-place="base"]')).not.toContainText('Hired with the Base');
+  await expect(assistantRow).toContainText('Nothing is approved and nobody is hired');
+  await card.locator('.music-setup-mate__switch').check();
+  await expect(card.locator('[data-step="assistant"]')).toHaveCount(1);
+  const plugin = async (name = 'music-project-management') =>
+    (await get('/api/plugins')).plugins.find((p: { name: string }) => p.name === name);
   if (testDownload) {
     // The plugin step and what the plugin may do are in view before the press.
     await expect(card.locator('[data-step="plugin"]')).toBeVisible();
     await expect(card.getByText('Example song', { exact: true })).toBeVisible();
-    await expect(card.locator('.plugin-trust-report')).toBeVisible();
+    await expect(card.locator('.plugin-trust-report').first()).toBeVisible();
+    // So are the songs' tools and everything their own install review shows.
+    await expect(card.locator('[data-step="tools"]')).toContainText('Install Ori REAPER Plugin');
+    const tools = card.locator('[data-base-setup-tools="install"]');
+    await expect(tools).toContainText('not an audio plug-in');
+    await expect(tools).toContainText('darwin/arm64');
+    await expect(tools.locator('.plugin-trust-report')).toBeVisible();
     await card.screenshot({ path: join(evidence, 'review-plugin.png') });
   }
   await card.screenshot({ path: join(evidence, 'review-home.png') });
@@ -164,6 +181,11 @@ test('review the same workspace, then set up one song or the eligible songs toge
   ]);
   expect(roster.unassigned).toEqual([]);
   expect(JSON.stringify(await get('/api/agents'))).not.toContain('Portfolio Manager');
+  // The songs' tools are in place and the Base has its assistant, approved
+  // for exactly its team and hired before any song is on the map.
+  expect((await plugin('reaper-plugin'))?.enabled).toBe(true);
+  const hired = (await get(library + '/staffing')).sharing;
+  expect([hired.state, hired.hired, hired.agent_name]).toEqual(['on', true, 'REAPER Assistant']);
   const listed = await get(library + '/roots');
   expect(listed.initialized).toBe(true);
   expect(listed.roots.map((r: { path: string }) => r.path)).toEqual([path]);
@@ -226,30 +248,17 @@ test('review the same workspace, then set up one song or the eligible songs toge
   await batch.click();
   const sheet = page.locator(`[data-library-sheet="${home.id}"]`);
   const modal = page.locator('#specialistSetupJourneyModal');
-  const install = modal.getByRole('button', { name: 'Install', exact: true });
-  if (testDownload) {
-    await expect(install).toBeVisible({ timeout: 30000 });
-    await expect(sheet).toHaveCount(0);
-    // The tools review is a page-level pop-up: the dialog steps aside for it
-    // and comes back when it closes.
-    await expect(dialog).toBeHidden();
-    await modal.locator('#specialistSetupJourneyClose').click();
-    await expect(modal).toBeHidden();
-    await expect(sheet).toHaveCount(0);
-    await expect(dialog).toBeVisible();
-  } else {
-    // One review on every song not on the map yet, drawn as on the Map.
-    await expect(sheet).toContainText('Put 7 songs on the map');
-    await expect(sheet.locator('[data-map-district="Albums"]')).toContainText('5 · new group');
-    await expect(sheet.locator('[data-map-district="Picker Songs"]')).toContainText(
-      '2 · new group'
-    );
-    await expect(sheet).toContainText('Logic Sketch (no app on this Base opens it)');
-    await expect(sheet).toContainText('Hire REAPER Assistant for these 7');
-    await expect(modal).toBeHidden();
-    await sheet.screenshot({ path: join(evidence, 'review-seven.png') });
-    await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
-  }
+  // The press put the songs' tools in place, so the first press here opens
+  // the one review on every song not on the map yet, drawn as on the Map,
+  // with no tools review before it; the Base's assistant joins them.
+  await expect(sheet).toContainText('Put 7 songs on the map');
+  await expect(sheet.locator('[data-map-district="Albums"]')).toContainText('5 · new group');
+  await expect(sheet.locator('[data-map-district="Picker Songs"]')).toContainText('2 · new group');
+  await expect(sheet).toContainText('Logic Sketch (no app on this Base opens it)');
+  await expect(sheet).toContainText('REAPER Assistant joins these 7');
+  await expect(modal).toBeHidden();
+  await sheet.screenshot({ path: join(evidence, 'review-seven.png') });
+  await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(onTheMap).toContainText('0 of 8 on the map.');
   await dialog.locator('[data-library-row-action]').first().waitFor();
   await page.screenshot({ path: join(evidence, 'songs-before.png') });
@@ -260,46 +269,22 @@ test('review the same workspace, then set up one song or the eligible songs toge
   ]);
   const setup = dialog.getByRole('button', { name: 'Put on the map: Album-1', exact: true });
   await setup.click();
-  if (testDownload) {
-    await expect(install).toBeVisible({ timeout: 30000 });
-    expect(new URL(page.url()).pathname).toBe(home.route);
-    await modal.screenshot({ path: join(evidence, 'song-tools.png') });
-    await modal.locator('#specialistSetupJourneyClose').click();
-    await expect(modal).toBeHidden();
-    expect(
-      (await get('/api/plugins')).plugins.some((p: { name: string }) => p.name === 'reaper-plugin')
-    ).toBe(false);
-    await batch.click();
-    await expect(install).toBeVisible();
-    await expect(sheet).toHaveCount(0);
-    await install.click();
-    const enable = modal.getByRole('button', { name: 'Enable', exact: true });
-    await enable.click({ timeout: 30000 });
-    await modal
-      .getByRole('button', { name: 'Continue to song selection' })
-      .click({ timeout: 30000 });
-    await expect(modal).toBeHidden();
-    await expect(sheet).toContainText('Put 7 songs on the map');
-    expect((await get(library + '/projects?connection=connected&page_size=1')).total).toBe(0);
-    await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
-    await setup.click();
-  }
   await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect((await get(library + '/projects?connection=connected&page_size=1')).total).toBe(0);
   await setup.click();
-  // One song from its row: a lone song makes no new group. The Base was never
-  // asked about its assistant; switched off, nothing is approved or hired.
+  // One song from its row: a lone song makes no new group. The Base has its
+  // assistant; switched off, this one song gets none and the Base keeps it.
   await expect(sheet).toContainText('Put Album-1 on the map');
   await expect(sheet.locator('[data-map-district]')).toHaveCount(0);
-  await expect(sheet).toContainText('Hire REAPER Assistant for this song');
+  await expect(sheet).toContainText('REAPER Assistant joins this song');
   await sheet.locator('[data-sheet-staff]').uncheck();
-  await expect(sheet).toContainText('Nothing is approved and nobody is hired');
+  await expect(sheet).toContainText('No REAPER Assistant on this song');
   await sheet.screenshot({ path: join(evidence, 'review-one-song.png') });
   await sheet.getByRole('button', { name: 'Put on the map', exact: true }).click();
   await expect(sheet.locator('[data-sheet-result].is-complete')).toHaveCount(1, {
     timeout: 60_000
   });
-  expect((await get(library + '/staffing')).sharing.state).toBe('none');
+  expect((await get(library + '/staffing')).sharing.state).toBe('on');
   await page.reload();
   await openSongsList(page);
   await expect(songsButton).toHaveCount(0);
@@ -349,7 +334,7 @@ test('review the same workspace, then set up one song or the eligible songs toge
     // Switch Picker Songs off: its songs sit directly in the Base.
     await pickerSwitch.uncheck();
     await expect(sheet.locator('[data-map-district="Picker Songs"]')).toHaveCount(0);
-    await expect(sheet).toContainText('Hire REAPER Assistant for these 6');
+    await expect(sheet).toContainText('REAPER Assistant joins these 6');
   };
   await reviewSix();
   // Flipping both ways changes nothing until the press.
@@ -360,12 +345,16 @@ test('review the same workspace, then set up one song or the eligible songs toge
   await sheet.getByRole('button', { name: 'Cancel', exact: true }).click();
   expect((await get(library + '/projects?connection=connected&page_size=1')).total).toBe(1);
   const untouched = await get(library + '/staffing');
-  expect([untouched.plan, untouched.sharing.state]).toEqual(['none', 'none']);
+  expect([untouched.plan, untouched.sharing.state, untouched.agent_name]).toEqual([
+    'join',
+    'on',
+    'REAPER Assistant'
+  ]);
   await batch.click();
   await reviewSix();
   await sheet.screenshot({ path: join(evidence, 'review-six.png') });
-  // One press: the Base's first sharing approval, the six workspaces, one
-  // REAPER Assistant made with the first and joined by the rest.
+  // One press: the six workspaces, each joined by the one REAPER Assistant the
+  // Base hired at set-up; no second assistant is made.
   await putSix.click();
   await expect(sheet.locator('[data-sheet-result].is-complete')).toHaveCount(6, {
     timeout: 60_000

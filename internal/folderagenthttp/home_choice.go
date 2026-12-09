@@ -68,6 +68,56 @@ type HomeSetupPlan struct {
 	After  HomeSetupSide    `json:"after"`
 	Plugin *HomeSetupPlugin `json:"plugin,omitempty"`
 	Model  string           `json:"model,omitempty"`
+	// Tools is the reviewed integration that opens the folder's songs: what
+	// the press installs and everything its own install review discloses, or
+	// why the press does not install it. Nil when no reviewed integration
+	// opens the songs the look found, or when it is ready already.
+	Tools *HomeSetupTools `json:"tools,omitempty"`
+	// Assistant is the Base's shared assistant the press hires once the
+	// tools are in place, with its switch's words. The switch leaves out
+	// exactly the steps and the agent marked Optional. Nil when none.
+	Assistant *HomeSetupAssistant `json:"assistant,omitempty"`
+}
+
+// HomeSetupAssistant is the shared assistant's row on the set-up card.
+type HomeSetupAssistant struct {
+	Name      string `json:"name"`
+	Label     string `json:"label"`
+	AgentRole string `json:"agent_role,omitempty"`
+	// Title and Detail say what the approval covers and where it is turned
+	// off; OffTitle and OffDetail what leaving it out means.
+	Title     string `json:"title"`
+	Detail    string `json:"detail"`
+	OffTitle  string `json:"off_title"`
+	OffDetail string `json:"off_detail"`
+}
+
+// HomeSetupTools is the songs' integration on the set-up card.
+type HomeSetupTools struct {
+	Name string `json:"name"`
+	// App is the application the integration connects.
+	App string `json:"app"`
+	// Step is install, enable or update; empty when the press does not run
+	// one, and Why then says why and what it means for the Base.
+	Step             string   `json:"step,omitempty"`
+	Why              string   `json:"why,omitempty"`
+	Version          string   `json:"version,omitempty"`
+	InstalledVersion string   `json:"installed_version,omitempty"`
+	MinimumVersion   string   `json:"minimum_version,omitempty"`
+	PluginID         string   `json:"plugin_id,omitempty"`
+	Publisher        string   `json:"publisher,omitempty"`
+	Source           string   `json:"source,omitempty"`
+	SourceURL        string   `json:"source_url,omitempty"`
+	Platforms        []string `json:"platforms,omitempty"`
+	HostFeatures     []string `json:"host_features,omitempty"`
+	// About is the reviewed registry's description of what it is (and is
+	// not); Scope says what it does not touch; ReleaseNote explains a release
+	// other than the newest.
+	About       string `json:"about,omitempty"`
+	Scope       string `json:"scope,omitempty"`
+	ReleaseNote string `json:"release_note,omitempty"`
+	// Trust is the release's full trust report, as its own review shows it.
+	Trust any `json:"trust,omitempty"`
 }
 
 // HomeSetupStep is one thing the press does: plugin, base, lead or songs.
@@ -76,6 +126,8 @@ type HomeSetupStep struct {
 	Title  string `json:"title"`
 	Detail string `json:"detail,omitempty"`
 	Chip   string `json:"chip,omitempty"`
+	// Optional marks a step the card's assistant switch leaves out.
+	Optional bool `json:"optional,omitempty"`
 }
 
 // HomeSetupSide is one side of the before → after picture.
@@ -94,6 +146,8 @@ type HomeSetupAgent struct {
 	// AgentRole is the saved role whose ring and emblem the face wears.
 	AgentRole  string `json:"agent_role,omitempty"`
 	Appearance any    `json:"appearance,omitempty"`
+	// Optional marks the agent the card's assistant switch leaves out.
+	Optional bool `json:"optional,omitempty"`
 }
 
 // HomeSetupFolder is the folder on one side of the picture.
@@ -123,6 +177,9 @@ type HomeConfirm struct {
 	Digest   string
 	Provider string
 	Model    string
+	// WithoutAssistant is the card's assistant switch turned off: the press
+	// leaves out the hire (and its approval), and nothing else.
+	WithoutAssistant bool
 }
 
 type HomeChoices interface {
@@ -166,32 +223,38 @@ func (h *Handler) HomeChoice(w http.ResponseWriter, r *http.Request) {
 		Digest   string `json:"plan_digest"`
 		Provider string `json:"provider"`
 		Model    string `json:"model"`
+		// WithoutAssistant leaves the Base's assistant out of a set-up press.
+		WithoutAssistant bool `json:"without_assistant"`
 	}
 	if !decode(w, r, &req) {
 		return
 	}
 	var result HomeChoice
 	var err error
+	confirming := req.Token != "" || req.Digest != "" || req.Provider != "" || req.Model != "" || req.WithoutAssistant
 	switch r.PathValue("decision") {
 	case "draw":
-		if req.Token != "" || req.Digest != "" || req.Provider != "" || req.Model != "" {
+		if confirming {
 			fail(w, 400, "Review does not accept a confirmation")
 			return
 		}
 		result, err = h.homeChoices.Draw(r.Context(), owner, key(r))
 	case "review":
-		if req.Token != "" || req.Digest != "" || req.Provider != "" || req.Model != "" {
+		if confirming {
 			fail(w, 400, "Review does not accept a confirmation")
 			return
 		}
 		result, err = h.homeChoices.Review(r.Context(), owner, key(r))
 	case "confirm":
 		// Exactly one of the two: a held review's token or a drawn plan's digest.
-		if (req.Token == "") == (req.Digest == "") || (req.Token != "" && len(req.Token) != 36) || (req.Digest != "" && !planDigest(req.Digest)) {
+		// Only a drawn set-up plan has an assistant to leave out.
+		if (req.Token == "") == (req.Digest == "") || (req.Token != "" && len(req.Token) != 36) || (req.Digest != "" && !planDigest(req.Digest)) ||
+			(req.WithoutAssistant && req.Digest == "") {
 			fail(w, 400, "Confirm the current review")
 			return
 		}
-		result, err = h.homeChoices.Confirm(r.Context(), owner, key(r), HomeConfirm{Token: req.Token, Digest: req.Digest, Provider: req.Provider, Model: req.Model})
+		result, err = h.homeChoices.Confirm(r.Context(), owner, key(r), HomeConfirm{Token: req.Token, Digest: req.Digest, Provider: req.Provider, Model: req.Model,
+			WithoutAssistant: req.WithoutAssistant})
 	default:
 		fail(w, 404, "Unknown Base setup action")
 		return

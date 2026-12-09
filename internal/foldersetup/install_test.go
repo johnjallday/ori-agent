@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
+	"github.com/johnjallday/ori-agent/internal/plugin"
 	"github.com/johnjallday/ori-agent/internal/setupjourney"
 	"github.com/johnjallday/ori-agent/internal/specialist"
 )
@@ -19,9 +20,12 @@ type fakeInstall struct {
 	// shownVersion is the release the review discloses.
 	shownVersion string
 	pluginID     string
-	commitErr    error
-	unresolved   bool
-	calls        *[]string
+	// fingerprint is the trust report's fingerprint the review discloses; ""
+	// discloses no trust report.
+	fingerprint string
+	commitErr   error
+	unresolved  bool
+	calls       *[]string
 }
 
 func newFakeInstall(log *[]string) *fakeInstall {
@@ -52,6 +56,9 @@ func (f *fakeInstall) Read(context.Context, string) (*setupjourney.JourneyProjec
 func (f *fakeInstall) Mutate(_ context.Context, _ string, action setupjourney.ActionID, _ setupjourney.ActionMutation) (*setupjourney.ActionResult, error) {
 	*f.calls = append(*f.calls, "install:"+string(action))
 	disclosure := &setupjourney.IntegrationProjection{PluginID: f.pluginID, ExpectedVersion: f.shownVersion, InstalledVersion: f.shownVersion}
+	if f.fingerprint != "" {
+		disclosure.Trust = &plugin.TrustReport{Name: f.pluginID, Fingerprint: f.fingerprint}
+	}
 	switch action {
 	case setupjourney.ActionReviewInstall:
 		return &setupjourney.ActionResult{Review: &setupjourney.ReviewProjection{Token: "t", CommitAction: setupjourney.ActionInstall, Integration: disclosure}}, nil
@@ -378,6 +385,36 @@ func TestInstallReviewedIntegration_ReportsEachBoundary(t *testing.T) {
 	calls = nil
 	if err := InstallReviewedIntegration(context.Background(), newFakeInstall(&calls), personalassistant.FolderInstallInstall, "reaper-plugin", "0.9.0", nil); err != nil {
 		t.Fatalf("install without a listener: %v", err)
+	}
+}
+
+// Set up Base holds the install to the release its card showed: a review that
+// discloses another fingerprint (or none) stops before any commit.
+func TestInstallReviewedRelease_HeldToTheFingerprintShown(t *testing.T) {
+	var calls []string
+	install := newFakeInstall(&calls)
+	install.fingerprint = "reviewed"
+	release := ReviewedRelease{State: personalassistant.FolderInstallInstall, PluginID: "reaper-plugin", Version: "0.9.0", Fingerprint: "reviewed"}
+	if err := InstallReviewedRelease(context.Background(), install, release, nil); err != nil || !install.installed || !install.enabled {
+		t.Fatalf("the shown release should install and turn on: err %v, %+v", err, install)
+	}
+	for name, shown := range map[string]string{"another release": "other", "no trust report": ""} {
+		calls = nil
+		install := newFakeInstall(&calls)
+		install.fingerprint = shown
+		err := InstallReviewedRelease(context.Background(), install, release, nil)
+		if StopReason(err) != personalassistant.FolderStopPlanChanged || install.installed {
+			t.Fatalf("%s: err %v (reason %q), installed %v", name, err, StopReason(err), install.installed)
+		}
+		if len(calls) != 1 || calls[0] != "install:"+string(setupjourney.ActionReviewInstall) {
+			t.Fatalf("%s: only the review may run, got %v", name, calls)
+		}
+	}
+	// Without a fingerprint the release is held to plugin and version only.
+	calls = nil
+	unbound := newFakeInstall(&calls)
+	if err := InstallReviewedRelease(context.Background(), unbound, ReviewedRelease{State: personalassistant.FolderInstallInstall, PluginID: "reaper-plugin", Version: "0.9.0"}, nil); err != nil || !unbound.installed {
+		t.Fatalf("an unbound release: err %v", err)
 	}
 }
 

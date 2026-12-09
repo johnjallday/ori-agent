@@ -65,6 +65,14 @@ type musicHomeIntent struct {
 	// PluginReview is the plugin step the press runs first, when the plugin is
 	// missing, turned off or older; nil when it is ready.
 	PluginReview *personalassistanthttp.FolderHomeProviderPreview
+	// Tools is the reviewed integration that opens the songs the look found
+	// (base-hires-assistant): ready, a step the press runs after the hires,
+	// or why it runs none. Nil when no reviewed integration opens them.
+	Tools *baseTools
+	// Assistant is the Base's shared assistant for those songs, which the
+	// press hires once the tools are in place; nil when there is none to
+	// offer (no tools step that can run, or a team of more than one role).
+	Assistant *baseAssistant
 	// Models is what the "choose-model" step offers while Ori has no default
 	// model; DefaultModel names a default that is set but cannot run
 	// ("settings-model"). See hire-asks-for-model.
@@ -249,7 +257,11 @@ func (c *musicHomeChoices) intent(ctx context.Context, owner string, key foldera
 	if p.Lead == nil && len(p.Hires) == 0 {
 		return p, nil, folderagent.ErrUnavailable
 	}
-	if len(p.Hires) > 0 && !b.systemModelAvailable() {
+	p.Tools = c.tools(ctx, owner, rec.Facts, c.assistantLabel(ctx))
+	p.Assistant = c.assistant(ctx, p.Tools)
+	// The assistant is a new hire too: it runs on Ori's default model, so the
+	// model step comes first when there is none (hire-asks-for-model).
+	if (len(p.Hires) > 0 || p.Assistant != nil) && !b.systemModelAvailable() {
 		return c.modelStep(ctx, p), nil, nil
 	}
 	p.Action = "convert"
@@ -284,7 +296,7 @@ func declaredRole(decl *projecttemplates.AssistantProgramHome, roleID string) (p
 // default that is set but cannot run is never replaced by a set-up.
 func (c *musicHomeChoices) modelStep(ctx context.Context, p musicHomeIntent) musicHomeIntent {
 	b := c.b
-	p.Lead, p.Hires, p.PluginReview, p.Version = nil, nil, nil, ""
+	p.Lead, p.Hires, p.PluginReview, p.Tools, p.Assistant, p.Version = nil, nil, nil, nil, nil, ""
 	p.Pin = workspace.AssistantProgramHomeOwner{}
 	if b.defaultModelSet() {
 		provider, model := b.configManager.GetSystemModel()

@@ -362,6 +362,270 @@ test('the plugin step shows its permissions before the press; a failed press ret
   ]);
 });
 
+// base-hires-assistant: the songs' tools as the press installs them, with what
+// their own install review shows, all in view before the press.
+const toolsDisclosure = {
+  name: 'Ori REAPER Plugin',
+  app: 'REAPER',
+  step: 'install',
+  version: '0.14.2',
+  minimum_version: '0.14.0',
+  plugin_id: 'reaper-plugin',
+  publisher: 'Ori',
+  source: 'johnjallday/reaper-plugin',
+  source_url: 'https://github.com/johnjallday/reaper-plugin',
+  platforms: ['darwin/arm64'],
+  host_features: ['home_sheet_v1'],
+  about: 'Ori’s REAPER integration is a local integration for Ori, not an audio plug-in.',
+  scope: 'These tools are for Ori. They do not install or open the desktop REAPER app.',
+  trust: { Name: 'reaper-plugin', MCPCommands: ['reaper → bin/reaper-mcp'] }
+};
+const toolsStep = {
+  kind: 'tools',
+  title: 'Install Ori REAPER Plugin',
+  detail: 'Lets Ori open the 7 REAPER songs here.',
+  chip: '0.14.2'
+};
+
+test('the tools step shows what its own install review shows, in view before the press', async () => {
+  const doc = stubDocument();
+  const shown = [];
+  doc.defaultView = {
+    PluginLifecycle: {
+      renderTrustReport(value, options) {
+        shown.push([value, options]);
+        return doc.createElement('aside');
+      }
+    }
+  };
+  const steps = basePlan().plan.steps;
+  const fetchImpl = async () => ({
+    ok: true,
+    json: async () =>
+      basePlan({
+        plan: {
+          ...basePlan().plan,
+          steps: [...steps.slice(0, 2), toolsStep, steps[2]],
+          tools: toolsDisclosure
+        }
+      })
+  });
+  const card = renderFolderAgentReport(folderAgentReportView(reported({ home_first: true })), doc, {
+    fetchImpl
+  });
+  await flush();
+  assert.deepEqual(
+    card.querySelector('ol').children.map(step => step.dataset.step),
+    ['base', 'lead', 'tools', 'songs']
+  );
+  const section = card.all().find(n => n.dataset?.baseSetupTools === 'install');
+  assert.ok(section, 'the tools section is drawn');
+  // The full trust report, in view: it runs on this computer. (The card may
+  // draw the plan again once faces load; each drawing shows the same report.)
+  assert.ok(shown.length >= 1);
+  for (const call of shown) assert.deepEqual(call, [toolsDisclosure.trust, { summary: false }]);
+  assert.ok(section.querySelector('aside'));
+  assert.ok(!section.querySelector('details'), 'nothing of it is folded away');
+  const words = section.all().map(n => n.textContent);
+  assert.ok(words.includes(toolsDisclosure.about), 'it says it is not an audio plug-in');
+  assert.ok(words.includes(toolsDisclosure.scope));
+  for (const [label, value] of [
+    ['Platform', 'darwin/arm64'],
+    ['Publisher', 'Ori'],
+    ['Source', 'https://github.com/johnjallday/reaper-plugin'],
+    ['Release version', '0.14.2'],
+    ['Minimum reviewed version', '0.14.0'],
+    ['Integration', 'reaper-plugin']
+  ]) {
+    const at = words.indexOf(label);
+    assert.ok(at >= 0 && words[at + 1] === value, `${label} is ${value}`);
+  }
+  assert.deepEqual(
+    section
+      .all()
+      .find(n => n.dataset?.toolsFacts === 'true')
+      .children.map(c => c.textContent),
+    ['Version 0.14.2', 'by johnjallday on GitHub', 'Reviewed release']
+  );
+});
+
+// base-hires-assistant: the Base's assistant beside the lead, its hire after
+// the tools, and the switch that leaves out exactly those.
+const assistantPlan = () => {
+  const steps = basePlan().plan.steps;
+  return basePlan({
+    plan: {
+      ...basePlan().plan,
+      steps: [
+        ...steps.slice(0, 2),
+        toolsStep,
+        {
+          kind: 'assistant',
+          title: 'Hire REAPER Assistant',
+          chip: 'claude-sonnet-5-5',
+          optional: true
+        },
+        steps[2]
+      ],
+      now: {
+        label: 'workspace',
+        agents: [{ name: 'Demo Manager', role: 'Manager', lead: true }],
+        folder: { name: 'Ori Music Demo', detail: 'Linked.', count: 8, noun: 'songs' }
+      },
+      after: {
+        label: 'Base',
+        agents: [
+          { name: 'Demo Manager', role: 'Leads the Base', lead: true },
+          {
+            name: 'REAPER Assistant',
+            role: 'Hired with the Base',
+            new: true,
+            agent_role: 'specialist',
+            optional: true
+          }
+        ],
+        folder: {
+          name: 'Ori Music Demo',
+          detail: 'Listed by name.',
+          songs: true,
+          count: 8,
+          noun: 'songs'
+        }
+      },
+      tools: toolsDisclosure,
+      assistant: {
+        name: 'REAPER Assistant',
+        label: 'REAPER Assistant',
+        agent_role: 'specialist',
+        title: 'Hire REAPER Assistant with the Base',
+        detail:
+          'One REAPER Assistant for the Base. It joins the songs you put on the map from this Base, now and later. Turn that off any time in Team and settings.',
+        off_title: 'No REAPER Assistant',
+        off_detail: 'Nothing is approved and nobody is hired. The Base offers to add it later.'
+      }
+    }
+  });
+};
+
+test('the assistant stands beside the lead with a switch; off leaves out only its hire and face', async () => {
+  const doc = stubDocument();
+  doc.defaultView = {
+    PluginLifecycle: { renderTrustReport: () => doc.createElement('aside') },
+    location: { assign() {} }
+  };
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    calls.push([url.split('/').pop(), JSON.parse(options.body)]);
+    return {
+      ok: true,
+      json: async () =>
+        /\/(review|draw)$/.test(url)
+          ? assistantPlan()
+          : { title: '', lines: [], route: '/workspaces/ori-music-demo?mode=map' }
+    };
+  };
+  const view = folderAgentReportView(reported({ home_first: true }));
+  const card = renderFolderAgentReport(view, doc, { fetchImpl });
+  await flush();
+  const kinds = () => card.querySelector('ol').children.map(step => step.dataset.step);
+  const afterNames = () =>
+    card
+      .all()
+      .filter(n => n.className === 'folder-agent-card__place-tile is-to')
+      .flatMap(tile =>
+        tile
+          .all()
+          .filter(n => n.tagName === 'B')
+          .map(n => n.textContent)
+      );
+  const row = () => card.all().find(n => n.dataset?.baseSetupAssistant);
+  assert.deepEqual(kinds(), ['base', 'lead', 'tools', 'assistant', 'songs']);
+  assert.deepEqual(afterNames(), ['Demo Manager', 'REAPER Assistant']);
+  assert.equal(row().dataset.baseSetupAssistant, 'on');
+  assert.equal(text(row(), 'b'), 'Hire REAPER Assistant with the Base');
+  assert.match(text(row(), 'small'), /Turn that off any time in Team and settings/);
+
+  // Off: the hire and the face leave the plan; the row says what that means.
+  const toggle = card.querySelector('.music-setup-mate__switch');
+  assert.equal(toggle.checked, true);
+  toggle.checked = false;
+  toggle.listeners.change();
+  assert.deepEqual(kinds(), ['base', 'lead', 'tools', 'songs']);
+  assert.deepEqual(afterNames(), ['Demo Manager']);
+  assert.equal(row().dataset.baseSetupAssistant, 'off');
+  assert.equal(text(row(), 'b'), 'No REAPER Assistant');
+  assert.match(text(row(), 'small'), /Nothing is approved and nobody is hired/);
+  await buttonOf(card, 'Set up Base').listeners.click();
+  assert.deepEqual(calls.at(-1), [
+    'confirm',
+    { plan_digest: 'a'.repeat(64), without_assistant: true }
+  ]);
+});
+
+test('the assistant row draws its face at the picture’s size, uncropped', () => {
+  const css = readFileSync(new URL('../../css/home-command.css', import.meta.url), 'utf8');
+  // The avatar sets its own size; the row's box alone would crop it.
+  const rule = css.match(/\.music-setup-mate__face > \.agent-avatar \{([^}]*)\}/);
+  assert.ok(rule, 'the row sizes the avatar itself');
+  assert.match(rule[1], /--aa-size:\s*32px/);
+});
+
+test('with the switch on the press confirms only the digest', async () => {
+  const doc = stubDocument();
+  doc.defaultView = {
+    PluginLifecycle: { renderTrustReport: () => doc.createElement('aside') },
+    location: { assign() {} }
+  };
+  const calls = [];
+  const fetchImpl = async (url, options) => {
+    calls.push([url.split('/').pop(), JSON.parse(options.body)]);
+    return {
+      ok: true,
+      json: async () =>
+        /\/(review|draw)$/.test(url)
+          ? assistantPlan()
+          : { title: '', lines: [], route: '/workspaces/ori-music-demo?mode=map' }
+    };
+  };
+  const card = renderFolderAgentReport(folderAgentReportView(reported({ home_first: true })), doc, {
+    fetchImpl
+  });
+  await flush();
+  await buttonOf(card, 'Set up Base').listeners.click();
+  assert.deepEqual(calls.at(-1), ['confirm', { plan_digest: 'a'.repeat(64) }]);
+});
+
+test('tools the press cannot install are no step, and the card says why', async () => {
+  const doc = stubDocument();
+  doc.defaultView = {
+    PluginLifecycle: {
+      renderTrustReport() {
+        throw new Error('nothing is disclosed for a step that does not run');
+      }
+    }
+  };
+  const why =
+    'Ori REAPER Plugin runs only on Macs with Apple silicon, so set-up does not install it and REAPER Assistant is not hired.';
+  const fetchImpl = async () => ({
+    ok: true,
+    json: async () =>
+      basePlan({
+        plan: { ...basePlan().plan, tools: { name: 'Ori REAPER Plugin', app: 'REAPER', why } }
+      })
+  });
+  const card = renderFolderAgentReport(folderAgentReportView(reported({ home_first: true })), doc, {
+    fetchImpl
+  });
+  await flush();
+  assert.deepEqual(
+    card.querySelector('ol').children.map(step => step.dataset.step),
+    ['base', 'lead', 'songs']
+  );
+  const section = card.all().find(n => n.dataset?.baseSetupTools === 'none');
+  assert.equal(text(section, 'p'), why);
+  assert.ok(buttonOf(card, 'Set up Base'));
+});
+
 test('the plan draws the change as the place picture: faces now and after, the folder as a song list', async () => {
   const doc = stubDocument();
   // The shared renderer, with catalogs loaded: a face says which source it drew.
