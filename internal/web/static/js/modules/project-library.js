@@ -470,13 +470,24 @@ export function songRowBlocked(row, { readOnly = true, app = null } = {}) {
 // already leave nothing to take. When every song is on the map the button
 // reviews their assistants instead. A read-only Home keeps the count and has
 // no button. Hidden until both counts are known and there is a song to count.
-export function setupLineView({ kept, linked, readOnly = false, ticked = 0, selected = 0 } = {}) {
+export function setupLineView({
+  kept,
+  linked,
+  readOnly = false,
+  ticked = 0,
+  selected = 0,
+  toSetUp = null
+} = {}) {
   if (!Number.isInteger(kept) || !Number.isInteger(linked) || kept <= 0 || linked < 0)
     return { visible: false, text: '', button: '', disabled: false };
   const all = linked >= kept;
+  // The songs left are ones no app on the Base can put on the map (the
+  // summary's whole-shelf count says none can): nothing to put there, so the
+  // button reviews assistants as it does when every song is on the map.
+  const nothingLeft = !all && selected === 0 && toSetUp === 0;
   const button = readOnly
     ? ''
-    : all
+    : all || nothingLeft
       ? 'Review workspace assistants'
       : selected > 0
         ? `Put ${ticked} on the map`
@@ -2793,6 +2804,7 @@ export class ProjectLibraryPanel {
       kept: this.summary?.kept,
       linked: this.linkedCount,
       readOnly: this.readOnly,
+      toSetUp: Number.isInteger(this.summary?.to_set_up) ? this.summary.to_set_up : null,
       selected: this.selectedProjects?.size || 0,
       // The ticked songs the review can take, as far as the rows already say.
       ticked: this.queueIds().filter(

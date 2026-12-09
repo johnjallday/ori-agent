@@ -540,6 +540,42 @@ test('one song from its row that needs a file chosen between apps is asked for i
   }
 });
 
+test('with only songs no app opens left, the review gives way to the list that says why', async () => {
+  const doc = fakeDoc();
+  const client = {
+    async request(path) {
+      if (path.startsWith('/projects?'))
+        return {
+          provider_read_only: false,
+          rows: path.includes('connection=catalog_only')
+            ? [{ id: 'logic', name: 'Logic Sketch', connection: 'catalog_only' }]
+            : [
+                { id: 'logic', name: 'Logic Sketch', connection: 'catalog_only' },
+                { id: 'a', name: 'Album-1', connection: 'connected' }
+              ]
+        };
+      if (path === '/projects/logic/activation') return { state: 'unsupported_format' };
+      if (path.endsWith('/activation')) return { state: 'connected', workspace_id: 'ws-a' };
+      if (path === '/staffing') return { plan: 'join', role_label: 'Song assistant' };
+      if (path === '/summary') return {};
+      if (path.endsWith('/staffing'))
+        return { filled: true, shared: true, agent_name: 'Song assistant' };
+      return {};
+    }
+  };
+  try {
+    openLibrarySheet({ doc, client, homeID: 'home' });
+    await settle();
+    const text = doc.body.text();
+    assert.doesNotMatch(text, /Nothing to put on the map/);
+    assert.match(text, /Choose projects to put on the map/);
+    assert.match(text, /Logic Sketch/);
+    assert.match(text, /format the installed tools can't open/);
+  } finally {
+    currentLibrarySheet()?.close();
+  }
+});
+
 test('a Base whose songs are all on the map opens the list to review their assistants', async () => {
   const doc = fakeDoc();
   const client = {

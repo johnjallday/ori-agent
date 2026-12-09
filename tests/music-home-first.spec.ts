@@ -386,11 +386,13 @@ test('review the same workspace, then set up one song or the eligible songs toge
   expect((await get('/api/workspaces/' + albumsID)).parent_id).toBe(home.id);
   expect(await parentOf('Album-1')).toBe(home.id);
   expect(await parentOf('Album-5')).toBe(albumsID);
-  // What is left (Logic Sketch) is named; Choose songs opens the list, where
-  // a song already on the map can move into its folder's group.
-  await batch.click();
-  await expect(sheet).toContainText('Nothing to put on the map');
-  await sheet.getByRole('button', { name: 'Choose songs', exact: true }).click();
+  // Only Logic Sketch is left, which no app on this Base opens: the count
+  // line's button reviews assistants and opens the list, where a song already
+  // on the map can move into its folder's group.
+  const reviewAssistants = dialog.locator('#projectLibrarySetupStart');
+  await expect(reviewAssistants).toHaveText('Review workspace assistants');
+  await reviewAssistants.click();
+  await expect(sheet).toContainText('Choose songs to put on the map');
   const move = sheet.getByRole('button', { name: 'Review moving 1 into Albums' });
   await move.click();
   await sheet.getByRole('button', { name: 'Cancel move' }).click();

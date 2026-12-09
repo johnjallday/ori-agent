@@ -1193,43 +1193,9 @@ export function openLibrarySheet({
       noun: state.noun
     });
     if (counted) body.append(el(doc, 'p', `${SHEET_CLASS}-hint is-count`, counted));
-    for (const item of view.choosing) {
-      const box = el(doc, 'div', `${SHEET_CLASS}-staffing`);
-      box.append(
-        el(doc, 'strong', null, `Which project file is ${item.name}?`),
-        el(
-          doc,
-          'p',
-          `${SHEET_CLASS}-hint`,
-          'Its folder holds project files of more than one app. The workspace reads the one you pick.'
-        ),
-        fileChoices(item)
-      );
-      body.append(box);
-    }
-    const staffPlan = state.staffingPlan;
-    const row = take.length
-      ? assistantRow(staffPlan, take.length, { on: state.staffOn, noun: state.noun })
-      : null;
-    if (take.length) {
-      const groups = reviewPlacement(take);
-      body.append(
-        renderPlacementReview(doc, el, {
-          take,
-          groups,
-          choices: state.placement,
-          homeName,
-          staff: row?.on
-            ? { name: row.name, face: faceMarkup(row.name, 28), badge: faceMarkup(row.name, 20) }
-            : null,
-          noun: state.noun,
-          onChange: selector => rerender(selector)
-        })
-      );
-      body.append(renderAssistantRow(row));
-      const suggested = renderReviewAdvice(take);
-      if (suggested) body.append(suggested);
-    }
+    // The short facts first (what is left out, what is already there), then
+    // who joins or is hired, so both are in view before the press; the
+    // picture follows.
     const out = leftOutLine(view.leftOut);
     if (out) body.append(el(doc, 'p', `${SHEET_CLASS}-hint is-left-out`, out));
     if (state.missing)
@@ -1250,6 +1216,43 @@ export function openLibrarySheet({
           `${countNoun(view.onMap.length, state.noun)} already on the map.`
         )
       );
+    for (const item of view.choosing) {
+      const box = el(doc, 'div', `${SHEET_CLASS}-staffing`);
+      box.append(
+        el(doc, 'strong', null, `Which project file is ${item.name}?`),
+        el(
+          doc,
+          'p',
+          `${SHEET_CLASS}-hint`,
+          'Its folder holds project files of more than one app. The workspace reads the one you pick.'
+        ),
+        fileChoices(item)
+      );
+      body.append(box);
+    }
+    const staffPlan = state.staffingPlan;
+    const row = take.length
+      ? assistantRow(staffPlan, take.length, { on: state.staffOn, noun: state.noun })
+      : null;
+    if (take.length) {
+      body.append(renderAssistantRow(row));
+      const groups = reviewPlacement(take);
+      body.append(
+        renderPlacementReview(doc, el, {
+          take,
+          groups,
+          choices: state.placement,
+          homeName,
+          staff: row?.on
+            ? { name: row.name, face: faceMarkup(row.name, 28), badge: faceMarkup(row.name, 20) }
+            : null,
+          noun: state.noun,
+          onChange: selector => rerender(selector)
+        })
+      );
+      const suggested = renderReviewAdvice(take);
+      if (suggested) body.append(suggested);
+    }
     if (take.length) {
       const files = el(doc, 'details', `${SHEET_CLASS}-files`);
       files.append(
@@ -1812,11 +1815,12 @@ export function openLibrarySheet({
       }
       if (mode === 'review') {
         const view = reviewView();
-        // Nothing the review could take or name (everything is on the map, or
-        // nothing was found): the list says why, and repairs assistants. The
-        // songs ticked in the song list are always answered in the review.
-        const nothing =
-          !view.take.length && !view.choosing.length && !view.leftOut.length && !state.missing;
+        // Nothing the review could take (everything is on the map, nothing was
+        // found, or only songs no app here opens are left): the list says why
+        // row by row, and repairs assistants, instead of a review with nothing
+        // to press. The songs ticked in the song list are always answered in
+        // the review.
+        const nothing = !view.take.length && !view.choosing.length && !state.missing;
         if (state.readOnly || (nothing && !state.take)) {
           state.loadMode = 'list';
           return load();

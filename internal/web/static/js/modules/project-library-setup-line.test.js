@@ -33,6 +33,14 @@ test('the line counts the songs on the map and its one button says "Put on the m
     button: 'Put 0 on the map',
     disabled: true
   });
+  // Only songs no app on the Base opens are left (the summary's whole-shelf
+  // count says none can go): the button reviews assistants, never a dead end.
+  assert.equal(
+    setupLineView({ kept: 8, linked: 7, toSetUp: 0 }).button,
+    'Review workspace assistants'
+  );
+  assert.equal(setupLineView({ kept: 8, linked: 7, toSetUp: 1 }).button, 'Put all on the map');
+  assert.equal(setupLineView({ kept: 8, linked: 7 }).button, 'Put all on the map');
   // Every song has a workspace: what is left to review is their assistants.
   assert.deepEqual(setupLineView({ kept: 8, linked: 8 }), {
     visible: true,
