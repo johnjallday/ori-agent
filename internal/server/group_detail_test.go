@@ -91,4 +91,7 @@ func TestGroupWorkspaceServesWorkspaceDetailPage(t *testing.T) {
 	if strings.Contains(page, "group-detail.css") {
 		t.Fatalf("group URL still renders the retired group-detail page")
 	}
+	if !strings.Contains(page, "<title>Routing Group - Ori Agent</title>") {
+		t.Fatalf("a group's page carries its name in the tab title too")
+	}
 }

@@ -243,6 +243,16 @@ const TASK_ASSIST_TRAVEL_SPECIALISTS = Object.freeze({
   })
 });
 
+/**
+ * The browser tab's title for a workspace's page (groups and Bases too): its
+ * name first, so several open pages can be told apart. The server draws the
+ * same words (workspaceDetailTitle in internal/server/server.go).
+ */
+export function workspaceTabTitle(name) {
+  const trimmed = String(name ?? '').trim();
+  return `${trimmed || 'Workspace'} - Ori Agent`;
+}
+
 export class WorkspaceDetailPage {
   constructor(workspaceId, workspaceSlug = '', options = {}) {
     this.workspaceId = workspaceId;
@@ -3057,6 +3067,8 @@ export class WorkspaceDetailPage {
     if (this.elements.workspaceName) {
       this.elements.workspaceName.textContent = this.workspace.name || 'Unnamed Workspace';
     }
+    // The server drew the name it had; a rename here changes it at once.
+    if (typeof document !== 'undefined') document.title = workspaceTabTitle(this.workspace.name);
     window.hubSupportChat?.setSubtitle?.(this.workspace.name || '');
     if (this.elements.workspaceDescription) {
       if (this.workspace.description) {

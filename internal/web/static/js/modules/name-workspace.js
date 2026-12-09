@@ -15,6 +15,16 @@ import {
   restoredWorkspaceRoute
 } from './trash-twin-choice.js';
 
+/**
+ * The name the dialog shows when it opens again in the same visit: what was
+ * typed, so closing it by accident loses nothing, unless a workspace was
+ * created since. Only the name is kept: files and a folder grant access and
+ * are picked again, and nothing outlives the page.
+ */
+export function nameOnReopen(typed, created) {
+  return created ? '' : String(typed ?? '');
+}
+
 async function reviewName(name, id, folder, startFresh) {
   const response = await fetch('/api/workspaces/template-agent-plan', {
     method: 'POST',
@@ -96,11 +106,13 @@ function mount(dialog) {
     }
   }
   dialog.addEventListener('show.bs.modal', () => {
+    // `finished` is set only once a workspace was created (or brought back).
+    name.value = nameOnReopen(name.value, finished);
     busy = blocked = finished = false;
     submission = null;
     material.reset();
     previous.hidden = true;
-    name.value = status.textContent = '';
+    status.textContent = '';
     reference = readReference();
     if (reference)
       status.textContent = 'Check the previous request before creating another workspace.';
