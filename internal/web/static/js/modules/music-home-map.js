@@ -1,3 +1,4 @@
+import { BASE_ANSWERED_EVENT } from './base-learning.js';
 import { fillRunning, libraryFillQuestionView, libraryFillView } from './library-fill.js';
 import { operationKey, ProjectLibraryPanel } from './project-library.js';
 import { songDetailsQuestion } from './song-details-question.js';
@@ -147,6 +148,13 @@ class MapSetupCard extends ProjectLibraryPanel {
   // The card stays when Songs is opened while the lead asks or a fill runs.
   holdsCard() {
     return Boolean(this.question()) || fillRunning(this.summary?.fill);
+  }
+  // The lead's chip reads the Base again once the card answered or closed: one
+  // question per Base, asked from whichever is showing.
+  announceAnswered() {
+    globalThis.document?.dispatchEvent?.(
+      new CustomEvent(BASE_ANSWERED_EVENT, { detail: { workspaceId: this.workspaceId } })
+    );
   }
   frame(title, path, copy, action, later = 'Dismiss', details = '') {
     const ui = this.ui;
@@ -404,6 +412,7 @@ class MapSetupCard extends ProjectLibraryPanel {
       await this.readSummary();
       this.render();
       this.focusLearning();
+      this.announceAnswered();
     }
   }
   // Not now: the lead does not ask again. Nothing is recorded about the songs'
@@ -423,6 +432,7 @@ class MapSetupCard extends ProjectLibraryPanel {
       await this.readSummary();
       this.render();
       this.focusLearning();
+      this.announceAnswered();
     }
   }
   // The Base is read again before an answer: one given in another tab, or from
@@ -652,6 +662,8 @@ class MapSetupCard extends ProjectLibraryPanel {
     } finally {
       this.busy = false;
       this.render();
+      // A question still standing moves to the lead's chip.
+      this.announceAnswered();
     }
   }
 }

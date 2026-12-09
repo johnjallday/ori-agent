@@ -34,6 +34,7 @@ import { folderStaffingDraft, showAssignedFolderLook } from './workspace-folder-
 import { mountWorkspaceFolderAgent } from './folder-agent-card.js';
 import { commanderPresenter, workspaceCommanderMap } from './commander-map.js';
 import { linkedLookCue, openLinkedReport, watchLinkedLooks } from './linked-folder-looks.js';
+import { BASE_LEARNING_EVENT, baseLearning, baseLearningCue } from './base-learning.js';
 import { chatShowsFolderAgentReport } from './folder-agent-chat.js';
 import { answerTicket, commanderTicketItems } from './commander-tickets.js';
 import { WorkspacePluginsManager } from './workspace-detail-plugins.js';
@@ -662,6 +663,17 @@ export class WorkspaceDetailPage {
     this.listenToPage(window, 'ori:refresh-folder-look', () => {
       void this.loadWorkspace();
     });
+    this.listenToPage(document, BASE_LEARNING_EVENT, event => {
+      if (event?.detail?.workspaceId !== this.workspaceId) return;
+      // Focus on what the lead's chip says (the filling line) moves to what it
+      // says next (the result), not to the balloon's close button.
+      const held = document.activeElement?.matches?.('[data-base-learning-focus]');
+      this.commanderPresenter?.retick();
+      if (held)
+        document
+          .querySelector('.commander-balloon [data-base-learning-focus]')
+          ?.focus?.({ preventScroll: true });
+    });
     this.commanderPresenter?.dispose();
     this.commanderNarratedTicket = '';
     this.folderAgentPhase = undefined;
@@ -673,6 +685,15 @@ export class WorkspaceDetailPage {
         linkedLookCue(this.linkedLooks?.views(), {
           review: (link, trigger) => this.openLinkedReport(link, trigger)
         }),
+      // A Base's lead asks to learn the songs from its chip once the Map's
+      // set-up card is closed (lead-asks-to-learn). The Base's own watcher,
+      // started for a Base by assistant-program-entry.js, holds what it says.
+      baseLearning: () => {
+        const watcher = baseLearning(this.workspaceId);
+        return watcher
+          ? baseLearningCue(watcher.state(), { answer: learn => watcher.answer(learn) })
+          : null;
+      },
       // The same view the Commander speaks from reaches the Next action strip and
       // the Commander card, and tells the page when its tickets are out of date.
       onView: entry => this.noteFolderAgentView(entry),

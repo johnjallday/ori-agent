@@ -664,6 +664,10 @@ export function commanderPresenter(
     // linkedLooks() is the balloon item for a linked folder's look, or null
     // (linked-folder-looks.js linkedLookCue).
     linkedLooks = () => null,
+    // baseLearning() is the balloon item for a Base's lead asking to learn the
+    // songs, or the fill it asked for, or null (base-learning.js
+    // baseLearningCue; lead-asks-to-learn).
+    baseLearning = () => null,
     hostLine = true,
     onNarrated = null,
     chatHolds = null,
@@ -731,6 +735,9 @@ export function commanderPresenter(
     // and the Files row say the same.
     const linked = map.showing?.() ? linkedLooks?.() : null;
     if (linked) items.push(linked);
+    // The Base's lead asking to learn the songs, on the map only.
+    const learning = map.showing?.() ? baseLearning?.() : null;
+    if (learning) items.push(learning);
     const speech =
       last && !filingWait() && !managerOwnsReport() ? commanderSpeech(last.view) : null;
     const build =
