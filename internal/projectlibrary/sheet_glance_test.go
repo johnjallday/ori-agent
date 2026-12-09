@@ -64,6 +64,36 @@ func TestGlance_FollowsAFillFromWaitingToWhatItCameTo(t *testing.T) {
 	}
 }
 
+// Switching the details off clears what a fill read; switched on again, the
+// songs wait once more and that fill's result is not said beside them.
+func TestGlance_AFillFromBeforeTheDetailsWereSwitchedBackOnIsNotTheLast(t *testing.T) {
+	f := newFillFixture(t, 3)
+	if request := f.runs(t); request.State != FillCompleted {
+		t.Fatalf("receipt = %+v", request)
+	}
+	if got := f.runner.Glance(f.scope); got.Last == nil {
+		t.Fatalf("after the fill = %+v", got)
+	}
+	if _, err := f.r.library.SetSongDetails(f.scope, false, false); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Millisecond) // The new grant is later than the fill's end.
+	if _, err := f.r.library.SetSongDetails(f.scope, true, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.runner.Glance(f.scope); got.State != GlanceWaiting || got.Rows != 3 || got.Last != nil {
+		t.Fatalf("switched off and on again = %+v last %+v", got, got.Last)
+	}
+	// The next fill is the last again.
+	f.chat.responses = append(f.chat.responses, fills(""))
+	if request := f.ask(t, FillAsk{}); request.State != FillCompleted {
+		t.Fatalf("second receipt = %+v", request)
+	}
+	if got := f.runner.Glance(f.scope); got.State != GlanceNone || got.Last == nil || got.Last.Filled != 3 {
+		t.Fatalf("after the second fill = %+v last %+v", got, got.Last)
+	}
+}
+
 // A file read with nothing in it is counted apart from one that gave a value,
 // so a page never calls it filled in.
 func TestGlance_AnEmptyFileIsNeverCountedAsFilled(t *testing.T) {

@@ -62,7 +62,9 @@ func (r *FillRunner) Glance(scope Scope) FillGlance {
 		if !request.Ended() {
 			return FillGlance{State: GlanceRunning, Rows: max(request.Rows, 0)}
 		}
-		glance.Last = glanceLast(*request)
+		if !r.endedBeforeConsent(scope, *request) {
+			glance.Last = glanceLast(*request)
+		}
 	}
 	switch {
 	case status.Reason != "":
@@ -74,6 +76,20 @@ func (r *FillRunner) Glance(scope Scope) FillGlance {
 		glance.State, glance.Rows = GlanceWaiting, status.Unfilled
 	}
 	return glance
+}
+
+// endedBeforeConsent says a request ended before the Base's current consent
+// was given: the details were switched off since (which clears what that fill
+// read) and on again, so what it came to no longer stands.
+func (r *FillRunner) endedBeforeConsent(scope Scope, request FillRequest) bool {
+	if request.EndedAt == nil {
+		return false
+	}
+	home, err := r.roots.library.workspaces.Get(scope.HomeID)
+	if err != nil || home == nil {
+		return false
+	}
+	return request.EndedAt.Before(consentGivenAt(home.GetAssistantProgramState()))
 }
 
 // glanceLast is what an ended request came to, or nil for one that did no work:

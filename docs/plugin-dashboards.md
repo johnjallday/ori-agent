@@ -499,7 +499,7 @@ Takes `{}`. Answers how the filling stands, in counts and fixed codes only:
 | `state` | `none`, `offer`, `waiting`, `running` or `needs_owner` (below). |
 | `rows` | With `offer`, `waiting` and `needs_owner`: how many projects a fill would fill in now. With `running`: how many the running fill is for. Left out when 0. It is Ori's count, not bounded by how many projects your page lists. |
 | `reason` | With `needs_owner` only: `no_model`, `no_assistant`, `assistant_missing`, `plugin_update` or `package_update`. |
-| `last` | The newest fill that ran and ended (finished, stopped, or cancelled because the details were switched off), never while one runs: `filled` gave a value, `empty` was read and had nothing to fill in, `unread` was not read (too large, unreadable, failed, changed while read, or left when the fill stopped). `rows` = `filled` + `empty` + `unread`. Left out when there is none. |
+| `last` | The newest fill that ran and ended (finished, stopped, or cancelled because the details were switched off), never while one runs: `filled` gave a value, `empty` was read and had nothing to fill in, `unread` was not read (too large, unreadable, failed, changed while read, or left when the fill stopped). `rows` = `filled` + `empty` + `unread`. Left out when there is none, and for a fill that ended before the Base's song details were last switched on (switching them off clears what it read). |
 
 | `state` | When |
 | --- | --- |
