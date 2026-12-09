@@ -68,16 +68,20 @@ func writeLinkError(w http.ResponseWriter, status int, message string) {
 	_ = orihttp.RespondJSON(w, status, map[string]any{"error": message, "code": "link"})
 }
 
-// LinkAvailabilityHandler says whether the composer may offer Add link.
+// LinkAvailabilityHandler says whether the composer may offer Add link. With
+// no assistant hired yet the answer is simply no: an ordinary state, asked on
+// every page, not a conflict. Selecting a link still refuses then.
 func (h *HomeAssistantAskHandler) LinkAvailabilityHandler(w http.ResponseWriter, r *http.Request) {
 	if !orihttp.RequireMethod(w, r, http.MethodGet) {
 		return
 	}
 	available := h.Links != nil
 	if available {
-		if _, ok := h.readScope(w, r); !ok {
+		_, ready, ok := h.assistantReadScope(w, r)
+		if !ok {
 			return
 		}
+		available = ready
 	}
 	_ = orihttp.RespondJSON(w, http.StatusOK, map[string]any{"available": available})
 }

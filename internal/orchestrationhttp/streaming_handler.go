@@ -77,6 +77,13 @@ func (sh *StreamingHandler) WorkflowStatusStreamHandler(w http.ResponseWriter, r
 		return
 	}
 
+	// The HTTP server's WriteTimeout is sized for ordinary requests. This
+	// stream stays open as long as the workspace page does, so lift the
+	// deadline for it alone, as the Map activity stream does; every other
+	// request keeps the limit. If the writer cannot, the stream ends at the
+	// limit and the page reconnects, which is still correct.
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+
 	// Set headers for SSE
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")

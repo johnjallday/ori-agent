@@ -29,7 +29,11 @@ const (
 // --- capabilities --------------------------------------------------------
 
 type capabilitiesResponse struct {
-	WorkspaceID         string   `json:"workspace_id"`
+	WorkspaceID string `json:"workspace_id"`
+	// Applicable is false for a workspace with no calendar at all; SetupState
+	// then says why, in the setup flow's own words.
+	Applicable          bool     `json:"applicable"`
+	SetupState          string   `json:"setup_state,omitempty"`
 	MappedOperations    []string `json:"mapped_operations"`
 	SelectedCalendarIDs []string `json:"selected_calendar_ids,omitempty"`
 	DisplayTimeZone     string   `json:"display_time_zone,omitempty"`
@@ -50,6 +54,18 @@ func (h *Handler) Capabilities(w http.ResponseWriter, r *http.Request) {
 	}
 	workspaceID := strings.TrimSpace(r.URL.Query().Get("workspace_id"))
 	gw, gerr := h.resolveGateway(r.Context(), workspaceID)
+	if gerr != nil && gerr.noCalendar {
+		// Every workspace page asks; most workspaces have no calendar. That is
+		// a state, not a conflict. Ownership was checked first, and every
+		// other setup state (a connector gone, reconnect, mapping, degraded)
+		// stays the refusal the console explains.
+		_ = orihttp.RespondSuccess(w, capabilitiesResponse{
+			WorkspaceID:      workspaceID,
+			SetupState:       gerr.code,
+			MappedOperations: []string{},
+		})
+		return
+	}
 	if gerr != nil {
 		writeGatewayError(w, gerr)
 		return
@@ -67,6 +83,7 @@ func (h *Handler) Capabilities(w http.ResponseWriter, r *http.Request) {
 
 	_ = orihttp.RespondSuccess(w, capabilitiesResponse{
 		WorkspaceID:         gw.Workspace.ID,
+		Applicable:          true,
 		MappedOperations:    names,
 		SelectedCalendarIDs: settings.SelectedCalendarIDs,
 		DisplayTimeZone:     settings.DisplayTimeZone,

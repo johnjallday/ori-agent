@@ -26,6 +26,10 @@ type gatewayError struct {
 	status  int
 	code    string
 	message string
+	// noCalendar marks a workspace that has no calendar binding at all: the
+	// ordinary case for every workspace that is not a calendar one. Routes
+	// answer it as before; only the capabilities read treats it as a state.
+	noCalendar bool
 }
 
 func (e *gatewayError) Error() string { return e.message }
@@ -123,7 +127,9 @@ func (h *Handler) resolveGateway(ctx context.Context, workspaceID string) (*gate
 
 	binding, hasBinding := findCalendarBinding(ws)
 	if !hasBinding || binding == nil || !binding.Enabled {
-		return nil, gwSetupState(calendar.SetupConnectorMissing, "no calendar connector is configured for this workspace")
+		missing := gwSetupState(calendar.SetupConnectorMissing, "no calendar connector is configured for this workspace")
+		missing.noCalendar = true
+		return nil, missing
 	}
 
 	mapping, hasMapping := binding.FindCapabilityMapping(calendar.CapabilityKey)

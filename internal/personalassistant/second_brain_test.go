@@ -138,6 +138,25 @@ func (h *secondBrainHarness) connectVault(t *testing.T) SecondBrainView {
 	return view
 }
 
+// workspace-first-run-polish 4.0: on a profile with no assistant yet, the
+// status read is an ordinary "not connected, meet your assistant first", the
+// same answer ConnectionStatus gives, not a conflict. A write still refuses.
+func TestSecondBrain_StatusWithNoAssistantYetIsAStateAndWritesStillRefuse(t *testing.T) {
+	ctx := context.Background()
+	h := newSecondBrainHarness(t)
+	for name, read := range map[string]func(context.Context, string) (SecondBrainView, error){
+		"status": h.service.Status, "connection": h.service.ConnectionStatus,
+	} {
+		view, err := read(ctx, "nobody-yet")
+		if err != nil || view.Status != SecondBrainNotConnected || view.SetupRequired != "assistant" || view.SetupPreview != nil || len(view.Detected) != 0 {
+			t.Fatalf("%s with no assistant = %+v, %v", name, view, err)
+		}
+	}
+	if _, err := h.service.MarkPrompted(ctx, "nobody-yet", "prompted-1"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a write with no assistant must still refuse: %v", err)
+	}
+}
+
 func TestSecondBrain_ConnectStartsTheFirstLookAndAReplayReturnsTheSameResult(t *testing.T) {
 	ctx := context.Background()
 	h := newSecondBrainHarness(t)
