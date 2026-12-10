@@ -107,6 +107,9 @@ async function lookAround(request: APIRequestContext, workspaceID: string, linkI
 
 // The linked folder's report, from its building on the workspace's Map.
 async function openReport(page: Page, slug: string, linkID: string) {
+  // Tall enough for the whole card, so its screenshot shows the buttons (or
+  // that there are none) rather than stopping at the window's edge.
+  await page.setViewportSize({ width: 1280, height: 1800 });
   await page.goto(`/workspaces/${slug}?mode=map`);
   await page.locator(`[data-cmd-hq-station="folder:${linkID}"]`).first().click();
   const report = page.locator('dialog.linked-look-report');
@@ -175,6 +178,8 @@ test('1. a finished Downloads report offers no look and says when the look was',
   expect(view.state).toBe('reported');
   expect(view.looked_at, 'the walk stamped its map').toBeTruthy();
   expect(view.actions || []).not.toContain('look_further');
+  // The report's width stays 820; the window is tall enough for the whole card.
+  await page.setViewportSize({ width: 820, height: 1800 });
   const report = page.locator('dialog.linked-look-report');
   await page.locator(`[data-cmd-hq-station="folder:${directory.id}"]`).first().click();
   await expect(report).toBeVisible();
@@ -319,12 +324,16 @@ test('3. a lead that could not look is asked to; its question then sends the loo
   await report.screenshot({ path: join(evidence, '06-question-no-button.png') });
   await report.locator('.folder-agent-card__answer-input').fill('No, it is finished');
   await report.locator('[data-folder-agent-action="answer"]').click();
+  // Answering started a look: one reported after it, with a new walk's time.
   await expect
-    .poll(async () => (await linked(request, ws.id, dir.id)).state, { timeout: 10_000 })
-    .toMatch(/^(looking|reported)$/);
-  await expect
-    .poll(async () => (await linked(request, ws.id, dir.id)).state, { timeout: 180_000 })
-    .toBe('reported');
+    .poll(
+      async () => {
+        const v = await linked(request, ws.id, dir.id);
+        return v.state === 'reported' && v.looked_at !== asked.looked_at;
+      },
+      { timeout: 180_000 }
+    )
+    .toBe(true);
 });
 
 test('4. a workspace’s own folder: something else keeps its reply; a failed look offers Try again', async ({
@@ -381,13 +390,18 @@ test('4. a workspace’s own folder: something else keeps its reply; a failed lo
   await cardNow
     .getByPlaceholder(`Tell ${view.agent_name} what it is`)
     .fill('Old demos I keep for reference');
+  const before = (await own(request, 'Old Demos'))?.looked_at;
   await cardNow.getByRole('button', { name: 'Look again' }).click();
+  // Done when a new look has reported: its walk stamped a new time.
   await expect
-    .poll(async () => (await own(request, 'Old Demos'))?.state, {
-      timeout: 180_000,
-      intervals: [2000]
-    })
-    .toBe('reported');
+    .poll(
+      async () => {
+        const v = await own(request, 'Old Demos');
+        return v?.state === 'reported' && v.looked_at !== before;
+      },
+      { timeout: 180_000, intervals: [2000] }
+    )
+    .toBe(true);
 
   // The folder moves away; a look (the request every look button sends) fails.
   renameSync(root, `${root} (moved)`);
