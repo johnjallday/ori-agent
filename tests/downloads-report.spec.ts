@@ -88,6 +88,10 @@ test('the Downloads report opens Files on the current review', async ({ page }) 
   const report = page.locator('dialog.linked-look-report');
   await expect(report).toContainText('11 loose files');
   await expect(report).toContainText('and 5 more');
+  const moveQuestion = report.getByText('Where would you like to move these files?', {
+    exact: true
+  });
+  await expect(moveQuestion).toBeVisible();
   await expect(report.getByText('Keep the folder as it is')).toHaveCount(0);
   await expect(report.getByText(/Organize loose files/)).toHaveCount(0);
   await expect(report.locator('details').filter({ hasText: 'Also inside:' })).not.toHaveAttribute(
@@ -128,7 +132,7 @@ test('the Downloads report opens Files on the current review', async ({ page }) 
   await openReport();
   const result = `${moved} file${moved === 1 ? '' : 's'} moved to Documents`;
   await expect(report).toContainText(result);
-  await expect(report.getByText('Suggest folders in')).toHaveCount(0);
+  await expect(moveQuestion).toHaveCount(0);
   await report.screenshot({ path: join(evidence, 'after-move.png') });
   await report.getByRole('button', { name: 'Close', exact: true }).press('Enter');
   writeFileSync(join(src, 'Arrival.txt'), 'a new download');

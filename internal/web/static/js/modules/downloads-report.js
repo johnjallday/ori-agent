@@ -84,7 +84,7 @@ export function mountDownloadsReport(host, view, fetchImpl, openFiles) {
           `${rows.length} ${page.reviewed ? 'new' : 'loose'} file${rows.length === 1 ? '' : 's'}`
         ),
         node('p', names.join(' · ')),
-        node('strong', 'Suggest folders in'),
+        node('strong', 'Where would you like to move these files?'),
         buttons,
         node(
           'p',
