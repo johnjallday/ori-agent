@@ -101,6 +101,10 @@ type providerUpgradeReviewView struct {
 	// dashboards PRD 39), and the columns it adds to the Files tab. It is the
 	// same disclosure the install prompt shows.
 	Dashboard *plugin.DashboardDisclosure `json:"dashboard,omitempty"`
+	// DashboardPageChange says what the release does to that tab: added,
+	// changed, removed, or empty when the installed release already has the
+	// same tab, so the review never says a tab is added that is already there.
+	DashboardPageChange string `json:"dashboard_page_change,omitempty"`
 }
 
 // providerUpgradeDashboardAdditions are the review's lines for a release that
@@ -371,7 +375,7 @@ func (h *Handler) respondProviderUpgradeReview(w http.ResponseWriter, r *http.Re
 		FromVersion: plan.FromVersion, ToVersion: plan.ToVersion, TrashedHomes: plan.TrashedHomes,
 		Roles: []providerUpgradeRoleView{}, Homes: make([]providerUpgradeHomeView, 0, len(plan.Homes)),
 		Skills: append([]string{}, review.Trust.Skills...), Warnings: review.Trust.Warnings,
-		Dashboard: review.Trust.Dashboard,
+		Dashboard: review.Trust.Dashboard, DashboardPageChange: plan.DashboardPageChange,
 	}
 	for _, program := range plan.Programs {
 		view.DisplayWords = append(view.DisplayWords, program.DisplayWords...)

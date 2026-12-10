@@ -392,6 +392,7 @@ test('the review lists the release’s full-page tab and everything it reads', (
   const content = renderUpgradeReview(
     {
       ...REVIEW,
+      dashboard_page_change: 'added',
       dashboard: {
         Label: 'Releases',
         Reads: [
@@ -438,6 +439,7 @@ test('the review lists a tab that a release adds beside its file tree', () => {
     {
       ...REVIEW,
       additions: [line],
+      dashboard_page_change: 'added',
       dashboard: {
         FileTree: { Columns: ['Last saved', 'Tempo', 'Length', 'Tracks'] },
         Label: 'Songs',
@@ -451,6 +453,27 @@ test('the review lists a tab that a release adds beside its file tree', () => {
   assert.match(content, /Reads from the workspace it is opened in/);
   assert.match(content, /Projects — names and stages/);
   assert.doesNotMatch(content, /Replaces/);
+});
+
+// A release whose tab is already installed is never said to add it: an
+// unchanged tab is kept, a changed one is changed. What it reads is still
+// listed in full (#1032: Music 0.11.0 → 0.12.0 said “Adds” for the same tab).
+test('the review keeps or changes a tab the installed release already has', () => {
+  const doc = fakeDocument();
+  const dashboard = {
+    Label: 'Songs',
+    Reads: [{ ID: 'home.projects', Label: 'Projects', Detail: 'names and stages' }]
+  };
+  const kept = renderUpgradeReview({ ...REVIEW, dashboard }, doc).textContent;
+  assert.match(kept, /Keeps its full-page tab: “Songs”/);
+  assert.match(kept, /Projects — names and stages/);
+  assert.doesNotMatch(kept, /Adds a full-page tab/);
+  const changed = renderUpgradeReview(
+    { ...REVIEW, dashboard, dashboard_page_change: 'changed' },
+    doc
+  ).textContent;
+  assert.match(changed, /Changes its full-page tab: “Songs”/);
+  assert.doesNotMatch(changed, /Adds a full-page tab/);
 });
 
 // PRD 39: an update that adds an outside host is reviewed with every host and

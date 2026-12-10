@@ -227,6 +227,20 @@ function element(doc, tag, { className = '', text: content = null, attributes = 
 
 // upgradeDashboard reads the review's plugin dashboard disclosure (the server
 // sends the trust report's Go field names) into a label and plain lines.
+// upgradeDashboardHeading says what the release does to its full-page tab,
+// from the server's change kind. A tab the installed release already has,
+// unchanged, is kept, not added; what it reads is still listed in full.
+export function upgradeDashboardHeading(review, label) {
+  switch (text(review?.dashboard_page_change)) {
+    case 'added':
+      return `Adds a full-page tab: “${label}”`;
+    case 'changed':
+      return `Changes its full-page tab: “${label}”`;
+    default:
+      return `Keeps its full-page tab: “${label}”`;
+  }
+}
+
 export function upgradeDashboard(review) {
   const raw = review?.dashboard;
   const label = text(raw?.Label ?? raw?.label).trim();
@@ -332,7 +346,7 @@ export function renderUpgradeReview(review, doc = globalThis.document) {
   if (dashboard) {
     section(
       'Full-page tab',
-      element(doc, 'p', { text: `Adds a full-page tab: “${dashboard.label}”` }),
+      element(doc, 'p', { text: upgradeDashboardHeading(review, dashboard.label) }),
       element(doc, 'p', {
         text: dashboard.reads.length
           ? 'Reads from the workspace it is opened in'

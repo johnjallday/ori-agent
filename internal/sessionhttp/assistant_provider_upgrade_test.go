@@ -134,6 +134,19 @@ func TestAssistantProviderUpgradeHTTP(t *testing.T) {
 		len(review.DisplayWords) != 1 || review.DisplayWords[0] != word {
 		t.Fatalf("creation default review = %d %s", rr.Code, rr.Body.String())
 	}
+	// The review says what the release does to its full-page tab, so a tab the
+	// installed release already has is never shown as added (#1032).
+	fake.review.Trust.Dashboard = &plugin.DashboardDisclosure{Label: "Songs"}
+	for _, kind := range []string{"", homeupgrade.DashboardChanged, homeupgrade.DashboardAdded} {
+		fake.review.Plan.DashboardPageChange = kind
+		rr = providerUpgradeRequest(t, handler.ReviewAssistantProviderUpgrade, http.MethodPost, station.ID, "/review", "{}")
+		review = providerUpgradeReviewView{}
+		if rr.Code != http.StatusOK || json.Unmarshal(rr.Body.Bytes(), &review) != nil || review.Dashboard == nil ||
+			review.DashboardPageChange != kind || (kind == "") == strings.Contains(rr.Body.String(), "dashboard_page_change") {
+			t.Fatalf("page change %q review = %d %s", kind, rr.Code, rr.Body.String())
+		}
+	}
+	fake.review.Trust.Dashboard, fake.review.Plan.DashboardPageChange = nil, ""
 	for title, want := range map[string]string{
 		"":         "Adds a profile card to this Base. Nothing is detected or read until you open it.",
 		"Our room": "Adds an Our room card to this Base. Nothing is detected or read until you open it.",
