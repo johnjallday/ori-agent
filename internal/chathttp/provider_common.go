@@ -514,6 +514,7 @@ func (h *Handler) executeToolCallsCommonWithSession(
 				if waiting == nil {
 					waiting = &waitingWrites{}
 				}
+				proposal.requested = name
 				proposal.index = i
 				waiting.calls = append(waiting.calls, *proposal)
 				results = append(results, ToolCallResult{Function: name, Args: args})

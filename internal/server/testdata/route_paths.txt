@@ -350,6 +350,7 @@
 /api/workspaces/x/email/needs-you/mark
 /api/workspaces/x/email/needs-you/track
 /api/workspaces/x/mission
+/api/workspaces/x/mcp-bindings/x/ask-again
 /api/workspaces/x/notes
 /api/workspaces/x/output-dir
 /api/workspaces/x/plans

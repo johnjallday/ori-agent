@@ -51,7 +51,7 @@ func newCardFixture(t *testing.T, provider string, calls ...llm.ToolCall) *cardF
 	ag, _ := f.h.store.GetAgent("cli-agent")
 	f.h.SetRuntimeResolver(&stubChatRuntimeResolver{resolved: &workspace.ResolvedAgentRuntime{Agent: ag, MCPServers: []string{workspace.RuntimeMCPServerName(f.ws, "example", "b1")}}})
 	var tools []toolapi.Tool
-	for _, name := range []string{"list_notes", "change_note", "search_notes"} {
+	for _, name := range []string{"list_notes", "change_note", "search_notes", "browser_navigate"} {
 		tools = append(tools, &nativeUtilityTool{definition: toolapi.ToolDefinition{Name: name, Description: "Example notebook tool", Parameters: map[string]any{"type": "object"}}, call: func(_ context.Context, args string) (string, error) {
 			f.log = append(f.log, name+":"+args)
 			if strings.Contains(args, `"fail"`) {
@@ -162,6 +162,77 @@ func TestWorkspaceChatWaitsAtTheActualConnection(t *testing.T) {
 			history, err := f.h.sessionStore.GetMessages(t.Context(), f.sid)
 			if err != nil || len(history) != 3 || history[1].WriteCard == nil || history[1].WriteCard.State != tc.state {
 				t.Fatalf("history %v: %+v", err, history)
+			}
+		})
+	}
+}
+
+func TestConnectedUtilityDirectWaitsButExplicitToolCommandRuns(t *testing.T) {
+	f := newCardFixture(t, "codex")
+	send := func(question string) cardReply {
+		out, _ := f.post(t, "/api/chat", f.sid, map[string]any{"question": question, "agent_name": "cli-agent", "route_context": map[string]string{"workspace_id": f.ws, "surface": "workspace_chat"}})
+		return out
+	}
+	card := send("browser open https://example.com").Card
+	if card == nil || card.Calls[0].Tool != "browser_navigate" || card.Calls[0].Arguments != `{"url":"https://example.com"}` || len(f.log) != 0 {
+		t.Fatal(card, f.log)
+	}
+	f.answer(t, card.ID, "confirm")
+	if len(f.log) != 1 {
+		t.Fatal(f.log)
+	}
+	out := send(`/tool change_note {"title":"explicit"}`)
+	if out.Card != nil || len(f.log) != 2 || len(f.provider.requests) != 0 {
+		t.Fatal(out, f.log)
+	}
+}
+
+func TestTwoAnswersAndAnotherModelStepNeverReplayWrites(t *testing.T) {
+	f := newCardFixture(t, "codex", notebookCall(1, "change_note", `{"title":"one"}`))
+	f.provider.responses = []llm.ChatResponse{f.provider.responses[0], {ToolCalls: []llm.ToolCall{notebookCall(2, "change_note", `{"title":"two"}`)}}, {Content: "Finished both."}}
+	first := f.ask(t).Card
+	if first == nil {
+		t.Fatal("missing first card")
+	}
+	out := make(chan cardReply, 2)
+	start := make(chan struct{})
+	for i := 0; i < 2; i++ {
+		go func() { <-start; out <- f.answer(t, first.ID, "confirm") }()
+	}
+	close(start)
+	var second *session.WriteCard
+	for i := 0; i < 2; i++ {
+		reply := <-out
+		if reply.Card == nil {
+			t.Fatal("expected a card")
+		}
+		if reply.Card.ID != first.ID {
+			second = reply.Card
+		} else if reply.Card.State != "Ran" && reply.Card.State != "Running" {
+			t.Fatal(reply.Card)
+		}
+	}
+	if second == nil || second.State != "Waiting" || len(f.log) != 1 {
+		t.Fatal(second, f.log)
+	}
+	if out := f.answer(t, second.ID, "confirm"); out.Response != "Finished both." || len(f.log) != 2 {
+		t.Fatal(out, f.log)
+	}
+}
+
+func TestWorkspaceCLIChatNeverHandsOffNativeMCP(t *testing.T) {
+	for _, provider := range []string{"codex", "claude_code"} {
+		t.Run(provider, func(t *testing.T) {
+			f := newCardFixture(t, provider, notebookCall(1, "change_note", "{}"))
+			card := f.ask(t).Card
+			if card == nil {
+				t.Fatal("missing card")
+			}
+			f.answer(t, card.ID, "decline")
+			for _, req := range f.provider.requests {
+				if len(req.MCPServers) != 0 || req.ExecutionScope != nil || req.WorkspaceDir != "" {
+					t.Fatal("chat offered native execution")
+				}
 			}
 		})
 	}

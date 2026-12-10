@@ -117,5 +117,19 @@
     }
     draw(initial);
   }
-  window.OriWriteCard = { mount };
+  // Inline surfaces with no selected session adopt the conversation the host
+  // created for their card. Their next message then withdraws that card, not
+  // a request belonging to another workspace or agent.
+  const conversations = new Map();
+  const key = payload =>
+    JSON.stringify([payload?.route_context?.workspace_id || '', payload?.agent_name || '']);
+  function implicitHeaders(payload) {
+    const id = conversations.get(key(payload));
+    return id ? { 'X-Session-ID': id } : {};
+  }
+  function remember(payload, card) {
+    if (card?.session_id && card.workspace_id === payload?.route_context?.workspace_id)
+      conversations.set(key(payload), card.session_id);
+  }
+  window.OriWriteCard = { mount, implicitHeaders, remember };
 })();

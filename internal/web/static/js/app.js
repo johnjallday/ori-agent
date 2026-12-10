@@ -2733,6 +2733,7 @@ async function sendMessage(message) {
 
     // Build headers with session ID for multi-tab support
     const chatHeaders = {
+      ...window.OriWriteCard?.implicitHeaders(requestBody),
       'Content-Type': 'application/json'
     };
     if (window.sessionManager && window.sessionManager.getActiveSessionId()) {
@@ -2764,6 +2765,7 @@ async function sendMessage(message) {
 
     const data = await response.json();
 
+    if (!chatHeaders['X-Session-ID']) window.OriWriteCard?.remember(requestBody, data.write_card);
     appLog.debug('Received chat response:', data);
     updatePlannerIndicator(data?.planner_decision);
 

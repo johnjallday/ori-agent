@@ -47,11 +47,15 @@ func decodeWriteCard(raw string) (*WriteCard, error) {
 		return nil, err
 	}
 	if record.Process != writeCardProcess && (record.State == "Waiting" || record.State == "Running") {
+		inFlight := record.State == "Running"
 		record.State = "Expired"
 		record.Notice = "This request expired. Ask again."
 		for i := range record.Calls {
 			if record.Calls[i].State == "Waiting" {
 				record.Calls[i].State = "Not run"
+				if inFlight {
+					record.Calls[i].State = "Outcome unknown"
+				}
 			}
 			record.Calls[i].ReadChoice = ""
 		}

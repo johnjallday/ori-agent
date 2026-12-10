@@ -34,7 +34,8 @@ func classifyChatTool(ctx context.Context, b *workspace.MCPBinding, t toolapi.To
 	if b.DefaultSideEffect != "" {
 		return b.DefaultSideEffect == workspace.SideEffectRead, false
 	}
-	return false, !b.ManagedFiles && !(b.Alias == workspace.WorkspaceFilesBindingAlias && b.ServerName == "filesystem")
+	legacyFiles := b.Alias == workspace.WorkspaceFilesBindingAlias && b.ServerName == "filesystem"
+	return false, !b.ManagedFiles && !legacyFiles
 }
 
 func (h *Handler) markChatRead(ctx context.Context, p *pendingWriteCard, c writeProposal) error {

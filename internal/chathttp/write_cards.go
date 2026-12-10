@@ -22,9 +22,11 @@ type connectedChatTool struct {
 	runtime string
 }
 type writeProposal struct {
-	index   int
-	runtime string
-	call    session.WriteCardCall
+	index     int
+	requested string // includes a utility alias whose access policy may be narrower
+	runtime   string
+	original  toolapi.Tool // pinned target; a replacement server never receives these arguments
+	call      session.WriteCardCall
 }
 type waitingWrites struct{ calls []writeProposal }
 
@@ -54,25 +56,27 @@ func (h *Handler) inspectConnectedCall(ctx context.Context, ag *resolvedChatAgen
 			return nil, "", err
 		}
 		label = server
-		if b, ok := ws.ChatMCPBinding(id); ok {
-			if !b.Enabled || b.ServerName != server || !b.ToolAllowed(tool) {
-				return nil, "", errors.New("connection or tool is no longer enabled")
-			}
-			binding = b
-			if b.ManagedFiles && h.fileStore != nil && b.ServerName == "filesystem" {
-				if fs, ok := t.Tool.(interface{ StandardFilesystem() bool }); ok && fs.StandardFilesystem() {
-					if own, err := h.fileStore.GetFolderPath(wsID); err == nil {
-						var direct bool
-						direct, locations = ws.ChatFileWriteScope(*b, own, tool, args)
-						if direct {
-							return nil, args, nil
-						}
+		b, ok := ws.ChatMCPBinding(id)
+		if !ok {
+			return nil, "", errors.New("connection is no longer available")
+		}
+		if !b.Enabled || b.ServerName != server || !b.ToolAllowed(tool) {
+			return nil, "", errors.New("connection or tool is no longer enabled")
+		}
+		binding = b
+		if b.ManagedFiles && h.fileStore != nil && b.ServerName == "filesystem" {
+			if fs, ok := t.Tool.(interface{ StandardFilesystem() bool }); ok && fs.StandardFilesystem() {
+				if own, err := h.fileStore.GetFolderPath(wsID); err == nil {
+					var direct bool
+					direct, locations = ws.ChatFileWriteScope(*b, own, tool, args)
+					if direct {
+						return nil, args, nil
 					}
 				}
 			}
-			if b.Alias != "" {
-				label = b.Alias
-			}
+		}
+		if b.Alias != "" {
+			label = b.Alias
 		}
 	}
 	var direct, mark bool
@@ -86,7 +90,7 @@ func (h *Handler) inspectConnectedCall(ctx context.Context, ag *resolvedChatAgen
 	if mark {
 		choice = uuid.NewString()
 	}
-	return &writeProposal{runtime: t.runtime, call: session.WriteCardCall{Connection: label, Tool: tool, Arguments: args, State: "Waiting", ReadChoice: choice, Locations: locations}}, args, nil
+	return &writeProposal{runtime: t.runtime, original: t.Tool, call: session.WriteCardCall{Connection: label, Tool: tool, Arguments: args, State: "Waiting", ReadChoice: choice, Locations: locations}}, args, nil
 }
 
 type writeInbox struct {
@@ -120,6 +124,14 @@ func (h *Handler) driveWriteAwareLoop(w http.ResponseWriter, base, ctx context.C
 			}
 			ctx, cancel := context.WithTimeout(next, ChatRequestTimeout)
 			defer cancel()
+			fresh, err := h.resolveEffectiveAgent(agentName, ag.route)
+			if err != nil {
+				writeErrorResponse(w, "Agent is no longer available for a follow-up.")
+				return
+			}
+			// Never let the old transcript keep an MCP grant that was removed
+			// while the card waited. Keep turn-local native-tool privacy state.
+			ag.MCPServers, ag.MCPToolAllowlist, ag.MCPRepoScope = fresh.MCPServers, fresh.MCPToolAllowlist, fresh.MCPRepoScope
 			cp.batch = batch
 			drive(w, next, ctx, boundedToolLoopConfig{resume: cp})
 		})
@@ -190,7 +202,6 @@ func (h *Handler) closeWaiting(ctx context.Context, p *pendingWriteCard, state s
 	if p.view.State != "Waiting" {
 		return
 	}
-	h.forgetCard(p)
 	p.view.State = state
 	if state == "Expired" {
 		p.view.Notice = "This request expired. Ask again."
@@ -200,7 +211,8 @@ func (h *Handler) closeWaiting(ctx context.Context, p *pendingWriteCard, state s
 			p.view.Calls[i].State = "Not run"
 		}
 	}
-	_ = h.sessionStore.(session.WriteCardStore).SaveWriteCard(ctx, p.view, false)
+	_ = h.sessionStore.(session.WriteCardStore).SaveWriteCard(context.WithoutCancel(ctx), p.view, false)
+	h.forgetCard(p)
 }
 
 // resolveApprovedCall checks today's agent, allowlist, binding and scope. A
@@ -217,7 +229,7 @@ func (h *Handler) resolveApprovedCall(p *pendingWriteCard, c writeProposal) (*co
 		return nil, errors.New("this connection is no longer available")
 	}
 	ag.MCPServers = []string{c.runtime}
-	resolved, _ := h.findTool(ag, c.call.Tool)
+	resolved, _ := h.findTool(ag, c.requested)
 	bound, ok := resolved.(*connectedChatTool)
 	if !ok || bound.runtime != c.runtime || bound.Definition().Name != c.call.Tool {
 		return nil, errors.New("this tool is no longer available on the connection")
@@ -252,12 +264,12 @@ func (h *Handler) WriteCardHandler(w http.ResponseWriter, r *http.Request) {
 		orihttp.NotFound(w, "No such request in this conversation")
 		return
 	}
+	p := h.waitingCard(sid)
 	card, err := store.ReadWriteCard(ctx, sid, in.ID)
 	if err != nil {
 		orihttp.NotFound(w, "No such request in this conversation")
 		return
 	}
-	p := h.waitingCard(sid)
 	if p == nil || p.view.ID != in.ID || in.Choice == "status" {
 		writeJSONResponse(w, map[string]any{"write_card": card})
 		return
@@ -318,10 +330,10 @@ func (h *Handler) WriteCardHandler(w http.ResponseWriter, r *http.Request) {
 			row.State = "Not run"
 			result.Result = "Not run because an earlier call failed."
 		default:
-			bound, err := h.resolveApprovedCall(p, c)
+			_, err := h.resolveApprovedCall(p, c)
 			if err == nil {
 				callCtx, cancel := context.WithTimeout(ctx, ToolExecutionTimeout)
-				result.Result, err = bound.Call(callCtx, c.call.Arguments)
+				result.Result, err = c.original.Call(callCtx, c.call.Arguments)
 				cancel()
 			}
 			result.Success = err == nil
@@ -331,6 +343,14 @@ func (h *Handler) WriteCardHandler(w http.ResponseWriter, r *http.Request) {
 				row.State = "Failed"
 				row.Error = err.Error()
 				result.Result = fmt.Sprintf("Call failed: %v", err)
+			}
+		}
+	}
+	if failed {
+		for i, row := range p.view.Calls {
+			if row.State == "Waiting" {
+				p.view.Calls[i].State = "Not run"
+				p.batch.Results[p.batch.waiting.calls[i].index].Result = "Not run because a call failed."
 			}
 		}
 	}
