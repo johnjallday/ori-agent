@@ -86,6 +86,9 @@ const (
 	// HostFeatureHomeCreationNameV1 gates a new-group default without changing
 	// the pinned station_name of any existing independent Home.
 	HostFeatureHomeCreationNameV1 = "home_creation_name_v1"
+	// HostFeatureHomeDisplayWordsV1 permits reviewed type and staffing copy
+	// changes in existing Bases. It never changes a workspace's name.
+	HostFeatureHomeDisplayWordsV1 = "home_display_words_v1"
 	// HostFeatureHomeSheetV1 gates a Home declaration's `project_sheet` section
 	// and an app plugin's `sheet_fill` operation, which replaces `project_facts`.
 	// An older host decodes either key strictly and rejects the whole package, so
@@ -187,6 +190,7 @@ var hostFeatures = []string{
 	HostFeaturePluginDashboardScreensV1,
 	HostFeaturePluginDashboardListScreenV1,
 	HostFeaturePluginDashboardHomeFillV1,
+	HostFeatureHomeDisplayWordsV1,
 }
 
 // HostFeatures returns the features this build advertises, newest last.

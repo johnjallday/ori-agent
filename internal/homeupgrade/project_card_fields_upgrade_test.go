@@ -235,7 +235,7 @@ func TestAcceptedHomeChangeSetsAppendedFieldsAsideWithoutTouchingItsArgument(t *
 		Roles: []projecttemplates.AssistantProgramHomeRole{{ID: "r", SystemPrompt: "a"}}}
 	next := projecttemplates.CloneAssistantProgramHome(current)
 	next.ProjectCard.Fields = append(next.ProjectCard.Fields, tagsField)
-	change, err := projecttemplates.AcceptedHomeChange(current, next)
+	change, err := projecttemplates.AcceptedHomeChange(current, next, false)
 	if err != nil || change.AddsProjectCard || !change.AddsTagsField || len(change.AddedProjectCardFields) != 1 ||
 		change.AddedProjectCardFields[0] != tagsField || change.ProjectCardNoun != "Song" || len(change.RolePrompts) != 0 {
 		t.Fatalf("change = %+v %v", change, err)
@@ -243,7 +243,7 @@ func TestAcceptedHomeChangeSetsAppendedFieldsAsideWithoutTouchingItsArgument(t *
 	if len(next.ProjectCard.Fields) != 4 {
 		t.Fatal("AcceptedHomeChange truncated its argument's fields")
 	}
-	same, err := projecttemplates.AcceptedHomeChange(current, projecttemplates.CloneAssistantProgramHome(current))
+	same, err := projecttemplates.AcceptedHomeChange(current, projecttemplates.CloneAssistantProgramHome(current), false)
 	if err != nil || same.AddsTagsField || same.AddedProjectCardFields != nil {
 		t.Fatalf("an unchanged card = %+v %v", same, err)
 	}

@@ -117,7 +117,7 @@ func TestAcceptedHomeChangeRecordsAnAddedSheetWithoutChangingItsArgument(t *test
 	current := projecttemplates.AssistantProgramHome{ID: "home", Roles: []projecttemplates.AssistantProgramHomeRole{{ID: "r", SystemPrompt: "a"}}, ProjectCard: songCardWords()}
 	next := projecttemplates.CloneAssistantProgramHome(current)
 	next.ProjectSheet = declaredSheet()
-	change, err := projecttemplates.AcceptedHomeChange(current, next)
+	change, err := projecttemplates.AcceptedHomeChange(current, next, false)
 	if err != nil || !change.AddsProjectSheet || change.ProjectSheetNounPlural != "Songs" || change.AddsProjectCard {
 		t.Fatalf("change = %+v %v", change, err)
 	}

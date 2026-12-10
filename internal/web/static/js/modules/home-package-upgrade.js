@@ -100,6 +100,7 @@ export function providerUpgradeSummary(review) {
     subject = `${homes.length} Bases and their linked projects move together`;
   }
   const moves = `${subject} from ${text(review?.from_version)} to ${text(review?.to_version)}.`;
+  if (review?.display_words?.length) return `${moves} Workspace names and folders stay the same.`;
   if (!providerUpgradeAdditions(review).length) return `${moves} Only Base guidance changes.`;
   const guidance = Array.isArray(review?.roles) && review.roles.length > 0;
   return guidance
@@ -110,7 +111,7 @@ export function providerUpgradeSummary(review) {
 // providerUpgradeGuidanceNote says why no role prompt is shown. A release
 // that adds something else is not described as a skill text change.
 export function providerUpgradeGuidanceNote(review) {
-  return providerUpgradeAdditions(review).length
+  return review?.display_words?.length || providerUpgradeAdditions(review).length
     ? 'Role prompts are unchanged.'
     : 'Role prompts are unchanged; only packaged skill text changes.';
 }
@@ -315,6 +316,12 @@ export function renderUpgradeReview(review, doc = globalThis.document) {
     .filter(Boolean);
   if (warnings.length) section('Before you confirm', list(warnings));
 
+  if (review?.display_words?.length) {
+    const lines = review.display_words.map(
+      change => `${change.label}: ${change.old || '(none)'} → ${change.new || '(none)'}`
+    );
+    section('Wording changes', list(lines));
+  }
   // What the newer release adds besides guidance, in the server's words.
   const additions = providerUpgradeAdditions(review);
   if (additions.length) section('What this release adds', list(additions));

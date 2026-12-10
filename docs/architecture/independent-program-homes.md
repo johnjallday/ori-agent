@@ -718,10 +718,18 @@ may add an optional `default_home_name`, a display name suggested by the reviewe
 group creator for a *new* Home. If omitted, the suggestion is `station_name`, as
 before. The field participates in the provider digest, not the durable program
 declaration or lookup key. An upgrade may add it and its required host feature,
-not replace/remove an existing default or change `station_name`. The review
+not replace/remove an existing default. The creation feature does not authorize a change to `station_name`. The review
 names the suggestion; neither the review nor the rebind renames a workspace or
 moves its children. Older hosts reject the new required feature before install;
 the reviewed resolver stays on its newest compatible release.
+
+**Reviewed display wording (`home_display_words_v1`).** A release requiring this
+feature can change `station_name`, `station_description`, `hire_title`,
+`hire_description`, `disabled_message` and the `description` of the same role.
+The review shows each old and new value separately from prompt changes. This
+changes the workspace **type**, never an existing workspace's name or folder.
+Role IDs, labels, skills and permissions are not display-word changes. Older
+hosts can continue to use a compatible release without the feature.
 
 **Review** (installs and rebinds nothing; it records the review, and like every
 upgrade read it may first settle an operation a crash interrupted). It resolves

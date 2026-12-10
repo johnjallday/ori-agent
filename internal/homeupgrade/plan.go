@@ -154,11 +154,14 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 	}
 	programs := make([]PlanProgram, 0, len(currentHomes))
 	var addsProfile, addsResource, addsProjectCard, addsProjectSheet, addsDefaultName, addsTagsField bool
+	allowDisplayWords := slices.Contains(next.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureHomeDisplayWordsV1)
+	var changesDisplayWords bool
 	for index := range currentHomes {
-		change, err := projecttemplates.AcceptedHomeChange(currentHomes[index], nextHomes[index])
+		change, err := projecttemplates.AcceptedHomeChange(currentHomes[index], nextHomes[index], allowDisplayWords)
 		if err != nil {
 			return nil, ErrNotGuidanceOnly
 		}
+		changesDisplayWords = changesDisplayWords || len(change.DisplayWords) != 0
 		addsDefaultName = addsDefaultName || change.AddedDefaultHomeName != ""
 		addsProfile = addsProfile || change.AddsHomeProfile
 		addsProjectCard = addsProjectCard || change.AddsProjectCard
@@ -185,6 +188,7 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 			addedFields = append(addedFields, PlanProjectCardField{ID: field.ID, Label: field.Label, Kind: field.Kind})
 		}
 		programs = append(programs, PlanProgram{
+			DisplayWords:         change.DisplayWords,
 			AddedDefaultHomeName: change.AddedDefaultHomeName,
 			AddsProjectCard:      change.AddsProjectCard, ProjectCardNoun: change.ProjectCardNoun,
 			ProjectCardNounPlural: change.ProjectCardNounPlural, ProjectCardWords: words,
@@ -225,6 +229,9 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		return nil, ErrNotGuidanceOnly
 	}
 	var setAside []string
+	if changesDisplayWords && !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureHomeDisplayWordsV1) {
+		setAside = append(setAside, plugin.HostFeatureHomeDisplayWordsV1)
+	}
 	if addsDefaultName && !slices.Contains(installed.WorkspaceSurfaces.RequiresHostFeatures, plugin.HostFeatureHomeCreationNameV1) {
 		setAside = append(setAside, plugin.HostFeatureHomeCreationNameV1)
 	}

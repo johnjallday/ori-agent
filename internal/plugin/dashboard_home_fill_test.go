@@ -26,8 +26,8 @@ func fillManifest(requireFeature bool) []byte {
 // steps down from. This build advertises it beside every feature it had.
 func TestHomeFillReadRequiresItsFeature(t *testing.T) {
 	features := HostFeatures()
-	if features[len(features)-1] != HostFeaturePluginDashboardHomeFillV1 {
-		t.Fatalf("the feature is not advertised last: %v", features)
+	if slices.Index(features, HostFeaturePluginDashboardHomeFillV1) <= slices.Index(features, HostFeaturePluginDashboardListScreenV1) {
+		t.Fatalf("the fill feature is not advertised after the list feature: %v", features)
 	}
 	for _, kept := range []string{HostFeaturePluginDashboardV1, HostFeaturePluginDashboardHomeLabelsV1,
 		HostFeaturePluginDashboardScreensV1, HostFeaturePluginDashboardListScreenV1, HostFeatureHomeSheetV1, HostFeatureProjectFactsV1} {

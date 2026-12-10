@@ -234,6 +234,25 @@ test('the review names the Bases that move and says how much changes', () => {
   );
 });
 
+test('wording review distinguishes the workspace type from the name and lists the linked song', () => {
+  const review = {
+    ...REVIEW,
+    roles: [],
+    homes: [{ name: 'My Studio', projects: ['Song One'], agents: [] }],
+    display_words: [
+      { label: 'Workspace type', old: 'Music Production Home', new: 'Music Production Base' }
+    ]
+  };
+  assert.match(
+    providerUpgradeSummary(review),
+    /My Studio.*Workspace names and folders stay the same/
+  );
+  const content = renderUpgradeReview(review, fakeDocument()).textContent;
+  assert.match(content, /Workspace type: Music Production Home → Music Production Base/);
+  assert.match(content, /My Studio: 1 linked project \(Song One\)/);
+  assert.doesNotMatch(content, /only packaged skill text changes/);
+});
+
 test('an agent whose two copies are treated differently is said to be, both before and after', () => {
   assert.equal(agentEffect({ profile: 'replace', home_copy: 'replace' }), 'replace');
   assert.equal(agentEffect({ profile: 'keep', home_copy: 'missing' }), 'keep');

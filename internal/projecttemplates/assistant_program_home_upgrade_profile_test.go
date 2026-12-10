@@ -20,7 +20,7 @@ func upgradeHome(t *testing.T, mutate func(*AssistantProgramHome)) AssistantProg
 func TestAcceptedHomeChangeAcceptsAnAddedProfile(t *testing.T) {
 	installed := upgradeHome(t, nil)
 	next := upgradeHome(t, func(home *AssistantProgramHome) { home.HomeProfile = homeProfileFixture() })
-	change, err := AcceptedHomeChange(installed, next)
+	change, err := AcceptedHomeChange(installed, next, false)
 	if err != nil {
 		t.Fatalf("an added profile was refused: %v", err)
 	}
@@ -44,7 +44,7 @@ func TestAcceptedHomeChangeAcceptsAnAddedProfileWithNewGuidance(t *testing.T) {
 		home.HomeProfile = homeProfileFixture()
 		home.Roles[0].SystemPrompt = "Coordinate reviewed work. Use the studio profile."
 	})
-	change, err := AcceptedHomeChange(installed, next)
+	change, err := AcceptedHomeChange(installed, next, false)
 	if err != nil || !change.AddsHomeProfile || len(change.RolePrompts) != 1 || change.RolePrompts[0].RoleID != "portfolio_manager" {
 		t.Fatalf("change = %+v err = %v", change, err)
 	}
@@ -53,7 +53,7 @@ func TestAcceptedHomeChangeAcceptsAnAddedProfileWithNewGuidance(t *testing.T) {
 func TestAcceptedHomeChangeIsGuidanceOnlyWithoutAnAddedProfile(t *testing.T) {
 	installed := upgradeHome(t, nil)
 	next := upgradeHome(t, func(home *AssistantProgramHome) { home.Roles[0].SystemPrompt = "Coordinate reviewed work carefully." })
-	change, err := AcceptedHomeChange(installed, next)
+	change, err := AcceptedHomeChange(installed, next, false)
 	if err != nil || change.AddsHomeProfile || change.HomeProfileTitle != "" || len(change.RolePrompts) != 1 {
 		t.Fatalf("change = %+v err = %v", change, err)
 	}
@@ -64,7 +64,7 @@ func TestAcceptedHomeChangeIsGuidanceOnlyWithoutAnAddedProfile(t *testing.T) {
 			home.Roles[0].SystemPrompt = prompt
 		})
 	}
-	change, err = AcceptedHomeChange(withProfile("Coordinate reviewed work."), withProfile("Coordinate reviewed work carefully."))
+	change, err = AcceptedHomeChange(withProfile("Coordinate reviewed work."), withProfile("Coordinate reviewed work carefully."), false)
 	if err != nil || change.AddsHomeProfile || len(change.RolePrompts) != 1 {
 		t.Fatalf("same profile on both sides: %+v %v", change, err)
 	}
@@ -100,7 +100,7 @@ func TestAcceptedHomeChangeRefusesEverythingElse(t *testing.T) {
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			if change, err := AcceptedHomeChange(tc.installed, tc.next); !errors.Is(err, ErrHomeUpgradeNotGuidanceOnly) {
+			if change, err := AcceptedHomeChange(tc.installed, tc.next, false); !errors.Is(err, ErrHomeUpgradeNotGuidanceOnly) {
 				t.Fatalf("change = %+v err = %v, want refused", change, err)
 			}
 		})
