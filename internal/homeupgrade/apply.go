@@ -85,9 +85,12 @@ func (s *Service) rebindAndStaff(ctx context.Context, operation *Operation) erro
 			continue // A Home removed or trashed since the review keeps its old pin.
 		}
 		if err := s.update(planned.HomeID, func(current *workspace.Workspace) (bool, error) {
+			if upgrade.ReviewedDeclarations != nil && !homeMirrorsAgree(s.workspaces, current) {
+				return false, workspace.ErrHomeProviderPinUnexpected
+			}
 			return upgrade.RebindHome(current)
 		}); err != nil {
-			return s.stop(ctx, operation, "Base "+planned.HomeID+" is pinned to neither release.", err)
+			return s.stop(ctx, operation, "Base "+planned.HomeID+" does not match the reviewed releases.", err)
 		}
 		upgrades[planned.HomeID] = upgrade
 		home, err := s.workspaces.Get(planned.HomeID)
@@ -114,9 +117,14 @@ func (s *Service) rebindAndStaff(ctx context.Context, operation *Operation) erro
 				continue
 			}
 			if err := s.update(projectID, func(current *workspace.Workspace) (bool, error) {
+				if upgrade.ReviewedDeclarations != nil {
+					if _, agree := projectForUpgradeReview(s.workspaces, current); !agree {
+						return false, workspace.ErrHomeProviderPinUnexpected
+					}
+				}
 				return upgrade.RebindProject(current, planned.HomeID, declaration)
 			}); err != nil {
-				return s.stop(ctx, operation, "Project "+projectID+" is pinned to neither release.", err)
+				return s.stop(ctx, operation, "Project "+projectID+" does not match the reviewed releases.", err)
 			}
 		}
 	}

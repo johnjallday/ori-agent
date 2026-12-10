@@ -3795,7 +3795,9 @@ Refusals are `409` with `code`: `not_attached`, `provider_unavailable`, `scope_r
 
 ## Home Package Upgrade API
 
-Moves every Home pinned to an installed Home provider package, and the projects linked to those Homes, onto one exact newer release of that package (contract: `docs/architecture/independent-program-homes.md` §6.1). Four kinds of change are accepted: guidance (Home role prompts and packaged skill text), a release that adds a `home_profile` card to a Home that has none, a release that appends a resource attachment (such as REAPER Studio, `docs/architecture/reaper-studio.md` §11) after the existing ones, and a release that adds a `project_card` section (and starts requiring `project_card_words_v1`) to a Home that has none. The review lists each addition under `additions` (for the last: "Adds the package's words for the <plural> card and roster. Nothing else changes."); none creates, staffs or reads anything. Commit writes the Home's `project_card_words` snapshot with the new pin. The target is the release the Plugins page's Update would install — the newest reviewed release for a reviewed install, otherwise the plugin's recorded source.
+Moves every Home pinned to an installed Home provider package, and the projects linked to those Homes, onto one exact newer release of that package (contract: `docs/architecture/independent-program-homes.md` §6.1). Accepted changes include guidance (Home role prompts and packaged skill text), a release that adds a `home_profile` card to a Home that has none, a release that appends a resource attachment (such as REAPER Studio, `docs/architecture/reaper-studio.md` §11) after the existing ones, and a release that adds a `project_card` section (and starts requiring `project_card_words_v1`) to a Home that has none. The review lists each addition under `additions` (for the last: "Adds the package's words for the <plural> card and roster. Nothing else changes."); none creates, staffs or reads anything. Commit writes the Home's `project_card_words` snapshot with the new pin. The target is the release the Plugins page's Update would install — the newest reviewed release for a reviewed install, otherwise the plugin's recorded source.
+
+When the release requires `home_display_words_v1`, a wording review also returns `display_words`, a list of `{label, old, new}` for the type and staffing text that changed. `homes[].name` and `homes[].projects` identify existing workspaces, **not** proposed names. Role prompt changes remain under `roles`. Omit `display_words` when no wording changed.
 
 The same service has two addresses, and both review and commit the plan for **every** Home the package backs:
 
@@ -3808,7 +3810,7 @@ Anything else is `404`, and a plugin that is not installed, one no Home uses, an
 | --- | --- |
 | `home_upgrade_current` | Nothing newer to install (moving back to an older release is not offered). |
 | `home_upgrade_no_homes` | No live Home uses the package; update it from the Plugins page. |
-| `home_upgrade_not_guidance_only` | The release changes more than role prompts and skill text. |
+| `home_upgrade_not_guidance_only` | The release includes changes the reviewed upgrade does not permit. |
 | `home_upgrade_other_owner` | A Home using the package belongs to another owner. |
 | `home_upgrade_pin_mismatch` | A Home or linked project is not pinned to exactly the installed release. |
 | `home_upgrade_mirrors_disagree` | A Home's or linked project's saved copies disagree. |

@@ -149,7 +149,10 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
     addedFields.length > 0 ||
     addsPage ||
     changedPageLabel !== '';
-  expect(promptChanged || adds).toBeTruthy();
+  const oldType = homeDeclaration(PLUGIN_PATH).station_name;
+  const newType = homeDeclaration(UPGRADE_PATH).station_name;
+  const typeChanged = oldType !== newType;
+  expect(promptChanged || adds || typeChanged).toBeTruthy();
   await json(await request.post('/api/onboarding/skip'));
 
   // An ordinary staffed Music Home on the installed release.
@@ -224,10 +227,15 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   await expect(page.locator('#pluginUpdateModal')).toBeHidden();
   await expect(page.locator('.toast', { hasText: 'Open Home' })).toHaveCount(0);
   expect(new URL(page.url()).pathname).toBe('/plugins');
+  if (typeChanged) {
+    await expect(dialog).toContainText(`Workspace type: ${oldType} → ${newType}`);
+    await expect(dialog).toContainText('Workspace names and folders stay the same.');
+  }
   await evidence(page, '01-plugins-page-review');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
   expect(await installedVersion(request)).toBe(VERSION);
+  expect((await json(await request.get(programURL))).declaration.station_name).toBe(oldType);
 
   // The Home's own link (older refusals and other surfaces still use it)
   // opens the same review of exactly the new release, and commits nothing.
@@ -316,7 +324,10 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
         }`
       );
     }
-    await expect(dialog).toContainText('adds what is listed below');
+    if (!typeChanged) await expect(dialog).toContainText('adds what is listed below');
+    await expect(dialog).not.toContainText('Only Base guidance changes');
+  } else if (typeChanged) {
+    await expect(dialog).toContainText(`Workspace type: ${oldType} → ${newType}`);
     await expect(dialog).not.toContainText('Only Base guidance changes');
   } else {
     await expect(dialog).toContainText('Only Base guidance changes');
@@ -425,6 +436,7 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
     plugin_available: true,
     provider_upgrade: { installed_version: UPGRADE_VERSION, available: false }
   });
+  expect(program.declaration.station_name).toBe(newType);
   expect(program.declaration.roles[0].system_prompt).toBe(newPrompt);
   const again = await request.post(`${programURL}/provider-upgrade/review`, { data: {} });
   expect(again.status()).toBe(409);

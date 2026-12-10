@@ -728,8 +728,14 @@ feature can change `station_name`, `station_description`, `hire_title`,
 `hire_description`, `disabled_message` and the `description` of the same role.
 The review shows each old and new value separately from prompt changes. This
 changes the workspace **type**, never an existing workspace's name or folder.
-Role IDs, labels, skills and permissions are not display-word changes. Older
-hosts can continue to use a compatible release without the feature.
+Role IDs, labels, skills and permissions are not display-word changes. A
+wording release may also update role prompts or dashboard asset text, but must
+review a new creation default, resource, profile, sheet or changed dashboard
+declaration in a separate release. For a wording change the recorded plan retains the exact old and new durable
+declarations. The Base and each linked project must match the reviewed copy
+for their pin; recovery does not reconstruct wording from a workspace name,
+a newer release on disk, or a partly updated declaration. Older hosts can
+continue to use a compatible release without the feature.
 
 **Review** (installs and rebinds nothing; it records the review, and like every
 upgrade read it may first settle an operation a crash interrupted). It resolves

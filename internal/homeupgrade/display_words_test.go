@@ -51,6 +51,21 @@ func TestReviewBaseDisplayWords(t *testing.T) {
 
 func TestReviewBaseDisplayWordsRefusesUnreviewableChanges(t *testing.T) {
 	for name, mutate := range map[string]func(*harness, *projecttemplates.AssistantProgramHome){
+		"new dashboard data access": func(h *harness, _ *projecttemplates.AssistantProgramHome) {
+			s := h.plugins.next.WorkspaceSurfaces
+			s.RequiresHostFeatures = append(s.RequiresHostFeatures, plugin.HostFeaturePluginDashboardV1)
+			s.Dashboard = &plugin.ContributedDashboard{Label: "Songs", EntryAsset: "dashboard/index.html", Reads: []string{"workspace.notes"}}
+		},
+		"new resource access": func(h *harness, home *projecttemplates.AssistantProgramHome) {
+			s := h.plugins.next.WorkspaceSurfaces
+			s.RequiresHostFeatures = append(s.RequiresHostFeatures, plugin.HostFeatureResourceWorkspacesV1)
+			home.AllowedProjectAttachments = append(home.AllowedProjectAttachments, studioResourceAttachment())
+		},
+		"creation default bundled with words": func(h *harness, home *projecttemplates.AssistantProgramHome) {
+			s := h.plugins.next.WorkspaceSurfaces
+			s.RequiresHostFeatures = append(s.RequiresHostFeatures, plugin.HostFeatureHomeCreationNameV1)
+			home.DefaultHomeName = "Different default"
+		},
 		"without feature": func(h *harness, _ *projecttemplates.AssistantProgramHome) {
 			h.plugins.next.WorkspaceSurfaces.RequiresHostFeatures = h.plugins.installed.WorkspaceSurfaces.RequiresHostFeatures
 		},

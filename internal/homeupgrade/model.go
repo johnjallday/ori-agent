@@ -135,7 +135,8 @@ const (
 
 // PlanProgram is one Home declaration the package contributes.
 type PlanProgram struct {
-	DisplayWords []projecttemplates.HomeDisplayWordChange `json:"display_words,omitempty"`
+	ReviewedDeclarations *workspace.ReviewedHomeDeclarations      `json:"reviewed_declarations,omitempty"`
+	DisplayWords         []projecttemplates.HomeDisplayWordChange `json:"display_words,omitempty"`
 	// AddedDefaultHomeName is disclosed in the review but is not a rebind operation.
 	AddedDefaultHomeName string                                  `json:"added_default_home_name,omitempty"`
 	ProgramID            string                                  `json:"program_id"`

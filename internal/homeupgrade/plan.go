@@ -161,7 +161,13 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 		if err != nil {
 			return nil, ErrNotGuidanceOnly
 		}
-		changesDisplayWords = changesDisplayWords || len(change.DisplayWords) != 0
+		var declarations *workspace.ReviewedHomeDeclarations
+		if len(change.DisplayWords) != 0 {
+			changesDisplayWords = true
+			declarations = &workspace.ReviewedHomeDeclarations{
+				Before: currentHomes[index].AssistantProgram(), After: nextHomes[index].AssistantProgram(),
+			}
+		}
 		addsDefaultName = addsDefaultName || change.AddedDefaultHomeName != ""
 		addsProfile = addsProfile || change.AddsHomeProfile
 		addsProjectCard = addsProjectCard || change.AddsProjectCard
@@ -188,6 +194,7 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 			addedFields = append(addedFields, PlanProjectCardField{ID: field.ID, Label: field.Label, Kind: field.Kind})
 		}
 		programs = append(programs, PlanProgram{
+			ReviewedDeclarations: declarations,
 			DisplayWords:         change.DisplayWords,
 			AddedDefaultHomeName: change.AddedDefaultHomeName,
 			AddsProjectCard:      change.AddsProjectCard, ProjectCardNoun: change.ProjectCardNoun,
@@ -206,6 +213,14 @@ func guidanceOnlyPrograms(installed plugin.InstalledPlugin, target Target) ([]Pl
 			AddsHomeProfile:     change.AddsHomeProfile, HomeProfileTitle: change.HomeProfileTitle,
 			AddsResourceAttachments: added,
 		})
+	}
+	// A type rename is not a vehicle for changing creation defaults or
+	// opening new data or resource surfaces, even on a different Base in the
+	// same package. Those upgrades still have their own review. Dashboard
+	// assets (e.g. the Songs page's copy) can change under the same contract.
+	if changesDisplayWords && (addsDefaultName || addsProfile || addsProjectSheet || addsResource ||
+		!sameJSON(installed.WorkspaceSurfaces.Dashboard, next.WorkspaceSurfaces.Dashboard)) {
+		return nil, ErrNotGuidanceOnly
 	}
 	// Everything outside the Home declarations must be byte-identical, with one
 	// exception per additive class: a release that adds a profile card or a
@@ -393,7 +408,7 @@ func (p Plan) upgrade(programID, operationID string, generation uint64, at time.
 			prompts[change.RoleID] = workspace.HomeRolePromptChange{Old: change.Old, New: change.New}
 		}
 		return workspace.HomeProviderUpgrade{OperationID: operationID, From: program.From, To: to, RolePrompts: prompts,
-			UpgradedAt: at.UTC(), ProjectCardWords: program.ProjectCardWords.Clone()}, true
+			ReviewedDeclarations: program.ReviewedDeclarations, UpgradedAt: at.UTC(), ProjectCardWords: program.ProjectCardWords.Clone()}, true
 	}
 	return workspace.HomeProviderUpgrade{}, false
 }
@@ -435,11 +450,12 @@ func (s *Service) planHome(plan Plan, ownerID string, home *workspace.Workspace)
 		return PlanHome{}, ErrTooLarge
 	}
 	for _, project := range projects {
-		if _, err := upgrade.CheckProject(project, home.ID, state.Declaration); err != nil {
-			return PlanHome{}, ErrPinMismatch
-		}
-		if !projectMirrorsAgree(s.workspaces, project) {
+		canonical, agree := projectForUpgradeReview(s.workspaces, project)
+		if !agree {
 			return PlanHome{}, ErrMirrorsDisagree
+		}
+		if pending, err := upgrade.CheckProject(canonical, home.ID, state.Declaration); err != nil || (upgrade.ReviewedDeclarations != nil && !pending) {
+			return PlanHome{}, ErrPinMismatch
 		}
 		planned.Projects = append(planned.Projects, PlanProject{ID: project.ID, Name: project.Name})
 	}
@@ -493,21 +509,25 @@ func homeMirrorsAgree(store workspace.Store, home *workspace.Workspace) bool {
 	return !mirrored || (folder != nil && sameJSON(home.GetAssistantProgramState(), folder.GetAssistantProgramState()))
 }
 
-func projectMirrorsAgree(store workspace.Store, project *workspace.Workspace) bool {
+func projectForUpgradeReview(store workspace.Store, project *workspace.Workspace) (*workspace.Workspace, bool) {
 	if !workspace.AssistantProjectLinkMirrorsAgree(store, project) {
-		return false
+		return nil, false
 	}
 	mirrors, ok := store.(workspace.MirrorWorkspaceProvider)
 	if !ok {
-		return true
+		return project, true
 	}
 	folder, mirrored, err := mirrors.GetMirrorWorkspace(project.ID)
 	if err != nil {
-		return false
+		return nil, false
 	}
-	// The lean SQLite projection has no provenance; only compare a primary copy that has one.
+	if !mirrored {
+		return project, true
+	}
+	// The lean SQLite projection omits provenance. Review the same folder
+	// declaration that SyncStore will restore for the actual fenced write.
 	primary := project.GetTemplateProvenance()
-	return !mirrored || primary == nil || (folder != nil && sameJSON(primary, folder.GetTemplateProvenance()))
+	return folder, folder != nil && (primary == nil || sameJSON(primary, folder.GetTemplateProvenance()))
 }
 
 func planDigest(plan Plan) (string, error) {

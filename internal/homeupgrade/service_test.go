@@ -131,6 +131,7 @@ func (f *fakeProfiles) UpdateAgent(name string, update func(*agent.Agent) error)
 type harness struct {
 	service  *Service
 	store    *workspace.SyncStore
+	primary  *workspace.InMemoryStore
 	db       *database.DB
 	plugins  *fakePlugins
 	profiles *fakeProfiles
@@ -153,7 +154,8 @@ func newHarness(t *testing.T) *harness {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = folders.Close() })
-	store := workspace.NewSyncStore(workspace.NewInMemoryStore(), folders)
+	primary := workspace.NewInMemoryStore()
+	store := workspace.NewSyncStore(primary, folders)
 
 	oldSurfaces := homeSurfaces(t, "0.1.0", oldPortfolio, oldSample, "Music Portfolio Manager")
 	nextSurfaces := homeSurfaces(t, "0.1.1", newPortfolio, newSample, "Music Portfolio Manager")
@@ -171,7 +173,7 @@ func newHarness(t *testing.T) *harness {
 	from := workspace.AssistantProgramHomeOwner{PluginID: testPlugin, PluginVersion: "0.1.0", ProgramID: testProgram,
 		HomeSchemaVersion: home.SchemaVersion, HomeVersion: home.Version, DeclarationDigest: projecttemplates.AssistantProgramHomeDigest(home),
 		PluginGeneration: 1, ComponentFingerprint: installed.ComponentFingerprint}
-	h := &harness{store: store, db: db, plugins: plugins, profiles: profiles, from: from, clock: time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)}
+	h := &harness{store: store, primary: primary, db: db, plugins: plugins, profiles: profiles, from: from, clock: time.Date(2026, 9, 30, 12, 0, 0, 0, time.UTC)}
 	h.service = New(db, store, plugins, profiles)
 	h.service.now = func() time.Time { return h.clock }
 	plugins.guard = h.service.AllowsReplacement
