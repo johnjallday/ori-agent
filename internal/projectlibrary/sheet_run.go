@@ -313,6 +313,9 @@ func (r *FillRunner) decide(ctx context.Context, scope Scope, ask FillAsk) (Fill
 		plan.reason = r.preflight(ctx, scope, &plan)
 	}
 	at := r.roots.library.now().UTC()
+	if at.Before(plan.grant.grantedAt) {
+		at = plan.grant.grantedAt
+	}
 	request := FillRequest{SchemaVersion: fillSchemaVersion, ID: newID(), RequestKey: ask.RequestKey, Boot: r.boot,
 		StartedBy: ask.StartedBy, StarterName: ask.StarterName, FillerName: plan.name, Model: plan.model,
 		Columns: plan.columns, Rows: len(plan.rows), State: FillSubmitted, CreatedAt: at}
@@ -328,7 +331,7 @@ func (r *FillRunner) decide(ctx context.Context, scope Scope, ask FillAsk) (Fill
 	if err := r.writeUnwritten(scope); err != nil {
 		return FillRequest{}, nil, err
 	}
-	saved, created, err := r.roots.library.claimFill(scope, request, digest)
+	saved, created, err := r.roots.library.claimFill(scope, request, digest, plan.grant)
 	if err != nil || !created || saved.Ended() {
 		return saved, nil, err
 	}
@@ -1182,8 +1185,7 @@ func (j *fillJob) consented() bool {
 	if err != nil || home == nil {
 		return false
 	}
-	live, ok := fillGrantOf(home.GetAssistantProgramState())
-	return ok && live.covers(j.plan.grant)
+	return j.plan.grant.activeIn(home.GetAssistantProgramState())
 }
 
 // fillerStands says the plugin that fills a format is still the one this run

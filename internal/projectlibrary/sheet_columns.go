@@ -256,11 +256,8 @@ func (r *Roots) saveRowsWith(scope Scope, key string, reads []rowRead, grant fil
 		if err != nil {
 			return nil, err
 		}
-		_, replay, err := r.library.mutateWithHomePolicy(scope, doc.Revision, op,
-			func(state *workspace.AssistantProgramState, _ *workspace.Workspace) bool {
-				live, ok := fillGrantOf(state)
-				return ok && live.covers(grant)
-			}, func(current *Document) (string, error) {
+		_, replay, err := r.library.mutateWithPolicy(scope, doc.Revision, op, grant.activeIn,
+			func(current *Document) (string, error) {
 				wrote := false
 				moved = nil
 				// This closure runs again on a conflict: it cuts copies, never reads.

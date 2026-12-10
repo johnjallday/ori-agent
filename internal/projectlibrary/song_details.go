@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -130,9 +131,9 @@ func (s *Store) SetSongDetails(scope Scope, enabled, names bool) (string, error)
 				result = workspace.SongDetailsOn
 				return errSongDetailsUnchanged
 			}
-			now := s.now().UTC()
-			if now.Before(consent.GrantedAt) {
-				now = consent.GrantedAt
+			now, err := s.nextGrantTime(scope, state, consent)
+			if err != nil {
+				return err
 			}
 			// The owner's answer to the switch's own question, written as a grant
 			// at the scope they agreed to; an older record's source and time never
@@ -178,6 +179,29 @@ func (s *Store) SetSongDetails(scope Scope, enabled, names bool) (string, error)
 		return result, nil
 	}
 	return "", songDetailsError(err)
+}
+
+// nextGrantTime places the new grant strictly after the previous grant and its
+// receipts, even if the clock repeated or went backwards. This keeps CreatedAt
+// a consent boundary for existing receipts without changing their stored shape.
+func (s *Store) nextGrantTime(scope Scope, state *workspace.AssistantProgramState, previous *workspace.SongDetailsConsent) (time.Time, error) {
+	floor := previous.GrantedAt
+	if previous.RevokedAt != nil && previous.RevokedAt.After(floor) {
+		floor = *previous.RevokedAt
+	}
+	if len(state.ProjectLibrary) != 0 {
+		doc, err := decodeDocument(state.ProjectLibrary, scope)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if latest, ok := latestFill(doc); ok && latest.CreatedAt.After(floor) {
+			floor = latest.CreatedAt
+		}
+	}
+	if now := s.now().UTC(); now.After(floor) {
+		return now, nil
+	}
+	return floor.Add(time.Nanosecond), nil
 }
 
 // clearedFacts is the Home's library document with every observation's facts

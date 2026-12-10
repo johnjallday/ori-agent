@@ -59,9 +59,17 @@ func songFactsGrantOf(state *workspace.AssistantProgramState) (songFactsGrant, b
 	return songFactsGrant{grantedAt: consent.GrantedAt, names: consent.CoversNames()}, true
 }
 
-// covers says g allows everything other does: a fill that began under a names
-// grant is dropped if the Home no longer gives one.
-func (g songFactsGrant) covers(other songFactsGrant) bool { return !other.names || g.names }
+// covers requires the same grant, not just the same scope: switching off and
+// back on can restore exactly the same permissions while a call is in flight.
+func (g songFactsGrant) covers(other songFactsGrant) bool {
+	return g.grantedAt.Equal(other.grantedAt) && (!other.names || g.names)
+}
+
+// activeIn checks a captured grant against the Home at a read or write boundary.
+func (g songFactsGrant) activeIn(state *workspace.AssistantProgramState) bool {
+	live, ok := songFactsGrantOf(state)
+	return ok && live.covers(g)
+}
 
 // factsWanted says a song's stored facts still need reading under a grant: it has
 // none, or it was read under numbers only and the grant now covers names. A song
@@ -135,8 +143,7 @@ func (r *Roots) songFactsAuthorityNoGate(scope Scope, root Root, grant songFacts
 	if err != nil || live.Revision != root.Revision || live.Path != root.Path || live.FileIdentity != root.FileIdentity {
 		return false
 	}
-	now, ok := songFactsGrantOf(state)
-	return ok && now.covers(grant)
+	return grant.activeIn(state)
 }
 
 var errNoFactsChange = errors.New("project library song facts unchanged")

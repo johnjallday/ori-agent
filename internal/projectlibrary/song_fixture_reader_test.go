@@ -42,9 +42,19 @@ func seedMusicTreeFacts(t *testing.T, r *Roots, scope Scope, scan Scan, root Roo
 			reads = append(reads, rowRead{fillRow: row, Asked: fixtureSheet().IDs(), Cells: want})
 		}
 	}
-	if moved, err := r.saveRows(scope, "seed-"+scan.ID, reads, fillGrant{}); err != nil || len(moved) != 0 || len(reads) != 2 {
+	if moved, err := r.saveRows(scope, "seed-"+scan.ID, reads, fixtureGrant(t, r, scope)); err != nil || len(moved) != 0 || len(reads) != 2 {
 		t.Fatalf("seeding the fixture's facts: %d reads, moved %v, %v", len(reads), moved, err)
 	}
+}
+
+func fixtureGrant(t *testing.T, r *Roots, scope Scope) fillGrant {
+	t.Helper()
+	_, state, err := r.library.readSnapshot(scope)
+	grant, ok := fillGrantOf(state)
+	if err != nil || !ok {
+		t.Fatalf("fixture grant unavailable: %v", err)
+	}
+	return grant
 }
 
 // fixtureRows are the rows a fill of the fixture's one format would resolve.

@@ -208,7 +208,7 @@ func latestFill(doc Document) (FillRequest, bool) {
 	}
 	latest := doc.FillRequests[0]
 	for _, request := range doc.FillRequests[1:] {
-		if request.CreatedAt.After(latest.CreatedAt) {
+		if !request.CreatedAt.Before(latest.CreatedAt) {
 			latest = request
 		}
 	}
@@ -238,7 +238,7 @@ func fillDigest(startedBy string, columns, rows []string) string {
 // the request this key first created, or the one that is working now. created is
 // true only when this call recorded it. digest is over what was asked, so the
 // same key for something else is a conflict.
-func (s *Store) claimFill(scope Scope, request FillRequest, digest string) (FillRequest, bool, error) {
+func (s *Store) claimFill(scope Scope, request FillRequest, digest string, grant fillGrant) (FillRequest, bool, error) {
 	key := fillOperationPrefix + request.RequestKey
 	for attempt := 0; ; attempt++ {
 		doc, err := s.Read(scope)
@@ -252,7 +252,9 @@ func (s *Store) claimFill(scope Scope, request FillRequest, digest string) (Fill
 			return working, false, nil
 		}
 		var answer FillRequest
-		receipt, replay, err := s.mutateWithHomePolicy(scope, doc.Revision, operation{key: key, action: "fill_claim", digest: digest}, nil,
+		// The owner's grant can change during model preflight. Do not record a
+		// receipt from that survey on the far side of the change.
+		receipt, replay, err := s.mutateWithPolicy(scope, doc.Revision, operation{key: key, action: "fill_claim", digest: digest}, grant.activeIn,
 			func(current *Document) (string, error) {
 				at := s.now().UTC()
 				for i := range current.FillRequests {

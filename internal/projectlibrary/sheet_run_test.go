@@ -524,6 +524,102 @@ func TestFill_DetailsSwitchedOffCancelsAndKeepsNothingOfTheCallInFlight(t *testi
 	}
 }
 
+func TestFill_RevokedCallCannotBecomeCurrentOrSaveItsLateValues(t *testing.T) {
+	f := newFillFixture(t, 7)
+	// The grants and receipts must stay distinct even at a single clock tick.
+	now := time.Now().UTC()
+	f.r.library.now = func() time.Time { return now }
+	entered := make(chan context.Context, 1)
+	release := make(chan struct{})
+	resume := sync.OnceFunc(func() { close(release) })
+	defer resume()
+	f.runner.host.Call = func(ctx context.Context, installed plugin.InstalledPlugin, raw json.RawMessage) (json.RawMessage, error) {
+		// Hold a successful plugin response, even if its context is canceled.
+		result, err := f.filler.call(ctx, installed, raw)
+		entered <- ctx
+		<-release
+		return result, err
+	}
+	f.chat.responses = []*llm.ChatResponse{fills("")}
+	old, err := f.runner.Request(context.Background(), f.scope, FillAsk{StartedBy: FillByOwner, RequestKey: "old"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var call context.Context
+	select {
+	case call = <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("old request did not reach the plugin")
+	}
+	if _, err := f.r.library.SetSongDetails(f.scope, false, false); err != nil {
+		t.Fatal(err)
+	}
+	f.runner.Stop(f.scope.HomeID) // The off-switch hook, not just a visibility change.
+	select {
+	case <-call.Done():
+	case <-time.After(5 * time.Second):
+		t.Fatal("the off switch did not cancel the call")
+	}
+	if _, err := f.r.library.SetSongDetails(f.scope, true, true); err != nil {
+		t.Fatal(err)
+	}
+	waiting := func() {
+		t.Helper()
+		if status := f.runner.Status(f.scope); status == nil || *status != (FillStatus{Unfilled: 7}) {
+			t.Fatalf("status = %+v", status)
+		}
+		if glance := f.runner.Glance(f.scope); glance != (FillGlance{State: GlanceWaiting, Rows: 7}) {
+			t.Fatalf("glance = %+v", glance)
+		}
+	}
+	waiting()
+	// Hidden is not gone: a different key must not spawn a competing job.
+	also, err := f.runner.Request(context.Background(), f.scope, FillAsk{StartedBy: FillByOwner, RequestKey: "new"})
+	if err != nil || also.ID != old.ID {
+		t.Fatalf("overlapping request = %+v, %v", also, err)
+	}
+	resume()
+	select {
+	case <-f.ended:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the released call did not finish")
+	}
+	waiting()
+	if stored := f.doc(t).FillRequests; len(stored) != 1 || stored[0].ID != old.ID || stored[0].State != FillCanceled ||
+		stored[0].Reason != FillDetailsOff || stored[0].Counts != (FillCounts{Left: 7}) || f.stored(t) != 0 || len(f.chat.requests) != 1 {
+		t.Fatalf("expected one canceled receipt and no late facts: %+v", stored)
+	}
+	f.runner.host.Call = f.filler.call
+	f.chat.responses = append(f.chat.responses, fills(""))
+	fresh := f.ask(t, FillAsk{RequestKey: "new", Progress: func(FillProgress) {
+		if got := f.runner.Glance(f.scope); got != (FillGlance{State: GlanceRunning, Rows: 7}) {
+			t.Errorf("fresh progress = %+v", got)
+		}
+	}})
+	status := f.runner.Status(f.scope)
+	if fresh.ID == old.ID || fresh.State != FillCompleted || fresh.Counts.Filled != 7 || status == nil ||
+		status.Request == nil || status.Request.ID != fresh.ID || status.Unfilled != 0 || f.stored(t) != 7 {
+		t.Fatalf("fresh receipt = %+v, status = %+v", fresh, status)
+	}
+}
+
+func TestFill_ConsentChangingDuringPreflightRefusesTheStaleClaim(t *testing.T) {
+	f := newFillFixture(t, 1)
+	model := f.runner.host.Model
+	f.runner.host.Model = func(ctx context.Context, home, name string) (ManagerChat, string, error) {
+		for _, enabled := range []bool{false, true} {
+			if _, err := f.r.library.SetSongDetails(f.scope, enabled, enabled); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return model(ctx, home, name)
+	}
+	_, err := f.runner.Request(context.Background(), f.scope, FillAsk{StartedBy: FillByOwner, RequestKey: "surveyed-before"})
+	if !errors.Is(err, ErrUnavailable) || len(f.doc(t).FillRequests) != 0 {
+		t.Fatalf("stale claim: %v", err)
+	}
+}
+
 func TestFill_NeedsTheOwnerSaysWhyOnce(t *testing.T) {
 	for reason, set := range map[string]func(f *fillFixture){
 		FillNoModel:          func(f *fillFixture) { f.model = false },
@@ -680,7 +776,7 @@ func TestFill_ARestartIsShownThenSweptAndNeverRerun(t *testing.T) {
 	f := newFillFixture(t, 3)
 	left := FillRequest{SchemaVersion: 1, ID: "left", RequestKey: "left", Boot: "another-process", StartedBy: FillByManager, Rows: 3,
 		State: FillSubmitted, CreatedAt: f.r.library.now().UTC()}
-	if _, created, err := f.r.library.claimFill(f.scope, left, "digest"); err != nil || !created {
+	if _, created, err := f.r.library.claimFill(f.scope, left, "digest", fixtureGrant(t, f.r, f.scope)); err != nil || !created {
 		t.Fatal(err)
 	}
 	if err := f.r.library.startFill(f.scope, "left"); err != nil {
@@ -1232,7 +1328,7 @@ func TestFill_ARequestBeingMadeIsWaitedFor(t *testing.T) {
 	at := f.r.library.now().UTC()
 	f.runner.claiming.Lock() // Another caller's request is being made.
 	made, created, err := f.r.library.claimFill(f.scope, FillRequest{SchemaVersion: fillSchemaVersion, ID: newID(), RequestKey: "theirs",
-		Boot: f.runner.boot, StartedBy: FillByOwner, Rows: 1, State: FillSubmitted, CreatedAt: at}, "digest")
+		Boot: f.runner.boot, StartedBy: FillByOwner, Rows: 1, State: FillSubmitted, CreatedAt: at}, "digest", fixtureGrant(t, f.r, f.scope))
 	if err != nil || !created {
 		t.Fatalf("claim: %v %v", created, err)
 	}
