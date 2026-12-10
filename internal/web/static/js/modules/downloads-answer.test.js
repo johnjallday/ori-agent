@@ -4,7 +4,8 @@ import { downloadsAnswers, downloadsAnswer, downloadNames } from './downloads-an
 import {
   linkedLookNextAction,
   quietDownloadsNextAction,
-  linkedLookStatus
+  linkedLookStatus,
+  linkedLookSign
 } from './linked-folder-looks.js';
 import { resolveWorkspaceNextAction } from './workspace-next-action.js';
 
@@ -39,6 +40,32 @@ test('Downloads uses one ordered count with a different name limit; waiting repo
   assert.equal(words([report], new Map()).pending, true);
   for (const state of ['looking', 'setting_up', 'failed'])
     assert.notEqual(words([{ ...report, state }]).action?.owner, 'downloads');
+});
+
+test('Map and Files signs take the report heading; only a waiting empty report is Report ready', () => {
+  for (const state of ['reported', 'kept', 'set_up']) {
+    const view = { ...report, state };
+    for (const reviewed of [false, true]) {
+      const answer = downloadsAnswer({ ...page(1), reviewed });
+      const saved = new Map([['d', answer]]);
+      assert.equal(linkedLookSign(view, saved), answer.heading);
+      assert.equal(
+        (words([view], saved) || quietDownloadsNextAction([view], 'w', saved)).title,
+        `${answer.heading} in Downloads`
+      );
+    }
+    assert.equal(linkedLookSign(view, new Map()), '');
+    assert.equal(
+      linkedLookSign(view, new Map([['d', downloadsAnswer(page(0))]])),
+      state === 'reported' ? 'Report ready' : ''
+    );
+  }
+  for (const state of ['looking', 'setting_up', 'failed'])
+    assert.equal(
+      linkedLookSign({ ...report, state }, answers),
+      linkedLookSign({ ...report, state })
+    );
+  assert.equal(linkedLookSign(other, answers), 'Report ready');
 });
 
 test('closed reports name the first Downloads link with asking files, only instead of idle', () => {

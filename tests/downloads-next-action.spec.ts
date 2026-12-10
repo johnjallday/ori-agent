@@ -16,11 +16,19 @@ test('the Downloads band opens the Files review without answering the report', a
   page.on('request', r => {
     if (r.method() === 'POST' && r.url().endsWith('/suggest-folders')) requests++;
   });
-  const { state } = await downloadsReportDesk(page, sandbox!, model!);
+  const { state, directory } = await downloadsReportDesk(page, sandbox!, model!);
   const band = page.getByRole('region', { name: 'Next action', exact: true });
   const button = band.getByRole('button', { name: 'Suggest folders…' });
   const list = band.getByRole('menu', { name: 'Suggest folders in' });
   const tab = (mode: string) => page.locator(`[data-cmd-view-mode="${mode}"]`).first();
+  const building = page.locator(`[data-cmd-hq-station="folder:${directory.id}"]`).first();
+  await expect(building).toContainText('11 loose files');
+  await building.screenshot({ path: join(evidence, 'building.png') });
+  await tab('files').click();
+  const row = page.getByRole('treeitem', { name: /^Downloads Linked folder/ }).first();
+  await expect(row).toContainText('11 loose files');
+  await row.screenshot({ path: join(evidence, 'files-row.png') });
+  await tab('map').click();
   for (const mode of ['map', 'details']) {
     if (mode !== 'map') await tab(mode).click();
     await expect(band).toContainText('11 loose files in Downloads');

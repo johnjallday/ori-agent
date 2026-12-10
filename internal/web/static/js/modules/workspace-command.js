@@ -2734,6 +2734,8 @@ export class WorkspaceCommandView {
   }
 
   refreshDownloads(workspaceId) {
+    if (workspaceId !== this.workspaceId()) return;
+    this.filesView?.repaintLooks?.();
     this.refreshNextAction(workspaceId);
   }
 
@@ -2749,6 +2751,10 @@ export class WorkspaceCommandView {
   // linkedLookFor is the report for one linked folder, or null.
   linkedLookFor(dirId) {
     return this.linkedLookViews().find(view => view.link === dirId) || null;
+  }
+
+  folderLookSign(dirId) {
+    return linkedLookSign(this.linkedLookFor(dirId), this.page?.linkedLooks?.downloads);
   }
 
   // The Files row's one action for a linked folder's look (PRD 20): View
@@ -4577,7 +4583,7 @@ export class WorkspaceCommandView {
       buildFiling: (dirId, trigger) => this.buildFilingFor(dirId, trigger),
       downloadsListing: (link, reading) => page.linkedLooks?.downloads?.fromFiles(link, reading),
       // A linked folder's look: its sign on the row and its one action.
-      lookSign: dirId => linkedLookSign(this.linkedLookFor(dirId)),
+      lookSign: dirId => this.folderLookSign(dirId),
       lookAction: dirId => this.linkedLookActionLabel(dirId),
       runLook: (dirId, trigger) => this.runLinkedLook(dirId, trigger),
       addFiles: trigger => page?.showFileModal?.(trigger),
@@ -11255,7 +11261,7 @@ export class WorkspaceCommandView {
         state: () =>
           folderStationState(dir, {
             anchored,
-            look: linkedLookSign(this.linkedLookFor(dir.id)),
+            look: this.folderLookSign(dir.id),
             lookAround: this.lookAroundOffered(dir.id),
             lookAroundError: this.lookAroundErrors?.[dir.id] || ''
           }),

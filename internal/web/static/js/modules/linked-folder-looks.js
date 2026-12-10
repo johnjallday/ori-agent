@@ -140,7 +140,12 @@ export function linkedLooksRecommendFiling(views) {
  * the folder has a workspace of its own ("Has its own workspace",
  * linked-folder-becomes-place PRD 24), or ''.
  */
-export function linkedLookSign(view) {
+export function linkedLookSign(view, answers) {
+  if (answers && asksAboutDownloads(view)) {
+    const answer = answers.get(view.link);
+    if (answer === undefined) return ''; // still reading, not a Report ready flash
+    if (answer?.count) return answer.heading;
+  }
   if (view?.link && view.state === 'set_up' && view.setup?.receipt?.place)
     return 'Has its own workspace';
   return linkedLookWords(view)?.sign || '';
