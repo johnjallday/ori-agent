@@ -11,9 +11,10 @@ import (
 
 // The folder agent's Toolbox pin (PRD FR9, decision 3A). During the first
 // look its own runtime sees only the anchor binding's listing tools; the
-// content tools join in the same step that records Set it up or Look
-// further. The binding itself never changes: the pin is what narrows, and the
-// runtime intersects it with the binding's current allowlist.
+// content tools join in the same step that records Set it up or another look
+// started from the report (whatever its button is named). The binding itself
+// never changes: the pin is what narrows, and the runtime intersects it with
+// the binding's current allowlist.
 var (
 	folderAgentListingTools = folderagent.ListingTools()
 	folderAgentContentTools = []string{"read_file", "read_text_file", "read_media_file", "read_multiple_files"}
@@ -27,8 +28,10 @@ const (
 var errFolderAgentNoAnchorBinding = errors.New("the workspace has no anchor binding")
 
 // pinFolderAgentToolbox pins the agent's First look Toolbox: listing tools
-// only, or listing plus content tools once the owner chose Set it up or Look
-// further. It is idempotent; a widened pin is never narrowed again.
+// only, or listing plus content tools once the owner chose Set it up or
+// started another look from the report. It is idempotent; a widened pin is
+// never narrowed again. A Toolbox already made keeps the description it was
+// made with.
 func pinFolderAgentToolbox(ws *workspace.Workspace, agentName string, readContents bool) error {
 	if ws == nil {
 		return errors.New("no workspace")
@@ -63,7 +66,7 @@ func pinFolderAgentToolbox(ws *workspace.Workspace, agentName string, readConten
 		}
 		created, err := ws.CreateToolbox(workspace.ToolboxDefinition{
 			ID: toolboxID, Name: name, Status: workspace.ToolboxStatusActive,
-			Description: "What " + agentName + " may use on the folder: listing only until you choose Set it up or Look further.",
+			Description: "What " + agentName + " may use on the folder: listing only, until you choose Set it up or start another look from its report.",
 			MCPBindings: refs, Provenance: folderAgentToolboxProvenance, Actor: "Ori",
 		})
 		if err != nil {

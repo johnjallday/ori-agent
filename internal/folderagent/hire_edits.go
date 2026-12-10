@@ -88,6 +88,17 @@ func hireEditRefusal(code, message string, status int) error {
 	return &Refusal{Code: code, Message: message, Status: status}
 }
 
+// olderReportSentence refuses to edit the planned agents of a report written
+// before hires carried their role: a look rebuilds them, so the sentence names
+// the look's button when the card shows one, and no button when it shows none
+// (look-further-with-a-job).
+func olderReportSentence(rec *Record) string {
+	if label := lookLabel(rec); label != "" {
+		return "Press “" + label + "” to refresh this older report before editing its planned agents."
+	}
+	return "This older report's planned agents cannot be edited."
+}
+
 // checkedHireEdits is read-only. A preview never saves an agent or even the
 // draft sidecar. Once a run has started its create settings are immutable;
 // retries may omit them, but cannot rename/reconfigure a partially made team.
@@ -119,7 +130,7 @@ func (s *Service) checkedHireEdits(ctx context.Context, rec Record, selected []s
 			return nil, hireEditRefusal("hire_unknown", "That planned hire is no longer selected. Review the current team.", http.StatusBadRequest)
 		}
 		if hire.RoleID == "" || hire.Key == "" {
-			return nil, hireEditRefusal("hire_not_editable", "Look further to refresh this older report before editing its planned agents.", http.StatusBadRequest)
+			return nil, hireEditRefusal("hire_not_editable", olderReportSentence(&rec), http.StatusBadRequest)
 		}
 		edit := HireEdit{Name: strings.TrimSpace(raw.Name), Provider: strings.ToLower(strings.TrimSpace(raw.Provider)), Model: strings.TrimSpace(raw.Model)}
 		if !hireEditNamePattern.MatchString(edit.Name) || utf8.RuneCountInString(edit.Name) > AgentNameMaxRunes || strings.ContainsFunc(raw.Name, unicode.IsControl) {

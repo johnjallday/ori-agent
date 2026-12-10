@@ -133,6 +133,14 @@ const albums = (overrides = {}) => ({
   agent_name: 'Albums Manager',
   state: 'set_up',
   actions: ['look_further'],
+  // The walk left two folders unopened: the look has a job, and the server
+  // names it (look-further-with-a-job).
+  look_offer: {
+    case: 'folders',
+    label: 'Look in these 2 folders',
+    line: 'Not opened yet: Demos, Stems.',
+    folders: 2
+  },
   landing: {
     route: '/workspaces/home-1?mode=map&setup_projects=1&setup_beside=ws-albums',
     name: 'Music Production Home'
@@ -267,6 +275,18 @@ test('the receipt is a short collapsed card; the details open on the keyboard an
   const link = receipt.querySelector('.folder-agent-card__open');
   assert.equal(link.textContent, 'Open Music Production Home');
   assert.equal(link.href, '/workspaces/home-1?mode=map&setup_projects=1&setup_beside=ws-albums');
+  // No look time from the server: no line, never a guess.
+  assert.equal(receipt.querySelector('.folder-agent-card__looked'), null);
+  // With one, the receipt says when the look was (look-further-with-a-job).
+  const dated = renderFolderAgentChatThread(
+    view({ looked_at: new Date(2025, 2, 14, 9, 30).toISOString() }),
+    doc,
+    { fetchImpl, state: { open: new Set() } }
+  );
+  assert.equal(
+    dated.children[0].querySelector('.folder-agent-card__looked').textContent,
+    'Looked on 14 March 2025'
+  );
   const toggle = receipt.querySelector('button');
   assert.equal(toggle.textContent, 'View setup details');
   assert.equal(toggle.getAttribute('aria-expanded'), 'false');
@@ -365,7 +385,7 @@ test('the drawer asks for the chat presentation; the Map and the page keep one c
   const { entry, host } = await mounted(albums());
   const chat = entry.card(true, { presentation: 'chat' });
   assert.equal(chat.className, 'folder-agent-chat-stack');
-  // The receipt, then the follow-up (the fixture still offers Look further).
+  // The receipt, then the follow-up (the fixture still offers a look).
   assert.deepEqual(parts(chat), ['receipt', 'follow-up']);
   // The Map's balloon calls card(true): the same compact single card as before.
   const balloon = entry.card(true);
@@ -523,13 +543,18 @@ test('one follow-up at a time: every row of the sequencing table', () => {
     ['question']
   );
   assert.equal(renewed.cards[0].stopped.reason, 'No model is set.');
-  // Look further stays when it is the only action; a started ticket is shown as
-  // started; with nothing to say there is no card.
+  // A look with a job stays when it is the only action; a started ticket is
+  // shown as started; with nothing to say there is no card.
   assert.deepEqual(steps({}), ['further']);
   assert.deepEqual(steps({ next_ticket: { ...firstTicket, started: true }, actions: [] }), [
     'ticket'
   ]);
   assert.deepEqual(steps({ actions: [] }), []);
+  // A report with no job for a look (look-further-with-a-job) has no card for
+  // one, and a look with no button (the question's) makes none either.
+  assert.deepEqual(steps({ actions: [], look_offer: null }), []);
+  assert.deepEqual(steps({ look_offer: { case: 'question' } }), []);
+  assert.deepEqual(steps({ ...TICKET, look_offer: null, actions: ['start_next'] }), ['ticket']);
   assert.equal(chatFollowUp(null).cards.length, 0);
 });
 
@@ -555,7 +580,13 @@ test('the question stands alone below the receipt, with the disclosure and two a
   assert.deepEqual(labelsOf(card), ['Learn 5 songs', 'Not now']);
   // Neither the ticket teaser nor its actions nor the goal while this is pending.
   const everything = stack.textContent;
-  for (const hidden of ['First ticket', 'Open Album-1', 'Start this', 'Look further', goal.goal]) {
+  for (const hidden of [
+    'First ticket',
+    'Open Album-1',
+    'Start this',
+    'Look in these 2 folders',
+    goal.goal
+  ]) {
     assert.equal(
       everything.includes(hidden),
       false,
@@ -675,7 +706,7 @@ test('opening, expanding and polling never send an answer; Not now sends one dis
     next.querySelector('.folder-agent-card__next-ticket').textContent,
     firstTicket.title
   );
-  assert.deepEqual(labelsOf(next), ['Start this ticket', 'Look further']);
+  assert.deepEqual(labelsOf(next), ['Start this ticket', 'Look in these 2 folders']);
   assert.equal(drawn().textContent.includes('Learn 5 songs'), false);
 });
 
@@ -855,14 +886,18 @@ test('a stopped reading or an update-only offer stays reachable beside the decis
   const card = cardOf(drawn());
   // One primary prompt (the ticket); the recovery is not on screen yet.
   assert.equal(card.dataset.chatStep, 'ticket');
-  assert.deepEqual(labelsOf(card), ['Start this ticket', 'Look further', 'Learning details']);
+  assert.deepEqual(labelsOf(card), [
+    'Start this ticket',
+    'Look in these 2 folders',
+    'Learning details'
+  ]);
   assert.equal(card.textContent.includes('Try again'), false);
   assert.equal(card.textContent.includes('No model is set'), false);
   card.querySelector('[data-chat-control="learning-details"]').click();
   assert.ok(card.textContent.includes('Learning stopped.'));
   assert.deepEqual(labelsOf(card), [
     'Start this ticket',
-    'Look further',
+    'Look in these 2 folders',
     'Learning details',
     'Try again'
   ]);
@@ -880,7 +915,11 @@ test('a stopped reading or an update-only offer stays reachable beside the decis
   const again = await mountHarness(update);
   const ticket = cardOf(again.drawn());
   assert.equal(ticket.dataset.chatStep, 'ticket');
-  assert.deepEqual(labelsOf(ticket), ['Start this ticket', 'Look further', 'Plugin update']);
+  assert.deepEqual(labelsOf(ticket), [
+    'Start this ticket',
+    'Look in these 2 folders',
+    'Plugin update'
+  ]);
   ticket.querySelector('[data-chat-control="learning-details"]').click();
   assert.equal(ticket.querySelector('a').href, '/plugins');
   assert.equal(update.posts().length, 0);
@@ -899,8 +938,27 @@ test('with nothing to continue to, a stopped reading or an update is the card; r
   ]);
   assert.deepEqual(labelsOf(alone.children[1]), ['Try again']);
   assert.ok(alone.children[1].textContent.includes('Learning stopped.'));
-  // Look further stays reachable, quietly, as the next card.
-  assert.deepEqual(labelsOf(alone.children[2]), ['Look further']);
+  // The look with a job stays reachable, quietly, as the next card, and says
+  // that job in the host's words, not "I can look further into this folder."
+  assert.deepEqual(labelsOf(alone.children[2]), ['Look in these 2 folders']);
+  assert.equal(
+    alone.children[2].querySelector('.folder-agent-card__chat-line').textContent,
+    'Not opened yet: Demos, Stems.'
+  );
+  // The lead could not look itself: the card says so and asks it to look.
+  const askLead = draw({
+    learning: stoppedReading,
+    look_offer: {
+      case: 'ask_lead',
+      label: 'Ask Albums Manager to look',
+      line: 'Albums Manager has not looked at this folder itself yet.'
+    }
+  });
+  assert.deepEqual(labelsOf(askLead.children[2]), ['Ask Albums Manager to look']);
+  assert.equal(
+    askLead.children[2].querySelector('.folder-agent-card__chat-line').textContent,
+    'Albums Manager has not looked at this folder itself yet.'
+  );
   const renewed = draw({ ...TICKET, learning: stoppedReading, songs_offer: offer() });
   assert.deepEqual(renewed.children.map(card => card.dataset.chatStep).filter(Boolean), [
     'question'
@@ -995,9 +1053,9 @@ test('the first ticket is started once, shown as started, and never offered to s
     card.querySelector('.folder-agent-card__next-ticket').textContent,
     firstTicket.title
   );
-  assert.deepEqual(labelsOf(card), ['Look further']);
+  assert.deepEqual(labelsOf(card), ['Look in these 2 folders']);
   // A reopened thread draws it from the saved report: started, no second start.
-  assert.deepEqual(labelsOf(cardOf(drawn())), ['Look further']);
+  assert.deepEqual(labelsOf(cardOf(drawn())), ['Look in these 2 folders']);
   assert.equal(h.posts().length, 1);
 });
 

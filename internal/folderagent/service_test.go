@@ -294,12 +294,16 @@ func TestStart_DemoFolderCreatesWorkspaceAgentTicketAndReport(t *testing.T) {
 		t.Fatalf("stage line = %q", report.StageLine)
 	}
 	if report.ModelSentence != "Ori Music Demo Manager could not look itself: No model is set for Ori Music Demo Manager. "+
-		"Fix it and press Look further. This is what Ori found." ||
+		"Fix it, then ask Ori Music Demo Manager to look. This is what Ori found." ||
 		report.ToolsSentence != "Search for more tools needs a model" {
 		t.Fatalf("degraded sentences = %q / %q", report.ModelSentence, report.ToolsSentence)
 	}
 	if strings.Join(report.Actions, ",") != "set_up,keep,look_further" {
 		t.Fatalf("actions = %v", report.Actions)
+	}
+	// The lead could not look itself: the look is offered under that job.
+	if report.Look == nil || report.Look.Case != LookAskLead || report.Look.Label != "Ask Ori Music Demo Manager to look" {
+		t.Fatalf("look = %+v", report.Look)
 	}
 	if got := h.tickets.finished["ticket-"+view.WorkspaceID]; !strings.HasPrefix(got, "false|7 REAPER songs") {
 		t.Fatalf("ticket result = %q", got)
@@ -603,6 +607,10 @@ func TestLook_VanishedFolderFails(t *testing.T) {
 	failed, _ := h.svc.View(context.Background(), "u1", view.WorkspaceID)
 	if failed.State != StateFailed || failed.Failure == "" || strings.Join(failed.Actions, ",") != ActionLookFurther {
 		t.Fatalf("failed view = %+v", failed)
+	}
+	// A failed look's one button is Try again.
+	if failed.Look == nil || failed.Look.Case != LookRetry || failed.Look.Label != TryAgainLabel || !failed.LookedAt.IsZero() {
+		t.Fatalf("failed look = %+v looked %v", failed.Look, failed.LookedAt)
 	}
 }
 

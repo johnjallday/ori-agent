@@ -1913,7 +1913,7 @@ func (s *Service) SweepInterrupted() int {
 			switch r.State {
 			case StateLooking:
 				if r.Map == nil {
-					r.State, r.Failure = StateFailed, "Ori stopped before it finished looking. Look again to carry on."
+					r.State, r.Failure = StateFailed, InterruptedSentence
 				} else {
 					r.State = StateReported
 					r.Turn = &TurnReceipt{Status: TurnSkipped, Reason: SkipInterrupted, FinishedAt: s.deps.Now().UTC()}

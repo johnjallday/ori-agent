@@ -293,18 +293,35 @@ func TestReportOpening_NamesTheFolderAndWhatItFound(t *testing.T) {
 }
 
 func TestReportText_SaysWhatItFoundSuggestsAndWhereToChoose(t *testing.T) {
-	plan := &PlanView{Steps: []folderlook.Step{
+	plan := &PlanView{Runnable: true, Steps: []folderlook.Step{
 		{Title: "Organize loose files in Downloads (you approve every move)", Chosen: true},
 		{Title: "Make a group", Chosen: false},
 	}}
+	askLead := &LookOffer{Case: LookAskLead, Label: "Ask Downloads Manager to look"}
 	text := ReportText(View{FolderName: "Downloads", State: StateReported, FactsLine: "205 loose files of 21 kinds", Plan: plan,
+		Actions: []string{ActionSetUp, ActionKeep, ActionLookFurther}, Look: askLead,
 		ModelSentence: "Downloads Manager could not look itself: No API key is set. This is what Ori found."})
 	// The card under the message carries the cause sentence; the message does not repeat it.
+	// It names the answers the card has, the look by its job (look-further-with-a-job).
 	want := "I looked around Downloads. I found 205 loose files of 21 kinds.\n\n" +
 		"I suggest one step: Organize loose files in Downloads (you approve every move).\n\n" +
-		"Choose Set it up, Keep the folder as it is, or Look further below."
+		"Choose Set it up, Keep the folder as it is, or Ask Downloads Manager to look below."
 	if text != want {
 		t.Fatalf("text =\n%s\nwant\n%s", text, want)
+	}
+	// Nothing left to look at: the message names no look. A plan that installs
+	// plugins is named as its button is.
+	installs := &PlanView{Runnable: true, Installs: []InstallEntry{{Name: "REAPER tools"}}, Steps: plan.Steps}
+	quiet := ReportText(View{FolderName: "Albums", State: StateReported, FactsLine: "6 songs", Plan: installs,
+		Actions: []string{ActionSetUp, ActionKeep}})
+	if !strings.HasSuffix(quiet, "\n\nChoose Install plugins & set up or Keep the folder as it is below.") {
+		t.Fatalf("no look = %q", quiet)
+	}
+	// A plan that cannot run is no answer; Keep alone is.
+	stuck := ReportText(View{FolderName: "Albums", State: StateReported, FactsLine: "6 songs", Plan: &PlanView{Steps: plan.Steps},
+		Actions: []string{ActionSetUp, ActionKeep}})
+	if !strings.HasSuffix(stuck, "\n\nChoose Keep the folder as it is below.") {
+		t.Fatalf("not runnable = %q", stuck)
 	}
 
 	two := ReportText(View{FolderName: "Albums", State: StateReported, WhatItIs: "It holds five albums of REAPER songs.",
@@ -322,8 +339,24 @@ func TestReportText_SaysWhatItFoundSuggestsAndWhereToChoose(t *testing.T) {
 		t.Fatalf("a premise waits before the plan: %q", asked)
 	}
 
-	failed := ReportText(View{FolderName: "Downloads", State: StateFailed, Failure: "Ori could not list this folder."})
-	if failed != "I couldn't finish looking around Downloads. Ori could not list this folder.\n\nPress Look further below to try again." {
+	failed := ReportText(View{FolderName: "Downloads", State: StateFailed, Failure: "Ori could not list this folder.",
+		Actions: []string{ActionLookFurther}, Look: &LookOffer{Case: LookRetry, Label: TryAgainLabel}})
+	if failed != "I couldn't finish looking around Downloads. Ori could not list this folder.\n\nPress Try again below." {
 		t.Fatalf("failed = %q", failed)
+	}
+}
+
+// A look a restart stopped before its map was saved is a failed look: new
+// records say Try again, and one stored with the old words is shown with the
+// new ones, so no card sends the person to a button it does not have.
+func TestFailureSentence_NamesTryAgain(t *testing.T) {
+	if InterruptedSentence != "Ori stopped before it finished looking. Try again to carry on." {
+		t.Fatalf("interrupted = %q", InterruptedSentence)
+	}
+	if got := failureSentence("Ori stopped before it finished looking. Look again to carry on."); got != InterruptedSentence {
+		t.Fatalf("stored old sentence shown as %q", got)
+	}
+	if got := failureSentence("Ori could not list this folder."); got != "Ori could not list this folder." {
+		t.Fatalf("other failure changed: %q", got)
 	}
 }

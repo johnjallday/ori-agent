@@ -1,6 +1,6 @@
 // Hire an agent for <folder>: the one card every folder entry shows, the
 // receipt after Start, and the folder agent's report with Set it up, Keep the
-// folder as it is and Look further. The server holds the folder; nothing here
+// folder as it is and, where it has a job, a look. The server holds the folder; nothing here
 // sends a path. Words come from the server's view (facts line, stage line,
 // tools); this module only lays them out.
 
@@ -38,11 +38,14 @@ const SYSTEM_MODEL_SETTINGS = '/settings#system-model';
 export const FOLDER_AGENT_LOOK_KIND = 'folder_agent_look';
 export const FOLDER_AGENT_REPORT_KIND = 'folder_agent_report';
 
+// The look's button has no fixed name: the server names it for its job
+// (view.look_offer.label: "Try again", "Ask <Lead> to look", "Look in these 3
+// folders"), and a report with no job for a look draws none
+// (look-further-with-a-job). Its action key stays look_further.
 const ACTION_LABELS = {
   start_next: 'Start this',
   set_up: 'Set it up',
-  keep: 'Keep the folder as it is',
-  look_further: 'Look further'
+  keep: 'Keep the folder as it is'
 };
 
 const ACTION_PATHS = {
@@ -158,6 +161,62 @@ export function folderAgentActionLabel(id) {
   return ACTION_LABELS[id] || '';
 }
 
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December'
+];
+
+/**
+ * folderAgentLookedLine says when the look was, in the reader's own time:
+ * "Looked today at 14:05", "Looked on 6 December", with the year when it is
+ * not this year. '' when the time is not known: never a guess. It says when
+ * the look was and nothing more; it does not claim the counts are current.
+ */
+export function folderAgentLookedLine(lookedAt, now = Date.now()) {
+  const at = Number(lookedAt) || 0;
+  if (at <= 0) return '';
+  const when = new Date(at);
+  const today = new Date(Number(now) || Date.now());
+  if (
+    when.getFullYear() === today.getFullYear() &&
+    when.getMonth() === today.getMonth() &&
+    when.getDate() === today.getDate()
+  ) {
+    const pad = n => String(n).padStart(2, '0');
+    return `Looked today at ${pad(when.getHours())}:${pad(when.getMinutes())}`;
+  }
+  const year = when.getFullYear() === today.getFullYear() ? '' : ` ${when.getFullYear()}`;
+  return `Looked on ${when.getDate()} ${MONTHS[when.getMonth()]}${year}`;
+}
+
+// lookedLineElement is the card's quiet line for the look's time, or null.
+function lookedLineElement(doc, view, now) {
+  const line = folderAgentLookedLine(view.lookedAt, now);
+  return line ? el(doc, 'p', 'folder-agent-card__looked', line) : null;
+}
+
+// lookOfferOf is the server's look offer (view.look_offer), or null when the report
+// offers none. Every word is the server's.
+function lookOfferOf(look) {
+  if (!look || typeof look !== 'object' || !look.case) return null;
+  return {
+    case: String(look.case),
+    label: String(look.label || ''),
+    line: String(look.line || ''),
+    folders: Math.max(0, Number(look.folders) || 0)
+  };
+}
+
 // folderRecordBase is where one report lives: the workspace's own, or a linked
 // folder's under /links/<link> (link-folder-look).
 function folderRecordBase(workspaceID, link = '') {
@@ -263,6 +322,17 @@ export function folderAgentReportView(view) {
     toolsSentence: String(view.tools_sentence || ''),
     modelSentence: String(view.model_sentence || ''),
     nextFolders: Array.isArray(view.next_folders) ? view.next_folders.map(String) : [],
+    // Folders no look opens: never among the ones a press would open.
+    largeFolders: Array.isArray(view.large_folders) ? view.large_folders.map(String) : [],
+    // The look the report offers: its case, the button's name ('' when the
+    // question's folders and answer line, or "Tell <Lead> what it is", send
+    // instead), and the job in one line for the drawer. null when none.
+    lookOffer: lookOfferOf(view.look_offer),
+    // A look can be sent from this card, by a button or a reply.
+    lookSends: Array.isArray(view.actions) && view.actions.includes('look_further'),
+    // When Ori last walked the folder for this report (ms; 0 when unknown).
+    // The server sends none while it looks, for a failed look or a receipt.
+    lookedAt: timeOf(view.looked_at),
     failure: String(view.failure || ''),
     // The ticket that keeps the group and Home steps from starting, said before
     // the press (linked-folder-becomes-place PRD 18).
@@ -392,8 +462,11 @@ export function folderAgentReportView(view) {
     toolView
   );
   out.actions = (Array.isArray(view.actions) ? view.actions : [])
-    .filter(id => ACTION_LABELS[id])
-    .map(id => ({ id, label: ACTION_LABELS[id] }));
+    .map(id => ({
+      id,
+      label: id === 'look_further' ? out.lookOffer?.label || '' : ACTION_LABELS[id]
+    }))
+    .filter(action => action.label);
   if (view.plan) {
     out.plan = planView(view.plan);
     // Set it up waits for a plan that can run; the card says why it cannot.
@@ -3913,6 +3986,9 @@ export function renderFolderAgentReport(
     // buttons is optional: what the host did not send draws nothing, and the
     // "If that's right" label is drawn only with its sentence. All of it is
     // set as text, never as markup (the names come from folder names on disk).
+    // When the look was comes first, under the title.
+    const looked = lookedLineElement(doc, view, now);
+    if (looked) card.append(looked);
     const ask = el(doc, 'section', 'folder-agent-card__premise');
     ask.append(el(doc, 'p', 'folder-agent-card__premise-text', premise.sentence));
     const namesLine = folderAgentPremiseNamesLine(premise);
@@ -3951,6 +4027,8 @@ export function renderFolderAgentReport(
   if (premise?.withdrawn && !view.setup) {
     // "It's something else" (FR6): nothing is recommended. A plain workspace,
     // or the owner's own words for a fresh look.
+    const looked = lookedLineElement(doc, view, now);
+    if (looked) card.append(looked);
     card.append(el(doc, 'p', 'folder-agent-card__premise-text', premise.sentence));
     const row = el(doc, 'div', 'folder-agent-card__answer');
     const field = doc.createElement('input');
@@ -3968,7 +4046,8 @@ export function renderFolderAgentReport(
       if (hint) onAction?.('look_further', again, { hint });
     });
     row.append(field, again);
-    if (view.actions.some(action => action.id === 'look_further')) card.append(row);
+    // The reply sends a look; the report has no look button in this case.
+    if (view.lookSends) card.append(row);
     if (view.actions.some(action => action.id === 'keep')) {
       const actions = el(doc, 'div', 'folder-agent-card__actions');
       const keep = el(
@@ -4004,6 +4083,11 @@ export function renderFolderAgentReport(
       ? el(doc, 'p', 'folder-agent-card__what', view.whatItIs)
       : leftOut('what_it_is');
   if (whatItIs) card.append(whatItIs);
+  // When the look was, beside the lead's words (look-further-with-a-job): the
+  // walk's own time, never the record's. None while it looks, for a failed
+  // look or a place receipt (the server sends none).
+  const looked = lookedLineElement(doc, view, now);
+  if (looked) card.append(looked);
   if (view.asksWhere && ['reported', 'kept', 'set_up'].includes(view.state)) {
     const block = el(doc, 'section', 'folder-agent-card__downloads');
     block.setAttribute('aria-live', 'polite');
@@ -4043,8 +4127,10 @@ export function renderFolderAgentReport(
       empty: 'This look found no loose documents supported for filing review.',
       partial:
         'This look covered only part of Documents. It does not give a verified count of loose files.',
+      // No look reads the folder's top level again, so none is promised
+      // (look-further-with-a-job).
       stale:
-        'The folder has changed since this look. Look again before reviewing filing suggestions.',
+        'The folder has changed since this look, so filing suggestions are not offered from it.',
       unavailable:
         'Filing review needs the current manager and a scoped Documents read binding. Check the workspace’s access settings.'
     }[view.filingReviewHint];
@@ -4213,11 +4299,20 @@ export function renderFolderAgentReport(
       el(doc, 'p', 'folder-agent-card__next', `Not opened yet: ${view.nextFolders.join(', ')}`)
     );
   }
+  // A large folder is never opened by a look, so it is named apart from the
+  // folders a press would open.
+  if (view.largeFolders.length) {
+    card.append(
+      el(doc, 'p', 'folder-agent-card__next', `Too large to open: ${view.largeFolders.join(', ')}`)
+    );
+  }
   // The report card shows the steps and its actions only: the goal is offered
   // once the place exists (goalOffer, below the receipt) and the first ticket
   // appears in the receipt once it was added (folder-setup-ends-in-home FR14).
   // The one question, above the actions: pick a folder or answer in a line.
-  if (view.question && view.actions.some(action => action.id === 'look_further')) {
+  // Its folders and answer line send the reply; the report draws no look
+  // button beside them (look-further-with-a-job).
+  if (view.question && view.lookSends) {
     const ask = el(doc, 'section', 'folder-agent-card__question');
     ask.append(el(doc, 'p', 'folder-agent-card__question-text', view.question));
     if (view.askFolders.length) {
@@ -4278,16 +4373,16 @@ export function renderFolderAgentReport(
     card.append(el(doc, 'p', 'folder-agent-card__degraded', view.ticketOpen));
   if (view.actions.length) {
     const actions = el(doc, 'div', 'folder-agent-card__actions');
-    view.actions.forEach((action, index) => {
+    view.actions.forEach(action => {
       if (downloadsReview && !view.stationHire && !view.setup && action.id === 'set_up') return;
       const button = el(
         doc,
         'button',
-        // Only Set it up (or Look further on a look that failed) is primary:
+        // Only Set it up (or Try again on a look that failed) is primary:
         // putting a report aside is never the suggested answer.
         action.id === 'set_up' ||
           action.id === 'start_next' ||
-          (view.state === 'failed' && index === 0)
+          (action.id === 'look_further' && view.lookOffer?.case === 'retry')
           ? 'btn btn-primary btn-sm'
           : 'btn btn-sm folder-agent-card__secondary',
         action.label
@@ -4352,6 +4447,9 @@ function chatReceiptCard(doc, view, setup, { state, fetchImpl }) {
   const card = chatCard(doc, 'receipt', 'Setup receipt');
   card.dataset.workspaceId = view.workspaceID;
   card.append(el(doc, 'p', 'folder-agent-card__chat-line', chatPlacementLine(view, setup)));
+  // The report's card in the drawer says when the look was, too.
+  const looked = lookedLineElement(doc, view, Date.now());
+  if (looked) card.append(looked);
   if (view.filingPermissionRequired) {
     card.append(el(doc, 'p', 'folder-agent-card__degraded', 'One step left: allow filing.'));
   }
@@ -4535,7 +4633,9 @@ function chatGoalCard(doc, step, onAction, state) {
 
 // ticketCard is the first ticket once, with its real title and the answers the
 // host allows; a ticket already started is shown as started. With no ticket and
-// only Look further to offer, it is that one quiet action.
+// only a look to offer, it is that one quiet action, saying the look's job in
+// the host's words (look-further-with-a-job): the folders not opened yet, or
+// why the lead should look.
 function chatTicketCard(doc, step, onAction) {
   const { ticket } = step;
   const card = chatStepCard(doc, ticket.title ? 'ticket' : 'further', 'Next step');
@@ -4545,18 +4645,14 @@ function chatTicketCard(doc, step, onAction) {
       el(doc, 'p', 'folder-agent-card__next-ticket', ticket.title)
     );
   } else {
-    card.append(
-      markChatTarget(
-        el(doc, 'p', 'folder-agent-card__chat-line', 'I can look further into this folder.')
-      )
-    );
+    card.append(markChatTarget(el(doc, 'p', 'folder-agent-card__chat-line', ticket.furtherLine)));
   }
   if (ticket.start || ticket.further) {
     const row = el(doc, 'div', 'folder-agent-card__actions');
     if (ticket.start)
       row.append(chatButton(doc, 'start_next', 'Start this ticket', true, onAction));
     if (ticket.further)
-      row.append(chatButton(doc, 'look_further', 'Look further', false, onAction));
+      row.append(chatButton(doc, 'look_further', ticket.furtherLabel, false, onAction));
     card.append(row);
   }
   return card;
@@ -4901,7 +4997,8 @@ export async function listFolderAgents(fetchImpl = globalThis.fetch) {
 }
 
 // postFolderAgentAction sends Set it up (with the plan digest the card
-// showed), Keep or Look further, and returns {view} or {error}.
+// showed), Keep or a look (look_further, whatever its button is named), and
+// returns {view} or {error}.
 export async function postFolderAgentAction(
   view,
   action,

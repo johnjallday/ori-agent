@@ -4356,7 +4356,8 @@ button.folder-agent-card__who-face:focus-visible {
 
 .folder-agent-card__facts,
 .folder-agent-card__degraded,
-.folder-agent-card__next {
+.folder-agent-card__next,
+.folder-agent-card__looked {
   margin: 0;
   color: var(--hc-ink-dim, var(--cozy-ink-dim));
   font-size: 12px;

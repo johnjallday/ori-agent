@@ -173,18 +173,18 @@ func (h *Handler) BecomeLinkedFolderPlace(_ context.Context, owner, workspaceID,
 	unlock := projectconnection.LockAttachCommit()
 	defer unlock()
 	unverified := &FolderAgentRefusal{Code: "folder_unavailable", Status: http.StatusConflict,
-		Message: "This folder could not be verified. Look further to check it again. Nothing was changed."}
+		Message: "This folder could not be verified. Nothing was changed."}
 	ws, ref, ok := h.linkedPlaceLink(owner, workspaceID, link)
 	if !ok || filepath.Clean(ref.Path) != filepath.Clean(root) || witness == "" || folderIdentity(ref.Path) != witness {
 		return unverified
 	}
 	if current := strings.TrimSpace(ws.EntryAgentName()); current == "" || current != lead {
 		return &FolderAgentRefusal{Code: "lead_changed", Status: http.StatusConflict,
-			Message: "This workspace's lead changed. Look further to check again. Nothing was changed."}
+			Message: "This workspace's lead changed since the look. Nothing was changed."}
 	}
 	if instance, ok := ws.FindUniqueAgentInstance(lead, ""); !ok || instance == nil {
 		return &FolderAgentRefusal{Code: "lead_changed", Status: http.StatusConflict,
-			Message: "This workspace's lead changed. Look further to check again. Nothing was changed."}
+			Message: "This workspace's lead changed since the look. Nothing was changed."}
 	}
 	if err := h.mayBecome(ws, ref); err != nil {
 		var anchorErr *anchorPathError

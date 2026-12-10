@@ -76,11 +76,16 @@ func TestHandOff_HireAndBuildCarriesTheLookOverAndNarrowsTheLink(t *testing.T) {
 		t.Fatalf("seeded record = %+v", own)
 	}
 	if view.LookedIn != "This is what Ori found when Studio Manager looked in Studio." || view.ModelSentence != "" ||
-		view.Plan == nil || view.Plan.DefaultReason != "This is Ori's default plan. Look further asks Ori Music Demo Manager for its own." {
+		view.Plan == nil || view.Plan.DefaultReason != "This is Ori's default plan. Ask Ori Music Demo Manager to look, and it makes its own." {
 		t.Fatalf("seeded view: looked %q model %q reason %q", view.LookedIn, view.ModelSentence, view.Plan.DefaultReason)
 	}
 	if strings.Contains(view.ModelSentence+view.LookedIn, "Ori Music Demo Manager looked") {
 		t.Fatal("the report says the new lead looked")
+	}
+	// The carried report says when that first look was: its walk's own stamp,
+	// travelling with the map (look-further-with-a-job).
+	if view.LookedAt.IsZero() || !view.LookedAt.Equal(own.Map.Updated) {
+		t.Fatalf("carried looked at %v, want the first look's %v", view.LookedAt, own.Map.Updated)
 	}
 	// The first workspace's report is the receipt: the link is read only now.
 	first, err := b.svc.ViewAt(t.Context(), "me", b.key)
@@ -91,13 +96,24 @@ func TestHandOff_HireAndBuildCarriesTheLookOverAndNarrowsTheLink(t *testing.T) {
 		first.StageLine != "Ori Music Demo has a workspace of its own." {
 		t.Fatalf("receipt = %+v %+v", first.Setup.Receipt, first.StageLine)
 	}
-	// Look further asks the new lead for its own look; it keeps its Toolbox.
+	// A place receipt says no look's time.
+	if !first.LookedAt.IsZero() || first.Look != nil {
+		t.Fatalf("receipt looked at %v look %+v", first.LookedAt, first.Look)
+	}
+	// Asking the new lead to look gives it its own look; it keeps its Toolbox.
+	firstLook := own.Map.Updated
 	if _, err := b.svc.LookFurther(t.Context(), "me", "ws-1", nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	b.svc.Wait()
-	if own, _ := b.svc.deps.Store.Read("ws-1"); own.CarriedOver || own.State != StateReported || b.pins.calls.Load() != 0 {
-		t.Fatalf("after Look further: carried %v state %s pins %d", own.CarriedOver, own.State, b.pins.calls.Load())
+	own, _ = b.svc.deps.Store.Read("ws-1")
+	if own.CarriedOver || own.State != StateReported || b.pins.calls.Load() != 0 {
+		t.Fatalf("after the look: carried %v state %s pins %d", own.CarriedOver, own.State, b.pins.calls.Load())
+	}
+	// The new look's walk stamped the map again, so the line moves with it.
+	again, _ := b.svc.View(t.Context(), "me", "ws-1")
+	if !again.LookedAt.Equal(own.Map.Updated) || again.LookedAt.Before(firstLook) {
+		t.Fatalf("after the look: looked at %v (first %v)", again.LookedAt, firstLook)
 	}
 }
 

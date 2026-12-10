@@ -130,7 +130,7 @@ async function setUpFolder(page: Page, request: APIRequestContext, folder: strin
   const picks = (view.plan?.steps || [])
     .filter(step => step.kind === 'home' || step.kind === 'integration')
     .map(step => step.handle);
-  expect(picks, 'the plan must offer the Home step').toContain('music-production-home');
+  expect(picks, 'the plan must offer the Home step').toContain('music-production-base');
   const planned = await request.post(`${endpoint}/${view.workspace_id}/plan`, {
     data: { selected: picks }
   });
@@ -209,14 +209,14 @@ test('[real] the setup runs and the question draws alone under a collapsed recei
   await expect(question).toContainText('Nothing is changed, and audio is not opened.');
   await expect(question).toContainText("1 Logic Pro song can't be read this way.");
   await expect(question.getByRole('button')).toHaveText(['Learn 5 songs', 'Not now']);
-  // Nothing but the question: no ticket, no goal, no Look further while it is open.
+  // Nothing but the question: no ticket, no goal, no look while it is open.
   await expect(thread.getByText('First ticket')).toHaveCount(0);
   await expect(thread.getByText('Start this ticket')).toHaveCount(0);
-  await expect(thread.getByRole('button', { name: 'Look further' })).toHaveCount(0);
+  await expect(thread.locator('[data-folder-agent-action="look_further"]')).toHaveCount(0);
   // Opening the details, restoring the view and redrawing send nothing.
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(receipt).toContainText('Music Production Home');
+  await expect(receipt).toContainText('Music Production Base');
   await page.reload();
   const again = await openThread(page, views_.albums);
   await expect(again.locator('[data-chat-step="question"]')).toBeVisible();
@@ -244,16 +244,25 @@ test('[real] Not now sends one dismiss answer, reads nothing and moves on at onc
   expect(sent.all()).toHaveLength(1);
   // The next card is the next eligible decision, straight away: the agent's
   // goal when its look wrote one (it comes before the ticket), else its first
-  // ticket, else the one quiet Look further. No learning card, nothing was read.
+  // ticket, else the look when the report offers one with a job (none when it
+  // has nothing left to look at: look-further-with-a-job). No learning card,
+  // nothing was read.
   await expect(thread.locator('[data-chat-step="learning"]')).toHaveCount(0);
   const next = thread.locator(
     '[data-chat-step="goal"], [data-chat-step="ticket"], [data-chat-step="further"]'
   );
-  await expect(next).toHaveCount(1);
-  // Focus followed the answer to the new card (the pressed button is gone).
-  await expect(page.locator(':focus')).toHaveAttribute('data-chat-target', '');
-  await expect(next).toContainText(await page.locator(':focus').innerText());
   const after = (await views(request)).find(v => v.folder_name === 'Albums')!;
+  const decides = Boolean(
+    (after as any).goal_offer ||
+    (after as any).next_ticket?.title ||
+    (after as any).look_offer?.label
+  );
+  await expect(next).toHaveCount(decides ? 1 : 0);
+  if (decides) {
+    // Focus followed the answer to the new card (the pressed button is gone).
+    await expect(page.locator(':focus')).toHaveAttribute('data-chat-target', '');
+    await expect(next).toContainText(await page.locator(':focus').innerText());
+  }
   expect(after.learning).toBeUndefined();
   expect(after.songs_offer).toBeUndefined();
   await page.screenshot({ path: join(evidence, 'e2e-02-after-not-now.png') });
@@ -377,11 +386,20 @@ test('[controlled] a first ticket is started once even when pressed twice, and i
   const view = views_.singles!;
   // The real view still carries a goal offer (the goal test above intercepted its
   // answer), which would come first; this test is about the ticket.
+  // The look this report offers, named for its job (look-further-with-a-job):
+  // pinned here, so the button does not depend on what the real look found.
+  const look_offer = {
+    case: 'folders',
+    label: 'Look in 2 more folders',
+    line: '2 more folders are not opened yet.',
+    folders: 2
+  };
   const open = (copy: any) => ({
     ...copy,
     goal_offer: undefined,
     next_ticket: ticket,
-    actions: ['start_next', 'look_further']
+    actions: ['start_next', 'look_further'],
+    look_offer
   });
   const controlled = await control(page, view, open);
   await page.route(`**${endpoint}/${view.workspace_id}/start-next`, async route => {
@@ -389,7 +407,8 @@ test('[controlled] a first ticket is started once even when pressed twice, and i
       ...controlled.real,
       goal_offer: undefined,
       next_ticket: { ...ticket, started: true },
-      actions: ['look_further']
+      actions: ['look_further'],
+      look_offer
     };
     controlled.set(started);
     await route.fulfill({ json: { folder_agent: started } });
@@ -400,7 +419,8 @@ test('[controlled] a first ticket is started once even when pressed twice, and i
   await expect(thread.getByRole('heading', { name: 'Ticket started' })).toBeVisible();
   expect(sent.to('/start-next')).toHaveLength(1);
   await expect(thread.getByRole('button', { name: 'Start this ticket' })).toHaveCount(0);
-  await expect(thread.getByRole('button', { name: 'Look further' })).toBeVisible();
+  // The look that stays is the one with a job, under its own name.
+  await expect(thread.getByRole('button', { name: 'Look in 2 more folders' })).toBeVisible();
   // Reopened from the saved report: still started, no second start.
   await page.reload();
   const again = await openThread(page, view);
