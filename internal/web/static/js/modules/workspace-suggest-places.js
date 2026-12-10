@@ -43,23 +43,6 @@ export function closeSuggestList({ restore = false } = {}) {
   if (restore && open.trigger?.isConnected) open.trigger.focus();
 }
 
-// The workspace rebuilds its band when other sources answer. Keep the actual
-// menu (including its in-flight places request) if the same action survives.
-export function keepSuggestList(container) {
-  const open = current;
-  const key = open?.trigger.dataset?.cmdNextAction;
-  if (!key || !container.contains(open.trigger)) return null;
-  const focused = open.list.ownerDocument.activeElement;
-  return trigger => {
-    if (current !== open) return;
-    if (trigger?.dataset.cmdNextAction !== key) return closeSuggestList();
-    open.trigger = trigger;
-    trigger.closest('.ws-cmd-update-actions').after(open.list);
-    trigger.setAttribute('aria-expanded', 'true');
-    if (open.list.contains(focused)) focused.focus({ preventScroll: true });
-  };
-}
-
 // openSuggestList hangs the list under trigger. onChoose(entry) runs for a
 // folder entry once the list has closed; onBrowse(list), when given, adds
 // Choose a folder… and runs on its press with the list still open, so the
@@ -76,7 +59,7 @@ export function openSuggestList({ trigger, here, placesUrl, onChoose, onBrowse, 
   list.setAttribute('role', 'menu');
   list.setAttribute('aria-label', 'Suggest folders in');
   // Under the whole row of buttons the trigger is in, not between two of them.
-  let anchor = trigger.closest('.wf-actions, .ws-cmd-update-actions') || trigger;
+  let anchor = trigger.closest('.wf-actions') || trigger;
   while (anchor.nextElementSibling?.matches?.('button.wf-action'))
     anchor = anchor.nextElementSibling;
   anchor.after(list);
@@ -113,7 +96,6 @@ export function openSuggestList({ trigger, here, placesUrl, onChoose, onBrowse, 
     });
 
   function choose(entry) {
-    if (current !== handle) return;
     if (entry.kind === 'browse') {
       onBrowse?.(handle);
       return;
@@ -143,7 +125,7 @@ export function openSuggestList({ trigger, here, placesUrl, onChoose, onBrowse, 
   });
   // A press anywhere else closes the list; the trigger toggles it.
   const away = e => {
-    if (!list.contains(e.target) && !handle.trigger.contains(e.target)) closeSuggestList();
+    if (!list.contains(e.target) && !trigger.contains(e.target)) closeSuggestList();
   };
   doc.addEventListener('pointerdown', away, true);
 

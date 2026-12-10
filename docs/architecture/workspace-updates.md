@@ -83,12 +83,10 @@ those labels cannot authorize an action.
 
 ## Presentation and exposure
 
-The workspace's existing Next action owner retains ticket, repair/setup/consent,
-running-work and completed-result priorities. A saved review supplies **Review
-files**, with an independent **Ask [lead] · New message** when available. A missing
-chat source must not hide valid review. **Source details** separates batch
-completion, observation, delivery and exposure times. Safety copy remains visible
-without opening the details.
+Map and Overview do not aggregate updates in a Next action card. The Filing
+station and Overview’s Filing summary open the current review. The assistant
+owns message exposure, independently of the review; a missing chat source must
+not hide valid files. Home keeps its separate message and review links.
 
 Delivery/summary refresh never opens chat, selects a recipient/session, moves
 focus/scroll or discards a draft. Explicit message navigation waits for recipient

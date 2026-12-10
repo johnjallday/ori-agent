@@ -6,13 +6,10 @@ export const asksAboutDownloads = view =>
   view?.asks_where === true && ['reported', 'kept', 'set_up'].includes(view.state);
 export const askingRows = rows => rows.filter(row => row.meta?.asks);
 
-export function downloadsAnswer(page, now = Date.now()) {
+export function downloadsAnswer(page) {
   const rows = askingRows(page.rows);
   const count = rows.length;
-  const undo = page.lastReview?.undo;
-  const age = now - Date.parse(undo?.at);
   return {
-    recentMove: !!page.lastReview?.moved && !undo?.blocked && age >= 0 && age < 24 * 60 * 60 * 1000,
     count,
     heading: `${count} ${page.reviewed ? 'new' : 'loose'} file${count === 1 ? '' : 's'}`,
     names: rows.slice(0, 6).map(row => row.label),

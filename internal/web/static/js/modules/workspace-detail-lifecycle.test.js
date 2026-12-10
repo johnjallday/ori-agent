@@ -85,7 +85,7 @@ test('task retry immediately qualifies the next action before its request resolv
   const { page } = makePage(t, { dataLoader: { loadTasks: () => pending.promise } });
   page.tasksLoadFailed = true;
   const seen = [];
-  window.workspaceCommand.refreshNextAction = id =>
+  window.workspaceCommand.refreshWorkspaceView = id =>
     seen.push({ id, loading: page.tasksLoading, failed: page.tasksLoadFailed });
   const loading = page.loadTasks();
   assert.deepEqual(seen, [{ id: 'ws', loading: true, failed: false }]);

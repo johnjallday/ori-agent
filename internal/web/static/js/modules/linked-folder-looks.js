@@ -1,6 +1,6 @@
 // A folder linked to an ordinary workspace gets its lead's look
-// (link-folder-look): the building, the Commander's card and balloon, and the
-// Next action strip say what it is doing in one set of words, and Review opens
+// (link-folder-look): the building and the Commander's card and balloon
+// say what it is doing in one set of words, and Review opens
 // the report card over the Map. Each linked folder has its own report, served
 // under /folder-agent/<workspace>/links.
 import {
@@ -16,8 +16,8 @@ import {
   renderFolderAgentReport
 } from './folder-agent-card.js';
 
-import { downloadMoveTitle, mountDownloadsReport } from './downloads-report.js';
-import { asksAboutDownloads, downloadNames, downloadsAnswers } from './downloads-answer.js';
+import { mountDownloadsReport } from './downloads-report.js';
+import { asksAboutDownloads, downloadsAnswers } from './downloads-answer.js';
 
 const POLL_MS = 1500;
 
@@ -55,8 +55,8 @@ export function linkedReportSentence(view) {
 
 /**
  * The words for one linked folder's look, from one source: the Commander's
- * card status, the balloon's line, and the Next action strip's title, detail
- * and button. null when the look has nothing to say (kept, set up, none).
+ * card status, the balloon's line, and the station sign. null when the look
+ * has nothing to say (kept, set up, none).
  */
 export function linkedLookWords(view) {
   if (!view?.link) return null;
@@ -135,11 +135,12 @@ export function linkedLooksRecommendFiling(views) {
   );
 }
 
-/**
- * The building's sign while its folder's look has something to say, or once
- * the folder has a workspace of its own ("Has its own workspace",
- * linked-folder-becomes-place PRD 24), or ''.
- */
+/** A count on Downloads is a door into those files, even after the report was read. */
+export function stationOpensLinkedReport(view, answers) {
+  return waits(view) || (asksAboutDownloads(view) && answers?.get(view.link)?.count > 0);
+}
+
+/** The folder's current sign, or '' when there is nothing to show. */
 export function linkedLookSign(view, answers) {
   if (answers && asksAboutDownloads(view)) {
     const answer = answers.get(view.link);
@@ -165,107 +166,6 @@ export function currentLinkedLook(views) {
     waiting[0] || list.find(item => !(item.state === 'looking' && item.waiting)) || list[0];
   if (!view) return null;
   return { view, words: linkedLookWords(view), more: waiting.length > 1 ? waiting.length - 1 : 0 };
-}
-
-// Only the band speaks about files. The lead's status and balloon keep the
-// look's own words, and another folder's older waiting report still wins.
-function downloadsAction(view, workspaceId, answers, more = 0) {
-  if (!answers || !asksAboutDownloads(view)) return null;
-  const answer = answers.get(view.link);
-  if (answer === undefined)
-    return {
-      kind: 'linked_look',
-      pending: true,
-      tone: 'neutral',
-      title: 'Checking workspace work',
-      description: '',
-      action: null
-    };
-  if (!answer || (!answer.count && !answer.recentMove)) return null;
-  const action = (kind, label) => ({
-    owner: 'downloads',
-    kind,
-    label,
-    id: view.link,
-    key: `downloads:${kind}:${workspaceId}:${view.link}`
-  });
-  const result = !answer.count;
-  const left = answer.lastReview?.left;
-  return {
-    kind: 'linked_look',
-    ticketId: view.ticket_id,
-    tone: 'neutral',
-    title: result
-      ? downloadMoveTitle(answer.lastReview, answer.sourceName)
-      : `${answer.heading} in ${answer.sourceName}`,
-    description: [
-      result
-        ? left
-          ? `${left} left in ${answer.sourceName} as you reviewed ${left === 1 ? 'it' : 'them'}.`
-          : ''
-        : downloadNames(answer, 3),
-      more ? `${more} more report${more === 1 ? '' : 's'} wait.` : ''
-    ]
-      .filter(Boolean)
-      .join(' '),
-    action: result
-      ? { ...action('undo_in_files', 'Undo in Files'), secondary: true }
-      : action('suggest', 'Suggest folders…'),
-    reportAction: waits(view) ? action('read', 'Read the report') : null
-  };
-}
-
-function firstDownloadsAction(views, workspaceId, answers, more = 0) {
-  let recent = null;
-  for (const view of views) {
-    const entry = downloadsAction(view, workspaceId, answers, more);
-    if (entry?.action?.kind === 'undo_in_files') recent ??= entry;
-    else if (entry) return entry;
-  }
-  return recent;
-}
-
-export function quietDownloadsNextAction(views, workspaceId, answers) {
-  return firstDownloadsAction(
-    views.filter(view => !waits(view)),
-    workspaceId,
-    answers
-  );
-}
-
-/** The Next action strip's entry for the current linked look, or null. */
-export function linkedLookNextAction(views, workspaceId, answers) {
-  const current = currentLinkedLook(views);
-  if (!current) return null;
-  const { view, words, more } = current;
-  if (asksAboutDownloads(view) && answers) {
-    // The waiting position belongs to Downloads. If several Downloads
-    // reports wait, prefer the first with files, then a recent result.
-    const waiting = views.filter(item => waits(item) && asksAboutDownloads(item));
-    const downloads = firstDownloadsAction(waiting, workspaceId, answers, more);
-    if (downloads) return downloads;
-  }
-  const reviewing = words.waiting;
-  const detail = [words.detail, more ? `${more} more report${more === 1 ? '' : 's'} wait.` : '']
-    .filter(Boolean)
-    .join(' ');
-  return {
-    kind: 'linked_look',
-    ticketId: String(view.ticket_id || ''),
-    title: words.text,
-    description: detail,
-    tone: reviewing ? 'attention' : 'neutral',
-    action:
-      reviewing || view.ticket_id
-        ? {
-            owner: 'linked_look',
-            kind: reviewing || words.phase === 'running' ? 'review' : 'ticket',
-            id: reviewing || words.phase === 'running' ? String(view.link) : String(view.ticket_id),
-            key: `linked-look:${words.phase}:${workspaceId}:${view.link}`,
-            label: words.action
-          }
-        : null
-  };
 }
 
 /**

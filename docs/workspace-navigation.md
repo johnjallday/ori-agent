@@ -152,17 +152,13 @@ workspace with no linked folder shows the dialog and welcome as before.
 **Look around on the Map.** In a workspace with a lead, a linked folder that
 has had no look (linked before this feature, by a setup flow, a plugin or
 script, or while a lead arrived another way) has its building signed **Look
-around**; pressing it starts the look. Where the Next action strip would
-otherwise say "No open work", it says "<folder> hasn’t been looked at." with
-**Look around**, the oldest such folder first, and how many more there are. Its
-Files row also offers **Look around**.
+around**; pressing it starts the look. Its Files row also offers **Look around**.
 
-While it looks, the building reads **Looking…**, and the Commander's card, its
-balloon and the Next action strip say "<lead> is looking around <folder>". When
-the report is ready the building reads **Report ready**, the balloon shows the
-report's first sentence with **Review**, and the strip says "<lead> looked
-around <folder>" with **Review**; with several reports waiting they show the
-oldest and how many more wait. **Review** opens the report card over the Map.
+While it looks, the building reads **Looking…**. When the report is ready the
+building normally reads **Report ready** and the Commander's balloon offers
+**Review**. On macOS the linked Downloads station instead names any loose or new
+files asking for a destination. It opens their choices even after the report
+was closed. [Downloads station and file review](workspace-next-action.md#downloads).
 Looks in one workspace run one at a time; a folder waiting its turn is signed
 **Waiting to look**. Unlinking a folder stops its look and removes its report.
 A folder that is missing, or is not the one that was linked, is reported as
@@ -286,8 +282,8 @@ back exactly as loaded.
 
 ## Work, unknown data and attention
 
-Overview leads with the existing [Next action](workspace-next-action.md), ongoing
-work and meaningful configured goal state. Team, Conversations and Stations are compact;
+Use Tickets for ongoing work and Overview for the workspace goal.
+Team, Conversations and Stations are compact;
 linked-workspace content appears only for groups. Optional unconfigured goal
 controls live in Settings rather than becoming a missing-setup warning.
 
@@ -424,7 +420,7 @@ actual trust/grant/protected-operation, frame and lifecycle paths.
 profile and resource Catalog routes. These are host integration evidence, not
 certification of an external plugin, catalog scan, native DAW or paid model.
 
-README capture photographs the real compact Team/Next action composition. A
+README capture photographs the real workspace composition. A
 changed capture contract does not accept new images: root README copy, accepted
 screenshots and acceptance hashes remain under the separate approvals in
 [README maintenance](README_MAINTENANCE.md).

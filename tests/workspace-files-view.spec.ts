@@ -963,7 +963,7 @@ test('phone returns to a keyboard-selected row, then reconciles a removed file',
   await expect(page.locator('#workspace-detail-tickets-surface')).toBeVisible();
   await expect(reader(page)).toBeHidden();
   await mode(page, 'details').click();
-  await expect(page.locator('#workspaceNextActionRegion')).toBeVisible();
+  await expect(mode(page, 'details')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('a member removed from the live group loses its open preview', async ({ page }) => {

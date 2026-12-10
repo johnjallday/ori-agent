@@ -245,9 +245,13 @@ test.describe('File Janitor console accessibility', () => {
         await page.locator(`[data-cmd-view-mode="${mode}"]`).click();
         for (const width of [320, 390, 768, 1280]) {
           await page.setViewportSize({ width, height: 900 });
-          await expect(area).toContainText('2 files ready for review');
-          await expect(area.locator('.is-primary')).toHaveCount(1);
-          const primary = page.locator('#workspaceNextAction');
+          await expect(area).toHaveCount(0);
+          const primary = page.locator(
+            mode === 'map'
+              ? '.ws-cmd-opmap [data-cmd-hq-station="file-janitor"]'
+              : '#fileJanitorCardOpen'
+          );
+          await primary.scrollIntoViewIfNeeded();
           const box = await primary.boundingBox();
           expect(box!.x).toBeGreaterThanOrEqual(0);
           expect(box!.x + box!.width).toBeLessThanOrEqual(width + 1);

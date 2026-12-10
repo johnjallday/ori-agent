@@ -260,9 +260,7 @@ test('the manager offers a first look on Open; dismissal and return do not start
   expect(starts).toHaveLength(1);
   await page.reload();
   await expect(ready).toBeVisible();
-  await expect(page.locator('#workspaceNextActionRegion')).not.toContainText(
-    /has a plan|first look is ready/i
-  );
+  await expect(page.locator('#workspaceNextActionRegion')).toHaveCount(0);
   await ready.evaluate(el => el.closest('.ws-cmd-opmap')?.scrollIntoView({ block: 'center' }));
   await page.screenshot({ path: info.outputPath('narrow-ready.png') });
   const records = async () =>

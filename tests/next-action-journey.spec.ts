@@ -103,12 +103,12 @@ test('persisted attention tasks project once and open their real owner', async (
     await page.screenshot({ path: testInfo.outputPath('workspace-real-attention.png') });
     await page.locator('[data-cmd-view-mode="details"]').click();
     const work = page.getByRole('region', { name: 'Next action', exact: true });
-    await expect(work).toContainText('Choose the launch outline');
-    await expect(work.getByRole('button', { name: 'All tickets', exact: true })).toBeVisible();
-    await page.waitForTimeout(500);
-    await page.screenshot({ path: testInfo.outputPath('workspace-work-first.png') });
-    // FR-32: a Next action about a ticket opens that ticket on the board.
-    await work.getByRole('button', { name: 'Open ticket', exact: true }).focus();
+    await expect(work).toHaveCount(0);
+    await page.locator('[data-cmd-view-mode="tickets"]').click();
+    await page
+      .locator('#hubTicketsList .ticket-card')
+      .filter({ hasText: 'Choose the launch outline' })
+      .focus();
     await page.keyboard.press('Enter');
     await expect(page).toHaveURL(/[?&]ticket=/);
     await expect(page.locator('#hubTicketDetail')).toBeVisible();
@@ -123,16 +123,7 @@ test('persisted attention tasks project once and open their real owner', async (
     await page.screenshot({ path: testInfo.outputPath('workspace-real-failed.png') });
     await page.goto(`/workspaces/${folder.folder_slug}`);
     await page.locator('[data-cmd-view-mode="details"]').click();
-    await expect(work).toBeVisible();
-    await page.route('**/api/orchestration/tasks?workspace_id=*', route =>
-      route.fulfill({ status: 503, body: 'Injected read failure' })
-    );
-    await page.evaluate(() => (window as any).workspaceDetail.loadTasks());
-    await expect(work).toContainText('Some workspace information is unavailable');
-    await expect(work).not.toContainText('No open work');
-    await page.unroute('**/api/orchestration/tasks?workspace_id=*');
-    await work.getByRole('button', { name: 'Retry workspace status' }).click();
-    await expect(work.getByRole('button', { name: 'Open ticket', exact: true })).toBeVisible();
+    await expect(work).toHaveCount(0);
   } finally {
     await page.request.delete(`/api/workspaces/${folder.id}`);
   }

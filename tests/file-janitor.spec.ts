@@ -270,9 +270,8 @@ async function openWorkspace(page: Page, workspaceId: string, query = '') {
 }
 
 async function openConsoleFromCard(page: Page) {
-  const summaryAction = page.locator('#fileJanitorCardOpen');
-  if (await summaryAction.isVisible()) await summaryAction.click();
-  else await page.locator('#workspaceNextAction').click();
+  await page.locator('[data-cmd-view-mode="details"]').click();
+  await page.locator('#fileJanitorCardOpen').click();
   await expect(console_(page)).toBeVisible({ timeout: 15000 });
   await allFiles(page);
 }
@@ -585,7 +584,7 @@ test.describe('File Janitor capability', () => {
     await captureCuratorSettings(page, testInfo.outputPath('curator-in-place-guidance.png'));
   });
 
-  test('next action follows setup, scan, shared review, partial receipts and undo', async ({
+  test('Filing opens setup, scan, shared review, partial receipts and undo', async ({
     page,
     request
   }, testInfo) => {
@@ -596,8 +595,10 @@ test.describe('File Janitor capability', () => {
     const workspaceId = await createPlainWorkspace(request, fixtureName);
     await installCapability(request, workspaceId);
     await openWorkspace(page, workspaceId, '?mode=details&source=next-action');
-    const area = page.getByRole('region', { name: 'Next action', exact: true });
-    await expect(area).toContainText('Choose the folder to file');
+    const summary = page.locator('#fileJanitorMount');
+    const overviewOpen = page.locator('#fileJanitorCardOpen');
+    const station = page.locator('.ws-cmd-opmap [data-cmd-hq-station="file-janitor"]');
+    await expect(summary).toContainText('No folder chosen yet');
     await capture('next-action-setup.png');
     const root = fixtureFolder('next-action', {
       'first.pdf': 'synthetic',
@@ -608,15 +609,15 @@ test.describe('File Janitor capability', () => {
       data: { paused: true }
     });
     await page.evaluate(() => (window as any).FileJanitorConsole.refresh());
-    await expect(area).toContainText('Filing is paused');
-    await page.locator('#workspaceNextAction').click();
+    await expect(summary).toContainText(/paused/i);
+    await overviewOpen.click();
     await page.locator('#fileJanitorScan').click();
     await allFiles(page, true);
     await expect(consoleBody(page).locator('.fj-select')).toHaveCount(2);
     await page.keyboard.press('Escape');
-    await expect(area).toContainText('2 files ready for review');
+    await expect(summary).toContainText('2 files waiting for review');
     await page.locator('[data-cmd-view-mode="map"]').click();
-    await expect(area).toContainText('2 files ready for review');
+    await expect(station).toContainText('2 to review');
     await expect(page.locator('[data-cmd-map-select-agent]').first()).toContainText(
       'Ready to help'
     );
@@ -651,7 +652,8 @@ test.describe('File Janitor capability', () => {
       )
         operating.push(req.url());
     });
-    await page.locator('#workspaceNextAction').click();
+    await station.click();
+    await allFiles(page, true);
     await expect(consoleBody(page).locator('.fj-select').first()).toBeEnabled();
     await consoleBody(page).locator('.fj-select').first().check();
     const choice = await consoleBody(page).locator('.fj-select').first().getAttribute('id');
@@ -661,9 +663,9 @@ test.describe('File Janitor capability', () => {
       page.getByRole('button', { name: 'Unmark second.csv for Trash', exact: true })
     ).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('Escape');
-    await expect(page.locator('#workspaceNextAction')).toBeFocused();
+    await expect(station).toBeFocused();
     await page.locator('[data-cmd-view-mode="details"]').click();
-    await page.locator('#workspaceNextAction').click();
+    await overviewOpen.click();
     await expect(page.locator('#' + choice)).toBeChecked();
     expect(operating).toEqual([]);
     expect(new URL(page.url()).searchParams.get('source')).toBe('next-action');
@@ -680,8 +682,8 @@ test.describe('File Janitor capability', () => {
     await expect(page.locator('#fileJanitorApprove')).toBeEnabled();
     await page.goBack();
     await expect(page.locator('#fileJanitorConsole')).toBeHidden();
-    await expect(page.locator('#workspaceNextAction')).toBeFocused();
-    await page.locator('#workspaceNextAction').click();
+    await expect(overviewOpen).toBeFocused();
+    await overviewOpen.click();
     await expect(page.locator('#fileJanitorResultsHost .fj-results')).toHaveCount(0);
     await expect(page.locator('#fileJanitorApprove')).toBeEnabled();
     expect(operating.filter(url => /\/(file|apply|scan|decisions)$/.test(url))).toEqual([]);
@@ -709,8 +711,7 @@ test.describe('File Janitor capability', () => {
     );
     await capture('next-action-partial-result.png');
     await page.keyboard.press('Escape');
-    await expect(area).toContainText('not applied');
-    await page.locator('#workspaceNextAction').click();
+    await overviewOpen.click();
     await page.locator('[data-fj-tab="history"]').click();
     await expect(consoleBody(page)).toContainText('first.pdf');
     await consoleBody(page).getByRole('button', { name: 'Undo move', exact: true }).click();
@@ -724,7 +725,7 @@ test.describe('File Janitor capability', () => {
       data: { paused: true }
     });
     await openWorkspace(page, emptyWorkspace, '?mode=map');
-    await page.locator('#workspaceNextAction').click();
+    await station.click();
     await page.locator('#fileJanitorScan').click();
     await expect
       .poll(() =>
@@ -732,7 +733,7 @@ test.describe('File Janitor capability', () => {
       )
       .toBe('scan_empty');
     await page.keyboard.press('Escape');
-    await expect(area).toContainText('last scan found no eligible files');
+    await expect(station).not.toContainText('to review');
     await capture('next-action-empty.png');
   });
   test('installs into an ordinary workspace and shows a card that opens the console', async ({
@@ -742,13 +743,13 @@ test.describe('File Janitor capability', () => {
     const workspaceId = await createPlainWorkspace(request, `FJ Install ${RUN}`);
     await installCapability(request, workspaceId);
 
-    await openWorkspace(page, workspaceId);
+    await openWorkspace(page, workspaceId, '?mode=details');
 
     // The compact card appears on nothing but the persisted install record —
     // this workspace has no blueprint, no folder, and no janitor state.
     const card = page.locator('#fileJanitorMount');
-    await expect(page.locator('#workspaceNextAction')).toHaveText('Set up filing');
-    await expect(card).toBeHidden();
+    await expect(page.locator('#workspaceNextActionRegion')).toHaveCount(0);
+    await expect(card).toBeVisible();
 
     // And Details carries a summary only: no review table, no settings form.
     await expect(card.locator('table')).toHaveCount(0);
@@ -756,7 +757,7 @@ test.describe('File Janitor capability', () => {
     await expect(page.locator('#fileJanitorBatch')).toHaveCount(0);
 
     // The single action leads into the real setup surface.
-    await expect(page.locator('#workspaceNextAction')).toHaveText('Set up filing');
+    await expect(page.locator('#fileJanitorCardOpen')).toHaveText('Set up Filing');
     await openConsoleFromCard(page);
     await expect(consoleBody(page).locator('#fileJanitorPath')).toBeVisible();
   });

@@ -114,15 +114,11 @@ test('Updates lifecycle: real tabs reconcile exact exposure and partial filing w
     });
     await page.goto(`/workspaces/${ws.folder_slug}`);
     await page.bringToFront();
-    await expect(page.locator('#workspaceNextActionRegion')).toContainText(
-      '2 files ready for review'
-    );
+    await page.locator('[data-cmd-view-mode="details"]').click();
+    await expect(page.locator('#fileJanitorMount')).toContainText('2 files waiting for review');
     await expect(page.locator('#personalAssistantPanel')).toBeHidden();
     const hintsBefore = await observer.evaluate(() => window.__updateHints.length);
-    await page
-      .locator('#workspaceNextActionRegion')
-      .getByRole('button', { name: new RegExp(`Ask ${LEAD_AGENT}`) })
-      .click();
+    await page.locator('#personalAssistantLauncher').click();
     await expect(page.locator('#personalAssistantPanel')).toBeVisible();
     await page.locator('#personalAssistantScroll').hover();
     await page.mouse.wheel(0, -800);
@@ -144,10 +140,7 @@ test('Updates lifecycle: real tabs reconcile exact exposure and partial filing w
 
     await page.bringToFront();
     await page.locator('#personalAssistantClose').click();
-    await page
-      .locator('#workspaceNextActionRegion')
-      .getByRole('button', { name: 'Review files', exact: true })
-      .click();
+    await page.locator('#fileJanitorCardOpen').click();
     // The review opens on the picture; the per-file checkboxes are in All files.
     await page.locator('#fileJanitorView-all').click();
     await page
@@ -216,8 +209,8 @@ test('Updates lifecycle: real tabs reconcile exact exposure and partial filing w
     await expect(row).not.toContainText('New message');
     await page.bringToFront();
     await page.locator('[data-fj-console-close]').click();
-    await expect(page.locator('#workspaceNextActionRegion')).toContainText(
-      `${later.review.pending_count} ${later.review.pending_count === 1 ? 'file' : 'files'} ready for review`
+    await expect(page.locator('#fileJanitorMount')).toContainText(
+      `${later.review.pending_count} ${later.review.pending_count === 1 ? 'file' : 'files'} waiting for review`
     );
     expect((await ok(await request.get(`/api/sessions/${savedSessionId}`))).messages).toEqual(
       saved.messages
@@ -256,9 +249,9 @@ test('Updates lifecycle: a deleted saved conversation makes an old destination u
   expect(destination).toContain('update=welcome');
   expect((await request.delete(`/api/sessions/${before.welcome.session_id}`)).status()).toBe(204);
   await page.goto(destination!);
-  await expect(page.locator('#workspaceNextActionRegion')).toContainText(
-    'This update is unavailable or its destination changed'
-  );
+  await expect(
+    page.getByText(/This update is unavailable or its destination changed/)
+  ).toBeVisible();
   await expect(page.locator('#personalAssistantPanel')).toBeHidden();
   expect(new URL(page.url()).searchParams.has('update')).toBe(false);
   expect((await ok(await request.get(`/api/sessions?folder_id=${ws.id}`))).sessions).toHaveLength(

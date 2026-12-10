@@ -213,15 +213,16 @@ test('saved filing updates navigate independently and retain remaining review af
     )
     .toContain('2 files ready for review');
   await page.goto(`/workspaces/${slug}`);
-  const card = page.locator('#workspaceNextActionRegion');
-  await expect(card).toContainText('2 files ready for review');
+  await page.locator('[data-cmd-view-mode="details"]').click();
+  const card = page.locator('#fileJanitorMount');
+  const review = card.locator('#fileJanitorCardOpen');
+  await expect(card).toContainText('2 files waiting for review');
   await expect(page.locator('#personalAssistantUnread')).toBeVisible({ timeout: 30000 });
   await expect(page.locator('#personalAssistantPanel')).toBeHidden();
   const beforeOpen = await ok(await request.get(`/api/workspaces/${id}/updates`));
-  await expect(card.locator('h3')).toHaveText('2 files ready for review');
-  await expect(card.getByRole('button', { name: 'Review files', exact: true })).toBeVisible();
-  await page.screenshot({ path: testInfo.outputPath('filing-update-card.png'), fullPage: true });
-  await card.getByRole('button', { name: 'Review files', exact: true }).click();
+  await expect(review).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('filing-summary.png'), fullPage: true });
+  await review.click();
   await expect(page.locator('#fileJanitorConsoleDialog')).toBeVisible();
   await expect(page.locator('#fileJanitorConsoleBody')).toContainText('report.pdf');
   expect((await ok(await request.get(`/api/workspaces/${id}/updates`))).welcome.unread_count).toBe(
@@ -229,7 +230,7 @@ test('saved filing updates navigate independently and retain remaining review af
   );
   expect(automaticActions).toBe(0);
   await page.locator('[data-fj-console-close]').click();
-  await card.getByRole('button', { name: new RegExp(`Ask ${LEAD_AGENT}`) }).click();
+  await page.locator('#personalAssistantLauncher').click();
   await expect(page.locator('#personalAssistantPanel')).toBeVisible();
   const messages = page.locator('#homeAssistantConversation');
   await expect(messages).toContainText('2 files ready for review');
@@ -249,7 +250,7 @@ test('saved filing updates navigate independently and retain remaining review af
   expect((await ok(await request.get(`/api/workspaces/${id}/updates`))).review.pending_count).toBe(
     2
   );
-  await expect(card).toContainText('2 files ready for review');
+  await expect(card).toContainText('2 files waiting for review');
   // An earlier generic introduction remains historical when a capability is
   // installed afterwards. The newly saved filing message is independent.
   const filingMessage = messages.locator('[data-lead-message-id]').last();
@@ -283,15 +284,10 @@ test('saved filing updates navigate independently and retain remaining review af
   }
   const savedBeforeFiling = await ok(await request.get(`/api/sessions/${sessions[0].id}`));
   await page.locator('#personalAssistantClose').click();
-  await card.getByText('Source details', { exact: true }).click();
-  await expect(card).toContainText('Batch completed');
-  await expect(card).toContainText('Review observed');
-  await expect(card).toContainText('Message 1 exposed');
-  await page.screenshot({ path: testInfo.outputPath('filing-source-details.png'), fullPage: true });
   expect(automaticActions).toBe(0);
 
-  // Only this explicit press authorizes filing.
-  await card.getByRole('button', { name: 'Review files', exact: true }).click();
+  // Opening the review still files nothing.
+  await review.click();
   // The review opens on the picture; the per-file checkboxes are in All files.
   await page.locator('#fileJanitorView-all').click();
   const row = page
@@ -315,7 +311,7 @@ test('saved filing updates navigate independently and retain remaining review af
     )
     .toBe(1);
   await page.locator('[data-fj-console-close]').click();
-  await expect(card).toContainText('1 file ready for review');
+  await expect(card).toContainText('1 file waiting for review');
   await expect(page.locator('#personalAssistantUnread')).toBeHidden();
   await page.screenshot({ path: testInfo.outputPath('filing-partial-update.png'), fullPage: true });
   expect((await ok(await request.get(`/api/sessions/${sessions[0].id}`))).messages).toEqual(
