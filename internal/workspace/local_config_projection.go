@@ -61,6 +61,7 @@ func applyAgentLocalConfig(ag *agent.Agent, data []byte) error {
 }
 
 type localMCPConfig struct {
+	ChatReadMarks     []string              `json:"chat_read_marks,omitempty"`
 	ServerName        string                `json:"server_name"`
 	RuntimeKind       BindingRuntimeKind    `json:"runtime_kind"`
 	Config            map[string]any        `json:"config"`
@@ -121,8 +122,9 @@ func splitWorkspaceLocalConfig(input *Workspace) (*Workspace, []byte, error) {
 			return nil, nil, ErrLocalConfigInvalid
 		}
 		private.MCP[binding.ID] = localMCPConfig{ServerName: binding.ServerName, RuntimeKind: binding.RuntimeKind, Config: binding.Config, Scope: binding.Scope,
-			AllowedTools: binding.AllowedTools, DefaultSideEffect: binding.DefaultSideEffect, ToolOverrides: binding.ToolOverrides}
+			ChatReadMarks: binding.ChatReadMarks, AllowedTools: binding.AllowedTools, DefaultSideEffect: binding.DefaultSideEffect, ToolOverrides: binding.ToolOverrides}
 		binding.Config, binding.Scope = nil, nil
+		binding.ChatReadMarks = nil
 		binding.AllowedTools = []string{}
 		binding.DefaultSideEffect, binding.ToolOverrides = "", nil
 	}
@@ -196,6 +198,7 @@ func applyBindingsLocalConfig(ws *Workspace, data []byte) error {
 				return ErrLocalConfigInvalid
 			}
 			binding.Config, binding.Scope = value.Config, value.Scope
+			binding.ChatReadMarks = value.ChatReadMarks
 			binding.AllowedTools = value.AllowedTools
 			binding.DefaultSideEffect, binding.ToolOverrides = value.DefaultSideEffect, value.ToolOverrides
 		}

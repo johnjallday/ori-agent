@@ -1040,6 +1040,10 @@ type MCPBinding struct {
 	// applies. Empty means unclassified; mission runs must not invoke this
 	// binding until the user classifies it (one-time prompt on mission enable).
 	DefaultSideEffect SideEffect `json:"default_side_effect,omitempty"`
+	// ChatReadMarks records only the provenance of read overrides set on a chat card,
+	// so the toolbox can undo those without removing a setup-owned override.
+	ChatReadMarks []string `json:"chat_read_marks,omitempty"`
+
 	// ToolOverrides maps individual tool names to a SideEffect classification,
 	// overriding DefaultSideEffect for that tool. Used for mixed-capability
 	// servers (e.g. filesystem servers with both read_file and write_file).

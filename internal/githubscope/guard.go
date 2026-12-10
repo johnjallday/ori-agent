@@ -135,6 +135,15 @@ func (t *scopedTool) Definition() toolapi.ToolDefinition {
 	return def
 }
 
+func (t *scopedTool) CurrentReadHints(ctx context.Context) (bool, bool, error) {
+	if h, ok := t.inner.(interface {
+		CurrentReadHints(context.Context) (bool, bool, error)
+	}); ok {
+		return h.CurrentReadHints(ctx)
+	}
+	return false, false, nil
+}
+
 // PrepareArguments applies the same repository constraint for the chat preview.
 func (t *scopedTool) PrepareArguments(args string) (string, error) {
 	rewritten, err := t.guard.constrain(t.inner.Definition().Name, args)

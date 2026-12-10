@@ -35,7 +35,7 @@ func preparedArguments(t toolapi.Tool, args string) (string, error) {
 	return args, nil
 }
 
-func (h *Handler) inspectConnectedCall(ag *resolvedChatAgent, t *connectedChatTool, args string) (*writeProposal, string, error) {
+func (h *Handler) inspectConnectedCall(ctx context.Context, ag *resolvedChatAgent, t *connectedChatTool, args string) (*writeProposal, string, error) {
 	args, err := preparedArguments(t.Tool, args)
 	if err != nil {
 		return nil, "", err
@@ -43,6 +43,7 @@ func (h *Handler) inspectConnectedCall(ag *resolvedChatAgent, t *connectedChatTo
 	wsID, server, id, scoped := workspace.ParseRuntimeMCPServerName(t.runtime)
 	tool := t.Definition().Name
 	label := t.runtime
+	var binding *workspace.MCPBinding
 	if scoped {
 		if wsID != ag.route.WorkspaceID || h.workspaceStore == nil {
 			return nil, "", errors.New("connection is not available in this workspace")
@@ -56,15 +57,21 @@ func (h *Handler) inspectConnectedCall(ag *resolvedChatAgent, t *connectedChatTo
 			if !b.Enabled || b.ServerName != server || !b.ToolAllowed(tool) {
 				return nil, "", errors.New("connection or tool is no longer enabled")
 			}
-			if workspace.ResolveSideEffect(b.DefaultSideEffect, b.ToolOverrides, tool) == workspace.SideEffectRead {
-				return nil, args, nil
-			}
+			binding = b
 			if b.Alias != "" {
 				label = b.Alias
 			}
 		}
 	}
-	return &writeProposal{runtime: t.runtime, call: session.WriteCardCall{Connection: label, Tool: tool, Arguments: args, State: "Waiting"}}, args, nil
+	direct, mark := classifyChatTool(ctx, binding, t.Tool)
+	if direct {
+		return nil, args, nil
+	}
+	choice := ""
+	if mark {
+		choice = uuid.NewString()
+	}
+	return &writeProposal{runtime: t.runtime, call: session.WriteCardCall{Connection: label, Tool: tool, Arguments: args, State: "Waiting", ReadChoice: choice}}, args, nil
 }
 
 type writeInbox struct {
@@ -112,7 +119,17 @@ func (h *Handler) showWriteCard(w http.ResponseWriter, ctx context.Context, rout
 		return
 	}
 	p := &pendingWriteCard{view: session.WriteCard{ID: uuid.NewString(), SessionID: sessionID, WorkspaceID: route.WorkspaceID, Agent: agentName, State: "Waiting"}, route: route, batch: batch, resume: resume}
+	type key struct{ runtime, tool string }
+	choices := make(map[key]string)
 	for _, c := range batch.waiting.calls {
+		if c.call.ReadChoice != "" {
+			k := key{c.runtime, c.call.Tool}
+			if choice := choices[k]; choice != "" {
+				c.call.ReadChoice = choice
+			} else {
+				choices[k] = c.call.ReadChoice
+			}
+		}
 		p.view.Calls = append(p.view.Calls, c.call)
 	}
 	h.dismissWaitingWrites(ctx, sessionID)
@@ -230,15 +247,37 @@ func (h *Handler) WriteCardHandler(w http.ResponseWriter, r *http.Request) {
 		writeJSONResponse(w, map[string]any{"write_card": card})
 		return
 	}
-	if in.Choice != "confirm" && in.Choice != "decline" {
-		orihttp.BadRequest(w, "Unknown decision")
-		return
-	}
 	p.mu.Lock()
 	if p.view.State != "Waiting" {
 		writeJSONResponse(w, map[string]any{"write_card": p.view})
 		p.mu.Unlock()
 		return
+	}
+	mark := in.Choice != "confirm" && in.Choice != "decline"
+	if mark {
+		matched := false
+		for i, row := range p.view.Calls {
+			if row.ReadChoice != "" && row.ReadChoice == in.Choice {
+				if row.State != "Waiting" {
+					writeJSONResponse(w, map[string]any{"write_card": p.view})
+					p.mu.Unlock()
+					return
+				}
+				if err := h.markChatRead(ctx, p, p.batch.waiting.calls[i]); err != nil {
+					p.mu.Unlock()
+					orihttp.Conflict(w, err.Error())
+					return
+				}
+				matched = true
+				p.view.Notice = row.Tool + " now runs without asking in this workspace. Undo with Ask again in the workspace toolbox."
+				break
+			}
+		}
+		if !matched {
+			p.mu.Unlock()
+			orihttp.BadRequest(w, "Unknown decision")
+			return
+		}
 	}
 	// Save the claim before the first external effect. An interrupted response
 	// is never a reason to replay a write.
@@ -252,6 +291,9 @@ func (h *Handler) WriteCardHandler(w http.ResponseWriter, r *http.Request) {
 	failed := false
 	for i, c := range p.batch.waiting.calls {
 		row := &p.view.Calls[i]
+		if row.State != "Waiting" || (mark && row.ReadChoice != in.Choice && !failed) {
+			continue
+		}
 		result := &p.batch.Results[c.index]
 		switch {
 		case in.Choice == "decline":
@@ -276,6 +318,19 @@ func (h *Handler) WriteCardHandler(w http.ResponseWriter, r *http.Request) {
 				result.Result = fmt.Sprintf("Call failed: %v", err)
 			}
 		}
+	}
+	if !failed && mark && slices.ContainsFunc(p.view.Calls, func(c session.WriteCardCall) bool { return c.State == "Waiting" }) {
+		p.view.State = "Waiting"
+		err := store.SaveWriteCard(context.WithoutCancel(ctx), p.view, false)
+		if err != nil {
+			h.forgetCard(p)
+			p.mu.Unlock()
+			orihttp.InternalError(w, "Could not save the updated request")
+			return
+		}
+		writeJSONResponse(w, map[string]any{"write_card": p.view})
+		p.mu.Unlock()
+		return
 	}
 	p.view.State = "Ran"
 	if failed {

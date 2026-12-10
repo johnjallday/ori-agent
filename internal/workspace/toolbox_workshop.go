@@ -102,6 +102,7 @@ type WorkshopItem struct {
 	// DefaultSideEffect and ToolRisks classify what the operations DO —
 	// read, write, or external (FR-50).
 	DefaultSideEffect string            `json:"default_side_effect,omitempty"`
+	ChatReadMarks     []string          `json:"chat_read_marks,omitempty"`
 	ToolRisks         map[string]string `json:"tool_risks,omitempty"`
 	// UnclassifiedTools lists operations with no side-effect classification.
 	// They fail closed under a Goal's autonomy gate until classified, so they
@@ -454,6 +455,7 @@ func mcpWorkshopItem(binding MCPBinding, source string, selected *ToolboxMCPRef,
 		Available:          binding.Enabled,
 		Scope:              binding.Scope,
 		DefaultSideEffect:  string(binding.DefaultSideEffect),
+		ChatReadMarks:      binding.ChatReadMarks,
 		NativeCapability:   binding.IsNativeEmail(),
 		ConsumesSkillSpace: false,
 	}

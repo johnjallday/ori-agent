@@ -62,6 +62,30 @@ func (a *Adapter) Definition() toolapi.ToolDefinition {
 	}
 }
 
+// CurrentReadHints deliberately consults the live list: a server can remove
+// an annotation without restarting. No snapshot of a hint grants later calls.
+func (a *Adapter) CurrentReadHints(ctx context.Context) (read, destructive bool, err error) {
+	a.server.mu.RLock()
+	conn := a.server.conn
+	a.server.mu.RUnlock()
+	if conn == nil {
+		return false, false, fmt.Errorf("connection unavailable")
+	}
+	for tool, err := range conn.Tools(ctx, nil) {
+		if err != nil {
+			return false, false, err
+		}
+		if tool != nil && tool.Name == a.tool.Name {
+			if tool.Annotations == nil {
+				return false, false, nil
+			}
+			ann := tool.Annotations
+			return ann.ReadOnlyHint, ann.DestructiveHint != nil && *ann.DestructiveHint, nil
+		}
+	}
+	return false, false, fmt.Errorf("tool no longer listed")
+}
+
 // PrepareArguments exposes the exact normalized values used by Call so chat
 // can display them before dispatch (including expanded filesystem paths).
 func (a *Adapter) PrepareArguments(args string) (string, error) {

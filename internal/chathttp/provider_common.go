@@ -509,7 +509,7 @@ func (h *Handler) executeToolCallsCommonWithSession(
 		var err error
 		if bound, ok := tool.(*connectedChatTool); ok {
 			var proposal *writeProposal
-			proposal, args, err = h.inspectConnectedCall(ag, bound, args)
+			proposal, args, err = h.inspectConnectedCall(baseCtx, ag, bound, args)
 			if err == nil && proposal != nil {
 				if waiting == nil {
 					waiting = &waitingWrites{}
