@@ -176,9 +176,8 @@ test('Create Group reviews, staffs, replays, renames, and reuses one empty Home'
 
   await music.locator('input').check();
   await creator.getByRole('button', { name: 'Continue →' }).click();
-  await expect(creator.locator('#workspaceGroupBlueprintRecap')).toContainText(
-    'Music Production Home'
-  );
+  // The type is the candidate's own (Music Production Base from 0.12.0).
+  await expect(creator.locator('#workspaceGroupBlueprintRecap')).toContainText(template.name);
   await expect(creator.locator('#folderNameInput')).toHaveValue(template.proposed_group_name);
   await creator.locator('#folderNameInput').fill(GROUP_NAME);
   await evidence(page, '02-music-home-details');
@@ -207,7 +206,7 @@ test('Create Group reviews, staffs, replays, renames, and reuses one empty Home'
   await creator.getByRole('button', { name: 'Review →' }).click();
   const summary = creator.locator('#workspaceReviewSummary');
   await expect(summary).toContainText(
-    `Template: Music Production Home · Plugin: music-project-management ${VERSION}`
+    `Template: ${template.name} · Plugin: music-project-management ${VERSION}`
   );
   await expect(summary).toContainText('No project or first work is started.');
   await expect(summary).toContainText('music-project-management');

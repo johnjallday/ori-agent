@@ -104,6 +104,15 @@ function manifestOf(root: string) {
   return JSON.parse(readFileSync(join(root, '.ori-plugin', 'plugin.json'), 'utf8'));
 }
 
+// Every stored copy of one workspace in the sandbox. The API leaves a
+// project's link and template provenance out; the stored copies carry them.
+function storedWorkspaces(id: string): any[] {
+  return (readdirSync(sandbox, { recursive: true }) as string[])
+    .filter(file => basename(file) === 'workspace.json' && !file.startsWith('plugin-'))
+    .map(file => JSON.parse(readFileSync(join(sandbox, file), 'utf8')))
+    .filter(document => document.id === id);
+}
+
 async function shot(page: Page, name: string) {
   mkdirSync(SHOTS, { recursive: true });
   await page.screenshot({ path: join(SHOTS, `${name}.png`), fullPage: true });
@@ -836,10 +845,7 @@ test('restart keeps the catalog, notes and lookups; detaching then stops them', 
   expect(sourceSnapshot()).toEqual(saved.sources);
 });
 
-test('an existing Home with a song upgrades through review, then offers the Studio', async ({
-  page,
-  request
-}) => {
+test('an existing Base with a linked song upgrades through review', async ({ page, request }) => {
   test.skip(!upgradePath || restartCheck, 'run with --music-upgrade-source');
   test.setTimeout(240_000);
   expect(basename(sandbox)).toMatch(/^ori-reaper-demo\./);
@@ -847,19 +853,44 @@ test('an existing Home with a song upgrades through review, then offers the Stud
   const before = manifestOf(musicPath).version;
   const after = manifestOf(upgradePath).version;
   expect(after).not.toBe(before);
+  // An older release without the Studio (before Music 0.4.0) gains it here.
+  // A pair whose older release already allows it checks what such a release
+  // changes instead: the type's words reach the Base and its linked song, and
+  // the Base, the song, their folders and agents stay as they were (#1032).
+  const homeOf = (root: string) => manifestOf(root).assistant_program_homes[0];
+  const olderHasStudio = (homeOf(musicPath).allowed_project_attachments || []).some(
+    (attachment: { workspace_kind?: string }) => attachment.workspace_kind === 'resource'
+  );
+  const oldType = String(homeOf(musicPath).station_name);
+  const newType = String(homeOf(upgradePath).station_name);
+  const homeName = 'My Studio';
   await json(await request.post('/api/onboarding/skip', { headers: HEADERS }));
   saved.sources = sourceSnapshot();
 
-  // The older Home has no resource attachment: no card, nothing to set up.
-  await createHome(request, 'Existing Home');
+  await createHome(request, homeName);
   await createSong(page, request, 'Existing Song');
   const song = await json(await request.get(`/api/workspaces/${saved.songID}`));
-  const summaryBefore = await json(
-    await request.get(`/api/workspaces/${saved.homeID}/assistant-program/resource-workspaces`)
-  );
-  expect(summaryBefore.resource_workspaces || []).toHaveLength(0);
-  await page.goto(`/workspaces/${saved.homeSlug}/assistant`);
-  await expect(page.locator('#homeResourceWorkspaces')).toBeHidden();
+  const foldersBefore = (await json(await request.get('/api/workspaces'))).folders;
+  if (!olderHasStudio) {
+    // The older Home has no resource attachment: no card, nothing to set up.
+    const summaryBefore = await json(
+      await request.get(`/api/workspaces/${saved.homeID}/assistant-program/resource-workspaces`)
+    );
+    expect(summaryBefore.resource_workspaces || []).toHaveLength(0);
+    await page.goto(`/workspaces/${saved.homeSlug}/assistant`);
+    await expect(page.locator('#homeResourceWorkspaces')).toBeHidden();
+  } else {
+    // The song is linked by the real flow, pinned to the installed release.
+    const stored = storedWorkspaces(saved.songID);
+    expect(stored.length).toBeGreaterThan(0);
+    for (const copy of stored) {
+      expect(copy.assistant_project_link?.home_provider?.plugin_version).toBe(before);
+      expect(copy.template_provenance?.group_requirement?.home_provider?.plugin_version).toBe(
+        before
+      );
+      expect(copy.template_provenance?.assistant_program?.station_name).toBe(oldType);
+    }
+  }
 
   // A developer replaces the installed export with the candidate in place.
   for (const entry of readdirSync(musicPath)) rmSync(join(musicPath, entry), { recursive: true });
@@ -876,7 +907,15 @@ test('an existing Home with a song upgrades through review, then offers the Stud
   await expect(heading).toHaveText(`Update music-project-management to ${after}?`, {
     timeout: 30_000
   });
-  await expect(dialog).toContainText('REAPER Studio');
+  if (olderHasStudio) {
+    if (oldType !== newType) {
+      await expect(dialog).toContainText(`Workspace type: ${oldType} → ${newType}`);
+      await expect(dialog).toContainText('Workspace names and folders stay the same.');
+    }
+    await expect(dialog).toContainText(`${homeName}: 1 linked project (Existing Song)`);
+  } else {
+    await expect(dialog).toContainText('REAPER Studio');
+  }
   await dialog.screenshot({ path: join(SHOTS, '01-upgrade-review.png') });
   await dialog.getByRole('button', { name: 'Confirm update' }).click();
   await expect(heading).toHaveText(`music-project-management is updated to ${after}`, {
@@ -892,6 +931,50 @@ test('an existing Home with a song upgrades through review, then offers the Stud
   expect(songAfter.agent_instances.map((agent: any) => agent.name)).toEqual(
     song.agent_instances.map((agent: any) => agent.name)
   );
+  if (olderHasStudio) {
+    // Nothing was renamed or moved; the Base and the song read the new words
+    // and pin the new release; a second review finds nothing to do.
+    const foldersAfter = (await json(await request.get('/api/workspaces'))).folders;
+    const place = (rows: any[], id: string) => {
+      const row = rows.find((candidate: { id: string }) => candidate.id === id);
+      return { name: row?.name, folder_slug: row?.folder_slug };
+    };
+    for (const id of [saved.homeID, saved.songID]) {
+      expect(place(foldersAfter, id)).toEqual(place(foldersBefore, id));
+    }
+    expect(place(foldersAfter, saved.homeID).name).toBe(homeName);
+    const program = await json(
+      await request.get(`/api/workspaces/${saved.homeID}/assistant-program`)
+    );
+    expect(program.declaration.station_name).toBe(newType);
+    expect(program.declaration.hire_title).toBe(homeOf(upgradePath).hire_title);
+    expect(JSON.stringify(program.projects || [])).toContain(saved.songID);
+    const stored = storedWorkspaces(saved.songID);
+    expect(stored.length).toBeGreaterThan(0);
+    for (const copy of stored) {
+      expect(copy.name).toBe('Existing Song');
+      expect(copy.assistant_project_link?.home_provider?.plugin_version).toBe(after);
+      expect(copy.template_provenance?.group_requirement?.home_provider?.plugin_version).toBe(
+        after
+      );
+      expect(copy.template_provenance?.assistant_program?.station_name).toBe(newType);
+      expect(copy.template_provenance?.assistant_program?.hire_title).toBe(
+        homeOf(upgradePath).hire_title
+      );
+    }
+    const again = await request.post(
+      `/api/workspaces/${saved.homeID}/assistant-program/provider-upgrade/review`,
+      { data: {}, headers: HEADERS }
+    );
+    expect(again.status()).toBe(409);
+    expect((await again.json()).code).toBe('home_upgrade_current');
+    await page.goto(`/workspaces/${place(foldersAfter, saved.songID).folder_slug}`);
+    await page.screenshot({ path: join(SHOTS, '02-linked-song-after-upgrade.png') });
+    await page.goto(`/workspaces/${saved.homeSlug}/assistant`);
+    await page.screenshot({ path: join(SHOTS, '03-base-after-upgrade.png') });
+    expect(sourceSnapshot()).toEqual(saved.sources);
+    return;
+  }
   await page.goto(`/workspaces/${saved.homeSlug}/assistant`);
   const card = page.locator('#homeResourceWorkspaces');
   await expect(card.getByRole('link', { name: 'Set up REAPER Studio' })).toBeVisible();
