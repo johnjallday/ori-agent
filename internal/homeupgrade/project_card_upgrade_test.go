@@ -139,7 +139,7 @@ func TestAcceptedHomeChangeRecordsAddedWords(t *testing.T) {
 	current := projecttemplates.AssistantProgramHome{ID: "home", Roles: []projecttemplates.AssistantProgramHomeRole{{ID: "r", SystemPrompt: "a"}}}
 	next := projecttemplates.CloneAssistantProgramHome(current)
 	next.ProjectCard = songCardWords()
-	change, err := projecttemplates.AcceptedHomeChange(current, next)
+	change, err := projecttemplates.AcceptedHomeChange(current, next, false)
 	if err != nil || !change.AddsProjectCard || change.ProjectCardNoun != "Song" || change.ProjectCardNounPlural != "Songs" {
 		t.Fatalf("change = %+v %v", change, err)
 	}

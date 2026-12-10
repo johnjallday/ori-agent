@@ -67,7 +67,7 @@ func TestHomeCreationDefaultIsOnlyAnAdditiveUpgrade(t *testing.T) {
 			if tc.station != "" {
 				next.StationName = tc.station
 			}
-			if _, err := projecttemplates.AcceptedHomeChange(old, next); !errors.Is(err, projecttemplates.ErrHomeUpgradeNotGuidanceOnly) {
+			if _, err := projecttemplates.AcceptedHomeChange(old, next, false); !errors.Is(err, projecttemplates.ErrHomeUpgradeNotGuidanceOnly) {
 				t.Fatal("non-additive change accepted")
 			}
 		})

@@ -229,6 +229,88 @@ func TestQuestRunsDoNotRequireOrCreateAnAssistantAcceptance(t *testing.T) {
 	}
 }
 
+// #1032: a plugin release that changes only a step's words, at the same quest
+// id, schema and version (REAPER 0.14.1's staffing step says "Music
+// Production Base"), keeps a setup already in progress: same root, same
+// stored step states, compatible declaration, and the new words on screen.
+func TestQuestProgressSurvivesASameVersionStepWordingUpdate(t *testing.T) {
+	ctx := context.Background()
+	_, store := openTestStore(t)
+	service, err := NewService(store, &relationshipStub{state: acceptedRelationship()}, readerRegistryStub(t, defaultCanonicalReads(), nil, nil, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	plugins := &questPlugins{items: []plugin.InstalledPlugin{questPluginFixture(t)}}
+	service.SetQuestCatalog(standardQuestCatalog(plugins))
+	scoped, err := service.ForQuest(ctx, "local", reaperQuestKey.PluginID, reaperQuestKey.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := scoped.Read(ctx, "local", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := scoped.Open(ctx, "local", root.RunID, PresentationMutation{IfRevision: root.StateRevision, IdempotencyKey: "quest-open"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := func() (states string, version int) {
+		t.Helper()
+		if err := store.db.QueryRowContext(ctx, `SELECT step_states_json, declaration_version FROM setup_journey_run WHERE id = ?`, root.RunID).Scan(&states, &version); err != nil {
+			t.Fatal(err)
+		}
+		return states, version
+	}
+	statesBefore, versionBefore := stored()
+
+	const words = "Add the project-local REAPER Assistant. Music Production Base roles are staffed separately by Music Project Management."
+	updated := questPluginFixture(t)
+	updated.Version = "0.6.1"
+	quest := updated.WorkspaceSurfaces.SetupQuests[0]
+	quest.Steps = append([]specialist.SetupJourneyStep(nil), quest.Steps...)
+	staffing := -1
+	for index := range quest.Steps {
+		if quest.Steps[index].ID == "staffing" {
+			staffing = index
+			quest.Steps[index].Description = words
+		}
+	}
+	if staffing < 0 {
+		t.Fatal("fixture has no staffing step")
+	}
+	updated.WorkspaceSurfaces.SetupQuests = []plugin.SetupQuest{quest}
+	plugins.items = []plugin.InstalledPlugin{updated}
+
+	rescoped, err := service.ForQuest(ctx, "local", reaperQuestKey.PluginID, reaperQuestKey.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := rescoped.Read(ctx, "local", root.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.RunID != root.RunID || after.DeclarationIncompatible || after.Dismissed != before.Dismissed ||
+		after.Lifecycle != before.Lifecycle || len(after.Steps) != len(before.Steps) {
+		t.Fatalf("progress did not carry over: before=%#v after=%#v", before, after)
+	}
+	for index := range before.Steps {
+		was, now := before.Steps[index], after.Steps[index]
+		if was.ID != now.ID || was.Kind != now.Kind || was.Status != now.Status || was.ReasonCode != now.ReasonCode {
+			t.Fatalf("step %d changed: %#v -> %#v", index, was, now)
+		}
+	}
+	if after.Steps[staffing].Description != words || before.Steps[staffing].Description == words {
+		t.Fatalf("staffing words = %q, want the new release's", after.Steps[staffing].Description)
+	}
+	if statesAfter, versionAfter := stored(); statesAfter != statesBefore || versionAfter != versionBefore {
+		t.Fatalf("stored progress rewritten: %q v%d -> %q v%d", statesBefore, versionBefore, statesAfter, versionAfter)
+	}
+	var count int
+	if err := store.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM setup_journey_run").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("roots = %d err=%v", count, err)
+	}
+}
+
 // FR 17: a root saved under the retired assistant-slug identity is never
 // adopted by the plugin quest; the plugin quest starts its own root.
 func TestQuestNeverAdoptsRetiredAssistantOwnedRoots(t *testing.T) {

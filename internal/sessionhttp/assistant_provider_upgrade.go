@@ -82,16 +82,17 @@ type providerUpgradeHomeView struct {
 }
 
 type providerUpgradeReviewView struct {
-	Token        string                    `json:"token"`
-	ExpiresAt    time.Time                 `json:"expires_at"`
-	PluginID     string                    `json:"plugin_id"`
-	FromVersion  string                    `json:"from_version"`
-	ToVersion    string                    `json:"to_version"`
-	Roles        []providerUpgradeRoleView `json:"roles"`
-	Homes        []providerUpgradeHomeView `json:"homes"`
-	TrashedHomes int                       `json:"trashed_homes,omitempty"`
-	Skills       []string                  `json:"skills"`
-	Warnings     []string                  `json:"warnings,omitempty"`
+	Token        string                                   `json:"token"`
+	ExpiresAt    time.Time                                `json:"expires_at"`
+	PluginID     string                                   `json:"plugin_id"`
+	FromVersion  string                                   `json:"from_version"`
+	ToVersion    string                                   `json:"to_version"`
+	Roles        []providerUpgradeRoleView                `json:"roles"`
+	Homes        []providerUpgradeHomeView                `json:"homes"`
+	TrashedHomes int                                      `json:"trashed_homes,omitempty"`
+	Skills       []string                                 `json:"skills"`
+	Warnings     []string                                 `json:"warnings,omitempty"`
+	DisplayWords []projecttemplates.HomeDisplayWordChange `json:"display_words,omitempty"`
 	// Additions are what the newer release adds to each Home besides guidance,
 	// one plain sentence each.
 	Additions []string `json:"additions,omitempty"`
@@ -100,6 +101,10 @@ type providerUpgradeReviewView struct {
 	// dashboards PRD 39), and the columns it adds to the Files tab. It is the
 	// same disclosure the install prompt shows.
 	Dashboard *plugin.DashboardDisclosure `json:"dashboard,omitempty"`
+	// DashboardPageChange says what the release does to that tab: added,
+	// changed, removed, or empty when the installed release already has the
+	// same tab, so the review never says a tab is added that is already there.
+	DashboardPageChange string `json:"dashboard_page_change,omitempty"`
 }
 
 // providerUpgradeDashboardAdditions are the review's lines for a release that
@@ -370,9 +375,10 @@ func (h *Handler) respondProviderUpgradeReview(w http.ResponseWriter, r *http.Re
 		FromVersion: plan.FromVersion, ToVersion: plan.ToVersion, TrashedHomes: plan.TrashedHomes,
 		Roles: []providerUpgradeRoleView{}, Homes: make([]providerUpgradeHomeView, 0, len(plan.Homes)),
 		Skills: append([]string{}, review.Trust.Skills...), Warnings: review.Trust.Warnings,
-		Dashboard: review.Trust.Dashboard,
+		Dashboard: review.Trust.Dashboard, DashboardPageChange: plan.DashboardPageChange,
 	}
 	for _, program := range plan.Programs {
+		view.DisplayWords = append(view.DisplayWords, program.DisplayWords...)
 		for _, change := range program.RolePrompts {
 			view.Roles = append(view.Roles, providerUpgradeRoleView{RoleID: change.RoleID, Label: change.Label, Old: change.Old, New: change.New})
 		}

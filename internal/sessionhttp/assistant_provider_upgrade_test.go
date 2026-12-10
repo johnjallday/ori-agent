@@ -126,11 +126,27 @@ func TestAssistantProviderUpgradeHTTP(t *testing.T) {
 	}
 	fake.review.Plan.Programs[0].AddsHomeProfile, fake.review.Plan.Programs[0].HomeProfileTitle = false, ""
 	fake.review.Plan.Programs[0].AddedDefaultHomeName = "New studio"
+	word := projecttemplates.HomeDisplayWordChange{Label: "Workspace type", Old: "Music Production Home", New: "Music Production Base"}
+	fake.review.Plan.Programs[0].DisplayWords = []projecttemplates.HomeDisplayWordChange{word}
 	rr = providerUpgradeRequest(t, handler.ReviewAssistantProviderUpgrade, http.MethodPost, station.ID, "/review", "{}")
 	if rr.Code != http.StatusOK || json.Unmarshal(rr.Body.Bytes(), &review) != nil || len(review.Additions) != 1 ||
-		review.Additions[0] != "Suggests “New studio” for new Bases. Existing names stay the same." {
+		review.Additions[0] != "Suggests “New studio” for new Bases. Existing names stay the same." ||
+		len(review.DisplayWords) != 1 || review.DisplayWords[0] != word {
 		t.Fatalf("creation default review = %d %s", rr.Code, rr.Body.String())
 	}
+	// The review says what the release does to its full-page tab, so a tab the
+	// installed release already has is never shown as added (#1032).
+	fake.review.Trust.Dashboard = &plugin.DashboardDisclosure{Label: "Songs"}
+	for _, kind := range []string{"", homeupgrade.DashboardChanged, homeupgrade.DashboardAdded} {
+		fake.review.Plan.DashboardPageChange = kind
+		rr = providerUpgradeRequest(t, handler.ReviewAssistantProviderUpgrade, http.MethodPost, station.ID, "/review", "{}")
+		review = providerUpgradeReviewView{}
+		if rr.Code != http.StatusOK || json.Unmarshal(rr.Body.Bytes(), &review) != nil || review.Dashboard == nil ||
+			review.DashboardPageChange != kind || (kind == "") == strings.Contains(rr.Body.String(), "dashboard_page_change") {
+			t.Fatalf("page change %q review = %d %s", kind, rr.Code, rr.Body.String())
+		}
+	}
+	fake.review.Trust.Dashboard, fake.review.Plan.DashboardPageChange = nil, ""
 	for title, want := range map[string]string{
 		"":         "Adds a profile card to this Base. Nothing is detected or read until you open it.",
 		"Our room": "Adds an Our room card to this Base. Nothing is detected or read until you open it.",

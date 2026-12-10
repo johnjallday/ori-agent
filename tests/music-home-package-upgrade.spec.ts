@@ -3,7 +3,13 @@ import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { confirmCreatorFinalAction } from './helpers/confirm-reviewed-creation';
 import { goToFiles } from './helpers/home-destination';
-import { hasSongsPage, songsButton, songsTab } from './helpers/music-home-songs';
+import {
+  hasSongsPage,
+  showSongsPage,
+  songsButton,
+  songsPage,
+  songsTab
+} from './helpers/music-home-songs';
 
 // Reviewed Home package upgrade (docs/architecture/independent-program-homes.md
 // §6.1) between two exact Music candidates. Run only through
@@ -149,7 +155,10 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
     addedFields.length > 0 ||
     addsPage ||
     changedPageLabel !== '';
-  expect(promptChanged || adds).toBeTruthy();
+  const oldType = homeDeclaration(PLUGIN_PATH).station_name;
+  const newType = homeDeclaration(UPGRADE_PATH).station_name;
+  const typeChanged = oldType !== newType;
+  expect(promptChanged || adds || typeChanged).toBeTruthy();
   await json(await request.post('/api/onboarding/skip'));
 
   // An ordinary staffed Music Home on the installed release.
@@ -168,9 +177,19 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   await creator.getByRole('button', { name: 'Continue →' }).click();
   await creator.locator('#folderNameInput').fill(HOME_NAME);
   await creator.getByRole('button', { name: 'Continue →' }).click();
-  await expect(creator.locator('.ws-role-row[data-role-id="portfolio_manager"]')).toContainText(
-    MANAGER_NAME
-  );
+  // Roles start undecided, so the manager is created by an explicit choice,
+  // with the harness's scripted model: the upgrade then has a staffed agent
+  // whose guidance it carries.
+  const manager = creator.locator('.ws-role-row[data-role-id="portfolio_manager"]');
+  await expect(manager).toHaveAttribute('data-state', 'empty');
+  await manager
+    .getByRole('button', { name: 'Create an agent for Music Portfolio Manager', exact: true })
+    .click();
+  await expect(page.locator('[data-agent-create-field="name"]')).toHaveValue(MANAGER_NAME);
+  await page.locator('[data-agent-create-field="model"]').selectOption('ori-synthetic-model');
+  await page.locator('#createAgentBtn').click();
+  await expect(manager).toHaveAttribute('data-state', 'filled');
+  await expect(manager).toContainText(MANAGER_NAME);
   await creator.getByRole('button', { name: 'Review →' }).click();
   await confirmCreatorFinalAction(page, { open: true });
   await page.waitForURL(url => /^\/workspaces\/[^/]+$/.test(url.pathname));
@@ -224,10 +243,15 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
   await expect(page.locator('#pluginUpdateModal')).toBeHidden();
   await expect(page.locator('.toast', { hasText: 'Open Home' })).toHaveCount(0);
   expect(new URL(page.url()).pathname).toBe('/plugins');
+  if (typeChanged) {
+    await expect(dialog).toContainText(`Workspace type: ${oldType} → ${newType}`);
+    await expect(dialog).toContainText('Workspace names and folders stay the same.');
+  }
   await evidence(page, '01-plugins-page-review');
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
   expect(await installedVersion(request)).toBe(VERSION);
+  expect((await json(await request.get(programURL))).declaration.station_name).toBe(oldType);
 
   // The Home's own link (older refusals and other surfaces still use it)
   // opens the same review of exactly the new release, and commits nothing.
@@ -316,7 +340,10 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
         }`
       );
     }
-    await expect(dialog).toContainText('adds what is listed below');
+    if (!typeChanged) await expect(dialog).toContainText('adds what is listed below');
+    await expect(dialog).not.toContainText('Only Base guidance changes');
+  } else if (typeChanged) {
+    await expect(dialog).toContainText(`Workspace type: ${oldType} → ${newType}`);
     await expect(dialog).not.toContainText('Only Base guidance changes');
   } else {
     await expect(dialog).toContainText('Only Base guidance changes');
@@ -425,7 +452,30 @@ test('a Home-pinned package is reviewed in place on Plugins and upgraded from it
     plugin_available: true,
     provider_upgrade: { installed_version: UPGRADE_VERSION, available: false }
   });
+  expect(program.declaration.station_name).toBe(newType);
   expect(program.declaration.roles[0].system_prompt).toBe(newPrompt);
+  if (typeChanged) {
+    // Every reviewed wording reached the Base; its own name did not move.
+    const next = homeDeclaration(UPGRADE_PATH);
+    expect(program.declaration).toMatchObject({
+      station_description: next.station_description,
+      hire_title: next.hire_title,
+      hire_description: next.hire_description,
+      disabled_message: next.disabled_message
+    });
+    const describe = (roles: { id: string; label: string; description: string }[]) =>
+      roles.map(role => [role.id, role.label, role.description]);
+    expect(describe(program.declaration.roles)).toEqual(describe(next.roles));
+    // The page Ori serves is the new release's, in its words.
+    if (packageManifest(UPGRADE_PATH).dashboard?.entry_asset) {
+      await page.goto(`/workspaces/${home.folder_slug}`);
+      await showSongsPage(page);
+      await expect(songsPage(page).locator('[data-status]')).toHaveText(
+        'This Base has no song list yet.'
+      );
+      await evidence(page, '07-songs-page-after-upgrade');
+    }
+  }
   const again = await request.post(`${programURL}/provider-upgrade/review`, { data: {} });
   expect(again.status()).toBe(409);
   expect((await again.json()).code).toBe('home_upgrade_current');

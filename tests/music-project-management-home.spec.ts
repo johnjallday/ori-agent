@@ -30,6 +30,11 @@ function candidateManifest(root: string): Record<string, any> {
   return JSON.parse(readFileSync(path.join(root, '.ori-plugin', 'plugin.json'), 'utf8'));
 }
 const MUSIC_VERSION = String(candidateManifest(MUSIC_PATH).version || '');
+// The type as the staged Music release names it (Music Production Base from
+// 0.12.0). HOME_NAME below is a workspace's own name and stays as it is.
+const MUSIC_TYPE = String(
+  candidateManifest(MUSIC_PATH).assistant_program_homes?.[0]?.station_name || ''
+);
 const REAPER_MANIFEST = candidateManifest(REAPER_PATH);
 const REAPER_VERSION = String(REAPER_MANIFEST.version || '');
 const SONG_ENTRY: Record<string, any> =
@@ -551,7 +556,7 @@ test('two REAPER projects share one independently staffed Home and one manager',
   await page.locator('[data-tree-new-group]').click();
   const creator = page.locator('#addFolderModal');
   const music = creator.locator('.workspace-group-template-option', {
-    hasText: 'Music Production Home'
+    hasText: MUSIC_TYPE
   });
   await expect(music).toContainText(`Plugin: music-project-management ${MUSIC_VERSION}`);
   await music.locator('input').check();

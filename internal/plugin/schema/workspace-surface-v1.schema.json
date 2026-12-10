@@ -46,7 +46,8 @@
           "plugin_dashboard_home_labels_v1",
           "plugin_dashboard_screens_v1",
           "plugin_dashboard_list_screen_v1",
-          "plugin_dashboard_home_fill_v1"
+          "plugin_dashboard_home_fill_v1",
+          "home_display_words_v1"
         ]
       }
     },

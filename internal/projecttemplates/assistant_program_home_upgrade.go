@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"slices"
 )
 
 // ErrHomeUpgradeNotGuidanceOnly refuses a newer Home declaration that changes
@@ -20,9 +21,18 @@ type HomeRolePromptChange struct {
 	New    string `json:"new"`
 }
 
+// HomeDisplayWordChange describes one reviewed wording change, not a
+// workspace rename. Label identifies the field or role for the review.
+type HomeDisplayWordChange struct {
+	Label string `json:"label"`
+	Old   string `json:"old"`
+	New   string `json:"new"`
+}
+
 // HomeUpgradeChange is what an accepted newer release of one Home declaration
 // changes for a Home that already exists.
 type HomeUpgradeChange struct {
+	DisplayWords []HomeDisplayWordChange
 	// AddedDefaultHomeName is shown in the review, never written to a workspace.
 	AddedDefaultHomeName string
 	// RolePrompts are the roles whose system prompt changed, in declaration order.
@@ -59,6 +69,7 @@ type HomeUpgradeChange struct {
 // AcceptedHomeChange compares two releases of one Home declaration and accepts
 // the following differences, alone or together:
 //
+//   - reviewed display wording, only when the release requires that host feature;
 //   - guidance only: role prompts changed (GuidanceOnlyHomeChange);
 //   - additive creation default: a suggestion for future groups, not a change
 //     to the station name or the name of any workspace;
@@ -83,8 +94,34 @@ type HomeUpgradeChange struct {
 // reads nothing until it is opened, words that only rename what is shown, a
 // field that stays empty until the owner fills it, and an allowance that
 // creates nothing until the owner sets the resource workspace up.
-func AcceptedHomeChange(current, next AssistantProgramHome) (HomeUpgradeChange, error) {
+func AcceptedHomeChange(current, next AssistantProgramHome, allowDisplayWords bool) (HomeUpgradeChange, error) {
 	change := HomeUpgradeChange{}
+	if allowDisplayWords {
+		// Record each difference and restore just that field on the comparison
+		// copy. All other fields, including role IDs and order, still have to
+		// pass the original comparison below.
+		review := func(label, old string, proposed *string) {
+			if old != *proposed {
+				change.DisplayWords = append(change.DisplayWords, HomeDisplayWordChange{Label: label, Old: old, New: *proposed})
+				*proposed = old
+			}
+		}
+		review("Workspace type", current.StationName, &next.StationName)
+		review("Type description", current.StationDescription, &next.StationDescription)
+		review("Hiring title", current.HireTitle, &next.HireTitle)
+		review("Hiring description", current.HireDescription, &next.HireDescription)
+		review("Unavailable message", current.DisabledMessage, &next.DisabledMessage)
+		if len(current.Roles) != len(next.Roles) {
+			return HomeUpgradeChange{}, ErrHomeUpgradeNotGuidanceOnly
+		}
+		next.Roles = slices.Clone(next.Roles)
+		for i, role := range current.Roles {
+			if role.ID != next.Roles[i].ID {
+				return HomeUpgradeChange{}, ErrHomeUpgradeNotGuidanceOnly
+			}
+			review(role.Label+" description", role.Description, &next.Roles[i].Description)
+		}
+	}
 	if current.ProjectCard != nil && next.ProjectCard != nil {
 		if appended := appendedProjectCardFields(current.ProjectCard, next.ProjectCard); len(appended) > 0 {
 			change.AddedProjectCardFields = appended

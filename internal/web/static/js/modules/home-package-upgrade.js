@@ -100,6 +100,7 @@ export function providerUpgradeSummary(review) {
     subject = `${homes.length} Bases and their linked projects move together`;
   }
   const moves = `${subject} from ${text(review?.from_version)} to ${text(review?.to_version)}.`;
+  if (review?.display_words?.length) return `${moves} Workspace names and folders stay the same.`;
   if (!providerUpgradeAdditions(review).length) return `${moves} Only Base guidance changes.`;
   const guidance = Array.isArray(review?.roles) && review.roles.length > 0;
   return guidance
@@ -110,7 +111,7 @@ export function providerUpgradeSummary(review) {
 // providerUpgradeGuidanceNote says why no role prompt is shown. A release
 // that adds something else is not described as a skill text change.
 export function providerUpgradeGuidanceNote(review) {
-  return providerUpgradeAdditions(review).length
+  return review?.display_words?.length || providerUpgradeAdditions(review).length
     ? 'Role prompts are unchanged.'
     : 'Role prompts are unchanged; only packaged skill text changes.';
 }
@@ -226,6 +227,20 @@ function element(doc, tag, { className = '', text: content = null, attributes = 
 
 // upgradeDashboard reads the review's plugin dashboard disclosure (the server
 // sends the trust report's Go field names) into a label and plain lines.
+// upgradeDashboardHeading says what the release does to its full-page tab,
+// from the server's change kind. A tab the installed release already has,
+// unchanged, is kept, not added; what it reads is still listed in full.
+export function upgradeDashboardHeading(review, label) {
+  switch (text(review?.dashboard_page_change)) {
+    case 'added':
+      return `Adds a full-page tab: “${label}”`;
+    case 'changed':
+      return `Changes its full-page tab: “${label}”`;
+    default:
+      return `Keeps its full-page tab: “${label}”`;
+  }
+}
+
 export function upgradeDashboard(review) {
   const raw = review?.dashboard;
   const label = text(raw?.Label ?? raw?.label).trim();
@@ -315,6 +330,12 @@ export function renderUpgradeReview(review, doc = globalThis.document) {
     .filter(Boolean);
   if (warnings.length) section('Before you confirm', list(warnings));
 
+  if (review?.display_words?.length) {
+    const lines = review.display_words.map(
+      change => `${change.label}: ${change.old || '(none)'} → ${change.new || '(none)'}`
+    );
+    section('Wording changes', list(lines));
+  }
   // What the newer release adds besides guidance, in the server's words.
   const additions = providerUpgradeAdditions(review);
   if (additions.length) section('What this release adds', list(additions));
@@ -325,7 +346,7 @@ export function renderUpgradeReview(review, doc = globalThis.document) {
   if (dashboard) {
     section(
       'Full-page tab',
-      element(doc, 'p', { text: `Adds a full-page tab: “${dashboard.label}”` }),
+      element(doc, 'p', { text: upgradeDashboardHeading(review, dashboard.label) }),
       element(doc, 'p', {
         text: dashboard.reads.length
           ? 'Reads from the workspace it is opened in'

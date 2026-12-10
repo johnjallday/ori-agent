@@ -42,15 +42,24 @@ type HomeRolePromptChange struct {
 	New string `json:"new"`
 }
 
+// ReviewedHomeDeclarations are the two exact durable declaration projections
+// of a validated display-word upgrade. They are not workspace names or
+// creation provenance. Retain both so recovery needs neither release's files.
+type ReviewedHomeDeclarations struct {
+	Before *AssistantProgramDeclaration `json:"before"`
+	After  *AssistantProgramDeclaration `json:"after"`
+}
+
 // HomeProviderUpgrade describes one package upgrade: the exact evidence a
 // Home is moved from and to, and the role prompts that change with it. Roles
 // not named in RolePrompts keep their prompt.
 type HomeProviderUpgrade struct {
-	OperationID string
-	From        AssistantProgramHomeOwner
-	To          AssistantProgramHomeOwner
-	RolePrompts map[string]HomeRolePromptChange
-	UpgradedAt  time.Time
+	OperationID          string
+	From                 AssistantProgramHomeOwner
+	To                   AssistantProgramHomeOwner
+	RolePrompts          map[string]HomeRolePromptChange
+	UpgradedAt           time.Time
+	ReviewedDeclarations *ReviewedHomeDeclarations
 	// ProjectCardWords is the words snapshot an upgrade that adds a
 	// `project_card` section writes with the pin (PRD #792 FR9, FR10); nil
 	// leaves the Home's snapshot as it is.
@@ -78,6 +87,12 @@ func (u HomeProviderUpgrade) valid() bool {
 func (u HomeProviderUpgrade) Declarations(current *AssistantProgramDeclaration) (before, after *AssistantProgramDeclaration, ok bool) {
 	if current == nil {
 		return nil, nil, false
+	}
+	if pair := u.ReviewedDeclarations; pair != nil {
+		if pair.Before == nil || pair.After == nil || (!sameDeclaration(current, pair.Before) && !sameDeclaration(current, pair.After)) {
+			return nil, nil, false
+		}
+		return CloneAssistantProgramDeclaration(pair.Before), CloneAssistantProgramDeclaration(pair.After), true
 	}
 	before, after = CloneAssistantProgramDeclaration(current), CloneAssistantProgramDeclaration(current)
 	onOld, onNew := true, true
@@ -164,6 +179,27 @@ func (u HomeProviderUpgrade) RebindProject(child *Workspace, homeID string, home
 	if !ok {
 		return false, ErrHomeProviderPinUnexpected
 	}
+	provenance := child.GetTemplateProvenance()
+	if u.ReviewedDeclarations != nil {
+		// The project link, pin and declaration move in one fenced write.
+		// An interrupt between the Base and project is fine; disagreement
+		// within the project is not consent to choose one side for it.
+		if link.HomeProvider == nil {
+			return false, ErrHomeProviderPinUnexpected
+		}
+		if provenance != nil {
+			if snap := provenance.GroupRequirement; snap != nil && (snap.HomeProvider == nil || *snap.HomeProvider != *link.HomeProvider) {
+				return false, ErrHomeProviderPinUnexpected
+			}
+			expected := before
+			if *link.HomeProvider == u.To {
+				expected = after
+			}
+			if !sameDeclaration(provenance.AssistantProgram, expected) {
+				return false, ErrHomeProviderPinUnexpected
+			}
+		}
+	}
 	changed := false
 	move := func(pin **AssistantProgramHomeOwner) error {
 		if *pin == nil {
@@ -184,7 +220,6 @@ func (u HomeProviderUpgrade) RebindProject(child *Workspace, homeID string, home
 	if err := move(&link.HomeProvider); err != nil {
 		return false, err
 	}
-	provenance := child.GetTemplateProvenance()
 	if provenance != nil {
 		if provenance.GroupRequirement != nil {
 			if home := strings.TrimSpace(provenance.GroupRequirement.HomeWorkspaceID); home != "" && home != homeID {

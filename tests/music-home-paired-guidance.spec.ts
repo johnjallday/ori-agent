@@ -110,7 +110,7 @@ test('paired candidates preserve order and create only the declared local projec
   await page.locator('[data-tree-new-group]').click();
   const group = page.locator('#addFolderModal');
   const musicOption = group.locator('.workspace-group-template-option', {
-    hasText: 'Music Production Home'
+    hasText: music.assistant_program_homes[0].station_name
   });
   await musicOption.locator('input').check();
   await group.getByRole('button', { name: 'Continue →' }).click();
