@@ -44,6 +44,7 @@ func (h *Handler) inspectConnectedCall(ctx context.Context, ag *resolvedChatAgen
 	tool := t.Definition().Name
 	label := t.runtime
 	var binding *workspace.MCPBinding
+	var locations []string
 	if scoped {
 		if wsID != ag.route.WorkspaceID || h.workspaceStore == nil {
 			return nil, "", errors.New("connection is not available in this workspace")
@@ -53,17 +54,31 @@ func (h *Handler) inspectConnectedCall(ctx context.Context, ag *resolvedChatAgen
 			return nil, "", err
 		}
 		label = server
-		if b, ok := ws.GetMCPBinding(id); ok {
+		if b, ok := ws.ChatMCPBinding(id); ok {
 			if !b.Enabled || b.ServerName != server || !b.ToolAllowed(tool) {
 				return nil, "", errors.New("connection or tool is no longer enabled")
 			}
 			binding = b
+			if b.ManagedFiles && h.fileStore != nil && b.ServerName == "filesystem" {
+				if fs, ok := t.Tool.(interface{ StandardFilesystem() bool }); ok && fs.StandardFilesystem() {
+					if own, err := h.fileStore.GetFolderPath(wsID); err == nil {
+						var direct bool
+						direct, locations = ws.ChatFileWriteScope(*b, own, tool, args)
+						if direct {
+							return nil, args, nil
+						}
+					}
+				}
+			}
 			if b.Alias != "" {
 				label = b.Alias
 			}
 		}
 	}
-	direct, mark := classifyChatTool(ctx, binding, t.Tool)
+	var direct, mark bool
+	if binding == nil || !binding.ManagedFiles || !workspace.ChatFilesystemWrite(tool) {
+		direct, mark = classifyChatTool(ctx, binding, t.Tool)
+	}
 	if direct {
 		return nil, args, nil
 	}
@@ -71,7 +86,7 @@ func (h *Handler) inspectConnectedCall(ctx context.Context, ag *resolvedChatAgen
 	if mark {
 		choice = uuid.NewString()
 	}
-	return &writeProposal{runtime: t.runtime, call: session.WriteCardCall{Connection: label, Tool: tool, Arguments: args, State: "Waiting", ReadChoice: choice}}, args, nil
+	return &writeProposal{runtime: t.runtime, call: session.WriteCardCall{Connection: label, Tool: tool, Arguments: args, State: "Waiting", ReadChoice: choice, Locations: locations}}, args, nil
 }
 
 type writeInbox struct {

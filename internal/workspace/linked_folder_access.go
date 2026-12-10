@@ -231,7 +231,7 @@ func (w *Workspace) grantLinkedFolder(conn linkedFolderConnection, dir Directory
 	}
 	tools := append(append([]string(nil), workspaceFilesReadTools...), workspaceFilesWriteTools...)
 	binding := MCPBinding{
-		ID: uuid.NewString(), ServerName: "filesystem", Alias: WorkspaceFilesBindingAlias, Enabled: true,
+		ID: uuid.NewString(), ServerName: "filesystem", Alias: WorkspaceFilesBindingAlias, ManagedFiles: true, Enabled: true,
 		AllowedTools: tools, CreatedAt: time.Now(), UpdatedAt: time.Now(),
 	}
 	if len(conn.carried) > 0 {

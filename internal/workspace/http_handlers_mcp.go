@@ -233,6 +233,9 @@ func (h *HTTPHandler) UpdateMCPBinding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.ServerName != nil || req.Config != nil || req.RuntimeKind != nil || req.Scope != nil {
+		binding.ManagedFiles = false
+	}
 	if req.ServerName != nil {
 		binding.ServerName = *req.ServerName
 	}

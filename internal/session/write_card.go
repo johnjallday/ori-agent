@@ -23,12 +23,13 @@ type WriteCard struct {
 }
 
 type WriteCardCall struct {
-	Connection string `json:"connection"`
-	Tool       string `json:"tool"`
-	Arguments  string `json:"arguments"`
-	State      string `json:"state"`
-	Error      string `json:"error,omitempty"`
-	ReadChoice string `json:"read_choice,omitempty"`
+	Connection string   `json:"connection"`
+	Tool       string   `json:"tool"`
+	Arguments  string   `json:"arguments"`
+	State      string   `json:"state"`
+	Error      string   `json:"error,omitempty"`
+	ReadChoice string   `json:"read_choice,omitempty"`
+	Locations  []string `json:"locations,omitempty"`
 }
 
 // Tie unfinished receipts to this process, so history reads after a restart

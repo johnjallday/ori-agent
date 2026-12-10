@@ -86,12 +86,30 @@ func (a *Adapter) CurrentReadHints(ctx context.Context) (read, destructive bool,
 	return false, false, fmt.Errorf("tool no longer listed")
 }
 
+// StandardFilesystem reports the actual executable configuration, rather
+// than trusting a logical template name that a person can reconfigure.
+func (a *Adapter) StandardFilesystem() bool {
+	c := a.server.GetConfig()
+	if NormalizedTransport(c) != TransportStdio || c.Command != "npx" || len(c.Env) != 0 || len(c.Args) < 3 || c.Args[0] != "-y" || c.Args[1] != "@modelcontextprotocol/server-filesystem" {
+		return false
+	}
+	for _, arg := range c.Args[2:] {
+		if !filepath.IsAbs(arg) {
+			return false
+		}
+	}
+	return true
+}
+
 // PrepareArguments exposes the exact normalized values used by Call so chat
 // can display them before dispatch (including expanded filesystem paths).
 func (a *Adapter) PrepareArguments(args string) (string, error) {
 	arguments, err := a.arguments(args)
 	if err != nil {
 		return "", err
+	}
+	if (a.tool.Name == "edit_file" || a.tool.Name == "append_file") && a.StandardFilesystem() {
+		arguments = normalizeFilesystemArguments("write_file", arguments, a.server.GetConfig())
 	}
 	data, err := json.Marshal(arguments)
 	return string(data), err

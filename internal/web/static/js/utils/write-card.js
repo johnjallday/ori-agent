@@ -74,6 +74,7 @@
         const pre = add(item, 'pre', call.arguments);
         pre.style.whiteSpace = 'pre-wrap';
         pre.style.overflowWrap = 'anywhere';
+        for (const path of call.locations || []) add(item, 'p', `Location: ${path}`);
         if (call.error || call.state !== 'Waiting')
           add(item, 'p', [call.state, call.error].filter(Boolean).join(': '));
         if (
