@@ -226,7 +226,11 @@ function firstDownloadsAction(views, workspaceId, answers, more = 0) {
 }
 
 export function quietDownloadsNextAction(views, workspaceId, answers) {
-  return firstDownloadsAction(views.filter(view => !waits(view)), workspaceId, answers);
+  return firstDownloadsAction(
+    views.filter(view => !waits(view)),
+    workspaceId,
+    answers
+  );
 }
 
 /** The Next action strip's entry for the current linked look, or null. */
