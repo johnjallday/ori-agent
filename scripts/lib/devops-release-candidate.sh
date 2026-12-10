@@ -117,7 +117,6 @@ rc_installer_asset() {
   local version="${1#v}"
   case "$(rc_platform)" in
     Darwin:arm64) printf 'OriAgent-%s-arm64.dmg' "$version" ;;
-    Darwin:x86_64) printf 'OriAgent-%s-amd64.dmg' "$version" ;;
   esac
 }
 
@@ -127,7 +126,7 @@ rc_kit_dir() {
 }
 
 # One read returns publication state, the release page, and GitHub's own
-# SHA-256 digest per asset. checksums.txt omits the DMGs and the MSI.
+# SHA-256 digest per asset, independent of the attached checksum file.
 load_rc_release() {
   local tag="$1" installer="$2" output name digest
 
@@ -218,7 +217,7 @@ test_rc_action() {
     printf '  Installer  %s\n' "$kit/$installer"
     printf '  SHA-256    %s (matches GitHub)\n' "$actual"
   else
-    printf '  Installer  download yours from the release page (only macOS DMGs are fetched here)\n'
+    printf '  Installer  current installers are for Apple Silicon Macs only; test card downloaded\n'
   fi
   printf '  Test card  %s\n' "$kit/$report"
   printf '  Protocol   %s\n' "$repo_root/docs/RC_TEST_PROTOCOL.md"

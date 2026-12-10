@@ -912,7 +912,16 @@ class EntryPointTests(unittest.TestCase):
         self.assertIn("await-ci --candidate", wait_job)
         self.assertIn("needs: await-ci", auto)
         self.assertIn("needs: [verify, smoke]", release)
-        self.assertIn("draft: true", (ROOT / ".goreleaser.yaml").read_text())
+        self.assertIn('gh release create "$TAG" --verify-tag --draft', release)
+        self.assertIn('--notes-start-tag "$PREVIOUS_TAG"', release)
+        self.assertIn('gh release upload "$TAG" "$dmg" checksums.txt', release)
+        config = (ROOT / ".goreleaser.yaml").read_text()
+        self.assertEqual(config.count('goos: [darwin]'), 3)
+        self.assertEqual(config.count('goarch: [arm64]'), 3)
+        for retired in ('amd64', 'linux', 'windows', 'nfpms:'):
+            self.assertNotIn(retired, config)
+        self.assertNotIn('build-msi', release)
+        self.assertNotIn('goreleaser release', release)
         self.assertNotIn("softprops/action-gh-release", release)
         self.assertNotIn("continue-on-error", smoke)
         self.assertNotIn("--snapshot", smoke)
@@ -926,11 +935,11 @@ class EntryPointTests(unittest.TestCase):
         fetch, platforms = smoke.split("\n  test-macos:", 1)
         self.assertIn(grant, fetch)
         self.assertNotIn("github.token", platforms)
-        self.assertEqual(platforms.count("actions/download-artifact"), 4)
-        self.assertIn("macos-15-intel", smoke)
-        self.assertIn("macos-15", smoke)
+        self.assertEqual(platforms.count("actions/download-artifact"), 1)
+        self.assertNotIn('amd64', smoke)
+        self.assertIn('runs-on: macos-15\n', smoke)
+        self.assertIn('OriAgent-${RELEASE_TAG#v}-arm64.dmg', smoke)
         self.assertIn("head_branch", (ROOT / "scripts/release-candidate.py").read_text())
-        self.assertIn("$ProductVersion", (ROOT / "build/windows/create-msi.ps1").read_text())
 
     def test_macos_signing_workflow_contracts(self):
         workflows = ROOT / ".github/workflows"
@@ -951,7 +960,7 @@ class EntryPointTests(unittest.TestCase):
         self.assertIn("on:\n  push:\n    tags:\n", triggers)
         self.assertNotIn("pull_request", triggers)
         self.assertNotIn("workflow_dispatch", triggers)
-        dmg_job = release.split("\n  build-dmg:", 1)[1].split("\n  build-msi:", 1)[0]
+        dmg_job = release.split("\n  build-dmg:", 1)[1].split("\n  smoke:", 1)[0]
         self.assertIn("\n    environment: macos-signing\n", dmg_job)
         self.assertGreater(len(signing_secret.findall(dmg_job)), 0)
         self.assertEqual(len(signing_secret.findall(release)), len(signing_secret.findall(dmg_job)))
@@ -960,19 +969,17 @@ class EntryPointTests(unittest.TestCase):
         for secret in ("MACOS_SIGNING_P12_BASE64", "MACOS_SIGNING_P12_PASSWORD"):
             self.assertIn(f"vars.MACOS_SIGNING_IDENTITY != '' && secrets.{secret} || ''", dmg_job)
         # A failed DMG fails the job; nothing turns it into a warning. The upload
-        # comes after the build, the cleanup and the both-architectures check.
+        # comes after the build, cleanup, exact filename and checksum checks.
         self.assertNotIn("|| echo", dmg_job)
         self.assertNotIn("continue-on-error", dmg_job)
         order = [dmg_job.index(s) for s in ("./build/macos/create-dmgs.sh", "signing.sh cleanup",
-                                            "Verify both DMG architectures", "gh release upload")]
+                                            'test -s "$dmg"', 'shasum -a 256', 'gh release upload')]
         self.assertEqual(order, sorted(order))
         cleanup = dmg_job.split("- name: Remove the signing certificate", 1)[1].split("- name:", 1)[0]
         self.assertIn("if: always()", cleanup)
-        # Verify and upload run only after every earlier step succeeded.
-        for name in ("Verify both DMG architectures were built", "Upload DMGs without publishing the draft"):
-            step = dmg_job.split(f"- name: {name}", 1)[1].split("- name:", 1)[0]
-            self.assertNotIn("if:", step, name)
-        # The pull-request build check signs both DMGs with a throwaway certificate
+        upload = dmg_job.split('- name: Checksum and upload', 1)[1]
+        self.assertNotIn('if:', upload)
+        # The pull-request build check signs the DMG with a throwaway certificate
         # through the same entry point, and never sees a stored value.
         self.assertNotIn("secrets.", check)
         self.assertIn("build/macos/**", check)
@@ -981,7 +988,9 @@ class EntryPointTests(unittest.TestCase):
         cleanup = check.split("- name: Remove the signing certificate", 1)[1].split("- name:", 1)[0]
         self.assertIn("if: always()", cleanup)
         # The DMGs users download are checked against the same certificate.
-        self.assertIn('signing.sh check "$mount/OriAgent.app" "$SIGNING_IDENTITY"', smoke)
+        self.assertIn('bash scripts/smoke-macos-dmg.sh', smoke)
+        probe = (ROOT / 'scripts/smoke-macos-dmg.sh').read_text()
+        self.assertIn('signing.sh check "$app" "$SIGNING_IDENTITY"', probe)
         self.assertIn("SIGNING_IDENTITY: ${{ vars.MACOS_SIGNING_IDENTITY }}", smoke)
         # The DMG script no longer hides a failed codesign.
         dmg_script = (ROOT / "build/macos/create-dmg.sh").read_text()

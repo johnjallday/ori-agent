@@ -1,13 +1,14 @@
 # Ori Agent - Windows Installation Guide
 
-This guide covers installing Ori Agent on Windows using the MSI installer.
+New releases ship an installer only for Apple Silicon macOS. This guide is for
+Windows MSI files attached to [older releases](https://github.com/johnjallday/ori-agent/releases).
 
 ## Quick Installation
 
 ### Download the Installer
 
 1. Go to the [Releases page](https://github.com/johnjallday/ori-agent/releases)
-2. Download the latest `ori-agent-{version}-amd64.msi` file
+2. Choose a release that includes `ori-agent-{version}-amd64.msi` and download it
 3. Double-click the MSI file to start installation
 
 ### Installation Steps
@@ -16,7 +17,7 @@ This guide covers installing Ori Agent on Windows using the MSI installer.
 2. **Windows SmartScreen Warning** (if you see it):
    - Click "More info"
    - Click "Run anyway"
-   - *(This warning appears because the installer isn't code-signed yet - coming in a future release)*
+   - *(Older MSI installers are not code-signed.)*
 3. **Welcome Screen**: Click "Next"
 4. **Installation Location**: Choose install directory (default: `C:\Program Files\OriAgent`) or click "Next"
 5. **Features**:
@@ -242,7 +243,7 @@ nssm start OriAgent
 
 To upgrade to a new version:
 
-1. Download the latest MSI installer
+1. Download the MSI from the older release you intend to install
 2. Run the installer
 3. The installer will automatically remove the old version and install the new one
 4. Your settings and data are preserved

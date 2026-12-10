@@ -1,8 +1,8 @@
 # Testing Installers on macOS
 
-This guide shows how to test all Ori Agent installers (macOS, Windows, Linux) on your MacBook.
+New releases ship only the Apple Silicon macOS DMG. Use the [RC test protocol](RC_TEST_PROTOCOL.md) for manual testing and the [installer smoke test](testing/SMOKE_TESTS.md) for automated checks.
 
-> **Note**: For automated smoke testing in CI/CD and local environments, see [SMOKE_TESTS.md](SMOKE_TESTS.md). This guide focuses on manual testing and detailed installer verification.
+**Historical instructions below:** these examples are for older multi-platform tags. Use the source and tools from the corresponding tag, not the current checkout.
 
 ## Quick Reference
 

@@ -371,12 +371,13 @@ ORI_RC_DIR="$rc_kit_root" test_rc_action > /dev/null 2> "$fixture_root/test-rc-m
 check "a digest mismatch fails test-rc" "$status" "1"
 assert_output_has "a digest mismatch" "$fixture_root/test-rc-mismatch" "SHA-256 mismatch for $rc_dmg"
 
-rc_platform() { printf 'Linux:x86_64'; }
-ORI_RC_DIR="$fixture_root/rc-linux" test_rc_action > "$fixture_root/test-rc-linux-output"
-check "other platforms fetch only the card" \
-  "$(ls "$fixture_root/rc-linux/v0.0.107-rc.1")" "rc-test-report-v0.0.107-rc.1.md"
-assert_output_has "test-rc on another platform" "$fixture_root/test-rc-linux-output" \
-  "download yours from the release page"
+for platform in Linux:x86_64 Darwin:x86_64; do
+  rc_platform() { printf '%s' "$platform"; }
+  ORI_RC_DIR="$fixture_root/rc-$platform" test_rc_action > "$fixture_root/test-rc-output"
+  check "$platform fetches only the card" \
+    "$(ls "$fixture_root/rc-$platform/v0.0.107-rc.1")" "rc-test-report-v0.0.107-rc.1.md"
+  assert_output_has "test-rc on $platform" "$fixture_root/test-rc-output" "Apple Silicon Macs only"
+done
 rc_platform() { printf 'Darwin:arm64'; }
 
 for refusal in draft none unpublished not-prerelease; do

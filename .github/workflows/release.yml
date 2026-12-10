@@ -37,35 +37,21 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: python3 scripts/release-candidate.py verify-build --tag "$TAG"
 
-  # Main release job - builds Linux/Windows binaries and Linux packages
   release:
-    name: Create Draft (Linux/Windows)
+    name: Test and create draft
     needs: verify
-    # Keep the native GTK/WebKit helper's build baseline stable; see ci.yml.
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-    outputs:
-      version: ${{ steps.get_version.outputs.VERSION }}
-
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-
-      - name: Get version from tag
-        id: get_version
-        run: echo "VERSION=${GITHUB_REF#refs/tags/}" >> $GITHUB_OUTPUT
-
-      - name: Set up Go
-        uses: actions/setup-go@v6
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
 
-      # -v output runs to hundreds of thousands of lines, which buries a
-      # failure far above the log tail. Keep the full log, then repeat each
-      # failing test and package at the end where it can be found.
+      # Repeat failures from the verbose suite where they can be found.
       - name: Run tests
         shell: bash
         run: |
@@ -82,78 +68,53 @@ jobs:
           fi
           exit "$status"
 
-      - name: Install folder picker build deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev build-essential pkg-config
-
-      - name: Build folder picker app
-        run: ./scripts/build-folder-picker.sh
-
-      - name: Reset Wails-generated file changes
-        run: git checkout -- cmd/folder-picker/frontend/wailsjs/runtime/ cmd/folder-picker/frontend/wailsjs/go/ go.mod go.sum 2>/dev/null || true
-
-      - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v7
-        with:
-          distribution: goreleaser
-          version: '~> v2'
-          args: release --clean
+      - name: Create or reuse the authorized draft
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GORELEASER_PREVIOUS_TAG: ${{ needs.verify.outputs.previous_tag }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          PREVIOUS_TAG: ${{ needs.verify.outputs.previous_tag }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+        run: |
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
+            test "$draft" = true || { echo 'Refusing to rebuild a published release'; exit 1; }
+          else
+            gh release create "$TAG" --verify-tag --draft --prerelease="$PRERELEASE" --latest=false \
+              --title "$TAG" --generate-notes --notes-start-tag "$PREVIOUS_TAG" \
+              --notes "Download \`OriAgent-${TAG#v}-arm64.dmg\` for macOS on Apple Silicon. See the [installation guide](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/INSTALLATION_MACOS.md)."
+          fi
 
-  # macOS DMG build job
   build-dmg:
     name: Build macOS DMG
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 150
     needs: release
-    # The signing certificate's secrets live in this environment, which only
-    # release tags may use (docs/MACOS_SIGNING.md), so no other workflow or
-    # pull-request run can read them, even one that edits its own YAML.
+    # Only release tags may access this environment (docs/MACOS_SIGNING.md).
     environment: macos-signing
     permissions:
       contents: write
-
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-
-      - name: Set up Go
-        uses: actions/setup-go@v6
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-
       - name: Build folder picker app
-        run: ./scripts/build-folder-picker.sh
-
+        run: WAILS_PLATFORM=darwin/arm64 ./scripts/build-folder-picker.sh
       - name: Reset Wails-generated file changes
         run: git checkout -- cmd/folder-picker/frontend/wailsjs/runtime/ cmd/folder-picker/frontend/wailsjs/go/ go.mod go.sum 2>/dev/null || true
-
       - name: Install GoReleaser
         uses: goreleaser/goreleaser-action@v7
         with:
           distribution: goreleaser
           version: '~> v2'
           install-only: true
-
       - name: Build macOS binaries
-        run: |
-          # Build the server, menubar and calendar helper binaries in a single goreleaser run
-          goreleaser build --clean --skip=before --timeout 90m --parallelism 1 --id=server-macos --id=menubar --id=calendar-helper
+        run: goreleaser build --clean --timeout 90m --parallelism 1
 
-      # Signing is on when the variable MACOS_SIGNING_IDENTITY holds the
-      # certificate's SHA-1 (docs/MACOS_SIGNING.md); the stored certificate is
-      # passed to the step only then. Off, or in a fork, the DMGs are signed ad
-      # hoc with a warning. On, nothing falls back to ad hoc: a missing or
-      # broken certificate, or a DMG that fails the signature check, fails
-      # this step and nothing is uploaded.
-      - name: Create macOS DMG installers
+      - name: Create Apple Silicon DMG
         env:
-          VERSION: ${{ needs.release.outputs.version }}
+          VERSION: ${{ github.ref_name }}
           ORI_MACOS_SIGNING_IDENTITY: ${{ vars.MACOS_SIGNING_IDENTITY }}
           ORI_MACOS_SIGNING_P12_BASE64: ${{ vars.MACOS_SIGNING_IDENTITY != '' && secrets.MACOS_SIGNING_P12_BASE64 || '' }}
           ORI_MACOS_SIGNING_P12_PASSWORD: ${{ vars.MACOS_SIGNING_IDENTITY != '' && secrets.MACOS_SIGNING_P12_PASSWORD || '' }}
@@ -173,7 +134,6 @@ jobs:
           fi
           ./build/macos/create-dmgs.sh "${VERSION#v}" dist
 
-      # Runs even when the build failed or was cancelled.
       - name: Remove the signing certificate from this machine
         if: always()
         run: |
@@ -181,97 +141,26 @@ jobs:
             ./build/macos/signing.sh cleanup
           fi
 
-      - name: Verify both DMG architectures were built
-        run: |
-          missing=0
-          for arch in amd64 arm64; do
-            if ! ls dist/*-${arch}.dmg >/dev/null 2>&1; then
-              echo "::error::Missing ${arch} DMG in dist/ — it was not created or failed to build"
-              missing=1
-            fi
-          done
-          exit $missing
-
-      - name: Upload DMGs without publishing the draft
+      - name: Checksum and upload the Apple Silicon DMG to the draft
+        working-directory: dist
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release upload "$TAG" dist/*.dmg --clobber
-
-  # Windows MSI build job
-  build-msi:
-    name: Build Windows MSI
-    runs-on: windows-latest
-    needs: release  # Wait for release job to create the GitHub release
-    permissions:
-      contents: write
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-
-      - name: Set up Go
-        uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-
-      - name: Build folder picker app
-        shell: bash
-        run: ./scripts/build-folder-picker.sh
-
-      - name: Install WiX Toolset
-        shell: pwsh
         run: |
-          choco install wixtoolset -y
-          # Find and set WIX path dynamically (version may vary)
-          $wixDir = Get-ChildItem "C:\Program Files (x86)" -Filter "WiX Toolset*" -Directory | Select-Object -First 1
-          if ($wixDir) {
-            $wixBin = Join-Path $wixDir.FullName "bin"
-            Write-Host "Found WiX at: $wixBin"
-            echo $wixBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-            echo "WIX=$($wixDir.FullName)\" >> $env:GITHUB_ENV
-          } else {
-            Write-Host "WiX Toolset not found in Program Files (x86)"
-            exit 1
-          }
-
-      - name: Build Windows binaries
-        env:
-          RELEASE_VERSION: ${{ needs.release.outputs.version }}
-        run: |
-          $version = $env:RELEASE_VERSION
-          $env:CGO_ENABLED = "0"
-
-          # Create dist structure expected by create-msi.ps1
-          New-Item -ItemType Directory -Path "dist\server_windows_amd64" -Force
-
-          # Build with version information
-          go build -ldflags="-s -w -X 'github.com/johnjallday/ori-agent/internal/version.Version=$version'" -o dist\server_windows_amd64\ori-agent.exe .\cmd\server
-
-      - name: Create MSI installer
-        env:
-          RELEASE_VERSION: ${{ needs.release.outputs.version }}
-        run: |
-          $version = $env:RELEASE_VERSION.TrimStart('v')
-          .\build\windows\create-msi.ps1 -Version $version -Arch amd64 -DistDir dist
-
-      - name: Upload MSI without publishing the draft
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: gh release upload "$TAG" dist/ori-agent-*.msi --clobber
+          dmg="OriAgent-${TAG#v}-arm64.dmg"
+          test -s "$dmg"
+          shasum -a 256 "$dmg" > checksums.txt
+          # A single-job retry may not have rerun the initial draft check.
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+          gh release upload "$TAG" "$dmg" checksums.txt --clobber
 
   smoke:
-    name: Verify actual release installers
-    needs: [release, build-dmg, build-msi]
+    name: Verify actual release installer
+    needs: build-dmg
     uses: ./.github/workflows/smoke-tests.yml
     with:
       release_tag: ${{ github.ref_name }}
-    # Draft releases are visible only with push access. smoke-tests.yml grants
-    # write to its download-only fetch job; installer jobs stay read-only.
+    # Only the download job needs push access to see a draft.
     permissions:
       contents: write
 
@@ -294,7 +183,7 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           AUTO_RELEASE_HOLD: ${{ vars.AUTO_RELEASE_HOLD }}
         run: python3 scripts/release-candidate.py attach-test-report --rc "$TAG" --previous "$PREVIOUS_TAG" --repository "$REPOSITORY"
-      - name: Publish only after every installer check succeeds
+      - name: Publish only after the installer check succeeds
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
@@ -304,8 +193,15 @@ jobs:
           case "${AUTO_RELEASE_HOLD,,}" in
             1|true|yes|on) echo 'Release held before publication'; exit 1 ;;
           esac
-          latest=false
-          if [ "$PRERELEASE" = false ]; then latest=true; fi
+          # A retried draft must not carry over any unverified installer.
+          expected=("OriAgent-${TAG#v}-arm64.dmg" checksums.txt)
+          latest=true
+          if [ "$PRERELEASE" = true ]; then
+            expected+=("rc-test-report-$TAG.md")
+            latest=false
+          fi
+          gh release view "$TAG" --json assets --jq '.assets[].name' | LC_ALL=C sort > "$RUNNER_TEMP/assets"
+          printf '%s\n' "${expected[@]}" | LC_ALL=C sort | diff -u - "$RUNNER_TEMP/assets"
           gh release edit "$TAG" --draft=false --prerelease="$PRERELEASE" --latest="$latest"
           echo "Published $TAG (prerelease: $PRERELEASE); installer checks passed." >> "$GITHUB_STEP_SUMMARY"
           if [ "$PRERELEASE" = true ]; then

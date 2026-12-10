@@ -4,9 +4,11 @@
 
 ### Option 1: Download Release (Recommended)
 
-1. **Download** the latest DMG from [Releases](https://github.com/johnjallday/ori-agent/releases)
-   - Intel Macs: `OriAgent-X.X.X-amd64.dmg`
-   - Apple Silicon: `OriAgent-X.X.X-arm64.dmg`
+1. On an **Apple Silicon Mac**, download `OriAgent-X.X.X-arm64.dmg` from the
+   [latest release](https://github.com/johnjallday/ori-agent/releases/latest).
+   To check your Mac, open **Apple menu → About This Mac** and look for an Apple
+   chip. Intel Macs do not receive new installers; older Intel DMGs remain in
+   the [release history](https://github.com/johnjallday/ori-agent/releases).
 
 2. **Open** the downloaded DMG file
 

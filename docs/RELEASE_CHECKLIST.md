@@ -49,7 +49,11 @@ part of this first RC workflow.
    required reviewer adds GitHub-enforced approval after validation.
 5. Allow pushes/PR CI on `release/**`; require the **CI** workflow on candidate
    heads. Do not exclude candidate branches from Actions with a repository rule.
-   Preserve the required-check names currently configured for `dev`.
+   When adopting Apple Silicon-only builds, check branch protection and rulesets
+   for `dev` and other protected targets. If required, remove the retired
+   `Build (ubuntu-latest, go.mod)` and `Build (windows-latest, go.mod)` contexts
+   so PRs do not wait for missing checks. Keep `Build (macos-latest, go.mod)`,
+   the unit checks and all other gates unchanged.
 6. Require review for release-branch fixes and protect `main`/version tags from
    casual edits. Operators with permission to change workflows/tags remain
    trusted; a repository script is not a substitute for GitHub permissions.
@@ -108,18 +112,17 @@ use requires `--yes`. They do not release local working-tree changes. Existing
 
 Preparation atomically creates `release/vX.Y.Z` and `vX.Y.Z-rc.1`. It changes
 neither `dev` nor `main`. The candidate branch receives CI; the tag triggers
-**Release**. GoReleaser first creates a **draft**. After both DMGs, the MSI and
-Linux packages are built, the reusable smoke workflow downloads the actual
-draft installers and probes their installed server with disposable data.
-It requires a healthy response and the exact embedded tag version.
+**Release**. After unit tests, the workflow creates a **draft**. New RCs and
+stable releases ship one installer: `OriAgent-<version>-arm64.dmg` for Apple
+Silicon Macs. Past releases keep their assets. No new Intel Mac, Windows or
+Linux packages or binary archives are published; source builds are unaffected.
 
-Current runtime coverage: macOS Intel and Apple Silicon DMGs, Windows amd64 MSI,
-Linux amd64 DEB and RPM. Linux arm64 packages are built but not runtime-tested in
-this gate. Smoke checks do not replace manual UX, real integrations, upgrade or
-migration testing. Windows MSI ProductVersion is numeric (without `-rc.N`),
-while the installer filename and server retain the RC suffix; same-version
-upgrades are supported by the existing WiX configuration. macOS bundle metadata
-also remains numeric; the DMG filename and embedded binaries retain the RC suffix.
+The reusable smoke workflow downloads the draft DMG and `checksums.txt`, checks
+the SHA-256 and the architecture of every bundled program, and probes the
+installed server on Apple Silicon with disposable data. A healthy response and
+the exact embedded tag version are required. Bundle metadata remains numeric;
+the DMG filename and embedded binaries retain the RC suffix. This gate does not
+replace manual UX, real integrations, upgrade or migration testing.
 
 Any build or smoke failure leaves a draft; nothing becomes stable or Latest.
 After installer success, the workflow attaches `rc-test-report-vX.Y.Z-rc.N.md`
@@ -262,6 +265,7 @@ of this workflow.
 
 ## Recovery
 
+- **Unexpected draft assets:** publication stops rather than shipping an untested file. Inspect the draft; do not modify an already-published release.
 - **Build/smoke failed:** inspect `gh run view <id> --log-failed`, then
   `gh run rerun <id> --failed` for an infrastructure retry. Do not delete/retag.
   Product fixes require a new RC and testing.

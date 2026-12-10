@@ -1,7 +1,6 @@
-name: Cross-Platform Smoke Tests
+name: Apple Silicon Installer Smoke Test
 
-# Called BEFORE publication by release.yml. Download and install the actual draft
-# assets, rather than rebuilding a different snapshot. Manual rechecks are safe.
+# Exercise the actual release asset, not a separately built snapshot.
 on:
   workflow_call:
     inputs:
@@ -11,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Exact existing release tag whose installers should be tested'
+        description: 'Exact release tag whose Apple Silicon installer should be tested'
         required: true
         type: string
 
@@ -22,179 +21,57 @@ env:
   RELEASE_TAG: ${{ inputs.release_tag }}
 
 jobs:
-  # A draft release is invisible to a read-only token, so downloading needs
-  # contents: write. Only this job holds it, and it runs nothing it downloads;
-  # the jobs that install and execute the builds receive them as artifacts.
+  # Only this download-only job has the push access needed to see a draft.
   fetch:
-    name: Fetch draft ${{ matrix.installer }}
+    name: Fetch Apple Silicon DMG
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - installer: dmg-amd64
-            pattern: OriAgent-*-amd64.dmg
-          - installer: dmg-arm64
-            pattern: OriAgent-*-arm64.dmg
-          - installer: deb
-            pattern: '*_amd64.deb'
-          - installer: rpm
-            pattern: '*_amd64.rpm'
-          - installer: msi
-            pattern: ori-agent-*-amd64.msi
     steps:
-      - name: Download the actual draft asset
+      - name: Download the actual draft asset and checksum
         env:
           GH_TOKEN: ${{ github.token }}
-          PATTERN: ${{ matrix.pattern }}
-        run: gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$PATTERN" --dir artifacts
+        run: |
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
+            --pattern "OriAgent-${RELEASE_TAG#v}-arm64.dmg" --pattern checksums.txt --dir artifacts
       - uses: actions/upload-artifact@v4
         with:
-          name: installer-${{ matrix.installer }}
+          name: installer-dmg-arm64
           path: artifacts/
           if-no-files-found: error
           retention-days: 3
 
   test-macos:
-    name: macOS DMG (${{ matrix.arch }})
+    name: macOS DMG (arm64)
     needs: fetch
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: macos-15-intel
-            arch: amd64
-          - os: macos-15
-            arch: arm64
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-15
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Receive the actual DMG
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
-          name: installer-dmg-${{ matrix.arch }}
+          name: installer-dmg-arm64
           path: artifacts
-      - name: Mount, copy and probe the installed application
+      - name: Checksum, mount and probe the installed application
         env:
-          # Set when releases are signed (docs/MACOS_SIGNING.md): the app a
-          # user downloads must then be signed by exactly that certificate.
           SIGNING_IDENTITY: ${{ vars.MACOS_SIGNING_IDENTITY }}
         run: |
-          set -euo pipefail
-          mount="$RUNNER_TEMP/ori-dmg"
-          app="$RUNNER_TEMP/OriAgent-smoke.app"
-          mkdir -p "$mount"
-          hdiutil attach artifacts/*.dmg -mountpoint "$mount" -nobrowse -quiet
-          trap 'hdiutil detach "$mount" -quiet || true' EXIT
-          test -x "$mount/OriAgent.app/Contents/MacOS/OriAgent"
-          if [ -n "$SIGNING_IDENTITY" ]; then
-            ./build/macos/signing.sh check "$mount/OriAgent.app" "$SIGNING_IDENTITY"
-          else
-            echo "Signing is off (no MACOS_SIGNING_IDENTITY variable): this DMG is signed ad hoc."
-          fi
-          cp -R "$mount/OriAgent.app" "$app"
-          hdiutil detach "$mount" -quiet
-          trap - EXIT
-          python3 scripts/smoke-installed.py "$app/Contents/Resources/ori-agent" "$RELEASE_TAG"
-
-  test-linux-deb:
-    name: Linux DEB (amd64)
-    needs: fetch
-    # Retain 24.04 compatibility coverage even when ubuntu-latest moves on.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-      - name: Receive the actual DEB
-        uses: actions/download-artifact@v4
-        with:
-          name: installer-deb
-          path: artifacts
-      - name: Install and probe
-        run: |
-          set -euo pipefail
-          sudo apt-get install -y ./artifacts/*.deb
-          test -f /lib/systemd/system/ori-agent.service
-          test -x /usr/bin/ori-folder-picker
-          python3 scripts/smoke-installed.py /usr/bin/ori-agent "$RELEASE_TAG"
-
-  test-linux-rpm:
-    name: Linux RPM (amd64)
-    needs: fetch
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-      - name: Receive the actual RPM
-        uses: actions/download-artifact@v4
-        with:
-          name: installer-rpm
-          path: artifacts
-      - name: Install and probe inside Fedora
-        run: |
-          docker run --rm \
-            -v "$PWD/artifacts:/artifacts:ro" \
-            -v "$PWD/scripts/smoke-installed.py:/smoke-installed.py:ro" \
-            -e RELEASE_TAG fedora:43 bash -ec '
-              dnf install -y python3 /artifacts/*.rpm
-              test -f /lib/systemd/system/ori-agent.service
-              test -x /usr/bin/ori-folder-picker
-              python3 /smoke-installed.py /usr/bin/ori-agent "$RELEASE_TAG"
-            '
-
-  test-windows:
-    name: Windows MSI (amd64)
-    needs: fetch
-    runs-on: windows-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Receive the actual MSI
-        uses: actions/download-artifact@v4
-        with:
-          name: installer-msi
-          path: artifacts
-      - name: Install and probe
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $packages = @(Get-ChildItem artifacts/*.msi)
-          if ($packages.Count -ne 1) { throw 'Expected exactly one MSI' }
-          $install = Start-Process msiexec.exe -ArgumentList "/i `"$($packages[0].FullName)`" /qn /norestart /l*v install.log" -Wait -PassThru
-          if ($install.ExitCode -notin @(0, 3010)) {
-            Get-Content install.log
-            throw "MSI installation failed: $($install.ExitCode)"
-          }
-          $bin = 'C:\Program Files\OriAgent\bin\ori-agent.exe'
-          if (-not (Test-Path $bin)) { throw 'Installed server is missing' }
-          python scripts/smoke-installed.py $bin $env:RELEASE_TAG
-          if ($LASTEXITCODE -ne 0) { throw 'Installed server probe failed' }
+          dmg="OriAgent-${RELEASE_TAG#v}-arm64.dmg"
+          (cd artifacts && shasum -a 256 "$dmg" | diff -u checksums.txt -)
+          bash scripts/smoke-macos-dmg.sh "artifacts/$dmg" "$RELEASE_TAG"
 
   summary:
     name: Installer gate
     runs-on: ubuntu-24.04
-    needs: [fetch, test-macos, test-linux-deb, test-linux-rpm, test-windows]
+    needs: [fetch, test-macos]
     if: always()
     steps:
-      - name: Require every platform (failures and skipped jobs block publication)
+      - name: Failures and skipped jobs block publication
         env:
-          RESULTS: ${{ toJSON(needs) }}
-        run: |
-          python3 - <<'PY'
-          import json, os
-          results = json.loads(os.environ['RESULTS'])
-          for name, result in results.items():
-              print(f"{name}: {result['result']}")
-          if not all(result['result'] == 'success' for result in results.values()):
-              raise SystemExit('Installer gate failed; release stays a draft')
-          PY
+          FETCH: ${{ needs.fetch.result }}
+          SMOKE: ${{ needs.test-macos.result }}
+        run: test "$FETCH" = success && test "$SMOKE" = success

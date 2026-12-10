@@ -1,6 +1,8 @@
 # Building Windows MSI Installers
 
-This guide explains how to build the Ori Agent MSI installer for Windows.
+**Historical guide.** New releases ship only an Apple Silicon macOS DMG. For an
+older Windows installer, use these instructions and the source from its tag;
+the current GoReleaser configuration does not build MSI inputs.
 
 ## Prerequisites
 
