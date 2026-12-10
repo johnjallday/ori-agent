@@ -1619,6 +1619,10 @@ async function hydrateEntryConversation({ force = false, exact = false } = {}) {
   transcript?.beginHydration?.();
   try {
     for (const row of entrySessionRows(loaded.session)) {
+      if (row.writeCard && window.OriWriteCard) {
+        window.OriWriteCard.mount(document.getElementById('homeAssistantConversation'), row.writeCard);
+        continue;
+      }
       const element = window.OriAskRouting.appendMessage(
         row.role,
         row.content,

@@ -2126,6 +2126,10 @@ async function executeApprovedActionPlan(planId) {
 }
 
 async function handleChatResponsePayload(data, trimmedMessage, isSlashCommand) {
+  if (data?.write_card) {
+    window.OriWriteCard.mount(document.getElementById('chatArea'), data.write_card);
+    return;
+  }
   const routeMeta = normalizeRouteMetadata(data);
   const specialistHandoff = normalizeSpecialistHandoff(data);
   const dependencyResolution = normalizeDependencyResolution(data);

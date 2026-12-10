@@ -19,6 +19,7 @@
 /api/chat
 /api/chat/model
 /api/chat/send
+/api/chat/write-card
 /api/device/capabilities
 /api/device/detect-hardware
 /api/device/wifi/current

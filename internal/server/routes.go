@@ -548,6 +548,7 @@ func registerChatRoutes(mux *http.ServeMux, s *Server) {
 	// Chat Endpoint
 	// =============================================================================
 	mux.HandleFunc("/api/chat", s.Handlers.Chat.ChatHandler)
+	mux.HandleFunc("/api/chat/write-card", s.Handlers.Chat.WriteCardHandler)
 	mux.HandleFunc("/api/chat/model", s.Handlers.Chat.ModelHandler)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/lead-conversation/open", s.Handlers.Chat.LeadConversationOpen)
 }

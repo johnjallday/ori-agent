@@ -43,6 +43,7 @@ func (r ToolCallResult) modelResult() string {
 
 // ExecuteToolCallsResult holds the results of executing multiple tool calls
 type ExecuteToolCallsResult struct {
+	waiting             *waitingWrites
 	Results             []ToolCallResult
 	CombinedResult      string
 	HasStructuredResult bool
@@ -62,6 +63,19 @@ const (
 type boundedToolLoopConfig struct {
 	MaxTurns                int
 	MaxRepeatedFingerprints int
+	resume                  *loopCheckpoint
+}
+
+// A checkpoint is made after appending the assistant's tool-use turn. Resuming
+// supplies its results instead of requesting or executing that batch again.
+type loopCheckpoint struct {
+	turn     int
+	calls    []llm.ToolCall
+	seen     map[string]int
+	prior    []ToolCallResult
+	receipts []ActionReceipt
+	offer    string
+	batch    ExecuteToolCallsResult
 }
 
 type boundedToolLoopCallbacks struct {
@@ -73,6 +87,7 @@ type boundedToolLoopCallbacks struct {
 }
 
 type boundedToolLoopResult struct {
+	checkpoint          *loopCheckpoint
 	FinalContent        string
 	ToolCalls           []ToolCallResult
 	Receipts            []ActionReceipt
@@ -132,7 +147,12 @@ func (h *Handler) runBoundedToolLoop(
 	allReceipts := make([]ActionReceipt, 0)
 	offerTurnContent := ""
 
-	for turn := 1; turn <= maxTurns; turn++ {
+	firstTurn := 1
+	if cp := cfg.resume; cp != nil {
+		firstTurn, currentToolCalls, fingerprintCounts = cp.turn, cp.calls, cp.seen
+		allToolCalls, allReceipts, offerTurnContent = cp.prior, cp.receipts, cp.offer
+	}
+	for turn := firstTurn; turn <= maxTurns; turn++ {
 		if len(currentToolCalls) == 0 {
 			return boundedToolLoopResult{
 				FinalContent:     currentContent,
@@ -145,33 +165,42 @@ func (h *Handler) runBoundedToolLoop(
 			offerTurnContent = currentContent
 		}
 
-		if repeated, _, count := detectRepeatedToolFingerprint(currentToolCalls, fingerprintCounts, maxRepeatedFingerprints); repeated {
-			// A fingerprint contains the tool arguments. They can include an
-			// owner's private catalog IDs or notes; keep them out of the log.
-			logger.Warn("Stopping tool loop due to repeated tool call fingerprint", logger.Fields{
-				"count":       count,
-				"max_allowed": maxRepeatedFingerprints,
-			})
-			if finalContent, ok := tryToolLoopFinalSynthesis(callbacks.RequestFinalResponse); ok {
+		var execResult ExecuteToolCallsResult
+		if cp := cfg.resume; cp != nil {
+			execResult = cp.batch
+			cfg.resume = nil
+		} else {
+			if repeated, _, count := detectRepeatedToolFingerprint(currentToolCalls, fingerprintCounts, maxRepeatedFingerprints); repeated {
+				// A fingerprint contains the tool arguments. They can include an
+				// owner's private catalog IDs or notes; keep them out of the log.
+				logger.Warn("Stopping tool loop due to repeated tool call fingerprint", logger.Fields{
+					"count":       count,
+					"max_allowed": maxRepeatedFingerprints,
+				})
+				if finalContent, ok := tryToolLoopFinalSynthesis(callbacks.RequestFinalResponse); ok {
+					return boundedToolLoopResult{
+						FinalContent: finalContent,
+						ToolCalls:    allToolCalls,
+						Receipts:     allReceipts,
+						StopReason:   "repeated_tool_call_synthesized",
+					}
+				}
 				return boundedToolLoopResult{
-					FinalContent: finalContent,
-					ToolCalls:    allToolCalls,
-					Receipts:     allReceipts,
-					StopReason:   "repeated_tool_call_synthesized",
+					FinalContent:     fallbackToolLoopContent(allToolCalls, "tool loop repeated the same call"),
+					ToolCalls:        allToolCalls,
+					Receipts:         allReceipts,
+					UsedToolFallback: true,
+					StopReason:       "repeated_tool_call",
 				}
 			}
-			return boundedToolLoopResult{
-				FinalContent:     fallbackToolLoopContent(allToolCalls, "tool loop repeated the same call"),
-				ToolCalls:        allToolCalls,
-				Receipts:         allReceipts,
-				UsedToolFallback: true,
-				StopReason:       "repeated_tool_call",
+
+			appendAssistant(currentContent, currentToolCalls)
+
+			execResult = callbacks.ExecuteToolCalls(currentToolCalls)
+			if execResult.waiting != nil {
+				return boundedToolLoopResult{checkpoint: &loopCheckpoint{turn: turn, calls: currentToolCalls, seen: fingerprintCounts, prior: allToolCalls, receipts: allReceipts, offer: offerTurnContent, batch: execResult}}
 			}
 		}
-
-		appendAssistant(currentContent, currentToolCalls)
-
-		execResult := callbacks.ExecuteToolCalls(currentToolCalls)
 		allToolCalls = append(allToolCalls, execResult.Results...)
 		allReceipts = append(allReceipts, execResult.Receipts...)
 		appendToolResults(currentToolCalls, execResult)
@@ -275,86 +304,84 @@ func (h *Handler) runProviderToolLoop(w http.ResponseWriter, ctx, baseCtx contex
 	messages := run.Messages
 	ag := run.Agent
 
-	loopResult := h.runBoundedToolLoop(
-		run.InitialResponse.Content,
-		run.InitialResponse.ToolCalls,
-		boundedToolLoopConfig{},
-		boundedToolLoopCallbacks{
-			AppendAssistantTurn: func(content string, toolCalls []llm.ToolCall) {
-				assistantMsg := llm.NewAssistantMessage(content)
-				assistantMsg.ToolCalls = toolCalls
-				messages = append(messages, assistantMsg)
-			},
-			ExecuteToolCalls: func(toolCalls []llm.ToolCall) ExecuteToolCallsResult {
-				return h.executeToolCallsCommonWithSession(baseCtx, ag, toolCalls, run.Files, run.SessionID)
-			},
-			AppendToolResults: func(toolCalls []llm.ToolCall, execResult ExecuteToolCallsResult) {
-				for i, tc := range toolCalls {
-					if i >= len(execResult.Results) {
-						break
+	h.driveWriteAwareLoop(w, baseCtx, ctx, ag, run.AgentName, run.SessionID, run.InitialResponse.Content, run.InitialResponse.ToolCalls,
+		func(ctx, baseCtx context.Context) boundedToolLoopCallbacks {
+			return boundedToolLoopCallbacks{
+				AppendAssistantTurn: func(content string, toolCalls []llm.ToolCall) {
+					assistantMsg := llm.NewAssistantMessage(content)
+					assistantMsg.ToolCalls = toolCalls
+					messages = append(messages, assistantMsg)
+				},
+				ExecuteToolCalls: func(toolCalls []llm.ToolCall) ExecuteToolCallsResult {
+					return h.executeToolCallsCommonWithSession(baseCtx, ag, toolCalls, run.Files, run.SessionID)
+				},
+				AppendToolResults: func(toolCalls []llm.ToolCall, execResult ExecuteToolCallsResult) {
+					for i, tc := range toolCalls {
+						if i >= len(execResult.Results) {
+							break
+						}
+						messages = append(messages, llm.NewToolMessage(tc.ID, execResult.Results[i].modelResult()))
 					}
-					messages = append(messages, llm.NewToolMessage(tc.ID, execResult.Results[i].modelResult()))
-				}
-			},
-			RequestNextResponse: func() (string, []llm.ToolCall, error) {
-				resp, err := run.Provider.Chat(ctx, llm.ChatRequest{
-					Model:           ag.Settings.Model,
-					Messages:        messages,
-					SystemPrompt:    run.FollowUpSystemPrompt,
-					Tools:           run.Tools,
-					Temperature:     ag.Settings.Temperature,
-					MaxTokens:       defaultChatMaxTokens,
-					ReasoningEffort: run.ReasoningEffort,
-				})
-				if err != nil {
-					return "", nil, err
-				}
-				if resp == nil {
-					return "", nil, fmt.Errorf("%s follow-up returned no response", run.ProviderLabel)
-				}
-				h.trackUsageCommon(run.ProviderLabel, ag.Settings.Model, run.AgentName, resp.Usage, ag.Agent, run.UserMessage)
-				return resp.Content, resp.ToolCalls, nil
-			},
-			RequestFinalResponse: func() (string, error) {
-				resp, err := run.Provider.Chat(ctx, llm.ChatRequest{
-					Model:           ag.Settings.Model,
-					Messages:        messages,
-					SystemPrompt:    run.FinalSystemPrompt,
-					Temperature:     ag.Settings.Temperature,
-					MaxTokens:       defaultChatMaxTokens,
-					ReasoningEffort: run.ReasoningEffort,
-				})
-				if err != nil {
-					return "", err
-				}
-				if resp == nil {
-					return "", fmt.Errorf("%s final synthesis returned no response", run.ProviderLabel)
-				}
-				h.trackUsageCommon(run.ProviderLabel, ag.Settings.Model, run.AgentName, resp.Usage, ag.Agent, run.UserMessage)
-				return resp.Content, nil
-			},
-		},
-	)
+				},
+				RequestNextResponse: func() (string, []llm.ToolCall, error) {
+					resp, err := run.Provider.Chat(ctx, llm.ChatRequest{
+						Model:           ag.Settings.Model,
+						Messages:        messages,
+						SystemPrompt:    run.FollowUpSystemPrompt,
+						Tools:           run.Tools,
+						Temperature:     ag.Settings.Temperature,
+						MaxTokens:       defaultChatMaxTokens,
+						ReasoningEffort: run.ReasoningEffort,
+					})
+					if err != nil {
+						return "", nil, err
+					}
+					if resp == nil {
+						return "", nil, fmt.Errorf("%s follow-up returned no response", run.ProviderLabel)
+					}
+					h.trackUsageCommon(run.ProviderLabel, ag.Settings.Model, run.AgentName, resp.Usage, ag.Agent, run.UserMessage)
+					return resp.Content, resp.ToolCalls, nil
+				},
+				RequestFinalResponse: func() (string, error) {
+					resp, err := run.Provider.Chat(ctx, llm.ChatRequest{
+						Model:           ag.Settings.Model,
+						Messages:        messages,
+						SystemPrompt:    run.FinalSystemPrompt,
+						Temperature:     ag.Settings.Temperature,
+						MaxTokens:       defaultChatMaxTokens,
+						ReasoningEffort: run.ReasoningEffort,
+					})
+					if err != nil {
+						return "", err
+					}
+					if resp == nil {
+						return "", fmt.Errorf("%s final synthesis returned no response", run.ProviderLabel)
+					}
+					h.trackUsageCommon(run.ProviderLabel, ag.Settings.Model, run.AgentName, resp.Usage, ag.Agent, run.UserMessage)
+					return resp.Content, nil
+				},
+			}
+		}, func(w http.ResponseWriter, baseCtx context.Context, loopResult boundedToolLoopResult) {
+			finalText := toolLoopResponseText(loopResult)
 
-	finalText := toolLoopResponseText(loopResult)
+			logger.Debug("Provider tool loop completed", logger.Fields{
+				"provider": run.ProviderLabel,
+				"duration": time.Since(start),
+			})
+			_ = h.persistAgent(run.AgentName, ag)
+			if !modelWroteReply(loopResult) {
+				chatTurnOf(baseCtx).dropOffer()
+			}
+			h.storeMessageInSession(baseCtx, run.SessionID, "assistant", finalText)
 
-	logger.Debug("Provider tool loop completed", logger.Fields{
-		"provider": run.ProviderLabel,
-		"duration": time.Since(start),
-	})
-	_ = h.persistAgent(run.AgentName, ag)
-	if !modelWroteReply(loopResult) {
-		chatTurnOf(baseCtx).dropOffer()
-	}
-	h.storeMessageInSession(baseCtx, run.SessionID, "assistant", finalText)
-
-	writeJSONResponse(w, attachReplyRecord(baseCtx, attachPlannerDecision(attachActionReceipts(attachRouteMetadata(map[string]any{
-		"response":  finalText,
-		"toolCalls": loopResult.ToolCalls,
-	}, chatRouteMetadata{
-		Mode:      routeModeAssistantChat,
-		ToolCount: len(loopResult.ToolCalls),
-	}), loopResult.Receipts), run.PlannerDecision)))
+			writeJSONResponse(w, attachReplyRecord(baseCtx, attachPlannerDecision(attachActionReceipts(attachRouteMetadata(map[string]any{
+				"response":  finalText,
+				"toolCalls": loopResult.ToolCalls,
+			}, chatRouteMetadata{
+				Mode:      routeModeAssistantChat,
+				ToolCount: len(loopResult.ToolCalls),
+			}), loopResult.Receipts), run.PlannerDecision)))
+		})
 }
 
 // Both the SDK and generic-provider paths persist exactly the attributed text
@@ -462,8 +489,9 @@ func (h *Handler) executeToolCallsCommonWithSession(
 ) ExecuteToolCallsResult {
 	var results []ToolCallResult
 	var receipts []ActionReceipt
+	var waiting *waitingWrites
 
-	for _, tc := range toolCalls {
+	for i, tc := range toolCalls {
 		name := tc.Name
 		args := tc.Arguments
 
@@ -479,12 +507,27 @@ func (h *Handler) executeToolCallsCommonWithSession(
 
 		var result string
 		var err error
+		if bound, ok := tool.(*connectedChatTool); ok {
+			var proposal *writeProposal
+			proposal, args, err = h.inspectConnectedCall(ag, bound, args)
+			if err == nil && proposal != nil {
+				if waiting == nil {
+					waiting = &waitingWrites{}
+				}
+				proposal.index = i
+				waiting.calls = append(waiting.calls, *proposal)
+				results = append(results, ToolCallResult{Function: name, Args: args})
+				continue
+			}
+		}
 		var duration time.Duration
 
 		if !found {
 			result = fmt.Sprintf("❌ Error: Tool %q not found", name)
 			logger.Warn("Tool not found", logger.Fields{"tool": name})
 			err = fmt.Errorf("tool not found: %s", name)
+		} else if err != nil {
+			result = err.Error()
 		} else {
 			toolCtx, toolCancel := context.WithTimeout(baseCtx, ToolExecutionTimeout)
 
@@ -556,6 +599,7 @@ func (h *Handler) executeToolCallsCommonWithSession(
 	combined, hasStructured, structuredData := processToolResultsCommon(results)
 
 	return ExecuteToolCallsResult{
+		waiting:             waiting,
 		Results:             results,
 		CombinedResult:      combined,
 		HasStructuredResult: hasStructured,

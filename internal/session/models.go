@@ -128,6 +128,9 @@ type Message struct {
 	// Content is the text content of the message.
 	Content string `json:"content"`
 
+	// WriteCard is host-generated display data; it never grants permission to run a call.
+	WriteCard *WriteCard `json:"write_card,omitempty"`
+
 	// ContentTruncated marks a bounded read projection, never stored/exported.
 	ContentTruncated bool `json:"-"`
 

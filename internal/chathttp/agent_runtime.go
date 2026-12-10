@@ -47,6 +47,7 @@ type resolvedChatAgent struct {
 	ownModel        *types.Settings
 	appliedProvider string
 	appliedModel    string
+	route           normalizedChatRouteContext
 	MCPServers      []string
 	EffectiveSkills []workspace.ResolvedSkill
 	// RoleSkills are the skills of a Base role the agent holds on top of its
@@ -93,6 +94,7 @@ func (h *Handler) resolveEffectiveAgent(agentName string, routeCtx normalizedCha
 	if err != nil || resolved == nil || resolved.Agent == nil {
 		return resolved, err
 	}
+	resolved.route = routeCtx
 	// The saved agent's own settings: the workspace resolver may already have
 	// put the default model on its clone.
 	own := resolved.Settings

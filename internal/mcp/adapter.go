@@ -62,16 +62,38 @@ func (a *Adapter) Definition() toolapi.ToolDefinition {
 	}
 }
 
-// Call executes the MCP tool and returns the result
-func (a *Adapter) Call(ctx context.Context, args string) (string, error) {
-	// Parse arguments
+// PrepareArguments exposes the exact normalized values used by Call so chat
+// can display them before dispatch (including expanded filesystem paths).
+func (a *Adapter) PrepareArguments(args string) (string, error) {
+	arguments, err := a.arguments(args)
+	if err != nil {
+		return "", err
+	}
+	data, err := json.Marshal(arguments)
+	return string(data), err
+}
+
+func (a *Adapter) arguments(args string) (map[string]any, error) {
 	var arguments map[string]any
 	if len(args) > 0 {
-		if err := json.Unmarshal([]byte(args), &arguments); err != nil {
-			return "", fmt.Errorf("failed to parse arguments: %w", err)
+		if !json.Valid([]byte(args)) {
+			return nil, fmt.Errorf("invalid tool arguments")
+		}
+		d := json.NewDecoder(strings.NewReader(args))
+		d.UseNumber()
+		if err := d.Decode(&arguments); err != nil {
+			return nil, fmt.Errorf("failed to parse arguments: %w", err)
 		}
 	}
-	arguments = normalizeFilesystemArguments(a.tool.Name, arguments, a.server.GetConfig())
+	return normalizeFilesystemArguments(a.tool.Name, arguments, a.server.GetConfig()), nil
+}
+
+// Call executes the MCP tool and returns the result.
+func (a *Adapter) Call(ctx context.Context, args string) (string, error) {
+	arguments, err := a.arguments(args)
+	if err != nil {
+		return "", err
+	}
 
 	// Call the MCP tool
 	result, err := a.server.CallTool(ctx, a.tool.Name, arguments)

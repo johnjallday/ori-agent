@@ -14094,6 +14094,11 @@
           requestUrl: '/api/chat'
         });
       }
+      if (data?.write_card) {
+        trackHomeAssistantSession(session, question, name);
+        window.OriWriteCard.mount(getHomeAssistantElements().conversation, data.write_card);
+        return;
+      }
       var responseText = String((data && data.response) || '').trim();
       // Only a row that shows the stored reply itself names it; a host
       // sentence drawn in its place is not something to keep.

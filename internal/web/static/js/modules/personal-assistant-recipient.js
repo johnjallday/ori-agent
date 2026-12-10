@@ -305,6 +305,7 @@ export function entrySessionRows(session) {
     .map(message => ({
       ...(message.id ? { id: String(message.id) } : {}),
       role: message.role,
+      ...(message.write_card ? { writeCard: message.write_card } : {}),
       content: String(message.content ?? '')
     }))
     .filter(row => row.content.trim());
