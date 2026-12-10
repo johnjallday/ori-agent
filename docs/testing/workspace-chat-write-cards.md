@@ -1,5 +1,7 @@
 # Verify writes ask first in workspace chat
 
+![Notebook Editor waiting for a decision on notebook_record with title Demo verse](workspace-chat-write-cards/waiting.png)
+
 Use a disposable workspace and call log: the proof of a write is a line from the **server**, not the model's reply.
 
 1. From the feature worktree, `source scripts/wt.sh` in zsh and run `wt demo 8931`. This builds the branch and isolates HOME and data. Configure a workspace entry agent with a working Claude API model. Repeat the read/decline/confirm checks with a brokered Claude Code agent; leave native MCP off.
