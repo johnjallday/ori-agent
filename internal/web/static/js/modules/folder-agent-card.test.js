@@ -23,6 +23,7 @@ import {
   folderAgentReportView,
   ensureRoleCatalog,
   folderAgentSetUpLabel,
+  folderAgentLookedLine,
   folderAgentTileFaces,
   folderAgentTileLine,
   mountWorkspaceFolderAgent,
@@ -3752,6 +3753,57 @@ test('a report offers a look only where it has a job, under the server’s name 
   const doneCard = renderFolderAgentReport(done, stubDocument());
   assert.deepEqual(buttons(doneCard), []);
   assert.ok(!doneCard.all().some(node => /Look further/.test(node.textContent || '')));
+});
+
+// look-further-with-a-job: every finished report says when its look was, in
+// the reader's own time, and never guesses.
+test('the report says when the look was: today at a time, or on a date', () => {
+  const now = new Date(2026, 11, 10, 18, 30).getTime();
+  assert.equal(
+    folderAgentLookedLine(new Date(2026, 11, 10, 14, 5).getTime(), now),
+    'Looked today at 14:05'
+  );
+  assert.equal(
+    folderAgentLookedLine(new Date(2026, 11, 10, 9, 7).getTime(), now),
+    'Looked today at 09:07'
+  );
+  assert.equal(
+    folderAgentLookedLine(new Date(2026, 11, 6, 23, 59).getTime(), now),
+    'Looked on 6 December'
+  );
+  assert.equal(
+    folderAgentLookedLine(new Date(2025, 11, 31, 12, 0).getTime(), now),
+    'Looked on 31 December 2025'
+  );
+  assert.equal(folderAgentLookedLine(0, now), '');
+  assert.equal(folderAgentLookedLine(undefined, now), '');
+
+  const lookedAt = new Date(2026, 11, 10, 14, 5);
+  const looked = card => text(card, '.folder-agent-card__looked');
+  // Beside the lead's words: right after its sentence.
+  const view = folderAgentReportView(
+    reported({ what_it_is: 'Five albums of songs.', looked_at: lookedAt.toISOString() })
+  );
+  const card = renderFolderAgentReport(view, stubDocument(), { now });
+  assert.equal(looked(card), 'Looked today at 14:05');
+  const order = card.children.map(node => node.className);
+  assert.equal(
+    order.indexOf('folder-agent-card__looked'),
+    order.indexOf('folder-agent-card__what') + 1
+  );
+  // The balloon on the Map carries it too.
+  const balloon = renderFolderAgentReport(view, stubDocument(), { now, compact: true });
+  assert.equal(looked(balloon), 'Looked today at 14:05');
+  // A time the server does not know, a look in progress and a failed look show
+  // none (the server sends no time for them).
+  for (const raw of [
+    reported({ what_it_is: 'Five albums of songs.' }),
+    reported({ state: 'looking', looked_at: undefined }),
+    { workspace_id: 'ws-1', state: 'failed', failure: 'Ori could not list this folder.' }
+  ]) {
+    const quiet = renderFolderAgentReport(folderAgentReportView(raw), stubDocument(), { now });
+    assert.equal(quiet.querySelector('.folder-agent-card__looked'), null);
+  }
 });
 
 test('a stale Documents look promises no look that would not refresh it', () => {

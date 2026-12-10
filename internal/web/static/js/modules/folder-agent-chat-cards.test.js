@@ -275,6 +275,18 @@ test('the receipt is a short collapsed card; the details open on the keyboard an
   const link = receipt.querySelector('.folder-agent-card__open');
   assert.equal(link.textContent, 'Open Music Production Home');
   assert.equal(link.href, '/workspaces/home-1?mode=map&setup_projects=1&setup_beside=ws-albums');
+  // No look time from the server: no line, never a guess.
+  assert.equal(receipt.querySelector('.folder-agent-card__looked'), null);
+  // With one, the receipt says when the look was (look-further-with-a-job).
+  const dated = renderFolderAgentChatThread(
+    view({ looked_at: new Date(2025, 2, 14, 9, 30).toISOString() }),
+    doc,
+    { fetchImpl, state: { open: new Set() } }
+  );
+  assert.equal(
+    dated.children[0].querySelector('.folder-agent-card__looked').textContent,
+    'Looked on 14 March 2025'
+  );
   const toggle = receipt.querySelector('button');
   assert.equal(toggle.textContent, 'View setup details');
   assert.equal(toggle.getAttribute('aria-expanded'), 'false');

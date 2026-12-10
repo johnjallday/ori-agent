@@ -161,6 +161,50 @@ export function folderAgentActionLabel(id) {
   return ACTION_LABELS[id] || '';
 }
 
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December'
+];
+
+/**
+ * folderAgentLookedLine says when the look was, in the reader's own time:
+ * "Looked today at 14:05", "Looked on 6 December", with the year when it is
+ * not this year. '' when the time is not known: never a guess. It says when
+ * the look was and nothing more; it does not claim the counts are current.
+ */
+export function folderAgentLookedLine(lookedAt, now = Date.now()) {
+  const at = Number(lookedAt) || 0;
+  if (at <= 0) return '';
+  const when = new Date(at);
+  const today = new Date(Number(now) || Date.now());
+  if (
+    when.getFullYear() === today.getFullYear() &&
+    when.getMonth() === today.getMonth() &&
+    when.getDate() === today.getDate()
+  ) {
+    const pad = n => String(n).padStart(2, '0');
+    return `Looked today at ${pad(when.getHours())}:${pad(when.getMinutes())}`;
+  }
+  const year = when.getFullYear() === today.getFullYear() ? '' : ` ${when.getFullYear()}`;
+  return `Looked on ${when.getDate()} ${MONTHS[when.getMonth()]}${year}`;
+}
+
+// lookedLineElement is the card's quiet line for the look's time, or null.
+function lookedLineElement(doc, view, now) {
+  const line = folderAgentLookedLine(view.lookedAt, now);
+  return line ? el(doc, 'p', 'folder-agent-card__looked', line) : null;
+}
+
 // lookOfferOf is the server's look offer (view.look_offer), or null when the report
 // offers none. Every word is the server's.
 function lookOfferOf(look) {
@@ -286,6 +330,9 @@ export function folderAgentReportView(view) {
     lookOffer: lookOfferOf(view.look_offer),
     // A look can be sent from this card, by a button or a reply.
     lookSends: Array.isArray(view.actions) && view.actions.includes('look_further'),
+    // When Ori last walked the folder for this report (ms; 0 when unknown).
+    // The server sends none while it looks, for a failed look or a receipt.
+    lookedAt: timeOf(view.looked_at),
     failure: String(view.failure || ''),
     // The ticket that keeps the group and Home steps from starting, said before
     // the press (linked-folder-becomes-place PRD 18).
@@ -3939,6 +3986,9 @@ export function renderFolderAgentReport(
     // buttons is optional: what the host did not send draws nothing, and the
     // "If that's right" label is drawn only with its sentence. All of it is
     // set as text, never as markup (the names come from folder names on disk).
+    // When the look was comes first, under the title.
+    const looked = lookedLineElement(doc, view, now);
+    if (looked) card.append(looked);
     const ask = el(doc, 'section', 'folder-agent-card__premise');
     ask.append(el(doc, 'p', 'folder-agent-card__premise-text', premise.sentence));
     const namesLine = folderAgentPremiseNamesLine(premise);
@@ -3977,6 +4027,8 @@ export function renderFolderAgentReport(
   if (premise?.withdrawn && !view.setup) {
     // "It's something else" (FR6): nothing is recommended. A plain workspace,
     // or the owner's own words for a fresh look.
+    const looked = lookedLineElement(doc, view, now);
+    if (looked) card.append(looked);
     card.append(el(doc, 'p', 'folder-agent-card__premise-text', premise.sentence));
     const row = el(doc, 'div', 'folder-agent-card__answer');
     const field = doc.createElement('input');
@@ -4031,6 +4083,11 @@ export function renderFolderAgentReport(
       ? el(doc, 'p', 'folder-agent-card__what', view.whatItIs)
       : leftOut('what_it_is');
   if (whatItIs) card.append(whatItIs);
+  // When the look was, beside the lead's words (look-further-with-a-job): the
+  // walk's own time, never the record's. None while it looks, for a failed
+  // look or a place receipt (the server sends none).
+  const looked = lookedLineElement(doc, view, now);
+  if (looked) card.append(looked);
   if (view.asksWhere && ['reported', 'kept', 'set_up'].includes(view.state)) {
     const block = el(doc, 'section', 'folder-agent-card__downloads');
     block.setAttribute('aria-live', 'polite');
@@ -4390,6 +4447,9 @@ function chatReceiptCard(doc, view, setup, { state, fetchImpl }) {
   const card = chatCard(doc, 'receipt', 'Setup receipt');
   card.dataset.workspaceId = view.workspaceID;
   card.append(el(doc, 'p', 'folder-agent-card__chat-line', chatPlacementLine(view, setup)));
+  // The report's card in the drawer says when the look was, too.
+  const looked = lookedLineElement(doc, view, Date.now());
+  if (looked) card.append(looked);
   if (view.filingPermissionRequired) {
     card.append(el(doc, 'p', 'folder-agent-card__degraded', 'One step left: allow filing.'));
   }
