@@ -17,6 +17,7 @@ import {
 } from './folder-agent-card.js';
 
 import { mountDownloadsReport } from './downloads-report.js';
+import { asksAboutDownloads, downloadNames, downloadsAnswers } from './downloads-answer.js';
 
 const POLL_MS = 1500;
 
@@ -161,11 +162,60 @@ export function currentLinkedLook(views) {
   return { view, words: linkedLookWords(view), more: waiting.length > 1 ? waiting.length - 1 : 0 };
 }
 
+// Only the band speaks about files. The lead's status and balloon keep the
+// look's own words, and another folder's older waiting report still wins.
+function downloadsAction(view, workspaceId, answers, more = 0) {
+  if (!answers || !asksAboutDownloads(view)) return null;
+  const answer = answers.get(view.link);
+  if (answer === undefined)
+    return {
+      kind: 'linked_look',
+      pending: true,
+      tone: 'neutral',
+      title: 'Checking workspace work',
+      description: '',
+      action: null
+    };
+  if (!answer?.count) return null;
+  const action = (kind, label) => ({
+    owner: 'downloads',
+    kind,
+    label,
+    id: view.link,
+    key: `downloads:${kind}:${workspaceId}:${view.link}`
+  });
+  return {
+    kind: 'linked_look',
+    ticketId: view.ticket_id,
+    tone: 'neutral',
+    title: `${answer.heading} in ${answer.sourceName}`,
+    description: [
+      downloadNames(answer, 3),
+      more ? `${more} more report${more === 1 ? '' : 's'} wait.` : ''
+    ]
+      .filter(Boolean)
+      .join(' '),
+    action: action('suggest', 'Suggest folders…'),
+    reportAction: waits(view) ? action('read', 'Read the report') : null
+  };
+}
+
+export function quietDownloadsNextAction(views, workspaceId, answers) {
+  for (const view of views) {
+    if (waits(view)) continue;
+    const entry = downloadsAction(view, workspaceId, answers);
+    if (entry) return entry;
+  }
+  return null;
+}
+
 /** The Next action strip's entry for the current linked look, or null. */
-export function linkedLookNextAction(views, workspaceId) {
+export function linkedLookNextAction(views, workspaceId, answers) {
   const current = currentLinkedLook(views);
   if (!current) return null;
   const { view, words, more } = current;
+  const downloads = downloadsAction(view, workspaceId, answers, more);
+  if (downloads) return downloads;
   const reviewing = words.waiting;
   const detail = [words.detail, more ? `${more} more report${more === 1 ? '' : 's'} wait.` : '']
     .filter(Boolean)
@@ -260,7 +310,11 @@ export function linkedLookCue(views, { review } = {}) {
  * progress, and tells onChange(views) whenever what they say changed. Returns
  * {refresh, views, stop}.
  */
-export function watchLinkedLooks(workspaceID, { onChange, fetchImpl, pollMs = POLL_MS } = {}) {
+export function watchLinkedLooks(
+  workspaceID,
+  { onChange, onDownloadsChange, fetchImpl, pollMs = POLL_MS } = {}
+) {
+  const downloads = downloadsAnswers(workspaceID, fetchImpl, onDownloadsChange);
   let views = [];
   let signature = '';
   let timer = 0;
@@ -277,11 +331,18 @@ export function watchLinkedLooks(workspaceID, { onChange, fetchImpl, pollMs = PO
     if (stopped) return views;
     if (next) {
       const nextSignature = JSON.stringify(
-        next.map(view => [view.link, view.state, view.updated_at, view.progress?.opened])
+        next.map(view => [
+          view.link,
+          view.state,
+          view.updated_at,
+          view.progress?.opened,
+          view.asks_where
+        ])
       );
       views = next;
       if (nextSignature !== signature) {
         signature = nextSignature;
+        downloads.sync(views);
         onChange?.(views);
       }
     }
@@ -292,8 +353,10 @@ export function watchLinkedLooks(workspaceID, { onChange, fetchImpl, pollMs = PO
   return {
     refresh,
     views: () => views,
+    downloads,
     stop() {
       stopped = true;
+      downloads.clear();
       if (timer) clearTimeout(timer);
       timer = 0;
     }
@@ -390,6 +453,7 @@ export function openLinkedReport(
     onChange,
     onFiling,
     onDownloads,
+    readDownloadsAnswer,
     fetchImpl,
     openPlace = view => openFolderAgentPlace(view)
   } = {}
@@ -551,12 +615,18 @@ export function openLinkedReport(
     );
     const block = host.querySelector?.('.folder-agent-card__downloads');
     if (block)
-      void mountDownloadsReport(block, view, fetcher, place => {
-        if (!dialog.open || acting) return;
-        openingFiles = true;
-        dialog.close();
-        onDownloads?.(view.link, place);
-      });
+      void mountDownloadsReport(
+        block,
+        view,
+        fetcher,
+        place => {
+          if (!dialog.open || acting) return;
+          openingFiles = true;
+          dialog.close();
+          onDownloads?.(view.link, place);
+        },
+        readDownloadsAnswer
+      );
   };
   const follow = current => {
     stopFollow();

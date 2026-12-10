@@ -54,9 +54,12 @@ import {
   setupProjectsChipHTML
 } from './workspace-overview.js';
 import { workspaceOverlayCoordinator } from './workspace-overlay-coordinator.js';
+import { keepSuggestList, openSuggestList } from './workspace-suggest-places.js';
+import { openChooseFolder } from './workspace-link-folder.js';
 import { folderAgentWaiting, resolveWorkspaceNextAction } from './workspace-next-action.js';
 import {
   linkedLookNextAction,
+  quietDownloadsNextAction,
   linkedLooksRecommendFiling,
   linkedLookSign,
   linkedLookStatus,
@@ -2721,13 +2724,17 @@ export class WorkspaceCommandView {
     if (String(workspaceId || '') !== this.workspaceId()) return;
     const list = Array.isArray(views) ? views : [];
     const key = JSON.stringify([
-      list.map(view => [view.link, linkedLookWords(view)]),
+      list.map(view => [view.link, view.state, view.asks_where, linkedLookWords(view)]),
       linkedLooksRecommendFiling(list)
     ]);
     if (key === this._linkedLooksKey) return;
     this._linkedLooksKey = key;
     this.filesView?.repaintLooks?.();
     this.refreshNextAction(this.workspaceId());
+  }
+
+  refreshDownloads(workspaceId) {
+    this.refreshNextAction(workspaceId);
   }
 
   // linkedLookViews are the reports for the folders linked to the workspace
@@ -2967,6 +2974,8 @@ export class WorkspaceCommandView {
       narrated && Array.isArray(page.tasks)
         ? page.tasks.filter(task => String(task?.id || '') !== narrated)
         : page.tasks;
+    const looks = this.linkedLookViews();
+    const answers = page.linkedLooks?.downloads;
     const view = resolveWorkspaceNextAction({
       workspaceId: this.workspaceId(),
       tasks: { state, items },
@@ -2979,10 +2988,11 @@ export class WorkspaceCommandView {
         this.viewMode === 'map' && page.documentsManager?.ownsReport(this.folderAgentView())
           ? null
           : this.folderAgentView(),
-      linkedLook: linkedLookNextAction(this.linkedLookViews(), this.workspaceId()),
+      linkedLook: linkedLookNextAction(looks, this.workspaceId(), answers),
+      quietDownloads: quietDownloadsNextAction(looks, this.workspaceId(), answers),
       lookAround: lookAroundNextAction(
         page.linkedLookOffer,
-        this.linkedLookViews(),
+        looks,
         this.workspaceId(),
         this.commanderName()
       )
@@ -3084,9 +3094,13 @@ export class WorkspaceCommandView {
       action?.owner === 'task'
         ? ` data-cmd-work-action="${escapeHtml(action.kind)}" data-cmd-work-task="${escapeHtml(action.id)}"`
         : '';
+    const menuAttrs =
+      action?.kind === 'suggest' && action.owner === 'downloads'
+        ? ' aria-haspopup="menu" aria-expanded="false"'
+        : '';
     const primary =
       action && !(action.owner === 'workspace' && action.kind === 'create')
-        ? `<button type="button" id="workspaceNextAction" class="ws-cmd-agent-action is-primary" data-cmd-next-action="${escapeHtml(action.key)}" data-cmd-work-key="next"${taskAttrs}>${escapeHtml(action.label)}</button>`
+        ? `<button type="button" id="workspaceNextAction" class="ws-cmd-agent-action is-primary" data-cmd-next-action="${escapeHtml(action.key)}" data-cmd-work-key="next"${taskAttrs}${menuAttrs}>${escapeHtml(action.label)}</button>`
         : '';
     return (
       '<section id="workspaceNextActionRegion" class="ws-cmd-work-first' +
@@ -3109,6 +3123,9 @@ export class WorkspaceCommandView {
       `<h3>${escapeHtml(view.title)}</h3>${view.description ? `<p>${escapeHtml(view.description)}</p>` : ''}` +
       '<div class="ws-cmd-update-actions">' +
       primary +
+      (view.reportAction
+        ? `<button type="button" class="ws-cmd-agent-action" data-cmd-next-action="${escapeHtml(view.reportAction.key)}" data-cmd-work-key="downloads-report">Read the report</button>`
+        : '') +
       (note
         ? `<details class="ws-cmd-filing-note-help"${this.filingHelpExpanded ? ' open' : ''}><summary data-cmd-work-key="filing-access">What access is needed?</summary><p>Filing creates or reuses Filed/ and scans the top level without opening file contents. Watching is optional.</p></details>`
         : '') +
@@ -3281,8 +3298,9 @@ export class WorkspaceCommandView {
   }
 
   runNextAction(key, trigger) {
-    const action = this.nextAction().action;
-    if (!action || action.key !== key) {
+    const view = this.nextAction();
+    const action = [view.action, view.reportAction].find(item => item && item.key === key);
+    if (!action) {
       this.workNotice = 'The next action changed. Review the current recommendation.';
       this.render();
       return;
@@ -3290,6 +3308,10 @@ export class WorkspaceCommandView {
     this.workNotice = '';
     if (action.owner === 'updates') return void this.openUpdateMessage(trigger);
     if (action.owner === 'folder_agent') return void this.openFolderAgent(trigger);
+    if (action.owner === 'downloads') {
+      if (action.kind === 'read') return this.page?.openLinkedReport?.(action.id, trigger);
+      return this.openDownloadsPlaces(action, trigger);
+    }
     if (action.owner === 'linked_look') {
       if (action.kind === 'ticket') return void this.openTicketsView?.(action.id);
       if (action.kind === 'look_around')
@@ -3315,6 +3337,30 @@ export class WorkspaceCommandView {
       });
     } else if (action.kind === 'retry') this.retryWorkSources();
     else if (action.kind === 'create') this.page?.showAddTaskModal?.();
+  }
+
+  openDownloadsPlaces(action, trigger) {
+    const workspaceId = this.workspaceId();
+    const answer = this.page.linkedLooks.downloads.get(action.id);
+    const choose = dirId => {
+      if (this.workspaceId() === workspaceId && this.nextAction().action?.key === action.key)
+        this.openFilesAtFolder(action.id, dirId);
+    };
+    openSuggestList({
+      trigger,
+      here: answer.sourceName,
+      placesUrl: `/api/workspaces/${encodeURIComponent(workspaceId)}/directories/${encodeURIComponent(action.id)}/suggest-places`,
+      onChoose: entry => choose(entry.dirId),
+      onBrowse: menu => {
+        menu.close();
+        menu.trigger.focus();
+        openChooseFolder({
+          workspaceId,
+          suggestFrom: action.id,
+          onChosen: ({ directory }) => choose(directory.id)
+        });
+      }
+    });
   }
 
   renderWorkspaceAdmin() {
@@ -3541,6 +3587,7 @@ export class WorkspaceCommandView {
     this.restoreSharedSurface('members');
     this.mapTeamDeck?.rememberFocus();
     const hqDetails = this.viewMode === 'details' && this.isPersonalHQ();
+    const restorePlaces = keepSuggestList(this.container);
     this.container.innerHTML =
       this.commandBarHTML(ws, name, mode, stats) +
       body +
@@ -3554,6 +3601,7 @@ export class WorkspaceCommandView {
     }
     this.bindConfigDrafts();
     this.bindWorkFirst();
+    restorePlaces?.(this.container.querySelector('#workspaceNextAction'));
     bindOverview(this);
     if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
       document.dispatchEvent?.(new CustomEvent('ori:workspace-next-action-rendered'));
@@ -4527,6 +4575,7 @@ export class WorkspaceCommandView {
       runProjectAction: (kind, key, trigger) => this.runProjectEntryAction(kind, key, trigger),
       filingAction: dirId => this.filingActionLabel(dirId),
       buildFiling: (dirId, trigger) => this.buildFilingFor(dirId, trigger),
+      downloadsListing: (link, reading) => page.linkedLooks?.downloads?.fromFiles(link, reading),
       // A linked folder's look: its sign on the row and its one action.
       lookSign: dirId => linkedLookSign(this.linkedLookFor(dirId)),
       lookAction: dirId => this.linkedLookActionLabel(dirId),

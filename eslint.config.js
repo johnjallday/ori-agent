@@ -439,6 +439,7 @@ export default defineConfig([
       'internal/web/static/js/modules/workspace-folder-stations.js',
       'internal/web/static/js/modules/linked-folder-looks.js',
       'internal/web/static/js/modules/downloads-report.js',
+      'internal/web/static/js/modules/downloads-answer.js',
       'internal/web/static/js/modules/hire-look.js',
       'internal/web/static/js/modules/workspace-notes-station.js',
       'internal/web/static/js/modules/workspace-filing-plot.js',

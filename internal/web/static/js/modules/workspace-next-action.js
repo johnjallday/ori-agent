@@ -182,7 +182,7 @@ export function resolveWorkspaceNextAction(input) {
   ].includes('loading');
   const finish = (descriptor, { omit = '' } = {}) => ({
     ...descriptor,
-    isLoading: isLoading || updateView?.state === 'loading',
+    isLoading: isLoading || updateView?.state === 'loading' || !!descriptor.pending,
     qualifications,
     ongoing: omit ? ongoing.filter(line => line !== omit) : ongoing,
     taskWork,
@@ -477,6 +477,7 @@ export function resolveWorkspaceNextAction(input) {
   // A linked folder nobody looked at (hire-starts-look PRD 20): offered only
   // where the bar would otherwise say "No open work".
   if (input.lookAround?.kind === 'look_around') return finish(input.lookAround);
+  if (input.quietDownloads) return finish(input.quietDownloads);
   return finish({
     kind: 'idle',
     title: 'No open work',

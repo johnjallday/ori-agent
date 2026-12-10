@@ -795,6 +795,10 @@ export class WorkspaceDetailPage {
     const id = this.workspaceId;
     let states = new Map();
     this.linkedLooks = watchLinkedLooks(id, {
+      onDownloadsChange: () => {
+        if (!this._destroyed && this.workspaceId === id)
+          window.workspaceCommand?.refreshDownloads?.(id);
+      },
       onChange: views => {
         if (this._destroyed || this.workspaceId !== id) return;
         // A look or run that just ended wrote its own ticket straight to the
@@ -820,6 +824,7 @@ export class WorkspaceDetailPage {
       trigger: trigger || document.activeElement,
       // The Filing step opens Filing's own review for this folder (PRD 24).
       onFiling: (dirId, opener) => window.workspaceCommand?.buildFilingFor?.(dirId, opener),
+      readDownloadsAnswer: this.linkedLooks.downloads?.report,
       onDownloads: (dirId, place) => window.workspaceCommand?.openFilesAtFolder(dirId, place),
       onChange: next => {
         void this.linkedLooks?.refresh();

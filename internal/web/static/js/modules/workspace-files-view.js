@@ -38,7 +38,8 @@ import { mountSplitView } from './workspace-files-split.js';
 import { canSuggest, mountFolderProposal } from './workspace-folder-proposal.js';
 import { openSuggestList } from './workspace-suggest-places.js';
 import { parentOf } from './workspace-split-directory.js';
-import { askingRows, reviewLimit } from './downloads-report.js';
+import { askingRows } from './downloads-answer.js';
+import { reviewLimit } from './downloads-report.js';
 import { mountWorkspaceFilesSearch } from './workspace-files-search.js';
 import { supportsFolderCopy, copyFolderLabel, openCopyFolder } from './workspace-folder-copy.js';
 import { linkedFolderSign, openChooseFolder } from './workspace-link-folder.js';
@@ -2335,7 +2336,9 @@ export class WorkspaceFilesView {
         r => r.workspaceId === this.root.id && r.meta.dirId === dirId
       );
       if (!root) throw new Error();
-      const page = await loadLinkedPage(root, { asking: true, fetchImpl: this.scopedFetch() });
+      const reading = loadLinkedPage(root, { asking: true, fetchImpl: this.scopedFetch() });
+      this.doors.downloadsListing?.(dirId, reading);
+      const page = await reading;
       if (controller !== this.controller || this.split || this.trashing) return;
       this.sections.set(root.id, page);
       this.expanded.add(this.diskKey);
