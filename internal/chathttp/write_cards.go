@@ -129,9 +129,15 @@ func (h *Handler) driveWriteAwareLoop(w http.ResponseWriter, base, ctx context.C
 				writeErrorResponse(w, "Agent is no longer available for a follow-up.")
 				return
 			}
-			// Never let the old transcript keep an MCP grant that was removed
-			// while the card waited. Keep turn-local native-tool privacy state.
-			ag.MCPServers, ag.MCPToolAllowlist, ag.MCPRepoScope = fresh.MCPServers, fresh.MCPToolAllowlist, fresh.MCPRepoScope
+			if fresh.Settings.Provider != ag.Settings.Provider || fresh.Settings.Model != ag.Settings.Model {
+				writeErrorResponse(w, "The agent’s model changed while this request waited. Your decision is saved; start a new turn with the new model.")
+				return
+			}
+			// Keep only turn-local context. Dispatch and persistence must not
+			// restore a tool grant or agent setting removed during the pause.
+			fresh.WorkspaceTools = ag.WorkspaceTools
+			fresh.Messages = ag.Messages
+			*ag = *fresh
 			cp.batch = batch
 			drive(w, next, ctx, boundedToolLoopConfig{resume: cp})
 		})

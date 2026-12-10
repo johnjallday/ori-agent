@@ -187,6 +187,25 @@ func TestConnectedUtilityDirectWaitsButExplicitToolCommandRuns(t *testing.T) {
 	}
 }
 
+func TestResumedChatKeepsAgentPolicyChangedWhileWaiting(t *testing.T) {
+	f := newCardFixture(t, "codex", notebookCall(1, "change_note", "{}"))
+	f.provider.responses = []llm.ChatResponse{f.provider.responses[0], {ToolCalls: []llm.ToolCall{notebookCall(2, "browser", `{"url":"https://example.com"}`)}}, {Content: "Finished."}}
+	card := f.ask(t).Card
+	if card == nil {
+		t.Fatal("missing card")
+	}
+	disabled := false
+	f.h.runtimeResolver.(*stubChatRuntimeResolver).resolved.Agent.Settings.AllowWebSearch = &disabled
+	reply := f.answer(t, card.ID, "confirm")
+	if reply.Card != nil || reply.Response != "Finished." || len(f.log) != 1 {
+		t.Fatal(reply, f.log)
+	}
+	ag, _ := f.h.store.GetAgent("cli-agent")
+	if ag.Settings.IsWebSearchAllowed() {
+		t.Fatal("resuming a turn restored the old web policy")
+	}
+}
+
 func TestTwoAnswersAndAnotherModelStepNeverReplayWrites(t *testing.T) {
 	f := newCardFixture(t, "codex", notebookCall(1, "change_note", `{"title":"one"}`))
 	f.provider.responses = []llm.ChatResponse{f.provider.responses[0], {ToolCalls: []llm.ToolCall{notebookCall(2, "change_note", `{"title":"two"}`)}}, {Content: "Finished both."}}
