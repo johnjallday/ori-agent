@@ -72,7 +72,7 @@ test('roster-first Music Home reuses its retained renamed manager over three rem
     expect(result.home_staffing.state).toBe('staffed');
     expect(result.home_staffing.roles).toHaveLength(1);
     expect(result.home_staffing.roles[0].name).toBe(managerName);
-    await expect(review.getByRole('heading', { name: 'Home ready', exact: true })).toBeVisible();
+    await expect(review.getByRole('heading', { name: 'Base ready', exact: true })).toBeVisible();
     await review.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(creator).toBeHidden();
     return result;

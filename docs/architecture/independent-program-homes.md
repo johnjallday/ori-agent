@@ -562,24 +562,33 @@ just as a reviewed project integration does. A provider that is not on the list
 keeps the manual guidance: install it from the Plugins page, then return.
 
 The reviewed Home provider is Music Project Management with a floor of
-`0.10.0` and fallback commit `bd3d4362bcf356397c1df6aea601c5366a930863`.
-[Music v0.10.0](https://github.com/johnjallday/music-project-management/releases/tag/v0.10.0)
-adds the package's own **Songs** page, a tab on the Home beside the file tree
-of `0.8.0` (see
-[A page beside a file tree](../plugin-dashboards.md#a-page-beside-a-file-tree)).
-The page may ask Ori to show Ori's own song list, so Ori leaves its own Songs
-button off that Home's bar and the tab is the Home's one Songs entry (see
-[One way into the list](../plugin-dashboards.md#one-way-into-the-list)). Its
-Home declaration is byte-identical to `0.9.0`. It requires the first Ori
-release with `plugin_dashboard_list_screen_v1` (`v0.0.140`):
-`plugin_dashboard_v1`, `plugin_dashboard_page_and_tree_v1`,
-`plugin_dashboard_home_labels_v1`, `plugin_dashboard_screens_v1` and
-`plugin_dashboard_list_screen_v1` join `project_card_tags_field_v1` (the card's
-Tags field, from `0.9.0`) and the seven features of the `0.8.0` floor. The floor
-names all thirteen, so a release without the page cannot pass as reviewed.
+`0.11.0` and fallback commit `b925062ab9ff82f22abe47298c2e73f8f92d305b`.
+[Music v0.11.0](https://github.com/johnjallday/music-project-management/releases/tag/v0.11.0)
+changes the package's **Songs** page: while the Base's songs wait to be filled
+in, it draws Tempo, Length and Tracks empty with one line above the list, and
+**Learn them** asks Ori to show Ori's own question about reading the project
+files (the `home.fill` read and screen; see
+[Filling in a Base's projects](../plugin-dashboards.md#filling-in-a-bases-projects)).
+Its Home declaration, file tree, skill, bridge and protocol range are
+byte-identical to `0.10.0`. It requires an Ori release after `v0.0.140`:
+`plugin_dashboard_home_fill_v1` joins the thirteen features of the `0.10.0`
+floor. The floor names all fourteen, so a release whose page cannot read how
+the filling in stands cannot pass as reviewed.
+
+The floor brings `0.11.0` to nobody by itself: a build with
+`plugin_dashboard_home_fill_v1` already installs it as the newest release it
+can load above the `0.10.0` floor, and `v0.0.140`, which lacks the feature,
+keeps `0.10.0`. What the floor changes: where Ori checks the floor, a copy
+below `0.11.0` reads as out of date (a folder's Base recommendation says the
+Base provider needs an update through reviewed setup); a first install with
+the release listing unreachable takes `b925062`; and no release below
+`0.11.0` is offered as a replacement. The Plugins page's reviewed update to
+`0.11.0` follows the published releases, so a build with the feature offered
+it before the floor moved too.
 
 Earlier floors:
 
+- `0.10.0` at `bd3d4362bcf356397c1df6aea601c5366a930863` (`v0.10.0`, 2026-12-08): the package's own **Songs** page, a tab on the Home beside the file tree (see [A page beside a file tree](../plugin-dashboards.md#a-page-beside-a-file-tree)). The page may ask Ori to show Ori's own song list, so Ori leaves its own Songs button off that Home's bar (see [One way into the list](../plugin-dashboards.md#one-way-into-the-list)). It required the first Ori release with `plugin_dashboard_list_screen_v1` (`v0.0.140`).
 - `0.8.0` at `125e37c1755c923eb95938573ab7d1f682101280` (`v0.8.0`, 2026-12-03): the dashboard declared as a file tree on the Home's Files tab (columns Last saved, Tempo, Length and Tracks; see [A declared file tree](../plugin-dashboards.md#a-declared-file-tree)), so the Home opens on Files.
 - `0.7.0` at `d1f1fafd090d9e3ae53c5c10fb63a996eb35ca2a` (`v0.7.0`, 2026-12-01): the Home's sheet ([home-sheet.md](home-sheet.md)) and the manager's judgement for a suggested reading.
 
@@ -593,11 +602,12 @@ card's Tags field) reached every build that could load it as the newest release
 above the `0.8.0` floor; the floor then moved straight to `0.10.0`.
 
 The content-only release has no platform binary. Its annotated tag
-`81eb40920a7c0e9d15383f9344ea7b706ae5e8cc` points to the fallback commit.
-The published archive (51,348 bytes) hashes to
-`0a279297777271a120265de0599716f431338ec24e8d459ce7cd1dce01b1c8d3`;
-its tree matches the tested candidate `919197f` exactly. To load the fallback
-through Ori’s release check:
+`2408e5442a9713893d85ccb9b240dae3e2a77451` points to the fallback commit.
+The published archive (58,157 bytes) hashes to
+`a69eb17700cf3713209d51b1d43a37f9ba9fada1de8ea98795741b614a52c051`, as its
+published `.sha256` says; its seventeen files are byte-identical to the
+fallback commit's tree, which is the tree of the tested candidate `9dec88f`
+(verified again 2026-12-09). To load the fallback through Ori’s release check:
 
 ```bash
 ORI_REVIEWED_HOME_PROVIDER_CANDIDATE=1 go test ./internal/reviewedintegration \

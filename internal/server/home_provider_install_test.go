@@ -102,27 +102,27 @@ func (releases *homeReleases) updates() *reviewedIntegrationUpdates {
 func TestReviewedHomeProviderUpdatesFollowItsPublishedReleases(t *testing.T) {
 	// The old install stays eligible for a reviewed update; only releases at
 	// or above the new floor may be offered as replacements.
-	releases := newHomeReleases(t, "0.11.0", "0.10.0", "0.9.0")
+	releases := newHomeReleases(t, "0.12.0", "0.11.0", "0.10.0")
 	releases.newerHost[releases.candidates[0].Source] = true
 	updates := releases.updates()
 	provider := releases.provider
 	pinned := plugin.InstalledPlugin{
-		Name: provider.PluginID, Version: "0.9.0", Format: provider.SourceFormat,
+		Name: provider.PluginID, Version: "0.10.0", Format: provider.SourceFormat,
 		Source: releases.candidates[2].Source,
 	}
 
-	// 0.11.0 needs a newer host, so the newest release this build can load is
+	// 0.12.0 needs a newer host, so the newest release this build can load is
 	// offered instead — never the one it would refuse to install.
 	result, handled, err := updates.availability(pinned)
-	if err != nil || !handled || !result.Available || !result.ReviewedRelease || result.AvailableVersion != "0.10.0" {
+	if err != nil || !handled || !result.Available || !result.ReviewedRelease || result.AvailableVersion != "0.11.0" {
 		t.Fatalf("availability = %#v handled=%v err=%v", result, handled, err)
 	}
 	if replacement := updates.replacement(context.Background(), pinned); replacement.Source != releases.candidates[1].Source {
-		t.Fatalf("replacement = %#v, want the 0.10.0 commit", replacement)
+		t.Fatalf("replacement = %#v, want the 0.11.0 commit", replacement)
 	}
 
 	current := pinned
-	current.Version = "0.10.0"
+	current.Version = "0.11.0"
 	if result, handled, err := updates.availability(current); err != nil || !handled || result.Available {
 		t.Fatalf("an up-to-date Home provider was offered an update: %#v %v %v", result, handled, err)
 	}
@@ -182,7 +182,7 @@ func installedPluginNames(t *testing.T, s *Server) []string {
 }
 
 func TestHomeProviderRecoveryPreviewDisclosesTheReviewedRelease(t *testing.T) {
-	releases := newHomeReleases(t, "0.10.0", "0.9.0")
+	releases := newHomeReleases(t, "0.11.0", "0.10.0")
 	s, blueprintID := homeRecoveryServer(t, releases)
 
 	w, resp := postRecovery(t, s, blueprintID,
@@ -190,7 +190,7 @@ func TestHomeProviderRecoveryPreviewDisclosesTheReviewedRelease(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("preview = %d: %s", w.Code, w.Body.String())
 	}
-	if resp["trust"] == nil || resp["source"] != releases.candidates[0].Source || resp["release"] != "0.10.0" {
+	if resp["trust"] == nil || resp["source"] != releases.candidates[0].Source || resp["release"] != "0.11.0" {
 		t.Fatalf("preview did not disclose the newest reviewed release: %v", resp)
 	}
 	readiness, _ := resp["readiness"].(map[string]any)
@@ -205,11 +205,11 @@ func TestHomeProviderRecoveryPreviewDisclosesTheReviewedRelease(t *testing.T) {
 }
 
 func TestHomeProviderRecoveryRefusesAConfirmationForAnotherRelease(t *testing.T) {
-	releases := newHomeReleases(t, "0.10.0", "0.9.0")
+	releases := newHomeReleases(t, "0.11.0", "0.10.0")
 	s, blueprintID := homeRecoveryServer(t, releases)
 
 	for _, body := range []string{
-		`{"action":"install_plugin","plugin":"music-project-management","confirm":true,"release":"0.9.0"}`,
+		`{"action":"install_plugin","plugin":"music-project-management","confirm":true,"release":"0.10.0"}`,
 		`{"action":"install_plugin","plugin":"music-project-management","confirm":true}`,
 	} {
 		w, resp := postRecovery(t, s, blueprintID, body)
@@ -231,7 +231,7 @@ func TestHomeProviderRecoveryRefusesAConfirmationForAnotherRelease(t *testing.T)
 
 func TestHomeProviderRecoveryWithoutAVerifiableReleaseInstallsNothing(t *testing.T) {
 	// Reach inspection: the release is at the floor but its contents are wrong.
-	releases := newHomeReleases(t, "0.10.0")
+	releases := newHomeReleases(t, "0.11.0")
 	releases.impostor[releases.candidates[0].Source] = true
 	s, blueprintID := homeRecoveryServer(t, releases)
 	unwired, unwiredID := homeRecoveryServer(t, nil)

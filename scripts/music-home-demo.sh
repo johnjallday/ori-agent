@@ -293,8 +293,10 @@ fi
 # These suites use the isolated scripted provider boundary only. Placement
 # chooses a new profile explicitly (metadata, no inference); roster-staffing
 # also exercises real recommendations without a credentialed provider call.
+# The home suite creates its Base's manager by an explicit choice, and a
+# created role needs a model before the Base can be confirmed.
 staffing_fixtures=0
-if [[ "$test_suite" == "reviewed-placement" || "$test_suite" == "roster-staffing" || "$test_suite" == "roster-folder" || "$test_suite" == "roster-folder-reviewed" || "$test_suite" == "roster-folder-recovery" || "$test_suite" == "roster-folder-song" ]]; then
+if [[ "$test_suite" == "home" || "$test_suite" == "reviewed-placement" || "$test_suite" == "roster-staffing" || "$test_suite" == "roster-folder" || "$test_suite" == "roster-folder-reviewed" || "$test_suite" == "roster-folder-recovery" || "$test_suite" == "roster-folder-song" ]]; then
 	server_env+=("LM_STUDIO_BASE_URL=http://127.0.0.1:8944/v1" "LM_STUDIO_MODEL=ori-synthetic-model")
 fi
 if [[ "$test_suite" == "roster-staffing" || "$test_suite" == "roster-folder" || "$test_suite" == "roster-folder-reviewed" || "$test_suite" == "roster-folder-recovery" || "$test_suite" == "roster-folder-song" ]]; then

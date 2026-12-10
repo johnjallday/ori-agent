@@ -566,7 +566,7 @@ test('two REAPER projects share one independently staffed Home and one manager',
   const homeReview = creator.locator('#workspaceCreationReviewPanel');
   await homeReview.getByRole('button', { name: 'Use automatic placement', exact: true }).click();
   await homeReview.locator('[data-placement-action="confirm"]').click();
-  await expect(homeReview.getByRole('heading', { name: 'Home ready', exact: true })).toBeVisible();
+  await expect(homeReview.getByRole('heading', { name: 'Base ready', exact: true })).toBeVisible();
   await homeReview.getByRole('button', { name: 'Open group', exact: true }).click();
   await page.waitForURL(url => /^\/workspaces\/[^/]+$/.test(url.pathname));
 

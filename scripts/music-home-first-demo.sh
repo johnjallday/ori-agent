@@ -5,7 +5,7 @@ set -euo pipefail
 umask 027
 [[ ( $# == 2 || $# == 3 ) && "$1" =~ ^[0-9]+$ ]] || { echo 'usage: music-home-first-demo.sh PORT REAPER_SOURCE [MUSIC_SOURCE]' >&2; exit 2; }
 port=$1; reaper=$2; download=1; music_args=(--install-order reaper-only)
-if [[ $# == 3 ]]; then music_args=(--music-source "$3" --music-ref v0.10.0); download=0; fi
+if [[ $# == 3 ]]; then music_args=(--music-source "$3" --music-ref v0.11.0); download=0; fi
 [[ -n "${ANTHROPIC_API_KEY:-}" ]] || { echo 'Supply Claude API access for the disposable demo.' >&2; exit 2; }
 cd "$(dirname "$0")/.."
 if lsof -nP -t -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then echo 'port in use' >&2; exit 1; fi

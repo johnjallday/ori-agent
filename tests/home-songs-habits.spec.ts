@@ -5,7 +5,7 @@ import { openSongsList } from './helpers/music-home-songs';
 // The review of how the songs are organised (tasks/tasks-home-songs-habits.md),
 // against a demo seeded with the scripted suggestion, at a narrow width and by
 // keyboard only:
-//   ./scripts/reaper-demo.sh serve --music-source <music checkout> --music-ref v0.10.0 \
+//   ./scripts/reaper-demo.sh serve --music-source <music checkout> --music-ref v0.11.0 \
 //     --reaper-source <reaper> --sandbox "$TMPDIR/ori-demo.habits" --port 8940
 //   ./scripts/home-songs-habits-demo.sh seed http://127.0.0.1:8940 "$TMPDIR/ori-demo.habits" --suggest
 //   ./scripts/e2e.sh --port 8940 --env ORI_HOME_SONGS_HABITS_SANDBOX="$TMPDIR/ori-demo.habits" \

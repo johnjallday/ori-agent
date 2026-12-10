@@ -564,10 +564,12 @@ reviewed. A floor changes nothing that is installed: a Home on the older pair
 keeps every saved value, and says which plugin to update.
 
 Music's floor later moved to 0.8.0 (`125e37c1755c923eb95938573ab7d1f682101280`,
-2026-12-03), which adds the declared file tree, and then to 0.10.0
+2026-12-03), which adds the declared file tree, then to 0.10.0
 (`bd3d4362bcf356397c1df6aea601c5366a930863`, 2026-12-08), which adds the
-package's Songs page. Both keep the sheet unchanged; see
-[independent-program-homes.md](independent-program-homes.md).
+package's Songs page, and then to 0.11.0
+(`b925062ab9ff82f22abe47298c2e73f8f92d305b`, 2026-12-09), whose page shows the
+sheet's empty numbers and asks Ori to fill them in. All three keep the sheet
+unchanged; see [independent-program-homes.md](independent-program-homes.md).
 
 An older Ori that does not know `home_sheet_v1` steps down to the previous
 release of each plugin.

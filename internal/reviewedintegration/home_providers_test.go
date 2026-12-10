@@ -22,26 +22,29 @@ func TestBuiltInHomeProviderMatchesTheProjectIntegrationThatReferencesIt(t *test
 			provider.ProgramID, provider.HomeSchemaVersion, integration.ExpectedProgramID, integration.ExpectedProgramSchema)
 	}
 	// The fallback is the commit the published tag peels to, not the candidate.
-	if provider.MinimumVersion != "0.10.0" || provider.FallbackCommit != "bd3d4362bcf356397c1df6aea601c5366a930863" ||
+	if provider.MinimumVersion != "0.11.0" || provider.FallbackCommit != "b925062ab9ff82f22abe47298c2e73f8f92d305b" ||
 		provider.ExpectedProtocol != plugin.SurfaceProtocolVersion {
 		t.Fatalf("reviewed Home provider floor drifted: %#v", provider)
 	}
-	// Every feature music 0.10.0 requires, in the registry's sorted order.
+	// Every feature music 0.11.0 requires, in the registry's sorted order.
 	if strings.Join(provider.RequiredHostFeatures, ",") != strings.Join([]string{
 		plugin.HostFeatureHomeCreationNameV1, plugin.HostFeatureHomeProfileV1, plugin.HostFeatureHomeSheetV1, plugin.HostFeatureIndependentProgramHomesV1,
-		plugin.HostFeaturePluginDashboardHomeLabelsV1, plugin.HostFeaturePluginDashboardListScreenV1,
+		plugin.HostFeaturePluginDashboardHomeFillV1, plugin.HostFeaturePluginDashboardHomeLabelsV1, plugin.HostFeaturePluginDashboardListScreenV1,
 		plugin.HostFeaturePluginDashboardPageAndTreeV1, plugin.HostFeaturePluginDashboardScreensV1,
 		plugin.HostFeaturePluginDashboardTreeV1, plugin.HostFeaturePluginDashboardV1,
 		plugin.HostFeatureProjectCardTagsFieldV1, plugin.HostFeatureProjectCardWordsV1, plugin.HostFeatureResourceWorkspacesV1,
 	}, ",") {
 		t.Fatalf("required host features = %v", provider.RequiredHostFeatures)
 	}
-	// The floor is the first two-digit minor version: versions compare as
-	// numbers, so 0.9.0 is below it.
-	below, belowOK := CompareVersions("0.9.0", provider.MinimumVersion)
-	above, aboveOK := CompareVersions("0.10.1", provider.MinimumVersion)
-	if !belowOK || !aboveOK || below >= 0 || above <= 0 {
-		t.Fatalf("0.9.0 and 0.10.1 do not sit either side of the floor %s", provider.MinimumVersion)
+	// Versions compare as numbers, so 0.9.0 and 0.10.0 sit below the floor
+	// and 0.11.1 above it.
+	for _, older := range []string{"0.9.0", "0.10.0"} {
+		if below, ok := CompareVersions(older, provider.MinimumVersion); !ok || below >= 0 {
+			t.Fatalf("%s does not sit below the floor %s", older, provider.MinimumVersion)
+		}
+	}
+	if above, ok := CompareVersions("0.11.1", provider.MinimumVersion); !ok || above <= 0 {
+		t.Fatalf("0.11.1 does not sit above the floor %s", provider.MinimumVersion)
 	}
 	release := provider.ReleaseEntry()
 	if release.FallbackSource() != provider.SourceRepository+"#sha="+provider.FallbackCommit ||
@@ -125,7 +128,8 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 	version := provider.MinimumVersion
 	source := provider.ReleaseEntry().PinnedSource(strings.Repeat("a", 40))
 	// What each release requires, in its manifest's own order: 0.8.0 ends with
-	// the tree, 0.9.0 adds the card's Tags field, 0.10.0 the Songs page.
+	// the tree, 0.9.0 adds the card's Tags field, 0.10.0 the Songs page and
+	// 0.11.0 the page's read of how the filling in stands.
 	shape080 := []string{
 		plugin.HostFeatureIndependentProgramHomesV1, plugin.HostFeatureHomeProfileV1,
 		plugin.HostFeatureResourceWorkspacesV1, plugin.HostFeatureProjectCardWordsV1, plugin.HostFeatureHomeCreationNameV1,
@@ -136,6 +140,7 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 		plugin.HostFeaturePluginDashboardV1, plugin.HostFeaturePluginDashboardPageAndTreeV1,
 		plugin.HostFeaturePluginDashboardHomeLabelsV1, plugin.HostFeaturePluginDashboardScreensV1,
 		plugin.HostFeaturePluginDashboardListScreenV1)
+	shape0110 := append(append([]string(nil), shape0100...), plugin.HostFeaturePluginDashboardHomeFillV1)
 	loadable := func() (plugin.PluginDescriptor, plugin.TrustReport) {
 		descriptor := plugin.PluginDescriptor{
 			Name: provider.PluginID, Version: version, SourceLocation: source, SourceFormat: provider.SourceFormat,
@@ -143,7 +148,7 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 			WorkspaceSurfaces: &plugin.SurfaceContribution{
 				Name: provider.PluginID, Version: version,
 				Protocol:              plugin.ProtocolRange{Min: 1, Max: 1},
-				RequiresHostFeatures:  append([]string(nil), shape0100...),
+				RequiresHostFeatures:  append([]string(nil), shape0110...),
 				AssistantProgramHomes: []projecttemplates.AssistantProgramHome{{ID: provider.ProgramID, SchemaVersion: provider.HomeSchemaVersion, Version: 1}},
 			},
 		}
@@ -192,7 +197,7 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 				plugin.HostFeatureHomeCreationNameV1, plugin.HostFeatureHomeSheetV1}
 		}, ReleaseRejected},
 		// Neither the 0.8.0 shape (the tree) nor the 0.9.0 shape (the tree and
-		// the Tags field) has the Songs page, so neither passes as the 0.10.0 floor.
+		// the Tags field) has the Songs page, so neither passes as the floor.
 		"previous seven-feature manifest at the new version": {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) {
 			d.WorkspaceSurfaces.RequiresHostFeatures = append([]string(nil), shape080...)
 		}, ReleaseRejected},
@@ -203,6 +208,11 @@ func TestHomeProviderCheckReleaseAcceptsOnlyTheReviewedHome(t *testing.T) {
 		// Songs button is not the reviewed release either.
 		"the page without the list screen": {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) {
 			d.WorkspaceSurfaces.RequiresHostFeatures = append([]string(nil), shape0100[:len(shape0100)-1]...)
+		}, ReleaseRejected},
+		// The 0.10.0 shape draws the page but cannot read how the filling in
+		// stands or ask for Ori's question, so it cannot pass as the 0.11.0 floor.
+		"previous thirteen-feature manifest at the new version": {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) {
+			d.WorkspaceSurfaces.RequiresHostFeatures = append([]string(nil), shape0100...)
 		}, ReleaseRejected},
 		"another Home": {func(d *plugin.PluginDescriptor, _ *plugin.TrustReport) {
 			d.WorkspaceSurfaces.AssistantProgramHomes[0].ID = "another-home"

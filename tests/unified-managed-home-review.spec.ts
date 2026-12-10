@@ -65,7 +65,7 @@ async function openReview(page: Page, name?: string, resume = false) {
   if (resume) {
     const review = creator.locator('#workspaceCreationReviewPanel');
     await expect(
-      review.getByRole('heading', { name: 'Check confirmed Home', exact: true })
+      review.getByRole('heading', { name: 'Check confirmed Base', exact: true })
     ).toBeVisible();
     return review;
   }
@@ -223,7 +223,7 @@ test(`managed Home ${map ? 'map frame' : 'automatic'}${lost ? ' with lost real d
   }
   if (lost) {
     await expect(
-      review.getByRole('heading', { name: 'Check confirmed Home', exact: true })
+      review.getByRole('heading', { name: 'Check confirmed Base', exact: true })
     ).toBeVisible();
     await expect(
       review.getByRole('button', { name: 'Read saved status', exact: true })
@@ -232,7 +232,7 @@ test(`managed Home ${map ? 'map frame' : 'automatic'}${lost ? ' with lost real d
     expect(staffing).toBe(0);
     await review.getByRole('button', { name: 'Read saved status', exact: true }).click();
   }
-  await expect(review.getByRole('heading', { name: 'Home ready', exact: true })).toBeVisible();
+  await expect(review.getByRole('heading', { name: 'Base ready', exact: true })).toBeVisible();
   await expect(review.getByRole('button', { name: 'Open group', exact: true })).toBeEnabled();
   if (map && (lost || failedPosition)) {
     const retry = review.getByRole('button', { name: 'Retry position only', exact: true });
@@ -271,12 +271,12 @@ test(`managed Home ${map ? 'map frame' : 'automatic'}${lost ? ' with lost real d
   await page.reload();
   review = await openReview(page, undefined, true);
   await expect(
-    review.getByRole('heading', { name: 'Check confirmed Home', exact: true })
+    review.getByRole('heading', { name: 'Check confirmed Base', exact: true })
   ).toBeVisible();
   expect(commits).toBe(originalCommits);
   expect(staffing).toBe(0);
   await review.getByRole('button', { name: 'Read saved status', exact: true }).click();
-  await expect(review.getByRole('heading', { name: 'Home ready', exact: true })).toBeVisible();
+  await expect(review.getByRole('heading', { name: 'Base ready', exact: true })).toBeVisible();
   await expect(review).toContainText('Reading status did not resume staffing');
   expect(await snapshot(request)).toEqual(after);
   expect(commits).toBe(originalCommits);
@@ -292,7 +292,7 @@ test(`managed Home ${map ? 'map frame' : 'automatic'}${lost ? ' with lost real d
     review.getByRole('button', { name: 'Place & create on map', exact: true })
   ).toBeDisabled();
   await review.locator('[data-placement-action="confirm"]').click();
-  await expect(review.getByRole('heading', { name: 'Home ready', exact: true })).toBeVisible();
+  await expect(review.getByRole('heading', { name: 'Base ready', exact: true })).toBeVisible();
   expect(commits).toBe(originalCommits + 1);
   expect(staffing).toBe(0);
   expect(ordinary).toBe(0);
