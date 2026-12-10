@@ -156,8 +156,28 @@ selection token) and Start names only the server's short-lived choice token.
   symbolic link, the digest's skipped folders and hidden/cloud placeholders
   left out. A folder with a project marker directly inside is recorded and
   closed. There is no depth limit: one walk is bounded by 2,000 entries or
-  20 seconds, a folder above 5,000 entries is recorded as large and not
-  opened, and the folders left unopened are recorded for Look further.
+  20 seconds, a folder above 5,000 entries is recorded as large and never
+  opened by any look, and the folders left unopened are recorded so a later
+  look carries on from them. Every walk stamps the map (`foldermap.Map.Updated`);
+  that stamp, carried with a report carried over, is the report's "Looked today
+  at 14:05" / "Looked on 6 December" line. It is not the record's `updated_at`,
+  which Keep, an answer or an edit moves.
+- **The look a report offers** (`internal/folderagent/look_offer.go`). A report
+  offers another look only where it has a job, under a name that says it; the
+  view's `look_offer` (case, label, drawer line) is the one place that names
+  it, and `look_further` is among the actions exactly when it is set. First
+  match wins: a failed look offers **Try again** (primary); "It's something
+  else" and the lead's question draw no button, their reply lines send the
+  look; a lead that could not look itself (no model, model unavailable,
+  interrupted), a report missing the agent's sentence because its turn ran out
+  of time or reached its limit, or a report carried over from another look
+  offers **Ask <Lead> to look**; folders left unopened offer **Look in these 3
+  folders** (the report names every one) or **Look in 12 more folders**. Any
+  other finished report offers no look. A large folder is not counted and is
+  named on its own line, never under "Not opened yet". The request
+  (`look-further`), the action key and its payload are the same whatever the
+  button says. Nothing refreshes a finished report: a look never reads a
+  folder it already opened again.
 - **The record.** The folder map (relative paths only, at most 20,000 folders),
   the facts and the report live in one file in the workspace's own sidecar,
   `.ori/folder-agent-v1.json`. It never holds the anchor's absolute path;
@@ -171,9 +191,11 @@ selection token) and Start names only the server's short-lived choice token.
 - **The pin.** While the first look runs, the agent's own Toolbox is pinned to
   the anchor binding's listing tools (`list_directory`,
   `list_directory_with_sizes`, `directory_tree`, `search_files`,
-  `get_file_info`, `list_allowed_directories`). Set it up or Look further adds
-  the content tools to the pin; a completed Set it up releases it. The binding
-  itself never changes: the pin is what narrows.
+  `get_file_info`, `list_allowed_directories`). Set it up, or another look
+  started from the report (any of its look buttons or replies), adds the
+  content tools to the pin; a completed Set it up releases it. A finished
+  report with no look to offer therefore has only Set it up for that. The
+  binding itself never changes: the pin is what narrows.
 
 ### The same look for a linked folder
 
@@ -214,7 +236,7 @@ report, by the workspace's lead (`internal/folderagent/linked.go`,
   `.ori/folder-agent-links/<link id>.json`, the same schema with `link` and
   `link_witness`. It is addressed by `(workspace, link)` and served under
   `/api/personal-assistant/folder-agent/{workspaceID}/links/{linkID}` (list,
-  report, keep, look further, plan, set up, project holder, place, look). The
+  report, keep, look-further, plan, set up, project holder, place, look). The
   workspace's own record, its welcome, Today's list and every premise, songs,
   goal, documents and organization path read the workspace's own record only.
 - **The recheck.** Before the walk, before the turn, on each `folder_look` call
@@ -321,7 +343,11 @@ found-project counts and kinds, plus a remainder. **Set up <name>** opens a
 separate normal hire card. The request carries only a saved walk index and report
 key; stale, foreign, unrecorded, vanished or link-swapped children are refused.
 Opening or cancelling creates nothing and never changes the original anchor.
-The list is limited to what the bounded walk found; Look further remains explicit.
+The list is limited to what the bounded walk found; a look in the folders left
+unopened stays an explicit press, offered only while some are left. A project
+folder gone since the walk is refused ("That project folder is no longer here.
+Nothing was created."): a look never lists an opened folder again, so none is
+promised.
 
 Saved waiting reports are projected from existing evidence without a scan,
 model call or write-on-read; old confirmations must review the current plan.

@@ -71,7 +71,8 @@ test('the manager offers a first look on Open; dismissal and return do not start
     await expect(card).toContainText('That step did not build a station or scan the folder.');
     expect(view.station_offer).toBe(true);
     await expect(card).toContainText('No need to explore its subfolders');
-    await expect(card.getByRole('button', { name: 'Look further' })).toHaveCount(0);
+    // An inert receipt offers no look, under any name (look-further-with-a-job).
+    await expect(card.locator('[data-folder-agent-action="look_further"]')).toHaveCount(0);
     await card.screenshot({ path: info.outputPath('historical-advice-receipt.png') });
     const after = JSON.parse(await readFile(wsFile, 'utf8'));
     expect(after.toolboxes).toEqual(ws.toolboxes);

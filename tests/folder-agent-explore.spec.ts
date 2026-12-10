@@ -133,7 +133,9 @@ test('Explore a folder starts an agent and reports what it found without a model
   await expect(report.locator('[data-folder-agent-action]')).toHaveText([
     /^(Install plugins & set up|Set it up)$/,
     'Keep the folder as it is',
-    'Look further'
+    // No model: the lead could not look itself, so the look asks it to
+    // (look-further-with-a-job).
+    'Ask One Song Manager to look'
   ]);
 
   // The workspace is anchored on the folder with its one agent, and the
@@ -162,6 +164,6 @@ test('Explore a folder starts an agent and reports what it found without a model
   await report.getByRole('button', { name: 'Keep the folder as it is' }).click();
   await expect(report.locator('[data-folder-agent-action]')).toHaveText([
     /^(Install plugins & set up|Set it up)$/,
-    'Look further'
+    'Ask One Song Manager to look'
   ]);
 });
