@@ -287,7 +287,7 @@ func (s *Service) ChooseLinkedPlace(ctx context.Context, owner string, key Recor
 	root, err := s.linkedRoot(rec)
 	if err != nil {
 		return nil, &Refusal{Code: "folder_unavailable", Status: http.StatusConflict,
-			Message: "This folder could not be verified. Look further to check it again. Nothing was created."}
+			Message: "This folder could not be verified. Nothing was created."}
 	}
 	held := choice{linkedFrom: key, writeOffered: rec.LinkWritable}
 	card := s.choosePath(ctx, owner, root, held)

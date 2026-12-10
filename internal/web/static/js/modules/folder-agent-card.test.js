@@ -3754,6 +3754,26 @@ test('a report offers a look only where it has a job, under the server’s name 
   assert.ok(!doneCard.all().some(node => /Look further/.test(node.textContent || '')));
 });
 
+test('a stale Documents look promises no look that would not refresh it', () => {
+  const view = folderAgentReportView(
+    reported({
+      model_sentence: '',
+      root_policy: 'documents_inbox',
+      filing_review_hint: 'stale',
+      actions: ['set_up'],
+      look_offer: null
+    })
+  );
+  const card = renderFolderAgentReport(view, stubDocument());
+  const notes = card.querySelectorAll('.folder-agent-card__note').map(n => n.textContent);
+  assert.ok(
+    notes.includes(
+      'The folder has changed since this look, so filing suggestions are not offered from it.'
+    )
+  );
+  assert.ok(!notes.some(note => /Look again/.test(note)));
+});
+
 test('after Set it up the receipt offers Start this for the first ticket', () => {
   const view = folderAgentReportView(
     reported({

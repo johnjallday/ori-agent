@@ -309,7 +309,7 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 		HomeFirst:   s.musicHomeFirst(rec),
 		WorkspaceID: rec.WorkspaceID, OriginHomeID: rec.OriginHomeID, WorkspaceName: rec.WorkspaceName, FolderName: rec.FolderName,
 		AgentName: rec.AgentName, TicketID: rec.TicketID, Brief: rec.Brief, State: rec.State,
-		Progress: rec.Progress, Setup: rec.Setup, Failure: rec.Failure, UpdatedAt: rec.UpdatedAt,
+		Progress: rec.Progress, Setup: rec.Setup, Failure: failureSentence(rec.Failure), UpdatedAt: rec.UpdatedAt,
 	}
 	if s.deps.Workspaces != nil {
 		v.Route = s.deps.Workspaces.Route(rec.WorkspaceID)

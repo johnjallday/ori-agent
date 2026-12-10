@@ -42,6 +42,23 @@ const (
 // TryAgainLabel is the failed look's button.
 const TryAgainLabel = "Try again"
 
+// InterruptedSentence is a look a restart stopped before its walk saved a
+// map: a failed look, whose button is Try again.
+const InterruptedSentence = "Ori stopped before it finished looking. " + TryAgainLabel + " to carry on."
+
+// interruptedBefore is the sentence records saved before the button had its
+// name. It sends the person to a button the card no longer has, so the view
+// shows InterruptedSentence in its place; the record keeps what it stored.
+const interruptedBefore = "Ori stopped before it finished looking. Look again to carry on."
+
+// failureSentence is a failed look's sentence as the card shows it.
+func failureSentence(stored string) string {
+	if stored == interruptedBefore {
+		return InterruptedSentence
+	}
+	return stored
+}
+
 // LookOffer is the look a report offers. A view carries one exactly when a
 // look can be sent from the card (by a button or a reply): ActionLookFurther
 // is then among its actions.

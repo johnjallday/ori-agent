@@ -4070,8 +4070,10 @@ export function renderFolderAgentReport(
       empty: 'This look found no loose documents supported for filing review.',
       partial:
         'This look covered only part of Documents. It does not give a verified count of loose files.',
+      // No look reads the folder's top level again, so none is promised
+      // (look-further-with-a-job).
       stale:
-        'The folder has changed since this look. Look again before reviewing filing suggestions.',
+        'The folder has changed since this look, so filing suggestions are not offered from it.',
       unavailable:
         'Filing review needs the current manager and a scoped Documents read binding. Check the workspace’s access settings.'
     }[view.filingReviewHint];
@@ -4571,7 +4573,9 @@ function chatGoalCard(doc, step, onAction, state) {
 
 // ticketCard is the first ticket once, with its real title and the answers the
 // host allows; a ticket already started is shown as started. With no ticket and
-// only Look further to offer, it is that one quiet action.
+// only a look to offer, it is that one quiet action, saying the look's job in
+// the host's words (look-further-with-a-job): the folders not opened yet, or
+// why the lead should look.
 function chatTicketCard(doc, step, onAction) {
   const { ticket } = step;
   const card = chatStepCard(doc, ticket.title ? 'ticket' : 'further', 'Next step');
@@ -4581,11 +4585,7 @@ function chatTicketCard(doc, step, onAction) {
       el(doc, 'p', 'folder-agent-card__next-ticket', ticket.title)
     );
   } else {
-    card.append(
-      markChatTarget(
-        el(doc, 'p', 'folder-agent-card__chat-line', 'I can look further into this folder.')
-      )
-    );
+    card.append(markChatTarget(el(doc, 'p', 'folder-agent-card__chat-line', ticket.furtherLine)));
   }
   if (ticket.start || ticket.further) {
     const row = el(doc, 'div', 'folder-agent-card__actions');

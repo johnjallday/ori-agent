@@ -107,7 +107,7 @@ func (s *Service) ChooseProjectHolderAt(ctx context.Context, userID string, key 
 	path := filepath.Join(root, filepath.FromSlash(rel))
 	info, err := os.Lstat(path) // #nosec G304 G703 -- direct child from validated saved walk; no client path
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return nil, &Refusal{Code: "holder_unavailable", Status: http.StatusConflict, Message: "That project folder is no longer here. Look further to refresh the report."}
+		return nil, &Refusal{Code: "holder_unavailable", Status: http.StatusConflict, Message: "That project folder is no longer here. Nothing was created."}
 	}
 	var held choice
 	if rec.InOriginHome {

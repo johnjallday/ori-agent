@@ -207,7 +207,11 @@ func ReportText(v View) string {
 		if failure := strings.TrimSpace(v.Failure); failure != "" {
 			text += " " + failure
 		}
-		return text + "\n\nPress Look further below to try again."
+		// The card's one button on a failed look (look-further-with-a-job).
+		if v.Look != nil && v.Look.Label != "" {
+			text += "\n\nPress " + v.Look.Label + " below."
+		}
+		return text
 	}
 	found := reportFound(v)
 	// While the question is asked the message is its lead-in, the question, and
@@ -247,8 +251,52 @@ func ReportText(v View) string {
 	if goal := strings.TrimSpace(v.SuggestedGoal); goal != "" {
 		parts = append(parts, "A goal I'd work toward: "+goal)
 	}
-	parts = append(parts, "Choose Set it up, Keep the folder as it is, or Look further below.")
+	if answers := reportAnswers(v); len(answers) > 0 {
+		parts = append(parts, "Choose "+joinOr(answers)+" below.")
+	}
 	return strings.Join(parts, "\n\n")
+}
+
+// reportAnswers are the buttons the card under the message has, by the names
+// it shows them under: Set it up while the plan can run (the card's own name
+// for it when it installs plugins), Keep, and the look only where it has a
+// job (look-further-with-a-job). The message never names a button the card
+// does not have.
+func reportAnswers(v View) []string {
+	var out []string
+	for _, action := range v.Actions {
+		switch action {
+		case ActionSetUp:
+			if v.Plan == nil || !v.Plan.Runnable {
+				continue
+			}
+			label := "Set it up"
+			if len(v.Plan.Installs) > 0 {
+				label = "Install plugins & set up"
+			}
+			out = append(out, label)
+		case ActionKeep:
+			out = append(out, "Keep the folder as it is")
+		case ActionLookFurther:
+			if v.Look != nil && v.Look.Label != "" {
+				out = append(out, v.Look.Label)
+			}
+		}
+	}
+	return out
+}
+
+// joinOr joins answers as "a", "a or b", or "a, b, or c".
+func joinOr(parts []string) string {
+	switch len(parts) {
+	case 0:
+		return ""
+	case 1:
+		return parts[0]
+	case 2:
+		return parts[0] + " or " + parts[1]
+	}
+	return strings.Join(parts[:len(parts)-1], ", ") + ", or " + parts[len(parts)-1]
 }
 
 func wordCount(n int) string {

@@ -926,8 +926,27 @@ test('with nothing to continue to, a stopped reading or an update is the card; r
   ]);
   assert.deepEqual(labelsOf(alone.children[1]), ['Try again']);
   assert.ok(alone.children[1].textContent.includes('Learning stopped.'));
-  // Look further stays reachable, quietly, as the next card.
+  // The look with a job stays reachable, quietly, as the next card, and says
+  // that job in the host's words, not "I can look further into this folder."
   assert.deepEqual(labelsOf(alone.children[2]), ['Look in these 2 folders']);
+  assert.equal(
+    alone.children[2].querySelector('.folder-agent-card__chat-line').textContent,
+    'Not opened yet: Demos, Stems.'
+  );
+  // The lead could not look itself: the card says so and asks it to look.
+  const askLead = draw({
+    learning: stoppedReading,
+    look_offer: {
+      case: 'ask_lead',
+      label: 'Ask Albums Manager to look',
+      line: 'Albums Manager has not looked at this folder itself yet.'
+    }
+  });
+  assert.deepEqual(labelsOf(askLead.children[2]), ['Ask Albums Manager to look']);
+  assert.equal(
+    askLead.children[2].querySelector('.folder-agent-card__chat-line').textContent,
+    'Albums Manager has not looked at this folder itself yet.'
+  );
   const renewed = draw({ ...TICKET, learning: stoppedReading, songs_offer: offer() });
   assert.deepEqual(renewed.children.map(card => card.dataset.chatStep).filter(Boolean), [
     'question'

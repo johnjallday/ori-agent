@@ -160,3 +160,31 @@ func TestLookOffer_ViewDrawsNoLookWhereThereIsNoJob(t *testing.T) {
 		t.Fatalf("look %+v actions %v", more.Look, more.Actions)
 	}
 }
+
+// An older report's planned agents are refreshed by a look, so the refusal
+// names the look's button when the card has one, and none when it has none.
+func TestOlderReportSentence_NamesOnlyAButtonTheCardHas(t *testing.T) {
+	noModel := &Record{State: StateReported, AgentName: "Studio Manager", Turn: &TurnReceipt{Status: TurnSkipped, Reason: SkipNoModel}}
+	if got := olderReportSentence(noModel); got != "Press “Ask Studio Manager to look” to refresh this older report before editing its planned agents." {
+		t.Fatalf("with a button: %q", got)
+	}
+	looked := &Record{State: StateReported, AgentName: "Studio Manager", Turn: &TurnReceipt{Status: TurnFinished},
+		Sections: &folderlook.Sections{WhatItIs: "Songs."}}
+	if got := olderReportSentence(looked); got != "This older report's planned agents cannot be edited." {
+		t.Fatalf("without a button: %q", got)
+	}
+}
+
+// The carried-over plan's sentence names the look's button, and only when
+// the card shows it.
+func TestCarriedOverDefaultReason_NamesOnlyAButtonTheCardHas(t *testing.T) {
+	rec := Record{State: StateReported, AgentName: "Studio Manager", CarriedOver: true, Turn: &TurnReceipt{Status: TurnFinished},
+		Sections: &folderlook.Sections{WhatItIs: "Songs."}, Map: &foldermap.Map{Version: foldermap.MapVersion}}
+	if got := BuildPlan(rec, nil).DefaultReason; got != "This is Ori's default plan. Ask Studio Manager to look, and it makes its own." {
+		t.Fatalf("carried: %q", got)
+	}
+	rec.Sections = &folderlook.Sections{WhatItIs: "Songs.", Question: "Which album is current?"}
+	if got := BuildPlan(rec, nil).DefaultReason; got != "This is Ori's default plan." {
+		t.Fatalf("carried with a question: %q", got)
+	}
+}

@@ -245,7 +245,7 @@ func (s *Service) BecomeLinkedPlace(ctx context.Context, owner string, key Recor
 	root, err := s.linkedRoot(rec)
 	if err != nil {
 		return View{}, &Refusal{Code: "folder_unavailable", Status: http.StatusConflict,
-			Message: "This folder could not be verified. Look further to check it again. Nothing was changed."}
+			Message: "This folder could not be verified. Nothing was changed."}
 	}
 	stored, err := s.deps.Store.ReadAt(key)
 	if err != nil {

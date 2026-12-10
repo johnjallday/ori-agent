@@ -100,6 +100,12 @@ func TestChooseProjectHolderAcceptsOnlyTheSavedOwnedWalk(t *testing.T) {
 			if mode == "other owner" && !errors.Is(err, ErrNotOwner) {
 				t.Fatal("owner check not applied", err)
 			}
+			// A look never lists an opened folder again, so the refusal promises
+			// none (look-further-with-a-job).
+			var refusal *Refusal
+			if mode == "vanished" && (!errors.As(err, &refusal) || refusal.Message != "That project folder is no longer here. Nothing was created.") {
+				t.Fatal("vanished refusal", err)
+			}
 		})
 	}
 }

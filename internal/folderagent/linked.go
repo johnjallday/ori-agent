@@ -250,7 +250,7 @@ func (s *Service) sweepLinked(workspaceID string) int {
 		if err != nil || (rec.State != StateLooking && rec.State != StateSettingUp) {
 			continue
 		}
-		const interrupted = "Ori stopped before it finished looking. Look again to carry on."
+		const interrupted = InterruptedSentence
 		_, err = s.deps.Store.UpdateAt(key, func(r *Record) error {
 			switch r.State {
 			case StateLooking:
@@ -364,7 +364,7 @@ func (s *Service) linkedViewOf(ctx context.Context, rec *Record) View {
 		AsksWhere:   rec.AsksWhere,
 		WorkspaceID: rec.WorkspaceID, Link: rec.Link, WorkspaceName: rec.WorkspaceName, FolderName: rec.FolderName,
 		AgentName: rec.AgentName, TicketID: rec.TicketID, Brief: rec.Brief, State: rec.State,
-		Progress: rec.Progress, Setup: rec.Setup, Failure: rec.Failure, UpdatedAt: rec.UpdatedAt,
+		Progress: rec.Progress, Setup: rec.Setup, Failure: failureSentence(rec.Failure), UpdatedAt: rec.UpdatedAt,
 	}
 	if s.deps.Workspaces != nil {
 		v.Route = s.deps.Workspaces.Route(rec.WorkspaceID)
