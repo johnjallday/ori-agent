@@ -130,20 +130,6 @@ const sessionManager = {
   autoModeSessionIds: new Set(), // Sessions that need auto-classification
   chatPendingFiles: [], // Files to attach when creating chat
 
-  // Tab ID for multi-tab support
-  tabId: null,
-
-  // Generate or retrieve unique tab ID from sessionStorage
-  generateTabId() {
-    let tabId = sessionStorage.getItem('oriTabId');
-    if (!tabId) {
-      tabId = 'tab_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
-      sessionStorage.setItem('oriTabId', tabId);
-    }
-    this.tabId = tabId;
-    return tabId;
-  },
-
   // Get the active session ID for this tab
   getActiveSessionId() {
     return this.activeSessionId;
@@ -184,9 +170,6 @@ const sessionManager = {
 
   // Initialize the session sidebar
   async init() {
-    // Generate unique tab ID for multi-tab support
-    this.generateTabId();
-
     this.loadCollapsedFolders();
     this.bindEvents();
     this.initWorkspaceBuildListeners();
@@ -208,11 +191,8 @@ const sessionManager = {
 
     // Try to restore an active session. An empty workspace launcher owns its
     // inline empty state; opening Create Workspace requires an explicit click.
-    const restored = await this.restoreActiveSession();
-    if (!restored && this.sessions.length > 0) {
-      // No saved session but sessions exist - use the first one
-      // Pass false to not auto-open the chat panel on page load
-      await this.switchToSession(this.sessions[0].id, false);
+    if (!this.activeSessionId && !(await this.restoreActiveSession())) {
+      await this.selectPageFallback();
     }
 
     // Start polling for session updates
@@ -1136,8 +1116,8 @@ const sessionManager = {
 
       this.renderSessions();
 
-      // Load task counts for all sessions (async, updates badges when ready)
-      this.loadSessionTaskCounts();
+      // Pages that only mount the chat dialog have no sidebar badges to fill.
+      if (document.getElementById('sessionsList')) this.loadSessionTaskCounts();
     } catch (error) {
       console.error('Failed to load sessions:', error);
       this.sessions = [];
@@ -1282,13 +1262,12 @@ const sessionManager = {
       // Load notes for all folders
       await this.loadAllFolderNotes(this.folders);
 
-      // Load tasks for all workspaces
-      await this.loadAllWorkspaceTasks(this.folders);
-
-      // Load scheduled tasks for all workspaces
-      await this.loadAllWorkspaceScheduledTasks(this.folders);
-
-      this.renderFolderTree();
+      if (document.getElementById('folderTree')) {
+        // These ticket requests populate the sidebar tree, not the chat panel.
+        await this.loadAllWorkspaceTasks(this.folders);
+        await this.loadAllWorkspaceScheduledTasks(this.folders);
+        this.renderFolderTree();
+      }
     } catch (error) {
       console.error('Failed to load folders:', error);
       this.folders = [];
@@ -2763,9 +2742,16 @@ const sessionManager = {
     }
   },
 
-  // Switch to a session
-  // openChat: whether to open the chat panel (default true for user-initiated, false for init)
-  async switchToSession(sessionId, openChat = true) {
+  // An automatic replacement must still belong here when its detail read
+  // completes (a session can be moved after the list was loaded).
+  async selectPageFallback() {
+    const folderId = this.pageSessionFolderId();
+    if (folderId === null || this.activeSessionId) return;
+    const first = this.sessions.find(s => (s.folder_id || '') === folderId);
+    if (first) await this.switchToSession(first.id, false, { automatic: true });
+  },
+
+  async switchToSession(sessionId, openChat = true, { automatic = false } = {}) {
     const chatArea = document.getElementById('chatArea');
     const hasRenderedMessages = chatArea && chatArea.children.length > 0;
 
@@ -2781,9 +2767,14 @@ const sessionManager = {
       if (!response.ok) throw new Error('Failed to load session');
 
       const session = await response.json();
+      if (
+        automatic &&
+        (this.activeSessionId || (session.folder_id || '') !== this.pageSessionFolderId())
+      )
+        return;
 
       this.activeSessionId = sessionId;
-      this.saveActiveSession();
+      this.saveActiveSession(session);
       this.renderSessions();
 
       this.updateCurrentAgent(session.agent_name || '');
@@ -2873,13 +2864,14 @@ const sessionManager = {
         sessionIdEl.textContent = this.activeSessionId;
         sessionIdEl.style.display = '';
       } else {
+        sessionIdEl.textContent = '';
         sessionIdEl.style.display = 'none';
       }
     }
 
     // Update session title
-    if (sessionTitleEl && sessionTitle) {
-      sessionTitleEl.textContent = sessionTitle;
+    if (sessionTitleEl) {
+      sessionTitleEl.textContent = sessionTitle || '';
     }
 
     // A conversation with a manager now in the Trash with its workspace carries
@@ -3731,22 +3723,21 @@ const sessionManager = {
 
       const deletedSession = this.sessions.find(s => s.id === sessionId) || null;
 
-      // Remove from local state
+      if (deletedSession) {
+        const key = this.activeSessionStorageKey(deletedSession.folder_id);
+        if (window.localStorage.getItem(key) === sessionId) window.localStorage.removeItem(key);
+      }
       this.sessions = this.sessions.filter(s => s.id !== sessionId);
 
-      // If deleted session was active, switch to first session or create new
       if (sessionId === this.activeSessionId) {
-        if (this.sessions.length > 0) {
-          this.switchToSession(this.sessions[0].id);
-        } else {
-          this.activeSessionId = null;
-          this.saveActiveSession();
-          if (typeof clearChatHistory === 'function') {
-            clearChatHistory();
-          }
-          this.updateChatInfoBar('', '');
-          this.updateChatModelName('');
-        }
+        this.activeSessionId = null;
+        this.updateCurrentAgent('');
+        window.clearChatHistoryView?.();
+        window.sessionFileManager?.disconnect();
+        window.sessionFileManager = null;
+        this.initializeSessionFiles(null);
+        await this.loadSessionTasks();
+        await this.selectPageFallback();
       }
 
       this.renderSessions();
@@ -23132,17 +23123,21 @@ const sessionManager = {
     // Virtual scroll implementation would go here
   },
 
-  // Save active session to localStorage (tab-specific for multi-tab support)
-  saveActiveSession() {
-    const tabKey = `activeSessionId_${this.tabId}`;
-    if (this.activeSessionId) {
-      // Use sessionStorage for tab-specific isolation
-      sessionStorage.setItem(tabKey, this.activeSessionId);
-      // Also save to localStorage for backward compatibility
-      localStorage.setItem('activeSessionId', this.activeSessionId);
-    } else {
-      sessionStorage.removeItem(tabKey);
-      localStorage.removeItem('activeSessionId');
+  // Workspace pages (including Personal HQ) receive the resolved ID from the
+  // server. An unresolved detail route is NOT the unassigned chat context.
+  pageSessionFolderId() {
+    const id = document.body?.dataset?.workspaceId;
+    if (id) return id;
+    return /^\/workspaces\/[^/]+/.test(window.location.pathname) ? null : '';
+  },
+
+  activeSessionStorageKey(folderId) {
+    return `activeSessionId_workspace:${folderId || ''}`;
+  },
+
+  saveActiveSession(session = this.getActiveSession()) {
+    if (session) {
+      window.localStorage.setItem(this.activeSessionStorageKey(session.folder_id), session.id);
     }
   },
 
@@ -23155,18 +23150,21 @@ const sessionManager = {
   // Restore active session from localStorage
   // Returns true if session was restored, false otherwise
   async restoreActiveSession() {
-    // Use tab-specific key for multi-tab support
-    const tabKey = `activeSessionId_${this.tabId}`;
-    let savedId = sessionStorage.getItem(tabKey);
+    const folderId = this.pageSessionFolderId();
+    if (folderId === null) return false;
 
-    // Fallback to legacy localStorage for backward compatibility
-    if (!savedId) {
-      savedId = localStorage.getItem('activeSessionId');
-    }
-
-    const session = savedId ? this.sessions.find(s => s.id === savedId) : null;
-    if (session) {
+    // Old tab/global pointers are migration candidates, never page identity.
+    const tabId = window.sessionStorage.getItem('oriTabId');
+    const candidates = [
+      window.localStorage.getItem(this.activeSessionStorageKey(folderId)),
+      tabId && window.sessionStorage.getItem(`activeSessionId_${tabId}`),
+      window.localStorage.getItem('activeSessionId')
+    ];
+    for (const savedId of candidates) {
+      const session = this.sessions.find(s => s.id === savedId && (s.folder_id || '') === folderId);
+      if (!session) continue;
       this.activeSessionId = savedId;
+      this.saveActiveSession(session);
       this.renderSessions();
 
       // Update the combined chat info bar with session title and agent
@@ -25367,6 +25365,8 @@ const sessionManager = {
     if (!this.activeSessionId) {
       this.workspaceTasks = [];
       this.taskCounts = { total: 0, pending: 0, completed: 0 };
+      this.updateChatTaskBadge();
+      if (this.mainTaskPanelOpen) this.renderMainTaskPanel();
       return;
     }
 

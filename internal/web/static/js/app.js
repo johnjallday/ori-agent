@@ -206,18 +206,18 @@ function replaceChatHistoryMessages(messages) {
   saveChatToLocalStorage();
 }
 
+// Deselecting a deleted session clears the view, not another thread's storage.
+function clearChatHistoryView() {
+  chatMessages = [];
+  restoreChatMessages();
+}
+
 // Clear chat history for the active Assistant thread/session.
 function clearChatHistory() {
   try {
     const storageKey = getActiveChatStorageKey();
     localStorage.removeItem(storageKey);
-    chatMessages = [];
-
-    // Clear UI
-    const chatArea = document.getElementById('chatArea');
-    if (chatArea) {
-      chatArea.innerHTML = '';
-    }
+    clearChatHistoryView();
 
     appLog.info('Chat history cleared');
     if (window.Toast) {
@@ -3041,6 +3041,7 @@ function setupChatPanel() {
 // Export functions for use by session manager
 window.appendMessageToUI = appendMessageToUI;
 window.clearChatHistory = clearChatHistory;
+window.clearChatHistoryView = clearChatHistoryView;
 window.replaceChatHistoryMessages = replaceChatHistoryMessages;
 
 function setupSkillsDropdown() {
