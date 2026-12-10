@@ -42,7 +42,7 @@ export async function downloadsReportDesk(page: Page, sandbox: string, model: st
   });
   const base = `/api/workspaces/${folder.id}/directories`;
   const { directory } = await post(base, { name: 'Downloads', path: src });
-  await post(base, { name: 'Documents', path: docs });
+  const { directory: documents } = await post(base, { name: 'Documents', path: docs });
   const links = `/api/personal-assistant/folder-agent/${folder.id}/links`;
   await post(`${links}/${directory.id}/look`, {});
   const state = async () =>
@@ -54,5 +54,5 @@ export async function downloadsReportDesk(page: Page, sandbox: string, model: st
   );
   await page.setViewportSize({ width: 820, height: 850 });
   await page.goto(`/workspaces/${folder.folder_slug}?mode=map`);
-  return { src, docs, names, blank, folder, directory, links, state, post };
+  return { src, docs, names, blank, folder, directory, documents, links, state, post };
 }

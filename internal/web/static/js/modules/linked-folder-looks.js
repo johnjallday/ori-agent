@@ -16,7 +16,7 @@ import {
   renderFolderAgentReport
 } from './folder-agent-card.js';
 
-import { mountDownloadsReport } from './downloads-report.js';
+import { downloadMoveTitle, mountDownloadsReport } from './downloads-report.js';
 import { asksAboutDownloads, downloadNames, downloadsAnswers } from './downloads-answer.js';
 
 const POLL_MS = 1500;
@@ -181,7 +181,7 @@ function downloadsAction(view, workspaceId, answers, more = 0) {
       description: '',
       action: null
     };
-  if (!answer?.count) return null;
+  if (!answer || (!answer.count && !answer.recentMove)) return null;
   const action = (kind, label) => ({
     owner: 'downloads',
     kind,
@@ -189,29 +189,44 @@ function downloadsAction(view, workspaceId, answers, more = 0) {
     id: view.link,
     key: `downloads:${kind}:${workspaceId}:${view.link}`
   });
+  const result = !answer.count;
+  const left = answer.lastReview?.left;
   return {
     kind: 'linked_look',
     ticketId: view.ticket_id,
     tone: 'neutral',
-    title: `${answer.heading} in ${answer.sourceName}`,
+    title: result
+      ? downloadMoveTitle(answer.lastReview, answer.sourceName)
+      : `${answer.heading} in ${answer.sourceName}`,
     description: [
-      downloadNames(answer, 3),
+      result
+        ? left
+          ? `${left} left in ${answer.sourceName} as you reviewed ${left === 1 ? 'it' : 'them'}.`
+          : ''
+        : downloadNames(answer, 3),
       more ? `${more} more report${more === 1 ? '' : 's'} wait.` : ''
     ]
       .filter(Boolean)
       .join(' '),
-    action: action('suggest', 'Suggest folders…'),
+    action: result
+      ? { ...action('undo_in_files', 'Undo in Files'), secondary: true }
+      : action('suggest', 'Suggest folders…'),
     reportAction: waits(view) ? action('read', 'Read the report') : null
   };
 }
 
-export function quietDownloadsNextAction(views, workspaceId, answers) {
+function firstDownloadsAction(views, workspaceId, answers, more = 0) {
+  let recent = null;
   for (const view of views) {
-    if (waits(view)) continue;
-    const entry = downloadsAction(view, workspaceId, answers);
-    if (entry) return entry;
+    const entry = downloadsAction(view, workspaceId, answers, more);
+    if (entry?.action?.kind === 'undo_in_files') recent ??= entry;
+    else if (entry) return entry;
   }
-  return null;
+  return recent;
+}
+
+export function quietDownloadsNextAction(views, workspaceId, answers) {
+  return firstDownloadsAction(views.filter(view => !waits(view)), workspaceId, answers);
 }
 
 /** The Next action strip's entry for the current linked look, or null. */
@@ -219,8 +234,13 @@ export function linkedLookNextAction(views, workspaceId, answers) {
   const current = currentLinkedLook(views);
   if (!current) return null;
   const { view, words, more } = current;
-  const downloads = downloadsAction(view, workspaceId, answers, more);
-  if (downloads) return downloads;
+  if (asksAboutDownloads(view) && answers) {
+    // The waiting position belongs to Downloads. If several Downloads
+    // reports wait, prefer the first with files, then a recent result.
+    const waiting = views.filter(item => waits(item) && asksAboutDownloads(item));
+    const downloads = firstDownloadsAction(waiting, workspaceId, answers, more);
+    if (downloads) return downloads;
+  }
   const reviewing = words.waiting;
   const detail = [words.detail, more ? `${more} more report${more === 1 ? '' : 's'} wait.` : '']
     .filter(Boolean)

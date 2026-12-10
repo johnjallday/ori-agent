@@ -2594,6 +2594,7 @@ export class WorkspaceFilesView {
         request_id: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`,
         ...body
       });
+      if (answer.move_id) this.doors.moveChanged?.(first.workspaceId, first.dirId);
       if (controller !== this.controller) return;
       // A clean move says itself in the Undo line; the status line only adds
       // what stayed or could not be matched.
@@ -2675,6 +2676,7 @@ export class WorkspaceFilesView {
         `/api/workspaces/${encodeURIComponent(move.workspace_id)}/directories/${encodeURIComponent(move.dir_id)}/undo-move`,
         { move_id: move.move_id }
       );
+      this.doors.moveChanged?.(move.workspace_id, move.dir_id);
       if (controller !== this.controller) return;
       status.textContent = answer.message || '';
       done = true;

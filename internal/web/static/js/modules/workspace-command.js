@@ -3106,7 +3106,7 @@ export class WorkspaceCommandView {
         : '';
     const primary =
       action && !(action.owner === 'workspace' && action.kind === 'create')
-        ? `<button type="button" id="workspaceNextAction" class="ws-cmd-agent-action is-primary" data-cmd-next-action="${escapeHtml(action.key)}" data-cmd-work-key="next"${taskAttrs}${menuAttrs}>${escapeHtml(action.label)}</button>`
+        ? `<button type="button" id="workspaceNextAction" class="ws-cmd-agent-action${action.secondary ? '' : ' is-primary'}" data-cmd-next-action="${escapeHtml(action.key)}" data-cmd-work-key="next"${taskAttrs}${menuAttrs}>${escapeHtml(action.label)}</button>`
         : '';
     return (
       '<section id="workspaceNextActionRegion" class="ws-cmd-work-first' +
@@ -3316,6 +3316,7 @@ export class WorkspaceCommandView {
     if (action.owner === 'folder_agent') return void this.openFolderAgent(trigger);
     if (action.owner === 'downloads') {
       if (action.kind === 'read') return this.page?.openLinkedReport?.(action.id, trigger);
+      if (action.kind === 'undo_in_files') return this.openFilesAtFolder(action.id, null);
       return this.openDownloadsPlaces(action, trigger);
     }
     if (action.owner === 'linked_look') {
@@ -3349,7 +3350,7 @@ export class WorkspaceCommandView {
     const workspaceId = this.workspaceId();
     const answer = this.page.linkedLooks.downloads.get(action.id);
     const choose = dirId => {
-      if (this.workspaceId() === workspaceId && this.nextAction().action?.key === action.key)
+      if (this.active && this.workspaceId() === workspaceId)
         this.openFilesAtFolder(action.id, dirId);
     };
     openSuggestList({
@@ -4581,6 +4582,9 @@ export class WorkspaceCommandView {
       runProjectAction: (kind, key, trigger) => this.runProjectEntryAction(kind, key, trigger),
       filingAction: dirId => this.filingActionLabel(dirId),
       buildFiling: (dirId, trigger) => this.buildFilingFor(dirId, trigger),
+      moveChanged: (owner, link) => {
+        if (page?.workspaceId === owner) void page.linkedLooks?.downloads?.refresh(link);
+      },
       downloadsListing: (link, reading) => page.linkedLooks?.downloads?.fromFiles(link, reading),
       // A linked folder's look: its sign on the row and its one action.
       lookSign: dirId => this.folderLookSign(dirId),

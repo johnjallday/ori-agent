@@ -113,6 +113,7 @@ export function openSuggestList({ trigger, here, placesUrl, onChoose, onBrowse, 
     });
 
   function choose(entry) {
+    if (current !== handle) return;
     if (entry.kind === 'browse') {
       onBrowse?.(handle);
       return;

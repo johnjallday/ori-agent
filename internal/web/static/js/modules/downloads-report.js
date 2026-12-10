@@ -5,9 +5,14 @@ import { openChooseFolder } from './workspace-link-folder.js';
 
 export const reviewLimit = 200;
 
-export function downloadResultText({ moved, left, into }, source) {
+export function downloadMoveTitle({ moved, into }, source) {
   const where = into ? `to ${into}` : `into folders in ${source}`;
-  const result = moved ? `${moved} file${moved === 1 ? '' : 's'} moved ${where}` : 'No files moved';
+  return moved ? `${moved} file${moved === 1 ? '' : 's'} moved ${where}` : 'No files moved';
+}
+
+export function downloadResultText(review, source) {
+  const { left } = review;
+  const result = downloadMoveTitle(review, source);
   return left ? `${result} · ${left} left as ${left === 1 ? 'it is' : 'they are'}` : result;
 }
 
