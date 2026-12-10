@@ -1,6 +1,5 @@
 #!/bin/bash
-# Automated DMG creator for GoReleaser
-# This script is called by GoReleaser to create macOS DMG installers
+# Package the Apple Silicon GoReleaser binaries. Only release.yml uploads the DMG.
 # Usage: ./build/macos/create-dmg.sh <version> <os> <architecture> <dist-dir>
 #
 # Signing: with ORI_MACOS_SIGNING_IDENTITY and/or ORI_MACOS_SIGNING_P12 (and
@@ -20,33 +19,13 @@ DIST_DIR=${4:-"dist"}
 
 if [ -z "$VERSION" ] || [ -z "$OS" ] || [ -z "$ARCH" ]; then
     echo "Usage: $0 <version> <os> <architecture> <dist-dir>"
-    echo "Example: $0 0.0.11 darwin amd64 dist"
+    echo "Example: $0 0.0.11 darwin arm64 dist"
     exit 1
 fi
 
-# Only build DMGs for macOS artifacts (GoReleaser invokes publishers for every artifact)
-if [ "$OS" != "darwin" ]; then
-    echo "ℹ️  Skipping DMG creation - current artifact OS is ${OS} (requires darwin)"
-    exit 0
-fi
-
-# Normalize architecture strings for manual invocations (e.g., x86_64 -> amd64)
-if [ "$ARCH" = "x86_64" ]; then
-    ARCH="amd64"
-fi
-
-# Optional guard so only the matching arch publisher runs (set via TARGET_ARCH env)
-if [ -n "$TARGET_ARCH" ] && [ "$ARCH" != "$TARGET_ARCH" ]; then
-    echo "ℹ️  Skipping DMG creation - artifact arch ${ARCH} does not match target ${TARGET_ARCH}"
-    exit 0
-fi
-
-# Check if this is a macOS build by looking for the menubar binary
-# GoReleaser publishers run for all archives, so we need to skip non-macOS ones
-MENUBAR_CHECK=$(find "${DIST_DIR}" -path "*/menubar_darwin_${ARCH}*/ori-menubar" -type f 2>/dev/null | head -1)
-if [ -z "$MENUBAR_CHECK" ]; then
-    echo "ℹ️  Skipping DMG creation - not a macOS build (no menubar binary found)"
-    exit 0
+if [ "$OS/$ARCH" != darwin/arm64 ]; then
+    echo "Release installers require darwin/arm64, not $OS/$ARCH" >&2
+    exit 1
 fi
 
 # Finder/LaunchServices require numeric bundle versions. Keep the full RC tag
@@ -407,58 +386,3 @@ echo ""
 echo "📊 SHA-256 Checksum:"
 shasum -a 256 "${DIST_DIR}/${DMG_NAME}"
 echo ""
-
-# Upload DMG to GitHub release so users can download it from the assets list
-# This section uses || true to prevent failures from breaking the build
-if [ -n "${GITHUB_TOKEN:-}" ]; then
-  TAG="$VERSION"
-  if [[ "$TAG" != v* ]]; then
-    TAG="v$TAG"
-  fi
-
-  if command -v gh >/dev/null 2>&1; then
-    echo "☁️  Uploading DMG via gh to release ${TAG}..."
-    if gh release upload "$TAG" "${DIST_DIR}/${DMG_NAME}" --clobber 2>/dev/null; then
-      echo "✅ DMG uploaded to GitHub release (gh)"
-    else
-      echo "⚠️  gh upload failed, will attempt direct API upload..."
-    fi
-  fi
-
-  # If gh failed or is unavailable, fall back to GitHub API
-  if ! command -v gh >/dev/null 2>&1 || ! gh release view "$TAG" >/dev/null 2>&1 || ! gh release view "$TAG" --json assets >/dev/null 2>&1; then
-    echo "☁️  Uploading DMG via GitHub API to release ${TAG}..."
-    UPLOAD_URL=$(export TAG="${TAG}" && python3 - <<'PY' || true
-import json, os, sys, urllib.request
-try:
-    tag = os.environ["TAG"]
-    token = os.environ["GITHUB_TOKEN"]
-    req = urllib.request.Request(f"https://api.github.com/repos/johnjallday/ori-agent/releases/tags/{tag}")
-    req.add_header("Authorization", f"Bearer {token}")
-    req.add_header("Accept", "application/vnd.github+json")
-    with urllib.request.urlopen(req) as resp:
-        data = json.load(resp)
-    upload_url = data.get("upload_url", "")
-    if upload_url:
-        print(upload_url.split("{")[0])
-except Exception as e:
-    # Silently fail - this is optional functionality
-    sys.exit(1)
-PY
-)
-
-    if [ -n "$UPLOAD_URL" ]; then
-      echo "→ Upload URL: $UPLOAD_URL"
-      curl -sSf \
-        -X POST \
-        -H "Authorization: Bearer $GITHUB_TOKEN" \
-        -H "Content-Type: application/octet-stream" \
-        --data-binary @"${DIST_DIR}/${DMG_NAME}" \
-        "${UPLOAD_URL}?name=${DMG_NAME}&label=${APP_NAME}%20${ARCH}" >/dev/null 2>&1 && echo "✅ DMG uploaded to GitHub release (API)" || echo "⚠️  API upload failed (release may not exist yet)"
-    else
-      echo "⚠️  Could not resolve upload URL for release ${TAG} (release may not exist yet)"
-    fi
-  fi
-else
-  echo "⚠️  GITHUB_TOKEN not set, skipping upload of DMG to release assets"
-fi

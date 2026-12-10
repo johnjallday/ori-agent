@@ -233,7 +233,7 @@ echo "create-dmg.sh and create-dmgs.sh"
 
 # A GoReleaser-shaped dist with tiny programs, and a folder picker, in a
 # working folder of its own: create-dmg.sh reads bin/ and writes build-dmg-*
-# relative to where it runs. It uploads when GITHUB_TOKEN is set; never here.
+# relative to where it runs.
 unset GITHUB_TOKEN GH_TOKEN
 dmgwork="$work/dmg"
 mkdir -p "$dmgwork/bin"
@@ -299,18 +299,18 @@ expect "and names what is missing" grep -q "ori-calendar-helper binary not found
 mv "$work/helper-aside" "$dmgwork/dist/calendar-helper_darwin_arm64_v1"
 
 ORI_MACOS_SIGNING_IDENTITY="$cert_sha1" ORI_MACOS_SIGNING_P12_BASE64="$(base64 -i "$p12")" dmgs 1.0.5 >"$work/dmgs.out" 2>&1
-expect_or_show "$work/dmgs.out" "create-dmgs.sh signs both architectures from a base64 certificate" test $? -eq 0 -a -s "$dmgwork/dist/OriAgent-1.0.5-amd64.dmg" -a -s "$dmgwork/dist/OriAgent-1.0.5-arm64.dmg"
-expect "checking each one before and inside its DMG" test "$(grep -c 'every program is signed' "$work/dmgs.out")" = 4
-after_run "create-dmgs.sh both"
+expect_or_show "$work/dmgs.out" "only the arm64 DMG is signed from a base64 certificate" test $? -eq 0 -a ! -e "$dmgwork/dist/OriAgent-1.0.5-amd64.dmg" -a -s "$dmgwork/dist/OriAgent-1.0.5-arm64.dmg"
+expect "checking the app before and inside its DMG" test "$(grep -c 'every program is signed' "$work/dmgs.out")" = 2
+after_run "create-dmgs.sh arm64"
 
 ORI_MACOS_SIGNING_IDENTITY="$cert_sha1" ORI_MACOS_SIGNING_P12_BASE64="$(head -c 3000 /dev/urandom | base64)" dmgs 1.0.6 >/dev/null 2>&1
-expect "a damaged base64 certificate fails both, with no DMG" test $? -ne 0 -a -z "$(ls "$dmgwork/dist"/OriAgent-1.0.6-* 2>/dev/null)"
+expect "a damaged base64 certificate fails, with no DMG" test $? -ne 0 -a -z "$(ls "$dmgwork/dist"/OriAgent-1.0.6-* 2>/dev/null)"
 after_run "create-dmgs.sh damaged certificate"
 
 rm -rf "$dmgwork/dist/menubar_darwin_arm64_v1"
 ORI_MACOS_SIGNING_IDENTITY="$cert_sha1" ORI_MACOS_SIGNING_P12_BASE64="$(base64 -i "$p12")" dmgs 1.0.7 >"$work/dmgs.out" 2>&1
-expect_or_show "$work/dmgs.out" "Intel signed but Apple silicon missing fails the whole run" test $? -ne 0 -a -s "$dmgwork/dist/OriAgent-1.0.7-amd64.dmg"
-expect "and names the missing DMG" grep -q "OriAgent-1.0.7-arm64.dmg is missing" "$work/dmgs.out"
+expect_or_show "$work/dmgs.out" "Intel binaries alone cannot produce a release DMG" test $? -ne 0 -a -z "$(ls "$dmgwork/dist"/OriAgent-1.0.7-* 2>/dev/null)"
+expect "and names the missing binary" grep -q "ori-menubar binary not found for architecture arm64" "$work/dmgs.out"
 after_run "create-dmgs.sh one architecture"
 
 echo

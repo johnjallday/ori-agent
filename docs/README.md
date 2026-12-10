@@ -8,8 +8,8 @@ This directory contains detailed documentation for Ori Agent.
 
 - [Main README](../README.md) - Project overview and quick start
 - [macOS Installation](./INSTALLATION_MACOS.md) - Installing on macOS
-- [Linux Installation](./INSTALLATION_LINUX.md) - Installing on Linux
-- [Windows Installation](./INSTALLATION_WINDOWS.md) - Installing on Windows
+- [Linux Installation](./INSTALLATION_LINUX.md) - Packages from older releases
+- [Windows Installation](./INSTALLATION_WINDOWS.md) - MSI installers from older releases
 
 ### API & Development
 

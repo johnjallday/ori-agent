@@ -23,8 +23,8 @@ concurrency:
 # Keep Linux on the tested baseline until Playwright, native packaging and Go
 # temporary storage have been validated on 26.04:
 # https://github.com/actions/runner-images/issues/14748
-# matrix.os retains its legacy labels to preserve required-check names. Only
-# runs-on maps ubuntu-latest to the pinned image; macOS/Windows are unchanged.
+# The unit gate keeps its legacy matrix.os labels for required-check names.
+# The platform shard builds the macOS server; there are no standalone builds.
 jobs:
   devtools-contract:
     name: Ori workflow adapter contract (ubuntu-latest)
@@ -627,50 +627,6 @@ jobs:
           else
             echo "Skipping E2E tests (no API keys configured)"
           fi
-
-  build:
-    name: Build
-    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-24.04' || matrix.os }}
-    strategy:
-      matrix:
-        # test-unit-run owns the macOS Build check in every scope.
-        os: [ubuntu-latest, windows-latest]
-        # Keep this value as a stable required-check label. setup-go reads the
-        # real toolchain from go.mod so dependency updates cannot desync CI.
-        go-version: ['go.mod']
-
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v5
-
-      - name: Set up Go
-        uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      # Git Bash on Windows (.gitattributes keeps the script LF); it retries a
-      # dropped proxy transfer.
-      - name: Download dependencies
-        shell: bash
-        run: bash scripts/ci-go-mod-download.sh
-
-      - name: Build server (Unix)
-        if: runner.os != 'Windows'
-        run: make build
-
-      - name: Build server (Windows)
-        if: runner.os == 'Windows'
-        run: go build -o bin/ori-agent.exe ./cmd/server
-
-      # No upload-artifact here on purpose. This job exists to prove the tree
-      # still compiles on all three platforms; the binaries it produces are
-      # throwaway. Uploading them stored ~110 MB per run (3 OSes x ~37 MB) that
-      # nothing consumed - there is no download-artifact step anywhere in this
-      # repo and no workflow depends on them. Storage is free on a public repo,
-      # so this is not a cost fix; it just drops ~110 MB of pointless upload
-      # time from every run. Real distributables come from GoReleaser in
-      # release.yml on tags - grab those from the release page instead.
 
   # Older push uploads failed without security-events: write, leaving no
   # base-branch analysis. Analyze the exact base with the same scanner so

@@ -477,9 +477,9 @@ def verify_build(repo, tag):
         raise Refusal("Unsupported tag; expected vX.Y.Z-rc.N or an approved stable tag")
     if git("rev-parse", "HEAD") != sha:
         raise Refusal("Build checkout does not match the exact release tag")
-    # Stable and its approved RC share a commit. GoReleaser's implicit previous
-    # tag could therefore be that RC and produce empty stable release notes.
-    # A full workflow rerun must not let GoReleaser replace notes/assets after
+    # Stable and its approved RC share a commit. Start release notes at the
+    # previous stable tag, not the RC (which would give empty stable notes).
+    # A full workflow rerun must not replace notes/assets after
     # people have begun recording results. Retry only failed jobs after publish.
     pages = gh("api", "--paginate", "--slurp", "repos/{owner}/{repo}/releases?per_page=100")
     if any(release["tag_name"] == tag and not release["draft"] for page in pages for release in page):

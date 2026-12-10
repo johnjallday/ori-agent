@@ -1,6 +1,7 @@
 # Ori Agent - Linux Installation Guide
 
-This guide covers installing Ori Agent on Linux using `.deb` (Debian/Ubuntu) or `.rpm` (Red Hat/Fedora) packages.
+New releases ship an installer only for Apple Silicon macOS. This guide is for
+`.deb` and `.rpm` packages attached to [older releases](https://github.com/johnjallday/ori-agent/releases).
 
 ## Quick Installation
 

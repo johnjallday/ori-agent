@@ -98,7 +98,7 @@ The supervisor won't stop an unrelated port owner or retry a failed launch.
   refuses any directory outside `$TMPDIR` and runs no git command that creates
   a repository, worktree or clone. `demo-software-folder.mjs` then drives the
   folder card against that sandbox and checks every seeded folder is unchanged.
-- `test-all-installers.sh`, `docker-test-installers.sh`: installer checks.
+- `test-all-installers.sh`: build and probe the Apple Silicon release installer (`make smoke-test`). For historical Linux package checks use the tooling from their release tag.
 - `test-with-ollama.sh`: provider-backed suite, opt-in.
 - `diagnose-test-failures.sh`: summarize failing Go tests.
 - `run-test-command.sh`: run-owned temp sandbox for Go/Node/Playwright, removed

@@ -1,6 +1,5 @@
 # Exact renderer fixture: the two trailing spaces encode Markdown line breaks.
 internal/workspaceplan/testdata/devtools-approved-tasks.md whitespace=-blank-at-eol
 
-# Shell scripts keep LF everywhere: CI's Windows build runs one under Git Bash,
-# and a CRLF checkout there would fail on the stray carriage returns.
+# Keep shell scripts usable in Git Bash even on a CRLF checkout.
 *.sh text eol=lf

@@ -124,21 +124,19 @@ With `MACOS_SIGNING_IDENTITY` set, the Build macOS DMG job:
    H"<SHA-1>"`, and every program inside names the same certificate and no code
    hash.
 5. Takes the temporary keychain off the search list and deletes it as soon as
-   that architecture is signed, whether or not signing worked, then does the
-   same for the other architecture with a keychain of its own, and deletes
-   the decoded file.
-6. Uploads the DMGs only if both were made and both passed. A failed DMG is
+   signing ends, whether or not it worked, and deletes the decoded file.
+6. Uploads the Apple Silicon DMG and its checksum only after it passes. A failed DMG is
    deleted, never uploaded, and the release stays a draft.
 
 A last step that runs even when the job failed or was cancelled removes any
 temporary keychain or decoded file still on the machine
 (`build/macos/signing.sh cleanup`). The installer smoke test then checks the
-signature again on the DMGs it downloads from the draft release.
+signature again on the app copied from the draft DMG.
 
 Without the variable, or in a fork, the job signs ad hoc and passes. The
 macOS Build Check workflow, which runs on pull requests that change the Mac
 build, never reads the stored values: it makes a throwaway certificate inside
-the job and signs both DMGs with it, so the signing path is proven on a GitHub
+the job and signs the Apple Silicon DMG with it, so the signing path is proven on a GitHub
 machine before a tagged build depends on it.
 
 ## Check a signed build

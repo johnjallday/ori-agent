@@ -1,12 +1,12 @@
 name: macOS Build Check
 
 # Runs the same macOS build as the Release workflow's "Build macOS DMG" job,
-# DMGs included, without a tag, a draft release or any publishing. Use it to
+# DMG included, without a tag, a draft release or any publishing. Use it to
 # test a dependency bump (or any branch) before it can break a release:
 #
 #   gh workflow run macos-build-check.yml --ref <branch>
 #
-# It never reads the stored signing certificate. It signs both DMGs with a
+# It never reads the stored signing certificate. It signs the arm64 DMG with a
 # throwaway certificate made inside the job, the way a release signs with the
 # stored one, so the signing path is proven on a GitHub machine first.
 
@@ -16,6 +16,10 @@ on:
     branches: [dev]
     paths:
       - .github/workflows/macos-build-check.yml
+      - .github/workflows/release.yml
+      - .github/workflows/smoke-tests.yml
+      - scripts/smoke-macos-dmg.sh
+      - scripts/build-folder-picker.sh
       - go.mod
       - go.sum
       - .goreleaser.yaml
@@ -35,7 +39,7 @@ concurrency:
 jobs:
   build:
     name: Build macOS binaries
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 120
 
     steps:
@@ -53,7 +57,7 @@ jobs:
         run: make test-macos-signing
 
       - name: Build folder picker app
-        run: ./scripts/build-folder-picker.sh
+        run: WAILS_PLATFORM=darwin/arm64 ./scripts/build-folder-picker.sh
 
       - name: Reset Wails-generated file changes
         run: git checkout -- cmd/folder-picker/frontend/wailsjs/runtime/ cmd/folder-picker/frontend/wailsjs/go/ go.mod go.sum 2>/dev/null || true
@@ -87,14 +91,14 @@ jobs:
         env:
           GORELEASER_CURRENT_TAG: v0.0.0-build-check
           GOTOOLCHAIN: local
-        run: goreleaser build --clean --skip=before --snapshot --timeout 90m --parallelism 1 --id=server-macos --id=menubar --id=calendar-helper
+        run: goreleaser build --clean --snapshot --timeout 90m --parallelism 1
 
       - name: Make a throwaway signing certificate
         run: ./build/macos/make-signing-certificate.sh "$RUNNER_TEMP/throwaway-signing"
 
       # The same entry point, inputs and checks as a signed release, with the
       # throwaway certificate standing in for the stored one.
-      - name: Create both DMGs, signed with it
+      - name: Create the Apple Silicon DMG, signed with it
         run: |
           cert_dir="$RUNNER_TEMP/throwaway-signing"
           ORI_MACOS_SIGNING_IDENTITY="$(/usr/bin/openssl x509 -in "$cert_dir/ori-macos-signing-certificate.pem" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')"
@@ -115,6 +119,9 @@ jobs:
           if [ -x ./build/macos/signing.sh ]; then
             ./build/macos/signing.sh cleanup
           fi
+
+      - name: Probe the built Apple Silicon installer
+        run: bash scripts/smoke-macos-dmg.sh dist/OriAgent-0.0.0-build-check-arm64.dmg v0.0.0-build-check
 
       - name: Build monitor log
         if: always()

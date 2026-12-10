@@ -71,11 +71,10 @@ That can verify web behavior but does **not** count as installer or native-app
 coverage. The existing `smoke-installed.py` does a brief isolated health/version
 probe and exits; it is not a persistent manual test session.
 
-On macOS, `./scripts/devops.sh test-rc` (picker key `t`) does the download and
+On an Apple Silicon Mac, `./scripts/devops.sh test-rc` (picker key `t`) does the download and
 this server-only launch for the active candidate. It fetches the DMG and the
 blank card into `~/Downloads/ori-rc/<tag>` (override with `ORI_RC_DIR`),
-verifies the DMG against GitHub's SHA-256 digest (`checksums.txt` does not list
-DMGs), then offers to run the DMG's own server with HOME, ORI_DATA_DIR and the
+verifies the DMG against GitHub's SHA-256 digest, then offers to run the DMG's own server with HOME, ORI_DATA_DIR and the
 working directory inside that folder, on an unused port, after confirming the
 exact embedded version. Its profile is kept between launches for restart checks.
 
@@ -127,11 +126,10 @@ Provider-backed and integration tests need explicit consent for their credential
 external actions and usage costs. If an essential case cannot run, record NOT RUN
 and HOLD; do not silently substitute a mock and call the live behavior verified.
 
-Current installer automation covers macOS Intel/Apple Silicon DMGs, Windows amd64
-MSI, and Linux amd64 DEB/RPM with installed-server health/version probes. It does
-not prove native UX, real integrations, upgrades, or Linux arm64 runtime. Record
-which additional platforms need human verification when platform-specific code
-changes; testing on your Mac alone is not evidence for Windows UI behavior.
+Current installer automation covers the Apple Silicon macOS DMG: it checks the
+bundled programs' architectures and probes the installed server's health and
+version. It does not prove native UX, real integrations or upgrades. Test those
+on an Apple Silicon Mac; no other platform receives a new installer.
 
 ## 4. Exercise the changes and their risks
 
@@ -197,7 +195,7 @@ approval system.
 Report generation happens before prerelease publication. A failed attachment
 leaves the release draft for retry. Use **Re-run failed jobs**, not a full rebuild
 of a published release. Build authorization rejects already-published tags so
-GoReleaser cannot replace their notes/assets during a full rerun. An identical
+a full rerun cannot replace their notes/assets. An identical
 template is reused on attachment retry; edited assets or report blocks are never
 overwritten. Unrelated release notes and separately named completed reports are
 preserved.
