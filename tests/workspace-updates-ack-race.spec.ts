@@ -72,10 +72,7 @@ test('Updates acknowledgement race: an exposed introduction cannot mark a later 
   try {
     await page.goto(`/workspaces/${ws.folder_slug}`);
     await expect(page.locator('#personalAssistantPanel')).toBeHidden();
-    await page
-      .locator('#workspaceNextActionRegion')
-      .getByRole('button', { name: 'Open message', exact: true })
-      .click();
+    await page.locator('#personalAssistantLauncher').click();
     await expect(page.locator('#personalAssistantPanel')).toBeVisible();
     await expect.poll(() => captured).not.toBeNull();
     expect(captured).toEqual({

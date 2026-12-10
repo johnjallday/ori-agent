@@ -6,7 +6,6 @@ import {
   fetchPlaceCard,
   linkedLooksRecommendFiling,
   linkedLookCue,
-  linkedLookNextAction,
   linkedLookSign,
   linkedLookStatus,
   linkedLookWords,
@@ -23,7 +22,6 @@ import {
 } from './folder-agent-card.js';
 import { folderStationState } from './workspace-folder-stations.js';
 import { linkFolderLookSentence, linkWritableFolder } from './workspace-link-folder.js';
-import { resolveWorkspaceNextAction } from './workspace-next-action.js';
 
 const looking = {
   workspace_id: 'ws',
@@ -106,41 +104,8 @@ test('the oldest waiting report speaks, with how many more wait', () => {
   const current = currentLinkedLook(views);
   assert.equal(current.view.link, 'night');
   assert.equal(current.more, 1);
-  const next = linkedLookNextAction(views, 'ws');
-  assert.equal(next.title, 'Studio Manager looked around Night Drive');
-  assert.equal(next.description, '14 REAPER projects 1 more report wait.');
-  assert.deepEqual(next.action, {
-    owner: 'linked_look',
-    kind: 'review',
-    id: 'night',
-    key: 'linked-look:report:ws:night',
-    label: 'Review'
-  });
-  // A look alone: its ticket is the action.
-  const alone = linkedLookNextAction([looking], 'ws');
-  assert.equal(alone.title, 'Studio Manager is looking around Albums');
-  assert.equal(alone.action.kind, 'ticket');
-  assert.equal(alone.action.id, 't-albums');
-  assert.equal(alone.action.label, 'Open ticket');
-  assert.equal(linkedLookNextAction([], 'ws'), null);
-});
-
-test('the Next action strip leads with a linked look and does not repeat its ticket', () => {
-  const view = resolveWorkspaceNextAction({
-    workspaceId: 'ws',
-    tasks: {
-      state: 'ready',
-      items: [{ id: 't-albums', title: 'Look around Albums', status: 'in_progress' }]
-    },
-    linkedLook: linkedLookNextAction([looking], 'ws')
-  });
-  assert.equal(view.kind, 'linked_look');
-  assert.equal(view.title, 'Studio Manager is looking around Albums');
-  assert.equal(view.ticketId, undefined);
-  assert.ok(
-    !view.ongoing.some(line => line.includes('Look around Albums')),
-    view.ongoing.join('|')
-  );
+  assert.equal(currentLinkedLook([looking]).view, looking);
+  assert.equal(currentLinkedLook([]), null);
 });
 
 test('the Commander card and the balloon speak the same words', () => {

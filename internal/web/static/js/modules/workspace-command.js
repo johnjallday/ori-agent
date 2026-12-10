@@ -54,26 +54,19 @@ import {
   setupProjectsChipHTML
 } from './workspace-overview.js';
 import { workspaceOverlayCoordinator } from './workspace-overlay-coordinator.js';
-import { folderAgentWaiting, resolveWorkspaceNextAction } from './workspace-next-action.js';
 import {
-  linkedLookNextAction,
   linkedLooksRecommendFiling,
   linkedLookSign,
+  stationOpensLinkedReport,
   linkedLookStatus,
   linkedLookWords
 } from './linked-folder-looks.js';
 import { observeMapHireCue } from './map-hire-cue.js';
-import {
-  emptyRosterWords,
-  lookAroundNextAction,
-  lookAroundPending,
-  showHireLookSentence
-} from './hire-look.js';
-import { commanderWaitingForFiling } from './commander-speech.js';
+import { emptyRosterWords, lookAroundPending, showHireLookSentence } from './hire-look.js';
+import { commanderWaitingForFiling, folderAgentWaiting } from './commander-speech.js';
 import { chatRefOf } from './folder-agent-chat.js';
 import { groundsLayout } from './hq-grounds-layout.js';
-import { stationDeferred } from './filing-station-offer.js';
-import { workspaceUpdates, watchWorkspaceUpdates } from './workspace-updates.js';
+import { workspaceUpdates } from './workspace-updates.js';
 import {
   parseWorkspaceUpdateIntent,
   withoutWorkspaceUpdateIntent,
@@ -2697,13 +2690,13 @@ export class WorkspaceCommandView {
     return '';
   }
 
-  refreshNextAction(workspaceId) {
+  refreshWorkspaceView(workspaceId) {
     if (this.active && this.workspaceId() === workspaceId) this.render();
   }
 
   // The folder agent's view, handed over by the workspace page each time it
-  // draws (WorkspaceDetailPage.noteFolderAgentView): the strip and the
-  // Commander card speak for it. entry is {view, raw, review} or null. Only a
+  // draws (WorkspaceDetailPage.noteFolderAgentView): the Commander card and
+  // launcher speak for it. entry is {view, raw, review} or null. Only a
   // change in what the Commander waits on redraws the command, so a look's
   // progress polling does not.
   setFolderAgent(workspaceId, entry) {
@@ -2711,7 +2704,7 @@ export class WorkspaceCommandView {
     if (id && id !== this.workspaceId()) return;
     const before = this.folderAgentWordsKey();
     this._folderAgent = entry?.view ? { ...entry, workspaceId: id } : null;
-    if (before !== this.folderAgentWordsKey()) this.refreshNextAction(id);
+    if (before !== this.folderAgentWordsKey()) this.refreshWorkspaceView(id);
     if (typeof window !== 'undefined') window.PersonalAssistantPanel?.refreshQuestionCue?.();
   }
 
@@ -2721,13 +2714,19 @@ export class WorkspaceCommandView {
     if (String(workspaceId || '') !== this.workspaceId()) return;
     const list = Array.isArray(views) ? views : [];
     const key = JSON.stringify([
-      list.map(view => [view.link, linkedLookWords(view)]),
+      list.map(view => [view.link, view.state, view.asks_where, linkedLookWords(view)]),
       linkedLooksRecommendFiling(list)
     ]);
     if (key === this._linkedLooksKey) return;
     this._linkedLooksKey = key;
     this.filesView?.repaintLooks?.();
-    this.refreshNextAction(this.workspaceId());
+    this.refreshWorkspaceView(this.workspaceId());
+  }
+
+  refreshDownloads(workspaceId) {
+    if (workspaceId !== this.workspaceId()) return;
+    this.filesView?.repaintLooks?.();
+    this.refreshWorkspaceView(workspaceId);
   }
 
   // linkedLookViews are the reports for the folders linked to the workspace
@@ -2742,6 +2741,10 @@ export class WorkspaceCommandView {
   // linkedLookFor is the report for one linked folder, or null.
   linkedLookFor(dirId) {
     return this.linkedLookViews().find(view => view.link === dirId) || null;
+  }
+
+  folderLookSign(dirId) {
+    return linkedLookSign(this.linkedLookFor(dirId), this.page?.linkedLooks?.downloads);
   }
 
   // The Files row's one action for a linked folder's look (PRD 20): View
@@ -2786,10 +2789,8 @@ export class WorkspaceCommandView {
     );
   }
 
-  // lookAroundFolder is the building's and the Next action bar's Look around:
-  // the Files row's own press and check (PRD 22). A look that cannot start
-  // says why where it was pressed: under the building, or in the bar.
-  async lookAroundFolder(dirId, trigger, where) {
+  // The building uses the same Look around action as Files and reports errors in place.
+  async lookAroundFolder(dirId, trigger) {
     if (this._lookAroundStarting) return;
     this._lookAroundStarting = true;
     let result;
@@ -2802,8 +2803,7 @@ export class WorkspaceCommandView {
     delete this.lookAroundErrors[dirId];
     if (!result?.ok) {
       const error = result?.error || 'The look could not start.';
-      if (where === 'bar') this.workNotice = error;
-      else this.lookAroundErrors[dirId] = error;
+      this.lookAroundErrors[dirId] = error;
       this.announceRole(error);
     }
     this.render();
@@ -2858,8 +2858,7 @@ export class WorkspaceCommandView {
     };
   }
 
-  // openFolderAgent is the Next action strip's button while the Commander waits
-  // (FR15): it opens the Commander's chat thread at the report's message when
+  // The launcher opens the Commander's chat thread at the report's message when
   // the question or plan has one, and otherwise does what Review on the
   // one-line card does.
   openFolderAgent(trigger) {
@@ -2874,7 +2873,7 @@ export class WorkspaceCommandView {
     return entry.review?.() === true;
   }
 
-  disposeNextAction() {
+  disposeCommandSubscriptions() {
     if (typeof window !== 'undefined' && this.chromeResize) {
       window.removeEventListener?.('resize', this.chromeResize);
       this.chromeResize = null;
@@ -2884,50 +2883,29 @@ export class WorkspaceCommandView {
       this.chromeOutsideClick = null;
     }
     this._renderDeferredByDrag = false;
-    this._nextActionUnsubscribe?.();
-    this._nextActionUnsubscribe = null;
-    this._updatesUnsubscribe?.();
-    this._updatesWatch?.();
-    this._updatesUnsubscribe = null;
-    this._updatesWatch = null;
-    this._updatesListening = false;
-    this._nextActionController = null;
-    this._nextActionWorkspace = '';
+    this._filingUnsubscribe?.();
+    this._filingUnsubscribe = null;
+    this._filingController = null;
+    this._filingWorkspace = '';
   }
 
-  ensureNextActionSubscription() {
+  ensureFilingSubscription() {
     if (!this.active || typeof window === 'undefined') return;
     const controller = window.FileJanitorConsole;
     const id = this.workspaceId();
-    if (this._nextActionController === controller && this._nextActionWorkspace === id) return;
-    this.disposeNextAction();
+    if (this._filingController === controller && this._filingWorkspace === id) return;
+    this.disposeCommandSubscriptions();
     if (!id) return;
-    this._nextActionController = controller;
-    this._nextActionWorkspace = id;
-    const signatureOf = () => {
-      const { taskWork: _taskWork, sourceRows: _sourceRows, ...descriptor } = this.nextAction();
-      return JSON.stringify([
-        descriptor,
-        this.viewMode === 'map' ? controller?.stationState?.() : null
-      ]);
-    };
-    let signature = signatureOf();
-    if (typeof window.addEventListener === 'function') {
-      this._updatesListening = true;
-      this._updatesUnsubscribe = workspaceUpdates.subscribe(changedID => {
-        if (!this.active || changedID !== id || this.workspaceId() !== id) return;
-        const next = signatureOf();
-        if (next === signature) return;
-        signature = next;
-        if (['map', 'details'].includes(this.viewMode)) this.render();
-      });
-      this._updatesWatch = watchWorkspaceUpdates(id);
-    }
+    this._filingController = controller;
+    this._filingWorkspace = id;
     if (!controller?.subscribe) return;
-    this._nextActionUnsubscribe = controller.subscribe(snapshot => {
+    const signatureOf = () =>
+      JSON.stringify([controller.stationState?.(), controller.getActionState?.()?.firstPreview]);
+    let signature = signatureOf();
+    this._filingUnsubscribe = controller.subscribe(snapshot => {
       if (
         !this.active ||
-        this._nextActionController !== controller ||
+        this._filingController !== controller ||
         this.workspaceId() !== id ||
         snapshot.workspaceId !== id
       )
@@ -2943,105 +2921,19 @@ export class WorkspaceCommandView {
     return typeof window === 'undefined' ? null : window.FileJanitorConsole?.getActionState?.();
   }
 
-  updatesView() {
-    return this._updatesListening ? workspaceUpdates.read(this.workspaceId()) : undefined;
-  }
-
-  // The ticket the Commander's report narrates on the map (the folder agent's
-  // own look). On the Map tab the Commander tells it there, so Next action
-  // leaves it out; every other tab lists it as before.
-  narratedTicketId() {
-    if (this.viewMode !== 'map') return '';
-    return String(this.page?.commanderNarratedTicket || '').trim();
-  }
-
-  nextAction() {
-    const page = this.page || {};
-    const state = page.tasksLoadFailed
-      ? 'unavailable'
-      : page.tasksLoading || page.initialListsLoaded === false || !Array.isArray(page.tasks)
-        ? 'loading'
-        : 'ready';
-    const narrated = this.narratedTicketId();
-    const items =
-      narrated && Array.isArray(page.tasks)
-        ? page.tasks.filter(task => String(task?.id || '') !== narrated)
-        : page.tasks;
-    const view = resolveWorkspaceNextAction({
-      workspaceId: this.workspaceId(),
-      tasks: { state, items },
-      console: this.janitorActionState(),
-      onMap: this.viewMode === 'map',
-      leadAgentName: this.commanderName(),
-      updates: this.updatesView(),
-      filingDeferred: stationDeferred(this.workspaceId()),
-      folderAgent:
-        this.viewMode === 'map' && page.documentsManager?.ownsReport(this.folderAgentView())
-          ? null
-          : this.folderAgentView(),
-      linkedLook: linkedLookNextAction(this.linkedLookViews(), this.workspaceId()),
-      lookAround: lookAroundNextAction(
-        page.linkedLookOffer,
-        this.linkedLookViews(),
-        this.workspaceId(),
-        this.commanderName()
-      )
-    });
-    view.narratedElsewhere = Array.isArray(page.tasks) && items.length !== page.tasks.length;
-    return view;
-  }
-
-  nextWork() {
-    return this.nextAction().taskWork;
-  }
-
-  workActionHTML(task, label) {
-    if (!task || !String(task.id || '').trim()) return '';
-    const action = resolveTaskPresentation(task).primaryAction;
-    if (!action) return '';
-    return `<button type="button" class="ws-cmd-agent-action${label ? '' : ' is-primary'}" data-cmd-work-action="${escapeHtml(action.id)}" data-cmd-work-task="${escapeHtml(task.id)}" data-cmd-work-key="${escapeHtml(action.id + ':' + task.id)}">${escapeHtml(label || action.label)}</button>`;
-  }
-
-  guidesNextAction() {
-    return (
-      !this.isGroupWorkspace() && !this.isPersonalHQ() && ['details', 'map'].includes(this.viewMode)
-    );
-  }
-
   secondaryActionClass() {
-    return this.guidesNextAction() ? '' : ' is-primary';
-  }
-
-  announceNextAction() {
-    if (typeof document === 'undefined') return;
-    const region = document.getElementById('workspaceNextActionStatus');
-    if (!region) return;
-    if (!this.active || !this.guidesNextAction()) {
-      region.textContent = '';
-      this._lastNextActionAnnouncement = '';
-      return;
-    }
-    const view = this.nextAction();
-    // Poll/retry starts and unchanged refreshes must not repeat the same action.
-    if (view.isLoading || view.filingPreview?.consoleOpen || view.kind === 'preparing_preview')
-      return;
-    const text = [
-      view.title,
-      view.filingPreview ? 'Nothing moved' : '',
-      view.action?.label,
-      ...view.qualifications
-    ]
-      .filter(Boolean)
-      .join('. ');
-    const key = this.workspaceId() + ':' + text;
-    if (key === this._lastNextActionAnnouncement) return;
-    this._lastNextActionAnnouncement = key;
-    region.textContent = text;
+    return !this.isGroupWorkspace() &&
+      !this.isPersonalHQ() &&
+      ['details', 'map'].includes(this.viewMode)
+      ? ''
+      : ' is-primary';
   }
 
   markFilingPreviewHandoff() {
-    const preview = this.nextAction().filingPreview;
-    if (!preview || preview.consoleOpen) return;
+    const state = this.janitorActionState();
+    const preview = state?.firstPreview;
+    if (state?.workspaceId !== this.workspaceId() || !preview?.batchId || preview.consoleOpen)
+      return;
     const station = this.container?.querySelector(
       '.ws-cmd-opmap [data-cmd-hq-station="file-janitor"]'
     );
@@ -3052,91 +2944,6 @@ export class WorkspaceCommandView {
     this._shownFilingPreviews.add(key);
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     station.classList.add('is-preview-handoff');
-    this.container
-      .querySelector('#workspaceNextActionRegion')
-      ?.classList.add('is-preview-arriving');
-  }
-
-  renderWorkFirst() {
-    // Groups and HQ retain their specialized journey; dashboards are user-owned.
-    if (!this.guidesNextAction()) return '';
-    const view = this.nextAction();
-    const onMap = this.viewMode === 'map';
-    // The only work is the look the Commander is narrating on the map: saying
-    // "No open work" beside it would contradict it, so the Map says nothing.
-    if (onMap && view.narratedElsewhere && view.kind === 'idle') return '';
-    if (onMap && view.reviewStation?.batchId && !view.qualifications.length && !this.workNotice) {
-      const station = this.workspaceStationRegistry().find(entry => entry.key === 'file-janitor');
-      const state = station?.state?.();
-      if (
-        state?.reviewBatchId === view.reviewStation.batchId &&
-        state.reviewCount === view.reviewStation.count
-      )
-        return '';
-    }
-    const action = view.action;
-    const note = view.filingNote;
-    const portrait = note
-      ? this.page?.commanderFaceMarkup?.(note.name) ||
-        '<img src="/characters/ori-guide/portrait.svg" alt="" width="44" height="44">'
-      : '';
-    const taskAttrs =
-      action?.owner === 'task'
-        ? ` data-cmd-work-action="${escapeHtml(action.kind)}" data-cmd-work-task="${escapeHtml(action.id)}"`
-        : '';
-    const primary =
-      action && !(action.owner === 'workspace' && action.kind === 'create')
-        ? `<button type="button" id="workspaceNextAction" class="ws-cmd-agent-action is-primary" data-cmd-next-action="${escapeHtml(action.key)}" data-cmd-work-key="next"${taskAttrs}>${escapeHtml(action.label)}</button>`
-        : '';
-    return (
-      '<section id="workspaceNextActionRegion" class="ws-cmd-work-first' +
-      // On the Map the card is one row above the map (is-map), whatever it says.
-      (onMap ? ' is-map' : '') +
-      (note ? ' is-filing-note' : '') +
-      (onMap && action?.owner === 'workspace' && action.kind === 'create' ? ' is-quiet' : '') +
-      '" aria-label="Next action" tabindex="-1" data-cmd-work-key="next-pending"' +
-      (view.kind === 'setup' && action?.owner === 'console'
-        ? ' data-filing-setup-ask="true"'
-        : '') +
-      '>' +
-      (note
-        ? `<span class="ws-cmd-filing-note-face" aria-hidden="true">${portrait}</span><div class="ws-cmd-filing-note-body"><span class="ws-kicker">A note from ${escapeHtml(note.name)}</span>`
-        : '<div class="ws-cmd-work-heading"><span class="ws-kicker">Next action</span><button type="button" class="ws-cmd-agent-action" data-cmd-open-tickets data-cmd-work-key="tickets">All tickets</button></div>') +
-      (this.workNotice ? `<p role="status">${escapeHtml(this.workNotice)}</p>` : '') +
-      (view.updateLabel
-        ? `<p class="ws-cmd-update-label">${escapeHtml(view.updateLabel)}</p>`
-        : '') +
-      `<h3>${escapeHtml(view.title)}</h3>${view.description ? `<p>${escapeHtml(view.description)}</p>` : ''}` +
-      '<div class="ws-cmd-update-actions">' +
-      primary +
-      (note
-        ? `<details class="ws-cmd-filing-note-help"${this.filingHelpExpanded ? ' open' : ''}><summary data-cmd-work-key="filing-access">What access is needed?</summary><p>Filing creates or reuses Filed/ and scans the top level without opening file contents. Watching is optional.</p></details>`
-        : '') +
-      (view.message && action?.kind !== 'welcome'
-        ? `<button type="button" class="ws-cmd-agent-action" data-cmd-update-message data-cmd-work-key="update-message">${escapeHtml(view.message.label)}${view.message.unread ? ' · New message' : ''}</button>`
-        : '') +
-      '</div>' +
-      (view.sourceRows?.length
-        ? `<details class="ws-cmd-update-sources" data-cmd-update-sources${this.updateSourcesExpanded ? ' open' : ''}><summary data-cmd-work-key="sources">Source details</summary><dl>${view.sourceRows.map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd>`).join('')}</dl><p>Message exposure is not a filing decision. Nothing moves without your approval.</p></details>`
-        : '') +
-      view.qualifications
-        .map(text => `<p class="ws-cmd-work-qualification">${escapeHtml(text)}</p>`)
-        .join('') +
-      (view.qualifications.length && action?.kind !== 'retry'
-        ? '<button type="button" class="ws-cmd-agent-action" data-cmd-work-retry data-cmd-work-key="retry">Retry workspace status</button>'
-        : '') +
-      '<div class="ws-cmd-work-context">' +
-      view.ongoing.map(text => `<p>${escapeHtml(text)}</p>`).join('') +
-      '</div>' +
-      (note ? '</div>' : '') +
-      '</section>'
-    );
-  }
-
-  retryWorkSources() {
-    void this.page?.loadTasks?.();
-    if (typeof window !== 'undefined') void window.FileJanitorConsole?.refresh?.();
-    if (this._updatesListening) workspaceUpdates.invalidate(this.workspaceId());
   }
 
   async openUpdateReview(trigger) {
@@ -3205,8 +3012,7 @@ export class WorkspaceCommandView {
       this.workNotice =
         'This update is unavailable or its destination changed. Refresh workspace status to see current updates.';
       this.render();
-      if (!this.container?.querySelector?.('#workspaceNextActionRegion'))
-        window.Toast?.info?.(this.workNotice);
+      window.Toast?.info?.(this.workNotice);
     };
     const query = withoutWorkspaceUpdateIntent(window.location.search);
     try {
@@ -3227,13 +3033,7 @@ export class WorkspaceCommandView {
       intent.kind === 'welcome'
         ? await this.openUpdateMessage(undefined, intent)
         : await this.openUpdateReview();
-    if (
-      !opened &&
-      this.active &&
-      this.workspaceId() === id &&
-      !this.container?.querySelector?.('#workspaceNextActionRegion')
-    )
-      window.Toast?.info?.(this.workNotice);
+    if (!opened && this.active && this.workspaceId() === id) window.Toast?.info?.(this.workNotice);
   }
 
   // Opens Give work with the first assessment's suggested ticket, once, when the
@@ -3276,45 +3076,7 @@ export class WorkspaceCommandView {
     if (result === 'opened' || result === 'stale') return;
     this.workNotice = SUGGESTED_TICKET_MESSAGES[result] || SUGGESTED_TICKET_MESSAGES.unavailable;
     this.render();
-    if (!this.container?.querySelector?.('#workspaceNextActionRegion'))
-      window.Toast?.info?.(this.workNotice);
-  }
-
-  runNextAction(key, trigger) {
-    const action = this.nextAction().action;
-    if (!action || action.key !== key) {
-      this.workNotice = 'The next action changed. Review the current recommendation.';
-      this.render();
-      return;
-    }
-    this.workNotice = '';
-    if (action.owner === 'updates') return void this.openUpdateMessage(trigger);
-    if (action.owner === 'folder_agent') return void this.openFolderAgent(trigger);
-    if (action.owner === 'linked_look') {
-      if (action.kind === 'ticket') return void this.openTicketsView?.(action.id);
-      if (action.kind === 'look_around')
-        return void this.lookAroundFolder(action.id, trigger, 'bar');
-      return void this.page?.openLinkedReport?.(action.id, trigger);
-    }
-    if (action.owner === 'console' && action.kind === 'review' && this.updatesView())
-      return void this.openUpdateReview(trigger);
-    if (action.owner === 'task') {
-      this.runWorkAction(action.kind, action.id, trigger);
-    } else if (action.owner === 'console') {
-      const console = typeof window === 'undefined' ? null : window.FileJanitorConsole;
-      if (action.kind === 'retry') return void console?.refresh?.();
-      if (action.kind === 'station_build') return console?.openStationBuild?.(action.id, trigger);
-      if (action.kind === 'setup')
-        return console?.focusSetup?.(trigger, { source: 'workspace-next-action' });
-      console?.open?.({
-        source: 'workspace-next-action',
-        trigger,
-        ...(action.kind === 'history' ? { item: action.id } : {}),
-        tab:
-          action.kind === 'consent' ? 'settings' : action.kind === 'history' ? 'history' : 'review'
-      });
-    } else if (action.kind === 'retry') this.retryWorkSources();
-    else if (action.kind === 'create') this.page?.showAddTaskModal?.();
+    window.Toast?.info?.(this.workNotice);
   }
 
   renderWorkspaceAdmin() {
@@ -3334,8 +3096,7 @@ export class WorkspaceCommandView {
     );
   }
 
-  // A Next action about a ticket opens that ticket on the board (PRD 760 FR-32).
-  // What to do next is decided there, with the ticket's current state in view.
+  // HQ opens the ticket on its board, with the current state in view.
   runWorkAction(_action, id) {
     this.workNotice = '';
     this.openTicketsView(id);
@@ -3380,41 +3141,6 @@ export class WorkspaceCommandView {
     }
   }
 
-  bindWorkFirst() {
-    const root = this.container?.querySelector('.ws-cmd-work-first');
-    if (!root) return;
-    root.addEventListener('click', event => {
-      const button = event.target.closest('button');
-      if (!button) return;
-      if (button.hasAttribute('data-cmd-update-message')) {
-        void this.openUpdateMessage(button);
-        return;
-      }
-      if (button.hasAttribute('data-cmd-next-action')) {
-        this.runNextAction(button.getAttribute('data-cmd-next-action'), button);
-        return;
-      }
-      if (button.hasAttribute('data-cmd-work-retry')) {
-        this.retryWorkSources();
-        return;
-      }
-      if (button.hasAttribute('data-cmd-work-create')) {
-        this.page?.showAddTaskModal?.();
-        return;
-      }
-      if (button.hasAttribute('data-cmd-open-tickets')) {
-        this.openTicketsView();
-        return;
-      }
-      if (button.hasAttribute('data-cmd-work-action'))
-        this.runWorkAction(
-          button.getAttribute('data-cmd-work-action'),
-          button.getAttribute('data-cmd-work-task'),
-          button
-        );
-    });
-  }
-
   // Whether this render rebuilds a Details view that has already arrived.
   //
   // The entrance fade belongs to arriving in Details, not to each rebuild of
@@ -3432,7 +3158,7 @@ export class WorkspaceCommandView {
   }
 
   render() {
-    this.ensureNextActionSubscription();
+    this.ensureFilingSubscription();
     const surfaceHost = typeof window === 'undefined' ? null : window.WorkspaceSurfaceHost;
     if (surfaceHost && typeof surfaceHost.setMapVisible === 'function') {
       surfaceHost.setMapVisible(this.active && this.viewMode === 'map');
@@ -3461,19 +3187,11 @@ export class WorkspaceCommandView {
     this.workspacePanels?.syncIdentity();
     this.captureChromeState();
     captureOverview(this);
-    const workFocus =
-      typeof document !== 'undefined'
-        ? document.activeElement?.getAttribute?.('data-cmd-work-key')
-        : null;
     const parentGroupFocus =
       typeof document !== 'undefined' &&
       Boolean(document.activeElement?.hasAttribute?.('data-cmd-parent-group'));
     const admin = this.container.querySelector?.('[data-cmd-admin]');
     if (admin) this.adminExpanded = admin.open;
-    const updateSources = this.container.querySelector('[data-cmd-update-sources]');
-    if (updateSources) this.updateSourcesExpanded = updateSources.open;
-    const filingHelp = this.container.querySelector('.ws-cmd-filing-note-help');
-    if (filingHelp) this.filingHelpExpanded = filingHelp.open;
     this.rememberCapabilityInspectorFocus();
     this.rememberLoadoutAddFocus();
     this.rememberRailFocus();
@@ -3553,22 +3271,7 @@ export class WorkspaceCommandView {
       this.watchPluginTabFit();
     }
     this.bindConfigDrafts();
-    this.bindWorkFirst();
     bindOverview(this);
-    if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
-      document.dispatchEvent?.(new CustomEvent('ori:workspace-next-action-rendered'));
-    }
-    this.announceNextAction();
-    if (workFocus) {
-      const key = workFocus === 'next-pending' ? 'next' : workFocus;
-      const controls = Array.from(this.container.querySelectorAll('[data-cmd-work-key]'));
-      const replacement =
-        controls.find(el => el.getAttribute('data-cmd-work-key') === key) ||
-        (['next', 'next-pending'].includes(workFocus)
-          ? this.container.querySelector('#workspaceNextActionRegion')
-          : null);
-      replacement?.focus({ preventScroll: true });
-    }
     if (parentGroupFocus) this.restoreParentGroupFocus(this.container.querySelector('.ws-cmd-nav'));
     this.bindBuildSummary();
     this.bindReadout();
@@ -4527,8 +4230,12 @@ export class WorkspaceCommandView {
       runProjectAction: (kind, key, trigger) => this.runProjectEntryAction(kind, key, trigger),
       filingAction: dirId => this.filingActionLabel(dirId),
       buildFiling: (dirId, trigger) => this.buildFilingFor(dirId, trigger),
+      moveChanged: (owner, link) => {
+        if (page?.workspaceId === owner) void page.linkedLooks?.downloads?.refresh(link);
+      },
+      downloadsListing: (link, reading) => page.linkedLooks?.downloads?.fromFiles(link, reading),
       // A linked folder's look: its sign on the row and its one action.
-      lookSign: dirId => linkedLookSign(this.linkedLookFor(dirId)),
+      lookSign: dirId => this.folderLookSign(dirId),
       lookAction: dirId => this.linkedLookActionLabel(dirId),
       runLook: (dirId, trigger) => this.runLinkedLook(dirId, trigger),
       addFiles: trigger => page?.showFileModal?.(trigger),
@@ -7543,7 +7250,7 @@ export class WorkspaceCommandView {
       return { key: 'blocked', label: 'Needs attention', detail: 'Inspect the run result' };
     }
     // The folder's Commander waits on the person: its card says so, in the words
-    // the Next action strip and the balloon's folded line use, instead of a status
+    // the balloon's folded line uses, instead of a status
     // taken from tickets ("Working", "Ready to help"). A ticket that itself needs
     // the person keeps its own status (above).
     const waiting = this.folderAgentWaitingFor(agent?.name);
@@ -11206,7 +10913,7 @@ export class WorkspaceCommandView {
         state: () =>
           folderStationState(dir, {
             anchored,
-            look: linkedLookSign(this.linkedLookFor(dir.id)),
+            look: this.folderLookSign(dir.id),
             lookAround: this.lookAroundOffered(dir.id),
             lookAroundError: this.lookAroundErrors?.[dir.id] || ''
           }),
@@ -11217,10 +10924,9 @@ export class WorkspaceCommandView {
         // the look; otherwise Files opens at the folder.
         action: trigger => {
           if (dir.missing) return void this.relinkFolderBuilding(dir.id, trigger);
-          if (linkedLookWords(this.linkedLookFor(dir.id))?.waiting)
+          if (stationOpensLinkedReport(this.linkedLookFor(dir.id), page.linkedLooks?.downloads))
             return void this.page?.openLinkedReport?.(dir.id, trigger);
-          if (this.lookAroundOffered(dir.id))
-            return void this.lookAroundFolder(dir.id, trigger, 'building');
+          if (this.lookAroundOffered(dir.id)) return void this.lookAroundFolder(dir.id, trigger);
           return this.openFilesAtFolder(dir.id);
         }
       };
@@ -14230,7 +13936,7 @@ export class WorkspaceCommandView {
   renderOperationsMap() {
     const { agents, selected } = this.mapAgentViewModels();
     if (this.isGroupWorkspace()) return this.renderGroupOperationsMap(agents, selected);
-    return this.renderWorkFirst() + this.renderOperationsMapShell(agents, selected);
+    return this.renderOperationsMapShell(agents, selected);
   }
 
   // The map region and what floats over it. The HQ shows it in one of two

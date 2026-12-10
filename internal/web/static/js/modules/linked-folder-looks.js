@@ -1,6 +1,6 @@
 // A folder linked to an ordinary workspace gets its lead's look
-// (link-folder-look): the building, the Commander's card and balloon, and the
-// Next action strip say what it is doing in one set of words, and Review opens
+// (link-folder-look): the building and the Commander's card and balloon
+// say what it is doing in one set of words, and Review opens
 // the report card over the Map. Each linked folder has its own report, served
 // under /folder-agent/<workspace>/links.
 import {
@@ -17,6 +17,7 @@ import {
 } from './folder-agent-card.js';
 
 import { mountDownloadsReport } from './downloads-report.js';
+import { asksAboutDownloads, downloadsAnswers } from './downloads-answer.js';
 
 const POLL_MS = 1500;
 
@@ -54,8 +55,8 @@ export function linkedReportSentence(view) {
 
 /**
  * The words for one linked folder's look, from one source: the Commander's
- * card status, the balloon's line, and the Next action strip's title, detail
- * and button. null when the look has nothing to say (kept, set up, none).
+ * card status, the balloon's line, and the station sign. null when the look
+ * has nothing to say (kept, set up, none).
  */
 export function linkedLookWords(view) {
   if (!view?.link) return null;
@@ -134,12 +135,18 @@ export function linkedLooksRecommendFiling(views) {
   );
 }
 
-/**
- * The building's sign while its folder's look has something to say, or once
- * the folder has a workspace of its own ("Has its own workspace",
- * linked-folder-becomes-place PRD 24), or ''.
- */
-export function linkedLookSign(view) {
+/** A count on Downloads is a door into those files, even after the report was read. */
+export function stationOpensLinkedReport(view, answers) {
+  return waits(view) || (asksAboutDownloads(view) && answers?.get(view.link)?.count > 0);
+}
+
+/** The folder's current sign, or '' when there is nothing to show. */
+export function linkedLookSign(view, answers) {
+  if (answers && asksAboutDownloads(view)) {
+    const answer = answers.get(view.link);
+    if (answer === undefined) return ''; // still reading, not a Report ready flash
+    if (answer?.count) return answer.heading;
+  }
   if (view?.link && view.state === 'set_up' && view.setup?.receipt?.place)
     return 'Has its own workspace';
   return linkedLookWords(view)?.sign || '';
@@ -159,34 +166,6 @@ export function currentLinkedLook(views) {
     waiting[0] || list.find(item => !(item.state === 'looking' && item.waiting)) || list[0];
   if (!view) return null;
   return { view, words: linkedLookWords(view), more: waiting.length > 1 ? waiting.length - 1 : 0 };
-}
-
-/** The Next action strip's entry for the current linked look, or null. */
-export function linkedLookNextAction(views, workspaceId) {
-  const current = currentLinkedLook(views);
-  if (!current) return null;
-  const { view, words, more } = current;
-  const reviewing = words.waiting;
-  const detail = [words.detail, more ? `${more} more report${more === 1 ? '' : 's'} wait.` : '']
-    .filter(Boolean)
-    .join(' ');
-  return {
-    kind: 'linked_look',
-    ticketId: String(view.ticket_id || ''),
-    title: words.text,
-    description: detail,
-    tone: reviewing ? 'attention' : 'neutral',
-    action:
-      reviewing || view.ticket_id
-        ? {
-            owner: 'linked_look',
-            kind: reviewing || words.phase === 'running' ? 'review' : 'ticket',
-            id: reviewing || words.phase === 'running' ? String(view.link) : String(view.ticket_id),
-            key: `linked-look:${words.phase}:${workspaceId}:${view.link}`,
-            label: words.action
-          }
-        : null
-  };
 }
 
 /**
@@ -260,7 +239,11 @@ export function linkedLookCue(views, { review } = {}) {
  * progress, and tells onChange(views) whenever what they say changed. Returns
  * {refresh, views, stop}.
  */
-export function watchLinkedLooks(workspaceID, { onChange, fetchImpl, pollMs = POLL_MS } = {}) {
+export function watchLinkedLooks(
+  workspaceID,
+  { onChange, onDownloadsChange, fetchImpl, pollMs = POLL_MS } = {}
+) {
+  const downloads = downloadsAnswers(workspaceID, fetchImpl, onDownloadsChange);
   let views = [];
   let signature = '';
   let timer = 0;
@@ -277,11 +260,18 @@ export function watchLinkedLooks(workspaceID, { onChange, fetchImpl, pollMs = PO
     if (stopped) return views;
     if (next) {
       const nextSignature = JSON.stringify(
-        next.map(view => [view.link, view.state, view.updated_at, view.progress?.opened])
+        next.map(view => [
+          view.link,
+          view.state,
+          view.updated_at,
+          view.progress?.opened,
+          view.asks_where
+        ])
       );
       views = next;
       if (nextSignature !== signature) {
         signature = nextSignature;
+        downloads.sync(views);
         onChange?.(views);
       }
     }
@@ -292,8 +282,10 @@ export function watchLinkedLooks(workspaceID, { onChange, fetchImpl, pollMs = PO
   return {
     refresh,
     views: () => views,
+    downloads,
     stop() {
       stopped = true;
+      downloads.clear();
       if (timer) clearTimeout(timer);
       timer = 0;
     }
@@ -390,6 +382,7 @@ export function openLinkedReport(
     onChange,
     onFiling,
     onDownloads,
+    readDownloadsAnswer,
     fetchImpl,
     openPlace = view => openFolderAgentPlace(view)
   } = {}
@@ -551,12 +544,18 @@ export function openLinkedReport(
     );
     const block = host.querySelector?.('.folder-agent-card__downloads');
     if (block)
-      void mountDownloadsReport(block, view, fetcher, place => {
-        if (!dialog.open || acting) return;
-        openingFiles = true;
-        dialog.close();
-        onDownloads?.(view.link, place);
-      });
+      void mountDownloadsReport(
+        block,
+        view,
+        fetcher,
+        place => {
+          if (!dialog.open || acting) return;
+          openingFiles = true;
+          dialog.close();
+          onDownloads?.(view.link, place);
+        },
+        readDownloadsAnswer
+      );
   };
   const follow = current => {
     stopFollow();

@@ -114,9 +114,9 @@ function withHarness(initialSearch, fn) {
   const originalLocalStorage = globalThis.localStorage;
   const harness = makeHistoryHarness(initialSearch);
   const container = makeContainer();
-  const subscribe = WorkspaceCommandView.prototype.ensureNextActionSubscription;
+  const subscribe = WorkspaceCommandView.prototype.ensureFilingSubscription;
   const mounted = new Set();
-  WorkspaceCommandView.prototype.ensureNextActionSubscription = function () {
+  WorkspaceCommandView.prototype.ensureFilingSubscription = function () {
     mounted.add(this);
     return subscribe.call(this);
   };
@@ -133,8 +133,8 @@ function withHarness(initialSearch, fn) {
   } finally {
     // A browser tears down the page on navigation. This mutable fake must
     // explicitly release real summary timers/subscriptions before replacing it.
-    for (const view of mounted) view.disposeNextAction();
-    WorkspaceCommandView.prototype.ensureNextActionSubscription = subscribe;
+    for (const view of mounted) view.disposeCommandSubscriptions();
+    WorkspaceCommandView.prototype.ensureFilingSubscription = subscribe;
     globalThis.document = originalDocument;
     globalThis.window = originalWindow;
     globalThis.localStorage = originalLocalStorage;

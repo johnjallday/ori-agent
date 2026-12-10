@@ -10,7 +10,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 for (const theme of ['light', 'dark']) {
-  test(`next action is keyboard accessible in both views at all supported widths (${theme})`, async ({
+  test(`workspace destinations are keyboard accessible in both views at all supported widths (${theme})`, async ({
     page
   }, testInfo) => {
     await page.addInitScript(value => localStorage.setItem('ori-theme', value), theme);
@@ -19,61 +19,37 @@ for (const theme of ['light', 'dark']) {
     // Both themes run at once; the theme keeps their names apart when they
     // start in the same millisecond (the create then collided and failed).
     const stamp = `${theme} ${Date.now()}`;
-    const response = await page.request.post('/api/workspaces', {
-      data: { name: `Work-first accessibility ${stamp}` }
-    });
-    expect(response.ok(), await response.text()).toBeTruthy();
-    const { folder } = await response.json();
-    const agentName = `Work-first Manager ${stamp}`;
+    const agentName = `Navigation Manager ${stamp}`;
     expect(
       (
         await page.request.post('/api/agents', { data: { name: agentName, type: 'orchestration' } })
       ).ok()
     ).toBeTruthy();
-    expect(
-      (
-        await page.request.post(`/api/workspaces/${folder.id}/agents`, {
-          data: { agent_name: agentName }
-        })
-      ).ok()
-    ).toBeTruthy();
+    const response = await page.request.post('/api/workspaces', {
+      data: { name: `Workspace navigation ${stamp}`, entry_agent_name: agentName }
+    });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    const { folder } = await response.json();
     try {
-      await page.goto(`/workspaces/${folder.folder_slug}`);
+      await page.goto(`/workspaces/${folder.folder_slug}?mode=details`);
       const area = page.getByRole('region', { name: 'Next action', exact: true });
       await expect(page.locator('[data-cmd-give-work]')).toBeVisible();
-      await expect(area.getByRole('button', { name: 'Give work', exact: true })).toHaveCount(0);
-      await page.keyboard.press('Tab');
-      await area.getByRole('button', { name: 'All tickets', exact: true }).focus();
-      await expect(area.getByRole('button', { name: 'All tickets', exact: true })).toHaveCSS(
-        'outline-style',
-        'solid'
-      );
-      // All tickets opens the board (the legacy tasks drawer is gone, PRD 760 FR-33).
+      await expect(area).toHaveCount(0);
+      const destinations = page.locator('.ws-cmd-view-switch');
+      const tickets = destinations.locator('[data-cmd-view-mode="tickets"]');
+      await tickets.focus();
       await page.keyboard.press('Enter');
-      await expect(page.locator('[data-cmd-give-work]')).toBeVisible();
-      await expect(page.locator('#hubTicketsGiveWork')).toHaveCount(0);
+      await expect(tickets).toHaveAttribute('aria-pressed', 'true');
       await page.locator('[data-cmd-view-mode="details"]').click();
-      await expect(area.getByRole('button', { name: 'All tickets', exact: true })).toBeVisible();
+      await expect(tickets).toBeVisible();
       await page.addScriptTag({ url: 'https://cdn.jsdelivr.net/npm/axe-core@4.10.3/axe.min.js' });
       await expect(page.locator('#onboardingModal')).toBeHidden();
-      // Response fixture only: no task or agent execution, and an unbroken name
-      // exercises wrapping rather than relying on conveniently short copy.
-      const longTitle = 'LongUnbrokenTaskName'.repeat(9);
-      await page.route('**/api/orchestration/tasks?**', route =>
-        route.fulfill({
-          json: { tasks: [{ id: 'reflow-task', status: 'blocked', description: longTitle }] }
-        })
-      );
-      await page.evaluate(() => window.workspaceDetail.loadTasks());
-      await expect(area).toContainText(longTitle);
       for (const mode of ['details', 'map']) {
         await page.locator(`[data-cmd-view-mode="${mode}"]`).click();
         for (const width of [320, 390, 768, 1280]) {
           await page.setViewportSize({ width, height: 900 });
-          const primary = area.locator('.is-primary');
-          await expect(primary).toHaveCount(1);
-          await expect(primary).toBeVisible();
-          const boxes = await area.locator('button').evaluateAll(nodes =>
+          await expect(area).toHaveCount(0);
+          const boxes = await destinations.locator('button:visible').evaluateAll(nodes =>
             nodes.map(node => {
               const box = node.getBoundingClientRect();
               return { left: box.left, right: box.right };
@@ -88,7 +64,7 @@ for (const theme of ['light', 'dark']) {
           ).toBe(false);
           if (width === 390) {
             const scan = await page.evaluate(async () => {
-              const result = await window.axe.run('.ws-cmd-work-first', {
+              const result = await window.axe.run('.ws-cmd-view-switch', {
                 runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] }
               });
               return {
@@ -100,13 +76,13 @@ for (const theme of ['light', 'dark']) {
             expect(scan.violations).toEqual([]);
             expect(scan.contrastNodes).toBeGreaterThan(0);
           }
-          await area.screenshot({
-            path: testInfo.outputPath(`next-action-${mode}-${width}-${theme}.png`),
+          await destinations.screenshot({
+            path: testInfo.outputPath(`destinations-${mode}-${width}-${theme}.png`),
             animations: 'disabled'
           });
         }
       }
-      await checkNextActionReflow(page, '.ws-cmd-work-first, .ws-cmd-work-admin');
+      await checkNextActionReflow(page, '.ws-cmd-view-switch');
       await page.screenshot({
         path: testInfo.outputPath(`workspace-work-first-zoom-${theme}.png`),
         fullPage: true

@@ -741,18 +741,7 @@
     if (disposed) return;
     const host = mount();
     if (!host) return;
-    const settings = status?.settings || {};
-    const neverSetUp =
-      !isConfigured(status) &&
-      (!settings.setup_completed_at || settings.setup_completed_at.startsWith('0001-')) &&
-      (!settings.access_revoked_at || settings.access_revoked_at.startsWith('0001-')) &&
-      status?.readiness?.state !== 'needs_attention';
-    const nextActionAsks =
-      document
-        .getElementById('workspaceNextActionRegion')
-        ?.getAttribute('data-filing-setup-ask') === 'true';
-    host.hidden =
-      !status?.applies || workspaceViewMode() !== 'details' || (neverSetUp && nextActionAsks);
+    host.hidden = !status?.applies || workspaceViewMode() !== 'details';
   }
 
   function el(tag, className, text) {
@@ -6483,12 +6472,6 @@
     if (id) {
       const byID = document.getElementById(id);
       if (isVisibleFocusTarget(byID)) return byID;
-      // A read in flight can temporarily remove the recommendation's button.
-      // Return to its stable region; Command restores the primary when it settles.
-      if (id === 'workspaceNextAction') {
-        const region = document.getElementById('workspaceNextActionRegion');
-        if (isVisibleFocusTarget(region)) return region;
-      }
     }
     const station = firstVisible('[data-cmd-hq-station="file-janitor"]');
     if (station) return station;
@@ -8187,7 +8170,6 @@
   if (typeof document !== 'undefined') {
     window.addEventListener?.('pageshow', () => void resumeProtectionTrip());
     document.addEventListener(WORKSPACE_VIEW_MODE_EVENT, () => syncSummaryVisibility());
-    document.addEventListener('ori:workspace-next-action-rendered', () => syncSummaryVisibility());
     document.addEventListener('ori:filing-protection-ready', () => {
       void loadProtection().then(() => resumeProtectionTrip());
     });

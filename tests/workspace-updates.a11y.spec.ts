@@ -261,23 +261,19 @@ for (const theme of ['light', 'dark']) {
         await page.goto(`/workspaces/${ws.folder_slug}`);
         await page.addScriptTag({ content: axe });
         const card = page.locator('#workspaceNextActionRegion');
-        await expect(card).toContainText('2 files ready for review');
-        await expect(card).toContainText(lead);
+        await expect(card).toHaveCount(0);
         await expect(page.locator('#personalAssistantPanel')).toBeHidden();
         for (const mode of ['details', 'map']) {
           await page.locator(`[data-cmd-view-mode="${mode}"]`).click();
-          await fits(card, variant.width);
-          const details = card.getByText('Source details', { exact: true });
-          await details.focus();
-          await page.keyboard.press('Enter');
-          await expect(card).toContainText('Batch completed');
-          await expect(card).toContainText('Review observed');
-          await expect(card.locator('[data-cmd-update-sources]')).toHaveAttribute('open', '');
-          await scan(page, '#workspaceNextActionRegion');
-          await card.scrollIntoViewIfNeeded();
-          await page.screenshot({ path: info.outputPath(`card-${mode}.png`) });
-          await details.press('Enter');
-          const open = card.getByRole('button', { name: 'Review files', exact: true });
+          const selector =
+            mode === 'details'
+              ? '#fileJanitorCardOpen'
+              : '.ws-cmd-opmap [data-cmd-hq-station="file-janitor"]';
+          const open = page.locator(selector);
+          await open.scrollIntoViewIfNeeded();
+          await fits(open, variant.width);
+          await scan(page, selector);
+          await page.screenshot({ path: info.outputPath(`filing-${mode}.png`) });
           await open.focus();
           await page.keyboard.press('Enter');
           await expect(page.locator('#fileJanitorConsoleDialog')).toBeVisible();
@@ -292,9 +288,7 @@ for (const theme of ['light', 'dark']) {
           await page.evaluate(() => (window as any).workspaceCommand.render());
           await page.keyboard.press('Escape');
           await expect(page.locator('#fileJanitorConsoleDialog')).toBeHidden();
-          await expect(
-            card.getByRole('button', { name: 'Review files', exact: true })
-          ).toBeFocused();
+          await expect(open).toBeFocused();
         }
         expect(
           (await ok(await request.get(`/api/workspaces/${ws.id}/updates`))).welcome.unread_count

@@ -256,38 +256,38 @@ test('one count and one way in: a ticket from each door reads the same on every 
   await page.goto(`/workspaces/${slug}`);
   await expect(tile.locator('.ws-v')).toHaveText('No open work');
   await page.locator('[data-cmd-view-mode="details"]').click();
-  await expect(next).toBeVisible();
+  await expect(next).toHaveCount(0);
   await expect(page.getByRole('button', { name: /\btasks?\b/i })).toHaveCount(0);
   await expect(page.getByRole('link', { name: /\btasks?\b/i })).toHaveCount(0);
 
-  // Door 1: Next action on an empty workspace.
-  await next.getByRole('button', { name: 'Give work', exact: true }).click();
-  await giveWork('From next action');
+  // Door 1: the workspace header.
+  await page.locator('[data-cmd-give-work]').click();
+  await giveWork('From the header');
 
   // Door 2: the board.
   await tile.click();
-  await page.locator('#hubTicketsGiveWork').click();
+  await page.locator('[data-cmd-give-work]').click();
   await giveWork('From the board');
 
   // The workspace canvas toolbar was a third door. It is retired: two doors remain.
 
   // Each door made the same kind of record: Ready, with the agent named.
   const listed = await json(request, 'get', `/api/workspaces/${owner.id}/tickets`);
-  const titles = ['From next action', 'From the board'];
+  const titles = ['From the header', 'From the board'];
   for (const title of titles) {
     const ticket = listed.tickets.find((t: { title: string }) => t.title === title);
     expect(ticket, title).toMatchObject({ state: 'ready', assignee: agent });
   }
   expect(listed.counts).toMatchObject({ ready: 2, in_progress: 0, review: 0 });
 
-  // The same number on the workspace, its board, its Next action and Home.
+  // The same number on the workspace, its board and Home.
   await page.goto(`/workspaces/${slug}`);
   await expect(tile.locator('.ws-v')).toHaveText('2 ready');
   await tile.click();
   for (const title of titles) await expect(page.locator('#hubTicketsList')).toContainText(title);
   await page.goto(`/workspaces/${slug}`);
   await page.locator('[data-cmd-view-mode="details"]').click();
-  await expect(next).toContainText(/From (next action|the board)/);
+  await expect(next).toHaveCount(0);
   await page.goto('/');
   await expect(
     page.locator(`.ws-map-tile[data-ws-id="${owner.id}"] .ws-map-tile-meta`)

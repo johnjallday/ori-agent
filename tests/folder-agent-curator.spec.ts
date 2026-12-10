@@ -155,11 +155,8 @@ test('fed folders keep their hired agent as Curator, with Settings and a saved w
       )
       .toContain('files ready for review');
     await page.goto(view.route);
-    const updates = page.locator('#workspaceNextActionRegion');
-    await expect(updates.getByRole('button', { name: `Ask ${folder} Manager` })).toBeVisible({
-      timeout: 45_000
-    });
-    await updates.getByRole('button', { name: `Ask ${folder} Manager` }).click();
+    await expect(page.locator('#personalAssistantUnread')).toBeVisible({ timeout: 45_000 });
+    await page.locator('#personalAssistantLauncher').click();
     const messages = page.locator('#homeAssistantConversation');
     await expect(messages).toContainText('ready for review');
     await expect(messages).toContainText('Nothing moves without your explicit approval');

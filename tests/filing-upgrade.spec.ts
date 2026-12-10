@@ -88,9 +88,7 @@ test('a configured dev Downloads workspace survives the Filing rename without as
   await expect
     .poll(() => page.evaluate(() => (window as any).SetupWizard.getStatus()?.state))
     .toBe('ready');
-  await expect(page.locator('#workspaceNextAction')).not.toHaveText(
-    /Review permission|Set up filing/
-  );
+  await expect(page.locator('#workspaceNextActionRegion')).toHaveCount(0);
   await page.locator('#fileJanitorCardOpen').click();
   await expect(page.getByRole('dialog', { name: 'Filing', exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Review Filing permissions' })).toHaveCount(0);

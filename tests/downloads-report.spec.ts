@@ -1,14 +1,7 @@
 import { test, expect } from '@playwright/test';
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  writeFileSync
-} from 'node:fs';
+import { existsSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { installLocalCdn } from './helpers/offline-cdn';
+import { downloadsReportDesk } from './helpers/downloads-report-desk';
 
 const sandbox = process.env.ORI_SANDBOX;
 const model = process.env.ORI_REPORT_MODEL;
@@ -20,57 +13,7 @@ test.skip(
 
 test('the Downloads report opens Files on the current review', async ({ page }) => {
   test.setTimeout(180000);
-  expect(readFileSync(join(sandbox!, '.ori-demo-owner'), 'utf8').trim()).toBe(
-    `worktree=${realpathSync('.')}`
-  );
-  const post = async (url: string, data: unknown) => {
-    const r = await page.request.post(url, { data });
-    expect(r.ok(), `${url}: ${r.status()}`).toBe(true);
-    return r.json();
-  };
-  const src = join(sandbox!, 'home/Downloads');
-  const docs = join(sandbox!, 'home/Documents');
-  const names = [
-    'Acme contract.pdf',
-    'Receipt 1.pdf',
-    'Receipt 2.pdf',
-    'Receipt 3.pdf',
-    'Demos notes.txt',
-    'demo.wav',
-    'Notes.md',
-    'scan.png',
-    'photo.jpg',
-    'itinerary.txt',
-    'Tickets.csv'
-  ];
-  for (const sub of ['Archive', 'Photos', 'Project'])
-    mkdirSync(join(src, sub), { recursive: true });
-  writeFileSync(join(src, 'Project/go.mod'), 'module acme');
-  for (const sub of ['Contracts', 'Receipts', 'Music/Demos'])
-    mkdirSync(join(docs, sub), { recursive: true });
-  for (const name of names) writeFileSync(join(src, name), name);
-  await post('/api/workspaces', { name: 'Test library', blank: true });
-  await post('/api/agents', { name: 'Downloads Manager', llm_provider: 'claude', model });
-  const { folder } = await post('/api/workspaces', {
-    name: 'Downloads desk',
-    entry_agent_name: 'Downloads Manager'
-  });
-  const base = `/api/workspaces/${folder.id}/directories`;
-  const { directory } = await post(base, { name: 'Downloads', path: src });
-  await post(base, { name: 'Documents', path: docs });
-  const links = `/api/personal-assistant/folder-agent/${folder.id}/links`;
-  await post(`${links}/${directory.id}/look`, {});
-  await expect
-    .poll(async () => (await (await page.request.get(links)).json()).folder_agents?.[0]?.state, {
-      timeout: 90000
-    })
-    .toBe('reported');
-  await installLocalCdn(page);
-  await page.route('**/api/onboarding/status', route =>
-    route.fulfill({ json: { completed: true, skipped: true, needs_onboarding: false } })
-  );
-  await page.setViewportSize({ width: 820, height: 850 });
-  await page.goto(`/workspaces/${folder.folder_slug}?mode=map`);
+  const { src, docs, names, links, directory } = await downloadsReportDesk(page, sandbox!, model!);
   const files = page.locator('#workspace-files-view');
   const openReport = async () => {
     await files

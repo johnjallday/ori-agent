@@ -593,8 +593,8 @@ test('overview: attention keeps ongoing work visible and Team offers every actua
   );
   await open(page, ws.folder_slug);
   const work = page.getByRole('region', { name: 'Next action', exact: true });
-  await expect(work).toContainText('Review the staged result');
-  await expect(work.locator('.ws-cmd-work-context')).toContainText(/progress|running/i);
+  await expect(work).toHaveCount(0);
+  await expect(page.locator('[data-cmd-view-mode="tickets"]')).toBeVisible();
   await expect(page.locator('[data-cmd-team-agent]')).toHaveCount(2);
   await capture(page, 'work-review-and-running');
 });
@@ -755,12 +755,8 @@ test('map: failed ticket reads stay actionable rather than showing idle readines
   );
   await open(page, ws.folder_slug, '?mode=map');
   const next = page.getByRole('region', { name: 'Next action', exact: true });
-  // A saved welcome/update may legitimately outrank this source qualification.
-  await expect(next).toContainText('Tickets are unavailable.');
-  await expect(
-    next.getByRole('button', { name: 'Retry workspace status', exact: true })
-  ).toBeVisible();
-  await expect(next).not.toHaveClass(/is-quiet/);
+  await expect(next).toHaveCount(0);
+  await expect(page.locator('[data-cmd-view-mode="tickets"]')).toBeVisible();
   await capture(page, 'field-unavailable-work');
 });
 

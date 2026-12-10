@@ -260,6 +260,13 @@ export function commanderWaitingForFiling(view) {
   return Boolean(view?.filingPermissionRequired && commanderSpeech(view)?.phase === 'done');
 }
 
+// The manager card and launcher only speak for the workspace being viewed.
+export function folderAgentWaiting(view, workspaceId) {
+  if (!view || String(view.workspaceID || '') !== String(workspaceId || '')) return null;
+  const words = commanderOneLine(view);
+  return words?.waiting ? words : null;
+}
+
 // Decorative entrance copy belongs to the tile, never the drawer's status.
 export function commanderBuildingLine(workspace) {
   return `Building ${workspace || 'workspace'}…`;

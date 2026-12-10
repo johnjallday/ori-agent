@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { askingRows, downloadResultText } from './downloads-report.js';
+import { askingRows } from './downloads-answer.js';
+import { downloadResultText } from './downloads-report.js';
 import { loadLinkedPage } from './home-tree-sources.js';
 import { WorkspaceFilesView } from './workspace-files-view.js';
 

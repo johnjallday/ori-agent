@@ -527,7 +527,7 @@ export class WorkspaceDetailPage {
       command.mapTeamDeck?.destroy();
       command.mapTeamDeck = null;
       command.filesView?.leave();
-      command.disposeNextAction?.();
+      command.disposeCommandSubscriptions?.();
       command.workspacePanels?.destroy?.();
       document.removeEventListener?.('ori:workspace-goal-state', command.boundGoalState);
       document.removeEventListener?.('ori:filing-offer-changed', command.boundGoalState);
@@ -658,8 +658,6 @@ export class WorkspaceDetailPage {
     // A workspace started from a folder shows its agent's report here too;
     // on the Map tab its Commander presents it in a balloon on the map and
     // this card takes no room: the Commander's line on the map is the status.
-    // The look's own ticket is told by that report, so the Map's Next action
-    // leaves it out (commanderNarratedTicket).
     this.listenToPage(window, 'ori:refresh-folder-look', () => {
       void this.loadWorkspace();
     });
@@ -675,7 +673,6 @@ export class WorkspaceDetailPage {
           ?.focus?.({ preventScroll: true });
     });
     this.commanderPresenter?.dispose();
-    this.commanderNarratedTicket = '';
     this.folderAgentPhase = undefined;
     this.commanderPresenter = commanderPresenter(workspaceCommanderMap(this.workspaceId), {
       ticketItems: activity => this.commanderTicketItems(activity),
@@ -694,17 +691,12 @@ export class WorkspaceDetailPage {
           ? baseLearningCue(watcher.state(), { answer: learn => watcher.answer(learn) })
           : null;
       },
-      // The same view the Commander speaks from reaches the Next action strip and
-      // the Commander card, and tells the page when its tickets are out of date.
+      // The Commander card and balloon share a view; phase changes refresh tickets.
       onView: entry => this.noteFolderAgentView(entry),
       // The balloon's header and folded line show the face the Commander card
       // draws (the same presentation), not initials.
       face: name => this.commanderFaceMarkup(name),
       hostLine: false,
-      onNarrated: ticketID => {
-        this.commanderNarratedTicket = ticketID;
-        window.workspaceCommand?.refreshNextAction?.(this.workspaceId);
-      },
       // The report is also the Commander's message in its thread (workspace
       // chat sync): while the open drawer shows it, the balloon keeps only its
       // line; off the Map the page shows one line that opens it there.
@@ -788,13 +780,16 @@ export class WorkspaceDetailPage {
   }
 
   // watchLinkedLooks follows the reports for the folders linked to this
-  // workspace (link-folder-look): the buildings, the Commander's card and
-  // balloon, and the Next action strip read them from workspaceCommand.
+  // workspace (link-folder-look): the buildings, Commander card and balloon use them.
   watchLinkedLooks() {
     this.linkedLooks?.stop();
     const id = this.workspaceId;
     let states = new Map();
     this.linkedLooks = watchLinkedLooks(id, {
+      onDownloadsChange: () => {
+        if (!this._destroyed && this.workspaceId === id)
+          window.workspaceCommand?.refreshDownloads?.(id);
+      },
       onChange: views => {
         if (this._destroyed || this.workspaceId !== id) return;
         // A look or run that just ended wrote its own ticket straight to the
@@ -820,6 +815,7 @@ export class WorkspaceDetailPage {
       trigger: trigger || document.activeElement,
       // The Filing step opens Filing's own review for this folder (PRD 24).
       onFiling: (dirId, opener) => window.workspaceCommand?.buildFilingFor?.(dirId, opener),
+      readDownloadsAnswer: this.linkedLooks.downloads?.report,
       onDownloads: (dirId, place) => window.workspaceCommand?.openFilesAtFolder(dirId, place),
       onChange: next => {
         void this.linkedLooks?.refresh();
@@ -834,7 +830,7 @@ export class WorkspaceDetailPage {
 
   // followFolderPlace brings the page to a workspace that just became a linked
   // folder's place: its address (a rename moves it, PRD 13), its folder shape,
-  // and its own report on the Map, the Commander card and Next action.
+  // and its own report on the Map and Commander card.
   followFolderPlace(view) {
     const route = String(view?.route || '');
     if (route.startsWith('/workspaces/') && window.location?.pathname !== route) {
@@ -871,7 +867,7 @@ export class WorkspaceDetailPage {
 
   // noteFolderAgentView hears each view of the folder agent the page already
   // fetched (the Commander's presenter passes it on). It hands the view to the
-  // Next action strip and the Commander card (workspaceCommand), and reloads the
+  // Commander card (workspaceCommand), and reloads the
   // page's tickets when the agent's phase changes: its own tickets are written
   // straight to the workspace, with no event the page listens to, so a page
   // opened during the look kept an "In progress" ticket (and a "Working" card)
@@ -3974,8 +3970,7 @@ export class WorkspaceDetailPage {
     this.tasksLoading = true;
     this.tasksLoadFailed = false;
     this.renderAgentGroups();
-    // Qualify the old recommendation before a retry can suspend on the network.
-    window.workspaceCommand?.refreshNextAction?.(this.workspaceId);
+    window.workspaceCommand?.refreshWorkspaceView?.(this.workspaceId);
 
     try {
       const snapshot = await this.dataLoader.loadTasks({

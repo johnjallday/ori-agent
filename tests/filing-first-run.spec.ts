@@ -216,10 +216,10 @@ test(`a fed ${folderName} folder asks permission once (${entryPoint}, ${theme})`
   if (await closeAssistant.isVisible()) await closeAssistant.click();
   const summary = page.locator('#fileJanitorMount');
   await expect(summary).toBeHidden();
-  await expect(page.locator('#workspaceNextAction')).toHaveText('Review station build');
-  await expect(
-    page.getByText(`Build a Filing station for ${folderName}?`, { exact: true })
-  ).toBeVisible();
+  const offer = page
+    .locator('#workspaceFolderAgentReport')
+    .getByRole('button', { name: 'Build a Filing station', exact: true });
+  await expect(offer).toBeVisible();
   await page.screenshot({ path: join(evidence, '09-single-ask.png'), fullPage: true });
   const mutations: string[] = [];
   page.on('request', req => {
@@ -229,7 +229,7 @@ test(`a fed ${folderName} folder asks permission once (${entryPoint}, ${theme})`
     )
       mutations.push(req.url());
   });
-  await page.locator('#workspaceNextAction').click();
+  await offer.click();
   const console = page.getByRole('dialog', { name: 'Filing', exact: true });
   await expect(console).toBeVisible();
   await expect(console.locator('.fj-console-title')).toHaveText('Filing');
@@ -299,12 +299,11 @@ async function openFilingMap(page: Page, fixture: Awaited<ReturnType<typeof fedF
   await page.goto(`${fixture.view.route}?mode=map`);
   if (await fixture.closeAssistant.isVisible()) await fixture.closeAssistant.click();
   const guidance = page.getByRole('region', { name: 'Next action', exact: true });
-  const invite = guidance.getByRole('button', { name: 'Review folder access', exact: true });
   const station = page.locator('.ws-cmd-opmap [data-cmd-hq-station="file-janitor"]');
   const panel = page.getByRole('dialog', { name: 'Filing', exact: true });
   const access = panel.getByRole('region', { name: 'Review Filing permissions' });
   const allow = access.getByRole('button', { name: `Allow filing in ${folderName}`, exact: true });
-  return { guidance, invite, station, panel, access, allow };
+  return { guidance, station, panel, access, allow };
 }
 
 function deferred<T>() {
@@ -333,36 +332,30 @@ test(`a fed ${folderName} preview hands off on the map (${entryPoint}, ${theme})
   await page.emulateMedia({ reducedMotion: late ? 'reduce' : 'no-preference' });
   await page.setViewportSize({ width: late ? 390 : 1440, height: late ? 844 : 1050 });
   const fixture = await fedFolder(page, request, mapEvidence, 'map-case');
-  const { guidance, invite, station, panel, access, allow } = await openFilingMap(page, fixture);
+  const { guidance, station, panel, access, allow } = await openFilingMap(page, fixture);
   const writes = recordFilingWrites(page, fixture.api);
   const snapshot = (state: string) =>
     page.screenshot({ path: join(mapEvidence, state + '.png'), animations: 'disabled' });
-  await expect(guidance.getByRole('heading')).toHaveText(
-    `Prepare a filing preview for ${folderName}?`
-  );
-  await expect(guidance).toContainText(`A note from ${folderName} Manager`);
+  await expect(guidance).toHaveCount(0);
   await expect(page.locator('html')).toHaveAttribute('data-bs-theme', theme);
-  await expect(guidance.getByRole('button', { name: 'All tickets' })).toHaveCount(0);
   const tickets = page.locator('[data-cmd-view-mode="tickets"]');
   await expect(tickets).toBeVisible();
   // The independent install has no historical folder-hire install receipt;
   // its permission invitation comes from the station's own setup review.
-  await expect(invite).toBeVisible();
   await expect(station).toBeVisible();
-  expect(await guidance.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
   await snapshot('02-map-before');
-  for (const trigger of [invite, station]) {
-    await trigger.focus();
+  {
+    await station.focus();
     await page.keyboard.press('Enter');
     await expect(access.getByRole('heading')).toHaveText(`Allow filing in ${folderName}`);
     await expect(access).toContainText('This changes the folder on disk');
     await expect(access).toContainText('No file contents are opened');
     await expect(access).toContainText('Both require separate approval');
     await expect(access.getByRole('checkbox', { name: /watch new arrivals/i })).not.toBeChecked();
-    await snapshot(`03-access-${trigger === invite ? 'note' : 'station'}`);
+    await snapshot('03-access-station');
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
-    await expect(trigger).toBeFocused();
+    await expect(station).toBeFocused();
     expect((await fixture.status()).settings.root_path || '').toBe('');
     expect(await readdir(fixture.root)).not.toContain('Filed');
     expect(writes).toEqual([]);
@@ -385,14 +378,14 @@ test(`a fed ${folderName} preview hands off on the map (${entryPoint}, ${theme})
   });
   let dismissedUrl = '';
   try {
-    await invite.click();
+    await station.click();
     await allow.click();
     await expect(panel.getByText('Preparing your preview…', { exact: true })).toBeVisible();
     expect(await accepted.promise).toBe(200);
     if (late) {
       await page.keyboard.press('Escape');
       await expect(panel).toBeHidden();
-      await expect(guidance).toContainText('Preparing your preview…');
+      await expect(station).toContainText('Preparing preview');
       await tickets.focus();
       dismissedUrl = page.url();
     }
@@ -476,18 +469,21 @@ for (const scenario of ['empty', 'retry', 'urgent'] as const) {
         }
       });
       expect(updated.ok(), await updated.text()).toBe(true);
-      const { guidance, invite, station } = await openFilingMap(page, fixture);
-      await expect(guidance).toContainText('Review the urgent draft');
-      await expect(invite).toHaveCount(0);
+      const { guidance, station } = await openFilingMap(page, fixture);
+      await expect(guidance).toHaveCount(0);
       await expect(station).toBeVisible();
       await page.screenshot({ path: join(shots, 'urgent.png'), animations: 'disabled' });
-      await guidance.getByRole('button', { name: 'Open ticket', exact: true }).click();
+      await page.locator('[data-cmd-view-mode="tickets"]').click();
+      await page
+        .locator('#hubTicketsList .ticket-card')
+        .filter({ hasText: 'Review the urgent draft' })
+        .click();
       await expect(page.locator('#hubTicketDetailTitle')).toContainText('Review the urgent draft');
       return;
     }
-    const { guidance, invite, station, panel, allow } = await openFilingMap(page, fixture);
+    const { station, panel, allow } = await openFilingMap(page, fixture);
     const writes = recordFilingWrites(page, fixture.api);
-    await invite.click();
+    await station.click();
     if (scenario === 'empty') {
       const now = new Date();
       await Promise.all(fixture.files.map(file => utimes(file, now, now)));
@@ -516,7 +512,7 @@ for (const scenario of ['empty', 'retry', 'urgent'] as const) {
       await expect(panel).toContainText('No eligible files are ready for review');
       await page.keyboard.press('Escape');
       await expect(panel).toBeHidden();
-      await expect(guidance).toContainText('No eligible files for this preview');
+      await expect(station).toContainText(/No eligible files|Nothing to file yet/);
       await expect(station).not.toHaveClass(/is-preview-handoff/);
       const saved = (await (await request.get(`${fixture.api}/setup-review`)).json()).review.result;
       expect(saved.outcome).toBe('no_eligible');
@@ -556,8 +552,8 @@ test('capability-only filing asks for a folder and never prefills access', async
   await expect(gate).toBeVisible();
   await gate.getByRole('button', { name: 'Not now' }).click();
   await expect(gate).toBeHidden();
-  await expect(page.getByText('Choose the folder to file', { exact: true })).toBeVisible();
-  await page.locator('#workspaceNextAction').click();
+  await expect(page.locator('#fileJanitorMount')).toContainText('No folder chosen yet');
+  await page.locator('#fileJanitorCardOpen').click();
   await expect(page.locator('#fileJanitorPath')).toHaveValue('');
   await expect(page.getByLabel('Folder to file', { exact: true })).toBeVisible();
   await page.screenshot({ path: join(evidence, '07-no-attached-folder.png'), fullPage: true });

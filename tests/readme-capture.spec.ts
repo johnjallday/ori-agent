@@ -1541,10 +1541,7 @@ test('captures Workspace Command with agents, task state, note/file context, and
       await expect(scenePage.locator('[data-cmd-ticket-count]')).toHaveText(
         String(ticketPayload().tickets.length)
       );
-      await expect(scenePage.locator('#workspaceNextActionRegion')).toBeVisible();
-      await expect(scenePage.locator('#workspaceNextActionRegion')).not.toContainText(
-        'Checking workspace work'
-      );
+      await expect(scenePage.locator('#workspaceNextActionRegion')).toHaveCount(0);
     }
   );
   await expect(page.locator('.ws-cmd-team')).toBeVisible();

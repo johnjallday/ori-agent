@@ -238,7 +238,6 @@ export function capabilityAccessHTML(c) {
 export function overviewHTML(c) {
   return (
     '<div class="ws-cmd-layout ws-cmd-overview"><main class="ws-cmd-main">' +
-    c.renderWorkFirst() +
     c.firstFolderHTML() +
     c.renderMissionPanel() +
     c.renderFollowUpsHost() +

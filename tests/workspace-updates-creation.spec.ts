@@ -93,10 +93,8 @@ test('Updates creation: attached folder, reviewed setup, quiet Home discovery, e
     fullPage: true
   });
   await page.locator('#personalAssistantClose').click();
-  await page
-    .locator('#workspaceNextActionRegion')
-    .getByRole('button', { name: 'Review files', exact: true })
-    .click();
+  await page.locator('[data-cmd-view-mode="details"]').click();
+  await page.locator('#fileJanitorCardOpen').click();
   await expect(page.locator('#fileJanitorConsoleBody')).toContainText('invoice.pdf');
   expect(operations).toEqual([]);
   const history = await (await request.get(`/api/sessions/${saved.session_id}`)).json();

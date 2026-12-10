@@ -335,7 +335,7 @@ export async function showAssignedFolderLook(page) {
     page.documentsManager?.dispose();
     page.documentsManager = next;
     if (!next && guided?.open) guided.close();
-    if (changed) globalThis.workspaceCommand?.refreshNextAction?.(id);
+    if (changed) globalThis.workspaceCommand?.refreshWorkspaceView?.(id);
     page.commanderPresenter?.retick();
   }
   host.hidden = draft?.workspace_id !== id || !(draft.look_link || draft.look_state);

@@ -2708,19 +2708,6 @@ test('opened from a linked folder’s plot, closing lands on the depot that repl
   assert.equal(doc.activeElement, depot);
 });
 
-test('closing during a recommendation read lands in its region, not the competing card', () => {
-  const doc = setup();
-  renderReview(doc);
-  const opener = doc.register('workspaceNextAction');
-  const region = doc.register('workspaceNextActionRegion');
-  panel.open({ source: 'workspace-next-action', trigger: opener });
-  opener.parent = null;
-  opener._connected = false;
-  doc.byId.delete(opener.id);
-  panel.close();
-  assert.equal(doc.activeElement, region);
-});
-
 test('closing after a view switch never restores focus to the now-hidden Details card', () => {
   const doc = setup();
   doc.body.dataset = { workspaceViewMode: 'details' };
@@ -3126,17 +3113,11 @@ test('the compact card sends consent-required work to Settings', () => {
   assert.equal(panel.activeTab(), 'settings');
 });
 
-test('the never-configured summary hides only when Next action actually shows the setup ask', () => {
+test('Overview keeps Filing setup, revoked access and repair reachable', () => {
   const doc = setup();
   doc.body.dataset = { workspaceViewMode: 'details' };
-  const next = doc.register('workspaceNextActionRegion');
-  next.setAttribute('data-filing-setup-ask', 'true');
   panel.render(setupRequiredStatus);
   const card = doc.getElementById('fileJanitorMount');
-  assert.equal(card.hidden, true);
-  // A ticket outranks setup; the fallback card is now the only setup ask.
-  next.setAttribute('data-filing-setup-ask', 'false');
-  panel._syncSummaryVisibility();
   assert.equal(card.hidden, false);
   panel._setSetupReview(attachedReview());
   panel.render(setupRequiredStatus);
@@ -3145,7 +3126,6 @@ test('the never-configured summary hides only when Next action actually shows th
     card.textContent,
     /Filing is not allowed in Synthetic Inbox yet. Nothing is scanned or moved./
   );
-  next.setAttribute('data-filing-setup-ask', 'true');
   panel.render(statusFixture());
   assert.equal(card.hidden, false, 'after setup the summary stays');
   panel.render({ ...setupRequiredStatus, settings: { access_revoked_at: '2026-11-14T12:00:00Z' } });

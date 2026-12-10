@@ -33,37 +33,6 @@ export function lookAroundPending(workspace, views) {
 }
 
 /**
- * The Next action bar's offer of the oldest folder nobody looked at, or null
- * (PRD 20, 21). The resolver puts it where the bar would otherwise say "No
- * open work", so real work always comes first.
- */
-export function lookAroundNextAction(workspace, views, workspaceId, agentName) {
-  const pending = lookAroundPending(workspace, views);
-  if (!pending.length) return null;
-  const folder = pending[0];
-  const more = pending.length - 1;
-  const agent = String(agentName || '').trim() || 'The manager';
-  return {
-    kind: 'look_around',
-    title: `${folder.name} hasn’t been looked at.`,
-    description: [
-      `${agent} can look around it and suggest what to set up. It reads names only.`,
-      more ? `${more} more folder${more === 1 ? ' hasn’t' : 's haven’t'} been looked at.` : ''
-    ]
-      .filter(Boolean)
-      .join(' '),
-    tone: 'neutral',
-    action: {
-      owner: 'linked_look',
-      kind: 'look_around',
-      id: folder.id,
-      key: `linked-look:look-around:${workspaceId}:${folder.id}`,
-      label: 'Look around'
-    }
-  };
-}
-
-/**
  * Name the folders a hire would look around. Otherwise the button explains
  * the action on its own; no supporting line is needed.
  */

@@ -103,17 +103,14 @@ test('Updates restart: unread, exact seen after a lost response, and saved filin
     await page.goto(`/workspaces/${seen.folder_slug}`);
     await expect(page.locator('#personalAssistantUnread')).toBeVisible();
     await expect(page.locator('#personalAssistantPanel')).toBeHidden();
-    await page
-      .locator('#workspaceNextActionRegion')
-      .getByRole('button', { name: 'Open message', exact: true })
-      .click();
+    await page.locator('#personalAssistantLauncher').click();
     await expect(page.locator('#personalAssistantPanel')).toBeVisible();
     await expect.poll(() => lost).toBeGreaterThan(0);
     await expect.poll(async () => (await updates(request, seen.id)).welcome.unread_count).toBe(0);
     await page.unroute(`**/api/workspaces/${seen.id}/updates/seen`);
     await page.locator('#personalAssistantClose').click();
     await page.reload(); // authoritative reread recovers the lost response
-    await expect(page.locator('#workspaceNextActionRegion')).toBeVisible();
+    await expect(page.locator('#personalAssistantLauncher')).toBeVisible();
     await expect(page.locator('#personalAssistantUnread')).toBeHidden();
     const seenSummary = await updates(request, seen.id);
     expect(seenSummary.welcome.messages[0].seen_at).toBeTruthy();
@@ -252,9 +249,8 @@ test('Updates restart: unread, exact seen after a lost response, and saved filin
     for (const name of ['report.pdf', 'uncertain.qqq'])
       expect(readFileSync(join(before.root, name), 'utf8')).toBe('synthetic restart fixture');
     await page.goto(`/workspaces/${before.unread.folder_slug}`);
-    await expect(page.locator('#workspaceNextActionRegion')).toContainText(
-      '2 files ready for review'
-    );
+    await page.locator('[data-cmd-view-mode="details"]').click();
+    await expect(page.locator('#fileJanitorMount')).toContainText('2 files waiting for review');
     await expect(page.locator('#personalAssistantUnread')).toBeVisible();
     await expect(page.locator('#personalAssistantPanel')).toBeHidden();
     await capture(page, 'after-restart-quiet-unread-and-filing.png');
