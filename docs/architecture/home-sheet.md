@@ -411,9 +411,11 @@ document as `fill_requests`, at most 8, never pruning one that is working.
   (`FillRunner.Glance`, the `home.fill` read in
   [plugin dashboards](../plugin-dashboards.md#filling-in-a-bases-projects)), and
   may ask Ori to show its own question. The page grants, reads and starts nothing.
-- What the Home shows is looked at when it is read: the newest request, how many
-  rows a request made now would fill, and why one would need the owner first. So
-  a `needs_owner` reason goes away when the owner has acted on it.
+- The Home shows the newest request under the **current consent**, how many rows
+  a request made now would fill, and why it would need the owner first. Switching
+  details off clears the values, not the receipts. Switching back on shows what
+  is waiting; it starts no fill. Even if an old request is still canceling, it
+  cannot supply a current result or save values under the new grant.
 - `package_update`: a filler names this Home and its package declares no sheet,
   or an older one. `plugin_update`: the Home has a sheet and no reviewed, enabled
   plugin fills it, or the assistant's role does not list the fill skill. A Home

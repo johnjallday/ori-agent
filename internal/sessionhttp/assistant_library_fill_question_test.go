@@ -204,7 +204,7 @@ func TestLibraryFillQuestion_RangesFollowAFinishedFill(t *testing.T) {
 		if err := json.Unmarshal(state.ProjectLibrary, &doc); err != nil {
 			return err
 		}
-		at := time.Now().UTC().Truncate(time.Second)
+		at := time.Now().UTC() // This receipt was created after the fixture's grant.
 		for i := range doc.Entries {
 			if len(doc.Entries[i].Observations) == 0 {
 				continue

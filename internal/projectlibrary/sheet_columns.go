@@ -7,7 +7,6 @@ import (
 	"errors"
 	"math"
 	"slices"
-	"time"
 
 	"github.com/johnjallday/ori-agent/internal/homesheet"
 	"github.com/johnjallday/ori-agent/internal/homesheet/kept"
@@ -82,15 +81,6 @@ var offeredGrant = fillGrant{names: true}
 // neverAsked says the Home holds no consent, given or switched off.
 func neverAsked(state *workspace.AssistantProgramState) bool {
 	return state.GetSongDetailsConsent().State() == workspace.SongDetailsNone
-}
-
-// consentGivenAt is when the Home's current consent was given (switching the
-// details on again gives a new one), or the zero time when it has none.
-func consentGivenAt(state *workspace.AssistantProgramState) time.Time {
-	if consent := state.GetSongDetailsConsent(); consent != nil {
-		return consent.GrantedAt
-	}
-	return time.Time{}
 }
 
 // writable says the Home takes a new answer from its owner.
@@ -266,11 +256,8 @@ func (r *Roots) saveRowsWith(scope Scope, key string, reads []rowRead, grant fil
 		if err != nil {
 			return nil, err
 		}
-		_, replay, err := r.library.mutateWithHomePolicy(scope, doc.Revision, op,
-			func(state *workspace.AssistantProgramState, _ *workspace.Workspace) bool {
-				live, ok := fillGrantOf(state)
-				return ok && live.covers(grant)
-			}, func(current *Document) (string, error) {
+		_, replay, err := r.library.mutateWithPolicy(scope, doc.Revision, op, grant.activeIn,
+			func(current *Document) (string, error) {
 				wrote := false
 				moved = nil
 				// This closure runs again on a conflict: it cuts copies, never reads.

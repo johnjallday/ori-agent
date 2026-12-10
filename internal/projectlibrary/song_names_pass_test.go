@@ -402,7 +402,7 @@ func TestSongFactsFill_ALibraryTooFullKeepsTheNumbersAndCountsTheNames(t *testin
 		t.Fatalf("setup needs a complete listing: scan %q, discovery %q", scan.Status, observed.PartialReason)
 	}
 	grantNames(t, file, scope)
-	grant := fillGrant{names: true}
+	grant := fixtureGrant(t, r, scope)
 	targets := fixtureRows(t, r, scope, root, []string{homesheet.GroupDetails, homesheet.GroupNames})
 	if len(targets) != 2 {
 		t.Fatalf("targets = %d, want the two REAPER songs", len(targets))

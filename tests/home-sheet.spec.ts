@@ -716,7 +716,7 @@ test("the owner asks the Manager in the Home's chat, and it starts one fill with
   }
   const waiting = await summary();
   expect(waiting.fill.unfilled).toBeGreaterThan(1);
-  expect(waiting.fill.request.id).toBe(before.fill.request.id);
+  expect(waiting.fill.request).toBeUndefined();
 
   const workspace = await json(request, `/api/workspaces/${home}`);
   const manager = (workspace.workspace || workspace).agents[0];
@@ -740,12 +740,12 @@ test("the owner asks the Manager in the Home's chat, and it starts one fill with
   };
   // A question about the songs starts no fill.
   const told = await ask('In one sentence, what is a song in this library?');
-  expect((await summary()).fill.request.id).toBe(before.fill.request.id);
+  expect((await summary()).fill.request).toBeUndefined();
 
   const reply = await ask('Please have the song details filled in for my songs.');
   writeFileSync(join(evidence, 'manager-chat.json'), JSON.stringify({ told, reply }, null, 2));
   await expect
-    .poll(async () => (await summary()).fill.request.state, { timeout: 120000 })
+    .poll(async () => (await summary()).fill.request?.state, { timeout: 120000 })
     .toBe('completed');
   const { fill, digest } = await summary();
   expect(fill.request.id).not.toBe(before.fill.request.id);
