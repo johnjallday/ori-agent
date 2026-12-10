@@ -295,7 +295,13 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 	case 102:
 		return db.migration102DailyBriefWeather(ctx)
 	case 103:
-		_, err := db.ExecContext(ctx, `ALTER TABLE messages ADD COLUMN write_card_json TEXT`)
+		// As with the other message metadata, a partial legacy schema may
+		// have no chat tables to upgrade.
+		exists, err := db.tableExists(ctx, "messages")
+		if err != nil || !exists {
+			return err
+		}
+		_, err = db.ExecContext(ctx, `ALTER TABLE messages ADD COLUMN write_card_json TEXT`)
 		if isDuplicateColumnError(err) {
 			return nil
 		}
