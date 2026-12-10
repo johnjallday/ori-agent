@@ -21,12 +21,16 @@ Priority, highest first:
 
 1. Tickets needing attention.
 2. A folder manager's question, plan, or other decision that needs a person.
-3. Filing repair, setup, or consent.
-4. Files awaiting review.
-5. Running tickets, then an active file scan.
-6. Other actionable tickets, then unknown ticket states.
-7. Confirmed ticket results or filing receipts.
-8. Known manual, paused, watching, or idle state.
+3. The current linked-folder look: the oldest waiting report, otherwise a look or setup in progress. For an eligible waiting Downloads report, show the files that ask first, then a recent undoable review, otherwise the usual report entry. **Read the report** remains available beside the Downloads action while it waits.
+4. Filing repair, setup, or consent.
+5. Files awaiting review.
+6. Running tickets, then an active file scan.
+7. Other actionable tickets, then unknown ticket states.
+8. Confirmed ticket results or filing receipts, then unread messages.
+9. Loading/unavailable sources, Filing's manual, paused or watching state, or a linked folder's **Look around** offer.
+10. In an otherwise idle workspace, a closed Downloads report can still name loose or new files. If none ask, an undoable review less than 24 hours old at the last read can say what moved. Otherwise, **No open work**.
+
+The Downloads sign uses the same count as the band and report, even when a ticket takes the band. **Suggest folders…** opens Files’ list of places without asking the lead; selecting a place starts the review in Files without answering the report. **Undo in Files** navigates to the recorded move, not an undo request. Counts refresh on page entry, an explicit read or a Files move/undo, never on a timer. See [Review selected downloads](testing/split-view-folder-suggestions.md).
 
 Running work stays visible alongside a higher-priority recommendation. Task ties
 use the existing task ordering. Results compare recorded completion times, never
