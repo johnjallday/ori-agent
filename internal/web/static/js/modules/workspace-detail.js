@@ -820,6 +820,7 @@ export class WorkspaceDetailPage {
       trigger: trigger || document.activeElement,
       // The Filing step opens Filing's own review for this folder (PRD 24).
       onFiling: (dirId, opener) => window.workspaceCommand?.buildFilingFor?.(dirId, opener),
+      onDownloads: (dirId, place) => window.workspaceCommand?.openFilesAtFolder(dirId, place),
       onChange: next => {
         void this.linkedLooks?.refresh();
         void this.loadTasks?.();

@@ -115,6 +115,8 @@ type LinkedMoveRecord struct {
 	CreatedFolders  []LinkedMovedEntry `json:"created_folders,omitempty"`
 	Answer          LinkedMoveAnswer   `json:"answer"`
 	UndoClaimedAt   *time.Time         `json:"undo_claimed_at,omitempty"`
+	Review          bool               `json:"download_review,omitempty"` // a root-level review of the person's Downloads
+	reviewedIDs     map[string]string  // collected for one atomic finish, never serialized here
 	UndoCompletedAt *time.Time         `json:"undo_completed_at,omitempty"`
 	Undo            *LinkedUndoAnswer  `json:"undo,omitempty"`
 }
@@ -166,6 +168,7 @@ func itemCount(n int) string {
 type linkedMovesDocument struct {
 	Version int                         `json:"version"`
 	Records map[string]LinkedMoveRecord `json:"records"`
+	Reviews map[string]downloadHistory  `json:"download_reviews,omitempty"`
 }
 
 // LinkedMoveStore keeps the records in one file. Every change is one atomic
@@ -217,6 +220,7 @@ func (s *LinkedMoveStore) save(doc linkedMovesDocument) error {
 				}
 			}
 			delete(doc.Records, oldest)
+			delete(doc.Reviews, oldest)
 		}
 	}
 	data, err := json.Marshal(doc)
@@ -270,8 +274,29 @@ func (s *LinkedMoveStore) Update(ref DirectoryReference, fn func(record LinkedMo
 		return LinkedMoveRecord{}, err
 	}
 	if keep {
+		if !found || next.RootIdentity != current.RootIdentity {
+			delete(doc.Reviews, key)
+		}
+		history := doc.Reviews[key]
+		switch {
+		case next.Review && next.Answer.MoveID != "" && (current.ID != next.ID || current.Answer.MoveID == ""):
+			history.remember(next)
+			if doc.Reviews == nil {
+				doc.Reviews = map[string]downloadHistory{}
+			}
+			doc.Reviews[key] = history
+		case current.Review && current.ID == next.ID && current.UndoClaimedAt == nil && next.UndoClaimedAt != nil && history.Moves > 0:
+			history.Files = slices.DeleteFunc(history.Files, func(f reviewedFile) bool { return f.Move == next.ID })
+			history.Moves--
+			if history.Moves == 0 {
+				delete(doc.Reviews, key)
+			} else {
+				doc.Reviews[key] = history
+			}
+		}
 		doc.Records[key] = next
 	} else {
+		delete(doc.Reviews, key)
 		delete(doc.Records, key)
 	}
 	return next, s.save(doc)
@@ -293,6 +318,7 @@ func (s *LinkedMoveStore) Forget(workspaceID, linkID string) error {
 		return nil
 	}
 	delete(doc.Records, key)
+	delete(doc.Reviews, key)
 	return s.save(doc)
 }
 

@@ -11266,9 +11266,10 @@ export class WorkspaceCommandView {
     building?.focus?.({ preventScroll: true });
   }
 
-  openFilesAtFolder(dirId) {
+  openFilesAtFolder(dirId, suggestIn) {
     this.setCommandViewMode('files');
-    this.filesView?.revealLinked(dirId);
+    if (suggestIn === undefined) this.filesView?.revealLinked(dirId);
+    else void this.filesView?.suggestAskingDownloads(dirId, suggestIn);
   }
 
   openFilesAtFolders() {

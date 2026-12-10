@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/folderlook"
 	"github.com/johnjallday/ori-agent/internal/foldermap"
@@ -296,6 +297,9 @@ func (rec *Record) steps(facts foldermap.Facts, candidates []folderlook.Candidat
 		}
 		return steps
 	}
+	if rec.AsksWhere {
+		steps = slices.DeleteFunc(steps, func(step folderlook.Step) bool { return step.Kind == folderlook.StepFileCurator })
+	}
 	return linkedSteps(rec, facts, steps)
 }
 
@@ -356,6 +360,7 @@ func linkedPlanAllowed(plan Plan) bool {
 func (s *Service) linkedViewOf(ctx context.Context, rec *Record) View {
 	v := View{
 		HomeFirst:   s.musicHomeFirst(rec),
+		AsksWhere:   rec.AsksWhere,
 		WorkspaceID: rec.WorkspaceID, Link: rec.Link, WorkspaceName: rec.WorkspaceName, FolderName: rec.FolderName,
 		AgentName: rec.AgentName, TicketID: rec.TicketID, Brief: rec.Brief, State: rec.State,
 		Progress: rec.Progress, Setup: rec.Setup, Failure: rec.Failure, UpdatedAt: rec.UpdatedAt,
@@ -402,6 +407,26 @@ func (s *Service) linkedViewOf(ctx context.Context, rec *Record) View {
 	if rec.Setup != nil && len(rec.Setup.Selected) > 0 {
 		selected = rec.Setup.Selected
 	}
+	if rec.AsksWhere {
+		v.PolicyNote = "Downloads stays an inbox. Projects are listed for reference only."
+		v.InsideProjects = strings.Join(foldermap.FormatCounts(rec.Facts), ", ")
+		if rec.Setup != nil {
+			// A later look can retain a historical run. Project its receipt, but
+			// never use a retired step (or last look's rules) for a new plan.
+			setup := *rec.Setup
+			setup.Selected = slices.DeleteFunc(slices.Clone(setup.Selected), func(id string) bool { return id == "file-curator" })
+			setup.Lines = slices.DeleteFunc(slices.Clone(setup.Lines), func(line personalassistant.FolderPlanLine) bool {
+				return line.Kind == FolderPlanFilingAdvice || line.Step == "file-curator"
+			})
+			copy := *rec
+			copy.Setup, v.Setup = &setup, &setup
+			rec = &copy
+			selected = setup.Selected
+			if rec.State == StateReported || rec.State == StateKept {
+				selected = nil
+			}
+		}
+	}
 	plan := BuildPlan(*rec, selected)
 	if completed(rec) {
 		v.FilingRecommendationDone = filingAdviceOnly(rec.Setup.Lines)
@@ -440,6 +465,10 @@ func (s *Service) linkedViewOf(ctx context.Context, rec *Record) View {
 		if rec.Setup != nil && rec.Setup.Status == personalassistant.FolderSetupStopped {
 			v.Actions = []string{ActionSetUp, ActionLookFurther}
 		}
+	}
+	if rec.AsksWhere {
+		v.StageLine = ""
+		v.Actions = slices.DeleteFunc(v.Actions, func(a string) bool { return a == ActionKeep })
 	}
 	if rootErr != nil {
 		// The folder is missing or not the one that was linked: the report says

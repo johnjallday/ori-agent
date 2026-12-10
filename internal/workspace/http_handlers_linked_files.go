@@ -74,11 +74,47 @@ func (h *HTTPHandler) linkedFileSource(owner, id string) (DirectoryReference, er
 // ListLinkedFilePage lists only the disclosed directory. Neither this action
 // nor the source summary registers attachments, reads documents or opens apps.
 func (h *HTTPHandler) ListLinkedFilePage(w http.ResponseWriter, r *http.Request) {
+	h.listLinkedPage(w, r, false)
+}
+
+// CanSuggestDownloads is Files' half of the linked report's eligibility. The
+// look independently verifies the physical folder and its Downloads policy.
+func (h *HTTPHandler) CanSuggestDownloads(workspaceID, link string) bool {
+	if h == nil || !h.linkedDesktop || h.openFile == nil || h.linkedMoves == nil || len(h.linkedSelectionKey) == 0 {
+		return false
+	}
+	ref, err := h.linkedFileSource(workspaceID, link)
+	return err == nil && downloadsLink(ref) && h.validMutationFolder(ref.Path)
+}
+
+// ListAskingDownloads reads the same immediate children and signs the same
+// selections as Files. A report read is never a suggestion request.
+func (h *HTTPHandler) ListAskingDownloads(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !localProposalRead(r) || r.URL.RawQuery != "" || !h.linkedDesktop || h.openFile == nil || h.linkedMoves == nil {
+		orihttp.Forbidden(w, "Use Files on the local Mac for this action")
+		return
+	}
+	h.listLinkedPage(w, r, true)
+}
+
+func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, asking bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	source, err := h.linkedFileSource(r.PathValue("workspaceID"), r.PathValue("dirId"))
 	if err != nil {
 		orihttp.NotFound(w, "Linked folder is no longer available")
 		return
+	}
+	if asking {
+		// Only allocate a lock for a real source. Hold it from the listing
+		// through pruning so a concurrent Move or Undo cannot lose an answer.
+		unlock := lockLinkedMoves(source)
+		defer unlock()
+		fresh, err := h.linkedFileSource(source.WorkspaceID, source.ID)
+		if err != nil || fresh != source || !downloadsLink(source) || !h.validMutationFolder(source.Path) || h.ownDownloads == nil || !h.ownDownloads(source.Path) {
+			orihttp.Forbidden(w, "This Downloads link is not available for moves.")
+			return
+		}
 	}
 	listing, err := listContainedPage(source.Path, r.URL.Query().Get("path"))
 	if err != nil {
@@ -88,7 +124,18 @@ func (h *HTTPHandler) ListLinkedFilePage(w http.ResponseWriter, r *http.Request)
 	type listedEntry struct {
 		DirectoryEntry
 		linkedActions
+		Asks        bool   `json:"asks,omitempty"`
 		FolderStamp string `json:"folder_stamp,omitempty"`
+	}
+	var seen map[string]bool
+	var reviewed bool
+	var record LinkedMoveRecord
+	if asking {
+		seen, reviewed, record, err = h.linkedMoves.reviewSnapshot(source, listing)
+		if err != nil {
+			orihttp.ServiceUnavailable(w, "Download review history is unavailable.")
+			return
+		}
 	}
 	entries := make([]listedEntry, 0, len(listing.Entries))
 	local := h.linkedDesktop && h.openFile != nil && linkedOpenLocal(r)
@@ -100,10 +147,16 @@ func (h *HTTPHandler) ListLinkedFilePage(w http.ResponseWriter, r *http.Request)
 		}
 		if local && (entry.Kind == "file" && entry.mode.IsRegular() || entry.Kind == "folder" && entry.folderVerified) {
 			item.linkedActions = h.linkedActions(source, listing.rootIdentity, entry, expires)
+			item.Asks = asking && item.SuggestFolders && item.MoveSelection != "" && !seen[entry.downloadID]
 		}
 		entries = append(entries, item)
 	}
 	result := map[string]any{"entries": entries, "partial": listing.Truncated, "desktop_disabled": platform.DesktopOpenDisabled()}
+	if asking {
+		result["source_name"] = linkLabel(source)
+		result["reviewed"] = reviewed
+		result["last_review"] = h.downloadResult(source, record)
+	}
 	if local && r.URL.Query().Get("path") == "" && listing.rootIdentity != "" && h.typedFolderPaths != nil {
 		result["destination_selection"] = h.destinationSelection(source, listing.rootIdentity, "", listing.rootIdentity, expires)
 	}

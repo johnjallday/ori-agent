@@ -213,6 +213,8 @@ type Deps struct {
 	// anchor, never a purpose-bound reference) to its path and current physical
 	// identity; witness is "" when the folder cannot be identified.
 	LinkedFolder func(owner, workspaceID, link string) (root, witness string, ok bool)
+	// CanSuggestDownloads checks Files' local platform, linked source and move rules.
+	CanSuggestDownloads func(workspaceID, link string) bool
 	// LinkedLinks lists, in link order, the links of the owner's active
 	// ordinary workspace that a hire or the Map's Look around may give a look
 	// (hire-starts-look): plain links LinkedFolder resolves, never a folder

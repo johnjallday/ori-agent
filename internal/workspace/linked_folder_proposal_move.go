@@ -16,7 +16,8 @@ type reviewedDownload struct {
 	Folder suggestedFolder `json:"folder"` // empty name leaves this file alone
 	// stay says why a file with no folder stays, when the proposal knows
 	// better than "as reviewed". Never read from a request.
-	stay string
+	stay       string
+	originalID string // from the server's proposal, never a request field
 }
 type reviewedDownloads struct {
 	RequestID       string             `json:"request_id"`
@@ -131,7 +132,22 @@ func (h *HTTPHandler) applyDownloads(ctx context.Context, ref DirectoryReference
 	}
 	groups := map[suggestedFolder][]linkedMovePlanItem{}
 	var order []suggestedFolder
+	record.Review = parent == "" && h.ownDownloads != nil && h.ownDownloads(ref.Path)
+	if record.Review {
+		record.reviewedIDs = make(map[string]string, len(body.Items))
+	}
 	for _, item := range body.Items {
+		expires, valid := linkedExpiry(item.Selection, time.Now())
+		source, ok := h.checkMoveItem(ref, root, id, item.Path, item.Selection, expires)
+		if record.Review {
+			identity := item.originalID
+			if identity == "" && valid && ok {
+				identity = source.downloadID
+			}
+			if identity != "" {
+				record.reviewedIDs[item.Path] = identity
+			}
+		}
 		if item.Folder.Name == "" {
 			why := item.stay
 			if why == "" {
@@ -140,9 +156,7 @@ func (h *HTTPHandler) applyDownloads(ctx context.Context, ref DirectoryReference
 			stay(item.Path, why)
 			continue
 		}
-		expires, valid := linkedExpiry(item.Selection, time.Now())
-		source, ok := h.checkMoveItem(ref, root, id, item.Path, item.Selection, expires)
-		if !valid || !ok || source.folder {
+		if !valid || !ok || source.folder || (item.originalID != "" && item.originalID != source.downloadID) {
 			stay(item.Path, "The original changed or its selection expired.")
 			continue
 		}

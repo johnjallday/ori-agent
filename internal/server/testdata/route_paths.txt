@@ -463,6 +463,7 @@
 /api/workspaces/x/directories/x
 /api/workspaces/x/directories/x/files
 /api/workspaces/x/directories/x/files/y
+/api/workspaces/x/directories/x/asking-files
 /api/workspaces/x/directories/x/entries
 /api/workspaces/x/directories/x/open
 # a move in Files: one request per confirmation, its review, and its Undo (home-songs-move)

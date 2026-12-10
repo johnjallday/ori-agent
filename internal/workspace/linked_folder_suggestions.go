@@ -51,6 +51,9 @@ type FolderSuggester func(ctx context.Context, workspaceID, lead string, input F
 
 func (h *HTTPHandler) SetFolderSuggester(ask FolderSuggester) { h.folderSuggester = ask }
 
+// SetOwnDownloads identifies the person's Downloads for reviewed-file memory.
+func (h *HTTPHandler) SetOwnDownloads(check func(string) bool) { h.ownDownloads = check }
+
 func downloadsLink(ref DirectoryReference) bool {
 	return strings.EqualFold(ref.Name, "Downloads") || strings.EqualFold(filepath.Base(ref.Path), "Downloads")
 }

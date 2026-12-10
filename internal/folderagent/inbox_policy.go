@@ -125,9 +125,21 @@ func (s *Service) DownloadsReviewRoot(owner, workspaceID string) (string, error)
 // Historical completed receipts and the underlying evidence are never rewritten.
 func (s *Service) effectiveRecord(rec *Record) *Record {
 	if completed(rec) {
+		if rec.Linked() && s.deps.CanSuggestDownloads != nil {
+			identity := s.rootIdentity(rec)
+			if s.asksWhere(rec, identity) {
+				copy := *rec
+				copy.RootPolicy, copy.PolicyBinding, copy.AsksWhere = identity.Policy, identity.Binding, true
+				return &copy
+			}
+		}
 		return rec
 	}
 	return s.effectiveWith(rec, s.rootIdentity(rec))
+}
+
+func (s *Service) asksWhere(rec *Record, identity RootIdentity) bool {
+	return rec.Linked() && identity.Policy == folderlook.RootDownloads && s.deps.CanSuggestDownloads != nil && s.deps.CanSuggestDownloads(rec.WorkspaceID, rec.Link)
 }
 
 // effectiveWith is effectiveRecord's projection of a pending report, for the
@@ -163,6 +175,7 @@ func (s *Service) effectiveWith(rec *Record, identity RootIdentity) *Record {
 		copy.HomeHireCharacters = suggester.HomeHireCharacters(count)
 	}
 	copy.RootPolicy, copy.PolicyBinding = identity.Policy, identity.Binding
+	copy.AsksWhere = s.asksWhere(rec, identity)
 	s.readRuleChoices(&copy)
 	if identity.Policy != folderlook.RootOrdinary {
 		copy.Candidates = folderlook.CandidatesForPolicy(identity.Policy, rec.Facts, folderlook.Readiness{})

@@ -811,12 +811,12 @@ export async function loadWorkspaceContents(
 }
 
 // Detail Files only: this endpoint returns immediate children, never the Home walk.
-export async function loadLinkedPage(parent, { fetchImpl } = {}) {
+export async function loadLinkedPage(parent, { fetchImpl, asking = false } = {}) {
   const {
     workspaceId,
     meta: { dirId, dirName, path }
   } = parent;
-  const base = `/api/workspaces/${enc(workspaceId)}/directories/${enc(dirId)}/entries`;
+  const base = `/api/workspaces/${enc(workspaceId)}/directories/${enc(dirId)}/${asking ? 'asking-files' : 'entries'}`;
   const payload = await getJSON(path ? `${base}?path=${enc(path)}` : base, fetchImpl);
   const rows = (payload.entries || [])
     .map(entry =>
@@ -835,6 +835,7 @@ export async function loadLinkedPage(parent, { fetchImpl } = {}) {
           trashSelection: entry.trash_selection,
           moveSelection: entry.move_selection,
           suggestFolders: entry.suggest_folders,
+          ...(asking ? { asks: entry.asks === true } : {}),
           destinationSelection: entry.destination_selection,
           colorKey: entry.color_key,
           folderStamp: entry.folder_stamp
@@ -851,7 +852,17 @@ export async function loadLinkedPage(parent, { fetchImpl } = {}) {
       kind: 'status',
       label: 'Partial listing — this folder has more entries.'
     });
-  return { rows, destinationSelection: payload.destination_selection };
+  return {
+    rows,
+    destinationSelection: payload.destination_selection,
+    ...(asking
+      ? {
+          sourceName: payload.source_name,
+          reviewed: !!payload.reviewed,
+          lastReview: payload.last_review
+        }
+      : {})
+  };
 }
 
 /** Fetch one section of one workspace and return its capped rows. */

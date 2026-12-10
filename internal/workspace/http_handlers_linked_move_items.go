@@ -113,12 +113,13 @@ type linkedMoveBodyItem struct {
 
 // linkedMovePlanItem is one checked item.
 type linkedMovePlanItem struct {
-	rel     string
-	name    string
-	version SourceVersion
-	folder  bool
-	witness string
-	songs   []LinkedMoveSong
+	rel        string
+	name       string
+	version    SourceVersion
+	downloadID string
+	folder     bool
+	witness    string
+	songs      []LinkedMoveSong
 	// into is the folder this item goes into when a move has several
 	// (home-songs-folders); "" goes into the plan's one target.
 	into string
@@ -422,7 +423,7 @@ func (h *HTTPHandler) checkMoveItem(ref DirectoryReference, root *os.Root, rootI
 	if actions.MoveSelection == "" || !hmac.Equal([]byte(actions.MoveSelection), []byte(selection)) {
 		return linkedMovePlanItem{}, false
 	}
-	return linkedMovePlanItem{rel: rel, name: name, version: version, folder: info.IsDir(), witness: directoryid.Witness(info)}, true
+	return linkedMovePlanItem{rel: rel, name: name, version: version, folder: info.IsDir(), witness: directoryid.Witness(info), downloadID: downloadIdentity(info)}, true
 }
 
 // checkMoveDestination is the destination check a single move makes.
@@ -814,7 +815,7 @@ func (h *HTTPHandler) moveAndRecord(plan *linkedMovePlan, i int, root, into *os.
 // this answer and the Undo line names this move.
 func (h *HTTPHandler) finishMove(plan *linkedMovePlan, record LinkedMoveRecord, answer LinkedMoveAnswer) LinkedMoveAnswer {
 	answer.Message = moveMessage(answer)
-	if answer.Moved > 0 && h.linkedMoves != nil {
+	if (answer.Moved > 0 || record.Review) && h.linkedMoves != nil {
 		record.Answer = answer
 		record.Answer.Undo = record.Line()
 		saved, err := h.linkedMoves.Update(plan.ref, func(LinkedMoveRecord, bool) (LinkedMoveRecord, bool, error) {
