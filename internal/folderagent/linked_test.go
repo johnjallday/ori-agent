@@ -345,7 +345,7 @@ func TestLinked_RecheckRefusesAReplacedFolderOrAChangedLead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if view.Plan == nil || view.Plan.Runnable || slices.Contains(view.Actions, ActionSetUp) || view.PolicyNote == "" {
+	if view.Plan == nil || view.Plan.Runnable || slices.Contains(view.Actions, ActionSetUp) || view.PolicyNote == "" || view.Look != nil {
 		t.Fatalf("changed lead report = %+v", view)
 	}
 	if _, err := l.svc.LookFurtherAt(t.Context(), "me", key, nil, ""); err == nil {
@@ -367,6 +367,10 @@ func TestLinked_MissingFolderSaysSoAndOffersNothing(t *testing.T) {
 	}
 	if view.PolicyNote != folderlook.PolicyLine(folderlook.RootUnresolved) || view.Plan.Runnable || !slices.Equal(view.Actions, []string{ActionKeep}) {
 		t.Fatalf("missing folder report = %+v", view)
+	}
+	// No look is offered, whatever its job would be: it would be refused.
+	if view.Look != nil {
+		t.Fatalf("missing folder look = %+v", view.Look)
 	}
 	if _, err := l.svc.SetUpAt(t.Context(), "me", key, SetUpRequest{PlanDigest: view.Plan.Digest}); err == nil {
 		t.Fatal("set up a missing folder")

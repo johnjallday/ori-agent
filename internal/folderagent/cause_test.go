@@ -19,23 +19,23 @@ func TestTurn_EachResolveFailureNamesItsCause(t *testing.T) {
 		name:     "no model chosen",
 		err:      &folderlook.ModelError{Cause: folderlook.Cause{Kind: folderlook.CauseNoModel}},
 		reason:   SkipNoModel,
-		sentence: "Ori Music Demo Manager could not look itself: No model is set for Ori Music Demo Manager. Fix it and press Look further. This is what Ori found.",
+		sentence: "Ori Music Demo Manager could not look itself: No model is set for Ori Music Demo Manager. Fix it, then ask Ori Music Demo Manager to look. This is what Ori found.",
 	}, {
 		name:     "the plain no-model error",
 		err:      folderlook.ErrNoModel,
 		reason:   SkipNoModel,
-		sentence: "Ori Music Demo Manager could not look itself: No model is set for Ori Music Demo Manager. Fix it and press Look further. This is what Ori found.",
+		sentence: "Ori Music Demo Manager could not look itself: No model is set for Ori Music Demo Manager. Fix it, then ask Ori Music Demo Manager to look. This is what Ori found.",
 	}, {
 		name: "no API key",
 		err: &folderlook.ModelError{Cause: folderlook.Cause{Kind: folderlook.CauseNotConfigured, Provider: "Anthropic", Model: "claude-sonnet-5-5"},
 			Err: errors.New("anthropic: no api key")},
 		reason:   SkipProviderUnavailable,
-		sentence: "Ori Music Demo Manager could not look itself: No API key is set for Anthropic. Fix it and press Look further. This is what Ori found.",
+		sentence: "Ori Music Demo Manager could not look itself: No API key is set for Anthropic. Fix it, then ask Ori Music Demo Manager to look. This is what Ori found.",
 	}, {
 		name:     "a CLI provider that is not signed in",
 		err:      &folderlook.ModelError{Cause: folderlook.Cause{Kind: folderlook.CauseNotSignedIn, Provider: "Codex", Model: "gpt-6.1-sol"}},
 		reason:   SkipProviderUnavailable,
-		sentence: "Ori Music Demo Manager could not look itself: Codex is not signed in. Fix it and press Look further. This is what Ori found.",
+		sentence: "Ori Music Demo Manager could not look itself: Codex is not signed in. Fix it, then ask Ori Music Demo Manager to look. This is what Ori found.",
 	}, {
 		name:     "a model that cannot call tools",
 		err:      &folderlook.ModelError{Cause: folderlook.Cause{Kind: folderlook.CauseNoTools, Provider: "Ollama", Model: "tiny"}},

@@ -938,6 +938,12 @@ const reported = (overrides = {}) => ({
     'No model is set up, so Ori Music Demo Manager could not look itself. This is what Ori found.',
   tools_sentence: 'Search for more tools needs a model',
   actions: ['set_up', 'keep', 'look_further'],
+  // The lead could not look itself: the server names the look for that job.
+  look_offer: {
+    case: 'ask_lead',
+    label: 'Ask Ori Music Demo Manager to look',
+    line: 'Ori Music Demo Manager has not looked at this folder itself yet.'
+  },
   plan: {
     digest: 'd1',
     runnable: false,
@@ -2611,7 +2617,7 @@ test('the report lists required tools first, labels search hits and greys what i
   );
   assert.deepEqual(
     card.querySelectorAll('button').map(b => b.textContent),
-    ['Keep the folder as it is', 'Look further']
+    ['Keep the folder as it is', 'Ask Ori Music Demo Manager to look']
   );
 });
 
@@ -2635,7 +2641,7 @@ test('a runnable plan shows its lines and Set it up first', () => {
   );
   assert.deepEqual(
     view.actions.map(a => a.label),
-    ['Set it up', 'Keep the folder as it is', 'Look further']
+    ['Set it up', 'Keep the folder as it is', 'Ask Ori Music Demo Manager to look']
   );
   const card = renderFolderAgentReport(view, stubDocument());
   assert.deepEqual(
@@ -3662,7 +3668,9 @@ test('the one question offers folder chips and a one-line answer, both looking f
       ask_folders: [
         { name: 'Clients', ref: 'Boxes/Clients' },
         { name: 'Archive', ref: 'Boxes/Archive' }
-      ]
+      ],
+      // The lead asked: its folders and answer line send; no look button.
+      look_offer: { case: 'question' }
     })
   );
   const calls = [];
@@ -3670,6 +3678,11 @@ test('the one question offers folder chips and a one-line answer, both looking f
     onAction: (action, _button, extra) => calls.push([action, extra])
   });
   assert.equal(text(card, '.folder-agent-card__question-text'), 'Which box should I open first?');
+  assert.equal(
+    card.querySelectorAll('button').filter(b => b.dataset.folderAgentAction === 'look_further')
+      .length,
+    0
+  );
   const chips = card.querySelectorAll('button').filter(b => b.dataset.folderAgentChip);
   assert.deepEqual(
     chips.map(c => c.textContent),
@@ -3690,6 +3703,57 @@ test('the one question offers folder chips and a one-line answer, both looking f
   assert.ok(!JSON.stringify(card.all().map(n => n.textContent)).includes('Boxes/'));
 });
 
+// look-further-with-a-job: the look's button is the server's, named for its
+// job, and a report with no job for a look draws none.
+test('a report offers a look only where it has a job, under the server’s name for it', () => {
+  const buttons = card =>
+    card
+      .querySelectorAll('button')
+      .filter(b => b.dataset.folderAgentAction === 'look_further')
+      .map(b => [b.textContent, b.className.includes('btn-primary')]);
+  // Folders left unopened: the report names them, the button counts them, and
+  // a large folder (never opened) is named apart.
+  const folders = folderAgentReportView(
+    reported({
+      model_sentence: '',
+      next_folders: ['ori-rc', 'Filed', 'Klim'],
+      large_folders: ['Stems'],
+      look_offer: {
+        case: 'folders',
+        label: 'Look in these 3 folders',
+        line: 'Not opened yet: ori-rc, Filed, Klim.',
+        folders: 3
+      }
+    })
+  );
+  const foldersCard = renderFolderAgentReport(folders, stubDocument());
+  assert.deepEqual(
+    foldersCard.querySelectorAll('.folder-agent-card__next').map(n => n.textContent),
+    ['Not opened yet: ori-rc, Filed, Klim', 'Too large to open: Stems']
+  );
+  assert.deepEqual(buttons(foldersCard), [['Look in these 3 folders', false]]);
+  // A look that failed: Try again, the card's one primary button.
+  const failed = folderAgentReportView({
+    workspace_id: 'ws-1',
+    folder_name: 'Downloads',
+    agent_name: 'Downloads Manager',
+    state: 'failed',
+    failure: 'Ori could not list this folder.',
+    actions: ['look_further'],
+    look_offer: { case: 'retry', label: 'Try again' }
+  });
+  const failedCard = renderFolderAgentReport(failed, stubDocument());
+  assert.deepEqual(buttons(failedCard), [['Try again', true]]);
+  assert.equal(failedCard.querySelectorAll('.btn-primary').length, 1);
+  // Nothing left to look at: no look button, not even a nameless one.
+  const done = folderAgentReportView(
+    reported({ model_sentence: '', actions: ['set_up', 'keep'], look_offer: null })
+  );
+  const doneCard = renderFolderAgentReport(done, stubDocument());
+  assert.deepEqual(buttons(doneCard), []);
+  assert.ok(!doneCard.all().some(node => /Look further/.test(node.textContent || '')));
+});
+
 test('after Set it up the receipt offers Start this for the first ticket', () => {
   const view = folderAgentReportView(
     reported({
@@ -3701,7 +3765,7 @@ test('after Set it up the receipt offers Start this for the first ticket', () =>
   );
   assert.deepEqual(
     view.actions.map(a => a.label),
-    ['Start this', 'Look further']
+    ['Start this', 'Ask Ori Music Demo Manager to look']
   );
   const card = renderFolderAgentReport(view, stubDocument());
   assert.equal(
@@ -4430,12 +4494,19 @@ test('the button names plugin installation once, without recounting: Set it up a
   assert.equal(folderAgentSetUpLabel(null), 'Set it up');
   assert.equal(folderAgentSetUpLabel({ installs: [{}] }), 'Install plugins & set up');
   assert.equal(folderAgentSetUpLabel({ installs: [{}, {}] }), 'Install plugins & set up');
+  // The lead looked and opened everything: the report offers no look.
   const view = folderAgentReportView(
-    reported({ model_sentence: '', tools_sentence: '', plan: installPlan(['reaper-tools']) })
+    reported({
+      model_sentence: '',
+      tools_sentence: '',
+      actions: ['set_up', 'keep'],
+      look_offer: null,
+      plan: installPlan(['reaper-tools'])
+    })
   );
   assert.deepEqual(
     view.actions.map(a => a.label),
-    ['Install plugins & set up', 'Keep the folder as it is', 'Look further']
+    ['Install plugins & set up', 'Keep the folder as it is']
   );
   const nothingToInstall = folderAgentReportView(
     reported({

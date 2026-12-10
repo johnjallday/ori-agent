@@ -76,7 +76,7 @@ func TestHandOff_HireAndBuildCarriesTheLookOverAndNarrowsTheLink(t *testing.T) {
 		t.Fatalf("seeded record = %+v", own)
 	}
 	if view.LookedIn != "This is what Ori found when Studio Manager looked in Studio." || view.ModelSentence != "" ||
-		view.Plan == nil || view.Plan.DefaultReason != "This is Ori's default plan. Look further asks Ori Music Demo Manager for its own." {
+		view.Plan == nil || view.Plan.DefaultReason != "This is Ori's default plan. Ask Ori Music Demo Manager to look, and it makes its own." {
 		t.Fatalf("seeded view: looked %q model %q reason %q", view.LookedIn, view.ModelSentence, view.Plan.DefaultReason)
 	}
 	if strings.Contains(view.ModelSentence+view.LookedIn, "Ori Music Demo Manager looked") {

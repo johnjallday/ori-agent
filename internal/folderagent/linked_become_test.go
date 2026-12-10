@@ -299,7 +299,7 @@ func TestBecome_PressMakesTheReportTheWorkspacesOwnWithNoSecondLook(t *testing.T
 	}) {
 		t.Fatalf("fed steps = %+v", view.Plan.Steps)
 	}
-	if view.Plan.Source != PlanByOri || view.Plan.DefaultReason != "This is Ori's default plan. Look further asks Studio Manager for its own." {
+	if view.Plan.Source != PlanByOri || view.Plan.DefaultReason != "This is Ori's default plan. Ask Studio Manager to look, and it makes its own." {
 		t.Fatalf("source %q reason %q", view.Plan.Source, view.Plan.DefaultReason)
 	}
 	// No second walk, ticket, turn or pin.
@@ -608,7 +608,7 @@ func TestBecome_TheReportCarriesThePlanThatFollows(t *testing.T) {
 	if !strings.Contains(lines, "Places Ori Music Demo inside your Music Production Base") || strings.Contains(lines, "Studio") {
 		t.Fatalf("lines after = %s", lines)
 	}
-	if after.DefaultReason != "This is Ori's default plan. Look further asks Ori Music Demo Manager for its own." {
+	if after.DefaultReason != "This is Ori's default plan. Ask Ori Music Demo Manager to look, and it makes its own." {
 		t.Fatalf("reason after = %q", after.DefaultReason)
 	}
 	// Nothing was written to show it.

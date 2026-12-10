@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"path"
 	"slices"
 	"sort"
 	"strings"
@@ -66,11 +65,22 @@ type View struct {
 	Stage              foldermap.Stage        `json:"stage,omitempty"`
 	Candidates         []folderlook.Candidate `json:"candidates,omitempty"`
 	NextFolders        []string               `json:"next_folders,omitempty"`
-	ModelSentence      string                 `json:"model_sentence,omitempty"`
-	ToolsSentence      string                 `json:"tools_sentence,omitempty"`
-	Actions            []string               `json:"actions,omitempty"`
-	Plan               *PlanView              `json:"plan,omitempty"`
-	Setup              *Setup                 `json:"setup,omitempty"`
+	// LargeFolders are folders too large for any look to open, named apart
+	// from NextFolders so the report never says a press will open them.
+	LargeFolders  []string `json:"large_folders,omitempty"`
+	ModelSentence string   `json:"model_sentence,omitempty"`
+	// Look is the look the report offers and its button's name; nil when it
+	// offers none (look-further-with-a-job). ActionLookFurther is among
+	// Actions exactly when it is set.
+	Look *LookOffer `json:"look_offer,omitempty"`
+	// LookedAt is when Ori last walked the folder for this report (the map's
+	// own stamp, carried with a report carried over); zero when unknown, and on
+	// a look in progress, a failed look and a place receipt.
+	LookedAt      time.Time `json:"looked_at,omitzero"`
+	ToolsSentence string    `json:"tools_sentence,omitempty"`
+	Actions       []string  `json:"actions,omitempty"`
+	Plan          *PlanView `json:"plan,omitempty"`
+	Setup         *Setup    `json:"setup,omitempty"`
 	// FilingRecommendationDone describes a completed recommendation, not an install.
 	FilingRecommendationDone bool `json:"filing_recommendation_done,omitempty"`
 	// FilingPermissionRequired is live display state, never persisted or hashed.
@@ -311,12 +321,14 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 		v.ProgressLine = ProgressLine(rec.Progress)
 		return v
 	case StateFailed:
+		v.Look = lookOffer(rec)
 		v.Actions = []string{ActionLookFurther}
 		return v
 	}
 	if rec.Map == nil {
 		return v
 	}
+	v.LookedAt = lookedAt(rec)
 	v.FactsLine = foldermap.FactsLine(rec.Facts)
 	v.Stage = rec.Stage
 	v.StageLine = folderlook.DefaultLine(rec.steps(rec.Facts, rec.Candidates))
@@ -344,6 +356,7 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 	}
 	v.Candidates = rec.Candidates
 	v.NextFolders = nextFolders(rec.Facts)
+	v.LargeFolders = largeFolders(rec.Facts)
 	v.ModelSentence = modelSentence(rec)
 	if v.LookedIn = lookedIn(rec); v.LookedIn != "" {
 		// The look was another workspace's lead's: no sentence here says this
@@ -411,19 +424,19 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 	}
 	switch rec.State {
 	case StateReported:
-		v.Actions = []string{ActionSetUp, ActionKeep, ActionLookFurther}
+		v.Actions = []string{ActionSetUp, ActionKeep}
 		if withdrawn {
-			v.Actions = []string{ActionKeep, ActionLookFurther}
+			v.Actions = []string{ActionKeep}
 		}
 	case StateKept:
-		v.Actions = []string{ActionSetUp, ActionLookFurther}
+		v.Actions = []string{ActionSetUp}
 		if withdrawn {
-			v.Actions = []string{ActionLookFurther}
+			v.Actions = nil
 		}
 	case StateSetUp:
-		v.Actions = []string{ActionLookFurther}
+		v.Actions = nil
 		if rec.Setup != nil && rec.Setup.Status == personalassistant.FolderSetupStopped {
-			v.Actions = []string{ActionSetUp, ActionLookFurther}
+			v.Actions = []string{ActionSetUp}
 		}
 		if rec.NextTicketID != "" && rec.Sections != nil {
 			v.NextTicket = &NextTicketView{ID: rec.NextTicketID, Title: rec.Sections.Next, Started: rec.NextStarted}
@@ -432,7 +445,37 @@ func (s *Service) viewOf(ctx context.Context, rec *Record) View {
 			}
 		}
 	}
+	offerLook(&v, rec)
 	return v
+}
+
+// offerLook adds the look a finished report offers to its view: the offer and,
+// with it, ActionLookFurther, last among the actions as before. A report in
+// none of the cases offers no look, so the action goes too.
+func offerLook(v *View, rec *Record) {
+	switch rec.State {
+	case StateReported, StateKept, StateSetUp:
+	default:
+		return
+	}
+	if v.Look = lookOffer(rec); v.Look != nil {
+		v.Actions = append(v.Actions, ActionLookFurther)
+	}
+}
+
+// lookedAt is when Ori last walked the folder for a finished report: the
+// walk's own stamp on its map, which every look renews and which a report
+// carried over keeps. Not the record's UpdatedAt (Keep, an answer or an edit
+// moves it) nor the turn's finish (a restart sets it). Zero when unknown.
+func lookedAt(rec *Record) time.Time {
+	if rec.Map == nil {
+		return time.Time{}
+	}
+	switch rec.State {
+	case StateReported, StateKept, StateSetUp:
+		return rec.Map.Updated
+	}
+	return time.Time{}
 }
 
 // leftOutSections are the agent's parts the report shows, in order.
@@ -500,11 +543,14 @@ func modelSentence(rec *Record) string {
 	if agent == "" {
 		agent = "The agent"
 	}
-	// The host's cause sentence names the provider and model (PRD FR22).
+	// The host's cause sentence names the provider and model (PRD FR22). It
+	// names the button the card shows for this report, and none when it shows
+	// none (look-further-with-a-job).
 	if cause := rec.Turn.Cause; cause != "" && rec.Turn.Reason != SkipInterrupted {
 		sentence := agent + " could not look itself: " + cause
-		if rec.Turn.CauseFixable {
-			sentence += " Fix it and press Look further."
+		if label := lookLabel(rec); rec.Turn.CauseFixable && label != "" {
+			// "Fix it, then ask <Lead> to look."
+			sentence += " Fix it, then " + lowerFirst(label) + "."
 		}
 		return sentence + " This is what Ori found."
 	}
@@ -517,24 +563,6 @@ func modelSentence(rec *Record) string {
 		return agent + " was interrupted before it could look itself. This is what Ori found."
 	}
 	return agent + " could not look itself. This is what Ori found."
-}
-
-// nextFolders are the unopened and large folders' names, at most five.
-func nextFolders(f foldermap.Facts) []string {
-	var out []string
-	seen := make(map[string]bool)
-	for _, rel := range append(append([]string(nil), f.Unopened...), f.Large...) {
-		name := path.Base(rel)
-		if seen[name] {
-			continue
-		}
-		seen[name] = true
-		out = append(out, name)
-		if len(out) == MaxNextFolders {
-			break
-		}
-	}
-	return out
 }
 
 // StageLine says what Set it up would do by default, in the host's words
@@ -866,8 +894,12 @@ func BuildPlan(rec Record, selected []string) Plan {
 		}
 		if rec.CarriedOver {
 			// The first look's report, carried over: nobody waits for a model
-			// unless they ask (linked-folder-becomes-place PRD 17, 29).
-			plan.DefaultReason = "This is Ori's default plan. Look further asks " + rec.AgentName + " for its own."
+			// unless they ask (linked-folder-becomes-place PRD 17, 29). The
+			// sentence names the button the card shows, or none.
+			plan.DefaultReason = "This is Ori's default plan."
+			if offer := lookOffer(&rec); offer != nil && offer.Case == LookAskLead {
+				plan.DefaultReason += " " + offer.Label + ", and it makes its own."
+			}
 		}
 	}
 	order := base
@@ -1089,7 +1121,9 @@ func BuildPlan(rec Record, selected []string) Plan {
 	}
 	if plan.branchStale {
 		plan.Runnable = false
-		plan.Unavailable = "The reviewed folders changed. Look again before setup."
+		// A selection made on an older look's folders: the remedy is the report
+		// as it is now, not another look (look-further-with-a-job).
+		plan.Unavailable = "The reviewed folders changed. Reopen the report and review them again before setup."
 	}
 	plan.Assurance = folderAssurance(rec, plan.Candidates) + "."
 	plan.Lines = append(plan.Lines, personalassistant.FolderPlanLine{Kind: personalassistant.FolderPlanFolder,

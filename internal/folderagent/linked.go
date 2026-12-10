@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/folderlook"
 	"github.com/johnjallday/ori-agent/internal/foldermap"
@@ -379,6 +380,7 @@ func (s *Service) linkedViewOf(ctx context.Context, rec *Record) View {
 		return v
 	case StateFailed:
 		if rootErr == nil {
+			v.Look = lookOffer(rec)
 			v.Actions = []string{ActionLookFurther}
 		}
 		return v
@@ -386,6 +388,7 @@ func (s *Service) linkedViewOf(ctx context.Context, rec *Record) View {
 	if rec.Map == nil {
 		return v
 	}
+	v.LookedAt = lookedAt(rec)
 	v.FactsLine = foldermap.FactsLine(rec.Facts)
 	v.Stage = linkedStage(rec.Stage)
 	v.StageLine = folderlook.DefaultLine(rec.steps(rec.Facts, rec.Candidates))
@@ -398,6 +401,7 @@ func (s *Service) linkedViewOf(ctx context.Context, rec *Record) View {
 	}
 	v.Candidates = rec.Candidates
 	v.NextFolders = nextFolders(rec.Facts)
+	v.LargeFolders = largeFolders(rec.Facts)
 	v.ModelSentence = modelSentence(rec)
 	sectionsInto(&v, rec)
 	if rec.RootPolicy == folderlook.RootOrdinary && (rec.Turn == nil || rec.Turn.Status != TurnFinished) {
@@ -441,6 +445,8 @@ func (s *Service) linkedViewOf(ctx context.Context, rec *Record) View {
 			plan.Words, plan.WordsRaw = "", ""
 			v.Plan = planViewOf(plan)
 			v.StageLine = rec.FolderName + " has a workspace of its own."
+			// A receipt, not a report: it says no look's time.
+			v.LookedAt = time.Time{}
 			return v
 		}
 	}
@@ -457,23 +463,26 @@ func (s *Service) linkedViewOf(ctx context.Context, rec *Record) View {
 	}
 	switch rec.State {
 	case StateReported:
-		v.Actions = []string{ActionSetUp, ActionKeep, ActionLookFurther}
+		v.Actions = []string{ActionSetUp, ActionKeep}
 	case StateKept:
-		v.Actions = []string{ActionSetUp, ActionLookFurther}
+		v.Actions = []string{ActionSetUp}
 	case StateSetUp:
-		v.Actions = []string{ActionLookFurther}
+		v.Actions = nil
 		if rec.Setup != nil && rec.Setup.Status == personalassistant.FolderSetupStopped {
-			v.Actions = []string{ActionSetUp, ActionLookFurther}
+			v.Actions = []string{ActionSetUp}
 		}
 	}
+	offerLook(&v, rec)
 	if rec.AsksWhere {
 		v.StageLine = ""
 		v.Actions = slices.DeleteFunc(v.Actions, func(a string) bool { return a == ActionKeep })
 	}
 	if rootErr != nil {
 		// The folder is missing or not the one that was linked: the report says
-		// so (its policy note) and offers nothing to set up (PRD 13).
+		// so (its policy note) and offers nothing to set up (PRD 13), and no
+		// look, which would be refused.
 		v.Actions = slices.DeleteFunc(v.Actions, func(a string) bool { return a != ActionKeep })
+		v.Look = nil
 	}
 	return v
 }

@@ -61,18 +61,23 @@ export function chatReading(learning) {
 
 // chatTicketOf is what the ticket card would hold, or null when it would be
 // empty: the host's first ticket (started or not) and the actions the host
-// allows. Look further alone still makes a card; an absent title never does.
+// allows. A look alone still makes a card, but only where the report offers
+// one with a job, under the host's name for it (look-further-with-a-job); an
+// absent title never does.
 function chatTicketOf(view) {
   const allowed = id => view.actions.some(action => action.id === id);
   const ticket = view.nextTicket;
   const start = allowed('start_next');
-  const further = allowed('look_further');
-  if (!ticket?.title && !further) return null;
+  const look = allowed('look_further') && view.lookOffer?.label ? view.lookOffer : null;
+  if (!ticket?.title && !look) return null;
   return {
     title: ticket?.title || '',
     started: ticket?.started === true,
     start: start && ticket?.started !== true,
-    further
+    further: Boolean(look),
+    // The look's button and the line that says its job.
+    furtherLabel: look?.label || '',
+    furtherLine: look?.line || ''
   };
 }
 
@@ -84,7 +89,8 @@ function chatTicketOf(view) {
 //   question           the song question only (a stopped reading's reason rides in it);
 //                      neither the goal nor the ticket is shown while it is pending
 //   otherwise          the result or the notice that applies, then the next decision:
-//                      the goal when the host offers one, else the ticket, else Look further
+//                      the goal when the host offers one, else the ticket, else the
+//                      look, when the report offers one with a job
 //
 // A reading that stopped, or an update-only offer, is informational: it never
 // blocks an independently available goal or ticket. When one is available the

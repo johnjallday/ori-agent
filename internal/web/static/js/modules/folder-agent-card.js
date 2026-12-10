@@ -1,6 +1,6 @@
 // Hire an agent for <folder>: the one card every folder entry shows, the
 // receipt after Start, and the folder agent's report with Set it up, Keep the
-// folder as it is and Look further. The server holds the folder; nothing here
+// folder as it is and, where it has a job, a look. The server holds the folder; nothing here
 // sends a path. Words come from the server's view (facts line, stage line,
 // tools); this module only lays them out.
 
@@ -38,11 +38,14 @@ const SYSTEM_MODEL_SETTINGS = '/settings#system-model';
 export const FOLDER_AGENT_LOOK_KIND = 'folder_agent_look';
 export const FOLDER_AGENT_REPORT_KIND = 'folder_agent_report';
 
+// The look's button has no fixed name: the server names it for its job
+// (view.look_offer.label: "Try again", "Ask <Lead> to look", "Look in these 3
+// folders"), and a report with no job for a look draws none
+// (look-further-with-a-job). Its action key stays look_further.
 const ACTION_LABELS = {
   start_next: 'Start this',
   set_up: 'Set it up',
-  keep: 'Keep the folder as it is',
-  look_further: 'Look further'
+  keep: 'Keep the folder as it is'
 };
 
 const ACTION_PATHS = {
@@ -158,6 +161,18 @@ export function folderAgentActionLabel(id) {
   return ACTION_LABELS[id] || '';
 }
 
+// lookOfferOf is the server's look offer (view.look_offer), or null when the report
+// offers none. Every word is the server's.
+function lookOfferOf(look) {
+  if (!look || typeof look !== 'object' || !look.case) return null;
+  return {
+    case: String(look.case),
+    label: String(look.label || ''),
+    line: String(look.line || ''),
+    folders: Math.max(0, Number(look.folders) || 0)
+  };
+}
+
 // folderRecordBase is where one report lives: the workspace's own, or a linked
 // folder's under /links/<link> (link-folder-look).
 function folderRecordBase(workspaceID, link = '') {
@@ -263,6 +278,14 @@ export function folderAgentReportView(view) {
     toolsSentence: String(view.tools_sentence || ''),
     modelSentence: String(view.model_sentence || ''),
     nextFolders: Array.isArray(view.next_folders) ? view.next_folders.map(String) : [],
+    // Folders no look opens: never among the ones a press would open.
+    largeFolders: Array.isArray(view.large_folders) ? view.large_folders.map(String) : [],
+    // The look the report offers: its case, the button's name ('' when the
+    // question's folders and answer line, or "Tell <Lead> what it is", send
+    // instead), and the job in one line for the drawer. null when none.
+    lookOffer: lookOfferOf(view.look_offer),
+    // A look can be sent from this card, by a button or a reply.
+    lookSends: Array.isArray(view.actions) && view.actions.includes('look_further'),
     failure: String(view.failure || ''),
     // The ticket that keeps the group and Home steps from starting, said before
     // the press (linked-folder-becomes-place PRD 18).
@@ -392,8 +415,11 @@ export function folderAgentReportView(view) {
     toolView
   );
   out.actions = (Array.isArray(view.actions) ? view.actions : [])
-    .filter(id => ACTION_LABELS[id])
-    .map(id => ({ id, label: ACTION_LABELS[id] }));
+    .map(id => ({
+      id,
+      label: id === 'look_further' ? out.lookOffer?.label || '' : ACTION_LABELS[id]
+    }))
+    .filter(action => action.label);
   if (view.plan) {
     out.plan = planView(view.plan);
     // Set it up waits for a plan that can run; the card says why it cannot.
@@ -3968,7 +3994,8 @@ export function renderFolderAgentReport(
       if (hint) onAction?.('look_further', again, { hint });
     });
     row.append(field, again);
-    if (view.actions.some(action => action.id === 'look_further')) card.append(row);
+    // The reply sends a look; the report has no look button in this case.
+    if (view.lookSends) card.append(row);
     if (view.actions.some(action => action.id === 'keep')) {
       const actions = el(doc, 'div', 'folder-agent-card__actions');
       const keep = el(
@@ -4213,11 +4240,20 @@ export function renderFolderAgentReport(
       el(doc, 'p', 'folder-agent-card__next', `Not opened yet: ${view.nextFolders.join(', ')}`)
     );
   }
+  // A large folder is never opened by a look, so it is named apart from the
+  // folders a press would open.
+  if (view.largeFolders.length) {
+    card.append(
+      el(doc, 'p', 'folder-agent-card__next', `Too large to open: ${view.largeFolders.join(', ')}`)
+    );
+  }
   // The report card shows the steps and its actions only: the goal is offered
   // once the place exists (goalOffer, below the receipt) and the first ticket
   // appears in the receipt once it was added (folder-setup-ends-in-home FR14).
   // The one question, above the actions: pick a folder or answer in a line.
-  if (view.question && view.actions.some(action => action.id === 'look_further')) {
+  // Its folders and answer line send the reply; the report draws no look
+  // button beside them (look-further-with-a-job).
+  if (view.question && view.lookSends) {
     const ask = el(doc, 'section', 'folder-agent-card__question');
     ask.append(el(doc, 'p', 'folder-agent-card__question-text', view.question));
     if (view.askFolders.length) {
@@ -4278,16 +4314,16 @@ export function renderFolderAgentReport(
     card.append(el(doc, 'p', 'folder-agent-card__degraded', view.ticketOpen));
   if (view.actions.length) {
     const actions = el(doc, 'div', 'folder-agent-card__actions');
-    view.actions.forEach((action, index) => {
+    view.actions.forEach(action => {
       if (downloadsReview && !view.stationHire && !view.setup && action.id === 'set_up') return;
       const button = el(
         doc,
         'button',
-        // Only Set it up (or Look further on a look that failed) is primary:
+        // Only Set it up (or Try again on a look that failed) is primary:
         // putting a report aside is never the suggested answer.
         action.id === 'set_up' ||
           action.id === 'start_next' ||
-          (view.state === 'failed' && index === 0)
+          (action.id === 'look_further' && view.lookOffer?.case === 'retry')
           ? 'btn btn-primary btn-sm'
           : 'btn btn-sm folder-agent-card__secondary',
         action.label
@@ -4556,7 +4592,7 @@ function chatTicketCard(doc, step, onAction) {
     if (ticket.start)
       row.append(chatButton(doc, 'start_next', 'Start this ticket', true, onAction));
     if (ticket.further)
-      row.append(chatButton(doc, 'look_further', 'Look further', false, onAction));
+      row.append(chatButton(doc, 'look_further', ticket.furtherLabel, false, onAction));
     card.append(row);
   }
   return card;
@@ -4901,7 +4937,8 @@ export async function listFolderAgents(fetchImpl = globalThis.fetch) {
 }
 
 // postFolderAgentAction sends Set it up (with the plan digest the card
-// showed), Keep or Look further, and returns {view} or {error}.
+// showed), Keep or a look (look_further, whatever its button is named), and
+// returns {view} or {error}.
 export async function postFolderAgentAction(
   view,
   action,
