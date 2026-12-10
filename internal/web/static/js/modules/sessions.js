@@ -130,20 +130,6 @@ const sessionManager = {
   autoModeSessionIds: new Set(), // Sessions that need auto-classification
   chatPendingFiles: [], // Files to attach when creating chat
 
-  // Tab ID for multi-tab support
-  tabId: null,
-
-  // Generate or retrieve unique tab ID from sessionStorage
-  generateTabId() {
-    let tabId = sessionStorage.getItem('oriTabId');
-    if (!tabId) {
-      tabId = 'tab_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
-      sessionStorage.setItem('oriTabId', tabId);
-    }
-    this.tabId = tabId;
-    return tabId;
-  },
-
   // Get the active session ID for this tab
   getActiveSessionId() {
     return this.activeSessionId;
@@ -184,9 +170,6 @@ const sessionManager = {
 
   // Initialize the session sidebar
   async init() {
-    // Generate unique tab ID for multi-tab support
-    this.generateTabId();
-
     this.loadCollapsedFolders();
     this.bindEvents();
     this.initWorkspaceBuildListeners();
@@ -2783,7 +2766,7 @@ const sessionManager = {
       const session = await response.json();
 
       this.activeSessionId = sessionId;
-      this.saveActiveSession();
+      this.saveActiveSession(session);
       this.renderSessions();
 
       this.updateCurrentAgent(session.agent_name || '');
@@ -3731,7 +3714,10 @@ const sessionManager = {
 
       const deletedSession = this.sessions.find(s => s.id === sessionId) || null;
 
-      // Remove from local state
+      if (deletedSession) {
+        const key = this.activeSessionStorageKey(deletedSession.folder_id);
+        if (window.localStorage.getItem(key) === sessionId) window.localStorage.removeItem(key);
+      }
       this.sessions = this.sessions.filter(s => s.id !== sessionId);
 
       // If deleted session was active, switch to first session or create new
@@ -3740,7 +3726,6 @@ const sessionManager = {
           this.switchToSession(this.sessions[0].id);
         } else {
           this.activeSessionId = null;
-          this.saveActiveSession();
           if (typeof clearChatHistory === 'function') {
             clearChatHistory();
           }
@@ -23132,17 +23117,21 @@ const sessionManager = {
     // Virtual scroll implementation would go here
   },
 
-  // Save active session to localStorage (tab-specific for multi-tab support)
-  saveActiveSession() {
-    const tabKey = `activeSessionId_${this.tabId}`;
-    if (this.activeSessionId) {
-      // Use sessionStorage for tab-specific isolation
-      sessionStorage.setItem(tabKey, this.activeSessionId);
-      // Also save to localStorage for backward compatibility
-      localStorage.setItem('activeSessionId', this.activeSessionId);
-    } else {
-      sessionStorage.removeItem(tabKey);
-      localStorage.removeItem('activeSessionId');
+  // Workspace pages (including Personal HQ) receive the resolved ID from the
+  // server. An unresolved detail route is NOT the unassigned chat context.
+  pageSessionFolderId() {
+    const id = document.body?.dataset?.workspaceId;
+    if (id) return id;
+    return /^\/workspaces\/[^/]+/.test(window.location.pathname) ? null : '';
+  },
+
+  activeSessionStorageKey(folderId) {
+    return `activeSessionId_workspace:${folderId || ''}`;
+  },
+
+  saveActiveSession(session = this.getActiveSession()) {
+    if (session) {
+      window.localStorage.setItem(this.activeSessionStorageKey(session.folder_id), session.id);
     }
   },
 
@@ -23155,18 +23144,21 @@ const sessionManager = {
   // Restore active session from localStorage
   // Returns true if session was restored, false otherwise
   async restoreActiveSession() {
-    // Use tab-specific key for multi-tab support
-    const tabKey = `activeSessionId_${this.tabId}`;
-    let savedId = sessionStorage.getItem(tabKey);
+    const folderId = this.pageSessionFolderId();
+    if (folderId === null) return false;
 
-    // Fallback to legacy localStorage for backward compatibility
-    if (!savedId) {
-      savedId = localStorage.getItem('activeSessionId');
-    }
-
-    const session = savedId ? this.sessions.find(s => s.id === savedId) : null;
-    if (session) {
+    // Old tab/global pointers are migration candidates, never page identity.
+    const tabId = window.sessionStorage.getItem('oriTabId');
+    const candidates = [
+      window.localStorage.getItem(this.activeSessionStorageKey(folderId)),
+      tabId && window.sessionStorage.getItem(`activeSessionId_${tabId}`),
+      window.localStorage.getItem('activeSessionId')
+    ];
+    for (const savedId of candidates) {
+      const session = this.sessions.find(s => s.id === savedId && (s.folder_id || '') === folderId);
+      if (!session) continue;
       this.activeSessionId = savedId;
+      this.saveActiveSession(session);
       this.renderSessions();
 
       // Update the combined chat info bar with session title and agent
