@@ -5,6 +5,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -43,7 +44,10 @@ type songFactsRead struct {
 // only when the consent also covers names. It is the one value every read goes
 // through: the fill takes it from the Home, what it asks for is chosen from it,
 // and every later check compares the Home's live grant with it.
-type songFactsGrant struct{ names bool }
+type songFactsGrant struct {
+	grantedAt time.Time
+	names     bool
+}
 
 // songFactsGrantOf is the grant a Home's state gives, and false when the Home
 // holds no active consent (nothing is then read or written).
@@ -52,7 +56,7 @@ func songFactsGrantOf(state *workspace.AssistantProgramState) (songFactsGrant, b
 	if !consent.Active() {
 		return songFactsGrant{}, false
 	}
-	return songFactsGrant{names: consent.CoversNames()}, true
+	return songFactsGrant{grantedAt: consent.GrantedAt, names: consent.CoversNames()}, true
 }
 
 // covers says g allows everything other does: a fill that began under a names

@@ -86,7 +86,9 @@ func (r *FillRunner) Status(scope Scope) *FillStatus {
 		return nil
 	}
 	status := &FillStatus{Unfilled: len(plan.rows)}
-	if latest, found := latestFill(doc); found {
+	// Off clears the values but retains the receipts. Show only work requested
+	// under this grant, even if an earlier request is still winding down.
+	if latest, found := latestFill(doc); found && !latest.CreatedAt.Before(plan.grant.grantedAt) {
 		presented := r.presented(scope, latest)
 		status.Request = &presented
 	}

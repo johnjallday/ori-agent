@@ -66,9 +66,10 @@ func TestGlance_FollowsAFillFromWaitingToWhatItCameTo(t *testing.T) {
 
 // Switching the details off clears what a fill read; switched on again, the
 // songs wait once more and that fill's result is not said beside them.
-func TestGlance_AFillFromBeforeTheDetailsWereSwitchedBackOnIsNotTheLast(t *testing.T) {
-	f := newFillFixture(t, 3)
-	if request := f.runs(t); request.State != FillCompleted {
+func TestFillStatus_ShowsOnlyTheCurrentConsentsFill(t *testing.T) {
+	f := newFillFixture(t, 7)
+	request := f.runs(t)
+	if request.State != FillCompleted || request.Counts.Filled != 7 {
 		t.Fatalf("receipt = %+v", request)
 	}
 	if got := f.runner.Glance(f.scope); got.Last == nil {
@@ -77,19 +78,31 @@ func TestGlance_AFillFromBeforeTheDetailsWereSwitchedBackOnIsNotTheLast(t *testi
 	if _, err := f.r.library.SetSongDetails(f.scope, false, false); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(2 * time.Millisecond) // The new grant is later than the fill's end.
+	if status := f.runner.Status(f.scope); status != nil {
+		t.Fatalf("details off = %+v", status)
+	}
 	if _, err := f.r.library.SetSongDetails(f.scope, true, true); err != nil {
 		t.Fatal(err)
 	}
-	if got := f.runner.Glance(f.scope); got.State != GlanceWaiting || got.Rows != 3 || got.Last != nil {
+	if status := f.runner.Status(f.scope); status == nil || *status != (FillStatus{Unfilled: 7}) {
+		t.Fatalf("waiting = %+v", status)
+	}
+	if got := f.runner.Glance(f.scope); got.State != GlanceWaiting || got.Rows != 7 || got.Last != nil {
 		t.Fatalf("switched off and on again = %+v last %+v", got, got.Last)
 	}
+	f.model = false
+	if status := f.runner.Status(f.scope); status == nil || *status != (FillStatus{Unfilled: 7, Reason: FillNoModel}) {
+		t.Fatalf("needs the owner = %+v", status)
+	}
+	if receipts := f.doc(t).FillRequests; len(receipts) != 1 || receipts[0].ID != request.ID || len(f.chat.requests) != 1 {
+		t.Fatalf("toggling and reading changed fill history: %+v", receipts)
+	}
 	// The next fill is the last again.
-	f.chat.responses = append(f.chat.responses, fills(""))
-	if request := f.ask(t, FillAsk{}); request.State != FillCompleted {
+	f.model = true
+	if request := f.runs(t); request.State != FillCompleted {
 		t.Fatalf("second receipt = %+v", request)
 	}
-	if got := f.runner.Glance(f.scope); got.State != GlanceNone || got.Last == nil || got.Last.Filled != 3 {
+	if got := f.runner.Glance(f.scope); got.State != GlanceNone || got.Last == nil || got.Last.Filled != 7 {
 		t.Fatalf("after the second fill = %+v last %+v", got, got.Last)
 	}
 }
