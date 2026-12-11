@@ -186,8 +186,7 @@ type SearchPage struct {
 	// (home-songs-style). Only the owner's read with the Home's tags field
 	// carries them.
 	Tags []TagUse `json:"tags,omitempty"`
-	// Untagged is how many songs the Home keeps have no tags and were not
-	// passed in a tagging round: the Songs list's line (home-songs-tagging).
+	// Untagged is how many songs the Home keeps have no tags, passed or not.
 	// Counted with Tags, over every song, never only this page.
 	Untagged int `json:"untagged,omitempty"`
 }

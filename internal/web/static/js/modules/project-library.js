@@ -4329,7 +4329,7 @@ export class ProjectLibraryPanel {
       if (this.readOnly)
         this.clearBrowserSelection('Selection cleared because this library is read-only.');
       // The Home's tags in use, counted over every song (home-songs-style),
-      // and how many songs have none and were not passed (home-songs-tagging).
+      // and how many kept songs have none (including songs the owner passed).
       if (this.surface === 'songs') {
         this.tagUses = tagUses(page);
         this.untagged = Number.isInteger(page.untagged) ? page.untagged : 0;

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/johnjallday/ori-agent/internal/workspace"
@@ -42,8 +43,8 @@ type TagRound struct {
 	Revision int64     `json:"revision"`
 }
 
-// TagBatch is up to TagRoundBatch songs with no tags from one group, newest
-// saved first. Label is the folder's name or the year; FolderLabel also names
+// TagBatch is up to TagRoundBatch consecutive songs from one group in the
+// sitting's queue. Label is the folder's name or the year; FolderLabel also names
 // the linked folder when another folder in the Home has the same name. Left
 // is how many songs of the group are still to go through, these included.
 type TagBatch struct {
@@ -62,20 +63,15 @@ type TagRoundRow struct {
 	FromName []string `json:"from_name,omitempty"`
 }
 
-// toTag reports a song a round goes through: no tags in the field, not passed.
-func toTag(entry Entry, fieldID string) bool {
-	return len(storedTagValues(entry, fieldID)) == 0 && entry.TagsPassedAt == nil
-}
-
-// songsToTag counts the kept songs a round goes through, or 0 without a tags
-// field.
+// songsToTag counts every kept song with no tags, regardless of its last pass,
+// or 0 without a tags field.
 func (d Document) songsToTag(fieldID string) int {
 	if fieldID == "" {
 		return 0
 	}
 	count := 0
 	for _, entry := range d.KeptEntries() {
-		if toTag(entry, fieldID) {
+		if len(storedTagValues(entry, fieldID)) == 0 {
 			count++
 		}
 	}
@@ -87,14 +83,19 @@ func (d Document) songsToTag(fieldID string) int {
 type roundGroup struct {
 	key, by, label, rootLabel string
 	newest                    *SearchRow
-	rows                      []TagRoundRow
+	left                      int
 }
 
-// TagRound reads the round for the Home's tags field, years read in the
-// viewer's zone as Group by Year reads them. Groups come newest first by the
-// newest save of any song in them, tagged or not, so tagging part of a folder
-// never moves it; a group with no save date comes last.
-func (s *Store) TagRound(scope Scope, fieldID, timeZone string) (TagRound, error) {
+type roundCandidate struct {
+	row      SearchRow
+	group    *roundGroup
+	passedAt time.Time // zero sorts never-passed songs first
+}
+
+// TagRound reads a sitting without storing it. Passes before startedAt go to
+// the back, oldest first; passes at or after it are done for this sitting.
+// A zero boundary retains the original API's never-passed-only behavior.
+func (s *Store) TagRound(scope Scope, fieldID, timeZone string, startedAt time.Time) (TagRound, error) {
 	if !extraFieldIDPattern.MatchString(fieldID) || (timeZone != "" && !timeZoneName.MatchString(timeZone)) {
 		return TagRound{}, ErrConflict
 	}
@@ -103,49 +104,35 @@ func (s *Store) TagRound(scope Scope, fieldID, timeZone string) (TagRound, error
 		return TagRound{}, err
 	}
 	round := TagRound{Tags: doc.TagUses(fieldID), Revision: doc.Revision}
-	uses := round.Tags
-	groups := s.roundGroups(scope, doc, state, fieldID, timeZone, func(entry Entry) bool {
-		switch {
-		case len(storedTagValues(entry, fieldID)) > 0:
-			return false
-		case entry.TagsPassedAt != nil:
-			round.Passed++
-			return false
-		}
-		round.Left++
-		return true
-	})
-	for _, group := range groups {
-		if len(group.rows) == 0 {
-			continue
-		}
-		batch := &TagBatch{By: group.by, Label: group.label, Left: len(group.rows),
-			Rows: group.rows[:min(TagRoundBatch, len(group.rows))]}
-		if group.by == TagBatchFolder {
-			for _, other := range groups {
-				if other.key != group.key && other.by == TagBatchFolder && strings.EqualFold(other.label, group.label) {
-					batch.FolderLabel = group.rootLabel
-					break
-				}
+	groups, songs, passed := s.roundCandidates(scope, doc, state, fieldID, timeZone, startedAt)
+	round.Left, round.Passed = len(songs), passed
+	if len(songs) == 0 {
+		return round, nil
+	}
+	group := songs[0].group
+	batch := &TagBatch{By: group.by, Label: group.label, Left: group.left}
+	folder := ""
+	if group.by == TagBatchFolder {
+		folder = group.label
+		for _, other := range groups {
+			if other != group && other.by == TagBatchFolder && strings.EqualFold(other.label, folder) {
+				batch.FolderLabel = group.rootLabel
+				break
 			}
 		}
-		folder := ""
-		if group.by == TagBatchFolder {
-			folder = group.label
-		}
-		for i := range batch.Rows {
-			batch.Rows[i].FromName = tagsFromName(batch.Rows[i].Name, folder, uses)
-		}
-		round.Batch = batch
-		break
 	}
+	for _, song := range songs[:min(TagRoundBatch, len(songs))] {
+		if song.group != group || song.passedAt.IsZero() != songs[0].passedAt.IsZero() {
+			break // never mix fresh songs with the pass queue in one batch
+		}
+		batch.Rows = append(batch.Rows, TagRoundRow{SearchRow: song.row, FromName: tagsFromName(song.row.Name, folder, round.Tags)})
+	}
+	round.Batch = batch
 	return round, nil
 }
 
-// roundGroups puts every kept song in its group, in round order; draw says
-// whether a song is one to go through.
-func (s *Store) roundGroups(scope Scope, doc Document, state *workspace.AssistantProgramState, fieldID, timeZone string,
-	draw func(Entry) bool) []*roundGroup {
+func (s *Store) roundCandidates(scope Scope, doc Document, state *workspace.AssistantProgramState, fieldID, timeZone string,
+	startedAt time.Time) (map[string]*roundGroup, []roundCandidate, int) {
 	linked := make(map[string]bool, len(state.LinkedProjectIDs))
 	for _, id := range state.LinkedProjectIDs {
 		linked[id] = true
@@ -162,7 +149,8 @@ func (s *Store) roundGroups(scope Scope, doc Document, state *workspace.Assistan
 	index := doc.readingIndex()
 	location := groupLocation(timeZone)
 	byKey := map[string]*roundGroup{}
-	var order []*roundGroup
+	var songs []roundCandidate
+	passed := 0
 	for _, entry := range doc.KeptEntries() {
 		row := s.projectSearchRowInRoot(scope, entry, roots, linked, inactive, "", factsOn)
 		source := uniqueFolderSource(entry, roots, inactive, "")
@@ -179,18 +167,34 @@ func (s *Store) roundGroups(scope Scope, doc Document, state *workspace.Assistan
 			group = known
 		} else {
 			byKey[group.key] = group
-			order = append(order, group)
 		}
 		if group.newest == nil || savedAfter(row, *group.newest) {
 			kept := row
 			group.newest = &kept
 		}
-		if draw(entry) {
-			group.rows = append(group.rows, TagRoundRow{SearchRow: row})
+		if len(row.Tags) != 0 {
+			continue
 		}
+		song := roundCandidate{group: group, row: row}
+		if at := entry.TagsPassedAt; at != nil {
+			if !at.Before(startedAt) {
+				passed++
+				continue
+			}
+			song.passedAt = *at
+		}
+		group.left++
+		songs = append(songs, song)
 	}
-	sort.SliceStable(order, func(i, j int) bool {
-		a, b := order[i], order[j]
+	sort.Slice(songs, func(i, j int) bool {
+		x, y := songs[i], songs[j]
+		if !x.passedAt.Equal(y.passedAt) {
+			return x.passedAt.Before(y.passedAt)
+		}
+		a, b := x.group, y.group
+		if a == b {
+			return savedAfter(x.row, y.row)
+		}
 		if (a.newest.LastSavedAt == nil) != (b.newest.LastSavedAt == nil) {
 			return a.newest.LastSavedAt != nil
 		}
@@ -202,10 +206,7 @@ func (s *Store) roundGroups(scope Scope, doc Document, state *workspace.Assistan
 		}
 		return a.key < b.key
 	})
-	for _, group := range order {
-		sort.SliceStable(group.rows, func(i, j int) bool { return savedAfter(group.rows[i].SearchRow, group.rows[j].SearchRow) })
-	}
-	return order
+	return byKey, songs, passed
 }
 
 // savedAfter orders songs newest saved first, a song with no save date last,

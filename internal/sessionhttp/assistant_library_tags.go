@@ -2,6 +2,7 @@ package sessionhttp
 
 import (
 	"net/http"
+	"time"
 
 	orihttp "github.com/johnjallday/ori-agent/internal/http"
 	"github.com/johnjallday/ori-agent/internal/projectlibrary"
@@ -23,8 +24,23 @@ func (h *Handler) GetAssistantLibraryTagRound(w http.ResponseWriter, r *http.Req
 	}
 	values := r.URL.Query()
 	for name, list := range values {
-		if name != "time_zone" || len(list) != 1 {
+		if (name != "time_zone" && name != "sitting") || len(list) != 1 {
 			_ = orihttp.RespondBadRequest(w, "Invalid tagging round request")
+			return
+		}
+	}
+	// The browser echoes the server clock verbatim (including sub-millisecond
+	// precision). It never compares device clocks or stores a sitting.
+	var start time.Time
+	sitting := values.Get("sitting")
+	if sitting == "new" {
+		start = time.Now().UTC()
+		sitting = start.Format(time.RFC3339Nano)
+	} else if values.Has("sitting") {
+		var err error
+		start, err = time.Parse(time.RFC3339Nano, sitting)
+		if err != nil || start.IsZero() || start.After(time.Now()) {
+			_ = orihttp.RespondBadRequest(w, "Invalid tagging round sitting")
 			return
 		}
 	}
@@ -33,7 +49,7 @@ func (h *Handler) GetAssistantLibraryTagRound(w http.ResponseWriter, r *http.Req
 		_ = orihttp.RespondConflict(w, "This Base has no tags to add")
 		return
 	}
-	round, err := h.assistantLibraryStore().TagRound(scope, tags.ID, values.Get("time_zone"))
+	round, err := h.assistantLibraryStore().TagRound(scope, tags.ID, values.Get("time_zone"), start)
 	if err != nil {
 		respondLibraryReadError(w, err)
 		return
@@ -43,8 +59,9 @@ func (h *Handler) GetAssistantLibraryTagRound(w http.ResponseWriter, r *http.Req
 	}
 	_ = orihttp.RespondSuccess(w, struct {
 		projectlibrary.TagRound
-		ReadOnly bool `json:"read_only"`
-	}{round, !h.assistantLibraryProviderEvidence(scope, station)})
+		ReadOnly bool   `json:"read_only"`
+		Sitting  string `json:"sitting,omitempty"`
+	}{round, !h.assistantLibraryProviderEvidence(scope, station), sitting})
 }
 
 type libraryTagRoundAgainRequest struct {
