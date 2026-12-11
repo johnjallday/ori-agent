@@ -56,9 +56,10 @@ func deleteTool(t Tool) bool {
 // must consult local authority each time, including for already-held adapters.
 type DeletePolicySource interface{ CurrentDeletePolicy() (DeletePolicy, error) }
 type DeletePolicy struct {
-	Protected  bool
-	Connection string
-	Enabled    []string
+	Protected       bool
+	Connection      string
+	Enabled         []string
+	ConnectionTools []string // nil means all; only describe off tools the connection could offer
 }
 type OffTool struct {
 	Tool       string `json:"tool"`
@@ -180,7 +181,9 @@ func (r *Registry) GetToolsWithOffNames(name string) ([]toolapi.Tool, []OffTool,
 			continue
 		}
 		if policy.Protected && deleteTool(t) && !slices.Contains(policy.Enabled, t.Name) {
-			off = append(off, OffTool{t.Name, policy.Connection})
+			if policy.ConnectionTools == nil || slices.ContainsFunc(policy.ConnectionTools, func(name string) bool { return strings.EqualFold(name, t.Name) }) {
+				off = append(off, OffTool{t.Name, policy.Connection})
+			}
 			continue
 		}
 		tools = append(tools, NewMCPAdapter(s, t))

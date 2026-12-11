@@ -5,6 +5,14 @@ import (
 	"testing"
 )
 
+func TestRequestForNotebookDeleteDoesNotSaveAPreviousAnswer(t *testing.T) {
+	for _, q := range []string{"Use the New Notebook delete_item tool once.", "Delete the new note using Notebook."} {
+		if detectWorkspaceNoteFallbackMode(q, "Previous answer") != workspaceNoteFallbackNone {
+			t.Errorf("%q started a local note write", q)
+		}
+	}
+}
+
 func TestEnabledDeleteAlwaysAsksEvenWithReadOverride(t *testing.T) {
 	for _, name := range []string{"delete_item", "clear_page"} {
 		b := &workspace.MCPBinding{DeleteToolMode: workspace.DeleteToolsOptIn, Alias: "Notebook", ToolOverrides: map[string]workspace.SideEffect{name: workspace.SideEffectRead}}

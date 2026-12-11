@@ -1771,7 +1771,7 @@ func (h *Handler) buildChatToolList(ag *resolvedChatAgent, current string, invok
 				logger.Warn("Failed to get MCP tools for server", logger.Fields{"server": serverName, "error": err})
 				continue
 			}
-			ag.offTools = append(ag.offTools, offNamesForAgent(off, ag.MCPToolAllowlist, serverName)...)
+			ag.offTools = append(ag.offTools, off...)
 			mcpTools = filterAllowedMCPTools(mcpTools, ag.MCPToolAllowlist, serverName)
 			mcpTools = applyMCPRepoScope(mcpTools, ag.MCPRepoScope, serverName)
 			for _, mcpTool := range mcpTools {

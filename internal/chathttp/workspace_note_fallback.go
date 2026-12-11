@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -232,15 +233,13 @@ func detectWorkspaceNoteFallbackMode(userMessage, latestAssistant string) worksp
 	return workspaceNoteFallbackNone
 }
 
+// A connection named “New Notebook” isn't a request to save the previous
+// answer. Match the noun and an actual request to create a note (or a short
+// reply choosing one), not an arbitrary substring of a tool request.
+var separateNoteIntent = regexp.MustCompile(`(?:^|\b(?:start|create|make|write|save)\s+(?:(?:it|this|that|as|in|to)\s+)*)(?:an? |the )?(?:separate|another|new) note\b`)
+
 func matchesWorkspaceSeparateNoteIntent(message string) bool {
-	if message == "" || !strings.Contains(message, "note") {
-		return false
-	}
-	return strings.Contains(message, "separate note") ||
-		strings.Contains(message, "another note") ||
-		strings.Contains(message, "new note") ||
-		(strings.Contains(message, "separate ") && strings.Contains(message, " note")) ||
-		(strings.HasPrefix(message, "start ") && strings.Contains(message, " note"))
+	return separateNoteIntent.MatchString(message)
 }
 
 func matchesWorkspaceAppendNoteIntent(message string) bool {

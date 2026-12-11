@@ -16,7 +16,10 @@ const (
 )
 
 func (b MCPBinding) deleteToolCandidate() bool {
-	return b.IsRuntimeMCP() && b.DeleteToolMode != DeleteToolsProvisioned && !(b.DeleteToolMode == "" && b.ManagedFiles)
+	if b.DeleteToolMode == DeleteToolsProvisioned || b.DeleteToolMode == "" && b.ManagedFiles {
+		return false
+	}
+	return b.IsRuntimeMCP()
 }
 
 // ResetImportedDeleteTools is used only when making new connections from an
@@ -52,7 +55,7 @@ func (s bindingPolicySource) CurrentDeletePolicy() (mcp.DeletePolicy, error) {
 	if !ok || !b.Enabled || b.ServerName != s.server {
 		return mcp.DeletePolicy{}, errors.New("connection no longer available")
 	}
-	return mcp.DeletePolicy{Protected: b.deleteToolCandidate() && b.DeleteToolMode != "", Connection: firstNonEmpty(b.Alias, b.ServerName), Enabled: b.EnabledDeleteTools}, nil
+	return mcp.DeletePolicy{Protected: b.deleteToolCandidate() && b.DeleteToolMode != "", Connection: firstNonEmpty(b.Alias, b.ServerName), Enabled: b.EnabledDeleteTools, ConnectionTools: b.AllowedTools}, nil
 }
 
 type deleteToolCatalog interface {

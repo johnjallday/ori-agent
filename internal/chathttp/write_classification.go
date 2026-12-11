@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/johnjallday/ori-agent/internal/mcp"
-
 	"github.com/johnjallday/ori-agent/internal/toolapi"
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )

@@ -1,0 +1,13 @@
+# Verify workspace delete-tool switches
+
+Use disposable data: `./scripts/demo-server.sh 8931` prints the sandbox. Configure a workspace entry agent on the Claude API (use `with-keys` for the demo process). Repeat the chat checks with a configured brokered CLI agent. Do not enable native MCP for the chat checks.
+
+1. Register a stdio MCP server with the absolute path to `python3` and two arguments: the absolute path to `internal/mcp/testdata/deletepolicy/notebook.py` and an absolute `calls.jsonl` path **inside the sandbox**. Connect it as **Notebook**. Give the entry agent access to that connection. The fixture only writes log lines; it does not delete files.
+2. Open the workspace → **Manage team** → agent → **Toolbox**. On the Notebook card, `clear_page` (marked destructive) and `delete_item` (name only) are **Off**. `list_deleted_items` and `write_item` are ordinary tools, not switches.
+3. In workspace chat, ask “Call delete_item now with an empty object.” Expect the connection name and where to turn the tool on. No card and no log line. Try `/tool delete_item {}`; expect the same refusal. A ticket asking the agent for that tool must not log a call either.
+4. Switch **only** `delete_item` on, then ask again. The card must say **This tool can delete**, with no “only reads” choice. Confirm: exactly one line appears in `calls.jsonl`. Ask again and, while the card waits, turn the switch off in another tab. Confirm the waiting card: no new line.
+5. With an explicit connection list, use a toolbox that selects only `list_deleted_items` from Notebook. Turn `delete_item` on: **Not ticked in** names that toolbox and the agents pinned to it. Tick the tool in the recipe to include it. A toolbox inheriting the connection's tools needs no tick; a toolbox not using Notebook is not listed.
+6. Create an empty `calls.jsonl.updated` beside the log and refresh the toolbox. `purge_all` and the newly destructive `write_item` start off; `summarize` is available where the connection offers all tools. Temporarily creating `calls.jsonl.hidden` hides `delete_item`; removing the marker restores the same choice without a restart.
+7. For upgrade coverage, make the connection on the previous build, stop it, and reopen **the same disposable sandbox** on this build. The old connection still works and names its active delete tools. **Switch off delete tools** adopts the policy for just that connection. Its saved toolbox need not be repaired.
+
+Private plugin services and native mailbox capabilities are outside this rule. A protected server is not passed as a command to a native CLI: that separate process cannot enforce the live switch. This does not change general native CLI allowlist behavior for other servers.

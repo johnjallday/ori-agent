@@ -2,7 +2,6 @@ package chathttp
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/johnjallday/ori-agent/internal/githubscope"
@@ -40,16 +39,6 @@ func (h *Handler) getMCPToolInventory(serverName string) ([]toolapi.Tool, []mcp.
 	}
 
 	return list()
-}
-
-func offNamesForAgent(off []mcp.OffTool, allow map[string][]string, server string) []mcp.OffTool {
-	allowed, restricted := allow[server]
-	if !restricted {
-		return off
-	}
-	return slices.DeleteFunc(off, func(t mcp.OffTool) bool {
-		return !slices.ContainsFunc(allowed, func(n string) bool { return strings.EqualFold(n, t.Tool) })
-	})
 }
 
 func (h *Handler) switchedOffReason(ag *resolvedChatAgent, name string) string {
