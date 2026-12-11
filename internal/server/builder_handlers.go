@@ -701,7 +701,11 @@ func (b *ServerBuilder) initializeHandlers() {
 	if b.mcpConfigManager != nil && b.mcpRegistry != nil {
 		pluginsDir := filepath.Join(config.DefaultDataDir(), "plugins")
 		b.pluginHandler = pluginhttp.NewHandler(b.mcpConfigManager, b.mcpRegistry, pluginsDir)
-		b.chatHandler.SetChatPlugins(b.pluginHandler.Manager())
+		if err := b.pluginHandler.Manager().CleanChatCandidates(); err != nil {
+			logger.Warn("Could not clean abandoned chat plugin previews", logger.Fields{"error": err})
+		} else if b.chatHandler != nil {
+			b.chatHandler.SetChatPlugins(b.pluginHandler.Manager())
+		}
 		b.pluginHandler.UpdateChecker().SetAdmissionGate(b.resetWork)
 		b.homeUpgradeSlot = &homeUpgradeSlot{}
 		upgrades := b.homeUpgradeSlot

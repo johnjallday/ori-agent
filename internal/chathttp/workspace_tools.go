@@ -1317,15 +1317,16 @@ func (p *WorkspaceToolProvider) manageMCPTool() toolapi.Tool {
 	return &manageMCPTool{&nativeUtilityTool{
 		definition: toolapi.ToolDefinition{
 			Name:        "workspace_manage_mcp",
-			Description: "Manage MCP server bindings in the current workspace. Actions: 'list' shows workspace MCP bindings, 'available' shows all MCP servers that can be attached, 'attach' asks the person to connect a set-up server in this workspace chat, 'detach' removes a binding.",
+			Description: "Manage MCP server bindings in the current workspace. Actions: 'list' shows workspace MCP bindings, 'available' shows all MCP servers that can be attached, 'attach' asks to connect a set-up server, 'install' proposes installation from a plain HTTPS repository link the person pasted in this chat, 'detach' removes a binding. Propose install or attach as a single call by itself. After approval, use the new tools as requested and name any switched-off delete tools.",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"action": map[string]any{
 						"type":        "string",
 						"description": "The action to perform.",
-						"enum":        []string{"list", "available", "attach", "detach"},
+						"enum":        []string{"list", "available", "attach", "install", "detach"},
 					},
+					"link": map[string]any{"type": "string", "description": "For install: the HTTPS plugin repository link from the person's message."},
 					"server_name": map[string]any{
 						"type":        "string",
 						"description": "MCP server name. Required for 'attach' and 'detach' actions.",

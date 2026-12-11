@@ -412,6 +412,13 @@ func (h *Handler) storeMessageInSession(ctx context.Context, sessionID, role, co
 		})
 		return
 	}
+	if msg.Role == session.RoleUser {
+		if turn := chatTurnOf(ctx); turn != nil && len(turn.pastedLinks) > 0 {
+			if links, ok := h.sessionStore.(session.ChatPastedLinkStore); ok {
+				_ = links.RecordChatPastedLinks(ctx, sessionID, msg.ID, turn.pastedLinks)
+			}
+		}
+	}
 	if msg.Role == session.RoleAssistant {
 		turn := chatTurnOf(ctx)
 		turn.storedReply(msg.ID)
@@ -990,6 +997,7 @@ type UploadedFile struct {
 // chatRequest is the JSON body of POST /api/chat.
 type chatRequest struct {
 	Question             string                `json:"question"`
+	TypedText            string                `json:"typed_text,omitempty"` // before note/file expansion; absent on programmatic dispatch
 	AgentName            string                `json:"agent_name,omitempty"` // Allow specifying target agent
 	Files                []UploadedFile        `json:"files,omitempty"`
 	RouteContext         *chatRouteContext     `json:"route_context,omitempty"`
@@ -1024,7 +1032,10 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	// Every path below stores its reply through storeMessageInSession, which
 	// records the stored reply on this turn (chat_turn.go).
-	turnCtx, _ := withChatTurn(r.Context())
+	turnCtx, turn := withChatTurn(r.Context())
+	if req.WorkflowResponse == nil && req.ApprovedActionPlanID == "" {
+		turn.pastedLinks = pastedRepositoryLinks(req.TypedText)
+	}
 	r = r.WithContext(turnCtx)
 	q := strings.TrimSpace(req.Question)
 	if req.WorkflowResponse != nil {

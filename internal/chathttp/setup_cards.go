@@ -89,7 +89,7 @@ func (h *Handler) inspectChatCall(ctx context.Context, ag *resolvedChatAgent, t 
 	case "attach":
 		proposal, err = h.connectProposal(ws, instance, req.Server)
 	default:
-		err = errors.New("this plugin cannot be installed from chat yet; use the Plugins page")
+		proposal, err = h.installProposal(ctx, ws, ag, instance, sessionID, req.Link)
 	}
 	return proposal, args, err
 }
