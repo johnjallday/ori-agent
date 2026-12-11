@@ -835,7 +835,9 @@ export async function loadLinkedPage(parent, { fetchImpl, asking = false } = {})
           trashSelection: entry.trash_selection,
           moveSelection: entry.move_selection,
           suggestFolders: entry.suggest_folders,
-          ...(asking ? { asks: entry.asks === true } : {}),
+          ...(asking
+            ? { asks: entry.asks === true, size: entry.size || 0, modified: entry.modified }
+            : {}),
           destinationSelection: entry.destination_selection,
           colorKey: entry.color_key,
           folderStamp: entry.folder_stamp
@@ -857,6 +859,7 @@ export async function loadLinkedPage(parent, { fetchImpl, asking = false } = {})
     destinationSelection: payload.destination_selection,
     ...(asking
       ? {
+          partial: payload.partial === true,
           sourceName: payload.source_name,
           reviewed: !!payload.reviewed,
           lastReview: payload.last_review

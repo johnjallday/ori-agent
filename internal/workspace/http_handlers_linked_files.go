@@ -151,7 +151,7 @@ func (h *HTTPHandler) listLinkedPage(w http.ResponseWriter, r *http.Request, ask
 		}
 		entries = append(entries, item)
 	}
-	result := map[string]any{"entries": entries, "partial": listing.Truncated, "desktop_disabled": platform.DesktopOpenDisabled()}
+	result := map[string]any{"entries": entries, "partial": listing.Truncated || listing.Incomplete, "desktop_disabled": platform.DesktopOpenDisabled()}
 	if asking {
 		result["source_name"] = linkLabel(source)
 		result["reviewed"] = reviewed

@@ -70,6 +70,12 @@ func ResolveRootIdentity(root string, known func(string) (string, error)) RootId
 	return RootIdentity{Policy: policy, Binding: hex.EncodeToString(sum[:])}
 }
 
+// IsDownloads is a presentation hint for an existing reference. Files still
+// rechecks the current owner, link and physical folder on every local read.
+func (s *Service) IsDownloads(path string) bool {
+	return s != nil && ResolveRootIdentity(path, s.deps.KnownFolderRoot).Policy == folderlook.RootDownloads
+}
+
 func completed(rec *Record) bool {
 	return rec.State == StateSetUp && rec.Setup != nil && rec.Setup.Status == personalassistant.FolderSetupDone
 }

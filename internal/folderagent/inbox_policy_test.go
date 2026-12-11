@@ -44,6 +44,9 @@ func TestRootIdentity_ExactPhysicalKnownRoot(t *testing.T) {
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			got := ResolveRootIdentity(tc.path, known)
+			if NewService(Deps{KnownFolderRoot: known}).IsDownloads(tc.path) != (tc.want == folderlook.RootDownloads) {
+				t.Fatal("mailroom identity disagrees with the known folder")
+			}
 			if got.Policy != tc.want || len(got.Binding) != 64 {
 				t.Fatalf("identity=%+v", got)
 			}

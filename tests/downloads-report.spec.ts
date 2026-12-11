@@ -28,6 +28,10 @@ test('the Downloads report opens Files on the current review', async ({ page }) 
   });
   const building = page.locator(`[data-cmd-hq-station="folder:${directory.id}"]`).first();
   await building.click();
+  await page
+    .getByRole('dialog', { name: 'Downloads mailroom' })
+    .getByRole('button', { name: 'View report' })
+    .click();
   const report = page.locator('dialog.linked-look-report');
   await expect(report).toContainText('11 loose files');
   await expect(report).toContainText('and 5 more');

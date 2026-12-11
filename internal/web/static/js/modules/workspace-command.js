@@ -25,6 +25,7 @@ import {
   shortenWorkspacePath,
   filesystemBindingSubtitle
 } from './workspace-folder-shape.js';
+import { mailroomSign, mailroomStation, openMailroom } from './downloads-mailroom.js';
 import { WorkspaceExecutionController, RUN_PHASE } from './workspace-execution-controller.js';
 import { readRestoreResult, showRestoreManagerNote } from './workspace-restore-result.js';
 import {
@@ -2744,6 +2745,8 @@ export class WorkspaceCommandView {
   }
 
   folderLookSign(dirId) {
+    if (this.page?.directories?.some(dir => dir.id === dirId && dir.downloads))
+      return mailroomSign(this.page?.linkedLooks?.downloads?.get(dirId));
     return linkedLookSign(this.linkedLookFor(dirId), this.page?.linkedLooks?.downloads);
   }
 
@@ -10899,11 +10902,12 @@ export class WorkspaceCommandView {
     });
     const stations = shown.map((dir, index) => {
       const anchored = dir.id === anchorId;
+      const mailroom = dir.downloads && !dir.missing;
       const spot = folderStationPosition(index);
       return {
         key: folderStationKey(dir.id),
         label: dir.name || this.folderDisplayName(dir.path),
-        icon: 'bi-folder2',
+        icon: mailroom ? 'bi-mailbox' : 'bi-folder2',
         visualVariant: 'folder',
         defaultX: spot.x,
         defaultY: spot.y,
@@ -10911,12 +10915,14 @@ export class WorkspaceCommandView {
         // (link-folder-look PRD 16, 17). A folder nobody looked at, in a
         // workspace with a lead, is signed Look around (hire-starts-look).
         state: () =>
-          folderStationState(dir, {
-            anchored,
-            look: this.folderLookSign(dir.id),
-            lookAround: this.lookAroundOffered(dir.id),
-            lookAroundError: this.lookAroundErrors?.[dir.id] || ''
-          }),
+          mailroom
+            ? mailroomStation(page.linkedLooks?.downloads?.get(dir.id), anchored)
+            : folderStationState(dir, {
+                anchored,
+                look: this.folderLookSign(dir.id),
+                lookAround: this.lookAroundOffered(dir.id),
+                lookAroundError: this.lookAroundErrors?.[dir.id] || ''
+              }),
         // A folder that is away offers Relink, the action it already has. It
         // disables its trigger while the picker is open, so focus is put back
         // on the building (found again: the map may have repainted). A report
@@ -10924,6 +10930,29 @@ export class WorkspaceCommandView {
         // the look; otherwise Files opens at the folder.
         action: trigger => {
           if (dir.missing) return void this.relinkFolderBuilding(dir.id, trigger);
+          if (mailroom) {
+            const workspaceId = this.workspaceId();
+            const opener = () =>
+              trigger?.isConnected
+                ? trigger
+                : Array.from(
+                    this.container?.querySelectorAll?.('[data-cmd-hq-station]') || []
+                  ).find(
+                    node => node.getAttribute('data-cmd-hq-station') === folderStationKey(dir.id)
+                  );
+            return openMailroom({
+              workspaceId,
+              link: dir.id,
+              slug: page.workspace?.folder_slug,
+              anchored,
+              opener,
+              answers: page.linkedLooks?.downloads,
+              openFiles: () => this.openFilesAtFolder(dir.id),
+              report: this.linkedLookFor(dir.id)
+                ? button => page.openLinkedReport(dir.id, button)
+                : null
+            });
+          }
           if (stationOpensLinkedReport(this.linkedLookFor(dir.id), page.linkedLooks?.downloads))
             return void this.page?.openLinkedReport?.(dir.id, trigger);
           if (this.lookAroundOffered(dir.id)) return void this.lookAroundFolder(dir.id, trigger);
