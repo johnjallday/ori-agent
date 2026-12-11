@@ -1,3 +1,4 @@
+import { openInbox } from './downloads-inbox.js';
 import { downloadsAnswer, readDownloads } from './downloads-answer.js';
 import { loadLinkedPage } from './home-tree-sources.js';
 import { workspaceRootURL } from './workspace-routes.js';
@@ -98,11 +99,11 @@ export function openMailroom({
     if (action) action(trigger);
     else trigger?.focus({ preventScroll: true });
   }
-  dialog.oncancel = e => {
-    e.preventDefault();
-    leave();
-  };
   function room() {
+    dialog.oncancel = e => {
+      e.preventDefault();
+      leave();
+    };
     const version = ++generation;
     dialog.innerHTML = `<header><button data-exit>← Back to map</button><small>${anchored ? 'Downloads workspace' : 'Linked folder'}</small><button data-files>All files ↗</button></header>
       <section class="dm-hero"><div class="dm-fascia">Downloads</div>${desk}</section>
@@ -135,7 +136,16 @@ export function openMailroom({
         if (answer.reviewed && answer.count) find('.dm-desk').classList.add('dm-arrival');
         const inbox = find('[data-inbox]');
         inbox.disabled = false;
-        inbox.onclick = () => leave(openFiles);
+        inbox.onclick = () =>
+          openInbox({
+            dialog,
+            workspaceId,
+            link,
+            room,
+            files: () => leave(openFiles),
+            answers,
+            onChange
+          });
       })
       .catch(() => {
         if (!dialog.open || version !== generation) return;

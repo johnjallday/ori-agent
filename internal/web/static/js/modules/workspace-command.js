@@ -4236,6 +4236,8 @@ export class WorkspaceCommandView {
       moveChanged: (owner, link) => {
         if (page?.workspaceId === owner) void page.linkedLooks?.downloads?.refresh(link);
       },
+      isDownloads: (id, link) =>
+        id === page?.workspaceId && page.directories?.some(dir => dir.id === link && dir.downloads),
       downloadsListing: (link, reading) => page.linkedLooks?.downloads?.fromFiles(link, reading),
       // A linked folder's look: its sign on the row and its one action.
       lookSign: dirId => this.folderLookSign(dirId),

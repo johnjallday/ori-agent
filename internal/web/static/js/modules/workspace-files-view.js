@@ -1000,7 +1000,7 @@ export class WorkspaceFilesView {
             : r.kind === 'stored' || SONG_BRANCHES.includes(r.kind)
               ? 'folder'
               : rowIconName(r);
-        return `<div role="treeitem" ${color ? `data-folder-color="${color.name}" aria-description="${color.name} folder"` : ''} tabindex="${r.id === this.focusKey ? 0 : -1}" data-row="${i}" ${r.meta?.moveSelection ? 'draggable="true"' : ''} data-key="${esc(r.id)}" aria-level="${r.level}" aria-selected="${this.picked.size ? this.picked.has(r.id) : (this.selected?.id || this.branchSelection) === r.id}" ${branch ? `aria-expanded="${expanded}"` : ''} style="--wf-level:${r.level};${color ? `--wf-folder-color:${color.hex}` : ''}">${branch ? iconHTML(expanded ? 'caretDown' : 'caretRight', { size: 12 }) : '<span class="wf-spacer"></span>'}${iconHTML(icon)}<span>${esc(r.label)}</span>${this.rowMarkHTML(r)}${r.kind === 'linked' ? `<small class="wf-source-label">${r.meta.missing ? 'Folder not found' : esc(this.isAnchorRow(r) ? 'Anchored folder' : [linkedFolderSign(r.meta.access), this.doors.lookSign?.(r.meta.dirId)].filter(Boolean).join(' · '))}</small>` : ''}${columns ? this.rowCellsHTML(r, columns) : ''}${this.projectRowId() === r.id ? `<div class="wf-project-entry">${this.projectHTML}</div>` : ''}</div>`;
+        return `<div role="treeitem" ${color ? `data-folder-color="${color.name}" aria-description="${color.name} folder"` : ''} tabindex="${r.id === this.focusKey ? 0 : -1}" data-row="${i}" ${r.meta?.moveSelection ? 'draggable="true"' : ''} data-key="${esc(r.id)}" aria-level="${r.level}" aria-selected="${this.picked.size ? this.picked.has(r.id) : (this.selected?.id || this.branchSelection) === r.id}" ${branch ? `aria-expanded="${expanded}"` : ''} style="--wf-level:${r.level};${color ? `--wf-folder-color:${color.hex}` : ''}">${branch ? iconHTML(expanded ? 'caretDown' : 'caretRight', { size: 12 }) : '<span class="wf-spacer"></span>'}${iconHTML(icon)}<span>${esc(r.label)}</span>${this.rowMarkHTML(r)}${r.kind === 'linked' ? `<small class="wf-source-label">${r.meta.missing ? 'Folder not found' : esc([this.isAnchorRow(r) ? 'Anchored folder' : linkedFolderSign(r.meta.access), this.doors.lookSign?.(r.meta.dirId)].filter(Boolean).join(' · '))}</small>` : ''}${columns ? this.rowCellsHTML(r, columns) : ''}${this.projectRowId() === r.id ? `<div class="wf-project-entry">${this.projectHTML}</div>` : ''}</div>`;
       })
       .join('');
     if (focused) this.focusRow(this.focusKey);
@@ -2068,9 +2068,20 @@ export class WorkspaceFilesView {
       };
       const listing = linkedBranch(row) || songFolder(row);
       if (listing && !this.watchedOwner) this.watchLink((row.contentsSource || row).workspaceId);
-      result = listing
-        ? await loadLinkedPage(row.contentsSource || row, options)
-        : await loadWorkspaceContents(row.workspaceId, row.section, options);
+      const source = row.contentsSource || row;
+      if (
+        listing &&
+        !source.meta.path &&
+        this.doors.isDownloads?.(source.workspaceId, source.meta.dirId)
+      ) {
+        const reading = loadLinkedPage(source, { ...options, asking: true });
+        this.doors.downloadsListing?.(source.meta.dirId, reading);
+        // Direct browsing can still work when this Mac cannot offer moves.
+        result = await reading.catch(() => loadLinkedPage(source, options));
+      } else
+        result = listing
+          ? await loadLinkedPage(source, options)
+          : await loadWorkspaceContents(row.workspaceId, row.section, options);
     } catch (error) {
       result = { error };
     }

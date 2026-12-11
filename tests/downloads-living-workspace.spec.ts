@@ -78,3 +78,36 @@ test('Downloads mailroom uses the actual link and returns to the map', async ({ 
   await room.getByRole('button', { name: 'All files' }).click();
   await expect(page.locator('#workspace-files-view')).toContainText('Demo.pdf');
 });
+
+test('partial and unavailable listings stay readable on a reduced-motion phone', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.addInitScript(() => localStorage.setItem('ori-theme', 'dark'));
+  const { src, station, room, url, base, directory } = await setup(page);
+  for (let i = 0; i < 510; i++) writeFileSync(join(src, 'Photo ' + i + '.png'), 'photo');
+  const writes: string[] = [];
+  page.on('request', r => {
+    if (r.method() !== 'GET' && /directories|suggest-folders|file-janitor|\/tickets/.test(r.url()))
+      writes.push(r.url());
+  });
+  await page.goto(url);
+  await expect(station).toContainText('partial');
+  await station.click();
+  await room.getByRole('button', { name: 'Open inbox' }).click();
+  await expect(room).toContainText('Some items could not be listed');
+  expect(await room.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.screenshot({ path: join(evidence, 'phone-partial.png') });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  expect(writes).toEqual([]);
+  await page.route('**' + base + '/' + directory.id + '/asking-files', route =>
+    route.fulfill({ status: 403, json: { message: 'Unavailable' } })
+  );
+  await page.reload();
+  await expect(station).toContainText('Unavailable');
+  await station.click();
+  await expect(room).toContainText('Check access');
+  await room.screenshot({ path: join(evidence, 'unavailable.png') });
+});
