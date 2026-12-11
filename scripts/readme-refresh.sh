@@ -250,11 +250,14 @@ capture() {
     fi
   fi
 
+  local single_process=0
+  if [[ "${ORI_TEST_SINGLE_PROCESS:-}" == 1 ]]; then single_process=1; fi
   if ! env -i \
     PATH="${PATH}" \
     HOME="${SANDBOX}" \
     ORI_DATA_DIR="${SANDBOX}/ori-data" \
     PLAYWRIGHT_BROWSERS_PATH="${playwright_browsers_path}" \
+    ORI_TEST_SINGLE_PROCESS="${single_process}" \
     LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
     TZ=UTC \
