@@ -142,10 +142,18 @@ func (h *Handler) driveWriteAwareLoop(w http.ResponseWriter, base, ctx context.C
 			defer cancel()
 			fresh, err := h.resolveEffectiveAgent(agentName, ag.route)
 			if err != nil {
+				if batch.setupChanged {
+					writeJSONResponse(w, map[string]any{"response": "The server is ready. Send a new message to use it; the agent could not continue this reply."})
+					return
+				}
 				writeErrorResponse(w, "Agent is no longer available for a follow-up.")
 				return
 			}
 			if fresh.Settings.Provider != ag.Settings.Provider || fresh.Settings.Model != ag.Settings.Model {
+				if batch.setupChanged {
+					writeJSONResponse(w, map[string]any{"response": "The server is ready. The model changed during setup; send a new message to use it."})
+					return
+				}
 				writeErrorResponse(w, "The agent’s model changed while this request waited. Your decision is saved; start a new turn with the new model.")
 				return
 			}
@@ -171,7 +179,7 @@ func (h *Handler) showWriteCard(w http.ResponseWriter, ctx context.Context, rout
 	owned := false
 	defer func() {
 		if !owned {
-			batch.waiting.discard()
+			_ = batch.waiting.discard() // startup cleanup retries unowned checkouts
 		}
 	}()
 	store, ok := h.sessionStore.(session.WriteCardStore)

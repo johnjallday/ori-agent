@@ -154,7 +154,7 @@ func (h *Handler) connectProposal(ws *workspace.Workspace, instance, name string
 	if err != nil {
 		return nil, err
 	}
-	command := strings.Join(append([]string{cfg.Command}, cfg.Args...), " ")
+	command := plugin.DisplayCommand(cfg.Command, cfg.Args)
 	if mcp.IsRemoteTransport(cfg) {
 		command = cfg.URL
 	}

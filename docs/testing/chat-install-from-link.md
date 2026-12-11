@@ -1,0 +1,13 @@
+# Try a workspace chat install without touching real apps
+
+Use a disposable Ori server, not your usual Agents or workspaces. The fixture needs Git (with `git-http-backend`), Python 3, OpenSSL and Node. Neither plugin needs OS permissions or a package install. No Apple Notes server is involved.
+
+1. From this worktree, run `python3 scripts/demo-chat-plugin-fixture.py "$PWD/bin/notebook-fixture" 19443` in one terminal. Choose a **new** directory. Keep it running.
+2. In another zsh terminal in this worktree, `source scripts/wt.sh`, then `GIT_SSL_CAINFO="$PWD/bin/notebook-fixture/ca.pem" wt demo 18931`. Supply credentials to the isolated process through your normal provider helper. For a recorded call count you can also set `ORI_FIXTURE_CALL_LOG` to an absolute path to a new file inside the disposable fixture directory. Don't disable TLS verification.
+3. Open `http://127.0.0.1:18931`. Create two agents (Ava and Ben) using your test provider, add them to a workspace, and open **workspace → chat → Ava**. Leave native CLI MCP off. Try once with an API provider and once with a brokered CLI in a separate demo sandbox.
+4. Paste `https://127.0.0.1:19443/notebook` and ask Ava to install it and call `read_demo` once. Check the card's link, command, workspace, agent, warning about running on this Mac, and ungranted skill. Open **Settings → Plugins**: there is no new install. Decline, then ask again.
+5. Open the conversation in a second tab. Press **Install** once. Both tabs should settle on **Ran**, including after a reload. The same reply should say **demo notebook: violets** and name `delete_demo` as off. Check the log for one read; in the workspace toolbox check that Ava, not Ben, gained the connection. The skill is linked, not granted. Ask Ava to call `write_demo`: a separate write card should wait. Decline it.
+6. Paste `https://127.0.0.1:19443/offline` and approve installation. This server exits at startup: expect **Failed**, the error and a reference to Plugins. The installed list, workspace connections and Ava's access should be unchanged.
+7. For the shorter card, add a local stdio server in Settings named `demo-settings` (command `node`; sole argument: absolute path to `tests/fixtures/chat-setup-plugin/notebook.cjs`). Ask Ava to connect it. Until **Connect**, no new workspace connection should exist.
+
+Links mentioned only by a file, another agent, or a tool do not authorize a preview. A changed repository needs a new card. Installing plugins with a dashboard, managing updates, connecting real accounts, and unattended/HQ setup are not part of this demo. Stop both terminal processes when finished.

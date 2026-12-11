@@ -41,19 +41,19 @@ func (c *ChatCandidate) Confirm(ctx context.Context, connect func(InstalledPlugi
 	if found != c.AlreadyInstalled || found && !reflect.DeepEqual(old, c.installed) {
 		return changed
 	}
-	check := func(root string) (PluginDescriptor, error) {
+	check := func(root, expectedDigest string) (PluginDescriptor, error) {
 		d, report, digest, err := inspectChatTree(root, c.source)
-		if err != nil || digest != c.treeDigest || report.Name != c.Review.Name || report.Version != c.Review.Version || report.Fingerprint != c.Review.Fingerprint {
+		if err != nil || digest != expectedDigest || report.Name != c.Review.Name || report.Version != c.Review.Version || report.Fingerprint != c.Review.Fingerprint {
 			return d, changed
 		}
 		return d, nil
 	}
-	d, err := check(c.root)
+	d, err := check(c.root, c.treeDigest)
 	if err != nil {
 		return err
 	}
 	if found {
-		d, err = check(old.InstallDir)
+		d, err = check(old.InstallDir, c.installDigest)
 		if err != nil {
 			return err
 		}

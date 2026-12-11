@@ -127,6 +127,30 @@ func TestChatConfirmInstallsTheReviewedTreeAndPreservesAnExistingInstall(t *test
 		t.Fatal("removed installed tree")
 	}
 }
+func TestChatRejectsUnsupportedBundlesWithoutKeepingAPreview(t *testing.T) {
+	for _, kind := range []string{"page", "not a plugin"} {
+		t.Run(kind, func(t *testing.T) {
+			f := serveChatRepos(t)
+			repo := filepath.Join(f.root, "notebook")
+			writeFile(t, filepath.Join(repo, "README.md"), "A notebook")
+			if kind == "page" {
+				writeFile(t, filepath.Join(repo, claudeManifestDir, manifestFile), `{"name":"workspace-surface-demo","version":"0.1.0"}`)
+				writeCanonicalSurfaceContribution(t, repo)
+			}
+			f.commit(t, repo)
+			mgr := NewManager(&fakeRegistrar{}, t.TempDir(), t.TempDir())
+			_, err := mgr.PrepareChatCandidate(t.Context(), f.url+"/notebook")
+			if err == nil || !strings.Contains(err.Error(), "Plugins page") {
+				t.Fatal(err)
+			}
+			dirs, err := os.ReadDir(mgr.chatPool())
+			if err != nil || len(dirs) != 0 {
+				t.Fatal(dirs, err)
+			}
+		})
+	}
+}
+
 func TestConcurrentChatInstallsDoNotUndoEachOther(t *testing.T) {
 	f := serveChatRepos(t)
 	source := f.repo(t, "fixture")

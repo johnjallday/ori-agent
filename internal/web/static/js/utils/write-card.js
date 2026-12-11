@@ -47,7 +47,8 @@
       list.style.overflow = 'auto';
       const status = document.createElement('p');
       status.setAttribute('role', 'status');
-      status.textContent = card.notice || '';
+      const working = `${action === 'Install' ? 'Installing' : 'Connecting'} and checking the server…`;
+      status.textContent = card.notice || (setup && card.state === 'Running' ? working : '');
       const button = (parent, label, choice, primary = false) => {
         const b = add(parent, 'button', label);
         b.type = 'button';
@@ -57,10 +58,7 @@
           pending = true;
           clearTimeout(timer);
           for (const control of section.querySelectorAll('button')) control.disabled = true;
-          status.textContent =
-            setup && choice === 'confirm'
-              ? `${action === 'Install' ? 'Installing' : 'Connecting'} and checking the server…`
-              : 'Sending decision…';
+          status.textContent = setup && choice === 'confirm' ? working : 'Sending decision…';
           try {
             const data = await answer(choice);
             const current = data.write_card?.id === initial.id ? data : await answer('status');
@@ -107,6 +105,8 @@
           const steps = add(item, 'ol', '');
           if (setup.action === 'install' && !setup.installed)
             add(steps, 'li', 'Install and enable the plugin on this Mac.');
+          if (setup.action === 'install' && setup.installed)
+            add(steps, 'li', 'Use the installed copy. Enable it if it is switched off.');
           add(steps, 'li', `Connect to ${setup.workspace} and check that the server answers.`);
           add(steps, 'li', `Give ${card.agent} access. Other agents are not changed.`);
           add(item, 'p', 'Tools that delete start switched off.');

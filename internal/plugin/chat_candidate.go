@@ -26,6 +26,7 @@ type ChatCandidate struct {
 	AlreadyInstalled bool
 	installed        InstalledPlugin
 	treeDigest       string
+	installDigest    string // selected manifest root (Codex may use a version subdirectory)
 	commit           string
 }
 
@@ -76,8 +77,15 @@ func (m *Manager) PrepareChatCandidate(ctx context.Context, source string) (*Cha
 		if CanonicalChatLink(existing.Source) != CanonicalChatLink(source) {
 			return nil, errors.New("another plugin already uses that name; use the Plugins page")
 		}
+		c.installDigest = digest
+		if d.InstallDir != root {
+			c.installDigest, err = chatTreeDigest(d.InstallDir)
+			if err != nil {
+				return nil, err
+			}
+		}
 		_, local, localDigest, err := inspectChatTree(existing.InstallDir, source)
-		if err != nil || local.Fingerprint != report.Fingerprint || local.Version != report.Version || localDigest != digest || existing.ComponentFingerprint != report.Fingerprint {
+		if err != nil || local.Fingerprint != report.Fingerprint || local.Version != report.Version || localDigest != c.installDigest || existing.ComponentFingerprint != report.Fingerprint {
 			return nil, errors.New("the installed copy differs from this link; review it on the Plugins page")
 		}
 		c.AlreadyInstalled = true
@@ -98,7 +106,7 @@ func inspectChatTree(root, source string) (PluginDescriptor, TrustReport, string
 	}
 	m, err := DetectManifest(root, "")
 	if err != nil {
-		return d, report, "", errors.New("Ori cannot install this repository from chat yet; use the Plugins page")
+		return d, report, "", errors.New("this repository cannot be installed from chat yet; use the Plugins page")
 	}
 	if m.contribution != nil {
 		return d, report, "", errors.New("this plugin brings more than servers and skills; use the Plugins page")
@@ -110,7 +118,7 @@ func inspectChatTree(root, source string) (PluginDescriptor, TrustReport, string
 	}
 	d, err = Normalize(m, source)
 	if err != nil || len(d.MCPServers) == 0 || !componentName.MatchString(d.Name) {
-		return d, report, "", errors.New("Ori cannot install this plugin from chat; use the Plugins page")
+		return d, report, "", errors.New("this plugin cannot be installed from chat; use the Plugins page")
 	}
 	for _, s := range d.MCPServers {
 		if !componentName.MatchString(s.Name) {
@@ -129,11 +137,16 @@ func chatTreeDigest(root string) (string, error) {
 	h := sha256.New()
 	var bytesLeft int64 = chatTreeLimit
 	count := 0
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	base, err := os.OpenRoot(root)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = base.Close() }()
+	err = fs.WalkDir(base.FS(), ".", func(rel string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if path != root && filepath.Dir(path) == root && d.Name() == ".git" && d.IsDir() {
+		if rel == ".git" && d.IsDir() {
 			return filepath.SkipDir
 		}
 		if d.IsDir() {
@@ -150,14 +163,10 @@ func chatTreeDigest(root string) (string, error) {
 		if count > chatFileLimit || info.Size() > bytesLeft {
 			return errors.New("plugin exceeds chat preview size limit")
 		}
-		rel, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
 		if _, err = fmt.Fprintf(h, "%q:%o:%d:", filepath.ToSlash(rel), info.Mode().Perm()&0111, info.Size()); err != nil {
 			return err
 		}
-		f, err := os.Open(path) // #nosec G304 -- regular file enumerated inside the private candidate tree
+		f, err := base.Open(rel)
 		if err != nil {
 			return err
 		}

@@ -3,7 +3,9 @@ package plugin
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/johnjallday/ori-agent/internal/workspacedashboard"
 )
@@ -197,6 +199,18 @@ type ArtifactDisclosure struct {
 // so a CLI/UI can render the disclosure (supplied by the HTTP/UI layer).
 type ConfirmFunc func(TrustReport) bool
 
+// DisplayCommand preserves argument boundaries and makes control characters
+// visible. This is disclosure text, not a command to pass to a shell.
+func DisplayCommand(command string, args []string) string {
+	words := append([]string{command}, args...)
+	for i, v := range words {
+		if v == "" || strings.ContainsAny(v, `"'\`) || strings.ContainsFunc(v, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsPrint(r) }) {
+			words[i] = strconv.Quote(v)
+		}
+	}
+	return strings.Join(words, " ")
+}
+
 // BuildTrustReport produces the install disclosure for a descriptor, resolving
 // the exact commands each MCP server will run and flagging missing binaries.
 func BuildTrustReport(d PluginDescriptor) TrustReport {
@@ -207,12 +221,12 @@ func BuildTrustReport(d PluginDescriptor) TrustReport {
 	}
 	for _, spec := range d.MCPServers {
 		cmd, args := resolveCommand(spec, d.InstallDir)
-		full := cmd
-		if len(args) > 0 {
-			full = cmd + " " + strings.Join(args, " ")
-		}
+		full := DisplayCommand(cmd, args)
 		name := NamespacedServerName(d.Name, spec.Name)
 		r.MCPCommands = append(r.MCPCommands, fmt.Sprintf("%s → %s", name, full))
+		if len(spec.Env) > 0 {
+			r.Warnings = append(r.Warnings, fmt.Sprintf("%s: the plugin supplies %d environment settings to this command", name, len(spec.Env)))
+		}
 		if !CommandAvailable(cmd) {
 			r.Warnings = append(r.Warnings, fmt.Sprintf("%s: command not found — install the binary, then enable", name))
 		}

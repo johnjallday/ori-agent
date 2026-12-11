@@ -41,7 +41,7 @@ func withChatGitRemote(ctx context.Context, address string, use func(context.Con
 	if err != nil {
 		return err
 	}
-	defer ln.Close()
+	defer func() { _ = ln.Close() }()
 	token := "/" + uuid.NewString()
 	remote := strings.TrimSuffix(address, "/")
 	transport := http.DefaultTransport.(*http.Transport).Clone()
@@ -51,7 +51,7 @@ func withChatGitRemote(ctx context.Context, address string, use func(context.Con
 	// Honor Git's CA bundle for self-hosted HTTPS servers (and disposable
 	// fixture CAs) without honoring any setting that disables verification.
 	if ca := os.Getenv("GIT_SSL_CAINFO"); ca != "" {
-		pem, err := os.ReadFile(ca) // #nosec G304 -- operator-provided Git CA bundle, not a repository-supplied path
+		pem, err := os.ReadFile(ca) // #nosec G304 G703 -- operator-provided Git CA bundle, not a repository-supplied path
 		if err != nil {
 			return errors.New("could not read Git HTTPS CA bundle")
 		}
@@ -98,12 +98,12 @@ func withChatGitRemote(ctx context.Context, address string, use func(context.Con
 		if r.Method == "POST" {
 			req.Header.Set("Content-Type", "application/x-git-upload-pack-request")
 		}
-		resp, err := client.Do(req)
+		resp, err := client.Do(req) // #nosec G704 -- exact HTTPS origin pasted by the person; only smart-Git endpoints, no proxy, redirects or credentials
 		if err != nil {
 			w.WriteHeader(502)
 			return
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != wantContent || resp.ContentLength > budget.Load() {
 			w.WriteHeader(502)
 			return
@@ -127,7 +127,7 @@ func withChatGitRemote(ctx context.Context, address string, use func(context.Con
 		}
 	})}
 	go func() { _ = srv.Serve(ln) }()
-	defer srv.Close()
+	defer func() { _ = srv.Close() }()
 	return use(ctx, "http://"+ln.Addr().String()+token)
 }
 
