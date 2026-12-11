@@ -516,7 +516,7 @@ async function resume(id, options = {}) {
         renderFolderFocus(row, message.folder_focus);
       // A saved reply lists what it read then; reloading reads nothing again.
       if (message.role === 'assistant') {
-        renderServerReads(row, message.server_reads);
+        renderServerReads(row?.firstElementChild, message.server_reads);
         renderTurnSources(row, message.workspace_context, { historical: true });
         renderResearchSources(row, message.workspace_context, { historical: true });
       }
@@ -711,7 +711,7 @@ function applyReply(data, rows = {}) {
     renderTurnSources(rows.assistantRow, data.workspace_context);
     renderResearchSources(rows.assistantRow, data.workspace_context);
   }
-  renderServerReads(rows.assistantRow, data?.server_reads);
+  renderServerReads(rows.assistantRow?.firstElementChild, data?.server_reads);
   const reply = data?.conversation;
   if (!reply) return { notice: '', stored: false, restoreInput: shouldRestoreInput(data) };
   if (reply.error === 'link_context_unavailable') window.PersonalAssistantLink?.lost?.();

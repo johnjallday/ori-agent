@@ -431,8 +431,13 @@ func (h *HomeAssistantAskHandler) Ask(ctx context.Context, req HomeAssistantAskR
 	}
 
 	if conversation != nil && conversation.id != "" && req.resume == nil && prompt != "" {
-		if cards, ok := h.HQConnections.(HQCardBroker); ok {
-			cards.DismissHQCard(ctx, conversation.id)
+		if cards, ok := h.HQConnections.(HQCardBroker); ok && cards.DismissHQCard(ctx, conversation.id) {
+			// Settling the receipt changed the canonical message epoch. Pin
+			// this new turn after that change, without relaxing its save CAS.
+			conversation, refusal = h.openConversation(ctx, req.Conversation, workContext)
+			if refusal != "" {
+				return conversationRefusal(refusal, intent, identity)
+			}
 		}
 	}
 	refs := req.Context
@@ -1066,6 +1071,7 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 		rounds = 8
 	}
 	start := 0
+	servedAction := false
 	if cp := turn.resume; cp != nil {
 		if provider.Name() != cp.provider || model != cp.model {
 			return "", errAssistantWorkspaceScopeChanged
@@ -1120,7 +1126,7 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 			return "", assistantdiscovery.ErrReviewRefused
 		}
 		if len(resp.ToolCalls) == 0 {
-			if round == 0 && turn.resume == nil && operations == nil && !hireProposalWithheld(ctx) {
+			if !servedAction && turn.resume == nil && operations == nil && !hireProposalWithheld(ctx) {
 				if offer, ok := inventory.unansweredAction(ctx, proposal, turn.originalPrompt, resp.Content); ok {
 					return offer, nil
 				}
@@ -1153,6 +1159,7 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 		cp := &hqCheckpoint{provider: provider.Name(), model: model, next: round + 1}
 		for _, tc := range calls {
 			if tool, ok := connectedTools[tc.Name]; ok {
+				servedAction = true
 				current, err := h.resolvePersonalAssistantContext(ctx)
 				if err != nil || !sameHQHire(turn.connected, current) {
 					return "", errAssistantWorkspaceScopeChanged
@@ -1177,6 +1184,9 @@ func (h *HomeAssistantAskHandler) runModel(ctx context.Context, turn modelTurn) 
 				cancel()
 				conversation = append(conversation, llm.NewToolMessage(tc.ID, hqReference(result, err)))
 				continue
+			}
+			if tc.Name == secondBrainCaptureTool {
+				servedAction = true
 			}
 			result, toolErr := registry.Execute(ctx, tc.Name, tc.Arguments)
 			if toolErr != nil {

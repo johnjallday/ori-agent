@@ -31,8 +31,9 @@ type cardBrokerProbe struct {
 	dismissed []string
 }
 
-func (b *cardBrokerProbe) DismissHQCard(_ context.Context, id string) {
+func (b *cardBrokerProbe) DismissHQCard(_ context.Context, id string) bool {
 	b.dismissed = append(b.dismissed, id)
+	return true
 }
 func (b *cardBrokerProbe) SaveHQCard(ctx context.Context, hq, hire, sid string, w []HQWrite, _ []session.ServerRead, check func(context.Context) error, resume func(context.Context, []HQResult) HomeAssistantAskResponse) (*session.WriteCard, error) {
 	b.check, b.resume = check, resume

@@ -2,14 +2,15 @@ package agenthttp
 
 import (
 	"context"
-	"github.com/johnjallday/ori-agent/internal/llm"
 	"testing"
+
+	"github.com/johnjallday/ori-agent/internal/llm"
 )
 
 func TestUnservedHQActionOffersAnEditableHire(t *testing.T) {
 	f, _, _, _ := newHireProposalFixture(t)
 	f.handler.HQConnections = inventoryFunc(func(context.Context, string, string) HQInventory { return HQInventory{Servers: []string{"Notebook"}} })
-	f.provider.script = []llm.ChatResponse{{Content: "I can't run that."}}
+	f.provider.script = []llm.ChatResponse{toolCall("home_workspaces", nil), {Content: "I can't run that, but can offer to help."}}
 	response := askHire(f, "run the tests in my repo")
 	if response.Confirmation == nil || response.Confirmation.ActionType != HomeActionHireAgent {
 		t.Fatalf("no hire offer: %+v", response)

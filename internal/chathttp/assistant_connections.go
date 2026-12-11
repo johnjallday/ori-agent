@@ -30,8 +30,12 @@ func (h *Handler) HasHQConnections(hq, hire string) bool {
 
 func (p *writeProposal) Receipt() session.WriteCardCall { return p.call }
 
-func (h *Handler) DismissHQCard(ctx context.Context, sessionID string) {
-	h.dismissWaitingWrites(ctx, sessionID)
+func (h *Handler) DismissHQCard(ctx context.Context, sessionID string) bool {
+	if p := h.waitingCard(sessionID); p != nil {
+		h.closeWaiting(ctx, p, "Not run")
+		return true
+	}
+	return false
 }
 
 func (h *Handler) SaveHQCard(ctx context.Context, hq, hire, sid string, writes []agenthttp.HQWrite, reads []session.ServerRead, valid func(context.Context) error, resume func(context.Context, []agenthttp.HQResult) agenthttp.HomeAssistantAskResponse) (*session.WriteCard, error) {
