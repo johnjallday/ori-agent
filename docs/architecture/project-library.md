@@ -865,7 +865,7 @@ tags, eight at a time, in the Songs dialog, and stops whenever they like. No
 model and no manager is part of it: Ori goes by folders, save dates and the
 facts it read (it does not hear the audio), and only the owner's press writes.
 
-- **The line.** While songs have no tags and were not passed, the Songs list
+- **The line.** While any kept song has no tags, passed or not, the Songs list
   has one quiet line beside the reading line: "20 songs have no tags." with
   Add tags. The count is the owner's list answer's `untagged`, counted over
   every song the Home keeps like `tags`. A read-only Home, a package turned
@@ -877,7 +877,9 @@ facts it read (it does not hear the audio), and only the owner's press writes.
   up to eight songs with no tags of one folder (as Group by Folder and Files
   name it), or for songs in no folder of one year saved; folders and years run
   newest first by the newest save of any song in them (tagged or not, so
-  tagging part of a folder never moves it), songs newest first. One sentence
+  tagging part of a folder never moves it), songs newest first. Never-passed
+  songs come first. Previously passed songs follow in oldest-pass order
+  across folders, using the same group and song order to break ties. One sentence
   says what a batch shares (the folder, and the month when all were saved in
   one; the year for songs in no folder) and how many more come after. Each row
   shows the song's name and the facts the list shows.
@@ -893,25 +895,25 @@ facts it read (it does not hear the audio), and only the owner's press writes.
   updated or skipped on its own (a song changed or removed elsewhere is named
   with why and stays to be tagged), with the tag write's rules, and a tag new
   to the Home kept in the first spelling the press gives it. Undo (thirty
-  seconds) sets each song's tags back and takes its pass back, and the round
-  shows that batch again.
+  seconds) restores each successful song's tags or its previous pass, so a
+  re-pass followed by Undo keeps the song's earlier place and Not now choice.
 - **Passed.** A song left without a tag in a saved batch, a batch skipped, and
   Not now after an Open are passed: `entries[].tags_passed_at`, written only by
   the same write's per-song `pass`, kept with the song in the Home's library
   (not the browser) and never shown as a tag or sent to a model. It changes no
   field and neither revision, so nothing about the song goes stale, and is
-  checked against the fields revision like a tag edit. Coming back on this or
-  another computer opens the first batch not tagged or passed. When only
-  passed songs are left, the last screen says how many still have no tags and
-  offers to go through them again (`POST …/library/tags/round/again` takes
-  back the passes of songs still without tags). Like the fields #981 and #985
+  checked against the fields revision like a tag edit. The open round echoes
+  its server-issued start time on each read. Songs passed since then do not
+  repeat in that sitting. The last screen says how many still have no tags;
+  Go through them again starts a new sitting without clearing any pass. Like
+  the fields #981 and #985
   added, it is omitted until set, and an older Ori refuses a library that holds
   it.
 - **After an Open or a Set up.** When the owner presses Open, or finishes Set
   up, on a song with no tags in the Songs list, the line that reports it also
   asks for its tags: the tags in use as one-press buttons, a field, Not now. A
-  tag is written at once; Not now passes the song, so it is not asked again and
-  leaves the count. An Open that is refused or finds no app asks nothing; a
+  tag is written at once; Not now passes the song, so it is not asked again
+  but still counts until tagged. An Open that is refused or finds no app asks nothing; a
   sandbox's skipped launch counts as an Open. Files, Recent Projects and the
   finder open a song as before.
 - **Demo.** `scripts/home-songs-tagging-demo.sh seed` imports the acceptance

@@ -112,7 +112,8 @@ func TestLibraryTagsHTTP_AddRemoveShownAndOfferedOnTheOwnersList(t *testing.T) {
 
 type tagRoundAnswer struct {
 	projectlibrary.TagRound
-	ReadOnly bool `json:"read_only"`
+	Sitting  string `json:"sitting"`
+	ReadOnly bool   `json:"read_only"`
 }
 
 func tagRound(t *testing.T, handler *Handler, homeID, query string) (int, tagRoundAnswer, string) {
@@ -129,7 +130,11 @@ func tagRound(t *testing.T, handler *Handler, homeID, query string) (int, tagRou
 // it on a Home without tags or with its package turned off.
 func TestLibraryTagRoundHTTP_ReadSavePassAndAgain(t *testing.T) {
 	handler, station, installed := tagsHome(t, true)
-	code, round, body := tagRound(t, handler, station.ID, "?time_zone=UTC")
+	code, round, body := tagRound(t, handler, station.ID, "?time_zone=UTC&sitting=new")
+	sitting := round.Sitting
+	if sitting == "" {
+		t.Fatal("server didn't issue a sitting boundary")
+	}
 	if code != http.StatusOK || round.Left != 3 || round.Batch == nil || len(round.Batch.Rows) != 3 || round.ReadOnly {
 		t.Fatalf("round: %d %s", code, body)
 	}
@@ -145,12 +150,21 @@ func TestLibraryTagRoundHTTP_ReadSavePassAndAgain(t *testing.T) {
 		t.Fatalf("press: %d %s", code, body)
 	}
 	page := tagsList(t, handler, station.ID)
-	if page.Untagged != 0 || !reflect.DeepEqual(rowTags(page, "slow"), []string{"ambient"}) {
+	if page.Untagged != 2 || !reflect.DeepEqual(rowTags(page, "slow"), []string{"ambient"}) {
 		t.Fatalf("list after the press: untagged %d rows %+v", page.Untagged, page.Rows)
 	}
-	if _, round, _ = tagRound(t, handler, station.ID, ""); round.Left != 0 || round.Passed != 2 || round.Batch != nil {
+	if _, round, _ = tagRound(t, handler, station.ID, "?sitting="+sitting); round.Left != 0 || round.Passed != 2 || round.Batch != nil {
 		t.Fatalf("all done: %+v", round)
 	}
+	if code, round, _ = tagRound(t, handler, station.ID, "?sitting=new"); code != http.StatusOK || round.Left != 2 || round.Passed != 0 || round.Batch == nil || !round.Batch.Rows[0].TagsPassed {
+		t.Fatalf("new sitting should read the passes, not clear them: %+v", round)
+	}
+	for _, query := range []string{"?sitting=", "?sitting=tomorrow", "?sitting=new&sitting=new", "?sitting=9999-12-31T23:59:59Z"} {
+		if code, _, _ = tagRound(t, handler, station.ID, query); code != http.StatusBadRequest {
+			t.Fatalf("%s: %d", query, code)
+		}
+	}
+	// Legacy clients can still explicitly reset their passes.
 	response := httptest.NewRecorder()
 	handler.AgainAssistantLibraryTagRound(response, assistantProgramRequest(http.MethodPost, "/library/tags/round/again", station.ID,
 		`{"idempotency_key":"again-1"}`))

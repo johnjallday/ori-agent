@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { openSongInAppOutcome } from './library-open.js';
 import {
   TagRoundDraft,
+  TagRoundView,
   asksForTags,
   batchMonth,
   batchSentence,
@@ -107,6 +108,35 @@ test('the round counts what is done since it opened, skips included', () => {
   assert.equal(countWord(3), 'three');
 });
 
+test('a sitting echoes the server clock; a lost Skip response retries the same write', async () => {
+  const clock = '2026-12-01T00:00:00.123456789Z';
+  const queries = [],
+    presses = [];
+  const view = new TagRoundView({
+    section: () => null,
+    field: () => FIELD,
+    words: () => WORDS,
+    readOnly: () => false,
+    timeZone: () => 'UTC',
+    request: async path => {
+      queries.push(new URL(path, 'http://localhost').searchParams.get('sitting'));
+      return { sitting: clock, left: 1, passed: 0, batch: { rows: [row('a', '')] } };
+    },
+    post: async (_path, body) => {
+      presses.push(body);
+      if (presses.length === 1) throw new Error('response lost');
+      return { replay: true, updated: [{ entry_id: 'a', fields: { revision: 0 } }] };
+    }
+  });
+  await view.begin();
+  await view.press(view.draft.skipEntries(), true);
+  await view.press(view.draft.skipEntries(), true);
+  assert.deepEqual(presses[0], presses[1]);
+  await view.again();
+  assert.deepEqual(queries, ['new', clock, 'new']);
+  assert.equal(presses.length, 2, 'Again reads, it does not reset passes');
+});
+
 test('the last screen offers to go through passed songs again', () => {
   assert.deepEqual(roundEndView({ left: 0, passed: 11 }, { field: FIELD, words: WORDS }), {
     text: 'That was all. 11 songs still have no tags: you passed them.',
@@ -193,8 +223,17 @@ test('what a press did, each song not saved named with why, and its Undo', () =>
   const rows = [row('album 1', ''), row('album 3', ''), row('album 6', '')];
   const outcome = {
     updated: [
-      { entry_id: 'album 1', fields: { revision: 3 }, tags_passed: false },
-      { entry_id: 'album 6', fields: { revision: 0 }, tags_passed: true }
+      {
+        entry_id: 'album 1',
+        fields: { revision: 3, extra: { tags: ['beat'] } },
+        tags_passed: true
+      },
+      {
+        entry_id: 'album 6',
+        fields: { revision: 0 },
+        tags_passed: true,
+        undo_pass: { at: '2026-12-01T12:00:00Z', previous: '2026-11-30T12:00:00Z' }
+      }
     ],
     skipped: [{ entry_id: 'album 3', reason: 'revision_changed' }]
   };
@@ -212,7 +251,12 @@ test('what a press did, each song not saved named with why, and its Undo', () =>
   );
   assert.deepEqual(undoEntries(outcome, FIELD), [
     { entry_id: 'album 1', if_fields_revision: 3, tags: { id: 'tags', set: [] } },
-    { entry_id: 'album 6', if_fields_revision: 0, pass: false }
+    {
+      entry_id: 'album 6',
+      if_fields_revision: 0,
+      pass: false,
+      undo_pass: outcome.updated[1].undo_pass
+    }
   ]);
 });
 

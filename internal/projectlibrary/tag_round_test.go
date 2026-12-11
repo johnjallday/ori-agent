@@ -69,7 +69,7 @@ func seedRoundLibrary(t testing.TB, songs []roundSong) (*Store, Scope) {
 
 func roundOf(t testing.TB, s *Store, scope Scope) TagRound {
 	t.Helper()
-	round, err := s.TagRound(scope, "tags", "UTC")
+	round, err := s.TagRound(scope, "tags", "UTC", time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,9 +152,9 @@ func TestTagRound_BatchesByFolderNewestFirstFromEverySongKept(t *testing.T) {
 		batchIDs(fourth) != "loose a,loose b,loose c" {
 		t.Fatalf("songs in no folder by the year saved: %+v", fourth)
 	}
-	// The list's line counts what the round counts.
+	// The list also counts the nine passed songs.
 	page, err := s.QueryFolderSections(scope, Search{PageSize: 50, TagsField: "tags"})
-	if err != nil || page.Untagged != 3 {
+	if err != nil || page.Untagged != 12 {
 		t.Fatalf("untagged on the list: %d %v", page.Untagged, err)
 	}
 	passed := 0
@@ -165,6 +165,68 @@ func TestTagRound_BatchesByFolderNewestFirstFromEverySongKept(t *testing.T) {
 	}
 	if passed != 9 {
 		t.Fatalf("passed rows = %d", passed)
+	}
+}
+
+// A new sitting draws one ordered queue across folders. Passing an old pass
+// moves it to the back, but not out of the count or back into this sitting.
+func TestTagRound_OldPassesCountAndFollowFreshSongs(t *testing.T) {
+	s, scope := seedRoundLibrary(t, []roundSong{{"a", "A/a", 1}, {"b", "A/b", 2}, {"c", "B/c", 3}, {"d", "B/d", 4}})
+	now := roundNow
+	s.now = func() time.Time { return now }
+	press := func(entries []BulkFieldsEntry, key string) BulkFieldsResult {
+		t.Helper()
+		result, err := s.CommitBulkFields(scope, entries, FieldsPatch{}, key, "owner")
+		if err != nil || len(result.Skipped) != 0 {
+			t.Fatalf("%s: %+v %v", key, result, err)
+		}
+		return result
+	}
+	yes, no := true, false
+	for _, id := range []string{"d", "b", "c"} {
+		press([]BulkFieldsEntry{{EntryID: id, Pass: &yes}}, "first-"+id)
+		now = now.Add(time.Second)
+	}
+	start := now
+	check := func(want string, left, passed int) TagRound {
+		t.Helper()
+		round, err := s.TagRound(scope, "tags", "UTC", start)
+		if err != nil || batchIDs(round) != want || round.Left != left || round.Passed != passed {
+			t.Fatalf("want %q, %d left + %d passed, got %q, %d + %d: %v", want, left, passed, batchIDs(round), round.Left, round.Passed, err)
+		}
+		page, err := s.QueryFolderSections(scope, Search{TagsField: "tags", PageSize: 1})
+		if err != nil || page.Untagged != left+passed {
+			t.Fatalf("whole-list count %d: %v", page.Untagged, err)
+		}
+		return round
+	}
+	round := check("a", 4, 0)
+	press(batchSave(round, map[string][]string{"a": {"beat"}}), "tag-fresh")
+	round = check("d", 3, 0) // not c from the same folder, nor b from the newest folder
+	skip := batchSave(round, nil)
+	undo := press(skip, "re-pass").Updated[0].UndoPass
+	check("b", 2, 1) // a pass exactly at the sitting boundary counts as done
+	now = now.Add(time.Second)
+	if !press(skip, "re-pass").Replay {
+		t.Fatal("skip was not replayed")
+	}
+	press([]BulkFieldsEntry{{EntryID: "d", Pass: &no, UndoPass: undo}}, "undo-re-pass")
+	round = check("d", 3, 0) // the original timestamp, not a never-passed song
+	press(batchSave(round, nil), "re-pass-again")
+	stale, err := s.CommitBulkFields(scope, []BulkFieldsEntry{{EntryID: "d", Pass: &no, UndoPass: undo}}, FieldsPatch{}, "stale-undo", "owner")
+	if err != nil || len(stale.Skipped) != 1 || stale.Skipped[0].Reason != BulkSkipRevisionChanged {
+		t.Fatalf("older Undo must not move the renewed pass: %+v %v", stale, err)
+	}
+	press([]BulkFieldsEntry{{EntryID: "b", Tags: &TagsPatch{ID: "tags", Add: []string{"beat"}}}}, "tag-elsewhere")
+	round = check("c", 1, 1)
+	press(batchSave(round, nil), "skip-last")
+	check("", 0, 2)
+	start = now.Add(time.Second)
+	check("c,d", 2, 0) // equal pass times use the established newest-save order
+	agent, err := s.Query(scope, Search{TagsField: "tags"})
+	wire, _ := json.Marshal(agent)
+	if err != nil || strings.Contains(string(wire), "tags_passed") || strings.Contains(string(wire), "untagged") {
+		t.Fatalf("agent projection: %s %v", wire, err)
 	}
 }
 
@@ -363,10 +425,10 @@ func TestTagRound_LeftOutSongsAndARefusedHome(t *testing.T) {
 		len(result.Skipped) != 1 || result.Skipped[0].Reason != BulkSkipNotFound {
 		t.Fatalf("passing a left-out song: %+v %v", result, err)
 	}
-	if _, err := s.TagRound(scope, "", "UTC"); !errors.Is(err, ErrConflict) {
+	if _, err := s.TagRound(scope, "", "UTC", time.Time{}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("no tags field: %v", err)
 	}
-	if _, err := s.TagRound(scope, "tags", "not a zone"); !errors.Is(err, ErrConflict) {
+	if _, err := s.TagRound(scope, "tags", "not a zone", time.Time{}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("bad zone: %v", err)
 	}
 }

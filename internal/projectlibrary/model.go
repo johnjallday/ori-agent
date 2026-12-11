@@ -344,8 +344,8 @@ type Entry struct {
 	Fields       Fields        `json:"fields"`
 	// TagsPassedAt is when the owner passed this song in a tagging round
 	// (Skip, a save that left it without a tag, or Not now after an Open):
-	// the round and the Songs list's line then leave it out
-	// (home-songs-tagging). It is the owner's choice only: not a tag, never
+	// later sittings offer the oldest passes first. The song still counts
+	// as untagged. It is the owner's choice only: not a tag, never
 	// shown as one, never projected to a model, and it changes neither
 	// revision. Absent until set.
 	TagsPassedAt *time.Time `json:"tags_passed_at,omitempty"`

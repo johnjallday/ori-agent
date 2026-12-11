@@ -27,8 +27,8 @@ export function countWord(n) {
 }
 
 /**
- * The Songs list's quiet line: how many songs have no tags and were not
- * passed, with the button that opens a round. Nothing on a Home without
+ * The Songs list's quiet line: how many songs have no tags (passed or not),
+ * with the button that opens a round. Nothing on a Home without
  * tags, a read-only one, while the round is open, or when none are left.
  */
 export function tagsLineView(untagged, { field, words, readOnly = false, open = false } = {}) {
@@ -316,7 +316,9 @@ export function roundSavedText(outcome, rows, { field, words, skip = false }) {
   const updated = Array.isArray(outcome?.updated) ? outcome.updated : [];
   const skipped = Array.isArray(outcome?.skipped) ? outcome.skipped : [];
   const name = field.label.toLowerCase();
-  const passed = updated.filter(item => item?.tags_passed).length;
+  // A tagged song can still carry an older pass. Count the tags the write
+  // returned, not the marker that suppresses the question after Open.
+  const passed = updated.filter(item => !item.fields?.extra?.[field.id]?.length).length;
   const tagged = updated.length - passed;
   let line = '';
   if (skip) line = passed ? `Skipped ${songs(words, passed)}.` : '';
@@ -340,11 +342,18 @@ export function roundSavedText(outcome, rows, { field, words, skip = false }) {
 
 /** Undo of a press: each saved song's tags set back to none and its pass taken back. */
 export function undoEntries(outcome, field) {
+  // A replay returns current fields, not the original pass before-image.
+  if (outcome?.replay) return [];
   return (Array.isArray(outcome?.updated) ? outcome.updated : [])
     .filter(item => text(item?.entry_id) && Number.isInteger(item?.fields?.revision))
     .map(item =>
-      item.tags_passed
-        ? { entry_id: item.entry_id, if_fields_revision: item.fields.revision, pass: false }
+      item.undo_pass
+        ? {
+            entry_id: item.entry_id,
+            if_fields_revision: item.fields.revision,
+            pass: false,
+            undo_pass: item.undo_pass
+          }
         : {
             entry_id: item.entry_id,
             if_fields_revision: item.fields.revision,
@@ -681,7 +690,7 @@ const roundKey = action => `library-${action}-${globalThis.crypto.randomUUID()}`
  * The round as the Songs dialog runs it. host: { request(path), post(path,
  * body), field(), words(), readOnly(), facts(row), section(), timeZone(),
  * closed(message) }. It reads the round from the server after every press,
- * so the place is always the server's: the first batch not tagged or passed.
+ * carrying the same server-clock boundary until the owner starts again.
  */
 export class TagRoundView {
   constructor(host) {
@@ -698,7 +707,11 @@ export class TagRoundView {
 
   async begin() {
     this.open = true;
-    this.start = null;
+    this.busy = false;
+    this.start = {};
+    this.round = null;
+    this.draft = null;
+    this.pendingPress = null;
     this.message = '';
     this.clearUndo();
     await this.load();
@@ -706,12 +719,16 @@ export class TagRoundView {
   }
 
   async load({ message } = {}) {
+    const start = this.start;
     let round = null;
     try {
-      const query = new URLSearchParams({ time_zone: this.host.timeZone() || 'UTC' });
+      const query = new URLSearchParams({
+        time_zone: this.host.timeZone() || 'UTC',
+        sitting: this.start?.sitting || 'new'
+      });
       round = await this.host.request(`/tags/round?${query}`);
     } catch (error) {
-      if (!this.open) return;
+      if (!this.open || this.start !== start) return;
       if (error?.status === 409) {
         this.close('This Base has no tags to add now, so the round was closed.');
         return;
@@ -720,9 +737,11 @@ export class TagRoundView {
       this.render();
       return;
     }
-    if (!this.open) return;
+    if (!this.open || this.start !== start) return;
     this.round = round;
-    this.start ||= { left: round.left, passed: round.passed };
+    if (!start.sitting)
+      Object.assign(start, { left: round.left, passed: round.passed, sitting: round.sitting });
+    this.pendingPress = null;
     this.draft = new TagRoundDraft(round.batch, round.tags);
     if (message !== undefined) this.message = message;
     this.render();
@@ -804,20 +823,26 @@ export class TagRoundView {
     this.restore = skip ? 'skip' : 'save';
     this.clearUndo();
     this.render();
+    const start = this.start;
+    const payload = JSON.stringify(entries);
+    if (this.pendingPress?.payload !== payload) {
+      this.pendingPress = { payload, key: roundKey('tag-round') };
+    }
     let outcome = null;
     try {
       outcome = await this.host.post('/projects/fields/bulk', {
         entries,
-        idempotency_key: roundKey('tag-round')
+        idempotency_key: this.pendingPress.key
       });
     } catch (error) {
+      if (!this.open || this.start !== start) return;
       this.busy = false;
       this.message = error?.message || 'Nothing was saved. Try again.';
       this.render();
       this.restore = '';
       return;
     }
-    this.busy = false;
+    if (!this.open || this.start !== start) return;
     const said = roundSavedText(outcome, this.draft.rows, {
       field,
       words: this.host.words(),
@@ -825,11 +850,15 @@ export class TagRoundView {
     });
     this.setUndo(undoEntries(outcome, field));
     await this.load({ message: said });
+    if (!this.open || this.start !== start) return;
+    this.busy = false;
+    this.render();
     this.restore = '';
   }
 
   async revert() {
     const undo = this.undo;
+    const start = this.start;
     if (!undo || this.busy) return;
     this.clearUndo();
     this.busy = true;
@@ -842,11 +871,13 @@ export class TagRoundView {
         idempotency_key: roundKey('tag-round-undo')
       });
     } catch (error) {
+      if (!this.open || this.start !== start) return;
       this.busy = false;
       this.message = error?.message || 'Undo did not go through. Nothing more was changed.';
       this.render();
       return;
     }
+    if (!this.open || this.start !== start) return;
     this.busy = false;
     const restored = Array.isArray(outcome?.updated) ? outcome.updated.length : 0;
     const skipped = Array.isArray(outcome?.skipped) ? outcome.skipped.length : 0;
@@ -863,20 +894,8 @@ export class TagRoundView {
 
   async again() {
     if (this.busy || this.readOnly()) return;
-    this.busy = true;
-    this.render();
-    try {
-      await this.host.post('/tags/round/again', { idempotency_key: roundKey('tag-round-again') });
-    } catch (error) {
-      this.busy = false;
-      this.message = error?.message || 'Nothing was changed. Try again.';
-      this.render();
-      return;
-    }
-    this.busy = false;
-    this.start = null;
-    await this.load({ message: '' });
-    this.host.section()?.querySelector?.('#projectLibraryTagRoundTitle')?.focus();
+    // A new sitting offers old passes without clearing Not now after Open.
+    await this.begin();
   }
 
   setUndo(entries) {

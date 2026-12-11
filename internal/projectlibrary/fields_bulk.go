@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/johnjallday/ori-agent/internal/workspace"
 )
@@ -38,13 +39,30 @@ type BulkFieldsEntry struct {
 	// patch, and every one of its songs carries one or both.
 	Tags *TagsPatch `json:"tags,omitempty"`
 	Pass *bool      `json:"pass,omitempty"`
+	// UndoPass accompanies pass:false to undo only this particular pass.
+	UndoPass *PassUndo `json:"undo_pass,omitempty"`
+}
+
+// PassUndo is returned to the owner for the short-lived Undo button. Neither
+// the sitting nor this before-image is persisted in a second record.
+type PassUndo struct {
+	At       time.Time  `json:"at"`
+	Previous *time.Time `json:"previous,omitempty"`
+}
+
+// A pass doesn't bump the fields revision. Undo must also check the stamp
+// so it cannot roll back a more recent pass from another sitting.
+func (r BulkFieldsEntry) matches(entry *Entry) bool {
+	return entry.Fields.Revision == r.IfFieldsRevision && (r.UndoPass == nil ||
+		(entry.TagsPassedAt != nil && r.UndoPass.At.Equal(*entry.TagsPassedAt)))
 }
 
 type BulkFieldsUpdated struct {
 	EntryID string `json:"entry_id"`
 	Fields  Fields `json:"fields"`
 	// TagsPassed is whether the song is passed after the write.
-	TagsPassed bool `json:"tags_passed,omitempty"`
+	TagsPassed bool      `json:"tags_passed,omitempty"`
+	UndoPass   *PassUndo `json:"undo_pass,omitempty"`
 }
 
 // BulkPerSong reports whether a bulk request's songs carry their own tags
@@ -221,6 +239,10 @@ func (s *Store) CommitBulkFields(scope Scope, entries []BulkFieldsEntry, patch F
 			(perSong && entry.Tags == nil && entry.Pass == nil) {
 			return BulkFieldsResult{}, ErrConflict
 		}
+		if undo := entry.UndoPass; undo != nil && (entry.Pass == nil || *entry.Pass || entry.Tags != nil || undo.At.IsZero() ||
+			(undo.Previous != nil && (undo.Previous.IsZero() || undo.Previous.After(undo.At)))) {
+			return BulkFieldsResult{}, ErrConflict
+		}
 		seen[entry.EntryID] = true
 		if entry.Tags == nil {
 			continue
@@ -308,7 +330,7 @@ func (s *Store) CommitBulkFields(scope Scope, entries []BulkFieldsEntry, patch F
 				switch {
 				case index < 0:
 					reason = BulkSkipNotFound
-				case current.Entries[index].Fields.Revision != requested.IfFieldsRevision:
+				case !requested.matches(&current.Entries[index]):
 					reason = BulkSkipRevisionChanged
 				}
 				if reason != "" {
@@ -336,17 +358,20 @@ func (s *Store) CommitBulkFields(scope Scope, entries []BulkFieldsEntry, patch F
 					entry.Fields, entry.Revision = fields, entry.Revision+1
 				}
 				// A pass is kept with the song and changes nothing else about it.
+				var undo *PassUndo
 				if requested.Pass != nil {
 					switch {
-					case !*requested.Pass:
+					case *requested.Pass:
+						undo = &PassUndo{At: now, Previous: entry.TagsPassedAt}
+						entry.TagsPassedAt = &now
+					case requested.UndoPass != nil:
+						entry.TagsPassedAt = requested.UndoPass.Previous
+					default:
 						entry.TagsPassedAt = nil
-					case entry.TagsPassedAt == nil:
-						at := now
-						entry.TagsPassedAt = &at
 					}
 				}
 				result.Updated = append(result.Updated, BulkFieldsUpdated{EntryID: entry.ID, Fields: entry.Fields,
-					TagsPassed: entry.TagsPassedAt != nil})
+					TagsPassed: entry.TagsPassedAt != nil, UndoPass: undo})
 				receipt.Updated = append(receipt.Updated, entry.ID)
 			}
 			current.BulkFieldReceipts = append(current.BulkFieldReceipts, receipt)
