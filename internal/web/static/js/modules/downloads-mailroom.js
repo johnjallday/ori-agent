@@ -77,6 +77,7 @@ const desk = `<svg class="dm-desk" viewBox="0 0 700 300" aria-hidden="true" focu
 export function openMailroom({
   workspaceId,
   link,
+  slug,
   anchored,
   opener,
   openFiles,
@@ -140,6 +141,8 @@ export function openMailroom({
           openInbox({
             dialog,
             workspaceId,
+            slug,
+            anchored,
             link,
             room,
             files: () => leave(openFiles),
@@ -170,6 +173,11 @@ export function bindMailroomTile(tile, ws, signal) {
     if (signal.aborted) return;
     slot.textContent = mailroomSign(answer);
     slot.title = 'Open Downloads mailroom (M)';
+    tile.setAttribute('aria-keyshortcuts', 'M');
+    tile.setAttribute(
+      'aria-description',
+      slot.textContent + '. Press M for the Downloads mailroom.'
+    );
   };
   const refresh = async () => {
     if (document.hidden || signal.aborted) return;

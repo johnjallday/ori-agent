@@ -233,3 +233,75 @@
 .dm-panel > .dm-note {
   margin-top: 18px;
 }
+.dm-panel .dm-path {
+  margin-top: 12px;
+  padding: 16px;
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--wash);
+  font-family: ui-monospace, monospace;
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+.dm-panel > button,
+.dm-panel details button {
+  display: block;
+  text-align: left;
+  border: 1px solid var(--line);
+}
+.dm-panel details {
+  margin: 16px 0;
+}
+.dm-panel details button {
+  margin-top: 8px;
+  width: 100%;
+}
+.dm-panel summary {
+  color: var(--accent);
+  font-weight: 600;
+  padding: 10px 0;
+  cursor: pointer;
+}
+.dm-panel a {
+  display: inline-block;
+  color: var(--accent);
+  font-weight: 600;
+  padding: 12px 0;
+}
+.dm-filing:not(:empty) {
+  margin: 12px 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+.dm-panel form {
+  display: grid;
+  gap: 15px;
+  padding: 18px 0 0;
+}
+.dm-panel label {
+  font-weight: 600;
+  min-width: 0;
+}
+.dm-panel input,
+.dm-panel select,
+.dm-panel textarea {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-top: 6px;
+  padding: 10px;
+  color: var(--ink);
+  background: var(--wash);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+}
+.dm-panel textarea {
+  resize: vertical;
+  min-height: 85px;
+}

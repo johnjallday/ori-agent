@@ -1,3 +1,4 @@
+import { downloadActions } from './downloads-handoff.js';
 import { askingRows, downloadsAnswer } from './downloads-answer.js';
 import { downloadResultText } from './downloads-report.js';
 import { loadLinkedPage } from './home-tree-sources.js';
@@ -76,19 +77,32 @@ export async function downloadRequest(path, body) {
       : { cache: 'no-store' }
   );
   const result = await response.json();
-  if (!response.ok)
-    throw new Error(
+  if (!response.ok) {
+    const error = new Error(
       result.message ||
         result.error?.message ||
         (typeof result.error === 'string' && result.error) ||
         'Refresh Downloads and review again.'
     );
+    error.status = response.status;
+    throw error;
+  }
   return result;
 }
 
 // All names, paths and server messages are text nodes. Each view owns a
 // generation so a response arriving after Back cannot replace a newer view.
-export function openInbox({ dialog, workspaceId, link, room, files, answers, onChange }) {
+export function openInbox({
+  dialog,
+  workspaceId,
+  link,
+  slug,
+  anchored,
+  room,
+  files,
+  answers,
+  onChange
+}) {
   const base = `/api/workspaces/${encodeURIComponent(workspaceId)}/directories/${encodeURIComponent(link)}`;
   const node = (tag, text = '', cls = '') => {
     const el = document.createElement(tag);
@@ -103,7 +117,36 @@ export function openInbox({ dialog, workspaceId, link, room, files, answers, onC
     return el;
   };
   let revision = 0;
+  let readNumber = 0;
   let page, places;
+  let sendID = '';
+  const actions = downloadActions({
+    workspaceId,
+    slug,
+    anchored,
+    base,
+    node,
+    button,
+    view,
+    request: downloadRequest,
+    complete,
+    reload: load,
+    reloadIfClosed: () => refresh().catch(() => {})
+  });
+  async function complete(row, message, filingID = '') {
+    const { panel, status, current, footer } = view(row.label, () => load());
+    // Back and History can run before the post-move read finishes.
+    page = null;
+    status.textContent = message;
+    if (filingID) sendID = filingID;
+    actions.ticketButton(row, panel);
+    footer.prepend(button('Back to inbox', () => load()));
+    try {
+      await refresh();
+    } catch {
+      if (current()) status.textContent = message + ' Refresh to check the latest listing.';
+    }
+  }
   function view(title, back = list) {
     const id = ++revision;
     const header = node('header');
@@ -123,20 +166,27 @@ export function openInbox({ dialog, workspaceId, link, room, files, answers, onC
     dialog.scrollTop = 0;
     heading.focus({ preventScroll: true });
     const current = () => dialog.open && panel.isConnected && revision === id;
+    function busy(active) {
+      if (!current()) return;
+      header.inert = footer.inert = panel.inert = active;
+      panel.setAttribute('aria-busy', String(active));
+    }
     dialog.oncancel = e => {
       e.preventDefault();
-      back();
+      if (!panel.inert) back();
     };
-    return { panel, status, footer, current };
+    return { panel, status, footer, current, busy };
   }
   async function refresh() {
+    const read = ++readNumber;
     const reading = loadLinkedPage(
       { workspaceId, meta: { dirId: link, path: '' } },
       { asking: true }
     );
     answers?.fromFiles(link, reading);
     const next = await reading;
-    onChange?.(downloadsAnswer(next));
+    if (read === readNumber && dialog.open && dialog.querySelector('.dm-panel'))
+      onChange?.(downloadsAnswer(next));
     return next;
   }
   async function load(message = '') {
@@ -203,24 +253,34 @@ export function openInbox({ dialog, workspaceId, link, room, files, answers, onC
     footer.prepend(button('Refresh', () => load()));
   }
   function review({ row, match }) {
-    const { panel, status, current } = view(row.label);
+    const { panel, status, current, busy } = view(row.label);
     status.textContent = match
       ? 'Name matches the linked folder “' + match.name + '”.'
       : 'Choose what happens to this file.';
+    actions.choices({ row, match }, panel, current, places);
     const keep = button('Leave in Downloads', async () => {
       keep.disabled = true;
+      busy(true);
       try {
         const result = await downloadRequest(base + '/apply-folder-proposal', {
           request_id: crypto.randomUUID(),
           parent_selection: page.destinationSelection,
           items: [{ path: row.meta.path, selection: row.meta.moveSelection }]
         });
-        if (result.moved !== 0 || result.outcomes?.[0]?.result !== 'stayed') throw new Error();
-        if (current()) await load('Left in Downloads.');
+        if (
+          result.moved !== 0 ||
+          result.outcomes?.length !== 1 ||
+          result.outcomes[0].path !== row.meta.path ||
+          result.outcomes[0].result !== 'stayed'
+        )
+          throw new Error();
+        if (current()) await complete(row, 'Left in Downloads.');
         else void refresh().catch(() => {});
       } catch {
         if (current())
           status.textContent = 'Could not confirm the review. Refresh Downloads and try again.';
+      } finally {
+        busy(false);
       }
     });
     panel.append(keep);
@@ -232,17 +292,28 @@ export function openInbox({ dialog, workspaceId, link, room, files, answers, onC
       )
     );
   }
-  function historyView() {
-    const { panel, status, footer, current } = view('History');
+  async function historyView() {
+    const { panel, status, footer, current, busy } = view('History', () => load());
     footer.replaceChildren(button('Back to inbox', () => load()));
-    const latest = page?.lastReview;
+    if (anchored && slug) void actions.filingHistory(sendID, panel, current, busy);
+    status.textContent = 'Checking the last Files review…';
+    let listing;
+    try {
+      listing = await refresh();
+    } catch {
+      if (current()) status.textContent = 'History unavailable. Check the folder in Files.';
+      return;
+    }
+    if (!current()) return;
+    const latest = listing.lastReview;
     status.textContent = latest
-      ? downloadResultText(latest, page.sourceName)
+      ? downloadResultText(latest, listing.sourceName)
       : 'No recent Downloads review to show.';
     const undo = latest?.undo;
     if (undo && latest.moved) {
       const restore = button('Undo move', async () => {
         restore.disabled = true;
+        busy(true);
         try {
           const result = await downloadRequest(base + '/undo-move', { move_id: undo.move_id });
           if (current())
@@ -254,6 +325,8 @@ export function openInbox({ dialog, workspaceId, link, room, files, answers, onC
         } catch {
           if (current())
             status.textContent = 'Undo could not be confirmed. Check the file in Files.';
+        } finally {
+          busy(false);
         }
       });
       panel.append(restore);

@@ -238,6 +238,8 @@ const (
 	TicketSourceNote = "note"
 	// A confirmed action from a personal notebook, not a workspace note ID.
 	TicketSourceInboxReview = "personal_note"
+	// A separately confirmed follow-up from a listed download.
+	TicketSourceDownload = "download"
 	// TicketSourceBlueprintIntake records a reviewed blueprint material proposal.
 	TicketSourceBlueprintIntake = "blueprint_intake"
 	// TicketSourceMigration marks records that predate provenance tracking.
@@ -271,6 +273,7 @@ var validTicketSources = map[string]struct{}{
 	TicketSourceFirstLookSuggestion: {},
 	TicketSourceFollowUp:            {},
 	TicketSourceInboxReview:         {},
+	TicketSourceDownload:            {},
 	TicketSourceNoteItem:            {},
 }
 

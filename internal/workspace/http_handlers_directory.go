@@ -266,6 +266,19 @@ func (h *HTTPHandler) UpdateDirectory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Allocate a lock only for a real link. Re-read it under the lock to
+	// serialize relinks with the final Files destination check and rename.
+	existing, err := h.store.Get(workspaceID)
+	if err != nil {
+		orihttp.NotFound(w, fmt.Sprintf("Workspace not found: %v", err))
+		return
+	}
+	if _, err := existing.GetDirectoryReference(dirID); err != nil {
+		orihttp.NotFound(w, err.Error())
+		return
+	}
+	unlock := lockLinkedMoveKey(workspaceID, dirID)
+	defer unlock()
 	workspace, err := h.store.Get(workspaceID)
 	if err != nil {
 		orihttp.NotFound(w, fmt.Sprintf("Workspace not found: %v", err))
@@ -365,6 +378,8 @@ func (h *HTTPHandler) DeleteDirectory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	unlock := lockLinkedMoveKey(workspaceID, dirID)
+	defer unlock()
 	// The link and the access it gave are removed in one update, against the
 	// record as it is now; then the running connection is brought in line.
 	var before, after *Workspace

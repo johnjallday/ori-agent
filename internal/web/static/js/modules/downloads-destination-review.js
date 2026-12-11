@@ -86,7 +86,7 @@ export function renderDownloadsReview(doc, files, picture, choices, actions) {
 // This URL identifies *one* file and connection, unlike the station's bulk
 // plan. The read is pinned to the displayed review; a refusal never retries
 // against a newer revision, another receiver, or a local folder.
-async function reviewSend(file, route, { base, current, onFiled }, binding) {
+export async function reviewSend(file, route, { base, current, onFiled }, binding) {
   if (!current()) return;
   const url = `${base}/send/${encodeURIComponent(route.connection_id)}/${encodeURIComponent(file.id)}`;
   const dialog = document.createElement('dialog');
@@ -149,6 +149,8 @@ async function reviewSend(file, route, { base, current, onFiled }, binding) {
         note.textContent = refused;
         return;
       }
+      cancel.disabled = true;
+      dialog.oncancel = e => e.preventDefault();
       try {
         const response = await fetch(url, {
           method: 'POST',
@@ -173,6 +175,9 @@ async function reviewSend(file, route, { base, current, onFiled }, binding) {
       } catch {
         note.textContent =
           'The result could not be confirmed. Check Filing History before trying again.';
+      } finally {
+        cancel.disabled = false;
+        dialog.oncancel = null;
       }
     };
     dialog.insertBefore(confirm, cancel);

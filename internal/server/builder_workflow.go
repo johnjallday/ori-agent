@@ -988,6 +988,9 @@ func (b *ServerBuilder) initializeWorkspaceOrchestrator() {
 
 	b.workspaceHandler = workspace.NewHTTPHandler(b.workspaceStore, b.workspaceOrchestrator, b.eventBus)
 	b.workspaceHandler.SetAdmissionGate(b.resetWork)
+	if b.userProvider != nil {
+		b.workspaceHandler.SetDownloadOwner(b.userProvider.CurrentUserID)
+	}
 	b.workspaceHandler.SetDesktopOpener(b.desktopOpener)
 	if b.pathSelectionStore == nil {
 		b.pathSelectionStore = pathselection.NewStore()

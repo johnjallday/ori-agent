@@ -836,7 +836,12 @@ export async function loadLinkedPage(parent, { fetchImpl, asking = false } = {})
           moveSelection: entry.move_selection,
           suggestFolders: entry.suggest_folders,
           ...(asking
-            ? { asks: entry.asks === true, size: entry.size || 0, modified: entry.modified }
+            ? {
+                asks: entry.asks === true,
+                size: entry.size || 0,
+                modified: entry.modified,
+                ticket: entry.ticket
+              }
             : {}),
           destinationSelection: entry.destination_selection,
           colorKey: entry.color_key,
