@@ -1,0 +1,398 @@
+package chathttp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	orihttp "github.com/johnjallday/ori-agent/internal/http"
+	"github.com/johnjallday/ori-agent/internal/llm"
+	"github.com/johnjallday/ori-agent/internal/session"
+	"github.com/johnjallday/ori-agent/internal/toolapi"
+	"github.com/johnjallday/ori-agent/internal/workspace"
+)
+
+type connectedChatTool struct {
+	toolapi.Tool
+	runtime string
+}
+type writeProposal struct {
+	index     int
+	requested string // includes a utility alias whose access policy may be narrower
+	runtime   string
+	original  toolapi.Tool // pinned target; a replacement server never receives these arguments
+	call      session.WriteCardCall
+}
+type waitingWrites struct{ calls []writeProposal }
+
+func preparedArguments(t toolapi.Tool, args string) (string, error) {
+	if p, ok := t.(interface{ PrepareArguments(string) (string, error) }); ok {
+		return p.PrepareArguments(args)
+	}
+	return args, nil
+}
+
+func (h *Handler) inspectConnectedCall(ctx context.Context, ag *resolvedChatAgent, t *connectedChatTool, args string) (*writeProposal, string, error) {
+	args, err := preparedArguments(t.Tool, args)
+	if err != nil {
+		return nil, "", err
+	}
+	wsID, server, id, scoped := workspace.ParseRuntimeMCPServerName(t.runtime)
+	tool := t.Definition().Name
+	label := t.runtime
+	var binding *workspace.MCPBinding
+	var locations []string
+	if scoped {
+		if wsID != ag.route.WorkspaceID || h.workspaceStore == nil {
+			return nil, "", errors.New("connection is not available in this workspace")
+		}
+		ws, err := h.workspaceStore.Get(wsID)
+		if err != nil {
+			return nil, "", err
+		}
+		label = server
+		b, ok := ws.ChatMCPBinding(id)
+		if !ok {
+			return nil, "", errors.New("connection is no longer available")
+		}
+		if !b.Enabled || b.ServerName != server || !b.ToolAllowed(tool) {
+			return nil, "", errors.New("connection or tool is no longer enabled")
+		}
+		binding = b
+		if b.ManagedFiles && h.fileStore != nil && b.ServerName == "filesystem" {
+			if fs, ok := t.Tool.(interface{ StandardFilesystem() bool }); ok && fs.StandardFilesystem() {
+				if own, err := h.fileStore.GetFolderPath(wsID); err == nil {
+					var direct bool
+					direct, locations = ws.ChatFileWriteScope(*b, own, tool, args)
+					if direct {
+						return nil, args, nil
+					}
+				}
+			}
+		}
+		if b.Alias != "" {
+			label = b.Alias
+		}
+	}
+	var direct, mark bool
+	if binding == nil || !binding.ManagedFiles || !workspace.ChatFilesystemWrite(tool) {
+		direct, mark = classifyChatTool(ctx, binding, t.Tool)
+	}
+	if direct {
+		return nil, args, nil
+	}
+	choice := ""
+	if mark {
+		choice = uuid.NewString()
+	}
+	return &writeProposal{runtime: t.runtime, original: t.Tool, call: session.WriteCardCall{Connection: label, Tool: tool, Arguments: args, State: "Waiting", ReadChoice: choice, Locations: locations}}, args, nil
+}
+
+type writeInbox struct {
+	mu        sync.Mutex
+	bySession map[string]*pendingWriteCard
+}
+type pendingWriteCard struct {
+	mu     sync.Mutex
+	view   session.WriteCard
+	route  normalizedChatRouteContext
+	batch  ExecuteToolCallsResult
+	resume func(http.ResponseWriter, context.Context, ExecuteToolCallsResult)
+	timer  *time.Timer
+}
+
+// Each request owns its own deadlines. Only the transcript, original turn
+// record, and loop counters survive a pause, not the ResponseWriter or CLI.
+func (h *Handler) driveWriteAwareLoop(w http.ResponseWriter, base, ctx context.Context, ag *resolvedChatAgent, agentName, sessionID, content string, calls []llm.ToolCall, callbacks func(context.Context, context.Context) boundedToolLoopCallbacks, finish func(http.ResponseWriter, context.Context, boundedToolLoopResult)) {
+	var drive func(http.ResponseWriter, context.Context, context.Context, boundedToolLoopConfig)
+	drive = func(w http.ResponseWriter, base, ctx context.Context, cfg boundedToolLoopConfig) {
+		result := h.runBoundedToolLoop(content, calls, cfg, callbacks(ctx, base))
+		cp := result.checkpoint
+		if cp == nil {
+			finish(w, base, result)
+			return
+		}
+		turn := chatTurnOf(base)
+		h.showWriteCard(w, base, ag.route, agentName, sessionID, cp.batch, func(w http.ResponseWriter, next context.Context, batch ExecuteToolCallsResult) {
+			if turn != nil {
+				next = context.WithValue(next, chatTurnKey{}, turn)
+			}
+			ctx, cancel := context.WithTimeout(next, ChatRequestTimeout)
+			defer cancel()
+			fresh, err := h.resolveEffectiveAgent(agentName, ag.route)
+			if err != nil {
+				writeErrorResponse(w, "Agent is no longer available for a follow-up.")
+				return
+			}
+			if fresh.Settings.Provider != ag.Settings.Provider || fresh.Settings.Model != ag.Settings.Model {
+				writeErrorResponse(w, "The agent’s model changed while this request waited. Your decision is saved; start a new turn with the new model.")
+				return
+			}
+			// Keep only turn-local context. Dispatch and persistence must not
+			// restore a tool grant or agent setting removed during the pause.
+			fresh.WorkspaceTools = ag.WorkspaceTools
+			fresh.Messages = ag.Messages
+			*ag = *fresh
+			cp.batch = batch
+			drive(w, next, ctx, boundedToolLoopConfig{resume: cp})
+		})
+	}
+	drive(w, base, ctx, boundedToolLoopConfig{})
+}
+
+func (h *Handler) showWriteCard(w http.ResponseWriter, ctx context.Context, route normalizedChatRouteContext, agentName, sessionID string, batch ExecuteToolCallsResult, resume func(http.ResponseWriter, context.Context, ExecuteToolCallsResult)) {
+	store, ok := h.sessionStore.(session.WriteCardStore)
+	if !ok || sessionID == "" || route.WorkspaceID == "" {
+		writeErrorResponse(w, "Nothing ran on this connection. Open the workspace conversation and ask again.")
+		return
+	}
+	p := &pendingWriteCard{view: session.WriteCard{ID: uuid.NewString(), SessionID: sessionID, WorkspaceID: route.WorkspaceID, Agent: agentName, State: "Waiting"}, route: route, batch: batch, resume: resume}
+	type key struct{ runtime, tool string }
+	choices := make(map[key]string)
+	for _, c := range batch.waiting.calls {
+		if c.call.ReadChoice != "" {
+			k := key{c.runtime, c.call.Tool}
+			if choice := choices[k]; choice != "" {
+				c.call.ReadChoice = choice
+			} else {
+				choices[k] = c.call.ReadChoice
+			}
+		}
+		p.view.Calls = append(p.view.Calls, c.call)
+	}
+	h.dismissWaitingWrites(ctx, sessionID)
+	h.writes.mu.Lock()
+	defer h.writes.mu.Unlock()
+	if h.writes.bySession == nil {
+		h.writes.bySession = make(map[string]*pendingWriteCard)
+	}
+	if h.writes.bySession[sessionID] != nil || store.SaveWriteCard(ctx, p.view, true) != nil {
+		writeErrorResponse(w, "Could not save this request in its conversation. The proposed calls did not run.")
+		return
+	}
+	h.writes.bySession[sessionID] = p
+	p.timer = time.AfterFunc(30*time.Minute, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		h.closeWaiting(ctx, p, "Expired")
+	})
+	writeJSONResponse(w, map[string]any{"write_card": p.view, "response": "Waiting for your decision."})
+}
+
+func (h *Handler) waitingCard(id string) *pendingWriteCard {
+	h.writes.mu.Lock()
+	defer h.writes.mu.Unlock()
+	return h.writes.bySession[id]
+}
+func (h *Handler) forgetCard(p *pendingWriteCard) {
+	h.writes.mu.Lock()
+	defer h.writes.mu.Unlock()
+	if h.writes.bySession[p.view.SessionID] == p {
+		delete(h.writes.bySession, p.view.SessionID)
+	}
+	p.timer.Stop()
+}
+func (h *Handler) dismissWaitingWrites(ctx context.Context, id string) {
+	if p := h.waitingCard(id); p != nil {
+		h.closeWaiting(ctx, p, "Not run")
+	}
+}
+func (h *Handler) closeWaiting(ctx context.Context, p *pendingWriteCard, state string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.view.State != "Waiting" {
+		return
+	}
+	p.view.State = state
+	if state == "Expired" {
+		p.view.Notice = "This request expired. Ask again."
+	}
+	for i := range p.view.Calls {
+		if p.view.Calls[i].State == "Waiting" {
+			p.view.Calls[i].State = "Not run"
+		}
+	}
+	_ = h.sessionStore.(session.WriteCardStore).SaveWriteCard(context.WithoutCancel(ctx), p.view, false)
+	h.forgetCard(p)
+}
+
+// resolveApprovedCall checks today's agent, allowlist, binding and scope. A
+// different matching tool on another server cannot stand in for this one.
+func (h *Handler) resolveApprovedCall(p *pendingWriteCard, c writeProposal) (*connectedChatTool, error) {
+	if err := h.managerGuard.Check(p.view.WorkspaceID); err != nil {
+		return nil, err
+	}
+	ag, err := h.resolveEffectiveAgent(p.view.Agent, p.route)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(ag.MCPServers, c.runtime) {
+		return nil, errors.New("this connection is no longer available")
+	}
+	ag.MCPServers = []string{c.runtime}
+	resolved, _ := h.findTool(ag, c.requested)
+	bound, ok := resolved.(*connectedChatTool)
+	if !ok || bound.runtime != c.runtime || bound.Definition().Name != c.call.Tool {
+		return nil, errors.New("this tool is no longer available on the connection")
+	}
+	args, err := preparedArguments(bound.Tool, c.call.Arguments)
+	if err != nil || args != c.call.Arguments {
+		return nil, errors.New("the connection's arguments changed; ask again")
+	}
+	return bound, nil
+}
+
+// WriteCardHandler accepts identifiers and a decision, never tool arguments.
+func (h *Handler) WriteCardHandler(w http.ResponseWriter, r *http.Request) {
+	if !orihttp.RequireMethod(w, r, http.MethodPost) {
+		return
+	}
+	if !isTrustedChatRequestSource(r) {
+		orihttp.Forbidden(w, "Request origin not allowed")
+		return
+	}
+	var in struct {
+		ID     string `json:"id"`
+		Choice string `json:"choice"`
+	}
+	if !orihttp.ParseJSONBody(w, r, &in) {
+		return
+	}
+	sid := h.getSessionID(r)
+	ctx := r.Context()
+	store, ok := h.sessionStore.(session.WriteCardStore)
+	if !ok || sid == "" {
+		orihttp.NotFound(w, "No such request in this conversation")
+		return
+	}
+	p := h.waitingCard(sid)
+	card, err := store.ReadWriteCard(ctx, sid, in.ID)
+	if err != nil {
+		orihttp.NotFound(w, "No such request in this conversation")
+		return
+	}
+	if p == nil || p.view.ID != in.ID || in.Choice == "status" {
+		writeJSONResponse(w, map[string]any{"write_card": card})
+		return
+	}
+	p.mu.Lock()
+	if p.view.State != "Waiting" {
+		writeJSONResponse(w, map[string]any{"write_card": p.view})
+		p.mu.Unlock()
+		return
+	}
+	mark := in.Choice != "confirm" && in.Choice != "decline"
+	if mark {
+		matched := false
+		for i, row := range p.view.Calls {
+			if row.ReadChoice != "" && row.ReadChoice == in.Choice {
+				if row.State != "Waiting" {
+					writeJSONResponse(w, map[string]any{"write_card": p.view})
+					p.mu.Unlock()
+					return
+				}
+				if err := h.markChatRead(ctx, p, p.batch.waiting.calls[i]); err != nil {
+					p.mu.Unlock()
+					orihttp.Conflict(w, err.Error())
+					return
+				}
+				matched = true
+				p.view.Notice = row.Tool + " now runs without asking in this workspace. Undo with Ask again in the workspace toolbox."
+				break
+			}
+		}
+		if !matched {
+			p.mu.Unlock()
+			orihttp.BadRequest(w, "Unknown decision")
+			return
+		}
+	}
+	// Save the claim before the first external effect. An interrupted response
+	// is never a reason to replay a write.
+	p.view.State = "Running"
+	if err := store.SaveWriteCard(ctx, p.view, false); err != nil {
+		p.view.State = "Waiting"
+		p.mu.Unlock()
+		orihttp.Conflict(w, "Conversation changed; nothing ran")
+		return
+	}
+	failed := false
+	for i, c := range p.batch.waiting.calls {
+		row := &p.view.Calls[i]
+		if row.State != "Waiting" || (mark && row.ReadChoice != in.Choice && !failed) {
+			continue
+		}
+		result := &p.batch.Results[c.index]
+		switch {
+		case in.Choice == "decline":
+			row.State = "Declined"
+			result.Result = "The person declined this call. It did not run."
+		case failed:
+			row.State = "Not run"
+			result.Result = "Not run because an earlier call failed."
+		default:
+			_, err := h.resolveApprovedCall(p, c)
+			if err == nil {
+				callCtx, cancel := context.WithTimeout(ctx, ToolExecutionTimeout)
+				result.Result, err = c.original.Call(callCtx, c.call.Arguments)
+				cancel()
+			}
+			result.Success = err == nil
+			row.State = "Ran"
+			if err != nil {
+				failed = true
+				row.State = "Failed"
+				row.Error = err.Error()
+				result.Result = fmt.Sprintf("Call failed: %v", err)
+			}
+		}
+	}
+	if failed {
+		for i, row := range p.view.Calls {
+			if row.State == "Waiting" {
+				p.view.Calls[i].State = "Not run"
+				p.batch.Results[p.batch.waiting.calls[i].index].Result = "Not run because a call failed."
+			}
+		}
+	}
+	if !failed && mark && slices.ContainsFunc(p.view.Calls, func(c session.WriteCardCall) bool { return c.State == "Waiting" }) {
+		p.view.State = "Waiting"
+		err := store.SaveWriteCard(context.WithoutCancel(ctx), p.view, false)
+		if err != nil {
+			h.forgetCard(p)
+			p.mu.Unlock()
+			orihttp.InternalError(w, "Could not save the updated request")
+			return
+		}
+		writeJSONResponse(w, map[string]any{"write_card": p.view})
+		p.mu.Unlock()
+		return
+	}
+	p.view.State = "Ran"
+	if failed {
+		p.view.State = "Failed"
+	} else if in.Choice == "decline" {
+		p.view.State = "Declined"
+	}
+	saveErr := store.SaveWriteCard(context.WithoutCancel(ctx), p.view, false)
+	h.forgetCard(p)
+	batch := p.batch
+	batch.waiting = nil
+	// Always feed confirmed/declined calls to the model, even a JSON array
+	// result that would otherwise short-circuit to structured rendering.
+	batch.CombinedResult, _, _ = processToolResultsCommon(batch.Results)
+	batch.HasStructuredResult = false
+	batch.StructuredData = nil
+	resume := p.resume
+	p.mu.Unlock()
+	if saveErr != nil {
+		orihttp.InternalError(w, "Could not save the final state. Do not retry this action.")
+		return
+	}
+	resume(w, ctx, batch)
+}

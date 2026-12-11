@@ -548,6 +548,7 @@ func registerChatRoutes(mux *http.ServeMux, s *Server) {
 	// Chat Endpoint
 	// =============================================================================
 	mux.HandleFunc("/api/chat", s.Handlers.Chat.ChatHandler)
+	mux.HandleFunc("/api/chat/write-card", s.Handlers.Chat.WriteCardHandler)
 	mux.HandleFunc("/api/chat/model", s.Handlers.Chat.ModelHandler)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/lead-conversation/open", s.Handlers.Chat.LeadConversationOpen)
 }
@@ -1937,6 +1938,7 @@ func registerWorkspaceRuntimeRoutes(mux *http.ServeMux, s *Server) {
 	// MCP binding routes (Go 1.22+ method patterns)
 	mux.HandleFunc("POST /api/workspaces/{workspaceID}/mcp-bindings", s.Handlers.Workspace.CreateMCPBinding)
 	mux.HandleFunc("GET /api/workspaces/{workspaceID}/mcp-bindings", s.Handlers.Workspace.ListMCPBindings)
+	mux.HandleFunc("POST /api/workspaces/{workspaceID}/mcp-bindings/{bindingID}/ask-again", s.Handlers.Workspace.AskAgain)
 	mux.HandleFunc("GET /api/workspaces/{workspaceID}/mcp-bindings/{bindingID}", s.Handlers.Workspace.GetMCPBinding)
 	mux.HandleFunc("PUT /api/workspaces/{workspaceID}/mcp-bindings/{bindingID}", s.Handlers.Workspace.UpdateMCPBinding)
 	mux.HandleFunc("PATCH /api/workspaces/{workspaceID}/mcp-bindings/{bindingID}", s.Handlers.Workspace.UpdateMCPBinding)

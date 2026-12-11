@@ -62,16 +62,80 @@ func (a *Adapter) Definition() toolapi.ToolDefinition {
 	}
 }
 
-// Call executes the MCP tool and returns the result
-func (a *Adapter) Call(ctx context.Context, args string) (string, error) {
-	// Parse arguments
-	var arguments map[string]any
-	if len(args) > 0 {
-		if err := json.Unmarshal([]byte(args), &arguments); err != nil {
-			return "", fmt.Errorf("failed to parse arguments: %w", err)
+// CurrentReadHints deliberately consults the live list: a server can remove
+// an annotation without restarting. No snapshot of a hint grants later calls.
+func (a *Adapter) CurrentReadHints(ctx context.Context) (read, destructive bool, err error) {
+	a.server.mu.RLock()
+	conn := a.server.conn
+	a.server.mu.RUnlock()
+	if conn == nil {
+		return false, false, fmt.Errorf("connection unavailable")
+	}
+	for tool, err := range conn.Tools(ctx, nil) {
+		if err != nil {
+			return false, false, err
+		}
+		if tool != nil && tool.Name == a.tool.Name {
+			if tool.Annotations == nil {
+				return false, false, nil
+			}
+			ann := tool.Annotations
+			return ann.ReadOnlyHint, ann.DestructiveHint != nil && *ann.DestructiveHint, nil
 		}
 	}
-	arguments = normalizeFilesystemArguments(a.tool.Name, arguments, a.server.GetConfig())
+	return false, false, fmt.Errorf("tool no longer listed")
+}
+
+// StandardFilesystem reports the actual executable configuration, rather
+// than trusting a logical template name that a person can reconfigure.
+func (a *Adapter) StandardFilesystem() bool {
+	c := a.server.GetConfig()
+	if NormalizedTransport(c) != TransportStdio || c.Command != "npx" || len(c.Env) != 0 || len(c.Args) < 3 || c.Args[0] != "-y" || c.Args[1] != "@modelcontextprotocol/server-filesystem" {
+		return false
+	}
+	for _, arg := range c.Args[2:] {
+		if !filepath.IsAbs(arg) {
+			return false
+		}
+	}
+	return true
+}
+
+// PrepareArguments exposes the exact normalized values used by Call so chat
+// can display them before dispatch (including expanded filesystem paths).
+func (a *Adapter) PrepareArguments(args string) (string, error) {
+	arguments, err := a.arguments(args)
+	if err != nil {
+		return "", err
+	}
+	if (a.tool.Name == "edit_file" || a.tool.Name == "append_file") && a.StandardFilesystem() {
+		arguments = normalizeFilesystemArguments("write_file", arguments, a.server.GetConfig())
+	}
+	data, err := json.Marshal(arguments)
+	return string(data), err
+}
+
+func (a *Adapter) arguments(args string) (map[string]any, error) {
+	var arguments map[string]any
+	if len(args) > 0 {
+		if !json.Valid([]byte(args)) {
+			return nil, fmt.Errorf("invalid tool arguments")
+		}
+		d := json.NewDecoder(strings.NewReader(args))
+		d.UseNumber()
+		if err := d.Decode(&arguments); err != nil {
+			return nil, fmt.Errorf("failed to parse arguments: %w", err)
+		}
+	}
+	return normalizeFilesystemArguments(a.tool.Name, arguments, a.server.GetConfig()), nil
+}
+
+// Call executes the MCP tool and returns the result.
+func (a *Adapter) Call(ctx context.Context, args string) (string, error) {
+	arguments, err := a.arguments(args)
+	if err != nil {
+		return "", err
+	}
 
 	// Call the MCP tool
 	result, err := a.server.CallTool(ctx, a.tool.Name, arguments)

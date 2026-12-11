@@ -57,6 +57,7 @@ const (
 )
 
 type Handler struct {
+	writes           writeInbox
 	utilityRegistry  *UtilityToolRegistry
 	utilityTelemetry *utilitytelemetry.Tracker
 	settingsMu       sync.RWMutex
@@ -535,12 +536,32 @@ func (h *Handler) tryHandleUtilityDirect(
 			toolArgs = adapted
 		}
 	}
-	if err == nil {
+	if bound, ok := tool.(*connectedChatTool); ok && err == nil {
+		var proposal *writeProposal
+		proposal, toolArgs, err = h.inspectConnectedCall(baseCtx, ag, bound, toolArgs)
+		if err == nil && proposal != nil {
+			proposal.requested = decision.ToolName
+			h.storeMessageInSession(baseCtx, sessionID, "user", query)
+			batch := ExecuteToolCallsResult{waiting: &waitingWrites{calls: []writeProposal{*proposal}}, Results: []ToolCallResult{{Function: decision.ToolName, Args: toolArgs}}}
+			h.showWriteCard(w, baseCtx, ag.route, agentName, sessionID, batch, func(w http.ResponseWriter, ctx context.Context, done ExecuteToolCallsResult) {
+				result := done.Results[0]
+				reply := result.Result
+				if result.Success {
+					reply = formatUtilityDirectResponse(decision.ToolName, reply)
+				}
+				h.storeMessageInSession(ctx, sessionID, "assistant", reply)
+				writeJSONResponse(w, attachRouteMetadata(map[string]any{"response": reply, "success": result.Success, "toolCalls": done.Results}, chatRouteMetadata{Mode: string(decision.Mode), ToolName: decision.ToolName}))
+			})
+			return true
+		}
+	}
+	allowed := err == nil
+	if allowed {
 		toolCtx, toolCancel := context.WithTimeout(baseCtx, ToolExecutionTimeout)
 		rawResult, err = ExecuteToolWithFiles(toolCtx, tool, decision.ToolName, toolArgs, nil)
 		toolCancel()
 	}
-	if err != nil && strings.EqualFold(strings.TrimSpace(decision.ToolName), "browser") {
+	if allowed && err != nil && strings.EqualFold(strings.TrimSpace(decision.ToolName), "browser") {
 		if openURL, canRecover := extractBrowserOpenURLFromArgs(toolArgs); canRecover && isTransientBrowserNavigationError(err) {
 			logger.Warn("Browser navigation hit transient context error; retrying once", logger.Fields{
 				"tool": decision.ToolName,
@@ -709,7 +730,7 @@ func (h *Handler) findMCPToolByName(ag *resolvedChatAgent, toolName string) (too
 			defName := strings.TrimSpace(mcpTool.Definition().Name)
 			for _, candidate := range candidateNames {
 				if defName == candidate {
-					return mcpTool, true
+					return &connectedChatTool{Tool: mcpTool, runtime: serverName}, true
 				}
 			}
 		}
@@ -1036,6 +1057,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	executionAgent := h.resolveExecutionAgentName(r.Context(), sessionID, req.AgentName, normalizedRouteContext.WorkspaceID)
+	h.dismissWaitingWrites(r.Context(), sessionID)
 	if h.maybeHandleBackupAdvisor(w, r, executionAgent.Name, normalizedRouteContext.WorkspaceID, q, len(req.Files) > 0) {
 		return
 	}
@@ -1161,6 +1183,17 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Some inline workspace surfaces do not have a conversation yet. A tool
+	// decision must belong to one; never use an empty, shared conversation ID.
+	if sessionID == "" && len(ag.MCPServers) > 0 && ag.route.WorkspaceID != "" && h.sessionStore != nil {
+		sess := &session.Session{AgentName: current, FolderID: ag.route.WorkspaceID, Title: "Workspace chat"}
+		if err := h.sessionStore.CreateSession(base, sess); err != nil {
+			orihttp.InternalError(w, "Could not create the workspace conversation")
+			return
+		}
+		sessionID = sess.ID
+		r.Header.Set("X-Session-ID", sessionID)
+	}
 	// Rehydrate conversation history from session store so the LLM has
 	// full context across page reloads and server restarts.
 	h.rehydrateSessionHistory(r.Context(), sessionID, ag)

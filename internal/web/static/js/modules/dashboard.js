@@ -9843,6 +9843,13 @@
       });
     }
 
+    if (data?.write_card) {
+      trackHomeAssistantSession(session, prompt, entryLabel);
+      window.OriWriteCard.mount(getHomeAssistantElements().conversation, data.write_card);
+      result.responseData = data;
+      result.responseText = 'Waiting for your decision.';
+      return result;
+    }
     var responseText = String((data && data.response) || '').trim();
     var rawToolPayload = isLikelyHomeAssistantRawToolPayload(responseText, data);
     if (rawToolPayload) {
@@ -10003,11 +10010,19 @@
     );
 
     try {
-      var data = await API.post('/api/chat', {
+      var inlineChat = {
         question: dispatchMessage,
         agent_name: agentName,
         route_context: normalizeHomeRouteContext(routeContext)
+      };
+      var data = await API.post('/api/chat', inlineChat, {
+        headers: window.OriWriteCard?.implicitHeaders(inlineChat)
       });
+      if (data?.write_card) {
+        window.OriWriteCard.remember(inlineChat, data.write_card);
+        window.OriWriteCard.mount(getHomeAssistantElements().conversation, data.write_card);
+        return;
+      }
       var responseText = String((data && data.response) || '').trim();
       if (!responseText) {
         responseText = advisoryMode
@@ -10311,6 +10326,10 @@
         question: prompt,
         agent_name: agentName
       });
+      if (data?.write_card) {
+        window.OriWriteCard.mount(getHomeAssistantElements().conversation, data.write_card);
+        return;
+      }
       var responseText = String((data && data.response) || '').trim();
       if (!responseText) {
         responseText = 'Completed utility request, but no text response was returned.';
@@ -14093,6 +14112,11 @@
           message: 'The workspace manager session opened, but the inline request failed.',
           requestUrl: '/api/chat'
         });
+      }
+      if (data?.write_card) {
+        trackHomeAssistantSession(session, question, name);
+        window.OriWriteCard.mount(getHomeAssistantElements().conversation, data.write_card);
+        return;
       }
       var responseText = String((data && data.response) || '').trim();
       // Only a row that shows the stored reply itself names it; a host

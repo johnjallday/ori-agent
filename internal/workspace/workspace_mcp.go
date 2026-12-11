@@ -71,15 +71,7 @@ func (w *Workspace) GetMCPBinding(bindingID string) (*MCPBinding, bool) {
 	for i := range w.MCPBindings {
 		binding := w.MCPBindings[i]
 		if strings.EqualFold(strings.TrimSpace(binding.ID), normalizedID) {
-			copy := binding
-			if len(binding.Scope) > 0 {
-				copy.Scope = cloneInterfaceMap(binding.Scope)
-			}
-			if len(binding.Config) > 0 {
-				copy.Config = cloneInterfaceMap(binding.Config)
-			}
-			copy.AllowedTools = cloneStringSlice(binding.AllowedTools)
-			copy.CapabilityMappings = CloneCapabilityMappings(binding.CapabilityMappings)
+			copy := cloneBinding(binding)
 			return &copy, true
 		}
 	}
@@ -243,6 +235,7 @@ func cloneBinding(binding MCPBinding) MCPBinding {
 	if len(binding.ToolOverrides) > 0 {
 		copy.ToolOverrides = cloneSideEffectMap(binding.ToolOverrides)
 	}
+	copy.ChatReadMarks = cloneStringSlice(binding.ChatReadMarks)
 	copy.AllowedTools = normalizeAllowedTools(cloneStringSlice(binding.AllowedTools))
 	copy.CapabilityMappings = NormalizeCapabilityMappings(CloneCapabilityMappings(binding.CapabilityMappings))
 	return copy

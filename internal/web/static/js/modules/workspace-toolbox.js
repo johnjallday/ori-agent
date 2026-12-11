@@ -993,6 +993,31 @@
       children.push(el('p', { className: 'ws-toolbox-card-warn', text: item.unavailable_reason }));
     }
 
+    for (const tool of item.chat_read_marks || []) {
+      const undo = el('button', {
+        className: 'btn btn-outline-secondary btn-sm ms-2',
+        text: 'Ask again',
+        attrs: { type: 'button', 'aria-label': 'Ask again for ' + tool }
+      });
+      undo.addEventListener('click', async () => {
+        undo.disabled = true;
+        try {
+          await readJSON(
+            await api('/mcp-bindings/' + encodeURIComponent(item.binding_id) + '/ask-again', {
+              method: 'POST',
+              body: JSON.stringify({ tool })
+            })
+          );
+          await load();
+        } catch (error) {
+          state.error = error.message;
+          render();
+        }
+      });
+      children.push(
+        el('p', {}, [el('span', { text: tool + ' · Marked read-only in chat' }), undo])
+      );
+    }
     if (item.exposes_all_tools) {
       children.push(
         el('p', {

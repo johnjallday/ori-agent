@@ -135,6 +135,27 @@ func (t *scopedTool) Definition() toolapi.ToolDefinition {
 	return def
 }
 
+func (t *scopedTool) CurrentReadHints(ctx context.Context) (bool, bool, error) {
+	if h, ok := t.inner.(interface {
+		CurrentReadHints(context.Context) (bool, bool, error)
+	}); ok {
+		return h.CurrentReadHints(ctx)
+	}
+	return false, false, nil
+}
+
+// PrepareArguments applies the same repository constraint for the chat preview.
+func (t *scopedTool) PrepareArguments(args string) (string, error) {
+	rewritten, err := t.guard.constrain(t.inner.Definition().Name, args)
+	if err != nil {
+		return "", err
+	}
+	if p, ok := t.inner.(interface{ PrepareArguments(string) (string, error) }); ok {
+		return p.PrepareArguments(rewritten)
+	}
+	return rewritten, nil
+}
+
 // Call rewrites the arguments so they name the bound repository, and refuses
 // the call outright when they name a different one.
 //
@@ -154,7 +175,9 @@ func (g *Guard) constrain(toolName, args string) (string, error) {
 	trimmed := strings.TrimSpace(args)
 	parsed := map[string]any{}
 	if trimmed != "" && trimmed != "null" {
-		if err := json.Unmarshal([]byte(trimmed), &parsed); err != nil {
+		d := json.NewDecoder(strings.NewReader(trimmed))
+		d.UseNumber()
+		if err := d.Decode(&parsed); err != nil || !json.Valid([]byte(trimmed)) {
 			// Arguments Ori cannot parse cannot be verified either, and an
 			// unverifiable call to a repository-addressing tool is exactly
 			// what this guard exists to stop.

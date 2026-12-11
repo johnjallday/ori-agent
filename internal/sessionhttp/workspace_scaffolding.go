@@ -111,10 +111,11 @@ func newWorkspaceDirectoryReference(ws *session.Workspace, referencePath string,
 // binding rooted at the given directories.
 func newWorkspaceFilesMCPBinding(roots []string, now time.Time) agentworkspace.MCPBinding {
 	return agentworkspace.MCPBinding{
-		ID:         uuid.New().String(),
-		ServerName: "filesystem",
-		Alias:      workspaceFilesMCPAlias,
-		Enabled:    true,
+		ID:           uuid.New().String(),
+		ServerName:   "filesystem",
+		Alias:        workspaceFilesMCPAlias,
+		ManagedFiles: true,
+		Enabled:      true,
 		Config: map[string]any{
 			"roots": append([]string(nil), roots...),
 		},

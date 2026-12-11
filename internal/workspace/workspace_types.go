@@ -1023,10 +1023,13 @@ type LegacyStoreNode struct {
 // MCPBinding represents a concrete MCP binding owned by the workspace.
 // ServerName maps to the globally configured MCP server template/definition.
 type MCPBinding struct {
-	ID         string `json:"id"`
-	ServerName string `json:"server_name"`
-	Alias      string `json:"alias,omitempty"`
-	Enabled    bool   `json:"enabled"`
+	// ManagedFiles is local provisioning evidence for chat, not an alias or a
+	// field accepted by the connection API. Older connections have no proof.
+	ManagedFiles bool   `json:"managed_files,omitempty"`
+	ID           string `json:"id"`
+	ServerName   string `json:"server_name"`
+	Alias        string `json:"alias,omitempty"`
+	Enabled      bool   `json:"enabled"`
 	// RuntimeKind is how this binding is realized: an MCP server template
 	// ("mcp") or one of Ori's native capabilities ("native_email"). It is
 	// consulted BEFORE any MCP template lookup, which is what keeps a native
@@ -1040,6 +1043,10 @@ type MCPBinding struct {
 	// applies. Empty means unclassified; mission runs must not invoke this
 	// binding until the user classifies it (one-time prompt on mission enable).
 	DefaultSideEffect SideEffect `json:"default_side_effect,omitempty"`
+	// ChatReadMarks records only the provenance of read overrides set on a chat card,
+	// so the toolbox can undo those without removing a setup-owned override.
+	ChatReadMarks []string `json:"chat_read_marks,omitempty"`
+
 	// ToolOverrides maps individual tool names to a SideEffect classification,
 	// overriding DefaultSideEffect for that tool. Used for mixed-capability
 	// servers (e.g. filesystem servers with both read_file and write_file).

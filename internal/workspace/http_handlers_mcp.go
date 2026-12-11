@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -232,6 +233,9 @@ func (h *HTTPHandler) UpdateMCPBinding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.ServerName != nil || req.Config != nil || req.RuntimeKind != nil || req.Scope != nil {
+		binding.ManagedFiles = false
+	}
 	if req.ServerName != nil {
 		binding.ServerName = *req.ServerName
 	}
@@ -254,6 +258,7 @@ func (h *HTTPHandler) UpdateMCPBinding(w http.ResponseWriter, r *http.Request) {
 		binding.DefaultSideEffect = *req.DefaultSideEffect
 	}
 	if req.ToolOverrides != nil {
+		binding.ChatReadMarks = nil // explicit configuration now owns these overrides
 		binding.ToolOverrides = *req.ToolOverrides
 	}
 	if req.AllowedTools != nil {
@@ -291,6 +296,31 @@ func (h *HTTPHandler) UpdateMCPBinding(w http.ResponseWriter, r *http.Request) {
 	}); encErr != nil {
 		logger.Error("Failed to encode response", logger.Fields{"error": encErr})
 	}
+}
+
+// AskAgain removes only a chat-authored read override. An atomic edit of the
+// current binding preserves unrelated workspace and connection changes.
+func (h *HTTPHandler) AskAgain(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Tool string `json:"tool"`
+	}
+	if !orihttp.ParseJSONBody(w, r, &req) {
+		return
+	}
+	err := h.store.Update(r.PathValue("workspaceID"), func(ws *Workspace) error {
+		b, ok := ws.GetMCPBinding(r.PathValue("bindingID"))
+		if !ok || !slices.Contains(b.ChatReadMarks, req.Tool) || b.ToolOverrides[req.Tool] != SideEffectRead {
+			return fmt.Errorf("this tool has no chat read mark")
+		}
+		b.ChatReadMarks = slices.DeleteFunc(b.ChatReadMarks, func(s string) bool { return s == req.Tool })
+		delete(b.ToolOverrides, req.Tool)
+		return ws.UpsertMCPBinding(*b)
+	})
+	if err != nil {
+		orihttp.Conflict(w, err.Error())
+		return
+	}
+	orihttp.WriteJSON(w, map[string]bool{"success": true})
 }
 
 // DeleteMCPBinding handles DELETE /api/workspaces/{workspaceID}/mcp-bindings/{bindingID}

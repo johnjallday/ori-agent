@@ -1742,7 +1742,10 @@ async function runSkill(name) {
       throw new Error('Failed to run skill');
     }
     const data = await response.json();
-    if (output) output.textContent = data.response || 'Skill completed.';
+    if (output && data.write_card) {
+      output.replaceChildren();
+      window.OriWriteCard.mount(output, data.write_card);
+    } else if (output) output.textContent = data.response || 'Skill completed.';
   } catch (error) {
     console.error('Failed to run skill:', error);
     if (output) output.textContent = 'Failed to run skill.';

@@ -196,124 +196,122 @@ func (h *Handler) handleOpenAIToolCalls(
 	systemPrompt string,
 	runtimeSystemPrompt string,
 ) {
-	loopResult := h.runBoundedToolLoop(
-		choice.Content,
-		convertOpenAIToolCallsToLLM(choice.ToolCalls),
-		boundedToolLoopConfig{},
-		boundedToolLoopCallbacks{
-			AppendAssistantTurn: func(content string, toolCalls []llm.ToolCall) {
-				conversation = append(conversation, buildOpenAIAssistantToolCallMessage(content, toolCalls))
-			},
-			ExecuteToolCalls: func(toolCalls []llm.ToolCall) ExecuteToolCallsResult {
-				return h.executeToolCallsCommonWithSession(baseCtx, ag, toolCalls, files, sessionID)
-			},
-			AppendToolResults: func(toolCalls []llm.ToolCall, execResult ExecuteToolCallsResult) {
-				for i, tc := range toolCalls {
-					if i >= len(execResult.Results) {
-						break
+	h.driveWriteAwareLoop(w, baseCtx, ctx, ag, agentName, sessionID, choice.Content, convertOpenAIToolCallsToLLM(choice.ToolCalls),
+		func(ctx, baseCtx context.Context) boundedToolLoopCallbacks {
+			return boundedToolLoopCallbacks{
+				AppendAssistantTurn: func(content string, toolCalls []llm.ToolCall) {
+					conversation = append(conversation, buildOpenAIAssistantToolCallMessage(content, toolCalls))
+				},
+				ExecuteToolCalls: func(toolCalls []llm.ToolCall) ExecuteToolCallsResult {
+					return h.executeToolCallsCommonWithSession(baseCtx, ag, toolCalls, files, sessionID)
+				},
+				AppendToolResults: func(toolCalls []llm.ToolCall, execResult ExecuteToolCallsResult) {
+					for i, tc := range toolCalls {
+						if i >= len(execResult.Results) {
+							break
+						}
+						conversation = append(conversation, openai.ToolMessage(execResult.Results[i].modelResult(), tc.ID))
 					}
-					conversation = append(conversation, openai.ToolMessage(execResult.Results[i].modelResult(), tc.ID))
-				}
-			},
-			RequestNextResponse: func() (string, []llm.ToolCall, error) {
-				messages := injectRuntimeSystemPrompt(
-					prependOpenAISystemPrompt(conversation, systemPrompt),
-					runtimeSystemPrompt,
-				)
-				params := openai.ChatCompletionNewParams{
-					Model: openai.ChatModel(ag.Settings.Model),
-					Messages: append(messages,
-						openai.SystemMessage(getFollowUpSystemPrompt()),
-					),
-					Tools: openaiTools,
-				}
-				setOpenAIChatTemperature(&params, ag.Settings.Model, ag.Settings.Temperature)
-				resp2, err := requestOpenAICompletionWithRetry(ctx, agentClient, params)
-				if err != nil {
-					return "", nil, err
-				}
-				if resp2 == nil || len(resp2.Choices) == 0 {
-					return "", nil, fmt.Errorf("openai follow-up returned no choices")
-				}
-
-				if h.costTracker != nil && resp2.Usage.TotalTokens > 0 {
-					usage := llm.Usage{
-						PromptTokens:     int(resp2.Usage.PromptTokens),
-						CompletionTokens: int(resp2.Usage.CompletionTokens),
-						TotalTokens:      int(resp2.Usage.TotalTokens),
+				},
+				RequestNextResponse: func() (string, []llm.ToolCall, error) {
+					messages := injectRuntimeSystemPrompt(
+						prependOpenAISystemPrompt(conversation, systemPrompt),
+						runtimeSystemPrompt,
+					)
+					params := openai.ChatCompletionNewParams{
+						Model: openai.ChatModel(ag.Settings.Model),
+						Messages: append(messages,
+							openai.SystemMessage(getFollowUpSystemPrompt()),
+						),
+						Tools: openaiTools,
 					}
-					if err := h.costTracker.TrackUsage("openai", string(ag.Settings.Model), agentName, usage, ""); err != nil {
-						logger.Warn("Failed to track usage for tool response", logger.Fields{"error": err})
+					setOpenAIChatTemperature(&params, ag.Settings.Model, ag.Settings.Temperature)
+					resp2, err := requestOpenAICompletionWithRetry(ctx, agentClient, params)
+					if err != nil {
+						return "", nil, err
 					}
-				}
-
-				next := resp2.Choices[0].Message
-				return next.Content, convertOpenAIToolCallsToLLM(next.ToolCalls), nil
-			},
-			RequestFinalResponse: func() (string, error) {
-				messages := injectRuntimeSystemPrompt(
-					prependOpenAISystemPrompt(conversation, systemPrompt),
-					runtimeSystemPrompt,
-				)
-				params := openai.ChatCompletionNewParams{
-					Model: openai.ChatModel(ag.Settings.Model),
-					Messages: append(messages,
-						openai.SystemMessage(getFinalToolLoopSynthesisPrompt()),
-					),
-				}
-				setOpenAIChatTemperature(&params, ag.Settings.Model, ag.Settings.Temperature)
-				resp2, err := requestOpenAICompletionWithRetry(ctx, agentClient, params)
-				if err != nil {
-					return "", err
-				}
-				if resp2 == nil || len(resp2.Choices) == 0 {
-					return "", fmt.Errorf("openai final synthesis returned no choices")
-				}
-
-				if h.costTracker != nil && resp2.Usage.TotalTokens > 0 {
-					usage := llm.Usage{
-						PromptTokens:     int(resp2.Usage.PromptTokens),
-						CompletionTokens: int(resp2.Usage.CompletionTokens),
-						TotalTokens:      int(resp2.Usage.TotalTokens),
+					if resp2 == nil || len(resp2.Choices) == 0 {
+						return "", nil, fmt.Errorf("openai follow-up returned no choices")
 					}
-					if err := h.costTracker.TrackUsage("openai", string(ag.Settings.Model), agentName, usage, ""); err != nil {
-						logger.Warn("Failed to track usage for tool synthesis response", logger.Fields{"error": err})
+
+					if h.costTracker != nil && resp2.Usage.TotalTokens > 0 {
+						usage := llm.Usage{
+							PromptTokens:     int(resp2.Usage.PromptTokens),
+							CompletionTokens: int(resp2.Usage.CompletionTokens),
+							TotalTokens:      int(resp2.Usage.TotalTokens),
+						}
+						if err := h.costTracker.TrackUsage("openai", string(ag.Settings.Model), agentName, usage, ""); err != nil {
+							logger.Warn("Failed to track usage for tool response", logger.Fields{"error": err})
+						}
 					}
-				}
 
-				return resp2.Choices[0].Message.Content, nil
-			},
-		},
-	)
+					next := resp2.Choices[0].Message
+					return next.Content, convertOpenAIToolCallsToLLM(next.ToolCalls), nil
+				},
+				RequestFinalResponse: func() (string, error) {
+					messages := injectRuntimeSystemPrompt(
+						prependOpenAISystemPrompt(conversation, systemPrompt),
+						runtimeSystemPrompt,
+					)
+					params := openai.ChatCompletionNewParams{
+						Model: openai.ChatModel(ag.Settings.Model),
+						Messages: append(messages,
+							openai.SystemMessage(getFinalToolLoopSynthesisPrompt()),
+						),
+					}
+					setOpenAIChatTemperature(&params, ag.Settings.Model, ag.Settings.Temperature)
+					resp2, err := requestOpenAICompletionWithRetry(ctx, agentClient, params)
+					if err != nil {
+						return "", err
+					}
+					if resp2 == nil || len(resp2.Choices) == 0 {
+						return "", fmt.Errorf("openai final synthesis returned no choices")
+					}
 
-	finalText := toolLoopResponseText(loopResult)
+					if h.costTracker != nil && resp2.Usage.TotalTokens > 0 {
+						usage := llm.Usage{
+							PromptTokens:     int(resp2.Usage.PromptTokens),
+							CompletionTokens: int(resp2.Usage.CompletionTokens),
+							TotalTokens:      int(resp2.Usage.TotalTokens),
+						}
+						if err := h.costTracker.TrackUsage("openai", string(ag.Settings.Model), agentName, usage, ""); err != nil {
+							logger.Warn("Failed to track usage for tool synthesis response", logger.Fields{"error": err})
+						}
+					}
 
-	logger.Debug("Chat with tool completed", logger.Fields{"duration": time.Since(start)})
-	_ = h.persistAgent(agentName, ag)
+					return resp2.Choices[0].Message.Content, nil
+				},
+			}
+		}, func(w http.ResponseWriter, baseCtx context.Context, loopResult boundedToolLoopResult) {
+			finalText := toolLoopResponseText(loopResult)
 
-	// Store assistant response in session. An offer needs a reply the model
-	// wrote; a host substitute carries none (FR33).
-	if !modelWroteReply(loopResult) {
-		chatTurnOf(baseCtx).dropOffer()
-	}
-	h.storeMessageInSession(baseCtx, sessionID, "assistant", finalText)
+			logger.Debug("Chat with tool completed", logger.Fields{"duration": time.Since(start)})
+			_ = h.persistAgent(agentName, ag)
 
-	response := attachActionReceipts(attachRouteMetadata(map[string]any{
-		"response":  finalText,
-		"toolCalls": loopResult.ToolCalls,
-	}, chatRouteMetadata{
-		Mode:      routeModeAssistantChat,
-		ToolCount: len(loopResult.ToolCalls),
-	}), loopResult.Receipts)
+			// Store assistant response in session. An offer needs a reply the model
+			// wrote; a host substitute carries none (FR33).
+			if !modelWroteReply(loopResult) {
+				chatTurnOf(baseCtx).dropOffer()
+			}
+			h.storeMessageInSession(baseCtx, sessionID, "assistant", finalText)
 
-	if loopResult.HasStructuredResult && loopResult.StructuredData != nil {
-		response["structured"] = true
-		response["displayType"] = string(loopResult.StructuredData.DisplayType)
-		response["title"] = loopResult.StructuredData.Title
-		response["description"] = loopResult.StructuredData.Description
-	}
+			response := attachActionReceipts(attachRouteMetadata(map[string]any{
+				"response":  finalText,
+				"toolCalls": loopResult.ToolCalls,
+			}, chatRouteMetadata{
+				Mode:      routeModeAssistantChat,
+				ToolCount: len(loopResult.ToolCalls),
+			}), loopResult.Receipts)
 
-	orihttp.WriteJSON(w, attachReplyRecord(baseCtx, attachPlannerDecision(response, plannerDecision)))
+			if loopResult.HasStructuredResult && loopResult.StructuredData != nil {
+				response["structured"] = true
+				response["displayType"] = string(loopResult.StructuredData.DisplayType)
+				response["title"] = loopResult.StructuredData.Title
+				response["description"] = loopResult.StructuredData.Description
+			}
+
+			orihttp.WriteJSON(w, attachReplyRecord(baseCtx, attachPlannerDecision(response, plannerDecision)))
+		})
 }
 
 func convertOpenAIToolCallsToLLM(toolCalls []openai.ChatCompletionMessageToolCallUnion) []llm.ToolCall {

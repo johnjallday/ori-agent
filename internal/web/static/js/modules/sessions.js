@@ -3694,6 +3694,10 @@ const sessionManager = {
     const messages = session.messages || [];
     const persistedMessages = [];
     messages.forEach(msg => {
+      if (msg.write_card && window.OriWriteCard) {
+        window.OriWriteCard.mount(chatArea, msg.write_card);
+        return;
+      }
       const isUser = msg.role === 'user';
       persistedMessages.push({
         content: msg.content,

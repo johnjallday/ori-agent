@@ -12,7 +12,7 @@ import (
 
 // schemaVersion is the current database schema version.
 // Increment this when adding new migrations.
-const schemaVersion = 102
+const schemaVersion = 103
 
 // migrate runs all pending migrations to bring the database up to the current schema.
 func (db *DB) migrate(ctx context.Context) error {
@@ -294,6 +294,18 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 		return db.migration101ConversationNote(ctx)
 	case 102:
 		return db.migration102DailyBriefWeather(ctx)
+	case 103:
+		// As with the other message metadata, a partial legacy schema may
+		// have no chat tables to upgrade.
+		exists, err := db.tableExists(ctx, "messages")
+		if err != nil || !exists {
+			return err
+		}
+		_, err = db.ExecContext(ctx, `ALTER TABLE messages ADD COLUMN write_card_json TEXT`)
+		if isDuplicateColumnError(err) {
+			return nil
+		}
+		return err
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)
 	}

@@ -286,7 +286,7 @@ func (s *SQLiteStore) AddMessage(ctx context.Context, sessionID string, message 
 // GetMessages retrieves all messages for a session.
 func (s *SQLiteStore) GetMessages(ctx context.Context, sessionID string) ([]Message, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT id, session_id, role, content, model, tokens_used, created_at, continuity_source_sequence, folder_context_json, turn_context_json
+		SELECT id, session_id, role, content, model, tokens_used, created_at, continuity_source_sequence, folder_context_json, turn_context_json, write_card_json
 		FROM messages
 		WHERE session_id = ?
 		ORDER BY created_at ASC, COALESCE(continuity_source_sequence, rowid) ASC, rowid ASC
@@ -301,15 +301,22 @@ func (s *SQLiteStore) GetMessages(ctx context.Context, sessionID string) ([]Mess
 		var msg Message
 		var model sql.NullString
 		var sourceSequence sql.NullInt64
-		var folderJSON, turnJSON sql.NullString
+		var folderJSON, turnJSON, cardJSON sql.NullString
 
 		if err := rows.Scan(&msg.ID, &msg.SessionID, &msg.Role, &msg.Content,
-			&model, &msg.TokensUsed, &msg.CreatedAt, &sourceSequence, &folderJSON, &turnJSON); err != nil {
+			&model, &msg.TokensUsed, &msg.CreatedAt, &sourceSequence, &folderJSON, &turnJSON, &cardJSON); err != nil {
 			return nil, fmt.Errorf("failed to scan message: %w", err)
 		}
 
 		msg.Model = model.String
 		msg.Imported = sourceSequence.Valid
+		if cardJSON.Valid && !msg.Imported {
+			card, err := decodeWriteCard(cardJSON.String)
+			if err != nil {
+				return nil, err
+			}
+			msg.WriteCard = card
+		}
 		// Imports/copied legacy records cannot restore attribution as a grant.
 		// Any locally retained context is always hydrated as historical data.
 		msg.WorkspaceContext = assistantcontext.DecodeAttribution(turnJSON.String)
