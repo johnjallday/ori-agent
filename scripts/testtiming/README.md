@@ -17,17 +17,20 @@ already run every package, the platform ones included, under it. Pushes to dev
 and release branches keep it on macOS too. The recorded `flags=` line is what
 actually ran.
 
-For full scope, `test-unit-run` starts four Ubuntu partitions and one Mac. The
-Mac runs `make build` and then the Darwin subset on the same runner, reporting
-as `Build (macos-latest, go.mod)`. Fast scopes allocate only the build leg here:
-it still builds the server, without running the Darwin suite or using unit caches.
-The separate native adapter and packaging checks retain their own scopes.
-The `test-unit` aggregation matrix retains both original
-`Unit Tests (OS, go.mod)` required names and downstream dependencies. Both gates
-run on pinned Linux (the names come from the matrix, not the runner); the
-Darwin gate only reads the executions' result, so it no longer waits for a
-macOS runner. Both gates require all executions to succeed; failure,
-cancellation or skipping is not a pass. The Linux gate additionally re-enumerates the canonical package list and
+For full scope, `test-unit-run` starts four Ubuntu partitions. A separate
+`macos-run` acquires one Mac for all scopes. It builds the server, runs the
+Darwin subset only in full scope and runs the offline adapter contract unless
+a successful classification explicitly exempts it. Build, platform and adapter
+steps continue so each can report its own raw outcome. The build and adapter
+checks run on pinned Linux and require both the executor and their own step to
+succeed. No second Mac is needed for the adapter or for reporting.
+
+Both `Unit Tests (OS, go.mod)` checks run on pinned Linux and require successful
+scope selection. The Mac gate requires successful native execution and its
+platform test result on full runs. The Ubuntu gate independently requires all
+Linux executions. On a fast PR both gates verify the intentional unit omissions
+and the required Mac build. Missing outputs, cancellations and unexpected
+skips cannot pass. On full runs the Linux gate re-enumerates the canonical package list and
 verifies each shard's exact assignment, full list, revision, flags, success
 metadata and coverage before merging. It rejects absent/extra artifacts,
 duplicated packages/coverage blocks, foreign coverage and malformed profiles.
@@ -240,7 +243,7 @@ restore/save seconds, hit rates, and whether the unit caches still hit), and rev
 eviction costs more than the compilation it saves.
 
 `scripts/ci/cache_ownership_workflow_test.go` keeps the existing ownership one-sided: only
-`test-unit-run` publishes caches with an explicit step, and only it uses the `ori-unit-` keys.
+`test-unit-run` and `macos-run` publish caches, with disjoint platform and shard identities.
 
 ## Reproducible baseline and comparison procedure
 
@@ -261,10 +264,11 @@ added into job time.
 and read job and step timestamps with
 `gh api 'repos/<owner>/<repo>/actions/runs/<run-id>/jobs?per_page=100'`. Keep these apart:
 
-- *queue delay*: a job's `started_at` minus the earliest job `created_at` in the run (a run can
-  also wait in the concurrency group before any job exists, so measure from the first job);
-- *active time*: `completed_at` minus `started_at`; the critical path is the slowest Linux
-  `Unit execution` job, then the `Unit Tests` aggregation, then E2E;
+- *queue delay*: each job's `started_at` minus its own `created_at`. Also report the lag from
+  workflow creation until the first job exists. Measure total elapsed time from workflow
+  creation through completion, including both waits and dependencies;
+- *active time*: `completed_at` minus `started_at`; compare the slowest Linux
+  `Unit execution` and `macOS execution` jobs, aggregation and eligible downstream work;
 - *compile versus execute*: the wrapper's `test_command_seconds` includes compilation, `events.json`
   has execution per package; cache restore/save/transfer come from the action logs;
 - *cold versus compatible-warm cache*: record the cache keys, hit/miss and archive bytes;

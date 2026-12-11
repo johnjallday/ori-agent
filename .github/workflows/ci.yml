@@ -13,18 +13,19 @@ on:
 # money - macOS runners in particular are a scarce pool and obsolete jobs sit in
 # front of the ones you actually care about.
 #
-# main/dev are excluded from cancellation because auto-release.yml reads the CI
-# conclusion on dev to decide whether the tree is releasable - a cancelled run
-# there would read as "not green" and silently stall the release gate.
+# A dev push has its own exact-commit group. A busy predecessor used to hold
+# the next push for up to 24 minutes, and a third push could replace it while
+# pending even with cancel-in-progress off. Release automation still checks the
+# specific dev SHA. All other refs keep their existing grouping and cancellation.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}${{ github.ref == 'refs/heads/dev' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main' }}
 
 # Keep Linux on the tested baseline until Playwright, native packaging and Go
 # temporary storage have been validated on 26.04:
 # https://github.com/actions/runner-images/issues/14748
 # The unit gate keeps its legacy matrix.os labels for required-check names.
-# The platform shard builds the macOS server; there are no standalone builds.
+# A single macOS executor owns the build, platform tests and eligible adapter checks.
 jobs:
   devtools-contract:
     name: Ori workflow adapter contract (ubuntu-latest)
@@ -35,24 +36,6 @@ jobs:
       - uses: actions/checkout@v5
       - name: Install shell contract dependencies (Linux)
         run: sudo apt-get update && sudo apt-get install -y zsh ripgrep
-      - name: Offline wrappers and project adapters (no companion clone)
-        run: make test-devtools
-
-  devtools-contract-macos:
-    name: Ori workflow adapter contract (macos-latest)
-    needs: unit-scope
-    # Only skip when an ordinary dev PR was successfully classified as unrelated.
-    # A step-level guard would still acquire the scarce hosted Mac.
-    if: ${{ !cancelled() && (needs.unit-scope.result != 'success' || needs.unit-scope.outputs.macos_adapter != 'false') }}
-    runs-on: macos-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v5
-      - name: Install documentation-check dependency (macOS)
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: '1'
-        run: brew install ripgrep
       - name: Offline wrappers and project adapters (no companion clone)
         run: make test-devtools
 
@@ -210,44 +193,36 @@ jobs:
 
   test-unit-run:
     needs: unit-scope
-    # Still build the server if scope selection fails; the unit gates reject that run.
-    if: ${{ !cancelled() }}
-    name: ${{ matrix.shard == 'platform' && 'Build (macos-latest, go.mod)' || format('Unit execution (ubuntu-latest, {0})', matrix.shard) }}
-    runs-on: ${{ matrix.shard == 'platform' && 'macos-latest' || 'ubuntu-24.04' }}
+    if: needs.unit-scope.outputs.mode == 'full'
+    name: Unit execution (ubuntu-latest, ${{ matrix.shard }})
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     env:
-      # Actions owns these ephemeral runner caches; do not prune them before save.
       ORI_SKIP_CACHE_PRUNE: '1'
-      ORI_UNIT_SHARD: ${{ matrix.shard != 'platform' && matrix.shard || '' }}
-      ORI_UNIT_SHARD_COUNT: ${{ matrix.shard != 'platform' && '4' || '' }}
-      # The Ubuntu shards run every package under the race detector, always. On
-      # pull requests the macOS leg runs its platform packages without it: the
-      # race detector cost most of that leg's ~13 minutes and is not where its
-      # macOS-only value lies. Pushes (dev, release branches) keep it, so a
-      # macOS-only race still turns dev red before any release is cut. The
-      # runner refuses 0 outside the macOS platform scope.
-      ORI_UNIT_RACE: ${{ matrix.shard == 'platform' && github.event_name == 'pull_request' && '0' || '1' }}
+      ORI_UNIT_SHARD: ${{ matrix.shard }}
+      ORI_UNIT_SHARD_COUNT: '4'
+      ORI_UNIT_RACE: '1'
+      CACHE_SHARD: ${{ matrix.shard }}
     strategy:
-      # Run every shard to completion; a failing sibling must not hide evidence.
       fail-fast: false
       matrix:
-        # Acquire one Mac for the required server build and (full scope only)
-        # platform tests. Do not allocate Linux unit shards on fast paths.
-        shard: ${{ fromJSON(needs.unit-scope.outputs.mode == 'full' && '["1","2","3","4","platform"]' || '["platform"]') }}
+        shard: ['1', '2', '3', '4']
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
 
-      - name: Set up Go
+      - &unit_go
+        name: Set up Go
         uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           # Build-only runs use setup-go; unit runs exclusively own their caches.
           cache: ${{ needs.unit-scope.outputs.mode != 'full' }}
 
-      - name: Resolve unit cache identity
+      - &cache_identity
+        name: Resolve unit cache identity
         if: &full_unit_scope needs.unit-scope.outputs.mode == 'full'
         id: unit_cache_identity
         shell: bash
@@ -265,7 +240,8 @@ jobs:
       # Do not share an immutable setup-go key with lighter Go jobs. In the
       # old namespace actionlint published ~24 MB first; unit jobs then never
       # saved their race compilation. Restore only fully compatible unit work.
-      - name: Restore unit modules
+      - &restore_modules
+        name: Restore unit modules
         if: *full_unit_scope
         id: unit_modules
         uses: actions/cache/restore@v4
@@ -274,7 +250,8 @@ jobs:
           key: ori-unit-mod-v1-${{ steps.unit_cache_identity.outputs.platform }}-${{ steps.unit_cache_identity.outputs.go }}-${{ hashFiles('go.mod', 'go.sum') }}
         continue-on-error: true
 
-      - name: Restore unit build cache
+      - &restore_build
+        name: Restore unit build cache
         if: *full_unit_scope
         id: unit_build
         uses: actions/cache/restore@v4
@@ -284,25 +261,17 @@ jobs:
           # saved last. v2 starts cold; compare compatible-warm runs separately.
           # The instrumentation is part of the identity: a race-free macOS pull
           # request never restores, or saves over, the race compilation of a push.
-          key: ori-unit-build-v2-${{ steps.unit_cache_identity.outputs.platform }}-${{ steps.unit_cache_identity.outputs.go }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ env.ORI_UNIT_RACE == '0' && 'norace' || 'race' }}-cover-atomic-${{ matrix.shard }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ori-unit-build-v2-${{ steps.unit_cache_identity.outputs.platform }}-${{ steps.unit_cache_identity.outputs.go }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ env.ORI_UNIT_RACE == '0' && 'norace' || 'race' }}-cover-atomic-${{ env.CACHE_SHARD }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            ori-unit-build-v2-${{ steps.unit_cache_identity.outputs.platform }}-${{ steps.unit_cache_identity.outputs.go }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ env.ORI_UNIT_RACE == '0' && 'norace' || 'race' }}-cover-atomic-${{ matrix.shard }}-
+            ori-unit-build-v2-${{ steps.unit_cache_identity.outputs.platform }}-${{ steps.unit_cache_identity.outputs.go }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ env.ORI_UNIT_RACE == '0' && 'norace' || 'race' }}-cover-atomic-${{ env.CACHE_SHARD }}-
         continue-on-error: true
 
       # Retries a dropped transfer from the module proxy (scripts/ci-go-mod-download.sh).
-      - name: Download dependencies
+      - &download_modules
+        name: Download dependencies
         shell: bash
         run: ./scripts/ci-go-mod-download.sh
 
-      - name: Build macOS server
-        if: runner.os == 'macOS'
-        run: make build
-
-      # Ubuntu partitions the full canonical list with coverage; macOS keeps
-      # --platform and skips coverage, which only the Linux merge below ever
-      # consumed, and on pull requests also the race detector (ORI_UNIT_RACE
-      # above). Assertions never change. Required names live on the
-      # fail-closed aggregation jobs below, outside this execution matrix.
       - name: Run unit tests
         id: unit
         if: *full_unit_scope
@@ -337,7 +306,8 @@ jobs:
       # without the race detector, so nothing restores its build: measured
       # cold it took 323 s against 186-575 s for recent warm ones, not worth
       # the 1.7 GB archive each open PR would keep.
-      - name: Save unit modules
+      - &save_modules
+        name: Save unit modules
         if: success() && steps.unit.outcome == 'success' && steps.unit_modules.outcome == 'success' && steps.unit_modules.outputs.cache-hit != 'true' && github.event_name == 'push'
         uses: actions/cache/save@v4
         with:
@@ -348,7 +318,8 @@ jobs:
       # Each run restores the previous archive and adds to it, and Go keeps
       # unused entries for five days, so without this an archive carries days
       # of superseded compilation. Keep only what this run used.
-      - name: Trim unused build cache entries
+      - &trim_build
+        name: Trim unused build cache entries
         if: success() && steps.unit.outcome == 'success' && steps.unit_build.outcome == 'success' && steps.unit_build.outputs.cache-hit != 'true' && github.event_name == 'push'
         shell: bash
         env:
@@ -357,7 +328,8 @@ jobs:
         run: ./scripts/ci-trim-go-build-cache.sh "$GO_BUILD_CACHE" "$JOB_STARTED"
         continue-on-error: true
 
-      - name: Save unit build cache
+      - &save_build
+        name: Save unit build cache
         if: success() && steps.unit.outcome == 'success' && steps.unit_build.outcome == 'success' && steps.unit_build.outputs.cache-hit != 'true' && github.event_name == 'push'
         uses: actions/cache/save@v4
         with:
@@ -365,11 +337,12 @@ jobs:
           key: ${{ steps.unit_build.outputs.cache-primary-key }}
         continue-on-error: true
 
-      - name: Preserve unit timing evidence
+      - &timing_evidence
+        name: Preserve unit timing evidence
         if: always() && steps.unit.outputs.artifact-dir != ''
         uses: actions/upload-artifact@v4
         with:
-          name: unit-timings-${{ runner.os }}-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: unit-timings-${{ runner.os }}-${{ env.CACHE_SHARD }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ steps.unit.outputs.artifact-dir }}/*.json
             ${{ steps.unit.outputs.artifact-dir }}/*.txt
@@ -378,6 +351,96 @@ jobs:
           retention-days: 7
           if-no-files-found: error
         continue-on-error: true
+
+  # A matrix cannot reliably attribute a lost runner to a particular leg.
+  # This job alone produces native outcomes. Continue after individual checks
+  # so the other checks still run. Each required gate reads the raw outcome
+  # (before continue-on-error) AND requires the executor to have finished.
+  macos-run:
+    name: macOS execution
+    needs: unit-scope
+    if: ${{ !cancelled() }}
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    outputs:
+      build: ${{ steps.build.outcome }}
+      platform: ${{ steps.unit.outcome }}
+      adapter: ${{ steps.adapter.outcome }}
+    env:
+      ORI_SKIP_CACHE_PRUNE: '1'
+      CACHE_SHARD: platform
+      # Linux always runs with -race. Pushes also run the native subset with it.
+      ORI_UNIT_RACE: ${{ github.event_name == 'pull_request' && '0' || '1' }}
+    steps:
+      - uses: actions/checkout@v5
+      - *unit_go
+      - *cache_identity
+      - *restore_modules
+      - *restore_build
+      - *download_modules
+      - name: Build macOS server
+        id: build
+        run: make build
+        continue-on-error: true
+
+      - name: Run platform tests
+        id: unit
+        if: *full_unit_scope
+        shell: bash
+        run: ./scripts/run-unit-tests.sh
+        continue-on-error: true
+
+      - *save_modules
+      - *trim_build
+      - *save_build
+      - *timing_evidence
+
+      - name: Offline wrappers and project adapters (no companion clone)
+        id: adapter
+        if: needs.unit-scope.result != 'success' || needs.unit-scope.outputs.macos_adapter != 'false'
+        shell: bash
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+        run: |
+          command -v rg || brew install ripgrep
+          make test-devtools
+        continue-on-error: true
+
+  build-macos:
+    name: Build (macos-latest, go.mod)
+    needs: macos-run
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Require native build
+        shell: bash
+        env:
+          EXECUTOR: ${{ needs.macos-run.result }}
+          OUTCOME: ${{ needs.macos-run.outputs.build }}
+        run: &require_native |
+          if [[ "$EXECUTOR:$OUTCOME" != success:success ]]; then
+            echo "::error::macOS execution=$EXECUTOR, check=$OUTCOME. See macOS execution for logs."
+            exit 1
+          fi
+
+  devtools-contract-macos:
+    name: Ori workflow adapter contract (macos-latest)
+    needs: [unit-scope, macos-run]
+    # Only a successful classification of an unrelated ordinary PR may skip.
+    if: ${{ always() && (needs.unit-scope.result != 'success' || needs.unit-scope.outputs.macos_adapter != 'false') }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Require native adapter contract
+        shell: bash
+        env:
+          EXECUTOR: ${{ needs.macos-run.result }}
+          OUTCOME: ${{ needs.macos-run.outputs.adapter }}
+        run: *require_native
 
   # Unit build keys are unique per run, so every successful push adds an
   # archive (0.3-2 GB per shard), and a dependency change starts new module and
@@ -388,7 +451,7 @@ jobs:
   # nothing and runs no repository code; a refused delete is a warning.
   prune-unit-caches:
     name: Prune superseded unit caches
-    needs: test-unit-run
+    needs: [test-unit-run, macos-run]
     if: ${{ github.event_name == 'push' && !cancelled() }}
     runs-on: ubuntu-24.04
     permissions:
@@ -414,18 +477,12 @@ jobs:
             fi
           done
 
-  # Keep both existing required check names and downstream needs: test-unit.
-  # Full runs require every shard and complete coverage. A fast PR must have
-  # successfully completed selection/testing and its Mac build-only execution.
-  #
-  # Both gates run on Linux. The macOS gate only reads needs.test-unit-run's
-  # result (the macOS execution itself still runs on macOS, above), so asking
-  # for a macOS runner here added nothing but one more chance of the scarce
-  # macOS pool never acquiring the job, which cancels the required check. The
-  # check names come from the matrix values, so they are unchanged.
+  # Retain both required names and downstream needs: test-unit. The Linux
+  # label owns shard verification. The Mac label requires a live executor and
+  # the platform outcome, or a successful build on an explicit fast path.
   test-unit:
     name: Unit Tests
-    needs: [unit-scope, test-unit-run]
+    needs: [unit-scope, test-unit-run, macos-run]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     permissions:
@@ -442,11 +499,24 @@ jobs:
         env:
           MODE: ${{ needs.unit-scope.outputs.mode }}
           SCOPE_RESULT: ${{ needs.unit-scope.result }}
-          UNIT_RESULT: ${{ needs.test-unit-run.result }}
+          TARGET: ${{ matrix.os }}
+          LINUX: ${{ needs.test-unit-run.result }}
+          MACOS: ${{ needs.macos-run.result }}
+          PLATFORM: ${{ needs.macos-run.outputs.platform }}
+          BUILD: ${{ needs.macos-run.outputs.build }}
         run: |
-          case "$SCOPE_RESULT:$MODE:$UNIT_RESULT" in
-            success:full:success|success:affected:success|success:docs:success|success:frontend:success|success:devtools:success) ;;
-            *) echo "::error::Unexpected unit results: $SCOPE_RESULT:$MODE:$UNIT_RESULT"; exit 1 ;;
+          echo "scope=$SCOPE_RESULT/$MODE linux=$LINUX macOS=$MACOS platform=$PLATFORM build=$BUILD"
+          [[ "$SCOPE_RESULT" == success ]] || exit 1
+          case "$MODE" in
+            full)
+              case "$TARGET" in
+                ubuntu-latest) [[ "$LINUX" == success ]] ;;
+                macos-latest) [[ "$MACOS:$PLATFORM" == success:success ]] ;;
+                *) exit 1 ;;
+              esac ;;
+            affected|docs|frontend|devtools)
+              [[ "$LINUX:$MACOS:$PLATFORM:$BUILD" == skipped:success:skipped:success ]] ;;
+            *) exit 1 ;;
           esac
 
       # Only the Ubuntu-named gate merges coverage. Both gates run on Linux now,

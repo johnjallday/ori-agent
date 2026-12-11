@@ -62,6 +62,26 @@ that; `./scripts/release.sh status` shows where they stand.
    runner with the Go version from the `go` line of `go.mod`, exactly that patch
    (`go-version-file`). A test that fails only there is still a real failure.
 
+## Reading the native checks and queues
+
+One **macOS execution** job builds the server, runs the platform subset on full
+changes and runs the adapter contract when required. Inspect its individual
+steps. The named Build, Mac Unit Tests and native adapter checks on Linux read
+the original step outcomes. The executor can finish green while a required
+check is red. A cancelled or missing executor cannot pass a required native
+check. The separately triggered installer build keeps its own runner.
+
+For a runner that never started, confirm the missing runner assignment and
+empty execution steps, then inspect every other failure before applying the
+one infrastructure rerun below. A failed test step is evidence to investigate,
+even alongside a lost runner. Rerunning just a reporting job reads the same
+outcomes. Do not retry assertions or races into a pass.
+
+On dev, different push SHAs can queue for runners independently. Measure time
+from workflow creation, including time before the first job, and separate
+runner wait from execution. Out-of-order completion is possible. Always check
+the push run for the exact commit required by the release operation.
+
 ## 1. Find what is red
 
 - Active release branches: `git ls-remote --heads origin 'release/*'` (at most
@@ -86,7 +106,8 @@ and assertion lines, or the failing step. Classify:
 
 - **Infrastructure**: runner lost, out of memory, network or download failure,
   "Resource not accessible", artifact upload hiccup, rate limit, a job cancelled
-  by concurrency. If the run has a single attempt, rerun its failed jobs once
+  by concurrency. If the run has a single attempt, is still needed, and every
+  failure is infrastructure or its dependent guard, rerun its failed jobs once
   (`gh run rerun <id> --failed`) and stop with a report. If it was already
   rerun, treat it as code.
 - **Code**: a test, lint or build failure in the repository's own code or
