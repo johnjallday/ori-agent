@@ -224,7 +224,11 @@ func (s *Server) SetAdmissionGate(gate *resetstate.WorkGate) { s.admissionGate =
 // It dispatches to the stdio subprocess path or the remote Streamable HTTP
 // path based on the configured transport; both converge on finishConnect for
 // tool discovery, status, and the health-check loop.
-func (s *Server) Start() error {
+func (s *Server) Start() error { return s.StartContext(context.Background()) }
+
+// StartContext bounds the handshake and discovery, not the lifetime of a
+// successfully connected server. Returning cannot leave a delayed start.
+func (s *Server) StartContext(ctx context.Context) error {
 	s.lifecycleMu.Lock()
 	defer s.lifecycleMu.Unlock()
 	release, err := s.admissionGate.EnterLifetime()
@@ -256,9 +260,9 @@ func (s *Server) Start() error {
 	} else {
 		switch NormalizedTransport(s.config) {
 		case TransportStreamableHTTP:
-			err = s.startRemote()
+			err = s.startRemote(ctx)
 		default:
-			err = s.startStdio()
+			err = s.startStdio(ctx)
 		}
 	}
 	if err != nil {
@@ -273,7 +277,7 @@ func (s *Server) Start() error {
 
 // startStdio launches the configured command and connects over stdio. This
 // is the pre-existing behavior, unchanged, for local subprocess MCP servers.
-func (s *Server) startStdio() error {
+func (s *Server) startStdio(ctx context.Context) error {
 	// Validate required environment variables
 	if len(s.config.EnvRequired) > 0 {
 		var missing []string
@@ -328,7 +332,7 @@ func (s *Server) startStdio() error {
 		Version: "0.1.0",
 	}, nil)
 
-	initCtx, cancel := context.WithTimeout(s.ctx, resolveMCPInitTimeout())
+	initCtx, cancel := context.WithTimeout(ctx, resolveMCPInitTimeout())
 	defer cancel()
 
 	session, err := client.Connect(initCtx, &sdkmcp.CommandTransport{Command: cmd}, nil)
@@ -341,13 +345,13 @@ func (s *Server) startStdio() error {
 	s.cmd = cmd
 	s.mu.Unlock()
 
-	return s.finishConnect(client, session)
+	return s.finishConnect(ctx, client, session)
 }
 
 // startRemote connects to a remote Streamable HTTP MCP server, wiring in the
 // hardened SSRF-safe transport and (when the server requires it) a
 // vault-backed OAuth handler. See remote_transport.go and oauth.go.
-func (s *Server) startRemote() error {
+func (s *Server) startRemote(ctx context.Context) error {
 	endpoint, err := ValidateRemoteEndpoint(s.config.URL)
 	if err != nil {
 		s.setStatus(StatusError)
@@ -403,7 +407,7 @@ func (s *Server) startRemote() error {
 	// Remote connects may require a human to complete a browser consent
 	// screen, so they get a much longer budget than the local-subprocess
 	// init timeout.
-	initCtx, cancel := context.WithTimeout(s.ctx, resolveMCPOAuthTimeout())
+	initCtx, cancel := context.WithTimeout(ctx, resolveMCPOAuthTimeout())
 	defer cancel()
 
 	session, err := client.Connect(initCtx, transport, nil)
@@ -416,12 +420,12 @@ func (s *Server) startRemote() error {
 		return fmt.Errorf("failed to initialize: %w", err)
 	}
 
-	return s.finishConnect(client, session)
+	return s.finishConnect(ctx, client, session)
 }
 
 // finishConnect completes the shared tail of Start(): capture identity,
 // discover tools, flip to running, and start the health-check loop.
-func (s *Server) finishConnect(client *sdkmcp.Client, session *sdkmcp.ClientSession) error {
+func (s *Server) finishConnect(ctx context.Context, client *sdkmcp.Client, session *sdkmcp.ClientSession) error {
 	s.mu.Lock()
 	s.client = client
 	s.conn = session
@@ -435,7 +439,7 @@ func (s *Server) finishConnect(client *sdkmcp.Client, session *sdkmcp.ClientSess
 	s.mu.Unlock()
 
 	// Discover tools
-	if err := s.discoverTools(); err != nil {
+	if err := s.discoverTools(ctx); err != nil {
 		_ = session.Close()
 		s.mu.Lock()
 		s.client = nil
@@ -637,8 +641,8 @@ func (s *Server) setStatus(status ServerStatus) {
 }
 
 // discoverTools discovers available tools from the server
-func (s *Server) discoverTools() error {
-	ctx, cancel := context.WithTimeout(s.ctx, resolveMCPInitTimeout())
+func (s *Server) discoverTools(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, resolveMCPInitTimeout())
 	defer cancel()
 
 	s.mu.RLock()

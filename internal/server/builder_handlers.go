@@ -701,6 +701,7 @@ func (b *ServerBuilder) initializeHandlers() {
 	if b.mcpConfigManager != nil && b.mcpRegistry != nil {
 		pluginsDir := filepath.Join(config.DefaultDataDir(), "plugins")
 		b.pluginHandler = pluginhttp.NewHandler(b.mcpConfigManager, b.mcpRegistry, pluginsDir)
+		b.chatHandler.SetChatPlugins(b.pluginHandler.Manager())
 		b.pluginHandler.UpdateChecker().SetAdmissionGate(b.resetWork)
 		b.homeUpgradeSlot = &homeUpgradeSlot{}
 		upgrades := b.homeUpgradeSlot

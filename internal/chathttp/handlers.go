@@ -81,6 +81,7 @@ type Handler struct {
 	externalMemory           ExternalMemoryReader           // other agents' memory, personal assistant only (external_memory.go)
 	externalMemoryGate       PersonalAssistantGate          // verifies the responding instance is that assistant
 	personalAssistantProfile PersonalAssistantProfileReader // names the hired Personal Assistant for chat outside a workspace
+	setup                    setupServices
 	managerGuard             workspacemanager.WorkGuard
 	runtimeResolver          chatRuntimeResolver
 	defaultModel             func() (provider, model string) // Ori's default model, for an agent with none (SetDefaultModel)
@@ -536,9 +537,9 @@ func (h *Handler) tryHandleUtilityDirect(
 			toolArgs = adapted
 		}
 	}
-	if bound, ok := tool.(*connectedChatTool); ok && err == nil {
+	if err == nil {
 		var proposal *writeProposal
-		proposal, toolArgs, err = h.inspectConnectedCall(baseCtx, ag, bound, toolArgs)
+		proposal, toolArgs, err = h.inspectChatCall(baseCtx, ag, tool, toolArgs, sessionID, true)
 		if err == nil && proposal != nil {
 			proposal.requested = decision.ToolName
 			h.storeMessageInSession(baseCtx, sessionID, "user", query)
@@ -1185,7 +1186,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 
 	// Some inline workspace surfaces do not have a conversation yet. A tool
 	// decision must belong to one; never use an empty, shared conversation ID.
-	if sessionID == "" && len(ag.MCPServers) > 0 && ag.route.WorkspaceID != "" && h.sessionStore != nil {
+	if sessionID == "" && (len(ag.MCPServers) > 0 || ag.WorkspaceTools != nil && ag.WorkspaceTools.ownerHomeChat) && ag.route.WorkspaceID != "" && h.sessionStore != nil {
 		sess := &session.Session{AgentName: current, FolderID: ag.route.WorkspaceID, Title: "Workspace chat"}
 		if err := h.sessionStore.CreateSession(base, sess); err != nil {
 			orihttp.InternalError(w, "Could not create the workspace conversation")
@@ -1302,6 +1303,7 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 		// Likewise the offer button: only the owner's own drawer turn with
 		// the workspace's entry agent (reply_offer_tool.go, FR34).
 		h.attachReplyOffer(r, req.RouteContext, normalizedRouteContext, executionAgent, ag)
+		ag.turnSkill = invokedSkill
 		tools = h.buildChatToolList(ag, current, invokedSkill)
 	}
 
@@ -1476,6 +1478,34 @@ func (h *Handler) handleDirectToolCommand(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if cmd.ToolName == "workspace_manage_mcp" {
+		tool, _ := h.findTool(ag, cmd.ToolName)
+		if _, needsCard := setupAction(tool, cmd.Args); needsCard {
+			sid := h.getSessionID(r)
+			if sid == "" && ag.WorkspaceTools != nil && ag.WorkspaceTools.ownerHomeChat {
+				sess := &session.Session{AgentName: current, FolderID: ag.route.WorkspaceID, Title: "Workspace chat"}
+				if err := h.sessionStore.CreateSession(r.Context(), sess); err != nil {
+					writeErrorResponse(w, "Could not create the workspace conversation")
+					return
+				}
+				sid = sess.ID
+			}
+			h.storeMessageInSession(r.Context(), sid, "user", req.Question)
+			proposal, _, err := h.inspectChatCall(r.Context(), ag, tool, cmd.Args, sid, true)
+			if err != nil {
+				writeErrorResponse(w, err.Error())
+				return
+			}
+			proposal.requested = cmd.ToolName
+			batch := ExecuteToolCallsResult{waiting: &waitingWrites{calls: []writeProposal{*proposal}}, Results: []ToolCallResult{{Function: cmd.ToolName}}}
+			h.showWriteCard(w, r.Context(), ag.route, current, sid, batch, func(w http.ResponseWriter, ctx context.Context, done ExecuteToolCallsResult) {
+				reply := done.Results[0]
+				h.storeMessageInSession(ctx, sid, "assistant", reply.Result)
+				writeJSONResponse(w, map[string]any{"response": reply.Result, "success": reply.Success})
+			})
+			return
+		}
+	}
 	if req.PlanBeforeAction && approvedActionPlanID == "" {
 		if _, found := h.findTool(ag, cmd.ToolName); !found {
 			if reason := h.switchedOffReason(ag, cmd.ToolName); reason != "" {

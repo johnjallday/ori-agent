@@ -30,14 +30,19 @@
       };
       const waiting = card.state === 'Waiting';
       const count = card.calls.length;
+      const setup = count === 1 && card.calls[0].setup;
+      const action = setup?.action === 'install' ? 'Install' : 'Connect';
+      const title = action === 'Install' ? 'Install a plugin' : 'Connect a server';
       add(
         section,
         'h4',
-        waiting
-          ? `${card.agent} wants to make ${count} ${count === 1 ? 'change' : 'changes'}`
-          : `${card.agent} · ${card.state}`
+        setup
+          ? `${title} · ${card.state}`
+          : waiting
+            ? `${card.agent} wants to make ${count} ${count === 1 ? 'change' : 'changes'}`
+            : `${card.agent} · ${card.state}`
       );
-      const list = add(section, 'ol', '');
+      const list = add(section, setup ? 'div' : 'ol', '');
       list.style.maxHeight = '45vh';
       list.style.overflow = 'auto';
       const status = document.createElement('p');
@@ -52,7 +57,10 @@
           pending = true;
           clearTimeout(timer);
           for (const control of section.querySelectorAll('button')) control.disabled = true;
-          status.textContent = 'Sending decision…';
+          status.textContent =
+            setup && choice === 'confirm'
+              ? `${action === 'Install' ? 'Installing' : 'Connecting'} and checking the server…`
+              : 'Sending decision…';
           try {
             const data = await answer(choice);
             const current = data.write_card?.id === initial.id ? data : await answer('status');
@@ -69,7 +77,42 @@
       };
       const choices = new Set();
       for (const call of card.calls) {
-        const item = add(list, 'li', '');
+        const item = add(list, setup ? 'div' : 'li', '');
+        if (setup) {
+          item.style.overflowWrap = 'anywhere';
+          add(item, 'strong', [setup.name, setup.version].filter(Boolean).join(' '));
+          add(item, 'p', `From: ${setup.source}`);
+          if (setup.action === 'install') {
+            add(
+              item,
+              'p',
+              setup.reviewed ? 'On Ori’s reviewed list.' : 'Not on Ori’s reviewed list.'
+            );
+            if (setup.installed)
+              add(item, 'p', 'Already installed. This will not update the plugin.');
+          }
+          add(item, 'p', 'Runs on this Mac, with your access:');
+          for (const command of setup.commands) {
+            const pre = add(item, 'pre', command);
+            pre.style.whiteSpace = 'pre-wrap';
+            pre.style.overflowWrap = 'anywhere';
+          }
+          for (const [key, label] of [
+            ['skills', 'Skills (not given to the agent)'],
+            ['unsupported', 'Not supported'],
+            ['warnings', 'Warnings']
+          ]) {
+            if (setup[key]?.length) add(item, 'p', `${label}: ${setup[key].join('; ')}`);
+          }
+          const steps = add(item, 'ol', '');
+          if (setup.action === 'install' && !setup.installed)
+            add(steps, 'li', 'Install and enable the plugin on this Mac.');
+          add(steps, 'li', `Connect to ${setup.workspace} and check that the server answers.`);
+          add(steps, 'li', `Give ${card.agent} access. Other agents are not changed.`);
+          add(item, 'p', 'Tools that delete start switched off.');
+          if (call.error) add(item, 'p', call.error);
+          continue;
+        }
         add(item, 'strong', `${call.connection} · ${call.tool}`);
         if (call.can_delete) add(item, 'p', 'This tool can delete');
         const pre = add(item, 'pre', call.arguments);
@@ -91,7 +134,7 @@
       section.append(status);
       if (waiting) {
         button(section, 'Decline', 'decline');
-        button(section, 'Confirm', 'confirm', true);
+        button(section, setup ? action : 'Confirm', 'confirm', true);
       }
       // Another tab, a new message or a restart can settle this card. Polling
       // is display-only and ends when the view is removed or the card settles.

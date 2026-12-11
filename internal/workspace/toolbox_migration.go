@@ -263,7 +263,7 @@ func PlanToolboxMigration(ws *Workspace, skillSource ToolboxMigrationSkillSource
 			if !binding.Enabled || strings.TrimSpace(binding.ServerName) == "" {
 				continue
 			}
-			if mcpAccessExplicit && !allowedMCPIDs[strings.ToLower(strings.TrimSpace(binding.ID))] {
+			if !binding.legacyAccessAllowed(allowedMCPIDs, mcpAccessExplicit) {
 				continue
 			}
 			ref := ToolboxMCPRef{

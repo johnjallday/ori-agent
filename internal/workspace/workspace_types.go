@@ -1023,6 +1023,9 @@ type LegacyStoreNode struct {
 // MCPBinding represents a concrete MCP binding owned by the workspace.
 // ServerName maps to the globally configured MCP server template/definition.
 type MCPBinding struct {
+	// ExplicitAccess prevents a connection made for one agent in chat from
+	// being inherited by an instance that still uses the legacy defaults.
+	ExplicitAccess bool `json:"explicit_access,omitempty"`
 	// ManagedFiles is local provisioning evidence for chat, not an alias or a
 	// field accepted by the connection API. Older connections have no proof.
 	ManagedFiles bool   `json:"managed_files,omitempty"`

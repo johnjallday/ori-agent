@@ -355,23 +355,14 @@ func (r *AgentRuntimeResolver) resolveWorkspaceBindings(ws *Workspace, instance 
 		return nil, dedupeStringsPreserveOrder(overriddenServerNames)
 	}
 
-	if instance == nil {
-		return enabledBindings, dedupeStringsPreserveOrder(overriddenServerNames)
+	var entry *AgentMCPAccess
+	if instance != nil {
+		entry, _ = ws.GetAgentMCPAccess(instance.ID)
 	}
-
-	accessEntry, ok := ws.GetAgentMCPAccess(instance.ID)
-	if !ok {
-		return enabledBindings, dedupeStringsPreserveOrder(overriddenServerNames)
-	}
-
-	allowedIDs := normalizeValueSet(accessEntry.EnabledBindingIDs)
-	if len(allowedIDs) == 0 {
-		return nil, dedupeStringsPreserveOrder(overriddenServerNames)
-	}
-
-	filtered := make([]MCPBinding, 0, len(enabledBindings))
+	allowedIDs, explicit := legacyAllowedMCPBindingIDs(entry, entry != nil)
+	var filtered []MCPBinding
 	for _, binding := range enabledBindings {
-		if allowedIDs[strings.ToLower(strings.TrimSpace(binding.ID))] {
+		if binding.legacyAccessAllowed(allowedIDs, explicit) {
 			filtered = append(filtered, binding)
 		}
 	}
@@ -552,8 +543,29 @@ func (r *AgentRuntimeResolver) materializeRuntimeBinding(workspaceID string, bin
 		return "", fmt.Errorf("MCP template %s for binding %s was nil", templateName, binding.ID)
 	}
 
+	return r.materializeTemplate(workspaceID, binding, linkedRoots, *template)
+}
+
+// materializeTemplate is also used by a confirmed chat proposal, with its
+// pinned server template rather than a second lookup by name.
+func (r *AgentRuntimeResolver) materializeTemplate(workspaceID string, binding MCPBinding, linkedRoots []string, template mcp.ServerConfig) (string, error) {
+	templateName := binding.ServerName
+	runtimeConfig, err := r.bindingConfig(workspaceID, binding, linkedRoots, template)
+	if err != nil {
+		return "", err
+	}
+	runtimeName := runtimeConfig.Name
+	if err := r.mcpRegistry.UpsertServer(runtimeConfig); err != nil {
+		return "", fmt.Errorf("materialize MCP binding %s for workspace %s: %w", binding.ID, workspaceID, err)
+	}
+	logger.Debug("Resolved workspace MCP runtime binding", logger.Fields{"workspace_id": workspaceID, "binding_id": binding.ID, "server": templateName, "runtime": runtimeName})
+	return runtimeName, nil
+}
+
+func (r *AgentRuntimeResolver) bindingConfig(workspaceID string, binding MCPBinding, linkedRoots []string, template mcp.ServerConfig) (mcp.ServerConfig, error) {
+	templateName := binding.ServerName
 	runtimeName := RuntimeMCPServerName(workspaceID, templateName, binding.ID)
-	runtimeConfig := cloneServerConfig(*template)
+	runtimeConfig := cloneServerConfig(template)
 	runtimeConfig.Name = runtimeName
 	if binding.deleteToolCandidate() {
 		runtimeConfig.DeletePolicySource = bindingPolicySource{r.workspaceStore, workspaceID, binding.ID, templateName}
@@ -564,23 +576,12 @@ func (r *AgentRuntimeResolver) materializeRuntimeBinding(workspaceID string, bin
 	if strings.EqualFold(templateName, "filesystem") {
 		roots := dedupeStringsPreserveOrder(append(extractFilesystemRootsFromBinding(binding), linkedRoots...))
 		if len(roots) == 0 {
-			return "", fmt.Errorf("filesystem binding %s has no workspace roots", binding.ID)
+			return mcp.ServerConfig{}, fmt.Errorf("filesystem binding %s has no workspace roots", binding.ID)
 		}
 		runtimeConfig.Args = rebuildFilesystemServerArgs(template.Args, roots)
 	}
 
-	if err := r.mcpRegistry.UpsertServer(runtimeConfig); err != nil {
-		return "", fmt.Errorf("materialize MCP binding %s for workspace %s: %w", binding.ID, workspaceID, err)
-	}
-
-	logger.Debug("Resolved workspace MCP runtime binding", logger.Fields{
-		"workspace_id": workspaceID,
-		"binding_id":   binding.ID,
-		"server":       templateName,
-		"runtime":      runtimeName,
-	})
-
-	return runtimeName, nil
+	return runtimeConfig, nil
 }
 
 // RuntimeMCPServerName returns the materialized runtime server name for a workspace MCP binding.

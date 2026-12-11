@@ -68,6 +68,7 @@ type WorkspaceToolProvider struct {
 	agentStore    store.Store
 	mcpRegistry   mcpServerLister
 	skillsManager skillLister
+	configuredMCP func(string) (*mcp.ServerConfig, error)
 
 	// Optional dependencies for project-template tools
 	templatesRootResolver   func() string
@@ -1310,11 +1311,13 @@ func (p *WorkspaceToolProvider) manageAgentsTool() toolapi.Tool {
 
 // --- workspace_manage_mcp ---
 
+type manageMCPTool struct{ *nativeUtilityTool }
+
 func (p *WorkspaceToolProvider) manageMCPTool() toolapi.Tool {
-	return &nativeUtilityTool{
+	return &manageMCPTool{&nativeUtilityTool{
 		definition: toolapi.ToolDefinition{
 			Name:        "workspace_manage_mcp",
-			Description: "Manage MCP server bindings in the current workspace. Actions: 'list' shows workspace MCP bindings, 'available' shows all MCP servers that can be attached, 'attach' adds a binding, 'detach' removes a binding.",
+			Description: "Manage MCP server bindings in the current workspace. Actions: 'list' shows workspace MCP bindings, 'available' shows all MCP servers that can be attached, 'attach' asks the person to connect a set-up server in this workspace chat, 'detach' removes a binding.",
 			Parameters: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -1375,6 +1378,12 @@ func (p *WorkspaceToolProvider) manageMCPTool() toolapi.Tool {
 				}
 				available := make([]map[string]any, 0)
 				for _, s := range servers {
+					if p.configuredMCP == nil || strings.Contains(s.Name, ":") {
+						continue
+					}
+					if cfg, err := p.configuredMCP(s.Name); err != nil || cfg == nil || cfg.Name != s.Name {
+						continue
+					}
 					available = append(available, map[string]any{
 						"name":             s.Name,
 						"enabled":          s.Enabled,
@@ -1383,34 +1392,8 @@ func (p *WorkspaceToolProvider) manageMCPTool() toolapi.Tool {
 				}
 				return marshalToolResponse(map[string]any{"available_servers": available})
 
-			case "attach":
-				if strings.TrimSpace(req.ServerName) == "" {
-					return "", fmt.Errorf("server_name is required for 'attach' action")
-				}
-				binding := workspace.MCPBinding{
-					ID:         uuid.New().String(),
-					ServerName: req.ServerName,
-					Enabled:    true,
-					CreatedAt:  time.Now(),
-					UpdatedAt:  time.Now(),
-				}
-				if err := ws.UpsertMCPBinding(binding); err != nil {
-					return "", fmt.Errorf("failed to attach MCP server: %w", err)
-				}
-				if err := p.workspaceStore.Save(ws); err != nil {
-					return "", fmt.Errorf("failed to save workspace: %w", err)
-				}
-				logger.Info("Workspace tool attached MCP server", logger.Fields{
-					"workspace_id": p.workspaceID,
-					"server_name":  req.ServerName,
-					"binding_id":   binding.ID,
-				})
-				return marshalToolResponse(map[string]any{
-					"action":     "attached",
-					"binding_id": binding.ID,
-					"server":     req.ServerName,
-					"message":    fmt.Sprintf("MCP server '%s' attached to workspace.", req.ServerName),
-				})
+			case "attach", "install":
+				return "", fmt.Errorf("this action needs the person's approval in a workspace chat")
 
 			case "detach":
 				bindingID := strings.TrimSpace(req.BindingID)
@@ -1448,7 +1431,7 @@ func (p *WorkspaceToolProvider) manageMCPTool() toolapi.Tool {
 				return "", fmt.Errorf("unknown action '%s'; use list, available, attach, or detach", req.Action)
 			}
 		},
-	}
+	}}
 }
 
 // --- workspace_manage_skills ---
