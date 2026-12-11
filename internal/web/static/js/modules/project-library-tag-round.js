@@ -8,6 +8,18 @@
 // manager is part of a round. Tags and names are untrusted text, set as text.
 import { lowerNoun } from './library-open.js';
 import {
+  LIST_CHANGED_TEXT,
+  LIST_UNDO_MS,
+  droppedPicksText,
+  editListButton,
+  editTagList,
+  listEditText,
+  listFocusAfter,
+  listFocusTarget,
+  renderTagListEditor,
+  typedListWord
+} from './project-library-tag-list.js';
+import {
   KIND_SHOWN,
   kindRow,
   listKindOf,
@@ -200,6 +212,21 @@ export class TagRoundDraft {
       } else for (const row of this.setAll(tag, true)) full.add(row.id);
     }
     return { full: [...full], notes };
+  }
+
+  /**
+   * A word that left the list while the round is open is turned off for
+   * every song of the batch (R27); returns the names of the songs that had it.
+   */
+  dropWord(value) {
+    const key = tagKey(value);
+    const names = [];
+    for (const row of this.rows) {
+      if (this.on.get(row.id)?.delete(key)) names.push(text(row.name) || 'a song');
+    }
+    this.plus.delete(key);
+    this.extra.delete(key);
+    return names;
   }
 
   /** The "+" words Save records: those at least one song of the batch gets. */
@@ -628,9 +655,34 @@ export function renderTagRound(section, view, on) {
     const offered = draft.list ? [] : draft.offered();
     // With kinds, one row per kind takes the place of the most used tags
     // (R11): every word of the Base's list, by kind, in its fixed order.
+    // Edit list (3.0) sits beside the kind rows and, switched on, takes their
+    // place: the picks made so far stay (R21, R27). None on a read-only Base.
+    const canEdit = Boolean(draft.list) && !view.readOnly;
+    const editSwitch = () => {
+      const toggle = editListButton(Boolean(view.editing), () => on.editList());
+      toggle.dataset.roundFocus = 'edit-list';
+      return toggle;
+    };
+    const editor = () => {
+      const box = node('div');
+      renderTagListEditor(box, { ...view.listEditor, list: draft.list }, on.listEditor);
+      return box;
+    };
     if (draft.list && draft.rows.length > 1) {
-      all.append(node('p', 'tag-round-all-label', `${allLabel}:`));
-      all.append(kindRowsNode(draft, { disabled, readOnly: view.readOnly, view, on }));
+      const head = node('div', 'tag-round-all-head');
+      head.append(node('p', 'tag-round-all-label', `${allLabel}:`));
+      if (canEdit) head.append(editSwitch());
+      all.append(head);
+      all.append(
+        canEdit && view.editing
+          ? editor()
+          : kindRowsNode(draft, { disabled, readOnly: view.readOnly, view, on })
+      );
+    } else if (canEdit) {
+      const head = node('div', 'tag-round-all-head');
+      head.append(editSwitch());
+      section.append(head);
+      if (view.editing) section.append(editor());
     }
     if (offered.length && draft.rows.length > 1) {
       const group = node('div', 'project-library-tag-offers');
@@ -707,8 +759,9 @@ export function renderTagRound(section, view, on) {
       );
       item.append(chips);
       // With kinds, a song's own kinds' rows are behind "More for <song>"
-      // (R12); a batch of one song has no Add to all, so they are open.
-      if (draft.list) {
+      // (R12); a batch of one song has no Add to all, so they are open. While
+      // Edit list is on, the list's editor stands in for them.
+      if (draft.list && !(canEdit && view.editing)) {
         const songName = text(row.name) || 'this song';
         const open = draft.rows.length === 1 || Boolean(view.moreOpen?.has(row.id));
         if (draft.rows.length > 1) {
@@ -765,6 +818,13 @@ export function renderTagRound(section, view, on) {
     skip.addEventListener('click', () => on.skip());
     actions.append(save, skip);
     section.append(actions);
+  }
+  // An Edit list change puts focus where the next press is, once the editor
+  // is in the document: Undo after a removal, the same field after an add.
+  const listTarget = view.editing ? listFocusTarget(section, view.listEditor?.focus) : null;
+  if (listTarget) {
+    listTarget.focus();
+    return;
   }
   const again =
     focused &&
@@ -880,6 +940,15 @@ export class TagRoundView {
     this.kindOpen = new Set();
     this.plusOpen = '';
     this.moreOpen = new Set();
+    // Edit list (3.0): whether it is on, its line, a removal's Undo, whether
+    // the list changed somewhere else, and the kinds it shows in full.
+    this.editing = false;
+    this.listBusy = false;
+    this.listMessage = '';
+    this.listUndo = null;
+    this.listRefresh = false;
+    this.listOpenKinds = new Set();
+    this.listFocus = '';
   }
 
   async begin() {
@@ -887,6 +956,11 @@ export class TagRoundView {
     this.busy = false;
     this.start = {};
     this.round = null;
+    this.editing = false;
+    this.listBusy = false;
+    this.listMessage = '';
+    this.listRefresh = false;
+    this.clearListUndo();
     this.draft = null;
     this.pendingPress = null;
     this.message = '';
@@ -959,10 +1033,65 @@ export class TagRoundView {
         facts: row => this.host.facts(row),
         kindOpen: this.kindOpen,
         kindNote: this.kindNote || null,
+        editing: this.editing,
+        listEditor: {
+          busy: this.listBusy || this.busy,
+          openKinds: this.listOpenKinds,
+          focus: this.listFocus,
+          message: this.listMessage,
+          undo: Boolean(this.listUndo),
+          refresh: this.listRefresh
+        },
         plusOpen: this.plusOpen,
         moreOpen: this.moreOpen
       },
       {
+        editList: () => {
+          this.editing = !this.editing;
+          this.listMessage = '';
+          this.listRefresh = false;
+          this.restore = 'edit-list';
+          this.render();
+          this.restore = '';
+        },
+        listEditor: {
+          add: (kindId, raw) => {
+            const typed = typedListWord(raw);
+            if (typed.error)
+              return typed.error === 'one'
+                ? 'Add one word at a time.'
+                : typedError(field, typed.error);
+            this.listFocus = `add:${kindId}`;
+            void this.listChange({ action: 'add', value: typed.value, kind: kindId });
+            return '';
+          },
+          remove: value => {
+            this.listFocus = 'done';
+            void this.listChange({ action: 'remove', value });
+          },
+          move: (value, _from, to) => {
+            this.listFocus = 'done';
+            void this.listChange({ action: 'move', value, kind: to });
+          },
+          more: kindId => {
+            this.listOpenKinds.add(kindId);
+            this.render();
+          },
+          done: () => {
+            this.editing = false;
+            this.listMessage = '';
+            this.listRefresh = false;
+            this.restore = 'edit-list';
+            this.render();
+            this.restore = '';
+          },
+          undo: () => {
+            const undo = this.listUndo;
+            this.clearListUndo();
+            if (undo) void this.listChange(undo);
+          },
+          refresh: () => void this.refreshList()
+        },
         expand: key => {
           this.kindOpen.add(key);
           // The first word the row did not show takes the focus.
@@ -1032,6 +1161,94 @@ export class TagRoundView {
         again: () => void this.again()
       }
     );
+  }
+
+  /**
+   * One Edit list change (3.0), saved at once: it changes the list only, and
+   * the round keeps every pick made so far. A word removed from the list is
+   * turned off for the batch's songs and said (R27); a removal has Undo; a
+   * list changed somewhere else is refused and offers Refresh (R29).
+   */
+  async listChange(edit) {
+    if (this.listBusy || this.readOnly() || !this.draft?.list) return;
+    // A new change ends the last removal's Undo.
+    this.clearListUndo();
+    this.listBusy = true;
+    this.render();
+    const start = this.start;
+    const before = this.draft.list;
+    const result = await editTagList(this.host, before, edit);
+    if (!this.open || this.start !== start) return;
+    this.listBusy = false;
+    this.listRefresh = false;
+    if (result.changed) {
+      this.listMessage = LIST_CHANGED_TEXT;
+      this.listRefresh = true;
+      this.listFocus = 'refresh';
+    } else if (result.error) {
+      this.listMessage = result.error;
+    } else {
+      const outcome = result.outcome || {};
+      this.listFocus = listFocusAfter(edit, outcome);
+      if (outcome.list) this.setList(outcome.list);
+      this.listMessage = listEditText(outcome, edit, before, lowerNoun(this.host.words()));
+      if (!outcome.refused && edit.action === 'remove') {
+        const names = this.draft.dropWord(outcome.value || edit.value);
+        if (names.length)
+          this.listMessage += ` ${droppedPicksText(outcome.value || edit.value, names)}`;
+        this.setListUndo({
+          action: 'restore',
+          value: outcome.value || edit.value,
+          kind: outcome.kind
+        });
+      }
+    }
+    this.render();
+    this.listFocus = '';
+  }
+
+  setList(view) {
+    if (this.round) this.round.tag_list = view;
+    this.draft.list = tagList({ tag_list: view });
+  }
+
+  setListUndo(edit) {
+    this.clearListUndo();
+    this.listUndo = edit;
+    this.listUndoTimer = globalThis.setTimeout?.(() => {
+      if (this.listUndo !== edit) return;
+      this.listUndo = null;
+      if (this.open) this.render();
+    }, LIST_UNDO_MS);
+  }
+
+  clearListUndo() {
+    globalThis.clearTimeout?.(this.listUndoTimer);
+    this.listUndo = null;
+  }
+
+  /** Reads the list again after it changed somewhere else, keeping the picks. */
+  async refreshList() {
+    const start = this.start;
+    try {
+      const query = new URLSearchParams({
+        time_zone: this.host.timeZone() || 'UTC',
+        sitting: this.start?.sitting || 'new'
+      });
+      const round = await this.host.request(`/tags/round?${query}`);
+      if (!this.open || this.start !== start) return;
+      if (round?.tag_list) this.setList(round.tag_list);
+      this.listMessage = 'Your list is as it is now.';
+      this.listRefresh = false;
+      // Refresh leaves the line, so focus goes on to Done.
+      this.listFocus = 'done';
+    } catch (error) {
+      if (!this.open || this.start !== start) return;
+      this.listMessage = error?.message || 'The list could not be read. Nothing was changed.';
+      this.listFocus = 'refresh';
+    }
+    this.render();
+    this.listFocus = '';
   }
 
   full(ids) {
@@ -1150,6 +1367,7 @@ export class TagRoundView {
     this.open = false;
     this.busy = false;
     this.clearUndo();
+    this.clearListUndo();
     this.host.closed(message);
   }
 }

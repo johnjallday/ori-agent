@@ -960,3 +960,18 @@ exactly as before.
   already holds anywhere stays where it is and the line says where ("#dark is
   under Mood."); a removed starter word comes back. The round writes nothing,
   the list included, until Save.
+- **Edit list** (3.0). A switch beside the kind rows, in the round and in the
+  Tags panel (none on a read-only Base), turns the rows into an editor: each
+  word with × and Move to (the other kinds, Other included), an "Add to <kind>"
+  field per declared kind, then Done. Each change is its own owner-only write
+  (`POST …/library/tags/list`) that touches the list only, never a song's tags,
+  checked against the list's revision: a page that read an older list is
+  refused (`tag_list_changed`) and offers Refresh; nothing is merged. Add
+  refuses a word under another kind ("#dark is already under Mood. Use Move
+  to."). Remove takes off a word no song holds, with Undo for thirty seconds (a
+  removed starter word stays removed across releases); a word songs hold stays
+  ("3 songs have #house, so it stays on your list."; asking instead is PR 3).
+  Move puts the word under the chosen kind; songs keep the tag. In the round,
+  switching Edit list on and off keeps the picks made so far, and a word
+  removed meanwhile is turned off for its songs and said. A refusal writes
+  nothing, not even a receipt; a retry with the same key replays.

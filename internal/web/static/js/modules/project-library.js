@@ -83,6 +83,17 @@ import {
   underKindText
 } from './project-library-tags.js';
 import {
+  LIST_CHANGED_TEXT,
+  LIST_UNDO_MS,
+  editListButton,
+  editTagList,
+  listEditText,
+  listFocusAfter,
+  listFocusTarget,
+  renderTagListEditor,
+  typedListWord
+} from './project-library-tag-list.js';
+import {
   TagRoundView,
   asksForTags,
   renderTagAsk,
@@ -6743,9 +6754,39 @@ export class ProjectLibraryPanel {
     }
     const uses = Array.isArray(this.tagUses) ? this.tagUses : [];
     // With kinds (tags-by-kind R14), one row per kind of the words the song
-    // does not hold takes the place of the most used tags.
+    // does not hold takes the place of the most used tags. Edit list beside
+    // them changes the list in place (3.0) and, while on, stands in for them.
     const list = this.tagListView;
-    if (list) section.append(this.tagKindRows(detail, field, list, current));
+    this.tagsPanelDetail = detail;
+    if (list) {
+      const toggle = editListButton(Boolean(this.tagListEditing), () => {
+        this.tagListEditing = !this.tagListEditing;
+        this.tagListMessage = '';
+        this.tagListRefresh = false;
+        this.redrawTagsPanel('[data-library-tag-list-switch]');
+      });
+      toggle.dataset.libraryTagListSwitch = '';
+      section.append(toggle);
+      if (this.tagListEditing) {
+        const box = node('div');
+        renderTagListEditor(
+          box,
+          {
+            list,
+            busy: this.tagListBusy || this.busy,
+            openKinds: this.tagListOpenKinds,
+            focus: this.tagListFocus,
+            message: this.tagListMessage,
+            undo: Boolean(this.tagListUndo),
+            refresh: this.tagListRefresh
+          },
+          this.tagListEditorActions(field)
+        );
+        section.append(box);
+        return section;
+      }
+      section.append(this.tagKindRows(detail, field, list, current));
+    }
     const offers = list ? [] : tagOffers(uses, current);
     if (offers.length) {
       const group = node('div', 'project-library-tag-offers');
@@ -6861,6 +6902,113 @@ export class ProjectLibraryPanel {
       box.append(group);
     }
     return box;
+  }
+
+  // The Tags panel's Edit list actions (tags-by-kind 3.0).
+  tagListEditorActions(field) {
+    return {
+      add: (kindId, raw) => {
+        const typed = typedListWord(raw);
+        if (typed.error)
+          return typed.error === 'one'
+            ? 'Add one word at a time.'
+            : this.tagInputError(field, typed.error);
+        this.tagListFocus = `add:${kindId}`;
+        void this.tagListChange({ action: 'add', value: typed.value, kind: kindId });
+        return '';
+      },
+      remove: value => {
+        this.tagListFocus = 'done';
+        void this.tagListChange({ action: 'remove', value });
+      },
+      move: (value, _from, to) => {
+        this.tagListFocus = 'done';
+        void this.tagListChange({ action: 'move', value, kind: to });
+      },
+      more: kindId => {
+        (this.tagListOpenKinds ||= new Set()).add(kindId);
+        this.redrawTagsPanel();
+      },
+      done: () => {
+        this.tagListEditing = false;
+        this.tagListMessage = '';
+        this.tagListRefresh = false;
+        this.redrawTagsPanel('[data-library-tag-list-switch]');
+      },
+      undo: () => {
+        const undo = this.tagListUndo;
+        this.clearTagListUndo();
+        if (undo) void this.tagListChange(undo);
+      },
+      refresh: async () => {
+        await this.refreshBrowserMetadata();
+        this.tagListMessage = 'Your list is as it is now.';
+        this.tagListRefresh = false;
+        // Refresh leaves the line, so focus goes on to Done.
+        this.tagListFocus = 'done';
+        this.redrawTagsPanel();
+        this.tagListFocus = '';
+      }
+    };
+  }
+
+  // One Edit list change from the Tags panel, saved at once; it changes the
+  // list only. The panel and the bar's Add choice draw the new list.
+  async tagListChange(edit) {
+    if (this.tagListBusy || this.readOnly || !this.tagListView) return;
+    // A new change ends the last removal's Undo.
+    this.clearTagListUndo();
+    this.tagListBusy = true;
+    this.redrawTagsPanel();
+    const before = this.tagListView;
+    const result = await editTagList(this, before, edit);
+    this.tagListBusy = false;
+    this.tagListRefresh = false;
+    if (result.changed) {
+      this.tagListMessage = LIST_CHANGED_TEXT;
+      this.tagListRefresh = true;
+      this.tagListFocus = 'refresh';
+    } else if (result.error) {
+      this.tagListMessage = result.error;
+    } else {
+      const outcome = result.outcome || {};
+      this.tagListFocus = listFocusAfter(edit, outcome);
+      if (outcome.list) this.tagListView = tagList({ tag_list: outcome.list });
+      this.tagListMessage = listEditText(outcome, edit, before, lowerNoun(this.projectWords()));
+      if (!outcome.refused && edit.action === 'remove') {
+        this.clearTagListUndo();
+        const undo = { action: 'restore', value: outcome.value || edit.value, kind: outcome.kind };
+        this.tagListUndo = undo;
+        this.tagListUndoTimer = globalThis.setTimeout?.(() => {
+          if (this.tagListUndo !== undo) return;
+          this.tagListUndo = null;
+          this.redrawTagsPanel();
+        }, LIST_UNDO_MS);
+      }
+    }
+    this.redrawTagsPanel();
+    this.tagListFocus = '';
+    this.renderBulkControls?.();
+  }
+
+  clearTagListUndo() {
+    globalThis.clearTimeout?.(this.tagListUndoTimer);
+    this.tagListUndo = null;
+  }
+
+  // Draws the selected song's Tags panel again in place, and puts focus on
+  // the control `focus` names, when given.
+  redrawTagsPanel(focus = '') {
+    const current = document.querySelector?.('[data-library-tags-panel]');
+    if (!current || !this.tagsPanelDetail) return;
+    const next = this.tagsPanel(this.tagsPanelDetail);
+    if (!next) return;
+    current.replaceWith(next);
+    // The editor's own target first (after an Edit list change), now that
+    // the panel is in the document.
+    const target = this.tagListEditing ? listFocusTarget(next, this.tagListFocus) : null;
+    if (target) target.focus?.();
+    else if (focus) next.querySelector?.(focus)?.focus?.();
   }
 
   // A kind's "+": a button that opens a small field in its place.

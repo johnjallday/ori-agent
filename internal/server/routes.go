@@ -1086,6 +1086,9 @@ func registerSessionRoutes(mux *http.ServeMux, s *Server) {
 		// take its passes back. Its saves are the bulk write above.
 		mux.HandleFunc("GET /api/workspaces/{workspaceID}/assistant-program/library/tags/round", s.Handlers.Session.GetAssistantLibraryTagRound)
 		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/tags/round/again", s.Handlers.Session.AgainAssistantLibraryTagRound)
+		// Edit list (tags-by-kind 3.0): the owner's change to the Base's list of
+		// tag words by kind; it never changes a song's tags.
+		mux.HandleFunc("POST /api/workspaces/{workspaceID}/assistant-program/library/tags/list", s.Handlers.Session.EditAssistantLibraryTagList)
 		// The folders on this Mac follow the Songs list's groups
 		// (home-songs-folders): which linked folders have something to move,
 		// and the picture of one after the move.
