@@ -102,6 +102,12 @@ fail() {
   exit 1
 }
 
+# Concurrent worktrees must wait for the linter's own lock and still lint
+# against the base fetched at the start of their gate.
+lint_plan="$(make -C "$repo_root" -n lint-new LINT_BASE=selected-base)"
+grep -q '^golangci-lint run .*--allow-serial-runners .*--new-from-merge-base="selected-base"' <<<"$lint_plan" ||
+  fail 'lint-new must serialize with other worktrees and use the selected base' "$lint_plan"
+
 # Exercise the real planner wiring offline. Other worktrees may advance
 # origin/dev during a lint run, so the unit gate gets the fetched SHA, not a ref.
 pr_repo="$unit_sandbox/pr"

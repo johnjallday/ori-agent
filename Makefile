@@ -313,7 +313,7 @@ lint-new: ## Run the ratcheted linter: only issues new vs origin/dev (mirrors th
 		echo "$(YELLOW)golangci-lint not found. Install from: https://golangci-lint.run/usage/install/$(NC)"; \
 		exit 1; \
 	fi
-	golangci-lint run --new-from-merge-base="$(LINT_BASE)" ./...
+	golangci-lint run --allow-serial-runners --new-from-merge-base="$(LINT_BASE)" ./...
 	@echo "$(GREEN)✓ No new lint findings$(NC)"
 
 lint-fix: ## Auto-fix lint issues where possible (gofmt rewrites + golangci-lint --fix)
