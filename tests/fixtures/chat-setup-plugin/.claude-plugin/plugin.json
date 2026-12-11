@@ -1,0 +1,7 @@
+{
+  "name": "chat-setup-demo",
+  "version": "1.0.0",
+  "mcpServers": {
+    "notebook": { "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/notebook.cjs"] }
+  }
+}

@@ -63,16 +63,7 @@ func (h *Handler) handleOpenAIChat(
 	)
 	conversation := buildOpenAIConversationMessages(ag.Messages, userMessage, images)
 
-	// Convert llm.Tool to OpenAI format
-	var openaiTools []openai.ChatCompletionToolUnionParam
-	for _, tool := range tools {
-		funcDef := openai.FunctionDefinitionParam{
-			Name:        tool.Name,
-			Description: openai.String(tool.Description),
-			Parameters:  openai.FunctionParameters(tool.Parameters),
-		}
-		openaiTools = append(openaiTools, openai.ChatCompletionFunctionTool(funcDef))
-	}
+	openaiTools := toOpenAIChatTools(tools)
 
 	params := openai.ChatCompletionNewParams{
 		Model: openai.ChatModel(ag.Settings.Model),
@@ -214,6 +205,9 @@ func (h *Handler) handleOpenAIToolCalls(
 					}
 				},
 				RequestNextResponse: func() (string, []llm.ToolCall, error) {
+					if ag.refreshedTools != nil {
+						openaiTools = toOpenAIChatTools(ag.refreshedTools)
+					}
 					messages := injectRuntimeSystemPrompt(
 						prependOpenAISystemPrompt(conversation, systemPrompt),
 						runtimeSystemPrompt,
@@ -312,6 +306,14 @@ func (h *Handler) handleOpenAIToolCalls(
 
 			orihttp.WriteJSON(w, attachReplyRecord(baseCtx, attachPlannerDecision(response, plannerDecision)))
 		})
+}
+
+func toOpenAIChatTools(tools []llm.Tool) []openai.ChatCompletionToolUnionParam {
+	var out []openai.ChatCompletionToolUnionParam
+	for _, tool := range tools {
+		out = append(out, openai.ChatCompletionFunctionTool(openai.FunctionDefinitionParam{Name: tool.Name, Description: openai.String(tool.Description), Parameters: openai.FunctionParameters(tool.Parameters)}))
+	}
+	return out
 }
 
 func convertOpenAIToolCallsToLLM(toolCalls []openai.ChatCompletionMessageToolCallUnion) []llm.ToolCall {

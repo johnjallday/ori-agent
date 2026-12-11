@@ -450,6 +450,15 @@ func TestServer_StartRemote_FullOAuthHandshakeAndReconnect(t *testing.T) {
 		t.Fatalf("SaveOAuthClientCredentials error: %v", err)
 	}
 
+	// Chat approval is for a connection, not account authorization. Against
+	// this same challenge it must refuse without publishing a browser session.
+	probe := NewServer(cfg)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if err := probe.StartForChat(ctx); err == nil || ctx.Err() != nil || probe.GetAuthorizeURL() != "" {
+		t.Fatalf("chat probe opened or waited for sign-in: %v", err)
+	}
+	_ = probe.Stop()
 	s := NewServer(cfg)
 
 	startErrCh := make(chan error, 1)
@@ -530,7 +539,7 @@ func TestServer_StartRemote_FullOAuthHandshakeAndReconnect(t *testing.T) {
 	}
 
 	s2 := NewServer(cfg) // fresh Server instance, as a restart would create
-	if err := s2.Start(); err != nil {
+	if err := s2.StartForChat(t.Context()); err != nil {
 		t.Fatalf("reconnect Start() should succeed via silent refresh, got error: %v", err)
 	}
 	if got := s2.GetStatus(); got != StatusRunning {

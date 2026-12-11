@@ -14092,6 +14092,7 @@
           '/api/chat',
           {
             question: question,
+            typed_text: text,
             agent_name: name,
             route_context: normalizeHomeRouteContext({
               surface: routeContext && routeContext.surface,

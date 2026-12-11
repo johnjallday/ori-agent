@@ -1023,6 +1023,9 @@ type LegacyStoreNode struct {
 // MCPBinding represents a concrete MCP binding owned by the workspace.
 // ServerName maps to the globally configured MCP server template/definition.
 type MCPBinding struct {
+	// ExplicitAccess prevents a connection made for one agent in chat from
+	// being inherited by an instance that still uses the legacy defaults.
+	ExplicitAccess bool `json:"explicit_access,omitempty"`
 	// ManagedFiles is local provisioning evidence for chat, not an alias or a
 	// field accepted by the connection API. Older connections have no proof.
 	ManagedFiles bool   `json:"managed_files,omitempty"`
@@ -1083,11 +1086,12 @@ type AgentMCPAccess struct {
 // SkillBinding represents a skill binding owned by the workspace.
 // SkillName maps to a skill known to the SkillManager (resolved by name at runtime).
 type SkillBinding struct {
-	ID        string         `json:"id"`
-	SkillName string         `json:"skill_name"`
-	Enabled   bool           `json:"enabled"`
-	Trusted   bool           `json:"trusted"`
-	Config    map[string]any `json:"config,omitempty"`
+	ExplicitAccess bool           `json:"explicit_access,omitempty"` // linked by chat, not inherited by legacy agents
+	ID             string         `json:"id"`
+	SkillName      string         `json:"skill_name"`
+	Enabled        bool           `json:"enabled"`
+	Trusted        bool           `json:"trusted"`
+	Config         map[string]any `json:"config,omitempty"`
 	// DefaultSideEffect classifies the skill when no per-tool override applies.
 	// Empty means unclassified; mission runs must not invoke this skill until
 	// the user classifies it. Prompt-only skills typically default to read.

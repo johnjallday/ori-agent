@@ -420,7 +420,8 @@ func (w *Workspace) instanceReaches(instanceID string, b MCPBinding, tool string
 		return false
 	}
 	entry, limited := w.GetAgentMCPAccess(instanceID)
-	return !limited || normalizeValueSet(entry.EnabledBindingIDs)[strings.ToLower(strings.TrimSpace(b.ID))]
+	ids, explicit := legacyAllowedMCPBindingIDs(entry, limited)
+	return b.legacyAccessAllowed(ids, explicit)
 }
 
 // HasLinkedFolderWrite reports whether a link was made for agents to change and

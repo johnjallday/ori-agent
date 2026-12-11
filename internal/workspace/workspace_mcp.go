@@ -117,6 +117,7 @@ func (w *Workspace) upsertMCPBinding(binding MCPBinding, newMode DeleteToolMode)
 		if strings.EqualFold(strings.TrimSpace(w.MCPBindings[i].ID), binding.ID) {
 			old := w.MCPBindings[i]
 			binding.CreatedAt = old.CreatedAt
+			binding.ExplicitAccess = binding.ExplicitAccess || old.ExplicitAccess
 			if old.ServerName == binding.ServerName && old.IsRuntimeMCP() == binding.IsRuntimeMCP() {
 				binding.DeleteToolMode = old.DeleteToolMode
 				binding.EnabledDeleteTools = old.EnabledDeleteTools

@@ -79,3 +79,45 @@ test('write confirmation shows every argument as text and sends only the scoped 
   assert.equal(host.querySelectorAll('button').length, 0);
   assert.equal(host.children.at(-1).textContent, 'Saved.');
 });
+
+test('setup receipts share the text-only renderer and never offer an always-allow choice', () => {
+  const setup = {
+    action: 'install',
+    name: 'Notebook',
+    version: '1',
+    source: 'https://example.org/notes',
+    workspace: 'Song notes',
+    commands: ['node ' + 'x'.repeat(1800)],
+    skills: ['<literal>'],
+    unsupported: ['hook'],
+    warnings: ['missing command']
+  };
+  const card = {
+    id: 'card',
+    session_id: 'session',
+    agent: 'Ava',
+    calls: [{ setup, read_choice: 'not-for-setup' }]
+  };
+  const context = {
+    window: {},
+    document: { createElement: tag => new Element(tag) },
+    setTimeout: () => 0,
+    clearTimeout: () => {}
+  };
+  vm.runInNewContext(script, context);
+  for (const state of ['Waiting', 'Running', 'Failed', 'Ran']) {
+    const host = new Element('div');
+    context.window.OriWriteCard.mount(host, { ...card, state });
+    assert.deepEqual(
+      host.querySelectorAll('button').map(b => b.textContent),
+      state === 'Waiting' ? ['Decline', 'Install'] : []
+    );
+    assert.equal(host.querySelectorAll('pre')[0].textContent, setup.commands[0]);
+    const text = host
+      .querySelectorAll('p')
+      .map(p => p.textContent)
+      .join('\n');
+    assert.match(text, /not given to the agent.*<literal>/);
+    if (state === 'Running') assert.match(text, /Installing and checking/);
+  }
+});

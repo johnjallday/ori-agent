@@ -22,15 +22,32 @@ type WriteCard struct {
 	Notice      string          `json:"notice,omitempty"`
 }
 
+// SetupDisclosure contains only host-authored display data, never a runnable
+// payload, environment values, or an authorization to install or connect.
+type SetupDisclosure struct {
+	Action      string   `json:"action"`
+	Name        string   `json:"name"`
+	Workspace   string   `json:"workspace"`
+	Source      string   `json:"source"`
+	Version     string   `json:"version,omitempty"`
+	Reviewed    bool     `json:"reviewed,omitempty"`
+	Installed   bool     `json:"installed,omitempty"`
+	Commands    []string `json:"commands"`
+	Skills      []string `json:"skills,omitempty"`
+	Unsupported []string `json:"unsupported,omitempty"`
+	Warnings    []string `json:"warnings,omitempty"`
+}
+
 type WriteCardCall struct {
-	CanDelete  bool     `json:"can_delete,omitempty"`
-	Connection string   `json:"connection"`
-	Tool       string   `json:"tool"`
-	Arguments  string   `json:"arguments"`
-	State      string   `json:"state"`
-	Error      string   `json:"error,omitempty"`
-	ReadChoice string   `json:"read_choice,omitempty"`
-	Locations  []string `json:"locations,omitempty"`
+	Setup      *SetupDisclosure `json:"setup,omitempty"`
+	CanDelete  bool             `json:"can_delete,omitempty"`
+	Connection string           `json:"connection"`
+	Tool       string           `json:"tool"`
+	Arguments  string           `json:"arguments"`
+	State      string           `json:"state"`
+	Error      string           `json:"error,omitempty"`
+	ReadChoice string           `json:"read_choice,omitempty"`
+	Locations  []string         `json:"locations,omitempty"`
 }
 
 // Tie unfinished receipts to this process, so history reads after a restart

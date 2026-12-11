@@ -17,7 +17,8 @@ import (
 // attachReplyRecord. So the drawer learns a new reply's stored id without
 // reading the session again (FR16), whichever provider answered.
 type chatTurnRecord struct {
-	mu sync.Mutex
+	mu          sync.Mutex
+	pastedLinks map[string]string // immutable after parsing the person's raw input
 	// replyID is the id of the assistant message this turn stored, once stored.
 	replyID string
 	// offer is the one offer the entry agent attached in this turn

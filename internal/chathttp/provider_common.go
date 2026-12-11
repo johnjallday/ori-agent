@@ -43,6 +43,7 @@ func (r ToolCallResult) modelResult() string {
 
 // ExecuteToolCallsResult holds the results of executing multiple tool calls
 type ExecuteToolCallsResult struct {
+	setupChanged        bool
 	waiting             *waitingWrites
 	Results             []ToolCallResult
 	CombinedResult      string
@@ -324,11 +325,15 @@ func (h *Handler) runProviderToolLoop(w http.ResponseWriter, ctx, baseCtx contex
 					}
 				},
 				RequestNextResponse: func() (string, []llm.ToolCall, error) {
+					tools := run.Tools
+					if ag.refreshedTools != nil {
+						tools = ag.refreshedTools
+					}
 					resp, err := run.Provider.Chat(ctx, llm.ChatRequest{
 						Model:           ag.Settings.Model,
 						Messages:        messages,
 						SystemPrompt:    run.FollowUpSystemPrompt,
-						Tools:           run.Tools,
+						Tools:           tools,
 						Temperature:     ag.Settings.Temperature,
 						MaxTokens:       defaultChatMaxTokens,
 						ReasoningEffort: run.ReasoningEffort,
@@ -507,9 +512,9 @@ func (h *Handler) executeToolCallsCommonWithSession(
 
 		var result string
 		var err error
-		if bound, ok := tool.(*connectedChatTool); ok {
+		if found {
 			var proposal *writeProposal
-			proposal, args, err = h.inspectConnectedCall(baseCtx, ag, bound, args)
+			proposal, args, err = h.inspectChatCall(baseCtx, ag, tool, args, sessionID, len(toolCalls) == 1)
 			if err == nil && proposal != nil {
 				if waiting == nil {
 					waiting = &waitingWrites{}

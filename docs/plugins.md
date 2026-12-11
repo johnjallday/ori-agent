@@ -27,6 +27,14 @@ and the optional Sample Library, see [Ori's REAPER integration](reaper-integrati
   review what it will register, then **Confirm install**.
 - Or **add a marketplace** (git URL / local folder) and install a listed plugin by name.
 
+**From a workspace chat** — paste a plain HTTPS repository link and ask your agent to install it. Ori reads the repository without running it. The card shows the source, commands, warnings and bundled skills. The commands will run on your Mac with your access; a card is a disclosure, not a safety endorsement.
+
+- **Install** enables the reviewed copy, connects its servers to this workspace and checks each one before giving the chatting agent access. The agent can use the tools in the same reply. Writes still ask first; delete tools start off. Bundled skills are available in the workspace toolbox, not granted to the agent.
+- **Decline** discards the preview. If a server fails its check, Ori undoes what this press added and reports anything that needs manual cleanup. A repository that changed needs a new card.
+- For an existing server configured in Settings, ask the agent to connect it. The shorter **Connect** card requires the same approval and check, with no download or install.
+
+Chat accepts only repository links you pasted into that conversation. For reviewed releases, plugins with pages, Bases, blueprints, downloads or background services, and for updates or removals, use **Settings → Plugins**. See the [isolated verification guide](testing/chat-install-from-link.md) for a harmless example.
+
 **From the API:**
 
 ```
@@ -97,7 +105,7 @@ is guidance, never an authorization to create.
 ### Install versus enable
 
 **Installing a plugin never enables it, and enabling never re-installs it.**
-These are two separate, explicit user acts everywhere in the product — the
+The installer and the enable switch are separate operations. Workspace chat can authorize both on one card, as can blueprint recovery below. The
 Plugins page and the wizard use the identical wording
 (`internal/web/static/js/modules/plugin-lifecycle.js` is the one source of
 those labels, read by both surfaces):

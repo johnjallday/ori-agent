@@ -12,7 +12,7 @@ import (
 
 // schemaVersion is the current database schema version.
 // Increment this when adding new migrations.
-const schemaVersion = 103
+const schemaVersion = 104
 
 // migrate runs all pending migrations to bring the database up to the current schema.
 func (db *DB) migrate(ctx context.Context) error {
@@ -305,6 +305,11 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 		if isDuplicateColumnError(err) {
 			return nil
 		}
+		return err
+	case 104:
+		// Host-only receipts: neither transcript import nor appending a generic
+		// user-role message makes a repository eligible to fetch from chat.
+		_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS chat_pasted_links (message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, canonical TEXT NOT NULL, address TEXT NOT NULL, PRIMARY KEY(message_id,canonical))`)
 		return err
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)

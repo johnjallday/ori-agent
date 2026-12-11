@@ -65,6 +65,7 @@ func (w *Workspace) UpsertSkillBinding(binding SkillBinding) error {
 	for i := range w.SkillBindings {
 		if strings.EqualFold(strings.TrimSpace(w.SkillBindings[i].ID), binding.ID) {
 			binding.CreatedAt = w.SkillBindings[i].CreatedAt
+			binding.ExplicitAccess = binding.ExplicitAccess || w.SkillBindings[i].ExplicitAccess
 			w.SkillBindings[i] = cloneSkillBinding(binding)
 			w.UpdatedAt = binding.UpdatedAt
 			return nil

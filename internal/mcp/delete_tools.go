@@ -121,18 +121,26 @@ func (s *Server) checkDeleteCall(ctx context.Context, name string) error {
 // DeleteToolNames is a metadata-only listing for the connection owner. It
 // never returns adapters for tools that have been switched off.
 func (s *Server) DeleteToolNames(ctx context.Context) ([]string, error) {
+	_, deletes, err := s.LiveToolNames(ctx)
+	return deletes, err
+}
+
+// LiveToolNames is metadata only. It does not give callers executable adapters
+// or return server instructions, descriptions or result bodies.
+func (s *Server) LiveToolNames(ctx context.Context) (names, deletes []string, err error) {
 	tools, err := s.currentTools(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var names []string
 	for _, t := range tools {
+		names = append(names, t.Name)
 		if deleteTool(t) {
-			names = append(names, t.Name)
+			deletes = append(deletes, t.Name)
 		}
 	}
 	slices.Sort(names)
-	return slices.Compact(names), nil
+	slices.Sort(deletes)
+	return slices.Compact(names), slices.Compact(deletes), nil
 }
 
 // SwitchedOffReason is consulted after a named lookup misses. Only inspect

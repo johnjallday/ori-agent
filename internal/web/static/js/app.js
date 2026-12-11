@@ -2636,7 +2636,7 @@ async function expandAttachedChatNotes(message, attachedNotes) {
 }
 
 // Send message to chat API
-async function sendMessage(message) {
+async function sendMessage(message, fromComposer = false) {
   const routeContextOverride = pendingChatRouteContext;
   pendingChatRouteContext = null;
 
@@ -2709,6 +2709,7 @@ async function sendMessage(message) {
     // Prepare request body with files
     const requestBody = {
       question: requestMessage,
+      ...(fromComposer ? { typed_text: rawMessage } : {}),
       route_context: routeContext
     };
 
@@ -2847,7 +2848,7 @@ function setupChat() {
     const message = input.value.trim();
     const isActive = chatStateMachine && chatStateMachine.isActive();
     if (message && !isActive) {
-      sendMessage(message);
+      sendMessage(message, true);
     }
   });
 
@@ -2864,7 +2865,7 @@ function setupChat() {
         const message = input.value.trim();
         const isActive = chatStateMachine && chatStateMachine.isActive();
         if (message && !isActive) {
-          sendMessage(message);
+          sendMessage(message, true);
         }
       }
     }

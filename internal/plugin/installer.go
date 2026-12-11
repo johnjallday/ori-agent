@@ -55,8 +55,7 @@ func Register(d PluginDescriptor, reg MCPRegistrar) (RegisterResult, error) {
 				fmt.Sprintf("%s: command %q not found or not executable — install the binary, then re-enable", cfg.Name, cfg.Command))
 		}
 		if err := reg.AddServer(cfg); err != nil {
-			rollback(reg, res)
-			return RegisterResult{}, fmt.Errorf("plugin %q: register MCP server %q: %w", d.Name, cfg.Name, err)
+			return RegisterResult{}, errors.Join(fmt.Errorf("plugin %q: register MCP server %q: %w", d.Name, cfg.Name, err), rollback(reg, res))
 		}
 		res.MCPServers = append(res.MCPServers, cfg.Name)
 	}
@@ -69,10 +68,14 @@ func Register(d PluginDescriptor, reg MCPRegistrar) (RegisterResult, error) {
 }
 
 // rollback removes whatever was registered so far (best effort).
-func rollback(reg MCPRegistrar, res RegisterResult) {
+func rollback(reg MCPRegistrar, res RegisterResult) error {
+	var failed error
 	for _, name := range res.MCPServers {
-		_ = reg.RemoveServer(name)
+		if err := reg.RemoveServer(name); err != nil {
+			failed = errors.Join(failed, fmt.Errorf("check server %q in Settings; cleanup failed: %w", name, err))
+		}
 	}
+	return failed
 }
 
 // skillPathsOf records where each bundled skill lives, relative to the

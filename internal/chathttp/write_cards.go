@@ -22,6 +22,7 @@ type connectedChatTool struct {
 	runtime string
 }
 type writeProposal struct {
+	setup     *setupProposal
 	index     int
 	requested string // includes a utility alias whose access policy may be narrower
 	runtime   string
@@ -29,6 +30,16 @@ type writeProposal struct {
 	call      session.WriteCardCall
 }
 type waitingWrites struct{ calls []writeProposal }
+
+func (w *waitingWrites) discard() error {
+	var err error
+	for _, c := range w.calls {
+		if c.setup != nil && c.setup.discard != nil {
+			err = errors.Join(err, c.setup.discard())
+		}
+	}
+	return err
+}
 
 func preparedArguments(t toolapi.Tool, args string) (string, error) {
 	if p, ok := t.(interface{ PrepareArguments(string) (string, error) }); ok {
@@ -131,10 +142,18 @@ func (h *Handler) driveWriteAwareLoop(w http.ResponseWriter, base, ctx context.C
 			defer cancel()
 			fresh, err := h.resolveEffectiveAgent(agentName, ag.route)
 			if err != nil {
+				if batch.setupChanged {
+					writeJSONResponse(w, map[string]any{"response": "The server is ready. Send a new message to use it; the agent could not continue this reply."})
+					return
+				}
 				writeErrorResponse(w, "Agent is no longer available for a follow-up.")
 				return
 			}
 			if fresh.Settings.Provider != ag.Settings.Provider || fresh.Settings.Model != ag.Settings.Model {
+				if batch.setupChanged {
+					writeJSONResponse(w, map[string]any{"response": "The server is ready. The model changed during setup; send a new message to use it."})
+					return
+				}
 				writeErrorResponse(w, "The agent’s model changed while this request waited. Your decision is saved; start a new turn with the new model.")
 				return
 			}
@@ -142,6 +161,12 @@ func (h *Handler) driveWriteAwareLoop(w http.ResponseWriter, base, ctx context.C
 			// restore a tool grant or agent setting removed during the pause.
 			fresh.WorkspaceTools = ag.WorkspaceTools
 			fresh.Messages = ag.Messages
+			fresh.turnSkill = ag.turnSkill
+			if batch.setupChanged {
+				fresh.refreshedTools = h.buildChatToolList(fresh, agentName, ag.turnSkill)
+			} else {
+				fresh.refreshedTools = ag.refreshedTools
+			}
 			*ag = *fresh
 			cp.batch = batch
 			drive(w, next, ctx, boundedToolLoopConfig{resume: cp})
@@ -151,6 +176,12 @@ func (h *Handler) driveWriteAwareLoop(w http.ResponseWriter, base, ctx context.C
 }
 
 func (h *Handler) showWriteCard(w http.ResponseWriter, ctx context.Context, route normalizedChatRouteContext, agentName, sessionID string, batch ExecuteToolCallsResult, resume func(http.ResponseWriter, context.Context, ExecuteToolCallsResult)) {
+	owned := false
+	defer func() {
+		if !owned {
+			_ = batch.waiting.discard() // startup cleanup retries unowned checkouts
+		}
+	}()
 	store, ok := h.sessionStore.(session.WriteCardStore)
 	if !ok || sessionID == "" || route.WorkspaceID == "" {
 		writeErrorResponse(w, "Nothing ran on this connection. Open the workspace conversation and ask again.")
@@ -180,6 +211,7 @@ func (h *Handler) showWriteCard(w http.ResponseWriter, ctx context.Context, rout
 		writeErrorResponse(w, "Could not save this request in its conversation. The proposed calls did not run.")
 		return
 	}
+	owned = true
 	h.writes.bySession[sessionID] = p
 	p.timer = time.AfterFunc(30*time.Minute, func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -214,6 +246,7 @@ func (h *Handler) closeWaiting(ctx context.Context, p *pendingWriteCard, state s
 		return
 	}
 	p.view.State = state
+	cleanupErr := p.batch.waiting.discard()
 	if state == "Expired" {
 		p.view.Notice = "This request expired. Ask again."
 	}
@@ -221,6 +254,9 @@ func (h *Handler) closeWaiting(ctx context.Context, p *pendingWriteCard, state s
 		if p.view.Calls[i].State == "Waiting" {
 			p.view.Calls[i].State = "Not run"
 		}
+	}
+	if cleanupErr != nil {
+		p.view.Notice = cleanupErr.Error()
 	}
 	_ = h.sessionStore.(session.WriteCardStore).SaveWriteCard(context.WithoutCancel(ctx), p.view, false)
 	h.forgetCard(p)
@@ -340,12 +376,26 @@ func (h *Handler) WriteCardHandler(w http.ResponseWriter, r *http.Request) {
 		case in.Choice == "decline":
 			row.State = "Declined"
 			result.Result = "The person declined this call. It did not run."
+			if c.setup != nil && c.setup.discard != nil {
+				if err := c.setup.discard(); err != nil {
+					row.Error = err.Error()
+					result.Result += " " + row.Error
+				}
+			}
 		case failed:
 			row.State = "Not run"
 			result.Result = "Not run because an earlier call failed."
 		default:
-			_, err := h.resolveApprovedCall(p, c)
-			if err == nil {
+			var err error
+			if c.setup != nil {
+				callCtx, cancel := context.WithTimeout(ctx, ToolExecutionTimeout)
+				result.Result, err = h.applySetup(callCtx, p, c)
+				cancel()
+				p.batch.setupChanged = err == nil
+				if err != nil && c.setup.discard != nil {
+					err = errors.Join(err, c.setup.discard())
+				}
+			} else if _, err = h.resolveApprovedCall(p, c); err == nil {
 				callCtx, cancel := context.WithTimeout(ctx, ToolExecutionTimeout)
 				result.Result, err = c.original.Call(callCtx, c.call.Arguments)
 				cancel()
@@ -357,6 +407,9 @@ func (h *Handler) WriteCardHandler(w http.ResponseWriter, r *http.Request) {
 				row.State = "Failed"
 				row.Error = err.Error()
 				result.Result = fmt.Sprintf("Call failed: %v", err)
+				if c.setup != nil {
+					row.Error, result.Result = setupFailure(err)
+				}
 			}
 		}
 	}

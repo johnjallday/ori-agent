@@ -9,6 +9,7 @@ import (
 	"github.com/openai/openai-go/v3"
 
 	"github.com/johnjallday/ori-agent/internal/agent"
+	"github.com/johnjallday/ori-agent/internal/llm"
 	"github.com/johnjallday/ori-agent/internal/logger"
 	"github.com/johnjallday/ori-agent/internal/mcp"
 	"github.com/johnjallday/ori-agent/internal/session"
@@ -49,6 +50,8 @@ type resolvedChatAgent struct {
 	appliedProvider string
 	appliedModel    string
 	route           normalizedChatRouteContext
+	turnSkill       *skillInvocation
+	refreshedTools  []llm.Tool
 	offTools        []mcp.OffTool // inert names from this turn's tool discovery, never persisted
 	MCPServers      []string
 	EffectiveSkills []workspace.ResolvedSkill
@@ -250,6 +253,9 @@ func (h *Handler) attachWorkspaceTools(ag *resolvedChatAgent, agentName string, 
 			skillsMgr = mgr
 		}
 		wtp.SetManagementDeps(h.store, mcpLister, skillsMgr)
+		if h.mcpConfigManager != nil {
+			wtp.configuredMCP = h.mcpConfigManager.GetServer
+		}
 	}
 	h.attachExternalMemoryRecall(wtp, agentName, routeCtx, instanceID)
 	ag.WorkspaceTools = wtp
