@@ -306,13 +306,14 @@ lint: ## Run the full linter (includes the pre-existing legacy baseline; see lin
 	golangci-lint run ./...
 	@echo "$(GREEN)✓ Lint passed$(NC)"
 
+LINT_BASE ?= origin/dev
 lint-new: ## Run the ratcheted linter: only issues new vs origin/dev (mirrors the CI gate)
-	@echo "$(BLUE)Running linter (new issues vs origin/dev only)...$(NC)"
+	@echo "$(BLUE)Running linter (new issues vs $(LINT_BASE) only)...$(NC)"
 	@if ! command -v golangci-lint > /dev/null; then \
 		echo "$(YELLOW)golangci-lint not found. Install from: https://golangci-lint.run/usage/install/$(NC)"; \
 		exit 1; \
 	fi
-	golangci-lint run --new-from-merge-base=origin/dev ./...
+	golangci-lint run --new-from-merge-base="$(LINT_BASE)" ./...
 	@echo "$(GREEN)✓ No new lint findings$(NC)"
 
 lint-fix: ## Auto-fix lint issues where possible (gofmt rewrites + golangci-lint --fix)

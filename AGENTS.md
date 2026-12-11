@@ -52,14 +52,17 @@ and screenshots or terminal evidence for UI/CLI/workflow changes.
 
 ### Before opening a PR
 
-Run CI's gates locally in CI order and with CI's pins:
+Use focused checks during development. For delivery, commit the changes and
+run `wt pr` from the clean feature worktree. Its target `make ci-local` is the
+one required local validation. Report its actual scope and result after it
+finishes. A prior run grants no permission to push.
 
 ```bash
-make ci-local
+make ci-local         # optional standalone full validation
 make ci-local-quick   # mid-work subset, not a substitute for the full gate
 ```
 
-`wt pr` runs target Ori `make ci-local` before pushing; a failure pushes nothing.
+`wt pr` stops before push on failure, cancellation or a changed checkout.
 `--skip-checks` is an explicit exceptional bypass, never an automatic fallback.
 The full gate covers changed-package gofmt/vet, Wails modes, ratcheted lint,
 `go test -short -race` over `scripts/list-unit-packages.sh`, JS tests/lint/format,
@@ -67,8 +70,9 @@ character assets, fake-only devtools adapters, pinned scoped gosec, and local RE
 validation when photographed paths changed (Node tests, `make readme-check`,
 disposable capture and the tracked-files check). On GitHub, Frontend Lint always
 runs `make readme-check`; the separate README Capture workflow is path-filtered.
-`CI_LOCAL_ARGS="--readme"` forces capture; `--no-readme` skips it;
-`--keep-going` runs all gates. `make test` alone is not enough.
+`CI_LOCAL_ARGS="--readme"` forces capture. `--keep-going` runs all gates.
+These are the only additional options for delivery. Standalone runs also
+accept `--no-readme` to skip capture. `make test` alone is not enough.
 `wt pr` enables `ORI_CI_LOCAL_PR_UNITS=1`: **only the Go unit step** uses CI's
 `scripts/pr-unit-scope.py` from the fetched dev base. On a clean ordinary branch
 containing that base, it omits units for CI's docs/devtools exemptions or runs

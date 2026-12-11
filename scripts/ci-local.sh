@@ -227,7 +227,13 @@ ci_local_unit_parallel() {
 
 ci_local_main() {
   local quick=0 readme="auto" base="origin/dev" keep_going=0 fetch=1 dry_run=0 arg
+  local delivery="${ORI_CI_LOCAL_DELIVERY:-0}"
+  unset ORI_CI_LOCAL_DELIVERY
   for arg in "$@"; do
+    if [[ "$delivery" == 1 && "$arg" != --readme && "$arg" != --keep-going ]]; then
+      echo "ci-local: refusing $arg at delivery" >&2
+      return 2
+    fi
     case "$arg" in
       --quick) quick=1 ;;
       --readme) readme="yes" ;;
@@ -259,7 +265,7 @@ ci_local_main() {
   }
   cd "$repo_root"
 
-  local unit_gate=unit-tests unit_revision=""
+  local unit_gate=unit-tests
   case "${ORI_CI_LOCAL_PR_UNITS:-0}" in
     0) ;;
     1)
@@ -274,27 +280,39 @@ ci_local_main() {
     if ! git fetch -q origin "${base#origin/}" 2>/dev/null; then
       echo "ci-local: could not fetch ${base}; using full unit scope and ratcheting against the local ref" >&2
       unit_gate=unit-tests
-    elif [[ "$unit_gate" == pr-unit-tests ]] && ! unit_revision="$(git rev-parse --verify 'FETCH_HEAD^{commit}')"; then
-      echo 'ci-local: unit scope full — could not resolve the fetched base' >&2
-      unit_gate=unit-tests
+      [[ "$delivery" != 1 ]] || return 1
+    else
+      # Pin every ratchet and the scope planner to this fetch. A fetch in
+      # another worktree may move the tracking ref while we wait for tests.
+      base="$(git rev-parse --verify 'FETCH_HEAD^{commit}')" || return 1
     fi
   fi
 
   local -a changed go_files go_packages
-  changed=()
-  while IFS= read -r line; do
-    [[ -n "$line" ]] && changed+=("$line")
-  done < <(git diff --name-only --diff-filter=ACMR "$base"...HEAD 2>/dev/null || true)
-  go_files=()
-  for line in "${changed[@]:-}"; do
-    [[ "$line" == *.go ]] && go_files+=("$line")
-  done
-  go_packages=()
-  if (( ${#go_files[@]} )); then
-    while IFS= read -r line; do
-      [[ -n "$line" && -d "$line" ]] && go_packages+=("./$line")
-    done < <(printf '%s\n' "${go_files[@]}" | xargs -n1 dirname | sort -u)
+  local diff_file line dir
+  diff_file="$(mktemp)" || return 1
+  if ! git diff --no-renames --name-only -z "$base"...HEAD -- > "$diff_file"; then
+    rm -f "$diff_file"
+    echo "ci-local: cannot determine changes against $base" >&2
+    return 1
   fi
+  changed=()
+  while IFS= read -r -d '' line; do
+    [[ -n "$line" ]] && changed+=("$line")
+  done < "$diff_file"
+  rm -f "$diff_file"
+  go_files=()
+  go_packages=()
+  for line in "${changed[@]:-}"; do
+    [[ "$line" == *.go && -f "$line" ]] || continue
+    go_files+=("./$line")
+    dir="$(dirname "./$line")"
+    local seen=0 existing
+    for existing in "${go_packages[@]:-}"; do
+      if [[ "$existing" == "$dir" ]]; then seen=1; break; fi
+    done
+    if (( ! seen )); then go_packages+=("$dir"); fi
+  done
 
   local readme_reason="" run_readme=0
   case "$readme" in
@@ -348,15 +366,13 @@ ci_local_main() {
 
   local -a results
   results=()
-  local failed=0 gate gate_base started elapsed status
+  local failed=0 gate started elapsed status
   for gate in "${plan[@]}"; do
     started=$(date +%s)
     status="pass"
     echo
     echo "── ci-local: $gate ──"
-    gate_base="$base"
-    [[ "$gate" != pr-unit-tests ]] || gate_base="$unit_revision"
-    if ! ci_local_run_gate "$gate" "$gate_base" "${go_files[@]:-}" -- "${go_packages[@]:-}"; then
+    if ! ci_local_run_gate "$gate" "$base" "${go_files[@]:-}" -- "${go_packages[@]:-}"; then
       status="FAIL"
       failed=1
     fi
@@ -371,7 +387,7 @@ ci_local_main() {
   echo "ci-local summary"
   printf '  %s\n' "${results[@]}"
   if (( failed )); then
-    echo "ci-local: FAILED — fix the gate above and run again (wt pr --skip-checks bypasses this gate)"
+    echo "ci-local: FAILED — fix the gate above and run again"
     return 1
   fi
   echo "ci-local: all gates passed"
@@ -405,11 +421,11 @@ ci_local_run_gate() {
       # CI formats with the Go that go.mod pins; a newer local gofmt aligns
       # some literals differently and would pass what CI rejects.
       local unformatted gofmt_bin
-      gofmt_bin="$("$CI_LOCAL_SCRIPT_DIR/go-toolchain-gofmt.sh")"
-      unformatted="$("$gofmt_bin" -l "${go_files[@]}" 2>&1 || true)"
+      gofmt_bin="$("$CI_LOCAL_SCRIPT_DIR/go-toolchain-gofmt.sh")" || return 1
+      unformatted="$("$gofmt_bin" -l "${go_files[@]}")" || return 1
       if [[ -n "$unformatted" ]]; then
         echo "gofmt would change:"
-        printf '  %s\n' $unformatted
+        printf '  %s\n' "$unformatted"
         return 1
       fi
       echo "gofmt clean"
@@ -425,7 +441,7 @@ ci_local_run_gate() {
       make check-wails-modes
       ;;
     character-assets)
-      [[ -d node_modules ]] || npm ci
+      [[ -d node_modules ]] || npm ci || return 1
       npm run test:character-assets
       ;;
     lint-new)
@@ -433,7 +449,7 @@ ci_local_run_gate() {
         echo "golangci-lint is not installed: https://golangci-lint.run/usage/install/" >&2
         return 1
       }
-      make lint-new
+      make lint-new LINT_BASE="$base"
       ;;
     pr-unit-tests | unit-tests)
       # Full runs keep CI's canonical coverage flags and reporting.
@@ -486,11 +502,11 @@ ci_local_run_gate() {
       make test-js
       ;;
     lint-js)
-      [[ -d node_modules ]] || npm ci
+      [[ -d node_modules ]] || npm ci || return 1
       npm run lint
       ;;
     format-js)
-      [[ -d node_modules ]] || npm ci
+      [[ -d node_modules ]] || npm ci || return 1
       npm run format:check
       ;;
     gosec-new)
@@ -499,13 +515,13 @@ ci_local_run_gate() {
       GOSEC_BIN="$gosec_bin" ./scripts/smoke.sh gosec-new "$base"
       ;;
     readme)
-      [[ -d node_modules ]] || npm ci
+      [[ -d node_modules ]] || npm ci || return 1
       if ! npx --no-install playwright --version >/dev/null 2>&1; then
         echo "Playwright is not installed; the README capture needs it: npm ci && npx playwright install chromium" >&2
         return 1
       fi
-      npm run readme:test
-      make readme-check
+      npm run readme:test || return 1
+      make readme-check || return 1
       local run_id="ci-local-$(date +%s)"
       local captured=0
       if bash scripts/readme-refresh.sh capture --run-id "$run_id"; then

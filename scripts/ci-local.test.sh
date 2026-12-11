@@ -116,8 +116,26 @@ pr_main() (
 pr_result="$(pr_main)"
 grep -qx "run:pr-unit-tests:$(git -C "$pr_repo" rev-parse HEAD)" <<<"$pr_result" || fail 'unit planner did not get the fetched commit' "$pr_result"
 git -C "$pr_repo" remote remove origin
+git -C "$pr_repo" update-ref refs/remotes/origin/dev HEAD
 pr_result="$(pr_main 2>&1)"
 grep -qx 'run:unit-tests:origin/dev' <<<"$pr_result" || fail 'an unsuccessful fetch did not restore full units' "$pr_result"
+if (cd "$pr_repo" && ORI_CI_LOCAL_DELIVERY=1 ci_local_main --dry-run >/dev/null 2>&1); then
+  fail 'delivery accepted a dry run'
+fi
+if (cd "$pr_repo" && ci_local_main --base=missing --no-fetch --dry-run >/dev/null 2>&1); then
+  fail 'a missing diff was treated as an empty selection'
+fi
+# The gate runs under "if !", so errexit cannot propagate a failed sub-step.
+for failing in ci readme:test readme-check; do
+  (
+    cd "$pr_repo"
+    npm() { [[ "$*" != *"$failing"* ]]; }
+    make() { [[ "$*" != "$failing" ]]; }
+    npx() { return 0; }
+    bash() { return 0; }
+    if ci_local_run_gate readme origin/dev; then fail "ignored failed $failing"; fi
+  )
+done
 
 unit_result="$(
   export RUNNER_OS=macOS ORI_UNIT_SHARD=2 ORI_UNIT_SHARD_COUNT=4

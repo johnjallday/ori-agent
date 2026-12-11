@@ -54,6 +54,8 @@ func TestTaskPlanningKeepsCheckpointsNonTerminalWithoutBypassingStops(t *testing
 		"make ci-local",
 		"manual test guide, and PR body",
 		"Then open the PR with `wt pr`",
+		"one required local validation",
+		"Record the actual scope and result",
 		"merge and post-merge cleanup items stay unchecked",
 		"no auto-merge",
 		"Never auto-continue solely",

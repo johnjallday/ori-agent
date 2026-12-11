@@ -48,8 +48,30 @@ case "$action" in
     ;;
   pre-pr)
     (( $# == 0 )) || exit 2
-    [[ -f "$root/scripts/ci-local.sh" ]] || { print -u2 -- 'Missing target CI gate; refusing pre-PR success'; exit 2; }
-    (cd "$root" && ORI_CI_LOCAL_PR_UNITS="${ORI_CI_LOCAL_PR_UNITS:-1}" make ci-local)
+    cd "$root" || exit 2
+    [[ -f scripts/ci-local.sh && -s scripts/ci-local.sh ]] || { print -u2 -- 'Missing target CI gate; refusing pre-PR success'; exit 2; }
+    # A dry run, shortened plan or inherited make -n/-i can exit zero without
+    # validating the PR. Only additive options may cross the delivery boundary.
+    extra=(${=CI_LOCAL_ARGS})
+    for arg in "${extra[@]}"; do
+      case "$arg" in
+        --readme|--keep-going) ;;
+        *) print -u2 -- "Unsupported CI_LOCAL_ARGS for wt pr: $arg"; exit 2 ;;
+      esac
+    done
+    unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEFILES MAKEOVERRIDES
+    delivery_tip() {
+      local changes
+      changes="$(git status --porcelain --untracked-files=normal)" || return 1
+      [[ -z "$changes" ]] || { print -u2 -- 'Commit or set aside local changes before wt pr'; return 1; }
+      git symbolic-ref -q HEAD && git rev-parse --verify HEAD
+    }
+    tip="$(delivery_tip)" || exit 1
+    CI_LOCAL_ARGS="${extra[*]}" ORI_CI_LOCAL_DELIVERY=1 ORI_CI_LOCAL_PR_UNITS="${ORI_CI_LOCAL_PR_UNITS:-1}" make ci-local || exit $?
+    current="$(delivery_tip)" && [[ "$current" == "$tip" ]] || {
+      print -u2 -- 'Stale pre-push checks: the branch, commit or worktree changed. Run wt pr again.'
+      exit 1
+    }
     ;;
   *) print -u2 -- "Unknown project adapter action: $action"; exit 2 ;;
 esac
