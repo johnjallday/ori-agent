@@ -1160,6 +1160,11 @@ func (h *Handler) ChatHandler(w http.ResponseWriter, r *http.Request) {
 	// Load the execution agent for this chat turn.
 	current := executionAgent.Name
 	routeDecision := classifyUtilityRoute(originalQuery)
+	// An install request with a URL is not a request to browse the URL.
+	// Leave the proposal to the workspace tool and its provenance gate.
+	if normalizedRouteContext.WorkspaceID != "" && containsWholeWord(strings.ToLower(originalQuery), "install") && (routeDecision.ToolName == "web_fetch" || routeDecision.ToolName == "browser") {
+		routeDecision = UtilityRouteDecision{}
+	}
 
 	if invokedSkill == nil && routeNeedsWorkspace(routeDecision.Mode) {
 		hadWorkspaceContext := strings.TrimSpace(normalizedRouteContext.WorkspaceID) != ""

@@ -183,6 +183,12 @@ func (m *Manager) install(source string, prefer SourceFormat, confirm ConfirmFun
 	if err != nil {
 		return InstalledPlugin{}, err
 	}
+	return m.installDescriptor(d, source, confirm, true)
+}
+
+// installDescriptor is the one registration path, whether Load resolved the
+// source just now or chat already holds its isolated reviewed checkout.
+func (m *Manager) installDescriptor(d PluginDescriptor, source string, confirm ConfirmFunc, publish bool) (InstalledPlugin, error) {
 	if err := prepareTrustedBlueprints(&d); err != nil {
 		return InstalledPlugin{}, err
 	}
@@ -243,7 +249,9 @@ func (m *Manager) install(source string, prefer SourceFormat, confirm ConfirmFun
 			return InstalledPlugin{}, fmt.Errorf("plugin: register workspace surfaces: %w", err)
 		}
 	}
-	m.notifyChange(PluginInstalled, p)
+	if publish {
+		m.notifyChange(PluginInstalled, p)
+	}
 	return p, nil
 }
 
@@ -286,6 +294,10 @@ func (m *Manager) inspect(source string, prefer SourceFormat) (PluginDescriptor,
 func (m *Manager) SetEnabled(name string, enabled bool) error {
 	m.operationMu.Lock()
 	defer m.operationMu.Unlock()
+	return m.setEnabled(name, enabled)
+}
+
+func (m *Manager) setEnabled(name string, enabled bool) error {
 	existing, ok, err := m.store.Get(name)
 	if err != nil {
 		return err
@@ -328,6 +340,10 @@ func (m *Manager) List() ([]InstalledPlugin, error) {
 func (m *Manager) Uninstall(name string) error {
 	m.operationMu.Lock()
 	defer m.operationMu.Unlock()
+	return m.uninstall(name, true)
+}
+
+func (m *Manager) uninstall(name string, publish bool) error {
 	p, ok, err := m.store.Get(name)
 	if err != nil {
 		return err
@@ -363,7 +379,9 @@ func (m *Manager) Uninstall(name string) error {
 	if err := m.store.Delete(name); err != nil {
 		return err
 	}
-	m.notifyChange(PluginUninstalled, p)
+	if publish {
+		m.notifyChange(PluginUninstalled, p)
+	}
 	return nil
 }
 

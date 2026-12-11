@@ -2,6 +2,7 @@ package plugin
 
 import (
 	"encoding/pem"
+	"errors"
 	"net/http/cgi"
 	"net/http/httptest"
 	"os"
@@ -9,12 +10,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/johnjallday/ori-agent/internal/mcp"
 )
 
-func TestChatPreviewUsesFreshHTTPSCheckoutAndCleansOnlyItsOwnCopy(t *testing.T) {
+type chatRepoFixture struct{ root, url, git string }
+
+func serveChatRepos(t *testing.T) chatRepoFixture {
+	t.Helper()
 	root := t.TempDir()
-	git, _ := exec.LookPath("git")
-	if git == "" {
+	git, err := exec.LookPath("git")
+	if err != nil {
 		t.Skip("requires Git smart HTTP")
 	}
 	ep, err := exec.Command(git, "--exec-path").Output()
@@ -22,54 +28,130 @@ func TestChatPreviewUsesFreshHTTPSCheckoutAndCleansOnlyItsOwnCopy(t *testing.T) 
 		t.Fatal(err)
 	}
 	remote := httptest.NewTLSServer(&cgi.Handler{Path: filepath.Join(strings.TrimSpace(string(ep)), "git-http-backend"), Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}})
-	defer remote.Close()
+	t.Cleanup(remote.Close)
 	ca := filepath.Join(t.TempDir(), "ca.pem")
 	if err = os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: remote.Certificate().Raw}), 0600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("GIT_SSL_CAINFO", ca)
-	mgr := NewManager(nil, t.TempDir(), t.TempDir())
-	var first *ChatCandidate
-	for _, owner := range []string{"one", "two"} {
-		repo := filepath.Join(root, owner, "same")
-		if err := os.MkdirAll(filepath.Join(repo, ".claude-plugin"), 0750); err != nil {
-			t.Fatal(err)
-		}
-		if err = os.WriteFile(filepath.Join(repo, ".claude-plugin", "plugin.json"), []byte(`{"name":"`+owner+`","version":"1","mcpServers":{"demo":{"command":"node"}}}`), 0600); err != nil {
-			t.Fatal(err)
-		}
-		for _, args := range [][]string{{"init", "-q", "--template="}, {"add", "."}, {"-c", "user.email=fixture@localhost", "-c", "user.name=fixture", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + os.DevNull, "commit", "-qm", "fixture"}} {
-			cmd := exec.Command(git, args...)
-			cmd.Dir = repo
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("git fixture: %s: %v", out, err)
-			}
-		}
-		candidate, err := mgr.PrepareChatCandidate(t.Context(), remote.URL+"/"+owner+"/same")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if candidate.Review.Name != owner {
-			t.Fatal(candidate.Review.Name)
-		}
-		if first == nil {
-			first = candidate
-			continue
-		}
-		if err = candidate.Discard(); err != nil {
-			t.Fatal(err)
-		}
-		if _, err = os.Stat(candidate.root); !os.IsNotExist(err) {
-			t.Fatal("declined checkout remains")
-		}
-		if _, err = os.Stat(first.root); err != nil {
-			t.Fatal("removed another card")
+	return chatRepoFixture{root, remote.URL, git}
+}
+func (f chatRepoFixture) commit(t *testing.T, dir string) {
+	t.Helper()
+	for _, args := range [][]string{{"init", "-q", "--template="}, {"add", "."}, {"-c", "user.email=fixture@localhost", "-c", "user.name=fixture", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + os.DevNull, "commit", "-qm", "fixture"}} {
+		cmd := exec.Command(f.git, args...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git fixture: %s: %v", out, err)
 		}
 	}
-	if err = mgr.CleanChatCandidates(); err != nil {
+}
+func (f chatRepoFixture) repo(t *testing.T, owner string) string {
+	t.Helper()
+	repo := filepath.Join(f.root, owner, "same")
+	if err := os.MkdirAll(filepath.Join(repo, ".claude-plugin"), 0750); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = os.Stat(first.root); !os.IsNotExist(err) {
+	if err := os.WriteFile(filepath.Join(repo, ".claude-plugin", "plugin.json"), []byte(`{"name":"`+owner+`","version":"1","mcpServers":{"one":{"command":"node"},"two":{"command":"node"}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	f.commit(t, repo)
+	return f.url + "/" + owner + "/same"
+}
+func prepareCandidate(t *testing.T, m *Manager, source string) *ChatCandidate {
+	t.Helper()
+	c, err := m.PrepareChatCandidate(t.Context(), source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func TestChatPreviewUsesFreshHTTPSCheckoutAndCleansOnlyItsOwnCopy(t *testing.T) {
+	f := serveChatRepos(t)
+	mgr := NewManager(nil, t.TempDir(), t.TempDir())
+	one := prepareCandidate(t, mgr, f.repo(t, "one"))
+	two := prepareCandidate(t, mgr, f.repo(t, "two"))
+	if one.Review.Name != "one" || two.Review.Name != "two" {
+		t.Fatal("same basename reused")
+	}
+	if err := two.Discard(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(two.root); !os.IsNotExist(err) {
+		t.Fatal("declined checkout remains")
+	}
+	if _, err := os.Stat(one.root); err != nil {
+		t.Fatal("removed another card")
+	}
+	if err := mgr.CleanChatCandidates(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(one.root); !os.IsNotExist(err) {
 		t.Fatal("abandoned checkout survived restart")
+	}
+}
+
+func TestChatConfirmInstallsTheReviewedTreeAndPreservesAnExistingInstall(t *testing.T) {
+	f := serveChatRepos(t)
+	source := f.repo(t, "fixture")
+	reg := &fakeRegistrar{}
+	mgr := NewManager(reg, t.TempDir(), t.TempDir())
+	first := prepareCandidate(t, mgr, source)
+	if err := first.Confirm(t.Context(), func(p InstalledPlugin, configs []mcp.ServerConfig) error {
+		if !p.Enabled || p.Source != source || p.InstallDir != first.root || len(configs) != 2 {
+			t.Fatal(p, configs)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.SetEnabled("fixture", false); err != nil {
+		t.Fatal(err)
+	}
+	c := prepareCandidate(t, mgr, source)
+	if !c.AlreadyInstalled {
+		t.Fatal("pre-existing install not recognized")
+	}
+	if err := c.Confirm(t.Context(), func(InstalledPlugin, []mcp.ServerConfig) error { return errors.New("no tools") }); err == nil {
+		t.Fatal("probe failure ignored")
+	}
+	if err := mgr.CleanChatCandidates(); err != nil {
+		t.Fatal(err)
+	}
+	p, ok, err := mgr.store.Get("fixture")
+	if err != nil || !ok || p.Enabled || p.InstallDir != first.root || len(reg.added) != 2 {
+		t.Fatal(p, ok, err)
+	}
+	if _, err = os.Stat(first.root); err != nil {
+		t.Fatal("removed installed tree")
+	}
+}
+func TestChatConfirmRejectsChangedRemoteOrLocalFiles(t *testing.T) {
+	for _, which := range []string{"remote", "candidate"} {
+		t.Run(which, func(t *testing.T) {
+			f := serveChatRepos(t)
+			source := f.repo(t, "fixture")
+			mgr := NewManager(&fakeRegistrar{}, t.TempDir(), t.TempDir())
+			c := prepareCandidate(t, mgr, source)
+			dir := c.root
+			if which == "remote" {
+				dir = filepath.Join(f.root, "fixture", "same")
+			}
+			if err := os.WriteFile(filepath.Join(dir, "script.js"), []byte("// changed"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if which == "remote" {
+				f.commit(t, dir)
+			}
+			err := c.Confirm(t.Context(), func(InstalledPlugin, []mcp.ServerConfig) error { t.Fatal("changed candidate ran"); return nil })
+			if err == nil || !strings.Contains(err.Error(), "new card") {
+				t.Fatal(err)
+			}
+			ps, _ := mgr.List()
+			if len(ps) != 0 {
+				t.Fatal(ps)
+			}
+		})
 	}
 }

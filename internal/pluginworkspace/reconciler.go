@@ -106,6 +106,9 @@ type Request struct {
 	// manual "Add to workspace" and repair pass true only after explicit user
 	// confirmation.
 	AllowEnable bool
+	// ExplicitAccess keeps newly linked components out of legacy agents'
+	// implicit defaults. Existing bindings and assignments do not change.
+	ExplicitAccess bool
 }
 
 // Result aggregates a reconciliation pass.
@@ -321,6 +324,28 @@ func (r *Reconciler) Reconcile(req Request) (Result, error) {
 		}
 	}
 
+	return reconcileBindings(req, ws, installed, func(name string, on bool) error { return r.plugins.SetEnabled(name, on) }, r.store.Save)
+}
+
+// StageChatBindings runs the same reconciliation as Reconcile on the store's
+// uncommitted update snapshot. The caller holds the confirmed plugin's lock
+// and saves once, after checking the servers and applying the instance grant.
+func StageChatBindings(ws *workspace.Workspace, p plugin.InstalledPlugin) error {
+	if !p.Enabled {
+		return fmt.Errorf("plugin is not enabled")
+	}
+	r, err := reconcileBindings(Request{WorkspaceID: ws.ID, Plugins: []string{p.Name}, ExplicitAccess: true}, ws, map[string]plugin.InstalledPlugin{strings.ToLower(p.Name): p}, nil, nil)
+	if err != nil {
+		return err
+	}
+	if len(r.Plugins) != 1 || r.Plugins[0].State != PluginStateAttached {
+		return fmt.Errorf("could not attach all plugin components")
+	}
+	return nil
+}
+
+func reconcileBindings(req Request, ws *workspace.Workspace, installed map[string]plugin.InstalledPlugin, enable func(string, bool) error, save func(*workspace.Workspace) error) (Result, error) {
+	var res Result
 	// Case-normalized sets of what is already bound, so attachment is idempotent
 	// and preserves unrelated bindings.
 	boundSkills := map[string]bool{}
@@ -345,7 +370,7 @@ func (r *Reconciler) Reconcile(req Request) (Result, error) {
 					continue
 				}
 				if err := ws.UpsertSkillBinding(workspace.SkillBinding{
-					ID: uuid.NewString(), SkillName: c.Name, Enabled: true, CreatedAt: now, UpdatedAt: now,
+					ID: uuid.NewString(), SkillName: c.Name, Enabled: true, ExplicitAccess: req.ExplicitAccess, CreatedAt: now, UpdatedAt: now,
 				}); err != nil {
 					pr.Missing = append(pr.Missing, c)
 					pr.Warnings = append(pr.Warnings, "could not bind "+c.String()+": "+err.Error())
@@ -361,7 +386,7 @@ func (r *Reconciler) Reconcile(req Request) (Result, error) {
 					continue
 				}
 				if err := ws.UpsertMCPBinding(workspace.MCPBinding{
-					ID: uuid.NewString(), ServerName: c.Name, Enabled: true, CreatedAt: now, UpdatedAt: now,
+					ID: uuid.NewString(), ServerName: c.Name, Enabled: true, ExplicitAccess: req.ExplicitAccess, CreatedAt: now, UpdatedAt: now,
 				}); err != nil {
 					pr.Missing = append(pr.Missing, c)
 					pr.Warnings = append(pr.Warnings, "could not bind "+c.String()+": "+err.Error())
@@ -400,7 +425,7 @@ func (r *Reconciler) Reconcile(req Request) (Result, error) {
 				res.Plugins = append(res.Plugins, pr)
 				continue
 			}
-			if err := r.plugins.SetEnabled(p.Name, true); err != nil {
+			if err := enable(p.Name, true); err != nil {
 				pr.State = PluginStateDisabled
 				pr.Missing = pr.Components
 				pr.Warnings = append(pr.Warnings, "could not enable plugin "+name+": "+err.Error())
@@ -419,12 +444,12 @@ func (r *Reconciler) Reconcile(req Request) (Result, error) {
 		res.Plugins = append(res.Plugins, pr)
 	}
 
-	if len(pending) == 0 {
+	if len(pending) == 0 || save == nil {
 		res.aggregate()
 		return res, nil
 	}
 
-	if err := r.store.Save(ws); err != nil {
+	if err := save(ws); err != nil {
 		// Persist failed: nothing actually attached. Roll the reported state back
 		// so we never claim success we didn't persist.
 		res.SaveErr = err

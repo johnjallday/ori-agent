@@ -26,6 +26,7 @@ type ChatCandidate struct {
 	AlreadyInstalled bool
 	installed        InstalledPlugin
 	treeDigest       string
+	commit           string
 }
 
 var componentName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$`)
@@ -56,6 +57,11 @@ func (m *Manager) PrepareChatCandidate(ctx context.Context, source string) (*Cha
 	if err = fetchChatRepo(ctx, source, root); err != nil {
 		return nil, err
 	}
+	head, err := chatGit(ctx, root, "rev-parse", "--verify", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	c.commit = strings.TrimSpace(string(head))
 	m.operationMu.Lock()
 	defer m.operationMu.Unlock()
 	d, report, digest, err := inspectChatTree(root, source)

@@ -842,23 +842,14 @@ func (r *AgentRuntimeResolver) resolveWorkspaceSkillBindings(ws *Workspace, inst
 		enabledBindings = append(enabledBindings, binding)
 	}
 
-	if len(enabledBindings) == 0 || instance == nil {
-		return enabledBindings
+	var entry *AgentSkillAccess
+	if instance != nil {
+		entry, _ = ws.GetAgentSkillAccess(instance.ID)
 	}
-
-	accessEntry, ok := ws.GetAgentSkillAccess(instance.ID)
-	if !ok {
-		return enabledBindings
-	}
-
-	allowedIDs := normalizeValueSet(accessEntry.EnabledBindingIDs)
-	if len(allowedIDs) == 0 {
-		return nil
-	}
-
-	filtered := make([]SkillBinding, 0, len(enabledBindings))
+	allowedIDs, explicit := legacyAllowedSkillBindingIDs(entry, entry != nil)
+	var filtered []SkillBinding
 	for _, binding := range enabledBindings {
-		if allowedIDs[strings.ToLower(strings.TrimSpace(binding.ID))] {
+		if (!explicit && !binding.ExplicitAccess) || allowedIDs[strings.ToLower(strings.TrimSpace(binding.ID))] {
 			filtered = append(filtered, binding)
 		}
 	}

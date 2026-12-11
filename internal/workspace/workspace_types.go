@@ -1086,11 +1086,12 @@ type AgentMCPAccess struct {
 // SkillBinding represents a skill binding owned by the workspace.
 // SkillName maps to a skill known to the SkillManager (resolved by name at runtime).
 type SkillBinding struct {
-	ID        string         `json:"id"`
-	SkillName string         `json:"skill_name"`
-	Enabled   bool           `json:"enabled"`
-	Trusted   bool           `json:"trusted"`
-	Config    map[string]any `json:"config,omitempty"`
+	ExplicitAccess bool           `json:"explicit_access,omitempty"` // linked by chat, not inherited by legacy agents
+	ID             string         `json:"id"`
+	SkillName      string         `json:"skill_name"`
+	Enabled        bool           `json:"enabled"`
+	Trusted        bool           `json:"trusted"`
+	Config         map[string]any `json:"config,omitempty"`
 	// DefaultSideEffect classifies the skill when no per-tool override applies.
 	// Empty means unclassified; mission runs must not invoke this skill until
 	// the user classifies it. Prompt-only skills typically default to read.

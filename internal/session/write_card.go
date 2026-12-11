@@ -25,7 +25,6 @@ type WriteCard struct {
 // SetupDisclosure contains only host-authored display data, never a runnable
 // payload, environment values, or an authorization to install or connect.
 type SetupDisclosure struct {
-	PreviewOnly bool     `json:"preview_only,omitempty"`
 	Action      string   `json:"action"`
 	Name        string   `json:"name"`
 	Workspace   string   `json:"workspace"`

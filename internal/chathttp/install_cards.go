@@ -59,11 +59,11 @@ func (h *Handler) installProposal(ctx context.Context, ws *workspace.Workspace, 
 	if _, found := reviewedintegration.ForPlugin(report.Name); found {
 		return nil, errors.Join(errors.New("use the Plugins page for a reviewed plugin"), candidate.Discard())
 	}
-	d := &session.SetupDisclosure{Action: "install", PreviewOnly: true, Name: report.Name, Version: report.Version, Workspace: ws.Name, Source: source, Installed: candidate.AlreadyInstalled, Commands: report.MCPCommands, Skills: report.Skills, Warnings: report.Warnings}
+	d := &session.SetupDisclosure{Action: "install", Name: report.Name, Version: report.Version, Workspace: ws.Name, Source: source, Installed: candidate.AlreadyInstalled, Commands: report.MCPCommands, Skills: report.Skills, Warnings: report.Warnings}
 	for _, u := range report.Unsupported {
 		d.Unsupported = append(d.Unsupported, u.Kind+": "+u.Detail)
 	}
-	return &writeProposal{call: session.WriteCardCall{Setup: d, Tool: "Install", Connection: d.Name, State: "Waiting"}, setup: &setupProposal{instance: instance, discard: candidate.Discard, apply: func(context.Context) (string, error) {
-		return "", errors.New("this preview is not installable yet; use the Plugins page")
+	return &writeProposal{call: session.WriteCardCall{Setup: d, Tool: "Install", Connection: d.Name, State: "Waiting"}, setup: &setupProposal{instance: instance, discard: candidate.Discard, apply: func(ctx context.Context) (string, error) {
+		return h.activateCandidate(ctx, candidate, ws.ID, instance)
 	}}}, nil
 }

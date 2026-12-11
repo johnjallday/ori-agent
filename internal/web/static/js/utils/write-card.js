@@ -134,7 +134,7 @@
       section.append(status);
       if (waiting) {
         button(section, 'Decline', 'decline');
-        if (!setup?.preview_only) button(section, setup ? action : 'Confirm', 'confirm', true);
+        button(section, setup ? action : 'Confirm', 'confirm', true);
       }
       // Another tab, a new message or a restart can settle this card. Polling
       // is display-only and ends when the view is removed or the card settles.

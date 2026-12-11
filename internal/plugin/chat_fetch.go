@@ -31,7 +31,7 @@ const (
 // lets Ori bound the transfer before checkout. Only two Git requests can be
 // made, both to the exact HTTPS endpoint from the person's message. No proxy,
 // redirects, user headers, credential helpers, remote helpers, or dumb HTTP.
-func fetchChatRepo(ctx context.Context, address, dest string) error {
+func withChatGitRemote(ctx context.Context, address string, use func(context.Context, string) error) error {
 	if CanonicalChatLink(address) == "" {
 		return errors.New("paste a plain HTTPS repository address")
 	}
@@ -128,8 +128,17 @@ func fetchChatRepo(ctx context.Context, address, dest string) error {
 	})}
 	go func() { _ = srv.Serve(ln) }()
 	defer srv.Close()
-	url := "http://" + ln.Addr().String() + token
-	if _, err := chatGit(ctx, filepath.Dir(dest), "clone", "--template=", "--no-checkout", "--depth=1", "--single-branch", "--no-tags", "--", url, dest); err != nil {
+	return use(ctx, "http://"+ln.Addr().String()+token)
+}
+
+func fetchChatRepo(ctx context.Context, address, dest string) error {
+	ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	defer cancel()
+	err := withChatGitRemote(ctx, address, func(ctx context.Context, url string) error {
+		_, err := chatGit(ctx, filepath.Dir(dest), "clone", "--template=", "--no-checkout", "--depth=1", "--single-branch", "--no-tags", "--", url, dest)
+		return err
+	})
+	if err != nil {
 		return errors.New("could not download this repository within the time and size limits; check the link or use the Plugins page")
 	}
 	out, err := chatGit(ctx, dest, "ls-tree", "-rlz", "HEAD")
